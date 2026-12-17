@@ -1,0 +1,22 @@
+use go2rust_output::{__BITS__ as bits, __WIDTHS__ as widths};
+use std::io::{self, BufRead, BufWriter, Write};
+
+fn main() {
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_ascii_whitespace();
+        let w: u32 = fields.next().unwrap().parse().unwrap();
+        let x: u64 = fields.next().unwrap().parse().unwrap();
+        assert!(fields.next().is_none());
+        let (neg, tz) = match w {
+            8 => (u64::from(widths::g_Neg8(x as u8)), bits::g_TrailingZeros8(x as u8)),
+            16 => (u64::from(widths::g_Neg16(x as u16)), bits::g_TrailingZeros16(x as u16)),
+            32 => (u64::from(widths::g_Neg32(x as u32)), bits::g_TrailingZeros32(x as u32)),
+            64 => (widths::g_Neg64(x), bits::g_TrailingZeros64(x)),
+            0 => (widths::g_NegWord(x), bits::g_TrailingZeros(x)),
+            _ => panic!("invalid width"),
+        };
+        writeln!(out, "{w} {x} {neg} {tz}").unwrap();
+    }
+}

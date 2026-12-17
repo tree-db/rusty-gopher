@@ -115,6 +115,7 @@ type Compiler struct {
 	usesSlicesEqual      bool
 	usesSlicesGrow       bool
 	usesStringCopy       bool
+	usesUnsignedNegation bool
 	usesExampleIntSlice  bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
@@ -1280,10 +1281,17 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				e.markFloat()
 				return "(-(" + a + "))"
 			}
-			if e.basic(t, n)[0] == 'i' {
+			// Go defines -x for both signed and unsigned integers at the
+			// operand's width. Rust's explicit wrapping negation also
+			// preserves the minimum signed value and never traps.
+			switch e.basic(t, n)[0] {
+			case 'u':
+				e.c.usesUnsignedNegation = true
+				fallthrough
+			case 'i':
 				return "(" + a + ").wrapping_neg()"
 			}
-			e.reject(n, "unsigned unary minus")
+			e.reject(n, "unary minus requires an integer or binary64")
 		case token.XOR:
 			e.basic(t, n)
 			return "(!" + a + ")"

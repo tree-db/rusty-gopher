@@ -1,0 +1,47 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"math/bits"
+	"os"
+
+	port "example.org/unsigned-neg/bits"
+	"example.org/unsigned-neg/widths"
+)
+
+func main() {
+	in := bufio.NewReader(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for {
+		var w int
+		var x uint64
+		if _, err := fmt.Fscan(in, &w, &x); err == io.EOF {
+			return
+		} else if err != nil {
+			panic(err)
+		}
+		var neg uint64
+		var z, stock int
+		switch w {
+		case 8:
+			neg, z, stock = uint64(widths.Neg8(uint8(x))), port.TrailingZeros8(uint8(x)), bits.TrailingZeros8(uint8(x))
+		case 16:
+			neg, z, stock = uint64(widths.Neg16(uint16(x))), port.TrailingZeros16(uint16(x)), bits.TrailingZeros16(uint16(x))
+		case 32:
+			neg, z, stock = uint64(widths.Neg32(uint32(x))), port.TrailingZeros32(uint32(x)), bits.TrailingZeros32(uint32(x))
+		case 64:
+			neg, z, stock = widths.Neg64(x), port.TrailingZeros64(x), bits.TrailingZeros64(x)
+		case 0: // native Go uint on the pinned amd64 profile
+			neg, z, stock = uint64(widths.NegWord(uint(x))), port.TrailingZeros(uint(x)), bits.TrailingZeros(uint(x))
+		default:
+			panic("invalid width")
+		}
+		if z != stock {
+			panic("verbatim Go source and untouched standard implementation disagree")
+		}
+		fmt.Fprintln(out, w, x, neg, z)
+	}
+}

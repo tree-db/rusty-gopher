@@ -96,6 +96,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "unicode.IsSpace"
 	case c.usesStringCopy:
 		feature = "copy from a string to a byte slice"
+	case c.usesUnsignedNegation:
+		feature = "unsigned unary negation"
 	default:
 		return
 	}
