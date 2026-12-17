@@ -267,16 +267,22 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 // a plain nil reader/writer still evaluates its arguments before the method
 // traps, and a call is not a sibling of its own nested argument expressions.
 func (e Emitter) emitStreamMethodCall(call *ast.CallExpr, receiver ast.Expr, sig *types.Signature, method string) string {
-	if _, trap := e.orderEffects(receiver); trap != nil {
+	recv := e.goOperandOrder(receiver)
+	if recv.call || recv.freeTrap != nil {
 		for _, arg := range call.Args {
-			if e.p.Info.Types[arg].Value != nil {
-				continue
+			operand := e.goOperandOrder(arg)
+			if recv.freeTrap != nil && operand.call {
+				e.reject(recv.freeTrap, "separate a potentially trapping stream receiver from argument calls")
 			}
-			if callback, _ := e.orderEffects(arg); callback {
-				e.reject(trap, "separate a potentially trapping stream receiver from argument calls")
+			if recv.trap != nil && operand.unorderedEffect {
+				e.reject(recv.trap, "separate a potentially trapping stream receiver from argument calls")
+			}
+			if recv.call && operand.trap != nil {
+				e.reject(operand.trap, "separate a stream receiver call from potentially trapping arguments")
 			}
 		}
 	}
+	e.checkSiblingTrapOrder([]ast.Expr{receiver}, "stream receiver mixes calls with potentially trapping operands")
 	args := e.readerCallArgs(call, sig)
 	return "(" + e.eval(receiver, nil) + ")." + method + "(" + args + ")"
 }

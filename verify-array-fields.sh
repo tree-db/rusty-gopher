@@ -2,6 +2,7 @@
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd);w=$(mktemp -d);trap 'rm -rf "$w"' EXIT
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
+test "$(go env GOVERSION GOOS GOARCH | paste -sd /)" = go1.26.3/linux/amd64
 (cd "$d";go build -buildvcs=false -trimpath -o "$w/rusty" .)
 mkdir -p "$w/go/cmd/probe"
 printf 'module example.org/array-field\ngo 1.26.0\n' >"$w/go/go.mod"

@@ -120,6 +120,71 @@ func (e Emitter) taggedErrorPlan(t types.Type) *taggedErrorPlan {
 	return e.c.taggedErrors[n]
 }
 
+func (e Emitter) taggedBoxPlan(value ast.Expr, want types.Type) *taggedErrorPlan {
+	if !goError(e.actualType(want)) {
+		return nil
+	}
+	return e.taggedErrorPlan(e.p.Info.TypeOf(value))
+}
+
+func (e Emitter) taggedAssertionPlan(assertion *ast.TypeAssertExpr) *taggedErrorPlan {
+	if assertion.Type == nil || !goError(e.p.Info.TypeOf(assertion.X)) {
+		return nil
+	}
+	return e.taggedErrorPlan(e.p.Info.TypeOf(assertion.Type))
+}
+
+// In a tuple the order-sensitive operation may be inside another
+// expression. Follow evaluated syntax and the same typed conversions as
+// emission, without treating an unrelated error or a folded expression as
+// a newly introduced operation.
+func (e Emitter) taggedTupleOperand(x ast.Expr, want types.Type) bool {
+	if e.taggedBoxPlan(x, want) != nil {
+		return true
+	}
+	info := e.p.Info
+	found := false
+	ast.Inspect(x, func(node ast.Node) bool {
+		if found {
+			return false
+		}
+		if expr, ok := node.(ast.Expr); ok && info.Types[expr].Value != nil {
+			return false
+		}
+		switch n := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BinaryExpr:
+			if n.Op == token.LAND || n.Op == token.LOR {
+				if v := info.Types[n.X].Value; v != nil && v.Kind() == constant.Bool &&
+					constant.BoolVal(v) == (n.Op == token.LOR) {
+					return false // the other operand will not execute
+				}
+			}
+		case *ast.TypeAssertExpr:
+			found = e.taggedAssertionPlan(n) != nil
+		case *ast.CallExpr:
+			if info.Types[n.Fun].IsType() {
+				if len(n.Args) == 1 {
+					found = e.taggedBoxPlan(n.Args[0], info.TypeOf(n)) != nil
+				}
+			} else if t := info.TypeOf(n.Fun); t != nil {
+				if sig, ok := t.Underlying().(*types.Signature); ok && !sig.Variadic() &&
+					len(n.Args) == sig.Params().Len() {
+					for i, a := range n.Args {
+						if e.taggedBoxPlan(a, sig.Params().At(i).Type()) != nil {
+							found = true
+							break
+						}
+					}
+				}
+			}
+		}
+		return !found
+	})
+	return found
+}
+
 func (e Emitter) errorType() string {
 	if e.c.hasTaggedErrors() {
 		return "crate::go_error::GoError"
@@ -142,10 +207,7 @@ func (e Emitter) errorByteView(value string) string {
 }
 
 func (e Emitter) errorAssertion(n *ast.TypeAssertExpr) string {
-	if n.Type == nil || !goError(e.p.Info.TypeOf(n.X)) {
-		e.reject(n, "type assertions require an error and a supported named scalar error target")
-	}
-	p := e.taggedErrorPlan(e.p.Info.TypeOf(n.Type))
+	p := e.taggedAssertionPlan(n)
 	if p == nil {
 		e.reject(n, "type assertions require an error and a supported named scalar error target")
 	}

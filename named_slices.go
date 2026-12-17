@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"strings"
@@ -76,99 +77,153 @@ func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 	return r
 }
 
-// Calls are lexically ordered in Go; non-call operand computations are
-// not necessarily sequenced as eagerly as the corresponding Rust operand.
-func (e Emitter) orderEffects(x ast.Expr) (hasCall bool, trap ast.Node) {
-	if x == nil {
-		return
+// A real invocation orders its prerequisite operands before later
+// invocations, but other non-call computations need not be evaluated in
+// the order emitted by Rust. A later operand's prerequisite may still
+// compete with an earlier sibling call; it is not globally ordered.
+type operandOrder struct {
+	call, unorderedEffect bool
+	trap, freeTrap        ast.Node
+}
+
+// Checked constants and the skipped arm of a constant short circuit do
+// not evaluate their nested source expressions.
+func (e Emitter) unevaluatedOrderExpr(x ast.Expr) bool {
+	if tv := e.p.Info.Types[x]; tv.IsType() || tv.Value != nil {
+		return true
 	}
-	ast.Inspect(x, func(node ast.Node) bool {
-		switch v := node.(type) {
-		case *ast.FuncLit:
-			// Declaring a literal does not execute its body.
-			return false
-		case *ast.CallExpr:
-			if e.p.Info.Types[v].Value != nil {
-				// Constant len/cap do not evaluate even a nil array owner.
+	if b, ok := x.(*ast.BinaryExpr); ok && (b.Op == token.LAND || b.Op == token.LOR) {
+		v := e.p.Info.Types[b.X].Value
+		return v != nil && v.Kind() == constant.Bool && constant.BoolVal(v) == (b.Op == token.LOR)
+	}
+	return false
+}
+
+// Conversions and len/cap are computations, not ordering barriers.
+// Keep other built-ins conservative: they may have effects without an
+// actual invocation guaranteeing the order of their prerequisites.
+func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
+	if e.p.Info.Types[c.Fun].IsType() {
+		return false, false
+	}
+	if id, ok := ast.Unparen(c.Fun).(*ast.Ident); ok {
+		if b, ok := e.p.Info.Uses[id].(*types.Builtin); ok {
+			return false, b.Name() != "len" && b.Name() != "cap"
+		}
+	}
+	return true, true
+}
+
+func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
+	var out operandOrder
+	record := func(trap ast.Node, required bool) {
+		if out.trap == nil {
+			out.trap = trap
+		}
+		if !required && out.freeTrap == nil {
+			out.freeTrap = trap
+		}
+	}
+	var inspect func(ast.Expr, bool)
+	inspect = func(expr ast.Expr, required bool) {
+		if expr == nil {
+			return
+		}
+		ast.Inspect(expr, func(node ast.Node) bool {
+			if x, ok := node.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 				return false
 			}
-			if !e.p.Info.Types[v.Fun].IsType() {
-				// len and cap are reads, not side-effecting calls. Inspect
-				// their arguments as usual: len(f()) still calls f.
-				if id, ok := ast.Unparen(v.Fun).(*ast.Ident); ok {
-					if b, ok := e.p.Info.Uses[id].(*types.Builtin); ok && (b.Name() == "len" || b.Name() == "cap") {
-						return true
+			switch v := node.(type) {
+			case *ast.FuncLit:
+				// Declaring a literal does not execute its body.
+				return false
+			case *ast.CallExpr:
+				lexical, effect := e.orderCallKind(v)
+				out.call = out.call || effect
+				out.unorderedEffect = out.unorderedEffect || effect && !lexical
+				if lexical && !required {
+					// All value operands (including the actual receiver)
+					// must finish before this Go invocation. This is not
+					// true of conversions or of a built-in operation.
+					inspect(v.Fun, true)
+					for _, arg := range v.Args {
+						inspect(arg, true)
+					}
+					return false
+				}
+			case *ast.BinaryExpr:
+				switch v.Op {
+				case token.QUO, token.REM:
+					if divisor := e.p.Info.Types[v.Y].Value; divisor == nil || constant.Sign(divisor) == 0 {
+						record(v, required)
+					}
+				case token.SHL, token.SHR:
+					// Only a negative runtime count can trap. Constant
+					// counts were checked by Go, and unsigned ones
+					// only produce the defined overshift value.
+					if e.p.Info.Types[v.Y].Value == nil {
+						count := e.actualType(e.p.Info.TypeOf(v.Y))
+						var unsigned bool
+						if count != nil {
+							b, ok := count.Underlying().(*types.Basic)
+							unsigned = ok && b.Info()&types.IsUnsigned != 0
+						}
+						if !unsigned {
+							record(v, required)
+						}
 					}
 				}
-				hasCall = true
-			}
-		case *ast.BinaryExpr:
-			switch v.Op {
-			case token.QUO, token.REM:
-				if trap == nil && e.p.Info.Types[v].Value == nil {
-					trap = v
-				}
-			case token.SHL, token.SHR:
-				// Only a negative runtime count can trap. Constant
-				// counts were checked by Go, and unsigned ones
-				// only produce the defined overshift value.
-				if trap == nil && e.p.Info.Types[v.Y].Value == nil {
-					count := e.actualType(e.p.Info.TypeOf(v.Y))
-					var unsigned bool
-					if count != nil {
-						b, ok := count.Underlying().(*types.Basic)
-						unsigned = ok && b.Info()&types.IsUnsigned != 0
+			case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
+				record(v, required)
+			case *ast.SelectorExpr:
+				if sel := e.p.Info.Selections[v]; sel != nil && sel.Indirect() {
+					// Binding a direct pointer receiver of the same type
+					// does not dereference it. A nil access in the method
+					// body belongs to its ordered call, not this operand.
+					// Value receiver adaptation and promoted paths can
+					// perform an actual implicit receiver dereference.
+					if sel.Kind() == types.MethodVal && len(sel.Index()) == 1 {
+						declared := sel.Obj().Type().(*types.Signature).Recv()
+						if _, ptr := types.Unalias(sel.Recv()).(*types.Pointer); ptr &&
+							declared != nil && types.Identical(sel.Recv(), declared.Type()) {
+							return true // inspect the actual receiver expression
+						}
 					}
-					if !unsigned {
-						trap = v
-					}
+					record(v, required)
 				}
 			}
-		case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
-			if trap == nil {
-				trap = v
-			}
-		case *ast.SelectorExpr:
-			if sel := e.p.Info.Selections[v]; trap == nil && sel != nil && sel.Indirect() {
-				// Binding a direct pointer receiver of the same type
-				// does not dereference it. A nil access in the method
-				// body belongs to its ordered call, not this operand.
-				// Value receiver adaptation and promoted paths can
-				// perform an actual implicit receiver dereference.
-				if sel.Kind() == types.MethodVal && len(sel.Index()) == 1 {
-					declared := sel.Obj().Type().(*types.Signature).Recv()
-					if _, ptr := types.Unalias(sel.Recv()).(*types.Pointer); ptr &&
-						declared != nil && types.Identical(sel.Recv(), declared.Type()) {
-						return true // inspect the actual receiver expression
-					}
-				}
-				trap = v
-			}
-		}
-		return true
-	})
-	return
+			return true
+		})
+	}
+	inspect(x, false)
+	return out
+}
+
+// Legacy receiver and storage checks may need any trap, even one already
+// required before a call in the same expression.
+func (e Emitter) orderEffects(x ast.Expr) (hasCall bool, trap ast.Node) {
+	f := e.goOperandOrder(x)
+	return f.call, f.trap
 }
 
 func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {
-	type effects struct {
-		call bool
-		trap ast.Node
-	}
-	memo := map[ast.Expr]effects{}
+	memo := map[ast.Expr]operandOrder{}
 	check := func(group []ast.Expr) {
 		var earlierCall bool
-		var earlierTrap ast.Node
+		var earlierTrap, earlierFreeTrap ast.Node
 		for _, expr := range group {
 			if expr == nil {
 				continue
 			}
 			f, ok := memo[expr]
 			if !ok {
-				f.call, f.trap = e.orderEffects(expr)
+				f = e.goOperandOrder(expr)
 				memo[expr] = f
 			}
-			if f.call && earlierTrap != nil {
+			if f.call && earlierFreeTrap != nil {
+				e.reject(earlierFreeTrap, detail)
+			}
+			if f.unorderedEffect && earlierTrap != nil {
 				e.reject(earlierTrap, detail)
 			}
 			if earlierCall && f.trap != nil {
@@ -177,6 +232,9 @@ func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {
 			earlierCall = earlierCall || f.call
 			if earlierTrap == nil {
 				earlierTrap = f.trap
+			}
+			if earlierFreeTrap == nil {
+				earlierFreeTrap = f.freeTrap
 			}
 		}
 	}
@@ -195,6 +253,9 @@ func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {
 		// inside an RHS. A call is not a sibling of its own arguments:
 		// f(s[i]) must obtain the argument before entering f.
 		ast.Inspect(expr, func(n ast.Node) bool {
+			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+				return false
+			}
 			switch x := n.(type) {
 			case *ast.FuncLit:
 				return false
@@ -203,9 +264,6 @@ func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {
 					check([]ast.Expr{x.X, x.Y})
 				}
 			case *ast.CallExpr:
-				if e.p.Info.Types[x].Value != nil {
-					return false
-				}
 				check(append([]ast.Expr{x.Fun}, x.Args...))
 			case *ast.IndexExpr:
 				check([]ast.Expr{host(x.X), x.Index})

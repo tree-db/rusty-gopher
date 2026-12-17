@@ -42,13 +42,18 @@ func (e Emitter) mapLit(n *ast.CompositeLit, m *types.Map) string {
 	return "<" + e.valueType(m, n) + ">::literal(vec![" + strings.Join(ps, ", ") + "])"
 }
 func (e Emitter) checkMapOrder(root ast.Node) {
-	type flags struct{ lookup, call bool }
+	type flags struct {
+		lookup, call bool
+		snapshot     bool // any backing snapshot during the operand
+		freeSnapshot bool // not required before an ordinary call inside this operand
+	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
 		}
 		var f flags
+		var callDepth int
 		var visit func(ast.Node) bool
 		visitPlace := func(owner ast.Expr) {
 			if id, ok := ast.Unparen(owner).(*ast.Ident); ok {
@@ -119,6 +124,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.lookup = true
 				}
 			case *ast.CallExpr:
+				if byteSnapshotInput(e.p, p) != nil {
+					f.snapshot = true
+					f.freeSnapshot = f.freeSnapshot || callDepth == 0
+				}
 				if !e.p.Info.Types[p.Fun].IsType() {
 					id, _ := ast.Unparen(p.Fun).(*ast.Ident)
 					b, _ := e.p.Info.Uses[id].(*types.Builtin)
@@ -135,6 +144,18 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					} else if (b == nil || b.Name() != "make") && !e.pureReadCall(p) {
 						f.call = true
 					}
+					if b == nil {
+						// A call must consume its own inputs before it
+						// executes. A snapshot obtained then cannot be
+						// moved past a later lexical sibling call.
+						callDepth++
+						ast.Inspect(p.Fun, visit)
+						for _, arg := range p.Args {
+							ast.Inspect(arg, visit)
+						}
+						callDepth--
+						return false
+					}
 				}
 			}
 			return true
@@ -150,11 +171,12 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				continue
 			}
 			f := get(a)
-			if old.lookup && f.call || old.call && f.lookup {
+			if (old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot) {
 				e.reject(n, "separate a map, pointer or slice read from sibling calls into separate statements")
 			}
 			old.lookup = old.lookup || f.lookup
 			old.call = old.call || f.call
+			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
 		}
 	}
 	// A fixed array field's address uses the owner expression. The

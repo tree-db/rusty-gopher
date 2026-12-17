@@ -82,6 +82,9 @@ func (e Emitter) checkArrayForInitViews(n *ast.ForStmt) {
 		return
 	}
 	ast.Inspect(n, func(at ast.Node) bool {
+		if x, ok := at.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+			return false
+		}
 		if x, ok := at.(*ast.SliceExpr); ok {
 			if s := e.arrayFieldSelector(x.X); s != nil {
 				if id, ok := ast.Unparen(s.X).(*ast.Ident); ok {

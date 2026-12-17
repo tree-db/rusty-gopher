@@ -778,7 +778,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.reject(x, "mixed named and anonymous record types are not lowered")
 	}
 	if goError(want) && !goError(info.TypeOf(x)) && !e.nilLiteral(x) {
-		if plan := e.taggedErrorPlan(info.TypeOf(x)); plan != nil {
+		if plan := e.taggedBoxPlan(x, want); plan != nil {
 			e.checkSiblingTrapOrder([]ast.Expr{x}, "tagged error boxing mixes calls with potentially trapping operands")
 			return fmt.Sprintf("crate::go_error::new_int(%d, %s)", plan.id, e.eval(x, nil))
 		}
@@ -1273,8 +1273,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				e.c.usesSlice = true
 				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
 			}
-			if goStr(dst) && goBytes(src) {
-				return "crate::go_string::Str::new(&(" + e.eval(n.Args[0], nil) + ").to_vec())"
+			if input := byteSnapshotInput(e.p, n); input != nil {
+				return "crate::go_string::Str::new(&(" + e.eval(input, nil) + ").to_vec())"
 			}
 			to := e.basic(info.TypeOf(n), n)
 			from := e.basic(info.TypeOf(n.Args[0]), n)
@@ -1668,13 +1668,7 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 	}
 	if e.c.hasTaggedErrors() {
 		for i, x := range list {
-			info := e.p.Info
-			box := goError(e.actualType(want[i]))
-			if call, ok := ast.Unparen(x).(*ast.CallExpr); ok && len(call.Args) == 1 &&
-				info.Types[call.Fun].IsType() && goError(info.TypeOf(call)) {
-				box, x = true, call.Args[0]
-			}
-			if box && e.taggedErrorPlan(info.TypeOf(x)) != nil {
+			if e.taggedTupleOperand(x, want[i]) {
 				e.checkSiblingTrapOrder(list, "tagged error tuple mixes calls with potentially trapping operands")
 				break
 			}
