@@ -29,8 +29,19 @@ for profile in debug release;do
  env -i PATH=/usr/bin:/bin "$w/rust/target/$profile/oracle" >"$w/rust.out"
  cmp "$w/go.out" "$w/rust.out"
 done
-sed -i 's/\.clone_from_slice(\&vals)/.clone_from_slice(\&vec![T::default(); n])/' "$w/rust/src/go_slice.rs"
-grep -Fq 'clone_from_slice(&vec![T::default(); n])' "$w/rust/src/go_slice.rs"
+# Knock out both the alias snapshot and disjoint-store writes; the stock
+# Writer test exercises the disjoint branch after the optimization.
+python3 - "$w/rust/src/go_slice.rs" <<'PY_MUTANT'
+from pathlib import Path
+import re,sys
+f=Path(sys.argv[1]);s=f.read_text()
+lo=s.index("    pub fn copy_from(")
+hi=s.index("\n}",lo)
+body,n=re.subn(r'\.clone_from_slice\(&vals(?:\[[^\]]+\])?\);',
+              '.clone_from_slice(&vec![T::default(); n]);',s[lo:hi])
+assert n==2
+f.write_text(s[:lo]+body+s[hi:])
+PY_MUTANT
 if cargo test --offline --locked --manifest-path "$w/rust/Cargo.toml" --lib >"$w/mutant" 2>&1;then exit 1;fi
 grep -q 'g_TestSliceWriter .*FAILED' "$w/mutant"
 grep -Fq 'bad read at 0 got 0 want 1' "$w/mutant"

@@ -485,6 +485,6 @@ pub fn g_toString(g_b: crate::go_slice::Slice<u8>) -> crate::go_string::Str {
     return {
         let _g_bs = (g_b).clone();
         assert!(_g_bs.len() != 0, "slice index out of range");
-        crate::go_string::Str::new(&_g_bs.to_vec())
+        _g_bs.with_values(crate::go_string::Str::new)
     };
 }

@@ -31,6 +31,13 @@ impl<T: Clone + Default> Slice<T> {
     pub fn to_vec(&self) -> Vec<T> {
         match &self.store { Some(s) => s.borrow()[self.off..self.off+self.len].to_vec(), None => Vec::new() }
     }
+    #[allow(dead_code)]
+    pub(crate) fn with_values<R>(&self,f:impl FnOnce(&[T])->R)->R {
+        match &self.store {
+            Some(s) => f(&s.borrow()[self.off..self.off+self.len]),
+            None => f(&[]),
+        }
+    }
     pub fn is_nil(&self)->bool { self.store.is_none() }
     pub fn len(&self)->i64 { self.len as i64 }
     pub fn cap(&self)->i64 { self.cap as i64 }
@@ -52,8 +59,17 @@ impl<T: Clone + Default> Slice<T> {
     pub fn copy_from(&self,other:Self)->i64 {
         let n=self.len.min(other.len);
         if n==0 { return 0; }
-        let vals=other.store.as_ref().unwrap().borrow()[other.off..other.off+n].to_vec();
-        self.store.as_ref().unwrap().borrow_mut()[self.off..self.off+n].clone_from_slice(&vals);
+        let dst=self.store.as_ref().unwrap();
+        let src=other.store.as_ref().unwrap();
+        if Rc::ptr_eq(dst,src) {
+            // An overlapping Go copy has memmove semantics. Preserve the
+            // snapshot and release its read borrow before mutating the store.
+            let vals=src.borrow()[other.off..other.off+n].to_vec();
+            dst.borrow_mut()[self.off..self.off+n].clone_from_slice(&vals);
+        } else {
+            let vals=src.borrow();
+            dst.borrow_mut()[self.off..self.off+n].clone_from_slice(&vals[other.off..other.off+n]);
+        }
         n as i64
     }
 }

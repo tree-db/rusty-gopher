@@ -63,5 +63,5 @@ func (e Emitter) emitBorrowedByteString(b *ast.Ident) string {
 	e.c.usesSlice = true
 	e.c.files["go2rust-borrowed-string.json"] = []byte("{\n  \"adapter\": \"unsafe.String(&b[0], len(b))\",\n  \"rust_behavior\": \"owned byte snapshot\",\n  \"go_precondition\": \"backing bytes are immutable while the string exists\",\n  \"rust_unsafe\": false\n}\n")
 	// Forming &b[0] fails for zero length even if len(b) is zero.
-	return "{ let _g_bs = " + e.eval(b, nil) + "; assert!(_g_bs.len() != 0, \"slice index out of range\"); crate::go_string::Str::new(&_g_bs.to_vec()) }"
+	return "{ let _g_bs = " + e.eval(b, nil) + "; assert!(_g_bs.len() != 0, \"slice index out of range\"); _g_bs.with_values(crate::go_string::Str::new) }"
 }

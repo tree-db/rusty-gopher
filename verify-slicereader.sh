@@ -34,7 +34,7 @@ base=pathlib.Path(sys.argv[1]);p=sys.argv[2]
 m=json.loads((base/'go2rust-manifest.json').read_text())['files']
 assert [(r['go'],r['role']) for r in m]== [(p+'/slicereader.go','production'),(p+'/slr_test.go','test')]
 r=(base/'src/ported'/p/'slicereader.rs').read_text()
-assert 'assert!(_g_bs.len() != 0' in r and 'Str::new(&_g_bs.to_vec())' in r and 'unsafe {' not in r
+assert 'assert!(_g_bs.len() != 0' in r and '_g_bs.with_values(crate::go_string::Str::new)' in r and 'unsafe {' not in r
 print('p_'+hashlib.sha256(m[0]['package'].encode()).hexdigest()[:16])
 PY
 )
@@ -56,7 +56,7 @@ for mode in debug release;do
 done
 # Fault detection: erase only the generated owned copy. The unchanged
 # original tests include readonly mode and must fail on the wrong string.
-sed -i 's/Str::new(\&_g_bs.to_vec())/Str::new(\&[])/' "$w/repeat/src/ported/$p/slicereader.rs"
+sed -i 's/_g_bs.with_values(crate::go_string::Str::new)/crate::go_string::Str::new(\&[])/' "$w/repeat/src/ported/$p/slicereader.rs"
 if cargo test --offline --locked --lib --manifest-path "$w/repeat/Cargo.toml" >"$w/mutant" 2>&1;then exit 1;fi
 grep -q 'g_TestSliceReader.*FAILED' "$w/mutant"
 grep -Fq 'readStr got ' "$w/mutant"

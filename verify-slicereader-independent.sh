@@ -121,8 +121,8 @@ s=Path(sys.argv[1]).read_text()
 if sys.argv[3] == 'no_index_trap':
     s,n=re.subn(r'assert!\(_g_bs.len\(\) != 0, "slice index out of range"\);','',s)
 else:
-    s,n=re.subn(r'Str::new\(&_g_bs.to_vec\(\)\)',
-             'Str::new(String::from_utf8_lossy(&_g_bs.to_vec()).as_bytes())',s)
+    s,n=re.subn(r'_g_bs\.with_values\(crate::go_string::Str::new\)',
+             '_g_bs.with_values(|view| crate::go_string::Str::new(String::from_utf8_lossy(view).as_bytes()))',s)
 assert n==1,sys.argv[3]
 Path(sys.argv[2]).write_text(s)
 PY
