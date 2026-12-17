@@ -97,7 +97,7 @@ func (c *Compiler) planABISize(p *Package, f *ast.FuncDecl, sig *types.Signature
 	return a
 }
 
-func (c *Compiler) allowABIUnsafe(p *Package, f *ast.File) bool {
+func (c *Compiler) allowCertifiedUnsafe(p *Package, f *ast.File) bool {
 	allow := map[*ast.Ident]bool{}
 	for _, d := range f.Decls {
 		if fn, ok := d.(*ast.FuncDecl); ok {
@@ -108,13 +108,21 @@ func (c *Compiler) allowABIUnsafe(p *Package, f *ast.File) bool {
 			}
 		}
 	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if _, pkg := borrowedByteString(p, call); pkg != nil {
+				allow[pkg] = true
+			}
+		}
+		return true
+	})
 	if len(allow) == 0 {
 		return false
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		if id, ok := n.(*ast.Ident); ok {
 			if o, ok := p.Info.Uses[id].(*types.PkgName); ok && o.Imported() == types.Unsafe && !allow[id] {
-				c.bad(id.Pos(), "unsupported", "unsafe is only admitted for certified Go ABI Sizeof operands")
+				c.bad(id.Pos(), "unsupported", "unsafe is only admitted for certified Go ABI Sizeof operands or checked immutable byte-string copies")
 			}
 		}
 		return true

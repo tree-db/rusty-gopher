@@ -1,0 +1,64 @@
+use go2rust_output::@PKG@::{g_NewReader, g_Reader};
+use go2rust_output::{go_slice::Slice, go_string::Str};
+use std::rc::Rc;
+
+fn message(e: Option<Rc<Str>>) -> String {
+    e.map_or_else(|| "-".to_owned(), |e| String::from_utf8_lossy(e.bytes()).into_owned())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut result = String::new();
+    for v in bytes { write!(result, "{v:02x}").unwrap(); }
+    result
+}
+
+fn uleb(mut word: u64) -> Vec<u8> {
+    let mut result = Vec::new();
+    while word >= 128 { result.push((word & 127) as u8 | 128); word >>= 7; }
+    result.push(word as u8);
+    result
+}
+
+fn main() {
+    for i in 0i64..96 {
+        let data = Slice::literal((0..160).map(|k| (i * 17 + k * 29) as u8).collect());
+        for ro in [false,true] {
+            let r = g_NewReader(data.clone(),ro);
+            let (pos,er) = g_Reader::g_Seek(r.clone(), (i * 19) % 77, 0);
+            let b = g_Reader::g_ReadUint8(r.clone());
+            let u = g_Reader::g_ReadUint32(r.clone());
+            let v = g_Reader::g_ReadUint64(r.clone());
+            let s = g_Reader::g_ReadString(r.clone(), i % 12);
+            println!("cursor {i} {ro} {pos} {} {b:02x} {u:08x} {v:016x} {} {}",message(er),hex(s.bytes()),g_Reader::g_Offset(r.clone()));
+
+            let _ = g_Reader::g_Seek(r.clone(), -(i%9), 2);
+            let dst = Slice::literal(vec![0xa5;16]);
+            let (n,er) = g_Reader::g_Read(r.clone(), dst.clone());
+            let (n0,e0) = g_Reader::g_Read(r.clone(), Slice::default());
+            println!("tail {i} {ro} {n} {} {n0} {} {} {}",message(er),message(e0),hex(&dst.to_vec()),g_Reader::g_Offset(r.clone()));
+
+            let (p2,er2) = g_Reader::g_Seek(r.clone(), -(i%7), 1);
+            let (p3,er3) = g_Reader::g_Seek(r.clone(),161+i,0);
+            let (p4,er4) = g_Reader::g_Seek(r.clone(),-161,2);
+            let (p5,er5) = g_Reader::g_Seek(r.clone(),0,19);
+            println!("seek {i} {ro} {p2} {} {p3} {} {p4} {} {p5} {} {}",message(er2),message(er3),message(er4),message(er5),g_Reader::g_Offset(r));
+        }
+    }
+    for i in 0u64..512 {
+        let v = if i < 128 { (1u64 << (i%64)).wrapping_sub(u64::from(i>=64)) } else { i.wrapping_mul(0x9e3779b97f4a7c15) };
+        let data = uleb(v);
+        let r = g_NewReader(Slice::literal(data.clone()),true);
+        let got = g_Reader::g_ReadULEB128(r.clone());
+        println!("uleb {i} {v:016x} {} {got:016x} {}",hex(&data),g_Reader::g_Offset(r));
+    }
+    for i in 0u8..32 {
+        let data = Slice::literal(vec![i,b'x',0xff,0,1,2,3,4]);
+        let r = g_NewReader(data.clone(),false);
+        data.set(0,data.get(0)^0xe0);
+        let s = g_Reader::g_ReadString(r.clone(),2);
+        let _ = g_Reader::g_Seek(r.clone(),0,0);
+        let (n,err) = g_Reader::g_Read(r.clone(),data.view(Some(1),Some(6),None));
+        println!("alias {i} {} {n} {} {} {}",hex(s.bytes()),message(err),hex(&data.to_vec()),g_Reader::g_Offset(r));
+    }
+}

@@ -1,0 +1,122 @@
+// Oracle only. All Reader operations call the unchanged Go SDK implementation.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"example.org/port-slicereader/internal/coverage/slicereader"
+)
+
+func num(s string) int64 {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+func data(raw string) []byte {
+	if raw == "-" {
+		return nil
+	}
+	if raw == "_" {
+		return []byte{}
+	}
+	b, err := hex.DecodeString(raw)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func status(err error) string {
+	if err == nil {
+		return "-"
+	}
+	return fmt.Sprintf("+%x", []byte(err.Error()))
+}
+
+func call(r *slicereader.Reader, backing []byte, op string) (result string) {
+	defer func() {
+		if recover() != nil {
+			result = "!"
+		}
+	}()
+	f := strings.Split(op, ":")
+	switch f[0] {
+	case "S":
+		p, e := r.Seek(num(f[1]), int(num(f[2])))
+		return fmt.Sprintf("%d/%s", p, status(e))
+	case "8":
+		return strconv.FormatUint(uint64(r.ReadUint8()), 10)
+	case "32":
+		return strconv.FormatUint(uint64(r.ReadUint32()), 10)
+	case "64":
+		return strconv.FormatUint(r.ReadUint64(), 10)
+	case "V":
+		return strconv.FormatUint(r.ReadULEB128(), 10)
+	case "T":
+		// The readonly string is observed then dropped here. No later write
+		// violates Go's unsafe.String backing-byte lifetime contract.
+		return fmt.Sprintf("%x", []byte(r.ReadString(num(f[1]))))
+	case "R":
+		full := bytes.Repeat([]byte{0x97}, 4+int(num(f[1])))
+		n, e := r.Read(full[2 : len(full)-2])
+		return fmt.Sprintf("%d/%s/%x", n, status(e), full)
+	case "A":
+		n, e := r.Read(backing[num(f[1]):num(f[2])])
+		return fmt.Sprintf("%d/%s/%x", n, status(e), backing)
+	case "M":
+		backing[num(f[1])] = byte(num(f[2]))
+		return fmt.Sprintf("%x", backing)
+	case "Q":
+		return "q"
+	default:
+		panic("bad command: " + op)
+	}
+}
+
+func ordinaryCopy() string {
+	b := []byte{0x80, 0xff, 0x00, 0x70, 0x11}
+	r := slicereader.NewReader(b[0:4], false)
+	s := r.ReadString(3)
+	b[0], b[1], b[2] = 8, 9, 10
+	return fmt.Sprintf("COPY;%x;%x;%d", []byte(s), b, r.Offset())
+}
+
+func main() {
+	in := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	fmt.Fprintln(out, ordinaryCopy())
+	for in.Scan() {
+		fields := strings.Fields(in.Text())
+		buf := data(fields[0])
+		ro := fields[1] == "1"
+		b := buf[num(fields[2]):num(fields[3]):num(fields[4])]
+		r := slicereader.NewReader(b, ro)
+		alias := r
+		s := slicereader.NewReader(b, ro)
+		fmt.Fprintf(out, "%t/%d/%d", b == nil, len(b), cap(b))
+		for k, op := range fields[5:] {
+			target := r
+			if strings.HasPrefix(op, ".") {
+				target, op = s, op[1:]
+			} else if k%2 != 0 {
+				target = alias
+			}
+			got := call(target, buf, op)
+			fmt.Fprintf(out, ";%s@%d/%d/%d", got, r.Offset(), alias.Offset(), s.Offset())
+		}
+		fmt.Fprintf(out, ";final:%x\n", buf)
+	}
+	if e := in.Err(); e != nil {
+		panic(e)
+	}
+}

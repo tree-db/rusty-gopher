@@ -1,0 +1,9 @@
+package direct
+
+import u "unsafe"
+
+// The fixture purposely does not guard zero length, unlike Go's stock
+// slicereader.toString helper. It isolates evaluation of &b[0].
+func Bytes(b []byte) string {
+	return u.String(&b[0], len(b))
+}

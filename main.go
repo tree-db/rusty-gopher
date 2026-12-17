@@ -1073,6 +1073,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if b, _ := borrowedByteString(e.p, n); b != nil {
+			return e.emitBorrowedByteString(b)
+		}
 		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
 			if v, ok := info.Uses[id].(*types.Var); ok {
 				if _, ok := e.testCallbacks[v]; ok {
@@ -1817,6 +1820,21 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if n.Tok == token.ADD_ASSIGN && goStr(t) {
 			return a + " = crate::go_string::Str::new(&[" + a + ".bytes(), (" + b + ").bytes()].concat());\n"
 		}
+		if n.Tok == token.OR_ASSIGN || n.Tok == token.AND_ASSIGN || n.Tok == token.XOR_ASSIGN || n.Tok == token.AND_NOT_ASSIGN {
+			id, ok := ast.Unparen(n.Lhs[0]).(*ast.Ident)
+			if !ok || e.globalVar(id) != nil {
+				e.reject(n, "integer bitwise compound assignment requires a local binding")
+			}
+			ty := e.basic(t, n)
+			if ty[0] != 'i' && ty[0] != 'u' {
+				e.reject(n, "bitwise compound assignment requires an integer")
+			}
+			op := strings.TrimSuffix(n.Tok.String(), "=")
+			if n.Tok == token.AND_NOT_ASSIGN {
+				op = "& !"
+			}
+			return a + " = " + a + " " + op + " (" + b + ");\n"
+		}
 		if m, ok := map[token.Token]string{token.ADD_ASSIGN: "wrapping_add", token.SUB_ASSIGN: "wrapping_sub", token.MUL_ASSIGN: "wrapping_mul"}[n.Tok]; ok {
 			typ := e.basic(t, n)
 			if typ[0] == 'i' || typ[0] == 'u' {
@@ -1954,6 +1972,14 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		m := "wrapping_add"
 		if n.Tok == token.DEC {
 			m = "wrapping_sub"
+		}
+		if p, path, ok := e.pointerPlace(n.X); ok {
+			place := "_g_inc_place" + path
+			dst := place
+			if path == "" {
+				dst = "*" + dst
+			}
+			return "{ let _g_inc_ptr = " + p + "; _g_inc_ptr.with_mut(|_g_inc_place| { " + dst + " = (" + dst + ")." + m + "(1" + t + "); }); }\n"
 		}
 		if x, ok := ast.Unparen(n.X).(*ast.IndexExpr); ok {
 			host, ok := ast.Unparen(x.X).(*ast.Ident)
@@ -2300,7 +2326,7 @@ func (c *Compiler) emit() {
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowABIUnsafe(p, f)) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
