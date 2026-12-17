@@ -14,48 +14,42 @@ pub fn g_main() {
         crate::p_e3ba68c48893a157::g_Positional((7i64), (8i64), true);
     let g_d: crate::p_e3ba68c48893a157::g_Lot =
         crate::p_e3ba68c48893a157::g_Shift((g_a).clone(), (3i64));
-    println!(
-        "{} {} {}",
-        ((g_z).clone()).g_Count,
-        ((g_z).clone()).g_Rate,
-        ((g_z).clone()).g_Ready
-    );
-    println!(
-        "{} {} {}",
-        ((g_a).clone()).g_Count,
-        ((g_a).clone()).g_Rate,
-        ((g_a).clone()).g_Ready
-    );
-    println!(
-        "{} {} {}",
-        ((g_b).clone()).g_Count,
-        ((g_b).clone()).g_Rate,
-        ((g_b).clone()).g_Ready
-    );
-    println!(
-        "{} {} {}",
-        ((g_c).clone()).g_Count,
-        ((g_c).clone()).g_Rate,
-        ((g_c).clone()).g_Ready
-    );
-    println!(
-        "{} {} {}",
-        ((g_d).clone()).g_Count,
-        ((g_d).clone()).g_Rate,
-        ((g_d).clone()).g_Ready
-    );
+    crate::go_string::line(&[
+        crate::go_string::display(((g_z).clone()).g_Count),
+        crate::go_string::display(((g_z).clone()).g_Rate),
+        crate::go_string::display(((g_z).clone()).g_Ready),
+    ]);
+    crate::go_string::line(&[
+        crate::go_string::display(((g_a).clone()).g_Count),
+        crate::go_string::display(((g_a).clone()).g_Rate),
+        crate::go_string::display(((g_a).clone()).g_Ready),
+    ]);
+    crate::go_string::line(&[
+        crate::go_string::display(((g_b).clone()).g_Count),
+        crate::go_string::display(((g_b).clone()).g_Rate),
+        crate::go_string::display(((g_b).clone()).g_Ready),
+    ]);
+    crate::go_string::line(&[
+        crate::go_string::display(((g_c).clone()).g_Count),
+        crate::go_string::display(((g_c).clone()).g_Rate),
+        crate::go_string::display(((g_c).clone()).g_Ready),
+    ]);
+    crate::go_string::line(&[
+        crate::go_string::display(((g_d).clone()).g_Count),
+        crate::go_string::display(((g_d).clone()).g_Rate),
+        crate::go_string::display(((g_d).clone()).g_Ready),
+    ]);
     let g_shelf: crate::p_e3ba68c48893a157::g_Shelf = crate::p_e3ba68c48893a157::g_Shelf {
         g_Lot: (g_a).clone(),
-        g_Name: String::from("north"),
+        g_Name: crate::go_string::Str::new(&[110, 111, 114, 116, 104]),
     };
     let mut g_copy: crate::p_e3ba68c48893a157::g_Shelf = (g_shelf).clone();
     g_copy.g_Lot.g_Count = (12i64);
-    g_copy.g_Name = String::from("south");
-    println!(
-        "{} {} {} {}",
+    g_copy.g_Name = crate::go_string::Str::new(&[115, 111, 117, 116, 104]);
+    crate::go_string::line(&[
         (((g_shelf).clone()).g_Name).clone(),
-        ((((g_shelf).clone()).g_Lot).clone()).g_Count,
+        crate::go_string::display(((((g_shelf).clone()).g_Lot).clone()).g_Count),
         (((g_copy).clone()).g_Name).clone(),
-        ((((g_copy).clone()).g_Lot).clone()).g_Count
-    );
+        crate::go_string::display(((((g_copy).clone()).g_Lot).clone()).g_Count),
+    ]);
 }

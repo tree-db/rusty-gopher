@@ -6,6 +6,7 @@
     non_upper_case_globals,
     unreachable_code
 )]
+pub mod go_string;
 #[path = "groups/p_0f1aab7c6ce22aa2/mod.rs"]
 pub mod p_0f1aab7c6ce22aa2;
 #[path = "groups/p_d77228f9958c48e6/mod.rs"]

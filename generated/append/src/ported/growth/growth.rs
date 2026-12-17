@@ -17,11 +17,11 @@ pub fn g_IntCap(g_n: i64) -> i64 {
     .cap();
 }
 pub fn g_StringCap(g_n: i64) -> i64 {
-    return ((<crate::go_slice::Slice<String>>::make(
+    return ((<crate::go_slice::Slice<crate::go_string::Str>>::make(
         usize::try_from(g_n).expect("slice bound out of range"),
         Some(usize::try_from(g_n).expect("slice bound out of range")),
     ))
-    .append_values(vec![String::from("a")], 16, true))
+    .append_values(vec![crate::go_string::Str::new(&[97])], 16, true))
     .cap();
 }
 pub fn g_BoolCap(g_n: i64) -> i64 {
@@ -53,9 +53,9 @@ pub fn g_BytesSpread(g_n: i64) -> i64 {
     .cap();
 }
 pub fn g_StringSpread(g_n: i64) -> i64 {
-    let g_z: crate::go_slice::Slice<String> = Default::default();
+    let g_z: crate::go_slice::Slice<crate::go_string::Str> = Default::default();
     return (((g_z).clone()).append_slice(
-        <crate::go_slice::Slice<String>>::make(
+        <crate::go_slice::Slice<crate::go_string::Str>>::make(
             usize::try_from(g_n).expect("slice bound out of range"),
             None,
         ),

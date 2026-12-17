@@ -5,7 +5,7 @@ impl crate::p_8445d2f1531cc68a::g_bin {
         g_n: i64,
     ) -> (
         crate::p_8445d2f1531cc68a::g_bin,
-        Option<std::rc::Rc<String>>,
+        Option<std::rc::Rc<crate::go_string::Str>>,
     ) {
         {
             if (g_n > ((g_b).clone()).g_remaining) {
@@ -17,7 +17,9 @@ impl crate::p_8445d2f1531cc68a::g_bin {
                             ((g_b).clone()).g_remaining,
                         )
                     },
-                    Some(std::rc::Rc::new(String::from("partial"))),
+                    Some(std::rc::Rc::new(crate::go_string::Str::new(&[
+                        112, 97, 114, 116, 105, 97, 108,
+                    ]))),
                 );
             }
         }
@@ -26,7 +28,7 @@ impl crate::p_8445d2f1531cc68a::g_bin {
                 let _g_receiver = (g_b).clone();
                 crate::p_8445d2f1531cc68a::g_bin::g_take(_g_receiver, g_n)
             },
-            <Option<std::rc::Rc<String>>>::default(),
+            <Option<std::rc::Rc<crate::go_string::Str>>>::default(),
         );
     }
 }

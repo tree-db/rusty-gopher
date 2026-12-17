@@ -40,6 +40,12 @@ impl<T: Clone + Default> Slice<T> {
             cap,
         }
     }
+    pub fn to_vec(&self) -> Vec<T> {
+        match &self.store {
+            Some(s) => s.borrow()[self.off..self.off + self.len].to_vec(),
+            None => Vec::new(),
+        }
+    }
     pub fn is_nil(&self) -> bool {
         self.store.is_none()
     }

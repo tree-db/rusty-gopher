@@ -13,7 +13,7 @@
     {
       "code": "unused_assignments",
       "path": "src/ported/wire/decode_test.rs",
-      "line": 46,
+      "line": 68,
       "message": "value assigned to `g_v` is never read"
     }
   ]

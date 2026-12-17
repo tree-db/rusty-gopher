@@ -6,23 +6,25 @@ pub fn g_main() {
             'go_body_1220: {
                 let (_gr0, _gr1) = crate::p_bdd8737450b17047::g_Forward(g_i);
                 let g_v: i64 = _gr0;
-                let g_err: Option<std::rc::Rc<String>> = _gr1;
+                let g_err: Option<std::rc::Rc<crate::go_string::Str>> = _gr1;
                 {
                     if ((g_err).clone()).is_none() {
-                        println!("{} {}", g_v, String::from("success"));
+                        crate::go_string::line(&[
+                            crate::go_string::display(g_v),
+                            crate::go_string::Str::new(&[115, 117, 99, 99, 101, 115, 115]),
+                        ]);
                     } else {
                         {
-                            println!(
-                                "{} {} {} {}",
-                                g_v,
-                                String::from("problem:"),
+                            crate::go_string::line(&[
+                                crate::go_string::display(g_v),
+                                crate::go_string::Str::new(&[112, 114, 111, 98, 108, 101, 109, 58]),
                                 ((g_err).clone())
                                     .as_ref()
                                     .expect("nil Go error")
-                                    .as_str()
-                                    .to_owned(),
-                                crate::p_bdd8737450b17047::g_Scored(g_i)
-                            );
+                                    .as_ref()
+                                    .clone(),
+                                crate::go_string::display(crate::p_bdd8737450b17047::g_Scored(g_i)),
+                            ]);
                         }
                     }
                 }

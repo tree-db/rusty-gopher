@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -43,6 +44,8 @@ type Compiler struct {
 	files       map[string][]byte
 	manifest    []Entry
 	usesSlice   bool
+	usesStd     bool
+	usesJSON    bool
 	heapClasses string
 }
 type Entry struct {
@@ -139,7 +142,7 @@ func load(src, appendProfile string) *Compiler {
 		c.files["go2rust-append-profile.json"] = receipt
 		args = append(args, heapBuildFlag)
 	}
-	args = append(args, "./...", "fmt", "testing", "errors")
+	args = append(args, "./...", "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv")
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	var errBuf bytes.Buffer
@@ -303,7 +306,7 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 	case types.Bool, types.UntypedBool:
 		return "bool"
 	case types.String, types.UntypedString:
-		return "String"
+		return "crate::go_string::Str"
 	}
 	e.reject(n, "unsupported scalar type: "+b.Name())
 	return ""
@@ -375,7 +378,7 @@ func (e Emitter) shift(op token.Token, a string, count ast.Expr, valueType types
 	return "{ let _gsval: " + t + " = " + a + "; let _gscount = u64::try_from(" + rhs + ").expect(\"negative shift\"); if _gscount >= " + t + "::BITS as u64 { " + over + " } else { _gsval." + m + "(_gscount as u32) } }"
 }
 
-const rustError = "Option<std::rc::Rc<String>>"
+const rustError = "Option<std::rc::Rc<crate::go_string::Str>>"
 
 func goError(t types.Type) bool {
 	return t != nil && types.Identical(types.Unalias(t), types.Universe.Lookup("error").Type())
@@ -387,6 +390,18 @@ func (e Emitter) nilLiteral(x ast.Expr) bool {
 	}
 	_, ok = e.p.Info.ObjectOf(id).(*types.Nil)
 	return ok
+}
+func goStr(t types.Type) bool {
+	if b, ok := t.(*types.Basic); ok {
+		return b.Info()&types.IsString != 0
+	}
+	return false
+}
+func goBytes(t types.Type) bool {
+	if x, ok := t.(*types.Slice); ok {
+		return types.Identical(x.Elem(), types.Typ[types.Byte])
+	}
+	return false
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if goError(t) {
@@ -468,11 +483,13 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	case constant.Bool:
 		return tv.Value.String()
 	case constant.String:
-		v := constant.StringVal(tv.Value)
-		if !utf8.ValidString(v) {
-			e.reject(n, "non-UTF8 Go string")
+		v := []byte(constant.StringVal(tv.Value))
+		var b strings.Builder
+		b.WriteString("crate::go_string::Str::new(&[")
+		for _, x := range v {
+			fmt.Fprintf(&b, "%d,", x)
 		}
-		return "String::from(" + quote(v) + ")"
+		return b.String() + "])"
 	case constant.Int:
 		return "(" + tv.Value.ExactString() + s + ")"
 	}
@@ -510,6 +527,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.IndexExpr:
+		if goStr(info.TypeOf(n.X)) {
+			return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
+		}
 		if e.arrayType(info.TypeOf(n.X), n) != nil {
 			return "(" + e.eval(n.X, nil) + ")[" + e.index(n.Index) + "].clone()"
 		}
@@ -518,6 +538,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
+		if goStr(info.TypeOf(n.X)) {
+			return "(" + e.eval(n.X, nil) + ").view(" + e.bound(n.Low) + ", " + e.bound(n.High) + ")"
+		}
 		if e.sliceType(info.TypeOf(n.X), n) == nil {
 			e.reject(n, "reslicing requires supported slice")
 		}
@@ -669,7 +692,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		a, b := e.eval(n.X, lt), e.eval(n.Y, rt)
 		typ := e.basic(info.TypeOf(n), n)
-		if typ == "String" && n.Op == token.ADD {
+		if goStr(info.TypeOf(n)) && n.Op == token.ADD {
 			return "(" + a + " + &(" + b + "))"
 		}
 		if m, ok := map[token.Token]string{token.ADD: "wrapping_add", token.SUB: "wrapping_sub", token.MUL: "wrapping_mul", token.QUO: "wrapping_div", token.REM: "wrapping_rem"}[n.Op]; ok && (typ[0] == 'i' || typ[0] == 'u') {
@@ -694,13 +717,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					e.reject(n, "append result must be a supported primitive slice")
 				}
 				g := e.basic(q.Elem(), n)
-				widths := map[string]int{"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "i64": 8, "u64": 8, "String": 16}
+				widths := map[string]int{"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "i64": 8, "u64": 8, "crate::go_string::Str": 16}
 				w := widths[g]
 				if w == 0 {
 					e.reject(n, "missing element allocation policy")
 				}
 				host := e.eval(n.Args[0], info.TypeOf(n))
-				params := fmt.Sprintf(", %d, %t", w, g == "String")
+				params := fmt.Sprintf(", %d, %t", w, g == "crate::go_string::Str")
 				if n.Ellipsis.IsValid() {
 					tail := e.sliceType(info.TypeOf(n.Args[1]), n)
 					if tail == nil || !types.Identical(q.Elem(), tail.Elem()) {
@@ -719,6 +742,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			e.reject(n, "variadic calls")
 		}
 		if info.Types[n.Fun].IsType() {
+			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
+			if goBytes(dst) && goStr(src) {
+				e.c.usesSlice = true
+				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
+			}
+			if goStr(dst) && goBytes(src) {
+				return "crate::go_string::Str::new(&(" + e.eval(n.Args[0], nil) + ").to_vec())"
+			}
 			to := e.basic(info.TypeOf(n), n)
 			from := e.basic(info.TypeOf(n.Args[0]), n)
 			if (to[0] == 'i' || to[0] == 'u') && (from[0] == 'i' || from[0] == 'u') {
@@ -728,7 +759,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
 			if m := info.Selections[sel]; goError(info.TypeOf(sel.X)) && m != nil && m.Kind() == types.MethodVal && m.Obj().Name() == "Error" && len(n.Args) == 0 {
-				return "(" + e.eval(sel.X, nil) + ").as_ref().expect(" + quote("nil Go error") + ").as_str().to_owned()"
+				return "(" + e.eval(sel.X, nil) + ").as_ref().expect(" + quote("nil Go error") + ").as_ref().clone()"
 			}
 			if f, ok := info.Uses[sel.Sel].(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() == "errors" && f.Name() == "New" && len(n.Args) == 1 && goError(info.TypeOf(n)) {
 				if pkg, ok := ast.Unparen(sel.X).(*ast.Ident); ok {
@@ -738,14 +769,69 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 			}
 			if id, ok := sel.X.(*ast.Ident); ok {
+				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
+					var adapter string
+					switch pkg.Imported().Path() + "." + sel.Sel.Name {
+					case "bytes.IndexByte":
+						adapter = "index_byte"
+					case "unicode/utf8.Valid":
+						adapter = "valid_utf8"
+					case "encoding/json.Valid":
+						adapter = "valid_json"
+						e.c.usesJSON = true
+					case "strconv.ParseUint":
+						val := func(a ast.Expr, w string) bool { v := info.Types[a].Value; return v != nil && v.ExactString() == w }
+						if len(n.Args) != 3 || !val(n.Args[1], "16") || !val(n.Args[2], "16") {
+							e.reject(n, "ParseUint requires constant base 16 and bit size 16")
+						}
+						adapter = "parse_uint16_hex"
+					}
+					if adapter != "" {
+						e.c.usesStd = true
+						e.c.usesSlice = true
+						sig := info.TypeOf(n.Fun).(*types.Signature)
+						if len(n.Args) != sig.Params().Len() {
+							e.reject(n, "unsupported standard library call form")
+						}
+						var args []string
+						for i, a := range n.Args {
+							if adapter == "parse_uint16_hex" && i > 0 {
+								break
+							}
+							args = append(args, e.eval(a, sig.Params().At(i).Type()))
+						}
+						return "crate::go_std::" + adapter + "(" + strings.Join(args, ", ") + ")"
+					}
+				}
+			}
+			if id, ok := sel.X.(*ast.Ident); ok {
 				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Println" {
 					var args []string
 					for _, arg := range n.Args {
-						e.basic(info.TypeOf(arg), arg)
-						args = append(args, e.eval(arg, nil))
+						t := info.TypeOf(arg)
+						e.basic(t, arg)
+						argCode := e.eval(arg, nil)
+						if !goStr(t) {
+							argCode = "crate::go_string::display(" + argCode + ")"
+						}
+						args = append(args, argCode)
 					}
-					return "println!(" + quote(strings.TrimSpace(strings.Repeat("{} ", len(args)))) + joinArgs(args) + ")"
-				} else if e.test && id.Name == e.tname && types.TypeString(info.TypeOf(id), nil) == "*testing.T" && (sel.Sel.Name == "Fatal" || sel.Sel.Name == "Error") {
+					return "crate::go_string::line(&[" + strings.Join(args, ", ") + "])"
+				} else if e.test && id.Name == e.tname && types.TypeString(info.TypeOf(id), nil) == "*testing.T" && (sel.Sel.Name == "Fatal" || sel.Sel.Name == "Error" || sel.Sel.Name == "Errorf") {
+					if sel.Sel.Name == "Errorf" {
+						if len(n.Args) != 2 || !goStr(info.TypeOf(n.Args[1])) {
+							e.reject(n, "Errorf supports one quoted string argument")
+						}
+						v := info.Types[n.Args[0]].Value
+						if v == nil || v.Kind() != constant.String {
+							e.reject(n, "Errorf requires a constant format")
+						}
+						f := constant.StringVal(v)
+						if !utf8.ValidString(f) || strings.Count(f, "%") != 1 || !strings.HasSuffix(f, "%q") {
+							e.reject(n, "Errorf supports a literal prefix followed by %q")
+						}
+						return "{ let _msg = crate::go_string::go_quote(&" + e.eval(n.Args[1], nil) + "); _g_failed = true; eprintln!(\"{}{}\", " + quote(strings.TrimSuffix(f, "%q")) + ", String::from_utf8_lossy(&_msg)); }"
+					}
 					if sel.Sel.Name == "Error" {
 						e.reject(n, "testing.Error accumulation")
 					}
@@ -789,7 +875,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "(" + e.eval(n.Args[0], nil) + ")." + b.Name() + "()"
 					}
 				}
-				if b.Name() == "len" && len(n.Args) == 1 && e.basic(info.TypeOf(n.Args[0]), n) == "String" {
+				if b.Name() == "len" && len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) {
 					return "(" + e.eval(n.Args[0], nil) + ").len() as i64"
 				}
 				e.reject(n, "unsupported builtin "+b.Name())
@@ -1085,6 +1171,36 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			s += "else {\n" + e.stmt(n.Else, ret) + "}\n"
 		}
 		return s + "}\n"
+	case *ast.SwitchStmt:
+		if n.Tag != nil {
+			e.reject(n, "only expressionless switch is supported")
+		}
+		label := fmt.Sprintf("'go_switch_%d", n.Pos())
+		child := e
+		child.loopExit = "break " + label
+		var b strings.Builder
+		b.WriteString(label + ": {\n")
+		if n.Init != nil {
+			b.WriteString(e.stmt(n.Init, ret))
+		}
+		var fallback *ast.CaseClause
+		for _, stmt := range n.Body.List {
+			item := stmt.(*ast.CaseClause)
+			if len(item.List) == 0 {
+				fallback = item
+				continue
+			}
+			predicates := make([]string, len(item.List))
+			for i, c := range item.List {
+				predicates[i] = "(" + e.eval(c, types.Typ[types.Bool]) + ")"
+			}
+			b.WriteString("if " + strings.Join(predicates, " || ") + " {\n" + child.seq(item.Body, ret) + "break " + label + ";\n}\n")
+		}
+		if fallback != nil {
+			b.WriteString("{\n" + child.seq(fallback.Body, ret) + "}\n")
+		}
+		b.WriteString("}\n")
+		return b.String()
 	case *ast.RangeStmt:
 		return e.rangeStmt(n, ret)
 	case *ast.ForStmt:
@@ -1103,7 +1219,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		body := fmt.Sprintf("'go_body_%d", n.Pos())
 		child.loopExit = "break " + loop
 		child.loopNext = "break " + body
-		return "{\n" + a + loop + ": while " + c + " {\n" + body + ": {\n" + child.seq(n.Body.List, ret) + "}\n" + b + "}\n}\n"
+		syntax := "while " + c
+		if n.Cond == nil {
+			syntax = "loop"
+		}
+		return "{\n" + a + loop + ": " + syntax + " {\n" + body + ": {\n" + child.seq(n.Body.List, ret) + "}\n" + b + "}\n}\n"
 	case *ast.IncDecStmt:
 		a := e.lhs(n.X)
 		t := e.basic(e.p.Info.TypeOf(n.X), n)
@@ -1238,16 +1358,28 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if isTest {
 		prefix = "#[test]\nfn "
 	}
-	body := prefix + name(f.Name.Name) + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + e.seq(f.Body.List, rt) + "}\n"
+	code := e.seq(f.Body.List, rt)
+	if isTest {
+		code = "let mut _g_failed = false;\n(|| {\n" + code + "})();\nassert!(!_g_failed, \"Go test reported one or more errors\");\n"
+	}
+	body := prefix + name(f.Name.Name) + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
 	if receiverType != "" {
 		return "impl " + receiverType + " {\n" + body + "}\n", false
 	}
 	return body, !isTest
 }
+func allowedImport(v string) bool {
+	switch v {
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv":
+		return true
+	}
+	return false
+}
 func (c *Compiler) emit() {
 	var mainName string
 	var top strings.Builder
-	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\n")
+	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
+	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		pn := packageName(k)
@@ -1291,7 +1423,7 @@ func (c *Compiler) emit() {
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && v != "fmt" && v != "testing" && v != "errors" {
+							if c.pkgs[v] == nil && !allowedImport(v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -1316,7 +1448,7 @@ func (c *Compiler) emit() {
 							}
 							o := p.Info.Defs[id].(*types.Const)
 							t := e.basic(o.Type(), id)
-							if t == "String" {
+							if goStr(o.Type()) {
 								e.reject(id, "package string constant")
 							}
 							fmt.Fprintf(&body, "pub const %s: %s = %s;\n", name(id.Name), t, e.constant(types.TypeAndValue{Type: o.Type(), Value: o.Val()}, id, nil))
@@ -1352,6 +1484,19 @@ func (c *Compiler) emit() {
 	if mainName != "" {
 		file = "src/main.rs"
 		fmt.Fprintf(&top, "fn main() { crate::%s::g_main(); }\n", mainName)
+	}
+	if c.usesJSON {
+		cmd := exec.Command("go", "env", "GOEXPERIMENT")
+		cmd.Dir = c.root
+		out, err := cmd.Output()
+		if err != nil || strings.Contains(strings.TrimSpace(string(out)), "jsonv2") {
+			fail("stdlib-profile", "encoding/json.Valid requires stock Go JSON v1")
+		}
+	}
+	if c.usesStd {
+		c.files["go2rust-stdlib-adapters.json"] = []byte("{\"provided\":[\"bytes.IndexByte\",\"unicode/utf8.Valid\",\"encoding/json.Valid (JSON v1 syntax)\",\"strconv.ParseUint (base 16, bit size 16)\"]}\n")
+		top.WriteString("pub mod go_std;\n")
+		c.files["src/go_std.rs"] = []byte(stdRuntime)
 	}
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
@@ -1415,4 +1560,28 @@ func (c *Compiler) publish(out, mode string) error {
 		return fmt.Errorf("output must not already exist")
 	}
 	return os.Rename(tmp, dst)
+}
+
+func printTable() string {
+	var b strings.Builder
+	b.WriteString("fn is_go_print(r: u32) -> bool { matches!(r, ")
+	sep := ""
+	for low := rune(0); low <= 0x10ffff; low++ {
+		if !strconv.IsPrint(low) {
+			continue
+		}
+		hi := low
+		for hi < 0x10ffff && strconv.IsPrint(hi+1) {
+			hi++
+		}
+		if hi == low {
+			fmt.Fprintf(&b, "%s%d", sep, low)
+		} else {
+			fmt.Fprintf(&b, "%s%d..=%d", sep, low, hi)
+		}
+		low = hi
+		sep = "|"
+	}
+	b.WriteString(") }\n")
+	return b.String()
 }

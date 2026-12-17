@@ -8,5 +8,5 @@ pub struct g_Lot {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct g_Shelf {
     pub g_Lot: crate::p_e3ba68c48893a157::g_Lot,
-    pub g_Name: String,
+    pub g_Name: crate::go_string::Str,
 }

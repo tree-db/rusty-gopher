@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "valid.go",
+      "rust": "src/ported/valid.rs",
+      "package": "treedb.dev/internal/strictjson",
+      "role": "production",
+      "sha256": "391f7a997c3ffa01531a8a0781fc5217ead04302b1d5ef38f0e6b6b42306f79b"
+    },
+    {
+      "go": "valid_test.go",
+      "rust": "src/ported/valid_test.rs",
+      "package": "treedb.dev/internal/strictjson",
+      "role": "test",
+      "sha256": "d5d702d76c65b34404a4363c2549a21240a1cc60d5250f9b328262232b51512e"
+    }
+  ],
+  "not_selected": null
+}

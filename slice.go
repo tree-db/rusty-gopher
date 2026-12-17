@@ -28,6 +28,9 @@ impl<T: Clone + Default> Slice<T> {
         assert!(len <= cap, "slice length exceeds capacity");
         Self {store:Some(Rc::new(RefCell::new(vec![T::default();cap]))), off:0,len,cap}
     }
+    pub fn to_vec(&self) -> Vec<T> {
+        match &self.store { Some(s) => s.borrow()[self.off..self.off+self.len].to_vec(), None => Vec::new() }
+    }
     pub fn is_nil(&self)->bool { self.store.is_none() }
     pub fn len(&self)->i64 { self.len as i64 }
     pub fn cap(&self)->i64 { self.cap as i64 }

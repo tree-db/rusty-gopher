@@ -1,4 +1,6 @@
-# Go → Rust transpiler v0.10
+# Go → Rust transpiler v0.11
+
+**For a working real-package example, start with [START-HERE.md](START-HERE.md).**
 
 This is an executable source-to-source compiler for an explicit Go subset, not
 a manual port or an inventory-only tool. The compiler itself is Go and uses
@@ -42,7 +44,7 @@ tests before and after cleanup. `verify-postprocess.sh` injects failures
 and unexpected mutations through the same CLI.
 
 **Executed scope:** scalar booleans and signed/unsigned integer widths,
-supported UTF-8 strings, ordinary functions and locals, numeric constants,
+supported byte-preserving Go strings, ordinary functions and locals, numeric constants,
 explicit scalar conversions, local package imports, simple if/for control flow,
 short circuit, integer wrapping including the signed minimum divided by -1,
 a named value-only structs with nested fields, zero values, keyed or positional
@@ -91,7 +93,7 @@ and 1 with this exact heap profile; for a local nil `[]byte` it was 32 versus 8.
 string...)` and named/nested slices are unsupported.
 
 **Range:** Supported over typed integers (or integer literals), supported
-UTF-8 strings (UTF-8 byte offsets and Unicode code points), and the above
+byte-preserving Go strings (UTF-8 byte offsets and Unicode code points), and the above
 primitive slices. Slice range captures the header/length once while reading
 each element at the start of its iteration, so writes through another view
 affect later elements. Supports no binding, blank bindings, fresh bindings,

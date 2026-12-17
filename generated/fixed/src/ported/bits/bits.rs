@@ -52,15 +52,23 @@ pub fn g_Bump(mut g_a: [u8; 3]) -> [u8; 3] {
     return (g_a).clone();
 }
 pub fn g_Tap(g_t: i64, g_v: u8) -> u8 {
-    println!("{} {}", String::from("tag"), g_t);
+    crate::go_string::line(&[
+        crate::go_string::Str::new(&[116, 97, 103]),
+        crate::go_string::display(g_t),
+    ]);
     return g_v;
 }
 pub fn g_Mark(g_v: i64) -> i64 {
-    println!("{} {}", String::from("index"), g_v);
+    crate::go_string::line(&[
+        crate::go_string::Str::new(&[105, 110, 100, 101, 120]),
+        crate::go_string::display(g_v),
+    ]);
     return g_v;
 }
 pub fn g_Array() -> [u8; 3] {
-    println!("{}", String::from("array-expr"));
+    crate::go_string::line(&[crate::go_string::Str::new(&[
+        97, 114, 114, 97, 121, 45, 101, 120, 112, 114,
+    ])]);
     return {
         let mut _ga: [u8; 3] = std::array::from_fn(|_| Default::default());
         _ga[0] = (1u8);

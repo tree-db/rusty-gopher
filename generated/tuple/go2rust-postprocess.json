@@ -13,19 +13,19 @@
     {
       "code": "unused_assignments",
       "path": "src/ported/cmd/demo/main.rs",
-      "line": 22,
+      "line": 49,
       "message": "value assigned to `g_x` is never read"
     },
     {
       "code": "non_camel_case_types",
       "path": "src/ported/tally/pair.rs",
-      "line": 18,
+      "line": 30,
       "message": "type `g_Box` should have an upper camel case name"
     },
     {
       "code": "unused_assignments",
       "path": "src/ported/tally/pair_test.rs",
-      "line": 16,
+      "line": 21,
       "message": "value assigned to `g_a` is never read"
     }
   ]

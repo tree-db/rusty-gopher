@@ -4,7 +4,10 @@ pub fn g_main() {
         <crate::go_slice::Slice<i64>>::literal(vec![(10i64), (20i64), (30i64), (40i64)]);
     let g_backing: crate::go_slice::Slice<i64> = (g_s).clone();
     {
-        let _grange = crate::p_5d1dd902f6d5b3c4::g_Observe(String::from("snapshot"), (g_s).clone());
+        let _grange = crate::p_5d1dd902f6d5b3c4::g_Observe(
+            crate::go_string::Str::new(&[115, 110, 97, 112, 115, 104, 111, 116]),
+            (g_s).clone(),
+        );
         'go_loop_936: for _gri in 0.._grange.len() {
             let _grvalue = _grange.get(_gri as usize);
             let g_i = _gri;
@@ -30,22 +33,35 @@ pub fn g_main() {
                     );
                 }
             }
-            println!("{} {} {}", String::from("visit"), g_i, g_v);
+            crate::go_string::line(&[
+                crate::go_string::Str::new(&[118, 105, 115, 105, 116]),
+                crate::go_string::display(g_i),
+                crate::go_string::display(g_v),
+            ]);
         }
     }
-    println!(
-        "{} {} {} {} {} {}",
-        String::from("after"),
-        ((g_s).clone()).len(),
-        ((g_s).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")),
-        ((g_backing).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")),
-        ((g_backing).clone()).get(usize::try_from((1i64)).expect("slice bound out of range")),
-        ((g_backing).clone()).get(usize::try_from((2i64)).expect("slice bound out of range"))
-    );
+    crate::go_string::line(&[
+        crate::go_string::Str::new(&[97, 102, 116, 101, 114]),
+        crate::go_string::display(((g_s).clone()).len()),
+        crate::go_string::display(
+            ((g_s).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")),
+        ),
+        crate::go_string::display(
+            ((g_backing).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")),
+        ),
+        crate::go_string::display(
+            ((g_backing).clone()).get(usize::try_from((1i64)).expect("slice bound out of range")),
+        ),
+        crate::go_string::display(
+            ((g_backing).clone()).get(usize::try_from((2i64)).expect("slice bound out of range")),
+        ),
+    ]);
     let mut g_sumI: i64 = (0i64);
     {
-        let _grange =
-            crate::p_5d1dd902f6d5b3c4::g_Observe(String::from("indices"), (g_backing).clone());
+        let _grange = crate::p_5d1dd902f6d5b3c4::g_Observe(
+            crate::go_string::Str::new(&[105, 110, 100, 105, 99, 101, 115]),
+            (g_backing).clone(),
+        );
         'go_loop_1212: for _gri in 0.._grange.len() {
             let g_i = _gri;
             g_sumI = g_sumI.wrapping_add(g_i);
@@ -64,21 +80,34 @@ pub fn g_main() {
             g_sumV = g_sumV.wrapping_add(g_v);
         }
     }
-    println!("{} {} {}", String::from("blank"), g_sumI, g_sumV);
+    crate::go_string::line(&[
+        crate::go_string::Str::new(&[98, 108, 97, 110, 107]),
+        crate::go_string::display(g_sumI),
+        crate::go_string::display(g_sumV),
+    ]);
     let g_n: crate::go_slice::Slice<i64> = Default::default();
     let (_gr0, _gr1) = ((-9i64), (-8i64));
     let mut g_oi: i64 = _gr0;
     let mut g_ov: i64 = _gr1;
     {
-        let _grange = crate::p_5d1dd902f6d5b3c4::g_Observe(String::from("nil"), (g_n).clone());
+        let _grange = crate::p_5d1dd902f6d5b3c4::g_Observe(
+            crate::go_string::Str::new(&[110, 105, 108]),
+            (g_n).clone(),
+        );
         'go_loop_1419: for _gri in 0.._grange.len() {
             let _grvalue = _grange.get(_gri as usize);
             g_oi = _gri;
             g_ov = _grvalue;
-            println!("{}", String::from("unexpected"));
+            crate::go_string::line(&[crate::go_string::Str::new(&[
+                117, 110, 101, 120, 112, 101, 99, 116, 101, 100,
+            ])]);
         }
     }
-    println!("{} {} {}", String::from("empty"), g_oi, g_ov);
+    crate::go_string::line(&[
+        crate::go_string::Str::new(&[101, 109, 112, 116, 121]),
+        crate::go_string::display(g_oi),
+        crate::go_string::display(g_ov),
+    ]);
     {
         let _grange = (g_backing).clone();
         'go_loop_1525: for _gri in 0.._grange.len() {
@@ -92,13 +121,20 @@ pub fn g_main() {
             }
         }
     }
-    println!("{} {} {}", String::from("assigned"), g_oi, g_ov);
+    crate::go_string::line(&[
+        crate::go_string::Str::new(&[97, 115, 115, 105, 103, 110, 101, 100]),
+        crate::go_string::display(g_oi),
+        crate::go_string::display(g_ov),
+    ]);
     let mut g_k: u8 = Default::default();
     {
         let _grange: u8 = (3u8);
         'go_loop_1632: for _gri in 0u8.._grange {
             g_k = _gri;
-            println!("{} {}", String::from("typed"), g_k);
+            crate::go_string::line(&[
+                crate::go_string::Str::new(&[116, 121, 112, 101, 100]),
+                crate::go_string::display(g_k),
+            ]);
         }
     }
     let mut g_count: i64 = (0i64);
@@ -114,19 +150,22 @@ pub fn g_main() {
             g_count = g_count.wrapping_add(1i64);
         }
     }
-    println!(
-        "{} {} {} {}",
-        String::from("count"),
-        g_count,
-        String::from("nested"),
-        crate::p_5d1dd902f6d5b3c4::g_Nested()
-    );
+    crate::go_string::line(&[
+        crate::go_string::Str::new(&[99, 111, 117, 110, 116]),
+        crate::go_string::display(g_count),
+        crate::go_string::Str::new(&[110, 101, 115, 116, 101, 100]),
+        crate::go_string::display(crate::p_5d1dd902f6d5b3c4::g_Nested()),
+    ]);
     {
-        let _grange = String::from("aé🙂");
+        let _grange = crate::go_string::Str::new(&[97, 195, 169, 240, 159, 153, 130]);
         'go_loop_1803: for (_gri, _grvalue) in _grange.char_indices() {
             let g_i = _gri as i64;
             let g_r = _grvalue as i32;
-            println!("{} {} {}", String::from("rune"), g_i, g_r);
+            crate::go_string::line(&[
+                crate::go_string::Str::new(&[114, 117, 110, 101]),
+                crate::go_string::display(g_i),
+                crate::go_string::display(g_r),
+            ]);
         }
     }
 }
