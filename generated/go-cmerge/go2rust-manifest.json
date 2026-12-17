@@ -1,0 +1,37 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/coverage/cmerge/merge.go",
+      "rust": "src/ported/internal/coverage/cmerge/merge.rs",
+      "package": "internal/coverage/cmerge",
+      "role": "production",
+      "sha256": "72717dca6c0735baf60e2f31fd51e0249a07a5206ee3ec6b88ee88322797370f"
+    },
+    {
+      "go": "internal/coverage/cmerge/merge_test.go",
+      "rust": "src/ported/internal/coverage/cmerge/merge_test.rs",
+      "package": "internal/coverage/cmerge_test [internal/coverage/cmerge.test]",
+      "role": "test",
+      "sha256": "717dc1b5a208dd85b31af67e3adc0e813e34ff7f3ced6f7d688c8087c11f1bec"
+    },
+    {
+      "go": "internal/coverage/defs.go",
+      "rust": "src/ported/internal/coverage/defs.rs",
+      "package": "internal/coverage",
+      "role": "production",
+      "sha256": "51b1def9f38093370ad29c402c7cac83d4e47842615d59ce9e0b60b884e28425"
+    },
+    {
+      "go": "internal/coverage/pkid.go",
+      "rust": "src/ported/internal/coverage/pkid.rs",
+      "package": "internal/coverage",
+      "role": "production",
+      "sha256": "c86e28f23fa3ace336e5b61aa16cd5c5921deb4d660c0ddf2f7cb1897af6e8b1"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "internal/coverage/cmerge_test [internal/coverage/cmerge.test]"
+  ]
+}

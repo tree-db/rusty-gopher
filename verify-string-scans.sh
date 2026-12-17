@@ -74,14 +74,14 @@ if cmp -s "$w/expected" "$w/mutant"; then
     echo 'incorrect whitespace property survived' >&2; exit 1
 fi
 
-# This does not silently change the exported Rust ABI of a Go constant.
+# Plain exported strings are raw bytes (covered by cmerge); named strings still have no const ABI.
 mkdir "$w/public"
 cp "$w/go/go.mod" "$w/public/go.mod"
-printf 'package main\nconst Published = "bytes"\nfunc main(){}\n' >"$w/public/main.go"
+printf 'package main\ntype Named string\nconst Published Named = "bytes"\nfunc main(){}\n' >"$w/public/main.go"
 (cd "$w/public"; go build -buildvcs=false -o "$w/valid-public-go" .)
 if "$w/gopher" translate --source "$w/public" --package . --tests omit --postprocess none --out "$w/refused" >"$w/public.log" 2>&1; then
-    echo 'public package string constant should be refused' >&2; exit 1
+    echo 'named package string constant should be refused' >&2; exit 1
 fi
-grep -F 'public or named package string constant has no Rust ABI' "$w/public.log" >/dev/null
+grep -F 'named package string constant has no Rust ABI' "$w/public.log" >/dev/null
 test ! -e "$w/refused"
 printf 'string scans: Go/Rust profiles match %s output lines; whitespace mutant rejected\n' "$(wc -l <"$w/expected")"

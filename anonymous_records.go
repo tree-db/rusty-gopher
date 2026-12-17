@@ -22,20 +22,21 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" {
 			e.reject(n, "anonymous records support only plain scalar fields")
 		}
-		var rt string
-		if e.test && testStringSlice(f.Type()) {
-			hasSlice = true
-			rt = e.valueType(f.Type(), n)
-		} else if name, ok := f.Type().(*types.Named); e.test && ok && e.c.checkPlainRecord(name, false) {
-			// A named flat value record contributes its exact Go identity,
-			// not the spelling or structural hash of a substitute record.
-			rt = e.valueType(name, n)
-		} else {
-			rt = e.basic(f.Type(), n)
-		}
-		// Go type identity treats byte/uint8 and rune/int32 as identical.
-		// Preserve named types, but give basic aliases a canonical spelling.
 		ft := f.Type()
+		var rt string
+		if normalized := testPlainScalarSlice(ft); e.test && normalized != nil {
+			hasSlice = true
+			rt = e.valueType(ft, n)
+			ft = normalized
+		} else if named, ok := ft.(*types.Named); e.test && ok && e.c.checkPlainRecord(named, false) {
+			// Named flat test records keep their exact Go identity.
+			rt = e.valueType(named, n)
+		} else {
+			rt = e.basic(ft, n)
+		}
+		// Go type identity treats byte/uint8 and rune/int32 as identical,
+		// including as the element of an admitted anonymous test slice.
+		// Never strip a genuinely named record or element type.
 		if b, ok := ft.(*types.Basic); ok {
 			ft = types.Typ[b.Kind()]
 		}
@@ -93,4 +94,18 @@ func mixedRecordTypes(a, b types.Type) bool {
 	_, x := a.Underlying().(*types.Struct)
 	_, y := b.Underlying().(*types.Struct)
 	return x && y
+}
+
+// Anonymous test rows can keep a copied slice header for builtin scalars.
+// Return its canonical key type, stripping aliases but not named elements.
+func testPlainScalarSlice(t types.Type) *types.Slice {
+	s, ok := types.Unalias(t).(*types.Slice)
+	if !ok {
+		return nil
+	}
+	b, ok := types.Unalias(s.Elem()).(*types.Basic)
+	if !ok || b.Kind() == types.Uintptr || b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
+		return nil
+	}
+	return types.NewSlice(types.Typ[b.Kind()])
 }

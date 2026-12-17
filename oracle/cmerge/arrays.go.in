@@ -1,0 +1,89 @@
+package main
+
+import "fmt"
+
+type Counter struct {
+	N int
+}
+
+type Owner struct {
+	Left int
+	_ [4]byte
+	Vals [3]int
+	_ uint16
+	Right int
+}
+
+type Mode int
+
+const Text = "prefix\x00\xff"
+
+func (m Mode) String() string {
+	switch m {
+	case 1:
+		return "one"
+	case 2:
+		return "two"
+	}
+	return "other"
+}
+
+type Stored struct {
+	M Mode
+}
+
+func modePair(p *Stored, other Mode) string {
+	return fmt.Sprintf("%s/%s", p.M.String(), other.String())
+}
+
+func tick(p *Counter) int {
+	p.N++
+	return p.N
+}
+
+func values(p *Counter) [2]int {
+	tick(p)
+	return [2]int{3,4}
+}
+
+func snapshot() {
+	a := [4]int{2,3,5,7}
+	view := a[:]
+	for i, x := range a {
+		if i == 0 {
+			view[1] = 30
+			a[3] = 70
+		}
+		fmt.Println("array", i, x)
+	}
+	fmt.Println("array backing", view[1], view[3])
+	var i, x int
+	for i, x = range a {
+	}
+	fmt.Println("array final", i, x)
+}
+
+func main() {
+	snapshot()
+	var nilOwner *Owner
+	sum := 0
+	for i := range nilOwner.Vals {
+		sum += i
+	}
+	fmt.Println("nil field index", sum)
+	c := &Counter{}
+	for i := range [2]int{tick(c), 19} {
+		fmt.Println("literal index", i)
+	}
+	for i := range values(c) {
+		fmt.Println("call index", i)
+	}
+	for i, v := range values(c) {
+		fmt.Println("call value", i, v)
+	}
+	fmt.Println("operand calls", c.N)
+	o := &Owner{Left:7, Right:11}
+	fmt.Println("padding and text", o.Left, o.Right, Text)
+	s := &Stored{M: 1}
+	fmt.Println("scalar case", modePair(s, 2))
+}

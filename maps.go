@@ -69,6 +69,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		lookup, call bool
 		snapshot     bool // any backing snapshot during the operand
 		freeSnapshot bool // not required before an ordinary call inside this operand
+		mathCall     bool // operand contains an admitted exact binary64 adapter
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -88,6 +89,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			ast.Inspect(owner, visit)
 		}
 		visit = func(n ast.Node) bool {
+			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+				return false
+			}
 			switch p := n.(type) {
 			case *ast.FuncLit:
 				return false
@@ -147,6 +151,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.lookup = true
 				}
 			case *ast.CallExpr:
+				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
 				if byteSnapshotInput(e.p, p) != nil {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
@@ -200,6 +205,12 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.lookup = old.lookup || f.lookup
 			old.call = old.call || f.call
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
+			old.mathCall = old.mathCall || f.mathCall
+		}
+		if old.mathCall && len(group) > 1 {
+			// Evaluating the adapter's own arguments safely does not order a
+			// trap in another expression against the adapter or its arguments.
+			e.checkSiblingTrapOrder(group, "math adapter sibling expressions mix calls with potentially trapping operands")
 		}
 	}
 	// A fixed array field's address uses the owner expression. The
@@ -217,6 +228,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		return x
 	}
 	ast.Inspect(root, func(n ast.Node) bool {
+		if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+			return false
+		}
 		switch p := n.(type) {
 		case *ast.BinaryExpr:
 			if p.Op != token.LAND && p.Op != token.LOR {
@@ -358,10 +372,14 @@ const goMapRangeProfile = `{
 // Type-checked operand reads and len/cap do not write each other's backing.
 func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	var obj types.Object
+	indirect := false
 	switch fn := ast.Unparen(call.Fun).(type) {
 	case *ast.Ident:
 		obj = e.p.Info.ObjectOf(fn)
 	case *ast.SelectorExpr:
+		if sel := e.p.Info.Selections[fn]; sel != nil {
+			indirect = sel.Indirect()
+		}
 		obj = e.p.Info.ObjectOf(fn.Sel)
 	}
 	f, ok := obj.(*types.Func)
@@ -375,8 +393,11 @@ func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	for _, file := range p.Files {
 		for _, raw := range file.Decls {
 			decl, ok := raw.(*ast.FuncDecl)
-			if !ok || p.Info.Defs[decl.Name] != f || decl.Body == nil || len(decl.Body.List) != 1 {
+			if !ok || p.Info.Defs[decl.Name] != f || decl.Body == nil {
 				continue
+			}
+			if len(decl.Body.List) != 1 {
+				return !indirect && readOnlyScalarSwitch(p, decl, f)
 			}
 			ret, ok := decl.Body.List[0].(*ast.ReturnStmt)
 			if !ok {

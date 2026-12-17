@@ -1,0 +1,37 @@
+package aliases
+
+import "testing"
+
+func TestAnonymousRecordSliceAliasIdentity(t *testing.T) {
+	var lhs struct {
+		B []byte
+		R []rune
+	}
+	var rhs struct {
+		B []uint8
+		R []int32
+	}
+	var viaAlias struct {
+		B []byte
+		R []int32
+	}
+	lhs = struct {
+		B []byte
+		R []rune
+	}{B: []byte{1, 2}, R: []rune{22, 33}}
+	rhs = lhs
+	viaAlias = rhs
+	rhs.B[0] = 7
+	viaAlias.R[1] = -113
+	if lhs.B[0] != 7 || lhs.R[1] != -113 || rhs.R[1] != -113 || viaAlias.B[0] != 7 {
+		t.Fatal("record assignment did not preserve shared slice backing")
+	}
+	var unset struct {
+		B []uint8
+		R []int32
+	}
+	lhs = unset
+	if lhs.B != nil || lhs.R != nil {
+		t.Fatal("record assignment did not preserve nil slice headers")
+	}
+}

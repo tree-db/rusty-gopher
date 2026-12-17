@@ -6,6 +6,35 @@ import (
 	"go/types"
 )
 
+// Match the compiler's admitted stdlib operations by typed package identity,
+// not by an identifier such as a user function named Abs.
+func (e Emitter) exactMathOrderCall(call *ast.CallExpr) bool {
+	if e.c.pkgs["math"] != nil {
+		return false
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	id, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	pkg, ok := e.p.Info.ObjectOf(id).(*types.PkgName)
+	if !ok || pkg.Imported().Path() != "math" {
+		return false
+	}
+	fn, ok := e.p.Info.ObjectOf(sel.Sel).(*types.Func)
+	if !ok || fn.Pkg() != pkg.Imported() {
+		return false
+	}
+	switch fn.Name() {
+	case "Abs", "Floor", "Inf", "Min", "Max":
+		return true
+	}
+	return false
+}
+
 // Emit only the exact stdlib operations whose binary64 behavior the pinned
 // profile qualifies. Rust's f64::min/max ignore a NaN operand and need not
 // agree with Go at signed zero, so do not substitute those primitives.
