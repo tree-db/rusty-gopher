@@ -1,0 +1,148 @@
+package main
+
+import (
+	"encoding/hex"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"reflect"
+	"strconv"
+	"strings"
+
+	g "github.com/rivo/uniseg"
+)
+
+type sample struct {
+	raw    string
+	expect [][]rune
+	corpus bool
+}
+
+func casesFromOriginalTest(path string) []sample {
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+	if err != nil {
+		panic(err)
+	}
+	var table *ast.CompositeLit
+	for _, d := range file.Decls {
+		if b, ok := d.(*ast.GenDecl); ok && b.Tok == token.VAR {
+			for _, x := range b.Specs {
+				v := x.(*ast.ValueSpec)
+				if len(v.Names) == 1 && v.Names[0].Name == "testCases" {
+					table = v.Values[0].(*ast.CompositeLit)
+				}
+			}
+		}
+	}
+	if table == nil {
+		panic("pinned testCases table missing")
+	}
+	out := make([]sample, 0, len(table.Elts))
+	for _, x := range table.Elts {
+		t := x.(*ast.CompositeLit)
+		row := sample{corpus: true}
+		var have int
+		for _, raw := range t.Elts {
+			k := raw.(*ast.KeyValueExpr)
+			switch k.Key.(*ast.Ident).Name {
+			case "original":
+				row.raw, err = strconv.Unquote(k.Value.(*ast.BasicLit).Value)
+				if err != nil {
+					panic(err)
+				}
+				have |= 1
+			case "expected":
+				runs := k.Value.(*ast.CompositeLit).Elts
+				for _, y := range runs {
+					vals := y.(*ast.CompositeLit).Elts
+					runes := make([]rune, 0, len(vals))
+					for _, z := range vals {
+						i, err := strconv.ParseInt(z.(*ast.BasicLit).Value, 0, 32)
+						if err != nil {
+							panic(err)
+						}
+						runes = append(runes, rune(i))
+					}
+					row.expect = append(row.expect, runes)
+				}
+				have |= 2
+			default:
+				panic("unknown conformance column")
+			}
+		}
+		if have != 3 {
+			panic("incomplete conformance item")
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func formatState(prefix string, id, i int, iter *g.Graphemes) {
+	lo, hi := iter.Positions()
+	runes, text, bytes := iter.Runes(), iter.Str(), iter.Bytes()
+	for _, x := range bytes[len(bytes):cap(bytes)] {
+		if x != 0 {
+			panic("Go byte allocation exposes nonzero spare capacity")
+		}
+	}
+	fmt.Printf("%s %d %d %d %d %t %t %d/%d:%x %x", prefix, id, i, lo, hi, runes == nil, bytes == nil, len(bytes), cap(bytes), bytes, text)
+	for _, r := range runes {
+		fmt.Printf(" %x", r)
+	}
+	fmt.Println()
+}
+
+func main() {
+	if len(os.Args) != 3 {
+		panic("pinned Go test path and Rust case path required")
+	}
+	samples := casesFromOriginalTest(os.Args[1])
+	originalCount := len(samples)
+	for i := 0; i < 256; i++ {
+		a := byte(i)
+		samples = append(samples, sample{raw: string([]byte{a})}, sample{raw: string([]byte{'a', a, 0x80, 0xc3, 0xa9, a, 'z'})})
+	}
+	for _, n := range []int{0, 1, 3, 4, 7, 15, 16, 18, 24, 42, 64, 127, 1023, 16384} {
+		samples = append(samples, sample{raw: "a" + strings.Repeat("\u0301", n)})
+	}
+	data, err := os.Create(os.Args[2])
+	if err != nil {
+		panic(err)
+	}
+	defer data.Close()
+	fmt.Fprintln(data, originalCount)
+	fmt.Println("CORPUS", originalCount)
+	for id, s := range samples {
+		fmt.Fprintln(data, hex.EncodeToString([]byte(s.raw)))
+		iter := g.NewGraphemes(s.raw)
+		fmt.Printf("C %d %d %d\n", id, len(s.raw), g.GraphemeClusterCount(s.raw))
+		formatState("E", id, 0, iter)
+		var observed [][]rune
+		for i := 0; iter.Next(); i++ {
+			if i > len(s.raw) {
+				panic("nonterminating grapheme iterator")
+			}
+			observed = append(observed, append([]rune(nil), iter.Runes()...))
+			formatState("T", id, i, iter)
+		}
+		if s.corpus && !reflect.DeepEqual(observed, s.expect) {
+			panic(fmt.Sprintf("original expected rune clusters changed at input %d", id))
+		}
+		formatState("L", id, len(observed), iter)
+		iter.Reset()
+		if iter.Next() {
+			formatState("R", id, 0, iter)
+		}
+	}
+	x := g.NewGraphemes("a\u0301b")
+	x.Next()
+	r := x.Runes()
+	old := x.Str()
+	b := x.Bytes()
+	r[0] = 'x'
+	r[1] = -1
+	fmt.Printf("ALIAS %x %x %x %x\n", old, b, x.Str(), x.Bytes())
+}

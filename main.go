@@ -44,6 +44,11 @@ type Package struct {
 	State int
 }
 type Compiler struct {
+	usesRuneScalarText, usesRuneSliceText bool
+	usesReturnedRuneBytes                 bool
+	heapNoInline                          bool
+	returnedRuneBytes                     map[*ast.CallExpr]ast.Expr
+
 	searchPrimitives     searchPrimitives
 	usesTypedPanic       bool
 	typedPanicProduction bool
@@ -130,6 +135,8 @@ type Compiler struct {
 
 	benchmarkN       int64
 	benchmarkHandles map[*types.Func]*types.Var
+	testExamples     map[*types.Func]testExample
+	testRuneTables   map[*types.Var]bool
 
 	exactFloatMath   map[string]bool
 	floatFixedFormat bool
@@ -189,7 +196,7 @@ func run() (exit int) {
 	})
 	testFixtures := f.String("test-fixtures", "", "snapshot one flat fixture directory under the selected test package")
 	out := f.String("out", "", "new output directory")
-	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap)")
+	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline suffix opts into returned rune-byte capacities)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
@@ -199,8 +206,11 @@ func run() (exit int) {
 	default:
 		fail("postprocess-mode", "expected fix, check, fmt or none")
 	}
-	if *appendProfile != "" && *appendProfile != heapMode {
+	if *appendProfile != "" && *appendProfile != heapMode && *appendProfile != heapNoInlineMode {
 		fail("append-profile", "unrecognized profile")
+	}
+	if *appendProfile == heapNoInlineMode && *selector == "" {
+		fail("append-profile", "no-inline heap profile requires an explicit --package")
 	}
 	switch *tests {
 	case "include":
@@ -302,9 +312,11 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	args := []string{"list", "-buildvcs=false", "-deps", "-export", "-json"}
 	if appendProfile != "" {
 		var receipt []byte
-		c.heapClasses, receipt = loadHeapProfile(root)
+		var goFlag string
+		c.heapClasses, receipt, goFlag = loadHeapProfile(root, appendProfile)
+		c.heapNoInline = appendProfile == heapNoInlineMode
 		c.files["go2rust-append-profile.json"] = receipt
-		args = append(args, heapBuildFlag)
+		args = append(args, goFlag)
 	}
 	if selector != "" && includeTests {
 		args = append(args, "-test")
@@ -506,6 +518,7 @@ func quote(s string) string {
 type Emitter struct {
 	typedRecover     *typedRecoverPlan
 	benchmark        *types.Var
+	example          bool
 	recursiveLocal   *recursiveLocal
 	recursiveBorrow  map[types.Object]string
 	recursiveResume  string
@@ -527,6 +540,7 @@ type Emitter struct {
 	testPacket       *testPacket
 	loopExit         string
 	loopNext         string
+	loopLabels       *loopLabelTarget
 	naked            string
 	genericActual    map[*types.TypeParam]types.Type
 	genericName      string
@@ -990,6 +1004,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.TypeAssertExpr:
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if code, ok := e.staticIntTableRead(n); ok {
+			return code
+		}
 		if s := e.arrayFieldSelector(n.X); s != nil {
 			return e.arrayFieldIndex(s, n.Index, nil)
 		}
@@ -1398,7 +1415,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 				w := int64(0)
 				scan := false
-				if st := e.sliceRecord(q.Elem(), n); st != nil {
+				if e.test && testRuneSlice(q.Elem()) {
+					// A copied []rune element is a three-word, scanning Go
+					// header. The shared Rust handle keeps its live backing.
+					w = types.SizesFor("gc", "amd64").Sizeof(q.Elem())
+					scan = true
+					e.checkSiblingTrapOrder(n.Args, "nested rune append operands mix calls with potentially trapping operands")
+				} else if st := e.sliceRecord(q.Elem(), n); st != nil {
 					w = types.SizesFor("gc", "amd64").Sizeof(q.Elem())
 					scan = recordContainsString(st)
 				} else {
@@ -1462,6 +1485,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 			}
 
+			if code, ok := e.runeTextConversion(n); ok {
+				return code
+			}
+			if input := e.c.returnedRuneBytes[n]; input != nil {
+				e.c.usesSlice, e.c.usesReturnedRuneBytes = true, true
+				e.checkSiblingTrapOrder([]ast.Expr{input}, "returned rune bytes mix calls with potentially trapping operands")
+				return "crate::go_slice::returned_rune_bytes(" + e.eval(input, nil) + ")"
+			}
 			if goBytes(dst) && goStr(src) {
 				e.c.usesSlice = true
 				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
@@ -1570,6 +1601,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						}
 						child := e
 						child.naked, child.loopExit, child.loopNext = "", "", ""
+						child.loopLabels = nil
 						e.checkSearchCaptures(fn)
 						e.c.usesStd, e.c.usesSlice, e.c.usesSearch = true, true, true
 						return "crate::go_std::search(" + e.eval(n.Args[0], types.Typ[types.Int]) + ", |mut " + param + ": i64| -> bool {\n" + child.seq(fn.Body.List, types.Typ[types.Bool]) + "})"
@@ -1643,6 +1675,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						e.c.usesBytesRepeat = true
 					case "bytes.IndexByte":
 						adapter = "index_byte"
+					case "unicode/utf8.RuneCountInString":
+						fn, ok := info.Uses[sel.Sel].(*types.Func)
+						if !ok || fn.Pkg() != pkg.Imported() {
+							e.reject(n, "wrong typed origin for RuneCountInString")
+						}
+						adapter = "string_rune_count"
+						e.c.stringScans |= stringRuneCount
 					case "unicode/utf8.Valid":
 						adapter = "valid_utf8"
 					case "encoding/json.Valid":
@@ -1834,6 +1873,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "(" + e.eval(n.Args[0], nil) + ").copy_from(" + e.eval(n.Args[1], nil) + ")"
 					}
 				case "cap", "len":
+					if len(n.Args) == 1 {
+						if v := e.globalVar(n.Args[0]); staticIntRows(v) != nil {
+							// A dense slice literal has no spare capacity.
+							return e.object(v, v.Name()) + ".len() as i64"
+						}
+					}
 					if b.Name() == "len" && len(n.Args) == 1 && e.mapType(info.TypeOf(n.Args[0]), n) != nil {
 						return "(" + e.eval(n.Args[0], nil) + ").len()"
 					}
@@ -2011,7 +2056,7 @@ func (e Emitter) parallel(n *ast.AssignStmt) string {
 }
 
 // Go ranges over a copy of a slice header, not a copy of its elements.
-func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
+func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Label) string {
 	var b strings.Builder
 	for _, x := range []ast.Expr{n.Key, n.Value} {
 		if x == nil {
@@ -2104,9 +2149,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 			e.reject(n.X, "range supports fixed scalar arrays, slices, strings and integer scalars")
 		}
 	}
-	child := e
-	child.loopExit = "break " + label
-	child.loopNext = "continue " + label
+	child := e.loopChild(binding, "break "+label, "continue "+label)
 	b.WriteString(child.seq(n.Body.List, ret))
 	b.WriteString("}\n}\n")
 	return b.String()
@@ -2160,6 +2203,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.examplePrintf(n); out != "" {
+			return out
+		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
 		if n.Tok == token.ASSIGN || n.Tok == token.DEFINE {
@@ -2426,30 +2472,12 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		return b.String()
 	case *ast.TypeSwitchStmt:
 		return e.errorTypeSwitch(n, ret)
+	case *ast.LabeledStmt:
+		return e.labeledLoop(n, ret)
 	case *ast.RangeStmt:
-		return e.rangeStmt(n, ret)
+		return e.rangeStmt(n, ret, nil)
 	case *ast.ForStmt:
-		e.checkArrayForInitViews(n)
-		a, b, c := "", "", "true"
-		if n.Init != nil {
-			a = e.stmt(n.Init, ret)
-		}
-		if n.Post != nil {
-			b = e.stmt(n.Post, ret)
-		}
-		if n.Cond != nil {
-			c = e.eval(n.Cond, nil)
-		}
-		child := e
-		loop := fmt.Sprintf("'go_loop_%d", n.Pos())
-		body := fmt.Sprintf("'go_body_%d", n.Pos())
-		child.loopExit = "break " + loop
-		child.loopNext = "break " + body
-		syntax := "while " + c
-		if n.Cond == nil {
-			syntax = "loop"
-		}
-		return "{\n" + a + loop + ": " + syntax + " {\n" + body + ": {\n" + child.seq(n.Body.List, ret) + "}\n" + b + "}\n}\n"
+		return e.forStmt(n, ret, nil)
 	case *ast.IncDecStmt:
 		t := e.basic(e.p.Info.TypeOf(n.X), n)
 		if t[0] != 'i' && t[0] != 'u' {
@@ -2493,13 +2521,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		a := e.lhs(n.X)
 		return a + " = " + a + "." + m + "(1" + t + ");\n"
 	case *ast.BranchStmt:
-		if n.Tok == token.BREAK && n.Label == nil && e.loopExit != "" {
-			return e.loopExit + ";\n"
-		}
-		if n.Tok == token.CONTINUE && n.Label == nil && e.loopNext != "" {
-			return e.loopNext + ";\n"
-		}
-		e.reject(n, "unsupported branch "+n.Tok.String())
+		return e.loopBranch(n)
 	case *ast.EmptyStmt:
 		return ""
 	}
@@ -2601,7 +2623,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.arraySlots = e.findArraySlots(f, sig)
 	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")
 	e.benchmark = e.c.benchmarkHandles[fn]
-	isHarness := isTest || e.benchmark != nil
+	ex, hasExample := e.c.testExamples[fn]
+	e.example = hasExample
+	isHarness := isTest || e.benchmark != nil || hasExample
 	if isTest {
 		if !testingParam(e.p, f, "T") || !goTestSyntax(f, "T") {
 			e.reject(f, "only standard TestX(*testing.T) supported")
@@ -2740,7 +2764,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		code = e.typedRecoverBody(code)
 	}
 	code = resultDecls.String() + code
-	if isHarness {
+	if hasExample {
+		code = "crate::go_example::run(|| {\n" + code + "}, " + formatExampleBytes(ex.wanted) + ");\n"
+	} else if isHarness {
 		if e.benchmark != nil {
 			code = e.benchmarkPrelude() + code
 		}
@@ -2771,6 +2797,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectReturnedRuneBytes()
 	c.collectByteBufferViews()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
@@ -2778,6 +2805,8 @@ func (c *Compiler) emit() {
 	c.genericContext = types.NewContext()
 	c.collectTestHelpers()
 	c.collectBenchmarks()
+	c.collectTestExamples()
+	c.collectTestRuneRows()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.recordRangeOnlyFormals()
@@ -3094,9 +3123,11 @@ func (c *Compiler) emit() {
 	c.emitVarintAndBits()
 	c.emitChecksumIEEE()
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 {
+	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText {
 		c.useSharedStringStorage()
 	}
+	c.emitRuneText()
+	c.emitExamples(&top)
 	c.emitExactSlices(&top)
 	c.emitTestFixtures(&top)
 	if c.usesTestPackets {
@@ -3135,6 +3166,10 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntime
+		}
+		if c.usesReturnedRuneBytes {
+			ts += returnedRuneBytesRuntime
+			c.files["go2rust-returned-rune-byte-profile.json"] = []byte("{\"scope\":\"direct returned []byte(string([]rune))\",\"profile\":\"" + heapNoInlineMode + "\"}\n")
 		}
 		if c.usesOwnedBuffers {
 			c.stampOwnedBuffers()

@@ -86,6 +86,7 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	e.checkSearchCaptures(literal)
 	child := e
 	child.naked, child.loopExit, child.loopNext = "", "", ""
+	child.loopLabels = nil
 	e.c.usesSlicesSort = true
 	ret := types.Typ[types.Int]
 	return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) + "; crate::go_slices::sort_func(_g_sort_slice, |" +

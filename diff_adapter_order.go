@@ -49,7 +49,7 @@ func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
 		switch f.Pkg().Path() + "." + f.Name() {
 		case "bytes.Index", "bytes.HasSuffix", "bytes.TrimSuffix", "bytes.ReplaceAll":
 			return byteOperandAdapter
-		case "strings.SplitAfter", "strings.TrimSpace":
+		case "strings.SplitAfter", "strings.TrimSpace", "unicode/utf8.RuneCountInString":
 			return stringOperandAdapter
 		case "path/filepath.Base", "path/filepath.Glob", "os.ReadFile":
 			return fixtureOperandAdapter

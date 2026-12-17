@@ -1,0 +1,43 @@
+package main
+
+import (
+	p "example.org/static-int-table-replay/probe"
+	"fmt"
+	"math"
+)
+
+func main() {
+	for _, a := range []int{math.MinInt64, -9, -2, -1, 0, 1, 2, 3, 4, 7, 34, math.MaxInt64} {
+		for _, b := range []int{math.MinInt64, -9, -2, -1, 0, 1, 2, 3, 4, 7, 34, math.MaxInt64} {
+			v, ok := p.Query(a, b)
+			if p.Value(a, b) != v {
+				panic("single and comma-ok values disagree")
+			}
+			fmt.Printf("M %d %d %t %d %d %d\n", a, b, ok, v[0], v[1], v[2])
+		}
+	}
+	l, c := p.Dim()
+	fmt.Printf("L %d %d\n", l, c)
+	for i := 0; i < l; i++ {
+		a, b := p.RowCopy(i)
+		if p.Row(i) != b {
+			panic("copy changed immutable row")
+		}
+		fmt.Printf("R %d %d %d %d %d\n", i, a[0], b[0], b[1], b[2])
+	}
+	for _, i := range []int{math.MinInt64, -1, l, math.MaxInt64} {
+		func() {
+			defer func() { fmt.Printf("E %d %t\n", i, recover() != nil) }()
+			_ = p.Row(i)
+		}()
+	}
+	trace := []int{0}
+	v, ok := p.One(trace)
+	fmt.Printf("X %t %d %d %d %d\n", ok, v[0], v[1], v[2], trace[0])
+	for n := 0; n < 256; n++ {
+		b := byte(n)
+		for j, s := range []string{string([]byte{b}), string([]byte{b, 0x80}), string([]byte{b, 0xc3, 0xa9, 0xfe, 'Z'}), string([]byte{b, 0x80, 0x80, 0x80})} {
+			fmt.Printf("U %d %d %d\n", n, j, p.Count(s))
+		}
+	}
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "doc.go",
+      "rust": "src/ported/doc.rs",
+      "package": "github.com/rivo/uniseg",
+      "role": "production",
+      "sha256": "4ad8ba13a5529c3ce1b0e155f7e02ddf1dca41954c8f54782f5d8348edb76e5e"
+    },
+    {
+      "go": "grapheme.go",
+      "rust": "src/ported/grapheme.rs",
+      "package": "github.com/rivo/uniseg",
+      "role": "production",
+      "sha256": "9caf92e2325cbdaa4fde2ae4f75f8478153a0e72bc3675e513a704d45a148664"
+    },
+    {
+      "go": "grapheme_test.go",
+      "rust": "src/ported/grapheme_test.rs",
+      "package": "github.com/rivo/uniseg",
+      "role": "test",
+      "sha256": "bceb7d5ce44750b3cb0a46797086c1eb090d792d4c5fa113496515baa7990fc1"
+    },
+    {
+      "go": "properties.go",
+      "rust": "src/ported/properties.rs",
+      "package": "github.com/rivo/uniseg",
+      "role": "production",
+      "sha256": "17ea1c1d6e60c0526187921cb4482ddb116d03da2ba3b1c95cdce7a9db29686f"
+    }
+  ],
+  "not_selected": null
+}

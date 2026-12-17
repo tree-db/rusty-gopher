@@ -143,6 +143,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					return false
 				}
 			case *ast.IndexExpr:
+				if f.adapter == "" && e.staticIntTableOperand(p) {
+					f.adapter = diffOperandKind("static integer table")
+				}
 				if e.arraySlotVar(p.X) != nil || e.arrayFieldSelector(p.X) != nil {
 					f.lookup = true
 				}
@@ -161,7 +164,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
 				f.format = max(f.format, e.formatOrderCall(p))
 				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
-				if byteSnapshotInput(e.p, p) != nil {
+				if byteSnapshotInput(e.p, p) != nil || runeSnapshotInput(e.p, p) != nil {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
 				}

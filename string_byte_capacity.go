@@ -44,6 +44,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "a read-only byte pipeline beside storage reads"
 	case len(c.localByteBuffers) != 0 || c.usesOwnedBufferSeed || c.bufferMutation != 0 || c.usesByteBufferLen:
 		feature = "new shared bytes.Buffer operations"
+	case c.usesRuneScalarText || c.usesRuneSliceText || c.usesReturnedRuneBytes:
+		feature = "rune-to-string conversion"
 	case c.stringScans&stringUnicodeIsSpace != 0:
 		feature = "unicode.IsSpace"
 	default:
@@ -59,7 +61,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 					return true
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
-					dynamicStringBytes(p.Info, call) && !c.byteCapacityHidden(p, call, parents) {
+					dynamicStringBytes(p.Info, call) && c.returnedRuneBytes[call] == nil && !c.byteCapacityHidden(p, call, parents) {
 					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
 				parents = append(parents, n)

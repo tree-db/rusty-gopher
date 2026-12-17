@@ -248,6 +248,9 @@ func recordContainsString(t types.Type) bool {
 }
 
 func (e Emitter) recordTable(t types.Type, n ast.Node) bool {
+	if x, ok := n.(ast.Expr); ok && e.c.testRuneTables[e.globalVar(x)] {
+		return true
+	}
 	s, ok := t.(*types.Slice)
 	if !ok {
 		return false

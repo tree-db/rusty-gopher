@@ -36,6 +36,9 @@ func (e Emitter) globalRead(v *types.Var) string {
 }
 func (e Emitter) evalTableRead(x ast.Expr) string {
 	if v := e.globalVar(x); v != nil && globalTableType(v.Type()) {
+		if key, _ := staticIntMap(v); key != nil || staticIntRows(v) != nil {
+			e.reject(x, "static integer table supports only direct read operations, not aggregate passing or range")
+		}
 		return e.globalRead(v)
 	}
 	return e.eval(x, nil)
@@ -119,6 +122,13 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if e.c.testRuneTables[v] {
+		n := name(id.Name)
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(s.Values[0], t)), n, true
+	}
+	if code, ok := e.staticIntTableDecl(s, v); ok {
+		return code, name(v.Name()), true
+	}
 	if e.constantPrivateBytes(v, s) {
 		e.c.usesPrivateConstBytes = true
 		n := name(id.Name)
