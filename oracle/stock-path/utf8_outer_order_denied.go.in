@@ -1,0 +1,15 @@
+package main
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+//go:noinline
+func width() int {
+	fmt.Println("decoder reached")
+	_, n := utf8.DecodeRuneInString("π")
+	return n
+}
+func wrap(k int) int { return (1 / k) + width() }
+func main()          { _ = wrap(0) }

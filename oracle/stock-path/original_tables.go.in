@@ -1,0 +1,161 @@
+// Extract values and assertions from the original Go test tables; never
+// reinterpret arbitrary Go statements or claim to translate the test bodies.
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+type spec struct {
+	op     string
+	size   int
+	output int
+}
+
+var wanted = map[string]spec{
+	"matchTests": {"M", 4, 2},
+	"cleantests": {"C", 2, 1},
+	"splittests": {"S", 3, 1},
+	"jointests":  {"J", 2, 1},
+	"exttests":   {"E", 2, 1},
+	"basetests":  {"B", 2, 1},
+	"dirtests":   {"D", 2, 1},
+	"isAbsTests": {"A", 2, 1},
+}
+
+func text(x ast.Expr) string {
+	lit, ok := x.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		panic("not a test string literal")
+	}
+	raw, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		panic(err)
+	}
+	if raw == "" {
+		return "-"
+	}
+	return hex.EncodeToString([]byte(raw))
+}
+
+func id(x ast.Expr) string {
+	a, ok := x.(*ast.Ident)
+	if !ok {
+		panic("not a test constant identifier")
+	}
+	return a.Name
+}
+
+func boolean(x ast.Expr) string {
+	t := id(x)
+	if t != "true" && t != "false" {
+		panic("unexpected boolean")
+	}
+	return t
+}
+
+func main() {
+	if len(os.Args) != 4 {
+		panic("expected Go path source directory, tape, and expectation outputs")
+	}
+	tape, err := os.Create(os.Args[2])
+	if err != nil {
+		panic(err)
+	}
+	defer tape.Close()
+	expected, err := os.Create(os.Args[3])
+	if err != nil {
+		panic(err)
+	}
+	defer expected.Close()
+	a, b := bufio.NewWriter(tape), bufio.NewWriter(expected)
+	seen := map[string]int{}
+	rows := 0
+	for _, name := range []string{"match_test.go", "path_test.go"} {
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(os.Args[1], name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			panic(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			v, ok := n.(*ast.ValueSpec)
+			if !ok || len(v.Names) != 1 || len(v.Values) != 1 {
+				return true
+			}
+			key := v.Names[0].Name
+			sp, ok := wanted[key]
+			if !ok {
+				return true
+			}
+			if seen[key] > 0 {
+				panic("duplicate pinned table identifier")
+			}
+			l, ok := v.Values[0].(*ast.CompositeLit)
+			if !ok {
+				panic("not a literal test table")
+			}
+			for _, item := range l.Elts {
+				row, ok := item.(*ast.CompositeLit)
+				if !ok || len(row.Elts) != sp.size {
+					panic("invalid test table row")
+				}
+				call := []string{sp.op}
+				if sp.op == "J" {
+					parts := row.Elts[0].(*ast.CompositeLit)
+					for _, p := range parts.Elts {
+						call = append(call, text(p))
+					}
+				} else {
+					for _, x := range row.Elts[:sp.output] {
+						call = append(call, text(x))
+					}
+				}
+				var out []string
+				switch sp.op {
+				case "M":
+					code := id(row.Elts[3])
+					if code == "nil" {
+						code = "none"
+					} else if code == "ErrBadPattern" {
+						code = "sentinel"
+					} else {
+						panic("unexpected match error in official table")
+					}
+					out = []string{boolean(row.Elts[2]), code}
+				case "A":
+					out = []string{boolean(row.Elts[1])}
+				default:
+					for _, value := range row.Elts[sp.output:] {
+						out = append(out, text(value))
+					}
+				}
+				fmt.Fprintln(a, strings.Join(call, " "))
+				fmt.Fprintln(b, strings.Join(out, " "))
+				seen[key]++
+				rows++
+			}
+			return false
+		})
+	}
+	if len(seen) != len(wanted) {
+		panic("missing official test table")
+	}
+	for _, key := range []string{"matchTests", "cleantests", "splittests", "jointests", "exttests", "basetests", "dirtests", "isAbsTests"} {
+		fmt.Printf("%s %d\n", key, seen[key])
+	}
+	fmt.Printf("official table rows %d\n", rows)
+	if err := a.Flush(); err != nil {
+		panic(err)
+	}
+	if err := b.Flush(); err != nil {
+		panic(err)
+	}
+}

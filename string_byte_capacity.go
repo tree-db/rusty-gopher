@@ -100,6 +100,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "copy from a string to a byte slice"
 	case c.usesUnsignedNegation:
 		feature = "unsigned unary negation"
+	case c.stringCursors != 0:
+		feature = "byte-string cursor adapters"
 	default:
 		return
 	}

@@ -795,3 +795,9 @@ a length-only control. Same-package benchmark replay is unchanged.
   runtime errors. [Production and caller replay](STOCK-MATH-BITS-REPLAY.md).
   General linker aliases, Go recovery patterns, and the package's original
   mixed external tests are not admitted by this feature.
+
+- **Stock slash `path` production:** both original Go 1.26.3 files under the
+  pinned heap profile, using typed raw-byte searches and UTF-8 rune decoding.
+  [18,461 comparisons](STOCK-PATH-REPLAY.md), including the original table
+  values and default error identity. Original tests run in Go, and the
+  native error sentinel binding remains read-only.

@@ -136,6 +136,8 @@ type Compiler struct {
 	usesSearch, usesJoin bool
 	usesContains         bool
 	stringScans          stringScans
+	stringCursors        stringCursorKind
+	stringCursorOrder    bool
 	usesMap              bool
 	usesMapRange         bool
 	readOnlyCallMemo     map[readOnlyCallKey]readOnlyEffect
@@ -1520,6 +1522,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if code := e.stringCursorCall(n); code != "" {
+			return code
+		}
 		if code := e.scopedChecksumCall(n); code != "" {
 			return code
 		}
@@ -3081,6 +3086,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectStringCursorOrder()
 	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()
 	c.collectAddressedArrayReceivers()
@@ -3185,7 +3191,7 @@ func (c *Compiler) emit() {
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") {
+							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -3438,12 +3444,13 @@ func (c *Compiler) emit() {
 	c.emitChecksumIEEE()
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText {
+	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 {
 		c.useSharedStringStorage()
 	}
 	c.emitRuneText()
 	c.emitExamples(&top)
 	c.emitExactSlices(&top)
+	c.emitStringCursors(&top)
 	c.emitTestFixtures(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
