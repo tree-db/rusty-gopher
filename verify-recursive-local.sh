@@ -4,6 +4,7 @@ d=$(cd "$(dirname "$0")" && pwd)
 w=$(mktemp -d);trap 'rm -rf "$w"' EXIT
 unset CARGO_TARGET_DIR
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
+test "$(go env GOVERSION GOOS GOARCH | paste -sd /)" = go1.26.3/linux/amd64
 (cd "$d";go build -buildvcs=false -trimpath -o "$w/rusty" .)
 mkdir "$w/go"
 printf 'module example.org/recursive-local\ngo 1.26.0\n' >"$w/go/go.mod"
@@ -43,6 +44,23 @@ func Alias(d []int) int {
  walk(1)
  return n
 }
+type Syntax string
+func (s Syntax) Error()string {return string(s)}
+func SafeShadow() string {
+ x:="outer"
+ var visit func(int)
+ visit=func(n int){
+  if n==0{return}
+  x="updated"
+  var e error=Syntax("self")
+  switch x:=e.(type){case Syntax:_=x;visit(n-1)}
+ }
+ var e error=Syntax("caller")
+ switch x:=e.(type){case Syntax:_=x}
+ visit(2)
+ switch other:=e.(type){case Syntax:_=other;visit(1)}
+ return x
+}
 GO
 cat >"$w/go/local_test.go" <<'GO'
 package visit
@@ -53,6 +71,7 @@ func TestWalk(t *testing.T) {
  if g.Walk("top",out)!=6||out[0]!="end"||out[1]!="next"||out[2]!="top"{t.Fatal("Wrong recursion order")}
  d:=make([]int,4)
  if Alias(d)!=51||d[1]!=50||d[2]!=9||d[3]!=10{t.Fatal("Captured scalar mutation did not stay live")}
+ if SafeShadow()!="updated" {t.Fatal("A disjoint case or recursive borrow changed the outer capture")}
 }
 GO
 (cd "$w/go";go test -buildvcs=false -count=1 .)
@@ -90,6 +109,7 @@ reject(){
 }
 reject 'func escape() func(int) { var walk func(int);walk=func(n int){if n>0{walk(n-1)}};return walk }' escape 'recursive local may only be directly called after binding'
 reject 'func shadow() int {x:=0;var walk func(int);walk=func(n int){if n==0{return};x++;walk(n-1)};{x:=1;walk(x)};return x}' shadow 'recursive local captured bindings cannot be shadowed'
+reject 'func implicit(e error)string{x:="outer";var visit func(int);visit=func(n int){if n>0{x="updated";visit(n-1)}};switch x:=e.(type){case Syntax:_=x;visit(1)};return x}' implicit 'recursive local captured bindings cannot be shadowed by a type-switch case'
 reject 'func addressed() int {var g Graph;p:=&g;var walk func(int);walk=func(n int){if n==0{return};g.Edges=nil;walk(n-1)};walk(1);return len(p.Edges)}' addressed 'recursive local cannot capture addressed or test bindings'
 reject 'func rebind() {var walk func(int);walk=func(n int){if n>0{walk(n-1)}};walk=func(int){};walk(1)}' rebind 'recursive local may only be directly called after binding'
 echo 'PASS: typed direct recursive closure with live captured bindings, owned scope/escape guards and stale-capture mutation'

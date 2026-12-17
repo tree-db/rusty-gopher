@@ -7,6 +7,35 @@ import (
 	"strings"
 )
 
+// A type-switch binding is implicit for each case, rather than a Defs
+// entry on the switch identifier. A direct call moved into generated
+// code must not resolve its captured storage by that new Rust spelling.
+func (e Emitter) implicitCaptureShadow(c *ast.CaseClause, captured, callee *types.Var) *ast.CallExpr {
+	v, _ := e.p.Info.Implicits[c].(*types.Var)
+	if v == nil || captured == nil || v == captured || v.Name() != captured.Name() {
+		return nil
+	}
+	var shadowed *ast.CallExpr
+	for _, s := range c.Body {
+		ast.Inspect(s, func(n ast.Node) bool {
+			if shadowed != nil {
+				return false
+			}
+			if call, ok := n.(*ast.CallExpr); ok {
+				if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok && e.p.Info.ObjectOf(id) == callee {
+					shadowed = call
+					return false
+				}
+			}
+			return true
+		})
+		if shadowed != nil {
+			return shadowed
+		}
+	}
+	return nil
+}
+
 func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 	info := e.p.Info
 	found := map[*types.Var]*ast.FuncLit{}

@@ -118,10 +118,21 @@ func (e Emitter) planRecursiveLocal(f *ast.FuncDecl) *recursiveLocal {
 		// Our original Rust names use Go spelling, so a caller inside a shadowing
 		// block would otherwise hand the function the wrong capture binding.
 		ast.Inspect(f, func(n ast.Node) bool {
-			if k, ok := n.(*ast.Ident); ok {
+			switch k := n.(type) {
+			case *ast.Ident:
 				if h := names[k.Name]; h != nil {
 					if other, ok := info.Defs[k].(*types.Var); ok && other != h && !other.IsField() {
 						e.reject(k, "recursive local captured bindings cannot be shadowed")
+					}
+				}
+			case *ast.CaseClause:
+				// Calls inside the hoisted body use the already-bound
+				// synthetic borrow parameter, not the caller's spelling.
+				if k.Pos() < lit.Pos() || k.Pos() >= lit.End() {
+					if v, ok := info.Implicits[k].(*types.Var); ok {
+						if call := e.implicitCaptureShadow(k, names[v.Name()], plan.v); call != nil {
+							e.reject(call, "recursive local captured bindings cannot be shadowed by a type-switch case")
+						}
 					}
 				}
 			}

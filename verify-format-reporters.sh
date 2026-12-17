@@ -5,6 +5,7 @@ d=$(cd "$(dirname "$0")" && pwd)
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 unset CARGO_TARGET_DIR
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
+test "$(go env GOVERSION GOOS GOARCH | paste -sd /)" = go1.26.3/linux/amd64
 export RUSTFLAGS="-Awarnings"
 (cd "$d"; go build -buildvcs=false -trimpath -o "$w/gopher" .)
 mkdir "$w/go" "$w/empty"
@@ -15,6 +16,8 @@ import f "fmt"
 
 func word(s string) string { f.Println("word",s); return s }
 func signed(x int64) int64 { f.Println("int",x); return x }
+type Syntax string
+func (s Syntax) Error() string { return string(s) }
 
 func main() {
     var notes []string
@@ -37,6 +40,11 @@ func main() {
     for _, n := range notes {
         f.Println(n)
     }
+    var e error=Syntax("case")
+    switch notes:=e.(type) {case Syntax: _=notes}
+    report("after a disjoint shadow")
+    switch other:=e.(type) {case Syntax: _=other;report("distinct case binding")}
+    f.Println(notes[len(notes)-2],notes[len(notes)-1])
 }
 GO
 (cd "$w/go"; go build -buildvcs=false -gcflags=all=-d=variablemakethreshold=0 -o "$w/native-go" .)
@@ -65,6 +73,8 @@ reject() {
     cat >"$w/$kind/main.go" <<GO
 package main
 import "fmt"
+type Syntax string
+func (s Syntax) Error() string { return string(s) }
 func main() {
     var notes []string
     report := func(f string,args ...any) { notes = append(notes,fmt.Sprintf(f,args...)) }
@@ -83,7 +93,8 @@ reject escape 'f := report; f("bad")' 'directly in its function'
 reject nested 'f := func() { report("nested") }; f()' 'directly in its function'
 reject deferred 'defer report("deferred")' 'directly in its function'
 reject shadow 'if true { notes := []string{"shadow"}; report("there"); fmt.Println(len(notes)) }' 'destination is shadowed'
+reject implicit 'var e error=Syntax("shadow");switch notes:=e.(type){case Syntax:_=notes;report("there")}' 'destination is shadowed by a type-switch case'
 reject dynamic 'f := "%s"; report(f,"bad")' 'requires a constant format'
 reject spread 'report("%s",nil...)' 'requires direct arguments'
 reject verb 'report("%q","abc")' 'only lowers %s, %d, and %%'
-printf 'local formatted reporters: %s matched output lines per profile, mutation and 7 unsupported controls caught\n' "$(wc -l <"$w/expected")"
+printf 'local formatted reporters: %s matched output lines per profile, mutation and 8 unsupported controls caught\n' "$(wc -l <"$w/expected")"

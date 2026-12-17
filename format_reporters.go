@@ -132,7 +132,8 @@ func (e Emitter) findFormatReporters(f *ast.FuncDecl) map[*types.Var]formatRepor
 		return true
 	})
 	ast.Inspect(f.Body, func(x ast.Node) bool {
-		if id, ok := x.(*ast.Ident); ok {
+		switch id := x.(type) {
+		case *ast.Ident:
 			if v, ok := e.p.Info.Uses[id].(*types.Var); ok {
 				if _, reporter := found[v]; reporter && !direct[id] {
 					e.reject(id, "local formatted reporter must be called directly in its function")
@@ -143,6 +144,12 @@ func (e Emitter) findFormatReporters(f *ast.FuncDecl) map[*types.Var]formatRepor
 					if v != p.sink && name(v.Name()) == name(p.sink.Name()) {
 						e.reject(id, "local formatted reporter destination is shadowed")
 					}
+				}
+			}
+		case *ast.CaseClause:
+			for v, p := range found {
+				if call := e.implicitCaptureShadow(id, p.sink, v); call != nil {
+					e.reject(call, "local formatted reporter destination is shadowed by a type-switch case")
 				}
 			}
 		}
