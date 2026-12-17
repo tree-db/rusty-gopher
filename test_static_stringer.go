@@ -10,10 +10,10 @@ import (
 // The record arrives by value. This narrow Stringer proof avoids the need
 // to model fmt's arbitrary interface dispatch or recovery from user panics.
 func (e Emitter) staticTestStringer(typ types.Type) *types.Func {
-	return e.staticValueStringer(typ, make(map[*types.Func]bool))
+	return e.staticValueStringer(typ, make(map[*types.Func]bool), e.production())
 }
 
-func (e Emitter) staticValueStringer(typ types.Type, active map[*types.Func]bool) *types.Func {
+func (e Emitter) staticValueStringer(typ types.Type, active map[*types.Func]bool, callerProduction bool) *types.Func {
 	n, ok := types.Unalias(typ).(*types.Named)
 	if !ok || (!e.c.checkPlainRecord(n, false) && !e.plainNamedValueRecord(n)) {
 		return nil
@@ -37,7 +37,7 @@ func (e Emitter) staticValueStringer(typ types.Type, active map[*types.Func]bool
 	}
 	active[fn] = true
 	defer delete(active, fn)
-	d := e.localBody(fn)
+	d, bodyProduction := e.staticFormatBody(fn, callerProduction)
 	if d == nil || len(d.Body.List) != 1 {
 		return nil
 	}
@@ -93,8 +93,8 @@ func (e Emitter) staticValueStringer(typ types.Type, active map[*types.Func]bool
 			if e.p.Info.Types[a].Value == nil && !e.staticReceiverProjection(a, sig.Recv()) {
 				return nil
 			}
-		} else if d.verb != 's' || !e.staticRecordProjection(a, sig.Recv()) ||
-			e.staticValueStringer(t, active) == nil {
+		} else if d.verb != 's' || !e.staticRecordProjection(a, sig.Recv(), bodyProduction) ||
+			e.staticValueStringer(t, active, bodyProduction) == nil {
 			return nil
 		}
 	}
@@ -120,7 +120,7 @@ func (e Emitter) staticReceiverProjection(x ast.Expr, recv *types.Var) bool {
 
 // A direct accessor may copy a record of constant and receiver-projected
 // fields. Neither method body nor selection may perform arbitrary work.
-func (e Emitter) staticRecordProjection(x ast.Expr, recv *types.Var) bool {
+func (e Emitter) staticRecordProjection(x ast.Expr, recv *types.Var, callerProduction bool) bool {
 	if e.staticReceiverProjection(x, recv) {
 		return true
 	}
@@ -142,7 +142,7 @@ func (e Emitter) staticRecordProjection(x ast.Expr, recv *types.Var) bool {
 		fsig.Results().Len() != 1 || !e.plainNamedValueRecord(fsig.Results().At(0).Type()) {
 		return false
 	}
-	f := e.localBody(fn)
+	f, _ := e.staticFormatBody(fn, callerProduction)
 	if f == nil || len(f.Body.List) != 1 {
 		return false
 	}
@@ -171,6 +171,21 @@ func (e Emitter) emitStaticTestStringer(x ast.Expr, n types.Type, fn *types.Func
 		method = "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + flatMethodName(v, fn.Name())
 	}
 	return method + "(" + value + ")"
+}
+
+// Check the physical definition, not a //line-adjusted name or the method
+// set of the tests-inclusive Go package. When following a formatting body,
+// its own Rust module scope governs its dependencies, even if a test calls it.
+func (e Emitter) staticFormatBody(fn *types.Func, callerProduction bool) (*ast.FuncDecl, bool) {
+	file := e.c.fs.File(fn.Pos())
+	if file == nil {
+		return nil, false
+	}
+	production := !strings.HasSuffix(file.Name(), "_test.go") && !e.c.testOnly[e.p.ImportPath]
+	if callerProduction && !production {
+		return nil, false
+	}
+	return e.localBody(fn), production
 }
 
 // Return only an ordinary definition from this emitted package. Go

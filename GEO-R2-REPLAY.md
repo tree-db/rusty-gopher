@@ -54,6 +54,10 @@ to build or run the included Rust.
   source order. A separate
   translated supplemental original-source fixture exercises nil/empty and live
   spread semantics, and Sqrt special cases not covered by stock r2.
+  [Record scope controls](verify-record-format-range-scope.sh) also refuse
+  mixed named/unnamed array range assignments and test-only Stringer
+  methods selected by production formatting, including through a projected
+  record. Valid production and test-local formatting are replayed.
 - **Optional performance sanity:** set `R2_BENCH=1` for seven timed samples
   of 5,000,000 actual `Point.Norm` calls per binary on one CPU, using matching
   runtime-created input and result checksums. This isolates the new numerical

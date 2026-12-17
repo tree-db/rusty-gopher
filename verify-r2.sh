@@ -333,4 +333,5 @@ for mode in debug release; do
  native "$w/positive-rust" test --offline --locked --lib "${args[@]}" >"$w/positive-$mode"
  grep -Fq '1 passed; 0 failed' "$w/positive-$mode"
 done
+bash "$d/verify-record-format-range-scope.sh" "$compiler"
 echo 'PASS: 16 original r2 native tests, 9,237 independent Go/Rust comparison rows in debug and release, original vertex-test mutation detection, 16 fail-closed controls, staged record ordering, and extra variadic/Sqrt edges'

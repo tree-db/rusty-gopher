@@ -2235,6 +2235,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		if n.Tok == token.DEFINE {
 			fmt.Fprintf(&b, "let mut %s = %s;\n", dst, rhs)
 		} else {
+			if mixedRecordTypes(e.actualType(from), e.actualType(e.p.Info.TypeOf(x))) {
+				e.reject(x, "mixed named and anonymous record range assignment is not lowered")
+			}
 			fmt.Fprintf(&b, "%s = %s;\n", dst, e.rangeAssignmentRHS(x, from, rhs))
 		}
 	}
@@ -2253,9 +2256,6 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		bind(n.Key, m.Key(), "_gri")
 		bind(n.Value, m.Elem(), "_grvalue")
 	} else if slice := e.sliceType(t, n.X); slice != nil {
-		if n.Tok == token.ASSIGN && n.Value != nil && mixedRecordTypes(slice.Elem(), e.p.Info.TypeOf(n.Value)) {
-			e.reject(n.Value, "mixed named and anonymous record range assignment is not lowered")
-		}
 		value := ""
 		if e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
 			value = e.evalTableRead(n.X)
