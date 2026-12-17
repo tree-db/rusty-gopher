@@ -8,6 +8,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/strictjson`, `generated/strictjson` | TreeDB, commit `ef5b689e700fb691bec07e7f472feca7be443453`; [MIT notice](upstream/strictjson/UPSTREAM-LICENSE). |
 | `upstream/treedb-mvcc`, `generated/mvcckey` | TreeDB, same commit; [MIT license](upstream/treedb-mvcc/LICENSE). |
 | `upstream/xtext-tag`, `generated/tag`, `generated/stringset` | `golang.org/x/text` v0.34.0; [license](upstream/xtext-tag/LICENSE) and [patent grant](upstream/xtext-tag/PATENTS). |
+| `upstream/go-cmerge` and `generated/go-cmerge` | Go 1.26.3 `internal/coverage/cmerge` and its real `internal/coverage` dependency; [license](upstream/go-cmerge/LICENSE) and [patent grant](upstream/go-cmerge/PATENTS). |
 | Go-derived Unicode printability and Go heap profile table data embedded in emitted runtime files | Go 1.26.3; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-slicewriter`, `generated/slicewriter` | Go 1.26.3 `internal/coverage/slicewriter`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-edit`, `generated/edit`, and the stable sort adapter | Go 1.26.3 `cmd/internal/edit` and `sort`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |

@@ -171,3 +171,34 @@ The flat-record global subset admits a private immutable literal record and an e
   each Rust build profile. Direct `strings.Cut` and `strings.HasPrefix` are
   bytewise, including invalid UTF-8; `Cut` shares the matched input's
   immutable string spans.
+
+### Stock coverage counter merger, external unit tests, and fixed array iteration
+
+- The complete original Go 1.26.3 `internal/coverage/cmerge` implementation
+  and its external test file translate with both original `internal/coverage`
+  dependency files. Both unchanged test roots pass natively in Rust debug
+  and release. The [replay](verify-cmerge.sh) visits all three original merge
+  scenarios and compares 3,078 independently generated API records plus
+  16 typed-array records per Rust profile.
+- The stock graph can include one ordinary external test variant with
+  no internal test files, no test-augmented import remaps, and no generated
+  Go test driver in Rust. Compiled test scope stays excluded from a Rust
+  production build. Mixed internal/external stock tests remain unsupported.
+- Fixed scalar arrays range over a value snapshot when elements are used;
+  one-key ranges skip evaluation when the Go length is constant. The
+  Go 1.26.3 compiler distinguishes an explicitly present blank second
+  binding for trapping array operands, so that case is qualified under the
+  pinned heap profile only. The replay checks nil owners, array/slice aliases,
+  operand call counts, and a wrong live-read mutation.
+- Plain exported Go string constants are available as Rust static raw
+  bytes; translated uses still take their exact Go constant value. Named
+  record integer padding is erased, without any Rust memory-layout promise.
+  Unkeyed literals with blank padding reject. An unnamed scalar slice in
+  a test row keeps Go's shared backing and is not given Rust record equality. Go's
+  builtin byte/uint8 and rune/int32 aliases yield the same anonymous record
+  identity, including in slice elements; genuinely named slice elements
+  remain outside this test-row subset.
+- A typed value-switch made only of scalar inputs, constant cases and pure
+  returns gets a read-only call summary. This does not imply general method
+  purity. The replay rejects actual writes when sibling evaluation order is
+  not proven.
