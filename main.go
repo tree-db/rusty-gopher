@@ -51,6 +51,9 @@ type Compiler struct {
 	recordByNode         map[*ast.TypeSpec]*recordTemplate
 	recordByOrigin       map[*types.Named]*recordTemplate
 	rangeOnly            map[*types.Func]map[int]bool
+	testHelpers          map[*types.Func]*testHelper
+	testRoots            map[*types.Func]bool
+	genericContext       *types.Context
 	fs                   *token.FileSet
 	pkgs                 map[string]*Package
 	ext                  types.Importer
@@ -394,6 +397,9 @@ type Emitter struct {
 	p             *Package
 	test          bool
 	testHandles   map[*types.Var]bool
+	testContext   string
+	useTestCell   bool
+	testCallbacks map[*types.Var]int
 	loopExit      string
 	loopNext      string
 	naked         string
@@ -723,6 +729,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	switch n := x.(type) {
 	case *ast.Ident:
 		o := info.ObjectOf(n)
+		if v, ok := o.(*types.Var); ok {
+			if _, ok := e.testCallbacks[v]; ok {
+				e.reject(n, "test callback may only be invoked")
+			}
+		}
+		if fn, ok := o.(*types.Func); ok && (e.c.testHelpers[fn] != nil || e.c.testRoots[fn]) {
+			e.reject(n, "test helper may only be invoked directly")
+		}
 		if _, isNil := o.(*types.Nil); isNil {
 			if goError(want) {
 				return "<" + rustError + ">::default()"
@@ -1012,6 +1026,24 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
+			if v, ok := info.Uses[id].(*types.Var); ok {
+				if _, ok := e.testCallbacks[v]; ok {
+					sig, ok := info.TypeOf(n.Fun).(*types.Signature)
+					if !ok || n.Ellipsis.IsValid() || len(n.Args) != sig.Params().Len() {
+						e.reject(n, "invalid direct test callback arguments")
+					}
+					var args []string
+					for i, a := range n.Args {
+						args = append(args, e.eval(a, sig.Params().At(i).Type()))
+					}
+					return "(" + name(v.Name()) + ")(" + strings.Join(args, ", ") + ")"
+				}
+			}
+			if fn, ok := info.Uses[id].(*types.Func); ok && e.c.testHelpers[fn] != nil && e.c.genericCalls[n] == nil {
+				return e.object(fn, fn.Name()) + "(" + strings.Join(e.emitTestHelperArgs(n, fn.Type().(*types.Signature), e.c.testHelpers[fn]), ", ") + ")"
+			}
+		}
 		if cmp := standardCompare(e.p, n); cmp != nil && e.c.pkgs["cmp"] == nil {
 			return e.compareStrings(n, cmp)
 		}
@@ -1173,6 +1205,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						}
 						e.c.usesFloat, e.c.usesFloor = true, true
 						return "{ let _g_floor = " + e.eval(n.Args[0], types.Typ[types.Float64]) + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"
+					case "reflect.DeepEqual":
+						return e.equalTestValues(n)
 					case "fmt.Sprintf":
 						return "crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")"
 					case "sort.Stable":
@@ -1959,17 +1993,25 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if (f.Type.TypeParams != nil && e.genericName == "") || f.Body == nil || (f.Recv == nil && f.Name.Name == "init") {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
-	sig := e.p.Info.Defs[f.Name].Type().(*types.Signature)
+	fn := e.p.Info.Defs[f.Name].(*types.Func)
+	sig := fn.Type().(*types.Signature)
+	helper := e.c.testHelpers[fn]
+	if helper != nil {
+		e.testContext = "_g_test_ctx"
+		e.testHandles = map[*types.Var]bool{helper.handle: true}
+		e.testCallbacks = helper.callbacks
+	}
 	e.slots = e.findSlots(f, sig)
 	e.arraySlots = e.findArraySlots(f, sig)
 	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")
 	if isTest {
-		if !testingParam(e.p, f, "T") {
+		if !testingParam(e.p, f, "T") || !goTestSyntax(f, "T") {
 			e.reject(f, "only standard TestX(*testing.T) supported")
 		}
 		e.testHandles = map[*types.Var]bool{sig.Params().At(0): true}
 	}
 	e.closures = e.findClosures(f)
+	e.useTestCell = isTest && e.rootUsesHelper(f)
 	var args []string
 	receiverType := ""
 	emittedName := name(f.Name.Name)
@@ -2010,6 +2052,18 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			if v.Name() == "" || v.Name() == "_" {
 				e.reject(f, "named scalar parameters required")
 			}
+			if helper != nil && v == helper.handle {
+				args = append(args, "_g_test_ctx: &std::cell::Cell<bool>")
+				continue
+			}
+			if _, ok := e.testCallbacks[v]; ok {
+				cb, ok := e.actualType(v.Type()).(*types.Signature)
+				if !ok {
+					e.reject(f, "invalid test callback signature")
+				}
+				args = append(args, name(v.Name())+": "+e.callbackRust(cb, f))
+				continue
+			}
 			args = append(args, "mut "+name(v.Name())+": "+e.valueType(v.Type(), f))
 		}
 		if count := sig.Results().Len(); count > 0 {
@@ -2043,7 +2097,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	prefix := "pub fn "
-	if e.genericName != "" || e.c.privateRecordSignature(sig) {
+	if e.genericName != "" || helper != nil || e.c.privateRecordSignature(sig) {
 		prefix = "pub(crate) fn "
 	}
 	if isTest {
@@ -2053,7 +2107,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	code := resultDecls.String() + e.seq(f.Body.List, rt)
 	if isTest {
 		state, failed := "let mut _g_failed = false;", "_g_failed"
-		if len(e.closures) > 0 {
+		if e.useTestCell || len(e.closures) > 0 {
 			state, failed = "let _g_failed = std::cell::Cell::new(false);", "_g_failed.get()"
 		}
 		code = state + "\n(|| {\n" + code + "})();\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
@@ -2072,6 +2126,8 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.genericContext = types.NewContext()
+	c.collectTestHelpers()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.recordRangeOnlyFormals()
@@ -2142,7 +2198,7 @@ func (c *Compiler) emit() {
 								symbol = flatMethodName(v, d.Name.Name)
 							}
 						}
-						if e.c.privateRecordSignature(p.Info.Defs[d.Name].Type().(*types.Signature)) {
+						if c.testHelpers[p.Info.Defs[d.Name].(*types.Func)] != nil || e.c.privateRecordSignature(p.Info.Defs[d.Name].Type().(*types.Signature)) {
 							internalNames = append(internalNames, symbol)
 						} else {
 							names = append(names, symbol)
@@ -2156,7 +2212,7 @@ func (c *Compiler) emit() {
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(test && v == "reflect") {
 								e.reject(im, "unsupported import "+v)
 							}
 						}

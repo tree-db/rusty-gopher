@@ -18,6 +18,7 @@ type genericSpec struct {
 	TestOnly  bool     `json:"test_only,omitempty"`
 	actual    map[*types.TypeParam]types.Type
 	signature *types.Signature
+	helper    *testHelper
 }
 type genericDecl struct {
 	node   *ast.FuncDecl
@@ -61,6 +62,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		c.bad(f.Pos(), "unsupported", "generic function must be a private local function with a body")
 	}
 	sig := fn.Type().(*types.Signature)
+	if c.testHelpers[fn] != nil {
+		return &genericDecl{f, p, sig, map[string]*genericSpec{}}
+	}
 	if sig.Variadic() || sig.Results().Len() > 1 {
 		c.bad(f.Pos(), "unsupported", "generic scalar functions cannot be variadic or return a tuple")
 	}
@@ -165,17 +169,22 @@ func (c *Compiler) collectGenericCalls() {
 						args := make([]string, instance.TypeArgs.Len())
 						for i := range args {
 							t := instance.TypeArgs.At(i)
-							if !genericScalar(t) {
-								c.bad(id.Pos(), "unsupported", "generic type arguments must be exact builtin scalars")
+							helper := c.testHelpers[fn]
+							if !genericScalar(t) && (helper == nil || !c.checkPlainRecord(t, false)) {
+								c.bad(id.Pos(), "unsupported", "generic type arguments require scalars or concrete test-helper flat records")
 							}
 							actual[gd.origin.TypeParams().At(i)] = t
-							args[i] = types.Typ[t.(*types.Basic).Kind()].Name()
+							if b, ok := t.(*types.Basic); ok {
+								args[i] = types.Typ[b.Kind()].Name()
+							} else {
+								args[i] = types.TypeString(t, func(p *types.Package) string { return p.Path() })
+							}
 						}
 						encoded, _ := json.Marshal([]any{p.ImportPath, fn.Name(), args})
 						key := string(encoded)
 						spec := gd.specs[key]
 						if spec == nil {
-							spec = &genericSpec{Package: p.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, actual: actual, signature: s}
+							spec = &genericSpec{Package: p.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, actual: actual, signature: s, helper: c.testHelpers[fn]}
 							gd.specs[key] = spec
 						}
 						if !testFile {
@@ -197,13 +206,59 @@ func (c *Compiler) collectGenericCalls() {
 	}
 }
 func (e Emitter) actualType(t types.Type) types.Type {
-	if k, ok := t.(*types.TypeParam); ok {
-		if a := e.genericActual[k]; a != nil {
+	if len(e.genericActual) == 0 || t == nil {
+		return t
+	}
+	switch v := t.(type) {
+	case *types.TypeParam:
+		if a := e.genericActual[v]; a != nil {
 			return a
+		}
+	case *types.Slice:
+		if a := e.actualType(v.Elem()); a != v.Elem() {
+			return types.NewSlice(a)
+		}
+	case *types.Named:
+		a := make([]types.Type, v.TypeArgs().Len())
+		changed := false
+		for i := range a {
+			old := v.TypeArgs().At(i)
+			a[i] = e.actualType(old)
+			changed = changed || a[i] != old
+		}
+		if changed {
+			n, err := types.Instantiate(e.c.genericContext, v.Origin(), a, true)
+			if err != nil {
+				fail("generic-substitution", err.Error())
+			}
+			return n
+		}
+	case *types.Signature:
+		sub := func(t *types.Tuple) (*types.Tuple, bool) {
+			rows := make([]*types.Var, t.Len())
+			changed := false
+			for i := range rows {
+				old := t.At(i)
+				a := e.actualType(old.Type())
+				changed = changed || a != old.Type()
+				rows[i] = types.NewVar(old.Pos(), old.Pkg(), old.Name(), a)
+			}
+			if !changed {
+				return t, false
+			}
+			return types.NewTuple(rows...), true
+		}
+		if v.Recv() == nil && v.TypeParams().Len() == 0 {
+			p, a := sub(v.Params())
+			r, b := sub(v.Results())
+			if a || b {
+				return types.NewSignatureType(nil, nil, nil, p, r, v.Variadic())
+			}
 		}
 	}
 	return t
 }
+
 func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) {
 	q := *e.p
 	info := *q.Info
@@ -226,6 +281,9 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	return e.fun(d.node)
 }
 func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
+	if s.helper != nil {
+		return "crate::" + packageName(s.Package) + "::" + s.Symbol + "(" + strings.Join(e.emitTestHelperArgs(n, s.signature, s.helper), ", ") + ")"
+	}
 	args := make([]string, len(n.Args))
 	for i, a := range n.Args {
 		args[i] = e.eval(a, s.signature.Params().At(i).Type())

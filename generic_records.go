@@ -166,6 +166,18 @@ func (c *Compiler) collectRecords() {
 					}
 				case *ast.FuncDecl:
 					if n.Type.TypeParams != nil {
+						if gd := c.genericDecls[n]; gd != nil {
+							for _, spec := range sortedSpecs(gd) {
+								visit(spec.signature, n)
+								em := Emitter{c: c, p: p, genericActual: spec.actual}
+								ast.Inspect(n.Body, func(node ast.Node) bool {
+									if x, ok := node.(ast.Expr); ok {
+										visit(em.actualType(p.Info.TypeOf(x)), x)
+									}
+									return true
+								})
+							}
+						}
 						return false
 					}
 				case ast.Expr:
