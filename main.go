@@ -63,6 +63,7 @@ type Compiler struct {
 	usesStd              bool
 	usesStable           bool
 	usesFloat, usesFloor bool
+	floatProduction      bool
 	testOnly             map[string]bool
 	anonRecords          map[string]string
 	anonProduction       map[string]bool
@@ -390,21 +391,26 @@ func quote(s string) string {
 }
 
 type Emitter struct {
-	arraySlots    map[*types.Var]bool
-	closures      map[*types.Var]*ast.FuncLit
-	slots         map[*types.Var]bool
-	c             *Compiler
-	p             *Package
-	test          bool
-	testHandles   map[*types.Var]bool
-	testContext   string
-	useTestCell   bool
-	testCallbacks map[*types.Var]int
-	loopExit      string
-	loopNext      string
-	naked         string
-	genericActual map[*types.TypeParam]types.Type
-	genericName   string
+	arraySlots       map[*types.Var]bool
+	closures         map[*types.Var]*ast.FuncLit
+	slots            map[*types.Var]bool
+	c                *Compiler
+	p                *Package
+	test             bool
+	emissionTestOnly bool
+	testHandles      map[*types.Var]bool
+	testContext      string
+	useTestCell      bool
+	testCallbacks    map[*types.Var]int
+	loopExit         string
+	loopNext         string
+	naked            string
+	genericActual    map[*types.TypeParam]types.Type
+	genericName      string
+}
+
+func (e Emitter) production() bool {
+	return !e.test && !e.emissionTestOnly && !e.c.testOnly[e.p.ImportPath]
 }
 
 func (e Emitter) reject(n ast.Node, detail string) { e.c.bad(n.Pos(), "unsupported", detail) }
@@ -453,7 +459,7 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 	case types.Uint8:
 		return "u8"
 	case types.Float64, types.UntypedFloat:
-		e.c.usesFloat = true
+		e.markFloat()
 		return "f64"
 	case types.Bool, types.UntypedBool:
 		return "bool"
@@ -893,7 +899,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return a
 		case token.SUB:
 			if goFloat64(t) {
-				e.c.usesFloat = true
+				e.markFloat()
 				return "(-(" + a + "))"
 			}
 			if e.basic(t, n)[0] == 'i' {
@@ -1224,7 +1230,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						if len(n.Args) != 1 {
 							e.reject(n, "invalid math.Floor call")
 						}
-						e.c.usesFloat, e.c.usesFloor = true, true
+						e.markFloat()
+						e.c.usesFloor = true
 						return "{ let _g_floor = " + e.eval(n.Args[0], types.Typ[types.Float64]) + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"
 					case "reflect.DeepEqual":
 						return e.equalTestValues(n)
@@ -1605,7 +1612,10 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 		fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri,_grvalue) in _grange {\n", e.evalTableRead(n.X), label)
 		bind(n.Key, "_gri")
 		bind(n.Value, "_grvalue")
-	} else if e.sliceType(t, n.X) != nil {
+	} else if slice := e.sliceType(t, n.X); slice != nil {
+		if n.Tok == token.ASSIGN && n.Value != nil && mixedRecordTypes(slice.Elem(), e.p.Info.TypeOf(n.Value)) {
+			e.reject(n.Value, "mixed named and anonymous record range assignment is not lowered")
+		}
 		value := ""
 		if e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
 			value = e.evalTableRead(n.X)
@@ -1727,6 +1737,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			if n.Tok != token.ASSIGN || e.sliceType(e0.TypeOf(x.X), x) == nil {
 				e.reject(n, "only simple slice-index assignment")
 			}
+			e.checkSliceTrapOrder(n)
 			return "{ let _g_slice_target = " + e.eval(x.X, nil) + "; let _g_slice_ix = " + e.eval(x.Index, nil) + "; let _g_slice_rhs = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; _g_slice_target.set(usize::try_from(_g_slice_ix).expect(\"slice index out of range\"),_g_slice_rhs); }\n"
 		}
 		a := e.lhs(n.Lhs[0])
@@ -2410,6 +2421,9 @@ func (c *Compiler) emit() {
 	}
 	if c.usesFloat {
 		c.recordFloatProfile()
+		if !c.floatProduction {
+			top.WriteString("#[cfg(test)]\n")
+		}
 		top.WriteString("#[cfg(not(all(target_arch=\"x86_64\",target_os=\"linux\")))] compile_error!(\"Go binary64 profile requires x86_64 Linux\");\n")
 	}
 	if len(c.anonRecords) > 0 {

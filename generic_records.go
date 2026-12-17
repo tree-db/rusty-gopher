@@ -216,6 +216,7 @@ func sortedRecordSpecs(d *recordTemplate) []*recordInstance {
 	return out
 }
 func (e Emitter) genericRecordDecl(spec *recordInstance, n ast.Node) string {
+	e.emissionTestOnly = e.emissionTestOnly || spec.TestOnly
 	var b strings.Builder
 	traits := "Clone, Debug, Default, PartialEq"
 	if !hasFloatField(spec.record) {
