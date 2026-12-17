@@ -35,12 +35,25 @@ apply. Unordered output comments and reachable map iteration are refused:
 copying a fixed Rust map traversal cannot reproduce Go's randomized map
 order, even if one Go execution happens to match the expected comment. The
 check follows typed helper references, compatible full Go method sets,
-and the implicit callbacks of the checked sort.Stable and io.ReadAll
-adapters. A same-named method with the wrong signature or a missing
-required method does not count as an interface implementation. A
-deterministic sort and such an interface Example run natively; unordered
-map output reached through an actual callback still refuses. An otherwise
+and the implicit callbacks of the checked sort.Stable, io.ReadAll and
+io.ReadFull adapters. A same-named method with the wrong signature or a
+missing required method does not count as an interface implementation.
+A deterministic sort, reader and interface Example run natively; unordered
+map output reached through an actual callback still refuses. A nil or
+directly empty io.ReadFull destination does not invoke Read. An otherwise
 unsupported argument, format, or operation remains unsupported.
+
+The call boundaries checked by this replay and the emitter audit are:
+
+| Route | How it is covered |
+|---|---|
+| sort.Stable | Uses the lowering's exact Len/Less/Swap methods. |
+| io.ReadAll and io.ReadFull | Follow Read on the actual typed first argument, including a boxed io.Reader. |
+| sort.Search, slices.SortFunc and explicit callable methods | The predicate, comparator, helper or full typed method set is already visible to the AST walk. Builtin slices.Sort has no user callback. |
+| ReadUvarint and SectionReader | The reader adapters admit only closed standard ByteReader/ReaderAt handles; local ReadByte or ReadAt implementations cannot be boxed. |
+| Buffer.WriteTo | The supported operation requires a concrete standard buffer destination, not a user Writer. Ordinary Reader/Writer/WriteCloser methods use their explicit typed selectors. |
+| fmt String/Error rendering | Only the proven total, side-effect-free Stringer and scalar-error shapes may invoke an implicit formatter method. Effectful methods are refused rather than called through fmt. |
+| Local closures and defer | Their checked bodies or typed call targets are present in Go syntax. A runnable Example cannot obtain a synthetic testing.T handle. |
 
 In a fixed 16-package stock Go trial, all nine prior external-example
 gates advanced. Eight reached the separate benchmark policy; the ninth

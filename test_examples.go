@@ -188,10 +188,16 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 						for _, cb := range callbacks {
 							visit(cb)
 						}
-					case "io.ReadAll":
-						param := f.Type().(*types.Signature).Params().At(0).Type()
-						read := types.NewMethodSet(param).Lookup(nil, "Read")
-						if len(x.Args) == 1 && read != nil {
+					case "io.ReadAll", "io.ReadFull":
+						params := f.Type().(*types.Signature).Params()
+						if x.Ellipsis.IsValid() || len(x.Args) != params.Len() {
+							break // not admitted by the positional reader adapter
+						}
+						if f.Name() == "ReadFull" && exampleEmptyReadWindow(b.p, x.Args[1]) {
+							break // a statically empty window never enters Read
+						}
+						read := types.NewMethodSet(params.At(0).Type()).Lookup(nil, "Read")
+						if read != nil {
 							visitMethod(b.p.Info.TypeOf(x.Args[0]), read.Obj().(*types.Func))
 						}
 					}
@@ -203,6 +209,21 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 	for _, fn := range roots {
 		visit(fn)
 	}
+}
+
+// The exact io.ReadFull adapter's loop does not start for nil or a
+// directly empty slice literal. Ordinary Go argument evaluation remains
+// visible to the AST walk; this only suppresses the implicit Read edge.
+func exampleEmptyReadWindow(p *Package, x ast.Expr) bool {
+	switch x := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		_, nilValue := p.Info.ObjectOf(x).(*types.Nil)
+		return nilValue
+	case *ast.CompositeLit:
+		_, slice := p.Info.TypeOf(x).Underlying().(*types.Slice)
+		return slice && len(x.Elts) == 0
+	}
+	return false
 }
 
 // Inspect only a resolved package-qualified standard call. A translated

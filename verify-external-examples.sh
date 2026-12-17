@@ -26,7 +26,7 @@ assert raw.count(marker)==1 and raw.split(marker,1)[1]==test.read_bytes()
 PY
 
 g="$w/go"
-mkdir -p "$g"/{foo,skip,mixed,mapiface,methodset,sortclean,sortmap,readmap,denied} "$w/tools" "$w/home/tmp"
+mkdir -p "$g"/{foo,skip,mixed,mapiface,methodset,sortclean,sortmap,readmap,fullmap,fullclean,fullzero,denied} "$w/tools" "$w/home/tmp"
 printf 'module example.org/original\ngo 1.26.0\n' >"$g/go.mod"
 printf 'package foo\n' >"$g/foo/foo.go"
 printf 'package skip\n' >"$g/skip/skip.go"
@@ -339,6 +339,56 @@ func Example(){
 GO
 reject readmap readall-map 'external Example reaches unordered Go map iteration' --append-profile go1.26.3-linux-amd64-v1-heap
 
+cat >"$g/fullmap/read.go" <<'GO'
+package fullmap
+import("fmt";"io")
+type Source struct{ N int }
+func(r *Source) Read(dst []byte)(int,error){
+ for k:=range map[int]int{1:1,2:2,3:3}{fmt.Println(k)}
+ dst[0]=65
+ return 1,nil
+}
+func Build()io.Reader{return &Source{7}}
+func Run()(int,int){
+ dst:=[]byte{0}
+ n,_:=io.ReadFull(Build(),dst)
+ return n,int(dst[0])
+}
+GO
+cat >"$g/fullmap/example_test.go" <<'GO'
+package fullmap_test
+import("fmt";"example.org/original/fullmap")
+func Example(){
+ n,b:=fullmap.Run()
+ fmt.Println(n,b)
+ // Output:
+ // 1
+ // 2
+ // 3
+ // 1 65
+}
+GO
+reject fullmap readfull-map 'external Example reaches unordered Go map iteration'
+
+# A deterministic ReadFull really reaches the custom Read implementation.
+# An empty literal or nil destination does not, even for the same reader
+# whose Read would cause the unordered-output refusal on a nonempty window.
+sed 's/package fullmap/package fullclean/; s@for k:=range.*@fmt.Println("callback",r.N)@' "$g/fullmap/read.go" >"$g/fullclean/read.go"
+sed 's/fullmap/fullclean/g; /\/\/ [123]$/d; /\/\/ 1 65/i\ // callback 7' "$g/fullmap/example_test.go" >"$g/fullclean/example_test.go"
+sed '/^func Run()/,$d; s/package fullmap/package fullzero/' "$g/fullmap/read.go" >"$g/fullzero/read.go"
+cat >>"$g/fullzero/read.go" <<'GO'
+func Run()(int,int){
+ a,_:=io.ReadFull(Build(),[]byte{})
+ b,_:=io.ReadFull(Build(),nil)
+ return a,b
+}
+GO
+sed 's/fullmap/fullzero/g; /\/\/ [123]$/d; s/\/\/ 1 65/\/\/ 0 0/' "$g/fullmap/example_test.go" >"$g/fullzero/example_test.go"
+go_test ./fullclean ./fullzero
+translate fullclean fullclean-rust
+translate fullzero fullzero-rust
+
+
 
 # Optionally retain the complete successful source/Rust inputs, not test build
 # caches or mutated archives. The canonical two stock fixtures are also checked in.
@@ -368,7 +418,7 @@ for mode in debug release; do
  grep -Fq '3 passed; 0 failed' "$w/mixed-$mode"
  grep -Fq '::g_ExampleDisplay ... ok' "$w/mixed-$mode"
  grep -Fq '::g_Example_empty ... ok' "$w/mixed-$mode"
- for case in methodset sortclean; do
+ for case in methodset sortclean fullclean fullzero; do
   cargo_at "$case-rust" test --offline --locked --lib "${args[@]}" >"$w/$case-$mode"
   grep -Fq '1 passed; 0 failed' "$w/$case-$mode"
   grep -Fq '::g_Example ... ok' "$w/$case-$mode"
@@ -387,4 +437,4 @@ for file in src/go_example.rs src/ported/foo/whole_file_test.rs; do
  grep -Fq 'external example test-only poison' "$w/poison"
  mv "$w/clean.rs" "$path"
 done
-echo 'PASS: two complete original Go toolchain fixtures, exact debug/release stdout, mixed external Example, typed interface and sort positives, live comment fault, and ten atomic scope refusals'
+echo 'PASS: two complete original Go toolchain fixtures, exact debug/release stdout, mixed external Example, typed interface, sort and reader positives, live comment fault, and eleven atomic scope refusals'
