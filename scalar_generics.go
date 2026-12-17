@@ -206,6 +206,7 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	info.Types = make(map[ast.Expr]types.TypeAndValue)
 	e.genericActual = s.actual
 	e.genericName = s.Symbol
+	e.emissionTestOnly = e.emissionTestOnly || s.TestOnly
 	// Preserve original Defs, Uses and variables; alter only the visible types
 	// for expressions in this one specialization.
 	ast.Inspect(d.node.Body, func(n ast.Node) bool {
