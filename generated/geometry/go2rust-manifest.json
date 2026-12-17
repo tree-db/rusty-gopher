@@ -1,0 +1,34 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/demo/main.go",
+      "rust": "src/ported/cmd/demo/main.rs",
+      "package": "example.com/geometry/cmd/demo",
+      "role": "production",
+      "sha256": "1f9cbb6c8ccb3422b57c8db9b7713374dbc4a76c69c25e244d3fef169cd5b654"
+    },
+    {
+      "go": "shape/move.go",
+      "rust": "src/ported/shape/move.rs",
+      "package": "example.com/geometry/shape",
+      "role": "production",
+      "sha256": "7c8b58041a53ed81e174461f4c4df1c498bf929d55ead2cf77d7b8f099c75748"
+    },
+    {
+      "go": "shape/shape.go",
+      "rust": "src/ported/shape/shape.rs",
+      "package": "example.com/geometry/shape",
+      "role": "production",
+      "sha256": "c03fd9e5037aff465dce872419790d0f6af4d30a3d09eb47750e022dcab34570"
+    },
+    {
+      "go": "shape/shape_test.go",
+      "rust": "src/ported/shape/shape_test.rs",
+      "package": "example.com/geometry/shape",
+      "role": "test",
+      "sha256": "a23d63f2a068c66c117fee638dfcc1c6703e4c840c9778528b46f8b724ff85d9"
+    }
+  ],
+  "not_selected": null
+}

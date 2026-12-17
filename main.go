@@ -139,7 +139,7 @@ func load(src, appendProfile string) *Compiler {
 		c.files["go2rust-append-profile.json"] = receipt
 		args = append(args, heapBuildFlag)
 	}
-	args = append(args, "./...", "fmt", "testing")
+	args = append(args, "./...", "fmt", "testing", "errors")
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	var errBuf bytes.Buffer
@@ -374,7 +374,24 @@ func (e Emitter) shift(op token.Token, a string, count ast.Expr, valueType types
 	}
 	return "{ let _gsval: " + t + " = " + a + "; let _gscount = u64::try_from(" + rhs + ").expect(\"negative shift\"); if _gscount >= " + t + "::BITS as u64 { " + over + " } else { _gsval." + m + "(_gscount as u32) } }"
 }
+
+const rustError = "Option<std::rc::Rc<String>>"
+
+func goError(t types.Type) bool {
+	return t != nil && types.Identical(types.Unalias(t), types.Universe.Lookup("error").Type())
+}
+func (e Emitter) nilLiteral(x ast.Expr) bool {
+	id, ok := ast.Unparen(x).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	_, ok = e.p.Info.ObjectOf(id).(*types.Nil)
+	return ok
+}
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
+	if goError(t) {
+		return rustError
+	}
 	if a := e.arrayType(t, n); a != nil {
 		return fmt.Sprintf("[%s; %d]", e.basic(a.Elem(), n), a.Len())
 	}
@@ -393,7 +410,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 }
 func (e Emitter) readValue(t types.Type, n ast.Node, v string) string {
 	r := e.valueType(t, n)
-	if r == "String" || strings.HasPrefix(r, "crate::") || strings.HasPrefix(r, "[") {
+	if r == "String" || r == rustError || strings.HasPrefix(r, "crate::") || strings.HasPrefix(r, "[") {
 		return "(" + v + ").clone()"
 	}
 	return v
@@ -426,6 +443,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Array); ok {
 			e.reject(f.Type, "array-valued struct field not lowered")
+		}
+		if goError(e.p.Info.TypeOf(f.Type)) {
+			e.reject(f.Type, "error-valued struct fields not lowered")
 		}
 		t := e.valueType(e.p.Info.TypeOf(f.Type), f.Type)
 		for _, id := range f.Names {
@@ -461,6 +481,9 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	info := e.p.Info
+	if goError(want) && !goError(info.TypeOf(x)) && !e.nilLiteral(x) {
+		e.reject(x, "conversion from concrete value to Go error is not lowered")
+	}
 	if v := info.Types[x]; v.Value != nil {
 		return e.constant(v, x, want)
 	}
@@ -468,6 +491,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.Ident:
 		o := info.ObjectOf(n)
 		if _, isNil := o.(*types.Nil); isNil {
+			if goError(want) {
+				return "<" + rustError + ">::default()"
+			}
 			if q := e.sliceType(want, n); q != nil {
 				return "<" + e.valueType(want, n) + ">::default()"
 			}
@@ -548,7 +574,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
-		if info.Selections[n] != nil {
+		if sel := info.Selections[n]; sel != nil {
+			if sel.Kind() != types.FieldVal {
+				e.reject(n, "method values and method expressions are not lowered")
+			}
 			e.field(n)
 			return e.readValue(info.TypeOf(n), n, "("+e.eval(n.X, nil)+")."+name(n.Sel.Name))
 		}
@@ -585,6 +614,22 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return e.shift(n.Op, e.eval(n.X, typ), n.Y, typ, n)
 		}
 		lt, rt := info.TypeOf(n.X), info.TypeOf(n.Y)
+		if goError(lt) || goError(rt) {
+			if n.Op != token.EQL && n.Op != token.NEQ {
+				e.reject(n, "unsupported Go error comparison")
+			}
+			side := n.X
+			if e.nilLiteral(n.X) {
+				side = n.Y
+			} else if !e.nilLiteral(n.Y) {
+				e.reject(n, "Go error comparisons are only with nil")
+			}
+			method := "is_none"
+			if n.Op == token.NEQ {
+				method = "is_some"
+			}
+			return "(" + e.eval(side, nil) + ")." + method + "()"
+		}
 		if e.sliceType(lt, n) != nil || e.sliceType(rt, n) != nil {
 			isNil := func(x ast.Expr) bool {
 				for {
@@ -681,7 +726,17 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			e.reject(n, "unsupported conversion")
 		}
-		if sel, ok := n.Fun.(*ast.SelectorExpr); ok {
+		if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
+			if m := info.Selections[sel]; goError(info.TypeOf(sel.X)) && m != nil && m.Kind() == types.MethodVal && m.Obj().Name() == "Error" && len(n.Args) == 0 {
+				return "(" + e.eval(sel.X, nil) + ").as_ref().expect(" + quote("nil Go error") + ").as_str().to_owned()"
+			}
+			if f, ok := info.Uses[sel.Sel].(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() == "errors" && f.Name() == "New" && len(n.Args) == 1 && goError(info.TypeOf(n)) {
+				if pkg, ok := ast.Unparen(sel.X).(*ast.Ident); ok {
+					if pn, ok := info.Uses[pkg].(*types.PkgName); ok && pn.Imported() == f.Pkg() && e.c.pkgs["errors"] == nil {
+						return "Some(std::rc::Rc::new(" + e.eval(n.Args[0], types.Typ[types.String]) + "))"
+					}
+				}
+			}
 			if id, ok := sel.X.(*ast.Ident); ok {
 				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Println" {
 					var args []string
@@ -690,7 +745,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						args = append(args, e.eval(arg, nil))
 					}
 					return "println!(" + quote(strings.TrimSpace(strings.Repeat("{} ", len(args)))) + joinArgs(args) + ")"
-				} else if e.test && id.Name == e.tname && (sel.Sel.Name == "Fatal" || sel.Sel.Name == "Error") {
+				} else if e.test && id.Name == e.tname && types.TypeString(info.TypeOf(id), nil) == "*testing.T" && (sel.Sel.Name == "Fatal" || sel.Sel.Name == "Error") {
 					if sel.Sel.Name == "Error" {
 						e.reject(n, "testing.Error accumulation")
 					}
@@ -703,6 +758,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 			}
 		}
+		if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
+			if m := info.Selections[sel]; m != nil && m.Kind() != types.FieldVal {
+				return e.methodCall(n, sel, m)
+			}
+		}
+
 		if id, ok := n.Fun.(*ast.Ident); ok {
 			if b, ok := info.Uses[id].(*types.Builtin); ok {
 				switch b.Name() {
@@ -783,8 +844,14 @@ func (e Emitter) lhs(a ast.Expr) string {
 // another RHS still depends on it. Ordinary Go writes then run left to right.
 func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) string {
 	if len(list) == 1 && len(want) > 1 {
-		if t, ok := e.p.Info.TypeOf(list[0]).(*types.Tuple); !ok || t.Len() != len(want) {
+		t, ok := e.p.Info.TypeOf(list[0]).(*types.Tuple)
+		if !ok || t.Len() != len(want) {
 			e.reject(n, "tuple expression arity")
+		}
+		for i, target := range want {
+			if goError(target) && !goError(t.At(i).Type()) {
+				e.reject(n, "tuple conversion to Go error is not lowered")
+			}
 		}
 		return e.eval(list[0], nil)
 	}
@@ -1066,13 +1133,71 @@ func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 	}
 	return b.String()
 }
+
+// Deliberately accept only package-level nominal, non-generic value structs.
+func (e Emitter) receiverType(t types.Type, where ast.Node) string {
+	v, ok := t.(*types.Named)
+	if !ok || v.TypeParams().Len() != 0 {
+		e.reject(where, "method requires a non-generic named struct value receiver")
+	}
+	if _, ok := v.Underlying().(*types.Struct); !ok || v.Obj().Pkg() == nil ||
+		v.Obj().Parent() != v.Obj().Pkg().Scope() || e.c.pkgs[v.Obj().Pkg().Path()] == nil {
+		e.reject(where, "method requires a local package named struct value receiver")
+	}
+	return e.valueType(t, where)
+}
+func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Selection) string {
+	if m.Kind() != types.MethodVal {
+		e.reject(n, "method expressions are not lowered")
+	}
+	f := m.Obj().(*types.Func)
+	sig := f.Type().(*types.Signature)
+	if m.Indirect() || len(m.Index()) != 1 || !types.Identical(m.Recv(), sig.Recv().Type()) {
+		e.reject(n, "promoted, interface or pointer calls are not direct value-receiver calls")
+	}
+	rt := e.receiverType(sig.Recv().Type(), n)
+	if sig.Variadic() {
+		e.reject(n, "variadic method")
+	}
+	decl := "{ let _g_receiver = " + e.eval(sel.X, nil) + "; "
+	call := rt + "::" + name(f.Name()) + "(_g_receiver"
+	if len(n.Args) == 1 && sig.Params().Len() > 1 {
+		expected := make([]types.Type, sig.Params().Len())
+		args := make([]string, len(expected))
+		for i := range args {
+			expected[i] = sig.Params().At(i).Type()
+			args[i] = fmt.Sprintf("_g_method%d", i)
+		}
+		return decl + "let (" + strings.Join(args, ", ") + ") = " + e.tupleValues(n.Args, expected, n) + "; " + call + joinArgs(args) + ") }"
+	}
+	if sig.Params().Len() != len(n.Args) {
+		e.reject(n, "unsupported method arity")
+	}
+	var args []string
+	for i, a := range n.Args {
+		args = append(args, e.eval(a, sig.Params().At(i).Type()))
+	}
+	return decl + call + joinArgs(args) + ") }"
+}
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
-	if f.Recv != nil || f.Type.TypeParams != nil || f.Body == nil || f.Name.Name == "init" {
-		e.reject(f, "methods, generic functions, external bodies and init not emitted")
+	if f.Type.TypeParams != nil || f.Body == nil || (f.Recv == nil && f.Name.Name == "init") {
+		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
 	sig := e.p.Info.Defs[f.Name].Type().(*types.Signature)
-	isTest := e.test && strings.HasPrefix(f.Name.Name, "Test")
+	isTest := f.Recv == nil && e.test && strings.HasPrefix(f.Name.Name, "Test")
 	var args []string
+	receiverType := ""
+	if recv := sig.Recv(); recv != nil {
+		if f.Name.Name == "_" {
+			e.reject(f, "blank method name")
+		}
+		receiverType = e.receiverType(recv.Type(), f)
+		param := "_g_unused_receiver"
+		if recv.Name() != "" && recv.Name() != "_" {
+			param = "mut " + name(recv.Name())
+		}
+		args = append(args, param+": Self")
+	}
 	result := ""
 	var rt types.Type
 	if isTest {
@@ -1113,7 +1238,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if isTest {
 		prefix = "#[test]\nfn "
 	}
-	return prefix + name(f.Name.Name) + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + e.seq(f.Body.List, rt) + "}\n", !isTest
+	body := prefix + name(f.Name.Name) + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + e.seq(f.Body.List, rt) + "}\n"
+	if receiverType != "" {
+		return "impl " + receiverType + " {\n" + body + "}\n", false
+	}
+	return body, !isTest
 }
 func (c *Compiler) emit() {
 	var mainName string
@@ -1162,7 +1291,7 @@ func (c *Compiler) emit() {
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && v != "fmt" && v != "testing" {
+							if c.pkgs[v] == nil && v != "fmt" && v != "testing" && v != "errors" {
 								e.reject(im, "unsupported import "+v)
 							}
 						}

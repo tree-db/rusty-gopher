@@ -1,4 +1,4 @@
-# Go → Rust transpiler v0.8
+# Go → Rust transpiler v0.10
 
 This is an executable source-to-source compiler for an explicit Go subset, not
 a manual port or an inventory-only tool. The compiler itself is Go and uses
@@ -101,8 +101,28 @@ iterators, channels, or with labeled branches is not supported.
 The fixtures and files under `generated/` are included. The Rust examples
 are emissions, not hand-written replacements. The replay translates and
 relocates the outputs, verifies reproducibility and input digests, compares
-eight unrelated original programs plus a renamed/changed one against generated
+eleven unrelated original programs plus a renamed/changed one against generated
 Rust in debug and release, requires all named Rust tests, and proves changes
-to seven Go assertions fail the generated tests. Negative fixtures check unsupported
+to nine Go assertions fail the generated tests. Negative fixtures check unsupported
 syntax and unchanged pre-existing output. The runtime is run without Go in
 PATH. This is not a full-language or TreeDB transpilation claim.
+
+## Basic Go errors
+
+The predeclared Go error type is supported for local variables and function
+parameters/results on this slice. Use errors.New, nil checks and the Error()
+method. The Rust port keeps all return slots even when an error is present,
+and distinguishes nil from errors.New(""). It does not silently turn partial
+results into Rust Result. Custom/interface errors, typed nils, wraps, identity
+comparisons and error-valued record fields are not supported.
+
+## Direct value-receiver methods
+
+Direct calls like `p.Shift(dx, dy)` on supported named Go value structs
+are emitted in the Rust counterpart of the file where the method was
+declared. The receiver is passed by value and copied before argument
+calls; changes inside the method do not update the caller's value.
+Methods work across files and package boundaries, including calls on
+unexported value types returned by a public constructor. Neither pointer
+receivers nor implicit dereference, promotion, method values, and method
+expressions are supported. Concrete methods do not enable interfaces.

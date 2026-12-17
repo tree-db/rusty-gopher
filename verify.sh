@@ -154,10 +154,39 @@ if (cd "$w/mutated-fixed"; go test -buildvcs=false ./...) > "$w/mutated-fixed-go
 if cargo test --locked --offline --manifest-path "$w/mutated-fixed-rust/Cargo.toml" > "$w/mutated-fixed-rust.log" 2>&1;then exit 1;fi
 grep -q 'FAIL: TestGoShiftWidths' "$w/mutated-fixed-go.log"
 grep -q 'g_TestGoShiftWidths.*FAILED' "$w/mutated-fixed-rust.log"
-for feature in closure goroutine pointer embedded append parallel-index array-slice invalid;do
+check "$d/fixtures/status" status ./cmd/demo 2
+cp -a "$d/fixtures/status" "$w/mutated-status"
+sed 's/v != 7/v != 8/' "$w/mutated-status/wire/decode_test.go" > "$w/changed-status-test"
+mv "$w/changed-status-test" "$w/mutated-status/wire/decode_test.go"
+"$w/go2rust" translate --source "$w/mutated-status" --out "$w/mutated-status-rust"
+if (cd "$w/mutated-status"; go test -buildvcs=false ./...) > "$w/mutated-status-go.log" 2>&1;then exit 1;fi
+if cargo test --locked --offline --manifest-path "$w/mutated-status-rust/Cargo.toml" > "$w/mutated-status-rust.log" 2>&1;then exit 1;fi
+grep -q 'FAIL: TestPartialResults' "$w/mutated-status-go.log"
+grep -q 'g_TestPartialResults.*FAILED' "$w/mutated-status-rust.log"
+check "$d/fixtures/geometry" geometry ./cmd/demo 2
+check "$d/fixtures/inventory" inventory ./cmd/demo 1
+cp -a "$d/fixtures/geometry" "$w/mutated-geometry"
+sed 's/q.X != 8/q.X != 9/' "$w/mutated-geometry/shape/shape_test.go" > "$w/changed-geometry-test"
+mv "$w/changed-geometry-test" "$w/mutated-geometry/shape/shape_test.go"
+"$w/go2rust" translate --source "$w/mutated-geometry" --out "$w/mutated-geometry-rust"
+if (cd "$w/mutated-geometry";go test -buildvcs=false ./...) > "$w/mutated-geometry-go.log" 2>&1;then exit 1;fi
+if cargo test --locked --offline --manifest-path "$w/mutated-geometry-rust/Cargo.toml" > "$w/mutated-geometry-rust.log" 2>&1;then exit 1;fi
+grep -q 'FAIL: TestValueReceiver' "$w/mutated-geometry-go.log"
+grep -q 'g_TestValueReceiver.*FAILED' "$w/mutated-geometry-rust.log"
+for feature in pointer-method implicit-deref promoted-method captured-method method-expression method-error-box typed-nil error-equality error-wrap error-field closure goroutine pointer embedded append parallel-index array-slice invalid;do
  mkdir "$w/$feature"
  printf 'module example.org/deferred\n\ngo 1.23\n' > "$w/$feature/go.mod"
  case "$feature" in
+  pointer-method) printf 'package main\ntype N struct{X int}\nfunc(n *N)Inc(){n.X++}\nfunc main(){n:=N{};n.Inc()}\n' > "$w/$feature/main.go";;
+  implicit-deref) printf 'package main\ntype N struct{X int}\nfunc(n N)Get()int{return n.X}\nfunc main(){n:=N{};_=(&n).Get()}\n' > "$w/$feature/main.go";;
+  promoted-method) printf 'package main\ntype N struct{X int}\nfunc(n N)Get()int{return n.X}\ntype W struct{N}\nfunc main(){_=W{}.Get()}\n' > "$w/$feature/main.go";;
+  captured-method) printf 'package main\ntype N struct{X int}\nfunc(n N)Get()int{return n.X}\nfunc main(){n:=N{5};f:=n.Get;n.X=7;_=f()}\n' > "$w/$feature/main.go";;
+  method-expression) printf 'package main\ntype N struct{X int}\nfunc(n N)Get()int{return n.X}\nfunc main(){_=N.Get(N{})}\n' > "$w/$feature/main.go";;
+  method-error-box) printf 'package main\ntype E struct{S string}\nfunc(e E)Error()string{return e.S}\nfunc fail()error{return E{"x"}}\nfunc main(){}\n' > "$w/$feature/main.go";;
+  typed-nil) printf 'package main\ntype fault struct{}\nfunc(*fault)Error()string{return ""}\nfunc fail()error{var p *fault;return p}\nfunc main(){}\n' > "$w/$feature/main.go";;
+  error-equality) printf 'package main\nimport "errors"\nfunc main(){a,b:=errors.New(""),errors.New("");_=a==b}\n' > "$w/$feature/main.go";;
+  error-wrap) printf 'package main\nimport("fmt"; "errors")\nfunc main(){_=fmt.Errorf("bad: %%w",errors.New("x"))}\n' > "$w/$feature/main.go";;
+  error-field) printf 'package main\ntype record struct{ Err error }\nfunc main(){}\n' > "$w/$feature/main.go";;
   closure) printf 'package main\nfunc main(){call:=func(){};call()}\n' > "$w/$feature/main.go";;
   goroutine) printf 'package main\nfunc run(){}\nfunc main(){go run()}\n' > "$w/$feature/main.go";;
   pointer) printf 'package main\ntype Ptr struct{ Count *int64 }\nfunc main(){}\n' > "$w/$feature/main.go";;
@@ -175,4 +204,4 @@ done
 mkdir "$w/existing";printf sentinel > "$w/existing/keep"
 if "$w/go2rust" translate --source "$d/fixtures/tariff" --out "$w/existing";then exit 1;fi
 test "$(cat "$w/existing/keep")" = sentinel
-echo 'PASS: 8 independent programs + renamed/changed input; exact native debug/release, 17 distinct named tests, all seven changed Go assertions fail generated Rust, unsupported inputs rejected without partial workspace'
+echo 'PASS: 11 independent programs + renamed/changed input; exact native debug/release, 22 distinct named tests, all nine changed Go assertions fail generated Rust, unsupported inputs rejected without partial workspace'

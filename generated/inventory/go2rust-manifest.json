@@ -1,0 +1,34 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/demo/main.go",
+      "rust": "src/ported/cmd/demo/main.rs",
+      "package": "example.net/inventory/cmd/demo",
+      "role": "production",
+      "sha256": "ed26f8473805689970a1f9fdc018b9a94def270eb8f19498a672271ca6353cca"
+    },
+    {
+      "go": "stock/reserve.go",
+      "rust": "src/ported/stock/reserve.rs",
+      "package": "example.net/inventory/stock",
+      "role": "production",
+      "sha256": "7d04d9d7d4f4f135902e0271a2ee80b49a9b1da13b8d1f3ff479f75b973411c8"
+    },
+    {
+      "go": "stock/stock.go",
+      "rust": "src/ported/stock/stock.rs",
+      "package": "example.net/inventory/stock",
+      "role": "production",
+      "sha256": "85e9b1a08dc1a0e610dbe1db89f9a564ec7b89ca565ad753555f7d31145bcedb"
+    },
+    {
+      "go": "stock/stock_test.go",
+      "rust": "src/ported/stock/stock_test.rs",
+      "package": "example.net/inventory/stock",
+      "role": "test",
+      "sha256": "2937c78c9f5d56dbb88d803e77a6956a8719f25d703043b06a6f72bd07d0ab27"
+    }
+  ],
+  "not_selected": null
+}
