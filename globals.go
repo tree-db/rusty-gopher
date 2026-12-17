@@ -73,7 +73,10 @@ func (e Emitter) flatGlobalRecordLiteral(v *types.Var, s *ast.ValueSpec) (*ast.C
 		return nil, false
 	}
 	l, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit)
-	if !ok || !types.Identical(e.p.Info.TypeOf(l), v.Type()) || !e.literalRecordRow(l) {
+	if !ok {
+		l = e.staticRecordConstructor(s.Values[0], v.Type())
+	}
+	if l == nil || !types.Identical(e.p.Info.TypeOf(l), v.Type()) || !e.literalRecordRow(l) {
 		return nil, false
 	}
 	return l, true

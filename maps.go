@@ -67,8 +67,10 @@ func (e Emitter) constantMapRow(x ast.Expr, want *types.Map) bool {
 func (e Emitter) checkMapOrder(root ast.Node) {
 	type flags struct {
 		lookup, call bool
-		snapshot     bool // any backing snapshot during the operand
-		freeSnapshot bool // not required before an ordinary call inside this operand
+		snapshot     bool        // any backing snapshot during the operand
+		freeSnapshot bool        // not required before an ordinary call inside this operand
+		mathCall     bool        // operand contains an admitted exact binary64 math adapter
+		format       formatOrder // operand contains a newly admitted typed format adapter
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -88,6 +90,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			ast.Inspect(owner, visit)
 		}
 		visit = func(n ast.Node) bool {
+			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+				return false
+			}
 			switch p := n.(type) {
 			case *ast.FuncLit:
 				return false
@@ -147,6 +152,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.lookup = true
 				}
 			case *ast.CallExpr:
+				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
+				f.format = max(f.format, e.formatOrderCall(p))
 				if byteSnapshotInput(e.p, p) != nil {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
@@ -200,6 +207,18 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.lookup = old.lookup || f.lookup
 			old.call = old.call || f.call
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
+			old.mathCall = old.mathCall || f.mathCall
+			old.format = max(old.format, f.format)
+		}
+		if len(group) > 1 {
+			// Evaluating an adapter's own arguments safely does not order a
+			// trap in another expression against the adapter or its arguments.
+			switch {
+			case old.format != legacyFormat:
+				e.checkSiblingTrapOrder(group, old.format.diagnostic())
+			case old.mathCall:
+				e.checkSiblingTrapOrder(group, "math adapter sibling expressions mix calls with potentially trapping operands")
+			}
 		}
 	}
 	// A fixed array field's address uses the owner expression. The
@@ -217,6 +236,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		return x
 	}
 	ast.Inspect(root, func(n ast.Node) bool {
+		if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+			return false
+		}
 		switch p := n.(type) {
 		case *ast.BinaryExpr:
 			if p.Op != token.LAND && p.Op != token.LOR {

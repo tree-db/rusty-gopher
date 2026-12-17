@@ -20,7 +20,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		e.reject(n.Args[0], "formatted calls require a constant format")
 	}
 	e.checkSiblingTrapOrder(n.Args[1:], "formatted arguments mix calls with potentially trapping operands")
-	f := []byte(constant.StringVal(tv.Value))
+	f := constant.StringVal(tv.Value)
 	var b, pre strings.Builder
 	b.WriteString("let mut _g_error_line = Vec::<u8>::new(); ")
 	arg := 1
@@ -30,19 +30,14 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			fmt.Fprintf(&b, "_g_error_line.push(%d); ", f[i])
 			continue
 		}
-		i++
-		if i == len(f) {
-			e.reject(n, "incomplete format")
+		d, issue := readFormatDirective(f, i+1, diagnostics)
+		if issue != "" {
+			e.reject(n, issue)
 		}
-		if f[i] == '%' {
+		i = d.end
+		if d.verb == '%' {
 			b.WriteString("_g_error_line.push(37); ")
 			continue
-		}
-		if diagnostics && f[i] == '+' && i+1 < len(f) && f[i+1] == 'v' {
-			i++
-		}
-		if !strings.ContainsRune("cdsqv", rune(f[i])) {
-			e.reject(n, "unsupported format verb (only %c, %d, %s, %q, %v for errors and %%)")
 		}
 		if arg >= len(n.Args) {
 			e.reject(n, "format argument count mismatch")
@@ -50,28 +45,39 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		x := n.Args[arg]
 		arg++
 		typ := e.p.Info.TypeOf(x)
+		kind, stringer := e.formatExtension(d, typ, diagnostics)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
-		if diagnostics && f[i] == 'q' && testStringSlice(typ) {
+		if d.verb == 'f' {
+			if kind != fixedBinary64Format {
+				e.reject(x, "format %f requires builtin binary64")
+			}
+			e.markFloat()
+			e.c.floatFixedFormat = true
+			fmt.Fprintf(&b, "{ use std::io::Write as _; let v: f64 = %s; if v.is_nan() { _g_error_line.extend_from_slice(b\"NaN\"); } else if v == f64::INFINITY { _g_error_line.extend_from_slice(b\"+Inf\"); } else if v == f64::NEG_INFINITY { _g_error_line.extend_from_slice(b\"-Inf\"); } else { write!(&mut _g_error_line, \"{:.%d}\", v).unwrap(); } } ", y, d.precision)
+			continue
+		}
+
+		if diagnostics && d.verb == 'q' && testStringSlice(typ) {
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend(crate::go_string::go_quote(item)); } _g_error_line.push(93); ", y)
 			continue
 		}
-		if diagnostics && f[i] == 'v' && testStringSlice(typ) {
+		if diagnostics && d.verb == 'v' && testStringSlice(typ) {
 			stringSliceDisplay = true
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend_from_slice(item.bytes()); } _g_error_line.push(93); ", y)
 			continue
 		}
-		if diagnostics && f[i] == 'v' && goBytes(typ) {
+		if diagnostics && d.verb == 'v' && goBytes(typ) {
 			fmt.Fprintf(&b, "{ use std::io::Write as _; _g_error_line.push(91); for i in 0..%s.len() as usize { if i != 0 { _g_error_line.push(32); } write!(&mut _g_error_line, \"{}\", %s.get(i)).unwrap(); } _g_error_line.push(93); } ", y, y)
 			continue
 		}
-		if goBytes(typ) && f[i] == 'q' {
+		if goBytes(typ) && d.verb == 'q' {
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&crate::go_string::Str::new(&(%s).to_vec()))); ", y)
 			continue
 		}
-		if goError(typ) && (f[i] == 'v' || diagnostics && f[i] == 's') {
+		if goError(typ) && (d.verb == 'v' || diagnostics && d.verb == 's') {
 			nilText := "<nil>"
-			if f[i] == 's' {
+			if d.verb == 's' {
 				nilText = "%!s(<nil>)"
 			}
 			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(%s), None=>_g_error_line.extend_from_slice(b%s) }; ", y, e.errorByteView("e"), quote(nilText))
@@ -80,7 +86,11 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		// Keep production formatting byte-exact. Test failures may report
 		// numeric values in Rust's display format, without claiming Go's
 		// exact float diagnostic spelling or implicit method dispatch.
-		if diagnostics && f[i] == 'v' {
+		if diagnostics && d.verb == 'v' {
+			if stringer != nil {
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", e.emitStaticTestStringer(x, typ, stringer, y))
+				continue
+			}
 			if goStr(typ) && types.NewMethodSet(typ).Len() == 0 {
 				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", y)
 				continue
@@ -101,7 +111,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		if !ok {
 			e.reject(x, "format supports exact builtin scalars")
 		}
-		switch f[i] {
+		switch d.verb {
 		case 'c':
 			if ty.Info()&types.IsInteger == 0 {
 				e.reject(x, "format %c requires integer")
@@ -112,6 +122,11 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		case 'd':
 			if ty.Info()&types.IsInteger == 0 {
 				e.reject(x, "format %d requires integer")
+			}
+			fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).to_string().as_bytes()); ", y)
+		case 't':
+			if kind != booleanFormat {
+				e.reject(x, "format %t requires boolean")
 			}
 			fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).to_string().as_bytes()); ", y)
 		case 's':
@@ -125,7 +140,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			}
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&(%s))); ", y)
 		default:
-			e.reject(n, "unsupported format verb (only %c, %d, %s, %q, %v for errors and %%)")
+			e.reject(n, "unsupported format verb for this value")
 		}
 	}
 	if arg != len(n.Args) {
@@ -167,13 +182,17 @@ func (e Emitter) testFatalError(x ast.Expr) string {
 
 func (e Emitter) testErrorf(n *ast.CallExpr) string { return e.testFormatted(n, false) }
 
+func testLogfArg(t types.Type) bool {
+	return testPrintScalar(t) != nil || goError(t) || goBytes(t) || testStringSlice(t)
+}
+
 // Use the Rust harness's capture for ordinary text. An invalid-UTF-8 Go
 // string has no Rust Display representation; keep its original bytes by
 // writing them directly. Neither path touches the test's failure cell.
 func (e Emitter) testLogf(n *ast.CallExpr) string {
 	for _, arg := range n.Args[1:] {
 		t := e.p.Info.TypeOf(arg)
-		if testPrintScalar(t) == nil && !goError(t) && !goBytes(t) && !testStringSlice(t) {
+		if !testLogfArg(t) {
 			e.reject(arg, "Logf requires exact builtin scalars, byte or string slices, or supported errors")
 		}
 	}
