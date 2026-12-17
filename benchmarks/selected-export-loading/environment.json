@@ -1,0 +1,20 @@
+{
+  "parent": "e80f17c546a97f561cd90b79ab7e894b91a30cca",
+  "selected": "732136e4f4d3ff68baeb78299fab54e144223161",
+  "go": "go1.26.3",
+  "target": "linux/amd64/v1",
+  "append_profile": "go1.26.3-linux-amd64-v1-heap",
+  "postprocess": "none",
+  "tests": "include",
+  "worker_logical_cpu": 0,
+  "pairs_per_package": 8,
+  "goprocs": 1,
+  "cgo": false,
+  "system": "Linux",
+  "machine": "x86_64",
+  "kernel": "6.18.64",
+  "executable_sha256": {
+    "parent": "4226958adbd5a40eb7fb484b6ed9b1b864f339da75bc625719a0d2bd079f58bb",
+    "selected": "93376e80afdda719e076a13f1891c2a502bdaab65ec45912738de7ce85c1be7c"
+  }
+}
