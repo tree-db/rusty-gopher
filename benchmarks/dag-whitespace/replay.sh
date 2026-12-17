@@ -6,7 +6,18 @@ repo=$(cd "$d/../.." && pwd)
 old=$(cd "${1:?pass exact #14 baseline compiler checkout}" && pwd)
 dst=$(realpath "${2:?pass a new empty receipt directory}")
 test "$(git -C "$old" rev-parse HEAD)" = 809ba69babafb3421e3257e713ca62cae9e7ca20
-test -z "$(git -C "$old" status --porcelain)"
+check_clean_compiler() {
+    local checkout=$1 role=$2 status extra_go
+    status=$(git -C "$checkout" status --porcelain=v1 --untracked-files=all)
+    # An ignored .go file at the compiler root can still participate in go build.
+    extra_go=$(git -C "$checkout" ls-files --others -- ':(top,glob)*.go')
+    if [[ -n "$status" || -n "$extra_go" ]]; then
+        printf '%s compiler checkout must be clean before benchmarking\n' "$role" >&2
+        exit 1
+    fi
+}
+check_clean_compiler "$old" baseline
+check_clean_compiler "$repo" candidate
 mkdir -p "$dst"
 test -z "$(ls -A "$dst")"
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT

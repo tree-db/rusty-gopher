@@ -32,7 +32,8 @@ linear, not eliminated. A small surviving view can keep the original input
 allocation alive; the cumulative totals do not measure that lifetime.
 The zero-space control is not evidence of an ordinary-case speedup.
 
-Replay using stock Go 1.26.3, Rust 1.93.1, Python 3, and two local checkouts:
+Replay using stock Go 1.26.3, Rust 1.93.1, Python 3, and two clean local
+checkouts. Put the new receipt directory outside those checkouts:
 
 ```sh
 bash benchmarks/dag-whitespace/replay.sh /path/to/809ba69-checkout /path/to/new-receipt
