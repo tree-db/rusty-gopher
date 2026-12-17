@@ -18,6 +18,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | Go-derived Unicode printability and Go heap profile table data embedded in emitted runtime files | Go 1.26.3; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-slicewriter`, `generated/slicewriter` | Go 1.26.3 `internal/coverage/slicewriter`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-edit`, `generated/edit`, and the stable sort adapter | Go 1.26.3 `cmd/internal/edit` and `sort`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
+| `generated/go-stock-math-bits` | Go 1.26.3 `math/bits` production and native representation of its two pinned runtime arithmetic panic values; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-unsigned-neg` and `generated/go-unsigned-neg` | Go 1.26.3 compiler issue #9604 and verbatim `math/bits` trailing-zero declarations/table; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-issue48424`, `generated/go-issue48424` | Go 1.26.3 compiler regression for [issue #48424](https://github.com/golang/go/issues/48424); [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-gover`, `generated/gover`, `generated/gover-tests` | Go 1.26.3 `internal/gover`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |

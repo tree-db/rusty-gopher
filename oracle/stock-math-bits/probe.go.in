@@ -1,0 +1,138 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"math/bits"
+	"os"
+	"runtime"
+	"strings"
+)
+
+func unary(w int, x uint64, k int) [7]uint64 {
+	switch w {
+	case 8:
+		a := uint8(x)
+		return [7]uint64{uint64(bits.LeadingZeros8(a)), uint64(bits.TrailingZeros8(a)), uint64(bits.OnesCount8(a)), uint64(bits.RotateLeft8(a, k)), uint64(bits.Reverse8(a)), 0, uint64(bits.Len8(a))}
+	case 16:
+		a := uint16(x)
+		return [7]uint64{uint64(bits.LeadingZeros16(a)), uint64(bits.TrailingZeros16(a)), uint64(bits.OnesCount16(a)), uint64(bits.RotateLeft16(a, k)), uint64(bits.Reverse16(a)), uint64(bits.ReverseBytes16(a)), uint64(bits.Len16(a))}
+	case 32:
+		a := uint32(x)
+		return [7]uint64{uint64(bits.LeadingZeros32(a)), uint64(bits.TrailingZeros32(a)), uint64(bits.OnesCount32(a)), uint64(bits.RotateLeft32(a, k)), uint64(bits.Reverse32(a)), uint64(bits.ReverseBytes32(a)), uint64(bits.Len32(a))}
+	case 64:
+		return [7]uint64{uint64(bits.LeadingZeros64(x)), uint64(bits.TrailingZeros64(x)), uint64(bits.OnesCount64(x)), bits.RotateLeft64(x, k), bits.Reverse64(x), bits.ReverseBytes64(x), uint64(bits.Len64(x))}
+	case 0:
+		a := uint(x)
+		return [7]uint64{uint64(bits.LeadingZeros(a)), uint64(bits.TrailingZeros(a)), uint64(bits.OnesCount(a)), uint64(bits.RotateLeft(a, k)), uint64(bits.Reverse(a)), uint64(bits.ReverseBytes(a)), uint64(bits.Len(a))}
+	}
+	panic("unrecognized unary width")
+}
+
+func addsub(w int, x, y, carry uint64) [4]uint64 {
+	switch w {
+	case 32:
+		s, c := bits.Add32(uint32(x), uint32(y), uint32(carry))
+		d, b := bits.Sub32(uint32(x), uint32(y), uint32(carry))
+		return [4]uint64{uint64(s), uint64(c), uint64(d), uint64(b)}
+	case 64:
+		s, c := bits.Add64(x, y, carry)
+		d, b := bits.Sub64(x, y, carry)
+		return [4]uint64{s, c, d, b}
+	case 0:
+		s, c := bits.Add(uint(x), uint(y), uint(carry))
+		d, b := bits.Sub(uint(x), uint(y), uint(carry))
+		return [4]uint64{uint64(s), uint64(c), uint64(d), uint64(b)}
+	}
+	panic("unrecognized carry width")
+}
+
+func mul(w int, x, y uint64) (uint64, uint64) {
+	switch w {
+	case 32:
+		h, l := bits.Mul32(uint32(x), uint32(y))
+		return uint64(h), uint64(l)
+	case 64:
+		return bits.Mul64(x, y)
+	case 0:
+		h, l := bits.Mul(uint(x), uint(y))
+		return uint64(h), uint64(l)
+	}
+	panic("unrecognized multiply width")
+}
+
+func divide(w int, hi, lo, y uint64, onlyRemainder bool) (s string) {
+	var path strings.Builder
+	defer func() {
+		if p := recover(); p != nil {
+			e, ok := p.(runtime.Error)
+			if !ok {
+				panic(fmt.Sprintf("arithmetic did not produce runtime.Error: %T %v", p, p))
+			}
+			s = fmt.Sprintf("panic|%T|%s", e, e.Error())
+		}
+		s += "|" + path.String()
+	}()
+	mark := func(id byte, value uint64) uint64 {
+		path.WriteByte(id)
+		return value
+	}
+	var q, r uint64
+	switch {
+	case w == 0 && onlyRemainder:
+		r = uint64(bits.Rem(uint(mark('A', hi)), uint(mark('B', lo)), uint(mark('C', y))))
+	case w == 0:
+		a, b := bits.Div(uint(mark('A', hi)), uint(mark('B', lo)), uint(mark('C', y)))
+		q, r = uint64(a), uint64(b)
+	case w == 32 && onlyRemainder:
+		r = uint64(bits.Rem32(uint32(mark('A', hi)), uint32(mark('B', lo)), uint32(mark('C', y))))
+	case w == 32:
+		a, b := bits.Div32(uint32(mark('A', hi)), uint32(mark('B', lo)), uint32(mark('C', y)))
+		q, r = uint64(a), uint64(b)
+	case w == 64 && onlyRemainder:
+		r = bits.Rem64(mark('A', hi), mark('B', lo), mark('C', y))
+	case w == 64:
+		q, r = bits.Div64(mark('A', hi), mark('B', lo), mark('C', y))
+	default:
+		panic("unrecognized divide width")
+	}
+	path.WriteByte('Z')
+	return fmt.Sprintf("ok|%d|%d", q, r)
+}
+
+func main() {
+	in := bufio.NewReader(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	fmt.Fprintln(out, "uint-size", bits.UintSize)
+	for {
+		var op string
+		var w int
+		var x, y, z uint64
+		if _, err := fmt.Fscan(in, &op, &w, &x, &y, &z); err == io.EOF {
+			return
+		} else if err != nil {
+			panic(err)
+		}
+		fmt.Fprintf(out, "%s %d %d %d %d", op, w, x, y, z)
+		switch op {
+		case "U":
+			for _, v := range unary(w, x, int(y)) {
+				fmt.Fprint(out, " ", v)
+			}
+		case "A":
+			for _, v := range addsub(w, x, y, z) {
+				fmt.Fprint(out, " ", v)
+			}
+		case "M":
+			a, b := mul(w, x, y)
+			fmt.Fprint(out, " ", a, " ", b)
+		case "D", "R":
+			fmt.Fprint(out, " ", divide(w, x, y, z, op == "R"))
+		default:
+			panic("unrecognized operation")
+		}
+		fmt.Fprintln(out)
+	}
+}

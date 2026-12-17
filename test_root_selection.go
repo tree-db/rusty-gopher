@@ -27,7 +27,7 @@ func (c *Compiler) selectUnitExamples(primary, external *Package) {
 	roots := []testRootSelection{}
 	omittedDecls := map[*ast.FuncDecl]bool{}
 	omittedFuncs := map[*types.Func]bool{}
-	omittedNames := map[string]bool{}
+	omittedLinkTargets := map[string]*types.Func{}
 	retained := 0
 	for _, p := range []*Package{primary, external} {
 		if p == nil {
@@ -61,8 +61,9 @@ func (c *Compiler) selectUnitExamples(primary, external *Package) {
 						row.Reason = "fuzz target and its seed runs excluded by --tests unit-examples"
 					}
 					omittedDecls[r.decl] = true
-					omittedNames[r.Name] = true
-					omittedFuncs[p.Info.Defs[r.decl.Name].(*types.Func)] = true
+					fn := p.Info.Defs[r.decl.Name].(*types.Func)
+					omittedFuncs[fn] = true
+					omittedLinkTargets[testLinknameSymbol(fn.Pkg().Path(), fn.Name())] = fn
 				case "unit", "example":
 					retained++
 				default:
@@ -81,19 +82,23 @@ func (c *Compiler) selectUnitExamples(primary, external *Package) {
 			for _, f := range p.Files {
 				for _, group := range f.Comments {
 					for _, comment := range group.List {
-						if !strings.HasPrefix(comment.Text, "//go:linkname") {
+						if !strings.HasPrefix(comment.Text, "//go:linkname ") {
 							continue
 						}
 						fields := strings.Fields(comment.Text)
-						if fields[0] != "//go:linkname" {
-							continue
+						if len(fields) != 2 && len(fields) != 3 {
+							continue // The ordinary Go build validates pragma syntax.
 						}
-						// An alias can refer to a root without a go/types use.
-						// Refuse matching names, not unrelated library aliases.
-						for _, symbol := range fields[1:] {
-							name := symbol[strings.LastIndexByte(symbol, '.')+1:]
-							if omittedNames[name] {
-								c.bad(comment.Pos(), "test-selection", "Go linkname may reference skipped test root "+name)
+						// The local name always belongs to the declaring
+						// package. Only an explicit target names a linker
+						// symbol independently of the Go package scope.
+						local, _ := p.Type.Scope().Lookup(fields[1]).(*types.Func)
+						if omittedFuncs[local] {
+							c.bad(comment.Pos(), "test-selection", "Go linkname may reference skipped test root "+local.Name())
+						}
+						if len(fields) == 3 {
+							if fn := omittedLinkTargets[fields[2]]; fn != nil {
+								c.bad(comment.Pos(), "test-selection", "Go linkname may reference skipped test root "+fn.Name())
 							}
 						}
 					}
@@ -147,6 +152,29 @@ func (c *Compiler) selectUnitExamples(primary, external *Package) {
 		fail("test-selection", err.Error())
 	}
 	c.files["go2rust-test-selection.json"] = append(data, '\n')
+}
+
+// An explicit Go linkname target is an object-file symbol, not a Go
+// expression. Match the package prefix used by Go's objabi.PathToPrefix:
+// notably, dots in the final path component are encoded, but a domain's
+// dots before the final slash stay literal.
+func testLinknameSymbol(path, name string) string {
+	const hex = "0123456789abcdef"
+	var symbol strings.Builder
+	slash := strings.LastIndexByte(path, '/')
+	for i := 0; i < len(path); i++ {
+		b := path[i]
+		if b <= ' ' || b == '.' && i > slash || b == '%' || b == '"' || b >= 0x7f {
+			symbol.WriteByte('%')
+			symbol.WriteByte(hex[b>>4])
+			symbol.WriteByte(hex[b&15])
+		} else {
+			symbol.WriteByte(b)
+		}
+	}
+	symbol.WriteByte('.')
+	symbol.WriteString(name)
+	return symbol.String()
 }
 
 // Some later semantic checks iterate typed facts directly, not just the AST

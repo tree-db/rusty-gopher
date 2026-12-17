@@ -5,12 +5,20 @@ benchmark workloads or fuzz targets. Fuzz seed runs are also omitted. This is
 a different coverage claim from the default `--tests include`. It does not
 change the supported test bodies or enable any new benchmark API.
 
+Run this on Linux/amd64 with Go 1.26.3 and Rust 1.93.1.
+`GOENV=off` keeps saved `go env -w` settings from overriding the
+pinned profile.
+
 ```sh
-go build -o /tmp/rusty-gopher .
-/tmp/rusty-gopher translate --source upstream/go-varint-v007 --package . \
-  --tests unit-examples --append-profile go1.26.3-linux-amd64-v1-heap \
-  --postprocess none --out /tmp/varint-rust
-cargo test --locked --offline --manifest-path /tmp/varint-rust/Cargo.toml
+(
+  export GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 GOFLAGS= GOEXPERIMENT=
+  export CGO_ENABLED=0 GOWORK=off GOTOOLCHAIN=local
+  go build -o /tmp/rusty-gopher . &&
+  /tmp/rusty-gopher translate --source upstream/go-varint-v007 --package . \
+    --tests unit-examples --append-profile go1.26.3-linux-amd64-v1-heap \
+    --postprocess none --out /tmp/varint-rust &&
+  cargo test --locked --offline --manifest-path /tmp/varint-rust/Cargo.toml
+)
 ```
 
 The compiler loads and type-checks the complete original Go test build before

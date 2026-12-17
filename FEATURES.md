@@ -768,3 +768,9 @@ a length-only control. Same-package benchmark replay is unchanged.
   typed nil and alias behavior, exact floating bits, and rejects pinned
   Go side-effect-before-trap sequences, including through ordinary
   helpers. Cases that need a guessed ordering still fail closed.
+
+- **Stock `math/bits` production** (Go 1.26.3/Linux amd64 v1, all 49 original
+  functions): structured native Rust payloads for the pinned zero/overflow
+  runtime errors. [Production and caller replay](STOCK-MATH-BITS-REPLAY.md).
+  General linker aliases, Go recovery patterns, and the package's original
+  mixed external tests are not admitted by this feature.

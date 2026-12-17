@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd); w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1
+export GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1
 export CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
 unset CARGO_TARGET_DIR GOCOMPILEDEBUG
 test "$(go env GOVERSION)" = go1.26.3
@@ -10,13 +10,13 @@ compiler=${1:-"$w/gopher"}
 if [[ $# == 0 ]]; then
  (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -trimpath -o "$compiler" .)
 fi
-g="$w/go"; mkdir -p "$g"/{core,oracle,skip,internalunit,denied} "$w/tools" "$w/home/tmp"
+g="$w/go"; mkdir -p "$g"/{core,oracle,skip,internalunit,denied,linkscope,linkdep,linktarget.dot} "$w/tools" "$w/home/tmp"
 v="$w/varint"; mkdir "$v"
 printf 'module example.org/selection\ngo 1.26.0\n' >"$g/go.mod"
 printf 'package skip\n' >"$g/skip/skip.go"
 up="$d/upstream/go-external-examples"; gor="$(go env GOROOT)"
 cmp "$up/cmd-go/test_skip.txt" "$gor/src/cmd/go/testdata/script/test_skip.txt"
-python3 - "$up/cmd-go/test_skip.txt" "$up/cmd-go/skip_test.go" <<'PY'
+python3 -E - "$up/cmd-go/test_skip.txt" "$up/cmd-go/skip_test.go" <<'PY'
 from pathlib import Path
 import sys
 script, test = map(Path, sys.argv[1:])
@@ -117,6 +117,42 @@ func BenchmarkAnswer(b *testing.B) { b.ReportAllocs() }
 GO
 printf 'package denied\n' >"$g/denied/main.go"
 
+# These linknames denote their own dependency symbols, not the same-named
+# omitted roots. The unsafe operand is the existing certified byte snapshot,
+# independently exercised in the Go and Rust test bodies.
+cat >"$g/linkdep/dep.go" <<'GO'
+package linkdep
+
+import "unsafe"
+
+//go:linkname BenchmarkSkip
+func BenchmarkSkip() int {
+	b := []byte{'k'}
+	return len(unsafe.String(&b[0], len(b)))
+}
+
+//go:linkname BenchmarkOther example.org/selection/linkdep.BenchmarkOther
+func BenchmarkOther() int { return 11 }
+GO
+printf 'package linkscope\n' >"$g/linkscope/main.go"
+cat >"$g/linkscope/main_test.go" <<'GO'
+package linkscope
+
+import (
+	"testing"
+	"example.org/selection/linkdep"
+)
+
+func TestUnrelatedLinknames(t *testing.T) {
+	if linkdep.BenchmarkSkip() != 1 || linkdep.BenchmarkOther() != 11 {
+		t.Fatal("unrelated dependency symbols changed")
+	}
+}
+
+func BenchmarkSkip(b *testing.B) { b.ReportAllocs() }
+func BenchmarkOther(b *testing.B) { b.ReportAllocs() }
+GO
+
 go_test() { (cd "$g"; go test -p 1 -buildvcs=false -count=1 "$@"); }
 trans() {
  local src=$1 pkg=$2 out=$3; shift 3
@@ -138,7 +174,7 @@ snap "$v" >"$w/varint-before"
 go_test -v ./core >"$w/go-default"
 grep -Fq -- '--- PASS: FuzzCore/seed#0' "$w/go-default"
 grep -Fq -- '--- PASS: FuzzPublic/seed#0' "$w/go-default"
-for p in core skip internalunit; do
+for p in core skip internalunit linkscope; do
  go_test -list . "./$p" >"$w/$p.registered"
  go_test -v -run '^(Test|Example)' "./$p" >"$w/$p.go"
  for out in "$p" "$p-repeat";do trans "$g" "./$p" "$out" --tests unit-examples;done
@@ -156,7 +192,7 @@ if [[ -n ${UNIT_EXAMPLES_ARCHIVE:-} ]];then
  mkdir "$UNIT_EXAMPLES_ARCHIVE"
  mkdir -p "$UNIT_EXAMPLES_ARCHIVE/go-inputs/witness-module"
  cp -a "$v" "$UNIT_EXAMPLES_ARCHIVE/go-inputs/go-varint-v007"
- cp -a "$g"/{go.mod,core,internalunit,oracle,skip} "$UNIT_EXAMPLES_ARCHIVE/go-inputs/witness-module/"
+ cp -a "$g"/{go.mod,core,internalunit,oracle,skip,linkscope,linkdep} "$UNIT_EXAMPLES_ARCHIVE/go-inputs/witness-module/"
 fi
 
 refuse "$v" . include 'original benchmark roots require explicit --bench-replay' "${profile[@]}"
@@ -165,22 +201,30 @@ refuse "$g" ./core external-default 'external benchmark requires explicit --benc
 refuse "$g" ./core file-mode 'unit-examples requires --package and no --test-file' --tests unit-examples --test-file shared_test.go
 refuse "$g" ./core bench-mode 'requires a positive iteration count, explicit --package and --tests include' --tests unit-examples --bench-replay 7
 
-python3 - "$w" <<'PY'
+python3 -E - "$w" <<'PY'
 from pathlib import Path
 import hashlib, json, re, sys
 w=Path(sys.argv[1])
 cases={'varint':(w/'varint',w/'varint-native',9,0,2,0),
        'core':(w/'go',w/'core',2,2,3,2),
        'skip':(w/'go',w/'skip',2,1,0,0),
-       'internalunit':(w/'go',w/'internalunit',1,0,1,0)}
+       'internalunit':(w/'go',w/'internalunit',1,0,1,0),
+       'linkscope':(w/'go',w/'linkscope',1,0,2,0)}
+kinds={'Test':'unit','Example':'example','Benchmark':'benchmark','Fuzz':'fuzz'}
+reasons={'benchmark':'benchmark workload excluded by --tests unit-examples',
+         'fuzz':'fuzz target and its seed runs excluded by --tests unit-examples'}
 for case,(source,r,units,examples,benches,fuzz) in cases.items():
     m=json.loads((r/'go2rust-manifest.json').read_text())
     sel=json.loads((r/'go2rust-test-selection.json').read_text())
     assert sel['schema']=='go2rust-test-selection/v1' and sel['mode']=='unit-examples'
     assert not (r/'go2rust-benchmark-replay.json').exists()
-    registered={line for line in (w/(case+'.registered')).read_text().splitlines()
-                if re.fullmatch(r'(Test|Example|Benchmark|Fuzz)\w*',line)}
-    assert {root['name'] for root in sel['roots']} == registered
+    registered={}
+    for line in (w/(case+'.registered')).read_text().splitlines():
+        match=re.fullmatch(r'(Test|Example|Benchmark|Fuzz)\w*',line)
+        if match:
+            registered[line]=kinds[match[1]]
+    assert set(root['name'] for root in sel['roots'])==set(registered)
+    assert tuple(list(registered.values()).count(kind) for kind in kinds.values())==(units,examples,benches,fuzz)
     expected=sorted(line.split()[2] for line in (w/(case+'.go')).read_text().splitlines()
                     if line.startswith('--- PASS:'))
     actual=sorted(root['name'] for root in sel['roots'] if root['selected'])
@@ -196,10 +240,13 @@ for case,(source,r,units,examples,benches,fuzz) in cases.items():
         original=(source/file['go']).read_text().splitlines()[root['line']-1]
         assert original.startswith('func '+root['name']+'(')
         assert ('fn g_'+root['name']+'(' in (r/file['rust']).read_text())==root['selected']
-        assert root['selected']==(root['kind'] in ('unit','example'))
-        assert ('reason' in root)==(not root['selected'])
-        if root['kind']=='fuzz':
-            assert 'seed runs' in root['reason']
+        kind=registered[root['name']]
+        assert root['kind']==kind,(case,root['name'],root['kind'],kind)
+        assert root['selected'] is (kind in ('unit','example'))
+        if kind in reasons:
+            assert root.get('reason')==reasons[kind],(case,root['name'],root.get('reason'))
+        else:
+            assert 'reason' not in root
     if case=='core':
         assert set(files)=={'core/bench_test.go','core/core.go','core/public_test.go','core/shared_test.go','oracle/oracle.go'}
         assert sel['package']=='example.org/selection/core'
@@ -271,6 +318,27 @@ import ("testing";_ "unsafe")
 func BenchmarkOmit(b *testing.B) {}
 GO
 deny linker-alias 'Go linkname may reference skipped test root BenchmarkOmit'
+
+# A genuinely linked omitted function must not be removed, even when no
+# typed identifier mentions its name. Also prove Go's encoded final path
+# component, not a string suffix, is the symbol that actually links.
+printf 'package linktarget\n' >"$g/linktarget.dot/main.go"
+cat >"$g/linktarget.dot/main_test.go" <<'GO'
+package linktarget
+
+import (
+	"testing"
+	_ "unsafe"
+)
+
+//go:linkname callOmitted example.org/selection/linktarget%2edot.BenchmarkTarget
+func callOmitted(b *testing.B)
+
+func TestLinked(t *testing.T) { callOmitted(nil) }
+func BenchmarkTarget(b *testing.B) {}
+GO
+go_test -run '^TestLinked$' ./linktarget.dot
+refuse "$g" ./linktarget.dot linker-target 'Go linkname may reference skipped test root BenchmarkTarget' --tests unit-examples
 cat >"$g/denied/a_test.go" <<'GO'
 package denied
 import ("fmt";"testing")
@@ -306,7 +374,7 @@ native() {
 }
 for mode in debug release; do
  flags=(); if [[ "$mode" == release ]];then flags+=(--release);fi
- for p in core skip internalunit varint; do
+ for p in core skip internalunit linkscope varint; do
    out=$p; [[ "$p" != varint ]] || out=varint-native
    native "$out" test --locked --offline --lib "${flags[@]}" >"$w/$p.$mode.out"
    grep -Fq "$(wc -l <"$w/$p.expected") passed; 0 failed; 0 ignored" "$w/$p.$mode.out"
@@ -319,7 +387,7 @@ for mode in debug release; do
  grep -Fq 'Go Example stdout differs' "$w/wrong-rust"
 done
 if [[ -n ${UNIT_EXAMPLES_ARCHIVE:-} ]];then
- for case in core skip internalunit varint-native; do
+ for case in core skip internalunit linkscope varint-native; do
    mkdir "$UNIT_EXAMPLES_ARCHIVE/$case"
    (cd "$w/$case"; tar --exclude=target -cf - .) | (cd "$UNIT_EXAMPLES_ARCHIVE/$case"; tar -xf -)
  done
