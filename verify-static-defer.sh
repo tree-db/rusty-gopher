@@ -67,7 +67,7 @@ native(){
 # receiver and arguments, nested helpers, nil maps, alias and rebinding.
 mkdir -p "$w/cases"
 printf 'module example.invalid/defer-control\ngo 1.26.0\n' >"$w/cases/go.mod"
-for name in good panic_body panic_argument named indirect pointer unproven recursive mixed closure byte_defer byte_print float_print test_only plain_helper adapter_helper plain_print ordered ordinary; do
+for name in good panic_body panic_argument named indirect pointer unproven recursive mixed closure byte_defer byte_print float_print test_only plain_helper adapter_helper plain_print ordered ordinary test_arg_order test_child_order receiver_order; do
  mkdir "$w/cases/$name"
 done
 cat >"$w/cases/good/p.go" <<'GO'
@@ -273,8 +273,48 @@ func TestLocal(t *testing.T) {
  m:=Seed()
  finish(m)
  if len(m)!=0 {t.Fatal("cleanup did not run")}
+ t.Log(one())
+ forward:=func(c *testing.T){c.Log(one())}
+ forward(t)
+ t.Run("child",func(c *testing.T){c.Log(one())})
 }
 func finish(m map[int]int){defer delete(m,1)}
+func report(n int){println("HARNESS ARGUMENT",n)}
+func one()int{defer report(1);return 1}
+GO
+cat >"$w/cases/test_arg_order/p.go" <<'GO'
+package test_arg_order
+GO
+cat >"$w/cases/test_arg_order/p_test.go" <<'GO'
+package test_arg_order
+import "testing"
+func mark()int{println("ARGUMENT EFFECT");return 1}
+func zero()int{return 0}
+func TestOrder(t *testing.T){d:=zero();t.Log(10/d,mark())}
+GO
+cat >"$w/cases/test_child_order/p.go" <<'GO'
+package test_child_order
+GO
+cat >"$w/cases/test_child_order/p_test.go" <<'GO'
+package test_child_order
+import "testing"
+func mark()int{println("CHILD ARGUMENT EFFECT");return 1}
+func zero()int{return 0}
+func TestOrder(t *testing.T){
+ t.Run("child",func(c *testing.T){d:=zero();c.Log(10/d,mark())})
+}
+GO
+cat >"$w/cases/receiver_order/p.go" <<'GO'
+package receiver_order
+GO
+cat >"$w/cases/receiver_order/p_test.go" <<'GO'
+package receiver_order
+import "testing"
+type Logger struct{ X int }
+func (r Logger) Log(n int)int{return r.X+n}
+func mark()int{println("REAL RECEIVER ARGUMENT");return 1}
+func call(r *Logger)int{return r.Log(mark())}
+func TestReal(t *testing.T){var r *Logger;t.Log(call(r))}
 GO
 for pkg in good ordered ordinary panic_body panic_argument; do
  (cd "$w/cases"; go build -p 1 -buildvcs=false -o "$w/$pkg-go" "./$pkg")
@@ -287,7 +327,10 @@ for pkg in good ordered ordinary panic_body panic_argument; do
   grep '^TRACE ' "$w/$pkg-go.log" | cmp "$w/$pkg-expected" -
  fi
 done
-(cd "$w/cases"; go test -p 1 -count=1 ./test_only)
+(cd "$w/cases"; go test -p 1 -c -o "$w/test-only-go" ./test_only)
+"$w/test-only-go" -test.v >"$w/test-only-go.stdout" 2>"$w/test-only-go.stderr"
+grep -Fq -- '--- PASS: TestLocal' "$w/test-only-go.stdout"
+test "$(grep -Fxc 'HARNESS ARGUMENT 1' "$w/test-only-go.stderr")" = 3
 "$compiler" translate --source "$w/cases" --package ./test_only --tests include --postprocess none --out "$w/test-native"
 
 deny(){
@@ -336,6 +379,25 @@ deny_graph_order plain_helper "$w/helper-expected" 'static defer graph mixes cal
 deny_graph_order adapter_helper "$w/helper-expected" 'static defer graph mixes calls with potentially trapping operands'
 deny_graph_order plain_print "$w/print-expected" 'builtin println graph mixes calls with potentially trapping operands'
 
+# Only a verified testing.T handle has no receiver evaluation. Its
+# arguments, and an actual method value receiver reached through a nil
+# pointer, still have observable Go effect/trap ordering.
+deny_test_order(){
+ local pkg=$1 marker=$2 trap=$3
+ (cd "$w/cases"; go test -p 1 -c -o "$w/$pkg-go" "./$pkg")
+ if "$w/$pkg-go" -test.v >"$w/$pkg-go.log" 2>&1; then exit 1; fi
+ grep -Fxq "$marker" "$w/$pkg-go.log"
+ grep -Fq "$trap" "$w/$pkg-go.log"
+ if "$compiler" translate --source "$w/cases" --package "./$pkg" --tests include --postprocess none --out "$w/$pkg-denied" >"$w/deny-$pkg" 2>&1; then
+  echo "incorrect acceptance: $pkg" >&2; exit 1
+ fi
+ if ! grep -Fq 'builtin println graph mixes calls with potentially trapping operands' "$w/deny-$pkg"; then cat "$w/deny-$pkg" >&2; exit 1; fi
+ test ! -e "$w/$pkg-denied"
+}
+deny_test_order test_arg_order 'ARGUMENT EFFECT' 'panic: runtime error: integer divide by zero'
+deny_test_order test_child_order 'CHILD ARGUMENT EFFECT' 'panic: runtime error: integer divide by zero'
+deny_test_order receiver_order 'REAL RECEIVER ARGUMENT' 'panic: runtime error: invalid memory address or nil pointer dereference'
+
 
 rm -rf "$w/cases"
 for mode in debug release; do
@@ -353,8 +415,9 @@ for mode in debug release; do
   grep '^TRACE ' "$w/$pkg-$mode.log" | cmp "$w/$pkg-expected" -
  done
  native "$w/test-native" build --offline --locked --quiet "${args[@]}"
- native "$w/test-native" test --offline --locked --lib "${args[@]}" >"$w/test-only-$mode"
+ native "$w/test-native" test --offline --locked --lib "${args[@]}" -- --nocapture --test-threads=1 >"$w/test-only-$mode" 2>"$w/test-only-$mode.stderr"
  grep -Fq '1 passed; 0 failed' "$w/test-only-$mode"
+ test "$(grep -Fxc 'HARNESS ARGUMENT 1' "$w/test-only-$mode.stderr")" = 3
 done
 
 # Optional artifact includes every generated Rust file for the original
@@ -375,4 +438,4 @@ grep -Fq 'Go static defer requires Rust panic=unwind' "$w/abort-mode"
 sed -i 's/action();/drop(action);/' "$w/stock/src/go_defer.rs"
 if native "$w/stock" run --offline --locked --quiet >"$w/mutant" 2>&1; then exit 1; fi
 grep -Fxq 'got 3 want 0' "$w/mutant"
-echo 'PASS: original issue19710 and its mutation control, Go-free debug/release; exact cleanup ABI traces, two unwind controls, test-only lifecycle, ordered/ordinary positives, 13 admission refusals (three pinned Go failure traces), root Cargo target excluded only, and Rust abort-mode refusal'
+echo 'PASS: original issue19710 and its mutation control, Go-free debug/release; exact cleanup ABI traces, two unwind controls, test-only lifecycle and handle logging, ordered/ordinary positives, 16 admission refusals (six pinned Go failure traces), root Cargo target excluded only, and Rust abort-mode refusal'

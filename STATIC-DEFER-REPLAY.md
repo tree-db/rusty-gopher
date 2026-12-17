@@ -23,26 +23,32 @@ is needed to build or run that archived Rust crate.
 
 The verifier compares two deterministic regeneration passes with the
 archived Rust (ignoring only the archive crate's root Cargo target directory),
-executes the official original regression in Go and both Rust modes, and checks that disabling stack actions makes the original
-translated test fail with **got 3 want 0**. Independent Go/Rust controls
+executes the official original regression in Go and both Rust modes, and
+checks that disabling stack actions makes the original translated test fail with **got 3 want 0**. Independent Go/Rust controls
 assert return expression and cleanup order, fallthrough, LIFO through loop
 iterations, capture of earlier receiver and argument values, preserved map
 aliasing after rebinding, nil map deletion, and byte-accurate builtin
 println. Two negative-exit controls show the same user cleanup sequence
 after a body panic and a panic while evaluating a later registration.
-There is also a cfg(test)-only defer compiled and run in both Rust profiles.
+There is also a cfg(test)-only defer compiled and run in both Rust profiles,
+including an evaluated argument to t.Log on a root, a forwarded local
+closure, and a t.Run child. Each verified test handle has no receiver load.
+The checker still examines its arguments and ordinary method receivers.
 Constant nonzero division and explicitly staged operands still run; an
 unrelated package's shadowed println and ordinary fmt.Println do not opt
 into the new ordering limitation.
 
-Thirteen valid-Go programs are refused without creating a translated output
+Sixteen valid-Go programs are refused without creating a translated output
 directory: named results, indirect or pointer calls, a potentially panicking
 cleanup, recursive cleanup, ambiguous argument ordering, nonmatching inline
 recover, observable dynamic byte capacity (on each independent feature),
 unsupported builtin float printing, and three live divide-by-zero programs
 whose earlier effects reach static cleanup (directly or through io.ReadAll)
-or builtin println. Native Go runs those effects before it traps; emitting
-Rust that traps first is not supported. Rust panic=abort is rejected.
+or builtin println. Three additional Go tests exercise the same effect
+ordering for real diagnostic arguments, including in a t.Run child, and an
+ordinary nil method receiver.
+Native Go runs those effects before it traps; emitting Rust that traps first
+is not supported. Rust panic=abort is rejected.
 Setting STATIC_DEFER_REPLAY_OUT to a new directory saves full generated
 Rust sources and manifests for the original and positive control programs.
 

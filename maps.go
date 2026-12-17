@@ -310,13 +310,6 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			case old.recordVararg:
 				e.checkSiblingTrapOrder(group, "record variadic call in enclosing operands mixes calls with potentially trapping operands")
 			case old.scalarIface:
-				if call, ok := n.(*ast.CallExpr); ok {
-					if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && e.testHandle(sel.X) {
-						// The verified test handle has no dynamic receiver
-						// load in either original test harness.
-						group = call.Args
-					}
-				}
 				e.checkSiblingTrapOrder(group, "scalar interface sibling expressions mix calls with potentially trapping operands")
 			case old.nestedAnon:
 				e.checkSiblingTrapOrder(group, nestedAnonRecordOrder)
@@ -337,14 +330,6 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		// absence of a buffer at runtime.
 		scalarGraphOrder := len(e.c.scalarIfaces) != 0 || e.c.floatFieldOrder
 		if len(group) > 1 && (e.c.usesByteBufferViews || scalarGraphOrder && !old.scalarIface) {
-			if call, ok := n.(*ast.CallExpr); ok {
-				if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && e.testHandle(sel.X) {
-					// A verified harness handle is not a Go object in
-					// the generated function. Its diagnostic arguments
-					// still run eagerly, but there is no receiver load.
-					group = call.Args
-				}
-			}
 			detail := "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap"
 			if !e.c.usesByteBufferViews {
 				detail = "scalar-interface or binary64 field-update graph mixes calls with potentially trapping operands"
@@ -366,6 +351,34 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		return x
 	}
+	// The order scan walks closure bodies before their emitters exist.
+	// Remember only bindings the checked closure/Run paths synthesize.
+	// Keep this map local to the proof; it cannot authorize another use
+	// of the handle or bypass the emitter's forwarding/capture checks.
+	orderCtx := e
+	copiedHandles := false
+	rememberHandle := func(v *types.Var) {
+		if !copiedHandles {
+			orderCtx.testHandles = make(map[*types.Var]bool, len(e.testHandles)+1)
+			for original := range e.testHandles {
+				orderCtx.testHandles[original] = true
+			}
+			copiedHandles = true
+		}
+		orderCtx.testHandles[v] = true
+	}
+	if len(e.testHandles) != 0 {
+		for _, fn := range e.closures {
+			params := e.p.Info.TypeOf(fn).(*types.Signature).Params()
+			for i := 0; i < params.Len(); i++ {
+				if p := params.At(i); standardTestT(p.Type()) {
+					// findClosures checked this local closure; its
+					// direct calls must forward a current handle.
+					rememberHandle(p)
+				}
+			}
+		}
+	}
 	ast.Inspect(root, func(n ast.Node) bool {
 		if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 			return false
@@ -376,6 +389,24 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				test(p, []ast.Expr{p.X, p.Y})
 			}
 		case *ast.CallExpr:
+			if sel, ok := ast.Unparen(p.Fun).(*ast.SelectorExpr); ok && orderCtx.testHandle(sel.X) {
+				m := e.p.Info.Selections[sel]
+				if m != nil && m.Kind() == types.MethodVal && m.Obj().Pkg() != nil && m.Obj().Pkg().Path() == "testing" {
+					if sel.Sel.Name == "Run" && e.test && e.c.usesSubtests && len(p.Args) == 2 && !p.Ellipsis.IsValid() {
+						if fn, ok := ast.Unparen(p.Args[1]).(*ast.FuncLit); ok {
+							if sig := e.subtestCallbackSignature(fn); sig != nil {
+								// The call is visited before the child body.
+								rememberHandle(sig.Params().At(0))
+							}
+						}
+					}
+					// A verified harness handle is not a Go object in
+					// the generated function. Every checker still sees
+					// the evaluated arguments, but no receiver load.
+					test(p, p.Args)
+					break
+				}
+			}
 			test(p, append([]ast.Expr{p.Fun}, p.Args...))
 		case *ast.IndexExpr:
 			test(p, []ast.Expr{arrayHost(p.X), p.Index})
