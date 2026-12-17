@@ -61,13 +61,13 @@
     {
       "code": "unused_assignments",
       "path": "src/ported/encoding/ascii85/ascii85_test.rs",
-      "line": 619,
+      "line": 617,
       "message": "value assigned to `g_total` is never read"
     },
     {
       "code": "unused_assignments",
       "path": "src/ported/encoding/ascii85/ascii85_test.rs",
-      "line": 1103,
+      "line": 1101,
       "message": "value assigned to `g_i` is never read"
     }
   ]

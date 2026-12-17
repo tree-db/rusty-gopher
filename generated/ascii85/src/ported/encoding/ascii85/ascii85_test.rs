@@ -63,19 +63,17 @@ pub fn g_strip85(g_s: crate::go_string::Str) -> crate::go_string::Str {
             g_r = g_r.wrapping_add(1i64);
         }
     }
-    return crate::go_string::Str::new(
-        &({
-            let _g_view_host = &((g_t).clone());
-            let _g_view_bound0 = (0i64);
-            let _g_view_bound1 = g_w;
-            _g_view_host.view(
-                Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
-                Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
-                None,
-            )
-        })
-        .to_vec(),
-    );
+    return ({
+        let _g_view_host = &((g_t).clone());
+        let _g_view_bound0 = (0i64);
+        let _g_view_bound1 = g_w;
+        _g_view_host.view(
+            Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+            Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+            None,
+        )
+    })
+    .with_values(crate::go_string::Str::new);
 }
 #[test]
 fn g_TestEncode() {
@@ -121,7 +119,7 @@ fn g_TestEncode() {
                 vec![
                     crate::go_test_packet::Value::Text((((g_p).clone()).g_decoded).clone()),
                     crate::go_test_packet::Value::Text(crate::p_a62ec944aafc8c8e::g_strip85(
-                        crate::go_string::Str::new(&((g_buf).clone()).to_vec()),
+                        ((g_buf).clone()).with_values(crate::go_string::Str::new),
                     )),
                     crate::go_test_packet::Value::Text(crate::p_a62ec944aafc8c8e::g_strip85(
                         (((g_p).clone()).g_encoded).clone(),
@@ -452,8 +450,8 @@ fn g_TestDecode() {
                 ],
                 vec![
                     crate::go_test_packet::Value::Text((((g_p).clone()).g_encoded).clone()),
-                    crate::go_test_packet::Value::Text(crate::go_string::Str::new(
-                        &({
+                    crate::go_test_packet::Value::Text(
+                        ({
                             let _g_view_host = &((g_dbuf).clone());
                             let _g_view_bound0 = (0i64);
                             let _g_view_bound1 = g_ndst;
@@ -469,8 +467,8 @@ fn g_TestDecode() {
                                 None,
                             )
                         })
-                        .to_vec(),
-                    )),
+                        .with_values(crate::go_string::Str::new),
+                    ),
                     crate::go_test_packet::Value::Text((((g_p).clone()).g_decoded).clone()),
                 ],
             );
@@ -556,9 +554,9 @@ fn g_TestDecoder() {
                 ],
                 vec![
                     crate::go_test_packet::Value::Text((((g_p).clone()).g_encoded).clone()),
-                    crate::go_test_packet::Value::Text(crate::go_string::Str::new(
-                        &((g_dbuf).clone()).to_vec(),
-                    )),
+                    crate::go_test_packet::Value::Text(
+                        ((g_dbuf).clone()).with_values(crate::go_string::Str::new),
+                    ),
                     crate::go_test_packet::Value::Text((((g_p).clone()).g_decoded).clone()),
                 ],
             );
@@ -749,8 +747,8 @@ fn g_TestDecoderBuffering() {
                             .g_encoded)
                                 .clone(),
                         ),
-                        crate::go_test_packet::Value::Text(crate::go_string::Str::new(
-                            &({
+                        crate::go_test_packet::Value::Text(
+                            ({
                                 let _g_view_host = &((g_buf).clone());
                                 let _g_view_bound0 = (0i64);
                                 let _g_view_bound1 = g_total;
@@ -766,8 +764,8 @@ fn g_TestDecoderBuffering() {
                                     None,
                                 )
                             })
-                            .to_vec(),
-                        )),
+                            .with_values(crate::go_string::Str::new),
+                        ),
                         crate::go_test_packet::Value::Text(
                             ((crate::p_a62ec944aafc8c8e::g_bigtest
                                 .with(|_g_global| _g_global.clone()))

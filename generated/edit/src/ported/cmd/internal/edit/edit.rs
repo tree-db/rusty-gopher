@@ -305,12 +305,10 @@ impl crate::p_97d48ef85e17961d::g_Buffer {
 }
 impl crate::p_97d48ef85e17961d::g_Buffer {
     pub fn g_String(g_b: crate::go_ptr::Ptr<Self>) -> crate::go_string::Str {
-        return crate::go_string::Str::new(
-            &({
-                let _g_receiver = (g_b).clone();
-                crate::p_97d48ef85e17961d::g_Buffer::g_Bytes(_g_receiver)
-            })
-            .to_vec(),
-        );
+        return ({
+            let _g_receiver = (g_b).clone();
+            crate::p_97d48ef85e17961d::g_Buffer::g_Bytes(_g_receiver)
+        })
+        .with_values(crate::go_string::Str::new);
     }
 }

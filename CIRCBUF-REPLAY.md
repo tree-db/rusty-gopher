@@ -1,9 +1,8 @@
 # Armon's fixed-size circular buffer
 
-This is an independent whole-package qualification, not a compiler change.
-Exact merged Diff/r1 main already translates both original files. It does
-not require the Bitstream PR, the new bytes.Buffer.Bytes adapter, or a Go
-runtime in the generated program.
+The original whole-package qualification required no compiler changes.
+Merged Diff/r1 main already translated both original files. The generated
+crate still requires no Go runtime.
 
 - [Original Go package](https://github.com/armon/circbuf/tree/5111143e8da2e98b4ea6a8f32b9065ea1821c191)
   with the original MIT license and exact source hashes under [upstream/go-circbuf](upstream/go-circbuf/).
@@ -43,12 +42,15 @@ Rust counts alloc/realloc; Go uses testing.AllocsPerRun.
 | Aligned Bytes view | 0 | 0 |
 | Small distinct-source writes, including occasional wraps | 0 | 0 |
 | Wrapped Bytes snapshot | 1 | 2 |
-| Wrapped String | 2 | 5 |
+| Wrapped String | 2 | 4 (was 5) |
 | One overlapping same-backing copy through Write | 0 | 1 |
 
 The extra Rust allocation for the rotated snapshot is shared Slice
-bookkeeping plus the byte storage. String also passes through a temporary
-byte copy before constructing an owned string. The existing generic
-overlap path takes a temporary snapshot to preserve copy semantics.
-These are measured opportunities for later tuning; this packet does not
-change the runtime or claim throughput gains.
+bookkeeping plus the byte storage. Converting a byte slice to a string now
+builds its owned snapshot directly from a scoped read of the slice, avoiding
+one extra 4 KiB allocation and byte copy in each measured String call.
+Three 500-call release repeats agreed: wrapped String went from 5 to 4
+allocations and 12,376 to 8,280 requested bytes per call; aligned String went
+from 3 to 2 and 8,232 to 4,136. The existing generic overlap path still uses
+a temporary snapshot. These are allocation requests, not elapsed time or
+resident memory measurements.

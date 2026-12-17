@@ -120,7 +120,7 @@ fn g_TestEdit() {
             crate::p_97d48ef85e17961d::g_Buffer::g_Bytes(_g_receiver)
         };
         {
-            if (crate::go_string::Str::new(&((g_sb).clone()).to_vec()) != (g_want).clone()) {
+            if (((g_sb).clone()).with_values(crate::go_string::Str::new) != (g_want).clone()) {
                 {
                     let mut _g_error_line = {
                         let _g_format_arg_2 = (g_sb).clone();
