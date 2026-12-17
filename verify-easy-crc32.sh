@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd)
-source=$(cd "${1:-$d/upstream/easy-crc32}" && pwd)
+input=$(cd -- "${1:-$d/upstream/easy-crc32}" && pwd)
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+# Run only an isolated snapshot of the pinned files, never the caller's module.
+source="$w/pinned-source"
+mkdir -p "$source/string/crc32"
+for file in go.mod LICENSE string/crc32/crc32.go string/crc32/crc32_test.go; do
+ test -f "$input/$file"
+ cp -- "$input/$file" "$source/$file"
+done
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
 export GOMAXPROCS=1 CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 unset CARGO_TARGET_DIR
