@@ -99,6 +99,14 @@ func (c *Compiler) collectSubtests(p *Package, f *ast.File) {
 	})
 }
 
+func (e Emitter) subtestCallbackSignature(fn *ast.FuncLit) *types.Signature {
+	sig, ok := e.p.Info.TypeOf(fn).(*types.Signature)
+	if !ok || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 0 || !standardTestT(sig.Params().At(0).Type()) {
+		return nil
+	}
+	return sig
+}
+
 func (e Emitter) runSubtest(call *ast.CallExpr) string {
 	if !e.c.usesSubtests || !e.test || len(call.Args) != 2 || call.Ellipsis.IsValid() {
 		e.reject(call, "Run requires a name and a synchronous inline testing.T callback")
@@ -107,8 +115,8 @@ func (e Emitter) runSubtest(call *ast.CallExpr) string {
 	if !ok {
 		e.reject(call.Args[1], "Run requires a synchronous inline testing.T callback")
 	}
-	sig, ok := e.p.Info.TypeOf(fn).(*types.Signature)
-	if !ok || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 0 || !standardTestT(sig.Params().At(0).Type()) {
+	sig := e.subtestCallbackSignature(fn)
+	if sig == nil {
 		e.reject(fn, "Run requires func(*testing.T)")
 	}
 	// Neither a parent handle nor a previously declared closure may bypass

@@ -42,6 +42,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "checked stored string-to-byte conversions"
 	case c.usesPlainTestControl:
 		feature = "new plain test diagnostics or failure control"
+	case c.usesStaticDefers || c.usesBuiltinPrintln:
+		feature = "static defer or builtin println"
 	case c.searchPrimitives != 0:
 		feature = "byte search or string view adapters"
 	case c.usesByteSliceRecords:

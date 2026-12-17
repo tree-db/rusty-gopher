@@ -60,6 +60,12 @@ type Compiler struct {
 	typedPanicProduction bool
 	typedPanicTests      bool
 
+	usesBuiltinPrintln    bool
+	usesStaticDefers      bool
+	staticDeferProduction bool
+	staticDeferFrames     map[*ast.FuncDecl]staticDeferFrame
+	builtinPrintlnOrder   bool
+
 	root                 string
 	workspaceOff         bool
 	genericDecls         map[*ast.FuncDecl]*genericDecl
@@ -591,6 +597,7 @@ func quote(s string) string {
 
 type Emitter struct {
 	typedRecover     *typedRecoverPlan
+	staticDefers     bool
 	benchmark        *types.Var
 	example          bool
 	recursiveLocal   *recursiveLocal
@@ -2035,6 +2042,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					if len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) && e.nominalScalar(info.TypeOf(n.Args[0])) == nil {
 						return "panic!(\"{}\", " + e.eval(n.Args[0], nil) + ")"
 					}
+				case "println":
+					return e.builtinPrintln(n)
 				case "delete", "clear":
 					if len(n.Args) > 0 {
 						if m := e.mapType(info.TypeOf(n.Args[0]), n); m != nil {
@@ -2367,6 +2376,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		return ""
 	}
 	switch n := s.(type) {
+	case *ast.DeferStmt:
+		if !e.staticDefers {
+			e.reject(n, "defer requires a certified cleanup or typed recover")
+		}
+		return e.emitStaticDefer(n)
 	case *ast.BlockStmt:
 		return "{\n" + e.seq(n.List, ret) + "}\n"
 	case *ast.ReturnStmt:
@@ -2835,7 +2849,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.formatReporters = e.findFormatReporters(f)
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
-	e.typedRecover = e.planTypedRecover(f, sig)
+	e.staticDefers = e.planStaticDefers(f, sig)
+	if !e.staticDefers {
+		e.typedRecover = e.planTypedRecover(f, sig)
+	}
 	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
@@ -2971,6 +2988,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if e.typedRecover != nil {
 		code = e.typedRecoverBody(code)
+	} else if e.staticDefers {
+		code = "let mut _g_defers = crate::go_defer::Defers::default();\n" + code
 	}
 	code = receiverSlot + resultDecls.String() + code
 	if hasExample {
@@ -3006,6 +3025,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()
 	c.collectAddressedArrayReceivers()
 	c.collectScalarInterfaces()
@@ -3338,6 +3358,13 @@ func (c *Compiler) emit() {
 			runtime += typedPanicTestRuntime
 		}
 		c.files["src/go_typed_panic.rs"] = []byte(runtime)
+	}
+	if c.usesStaticDefers {
+		if !c.staticDeferProduction {
+			top.WriteString("#[cfg(test)]\n")
+		}
+		top.WriteString("mod go_defer;\n")
+		c.files["src/go_defer.rs"] = []byte(staticDeferRuntime)
 	}
 	c.emitVarintAndBits()
 	c.emitChecksumIEEE()

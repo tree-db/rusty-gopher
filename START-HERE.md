@@ -1,6 +1,23 @@
 # Run the generated Rust
 
-The latest multi-package example translates two unchanged Go 1.26.3
+## Start with the original Go defer regression
+
+The unchanged Go compiler regression [issue19710](upstream/go-issue19710/issue19710/issue19710.go)
+checks whether deferred map deletions execute before the caller uses the returned map.
+Run its [complete native Rust crate](generated/go-issue19710/) without Go:
+
+    cargo run --locked --offline --manifest-path generated/go-issue19710/Cargo.toml
+
+Success is silent. The [static defer replay](STATIC-DEFER-REPLAY.md)
+links the full generated Rust source, pinned Go input and mapping, and
+documents the checked cleanup subset. To verify the original input, deterministic
+output, both Rust builds, and deliberately broken cleanup:
+
+    bash verify-static-defer.sh
+
+## Multi-package Diff and Txtar
+
+This example translates two unchanged Go 1.26.3
 production files and the original Diff test:
 
 - [Diff Rust](generated/diff/src/ported/diff/diff.rs)
