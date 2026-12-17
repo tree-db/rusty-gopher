@@ -1,0 +1,52 @@
+package main
+
+import (
+	"encoding/base32"
+	"encoding/base64"
+	"fmt"
+)
+
+func main() {
+	expect := func(label, got, want string) {
+		if got != want {
+			panic(label + ": " + got + " != " + want)
+		}
+		fmt.Println(label, got)
+	}
+	p, q := base32.StdEncoding, base32.StdEncoding
+	if p != q || p == base32.HexEncoding {
+		panic("base32 identities")
+	}
+	s := []byte("f")
+	expect("base32 saved standard", p.EncodeToString(s), "MY======")
+	target := &base32.StdEncoding
+	*target = base32.HexEncoding
+	if base32.StdEncoding != base32.HexEncoding || base32.StdEncoding == p {
+		panic("base32 binding write")
+	}
+	expect("base32 reassigned standard", base32.StdEncoding.EncodeToString(s), "CO======")
+	expect("base32 previous alias unchanged", q.EncodeToString(s), "MY======")
+	*p = *base32.HexEncoding // Allowed even though every Encoding field is private.
+	expect("base32 saved aliases share pointee", q.EncodeToString(s), "CO======")
+
+	p64, q64 := base64.StdEncoding, base64.StdEncoding
+	if p64 != q64 || p64 == base64.URLEncoding {
+		panic("base64 identities")
+	}
+	in := []byte{0xfb, 0xff}
+	expect("base64 saved standard", p64.EncodeToString(in), "+/8=")
+	*p64 = *base64.URLEncoding
+	expect("base64 saved aliases share pointee", q64.EncodeToString(in), "-_8=")
+	expect("base64 raw read first after pointee mutation", base64.RawStdEncoding.EncodeToString(in), "+/8")
+	expect("base64 hypothetical lazy derivation", base64.StdEncoding.WithPadding(base64.NoPadding).EncodeToString(in), "-_8")
+	expect("base64 raw URL separately initialized", base64.RawURLEncoding.EncodeToString(in), "-_8")
+	if base64.RawStdEncoding == p64 || base64.RawURLEncoding == base64.URLEncoding {
+		panic("raw padding must copy")
+	}
+	target64 := &base64.StdEncoding
+	*target64 = nil
+	if base64.StdEncoding != nil || q64 == nil {
+		panic("base64 nil binding write")
+	}
+	expect("base64 saved alias survives nil rebinding", q64.EncodeToString(in), "-_8=")
+}

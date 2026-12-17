@@ -1,0 +1,14 @@
+package main
+
+import "fmt"
+
+type item struct{ x int }
+
+func allocate() *item {
+	fmt.Println("initializer ran before main")
+	panic("unused initializer")
+}
+
+var unused = allocate()
+
+func main() { fmt.Println("main ran") }
