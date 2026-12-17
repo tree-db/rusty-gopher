@@ -1003,6 +1003,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				side = n.Y
 			} else if !e.nilLiteral(n.Y) {
 				if e.c.hasTaggedErrors() {
+					// Boxing operands as tagged values cannot move a possible
+					// trap ahead of a sibling Go call.
+					e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "tagged error comparison mixes calls with potentially trapping operands")
 					err := types.Universe.Lookup("error").Type()
 					equal := "crate::go_error::error_eq(&(" + e.eval(n.X, err) + "), &(" + e.eval(n.Y, err) + "))"
 					if n.Op == token.NEQ {

@@ -23,6 +23,11 @@ func (p Position) Error() string { return "EOF" }
 func (s Size) Error() string { return "EOF" }
 
 func pos(x int64) error { return Position(x) }
+func digit(log []byte, x int64) error {
+	log[0] = log[0]*10+byte(x)
+	return Position(x)
+}
+func identity(x int64) int64 { return x }
 
 func label(err error) int64 {
 	switch val := err.(type) {
@@ -60,6 +65,13 @@ func main() {
 	sameText := errors.New("EOF")
 	formatted := fmt.Errorf("%v",a)
 	fmt.Println("equality",a==b,a==c,a==other,a==Position(7),a==io.EOF,sameText==io.EOF,formatted==a)
+	mark:=[]byte{0}
+	twoCalls:=digit(mark,1)!=digit(mark,2)
+	denominator:=int64(2)
+	oneCall:=Position(identity(14/denominator))==a
+	nonnil:=nil!=digit(mark,3)
+	var absent error
+	fmt.Println("order",twoCalls,oneCall,nonnil,absent==nil,nil==absent,absent==a,mark[0])
 	fmt.Println("scope", label(a),label(other),label(nil),label(io.EOF),label(boxed))
 	fmt.Println("display",a.Error(),fmt.Sprintf("|%v|",other),io.EOF.Error(),fmt.Sprintf("|%v|",error(nil)))
 	v,ok := a.(Position)
@@ -86,6 +98,7 @@ GO
 (cd "$w/go"; go build -buildvcs=false -o "$w/bin" .)
 "$w/bin" >"$w/go.out"
 grep -Fxq 'equality true false false true false false false' "$w/go.out"
+grep -Fxq 'order true true true true true false 123' "$w/go.out"
 grep -Fxq 'scope 7 107 -1 -2 9' "$w/go.out"
 grep -Fxq 'assert 7 true 0 false 9' "$w/go.out"
 grep -Fxq 'partial 1 12 44 false' "$w/go.out"
@@ -114,4 +127,46 @@ reject 'package p;import "fmt";type Code int64;func(c Code)Error()string{fmt.Pri
 reject 'package p;type Code int64;func(c *Code)Error()string{return ""};' 'method requires a non-generic named struct'
 reject 'package p;type Code int64;func(c Code)Error()string{return ""};func F(e error){_=e.(interface{Error()string})}' 'type assertions require an error and a supported named scalar error target'
 reject 'package p;type C int64;type D int64;func(c C)Error()string{return ""};func(d D)Error()string{return ""};func F(e error){switch e.(type){case C,D:}}' 'scalar error switch supports one exact type per case'
-echo 'PASS: named int64 error value identity, type assertions and switches, once-only evaluation, I/O propagation, and refusal boundaries'
+# Go runs the lexical call before the competing arithmetic trap, even
+# inside a nested call on one operand. Do not accept either eager comparison.
+write_compare_fixture() {
+  local expression=$1
+  cat >"$w/go/main.go" <<'GO'
+package main
+import "fmt"
+type Code int64
+func (c Code) Error() string {return "tagged code"}
+func bump(b []byte) error {
+    b[0]=1
+    fmt.Println("CALL RAN",b[0])
+    return Code(1)
+}
+func inner(v int64, extra error) int64 { return v }
+func compare(i int64, b []byte) bool {
+    var absent error
+    _=absent
+GO
+  printf '    return %s\n' "$expression" >>"$w/go/main.go"
+  cat >>"$w/go/main.go" <<'GO'
+}
+func main() { b:=[]byte{0};_=compare(0,b) }
+GO
+}
+for kind in eq neq nested;do
+  case "$kind" in
+    eq) witness='Code(1/i)==bump(b)' ;;
+    neq) witness='Code(1/i)!=bump(b)' ;;
+    nested) witness='Code(inner(1/i,bump(b)))==absent' ;;
+  esac
+  write_compare_fixture "$witness"
+  (cd "$w/go";go build -buildvcs=false -o "$w/bin" .)
+  if "$w/bin" >"$w/trap-go.log" 2>&1;then exit 1;fi
+  grep -Fxq 'CALL RAN 1' "$w/trap-go.log"
+  grep -Fq 'integer divide by zero' "$w/trap-go.log"
+  if translate "$kind" --postprocess none >"$w/$kind.log" 2>&1;then
+    echo "unresolved tagged comparison accepted: $kind" >&2;exit 1
+  fi
+  grep -Fq 'tagged error comparison mixes calls with potentially trapping operands' "$w/$kind.log"
+  test ! -e "$w/$kind"
+done
+echo 'PASS: named int64 error value identity, type switches, I/O propagation, ordinary call order, and all three ambiguous comparisons refused'
