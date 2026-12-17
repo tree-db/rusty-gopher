@@ -1,0 +1,14 @@
+{
+  "schema": "rusty-gopher-path-original-example-selection/v1",
+  "go": "go1.26.3 linux/amd64",
+  "native_roots": ["ExampleBase", "ExampleClean", "ExampleDir", "ExampleExt", "ExampleIsAbs", "ExampleJoin", "ExampleMatch", "ExampleSplit"],
+  "unselected_unit_roots": ["TestBase", "TestClean", "TestCleanMallocs", "TestDir", "TestExt", "TestIsAbs", "TestJoin", "TestMatch", "TestSplit"],
+  "unselected_benchmark_roots": ["BenchmarkJoin", "BenchmarkMatch"],
+  "files": {
+    "path/match.go": {"role": "production", "sha256": "0c6f2ce8e03bd945c71e669e129e65c555917192e054b962e0ca7c473defe959"},
+    "path/path.go": {"role": "production", "sha256": "0a5024c364387eeea9ab5fe0b285f0d62355e8cd181cdbddfdfa227f6916d94c"},
+    "path/example_test.go": {"role": "native selected original", "sha256": "0bd713d2717fecbbeabc8996711cdc7675d39c5e0cf8be1fff1302616e6d7594"},
+    "path/match_test.go": {"role": "unselected original", "sha256": "5ce72aa4b38bff290034cb14afb43f2f4d213b71aebaa5f23eb5888fe8003ef0"},
+    "path/path_test.go": {"role": "unselected original", "sha256": "d3c7f291142cfa966055df68b5d55950adca0572f9dc3814b5e8f1b7cf8c43d5"}
+  }
+}

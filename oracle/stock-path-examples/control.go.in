@@ -1,0 +1,20 @@
+package ok
+
+import (
+	"errors"
+	"fmt"
+)
+
+func Raw() string {
+	fmt.Println("raw once")
+	return "\xff\x00\n\"\\é\u2028"
+}
+
+func Trial(yes bool) (bool, error) {
+	if yes {
+		fmt.Println("first")
+		return true, nil
+	}
+	fmt.Println("second")
+	return false, errors.New("problem")
+}

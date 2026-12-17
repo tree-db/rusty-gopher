@@ -1,0 +1,12 @@
+package badquote_test
+
+import "fmt"
+
+type rendered string
+
+func (s rendered) String() string { return "not the field bytes" }
+
+func Example() {
+	fmt.Printf("%q\n", rendered("plain"))
+	// Output: "not the field bytes"
+}

@@ -1,0 +1,20 @@
+package ok_test
+
+import (
+	f "fmt"
+
+	"example.invalid/path-examples-format/ok"
+)
+
+func Example() {
+	f.Printf("quote %% %q / %s\n", ok.Raw(), "done")
+	f.Println(ok.Trial(true))
+	f.Println(ok.Trial(false))
+	// Output:
+	// raw once
+	// quote % "\xff\x00\n\"\\é\u2028" / done
+	// first
+	// true <nil>
+	// second
+	// false problem
+}
