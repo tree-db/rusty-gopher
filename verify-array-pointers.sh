@@ -39,7 +39,12 @@ cmp "$scratch/go.log" "$scratch/release.log"
 # Detaching the address from its array must produce a visible alias failure.
 sed -i 's/ArrayPtr(self.shared_view())/ArrayPtr(Slice::literal(self.shared_view().to_vec()))/' "$scratch/native/src/go_slice.rs"
 run_rust >"$scratch/detached.log"
-! cmp -s "$scratch/go.log" "$scratch/detached.log"
+detached_cmp=0
+cmp -s "$scratch/go.log" "$scratch/detached.log" || detached_cmp=$?
+if [ "$detached_cmp" -ne 1 ]; then
+    echo "detached array mutation must change parity (cmp exit $detached_cmp)" >&2
+    exit 1
+fi
 reject() {
     local name=$1 expected=$2
     mkdir -p "$scratch/$name"

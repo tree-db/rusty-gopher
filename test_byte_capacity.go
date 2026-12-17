@@ -280,31 +280,75 @@ func parseTestByteCapacityFacts(root string, output []byte, sites []testByteCapS
 	return facts
 }
 
-// A missing go.sum is tracked separately from the digest of actual bytes.
-func testCapSourceDigest(path string) ([32]byte, error) {
+// Preserve absence of go.sum separately from an empty, present file.
+func readTestByteCapInput(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err == nil {
-		return sha256.Sum256(data), nil
+		if data == nil {
+			data = []byte{}
+		}
+		return data, nil
 	}
 	if filepath.Base(path) == "go.sum" && os.IsNotExist(err) {
-		return [32]byte{}, nil
+		return nil, nil
 	}
-	return [32]byte{}, err
+	return nil, err
 }
 
-func (c *Compiler) checkTestCapSourceSnapshot() {
+func (c *Compiler) testByteCapInputPaths() []string {
 	files := make([]string, 0, len(c.parsedByteCapInputs))
 	for file := range c.parsedByteCapInputs {
 		files = append(files, file)
 	}
 	sort.Strings(files)
-	for _, file := range files {
-		current, err := testCapSourceDigest(file)
-		if err != nil || current != c.parsedByteCapInputs[file] {
+	return files
+}
+
+func (c *Compiler) checkTestCapSourceSnapshot() {
+	for _, file := range c.testByteCapInputPaths() {
+		current, err := readTestByteCapInput(file)
+		saved := c.parsedByteCapInputs[file]
+		if err != nil || (current == nil) != (saved == nil) || !bytes.Equal(current, saved) {
 			rel, _ := filepath.Rel(c.root, file)
 			fail("test-byte-capacity", "Go source graph changed during native fact pass: "+filepath.ToSlash(rel))
 		}
 	}
+}
+
+// Give the native compiler only the module metadata and Go files captured
+// for the parser. A fresh tree pins directory membership as well as bytes.
+func (c *Compiler) prepareTestByteCapCommand(ctx context.Context, stage, selector, gcflag string) (*exec.Cmd, error) {
+	dir := filepath.Join(stage, "module")
+	for _, file := range c.testByteCapInputPaths() {
+		rel, err := filepath.Rel(c.root, file)
+		if err != nil || !filepath.IsLocal(rel) || rel == "." {
+			return nil, fmt.Errorf("capacity input is outside the selected module")
+		}
+		raw := c.parsedByteCapInputs[file]
+		if raw == nil {
+			continue // Missing optional go.sum.
+		}
+		dst := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(dst, raw, 0600); err != nil {
+			return nil, err
+		}
+	}
+	cmd := exec.CommandContext(ctx, "go", "test", "-c", "-p=1", "-vet=off", "-buildvcs=false", "-mod=readonly", "-o", filepath.Join(stage, "unused.test"), heapBuildFlag, gcflag, selector)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off", "GONOPROXY=none", "GOPRIVATE=")
+	return cmd, nil
+}
+
+func (c *Compiler) testByteCapNativeSites(dir string, sites []testByteCapSite) []testByteCapSite {
+	native := append([]testByteCapSite(nil), sites...)
+	for i := range native {
+		rel, _ := filepath.Rel(c.root, native[i].file)
+		native[i].file = filepath.Join(dir, rel)
+	}
+	return native
 }
 
 func (c *Compiler) collectTestByteCapacity(selector string) {
@@ -356,19 +400,20 @@ func (c *Compiler) collectTestByteCapacity(selector string) {
 	defer os.RemoveAll(dir)
 	// Match the original heap profile, with diagnostics on this package
 	// only. Compiling the test binary never runs tests or initializers.
+	c.checkTestCapSourceSnapshot()
 	gcflag := "-gcflags=" + primary.ImportPath + "=-d=variablemakethreshold=0 -m=1"
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "test", "-c", "-p=1", "-vet=off", "-buildvcs=false", "-mod=readonly", "-o", filepath.Join(dir, "unused.test"), heapBuildFlag, gcflag, selector)
-	cmd.Dir = c.root
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off", "GONOPROXY=none", "GOPRIVATE=")
-	c.checkTestCapSourceSnapshot()
+	cmd, err := c.prepareTestByteCapCommand(ctx, dir, selector, gcflag)
+	if err != nil {
+		fail("test-byte-capacity", "could not stage parsed Go sources: "+err.Error())
+	}
 	raw, err := cmd.CombinedOutput()
 	if err != nil {
 		fail("test-byte-capacity", "could not compile pinned native facts: "+err.Error())
 	}
 	c.checkTestCapSourceSnapshot()
-	facts := parseTestByteCapacityFacts(c.root, raw, siteList)
+	facts := parseTestByteCapacityFacts(cmd.Dir, raw, c.testByteCapNativeSites(cmd.Dir, siteList))
 	var report []testByteCapReport
 	c.testByteCapFacts = map[*ast.CallExpr]testByteCapMode{}
 	for _, site := range siteList {
@@ -378,7 +423,7 @@ func (c *Compiler) collectTestByteCapacity(selector string) {
 		}
 		c.testByteCapFacts[site.call] = mode
 		rel, _ := filepath.Rel(c.root, site.file)
-		report = append(report, testByteCapReport{filepath.ToSlash(rel), site.line, site.first, fmt.Sprintf("%x", c.parsedByteCapInputs[site.file]), mode})
+		report = append(report, testByteCapReport{filepath.ToSlash(rel), site.line, site.first, fmt.Sprintf("%x", sha256.Sum256(c.parsedByteCapInputs[site.file])), mode})
 	}
 	ledger, err := json.MarshalIndent(struct {
 		Profile      string              `json:"profile"`

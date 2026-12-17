@@ -66,7 +66,8 @@ original assertion. The pinned Go reference uses
 append capacity profile. For these original test locals,
 `--test-byte-capacity` asks the pinned Go compiler for exact per-site
 conversion facts while building, not running, a temporary test binary.
-The emitted capacity ledger records those facts; the generated Rust
+That build reads the selected source files captured for parsing, not the
+live checkout. The emitted capacity ledger records those facts; the generated Rust
 does not call Go. Without the opt-in, the compiler still rejects conversions
 whose spare capacity it cannot reproduce. No speed comparison is asserted.
 
