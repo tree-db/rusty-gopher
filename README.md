@@ -152,3 +152,17 @@ and input hashes. Without this selector, translation still targets `./...`.
 For a full-checkout test on the pinned TreeDB source used by this release,
 run `./verify-package.sh /path/to/treedb-checkout`. The script compares two
 direct translations and runs the untouched Go and Rust tests.
+
+### Translate a named subset of upstream unit test files
+
+With a single selected package, `--tests unit --test-file example_test.go`
+(usable more than once) emits the chosen original files only. The compiler
+loads and type-checks the original Go package first, then emits the selected
+files. The `go2rust-test-files.json` receipt includes selected and omitted
+files, source hashes, and registered test/benchmark/fuzz/example names.
+
+This mode does not suppress build errors, unknown TestMain hooks, or
+observable initialization in omitted files. References from retained code to
+omitted helpers fail rather than silently changing the test. The default
+remains `--tests include`; explicitly choosing test files does not establish
+coverage of the entire package's tests.

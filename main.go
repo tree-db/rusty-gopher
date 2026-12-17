@@ -88,12 +88,14 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit] [--test-file NAME_test.go] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
-	tests := f.String("tests", "include", "include selected package tests (default) or omit them explicitly")
+	tests := f.String("tests", "include", "include selected package tests (default), omit, or explicitly select unit test files")
+	var testFiles []string
+	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
 	out := f.String("out", "", "new output directory")
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap)")
@@ -109,10 +111,26 @@ func run() (exit int) {
 	if *appendProfile != "" && *appendProfile != heapMode {
 		fail("append-profile", "unrecognized profile")
 	}
-	if *tests != "include" && (*tests != "omit" || *selector == "") {
-		fail("tests-mode", "expected include, or omit with an explicit package selector")
+	switch *tests {
+	case "include":
+		if len(testFiles) > 0 {
+			fail("tests-mode", "--test-file requires --tests unit")
+		}
+	case "omit":
+		if *selector == "" || len(testFiles) > 0 {
+			fail("tests-mode", "omit requires --package and no --test-file")
+		}
+	case "unit":
+		if *selector == "" || len(testFiles) == 0 {
+			fail("tests-mode", "unit requires --package and at least one --test-file")
+		}
+	default:
+		fail("tests-mode", "expected include, omit, or unit")
 	}
-	c := load(*src, *appendProfile, *selector, *tests == "include")
+	c := load(*src, *appendProfile, *selector, *tests != "omit")
+	if *tests == "unit" {
+		c.selectUnitFiles(*selector, testFiles)
+	}
 	c.emit()
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
@@ -1747,7 +1765,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.slots = e.findSlots(f, sig)
 	e.arraySlots = e.findArraySlots(f, sig)
 	e.closures = e.findClosures(f)
-	isTest := f.Recv == nil && e.test && strings.HasPrefix(f.Name.Name, "Test")
+	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")
 	var args []string
 	receiverType := ""
 	emittedName := name(f.Name.Name)
