@@ -81,13 +81,14 @@ GO
  grep -qi "$expected" "$w/rejected.err" || { cat "$w/rejected.err"; exit 1; }
 done
 # On the pinned Go profile, calls can precede a division elsewhere in a
-# parallel assignment even though simple eager Rust temporaries do not.
-for expr in 'q[1/z],q[1]=called(),3' 'q[0],q[1]=1/z,called()'; do
+# slice assignment even though simple eager Rust temporaries do not.
+for expr in 'q[1/z]=called()' 'q[1/z],q[1]=called(),3' 'q[0],q[1]=1/z,called()'; do
  cat >"$w/no/main.go" <<GO
 package main
 import "fmt"
+type Q []int
 func called() int { fmt.Println("called"); return 2 }
-func main() { q := []int{1,2}; z := 0; $expr; fmt.Println(q[0]) }
+func main() { q := Q{1,2}; z := 0; $expr; fmt.Println(q[0]) }
 GO
  (cd "$w/no"; go build -buildvcs=false "$goflag" -o "$w/no-go" .)
  if "$w/no-go" >"$w/order.out" 2>"$w/order.err"; then exit 1; fi
@@ -95,6 +96,20 @@ GO
  grep -q 'integer divide by zero' "$w/order.err"
  if "$w/rusty" translate --source "$w/no" --out "$w/rejected-order" >"$w/rejected.out" 2>"$w/rejected.err"; then exit 1; fi
  test ! -e "$w/rejected-order"
- grep -Fq 'parallel slice store mixes calls with potentially trapping operands' "$w/rejected.err"
+ grep -Fq 'slice store mixes calls with potentially trapping operands' "$w/rejected.err"
 done
+# A lone simple destination does not change when an argument can trap.
+cat >"$w/no/main.go" <<'GO'
+package main
+import "fmt"
+type Q []int
+func called(v int) int { fmt.Println("called", v); return v+1 }
+func main() { q := Q{1,2}; i := 0; q[i]=called(q[1]); q[1]=called(q[i]); fmt.Println(q[0],q[1]) }
+GO
+(cd "$w/no"; go build -buildvcs=false "$goflag" -o "$w/ok-go" .)
+"$w/ok-go" >"$w/ok-go.out"
+"$w/rusty" translate --source "$w/no" --out "$w/ok-rust"
+cargo build --offline --locked --manifest-path "$w/ok-rust/Cargo.toml"
+"$w/ok-rust/target/debug/go2rust-output" >"$w/ok-rust.out"
+cmp "$w/ok-go.out" "$w/ok-rust.out"
 echo 'PASS: unchanged TestEdit, Go-free native debug/release, 12,699 exact records, callback mutation caught, indexed trap ordering and fail-closed call/trap controls'

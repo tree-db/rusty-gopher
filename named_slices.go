@@ -41,6 +41,10 @@ func flatMethodName(v *types.Named, s string) string {
 // Records copy their fields when loaded; the slice header still shares storage.
 // Keep this limited to scalar fields: append's ABI classifier relies on that.
 func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
+	if r, ok := t.(*types.Struct); ok {
+		e.anonRecord(r, n)
+		return r
+	}
 	v, ok := t.(*types.Named)
 	if !ok || v.TypeParams().Len() != 0 {
 		return nil
@@ -69,7 +73,7 @@ func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 // Reject a mixture of calls and potentially trapping non-call computations
 // until the compiler has a lowering for that ordering. The outer store's
 // bounds check is deliberately not part of this scan: it belongs to phase 2.
-func (e Emitter) checkParallelSliceTrapOrder(n *ast.AssignStmt) {
+func (e Emitter) checkSliceTrapOrder(n *ast.AssignStmt) {
 	hasCall := false
 	var trap ast.Node
 	scan := func(x ast.Expr) {
@@ -80,6 +84,13 @@ func (e Emitter) checkParallelSliceTrapOrder(n *ast.AssignStmt) {
 				return false
 			case *ast.CallExpr:
 				if !e.p.Info.Types[v.Fun].IsType() {
+					// len and cap are reads, not side-effecting calls. Inspect
+					// their arguments as usual: len(f()) still calls f.
+					if id, ok := ast.Unparen(v.Fun).(*ast.Ident); ok {
+						if b, ok := e.p.Info.Uses[id].(*types.Builtin); ok && (b.Name() == "len" || b.Name() == "cap") {
+							return true
+						}
+					}
 					hasCall = true
 				}
 			case *ast.BinaryExpr:
@@ -103,14 +114,20 @@ func (e Emitter) checkParallelSliceTrapOrder(n *ast.AssignStmt) {
 	}
 	for _, x := range n.Lhs {
 		if ix, ok := ast.Unparen(x).(*ast.IndexExpr); ok {
+			scan(ix.X)
 			scan(ix.Index)
 		}
+	}
+	// A single plain target has no sibling index or RHS to reorder.
+	// Do not reject q[i] = f(q[j]) just because the argument can trap.
+	if len(n.Lhs) == 1 && trap == nil {
+		return
 	}
 	for _, x := range n.Rhs {
 		scan(x)
 	}
 	if hasCall && trap != nil {
-		e.reject(trap, "parallel slice store mixes calls with potentially trapping operands; evaluation order is not lowered")
+		e.reject(trap, "slice store mixes calls with potentially trapping operands; evaluation order is not lowered")
 	}
 }
 
@@ -120,7 +137,7 @@ func (e Emitter) parallelSliceStores(n *ast.AssignStmt) string {
 	if n.Tok != token.ASSIGN {
 		e.reject(n, "parallel slice stores require =")
 	}
-	e.checkParallelSliceTrapOrder(n)
+	e.checkSliceTrapOrder(n)
 	info := e.p.Info
 	var b strings.Builder
 	b.WriteString("{\n")
