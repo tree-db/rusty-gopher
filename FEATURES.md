@@ -592,3 +592,77 @@ orders its required arguments before the next lexical call. Captured Example
 `fmt.Println` checks its arguments too; formatted Example and test
 diagnostics already use the checked formatter. [Operand-order replay](verify-uniseg-operand-order.sh)
 checks those distinctions against pinned Go and native Rust.
+
+### Pointers to addressable fixed scalar array fields
+
+- A positive-length fixed integer or bool array field of an admitted local
+  named record may be addressed with `&r.Field`. Exact pointers share the
+  field's backing with existing slices; pointer copies do not copy the
+  elements. An array value and a copied record still get separate values.
+  A copied pointer keeps its field alive after the containing record leaves
+  scope, and writing a replacement array updates existing views.
+- Admitted pointer operations are copying, nil comparison, typed local
+  arguments/results, indexing, slicing, simple indexed stores and parallel
+  stores through the same local pointer with constant indices. An
+  address-taken value receiver with direct array fields gets its own local
+  slot, not a pointer into the caller's original. Arbitrary array addresses,
+  retention behind record fields, non-nil pointer comparison and
+  per-iteration address capture are not lowered.
+- [Pointer replay](verify-array-pointers.sh) compares aliasing, isolated
+  receiver copies, escaped backing, and nil/bounds side-effect order in both
+  Rust profiles, and detects a detached backing.
+
+### Typed checksum comparison workloads
+- A private, nonescaping short local can hold the exact
+  `hash/crc32.MakeTable(0)` table for `Checksum`. Inline zero tables and
+  direct nil table operands also work. The polynomial-zero table is
+  all zeros; its checksum depends on length, and Go only dereferences
+  a nil table when it consumes a byte. This is separate from
+  `ChecksumIEEE` and adds no general CRC table/manipulation API.
+- A short local originating at exact `hash/fnv.New32()` has concrete
+  FNV-1 state and supports `Write`, `Sum32`, and `Reset`. Writes read
+  the current byte window without escaping it, return its count and
+  nil, and nil data leaves state unchanged. Neither adapter adds
+  arbitrary hash interfaces, captures, rebinding, or method values.
+- Scoped checksums and native test formatting of builtin unsigned integers
+  with `%x` activate the existing dynamic string-to-byte capacity check for
+  the selected graph. Direct checksum byte operands still qualify as
+  contents-only; neither checksum reads beyond their logical length.
+  [Capacity replay](verify-scoped-checksum-capacity.sh) checks both checksum
+  modes and the formatter independently.
+- [Replay](verify-scoped-checksums.sh) compares 2,664 rows per Rust
+  profile, both fixed-count workload shapes, and exact ordering and
+  scope controls. These are correctness replays, not speed comparisons.
+
+### Pinned native facts for test-only dynamic byte conversions
+
+- Explicit `--test-byte-capacity` with `--tests include`, a local module
+  package and the pinned heap profile permits direct, single-line conversions
+  of an unmodified test range value or its direct string field. It never
+  applies to ordinary production functions, test helper calls, escaping casts,
+  or ambiguous native inline/position facts. The default compiler still
+  refuses newly reachable unmodeled string-byte capacity.
+- An offline native Go test build (no execution) checks `-m=1` against the
+  actual typed original site. It compiles a private snapshot of the captured
+  module metadata and selected Go source files, and matches diagnostics by
+  original module-relative position. The local graph may import the pinned
+  standard library, not external or vendored modules. Allocator and compiler
+  rules are fingerprinted. The two certified Rust modes implement a
+  zero-copy-classified length cap, or the nonescaping Go temporary's cap 32
+  through length 32 and rounded heap cap thereafter. Returned byte values
+  remain non-nil for empty inputs. Their allocation placement and copy speed
+  are not claimed to match Go.
+- [Independent replay](verify-compiler-test-byte-capacity.sh) exercises
+  lengths 0/1/32/33, slice aliases and unmodified original strings; mismatched
+  or duplicate diagnostics, an escaping conversion, production leaks and
+  the lack of the opt-in fail closed. The compile-only facts are not needed
+  to run the generated Cargo output.
+
+### Capacity checks in newly admitted external workload graphs
+
+A projected external test fixture or an external fixed-count workload activates
+the normal capacity guard across its selected graph, including ordinary imported
+helpers. The specific escaped fixture initializer with a proved heap capacity
+and conversions whose consumers can only read logical bytes remain supported.
+[Native replay](verify-external-byte-capacity.sh) checks both refusal paths and
+a length-only control. Same-package benchmark replay is unchanged.

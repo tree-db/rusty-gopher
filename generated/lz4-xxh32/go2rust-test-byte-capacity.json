@@ -1,0 +1,46 @@
+{
+  "profile": "go1.26.3-linux-amd64-v1-heap",
+  "diagnostic_flag": "-gcflags=github.com/pierrec/lz4/v4/internal/xxh32=-d=variablemakethreshold=0 -m=1",
+  "go_capacity_source_sha256": {
+    "cmd/compile/internal/escape/escape.go": "024f78d137d468634fee98e8029e378f2567d2e1622d697ef06bf5e9daaccf20",
+    "cmd/compile/internal/walk/convert.go": "dff79da5df66cd29cb7352291d09a457b4a81e4575028fc4537a227f565156b5",
+    "runtime/string.go": "ba5aca9b7febcacdbe0e49c308768d79e09da1b2ddd4184e973d9f0c33b95c75"
+  },
+  "sites": [
+    {
+      "file": "internal/xxh32/xxh32zero_test.go",
+      "line": 51,
+      "column": 11,
+      "go_sha256": "99743052e57f261dafe34ae5c4678c7cba20fce90bcadeb70c5dd00e64b54b8d",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "internal/xxh32/xxh32zero_test.go",
+      "line": 66,
+      "column": 11,
+      "go_sha256": "99743052e57f261dafe34ae5c4678c7cba20fce90bcadeb70c5dd00e64b54b8d",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "internal/xxh32/xxh32zero_test.go",
+      "line": 80,
+      "column": 11,
+      "go_sha256": "99743052e57f261dafe34ae5c4678c7cba20fce90bcadeb70c5dd00e64b54b8d",
+      "cap_rule": "nonescaping-temp32-or-heap"
+    },
+    {
+      "file": "internal/xxh32/xxh32zero_test.go",
+      "line": 92,
+      "column": 11,
+      "go_sha256": "99743052e57f261dafe34ae5c4678c7cba20fce90bcadeb70c5dd00e64b54b8d",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "internal/xxh32/xxh32zero_test.go",
+      "line": 103,
+      "column": 20,
+      "go_sha256": "99743052e57f261dafe34ae5c4678c7cba20fce90bcadeb70c5dd00e64b54b8d",
+      "cap_rule": "zero-copy-classified-length"
+    }
+  ]
+}

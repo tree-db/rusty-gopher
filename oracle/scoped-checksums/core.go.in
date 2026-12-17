@@ -1,0 +1,51 @@
+package core
+
+import (
+	c "hash/crc32"
+	f "hash/fnv"
+)
+
+const zero = 0
+
+func Probe(data []byte, split int) (uint32, uint32, uint32, uint32, uint32, uint32, uint32, int, int, int, bool) {
+	t := c.MakeTable(zero)
+	primary := c.Checksum(data, t)
+	inline := c.Checksum(data, c.MakeTable(0))
+	h := f.New32()
+	second := f.New32()
+	start := h.Sum32()
+	n0, e0 := h.Write(nil)
+	n1, e1 := h.Write(data[:split])
+	n2, e2 := h.Write(data[split:])
+	partial := h.Sum32()
+	m, err2 := second.Write(data[split:])
+	secondary := second.Sum32()
+	h.Reset()
+	reset := h.Sum32()
+	n, e := h.Write(data)
+	once := h.Sum32()
+	return primary, inline, start, partial, reset, once, secondary, n0, n1 + n2, n, e0 == nil && e1 == nil && e2 == nil && e == nil && err2 == nil && m == n2
+}
+
+func CRCLiteralNil(data []byte) uint32 { return c.Checksum(data, nil) }
+func CRCTypedNil(data []byte) uint32   { return c.Checksum(data, (*c.Table)(nil)) }
+
+func mark(trace []byte, value byte) []byte {
+	trace[0] = value
+	return []byte{1}
+}
+func count(n int, err error) int { return n }
+func add(a, b int) int           { return a + b }
+
+func CRCStaged(d int, trace []byte) int {
+	payload := mark(trace, 7)
+	z := c.Checksum(payload, c.MakeTable(0))
+	x := 1 / d
+	return add(x, int(z))
+}
+func FNVStaged(d int, trace []byte) int {
+	h := f.New32()
+	n, _ := h.Write(mark(trace, 8))
+	x := 1 / d
+	return add(x, n)
+}

@@ -52,6 +52,7 @@ type Compiler struct {
 	usesLoopLabels                        bool
 	usesRuneTestValues                    bool
 	usesRuneTestDiagnostics               bool
+	usesUnsignedHexTestDiagnostics        bool
 
 	searchPrimitives     searchPrimitives
 	usesTypedPanic       bool
@@ -120,8 +121,11 @@ type Compiler struct {
 	usesMapRange         bool
 	readOnlyCallMemo     map[readOnlyCallKey]readOnlyEffect
 	usesPtr              bool
+	usesArrayPtr         bool
+	usesArrayRecvSlot    bool
 	usesBytesCompare     bool
 	usesChecksumIEEE     bool
+	scopedChecksum       scopedHash
 	usesBytesRepeat      bool
 	byteEdits            byteEdits
 	usesEndian           bool
@@ -137,16 +141,24 @@ type Compiler struct {
 	usesBytesReaderSeek                     bool
 	bufferWritePos                          token.Pos
 
-	benchmarkN       int64
-	benchmarkHandles map[*types.Func]*types.Var
-	testExamples     map[*types.Func]testExample
-	testRuneTables   map[*types.Var]bool
+	addressedArrayMethods map[*types.Func]bool
+	testByteCapFacts      map[*ast.CallExpr]testByteCapMode
+	parsedByteCapInputs   map[string][]byte
+	usesTestByteCapTmp    bool
+
+	benchmarkN             int64
+	benchmarkHandles       map[*types.Func]*types.Var
+	usesExternalBenchmarks bool
+	testExamples           map[*types.Func]testExample
+	testRuneTables         map[*types.Var]bool
 
 	exactFloatMath   map[string]bool
 	floatFixedFormat bool
 
 	usesIndexedStringAppend   bool
 	usesPrivateConstBytes     bool
+	projectedTestBytes        map[*types.Var]*projectedTestBytes
+	testFixtureReadArgs       map[*ast.CallExpr]map[int]bool
 	usesByteStringDiagnostics bool
 	usesStaticArraySizing     bool
 	usesBytePipelineSiblings  bool
@@ -191,7 +203,8 @@ func run() (exit int) {
 	var testFiles []string
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
-	bench := f.Int64("bench-replay", 0, "explicit fixed positive B.N for original same-package benchmark workload replays")
+	testByteCap := f.Bool("test-byte-capacity", false, "qualify direct original test byte conversions with exact pinned Go compiler facts")
+	bench := f.Int64("bench-replay", 0, "explicit fixed positive B.N for original benchmark workload replays")
 	stockStdlib := f.Bool("stock-stdlib", false, "translate an explicit package graph from the current Go toolchain")
 	var stockDependencies []string
 	f.Func("stdlib-dependency", "one original standard import path, repeat with --stock-stdlib", func(s string) error {
@@ -243,7 +256,13 @@ func run() (exit int) {
 	if !*stockStdlib && len(stockDependencies) != 0 {
 		fail("stdlib-graph", "--stdlib-dependency requires --stock-stdlib")
 	}
-	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies)
+	if *testByteCap && (*selector == "" || *tests != "include" || *stockStdlib || *appendProfile != heapMode) {
+		fail("test-byte-capacity", "requires an explicit module package, included tests, and the pinned heap profile")
+	}
+	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap)
+	if *testByteCap {
+		c.collectTestByteCapacity(*selector)
+	}
 	c.benchmarkN = *bench
 	if *tests == "unit" {
 		c.selectUnitFiles(*selector, testFiles)
@@ -255,6 +274,7 @@ func run() (exit int) {
 	c.checkSeededBufferWrites()
 	c.checkMutableIOFields()
 	c.checkDynamicByteCapacity()
+	c.checkProjectedTestBytes()
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		return 2
@@ -275,7 +295,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string) *Compiler {
+func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -306,6 +326,17 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		standard = newStockSelection(root, selector, stockDependencies)
 	}
 	c := &Compiler{root: root, workspaceOff: selector != "", fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	if pinTestByteInputs {
+		c.parsedByteCapInputs = map[string][]byte{}
+		for _, name := range []string{"go.mod", "go.sum"} {
+			path := filepath.Join(root, name)
+			raw, err := readTestByteCapInput(path)
+			if err != nil {
+				fail("test-byte-capacity", "could not pin "+name)
+			}
+			c.parsedByteCapInputs[path] = raw
+		}
+	}
 	// One explicit supported semantics: Go machine ints are 64-bit.
 	arch := exec.Command("go", "env", "GOARCH")
 	arch.Dir = root
@@ -385,6 +416,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				fail("package-selector", "not in source module: "+p.ImportPath)
 			}
 		}
+		if pinTestByteInputs && !inside && !p.Goroot {
+			fail("test-byte-capacity", "requires a self-contained local module package graph: "+p.ImportPath)
+		}
 		ordinary[p.ImportPath] = true
 		if p.Export != "" {
 			exports[p.ImportPath] = p.Export
@@ -405,7 +439,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			}
 			q := &Package{GoPackage: p}
 			for _, name := range append(append([]string{}, p.GoFiles...), p.TestGoFiles...) {
-				a, e := parser.ParseFile(c.fs, filepath.Join(p.Dir, name), nil, parser.ParseComments|parser.SkipObjectResolution)
+				a, e := c.parseGoFile(filepath.Join(p.Dir, name))
 				if e != nil {
 					fail("go-source", e.Error())
 				}
@@ -439,10 +473,24 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		standard.finish(c, primary)
 	}
 	if external != nil {
-		c.checkExternalTests(external)
+		c.checkExternalTests(external, externalBenchmarks)
 		c.markTestOnly(primary)
 	}
 	return c
+}
+func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
+	if c.parsedByteCapInputs == nil {
+		return parser.ParseFile(c.fs, path, nil, parser.ParseComments|parser.SkipObjectResolution)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if old, exists := c.parsedByteCapInputs[path]; exists && !bytes.Equal(old, raw) {
+		return nil, fmt.Errorf("pinned file changed between Go parses: %s", path)
+	}
+	c.parsedByteCapInputs[path] = raw
+	return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 }
 func (c *Compiler) Import(path string) (*types.Package, error) {
 	p := c.pkgs[path]
@@ -532,6 +580,7 @@ type Emitter struct {
 	arraySlots       map[*types.Var]bool
 	closures         map[*types.Var]*ast.FuncLit
 	formatReporters  map[*types.Var]formatReporter
+	scopedHashes     *scopedHashPlan
 	slots            map[*types.Var]bool
 	c                *Compiler
 	p                *Package
@@ -735,6 +784,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if kind := e.readerKind(t); kind != noReader {
 		e.markStreamIO(kind)
 		return "crate::go_io::" + string(kind)
+	}
+	if a := fixedArrayPointer(t); a != nil {
+		return e.arrayPointerType(a, n)
 	}
 	if el := e.ptrElem(t); el != nil {
 		e.c.usesPtr = true
@@ -951,6 +1003,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		return code
 	}
 	if g := e.globalVar(x); g != nil {
+		if e.c.projectedTestBytes[g] != nil {
+			return e.globalRead(g)
+		}
 		if globalTableType(g.Type()) {
 			e.reject(x, "global table must be used in a read-only operation")
 		}
@@ -984,7 +1039,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if goError(want) {
 				return "<" + e.errorType() + ">::default()"
 			}
-			if e.ptrElem(want) != nil {
+			if e.ptrElem(want) != nil || fixedArrayPointer(want) != nil {
 				return "<" + e.valueType(want, n) + ">::default()"
 			}
 			if m := e.mapType(want, n); m != nil {
@@ -1014,6 +1069,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if s := e.arrayFieldSelector(n.X); s != nil {
 			return e.arrayFieldIndex(s, n.Index, nil)
 		}
+		if fixedArrayPointer(info.TypeOf(n.X)) != nil {
+			return e.arrayPointerIndex(n, nil)
+		}
 		e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
 		if v := e.arraySlotVar(n.X); v != nil {
 			return e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ")"
@@ -1037,6 +1095,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if v := e.arraySlotVar(n.X); v != nil {
 			return e.arrayView(e.object(v, v.Name()), n)
+		}
+		if fixedArrayPointer(info.TypeOf(n.X)) != nil {
+			return e.arrayView(e.eval(n.X, nil), n)
 		}
 		if goStr(info.TypeOf(n.X)) {
 			return e.viewWithBounds(e.eval(n.X, nil), n, true)
@@ -1134,6 +1195,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "nonlocal selector or field/method")
 	case *ast.UnaryExpr:
+		if n.Op == token.AND {
+			if a := fixedArrayPointer(info.TypeOf(n)); a != nil {
+				return e.addressArrayField(n, a)
+			}
+		}
 		if n.Op == token.AND && e.ptrElem(info.TypeOf(n)) != nil {
 			if v := e.slotVar(n.X); v != nil {
 				return e.object(v, v.Name()) + ".clone()"
@@ -1216,7 +1282,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if e.readerKind(lt) != noReader || e.readerKind(rt) != noReader {
 			return e.readerCompare(n)
 		}
-		if e.ptrElem(lt) != nil || e.ptrElem(rt) != nil {
+		if e.ptrElem(lt) != nil || e.ptrElem(rt) != nil || fixedArrayPointer(lt) != nil || fixedArrayPointer(rt) != nil {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported pointer comparison")
 			}
@@ -1333,6 +1399,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if code := e.scopedChecksumCall(n); code != "" {
+			return code
+		}
 		if b, ok := e.ownedBufferCalls[n]; ok {
 			return e.emitOwnedBufferCall(n, b)
 		}
@@ -1500,6 +1569,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			if goBytes(dst) && goStr(src) {
 				e.c.usesSlice = true
+				if e.c.testByteCapFacts[n] == testByteStackTemp {
+					e.c.usesTestByteCapTmp = true
+					return "crate::go_slice::Slice::from_go_test_tmp32(&(" + e.eval(n.Args[0], nil) + "))"
+				}
 				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
 			}
 			if input := byteSnapshotInput(e.p, n); input != nil {
@@ -1890,6 +1963,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					if b.Name() == "len" && len(n.Args) == 1 && e.mapType(info.TypeOf(n.Args[0]), n) != nil {
 						return "(" + e.eval(n.Args[0], nil) + ").len()"
 					}
+					if len(n.Args) == 1 {
+						if a := fixedArrayPointer(info.TypeOf(n.Args[0])); a != nil {
+							// Non-constant len/cap evaluates the operand but
+							// does not dereference a pointer to an array.
+							return fmt.Sprintf("{let _ = %s; %di64}", e.eval(n.Args[0], nil), a.Len())
+						}
+					}
 					if len(n.Args) == 1 && e.arrayType(info.TypeOf(n.Args[0]), n) != nil {
 						// Constant forms were handled by go/types before dispatch. When
 						// nonconstant, evaluate the array expression once for side effects.
@@ -2165,6 +2245,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	if s, ok := s.(*ast.AssignStmt); ok {
+		if code := e.scopedHashDecl(s); code != "" {
+			return code
+		}
 		if seed, ok := e.c.ownedBufferSeeds[s]; ok {
 			return e.ownedBufferSeedDecl(seed)
 		}
@@ -2294,6 +2377,12 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 					return e.arrayFieldCompound(s, x.Index, n)
 				}
 				return e.arrayFieldIndex(s, x.Index, n.Rhs[0])
+			}
+			if fixedArrayPointer(e.p.Info.TypeOf(x.X)) != nil {
+				if n.Tok != token.ASSIGN {
+					e.reject(n, "array pointer indexed store requires ordinary assignment")
+				}
+				return e.arrayPointerIndex(x, n.Rhs[0])
 			}
 			if v := e.arraySlotVar(x.X); v != nil {
 				if n.Tok != token.ASSIGN {
@@ -2641,12 +2730,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testHandles = map[*types.Var]bool{sig.Params().At(0): true}
 	}
 	e.formatReporters = e.findFormatReporters(f)
+	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.typedRecover = e.planTypedRecover(f, sig)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)
 	var args []string
+	receiverSlot := ""
 	receiverType := ""
 	emittedName := name(f.Name.Name)
 	if e.genericName != "" {
@@ -2677,6 +2768,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		} else {
 			receiverType = e.receiverType(recv.Type(), f)
 			args = append(args, param+": Self")
+			if e.slots[recv] {
+				e.c.usesArrayRecvSlot = true
+				e.c.usesPtr = true
+				id := name(recv.Name())
+				receiverSlot = "let " + id + " = crate::go_ptr::Ptr::new(" + id + ");\n"
+			}
 		}
 	}
 	result := ""
@@ -2771,7 +2868,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if e.typedRecover != nil {
 		code = e.typedRecoverBody(code)
 	}
-	code = resultDecls.String() + code
+	code = receiverSlot + resultDecls.String() + code
 	if hasExample {
 		code = "crate::go_example::run(|| {\n" + code + "}, " + formatExampleBytes(ex.wanted) + ");\n"
 	} else if isHarness {
@@ -2799,13 +2896,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "hash/crc32", "math", "math/bits", "sort", "slices", "strings", "io", "cmp", "flag", "unicode", "path/filepath":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "hash/crc32", "hash/fnv", "math", "math/bits", "sort", "slices", "strings", "io", "cmp", "flag", "unicode", "path/filepath":
 		return true
 	}
 	return false
 }
 func (c *Compiler) emit() {
 	c.collectReturnedRuneBytes()
+	c.collectAddressedArrayReceivers()
 	c.collectByteBufferViews()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
@@ -2815,6 +2913,7 @@ func (c *Compiler) emit() {
 	c.collectBenchmarks()
 	c.collectTestExamples()
 	c.collectTestRuneRows()
+	c.collectProjectedTestBytes()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.recordRangeOnlyFormals()
@@ -3011,9 +3110,13 @@ func (c *Compiler) emit() {
 				c.bad(f.Pos(), "output-collision", "multiple Go files map to "+dst)
 			}
 			c.files[dst] = []byte(body.String())
-			raw, err := os.ReadFile(abs)
-			if err != nil {
-				fail("source", err.Error())
+			raw, captured := c.parsedByteCapInputs[abs]
+			if !captured {
+				var err error
+				raw, err = os.ReadFile(abs)
+				if err != nil {
+					fail("source", err.Error())
+				}
 			}
 			sum := sha256.Sum256(raw)
 			c.manifest = append(c.manifest, Entry{rel, dst, k, role, hex.EncodeToString(sum[:])})
@@ -3130,6 +3233,7 @@ func (c *Compiler) emit() {
 	}
 	c.emitVarintAndBits()
 	c.emitChecksumIEEE()
+	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
 	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText {
 		c.useSharedStringStorage()
@@ -3190,11 +3294,20 @@ func (c *Compiler) emit() {
 		if c.usesArrayFields {
 			ts += arrayFieldRuntime
 		}
+		if c.usesArrayPtr {
+			ts += arrayPointerRuntime
+		}
+		if c.usesTestByteCapTmp {
+			ts += testByteCapacityRuntime
+		}
 		if c.usesReadAll {
 			ts += readAllSliceRuntime
 		}
 		if c.usesByteBufferViews && c.usesByteBuffer {
 			ts += bufferViewSliceRuntime
+		}
+		if len(c.projectedTestBytes) != 0 {
+			ts += projectedTestBytesRuntime
 		}
 		c.files["src/go_slice.rs"] = []byte(ts)
 	}

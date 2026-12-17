@@ -1,0 +1,3 @@
+github.com/pierrec/lz4/v4 v4.1.22
+Commit fdaa7e2eae2400f761d8503ca047b46d2ab67507, tree db37a877d56318651f38faa96ec3658202a34b8f.
+Original internal/xxh32 entire directory, go.mod and project LICENSE, verified against Git blob hashes.

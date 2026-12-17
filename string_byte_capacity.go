@@ -16,6 +16,12 @@ func (c *Compiler) checkDynamicByteCapacity() {
 	switch {
 	case c.usesByteBufferViews:
 		feature = "bytes.Buffer.Bytes"
+	case c.usesArrayPtr:
+		feature = "an addressable array pointer"
+	case c.usesArrayRecvSlot:
+		feature = "an addressable copy of an array-bearing value receiver"
+	case c.scopedChecksum != 0:
+		feature = "scoped checksum adapters"
 	case c.byteEdits&byteTrimSuffix != 0:
 		feature = "bytes.TrimSuffix"
 	case c.byteEdits != 0:
@@ -58,6 +64,14 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "nested rune test values"
 	case c.usesRuneTestDiagnostics:
 		feature = "rune test diagnostics"
+	case c.usesUnsignedHexTestDiagnostics:
+		feature = "unsigned hex test diagnostics"
+	case len(c.projectedTestBytes) != 0:
+		feature = "an escaped projected test byte fixture"
+	case c.usesExternalBenchmarks:
+		feature = "an external benchmark workload"
+	case len(c.testByteCapFacts) != 0:
+		feature = "checked native test byte conversions"
 	case c.stringScans&stringUnicodeIsSpace != 0:
 		feature = "unicode.IsSpace"
 	default:
@@ -73,7 +87,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 					return true
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
-					dynamicStringBytes(p.Info, call) && c.returnedRuneBytes[call] == nil && !c.byteCapacityHidden(p, call, parents) {
+					dynamicStringBytes(p.Info, call) && c.returnedRuneBytes[call] == nil && c.testByteCapFacts[call] == "" && !c.exactProjectedTestByteConversion(call) && !c.byteCapacityHidden(p, call, parents) {
 					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
 				parents = append(parents, n)

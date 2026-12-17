@@ -1,0 +1,50 @@
+{
+  "schema": "go2rust-benchmark-replay/v1",
+  "iterations": 7,
+  "scope": "fixed-count workload only; no timing, allocation metrics, warm-up, calibration or subsampling",
+  "run": "cargo test --offline --locked --lib -- --ignored",
+  "roots": [
+    {
+      "go": "internal/xxh32/xxh32zero_test.go",
+      "package": "github.com/pierrec/lz4/v4/internal/xxh32_test [github.com/pierrec/lz4/v4/internal/xxh32.test]",
+      "name": "Benchmark_XXH32",
+      "rust_test": "p_2aa8425a48aec84a::f_be758905372f199b::g_Benchmark_XXH32",
+      "reset_timer_markers": 0
+    },
+    {
+      "go": "internal/xxh32/xxh32zero_test.go",
+      "package": "github.com/pierrec/lz4/v4/internal/xxh32_test [github.com/pierrec/lz4/v4/internal/xxh32.test]",
+      "name": "Benchmark_XXH32_Checksum",
+      "rust_test": "p_2aa8425a48aec84a::f_be758905372f199b::g_Benchmark_XXH32_Checksum",
+      "reset_timer_markers": 0
+    },
+    {
+      "go": "internal/xxh32/xxh32zero_test.go",
+      "package": "github.com/pierrec/lz4/v4/internal/xxh32_test [github.com/pierrec/lz4/v4/internal/xxh32.test]",
+      "name": "Benchmark_XXH32Unaligned",
+      "rust_test": "p_2aa8425a48aec84a::f_be758905372f199b::g_Benchmark_XXH32Unaligned",
+      "reset_timer_markers": 0
+    },
+    {
+      "go": "internal/xxh32/xxh32zero_test.go",
+      "package": "github.com/pierrec/lz4/v4/internal/xxh32_test [github.com/pierrec/lz4/v4/internal/xxh32.test]",
+      "name": "Benchmark_XXH32_ChecksumUnaligned",
+      "rust_test": "p_2aa8425a48aec84a::f_be758905372f199b::g_Benchmark_XXH32_ChecksumUnaligned",
+      "reset_timer_markers": 0
+    },
+    {
+      "go": "internal/xxh32/xxh32zero_test.go",
+      "package": "github.com/pierrec/lz4/v4/internal/xxh32_test [github.com/pierrec/lz4/v4/internal/xxh32.test]",
+      "name": "Benchmark_CRC32",
+      "rust_test": "p_2aa8425a48aec84a::f_be758905372f199b::g_Benchmark_CRC32",
+      "reset_timer_markers": 0
+    },
+    {
+      "go": "internal/xxh32/xxh32zero_test.go",
+      "package": "github.com/pierrec/lz4/v4/internal/xxh32_test [github.com/pierrec/lz4/v4/internal/xxh32.test]",
+      "name": "Benchmark_Fnv32",
+      "rust_test": "p_2aa8425a48aec84a::f_be758905372f199b::g_Benchmark_Fnv32",
+      "reset_timer_markers": 0
+    }
+  ]
+}

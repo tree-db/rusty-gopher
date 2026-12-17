@@ -129,6 +129,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 	if code, ok := e.staticIntTableDecl(s, v); ok {
 		return code, name(v.Name()), true
 	}
+	if projected := e.c.projectedTestBytes[v]; projected != nil {
+		return e.projectedTestBytesDecl(v, projected), name(v.Name()), true
+	}
 	if e.constantPrivateBytes(v, s) {
 		e.c.usesPrivateConstBytes = true
 		n := name(id.Name)

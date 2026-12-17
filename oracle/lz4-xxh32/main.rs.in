@@ -1,0 +1,129 @@
+use go2rust_output::MODULE_SLOT as a;
+use go2rust_output::{go_ptr::Ptr, go_slice::Slice};
+use std::alloc::{GlobalAlloc,Layout,System};
+use std::sync::atomic::{AtomicUsize,Ordering};
+
+struct Counting;
+static COUNT: AtomicUsize = AtomicUsize::new(0);
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout)->*mut u8 {
+        COUNT.fetch_add(1,Ordering::Relaxed);
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout)->*mut u8 {
+        COUNT.fetch_add(1,Ordering::Relaxed);
+        unsafe {System.alloc_zeroed(l)}
+    }
+    unsafe fn realloc(&self, p:*mut u8,l:Layout,s:usize)->*mut u8 {
+        COUNT.fetch_add(1,Ordering::Relaxed);
+        unsafe {System.realloc(p,l,s)}
+    }
+    unsafe fn dealloc(&self,p:*mut u8,l:Layout) {unsafe {System.dealloc(p,l)}}
+}
+#[global_allocator]
+static ALLOCATOR: Counting=Counting;
+
+fn payload(n:usize, mut seed:u64)->Vec<u8> {
+    seed^=0xa1b2c3d4e5f60708;
+    (0..n).map(|_|{
+        seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed>>39) as u8
+    }).collect()
+}
+fn hex(s:Slice<u8>)->String{
+    use std::fmt::Write;
+    let mut out=String::new();
+    for v in s.to_vec(){write!(out,"{v:02x}").unwrap();}
+    out
+}
+
+// Independently structure the reference around 16-byte chunks, four
+// little-endian words and a final-byte iterator, not the emitted code.
+fn reference(src:&[u8])->u32 {
+    const P: [u32;5]=[2654435761,2246822519,3266489917,668265263,374761393];
+    let (p1,p2,p3,p4,p5)=(P[0],P[1],P[2],P[3],P[4]);
+    let mut groups=src.chunks_exact(16);
+    let mut base=if src.len()<16 {
+        p5
+    } else {
+        let mut state=[p1.wrapping_add(p2),p2,0,0u32.wrapping_sub(p1)];
+        for block in &mut groups {
+            for (s,word) in state.iter_mut().zip(block.chunks_exact(4)){
+                let x=u32::from_le_bytes(word.try_into().unwrap());
+                *s=s.wrapping_add(x.wrapping_mul(p2)).rotate_left(13).wrapping_mul(p1);
+            }
+        }
+        state.into_iter().zip([1,7,12,18]).fold(0u32,|acc,(s,r)|acc.wrapping_add(s.rotate_left(r)))
+    }.wrapping_add(src.len() as u32);
+    let mut tail=groups.remainder().chunks_exact(4);
+    for w in &mut tail {
+        base=base.wrapping_add(u32::from_le_bytes(w.try_into().unwrap()).wrapping_mul(p3)).rotate_left(17).wrapping_mul(p4);
+    }
+    for &b in tail.remainder(){
+        base=base.wrapping_add(u32::from(b).wrapping_mul(p5)).rotate_left(11).wrapping_mul(p1);
+    }
+    base=(base^(base>>15)).wrapping_mul(p2);
+    base=(base^(base>>13)).wrapping_mul(p3);
+    base^(base>>16)
+}
+fn count(name:&str,mut f:impl FnMut()){
+    f();
+    let begin=COUNT.load(Ordering::Relaxed);
+    for _ in 0..500{f();}
+    let end=COUNT.load(Ordering::Relaxed);
+    println!("alloc {name} {:.2}",(end-begin) as f64/500.0);
+}
+fn allocations(){
+    let input=Slice::literal(payload(4096,4));
+    let h=Ptr::new(a::g_XXHZero::default());
+    a::g_XXHZero::g_Write(h.clone(),input.clone());
+    a::g_XXHZero::g_Reset(h.clone());
+    count("oneshot_4KiB",||{std::hint::black_box(a::g_ChecksumZero(input.clone()));});
+    count("write_and_reset_4KiB",||{a::g_XXHZero::g_Write(h.clone(),input.clone());a::g_XXHZero::g_Reset(h.clone());});
+    count("write_sum32_reset_4KiB",||{a::g_XXHZero::g_Write(h.clone(),input.clone());std::hint::black_box(a::g_XXHZero::g_Sum32(h.clone()));a::g_XXHZero::g_Reset(h.clone());});
+}
+
+fn main() {
+    if std::env::args().nth(1).as_deref()==Some("--allocations") {allocations();return;}
+    for length in (0..35).chain([63,64,65,127,128,129,255,256,257,1023,1024,1025,4095,4096,4097,65521,65536]) {
+        for off in 0..4 {
+            let raw=payload(length+off,off as u64);
+            let expected=reference(&raw[off..]);
+            let input=Slice::literal(raw).view(Some(off),None,None);
+            let one=a::g_ChecksumZero(input.clone());
+            assert_eq!(one,expected,"independent one-shot checksum");
+            for step in [1,2,3,7,15,16,17,23,64,257,8192]{
+                if length>4097&&step<7 {continue;}
+                let h=Ptr::new(a::g_XXHZero::default());
+                let mut trace=0xcbf29ce484222325u64;
+                let(n0,e0)=a::g_XXHZero::g_Write(h.clone(),Slice::default());
+                assert_eq!(n0,0);
+                assert!(e0.is_none());
+                for j in (0..length).step_by(step){
+                    let end=(j+step).min(length);
+                    let(n,e)=a::g_XXHZero::g_Write(h.clone(),input.view(Some(j),Some(end),None));
+                    assert!(e.is_none());
+                    trace=(trace^((n as u64)|(u64::from(a::g_XXHZero::g_Sum32(h.clone()))<<32))).wrapping_mul(1099511628211);
+                }
+                let before=a::g_XXHZero::g_Sum32(h.clone());
+                assert_eq!(before,expected,"independent streamed checksum");
+                let prefix=Slice::make(3,Some(20));
+                prefix.set(1,128);
+                prefix.set(2,255);
+                let sum=a::g_XXHZero::g_Sum(h.with(|v|v.clone()),prefix.clone());
+                let backing=prefix.view(None,Some(7),None);
+                let after=a::g_XXHZero::g_Sum32(h.clone());
+                a::g_XXHZero::g_Reset(h.clone());
+                let empty=a::g_XXHZero::g_Sum32(h);
+                let len=sum.len();
+                let cap=sum.cap();
+                println!("case {length} {off} {step} {before:08x} {trace:016x} {} {} {len} {cap} {after:08x} {empty:08x}",hex(sum),hex(backing));
+            }
+        }
+    }
+    let input=Slice::literal(payload(17,22));
+    let h=Ptr::new(a::g_XXHZero::default());
+    let(first,e1)=a::g_XXHZero::g_Write(h.clone(),input.view(None,Some(1),None));
+    let(second,e2)=a::g_XXHZero::g_Write(h.clone(),input.view(Some(1),None,None));
+    println!("partial_count {first} {second} {} {} {:08x}",e1.is_none(),e2.is_none(),a::g_XXHZero::g_Sum32(h));
+}

@@ -1,0 +1,40 @@
+use go2rust_output::MODULE_SLOT as a;
+use go2rust_output::go_slice::Slice;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    for k in 0..129u32 {
+        let (t,u)=(k*37,!k);
+        let (p,q,r,s,m,n)=a::g_AliasAndReplace(t,u);
+        println!("aliases {p} {q} {r} {s} {m} {n}");
+        let (p,q,r)=a::g_ReceiverCopy(t,u);
+        println!("copy {p} {q} {r}");
+        let live=a::g_Fresh(t);
+        a::g_Write(live.clone(),1,u);
+        let view=a::g_Window(live.clone());
+        a::g_Write(live.clone(),0,u);
+        println!("alive {} {} {} {} {}",view.get(0),view.get(1),view.len(),view.cap(),a::g_IsNil(live));
+    }
+    let trace=Slice::literal(vec![0i64]);
+    let non=a::g_Fresh(11);
+    let nil_p=a::g_Empty();
+    println!("nil {} {} {} {}",a::g_IsNil(nil_p.clone()),a::g_IsNil(non.clone()),a::g_PlainPointerParameter(nil_p.clone()),a::g_PlainPointerParameter(non.clone()));
+    for i in 0..6 {
+        trace.set(0,0);
+        let did=catch_unwind(AssertUnwindSafe(||match i {
+            0=>{a::g_Index(nil_p.clone(),trace.clone(),2);},
+            1=>{a::g_Slice(nil_p.clone(),trace.clone(),1,3);},
+            2=>{a::g_Store(nil_p.clone(),trace.clone(),2);},
+            3=>{a::g_Index(non.clone(),trace.clone(),-1);},
+            4=>{a::g_Slice(non.clone(),trace.clone(),3,2);},
+            _=>{a::g_Store(non.clone(),trace.clone(),4);},
+        })).is_err();
+        println!("trap {i} {did} {}",trace.get(0));
+    }
+    trace.set(0,0);
+    let (l,c)=a::g_NonDerefSizes(trace.clone());
+    println!("len {l} {c} {}",trace.get(0));
+    let(word,size,capacity)=a::g_ContentControl(go2rust_output::go_string::Str::new(b"abc\x00\xff"),77);
+    println!("contents {word} {size} {capacity}");
+}

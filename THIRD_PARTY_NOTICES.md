@@ -39,3 +39,8 @@ license for the rest of the compiler.
 `upstream/go-http-ascii/` contains the unchanged Go 1.26.3
 `net/http/internal/ascii` source and tests. See its local `LICENSE`,
 `PATENTS`, and `PROVENANCE.md`.
+
+- `upstream/go-lz4-xxh32`: unchanged original LZ4 v4.1.22 checksum
+  package and tests at
+  [fdaa7e2eae2400f761d8503ca047b46d2ab67507](https://github.com/pierrec/lz4/tree/fdaa7e2eae2400f761d8503ca047b46d2ab67507/internal/xxh32),
+  distributed under the included [LZ4 BSD license](upstream/go-lz4-xxh32/LICENSE).

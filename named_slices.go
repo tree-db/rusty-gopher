@@ -372,7 +372,16 @@ func (e Emitter) parallelSliceStores(n *ast.AssignStmt) string {
 			e.reject(ix, "parallel slice stores require one local slice base")
 		}
 		v, ok := info.ObjectOf(id).(*types.Var)
-		if !ok || e.globalVar(id) != nil || e.sliceType(v.Type(), ix) == nil {
+		if !ok || e.globalVar(id) != nil {
+			e.reject(ix, "parallel slice stores require one local slice base")
+		}
+		if fixedArrayPointer(v.Type()) != nil {
+			// No index call can change which pointer value a later
+			// destination names. Preserve all RHS/commit sequencing.
+			if info.Types[ix.Index].Value == nil {
+				e.reject(ix, "parallel array pointer stores require constant indices")
+			}
+		} else if e.sliceType(v.Type(), ix) == nil {
 			e.reject(ix, "parallel slice stores require one local slice base")
 		}
 		if i == 0 {

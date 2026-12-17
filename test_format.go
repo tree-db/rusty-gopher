@@ -78,8 +78,14 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 				fmt.Fprintf(&b, "{ use std::io::Write as _; let r:i32=%s; if r<0 { _g_error_line.push(b'-'); } write!(&mut _g_error_line, \"{:x}\", r.unsigned_abs()).unwrap(); } ", y)
 				continue
 			}
+			if ty, builtin := types.Unalias(typ).(*types.Basic); builtin && ty.Kind() != types.Uintptr && ty.Info()&types.IsUnsigned != 0 {
+				e.basic(typ, x)
+				e.c.usesUnsignedHexTestDiagnostics = true
+				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:x}\", %s).unwrap(); } ", y)
+				continue
+			}
 			if !goBytes(typ) {
-				e.reject(x, "test %x requires exact []byte, []rune or rune")
+				e.reject(x, "test %x requires an exact byte slice, rune slice, rune or builtin unsigned integer")
 			}
 			e.c.usesByteStringDiagnostics = true
 			fmt.Fprintf(&b, "%s.with_values(|bytes| { let hex = b\"0123456789abcdef\"; for &v in bytes { _g_error_line.push(hex[(v >> 4) as usize]); _g_error_line.push(hex[(v & 15) as usize]); } }); ", y)
