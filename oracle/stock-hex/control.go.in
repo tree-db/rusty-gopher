@@ -1,0 +1,80 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type box struct {
+	table [32]byte
+	next  int
+}
+
+func printable(b byte) byte {
+	if b < 32 || b > 126 {
+		return '.'
+	}
+	return b
+}
+
+// Same proof as a source-level dumper, without using stock package names.
+func render(d []byte) int {
+	p := &box{}
+	for i := range d {
+		d[i] = d[i] + 1 // The proof concerns the header, not stale backing values.
+		p.table[p.next] = printable(d[i])
+		p.next++
+	}
+	return int(p.table[0]) + 10*int(p.table[1]) + 100*int(p.table[2])
+}
+
+func readOnly(d []byte) int {
+	n := len(d)
+	for i := range d {
+		n += int((d)[i])
+	}
+	return n
+}
+
+func fromString(s string) int { return readOnly([]byte(s)) }
+
+type code byte
+type unrelated byte
+
+func (b code) Error() string      { return fmt.Sprintf("slot %% %#U", int(b)) }
+func (b unrelated) Error() string { return fmt.Sprintf("slot %% %#U", int(b)) }
+
+func noteOrdered(n int) int        { fmt.Println("ordered divisor", n); return n }
+func markOrdered() code            { fmt.Println("ordered mark"); return 65 }
+func reportOrdered(n int, e error) { fmt.Println("ordered tag", n, e.Error()[7:]) }
+
+// The first division is already required before its own earlier call, so
+// a later call that yields a boxed byte must not cause a false refusal.
+func ordered(k int) { reportOrdered(noteOrdered(8/k), markOrdered()) }
+
+func main() {
+	appended := []byte{64, 10, 254}
+	total := render(appended)
+	fmt.Println("range", total, appended[0], appended[1], appended[2])
+	fmt.Println("direct byte use", fromString("A\x00\xff"), fromString(""))
+	var b strings.Builder
+	p := &b
+	p.Grow(0)
+	p.Grow(17)
+	n1, e1 := b.Write([]byte("AB\x00"))
+	first := p.String()
+	n2, e2 := p.Write([]byte("\xff"))
+	p.Grow(88)
+	last := b.String()
+	fmt.Println("builder", n1, e1 == nil, n2, e2 == nil, first, last)
+	var tag error = code(39)
+	var other error = unrelated(39)
+	var same error = code(39)
+	v, hit := tag.(code)
+	w, miss := tag.(unrelated)
+	fmt.Println("tag", v.Error(), hit, byte(w), miss, tag == other, tag == same)
+	fmt.Println(fmt.Sprintf("i8=%#U i16=%#U i32=%#U i64=%#U i=%#U", int8(-128), int16(-32768), int32(-2147483648), int64(-9223372036854775808), int(-1)))
+	fmt.Println(fmt.Sprintf("u8=%#U u16=%#U u32=%#U u64=%#U u=%#U", uint8(255), uint16(233), uint32(0x1F578), uint64(18446744073709551615), uint(65)))
+	fmt.Println(fmt.Sprintf("digits %#U %#U %#U %#U %#U %#U %#U %#U %%", 0, 9, 39, 92, 0xD800, 0x2028, 0xE000, 0x110000))
+	ordered(2)
+}

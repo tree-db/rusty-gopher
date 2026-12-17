@@ -189,6 +189,8 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		kind := e.readerKind(m.Recv())
 		if kind == noReader && e.localByteBuffer(sel.X) != nil {
 			kind = byteBuffer
+		} else if kind == noReader && e.localStringBuilder(sel.X) != nil {
+			kind = stringBuilder
 		}
 		if kind == noReader {
 			return "", false
@@ -335,6 +337,9 @@ func (e Emitter) emitStreamMethodCall(call *ast.CallExpr, receiver ast.Expr, sig
 		args = e.readerCallArgs(call, sig)
 	}
 	if local := e.localByteBuffer(receiver); local != nil {
+		return e.object(local, local.Name()) + "." + method + "(" + args + ")"
+	}
+	if local := e.localStringBuilder(receiver); local != nil {
 		return e.object(local, local.Name()) + "." + method + "(" + args + ")"
 	}
 	return "(" + e.eval(receiver, nil) + ")." + method + "(" + args + ")"

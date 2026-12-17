@@ -1,0 +1,176 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
+var injected = errors.New("injected short write")
+
+func errorRow(e error) string {
+	switch e {
+	case nil:
+		return "-"
+	case hex.ErrLength:
+		return "length"
+	case io.EOF:
+		return "eof"
+	case io.ErrUnexpectedEOF:
+		return "short-eof"
+	case injected:
+		return "injected"
+	}
+	if b, ok := e.(hex.InvalidByteError); ok {
+		t := reflect.TypeOf(b)
+		return fmt.Sprintf("byte:%s.%s:%T:%02x:%x", t.PkgPath(), t.Name(), b, byte(b), e.Error())
+	}
+	return fmt.Sprintf("error:%T:%x", e, e.Error())
+}
+
+func numbers(s string) int {
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		panic(err)
+	}
+	return int(v)
+}
+
+func input(s string) []byte {
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func stableBacking(n int, grow bool) ([]byte, []byte) {
+	c := n + 2
+	if grow {
+		c = 2
+	}
+	all := bytes.Repeat([]byte{'~'}, c)
+	copy(all, "XY")
+	return all, all[:2]
+}
+
+func buffer(out io.Writer, data, enc []byte, grow bool) {
+	dst := bytes.Repeat([]byte{'~'}, hex.EncodedLen(len(data))+3)
+	n := hex.Encode(dst, data)
+	ae, a := stableBacking(2*len(data), grow)
+	a = hex.AppendEncode(a, data)
+	de := bytes.Repeat([]byte{'~'}, hex.DecodedLen(len(enc))+3)
+	dn, err := hex.Decode(de, enc)
+	ad, d := stableBacking(hex.DecodedLen(len(enc)), grow)
+	d, derr := hex.AppendDecode(d, enc)
+	s, serr := hex.DecodeString(string(enc))
+	alias := append([]byte{}, enc...)
+	t, aerr := hex.Decode(alias[:hex.DecodedLen(len(alias))], alias)
+	fmt.Fprintf(out, "B|%d|%x|%x|%d|%x|%x|%d|%x|%s|%d|%x|%x|%s|%t|%x|%s|%d|%x|%s|%x\n",
+		n, dst, hex.EncodeToString(data), cap(a), a, ae, dn, de, errorRow(err), cap(d), d, ad, errorRow(derr),
+		s == nil, s, errorRow(serr), t, alias, errorRow(aerr), hex.Dump(data))
+}
+
+type sink struct {
+	buf  bytes.Buffer
+	seen int
+	fail int
+}
+
+func (w *sink) Write(p []byte) (int, error) {
+	w.seen++
+	if w.seen == w.fail {
+		n, _ := w.buf.Write(p[:min(len(p), 3)])
+		return n, injected
+	}
+	return w.buf.Write(p)
+}
+
+type source struct {
+	b        []byte
+	stride   int
+	finalEOF bool
+}
+
+func (r *source) Read(out []byte) (int, error) {
+	if len(r.b) == 0 {
+		return 0, io.EOF
+	}
+	n := min(len(out), len(r.b), r.stride)
+	copy(out, r.b[:n])
+	r.b = r.b[n:]
+	if r.finalEOF && len(r.b) == 0 {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func stream(out io.Writer, raw, enc []byte, stride, failure int, finalEOF bool) {
+	w := &sink{fail: failure}
+	c := hex.NewEncoder(w)
+	n, err := c.Write(raw)
+	n2, e2 := c.Write([]byte{0xB7})
+	dw := &sink{fail: failure}
+	d := hex.Dumper(dw)
+	mid := len(raw) / 3
+	d1, de1 := d.Write(raw[:mid])
+	d2, de2 := d.Write(raw[mid:])
+	close1, close2 := d.Close(), d.Close()
+	d3, de3 := d.Write([]byte{0xB7})
+	r := hex.NewDecoder(&source{enc, stride, finalEOF})
+	var trace []string
+	hit := false
+	for i := 0; i <= 2*len(enc)+16; i++ {
+		dst := bytes.Repeat([]byte{'~'}, 1+stride%17)
+		n, e := r.Read(dst)
+		trace = append(trace, fmt.Sprintf("%d:%x:%s", n, dst, errorRow(e)))
+		if hit {
+			break
+		}
+		hit = e != nil
+	}
+	if !hit {
+		panic("stream did not reach a terminal error")
+	}
+	fmt.Fprintf(out, "S|%d|%s|%d|%s|%d|%x|%d|%s|%d|%s|%s|%s|%d|%s|%d|%x|%s\n", n, errorRow(err), n2, errorRow(e2),
+		w.seen, w.buf.Bytes(), d1, errorRow(de1), d2, errorRow(de2), errorRow(close1), errorRow(close2), d3, errorRow(de3),
+		dw.seen, dw.buf.Bytes(), strings.Join(trace, ","))
+}
+
+func main() {
+	in := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for in.Scan() {
+		f := strings.Split(in.Text(), "|")
+		switch f[0] {
+		case "N":
+			n := numbers(f[1])
+			fmt.Fprintf(out, "N|%d|%d\n", hex.EncodedLen(n), hex.DecodedLen(n))
+		case "E":
+			x := hex.InvalidByteError(numbers(f[1]))
+			tag := "-"
+			if !strings.ContainsRune("0123456789abcdefABCDEF", rune(x)) {
+				_, observed := hex.DecodeString(string([]byte{byte(x)}))
+				tag = errorRow(observed)
+			}
+			fmt.Fprintf(out, "E|%d|%x|%s\n", byte(x), x.Error(), tag)
+		case "B":
+			buffer(out, input(f[1]), input(f[2]), f[3] == "1")
+		case "S":
+			stream(out, input(f[1]), input(f[2]), numbers(f[3]), numbers(f[4]), f[5] == "1")
+		default:
+			panic("unknown row")
+		}
+	}
+	if in.Err() != nil {
+		panic(in.Err())
+	}
+}

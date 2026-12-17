@@ -45,7 +45,7 @@ See FEATURE-HISTORY.md for earlier versions.
 
 - The Go 1.26.3 coverage slicewriter's two original files are pinned and archived unchanged. Both are translated to Rust; the native Rust executable runs the original translated test.
 - Direct, nonescaping local test helpers may forward a tracked `*testing.T`. `Helper` has no stack-reporting effect on Rust; supported `Fatalf` records its message and aborts that test. This does not supply Go's runtime `testing` package or parallel test execution. The synchronous `Run` subset is described below.
-- Constant-format `fmt.Errorf` supports `%d`, `%s`, `%q`, `%t`, `%%`, bounded literal-precision binary64 `%f`, and `%v` on admitted error values. It creates a fresh error; wraps and format directives outside that subset reject.
+- Constant-format `fmt.Errorf` supports `%d`, `%s`, `%q`, `%t`, `%%`, bare `%#U` for exact builtin integers other than `uintptr`, bounded literal-precision binary64 `%f`, and `%v` on admitted error values. It creates a fresh error; wraps and format directives outside that subset reject.
 - Slice allocation with dynamic length/capacity evaluates both operands before applying checks. Host memory exhaustion and panic text are outside parity.
 
 ### Go buffered editor replay
@@ -135,13 +135,17 @@ See FEATURE-HISTORY.md for earlier versions.
 - Both sides of this bridge pass slice headers, not copied byte buffers. The [standalone streaming checks](verify-writer-io.sh) compare partial counts, error identity, call order, overlapping buffers, aliased stream state, close and nil behavior in native Go and Rust. General interface boxes, unrelated standard-library writers, method values, non-nil comparison, and unverified promoted methods remain unsupported.
 
 The exact in-memory adapters cover `new(bytes.Buffer)`, `&strings.Builder{}`, their supported Read/Write/String methods, and `strings.NewReader` Read/ReadAt. Each copied pointer retains the same state. Writes use a borrowed byte span with no temporary allocation; builder string results share immutable storage until the next write requires a copy. `Bytes`, capacity observation, mutable exposed spans and by-value Buffer/Builder remain unsupported. See [memory-stream replay](verify-stdlib-streams.sh).
+An addressable local `var b strings.Builder` can use `Write`, `String` and
+`Grow`, including through direct pointer aliases. `Grow` reserves native space
+but does not expose or reproduce Go's allocator capacity. [Stock hex replay](STOCK-HEX-REPLAY.md)
+qualifies this with the original stateful streams and independent negative controls.
 
 `io.ReadAll` requires the pinned Go 1.26.3 heap profile and the stock `io/io.go` source hash. It keeps the exact destination-window and capacity growth schedule, the original partial bytes, and Go's EOF-identity rule. A single finished chunk is returned directly; multi-chunk results perform one assembly copy into the final allocation. `strings.Repeat` preserves raw bytes and overflow checks. The [ReadAll replay](verify-readall.sh) compares 60 full read traces, not only final output.
 
 ### Named scalar error payloads
 
 - When an admitted local named `int64` value error is present, one generated module preserves its exact type and integer payload inline. Error equality compares that tag and payload; ordinary errors and EOF sentinels still compare by allocation identity. Boxing does not render a message or allocate a textual stand-in.
-- A certified direct `Error() string` method may return safe constant and receiver-decimal text; arbitrary error methods, typed-nil error pointers, and general interface type assertions remain outside this subset. The Rust API can inspect exact payloads and obtain text separately.
+- A closed local named byte error may use a single direct `fmt.Sprintf` with literal text and `%#U` on a builtin integer conversion of its own receiver. The type plus exact byte payload stays inline. A certified direct named `int64` error method may return safe constant and receiver-decimal text; arbitrary error methods, typed-nil error pointers, and general interface type assertions remain outside this subset. The Rust API can inspect exact payloads and obtain text separately.
 - An `error` expression can use one of these exact tagged types in an assertion or a single-type switch case, with `nil` and `default` cases preserved. Comma-ok failures produce the zero integer value. [Replay](verify-tagged-errors.sh) checks tag-sensitive equality, error propagation with nonzero counts, same-text EOF distinction, per-case bindings, and unsupported controls.
 
 ### Typed string panic and recovery

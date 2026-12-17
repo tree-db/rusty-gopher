@@ -116,6 +116,9 @@ func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
 			return false, b.Name() != "len" && b.Name() != "cap"
 		}
 	}
+	if e.totalScalarInputs(c) && e.readOnlyCallEffect(c) == provedTotalScalar {
+		return false, false
+	}
 	return true, true
 }
 

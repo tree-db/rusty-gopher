@@ -57,6 +57,7 @@ type Compiler struct {
 	usesRuneTestValues                    bool
 	usesRuneTestDiagnostics               bool
 	usesUnsignedHexTestDiagnostics        bool
+	usesSharpUnicode                      bool
 
 	searchPrimitives     searchPrimitives
 	usesTypedPanic       bool
@@ -73,6 +74,11 @@ type Compiler struct {
 	usesScalarPointers        bool
 	usesScalarPointerIdentity bool
 	scalarPointerOrder        bool
+
+	usesStringBuilderGrow    bool
+	localStringBuilders      map[*types.Var]bool
+	stringBuilderOrder       bool
+	usesRangeSafeScalarCalls bool
 
 	root                 string
 	workspaceOff         bool
@@ -93,6 +99,8 @@ type Compiler struct {
 	manifest             []Entry
 	taggedErrors         map[*types.Named]*taggedErrorPlan
 	taggedErrorPlans     []*taggedErrorPlan
+	taggedByteErrorOrder bool
+	indexedByteReads     map[*ast.CallExpr]bool
 	usesReadAll          bool
 	usesStringRepeat     bool
 	usesUnicodeLower     bool
@@ -661,6 +669,8 @@ type Emitter struct {
 	genericActual    map[*types.TypeParam]types.Type
 	genericName      string
 	abiPlan          *abiSizePlan
+
+	safeByteRangeReads map[*ast.IndexExpr]bool
 }
 
 func (e Emitter) production() bool {
@@ -1056,6 +1066,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	info := e.p.Info
 	if e.byteBufferValue(info.TypeOf(x)) {
 		e.reject(x, "bytes.Buffer cannot be copied by value; use an addressable zero local or supported pointer")
+	}
+	if e.stringBuilderValue(info.TypeOf(x)) {
+		e.reject(x, "strings.Builder cannot be copied by value; use an addressable zero local or supported pointer")
 	}
 	if mixedRecordTypes(info.TypeOf(x), want) {
 		e.reject(x, "mixed named and anonymous record types are not lowered")
@@ -2671,6 +2684,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				b.WriteString(code)
 				continue
 			}
+			if code, ok := e.declareLocalStringBuilders(v); ok {
+				b.WriteString(code)
+				continue
+			}
 			typs := make([]types.Type, len(v.Names))
 			rust := make([]string, len(v.Names))
 			for i, id := range v.Names {
@@ -2927,6 +2944,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.typedRecover = e.planTypedRecover(f, sig)
 	}
 	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
+	e.safeByteRangeReads = e.planSafeByteRangeReads(f.Body, sig)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)
@@ -3113,7 +3131,9 @@ func (c *Compiler) emit() {
 	c.collectByteBufferViews()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
+	c.collectStringBuilderOrder()
 	c.collectTaggedErrors()
+	c.collectIndexedByteReads()
 	c.genericContext = types.NewContext()
 	c.collectTestHelpers()
 	c.collectBenchmarks()
@@ -3474,6 +3494,9 @@ func (c *Compiler) emit() {
 	c.emitExamples(&top)
 	c.emitExactSlices(&top)
 	c.emitStringCursors(&top)
+	if c.usesSharpUnicode {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], sharpUnicodeRuntime...)
+	}
 	c.emitTestFixtures(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
