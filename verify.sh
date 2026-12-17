@@ -187,7 +187,7 @@ for feature in pointer-method implicit-deref promoted-method captured-method met
  mkdir "$w/$feature"
  printf 'module example.org/deferred\n\ngo 1.23\n' > "$w/$feature/go.mod"
  case "$feature" in
-  pointer-method) printf 'package main\ntype N struct{X int}\nfunc(n *N)Inc(){n.X++}\nfunc main(){n:=N{};n.Inc()}\n' > "$w/$feature/main.go";;
+  pointer-method) printf 'package main\ntype N struct{X int}\nfunc(n *N)Field()*int{return &n.X}\nfunc main(){n:=N{};_=n.Field()}\n' > "$w/$feature/main.go";;
   implicit-deref) printf 'package main\ntype N struct{X int}\nfunc(n N)Get()int{return n.X}\nfunc main(){n:=N{};_=(&n).Get()}\n' > "$w/$feature/main.go";;
   promoted-method) printf 'package main\ntype N struct{X int}\nfunc(n N)Get()int{return n.X}\ntype W struct{N}\nfunc main(){_=W{}.Get()}\n' > "$w/$feature/main.go";;
   captured-method) printf 'package main\ntype N struct{X int}\nfunc(n N)Get()int{return n.X}\nfunc main(){n:=N{5};f:=n.Get;n.X=7;_=f()}\n' > "$w/$feature/main.go";;
