@@ -17,7 +17,7 @@ rust() {
 }
 cat >"$src" <<'GO'
 package cases
-import("fmt";"reflect";"testing")
+import("fmt";"reflect";"sort";"testing")
 func caseName(s string) string { fmt.Println("NAME",s);return s }
 func TestRows(t *testing.T){
  var nils []string
@@ -39,6 +39,7 @@ func TestRows(t *testing.T){
   if !ok {t.Fatal("child status")}
  }
  if visits!=3 || shared[1]!="changed" {t.Fatal("lost synchronous effect")}
+ if sort.Search(4,func(i int)bool{return i>=2})!=2 {t.Fatal("ordinary Search rejected")}
 }
 GO
 native >"$w/pass-go" 2>&1
@@ -117,12 +118,32 @@ if translate reject-order >"$w/order-reject" 2>&1;then exit 1;fi
 grep -q 'store the Run result separately' "$w/order-reject"
 test ! -e "$w/reject-order"
 
-for tc in parallel capture indirect named;do
+# A standalone return inside the Search predicate does not sequence the
+# outer addition. Stock Go loads x after the Run, while Rust would load it
+# before Search and wrongly pass the test. Nested Run-in-Run above still passes.
+cat >"$src" <<'GO'
+package cases
+import("sort";"testing")
+func TestNestedOrder(t *testing.T) {
+ x:=3
+ if x+sort.Search(1,func(i int)bool{
+  return t.Run("order",func(c *testing.T){x++})
+ })!=3{t.Fatal("SEARCH-ORDER")}
+}
+GO
+if native >"$w/search-order" 2>&1;then exit 1;fi
+grep -Fq 'SEARCH-ORDER' "$w/search-order"
+if translate reject-search-order >"$w/search-reject" 2>&1;then exit 1;fi
+grep -Fq 'testing.T.Run inside a non-Run callback is not lowered' "$w/search-reject"
+test ! -e "$w/reject-search-order"
+
+for tc in parallel capture indirect named wrapper;do
  case "$tc" in
  parallel) code='t.Run("par",func(c *testing.T){c.Parallel()})' ;;
  capture) code='t.Run("bad",func(c *testing.T){t.Helper()})' ;;
  indirect) code='helper:=func(){t.Helper()};t.Run("bad",func(c *testing.T){helper()})' ;;
  named) code='helper:=func(c *testing.T){c.Helper()};t.Run("bad",helper)' ;;
+ wrapper) code='helper:=func(){t.Run("child",func(c *testing.T){c.Helper()})};helper()' ;;
  esac
  printf 'package cases\nimport "testing"\nfunc TestNo(t *testing.T){%s}\n' "$code" >"$src"
  native >"$w/reject-go" 2>&1
@@ -130,4 +151,4 @@ for tc in parallel capture indirect named;do
  grep -q '"code":"unsupported"' "$w/reject"
  test ! -e "$w/reject-$tc"
 done
-echo 'PASS: synchronous Run, nested typed failures, panic propagation, nil and quoted string slices, sibling-order guard and four unsupported controls'
+echo 'PASS: synchronous Run, nested typed failures, panic propagation, nil and quoted string slices, direct and callback sibling-order guards, and five unsupported controls'

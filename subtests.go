@@ -10,9 +10,20 @@ import (
 // entire test build before emitting either; production builds don't need it.
 // A child can also mutate a captured local. Go can load a sibling operand after
 // the callback even when it was written first; Rust evaluates left to right.
-// Only lower Run in contexts with no unsequenced sibling operands.
+// Only lower Run in contexts with no unsequenced sibling operands. A return
+// inside a different callback does not sequence that callback's caller.
 func (c *Compiler) collectSubtests(p *Package, f *ast.File) {
 	standalone := map[*ast.CallExpr]bool{}
+	callbacks := map[*ast.FuncLit]bool{}
+	isRun := func(call *ast.CallExpr) bool {
+		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Run" {
+			return false
+		}
+		m := p.Info.Selections[sel]
+		return m != nil && m.Kind() == types.MethodVal && m.Obj().Pkg() != nil &&
+			m.Obj().Pkg().Path() == "testing" && standardTestT(m.Recv())
+	}
 	var allow func(ast.Expr)
 	allow = func(x ast.Expr) {
 		if x == nil {
@@ -57,17 +68,32 @@ func (c *Compiler) collectSubtests(p *Package, f *ast.File) {
 				allow(v.Results[0])
 			}
 		case *ast.CallExpr:
-			sel, ok := ast.Unparen(v.Fun).(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Run" {
+			if !isRun(v) {
 				break
 			}
-			m := p.Info.Selections[sel]
-			if m != nil && m.Kind() == types.MethodVal && m.Obj().Pkg() != nil && m.Obj().Pkg().Path() == "testing" && standardTestT(m.Recv()) {
-				c.usesSubtests = true
-				if !standalone[v] {
-					c.bad(v.Pos(), "unsupported", "store the Run result separately from sibling expressions")
+			c.usesSubtests = true
+			if !standalone[v] {
+				c.bad(v.Pos(), "unsupported", "store the Run result separately from sibling expressions")
+			}
+			if len(v.Args) == 2 {
+				if fn, ok := ast.Unparen(v.Args[1]).(*ast.FuncLit); ok {
+					callbacks[fn] = true
 				}
 			}
+		case *ast.FuncLit:
+			if callbacks[v] {
+				break
+			}
+			// Only an admitted Run callback gets a fresh synchronous
+			// boundary. Hiding Run in sort.Search or a local closure
+			// can otherwise bypass the sequencing check above.
+			ast.Inspect(v.Body, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok && isRun(call) {
+					c.bad(call.Pos(), "unsupported", "testing.T.Run inside a non-Run callback is not lowered")
+				}
+				return true
+			})
+			return false
 		}
 		return true
 	})
