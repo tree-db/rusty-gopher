@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "wordwrap.go",
+      "rust": "src/ported/wordwrap.rs",
+      "package": "github.com/mitchellh/go-wordwrap",
+      "role": "production",
+      "sha256": "a924b1cb3b0e04c603019e608d3196275cea56bbd1aab82af04d0996fb7a86ee"
+    },
+    {
+      "go": "wordwrap_test.go",
+      "rust": "src/ported/wordwrap_test.rs",
+      "package": "github.com/mitchellh/go-wordwrap",
+      "role": "test",
+      "sha256": "95bc47660b53a35b57324415cbc782649845f2580c157ee51cbc3f36af86a4bf"
+    }
+  ],
+  "not_selected": null
+}

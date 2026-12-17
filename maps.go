@@ -69,6 +69,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		lookup, call bool
 		snapshot     bool // any backing snapshot during the operand
 		freeSnapshot bool // not required before an ordinary call inside this operand
+		newIOOrder   bool // newly supported buffer/rune operation in this operand
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -147,6 +148,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.lookup = true
 				}
 			case *ast.CallExpr:
+				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
 				if byteSnapshotInput(e.p, p) != nil {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
@@ -200,6 +202,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.lookup = old.lookup || f.lookup
 			old.call = old.call || f.call
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
+			old.newIOOrder = old.newIOOrder || f.newIOOrder
+		}
+		if old.newIOOrder && len(group) > 1 {
+			e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
 		}
 	}
 	// A fixed array field's address uses the owner expression. The

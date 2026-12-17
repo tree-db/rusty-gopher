@@ -71,6 +71,12 @@ type Compiler struct {
 	usesStringCut        bool
 	usesStringPrefix     bool
 	usesByteBuffer       bool
+	usesByteBufferLen    bool
+	bufferMutation       bufferMutation
+	localByteBuffers     map[*types.Var]bool
+	ownedBufferSeeds     map[*ast.AssignStmt]ownedBufferSeed
+	ownedBufferConsumes  map[*ast.CallExpr]*types.Var
+	usesOwnedBufferSeed  bool
 	usesStringBuilder    bool
 	usesStringReader     bool
 	usesWriterIO         bool
@@ -868,6 +874,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.reject(x, "testing.T is only usable as a verified test handle")
 	}
 	info := e.p.Info
+	if e.byteBufferValue(info.TypeOf(x)) {
+		e.reject(x, "bytes.Buffer cannot be copied by value; use an addressable zero local or supported pointer")
+	}
 	if mixedRecordTypes(info.TypeOf(x), want) {
 		e.reject(x, "mixed named and anonymous record types are not lowered")
 	}
@@ -1528,6 +1537,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "strings.Contains":
 						adapter = "strings_contains"
 						e.c.usesContains = true
+					case "unicode.IsSpace":
+						e.checkSiblingTrapOrder(n.Args, "unicode.IsSpace argument mixes calls with potentially trapping operands")
+						adapter = "unicode_is_space"
+						e.c.stringScans |= stringUnicodeIsSpace
 					case "strings.Fields":
 						adapter = "strings_fields"
 						e.c.stringScans |= stringFields
@@ -1793,6 +1806,9 @@ func joinArgs(s []string) string {
 	return ", " + strings.Join(s, ", ")
 }
 func (e Emitter) lhs(a ast.Expr) string {
+	if e.byteBufferValue(e.p.Info.TypeOf(a)) {
+		e.reject(a, "bytes.Buffer cannot be assigned by value")
+	}
 	if e.testHandle(a) {
 		e.reject(a, "cannot assign the current testing.T handle")
 	}
@@ -2013,6 +2029,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if s, ok := s.(*ast.AssignStmt); ok {
+		if seed, ok := e.c.ownedBufferSeeds[s]; ok {
+			return e.ownedBufferSeedDecl(seed)
+		}
+	}
 	if p := e.typedRecover; p != nil && s == p.entry {
 		return ""
 	}
@@ -2221,6 +2242,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var b strings.Builder
 		for _, raw := range g.Specs {
 			v := raw.(*ast.ValueSpec)
+			if code, ok := e.declareLocalByteBuffers(v); ok {
+				b.WriteString(code)
+				continue
+			}
 			typs := make([]types.Type, len(v.Names))
 			rust := make([]string, len(v.Names))
 			for i, id := range v.Names {
@@ -2650,6 +2675,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectOwnedBufferSeeds()
 	c.collectTaggedErrors()
 	c.genericContext = types.NewContext()
 	c.collectTestHelpers()
@@ -2961,7 +2987,7 @@ func (c *Compiler) emit() {
 	c.emitVarintAndBits()
 	c.emitChecksumIEEE()
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans != 0 || c.usesUnicodeLower || c.usesStringCut {
+	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut {
 		c.useSharedStringStorage()
 	}
 	c.emitExactSlices(&top)
@@ -2975,7 +3001,11 @@ func (c *Compiler) emit() {
 	}
 	if c.usesPtr {
 		top.WriteString("pub mod go_ptr;\n")
-		c.files["src/go_ptr.rs"] = []byte(goPtrRuntime)
+		rt := goPtrRuntime
+		if c.bufferMutation&bufferTransfer != 0 {
+			rt += goPtrBufferIdentity
+		}
+		c.files["src/go_ptr.rs"] = []byte(rt)
 	}
 	if c.usesMap {
 		top.WriteString("pub mod go_map;\n")
