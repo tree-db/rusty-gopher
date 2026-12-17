@@ -80,6 +80,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		scalarIface  bool            // an evaluated scalar interface call or value
 		recordArray  bool            // a new plain-record array value or element read
 		recordVararg bool            // a typed variadic call with plain record elements
+		nestedAnon   bool            // an anonymous test row in the extended nested-record subset
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -107,6 +108,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// through len/cap/nil tests as well as via indexing.
 				f.arrayPtr = f.arrayPtr || fixedArrayPointer(e.p.Info.TypeOf(x)) != nil
 				t := e.p.Info.TypeOf(x)
+				f.nestedAnon = f.nestedAnon || e.nestedAnonTestRecord(t)
 				f.scalarIface = f.scalarIface || e.scalarIface(t) != nil
 				if a, ok := types.Unalias(t).(*types.Array); ok && e.plainNamedValueRecord(a.Elem()) {
 					f.recordArray = true
@@ -272,6 +274,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.scalarIface = old.scalarIface || f.scalarIface
 			old.recordArray = old.recordArray || f.recordArray
 			old.recordVararg = old.recordVararg || f.recordVararg
+			old.nestedAnon = old.nestedAnon || f.nestedAnon
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
@@ -313,6 +316,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					}
 				}
 				e.checkSiblingTrapOrder(group, "scalar interface sibling expressions mix calls with potentially trapping operands")
+			case old.nestedAnon:
+				e.checkSiblingTrapOrder(group, nestedAnonRecordOrder)
 			}
 		}
 		// Enabling a shared byte view also enables operations through

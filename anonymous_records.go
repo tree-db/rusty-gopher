@@ -10,6 +10,24 @@ import (
 	"strings"
 )
 
+const nestedAnonRecordOrder = "nested anonymous test record mixes calls with potentially trapping operands"
+
+// Only the extended anonymous test-row path can embed a recursively plain
+// record not already admitted by the older flat named-field representation.
+func (e Emitter) nestedAnonTestRecord(t types.Type) bool {
+	r, ok := t.(*types.Struct)
+	if !e.test || !ok {
+		return false
+	}
+	for i := 0; i < r.NumFields(); i++ {
+		ft := r.Field(i).Type()
+		if e.plainNamedValueRecord(ft) && !e.c.checkPlainRecord(ft, false) {
+			return true
+		}
+	}
+	return false
+}
+
 // Reuse one Rust type for structurally identical Go records. Field names
 // include their package identity when unexported, as in Go assignability.
 func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {

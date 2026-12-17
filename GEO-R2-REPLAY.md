@@ -62,6 +62,11 @@ to build or run the included Rust.
   owned local/parameter reads of string-bearing records, one-time index
   effects, the bounds trace, and the existing conservative capture and
   sibling-operand behavior.
+  [Nested anonymous record replay](verify-nested-anon-record-order.sh)
+  runs Go witnesses in which an observable call precedes a panic, then
+  checks atomic refusal of the ambiguous keyed, unkeyed, nested, and enclosing
+  operands. Explicit staging and call arguments that must finish before
+  a later invocation continue to work in both Rust profiles.
 - **Optional performance sanity:** set `R2_BENCH=1` for seven timed samples
   of 5,000,000 actual `Point.Norm` calls per binary on one CPU, using matching
   runtime-created input and result checksums. This isolates the new numerical

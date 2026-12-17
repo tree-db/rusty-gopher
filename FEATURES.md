@@ -435,6 +435,8 @@ implied by the fixed-decimal adapter.
   return and test comparison contexts. Test `reflect.DeepEqual` accepts
   two identical such array types; it is not arbitrary reflection.
   Anonymous test rows can also contain nested copies of these named records.
+  A call and an independently trapping expression in their literal fields
+  or enclosing siblings must be put in separately sequenced statements.
   Existing backing/layout restrictions on array pointers and fields remain.
   A proven direct index of an ordinary uncaptured local or by-value
   parameter stages its index and clones only the selected record, not all

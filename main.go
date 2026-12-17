@@ -1187,6 +1187,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if hasArrayFields(t) {
 			e.checkSiblingTrapOrder(n.Elts, "addressable array record literal mixes calls with potentially trapping operands")
+		} else if e.nestedAnonTestRecord(t) {
+			// The outer row is the new representation. Its field
+			// operands may have entirely ordinary named record types.
+			e.checkSiblingTrapOrder(n.Elts, nestedAnonRecordOrder)
 		} else {
 			e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
 		}
