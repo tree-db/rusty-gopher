@@ -177,7 +177,7 @@ func main() {F(0)}
 GO
  # A real Go execution shows that the later lexical call is observable
  # before the earlier arithmetic trap in all three array literal shapes.
- (cd "$w/scopes"; go build -p 1 -o "$w/$dir-native-go" "./$dir")
+ (cd "$w/scopes"; go build -p 1 -buildvcs=false -o "$w/$dir-native-go" "./$dir")
  if "$w/$dir-native-go" >"$w/$dir-native-log" 2>&1; then exit 1; fi
  test "$(head -1 "$w/$dir-native-log")" = CALL-BEFORE-TRAP
  grep -Fq 'integer divide by zero' "$w/$dir-native-log"
@@ -196,7 +196,7 @@ $methods
 func F(k int) int {return $expr}
 func main() {F(0)}
 GO
- (cd "$w/scopes"; go build -p 1 -o "$w/$dir-native-go" "./$dir")
+ (cd "$w/scopes"; go build -p 1 -buildvcs=false -o "$w/$dir-native-go" "./$dir")
  if "$w/$dir-native-go" >"$w/$dir-native-log" 2>&1; then exit 1; fi
  test "$(head -1 "$w/$dir-native-log")" = CALL-BEFORE-TRAP
  grep -Fq 'integer divide by zero' "$w/$dir-native-log"
@@ -295,7 +295,7 @@ func TestSpecial(t *testing.T) {
 GO
 case_denied(){
  local dir=$1 diagnostic=$2
- (cd "$w/scopes"; go test -p 1 -c -o "$w/$dir-go" "./$dir") >"$w/$dir-go-log" 2>&1
+ (cd "$w/scopes"; go test -p 1 -buildvcs=false -c -o "$w/$dir-go" "./$dir") >"$w/$dir-go-log" 2>&1
  if "$compiler" translate --source "$w/scopes" --package "./$dir" --tests include --postprocess none --out "$w/$dir-denied" >"$w/$dir-log" 2>&1; then
   echo "unexpected admission: $dir" >&2; exit 1
  fi
@@ -318,7 +318,7 @@ case_denied sqrt_cap 'dynamic string-to-byte conversion'
 case_denied record_cap 'dynamic string-to-byte conversion'
 case_denied mutates 'global writes are not lowered'
 case_denied pointer 'pointer fields are not lowered'
-(cd "$w/scopes"; go run -p 1 ./record_staged) >"$w/record-staged-go"
+(cd "$w/scopes"; go run -p 1 -buildvcs=false ./record_staged) >"$w/record-staged-go"
 printf 'staged\n4 7\nfirst\nsecond\n3 2\nreceiver\nargument\n9\n' | cmp - "$w/record-staged-go"
 "$compiler" translate --source "$w/scopes" --package ./record_staged --tests omit --postprocess none --out "$w/record-staged-rust"
 for mode in debug release; do
