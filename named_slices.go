@@ -67,12 +67,64 @@ func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 	return r
 }
 
+// Go orders calls lexically, but it need not evaluate other operands as
+// soon as a left-to-right Rust expression would. In particular, the pinned
+// toolchain can call an RHS function before computing an LHS division.
+// Reject a mixture of calls and potentially trapping non-call computations
+// until the compiler has a lowering for that ordering. The outer store's
+// bounds check is deliberately not part of this scan: it belongs to phase 2.
+func (e Emitter) checkParallelSliceTrapOrder(n *ast.AssignStmt) {
+	hasCall := false
+	var trap ast.Node
+	scan := func(x ast.Expr) {
+		ast.Inspect(x, func(node ast.Node) bool {
+			switch v := node.(type) {
+			case *ast.FuncLit:
+				// Declaring a literal does not execute its body.
+				return false
+			case *ast.CallExpr:
+				if !e.p.Info.Types[v.Fun].IsType() {
+					hasCall = true
+				}
+			case *ast.BinaryExpr:
+				switch v.Op {
+				case token.QUO, token.REM, token.SHL, token.SHR:
+					if trap == nil && e.p.Info.Types[v].Value == nil {
+						trap = v
+					}
+				}
+			case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
+				if trap == nil {
+					trap = v
+				}
+			case *ast.SelectorExpr:
+				if sel := e.p.Info.Selections[v]; trap == nil && sel != nil && sel.Indirect() {
+					trap = v
+				}
+			}
+			return true
+		})
+	}
+	for _, x := range n.Lhs {
+		if ix, ok := ast.Unparen(x).(*ast.IndexExpr); ok {
+			scan(ix.Index)
+		}
+	}
+	for _, x := range n.Rhs {
+		scan(x)
+	}
+	if hasCall && trap != nil {
+		e.reject(trap, "parallel slice store mixes calls with potentially trapping operands; evaluation order is not lowered")
+	}
+}
+
 // Phase 1 stages every index and value. Phase 2 performs the writes in Go
 // order; a failing later bounds check does not undo an earlier write.
 func (e Emitter) parallelSliceStores(n *ast.AssignStmt) string {
 	if n.Tok != token.ASSIGN {
 		e.reject(n, "parallel slice stores require =")
 	}
+	e.checkParallelSliceTrapOrder(n)
 	info := e.p.Info
 	var b strings.Builder
 	b.WriteString("{\n")
