@@ -166,7 +166,7 @@ func (c *Compiler) collectRecords() {
 					}
 				case *ast.FuncDecl:
 					if n.Type.TypeParams != nil {
-						if gd := c.genericDecls[n]; gd != nil {
+						if gd := c.genericDecls[n]; gd != nil && gd.layout == nil {
 							for _, spec := range sortedSpecs(gd) {
 								visit(spec.signature, n)
 								em := Emitter{c: c, p: p, genericActual: spec.actual}

@@ -1,0 +1,268 @@
+// Independent reference driver. Uses the unchanged pinned Go package and the
+// toolchain's bytes/io, and never reads the generated Rust or its manifests.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+
+	"example.org/saferio-replay/internal/saferio"
+)
+
+var fault = errors.New("scripted fault")
+var lookalike = errors.New("EOF") // Deliberately not io.EOF.
+var offsetErr = errors.New("scripted negative offset")
+
+func terminal(mode string) error {
+	switch mode {
+	case "plain", "eof", "zero":
+		return io.EOF
+	case "unexpected":
+		return io.ErrUnexpectedEOF
+	case "lookalike":
+		return lookalike
+	case "fault":
+		return fault
+	default:
+		panic("unknown mode " + mode)
+	}
+}
+
+func failure(e error) string {
+	switch e {
+	case nil:
+		return "-"
+	case io.EOF:
+		return "E"
+	case io.ErrUnexpectedEOF:
+		return "U"
+	default:
+		return fmt.Sprintf("X%x", []byte(e.Error()))
+	}
+}
+
+func pattern(i uint64, salt byte) byte {
+	return byte(i ^ i>>8 ^ i>>13 ^ i>>20 ^ i>>29 ^ uint64(salt))
+}
+
+type scripted struct {
+	available uint64
+	step      int
+	salt      byte
+	mode      string
+	pos       uint64
+	trace     []string
+}
+
+func (s *scripted) record(off int64, want, capacity, n int, e error) {
+	s.trace = append(s.trace, fmt.Sprintf("%d/%d/%d/%d/%s", off, want, capacity, n, failure(e)))
+}
+
+func (s *scripted) Read(buf []byte) (n int, err error) {
+	off := s.pos
+	defer func() { s.record(int64(off), len(buf), cap(buf), n, err) }()
+	if len(s.trace) == 0 && s.mode == "zero" {
+		return 0, nil
+	}
+	if off == s.available {
+		return 0, terminal(s.mode)
+	}
+	n = min(len(buf), s.step, int(s.available-off))
+	for i := 0; i < n; i++ {
+		buf[i] = pattern(off+uint64(i), s.salt)
+	}
+	s.pos += uint64(n)
+	if s.pos == s.available && s.mode != "plain" && s.mode != "zero" {
+		err = terminal(s.mode)
+	}
+	return
+}
+
+func (s *scripted) ReadAt(buf []byte, off int64) (n int, err error) {
+	defer func() { s.record(off, len(buf), cap(buf), n, err) }()
+	if off < 0 {
+		return 0, offsetErr
+	}
+	if s.mode == "wrap" {
+		n = len(buf)
+	} else {
+		if uint64(off) >= s.available {
+			return 0, terminal(s.mode)
+		}
+		n = min(len(buf), int(s.available-uint64(off)))
+	}
+	for i := 0; i < n; i++ {
+		buf[i] = pattern(uint64(off)+uint64(i), s.salt)
+	}
+	if n < len(buf) || (uint64(off)+uint64(n) == s.available && s.mode != "plain" && s.mode != "wrap") {
+		err = terminal(s.mode)
+	}
+	return
+}
+
+// Small results are reported byte-for-byte in hex. For large reads, check
+// every byte against the original byte-at-source-offset reference, then report
+// an additional rolling digest and length/capacity (not just sample bytes).
+func data(b []byte, off uint64, salt byte) string {
+	payload := ""
+	if len(b) <= 1024 {
+		payload = fmt.Sprintf("%x", b)
+	} else {
+		digest := uint64(14695981039346656037)
+		for i, x := range b {
+			want := pattern(off+uint64(i), salt)
+			if x != want {
+				panic(fmt.Sprintf("large read diverged at byte %d: %d != %d", i, x, want))
+			}
+			digest = (digest ^ uint64(x)) * 1099511628211
+		}
+		payload = fmt.Sprintf("#%016x", digest)
+	}
+	return fmt.Sprintf("%t/%d/%d/%s", b == nil, len(b), cap(b), payload)
+}
+
+func summarize(b []byte, e error, off uint64, salt byte) string {
+	return failure(e) + ":" + data(b, off, salt)
+}
+
+func readData(r io.Reader, n uint64) string {
+	b, e := saferio.ReadData(r, n)
+	return summarize(b, e, 0, 0)
+}
+
+func readAt(r io.ReaderAt, n uint64, off int64) string {
+	b, e := saferio.ReadDataAt(r, n, off)
+	return summarize(b, e, 0, 0)
+}
+
+func aliasAndSection(seed int) string {
+	init := make([]byte, 17+seed%13)
+	for i := range init {
+		init[i] = byte(seed*23 + i*71)
+	}
+	tail := init[1:]
+	r := bytes.NewReader(tail)
+	var alias io.Reader = r
+	var at io.ReaderAt = r
+	init[1] ^= 0x85 // Existing reader retains a live slice, not an eager copy.
+	a := readData(r, uint64(1+seed%3))
+	init[1+seed%len(tail)] ^= 0xef
+	b := readAt(at, 5, int64(seed%len(tail)))
+	c := readData(alias, uint64(4+seed%5))
+	d := readAt(at, 1, -1)
+	e := readAt(at, 0, int64(len(tail)))
+	f := readData(r, 0)
+
+	base, length := int64(seed%3), int64(5+seed%5)
+	s := io.NewSectionReader(at, base, length)
+	g := readAt(s, 0, length)
+	h := readAt(s, 1, -1)
+	i := readAt(s, 3, length-1)
+	j := readData(s, uint64(length-1))
+	k := readData(s, 2)
+	l := readData(s, 1)
+	m := readAt(s, 2, 0) // A sequential section read doesn't retarget ReadAt.
+	nested := io.NewSectionReader(s, 1, 3)
+	n := readData(nested, 3)
+	o := readAt(nested, 0, 3)
+	p := readData(alias, 2) // Section operations don't consume parent cursor.
+	q := readData(alias, 99)
+	overflow := &scripted{mode: "wrap", salt: byte(seed)}
+	hi := io.NewSectionReader(overflow, 1<<63-3, 9)
+	r0 := readAt(hi, 1, 2) // Length saturates to two bytes, not nine bytes.
+	r1 := readAt(hi, 2, 1) // First byte comes from a position close to max int64.
+	r2 := readData(hi, 3)  // Two bytes, then EOF => UnexpectedEOF.
+	return strings.Join([]string{a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r0, r1, r2, strings.Join(overflow.trace, ",")}, ";")
+}
+
+func nilCases() string {
+	record := func(f func() string) (result string) {
+		defer func() {
+			if recover() != nil {
+				result = "panic"
+			}
+		}()
+		return f()
+	}
+	var r io.Reader
+	var at io.ReaderAt
+	var br *bytes.Reader
+	var sr *io.SectionReader
+	steps := []func() string{
+		func() string { return readData(r, 0) },
+		func() string { return readData(r, 1) },
+		func() string { return readAt(at, 0, -1) },
+		func() string { return readAt(br, 0, -1) },
+		func() string { return readAt(br, 0, 0) },
+		func() string { return readAt(sr, 0, -1) },
+		func() string { return readAt(sr, 0, 0) },
+		func() string { return readData(br, 0) },
+		func() string { return readData(sr, 1) },
+	}
+	var out []string
+	for _, f := range steps {
+		out = append(out, record(f))
+	}
+	return strings.Join(out, ";")
+}
+
+func u(s string) uint64 {
+	n, e := strconv.ParseUint(s, 10, 64)
+	if e != nil {
+		panic(e)
+	}
+	return n
+}
+func i(s string) int64 {
+	n, e := strconv.ParseInt(s, 10, 64)
+	if e != nil {
+		panic(e)
+	}
+	return n
+}
+
+func main() {
+	input := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for input.Scan() {
+		f := strings.Fields(input.Text())
+		fmt.Fprint(out, f[0], ";")
+		switch f[0] {
+		case "R", "F":
+			n := u(f[1])
+			s := &scripted{available: u(f[2]), step: int(i(f[3])), mode: f[4], salt: byte(u(f[5]))}
+			if f[0] == "R" {
+				b, e := saferio.ReadData(s, n)
+				fmt.Fprint(out, summarize(b, e, 0, s.salt))
+			} else {
+				back := bytes.Repeat([]byte{0x1d}, int(n)+4)
+				read, e := io.ReadFull(s, back[2:2+n])
+				fmt.Fprintf(out, "%d:%s", read, summarize(back, e, 0, 0))
+			}
+			fmt.Fprintln(out, ";"+strings.Join(s.trace, ","))
+		case "A":
+			n, off := u(f[1]), i(f[3])
+			s := &scripted{available: u(f[2]), mode: f[4], salt: byte(u(f[5]))}
+			b, e := saferio.ReadDataAt(s, n, off)
+			fmt.Fprintln(out, summarize(b, e, uint64(off), s.salt)+";"+strings.Join(s.trace, ","))
+		case "B":
+			fmt.Fprintln(out, aliasAndSection(int(i(f[1]))))
+		case "N":
+			fmt.Fprintln(out, nilCases())
+		case "C":
+			fmt.Fprintln(out, saferio.SliceCapWithSize(u(f[1]), u(f[2])))
+		default:
+			panic("unknown operation " + f[0])
+		}
+	}
+	if e := input.Err(); e != nil {
+		panic(e)
+	}
+}

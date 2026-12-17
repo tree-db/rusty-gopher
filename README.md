@@ -20,6 +20,7 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | Go compiler generic inference regression | [Generated Rust](generated/go-issue48424/src/ported/issue48424.rs) | [Four typed scalar instances](verify-generics.sh); unmodified stock Go issue #48424 regression |
 | Go toolchain version parser | [Implementation](generated/gover-tests/src/ported/internal/gover/gover.rs), [original tests in Rust](generated/gover-tests/src/ported/internal/gover/gover_test.rs) | [Five unchanged Go tests in Rust](verify-gover-tests.sh) and [4,580 differential cases](verify-gover.sh) |
 | Go command-line argument quoting | [Implementation](generated/quoted/src/ported/cmd/internal/quoted/quoted.rs), [original tests in Rust](generated/quoted/src/ported/cmd/internal/quoted/quoted_test.rs) | [Two original tests, 22 subtests and 19,155 byte-level comparisons](verify-quoted.sh), including aliasing and invalid input |
+| Go safe bounded reads | [Implementation](generated/saferio/src/ported/internal/saferio/io.rs), [original tests in Rust](generated/saferio/src/ported/internal/saferio/io_test.rs) | [Three original tests, 14 subtests and 6,911 byte-exact comparisons](verify-saferio.sh), including partial reads, EOF identity and Go ABI sizing |
 
 ## Translate a package
 
