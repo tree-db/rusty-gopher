@@ -1736,6 +1736,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					return e.newTextError("crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")")
 				}
 				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Println" {
+					if e.example && !e.skipPanicOrder {
+						e.checkSiblingTrapOrder(n.Args, "Example stdout arguments mix calls with potentially trapping operands")
+					}
 					e.checkNamedPanicOperands(n.Args, "fmt.Println mixes calls with potentially trapping operands")
 					var args []string
 					for _, arg := range n.Args {

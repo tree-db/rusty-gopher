@@ -17,22 +17,31 @@ func runeSnapshotInput(p *Package, call *ast.CallExpr) ast.Expr {
 	return nil
 }
 
-func (e Emitter) runeTextConversion(n *ast.CallExpr) (string, bool) {
-	if len(n.Args) != 1 || !types.Identical(e.p.Info.TypeOf(n), types.Typ[types.String]) {
-		return "", false
+// This same checked conversion shape drives emission and enclosing order
+// analysis. Conversions do not order their inputs before later Go calls.
+func runeScalarTextInput(p *Package, call *ast.CallExpr) ast.Expr {
+	if len(call.Args) != 1 || call.Ellipsis.IsValid() || !p.Info.Types[call.Fun].IsType() ||
+		!types.Identical(p.Info.TypeOf(call), types.Typ[types.String]) {
+		return nil
 	}
+	if t := p.Info.TypeOf(call.Args[0]); types.Identical(t, types.Typ[types.Rune]) || types.Identical(t, types.Typ[types.Byte]) {
+		return call.Args[0]
+	}
+	return nil
+}
+
+func (e Emitter) runeTextConversion(n *ast.CallExpr) (string, bool) {
 	if input := runeSnapshotInput(e.p, n); input != nil {
 		e.checkSiblingTrapOrder(n.Args, "rune slice snapshot mixes calls with potentially trapping operands")
 		e.c.usesRuneSliceText, e.c.usesSlice = true, true
 		return "crate::go_string::rune_slice_text(" + e.eval(input, nil) + ")", true
 	}
-	t := e.p.Info.TypeOf(n.Args[0])
-	if !types.Identical(t, types.Typ[types.Rune]) && !types.Identical(t, types.Typ[types.Byte]) {
-		return "", false
+	if input := runeScalarTextInput(e.p, n); input != nil {
+		e.checkSiblingTrapOrder(n.Args, "integer rune conversion mixes calls with potentially trapping operands")
+		e.c.usesRuneScalarText = true
+		return "crate::go_string::scalar_rune_text((" + e.eval(input, nil) + ") as i32)", true
 	}
-	e.checkSiblingTrapOrder(n.Args, "integer rune conversion mixes calls with potentially trapping operands")
-	e.c.usesRuneScalarText = true
-	return "crate::go_string::scalar_rune_text((" + e.eval(n.Args[0], nil) + ") as i32)", true
+	return "", false
 }
 
 func (c *Compiler) emitRuneText() {

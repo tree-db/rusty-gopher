@@ -584,3 +584,11 @@ A dynamic string-to-byte conversion must have a proved contents-only use or
 explicit writable storage when capacity can be observed. A selected no-inline
 profile alone does not broaden the proof. [The isolated replay](verify-uniseg-byte-capacity.sh)
 checks the routes independently and keeps ordinary legacy scopes unchanged.
+
+For rune text and rune counts, explicitly stage sibling operands when a Go
+call can precede a bounds or arithmetic trap that Rust would evaluate first.
+A conversion is not a call that orders its arguments; an actual call still
+orders its required arguments before the next lexical call. Captured Example
+`fmt.Println` checks its arguments too; formatted Example and test
+diagnostics already use the checked formatter. [Operand-order replay](verify-uniseg-operand-order.sh)
+checks those distinctions against pinned Go and native Rust.
