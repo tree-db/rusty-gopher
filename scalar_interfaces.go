@@ -126,6 +126,11 @@ func (e Emitter) scalarInterfaceCoercion(x ast.Expr, want types.Type) (string, b
 		if !ok || len(path) != 1 || !types.Identical(impl.Type().(*types.Signature).Recv().Type(), got) {
 			e.reject(x, "scalar interface box needs an exact direct pointer method for each slot")
 		}
+		// The shared dispatch is compiled even without cfg(test), no
+		// matter where this particular pointer is boxed.
+		if file := e.c.fs.File(impl.Pos()); file == nil || strings.HasSuffix(file.Name(), "_test.go") {
+			e.reject(x, "scalar interface box requires a production-defined pointer method for "+method.Name())
+		}
 	}
 	variant := p.variants[n]
 	if variant == "" {

@@ -676,8 +676,11 @@ a length-only control. Same-package benchmark replay is unchanged.
   preserve identity, and an interface containing a typed nil pointer is
   distinct from a nil interface. No new heap allocation is required to
   box an already allocated pointer.
-- Admitted receivers are production-defined flat scalar records. Direct
-  calls, local/argument/result copies, and comparison with nil work. This
+- Admitted receivers are production-defined flat scalar records, and the
+  shared dispatch can target only production-defined pointer methods.
+  [Method ownership replay](verify-scalar-interface-test-methods.sh)
+  distinguishes test-only methods from production methods boxed by tests.
+  Direct calls, local/argument/result copies, and comparison with nil work. This
   is not general Go interface support: embedding, arbitrary function
   values, assertions, comparison with a non-nil interface or cross-
   interface boxing, and retained interfaces in aggregate fields fail
