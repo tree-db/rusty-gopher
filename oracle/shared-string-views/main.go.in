@@ -1,0 +1,39 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	// Interior byte offsets deliberately split otherwise valid UTF-8 sequences.
+	raw := "_é\xff\x00😀 z_"
+	part := raw[2 : len(raw)-1]
+	in := part[1:7]
+	empty := in[len(in):]
+	fmt.Println(len(part), len(in), len(empty), in, empty == "")
+	fmt.Println(strings.IndexAny(in, "\xef\xbf\xbd"), strings.Index(in, "\x00"))
+	for _, field := range strings.Fields(part) {
+		fmt.Println(len(field), field)
+	}
+	fmt.Println(strings.Repeat(in[:2], 3), in < "\xff", in == raw[3:9])
+
+	// Go's immutable snapshots must survive growing a view, growing the
+	// original owner, converting to mutable bytes, and using a Builder.
+	was := part
+	whole := raw
+	part += "!"
+	raw += "?"
+	bytes := []byte(in)
+	text := string(bytes)
+	bytes[0] = 0
+	fmt.Println(was, part, whole, raw, text, in, bytes[0])
+	fmt.Println(in[:0]+was, in+empty, in+in, was[1:])
+
+	b := new(strings.Builder)
+	n, err := b.Write([]byte(in))
+	one := b.String()
+	m, second := b.Write([]byte(part))
+	two := b.String()
+	fmt.Println(n, err == nil, m, second == nil, one, two, len(two), strings.Index(two, in))
+}

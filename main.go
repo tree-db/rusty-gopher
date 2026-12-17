@@ -2805,6 +2805,9 @@ func (c *Compiler) emit() {
 		c.files["src/go_typed_panic.rs"] = []byte(runtime)
 	}
 	c.emitIOAndStringAdapters(&top)
+	if c.stringScans != 0 {
+		c.useSharedStringStorage()
+	}
 	c.emitExactSlices(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")

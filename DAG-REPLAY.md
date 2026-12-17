@@ -94,3 +94,17 @@ Separately, terminal typed-panic diagnostics update `go_typed_panic.rs` and
 the two generated test roots, `alg_test.rs` and `parse_test.rs`. The pinned Go
 inputs and saved corpus are unchanged. This does not qualify other recursive
 forms at depth.
+
+## Check shared string views
+
+When the typed Go output uses string-scan adapters, the generated string
+runtime keeps an immutable reference-counted byte backing and byte bounds.
+DAG's tokenizer can advance a suffix without allocating or copying that
+suffix at every byte. This is a general string-runtime selection, not a
+DAG-specific lowering. Only the archived `src/go_string.rs` changes here.
+
+`bash oracle/shared-string-views/verify.sh` checks subview-relative offsets,
+bounds, raw UTF-8 fragments, empty views, copy-on-write concatenation,
+mutable-byte conversions, and compatibility with the admitted Builder and
+Repeat adapters. A small surviving view can retain the original allocation,
+as in Go. See `benchmarks/dag-whitespace/` for the scoped scaling replay.
