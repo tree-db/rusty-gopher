@@ -1,0 +1,25 @@
+package probe
+
+import (
+	"bytes"
+	"io"
+)
+
+func Open(b []byte) *bytes.Reader { return bytes.NewReader(b) }
+func Seek(p *bytes.Reader, off int64, whence int) (int64, error) {
+	return p.Seek(off, whence)
+}
+func Cursor(p *bytes.Reader) (int64, error) { return p.Seek(0, io.SeekCurrent) }
+func Rewind(p *bytes.Reader)                { p.Seek(0, io.SeekStart) }
+func ReadOne(p io.ByteReader) (byte, error) { return p.ReadByte() }
+func EOF(e error) bool                      { return e == io.EOF }
+func Same(a, b error) bool                  { return a == b }
+
+func mark(marked []byte) int64 {
+	marked[0] = 97
+	return 0
+}
+func NilTrap(marked []byte) {
+	var r *bytes.Reader
+	r.Seek(mark(marked), io.SeekEnd)
+}
