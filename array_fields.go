@@ -23,6 +23,44 @@ func hasArrayFields(t types.Type) bool {
 	return false
 }
 
+// Explicit Go returns assign to existing named results after evaluating the
+// return operands. Constructing a fresh Rust result instead loses any slices
+// already pointing at those fixed-array fields. Direct self-return is a
+// no-op on that slot and still copies the record as an outgoing Go value.
+func (e Emitter) checkNamedArrayReturns(body *ast.BlockStmt, results *types.Tuple) {
+	var arraySlots []int
+	for i := 0; i < results.Len(); i++ {
+		v := results.At(i)
+		if v.Name() != "" && v.Name() != "_" && hasArrayFields(e.actualType(v.Type())) {
+			arraySlots = append(arraySlots, i)
+		}
+	}
+	if len(arraySlots) == 0 {
+		return
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			// A nested closure returns to its own result slots.
+			return false
+		case *ast.ReturnStmt:
+			if len(n.Results) == 0 {
+				return false
+			}
+			for _, i := range arraySlots {
+				if len(n.Results) == results.Len() {
+					id, _ := ast.Unparen(n.Results[i]).(*ast.Ident)
+					if id != nil && e.p.Info.ObjectOf(id) == results.At(i) {
+						continue
+					}
+				}
+				e.reject(n, "whole-record overwrite with addressable array fields is not lowered in an explicit named-result return")
+			}
+		}
+		return true
+	})
+}
+
 // Fixed arrays from named structs have array value semantics, but addressing
 // an element or slicing the field must use the same storage as existing views.
 func (e Emitter) arrayFieldSelector(x ast.Expr) *ast.SelectorExpr {

@@ -2313,6 +2313,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 						local = fmt.Sprintf("_g_blank_result_%d", i)
 					}
 					fmt.Fprintf(&resultDecls, "let mut %s: %s = %s;\n", local, results[i], e.zero(v.Type(), f))
+					// Returning the record is a value copy. Moving it would
+					// expose the caller's returned array through older views
+					// of this function's named result slot.
+					if v.Name() != "_" && hasArrayFields(e.actualType(v.Type())) {
+						local = e.readValue(v.Type(), f, local)
+					}
 					bindings = append(bindings, local)
 				}
 			}
@@ -2338,6 +2344,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if isTest {
 		prefix = "#[test]\nfn "
 	}
+	e.checkNamedArrayReturns(f.Body, sig.Results())
 	e.checkIOOwnershipStores(f.Body)
 	e.checkMapOrder(f.Body)
 	code := resultDecls.String() + e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)

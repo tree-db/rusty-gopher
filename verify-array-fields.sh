@@ -227,3 +227,78 @@ for mode in debug release;do
  cmp "$w/load-go.out" "$w/load-rust-$mode.out"
 done
 echo 'PASS: Go can load aliased array fields after sibling calls; mixed indexed/array/record reads refuse; explicit staging and views match'
+
+# An explicit return implicitly overwrites a named result even if the
+# returned slice has already escaped into a sibling result. Go also copies
+# the record out of its slot: the caller's record and old view do not alias.
+mkdir "$w/result"
+printf 'module example.org/array-result\ngo 1.26.0\n' >"$w/result/go.mod"
+cat >"$w/result-prefix" <<'GO'
+package main
+import "fmt"
+type S struct { B [2]byte }
+func separate(s []byte) (S, []byte) {return S{B:[2]byte{9}},s}
+GO
+for kind in explicit forwarding shadow; do
+  case "$kind" in
+    explicit) body='s=a.B[:]; return S{B:[2]byte{9}},s' ;;
+    forwarding) body='s=a.B[:]; return separate(s)' ;;
+    shadow) body='s=a.B[:]; {a:=S{B:[2]byte{9}}; return a,s}' ;;
+  esac
+  cp "$w/result-prefix" "$w/result/main.go"
+  printf 'func fail()(a S,s []byte){%s}\n' "$body" >>"$w/result/main.go"
+  printf 'func main(){a,s:=fail();fmt.Println(a.B[0],s[0])}\n' >>"$w/result/main.go"
+  (cd "$w/result";go build -buildvcs=false -o "$w/result-go" .)
+  "$w/result-go" | grep -Fxq '9 9'
+  if "$w/rusty" translate --source "$w/result" --out "$w/no-result-$kind" --postprocess none >"$w/diag" 2>&1; then exit 1; fi
+  grep -Fq 'whole-record overwrite with addressable array fields is not lowered in an explicit named-result return' "$w/diag"
+  test ! -e "$w/no-result-$kind"
+done
+cp "$w/result-prefix" "$w/result/main.go"
+cat >>"$w/result/main.go" <<'GO'
+func naked() (a S,s []byte) {
+ a.B=[2]byte{8}
+ s=a.B[:]
+ return
+}
+func self() (a S,s []byte) {
+ a.B=[2]byte{7}
+ return (a),a.B[:]
+}
+func unnamed() (S,[]byte) {
+ a:=S{B:[2]byte{6}}
+ return a,a.B[:]
+}
+func closure() (a S) {
+ f:=func() S {return S{B:[2]byte{5}}}
+ other:=f()
+ a.B=other.B
+ return
+}
+func blank() (_ S,ok bool) {return S{},true}
+func main() {
+ a,s:=naked()
+ a.B[0]=4; s[1]=5
+ fmt.Println(a.B[0],s[0],a.B[1],s[1])
+ b,t:=self()
+ b.B[0]=3; t[1]=4
+ fmt.Println(b.B[0],t[0],b.B[1],t[1])
+ c,u:=unnamed()
+ c.B[0]=2; u[1]=3
+ fmt.Println(c.B[0],u[0],c.B[1],u[1])
+ d:=closure()
+ empty,ok:=blank()
+ fmt.Println(d.B[0],empty.B[0],ok)
+}
+GO
+(cd "$w/result";go build -buildvcs=false -o "$w/result-go" .)
+"$w/result-go" >"$w/result-go.out"
+printf '4 8 0 5\n3 7 0 4\n2 6 0 3\n5 0 true\n' | diff -u "$w/result-go.out" -
+"$w/rusty" translate --source "$w/result" --out "$w/result-rust"
+for mode in debug release; do
+  flags=(); if [[ "$mode" == release ]]; then flags=(--release); fi
+  cargo build --offline --locked "${flags[@]}" --manifest-path "$w/result-rust/Cargo.toml"
+  env -i PATH=/usr/bin:/bin "$w/result-rust/target/$mode/go2rust-output" >"$w/result-rust-$mode.out"
+  cmp "$w/result-go.out" "$w/result-rust-$mode.out"
+done
+echo 'PASS: refuse implicit named array-field overwrites; bare, self, unnamed, nested and blank results copy out correctly'
