@@ -285,6 +285,10 @@ func (e Emitter) readerCallArgs(n *ast.CallExpr, sig *types.Signature) string {
 	if n.Ellipsis.IsValid() || len(n.Args) != sig.Params().Len() {
 		e.reject(n, "reader call requires ordinary positional arguments")
 	}
+	// Check sibling expressions inside arguments even with a plain
+	// receiver or a package adapter. Do not compare a call to its own
+	// argument: w.Write(f(s[i])) must still evaluate s[i] before f.
+	e.checkSiblingTrapOrder(n.Args, "stream arguments mix calls with potentially trapping operands")
 	args := make([]string, len(n.Args))
 	for i, a := range n.Args {
 		args[i] = e.eval(a, sig.Params().At(i).Type())
