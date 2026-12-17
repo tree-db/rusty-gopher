@@ -116,6 +116,11 @@ case_probe bytes-equal 'import "bytes"' '[]int' nil 'if bytes.Equal([]byte{byte(
 case_probe bytes-repeat 'import "bytes"' '[]int' nil 'out=len(bytes.Repeat([]byte{byte(10/len(x))},failInt()));return' "$ordinary"
 case_probe big-endian 'import "encoding/binary"' '[]int' nil 'binary.BigEndian.PutUint16([]byte{byte(10/len(x)),0},uint16(failInt()));return' "$ordinary"
 case_probe strings-join 'import "strings"' '[]int' nil 'a:=[1]string{"ok"};out=len(strings.Join([]string{a[len(x)+1]},failString()));return' "$ordinary"
+literal='composite literal mixes calls with potentially trapping operands'
+case_probe slice-literal '' '[]int' nil 'v:=[]int{10/len(x),failInt()};out=len(v);return' "$literal"
+case_probe array-literal '' '[]int' nil 'v:=[2]int{10/len(x),failInt()};out=v[0]+v[1];return' "$literal"
+case_probe record-literal '' '[]int' nil 'v:=Pair{A:10/len(x),B:failInt()};out=v.A+v.B;return' "$literal" 'type Pair struct{A,B int}'
+case_probe index-host '' '[]int' nil 'out=[]int{10/len(x)}[failInt()];return' 'indexed read mixes calls with potentially trapping operands'
 cat >"$w/go/case.go" <<GO
 package fixture
 import ("cmp";"slices";"strings")
@@ -148,6 +153,15 @@ func SafeAdapters(s string)(out int,err error){
  out+=target[0]
  return
 }
+func SafeAggregates(s string)(out int,err error){
+ $catch
+ q:=[]int{value(int(s[0])),value(5)}
+ a:=[2]int{value(int(s[0])),value(7)}
+ c:=Counter{Base:value(int(s[0]))}
+ before:=intSlice(q)[value(0)]
+ out=before+a[0]+c.Base
+ return
+}
 func SafeShortCircuit(s string)(out int,err error){
  $catch
  if false && sum(int(s[0]),failInt())!=0 {out=1}
@@ -174,6 +188,8 @@ func TestSequencedOperands(t *testing.T){
  if n!=9||e!=nil{t.Fatal("sequenced nested methods, generic calls and tuple assignment")}
  n,e=SafeAdapters("\x03")
  if n!=11||e!=nil{t.Fatal("known call prerequisites in standard adapters")}
+ n,e=SafeAggregates("\x03")
+ if n!=9||e!=nil{t.Fatal("sequenced literal elements and indexed reads")}
  n,e=SafeShortCircuit("")
  if n!=55||e!=nil{t.Fatal("constant short circuit executed cold operands")}
 }
@@ -184,4 +200,4 @@ for mode in debug release;do
  flags=();[[ $mode == debug ]] || flags+=(--release)
  cargo test --offline --locked "${flags[@]}" --lib --manifest-path "$w/pass/Cargo.toml"
 done
-echo 'PASS: 31 pinned Go panic-order counterexamples are refused atomically; static, sequenced and short-circuit calls pass in both Rust build profiles'
+echo 'PASS: 35 pinned Go panic-order counterexamples are refused atomically; static, sequenced and short-circuit calls pass in both Rust build profiles'

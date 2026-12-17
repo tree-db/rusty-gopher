@@ -875,6 +875,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if s := e.arrayFieldSelector(n.X); s != nil {
 			return e.arrayFieldIndex(s, n.Index, nil)
 		}
+		e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
 		if v := e.arraySlotVar(n.X); v != nil {
 			return e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ")"
 		}
@@ -911,6 +912,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return e.mapLit(n, m)
 		}
 		if q := e.arrayType(t, n); q != nil {
+			e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
 			var body strings.Builder
 			fmt.Fprintf(&body, "{let mut _ga: %s = %s; ", e.valueType(t, n), e.zero(t, n))
 			index := int64(0)
@@ -930,6 +932,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return body.String()
 		}
 		if q := e.sliceType(t, n); q != nil {
+			e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
 			var a []string
 			for _, x := range n.Elts {
 				if _, ok := x.(*ast.KeyValueExpr); ok {
@@ -945,6 +948,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if hasArrayFields(t) {
 			e.checkSiblingTrapOrder(n.Elts, "addressable array record literal mixes calls with potentially trapping operands")
+		} else {
+			e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
 		}
 		typ := e.valueType(t, n)
 		var fields []string
