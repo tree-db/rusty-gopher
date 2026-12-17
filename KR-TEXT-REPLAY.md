@@ -11,7 +11,7 @@ The actual generated Rust crate is `generated/kr-text/`. Its manifest records
 all five source hashes and the one-to-one counterparts in `src/ported/`.
 There are no Rust dependencies and no runtime Go bridge.
 
-With Go 1.26.3 (Linux/amd64 v1), Rust installed, and no custom Go experiment or
+With Go 1.26.3 (Linux/amd64 v1), Rust 1.93.1, and no custom Go experiment or
 GOFLAGS, run `CARGO_BUILD_JOBS=1 GOMAXPROCS=1 ./verify-kr-text.sh`. The verifier
 is designed to run the six untouched tests in Go and both Rust profiles, check
 deterministic generation against the archive, compare an independent 222-input
