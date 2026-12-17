@@ -433,3 +433,12 @@ implied by the fixed-decimal adapter.
   both unchanged files and [replays](verify-easy-crc32.sh) its original
   test and all six synchronous subtests. An independent raw-byte
   string corpus compares 1,039 checksums per profile.
+
+### Unchanged Armon byte ring
+
+The complete pinned `github.com/armon/circbuf` package and all eight
+original tests translate using existing slice and record support.
+[Independent replay](CIRCBUF-REPLAY.md) distinguishes live short/aligned
+views from wrapped snapshots, preserves ordered overlapping copies, and
+compares 130 public observations per Rust profile. This is new coverage on
+existing compiler code, not general `bytes.Buffer` or any new I/O capability.

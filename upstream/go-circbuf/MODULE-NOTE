@@ -1,0 +1,1 @@
+This upstream revision predates go.mod. The small module declaration enables modern offline Go tools; both original Go source files and the MIT license are unchanged.

@@ -30,6 +30,7 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | Go ASCII85 codec and streams | [Implementation](generated/ascii85/src/ported/encoding/ascii85/ascii85.rs), [original tests in Rust](generated/ascii85/src/ported/encoding/ascii85/ascii85_test.rs) | [Nine unchanged tests and 27,168 byte-level comparisons](verify-ascii85.sh), including streaming and corrupt-input offsets |
 | Go DAG parser and graph algorithms | [Algorithms](generated/dag/src/ported/internal/dag/alg.rs), [parser](generated/dag/src/ported/internal/dag/parse.rs) | [Four unchanged Go tests and 597 exact observations per Rust profile](DAG-REPLAY.md) |
 | Go anchored diff + txtar | [Diff](generated/diff/src/ported/diff/diff.rs), [txtar](generated/diff/src/ported/txtar/archive.rs), [original Diff test](generated/diff/src/ported/diff/diff_test.rs) | [12 original archives visited in native Rust](verify-stock-diff.sh) and [2,618 independent parity cases](verify-diff-parity.sh), without Go at replay |
+| Armon circular byte buffer | [Implementation](generated/circbuf/src/ported/circbuf.rs), [original tests](generated/circbuf/src/ported/circbuf_test.rs) | [Eight unchanged tests and 130 observations](CIRCBUF-REPLAY.md), including 1 MiB ring wrap and retained aliases |
 
 ## Translate a package
 
