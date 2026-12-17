@@ -237,4 +237,6 @@ if [ "$alias_cmp" -ne 1 ]; then
     exit 1
 fi
 
+bash "$d/verify-stored-byte-capacity.sh" "$w/rusty"
+
 echo 'kr/text v0.2.0, five original source files, pinned no-inline Linux/amd64: PASS'
