@@ -1,0 +1,173 @@
+use go2rust_output::{go_slice::Slice, go_string::Str};
+use go2rust_output::{__BASE32__ as base32, __BASE64__ as base64, __WINDOW__ as window};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::hint::black_box;
+use std::io::{self, BufRead};
+use std::panic::{self, UnwindSafe};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+struct Counting;
+static ALLOCS: AtomicUsize = AtomicUsize::new(0);
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+// This private measurement harness delegates every request unchanged to
+// System. Setup, input parsing and output reporting are outside the window.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCS.fetch_add(1, Relaxed);
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new: usize) -> *mut u8 {
+        ALLOCS.fetch_add(1, Relaxed);
+        unsafe { System.realloc(ptr, layout, new) }
+    }
+}
+fn from_hex(s: &str) -> Vec<u8> {
+    if s == "-" || s == "nil" {
+        return vec![];
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+fn to_hex(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return "-".into();
+    }
+    let mut out = String::with_capacity(bytes.len() * 2);
+    use std::fmt::Write;
+    for b in bytes {
+        write!(out, "{b:02x}").unwrap();
+    }
+    out
+}
+fn show<const N: usize>(encode: &[u8; N], decode: &[u8; 256], pad: i32, strict: bool) -> String {
+    format!(
+        "OK {} {} {} {}",
+        to_hex(encode),
+        to_hex(decode),
+        pad,
+        strict
+    )
+}
+fn construct(f: impl FnOnce() -> String + UnwindSafe) -> String {
+    match panic::catch_unwind(f) {
+        Ok(out) => out,
+        Err(payload) => {
+            let msg = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied())
+                .unwrap();
+            format!("PANIC {msg}")
+        }
+    }
+}
+fn allocations() {
+    let dst = Slice::<u8>::make(512, None);
+    let src = Str::new(&[0xe5, 0xad, 0x97, 0xc0, 0].repeat(200));
+    let loops = 10_000;
+    let mut dynamic = 0;
+    let mut literal = 0;
+    let start = ALLOCS.load(Relaxed);
+    for _ in 0..loops {
+        dynamic += black_box(window::g_Copy(
+            black_box(dst.clone()),
+            black_box(src.clone()),
+        ));
+    }
+    let dynamic_allocs = ALLOCS.load(Relaxed) - start;
+    for _ in 0..loops {
+        literal += black_box(window::g_CopyLiteral(black_box(dst.clone())));
+    }
+    let literal_allocs = ALLOCS.load(Relaxed) - start - dynamic_allocs;
+    assert_eq!((dynamic_allocs, literal_allocs), (0, 0));
+    println!(
+        "allocations per copy: dynamic={dynamic_allocs} literal={literal_allocs}; checksum {}",
+        (dynamic + literal) / loops
+    );
+}
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some("alloc") {
+        allocations();
+        return;
+    }
+    panic::set_hook(Box::new(|_| {}));
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let cols: Vec<_> = line.split_whitespace().collect();
+        let key = format!("{} {}", cols[0], cols[1]);
+        match cols[0] {
+            "C32" | "C64" => {
+                let raw = from_hex(cols[2]);
+                let result = if cols[0] == "C32" {
+                    construct(|| {
+                        base32::g_NewEncoding(Str::new(&raw)).with(|n| {
+                            show(
+                                &n.g_encode.value(),
+                                &n.g_decodeMap.value(),
+                                n.g_padChar,
+                                false,
+                            )
+                        })
+                    })
+                } else {
+                    construct(|| {
+                        base64::g_NewEncoding(Str::new(&raw)).with(|n| {
+                            show(
+                                &n.g_encode.value(),
+                                &n.g_decodeMap.value(),
+                                n.g_padChar,
+                                n.g_strict,
+                            )
+                        })
+                    })
+                };
+                println!("{key} {result}");
+            }
+            "W" => {
+                let backing = if cols[3] == "nil" {
+                    Slice::default()
+                } else {
+                    Slice::literal(from_hex(cols[3]))
+                };
+                let (a, b, c) = (
+                    cols[4].parse().unwrap(),
+                    cols[5].parse().unwrap(),
+                    cols[6].parse().unwrap(),
+                );
+                let src = from_hex(cols[7]);
+                let (lo, hi) = (cols[8].parse().unwrap(), cols[9].parse().unwrap());
+                let dst = backing.view(Some(a), Some(b), Some(c));
+                let n = match cols[2] {
+                    "D" => window::g_Copy(dst.clone(), Str::new(&src[lo..hi])),
+                    "N" => window::g_CopyNamed(dst.clone(), Str::new(&src[lo..hi])),
+                    "V" => window::g_CopyView(
+                        backing.clone(),
+                        a as i64,
+                        b as i64,
+                        c as i64,
+                        Str::new(&src),
+                        lo as i64,
+                        hi as i64,
+                    ),
+                    "L" => window::g_CopyLiteral(dst.clone()),
+                    _ => unreachable!(),
+                };
+                println!(
+                    "{key} {n} {} {} {} {}",
+                    dst.len(),
+                    dst.cap(),
+                    dst.is_nil(),
+                    to_hex(&backing.to_vec())
+                );
+            }
+            _ => unreachable!(),
+        }
+    }
+}

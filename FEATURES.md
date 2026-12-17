@@ -178,6 +178,8 @@ The flat-record global subset admits a private immutable literal record and an e
 
 ### Go byte-string scans
 
+- [String-to-byte slice copy](STRING-COPY-REPLAY.md) lowers the real Go `copy(dst, srcString)` to a bounded raw byte copy into the existing slice and returns the number written. It preserves aliases, works without an allocator profile, and rejects ambiguous sibling effects or traps. This does not synthesize a `[]byte(srcString)` temporary.
+
 - Private builtin package string constants are inlined from Go type information even across source files in the same package. Plain exported string constants use static raw byte slices; named string constants remain unsupported.
 
 - Exact standard-library `strings.Index` is a byte-substring search; `strings.IndexAny` searches decoded Go runes while returning a byte offset. Both scan without allocating or changing their inputs.

@@ -92,6 +92,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "checked native test byte conversions"
 	case c.stringScans&stringUnicodeIsSpace != 0:
 		feature = "unicode.IsSpace"
+	case c.usesStringCopy:
+		feature = "copy from a string to a byte slice"
 	default:
 		return
 	}

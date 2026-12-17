@@ -72,6 +72,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		freeSnapshot bool            // not required before an ordinary call inside this operand
 		adapter      diffOperandKind // a checked adapter in this operand's evaluated expression
 		mathCall     bool            // operand contains an admitted exact binary64 math adapter
+		stringCopy   bool            // operand mutates byte backing from a string
 		format       formatOrder     // operand contains a newly admitted typed format adapter
 		newIOOrder   bool            // operand contains a newly admitted buffered or Unicode operation
 		runeText     bool            // operand contains a newly admitted exact rune conversion
@@ -197,6 +198,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.adapter = e.diffOperandAdapter(p)
 				}
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
+				f.stringCopy = f.stringCopy || stringCopyDestination(e.p, p) != nil
 				sig, _ := e.p.Info.TypeOf(p.Fun).(*types.Signature)
 				f.recordVararg = f.recordVararg || e.recordVariadicSignature(sig)
 				f.format = max(f.format, e.formatOrderCall(p))
@@ -279,6 +281,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				old.adapter = f.adapter
 			}
 			old.mathCall = old.mathCall || f.mathCall
+			old.stringCopy = old.stringCopy || f.stringCopy
 			old.format = max(old.format, f.format)
 		}
 		if len(group) > 1 {
@@ -295,6 +298,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, old.format.diagnostic())
 			case old.mathCall:
 				e.checkSiblingTrapOrder(group, "math adapter sibling expressions mix calls with potentially trapping operands")
+			case old.stringCopy:
+				e.checkSiblingTrapOrder(group, "string copy in enclosing operands mixes calls with potentially trapping operands")
 			case old.adapter != "":
 				e.checkSiblingTrapOrder(group, string(old.adapter)+" adapter in enclosing operands mixes calls with potentially trapping operands")
 			case old.runeText && !conversionCall:
