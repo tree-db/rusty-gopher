@@ -97,12 +97,18 @@ import sys
 p=Path(sys.argv[1]);s=p.read_text()
 needle="    let failed = Cell::new(false);"
 assert s.count(needle)==1
-p.write_text(s.replace(needle,'    println!("VISIT {}", String::from_utf8_lossy(name.bytes()));\n'+needle))
+# libtest can print the enclosing test's name without a trailing newline.
+p.write_text(s.replace(needle,'    println!("\\nVISIT {}", String::from_utf8_lossy(name.bytes()));\n'+needle))
 PY
-native rust test --offline --locked --lib g_TestDo -- --nocapture >"$w/visits"
-test "$(grep -c '^VISIT ' "$w/visits")" -eq 6
-grep -Fxq 'VISIT case-空字符串' "$w/visits"
-grep -Fxq 'VISIT case-空格' "$w/visits"
+sed -n 's|^    --- PASS: TestDo/\([^ ]*\) (.*|VISIT \1|p' "$w/stock-tests" | LC_ALL=C sort >"$w/expected-visits"
+test "$(wc -l <"$w/expected-visits")" -eq 6
+for runner in default single; do
+ visit_args=()
+ [[ "$runner" != single ]] || visit_args+=(--test-threads=1)
+ native rust test --offline --locked --lib g_TestDo -- --nocapture "${visit_args[@]}" >"$w/visits-$runner"
+ grep '^VISIT ' "$w/visits-$runner" | LC_ALL=C sort >"$w/actual-visits"
+ diff -u "$w/expected-visits" "$w/actual-visits"
+done
 mv "$w/original-subtest" "$w/rust/src/go_subtest.rs"
 sed -i 's/0xedb8_8320/0x82f6_3b78/' "$w/rust/src/go_std.rs"
 if native rust test --offline --locked --lib g_TestDo -- --nocapture >"$w/mutant" 2>&1; then exit 1; fi
