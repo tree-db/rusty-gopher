@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "string/crc32/crc32.go",
+      "rust": "src/ported/string/crc32/crc32.rs",
+      "package": "easy-func/string/crc32",
+      "role": "production",
+      "sha256": "18fa71bb9df8f9c633af5bedaf38d76695e63310039d06133541d53f8590b234"
+    },
+    {
+      "go": "string/crc32/crc32_test.go",
+      "rust": "src/ported/string/crc32/crc32_test.rs",
+      "package": "easy-func/string/crc32",
+      "role": "test",
+      "sha256": "aa55b9c7aae3733340249522c00da2357faf2cfdbb853350329a5bbf25e375df"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,24 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+
+	"easy-func/string/crc32"
+)
+
+func main() {
+	scan := bufio.NewScanner(os.Stdin)
+	for scan.Scan() {
+		b, err := hex.DecodeString(scan.Text())
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("%08x\n", crc32.Do(string(b)))
+	}
+	if err := scan.Err(); err != nil {
+		panic(err)
+	}
+}

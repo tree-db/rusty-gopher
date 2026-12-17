@@ -1,0 +1,11 @@
+package scope
+
+import "testing"
+
+func TestNonflat(t *testing.T) {
+	type item struct{ Contents []int }
+	row := struct{ Item item }{item{[]int{1, 2}}}
+	if row.Item.Contents[0] != 1 {
+		t.Fatal("unexpected value")
+	}
+}
