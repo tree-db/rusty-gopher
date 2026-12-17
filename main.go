@@ -28,6 +28,7 @@ import (
 type GoPackage struct {
 	ImportPath, Name, Dir, Export, ForTest string
 	Match                                  []string
+	Imports, TestImports, XTestImports     []string
 	ImportMap                              map[string]string
 	Module                                 *struct {
 		Main bool
@@ -390,6 +391,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	matches := 0
 	variants := map[string][]GoPackage{}
 	ordinary := map[string]bool{}
+	listed := map[string]GoPackage{}
 	var primary *Package
 	dec := json.NewDecoder(bytes.NewReader(data))
 	for {
@@ -406,6 +408,12 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			inside = standard.includes(p)
 		}
 		if selector != "" {
+			if includeTests {
+				if _, duplicate := listed[p.ImportPath]; duplicate {
+					fail("go-list", "duplicate package id: "+p.ImportPath)
+				}
+				listed[p.ImportPath] = p
+			}
 			if p.ForTest != "" {
 				variants[p.ForTest] = append(variants[p.ForTest], p)
 				continue
@@ -443,8 +451,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			if len(p.CgoFiles)+len(p.SFiles) > 0 {
 				fail("package-surface", p.ImportPath+": cgo and assembly are outside this slice")
 			}
-			if len(p.XTestGoFiles) > 0 && (selector == "" || tests != "include" || p.Dir != selectedDir || len(p.TestGoFiles) > 0 || p.Name == "main") {
-				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library with only external tests in --tests include mode")
+			if len(p.XTestGoFiles) > 0 && (selector == "" || tests != "include" || p.Dir != selectedDir || p.Name == "main") {
+				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library in --tests include mode")
 			}
 			q := &Package{GoPackage: p}
 			for _, name := range append(append([]string{}, p.GoFiles...), p.TestGoFiles...) {
@@ -466,7 +474,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	if len(c.pkgs) == 0 {
 		fail("module", "no Go packages selected")
 	}
-	external := c.addExternalTests(primary, variants, ordinary, standard != nil)
+	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
 	c.ext = importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
 		if f := exports[path]; f != "" {
 			return os.Open(f)

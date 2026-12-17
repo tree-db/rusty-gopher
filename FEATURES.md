@@ -60,7 +60,7 @@ See FEATURE-HISTORY.md for earlier versions.
 
 - Binary64 supports literals, basic arithmetic, comparisons, local scalar compound assignments, and the pinned `math.Floor`, `math.Abs`, `math.Inf`, `math.Min`, and `math.Max` adapters. The profile is Go 1.26.3 Linux/amd64 v1 and normal Rust builds for x86_64 Linux. If only tests or their exclusive dependencies use binary64, the target restriction applies only under Rust’s `cfg(test)` and the profile receipt records `test_only`. Constants use Go-rounded bit patterns; runtime signed zeros are retained. The replay compares NaNs by classification, not payload. Float32, dynamic float/integer casts, float map keys and float formatting beyond the fixed decimal subset are not lowered. Test-only numeric `%v` prints diagnostic values without promising byte-identical Go wording.
 - Unnamed records of plain scalar/string fields work as values and slice elements. Helpers are generated once per Go structural identity. Conversions and implicit assignments between distinct named and unnamed records reject rather than pretend the Rust types are interchangeable.
-- With an explicit library `--package` and all tests included, an unmodified external `package name_test` with ordinary tests can load as Go's actual external package. A default Rust build does not compile the external test or packages reached only by tests. Mixed internal/external tests, test-recompiled package variants and external harness/init are still rejected. Physical file names determine the output paths even in source with `//line` directives.
+- With an explicit library `--package` and all tests included, an unmodified external `package name_test` loads as Go's actual external package. [Checked mixed tests](MIXED-TEST-GRAPH.md) can include the same package's internal tests when the Go tool identifies exactly the ordinary library, its file-for-file augmentation, and the external package's direct remap to that augmentation. Internal/external tests and their exclusive dependencies are absent from a default Rust build. Reachable rebuilt dependency variants, arbitrary remaps and external harness/init are still rejected. Physical file names determine output paths even in source with `//line` directives.
 - Real-package gate: `verify-geometry.sh <pinned go-geom checkout>` translates the original Go production and external test files; it compares determinant signs with both Go and rational arithmetic. The upstream checkout is supplied by the caller, not redistributed in this repository.
 
 ### Direct scalar generic functions
@@ -241,10 +241,12 @@ The flat-record global subset admits a private immutable literal record and an e
   and release. The [replay](verify-cmerge.sh) visits all three original merge
   scenarios and compares 3,078 independently generated API records plus
   16 typed-array records per Rust profile.
-- The stock graph can include one ordinary external test variant with
-  no internal test files, no test-augmented import remaps, and no generated
-  Go test driver in Rust. Compiled test scope stays excluded from a Rust
-  production build. Mixed internal/external stock tests remain unsupported.
+- The stock graph can include an ordinary external test variant, or a
+  [checked mixed test graph](MIXED-TEST-GRAPH.md) with one direct augmented
+  library edge. Generated Go test drivers and their private dependency
+  variants are not Rust inputs, and test scope stays excluded from a
+  Rust production build. The graph loader does not lower otherwise
+  unsupported operations in original test bodies.
 - Fixed scalar arrays range over a value snapshot when elements are used;
   one-key ranges skip evaluation when the Go length is constant. The
   Go 1.26.3 compiler distinguishes an explicitly present blank second
