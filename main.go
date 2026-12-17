@@ -1633,6 +1633,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			if n.Tok != token.ASSIGN || e.sliceType(e0.TypeOf(x.X), x) == nil {
 				e.reject(n, "only simple slice-index assignment")
 			}
+			e.checkSliceTrapOrder(n)
 			return "{ let _g_slice_target = " + e.eval(x.X, nil) + "; let _g_slice_ix = " + e.eval(x.Index, nil) + "; let _g_slice_rhs = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; _g_slice_target.set(usize::try_from(_g_slice_ix).expect(\"slice index out of range\"),_g_slice_rhs); }\n"
 		}
 		a := e.lhs(n.Lhs[0])
