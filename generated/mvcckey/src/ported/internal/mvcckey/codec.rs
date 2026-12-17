@@ -752,10 +752,14 @@ pub fn g_grow(g_dst: crate::go_slice::Slice<u8>, g_additional: i64) -> crate::go
         }
     }
     let g_n: i64 = (((g_dst).clone()).len()).wrapping_add(g_additional);
-    let g_out: crate::go_slice::Slice<u8> = <crate::go_slice::Slice<u8>>::make(
-        usize::try_from(((g_dst).clone()).len()).expect("slice bound out of range"),
-        Some(usize::try_from(g_n).expect("slice bound out of range")),
-    );
+    let g_out: crate::go_slice::Slice<u8> = {
+        let _g_mk_len = ((g_dst).clone()).len();
+        let _g_mk_cap = g_n;
+        <crate::go_slice::Slice<u8>>::make(
+            usize::try_from(_g_mk_len).expect("slice length out of range"),
+            Some(usize::try_from(_g_mk_cap).expect("slice capacity out of range")),
+        )
+    };
     ((g_out).clone()).copy_from((g_dst).clone());
     return (g_out).clone();
 }

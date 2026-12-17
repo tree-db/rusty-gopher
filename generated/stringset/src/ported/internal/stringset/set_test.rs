@@ -43,34 +43,40 @@ fn g_TestStringSet() {
                 .len())
                 {
                     {
-                        let _g_format_arg_2 = g_tc;
-                        let _g_format_arg_3 = {
-                            let _g_receiver = g_set.clone();
-                            crate::p_ddbc8bdaec7731f4::g_Set::g_Len(_g_receiver)
+                        let mut _g_error_line = {
+                            let _g_format_arg_2 = g_tc;
+                            let _g_format_arg_3 = {
+                                let _g_receiver = g_set.clone();
+                                crate::p_ddbc8bdaec7731f4::g_Set::g_Len(_g_receiver)
+                            };
+                            let _g_format_arg_4 = (((g_testCases).clone())
+                                .get(usize::try_from(g_tc).expect("slice bound out of range")))
+                            .len();
+                            let mut _g_error_line = Vec::<u8>::new();
+                            _g_error_line
+                                .extend_from_slice((_g_format_arg_2).to_string().as_bytes());
+                            _g_error_line.push(58);
+                            _g_error_line.push(76);
+                            _g_error_line.push(101);
+                            _g_error_line.push(110);
+                            _g_error_line.push(40);
+                            _g_error_line.push(41);
+                            _g_error_line.push(32);
+                            _g_error_line.push(61);
+                            _g_error_line.push(32);
+                            _g_error_line
+                                .extend_from_slice((_g_format_arg_3).to_string().as_bytes());
+                            _g_error_line.push(59);
+                            _g_error_line.push(32);
+                            _g_error_line.push(119);
+                            _g_error_line.push(97);
+                            _g_error_line.push(110);
+                            _g_error_line.push(116);
+                            _g_error_line.push(32);
+                            _g_error_line
+                                .extend_from_slice((_g_format_arg_4).to_string().as_bytes());
+                            _g_error_line
                         };
-                        let _g_format_arg_4 = (((g_testCases).clone())
-                            .get(usize::try_from(g_tc).expect("slice bound out of range")))
-                        .len();
-                        let mut _g_error_line = Vec::<u8>::new();
-                        _g_error_line.extend_from_slice((_g_format_arg_2).to_string().as_bytes());
-                        _g_error_line.push(58);
-                        _g_error_line.push(76);
-                        _g_error_line.push(101);
-                        _g_error_line.push(110);
-                        _g_error_line.push(40);
-                        _g_error_line.push(41);
-                        _g_error_line.push(32);
-                        _g_error_line.push(61);
-                        _g_error_line.push(32);
-                        _g_error_line.extend_from_slice((_g_format_arg_3).to_string().as_bytes());
-                        _g_error_line.push(59);
-                        _g_error_line.push(32);
-                        _g_error_line.push(119);
-                        _g_error_line.push(97);
-                        _g_error_line.push(110);
-                        _g_error_line.push(116);
-                        _g_error_line.push(32);
-                        _g_error_line.extend_from_slice((_g_format_arg_4).to_string().as_bytes());
                         _g_failed.set(true);
                         _g_error_line.push(10);
                         {
@@ -97,37 +103,43 @@ fn g_TestStringSet() {
                         };
                         if (g_x != g_i) {
                             {
-                                let _g_format_arg_2 = g_tc;
-                                let _g_format_arg_3 = (g_s).clone();
-                                let _g_format_arg_4 = g_x;
-                                let _g_format_arg_5 = g_i;
-                                let mut _g_error_line = Vec::<u8>::new();
-                                _g_error_line
-                                    .extend_from_slice((_g_format_arg_2).to_string().as_bytes());
-                                _g_error_line.push(58);
-                                _g_error_line.push(73);
-                                _g_error_line.push(110);
-                                _g_error_line.push(100);
-                                _g_error_line.push(101);
-                                _g_error_line.push(120);
-                                _g_error_line.push(40);
-                                _g_error_line
-                                    .extend(crate::go_string::go_quote(&(_g_format_arg_3)));
-                                _g_error_line.push(41);
-                                _g_error_line.push(32);
-                                _g_error_line.push(61);
-                                _g_error_line.push(32);
-                                _g_error_line
-                                    .extend_from_slice((_g_format_arg_4).to_string().as_bytes());
-                                _g_error_line.push(59);
-                                _g_error_line.push(32);
-                                _g_error_line.push(119);
-                                _g_error_line.push(97);
-                                _g_error_line.push(110);
-                                _g_error_line.push(116);
-                                _g_error_line.push(32);
-                                _g_error_line
-                                    .extend_from_slice((_g_format_arg_5).to_string().as_bytes());
+                                let mut _g_error_line = {
+                                    let _g_format_arg_2 = g_tc;
+                                    let _g_format_arg_3 = (g_s).clone();
+                                    let _g_format_arg_4 = g_x;
+                                    let _g_format_arg_5 = g_i;
+                                    let mut _g_error_line = Vec::<u8>::new();
+                                    _g_error_line.extend_from_slice(
+                                        (_g_format_arg_2).to_string().as_bytes(),
+                                    );
+                                    _g_error_line.push(58);
+                                    _g_error_line.push(73);
+                                    _g_error_line.push(110);
+                                    _g_error_line.push(100);
+                                    _g_error_line.push(101);
+                                    _g_error_line.push(120);
+                                    _g_error_line.push(40);
+                                    _g_error_line
+                                        .extend(crate::go_string::go_quote(&(_g_format_arg_3)));
+                                    _g_error_line.push(41);
+                                    _g_error_line.push(32);
+                                    _g_error_line.push(61);
+                                    _g_error_line.push(32);
+                                    _g_error_line.extend_from_slice(
+                                        (_g_format_arg_4).to_string().as_bytes(),
+                                    );
+                                    _g_error_line.push(59);
+                                    _g_error_line.push(32);
+                                    _g_error_line.push(119);
+                                    _g_error_line.push(97);
+                                    _g_error_line.push(110);
+                                    _g_error_line.push(116);
+                                    _g_error_line.push(32);
+                                    _g_error_line.extend_from_slice(
+                                        (_g_format_arg_5).to_string().as_bytes(),
+                                    );
+                                    _g_error_line
+                                };
                                 _g_failed.set(true);
                                 _g_error_line.push(10);
                                 {
@@ -142,38 +154,44 @@ fn g_TestStringSet() {
                             crate::p_ddbc8bdaec7731f4::g_Search(g_set.clone(), (g_s).clone());
                         if (g_p != g_i) {
                             {
-                                let _g_format_arg_2 = g_tc;
-                                let _g_format_arg_3 = (g_s).clone();
-                                let _g_format_arg_4 = g_p;
-                                let _g_format_arg_5 = g_i;
-                                let mut _g_error_line = Vec::<u8>::new();
-                                _g_error_line
-                                    .extend_from_slice((_g_format_arg_2).to_string().as_bytes());
-                                _g_error_line.push(58);
-                                _g_error_line.push(83);
-                                _g_error_line.push(101);
-                                _g_error_line.push(97);
-                                _g_error_line.push(114);
-                                _g_error_line.push(99);
-                                _g_error_line.push(104);
-                                _g_error_line.push(40);
-                                _g_error_line
-                                    .extend(crate::go_string::go_quote(&(_g_format_arg_3)));
-                                _g_error_line.push(41);
-                                _g_error_line.push(32);
-                                _g_error_line.push(61);
-                                _g_error_line.push(32);
-                                _g_error_line
-                                    .extend_from_slice((_g_format_arg_4).to_string().as_bytes());
-                                _g_error_line.push(59);
-                                _g_error_line.push(32);
-                                _g_error_line.push(119);
-                                _g_error_line.push(97);
-                                _g_error_line.push(110);
-                                _g_error_line.push(116);
-                                _g_error_line.push(32);
-                                _g_error_line
-                                    .extend_from_slice((_g_format_arg_5).to_string().as_bytes());
+                                let mut _g_error_line = {
+                                    let _g_format_arg_2 = g_tc;
+                                    let _g_format_arg_3 = (g_s).clone();
+                                    let _g_format_arg_4 = g_p;
+                                    let _g_format_arg_5 = g_i;
+                                    let mut _g_error_line = Vec::<u8>::new();
+                                    _g_error_line.extend_from_slice(
+                                        (_g_format_arg_2).to_string().as_bytes(),
+                                    );
+                                    _g_error_line.push(58);
+                                    _g_error_line.push(83);
+                                    _g_error_line.push(101);
+                                    _g_error_line.push(97);
+                                    _g_error_line.push(114);
+                                    _g_error_line.push(99);
+                                    _g_error_line.push(104);
+                                    _g_error_line.push(40);
+                                    _g_error_line
+                                        .extend(crate::go_string::go_quote(&(_g_format_arg_3)));
+                                    _g_error_line.push(41);
+                                    _g_error_line.push(32);
+                                    _g_error_line.push(61);
+                                    _g_error_line.push(32);
+                                    _g_error_line.extend_from_slice(
+                                        (_g_format_arg_4).to_string().as_bytes(),
+                                    );
+                                    _g_error_line.push(59);
+                                    _g_error_line.push(32);
+                                    _g_error_line.push(119);
+                                    _g_error_line.push(97);
+                                    _g_error_line.push(110);
+                                    _g_error_line.push(116);
+                                    _g_error_line.push(32);
+                                    _g_error_line.extend_from_slice(
+                                        (_g_format_arg_5).to_string().as_bytes(),
+                                    );
+                                    _g_error_line
+                                };
                                 _g_failed.set(true);
                                 _g_error_line.push(10);
                                 {
@@ -190,37 +208,42 @@ fn g_TestStringSet() {
                         } != (g_s).clone())
                         {
                             {
-                                let _g_format_arg_2 = g_tc;
-                                let _g_format_arg_3 = g_i;
-                                let _g_format_arg_4 = {
-                                    let _g_receiver = g_set.clone();
-                                    crate::p_ddbc8bdaec7731f4::g_Set::g_Elem(_g_receiver, g_i)
+                                let mut _g_error_line = {
+                                    let _g_format_arg_2 = g_tc;
+                                    let _g_format_arg_3 = g_i;
+                                    let _g_format_arg_4 = {
+                                        let _g_receiver = g_set.clone();
+                                        crate::p_ddbc8bdaec7731f4::g_Set::g_Elem(_g_receiver, g_i)
+                                    };
+                                    let _g_format_arg_5 = (g_s).clone();
+                                    let mut _g_error_line = Vec::<u8>::new();
+                                    _g_error_line.extend_from_slice(
+                                        (_g_format_arg_2).to_string().as_bytes(),
+                                    );
+                                    _g_error_line.push(58);
+                                    _g_error_line.push(69);
+                                    _g_error_line.push(108);
+                                    _g_error_line.push(101);
+                                    _g_error_line.push(109);
+                                    _g_error_line.push(40);
+                                    _g_error_line.extend_from_slice(
+                                        (_g_format_arg_3).to_string().as_bytes(),
+                                    );
+                                    _g_error_line.push(41);
+                                    _g_error_line.push(32);
+                                    _g_error_line.push(61);
+                                    _g_error_line.push(32);
+                                    _g_error_line.extend_from_slice((_g_format_arg_4).bytes());
+                                    _g_error_line.push(59);
+                                    _g_error_line.push(32);
+                                    _g_error_line.push(119);
+                                    _g_error_line.push(97);
+                                    _g_error_line.push(110);
+                                    _g_error_line.push(116);
+                                    _g_error_line.push(32);
+                                    _g_error_line.extend_from_slice((_g_format_arg_5).bytes());
+                                    _g_error_line
                                 };
-                                let _g_format_arg_5 = (g_s).clone();
-                                let mut _g_error_line = Vec::<u8>::new();
-                                _g_error_line
-                                    .extend_from_slice((_g_format_arg_2).to_string().as_bytes());
-                                _g_error_line.push(58);
-                                _g_error_line.push(69);
-                                _g_error_line.push(108);
-                                _g_error_line.push(101);
-                                _g_error_line.push(109);
-                                _g_error_line.push(40);
-                                _g_error_line
-                                    .extend_from_slice((_g_format_arg_3).to_string().as_bytes());
-                                _g_error_line.push(41);
-                                _g_error_line.push(32);
-                                _g_error_line.push(61);
-                                _g_error_line.push(32);
-                                _g_error_line.extend_from_slice((_g_format_arg_4).bytes());
-                                _g_error_line.push(59);
-                                _g_error_line.push(32);
-                                _g_error_line.push(119);
-                                _g_error_line.push(97);
-                                _g_error_line.push(110);
-                                _g_error_line.push(116);
-                                _g_error_line.push(32);
-                                _g_error_line.extend_from_slice((_g_format_arg_5).bytes());
                                 _g_failed.set(true);
                                 _g_error_line.push(10);
                                 {
@@ -239,39 +262,44 @@ fn g_TestStringSet() {
                 );
                 if (g_p != (-1i64)) {
                     {
-                        let _g_format_arg_2 = g_tc;
-                        let _g_format_arg_3 = g_p;
-                        let mut _g_error_line = Vec::<u8>::new();
-                        _g_error_line.extend_from_slice((_g_format_arg_2).to_string().as_bytes());
-                        _g_error_line.push(58);
-                        _g_error_line.push(83);
-                        _g_error_line.push(101);
-                        _g_error_line.push(97);
-                        _g_error_line.push(114);
-                        _g_error_line.push(99);
-                        _g_error_line.push(104);
-                        _g_error_line.push(40);
-                        _g_error_line.push(34);
-                        _g_error_line.push(97);
-                        _g_error_line.push(112);
-                        _g_error_line.push(112);
-                        _g_error_line.push(108);
-                        _g_error_line.push(101);
-                        _g_error_line.push(34);
-                        _g_error_line.push(41);
-                        _g_error_line.push(32);
-                        _g_error_line.push(61);
-                        _g_error_line.push(32);
-                        _g_error_line.extend_from_slice((_g_format_arg_3).to_string().as_bytes());
-                        _g_error_line.push(59);
-                        _g_error_line.push(32);
-                        _g_error_line.push(119);
-                        _g_error_line.push(97);
-                        _g_error_line.push(110);
-                        _g_error_line.push(116);
-                        _g_error_line.push(32);
-                        _g_error_line.push(45);
-                        _g_error_line.push(49);
+                        let mut _g_error_line = {
+                            let _g_format_arg_2 = g_tc;
+                            let _g_format_arg_3 = g_p;
+                            let mut _g_error_line = Vec::<u8>::new();
+                            _g_error_line
+                                .extend_from_slice((_g_format_arg_2).to_string().as_bytes());
+                            _g_error_line.push(58);
+                            _g_error_line.push(83);
+                            _g_error_line.push(101);
+                            _g_error_line.push(97);
+                            _g_error_line.push(114);
+                            _g_error_line.push(99);
+                            _g_error_line.push(104);
+                            _g_error_line.push(40);
+                            _g_error_line.push(34);
+                            _g_error_line.push(97);
+                            _g_error_line.push(112);
+                            _g_error_line.push(112);
+                            _g_error_line.push(108);
+                            _g_error_line.push(101);
+                            _g_error_line.push(34);
+                            _g_error_line.push(41);
+                            _g_error_line.push(32);
+                            _g_error_line.push(61);
+                            _g_error_line.push(32);
+                            _g_error_line
+                                .extend_from_slice((_g_format_arg_3).to_string().as_bytes());
+                            _g_error_line.push(59);
+                            _g_error_line.push(32);
+                            _g_error_line.push(119);
+                            _g_error_line.push(97);
+                            _g_error_line.push(110);
+                            _g_error_line.push(116);
+                            _g_error_line.push(32);
+                            _g_error_line.push(45);
+                            _g_error_line.push(49);
+                            _g_error_line
+                        };
                         _g_failed.set(true);
                         _g_error_line.push(10);
                         {

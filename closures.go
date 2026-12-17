@@ -46,11 +46,14 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 	captured := map[*types.Var]bool{}
 	for _, fn := range order {
 		sig := info.TypeOf(fn).(*types.Signature)
-		if sig.Variadic() || sig.Results().Len() != 0 {
-			e.reject(fn, "local inline closure requires fixed parameters and no result")
+		if sig.Variadic() || sig.Results().Len() > 1 || (sig.Results().Len() == 1 && sig.Results().At(0).Name() != "") {
+			e.reject(fn, "local inline closure requires fixed parameters and at most one unnamed result")
 		}
 		for i := 0; i < sig.Params().Len(); i++ {
 			p := sig.Params().At(i)
+			if standardTestT(p.Type()) && len(e.testHandles) == 0 {
+				e.reject(fn, "local test helper requires a current testing.T handle")
+			}
 			if p.Name() == "" || p.Name() == "_" || e.slots[p] {
 				e.reject(fn, "local inline closure requires named non-addressed parameters")
 			}
@@ -62,7 +65,13 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 			}
 			if id, ok := n.(*ast.Ident); ok {
 				if v, ok := info.Uses[id].(*types.Var); ok && v.Parent() != e.p.Type.Scope() && (v.Pos() < fn.Pos() || v.Pos() >= fn.End()) {
-					if found[v] != nil || e.slots[v] || e.arraySlots[v] {
+					if found[v] != nil {
+						if !direct[id] || v.Pos() >= fn.Pos() {
+							e.reject(id, "closure may call only earlier directly bound closures")
+						}
+						return true
+					}
+					if e.slots[v] || e.arraySlots[v] {
 						e.reject(id, "capture of an inline closure or address-taken binding is not lowered")
 					}
 					captured[v] = true
@@ -105,16 +114,54 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 	})
 	return found
 }
+func standardTestT(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	p, ok := types.Unalias(t).(*types.Pointer)
+	if !ok {
+		return false
+	}
+	n, ok := types.Unalias(p.Elem()).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "testing" && n.Obj().Name() == "T"
+}
+func (e Emitter) testHandle(x ast.Expr) bool {
+	if len(e.testHandles) == 0 {
+		return false
+	}
+	id, ok := ast.Unparen(x).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, _ := e.p.Info.ObjectOf(id).(*types.Var)
+	return e.testHandles[v]
+}
 func (e Emitter) closureDecl(v *types.Var, fn *ast.FuncLit) string {
 	sig := e.p.Info.TypeOf(fn).(*types.Signature)
+	child := e
+	child.naked, child.loopExit, child.loopNext = "", "", ""
+	if len(e.testHandles) > 0 {
+		child.testHandles = map[*types.Var]bool{}
+		for t := range e.testHandles {
+			child.testHandles[t] = true
+		}
+	}
 	var params []string
 	for i := 0; i < sig.Params().Len(); i++ {
 		p := sig.Params().At(i)
+		if standardTestT(p.Type()) {
+			child.testHandles[p] = true
+			continue
+		}
 		params = append(params, "mut "+name(p.Name())+": "+e.valueType(p.Type(), fn))
 	}
-	child := e
-	child.naked, child.loopExit, child.loopNext = "", "", ""
-	return "let mut " + name(v.Name()) + " = |" + strings.Join(params, ", ") + "| {\n" + child.seq(fn.Body.List, nil) + "};\n"
+	var rt types.Type
+	out := ""
+	if sig.Results().Len() == 1 {
+		rt = sig.Results().At(0).Type()
+		out = " -> " + e.valueType(rt, fn)
+	}
+	return "let mut " + name(v.Name()) + " = |" + strings.Join(params, ", ") + "|" + out + " {\n" + child.seq(fn.Body.List, rt) + "};\n"
 }
 func (e Emitter) markTestFailure() string {
 	if len(e.closures) > 0 {

@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-func (e Emitter) testErrorf(n *ast.CallExpr) string {
+func (e Emitter) formatBytes(n *ast.CallExpr) string {
+	if n.Ellipsis.IsValid() {
+		e.reject(n, "formatted spread not lowered")
+	}
 	if len(n.Args) == 0 {
 		e.reject(n, "Errorf requires a format")
 	}
@@ -33,6 +36,9 @@ func (e Emitter) testErrorf(n *ast.CallExpr) string {
 			b.WriteString("_g_error_line.push(37); ")
 			continue
 		}
+		if !strings.ContainsRune("dsqv", rune(f[i])) {
+			e.reject(n, "unsupported format verb (only %d, %s, %q, %v for errors and %%)")
+		}
 		if arg >= len(n.Args) {
 			e.reject(n, "Errorf argument count mismatch")
 		}
@@ -43,6 +49,10 @@ func (e Emitter) testErrorf(n *ast.CallExpr) string {
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
 		if goBytes(typ) && f[i] == 'q' {
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&crate::go_string::Str::new(&(%s).to_vec()))); ", y)
+			continue
+		}
+		if f[i] == 'v' && goError(typ) {
+			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(e.bytes()), None=>_g_error_line.extend_from_slice(b\"<nil>\") }; ", y)
 			continue
 		}
 		ty, ok := typ.(*types.Basic)
@@ -66,12 +76,19 @@ func (e Emitter) testErrorf(n *ast.CallExpr) string {
 			}
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&(%s))); ", y)
 		default:
-			e.reject(n, "Errorf supports only %d, %s, %q and %%")
+			e.reject(n, "unsupported format verb (only %d, %s, %q, %v for errors and %%)")
 		}
 	}
 	if arg != len(n.Args) {
 		e.reject(n, "Errorf argument count mismatch")
 	}
-	b.WriteString(e.markTestFailure() + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } }")
-	return "{ " + pre.String() + b.String()
+	return "{ " + pre.String() + b.String() + " _g_error_line }"
 }
+func (e Emitter) testFormatted(n *ast.CallExpr, fatal bool) string {
+	s := "{ let mut _g_error_line = " + e.formatBytes(n) + "; " + e.markTestFailure() + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } "
+	if fatal {
+		s += "std::panic::resume_unwind(Box::new(\"Go test Fatalf\")); "
+	}
+	return s + "}"
+}
+func (e Emitter) testErrorf(n *ast.CallExpr) string { return e.testFormatted(n, false) }

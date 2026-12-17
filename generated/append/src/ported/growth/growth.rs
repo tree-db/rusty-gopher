@@ -9,34 +9,50 @@ pub fn g_Join(
     return ((g_s).clone()).append_slice((g_t).clone(), 8, false);
 }
 pub fn g_IntCap(g_n: i64) -> i64 {
-    return ((<crate::go_slice::Slice<i64>>::make(
-        usize::try_from(g_n).expect("slice bound out of range"),
-        Some(usize::try_from(g_n).expect("slice bound out of range")),
-    ))
+    return (({
+        let _g_mk_len = g_n;
+        let _g_mk_cap = g_n;
+        <crate::go_slice::Slice<i64>>::make(
+            usize::try_from(_g_mk_len).expect("slice length out of range"),
+            Some(usize::try_from(_g_mk_cap).expect("slice capacity out of range")),
+        )
+    })
     .append_values(vec![(1i64)], 8, false))
     .cap();
 }
 pub fn g_StringCap(g_n: i64) -> i64 {
-    return ((<crate::go_slice::Slice<crate::go_string::Str>>::make(
-        usize::try_from(g_n).expect("slice bound out of range"),
-        Some(usize::try_from(g_n).expect("slice bound out of range")),
-    ))
+    return (({
+        let _g_mk_len = g_n;
+        let _g_mk_cap = g_n;
+        <crate::go_slice::Slice<crate::go_string::Str>>::make(
+            usize::try_from(_g_mk_len).expect("slice length out of range"),
+            Some(usize::try_from(_g_mk_cap).expect("slice capacity out of range")),
+        )
+    })
     .append_values(vec![crate::go_string::Str::new(&[97])], 16, true))
     .cap();
 }
 pub fn g_BoolCap(g_n: i64) -> i64 {
-    return ((<crate::go_slice::Slice<bool>>::make(
-        usize::try_from(g_n).expect("slice bound out of range"),
-        Some(usize::try_from(g_n).expect("slice bound out of range")),
-    ))
+    return (({
+        let _g_mk_len = g_n;
+        let _g_mk_cap = g_n;
+        <crate::go_slice::Slice<bool>>::make(
+            usize::try_from(_g_mk_len).expect("slice length out of range"),
+            Some(usize::try_from(_g_mk_cap).expect("slice capacity out of range")),
+        )
+    })
     .append_values(vec![true], 1, false))
     .cap();
 }
 pub fn g_UintCap(g_n: i64) -> i64 {
-    return ((<crate::go_slice::Slice<u16>>::make(
-        usize::try_from(g_n).expect("slice bound out of range"),
-        Some(usize::try_from(g_n).expect("slice bound out of range")),
-    ))
+    return (({
+        let _g_mk_len = g_n;
+        let _g_mk_cap = g_n;
+        <crate::go_slice::Slice<u16>>::make(
+            usize::try_from(_g_mk_len).expect("slice length out of range"),
+            Some(usize::try_from(_g_mk_cap).expect("slice capacity out of range")),
+        )
+    })
     .append_values(vec![(1u16)], 2, false))
     .cap();
 }
