@@ -18,6 +18,17 @@ func (e Emitter) plainNamedValueRecord(t types.Type) bool {
 		v.Obj().Parent() != v.Obj().Pkg().Scope() || e.c.pkgs[v.Obj().Pkg().Path()] == nil {
 		return false
 	}
+	if result, seen := e.c.plainValueRecords[v]; seen {
+		return result
+	}
+	if e.c.plainValueRecords == nil {
+		e.c.plainValueRecords = make(map[*types.Named]bool)
+	}
+	// Membership depends only on the typed value graph and the already
+	// selected packages. Walk each named node once, not each embedding
+	// path. Mark it unproved before descending (direct value cycles are
+	// invalid Go, but are never treated as valid by a partial visit).
+	e.c.plainValueRecords[v] = false
 	r, ok := v.Underlying().(*types.Struct)
 	if !ok {
 		return false
@@ -29,6 +40,7 @@ func (e Emitter) plainNamedValueRecord(t types.Type) bool {
 			return false
 		}
 	}
+	e.c.plainValueRecords[v] = true
 	return true
 }
 

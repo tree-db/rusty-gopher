@@ -457,7 +457,9 @@ implied by the fixed-decimal adapter.
   finite range over fresh explicit variadic operands are checked at
   their known lengths. Mutable reads/writes, arbitrary code, cycles,
   unproved index bounds and escaping backing are rejected; this does
-  not implement general Go init.
+  not implement general Go init. The proof still conservatively checks both
+  branches of an if/else and the body of a proved empty variadic range;
+  a side effect in those dead statements can cause an upfront refusal.
 - The qualified `math.Hypot` uses Go 1.26.3 amd64's scaled formula and
   ordering of special values, not platform libm. Its non-NaN results
   and `math.Sqrt` use ordinary IEEE binary64 rounding; NaN payloads

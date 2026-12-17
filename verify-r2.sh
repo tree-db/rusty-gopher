@@ -24,6 +24,8 @@ cp -R "$d/upstream/geo-r2/r2" "$w/source/"
  go test -p 1 -count=1 -v ./r1 ./r2 >"$w/go-tests"
 )
 test "$(grep -c '^--- PASS: Test' "$w/go-tests")" -eq 28
+# Compiler-side shared-graph tests check memoization keeps proof limits.
+(cd "$d"; go test -p 1 -count=1 -run '^TestRecordProof' .)
 compiler=${R2_COMPILER:-"$w/gopher"}
 if [[ -z ${R2_COMPILER:-} ]]; then
  (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)

@@ -65,6 +65,8 @@ type Compiler struct {
 	genericCalls         map[*ast.CallExpr]*genericSpec
 	recordByNode         map[*ast.TypeSpec]*recordTemplate
 	recordByOrigin       map[*types.Named]*recordTemplate
+	plainValueRecords    map[*types.Named]bool
+	staticStringers      map[staticStringerKey]staticStringerProof
 	rangeOnly            map[*types.Func]map[int]bool
 	testHelpers          map[*types.Func]*testHelper
 	testRoots            map[*types.Func]bool

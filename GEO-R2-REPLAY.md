@@ -67,6 +67,13 @@ to build or run the included Rust.
   checks atomic refusal of the ambiguous keyed, unkeyed, nested, and enclosing
   operands. Explicit staging and call arguments that must finish before
   a later invocation continue to work in both Rust profiles.
+- **Shared proof work:** plain value-record shape and certified Stringer
+  proofs reuse typed subgraphs during translation. The latter retains the
+  32-method chain limit, filesystem test-vs-production scope, and cycle
+  checks even after a shorter proof warmed the cache. `go test -run
+  '^TestRecordProof'` checks those conditions; `go test -run '^$' -bench
+  '^BenchmarkRecordProofDAGs$'` measures cold proof calls separately from
+  source loading and emitted program execution.
 - **Optional performance sanity:** set `R2_BENCH=1` for seven timed samples
   of 5,000,000 actual `Point.Norm` calls per binary on one CPU, using matching
   runtime-created input and result checksums. This isolates the new numerical
