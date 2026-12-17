@@ -94,6 +94,8 @@ cp "$gr/VERSION" "$fake/"
 cp "$gr/src/go.mod" "$fake/src/"
 cp "$gr/src"/math/bits/{bits.go,bits_errors.go,bits_tables.go} "$fake/src/math/bits/"
 cp "$gr/src"/runtime/{panic.go,error.go} "$fake/src/runtime/"
+# Go module-cache sources may be read-only; only the mutation copy needs writing.
+chmod u+w "$fake/src/runtime/error.go"
 printf '\n// The source text no longer has the certified identity.\n' >>"$fake/src/runtime/error.go"
 if GOROOT="$fake" "$compiler" translate --source "$fake/src" --package ./math/bits --stock-stdlib --tests omit \
    --postprocess none --out "$w/altered" >"$w/altered.log" 2>&1; then exit 1; else test "$?" = 2; fi

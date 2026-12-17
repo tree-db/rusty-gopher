@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 )
 
-func (e Emitter) sortStable(n *ast.CallExpr) string {
+// Both lowering and Example reachability use these exact methods. The
+// source call contains no Len/Less/Swap selector of its own.
+func (e Emitter) stableSortCallbacks(n *ast.CallExpr) (*types.Named, [3]*types.Func) {
 	if len(n.Args) != 1 || n.Ellipsis.IsValid() {
 		e.reject(n, "sort.Stable requires one concrete selected receiver")
 	}
@@ -22,7 +24,7 @@ func (e Emitter) sortStable(n *ast.CallExpr) string {
 		e.reject(a, "sort.Stable requires a concrete named slice")
 	}
 	set := types.NewMethodSet(t)
-	method := func(name string, arity int, result types.Type) string {
+	method := func(name string, arity int, result types.Type) *types.Func {
 		m := set.Lookup(nil, name)
 		if m == nil || m.Indirect() || len(m.Index()) != 1 {
 			e.reject(a, "sort.Stable requires a direct value "+name+" method")
@@ -44,11 +46,18 @@ func (e Emitter) sortStable(n *ast.CallExpr) string {
 		} else if s.Results().Len() != 1 || !types.Identical(s.Results().At(0).Type(), result) {
 			e.reject(a, "sort.Stable method result: "+name)
 		}
-		return "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + flatMethodName(v, name)
+		return f
 	}
-	l, less, swap := method("Len", 0, types.Typ[types.Int]), method("Less", 2, types.Typ[types.Bool]), method("Swap", 2, nil)
+	return v, [3]*types.Func{method("Len", 0, types.Typ[types.Int]), method("Less", 2, types.Typ[types.Bool]), method("Swap", 2, nil)}
+}
+
+func (e Emitter) sortStable(n *ast.CallExpr) string {
+	v, callbacks := e.stableSortCallbacks(n)
+	symbol := func(m *types.Func) string {
+		return "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + flatMethodName(v, m.Name())
+	}
 	e.c.usesStd, e.c.usesStable = true, true
-	return fmt.Sprintf("{let _gs_receiver = %s; let _gs_n = %s(_gs_receiver.clone()); crate::go_std::sort_stable(_gs_n, |i,j| %s(_gs_receiver.clone(),i,j), |i,j| %s(_gs_receiver.clone(),i,j)); }", e.eval(a, t), l, less, swap)
+	return fmt.Sprintf("{let _gs_receiver = %s; let _gs_n = %s(_gs_receiver.clone()); crate::go_std::sort_stable(_gs_n, |i,j| %s(_gs_receiver.clone(),i,j), |i,j| %s(_gs_receiver.clone(),i,j)); }", e.eval(n.Args[0], v), symbol(callbacks[0]), symbol(callbacks[1]), symbol(callbacks[2]))
 }
 
 var sortStableFiles = map[string]string{

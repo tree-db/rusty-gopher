@@ -15,6 +15,7 @@ type testExample struct{ wanted string }
 // Apply the same runnable-output discovery as cmd/go; not every function
 // whose name starts with Example is an executable documentation test.
 func (c *Compiler) collectTestExamples() {
+	var external []*types.Func
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		for _, f := range p.Files {
@@ -41,12 +42,15 @@ func (c *Compiler) collectTestExamples() {
 				}
 				sig := fn.Type().(*types.Signature)
 				if n.Body == nil || sig.Params().Len() != 0 || sig.Results().Len() != 0 || sig.TypeParams().Len() != 0 || d.Unordered {
-					c.bad(n.Pos(), "example", "only ordered same-package Example roots without parameters or returns are supported")
+					c.bad(n.Pos(), "example", "only ordered Example roots without parameters or returns are supported")
 				}
 				if c.testExamples == nil {
 					c.testExamples = map[*types.Func]testExample{}
 				}
 				c.testExamples[fn] = testExample{strings.TrimSpace(d.Output)}
+				if p.ForTest != "" {
+					external = append(external, fn)
+				}
 			}
 		}
 	}
@@ -69,6 +73,234 @@ func (c *Compiler) collectTestExamples() {
 			c.bad(refs[0].Pos(), "example", "runnable Example must not be invoked as an ordinary function")
 		}
 	}
+	if len(external) != 0 {
+		c.checkExternalExampleExecution(external)
+	}
+}
+
+// Ordered transcript equality cannot qualify a traversal that the Go runtime
+// deliberately randomizes. Follow typed references through emitted helpers
+// (including passed callbacks), actual method sets, and pinned adapter
+// callback calls. This is a conservative reachability check,
+// not a proof that some use of a map is later sorted before it reaches stdout.
+func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
+	type body struct {
+		p *Package
+		d *ast.BlockStmt
+	}
+	bodies := map[*types.Func]body{}
+	for _, k := range c.keys() {
+		p := c.pkgs[k]
+		for _, f := range p.Files {
+			for _, d := range f.Decls {
+				decl, ok := d.(*ast.FuncDecl)
+				if !ok || decl.Body == nil {
+					continue
+				}
+				fn, ok := p.Info.Defs[decl.Name].(*types.Func)
+				if !ok {
+					continue
+				}
+				bodies[fn.Origin()] = body{p, decl.Body}
+			}
+		}
+	}
+	seen := map[*types.Func]bool{}
+	type dispatch struct {
+		iface  *types.Interface
+		method string
+	}
+	seenDispatch := map[dispatch]bool{}
+	var receivers []types.Type
+	var visit func(*types.Func)
+	var visitMethod func(types.Type, *types.Func)
+	visitMethod = func(t types.Type, wanted *types.Func) {
+		if t == nil || wanted == nil {
+			return
+		}
+		if iface, dynamic := t.Underlying().(*types.Interface); dynamic {
+			key := dispatch{iface, wanted.Id()}
+			if seenDispatch[key] {
+				return
+			}
+			seenDispatch[key] = true
+			if receivers == nil {
+				receivers = c.exampleConcreteReceivers()
+			}
+			for _, r := range receivers {
+				if types.Implements(r, iface) {
+					visitMethod(r, wanted)
+				}
+			}
+			return
+		}
+		m := types.NewMethodSet(t).Lookup(wanted.Pkg(), wanted.Name())
+		if m == nil || !types.Identical(m.Obj().Type(), wanted.Type()) {
+			return // signature identity ignores the receiver, not other arguments
+		}
+		fn := m.Obj().(*types.Func)
+		// A promoted method through an embedded interface can dispatch
+		// again. Its field's interface may differ from the outer one.
+		if recv := fn.Type().(*types.Signature).Recv(); recv != nil {
+			if _, dynamic := recv.Type().Underlying().(*types.Interface); dynamic {
+				visitMethod(recv.Type(), fn)
+				return
+			}
+		}
+		visit(fn)
+	}
+	visit = func(fn *types.Func) {
+		fn = fn.Origin()
+		b, exists := bodies[fn]
+		if !exists || seen[fn] {
+			return
+		}
+		seen[fn] = true
+		ast.Inspect(b.d, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.RangeStmt:
+				if t := b.p.Info.TypeOf(x.X); t != nil {
+					if _, isMap := t.Underlying().(*types.Map); isMap {
+						c.bad(x.Pos(), "example", "external Example reaches unordered Go map iteration")
+					}
+				}
+			case *ast.GoStmt:
+				c.bad(x.Pos(), "example", "external Example cannot launch a goroutine")
+			case *ast.Ident:
+				if g, ok := b.p.Info.ObjectOf(x).(*types.Func); ok {
+					visit(g)
+				}
+			case *ast.SelectorExpr:
+				s := b.p.Info.Selections[x]
+				if s != nil && s.Kind() != types.FieldVal {
+					if _, dynamic := s.Recv().Underlying().(*types.Interface); dynamic {
+						visitMethod(s.Recv(), s.Obj().(*types.Func))
+					}
+				}
+			case *ast.CallExpr:
+				// These imported adapters invoke callbacks that are
+				// not named by a selector in the original Go source.
+				if f := c.exampleStdlibCall(b.p, x); f != nil {
+					switch f.Pkg().Path() + "." + f.Name() {
+					case "sort.Stable":
+						e := Emitter{c: c, p: b.p}
+						_, callbacks := e.stableSortCallbacks(x)
+						for _, cb := range callbacks {
+							visit(cb)
+						}
+					case "io.ReadAll", "io.ReadFull":
+						params := f.Type().(*types.Signature).Params()
+						if x.Ellipsis.IsValid() || len(x.Args) != params.Len() {
+							break // not admitted by the positional reader adapter
+						}
+						if f.Name() == "ReadFull" && exampleEmptyReadWindow(b.p, x.Args[1]) {
+							break // a statically empty window never enters Read
+						}
+						read := types.NewMethodSet(params.At(0).Type()).Lookup(nil, "Read")
+						if read != nil {
+							visitMethod(b.p.Info.TypeOf(x.Args[0]), read.Obj().(*types.Func))
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+	for _, fn := range roots {
+		visit(fn)
+	}
+}
+
+// The exact io.ReadFull adapter's loop does not start for nil or a
+// directly empty slice literal. Ordinary Go argument evaluation remains
+// visible to the AST walk; this only suppresses the implicit Read edge.
+func exampleEmptyReadWindow(p *Package, x ast.Expr) bool {
+	switch x := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		_, nilValue := p.Info.ObjectOf(x).(*types.Nil)
+		return nilValue
+	case *ast.CompositeLit:
+		_, slice := p.Info.TypeOf(x).Underlying().(*types.Slice)
+		return slice && len(x.Elts) == 0
+	}
+	return false
+}
+
+// Inspect only a resolved package-qualified standard call. A translated
+// package's ordinary function body is already followed by the AST walk.
+func (c *Compiler) exampleStdlibCall(p *Package, n *ast.CallExpr) *types.Func {
+	sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	pkg, ok := p.Info.Uses[id].(*types.PkgName)
+	if !ok || c.pkgs[pkg.Imported().Path()] != nil {
+		return nil
+	}
+	fn, ok := p.Info.Uses[sel.Sel].(*types.Func)
+	if !ok || fn.Pkg() != pkg.Imported() {
+		return nil
+	}
+	return fn
+}
+
+// A concrete value's full method set may come from promoted methods or
+// from an instantiated named type. Look at declarations AND typed
+// expressions in the loaded graph, in source order for stable diagnoses.
+func (c *Compiler) exampleConcreteReceivers() []types.Type {
+	out := []types.Type{}
+	seen := map[types.Type]bool{}
+	eligible := func(t types.Type) {
+		if t == nil {
+			return
+		}
+		t = types.Unalias(t)
+		if ptr, ok := t.(*types.Pointer); ok {
+			t = types.Unalias(ptr.Elem())
+		}
+		if seen[t] {
+			return
+		}
+		seen[t] = true
+		switch x := t.(type) {
+		case *types.Named:
+			if _, iface := x.Underlying().(*types.Interface); iface || x.TypeParams().Len() != x.TypeArgs().Len() {
+				return
+			}
+		case *types.Struct:
+			hasEmbedding := false
+			for i := 0; i < x.NumFields(); i++ {
+				hasEmbedding = hasEmbedding || x.Field(i).Embedded()
+			}
+			if !hasEmbedding {
+				return
+			}
+		default:
+			return
+		}
+		out = append(out, t, types.NewPointer(t))
+	}
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, f := range p.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.TypeSpec:
+					if o := p.Info.Defs[x.Name]; o != nil {
+						eligible(o.Type())
+					}
+				case ast.Expr:
+					eligible(p.Info.TypeOf(x))
+				}
+				return true
+			})
+		}
+	}
+	return out
 }
 
 func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
