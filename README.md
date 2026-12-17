@@ -16,6 +16,7 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | TreeDB MVCC key codec | [Codec](generated/mvcckey/src/ported/internal/mvcckey/codec.rs), [read batch types](generated/mvcckey/src/ported/internal/mvcckey/read_batch.rs) | All production files and 53,096 independent comparisons. Original tests run in Go, not Rust. |
 | Go coverage byte buffer | [Implementation](generated/slicewriter/src/ported/internal/coverage/slicewriter/slicewriter.rs), [test](generated/slicewriter/src/ported/internal/coverage/slicewriter/slw_test.rs) | Unchanged upstream test and 54 independent observations of seek, overwrite, reads, and aliasing |
 | Go buffered byte editor | [Implementation](generated/edit/src/ported/cmd/internal/edit/edit.rs), [test](generated/edit/src/ported/cmd/internal/edit/edit_test.rs) | Unchanged upstream test and [12,699 differential records](verify-edit.sh), including exact sort callback order |
+| Binary64 arithmetic and floor | [Implementation](generated/binary64/src/ported/probe/core.rs) | [Bit-level replay](verify-float.sh); [real determinant package and external test](verify-geometry.sh) use a pinned upstream checkout |
 
 ## Translate a package
 
