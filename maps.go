@@ -77,6 +77,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		newIOOrder   bool            // operand contains a newly admitted buffered or Unicode operation
 		runeText     bool            // operand contains a newly admitted exact rune conversion
 		arrayPtr     bool            // operand contains an admitted pointer-to-array access
+		scalarPtr    bool            // operand contains a newly admitted builtin scalar pointer
 		checksum     bool            // operand contains a typed scoped checksum call
 		scalarIface  bool            // an evaluated scalar interface call or value
 		recordArray  bool            // a new plain-record array value or element read
@@ -110,6 +111,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				f.arrayPtr = f.arrayPtr || fixedArrayPointer(e.p.Info.TypeOf(x)) != nil
 				t := e.p.Info.TypeOf(x)
 				f.nestedAnon = f.nestedAnon || e.nestedAnonTestRecord(t)
+				f.scalarPtr = f.scalarPtr || scalarPointerElem(t) != nil
 				f.scalarIface = f.scalarIface || e.scalarIface(t) != nil
 				if a, ok := types.Unalias(t).(*types.Array); ok && e.plainNamedValueRecord(a.Elem()) {
 					f.recordArray = true
@@ -132,7 +134,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					}
 				}
 			case *ast.StarExpr:
-				if e.ptrElem(e.p.Info.TypeOf(p.X)) != nil {
+				if e.slotPointerElem(e.p.Info.TypeOf(p.X)) != nil {
 					f.lookup = true
 				}
 			case *ast.Ident:
@@ -272,6 +274,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.newIOOrder = old.newIOOrder || f.newIOOrder
 			old.runeText = old.runeText || f.runeText
 			old.arrayPtr = old.arrayPtr || f.arrayPtr
+			old.scalarPtr = old.scalarPtr || f.scalarPtr
 			old.checksum = old.checksum || f.checksum
 			old.scalarIface = old.scalarIface || f.scalarIface
 			old.recordArray = old.recordArray || f.recordArray
@@ -314,6 +317,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "record array sibling expressions mix calls with potentially trapping operands")
 			case old.recordVararg:
 				e.checkSiblingTrapOrder(group, "record variadic call in enclosing operands mixes calls with potentially trapping operands")
+			case old.scalarPtr:
+				e.checkSiblingTrapOrder(group, "scalar pointer sibling expressions mix calls with potentially trapping operands")
 			case old.scalarIface:
 				e.checkSiblingTrapOrder(group, "scalar interface sibling expressions mix calls with potentially trapping operands")
 			case old.nestedAnon:
@@ -330,6 +335,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// An ordinary helper/callback can reach an adapter even when
 				// this operand contains no imported call at all.
 				e.checkSiblingTrapOrder(group, "byte-string cursor graph mixes calls with potentially trapping operands")
+			case e.c.scalarPointerOrder:
+				// The call may reach a scalar pointer through an ordinary
+				// helper even when no pointer appears in these operands.
+				e.checkSiblingTrapOrder(group, "scalar-pointer graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through

@@ -10,7 +10,7 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 | Input and layout | Local module and package closure, one input Go file to one Rust file, Cargo wiring, file hash manifest. Exact package selection from full checkouts. | Arbitrary module dependencies, external tests, build matrix/cgo/assembly, multiple commands in one Cargo project. Selected-package mode emits selected tests, not dependency tests. |
 | Values | Integers including typed fixed-width signed/unsigned negation, bool, byte strings, fixed scalar arrays, named primitive types and methods, value structs, default zeros. | Float/complex, most interfaces, reflection, layout compatibility, general named slice conversions, arrays as fields. |
 | Functions | Direct calls/methods, methods on supported struct pointers, tuple/partial results, named and blank result slots, direct scalar variadic calls with preserved spread aliasing. | Generics, arbitrary method expressions/values, interface dispatch, general boxed closures, tuple-fed varargs, defer/recover. |
-| Pointers | One shared slot for a supported address-taken struct or named slice local; `&T{…}`, `new(T)`, explicit dereference copy, direct/nested fields and guarded local pointer receiver promotion, nil tests. | Pointer-valued fields, arbitrary address-of field/index, arbitrary pointer arithmetic, nonnil pointer equality, address-taken loop/parameter/result slots, ambiguous read/side-effect mixes. |
+| Pointers | Shared slots for admitted address-taken scalar locals/ordinary function parameters, struct or named slice locals; `&T{…}`, `new(T)`, explicit dereference copy, direct/nested fields and guarded local pointer receiver promotion, nil tests. | Pointer-valued fields, arbitrary address-of field/index, arbitrary pointer arithmetic, nonnil aggregate pointer equality, address-taken loop/result slots and unmodeled parameters, ambiguous read/side-effect mixes. |
 | Closures | Fixed-parameter, no-result local closures used only via direct calls; capture bindings may not be reassigned. Inline `sort.Search` predicate has separate restricted support. | Escaping/general closures, captured binding updates, nested local closures. |
 | Slices | Nil/empty, shared backing, literal/make, indexed read/write, reslice/copy, nested unnamed slices. Scalar `append` and `slices.Grow` under the explicit Go 1.26.3 heap profile; not a universal capacity claim. | Unprofiled append; arbitrary append of nested slices; some compound/parallel writes. |
 | Maps | Scalar keys/values and two layers of unnamed nested maps with scalar leaves; constant literals, make, len, nil, comma-ok, checked assignment order, delete/clear, value copies alias backing. Supported local ranges use canonical initial key order and live values; static global map literals retain source order. | Stock Go randomized iteration order, pointer/record/interface keys or values, deep/named maps, nonconstant literals, compound/parallel writes, ambiguous order. |
@@ -436,6 +436,28 @@ implied by the fixed-decimal adapter.
 - The [replay](verify-static-defer.sh) checks effects and operand order in both
   Go and Go-free Rust modes, including unwind after a body/registration panic
   without letting a deferred action itself panic.
+
+### Pointers to builtin scalar objects
+
+- The unchanged [Go issue26153](SCALAR-POINTER-REPLAY.md) compiler regression
+  exercises a caller string slot written through a by-value pointer parameter.
+- Take the address of a supported scalar local or ordinary function parameter,
+  allocate a zeroed scalar with new(T), or evaluate and copy a scalar with the
+  Go 1.26 form new(expr). Passing, returning, copying or rebinding a pointer
+  respects object identity and the lifetime of the old slot. Equality of two
+  scalar pointers compares slot identity, never values. Builtin byte/uint8
+  and rune/int32 aliases preserve Go type identity.
+- Loads and single stores retain the existing late nil check, including a
+  store whose RHS mutates the same slot. Ambiguous operand order is refused.
+  Aggregate and interior addresses, mutable globals, pointer-to-pointer,
+  pointer-bearing fields or containers, parallel pointer stores, named results,
+  addressed loop bindings and address-taken closure parameters are not added.
+- [Pinned differential replay](verify-scalar-pointers.sh) checks escaped
+  locals and independent parameter activations, caller-visible writes, nil
+  loads/stores and original self-check mutation detection in Go-free Rust
+  debug and release. This is not a performance parity claim: the Rust slot
+  is reference-counted, even where the Go compiler might keep its object on
+  the stack.
 
 ### Unchanged Go geometry real intervals and record test scopes
 
