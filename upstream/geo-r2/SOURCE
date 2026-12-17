@@ -1,0 +1,3 @@
+Official pin: https://github.com/golang/geo/tree/b8a198b3c3177c46fe561c0de25393107c3e0124/r2
+The selected upstream directory contains exactly r2/doc.go, r2/rect.go and r2/rect_test.go.
+Shared go.mod, go.sum, LICENSE, and imported r1 files are pinned from the same commit under ../geo-r1.

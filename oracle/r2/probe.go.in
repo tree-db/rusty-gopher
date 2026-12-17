@@ -1,0 +1,108 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"math"
+	"math/bits"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/golang/geo/r2"
+)
+
+func emit(w *bufio.Writer, x float64) {
+	if math.IsNaN(x) {
+		fmt.Fprint(w, " nan")
+	} else {
+		fmt.Fprintf(w, " %016x", math.Float64bits(x))
+	}
+}
+
+func point(w *bufio.Writer, p r2.Point) {
+	emit(w, p.X)
+	emit(w, p.Y)
+}
+
+func rect(w *bufio.Writer, r r2.Rect) {
+	point(w, r.Lo())
+	point(w, r.Hi())
+}
+
+func benchNorm() {
+	seed, checksum := uint64(0xe7d73402eae4ce6a), uint64(0)
+	next := func() float64 {
+		seed ^= seed << 13
+		seed ^= seed >> 7
+		seed ^= seed << 17
+		return math.Float64frombits(((seed>>55&255)+896)<<52 | seed&0x800fffffffffffff)
+	}
+	for i := 0; i < 5_000_000; i++ {
+		p := r2.Point{X: next(), Y: next()}
+		checksum = bits.RotateLeft64(checksum, 11) ^ math.Float64bits(p.Norm())
+	}
+	fmt.Printf("%016x\n", checksum)
+}
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--bench-norm" {
+		benchNorm()
+		return
+	}
+	in := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for in.Scan() {
+		f := strings.Fields(in.Text())
+		x := make([]float64, 0, len(f)-1)
+		for _, hex := range f[1:] {
+			bits, err := strconv.ParseUint(hex, 16, 64)
+			if err != nil {
+				panic(err)
+			}
+			x = append(x, math.Float64frombits(bits))
+		}
+		switch f[0] {
+		case "P":
+			p, q := r2.Point{X: x[0], Y: x[1]}, r2.Point{X: x[2], Y: x[3]}
+			emit(out, p.Norm())
+			point(out, p.Normalize())
+			point(out, p.Add(q))
+			point(out, p.Sub(q))
+			point(out, p.Ortho())
+			emit(out, p.Dot(q))
+			emit(out, p.Cross(q))
+			fmt.Fprintf(out, " %s", p.String())
+		case "R":
+			p, q, v := r2.Point{X: x[0], Y: x[1]}, r2.Point{X: x[2], Y: x[3]}, r2.Point{X: x[4], Y: x[5]}
+			a := r2.RectFromPoints(p, q, v)
+			b := r2.RectFromPoints([]r2.Point{p, q}...)
+			c := r2.RectFromCenterSize(p, r2.Point{X: math.Abs(q.X), Y: math.Abs(q.Y)})
+			rect(out, a)
+			rect(out, b)
+			rect(out, c)
+			rect(out, a.Union(c))
+			rect(out, a.Intersection(c))
+			point(out, a.ClampPoint(v))
+			point(out, a.Center())
+			point(out, a.VertexIJ(0, 1))
+			for _, corner := range a.Vertices() {
+				point(out, corner)
+			}
+			fmt.Fprintf(out, " %t %t %t %t %s", b.ContainsPoint(v), b.InteriorContainsPoint(v), a.Intersects(c), a.InteriorIntersects(c), a.String())
+		case "Z":
+			nilPoints := []r2.Point(nil)
+			rect(out, r2.RectFromPoints())
+			rect(out, r2.RectFromPoints(nilPoints...))
+			rect(out, r2.RectFromPoints([]r2.Point{}...))
+			rect(out, r2.EmptyRect())
+		default:
+			panic("unknown probe")
+		}
+		fmt.Fprintln(out)
+	}
+	if err := in.Err(); err != nil {
+		panic(err)
+	}
+}

@@ -103,10 +103,15 @@ func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bo
 		if ok && b.Info()&types.IsBoolean != 0 {
 			return booleanFormat, nil
 		}
-	case 'v':
-		if diagnostics {
+	case 's', 'v':
+		if d.verb == 's' || diagnostics {
 			if method := e.staticTestStringer(t); method != nil {
 				return stringerFormat, method
+			}
+			if a, ok := types.Unalias(t).(*types.Array); ok && diagnostics && d.verb == 'v' {
+				if method := e.staticTestStringer(a.Elem()); method != nil {
+					return stringerFormat, method
+				}
 			}
 		}
 	}

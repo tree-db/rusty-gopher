@@ -65,6 +65,8 @@ type Compiler struct {
 	genericCalls         map[*ast.CallExpr]*genericSpec
 	recordByNode         map[*ast.TypeSpec]*recordTemplate
 	recordByOrigin       map[*types.Named]*recordTemplate
+	plainValueRecords    map[*types.Named]bool
+	staticStringers      map[staticStringerKey]staticStringerProof
 	rangeOnly            map[*types.Func]map[int]bool
 	testHelpers          map[*types.Func]*testHelper
 	testRoots            map[*types.Func]bool
@@ -129,6 +131,7 @@ type Compiler struct {
 	usesBytesRepeat      bool
 	byteEdits            byteEdits
 	byteSliceHeaders     bool
+	usesValueRecordPaths bool
 	storedStringBytes    map[*ast.CallExpr]bool
 	usesPlainTestControl bool
 	usesEndian           bool
@@ -587,6 +590,7 @@ type Emitter struct {
 	ownedBuffers     map[*types.Var]bool
 	ownedBufferCalls map[*ast.CallExpr]ownedBufferCall
 	arraySlots       map[*types.Var]bool
+	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
 	formatReporters  map[*types.Var]formatReporter
 	scopedHashes     *scopedHashPlan
@@ -726,7 +730,11 @@ func (e Emitter) bound(x ast.Expr) string {
 }
 func (e Emitter) arrayType(t types.Type, n ast.Node) *types.Array {
 	if a, ok := t.(*types.Array); ok {
-		e.basic(a.Elem(), n)
+		if e.plainNamedValueRecord(a.Elem()) {
+			e.c.usesValueRecordPaths = true
+		} else {
+			e.basic(a.Elem(), n)
+		}
 		return a
 	}
 	return nil
@@ -811,7 +819,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return e.errorType()
 	}
 	if a := e.arrayType(t, n); a != nil {
-		return fmt.Sprintf("[%s; %d]", e.basic(a.Elem(), n), a.Len())
+		return fmt.Sprintf("[%s; %d]", e.valueType(a.Elem(), n), a.Len())
 	}
 	if r, ok := t.(*types.Struct); ok {
 		return e.anonRecord(r, n)
@@ -1104,6 +1112,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
 		}
 		if e.arrayType(info.TypeOf(n.X), n) != nil {
+			if v := e.recordArrayReads[n]; v != nil {
+				// An owned plain array cannot change during index evaluation.
+				// Stage any call/bounds conversion before borrowing its element.
+				return "{ let _g_record_index = " + e.index(n.Index) + "; " + e.object(v, v.Name()) + "[_g_record_index].clone() }"
+			}
 			return "(" + e.eval(n.X, nil) + ")[" + e.index(n.Index) + "].clone()"
 		}
 		if e.sliceType(info.TypeOf(n.X), n) == nil {
@@ -1133,7 +1146,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return e.mapLit(n, m)
 		}
 		if q := e.arrayType(t, n); q != nil {
-			e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
+			if e.plainNamedValueRecord(q.Elem()) {
+				// The outer literal has array type, but its evaluated
+				// siblings are records, not arrays. The enclosing operand
+				// walk therefore need not find the newly admitted array.
+				e.checkSiblingTrapOrder(n.Elts, "record array literal mixes calls with potentially trapping operands")
+			} else {
+				e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
+			}
 			var body strings.Builder
 			fmt.Fprintf(&body, "{let mut _ga: %s = %s; ", e.valueType(t, n), e.zero(t, n))
 			index := int64(0)
@@ -1169,6 +1189,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if hasArrayFields(t) {
 			e.checkSiblingTrapOrder(n.Elts, "addressable array record literal mixes calls with potentially trapping operands")
+		} else if e.nestedAnonTestRecord(t) {
+			// The outer row is the new representation. Its field
+			// operands may have entirely ordinary named record types.
+			e.checkSiblingTrapOrder(n.Elts, nestedAnonRecordOrder)
 		} else {
 			e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
 		}
@@ -1683,7 +1707,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
-					case "math.Abs", "math.Inf", "math.Min", "math.Max":
+					case "math.Abs", "math.Inf", "math.Min", "math.Max", "math.Hypot", "math.Sqrt":
 						fn, ok := info.Uses[sel.Sel].(*types.Func)
 						if !ok || fn.Pkg() != pkg.Imported() {
 							e.reject(n, "wrong typed origin for math adapter")
@@ -2223,6 +2247,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		if n.Tok == token.DEFINE {
 			fmt.Fprintf(&b, "let mut %s = %s;\n", dst, rhs)
 		} else {
+			if mixedRecordTypes(e.actualType(from), e.actualType(e.p.Info.TypeOf(x))) {
+				e.reject(x, "mixed named and anonymous record range assignment is not lowered")
+			}
 			fmt.Fprintf(&b, "%s = %s;\n", dst, e.rangeAssignmentRHS(x, from, rhs))
 		}
 	}
@@ -2241,9 +2268,6 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		bind(n.Key, m.Key(), "_gri")
 		bind(n.Value, m.Elem(), "_grvalue")
 	} else if slice := e.sliceType(t, n.X); slice != nil {
-		if n.Tok == token.ASSIGN && n.Value != nil && mixedRecordTypes(slice.Elem(), e.p.Info.TypeOf(n.Value)) {
-			e.reject(n.Value, "mixed named and anonymous record range assignment is not lowered")
-		}
 		value := ""
 		if e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
 			value = e.evalTableRead(n.X)
@@ -2794,6 +2818,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.typedRecover = e.planTypedRecover(f, sig)
+	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)

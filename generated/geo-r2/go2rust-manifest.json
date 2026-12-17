@@ -1,0 +1,43 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "r1/doc.go",
+      "rust": "src/ported/r1/doc.rs",
+      "package": "github.com/golang/geo/r1",
+      "role": "production",
+      "sha256": "34fc272532782b9bc55f7891ea2e71c83437f1f5a322aa51cffa70cfe98a2a5d"
+    },
+    {
+      "go": "r1/interval.go",
+      "rust": "src/ported/r1/interval.rs",
+      "package": "github.com/golang/geo/r1",
+      "role": "production",
+      "sha256": "23eb8c88afd91c5a70482b501ae1b9ff2dc59f279c4e6fd8ea4f56a8c0fd0d22"
+    },
+    {
+      "go": "r2/doc.go",
+      "rust": "src/ported/r2/doc.rs",
+      "package": "github.com/golang/geo/r2",
+      "role": "production",
+      "sha256": "bd14aa4da6b362e2cc0d9457a4f6790bd778298c1a8237b1fce4309c46822368"
+    },
+    {
+      "go": "r2/rect.go",
+      "rust": "src/ported/r2/rect.rs",
+      "package": "github.com/golang/geo/r2",
+      "role": "production",
+      "sha256": "9ff5480f403dce3977d8ac3dc07c15eb89d0ab3fb177d17d13845ac90f39ec0e"
+    },
+    {
+      "go": "r2/rect_test.go",
+      "rust": "src/ported/r2/rect_test.rs",
+      "package": "github.com/golang/geo/r2",
+      "role": "test",
+      "sha256": "c6e74f832bfb545783bf1f6c34a09f8fcffed16f74b2941200d3ab06695e2c48"
+    }
+  ],
+  "not_selected": [
+    "r1/interval_test.go"
+  ]
+}
