@@ -11,20 +11,22 @@ import (
 )
 
 type genericSpec struct {
-	Package   string   `json:"package"`
-	Function  string   `json:"function"`
-	TypeArgs  []string `json:"go_type_args"`
-	Symbol    string   `json:"rust_symbol"`
-	TestOnly  bool     `json:"test_only,omitempty"`
-	actual    map[*types.TypeParam]types.Type
-	signature *types.Signature
-	helper    *testHelper
+	Package    string   `json:"package"`
+	Function   string   `json:"function"`
+	TypeArgs   []string `json:"go_type_args"`
+	Symbol     string   `json:"rust_symbol"`
+	TestOnly   bool     `json:"test_only,omitempty"`
+	GoABISizes []int64  `json:"go_abi_sizes_bytes,omitempty"`
+	actual     map[*types.TypeParam]types.Type
+	signature  *types.Signature
+	helper     *testHelper
 }
 type genericDecl struct {
 	node   *ast.FuncDecl
 	pkg    *Package
 	origin *types.Signature
 	specs  map[string]*genericSpec
+	layout *abiSizePlan
 }
 
 func genericCallee(x ast.Expr) *ast.Ident {
@@ -58,17 +60,27 @@ func genericScalar(t types.Type) bool {
 // through compound types and a reachable instance graph.
 func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	fn, ok := p.Info.Defs[f.Name].(*types.Func)
-	if !ok || f.Recv != nil || f.Body == nil || f.Name.Name == "_" || ast.IsExported(f.Name.Name) {
-		c.bad(f.Pos(), "unsupported", "generic function must be a private local function with a body")
+	if !ok || f.Recv != nil || f.Body == nil || f.Name.Name == "_" {
+		c.bad(f.Pos(), "unsupported", "generic function must be a local function with a body")
 	}
 	sig := fn.Type().(*types.Signature)
+	layout := c.planABISize(p, f, sig)
+	if ast.IsExported(f.Name.Name) && layout == nil {
+		c.bad(f.Pos(), "unsupported", "generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body")
+	}
 	if c.testHelpers[fn] != nil {
-		return &genericDecl{f, p, sig, map[string]*genericSpec{}}
+		if layout != nil {
+			c.bad(f.Pos(), "unsupported", "Go ABI Sizeof helpers require scalar runtime parameters")
+		}
+		return &genericDecl{f, p, sig, map[string]*genericSpec{}, nil}
 	}
 	if sig.Variadic() || sig.Results().Len() > 1 {
 		c.bad(f.Pos(), "unsupported", "generic scalar functions cannot be variadic or return a tuple")
 	}
 	check := func(t types.Type) {
+		if layout != nil && !genericScalar(t) {
+			c.bad(f.Pos(), "unsupported", "Go ABI Sizeof runtime signature must use exact scalars")
+		}
 		if _, ok := t.(*types.TypeParam); !ok && !genericScalar(t) {
 			c.bad(f.Pos(), "unsupported", "generic function parameter and result must be a type parameter or exact scalar")
 		}
@@ -79,12 +91,27 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	for i := 0; i < sig.Results().Len(); i++ {
 		check(sig.Results().At(i).Type())
 	}
+	ordinaryCalls := map[*ast.Ident]bool{}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		if n == nil {
 			return true
 		}
+		if layout != nil {
+			if s, ok := n.(ast.Stmt); ok && layout.skip[s] {
+				return false
+			}
+			if call, ok := n.(*ast.CallExpr); ok && layout.casts[call] != nil {
+				return false
+			}
+		}
 		switch q := n.(type) {
 		case *ast.CallExpr:
+			if layout != nil {
+				if id := abiScalarCall(p, q); id != nil {
+					ordinaryCalls[id] = true
+					break
+				}
+			}
 			if !p.Info.Types[q.Fun].IsType() {
 				c.bad(q.Pos(), "unsupported", "calls inside generic function bodies are not lowered")
 			}
@@ -100,6 +127,14 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 			if tv.Type != nil {
 				switch x := tv.Type.(type) {
 				case *types.TypeParam:
+					if layout != nil {
+						c.bad(e.Pos(), "unsupported", "Go ABI layout type cannot appear in a runtime expression")
+					}
+				case *types.Signature:
+					id, _ := e.(*ast.Ident)
+					if !ordinaryCalls[id] {
+						c.bad(e.Pos(), "unsupported", "generic scalar body contains a compound type")
+					}
 				case *types.Basic:
 					if !genericScalar(x) && x.Info()&types.IsUntyped == 0 {
 						c.bad(e.Pos(), "unsupported", "generic scalar body contains a nonscalar expression")
@@ -111,7 +146,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		}
 		return true
 	})
-	return &genericDecl{f, p, sig, map[string]*genericSpec{}}
+	return &genericDecl{f, p, sig, map[string]*genericSpec{}, layout}
 }
 
 func (c *Compiler) collectGenericCalls() {
@@ -167,8 +202,23 @@ func (c *Compiler) collectGenericCalls() {
 						}
 						actual := map[*types.TypeParam]types.Type{}
 						args := make([]string, instance.TypeArgs.Len())
+						var abiSizes []int64
 						for i := range args {
 							t := instance.TypeArgs.At(i)
+							if gd.layout != nil {
+								key, ok := abiSizeKey(t)
+								if !ok {
+									c.bad(id.Pos(), "unsupported", "Go ABI Sizeof type argument lacks a supported concrete identity")
+								}
+								size := types.SizesFor("gc", "amd64").Sizeof(t)
+								if size < 0 {
+									c.bad(id.Pos(), "unsupported", "Go ABI Sizeof overflows the selected layout")
+								}
+								args[i] = key
+								abiSizes = append(abiSizes, size)
+								actual[gd.origin.TypeParams().At(i)] = t
+								continue
+							}
 							helper := c.testHelpers[fn]
 							if !genericScalar(t) && (helper == nil || !c.checkPlainRecord(t, false)) {
 								c.bad(id.Pos(), "unsupported", "generic type arguments require scalars or concrete test-helper flat records")
@@ -184,7 +234,7 @@ func (c *Compiler) collectGenericCalls() {
 						key := string(encoded)
 						spec := gd.specs[key]
 						if spec == nil {
-							spec = &genericSpec{Package: p.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, actual: actual, signature: s, helper: c.testHelpers[fn]}
+							spec = &genericSpec{Package: p.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, GoABISizes: abiSizes, actual: actual, signature: s, helper: c.testHelpers[fn]}
 							gd.specs[key] = spec
 						}
 						if !testFile {
@@ -204,6 +254,7 @@ func (c *Compiler) collectGenericCalls() {
 			}
 		}
 	}
+	c.emitABISizeReceipt()
 }
 func (e Emitter) actualType(t types.Type) types.Type {
 	if len(e.genericActual) == 0 || t == nil {
@@ -264,6 +315,7 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	info := *q.Info
 	info.Types = make(map[ast.Expr]types.TypeAndValue)
 	e.genericActual = s.actual
+	e.abiPlan = d.layout
 	e.genericName = s.Symbol
 	e.emissionTestOnly = e.emissionTestOnly || s.TestOnly
 	// Preserve original Defs, Uses and variables; alter only the visible types

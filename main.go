@@ -59,6 +59,7 @@ type Compiler struct {
 	ext                  types.Importer
 	files                map[string][]byte
 	manifest             []Entry
+	usesReaderIO         bool
 	usesSubtests         bool
 	usesSlice            bool
 	usesStd              bool
@@ -74,6 +75,7 @@ type Compiler struct {
 	usesMap              bool
 	usesPtr              bool
 	usesBytesCompare     bool
+	usesBytesRepeat      bool
 	usesEndian           bool
 	heapClasses          string
 }
@@ -409,6 +411,7 @@ type Emitter struct {
 	naked            string
 	genericActual    map[*types.TypeParam]types.Type
 	genericName      string
+	abiPlan          *abiSizePlan
 }
 
 func (e Emitter) production() bool {
@@ -578,6 +581,10 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if r := e.concreteRecord(t, n); r != nil {
 		return "crate::" + packageName(r.Package) + "::" + r.Symbol
 	}
+	if kind := e.readerKind(t); kind != noReader {
+		e.c.usesReaderIO = true
+		return "crate::go_io::" + string(kind)
+	}
 	if el := e.ptrElem(t); el != nil {
 		e.c.usesPtr = true
 		return "crate::go_ptr::Ptr<" + e.valueType(el, n) + ">"
@@ -658,6 +665,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		if len(f.Names) == 0 || f.Tag != nil {
 			e.reject(f, "embedded or tagged field")
 		}
+		if e.readerKind(e.p.Info.TypeOf(f.Type)) != noReader {
+			e.reject(f, "reader fields are not lowered")
+		}
 		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok {
 			e.reject(f.Type, "pointer fields are not lowered")
 		}
@@ -721,6 +731,13 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	if e.abiPlan != nil {
+		if call, ok := ast.Unparen(x).(*ast.CallExpr); ok {
+			if tp := e.abiPlan.casts[call]; tp != nil {
+				return fmt.Sprintf("%du64", types.SizesFor("gc", "amd64").Sizeof(e.genericActual[tp]))
+			}
+		}
+	}
 	want = e.actualType(want)
 	if e.testHandle(x) {
 		e.reject(x, "testing.T is only usable as a verified test handle")
@@ -731,6 +748,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	}
 	if goError(want) && !goError(info.TypeOf(x)) && !e.nilLiteral(x) {
 		e.reject(x, "conversion from concrete value to Go error is not lowered")
+	}
+	if code, ok := e.readerConversion(x, want); ok {
+		return code
 	}
 	if g := e.globalVar(x); g != nil {
 		if globalTableType(g.Type()) {
@@ -866,6 +886,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
+		if out := e.ioSentinel(n); out != "" {
+			return out
+		}
 		if sel := info.Selections[n]; sel != nil {
 			if sel.Kind() != types.FieldVal {
 				e.reject(n, "method values and method expressions are not lowered")
@@ -944,6 +967,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				method = "is_some"
 			}
 			return "(" + e.eval(side, nil) + ")." + method + "()"
+		}
+		if e.readerKind(lt) != noReader || e.readerKind(rt) != noReader {
+			return e.readerCompare(n)
 		}
 		if e.ptrElem(lt) != nil || e.ptrElem(rt) != nil {
 			if n.Op != token.EQL && n.Op != token.NEQ {
@@ -1061,6 +1087,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					return "(" + name(v.Name()) + ")(" + strings.Join(args, ", ") + ")"
 				}
 			}
+		}
+		if out, ok := e.readerCall(n); ok {
+			return out
 		}
 		if cmp := standardCompare(e.p, n); cmp != nil && e.c.pkgs["cmp"] == nil {
 			return e.compareStrings(n, cmp)
@@ -1274,6 +1303,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "bytes.Equal":
 						adapter = "equal_bytes"
 						e.c.usesBytesCompare = true
+					case "bytes.Repeat":
+						adapter = "repeat_bytes"
+						e.c.usesBytesRepeat = true
 					case "bytes.IndexByte":
 						adapter = "index_byte"
 					case "unicode/utf8.Valid":
@@ -1351,7 +1383,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "()"
 					case "Fatalf":
 						return e.testFormatted(n, true)
-					case "Fatal", "Error", "Errorf":
+					case "Error":
+						return e.testPlainError(n)
+					case "Fatal":
+						if len(n.Args) == 1 && goError(info.TypeOf(n.Args[0])) {
+							return e.testFatalError(n.Args[0])
+						}
+					case "Errorf":
 					default:
 						e.reject(sel, "unsupported operation on forwarded testing.T")
 					}
@@ -1368,9 +1406,6 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							return e.testErrorf(n)
 						}
 						return "{ let _msg = crate::go_string::go_quote(&" + e.eval(n.Args[1], nil) + "); " + e.markTestFailure() + " eprintln!(\"{}{}\", " + quote(strings.TrimSuffix(f, "%q")) + ", String::from_utf8_lossy(&_msg)); }"
-					}
-					if sel.Sel.Name == "Error" {
-						e.reject(n, "testing.Error accumulation")
 					}
 					var args []string
 					for _, arg := range n.Args {
@@ -1531,6 +1566,9 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 			if mixedRecordTypes(t.At(i).Type(), target) {
 				e.reject(n, "mixed named and anonymous record tuple is not lowered")
 			}
+			if to := e.readerKind(target); to != noReader && e.readerKind(t.At(i).Type()) != to {
+				e.reject(n, "tuple reader conversion requires separate assignments")
+			}
 			if goError(target) && !goError(t.At(i).Type()) {
 				e.reject(n, "tuple conversion to Go error is not lowered")
 			}
@@ -1673,6 +1711,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if e.abiPlan != nil && e.abiPlan.skip[s] {
+		return ""
+	}
 	switch n := s.(type) {
 	case *ast.BlockStmt:
 		return "{\n" + e.seq(n.List, ret) + "}\n"
@@ -2259,7 +2300,7 @@ func (c *Compiler) emit() {
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(test && v == "reflect") {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowABIUnsafe(p, f)) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -2400,7 +2441,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesStable {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable {
 		var features []string
 		if c.usesStable {
 			c.sortStableProfile()
@@ -2410,6 +2451,10 @@ func (c *Compiler) emit() {
 		if c.usesBytesCompare {
 			features = append(features, quote("bytes.HasPrefix"), quote("bytes.Equal"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(bytesCompareRuntime)...)
+		}
+		if c.usesBytesRepeat {
+			features = append(features, quote("bytes.Repeat"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(bytesRepeatRuntime)...)
 		}
 		if c.usesSearch {
 			features = append(features, quote("sort.Search (inline func(int) bool)"))
@@ -2426,6 +2471,7 @@ func (c *Compiler) emit() {
 		stamp := c.files["go2rust-stdlib-adapters.json"]
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
 	}
+	c.emitReaderIO(&top)
 	if c.usesSubtests {
 		top.WriteString("#[cfg(test)] mod go_subtest;\n")
 		c.files["src/go_subtest.rs"] = []byte(subtestRuntime)

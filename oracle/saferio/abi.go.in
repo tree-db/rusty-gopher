@@ -1,0 +1,23 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+
+	"example.org/saferio-replay/internal/saferio"
+)
+
+func main() {
+	in := bufio.NewReader(os.Stdin)
+	w := bufio.NewWriter(os.Stdout)
+	defer w.Flush()
+	for {
+		var kind int
+		var n uint64
+		if _, err := fmt.Fscan(in, &kind, &n); err != nil {
+			break
+		}
+		fmt.Fprintln(w, saferio.Layout(kind, n))
+	}
+}

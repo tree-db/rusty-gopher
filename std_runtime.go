@@ -170,3 +170,16 @@ pub fn equal_bytes(a: Slice<u8>, b: Slice<u8>) -> bool {
     a.len()==b.len() && has_prefix(a,b)
 }
 `
+
+const bytesRepeatRuntime = `
+pub fn repeat_bytes(src: Slice<u8>, count: i64) -> Slice<u8> {
+    assert!(count >= 0, "bytes: negative Repeat count");
+    // The native Go int profile is amd64. Reject product overflow before
+    // reserving storage, and return a fresh, non-nil header even for zero.
+    let n = src.len().checked_mul(count).expect("bytes: Repeat output length overflow");
+    if n == 0 { return Slice::literal(Vec::new()); }
+    let data = src.to_vec();
+    let count = usize::try_from(count).expect("bytes: Repeat output length overflow");
+    Slice::literal(if count == 1 { data } else { data.repeat(count) })
+}
+`

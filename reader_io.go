@@ -1,0 +1,446 @@
+package main
+
+import (
+	"encoding/json"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+// This is an allowlist of exact standard-library I/O types, not an
+// implementation of Go's general interface conversions, equality, or RTTI.
+type readerKind string
+
+const (
+	noReader      readerKind = ""
+	streamReader  readerKind = "Reader"
+	offsetReader  readerKind = "ReaderAt"
+	bytesReader   readerKind = "BytesReader"
+	sectionReader readerKind = "SectionReader"
+)
+
+func (e Emitter) readerKind(t types.Type) readerKind {
+	t = types.Unalias(t)
+	ptr, isPtr := t.(*types.Pointer)
+	if isPtr {
+		t = types.Unalias(ptr.Elem())
+	}
+	n, ok := t.(*types.Named)
+	if !ok {
+		return noReader
+	}
+	p := n.Obj().Pkg()
+	if p == nil || e.c.pkgs[p.Path()] != nil {
+		return noReader
+	}
+	switch p.Path() + "." + n.Obj().Name() {
+	case "io.Reader":
+		if !isPtr {
+			return streamReader
+		}
+	case "io.ReaderAt":
+		if !isPtr {
+			return offsetReader
+		}
+	case "bytes.Reader":
+		if isPtr {
+			return bytesReader
+		}
+	case "io.SectionReader":
+		if isPtr {
+			return sectionReader
+		}
+	}
+	return noReader
+}
+
+func (e Emitter) readerConversion(x ast.Expr, want types.Type) (string, bool) {
+	to := e.readerKind(want)
+	if to == noReader {
+		return "", false
+	}
+	if e.nilLiteral(x) {
+		return "<" + e.valueType(want, x) + ">::default()", true
+	}
+	from := e.readerKind(e.p.Info.TypeOf(x))
+	if from == to {
+		return "", false
+	}
+	if from == bytesReader || from == sectionReader {
+		src := "(" + e.eval(x, nil) + ")"
+		switch to {
+		case streamReader:
+			return src + ".as_reader()", true
+		case offsetReader:
+			return src + ".as_reader_at()", true
+		}
+	}
+	e.reject(x, "reader conversion requires an exact supported stdlib reader type")
+	return "", false
+}
+
+func (e Emitter) readerCompare(n *ast.BinaryExpr) string {
+	if n.Op != token.EQL && n.Op != token.NEQ {
+		e.reject(n, "reader comparison supports only nil")
+	}
+	side := n.X
+	if e.nilLiteral(n.X) {
+		side = n.Y
+	} else if !e.nilLiteral(n.Y) {
+		e.reject(n, "reader comparison supports only nil")
+	}
+	result := "(" + e.eval(side, nil) + ").is_nil()"
+	if n.Op == token.NEQ {
+		return "!" + result
+	}
+	return result
+}
+
+func (e Emitter) ioSentinel(n *ast.SelectorExpr) string {
+	id, ok := ast.Unparen(n.X).(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	pkg, ok := e.p.Info.Uses[id].(*types.PkgName)
+	if !ok || pkg.Imported().Path() != "io" || e.c.pkgs["io"] != nil {
+		return ""
+	}
+	v, ok := e.p.Info.Uses[n.Sel].(*types.Var)
+	if !ok || v.Pkg() != pkg.Imported() || !goError(v.Type()) {
+		return ""
+	}
+	switch v.Name() {
+	case "EOF":
+		e.c.usesReaderIO = true
+		return "crate::go_io::eof()"
+	case "ErrUnexpectedEOF":
+		e.c.usesReaderIO = true
+		return "crate::go_io::unexpected_eof()"
+	}
+	return ""
+}
+
+func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
+	info := e.p.Info
+	if info.Types[n.Fun].IsType() {
+		if to := e.readerKind(info.TypeOf(n)); to != noReader {
+			if len(n.Args) != 1 || n.Ellipsis.IsValid() {
+				e.reject(n, "invalid reader conversion")
+			}
+			return e.eval(n.Args[0], info.TypeOf(n)), true
+		}
+		return "", false
+	}
+	sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return "", false
+	}
+	if m := info.Selections[sel]; m != nil {
+		kind := e.readerKind(m.Recv())
+		if kind == noReader {
+			return "", false
+		}
+		if m.Kind() != types.MethodVal || len(m.Index()) != 1 {
+			e.reject(n, "reader calls require a direct method")
+		}
+		f := m.Obj().(*types.Func)
+		wantPkg := "io"
+		if kind == bytesReader {
+			wantPkg = "bytes"
+		}
+		if f.Pkg() == nil || f.Pkg().Path() != wantPkg {
+			e.reject(n, "reader calls require the standard method")
+		}
+		var method string
+		switch f.Name() {
+		case "Read":
+			if kind != offsetReader {
+				method = "read"
+			}
+		case "ReadAt":
+			if kind != streamReader {
+				method = "read_at"
+			}
+		}
+		if method == "" {
+			e.reject(n, "reader supports only Read and ReadAt")
+		}
+		sig := f.Type().(*types.Signature)
+		args := e.readerCallArgs(n, sig)
+		e.c.usesReaderIO = true
+		return "(" + e.eval(sel.X, nil) + ")." + method + "(" + args + ")", true
+	}
+	id, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	p, ok := info.Uses[id].(*types.PkgName)
+	if !ok || e.c.pkgs[p.Imported().Path()] != nil {
+		return "", false
+	}
+	f, ok := info.Uses[sel.Sel].(*types.Func)
+	if !ok || f.Pkg() != p.Imported() {
+		return "", false
+	}
+	var adapter string
+	switch p.Imported().Path() + "." + f.Name() {
+	case "bytes.NewReader":
+		adapter = "new_bytes_reader"
+	case "io.NewSectionReader":
+		adapter = "new_section_reader"
+	case "io.ReadFull":
+		adapter = "read_full"
+	default:
+		return "", false
+	}
+	e.c.usesReaderIO = true
+	return "crate::go_io::" + adapter + "(" + e.readerCallArgs(n, f.Type().(*types.Signature)) + ")", true
+}
+
+func (e Emitter) readerCallArgs(n *ast.CallExpr, sig *types.Signature) string {
+	if n.Ellipsis.IsValid() || n.Args == nil || len(n.Args) != sig.Params().Len() {
+		e.reject(n, "reader call requires ordinary positional arguments")
+	}
+	args := make([]string, len(n.Args))
+	for i, a := range n.Args {
+		args[i] = e.eval(a, sig.Params().At(i).Type())
+	}
+	return strings.Join(args, ", ")
+}
+
+func (c *Compiler) emitReaderIO(top *strings.Builder) {
+	if !c.usesReaderIO {
+		return
+	}
+	c.usesSlice, c.usesPtr = true, true
+	top.WriteString("pub mod go_io;\n")
+	c.files["src/go_io.rs"] = []byte(readerRuntime)
+	const manifest = "go2rust-stdlib-adapters.json"
+	var stamp struct {
+		Provided []string `json:"provided"`
+	}
+	if old := c.files[manifest]; len(old) > 0 {
+		if err := json.Unmarshal(old, &stamp); err != nil {
+			fail("stdlib-manifest", err.Error())
+		}
+	}
+	stamp.Provided = append(stamp.Provided, "io.Reader and io.ReaderAt (exact interfaces)",
+		"bytes.NewReader", "io.NewSectionReader", "io.ReadFull", "io.EOF", "io.ErrUnexpectedEOF")
+	result, err := json.Marshal(stamp)
+	if err != nil {
+		fail("stdlib-manifest", err.Error())
+	}
+	c.files[manifest] = append(result, '\n')
+}
+
+const readerRuntime = `use crate::go_ptr::Ptr;
+use crate::go_slice::Slice;
+use crate::go_string::Str;
+use std::rc::Rc;
+
+pub type GError = Option<Rc<Str>>;
+pub type ReadResult = (i64, GError);
+
+std::thread_local! {
+    static EOF: Rc<Str> = Rc::new(Str::new(b"EOF"));
+    static UNEXPECTED_EOF: Rc<Str> = Rc::new(Str::new(b"unexpected EOF"));
+}
+
+pub fn eof() -> GError {
+    EOF.with(|e| Some(e.clone()))
+}
+
+pub fn unexpected_eof() -> GError {
+    UNEXPECTED_EOF.with(|e| Some(e.clone()))
+}
+
+fn is_eof(err: &GError) -> bool {
+    err.as_ref().is_some_and(|err| EOF.with(|e| Rc::ptr_eq(e, err)))
+}
+
+// None is the zero interface. Some may hold a boxed, nil concrete pointer.
+// Cloning the interface preserves that distinction, and never clones the reader state.
+#[derive(Clone, Default)]
+pub struct Reader(Option<Rc<dyn Fn(Slice<u8>) -> ReadResult>>);
+
+impl Reader {
+    pub fn from_fn(f: impl Fn(Slice<u8>) -> ReadResult + 'static) -> Self {
+        Self(Some(Rc::new(f)))
+    }
+
+    pub fn is_nil(&self) -> bool {
+        self.0.is_none()
+    }
+
+    pub fn read(&self, buf: Slice<u8>) -> ReadResult {
+        (self.0.as_ref().expect("nil Go io.Reader"))(buf)
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct ReaderAt(Option<Rc<dyn Fn(Slice<u8>, i64) -> ReadResult>>);
+
+impl ReaderAt {
+    pub fn from_fn(f: impl Fn(Slice<u8>, i64) -> ReadResult + 'static) -> Self {
+        Self(Some(Rc::new(f)))
+    }
+
+    pub fn is_nil(&self) -> bool {
+        self.0.is_none()
+    }
+
+    pub fn read_at(&self, buf: Slice<u8>, off: i64) -> ReadResult {
+        (self.0.as_ref().expect("nil Go io.ReaderAt"))(buf, off)
+    }
+}
+
+struct BytesState {
+    data: Slice<u8>,
+    pos: i64,
+}
+
+#[derive(Clone, Default)]
+pub struct BytesReader(Ptr<BytesState>);
+
+pub fn new_bytes_reader(data: Slice<u8>) -> BytesReader {
+    BytesReader(Ptr::new(BytesState { data, pos: 0 }))
+}
+
+impl BytesReader {
+    pub fn is_nil(&self) -> bool {
+        self.0.is_nil()
+    }
+
+    pub fn as_reader(&self) -> Reader {
+        let p = self.clone();
+        Reader::from_fn(move |buf| p.read(buf))
+    }
+
+    pub fn as_reader_at(&self) -> ReaderAt {
+        let p = self.clone();
+        ReaderAt::from_fn(move |buf, off| p.read_at(buf, off))
+    }
+
+    pub fn read(&self, buf: Slice<u8>) -> ReadResult {
+        self.0.with_mut(|s| {
+            if s.pos >= s.data.len() {
+                return (0, eof());
+            }
+            // The original header (and length) is kept, but bytes.Reader
+            // sees later writes into the same backing storage.
+            let n = buf.copy_from(s.data.view(Some(s.pos as usize), None, None));
+            s.pos += n;
+            (n, None)
+        })
+    }
+
+    pub fn read_at(&self, buf: Slice<u8>, off: i64) -> ReadResult {
+        // Go checks this before dereferencing a possibly nil receiver.
+        if off < 0 {
+            return (0, Some(Rc::new(Str::new(b"bytes.Reader.ReadAt: negative offset"))));
+        }
+        self.0.with(|s| {
+            if off >= s.data.len() {
+                return (0, eof());
+            }
+            let n = buf.copy_from(s.data.view(Some(off as usize), None, None));
+            (n, if n < buf.len() { eof() } else { None })
+        })
+    }
+}
+
+#[derive(Clone)]
+struct SectionState {
+    inner: ReaderAt,
+    base: i64,
+    pos: i64,
+    limit: i64,
+}
+
+#[derive(Clone, Default)]
+pub struct SectionReader(Ptr<SectionState>);
+
+pub fn new_section_reader(inner: ReaderAt, off: i64, n: i64) -> SectionReader {
+    // Preserve Go's bounded positive addition AND the signed wrap behavior
+    // for negative lengths. In particular, do not use saturating_add here.
+    let limit = if off <= i64::MAX.wrapping_sub(n) {
+        n.wrapping_add(off)
+    } else {
+        i64::MAX
+    };
+    SectionReader(Ptr::new(SectionState {
+        inner,
+        base: off,
+        pos: off,
+        limit,
+    }))
+}
+
+impl SectionReader {
+    pub fn is_nil(&self) -> bool {
+        self.0.is_nil()
+    }
+
+    pub fn as_reader(&self) -> Reader {
+        let p = self.clone();
+        Reader::from_fn(move |buf| p.read(buf))
+    }
+
+    pub fn as_reader_at(&self) -> ReaderAt {
+        let p = self.clone();
+        ReaderAt::from_fn(move |buf, off| p.read_at(buf, off))
+    }
+
+    pub fn read(&self, mut buf: Slice<u8>) -> ReadResult {
+        let s = self.0.with(Clone::clone);
+        if s.pos >= s.limit {
+            return (0, eof());
+        }
+        let max = s.limit.wrapping_sub(s.pos);
+        if buf.len() > max {
+            buf = buf.view(None, Some(usize::try_from(max).expect("slice bound out of range")), None);
+        }
+        let (n, err) = s.inner.read_at(buf, s.pos);
+        // Never hold a RefCell borrow over a call into the underlying reader.
+        self.0.with_mut(|current| current.pos = current.pos.wrapping_add(n));
+        (n, err)
+    }
+
+    pub fn read_at(&self, mut buf: Slice<u8>, off: i64) -> ReadResult {
+        // A negative relative offset is EOF, even on a typed nil SectionReader.
+        if off < 0 {
+            return (0, eof());
+        }
+        let s = self.0.with(Clone::clone);
+        if off >= s.limit.wrapping_sub(s.base) {
+            return (0, eof());
+        }
+        let start = off.wrapping_add(s.base);
+        let max = s.limit.wrapping_sub(start);
+        if buf.len() > max {
+            buf = buf.view(None, Some(usize::try_from(max).expect("slice bound out of range")), None);
+            let (n, err) = s.inner.read_at(buf, start);
+            return (n, if err.is_none() { eof() } else { err });
+        }
+        s.inner.read_at(buf, start)
+    }
+}
+
+pub fn read_full(r: Reader, buf: Slice<u8>) -> ReadResult {
+    let mut n: i64 = 0;
+    let mut err = None;
+    while n < buf.len() && err.is_none() {
+        let window = buf.view(Some(usize::try_from(n).expect("slice bound out of range")), None, None);
+        let (count, failure) = r.read(window);
+        n = n.wrapping_add(count);
+        err = failure;
+    }
+    if n >= buf.len() {
+        err = None;
+    } else if n > 0 && is_eof(&err) {
+        err = unexpected_eof();
+    }
+    (n, err)
+}
+`

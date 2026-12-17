@@ -54,6 +54,10 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend(crate::go_string::go_quote(item)); } _g_error_line.push(93); ", y)
 			continue
 		}
+		if diagnostics && f[i] == 'v' && goBytes(typ) {
+			fmt.Fprintf(&b, "{ use std::io::Write as _; _g_error_line.push(91); for i in 0..%s.len() as usize { if i != 0 { _g_error_line.push(32); } write!(&mut _g_error_line, \"{}\", %s.get(i)).unwrap(); } _g_error_line.push(93); } ", y, y)
+			continue
+		}
 		if goBytes(typ) && f[i] == 'q' {
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&crate::go_string::Str::new(&(%s).to_vec()))); ", y)
 			continue
@@ -118,13 +122,34 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	}
 	return "{ " + pre.String() + b.String() + " _g_error_line }"
 }
-func (e Emitter) testFormatted(n *ast.CallExpr, fatal bool) string {
-	s := "{ let mut _g_error_line = " + e.formatBytes(n, true) + "; " + e.markTestFailure() + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } "
+func (e Emitter) testFailure(line string, fatal bool, legacy string) string {
+	s := "{ let mut _g_error_line = " + line + "; " + e.markTestFailure() + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } "
 	if fatal && e.c.usesSubtests {
 		s += "std::panic::resume_unwind(Box::new(crate::go_subtest::Fatal)); "
 	} else if fatal {
-		s += "std::panic::resume_unwind(Box::new(\"Go test Fatalf\")); "
+		s += "std::panic::resume_unwind(Box::new(" + quote(legacy) + ")); "
 	}
 	return s + "}"
 }
+
+func (e Emitter) testFormatted(n *ast.CallExpr, fatal bool) string {
+	return e.testFailure(e.formatBytes(n, true), fatal, "Go test Fatalf")
+}
+
+func (e Emitter) testPlainError(n *ast.CallExpr) string {
+	if len(n.Args) != 1 || n.Ellipsis.IsValid() {
+		e.reject(n, "testing.Error supports one plain Go string")
+	}
+	x := n.Args[0]
+	if b, ok := types.Unalias(e.p.Info.TypeOf(x)).(*types.Basic); !ok || !goStr(b) {
+		e.reject(x, "testing.Error supports one plain Go string")
+	}
+	return e.testFailure("("+e.eval(x, types.Typ[types.String])+").bytes().to_vec()", false, "")
+}
+
+func (e Emitter) testFatalError(x ast.Expr) string {
+	v := e.eval(x, e.p.Info.TypeOf(x))
+	return e.testFailure("match "+v+" { Some(err) => err.bytes().to_vec(), None => b\"<nil>\".to_vec() }", true, "Go test Fatal")
+}
+
 func (e Emitter) testErrorf(n *ast.CallExpr) string { return e.testFormatted(n, false) }

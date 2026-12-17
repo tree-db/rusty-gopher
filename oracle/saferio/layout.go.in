@@ -1,0 +1,60 @@
+// Independent fixture copied only for the separate ABI replay. The two stock
+// saferio files are not patched and the baseline crate contains no fixture.
+package saferio
+
+type Padded struct {
+	A byte
+	B uint64
+}
+
+type TrailingZero struct {
+	A Padded
+	B struct{}
+}
+
+type NamedUint uint64
+
+func Layout(kind int, n uint64) int {
+	switch kind {
+	case 0:
+		return SliceCap[byte](n)
+	case 1:
+		return SliceCap[int](n)
+	case 2:
+		return SliceCap[int64](n)
+	case 3:
+		return SliceCap[struct{}](n)
+	case 4:
+		return SliceCap[[0]uint64](n)
+	case 5:
+		return SliceCap[uint16](n)
+	case 6:
+		return SliceCap[Padded](n)
+	case 7:
+		return SliceCap[TrailingZero](n)
+	case 8:
+		return SliceCap[*Padded](n)
+	case 9:
+		return SliceCap[string](n)
+	case 10:
+		return SliceCap[[16]byte](n)
+	case 11:
+		return SliceCap[[2]string](n)
+	case 12:
+		return SliceCap[[]byte](n)
+	case 13:
+		return SliceCap[bool](n)
+	case 14:
+		return SliceCap[[2]uint64](n)
+	case 15:
+		return SliceCap[[16]bool](n)
+	case 16:
+		return SliceCap[complex128](n)
+	case 17:
+		return SliceCap[NamedUint](n)
+	case 18:
+		return SliceCap[uintptr](n)
+	default:
+		return -99
+	}
+}

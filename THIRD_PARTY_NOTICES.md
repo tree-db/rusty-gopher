@@ -14,6 +14,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/go-issue48424`, `generated/go-issue48424` | Go 1.26.3 compiler regression for [issue #48424](https://github.com/golang/go/issues/48424); [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-gover`, `generated/gover`, `generated/gover-tests` | Go 1.26.3 `internal/gover`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-quoted`, `generated/quoted` | Go 1.26.3 `cmd/internal/quoted`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
+| `upstream/go-saferio`, `generated/saferio`, and Reader/ReaderAt semantics in the emitted runtime | Go 1.26.3 `internal/saferio`, `io`, and `bytes.Reader`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.
