@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 )
@@ -215,8 +216,26 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 					e.reject(x, "global error requires errors.New with a constant string")
 				}
 				f, ok := e.p.Info.ObjectOf(sel.Sel).(*types.Func)
-				if !ok || f.Pkg() == nil || f.Pkg().Path() != "errors" || f.Name() != "New" {
-					e.reject(x, "global error requires standard errors.New")
+				if !ok || f.Pkg() == nil || e.c.pkgs[f.Pkg().Path()] != nil {
+					e.reject(x, "global error requires standard errors.New or literal fmt.Errorf")
+				}
+				switch f.Pkg().Path() + "." + f.Name() {
+				case "errors.New":
+				case "fmt.Errorf":
+					format := constant.StringVal(e.p.Info.Types[call.Args[0]].Value)
+					// A literal with no formatting arguments has no
+					// hidden field reads, method calls or wraps. Keep
+					// dynamic placeholder errors out of this static subset.
+					for i := 0; i < len(format); i++ {
+						if format[i] == '%' {
+							if i+1 == len(format) || format[i+1] != '%' {
+								e.reject(x, "global fmt.Errorf requires literal text or escaped percent signs")
+							}
+							i++
+						}
+					}
+				default:
+					e.reject(x, "global error requires standard errors.New or literal fmt.Errorf")
 				}
 			}
 		} else if e.p.Info.Types[x].Value == nil {

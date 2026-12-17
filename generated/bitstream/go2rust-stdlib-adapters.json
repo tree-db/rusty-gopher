@@ -1,0 +1,1 @@
+{"provided":["io.Reader and io.ReaderAt (exact interfaces)","bytes.NewReader","io.NewSectionReader","io.ReadFull","io.EOF","io.ErrUnexpectedEOF","io.Writer and io.WriteCloser (exact interfaces)","bytes.Buffer.Bytes (aliased byte view, pinned growth)","strings.NewReader (Read, ReadAt)"]}

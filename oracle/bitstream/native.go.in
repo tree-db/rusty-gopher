@@ -1,0 +1,124 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+
+	b "github.com/dgryski/go-bitstream"
+)
+
+func code(err error) string {
+	switch err {
+	case nil:
+		return "-"
+	case io.EOF:
+		return "eof"
+	case io.ErrUnexpectedEOF:
+		return "short"
+	default:
+		return fmt.Sprintf("other:%x", err.Error())
+	}
+}
+func shape(buf *bytes.Buffer) string {
+	v := buf.Bytes()
+	return fmt.Sprintf("%d/%d/%t:%x", len(v), cap(v), v == nil, v)
+}
+func payload(n, seed int) []byte {
+	x := make([]byte, n)
+	for k := range x {
+		x[k] = byte(k*157 + seed*23)
+	}
+	return x
+}
+
+type lastByte struct{ used bool }
+
+func (r *lastByte) Read(p []byte) (int, error) {
+	if r.used {
+		return 0, io.EOF
+	}
+	r.used = true
+	p[0] = 0xb7
+	return 1, io.EOF
+}
+
+type shortDest struct{ used int }
+
+func (w *shortDest) Write(p []byte) (int, error) { w.used++; return 0, io.ErrUnexpectedEOF }
+func main() {
+	widths := []int{0, 1, 7, 8, 9, 13, 20, 31, 63, 64, 65, 87}
+	for i := 0; i < 256; i++ {
+		buf := bytes.NewBuffer(nil)
+		w := b.NewWriter(buf)
+		if i%7 == 0 {
+			w.Resume(byte(i*71), uint8(1+i%5))
+		}
+		if w.WriteBit(b.Bit(i&1 == 0)) != nil ||
+			w.WriteBits(uint64(i+1)*0x9e3779b97f4a7c15, widths[i%len(widths)]) != nil ||
+			w.WriteByte(byte(i*47)) != nil || w.WriteBit(b.Bit(i&2 == 0)) != nil {
+			panic("write")
+		}
+		pending, rem := w.Pending()
+		if w.Flush(b.Bit(i&4 == 0)) != nil {
+			panic("flush")
+		}
+		p2, r2 := w.Pending()
+		fmt.Printf("W %d %d %d %d %d %s\n", i, pending, rem, p2, r2, shape(buf))
+		r := b.NewReader(bytes.NewReader(buf.Bytes()))
+		x, e1 := r.ReadBit()
+		y, e2 := r.ReadBits(widths[(i+3)%len(widths)])
+		z, e3 := r.ReadByte()
+		u, e4 := r.ReadBits(64)
+		v, e5 := r.ReadBit()
+		fmt.Printf("R %d %t %s %d %s %d %s %d %s %t %s\n", i, x, code(e1), y, code(e2), z, code(e3), u, code(e4), v, code(e5))
+	}
+	for i := 0; i < 192; i++ {
+		x := bytes.NewBuffer(nil)
+		first, take, second := i%65, i%13, 1+i%31
+		switch i % 4 {
+		case 1:
+			first, take, second = 64, 52, 17+i%4
+		case 2:
+			first, take, second = 65+i, 65+i, 2*(65+i)+17
+		case 3:
+			first, take, second = 65+i*4, 8+i, 128+i*7
+		}
+		n0, w0 := x.Write(payload(first, i))
+		before := shape(x)
+		v := x.Bytes()
+		if len(v) > 0 {
+			v[0] ^= 0xff
+			v[len(v)-1] = byte(i)
+		}
+		dst := make([]byte, take)
+		n1, e1 := x.Read(dst)
+		afterRead := shape(x)
+		n2, w2 := x.Write(payload(second, i+1))
+		next := shape(x)
+		fmt.Printf("B %d %d %s %s %d %s %x %s %d %s %s\n", i, n0, code(w0), before, n1, code(e1), dst, afterRead, n2, code(w2), next)
+	}
+	var zero bytes.Buffer
+	fresh := new(bytes.Buffer)
+	var absent *bytes.Buffer
+	fmt.Printf("ZERO %s %s %q\n", shape(&zero), shape(fresh), absent.String())
+	seed := []byte{8, 9, 10, 11}
+	view := bytes.NewBuffer(seed[1:3])
+	view.Bytes()[0] = 17
+	seed[2] = 33
+	fmt.Printf("SEED %x %s\n", seed, shape(view))
+	r := b.NewReader(&lastByte{})
+	x, e1 := r.ReadByte()
+	y, e2 := r.ReadByte()
+	r.Reset(&lastByte{})
+	z, e3 := r.ReadBits(9)
+	fmt.Printf("EOFPAIR %d %s %d %s %d %s\n", x, code(e1), y, code(e2), z, code(e3))
+	bad := &shortDest{}
+	w := b.NewWriter(bad)
+	e := w.WriteBits(0xaa, 8)
+	a, c := w.Pending()
+	good := bytes.NewBuffer(nil)
+	w.Reset(good)
+	e2 = w.WriteBits(0x67, 8)
+	fmt.Printf("REBIND %s %d %d %d %s %s\n", code(e), a, c, bad.used, code(e2), shape(good))
+}

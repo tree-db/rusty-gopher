@@ -92,7 +92,13 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	case byteBuffer:
 		pkg = "bytes"
 		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string", "Len": "len",
-			"WriteTo": "write_to_buffer", "Reset": "reset", "WriteRune": "write_rune"}[sig.Name()]
+			"WriteTo": "write_to_buffer", "Reset": "reset", "WriteRune": "write_rune", "Bytes": "bytes"}[sig.Name()]
+		// An implicit value-local Bytes call still needs the exclusive
+		// terminal-return proof. A typed pointer (including &local)
+		// can use the independently proven shared view.
+		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews || e.localByteBuffer(receiver) != nil) {
+			e.reject(call, "bytes.Buffer.Bytes requires the pinned append heap profile and a supported concrete receiver")
+		}
 		if method == "len" {
 			e.c.usesByteBufferLen = true
 		}
@@ -128,7 +134,7 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	// Exact Buffer.Write consumes only the contents of its source
 	// slice. Exact Buffer.Read mutates only len(destination) bytes
 	// and retains none of its backing. Neither observes capacity.
-	if kind == byteBuffer && (method == "write" || method == "read") {
+	if kind == byteBuffer && (method == "write" || method == "read") && len(call.Args) == 1 {
 		e.c.noteByteContentsArgument(call.Args[0])
 	}
 	e.markStreamIO(kind)
@@ -138,7 +144,13 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []string) {
 	if c.usesByteBuffer {
 		buffer := byteBufferRuntime
-		if c.usesSeededByteBuffer {
+		if c.usesByteBufferViews {
+			if c.heapClasses == "" {
+				fail("stdlib-profile", "bytes.Buffer.Bytes requires the pinned append heap profile")
+			}
+			buffer = bufferWithAliasedBytesRuntime
+			provided = append(provided, "bytes.Buffer.Bytes (aliased byte view, pinned growth)")
+		} else if c.usesSeededByteBuffer {
 			buffer = seededBufferRuntime(buffer)
 			provided = append(provided, "bytes.NewBuffer (shared initial backing, read-only graph)")
 		} else {
@@ -146,7 +158,9 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 		}
 		if c.usesByteBufferLen {
 			body := "b.data.len()"
-			if c.usesSeededByteBuffer {
+			if c.usesByteBufferViews {
+				body = "b.data.len() as usize"
+			} else if c.usesSeededByteBuffer {
 				body = "b.seed.as_ref().map_or(b.data.len(), |s| s.len() as usize)"
 			}
 			buffer += "\nimpl BytesBuffer {\n    pub fn len(&self) -> i64 { self.0.with(|b| (" + body + " - b.off) as i64) }\n}\n"
@@ -156,7 +170,11 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 			provided = append(provided, "bytes.Buffer (addressable zero locals, no value copies)")
 		}
 		if c.usesOwnedBufferSeed {
-			buffer += freshOwnedBufferRuntime
+			if c.usesByteBufferViews {
+				buffer += freshViewedBufferRuntime
+			} else {
+				buffer += freshOwnedBufferRuntime
+			}
 			provided = append(provided, "bytes.NewBuffer (fresh owned empty capacity)")
 		}
 		extra, methods := c.emitBufferMutation()

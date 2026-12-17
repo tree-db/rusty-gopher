@@ -72,6 +72,7 @@ type Compiler struct {
 	usesStringCut        bool
 	usesStringPrefix     bool
 	usesByteBuffer       bool
+	usesByteBufferViews  bool
 	usesByteBufferLen    bool
 	bufferMutation       bufferMutation
 	localByteBuffers     map[*types.Var]bool
@@ -84,6 +85,8 @@ type Compiler struct {
 	usesStringBuilder    bool
 	usesStringReader     bool
 	usesWriterIO         bool
+	mutableIOField       token.Pos
+	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
 	usesSubtests         bool
 	usesTestPackets      bool
@@ -235,8 +238,9 @@ func run() (exit int) {
 		c.loadTestFixtures(*selector, *testFixtures)
 	}
 	c.emit()
-	c.checkDynamicByteCapacity()
 	c.checkSeededBufferWrites()
+	c.checkMutableIOFields()
+	c.checkDynamicByteCapacity()
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		return 2
@@ -2231,7 +2235,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if x, ok := ast.Unparen(n.Lhs[0]).(*ast.IndexExpr); ok {
 			if s := e.arrayFieldSelector(x.X); s != nil {
 				if n.Tok != token.ASSIGN {
-					e.reject(n, "indexed array field requires simple assignment")
+					return e.arrayFieldCompound(s, x.Index, n)
 				}
 				return e.arrayFieldIndex(s, x.Index, n.Rhs[0])
 			}
@@ -2765,6 +2769,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectByteBufferViews()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
 	c.collectTaggedErrors()
@@ -3103,7 +3108,7 @@ func (c *Compiler) emit() {
 	if c.usesPtr {
 		top.WriteString("pub mod go_ptr;\n")
 		rt := goPtrRuntime
-		if c.bufferMutation&bufferTransfer != 0 {
+		if c.bufferMutation&bufferTransfer != 0 && !c.usesByteBufferViews {
 			rt += goPtrBufferIdentity
 		}
 		c.files["src/go_ptr.rs"] = []byte(rt)
@@ -3142,6 +3147,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesReadAll {
 			ts += readAllSliceRuntime
+		}
+		if c.usesByteBufferViews && c.usesByteBuffer {
+			ts += bufferViewSliceRuntime
 		}
 		c.files["src/go_slice.rs"] = []byte(ts)
 	}

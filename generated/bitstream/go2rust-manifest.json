@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "bitstream.go",
+      "rust": "src/ported/bitstream.rs",
+      "package": "github.com/dgryski/go-bitstream",
+      "role": "production",
+      "sha256": "b8a2d3f314c26985b9d3edbf008b538707163f9ff387d137e3802e1cf3f39481"
+    },
+    {
+      "go": "bitstream_test.go",
+      "rust": "src/ported/bitstream_test.rs",
+      "package": "github.com/dgryski/go-bitstream",
+      "role": "test",
+      "sha256": "38b8c11eac7ecc90e38c34972799fe61c9a47c240c5754a856a9ff90aa434b85"
+    }
+  ],
+  "not_selected": null
+}

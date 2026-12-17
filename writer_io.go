@@ -43,6 +43,7 @@ func (e Emitter) boxLocalIO(x ast.Expr, want types.Type, from types.Type, kind r
 		}
 		return e.receiverType(el, x) + "::" + name(fn.Name())
 	}
+	e.c.noteLocalIOBox(el, x.Pos())
 	pointer := e.eval(x, nil)
 	prefix := "{ let _g_io_ptr = " + pointer + "; "
 	wrap := "crate::go_io::" + string(kind)
@@ -87,8 +88,8 @@ func (e Emitter) recordHasIO(t types.Type) bool {
 }
 
 // Boxed local I/O values retain their receiver. Keep edges to such
-// receivers constructor-initialized: an already-addressable owner must
-// not gain a new backreference by a field write or an aggregate replacement.
+// receivers constructor-initialized unless a single exact Reader or Writer
+// field store is certified by the whole-graph leaf-box check.
 // Go can collect cycles of these edges, whereas the Rust Rc model cannot.
 func (e Emitter) checkIOOwnershipStores(root ast.Node) {
 	// Only exact admitted I/O interfaces can hold a boxed callback. Do
@@ -124,7 +125,7 @@ func (e Emitter) checkIOOwnershipStores(root ast.Node) {
 		}
 		return visit(t)
 	}
-	destination := func(x ast.Expr, declare bool) {
+	destination := func(x ast.Expr, declare, allowDirectField bool) {
 		if x == nil {
 			return
 		}
@@ -138,6 +139,10 @@ func (e Emitter) checkIOOwnershipStores(root ast.Node) {
 				return
 			}
 		}
+		if allowDirectField && e.mutableDirectIOField(x) {
+			e.c.noteMutableIOField(x.Pos())
+			return
+		}
 		if hasIO(e.p.Info.TypeOf(x)) {
 			e.reject(x, "I/O interface fields require constructor initialization; shared field or aggregate stores can form ownership cycles")
 		}
@@ -146,11 +151,11 @@ func (e Emitter) checkIOOwnershipStores(root ast.Node) {
 		switch x := n.(type) {
 		case *ast.AssignStmt:
 			for _, lhs := range x.Lhs {
-				destination(lhs, x.Tok == token.DEFINE)
+				destination(lhs, x.Tok == token.DEFINE, x.Tok == token.ASSIGN && len(x.Lhs) == 1 && len(x.Rhs) == 1)
 			}
 		case *ast.RangeStmt:
-			destination(x.Key, x.Tok == token.DEFINE)
-			destination(x.Value, x.Tok == token.DEFINE)
+			destination(x.Key, x.Tok == token.DEFINE, false)
+			destination(x.Value, x.Tok == token.DEFINE, false)
 		}
 		return true
 	})

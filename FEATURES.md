@@ -434,23 +434,74 @@ implied by the fixed-decimal adapter.
   test and all six synchronous subtests. An independent raw-byte
   string corpus compares 1,039 checksums per profile.
 
+### Stateful I/O fields and fixed-array bit updates
+
+- A simple assignment may replace a direct `io.Reader` or `io.Writer`
+  field of a supported named struct pointer. Each locally boxed receiver
+  in that whole translated graph must be structurally leaf-owned: no
+  owner pointer, interface, or mutable owner graph can be retained by
+  it. Existing interface aliases still reference their original
+  receivers. Possible backreferences and aggregate/parallel stores
+  remain refused.
+- An addressable integer array field can be shifted or bitwise-updated
+  at a constant in-bounds slot. Counts are unsigned or known
+  nonnegative constants. The RHS cannot call a callback or introduce
+  an independent trap, and the update touches the backing that
+  existing slices already share. [Replay](verify-leaf-io-array.sh)
+  covers 133 output records per Rust profile, including narrow signed
+  and unsigned shifts, typed nil, count+EOF and independent rejection
+  of a cycle and an effectful operand.
+
+### Aliased bytes.Buffer views and the bit-stream package
+
+- The concrete `bytes.Buffer.Bytes` adapter selects an alias-preserving
+  Slice-backed runtime with the pinned heap profile. A returned view
+  directly shares the unread backing. The typed receiver can come from an
+  imported factory without the caller importing bytes. Immediate view
+  writes, nil versus empty, cap after a partial read, reslice, slide and
+  growth follow Go.
+  This is not an ABI guarantee after a Buffer modification invalidates
+  the view. General shared-seed writer graphs remain refused; the
+  analyzed default constructors and literal nil seed are supported.
+  In this graph a dynamic string-to-byte conversion must stop at a
+  proved contents-only consumer, not escape as capacity-bearing storage.
+  Use an explicit make and copy when the capacity is part of the contract.
+  The same typed operand-order guard applies to live-Buffer graphs through
+  ordinary helpers and boxed I/O as well as concrete method calls.
+- Test diagnostics admit exact byte list/text/hex and bounded constant
+  unsigned binary widths. Global literal `fmt.Errorf` values retain
+  identity; dynamic formatting and wrapping in global initializers
+  remain outside this subset.
+- [Original bitstream replay](verify-bitstream.sh) verifies both original
+  file mappings, six native tests, 708 independent cases per profile,
+  two failure controls, exact Bytes operand order and scoped refusals.
+
 ### Owned byte buffers and Go rune whitespace
 
 - Local zero-value `bytes.Buffer` declarations retain a single addressable
   object per binding, including grouped declarations and shared pointer
   handles. Copying a Buffer by value is not implemented. Concrete
   buffers admit `Len`, `WriteRune`, `Reset` and `WriteTo` into an exact
-  concrete Buffer, not an arbitrary runtime writer. Direct transfer
-  appends a borrowed byte range without a temporary. A self-transfer
-  reports the original unread byte count and leaves the object empty.
+  concrete Buffer, not an arbitrary runtime writer. Without live views,
+  direct transfer borrows the source range without a temporary. A
+  self-transfer reports the original unread byte count and leaves
+  the object empty.
 - A fresh `make([]byte, 0, n)` may supply `bytes.NewBuffer` directly or
   through a single-use local in the immediately adjacent statement.
   Ownership is proven on resolved Go variables before emission. This
-  creates the reserved empty backing directly, with no intermediate
-  initialized slice. Shared/read-only seeds still use the existing
-  representation, and mixed graphs with an unproved seed and a mutable
-  buffer operation are refused. Buffer `Cap`, mutable byte views and
-  arbitrary Writer dispatch through `WriteTo` are not supplied.
+  creates the reserved empty backing directly. Shared/read-only seeds
+  still use the existing representation, and mixed graphs with an
+  unproved seed and a mutable buffer operation are refused. The Buffer
+  `Cap` method and arbitrary Writer dispatch through `WriteTo` are not
+  supplied.
+- In a graph using concrete live views, these same pointer operations
+  use the pinned Slice-backed storage. `WriteRune` reserves four bytes
+  for non-ASCII runes before shortening, `Reset` keeps backing capacity,
+  and exact self-transfer performs the write before reset so a later
+  fresh view sees the correct capacity. Proven exclusive terminal
+  value-local `Bytes` is still a separate representation.
+  [Mixed replay](verify-live-buffer-wordwrap-mix.sh) checks both in one
+  crate and rejects an ambiguous dual-use variable.
 - `unicode.IsSpace` uses Go's White_Space set, not the host library's
   locale or Unicode behavior. [The buffer replay](verify-byte-buffer-flow.sh)
   covers byte/rune copying, nil targets, handle and backing aliases and

@@ -11,19 +11,31 @@ const (
 func (c *Compiler) emitBufferMutation() (string, []string) {
 	var rt string
 	var methods []string
-	if c.bufferMutation&(bufferRune|bufferTransfer) != 0 {
+	if !c.usesByteBufferViews && c.bufferMutation&(bufferRune|bufferTransfer) != 0 {
 		rt += bufferAppendBorrowed
 	}
 	if c.bufferMutation&bufferRune != 0 {
-		rt += bufferWriteRuneRuntime
+		if c.usesByteBufferViews {
+			rt += viewedBufferRuneRuntime
+		} else {
+			rt += bufferWriteRuneRuntime
+		}
 		methods = append(methods, "bytes.Buffer.WriteRune")
 	}
 	if c.bufferMutation&bufferReset != 0 {
-		rt += bufferResetRuntime
+		if c.usesByteBufferViews {
+			rt += viewedBufferResetRuntime
+		} else {
+			rt += bufferResetRuntime
+		}
 		methods = append(methods, "bytes.Buffer.Reset")
 	}
 	if c.bufferMutation&bufferTransfer != 0 {
-		rt += bufferTransferRuntime
+		if c.usesByteBufferViews {
+			rt += viewedBufferTransferRuntime
+		} else {
+			rt += bufferTransferRuntime
+		}
 		methods = append(methods, "bytes.Buffer.WriteTo (concrete buffer destination)")
 	}
 	return rt, methods

@@ -1,0 +1,98 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+)
+
+func digest(data []byte) int {
+	code := 0
+	for _, b := range data {
+		code = code*31 + int(b)
+	}
+	return code
+}
+
+// The terminal direct Bytes does not share the pointer runtime. Let
+// exclusive and shared buffers coexist without weakening either proof.
+func exclusive(text string) []byte {
+	var local bytes.Buffer
+	local.WriteString(text)
+	return local.Bytes()
+}
+
+func runes(capacity int, r rune) {
+	b := bytes.NewBuffer(make([]byte, 0, capacity))
+	start := b.Bytes()
+	initialCap, initialNil := cap(start), start == nil
+	n, e := b.WriteRune(r)
+	view := b.Bytes()
+	first := view[0]
+	view[0] = first ^ 1
+	same := b.Bytes()
+	h := digest(same)
+	size := b.Len()
+	k := cap(same)
+	b.Reset()
+	zero := b.Bytes()
+	fmt.Println("rune", capacity, int(r), initialCap, initialNil, n, e == nil, size, k, h, len(zero), cap(zero), zero == nil)
+}
+
+func sliding(capacity, count, drained int, r rune) {
+	seed := make([]byte, 0, capacity)
+	buf := bytes.NewBuffer(seed)
+	buf.Write([]byte(strings.Repeat("x", count)))
+	dst := make([]byte, drained)
+	n, _ := buf.Read(dst)
+	prefix := buf.Bytes()
+	oldCap := cap(prefix)
+	m, _ := buf.WriteRune(r)
+	value := buf.Bytes()
+	h := digest(value)
+	total := buf.Len()
+	fmt.Println("sliding", capacity, count, drained, n, oldCap, m, total, cap(value), h)
+}
+
+func transfer(capacity int, text string, drained int, self bool) {
+	src := bytes.NewBuffer(make([]byte, 0, capacity))
+	src.Write([]byte(text))
+	sink := make([]byte, drained)
+	_, _ = src.Read(sink)
+	before := src.Bytes()
+	oldK := cap(before)
+	var local bytes.Buffer
+	local.WriteRune('λ')
+	dst := &local
+	if self {
+		dst = src
+	}
+	n, e := src.WriteTo(dst)
+	left := src.Bytes()
+	right := dst.Bytes()
+	d := digest(right)
+	fmt.Println("transfer", capacity, len(text), drained, self, oldK, n, e == nil, len(left), cap(left), len(right), cap(right), d)
+}
+
+func main() {
+	for _, c := range []int{0, 1, 2, 3, 4, 5, 7, 8, 15, 16, 31, 32, 62, 63, 64, 65, 90, 128} {
+		for _, r := range []rune{0, 127, 128, 'λ', '🌺', -1, 0xd800, 0x110000, 0x10ffff} {
+			runes(c, r)
+		}
+	}
+	sliding(32, 29, 24, 'λ')
+	sliding(64, 61, 17, 'λ')
+	sliding(64, 61, 17, 'A')
+	sliding(64, 63, 63, '🌺')
+	sliding(8, 8, 2, -1)
+	for _, self := range []bool{false, true} {
+		transfer(5, "1234", 0, self)
+		transfer(8, "12345", 2, self)
+		transfer(15, "abcdef", 6, self)
+		transfer(64, strings.Repeat("ab", 32), 58, self)
+		transfer(64, strings.Repeat("ab", 32), 12, self)
+		transfer(0, "", 0, self)
+	}
+	ex := exclusive("owned")
+	fmt.Println("exclusive", len(ex), cap(ex), string(ex))
+}
