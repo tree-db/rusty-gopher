@@ -47,7 +47,7 @@ native(){
 
 mkdir -p "$w/cases"
 printf 'module example.invalid/scalar-pointer-controls\ngo 1.26.0\n' >"$w/cases/go.mod"
-for name in good load_nil store_nil compound_nil field element global pointer_to_pointer named loop closure_param parallel mixed_read mixed_new capacity test_only; do
+for name in good load_nil store_nil compound_nil field element global pointer_to_pointer named loop closure_param search_param parallel mixed_read mixed_new capacity test_only; do
  mkdir "$w/cases/$name"
 done
 cat >"$w/cases/good/p.go" <<'GO'
@@ -56,6 +56,7 @@ package main
 import (
  "fmt"
  "math"
+ "sort"
 )
 
 func parameter(i int) *int {
@@ -73,6 +74,20 @@ func floatSlot(f *float64){*f=1/math.Inf(-1)}
 func returnLocal() *string {
  text:="escaped"
  return &text
+}
+
+func searchControls(needle int) (int,int) {
+ p:=&needle
+ plain:=sort.Search(5,func(i int)bool{return i>=*p})
+ shadowed:=sort.Search(5,func(i int)bool{
+  if i>=0 {
+   i:=i
+   q:=&i
+   return *q>=*p
+  }
+  return false
+ })
+ return plain,shadowed
 }
 
 func main() {
@@ -120,6 +135,8 @@ func main() {
  var alias *uint8=aPtr
  *alias=9
  fmt.Println("predeclared alias",aPtr==alias,a,*alias)
+ plain,shadowed:=searchControls(3)
+ fmt.Println("search ordinary slot and shadowed local",plain,shadowed)
 }
 GO
 cat >"$w/good-expect" <<'OUT'
@@ -134,6 +151,7 @@ return local escaped
 bool false
 negative zero true
 predeclared alias true 9 9
+search ordinary slot and shadowed local 3 3
 OUT
 cat >"$w/cases/load_nil/p.go" <<'GO'
 package main
@@ -188,6 +206,11 @@ func F(){
  p:=f(7)
  if *p!=7{panic("addressed closure parameter")}
 }
+GO
+cat >"$w/cases/search_param/p.go" <<'GO'
+package main
+import ("fmt";"sort")
+func main(){fmt.Println(sort.Search(5,func(i int) bool {return *(&i)>=3}))}
 GO
 cat >"$w/cases/parallel/p.go" <<'GO'
 package parallel
@@ -246,6 +269,7 @@ deny(){
  (cd "$w/cases"; go test -p 1 -c -o "$w/$pkg-go" "./$pkg") >"$w/check-$pkg.log" 2>&1
  if "$compiler" translate --source "$w/cases" --package "./$pkg" --tests omit --postprocess none --out "$w/$pkg-denied" >"$w/deny-$pkg" 2>&1; then
    echo "unexpected admission: $pkg" >&2; exit 1
+ else test "$?" = 2
  fi
  if ! grep -Fq "$diagnostic" "$w/deny-$pkg"; then cat "$w/deny-$pkg" >&2; exit 1; fi
  test ! -e "$w/$pkg-denied"
@@ -257,6 +281,9 @@ deny pointer_to_pointer 'non-scalar or named type'
 deny named 'address-taken loop bindings, parameters and named results are not lowered'
 deny loop 'address-taken loop bindings, parameters and named results are not lowered'
 deny closure_param 'local inline closure requires named non-addressed parameters'
+(cd "$w/cases"; go run -p 1 -buildvcs=false ./search_param) >"$w/search-param-go.log"
+printf '3\n' | cmp - "$w/search-param-go.log"
+deny search_param 'sort.Search requires a non-addressed inline predicate parameter'
 deny parallel 'pointer-backed destination requires a simple assignment'
 deny mixed_read 'separate a map, pointer or slice read from sibling calls'
 deny mixed_new 'scalar pointer sibling expressions mix calls with potentially trapping operands'
@@ -293,4 +320,4 @@ fi
 sed -i 's/\*_g_ptr_place = _g_ptr_rhs;/let _ = _g_ptr_rhs;/' "$w/stock/src/ported/issue26153/issue26153.rs"
 if native "$w/stock" run --offline --locked --quiet >"$w/mutant" 2>&1; then exit 1; fi
 grep -Fq 'write incorrectly elided' "$w/mutant"
-echo 'PASS: whole original issue26153 and lost-store mutation, exact scalar alias/escape/identity/capture traces, 3 nil-load/store controls, 11 refusals, Go-free debug and release'
+echo 'PASS: whole original issue26153 and lost-store mutation, exact scalar alias/escape/identity/capture traces, 3 nil-load/store controls, 12 refusals, including the Go-valid Search predicate, Go-free debug and release'

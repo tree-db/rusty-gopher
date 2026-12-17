@@ -1787,8 +1787,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						if !ok || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 || !types.Identical(sig.Params().At(0).Type(), types.Typ[types.Int]) || !types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool]) || sig.Results().At(0).Name() != "" {
 							e.reject(fn, "sort.Search requires func(int) bool with unnamed result")
 						}
+						index := sig.Params().At(0)
+						// The inline predicate binds its parameter directly as an i64.
+						// A slot-backed binding would need its own per-call lowering.
+						if e.slots[index] {
+							e.reject(fn, "sort.Search requires a non-addressed inline predicate parameter")
+						}
 						param := "_g_search_index"
-						if arg := sig.Params().At(0).Name(); arg != "" && arg != "_" {
+						if arg := index.Name(); arg != "" && arg != "_" {
 							param = name(arg)
 						}
 						child := e
