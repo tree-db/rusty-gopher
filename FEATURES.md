@@ -17,7 +17,7 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 | Package data | Constant-initialized readonly scalars and flat tables used through admitted operations such as strings.Join and static map range. | Mutable globals, alias escape, dynamic init and init functions. Rust internals are not a stable API. |
 | Flow | If/else, basic for/range, switch without tag, loop control, primitive string panic. | Switch tags, select, go/channels, arbitrary labels and deferred work. |
 | Library | Narrow fmt.Println, errors.New and string/nil error semantics, UTF-8/JSON v1 validation, byte search, ParseUint 16/16, Big/LittleEndian 16/32/64, strings.Join, sort.Search. | General stdlib, I/O, sync/concurrency, custom errors, error identity, Go fmt method dispatch. |
-| Tests and cleanup | Direct same-package unit tests, Fatal, limited Errorf, rustfmt and rustc safe fix. | Fuzz/benchmarks, general testing API, outer-package tests, recovered panic equivalence, perf parity. |
+| Tests and cleanup | Direct same-package unit tests, Fatal, limited Errorf, opt-in fixed-count benchmark workloads, rustfmt and rustc safe fix. | Fuzzing, timed/calibrated benchmarks, general testing API, general outer-package tests, recovered panic equivalence, perf parity. |
 
 ## Real package receipts
 
@@ -283,6 +283,31 @@ The flat-record global subset admits a private immutable literal record and an e
   warmed, single-byte read reports zero Go allocations per run and zero
   Rust allocation/reallocation calls over 64 reads; no throughput claim.
 
+### Original benchmark workloads at a fixed count
+
+- Explicit `--bench-replay N --package PATH --tests include` translates
+  supported same-package benchmark bodies in the same Rust files as their
+  original unit tests. Benchmarks are ignored by normal Cargo tests and run
+  separately with `-- --ignored`. The JSON receipt names the original and Rust
+  roots and fixes `B.N`; unsupported handle use fails without writing output.
+- `ResetTimer` is a checked source marker, not an operating timer. Workload
+  testing does not imply timing, allocation, or calibration equivalence.
+  [Go-varint v0.0.7 replay](GO-VARINT-V007-REPLAY.md) exercises nine unchanged
+  unit tests plus two original seven-iteration workloads and 8,196 independent
+  output records in each profile. This does not port the TreeDB MVCC benchmarks.
+
+### Concrete byte-reader positioning
+
+- A direct call on a supported `*bytes.Reader` honors `SeekStart`,
+  `SeekCurrent` and `SeekEnd`, Go's wrapping int64 addition, independent
+  errors, nil-receiver argument order and cursor sharing across concrete
+  aliases and supported interfaces. A successful rewind uses only the
+  existing position and backing, without copying the buffer. Error and
+  step observations are replayed by [the Seek test](verify-bytes-reader-seek.sh).
+- Does not admit a general `io.Seeker`, `ReadRune` or `UnreadRune`. The
+  existing Go-reader runtime and generated artifacts are unchanged when
+  seeking is unused.
+
 ### Additional binary64 math operations
 
 The pinned Go binary64 profile includes typed math.Abs, math.Inf, math.Min and
@@ -299,11 +324,12 @@ rounding edges and exact decimal bytes are checked in the same replay.
 Dynamic precision, other float verbs and named-value formatting are not
 implied by the fixed-decimal adapter.
 
-- In a larger expression containing an admitted math adapter, the same operand
-  check covers binary expressions, ordinary calls, return values and literals.
-  Mixed calls and traps that cannot be ordered are rejected; staging the
-  source operands in separate statements remains supported. [Replay](verify-float-enclosing.sh)
-  includes the pinned binary64 division and dead-branch controls.
+- In a larger expression containing an admitted math or fixed-decimal formatting
+  adapter, the same operand check covers binary expressions, ordinary calls,
+  return values and literals. Mixed calls and traps that cannot be ordered are
+  rejected; staging the source operands in separate statements remains supported.
+  [Math replay](verify-float-enclosing.sh) and [format replay](verify-float-format-order.sh)
+  include binary64 division, literal percent directives and dead-branch controls.
 
 ### Unchanged Go geometry real intervals and record test scopes
 

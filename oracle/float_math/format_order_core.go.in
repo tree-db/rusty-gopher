@@ -1,0 +1,53 @@
+package core
+
+import f "fmt"
+
+func mark(t []int, code int) float64 {
+	t[0] = code
+	return -4.5
+}
+func word(t []int) string {
+	t[0] = 3
+	return "word"
+}
+func join(i int, s string) string { return f.Sprintf("%d:%s", i, s) }
+
+func sprintfPair(d int, t []int) (int, string) {
+	return 1/d, f.Sprintf("%f", mark(t, 7))
+}
+func Sprintf(d int, t []int) string {
+	_, s := sprintfPair(d, t)
+	return s
+}
+func errorfPair(d int, t []int) (int, error) {
+	return 1/d, f.Errorf("tag %d: %%.2f %.2f", 3, mark(t, 8))
+}
+func Errorf(d int, t []int) string {
+	_, err := errorfPair(d, t)
+	return err.Error()
+}
+func Nested(d int, t []int) string {
+	return join(1/d, f.Sprintf("%.3f", mark(t, 9)))
+}
+
+func Before(d int, t []int) string {
+	x := 1 / d
+	msg := f.Sprintf("%d %.2f %%f", x, mark(t, 4))
+	return msg
+}
+func After(d int, t []int) string {
+	err := f.Errorf("%.2f", mark(t, 5))
+	x := 1 / d
+	return join(x, err.Error())
+}
+func Legacy(d int, t []int) string {
+	x, s := 1/d, f.Sprintf("%%f:%s", word(t))
+	return join(x, s)
+}
+func Dead(d int, t []int) string {
+	a := [2]string{"", ""}
+	if false && f.Sprintf("%f", mark(t, 6)) == a[1/d] {
+		return "live"
+	}
+	return "dead"
+}

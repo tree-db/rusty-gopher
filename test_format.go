@@ -20,7 +20,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		e.reject(n.Args[0], "formatted calls require a constant format")
 	}
 	e.checkSiblingTrapOrder(n.Args[1:], "formatted arguments mix calls with potentially trapping operands")
-	f := []byte(constant.StringVal(tv.Value))
+	f := constant.StringVal(tv.Value)
 	var b, pre strings.Builder
 	b.WriteString("let mut _g_error_line = Vec::<u8>::new(); ")
 	arg := 1
@@ -38,25 +38,11 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			b.WriteString("_g_error_line.push(37); ")
 			continue
 		}
-		precision := -1
-		if f[i] == 'f' {
-			precision = 6
-		} else if f[i] == '.' {
-			start := i + 1
-			at := start
-			digits := 0
-			for at < len(f) && f[at] >= '0' && f[at] <= '9' {
-				digits = digits*10 + int(f[at]-'0')
-				if digits > 32 {
-					e.reject(n, "fixed binary64 precision exceeds 32")
-				}
-				at++
-			}
-			if at == start || at == len(f) || f[at] != 'f' {
-				e.reject(n, "fixed binary64 format requires %f or a literal precision %.Nf")
-			}
-			i, precision = at, digits
+		end, precision, issue := fixedBinary64Verb(f, i)
+		if issue != "" {
+			e.reject(n, issue)
 		}
+		i = end
 		if diagnostics && f[i] == '+' && i+1 < len(f) && f[i+1] == 'v' {
 			i++
 		}
@@ -99,8 +85,12 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&crate::go_string::Str::new(&(%s).to_vec()))); ", y)
 			continue
 		}
-		if f[i] == 'v' && goError(typ) {
-			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(%s), None=>_g_error_line.extend_from_slice(b\"<nil>\") }; ", y, e.errorByteView("e"))
+		if goError(typ) && (f[i] == 'v' || diagnostics && f[i] == 's') {
+			nilText := "<nil>"
+			if f[i] == 's' {
+				nilText = "%!s(<nil>)"
+			}
+			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(%s), None=>_g_error_line.extend_from_slice(b%s) }; ", y, e.errorByteView("e"), quote(nilText))
 			continue
 		}
 		// Keep production formatting byte-exact. Test failures may report

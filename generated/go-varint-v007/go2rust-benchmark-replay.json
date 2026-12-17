@@ -1,0 +1,22 @@
+{
+  "schema": "go2rust-benchmark-replay/v1",
+  "iterations": 7,
+  "scope": "fixed-count workload only; no timing, allocation metrics, warm-up, calibration or subsampling",
+  "run": "cargo test --offline --locked --lib -- --ignored",
+  "roots": [
+    {
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "name": "BenchmarkReadUvarint",
+      "rust_test": "p_487ce9926e325353::f_7ced6d3984a5c62d::g_BenchmarkReadUvarint",
+      "reset_timer_markers": 1
+    },
+    {
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "name": "BenchmarkFromUvarint",
+      "rust_test": "p_487ce9926e325353::f_7ced6d3984a5c62d::g_BenchmarkFromUvarint",
+      "reset_timer_markers": 1
+    }
+  ]
+}
