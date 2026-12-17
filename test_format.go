@@ -24,7 +24,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	var b, pre strings.Builder
 	b.WriteString("let mut _g_error_line = Vec::<u8>::new(); ")
 	arg := 1
-	stringSliceDisplay := false
+	sliceDisplay := false
 	for i := 0; i < len(f); i++ {
 		if f[i] != '%' {
 			fmt.Fprintf(&b, "_g_error_line.push(%d); ", f[i])
@@ -63,15 +63,27 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			continue
 		}
 		if diagnostics && d.verb == 'v' && testStringSlice(typ) {
-			stringSliceDisplay = true
+			sliceDisplay = true
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend_from_slice(item.bytes()); } _g_error_line.push(93); ", y)
 			continue
 		}
+		if diagnostics && d.verb == 's' && goBytes(types.Unalias(typ)) {
+			e.c.usesByteStringDiagnostics = true
+			e.c.noteByteContentsArgument(x)
+			// The staged argument is a copied slice header. Apply formatting
+			// to its live backing only after evaluating every argument, as Go
+			// does. No encoding conversion or intermediary slice copy.
+			sliceDisplay = true
+			fmt.Fprintf(&b, "(%s).with_values(|raw| _g_error_line.extend_from_slice(raw)); ", y)
+			continue
+		}
 		if diagnostics && d.verb == 'v' && goBytes(typ) {
+			e.c.noteByteContentsArgument(x)
 			fmt.Fprintf(&b, "{ use std::io::Write as _; _g_error_line.push(91); for i in 0..%s.len() as usize { if i != 0 { _g_error_line.push(32); } write!(&mut _g_error_line, \"{}\", %s.get(i)).unwrap(); } _g_error_line.push(93); } ", y, y)
 			continue
 		}
 		if goBytes(typ) && d.verb == 'q' {
+			e.c.noteByteContentsArgument(x)
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&crate::go_string::Str::new(&(%s).to_vec()))); ", y)
 			continue
 		}
@@ -146,7 +158,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	if arg != len(n.Args) {
 		e.reject(n, "format argument count mismatch")
 	}
-	if stringSliceDisplay {
+	if sliceDisplay {
 		e.checkTestPrintOrder(n)
 	}
 	return "{ " + pre.String() + b.String() + " _g_error_line }"

@@ -1,0 +1,59 @@
+package main
+
+import (
+	"go/ast"
+	"go/types"
+)
+
+// Resolve the real qualified function, including aliased imports, not an
+// identically spelled field/method or a package this module defines itself.
+func (c *Compiler) standardImportedFunc(p *Package, n *ast.CallExpr) *types.Func {
+	sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	id, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	pkg, ok := p.Info.ObjectOf(id).(*types.PkgName)
+	if !ok || c.pkgs[pkg.Imported().Path()] != nil {
+		return nil
+	}
+	f, ok := p.Info.ObjectOf(sel.Sel).(*types.Func)
+	if !ok || f.Pkg() != pkg.Imported() {
+		return nil
+	}
+	return f
+}
+
+type diffOperandKind string
+
+const (
+	byteOperandAdapter    diffOperandKind = "byte"
+	stringOperandAdapter  diffOperandKind = "string"
+	fixtureOperandAdapter diffOperandKind = "path or fixture"
+	bufferOperandAdapter  diffOperandKind = "owned buffer"
+)
+
+// Only the exact Diff/Txtar additions activate this check in enclosing
+// operands. Even an adapter with no side effects of its own may take a
+// side-effectful argument, or share an expression with another Go call.
+func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
+	// This plan covers only the new unaliased local buffer methods and
+	// Fprintf. Terminal Bytes cannot be nested in an operand.
+	if b, ok := e.ownedBufferCalls[n]; ok && b.kind != "Bytes" {
+		return bufferOperandAdapter
+	}
+	if f := e.c.standardImportedFunc(e.p, n); f != nil {
+		switch f.Pkg().Path() + "." + f.Name() {
+		case "bytes.Index", "bytes.HasSuffix", "bytes.TrimSuffix", "bytes.ReplaceAll":
+			return byteOperandAdapter
+		case "strings.SplitAfter", "strings.TrimSpace":
+			return stringOperandAdapter
+		case "path/filepath.Base", "path/filepath.Glob", "os.ReadFile":
+			return fixtureOperandAdapter
+		}
+	}
+	return ""
+}

@@ -118,6 +118,11 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if e.constantPrivateBytes(v, s) {
+		e.c.usesPrivateConstBytes = true
+		n := name(id.Name)
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(s.Values[0], t)), n, true
+	}
 	if e.flatGlobalRecord(v) {
 		lit, ok := e.flatGlobalRecordLiteral(v, s)
 		if !ok {

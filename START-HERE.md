@@ -1,4 +1,32 @@
-# Deterministic Go-to-Rust compiler v0.14
+# Run the generated Rust
+
+The latest multi-package example translates two unchanged Go 1.26.3
+production files and the original Diff test:
+
+- [Diff Rust](generated/diff/src/ported/diff/diff.rs)
+- [Txtar Rust](generated/diff/src/ported/txtar/archive.rs)
+- [Diff test Rust](generated/diff/src/ported/diff/diff_test.rs)
+- [Original Go source and 12 fixture archives](upstream/go-diff/internal/)
+- [Full Cargo crate and runtime](generated/diff/)
+
+Build and run only Rust; the fixture bytes are already in the crate:
+
+    cargo test --locked --offline --manifest-path generated/diff/Cargo.toml
+
+For the full Go-to-Rust provenance, deterministic regeneration, and all 12 fixture
+visits in both native profiles, run:
+
+    bash verify-stock-diff.sh
+
+The separately authored [parity replay](oracle/diff-parity/README.md)
+compares 2,618 additional Diff and Txtar Parse/Format/alias observations:
+
+    bash verify-diff-parity.sh
+
+The test opt-in seals a fixture directory; native ambient `txtar.ParseFile`
+is not claimed. The standalone Diff production crate needs no fixture mode.
+
+# Earlier standalone TreeDB MVCC example
 
 Actual generated TreeDB MVCC source:
 - generated/mvcckey/src/ported/internal/mvcckey/codec.rs

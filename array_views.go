@@ -82,12 +82,21 @@ func (e Emitter) arraySlotInit(v *types.Var, n ast.Node, value string) string {
 func (e Emitter) arrayView(base string, n *ast.SliceExpr) string {
 	return e.viewWithBounds(base, n, false)
 }
-func (e Emitter) evalReadOnlySlice(x ast.Expr, want types.Type) string {
+func (e Emitter) readOnlyStaticArrayView(x ast.Expr) (*ast.SliceExpr, *types.Var) {
 	if n, ok := ast.Unparen(x).(*ast.SliceExpr); ok {
 		if v := e.globalVar(n.X); v != nil && e.arrayType(v.Type(), n) != nil {
-			e.c.usesSlice = true
-			return e.arrayView("crate::go_slice::Slice::literal(("+e.globalRead(v)+").to_vec())", n)
+			return n, v
 		}
+	}
+	return nil, nil
+}
+func (e Emitter) evalReadOnlySlice(x ast.Expr, want types.Type) string {
+	if v := e.privateBytesRead(x); v != nil {
+		return e.globalRead(v)
+	}
+	if n, v := e.readOnlyStaticArrayView(x); v != nil {
+		e.c.usesSlice = true
+		return e.arrayView("crate::go_slice::Slice::literal(("+e.globalRead(v)+").to_vec())", n)
 	}
 	return e.eval(x, want)
 }
