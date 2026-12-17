@@ -36,6 +36,9 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			b.WriteString("_g_error_line.push(37); ")
 			continue
 		}
+		if diagnostics && f[i] == '+' && i+1 < len(f) && f[i+1] == 'v' {
+			i++
+		}
 		if !strings.ContainsRune("dsqv", rune(f[i])) {
 			e.reject(n, "unsupported format verb (only %d, %s, %q, %v for errors and %%)")
 		}
@@ -59,6 +62,15 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		// numeric values in Rust's display format, without claiming Go's
 		// exact float diagnostic spelling or implicit method dispatch.
 		if diagnostics && f[i] == 'v' {
+			if goStr(typ) && types.NewMethodSet(typ).Len() == 0 {
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", y)
+				continue
+			}
+			if _, ok := typ.Underlying().(*types.Struct); ok && e.c.checkPlainRecord(typ, false) && types.NewMethodSet(typ).Len() == 0 {
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice(format!(\"{:?}\", %s).as_bytes()); ", y)
+				continue
+			}
+
 			bt, _ := typ.Underlying().(*types.Basic)
 			if bt != nil && bt.Info()&(types.IsInteger|types.IsBoolean|types.IsFloat) != 0 && types.NewMethodSet(typ).Len() == 0 {
 				e.basic(typ, x)

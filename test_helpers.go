@@ -1,0 +1,199 @@
+package main
+
+import (
+	"go/ast"
+	"go/types"
+	"strings"
+)
+
+type testHelper struct {
+	fn        *types.Func
+	handle    *types.Var
+	callbacks map[*types.Var]int
+	rangeOnly map[int]bool
+}
+
+func (c *Compiler) collectTestHelpers() {
+	c.testHelpers = map[*types.Func]*testHelper{}
+	c.testRoots = map[*types.Func]bool{}
+	for _, k := range c.keys() {
+		p := c.pkgs[k]
+		for _, f := range p.Files {
+			if !strings.HasSuffix(c.fs.File(f.Pos()).Name(), "_test.go") {
+				continue
+			}
+			for _, d := range f.Decls {
+				n, ok := d.(*ast.FuncDecl)
+				if !ok || n.Recv != nil || n.Body == nil {
+					continue
+				}
+				fn, ok := p.Info.Defs[n.Name].(*types.Func)
+				if !ok {
+					continue
+				}
+				if looksLikeGoTest(n.Name.Name, "Test") {
+					c.testRoots[fn] = true
+					continue
+				}
+				sig := fn.Type().(*types.Signature)
+				var t *types.Var
+				for i := 0; i < sig.Params().Len(); i++ {
+					if v := sig.Params().At(i); standardTestT(v.Type()) {
+						if t != nil {
+							c.bad(n.Pos(), "unsupported", "test helper requires only one current testing.T formal")
+						}
+						t = v
+					}
+				}
+				if t == nil {
+					continue
+				}
+				if ast.IsExported(n.Name.Name) || sig.Variadic() || sig.Results().Len() != 0 {
+					c.bad(n.Pos(), "unsupported", "test helper must be private, nonvariadic, and return no values")
+				}
+				h := &testHelper{fn, t, map[*types.Var]int{}, rangeOnlyFormals(p, n, sig)}
+				for i := 0; i < sig.Params().Len(); i++ {
+					v := sig.Params().At(i)
+					if cb, ok := v.Type().(*types.Signature); ok {
+						if cb.Variadic() || cb.Results().Len() != 1 {
+							c.bad(n.Pos(), "unsupported", "test callbacks must be nonvariadic and return one value")
+						}
+						h.callbacks[v] = i
+					}
+				}
+				direct := map[*ast.Ident]bool{}
+				ast.Inspect(n.Body, func(node ast.Node) bool {
+					if _, ok := node.(*ast.FuncLit); ok {
+						c.bad(node.Pos(), "unsupported", "callbacks and test handles cannot be captured in helper closures")
+					}
+					if call, ok := node.(*ast.CallExpr); ok {
+						if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
+							if v, ok := p.Info.Uses[id].(*types.Var); ok {
+								if _, ok := h.callbacks[v]; ok {
+									direct[id] = true
+								}
+							}
+						}
+					}
+					if id, ok := node.(*ast.Ident); ok {
+						if v, ok := p.Info.Uses[id].(*types.Var); ok {
+							if _, ok := h.callbacks[v]; ok && !direct[id] {
+								c.bad(id.Pos(), "unsupported", "test callback formal is only usable in a direct call")
+							}
+						}
+					}
+					return true
+				})
+				c.testHelpers[fn] = h
+			}
+		}
+	}
+}
+func (e Emitter) callbackRust(sig *types.Signature, n ast.Node) string {
+	var args []string
+	for i := 0; i < sig.Params().Len(); i++ {
+		t := e.actualType(sig.Params().At(i).Type())
+		if !e.c.checkPlainRecord(t, false) {
+			e.reject(n, "test callback requires scalar or flat record arguments")
+		}
+		args = append(args, e.valueType(t, n))
+	}
+	t := e.actualType(sig.Results().At(0).Type())
+	if !e.c.checkPlainRecord(t, false) {
+		e.reject(n, "test callback requires scalar or flat record results")
+	}
+	return "fn(" + strings.Join(args, ", ") + ") -> " + e.valueType(t, n)
+}
+func (e Emitter) rootUsesHelper(f *ast.FuncDecl) bool {
+	uses := false
+	ast.Inspect(f.Body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if id := genericCallee(call.Fun); id != nil {
+				fn, _ := e.p.Info.Uses[id].(*types.Func)
+				uses = uses || e.c.testHelpers[fn] != nil
+			}
+		}
+		return !uses
+	})
+	return uses
+}
+func (e Emitter) emitTestHelperArgs(n *ast.CallExpr, sig *types.Signature, h *testHelper) []string {
+	if len(e.testHandles) == 0 || n.Ellipsis.IsValid() || len(n.Args) != sig.Params().Len() {
+		e.reject(n, "test helpers require direct active test arguments")
+	}
+	out := make([]string, len(n.Args))
+	original := h.fn.Type().(*types.Signature)
+	for i, x := range n.Args {
+		param := original.Params().At(i)
+		t := sig.Params().At(i).Type()
+		if param == h.handle {
+			if !e.testHandle(x) {
+				e.reject(x, "test helper can only receive the active testing.T handle")
+			}
+			if e.testContext != "" {
+				out[i] = e.testContext
+			} else {
+				out[i] = "&_g_failed"
+			}
+			continue
+		}
+		if _, ok := h.callbacks[param]; ok {
+			id, ok := ast.Unparen(x).(*ast.Ident)
+			if !ok {
+				e.reject(x, "test callback must be a direct same-package function")
+			}
+			fn, ok := e.p.Info.Uses[id].(*types.Func)
+			if !ok || fn.Pkg() == nil || fn.Pkg().Path() != e.p.ImportPath || !types.Identical(fn.Type(), t) || e.c.testHelpers[fn] != nil {
+				e.reject(x, "test callback must be a direct same-package function with the exact signature")
+			}
+			s := fn.Type().(*types.Signature)
+			if s.TypeParams().Len() != 0 || s.Variadic() || s.Recv() != nil {
+				e.reject(x, "test callback must be ordinary and nonvariadic")
+			}
+			if fn.Name() == "init" || fn.Name() == "main" || looksLikeGoTest(fn.Name(), "Test") {
+				e.reject(x, "test callback must name an ordinary function")
+			}
+			e.callbackRust(s, x)
+			out[i] = e.object(fn, fn.Name())
+			continue
+		}
+		if v := e.globalVar(x); v != nil && e.recordTable(v.Type(), x) {
+			if !h.rangeOnly[i] || !types.Identical(v.Type(), t) {
+				e.reject(x, "test table requires a certified range-only formal")
+			}
+			out[i] = e.evalTableRead(x)
+			continue
+		}
+		out[i] = e.eval(x, t)
+	}
+	return out
+}
+func (e Emitter) equalTestValues(n *ast.CallExpr) string {
+	if len(e.testHandles) == 0 || len(n.Args) != 2 || n.Ellipsis.IsValid() {
+		e.reject(n, "DeepEqual is supported only for active tests")
+	}
+	t, u := e.p.Info.TypeOf(n.Args[0]), e.p.Info.TypeOf(n.Args[1])
+	if !types.Identical(t, u) || !e.c.checkPlainRecord(t, false) {
+		e.reject(n, "test DeepEqual requires identical scalar or flat value record operands")
+	}
+	a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
+	return "{let _g_equal_a = " + a + "; let _g_equal_b = " + b + "; _g_equal_a == _g_equal_b }"
+}
+
+// The Go test loader checks this source shape in addition to typed identity.
+func goTestSyntax(f *ast.FuncDecl, arg string) bool {
+	if (f.Type.Results != nil && len(f.Type.Results.List) > 0) || f.Type.Params == nil || len(f.Type.Params.List) != 1 || len(f.Type.Params.List[0].Names) > 1 {
+		return false
+	}
+	ptr, ok := f.Type.Params.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	switch x := ptr.X.(type) {
+	case *ast.Ident:
+		return x.Name == arg
+	case *ast.SelectorExpr:
+		return x.Sel.Name == arg
+	}
+	return false
+}

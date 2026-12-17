@@ -164,7 +164,10 @@ func (e Emitter) closureDecl(v *types.Var, fn *ast.FuncLit) string {
 	return "let mut " + name(v.Name()) + " = |" + strings.Join(params, ", ") + "|" + out + " {\n" + child.seq(fn.Body.List, rt) + terminalSwitchTail(fn.Body, rt != nil) + "};\n"
 }
 func (e Emitter) markTestFailure() string {
-	if len(e.closures) > 0 {
+	if e.testContext != "" {
+		return e.testContext + ".set(true);"
+	}
+	if e.useTestCell || len(e.closures) > 0 {
 		return "_g_failed.set(true);"
 	}
 	return "_g_failed = true;"

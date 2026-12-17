@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/gover/gover.go",
+      "rust": "src/ported/internal/gover/gover.rs",
+      "package": "example.org/gover-replay/internal/gover",
+      "role": "production",
+      "sha256": "676d41a053ac52e7dbb95c0a6581d17ffe98a1b170f7e826b1a2c2e746186ba5"
+    },
+    {
+      "go": "internal/gover/gover_test.go",
+      "rust": "src/ported/internal/gover/gover_test.rs",
+      "package": "example.org/gover-replay/internal/gover",
+      "role": "test",
+      "sha256": "c1d3c0d4e0c27b363b5b52a870f3e56b09ec7d5ccd4543463722987e9145a2b9"
+    }
+  ],
+  "not_selected": null
+}
