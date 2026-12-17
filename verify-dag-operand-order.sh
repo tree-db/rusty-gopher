@@ -121,6 +121,9 @@ case_probe slice-literal '' '[]int' nil 'v:=[]int{10/len(x),failInt()};out=len(v
 case_probe array-literal '' '[]int' nil 'v:=[2]int{10/len(x),failInt()};out=v[0]+v[1];return' "$literal"
 case_probe record-literal '' '[]int' nil 'v:=Pair{A:10/len(x),B:failInt()};out=v.A+v.B;return' "$literal" 'type Pair struct{A,B int}'
 case_probe index-host '' '[]int' nil 'out=[]int{10/len(x)}[failInt()];return' 'indexed read mixes calls with potentially trapping operands'
+store='indexed store mixes calls with potentially trapping operands'
+case_probe map-store '' '[]int' nil 'm:=map[int]int{0:1};m[10/len(x)]=failInt();return m[0],nil' "$store"
+case_probe array-store '' '[]int' nil 'var a [1]int;a[10/len(x)]=failInt();return a[0],nil' "$store"
 cat >"$w/go/case.go" <<GO
 package fixture
 import ("cmp";"slices";"strings")
@@ -152,6 +155,15 @@ func SafeAdapters(s string)(out int,err error){
  out+=copy(intSlice(target),intSlice([]int{7}))
  out+=target[0]
  return
+}
+func SafeStores(xs []int)(out int,err error){
+ $catch
+ m:=map[int]int{1:3}
+ var a [2]int
+ k:=10/len(xs)
+ m[k]=value(4)
+ a[k]=value(6)
+ return m[1]+a[1],nil
 }
 func SafeAggregates(s string)(out int,err error){
  $catch
@@ -190,6 +202,8 @@ func TestSequencedOperands(t *testing.T){
  if n!=11||e!=nil{t.Fatal("known call prerequisites in standard adapters")}
  n,e=SafeAggregates("\x03")
  if n!=9||e!=nil{t.Fatal("sequenced literal elements and indexed reads")}
+ n,e=SafeStores([]int{0,0,0,0,0,0,0,0,0,0})
+ if n!=10||e!=nil{t.Fatal("sequenced map and array stores")}
  n,e=SafeShortCircuit("")
  if n!=55||e!=nil{t.Fatal("constant short circuit executed cold operands")}
 }
@@ -200,4 +214,4 @@ for mode in debug release;do
  flags=();[[ $mode == debug ]] || flags+=(--release)
  cargo test --offline --locked "${flags[@]}" --lib --manifest-path "$w/pass/Cargo.toml"
 done
-echo 'PASS: 35 pinned Go panic-order counterexamples are refused atomically; static, sequenced and short-circuit calls pass in both Rust build profiles'
+echo 'PASS: 37 pinned Go panic-order counterexamples are refused atomically; static, sequenced and short-circuit calls pass in both Rust build profiles'

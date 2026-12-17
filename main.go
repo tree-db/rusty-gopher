@@ -1986,6 +1986,22 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return e.pointerAssign(n, p, path)
 		}
 		if x, ok := ast.Unparen(n.Lhs[0]).(*ast.IndexExpr); ok {
+			// Evaluate the target operands and RHS before committing the
+			// store; the final bounds check is not an evaluated sibling.
+			host := x.X
+			if s := e.arrayFieldSelector(host); s != nil {
+				host = e.pointerFieldBase(s)
+			}
+			rhs := n.Rhs[0]
+			if c, ok := ast.Unparen(rhs).(*ast.CallExpr); ok && len(c.Args) == 1 {
+				if id, ok := ast.Unparen(c.Fun).(*ast.Ident); ok && e.p.Info.ObjectOf(id) == types.Universe.Lookup("make") {
+					// make(map[K]V) has no evaluated size or operand.
+					if _, ok := types.Unalias(e.p.Info.TypeOf(c)).Underlying().(*types.Map); ok {
+						rhs = nil
+					}
+				}
+			}
+			e.checkNamedPanicOperands([]ast.Expr{host, x.Index, rhs}, "indexed store mixes calls with potentially trapping operands")
 			if m := e.mapType(e.p.Info.TypeOf(x.X), x); m != nil {
 				if n.Tok != token.ASSIGN {
 					e.reject(n, "only simple map assignment")
