@@ -1,0 +1,177 @@
+package main
+
+import (
+	"go/ast"
+	"go/constant"
+	"go/types"
+	"strings"
+)
+
+// at is the first byte after an unescaped %. Both lowering and enclosing
+// order detection use the same fixed-decimal grammar.
+func fixedBinary64Verb(f string, at int) (end, precision int, issue string) {
+	switch f[at] {
+	case 'f':
+		return at, 6, ""
+	case '.':
+		start, value := at+1, 0
+		for at = start; at < len(f) && f[at] >= '0' && f[at] <= '9'; at++ {
+			value = value*10 + int(f[at]-'0')
+			if value > 32 {
+				return at, -1, "fixed binary64 precision exceeds 32"
+			}
+		}
+		if at == start || at == len(f) || f[at] != 'f' {
+			return at, -1, "fixed binary64 format requires %f or a literal precision %.Nf"
+		}
+		return at, value, ""
+	default:
+		return at, -1, ""
+	}
+}
+
+type formatDirective struct {
+	end, precision int
+	verb           byte
+}
+
+// readFormatDirective is shared by the order preflight and formatBytes.
+// at points just after %, including a second % for an escaped percent.
+func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, string) {
+	if at == len(f) {
+		return formatDirective{}, "incomplete format"
+	}
+	end, precision, issue := fixedBinary64Verb(f, at)
+	if issue != "" {
+		return formatDirective{}, issue
+	}
+	if diagnostics && f[end] == '+' && end+1 < len(f) && f[end+1] == 'v' {
+		end++
+	}
+	if !strings.ContainsRune("%cdsqvtf", rune(f[end])) {
+		return formatDirective{}, "unsupported format verb (supported: %c, %d, %s, %q, %v in scoped uses, %t, %f/%.Nf and %%)"
+	}
+	return formatDirective{end, precision, f[end]}, ""
+}
+
+type formatOrder uint8
+
+const (
+	legacyFormat formatOrder = iota
+	stringerFormat
+	booleanFormat
+	fixedBinary64Format
+)
+
+func (k formatOrder) diagnostic() string {
+	switch k {
+	case fixedBinary64Format:
+		return "fixed binary64 format sibling expressions mix calls with potentially trapping operands"
+	case booleanFormat:
+		return "boolean format sibling expressions mix calls with potentially trapping operands"
+	default:
+		return "static Stringer format sibling expressions mix calls with potentially trapping operands"
+	}
+}
+
+// Both the renderer and the order walk use these same typed admission tests
+// for the new behavior. Legacy directives retain their existing order policy.
+func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bool) (formatOrder, *types.Func) {
+	switch d.verb {
+	case 'f':
+		b, ok := types.Unalias(t).(*types.Basic)
+		if ok && goFloat64(b) {
+			return fixedBinary64Format, nil
+		}
+	case 't':
+		b, ok := t.(*types.Basic)
+		if ok && b.Info()&types.IsBoolean != 0 {
+			return booleanFormat, nil
+		}
+	case 'v':
+		if diagnostics {
+			if method := e.staticTestStringer(t); method != nil {
+				return stringerFormat, method
+			}
+		}
+	}
+	return legacyFormat, nil
+}
+
+// These are the direct typed routes to the extended formatBytes renderer.
+// The local formatted reporter has its own order check and its narrower
+// grammar does not admit any of these extensions.
+func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
+	if len(call.Args) < 2 || call.Ellipsis.IsValid() {
+		return legacyFormat
+	}
+	tv := e.p.Info.Types[call.Args[0]]
+	if tv.Value == nil || tv.Value.Kind() != constant.String {
+		return legacyFormat
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return legacyFormat
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return legacyFormat
+	}
+	fn, ok := e.p.Info.ObjectOf(sel.Sel).(*types.Func)
+	if !ok || fn.Pkg() == nil {
+		return legacyFormat
+	}
+	diagnostics := false
+	switch fn.Pkg().Path() {
+	case "fmt":
+		pkg, ok := e.p.Info.ObjectOf(id).(*types.PkgName)
+		if !ok || pkg.Imported() != fn.Pkg() || e.c.pkgs["fmt"] != nil ||
+			fn.Name() != "Sprintf" && fn.Name() != "Errorf" {
+			return legacyFormat
+		}
+	case "testing":
+		m := e.p.Info.Selections[sel]
+		if m == nil || m.Kind() != types.MethodVal || m.Obj() != fn || !e.testHandle(id) ||
+			fn.Name() != "Errorf" && fn.Name() != "Fatalf" && fn.Name() != "Logf" {
+			return legacyFormat
+		}
+		if fn.Name() == "Logf" {
+			for _, a := range call.Args[1:] {
+				if !testLogfArg(e.p.Info.TypeOf(a)) {
+					return legacyFormat
+				}
+			}
+		}
+		diagnostics = true
+	default:
+		return legacyFormat
+	}
+	f := constant.StringVal(tv.Value)
+	order, arg := legacyFormat, 1
+	for i := 0; i < len(f); i++ {
+		if f[i] != '%' {
+			continue
+		}
+		d, issue := readFormatDirective(f, i+1, diagnostics)
+		if issue != "" {
+			return legacyFormat
+		}
+		i = d.end
+		if d.verb == '%' {
+			continue
+		}
+		if arg == len(call.Args) {
+			return legacyFormat
+		}
+		kind, _ := e.formatExtension(d, e.p.Info.TypeOf(call.Args[arg]), diagnostics)
+		if (d.verb == 'f' || d.verb == 't') && kind == legacyFormat {
+			return legacyFormat
+		}
+		order = max(order, kind)
+		arg++
+	}
+	if arg != len(call.Args) {
+		return legacyFormat
+	}
+	return order
+}

@@ -11,8 +11,8 @@ printf 'module example.org/buffer-order-check\ngo 1.26.0\n' >"$w/go/go.mod"
 cp "$d/oracle/buffer-order/staged.go.in" "$w/go/probe/core.go"
 cp "$d/oracle/buffer-order/native.go.in" "$w/go/main.go"
 (cd "$w/go"; go run -p 1 -buildvcs=false .) >"$w/expected"
-test "$(grep -c '^0 [0-3] true 97$' "$w/expected")" -eq 4
-test "$(grep -c '^1 [0-3] false 97$' "$w/expected")" -eq 4
+test "$(grep -Ec '^0 [0-9]+ true 97$' "$w/expected")" -eq 15
+test "$(grep -Ec '^1 [0-9]+ false 97$' "$w/expected")" -eq 15
 compiler=${BUFFER_ORDER_COMPILER:-"$w/gopher"}
 if [[ -z ${BUFFER_ORDER_COMPILER:-} ]]; then
  (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
@@ -36,7 +36,9 @@ for profile in debug release; do
  "$w/tools/cargo" run --offline --locked --quiet --bin order "${args[@]}") >"$w/rust.out"
  cmp "$w/expected" "$w/rust.out"
 done
-for witness in nested-buffer nested-space outer-space outer-buffer; do
+for witness in nested-buffer nested-space outer-space outer-buffer \
+ outer-local-write outer-local-read outer-local-read-byte outer-local-string \
+ address-addressed address-aliased address-rebound address-passed address-writer address-reader address-readfull; do
  cp "$d/oracle/buffer-order/staged.go.in" "$w/go/probe/core.go"
  python3 "$d/oracle/buffer-order/unstage.py" "$w/go/probe/core.go" "$witness"
  (cd "$w/go"; go run -p 1 -buildvcs=false .) >"$w/unstaged.out"
@@ -52,4 +54,4 @@ for witness in nested-buffer nested-space outer-space outer-buffer; do
  grep -Fq "$phrase" "$w/error" || { cat "$w/error"; exit 1; }
  test ! -e "$w/$witness"
 done
-echo 'PASS: nested and enclosing WriteTo/IsSpace order; four valid-Go refusals and staged counterparts in both Rust profiles, with the original pre-trap side effect'
+echo 'PASS: nested and enclosing buffer/IsSpace order; 15 valid-Go refusals and staged counterparts in both Rust profiles, with the original pre-trap side effect'

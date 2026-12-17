@@ -1,0 +1,26 @@
+package diagnostics
+
+import (
+	f "fmt"
+	"testing"
+)
+
+type span struct{ Left, Right float64 }
+
+func (s span) String() string {
+	return f.Sprintf("[%.1f,%.1f]", s.Left, s.Right)
+}
+
+func TestBoolLog(t *testing.T) {
+	t.Logf("BOOL_LOG: %t", false)
+}
+
+func TestErrorMixed(t *testing.T) {
+	t.Errorf("ERROR_MIX: %v|%+v|%t|%.2f|%%t|%d",
+		span{1.25, 2.5}, span{-1.25, 2.5}, true, -4.5, 3)
+}
+
+func TestFatalMixed(t *testing.T) {
+	t.Fatalf("FATAL_MIX: %+v|%t|%.0f", span{1.25, 2.5}, false, 4.5)
+	t.Errorf("AFTER_FATAL: this must not execute")
+}

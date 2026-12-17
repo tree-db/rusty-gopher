@@ -53,13 +53,24 @@ func (c *Compiler) recordFloatProfile() {
 	if c.usesFloor {
 		adapters = append(adapters, "math.Floor")
 	}
+	for _, name := range []string{"Abs", "Inf", "Max", "Min"} {
+		if c.exactFloatMath[name] {
+			adapters = append(adapters, "math."+name)
+		}
+	}
+
+	excludes := "NaN payloads, dynamic integer casts, production float formatting"
+	if c.floatFixedFormat {
+		adapters = append(adapters, "fmt fixed %f (literal precision 0..32)")
+		excludes = "NaN payloads, dynamic integer casts, float formats other than fixed %f with literal precision 0..32"
+	}
 	receipt, err := json.MarshalIndent(struct {
 		Version    string   `json:"go_profile"`
 		Target     string   `json:"rust_target"`
 		Exclusions string   `json:"exclusions"`
 		Adapters   []string `json:"adapters"`
 		TestOnly   bool     `json:"test_only,omitempty"`
-	}{"go1.26.3-linux-amd64-v1", "x86_64 Linux", "NaN payloads, dynamic integer casts, production float formatting", adapters, !c.floatProduction}, "", "  ")
+	}{"go1.26.3-linux-amd64-v1", "x86_64 Linux", excludes, adapters, !c.floatProduction}, "", "  ")
 	if err != nil {
 		fail("float-profile", err.Error())
 	}

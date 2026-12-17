@@ -39,7 +39,7 @@ See FEATURE-HISTORY.md for earlier versions.
 
 - The Go 1.26.3 coverage slicewriter's two original files are pinned and archived unchanged. Both are translated to Rust; the native Rust executable runs the original translated test.
 - Direct, nonescaping local test helpers may forward a tracked `*testing.T`. `Helper` has no stack-reporting effect on Rust; supported `Fatalf` records its message and aborts that test. This does not supply Go's runtime `testing` package or parallel test execution. The synchronous `Run` subset is described below.
-- Constant-format `fmt.Errorf` supports `%d`, `%s`, `%q`, `%%`, and `%v` on admitted error values. It creates a fresh error; wraps and format directives outside that subset reject.
+- Constant-format `fmt.Errorf` supports `%d`, `%s`, `%q`, `%t`, `%%`, bounded literal-precision binary64 `%f`, and `%v` on admitted error values. It creates a fresh error; wraps and format directives outside that subset reject.
 - Slice allocation with dynamic length/capacity evaluates both operands before applying checks. Host memory exhaustion and panic text are outside parity.
 
 ### Go buffered editor replay
@@ -48,11 +48,11 @@ See FEATURE-HISTORY.md for earlier versions.
 - Local package-level named slices can have direct value methods; slices of named records may contain plain scalar/string fields. Loading a record copies its value; assigning a slice copies its view and shares the backing store. Record append uses the pinned Go amd64 heap profile and Go record size, not Rust size.
 - Indexed parallel assignment is limited to a single plain local slice base, without mixed targets or captured header rebinding. Indices and values are evaluated before staged stores; each store performs its bounds check in left-to-right order. The sibling read/call guard still rejects ambiguous alias ordering. Both single and parallel slice stores reject a potentially trapping target expression mixed with a call (for example, `q[1/z]=mark()`). Parallel stores also reject calls mixed with potentially trapping RHS operands; the pinned Go compiler can run those calls before the trap.
 - `sort.Stable` accepts only a concrete named slice with direct value methods matching `Len`, `Less`, and `Swap`. The adapter pins Go 1.26.3's insertion sort and symmetric merge, including callback order, not merely the final permutation. General interface values, promoted methods, and pointer adapters are not supported.
-- `append([]byte, string...)` preserves raw string bytes. `fmt.Sprintf` accepts the same constant-format subset as the error printer; arbitrary directives, named Stringer dispatch, and exact panic rendering stay outside the claim.
+- `append([]byte, string...)` preserves raw string bytes. `fmt.Sprintf` accepts the same constant-format subset as the error printer; arbitrary directives, production Stringer dispatch, and exact panic rendering stay outside the claim.
 
 ### Binary64 and external Go tests
 
-- Binary64 supports literals, basic arithmetic, comparisons, local scalar compound assignments, and the pinned `math.Floor` adapter. The profile is Go 1.26.3 Linux/amd64 v1 and normal Rust builds for x86_64 Linux. If only tests or their exclusive dependencies use binary64, the target restriction applies only under Rust’s `cfg(test)` and the profile receipt records `test_only`. Constants use Go-rounded bit patterns; runtime signed zeros are retained. The replay compares NaNs by classification, not payload. Float32, dynamic float/integer casts, float map keys and production float formatting are not lowered. Test-only numeric `%v` prints diagnostic values without promising byte-identical Go wording.
+- Binary64 supports literals, basic arithmetic, comparisons, local scalar compound assignments, and the pinned `math.Floor`, `math.Abs`, `math.Inf`, `math.Min`, and `math.Max` adapters. The profile is Go 1.26.3 Linux/amd64 v1 and normal Rust builds for x86_64 Linux. If only tests or their exclusive dependencies use binary64, the target restriction applies only under Rust’s `cfg(test)` and the profile receipt records `test_only`. Constants use Go-rounded bit patterns; runtime signed zeros are retained. The replay compares NaNs by classification, not payload. Float32, dynamic float/integer casts, float map keys and float formatting beyond the fixed decimal subset are not lowered. Test-only numeric `%v` prints diagnostic values without promising byte-identical Go wording.
 - Unnamed records of plain scalar/string fields work as values and slice elements. Helpers are generated once per Go structural identity. Conversions and implicit assignments between distinct named and unnamed records reject rather than pretend the Rust types are interchangeable.
 - With an explicit library `--package` and all tests included, an unmodified external `package name_test` with ordinary tests can load as Go's actual external package. A default Rust build does not compile the external test or packages reached only by tests. Mixed internal/external tests, test-recompiled package variants and external harness/init are still rejected. Physical file names determine the output paths even in source with `//line` directives.
 - Real-package gate: `verify-geometry.sh <pinned go-geom checkout>` translates the original Go production and external test files; it compares determinant signs with both Go and rational arithmetic. The upstream checkout is supplied by the caller, not redistributed in this repository.
@@ -307,6 +307,50 @@ The flat-record global subset admits a private immutable literal record and an e
 - Does not admit a general `io.Seeker`, `ReadRune` or `UnreadRune`. The
   existing Go-reader runtime and generated artifacts are unchanged when
   seeking is unused.
+
+### Additional binary64 math operations
+
+The pinned Go binary64 profile includes typed math.Abs, math.Inf, math.Min and
+math.Max with individual fixed arguments. Min/Max follow Go's infinity and NaN
+precedence and signed-zero choices, not Rust's native min/max behavior.
+The [differential replay](verify-float-math.sh) compares 4,672 observations in
+each native Rust mode, and verifies argument evaluation order. NaN payloads
+remain outside the profile; non-NaN output is compared bit for bit.
+
+Builtin binary64 values can also use constant-format %f (six fractional
+digits) or %.Nf for a literal precision from 0 to 32, in both fmt.Sprintf and
+supported diagnostic formatting. Signed zero, NaN and infinity spelling,
+rounding edges and exact decimal bytes are checked in the same replay.
+Dynamic precision, other float verbs and named-value formatting are not
+implied by the fixed-decimal adapter.
+
+- In a larger expression containing an admitted math or newly extended format
+  adapter (builtin Boolean %t, fixed decimals, or a proven diagnostic Stringer),
+  the same operand check covers binary expressions, ordinary calls,
+  return values and literals. Mixed calls and traps that cannot be ordered are
+  rejected; staging the source operands in separate statements remains supported.
+  [Math replay](verify-float-enclosing.sh) and [format replay](verify-float-format-order.sh)
+  include binary64 division, mixed and escaped format directives, and dead-branch controls.
+
+### Unchanged Go geometry real intervals and record test scopes
+
+- The official `golang/geo/r1` package now translates from both original
+  source files and its original unit test file. The [replay](verify-r1.sh)
+  runs its 12 unchanged tests and compares all public operations on 4,420
+  independent case rows per Rust profile, including signed zero,
+  infinities, NaN class, small lengths and exact decimal text.
+- A private flat global record may use a same-package, zero-argument
+  constructor whose only operation is directly returning a constant
+  record literal. Lowering uses the literal, not deferred execution of
+  arbitrary code. Initializers with writes, reads of mutable storage,
+  other calls or compiler directives remain outside the proof.
+- Anonymous test rows can contain named flat value records without
+  replacing their Go identity. Test diagnostics may render a direct value
+  String method only when it is proven to return constant-format Sprintf
+  over receiver scalar fields or scalar constants. Unchecked Stringer
+  dispatch, custom Formatter/Error precedence, pointer/embedded methods
+  and formatter panics remain out of scope. Exact builtin Boolean %t is
+  supported in constant formats.
 
 ### Exact IEEE CRC32 and local named test records in anonymous rows
 
