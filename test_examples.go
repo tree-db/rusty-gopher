@@ -338,16 +338,59 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 		return "crate::go_example::append(&" + e.formatBytes(n, true) + ");\n"
 	}
 	f := constant.StringVal(v)
+	arg := 1
 	for i := 0; i < len(f); i++ {
 		if f[i] != '%' {
 			continue
 		}
 		i++
-		if i == len(f) || !strings.ContainsRune("%dxs", rune(f[i])) {
-			e.reject(n, "Example fmt.Printf supports unadorned %d, %x, %s and %%")
+		if i == len(f) || !strings.ContainsRune("%dxsq", rune(f[i])) {
+			e.reject(n, "Example fmt.Printf supports unadorned %d, %x, %s, %q and %%")
 		}
+		if f[i] == '%' {
+			continue
+		}
+		if f[i] == 'q' && arg < len(n.Args) {
+			t, basic := types.Unalias(e.p.Info.TypeOf(n.Args[arg])).(*types.Basic)
+			if !basic || (t.Kind() != types.String && t.Kind() != types.UntypedString) {
+				e.reject(n.Args[arg], "Example fmt.Printf %q requires a builtin string")
+			}
+		}
+		arg++
 	}
 	return "crate::go_example::append(&" + e.formatBytes(n, true) + ");\n"
+}
+
+// Go can supply a single multi-result call to variadic Println. Keep this
+// statement-only and in Example capture: evaluate the producer once, then
+// format the fixed builtin bool and plain error values without interface
+// boxing or a second call to the producer.
+func (e Emitter) exampleTuplePrintln(s *ast.ExprStmt) string {
+	if !e.example {
+		return ""
+	}
+	n, ok := ast.Unparen(s.X).(*ast.CallExpr)
+	if !ok || n.Ellipsis.IsValid() || len(n.Args) != 1 {
+		return ""
+	}
+	f := e.c.standardImportedFunc(e.p, n)
+	if f == nil || f.Pkg().Path() != "fmt" || f.Name() != "Println" {
+		return ""
+	}
+	t, tuple := e.p.Info.TypeOf(n.Args[0]).(*types.Tuple)
+	if !tuple {
+		return ""
+	}
+	_, call := ast.Unparen(n.Args[0]).(*ast.CallExpr)
+	if !call || t.Len() != 2 || !types.Identical(t.At(0).Type(), types.Typ[types.Bool]) ||
+		!goError(t.At(1).Type()) || e.c.hasTaggedErrors() {
+		e.reject(n.Args[0], "Example fmt.Println tuple requires one (bool, error) call with plain errors")
+	}
+	e.checkSiblingTrapOrder(n.Args, "Example fmt.Println tuple mixes calls with potentially trapping operands")
+	return "{ let (_g_example_yes, _g_example_error) = " + e.eval(n.Args[0], nil) +
+		"; crate::go_example::append(if _g_example_yes { b\"true \" } else { b\"false \" });" +
+		" if let Some(err) = &_g_example_error { crate::go_example::append(err.bytes()); }" +
+		" else { crate::go_example::append(b\"<nil>\"); } crate::go_example::append(b\"\\n\"); }\n"
 }
 
 func (c *Compiler) emitExamples(top *strings.Builder) {

@@ -47,13 +47,31 @@ The Go comparator demonstrates that fact (`false true false`). That writable
 Go binding, its address, and arbitrary exported reassignments are **not**
 part of the native translation/ABI claim.
 
-All 17 original test/example roots pass in Go, including Go's allocation
-test on clean input. These original test bodies are not claimed in Rust.
-Native `--tests include` first requests explicit benchmark replay for
-`BenchmarkMatch`. With that opt-in, it stops at the original `b.Run` call
-in `path/match_test.go:90`; the current adapter supports only read-only
-`B.N`, `ResetTimer()`, and `Fatal(string)`. Explicit `--tests unit`
-cannot select an external test file yet. Other paths in the same upstream
-suite use dot imports, `testing.AllocsPerRun`, or `b.Loop`.
-Extracted table rows and independent native tests do not replace that
-original harness or establish Rust allocation parity.
+All 17 original test and Example roots still pass in Go. **Eight now run
+as native Rust tests**: every root in the unchanged original
+[`example_test.go`](generated/go-stock-path-examples/src/ported/path/example_test.rs),
+using the Go file's own stdout comments in debug and release without Go.
+The verifier selects that complete file in a private scratch GOROOT. Neither
+production file is changed; both native production counterparts match the
+original production replay byte for byte. The
+[selection receipt](oracle/stock-path-examples/selection.json) pins all five
+files and records every unselected root.
+
+    ./verify-stock-path-examples.sh
+
+The compiler's ordered Example output supports unadorned `%q` for built-in
+strings through the existing Go byte-quote renderer. A standalone direct
+`fmt.Println` can consume one `(bool, error)` call on the plain-error
+profile, evaluating it once and preserving its earlier output. The
+independent controls cover nonnil error text, raw invalid UTF-8, and
+argument order; a changed generated `Join` is caught by the real
+`ExampleJoin`. Other tuple shapes, tagged errors and named-string formats
+are outside these narrowly admitted routes.
+
+Nine unit tests (including the Go allocation test) and two benchmarks
+still do not run natively. Whole-package `--tests include` first requests
+benchmark replay for `BenchmarkMatch`. That opt-in stops at the original
+`b.Run`; it supports only read-only `B.N`, `ResetTimer()` and
+`Fatal(string)` in this mode. Explicit `--tests unit` cannot select an
+external test file. The extracted table cases and independent native checks
+remain separate from original unit-test execution or allocation parity.

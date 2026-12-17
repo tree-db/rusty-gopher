@@ -2478,6 +2478,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.exampleTuplePrintln(n); out != "" {
+			return out
+		}
 		if out := e.examplePrintf(n); out != "" {
 			return out
 		}

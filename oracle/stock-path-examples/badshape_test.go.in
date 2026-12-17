@@ -1,0 +1,10 @@
+package badshape_test
+
+import "fmt"
+
+func pair() (string, error) { return "value", nil }
+
+func Example() {
+	fmt.Println(pair())
+	// Output: value <nil>
+}

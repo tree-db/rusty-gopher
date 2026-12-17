@@ -801,6 +801,11 @@ a length-only control. Same-package benchmark replay is unchanged.
 
 - **Stock slash `path` production:** both original Go 1.26.3 files under the
   pinned heap profile, using typed raw-byte searches and UTF-8 rune decoding.
-  [18,461 comparisons](STOCK-PATH-REPLAY.md), including the original table
-  values and default error identity. Original tests run in Go, and the
-  native error sentinel binding remains read-only.
+  [18,461 comparisons and all eight original ordered Examples](STOCK-PATH-REPLAY.md),
+  including the original table values and default error identity. The
+  original units and benchmarks are not yet native, and the native error
+  sentinel binding remains read-only.
+- **Ordered Example stdout:** unadorned `%q` for built-in strings, and a
+  standalone `fmt.Println` with exactly one `(bool, error)` producer in the
+  plain-error profile. The producer runs once; returned errors are not
+  raised. This is not general Go formatter or tuple support.

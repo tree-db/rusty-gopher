@@ -1,0 +1,14 @@
+package badtag_test
+
+import "fmt"
+
+type labeled string
+
+func (e labeled) Error() string { return string(e) }
+
+func pair() (bool, error) { return false, labeled("not a plain text error") }
+
+func Example() {
+	fmt.Println(pair())
+	// Output: false not a plain text error
+}
