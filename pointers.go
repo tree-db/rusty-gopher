@@ -15,6 +15,12 @@ func (e Emitter) ptrElem(t types.Type) *types.Named {
 	if !ok || v.TypeParams().Len() != 0 {
 		return nil
 	}
+	// A pointer to a named slice owns an addressable *header*. A load
+	// clones the header and shares only its backing store. Rebinding the
+	// pointer's target must not rewrite an earlier copy of that header.
+	if e.nominalSlice(v) != nil {
+		return v
+	}
 	o := v.Obj()
 	if _, ok := v.Underlying().(*types.Struct); !ok || o.Pkg() == nil || o.Parent() != o.Pkg().Scope() || e.c.pkgs[o.Pkg().Path()] == nil {
 		return nil

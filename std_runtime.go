@@ -146,6 +146,13 @@ pub fn search(n: i64, mut check: impl FnMut(i64) -> bool) -> i64 {
  lo
 }
 `
+const containsRuntime = `
+pub fn strings_contains(src: Str, sub: Str) -> bool {
+ let needle = sub.bytes();
+ needle.is_empty() || src.bytes().windows(needle.len()).any(|w| w == needle)
+}
+`
+
 const joinRuntime = `
 pub fn strings_join(src: Slice<Str>, sep: Str) -> Str {
  let items=src.to_vec(); if items.len()==1{return items[0].clone();}
