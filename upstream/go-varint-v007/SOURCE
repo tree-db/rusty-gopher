@@ -1,0 +1,8 @@
+https://github.com/multiformats/go-varint/tree/v0.0.7
+Exact upstream commit 8c8129accb08fc978bb276c81d568c41eafdd48f.
+The pinned GitHub root contains exactly these two Go files. Package and notice bytes were checked as Git blobs.
+f0e85d71f03dbf7bd979d9338a12ae556094c06c varint.go
+9572fc885a1063dd40f9fddbd0d00e9bb0ade12e varint_test.go
+31eb15cf927f40d9dc402a17c1e5becb2f5a16ce go.mod
+14121ca71de3fb169d13952b628909b0a32e3653 LICENSE
+57f0a4a0246c3443c768b14bfa1f6ce9fc68f2a5 README.md

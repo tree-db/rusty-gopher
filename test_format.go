@@ -69,8 +69,12 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&crate::go_string::Str::new(&(%s).to_vec()))); ", y)
 			continue
 		}
-		if f[i] == 'v' && goError(typ) {
-			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(%s), None=>_g_error_line.extend_from_slice(b\"<nil>\") }; ", y, e.errorByteView("e"))
+		if goError(typ) && (f[i] == 'v' || diagnostics && f[i] == 's') {
+			nilText := "<nil>"
+			if f[i] == 's' {
+				nilText = "%!s(<nil>)"
+			}
+			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(%s), None=>_g_error_line.extend_from_slice(b%s) }; ", y, e.errorByteView("e"), quote(nilText))
 			continue
 		}
 		// Keep production formatting byte-exact. Test failures may report
