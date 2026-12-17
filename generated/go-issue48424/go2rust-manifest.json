@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "issue48424.go",
+      "rust": "src/ported/issue48424.rs",
+      "package": "example.org/go-generic-check",
+      "role": "production",
+      "sha256": "abd0059640afa634b0ee3fa1e646d08b1a521b984cc2944201cedcca160a0823"
+    }
+  ],
+  "not_selected": null
+}
