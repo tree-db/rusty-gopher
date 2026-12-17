@@ -24,7 +24,7 @@ func standardExactSlices(p *Package, n *ast.CallExpr) *ast.Ident {
 	if !ok {
 		return nil
 	}
-	if sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" && sel.Sel.Name != "Grow" {
+	if sel.Sel.Name != "Sort" && sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" && sel.Sel.Name != "Grow" {
 		return nil
 	}
 	id, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -49,6 +49,18 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	}
 	f := e.p.Info.Uses[id].(*types.Func)
 	inst, ok := e.p.Info.Instances[id]
+	if f.Name() == "Sort" {
+		if !ok || inst.TypeArgs.Len() != 2 || len(n.Args) != 1 || n.Ellipsis.IsValid() {
+			e.reject(n, "slices.Sort requires an exact one-argument instantiation")
+		}
+		st, elem := types.Unalias(inst.TypeArgs.At(0)), types.Unalias(inst.TypeArgs.At(1))
+		b, builtin := elem.(*types.Basic)
+		if !builtin || !genericScalar(b) || b.Info()&(types.IsInteger|types.IsString) == 0 || e.sliceType(st, n) == nil {
+			e.reject(n, "slices.Sort requires a supported slice of builtin integers or strings")
+		}
+		e.c.usesOrderedSort = true
+		return "(" + e.eval(n.Args[0], st) + ").sort_ordered()", true
+	}
 	if !ok || inst.TypeArgs.Len() != 2 || len(n.Args) != 2 || n.Ellipsis.IsValid() {
 		e.reject(n, "slices."+f.Name()+" requires an exact two-argument instantiation")
 	}
@@ -128,7 +140,7 @@ func (c *Compiler) slicesSortProfile() {
 }
 
 func (c *Compiler) emitExactSlices(top *strings.Builder) {
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow {
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort {
 		return
 	}
 	rt := ""
@@ -150,6 +162,9 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 		c.slicesSortProfile()
 		rt += slicesSortRuntime
 		stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, inline string/int comparator)")
+	}
+	if c.usesOrderedSort {
+		stamp.Provided = append(stamp.Provided, "slices.Sort (in-place builtin integer and raw byte-string order)")
 	}
 	if c.usesSlicesEqual {
 		rt += slicesEqualRuntime
