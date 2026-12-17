@@ -1,0 +1,14 @@
+# Third-party notices
+
+This repository keeps the original Go inputs and their notices alongside the
+generated Rust. The notices also cover the corresponding derived source.
+
+| Material | Source and notice |
+| --- | --- |
+| `upstream/strictjson`, `generated/strictjson` | TreeDB, commit `ef5b689e700fb691bec07e7f472feca7be443453`; [MIT notice](upstream/strictjson/UPSTREAM-LICENSE). |
+| `upstream/treedb-mvcc`, `generated/mvcckey` | TreeDB, same commit; [MIT license](upstream/treedb-mvcc/LICENSE). |
+| `upstream/xtext-tag`, `generated/tag`, `generated/stringset` | `golang.org/x/text` v0.34.0; [license](upstream/xtext-tag/LICENSE) and [patent grant](upstream/xtext-tag/PATENTS). |
+| Go-derived Unicode printability and Go heap profile table data embedded in emitted runtime files | Go 1.26.3; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
+
+These notices apply to the indicated materials. They do not specify the
+license for the rest of the compiler.

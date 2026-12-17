@@ -1,6 +1,14 @@
-# Go → Rust transpiler v0.11
+# Rusty Gopher
 
-**For a working real-package example, start with [START-HERE.md](START-HERE.md).**
+Rusty Gopher is a deterministic Go-to-Rust transpiler. It type-checks Go
+input and generates a native Rust crate, one Rust file per selected Go
+source file. The generated Rust does not call back into Go.
+
+**Start with [the runnable example](START-HERE.md) or the [feature map](FEATURES.md).**
+The checked-in Rust covers TreeDB's strict JSON validator and MVCC key codec,
+plus the Go x/text tag index and compact string-set builder. The MVCC codec's
+upstream Go tests are not yet translated; its independent Rust parity replay
+compares with stock Go. Those are distinct checks.
 
 This is an executable source-to-source compiler for an explicit Go subset, not
 a manual port or an inventory-only tool. The compiler itself is Go and uses
