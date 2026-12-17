@@ -37,8 +37,8 @@ reject(){
  if "$w/go2rust" translate --source "$w/negative" --out "$w/invalid" 2>"$w/diag";then exit 1;fi
  grep -Fq "$2" "$w/diag"; test ! -e "$w/invalid"
 }
-reject 'package negative; func mutate(m map[int]int) int {m[1]=77;return 3};func f(m map[int]int)int{return m[1]+mutate(m)}' 'separate a map or pointer read'
-reject 'package negative; func mutate(m map[int]int) int {m[1]=77;return 3};func f(m map[int]int)(int,int){return len(m),mutate(m)}' 'separate a map or pointer read'
+reject 'package negative; func mutate(m map[int]int) int {m[1]=77;return 3};func f(m map[int]int)int{return m[1]+mutate(m)}' 'separate a map, pointer or slice read'
+reject 'package negative; func mutate(m map[int]int) int {m[1]=77;return 3};func f(m map[int]int)(int,int){return len(m),mutate(m)}' 'separate a map, pointer or slice read'
 reject 'package negative;import "sort";func f(m,other map[int]int){m[sort.Search(1,func(i int) bool{m=other;return true})]=2}' 'cannot rebind a captured variable'
 reject 'package negative;func f(m map[int]int){m[1]+=3}' 'only simple map assignment'
 reject 'package negative;func f(m map[int]int){for range m {}}' 'only read-only global map literal range'

@@ -28,7 +28,10 @@ func main() {
 	tags := []string{"one", "two", "three"}
 	cnt := copy(tags[1:], tags)
 	fmt.Println("strings", cnt, tags[0], tags[1], tags[2])
-	expose("set-slice", s)[index("set-index", 0)] = value("set-value", w[2]+1)
+	target := expose("set-slice", s)
+	indexOnce := index("set-index", 0)
+	rhs := value("set-value", w[2]+1)
+	target[indexOnce] = rhs
 	fmt.Println("set", s[0], a[0], w[0])
 	v := expose("slice-base", w)[index("low", 1):index("high", 3):index("max", 4)]
 	fmt.Println("view", len(v), cap(v), v[0], v[1])

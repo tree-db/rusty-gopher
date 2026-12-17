@@ -15,14 +15,24 @@ fn g_TestRangeHeader() {
                 let g_v = _grvalue;
                 {
                     if (g_i == (0i64)) {
-                        ((g_alias).clone()).set(
-                            usize::try_from((0i64)).expect("slice bound out of range"),
-                            (99i64),
-                        );
-                        ((g_alias).clone()).set(
-                            usize::try_from((1i64)).expect("slice bound out of range"),
-                            (7i64),
-                        );
+                        {
+                            let _g_slice_target = (g_alias).clone();
+                            let _g_slice_ix = (0i64);
+                            let _g_slice_rhs = (99i64);
+                            _g_slice_target.set(
+                                usize::try_from(_g_slice_ix).expect("slice index out of range"),
+                                _g_slice_rhs,
+                            );
+                        }
+                        {
+                            let _g_slice_target = (g_alias).clone();
+                            let _g_slice_ix = (1i64);
+                            let _g_slice_rhs = (7i64);
+                            _g_slice_target.set(
+                                usize::try_from(_g_slice_ix).expect("slice index out of range"),
+                                _g_slice_rhs,
+                            );
+                        }
                         g_s = <crate::go_slice::Slice<i64>>::literal(vec![(8i64)]);
                     }
                 }

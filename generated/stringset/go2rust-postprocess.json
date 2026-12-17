@@ -18,7 +18,7 @@
     {
       "code": "non_camel_case_types",
       "path": "src/ported/internal/stringset/set.rs",
-      "line": 57,
+      "line": 54,
       "message": "type `g_Builder` should have an upper camel case name"
     }
   ]

@@ -27,7 +27,7 @@ reject(){
  if "$w/go2rust" translate --source "$w/negative" --out "$w/invalid" 2>"$w/diag";then exit 1;fi
  grep -Fq "$2" "$w/diag"; test ! -e "$w/invalid"
 }
-reject 'package negative;type S struct{N int};func change(p *S)int{p.N=3;return 1};func f(p *S)int{return p.N+change(p)}' 'separate a map or pointer read'
+reject 'package negative;type S struct{N int};func change(p *S)int{p.N=3;return 1};func f(p *S)int{return p.N+change(p)}' 'separate a map, pointer or slice read'
 reject 'package negative;type S struct{N int};type T struct{S S};func f(p *T)*S{return &p.S}' 'address requires a local struct slot'
 reject 'package negative;func f(x int){g:=func(){_=x};x=4;g()}' 'captures a reassigned binding'
 reject 'package negative;func f(){g:=func(){};_=g}' 'can only be called directly'

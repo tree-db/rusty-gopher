@@ -165,11 +165,15 @@ fn g_TestFixCase() {
                         }
                     }
                 }
-                g_tc = ((g_tc).clone()).view(
-                    Some(usize::try_from((3i64)).expect("slice bound out of range")),
-                    None,
-                    None,
-                );
+                g_tc = {
+                    let _g_view_host = &((g_tc).clone());
+                    let _g_view_bound0 = (3i64);
+                    _g_view_host.view(
+                        Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                        None,
+                        None,
+                    )
+                };
             }
         }
     })();

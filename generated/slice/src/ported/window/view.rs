@@ -4,30 +4,42 @@ pub fn g_Put(
     g_i: i64,
     g_value: i64,
 ) -> crate::go_slice::Slice<i64> {
-    ((g_s).clone()).set(
-        usize::try_from(g_i).expect("slice bound out of range"),
-        g_value,
-    );
-    return ((g_s).clone()).view(
-        None,
-        Some(usize::try_from((1i64)).expect("slice bound out of range")),
-        None,
-    );
+    {
+        let _g_slice_target = (g_s).clone();
+        let _g_slice_ix = g_i;
+        let _g_slice_rhs = g_value;
+        _g_slice_target.set(
+            usize::try_from(_g_slice_ix).expect("slice index out of range"),
+            _g_slice_rhs,
+        );
+    }
+    return {
+        let _g_view_host = &((g_s).clone());
+        let _g_view_bound1 = (1i64);
+        _g_view_host.view(
+            None,
+            Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+            None,
+        )
+    };
 }
 pub fn g_Shift(g_s: crate::go_slice::Slice<i64>) -> i64 {
-    return (((g_s).clone()).view(
-        Some(usize::try_from((1i64)).expect("slice bound out of range")),
-        None,
-        None,
-    ))
-    .copy_from(
-        ((g_s).clone()).view(
+    return ({
+        let _g_view_host = &((g_s).clone());
+        let _g_view_bound0 = (1i64);
+        _g_view_host.view(
+            Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
             None,
-            Some(
-                usize::try_from((((g_s).clone()).len()).wrapping_sub((1i64)))
-                    .expect("slice bound out of range"),
-            ),
             None,
-        ),
-    );
+        )
+    })
+    .copy_from({
+        let _g_view_host = &((g_s).clone());
+        let _g_view_bound1 = (((g_s).clone()).len()).wrapping_sub((1i64));
+        _g_view_host.view(
+            None,
+            Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+            None,
+        )
+    });
 }

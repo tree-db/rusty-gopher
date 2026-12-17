@@ -74,6 +74,11 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				if e.arraySlotVar(p.X) != nil {
 					f.lookup = true
 				}
+				if v := e.p.Info.TypeOf(p.X); v != nil {
+					if _, ok := v.Underlying().(*types.Slice); ok {
+						f.lookup = true
+					}
+				}
 				if _, ok := e.p.Info.TypeOf(p.X).(*types.Map); ok && e.globalVar(p.X) == nil {
 					f.lookup = true
 				}
@@ -87,7 +92,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 								f.lookup = true
 							}
 						}
-					} else {
+					} else if !e.pureReadCall(p) {
 						f.call = true
 					}
 				}
@@ -105,7 +110,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			}
 			f := get(a)
 			if old.lookup && f.call || old.call && f.lookup {
-				e.reject(n, "separate a map or pointer read from sibling calls into separate statements")
+				e.reject(n, "separate a map, pointer or slice read from sibling calls into separate statements")
 			}
 			old.lookup = old.lookup || f.lookup
 			old.call = old.call || f.call
@@ -228,3 +233,49 @@ impl<K:Ord,V:Clone+Default> Map<K,V> {
  pub fn clear(&self){if let Some(m)=&self.0{m.borrow_mut().clear();}}
 }
 `
+
+// Only definitions whose entire body is one side-effect-free return.
+// Type-checked operand reads and len/cap do not write each other's backing.
+func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
+	var obj types.Object
+	switch fn := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		obj = e.p.Info.ObjectOf(fn)
+	case *ast.SelectorExpr:
+		obj = e.p.Info.ObjectOf(fn.Sel)
+	}
+	f, ok := obj.(*types.Func)
+	if !ok || f.Pkg() == nil {
+		return false
+	}
+	p := e.c.pkgs[f.Pkg().Path()]
+	if p == nil {
+		return false
+	}
+	for _, file := range p.Files {
+		for _, raw := range file.Decls {
+			decl, ok := raw.(*ast.FuncDecl)
+			if !ok || p.Info.Defs[decl.Name] != f || decl.Body == nil || len(decl.Body.List) != 1 {
+				continue
+			}
+			ret, ok := decl.Body.List[0].(*ast.ReturnStmt)
+			if !ok {
+				return false
+			}
+			pure := true
+			ast.Inspect(ret, func(n ast.Node) bool {
+				if x, ok := n.(*ast.CallExpr); ok && !p.Info.Types[x.Fun].IsType() {
+					id, _ := ast.Unparen(x.Fun).(*ast.Ident)
+					b, _ := p.Info.Uses[id].(*types.Builtin)
+					if b == nil || b.Name() != "len" && b.Name() != "cap" {
+						pure = false
+						return false
+					}
+				}
+				return pure
+			})
+			return pure
+		}
+	}
+	return false
+}
