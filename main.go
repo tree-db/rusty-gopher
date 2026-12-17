@@ -148,7 +148,7 @@ type Compiler struct {
 
 	addressedArrayMethods map[*types.Func]bool
 	testByteCapFacts      map[*ast.CallExpr]testByteCapMode
-	parsedByteCapInputs   map[string][32]byte
+	parsedByteCapInputs   map[string][]byte
 	usesTestByteCapTmp    bool
 
 	benchmarkN             int64
@@ -332,14 +332,14 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	}
 	c := &Compiler{root: root, workspaceOff: selector != "", fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
 	if pinTestByteInputs {
-		c.parsedByteCapInputs = map[string][32]byte{}
+		c.parsedByteCapInputs = map[string][]byte{}
 		for _, name := range []string{"go.mod", "go.sum"} {
 			path := filepath.Join(root, name)
-			digest, err := testCapSourceDigest(path)
+			raw, err := readTestByteCapInput(path)
 			if err != nil {
 				fail("test-byte-capacity", "could not pin "+name)
 			}
-			c.parsedByteCapInputs[path] = digest
+			c.parsedByteCapInputs[path] = raw
 		}
 	}
 	// One explicit supported semantics: Go machine ints are 64-bit.
@@ -421,6 +421,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				fail("package-selector", "not in source module: "+p.ImportPath)
 			}
 		}
+		if pinTestByteInputs && !inside && !p.Goroot {
+			fail("test-byte-capacity", "requires a self-contained local module package graph: "+p.ImportPath)
+		}
 		ordinary[p.ImportPath] = true
 		if p.Export != "" {
 			exports[p.ImportPath] = p.Export
@@ -488,11 +491,10 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(raw)
-	if old, exists := c.parsedByteCapInputs[path]; exists && old != sum {
+	if old, exists := c.parsedByteCapInputs[path]; exists && !bytes.Equal(old, raw) {
 		return nil, fmt.Errorf("pinned file changed between Go parses: %s", path)
 	}
-	c.parsedByteCapInputs[path] = sum
+	c.parsedByteCapInputs[path] = raw
 	return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 }
 func (c *Compiler) Import(path string) (*types.Package, error) {
@@ -3149,9 +3151,13 @@ func (c *Compiler) emit() {
 				c.bad(f.Pos(), "output-collision", "multiple Go files map to "+dst)
 			}
 			c.files[dst] = []byte(body.String())
-			raw, err := os.ReadFile(abs)
-			if err != nil {
-				fail("source", err.Error())
+			raw, captured := c.parsedByteCapInputs[abs]
+			if !captured {
+				var err error
+				raw, err = os.ReadFile(abs)
+				if err != nil {
+					fail("source", err.Error())
+				}
 			}
 			sum := sha256.Sum256(raw)
 			c.manifest = append(c.manifest, Entry{rel, dst, k, role, hex.EncodeToString(sum[:])})

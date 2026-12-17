@@ -643,8 +643,11 @@ checks those distinctions against pinned Go and native Rust.
   or ambiguous native inline/position facts. The default compiler still
   refuses newly reachable unmodeled string-byte capacity.
 - An offline native Go test build (no execution) checks `-m=1` against the
-  actual typed original site, with the exact Go source graph and allocator/
-  escape/walk rules fingerprinted. The two certified Rust modes implement a
+  actual typed original site. It compiles a private snapshot of the captured
+  module metadata and selected Go source files, and matches diagnostics by
+  original module-relative position. The local graph may import the pinned
+  standard library, not external or vendored modules. Allocator and compiler
+  rules are fingerprinted. The two certified Rust modes implement a
   zero-copy-classified length cap, or the nonescaping Go temporary's cap 32
   through length 32 and rounded heap cap thereafter. Returned byte values
   remain non-nil for empty inputs. Their allocation placement and copy speed
