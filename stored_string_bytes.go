@@ -8,7 +8,6 @@ import (
 	"go/token"
 	"go/types"
 	"os"
-	"os/exec"
 	"path/filepath"
 )
 
@@ -90,13 +89,13 @@ func (c *Compiler) emitStoredStringByteProof() {
 		"cmd/compile/internal/escape/expr.go":   "8d6248057a399e187bca7e743945df1cf8ff538b0c51fc2cc8a2b767a8e19e3f",
 		"cmd/compile/internal/walk/convert.go":  "dff79da5df66cd29cb7352291d09a457b4a81e4575028fc4537a227f565156b5",
 	}
-	raw, err := exec.Command("go", "env", "-json", "GOROOT").Output()
-	root := map[string]string{}
-	if err != nil || json.Unmarshal(raw, &root) != nil || root["GOROOT"] == "" {
-		fail("byte-heap-profile", "cannot resolve Go source for stored string conversion")
+	// Hash compiler sources from the same Go selected and verified in
+	// the source module. The launch directory can select another Go.
+	if c.heapGoRoot == "" {
+		fail("byte-heap-profile", "stored string conversion requires the verified Go root")
 	}
 	for rel, sum := range sources {
-		data, err := os.ReadFile(filepath.Join(root["GOROOT"], "src", rel))
+		data, err := os.ReadFile(filepath.Join(c.heapGoRoot, "src", rel))
 		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != sum {
 			fail("byte-heap-profile", "toolchain source differs: "+rel)
 		}
