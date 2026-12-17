@@ -436,6 +436,9 @@ implied by the fixed-decimal adapter.
   two identical such array types; it is not arbitrary reflection.
   Anonymous test rows can also contain nested copies of these named records.
   Existing backing/layout restrictions on array pointers and fields remain.
+  A proven direct index of an ordinary uncaptured local or by-value
+  parameter stages its index and clones only the selected record, not all
+  rows. Other places, snapshot operations, and operand-order gates are unchanged.
 - A direct variadic call can collect plain flat record values in a
   fresh slice or reuse an explicitly spread slice's backing. This keeps
   nil/empty distinctions, value copying and guardrails for ambiguous

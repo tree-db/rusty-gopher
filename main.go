@@ -588,6 +588,7 @@ type Emitter struct {
 	ownedBuffers     map[*types.Var]bool
 	ownedBufferCalls map[*ast.CallExpr]ownedBufferCall
 	arraySlots       map[*types.Var]bool
+	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
 	formatReporters  map[*types.Var]formatReporter
 	scopedHashes     *scopedHashPlan
@@ -1109,6 +1110,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
 		}
 		if e.arrayType(info.TypeOf(n.X), n) != nil {
+			if v := e.recordArrayReads[n]; v != nil {
+				// An owned plain array cannot change during index evaluation.
+				// Stage any call/bounds conversion before borrowing its element.
+				return "{ let _g_record_index = " + e.index(n.Index) + "; " + e.object(v, v.Name()) + "[_g_record_index].clone() }"
+			}
 			return "(" + e.eval(n.X, nil) + ")[" + e.index(n.Index) + "].clone()"
 		}
 		if e.sliceType(info.TypeOf(n.X), n) == nil {
@@ -2806,6 +2812,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.typedRecover = e.planTypedRecover(f, sig)
+	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)

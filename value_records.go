@@ -1,6 +1,10 @@
 package main
 
-import "go/types"
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+)
 
 // A selected named record whose value recursively copies plain fields, not
 // external layout or reference-bearing storage. Go cannot recursively nest
@@ -26,4 +30,70 @@ func (e Emitter) plainNamedValueRecord(t types.Type) bool {
 		}
 	}
 	return true
+}
+
+// Find ordinary local/parameter array reads whose names cannot be changed
+// through an index call. Do not change how globals, indirect places, captured
+// bindings, or array-backed views are loaded. Key by the typed object, since a
+// nested lexical binding can shadow an array with the same spelling.
+func (e Emitter) planDirectRecordArrayReads(body *ast.BlockStmt, sig *types.Signature) map[*ast.IndexExpr]*types.Var {
+	var reads map[*ast.IndexExpr]*types.Var
+	if e.typedRecover != nil {
+		return nil // Typed recovery substitutes its own storage for locals.
+	}
+	blocked := make(map[*types.Var]bool)
+	for i := 0; i < sig.Results().Len(); i++ {
+		blocked[sig.Results().At(i)] = true
+	}
+	localArray := func(x ast.Expr) *types.Var {
+		id, ok := ast.Unparen(x).(*ast.Ident)
+		if !ok {
+			return nil
+		}
+		v, ok := e.p.Info.Uses[id].(*types.Var)
+		if !ok || v.Pkg() != e.p.Type || v.Parent() == nil || v.Parent() == e.p.Type.Scope() {
+			return nil
+		}
+		if _, ok := v.Type().(*types.Array); !ok {
+			return nil
+		}
+		return v
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			// Keep all array accesses in inline closures on their existing
+			// route, as well as any outer references to captured arrays.
+			ast.Inspect(n.Body, func(inside ast.Node) bool {
+				if id, ok := inside.(*ast.Ident); ok {
+					if v := localArray(id); v != nil {
+						blocked[v] = true
+					}
+				}
+				return true
+			})
+			return false
+		case *ast.UnaryExpr:
+			if n.Op == token.AND {
+				if v := localArray(n.X); v != nil {
+					blocked[v] = true
+				}
+			}
+		case *ast.IndexExpr:
+			v := localArray(n.X)
+			if v != nil && !e.arraySlots[v] && !e.slots[v] && e.plainNamedValueRecord(v.Type().(*types.Array).Elem()) {
+				if reads == nil {
+					reads = make(map[*ast.IndexExpr]*types.Var)
+				}
+				reads[n] = v
+			}
+		}
+		return true
+	})
+	for n, v := range reads {
+		if blocked[v] {
+			delete(reads, n)
+		}
+	}
+	return reads
 }

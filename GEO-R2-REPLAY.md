@@ -58,6 +58,10 @@ to build or run the included Rust.
   mixed named/unnamed array range assignments and test-only Stringer
   methods selected by production formatting, including through a projected
   record. Valid production and test-local formatting are replayed.
+  [Direct array index replay](verify-direct-record-array-index.sh) checks
+  owned local/parameter reads of string-bearing records, one-time index
+  effects, the bounds trace, and the existing conservative capture and
+  sibling-operand behavior.
 - **Optional performance sanity:** set `R2_BENCH=1` for seven timed samples
   of 5,000,000 actual `Point.Norm` calls per binary on one CPU, using matching
   runtime-created input and result checksums. This isolates the new numerical
