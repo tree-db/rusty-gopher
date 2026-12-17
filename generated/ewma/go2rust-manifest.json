@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "ewma.go",
+      "rust": "src/ported/ewma.rs",
+      "package": "github.com/VividCortex/ewma",
+      "role": "production",
+      "sha256": "14b5475045a3f47c3447f0ccd80caf65654ffbc8314974447b6ab9629dfdd1c7"
+    },
+    {
+      "go": "ewma_test.go",
+      "rust": "src/ported/ewma_test.rs",
+      "package": "github.com/VividCortex/ewma",
+      "role": "test",
+      "sha256": "8b78dcea4d95100ebfd35726a51c61df618bf1f5e77bba1dd217a2bfcea784f8"
+    }
+  ],
+  "not_selected": null
+}

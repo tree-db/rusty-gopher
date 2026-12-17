@@ -65,3 +65,5 @@ staging; `check`, `fmt`, and `none` can narrow cleanup. Formatting is not
 a correctness check. Run `bash verify.sh` for the fixture suite and the
 `verify-*.sh` scripts for the pinned package replays. See the [feature map](FEATURES.md)
 for supported subsets and the exact append profile.
+
+[Original EWMA replay](EWMA-REPLAY.md): two original Go files translated file for file, with all five unit tests.

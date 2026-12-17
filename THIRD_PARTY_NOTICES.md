@@ -44,3 +44,7 @@ license for the rest of the compiler.
   package and tests at
   [fdaa7e2eae2400f761d8503ca047b46d2ab67507](https://github.com/pierrec/lz4/tree/fdaa7e2eae2400f761d8503ca047b46d2ab67507/internal/xxh32),
   distributed under the included [LZ4 BSD license](upstream/go-lz4-xxh32/LICENSE).
+
+- `upstream/go-ewma`: original VividCortex exponential moving average
+  package and tests, [v1.2.0 at 487e8c9f](https://github.com/VividCortex/ewma/tree/487e8c9fe1e218b64696ee0219903a3a40d0dc2b),
+  with [its MIT license](upstream/go-ewma/LICENSE).

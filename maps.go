@@ -77,6 +77,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		runeText     bool            // operand contains a newly admitted exact rune conversion
 		arrayPtr     bool            // operand contains an admitted pointer-to-array access
 		checksum     bool            // operand contains a typed scoped checksum call
+		scalarIface  bool            // an evaluated scalar interface call or value
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -103,6 +104,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// Evaluated pointer results reach enclosing arithmetic
 				// through len/cap/nil tests as well as via indexing.
 				f.arrayPtr = f.arrayPtr || fixedArrayPointer(e.p.Info.TypeOf(x)) != nil
+				f.scalarIface = f.scalarIface || e.scalarIface(e.p.Info.TypeOf(x)) != nil
 			}
 			switch p := n.(type) {
 			case *ast.FuncLit:
@@ -191,6 +193,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
 				f.checksum = f.checksum || e.scopedChecksumOrder(p)
 				f.arrayPtr = f.arrayPtr || e.addressedArrayReceiverCall(p)
+				f.scalarIface = f.scalarIface || e.exactScalarInterfaceCall(p)
 				runeSnapshot := runeSnapshotInput(e.p, p) != nil
 				f.runeText = f.runeText || runeSnapshot || runeScalarTextInput(e.p, p) != nil
 				if byteSnapshotInput(e.p, p) != nil || runeSnapshot {
@@ -258,6 +261,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.runeText = old.runeText || f.runeText
 			old.arrayPtr = old.arrayPtr || f.arrayPtr
 			old.checksum = old.checksum || f.checksum
+			old.scalarIface = old.scalarIface || f.scalarIface
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
@@ -286,6 +290,15 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
 			case old.arrayPtr:
 				e.checkSiblingTrapOrder(group, "array pointer sibling expressions mix calls with potentially trapping operands")
+			case old.scalarIface:
+				if call, ok := n.(*ast.CallExpr); ok {
+					if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && e.testHandle(sel.X) {
+						// The verified test handle has no dynamic receiver
+						// load in either original test harness.
+						group = call.Args
+					}
+				}
+				e.checkSiblingTrapOrder(group, "scalar interface sibling expressions mix calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through
@@ -293,7 +306,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		// not direct Bytes calls. Use the typed operand guard for this
 		// entire mode; names and the static interface do not prove the
 		// absence of a buffer at runtime.
-		if e.c.usesByteBufferViews && len(group) > 1 {
+		scalarGraphOrder := len(e.c.scalarIfaces) != 0 || e.c.floatFieldOrder
+		if len(group) > 1 && (e.c.usesByteBufferViews || scalarGraphOrder && !old.scalarIface) {
 			if call, ok := n.(*ast.CallExpr); ok {
 				if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && e.testHandle(sel.X) {
 					// A verified harness handle is not a Go object in
@@ -302,7 +316,11 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					group = call.Args
 				}
 			}
-			e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
+			detail := "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap"
+			if !e.c.usesByteBufferViews {
+				detail = "scalar-interface or binary64 field-update graph mixes calls with potentially trapping operands"
+			}
+			e.checkSiblingTrapOrder(group, detail)
 		}
 	}
 	// A fixed array field's address uses the owner expression. The

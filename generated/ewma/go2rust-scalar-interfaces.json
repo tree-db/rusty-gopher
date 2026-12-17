@@ -1,0 +1,14 @@
+[
+  {
+    "go_interface": "github.com/VividCortex/ewma.MovingAverage",
+    "methods": [
+      "Add(float64)",
+      "Set(float64)",
+      "Value() float64"
+    ],
+    "pointer_variants": [
+      "*github.com/VividCortex/ewma.VariableEWMA",
+      "*github.com/VividCortex/ewma.SimpleEWMA"
+    ]
+  }
+]
