@@ -1,0 +1,78 @@
+use go2rust_output::{go_slice::Slice, __UTF16__::*};
+use std::fmt::Display;
+use std::io::{self, BufRead, Write};
+
+fn state<T: Copy + Default + Display>(w: &mut impl Write, s: &Slice<T>) {
+    write!(w, " {} {}", s.is_nil(), s.cap()).unwrap();
+    for x in s.to_vec() {
+        write!(w, " {}", x).unwrap();
+    }
+}
+
+fn main() {
+    let mut w = io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut parts = line.split_whitespace();
+        let op = parts.next().unwrap();
+        let x: Vec<i32> = parts.map(|s| s.parse().unwrap()).collect();
+        write!(w, "{}", op).unwrap();
+        match op {
+            "S" => {
+                let (a, b) = g_EncodeRune(x[0]);
+                write!(
+                    w,
+                    " {} {} {} {}",
+                    g_IsSurrogate(x[0]),
+                    g_RuneLen(x[0]),
+                    a,
+                    b
+                )
+                .unwrap();
+            }
+            "P" => write!(w, " {}", g_DecodeRune(x[0], x[1])).unwrap(),
+            "E" => {
+                let s = if x[0] == 0 {
+                    Slice::default()
+                } else {
+                    Slice::literal(x[1..].to_vec())
+                };
+                state(&mut w, &g_Encode(s));
+            }
+            "D" => {
+                let s = if x[0] == 0 {
+                    Slice::default()
+                } else {
+                    Slice::literal(x[1..].iter().map(|v| *v as u16).collect())
+                };
+                state(&mut w, &g_Decode(s));
+            }
+            "A" => {
+                let (n, offset, used, avail) = (x[0], x[1] as usize, x[2] as usize, x[3] as usize);
+                let base = if n < 0 {
+                    Slice::default()
+                } else {
+                    Slice::literal((0..n as usize).map(|i| (0xc1ff + i * 997) as u16).collect())
+                };
+                let input = if n < 0 {
+                    Slice::default()
+                } else {
+                    base.view(Some(offset), Some(offset + used), Some(offset + avail))
+                };
+                let s = g_AppendRune(input, x[4]);
+                state(&mut w, &s);
+                let mut alias = false;
+                if offset < base.len() as usize {
+                    let (before, first) = (base.get(offset), s.get(0));
+                    s.set(0, first ^ 1);
+                    alias = base.get(offset) != before;
+                    s.set(0, first);
+                }
+                write!(w, " / {}", alias).unwrap();
+                state(&mut w, &base);
+            }
+            _ => panic!("invalid case"),
+        }
+        writeln!(w).unwrap();
+    }
+}

@@ -1,0 +1,16 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "unicode/utf16/utf16.go",
+      "rust": "src/ported/unicode/utf16/utf16.rs",
+      "package": "unicode/utf16",
+      "role": "production",
+      "sha256": "6b8b3037015f41351d4a323513b57b8ac90caa69f69be31eaf02ca2a4632d0cd"
+    }
+  ],
+  "not_selected": [
+    "unicode/utf16/export_test.go",
+    "unicode/utf16/utf16_test.go"
+  ]
+}
