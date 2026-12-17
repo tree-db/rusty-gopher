@@ -63,6 +63,7 @@ type Compiler struct {
 	taggedErrorPlans     []*taggedErrorPlan
 	usesReadAll          bool
 	usesStringRepeat     bool
+	usesUnicodeLower     bool
 	usesByteBuffer       bool
 	usesStringBuilder    bool
 	usesStringReader     bool
@@ -1368,6 +1369,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						e.checkSearchCaptures(fn)
 						e.c.usesStd, e.c.usesSlice, e.c.usesSearch = true, true, true
 						return "crate::go_std::search(" + e.eval(n.Args[0], types.Typ[types.Int]) + ", |mut " + param + ": i64| -> bool {\n" + child.seq(fn.Body.List, types.Typ[types.Bool]) + "})"
+					case "strings.ToLower":
+						adapter = "strings_to_lower"
+						e.c.usesUnicodeLower = true
 					case "strings.Contains":
 						adapter = "strings_contains"
 						e.c.usesContains = true
@@ -2624,7 +2628,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable || c.usesUnicodeLower {
 		var features []string
 		if c.usesStable {
 			c.sortStableProfile()
@@ -2651,11 +2655,19 @@ func (c *Compiler) emit() {
 			features = append(features, quote("strings.Join"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(joinRuntime)...)
 		}
+		if c.usesUnicodeLower {
+			features = append(features, quote("strings.ToLower (Go simple Unicode casing)"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(stringLowerRuntime)...)
+			c.emitUnicodeLower()
+		}
 		stamp := c.files["go2rust-stdlib-adapters.json"]
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
 	}
 	c.emitTaggedErrorRuntime(&top)
 	c.emitIOAndStringAdapters(&top)
+	if c.usesUnicodeLower {
+		c.useSharedStringStorage()
+	}
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
 		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.hasTaggedErrors()))
