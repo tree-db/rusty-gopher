@@ -54,6 +54,53 @@ func ReboundBetweenCalls() int {
 	rec(4)
 	return sum
 }
+
+func SliceHeaderOnly(a []int) int {
+	var visit func(int)
+	visit = func(n int) {
+		if n > len(a) { visit(n-1) }
+	}
+	readHeader := func() int { return len(a) }
+	visit(4)
+	return readHeader()
+}
+
+func SliceHeap(a []int) (int,int) {
+	var visit func(int)
+	visit = func(n int) {
+		if n == 0 { return }
+		for range a[:1] { visit(n-1) }
+		// A copied header may modify the same underlying array even if
+		// another closure has a shared borrow of the captured header.
+		alias := a[:1]
+		alias[0]++
+	}
+	readElem := func() int { return a[0] }
+	visit(4)
+	return len(a),readElem()
+}
+
+func HeaderBetweenCalls(a []int) int {
+	total:=0
+	var visit func(int)
+	visit=func(n int) {
+		if n==0 { total+=len(a); return }
+		visit(n-1)
+	}
+	visit(1)
+	a=a[1:]
+	visit(1)
+	return total
+}
+
+func DisjointMapCalls(m map[int]int) int {
+	var rec func(int)
+	rec = func(n int) { if n > len(m) { rec(n-1) } }
+	readMap := func() int { return len(m) }
+	got := readMap()
+	rec(4)
+	return got
+}
 GO
 cat >"$w/go/writes.go" <<'GO'
 package capture
@@ -89,6 +136,18 @@ func SharedBacking() (int,int) {
 	rec(4)
 	return alias[0],p.Value
 }
+func ChangeHeader(a []int) (int,int,int) {
+	alias := a
+	var rec func(int)
+	rec = func(n int) {
+		if n == 0 { return }
+		a = a[1:]
+		a[0]++
+		rec(n-1)
+	}
+	rec(2)
+	return len(a),len(alias),alias[1]+alias[2]
+}
 GO
 cat >"$w/go/read_test.go" <<'GO'
 package capture
@@ -99,10 +158,19 @@ func TestReadOnlyOverlap(t *testing.T) {
 		t.Fatal("recursion, shared capture or live rebound changed")
 	}
 }
+func TestSliceHeaderOverlap(t *testing.T) {
+	x,y:=SliceHeap([]int{1,2,3})
+	if SliceHeaderOnly([]int{1,2})!=2 || SliceHeaderOnly(nil)!=0 ||
+		x!=3 || y!=5 || HeaderBetweenCalls([]int{1,2,3,4})!=7 ||
+		DisjointMapCalls(map[int]int{0:3})!=1 {
+		t.Fatal("slice capture changed the header, backing values or lifetime")
+	}
+}
 func TestMutableCaptures(t *testing.T) {
 	s,n,k:=ChangeCaptures()
 	x,p:=SharedBacking()
-	if s!=6 || n!=6 || k!=2 || x!=5 || p!=4 {
+	l,orig,val := ChangeHeader([]int{1,2,3,4})
+	if s!=6 || n!=6 || k!=2 || x!=5 || p!=4 || l!=2 || orig!=4 || val!=7 {
 		t.Fatal("writes or aliased calls changed")
 	}
 }
@@ -124,7 +192,13 @@ assert '_g_recursive_ref_0: &i64' in direct and '&*' in direct and '&g_x' in dir
 assert '_GoRecursiveFrame' in heap and '_g_recursive_ref_0: &i64' in heap
 assert '_g_recursive_ref_1: &mut i64' in heap and '&mut g_visits' in heap
 assert all(f'_g_recursive_ref_{i}: &mut i64' in q for i in range(3))
-assert '&mut g_items' in q and '&mut g_p' in q
+assert '&g_items' in q and '&mut g_p' in q
+slice_read=r.split('pub fn g_SliceHeaderOnly(',1)[1].split('pub fn g_SliceHeap(',1)[0]
+assert '_g_recursive_ref_0: &crate::go_slice::Slice' in slice_read
+assert '&*_g_recursive_ref_0' in slice_read and '&g_a' in slice_read
+slice_heap=r.split('pub fn g_SliceHeap(',1)[1].split('pub fn g_DisjointMapCalls(',1)[0]
+assert '_g_recursive_ref_0: &crate::go_slice::Slice' in slice_heap and '_GoRecursiveFrame' in slice_heap
+assert '_g_recursive_ref_0: &mut crate::go_slice::Slice' in q.split('pub fn g_ChangeHeader(',1)[1]
 PY
 for mode in debug release;do
  flags=();if [[ "$mode" == release ]];then flags+=(--release);fi
@@ -133,7 +207,7 @@ for mode in debug release;do
      echo "unexpectedly accepted overlapping old exclusive capture: $mode" >&2;exit 1
    fi
    printf 'Old compiler %s: ' "$mode"
-   grep -m1 'error\[E0502\]: cannot borrow `g_x` as mutable' "$w/old-$mode"
+   grep -m1 -E 'error\[E0502\]: cannot borrow `g_(a|x)` as mutable' "$w/old-$mode"
  fi
  (cd "$w/new-rust";cargo test --offline --locked --lib "${flags[@]}")
 done
@@ -161,4 +235,46 @@ if emit "$w/new" rejected >"$w/negative" 2>&1;then
 fi
 grep -Fq 'local inline closure captures a reassigned binding' "$w/negative"
 test ! -e "$w/rejected"
-echo 'PASS: shared read-only scalar captures in both lowerings; rebinding between calls, live mutations and shared referents unchanged'
+# Other aggregate overlaps are not an excuse to emit ill-typed Rust.
+# A same-loop use can remain live for its next iteration even when its
+# textual call is before the exclusive recursive borrow.
+cat >"$w/go/overlap.go" <<'GO'
+package capture
+func AggregateOverlap(m map[int]int) int {
+	var visit func(int)
+	visit = func(n int) {
+		if n > len(m) { visit(n-1) }
+	}
+	readMap := func() int { return len(m) }
+	total := 0
+	for i:=0; i<2; i++ {
+		total += readMap()
+		visit(4)
+	}
+	return total
+}
+GO
+(cd "$w/go";go test -buildvcs=false -count=1 -gcflags=all=-d=variablemakethreshold=0 .)
+if emit "$w/new" rejected-aggregate >"$w/negative-aggregate" 2>&1;then
+  echo 'accepted an unproven aggregate borrow overlap' >&2;exit 1
+fi
+grep -Fq 'ordinary closure may overlap an exclusive recursive capture borrow' "$w/negative-aggregate"
+test ! -e "$w/rejected-aggregate"
+cat >"$w/go/overlap.go" <<'GO'
+package capture
+func TransitiveAggregateOverlap(m map[int]int) int {
+	var visit func(int)
+	visit=func(n int){if n>len(m){visit(n-1)}}
+	a:=func() int {return len(m)}
+	b:=func() int {return a()}
+	visit(4)
+	return b()
+}
+GO
+(cd "$w/go";go test -buildvcs=false -count=1 -gcflags=all=-d=variablemakethreshold=0 .)
+if emit "$w/new" rejected-transitive >"$w/negative-transitive" 2>&1;then
+  echo 'accepted a live transitive aggregate borrow overlap' >&2;exit 1
+fi
+grep -Fq 'ordinary closure may overlap an exclusive recursive capture borrow' "$w/negative-transitive"
+test ! -e "$w/rejected-transitive"
+echo 'PASS: shared scalar and slice-header captures in both lowerings; rebinding, backing writes and disjoint lifetimes preserved'

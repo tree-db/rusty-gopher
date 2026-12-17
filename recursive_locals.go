@@ -140,20 +140,25 @@ func (e Emitter) planRecursiveLocal(f *ast.FuncDecl) *recursiveLocal {
 			}
 			return true
 		})
-		plan.sharedCaptures = e.sharedRecursiveScalars(f, plan)
+		plan.sharedCaptures = e.sharedRecursiveBindings(f, plan)
 		plan.rangeWalk = e.planRecursiveRangeWalk(plan)
 	}
 	return plan
 }
 
-// A scalar binding passed by value cannot be changed by a callee unless
-// its storage was exposed. Keep exclusive borrows for aggregates, unknown
-// aliases, escaped addresses and every form of write by the recursive body.
-func (e Emitter) sharedRecursiveScalars(f *ast.FuncDecl, p *recursiveLocal) map[*types.Var]bool {
+// A scalar or slice header passed by value cannot be rebound by a callee
+// unless its storage was exposed. Slice elements live in a separately shared
+// backing store and can still be mutated through a shared header. Keep
+// exclusive borrows for other aggregates and for mutable/exposed bindings.
+func (e Emitter) sharedRecursiveBindings(f *ast.FuncDecl, p *recursiveLocal) map[*types.Var]bool {
 	shared := map[*types.Var]bool{}
 	for _, v := range p.captures {
-		if b, ok := v.Type().Underlying().(*types.Basic); ok &&
-			b.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsString) != 0 {
+		switch t := v.Type().Underlying().(type) {
+		case *types.Basic:
+			if t.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsString) != 0 {
+				shared[v] = true
+			}
+		case *types.Slice:
 			shared[v] = true
 		}
 	}
@@ -167,7 +172,7 @@ func (e Emitter) sharedRecursiveScalars(f *ast.FuncDecl, p *recursiveLocal) map[
 		}
 	}
 	// Exposure outside the closure could let another call mutate a
-	// captured binding. A call with an unaddressed scalar argument is safe.
+	// captured binding. Passing a scalar or slice header by value is safe.
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.UnaryExpr:
