@@ -34,3 +34,13 @@ struct-field arrays, and general pointers remain unsupported.
 3. **Practical packages:** common APIs in `bytes`, `encoding/binary`, and `io` first. Then measure on unmodified packages from multiple projects and rank the actual blockers. Use a real package milestone, not a percentage of syntax recognized.
 
 Run `bash verify.sh` for the full v0.11 qualification; append uses the explicit Go profile documented in README.
+
+### v0.12 additions
+
+- Exact module-relative package selection; selected package tests are translated, dependency tests are listed but not run as part of that target.
+- Inline predicates in sort.Search, strings.Join, and Big/LittleEndian Uint/PutUint for 16/32/64.
+- Named scalar methods retain checked Go dispatch; Rust uses flattened scalar types. Go-specific formatting via named method sets is rejected.
+- Named return slots and zero/blank values, without defer.
+- Constant read-only package tables: supported scalar slice input to strings.Join and global map-literal range. Global writes, alias escapes, dynamic and mutable maps reject. Map order is unspecified by Go; emitted Rust uses literal order. Generated Rust internals are not a stable ABI.
+- Test Errorf supports unadorned d/s/q and literal percent; q admits byte slices.
+- Upstream x/text v0.34.0 internal/tag and TreeDB strictjson are separately checked; not a claim about the rest of either module.

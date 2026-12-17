@@ -1,0 +1,101 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/types"
+)
+
+func (e Emitter) globalVar(x ast.Expr) *types.Var {
+	var o types.Object
+	switch a := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		o = e.p.Info.ObjectOf(a)
+	case *ast.SelectorExpr:
+		if e.p.Info.Selections[a] == nil {
+			o = e.p.Info.ObjectOf(a.Sel)
+		}
+	}
+	v, ok := o.(*types.Var)
+	if !ok || v.Pkg() == nil || v.Parent() != v.Pkg().Scope() || e.c.pkgs[v.Pkg().Path()] == nil {
+		return nil
+	}
+	return v
+}
+func globalTableType(t types.Type) bool {
+	switch t.(type) {
+	case *types.Slice, *types.Map:
+		return true
+	}
+	return false
+}
+func (e Emitter) globalRead(v *types.Var) string {
+	return e.object(v, v.Name()) + ".with(|_g_global| _g_global.clone())"
+}
+func (e Emitter) evalTableRead(x ast.Expr) string {
+	if v := e.globalVar(x); v != nil && globalTableType(v.Type()) {
+		return e.globalRead(v)
+	}
+	return e.eval(x, nil)
+}
+func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
+	if len(s.Names) != 1 || len(s.Values) > 1 || s.Names[0].Name == "_" {
+		e.reject(s, "only one read-only global binding per declaration")
+	}
+	id := s.Names[0]
+	t := e.p.Info.Defs[id].Type()
+	if m, ok := t.(*types.Map); ok {
+		if len(s.Values) != 1 {
+			e.reject(s, "global maps require constant flat literals")
+		}
+		l, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit)
+		if !ok {
+			e.reject(s, "global maps require constant flat literals")
+		}
+		typ := fmt.Sprintf("Vec<(%s, %s)>", e.basic(m.Key(), s), e.basic(m.Elem(), s))
+		var pairs []string
+		for _, a := range l.Elts {
+			pair, ok := a.(*ast.KeyValueExpr)
+			if !ok || e.p.Info.Types[pair.Key].Value == nil || e.p.Info.Types[pair.Value].Value == nil {
+				e.reject(a, "nonconstant global map element")
+			}
+			pairs = append(pairs, "("+e.eval(pair.Key, m.Key())+", "+e.eval(pair.Value, m.Elem())+"),")
+		}
+		value := "vec!["
+		for _, pair := range pairs {
+			value += pair
+		}
+		value += "]"
+		n := name(id.Name)
+		return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n
+	}
+	typ := e.valueType(t, s)
+	table := globalTableType(t)
+	if !table {
+		e.basic(t, s)
+	}
+	value := e.zero(t, s)
+	if len(s.Values) > 0 {
+		x := s.Values[0]
+		if table {
+			l, ok := ast.Unparen(x).(*ast.CompositeLit)
+			if !ok {
+				e.reject(x, "global tables require constant flat literals")
+			}
+			for _, a := range l.Elts {
+				if pair, ok := a.(*ast.KeyValueExpr); ok {
+					if e.p.Info.Types[pair.Key].Value == nil || e.p.Info.Types[pair.Value].Value == nil {
+						e.reject(a, "nonconstant global table element")
+					}
+				} else if e.p.Info.Types[a].Value == nil {
+					e.reject(a, "nonconstant global table element")
+				}
+			}
+		} else if e.p.Info.Types[x].Value == nil {
+			e.reject(x, "nonconstant global scalar")
+		}
+		value = e.eval(x, t)
+	}
+	n := name(id.Name)
+	return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n
+}

@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/tag/tag.go",
+      "rust": "src/ported/internal/tag/tag.rs",
+      "package": "golang.org/x/text/internal/tag",
+      "role": "production",
+      "sha256": "97a27a6bfdd26d872e07d051fc27e622e1cd764943350e8bfa9cf0e2e13cc474"
+    },
+    {
+      "go": "internal/tag/tag_test.go",
+      "rust": "src/ported/internal/tag/tag_test.rs",
+      "package": "golang.org/x/text/internal/tag",
+      "role": "test",
+      "sha256": "64dba9a69bda84f02a3ca73bcf472fbe0a0bfa635405768382669e6fdf20b36b"
+    }
+  ],
+  "not_selected": null
+}

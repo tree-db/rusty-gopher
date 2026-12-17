@@ -128,3 +128,19 @@ Methods work across files and package boundaries, including calls on
 unexported value types returned by a public constructor. Neither pointer
 receivers nor implicit dereference, promotion, method values, and method
 expressions are supported. Concrete methods do not enable interfaces.
+
+### Port one package from an existing module
+
+Use `--package ./path/to/package` with the original module root. The
+selector must be a single module-relative directory (or `.`), not a
+wildcard or import path. Go reports the package's build and test dependency
+graph. The selected package’s own tests are translated; dependency
+packages contribute production files only. The manifest lists omitted dependency
+tests. Supported files get one Rust counterpart each.
+External modules are not silently ported. Unsupported selected code and
+dependencies still fail closed. The manifest records source-relative paths
+and input hashes. Without this selector, translation still targets `./...`.
+
+For a full-checkout test on the pinned TreeDB source used by this release,
+run `./verify-package.sh /path/to/treedb-checkout`. The script compares two
+direct translations and runs the untouched Go and Rust tests.

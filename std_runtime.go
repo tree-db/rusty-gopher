@@ -114,3 +114,42 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
     false
 }
 `
+
+const endianRuntime = `
+macro_rules! byte_order {
+    ($read:ident, $put:ident, $ty:ty, $width:expr, $from:ident, $to:ident) => {
+        pub fn $read(src: Slice<u8>) -> $ty {
+            assert!(src.len() >= $width);
+            let mut bytes = [0; $width as usize];
+            for (i, b) in bytes.iter_mut().enumerate() { *b = src.get(i); }
+            <$ty>::$from(bytes)
+        }
+        pub fn $put(dst: Slice<u8>, value: $ty) {
+            // Go checks the last index before the first store.
+            assert!(dst.len() >= $width);
+            for (i, b) in value.$to().into_iter().enumerate() { dst.set(i, b); }
+        }
+    }
+}
+byte_order!(read_be16, put_be16, u16, 2, from_be_bytes, to_be_bytes);
+byte_order!(read_be32, put_be32, u32, 4, from_be_bytes, to_be_bytes);
+byte_order!(read_be64, put_be64, u64, 8, from_be_bytes, to_be_bytes);
+byte_order!(read_le16, put_le16, u16, 2, from_le_bytes, to_le_bytes);
+byte_order!(read_le32, put_le32, u32, 4, from_le_bytes, to_le_bytes);
+byte_order!(read_le64, put_le64, u64, 8, from_le_bytes, to_le_bytes);
+`
+
+const searchRuntime = `
+pub fn search(n: i64, mut check: impl FnMut(i64) -> bool) -> i64 {
+ let (mut lo,mut hi)=(0,n);
+ while lo<hi {let mid=lo+(hi-lo)/2; if check(mid){hi=mid;} else {lo=mid+1;}}
+ lo
+}
+`
+const joinRuntime = `
+pub fn strings_join(src: Slice<Str>, sep: Str) -> Str {
+ let items=src.to_vec(); if items.len()==1{return items[0].clone();}
+ let mut bytes=Vec::new(); for (i,item) in items.iter().enumerate(){if i!=0{bytes.extend_from_slice(sep.bytes());} bytes.extend_from_slice(item.bytes());}
+ Str::new(&bytes)
+}
+`
