@@ -289,6 +289,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			// Its nested rune expression receives its own check.
 			conversionCall := isCall && e.p.Info.Types[call.Fun].IsType()
 			switch {
+			case e.staticDefers:
+				e.checkSiblingTrapOrder(group, "static defer frame mixes calls with potentially trapping operands")
 			case old.format != legacyFormat:
 				e.checkSiblingTrapOrder(group, old.format.diagnostic())
 			case old.mathCall:

@@ -1,0 +1,5 @@
+Source: Go 1.26.3 source distribution, test/fixedbugs/issue19710.go, unchanged.
+Upstream: https://github.com/golang/go/blob/go1.26.3/test/fixedbugs/issue19710.go
+The Go runtime's official // run regression is a whole standalone package main;
+its tests are the original self-check and normal process exit. go.mod is a local
+wrapper only and does not modify the stock Go file.

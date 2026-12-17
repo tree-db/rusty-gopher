@@ -406,6 +406,33 @@ implied by the fixed-decimal adapter.
   [Math replay](verify-float-enclosing.sh) and [format replay](verify-float-format-order.sh)
   include binary64 division, mixed and escaped format directives, and dead-branch controls.
 
+### Statically checked ordinary defer
+
+- The original [Go gc issue19710](STATIC-DEFER-REPLAY.md) program translates
+  file-for-file. Loop iterations register deferred map deletes in the enclosing
+  function; the returned map still observes those deletions. No Go executable
+  or source is needed to run the translated program.
+- Fixed arguments and exact value receivers are evaluated and copied at
+  registration. Capturing a map copies its header, not its backing. A
+  function-local LIFO stack runs registered actions on return, fallthrough,
+  and panic unwinding. A registration that itself panics does not enqueue a
+  cleanup. Rust panic-abort builds reject a crate using this path.
+- The current stack accepts typed builtin delete and a direct zero-result
+  selected function or exact plain value method proven non-trapping. Its
+  body may use scalar diagnostics, map deletion, simple Boolean gates and
+  other proven cleanup calls with read-only parameter values. Unknown calls,
+  recursion, pointer/promoted or interface receivers, dynamic/inline deferred
+  functions, variadics, named results, and panic/recover in a cleanup are not
+  admitted. The older, separate leading typed-recover form remains unchanged.
+- The Go gc diagnostic builtin println emits supported integer, Boolean and
+  string values to stderr with the original spaces, newline and raw string
+  bytes. It is not fmt.Println; float, pointer and arbitrary value printing
+  are not included. Native stack trace and runtime panic diagnostic text or
+  report placement are not mapped.
+- The [replay](verify-static-defer.sh) checks effects and operand order in both
+  Go and Go-free Rust modes, including unwind after a body/registration panic
+  without letting a deferred action itself panic.
+
 ### Unchanged Go geometry real intervals and record test scopes
 
 - The official `golang/geo/r1` package now translates from both original

@@ -250,11 +250,11 @@ reject(){
  printf 'package parser\n%s\n' "$1" >"$w/go/negative.go"
  (cd "$w/go";go test -run '^$' -buildvcs=false -count=1 .)
  if "$w/gopher" translate --source "$w/go" --package . --out "$w/no-$2" >"$w/diag" 2>&1;then exit 1;fi
- grep -Fq 'defer/recover requires one leading typed string-error recovery' "$w/diag"
+ grep -Fq "${3:-defer/recover requires one leading typed string-error recovery}" "$w/diag"
  test ! -e "$w/no-$2"
 }
 reject 'func late()(err error){_ = 5;defer func(){_ = recover()}();return nil}' late
 reject 'func multi()(err error){defer func(){_ = recover()}();defer func(){}();return nil}' multi
-reject 'func escaped()(err error){ f:=func(){_ = recover()};defer f();return nil }' escape
+reject 'func escaped()(err error){ f:=func(){_ = recover()};defer f();return nil }' escape 'static defer does not support named results'
 reject 'func swallow()(err error){defer func(){e:=recover();switch e:=e.(type){case nil:return;case Syntax:err=e;default:panic("replacement")}}();return nil}' wrong-default
 echo 'PASS: Go/native typed recovery, typed named-slot shadowing and forwarding, preserved RHS trap phases and unrelated panic identity, strict defer refusals'
