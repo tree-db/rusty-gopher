@@ -30,7 +30,9 @@ requires direct read-only `B.N`, standalone `ResetTimer()`, and single-string
 `Fatal`; other uses of the benchmark handle stop translation. Without explicit
 opt-in, the compiler names the benchmark roots and refuses instead of dropping
 them. A file with both kinds of roots cannot be selected via `--tests unit`.
-The receipt records the fixed count, original names and Rust harness names,
+For a unit-only run of this unchanged mixed file, use the separate
+[`--tests unit-examples` mode](UNIT-EXAMPLES-REPLAY.md).
+The benchmark receipt records the fixed count, original names and Rust harness names,
 and the number of source `ResetTimer` markers, not a count of executed timer calls.
 
 `ResetTimer()` contributes no runtime action in this correctness replay. This

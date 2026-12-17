@@ -48,6 +48,7 @@ type testFileRoot struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Line int    `json:"line"`
+	decl *ast.FuncDecl
 }
 type testFileRecord struct {
 	Go       string         `json:"go"`
@@ -85,7 +86,7 @@ func (c *Compiler) testFileRoots(p *Package, file *ast.File) []testFileRoot {
 			kind = "example"
 		}
 		if kind != "" {
-			roots = append(roots, testFileRoot{n, kind, c.fs.PositionFor(f.Pos(), false).Line})
+			roots = append(roots, testFileRoot{n, kind, c.fs.PositionFor(f.Pos(), false).Line, f})
 		}
 	}
 	return roots

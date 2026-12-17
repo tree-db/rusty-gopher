@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "varint.go",
+      "rust": "src/ported/varint.rs",
+      "package": "github.com/multiformats/go-varint",
+      "role": "production",
+      "sha256": "30d3f9cd73f5b39f2dc425922bdf01fe026f0b515ca185528109382edeb11804"
+    },
+    {
+      "go": "varint_test.go",
+      "rust": "src/ported/varint_test.rs",
+      "package": "github.com/multiformats/go-varint",
+      "role": "test",
+      "sha256": "b8456595bf506be08b576559358333f936dbc27a45247b902ece1a264898b119"
+    }
+  ],
+  "not_selected": null
+}
