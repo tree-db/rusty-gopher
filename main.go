@@ -63,6 +63,8 @@ type Compiler struct {
 	usesBuiltinPrintln    bool
 	usesStaticDefers      bool
 	staticDeferProduction bool
+	staticDeferFrames     map[*ast.FuncDecl]staticDeferFrame
+	builtinPrintlnOrder   bool
 
 	root                 string
 	workspaceOff         bool
@@ -3023,6 +3025,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()
 	c.collectAddressedArrayReceivers()
 	c.collectScalarInterfaces()

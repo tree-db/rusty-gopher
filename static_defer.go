@@ -7,30 +7,83 @@ import (
 	"strings"
 )
 
-// Select the direct, statically checked defer path without changing the
-// existing narrow typed-recover recognizer for inline deferred functions.
-func (e Emitter) planStaticDefers(f *ast.FuncDecl, sig *types.Signature) bool {
-	own := map[*ast.DeferStmt]bool{}
-	var first *ast.DeferStmt
+type staticDeferFrame struct {
+	first *ast.DeferStmt
+	own   map[*ast.DeferStmt]bool
+}
+
+// Classify actual emitted source before lowering any function. A static
+// cleanup can execute during an ordinary helper's call, including via a
+// supported adapter, so operand ordering must not depend on declaration
+// order or on having a defer statement in the caller itself.
+func (c *Compiler) collectStaticDeferOrder() {
+	println := types.Universe.Lookup("println")
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		for _, file := range p.Files {
+			if !c.builtinPrintlnOrder {
+				// A caller can also reach the newly admitted debug
+				// primitive with no defer anywhere. Only the actual Go
+				// universe builtin opts in, not a shadow or fmt.Println.
+				ast.Inspect(file, func(n ast.Node) bool {
+					if call, ok := n.(*ast.CallExpr); ok {
+						id, _ := ast.Unparen(call.Fun).(*ast.Ident)
+						if id != nil && p.Info.ObjectOf(id) == println {
+							c.builtinPrintlnOrder = true
+						}
+					}
+					return !c.builtinPrintlnOrder
+				})
+			}
+			for _, node := range file.Decls {
+				fn, ok := node.(*ast.FuncDecl)
+				if !ok || fn.Body == nil {
+					continue
+				}
+				frame := directStaticDeferFrame(fn.Body)
+				if frame.first == nil {
+					continue
+				}
+				if c.staticDeferFrames == nil {
+					c.staticDeferFrames = map[*ast.FuncDecl]staticDeferFrame{}
+				}
+				c.staticDeferFrames[fn] = frame
+			}
+		}
+	}
+}
+
+func directStaticDeferFrame(body *ast.BlockStmt) staticDeferFrame {
+	var frame staticDeferFrame
 	var literal bool
-	ast.Inspect(f.Body, func(n ast.Node) bool {
+	ast.Inspect(body, func(n ast.Node) bool {
 		if _, ok := n.(*ast.FuncLit); ok {
 			return false
 		}
 		if d, ok := n.(*ast.DeferStmt); ok {
-			if first == nil {
-				first = d
+			if frame.first == nil {
+				frame.first = d
+				frame.own = map[*ast.DeferStmt]bool{}
 			}
-			own[d] = true
+			frame.own[d] = true
 			if _, ok := ast.Unparen(d.Call.Fun).(*ast.FuncLit); ok {
 				literal = true
 			}
 		}
 		return true
 	})
-	if first == nil || literal {
-		// Mixed and ordinary inline closures retain the existing strict
-		// rejection unless they meet the exact typed-recover pattern.
+	if literal {
+		// Inline and mixed closures remain on the separate typed-recover
+		// path; they do not enable the static-defer operand-order gate.
+		return staticDeferFrame{}
+	}
+	return frame
+}
+
+func (e Emitter) planStaticDefers(f *ast.FuncDecl, sig *types.Signature) bool {
+	frame := e.c.staticDeferFrames[f]
+	first := frame.first
+	if first == nil {
 		return false
 	}
 	if e.genericName != "" {
@@ -42,7 +95,7 @@ func (e Emitter) planStaticDefers(f *ast.FuncDecl, sig *types.Signature) bool {
 		}
 	}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
-		if d, ok := n.(*ast.DeferStmt); ok && !own[d] {
+		if d, ok := n.(*ast.DeferStmt); ok && !frame.own[d] {
 			e.reject(d, "static defer does not support a deferred statement inside a function literal")
 		}
 		return true

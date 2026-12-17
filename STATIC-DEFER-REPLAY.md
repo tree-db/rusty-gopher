@@ -22,8 +22,8 @@ Success produces no output. Neither Go nor a copy of the original Go sources
 is needed to build or run that archived Rust crate.
 
 The verifier compares two deterministic regeneration passes with the
-archived Rust, executes the official original regression in Go and both
-Rust modes, and checks that disabling stack actions makes the original
+archived Rust (ignoring only the archive crate's root Cargo target directory),
+executes the official original regression in Go and both Rust modes, and checks that disabling stack actions makes the original
 translated test fail with **got 3 want 0**. Independent Go/Rust controls
 assert return expression and cleanup order, fallthrough, LIFO through loop
 iterations, capture of earlier receiver and argument values, preserved map
@@ -31,12 +31,18 @@ aliasing after rebinding, nil map deletion, and byte-accurate builtin
 println. Two negative-exit controls show the same user cleanup sequence
 after a body panic and a panic while evaluating a later registration.
 There is also a cfg(test)-only defer compiled and run in both Rust profiles.
+Constant nonzero division and explicitly staged operands still run; an
+unrelated package's shadowed println and ordinary fmt.Println do not opt
+into the new ordering limitation.
 
-Ten valid-Go programs are refused without creating a translated output
+Thirteen valid-Go programs are refused without creating a translated output
 directory: named results, indirect or pointer calls, a potentially panicking
 cleanup, recursive cleanup, ambiguous argument ordering, nonmatching inline
 recover, observable dynamic byte capacity (on each independent feature),
-and unsupported builtin float printing. Rust panic=abort is rejected.
+unsupported builtin float printing, and three live divide-by-zero programs
+whose earlier effects reach static cleanup (directly or through io.ReadAll)
+or builtin println. Native Go runs those effects before it traps; emitting
+Rust that traps first is not supported. Rust panic=abort is rejected.
 Setting STATIC_DEFER_REPLAY_OUT to a new directory saves full generated
 Rust sources and manifests for the original and positive control programs.
 
@@ -44,7 +50,10 @@ Rust sources and manifests for the original and positive control programs.
 
 Each registration stages its already-evaluated operands into an owned
 thunk. Only a checked delete or a direct cleanup proved non-trapping is
-registered. Rust drops the per-function stack in reverse registration order
+registered. Source graphs with recognized static cleanup or the actual Go
+builtin println check potentially trapping operands before emission, even
+in plain helpers. Operand groups without a proven common order are refused,
+not silently run in Rust order. Rust drops the per-function stack in reverse registration order
 on ordinary exits and on panic unwind. There is no Rust code that tries to
 replace an in-flight panic, model Go's panic chain, run arbitrary callbacks,
 or mutate named result slots. The existing separate, typed string-error

@@ -320,6 +320,14 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "scalar interface sibling expressions mix calls with potentially trapping operands")
 			case old.nestedAnon:
 				e.checkSiblingTrapOrder(group, nestedAnonRecordOrder)
+			case len(e.c.staticDeferFrames) != 0:
+				// A later call can enter a static cleanup even when
+				// this function has no defer, including through an
+				// adapter or a callback. Keep all earlier checks and
+				// reject the still-unsequenced ordinary sibling group.
+				e.checkSiblingTrapOrder(group, "static defer graph mixes calls with potentially trapping operands")
+			case e.c.builtinPrintlnOrder:
+				e.checkSiblingTrapOrder(group, "builtin println graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through

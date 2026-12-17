@@ -24,7 +24,24 @@ for out in stock stock-repeat; do
  "$compiler" translate --source "$w/source" --package ./issue19710 --tests include --postprocess none --out "$w/$out"
 done
 diff -rq "$w/stock" "$w/stock-repeat"
-diff -rq "$d/generated/go-issue19710" "$w/stock"
+compare_archive(){
+ local archive=$1 snapshot=$2
+ mkdir "$snapshot"
+ # Only Cargo's real top-level target directory is outside the checked
+ # archive. A nested target, root file/symlink, manifest or source is not.
+ find "$archive" -mindepth 1 -maxdepth 1 ! \( -name target -type d \) -exec cp -a -t "$snapshot" -- {} +
+ diff -rq "$snapshot" "$w/stock"
+}
+compare_archive "$d/generated/go-issue19710" "$w/archive-source"
+mkdir "$w/archive-source/target"
+printf 'Cargo build output\n' >"$w/archive-source/target/cache"
+compare_archive "$w/archive-source" "$w/only-root-target"
+mkdir "$w/archive-source/src/target"
+printf 'untracked nested source\n' >"$w/archive-source/src/target/source"
+if compare_archive "$w/archive-source" "$w/nested-target" >"$w/nested-diff" 2>&1; then
+ echo 'nested target must remain part of the archive comparison' >&2; exit 1
+fi
+grep -Fq "Only in $w/nested-target/src: target" "$w/nested-diff"
 python3 - "$w/stock/go2rust-manifest.json" <<'PY'
 import json,sys
 m=json.load(open(sys.argv[1]))
@@ -50,7 +67,7 @@ native(){
 # receiver and arguments, nested helpers, nil maps, alias and rebinding.
 mkdir -p "$w/cases"
 printf 'module example.invalid/defer-control\ngo 1.26.0\n' >"$w/cases/go.mod"
-for name in good panic_body panic_argument named indirect pointer unproven recursive mixed closure byte_defer byte_print float_print test_only; do
+for name in good panic_body panic_argument named indirect pointer unproven recursive mixed closure byte_defer byte_print float_print test_only plain_helper adapter_helper plain_print ordered ordinary; do
  mkdir "$w/cases/$name"
 done
 cat >"$w/cases/good/p.go" <<'GO'
@@ -193,6 +210,58 @@ cat >"$w/cases/float_print/p.go" <<'GO'
 package float_print
 func F(){ println(1.25) }
 GO
+cat >"$w/cases/plain_helper/p.go" <<'GO'
+package main
+func log(x int){println(x)}
+func bad(d int)int{return 10/d+mark()}
+func mark()int{defer log(1);return 1}
+func main(){defer log(2);defer log(bad(0))}
+GO
+cat >"$w/cases/adapter_helper/p.go" <<'GO'
+package main
+import "io"
+type source struct { n int }
+func log(x int){println(x)}
+func bad(d int)int{return 10/d+mark()}
+func mark()int{
+ r:=&source{1}
+ data,_:=io.ReadAll(r)
+ return len(data)
+}
+func (r *source) Read(dst []byte)(int,error){
+ defer log(r.n)
+ return 0,io.EOF
+}
+func main(){defer log(2);defer log(bad(0))}
+GO
+cat >"$w/cases/plain_print/p.go" <<'GO'
+package main
+func mark()int{println(7);return 1}
+func bad(d int)int{return 10/d+mark()}
+func main(){bad(0)}
+GO
+cat >"$w/cases/ordered/p.go" <<'GO'
+package main
+func log(x int){println(x)}
+func mark(x int)int{defer log(x);return x}
+func constant()int{return 10/2+mark(3)}
+func staged(d int)int{v:=mark(4);return 10/d+v}
+func main(){println(constant());println(staged(2))}
+GO
+printf '3\n8\n4\n9\n' >"$w/ordered-expected"
+cat >"$w/cases/ordinary/p.go" <<'GO'
+package main
+import "fmt"
+func println()int{return 1}
+func probe(d int)int{return 10/d+println()}
+func main(){fmt.Println(probe(2))}
+GO
+cat >"$w/cases/ordinary/p_test.go" <<'GO'
+package main
+import "testing"
+func TestOrdinary(t *testing.T){if probe(2)!=6{t.Fatal("bad probe")}}
+GO
+printf '6\n' >"$w/ordinary-expected"
 cat >"$w/cases/test_only/p.go" <<'GO'
 package test_only
 func Seed()map[int]int {return map[int]int{1:2}}
@@ -207,10 +276,10 @@ func TestLocal(t *testing.T) {
 }
 func finish(m map[int]int){defer delete(m,1)}
 GO
-for pkg in good panic_body panic_argument; do
+for pkg in good ordered ordinary panic_body panic_argument; do
  (cd "$w/cases"; go build -p 1 -buildvcs=false -o "$w/$pkg-go" "./$pkg")
  "$compiler" translate --source "$w/cases" --package "./$pkg" --tests omit --postprocess none --out "$w/$pkg-rust"
- if [[ $pkg == good ]]; then
+ if [[ $pkg == good || $pkg == ordered || $pkg == ordinary ]]; then
   "$w/$pkg-go" >"$w/$pkg-go.log" 2>&1
   cmp "$w/$pkg-expected" "$w/$pkg-go.log"
  else
@@ -241,6 +310,33 @@ deny byte_defer 'graph using static defer or builtin println'
 deny byte_print 'graph using static defer or builtin println'
 deny float_print 'builtin println supports exact integer, boolean and string values'
 
+# Prove the old Rust output could observe the wrong failure order. These
+# standalone native Go binaries must run the helper effects before the trap;
+# refusal, not Rust's opposite ordering, is the current checked subset.
+deny_graph_order(){
+ local pkg=$1 expected=$2 diagnostic=$3; shift 3
+ local go_flags=() compiler_flags=()
+ if [[ "$pkg" == adapter_helper ]]; then
+  go_flags+=(-gcflags=all=-d=variablemakethreshold=0)
+  compiler_flags+=(--append-profile go1.26.3-linux-amd64-v1-heap)
+ fi
+ (cd "$w/cases"; go build -p 1 -buildvcs=false "${go_flags[@]}" -o "$w/$pkg-go" "./$pkg")
+ if "$w/$pkg-go" >"$w/$pkg-go.log" 2>&1; then exit 1; fi
+ grep -E '^[0-9]+$' "$w/$pkg-go.log" | cmp "$expected" -
+ grep -Fq 'panic: runtime error: integer divide by zero' "$w/$pkg-go.log"
+ if "$compiler" translate --source "$w/cases" --package "./$pkg" --tests omit --postprocess none "${compiler_flags[@]}" --out "$w/$pkg-denied" >"$w/deny-$pkg" 2>&1; then
+  echo "incorrect acceptance: $pkg" >&2; exit 1
+ fi
+ if ! grep -Fq "$diagnostic" "$w/deny-$pkg"; then cat "$w/deny-$pkg" >&2; exit 1; fi
+ test ! -e "$w/$pkg-denied"
+}
+printf '1\n2\n' >"$w/helper-expected"
+printf '7\n' >"$w/print-expected"
+deny_graph_order plain_helper "$w/helper-expected" 'static defer graph mixes calls with potentially trapping operands'
+deny_graph_order adapter_helper "$w/helper-expected" 'static defer graph mixes calls with potentially trapping operands'
+deny_graph_order plain_print "$w/print-expected" 'builtin println graph mixes calls with potentially trapping operands'
+
+
 rm -rf "$w/cases"
 for mode in debug release; do
  args=(); [[ "$mode" == debug ]] || args+=(--release)
@@ -248,6 +344,10 @@ for mode in debug release; do
  cmp "$w/stock-go.log" "$w/stock-$mode.log"
  native "$w/good-rust" run --offline --locked --quiet "${args[@]}" >"$w/good-$mode.log" 2>&1
  cmp "$w/good-expected" "$w/good-$mode.log"
+ for pkg in ordered ordinary; do
+  native "$w/$pkg-rust" run --offline --locked --quiet "${args[@]}" >"$w/$pkg-$mode.log" 2>&1
+  cmp "$w/$pkg-expected" "$w/$pkg-$mode.log"
+ done
  for pkg in panic_body panic_argument; do
   if native "$w/$pkg-rust" run --offline --locked --quiet "${args[@]}" >"$w/$pkg-$mode.log" 2>&1; then exit 1; fi
   grep '^TRACE ' "$w/$pkg-$mode.log" | cmp "$w/$pkg-expected" -
@@ -261,11 +361,11 @@ done
 # program and the executable positive controls, before mutating the stock one.
 if [[ -n ${STATIC_DEFER_REPLAY_OUT:-} ]]; then
  mkdir "$STATIC_DEFER_REPLAY_OUT"
- for name in stock good-rust panic_body-rust panic_argument-rust test-native; do
+ for name in stock good-rust ordered-rust ordinary-rust panic_body-rust panic_argument-rust test-native; do
   mkdir "$STATIC_DEFER_REPLAY_OUT/$name"
   cp -R "$w/$name/"{Cargo.toml,Cargo.lock,go2rust-manifest.json,src} "$STATIC_DEFER_REPLAY_OUT/$name/"
  done
- cp "$w/"{good,panic_body,panic_argument}-expected "$STATIC_DEFER_REPLAY_OUT/"
+ cp "$w/"{good,ordered,ordinary,panic_body,panic_argument}-expected "$STATIC_DEFER_REPLAY_OUT/"
 fi
 
 # Rust abort mode cannot uphold the promised panic cleanup. Detect it,
@@ -275,4 +375,4 @@ grep -Fq 'Go static defer requires Rust panic=unwind' "$w/abort-mode"
 sed -i 's/action();/drop(action);/' "$w/stock/src/go_defer.rs"
 if native "$w/stock" run --offline --locked --quiet >"$w/mutant" 2>&1; then exit 1; fi
 grep -Fxq 'got 3 want 0' "$w/mutant"
-echo 'PASS: original issue19710 and its mutation control, Go-free debug/release; exact cleanup ABI traces, two unwind controls, test-only lifecycle, 10 admission refusals, and Rust abort-mode refusal'
+echo 'PASS: original issue19710 and its mutation control, Go-free debug/release; exact cleanup ABI traces, two unwind controls, test-only lifecycle, ordered/ordinary positives, 13 admission refusals (three pinned Go failure traces), root Cargo target excluded only, and Rust abort-mode refusal'
