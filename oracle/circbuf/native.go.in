@@ -1,0 +1,150 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"testing"
+
+	cb "github.com/armon/circbuf"
+)
+
+func ring(n int) *cb.Buffer {
+	b, err := cb.NewBuffer(int64(n))
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func put(b *cb.Buffer, p []byte) {
+	n, err := b.Write(p)
+	if n != len(p) || err != nil {
+		panic("Write returned wrong count or error")
+	}
+}
+
+func signature(p []byte) string {
+	if len(p) <= 32 {
+		return fmt.Sprintf("%x", p)
+	}
+	h := uint64(0xcbf29ce484222325)
+	for _, b := range p {
+		h = (h ^ uint64(b)) * 0x100000001b3
+	}
+	return fmt.Sprintf("%016x:%02x%02x%02x", h, p[0], p[len(p)/2], p[len(p)-1])
+}
+
+func shape(p []byte) string {
+	return fmt.Sprintf("%d/%d/%t:%s", len(p), cap(p), p == nil, signature(p))
+}
+
+func sequence(n, seed int) []byte {
+	p := make([]byte, n)
+	x := uint32(seed)
+	for i := range p {
+		x = x*1664525 + 1013904223
+		p[i] = byte(x >> 24)
+	}
+	return p
+}
+
+var kept []byte
+var keptString string
+
+func allocations() {
+	const runs = 500
+	p := sequence(4096, 11)
+	short := sequence(7, 17)
+	b := ring(len(p))
+	put(b, p)
+	fmt.Printf("ALLOC aligned_view %.0f\n", testing.AllocsPerRun(runs, func() { kept = b.Bytes() }))
+	fmt.Printf("ALLOC foreign_write %.0f\n", testing.AllocsPerRun(runs, func() { put(b, short) }))
+	b.Reset()
+	put(b, p[:1])
+	put(b, p)
+	fmt.Printf("ALLOC wrapped_snapshot %.0f\n", testing.AllocsPerRun(runs, func() { kept = b.Bytes() }))
+	fmt.Printf("ALLOC wrapped_string %.0f\n", testing.AllocsPerRun(runs, func() { keptString = b.String() }))
+	b.Reset()
+	put(b, p)
+	old := b.Bytes()
+	fmt.Printf("ALLOC overlapping_write %.0f\n", testing.AllocsPerRun(runs, func() {
+		b.Reset()
+		put(b, old[2:9])
+	}))
+}
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--alloc" {
+		allocations()
+		return
+	}
+	for _, n := range []int{1, 2, 3, 7, 16, 63, 257, 4096, 65521, 1048576} {
+		b := ring(n)
+		total := 0
+		small := n
+		if small > 7 {
+			small = 7
+		}
+		var want []byte
+		for i, width := range []int{0, 1, n - 1, 1, n + 1, 0, small, 2*n + 7, n - 1, 1, 17, 2} {
+			if i == 6 {
+				b.Reset()
+				total, want = 0, nil
+			}
+			body := sequence(width, 31*n+i+1)
+			if i == 0 {
+				body = nil
+			}
+			put(b, body)
+			total += width
+			want = append(want, body...)
+			if len(want) > n {
+				want = want[len(want)-n:]
+			}
+			have := b.Bytes()
+			if !bytes.Equal(have, want) || b.String() != string(want) || b.Size() != int64(n) || b.TotalWritten() != int64(total) {
+				panic("ring did not preserve newest suffix")
+			}
+			fmt.Printf("M %d %d %d %d %s\n", n, i, width, total, shape(have))
+		}
+	}
+	for _, n := range []int64{-1 << 63, -1, 0} {
+		b, err := cb.NewBuffer(n)
+		fmt.Printf("ERR %d %t %x\n", n, b == nil, err.Error())
+	}
+	var zero cb.Buffer
+	fmt.Printf("ZERO %d %d %s %x\n", zero.Size(), zero.TotalWritten(), shape(zero.Bytes()), zero.String())
+	b := ring(8)
+	empty := b.Bytes()
+	put(b, []byte("abc"))
+	partial := b.Bytes()
+	fmt.Printf("PARTIAL before %s %s\n", shape(empty[:3]), shape(partial))
+	b.Reset()
+	put(b, []byte("XYZQ"))
+	fmt.Printf("PARTIAL after %s %s %s\n", shape(empty[:4]), shape(partial), shape(b.Bytes()))
+
+	b = ring(8)
+	put(b, []byte("ABCDEFGH"))
+	full := b.Bytes()
+	save := b.String()
+	put(b, []byte("xy"))
+	snapshot := b.Bytes()
+	fmt.Printf("FULL wrap %s %s %x\n", shape(full), shape(snapshot), save)
+	b.Reset()
+	put(b, []byte("87654321"))
+	fmt.Printf("FULL after %s %s %s %x\n", shape(full), shape(snapshot), shape(b.Bytes()), save)
+
+	b = ring(8)
+	put(b, []byte("01234567"))
+	full = b.Bytes()
+	put(b, []byte("ab"))
+	put(b, full)
+	fmt.Printf("ALIAS both-copies %s %s\n", shape(full), shape(b.Bytes()))
+	b = ring(8)
+	put(b, []byte("01234567"))
+	full = b.Bytes()
+	put(b, []byte("z"))
+	put(b, full[3:7])
+	fmt.Printf("ALIAS left-shift %s %s\n", shape(full), shape(b.Bytes()))
+}

@@ -463,3 +463,12 @@ implied by the fixed-decimal adapter.
   unchanged. [The package replay](verify-wordwrap.sh) runs the original
   unit test in Go-free Rust and compares 2,129 public results per
   profile, including malformed UTF-8 and unsigned width boundaries.
+
+### Unchanged Armon byte ring
+
+The complete pinned `github.com/armon/circbuf` package and all eight
+original tests translate using existing slice and record support.
+[Independent replay](CIRCBUF-REPLAY.md) distinguishes live short/aligned
+views from wrapped snapshots, preserves ordered overlapping copies, and
+compares 130 public observations per Rust profile. This is new coverage on
+existing compiler code, not general `bytes.Buffer` or any new I/O capability.
