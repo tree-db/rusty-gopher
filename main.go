@@ -2063,7 +2063,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		prefix = "#[test]\nfn "
 	}
 	e.checkMapOrder(f.Body)
-	code := resultDecls.String() + e.seq(f.Body.List, rt)
+	code := resultDecls.String() + e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if isTest {
 		state, failed := "let mut _g_failed = false;", "_g_failed"
 		if len(e.closures) > 0 {
