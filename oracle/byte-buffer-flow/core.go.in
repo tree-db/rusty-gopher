@@ -1,0 +1,58 @@
+package flow
+
+import (
+	"bytes"
+	"unicode"
+)
+
+func Inspect(input []byte, r rune, take int) (int, int64, int, int64, int, string, string, string) {
+	var src, scratch bytes.Buffer
+	p := &src
+	seed := make([]byte, 0, 8)
+	dst := bytes.NewBuffer(seed)
+	p.Write(input)
+	src.WriteRune(r)
+	tmp := make([]byte, take)
+	n, _ := p.Read(tmp)
+	first := string(tmp[:n])
+	unread := src.Len()
+	initial, _ := src.WriteTo(dst)
+	empty := p.Len()
+	dst.WriteRune(r + 1)
+	beforeSelf := dst.String()
+	alias := dst
+	copied, _ := dst.WriteTo(alias)
+	afterSelf := alias.Len()
+	alias.WriteRune('z')
+	alias.WriteRune(r)
+	dst.WriteTo(&scratch)
+	refilled := scratch.String()
+	scratch.Reset()
+	return unread, initial, empty, copied, afterSelf, first, beforeSelf, refilled
+}
+
+func mark(trace []byte, p *bytes.Buffer) *bytes.Buffer {
+	trace[0] = 97
+	return p
+}
+
+func NilTarget(trace []byte, full bool) {
+	var b bytes.Buffer
+	var p *bytes.Buffer
+	if full {
+		b.WriteRune('b')
+	}
+	b.WriteTo(mark(trace, p))
+	trace[1] = 13
+}
+
+func Fresh() *bytes.Buffer { return bytes.NewBuffer(make([]byte, 0, 4)) }
+
+func Warm(a, b *bytes.Buffer) int64 {
+	a.WriteRune(0x263a)
+	n, _ := a.WriteTo(b)
+	b.Reset()
+	return n
+}
+
+func Space(r rune) bool { return unicode.IsSpace(r) }

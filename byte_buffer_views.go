@@ -15,39 +15,30 @@ func (c *Compiler) collectByteBufferViews() {
 	}
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
-		importsBytes := false
-		for _, q := range p.Type.Imports() {
-			if q.Path() == "bytes" {
-				importsBytes = true
-				break
-			}
-		}
-		if !importsBytes {
-			continue
-		}
 		e := Emitter{c: c, p: p}
+		// Inspect only files retained for this translation. Selections in
+		// its type information can also come from excluded test files.
 		for _, f := range p.Files {
-			ast.Inspect(f, func(x ast.Node) bool {
-				if c.usesByteBufferViews {
-					return false
-				}
-				call, ok := x.(*ast.CallExpr)
+			for node := range ast.Preorder(f) {
+				call, ok := node.(*ast.CallExpr)
 				if !ok {
-					return true
+					continue
 				}
 				sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "Bytes" {
-					return true
+				if !ok {
+					continue
 				}
+				// A package can obtain an inferred *bytes.Buffer
+				// from another package without naming or importing bytes.
 				m := p.Info.Selections[sel]
-				if m != nil && m.Kind() == types.MethodVal && len(m.Index()) == 1 && e.readerKind(m.Recv()) == byteBuffer {
-					fn, _ := m.Obj().(*types.Func)
-					c.usesByteBufferViews = fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "bytes"
+				if m == nil || m.Kind() != types.MethodVal || len(m.Index()) != 1 || e.readerKind(m.Recv()) != byteBuffer {
+					continue
 				}
-				return true
-			})
-			if c.usesByteBufferViews {
-				return
+				fn, _ := m.Obj().(*types.Func)
+				if fn != nil && fn.Name() == "Bytes" && fn.Pkg() != nil && fn.Pkg().Path() == "bytes" {
+					c.usesByteBufferViews = true
+					return
+				}
 			}
 		}
 	}
@@ -190,6 +181,58 @@ impl BytesBuffer {
             b.off += 1;
             (value, None)
         })
+    }
+}
+`
+
+// A fresh make([]byte, 0, capacity) keeps a nonnil, explicitly sized
+// backing. It is not rounded as if Buffer had grown to that capacity.
+const freshViewedBufferRuntime = `
+pub fn new_owned_empty_buffer(capacity: i64) -> BytesBuffer {
+    let n = usize::try_from(capacity).expect("Go byte-slice capacity is negative");
+    BytesBuffer(Ptr::new(BufferState { data: Slice::make(0, Some(n)), off: 0 }))
+}
+`
+
+const viewedBufferRuneRuntime = `
+impl BytesBuffer {
+    pub fn write_rune(&self, rune: i32) -> WriteResult {
+        let scalar = char::from_u32(rune as u32).unwrap_or(char::REPLACEMENT_CHARACTER);
+        let mut scratch = [0u8; 4];
+        let bytes = scalar.encode_utf8(&mut scratch).as_bytes();
+        self.0.with_mut(|b| {
+            // Go reserves utf8.UTFMax for every non-ASCII rune, then
+            // shortens to the actual width. Spare capacity is now visible.
+            let reserved = if (rune as u32) < 0x80 { 1 } else { 4 };
+            let start = b.reserve_write(reserved);
+            b.data = b.data.view(None, Some(start + bytes.len()), None);
+            let n = b.data.view(Some(start), None, None).write_prefix(bytes);
+            (n, None)
+        })
+    }
+}
+`
+
+const viewedBufferResetRuntime = `
+impl BytesBuffer {
+    pub fn reset(&self) { self.0.with_mut(|b| b.reset()); }
+}
+`
+
+const viewedBufferTransferRuntime = `
+impl BytesBuffer {
+    pub fn write_to_buffer(&self, dst: BytesBuffer) -> (i64, GError) {
+        // Capture the unread header before calling the concrete writer
+        // and release the state borrow. The destination may be the same
+        // live buffer, so writing can change its visible capacity even
+        // though source and destination are empty after the reset.
+        let view = self.bytes();
+        let n = view.len();
+        if n != 0 {
+            let _ = dst.write(view);
+        }
+        self.0.with_mut(|b| b.reset());
+        (n, None)
     }
 }
 `

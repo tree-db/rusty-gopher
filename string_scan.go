@@ -10,6 +10,7 @@ const (
 	stringFields stringScans = 1 << iota
 	stringIndex
 	stringIndexAny
+	stringUnicodeIsSpace
 )
 
 func (c *Compiler) addStringScans(features []string) []string {
@@ -21,6 +22,7 @@ func (c *Compiler) addStringScans(features []string) []string {
 		{stringFields, "strings.Fields", stringFieldsRuntime},
 		{stringIndex, "strings.Index", stringIndexRuntime},
 		{stringIndexAny, "strings.IndexAny", stringIndexAnyRuntime},
+		{stringUnicodeIsSpace, "unicode.IsSpace", unicodeIsSpaceRuntime},
 	} {
 		if c.stringScans&a.use != 0 {
 			features = append(features, strconv.Quote(a.name))
@@ -30,11 +32,19 @@ func (c *Compiler) addStringScans(features []string) []string {
 	return features
 }
 
+const goWhiteSpaceRune = `matches!(c, 0x09..=0x0d | 0x20 | 0x85 | 0xa0 | 0x1680 | 0x2000..=0x200a
+            | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000)`
+
+const unicodeIsSpaceRuntime = `
+pub fn unicode_is_space(c: i32) -> bool {
+    ` + goWhiteSpaceRune + `
+}
+`
+
 const stringFieldsRuntime = `
 pub fn strings_fields(src: Str) -> Slice<Str> {
     fn space(c: i32) -> bool {
-        matches!(c, 0x09..=0x0d | 0x20 | 0x85 | 0xa0 | 0x1680 | 0x2000..=0x200a
-            | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000)
+        ` + goWhiteSpaceRune + `
     }
     fn split<I: Iterator<Item=(usize,i32)>>(
         bytes: &[u8],

@@ -456,8 +456,10 @@ implied by the fixed-decimal adapter.
 
 - The concrete `bytes.Buffer.Bytes` adapter selects an alias-preserving
   Slice-backed runtime with the pinned heap profile. A returned view
-  directly shares the unread backing. Immediate view writes, nil versus
-  empty, cap after a partial read, reslice, slide and growth follow Go.
+  directly shares the unread backing. The typed receiver can come from an
+  imported factory without the caller importing bytes. Immediate view
+  writes, nil versus empty, cap after a partial read, reslice, slide and
+  growth follow Go.
   This is not an ABI guarantee after a Buffer modification invalidates
   the view. General shared-seed writer graphs remain refused; the
   analyzed default constructors and literal nil seed are supported.
@@ -473,3 +475,51 @@ implied by the fixed-decimal adapter.
 - [Original bitstream replay](verify-bitstream.sh) verifies both original
   file mappings, six native tests, 708 independent cases per profile,
   two failure controls, exact Bytes operand order and scoped refusals.
+
+### Owned byte buffers and Go rune whitespace
+
+- Local zero-value `bytes.Buffer` declarations retain a single addressable
+  object per binding, including grouped declarations and shared pointer
+  handles. Copying a Buffer by value is not implemented. Concrete
+  buffers admit `Len`, `WriteRune`, `Reset` and `WriteTo` into an exact
+  concrete Buffer, not an arbitrary runtime writer. Without live views,
+  direct transfer borrows the source range without a temporary. A
+  self-transfer reports the original unread byte count and leaves
+  the object empty.
+- A fresh `make([]byte, 0, n)` may supply `bytes.NewBuffer` directly or
+  through a single-use local in the immediately adjacent statement.
+  Ownership is proven on resolved Go variables before emission. This
+  creates the reserved empty backing directly. Shared/read-only seeds
+  still use the existing representation, and mixed graphs with an
+  unproved seed and a mutable buffer operation are refused. The Buffer
+  `Cap` method and arbitrary Writer dispatch through `WriteTo` are not
+  supplied.
+- In a graph using concrete live views, these same pointer operations
+  use the pinned Slice-backed storage. `WriteRune` reserves four bytes
+  for non-ASCII runes before shortening, `Reset` keeps backing capacity,
+  and exact self-transfer performs the write before reset so a later
+  fresh view sees the correct capacity. Proven exclusive terminal
+  value-local `Bytes` is still a separate representation.
+  [Mixed replay](verify-live-buffer-wordwrap-mix.sh) checks both in one
+  crate and rejects an ambiguous dual-use variable.
+- `unicode.IsSpace` uses Go's White_Space set, not the host library's
+  locale or Unicode behavior. [The buffer replay](verify-byte-buffer-flow.sh)
+  covers byte/rune copying, nil targets, handle and backing aliases and
+  all Unicode scalar codepoint candidates, including surrogate exclusions.
+- [The operand-order replay](verify-buffer-order.sh) checks nested and
+  enclosing argument evaluation for the new buffered-I/O and whitespace
+  operations. Explicitly staged traps preserve prior effects; ambiguous
+  unsequenced forms are refused.
+- Both source and tests in `github.com/mitchellh/go-wordwrap` v1.0.1 are
+  unchanged. [The package replay](verify-wordwrap.sh) runs the original
+  unit test in Go-free Rust and compares 2,129 public results per
+  profile, including malformed UTF-8 and unsigned width boundaries.
+
+### Unchanged Armon byte ring
+
+The complete pinned `github.com/armon/circbuf` package and all eight
+original tests translate using existing slice and record support.
+[Independent replay](CIRCBUF-REPLAY.md) distinguishes live short/aligned
+views from wrapped snapshots, preserves ordered overlapping copies, and
+compares 130 public observations per Rust profile. This is new coverage on
+existing compiler code, not general `bytes.Buffer` or any new I/O capability.

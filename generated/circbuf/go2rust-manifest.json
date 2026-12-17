@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "circbuf.go",
+      "rust": "src/ported/circbuf.rs",
+      "package": "github.com/armon/circbuf",
+      "role": "production",
+      "sha256": "f73c20ba8581ffce00985e1eca7e347b0a1f28ca8f043da8090dfc257429a794"
+    },
+    {
+      "go": "circbuf_test.go",
+      "rust": "src/ported/circbuf_test.rs",
+      "package": "github.com/armon/circbuf",
+      "role": "test",
+      "sha256": "a4e9603e64cef30c3603c433284bea76779940dcab52cd2d372d41f27c00f796"
+    }
+  ],
+  "not_selected": null
+}

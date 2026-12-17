@@ -33,6 +33,12 @@ func (e Emitter) zeroStreamPointer(x ast.Expr) (string, bool) {
 		if v.Op != token.AND {
 			return "", false
 		}
+		if kind == byteBuffer {
+			if local := e.localByteBuffer(v.X); local != nil {
+				e.markStreamIO(kind)
+				return "(" + e.object(local, local.Name()) + ").clone()", true
+			}
+		}
 		c, ok := ast.Unparen(v.X).(*ast.CompositeLit)
 		if !ok || len(c.Elts) != 0 {
 			e.reject(v, "standard buffer/builder requires an empty address literal")
@@ -85,16 +91,32 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	switch kind {
 	case byteBuffer:
 		pkg = "bytes"
-		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string", "Bytes": "bytes"}[sig.Name()]
-		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews) {
+		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string", "Len": "len",
+			"WriteTo": "write_to_buffer", "Reset": "reset", "WriteRune": "write_rune", "Bytes": "bytes"}[sig.Name()]
+		// An implicit value-local Bytes call still needs the exclusive
+		// terminal-return proof. A typed pointer (including &local)
+		// can use the independently proven shared view.
+		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews || e.localByteBuffer(receiver) != nil) {
 			e.reject(call, "bytes.Buffer.Bytes requires the pinned append heap profile and a supported concrete receiver")
 		}
-		if method == "write" {
+		if method == "len" {
+			e.c.usesByteBufferLen = true
+		}
+		switch method {
+		case "write", "write_rune", "reset", "write_to_buffer":
 			e.noteBufferWrite(call)
-			if len(call.Args) == 1 {
-				e.c.noteByteContentsArgument(call.Args[0])
+			switch method {
+			case "write_rune":
+				e.c.bufferMutation |= bufferRune
+			case "reset":
+				e.c.bufferMutation |= bufferReset
+			case "write_to_buffer":
+				if call.Ellipsis.IsValid() || len(call.Args) != 1 || e.readerKind(e.p.Info.TypeOf(call.Args[0])) != byteBuffer {
+					e.reject(call, "bytes.Buffer.WriteTo requires an exact concrete *bytes.Buffer destination")
+				}
+				e.c.bufferMutation |= bufferTransfer
 			}
-		} else if method == "read_byte" {
+		case "read_byte":
 			e.markStreamIO(streamByteReader)
 		}
 	case stringBuilder:
@@ -108,6 +130,12 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	}
 	if sig.Pkg() == nil || sig.Pkg().Path() != pkg || method == "" {
 		e.reject(call, "unsupported method on exact standard buffer, builder or string reader")
+	}
+	// Exact Buffer.Write consumes only the contents of its source
+	// slice. Exact Buffer.Read mutates only len(destination) bytes
+	// and retains none of its backing. Neither observes capacity.
+	if kind == byteBuffer && (method == "write" || method == "read") && len(call.Args) == 1 {
+		e.c.noteByteContentsArgument(call.Args[0])
 	}
 	e.markStreamIO(kind)
 	return e.emitStreamMethodCall(call, receiver, sig.Type().(*types.Signature), method), true
@@ -128,7 +156,30 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 		} else {
 			provided = append(provided, "bytes.Buffer (zero construction, Read, Write, String)")
 		}
-		rt = append(rt, []byte(buffer)...)
+		if c.usesByteBufferLen {
+			body := "b.data.len()"
+			if c.usesByteBufferViews {
+				body = "b.data.len() as usize"
+			} else if c.usesSeededByteBuffer {
+				body = "b.seed.as_ref().map_or(b.data.len(), |s| s.len() as usize)"
+			}
+			buffer += "\nimpl BytesBuffer {\n    pub fn len(&self) -> i64 { self.0.with(|b| (" + body + " - b.off) as i64) }\n}\n"
+			provided = append(provided, "bytes.Buffer.Len")
+		}
+		if len(c.localByteBuffers) != 0 {
+			provided = append(provided, "bytes.Buffer (addressable zero locals, no value copies)")
+		}
+		if c.usesOwnedBufferSeed {
+			if c.usesByteBufferViews {
+				buffer += freshViewedBufferRuntime
+			} else {
+				buffer += freshOwnedBufferRuntime
+			}
+			provided = append(provided, "bytes.NewBuffer (fresh owned empty capacity)")
+		}
+		extra, methods := c.emitBufferMutation()
+		provided = append(provided, methods...)
+		rt = append(rt, []byte(buffer+extra)...)
 	}
 	if c.usesStringBuilder {
 		rt = append(rt, []byte(stringBuilderRuntime)...)

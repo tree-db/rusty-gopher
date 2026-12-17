@@ -73,6 +73,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		adapter      diffOperandKind // a checked adapter in this operand's evaluated expression
 		mathCall     bool            // operand contains an admitted exact binary64 math adapter
 		format       formatOrder     // operand contains a newly admitted typed format adapter
+		newIOOrder   bool            // operand contains a newly admitted buffered or Unicode operation
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -159,6 +160,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				}
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
 				f.format = max(f.format, e.formatOrderCall(p))
+				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
 				if byteSnapshotInput(e.p, p) != nil {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
@@ -220,6 +222,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.call = old.call || f.call
 			old.bytePlanCall = old.bytePlanCall || f.bytePlanCall
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
+			old.newIOOrder = old.newIOOrder || f.newIOOrder
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
@@ -236,6 +239,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "math adapter sibling expressions mix calls with potentially trapping operands")
 			case old.adapter != "":
 				e.checkSiblingTrapOrder(group, string(old.adapter)+" adapter in enclosing operands mixes calls with potentially trapping operands")
+			case old.newIOOrder:
+				e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
 			}
 		}
 		// Enabling a shared byte view also enables operations through

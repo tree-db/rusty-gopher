@@ -14,6 +14,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/geo-r1` and `generated/geo-r1` | `golang/geo/r1`, commit [`b8a198b3`](https://github.com/golang/geo/tree/b8a198b3c3177c46fe561c0de25393107c3e0124/r1); [Apache 2.0 license](upstream/geo-r1/LICENSE). |
 | `upstream/easy-crc32` and `generated/easy-crc32` | [easy-func/string/crc32](https://github.com/bgos-open/easy-func/tree/5af33f91c843ea862fcf8d808a58813a959398b1/string/crc32), commit `5af33f91`; [MIT notice](upstream/easy-crc32/LICENSE). |
 | `upstream/go-bitstream` and `generated/bitstream` | [dgryski/go-bitstream](https://github.com/dgryski/go-bitstream/tree/3522498ce2c8ea06df73e55df58edfbfb33cfdd6), [MIT notice](upstream/go-bitstream/LICENSE). |
+| `upstream/go-wordwrap` and `generated/wordwrap` | [mitchellh/go-wordwrap v1.0.1](https://github.com/mitchellh/go-wordwrap/tree/ecf0936a077a4bd73a1cc2ac5c370f2b55618d62), [MIT notice](upstream/go-wordwrap/LICENSE.md). |
 | Go-derived Unicode printability and Go heap profile table data embedded in emitted runtime files | Go 1.26.3; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-slicewriter`, `generated/slicewriter` | Go 1.26.3 `internal/coverage/slicewriter`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-edit`, `generated/edit`, and the stable sort adapter | Go 1.26.3 `cmd/internal/edit` and `sort`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
@@ -27,6 +28,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/go-dag` and `generated/dag` | Go 1.26.3 `internal/dag`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | Pinned unstable `slices.SortFunc` adapter in emitted Rust | Go 1.26.3 `slices/sort.go` and `slices/zsortanyfunc.go`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-diff`, `generated/diff`, owned Buffer and sealed-file read semantics | Go 1.26.3 `internal/diff`, `internal/txtar`, `bytes.Buffer`, and `os.ReadFile`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
+| `upstream/go-circbuf` and `generated/circbuf` | Armon Dadgar’s circular buffer; [MIT license](upstream/go-circbuf/LICENSE). |
 
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.

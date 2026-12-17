@@ -20,6 +20,8 @@ From the compiler repository root with Go 1.26.3 Linux/amd64 v1 and Rust
 bash verify-bitstream.sh
 bash verify-leaf-io-array.sh
 bash verify-live-buffer-proof.sh
+bash verify-buffer-import-graph.sh
+bash verify-live-buffer-wordwrap-mix.sh
 ```
 
 Both Rust modes replay the six unmodified tests and match 708 records
@@ -37,3 +39,15 @@ inlined read-only constant), direct and helper-mediated capacity refusal,
 explicit copy and byte-only positive paths, and the enclosing order of
 concrete, boxed and helper-mediated writes. A literal-nil input is writable;
 an unrelated nonnil shared seed is still outside the writable graph.
+
+The import-graph replay checks inferred receivers in separate packages and
+files, with the constructor emitted both before and after callers. It
+also checks the alias, capacity, order and profile boundaries, and verifies
+that omitted tests and an unrelated method called Bytes do not install
+the runtime.
+
+The WordWrap integration replay independently checks live capacities for
+Rune writes, resets, exact concrete transfers (including self-transfer),
+zero buffer handles and freshly reserved capacities. The older terminal
+owned path can coexist separately; an unsupported dual-use variable still
+rejects.
