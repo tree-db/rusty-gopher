@@ -151,10 +151,14 @@ pub fn g_main() {
             ((g_expanded).clone()).get(usize::try_from((3i64)).expect("slice bound out of range")),
         ),
     ]);
-    let g_x: crate::go_slice::Slice<i64> = <crate::go_slice::Slice<i64>>::make(
-        usize::try_from((1i64)).expect("slice bound out of range"),
-        Some(usize::try_from((3i64)).expect("slice bound out of range")),
-    );
+    let g_x: crate::go_slice::Slice<i64> = {
+        let _g_mk_len = (1i64);
+        let _g_mk_cap = (3i64);
+        <crate::go_slice::Slice<i64>>::make(
+            usize::try_from(_g_mk_len).expect("slice length out of range"),
+            Some(usize::try_from(_g_mk_cap).expect("slice capacity out of range")),
+        )
+    };
     let g_y: crate::go_slice::Slice<i64> =
         crate::p_d77228f9958c48e6::g_Fixed((g_x).clone(), (9i64));
     crate::go_string::line(&[
@@ -249,10 +253,14 @@ pub fn g_main() {
             ((g_qs).clone()).get(usize::try_from((9i64)).expect("slice bound out of range")),
         ),
     ]);
-    let g_aliased: crate::go_slice::Slice<i64> = <crate::go_slice::Slice<i64>>::make(
-        usize::try_from((2i64)).expect("slice bound out of range"),
-        Some(usize::try_from((4i64)).expect("slice bound out of range")),
-    );
+    let g_aliased: crate::go_slice::Slice<i64> = {
+        let _g_mk_len = (2i64);
+        let _g_mk_cap = (4i64);
+        <crate::go_slice::Slice<i64>>::make(
+            usize::try_from(_g_mk_len).expect("slice length out of range"),
+            Some(usize::try_from(_g_mk_cap).expect("slice capacity out of range")),
+        )
+    };
     {
         let _g_slice_target = (g_aliased).clone();
         let _g_slice_ix = (1i64);

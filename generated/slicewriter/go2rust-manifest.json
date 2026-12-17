@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/coverage/slicewriter/slicewriter.go",
+      "rust": "src/ported/internal/coverage/slicewriter/slicewriter.rs",
+      "package": "gopher.example/slicewriter-replay/internal/coverage/slicewriter",
+      "role": "production",
+      "sha256": "cbbb7afa787408e79ede968a9501fb22ebcba49a1dbe95d8dbfc1abc8e37b324"
+    },
+    {
+      "go": "internal/coverage/slicewriter/slw_test.go",
+      "rust": "src/ported/internal/coverage/slicewriter/slw_test.rs",
+      "package": "gopher.example/slicewriter-replay/internal/coverage/slicewriter",
+      "role": "test",
+      "sha256": "9160b52453edd6c8ec00c33193928511d0ac6994a28d40191fc1f414610c2811"
+    }
+  ],
+  "not_selected": null
+}

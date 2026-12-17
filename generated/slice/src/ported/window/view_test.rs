@@ -3,10 +3,14 @@
 fn g_TestSharedHeader() {
     let mut _g_failed = false;
     (|| {
-        let g_s: crate::go_slice::Slice<i64> = <crate::go_slice::Slice<i64>>::make(
-            usize::try_from((2i64)).expect("slice bound out of range"),
-            Some(usize::try_from((4i64)).expect("slice bound out of range")),
-        );
+        let g_s: crate::go_slice::Slice<i64> = {
+            let _g_mk_len = (2i64);
+            let _g_mk_cap = (4i64);
+            <crate::go_slice::Slice<i64>>::make(
+                usize::try_from(_g_mk_len).expect("slice length out of range"),
+                Some(usize::try_from(_g_mk_cap).expect("slice capacity out of range")),
+            )
+        };
         let g_x: crate::go_slice::Slice<i64> =
             crate::p_279a806cbadb1555::g_Put((g_s).clone(), (1i64), (27i64));
         let g_w: crate::go_slice::Slice<i64> = {

@@ -354,16 +354,16 @@ func quote(s string) string {
 }
 
 type Emitter struct {
-	arraySlots map[*types.Var]bool
-	closures   map[*types.Var]*ast.FuncLit
-	slots      map[*types.Var]bool
-	c          *Compiler
-	p          *Package
-	test       bool
-	tname      string
-	loopExit   string
-	loopNext   string
-	naked      string
+	arraySlots  map[*types.Var]bool
+	closures    map[*types.Var]*ast.FuncLit
+	slots       map[*types.Var]bool
+	c           *Compiler
+	p           *Package
+	test        bool
+	testHandles map[*types.Var]bool
+	loopExit    string
+	loopNext    string
+	naked       string
 }
 
 func (e Emitter) reject(n ast.Node, detail string) { e.c.bad(n.Pos(), "unsupported", detail) }
@@ -622,6 +622,9 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	if e.testHandle(x) {
+		e.reject(x, "testing.T is only usable as a verified test handle")
+	}
 	info := e.p.Info
 	if goError(want) && !goError(info.TypeOf(x)) && !e.nilLiteral(x) {
 		e.reject(x, "conversion from concrete value to Go error is not lowered")
@@ -927,7 +930,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 				var args []string
 				for i, a := range n.Args {
-					args = append(args, e.eval(a, sig.Params().At(i).Type()))
+					p := sig.Params().At(i)
+					if standardTestT(p.Type()) {
+						if !e.testHandle(a) {
+							e.reject(a, "test helper requires the current testing.T handle")
+						}
+						continue
+					}
+					args = append(args, e.eval(a, p.Type()))
 				}
 				return name(v.Name()) + "(" + strings.Join(args, ", ") + ")"
 			}
@@ -1106,6 +1116,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 			}
 			if id, ok := sel.X.(*ast.Ident); ok {
+				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Errorf" && e.c.pkgs["fmt"] == nil {
+					return "Some(std::rc::Rc::new(crate::go_string::Str::new(&" + e.formatBytes(n) + ")))"
+				}
 				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Println" {
 					var args []string
 					for _, arg := range n.Args {
@@ -1121,7 +1134,23 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						args = append(args, argCode)
 					}
 					return "crate::go_string::line(&[" + strings.Join(args, ", ") + "])"
-				} else if e.test && id.Name == e.tname && types.TypeString(info.TypeOf(id), nil) == "*testing.T" && (sel.Sel.Name == "Fatal" || sel.Sel.Name == "Error" || sel.Sel.Name == "Errorf") {
+				} else if e.testHandle(sel.X) {
+					m := info.Selections[sel]
+					if m == nil || m.Kind() != types.MethodVal || m.Obj().Pkg() == nil || m.Obj().Pkg().Path() != "testing" {
+						e.reject(sel, "not a standard testing.T method")
+					}
+					switch sel.Sel.Name {
+					case "Helper":
+						if len(n.Args) != 0 {
+							e.reject(n, "Helper requires no arguments")
+						}
+						return "()"
+					case "Fatalf":
+						return e.testFormatted(n, true)
+					case "Fatal", "Error", "Errorf":
+					default:
+						e.reject(sel, "unsupported operation on forwarded testing.T")
+					}
 					if sel.Sel.Name == "Errorf" {
 						if len(n.Args) != 2 || !goStr(info.TypeOf(n.Args[1])) || e.nominalScalar(info.TypeOf(n.Args[1])) != nil {
 							return e.testErrorf(n)
@@ -1169,11 +1198,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return value
 					}
 					if len(n.Args) >= 2 && len(n.Args) <= 3 && e.sliceType(info.TypeOf(n), n) != nil {
-						capExpr := "None"
+						target := "<" + e.valueType(info.TypeOf(n), n) + ">"
 						if len(n.Args) == 3 {
-							capExpr = e.bound(n.Args[2])
+							return "{ let _g_mk_len = " + e.eval(n.Args[1], nil) + "; let _g_mk_cap = " + e.eval(n.Args[2], nil) + "; " + target + "::make(usize::try_from(_g_mk_len).expect(\"slice length out of range\"), Some(usize::try_from(_g_mk_cap).expect(\"slice capacity out of range\"))) }"
 						}
-						return "<" + e.valueType(info.TypeOf(n), n) + ">::make(" + e.index(n.Args[1]) + ", " + capExpr + ")"
+						return target + "::make(" + e.index(n.Args[1]) + ", None)"
 					}
 				case "new":
 					if el := e.ptrElem(info.TypeOf(n)); el != nil && len(n.Args) == 1 {
@@ -1254,6 +1283,9 @@ func joinArgs(s []string) string {
 	return ", " + strings.Join(s, ", ")
 }
 func (e Emitter) lhs(a ast.Expr) string {
+	if e.testHandle(a) {
+		e.reject(a, "cannot assign the current testing.T handle")
+	}
 	if e.arraySlotVar(a) != nil {
 		e.reject(a, "cannot rebind a sliced array slot")
 	}
@@ -1764,8 +1796,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	sig := e.p.Info.Defs[f.Name].Type().(*types.Signature)
 	e.slots = e.findSlots(f, sig)
 	e.arraySlots = e.findArraySlots(f, sig)
-	e.closures = e.findClosures(f)
 	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")
+	if isTest {
+		if !testingParam(e.p, f, "T") {
+			e.reject(f, "only standard TestX(*testing.T) supported")
+		}
+		e.testHandles = map[*types.Var]bool{sig.Params().At(0): true}
+	}
+	e.closures = e.findClosures(f)
 	var args []string
 	receiverType := ""
 	emittedName := name(f.Name.Name)
@@ -1794,12 +1832,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	result := ""
 	var resultDecls strings.Builder
 	var rt types.Type
-	if isTest {
-		if sig.Params().Len() != 1 || types.TypeString(sig.Params().At(0).Type(), nil) != "*testing.T" || sig.Results().Len() != 0 {
-			e.reject(f, "only standard TestX(*testing.T) supported")
-		}
-		e.tname = sig.Params().At(0).Name()
-	} else {
+	if !isTest {
 		if sig.Variadic() {
 			e.variadicSlice(sig, f)
 		}
@@ -1845,7 +1878,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		prefix = "#[test]\nfn "
 	}
 	e.checkMapOrder(f.Body)
-	code := resultDecls.String() + e.seq(f.Body.List, rt)
+	code := resultDecls.String() + e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if isTest {
 		state, failed := "let mut _g_failed = false;", "_g_failed"
 		if len(e.closures) > 0 {
@@ -1861,7 +1894,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings", "io":
 		return true
 	}
 	return false

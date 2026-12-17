@@ -1,0 +1,19 @@
+{
+  "schema": "go2rust-test-files/v1",
+  "package": "gopher.example/slicewriter-replay/internal/coverage/slicewriter",
+  "files": [
+    {
+      "go": "internal/coverage/slicewriter/slw_test.go",
+      "sha256": "9160b52453edd6c8ec00c33193928511d0ac6994a28d40191fc1f414610c2811",
+      "selected": true,
+      "reason": "explicitly selected",
+      "roots": [
+        {
+          "name": "TestSliceWriter",
+          "kind": "unit",
+          "line": 12
+        }
+      ]
+    }
+  ]
+}

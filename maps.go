@@ -92,7 +92,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 								f.lookup = true
 							}
 						}
-					} else if !e.pureReadCall(p) {
+					} else if (b == nil || b.Name() != "make") && !e.pureReadCall(p) {
 						f.call = true
 					}
 				}
