@@ -48,6 +48,33 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		kind, stringer := e.formatExtension(d, typ, diagnostics)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+		if goBytes(typ) && (d.verb == 'q' || diagnostics && (d.verb == 'v' || d.verb == 's' || d.verb == 'x')) {
+			e.c.noteByteContentsArgument(x)
+		}
+		if diagnostics && d.verb == 'b' {
+			t, builtin := types.Unalias(typ).(*types.Basic)
+			if !builtin || t.Info()&types.IsUnsigned == 0 {
+				e.reject(x, "test %b requires an exact builtin unsigned integer")
+			}
+			form := "{:b}"
+			if d.binaryWidth > 0 {
+				if d.binaryZero {
+					form = fmt.Sprintf("{:0%db}", d.binaryWidth)
+				} else {
+					form = fmt.Sprintf("{:%db}", d.binaryWidth)
+				}
+			}
+			fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, %s, %s).unwrap(); } ", quote(form), y)
+			continue
+		}
+		if diagnostics && d.verb == 'x' {
+			if !goBytes(typ) {
+				e.reject(x, "test %x requires an exact byte slice")
+			}
+			e.c.usesByteStringDiagnostics = true
+			fmt.Fprintf(&b, "%s.with_values(|bytes| { let hex = b\"0123456789abcdef\"; for &v in bytes { _g_error_line.push(hex[(v >> 4) as usize]); _g_error_line.push(hex[(v & 15) as usize]); } }); ", y)
+			continue
+		}
 		if d.verb == 'f' {
 			if kind != fixedBinary64Format {
 				e.reject(x, "format %f requires builtin binary64")

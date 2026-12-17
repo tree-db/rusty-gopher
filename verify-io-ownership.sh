@@ -91,7 +91,11 @@ GO
  native >"$w/go-valid" 2>&1
  if translate "$caseid" >"$w/reject" 2>&1;then exit 1;fi
  grep -Fq '"code":"unsupported"' "$w/reject"
- grep -Fq 'I/O interface fields require constructor initialization' "$w/reject" || { cat "$w/reject";exit 1; }
+ case "$caseid" in
+   self|reader) phrase='mutable I/O interface fields require leaf-owned receivers' ;;
+   *) phrase='I/O interface fields require constructor initialization' ;;
+ esac
+ grep -Fq "$phrase" "$w/reject" || { cat "$w/reject";exit 1; }
  test ! -e "$w/$caseid"
 }
 check_change self 'w:=&Writer{};w.Next=w'

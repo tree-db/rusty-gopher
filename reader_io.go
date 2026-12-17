@@ -262,7 +262,9 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		adapter = "new_bytes_reader"
 	case "bytes.NewBuffer":
 		e.markStreamIO(byteBuffer)
-		e.c.usesSeededByteBuffer = true
+		if !e.c.usesByteBufferViews || !e.nilLiteral(n.Args[0]) {
+			e.c.usesSeededByteBuffer = true
+		}
 		adapter = "new_bytes_buffer"
 	case "encoding/binary.ReadUvarint":
 		e.markStreamIO(streamByteReader)

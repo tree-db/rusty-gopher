@@ -76,7 +76,9 @@ func (c *Compiler) byteReaderAdapters(rt []byte, provided []string) ([]byte, []s
 			variants = "    Buffer(BytesBuffer),\n"
 			arms = "            Self::Buffer(b) => b.read_byte(),\n"
 			buffer := byteReadFromBuffer
-			if c.usesSeededByteBuffer {
+			if c.usesByteBufferViews {
+				buffer = byteReadFromViewedBuffer
+			} else if c.usesSeededByteBuffer {
 				buffer = strings.Replace(buffer, "            if b.off == b.data.len() {", seededByteReads+"            if b.off == b.data.len() {", 1)
 			}
 			rt = append(rt, []byte(buffer)...)

@@ -85,9 +85,15 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	switch kind {
 	case byteBuffer:
 		pkg = "bytes"
-		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string"}[sig.Name()]
+		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string", "Bytes": "bytes"}[sig.Name()]
+		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews) {
+			e.reject(call, "bytes.Buffer.Bytes requires the pinned append heap profile and a supported concrete receiver")
+		}
 		if method == "write" {
 			e.noteBufferWrite(call)
+			if len(call.Args) == 1 {
+				e.c.noteByteContentsArgument(call.Args[0])
+			}
 		} else if method == "read_byte" {
 			e.markStreamIO(streamByteReader)
 		}
@@ -110,7 +116,13 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []string) {
 	if c.usesByteBuffer {
 		buffer := byteBufferRuntime
-		if c.usesSeededByteBuffer {
+		if c.usesByteBufferViews {
+			if c.heapClasses == "" {
+				fail("stdlib-profile", "bytes.Buffer.Bytes requires the pinned append heap profile")
+			}
+			buffer = bufferWithAliasedBytesRuntime
+			provided = append(provided, "bytes.Buffer.Bytes (aliased byte view, pinned growth)")
+		} else if c.usesSeededByteBuffer {
 			buffer = seededBufferRuntime(buffer)
 			provided = append(provided, "bytes.NewBuffer (shared initial backing, read-only graph)")
 		} else {

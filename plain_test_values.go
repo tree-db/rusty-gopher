@@ -82,7 +82,7 @@ func (e Emitter) explicitNilError(x ast.Expr) bool {
 func (e Emitter) extendedPlainTestArgs(n *ast.CallExpr) bool {
 	for _, arg := range n.Args {
 		t := e.p.Info.TypeOf(arg)
-		if e.nilLiteral(arg) || goError(t) {
+		if e.nilLiteral(arg) || goError(t) || goBytes(t) {
 			return true
 		}
 		if _, ok := t.Underlying().(*types.Struct); ok {
@@ -123,7 +123,8 @@ func (e Emitter) testPrintln(n *ast.CallExpr, fatal bool) string {
 		}
 		t := e.p.Info.TypeOf(x)
 		scalar, record, isError := testPrintScalar(t), testPrintRecord(t), goError(t)
-		if scalar == nil && record == nil && !isError {
+		byteList := goBytes(t)
+		if scalar == nil && record == nil && !isError && !byteList {
 			e.reject(x, "test diagnostics require supported errors, nil, exact builtin scalars, or method-free flat records")
 		}
 		arg := fmt.Sprintf("_g_test_arg_%d", i)
@@ -135,6 +136,10 @@ func (e Emitter) testPrintln(n *ast.CallExpr, fatal bool) string {
 			fmt.Fprintf(&out, "match &%s { Some(err) => _g_test_line.extend_from_slice(%s), None => _g_test_line.extend_from_slice(b\"<nil>\") }; ", arg, e.errorByteView("err"))
 		case scalar != nil:
 			appendTestScalar(&out, scalar, arg)
+		case byteList:
+			e.c.noteByteContentsArgument(x)
+			e.c.usesByteStringDiagnostics = true
+			fmt.Fprintf(&out, "{ use std::io::Write as _; _g_test_line.push(b'['); %s.with_values(|items| { for (i, item) in items.iter().enumerate() { if i != 0 { _g_test_line.push(b' '); } write!(&mut _g_test_line, \"{}\", item).unwrap(); } }); _g_test_line.push(b']'); } ", arg)
 		default:
 			out.WriteString("_g_test_line.push(b'{'); ")
 			for j := 0; j < record.NumFields(); j++ {

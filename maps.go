@@ -238,6 +238,22 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, string(old.adapter)+" adapter in enclosing operands mixes calls with potentially trapping operands")
 			}
 		}
+		// Enabling a shared byte view also enables operations through
+		// ordinary compiled helpers and boxed Readers/Writers that are
+		// not direct Bytes calls. Use the typed operand guard for this
+		// entire mode; names and the static interface do not prove the
+		// absence of a buffer at runtime.
+		if e.c.usesByteBufferViews && len(group) > 1 {
+			if call, ok := n.(*ast.CallExpr); ok {
+				if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && e.testHandle(sel.X) {
+					// A verified harness handle is not a Go object in
+					// the generated function. Its diagnostic arguments
+					// still run eagerly, but there is no receiver load.
+					group = call.Args
+				}
+			}
+			e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
+		}
 	}
 	// A fixed array field's address uses the owner expression. The
 	// actual nil/bounds checks and storage access are staged after the

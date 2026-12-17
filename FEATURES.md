@@ -433,3 +433,43 @@ implied by the fixed-decimal adapter.
   both unchanged files and [replays](verify-easy-crc32.sh) its original
   test and all six synchronous subtests. An independent raw-byte
   string corpus compares 1,039 checksums per profile.
+
+### Stateful I/O fields and fixed-array bit updates
+
+- A simple assignment may replace a direct `io.Reader` or `io.Writer`
+  field of a supported named struct pointer. Each locally boxed receiver
+  in that whole translated graph must be structurally leaf-owned: no
+  owner pointer, interface, or mutable owner graph can be retained by
+  it. Existing interface aliases still reference their original
+  receivers. Possible backreferences and aggregate/parallel stores
+  remain refused.
+- An addressable integer array field can be shifted or bitwise-updated
+  at a constant in-bounds slot. Counts are unsigned or known
+  nonnegative constants. The RHS cannot call a callback or introduce
+  an independent trap, and the update touches the backing that
+  existing slices already share. [Replay](verify-leaf-io-array.sh)
+  covers 133 output records per Rust profile, including narrow signed
+  and unsigned shifts, typed nil, count+EOF and independent rejection
+  of a cycle and an effectful operand.
+
+### Aliased bytes.Buffer views and the bit-stream package
+
+- The concrete `bytes.Buffer.Bytes` adapter selects an alias-preserving
+  Slice-backed runtime with the pinned heap profile. A returned view
+  directly shares the unread backing. Immediate view writes, nil versus
+  empty, cap after a partial read, reslice, slide and growth follow Go.
+  This is not an ABI guarantee after a Buffer modification invalidates
+  the view. General shared-seed writer graphs remain refused; the
+  analyzed default constructors and literal nil seed are supported.
+  In this graph a dynamic string-to-byte conversion must stop at a
+  proved contents-only consumer, not escape as capacity-bearing storage.
+  Use an explicit make and copy when the capacity is part of the contract.
+  The same typed operand-order guard applies to live-Buffer graphs through
+  ordinary helpers and boxed I/O as well as concrete method calls.
+- Test diagnostics admit exact byte list/text/hex and bounded constant
+  unsigned binary widths. Global literal `fmt.Errorf` values retain
+  identity; dynamic formatting and wrapping in global initializers
+  remain outside this subset.
+- [Original bitstream replay](verify-bitstream.sh) verifies both original
+  file mappings, six native tests, 708 independent cases per profile,
+  two failure controls, exact Bytes operand order and scoped refusals.

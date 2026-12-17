@@ -1,0 +1,91 @@
+package main
+
+import (
+	"fmt"
+	"io"
+)
+
+type Leaf struct {
+	Reads int
+	Sum   int
+	Value byte
+}
+
+func (p *Leaf) Read(b []byte) (int, error) {
+	if p == nil {
+		return 0, io.EOF
+	}
+	p.Reads += 1
+	b[0] = p.Value
+	return 1, io.EOF
+}
+
+func (p *Leaf) Write(b []byte) (int, error) {
+	if p == nil {
+		return 0, io.ErrUnexpectedEOF
+	}
+	p.Sum += int(b[0])
+	return 1, nil
+}
+
+type Gate struct {
+	In  io.Reader
+	Out io.Writer
+}
+
+func configure(r io.Reader, w io.Writer) *Gate {
+	p := new(Gate)
+	p.In = r
+	p.Out = w
+	return p
+}
+
+func replace(p *Gate, r io.Reader, w io.Writer) { p.In = r; p.Out = w }
+
+type Word struct {
+	Value [1]uint8
+	Count uint8
+}
+
+func adjust(p *Word) {
+	p.Value[0] <<= p.Count
+	p.Value[0] |= 1 << (p.Count - 1)
+	p.Value[0] ^= 0x81
+	p.Value[0] &^= 0x04
+	p.Value[0] >>= uint8(1)
+}
+
+type Signed struct{ Value [1]int8 }
+
+func signed(p *Signed, c uint8) { p.Value[0] >>= c }
+
+func main() {
+	left := &Leaf{Value: 'x'}
+	right := &Leaf{Value: 'y'}
+	p := configure(left, left)
+	alias := p.Out
+	dst := make([]byte, 1)
+	n, e := p.In.Read(dst)
+	fmt.Println("first", n, e == io.EOF, dst[0], left.Reads)
+	replace(p, right, right)
+	n, e = p.In.Read(dst)
+	fmt.Println("second", n, e == io.EOF, dst[0], left.Reads, right.Reads)
+	n, e = alias.Write([]byte{17})
+	fmt.Println("old", n, e == nil, left.Sum, right.Sum)
+	n, e = p.Out.Write([]byte{29})
+	fmt.Println("new", n, e == nil, left.Sum, right.Sum)
+	var typedNil *Leaf
+	replace(p, nil, typedNil)
+	n, e = p.Out.Write([]byte{31})
+	fmt.Println("nil", p.In == nil, p.Out == nil, n, e == io.ErrUnexpectedEOF)
+	for i := 0; i < 64; i++ {
+		word := &Word{Value: [1]uint8{uint8(i * 19)}, Count: uint8(i % 19)}
+		view := word.Value[:]
+		adjust(word)
+		fmt.Println("word", i, view[0], word.Value[0], len(view), cap(view))
+		s := &Signed{Value: [1]int8{int8(i * 27)}}
+		saved := s.Value[:]
+		signed(s, uint8(i%21))
+		fmt.Println("signed", i, saved[0], s.Value[0])
+	}
+}

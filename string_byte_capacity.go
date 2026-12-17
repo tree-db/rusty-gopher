@@ -14,6 +14,8 @@ import (
 func (c *Compiler) checkDynamicByteCapacity() {
 	var feature string
 	switch {
+	case c.usesByteBufferViews:
+		feature = "bytes.Buffer.Bytes"
 	case c.byteEdits&byteTrimSuffix != 0:
 		feature = "bytes.TrimSuffix"
 	case c.byteEdits != 0:

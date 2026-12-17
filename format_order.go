@@ -33,6 +33,8 @@ func fixedBinary64Verb(f string, at int) (end, precision int, issue string) {
 type formatDirective struct {
 	end, precision int
 	verb           byte
+	binaryWidth    int
+	binaryZero     bool
 }
 
 // readFormatDirective is shared by the order preflight and formatBytes.
@@ -48,10 +50,23 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	if diagnostics && f[end] == '+' && end+1 < len(f) && f[end+1] == 'v' {
 		end++
 	}
+	if diagnostics {
+		j, width := end, 0
+		for j < len(f) && f[j] >= '0' && f[j] <= '9' && width <= 4096 {
+			width = width*10 + int(f[j]-'0')
+			j++
+		}
+		if j < len(f) && f[j] == 'b' && width <= 4096 {
+			return formatDirective{end: j, verb: 'b', binaryWidth: width, binaryZero: f[end] == '0'}, ""
+		}
+		if f[end] == 'x' {
+			return formatDirective{end: end, verb: 'x'}, ""
+		}
+	}
 	if !strings.ContainsRune("%cdsqvtf", rune(f[end])) {
 		return formatDirective{}, "unsupported format verb (supported: %c, %d, %s, %q, %v in scoped uses, %t, %f/%.Nf and %%)"
 	}
-	return formatDirective{end, precision, f[end]}, ""
+	return formatDirective{end: end, precision: precision, verb: f[end]}, ""
 }
 
 type formatOrder uint8
