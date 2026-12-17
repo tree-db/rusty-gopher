@@ -79,7 +79,7 @@ printf 'package core\nfunc VisibleOnlyForTests() int {return private()}\n' >"$g/
 sed -i 's/if !oracle.Check/if core.VisibleOnlyForTests() != 1 || !oracle.Check/' "$g/core/public_test.go"
 (cd "$g";go test -buildvcs=false -count=1 ./core)
 if "$w/rusty" translate --source "$g" --package ./core --out "$w/mixed" >"$w/mixed.log" 2>&1;then exit 1;fi
-grep -q 'external tests require' "$w/mixed.log"
+grep -Fq 'unsupported rebuilt Go test dependency: example.org/external/oracle [example.org/external/core.test]' "$w/mixed.log"
 test ! -e "$w/mixed"
 rm "$g/core/export_test.go"
 sed 's/if !oracle.Check/if core.private() != 1 || !oracle.Check/' "$w/clean.go" >"$g/core/public_test.go"
