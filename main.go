@@ -258,7 +258,16 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	if selector != "" && includeTests {
 		args = append(args, "-test")
 	}
-	args = append(args, pattern, "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "sort", "strings")
+	args = append(args, pattern)
+	if selector == "" {
+		// Whole-module mode still loads its own test files but does
+		// not ask go list for the test dependency graph. Preserve its
+		// existing fallback exports. With an explicit selection, the
+		// production graph (or -test graph) already contains all
+		// required exports. Adding stdlib roots to -test would build
+		// those packages' own unrelated tests.
+		args = append(args, "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "sort", "strings")
+	}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	if c.workspaceOff {
