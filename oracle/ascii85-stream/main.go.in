@@ -1,0 +1,189 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+
+	"example.org/ascii85-replay/encoding/ascii85"
+)
+
+const initial = uint64(14695981039346656037)
+
+func mix(h uint64, n int) uint64 { return (h ^ uint64(n)) * 1099511628211 }
+func hash(data []byte) uint64 {
+	h := initial
+	for _, b := range data {
+		h = mix(h, int(b))
+	}
+	return h
+}
+func data(n, pat int) []byte {
+	p := make([]byte, n)
+	s := uint64(0x4551)
+	for i := range p {
+		s ^= s << 13
+		s ^= s >> 7
+		s ^= s << 17
+		if pat == 1 {
+			p[i] = byte(s >> 29)
+		}
+	}
+	return p
+}
+
+var marker = errors.New("EOF")
+
+func kind(err error) int {
+	switch err {
+	case nil:
+		return 0
+	case io.EOF:
+		return 1
+	case marker:
+		return 2
+	}
+	panic("unexpected error identity")
+}
+
+type sink struct {
+	buf         []byte
+	h           uint64
+	calls, fail int
+}
+
+func (s *sink) Write(p []byte) (int, error) {
+	s.calls++
+	s.h = mix(s.h, len(p))
+	if s.calls == s.fail {
+		n := len(p) / 2
+		s.buf = append(s.buf, p[:n]...)
+		s.h = mix(s.h, n)
+		return n, marker
+	}
+	s.buf = append(s.buf, p...)
+	s.h = mix(s.h, len(p))
+	return len(p), nil
+}
+
+type source struct {
+	data               []byte
+	h                  uint64
+	mode, chunk, calls int
+}
+
+func (s *source) Read(p []byte) (int, error) {
+	s.calls++
+	s.h = mix(s.h, len(p))
+	if s.calls == 1 {
+		s.h = mix(s.h, 0)
+		return 0, nil
+	}
+	n := copy(p, s.data[:min(s.chunk, len(s.data))])
+	s.data = s.data[n:]
+	s.h = mix(s.h, n)
+	if len(s.data) == 0 && (s.mode != 0 || n == 0) {
+		if s.mode == 2 {
+			return n, marker
+		}
+		return n, io.EOF
+	}
+	return n, nil
+}
+func run(n, pat, split, mode int) {
+	raw := data(n, pat)
+	dst := make([]byte, ascii85.MaxEncodedLen(n))
+	ne := ascii85.Encode(dst, raw)
+	s := &sink{h: initial}
+	enc := ascii85.NewEncoder(s)
+	eh := initial
+	for i := 0; i < n; i += split {
+		k := min(split, n-i)
+		nw, e := enc.Write(raw[i : i+k])
+		if nw != k || e != nil {
+			panic("encode short write")
+		}
+		eh = mix(eh, nw)
+	}
+	if enc.Close() != nil || !bytes.Equal(dst[:ne], s.buf) {
+		panic("stream vs direct Encode")
+	}
+	// Include ordinary line folding without changing the encoded symbols.
+	var folded []byte
+	for i, b := range s.buf {
+		if i%53 == 0 {
+			folded = append(folded, '\r', '\n', ' ')
+		}
+		folded = append(folded, b)
+	}
+	src := &source{data: folded, h: initial, mode: mode, chunk: split}
+	dec := ascii85.NewDecoder(src)
+	got, err := dec.Read(nil)
+	if got != 0 || err != nil || src.calls != 0 {
+		panic("zero read consumed input")
+	}
+	readBuf := make([]byte, (split+2)%997+1)
+	var output []byte
+	rh := initial
+	for count := 0; count < 2*len(folded)+50; count++ {
+		k, e := dec.Read(readBuf)
+		rh = mix(mix(rh, k), kind(e))
+		output = append(output, readBuf[:k]...)
+		if e != nil {
+			want := 1
+			if mode == 2 {
+				want = 2
+			}
+			if kind(e) != want || !bytes.Equal(output, raw) {
+				panic("stream round trip or terminal kind")
+			}
+			k2, e2 := dec.Read(nil)
+			if k2 != 0 || e2 != nil {
+				panic("postterminal zero read")
+			}
+			k2, e2 = dec.Read(readBuf)
+			if k2 != 0 || e2 != e {
+				panic("non-sticky terminal")
+			}
+			fmt.Printf("ok %d %d %d %d %x %d %x %x %d %x %x %x\n", n, pat, split, mode, eh, s.calls, s.h, hash(s.buf), src.calls, src.h, rh, hash(output))
+			return
+		}
+	}
+	panic("no terminal error")
+}
+
+var splits = []int{1, 3, 4, 5, 31, 127, 815, 816, 817, 1023, 1024, 4096}
+
+func main() {
+	for _, n := range []int{0, 1, 2, 3, 4, 5, 31, 127, 815, 816, 817, 1023, 1024, 1025, 2051, 65539} {
+		for pat := 0; pat < 2; pat++ {
+			for _, split := range splits {
+				for mode := 0; mode < 3; mode++ {
+					run(n, pat, split, mode)
+				}
+			}
+		}
+	}
+	for _, split := range splits {
+		for fail := 1; fail <= 3; fail++ {
+			raw := data(6007, 1)
+			s := &sink{h: initial, fail: fail}
+			enc := ascii85.NewEncoder(s)
+			wh := initial
+			for i := 0; i < len(raw); i += split {
+				n, e := enc.Write(raw[i:min(i+split, len(raw))])
+				wh = mix(mix(wh, n), kind(e))
+				if e != nil {
+					break
+				}
+			}
+			close := kind(enc.Close())
+			again, e := enc.Write([]byte("abc"))
+			if close != 2 || again != 0 || e != marker {
+				panic("partial write error must be sticky")
+			}
+			fmt.Printf("fault %d %d %d %x %x %x %d %d %d\n", split, fail, s.calls, s.h, wh, hash(s.buf), close, again, kind(e))
+		}
+	}
+}

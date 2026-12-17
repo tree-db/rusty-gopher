@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -56,12 +57,72 @@ func (e Emitter) privateRecordTable(t types.Type, s *ast.ValueSpec) bool {
 	return !ok || len(l.Elts) != 0
 }
 
+// A package record can be read as a value (including as one table row)
+// only if it has no mutable referents and its initializer has no effects.
+func (e Emitter) flatGlobalRecord(v *types.Var) bool {
+	t, ok := v.Type().(*types.Named)
+	if !ok || v.Pkg() != e.p.Type || ast.IsExported(v.Name()) || v.Parent() != e.p.Type.Scope() {
+		return false
+	}
+	_, ok = t.Underlying().(*types.Struct)
+	return ok && e.c.checkPlainRecord(t, false)
+}
+
+func (e Emitter) flatGlobalRecordLiteral(v *types.Var, s *ast.ValueSpec) (*ast.CompositeLit, bool) {
+	if !e.flatGlobalRecord(v) || len(s.Names) != 1 || len(s.Values) != 1 {
+		return nil, false
+	}
+	l, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit)
+	if !ok || !types.Identical(e.p.Info.TypeOf(l), v.Type()) || !e.literalRecordRow(l) {
+		return nil, false
+	}
+	return l, true
+}
+
+func (e Emitter) staticRecordRowReference(x ast.Expr, row types.Type) bool {
+	id, ok := ast.Unparen(x).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v := e.globalVar(id)
+	if v == nil || !types.Identical(v.Type(), row) || !e.flatGlobalRecord(v) {
+		return false
+	}
+	// Resolve by typed identity, never by spelling or file order. A pure
+	// record literal cannot depend on this table (or another initializer).
+	for _, f := range e.p.Files {
+		for _, d := range f.Decls {
+			g, ok := d.(*ast.GenDecl)
+			if !ok || g.Tok != token.VAR {
+				continue
+			}
+			for _, raw := range g.Specs {
+				s := raw.(*ast.ValueSpec)
+				if len(s.Names) == 1 && e.p.Info.Defs[s.Names[0]] == v {
+					_, ok := e.flatGlobalRecordLiteral(v, s)
+					return ok
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool) {
 	if len(s.Names) != 1 || len(s.Values) > 1 || s.Names[0].Name == "_" {
 		e.reject(s, "only one read-only global binding per declaration")
 	}
 	id := s.Names[0]
-	t := e.p.Info.Defs[id].Type()
+	v := e.p.Info.Defs[id].(*types.Var)
+	t := v.Type()
+	if e.flatGlobalRecord(v) {
+		lit, ok := e.flatGlobalRecordLiteral(v, s)
+		if !ok {
+			e.reject(s, "global record requires a flat literal with constant fields")
+		}
+		n := name(id.Name)
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(lit, t)), n, true
+	}
 	if m, ok := t.(*types.Map); ok {
 		if goFloat64(m.Key()) {
 			e.reject(s, "binary64 map keys are not lowered")
@@ -98,9 +159,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 		if !ok {
 			e.reject(s, "record table requires a constant record-slice literal")
 		}
+		row := t.(*types.Slice).Elem()
 		for _, a := range lit.Elts {
-			if !e.literalRecordRow(a) {
-				e.reject(a, "record table rows must be unindexed records with constant fields")
+			if !e.literalRecordRow(a) && !e.staticRecordRowReference(a, row) {
+				e.reject(a, "record table rows must be unindexed records with constant fields or an exact private constant-record binding")
 			}
 		}
 		n := name(id.Name)

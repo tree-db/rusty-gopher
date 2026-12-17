@@ -19,6 +19,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	if tv.Value == nil || tv.Value.Kind() != constant.String {
 		e.reject(n.Args[0], "formatted calls require a constant format")
 	}
+	e.checkSiblingTrapOrder(n.Args[1:], "formatted arguments mix calls with potentially trapping operands")
 	f := []byte(constant.StringVal(tv.Value))
 	var b, pre strings.Builder
 	b.WriteString("let mut _g_error_line = Vec::<u8>::new(); ")
@@ -63,7 +64,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			continue
 		}
 		if f[i] == 'v' && goError(typ) {
-			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(e.bytes()), None=>_g_error_line.extend_from_slice(b\"<nil>\") }; ", y)
+			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(%s), None=>_g_error_line.extend_from_slice(b\"<nil>\") }; ", y, e.errorByteView("e"))
 			continue
 		}
 		// Keep production formatting byte-exact. Test failures may report
@@ -137,19 +138,18 @@ func (e Emitter) testFormatted(n *ast.CallExpr, fatal bool) string {
 }
 
 func (e Emitter) testPlainError(n *ast.CallExpr) string {
-	if len(n.Args) != 1 || n.Ellipsis.IsValid() {
-		e.reject(n, "testing.Error supports one plain Go string")
+	if len(n.Args) == 1 && !n.Ellipsis.IsValid() {
+		x := n.Args[0]
+		if b, ok := types.Unalias(e.p.Info.TypeOf(x)).(*types.Basic); ok && goStr(b) {
+			return e.testFailure("("+e.eval(x, types.Typ[types.String])+").bytes().to_vec()", false, "")
+		}
 	}
-	x := n.Args[0]
-	if b, ok := types.Unalias(e.p.Info.TypeOf(x)).(*types.Basic); !ok || !goStr(b) {
-		e.reject(x, "testing.Error supports one plain Go string")
-	}
-	return e.testFailure("("+e.eval(x, types.Typ[types.String])+").bytes().to_vec()", false, "")
+	return e.testPrintln(n, false)
 }
 
 func (e Emitter) testFatalError(x ast.Expr) string {
 	v := e.eval(x, e.p.Info.TypeOf(x))
-	return e.testFailure("match "+v+" { Some(err) => err.bytes().to_vec(), None => b\"<nil>\".to_vec() }", true, "Go test Fatal")
+	return e.testFailure("match "+v+" { Some(err) => "+e.errorByteView("err")+".to_vec(), None => b\"<nil>\".to_vec() }", true, "Go test Fatal")
 }
 
 func (e Emitter) testErrorf(n *ast.CallExpr) string { return e.testFormatted(n, false) }

@@ -7,6 +7,18 @@ import (
 	"go/types"
 )
 
+// byteSnapshotInput recognizes the exact safe Go []byte-to-string
+// conversion used by emission. The conversion reads the slice contents,
+// even when its argument only produced a header (e.g. an array field view).
+func byteSnapshotInput(p *Package, call *ast.CallExpr) ast.Expr {
+	info := p.Info
+	if len(call.Args) == 1 && !call.Ellipsis.IsValid() && info.Types[call.Fun].IsType() &&
+		goStr(info.TypeOf(call)) && goBytes(info.TypeOf(call.Args[0])) {
+		return call.Args[0]
+	}
+	return nil
+}
+
 // Recognize precisely unsafe.String(&b[0], len(b)) where both b uses
 // refer to the same local []byte binding. Go requires the bytes not to
 // change while the result exists. Within that contract an owned copy

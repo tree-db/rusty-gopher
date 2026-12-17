@@ -42,14 +42,29 @@ func (e Emitter) mapLit(n *ast.CompositeLit, m *types.Map) string {
 	return "<" + e.valueType(m, n) + ">::literal(vec![" + strings.Join(ps, ", ") + "])"
 }
 func (e Emitter) checkMapOrder(root ast.Node) {
-	type flags struct{ lookup, call bool }
+	type flags struct {
+		lookup, call bool
+		snapshot     bool // any backing snapshot during the operand
+		freeSnapshot bool // not required before an ordinary call inside this operand
+	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
 		}
 		var f flags
-		ast.Inspect(x, func(n ast.Node) bool {
+		var callDepth int
+		var visit func(ast.Node) bool
+		visitPlace := func(owner ast.Expr) {
+			if id, ok := ast.Unparen(owner).(*ast.Ident); ok {
+				// Naming the owner of a field is not a load of the
+				// whole record. Keep the existing pointer-slot guard.
+				f.lookup = f.lookup || e.slotVar(id) != nil
+				return
+			}
+			ast.Inspect(owner, visit)
+		}
+		visit = func(n ast.Node) bool {
 			switch p := n.(type) {
 			case *ast.FuncLit:
 				return false
@@ -65,16 +80,39 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				if e.slotVar(p) != nil {
 					f.lookup = true
 				}
+				if v, ok := e.p.Info.ObjectOf(p).(*types.Var); ok && hasArrayFields(v.Type()) {
+					// A whole record is copied by value, including
+					// data another operand can change through a view.
+					f.lookup = true
+				}
 			case *ast.SelectorExpr:
 				sel := e.p.Info.Selections[p]
-				if sel != nil && sel.Kind() == types.FieldVal && sel.Indirect() {
-					f.lookup = true
+				if sel != nil && sel.Kind() == types.FieldVal {
+					if sel.Indirect() || e.arrayFieldSelector(p) != nil {
+						f.lookup = true
+					}
+					visitPlace(p.X)
+					return false
 				}
 				if sel != nil && sel.Kind() == types.MethodVal && e.slotVar(p.X) != nil && e.ptrElem(sel.Obj().Type().(*types.Signature).Recv().Type()) != nil {
 					return false
 				}
+			case *ast.SliceExpr:
+				if field := e.arrayFieldSelector(p.X); field != nil {
+					// Creating an array field view clones its header,
+					// not its contents. Still inspect the real owner
+					// and bounds and preserve the indirect nil guard.
+					f.lookup = f.lookup || e.p.Info.Selections[field].Indirect()
+					visitPlace(field.X)
+					for _, bound := range []ast.Expr{p.Low, p.High, p.Max} {
+						if bound != nil {
+							ast.Inspect(bound, visit)
+						}
+					}
+					return false
+				}
 			case *ast.IndexExpr:
-				if e.arraySlotVar(p.X) != nil {
+				if e.arraySlotVar(p.X) != nil || e.arrayFieldSelector(p.X) != nil {
 					f.lookup = true
 				}
 				if v := e.p.Info.TypeOf(p.X); v != nil {
@@ -86,10 +124,18 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.lookup = true
 				}
 			case *ast.CallExpr:
+				if byteSnapshotInput(e.p, p) != nil {
+					f.snapshot = true
+					f.freeSnapshot = f.freeSnapshot || callDepth == 0
+				}
 				if !e.p.Info.Types[p.Fun].IsType() {
 					id, _ := ast.Unparen(p.Fun).(*ast.Ident)
 					b, _ := e.p.Info.Uses[id].(*types.Builtin)
 					if b != nil && (b.Name() == "len" || b.Name() == "cap") {
+						if e.p.Info.Types[p].Value != nil {
+							// Constant len/cap does not evaluate its argument.
+							return false
+						}
 						if len(p.Args) == 1 {
 							if _, ok := e.p.Info.TypeOf(p.Args[0]).(*types.Map); ok {
 								f.lookup = true
@@ -98,10 +144,23 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					} else if (b == nil || b.Name() != "make") && !e.pureReadCall(p) {
 						f.call = true
 					}
+					if b == nil {
+						// A call must consume its own inputs before it
+						// executes. A snapshot obtained then cannot be
+						// moved past a later lexical sibling call.
+						callDepth++
+						ast.Inspect(p.Fun, visit)
+						for _, arg := range p.Args {
+							ast.Inspect(arg, visit)
+						}
+						callDepth--
+						return false
+					}
 				}
 			}
 			return true
-		})
+		}
+		ast.Inspect(x, visit)
 		memo[x] = f
 		return f
 	}
@@ -112,12 +171,27 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				continue
 			}
 			f := get(a)
-			if old.lookup && f.call || old.call && f.lookup {
+			if (old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot) {
 				e.reject(n, "separate a map, pointer or slice read from sibling calls into separate statements")
 			}
 			old.lookup = old.lookup || f.lookup
 			old.call = old.call || f.call
+			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
 		}
+	}
+	// A fixed array field's address uses the owner expression. The
+	// actual nil/bounds checks and storage access are staged after the
+	// supplied operands; keep guards for actual nested receiver reads.
+	arrayHost := func(x ast.Expr) ast.Expr {
+		if s := e.arrayFieldSelector(x); s != nil {
+			if id, ok := ast.Unparen(s.X).(*ast.Ident); ok && e.slotVar(id) == nil {
+				// Selecting a plain local's stable backing isn't a
+				// value read, even when the owner has array fields.
+				return nil
+			}
+			return s.X
+		}
+		return x
 	}
 	ast.Inspect(root, func(n ast.Node) bool {
 		switch p := n.(type) {
@@ -128,9 +202,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		case *ast.CallExpr:
 			test(p, append([]ast.Expr{p.Fun}, p.Args...))
 		case *ast.IndexExpr:
-			test(p, []ast.Expr{p.X, p.Index})
+			test(p, []ast.Expr{arrayHost(p.X), p.Index})
 		case *ast.SliceExpr:
-			test(p, []ast.Expr{p.X, p.Low, p.High, p.Max})
+			test(p, []ast.Expr{arrayHost(p.X), p.Low, p.High, p.Max})
 		case *ast.CompositeLit:
 			test(p, p.Elts)
 		case *ast.KeyValueExpr:
@@ -143,7 +217,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			var all []ast.Expr
 			for _, lhs := range p.Lhs {
 				if idx, ok := ast.Unparen(lhs).(*ast.IndexExpr); ok {
-					all = append(all, idx.X, idx.Index)
+					all = append(all, arrayHost(idx.X), idx.Index)
 				}
 			}
 			all = append(all, p.Rhs...)

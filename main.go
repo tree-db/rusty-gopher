@@ -59,9 +59,20 @@ type Compiler struct {
 	ext                  types.Importer
 	files                map[string][]byte
 	manifest             []Entry
+	taggedErrors         map[*types.Named]*taggedErrorPlan
+	taggedErrorPlans     []*taggedErrorPlan
+	usesReadAll          bool
+	usesStringRepeat     bool
+	usesByteBuffer       bool
+	usesStringBuilder    bool
+	usesStringReader     bool
+	usesWriterIO         bool
 	usesReaderIO         bool
 	usesSubtests         bool
+	usesTestPackets      bool
 	usesSlice            bool
+	usesArrayFields      bool
+	usesFormatInt10      bool
 	usesStd              bool
 	usesStable           bool
 	usesFloat, usesFloor bool
@@ -331,7 +342,7 @@ func (c *Compiler) Import(path string) (*types.Package, error) {
 		return nil, fmt.Errorf("import cycle: %s", path)
 	}
 	p.State = 1
-	p.Info = &types.Info{Instances: map[*ast.Ident]types.Instance{}, Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	p.Info = &types.Info{Instances: map[*ast.Ident]types.Instance{}, Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Implicits: map[ast.Node]types.Object{}}
 	cfg := types.Config{Importer: c, Sizes: types.SizesFor("gc", "amd64")}
 	t, e := cfg.Check(path, c.fs, p.Files, p.Info)
 	if e != nil {
@@ -406,6 +417,7 @@ type Emitter struct {
 	testContext      string
 	useTestCell      bool
 	testCallbacks    map[*types.Var]int
+	testPacket       *testPacket
 	loopExit         string
 	loopNext         string
 	naked            string
@@ -582,7 +594,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return "crate::" + packageName(r.Package) + "::" + r.Symbol
 	}
 	if kind := e.readerKind(t); kind != noReader {
-		e.c.usesReaderIO = true
+		e.markStreamIO(kind)
 		return "crate::go_io::" + string(kind)
 	}
 	if el := e.ptrElem(t); el != nil {
@@ -593,13 +605,16 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return "crate::go_map::Map<" + e.basic(m.Key(), n) + ", " + e.basic(m.Elem(), n) + ">"
 	}
 	if goError(t) {
-		return rustError
+		return e.errorType()
 	}
 	if a := e.arrayType(t, n); a != nil {
 		return fmt.Sprintf("[%s; %d]", e.basic(a.Elem(), n), a.Len())
 	}
 	if r, ok := t.(*types.Struct); ok {
 		return e.anonRecord(r, n)
+	}
+	if local, _ := e.localTestRecord(t); local != nil {
+		return localTestRecordName(local)
 	}
 	if v := e.nominalSlice(t); v != nil {
 		e.sliceType(t, n)
@@ -620,7 +635,8 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 }
 func (e Emitter) readValue(t types.Type, n ast.Node, v string) string {
 	r := e.valueType(t, n)
-	if r == "String" || r == rustError || strings.HasPrefix(r, "crate::") || strings.HasPrefix(r, "[") {
+	local, _ := e.localTestRecord(t)
+	if local != nil || r == "String" || r == e.errorType() || strings.HasPrefix(r, "crate::") || strings.HasPrefix(r, "[") {
 		return "(" + v + ").clone()"
 	}
 	return v
@@ -654,7 +670,12 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	}
 	var b strings.Builder
 	de := "Clone, Debug, Default"
-	if types.Comparable(e.p.Info.Defs[a.Name].Type()) && !containsErrorField(e.p.Info.Defs[a.Name].Type()) {
+	record := e.p.Info.Defs[a.Name].Type()
+	hasIO := e.recordHasIO(record)
+	if hasIO {
+		de = "Clone, Default"
+	}
+	if types.Comparable(record) && !containsErrorField(record) && !hasIO {
 		de += ", PartialEq"
 		if !hasFloatField(e.p.Info.Defs[a.Name].Type()) {
 			de += ", Eq"
@@ -665,16 +686,23 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		if len(f.Names) == 0 || f.Tag != nil {
 			e.reject(f, "embedded or tagged field")
 		}
-		if e.readerKind(e.p.Info.TypeOf(f.Type)) != noReader {
-			e.reject(f, "reader fields are not lowered")
+		if kind := e.readerKind(e.p.Info.TypeOf(f.Type)); kind != noReader && kind != streamReader && kind != streamWriter && kind != streamWriteCloser {
+			e.reject(f, "only exact Stream Reader, Writer and WriteCloser fields are lowered")
 		}
 		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok {
 			e.reject(f.Type, "pointer fields are not lowered")
 		}
-		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Array); ok {
-			e.reject(f.Type, "array-valued struct field not lowered")
+		ft := e.p.Info.TypeOf(f.Type)
+		if hasArrayFields(ft) {
+			e.reject(f.Type, "embedding records with array fields is not lowered")
 		}
-		t := e.valueType(e.p.Info.TypeOf(f.Type), f.Type)
+		t := ""
+		if a := e.arrayType(ft, f.Type); a != nil {
+			e.c.usesSlice, e.c.usesArrayFields = true, true
+			t = fmt.Sprintf("crate::go_slice::ArrayField<%s, %d>", e.basic(a.Elem(), f.Type), a.Len())
+		} else {
+			t = e.valueType(ft, f.Type)
+		}
 		for _, id := range f.Names {
 			if id.Name == "_" {
 				e.reject(id, "blank field")
@@ -731,6 +759,9 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	if code := e.testPacketExpr(x); code != "" {
+		return code
+	}
 	if e.abiPlan != nil {
 		if call, ok := ast.Unparen(x).(*ast.CallExpr); ok {
 			if tp := e.abiPlan.casts[call]; tp != nil {
@@ -747,9 +778,16 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.reject(x, "mixed named and anonymous record types are not lowered")
 	}
 	if goError(want) && !goError(info.TypeOf(x)) && !e.nilLiteral(x) {
-		e.reject(x, "conversion from concrete value to Go error is not lowered")
+		if plan := e.taggedBoxPlan(x, want); plan != nil {
+			e.checkSiblingTrapOrder([]ast.Expr{x}, "tagged error boxing mixes calls with potentially trapping operands")
+			return fmt.Sprintf("crate::go_error::new_int(%d, %s)", plan.id, e.eval(x, nil))
+		}
+		e.reject(x, "conversion from unsupported concrete value to Go error")
 	}
 	if code, ok := e.readerConversion(x, want); ok {
+		return code
+	}
+	if code, ok := e.zeroStreamPointer(x); ok {
 		return code
 	}
 	if g := e.globalVar(x); g != nil {
@@ -763,6 +801,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	}
 	if e.arraySlotVar(x) != nil {
 		e.reject(x, "sliced array slot requires an index or slice view")
+	}
+	if s := e.arrayFieldSelector(x); s != nil {
+		a := e.arrayFieldPlace(s)
+		return "{ " + a.prepare + a.using(".value()") + " }"
 	}
 	if p, path, ok := e.pointerPlace(x); ok {
 		return "(" + p + ").with(|_g_ptr| _g_ptr" + path + ".clone())"
@@ -780,7 +822,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if _, isNil := o.(*types.Nil); isNil {
 			if goError(want) {
-				return "<" + rustError + ">::default()"
+				return "<" + e.errorType() + ">::default()"
 			}
 			if e.ptrElem(want) != nil {
 				return "<" + e.valueType(want, n) + ">::default()"
@@ -803,7 +845,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		return s
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
+	case *ast.TypeAssertExpr:
+		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if s := e.arrayFieldSelector(n.X); s != nil {
+			return e.arrayFieldIndex(s, n.Index, nil)
+		}
 		if v := e.arraySlotVar(n.X); v != nil {
 			return e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ")"
 		}
@@ -821,6 +868,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
+		if s := e.arrayFieldSelector(n.X); s != nil {
+			return e.arrayFieldView(s, n)
+		}
 		if v := e.arraySlotVar(n.X); v != nil {
 			return e.arrayView(e.object(v, v.Name()), n)
 		}
@@ -869,16 +919,19 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if !ok {
 			e.reject(n, "non-struct composite literal")
 		}
+		if hasArrayFields(t) {
+			e.checkSiblingTrapOrder(n.Elts, "addressable array record literal mixes calls with potentially trapping operands")
+		}
 		typ := e.valueType(t, n)
 		var fields []string
 		for ix, el := range n.Elts {
 			if kv, ok := el.(*ast.KeyValueExpr); ok {
 				id := kv.Key.(*ast.Ident)
 				f := info.Uses[id].(*types.Var)
-				fields = append(fields, name(id.Name)+": "+e.eval(kv.Value, f.Type()))
+				fields = append(fields, name(id.Name)+": "+e.arrayLiteralField(kv.Value, f.Type()))
 			} else {
 				f := st.Field(ix)
-				fields = append(fields, name(f.Name())+": "+e.eval(el, f.Type()))
+				fields = append(fields, name(f.Name())+": "+e.arrayLiteralField(el, f.Type()))
 			}
 		}
 		if len(fields) < st.NumFields() {
@@ -953,6 +1006,17 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if e.nilLiteral(n.X) {
 				side = n.Y
 			} else if !e.nilLiteral(n.Y) {
+				if e.c.hasTaggedErrors() {
+					// Boxing operands as tagged values cannot move a possible
+					// trap ahead of a sibling Go call.
+					e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "tagged error comparison mixes calls with potentially trapping operands")
+					err := types.Universe.Lookup("error").Type()
+					equal := "crate::go_error::error_eq(&(" + e.eval(n.X, err) + "), &(" + e.eval(n.Y, err) + "))"
+					if n.Op == token.NEQ {
+						return "!" + equal
+					}
+					return equal
+				}
 				if !goError(lt) || !goError(rt) {
 					e.reject(n, "error identity requires two supported Go errors")
 				}
@@ -1039,6 +1103,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if b, ok := rt.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 {
 			rt = lt
+		}
+		if e.recordHasIO(lt) || e.recordHasIO(rt) {
+			e.reject(n, "record comparison with reader/writer fields is not lowered")
 		}
 		if containsErrorField(lt) || containsErrorField(rt) {
 			e.reject(n, "record comparison with error fields is not lowered")
@@ -1183,6 +1250,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if info.Types[n.Fun].IsType() {
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
+			if goError(dst) {
+				return e.eval(n.Args[0], dst)
+			}
 			if e.genericName != "" {
 				tv := info.Types[n.Args[0]]
 				if tv.Value != nil && (tv.Value.Kind() == constant.Int || tv.Value.Kind() == constant.Float) {
@@ -1203,8 +1273,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				e.c.usesSlice = true
 				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
 			}
-			if goStr(dst) && goBytes(src) {
-				return "crate::go_string::Str::new(&(" + e.eval(n.Args[0], nil) + ").to_vec())"
+			if input := byteSnapshotInput(e.p, n); input != nil {
+				return "crate::go_string::Str::new(&(" + e.eval(input, nil) + ").to_vec())"
 			}
 			to := e.basic(info.TypeOf(n), n)
 			from := e.basic(info.TypeOf(n.Args[0]), n)
@@ -1247,12 +1317,16 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 			}
 			if m := info.Selections[sel]; goError(info.TypeOf(sel.X)) && m != nil && m.Kind() == types.MethodVal && m.Obj().Name() == "Error" && len(n.Args) == 0 {
-				return "(" + e.eval(sel.X, nil) + ").as_ref().expect(" + quote("nil Go error") + ").as_ref().clone()"
+				value := "(" + e.eval(sel.X, nil) + ").as_ref().expect(" + quote("nil Go error") + ")"
+				if e.c.hasTaggedErrors() {
+					return value + ".text()"
+				}
+				return value + ".as_ref().clone()"
 			}
 			if f, ok := info.Uses[sel.Sel].(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() == "errors" && f.Name() == "New" && len(n.Args) == 1 && goError(info.TypeOf(n)) {
 				if pkg, ok := ast.Unparen(sel.X).(*ast.Ident); ok {
 					if pn, ok := info.Uses[pkg].(*types.PkgName); ok && pn.Imported() == f.Pkg() && e.c.pkgs["errors"] == nil {
-						return "Some(std::rc::Rc::new(" + e.eval(n.Args[0], types.Typ[types.String]) + "))"
+						return e.newTextError(e.eval(n.Args[0], types.Typ[types.String]))
 					}
 				}
 			}
@@ -1316,6 +1390,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "encoding/json.Valid":
 						adapter = "valid_json"
 						e.c.usesJSON = true
+					case "strconv.FormatInt":
+						return e.formatInt10(n, sel, pkg.Imported())
 					case "strconv.ParseUint":
 						val := func(a ast.Expr, w string) bool { v := info.Types[a].Value; return v != nil && v.ExactString() == w }
 						if len(n.Args) != 3 || !val(n.Args[1], "16") || !val(n.Args[2], "16") {
@@ -1351,7 +1427,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			if id, ok := sel.X.(*ast.Ident); ok {
 				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Errorf" && e.c.pkgs["fmt"] == nil {
-					return "Some(std::rc::Rc::new(crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")))"
+					return e.newTextError("crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")")
 				}
 				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Println" {
 					var args []string
@@ -1387,10 +1463,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "Fatalf":
 						return e.testFormatted(n, true)
 					case "Error":
+						e.checkTestPrintOrder(n)
 						return e.testPlainError(n)
 					case "Fatal":
-						if len(n.Args) == 1 && goError(info.TypeOf(n.Args[0])) {
+						e.checkTestPrintOrder(n)
+						if len(n.Args) == 1 && goError(info.TypeOf(n.Args[0])) && !e.explicitNilError(n.Args[0]) {
 							return e.testFatalError(n.Args[0])
+						}
+						if e.extendedPlainTestArgs(n) {
+							return e.testPrintln(n, true)
 						}
 					case "Errorf":
 					default:
@@ -1408,6 +1489,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						if !utf8.ValidString(f) || strings.Count(f, "%") != 1 || !strings.HasSuffix(f, "%q") {
 							return e.testErrorf(n)
 						}
+						e.checkTestPrintOrder(n)
 						return "{ let _msg = crate::go_string::go_quote(&" + e.eval(n.Args[1], nil) + "); " + e.markTestFailure() + " eprintln!(\"{}{}\", " + quote(strings.TrimSuffix(f, "%q")) + ", String::from_utf8_lossy(&_msg)); }"
 					}
 					var args []string
@@ -1537,6 +1619,9 @@ func (e Emitter) lhs(a ast.Expr) string {
 	if e.arraySlotVar(a) != nil {
 		e.reject(a, "cannot rebind a sliced array slot")
 	}
+	if e.arrayFieldSelector(a) != nil {
+		e.reject(a, "array field destination requires a direct staged assignment")
+	}
 	if _, _, ok := e.pointerPlace(a); ok {
 		e.reject(a, "pointer-backed destination requires a simple assignment")
 	}
@@ -1581,6 +1666,14 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 	if len(list) != len(want) {
 		e.reject(n, "value list arity")
 	}
+	if e.c.hasTaggedErrors() {
+		for i, x := range list {
+			if e.taggedTupleOperand(x, want[i]) {
+				e.checkSiblingTrapOrder(list, "tagged error tuple mixes calls with potentially trapping operands")
+				break
+			}
+		}
+	}
 	out := make([]string, len(list))
 	for i, x := range list {
 		out[i] = e.eval(x, want[i])
@@ -1588,6 +1681,9 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 	return "(" + strings.Join(out, ", ") + ")"
 }
 func (e Emitter) parallel(n *ast.AssignStmt) string {
+	if out, ok := e.parallelPointerFields(n); ok {
+		return out
+	}
 	if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
 		e.reject(n, "parallel compound assignment")
 	}
@@ -1640,6 +1736,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 		}
 		if _, ok := x.(*ast.Ident); !ok {
 			e.reject(x, "range bindings must be local identifiers")
+		}
+		if n.Tok == token.ASSIGN && hasArrayFields(e.p.Info.TypeOf(x)) {
+			e.reject(x, "whole-record overwrite with addressable array fields is not lowered")
 		}
 	}
 	bind := func(x ast.Expr, rhs string) {
@@ -1741,6 +1840,18 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.ExprStmt:
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if n.Tok == token.ASSIGN || n.Tok == token.DEFINE {
+			for _, lhs := range n.Lhs {
+				// A short declaration may assign to bindings from the same
+				// scope, not just introduce new ones.
+				if id, ok := ast.Unparen(lhs).(*ast.Ident); ok && n.Tok == token.DEFINE && e.p.Info.Defs[id] != nil {
+					continue
+				}
+				if hasArrayFields(e.p.Info.TypeOf(lhs)) {
+					e.reject(lhs, "whole-record overwrite with addressable array fields is not lowered")
+				}
+			}
+		}
 		if len(n.Lhs) == 1 && len(n.Rhs) == 1 && n.Tok == token.DEFINE {
 			if id, ok := n.Lhs[0].(*ast.Ident); ok {
 				if v, ok := e.p.Info.Defs[id].(*types.Var); ok && e.closures[v] != nil {
@@ -1763,6 +1874,12 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if v := e.slotVar(n.Lhs[0]); v != nil && n.Tok == token.DEFINE {
 			return "let " + e.object(v, v.Name()) + " = <" + e.valueType(types.NewPointer(v.Type()), n) + ">::new(" + e.eval(n.Rhs[0], v.Type()) + ");\n"
 		}
+		if s := e.arrayFieldSelector(n.Lhs[0]); s != nil {
+			if n.Tok != token.ASSIGN {
+				e.reject(n, "array field requires simple assignment")
+			}
+			return e.arrayFieldReplace(s, n.Rhs[0])
+		}
 		if p, path, ok := e.pointerPlace(n.Lhs[0]); ok {
 			return e.pointerAssign(n, p, path)
 		}
@@ -1775,6 +1892,12 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			}
 		}
 		if x, ok := ast.Unparen(n.Lhs[0]).(*ast.IndexExpr); ok {
+			if s := e.arrayFieldSelector(x.X); s != nil {
+				if n.Tok != token.ASSIGN {
+					e.reject(n, "indexed array field requires simple assignment")
+				}
+				return e.arrayFieldIndex(s, x.Index, n.Rhs[0])
+			}
 			if v := e.arraySlotVar(x.X); v != nil {
 				if n.Tok != token.ASSIGN {
 					e.reject(n, "sliced array slot requires a simple indexed store")
@@ -1835,7 +1958,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			}
 			return a + " = " + a + " " + op + " (" + b + ");\n"
 		}
-		if m, ok := map[token.Token]string{token.ADD_ASSIGN: "wrapping_add", token.SUB_ASSIGN: "wrapping_sub", token.MUL_ASSIGN: "wrapping_mul"}[n.Tok]; ok {
+		if m, ok := map[token.Token]string{token.ADD_ASSIGN: "wrapping_add", token.SUB_ASSIGN: "wrapping_sub", token.MUL_ASSIGN: "wrapping_mul", token.QUO_ASSIGN: "wrapping_div", token.REM_ASSIGN: "wrapping_rem"}[n.Tok]; ok {
 			typ := e.basic(t, n)
 			if typ[0] == 'i' || typ[0] == 'u' {
 				return a + " = " + a + "." + m + "(" + b + ");\n"
@@ -1846,6 +1969,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		g, ok := n.Decl.(*ast.GenDecl)
 		if ok && g.Tok == token.CONST {
 			return ""
+		}
+		if ok && g.Tok == token.TYPE && e.test {
+			return e.localTestRecords(g)
 		}
 		if !ok || g.Tok != token.VAR {
 			e.reject(n, "only local var declarations")
@@ -1905,6 +2031,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return s + "}\n"
 	case *ast.SwitchStmt:
+		if switchHasFallthrough(n) {
+			return e.switchFallthrough(n, ret)
+		}
 		label := fmt.Sprintf("'go_switch_%d", n.Pos())
 		child := e
 		child.loopExit = "break " + label
@@ -1926,24 +2055,19 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				fallback = item
 				continue
 			}
-			predicates := make([]string, len(item.List))
-			for i, c := range item.List {
-				if tag == nil {
-					predicates[i] = "(" + e.eval(c, types.Typ[types.Bool]) + ")"
-				} else {
-					predicates[i] = "(_g_switch_tag == (" + e.eval(c, tag) + "))"
-				}
-			}
-			b.WriteString("if " + strings.Join(predicates, " || ") + " {\n" + child.seq(item.Body, ret) + "break " + label + ";\n}\n")
+			b.WriteString("if " + e.switchCaseCondition(item, tag) + " {\n" + child.seq(item.Body, ret) + "break " + label + ";\n}\n")
 		}
 		if fallback != nil {
 			b.WriteString("{\n" + child.seq(fallback.Body, ret) + "}\n")
 		}
 		b.WriteString("}\n")
 		return b.String()
+	case *ast.TypeSwitchStmt:
+		return e.errorTypeSwitch(n, ret)
 	case *ast.RangeStmt:
 		return e.rangeStmt(n, ret)
 	case *ast.ForStmt:
+		e.checkArrayForInitViews(n)
 		a, b, c := "", "", "true"
 		if n.Init != nil {
 			a = e.stmt(n.Init, ret)
@@ -2109,6 +2233,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testContext = "_g_test_ctx"
 		e.testHandles = map[*types.Var]bool{helper.handle: true}
 		e.testCallbacks = helper.callbacks
+		e.testPacket = helper.packet
 	}
 	e.slots = e.findSlots(f, sig)
 	e.arraySlots = e.findArraySlots(f, sig)
@@ -2158,7 +2283,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	var resultDecls strings.Builder
 	var rt types.Type
 	if !isTest {
-		if sig.Variadic() {
+		if sig.Variadic() && e.testPacket == nil {
 			e.variadicSlice(sig, f)
 		}
 		for i := 0; i < sig.Params().Len(); i++ {
@@ -2169,6 +2294,19 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			if helper != nil && v == helper.handle {
 				args = append(args, "_g_test_ctx: &std::cell::Cell<bool>")
 				continue
+			}
+			if e.testPacket != nil {
+				var rust string
+				switch v {
+				case e.testPacket.format:
+					rust = "&[crate::go_test_packet::Part]"
+				case e.testPacket.values:
+					rust = "Vec<crate::go_test_packet::Value>"
+				}
+				if rust != "" {
+					args = append(args, name(v.Name())+": "+rust)
+					continue
+				}
 			}
 			if _, ok := e.testCallbacks[v]; ok {
 				cb, ok := e.actualType(v.Type()).(*types.Signature)
@@ -2192,6 +2330,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 						local = fmt.Sprintf("_g_blank_result_%d", i)
 					}
 					fmt.Fprintf(&resultDecls, "let mut %s: %s = %s;\n", local, results[i], e.zero(v.Type(), f))
+					// Returning the record is a value copy. Moving it would
+					// expose the caller's returned array through older views
+					// of this function's named result slot.
+					if v.Name() != "_" && hasArrayFields(e.actualType(v.Type())) {
+						local = e.readValue(v.Type(), f, local)
+					}
 					bindings = append(bindings, local)
 				}
 			}
@@ -2217,6 +2361,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if isTest {
 		prefix = "#[test]\nfn "
 	}
+	e.checkNamedArrayReturns(f.Body, sig.Results())
+	e.checkIOOwnershipStores(f.Body)
 	e.checkMapOrder(f.Body)
 	code := resultDecls.String() + e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if isTest {
@@ -2240,6 +2386,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectTaggedErrors()
 	c.genericContext = types.NewContext()
 	c.collectTestHelpers()
 	c.collectGenericCalls()
@@ -2430,6 +2577,7 @@ func (c *Compiler) emit() {
 		}
 		c.files["src/groups/"+pn+"/mod.rs"] = []byte(group.String())
 	}
+	c.emitFormatInt10()
 	if len(specLedger) > 0 {
 		data, err := json.MarshalIndent(specLedger, "", "  ")
 		if err != nil {
@@ -2460,7 +2608,12 @@ func (c *Compiler) emit() {
 	if c.usesStd {
 		c.files["go2rust-stdlib-adapters.json"] = []byte("{\"provided\":[\"bytes.IndexByte\",\"unicode/utf8.Valid\",\"encoding/json.Valid (JSON v1 syntax)\",\"strconv.ParseUint (base 16, bit size 16)\"]}\n")
 		top.WriteString("pub mod go_std;\n")
-		c.files["src/go_std.rs"] = []byte(stdRuntime)
+		coreStd := stdRuntime
+		if c.hasTaggedErrors() {
+			coreStd = strings.ReplaceAll(coreStd, "Option<Rc<Str>>", "crate::go_error::GoError")
+			coreStd = strings.ReplaceAll(coreStd, "Some(Rc::new(Str::new(&out)))", "crate::go_error::new_text(Str::new(&out))")
+		}
+		c.files["src/go_std.rs"] = []byte(coreStd)
 		if c.usesEndian {
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(endianRuntime)...)
 			stamp := c.files["go2rust-stdlib-adapters.json"]
@@ -2497,7 +2650,12 @@ func (c *Compiler) emit() {
 		stamp := c.files["go2rust-stdlib-adapters.json"]
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
 	}
-	c.emitReaderIO(&top)
+	c.emitTaggedErrorRuntime(&top)
+	c.emitIOAndStringAdapters(&top)
+	if c.usesTestPackets {
+		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
+		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.hasTaggedErrors()))
+	}
 	if c.usesSubtests {
 		top.WriteString("#[cfg(test)] mod go_subtest;\n")
 		c.files["src/go_subtest.rs"] = []byte(subtestRuntime)
@@ -2513,8 +2671,17 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesByteBuffer || c.usesStringBuilder || c.usesStringReader || c.usesReadAll {
+			ts += sliceByteWindowRuntime
+		}
 		if c.heapClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntime
+		}
+		if c.usesArrayFields {
+			ts += arrayFieldRuntime
+		}
+		if c.usesReadAll {
+			ts += readAllSliceRuntime
 		}
 		c.files["src/go_slice.rs"] = []byte(ts)
 	}

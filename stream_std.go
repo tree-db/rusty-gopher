@@ -1,0 +1,310 @@
+package main
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+)
+
+func (e Emitter) markStreamIO(kind readerKind) {
+	e.c.usesReaderIO = true
+	if kind.isWriter() || kind == byteBuffer || kind == stringBuilder {
+		e.c.usesWriterIO = true
+	}
+	switch kind {
+	case byteBuffer:
+		e.c.usesByteBuffer = true
+	case stringBuilder:
+		e.c.usesStringBuilder = true
+	case stringReader:
+		e.c.usesStringReader = true
+	}
+}
+
+func (e Emitter) zeroStreamPointer(x ast.Expr) (string, bool) {
+	kind := e.readerKind(e.p.Info.TypeOf(x))
+	if kind != byteBuffer && kind != stringBuilder {
+		return "", false
+	}
+	switch v := x.(type) {
+	case *ast.UnaryExpr:
+		if v.Op != token.AND {
+			return "", false
+		}
+		c, ok := ast.Unparen(v.X).(*ast.CompositeLit)
+		if !ok || len(c.Elts) != 0 {
+			e.reject(v, "standard buffer/builder requires an empty address literal")
+		}
+	case *ast.CallExpr:
+		id, ok := ast.Unparen(v.Fun).(*ast.Ident)
+		if !ok {
+			return "", false
+		}
+		b, ok := e.p.Info.Uses[id].(*types.Builtin)
+		if !ok || b.Name() != "new" {
+			return "", false
+		}
+		if len(v.Args) != 1 || !e.p.Info.Types[v.Args[0]].IsType() {
+			e.reject(v, "use new with a standard buffer/builder type")
+		}
+	default:
+		return "", false
+	}
+	e.markStreamIO(kind)
+	return "crate::go_io::" + string(kind) + "::new()", true
+}
+
+func (e Emitter) stdStreamCoercion(from, to readerKind) string {
+	switch from {
+	case byteBuffer:
+		if to == streamReader {
+			return "as_reader"
+		}
+		if to == streamWriter {
+			return "as_writer"
+		}
+	case stringBuilder:
+		if to == streamWriter {
+			return "as_writer"
+		}
+	case stringReader:
+		if to == streamReader {
+			return "as_reader"
+		}
+		if to == offsetReader {
+			return "as_reader_at"
+		}
+	}
+	return ""
+}
+
+func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types.Func, receiver ast.Expr) (string, bool) {
+	var pkg, method string
+	switch kind {
+	case byteBuffer:
+		pkg = "bytes"
+		method = map[string]string{"Read": "read", "Write": "write", "String": "string"}[sig.Name()]
+	case stringBuilder:
+		pkg = "strings"
+		method = map[string]string{"Write": "write", "String": "string"}[sig.Name()]
+	case stringReader:
+		pkg = "strings"
+		method = map[string]string{"Read": "read", "ReadAt": "read_at"}[sig.Name()]
+	default:
+		return "", false
+	}
+	if sig.Pkg() == nil || sig.Pkg().Path() != pkg || method == "" {
+		e.reject(call, "unsupported method on exact standard buffer, builder or string reader")
+	}
+	e.markStreamIO(kind)
+	return e.emitStreamMethodCall(call, receiver, sig.Type().(*types.Signature), method), true
+}
+
+func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []string) {
+	if c.usesByteBuffer {
+		rt = append(rt, []byte(byteBufferRuntime)...)
+		provided = append(provided, "bytes.Buffer (zero construction, Read, Write, String)")
+	}
+	if c.usesStringBuilder {
+		rt = append(rt, []byte(stringBuilderRuntime)...)
+		provided = append(provided, "strings.Builder (zero construction, Write, String)")
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], []byte(stringAppendRuntime)...)
+	}
+	if c.usesStringReader {
+		rt = append(rt, []byte(stringReaderRuntime)...)
+		provided = append(provided, "strings.NewReader (Read, ReadAt)")
+	}
+	return rt, provided
+}
+
+const byteBufferRuntime = `
+#[derive(Default)]
+struct BufferState {
+    data: Vec<u8>,
+    off: usize,
+}
+
+#[derive(Clone, Default)]
+pub struct BytesBuffer(Ptr<BufferState>);
+
+impl BytesBuffer {
+    pub fn new() -> Self {
+        Self(Ptr::new(BufferState::default()))
+    }
+
+    pub fn is_nil(&self) -> bool {
+        self.0.is_nil()
+    }
+
+    pub fn as_reader(&self) -> Reader {
+        let p = self.clone();
+        Reader::from_fn(move |buf| p.read(buf))
+    }
+
+    pub fn as_writer(&self) -> Writer {
+        let p = self.clone();
+        Writer::from_fn(move |buf| p.write(buf))
+    }
+
+    pub fn read(&self, dst: Slice<u8>) -> ReadResult {
+        self.0.with_mut(|b| {
+            if b.off == b.data.len() {
+                b.data.clear();
+                b.off = 0;
+                return (0, if dst.len() == 0 { None } else { eof() });
+            }
+            let n = dst.write_prefix(&b.data[b.off..]);
+            b.off += n as usize;
+            (n, None)
+        })
+    }
+
+    pub fn write(&self, src: Slice<u8>) -> WriteResult {
+        self.0.with_mut(|b| {
+            // No byte slices into b.data can escape this supported API.
+            if b.off == b.data.len() {
+                b.data.clear();
+                b.off = 0;
+            }
+            src.with_bytes(|bytes| {
+                // Amortize a sliding-buffer workload instead of copying
+                // every time bytes are appended after a partial read.
+                let remaining = b.data.len() - b.off;
+                if b.off > 0 && b.off >= remaining && bytes.len() > b.data.capacity() - b.data.len() {
+                    b.data.copy_within(b.off.., 0);
+                    b.data.truncate(remaining);
+                    b.off = 0;
+                }
+                b.data.extend_from_slice(bytes);
+                (bytes.len() as i64, None)
+            })
+        })
+    }
+
+    pub fn string(&self) -> Str {
+        if self.is_nil() {
+            Str::new(b"<nil>")
+        } else {
+            self.0.with(|b| Str::new(&b.data[b.off..]))
+        }
+    }
+}
+`
+
+const stringBuilderRuntime = `
+#[derive(Clone, Default)]
+pub struct StringBuilder(Ptr<Str>);
+
+impl StringBuilder {
+    pub fn new() -> Self {
+        Self(Ptr::new(Str::default()))
+    }
+
+    pub fn is_nil(&self) -> bool {
+        self.0.is_nil()
+    }
+
+    pub fn as_writer(&self) -> Writer {
+        let p = self.clone();
+        Writer::from_fn(move |buf| p.write(buf))
+    }
+
+    pub fn write(&self, src: Slice<u8>) -> WriteResult {
+        self.0.with_mut(|s| src.with_bytes(|bytes| {
+            s.append_raw(bytes);
+            (bytes.len() as i64, None)
+        }))
+    }
+
+    pub fn string(&self) -> Str {
+        self.0.with(Clone::clone)
+    }
+}
+`
+
+const stringReaderRuntime = `
+struct StringReadState {
+    data: Str,
+    pos: usize,
+}
+
+#[derive(Clone, Default)]
+pub struct StringReader(Ptr<StringReadState>);
+
+pub fn new_string_reader(data: Str) -> StringReader {
+    StringReader(Ptr::new(StringReadState { data, pos: 0 }))
+}
+
+impl StringReader {
+    pub fn is_nil(&self) -> bool {
+        self.0.is_nil()
+    }
+
+    pub fn as_reader(&self) -> Reader {
+        let p = self.clone();
+        Reader::from_fn(move |buf| p.read(buf))
+    }
+
+    pub fn as_reader_at(&self) -> ReaderAt {
+        let p = self.clone();
+        ReaderAt::from_fn(move |buf, off| p.read_at(buf, off))
+    }
+
+    pub fn read(&self, dst: Slice<u8>) -> ReadResult {
+        self.0.with_mut(|s| {
+            if s.pos == s.data.len() {
+                return (0, eof());
+            }
+            let n = dst.write_prefix(&s.data.bytes()[s.pos..]);
+            s.pos += n as usize;
+            (n, None)
+        })
+    }
+
+    pub fn read_at(&self, dst: Slice<u8>, off: i64) -> ReadResult {
+        if off < 0 {
+            return (0, Some(Rc::new(Str::new(b"strings.Reader.ReadAt: negative offset"))));
+        }
+        self.0.with(|s| {
+            if off >= s.data.len() as i64 {
+                return (0, eof());
+            }
+            let n = dst.write_prefix(&s.data.bytes()[off as usize..]);
+            (n, if n < dst.len() { eof() } else { None })
+        })
+    }
+}
+`
+
+const stringAppendRuntime = `
+impl Str {
+    pub(crate) fn append_raw(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            Rc::make_mut(&mut self.0).extend_from_slice(bytes);
+        }
+    }
+}
+`
+
+const sliceByteWindowRuntime = `
+// Only used by statically known memory streams. Do not invoke a translated
+// Go callback under this borrow of a slice's backing array.
+impl Slice<u8> {
+    pub(crate) fn with_bytes<R>(&self, f: impl FnOnce(&[u8]) -> R) -> R {
+        if let Some(storage) = &self.store {
+            f(&storage.borrow()[self.off..self.off + self.len])
+        } else {
+            f(&[])
+        }
+    }
+
+    pub(crate) fn write_prefix(&self, src: &[u8]) -> i64 {
+        let n = self.len.min(src.len());
+        if n != 0 {
+            self.store.as_ref().unwrap().borrow_mut()[self.off..self.off + n]
+                .copy_from_slice(&src[..n]);
+        }
+        n as i64
+    }
+}
+`

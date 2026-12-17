@@ -1,0 +1,394 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"sort"
+	"strings"
+)
+
+type taggedErrorPlan struct {
+	n        *types.Named
+	id       uint32
+	name     string
+	render   string
+	testOnly bool
+}
+
+func (c *Compiler) hasTaggedErrors() bool { return len(c.taggedErrors) != 0 }
+
+func intErrorReceiver(p *Package, x ast.Expr, recv *types.Var) bool {
+	x = ast.Unparen(x)
+	if b := p.Info.Types[x]; b.Value != nil {
+		return types.Identical(b.Type, types.Typ[types.Int64])
+	}
+	if id, ok := x.(*ast.Ident); ok {
+		return p.Info.ObjectOf(id) == recv
+	}
+	if v, ok := x.(*ast.CallExpr); ok &&
+		p.Info.Types[v.Fun].IsType() && len(v.Args) == 1 &&
+		types.Identical(p.Info.TypeOf(v), types.Typ[types.Int64]) {
+		return intErrorReceiver(p, v.Args[0], recv)
+	}
+	return false
+}
+
+func totalErrorText(c *Compiler, p *Package, x ast.Expr, recv *types.Var) bool {
+	if v := p.Info.Types[x].Value; v != nil && v.Kind() == constant.String {
+		return true
+	}
+	switch n := ast.Unparen(x).(type) {
+	case *ast.BinaryExpr:
+		return n.Op == token.ADD && totalErrorText(c, p, n.X, recv) && totalErrorText(c, p, n.Y, recv)
+	case *ast.CallExpr:
+		if n.Ellipsis.IsValid() || len(n.Args) != 2 {
+			return false
+		}
+		sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		id, ok := ast.Unparen(sel.X).(*ast.Ident)
+		if !ok {
+			return false
+		}
+		pkg, ok := p.Info.Uses[id].(*types.PkgName)
+		if !ok || pkg.Imported().Path() != "strconv" || c.pkgs["strconv"] != nil {
+			return false
+		}
+		f, ok := p.Info.Uses[sel.Sel].(*types.Func)
+		base := p.Info.Types[n.Args[1]].Value
+		return ok && f.Pkg() == pkg.Imported() && f.Name() == "FormatInt" &&
+			base != nil && base.ExactString() == "10" && intErrorReceiver(p, n.Args[0], recv)
+	}
+	return false
+}
+
+// Only existing named int64 value types whose direct Error method is total
+// string formatting. This is enough for codecs' offset errors, without
+// inventing panic-recovery behavior for arbitrary Stringer/error methods.
+// Select the ABI before emitting any file, including files used by tests.
+func (c *Compiler) collectTaggedErrors() {
+	var plans []*taggedErrorPlan
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		e := Emitter{c: c, p: p}
+		for _, f := range p.Files {
+			for _, dec := range f.Decls {
+				d, ok := dec.(*ast.FuncDecl)
+				if !ok || d.Recv == nil || d.Name.Name != "Error" || d.Body == nil || len(d.Body.List) != 1 {
+					continue
+				}
+				fn := p.Info.Defs[d.Name].(*types.Func)
+				sig := fn.Type().(*types.Signature)
+				recv := sig.Recv()
+				n := e.nominalScalar(recv.Type())
+				if n == nil || !types.Identical(n.Underlying(), types.Typ[types.Int64]) {
+					continue
+				}
+				iface := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+				if !types.Implements(n, iface) {
+					continue
+				}
+				ret, ok := d.Body.List[0].(*ast.ReturnStmt)
+				if !ok || len(ret.Results) != 1 || !totalErrorText(c, p, ret.Results[0], recv) {
+					continue
+				}
+				file := c.fs.File(f.Pos()).Name()
+				plans = append(plans, &taggedErrorPlan{
+					n: n, name: n.Obj().Pkg().Path() + "." + n.Obj().Name(),
+					render:   "crate::" + packageName(path) + "::" + flatMethodName(n, "Error"),
+					testOnly: c.testOnly[path] || strings.HasSuffix(file, "_test.go"),
+				})
+			}
+		}
+	}
+	sort.Slice(plans, func(i, j int) bool { return plans[i].name < plans[j].name })
+	c.taggedErrorPlans = plans
+	c.taggedErrors = make(map[*types.Named]*taggedErrorPlan)
+	for i, p := range plans {
+		p.id = uint32(i)
+		c.taggedErrors[p.n] = p
+	}
+}
+
+func (e Emitter) taggedErrorPlan(t types.Type) *taggedErrorPlan {
+	n, _ := types.Unalias(t).(*types.Named)
+	return e.c.taggedErrors[n]
+}
+
+func (e Emitter) taggedBoxPlan(value ast.Expr, want types.Type) *taggedErrorPlan {
+	if !goError(e.actualType(want)) {
+		return nil
+	}
+	return e.taggedErrorPlan(e.p.Info.TypeOf(value))
+}
+
+func (e Emitter) taggedAssertionPlan(assertion *ast.TypeAssertExpr) *taggedErrorPlan {
+	if assertion.Type == nil || !goError(e.p.Info.TypeOf(assertion.X)) {
+		return nil
+	}
+	return e.taggedErrorPlan(e.p.Info.TypeOf(assertion.Type))
+}
+
+// In a tuple the order-sensitive operation may be inside another
+// expression. Follow evaluated syntax and the same typed conversions as
+// emission, without treating an unrelated error or a folded expression as
+// a newly introduced operation.
+func (e Emitter) taggedTupleOperand(x ast.Expr, want types.Type) bool {
+	if e.taggedBoxPlan(x, want) != nil {
+		return true
+	}
+	info := e.p.Info
+	found := false
+	ast.Inspect(x, func(node ast.Node) bool {
+		if found {
+			return false
+		}
+		if expr, ok := node.(ast.Expr); ok && info.Types[expr].Value != nil {
+			return false
+		}
+		switch n := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BinaryExpr:
+			if n.Op == token.LAND || n.Op == token.LOR {
+				if v := info.Types[n.X].Value; v != nil && v.Kind() == constant.Bool &&
+					constant.BoolVal(v) == (n.Op == token.LOR) {
+					return false // the other operand will not execute
+				}
+			}
+		case *ast.TypeAssertExpr:
+			found = e.taggedAssertionPlan(n) != nil
+		case *ast.CallExpr:
+			if info.Types[n.Fun].IsType() {
+				if len(n.Args) == 1 {
+					found = e.taggedBoxPlan(n.Args[0], info.TypeOf(n)) != nil
+				}
+			} else if t := info.TypeOf(n.Fun); t != nil {
+				if sig, ok := t.Underlying().(*types.Signature); ok && !sig.Variadic() &&
+					len(n.Args) == sig.Params().Len() {
+					for i, a := range n.Args {
+						if e.taggedBoxPlan(a, sig.Params().At(i).Type()) != nil {
+							found = true
+							break
+						}
+					}
+				}
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+func (e Emitter) errorType() string {
+	if e.c.hasTaggedErrors() {
+		return "crate::go_error::GoError"
+	}
+	return rustError
+}
+
+func (e Emitter) newTextError(value string) string {
+	if e.c.hasTaggedErrors() {
+		return "crate::go_error::new_text(" + value + ")"
+	}
+	return "Some(std::rc::Rc::new(" + value + "))"
+}
+
+func (e Emitter) errorByteView(value string) string {
+	if e.c.hasTaggedErrors() {
+		return value + ".text().bytes()"
+	}
+	return value + ".bytes()"
+}
+
+func (e Emitter) errorAssertion(n *ast.TypeAssertExpr) string {
+	p := e.taggedAssertionPlan(n)
+	if p == nil {
+		e.reject(n, "type assertions require an error and a supported named scalar error target")
+	}
+	e.checkSiblingTrapOrder([]ast.Expr{n.X}, "tagged error assertion mixes calls with potentially trapping operands")
+	x := fmt.Sprintf("crate::go_error::as_int(&(%s), %d)", e.eval(n.X, nil), p.id)
+	if t, ok := e.p.Info.TypeOf(n).(*types.Tuple); ok && t.Len() == 2 && e.p.Info.Types[n].HasOk() {
+		return "match " + x + " { Some(v) => (v, true), None => (0i64, false) }"
+	}
+	return x + ".expect(\"Go scalar error type assertion failed\")"
+}
+
+func (e Emitter) errorTypeSwitch(n *ast.TypeSwitchStmt, ret types.Type) string {
+	var assertion *ast.TypeAssertExpr
+	var bind bool
+	switch x := n.Assign.(type) {
+	case *ast.AssignStmt:
+		if x.Tok != token.DEFINE || len(x.Rhs) != 1 || len(x.Lhs) != 1 {
+			e.reject(n, "expected a direct error type switch")
+		}
+		assertion, _ = ast.Unparen(x.Rhs[0]).(*ast.TypeAssertExpr)
+		bind = true
+	case *ast.ExprStmt:
+		assertion, _ = ast.Unparen(x.X).(*ast.TypeAssertExpr)
+	}
+	if !e.c.hasTaggedErrors() || assertion == nil || assertion.Type != nil || !goError(e.p.Info.TypeOf(assertion.X)) {
+		e.reject(n, "type switches require the supported Go scalar error subset")
+	}
+	label := fmt.Sprintf("'go_error_switch_%d", n.Pos())
+	child := e
+	child.loopExit = "break " + label
+	var b strings.Builder
+	b.WriteString(label + ": {\n")
+	if n.Init != nil {
+		b.WriteString(e.stmt(n.Init, ret))
+	}
+	e.checkSiblingTrapOrder([]ast.Expr{assertion.X}, "tagged error type switch mixes calls with potentially trapping operands")
+	b.WriteString("let _g_switch_err = " + e.eval(assertion.X, nil) + ";\n")
+	emitBody := func(c *ast.CaseClause, value string) {
+		if bind {
+			v, ok := e.p.Info.Implicits[c].(*types.Var)
+			if !ok {
+				e.reject(c, "missing type-switch binding")
+			}
+			fmt.Fprintf(&b, "let mut %s = %s;\n", e.object(v, v.Name()), value)
+		}
+		b.WriteString(child.seq(c.Body, ret))
+		b.WriteString("break " + label + ";\n}\n")
+	}
+	var fallback *ast.CaseClause
+	for _, raw := range n.Body.List {
+		item := raw.(*ast.CaseClause)
+		if len(item.List) == 0 {
+			fallback = item
+			continue
+		}
+		if len(item.List) != 1 {
+			e.reject(item, "scalar error switch supports one exact type per case")
+		}
+		t := item.List[0]
+		if e.nilLiteral(t) {
+			b.WriteString("if _g_switch_err.is_none() {\n")
+			emitBody(item, "_g_switch_err.clone()")
+		} else if plan := e.taggedErrorPlan(e.p.Info.TypeOf(t)); plan != nil {
+			fmt.Fprintf(&b, "if let Some(_g_error_int) = crate::go_error::as_int(&_g_switch_err, %d) {\n", plan.id)
+			emitBody(item, "_g_error_int")
+		} else {
+			e.reject(t, "scalar error switch requires a supported named int64 error type")
+		}
+	}
+	if fallback != nil {
+		b.WriteString("{\n")
+		emitBody(fallback, "_g_switch_err.clone()")
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
+
+func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
+	if !c.hasTaggedErrors() {
+		return
+	}
+	top.WriteString("pub mod go_error;\n")
+	var method, tags strings.Builder
+	method.WriteString("fn render(id: u32, value: i64) -> Str {\nmatch id {\n")
+	tags.WriteString("fn type_tag(id: u32) -> &'static str {\nmatch id {\n")
+	for _, p := range c.taggedErrorPlans {
+		if p.testOnly {
+			method.WriteString("#[cfg(test)] ")
+			tags.WriteString("#[cfg(test)] ")
+		}
+		fmt.Fprintf(&method, "%d => %s(value),\n", p.id, p.render)
+		fmt.Fprintf(&tags, "%d => %s,\n", p.id, quote(p.name))
+	}
+	const tail = "_ => unreachable!(\"unknown Go error tag\"),\n}\n}\n"
+	method.WriteString(tail)
+	tags.WriteString(tail)
+	c.files["src/go_error.rs"] = []byte(taggedErrorRuntime + method.String() + tags.String())
+}
+
+func (c *Compiler) taggedIORuntime(base []byte) []byte {
+	if !c.hasTaggedErrors() {
+		return base
+	}
+	f := strings.NewReplacer(
+		"pub type GError = Option<Rc<Str>>;", "pub type GError = crate::go_error::GoError;",
+		"Some(e.clone())", "Some(crate::go_error::Value::Text(e.clone()))",
+		"err.as_ref().is_some_and(|err| EOF.with(|e| Rc::ptr_eq(e, err)))",
+		"matches!(err, Some(crate::go_error::Value::Text(text)) if EOF.with(|e| Rc::ptr_eq(e, text)))",
+	)
+	rt := f.Replace(string(base))
+	for _, name := range []string{"bytes.Reader.ReadAt: negative offset", "strings.Reader.ReadAt: negative offset"} {
+		s := "Str::new(b" + quote(name) + ")"
+		rt = strings.ReplaceAll(rt, "Some(Rc::new("+s+"))", "crate::go_error::new_text("+s+")")
+	}
+	return []byte(rt)
+}
+
+const taggedErrorRuntime = `use crate::go_string::Str;
+use std::rc::Rc;
+
+// Text errors keep allocation identity. A named int64 error keeps the
+// original dynamic type and payload inline, with no heap allocation or
+// evaluation of Error() during construction, copying, or comparison.
+#[derive(Clone, Debug)]
+pub enum Value {
+    Text(Rc<Str>),
+    Int { id: u32, value: i64 },
+}
+pub type GoError = Option<Value>;
+
+impl Value {
+    pub fn text(&self) -> Str {
+        match self {
+            Self::Text(s) => s.as_ref().clone(),
+            Self::Int {id, value} => render(*id, *value),
+        }
+    }
+
+    pub fn int_payload(&self) -> Option<(&'static str, i64)> {
+        match self {
+            Self::Int {id, value} => Some((type_tag(*id), *value)),
+            Self::Text(_) => None,
+        }
+    }
+
+    pub fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Text(l), Self::Text(r)) => Rc::ptr_eq(l, r),
+            (Self::Int {id:l, value:x}, Self::Int {id:r, value:y}) => l == r && x == y,
+            _ => false,
+        }
+    }
+}
+
+pub fn new_text(value: Str) -> GoError {
+    Some(Value::Text(Rc::new(value)))
+}
+
+pub(crate) fn new_int(id: u32, value: i64) -> GoError {
+    Some(Value::Int {id, value})
+}
+
+pub fn error_text(err: &GoError) -> Str {
+    match err {
+        Some(v) => v.text(),
+        None => Str::new(b"<nil>"),
+    }
+}
+
+pub fn error_eq(left: &GoError, right: &GoError) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(l), Some(r)) => l.same(r),
+        _ => false,
+    }
+}
+
+pub(crate) fn as_int(err: &GoError, tag: u32) -> Option<i64> {
+    match err {
+        Some(Value::Int {id, value}) if *id == tag => Some(*value),
+        _ => None,
+    }
+}
+`
