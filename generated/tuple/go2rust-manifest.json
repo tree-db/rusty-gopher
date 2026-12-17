@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/demo/main.go",
+      "rust": "src/ported/cmd/demo/main.rs",
+      "package": "example.net/tuples/cmd/demo",
+      "role": "production",
+      "sha256": "ec07704059275ef0b0c34e1ac29e829d6b4b97a4a35085927b60fc54bc2820d1"
+    },
+    {
+      "go": "tally/pair.go",
+      "rust": "src/ported/tally/pair.rs",
+      "package": "example.net/tuples/tally",
+      "role": "production",
+      "sha256": "d5347608b6fc718b3a5195def224bd3b8c0033d24ad53d6fdcec37e43ae1faac"
+    },
+    {
+      "go": "tally/pair_test.go",
+      "rust": "src/ported/tally/pair_test.rs",
+      "package": "example.net/tuples/tally",
+      "role": "test",
+      "sha256": "bfe785ed8a572df8180e793887528f675a4538f2cb300a59333be6016f1e2657"
+    }
+  ],
+  "not_selected": null
+}

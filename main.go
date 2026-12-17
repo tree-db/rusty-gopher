@@ -73,18 +73,24 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
 	out := f.String("out", "", "new output directory")
+	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
 	}
+	switch *mode {
+	case "fix", "check", "fmt", "none":
+	default:
+		fail("postprocess-mode", "expected fix, check, fmt or none")
+	}
 	c := load(*src)
 	c.emit()
-	if e := c.publish(*out); e != nil {
+	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		return 2
 	}
@@ -296,6 +302,57 @@ func (e Emitter) object(o types.Object, s string) string {
 	}
 	return name(s)
 }
+func (e Emitter) valueType(t types.Type, n ast.Node) string {
+	if v, ok := t.(*types.Named); ok {
+		o := v.Obj()
+		if _, ok := v.Underlying().(*types.Struct); ok && o.Pkg() != nil &&
+			e.c.pkgs[o.Pkg().Path()] != nil && o.Parent() == o.Pkg().Scope() && v.TypeParams().Len() == 0 {
+			return e.object(o, o.Name())
+		}
+	}
+	return e.basic(t, n)
+}
+func (e Emitter) readValue(t types.Type, n ast.Node, v string) string {
+	r := e.valueType(t, n)
+	if r == "String" || strings.HasPrefix(r, "crate::") {
+		return "(" + v + ").clone()"
+	}
+	return v
+}
+func (e Emitter) field(n *ast.SelectorExpr) {
+	sel := e.p.Info.Selections[n]
+	if sel == nil || sel.Kind() != types.FieldVal || sel.Indirect() || len(sel.Index()) != 1 {
+		e.reject(n, "only direct value struct fields")
+	}
+	if _, ok := e.p.Info.TypeOf(n.X).Underlying().(*types.Struct); !ok {
+		e.reject(n, "only direct value struct fields")
+	}
+}
+func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if a.Assign.IsValid() || a.TypeParams != nil {
+		e.reject(a, "type alias or generic type")
+	}
+	node, ok := a.Type.(*ast.StructType)
+	if !ok {
+		e.reject(a, "type declaration is not a struct")
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub struct %s {\n", name(a.Name.Name))
+	for _, f := range node.Fields.List {
+		if len(f.Names) == 0 || f.Tag != nil {
+			e.reject(f, "embedded or tagged field")
+		}
+		t := e.valueType(e.p.Info.TypeOf(f.Type), f.Type)
+		for _, id := range f.Names {
+			if id.Name == "_" {
+				e.reject(id, "blank field")
+			}
+			fmt.Fprintf(&b, "pub %s: %s,\n", name(id.Name), t)
+		}
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
 func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) string {
 	t := tv.Type
 	if want != nil {
@@ -329,13 +386,39 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			e.reject(n, "unresolved identifier")
 		}
 		s := e.object(o, n.Name)
-		if _, ok := o.(*types.Var); ok && e.basic(o.Type(), n) == "String" {
-			return s + ".clone()"
+		if _, ok := o.(*types.Var); ok {
+			return e.readValue(o.Type(), n, s)
 		}
 		return s
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
+	case *ast.CompositeLit:
+		t := info.TypeOf(n)
+		st, ok := t.Underlying().(*types.Struct)
+		if !ok {
+			e.reject(n, "non-struct composite literal")
+		}
+		typ := e.valueType(t, n)
+		var fields []string
+		for ix, el := range n.Elts {
+			if kv, ok := el.(*ast.KeyValueExpr); ok {
+				id := kv.Key.(*ast.Ident)
+				f := info.Uses[id].(*types.Var)
+				fields = append(fields, name(id.Name)+": "+e.eval(kv.Value, f.Type()))
+			} else {
+				f := st.Field(ix)
+				fields = append(fields, name(f.Name())+": "+e.eval(el, f.Type()))
+			}
+		}
+		if len(fields) < st.NumFields() {
+			fields = append(fields, "..Default::default()")
+		}
+		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
+		if info.Selections[n] != nil {
+			e.field(n)
+			return e.readValue(info.TypeOf(n), n, "("+e.eval(n.X, nil)+")."+name(n.Sel.Name))
+		}
 		if id, ok := n.X.(*ast.Ident); ok {
 			if p, ok := info.Uses[id].(*types.PkgName); ok {
 				if e.c.pkgs[p.Imported().Path()] != nil {
@@ -433,10 +516,21 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		sig, ok := info.TypeOf(n.Fun).(*types.Signature)
-		if !ok || sig.Variadic() || sig.Params().Len() != len(n.Args) || sig.TypeParams().Len() > 0 {
+		if !ok || sig.Variadic() || sig.TypeParams().Len() > 0 {
 			e.reject(n, "unsupported call signature")
 		}
 		var args []string
+		if len(n.Args) == 1 && sig.Params().Len() > 1 {
+			expected := make([]types.Type, sig.Params().Len())
+			for i := range expected {
+				expected[i] = sig.Params().At(i).Type()
+				args = append(args, fmt.Sprintf("_garg%d", i))
+			}
+			return "{ let (" + strings.Join(args, ", ") + ") = " + e.tupleValues(n.Args, expected, n) + "; " + e.eval(n.Fun, nil) + "(" + strings.Join(args, ", ") + ") }"
+		}
+		if sig.Params().Len() != len(n.Args) {
+			e.reject(n, "unsupported call arity")
+		}
 		for i, a := range n.Args {
 			args = append(args, e.eval(a, sig.Params().At(i).Type()))
 		}
@@ -452,11 +546,75 @@ func joinArgs(s []string) string {
 	return ", " + strings.Join(s, ", ")
 }
 func (e Emitter) lhs(a ast.Expr) string {
+	if s, ok := a.(*ast.SelectorExpr); ok {
+		e.field(s)
+		return e.lhs(s.X) + "." + name(s.Sel.Name)
+	}
+	if p, ok := a.(*ast.ParenExpr); ok {
+		return e.lhs(p.X)
+	}
 	n, ok := a.(*ast.Ident)
 	if !ok || n.Name == "_" {
 		e.reject(a, "only named scalar assignment")
 	}
 	return e.object(e.p.Info.ObjectOf(n), n.Name)
+}
+
+// A temporary per right-hand value prevents overwriting an input while
+// another RHS still depends on it. Ordinary Go writes then run left to right.
+func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) string {
+	if len(list) == 1 && len(want) > 1 {
+		if t, ok := e.p.Info.TypeOf(list[0]).(*types.Tuple); !ok || t.Len() != len(want) {
+			e.reject(n, "tuple expression arity")
+		}
+		return e.eval(list[0], nil)
+	}
+	if len(list) != len(want) {
+		e.reject(n, "value list arity")
+	}
+	out := make([]string, len(list))
+	for i, x := range list {
+		out[i] = e.eval(x, want[i])
+	}
+	return "(" + strings.Join(out, ", ") + ")"
+}
+func (e Emitter) parallel(n *ast.AssignStmt) string {
+	if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
+		e.reject(n, "parallel compound assignment")
+	}
+	ii := e.p.Info
+	targets := make([]types.Type, len(n.Lhs))
+	names := make([]string, len(n.Lhs))
+	fresh := make([]bool, len(n.Lhs))
+	temp := make([]string, len(n.Lhs))
+	for i, x := range n.Lhs {
+		if id, ok := x.(*ast.Ident); ok && id.Name == "_" {
+			temp[i] = fmt.Sprintf("_gr%d", i)
+			continue
+		}
+		targets[i] = ii.TypeOf(x)
+		if id, ok := x.(*ast.Ident); ok && n.Tok == token.DEFINE {
+			if o := ii.Defs[id]; o != nil {
+				fresh[i] = true
+				targets[i] = o.Type()
+			}
+		}
+		names[i] = e.lhs(x)
+		temp[i] = fmt.Sprintf("_gr%d", i)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "let (%s) = %s;\n", strings.Join(temp, ", "), e.tupleValues(n.Rhs, targets, n))
+	for i, name := range names {
+		if name == "" {
+			continue
+		}
+		if fresh[i] {
+			fmt.Fprintf(&b, "let mut %s: %s = %s;\n", name, e.valueType(targets[i], n.Lhs[i]), temp[i])
+		} else {
+			fmt.Fprintf(&b, "%s = %s;\n", name, temp[i])
+		}
+	}
+	return b.String()
 }
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	switch n := s.(type) {
@@ -466,22 +624,35 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if len(n.Results) == 0 {
 			return "return;\n"
 		}
+		if tuple, ok := ret.(*types.Tuple); ok {
+			targets := make([]types.Type, tuple.Len())
+			for i := range targets {
+				targets[i] = tuple.At(i).Type()
+			}
+			return "return " + e.tupleValues(n.Results, targets, n) + ";\n"
+		}
 		if len(n.Results) != 1 {
-			e.reject(n, "multiple results")
+			e.reject(n, "return arity")
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
 		if len(n.Lhs) != 1 || len(n.Rhs) != 1 {
-			e.reject(n, "multiple assignment not lowered; needs evaluation staging")
+			return e.parallel(n)
+		}
+		if id, ok := n.Lhs[0].(*ast.Ident); ok && id.Name == "_" {
+			if n.Tok != token.ASSIGN {
+				e.reject(n, "blank target with compound operator")
+			}
+			return "let _ = " + e.eval(n.Rhs[0], nil) + ";\n"
 		}
 		a := e.lhs(n.Lhs[0])
 		t := e.p.Info.TypeOf(n.Lhs[0])
 		b := e.eval(n.Rhs[0], t)
 		switch n.Tok {
 		case token.DEFINE:
-			return "let mut " + a + ": " + e.basic(t, n) + " = " + b + ";\n"
+			return "let mut " + a + ": " + e.valueType(t, n) + " = " + b + ";\n"
 		case token.ASSIGN:
 			return a + " = " + b + ";\n"
 		}
@@ -500,16 +671,39 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var b strings.Builder
 		for _, raw := range g.Specs {
 			v := raw.(*ast.ValueSpec)
-			if len(v.Names) != 1 || len(v.Values) > 1 || v.Names[0].Name == "_" {
-				e.reject(v, "single named scalar var only")
+			typs := make([]types.Type, len(v.Names))
+			rust := make([]string, len(v.Names))
+			for i, id := range v.Names {
+				o := e.p.Info.Defs[id]
+				if o == nil {
+					e.reject(id, "unresolved local declaration")
+				}
+				typs[i] = o.Type()
+				rust[i] = e.valueType(typs[i], id)
 			}
-			o := e.p.Info.Defs[v.Names[0]]
-			t := o.Type()
-			init := "Default::default()"
-			if len(v.Values) == 1 {
-				init = e.eval(v.Values[0], t)
+			temps := make([]string, len(v.Names))
+			if len(v.Values) > 0 && len(v.Names) > 1 {
+				for i := range temps {
+					temps[i] = fmt.Sprintf("_gvar%d", i)
+				}
+				fmt.Fprintf(&b, "let (%s) = %s;\n", strings.Join(temps, ", "), e.tupleValues(v.Values, typs, v))
+			} else {
+				for i := range temps {
+					temps[i] = "Default::default()"
+				}
+				if len(v.Values) == 1 {
+					temps[0] = e.eval(v.Values[0], typs[0])
+				}
 			}
-			fmt.Fprintf(&b, "let mut %s: %s = %s;\n", name(o.Name()), e.basic(t, v), init)
+			for i, id := range v.Names {
+				if id.Name == "_" {
+					if len(v.Values) > 0 {
+						fmt.Fprintf(&b, "let _: %s = %s;\n", rust[i], temps[i])
+					}
+				} else {
+					fmt.Fprintf(&b, "let mut %s: %s = %s;\n", name(id.Name), rust[i], temps[i])
+				}
+			}
 		}
 		return b.String()
 	case *ast.IfStmt:
@@ -588,18 +782,24 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			if v.Name() == "" || v.Name() == "_" {
 				e.reject(f, "named scalar parameters required")
 			}
-			args = append(args, "mut "+name(v.Name())+": "+e.basic(v.Type(), f))
+			args = append(args, "mut "+name(v.Name())+": "+e.valueType(v.Type(), f))
 		}
-		if sig.Results().Len() > 1 {
-			e.reject(f, "multiple results")
-		}
-		if sig.Results().Len() == 1 {
-			v := sig.Results().At(0)
-			if v.Name() != "" {
-				e.reject(f, "named result")
+		if count := sig.Results().Len(); count > 0 {
+			results := make([]string, count)
+			for i := range results {
+				v := sig.Results().At(i)
+				if v.Name() != "" {
+					e.reject(f, "named result")
+				}
+				results[i] = e.valueType(v.Type(), f)
 			}
-			rt = v.Type()
-			result = " -> " + e.basic(rt, f)
+			if count == 1 {
+				rt = sig.Results().At(0).Type()
+				result = " -> " + results[0]
+			} else {
+				rt = sig.Results()
+				result = " -> (" + strings.Join(results, ", ") + ")"
+			}
 		}
 	}
 	prefix := "pub fn "
@@ -611,7 +811,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 func (c *Compiler) emit() {
 	var mainName string
 	var top strings.Builder
-	top.WriteString("#![allow(dead_code, unused_mut, unused_parens, non_snake_case, non_upper_case_globals, unreachable_code)]\n")
+	top.WriteString("#![allow(dead_code, unused_parens, non_snake_case, non_upper_case_globals, unreachable_code)]\n")
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		pn := packageName(k)
@@ -658,6 +858,14 @@ func (c *Compiler) emit() {
 							if c.pkgs[v] == nil && v != "fmt" && v != "testing" {
 								e.reject(im, "unsupported import "+v)
 							}
+						}
+						continue
+					}
+					if d.Tok == token.TYPE {
+						for _, raw := range d.Specs {
+							a := raw.(*ast.TypeSpec)
+							body.WriteString(e.structDecl(a))
+							names = append(names, name(a.Name.Name))
 						}
 						continue
 					}
@@ -732,7 +940,7 @@ func (c *Compiler) emit() {
 	}
 	c.files["go2rust-manifest.json"] = append(data, '\n')
 }
-func (c *Compiler) publish(out string) error {
+func (c *Compiler) publish(out, mode string) error {
 	dst, e := filepath.Abs(out)
 	if e != nil {
 		return e
@@ -753,6 +961,14 @@ func (c *Compiler) publish(out string) error {
 		if e = os.WriteFile(f, b, 0644); e != nil {
 			return e
 		}
+	}
+	if mode != "none" {
+		if e = c.postprocess(tmp, mode); e != nil {
+			return e
+		}
+	}
+	if _, e = os.Lstat(dst); !os.IsNotExist(e) {
+		return fmt.Errorf("output must not already exist")
 	}
 	return os.Rename(tmp, dst)
 }

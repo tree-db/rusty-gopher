@@ -15,4 +15,7 @@ flow through to the Rust outcome. On unsupported semantics, fail explicitly;
 do not substitute a handwritten port or a stub and call it emitted coverage.
 Use compile and receipt claims separately from behavior claims. TreeDB or
 another large repository is a held-out stress case, not a special lowering.
+Use the default rustfmt/compiler cleanup on generated files. Keep its receipt;
+do not treat clean formatting, compiler linting, or automatic fixes as proof
+of parity. Run verify.sh for independent Go/Rust behavior and test evidence.
 See the bundle README and verify.sh for the executable workflow.

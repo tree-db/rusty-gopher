@@ -1,0 +1,27 @@
+pair begin 3
+start 3 4
+swap 4 3
+mark read-x 7
+mark read-y 1
+snapshot 7 1
+mark repeat-l 20
+mark repeat-r 30
+repeat 30
+pair mix 31
+mix 31 1 32
+pair one-drop 40
+blank 31 41
+mark drop-l 50
+mark drop-r 51
+pair arg 60
+join 60 61
+forwarded 6061
+struct 1 2 2 1 true
+pair var 70
+pair blankvar 80
+locals 70 71 0 0 81
+pair scope 32
+inside 32 33
+outside 31
+mixed-type stable stable 91
+overlap 6 30

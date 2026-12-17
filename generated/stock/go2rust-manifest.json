@@ -1,0 +1,34 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/show/main.go",
+      "rust": "src/ported/cmd/show/main.rs",
+      "package": "example.net/stockhold/cmd/show",
+      "role": "production",
+      "sha256": "308fbc8189391ac0755f6d537e201bc028d0a1e226f4ff7d77ae08ee0623dcbe"
+    },
+    {
+      "go": "lots/ops.go",
+      "rust": "src/ported/lots/ops.rs",
+      "package": "example.net/stockhold/lots",
+      "role": "production",
+      "sha256": "5eff4a0031eed1a181557bd2fb04ffa30c89d93b3d3cd7658f4a9aa058d58958"
+    },
+    {
+      "go": "lots/ops_test.go",
+      "rust": "src/ported/lots/ops_test.rs",
+      "package": "example.net/stockhold/lots",
+      "role": "test",
+      "sha256": "9d6ae937dae0167f408092ff1af3f11b315b1558ea0c9936557efc456c6efb25"
+    },
+    {
+      "go": "lots/types.go",
+      "rust": "src/ported/lots/types.rs",
+      "package": "example.net/stockhold/lots",
+      "role": "production",
+      "sha256": "37b3604687cc55e117ce444d50e10beb5540595a16b4853a1483e73252ca9612"
+    }
+  ],
+  "not_selected": null
+}
