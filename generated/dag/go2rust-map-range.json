@@ -1,0 +1,7 @@
+{
+  "key_schedule": "ascending initial keys",
+  "values": "read immediately before each visit",
+  "deletion": "skip keys absent at their turn",
+  "insertion": "new keys omitted; reinsertion of an initial key may be visited",
+  "compatibility": "one permitted Go order, not the stock runtime random ordering"
+}

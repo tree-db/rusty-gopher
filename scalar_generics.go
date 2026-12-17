@@ -182,6 +182,10 @@ func (c *Compiler) collectGenericCalls() {
 							direct[cmp] = true
 							return true
 						}
+						if id := standardExactSlices(p, call); id != nil && c.pkgs["slices"] == nil {
+							direct[id] = true
+							return true
+						}
 						id := genericCallee(call.Fun)
 						if id == nil {
 							return true

@@ -5,20 +5,24 @@ import (
 	"go/types"
 )
 
-// TrimSuffix can expose its input's spare capacity even when its argument got
-// there through a local, helper, or another selected package. Until dynamic
-// string-to-byte slice allocation has an exact Go escape model, fail closed
-// across the selected graph when using this view adapter. Constant conversions
-// have cap == len; direct contents-only uses cannot observe the allocation.
-func (c *Compiler) checkTrimSuffixCapacity() {
-	if c.pkgs["bytes"] != nil {
-		return // The standard view adapter is not used in this graph.
-	}
-	paths := c.keys()
-	if !c.usesTrimSuffix(paths) {
+// Dynamic Go conversions can get either a stack buffer or a rounded heap
+// allocation. Check the typed selected graph when a newly supported view
+// adapter or byte-slice record enables that capacity to survive conversion,
+// including through a local, helper, or another package. Constants have
+// cap == len; proven contents-only consumers cannot observe the allocation.
+func (c *Compiler) checkDynamicByteCapacity() {
+	var feature string
+	switch {
+	case c.byteEdits&byteTrimSuffix != 0:
+		feature = "bytes.TrimSuffix"
+	case c.searchPrimitives&(stringTrimSpace|stringSplitAfter) != 0:
+		feature = "string view adapters"
+	case c.usesByteSliceRecords:
+		feature = "records with byte-slice fields"
+	default:
 		return
 	}
-	for _, path := range paths {
+	for _, path := range c.keys() {
 		p := c.pkgs[path]
 		for _, f := range p.Files {
 			var parents []ast.Node
@@ -29,40 +33,13 @@ func (c *Compiler) checkTrimSuffixCapacity() {
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
 					dynamicStringBytes(p.Info, call) && !c.byteCapacityHidden(p, call, parents) {
-					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using bytes.TrimSuffix; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
+					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
 				parents = append(parents, n)
 				return true
 			})
 		}
 	}
-}
-
-func (c *Compiler) usesTrimSuffix(paths []string) bool {
-	for _, path := range paths {
-		p := c.pkgs[path]
-		for _, f := range p.Files {
-			for _, imp := range f.Imports {
-				pkg := p.Info.PkgNameOf(imp)
-				if pkg == nil || pkg.Imported().Path() != "bytes" {
-					continue
-				}
-				trim := false
-				ast.Inspect(f, func(n ast.Node) bool {
-					if call, ok := n.(*ast.CallExpr); ok && !trim {
-						fn := c.standardBytesFunc(p, call)
-						trim = fn != nil && fn.Name() == "TrimSuffix"
-					}
-					return !trim
-				})
-				if trim {
-					return true
-				}
-				break
-			}
-		}
-	}
-	return false
 }
 
 func dynamicStringBytes(info *types.Info, call *ast.CallExpr) bool {

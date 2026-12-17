@@ -68,14 +68,22 @@ cat >"$w/go/cap/main.go" <<'GO'
 package main
 import ("bytes"; "fmt")
 func visible(s string) int { return cap(([]byte(s))) }
-func main() { fmt.Println(visible("abc"), string(bytes.TrimSuffix([]byte("abc"), []byte("c")))) }
+func main() {
+    count:=visible("abc")
+    suffix:=bytes.TrimSuffix([]byte("abc"), []byte("c"))
+    fmt.Println(count,string(suffix))
+}
 GO
 cat >"$w/go/shadow/main.go" <<'GO'
 package main
 import ("bytes"; "fmt")
 func len(s []byte) int { return cap(s) }
 func visible(s string) int { return len([]byte(s)) }
-func main() { fmt.Println(visible("abc"), string(bytes.TrimSuffix([]byte("abc"), []byte("c")))) }
+func main() {
+    count:=visible("abc")
+    suffix:=bytes.TrimSuffix([]byte("abc"), []byte("c"))
+    fmt.Println(count,string(suffix))
+}
 GO
 cat >"$w/go/ok/main.go" <<'GO'
 package main

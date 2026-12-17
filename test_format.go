@@ -56,6 +56,11 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend(crate::go_string::go_quote(item)); } _g_error_line.push(93); ", y)
 			continue
 		}
+		if diagnostics && f[i] == 'v' && testStringSlice(typ) {
+			sliceDisplay = true
+			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend_from_slice(item.bytes()); } _g_error_line.push(93); ", y)
+			continue
+		}
 		if diagnostics && f[i] == 's' && goBytes(types.Unalias(typ)) {
 			// The staged argument is a copied slice header. Apply formatting
 			// to its live backing only after evaluating every argument, as Go
@@ -165,3 +170,20 @@ func (e Emitter) testFatalError(x ast.Expr) string {
 }
 
 func (e Emitter) testErrorf(n *ast.CallExpr) string { return e.testFormatted(n, false) }
+
+// Use the Rust harness's capture for ordinary text. An invalid-UTF-8 Go
+// string has no Rust Display representation; keep its original bytes by
+// writing them directly. Neither path touches the test's failure cell.
+func (e Emitter) testLogf(n *ast.CallExpr) string {
+	for _, arg := range n.Args[1:] {
+		t := e.p.Info.TypeOf(arg)
+		if testPrintScalar(t) == nil && !goError(t) && !goBytes(t) && !testStringSlice(t) {
+			e.reject(arg, "Logf requires exact builtin scalars, byte or string slices, or supported errors")
+		}
+	}
+	e.checkTestPrintOrder(n)
+	return "{ let mut _g_test_log = " + e.formatBytes(n, true) + "; " +
+		"if _g_test_log.last() != Some(&10) { _g_test_log.push(10); } " +
+		"match std::str::from_utf8(&_g_test_log) { Ok(text) => eprint!(\"{}\", text), " +
+		"Err(_) => { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_test_log); } } }"
+}

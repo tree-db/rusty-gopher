@@ -178,7 +178,23 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 						}
 					}
 				}
-			case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
+			case *ast.IndexExpr:
+				// An explicit [T] on a resolved generic function is
+				// a static type application, not a read with bounds.
+				var id *ast.Ident
+				switch x := ast.Unparen(v.X).(type) {
+				case *ast.Ident:
+					id = x
+				case *ast.SelectorExpr:
+					id = x.Sel
+				}
+				if _, generic := e.p.Info.Instances[id]; generic {
+					if _, fn := e.p.Info.Uses[id].(*types.Func); fn {
+						return false
+					}
+				}
+				record(v, required)
+			case *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
 				record(v, required)
 			case *ast.SelectorExpr:
 				if sel := e.p.Info.Selections[v]; sel != nil && sel.Indirect() {

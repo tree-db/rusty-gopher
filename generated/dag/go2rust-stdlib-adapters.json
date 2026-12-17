@@ -1,0 +1,1 @@
+{"provided":["bytes.IndexByte","unicode/utf8.Valid","encoding/json.Valid (JSON v1 syntax)","strconv.ParseUint (base 16, bit size 16)","strings.Join","strings.Fields","strings.Index","strings.IndexAny","slices.SortFunc (exact Go 1.26.3, inline string/int comparator)","slices.Equal (string/int)"]}
