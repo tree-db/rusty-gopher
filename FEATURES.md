@@ -17,7 +17,7 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 | Package data | Constant-initialized readonly scalars and flat tables used through admitted operations such as strings.Join and static map range. | Mutable globals, alias escape, dynamic init and init functions. Rust internals are not a stable API. |
 | Flow | If/else, basic for/range, switch without tag, loop control, primitive string panic. | Switch tags, select, go/channels, arbitrary labels and deferred work. |
 | Library | Narrow fmt.Println, errors.New and string/nil error semantics, UTF-8/JSON v1 validation, byte search, ParseUint 16/16, Big/LittleEndian 16/32/64, strings.Join, sort.Search. | General stdlib, I/O, sync/concurrency, custom errors, error identity, Go fmt method dispatch. |
-| Tests and cleanup | Direct same-package unit tests, Fatal, limited Errorf, rustfmt and rustc safe fix. | Fuzz/benchmarks, general testing API, outer-package tests, recovered panic equivalence, perf parity. |
+| Tests and cleanup | Direct same-package unit tests, Fatal, limited Errorf, opt-in fixed-count benchmark workloads, rustfmt and rustc safe fix. | Fuzzing, timed/calibrated benchmarks, general testing API, general outer-package tests, recovered panic equivalence, perf parity. |
 
 ## Real package receipts
 
@@ -306,7 +306,8 @@ Captured test-fixture reads specialize exact `os.ReadFile` only under explicit f
 - TrimSuffix changes only the slice view, keeping the original offset, backing and capacity. It
   doesn't require the heap profile. See [Go/Rust parity and alias checks](verify-byte-edits.sh).
 - In graphs using `bytes.TrimSuffix`, `strings.TrimSpace`, `strings.SplitAfter`,
-  or slices of records with byte-slice fields, dynamic string-to-byte
+  `filepath.Base`, `filepath.Glob`, or slices of records with byte-slice fields,
+  dynamic string-to-byte
   conversions are admitted only for proven contents-only consumers. Go's
   conversion capacity can vary with escape analysis; carrying a slice through
   a view, helper or record must not silently substitute cap=len. Constant
@@ -315,7 +316,10 @@ Captured test-fixture reads specialize exact `os.ReadFile` only under explicit f
   [string-view boundary replay](verify-string-view-boundaries.sh).
 - `strings.SplitAfter` refuses sibling calls mixed with potentially trapping
   operands when evaluation order is not proven, as do `strings.Cut` and
-  `strings.HasPrefix`. Bind the operands separately in the intended order.
+  `strings.HasPrefix`. `bytes.Index`, `bytes.HasSuffix`, `bytes.TrimSuffix` and
+  `bytes.ReplaceAll` also check their arguments and enclosing operand groups.
+  Bind ambiguous operands separately in the intended order.
+  [Byte adapter ordering replay](verify-byte-adapter-order.sh).
 
 ### Offline test fixtures and Linux filepath operations
 
@@ -337,3 +341,28 @@ Captured test-fixture reads specialize exact `os.ReadFile` only under explicit f
 ### Read-only byte pipeline effects
 
 A typed, straight-line byte helper can rebind local slice headers and call exact read-only `bytes.ReplaceAll` and `bytes.TrimSuffix` without obscuring sibling storage reads. The proof forbids writes through aliases, append/copy, pointer or global rebinds, and unknown calls in the helper; actual argument expressions are still checked independently. [Replay](verify-readonly-byte-effects.sh) demonstrates both a returned alias and a fresh copy, and refuses valid Go cases that mutate the referenced storage.
+
+### Original benchmark workloads at a fixed count
+
+- Explicit `--bench-replay N --package PATH --tests include` translates
+  supported same-package benchmark bodies in the same Rust files as their
+  original unit tests. Benchmarks are ignored by normal Cargo tests and run
+  separately with `-- --ignored`. The JSON receipt names the original and Rust
+  roots and fixes `B.N`; unsupported handle use fails without writing output.
+- `ResetTimer` is a checked source marker, not an operating timer. Workload
+  testing does not imply timing, allocation, or calibration equivalence.
+  [Go-varint v0.0.7 replay](GO-VARINT-V007-REPLAY.md) exercises nine unchanged
+  unit tests plus two original seven-iteration workloads and 8,196 independent
+  output records in each profile. This does not port the TreeDB MVCC benchmarks.
+
+### Concrete byte-reader positioning
+
+- A direct call on a supported `*bytes.Reader` honors `SeekStart`,
+  `SeekCurrent` and `SeekEnd`, Go's wrapping int64 addition, independent
+  errors, nil-receiver argument order and cursor sharing across concrete
+  aliases and supported interfaces. A successful rewind uses only the
+  existing position and backing, without copying the buffer. Error and
+  step observations are replayed by [the Seek test](verify-bytes-reader-seek.sh).
+- Does not admit a general `io.Seeker`, `ReadRune` or `UnreadRune`. The
+  existing Go-reader runtime and generated artifacts are unchanged when
+  seeking is unused.

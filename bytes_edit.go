@@ -35,6 +35,18 @@ func (c *Compiler) standardBytesFunc(p *Package, n *ast.CallExpr) *types.Func {
 	return f
 }
 
+// These newly admitted calls evaluate byte operands before entering the
+// adapter. An unsequenced trap must not jump ahead of a sibling Go call.
+func (c *Compiler) checkedByteAdapter(p *Package, n *ast.CallExpr) bool {
+	if f := c.standardBytesFunc(p, n); f != nil {
+		switch f.Name() {
+		case "Index", "HasSuffix", "TrimSuffix", "ReplaceAll":
+			return true
+		}
+	}
+	return false
+}
+
 // Only exact standard-library calls use the byte helpers. In particular, the
 // first TrimSuffix argument may escape in its result, unlike ReplaceAll's
 // read-only inputs and TrimSuffix's comparison argument.

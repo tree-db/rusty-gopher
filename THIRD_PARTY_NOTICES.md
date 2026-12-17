@@ -10,6 +10,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/xtext-tag`, `generated/tag`, `generated/stringset` | `golang.org/x/text` v0.34.0; [license](upstream/xtext-tag/LICENSE) and [patent grant](upstream/xtext-tag/PATENTS). |
 | `upstream/go-cmerge` and `generated/go-cmerge` | Go 1.26.3 `internal/coverage/cmerge` and its real `internal/coverage` dependency; [license](upstream/go-cmerge/LICENSE) and [patent grant](upstream/go-cmerge/PATENTS). |
 | `upstream/go-varint` and `generated/go-varint` | [multiformats/go-varint v0.0.6](https://github.com/multiformats/go-varint/tree/v0.0.6); [MIT notice](upstream/go-varint/LICENSE). The exact stdlib binary and byte-reader adapters implement Go 1.26.3 semantics under its existing notice below. |
+| `upstream/go-varint-v007` and `generated/go-varint-v007` | [multiformats/go-varint v0.0.7](https://github.com/multiformats/go-varint/tree/v0.0.7); [MIT notice](upstream/go-varint-v007/LICENSE). |
 | Go-derived Unicode printability and Go heap profile table data embedded in emitted runtime files | Go 1.26.3; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-slicewriter`, `generated/slicewriter` | Go 1.26.3 `internal/coverage/slicewriter`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-edit`, `generated/edit`, and the stable sort adapter | Go 1.26.3 `cmd/internal/edit` and `sort`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |

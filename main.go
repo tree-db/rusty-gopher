@@ -114,7 +114,11 @@ type Compiler struct {
 	usesByteReader, usesSeededByteBuffer    bool
 	usesBinaryReadUvarint, usesBinaryVarint bool
 	usesBitsLen64                           bool
+	usesBytesReaderSeek                     bool
 	bufferWritePos                          token.Pos
+
+	benchmarkN       int64
+	benchmarkHandles map[*types.Func]*types.Var
 }
 type Entry struct {
 	Go      string `json:"go"`
@@ -146,7 +150,7 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit] [--test-file NAME_test.go] [--test-fixtures DIR] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit] [--test-file NAME_test.go] [--test-fixtures DIR] [--bench-replay N] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
@@ -155,6 +159,7 @@ func run() (exit int) {
 	var testFiles []string
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
+	bench := f.Int64("bench-replay", 0, "explicit fixed positive B.N for original same-package benchmark workload replays")
 	stockStdlib := f.Bool("stock-stdlib", false, "translate an explicit package graph from the current Go toolchain")
 	var stockDependencies []string
 	f.Func("stdlib-dependency", "one original standard import path, repeat with --stock-stdlib", func(s string) error {
@@ -195,10 +200,16 @@ func run() (exit int) {
 	if *testFixtures != "" && (*selector == "" || *tests == "omit") {
 		fail("test-fixtures", "requires one --package and included tests")
 	}
+	f.Visit(func(option *flag.Flag) {
+		if option.Name == "bench-replay" && (*bench <= 0 || *selector == "" || *tests != "include") {
+			fail("benchmark-replay", "--bench-replay requires a positive iteration count, explicit --package and --tests include")
+		}
+	})
 	if !*stockStdlib && len(stockDependencies) != 0 {
 		fail("stdlib-graph", "--stdlib-dependency requires --stock-stdlib")
 	}
 	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies)
+	c.benchmarkN = *bench
 	if *tests == "unit" {
 		c.selectUnitFiles(*selector, testFiles)
 	}
@@ -472,6 +483,7 @@ func quote(s string) string {
 
 type Emitter struct {
 	typedRecover     *typedRecoverPlan
+	benchmark        *types.Var
 	recursiveLocal   *recursiveLocal
 	recursiveBorrow  map[types.Object]string
 	recursiveResume  string
@@ -859,6 +871,11 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	if e.benchmark != nil {
+		if code := e.benchmarkExpr(x); code != "" {
+			return code
+		}
+	}
 	if code := e.testPacketExpr(x); code != "" {
 		return code
 	}
@@ -1259,6 +1276,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if !e.skipPanicOrder && e.c.checkedByteAdapter(e.p, n) {
+			e.checkSiblingTrapOrder(n.Args, "byte adapter arguments mix calls with potentially trapping operands")
+		}
 		e.checkNamedPanicCall(n)
 		if b, ok := e.ownedBufferCalls[n]; ok {
 			return e.emitOwnedBufferCall(n, b)
@@ -2507,6 +2527,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.slots = e.findSlots(f, sig)
 	e.arraySlots = e.findArraySlots(f, sig)
 	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")
+	e.benchmark = e.c.benchmarkHandles[fn]
+	isHarness := isTest || e.benchmark != nil
 	if isTest {
 		if !testingParam(e.p, f, "T") || !goTestSyntax(f, "T") {
 			e.reject(f, "only standard TestX(*testing.T) supported")
@@ -2555,7 +2577,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	result := ""
 	var resultDecls strings.Builder
 	var rt types.Type
-	if !isTest {
+	if !isHarness {
 		if sig.Variadic() && e.testPacket == nil {
 			e.variadicSlice(sig, f)
 		}
@@ -2631,8 +2653,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if e.genericName != "" || helper != nil || e.c.privateRecordSignature(sig) {
 		prefix = "pub(crate) fn "
 	}
-	if isTest {
+	if isHarness {
 		prefix = "#[test]\nfn "
+		if e.benchmark != nil {
+			prefix = "#[test]\n#[ignore = \"fixed-count Go benchmark workload replay\"]\nfn "
+		}
 	}
 	e.checkNamedArrayReturns(f.Body, sig.Results())
 	e.checkIOOwnershipStores(f.Body)
@@ -2642,7 +2667,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		code = e.typedRecoverBody(code)
 	}
 	code = resultDecls.String() + code
-	if isTest {
+	if isHarness {
+		if e.benchmark != nil {
+			code = e.benchmarkPrelude() + code
+		}
 		state, failed := "let mut _g_failed = false;", "_g_failed"
 		if e.useTestCell || len(e.closures) > 0 {
 			state, failed = "let _g_failed = std::cell::Cell::new(false);", "_g_failed.get()"
@@ -2660,7 +2688,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if receiverType != "" {
 		return "impl " + receiverType + " {\n" + body + "}\n", false
 	}
-	return body, !isTest
+	return body, !isHarness
 }
 func allowedImport(v string) bool {
 	switch v {
@@ -2673,6 +2701,7 @@ func (c *Compiler) emit() {
 	c.collectTaggedErrors()
 	c.genericContext = types.NewContext()
 	c.collectTestHelpers()
+	c.collectBenchmarks()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.recordRangeOnlyFormals()

@@ -20,7 +20,14 @@ func Marker(data []byte) (int,bool,int,int) {
  return bytes.Index(data,marker),bytes.HasSuffix(data,end),len(marker),cap(end)
 }
 func Ops(data,pattern []byte) (int,bool,[]byte,[]string,string) {
- return bytes.Index(data,pattern),bytes.HasSuffix(data,pattern),bytes.TrimSuffix(data,pattern),strings.SplitAfter(string(data),string(pattern)),strings.TrimSpace(string(data))
+ // Stage these independent reads so the fixture tests byte/view semantics,
+ // not the separately checked call and conversion operand-order subset.
+ i:=bytes.Index(data,pattern)
+ match:=bytes.HasSuffix(data,pattern)
+ suffix:=bytes.TrimSuffix(data,pattern)
+ parts:=strings.SplitAfter(string(data),string(pattern))
+ trim:=strings.TrimSpace(string(data))
+ return i,match,suffix,parts,trim
 }
 func RawSplit(s,sep string) []string{return strings.SplitAfter(s,sep)}
 func RawTrim(s string) string{return strings.TrimSpace(s)}

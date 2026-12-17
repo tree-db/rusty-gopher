@@ -66,9 +66,10 @@ func (e Emitter) constantMapRow(x ast.Expr, want *types.Map) bool {
 }
 func (e Emitter) checkMapOrder(root ast.Node) {
 	type flags struct {
-		lookup, call bool
-		snapshot     bool // any backing snapshot during the operand
-		freeSnapshot bool // not required before an ordinary call inside this operand
+		lookup, call    bool
+		snapshot        bool // any backing snapshot during the operand
+		freeSnapshot    bool // not required before an ordinary call inside this operand
+		byteAdapterCall bool // an exact byte adapter in this operand's evaluated expression
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -147,6 +148,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.lookup = true
 				}
 			case *ast.CallExpr:
+				f.byteAdapterCall = f.byteAdapterCall || e.c.checkedByteAdapter(e.p, p)
 				if byteSnapshotInput(e.p, p) != nil {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
@@ -200,6 +202,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.lookup = old.lookup || f.lookup
 			old.call = old.call || f.call
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
+			old.byteAdapterCall = old.byteAdapterCall || f.byteAdapterCall
+		}
+		if len(group) > 1 && old.byteAdapterCall {
+			e.checkSiblingTrapOrder(group, "byte adapter in enclosing operands mixes calls with potentially trapping operands")
 		}
 	}
 	// A fixed array field's address uses the owner expression. The
@@ -217,6 +223,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		return x
 	}
 	ast.Inspect(root, func(n ast.Node) bool {
+		if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+			return false
+		}
 		switch p := n.(type) {
 		case *ast.BinaryExpr:
 			if p.Op != token.LAND && p.Op != token.LOR {

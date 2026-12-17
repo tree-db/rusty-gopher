@@ -1,0 +1,89 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"math"
+	"testing"
+
+	p "example.org/seek-probe/probe"
+)
+
+func code(e error) string {
+	if e == nil {
+		return "-"
+	}
+	if p.EOF(e) {
+		return "EOF"
+	}
+	return fmt.Sprintf("%x", e.Error())
+}
+
+func main() {
+	i := 0
+	for kind := 0; kind < 3; kind++ {
+		for _, start := range []int64{0, 1, 2, 4, 8, 1 << 62, math.MaxInt64} {
+			for _, delta := range []int64{
+				math.MinInt64, math.MinInt64 + 1, -(1 << 62), -10, -6, -2, -1, 0,
+				1, 2, 5, 6, 10, 1 << 62, math.MaxInt64 - 1, math.MaxInt64,
+			} {
+				for _, mode := range []int{-1, io.SeekStart, io.SeekCurrent, io.SeekEnd, 3} {
+					var buf []byte
+					switch kind {
+					case 1:
+						buf = []byte{}
+					case 2:
+						buf = []byte{9, 4, 0, 255, 7, 22, 37}[1:6]
+					}
+					r := p.Open(buf)
+					alias := r
+					if _, e := p.Seek(r, start, io.SeekStart); e != nil {
+						panic(e)
+					}
+					n, e := p.Seek(alias, delta, mode)
+					c, ce := p.Cursor(r)
+					if ce != nil {
+						panic(ce)
+					}
+					copyEqual, independentEqual := p.Same(e, e), false
+					if e != nil {
+						_, another := p.Seek(alias, delta, mode)
+						if code(another) != code(e) {
+							panic("repeat failure changed text")
+						}
+						independentEqual = p.Same(e, another)
+					}
+					if len(buf) != 0 {
+						buf[(i+3)%len(buf)] ^= byte(i)
+					}
+					val, re := p.ReadOne(r)
+					end, ce := p.Cursor(alias)
+					if ce != nil {
+						panic(ce)
+					}
+					p.Rewind(alias)
+					rewound, rr := p.ReadOne(r)
+					fmt.Printf("ROW %d %d %s %d %t %t %d %s %d %d %s\n",
+						i, n, code(e), c, copyEqual, independentEqual, val, code(re), end, rewound, code(rr))
+					i++
+				}
+			}
+		}
+	}
+	marked := []byte{0}
+	trapped := func() (recovered bool) {
+		defer func() { recovered = recover() != nil }()
+		p.NilTrap(marked)
+		return
+	}()
+	fmt.Printf("NIL %t %d\n", trapped, marked[0])
+	r := p.Open([]byte("xy"))
+	n := testing.AllocsPerRun(64, func() {
+		p.Rewind(r)
+		b, e := p.ReadOne(r)
+		if e != nil || b != 'x' {
+			panic("rewind lost read")
+		}
+	})
+	fmt.Printf("ALLOC %.0f per successful rewind/read\n", n)
+}
