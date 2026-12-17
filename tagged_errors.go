@@ -11,11 +11,33 @@ import (
 )
 
 type taggedErrorPlan struct {
-	n        *types.Named
-	id       uint32
-	name     string
-	render   string
-	testOnly bool
+	stringValue bool
+	n           *types.Named
+	id          uint32
+	name        string
+	render      string
+	testOnly    bool
+}
+
+func (p *taggedErrorPlan) constructor() string {
+	if p.stringValue {
+		return "new_str"
+	}
+	return "new_int"
+}
+func (p *taggedErrorPlan) extraction() string {
+	if p.stringValue {
+		return "as_str"
+	}
+	return "as_int"
+}
+func directStringErrorText(p *Package, x ast.Expr, recv *types.Var) bool {
+	c, ok := ast.Unparen(x).(*ast.CallExpr)
+	if !ok || len(c.Args) != 1 || c.Ellipsis.IsValid() || !p.Info.Types[c.Fun].IsType() || !types.Identical(p.Info.TypeOf(c), types.Typ[types.String]) {
+		return false
+	}
+	id, ok := ast.Unparen(c.Args[0]).(*ast.Ident)
+	return ok && p.Info.ObjectOf(id) == recv
 }
 
 func (c *Compiler) hasTaggedErrors() bool { return len(c.taggedErrors) != 0 }
@@ -86,7 +108,7 @@ func (c *Compiler) collectTaggedErrors() {
 				sig := fn.Type().(*types.Signature)
 				recv := sig.Recv()
 				n := e.nominalScalar(recv.Type())
-				if n == nil || !types.Identical(n.Underlying(), types.Typ[types.Int64]) {
+				if n == nil || !types.Identical(n.Underlying(), types.Typ[types.Int64]) && !types.Identical(n.Underlying(), types.Typ[types.String]) {
 					continue
 				}
 				iface := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
@@ -94,12 +116,16 @@ func (c *Compiler) collectTaggedErrors() {
 					continue
 				}
 				ret, ok := d.Body.List[0].(*ast.ReturnStmt)
-				if !ok || len(ret.Results) != 1 || !totalErrorText(c, p, ret.Results[0], recv) {
+				if !ok || len(ret.Results) != 1 {
+					continue
+				}
+				isString := types.Identical(n.Underlying(), types.Typ[types.String])
+				if isString && !directStringErrorText(p, ret.Results[0], recv) || !isString && !totalErrorText(c, p, ret.Results[0], recv) {
 					continue
 				}
 				file := c.fs.File(f.Pos()).Name()
 				plans = append(plans, &taggedErrorPlan{
-					n: n, name: n.Obj().Pkg().Path() + "." + n.Obj().Name(),
+					stringValue: isString, n: n, name: n.Obj().Pkg().Path() + "." + n.Obj().Name(),
 					render:   "crate::" + packageName(path) + "::" + flatMethodName(n, "Error"),
 					testOnly: c.testOnly[path] || strings.HasSuffix(file, "_test.go"),
 				})
@@ -212,9 +238,13 @@ func (e Emitter) errorAssertion(n *ast.TypeAssertExpr) string {
 		e.reject(n, "type assertions require an error and a supported named scalar error target")
 	}
 	e.checkSiblingTrapOrder([]ast.Expr{n.X}, "tagged error assertion mixes calls with potentially trapping operands")
-	x := fmt.Sprintf("crate::go_error::as_int(&(%s), %d)", e.eval(n.X, nil), p.id)
+	x := fmt.Sprintf("crate::go_error::%s(&(%s), %d)", p.extraction(), e.eval(n.X, nil), p.id)
 	if t, ok := e.p.Info.TypeOf(n).(*types.Tuple); ok && t.Len() == 2 && e.p.Info.Types[n].HasOk() {
-		return "match " + x + " { Some(v) => (v, true), None => (0i64, false) }"
+		zero := "0i64"
+		if p.stringValue {
+			zero = "crate::go_string::Str::default()"
+		}
+		return "match " + x + " { Some(v) => (v, true), None => (" + zero + ", false) }"
 	}
 	return x + ".expect(\"Go scalar error type assertion failed\")"
 }
@@ -271,7 +301,7 @@ func (e Emitter) errorTypeSwitch(n *ast.TypeSwitchStmt, ret types.Type) string {
 			b.WriteString("if _g_switch_err.is_none() {\n")
 			emitBody(item, "_g_switch_err.clone()")
 		} else if plan := e.taggedErrorPlan(e.p.Info.TypeOf(t)); plan != nil {
-			fmt.Fprintf(&b, "if let Some(_g_error_int) = crate::go_error::as_int(&_g_switch_err, %d) {\n", plan.id)
+			fmt.Fprintf(&b, "if let Some(_g_error_int) = crate::go_error::%s(&_g_switch_err, %d) {\n", plan.extraction(), plan.id)
 			emitBody(item, "_g_error_int")
 		} else {
 			e.reject(t, "scalar error switch requires a supported named int64 error type")
@@ -293,18 +323,34 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 	var method, tags strings.Builder
 	method.WriteString("fn render(id: u32, value: i64) -> Str {\nmatch id {\n")
 	tags.WriteString("fn type_tag(id: u32) -> &'static str {\nmatch id {\n")
+	hasString := false
 	for _, p := range c.taggedErrorPlans {
+		hasString = hasString || p.stringValue
 		if p.testOnly {
-			method.WriteString("#[cfg(test)] ")
 			tags.WriteString("#[cfg(test)] ")
 		}
-		fmt.Fprintf(&method, "%d => %s(value),\n", p.id, p.render)
+		if !p.stringValue {
+			if p.testOnly {
+				method.WriteString("#[cfg(test)] ")
+			}
+			fmt.Fprintf(&method, "%d => %s(value),\n", p.id, p.render)
+		}
 		fmt.Fprintf(&tags, "%d => %s,\n", p.id, quote(p.name))
 	}
 	const tail = "_ => unreachable!(\"unknown Go error tag\"),\n}\n}\n"
 	method.WriteString(tail)
 	tags.WriteString(tail)
-	c.files["src/go_error.rs"] = []byte(taggedErrorRuntime + method.String() + tags.String())
+	rt := taggedErrorRuntime
+	if hasString {
+		rt = strings.NewReplacer(
+			"Int { id: u32, value: i64 },", "Int { id: u32, value: i64 },\n    NamedStr { id: u32, value: Str },",
+			"Self::Text(s) => s.as_ref().clone(),", "Self::Text(s) => s.as_ref().clone(),\n            Self::NamedStr {value,..} => value.clone(),",
+			"Self::Text(_) => None,", "Self::Text(_) | Self::NamedStr {..} => None,",
+			"(Self::Int {id:l, value:x}, Self::Int {id:r, value:y}) => l == r && x == y,",
+			"(Self::Int {id:l, value:x}, Self::Int {id:r, value:y}) => l == r && x == y,\n            (Self::NamedStr {id:l, value:x}, Self::NamedStr {id:r, value:y}) => l == r && x == y,",
+		).Replace(rt) + taggedStringErrorRuntime
+	}
+	c.files["src/go_error.rs"] = []byte(rt + method.String() + tags.String())
 }
 
 func (c *Compiler) taggedIORuntime(base []byte) []byte {
@@ -389,6 +435,18 @@ pub(crate) fn as_int(err: &GoError, tag: u32) -> Option<i64> {
     match err {
         Some(Value::Int {id, value}) if *id == tag => Some(*value),
         _ => None,
+    }
+}
+`
+
+const taggedStringErrorRuntime = `
+pub(crate) fn new_str(id:u32, value:Str)->GoError {
+    Some(Value::NamedStr{id,value})
+}
+pub(crate) fn as_str(err:&GoError, tag:u32)->Option<Str>{
+    match err{
+        Some(Value::NamedStr{id,value}) if *id==tag => Some(value.clone()),
+        _=>None,
     }
 }
 `

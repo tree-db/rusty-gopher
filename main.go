@@ -44,6 +44,7 @@ type Package struct {
 	State int
 }
 type Compiler struct {
+	usesTypedPanic       bool
 	root                 string
 	workspaceOff         bool
 	genericDecls         map[*ast.FuncDecl]*genericDecl
@@ -71,6 +72,8 @@ type Compiler struct {
 	usesSubtests         bool
 	usesTestPackets      bool
 	usesSlice            bool
+	usesSlicesSort       bool
+	usesSlicesEqual      bool
 	usesArrayFields      bool
 	usesFormatInt10      bool
 	usesStd              bool
@@ -83,7 +86,9 @@ type Compiler struct {
 	usesJSON             bool
 	usesSearch, usesJoin bool
 	usesContains         bool
+	stringScans          stringScans
 	usesMap              bool
+	usesMapRange         bool
 	usesPtr              bool
 	usesBytesCompare     bool
 	usesBytesRepeat      bool
@@ -406,8 +411,12 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	typedRecover     *typedRecoverPlan
+	recursiveLocal   *recursiveLocal
+	recursiveBorrow  map[types.Object]string
 	arraySlots       map[*types.Var]bool
 	closures         map[*types.Var]*ast.FuncLit
+	formatReporters  map[*types.Var]formatReporter
 	slots            map[*types.Var]bool
 	c                *Compiler
 	p                *Package
@@ -487,6 +496,9 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 	return ""
 }
 func (e Emitter) object(o types.Object, s string) string {
+	if capture := e.recursiveBorrow[o]; capture != "" {
+		return "(*" + capture + ")"
+	}
 	if o != nil && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() {
 		if _, ok := e.c.pkgs[o.Pkg().Path()]; !ok {
 			panic("unexpected external object")
@@ -602,7 +614,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return "crate::go_ptr::Ptr<" + e.valueType(el, n) + ">"
 	}
 	if m := e.mapType(t, n); m != nil {
-		return "crate::go_map::Map<" + e.basic(m.Key(), n) + ", " + e.basic(m.Elem(), n) + ">"
+		return "crate::go_map::Map<" + e.basic(m.Key(), n) + ", " + e.valueType(m.Elem(), n) + ">"
 	}
 	if goError(t) {
 		return e.errorType()
@@ -780,7 +792,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	if goError(want) && !goError(info.TypeOf(x)) && !e.nilLiteral(x) {
 		if plan := e.taggedBoxPlan(x, want); plan != nil {
 			e.checkSiblingTrapOrder([]ast.Expr{x}, "tagged error boxing mixes calls with potentially trapping operands")
-			return fmt.Sprintf("crate::go_error::new_int(%d, %s)", plan.id, e.eval(x, nil))
+			return fmt.Sprintf("crate::go_error::%s(%d, %s)", plan.constructor(), plan.id, e.eval(x, nil))
 		}
 		e.reject(x, "conversion from unsupported concrete value to Go error")
 	}
@@ -1161,8 +1173,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if out, ok := e.readerCall(n); ok {
 			return out
 		}
+		if code, ok := e.exactSlicesCall(n); ok {
+			return code
+		}
 		if cmp := standardCompare(e.p, n); cmp != nil && e.c.pkgs["cmp"] == nil {
-			return e.compareStrings(n, cmp)
+			return e.compareExactOrdered(n, cmp)
 		}
 		if g := e.c.genericCalls[n]; g != nil {
 			return e.emitGenericCall(n, g)
@@ -1179,6 +1194,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
+			if e.recursiveLocal != nil && info.ObjectOf(id) == e.recursiveLocal.v {
+				return e.recursiveLocalCall(n, e.recursiveLocal)
+			}
+			if v, ok := info.ObjectOf(id).(*types.Var); ok {
+				if p, tracked := e.formatReporters[v]; tracked {
+					return e.emitFormatReporter(n, p)
+				}
+			}
 			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.closures[v] != nil {
 				sig := v.Type().(*types.Signature)
 				if sig.Params().Len() != len(n.Args) || n.Ellipsis.IsValid() {
@@ -1371,6 +1394,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "strings.Contains":
 						adapter = "strings_contains"
 						e.c.usesContains = true
+					case "strings.Fields":
+						adapter = "strings_fields"
+						e.c.stringScans |= stringFields
+					case "strings.Index":
+						adapter = "strings_index"
+						e.c.stringScans |= stringIndex
+					case "strings.IndexAny":
+						adapter = "strings_index_any"
+						e.c.stringScans |= stringIndexAny
 					case "strings.Join":
 						adapter = "strings_join"
 						e.c.usesJoin = true
@@ -1460,6 +1492,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							e.reject(n, "Helper requires no arguments")
 						}
 						return "()"
+					case "Logf":
+						return e.testLogf(n)
 					case "Fatalf":
 						return e.testFormatted(n, true)
 					case "Error":
@@ -1543,6 +1577,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + initializer + ")"
 					}
 				case "panic":
+					if len(n.Args) == 1 {
+						if p := e.taggedErrorPlan(info.TypeOf(n.Args[0])); p != nil && p.stringValue {
+							e.c.usesTypedPanic = true
+							return fmt.Sprintf("crate::go_typed_panic::panic_named_str(%d, %s, %s)", p.id, quote(p.name), e.eval(n.Args[0], nil))
+						}
+					}
 					if len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) && e.nominalScalar(info.TypeOf(n.Args[0])) == nil {
 						return "panic!(\"{}\", " + e.eval(n.Args[0], nil) + ")"
 					}
@@ -1756,10 +1796,14 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 	label := fmt.Sprintf("'go_loop_%d", n.Pos())
 	b.WriteString("{\n")
 	if _, isMap := t.(*types.Map); isMap {
-		if e.globalVar(n.X) == nil {
-			e.reject(n.X, "only read-only global map literal range is supported")
+		if e.globalVar(n.X) != nil {
+			fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri,_grvalue) in _grange {\n", e.evalTableRead(n.X), label)
+		} else {
+			e.mapType(t, n.X)
+			e.c.usesMapRange = true
+			fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in _grange.keys_at_range_start() {\n", e.eval(n.X, nil), label)
+			b.WriteString("let (_grvalue, _g_present) = _grange.get_ok(&_gri);\nif !_g_present { continue; }\n")
 		}
-		fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri,_grvalue) in _grange {\n", e.evalTableRead(n.X), label)
 		bind(n.Key, "_gri")
 		bind(n.Value, "_grvalue")
 	} else if slice := e.sliceType(t, n.X); slice != nil {
@@ -1813,6 +1857,17 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if p := e.typedRecover; p != nil && s == p.entry {
+		return ""
+	}
+	if p := e.recursiveLocal; p != nil {
+		if s == p.declaration {
+			return ""
+		}
+		if s == p.init {
+			return e.recursiveLocalFn(p)
+		}
+	}
 	if e.abiPlan != nil && e.abiPlan.skip[s] {
 		return ""
 	}
@@ -1820,6 +1875,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.BlockStmt:
 		return "{\n" + e.seq(n.List, ret) + "}\n"
 	case *ast.ReturnStmt:
+		if e.typedRecover != nil {
+			return e.typedRecoverReturn(n)
+		}
 		if len(n.Results) == 0 {
 			if e.naked != "" {
 				return "return " + e.naked + ";\n"
@@ -1854,6 +1912,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		if len(n.Lhs) == 1 && len(n.Rhs) == 1 && n.Tok == token.DEFINE {
 			if id, ok := n.Lhs[0].(*ast.Ident); ok {
+				if v, ok := e.p.Info.Defs[id].(*types.Var); ok {
+					if _, tracked := e.formatReporters[v]; tracked {
+						return ""
+					}
+				}
 				if v, ok := e.p.Info.Defs[id].(*types.Var); ok && e.closures[v] != nil {
 					return e.closureDecl(v, e.closures[v])
 				}
@@ -2248,6 +2311,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 		e.testHandles = map[*types.Var]bool{sig.Params().At(0): true}
 	}
+	e.formatReporters = e.findFormatReporters(f)
+	e.typedRecover = e.planTypedRecover(f, sig)
+	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)
 	var args []string
@@ -2368,7 +2434,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkNamedArrayReturns(f.Body, sig.Results())
 	e.checkIOOwnershipStores(f.Body)
 	e.checkMapOrder(f.Body)
-	code := resultDecls.String() + e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
+	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
+	if e.typedRecover != nil {
+		code = e.typedRecoverBody(code)
+	}
+	code = resultDecls.String() + code
 	if isTest {
 		state, failed := "let mut _g_failed = false;", "_g_failed"
 		if e.useTestCell || len(e.closures) > 0 {
@@ -2384,7 +2454,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings", "io", "cmp", "flag", "unicode":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "slices", "strings", "io", "cmp", "flag", "unicode":
 		return true
 	}
 	return false
@@ -2539,9 +2609,14 @@ func (c *Compiler) emit() {
 								e.reject(id, "blank constant")
 							}
 							o := p.Info.Defs[id].(*types.Const)
+							if b, ok := types.Unalias(o.Type()).(*types.Basic); ok && goStr(b) && !o.Exported() {
+								// Go type information records the exact value at all use sites.
+								// Private strings do not need a Rust symbol with a const Rc.
+								continue
+							}
 							t := e.basic(o.Type(), id)
 							if goStr(o.Type()) {
-								e.reject(id, "package string constant")
+								e.reject(id, "public or named package string constant has no Rust ABI")
 							}
 							fmt.Fprintf(&body, "pub const %s: %s = %s;\n", name(id.Name), t, e.constant(types.TypeAndValue{Type: o.Type(), Value: o.Val()}, id, nil))
 							names = append(names, name(id.Name))
@@ -2624,7 +2699,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 {
 		var features []string
 		if c.usesStable {
 			c.sortStableProfile()
@@ -2651,11 +2726,17 @@ func (c *Compiler) emit() {
 			features = append(features, quote("strings.Join"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(joinRuntime)...)
 		}
+		features = c.addStringScans(features)
 		stamp := c.files["go2rust-stdlib-adapters.json"]
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
 	}
 	c.emitTaggedErrorRuntime(&top)
+	if c.usesTypedPanic {
+		top.WriteString("pub mod go_typed_panic;\n")
+		c.files["src/go_typed_panic.rs"] = []byte(typedPanicRuntime)
+	}
 	c.emitIOAndStringAdapters(&top)
+	c.emitExactSlices(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
 		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.hasTaggedErrors()))
@@ -2670,11 +2751,19 @@ func (c *Compiler) emit() {
 	}
 	if c.usesMap {
 		top.WriteString("pub mod go_map;\n")
-		c.files["src/go_map.rs"] = []byte(goMapRuntime)
+		rt := goMapRuntime
+		if c.usesMapRange {
+			rt += goMapRangeRuntime
+			c.files["go2rust-map-range.json"] = []byte(goMapRangeProfile)
+		}
+		c.files["src/go_map.rs"] = []byte(rt)
 	}
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesSlicesSort {
+			ts += sortSwapRuntime
+		}
 		if c.usesByteBuffer || c.usesStringBuilder || c.usesStringReader || c.usesReadAll {
 			ts += sliceByteWindowRuntime
 		}

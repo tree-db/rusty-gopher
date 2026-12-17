@@ -124,6 +124,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(lit, t)), n, true
 	}
 	if m, ok := t.(*types.Map); ok {
+		if _, nested := m.Elem().(*types.Map); nested {
+			e.reject(s, "global map values must be scalars")
+		}
 		if goFloat64(m.Key()) {
 			e.reject(s, "binary64 map keys are not lowered")
 		}

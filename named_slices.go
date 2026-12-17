@@ -43,7 +43,8 @@ func flatMethodName(v *types.Named, s string) string {
 }
 
 // Records copy their fields when loaded; the slice header still shares storage.
-// Keep this limited to scalar fields: append's ABI classifier relies on that.
+// Admitted fields are scalar values or unnamed scalar slices. Go size and
+// scanned allocation class are taken from the Go type, never the Rust layout.
 func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 	if r := e.concreteRecord(t, n); r != nil {
 		return r.record
@@ -72,7 +73,11 @@ func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" {
 			e.reject(n, "unsupported slice record field")
 		}
-		e.basic(f.Type(), n)
+		if q, ok := f.Type().(*types.Slice); ok {
+			e.basic(q.Elem(), n)
+		} else {
+			e.basic(f.Type(), n)
+		}
 	}
 	return r
 }

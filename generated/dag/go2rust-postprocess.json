@@ -1,0 +1,35 @@
+{
+  "schema": "go2rust-postprocess/v1",
+  "mode": "fix",
+  "rustfmt": "rustfmt 1.8.0-stable (01f6ddf758 2026-02-11)",
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "cargo": "cargo 1.93.1 (083ac5135 2025-12-15)",
+  "fixed_files": [
+    "src/go_error.rs",
+    "src/go_std.rs",
+    "src/ported/internal/dag/alg.rs",
+    "src/ported/internal/dag/alg_test.rs",
+    "src/ported/internal/dag/parse.rs",
+    "src/ported/internal/dag/parse_test.rs"
+  ],
+  "warnings": [
+    {
+      "code": "non_camel_case_types",
+      "path": "src/ported/internal/dag/parse.rs",
+      "line": 3,
+      "message": "type `g_Graph` should have an upper camel case name"
+    },
+    {
+      "code": "non_camel_case_types",
+      "path": "src/ported/internal/dag/parse.rs",
+      "line": 611,
+      "message": "type `g_rule` should have an upper camel case name"
+    },
+    {
+      "code": "non_camel_case_types",
+      "path": "src/ported/internal/dag/parse.rs",
+      "line": 724,
+      "message": "type `g_rulesParser` should have an upper camel case name"
+    }
+  ]
+}

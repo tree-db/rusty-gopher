@@ -22,6 +22,7 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | Go command-line argument quoting | [Implementation](generated/quoted/src/ported/cmd/internal/quoted/quoted.rs), [original tests in Rust](generated/quoted/src/ported/cmd/internal/quoted/quoted_test.rs) | [Two original tests, 22 subtests and 19,155 byte-level comparisons](verify-quoted.sh), including aliasing and invalid input |
 | Go safe bounded reads | [Implementation](generated/saferio/src/ported/internal/saferio/io.rs), [original tests in Rust](generated/saferio/src/ported/internal/saferio/io_test.rs) | [Three original tests, 14 subtests and 6,911 byte-exact comparisons](verify-saferio.sh), including partial reads, EOF identity and Go ABI sizing |
 | Go ASCII85 codec and streams | [Implementation](generated/ascii85/src/ported/encoding/ascii85/ascii85.rs), [original tests in Rust](generated/ascii85/src/ported/encoding/ascii85/ascii85_test.rs) | [Nine unchanged tests and 27,168 byte-level comparisons](verify-ascii85.sh), including streaming and corrupt-input offsets |
+| Go DAG parser and graph algorithms | [Algorithms](generated/dag/src/ported/internal/dag/alg.rs), [parser](generated/dag/src/ported/internal/dag/parse.rs) | [Four unchanged Go tests and 597 exact observations per Rust profile](DAG-REPLAY.md) |
 
 ## Translate a package
 

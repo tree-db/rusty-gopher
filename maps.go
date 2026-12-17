@@ -12,13 +12,24 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 	if !ok {
 		return nil
 	}
-	if goFloat64(m.Key()) {
-		e.reject(n, "binary64 map keys are not lowered")
+	e.validateMapKey(m.Key(), n)
+	if child, ok := m.Elem().(*types.Map); ok {
+		if _, recursive := child.Elem().(*types.Map); recursive {
+			e.reject(n, "only two map layers are lowered")
+		}
+		e.validateMapKey(child.Key(), n)
+		e.basic(child.Elem(), n)
+	} else {
+		e.basic(m.Elem(), n)
 	}
-	e.basic(m.Key(), n)
-	e.basic(m.Elem(), n)
 	e.c.usesMap = true
 	return m
+}
+func (e Emitter) validateMapKey(k types.Type, n ast.Node) {
+	if goFloat64(k) {
+		e.reject(n, "binary64 map keys are not lowered")
+	}
+	e.basic(k, n)
 }
 func (e Emitter) mapGet(n *ast.IndexExpr, m *types.Map) string {
 	if e.globalVar(n.X) != nil {
@@ -34,12 +45,23 @@ func (e Emitter) mapLit(n *ast.CompositeLit, m *types.Map) string {
 	var ps []string
 	for _, x := range n.Elts {
 		p, ok := x.(*ast.KeyValueExpr)
-		if !ok || e.p.Info.Types[p.Key].Value == nil || e.p.Info.Types[p.Value].Value == nil {
+		if inner, nested := m.Elem().(*types.Map); nested {
+			if !ok || e.p.Info.Types[p.Key].Value == nil || !e.constantMapRow(p.Value, inner) {
+				e.reject(x, "nested map literals require constant keys and a nil or constant inner map literal")
+			}
+		} else if !ok || e.p.Info.Types[p.Key].Value == nil || e.p.Info.Types[p.Value].Value == nil {
 			e.reject(x, "map literals support constant keys and values only")
 		}
 		ps = append(ps, "("+e.eval(p.Key, m.Key())+", "+e.eval(p.Value, m.Elem())+")")
 	}
 	return "<" + e.valueType(m, n) + ">::literal(vec![" + strings.Join(ps, ", ") + "])"
+}
+func (e Emitter) constantMapRow(x ast.Expr, want *types.Map) bool {
+	if e.nilLiteral(x) {
+		return true
+	}
+	lit, ok := ast.Unparen(x).(*ast.CompositeLit)
+	return ok && types.Identical(e.p.Info.TypeOf(lit), want)
 }
 func (e Emitter) checkMapOrder(root ast.Node) {
 	type flags struct {
@@ -308,6 +330,26 @@ impl<K:Ord,V:Clone+Default> Map<K,V> {
  pub fn put(&self,k:K,v:V){self.0.as_ref().expect("assignment to entry in nil map").borrow_mut().insert(k,v);}
  pub fn delete(&self,k:&K){if let Some(m)=&self.0{m.borrow_mut().remove(k);}}
  pub fn clear(&self){if let Some(m)=&self.0{m.borrow_mut().clear();}}
+}
+`
+
+// Match one order permitted by Go: capture the input map and its initial
+// keys, not the values. A value lookup on every step observes replacements
+// and removals and releases the borrow before execution enters the body.
+const goMapRangeRuntime = `
+impl<K:Ord+Clone,V:Clone+Default> Map<K,V> {
+ pub fn keys_at_range_start(&self)->Vec<K> {
+  self.0.as_ref().map_or_else(Vec::new, |m|m.borrow().keys().cloned().collect())
+ }
+}
+`
+
+const goMapRangeProfile = `{
+  "key_schedule": "ascending initial keys",
+  "values": "read immediately before each visit",
+  "deletion": "skip keys absent at their turn",
+  "insertion": "new keys omitted; reinsertion of an initial key may be visited",
+  "compatibility": "one permitted Go order, not the stock runtime random ordering"
 }
 `
 

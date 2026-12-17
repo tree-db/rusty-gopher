@@ -1,0 +1,212 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+type typedRecoverPlan struct {
+	entry   *ast.DeferStmt
+	caught  *taggedErrorPlan
+	outputs *types.Tuple
+	result  *types.Var
+}
+
+// Certify a leading deferred catch of exactly one named string error,
+// local to the function doing the catching. The rejected forms must not
+// accidentally receive raw Rust unwind semantics.
+func (e Emitter) planTypedRecover(f *ast.FuncDecl, sig *types.Signature) *typedRecoverPlan {
+	var found []*ast.DeferStmt
+	ast.Inspect(f.Body, func(n ast.Node) bool {
+		if s, ok := n.(*ast.DeferStmt); ok {
+			found = append(found, s)
+		}
+		return true
+	})
+	if len(found) == 0 {
+		return nil
+	}
+	d := found[0]
+	fail := func(n ast.Node) {
+		e.reject(n, "defer/recover requires one leading typed string-error recovery into a named result")
+	}
+	if len(found) != 1 || f.Body.List[0] != d || e.test || e.genericName != "" {
+		fail(d)
+	}
+	lit, ok := ast.Unparen(d.Call.Fun).(*ast.FuncLit)
+	if !ok || len(d.Call.Args) != 0 || d.Call.Ellipsis.IsValid() || len(lit.Body.List) != 2 {
+		fail(d)
+	}
+	ds := e.p.Info.TypeOf(lit).(*types.Signature)
+	if ds.Params().Len() != 0 || ds.Results().Len() != 0 {
+		fail(d)
+	}
+	init, ok := lit.Body.List[0].(*ast.AssignStmt)
+	if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
+		fail(d)
+	}
+	bind, ok := ast.Unparen(init.Lhs[0]).(*ast.Ident)
+	get, call := ast.Unparen(init.Rhs[0]).(*ast.CallExpr)
+	if !ok || !call || !e.recoverBuiltin(get, "recover", 0) {
+		fail(d)
+	}
+	thrown := e.p.Info.Defs[bind]
+	switchStmt, ok := lit.Body.List[1].(*ast.TypeSwitchStmt)
+	if !ok || switchStmt.Init != nil || len(switchStmt.Body.List) != 3 {
+		fail(d)
+	}
+	sw, ok := switchStmt.Assign.(*ast.AssignStmt)
+	if !ok || sw.Tok != token.DEFINE || len(sw.Lhs) != 1 || len(sw.Rhs) != 1 {
+		fail(d)
+	}
+	swID, ok := ast.Unparen(sw.Lhs[0]).(*ast.Ident)
+	take, assert := ast.Unparen(sw.Rhs[0]).(*ast.TypeAssertExpr)
+	if !ok || swID.Name == "_" || !assert || take.Type != nil || !e.recoverRef(take.X, thrown) {
+		fail(d)
+	}
+	plan := &typedRecoverPlan{entry: d, outputs: sig.Results()}
+	nilCase, otherwise := false, false
+	for _, s := range switchStmt.Body.List {
+		c := s.(*ast.CaseClause)
+		dynamic := e.p.Info.Implicits[c]
+		if dynamic == nil || len(c.Body) != 1 || len(c.List) > 1 {
+			fail(c)
+		}
+		switch {
+		case len(c.List) == 0:
+			again, ok := c.Body[0].(*ast.ExprStmt)
+			if !ok {
+				fail(c)
+			}
+			p, ok := ast.Unparen(again.X).(*ast.CallExpr)
+			if !ok || !e.recoverBuiltin(p, "panic", 1) || !e.recoverRef(p.Args[0], dynamic) {
+				fail(c)
+			}
+			otherwise = true
+		case e.nilLiteral(c.List[0]):
+			r, ok := c.Body[0].(*ast.ReturnStmt)
+			if !ok || len(r.Results) != 0 {
+				fail(c)
+			}
+			nilCase = true
+		default:
+			tag := e.taggedErrorPlan(e.p.Info.TypeOf(c.List[0]))
+			if tag == nil || !tag.stringValue || plan.caught != nil {
+				fail(c)
+			}
+			assign, ok := c.Body[0].(*ast.AssignStmt)
+			if !ok || assign.Tok != token.ASSIGN || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 || !e.recoverRef(assign.Rhs[0], dynamic) {
+				fail(c)
+			}
+			for i := 0; i < sig.Results().Len(); i++ {
+				result := sig.Results().At(i)
+				if e.recoverRef(assign.Lhs[0], result) && goError(result.Type()) {
+					plan.result = result
+				}
+			}
+			if plan.result == nil {
+				fail(c)
+			}
+			plan.caught = tag
+		}
+	}
+	if !nilCase || !otherwise || plan.caught == nil {
+		fail(d)
+	}
+	for i := 0; i < plan.outputs.Len(); i++ {
+		named := plan.outputs.At(i)
+		if named.Name() == "" || named.Name() == "_" {
+			fail(d)
+		}
+	}
+	for _, s := range f.Body.List[1:] {
+		ast.Inspect(s, func(n ast.Node) bool {
+			if _, ok := n.(*ast.FuncLit); ok {
+				fail(n)
+			}
+			if p, ok := n.(*ast.CallExpr); ok && e.recoverBuiltin(p, "recover", 0) {
+				fail(p)
+			}
+			return true
+		})
+	}
+	e.c.usesTypedPanic = true
+	return plan
+}
+
+func (e Emitter) recoverBuiltin(c *ast.CallExpr, want string, argc int) bool {
+	if c == nil || len(c.Args) != argc || c.Ellipsis.IsValid() {
+		return false
+	}
+	id, ok := ast.Unparen(c.Fun).(*ast.Ident)
+	return ok && e.p.Info.ObjectOf(id) == types.Universe.Lookup(want)
+}
+func (e Emitter) recoverRef(x ast.Expr, obj types.Object) bool {
+	id, ok := ast.Unparen(x).(*ast.Ident)
+	return ok && obj != nil && e.p.Info.ObjectOf(id) == obj
+}
+func (e Emitter) typedRecoverReturn(n *ast.ReturnStmt) string {
+	if len(n.Results) == 0 {
+		return "return;\n"
+	}
+	p := e.typedRecover
+	typesOut := make([]types.Type, p.outputs.Len())
+	names := make([]string, len(typesOut))
+	for i := range typesOut {
+		typesOut[i] = p.outputs.At(i).Type()
+		names[i] = fmt.Sprintf("_g_recover_ret%d", i)
+	}
+	// Evaluate every expression before rebinding the output slots. If one
+	// expression panics, Go still exposes the values from before the return.
+	value := ""
+	if len(typesOut) == 1 && len(n.Results) == 1 {
+		value = "(" + e.eval(n.Results[0], typesOut[0]) + ",)"
+	} else {
+		value = e.tupleValues(n.Results, typesOut, n)
+	}
+	lhs := strings.Join(names, ", ")
+	if len(names) == 1 {
+		lhs += ","
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "let (%s) = %s;\n", lhs, value)
+	for i, local := range names {
+		fmt.Fprintf(&b, "%s = %s;\n", e.object(p.outputs.At(i), p.outputs.At(i).Name()), local)
+	}
+	return b.String() + "return;\n"
+}
+func (e Emitter) typedRecoverBody(code string) string {
+	plan := e.typedRecover
+	return "let _g_caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {\n" + code +
+		"}));\nif let Err(_g_payload) = _g_caught {\n" + fmt.Sprintf(
+		"match crate::go_typed_panic::recover_named_str(_g_payload.as_ref(), %d) { Some(val) => %s = crate::go_error::new_str(%d, val), None => std::panic::resume_unwind(_g_payload) }\n",
+		plan.caught.id, e.object(plan.result, plan.result.Name()), plan.caught.id) + "}\n" + e.naked + "\n"
+}
+
+const typedPanicRuntime = `#[cfg(not(panic = "unwind"))]
+compile_error!("Go typed recovery requires Rust panic=unwind");
+
+use crate::go_string::Str;
+use std::any::Any;
+
+// The Rust unwinder owns the byte string, not the generated single-thread
+// Go String handle (which is Rc and intentionally not Send).
+#[derive(Debug)]
+pub struct NamedStringPanic {
+    id:u32,
+    pub name: &'static str,
+    pub bytes:Vec<u8>,
+}
+
+pub(crate) fn panic_named_str(id:u32, name:&'static str, value:Str)->! {
+    std::panic::resume_unwind(Box::new(NamedStringPanic{id,name,bytes:value.bytes().to_vec()}))
+}
+
+pub(crate) fn recover_named_str(payload:&(dyn Any+Send), id:u32)->Option<Str> {
+    let value=payload.downcast_ref::<NamedStringPanic>()?;
+    (value.id==id).then(||Str::new(&value.bytes))
+}
+`
