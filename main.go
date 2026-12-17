@@ -103,6 +103,8 @@ type Compiler struct {
 	usesSlice            bool
 	usesSlicesSort       bool
 	usesSlicesEqual      bool
+	usesSlicesGrow       bool
+	usesExampleIntSlice  bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
@@ -1861,6 +1863,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					var args []string
 					for _, arg := range n.Args {
 						t := info.TypeOf(arg)
+						if e.example && e.c.pkgs["fmt"] == nil && types.Identical(t, types.NewSlice(types.Typ[types.Int])) {
+							if len(n.Args) != 1 {
+								e.reject(arg, "Example stdout integer slice requires a single fmt.Println argument")
+							}
+							e.c.usesExampleIntSlice = true
+							args = append(args, "crate::go_example::render_ints(&("+e.eval(arg, nil)+"))")
+							continue
+						}
 						if goFloat64(t) {
 							e.reject(arg, "Go binary64 formatting not lowered")
 						}
@@ -3343,6 +3353,9 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntime
+		}
+		if c.usesSlicesGrow {
+			ts += slicesGrowRuntime
 		}
 		if c.usesReturnedRuneBytes {
 			ts += returnedRuneBytesRuntime

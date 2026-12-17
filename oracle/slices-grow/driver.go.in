@@ -1,0 +1,111 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+
+	"example.org/slices-grow/probe"
+)
+
+type shape struct{ total, off, length, capacity, extra int }
+
+func hash[T any](s []T, tag func(T) uint64) uint64 {
+	h := uint64(14695981039346656037)
+	for _, v := range s {
+		h = (h ^ tag(v)) * 1099511628211
+	}
+	return h
+}
+
+func observe[T any](c shape, f func([]T, int) []T, makeVal func(int) T, tag func(T) uint64) {
+	var s []T
+	if c.total >= 0 {
+		root := make([]T, c.total)
+		for i := range root {
+			root[i] = makeVal(i + 1)
+		}
+		s = root[c.off : c.off+c.length : c.off+c.capacity]
+	}
+	dst := f(s, c.extra)
+	wide, old := dst[:cap(dst)], s[:cap(s)]
+	before := hash(wide, tag)
+	if len(wide) > 0 {
+		wide[0] = makeVal(117)
+		wide[len(wide)-1] = makeVal(123)
+	}
+	ainew := hash(old, tag)
+	if len(old) > 0 {
+		old[0] = makeVal(149)
+		old[len(old)-1] = makeVal(151)
+	}
+	fmt.Println(len(dst), cap(dst), dst == nil, before, ainew, hash(wide, tag), hash(old, tag))
+}
+
+func wordTag(s string) uint64 {
+	var h uint64
+	for i := 0; i < len(s); i++ {
+		h = h*131 + uint64(s[i])
+	}
+	return h
+}
+
+func main() {
+	if len(os.Args) == 2 {
+		seed := make([]byte, 1, 64)
+		var sum uint64
+		n, count := 10, 3000000
+		if os.Args[1] == "--bench-grow" {
+			n, count = 80, 200000
+		} else if os.Args[1] != "--bench-reuse" {
+			panic("bad benchmark mode")
+		}
+		for i := 0; i < count; i++ {
+			seed[0]++
+			x := probe.Byte(seed, n)
+			sum += uint64(cap(x) + len(x) + int(x[0]))
+		}
+		fmt.Println(sum)
+		return
+	}
+	in := bufio.NewReader(os.Stdin)
+	for {
+		var k int
+		var c shape
+		if n, err := fmt.Fscan(in, &k, &c.total, &c.off, &c.length, &c.capacity, &c.extra); err != nil {
+			if n != 0 {
+				panic(err)
+			}
+			return
+		}
+		switch k {
+		case 0, 1:
+			f := probe.Byte
+			if k == 1 {
+				f = func(s []byte, n int) []byte { return probe.Named(s, n) }
+			}
+			observe(c, f, func(i int) byte { return byte(37*i + 9) }, func(v byte) uint64 { return uint64(v) })
+		case 2:
+			observe(c, probe.Int16, func(i int) int16 { return int16(317*i - 1287) }, func(v int16) uint64 { return uint64(v) })
+		case 3:
+			observe(c, probe.Rune, func(i int) rune { return rune(597*i - 8619) }, func(v rune) uint64 { return uint64(v) })
+		case 4:
+			observe(c, probe.Int, func(i int) int { return 11903*i - 84329 }, func(v int) uint64 { return uint64(v) })
+		case 5:
+			observe(c, probe.Text, func(i int) string { return "v" + strconv.Itoa(i) + "é" }, wordTag)
+		case 6:
+			observe(c, probe.Bool, func(i int) bool { return i%3 != 0 }, func(v bool) uint64 {
+				if v {
+					return 1
+				}
+				return 0
+			})
+		case 7:
+			observe(c, probe.Float, func(i int) float64 { return float64(i)*0.625 - 716.5 }, math.Float64bits)
+		default:
+			panic("unknown element kind")
+		}
+	}
+}

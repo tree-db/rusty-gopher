@@ -24,7 +24,7 @@ func standardExactSlices(p *Package, n *ast.CallExpr) *ast.Ident {
 	if !ok {
 		return nil
 	}
-	if sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" {
+	if sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" && sel.Sel.Name != "Grow" {
 		return nil
 	}
 	id, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -53,6 +53,9 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 		e.reject(n, "slices."+f.Name()+" requires an exact two-argument instantiation")
 	}
 	st, elem := inst.TypeArgs.At(0), inst.TypeArgs.At(1)
+	if f.Name() == "Grow" {
+		return e.slicesGrowCall(n, st, elem), true
+	}
 	if !types.Identical(elem, types.Typ[types.String]) && !types.Identical(elem, types.Typ[types.Int]) {
 		e.reject(n, "slices."+f.Name()+" supports only builtin string or int elements")
 	}
@@ -125,12 +128,15 @@ func (c *Compiler) slicesSortProfile() {
 }
 
 func (c *Compiler) emitExactSlices(top *strings.Builder) {
-	if !c.usesSlicesSort && !c.usesSlicesEqual {
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow {
 		return
 	}
-	top.WriteString("pub mod go_slices;\n")
-	c.usesSlice = true
-	rt := "use crate::go_slice::Slice;\n"
+	rt := ""
+	if c.usesSlicesEqual || c.usesSlicesSort {
+		top.WriteString("pub mod go_slices;\n")
+		c.usesSlice = true
+		rt = "use crate::go_slice::Slice;\n"
+	}
 	const manifest = "go2rust-stdlib-adapters.json"
 	var stamp struct {
 		Provided []string `json:"provided"`
@@ -149,12 +155,18 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 		rt += slicesEqualRuntime
 		stamp.Provided = append(stamp.Provided, "slices.Equal (string/int)")
 	}
+	if c.usesSlicesGrow {
+		c.verifySlicesGrowProfile()
+		stamp.Provided = append(stamp.Provided, "slices.Grow (builtin scalar slices, pinned Go heap capacity)")
+	}
 	data, err := json.Marshal(stamp)
 	if err != nil {
 		fail("stdlib-manifest", err.Error())
 	}
 	c.files[manifest] = append(data, '\n')
-	c.files["src/go_slices.rs"] = []byte(rt)
+	if rt != "" {
+		c.files["src/go_slices.rs"] = []byte(rt)
+	}
 }
 
 const slicesSortRuntime = `

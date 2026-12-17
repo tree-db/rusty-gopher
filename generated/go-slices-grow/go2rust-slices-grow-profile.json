@@ -1,0 +1,1 @@
+{"implementation":"slices.Grow","go_source":"src/slices/slices.go","go_sha256":"8f2f5990f2189d57e530ddb8bf8224bab3e28e12d5da9f44e6d082c94228adcf","capacity_profile":"go2rust-append-profile.json"}

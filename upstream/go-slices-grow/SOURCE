@@ -1,0 +1,4 @@
+Go 1.26.3 src/slices/example_test.go (whole source SHA-256 8eb8bbd5ea66aa8c63fcfbb9ca4c1f961a30f4f202f36c175fad993adc7cc3d2).
+https://go.googlesource.com/go/+/refs/tags/go1.26.3/src/slices/example_test.go
+The complete executable ExampleGrow declaration, including its expected stdout, is reproduced verbatim in official/example_test.go. Its header and two required imports make a standalone local test package. No other examples are included. The unchanged full stock Go TestGrow and ExampleGrow also run separately in the original slices package.
+go.mod supplies only the translation module boundary.

@@ -123,7 +123,11 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 		fail("example", "unexpected stdout adapter shape")
 	}
 	c.files["src/go_string.rs"] = []byte(strings.Replace(src, before, after, 1))
-	c.files["src/go_example.rs"] = []byte(exampleRuntime)
+	runtime := exampleRuntime
+	if c.usesExampleIntSlice {
+		runtime += exampleIntSliceRuntime
+	}
+	c.files["src/go_example.rs"] = []byte(runtime)
 	top.WriteString("#[cfg(test)] mod go_example;\n")
 }
 
@@ -187,5 +191,21 @@ pub(crate) fn run(body: impl FnOnce(), expected: &[u8]) {
     body();
     let bytes=OUT.with(|out| out.borrow_mut().take().unwrap());
     assert_eq!(trim_space(&bytes),expected,"Go Example stdout differs");
+}
+`
+
+// Exact default fmt.Println formatting for []int in native examples only.
+const exampleIntSliceRuntime = `
+pub(crate) fn render_ints(values: &crate::go_slice::Slice<i64>) -> Str {
+    use std::fmt::Write as _;
+    values.with_values(|items| {
+        let mut out = String::from("[");
+        for (i, value) in items.iter().enumerate() {
+            if i != 0 { out.push(' '); }
+            write!(&mut out, "{}", value).unwrap();
+        }
+        out.push(']');
+        Str::new(out.as_bytes())
+    })
 }
 `
