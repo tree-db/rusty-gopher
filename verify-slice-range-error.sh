@@ -86,8 +86,23 @@ gotest() { (cd "$w/go";go test -buildvcs=false -count=1 -gcflags=all=-d=variable
 emit() { "$1" translate --source "$w/go" --package . --tests include \
     --postprocess none --append-profile go1.26.3-linux-amd64-v1-heap --out "$w/$2"; }
 gotest
-emit "$w/new" rust
 if [[ -n "$old" ]];then emit "$old" old;fi
+# The fixed-array range port also uses the common destination binder.
+# Keep this out of the old slice-only input used for baseline reproduction.
+cat >"$w/go/array_test.go" <<'GO'
+package ranges
+import "testing"
+func TestTaggedArrayRange(t *testing.T) {
+	var i int
+	var e error
+	for i,e=range [2]Syntax{"first","\x00\xfflast"} {}
+	if i!=1 || e!=Syntax("\x00\xfflast") || e==Other("\x00\xfflast") {
+		t.Fatal("array range lost the dynamic error type or bytes")
+	}
+}
+GO
+gotest
+emit "$w/new" rust
 for mode in debug release;do
  flags=();if [[ "$mode" == release ]];then flags+=(--release);fi
  if [[ -n "$old" ]];then
@@ -112,8 +127,8 @@ reject() {
 }
 reject custom 'func CustomRange(a []Custom) error {var e error;for _,e=range a{};return e}' \
     'range assignment from unsupported concrete value to Go error'
-reject array 'func ArrayRange(a [2]Syntax) error {var e error;for _,e=range a{};return e}' \
-    'range supports slices, strings and integer scalars'
+reject custom-array 'func CustomArrayRange(a [2]Custom) error {var e error;for _,e=range a{};return e}' \
+    'range assignment from unsupported concrete value to Go error'
 reject named-integer 'func IntegerRange(n Offset) error {var e error;for e=range n{};return e}' \
-    'range supports slices, strings and integer scalars'
-echo 'PASS: pinned slice range preserves tagged identity, zero values and binding rules; out-of-scope shapes refuse before emission'
+    'range supports fixed scalar arrays, slices, strings and integer scalars'
+echo 'PASS: pinned slice and array ranges preserve tagged identity, zero values and binding rules; out-of-scope shapes refuse before emission'

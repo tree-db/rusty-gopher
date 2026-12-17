@@ -358,10 +358,14 @@ const goMapRangeProfile = `{
 // Type-checked operand reads and len/cap do not write each other's backing.
 func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	var obj types.Object
+	indirect := false
 	switch fn := ast.Unparen(call.Fun).(type) {
 	case *ast.Ident:
 		obj = e.p.Info.ObjectOf(fn)
 	case *ast.SelectorExpr:
+		if sel := e.p.Info.Selections[fn]; sel != nil {
+			indirect = sel.Indirect()
+		}
 		obj = e.p.Info.ObjectOf(fn.Sel)
 	}
 	f, ok := obj.(*types.Func)
@@ -375,8 +379,11 @@ func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	for _, file := range p.Files {
 		for _, raw := range file.Decls {
 			decl, ok := raw.(*ast.FuncDecl)
-			if !ok || p.Info.Defs[decl.Name] != f || decl.Body == nil || len(decl.Body.List) != 1 {
+			if !ok || p.Info.Defs[decl.Name] != f || decl.Body == nil {
 				continue
+			}
+			if len(decl.Body.List) != 1 {
+				return !indirect && readOnlyScalarSwitch(p, decl, f)
 			}
 			ret, ok := decl.Body.List[0].(*ast.ReturnStmt)
 			if !ok {

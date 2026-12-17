@@ -10,7 +10,7 @@ import (
 
 // Admit the external-test graph as Go built it. In particular, importing the
 // tested package must not silently see a different (test-augmented) API.
-func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage, ordinary map[string]bool) *Package {
+func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage, ordinary map[string]bool, stock bool) *Package {
 	if p == nil || len(p.XTestGoFiles) == 0 {
 		return nil
 	}
@@ -21,7 +21,14 @@ func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage,
 		fail("external-test-graph", "expected only the ordinary library and its one external test variant")
 	}
 	x := batch[0]
-	if x.Dir != p.Dir || x.Name != p.Name+"_test" || x.Module == nil || !x.Module.Main || x.Module.Dir != c.root ||
+	validOrigin := x.Module != nil && x.Module.Main && x.Module.Dir == c.root
+	if stock {
+		// The real GOROOT listing marks the original package Standard,
+		// and its separately compiled external test Goroot but not
+		// Standard. No modules or test-augmented remaps belong here.
+		validOrigin = p.Goroot && p.Standard && x.Goroot && !x.Standard && x.Module == nil
+	}
+	if x.Dir != p.Dir || x.Name != p.Name+"_test" || !validOrigin ||
 		!slices.Equal(x.GoFiles, p.XTestGoFiles) || len(x.CgoFiles)+len(x.SFiles)+len(x.TestGoFiles)+len(x.XTestGoFiles) != 0 || len(x.ImportMap) != 0 {
 		fail("external-test-graph", "external test package metadata or import map differs from the supported graph")
 	}

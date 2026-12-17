@@ -1,0 +1,16 @@
+package aliases
+
+import "testing"
+
+type Octet uint8
+type Codepoint int32
+
+func TestNamedElementsAreNotBuiltinAliases(t *testing.T) {
+	row := struct {
+		B []Octet
+		R []Codepoint
+	}{B: []Octet{1}, R: []Codepoint{-3}}
+	if row.B[0] != Octet(1) || row.R[0] != Codepoint(-3) {
+		t.Fatal("named slice element values changed")
+	}
+}
