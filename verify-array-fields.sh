@@ -158,3 +158,72 @@ if "$w/rusty" translate --source "$w/order" --out "$w/no-order" --postprocess no
 grep -Fq 'array field store mixes calls with potentially trapping operands' "$w/diag"
 test ! -e "$w/no-order"
 echo 'PASS: refuse unresolved Go call-before-index-trap order, preserve delayed nil and ordinary array-field stores'
+
+# Go may execute the sibling call before loading the array contents, at
+# each of the indexed, full-array, and containing-record value read sites.
+mkdir "$w/load"
+printf 'module example.org/array-load-order\ngo 1.26.0\n' >"$w/load/go.mod"
+cat >"$w/load-prefix" <<'GO'
+package main
+import "fmt"
+type S struct { Data [2]byte }
+func change(b []byte) byte {b[0]=7;return 1}
+func changeA(b []byte) [2]byte {b[0]=7;return [2]byte{7}}
+func changeS(b []byte) S {b[0]=7;return S{Data:[2]byte{7}}}
+func readA(a [2]byte,d byte)byte {return a[0]+d}
+func readS(a S,d byte)byte {return a.Data[0]+d}
+GO
+for kind in index inline array-arg record-arg array-eq record-eq; do
+  setup='var v S; s:=v.Data[:]'
+  expected=8
+  case "$kind" in
+    index) expr='v.Data[0]+change(s)' ;;
+    inline) setup='var v S'; expr='v.Data[0]+change(v.Data[:])' ;;
+    array-arg) expr='readA(v.Data,change(s))' ;;
+    record-arg) expr='readS(v,change(s))' ;;
+    array-eq) expr='v.Data==changeA(s)'; expected=true ;;
+    record-eq) expr='v==changeS(s)'; expected=true ;;
+  esac
+  cp "$w/load-prefix" "$w/load/main.go"
+  printf 'func main(){%s;fmt.Println(%s)}\n' "$setup" "$expr" >>"$w/load/main.go"
+  (cd "$w/load";go build -buildvcs=false -o "$w/load-go" .)
+  "$w/load-go" >"$w/load-go.out"
+  grep -Fxq "$expected" "$w/load-go.out"
+  if "$w/rusty" translate --source "$w/load" --out "$w/no-load-$kind" --postprocess none >"$w/diag" 2>&1; then exit 1; fi
+  grep -Fq 'separate a map, pointer or slice read from sibling calls' "$w/diag"
+  test ! -e "$w/no-load-$kind"
+done
+
+# An explicit earlier load keeps its value, but an earlier slice header
+# still aliases the backing bytes. Staging an index or bound is not a load.
+cp "$w/load-prefix" "$w/load/main.go"
+cat >>"$w/load/main.go" <<'GO'
+func viewRead(b []byte,n byte) byte {return b[0]+n}
+func bound() int {fmt.Println("bound");return 1}
+func main(){
+ var v S
+ s:=v.Data[:]
+ at:=v.Data[0]
+ a:=v.Data
+ r:=v
+ delta:=change(s)
+ fmt.Println(at+delta,readA(a,delta),readS(r,delta),int(v.Data[0]))
+ var view S
+ viaHeader:=viewRead(view.Data[:],change(view.Data[:]))
+ size:=len(view.Data)+int(change(view.Data[:]))
+ view.Data[bound()]=3
+ one:=view.Data[bound()]
+ fmt.Println(viaHeader,size,one)
+}
+GO
+(cd "$w/load";go build -buildvcs=false -o "$w/load-go" .)
+"$w/load-go" >"$w/load-go.out"
+printf '1 1 1 7\nbound\nbound\n8 3 3\n' | diff -u "$w/load-go.out" -
+"$w/rusty" translate --source "$w/load" --out "$w/load-rust"
+for mode in debug release;do
+ flags=();if [[ "$mode" == release ]];then flags=(--release);fi
+ cargo build --offline --locked "${flags[@]}" --manifest-path "$w/load-rust/Cargo.toml"
+ env -i PATH=/usr/bin:/bin "$w/load-rust/target/$mode/go2rust-output" >"$w/load-rust-$mode.out"
+ cmp "$w/load-go.out" "$w/load-rust-$mode.out"
+done
+echo 'PASS: Go can load aliased array fields after sibling calls; mixed indexed/array/record reads refuse; explicit staging and views match'
