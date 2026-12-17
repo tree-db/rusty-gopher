@@ -76,6 +76,6 @@ GO
 if "$w/gopher" translate --source "$w/go" --package . --postprocess none --out "$w/trap" >"$w/trap.log" 2>&1; then
     echo 'unsupported trap/call ordering should refuse' >&2; exit 1
 fi
-grep -aFq 'separate calls from potentially trapping operands in test diagnostics' "$w/trap.log"
+grep -aFq 'formatted arguments mix calls with potentially trapping operands' "$w/trap.log"
 test ! -e "$w/trap"
 printf 'Test byte text: native Go/Rust raw bytes, staged backing effects and child failure status verified; ambiguous order refused\n'
