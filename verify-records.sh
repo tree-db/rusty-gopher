@@ -78,6 +78,35 @@ for mode in debug release;do
  cmp "$w/go.out" "$w/rust.out"
 done
 
+# Generic records stay private even through named Go slices and wrappers.
+mkdir -p "$w/visibility"
+printf 'module example.org/visibility\ngo 1.26.0\n' >"$w/visibility/go.mod"
+cat >"$w/visibility/r.go" <<'GO'
+package visibility
+type r[T any] struct{V T}
+type Rows []r[int]
+type Box struct{Inner Rows}
+func RowsOf() Rows {return Rows{{1}} }
+func BoxOf() Box {return Box{Inner:RowsOf()}}
+func (r Rows) Len() int{return len(r)}
+func Count() int{b:=BoxOf();return b.Inner.Len()+b.Inner[0].V-1}
+GO
+printf 'package visibility\nimport "testing"\nfunc TestCount(t *testing.T){if Count()!=1{t.Errorf("count")}}\n' >"$w/visibility/r_test.go"
+(cd "$w/visibility";go test -buildvcs=false -count=1 ./...)
+"$w/rusty" translate --source "$w/visibility" --out "$w/vis-rust"
+RUSTFLAGS=-Dprivate_interfaces cargo check --offline --locked --manifest-path "$w/vis-rust/Cargo.toml"
+cargo test --offline --locked --manifest-path "$w/vis-rust/Cargo.toml"
+pkg=$(sed -n 's/^pub mod \(p_[a-f0-9]*\);$/\1/p' "$w/vis-rust/src/lib.rs")
+test -n "$pkg"
+mkdir "$w/vis-rust/examples"
+printf 'fn main(){assert_eq!(go2rust_output::%s::g_Count(),1); }\n' "$pkg" >"$w/vis-rust/examples/downstream.rs"
+cargo run --offline --locked --manifest-path "$w/vis-rust/Cargo.toml" --example downstream
+for symbol in g_RowsOf g_BoxOf _g_slice_526f7773_4c656e;do
+ printf 'fn main(){let _ = go2rust_output::%s::%s;}\n' "$pkg" "$symbol" >"$w/vis-rust/examples/downstream.rs"
+ if cargo check --offline --locked --manifest-path "$w/vis-rust/Cargo.toml" --example downstream >"$w/private.log" 2>&1;then exit 1;fi
+ grep -Eq "(function|function import) .*($symbol).* is private" "$w/private.log"
+done
+
 mkdir "$w/bad"
 printf 'module example.org/record-refuse\ngo 1.26.0\n' >"$w/bad/go.mod"
 for case in store alias expose forward method tagged pointer typealias impure cmp; do

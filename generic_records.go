@@ -265,24 +265,43 @@ func (e Emitter) literalRecordRow(x ast.Expr) bool {
 
 // A concrete private Go record may appear in signatures used by translated
 // code, but it does not become part of a public Rust ABI.
-func (c *Compiler) privateRecordSignature(sig *types.Signature) bool {
+func (c *Compiler) privateRecordType(t types.Type) bool {
+	seen := map[types.Type]bool{}
 	var has func(types.Type) bool
 	has = func(t types.Type) bool {
-		switch x := t.(type) {
+		if t == nil || seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch v := t.(type) {
 		case *types.Named:
-			return c.recordByOrigin[x.Origin()] != nil
+			return c.recordByOrigin[v.Origin()] != nil || has(v.Underlying())
 		case *types.Slice:
-			return has(x.Elem())
+			return has(v.Elem())
 		case *types.Array:
-			return has(x.Elem())
+			return has(v.Elem())
+		case *types.Pointer:
+			return has(v.Elem())
+		case *types.Map:
+			return has(v.Key()) || has(v.Elem())
+		case *types.Struct:
+			for i := 0; i < v.NumFields(); i++ {
+				if has(v.Field(i).Type()) {
+					return true
+				}
+			}
 		case *types.Tuple:
-			for i := 0; i < x.Len(); i++ {
-				if has(x.At(i).Type()) {
+			for i := 0; i < v.Len(); i++ {
+				if has(v.At(i).Type()) {
 					return true
 				}
 			}
 		}
 		return false
 	}
-	return has(sig.Params()) || has(sig.Results())
+	return has(t)
+}
+
+func (c *Compiler) privateRecordSignature(sig *types.Signature) bool {
+	return (sig.Recv() != nil && c.privateRecordType(sig.Recv().Type())) || c.privateRecordType(sig.Params()) || c.privateRecordType(sig.Results())
 }
