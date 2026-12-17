@@ -1,0 +1,21 @@
+package main
+
+import (
+	"fmt"
+	u "unicode/utf8"
+)
+
+func once(calls []int, s string) string {
+	calls[0]++
+	return s
+}
+
+func main() {
+	cases := []string{"", "aπ", "éx", "😀x", "\xff", "\xc2", "\xf0\x80", "\xc0\x80", "\xed\xa0\x80", "\xf4\x8f\xbf\xbf"}
+	for _, s := range cases {
+		calls := []int{0}
+		r, n := u.DecodeRuneInString(once(calls, s))
+		hits := calls[0]
+		fmt.Println(int(r), n, hits)
+	}
+}

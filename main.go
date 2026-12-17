@@ -67,6 +67,10 @@ type Compiler struct {
 	staticDeferFrames     map[*ast.FuncDecl]staticDeferFrame
 	builtinPrintlnOrder   bool
 
+	usesScalarPointers        bool
+	usesScalarPointerIdentity bool
+	scalarPointerOrder        bool
+
 	root                 string
 	workspaceOff         bool
 	genericDecls         map[*ast.FuncDecl]*genericDecl
@@ -132,6 +136,8 @@ type Compiler struct {
 	usesSearch, usesJoin bool
 	usesContains         bool
 	stringScans          stringScans
+	stringCursors        stringCursorKind
+	stringCursorOrder    bool
 	usesMap              bool
 	usesMapRange         bool
 	readOnlyCallMemo     map[readOnlyCallKey]readOnlyEffect
@@ -848,8 +854,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if p := e.scalarIface(t); p != nil {
 		return p.rustType()
 	}
-	if el := e.ptrElem(t); el != nil {
+	if el := e.slotPointerElem(t); el != nil {
 		e.c.usesPtr = true
+		e.c.usesScalarPointers = e.c.usesScalarPointers || scalarPointerElem(t) != nil
 		return "crate::go_ptr::Ptr<" + e.valueType(el, n) + ">"
 	}
 	if m := e.mapType(t, n); m != nil {
@@ -1102,7 +1109,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if goError(want) {
 				return "<" + e.errorType() + ">::default()"
 			}
-			if e.ptrElem(want) != nil || fixedArrayPointer(want) != nil {
+			if e.slotPointerElem(want) != nil || fixedArrayPointer(want) != nil {
 				return "<" + e.valueType(want, n) + ">::default()"
 			}
 			if m := e.mapType(want, n); m != nil {
@@ -1279,9 +1286,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return e.addressArrayField(n, a)
 			}
 		}
-		if n.Op == token.AND && e.ptrElem(info.TypeOf(n)) != nil {
+		if n.Op == token.AND && e.slotPointerElem(info.TypeOf(n)) != nil {
 			if v := e.slotVar(n.X); v != nil {
 				return e.object(v, v.Name()) + ".clone()"
+			}
+			if scalarPointerElem(info.TypeOf(n)) != nil {
+				e.reject(n, "scalar address requires an admitted local variable or parameter")
 			}
 			if a, ok := ast.Unparen(n.X).(*ast.CompositeLit); ok {
 				return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + e.eval(a, nil) + ")"
@@ -1384,7 +1394,21 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			return out
 		}
-		if e.ptrElem(lt) != nil || e.ptrElem(rt) != nil || fixedArrayPointer(lt) != nil || fixedArrayPointer(rt) != nil {
+		if scalarPointerElem(lt) != nil && scalarPointerElem(rt) != nil && types.Identical(lt, rt) {
+			if n.Op != token.EQL && n.Op != token.NEQ {
+				e.reject(n, "unsupported scalar pointer comparison")
+			}
+			e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "scalar pointer comparison mixes calls with potentially trapping operands")
+			e.c.usesScalarPointerIdentity = true
+			e.c.usesScalarPointers = true
+			e.c.usesPtr = true
+			test := "_g_ptr_a.same_scalar_slot(&_g_ptr_b)"
+			if n.Op == token.NEQ {
+				test = "!" + test
+			}
+			return "{ let _g_ptr_a = " + e.eval(n.X, lt) + "; let _g_ptr_b = " + e.eval(n.Y, rt) + "; " + test + " }"
+		}
+		if e.slotPointerElem(lt) != nil || e.slotPointerElem(rt) != nil || fixedArrayPointer(lt) != nil || fixedArrayPointer(rt) != nil {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported pointer comparison")
 			}
@@ -1507,6 +1531,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if code := e.stringCursorCall(n); code != "" {
+			return code
+		}
 		if code := e.scopedChecksumCall(n); code != "" {
 			return code
 		}
@@ -1789,8 +1816,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						if !ok || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 || !types.Identical(sig.Params().At(0).Type(), types.Typ[types.Int]) || !types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool]) || sig.Results().At(0).Name() != "" {
 							e.reject(fn, "sort.Search requires func(int) bool with unnamed result")
 						}
+						index := sig.Params().At(0)
+						// The inline predicate binds its parameter directly as an i64.
+						// A slot-backed binding would need its own per-call lowering.
+						if e.slots[index] {
+							e.reject(fn, "sort.Search requires a non-addressed inline predicate parameter")
+						}
 						param := "_g_search_index"
-						if arg := sig.Params().At(0).Name(); arg != "" && arg != "_" {
+						if arg := index.Name(); arg != "" && arg != "_" {
 							param = name(arg)
 						}
 						child := e
@@ -2055,7 +2088,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return target + "::make(" + e.index(n.Args[1]) + ", None)"
 					}
 				case "new":
-					if el := e.ptrElem(info.TypeOf(n)); el != nil && len(n.Args) == 1 {
+					if el := e.slotPointerElem(info.TypeOf(n)); el != nil && len(n.Args) == 1 {
 						initializer := e.zero(el, n)
 						if !info.Types[n.Args[0]].IsType() {
 							initializer = e.eval(n.Args[0], el)
@@ -2931,7 +2964,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	result := ""
-	var resultDecls strings.Builder
+	var resultDecls, scalarParamSlots strings.Builder
 	var rt types.Type
 	if !isHarness {
 		if sig.Variadic() && e.testPacket == nil {
@@ -2968,6 +3001,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 				continue
 			}
 			args = append(args, "mut "+name(v.Name())+": "+e.valueType(v.Type(), f))
+			if e.slots[v] && scalarPointerElem(types.NewPointer(v.Type())) != nil {
+				id := name(v.Name())
+				fmt.Fprintf(&scalarParamSlots, "let %s = <%s>::new(%s);\n", id, e.valueType(types.NewPointer(v.Type()), f), id)
+			}
 		}
 		if count := sig.Results().Len(); count > 0 {
 			results := make([]string, count)
@@ -3024,7 +3061,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	} else if e.staticDefers {
 		code = "let mut _g_defers = crate::go_defer::Defers::default();\n" + code
 	}
-	code = receiverSlot + resultDecls.String() + code
+	code = receiverSlot + scalarParamSlots.String() + resultDecls.String() + code
 	if hasExample {
 		code = "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
 	} else if isHarness {
@@ -3058,10 +3095,12 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectStringCursorOrder()
 	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()
 	c.collectAddressedArrayReceivers()
 	c.collectScalarInterfaces()
+	c.collectScalarPointerOrder()
 	c.collectFloatFieldOrder()
 	c.collectStoredStringBytes()
 	c.collectByteBufferViews()
@@ -3161,7 +3200,7 @@ func (c *Compiler) emit() {
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") {
+							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -3414,12 +3453,13 @@ func (c *Compiler) emit() {
 	c.emitChecksumIEEE()
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText {
+	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 {
 		c.useSharedStringStorage()
 	}
 	c.emitRuneText()
 	c.emitExamples(&top)
 	c.emitExactSlices(&top)
+	c.emitStringCursors(&top)
 	c.emitTestFixtures(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
@@ -3432,6 +3472,9 @@ func (c *Compiler) emit() {
 	if c.usesPtr {
 		top.WriteString("pub mod go_ptr;\n")
 		rt := goPtrRuntime
+		if c.usesScalarPointerIdentity {
+			rt += scalarPointerIdentity
+		}
 		if c.bufferMutation&bufferTransfer != 0 && !c.usesByteBufferViews {
 			rt += goPtrBufferIdentity
 		}

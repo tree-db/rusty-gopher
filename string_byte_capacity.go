@@ -24,6 +24,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "an addressable array pointer"
 	case c.usesArrayRecvSlot:
 		feature = "an addressable copy of an array-bearing value receiver"
+	case c.usesScalarPointers:
+		feature = "builtin scalar pointers"
 	case c.scopedChecksum != 0:
 		feature = "scoped checksum adapters"
 	case c.usesScalarIfaces:
@@ -98,6 +100,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "copy from a string to a byte slice"
 	case c.usesUnsignedNegation:
 		feature = "unsigned unary negation"
+	case c.stringCursors != 0:
+		feature = "byte-string cursor adapters"
 	default:
 		return
 	}

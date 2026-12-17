@@ -1,0 +1,19 @@
+package main
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+func mark() int {
+	fmt.Println("before division")
+	return 1
+}
+
+func step(k int) (rune, int) {
+	return utf8.DecodeRuneInString("abc"[(1 / k):mark()])
+}
+
+func main() {
+	step(0)
+}

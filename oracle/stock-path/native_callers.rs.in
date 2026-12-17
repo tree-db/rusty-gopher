@@ -1,0 +1,36 @@
+use go2rust_output::{go_slice::Slice, go_string::Str, __PATH__ as path};
+use std::rc::Rc;
+
+#[test]
+fn bad_pattern_returns_shared_default_sentinel_identity() {
+    let value = path::g_Match(Str::new(b"["), Str::new(b"abc")).1.unwrap();
+    let another = path::g_Match(Str::new(b"\\"), Str::new(b"abc")).1.unwrap();
+    let same_text = Rc::new(Str::new(value.bytes()));
+    assert!(Rc::ptr_eq(&value, &another));
+    assert!(!Rc::ptr_eq(&value, &same_text));
+    path::g_ErrBadPattern.with(|pin| assert!(Rc::ptr_eq(pin.as_ref().unwrap(), &value)));
+}
+
+#[test]
+fn malformed_bytes_and_roots_remain_raw() {
+    let input = Str::new(b"//x/\xff/\0/../zz/");
+    let (dir, base) = path::g_Split(input.clone());
+    assert_eq!(dir.bytes(), input.bytes());
+    assert!(base.bytes().is_empty());
+    assert_eq!(path::g_Clean(input.clone()).bytes(), b"/x/\xff/zz");
+    assert_eq!(input.bytes(), b"//x/\xff/\0/../zz/");
+    assert!(path::g_IsAbs(input));
+    assert_eq!(path::g_Join(Slice::default()).bytes(), b"");
+    let v = Slice::literal(vec![Str::new(b"//x"), Str::new(b""), Str::new(b"../\xff")]);
+    assert_eq!(path::g_Join(v.clone()).bytes(), b"/\xff");
+    assert_eq!(v.get(0).bytes(), b"//x");
+}
+
+#[test]
+fn one_rune_wildcard_matches_invalid_byte_but_never_slash() {
+    let question = Str::new(b"?");
+    assert!(path::g_Match(question.clone(), Str::new(b"\xff")).0);
+    assert!(path::g_Match(question.clone(), Str::new("😀".as_bytes())).0);
+    assert!(!path::g_Match(question.clone(), Str::new(b"/")).0);
+    assert!(!path::g_Match(question, Str::new(b"\xf0\x80")).0);
+}

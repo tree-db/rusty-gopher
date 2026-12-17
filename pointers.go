@@ -28,6 +28,35 @@ func (e Emitter) ptrElem(t types.Type) *types.Named {
 	}
 	return v
 }
+
+// Builtin scalar objects have a nonzero Go size, including empty string
+// values. Their identity can be represented by a shared owned slot. Do not
+// widen the existing named receiver, pointer-field or I/O method paths.
+func scalarPointerElem(t types.Type) *types.Basic {
+	if t == nil {
+		return nil
+	}
+	p, ok := types.Unalias(t).(*types.Pointer)
+	if !ok {
+		return nil
+	}
+	b, _ := types.Unalias(p.Elem()).(*types.Basic)
+	if b != nil && genericScalar(b) {
+		return b
+	}
+	return nil
+}
+
+func (e Emitter) slotPointerElem(t types.Type) types.Type {
+	if b := scalarPointerElem(t); b != nil {
+		return b
+	}
+	if n := e.ptrElem(t); n != nil {
+		return n
+	}
+	return nil
+}
+
 func (e Emitter) slotVar(x ast.Expr) *types.Var {
 	id, ok := ast.Unparen(x).(*ast.Ident)
 	if !ok {
@@ -85,7 +114,7 @@ func (e Emitter) findSlots(f *ast.FuncDecl, sig *types.Signature) map[*types.Var
 		if !ok || v.Parent() == e.p.Type.Scope() {
 			return
 		}
-		if e.ptrElem(types.NewPointer(v.Type())) != nil {
+		if e.slotPointerElem(types.NewPointer(v.Type())) != nil {
 			out[v] = true
 		}
 	}
@@ -116,10 +145,12 @@ func (e Emitter) findSlots(f *ast.FuncDecl, sig *types.Signature) map[*types.Var
 		return true
 	})
 	for v := range out {
-		// A value receiver is already this invocation's own record copy.
-		// Only this admitted receiver shape gets an addressable slot.
+		// An admitted value receiver or scalar parameter is already
+		// an independent copy for this invocation. Its slot therefore
+		// has the correct lifetime even when a local pointer escapes.
 		valueArrayReceiver := v == sig.Recv() && hasArrayFields(v.Type())
-		if forbid[v] || (params[v] && !valueArrayReceiver) {
+		scalarParameter := v != sig.Recv() && scalarPointerElem(types.NewPointer(v.Type())) != nil
+		if forbid[v] || (params[v] && !valueArrayReceiver && !scalarParameter) {
 			e.reject(f, "address-taken loop bindings, parameters and named results are not lowered")
 		}
 	}
@@ -134,7 +165,7 @@ func (e Emitter) pointerPlace(x ast.Expr) (string, string, bool) {
 			return e.object(v, a.Name) + ".clone()", "", true
 		}
 	case *ast.StarExpr:
-		if e.ptrElem(info.TypeOf(a.X)) != nil {
+		if e.slotPointerElem(info.TypeOf(a.X)) != nil {
 			return e.eval(a.X, nil), "", true
 		}
 	case *ast.SelectorExpr:
@@ -204,6 +235,30 @@ func (e Emitter) pointerAssign(n *ast.AssignStmt, p, path string) string {
 	return "{ let _g_ptr_target = " + p + "; let _g_ptr_rhs = " + e.eval(n.Rhs[0], t) + "; _g_ptr_target.with_mut(|_g_ptr_place| { " + dst + " = " + r + "; }); }\n"
 }
 
+// A helper or dependency can use a builtin scalar pointer without one
+// appearing in the caller's operands or signature. Detect that feature in
+// the selected typed files before emitting any function. The runtime-use
+// flag is set while emitting and cannot safely guard earlier functions.
+func (c *Compiler) collectScalarPointerOrder() {
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, f := range p.Files {
+			ast.Inspect(f, func(node ast.Node) bool {
+				if c.scalarPointerOrder {
+					return false
+				}
+				if x, ok := node.(ast.Expr); ok && scalarPointerElem(p.Info.TypeOf(x)) != nil {
+					c.scalarPointerOrder = true
+				}
+				return !c.scalarPointerOrder
+			})
+			if c.scalarPointerOrder {
+				return
+			}
+		}
+	}
+}
+
 // A newly admitted field update can be reached through an ordinary
 // scalar helper. Mark its selected graph before emitting functions, so
 // operand checks do not depend on helper or package emission order.
@@ -249,5 +304,17 @@ impl<T> Ptr<T>{
  pub fn is_nil(&self)->bool{self.0.is_none()}
  pub fn with<R>(&self,f:impl FnOnce(&T)->R)->R{f(&self.0.as_ref().expect("nil Go pointer").borrow())}
  pub fn with_mut<R>(&self,f:impl FnOnce(&mut T)->R)->R{f(&mut self.0.as_ref().expect("nil Go pointer").borrow_mut())}
+}
+`
+
+const scalarPointerIdentity = `
+impl<T> Ptr<T> {
+ pub(crate) fn same_scalar_slot(&self, other: &Self) -> bool {
+     match (&self.0, &other.0) {
+         (Some(a), Some(b)) => Rc::ptr_eq(a,b),
+         (None, None) => true,
+         _ => false,
+     }
+ }
 }
 `

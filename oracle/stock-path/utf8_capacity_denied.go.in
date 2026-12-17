@@ -1,0 +1,17 @@
+package main
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+//go:noinline
+func escape(s string) []byte { return []byte(s) }
+
+func main() {
+	b := escape("abc")
+	b[0] = 'X'
+	r, width := utf8.DecodeRuneInString("α")
+	size, allocated, first := len(b), cap(b), b[0]
+	fmt.Println(int(r), width, size, allocated, first)
+}
