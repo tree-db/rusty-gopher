@@ -14,6 +14,8 @@ func mark(trace []int64, v int64) {trace[0]=trace[0]*10+v}
 func pick(trace []int64, v int64, p *Cell) *Cell {mark(trace,v);return p}
 func pair(trace []int64)(int64,int64){mark(trace,3);return 57,81}
 func Fault(trace []int64,p *Cell){pick(trace,1,p).Value,pick(trace,2,nil).Value=pair(trace)}
+func result(trace []int64, tag,v int64)int64 {mark(trace,tag);return v}
+func Split(trace []int64,a,b *Cell) {pick(trace,1,a).Value,pick(trace,2,b).Value=result(trace,3,57),result(trace,4,81)}
 func Alias(p *Cell) {q:=p;p.Value,q.Value=17,23}
 func Swap(trace []int64,a,b *Cell){pick(trace,1,a).Value,pick(trace,2,b).Value=pair(trace)}
 func Rebind(p,q *Cell)(int64,int64) {
@@ -29,6 +31,9 @@ import "testing"
 func TestStages(t *testing.T) {
  trace:=[]int64{0};a,b:=New(),New(); Swap(trace,a,b)
  if trace[0]!=123 || Get(a)!=57 || Get(b)!=81 {t.Fatalf("destination and RHS order")}
+ trace[0]=0
+ Split(trace,a,b)
+ if trace[0]!=1234 || Get(a)!=57 || Get(b)!=81 {t.Fatalf("separate calls must retain lexical order")}
  Alias(a)
  if Get(a)!=23 {t.Fatalf("store order for alias")}
  old,next:=Rebind(a,b)
@@ -77,3 +82,23 @@ for mode in debug release;do
  grep -q 'nil Go pointer' "$w/trap-$mode"
 done
 echo 'PASS: pointer-field targets evaluated once before RHS; earlier fields commit before a later nil trap; alias, rebind and blank tuple exact'
+
+# An integer divide used as a parallel operand is not necessarily executed
+# before its sibling call, even when it appears first in the source tuple.
+mkdir "$w/order"
+printf 'module example.org/parallel-pointer-order\ngo 1.26.0\n' >"$w/order/go.mod"
+cat >"$w/order/main.go" <<'GO'
+package main
+import "fmt"
+type R struct{ X,Y int }
+func mark(t []int) int { t[0]=t[0]+1; fmt.Println("CALLED",t[0]); return 7 }
+func main() { r:=&R{}; t:=[]int{0}; d:=0; r.X,r.Y=1/d,mark(t) }
+GO
+(cd "$w/order"; go build -buildvcs=false -o "$w/ordering-go" .)
+if "$w/ordering-go" >"$w/order.out" 2>"$w/order.err"; then exit 1; fi
+grep -Fxq 'CALLED 1' "$w/order.out"
+grep -Fq 'integer divide by zero' "$w/order.err"
+if "$w/rusty" translate --source "$w/order" --out "$w/reject-order" --postprocess none >"$w/order-reject" 2>&1; then exit 1; fi
+grep -Fq 'parallel pointer-field assignment mixes calls with potentially trapping operands' "$w/order-reject"
+test ! -e "$w/reject-order"
+echo 'PASS: Go executes sibling call before divide trap; translator refuses mixed order without publishing Rust'

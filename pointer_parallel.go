@@ -8,6 +8,41 @@ import (
 	"strings"
 )
 
+// Only the base pointer expression is evaluated in phase one. The
+// enclosing field selections and direct indirection are part of the
+// staged address and must not count as eager, possibly nil dereferences.
+func (e Emitter) pointerFieldBase(x ast.Expr) ast.Expr {
+	switch a := ast.Unparen(x).(type) {
+	case *ast.SelectorExpr:
+		if e.ptrElem(e.p.Info.TypeOf(a.X)) != nil {
+			return a.X
+		}
+		return e.pointerFieldBase(a.X)
+	case *ast.StarExpr:
+		return a.X
+	default:
+		return x
+	}
+}
+
+func (e Emitter) checkPointerFieldOrder(operands []ast.Expr) {
+	var earlierCall bool
+	var earlierTrap ast.Node
+	for _, expr := range operands {
+		call, trap := e.orderEffects(expr)
+		if call && earlierTrap != nil {
+			e.reject(earlierTrap, "parallel pointer-field assignment mixes calls with potentially trapping operands")
+		}
+		if earlierCall && trap != nil {
+			e.reject(trap, "parallel pointer-field assignment mixes calls with potentially trapping operands")
+		}
+		earlierCall = earlierCall || call
+		if earlierTrap == nil {
+			earlierTrap = trap
+		}
+	}
+}
+
 // A parallel Go assignment resolves its pointer-field destinations and
 // evaluates all RHS values before committing stores from left to right.
 // Capturing a Ptr does not dereference it; a nil field destination traps
@@ -16,6 +51,7 @@ func (e Emitter) parallelPointerFields(n *ast.AssignStmt) (string, bool) {
 	type destination struct{ ptr, path, local string }
 	dsts := make([]destination, len(n.Lhs))
 	found := false
+	staged := make([]ast.Expr, 0, len(n.Lhs)+len(n.Rhs))
 	for i, x := range n.Lhs {
 		s, ok := ast.Unparen(x).(*ast.SelectorExpr)
 		if !ok {
@@ -23,6 +59,7 @@ func (e Emitter) parallelPointerFields(n *ast.AssignStmt) (string, bool) {
 		}
 		if ptr, path, ok := e.pointerPlace(s); ok && path != "" {
 			dsts[i] = destination{ptr: ptr, path: path}
+			staged = append(staged, e.pointerFieldBase(s))
 			found = true
 		}
 	}
@@ -32,6 +69,9 @@ func (e Emitter) parallelPointerFields(n *ast.AssignStmt) (string, bool) {
 	if n.Tok != token.ASSIGN {
 		e.reject(n, "parallel pointer fields require ordinary assignment")
 	}
+	// A tuple-producing call is one operand. Its own arguments still
+	// precede that call, including any slice bounds (as in ASCII85).
+	e.checkPointerFieldOrder(append(staged, n.Rhs...))
 	var b strings.Builder
 	targets := make([]types.Type, len(n.Lhs))
 	temps := make([]string, len(n.Lhs))

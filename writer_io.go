@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -83,6 +84,76 @@ func (e Emitter) recordHasIO(t types.Type) bool {
 		return e.recordHasIO(t.Elem())
 	}
 	return false
+}
+
+// Boxed local I/O values retain their receiver. Keep edges to such
+// receivers constructor-initialized: an already-addressable owner must
+// not gain a new backreference by a field write or an aggregate replacement.
+// Go can collect cycles of these edges, whereas the Rust Rc model cannot.
+func (e Emitter) checkIOOwnershipStores(root ast.Node) {
+	// Only exact admitted I/O interfaces can hold a boxed callback. Do
+	// not follow raw pointers here: copying one doesn't update its pointee.
+	hasIO := func(t types.Type) bool {
+		seen := map[types.Type]bool{}
+		var visit func(types.Type) bool
+		visit = func(t types.Type) bool {
+			t = types.Unalias(e.actualType(t))
+			if t == nil || seen[t] {
+				return false
+			}
+			seen[t] = true
+			switch e.readerKind(t) {
+			case streamReader, offsetReader, streamWriter, streamWriteCloser:
+				return true
+			}
+			switch x := t.Underlying().(type) {
+			case *types.Struct:
+				for i := 0; i < x.NumFields(); i++ {
+					if visit(x.Field(i).Type()) {
+						return true
+					}
+				}
+			case *types.Slice:
+				return visit(x.Elem())
+			case *types.Array:
+				return visit(x.Elem())
+			case *types.Map:
+				return visit(x.Key()) || visit(x.Elem())
+			}
+			return false
+		}
+		return visit(t)
+	}
+	destination := func(x ast.Expr, declare bool) {
+		if x == nil {
+			return
+		}
+		if id, ok := ast.Unparen(x).(*ast.Ident); ok {
+			if id.Name == "_" || (declare && e.p.Info.Defs[id] != nil) {
+				return
+			}
+			// Rebinding an unaddressed local (or its value header) does
+			// not write into a shared record, array or container element.
+			if e.globalVar(id) == nil && e.slotVar(id) == nil && e.arraySlotVar(id) == nil {
+				return
+			}
+		}
+		if hasIO(e.p.Info.TypeOf(x)) {
+			e.reject(x, "I/O interface fields require constructor initialization; shared field or aggregate stores can form ownership cycles")
+		}
+	}
+	ast.Inspect(root, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range x.Lhs {
+				destination(lhs, x.Tok == token.DEFINE)
+			}
+		case *ast.RangeStmt:
+			destination(x.Key, x.Tok == token.DEFINE)
+			destination(x.Value, x.Tok == token.DEFINE)
+		}
+		return true
+	})
 }
 
 func (c *Compiler) emitWriterIO(runtime []byte, provided []string) ([]byte, []string) {

@@ -2338,6 +2338,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if isTest {
 		prefix = "#[test]\nfn "
 	}
+	e.checkIOOwnershipStores(f.Body)
 	e.checkMapOrder(f.Body)
 	code := resultDecls.String() + e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if isTest {

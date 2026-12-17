@@ -76,51 +76,59 @@ func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 	return r
 }
 
-// Go orders calls lexically, but it need not evaluate other operands as
-// soon as a left-to-right Rust expression would. In particular, the pinned
-// toolchain can call an RHS function before computing an LHS division.
-// Reject a mixture of calls and potentially trapping non-call computations
-// until the compiler has a lowering for that ordering. The outer store's
-// bounds check is deliberately not part of this scan: it belongs to phase 2.
+// Calls are lexically ordered in Go; non-call operand computations are
+// not necessarily sequenced as eagerly as the corresponding Rust operand.
+func (e Emitter) orderEffects(x ast.Expr) (hasCall bool, trap ast.Node) {
+	ast.Inspect(x, func(node ast.Node) bool {
+		switch v := node.(type) {
+		case *ast.FuncLit:
+			// Declaring a literal does not execute its body.
+			return false
+		case *ast.CallExpr:
+			if !e.p.Info.Types[v.Fun].IsType() {
+				// len and cap are reads, not side-effecting calls. Inspect
+				// their arguments as usual: len(f()) still calls f.
+				if id, ok := ast.Unparen(v.Fun).(*ast.Ident); ok {
+					if b, ok := e.p.Info.Uses[id].(*types.Builtin); ok && (b.Name() == "len" || b.Name() == "cap") {
+						return true
+					}
+				}
+				hasCall = true
+			}
+		case *ast.BinaryExpr:
+			switch v.Op {
+			case token.QUO, token.REM, token.SHL, token.SHR:
+				if trap == nil && e.p.Info.Types[v].Value == nil {
+					trap = v
+				}
+			}
+		case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
+			if trap == nil {
+				trap = v
+			}
+		case *ast.SelectorExpr:
+			if sel := e.p.Info.Selections[v]; trap == nil && sel != nil && sel.Indirect() {
+				trap = v
+			}
+		}
+		return true
+	})
+	return
+}
+
+// Until exact order is lowered, do not move a potentially trapping
+// computation across a call. The final indexed store's bounds check is
+// deliberately omitted: it belongs to the commit phase.
 func (e Emitter) checkSliceTrapOrder(n *ast.AssignStmt) {
 	hasCall := false
 	kind := "slice store"
 	var trap ast.Node
 	scan := func(x ast.Expr) {
-		ast.Inspect(x, func(node ast.Node) bool {
-			switch v := node.(type) {
-			case *ast.FuncLit:
-				// Declaring a literal does not execute its body.
-				return false
-			case *ast.CallExpr:
-				if !e.p.Info.Types[v.Fun].IsType() {
-					// len and cap are reads, not side-effecting calls. Inspect
-					// their arguments as usual: len(f()) still calls f.
-					if id, ok := ast.Unparen(v.Fun).(*ast.Ident); ok {
-						if b, ok := e.p.Info.Uses[id].(*types.Builtin); ok && (b.Name() == "len" || b.Name() == "cap") {
-							return true
-						}
-					}
-					hasCall = true
-				}
-			case *ast.BinaryExpr:
-				switch v.Op {
-				case token.QUO, token.REM, token.SHL, token.SHR:
-					if trap == nil && e.p.Info.Types[v].Value == nil {
-						trap = v
-					}
-				}
-			case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
-				if trap == nil {
-					trap = v
-				}
-			case *ast.SelectorExpr:
-				if sel := e.p.Info.Selections[v]; trap == nil && sel != nil && sel.Indirect() {
-					trap = v
-				}
-			}
-			return true
-		})
+		call, at := e.orderEffects(x)
+		hasCall = hasCall || call
+		if trap == nil {
+			trap = at
+		}
 	}
 	for _, x := range n.Lhs {
 		if ix, ok := ast.Unparen(x).(*ast.IndexExpr); ok {
