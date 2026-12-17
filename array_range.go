@@ -38,6 +38,9 @@ func (e Emitter) constantArrayRangeLength(x ast.Expr) bool {
 }
 
 func (e Emitter) arrayRangeInput(x ast.Expr, arr *types.Array) string {
+	// Only evaluated array ranges reach here. An index-only range of a
+	// constant length need not evaluate its operand at all.
+	e.checkSiblingTrapOrder([]ast.Expr{x}, "array range operand mixes calls with potentially trapping operands")
 	if v := e.arraySlotVar(x); v != nil {
 		// A value range over a shared array still snapshots the array.
 		// Borrow the storage only long enough to copy the scalar values.

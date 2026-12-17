@@ -15,6 +15,7 @@ type readerKind string
 const (
 	noReader          readerKind = ""
 	streamReader      readerKind = "Reader"
+	streamByteReader  readerKind = "ByteReader"
 	offsetReader      readerKind = "ReaderAt"
 	bytesReader       readerKind = "BytesReader"
 	sectionReader     readerKind = "SectionReader"
@@ -43,6 +44,10 @@ func (e Emitter) readerKind(t types.Type) readerKind {
 	case "io.Reader":
 		if !isPtr {
 			return streamReader
+		}
+	case "io.ByteReader":
+		if !isPtr {
+			return streamByteReader
 		}
 	case "io.ReaderAt":
 		if !isPtr {
@@ -92,6 +97,11 @@ func (e Emitter) readerConversion(x ast.Expr, want types.Type) (string, bool) {
 	if from == to {
 		return "", false
 	}
+	if to == streamByteReader && (from == bytesReader || from == byteBuffer) {
+		e.markStreamIO(to)
+		e.markStreamIO(from)
+		return "(" + e.eval(x, nil) + ").as_byte_reader()", true
+	}
 	if from == bytesReader || from == sectionReader {
 		src := "(" + e.eval(x, nil) + ")"
 		switch to {
@@ -102,6 +112,9 @@ func (e Emitter) readerConversion(x ast.Expr, want types.Type) (string, bool) {
 		}
 	}
 	if method := e.stdStreamCoercion(from, to); method != "" {
+		if from == byteBuffer && to == streamWriter {
+			e.noteBufferWrite(x)
+		}
 		e.markStreamIO(from)
 		return "(" + e.eval(x, nil) + ")." + method + "()", true
 	}
@@ -197,6 +210,11 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			if kind != offsetReader && !kind.isWriter() {
 				method = "read"
 			}
+		case "ReadByte":
+			if kind == streamByteReader || kind == bytesReader {
+				method = "read_byte"
+				e.markStreamIO(streamByteReader)
+			}
 		case "ReadAt":
 			if kind != streamReader && !kind.isWriter() {
 				method = "read_at"
@@ -237,6 +255,14 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 	switch p.Imported().Path() + "." + f.Name() {
 	case "bytes.NewReader":
 		adapter = "new_bytes_reader"
+	case "bytes.NewBuffer":
+		e.markStreamIO(byteBuffer)
+		e.c.usesSeededByteBuffer = true
+		adapter = "new_bytes_buffer"
+	case "encoding/binary.ReadUvarint":
+		e.markStreamIO(streamByteReader)
+		e.c.usesBinaryReadUvarint = true
+		adapter = "read_uvarint"
 	case "strings.NewReader":
 		e.markStreamIO(stringReader)
 		adapter = "new_string_reader"
@@ -323,6 +349,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			"bytes.NewReader", "io.NewSectionReader", "io.ReadFull", "io.EOF", "io.ErrUnexpectedEOF")
 		rt, stamp.Provided = c.emitWriterIO(rt, stamp.Provided)
 		rt, stamp.Provided = c.stdStreamAdapters(rt, stamp.Provided)
+		rt, stamp.Provided = c.byteReaderAdapters(rt, stamp.Provided)
 		if c.usesReadAll {
 			rt = append(rt, []byte(readAllRuntime)...)
 			stamp.Provided = append(stamp.Provided, "io.ReadAll (pinned Go 1.26.3 heap profile)")
