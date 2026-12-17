@@ -1,0 +1,37 @@
+package main
+
+import (
+	p "example.org/buffer-order-check/probe"
+	"fmt"
+)
+
+func main() {
+	test := []func(int, []byte){
+		p.NestedBuffer,
+		func(d int, t []byte) { p.NestedSpace(d, t) },
+		func(d int, t []byte) { p.OuterSpace(d, t) },
+		func(d int, t []byte) { p.OuterBuffer(d, t) },
+		func(d int, t []byte) { p.OuterLocalWrite(d, t) },
+		func(d int, t []byte) { p.OuterLocalRead(d, t) },
+		func(d int, t []byte) { p.OuterLocalReadByte(d, t) },
+		func(d int, t []byte) { p.OuterLocalString(d, t) },
+		func(d int, t []byte) { p.OuterAddressed(d, t) },
+		func(d int, t []byte) { p.OuterAliased(d, t) },
+		func(d int, t []byte) { p.OuterRebound(d, t) },
+		func(d int, t []byte) { p.OuterPassed(d, t) },
+		func(d int, t []byte) { p.OuterWriter(d, t) },
+		func(d int, t []byte) { p.OuterReader(d, t) },
+		func(d int, t []byte) { p.OuterReadFull(d, t) },
+	}
+	for _, d := range []int{0, 1} {
+		for i, f := range test {
+			marked := []byte{0}
+			trapped := func() (yes bool) {
+				defer func() { yes = recover() != nil }()
+				f(d, marked)
+				return
+			}()
+			fmt.Println(d, i, trapped, marked[0])
+		}
+	}
+}

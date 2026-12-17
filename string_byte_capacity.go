@@ -40,6 +40,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "len or cap of a static array view"
 	case c.usesBytePipelineSiblings:
 		feature = "a read-only byte pipeline beside storage reads"
+	case len(c.localByteBuffers) != 0 || c.usesOwnedBufferSeed || c.bufferMutation != 0 || c.usesByteBufferLen:
+		feature = "new shared bytes.Buffer operations"
+	case c.stringScans&stringUnicodeIsSpace != 0:
+		feature = "unicode.IsSpace"
 	default:
 		return
 	}

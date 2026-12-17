@@ -44,6 +44,7 @@ func (e Emitter) planOwnedBuffers(f *ast.FuncDecl) (map[*types.Var]bool, map[*as
 	}
 	info := e.p.Info
 	var owned map[*types.Var]bool
+	var locals []*types.Var
 	for _, s := range f.Body.List {
 		d, ok := s.(*ast.DeclStmt)
 		if !ok {
@@ -51,13 +52,11 @@ func (e Emitter) planOwnedBuffers(f *ast.FuncDecl) (map[*types.Var]bool, map[*as
 		}
 		g, _ := d.Decl.(*ast.GenDecl)
 		if v := e.ownedBufferVar(g); v != nil {
-			if e.c.heapClasses == "" {
-				e.reject(d, "owned bytes.Buffer requires the pinned Go heap profile")
-			}
 			if owned == nil {
 				owned = map[*types.Var]bool{}
 			}
 			owned[v] = true
+			locals = append(locals, v)
 		}
 	}
 	if len(owned) == 0 {
@@ -73,6 +72,9 @@ func (e Emitter) planOwnedBuffers(f *ast.FuncDecl) (map[*types.Var]bool, map[*as
 	}
 	terminal := map[*ast.CallExpr]bool{}
 	allowed := map[*ast.Ident]bool{}
+	requiresOwned := map[*types.Var]bool{}
+	badMethod := map[*types.Var]ast.Node{}
+	otherUse := map[*types.Var]ast.Node{}
 	calls := map[*ast.CallExpr]ownedBufferCall{}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		switch q := n.(type) {
@@ -100,12 +102,18 @@ func (e Emitter) planOwnedBuffers(f *ast.FuncDecl) (map[*types.Var]bool, map[*as
 				}
 				switch fn.Name() {
 				case "Bytes":
+					requiresOwned[v] = true
 					if !terminal[q] {
 						e.reject(q, "owned bytes.Buffer.Bytes must be the sole direct return expression")
 					}
-				case "Write", "WriteString":
+				case "WriteString":
+					requiresOwned[v] = true
+				case "Write":
 				default:
-					e.reject(q, "owned bytes.Buffer permits only Write, WriteString, and terminal Bytes")
+					if badMethod[v] == nil {
+						badMethod[v] = q
+					}
+					return true
 				}
 				allowed[id] = true
 				calls[q] = ownedBufferCall{v, fn.Name()}
@@ -128,6 +136,7 @@ func (e Emitter) planOwnedBuffers(f *ast.FuncDecl) (map[*types.Var]bool, map[*as
 				return true
 			}
 			if id, v := varOf(ptr.X); owned[v] {
+				requiresOwned[v] = true
 				allowed[id] = true
 				calls[q] = ownedBufferCall{v, "Fprintf"}
 			}
@@ -136,12 +145,37 @@ func (e Emitter) planOwnedBuffers(f *ast.FuncDecl) (map[*types.Var]bool, map[*as
 	})
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		if id, ok := n.(*ast.Ident); ok {
-			if v, ok := info.Uses[id].(*types.Var); ok && owned[v] && !allowed[id] {
-				e.reject(id, "owned bytes.Buffer cannot be copied, captured, or passed by address")
+			if v, ok := info.Uses[id].(*types.Var); ok && owned[v] && !allowed[id] && otherUse[v] == nil {
+				otherUse[v] = id
 			}
 		}
 		return true
 	})
+	// A variable gets one representation for its entire lifetime. A
+	// method that needs ownership cannot be mixed with a shared handle.
+	// Ordinary Write alone can keep the earlier exclusive mode; other
+	// uses with no exclusive requirement must pass the shared lowering's
+	// own value-copy, stream and address-taking checks.
+	for _, v := range locals {
+		if requiresOwned[v] {
+			if e.c.heapClasses == "" {
+				e.reject(f, "owned bytes.Buffer requires the pinned Go heap profile")
+			}
+			if n := badMethod[v]; n != nil {
+				e.reject(n, "owned bytes.Buffer permits only Write, WriteString, and terminal Bytes")
+			}
+			if n := otherUse[v]; n != nil {
+				e.reject(n, "owned bytes.Buffer cannot be copied, captured, or passed by address")
+			}
+		} else if badMethod[v] != nil || otherUse[v] != nil || e.c.heapClasses == "" {
+			delete(owned, v)
+		}
+	}
+	for call, plan := range calls {
+		if !owned[plan.buffer] {
+			delete(calls, call)
+		}
+	}
 	return owned, calls
 }
 
