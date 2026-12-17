@@ -46,6 +46,9 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 			hasSlice = true
 			rt = e.valueType(ft, n)
 			ft = normalized
+		} else if named, ok := ft.(*types.Named); e.test && ok && e.c.checkPlainRecord(named, false) {
+			// Named flat test records keep their exact Go identity.
+			rt = e.valueType(named, n)
 		} else {
 			rt = e.basic(ft, n)
 		}

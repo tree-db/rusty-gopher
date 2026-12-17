@@ -67,9 +67,12 @@ func (e Emitter) constantMapRow(x ast.Expr, want *types.Map) bool {
 func (e Emitter) checkMapOrder(root ast.Node) {
 	type flags struct {
 		lookup, call bool
+		bytePlanCall bool            // uses the newly admitted read-only byte pipeline
 		snapshot     bool            // any backing snapshot during the operand
 		freeSnapshot bool            // not required before an ordinary call inside this operand
 		adapter      diffOperandKind // a checked adapter in this operand's evaluated expression
+		mathCall     bool            // operand contains an admitted exact binary64 math adapter
+		format       formatOrder     // operand contains a newly admitted typed format adapter
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -154,6 +157,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				if f.adapter == "" {
 					f.adapter = e.diffOperandAdapter(p)
 				}
+				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
+				f.format = max(f.format, e.formatOrderCall(p))
 				if byteSnapshotInput(e.p, p) != nil {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
@@ -171,8 +176,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 								f.lookup = true
 							}
 						}
-					} else if (b == nil || b.Name() != "make") && !e.pureReadCall(p) {
-						f.call = true
+					} else if b == nil || b.Name() != "make" {
+						effect := e.readOnlyCallEffect(p)
+						f.call = f.call || effect == unknownReadEffect
+						f.bytePlanCall = f.bytePlanCall || effect == provedBytePlan
 					}
 					if b == nil {
 						// A call must consume its own inputs before it
@@ -204,15 +211,32 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			if (old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot) {
 				e.reject(n, "separate a map, pointer or slice read from sibling calls into separate statements")
 			}
+			// Only record a new byte proof when it was needed to avoid
+			// the existing storage-read/sibling-call refusal.
+			if (old.lookup || old.freeSnapshot) && f.bytePlanCall || old.bytePlanCall && (f.lookup || f.snapshot) {
+				e.c.usesBytePipelineSiblings = true
+			}
 			old.lookup = old.lookup || f.lookup
 			old.call = old.call || f.call
+			old.bytePlanCall = old.bytePlanCall || f.bytePlanCall
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
+			old.mathCall = old.mathCall || f.mathCall
+			old.format = max(old.format, f.format)
 		}
-		if len(group) > 1 && old.adapter != "" {
-			e.checkSiblingTrapOrder(group, string(old.adapter)+" adapter in enclosing operands mixes calls with potentially trapping operands")
+		if len(group) > 1 {
+			// Evaluating an adapter's own arguments safely does not order a
+			// trap in another expression against the adapter or its arguments.
+			switch {
+			case old.format != legacyFormat:
+				e.checkSiblingTrapOrder(group, old.format.diagnostic())
+			case old.mathCall:
+				e.checkSiblingTrapOrder(group, "math adapter sibling expressions mix calls with potentially trapping operands")
+			case old.adapter != "":
+				e.checkSiblingTrapOrder(group, string(old.adapter)+" adapter in enclosing operands mixes calls with potentially trapping operands")
+			}
 		}
 	}
 	// A fixed array field's address uses the owner expression. The
@@ -375,9 +399,17 @@ type readOnlyCallKey struct {
 	indirect bool
 }
 
+type readOnlyEffect uint8
+
+const (
+	unknownReadEffect readOnlyEffect = iota
+	provedLegacyRead
+	provedBytePlan
+)
+
 // Read-only calls permit sibling storage reads when the callee cannot
 // change their backing. Continue visiting the arguments independently.
-func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
+func (e Emitter) readOnlyCallEffect(call *ast.CallExpr) readOnlyEffect {
 	var obj types.Object
 	indirect := false
 	switch fn := ast.Unparen(call.Fun).(type) {
@@ -391,7 +423,7 @@ func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	}
 	f, ok := obj.(*types.Func)
 	if !ok || f.Pkg() == nil {
-		return false
+		return unknownReadEffect
 	}
 	// Scalar switches are certified only through direct receivers. Do
 	// not allow a cached direct-call proof to qualify an indirect call.
@@ -401,17 +433,17 @@ func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	}
 	p := e.c.pkgs[f.Pkg().Path()]
 	if p == nil {
-		return false
+		return unknownReadEffect
 	}
 	result := e.readOnlyDefinition(p, f, indirect)
 	if e.c.readOnlyCallMemo == nil {
-		e.c.readOnlyCallMemo = map[readOnlyCallKey]bool{}
+		e.c.readOnlyCallMemo = map[readOnlyCallKey]readOnlyEffect{}
 	}
 	e.c.readOnlyCallMemo[key] = result
 	return result
 }
 
-func (e Emitter) readOnlyDefinition(p *Package, f *types.Func, indirect bool) bool {
+func (e Emitter) readOnlyDefinition(p *Package, f *types.Func, indirect bool) readOnlyEffect {
 	for _, file := range p.Files {
 		for _, raw := range file.Decls {
 			decl, ok := raw.(*ast.FuncDecl)
@@ -433,15 +465,18 @@ func (e Emitter) readOnlyDefinition(p *Package, f *types.Func, indirect bool) bo
 						return pure
 					})
 					if pure {
-						return true
+						return provedLegacyRead
 					}
 				}
 			}
 			if !indirect && readOnlyScalarSwitch(p, decl, f) {
-				return true
+				return provedLegacyRead
 			}
-			return e.readOnlyBytePipeline(p, decl, f)
+			if e.readOnlyBytePipeline(p, decl, f) {
+				return provedBytePlan
+			}
+			return unknownReadEffect
 		}
 	}
-	return false
+	return unknownReadEffect
 }

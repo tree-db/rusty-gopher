@@ -99,7 +99,7 @@ type Compiler struct {
 	stringScans          stringScans
 	usesMap              bool
 	usesMapRange         bool
-	readOnlyCallMemo     map[readOnlyCallKey]bool
+	readOnlyCallMemo     map[readOnlyCallKey]readOnlyEffect
 	usesPtr              bool
 	usesBytesCompare     bool
 	usesChecksumIEEE     bool
@@ -120,6 +120,16 @@ type Compiler struct {
 
 	benchmarkN       int64
 	benchmarkHandles map[*types.Func]*types.Var
+
+	exactFloatMath   map[string]bool
+	floatFixedFormat bool
+
+	usesIndexedStringAppend   bool
+	usesPrivateConstBytes     bool
+	usesByteStringDiagnostics bool
+	usesStaticArraySizing     bool
+	usesBytePipelineSiblings  bool
+	byteContentsArguments     map[*ast.CallExpr]bool
 }
 type Entry struct {
 	Go      string `json:"go"`
@@ -1503,10 +1513,20 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
+					case "math.Abs", "math.Inf", "math.Min", "math.Max":
+						fn, ok := info.Uses[sel.Sel].(*types.Func)
+						if !ok || fn.Pkg() != pkg.Imported() {
+							e.reject(n, "wrong typed origin for math adapter")
+						}
+						if e.c.exactFloatMath == nil {
+							e.c.exactFloatMath = map[string]bool{}
+						}
+						return e.exactFloatMath(n, fn)
 					case "math.Floor":
 						if len(n.Args) != 1 {
 							e.reject(n, "invalid math.Floor call")
 						}
+						e.checkSiblingTrapOrder(n.Args, "math.Floor arguments mix calls with potentially trapping operands")
 						e.markFloat()
 						e.c.usesFloor = true
 						return "{ let _g_floor = " + e.eval(n.Args[0], types.Typ[types.Float64]) + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"
@@ -1803,7 +1823,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "(" + e.eval(n.Args[0], nil) + ").len() as i64"
 					}
 					if len(n.Args) == 1 && e.sliceType(info.TypeOf(n.Args[0]), n) != nil {
-						return "(" + e.evalReadOnlySlice(n.Args[0], nil) + ")." + b.Name() + "()"
+						x := n.Args[0]
+						if _, v := e.readOnlyStaticArrayView(x); v != nil {
+							e.c.usesStaticArraySizing = true
+						}
+						return "(" + e.evalReadOnlySlice(x, nil) + ")." + b.Name() + "()"
 					}
 				}
 				if b.Name() == "len" && len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) {
@@ -2204,6 +2228,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			}
 			if n.Tok == token.ADD_ASSIGN && goStr(e0.TypeOf(x)) && e.sliceType(e0.TypeOf(x.X), x) != nil {
 				e.checkSliceTrapOrder(n)
+				e.c.usesIndexedStringAppend = true
 				// Go 1.26.3 stages the slice header and raw index, then
 				// evaluates the RHS before checking bounds or loading the
 				// current string. The RHS may write through an alias.

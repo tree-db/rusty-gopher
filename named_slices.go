@@ -159,6 +159,12 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 			case *ast.BinaryExpr:
 				switch v.Op {
 				case token.QUO, token.REM:
+					// Binary64 division on the pinned target yields IEEE
+					// infinities/NaN at zero, not an integer divide trap.
+					// Still visit both operands for their own traps.
+					if v.Op == token.QUO && goFloat64(e.actualType(e.p.Info.TypeOf(v))) {
+						break
+					}
 					if divisor := e.p.Info.Types[v.Y].Value; divisor == nil || constant.Sign(divisor) == 0 {
 						record(v, required)
 					}

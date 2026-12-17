@@ -1,0 +1,38 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"math"
+	"os"
+
+	"github.com/golang/geo/r1"
+)
+
+func bits(v float64) uint64 {
+	if math.IsNaN(v) {
+		return 0x7ff8000000000000
+	}
+	return math.Float64bits(v)
+}
+
+func main() {
+	reader := bufio.NewReader(os.Stdin)
+	for {
+		var ends [6]uint64
+		if _, err := fmt.Fscanf(reader, "%x %x %x %x %x %x\n", &ends[0], &ends[1], &ends[2], &ends[3], &ends[4], &ends[5]); err != nil {
+			break
+		}
+		a := r1.Interval{Lo: math.Float64frombits(ends[0]), Hi: math.Float64frombits(ends[1])}
+		b := r1.Interval{Lo: math.Float64frombits(ends[2]), Hi: math.Float64frombits(ends[3])}
+		hit, margin := math.Float64frombits(ends[4]), math.Float64frombits(ends[5])
+		fmt.Printf("%t %t %t %t %t %t %t %t %t ", a.IsEmpty(), a.Equal(b), a.Contains(hit), a.InteriorContains(hit), a.ContainsInterval(b), a.InteriorContainsInterval(b), a.Intersects(b), a.InteriorIntersects(b), a.ApproxEqual(b))
+		for _, v := range []float64{a.Center(), a.Length(), a.ClampPoint(hit), a.DirectedHausdorffDistance(b)} {
+			fmt.Printf("%016x ", bits(v))
+		}
+		for _, x := range []r1.Interval{a.Intersection(b), a.Union(b), a.AddPoint(hit), a.Expanded(margin), r1.EmptyInterval(), r1.IntervalFromPoint(hit)} {
+			fmt.Printf("%016x %016x ", bits(x.Lo), bits(x.Hi))
+		}
+		fmt.Printf("%x\n", a.String())
+	}
+}

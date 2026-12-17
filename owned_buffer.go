@@ -164,6 +164,7 @@ func (e Emitter) emitOwnedBufferCall(q *ast.CallExpr, b ownedBufferCall) string 
 	var load, write string
 	switch b.kind {
 	case "Write":
+		e.c.noteByteContentsArgument(q.Args[0])
 		load = e.eval(q.Args[0], types.NewSlice(types.Typ[types.Byte]))
 		write = "_g_buf_input.with_values(|v| " + dst + ".append_raw(v))"
 	case "WriteString":

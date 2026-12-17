@@ -1,0 +1,30 @@
+package main
+
+import (
+	"bufio"
+	"example.org/float-lib/probe"
+	"fmt"
+	"math"
+	"os"
+)
+
+func bits(v float64) uint64 {
+	if math.IsNaN(v) {
+		return 0x7ff8000000000000
+	}
+	return math.Float64bits(v)
+}
+func main() {
+	reader := bufio.NewReader(os.Stdin)
+	for {
+		var i, j uint64
+		var sign int
+		if _, err := fmt.Fscanf(reader, "%x %x %d\n", &i, &j, &sign); err != nil {
+			break
+		}
+		a, b := math.Float64frombits(i), math.Float64frombits(j)
+		steps := []int{0}
+		mark := probe.Ordered(steps, a, b)
+		fmt.Printf("%016x %016x %016x %016x %016x %x %d\n", bits(probe.Min(a, b)), bits(probe.Max(a, b)), bits(probe.Abs(a)), bits(probe.Inf(sign)), bits(mark), probe.Format(a, b), steps[0])
+	}
+}

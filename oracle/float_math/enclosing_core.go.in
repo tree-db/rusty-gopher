@@ -1,0 +1,61 @@
+package core
+
+import m "math"
+
+type Row struct{ A, B float64 }
+
+func mark(t []int, step int) float64 {
+	t[0] = step
+	return -4.5
+}
+
+func choose(a, b float64) float64 { return a + b }
+
+func Binary(d int, t []int) float64 {
+	a := [2]float64{1.25, 2.5}
+	return a[1/d] + m.Abs(mark(t, 7))
+}
+
+func Call(d int, t []int) float64 {
+	a := [2]float64{1.25, 2.5}
+	return choose(a[1/d], m.Abs(mark(t, 8)))
+}
+
+func tuple(d int, t []int) (float64, float64) {
+	a := [2]float64{1.25, 2.5}
+	return a[1/d], m.Abs(mark(t, 9))
+}
+
+func Tuple(d int, t []int) float64 {
+	x, _ := tuple(d, t)
+	return x
+}
+
+func Literal(d int, t []int) float64 {
+	a := [2]float64{1.25, 2.5}
+	r := Row{a[1/d], m.Abs(mark(t, 6))}
+	return r.A
+}
+
+func Staged(d int, t []int) float64 {
+	a := [2]float64{1.25, 2.5}
+	right := m.Abs(mark(t, 7))
+	left := a[1/d]
+	return left + right
+}
+
+func Division(d int, t []int) float64 {
+	divisor := 0.0
+	if d != 0 {
+		divisor = 2.0
+	}
+	return 1.0/divisor + m.Abs(mark(t, 4))
+}
+
+func Dead(d int, t []int) float64 {
+	a := [2]float64{1.25, 2.5}
+	if false && a[1/d]+m.Abs(mark(t, 3)) > 0 {
+		return 1
+	}
+	return 2
+}

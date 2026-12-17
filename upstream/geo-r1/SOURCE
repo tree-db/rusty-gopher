@@ -1,0 +1,2 @@
+Official pin: https://github.com/golang/geo/tree/b8a198b3c3177c46fe561c0de25393107c3e0124/r1
+The official directory contains exactly r1/doc.go, r1/interval.go, and r1/interval_test.go. Go module root/license pinned from the same commit.

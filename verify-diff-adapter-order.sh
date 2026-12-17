@@ -56,6 +56,7 @@ GO
 string_outer='string adapter in enclosing operands mixes calls with potentially trapping operands'
 path_outer='path or fixture adapter in enclosing operands mixes calls with potentially trapping operands'
 bad split 's "strings"' '(int,[]string)' 'return 10/d,s.SplitAfter(mark(trace),",")' "$string_outer"
+bad split_binary 's "strings"' int 'return 1/d+len(s.SplitAfter(mark(trace),"a"))' "$string_outer"
 bad trim 's "strings"' '(int,string)' 'return 10/d,s.TrimSpace(mark(trace))' "$string_outer"
 bad base 'p "path/filepath"' '(int,string)' 'return 10/d,p.Base(mark(trace))' "$path_outer"
 bad read 'f "os"' '(int,int)' 'return 10/d,bytesLen(f.ReadFile(mark(trace)))' "$path_outer"
@@ -153,4 +154,4 @@ for mode in debug release;do
  (cd "$w/empty";env -i PATH="$w/empty" "$w/target/$mode/order") >"$w/$mode.out" 2>"$w/$mode.err"
  cmp "$w/go-positive" "$w/$mode.out"
 done
-printf '%s\n' 'PASS: eight enclosing and three nested adapter-order cases reproduce Go effects and refuse atomically; six ordered, staged, cold and captured-fixture controls match in Go-free Rust debug/release'
+printf '%s\n' 'PASS: nine enclosing and three nested adapter-order cases reproduce Go effects and refuse atomically; six ordered, staged, cold and captured-fixture controls match in Go-free Rust debug/release'

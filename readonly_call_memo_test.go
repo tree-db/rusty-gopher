@@ -61,7 +61,7 @@ func observe(v mode, ptr *mode) {
 		e := Emitter{p: p, c: &Compiler{pkgs: map[string]*Package{"probe": p}}}
 		for pass := 0; pass < 2; pass++ {
 			for _, i := range order {
-				if got, want := e.pureReadCall(calls[i]), i == 0; got != want {
+				if got, want := e.readOnlyCallEffect(calls[i]) != unknownReadEffect, i == 0; got != want {
 					t.Fatalf("order %v pass %d, selection %d: got %t, want %t", order, pass, i, got, want)
 				}
 			}

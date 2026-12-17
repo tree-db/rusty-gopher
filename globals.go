@@ -73,7 +73,10 @@ func (e Emitter) flatGlobalRecordLiteral(v *types.Var, s *ast.ValueSpec) (*ast.C
 		return nil, false
 	}
 	l, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit)
-	if !ok || !types.Identical(e.p.Info.TypeOf(l), v.Type()) || !e.literalRecordRow(l) {
+	if !ok {
+		l = e.staticRecordConstructor(s.Values[0], v.Type())
+	}
+	if l == nil || !types.Identical(e.p.Info.TypeOf(l), v.Type()) || !e.literalRecordRow(l) {
 		return nil, false
 	}
 	return l, true
@@ -116,6 +119,7 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
 	if e.constantPrivateBytes(v, s) {
+		e.c.usesPrivateConstBytes = true
 		n := name(id.Name)
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(s.Values[0], t)), n, true
 	}
