@@ -30,6 +30,26 @@ for out in crate repeat; do
         --test-file wrap_test.go --append-profile "$profile" --postprocess none --out "$w/$out"
 done
 diff -ru "$w/crate" "$w/repeat"
+# A launch-directory lookup can select a different Go under toolchain
+# auto-selection. Reuse the source-module GOROOT obtained during the
+# profile check rather than asking for GOROOT again from this directory.
+mkdir "$w/go-wrapper" "$w/launch"
+cat >"$w/go-wrapper/go" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 3 ] && [ "$1" = env ] && [ "$2" = -json ] &&
+    [ "$3" = GOROOT ] && [ "${PWD}" != "$RG_GO_SOURCE" ]; then
+    printf '{"GOROOT":"%s"}\n' "$RG_WRONG_GO_ROOT"
+    exit 0
+fi
+exec "$RG_PINNED_GO" "$@"
+SH
+chmod +x "$w/go-wrapper/go"
+pinned_go=$(command -v go)
+(cd "$w/launch"; RG_PINNED_GO="$pinned_go" RG_GO_SOURCE="$w/go" RG_WRONG_GO_ROOT="$w/unavailable-toolchain" \
+    PATH="$w/go-wrapper:$PATH" "$w/rusty" translate --source "$w/go" --package . --tests unit \
+    --test-file indent_test.go --test-file wrap_test.go --append-profile "$profile" \
+    --postprocess none --out "$w/from-launch")
+diff -ru "$w/crate" "$w/from-launch"
 # Ignore only Cargo's root build cache, not nested emitted source.
 mkdir "$w/archive"
 (

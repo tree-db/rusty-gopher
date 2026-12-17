@@ -133,6 +133,7 @@ type Compiler struct {
 	usesPlainTestControl bool
 	usesEndian           bool
 	heapClasses          string
+	heapGoRoot           string
 	testFixtureDir       string
 	testFixtures         []testFixture
 	usedPathBase         bool
@@ -356,7 +357,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	if appendProfile != "" {
 		var receipt []byte
 		var goFlag string
-		c.heapClasses, receipt, goFlag = loadHeapProfile(root, appendProfile)
+		c.heapClasses, receipt, goFlag, c.heapGoRoot = loadHeapProfile(root, appendProfile)
 		c.heapNoInline = appendProfile == heapNoInlineMode
 		c.files["go2rust-append-profile.json"] = receipt
 		args = append(args, goFlag)

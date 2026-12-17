@@ -24,7 +24,7 @@ var heapSources = map[string]string{
 	"cmd/compile/internal/base/flag.go":  "796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73",
 }
 
-func loadHeapProfile(root, mode string) (string, []byte, string) {
+func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 	proofSources, goFlag := heapSources, heapBuildFlag
 	if mode == heapNoInlineMode {
 		proofSources = make(map[string]string, len(heapSources)+1)
@@ -70,7 +70,7 @@ func loadHeapProfile(root, mode string) (string, []byte, string) {
 	if e != nil {
 		fail("append-profile", e.Error())
 	}
-	return classes, append(data, '\n'), goFlag
+	return classes, append(data, '\n'), goFlag, env["GOROOT"]
 }
 
 const appendRuntime = `
