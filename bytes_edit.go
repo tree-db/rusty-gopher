@@ -13,25 +13,34 @@ const (
 	byteTrimSuffix
 )
 
+// Resolve the actual imported standard function, not the selector spelling.
+func (c *Compiler) standardBytesFunc(p *Package, n *ast.CallExpr) *types.Func {
+	sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	id, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	info := p.Info
+	pkg, ok := info.ObjectOf(id).(*types.PkgName)
+	if !ok || pkg.Imported().Path() != "bytes" || c.pkgs["bytes"] != nil {
+		return nil
+	}
+	f, ok := info.ObjectOf(sel.Sel).(*types.Func)
+	if !ok || f.Pkg() != pkg.Imported() {
+		return nil
+	}
+	return f
+}
+
 // Only exact standard-library calls use the byte helpers. In particular, the
 // first TrimSuffix argument may escape in its result, unlike ReplaceAll's
 // read-only inputs and TrimSuffix's comparison argument.
 func (e Emitter) byteEditCall(n *ast.CallExpr) (string, bool) {
-	sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
-	if !ok {
-		return "", false
-	}
-	id, ok := ast.Unparen(sel.X).(*ast.Ident)
-	if !ok {
-		return "", false
-	}
-	info := e.p.Info
-	p, ok := info.Uses[id].(*types.PkgName)
-	if !ok || p.Imported().Path() != "bytes" || e.c.pkgs["bytes"] != nil {
-		return "", false
-	}
-	f, ok := info.Uses[sel.Sel].(*types.Func)
-	if !ok || f.Pkg() != p.Imported() {
+	f := e.c.standardBytesFunc(e.p, n)
+	if f == nil {
 		return "", false
 	}
 	var adapter string

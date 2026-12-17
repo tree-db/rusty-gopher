@@ -194,6 +194,13 @@ Captured test-fixture reads specialize exact `os.ReadFile` only under explicit f
   the generated result preserves Go's observable nilness and capacity.
 - TrimSuffix changes only the slice view, keeping the original offset, backing and capacity. It
   doesn't require the heap profile. See [Go/Rust parity and alias checks](verify-byte-edits.sh).
+- With `bytes.TrimSuffix` in the selected package graph, dynamic
+  string-to-byte conversions are admitted only for direct consumers that
+  cannot see or keep their spare capacity. Go's dynamic conversion capacity
+  can vary with escape analysis; returning a suffix view, even through a
+  helper, must not silently substitute cap=len. Constant conversions and
+  explicit `make` plus `copy` remain supported. [Capacity and reslicing
+  replay](verify-trim-suffix-capacity.sh).
 
 ### Offline test fixtures and Linux filepath operations
 

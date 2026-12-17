@@ -2482,6 +2482,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.checkTrimSuffixCapacity()
 	c.collectTaggedErrors()
 	c.genericContext = types.NewContext()
 	c.collectTestHelpers()
