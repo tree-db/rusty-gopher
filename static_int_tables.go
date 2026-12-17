@@ -103,6 +103,7 @@ func (e Emitter) staticIntTableDecl(s *ast.ValueSpec, v *types.Var) (decl string
 	if !ok || !types.Identical(e.p.Info.TypeOf(lit), v.Type()) {
 		e.reject(s, "static integer table requires an exact literal initializer")
 	}
+	e.c.usesStaticIntTables = true
 	symbol := name(v.Name())
 	var out strings.Builder
 	if row != nil {

@@ -48,6 +48,10 @@ type Compiler struct {
 	usesReturnedRuneBytes                 bool
 	heapNoInline                          bool
 	returnedRuneBytes                     map[*ast.CallExpr]ast.Expr
+	usesStaticIntTables                   bool
+	usesLoopLabels                        bool
+	usesRuneTestValues                    bool
+	usesRuneTestDiagnostics               bool
 
 	searchPrimitives     searchPrimitives
 	usesTypedPanic       bool
@@ -1416,6 +1420,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				w := int64(0)
 				scan := false
 				if e.test && testRuneSlice(q.Elem()) {
+					e.c.usesRuneTestValues = true
 					// A copied []rune element is a three-word, scanning Go
 					// header. The shared Rust handle keeps its live backing.
 					w = types.SizesFor("gc", "amd64").Sizeof(q.Elem())

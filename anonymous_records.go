@@ -43,6 +43,7 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 			// identically. Key by the named declaration identity as well.
 			typeKey = "@lexical-test:" + locals[k].actual
 		} else if e.test && testRuneMatrix(ft) {
+			e.c.usesRuneTestValues = true
 			hasSlice = true
 			rt = e.valueType(ft, n)
 			ft = types.NewSlice(types.NewSlice(types.Typ[types.Int32]))

@@ -69,10 +69,12 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		}
 		if diagnostics && d.verb == 'x' {
 			if testRuneSlice(typ) {
+				e.c.usesRuneTestDiagnostics = true
 				fmt.Fprintf(&b, "{ use std::io::Write as _; _g_error_line.push(91); %s.with_values(|data| { for (i,&r) in data.iter().enumerate() { if i!=0 { _g_error_line.push(32); } if r<0 { _g_error_line.push(b'-'); } write!(&mut _g_error_line, \"{:x}\", r.unsigned_abs()).unwrap(); } }); _g_error_line.push(93); } ", y)
 				continue
 			}
 			if types.Identical(typ, types.Typ[types.Int32]) {
+				e.c.usesRuneTestDiagnostics = true
 				fmt.Fprintf(&b, "{ use std::io::Write as _; let r:i32=%s; if r<0 { _g_error_line.push(b'-'); } write!(&mut _g_error_line, \"{:x}\", r.unsigned_abs()).unwrap(); } ", y)
 				continue
 			}

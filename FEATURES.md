@@ -577,3 +577,10 @@ Unordered or ordinarily called Example roots fail explicitly. The private
 constant nested rune tables permit read-only ranges and proven projections;
 their backing cannot escape or be written through a row. Test-only nested
 rune append preserves Go's 24-byte scanning header capacity model.
+
+The new rune and static-table adapters, lexical loop labels, and native rune
+test/example forms also activate the existing prepublication capacity check.
+A dynamic string-to-byte conversion must have a proved contents-only use or
+explicit writable storage when capacity can be observed. A selected no-inline
+profile alone does not broaden the proof. [The isolated replay](verify-uniseg-byte-capacity.sh)
+checks the routes independently and keeps ordinary legacy scopes unchanged.

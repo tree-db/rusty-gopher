@@ -30,8 +30,10 @@ func (e Emitter) labeledLoop(n *ast.LabeledStmt, ret types.Type) string {
 	}
 	switch s := n.Stmt.(type) {
 	case *ast.ForStmt:
+		e.c.usesLoopLabels = true
 		return e.forStmt(s, ret, label)
 	case *ast.RangeStmt:
+		e.c.usesLoopLabels = true
 		return e.rangeStmt(s, ret, label)
 	}
 	e.reject(n, "only labels directly on for or range loops are lowered")
