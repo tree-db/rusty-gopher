@@ -25,6 +25,9 @@ func (e Emitter) nominalSlice(t types.Type) *types.Named {
 }
 
 func (e Emitter) flatReceiver(t types.Type) *types.Named {
+	if p, ok := t.(*types.Pointer); ok {
+		return e.nominalSlice(p.Elem())
+	}
 	if v := e.nominalScalar(t); v != nil {
 		return v
 	}

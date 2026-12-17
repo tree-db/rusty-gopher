@@ -39,8 +39,8 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		if diagnostics && f[i] == '+' && i+1 < len(f) && f[i+1] == 'v' {
 			i++
 		}
-		if !strings.ContainsRune("dsqv", rune(f[i])) {
-			e.reject(n, "unsupported format verb (only %d, %s, %q, %v for errors and %%)")
+		if !strings.ContainsRune("cdsqv", rune(f[i])) {
+			e.reject(n, "unsupported format verb (only %c, %d, %s, %q, %v for errors and %%)")
 		}
 		if arg >= len(n.Args) {
 			e.reject(n, "format argument count mismatch")
@@ -50,6 +50,10 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		typ := e.p.Info.TypeOf(x)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+		if diagnostics && f[i] == 'q' && testStringSlice(typ) {
+			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend(crate::go_string::go_quote(item)); } _g_error_line.push(93); ", y)
+			continue
+		}
 		if goBytes(typ) && f[i] == 'q' {
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&crate::go_string::Str::new(&(%s).to_vec()))); ", y)
 			continue
@@ -83,6 +87,13 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			e.reject(x, "format supports exact builtin scalars")
 		}
 		switch f[i] {
+		case 'c':
+			if ty.Info()&types.IsInteger == 0 {
+				e.reject(x, "format %c requires integer")
+			}
+			// fmt checks range before conversion: truncating a large
+			// integer to u32 could incorrectly turn it into valid UTF-8.
+			fmt.Fprintf(&b, "_g_error_line.extend_from_slice(u32::try_from(%s).ok().and_then(char::from_u32).unwrap_or(char::REPLACEMENT_CHARACTER).encode_utf8(&mut [0u8;4]).as_bytes()); ", y)
 		case 'd':
 			if ty.Info()&types.IsInteger == 0 {
 				e.reject(x, "format %d requires integer")
@@ -99,7 +110,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			}
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&(%s))); ", y)
 		default:
-			e.reject(n, "unsupported format verb (only %d, %s, %q, %v for errors and %%)")
+			e.reject(n, "unsupported format verb (only %c, %d, %s, %q, %v for errors and %%)")
 		}
 	}
 	if arg != len(n.Args) {
@@ -109,7 +120,9 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 }
 func (e Emitter) testFormatted(n *ast.CallExpr, fatal bool) string {
 	s := "{ let mut _g_error_line = " + e.formatBytes(n, true) + "; " + e.markTestFailure() + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } "
-	if fatal {
+	if fatal && e.c.usesSubtests {
+		s += "std::panic::resume_unwind(Box::new(crate::go_subtest::Fatal)); "
+	} else if fatal {
 		s += "std::panic::resume_unwind(Box::new(\"Go test Fatalf\")); "
 	}
 	return s + "}"

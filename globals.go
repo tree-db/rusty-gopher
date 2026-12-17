@@ -172,3 +172,27 @@ func containsErrorField(t types.Type) bool {
 	}
 	return false
 }
+
+// A blank interface witness constrains a method set at compile time. Do not
+// elide arbitrary initializers just because their destination is blank:
+// calls, even ones returning nil, can have observable effects.
+func (e Emitter) flagValueWitness(s *ast.ValueSpec) bool {
+	if len(s.Names) != 1 || s.Names[0].Name != "_" || s.Type == nil || len(s.Values) != 1 {
+		return false
+	}
+	named, ok := e.p.Info.TypeOf(s.Type).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "flag" ||
+		named.Obj().Name() != "Value" || e.c.pkgs["flag"] != nil {
+		return false
+	}
+	iface, ok := named.Underlying().(*types.Interface)
+	if !ok {
+		return false
+	}
+	call, ok := ast.Unparen(s.Values[0]).(*ast.CallExpr)
+	if !ok || !e.p.Info.Types[call.Fun].IsType() || len(call.Args) != 1 || !e.nilLiteral(call.Args[0]) {
+		return false
+	}
+	t := e.p.Info.TypeOf(call)
+	return e.ptrElem(t) != nil && types.Implements(t, iface)
+}

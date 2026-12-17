@@ -232,6 +232,9 @@ func (e Emitter) genericRecordDecl(spec *recordInstance, n ast.Node) string {
 }
 func recordContainsString(t types.Type) bool {
 	switch r := t.Underlying().(type) {
+	case *types.Slice:
+		// Slice headers contain pointers just like strings, including nil slices.
+		return true
 	case *types.Struct:
 		for i := 0; i < r.NumFields(); i++ {
 			if recordContainsString(r.Field(i).Type()) {

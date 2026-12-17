@@ -59,6 +59,7 @@ type Compiler struct {
 	ext                  types.Importer
 	files                map[string][]byte
 	manifest             []Entry
+	usesSubtests         bool
 	usesSlice            bool
 	usesStd              bool
 	usesStable           bool
@@ -69,6 +70,7 @@ type Compiler struct {
 	anonProduction       map[string]bool
 	usesJSON             bool
 	usesSearch, usesJoin bool
+	usesContains         bool
 	usesMap              bool
 	usesPtr              bool
 	usesBytesCompare     bool
@@ -1260,6 +1262,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						e.checkSearchCaptures(fn)
 						e.c.usesStd, e.c.usesSlice, e.c.usesSearch = true, true, true
 						return "crate::go_std::search(" + e.eval(n.Args[0], types.Typ[types.Int]) + ", |mut " + param + ": i64| -> bool {\n" + child.seq(fn.Body.List, types.Typ[types.Bool]) + "})"
+					case "strings.Contains":
+						adapter = "strings_contains"
+						e.c.usesContains = true
 					case "strings.Join":
 						adapter = "strings_join"
 						e.c.usesJoin = true
@@ -1337,6 +1342,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						e.reject(sel, "not a standard testing.T method")
 					}
 					switch sel.Sel.Name {
+					case "Run":
+						return e.runSubtest(n)
 					case "Helper":
 						if len(n.Args) != 0 {
 							e.reject(n, "Helper requires no arguments")
@@ -1375,6 +1382,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						}
 						e.basic(info.TypeOf(arg), arg)
 						args = append(args, e.eval(arg, nil))
+					}
+					if e.c.usesSubtests {
+						return "{ eprintln!(" + quote(strings.TrimSpace(strings.Repeat("{} ", len(args)))) + joinArgs(args) + "); " + e.markTestFailure() + " std::panic::resume_unwind(Box::new(crate::go_subtest::Fatal)); }"
 					}
 					return "panic!(" + quote(strings.TrimSpace(strings.Repeat("{} ", len(args)))) + joinArgs(args) + ")"
 				}
@@ -1986,7 +1996,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 		} else if v := e.slotVar(sel.X); v != nil && types.Identical(m.Recv(), el) {
 			host = e.object(v, v.Name()) + ".clone()"
 		} else {
-			e.reject(n, "implicit pointer receiver requires a named local record")
+			e.reject(n, "implicit pointer receiver requires a named local record or slice slot")
 		}
 	} else {
 		if m.Indirect() || !types.Identical(m.Recv(), sig.Recv().Type()) {
@@ -2058,7 +2068,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if recv.Name() != "" && recv.Name() != "_" {
 			param = "mut " + name(recv.Name())
 		}
-		if el := e.ptrElem(recv.Type()); el != nil {
+		if ptr, ok := recv.Type().(*types.Pointer); ok && e.nominalSlice(ptr.Elem()) != nil {
+			// Named slices are aliases, not distinct nominal Rust structs.
+			// Qualify their pointer methods like their value methods.
+			emittedName = flatMethodName(e.nominalSlice(ptr.Elem()), f.Name.Name)
+			args = append(args, param+": "+e.valueType(recv.Type(), f))
+		} else if el := e.ptrElem(recv.Type()); el != nil {
 			receiverType = e.receiverType(el, f)
 			e.c.usesPtr = true
 			args = append(args, param+": crate::go_ptr::Ptr<Self>")
@@ -2152,7 +2167,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings", "io", "cmp":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings", "io", "cmp", "flag", "unicode":
 		return true
 	}
 	return false
@@ -2282,6 +2297,10 @@ func (c *Compiler) emit() {
 					if d.Tok == token.VAR {
 						for _, raw := range d.Specs {
 							vs := raw.(*ast.ValueSpec)
+							if e.flagValueWitness(vs) {
+								body.WriteString("// Go type checker verified a compile-only flag.Value witness.\n")
+								continue
+							}
 							decl, symbol, private := e.globalDecl(vs)
 							body.WriteString(decl)
 							if private {
@@ -2381,7 +2400,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesBytesCompare || c.usesStable {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesStable {
 		var features []string
 		if c.usesStable {
 			c.sortStableProfile()
@@ -2396,12 +2415,20 @@ func (c *Compiler) emit() {
 			features = append(features, quote("sort.Search (inline func(int) bool)"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(searchRuntime)...)
 		}
+		if c.usesContains {
+			features = append(features, quote("strings.Contains"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(containsRuntime)...)
+		}
 		if c.usesJoin {
 			features = append(features, quote("strings.Join"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(joinRuntime)...)
 		}
 		stamp := c.files["go2rust-stdlib-adapters.json"]
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
+	}
+	if c.usesSubtests {
+		top.WriteString("#[cfg(test)] mod go_subtest;\n")
+		c.files["src/go_subtest.rs"] = []byte(subtestRuntime)
 	}
 	if c.usesPtr {
 		top.WriteString("pub mod go_ptr;\n")

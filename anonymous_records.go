@@ -16,12 +16,19 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 	type fieldSig struct{ ID, GoType string }
 	keys := make([]fieldSig, 0, r.NumFields())
 	var body strings.Builder
+	hasSlice := false
 	for i := 0; i < r.NumFields(); i++ {
 		f := r.Field(i)
 		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" {
 			e.reject(n, "anonymous records support only plain scalar fields")
 		}
-		rt := e.basic(f.Type(), n)
+		var rt string
+		if e.test && testStringSlice(f.Type()) {
+			hasSlice = true
+			rt = e.valueType(f.Type(), n)
+		} else {
+			rt = e.basic(f.Type(), n)
+		}
 		// Go type identity treats byte/uint8 and rune/int32 as identical.
 		// Preserve named types, but give basic aliases a canonical spelling.
 		ft := f.Type()
@@ -37,7 +44,10 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 	}
 	id := fmt.Sprintf("Anon_%x", sha256.Sum256(key))
 	traits := "Clone, Debug, Default, PartialEq"
-	if !hasFloatField(r) {
+	if hasSlice {
+		// A Go record with a slice is not comparable.
+		traits = "Clone, Debug, Default"
+	} else if !hasFloatField(r) {
 		traits += ", Eq"
 	}
 	if e.c.anonRecords == nil {
