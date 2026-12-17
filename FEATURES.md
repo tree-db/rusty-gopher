@@ -144,3 +144,15 @@ The flat-record global subset admits a private immutable literal record and an e
   retain the snapshot. Operand order and the backing write/bounds check are
   unchanged. See the [eligibility and trap controls](verify-borrowed-slice-store.sh)
   and the [paired ASCII85 kernel benchmark](benchmarks/ascii85-kernel/README.md).
+
+### Whole Go HTTP ASCII package and simple lowercase
+
+- Both source files of stock Go 1.26.3 `net/http/internal/ascii` translate
+  unchanged. The complete Rust crate and [replay](HTTP-ASCII-REPLAY.md)
+  include both translated original tests and 11 subtests. An independent
+  Go/Rust comparison checks 1,116,429 records per Rust build profile,
+  including every Unicode scalar and malformed byte sequences.
+- Direct `strings.ToLower` uses the compiler's exact Go Unicode simple
+  mappings, consumes invalid UTF-8 one byte at a time, and retains the
+  immutable input storage when no replacement or lowercasing is required.
+  This does not add general Unicode transformations.

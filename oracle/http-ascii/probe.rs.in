@@ -1,0 +1,54 @@
+use go2rust_output::go_std::strings_to_lower;
+use go2rust_output::go_string::Str;
+use go2rust_output::MODULE::{g_EqualFold, g_Is, g_IsPrint, g_ToLower};
+use std::io::{self, Write};
+
+fn write(out: &mut impl Write, bytes: &[u8]) {
+    out.write_all(&(u16::try_from(bytes.len()).unwrap()).to_le_bytes()).unwrap();
+    out.write_all(bytes).unwrap();
+}
+
+fn main() {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    let mut count = 0;
+    let ascii = Str::new(b"no changes");
+    assert_eq!(strings_to_lower(ascii.clone()).bytes().as_ptr(), ascii.bytes().as_ptr());
+    let unchanged = Str::new("🧀éé".as_bytes());
+    assert_eq!(strings_to_lower(unchanged.clone()).bytes().as_ptr(), unchanged.bytes().as_ptr());
+    let mut test = |raw: &[u8]| {
+        let input = Str::new(raw);
+        let mapped = strings_to_lower(input.clone());
+        write(&mut out, mapped.bytes());
+        let (checked, ok) = g_ToLower(input.clone());
+        let summary = u8::from(ok)
+            | (u8::from(g_Is(input.clone())) << 1)
+            | (u8::from(g_IsPrint(input.clone())) << 2)
+            | (u8::from(g_EqualFold(input, mapped)) << 3);
+        out.write_all(&[summary]).unwrap();
+        write(&mut out, checked.bytes());
+        count += 1;
+    };
+    for raw in 0..=0x10ffff {
+        if let Some(c) = char::from_u32(raw) {
+            test(c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+    }
+    for b in 0..=255_u8 { test(&[b]); }
+    for s in [
+        &b""[..], b"123a", b"0123ABXYZ", "AZ chUnKK".as_bytes(),
+        "İ".as_bytes(), "Straße".as_bytes(), "𝔘𝔫𝔦𝔠𝔬𝔡𝔢".as_bytes(),
+        "�".as_bytes(), "É".as_bytes(), b"AB\x80\xffZ", b"a\xe2\x82",
+        "ΩΣÉA".as_bytes(), b"Q\r\n"
+    ] { test(s); }
+    let mut seed = 0xa512e9dc0fcad7_u64;
+    for i in 0..4096 {
+        let mut bs = vec![0; i%291];
+        for b in &mut bs {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            *b = (seed >> 41) as u8;
+        }
+        test(&bs);
+    }
+    out.flush().unwrap();
+    eprintln!("rows {count}");
+}

@@ -1,0 +1,72 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+
+	a "example.org/http-ascii-replay/selected"
+)
+
+func main() {
+	out := bufio.NewWriter(os.Stdout)
+	write := func(s string) {
+		n := len(s)
+		if n > 65535 {
+			panic("record too long")
+		}
+		_ = out.WriteByte(byte(n))
+		_ = out.WriteByte(byte(n >> 8))
+		_, _ = out.WriteString(s)
+	}
+	test := func(raw string) {
+		write(strings.ToLower(raw))
+		fold, ok := a.ToLower(raw)
+		summary := byte(0)
+		if ok {
+			summary |= 1
+		}
+		if a.Is(raw) {
+			summary |= 2
+		}
+		if a.IsPrint(raw) {
+			summary |= 4
+		}
+		if a.EqualFold(raw, strings.ToLower(raw)) {
+			summary |= 8
+		}
+		_ = out.WriteByte(summary)
+		write(fold)
+	}
+	count := 0
+	for r := rune(0); r <= 0x10ffff; r++ {
+		if r >= 0xd800 && r <= 0xdfff {
+			continue
+		}
+		test(string(r))
+		count++
+	}
+	for b := 0; b < 256; b++ {
+		test(string([]byte{byte(b)}))
+		count++
+	}
+	for _, s := range []string{"", "123a", "0123ABXYZ", "AZ chUnKK", "İ", "Straße", "𝔘𝔫𝔦𝔠𝔬𝔡𝔢", "�", "É", "AB\x80\xffZ", "a\xe2\x82", "ΩΣÉA", "Q\r\n"} {
+		test(s)
+		count++
+	}
+	seed := uint64(0xa512e9dc0fcad7)
+	for i := 0; i < 4096; i++ {
+		bs := make([]byte, i%291)
+		for j := range bs {
+			seed = seed*6364136223846793005 + 1442695040888963407
+			bs[j] = byte(seed >> 41)
+		}
+		test(string(bs))
+		count++
+	}
+	if err := out.Flush(); err != nil {
+		panic(err)
+	}
+	fmt.Fprintln(os.Stderr, "rows", count)
+}
