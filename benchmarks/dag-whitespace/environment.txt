@@ -1,0 +1,5 @@
+cpu=2
+go=go version go1.26.3 linux/amd64
+rustc=rustc 1.93.1 (01f6ddf75 2026-02-11)
+baseline=809ba69babafb3421e3257e713ca62cae9e7ca20
+candidate=910c98412a05a725c3866041ac2b56563bbf6412

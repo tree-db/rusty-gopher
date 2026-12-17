@@ -1,0 +1,2 @@
+# The recorded TSV ends rows with explicit empty columns; its bytes are hashed.
+oracle/dag-corpus/recorded/expected.tsv whitespace=-blank-at-eol

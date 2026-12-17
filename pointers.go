@@ -135,6 +135,10 @@ func (e Emitter) pointerPlace(x ast.Expr) (string, string, bool) {
 	return "", "", false
 }
 func (e Emitter) pointerAssign(n *ast.AssignStmt, p, path string) string {
+	// The base pointer and RHS are evaluated operands. The store's final
+	// nil check/indirection is not: it stays at commit, after RHS effects.
+	e.checkSiblingTrapOrder([]ast.Expr{e.pointerFieldBase(n.Lhs[0]), n.Rhs[0]},
+		"pointer-backed store mixes calls with potentially trapping operands")
 	t := e.p.Info.TypeOf(n.Lhs[0])
 	dst := "_g_ptr_place" + path
 	r := "_g_ptr_rhs"

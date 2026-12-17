@@ -1,0 +1,7 @@
+{
+  "go_version": "go1.26.3",
+  "go_source_sha256": {
+    "src/slices/sort.go": "e6cd273b637e7dd2f547596c22e6236b92ae9b376f31ceb7b3c3269dd60a38df",
+    "src/slices/zsortanyfunc.go": "50398783e085ac9cc1d7c6249ebe75a5cc4425dcdc6a4cc448ea6e7179126492"
+  }
+}

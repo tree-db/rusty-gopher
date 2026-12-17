@@ -41,5 +41,5 @@ reject 'package negative; func mutate(m map[int]int) int {m[1]=77;return 3};func
 reject 'package negative; func mutate(m map[int]int) int {m[1]=77;return 3};func f(m map[int]int)(int,int){return len(m),mutate(m)}' 'separate a map, pointer or slice read'
 reject 'package negative;import "sort";func f(m,other map[int]int){m[sort.Search(1,func(i int) bool{m=other;return true})]=2}' 'cannot rebind a captured variable'
 reject 'package negative;func f(m map[int]int){m[1]+=3}' 'only simple map assignment'
-reject 'package negative;func f(m map[int]int){for range m {}}' 'only read-only global map literal range'
+reject 'package negative;func f(m map[int]int,a [1]int){for a[0] = range m {}}' 'range bindings must be local identifiers'
 echo "PASS: scalar maps, nil vs empty, aliasing and comma-ok, nil-write trace, mutation and order guards"
