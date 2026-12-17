@@ -1,0 +1,43 @@
+[
+  {
+    "package": "example.org/gover-replay/internal/gover",
+    "type": "testCase1",
+    "go_type_args": [
+      "string",
+      "bool"
+    ],
+    "rust_symbol": "_g_rec_7982815854fd8492dddeaed3040f04ef8d357f8f41acaaa8e8f26a997c91877e",
+    "test_only": true
+  },
+  {
+    "package": "example.org/gover-replay/internal/gover",
+    "type": "testCase1",
+    "go_type_args": [
+      "string",
+      "example.org/gover-replay/internal/gover.Version"
+    ],
+    "rust_symbol": "_g_rec_6a0d142b9356e8dc9c3b4945761e295238dc9f0253d408832ffad2a08a862980",
+    "test_only": true
+  },
+  {
+    "package": "example.org/gover-replay/internal/gover",
+    "type": "testCase1",
+    "go_type_args": [
+      "string",
+      "string"
+    ],
+    "rust_symbol": "_g_rec_ac1aedc5e851acd9db2e0bc173aa8e2631581f42e45ca982a231cf636782b306",
+    "test_only": true
+  },
+  {
+    "package": "example.org/gover-replay/internal/gover",
+    "type": "testCase2",
+    "go_type_args": [
+      "string",
+      "string",
+      "int"
+    ],
+    "rust_symbol": "_g_rec_00aed1d878673b69783c3b6f876a9b4cc77abcc92f43c32daa1d8302d67fb3dc",
+    "test_only": true
+  }
+]
