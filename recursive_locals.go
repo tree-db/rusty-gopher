@@ -178,9 +178,7 @@ func (e Emitter) recursiveArgs(b *strings.Builder, call *ast.CallExpr, plan *rec
 	if len(call.Args) != plan.signature.Params().Len() || call.Ellipsis.IsValid() {
 		e.reject(call, "recursive local requires direct full-arity argument list")
 	}
-	if plan.rangeWalk != nil {
-		e.checkSiblingTrapOrder(call.Args, "recursive range call mixes calls with potentially trapping operands; evaluation order is not lowered")
-	}
+	e.checkSiblingTrapOrder(call.Args, "recursive call mixes calls with potentially trapping operands; evaluation order is not lowered")
 	var args []string
 	for i, a := range call.Args {
 		t := fmt.Sprintf("_g_recursive_arg_%d", i)

@@ -159,8 +159,22 @@ func (e Emitter) planTypedRecover(f *ast.FuncDecl, sig *types.Signature) *typedR
 			return true
 		})
 	}
-	e.c.usesTypedPanic = true
+	e.markTypedPanic()
 	return plan
+}
+
+func (e Emitter) markTypedPanic() {
+	e.c.usesTypedPanic = true
+	e.c.typedPanicProduction = e.c.typedPanicProduction || e.production()
+}
+
+func (c *Compiler) hasNamedStringPanicType() bool {
+	for _, plan := range c.taggedErrorPlans {
+		if plan.stringValue {
+			return true
+		}
+	}
+	return false
 }
 
 func (e Emitter) recoverBuiltin(c *ast.CallExpr, want string, argc int) bool {
@@ -187,6 +201,8 @@ func (e Emitter) typedRecoverReturn(n *ast.ReturnStmt) string {
 	}
 	// Evaluate every expression before rebinding the output slots. If one
 	// expression panics, Go still exposes the values from before the return.
+	// A competing operand trap can also replace the panic that Go recovers.
+	e.checkSiblingTrapOrder(n.Results, "recovered return mixes calls with potentially trapping operands")
 	value := ""
 	if len(typesOut) == 1 && len(n.Results) == 1 {
 		value = "(" + e.eval(n.Results[0], typesOut[0]) + ",)"
@@ -234,5 +250,24 @@ pub(crate) fn panic_named_str(id:u32, name:&'static str, value:Str)->! {
 pub(crate) fn recover_named_str(payload:&(dyn Any+Send), id:u32)->Option<Str> {
     let value=payload.downcast_ref::<NamedStringPanic>()?;
     (value.id==id).then(||Str::new(&value.bytes))
+}
+`
+
+const typedPanicTestRuntime = `
+#[cfg(test)]
+pub(crate) fn run_test(f: impl FnOnce()) {
+    if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        // Only the terminal test boundary reports a named panic. A
+        // matching recover remains quiet, and child test contexts can
+        // propagate the original payload without printing it twice.
+        if let Some(value) = payload.downcast_ref::<NamedStringPanic>() {
+            use std::io::Write as _;
+            let mut out = std::io::stderr().lock();
+            let _ = write!(out, "Go panic ({}): ", value.name);
+            let _ = out.write_all(&value.bytes);
+            let _ = out.write_all(b"\n");
+        }
+        std::panic::resume_unwind(payload);
+    }
 }
 `

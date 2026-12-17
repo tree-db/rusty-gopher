@@ -45,6 +45,9 @@ type Package struct {
 }
 type Compiler struct {
 	usesTypedPanic       bool
+	typedPanicProduction bool
+	typedPanicTests      bool
+
 	root                 string
 	workspaceOff         bool
 	genericDecls         map[*ast.FuncDecl]*genericDecl
@@ -1587,7 +1590,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				case "panic":
 					if len(n.Args) == 1 {
 						if p := e.taggedErrorPlan(info.TypeOf(n.Args[0])); p != nil && p.stringValue {
-							e.c.usesTypedPanic = true
+							e.markTypedPanic()
 							return fmt.Sprintf("crate::go_typed_panic::panic_named_str(%d, %s, %s)", p.id, quote(p.name), e.eval(n.Args[0], nil))
 						}
 					}
@@ -2455,7 +2458,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if e.useTestCell || len(e.closures) > 0 {
 			state, failed = "let _g_failed = std::cell::Cell::new(false);", "_g_failed.get()"
 		}
-		code = state + "\n(|| {\n" + code + "})();\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
+		run := "(|| {\n" + code + "})();"
+		// The payload may come from a helper or package emitted after this
+		// root. The precollected named-string tags cover both orders.
+		if e.c.hasNamedStringPanicType() {
+			e.c.typedPanicTests = true
+			run = "crate::go_typed_panic::run_test(|| {\n" + code + "});"
+		}
+		code = state + "\n" + run + "\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
 	}
 	body := prefix + emittedName + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
 	if receiverType != "" {
@@ -2742,9 +2752,16 @@ func (c *Compiler) emit() {
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
 	}
 	c.emitTaggedErrorRuntime(&top)
-	if c.usesTypedPanic {
+	if c.usesTypedPanic || c.typedPanicTests {
+		if !c.typedPanicProduction {
+			top.WriteString("#[cfg(test)]\n")
+		}
 		top.WriteString("pub mod go_typed_panic;\n")
-		c.files["src/go_typed_panic.rs"] = []byte(typedPanicRuntime)
+		runtime := typedPanicRuntime
+		if c.typedPanicTests {
+			runtime += typedPanicTestRuntime
+		}
+		c.files["src/go_typed_panic.rs"] = []byte(runtime)
 	}
 	c.emitIOAndStringAdapters(&top)
 	c.emitExactSlices(&top)

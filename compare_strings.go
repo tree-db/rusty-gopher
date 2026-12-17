@@ -46,6 +46,7 @@ func (e Emitter) compareExactOrdered(call *ast.CallExpr, id *ast.Ident) string {
 	case types.Identical(t, types.Typ[types.String]):
 		compare = "_g_cmp_a.bytes().cmp(_g_cmp_b.bytes())"
 	case types.Identical(t, types.Typ[types.Int]):
+		e.checkSiblingTrapOrder(call.Args, "integer cmp.Compare mixes calls with potentially trapping operands")
 		compare = "_g_cmp_a.cmp(&_g_cmp_b)"
 	default:
 		e.reject(call, "cmp.Compare requires two direct builtin string or int arguments")

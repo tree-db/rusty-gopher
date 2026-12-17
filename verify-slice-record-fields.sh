@@ -2,7 +2,8 @@
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd)
 w=$(mktemp -d);trap 'rm -rf "$w"' EXIT
-unset CARGO_TARGET_DIR
+stock_target="$w/target-stock"
+mutant_target="$w/target-mutant"
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
 profile=go1.26.3-linux-amd64-v1-heap
 goflag=-gcflags=all=-d=variablemakethreshold=0
@@ -94,9 +95,9 @@ fn main() {
 RS
 for mode in debug release;do
  flags=();if [[ $mode == release ]];then flags=(--release);fi
- cargo test --offline --locked "${flags[@]}" --lib --manifest-path "$w/rust/Cargo.toml"
- cargo build --offline --locked "${flags[@]}" --bin capacity --manifest-path "$w/rust/Cargo.toml"
- env -i PATH=/nonexistent "$w/rust/target/$mode/capacity" >"$w/$mode"
+ cargo test --offline --locked --target-dir "$stock_target" "${flags[@]}" --lib --manifest-path "$w/rust/Cargo.toml"
+ cargo build --offline --locked --target-dir "$stock_target" "${flags[@]}" --bin capacity --manifest-path "$w/rust/Cargo.toml"
+ env -i PATH=/nonexistent "$stock_target/$mode/capacity" >"$w/$mode"
  cmp "$w/go.out" "$w/$mode"
 done
 cp "$w/rust/src/ported/rules.rs" "$w/rules.correct.rs"
@@ -108,8 +109,8 @@ replacement,n=re.subn(r'56, true',r'56, false',s)
 assert n==2,n
 p.write_text(replacement)
 PY
-cargo build --offline --locked --bin capacity --manifest-path "$w/rust/Cargo.toml"
-env -i PATH=/nonexistent "$w/rust/target/debug/capacity" >"$w/mutant.out"
+cargo build --offline --locked --target-dir "$mutant_target" --bin capacity --manifest-path "$w/rust/Cargo.toml"
+env -i PATH=/nonexistent "$mutant_target/debug/capacity" >"$w/mutant.out"
 if cmp -s "$w/go.out" "$w/mutant.out";then exit 1;fi
 cat >>"$w/go/rules.go" <<'GO'
 type Unlifted struct{ Nested [][]int }

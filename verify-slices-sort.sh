@@ -3,7 +3,9 @@
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd)
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-unset CARGO_TARGET_DIR
+stock_target="$w/target-stock"
+mutant_target="$w/target-mutant"
+trap_target="$w/target-trap"
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
 tool=$(go env GOROOT)
 printf '%s\n' 'e6cd273b637e7dd2f547596c22e6236b92ae9b376f31ceb7b3c3269dd60a38df  src/slices/sort.go' \
@@ -142,16 +144,16 @@ test -f "$w/rust/go2rust-slices-sort-profile.json"
 for mode in debug release;do
  flags=()
  if [[ $mode == release ]];then flags=(--release);fi
- cargo build --offline --locked --manifest-path "$w/rust/Cargo.toml" "${flags[@]}"
- (cd "$w/empty";env -i PATH="$w/empty" "$w/rust/target/$mode/go2rust-output") >"$w/rust.out"
+ cargo build --offline --locked --target-dir "$stock_target" --manifest-path "$w/rust/Cargo.toml" "${flags[@]}"
+ (cd "$w/empty";env -i PATH="$w/empty" "$stock_target/$mode/go2rust-output") >"$w/rust.out"
  cmp "$w/go.out" "$w/rust.out"
 done
 
 # An intentional wrong threshold changes the Go callback sequence even
 # when many final permutations happen to match.
 sed -i 's/if length <= 12 {/if length <= 13 {/' "$w/repeat/src/go_slices.rs"
-cargo build --offline --locked --manifest-path "$w/repeat/Cargo.toml"
-"$w/repeat/target/debug/go2rust-output" >"$w/altered.out"
+cargo build --offline --locked --target-dir "$mutant_target" --manifest-path "$w/repeat/Cargo.toml"
+"$mutant_target/debug/go2rust-output" >"$w/altered.out"
 if cmp -s "$w/go.out" "$w/altered.out"; then exit 1; fi
 
 cat >"$w/go/main.go" <<'GO'
@@ -174,8 +176,8 @@ GO
 if "$w/go-bin" >"$w/go.trap" 2>"$w/go.err";then exit 1;fi
 grep -Fq 'chosen compare failure' "$w/go.err"
 translate trap
-cargo build --offline --locked --manifest-path "$w/trap/Cargo.toml"
-if "$w/trap/target/debug/go2rust-output" >"$w/rust.trap" 2>"$w/rust.err";then exit 1;fi
+cargo build --offline --locked --target-dir "$trap_target" --manifest-path "$w/trap/Cargo.toml"
+if "$trap_target/debug/go2rust-output" >"$w/rust.trap" 2>"$w/rust.err";then exit 1;fi
 grep -Fq 'chosen compare failure' "$w/rust.err"
 cmp "$w/go.trap" "$w/rust.trap"
 check_reject() {

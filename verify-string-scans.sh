@@ -3,7 +3,8 @@
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd)
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-unset CARGO_TARGET_DIR
+stock_target="$w/target-stock"
+mutant_target="$w/target-mutant"
 export RUSTFLAGS="-Awarnings"
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
 [[ $(go env GOVERSION GOOS GOARCH) == $'go1.26.3\nlinux\namd64' ]]
@@ -60,15 +61,15 @@ import json,sys
 with open(sys.argv[1]) as f: values=json.load(f)['provided']
 assert all(values.count(s)==1 for s in ('strings.Fields','strings.Index','strings.IndexAny'))
 PY
-(cd "$w/rust"; cargo build --quiet --offline --locked; cargo build --quiet --offline --locked --release)
+(cd "$w/rust"; cargo build --quiet --offline --locked --target-dir "$stock_target"; cargo build --quiet --offline --locked --target-dir "$stock_target" --release)
 for mode in debug release; do
-    (cd "$w/empty"; env -i PATH="$w/empty" "$w/rust/target/$mode/go2rust-output") >"$w/result"
+    (cd "$w/empty"; env -i PATH="$w/empty" "$stock_target/$mode/go2rust-output") >"$w/result"
     cmp "$w/expected" "$w/result"
 done
 # Rogue ASCII-only property table must not pass the same raw output oracle.
 sed -i 's/0x85 | 0xa0/0x86 | 0xa0/' "$w/rust/src/go_std.rs"
-(cd "$w/rust"; cargo build --quiet --offline --locked)
-(cd "$w/empty"; env -i PATH="$w/empty" "$w/rust/target/debug/go2rust-output") >"$w/mutant"
+(cd "$w/rust"; cargo build --quiet --offline --locked --target-dir "$mutant_target")
+(cd "$w/empty"; env -i PATH="$w/empty" "$mutant_target/debug/go2rust-output") >"$w/mutant"
 if cmp -s "$w/expected" "$w/mutant"; then
     echo 'incorrect whitespace property survived' >&2; exit 1
 fi

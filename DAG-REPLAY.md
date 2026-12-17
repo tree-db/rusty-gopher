@@ -89,6 +89,8 @@ chain and a branching graph with shared descendants. Both Rust debug and
 release must match all 50,008 observations. The compiler recognizes the call's
 typed slice-range shape, not the package or algorithm name. Only suspended
 parents use heap frames; reading the next range element is delayed until the
-previous child returns. The compiler in this checkout regenerates the archived
-`alg.rs` for this lowering; the other Rust files, Go inputs, and saved corpus
-are unchanged. This does not qualify other recursive forms at depth.
+previous child returns. The heap lowering changes the archived `alg.rs`.
+Separately, terminal typed-panic diagnostics update `go_typed_panic.rs` and
+the two generated test roots, `alg_test.rs` and `parse_test.rs`. The pinned Go
+inputs and saved corpus are unchanged. This does not qualify other recursive
+forms at depth.

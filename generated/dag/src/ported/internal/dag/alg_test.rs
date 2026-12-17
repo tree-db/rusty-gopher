@@ -2,7 +2,7 @@
 #[test]
 fn g_TestTranspose() {
     let _g_failed = std::cell::Cell::new(false);
-    (|| {
+    crate::go_typed_panic::run_test(|| {
         let g_g: crate::go_ptr::Ptr<crate::p_b7d38cd00c8c288d::g_Graph> =
             crate::p_b7d38cd00c8c288d::g_mustParse(
                 &_g_failed,
@@ -23,13 +23,13 @@ fn g_TestTranspose() {
                 99, 45, 62, 100,
             ]),
         );
-    })();
+    });
     assert!(!_g_failed.get(), "Go test reported one or more errors");
 }
 #[test]
 fn g_TestTopo() {
     let _g_failed = std::cell::Cell::new(false);
-    (|| {
+    crate::go_typed_panic::run_test(|| {
         let g_g: crate::go_ptr::Ptr<crate::p_b7d38cd00c8c288d::g_Graph> =
             crate::p_b7d38cd00c8c288d::g_mustParse(
                 &_g_failed,
@@ -102,13 +102,13 @@ fn g_TestTopo() {
                 };
             }
         }
-    })();
+    });
     assert!(!_g_failed.get(), "Go test reported one or more errors");
 }
 #[test]
 fn g_TestTransitiveReduction() {
     let _g_failed = std::cell::Cell::new(false);
-    (|| {
+    crate::go_typed_panic::run_test(|| {
         {
             let _g_case_name = crate::go_string::Str::new(&[100, 105, 97, 109, 111, 110, 100]);
             let _g_ok = crate::go_subtest::run(_g_case_name, |_g_child| {
@@ -167,6 +167,6 @@ fn g_TestTransitiveReduction() {
             }
             _g_ok
         };
-    })();
+    });
     assert!(!_g_failed.get(), "Go test reported one or more errors");
 }

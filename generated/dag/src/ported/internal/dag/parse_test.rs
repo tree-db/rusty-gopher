@@ -206,7 +206,7 @@ pub(crate) fn g_wantEdges(
 #[test]
 fn g_TestParse() {
     let _g_failed = std::cell::Cell::new(false);
-    (|| {
+    crate::go_typed_panic::run_test(|| {
         let g_g: crate::go_ptr::Ptr<crate::p_b7d38cd00c8c288d::g_Graph> =
             crate::p_b7d38cd00c8c288d::g_mustParse(
                 &_g_failed,
@@ -282,6 +282,6 @@ fn g_TestParse() {
                 100, 45, 62, 99,
             ]),
         );
-    })();
+    });
     assert!(!_g_failed.get(), "Go test reported one or more errors");
 }

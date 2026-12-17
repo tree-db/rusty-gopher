@@ -136,6 +136,23 @@ The exact in-memory adapters cover `new(bytes.Buffer)`, `&strings.Builder{}`, th
 - A certified direct `Error() string` method may return safe constant and receiver-decimal text; arbitrary error methods, typed-nil error pointers, and general interface type assertions remain outside this subset. The Rust API can inspect exact payloads and obtain text separately.
 - An `error` expression can use one of these exact tagged types in an assertion or a single-type switch case, with `nil` and `default` cases preserved. Comma-ok failures produce the zero integer value. [Replay](verify-tagged-errors.sh) checks tag-sensitive equality, error propagation with nonzero counts, same-text EOF distinction, per-case bindings, and unsupported controls.
 
+### Typed string panic and recovery
+
+- The narrow named-string/deferred-recover lowering preserves the dynamic
+  type and raw Go string payload. A checked matching recovery remains quiet;
+  unrelated panic payloads continue to unwind. This is not general Go
+  defer, recover, or panic-hook compatibility.
+- If only generated tests (including test-only helpers) need the typed
+  runtime, it is excluded from ordinary Rust library builds, including
+  builds using `panic=abort`. An actual production typed panic or recover
+  still requires `panic=unwind`.
+- Escaping named panics show their original payload once at the generated
+  outer test root, not at the throw site or within nested subtests. This is
+  not a promise to reproduce Go's full panic transcript or to install a
+  process-wide handler for production consumers. See the
+  [boundary checks](verify-typed-panic-boundary.sh) and
+  [typed-recovery replay](verify-typed-recover.sh).
+
 The flat-record global subset admits a private immutable literal record and an exact same-package record-table row read from that validated value. Reads produce value snapshots; direct overwrites, addressing, and dynamic initializers are rejected. See [global record trust-boundary checks](verify-flat-globals.sh).
 
 ### Borrowing a local slice header for an indexed store
