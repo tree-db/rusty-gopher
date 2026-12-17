@@ -262,6 +262,10 @@ The flat-record global subset admits a private immutable literal record and an e
 - Plain exported Go string constants are available as Rust static raw
   bytes through package re-exports. Their internal names do not collide
   with Go parameters or local bindings; [replay](verify-exported-string-shadow.sh).
+- Numeric and boolean package constants with typed same-file local binding
+  collisions keep the public Rust package name while the conflicting leaf
+  symbol is reserved. Local, parameter, result, receiver, block and type-switch
+  bindings still use Go scope; [replay](verify-constant-shadow.sh).
   Translated uses still take their exact Go constant value. Named
   record integer padding is erased, without any Rust memory-layout promise.
   Unkeyed literals with blank padding reject. An unnamed scalar slice in
