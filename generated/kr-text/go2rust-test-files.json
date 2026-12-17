@@ -1,0 +1,52 @@
+{
+  "schema": "go2rust-test-files/v1",
+  "package": "github.com/kr/text",
+  "files": [
+    {
+      "go": "indent_test.go",
+      "sha256": "1a587df351713f3778fc97869c27d92dace59a99ce7e6b2783f49d6e01f7d669",
+      "selected": true,
+      "reason": "explicitly selected",
+      "roots": [
+        {
+          "name": "TestIndent",
+          "kind": "unit",
+          "line": 25
+        },
+        {
+          "name": "TestIndentWriter",
+          "kind": "unit",
+          "line": 102
+        }
+      ]
+    },
+    {
+      "go": "wrap_test.go",
+      "sha256": "7bad83644f5a0c6a5b082a992edc84f7f5f30c277563e64e16d8da728dc81774",
+      "selected": true,
+      "reason": "explicitly selected",
+      "roots": [
+        {
+          "name": "TestWrap",
+          "kind": "unit",
+          "line": 10
+        },
+        {
+          "name": "TestWrapNarrow",
+          "kind": "unit",
+          "line": 32
+        },
+        {
+          "name": "TestWrapOneLine",
+          "kind": "unit",
+          "line": 39
+        },
+        {
+          "name": "TestWrapBug1",
+          "kind": "unit",
+          "line": 46
+        }
+      ]
+    }
+  ]
+}

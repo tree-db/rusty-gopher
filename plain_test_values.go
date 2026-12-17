@@ -108,6 +108,10 @@ func appendTestScalar(out *strings.Builder, t *types.Basic, value string) {
 }
 
 func (e Emitter) testPrintln(n *ast.CallExpr, fatal bool) string {
+	return e.testFailure(e.plainTestLine(n), fatal, "Go test Fatal")
+}
+
+func (e Emitter) plainTestLine(n *ast.CallExpr) string {
 	if n.Ellipsis.IsValid() || len(n.Args) == 0 {
 		e.reject(n, "test diagnostics require direct printable arguments")
 	}
@@ -152,5 +156,5 @@ func (e Emitter) testPrintln(n *ast.CallExpr, fatal bool) string {
 			out.WriteString("_g_test_line.push(b'}'); ")
 		}
 	}
-	return e.testFailure("{ "+pre.String()+out.String()+" _g_test_line }", fatal, "Go test Fatal")
+	return "{ " + pre.String() + out.String() + " _g_test_line }"
 }

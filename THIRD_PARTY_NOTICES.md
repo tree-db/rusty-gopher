@@ -48,3 +48,7 @@ license for the rest of the compiler.
 - `upstream/go-ewma`: original VividCortex exponential moving average
   package and tests, [v1.2.0 at 487e8c9f](https://github.com/VividCortex/ewma/tree/487e8c9fe1e218b64696ee0219903a3a40d0dc2b),
   with [its MIT license](upstream/go-ewma/LICENSE).
+
+### kr/text v0.2.0
+
+The unchanged selected sources in `upstream/go-kr-text/` come from [kr/text 702c749](https://github.com/kr/text/tree/702c74938df48b97370179f33ce2107bd7ff3b3e); see its included `License`.

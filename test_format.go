@@ -252,7 +252,11 @@ func (e Emitter) testLogf(n *ast.CallExpr) string {
 		}
 	}
 	e.checkTestPrintOrder(n)
-	return "{ let mut _g_test_log = " + e.formatBytes(n, true) + "; " +
+	return e.testLogLine(e.formatBytes(n, true))
+}
+
+func (e Emitter) testLogLine(line string) string {
+	return "{ let mut _g_test_log = " + line + "; " +
 		"if _g_test_log.last() != Some(&10) { _g_test_log.push(10); } " +
 		"match std::str::from_utf8(&_g_test_log) { Ok(text) => eprint!(\"{}\", text), " +
 		"Err(_) => { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_test_log); } } }"

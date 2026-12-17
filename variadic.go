@@ -12,11 +12,21 @@ func (e Emitter) variadicSlice(s *types.Signature, n ast.Node) *types.Slice {
 	if !ok {
 		e.reject(n, "variadic argument must be a scalar slice")
 	}
-	e.basic(a.Elem(), n)
+	if goBytes(types.Unalias(a.Elem())) {
+		// Each ordinary argument becomes its own header in a fresh outer
+		// slice. Ellipsis retains the caller's outer backing and capacity.
+		e.c.byteSliceHeaders = true
+		e.sliceType(a, n)
+	} else {
+		e.basic(a.Elem(), n)
+	}
 	return a
 }
 func (e Emitter) variadicArgs(n *ast.CallExpr, s *types.Signature) []string {
 	a := e.variadicSlice(s, n)
+	if goBytes(types.Unalias(a.Elem())) {
+		e.checkSiblingTrapOrder(n.Args, "byte-slice variadic arguments mix calls with potentially trapping operands")
+	}
 	fixed := s.Params().Len() - 1
 	if len(n.Args) < fixed {
 		e.reject(n, "tuple-fed variadic calls not lowered")
@@ -44,4 +54,21 @@ func (e Emitter) variadicArgs(n *ast.CallExpr, s *types.Signature) []string {
 		tail = append(tail, e.eval(x, a.Elem()))
 	}
 	return append(args, "<"+e.valueType(a, n)+">::literal(vec!["+strings.Join(tail, ", ")+"])")
+}
+
+// Recognize exact built-in byte slices and slices of those headers. An
+// appended element in either case is a shallow, scanning Go slice header.
+func nestedByteSliceHeader(t types.Type) bool {
+	for t != nil {
+		t = types.Unalias(t)
+		if goBytes(t) {
+			return true
+		}
+		s, ok := t.(*types.Slice)
+		if !ok {
+			return false
+		}
+		t = s.Elem()
+	}
+	return false
 }
