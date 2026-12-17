@@ -7,36 +7,40 @@ import (
 	"strings"
 )
 
-// Admit the external-test graph as Go built it. In particular, importing the
-// tested package must not silently see a different (test-augmented) API.
-func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage, ordinary map[string]bool, stock bool) *Package {
+// Admit the external-test graph as Go built it. If Go selected an augmented
+// library, only its authentic direct external self-edge may use the library's
+// ordinary source import path to address that combined package.
+func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage, ordinary map[string]bool, listed map[string]GoPackage, stock bool) *Package {
 	if p == nil || len(p.XTestGoFiles) == 0 {
 		return nil
 	}
 	stem := p.ImportPath + "_test"
 	id := stem + " [" + p.ImportPath + ".test]"
 	batch := variants[p.ImportPath]
-	if len(batch) != 1 || batch[0].ImportPath != id {
-		fail("external-test-graph", "expected only the ordinary library and its one external test variant")
+	mixed := len(p.TestGoFiles) != 0
+	x, ok := listed[id]
+	if !ok || x.ForTest != p.ImportPath || !mixed && (len(batch) != 1 || batch[0].ImportPath != id) {
+		fail("external-test-graph", "expected the selected library's external test variant")
 	}
-	x := batch[0]
 	validOrigin := x.Module != nil && x.Module.Main && x.Module.Dir == c.root
 	if stock {
-		// The real GOROOT listing marks the original package Standard,
-		// and its separately compiled external test Goroot but not
-		// Standard. No modules or test-augmented remaps belong here.
+		// The real GOROOT listing marks the original package Standard
+		// and its separately compiled external test Goroot but not Standard.
 		validOrigin = p.Goroot && p.Standard && x.Goroot && !x.Standard && x.Module == nil
 	}
 	if x.Dir != p.Dir || x.Name != p.Name+"_test" || !validOrigin ||
-		!slices.Equal(x.GoFiles, p.XTestGoFiles) || len(x.CgoFiles)+len(x.SFiles)+len(x.TestGoFiles)+len(x.XTestGoFiles) != 0 || len(x.ImportMap) != 0 {
+		!slices.Equal(x.GoFiles, p.XTestGoFiles) || len(x.CgoFiles)+len(x.SFiles)+len(x.TestGoFiles)+len(x.XTestGoFiles) != 0 || !mixed && len(x.ImportMap) != 0 {
 		fail("external-test-graph", "external test package metadata or import map differs from the supported graph")
+	}
+	if mixed {
+		c.checkMixedTestGraph(p, x, listed)
 	}
 	if ordinary[stem] || c.pkgs[id] != nil {
 		fail("external-test-collision", "external test name collides with a real package: "+stem)
 	}
 	q := &Package{GoPackage: x}
 	seen := map[string]bool{}
-	for _, n := range p.GoFiles {
+	for _, n := range append(slices.Clone(p.GoFiles), p.TestGoFiles...) {
 		seen[n] = true
 	}
 	for _, n := range x.GoFiles {
@@ -55,6 +59,96 @@ func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage,
 	}
 	c.pkgs[id] = q
 	return q
+}
+
+// A test run can also list rebuilt dependencies reached only by the generated
+// launcher. They are not compiler inputs. Do not collapse a variant reached
+// by an actual source package to its ordinary export data.
+func (c *Compiler) checkMixedTestGraph(p *Package, x GoPackage, listed map[string]GoPackage) {
+	ordinary := p.ImportPath
+	launcher := ordinary + ".test"
+	augmented := ordinary + " [" + launcher + "]"
+	a, ok := listed[augmented]
+	plain, ordinaryOK := listed[ordinary]
+	sameModule := func(v GoPackage) bool {
+		if p.Module == nil || v.Module == nil {
+			return p.Module == nil && v.Module == nil
+		}
+		return *p.Module == *v.Module
+	}
+	if !ordinaryOK || plain.ForTest != "" || plain.Export == "" || p.DepOnly || len(p.Match) != 1 ||
+		!ok || a.ForTest != ordinary || a.DepOnly || a.Export == "" || a.Dir != p.Dir || a.Name != p.Name ||
+		a.Goroot != p.Goroot || a.Standard != p.Standard || !sameModule(a) || !slices.Equal(a.Match, p.Match) ||
+		!slices.Equal(a.GoFiles, append(slices.Clone(p.GoFiles), p.TestGoFiles...)) ||
+		!slices.Equal(a.TestGoFiles, p.TestGoFiles) || !slices.Equal(a.XTestGoFiles, p.XTestGoFiles) ||
+		len(a.CgoFiles)+len(a.SFiles) != 0 || len(a.ImportMap)+len(p.ImportMap) != 0 ||
+		x.DepOnly || x.Export == "" || len(x.Match) != 0 || !sameModule(x) {
+		fail("external-test-graph", "mixed tests require the exact ordinary, augmented, and external compiled packages")
+	}
+	seenFiles := map[string]bool{}
+	for group, files := range [][]string{p.GoFiles, p.TestGoFiles, x.GoFiles} {
+		for _, n := range files {
+			if filepath.Base(n) != n || strings.ContainsAny(n, "/\\") || !strings.HasSuffix(n, ".go") ||
+				strings.HasSuffix(n, "_test.go") != (group != 0) || seenFiles[n] {
+				fail("external-test-graph", "mixed test files do not partition into exact ordinary, internal, and external Go files")
+			}
+			seenFiles[n] = true
+		}
+	}
+	checkEdges := func(root, allowedAugmented, allowedExternal string) {
+		seen := map[string]bool{}
+		var visit func(string)
+		visit = func(id string) {
+			if seen[id] {
+				return
+			}
+			seen[id] = true
+			v, exists := listed[id]
+			if !exists {
+				fail("external-test-graph", "missing Go dependency metadata: "+id)
+			}
+			if id == launcher || v.ForTest != "" && id != allowedAugmented && id != allowedExternal {
+				fail("external-test-graph", "unsupported rebuilt Go test dependency: "+id)
+			}
+			if c.pkgs[id] != nil && len(v.ImportMap) != 0 {
+				fail("external-test-graph", "import remap in translated Go source dependency: "+id)
+			}
+			for _, dep := range v.Imports {
+				visit(dep)
+			}
+		}
+		visit(root)
+	}
+	checkEdges(ordinary, "", "")
+	checkEdges(augmented, augmented, "")
+	checkEdges(x.ImportPath, augmented, x.ImportPath)
+
+	// Source-checking the external file keeps its literal import path.
+	// Confirm that Go remapped only that path to the exact single allowed
+	// augmented package before reusing P's ordinary key for its test build.
+	want := slices.Clone(p.XTestImports)
+	self := false
+	for i, id := range want {
+		if id == ordinary {
+			self = true
+			want[i] = augmented
+		}
+	}
+	if self && (len(x.ImportMap) != 1 || x.ImportMap[ordinary] != augmented) || !self && len(x.ImportMap) != 0 ||
+		!sameTestImportMultiset(x.Imports, want) ||
+		!sameTestImportMultiset(a.Imports, append(slices.Clone(p.Imports), p.TestImports...)) ||
+		!slices.Equal(a.TestImports, p.TestImports) || !slices.Equal(a.XTestImports, p.XTestImports) {
+		fail("external-test-graph", "mixed test imports differ from the exact augmented-library edge")
+	}
+}
+
+// Go's augmented listing appends internal-test imports to the normal
+// imports, including repeats where both file sets import the same package.
+func sameTestImportMultiset(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }
 
 func (c *Compiler) checkExternalTests(q *Package, benchmarkReplay bool) {
@@ -99,8 +193,10 @@ func (c *Compiler) markTestOnly(primary *Package) {
 			return
 		}
 		prod[p.ImportPath] = true
-		for _, imp := range p.Type.Imports() {
-			visit(c.pkgs[imp.Path()])
+		// p.Type may already contain the internal tests and their imports.
+		// The ordinary go list row supplies the production edges instead.
+		for _, imp := range p.Imports {
+			visit(c.pkgs[imp])
 		}
 	}
 	visit(primary)

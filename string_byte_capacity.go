@@ -26,6 +26,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "scoped checksum adapters"
 	case c.usesScalarIfaces:
 		feature = "closed scalar interfaces"
+	case c.usesValueRecordPaths || c.exactFloatMath["Hypot"] || c.exactFloatMath["Sqrt"]:
+		feature = "value-record operations or binary64 norms"
 	case c.usesFloatFieldUpdate:
 		feature = "binary64 pointer field updates"
 	case c.byteEdits&byteTrimSuffix != 0:

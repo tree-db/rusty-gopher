@@ -138,12 +138,21 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(s.Values[0], t)), n, true
 	}
 	if e.flatGlobalRecord(v) {
-		lit, ok := e.flatGlobalRecordLiteral(v, s)
-		if !ok {
-			e.reject(s, "global record requires a flat literal with constant fields")
+		if lit, ok := e.flatGlobalRecordLiteral(v, s); ok {
+			n := name(id.Name)
+			return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(lit, t)), n, true
 		}
+	}
+	if e.test && !ast.IsExported(v.Name()) && e.plainNamedValueRecord(t) {
+		if !e.testRecordInitializer(v, s) {
+			e.reject(s, "test value record initializer requires a total, side-effect-free construction")
+		}
+		e.c.usesValueRecordPaths = true
 		n := name(id.Name)
-		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(lit, t)), n, true
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(s.Values[0], t)), n, true
+	}
+	if e.flatGlobalRecord(v) {
+		e.reject(s, "global record requires a flat literal with constant fields")
 	}
 	if m, ok := t.(*types.Map); ok {
 		if _, nested := m.Elem().(*types.Map); nested {

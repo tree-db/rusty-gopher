@@ -114,9 +114,22 @@ sed -i 's/core.Public(17)/core.private()/' "$g/core/public_test.go"
 refuse private 'private' --bench-replay 7
 cp "$w/clean.go" "$g/core/public_test.go"
 printf 'package core\nfunc VisibleForTest() uint32{return private()}\n' >"$g/core/export_test.go"
-sed -i 's/core.Public(17)/core.VisibleForTest()/' "$g/core/public_test.go"
-go_test -run '^$' >/dev/null
-refuse augmented 'external tests require' --bench-replay 7
+cat >>"$g/core/public_test.go" <<'GO'
+func TestAugmented(t *testing.T) {
+ if core.VisibleForTest()!=1 {t.Fatal("missing test-only library function")}
+}
+GO
+go_test -v >"$w/augmented-go"
+grep -Fq -- '--- PASS: TestAugmented' "$w/augmented-go"
+translate --bench-replay 7 --out "$w/augmented"
+for profile in debug release;do
+ flags=(); if [[ "$profile" = release ]]; then flags+=(--release);fi
+ native augmented test --offline --locked --lib "${flags[@]}" >"$w/$profile.augmented"
+ grep -Fq '::g_TestAugmented ... ok' "$w/$profile.augmented"
+ grep -Fq '2 passed; 0 failed; 2 ignored' "$w/$profile.augmented"
+ native augmented test --offline --locked --lib "${flags[@]}" -- --ignored >"$w/$profile.augmented-workload"
+ grep -Fq '2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out' "$w/$profile.augmented-workload"
+done
 rm "$g/core/export_test.go"
 cp "$w/clean.go" "$g/core/public_test.go"
 # Unsigned hex is Go-compatible and observable on real failure in the two harnesses.
