@@ -99,7 +99,7 @@ type Compiler struct {
 	stringScans          stringScans
 	usesMap              bool
 	usesMapRange         bool
-	readOnlyCallMemo     map[*types.Func]bool
+	readOnlyCallMemo     map[readOnlyCallKey]bool
 	usesPtr              bool
 	usesBytesCompare     bool
 	usesBytesRepeat      bool
@@ -341,9 +341,6 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			exports[p.ImportPath] = p.Export
 		}
 		if inside {
-			if standard != nil && p.Dir == selectedDir && len(p.XTestGoFiles) != 0 && includeTests {
-				fail("stdlib-graph", "stock external tests are not yet lowered")
-			}
 			// In selected-package mode Go loads only the selected package's
 			// tests. A dependency's own test imports aren't in that graph.
 			if selector != "" && (p.Dir != selectedDir || !includeTests) {
@@ -377,7 +374,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	if len(c.pkgs) == 0 {
 		fail("module", "no Go packages selected")
 	}
-	external := c.addExternalTests(primary, variants, ordinary)
+	external := c.addExternalTests(primary, variants, ordinary, standard != nil)
 	c.ext = importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
 		if f := exports[path]; f != "" {
 			return os.Open(f)
@@ -776,6 +773,16 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		if len(f.Names) == 0 || f.Tag != nil {
 			e.reject(f, "embedded or tagged field")
 		}
+		allBlank := true
+		for _, id := range f.Names {
+			allBlank = allBlank && id.Name == "_"
+		}
+		if allBlank {
+			if !integerPadding(e.p.Info.TypeOf(f.Type)) {
+				e.reject(f, "blank field needs scalar or fixed-array integer padding")
+			}
+			continue
+		}
 		if kind := e.readerKind(e.p.Info.TypeOf(f.Type)); kind != noReader && kind != streamReader && kind != streamWriter && kind != streamWriteCloser {
 			e.reject(f, "only exact Stream Reader, Writer and WriteCloser fields are lowered")
 		}
@@ -795,7 +802,10 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 		for _, id := range f.Names {
 			if id.Name == "_" {
-				e.reject(id, "blank field")
+				if !integerPadding(ft) {
+					e.reject(id, "blank field needs scalar or fixed-array integer padding")
+				}
+				continue
 			}
 			fmt.Fprintf(&b, "pub %s: %s,\n", name(id.Name), t)
 		}
@@ -1026,6 +1036,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				fields = append(fields, name(id.Name)+": "+e.arrayLiteralField(kv.Value, f.Type()))
 			} else {
 				f := st.Field(ix)
+				if f.Name() == "_" {
+					e.reject(el, "unkeyed Go literal with blank padding is not lowered")
+				}
 				fields = append(fields, name(f.Name())+": "+e.arrayLiteralField(el, f.Type()))
 			}
 		}
@@ -1970,10 +1983,23 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 		}
 		bind(n.Key, types.Typ[types.Int], "_gri")
 		bind(n.Value, slice.Elem(), "_grvalue")
+	} else if arr := e.arrayType(t, n.X); arr != nil {
+		value := n.Value != nil && n.Value.(*ast.Ident).Name != "_"
+		if value {
+			fmt.Fprintf(&b, "let _grange = %s;\n", e.arrayRangeInput(n.X, arr))
+		} else if e.evaluateArrayIndexRange(n) {
+			fmt.Fprintf(&b, "let _ = %s;\n", e.arrayRangeInput(n.X, arr))
+		}
+		fmt.Fprintf(&b, "%s: for _gri in 0i64..%di64 {\n", label, arr.Len())
+		if value {
+			b.WriteString("let _grvalue = _grange[_gri as usize].clone();\n")
+		}
+		bind(n.Key, types.Typ[types.Int], "_gri")
+		bind(n.Value, arr.Elem(), "_grvalue")
 	} else {
 		x, ok := t.(*types.Basic)
 		if !ok {
-			e.reject(n.X, "range supports slices, strings and integer scalars")
+			e.reject(n.X, "range supports fixed scalar arrays, slices, strings and integer scalars")
 		}
 		switch {
 		case x.Info()&types.IsString != 0:
@@ -1992,7 +2018,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 			fmt.Fprintf(&b, "let _grange: %s = %s;\n%s: for _gri in 0%s.._grange {\n", typ, e.eval(n.X, wt), label, typ)
 			bind(n.Key, wt, "_gri")
 		default:
-			e.reject(n.X, "range supports slices, strings and integer scalars")
+			e.reject(n.X, "range supports fixed scalar arrays, slices, strings and integer scalars")
 		}
 	}
 	child := e
@@ -2793,14 +2819,26 @@ func (c *Compiler) emit() {
 								e.reject(id, "blank constant")
 							}
 							o := p.Info.Defs[id].(*types.Const)
-							if b, ok := types.Unalias(o.Type()).(*types.Basic); ok && goStr(b) && !o.Exported() {
-								// Go type information records the exact value at all use sites.
-								// Private strings do not need a Rust symbol with a const Rc.
+							if b, ok := types.Unalias(o.Type()).(*types.Basic); ok && goStr(b) {
+								// Go references use the type checker's exact constant bytes.
+								if o.Exported() {
+									// Rust cannot shadow a constant in a parameter or pattern.
+									// Reserve its leaf name and expose the normal Go name only
+									// at the package re-export, which has no local bindings.
+									public := name(id.Name)
+									symbol := "_g_exported_string_" + public
+									fmt.Fprintf(&body, "pub const %s: &'static [u8] = &[", symbol)
+									for _, x := range []byte(constant.StringVal(o.Val())) {
+										fmt.Fprintf(&body, "%d,", x)
+									}
+									body.WriteString("];\n")
+									names = append(names, symbol+" as "+public)
+								}
 								continue
 							}
 							t := e.basic(o.Type(), id)
 							if goStr(o.Type()) {
-								e.reject(id, "public or named package string constant has no Rust ABI")
+								e.reject(id, "named package string constant has no Rust ABI")
 							}
 							fmt.Fprintf(&body, "pub const %s: %s = %s;\n", name(id.Name), t, e.constant(types.TypeAndValue{Type: o.Type(), Value: o.Val()}, id, nil))
 							names = append(names, name(id.Name))

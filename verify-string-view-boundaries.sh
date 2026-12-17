@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# Pin the Go semantics and optionally show the two failures in an old
-# translator. Neither unsupported program may publish a partial crate.
+# Pin Go semantics and optionally show the original failures with old
+# translators. Unsupported programs must not publish partial crates.
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd)
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 old=${1:-}
+old_path=${2:-}
 if [[ -n $old ]]; then old=$(realpath "$old"); fi
+if [[ -n $old_path ]]; then old_path=$(realpath "$old_path"); fi
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
 export GOMAXPROCS=1 CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 test "$(go env GOVERSION GOOS GOARCH | paste -sd /)" = go1.26.3/linux/amd64
 profile=go1.26.3-linux-amd64-v1-heap
 flag=-gcflags=all=-d=variablemakethreshold=0
 (cd "$d"; go build -p 1 -buildvcs=false -trimpath -o "$w/gopher" .)
-mkdir -p "$w/go/"{trim,record,plain-record,split,order,ok} "$w/empty"
+mkdir -p "$w/go/"{trim,record,plain-record,split,order,ok,base,base-ok,glob/testdata,glob-ok/testdata} "$w/empty"
 for path in "$w/go/"*; do
     printf 'module example.org/stringviews\ngo 1.26.0\n' >"$path/go.mod"
 done
@@ -138,8 +140,69 @@ func main() {
 }
 GO
 
+# Separate graphs ensure that Base and Glob each activate the typed guard
+# without TrimSpace, SplitAfter or a byte-slice record to do it for them.
+cat >"$w/go/base/main.go" <<'GO'
+package main
+import ("fmt"; p "path/filepath")
+
+func F(s string) int {
+    b:=[]byte(p.Base(s))
+    b[0]=42
+    return len(b[:4])
+}
+func main(){fmt.Println(F("x/a"))}
+GO
+cat >"$w/go/base-ok/main.go" <<'GO'
+package main
+import ("fmt"; p "path/filepath")
+
+func report(s string) {
+    v:=p.Base(s)
+    q:=make([]byte,len(v),8)
+    copy(q,[]byte(v))
+    count:=len([]byte(p.Base(s)))
+    text:=string([]byte(p.Base(s)))
+    fmt.Println(count,text,cap(q),int(q[:4][3]))
+}
+func main(){report("x/a")}
+GO
+printf 'fixture only\n' >"$w/go/glob/testdata/a"
+cp "$w/go/glob/testdata/a" "$w/go/glob-ok/testdata/a"
+cat >"$w/go/glob/main.go" <<'GO'
+package main
+import ("fmt"; p "path/filepath")
+
+func F() int {
+    paths,e:=p.Glob("testdata/*")
+    if e!=nil || len(paths)!=1 {return -1}
+    b:=[]byte(paths[0])
+    b[0]=42
+    return len(b[:12])
+}
+func main(){fmt.Println(F())}
+GO
+cat >"$w/go/glob-ok/main.go" <<'GO'
+package main
+import ("fmt"; p "path/filepath")
+
+func main(){
+    paths,e:=p.Glob("testdata/*")
+    if e!=nil || len(paths)!=1 {panic("expected one fixture")}
+    n:=len([]byte(paths[0]))
+    q:=make([]byte,n,16)
+    copy(q,[]byte(paths[0]))
+    text:=string([]byte(paths[0]))
+    fmt.Println(n,text,cap(q),int(q[:12][11]))
+}
+GO
+
 translate() {
-    "$1" translate --source "$w/go/$2" --package . --tests omit --postprocess none --append-profile "$profile" --out "$w/$3"
+    local selection=(--tests omit)
+    if [[ $2 == glob || $2 == glob-ok ]];then
+        selection=(--tests include --test-fixtures testdata)
+    fi
+    "$1" translate --source "$w/go/$2" --package . "${selection[@]}" --postprocess none --append-profile "$profile" --out "$w/$3"
 }
 native() {
     local src=$1 mode=$2 flags=()
@@ -148,7 +211,7 @@ native() {
         --manifest-path "$w/$src/Cargo.toml" --target-dir "$w/target-$src"
     (cd "$w/empty"; env -i PATH="$w/empty" "$w/target-$src/$mode/go2rust-output")
 }
-for src in trim record plain-record split order ok; do
+for src in trim record plain-record split order ok base base-ok glob glob-ok; do
     (cd "$w/go/$src"; go build -p 1 -buildvcs=false "$flag" -o "$w/go-$src" .)
 done
 for src in trim record plain-record split; do
@@ -194,9 +257,41 @@ test ! -e "$w/refused-order"
 printf 'first\nmark\n2 b a,\n2 8 Xb 0 0\n2 literal\n' >"$w/want-ok"
 cmp "$w/want-ok" "$w/go-ok.out"
 translate "$w/gopher" ok ok
-rm -rf "$w/go"
-for mode in debug release; do
-    native ok "$mode" >"$w/$mode.out"
-    cmp "$w/go-ok.out" "$w/$mode.out"
+for src in base glob; do
+    (cd "$w/go/$src"; "$w/go-$src") >"$w/go-$src.out"
+    if [[ $src == base ]];then
+        grep -Fxq '4' "$w/go-$src.out"
+        api=Base
+    else
+        grep -Fxq '12' "$w/go-$src.out"
+        api=Glob
+    fi
+    if [[ -n $old_path ]];then
+        translate "$old_path" "$src" "old-$src"
+        for mode in debug release;do
+            if native "old-$src" "$mode" >"$w/old.out" 2>"$w/old.err";then
+                echo "expected old Rust $src $mode to trap" >&2; exit 1
+            fi
+            grep -Fq 'slice bounds out of range' "$w/old.err"
+        done
+    fi
+    if translate "$w/gopher" "$src" "refused-$src" >"$w/denial" 2>&1; then
+        echo "capacity-visible path conversion translated: $src" >&2; exit 1
+    fi
+    grep -Fq "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using path/filepath.$api" "$w/denial"
+    test ! -e "$w/refused-$src"
 done
-printf 'PASS: Go cap=8 and legal reslices through trim/split/record paths, typed refusal, SplitAfter call-before-bounds witness, and exact safe views and call order in both Rust profiles\n'
+(cd "$w/go/base-ok"; "$w/go-base-ok") >"$w/go-base-ok.out"
+(cd "$w/go/glob-ok"; "$w/go-glob-ok") >"$w/go-glob-ok.out"
+grep -Fxq '1 a 8 0' "$w/go-base-ok.out"
+grep -Fxq '10 testdata/a 16 0' "$w/go-glob-ok.out"
+translate "$w/gopher" base-ok base-ok
+translate "$w/gopher" glob-ok glob-ok
+rm -rf "$w/go"
+for src in ok base-ok glob-ok;do
+    for mode in debug release; do
+        native "$src" "$mode" >"$w/$mode.out"
+        cmp "$w/go-$src.out" "$w/$mode.out"
+    done
+done
+printf 'PASS: pinned Go capacity and atomic typed refusals for trim/split/record/Base/Glob, exact supported views and call order in Rust debug/release\n'

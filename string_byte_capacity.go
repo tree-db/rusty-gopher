@@ -19,6 +19,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "string view adapters"
 	case c.usesByteSliceRecords:
 		feature = "records with byte-slice fields"
+	case c.usedPathBase:
+		feature = "path/filepath.Base"
+	case c.usedFixtureGlob:
+		feature = "path/filepath.Glob"
 	default:
 		return
 	}

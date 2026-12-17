@@ -354,36 +354,48 @@ const goMapRangeProfile = `{
 }
 `
 
+type readOnlyCallKey struct {
+	fn       *types.Func
+	indirect bool
+}
+
 // Read-only calls permit sibling storage reads when the callee cannot
 // change their backing. Continue visiting the arguments independently.
 func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	var obj types.Object
+	indirect := false
 	switch fn := ast.Unparen(call.Fun).(type) {
 	case *ast.Ident:
 		obj = e.p.Info.ObjectOf(fn)
 	case *ast.SelectorExpr:
+		if sel := e.p.Info.Selections[fn]; sel != nil {
+			indirect = sel.Indirect()
+		}
 		obj = e.p.Info.ObjectOf(fn.Sel)
 	}
 	f, ok := obj.(*types.Func)
 	if !ok || f.Pkg() == nil {
 		return false
 	}
-	if result, done := e.c.readOnlyCallMemo[f]; done {
+	// Scalar switches are certified only through direct receivers. Do
+	// not allow a cached direct-call proof to qualify an indirect call.
+	key := readOnlyCallKey{f, indirect}
+	if result, done := e.c.readOnlyCallMemo[key]; done {
 		return result
 	}
 	p := e.c.pkgs[f.Pkg().Path()]
 	if p == nil {
 		return false
 	}
-	result := e.readOnlyDefinition(p, f)
+	result := e.readOnlyDefinition(p, f, indirect)
 	if e.c.readOnlyCallMemo == nil {
-		e.c.readOnlyCallMemo = map[*types.Func]bool{}
+		e.c.readOnlyCallMemo = map[readOnlyCallKey]bool{}
 	}
-	e.c.readOnlyCallMemo[f] = result
+	e.c.readOnlyCallMemo[key] = result
 	return result
 }
 
-func (e Emitter) readOnlyDefinition(p *Package, f *types.Func) bool {
+func (e Emitter) readOnlyDefinition(p *Package, f *types.Func, indirect bool) bool {
 	for _, file := range p.Files {
 		for _, raw := range file.Decls {
 			decl, ok := raw.(*ast.FuncDecl)
@@ -408,6 +420,9 @@ func (e Emitter) readOnlyDefinition(p *Package, f *types.Func) bool {
 						return true
 					}
 				}
+			}
+			if !indirect && readOnlyScalarSwitch(p, decl, f) {
+				return true
 			}
 			return e.readOnlyBytePipeline(p, decl, f)
 		}

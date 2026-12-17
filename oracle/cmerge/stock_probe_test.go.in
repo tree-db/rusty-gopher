@@ -1,0 +1,71 @@
+package cmerge_test
+
+import (
+	"fmt"
+	"internal/coverage"
+	"internal/coverage/cmerge"
+	"math"
+	"testing"
+)
+
+func TestIndependentMergerProbe(t *testing.T) {
+	row := func(caseID, step int, m *cmerge.Merger, err error, overflow bool, result []uint32) {
+		e := "-"
+		if err != nil {
+			e = fmt.Sprintf("%x", []byte(err.Error()))
+		}
+		fmt.Printf("ROW %d %d %d %d %t %s %v\n", caseID, step, m.Mode(), m.Granularity(), overflow, e, result)
+	}
+	fmt.Printf("ROW static %x %x %x %x\n", coverage.MetaFilePref, coverage.CounterFilePref, coverage.CovMetaMagic, coverage.CovCounterMagic)
+	for _, path := range []string{"internal/asan", "internal/runtime/syscall/linux", "runtime", "", "not/a/package"} {
+		fmt.Printf("ROW pkg %q %d\n", path, coverage.HardCodedPkgID(path))
+	}
+	for i := 0; i < 512; i++ {
+		m := &cmerge.Merger{}
+		md := string([]byte{'m', byte(i), 254})
+		mode, gran := coverage.CounterMode(i%7), coverage.CounterGranularity((i/4)%4)
+		row(i, 0, m, m.SetModeAndGranularity(md, mode, gran), false, nil)
+		if i%2 != 0 {
+			m.SetModeMergePolicy(cmerge.ModeMergeRelaxed)
+		}
+		nextGran := gran
+		if i%3 == 0 {
+			nextGran = (gran + 1) % 4
+		}
+		row(i, 1, m, m.SetModeAndGranularity(md, (mode+1)%7, nextGran), false, nil)
+		if i%4 == 0 {
+			m.SaturatingAdd(math.MaxUint32-4, 5)
+		}
+		b := make([]uint32, 12)
+		values := [...]uint32{0, 1, math.MaxUint32, math.MaxUint32-2, 3, 9, 1<<31, 17, 11}
+		for j := range b {
+			b[j] = values[(i*19+j*7)%len(values)]
+		}
+		start, other := i%5, (i/5)%5
+		dst := b[start:start+7]
+		count := 7
+		if i%6 == 0 {
+			count = 5
+		}
+		src := b[other:other+count]
+		e, o := m.MergeCounters(dst, src)
+		row(i, 2, m, e, o, b)
+		e, o = m.MergeCounters(src, dst)
+		row(i, 3, m, e, o, b)
+		e, o = m.MergeCounters(nil, nil)
+		row(i, 4, m, e, o, nil)
+		m.ResetModeAndGranularity()
+		e, o = m.MergeCounters(nil, nil)
+		row(i, 5, m, e, o, nil)
+	}
+	m := &cmerge.Merger{}
+	if e := m.SetModeAndGranularity("alloc-probe", coverage.CtrModeCount, coverage.CtrGranularityPerBlock); e != nil {
+		t.Fatal(e)
+	}
+	dst, src := make([]uint32, 4096), make([]uint32, 4096)
+	for i := range src {
+		src[i] = uint32(i % 7)
+	}
+	a := testing.AllocsPerRun(64, func(){ _, _ = m.MergeCounters(dst, src) })
+	fmt.Printf("ALLOC Go %.0f per merge; width %d; final %d\n", a, len(dst), dst[4094])
+}
