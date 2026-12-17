@@ -147,12 +147,12 @@ done
 cat >"$w/go/diagnostics_test.go" <<'GO'
 package main
 import "testing"
-func TestUnsupported(t *testing.T) {t.Error("too many", 7)}
+func TestUnsupported(t *testing.T) {t.Error("not a flat diagnostic", []bool{true})}
 GO
 if native >"$w/ordinary-go" 2>&1; then exit 1; fi
-grep -Fq 'too many 7' "$w/ordinary-go"
+grep -Fq 'not a flat diagnostic [true]' "$w/ordinary-go"
 if translate reject >"$w/unsupported" 2>&1; then exit 1; fi
 grep -Fq '"code":"unsupported"' "$w/unsupported"
-grep -Fq 'testing.Error supports one plain Go string' "$w/unsupported"
+grep -Fq 'test diagnostics require supported errors' "$w/unsupported"
 test ! -e "$w/reject"
 echo 'PASS: Repeat ownership, exact header, zero/negative/overflow counts; sticky Error and []byte diagnostics; typed Fatal(error) and unrelated panic propagation'

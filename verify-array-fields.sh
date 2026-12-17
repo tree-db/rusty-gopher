@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd);w=$(mktemp -d);trap 'rm -rf "$w"' EXIT
+export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
+(cd "$d";go build -buildvcs=false -trimpath -o "$w/rusty" .)
+mkdir -p "$w/go/cmd/probe"
+printf 'module example.org/array-field\ngo 1.26.0\n' >"$w/go/go.mod"
+cat >"$w/go/arrays.go" <<'GO'
+package arrays
+type Packet struct {Data [8]byte; Wide [1024]byte }
+func New() *Packet { return &Packet{Data:[8]byte{0,1,2,3,4,5,6,7}} }
+func View(p *Packet,lo,hi,max int) []byte {return p.Data[lo:hi:max]}
+func Get(p *Packet,ix int) byte {return p.Data[ix]}
+func Put(p *Packet,ix int,v byte) {p.Data[ix]=v}
+func Replace(p *Packet) {p.Data=[8]byte{5,6,7,8,9}}
+func Copy(p *Packet)[8]byte{return p.Data}
+func Wide(p *Packet,i int) []byte {return p.Wide[i:1024]}
+func Overlap(p *Packet) int {return copy(p.Data[1:],p.Data[:])}
+func separate() (Packet,int) {return Packet{Data:[8]byte{8,9}},10}
+func FreshShadow(p Packet) byte {
+ orig:=p.Data[:]
+ {
+  p,n:=separate()
+  orig[1]=70
+  p.Data[1]=byte(n)
+  if p.Data[1]!=10 {return 0}
+ }
+ return p.Data[1]
+}
+func Owned(p *Packet) byte {
+ v:=*p
+ s:=v.Data[:]
+ p.Data[0]=88
+ s[0]=77
+ return v.Data[0]
+}
+func mark(trace []int64,n int64, v int) int {trace[0]=10*trace[0]+n;return v}
+func riskyValue(trace []int64) byte { mark(trace,2,0);return 41 }
+func SliceFault(p *Packet,t []int64) { _ = p.Data[mark(t,1,0):mark(t,2,4):mark(t,3,8)] }
+func IndexFault(p *Packet,t []int64) { _ = p.Data[mark(t,1,0)] }
+func StoreFault(p *Packet,t []int64) { p.Data[mark(t,1,0)] = riskyValue(t) }
+func BoundsFault(p *Packet,t []int64) { _ = p.Data[mark(t,1,-1):mark(t,2,4):mark(t,3,8)] }
+GO
+cat >"$w/go/arrays_test.go" <<'GO'
+package arrays
+import "testing"
+func TestViews(t *testing.T) {
+ p:=New()
+ s:=View(p,1,4,6)
+ if len(s)!=3||cap(s)!=5 {t.Fatalf("view bounds")}
+ s[0]=91
+ if Get(p,1)!=91{t.Fatalf("view became a copy")}
+ Put(p,2,92)
+ if s[1]!=92{t.Fatalf("direct field lost old alias")}
+ old:=Copy(p)
+ Replace(p)
+ if s[0]!=6||s[1]!=7||s[2]!=8||old[1]!=91||old[2]!=92 {t.Fatalf("array assignment or value copy lost its semantics")}
+ if Owned(p)!=77||Get(p,0)!=88{t.Fatalf("struct value copy shared array backing")}
+ w:=Wide(p,1000);w[0]=6
+ if Wide(p,999)[1]!=6{t.Fatalf("large zero array field")}
+ if Overlap(p)!=7||Get(p,1)!=88||Get(p,2)!=6{t.Fatalf("overlap must be memmove")}
+ if FreshShadow(CopyRecord(p))!=70{t.Fatalf("fresh or shadowed record must use a separate field address")}
+}
+func CopyRecord(p *Packet) Packet {return *p}
+GO
+cat >"$w/go/cmd/probe/main.go" <<'GO'
+package main
+import("fmt";"example.org/array-field")
+func try(f func(*arrays.Packet,[]int64),p *arrays.Packet){
+ t:=[]int64{0}
+ defer func(){if recover()==nil{panic("missing array trap")};fmt.Println(t[0])}()
+ f(p,t)
+}
+func main(){try(arrays.SliceFault,nil);try(arrays.IndexFault,nil);try(arrays.StoreFault,nil);try(arrays.BoundsFault,arrays.New())}
+GO
+(cd "$w/go";go test -buildvcs=false -count=1 .;go run -buildvcs=false ./cmd/probe >"$w/go-proof")
+printf '123\n1\n12\n123\n' | diff -u "$w/go-proof" -
+"$w/rusty" translate --source "$w/go" --package . --out "$w/rust"
+grp=$(python3 - "$w/rust/go2rust-manifest.json" <<'PY'
+import hashlib,json,pathlib,sys
+x=json.loads(pathlib.Path(sys.argv[1]).read_text())['files'][0]['package']
+print('p_'+hashlib.sha256(x.encode()).hexdigest()[:16])
+PY
+)
+# Addressable views are deliberately cheap; no bytes moved by shared_view.
+grep -Fq 'self.0.clone()' "$w/rust/src/go_slice.rs"
+grep -Fq '.shared_view()' "$w/rust/src/ported/arrays.rs"
+mkdir "$w/rust/src/bin"
+sed "s/PORTPKG/$grp/g" >"$w/rust/src/bin/probe.rs" <<'RS'
+use go2rust_output::PORTPKG::{g_Packet,g_New,g_SliceFault,g_IndexFault,g_StoreFault,g_BoundsFault};
+use go2rust_output::{go_slice::Slice,go_ptr::Ptr};
+fn trial(f:fn(Ptr<g_Packet>, Slice<i64>),p:Ptr<g_Packet>){
+ let t=Slice::literal(vec![0i64]);
+ let r=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||f(p,t.clone())));
+ assert!(r.is_err());
+ println!("{}",t.get(0));
+}
+fn main(){trial(g_SliceFault,Ptr::default());trial(g_IndexFault,Ptr::default());trial(g_StoreFault,Ptr::default());trial(g_BoundsFault,g_New());}
+RS
+for mode in debug release;do
+ flags=();if [[ "$mode" == release ]];then flags=(--release);fi
+ cargo test --offline --locked "${flags[@]}" --lib --manifest-path "$w/rust/Cargo.toml"
+ cargo build --offline --locked "${flags[@]}" --bin probe --manifest-path "$w/rust/Cargo.toml"
+ env -i PATH=/usr/bin:/bin "$w/rust/target/$mode/probe" >"$w/rust-proof-$mode" 2>"$w/fault-$mode"
+ diff -u "$w/go-proof" "$w/rust-proof-$mode"
+done
+# Runtime anti-copy control: turning a view into an owned copy compiles, but
+# the source-level alias assertion must reject the behavior.
+sed -i '/pub fn shared_view/,/^    }/s/self.0.clone()/Slice::literal(self.0.to_vec())/' "$w/rust/src/go_slice.rs"
+if cargo test --offline --locked --lib --manifest-path "$w/rust/Cargo.toml" >"$w/mutant" 2>&1;then exit 1;fi
+grep -Fq 'view became a copy' "$w/mutant"
+# Wholesale rebinding needs to preserve every extant field view and is not
+# yet lowered; fail before producing a misleading value replacement.
+cat >>"$w/go/arrays.go" <<'GO'
+func Unsupported(p *Packet){*p=Packet{}}
+GO
+(cd "$w/go";go test -buildvcs=false -count=1 .)
+if "$w/rusty" translate --source "$w/go" --package . --out "$w/no-overwrite" >"$w/diag" 2>&1;then exit 1;fi
+grep -Fq 'whole-record overwrite with addressable array fields is not lowered' "$w/diag"
+test ! -e "$w/no-overwrite"
+sed -i '/^func Unsupported(/d' "$w/go/arrays.go"
+cat >>"$w/go/arrays.go" <<'GO'
+func RedeclKeepsFieldAddress() int {
+ p:=Packet{Data:[8]byte{1,2}}
+ view:=p.Data[:]
+ p,n := separate()
+ return int(view[1])*1000+int(p.Data[1])*100+n
+}
+GO
+cat >>"$w/go/arrays_test.go" <<'GO'
+func TestRedecl(t *testing.T) {
+ if RedeclKeepsFieldAddress()!=9910 {t.Fatalf("reused record binding changed address")}
+}
+GO
+(cd "$w/go";go test -buildvcs=false -count=1 .)
+if "$w/rusty" translate --source "$w/go" --package . --out "$w/no-redeclare" >"$w/diag" 2>&1;then exit 1;fi
+grep -Fq 'whole-record overwrite with addressable array fields is not lowered' "$w/diag"
+test ! -e "$w/no-redeclare"
+echo 'PASS: no-copy addressable fixed-array views, independent value copies, nil/bounds order, and refusal of reused record assignment'
+
+# The Go compiler can run an RHS call before a potentially trapping LHS
+# operand computation. The final nil dereference is a separate store-stage
+# check and must still happen only after all RHS effects (StoreFault above).
+mkdir "$w/order"
+printf 'module example.org/array-order\ngo 1.26.0\n' >"$w/order/go.mod"
+cat >"$w/order/main.go" <<'GO'
+package main
+import "fmt"
+type Packet struct { Data [4]byte }
+func called() byte { fmt.Println("called before index trap"); return 2 }
+func main() { p:=&Packet{}; z:=0; p.Data[1/z]=called() }
+GO
+(cd "$w/order"; go build -buildvcs=false -o "$w/ordered-go" .)
+if "$w/ordered-go" >"$w/order.out" 2>"$w/order.err"; then exit 1;fi
+grep -Fxq 'called before index trap' "$w/order.out"
+grep -Fq 'integer divide by zero' "$w/order.err"
+if "$w/rusty" translate --source "$w/order" --out "$w/no-order" --postprocess none >"$w/diag" 2>&1; then exit 1;fi
+grep -Fq 'array field store mixes calls with potentially trapping operands' "$w/diag"
+test ! -e "$w/no-order"
+echo 'PASS: refuse unresolved Go call-before-index-trap order, preserve delayed nil and ordinary array-field stores'

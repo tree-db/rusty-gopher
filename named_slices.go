@@ -51,6 +51,9 @@ func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 		e.anonRecord(r, n)
 		return r
 	}
+	if _, local := e.localTestRecord(t); local != nil {
+		return local
+	}
 	v, ok := t.(*types.Named)
 	if !ok || v.TypeParams().Len() != 0 {
 		return nil
@@ -81,6 +84,7 @@ func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 // bounds check is deliberately not part of this scan: it belongs to phase 2.
 func (e Emitter) checkSliceTrapOrder(n *ast.AssignStmt) {
 	hasCall := false
+	kind := "slice store"
 	var trap ast.Node
 	scan := func(x ast.Expr) {
 		ast.Inspect(x, func(node ast.Node) bool {
@@ -120,7 +124,17 @@ func (e Emitter) checkSliceTrapOrder(n *ast.AssignStmt) {
 	}
 	for _, x := range n.Lhs {
 		if ix, ok := ast.Unparen(x).(*ast.IndexExpr); ok {
-			scan(ix.X)
+			host := ix.X
+			if s := e.arrayFieldSelector(host); s != nil {
+				kind = "array field store"
+				host = s.X
+				// A direct field of a pointer is addressed during operand
+				// staging, but its owner is dereferenced only at commit.
+				if p, ok := ast.Unparen(host).(*ast.StarExpr); ok && e.ptrElem(e.p.Info.TypeOf(p.X)) != nil {
+					host = p.X
+				}
+			}
+			scan(host)
 			scan(ix.Index)
 		}
 	}
@@ -133,7 +147,7 @@ func (e Emitter) checkSliceTrapOrder(n *ast.AssignStmt) {
 		scan(x)
 	}
 	if hasCall && trap != nil {
-		e.reject(trap, "slice store mixes calls with potentially trapping operands; evaluation order is not lowered")
+		e.reject(trap, kind+" mixes calls with potentially trapping operands; evaluation order is not lowered")
 	}
 }
 

@@ -119,6 +119,15 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.call = old.call || f.call
 		}
 	}
+	// A fixed array field's address uses the owner expression. The
+	// actual nil/bounds checks and storage access are staged after the
+	// supplied operands; keep guards for actual nested receiver reads.
+	arrayHost := func(x ast.Expr) ast.Expr {
+		if s := e.arrayFieldSelector(x); s != nil {
+			return s.X
+		}
+		return x
+	}
 	ast.Inspect(root, func(n ast.Node) bool {
 		switch p := n.(type) {
 		case *ast.BinaryExpr:
@@ -128,9 +137,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		case *ast.CallExpr:
 			test(p, append([]ast.Expr{p.Fun}, p.Args...))
 		case *ast.IndexExpr:
-			test(p, []ast.Expr{p.X, p.Index})
+			test(p, []ast.Expr{arrayHost(p.X), p.Index})
 		case *ast.SliceExpr:
-			test(p, []ast.Expr{p.X, p.Low, p.High, p.Max})
+			test(p, []ast.Expr{arrayHost(p.X), p.Low, p.High, p.Max})
 		case *ast.CompositeLit:
 			test(p, p.Elts)
 		case *ast.KeyValueExpr:
@@ -143,7 +152,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			var all []ast.Expr
 			for _, lhs := range p.Lhs {
 				if idx, ok := ast.Unparen(lhs).(*ast.IndexExpr); ok {
-					all = append(all, idx.X, idx.Index)
+					all = append(all, arrayHost(idx.X), idx.Index)
 				}
 			}
 			all = append(all, p.Rhs...)

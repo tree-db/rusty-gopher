@@ -185,7 +185,7 @@ func terminalSwitchTail(body *ast.BlockStmt, hasResult bool) string {
 
 func finalContainsSwitch(s ast.Stmt) bool {
 	switch n := s.(type) {
-	case *ast.SwitchStmt:
+	case *ast.SwitchStmt, *ast.TypeSwitchStmt:
 		return true
 	case *ast.BlockStmt:
 		for i := len(n.List) - 1; i >= 0; i-- {

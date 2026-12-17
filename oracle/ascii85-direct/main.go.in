@@ -1,0 +1,68 @@
+// Driver only: all codec work calls the unchanged Go package.
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	a "example.org/ascii85-replay/encoding/ascii85"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func number(s string) int {
+	n, e := strconv.Atoi(s)
+	if e != nil {
+		panic(e)
+	}
+	return n
+}
+
+func invoke(op string, dst, src []byte, flush bool) (out string) {
+	defer func() {
+		if e := recover(); e != nil {
+			out = "panic"
+		}
+	}()
+	if op == "E" {
+		return strconv.Itoa(a.Encode(dst, src))
+	}
+	n, used, e := a.Decode(dst, src, flush)
+	if e == nil {
+		return fmt.Sprintf("%d/%d/-", n, used)
+	}
+	offset := int64(e.(a.CorruptInputError))
+	return fmt.Sprintf("%d/%d/%d/%x", n, used, offset, e.Error())
+}
+
+func replay() {
+	in := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for in.Scan() {
+		f := strings.Fields(in.Text())
+		buf, e := hex.DecodeString(f[1])
+		if e != nil {
+			panic(e)
+		}
+		var src []byte
+		if f[2] == "shared" {
+			src = buf[number(f[3]):number(f[4])]
+		} else {
+			src, e = hex.DecodeString(f[2])
+			if e != nil {
+				panic(e)
+			}
+			src = src[number(f[3]):number(f[4])]
+		}
+		dst := buf[number(f[5]):number(f[6])]
+		got := invoke(f[0], dst, src, f[7] == "1")
+		fmt.Fprintf(out, "%s;%x\n", got, buf)
+	}
+	if in.Err() != nil {
+		panic(in.Err())
+	}
+}
+
+func main() { replay() }

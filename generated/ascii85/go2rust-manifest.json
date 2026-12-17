@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "encoding/ascii85/ascii85.go",
+      "rust": "src/ported/encoding/ascii85/ascii85.rs",
+      "package": "example.org/ascii85-replay/encoding/ascii85",
+      "role": "production",
+      "sha256": "59f9d6933aec45b8c7ed5bbe760c15c2f340ae6802a799788e24159fb8ecb342"
+    },
+    {
+      "go": "encoding/ascii85/ascii85_test.go",
+      "rust": "src/ported/encoding/ascii85/ascii85_test.rs",
+      "package": "example.org/ascii85-replay/encoding/ascii85",
+      "role": "test",
+      "sha256": "fc95f73a46b89b1131d490b035c2320d3b79c50063b0e49303850756b5c8b282"
+    }
+  ],
+  "not_selected": null
+}

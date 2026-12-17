@@ -13,11 +13,16 @@ import (
 type readerKind string
 
 const (
-	noReader      readerKind = ""
-	streamReader  readerKind = "Reader"
-	offsetReader  readerKind = "ReaderAt"
-	bytesReader   readerKind = "BytesReader"
-	sectionReader readerKind = "SectionReader"
+	noReader          readerKind = ""
+	streamReader      readerKind = "Reader"
+	offsetReader      readerKind = "ReaderAt"
+	bytesReader       readerKind = "BytesReader"
+	sectionReader     readerKind = "SectionReader"
+	streamWriter      readerKind = "Writer"
+	streamWriteCloser readerKind = "WriteCloser"
+	byteBuffer        readerKind = "BytesBuffer"
+	stringBuilder     readerKind = "StringBuilder"
+	stringReader      readerKind = "StringReader"
 )
 
 func (e Emitter) readerKind(t types.Type) readerKind {
@@ -42,6 +47,26 @@ func (e Emitter) readerKind(t types.Type) readerKind {
 	case "io.ReaderAt":
 		if !isPtr {
 			return offsetReader
+		}
+	case "io.Writer":
+		if !isPtr {
+			return streamWriter
+		}
+	case "io.WriteCloser":
+		if !isPtr {
+			return streamWriteCloser
+		}
+	case "bytes.Buffer":
+		if isPtr {
+			return byteBuffer
+		}
+	case "strings.Builder":
+		if isPtr {
+			return stringBuilder
+		}
+	case "strings.Reader":
+		if isPtr {
+			return stringReader
 		}
 	case "bytes.Reader":
 		if isPtr {
@@ -76,7 +101,18 @@ func (e Emitter) readerConversion(x ast.Expr, want types.Type) (string, bool) {
 			return src + ".as_reader_at()", true
 		}
 	}
-	e.reject(x, "reader conversion requires an exact supported stdlib reader type")
+	if method := e.stdStreamCoercion(from, to); method != "" {
+		e.markStreamIO(from)
+		return "(" + e.eval(x, nil) + ")." + method + "()", true
+	}
+	if from == streamWriteCloser && to == streamWriter {
+		e.c.usesReaderIO, e.c.usesWriterIO = true, true
+		return "(" + e.eval(x, nil) + ").as_writer()", true
+	}
+	if code, ok := e.boxLocalIO(x, want, e.p.Info.TypeOf(x), to); ok {
+		return code, true
+	}
+	e.reject(x, "I/O conversion requires an exact supported stdlib reader/writer type or a direct local pointer-receiver bridge")
 	return "", false
 }
 
@@ -145,6 +181,9 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			e.reject(n, "reader calls require a direct method")
 		}
 		f := m.Obj().(*types.Func)
+		if out, ok := e.stdStreamMethod(n, kind, f, sel.X); ok {
+			return out, true
+		}
 		wantPkg := "io"
 		if kind == bytesReader {
 			wantPkg = "bytes"
@@ -155,15 +194,28 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		var method string
 		switch f.Name() {
 		case "Read":
-			if kind != offsetReader {
+			if kind != offsetReader && !kind.isWriter() {
 				method = "read"
 			}
 		case "ReadAt":
-			if kind != streamReader {
+			if kind != streamReader && !kind.isWriter() {
 				method = "read_at"
 			}
 		}
-		if method == "" {
+		if kind.isWriter() {
+			switch f.Name() {
+			case "Write":
+				method = "write"
+			case "Close":
+				if kind == streamWriteCloser {
+					method = "close"
+				}
+			}
+			if method == "" {
+				e.reject(n, "writer supports only Write and Close")
+			}
+			e.c.usesWriterIO = true
+		} else if method == "" {
 			e.reject(n, "reader supports only Read and ReadAt")
 		}
 		sig := f.Type().(*types.Signature)
@@ -187,10 +239,22 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 	switch p.Imported().Path() + "." + f.Name() {
 	case "bytes.NewReader":
 		adapter = "new_bytes_reader"
+	case "strings.NewReader":
+		e.markStreamIO(stringReader)
+		adapter = "new_string_reader"
 	case "io.NewSectionReader":
 		adapter = "new_section_reader"
 	case "io.ReadFull":
 		adapter = "read_full"
+	case "io.ReadAll":
+		if e.c.heapClasses == "" {
+			e.reject(n, "io.ReadAll requires the pinned append heap profile")
+		}
+		e.c.usesReadAll = true
+		adapter = "read_all"
+	case "strings.Repeat":
+		e.c.usesStringRepeat = true
+		return "crate::go_string::repeat(" + e.readerCallArgs(n, f.Type().(*types.Signature)) + ")", true
 	default:
 		return "", false
 	}
@@ -199,7 +263,7 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 }
 
 func (e Emitter) readerCallArgs(n *ast.CallExpr, sig *types.Signature) string {
-	if n.Ellipsis.IsValid() || n.Args == nil || len(n.Args) != sig.Params().Len() {
+	if n.Ellipsis.IsValid() || len(n.Args) != sig.Params().Len() {
 		e.reject(n, "reader call requires ordinary positional arguments")
 	}
 	args := make([]string, len(n.Args))
@@ -209,13 +273,10 @@ func (e Emitter) readerCallArgs(n *ast.CallExpr, sig *types.Signature) string {
 	return strings.Join(args, ", ")
 }
 
-func (c *Compiler) emitReaderIO(top *strings.Builder) {
-	if !c.usesReaderIO {
+func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
+	if !c.usesReaderIO && !c.usesStringRepeat {
 		return
 	}
-	c.usesSlice, c.usesPtr = true, true
-	top.WriteString("pub mod go_io;\n")
-	c.files["src/go_io.rs"] = []byte(readerRuntime)
 	const manifest = "go2rust-stdlib-adapters.json"
 	var stamp struct {
 		Provided []string `json:"provided"`
@@ -225,8 +286,25 @@ func (c *Compiler) emitReaderIO(top *strings.Builder) {
 			fail("stdlib-manifest", err.Error())
 		}
 	}
-	stamp.Provided = append(stamp.Provided, "io.Reader and io.ReaderAt (exact interfaces)",
-		"bytes.NewReader", "io.NewSectionReader", "io.ReadFull", "io.EOF", "io.ErrUnexpectedEOF")
+	if c.usesReaderIO {
+		c.usesSlice, c.usesPtr = true, true
+		top.WriteString("pub mod go_io;\n")
+		rt := []byte(readerRuntime)
+		stamp.Provided = append(stamp.Provided, "io.Reader and io.ReaderAt (exact interfaces)",
+			"bytes.NewReader", "io.NewSectionReader", "io.ReadFull", "io.EOF", "io.ErrUnexpectedEOF")
+		rt, stamp.Provided = c.emitWriterIO(rt, stamp.Provided)
+		rt, stamp.Provided = c.stdStreamAdapters(rt, stamp.Provided)
+		if c.usesReadAll {
+			rt = append(rt, []byte(readAllRuntime)...)
+			stamp.Provided = append(stamp.Provided, "io.ReadAll (pinned Go 1.26.3 heap profile)")
+			c.checkReadAllSource()
+		}
+		c.files["src/go_io.rs"] = c.taggedIORuntime(rt)
+	}
+	if c.usesStringRepeat {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], []byte(repeatStringRuntime)...)
+		stamp.Provided = append(stamp.Provided, "strings.Repeat")
+	}
 	result, err := json.Marshal(stamp)
 	if err != nil {
 		fail("stdlib-manifest", err.Error())

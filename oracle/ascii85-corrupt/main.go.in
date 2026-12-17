@@ -1,0 +1,104 @@
+// Extra streaming edge cases, independent of the successful roundtrip corpus.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	a "example.org/ascii85-replay/encoding/ascii85"
+)
+
+var lookalike = errors.New("EOF")
+
+func failure(e error) string {
+	switch e {
+	case nil:
+		return "-"
+	case io.EOF:
+		return "E"
+	case lookalike:
+		return "L"
+	}
+	if p, ok := e.(a.CorruptInputError); ok {
+		return fmt.Sprintf("C%d/%x", int64(p), e.Error())
+	}
+	panic("wrong terminal error")
+}
+
+func update(h uint64, b byte) uint64 { return (h ^ uint64(b)) * 1099511628211 }
+
+type input struct {
+	src               string
+	step, mode, calls int
+	h                 uint64
+}
+
+func (s *input) Read(b []byte) (int, error) {
+	s.calls++
+	n := copy(b, s.src[:min(s.step, len(s.src))])
+	s.src = s.src[n:]
+	s.h = update(s.h, byte(len(b)))
+	s.h = update(s.h, byte(cap(b)))
+	s.h = update(s.h, byte(n))
+	if len(s.src) == 0 && (s.mode != 0 || n == 0) {
+		if s.mode == 2 {
+			return n, lookalike
+		}
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func trace(which int, text string, step, room, mode int) {
+	const start = uint64(14695981039346656037)
+	s := &input{src: text, step: step, mode: mode, h: start}
+	r := a.NewDecoder(s)
+	alias := r
+	h, w, total := start, start, 0
+	for turn := 0; turn < 20000; turn++ {
+		b := make([]byte, room+4)
+		for j := range b {
+			b[j] = 0xac
+		}
+		var n int
+		var e error
+		if turn%2 == 0 {
+			n, e = r.Read(b[2 : len(b)-2])
+		} else {
+			n, e = alias.Read(b[2 : len(b)-2])
+		}
+		for _, x := range b[2 : 2+n] {
+			h = update(h, x)
+		}
+		for _, x := range b {
+			w = update(w, x)
+		}
+		total += n
+		if e != nil {
+			z, ze := alias.Read(nil)
+			ny, ey := r.Read(b)
+			fmt.Printf("%d/%d/%d/%d;%d/%s;%d/%s;%d/%s;%d/%016x;%016x/%016x\n",
+				which, step, room, mode, total, failure(e), z, failure(ze), ny, failure(ey), s.calls, s.h, h, w)
+			return
+		}
+	}
+	panic("decoder never returned terminal status")
+}
+
+func main() {
+	texts := []string{"z", "A", "!", "z z v", "!!!!!zz\xff", "z!!z",
+		strings.Repeat(" ", 3075) + "z!!!!!\t", strings.Repeat("\r \t", 1024) + "!!!\xff",
+		strings.Repeat("z ", 515) + "!!!", strings.Repeat("z\r\n", 701) + "v",
+		strings.Repeat(" ", 1024) + "!" + strings.Repeat(" ", 1029) + "!!!!!"}
+	for k, text := range texts {
+		for _, step := range []int{1, 73, 1023, 8192} {
+			for _, room := range []int{1, 7, 1031} {
+				for mode := 0; mode < 3; mode++ {
+					trace(k, text, step, room, mode)
+				}
+			}
+		}
+	}
+}

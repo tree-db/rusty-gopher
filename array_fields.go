@@ -1,0 +1,146 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/types"
+	"strings"
+)
+
+func hasArrayFields(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	s, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for i := 0; i < s.NumFields(); i++ {
+		if _, ok := s.Field(i).Type().(*types.Array); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// Fixed arrays from named structs have array value semantics, but addressing
+// an element or slicing the field must use the same storage as existing views.
+func (e Emitter) arrayFieldSelector(x ast.Expr) *ast.SelectorExpr {
+	s, ok := ast.Unparen(x).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	sel := e.p.Info.Selections[s]
+	if sel == nil || sel.Kind() != types.FieldVal || len(sel.Index()) != 1 {
+		return nil
+	}
+	if _, ok := sel.Type().(*types.Array); !ok {
+		return nil
+	}
+	t := sel.Recv()
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	n, ok := t.(*types.Named)
+	if !ok || n.TypeArgs().Len() != 0 || n.Obj().Pkg() == nil || e.c.pkgs[n.Obj().Pkg().Path()] == nil {
+		return nil
+	}
+	return s
+}
+
+type arrayFieldLocation struct {
+	prepare, place string
+	ptr            bool
+}
+
+func (e Emitter) arrayFieldPlace(s *ast.SelectorExpr) arrayFieldLocation {
+	if p, path, ok := e.pointerPlace(s); ok {
+		return arrayFieldLocation{"let _g_af_ptr = " + p + "; ", "_g_af_owner" + path, true}
+	}
+	if id, ok := ast.Unparen(s.X).(*ast.Ident); ok {
+		if _, ok := e.p.Info.ObjectOf(id).(*types.Var); ok && e.globalVar(id) == nil {
+			return arrayFieldLocation{"", e.lhs(id) + "." + name(s.Sel.Name), false}
+		}
+	}
+	e.reject(s, "array field needs a direct local struct or named struct pointer")
+	return arrayFieldLocation{}
+}
+
+func (a arrayFieldLocation) using(suffix string) string {
+	body := a.place + suffix
+	if a.ptr {
+		return "_g_af_ptr.with(|_g_af_owner| " + body + ")"
+	}
+	return body
+}
+
+func (e Emitter) arrayFieldView(s *ast.SelectorExpr, n *ast.SliceExpr) string {
+	a := e.arrayFieldPlace(s)
+	out := "{ " + a.prepare
+	var args []string
+	for i, x := range []ast.Expr{n.Low, n.High, n.Max} {
+		if x == nil {
+			args = append(args, "None")
+			continue
+		}
+		tmp := fmt.Sprintf("_g_af_bound%d", i)
+		out += "let " + tmp + " = " + e.eval(x, nil) + "; "
+		args = append(args, "Some(usize::try_from("+tmp+").expect(\"array slice bound out of range\"))")
+	}
+	// Even on a nil base, Go evaluates all supplied bounds before inspecting
+	// the pointer. Release the Ptr borrow immediately after copying the header.
+	return out + "let _g_af_view = " + a.using(".shared_view()") + "; _g_af_view.view(" + strings.Join(args, ", ") + ") }"
+}
+
+func (e Emitter) arrayFieldIndex(s *ast.SelectorExpr, ix ast.Expr, rhs ast.Expr) string {
+	a := e.arrayFieldPlace(s)
+	out := "{ " + a.prepare + "let _g_af_index = " + e.eval(ix, nil) + "; "
+	if rhs != nil {
+		out += "let _g_af_item = " + e.eval(rhs, e.p.Info.TypeOf(s).(*types.Array).Elem()) + "; "
+	}
+	out += "let _g_af_view = " + a.using(".shared_view()") + "; "
+	out += "let _g_af_index = usize::try_from(_g_af_index).expect(\"array index out of range\"); "
+	if rhs != nil {
+		return out + "_g_af_view.set(_g_af_index, _g_af_item); }\n"
+	}
+	return out + "_g_af_view.get(_g_af_index) }"
+}
+
+func (e Emitter) arrayLiteralField(x ast.Expr, t types.Type) string {
+	val := e.eval(x, t)
+	if _, ok := t.(*types.Array); ok {
+		return "crate::go_slice::ArrayField::from_array(" + val + ")"
+	}
+	return val
+}
+
+const arrayFieldRuntime = `
+// A struct's addressable fixed array field has one backing allocation.
+// Slicing only clones its header. Go value copies use Clone or value().
+#[derive(Debug)]
+pub struct ArrayField<T,const N:usize>(Slice<T>);
+impl<T:Clone+Default,const N:usize> Default for ArrayField<T,N> {
+ fn default()->Self {Self(Slice::make(N,None))}
+}
+impl<T:Clone+Default,const N:usize> Clone for ArrayField<T,N> {
+ fn clone(&self)->Self {Self(Slice::literal(self.0.to_vec()))}
+}
+impl<T:Clone+Default+PartialEq,const N:usize> PartialEq for ArrayField<T,N> {
+ fn eq(&self, other:&Self)->bool {
+  *self.0.store.as_ref().unwrap().borrow()==*other.0.store.as_ref().unwrap().borrow()
+ }
+}
+impl<T:Clone+Default+Eq,const N:usize> Eq for ArrayField<T,N> {}
+impl<T:Clone+Default,const N:usize> ArrayField<T,N> {
+ pub fn from_array(array:[T;N])->Self {Self(Slice::literal(Vec::from(array)))}
+ pub fn shared_view(&self)->Slice<T> {self.0.clone()}
+ pub fn value(&self)->[T;N] {
+  let store=self.0.store.as_ref().unwrap().borrow();
+  std::array::from_fn(|i|store[i].clone())
+ }
+ pub fn replace(&self,array:[T;N]) {
+  let mut store=self.0.store.as_ref().unwrap().borrow_mut();
+  for (slot,val) in store.iter_mut().zip(array) {*slot=val;}
+ }
+}
+`

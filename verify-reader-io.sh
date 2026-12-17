@@ -152,6 +152,6 @@ reject() {
 reject 'package p;import "io";type Z struct{};func(Z)Read(p []byte)(int,error){return 0,nil};func R()io.Reader{return Z{}}' 'exact supported stdlib reader'
 reject 'package p;import "io";func R(a,b io.Reader)bool{return a==b}' 'reader comparison supports only nil'
 reject 'package p;import "bytes";func R(b *bytes.Reader)int{return b.Len()}' 'reader supports only Read and ReadAt'
-reject 'package p;import "io";type Z struct{R io.Reader}' 'reader fields are not lowered'
+reject 'package p;import "io";type Z struct{R io.ReaderAt}' 'only exact Stream Reader, Writer and WriteCloser fields are lowered'
 reject 'package p;import("bytes";"io");func r()(*bytes.Reader,int){return bytes.NewReader(nil),1};func R()(io.Reader,int){return r()}' 'tuple reader conversion requires separate assignments'
 echo 'PASS: exact reader counts, data, offsets, sentinel identity, shared position, backing aliasing, typed nil, ordered nil dispatch and unsupported controls'

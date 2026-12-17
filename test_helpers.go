@@ -11,6 +11,7 @@ type testHelper struct {
 	handle    *types.Var
 	callbacks map[*types.Var]int
 	rangeOnly map[int]bool
+	packet    *testPacket
 }
 
 func (c *Compiler) collectTestHelpers() {
@@ -49,10 +50,14 @@ func (c *Compiler) collectTestHelpers() {
 				if t == nil {
 					continue
 				}
-				if ast.IsExported(n.Name.Name) || sig.Variadic() || sig.Results().Len() != 0 {
-					c.bad(n.Pos(), "unsupported", "test helper must be private, nonvariadic, and return no values")
+				if ast.IsExported(n.Name.Name) || !sig.Variadic() && sig.Results().Len() != 0 {
+					c.bad(n.Pos(), "unsupported", "ordinary test helper must be private and return no values")
 				}
-				h := &testHelper{fn, t, map[*types.Var]int{}, rangeOnlyFormals(p, n, sig)}
+				h := &testHelper{fn: fn, handle: t, callbacks: map[*types.Var]int{}, rangeOnly: rangeOnlyFormals(p, n, sig)}
+				if sig.Variadic() {
+					h.packet = c.planTestPacket(p, n, sig, t)
+					c.usesTestPackets, c.usesSlice = true, true
+				}
 				for i := 0; i < sig.Params().Len(); i++ {
 					v := sig.Params().At(i)
 					if cb, ok := v.Type().(*types.Signature); ok {
@@ -119,6 +124,9 @@ func (e Emitter) rootUsesHelper(f *ast.FuncDecl) bool {
 	return uses
 }
 func (e Emitter) emitTestHelperArgs(n *ast.CallExpr, sig *types.Signature, h *testHelper) []string {
+	if h.packet != nil {
+		return e.emitTestPacketArgs(n)
+	}
 	if len(e.testHandles) == 0 || n.Ellipsis.IsValid() || len(n.Args) != sig.Params().Len() {
 		e.reject(n, "test helpers require direct active test arguments")
 	}
