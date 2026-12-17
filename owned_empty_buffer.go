@@ -161,7 +161,7 @@ func (e Emitter) ownedBufferSeedDecl(seed ownedBufferSeed) string {
 	return "let " + e.object(seed.local, seed.local.Name()) + " = " + e.ownedEmptyBuffer(seed.capacity) + ";\n"
 }
 
-const ownedBufferRuntime = `
+const freshOwnedBufferRuntime = `
 pub fn new_owned_empty_buffer(capacity: i64) -> BytesBuffer {
     let n = usize::try_from(capacity).expect("Go byte-slice capacity is negative");
     BytesBuffer(Ptr::new(BufferState { data: Vec::with_capacity(n), ..BufferState::default() }))

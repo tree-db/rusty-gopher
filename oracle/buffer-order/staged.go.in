@@ -50,6 +50,7 @@ func textAndMark(s string, marker int) int { return len(s) + marker }
 
 func OuterLocalWrite(d int, trace []byte) int {
 	var src bytes.Buffer
+	src.Len() // Exercise the shared representation, not Diff write-only ownership.
 	value:=countInt(src.Write(markBytes(trace)))
 	first:=1/d
 	return chooseInt(first,value)

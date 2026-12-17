@@ -29,7 +29,7 @@ func (e Emitter) needsBufferOrder(call *ast.CallExpr) bool {
 		case "unicode.IsSpace":
 			return true
 		case "io.ReadFull", "io.ReadAll", "encoding/binary.ReadUvarint":
-			return e.c.addressedBufferOrder
+			return e.c.newBufferHandleOrder
 		}
 		return false
 	case "NewBuffer":
@@ -44,7 +44,7 @@ func (e Emitter) needsBufferOrder(call *ast.CallExpr) bool {
 		if f == nil || f.Pkg() == nil || e.c.pkgs[f.Pkg().Path()] != nil {
 			return false
 		}
-		if f.Pkg().Path() == "io" && e.c.addressedBufferOrder {
+		if f.Pkg().Path() == "io" && e.c.newBufferHandleOrder {
 			switch e.readerKind(s.Recv()) {
 			case streamReader:
 				return f.Name() == "Read"
@@ -64,10 +64,10 @@ func (e Emitter) needsBufferOrder(call *ast.CallExpr) bool {
 		switch f.Name() {
 		case "Read", "ReadByte", "Write", "String":
 			// A direct value receiver became possible with zero
-			// locals. If a graph also takes such a local's address,
-			// its existing pointer methods may see that handle via a
-			// rebinding, interface adapter, parameter, or return.
-			if e.c.addressedBufferOrder {
+			// locals. Addressed locals and fresh owned constructors
+			// can reach existing methods through rebinding, a closed
+			// interface adapter, a parameter, or a return.
+			if e.c.newBufferHandleOrder {
 				return true
 			}
 			id, _ := ast.Unparen(sel.X).(*ast.Ident)
@@ -79,22 +79,42 @@ func (e Emitter) needsBufferOrder(call *ast.CallExpr) bool {
 	return false
 }
 
-// Match just the new addressable zero-local declarations. Once their addresses
-// are used, do not guess which exact buffer/closed stream operands can receive
-// them across aliases or calls. Constructor-only graphs retain the old scope.
-func (c *Compiler) collectAddressedBufferOrder() {
+// Match only the new buffer handle origins. Once either is present, do not
+// guess which exact buffer/closed stream operands can receive it across aliases
+// or calls. Older constructors retain their scope when neither origin occurs.
+func (c *Compiler) collectNewBufferHandleOrder() {
 	if c.pkgs["bytes"] != nil {
+		return
+	}
+	if len(c.ownedBufferConsumes) != 0 {
+		c.newBufferHandleOrder = true
 		return
 	}
 	for _, p := range c.pkgs {
 		e := Emitter{c: c, p: p}
 		for _, file := range p.Files {
 			var locals map[*types.Var]bool
+			var ownedFormatDestinations map[*ast.UnaryExpr]bool
 			ast.Inspect(file, func(n ast.Node) bool {
-				if c.addressedBufferOrder {
+				if c.newBufferHandleOrder {
 					return false
 				}
 				switch n := n.(type) {
+				case *ast.CallExpr:
+					c.newBufferHandleOrder = e.checkedBufferConstructor(n) != nil &&
+						e.emptyBufferCapacity(n.Args[0]) != nil
+					// Exact Fprintf destinations use Diff's exclusive
+					// write lowering, not an escaping shared handle.
+					if len(n.Args) >= 2 {
+						if fn := c.standardImportedFunc(p, n); fn != nil && fn.Pkg().Path() == "fmt" && fn.Name() == "Fprintf" {
+							if arg, ok := ast.Unparen(n.Args[0]).(*ast.UnaryExpr); ok && arg.Op == token.AND {
+								if ownedFormatDestinations == nil {
+									ownedFormatDestinations = map[*ast.UnaryExpr]bool{}
+								}
+								ownedFormatDestinations[arg] = true
+							}
+						}
+					}
 				case *ast.DeclStmt:
 					d, ok := n.Decl.(*ast.GenDecl)
 					if !ok || d.Tok != token.VAR {
@@ -116,15 +136,15 @@ func (c *Compiler) collectAddressedBufferOrder() {
 						}
 					}
 				case *ast.UnaryExpr:
-					if n.Op == token.AND {
+					if n.Op == token.AND && !ownedFormatDestinations[n] {
 						id, _ := ast.Unparen(n.X).(*ast.Ident)
 						v, _ := p.Info.ObjectOf(id).(*types.Var)
-						c.addressedBufferOrder = locals[v]
+						c.newBufferHandleOrder = locals[v]
 					}
 				}
 				return true
 			})
-			if c.addressedBufferOrder {
+			if c.newBufferHandleOrder {
 				return
 			}
 		}

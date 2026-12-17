@@ -30,6 +30,7 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | Go safe bounded reads | [Implementation](generated/saferio/src/ported/internal/saferio/io.rs), [original tests in Rust](generated/saferio/src/ported/internal/saferio/io_test.rs) | [Three original tests, 14 subtests and 6,911 byte-exact comparisons](verify-saferio.sh), including partial reads, EOF identity and Go ABI sizing |
 | Go ASCII85 codec and streams | [Implementation](generated/ascii85/src/ported/encoding/ascii85/ascii85.rs), [original tests in Rust](generated/ascii85/src/ported/encoding/ascii85/ascii85_test.rs) | [Nine unchanged tests and 27,168 byte-level comparisons](verify-ascii85.sh), including streaming and corrupt-input offsets |
 | Go DAG parser and graph algorithms | [Algorithms](generated/dag/src/ported/internal/dag/alg.rs), [parser](generated/dag/src/ported/internal/dag/parse.rs) | [Four unchanged Go tests and 597 exact observations per Rust profile](DAG-REPLAY.md) |
+| Go anchored diff + txtar | [Diff](generated/diff/src/ported/diff/diff.rs), [txtar](generated/diff/src/ported/txtar/archive.rs), [original Diff test](generated/diff/src/ported/diff/diff_test.rs) | [12 original archives visited in native Rust](verify-stock-diff.sh) and [2,618 independent parity cases](verify-diff-parity.sh), without Go at replay |
 
 ## Translate a package
 
@@ -49,6 +50,12 @@ for explicit original unit-test files; the receipt lists selected and
 omitted files, hashes, and registered test roots. `--tests omit` is a
 deliberate production-only port, not a passing Rust test claim. Unsupported
 constructs fail with diagnostics rather than a partial output directory.
+
+For an explicitly selected package's tests, `--test-fixtures testdata`
+captures a flat directory of regular files. The crate replays the sealed
+payloads; this is not native filesystem translation. The
+[stock Diff + Txtar replay](verify-stock-diff.sh) exercises that mode and
+the independent production-only Diff build.
 
 Default `--postprocess fix` runs rustfmt and safe compiler suggestions in
 staging; `check`, `fmt`, and `none` can narrow cleanup. Formatting is not

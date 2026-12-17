@@ -125,6 +125,12 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	if sig.Pkg() == nil || sig.Pkg().Path() != pkg || method == "" {
 		e.reject(call, "unsupported method on exact standard buffer, builder or string reader")
 	}
+	// Exact Buffer.Write consumes only the contents of its source
+	// slice. Exact Buffer.Read mutates only len(destination) bytes
+	// and retains none of its backing. Neither observes capacity.
+	if kind == byteBuffer && (method == "write" || method == "read") {
+		e.c.noteByteContentsArgument(call.Args[0])
+	}
 	e.markStreamIO(kind)
 	return e.emitStreamMethodCall(call, receiver, sig.Type().(*types.Signature), method), true
 }
@@ -150,7 +156,7 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 			provided = append(provided, "bytes.Buffer (addressable zero locals, no value copies)")
 		}
 		if c.usesOwnedBufferSeed {
-			buffer += ownedBufferRuntime
+			buffer += freshOwnedBufferRuntime
 			provided = append(provided, "bytes.NewBuffer (fresh owned empty capacity)")
 		}
 		extra, methods := c.emitBufferMutation()

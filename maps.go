@@ -67,11 +67,13 @@ func (e Emitter) constantMapRow(x ast.Expr, want *types.Map) bool {
 func (e Emitter) checkMapOrder(root ast.Node) {
 	type flags struct {
 		lookup, call bool
-		snapshot     bool        // any backing snapshot during the operand
-		freeSnapshot bool        // not required before an ordinary call inside this operand
-		mathCall     bool        // operand contains an admitted exact binary64 math adapter
-		format       formatOrder // operand contains a newly admitted typed format adapter
-		newIOOrder   bool        // operand contains a newly admitted buffered or Unicode operation
+		bytePlanCall bool            // uses the newly admitted read-only byte pipeline
+		snapshot     bool            // any backing snapshot during the operand
+		freeSnapshot bool            // not required before an ordinary call inside this operand
+		adapter      diffOperandKind // a checked adapter in this operand's evaluated expression
+		mathCall     bool            // operand contains an admitted exact binary64 math adapter
+		format       formatOrder     // operand contains a newly admitted typed format adapter
+		newIOOrder   bool            // operand contains a newly admitted buffered or Unicode operation
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -153,6 +155,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.lookup = true
 				}
 			case *ast.CallExpr:
+				if f.adapter == "" {
+					f.adapter = e.diffOperandAdapter(p)
+				}
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
 				f.format = max(f.format, e.formatOrderCall(p))
 				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
@@ -173,8 +178,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 								f.lookup = true
 							}
 						}
-					} else if (b == nil || b.Name() != "make") && !e.pureReadCall(p) {
-						f.call = true
+					} else if b == nil || b.Name() != "make" {
+						effect := e.readOnlyCallEffect(p)
+						f.call = f.call || effect == unknownReadEffect
+						f.bytePlanCall = f.bytePlanCall || effect == provedBytePlan
 					}
 					if b == nil {
 						// A call must consume its own inputs before it
@@ -206,10 +213,19 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			if (old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot) {
 				e.reject(n, "separate a map, pointer or slice read from sibling calls into separate statements")
 			}
+			// Only record a new byte proof when it was needed to avoid
+			// the existing storage-read/sibling-call refusal.
+			if (old.lookup || old.freeSnapshot) && f.bytePlanCall || old.bytePlanCall && (f.lookup || f.snapshot) {
+				e.c.usesBytePipelineSiblings = true
+			}
 			old.lookup = old.lookup || f.lookup
 			old.call = old.call || f.call
+			old.bytePlanCall = old.bytePlanCall || f.bytePlanCall
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
 			old.newIOOrder = old.newIOOrder || f.newIOOrder
+			if old.adapter == "" {
+				old.adapter = f.adapter
+			}
 			old.mathCall = old.mathCall || f.mathCall
 			old.format = max(old.format, f.format)
 		}
@@ -221,6 +237,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, old.format.diagnostic())
 			case old.mathCall:
 				e.checkSiblingTrapOrder(group, "math adapter sibling expressions mix calls with potentially trapping operands")
+			case old.adapter != "":
+				e.checkSiblingTrapOrder(group, string(old.adapter)+" adapter in enclosing operands mixes calls with potentially trapping operands")
 			case old.newIOOrder:
 				e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
 			}
@@ -381,9 +399,22 @@ const goMapRangeProfile = `{
 }
 `
 
-// Only definitions whose entire body is one side-effect-free return.
-// Type-checked operand reads and len/cap do not write each other's backing.
-func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
+type readOnlyCallKey struct {
+	fn       *types.Func
+	indirect bool
+}
+
+type readOnlyEffect uint8
+
+const (
+	unknownReadEffect readOnlyEffect = iota
+	provedLegacyRead
+	provedBytePlan
+)
+
+// Read-only calls permit sibling storage reads when the callee cannot
+// change their backing. Continue visiting the arguments independently.
+func (e Emitter) readOnlyCallEffect(call *ast.CallExpr) readOnlyEffect {
 	var obj types.Object
 	indirect := false
 	switch fn := ast.Unparen(call.Fun).(type) {
@@ -397,39 +428,60 @@ func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	}
 	f, ok := obj.(*types.Func)
 	if !ok || f.Pkg() == nil {
-		return false
+		return unknownReadEffect
+	}
+	// Scalar switches are certified only through direct receivers. Do
+	// not allow a cached direct-call proof to qualify an indirect call.
+	key := readOnlyCallKey{f, indirect}
+	if result, done := e.c.readOnlyCallMemo[key]; done {
+		return result
 	}
 	p := e.c.pkgs[f.Pkg().Path()]
 	if p == nil {
-		return false
+		return unknownReadEffect
 	}
+	result := e.readOnlyDefinition(p, f, indirect)
+	if e.c.readOnlyCallMemo == nil {
+		e.c.readOnlyCallMemo = map[readOnlyCallKey]readOnlyEffect{}
+	}
+	e.c.readOnlyCallMemo[key] = result
+	return result
+}
+
+func (e Emitter) readOnlyDefinition(p *Package, f *types.Func, indirect bool) readOnlyEffect {
 	for _, file := range p.Files {
 		for _, raw := range file.Decls {
 			decl, ok := raw.(*ast.FuncDecl)
-			if !ok || p.Info.Defs[decl.Name] != f || decl.Body == nil {
+			if !ok || p.Info.Defs[decl.Name] != f || decl.Body == nil || len(decl.Body.List) == 0 {
 				continue
 			}
-			if len(decl.Body.List) != 1 {
-				return !indirect && readOnlyScalarSwitch(p, decl, f)
-			}
-			ret, ok := decl.Body.List[0].(*ast.ReturnStmt)
-			if !ok {
-				return false
-			}
-			pure := true
-			ast.Inspect(ret, func(n ast.Node) bool {
-				if x, ok := n.(*ast.CallExpr); ok && !p.Info.Types[x.Fun].IsType() {
-					id, _ := ast.Unparen(x.Fun).(*ast.Ident)
-					b, _ := p.Info.Uses[id].(*types.Builtin)
-					if b == nil || b.Name() != "len" && b.Name() != "cap" {
-						pure = false
-						return false
+			if len(decl.Body.List) == 1 {
+				if ret, ok := decl.Body.List[0].(*ast.ReturnStmt); ok {
+					pure := true
+					ast.Inspect(ret, func(n ast.Node) bool {
+						if x, ok := n.(*ast.CallExpr); ok && !p.Info.Types[x.Fun].IsType() {
+							id, _ := ast.Unparen(x.Fun).(*ast.Ident)
+							b, _ := p.Info.Uses[id].(*types.Builtin)
+							if b == nil || b.Name() != "len" && b.Name() != "cap" {
+								pure = false
+								return false
+							}
+						}
+						return pure
+					})
+					if pure {
+						return provedLegacyRead
 					}
 				}
-				return pure
-			})
-			return pure
+			}
+			if !indirect && readOnlyScalarSwitch(p, decl, f) {
+				return provedLegacyRead
+			}
+			if e.readOnlyBytePipeline(p, decl, f) {
+				return provedBytePlan
+			}
+			return unknownReadEffect
 		}
 	}
-	return false
+	return unknownReadEffect
 }
