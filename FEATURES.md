@@ -211,3 +211,18 @@ The flat-record global subset admits a private immutable literal record and an e
   mappings, consumes invalid UTF-8 one byte at a time, and retains the
   immutable input storage when no replacement or lowercasing is required.
   This does not add general Unicode transformations.
+
+### Explicit stock Go standard-library package graphs
+
+- Select an actual Go 1.26.3 GOROOT package with `--stock-stdlib` and
+  list any reachable dependencies to translate with repeated
+  `--stdlib-dependency`. The compiler keeps standard import paths and
+  records selected packages and file hashes. An omitted dependency that
+  needs its Rust source, a disconnected entry, or external stock tests
+  fail closed. The compiler does not silently include dependency tests.
+- Both original `go/version` files and its real `internal/gover` dependency
+  translate unchanged. [The replay](GO-VERSION-REPLAY.md) checks all three
+  original tests, 52 table rows, and 11,448 independent parity records in
+  each Rust build profile. Direct `strings.Cut` and `strings.HasPrefix` are
+  bytewise, including invalid UTF-8; `Cut` shares the matched input's
+  immutable string spans.

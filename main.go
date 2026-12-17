@@ -33,7 +33,7 @@ type GoPackage struct {
 		Main bool
 		Dir  string
 	}
-	DepOnly                                                              bool
+	DepOnly, Standard, Goroot                                            bool
 	GoFiles, TestGoFiles, XTestGoFiles, IgnoredGoFiles, CgoFiles, SFiles []string
 }
 type Package struct {
@@ -68,6 +68,8 @@ type Compiler struct {
 	usesReadAll          bool
 	usesStringRepeat     bool
 	usesUnicodeLower     bool
+	usesStringCut        bool
+	usesStringPrefix     bool
 	usesByteBuffer       bool
 	usesStringBuilder    bool
 	usesStringReader     bool
@@ -138,6 +140,12 @@ func run() (exit int) {
 	var testFiles []string
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
+	stockStdlib := f.Bool("stock-stdlib", false, "translate an explicit package graph from the current Go toolchain")
+	var stockDependencies []string
+	f.Func("stdlib-dependency", "one original standard import path, repeat with --stock-stdlib", func(s string) error {
+		stockDependencies = append(stockDependencies, s)
+		return nil
+	})
 	out := f.String("out", "", "new output directory")
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
@@ -168,7 +176,10 @@ func run() (exit int) {
 	default:
 		fail("tests-mode", "expected include, omit, or unit")
 	}
-	c := load(*src, *appendProfile, *selector, *tests)
+	if !*stockStdlib && len(stockDependencies) != 0 {
+		fail("stdlib-graph", "--stdlib-dependency requires --stock-stdlib")
+	}
+	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies)
 	if *tests == "unit" {
 		c.selectUnitFiles(*selector, testFiles)
 	}
@@ -193,7 +204,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, tests string) *Compiler {
+func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -218,6 +229,10 @@ func load(src, appendProfile, selector, tests string) *Compiler {
 			fail("package-selector", "selected directory must exist inside the source module")
 		}
 		pattern = selector
+	}
+	var standard *stockSelection
+	if stockStdlib {
+		standard = newStockSelection(root, selector, stockDependencies)
 	}
 	c := &Compiler{root: root, workspaceOff: selector != "", fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
 	// One explicit supported semantics: Go machine ints are 64-bit.
@@ -264,6 +279,10 @@ func load(src, appendProfile, selector, tests string) *Compiler {
 		if e != nil {
 			fail("go-list", e.Error())
 		}
+		inside := p.Dir != "" && in(root, p.Dir)
+		if standard != nil && p.ForTest == "" {
+			inside = standard.includes(p)
+		}
 		if selector != "" {
 			if p.ForTest != "" {
 				variants[p.ForTest] = append(variants[p.ForTest], p)
@@ -272,14 +291,15 @@ func load(src, appendProfile, selector, tests string) *Compiler {
 			if strings.HasSuffix(p.ImportPath, ".test") && len(p.Match) == 0 && !p.DepOnly {
 				continue
 			}
-			if p.Module != nil && p.Module.Main && p.Module.Dir == root && p.Dir == selectedDir && !p.DepOnly {
+			primaryModule := p.Module != nil && p.Module.Main && p.Module.Dir == root
+			if (primaryModule || standard != nil && inside) && p.Dir == selectedDir && !p.DepOnly {
 				for _, m := range p.Match {
 					if m == pattern {
 						matches++
 					}
 				}
 			}
-			if p.Dir != "" && in(root, p.Dir) && (p.Module == nil || !p.Module.Main || p.Module.Dir != root) {
+			if standard == nil && inside && !primaryModule {
 				fail("package-selector", "not in source module: "+p.ImportPath)
 			}
 		}
@@ -287,7 +307,10 @@ func load(src, appendProfile, selector, tests string) *Compiler {
 		if p.Export != "" {
 			exports[p.ImportPath] = p.Export
 		}
-		if p.Dir != "" && in(root, p.Dir) {
+		if inside {
+			if standard != nil && p.Dir == selectedDir && len(p.XTestGoFiles) != 0 && includeTests {
+				fail("stdlib-graph", "stock external tests are not yet lowered")
+			}
 			// In selected-package mode Go loads only the selected package's
 			// tests. A dependency's own test imports aren't in that graph.
 			if selector != "" && (p.Dir != selectedDir || !includeTests) {
@@ -332,6 +355,9 @@ func load(src, appendProfile, selector, tests string) *Compiler {
 		if _, e := c.Import(k); e != nil {
 			fail("go-types", e.Error())
 		}
+	}
+	if standard != nil {
+		standard.finish(c, primary)
 	}
 	if external != nil {
 		c.checkExternalTests(external)
@@ -1425,6 +1451,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "strings.ToLower":
 						adapter = "strings_to_lower"
 						e.c.usesUnicodeLower = true
+					case "strings.Cut":
+						adapter = "strings_cut"
+						e.c.usesStringCut = true
+					case "strings.HasPrefix":
+						adapter = "strings_has_prefix"
+						e.c.usesStringPrefix = true
 					case "strings.Contains":
 						adapter = "strings_contains"
 						e.c.usesContains = true
@@ -1468,6 +1500,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					if adapter != "" {
 						e.c.usesStd = true
 						e.c.usesSlice = true
+						if adapter == "strings_cut" || adapter == "strings_has_prefix" {
+							e.checkSiblingTrapOrder(n.Args, "string adapter arguments mix calls with potentially trapping operands")
+						}
 						sig := info.TypeOf(n.Fun).(*types.Signature)
 						if len(n.Args) != sig.Params().Len() {
 							e.reject(n, "unsupported standard library call form")
@@ -2765,7 +2800,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.usesUnicodeLower {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix {
 		var features []string
 		if c.usesStable {
 			c.sortStableProfile()
@@ -2798,6 +2833,14 @@ func (c *Compiler) emit() {
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(stringLowerRuntime)...)
 			c.emitUnicodeLower()
 		}
+		if c.usesStringCut {
+			features = append(features, quote("strings.Cut"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(byteWindowIndexRuntime+stringCutRuntime)...)
+		}
+		if c.usesStringPrefix {
+			features = append(features, quote("strings.HasPrefix"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(stringHasPrefixRuntime)...)
+		}
 		stamp := c.files["go2rust-stdlib-adapters.json"]
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
 	}
@@ -2814,7 +2857,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_typed_panic.rs"] = []byte(runtime)
 	}
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans != 0 || c.usesUnicodeLower {
+	if c.stringScans != 0 || c.usesUnicodeLower || c.usesStringCut {
 		c.useSharedStringStorage()
 	}
 	c.emitExactSlices(&top)

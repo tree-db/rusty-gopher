@@ -19,6 +19,7 @@ type recursiveLocal struct {
 	body              *ast.FuncLit
 	symbol            string
 	captures          []*types.Var
+	sharedCaptures    map[*types.Var]bool
 	rangeWalk         *recursiveRangeWalk
 }
 
@@ -139,9 +140,75 @@ func (e Emitter) planRecursiveLocal(f *ast.FuncDecl) *recursiveLocal {
 			}
 			return true
 		})
+		plan.sharedCaptures = e.sharedRecursiveScalars(f, plan)
 		plan.rangeWalk = e.planRecursiveRangeWalk(plan)
 	}
 	return plan
+}
+
+// A scalar binding passed by value cannot be changed by a callee unless
+// its storage was exposed. Keep exclusive borrows for aggregates, unknown
+// aliases, escaped addresses and every form of write by the recursive body.
+func (e Emitter) sharedRecursiveScalars(f *ast.FuncDecl, p *recursiveLocal) map[*types.Var]bool {
+	shared := map[*types.Var]bool{}
+	for _, v := range p.captures {
+		if b, ok := v.Type().Underlying().(*types.Basic); ok &&
+			b.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsString) != 0 {
+			shared[v] = true
+		}
+	}
+	if len(shared) == 0 {
+		return shared
+	}
+	deny := func(place ast.Expr) {
+		if id, ok := ast.Unparen(place).(*ast.Ident); ok {
+			v, _ := e.p.Info.Uses[id].(*types.Var)
+			delete(shared, v)
+		}
+	}
+	// Exposure outside the closure could let another call mutate a
+	// captured binding. A call with an unaddressed scalar argument is safe.
+	ast.Inspect(f.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.UnaryExpr:
+			if x.Op == token.AND {
+				deny(x.X)
+			}
+		case *ast.SelectorExpr:
+			if sel := e.p.Info.Selections[x]; sel != nil && sel.Kind() == types.MethodVal {
+				if recv := sel.Obj().Type().(*types.Signature).Recv(); recv != nil {
+					if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
+						deny(x.X)
+					}
+				}
+			}
+		}
+		return true
+	})
+	ast.Inspect(p.body.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			for _, dst := range x.Lhs {
+				deny(dst)
+			}
+		case *ast.IncDecStmt:
+			deny(x.X)
+		case *ast.RangeStmt:
+			if x.Tok == token.ASSIGN {
+				deny(x.Key)
+				deny(x.Value)
+			}
+		}
+		return true
+	})
+	return shared
+}
+
+func (p *recursiveLocal) captureBorrow(v *types.Var) string {
+	if p.sharedCaptures[v] {
+		return "&"
+	}
+	return "&mut "
 }
 
 func (e Emitter) recursiveLocalFn(plan *recursiveLocal) string {
@@ -161,7 +228,7 @@ func (e Emitter) recursiveLocalFn(plan *recursiveLocal) string {
 	for i, v := range plan.captures {
 		local := fmt.Sprintf("_g_recursive_ref_%d", i)
 		child.recursiveBorrow[v] = local
-		params = append(params, local+": &mut "+e.valueType(v.Type(), plan.body))
+		params = append(params, local+": "+plan.captureBorrow(v)+e.valueType(v.Type(), plan.body))
 	}
 	body := ""
 	if plan.rangeWalk != nil {
@@ -194,9 +261,9 @@ func (e Emitter) recursiveLocalCall(call *ast.CallExpr, plan *recursiveLocal) st
 	args := e.recursiveArgs(&b, call, plan)
 	for _, v := range plan.captures {
 		if local := e.recursiveBorrow[v]; local != "" {
-			args = append(args, "&mut *"+local)
+			args = append(args, plan.captureBorrow(v)+"*"+local)
 		} else {
-			args = append(args, "&mut "+e.object(v, v.Name()))
+			args = append(args, plan.captureBorrow(v)+e.object(v, v.Name()))
 		}
 	}
 	return b.String() + plan.symbol + "(" + strings.Join(args, ", ") + ") }"

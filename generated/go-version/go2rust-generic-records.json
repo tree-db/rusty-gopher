@@ -1,0 +1,33 @@
+[
+  {
+    "package": "go/version",
+    "type": "testCase1",
+    "go_type_args": [
+      "string",
+      "bool"
+    ],
+    "rust_symbol": "_g_rec_57539977279e176594ccb22605ca496773e9bab45de56d404de4c2d83b5ef519",
+    "test_only": true
+  },
+  {
+    "package": "go/version",
+    "type": "testCase1",
+    "go_type_args": [
+      "string",
+      "string"
+    ],
+    "rust_symbol": "_g_rec_c2746169947fd8d9bfccfb8fe03d47c1740582f4344846d55400c2e1146f5a5b",
+    "test_only": true
+  },
+  {
+    "package": "go/version",
+    "type": "testCase2",
+    "go_type_args": [
+      "string",
+      "string",
+      "int"
+    ],
+    "rust_symbol": "_g_rec_a3f8b15376c19e55d481654e3af765d42738f1fc52b79a990645ae797ea3a567",
+    "test_only": true
+  }
+]
