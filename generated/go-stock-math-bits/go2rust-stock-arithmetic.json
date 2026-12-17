@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-stock-arithmetic/v1",
+  "profile": "go1.26.3-linux-amd64-v1",
+  "go_source_sha256": {
+    "math/bits/bits.go": "694e0114bda396589e8c993a3d7880a0b461da23ee64c272929a3a5b69c2acf2",
+    "math/bits/bits_errors.go": "1341283973609b16798176456337e3a0cbff9bfb32f79673a45197223471d7c6",
+    "math/bits/bits_tables.go": "c4cb4a05dab6d395d9d51720893a42f0a9d1cdf8a0c2383d87268e49acb73f7f",
+    "runtime/error.go": "138957e6d2a126af0d6b2d032466fbe2bc3c95bb57b058a00987e814b2385e1f",
+    "runtime/panic.go": "4951c11983710ee957881d230290aa8cb130a873d83c55c86a0e4c7ecd35d190"
+  },
+  "verified_runtime_aliases": {
+    "math/bits.divideError": "runtime.divideError",
+    "math/bits.overflowError": "runtime.overflowError"
+  }
+}
