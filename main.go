@@ -36,13 +36,16 @@ type GoPackage struct {
 	}
 	DepOnly, Standard, Goroot                                            bool
 	GoFiles, TestGoFiles, XTestGoFiles, IgnoredGoFiles, CgoFiles, SFiles []string
+	CFiles, CXXFiles, MFiles, HFiles, FFiles, SwigFiles, SwigCXXFiles    []string
+	IgnoredOtherFiles, SysoFiles, EmbedFiles, EmbedPatterns              []string
 }
 type Package struct {
 	GoPackage
-	Type  *types.Package
-	Info  *types.Info
-	Files []*ast.File
-	State int
+	Type       *types.Package
+	Info       *types.Info
+	Files      []*ast.File
+	State      int
+	rebuiltFmt *rebuiltFmtEdge
 }
 type Compiler struct {
 	usesRuneScalarText, usesRuneSliceText bool
@@ -524,6 +527,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	}
 	if external != nil {
 		c.checkExternalTests(external, externalBenchmarks, tests == unitExamplesMode)
+		c.checkRebuiltFmtCalls(external)
 	}
 	if external != nil || tests == unitExamplesMode {
 		c.markTestOnly(primary)
@@ -562,7 +566,7 @@ func (c *Compiler) Import(path string) (*types.Package, error) {
 	}
 	p.State = 1
 	p.Info = &types.Info{Instances: map[*ast.Ident]types.Instance{}, Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Implicits: map[ast.Node]types.Object{}}
-	cfg := types.Config{Importer: c, Sizes: types.SizesFor("gc", "amd64")}
+	cfg := types.Config{Importer: c.sourceImporter(p), Sizes: types.SizesFor("gc", "amd64")}
 	t, e := cfg.Check(path, c.fs, p.Files, p.Info)
 	if e != nil {
 		return nil, e

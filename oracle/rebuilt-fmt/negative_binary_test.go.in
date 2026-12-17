@@ -1,0 +1,8 @@
+package bits_test
+
+import "fmt"
+
+func Example() {
+	fmt.Printf("%08b\n", -1)
+	// Output: -0000001
+}

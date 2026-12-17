@@ -794,8 +794,10 @@ a length-only control. Same-package benchmark replay is unchanged.
 - **Stock `math/bits` production** (Go 1.26.3/Linux amd64 v1, all 49 original
   functions): structured native Rust payloads for the pinned zero/overflow
   runtime errors. [Production and caller replay](STOCK-MATH-BITS-REPLAY.md).
-  General linker aliases, Go recovery patterns, and the package's original
-  mixed external tests are not admitted by this feature.
+  General linker aliases and Go recovery patterns are not admitted.
+  In a separate selection one unchanged original example file now passes
+  [28 of 62 original roots](STOCK-MATH-BITS-REPLAY.md) in both native modes.
+  This admits one exact rebuilt fmt edge, not the whole mixed suite.
 
 - **Stock slash `path` production:** both original Go 1.26.3 files under the
   pinned heap profile, using typed raw-byte searches and UTF-8 rune decoding.

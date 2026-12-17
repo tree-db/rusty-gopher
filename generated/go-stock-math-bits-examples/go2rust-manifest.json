@@ -1,0 +1,48 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "math/bits/bits.go",
+      "rust": "src/ported/math/bits/bits.rs",
+      "package": "math/bits",
+      "role": "production",
+      "sha256": "694e0114bda396589e8c993a3d7880a0b461da23ee64c272929a3a5b69c2acf2"
+    },
+    {
+      "go": "math/bits/bits_errors.go",
+      "rust": "src/ported/math/bits/bits_errors.rs",
+      "package": "math/bits",
+      "role": "production",
+      "sha256": "1341283973609b16798176456337e3a0cbff9bfb32f79673a45197223471d7c6"
+    },
+    {
+      "go": "math/bits/bits_tables.go",
+      "rust": "src/ported/math/bits/bits_tables.rs",
+      "package": "math/bits",
+      "role": "production",
+      "sha256": "c4cb4a05dab6d395d9d51720893a42f0a9d1cdf8a0c2383d87268e49acb73f7f"
+    },
+    {
+      "go": "math/bits/example_test.go",
+      "rust": "src/ported/math/bits/example_test.rs",
+      "package": "math/bits_test [math/bits.test]",
+      "role": "test",
+      "sha256": "6f024308f9fc3de0cb64e92f2e409700a36efd55afb2640153b848b052705111"
+    },
+    {
+      "go": "math/bits/export_test.go",
+      "rust": "src/ported/math/bits/export_test.rs",
+      "package": "math/bits",
+      "role": "test",
+      "sha256": "40e377c07dd9c975b201cc99c6873abe75fb3b286127db8a84725d911b19c2f7"
+    }
+  ],
+  "not_selected": [
+    "math/bits/bits_errors_bootstrap.go",
+    "math/bits/make_examples.go",
+    "math/bits/make_tables.go"
+  ],
+  "test_only_packages": [
+    "math/bits_test [math/bits.test]"
+  ]
+}

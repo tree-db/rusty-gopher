@@ -54,7 +54,9 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		if diagnostics && d.verb == 'b' {
 			t, builtin := types.Unalias(typ).(*types.Basic)
 			if !builtin || t.Info()&types.IsUnsigned == 0 {
-				e.reject(x, "test %b requires an exact builtin unsigned integer")
+				if !e.example || e.p.rebuiltFmt == nil || !rebuiltFmtBinaryArgument(e.p.Info, x) {
+					e.reject(x, "test %b requires an exact builtin unsigned integer")
+				}
 			}
 			form := "{:b}"
 			if d.binaryWidth > 0 {

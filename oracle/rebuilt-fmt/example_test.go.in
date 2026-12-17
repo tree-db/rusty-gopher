@@ -1,0 +1,14 @@
+package bits_test
+
+import (
+	"fmt"
+	"math/bits"
+)
+
+func Example() {
+	fmt.Println(bits.Len64(3))
+	fmt.Println(bits.DeBruijn64 != 0)
+	// Output:
+	// 2
+	// true
+}

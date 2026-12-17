@@ -60,7 +60,7 @@ if "$compiler" translate --source "$gr/src" --package ./math/bits --stock-stdlib
 else test "$?" = 2
 fi
 test ! -e "$w/full-original"
-grep -Fq 'unsupported rebuilt Go test dependency: fmt [math/bits.test]' "$w/full-original.log"
+grep -Fq 'unsupported rebuilt Go test dependency: runtime [math/bits.test]' "$w/full-original.log"
 if "$compiler" translate --source "$gr/src" --package ./math/bits --stock-stdlib --tests unit --test-file export_test.go \
    --postprocess none --out "$w/unit-original" >"$w/unit-original.log" 2>&1; then
  echo 'Stock mixed unit selection changed; replace this check with the appropriate explicit native test replay' >&2
