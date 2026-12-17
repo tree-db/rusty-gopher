@@ -129,6 +129,7 @@ type Compiler struct {
 	usesBytesRepeat      bool
 	byteEdits            byteEdits
 	byteSliceHeaders     bool
+	usesValueRecordPaths bool
 	storedStringBytes    map[*ast.CallExpr]bool
 	usesPlainTestControl bool
 	usesEndian           bool
@@ -725,7 +726,11 @@ func (e Emitter) bound(x ast.Expr) string {
 }
 func (e Emitter) arrayType(t types.Type, n ast.Node) *types.Array {
 	if a, ok := t.(*types.Array); ok {
-		e.basic(a.Elem(), n)
+		if e.plainNamedValueRecord(a.Elem()) {
+			e.c.usesValueRecordPaths = true
+		} else {
+			e.basic(a.Elem(), n)
+		}
 		return a
 	}
 	return nil
@@ -810,7 +815,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return e.errorType()
 	}
 	if a := e.arrayType(t, n); a != nil {
-		return fmt.Sprintf("[%s; %d]", e.basic(a.Elem(), n), a.Len())
+		return fmt.Sprintf("[%s; %d]", e.valueType(a.Elem(), n), a.Len())
 	}
 	if r, ok := t.(*types.Struct); ok {
 		return e.anonRecord(r, n)
@@ -1132,7 +1137,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return e.mapLit(n, m)
 		}
 		if q := e.arrayType(t, n); q != nil {
-			e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
+			if e.plainNamedValueRecord(q.Elem()) {
+				// The outer literal has array type, but its evaluated
+				// siblings are records, not arrays. The enclosing operand
+				// walk therefore need not find the newly admitted array.
+				e.checkSiblingTrapOrder(n.Elts, "record array literal mixes calls with potentially trapping operands")
+			} else {
+				e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
+			}
 			var body strings.Builder
 			fmt.Fprintf(&body, "{let mut _ga: %s = %s; ", e.valueType(t, n), e.zero(t, n))
 			index := int64(0)
@@ -1682,7 +1694,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
-					case "math.Abs", "math.Inf", "math.Min", "math.Max":
+					case "math.Abs", "math.Inf", "math.Min", "math.Max", "math.Hypot", "math.Sqrt":
 						fn, ok := info.Uses[sel.Sel].(*types.Func)
 						if !ok || fn.Pkg() != pkg.Imported() {
 							e.reject(n, "wrong typed origin for math adapter")

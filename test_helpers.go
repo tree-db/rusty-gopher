@@ -192,8 +192,11 @@ func (e Emitter) equalTestValues(n *ast.CallExpr) string {
 		a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
 		return "{ let _g_equal_a = " + a + "; let _g_equal_b = " + b + "; _g_equal_a.is_nil() == _g_equal_b.is_nil() && _g_equal_a.to_vec() == _g_equal_b.to_vec() }"
 	}
-	if !types.Identical(t, u) || !e.c.checkPlainRecord(t, false) {
-		e.reject(n, "test DeepEqual requires identical scalar or flat value record operands")
+	if a, ok := types.Unalias(t).(*types.Array); ok && types.Identical(t, u) && e.plainNamedValueRecord(a.Elem()) {
+		e.checkSiblingTrapOrder(n.Args, "record array DeepEqual arguments mix calls with potentially trapping operands")
+		e.c.usesValueRecordPaths = true
+	} else if !types.Identical(t, u) || !e.c.checkPlainRecord(t, false) {
+		e.reject(n, "test DeepEqual requires identical scalar, flat value record, or plain record array operands")
 	}
 	a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
 	return "{let _g_equal_a = " + a + "; let _g_equal_b = " + b + "; _g_equal_a == _g_equal_b }"

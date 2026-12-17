@@ -54,6 +54,9 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 		} else if named, ok := ft.(*types.Named); e.test && ok && e.c.checkPlainRecord(named, false) {
 			// Named flat test records keep their exact Go identity.
 			rt = e.valueType(named, n)
+		} else if e.test && e.plainNamedValueRecord(ft) {
+			e.c.usesValueRecordPaths = true
+			rt = e.valueType(ft, n)
 		} else {
 			rt = e.basic(ft, n)
 		}

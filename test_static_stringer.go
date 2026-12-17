@@ -10,8 +10,12 @@ import (
 // The record arrives by value. This narrow Stringer proof avoids the need
 // to model fmt's arbitrary interface dispatch or recovery from user panics.
 func (e Emitter) staticTestStringer(typ types.Type) *types.Func {
-	n, ok := typ.(*types.Named)
-	if !ok || !e.c.checkPlainRecord(n, false) {
+	return e.staticValueStringer(typ, make(map[*types.Func]bool))
+}
+
+func (e Emitter) staticValueStringer(typ types.Type, active map[*types.Func]bool) *types.Func {
+	n, ok := types.Unalias(typ).(*types.Named)
+	if !ok || (!e.c.checkPlainRecord(n, false) && !e.plainNamedValueRecord(n)) {
 		return nil
 	}
 	set := types.NewMethodSet(n)
@@ -28,6 +32,11 @@ func (e Emitter) staticTestStringer(typ types.Type) *types.Func {
 		sig.Results().Len() != 1 || !types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
 		return nil
 	}
+	if active[fn] || len(active) == 32 {
+		return nil
+	}
+	active[fn] = true
+	defer delete(active, fn)
 	d := e.localBody(fn)
 	if d == nil || len(d.Body.List) != 1 {
 		return nil
@@ -61,25 +70,99 @@ func (e Emitter) staticTestStringer(typ types.Type) *types.Func {
 	if f == nil || f.Kind() != constant.String {
 		return nil
 	}
-	for _, a := range call.Args[1:] {
-		if _, ok := types.Unalias(e.p.Info.TypeOf(a)).(*types.Basic); !ok {
-			return nil
-		}
-		if e.p.Info.Types[a].Value != nil {
+	format, arg := constant.StringVal(f), 1
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
 			continue
 		}
-		f, ok := ast.Unparen(a).(*ast.SelectorExpr)
-		if !ok {
+		d, issue := readFormatDirective(format, i+1, false)
+		if issue != "" {
 			return nil
 		}
-		r, ok := ast.Unparen(f.X).(*ast.Ident)
-		s := e.p.Info.Selections[f]
-		if !ok || e.p.Info.ObjectOf(r) != sig.Recv() || s == nil || s.Kind() != types.FieldVal ||
-			s.Indirect() || len(s.Index()) != 1 {
+		i = d.end
+		if d.verb == '%' {
+			continue
+		}
+		if arg == len(call.Args) {
+			return nil
+		}
+		a := call.Args[arg]
+		arg++
+		t := e.p.Info.TypeOf(a)
+		if _, ok := types.Unalias(t).(*types.Basic); ok {
+			if e.p.Info.Types[a].Value == nil && !e.staticReceiverProjection(a, sig.Recv()) {
+				return nil
+			}
+		} else if d.verb != 's' || !e.staticRecordProjection(a, sig.Recv()) ||
+			e.staticValueStringer(t, active) == nil {
 			return nil
 		}
 	}
+	if arg != len(call.Args) {
+		return nil
+	}
 	return fn
+}
+
+// Match only nested direct, non-promoted value fields of the receiver.
+// This is a value projection, not an arbitrary method computation.
+func (e Emitter) staticReceiverProjection(x ast.Expr, recv *types.Var) bool {
+	switch v := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		return e.p.Info.ObjectOf(v) == recv
+	case *ast.SelectorExpr:
+		s := e.p.Info.Selections[v]
+		return s != nil && s.Kind() == types.FieldVal && !s.Indirect() && len(s.Index()) == 1 &&
+			e.staticReceiverProjection(v.X, recv)
+	}
+	return false
+}
+
+// A direct accessor may copy a record of constant and receiver-projected
+// fields. Neither method body nor selection may perform arbitrary work.
+func (e Emitter) staticRecordProjection(x ast.Expr, recv *types.Var) bool {
+	if e.staticReceiverProjection(x, recv) {
+		return true
+	}
+	c, ok := ast.Unparen(x).(*ast.CallExpr)
+	if !ok || len(c.Args) != 0 || c.Ellipsis.IsValid() {
+		return false
+	}
+	m, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
+	if !ok || !e.staticReceiverProjection(m.X, recv) {
+		return false
+	}
+	s := e.p.Info.Selections[m]
+	if s == nil || s.Kind() != types.MethodVal || s.Indirect() || len(s.Index()) != 1 {
+		return false
+	}
+	fn := s.Obj().(*types.Func)
+	fsig := fn.Type().(*types.Signature)
+	if !types.Identical(e.p.Info.TypeOf(m.X), fsig.Recv().Type()) ||
+		fsig.Results().Len() != 1 || !e.plainNamedValueRecord(fsig.Results().At(0).Type()) {
+		return false
+	}
+	f := e.localBody(fn)
+	if f == nil || len(f.Body.List) != 1 {
+		return false
+	}
+	r, ok := f.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(r.Results) != 1 {
+		return false
+	}
+	l, ok := ast.Unparen(r.Results[0]).(*ast.CompositeLit)
+	if !ok || !types.Identical(e.p.Info.TypeOf(l), fsig.Results().At(0).Type()) {
+		return false
+	}
+	for _, a := range l.Elts {
+		if pair, ok := a.(*ast.KeyValueExpr); ok {
+			a = pair.Value
+		}
+		if e.p.Info.Types[a].Value == nil && !e.staticReceiverProjection(a, fsig.Recv()) {
+			return false
+		}
+	}
+	return true
 }
 
 func (e Emitter) emitStaticTestStringer(x ast.Expr, n types.Type, fn *types.Func, value string) string {

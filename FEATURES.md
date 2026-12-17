@@ -54,11 +54,11 @@ See FEATURE-HISTORY.md for earlier versions.
 - Local package-level named slices can have direct value methods; slices of named records may contain plain scalar/string fields. Loading a record copies its value; assigning a slice copies its view and shares the backing store. Record append uses the pinned Go amd64 heap profile and Go record size, not Rust size.
 - Indexed parallel assignment is limited to a single plain local slice base, without mixed targets or captured header rebinding. Indices and values are evaluated before staged stores; each store performs its bounds check in left-to-right order. The sibling read/call guard still rejects ambiguous alias ordering. Both single and parallel slice stores reject a potentially trapping target expression mixed with a call (for example, `q[1/z]=mark()`). Parallel stores also reject calls mixed with potentially trapping RHS operands; the pinned Go compiler can run those calls before the trap.
 - `sort.Stable` accepts only a concrete named slice with direct value methods matching `Len`, `Less`, and `Swap`. The adapter pins Go 1.26.3's insertion sort and symmetric merge, including callback order, not merely the final permutation. General interface values, promoted methods, and pointer adapters are not supported.
-- `append([]byte, string...)` preserves raw string bytes. `fmt.Sprintf` accepts the same constant-format subset as the error printer; arbitrary directives, production Stringer dispatch, and exact panic rendering stay outside the claim.
+- `append([]byte, string...)` preserves raw string bytes. `fmt.Sprintf` accepts the same constant-format subset as the error printer; arbitrary directives, general runtime Stringer dispatch, and exact panic rendering stay outside the claim.
 
 ### Binary64 and external Go tests
 
-- Binary64 supports literals, basic arithmetic, comparisons, local scalar compound assignments, and the pinned `math.Floor`, `math.Abs`, `math.Inf`, `math.Min`, and `math.Max` adapters. The profile is Go 1.26.3 Linux/amd64 v1 and normal Rust builds for x86_64 Linux. If only tests or their exclusive dependencies use binary64, the target restriction applies only under Rust’s `cfg(test)` and the profile receipt records `test_only`. Constants use Go-rounded bit patterns; runtime signed zeros are retained. The replay compares NaNs by classification, not payload. Float32, dynamic float/integer casts, float map keys and float formatting beyond the fixed decimal subset are not lowered. Test-only numeric `%v` prints diagnostic values without promising byte-identical Go wording.
+- Binary64 supports literals, basic arithmetic, comparisons, local scalar compound assignments, and the pinned `math.Floor`, `math.Abs`, `math.Inf`, `math.Min`, `math.Max`, `math.Hypot` and `math.Sqrt` adapters. The profile is Go 1.26.3 Linux/amd64 v1 and normal Rust builds for x86_64 Linux. If only tests or their exclusive dependencies use binary64, the target restriction applies only under Rust’s `cfg(test)` and the profile receipt records `test_only`. Constants use Go-rounded bit patterns; runtime signed zeros are retained. The replay compares NaNs by classification, not payload. Float32, dynamic float/integer casts, float map keys and float formatting beyond the fixed decimal subset are not lowered. Test-only numeric `%v` prints diagnostic values without promising byte-identical Go wording.
 - Unnamed records of plain scalar/string fields work as values and slice elements. Helpers are generated once per Go structural identity. Conversions and implicit assignments between distinct named and unnamed records reject rather than pretend the Rust types are interchangeable.
 - With an explicit library `--package` and all tests included, an unmodified external `package name_test` with ordinary tests can load as Go's actual external package. A default Rust build does not compile the external test or packages reached only by tests. Mixed internal/external tests, test-recompiled package variants and external harness/init are still rejected. Physical file names determine the output paths even in source with `//line` directives.
 - Real-package gate: `verify-geometry.sh <pinned go-geom checkout>` translates the original Go production and external test files; it compares determinant signs with both Go and rational arithmetic. The upstream checkout is supplied by the caller, not redistributed in this repository.
@@ -422,6 +422,41 @@ implied by the fixed-decimal adapter.
   dispatch, custom Formatter/Error precedence, pointer/embedded methods
   and formatter panics remain out of scope. Exact builtin Boolean %t is
   supported in constant formats.
+
+### Unchanged Go planar geometry, nested value records, and exact norms
+
+- All three original `golang/geo/r2` files and its two selected `r1`
+  production files translate file-for-file. [Offline replay](verify-r2.sh)
+  runs 16 translated original tests and compares 9,237 independent
+  Go/Rust output rows. The already-covered `r1` tests are run separately
+  by its own package replay.
+- Fixed arrays of selected non-generic named records that recursively
+  contain only plain scalar/value-record fields support literal, value,
+  return and test comparison contexts. Test `reflect.DeepEqual` accepts
+  two identical such array types; it is not arbitrary reflection.
+  Anonymous test rows can also contain nested copies of these named records.
+  Existing backing/layout restrictions on array pointers and fields remain.
+- A direct variadic call can collect plain flat record values in a
+  fresh slice or reuse an explicitly spread slice's backing. This keeps
+  nil/empty distinctions, value copying and guardrails for ambiguous
+  evaluation order. Nested storage-bearing fields and variadic interfaces
+  are not implied.
+- Fixed-format `%s` can invoke an exact same-package value-receiver
+  String method proven to format only scalar receiver projections,
+  constants or a certified pure value projection with its own proven
+  String method. Diagnostic `%v` additionally accepts fixed arrays of
+  such records. General Stringer dispatch and user Formatter/Error
+  precedence remain unsupported.
+- Private test-file record initializers may use transitively proven
+  side-effect-free, bounded construction. Direct typed calls and
+  finite range over fresh explicit variadic operands are checked at
+  their known lengths. Mutable reads/writes, arbitrary code, cycles,
+  unproved index bounds and escaping backing are rejected; this does
+  not implement general Go init.
+- The qualified `math.Hypot` uses Go 1.26.3 amd64's scaled formula and
+  ordering of special values, not platform libm. Its non-NaN results
+  and `math.Sqrt` use ordinary IEEE binary64 rounding; NaN payloads
+  are out of scope.
 
 ### Exact IEEE CRC32 and local named test records in anonymous rows
 

@@ -78,6 +78,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		arrayPtr     bool            // operand contains an admitted pointer-to-array access
 		checksum     bool            // operand contains a typed scoped checksum call
 		scalarIface  bool            // an evaluated scalar interface call or value
+		recordArray  bool            // a new plain-record array value or element read
+		recordVararg bool            // a typed variadic call with plain record elements
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -104,7 +106,11 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// Evaluated pointer results reach enclosing arithmetic
 				// through len/cap/nil tests as well as via indexing.
 				f.arrayPtr = f.arrayPtr || fixedArrayPointer(e.p.Info.TypeOf(x)) != nil
-				f.scalarIface = f.scalarIface || e.scalarIface(e.p.Info.TypeOf(x)) != nil
+				t := e.p.Info.TypeOf(x)
+				f.scalarIface = f.scalarIface || e.scalarIface(t) != nil
+				if a, ok := types.Unalias(t).(*types.Array); ok && e.plainNamedValueRecord(a.Elem()) {
+					f.recordArray = true
+				}
 			}
 			switch p := n.(type) {
 			case *ast.FuncLit:
@@ -189,6 +195,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.adapter = e.diffOperandAdapter(p)
 				}
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
+				sig, _ := e.p.Info.TypeOf(p.Fun).(*types.Signature)
+				f.recordVararg = f.recordVararg || e.recordVariadicSignature(sig)
 				f.format = max(f.format, e.formatOrderCall(p))
 				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
 				f.checksum = f.checksum || e.scopedChecksumOrder(p)
@@ -262,6 +270,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.arrayPtr = old.arrayPtr || f.arrayPtr
 			old.checksum = old.checksum || f.checksum
 			old.scalarIface = old.scalarIface || f.scalarIface
+			old.recordArray = old.recordArray || f.recordArray
+			old.recordVararg = old.recordVararg || f.recordVararg
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
@@ -290,6 +300,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
 			case old.arrayPtr:
 				e.checkSiblingTrapOrder(group, "array pointer sibling expressions mix calls with potentially trapping operands")
+			case old.recordArray:
+				e.checkSiblingTrapOrder(group, "record array sibling expressions mix calls with potentially trapping operands")
+			case old.recordVararg:
+				e.checkSiblingTrapOrder(group, "record variadic call in enclosing operands mixes calls with potentially trapping operands")
 			case old.scalarIface:
 				if call, ok := n.(*ast.CallExpr); ok {
 					if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && e.testHandle(sel.X) {

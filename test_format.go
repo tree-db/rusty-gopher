@@ -138,14 +138,23 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(%s), None=>_g_error_line.extend_from_slice(b%s) }; ", y, e.errorByteView("e"), quote(nilText))
 			continue
 		}
+		if stringer != nil {
+			if a, ok := types.Unalias(typ).(*types.Array); ok {
+				e.c.usesValueRecordPaths = true
+				fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.into_iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend_from_slice((%s).bytes()); } _g_error_line.push(93); ",
+					y, e.emitStaticTestStringer(x, a.Elem(), stringer, "item"))
+			} else {
+				if d.verb == 's' || !e.c.checkPlainRecord(typ, false) {
+					e.c.usesValueRecordPaths = true
+				}
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", e.emitStaticTestStringer(x, typ, stringer, y))
+			}
+			continue
+		}
 		// Keep production formatting byte-exact. Test failures may report
 		// numeric values in Rust's display format, without claiming Go's
 		// exact float diagnostic spelling or implicit method dispatch.
 		if diagnostics && d.verb == 'v' {
-			if stringer != nil {
-				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", e.emitStaticTestStringer(x, typ, stringer, y))
-				continue
-			}
 			if goStr(typ) && types.NewMethodSet(typ).Len() == 0 {
 				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", y)
 				continue
