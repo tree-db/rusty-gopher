@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/stringset/set.go",
+      "rust": "src/ported/internal/stringset/set.rs",
+      "package": "golang.org/x/text/internal/stringset",
+      "role": "production",
+      "sha256": "b14cd183aa7f94f7c46a55eb110506efc0ee535ffedfc38d68a4c3d1e25277b3"
+    },
+    {
+      "go": "internal/stringset/set_test.go",
+      "rust": "src/ported/internal/stringset/set_test.rs",
+      "package": "golang.org/x/text/internal/stringset",
+      "role": "test",
+      "sha256": "3f5ac5c72d6fb18f8b0d4f0bd8697fd67ad50a411b693cfa3a3e7f31633eece2"
+    }
+  ],
+  "not_selected": null
+}

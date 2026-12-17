@@ -187,7 +187,7 @@ for feature in pointer-method implicit-deref promoted-method captured-method met
   error-equality) printf 'package main\nimport "errors"\nfunc main(){a,b:=errors.New(""),errors.New("");_=a==b}\n' > "$w/$feature/main.go";;
   error-wrap) printf 'package main\nimport("fmt"; "errors")\nfunc main(){_=fmt.Errorf("bad: %%w",errors.New("x"))}\n' > "$w/$feature/main.go";;
   error-field) printf 'package main\ntype record struct{ Err error }\nfunc main(){}\n' > "$w/$feature/main.go";;
-  closure) printf 'package main\nfunc main(){call:=func(){};call()}\n' > "$w/$feature/main.go";;
+  closure) printf 'package main\nfunc main(){call:=func(){};_=call}\n' > "$w/$feature/main.go";;
   goroutine) printf 'package main\nfunc run(){}\nfunc main(){go run()}\n' > "$w/$feature/main.go";;
   pointer) printf 'package main\ntype Ptr struct{ Count *int64 }\nfunc main(){}\n' > "$w/$feature/main.go";;
   embedded) printf 'package main\ntype Count struct{ N int64 }\ntype Box struct{ Count }\nfunc main(){}\n' > "$w/$feature/main.go";;

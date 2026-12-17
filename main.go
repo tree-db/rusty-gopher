@@ -52,6 +52,8 @@ type Compiler struct {
 	usesStd              bool
 	usesJSON             bool
 	usesSearch, usesJoin bool
+	usesMap              bool
+	usesPtr              bool
 	usesEndian           bool
 	heapClasses          string
 }
@@ -329,6 +331,8 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	closures map[*types.Var]*ast.FuncLit
+	slots    map[*types.Var]bool
 	c        *Compiler
 	p        *Package
 	test     bool
@@ -407,7 +411,11 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 	if !ok {
 		return nil
 	}
-	e.basic(q.Elem(), n)
+	if _, nested := q.Elem().(*types.Slice); nested {
+		e.sliceType(q.Elem(), n)
+	} else {
+		e.basic(q.Elem(), n)
+	}
 	e.c.usesSlice = true
 	return q
 }
@@ -486,6 +494,13 @@ func goBytes(t types.Type) bool {
 	return false
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
+	if el := e.ptrElem(t); el != nil {
+		e.c.usesPtr = true
+		return "crate::go_ptr::Ptr<" + e.valueType(el, n) + ">"
+	}
+	if m := e.mapType(t, n); m != nil {
+		return "crate::go_map::Map<" + e.basic(m.Key(), n) + ", " + e.basic(m.Elem(), n) + ">"
+	}
 	if goError(t) {
 		return rustError
 	}
@@ -493,7 +508,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return fmt.Sprintf("[%s; %d]", e.basic(a.Elem(), n), a.Len())
 	}
 	if q := e.sliceType(t, n); q != nil {
-		return "crate::go_slice::Slice<" + e.basic(q.Elem(), n) + ">"
+		return "crate::go_slice::Slice<" + e.valueType(q.Elem(), n) + ">"
 	}
 
 	if v, ok := t.(*types.Named); ok {
@@ -533,13 +548,17 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		e.reject(a, "type declaration is not a struct")
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub struct %s {\n", name(a.Name.Name))
+	de := "Clone, Debug, Default"
+	if types.Comparable(e.p.Info.Defs[a.Name].Type()) {
+		de += ", PartialEq, Eq"
+	}
+	fmt.Fprintf(&b, "#[derive(%s)]\npub struct %s {\n", de, name(a.Name.Name))
 	for _, f := range node.Fields.List {
 		if len(f.Names) == 0 || f.Tag != nil {
 			e.reject(f, "embedded or tagged field")
 		}
-		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Slice); ok {
-			e.reject(f.Type, "slice-valued struct field not lowered")
+		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok {
+			e.reject(f.Type, "pointer fields are not lowered")
 		}
 		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Array); ok {
 			e.reject(f.Type, "array-valued struct field not lowered")
@@ -595,12 +614,21 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	if v := info.Types[x]; v.Value != nil {
 		return e.constant(v, x, want)
 	}
+	if p, path, ok := e.pointerPlace(x); ok {
+		return "(" + p + ").with(|_g_ptr| _g_ptr" + path + ".clone())"
+	}
 	switch n := x.(type) {
 	case *ast.Ident:
 		o := info.ObjectOf(n)
 		if _, isNil := o.(*types.Nil); isNil {
 			if goError(want) {
 				return "<" + rustError + ">::default()"
+			}
+			if e.ptrElem(want) != nil {
+				return "<" + e.valueType(want, n) + ">::default()"
+			}
+			if m := e.mapType(want, n); m != nil {
+				return "<" + e.valueType(want, n) + ">::default()"
 			}
 			if q := e.sliceType(want, n); q != nil {
 				return "<" + e.valueType(want, n) + ">::default()"
@@ -618,6 +646,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.IndexExpr:
+		if m := e.mapType(info.TypeOf(n.X), n); m != nil {
+			return e.mapGet(n, m)
+		}
 		if goStr(info.TypeOf(n.X)) {
 			return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
 		}
@@ -638,6 +669,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		return "(" + e.eval(n.X, nil) + ").view(" + e.bound(n.Low) + ", " + e.bound(n.High) + ", " + e.bound(n.Max) + ")"
 	case *ast.CompositeLit:
 		t := info.TypeOf(n)
+		if m := e.mapType(t, n); m != nil {
+			return e.mapLit(n, m)
+		}
 		if q := e.arrayType(t, n); q != nil {
 			var body strings.Builder
 			fmt.Fprintf(&body, "{let mut _ga: %s = %s; ", e.valueType(t, n), e.zero(t, n))
@@ -704,6 +738,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "nonlocal selector or field/method")
 	case *ast.UnaryExpr:
+		if n.Op == token.AND && e.ptrElem(info.TypeOf(n)) != nil {
+			if v := e.slotVar(n.X); v != nil {
+				return e.object(v, v.Name()) + ".clone()"
+			}
+			if a, ok := ast.Unparen(n.X).(*ast.CompositeLit); ok {
+				return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + e.eval(a, nil) + ")"
+			}
+			e.reject(n, "address requires a local struct slot or struct literal")
+		}
 		t := info.TypeOf(n)
 		a := e.eval(n.X, t)
 		switch n.Op {
@@ -743,6 +786,38 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				method = "is_some"
 			}
 			return "(" + e.eval(side, nil) + ")." + method + "()"
+		}
+		if e.ptrElem(lt) != nil || e.ptrElem(rt) != nil {
+			if n.Op != token.EQL && n.Op != token.NEQ {
+				e.reject(n, "unsupported pointer comparison")
+			}
+			side := n.X
+			if e.nilLiteral(n.X) {
+				side = n.Y
+			} else if !e.nilLiteral(n.Y) {
+				e.reject(n, "pointer comparison is only with nil")
+			}
+			result := "(" + e.eval(side, nil) + ").is_nil()"
+			if n.Op == token.NEQ {
+				return "!" + result
+			}
+			return result
+		}
+		if e.mapType(lt, n) != nil || e.mapType(rt, n) != nil {
+			if n.Op != token.EQL && n.Op != token.NEQ {
+				e.reject(n, "map comparison is only with nil")
+			}
+			side := n.X
+			if e.nilLiteral(n.X) {
+				side = n.Y
+			} else if !e.nilLiteral(n.Y) {
+				e.reject(n, "map comparison is only with nil")
+			}
+			result := "(" + e.eval(side, nil) + ").is_nil()"
+			if n.Op == token.NEQ {
+				return "!" + result
+			}
+			return result
 		}
 		if e.sliceType(lt, n) != nil || e.sliceType(rt, n) != nil {
 			isNil := func(x ast.Expr) bool {
@@ -804,6 +879,19 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
+			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.closures[v] != nil {
+				sig := v.Type().(*types.Signature)
+				if sig.Params().Len() != len(n.Args) || n.Ellipsis.IsValid() {
+					e.reject(n, "unsupported local closure call arity")
+				}
+				var args []string
+				for i, a := range n.Args {
+					args = append(args, e.eval(a, sig.Params().At(i).Type()))
+				}
+				return name(v.Name()) + "(" + strings.Join(args, ", ") + ")"
+			}
+		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
 			if obj, ok := info.Uses[id].(*types.Builtin); ok && obj.Name() == "append" && e.c.heapClasses != "" {
 				q := e.sliceType(info.TypeOf(n), n)
@@ -833,7 +921,16 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		if n.Ellipsis.IsValid() {
-			e.reject(n, "variadic calls")
+			var target types.Object
+			switch f := ast.Unparen(n.Fun).(type) {
+			case *ast.Ident:
+				target = info.ObjectOf(f)
+			case *ast.SelectorExpr:
+				target = info.ObjectOf(f.Sel)
+			}
+			if f, ok := target.(*types.Func); !ok || f.Pkg() == nil || e.c.pkgs[f.Pkg().Path()] == nil {
+				e.reject(n, "variadic spread requires a translated direct function or method")
+			}
 		}
 		if info.Types[n.Fun].IsType() {
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
@@ -916,6 +1013,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						}
 						child := e
 						child.naked, child.loopExit, child.loopNext = "", "", ""
+						e.checkSearchCaptures(fn)
 						e.c.usesStd, e.c.usesSlice, e.c.usesSearch = true, true, true
 						return "crate::go_std::search(" + e.eval(n.Args[0], types.Typ[types.Int]) + ", |mut " + param + ": i64| -> bool {\n" + child.seq(fn.Body.List, types.Typ[types.Bool]) + "})"
 					case "strings.Join":
@@ -986,7 +1084,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						if !utf8.ValidString(f) || strings.Count(f, "%") != 1 || !strings.HasSuffix(f, "%q") {
 							return e.testErrorf(n)
 						}
-						return "{ let _msg = crate::go_string::go_quote(&" + e.eval(n.Args[1], nil) + "); _g_failed = true; eprintln!(\"{}{}\", " + quote(strings.TrimSuffix(f, "%q")) + ", String::from_utf8_lossy(&_msg)); }"
+						return "{ let _msg = crate::go_string::go_quote(&" + e.eval(n.Args[1], nil) + "); " + e.markTestFailure() + " eprintln!(\"{}{}\", " + quote(strings.TrimSuffix(f, "%q")) + ", String::from_utf8_lossy(&_msg)); }"
 					}
 					if sel.Sel.Name == "Error" {
 						e.reject(n, "testing.Error accumulation")
@@ -1013,6 +1111,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if b, ok := info.Uses[id].(*types.Builtin); ok {
 				switch b.Name() {
 				case "make":
+					if m := e.mapType(info.TypeOf(n), n); m != nil {
+						value := "<" + e.valueType(m, n) + ">::literal(vec![])"
+						if len(n.Args) == 2 {
+							return "{let _ = " + e.eval(n.Args[1], nil) + "; " + value + "}"
+						}
+						return value
+					}
 					if len(n.Args) >= 2 && len(n.Args) <= 3 && e.sliceType(info.TypeOf(n), n) != nil {
 						capExpr := "None"
 						if len(n.Args) == 3 {
@@ -1020,11 +1125,36 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						}
 						return "<" + e.valueType(info.TypeOf(n), n) + ">::make(" + e.index(n.Args[1]) + ", " + capExpr + ")"
 					}
+				case "new":
+					if el := e.ptrElem(info.TypeOf(n)); el != nil && len(n.Args) == 1 {
+						initializer := e.zero(el, n)
+						if !info.Types[n.Args[0]].IsType() {
+							initializer = e.eval(n.Args[0], el)
+						}
+						return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + initializer + ")"
+					}
+				case "panic":
+					if len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) && e.nominalScalar(info.TypeOf(n.Args[0])) == nil {
+						return "panic!(\"{}\", " + e.eval(n.Args[0], nil) + ")"
+					}
+				case "delete", "clear":
+					if len(n.Args) > 0 {
+						if m := e.mapType(info.TypeOf(n.Args[0]), n); m != nil {
+							code := "(" + e.eval(n.Args[0], nil) + ")." + b.Name() + "("
+							if b.Name() == "delete" {
+								code += "&(" + e.eval(n.Args[1], m.Key()) + ")"
+							}
+							return code + ")"
+						}
+					}
 				case "copy":
 					if len(n.Args) == 2 && e.sliceType(info.TypeOf(n.Args[0]), n) != nil && e.sliceType(info.TypeOf(n.Args[1]), n) != nil {
 						return "(" + e.eval(n.Args[0], nil) + ").copy_from(" + e.eval(n.Args[1], nil) + ")"
 					}
 				case "cap", "len":
+					if b.Name() == "len" && len(n.Args) == 1 && e.mapType(info.TypeOf(n.Args[0]), n) != nil {
+						return "(" + e.eval(n.Args[0], nil) + ").len()"
+					}
 					if len(n.Args) == 1 && e.arrayType(info.TypeOf(n.Args[0]), n) != nil {
 						// Constant forms were handled by go/types before dispatch. When
 						// nonconstant, evaluate the array expression once for side effects.
@@ -1041,10 +1171,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		sig, ok := info.TypeOf(n.Fun).(*types.Signature)
-		if !ok || sig.Variadic() || sig.TypeParams().Len() > 0 {
+		if !ok || sig.TypeParams().Len() > 0 {
 			e.reject(n, "unsupported call signature")
 		}
 		var args []string
+		if sig.Variadic() {
+			return e.eval(n.Fun, nil) + "(" + strings.Join(e.variadicArgs(n, sig), ", ") + ")"
+		}
 		if len(n.Args) == 1 && sig.Params().Len() > 1 {
 			expected := make([]types.Type, sig.Params().Len())
 			for i := range expected {
@@ -1071,6 +1204,9 @@ func joinArgs(s []string) string {
 	return ", " + strings.Join(s, ", ")
 }
 func (e Emitter) lhs(a ast.Expr) string {
+	if _, _, ok := e.pointerPlace(a); ok {
+		e.reject(a, "pointer-backed destination requires a simple assignment")
+	}
 	if e.globalVar(a) != nil {
 		e.reject(a, "global writes are not lowered")
 	}
@@ -1249,6 +1385,13 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.ExprStmt:
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if len(n.Lhs) == 1 && len(n.Rhs) == 1 && n.Tok == token.DEFINE {
+			if id, ok := n.Lhs[0].(*ast.Ident); ok {
+				if v, ok := e.p.Info.Defs[id].(*types.Var); ok && e.closures[v] != nil {
+					return e.closureDecl(v, e.closures[v])
+				}
+			}
+		}
 		if len(n.Lhs) != 1 || len(n.Rhs) != 1 {
 			return e.parallel(n)
 		}
@@ -1257,6 +1400,20 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				e.reject(n, "blank target with compound operator")
 			}
 			return "let _ = " + e.eval(n.Rhs[0], nil) + ";\n"
+		}
+		if v := e.slotVar(n.Lhs[0]); v != nil && n.Tok == token.DEFINE {
+			return "let " + e.object(v, v.Name()) + " = <" + e.valueType(types.NewPointer(v.Type()), n) + ">::new(" + e.eval(n.Rhs[0], v.Type()) + ");\n"
+		}
+		if p, path, ok := e.pointerPlace(n.Lhs[0]); ok {
+			return e.pointerAssign(n, p, path)
+		}
+		if x, ok := ast.Unparen(n.Lhs[0]).(*ast.IndexExpr); ok {
+			if m := e.mapType(e.p.Info.TypeOf(x.X), x); m != nil {
+				if n.Tok != token.ASSIGN {
+					e.reject(n, "only simple map assignment")
+				}
+				return "{ let _gm_host = " + e.eval(x.X, nil) + "; let _gm_key = " + e.eval(x.Index, m.Key()) + "; let _gm_rhs = " + e.eval(n.Rhs[0], m.Elem()) + "; _gm_host.put(_gm_key,_gm_rhs); }\n"
+			}
 		}
 		if x, ok := n.Lhs[0].(*ast.IndexExpr); ok {
 			e0 := e.p.Info
@@ -1282,6 +1439,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return "let mut " + a + ": " + e.valueType(t, n) + " = " + b + ";\n"
 		case token.ASSIGN:
 			return a + " = " + b + ";\n"
+		}
+		if n.Tok == token.ADD_ASSIGN && goStr(t) {
+			return a + " = crate::go_string::Str::new(&[" + a + ".bytes(), (" + b + ").bytes()].concat());\n"
 		}
 		if m, ok := map[token.Token]string{token.ADD_ASSIGN: "wrapping_add", token.SUB_ASSIGN: "wrapping_sub", token.MUL_ASSIGN: "wrapping_mul"}[n.Tok]; ok {
 			typ := e.basic(t, n)
@@ -1328,7 +1488,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 						fmt.Fprintf(&b, "let _: %s = %s;\n", rust[i], temps[i])
 					}
 				} else {
-					fmt.Fprintf(&b, "let mut %s: %s = %s;\n", name(id.Name), rust[i], temps[i])
+					if obj := e.slotVar(id); obj != nil {
+						fmt.Fprintf(&b, "let %s = <%s>::new(%s);\n", name(id.Name), e.valueType(types.NewPointer(obj.Type()), id), temps[i])
+					} else {
+						fmt.Fprintf(&b, "let mut %s: %s = %s;\n", name(id.Name), rust[i], temps[i])
+					}
 				}
 			}
 		}
@@ -1447,17 +1611,33 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	}
 	f := m.Obj().(*types.Func)
 	sig := f.Type().(*types.Signature)
-	if m.Indirect() || len(m.Index()) != 1 || !types.Identical(m.Recv(), sig.Recv().Type()) {
-		e.reject(n, "promoted, interface or pointer calls are not direct value-receiver calls")
+	if len(m.Index()) != 1 {
+		e.reject(n, "promoted method not lowered")
 	}
-	rt := e.receiverType(sig.Recv().Type(), n)
-	if sig.Variadic() {
-		e.reject(n, "variadic method")
+	var rt, host string
+	if el := e.ptrElem(sig.Recv().Type()); el != nil {
+		rt = e.receiverType(el, n)
+		if types.Identical(m.Recv(), sig.Recv().Type()) {
+			host = e.eval(sel.X, nil)
+		} else if v := e.slotVar(sel.X); v != nil && types.Identical(m.Recv(), el) {
+			host = e.object(v, v.Name()) + ".clone()"
+		} else {
+			e.reject(n, "implicit pointer receiver requires a named local record")
+		}
+	} else {
+		if m.Indirect() || !types.Identical(m.Recv(), sig.Recv().Type()) {
+			e.reject(n, "promoted, interface or pointer calls are not direct value-receiver calls")
+		}
+		rt = e.receiverType(sig.Recv().Type(), n)
+		host = e.eval(sel.X, nil)
 	}
-	decl := "{ let _g_receiver = " + e.eval(sel.X, nil) + "; "
+	decl := "{ let _g_receiver = " + host + "; "
 	call := rt + "::" + name(f.Name()) + "(_g_receiver"
 	if v := e.nominalScalar(sig.Recv().Type()); v != nil {
 		call = "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + scalarMethodName(v, f.Name()) + "(_g_receiver"
+	}
+	if sig.Variadic() {
+		return decl + call + joinArgs(e.variadicArgs(n, sig)) + ") }"
 	}
 	if len(n.Args) == 1 && sig.Params().Len() > 1 {
 		expected := make([]types.Type, sig.Params().Len())
@@ -1482,6 +1662,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
 	sig := e.p.Info.Defs[f.Name].Type().(*types.Signature)
+	e.slots = e.findSlots(f, sig)
+	e.closures = e.findClosures(f)
 	isTest := f.Recv == nil && e.test && strings.HasPrefix(f.Name.Name, "Test")
 	var args []string
 	receiverType := ""
@@ -1490,16 +1672,21 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if f.Name.Name == "_" {
 			e.reject(f, "blank method name")
 		}
-		receiverType = e.receiverType(recv.Type(), f)
 		param := "_g_unused_receiver"
 		if recv.Name() != "" && recv.Name() != "_" {
 			param = "mut " + name(recv.Name())
 		}
-		if v := e.nominalScalar(recv.Type()); v != nil {
+		if el := e.ptrElem(recv.Type()); el != nil {
+			receiverType = e.receiverType(el, f)
+			e.c.usesPtr = true
+			args = append(args, param+": crate::go_ptr::Ptr<Self>")
+		} else if v := e.nominalScalar(recv.Type()); v != nil {
+			receiverType = e.receiverType(recv.Type(), f)
 			emittedName = scalarMethodName(v, f.Name.Name)
 			args = append(args, param+": "+receiverType)
 			receiverType = ""
 		} else {
+			receiverType = e.receiverType(recv.Type(), f)
 			args = append(args, param+": Self")
 		}
 	}
@@ -1513,7 +1700,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.tname = sig.Params().At(0).Name()
 	} else {
 		if sig.Variadic() {
-			e.reject(f, "variadic function")
+			e.variadicSlice(sig, f)
 		}
 		for i := 0; i < sig.Params().Len(); i++ {
 			v := sig.Params().At(i)
@@ -1556,9 +1743,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if isTest {
 		prefix = "#[test]\nfn "
 	}
+	e.checkMapOrder(f.Body)
 	code := resultDecls.String() + e.seq(f.Body.List, rt)
 	if isTest {
-		code = "let mut _g_failed = false;\n(|| {\n" + code + "})();\nassert!(!_g_failed, \"Go test reported one or more errors\");\n"
+		state, failed := "let mut _g_failed = false;", "_g_failed"
+		if len(e.closures) > 0 {
+			state, failed = "let _g_failed = std::cell::Cell::new(false);", "_g_failed.get()"
+		}
+		code = state + "\n(|| {\n" + code + "})();\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
 	}
 	body := prefix + emittedName + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
 	if receiverType != "" {
@@ -1727,6 +1919,14 @@ func (c *Compiler) emit() {
 		}
 		stamp := c.files["go2rust-stdlib-adapters.json"]
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
+	}
+	if c.usesPtr {
+		top.WriteString("pub mod go_ptr;\n")
+		c.files["src/go_ptr.rs"] = []byte(goPtrRuntime)
+	}
+	if c.usesMap {
+		top.WriteString("pub mod go_map;\n")
+		c.files["src/go_map.rs"] = []byte(goMapRuntime)
 	}
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")

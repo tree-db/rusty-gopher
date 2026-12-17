@@ -1,0 +1,223 @@
+package main
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
+	m, ok := t.(*types.Map)
+	if !ok {
+		return nil
+	}
+	e.basic(m.Key(), n)
+	e.basic(m.Elem(), n)
+	e.c.usesMap = true
+	return m
+}
+func (e Emitter) mapGet(n *ast.IndexExpr, m *types.Map) string {
+	if e.globalVar(n.X) != nil {
+		e.reject(n, "static global maps support range only")
+	}
+	method := "get"
+	if t, ok := e.p.Info.TypeOf(n).(*types.Tuple); ok && t.Len() == 2 && e.p.Info.Types[n].HasOk() {
+		method = "get_ok"
+	}
+	return "(" + e.eval(n.X, nil) + ")." + method + "(&(" + e.eval(n.Index, m.Key()) + "))"
+}
+func (e Emitter) mapLit(n *ast.CompositeLit, m *types.Map) string {
+	var ps []string
+	for _, x := range n.Elts {
+		p, ok := x.(*ast.KeyValueExpr)
+		if !ok || e.p.Info.Types[p.Key].Value == nil || e.p.Info.Types[p.Value].Value == nil {
+			e.reject(x, "map literals support constant keys and values only")
+		}
+		ps = append(ps, "("+e.eval(p.Key, m.Key())+", "+e.eval(p.Value, m.Elem())+")")
+	}
+	return "<" + e.valueType(m, n) + ">::literal(vec![" + strings.Join(ps, ", ") + "])"
+}
+func (e Emitter) checkMapOrder(root ast.Node) {
+	type flags struct{ lookup, call bool }
+	memo := map[ast.Expr]flags{}
+	get := func(x ast.Expr) flags {
+		if f, ok := memo[x]; ok {
+			return f
+		}
+		var f flags
+		ast.Inspect(x, func(n ast.Node) bool {
+			switch p := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.UnaryExpr:
+				if p.Op == token.AND && e.slotVar(p.X) != nil {
+					return false
+				}
+			case *ast.StarExpr:
+				if e.ptrElem(e.p.Info.TypeOf(p.X)) != nil {
+					f.lookup = true
+				}
+			case *ast.Ident:
+				if e.slotVar(p) != nil {
+					f.lookup = true
+				}
+			case *ast.SelectorExpr:
+				sel := e.p.Info.Selections[p]
+				if sel != nil && sel.Kind() == types.FieldVal && sel.Indirect() {
+					f.lookup = true
+				}
+				if sel != nil && sel.Kind() == types.MethodVal && e.slotVar(p.X) != nil && e.ptrElem(sel.Obj().Type().(*types.Signature).Recv().Type()) != nil {
+					return false
+				}
+			case *ast.IndexExpr:
+				if _, ok := e.p.Info.TypeOf(p.X).(*types.Map); ok && e.globalVar(p.X) == nil {
+					f.lookup = true
+				}
+			case *ast.CallExpr:
+				if !e.p.Info.Types[p.Fun].IsType() {
+					id, _ := ast.Unparen(p.Fun).(*ast.Ident)
+					b, _ := e.p.Info.Uses[id].(*types.Builtin)
+					if b != nil && (b.Name() == "len" || b.Name() == "cap") {
+						if len(p.Args) == 1 {
+							if _, ok := e.p.Info.TypeOf(p.Args[0]).(*types.Map); ok {
+								f.lookup = true
+							}
+						}
+					} else {
+						f.call = true
+					}
+				}
+			}
+			return true
+		})
+		memo[x] = f
+		return f
+	}
+	test := func(n ast.Node, group []ast.Expr) {
+		var old flags
+		for _, a := range group {
+			if a == nil {
+				continue
+			}
+			f := get(a)
+			if old.lookup && f.call || old.call && f.lookup {
+				e.reject(n, "separate a map or pointer read from sibling calls into separate statements")
+			}
+			old.lookup = old.lookup || f.lookup
+			old.call = old.call || f.call
+		}
+	}
+	ast.Inspect(root, func(n ast.Node) bool {
+		switch p := n.(type) {
+		case *ast.BinaryExpr:
+			if p.Op != token.LAND && p.Op != token.LOR {
+				test(p, []ast.Expr{p.X, p.Y})
+			}
+		case *ast.CallExpr:
+			test(p, append([]ast.Expr{p.Fun}, p.Args...))
+		case *ast.IndexExpr:
+			test(p, []ast.Expr{p.X, p.Index})
+		case *ast.SliceExpr:
+			test(p, []ast.Expr{p.X, p.Low, p.High, p.Max})
+		case *ast.CompositeLit:
+			test(p, p.Elts)
+		case *ast.KeyValueExpr:
+			test(p, []ast.Expr{p.Key, p.Value})
+		case *ast.ReturnStmt:
+			test(p, p.Results)
+		case *ast.ValueSpec:
+			test(p, p.Values)
+		case *ast.AssignStmt:
+			var all []ast.Expr
+			for _, lhs := range p.Lhs {
+				if idx, ok := ast.Unparen(lhs).(*ast.IndexExpr); ok {
+					all = append(all, idx.X, idx.Index)
+				}
+			}
+			all = append(all, p.Rhs...)
+			test(p, all)
+		}
+		return true
+	})
+}
+func (e Emitter) checkSearchCaptures(fn *ast.FuncLit) {
+	var check func(ast.Expr, bool)
+	check = func(x ast.Expr, contentsOK bool) {
+		if x == nil {
+			return
+		}
+		x = ast.Unparen(x)
+		if e.globalVar(x) != nil {
+			e.reject(x, "inline Search cannot write a package binding")
+		}
+		switch a := x.(type) {
+		case *ast.Ident:
+			if a.Name == "_" {
+				return
+			}
+			v, ok := e.p.Info.ObjectOf(a).(*types.Var)
+			if ok && (v.Pos() < fn.Pos() || v.Pos() >= fn.End()) {
+				e.reject(x, "inline Search cannot rebind a captured variable")
+			}
+		case *ast.SelectorExpr:
+			if e.ptrElem(e.p.Info.TypeOf(a.X)) != nil {
+				e.reject(a, "inline Search cannot write through a pointer")
+			}
+			check(a.X, contentsOK)
+		case *ast.StarExpr:
+			e.reject(x, "inline Search cannot write through a pointer")
+		case *ast.IndexExpr:
+			if !contentsOK {
+				check(a.X, false)
+				return
+			}
+			switch e.p.Info.TypeOf(a.X).Underlying().(type) {
+			case *types.Map, *types.Slice:
+				return
+			}
+			check(a.X, contentsOK)
+		}
+	}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch a := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.AssignStmt:
+			for _, x := range a.Lhs {
+				check(x, true)
+			}
+		case *ast.IncDecStmt:
+			check(a.X, true)
+		case *ast.RangeStmt:
+			if a.Tok == token.ASSIGN {
+				check(a.Key, true)
+				check(a.Value, true)
+			}
+		case *ast.UnaryExpr:
+			if a.Op == token.AND {
+				check(a.X, false)
+			}
+		}
+		return true
+	})
+}
+
+const goMapRuntime = `
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+#[derive(Clone, Debug)]
+pub struct Map<K,V>(Option<Rc<RefCell<BTreeMap<K,V>>>>);
+impl<K,V> Default for Map<K,V> { fn default()->Self { Self(None) } }
+impl<K:Ord,V:Clone+Default> Map<K,V> {
+ pub fn literal(items:Vec<(K,V)>)->Self { Self(Some(Rc::new(RefCell::new(items.into_iter().collect())))) }
+ pub fn is_nil(&self)->bool{self.0.is_none()}
+ pub fn len(&self)->i64{self.0.as_ref().map_or(0,|m|m.borrow().len() as i64)}
+ pub fn get_ok(&self,k:&K)->(V,bool){if let Some(m)=&self.0{if let Some(v)=m.borrow().get(k){return(v.clone(),true)}} (V::default(),false)}
+ pub fn get(&self,k:&K)->V{self.get_ok(k).0}
+ pub fn put(&self,k:K,v:V){self.0.as_ref().expect("assignment to entry in nil map").borrow_mut().insert(k,v);}
+ pub fn delete(&self,k:&K){if let Some(m)=&self.0{m.borrow_mut().remove(k);}}
+ pub fn clear(&self){if let Some(m)=&self.0{m.borrow_mut().clear();}}
+}
+`

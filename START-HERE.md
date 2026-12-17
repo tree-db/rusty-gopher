@@ -1,17 +1,21 @@
-# Go-to-Rust deterministic compiler v0.12
+# Go-to-Rust deterministic compiler v0.13
 
-Actual generated x/text source:
-- `generated/tag/src/ported/internal/tag/tag.rs`
-- `generated/tag/src/ported/internal/tag/tag_test.rs`
+Actual generated stringset implementation and test:
+- generated/stringset/src/ported/internal/stringset/set.rs
+- generated/stringset/src/ported/internal/stringset/set_test.rs
 
-Run the generated crate without Go:
-    cd generated/tag
+Run the emitted crate without Go:
+
+    cd generated/stringset
     cargo test --locked --offline
 
-Direct replay against the full pinned module:
+For exact regeneration from the original module use Go 1.26.3 on Linux amd64,
+with the dependencies already cached:
+
     go mod download golang.org/x/text@v0.34.0
-    bash verify-tag.sh "$(go env GOPATH)/pkg/mod/golang.org/x/text@v0.34.0"
+    bash verify-stringset.sh "$(go env GOPATH)/pkg/mod/golang.org/x/text@v0.34.0"
 
-The two unchanged Go tests translate to native Rust tests. A separate benchmark-free oracle compares all four public operations plus Next over 66,818 records. The verifier also checks source hashes, identical repeat generation, and a deliberate case-normalizer mutation.
-
-The compiler, its Go sources, both original example packages, all generated Rust, and verifier scripts are included. Unqualified Go syntax fails closed.
+This replay checks the exact upstream source, generated Rust equality,
+original tests, and independent behavior under debug and release.
+The explicit heap profile for Go append is recorded by the generated crate.
+`FEATURES.md` describes supported and excluded language features.

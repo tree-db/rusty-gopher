@@ -72,6 +72,6 @@ func (e Emitter) testErrorf(n *ast.CallExpr) string {
 	if arg != len(n.Args) {
 		e.reject(n, "Errorf argument count mismatch")
 	}
-	b.WriteString("_g_failed = true; _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } }")
+	b.WriteString(e.markTestFailure() + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } }")
 	return "{ " + pre.String() + b.String()
 }

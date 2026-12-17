@@ -1,0 +1,1 @@
+{"provided":["bytes.IndexByte","unicode/utf8.Valid","encoding/json.Valid (JSON v1 syntax)","strconv.ParseUint (base 16, bit size 16)","sort.Search (inline func(int) bool)"]}

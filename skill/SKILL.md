@@ -18,4 +18,7 @@ another large repository is a held-out stress case, not a special lowering.
 Use the default rustfmt/compiler cleanup on generated files. Keep its receipt;
 do not treat clean formatting, compiler linting, or automatic fixes as proof
 of parity. Run verify.sh for independent Go/Rust behavior and test evidence.
+Read FEATURES.md for the tested scope. Start with --package ./path relative
+to the Go module. Run the package-specific verifier where present, then
+verify-map.sh and verify-pointer.sh for aliasing and sequencing controls.
 See the bundle README and verify.sh for the executable workflow.
