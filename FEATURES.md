@@ -13,7 +13,7 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 | Pointers | One shared slot for a supported address-taken struct or named slice local; `&T{…}`, `new(T)`, explicit dereference copy, direct/nested fields and guarded local pointer receiver promotion, nil tests. | Pointer-valued fields, arbitrary address-of field/index, arbitrary pointer arithmetic, nonnil pointer equality, address-taken loop/parameter/result slots, ambiguous read/side-effect mixes. |
 | Closures | Fixed-parameter, no-result local closures used only via direct calls; capture bindings may not be reassigned. Inline `sort.Search` predicate has separate restricted support. | Escaping/general closures, captured binding updates, nested local closures. |
 | Slices | Nil/empty, shared backing, literal/make, indexed read/write, reslice/copy, nested unnamed slices. Scalar `append` under explicit Go 1.26.3 heap profile; not a universal capacity claim. | Unprofiled append; arbitrary append of nested slices; some compound/parallel writes. |
-| Maps | Scalar keys/values, constant literals, make, len, nil, comma-ok, checked assignment order, delete/clear and shared backing after value-copy. | General map iteration, pointer/record/interface keys or values, nonconstant literals, compound/parallel writes, ambiguous order. Constant global map literals can be ranged in source order, one allowed order. |
+| Maps | Scalar keys/values and two layers of unnamed nested maps with scalar leaves; constant literals, make, len, nil, comma-ok, checked assignment order, delete/clear, value copies alias backing. Supported local ranges use canonical initial key order and live values; static global map literals retain source order. | Stock Go randomized iteration order, pointer/record/interface keys or values, deep/named maps, nonconstant literals, compound/parallel writes, ambiguous order. |
 | Package data | Constant-initialized readonly scalars and flat tables used through admitted operations such as strings.Join and static map range. | Mutable globals, alias escape, dynamic init and init functions. Rust internals are not a stable API. |
 | Flow | If/else, basic for/range, switch without tag, loop control, primitive string panic. | Switch tags, select, go/channels, arbitrary labels and deferred work. |
 | Library | Narrow fmt.Println, errors.New and string/nil error semantics, UTF-8/JSON v1 validation, byte search, ParseUint 16/16, Big/LittleEndian 16/32/64, strings.Join, sort.Search. | General stdlib, I/O, sync/concurrency, custom errors, error identity, Go fmt method dispatch. |
@@ -67,11 +67,13 @@ See FEATURE-HISTORY.md for earlier versions.
 
 - Private method-free generic structs with scalar and flat named value fields get one concrete Rust record per Go type argument list. Field layout alone does not merge identities: even phantom types preserve their arguments. The type receipt preserves names and test-only scope. Aliases and function signatures that contain these records stay crate-private, including named slice and struct wrappers. Generic aliases/methods, pointer or reference fields, and types depending on unresolved body-local type parameters are outside this slice.
 - Private package-level record slices may use literal rows with constant scalar leaves or nested flat value records. Direct range reads are allowed. A direct ordinary call may pass such a table only to an exact slice formal that is used exclusively as a range operand. Mutation, exposure, forwarding, and captured uses are rejected. The range body receives a copied flat row, not a reference into the table.
-- The narrow `cmp.Compare` adapter compares built-in Go strings as unsigned bytes. It does not implement floating-point, named types, or general ordered type sets.
+- The narrow `cmp.Compare` adapter compares built-in Go strings as unsigned bytes and built-in `int` in signed order without subtraction. It does not implement floating-point, named types, or general ordered type sets.
 - Real production gate: the stock Go 1.26.3 `internal/gover` production file translates unchanged. Native debug/release replay 4,580 malformed, version, prerelease, and large-number cases. Its original tests are archived and run in Go only; they are not yet translated.
 
 ### Native Go table-driven test helpers
 
+- Direct `T.Logf` uses checked constant formats and does not mark failures. Formatted test diagnostics support Go `%v` for exact `[]string` (including nil and empty). Ordinary logs use Rust test capture; non-UTF-8 messages preserve bytes by writing directly. Go harness source prefixes and indentation are not reproduced. [Replay](verify-test-logf.sh) checks both logs and failing comparisons.
+- Direct private nongeneric test helpers may return one normally supported Go value. They still receive only the caller's active `testing.T`; pointer results retain their shared slot and nilness, and a helper fatal stops only its active test or subtest. [Replay](verify-test-results.sh) checks cross-file helper calls, shared and nil pointers, and rejected result/handle escapes.
 - Plain `T.Error` and extended `T.Fatal` accept direct builtin scalars, nil, supported errors, and method-free flat records. Message bytes use Go-style spaces and field-order braces; the harness's file/line prefix is not reproduced. Tests can declare block-local flat scalar records and use them in value slices without erasing nominal identity. [Replay](verify-plain-test-values.sh) covers evaluation order and child-only fatal stops.
 - Private test-file functions can forward the active `*testing.T` through a single failure cell and receive direct same-package function callbacks of the exact concrete signature. Supported ordinary and generic helpers can range over certified read-only record tables. Separate callbacks stay separate even when they share one generic specialization.
 - Private helper declarations of the exact shape `(*testing.T, string, ...any)` may return a boolean or no value. Calls pack known scalar, byte-slice, nil and supported error values while keeping their Go dynamic type. A packet is usable only for `len`, indexed equality, and forwarding its unchanged constant format and full argument list to the current `T.Errorf`. General interfaces, dynamic formats, first-class packet values and caller spreads are not supported. See [the replay](verify-test-packets.sh).
@@ -134,6 +136,23 @@ The exact in-memory adapters cover `new(bytes.Buffer)`, `&strings.Builder{}`, th
 - A certified direct `Error() string` method may return safe constant and receiver-decimal text; arbitrary error methods, typed-nil error pointers, and general interface type assertions remain outside this subset. The Rust API can inspect exact payloads and obtain text separately.
 - An `error` expression can use one of these exact tagged types in an assertion or a single-type switch case, with `nil` and `default` cases preserved. Comma-ok failures produce the zero integer value. [Replay](verify-tagged-errors.sh) checks tag-sensitive equality, error propagation with nonzero counts, same-text EOF distinction, per-case bindings, and unsupported controls.
 
+### Typed string panic and recovery
+
+- The narrow named-string/deferred-recover lowering preserves the dynamic
+  type and raw Go string payload. A checked matching recovery remains quiet;
+  unrelated panic payloads continue to unwind. This is not general Go
+  defer, recover, or panic-hook compatibility.
+- If only generated tests (including test-only helpers) need the typed
+  runtime, it is excluded from ordinary Rust library builds, including
+  builds using `panic=abort`. An actual production typed panic or recover
+  still requires `panic=unwind`.
+- Escaping named panics show their original payload once at the generated
+  outer test root, not at the throw site or within nested subtests. This is
+  not a promise to reproduce Go's full panic transcript or to install a
+  process-wide handler for production consumers. See the
+  [boundary checks](verify-typed-panic-boundary.sh) and
+  [typed-recovery replay](verify-typed-recover.sh).
+
 The flat-record global subset admits a private immutable literal record and an exact same-package record-table row read from that validated value. Reads produce value snapshots; direct overwrites, addressing, and dynamic initializers are rejected. See [global record trust-boundary checks](verify-flat-globals.sh).
 
 ### Borrowing a local slice header for an indexed store
@@ -144,6 +163,42 @@ The flat-record global subset admits a private immutable literal record and an e
   retain the snapshot. Operand order and the backing write/bounds check are
   unchanged. See the [eligibility and trap controls](verify-borrowed-slice-store.sh)
   and the [paired ASCII85 kernel benchmark](benchmarks/ascii85-kernel/README.md).
+
+### Typed Go slice sorting
+
+- `slices.SortFunc` supports selected `[]string` and `[]int` inputs, including admitted named slices, and a synchronous inline comparator with exact parameters and a Go `int` result. It replays Go 1.26.3's in-place unstable partition sort, including comparator order and partial writes before a comparator panic. The adapter does not snapshot the whole slice or hold its backing borrow across a callback.
+- Exact `slices.Equal` supports matching string/int slices and observes nil and empty as equal. The [sort replay](verify-slices-sort.sh) checks signed comparator ranks, raw string bytes, duplicate keys, aliased views, order-sensitive traces, and a deliberately different insertion threshold. General function values, arbitrary comparator element types, and captured binding reassignment remain unsupported.
+
+### Go byte-string scans
+
+- Private builtin package string constants are inlined from Go type information even across source files in the same package. Exported or named package string constants do not yet have a Rust ABI.
+
+- Exact standard-library `strings.Index` is a byte-substring search; `strings.IndexAny` searches decoded Go runes while returning a byte offset. Both scan without allocating or changing their inputs.
+- `strings.Fields` uses Go's Unicode whitespace set, preserves original field bytes even when the input is malformed UTF-8, and returns an exact-capacity nonnil slice. It sizes the output vector exactly and copies each returned field once to the generated byte-string representation; it never duplicates the whole source for scanning. [Replay](verify-string-scans.sh) compares both Rust profiles with stock Go.
+
+### Local formatted diagnostics
+
+- A same-function, directly called reporter with a verified body of `dst = append(dst, fmt.Sprintf(format, args...))` supports constant `%s`, `%d`, and `%%` against builtin scalars. The lowering evaluates argument expressions before taking the live destination header and uses the pinned heap append semantics. The [reporter replay](verify-format-reporters.sh) checks raw bytes, signed values, source operand order, destination rebinding, and old-buffer aliasing.
+- This subset does not admit reusable variadic Go function values, arbitrary `[]any`, dynamic formatting, escaping callbacks, or deferred calls.
+
+### Deep local DFS over slices
+
+- A directly called, nonescaping local void recursion with one top-level
+  slice range and a sole direct self-call as the loop body can use a Rust
+  heap worklist. It runs the prefix once, saves the slice header and initial
+  length, reads the next element only after the previous child returns, and
+  runs the suffix in postorder. Go parameters remain private to each frame;
+  checked capture bindings remain shared.
+- Requires fresh range variables (or no variables), no other recursive call
+  in the body, and no prefix local used in a child call or in the suffix.
+  Other previously supported recursive shapes keep the ordinary native-call
+  path, which is **not** qualified at large depths. This is not a general
+  Go stack or an extension to escaping closures.
+- [Deep differential replay](verify-recursive-range.sh) compares unchanged
+  stock Go DAG against Rust on a 50,000-node chain and a branching graph
+  with shared descendants, with an 8 MiB main-thread stack in both Rust
+  profiles. It also checks live slice backing after a child updates and
+  grows it, per-frame scope, nil/empty ranges, and emitted-code mutation.
 
 ### Whole Go HTTP ASCII package and simple lowercase
 

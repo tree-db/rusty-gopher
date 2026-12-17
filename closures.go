@@ -7,6 +7,89 @@ import (
 	"strings"
 )
 
+// A type-switch binding is implicit for each case, rather than a Defs
+// entry on the switch identifier. A direct call moved into generated
+// code must not resolve its captured storage by that new Rust spelling.
+func (e Emitter) implicitCaptureShadow(c *ast.CaseClause, captured, callee *types.Var) *ast.CallExpr {
+	v, _ := e.p.Info.Implicits[c].(*types.Var)
+	if v == nil || captured == nil || v == captured || v.Name() != captured.Name() {
+		return nil
+	}
+	var shadowed *ast.CallExpr
+	for _, s := range c.Body {
+		ast.Inspect(s, func(n ast.Node) bool {
+			if shadowed != nil {
+				return false
+			}
+			if call, ok := n.(*ast.CallExpr); ok {
+				if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok && e.p.Info.ObjectOf(id) == callee {
+					shadowed = call
+					return false
+				}
+			}
+			return true
+		})
+		if shadowed != nil {
+			return shadowed
+		}
+	}
+	return nil
+}
+
+// An ordinary closure may still borrow a binding the recursive call needs
+// exclusively. Prove the common disjoint straight-line case by statement
+// order. A use in another local closure or the same statement
+// (including a loop) as recursion is not a proof of disjoint lifetimes.
+func (e Emitter) possibleRecursiveOverlap(f *ast.FuncDecl, found map[*types.Var]*ast.FuncLit, direct map[*ast.Ident]bool) map[*ast.FuncLit]bool {
+	p := e.recursiveLocal
+	overlap := map[*ast.FuncLit]bool{}
+	if p == nil {
+		return overlap
+	}
+	var recursiveCalls []token.Pos
+	calls := map[*types.Var][]token.Pos{}
+	for id := range direct {
+		if v, ok := e.p.Info.Uses[id].(*types.Var); ok {
+			if found[v] != nil {
+				calls[v] = append(calls[v], id.Pos())
+			}
+			if v == p.v && (id.Pos() < p.body.Pos() || id.Pos() >= p.body.End()) {
+				recursiveCalls = append(recursiveCalls, id.Pos())
+			}
+		}
+	}
+	top := func(pos token.Pos) int {
+		for i, stmt := range f.Body.List {
+			if stmt.Pos() <= pos && pos < stmt.End() {
+				return i
+			}
+		}
+		return -1
+	}
+	for v, fn := range found {
+		for _, rec := range recursiveCalls {
+			if rec < fn.Pos() {
+				continue // Before the ordinary closure exists.
+			}
+			recStmt := top(rec)
+			for _, use := range calls[v] {
+				useStmt := top(use)
+				if useStmt < 0 || recStmt < 0 || useStmt >= recStmt {
+					overlap[fn] = true
+					break
+				}
+				for _, nested := range found {
+					if nested.Pos() <= use && use < nested.End() {
+						overlap[fn] = true
+						break
+					}
+				}
+			}
+		}
+	}
+	return overlap
+}
+
 func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 	info := e.p.Info
 	found := map[*types.Var]*ast.FuncLit{}
@@ -23,6 +106,9 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 				if id, ok := x.Lhs[0].(*ast.Ident); ok {
 					if fn, ok := ast.Unparen(x.Rhs[0]).(*ast.FuncLit); ok {
 						if v, ok := info.Defs[id].(*types.Var); ok {
+							if _, reporter := e.formatReporters[v]; reporter {
+								return false
+							}
 							found[v] = fn
 							order = append(order, fn)
 						}
@@ -44,6 +130,14 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 		return true
 	})
 	captured := map[*types.Var]bool{}
+	exclusive := map[*types.Var]bool{}
+	if p := e.recursiveLocal; p != nil {
+		for _, v := range p.captures {
+			exclusive[v] = !p.sharedCaptures[v]
+		}
+	}
+	recOverlap := e.possibleRecursiveOverlap(f, found, direct)
+	var overlapCapture ast.Node
 	for _, fn := range order {
 		sig := info.TypeOf(fn).(*types.Signature)
 		if sig.Variadic() || sig.Results().Len() > 1 || (sig.Results().Len() == 1 && sig.Results().At(0).Name() != "") {
@@ -73,6 +167,9 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 					}
 					if e.slots[v] || e.arraySlots[v] {
 						e.reject(id, "capture of an inline closure or address-taken binding is not lowered")
+					}
+					if overlapCapture == nil && recOverlap[fn] && exclusive[v] {
+						overlapCapture = id
 					}
 					captured[v] = true
 				}
@@ -112,8 +209,12 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 		}
 		return true
 	})
+	if overlapCapture != nil {
+		e.reject(overlapCapture, "ordinary closure may overlap an exclusive recursive capture borrow")
+	}
 	return found
 }
+
 func standardTestT(t types.Type) bool {
 	if t == nil {
 		return false

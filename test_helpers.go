@@ -50,9 +50,15 @@ func (c *Compiler) collectTestHelpers() {
 				if t == nil {
 					continue
 				}
-				if ast.IsExported(n.Name.Name) || !sig.Variadic() && sig.Results().Len() != 0 {
-					c.bad(n.Pos(), "unsupported", "ordinary test helper must be private and return no values")
+				if ast.IsExported(n.Name.Name) {
+					c.bad(n.Pos(), "unsupported", "test helper must be private")
 				}
+				if !sig.Variadic() && (sig.Results().Len() > 1 || sig.Results().Len() == 1 && sig.TypeParams().Len() != 0) {
+					c.bad(n.Pos(), "unsupported", "ordinary test helper supports one result only when nongeneric")
+				}
+				// A result uses the normal Go value lowering. In particular,
+				// returning a pointer must keep its shared slot, not clone
+				// the pointed-to record or replace a nil with a zero value.
 				h := &testHelper{fn: fn, handle: t, callbacks: map[*types.Var]int{}, rangeOnly: rangeOnlyFormals(p, n, sig)}
 				if sig.Variadic() {
 					h.packet = c.planTestPacket(p, n, sig, t)

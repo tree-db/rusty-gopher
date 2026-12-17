@@ -6,7 +6,8 @@ import (
 )
 
 // cmp.Compare on exact Go strings compares bytes, including invalid UTF-8.
-// Other specializations (notably float NaN ordering) need separate support.
+// Builtin ints compare in Go's signed word width, without subtraction. Other
+// specializations (notably float NaN ordering) need separate support.
 func standardCompare(p *Package, call *ast.CallExpr) *ast.Ident {
 	fun := ast.Unparen(call.Fun)
 	switch x := fun.(type) {
@@ -34,12 +35,23 @@ func standardCompare(p *Package, call *ast.CallExpr) *ast.Ident {
 	return sel.Sel
 }
 
-func (e Emitter) compareStrings(call *ast.CallExpr, id *ast.Ident) string {
+func (e Emitter) compareExactOrdered(call *ast.CallExpr, id *ast.Ident) string {
 	inst, ok := e.p.Info.Instances[id]
-	if !ok || inst.TypeArgs.Len() != 1 || !types.Identical(inst.TypeArgs.At(0), types.Typ[types.String]) || call.Ellipsis.IsValid() || len(call.Args) != 2 {
-		e.reject(call, "cmp.Compare requires two direct builtin string arguments")
+	if !ok || inst.TypeArgs.Len() != 1 || call.Ellipsis.IsValid() || len(call.Args) != 2 {
+		e.reject(call, "cmp.Compare requires two direct builtin string or int arguments")
 	}
-	a := e.eval(call.Args[0], types.Typ[types.String])
-	b := e.eval(call.Args[1], types.Typ[types.String])
-	return "{ let _g_cmp_a = " + a + "; let _g_cmp_b = " + b + "; match _g_cmp_a.bytes().cmp(_g_cmp_b.bytes()) { std::cmp::Ordering::Less => -1i64, std::cmp::Ordering::Equal => 0i64, std::cmp::Ordering::Greater => 1i64 } }"
+	t := inst.TypeArgs.At(0)
+	var compare string
+	switch {
+	case types.Identical(t, types.Typ[types.String]):
+		e.checkNamedPanicOperands(call.Args, "string cmp.Compare mixes calls with potentially trapping operands")
+		compare = "_g_cmp_a.bytes().cmp(_g_cmp_b.bytes())"
+	case types.Identical(t, types.Typ[types.Int]):
+		e.checkSiblingTrapOrder(call.Args, "integer cmp.Compare mixes calls with potentially trapping operands")
+		compare = "_g_cmp_a.cmp(&_g_cmp_b)"
+	default:
+		e.reject(call, "cmp.Compare requires two direct builtin string or int arguments")
+	}
+	a, b := e.eval(call.Args[0], t), e.eval(call.Args[1], t)
+	return "{ let _g_cmp_a = " + a + "; let _g_cmp_b = " + b + "; match " + compare + " { std::cmp::Ordering::Less => -1i64, std::cmp::Ordering::Equal => 0i64, std::cmp::Ordering::Greater => 1i64 } }"
 }

@@ -1,0 +1,308 @@
+use crate::go_slice::Slice;
+use crate::go_string::Str;
+
+pub fn index_byte(src: Slice<u8>, key: u8) -> i64 {
+    src.to_vec()
+        .iter()
+        .position(|&v| v == key)
+        .map_or(-1, |n| n as i64)
+}
+pub fn valid_utf8(src: Slice<u8>) -> bool {
+    std::str::from_utf8(&src.to_vec()).is_ok()
+}
+pub fn parse_uint16_hex(src: Str) -> (u64, crate::go_error::GoError) {
+    fn err(src: &Str, why: &[u8]) -> crate::go_error::GoError {
+        let mut out = b"strconv.ParseUint: parsing ".to_vec();
+        out.extend(crate::go_string::go_quote(src));
+        out.extend_from_slice(b": ");
+        out.extend_from_slice(why);
+        crate::go_error::new_text(Str::new(&out))
+    }
+    let mut n = 0u64;
+    if src.bytes().is_empty() {
+        return (0, err(&src, b"invalid syntax"));
+    }
+    for &b in src.bytes() {
+        let k = match b {
+            b'0'..=b'9' => b - b'0',
+            b'a'..=b'f' => b - b'a' + 10,
+            b'A'..=b'F' => b - b'A' + 10,
+            _ => return (0, err(&src, b"invalid syntax")),
+        };
+        n = n * 16 + k as u64;
+        if n > 65535 {
+            return (65535, err(&src, b"value out of range"));
+        }
+    }
+    (n, None)
+}
+
+pub fn valid_json(src: Slice<u8>) -> bool {
+    valid_json_bytes(&src.to_vec())
+}
+pub fn valid_json_bytes(b: &[u8]) -> bool {
+    #[derive(Clone, Copy)]
+    enum Frame {
+        Root,
+        Done,
+        ArrayStart,
+        ArrayValue,
+        ArrayTail,
+        ObjectStart,
+        ObjectKey,
+        ObjectColon,
+        ObjectValue,
+        ObjectTail,
+    }
+    use Frame::*;
+    let mut st = vec![Root];
+    let mut i = 0;
+    fn scan_string(b: &[u8], i: &mut usize) -> bool {
+        if b.get(*i) != Some(&b'"') {
+            return false;
+        }
+        *i += 1;
+        while let Some(&c) = b.get(*i) {
+            *i += 1;
+            match c {
+                b'"' => return true,
+                b'\\' => {
+                    let Some(&esc) = b.get(*i) else {
+                        return false;
+                    };
+                    *i += 1;
+                    match esc {
+                        b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {}
+                        b'u' => {
+                            let Some(h) = b.get(*i..*i + 4) else {
+                                return false;
+                            };
+                            if !h.iter().all(u8::is_ascii_hexdigit) {
+                                return false;
+                            }
+                            *i += 4;
+                        }
+                        _ => return false,
+                    }
+                }
+                0..=31 => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+    fn digits(b: &[u8], i: &mut usize) -> bool {
+        let start = *i;
+        while matches!(b.get(*i), Some(b'0'..=b'9')) {
+            *i += 1
+        }
+        start != *i
+    }
+    while let Some(frame) = st.last().copied() {
+        while matches!(b.get(i), Some(b' ' | b'\r' | b'\t' | b'\n')) {
+            i += 1;
+        }
+        let c = b.get(i).copied();
+        let last = st.len() - 1;
+        match frame {
+            Done => return c.is_none(),
+            ArrayStart if c == Some(b']') => {
+                st.pop();
+                i += 1;
+                continue;
+            }
+            ObjectStart if c == Some(b'}') => {
+                st.pop();
+                i += 1;
+                continue;
+            }
+            ObjectStart | ObjectKey => {
+                if !scan_string(b, &mut i) {
+                    return false;
+                }
+                st[last] = ObjectColon;
+                continue;
+            }
+            ObjectColon => {
+                if c != Some(b':') {
+                    return false;
+                }
+                i += 1;
+                st[last] = ObjectValue;
+                continue;
+            }
+            ArrayTail => {
+                match c {
+                    Some(b']') => {
+                        st.pop();
+                    }
+                    Some(b',') => st[last] = ArrayValue,
+                    _ => return false,
+                };
+                i += 1;
+                continue;
+            }
+            ObjectTail => {
+                match c {
+                    Some(b'}') => {
+                        st.pop();
+                    }
+                    Some(b',') => st[last] = ObjectKey,
+                    _ => return false,
+                };
+                i += 1;
+                continue;
+            }
+            Root => st[last] = Done,
+            ArrayStart | ArrayValue => st[last] = ArrayTail,
+            ObjectValue => st[last] = ObjectTail,
+        };
+        match c {
+            Some(b'{' | b'[') => {
+                if st.len() > 10000 {
+                    return false;
+                }
+                st.push(if c == Some(b'{') {
+                    ObjectStart
+                } else {
+                    ArrayStart
+                });
+                i += 1;
+            }
+            Some(b'"') => {
+                if !scan_string(b, &mut i) {
+                    return false;
+                }
+            }
+            Some(b't' | b'f' | b'n') => {
+                let token: &[u8] = match c {
+                    Some(b't') => b"true",
+                    Some(b'f') => b"false",
+                    _ => b"null",
+                };
+                if b.get(i..i + token.len()) != Some(token) {
+                    return false;
+                }
+                i += token.len();
+            }
+            Some(b'-' | b'0'..=b'9') => {
+                if c == Some(b'-') {
+                    i += 1;
+                }
+                match b.get(i) {
+                    Some(b'0') => i += 1,
+                    Some(b'1'..=b'9') => {
+                        digits(b, &mut i);
+                    }
+                    _ => return false,
+                }
+                if b.get(i) == Some(&b'.') {
+                    i += 1;
+                    if !digits(b, &mut i) {
+                        return false;
+                    }
+                }
+                if matches!(b.get(i), Some(b'e' | b'E')) {
+                    i += 1;
+                    if matches!(b.get(i), Some(b'+' | b'-')) {
+                        i += 1;
+                    }
+                    if !digits(b, &mut i) {
+                        return false;
+                    }
+                }
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+pub fn strings_join(src: Slice<Str>, sep: Str) -> Str {
+    let items = src.to_vec();
+    if items.len() == 1 {
+        return items[0].clone();
+    }
+    let mut bytes = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if i != 0 {
+            bytes.extend_from_slice(sep.bytes());
+        }
+        bytes.extend_from_slice(item.bytes());
+    }
+    Str::new(&bytes)
+}
+
+pub fn strings_fields(src: Str) -> Slice<Str> {
+    fn space(c: i32) -> bool {
+        matches!(c, 0x09..=0x0d | 0x20 | 0x85 | 0xa0 | 0x1680 | 0x2000..=0x200a
+            | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000)
+    }
+    fn split<I: Iterator<Item = (usize, i32)>>(bytes: &[u8], scan: impl Fn() -> I) -> Slice<Str> {
+        let mut in_field = false;
+        let count = scan()
+            .filter(|&(_, rune)| {
+                let next = !space(rune);
+                let starts = !in_field && next;
+                in_field = next;
+                starts
+            })
+            .count();
+        let mut fields = Vec::with_capacity(count);
+        let mut start = None;
+        for (i, rune) in scan().chain(std::iter::once((bytes.len(), 0x20))) {
+            if space(rune) {
+                if let Some(lo) = start.take() {
+                    fields.push(Str::new(&bytes[lo..i]));
+                }
+            } else if start.is_none() {
+                start = Some(i);
+            }
+        }
+        Slice::literal(fields)
+    }
+    let bytes = src.bytes();
+    // Two borrowed passes size the single output vector exactly. No copy of
+    // the source or separate table of field spans is needed.
+    if bytes.is_ascii() {
+        split(bytes, || bytes.iter().copied().map(i32::from).enumerate())
+    } else {
+        split(bytes, || src.char_indices())
+    }
+}
+
+pub fn strings_index(src: Str, needle: Str) -> i64 {
+    let bytes = src.bytes();
+    let pattern = needle.bytes();
+    match pattern {
+        [] => 0,
+        [b] => bytes.iter().position(|x| x == b).map_or(-1, |i| i as i64),
+        _ if bytes.len() < pattern.len() => -1,
+        _ => bytes
+            .windows(pattern.len())
+            .position(|window| window == pattern)
+            .map_or(-1, |i| i as i64),
+    }
+}
+
+pub fn strings_index_any(src: Str, chars: Str) -> i64 {
+    let wanted = chars.bytes();
+    if wanted.is_empty() {
+        return -1;
+    }
+    let bytes = src.bytes();
+    if wanted.is_ascii() {
+        // ASCII characters cannot occur inside the encoding of another rune.
+        let mut set = 0u128;
+        for &b in wanted {
+            set |= 1u128 << b;
+        }
+        return bytes
+            .iter()
+            .position(|&b| b < 128 && ((set >> b) & 1) != 0)
+            .map_or(-1, |i| i as i64);
+    }
+    src.char_indices()
+        .find(|&(_, rune)| chars.char_indices().any(|(_, r)| r == rune))
+        .map_or(-1, |(i, _)| i as i64)
+}

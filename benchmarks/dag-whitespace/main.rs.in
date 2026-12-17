@@ -1,0 +1,74 @@
+use go2rust_output::{go_string::Str, PACKAGE as dag};
+use std::hint::black_box;
+use std::time::Instant;
+
+// Compile this separately from timing so allocation instrumentation cannot
+// account for an observed speedup.
+#[cfg(feature = "count_alloc")]
+mod count {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    static BYTES: AtomicU64 = AtomicU64::new(0);
+    struct Count;
+    #[global_allocator]
+    static GLOBAL: Count = Count;
+
+    unsafe impl GlobalAlloc for Count {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            CALLS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(layout.size() as u64, Relaxed);
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            CALLS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(layout.size() as u64, Relaxed);
+            unsafe { System.alloc_zeroed(layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+            CALLS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(size as u64, Relaxed);
+            unsafe { System.realloc(ptr, layout, size) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) };
+        }
+    }
+
+    pub fn snapshot() -> (u64, u64) {
+        (CALLS.load(Relaxed), BYTES.load(Relaxed))
+    }
+}
+
+#[cfg(not(feature = "count_alloc"))]
+mod count {
+    pub fn snapshot() -> (u64, u64) {
+        (0, 0)
+    }
+}
+
+fn main() {
+    let n: usize = std::env::args().nth(1).unwrap().parse().unwrap();
+    let mut raw = vec![b' '; n];
+    raw.extend_from_slice(b"NONE < a; a < b; b < c;");
+    let src = Str::new(&raw);
+    drop(raw);
+    let before = count::snapshot();
+    let t = Instant::now();
+    let (g, err) = black_box(dag::g_Parse(black_box(src)));
+    let elapsed = t.elapsed().as_nanos();
+    let after = count::snapshot();
+
+    // The benchmark consumes and checks the observed graph, not just timing.
+    assert!(err.is_none(), "well-formed graph failed");
+    let labels = g.with(|v| v.g_Nodes.clone());
+    assert_eq!(labels.len(), 3);
+    for (i, b) in b"abc".iter().enumerate() {
+        assert_eq!(labels.get(i).bytes(), &[*b]);
+    }
+    for (a, b, want) in [(b'b', b'a', true), (b'c', b'a', true), (b'c', b'b', true), (b'a', b'b', false)] {
+        assert_eq!(dag::g_Graph::g_HasEdge(g.clone(), Str::new(&[a]), Str::new(&[b])), want);
+    }
+    println!("{elapsed}\t{}\t{}", after.0 - before.0, after.1 - before.1);
+}

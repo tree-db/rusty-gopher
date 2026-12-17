@@ -94,6 +94,11 @@ func (e Emitter) evalReadOnlySlice(x ast.Expr, want types.Type) string {
 
 // Evaluate the host and all supplied bounds before any range conversion.
 func (e Emitter) viewWithBounds(base string, n *ast.SliceExpr, isString bool) string {
+	// Unlike an addressable array field, this path evaluates the full
+	// host value before staging bounds. Refuse competing traps/calls in
+	// those operands rather than choosing a different Go panic/side effect.
+	e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Low, n.High, n.Max},
+		"slice view mixes calls with potentially trapping operands; evaluation order is not lowered")
 	parts := []ast.Expr{n.Low, n.High, n.Max}
 	if isString {
 		parts = parts[:2]
