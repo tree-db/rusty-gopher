@@ -15,6 +15,12 @@ func (c *Compiler) useSharedStringStorage() {
 	}
 	rt = sharedStringPrefix + rt[at:]
 	rt = strings.ReplaceAll(rt, "Str(Rc::new(s.bytes().repeat(count)))", "Str::from_vec(s.bytes().repeat(count))")
+	if c.usesStringBuilder {
+		if strings.Count(rt, stringAppendRuntime) != 1 {
+			fail("codegen", "unexpected string builder runtime shape")
+		}
+		rt = strings.Replace(rt, stringAppendRuntime, sharedStringBuilderAppend, 1)
+	}
 	c.files[field] = []byte(rt)
 }
 
@@ -84,6 +90,21 @@ impl std::ops::Add<&Str> for Str {
         Rc::make_mut(&mut self.0).extend_from_slice(right.bytes());
         self.2=self.0.len();
         self
+    }
+}
+`
+
+const sharedStringBuilderAppend = `
+impl Str {
+    // The builder owns a full view. Clones returned by String retain their
+    // immutable range and backing; only this builder's stored view grows.
+    pub(crate) fn append_raw(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            debug_assert_eq!(self.1, 0);
+            debug_assert_eq!(self.2, self.0.len());
+            Rc::make_mut(&mut self.0).extend_from_slice(bytes);
+            self.2 = self.0.len();
+        }
     }
 }
 `

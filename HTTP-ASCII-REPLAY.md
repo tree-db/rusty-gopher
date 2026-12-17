@@ -31,3 +31,7 @@ The change adds an opt-in standard-library lowering only for an exact direct
 `strings.ToLower` call. It uses Go's simple Unicode mappings, not Rust's
 multi-scalar or locale-specific mapping. It does not import the Diff/Txtar
 compiler features or make claims about other Unicode transforms.
+
+[Builder compatibility replay](verify-builder-shared.sh) also checks that enabling
+this shared string representation preserves ordinary Builder writes and older
+snapshots. The generated HTTP ASCII crate itself does not use Builder.
