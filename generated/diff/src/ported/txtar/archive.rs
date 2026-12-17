@@ -109,7 +109,7 @@ if (!((crate::go_std::bytes_has_suffix((g_data).clone(), crate::p_3800e674f102c7
 return (crate::go_string::Str::new(&[]), <crate::go_slice::Slice<u8>>::default());
 }
 }
-return (crate::go_std::strings_trim_space(crate::go_string::Str::new(&({let _g_view_host = &((g_data).clone()); let _g_view_bound0 = (crate::p_3800e674f102c76a::g_marker.with(|_g_global| _g_global.clone())).len(); let _g_view_bound1 = (((g_data).clone()).len()).wrapping_sub((crate::p_3800e674f102c76a::g_markerEnd.with(|_g_global| _g_global.clone())).len()); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)}).to_vec())), (g_after).clone());
+return (crate::go_std::strings_trim_space(({let _g_view_host = &((g_data).clone()); let _g_view_bound0 = (crate::p_3800e674f102c76a::g_marker.with(|_g_global| _g_global.clone())).len(); let _g_view_bound1 = (((g_data).clone()).len()).wrapping_sub((crate::p_3800e674f102c76a::g_markerEnd.with(|_g_global| _g_global.clone())).len()); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)}).with_values(crate::go_string::Str::new)), (g_after).clone());
 }
 pub fn g_fixNL(mut g_data: crate::go_slice::Slice<u8>) -> crate::go_slice::Slice<u8> {
 {

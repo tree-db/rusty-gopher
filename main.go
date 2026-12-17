@@ -1467,7 +1467,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
 			}
 			if input := byteSnapshotInput(e.p, n); input != nil {
-				return "crate::go_string::Str::new(&(" + e.eval(input, nil) + ").to_vec())"
+				// Str::new owns a fresh byte snapshot. The slice borrow lives
+				// only through that constructor, after the input was evaluated.
+				return "(" + e.eval(input, nil) + ").with_values(crate::go_string::Str::new)"
 			}
 			to := e.basic(info.TypeOf(n), n)
 			from := e.basic(info.TypeOf(n.Args[0]), n)

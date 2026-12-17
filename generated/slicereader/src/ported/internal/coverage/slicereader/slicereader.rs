@@ -473,7 +473,7 @@ impl crate::p_87d3285678fe9041::g_Reader {
                 return crate::p_87d3285678fe9041::g_toString((g_b).clone());
             }
         }
-        return crate::go_string::Str::new(&((g_b).clone()).to_vec());
+        return ((g_b).clone()).with_values(crate::go_string::Str::new);
     }
 }
 pub fn g_toString(g_b: crate::go_slice::Slice<u8>) -> crate::go_string::Str {

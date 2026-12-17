@@ -112,7 +112,7 @@ fn g_TestFixCase() {
                         }
                     }
                     {
-                        if (crate::go_string::Str::new(&((g_b).clone()).to_vec())
+                        if (((g_b).clone()).with_values(crate::go_string::Str::new)
                             != ((g_tc).clone())
                                 .get(usize::try_from((2i64)).expect("slice bound out of range")))
                         {

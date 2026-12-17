@@ -394,5 +394,5 @@ pub fn g_DecInt(g_decimal: crate::go_string::Str) -> crate::go_string::Str {
             }
         }
     }
-    return crate::go_string::Str::new(&((g_digits).clone()).to_vec());
+    return ((g_digits).clone()).with_values(crate::go_string::Str::new);
 }

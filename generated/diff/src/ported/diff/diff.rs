@@ -147,7 +147,7 @@ g_done = (g_end).clone();
 return g_out.into_bytes();
 }
 pub fn g_lines(mut g_x: crate::go_slice::Slice<u8>) -> crate::go_slice::Slice<crate::go_string::Str> {
-let mut g_l: crate::go_slice::Slice<crate::go_string::Str> = crate::go_std::strings_split_after(crate::go_string::Str::new(&((g_x).clone()).to_vec()), crate::go_string::Str::new(&[10,]));
+let mut g_l: crate::go_slice::Slice<crate::go_string::Str> = crate::go_std::strings_split_after(((g_x).clone()).with_values(crate::go_string::Str::new), crate::go_string::Str::new(&[10,]));
 {
 if (((g_l).clone()).get(usize::try_from((((g_l).clone()).len()).wrapping_sub((1i64))).expect("slice bound out of range")) == crate::go_string::Str::new(&[])) {
 g_l = {let _g_view_host = &((g_l).clone()); let _g_view_bound1 = (((g_l).clone()).len()).wrapping_sub((1i64)); _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)};

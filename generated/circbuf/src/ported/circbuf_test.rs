@@ -287,7 +287,7 @@ if (g_n != ((g_input).clone()).len()) {
 let mut g_expect: crate::go_slice::Slice<u8> = crate::go_slice::Slice::literal((crate::go_string::Str::new(&[101,108,108,111,])).bytes().to_vec());
 {
 if (!crate::go_std::equal_bytes({ let _g_receiver = (g_buf).clone(); crate::p_0ed23859fc7de9ee::g_Buffer::g_Bytes(_g_receiver) }, (g_expect).clone())) {
-{ let mut _g_error_line = { let _g_format_arg_2 = crate::go_string::Str::new(&({ let _g_receiver = (g_buf).clone(); crate::p_0ed23859fc7de9ee::g_Buffer::g_Bytes(_g_receiver) }).to_vec()); let mut _g_error_line = Vec::<u8>::new(); _g_error_line.push(98); _g_error_line.push(97); _g_error_line.push(100); _g_error_line.push(58); _g_error_line.push(32); _g_error_line.extend_from_slice((_g_format_arg_2).bytes());  _g_error_line }; _g_failed = true; _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } std::panic::resume_unwind(Box::new("Go test Fatalf")); };
+{ let mut _g_error_line = { let _g_format_arg_2 = ({ let _g_receiver = (g_buf).clone(); crate::p_0ed23859fc7de9ee::g_Buffer::g_Bytes(_g_receiver) }).with_values(crate::go_string::Str::new); let mut _g_error_line = Vec::<u8>::new(); _g_error_line.push(98); _g_error_line.push(97); _g_error_line.push(100); _g_error_line.push(58); _g_error_line.push(32); _g_error_line.extend_from_slice((_g_format_arg_2).bytes());  _g_error_line }; _g_failed = true; _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } std::panic::resume_unwind(Box::new("Go test Fatalf")); };
 }
 }
 })();

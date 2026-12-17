@@ -74,6 +74,6 @@ pub fn g_Reset(mut g_b: crate::go_ptr::Ptr<Self>) {
 }
 impl crate::p_0ed23859fc7de9ee::g_Buffer {
 pub fn g_String(mut g_b: crate::go_ptr::Ptr<Self>) -> crate::go_string::Str {
-return crate::go_string::Str::new(&({ let _g_receiver = (g_b).clone(); crate::p_0ed23859fc7de9ee::g_Buffer::g_Bytes(_g_receiver) }).to_vec());
+return ({ let _g_receiver = (g_b).clone(); crate::p_0ed23859fc7de9ee::g_Buffer::g_Bytes(_g_receiver) }).with_values(crate::go_string::Str::new);
 }
 }

@@ -342,7 +342,7 @@ pub fn g_Join(
         }
     }
     return (
-        crate::go_string::Str::new(&((g_buf).clone()).to_vec()),
+        ((g_buf).clone()).with_values(crate::go_string::Str::new),
         <Option<std::rc::Rc<crate::go_string::Str>>>::default(),
     );
 }
