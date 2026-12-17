@@ -670,6 +670,15 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 		} // Go has no negative constant zero.
 		return fmt.Sprintf("f64::from_bits(0x%016x_u64)", math.Float64bits(f))
 	}
+	// Go's typed symbolic pass can retain the exact constant as Float
+	// until a type parameter receives an integer instantiation.
+	if e.genericName != "" && (s[0] == 'i' || s[0] == 'u') && tv.Value.Kind() == constant.Float {
+		v := constant.ToInt(tv.Value)
+		if v.Kind() != constant.Int {
+			e.reject(n, "integer specialization requires an exact integer constant")
+		}
+		tv.Value = v
+	}
 	switch tv.Value.Kind() {
 	case constant.Bool:
 		return tv.Value.String()

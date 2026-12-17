@@ -67,6 +67,8 @@ func divide[T int|float64]() T { return T(1)/T(2) }
 func huge[T uint64]() T { return T(uint64(18446744073709551615)) }
 func zero[T float64]() T { return -T(0) }
 func inc[T uint8]() T { return T(255)+1 }
+func implicit[T int|int64]() T { var x T = 1.0; return x + 2.0 }
+func direct[T int]() T { return 4.0 }
 func add[T int|string](x,y T) T {return x+y}
 GO
 cat >"$g/main.go" <<'GO'
@@ -77,6 +79,7 @@ func main() {
  fmt.Println(divide[int](), divide[float64]()>0, huge[uint64](), inc[byte]())
  if 1/zero[float64]()>0 {panic("lost signed zero")}
  fmt.Println(add(8,9),add("left","right"))
+ fmt.Println(implicit[int](),implicit[int64](),direct[int]())
 }
 GO
 cat >"$g/poly_test.go" <<'GO'
