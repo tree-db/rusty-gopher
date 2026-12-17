@@ -3,8 +3,10 @@ pub fn g_Walk(g_steps: i64, g_up: bool) -> String {
     let mut g_r: String = crate::p_defd30954e72e4a8::g_label(g_up);
     {
         let mut g_i: i64 = (0i64);
-        while (g_i < g_steps) {
-            g_r = ((g_r).clone() + &(String::from(".")));
+        'go_loop_440: while (g_i < g_steps) {
+            'go_body_440: {
+                g_r = ((g_r).clone() + &(String::from(".")));
+            }
             g_i = g_i.wrapping_add(1i64);
         }
     }
@@ -17,14 +19,15 @@ pub fn g_SumSkip() -> i64 {
     let mut g_total: i64 = Default::default();
     {
         let mut g_i: i64 = (0i64);
-        while (g_i < (4i64)) {
-            {
-                if (g_i == (1i64)) {
-                    g_i = g_i.wrapping_add(1i64);
-                    continue;
+        'go_loop_599: while (g_i < (4i64)) {
+            'go_body_599: {
+                {
+                    if (g_i == (1i64)) {
+                        break 'go_body_599;
+                    }
                 }
+                g_total = g_total.wrapping_add(g_i);
             }
-            g_total = g_total.wrapping_add(g_i);
             g_i = g_i.wrapping_add(1i64);
         }
     }

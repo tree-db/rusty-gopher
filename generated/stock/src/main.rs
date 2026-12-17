@@ -1,6 +1,7 @@
 #![allow(
     dead_code,
     unused_parens,
+    unused_labels,
     non_snake_case,
     non_upper_case_globals,
     unreachable_code

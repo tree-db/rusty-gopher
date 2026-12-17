@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/demo/main.go",
+      "rust": "src/ported/cmd/demo/main.rs",
+      "package": "example.net/appendcheck/cmd/demo",
+      "role": "production",
+      "sha256": "e12b686b8fd3f2f49d41c000e7cd66d2889e326cf943d9fd2431faeeff1177df"
+    },
+    {
+      "go": "growth/growth.go",
+      "rust": "src/ported/growth/growth.rs",
+      "package": "example.net/appendcheck/growth",
+      "role": "production",
+      "sha256": "d550926118eb967ff05d0ceb257e47da757c5056fb3d29af9ffd680763f1c6ff"
+    },
+    {
+      "go": "growth/growth_test.go",
+      "rust": "src/ported/growth/growth_test.rs",
+      "package": "example.net/appendcheck/growth",
+      "role": "test",
+      "sha256": "a7726a0d39c99dcce4f1ddabe109386ccdb77435223a436210d0b1bff668797d"
+    }
+  ],
+  "not_selected": null
+}

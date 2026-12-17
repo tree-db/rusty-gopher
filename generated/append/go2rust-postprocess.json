@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-postprocess/v1",
+  "mode": "fix",
+  "rustfmt": "rustfmt 1.8.0-stable (01f6ddf758 2026-02-11)",
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "cargo": "cargo 1.93.1 (083ac5135 2025-12-15)",
+  "fixed_files": [
+    "src/ported/cmd/demo/main.rs",
+    "src/ported/growth/growth.rs",
+    "src/ported/growth/growth_test.rs"
+  ],
+  "warnings": []
+}

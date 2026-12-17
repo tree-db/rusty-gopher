@@ -1,4 +1,4 @@
-# Go → Rust transpiler v0.4
+# Go → Rust transpiler v0.8
 
 This is an executable source-to-source compiler for an explicit Go subset, not
 a manual port or an inventory-only tool. The compiler itself is Go and uses
@@ -52,17 +52,57 @@ and tuple forwarding, grouped local declarations, and parallel assignment
 a narrow native
 `fmt.Println`, and internal `TestX(*testing.T)` using Fatal.
 Ordinary successful writes to stdout, not Go's full formatting or panic
-semantics, are qualified. Indexing, global state, slices, maps, pointers, named results and naked returns, embedded/tagged fields, methods,
+semantics, are qualified. Global state, maps, pointers, named results and naked returns, embedded/tagged fields, methods,
 interfaces, goroutines, most standard-library calls, external tests, cgo,
 and assembly are not covered. Unsupported syntax is rejected before an
 output workspace is published. Go frontend failures are reported separately
 and might have package diagnostics rather than one source position.
 
+**Fixed arrays and shifts:** Unnamed fixed arrays of supported scalar types
+(including strings) have zero values, positional, keyed and inferred-length
+literals, pass/return by value, equality, indexed reads/simple writes, and
+len/cap. Array slicing, range, fields and nested arrays are not admitted.
+Integer shifts preserve typed widths, overflow and sign extension; oversized
+counts do not wrap, and negative runtime counts fail. Go and Rust panic
+messages and exit codes are not normalized.
+
+**Slice subset:** Scalar and supported UTF-8 string slices use a native Rust
+shared backing store with a copied length/capacity header. This preserves
+Go's aliasing on assignment, function calls, and two- or three-index reslices.
+Supported: nil vs non-nil empty, unkeyed literals, make, len/cap, bounds-checked
+reads/writes, and overlapping copy in either direction. By default append is unsupported; see the explicit profile below. Other omissions: slice fields, named or
+nested slice types, keyed literals, indexed compound/multiple assignment,
+and string-to-byte-slice copy. Successful behavior is compared; Rust panic
+text and Go panic/recover are not claimed equivalent.
+
+**Append, opt in:** Pass `--append-profile go1.26.3-linux-amd64-v1-heap`
+to translate fixed-arity and same-type slice spread append for supported
+primitive slices. Build the Go oracle with
+`-gcflags=all=-d=variablemakethreshold=0` (disables Go's speculative
+stack-buffer path). The translator checks version/GOOS/GOARCH/GOAMD64, empty
+GOEXPERIMENT and GOFLAGS, and hashes the selected toolchain sources for
+this profile. The generated project records the oracle flag and source
+hashes. It preserves nilness for empty appends, reuses shared backing when
+capacity suffices, and detaches on growth. Capacity parity is only claimed
+for the tested compiler/profile and successful allocations, not for
+arbitrary stock Go builds, other tools or platforms. For example, a local nil
+`[]int` appended with one value returned capacity 4 in the normal Go build
+and 1 with this exact heap profile; for a local nil `[]byte` it was 32 versus 8. `append([]byte,
+string...)` and named/nested slices are unsupported.
+
+**Range:** Supported over typed integers (or integer literals), supported
+UTF-8 strings (UTF-8 byte offsets and Unicode code points), and the above
+primitive slices. Slice range captures the header/length once while reading
+each element at the start of its iteration, so writes through another view
+affect later elements. Supports no binding, blank bindings, fresh bindings,
+and assignment to existing local identifiers. Range over maps, arrays,
+iterators, channels, or with labeled branches is not supported.
+
 The fixtures and files under `generated/` are included. The Rust examples
 are emissions, not hand-written replacements. The replay translates and
 relocates the outputs, verifies reproducibility and input digests, compares
-four unrelated original programs plus a renamed/changed one against generated
+eight unrelated original programs plus a renamed/changed one against generated
 Rust in debug and release, requires all named Rust tests, and proves changes
-to three Go assertions fail the generated tests. Negative fixtures check unsupported
+to seven Go assertions fail the generated tests. Negative fixtures check unsupported
 syntax and unchanged pre-existing output. The runtime is run without Go in
 PATH. This is not a full-language or TreeDB transpilation claim.

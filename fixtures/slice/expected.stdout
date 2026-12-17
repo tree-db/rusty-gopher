@@ -1,0 +1,16 @@
+zero true false false 0 0 true
+share 2 4 2 1 17 20
+hidden 0 0
+caps 2 3 2 2 21
+overlap 3 17 17 21 40
+strings 2 one one two
+eval set-slice
+eval set-index
+eval set-value
+set 22 22 22
+eval slice-base
+eval low
+eval high
+eval max
+view 2 3 17 21
+overlap-left 3 17 21 40 40

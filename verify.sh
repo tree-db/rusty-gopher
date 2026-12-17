@@ -7,10 +7,15 @@ export GOTOOLCHAIN=local GOPROXY=off
 rustc_actual=$(command -v rustc); cargo_actual=$(command -v cargo)
 mkdir "$w/runtime"
 check(){
-  local source=$1 alias=$2 cmd=$3 tests=$4 mode=${5:-fix}
+  local source=$1 alias=$2 cmd=$3 tests=$4 mode=${5:-fix} profile=${6:-}
+  local profile_args=() go_profile=()
+  if [[ -n "$profile" ]];then
+   profile_args+=(--append-profile "$profile")
+   go_profile+=(-gcflags=all=-d=variablemakethreshold=0)
+  fi
   local generated="$w/generated-$alias" final="$w/relocated-$alias"
-  "$w/go2rust" translate --source "$source" --out "$generated" --postprocess "$mode"
-  "$w/go2rust" translate --source "$source" --out "$w/repeated-$alias" --postprocess "$mode"
+  "$w/go2rust" translate --source "$source" --out "$generated" --postprocess "$mode" "${profile_args[@]}"
+  "$w/go2rust" translate --source "$source" --out "$w/repeated-$alias" --postprocess "$mode" "${profile_args[@]}"
   diff -ru "$generated" "$w/repeated-$alias"
   python3 - "$source" "$generated" "$tests" <<'PY'
 import hashlib,json,sys
@@ -27,7 +32,7 @@ assert not list(r.rglob('*.go'))
 PY
   if [[ -d "$d/generated/$alias" ]]; then diff -ru "$d/generated/$alias" "$generated";fi
   mv "$generated" "$final"
-  (cd "$source"; go test -buildvcs=false ./...; go build -buildvcs=false -trimpath -o "$w/go-$alias" "$cmd")
+  (cd "$source"; go test -buildvcs=false "${go_profile[@]}" ./...; go build -buildvcs=false "${go_profile[@]}" -trimpath -o "$w/go-$alias" "$cmd")
   run_empty "$w/go-$alias" "$w/go-$alias.out"
   if [[ -f "$source/expected.stdout" ]]; then cmp "$source/expected.stdout" "$w/go-$alias.out"; fi
   for profile in debug release;do
@@ -41,10 +46,37 @@ PY
    cmp "$w/go-$alias.out" "$w/rust-$alias.out"; cmp "$w/go-$alias.out.err" "$w/rust-$alias.out.err"
   done
 }
-run_empty(){(cd "$w/runtime"; PATH='' "$1") > "$2" 2>"$2.err";}
+run_empty(){
+ python3 - "$1" "$2" "$w/runtime" <<'PYTHON'
+import subprocess,sys
+from pathlib import Path
+exe,out,work=sys.argv[1:]
+with Path(out).open("wb") as stdout, Path(out+".err").open("wb") as stderr:
+ subprocess.run([exe],cwd=work,env={"PATH":""},stdout=stdout,stderr=stderr,timeout=10,check=True)
+PYTHON
+}
 check "$d/fixtures/tariff" tariff ./cmd/smoke 2
 check "$d/fixtures/route" route ./cmd/route 3
 check "$d/fixtures/stock" stock ./cmd/show 2
+check "$d/fixtures/slice" slice ./cmd/demo 2
+check "$d/fixtures/range" range ./cmd/demo 2
+check "$d/fixtures/fixed" fixed ./cmd/demo 2
+bash "$d/verify-shifts.sh" "$w/go2rust"
+heap=go1.26.3-linux-amd64-v1-heap
+check "$d/fixtures/append" append ./cmd/demo 2 fix "$heap"
+check "$d/fixtures/append" append-raw ./cmd/demo 2 none "$heap"
+check "$d/fixtures/append" append-fmt ./cmd/demo 2 fmt "$heap"
+if GOAMD64=v2 "$w/go2rust" translate --append-profile "$heap" --source "$d/fixtures/append" --out "$w/wrong-profile" > "$w/wrong-profile.log" 2>&1;then exit 1;fi
+grep -q '"code":"append-profile"' "$w/wrong-profile.log"
+test ! -e "$w/wrong-profile"
+mkdir "$w/string-spread"
+printf 'module example.org/bytespread\n\ngo 1.23\n' > "$w/string-spread/go.mod"
+printf 'package main\nfunc main(){var b []byte;b=append(b,"Aλ"...);_=b}\n' > "$w/string-spread/main.go"
+(cd "$w/string-spread";go test -buildvcs=false -gcflags=all=-d=variablemakethreshold=0 ./...)
+if "$w/go2rust" translate --append-profile "$heap" --source "$w/string-spread" --out "$w/string-spread-rust" > "$w/string-spread.log" 2>&1;then exit 1;fi
+grep -q 'append spread requires same primitive slice type' "$w/string-spread.log"
+test ! -e "$w/string-spread-rust"
+
 check "$d/fixtures/tuple" tuple ./cmd/demo 2
 check "$d/fixtures/tuple" tuple-raw ./cmd/demo 2 none
 check "$d/fixtures/tuple" tuple-check ./cmd/demo 2 check
@@ -90,7 +122,39 @@ if (cd "$w/mutated-tuple"; go test -buildvcs=false ./...) > "$w/mutated-tuple-go
 if cargo test --locked --offline --manifest-path "$w/mutated-tuple-rust/Cargo.toml" > "$w/mutated-tuple-rust.log" 2>&1;then exit 1;fi
 grep -q 'FAIL: TestParallel' "$w/mutated-tuple-go.log"
 grep -q 'g_TestParallel.*FAILED' "$w/mutated-tuple-rust.log"
-for feature in closure goroutine pointer embedded invalid;do
+cp -a "$d/fixtures/slice" "$w/mutated-slice"
+sed 's/s\[1\] != 43/s[1] != 44/' "$w/mutated-slice/window/view_test.go" > "$w/changed-slice-test"
+mv "$w/changed-slice-test" "$w/mutated-slice/window/view_test.go"
+"$w/go2rust" translate --source "$w/mutated-slice" --out "$w/mutated-slice-rust"
+if (cd "$w/mutated-slice"; go test -buildvcs=false ./...) > "$w/mutated-slice-go.log" 2>&1;then exit 1;fi
+if cargo test --locked --offline --manifest-path "$w/mutated-slice-rust/Cargo.toml" > "$w/mutated-slice-rust.log" 2>&1;then exit 1;fi
+grep -q 'FAIL: TestSharedHeader' "$w/mutated-slice-go.log"
+grep -q 'g_TestSharedHeader.*FAILED' "$w/mutated-slice-rust.log"
+cp -a "$d/fixtures/range" "$w/mutated-range"
+sed 's/got != 173/got != 174/' "$w/mutated-range/scan/scan_test.go" > "$w/changed-range-test"
+mv "$w/changed-range-test" "$w/mutated-range/scan/scan_test.go"
+"$w/go2rust" translate --source "$w/mutated-range" --out "$w/mutated-range-rust"
+if (cd "$w/mutated-range"; go test -buildvcs=false ./...) > "$w/mutated-range-go.log" 2>&1;then exit 1;fi
+if cargo test --locked --offline --manifest-path "$w/mutated-range-rust/Cargo.toml" > "$w/mutated-range-rust.log" 2>&1;then exit 1;fi
+grep -q 'FAIL: TestRangeHeader' "$w/mutated-range-go.log"
+grep -q 'g_TestRangeHeader.*FAILED' "$w/mutated-range-rust.log"
+cp -a "$d/fixtures/append" "$w/mutated-append"
+sed 's/cap(shared) != 4/cap(shared) != 5/' "$w/mutated-append/growth/growth_test.go" > "$w/changed-append-test"
+mv "$w/changed-append-test" "$w/mutated-append/growth/growth_test.go"
+"$w/go2rust" translate --append-profile "$heap" --source "$w/mutated-append" --out "$w/mutated-append-rust"
+if (cd "$w/mutated-append"; go test -buildvcs=false -gcflags=all=-d=variablemakethreshold=0 ./...) > "$w/mutated-append-go.log" 2>&1;then exit 1;fi
+if cargo test --locked --offline --manifest-path "$w/mutated-append-rust/Cargo.toml" > "$w/mutated-append-rust.log" 2>&1;then exit 1;fi
+grep -q 'FAIL: TestAppendOverlapAndDetach' "$w/mutated-append-go.log"
+grep -q 'g_TestAppendOverlapAndDetach.*FAILED' "$w/mutated-append-rust.log"
+cp -a "$d/fixtures/fixed" "$w/mutated-fixed"
+sed 's/L8(1, 7) != -128/L8(1, 7) != -127/' "$w/mutated-fixed/bits/bits_test.go" > "$w/changed-fixed-test"
+mv "$w/changed-fixed-test" "$w/mutated-fixed/bits/bits_test.go"
+"$w/go2rust" translate --source "$w/mutated-fixed" --out "$w/mutated-fixed-rust"
+if (cd "$w/mutated-fixed"; go test -buildvcs=false ./...) > "$w/mutated-fixed-go.log" 2>&1;then exit 1;fi
+if cargo test --locked --offline --manifest-path "$w/mutated-fixed-rust/Cargo.toml" > "$w/mutated-fixed-rust.log" 2>&1;then exit 1;fi
+grep -q 'FAIL: TestGoShiftWidths' "$w/mutated-fixed-go.log"
+grep -q 'g_TestGoShiftWidths.*FAILED' "$w/mutated-fixed-rust.log"
+for feature in closure goroutine pointer embedded append parallel-index array-slice invalid;do
  mkdir "$w/$feature"
  printf 'module example.org/deferred\n\ngo 1.23\n' > "$w/$feature/go.mod"
  case "$feature" in
@@ -98,6 +162,9 @@ for feature in closure goroutine pointer embedded invalid;do
   goroutine) printf 'package main\nfunc run(){}\nfunc main(){go run()}\n' > "$w/$feature/main.go";;
   pointer) printf 'package main\ntype Ptr struct{ Count *int64 }\nfunc main(){}\n' > "$w/$feature/main.go";;
   embedded) printf 'package main\ntype Count struct{ N int64 }\ntype Box struct{ Count }\nfunc main(){}\n' > "$w/$feature/main.go";;
+  append) printf 'package main\nfunc main(){s:=[]int64{1};s=append(s,2);_=s}\n' > "$w/$feature/main.go";;
+  parallel-index) printf 'package main\nfunc main(){s:=[]int64{1,2};i:=0;s[i],i=9,1;_=i}\n' > "$w/$feature/main.go";;
+  array-slice) printf 'package main\nfunc main(){a:=[3]int{1};s:=a[:];_=s}\n' > "$w/$feature/main.go";;
   invalid) printf 'package main\nfunc main(){missing()}\n' > "$w/$feature/main.go";;
  esac
  if [[ "$feature" != invalid ]];then (cd "$w/$feature";go test -buildvcs=false ./...);fi
@@ -108,4 +175,4 @@ done
 mkdir "$w/existing";printf sentinel > "$w/existing/keep"
 if "$w/go2rust" translate --source "$d/fixtures/tariff" --out "$w/existing";then exit 1;fi
 test "$(cat "$w/existing/keep")" = sentinel
-echo 'PASS: 4 independent programs + renamed/changed input; exact native debug/release, 9 distinct named tests, all three changed Go assertions fail generated Rust, unsupported inputs rejected without partial workspace'
+echo 'PASS: 8 independent programs + renamed/changed input; exact native debug/release, 17 distinct named tests, all seven changed Go assertions fail generated Rust, unsupported inputs rejected without partial workspace'

@@ -1,0 +1,18 @@
+narrow -128 0 -20 -2 -1 0 254 1 0
+huge 0 -1 0
+context 0 256
+compound -1
+tag 1
+index 7
+order 128
+zero 40 40 0
+index 1
+tag 2
+copies 1 2 7 7 3 3 false
+tag 3
+tag 4
+tag 5
+keyed 10 20 0 40 0
+array-expr
+len-eval 3
+array-strings cold warm hot

@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/demo/main.go",
+      "rust": "src/ported/cmd/demo/main.rs",
+      "package": "example.net/windows/cmd/demo",
+      "role": "production",
+      "sha256": "793524b8b5484ed1948bf7be779c58a6f1996fc2201c78c7cdef3bd8b5399a77"
+    },
+    {
+      "go": "window/view.go",
+      "rust": "src/ported/window/view.rs",
+      "package": "example.net/windows/window",
+      "role": "production",
+      "sha256": "80bb9633740436f358d4f416a4aceb2b674989ba734af704fe74388fd8355a27"
+    },
+    {
+      "go": "window/view_test.go",
+      "rust": "src/ported/window/view_test.rs",
+      "package": "example.net/windows/window",
+      "role": "test",
+      "sha256": "9a141682a690cdc6ddc705af8f49733b029722b26c1afc7db21dae95e4148f2d"
+    }
+  ],
+  "not_selected": null
+}

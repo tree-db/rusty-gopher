@@ -1,0 +1,18 @@
+eval snapshot 4
+visit 0 10
+visit 1 21
+visit 2 31
+visit 3 40
+after 1 90 11 21 31
+eval indices 4
+blank 6 52
+eval nil 0
+empty -9 -8
+assigned 1 21
+typed 0
+typed 1
+typed 2
+count 2 nested 6
+rune 0 97
+rune 1 233
+rune 3 128578

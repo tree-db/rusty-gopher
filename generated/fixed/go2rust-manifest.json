@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "bits/bits.go",
+      "rust": "src/ported/bits/bits.rs",
+      "package": "example.net/fixedcheck/bits",
+      "role": "production",
+      "sha256": "96b1ee65eeef3bb87e43e846d3616f8f5416d7f3463be2d639bcae12d0ca68d5"
+    },
+    {
+      "go": "bits/bits_test.go",
+      "rust": "src/ported/bits/bits_test.rs",
+      "package": "example.net/fixedcheck/bits",
+      "role": "test",
+      "sha256": "f9751683176e5bb8319a1c13296cee4e403ec575bbb637a03a64cc2357c684fe"
+    },
+    {
+      "go": "cmd/demo/main.go",
+      "rust": "src/ported/cmd/demo/main.rs",
+      "package": "example.net/fixedcheck/cmd/demo",
+      "role": "production",
+      "sha256": "aaa38b416cd81170369c481cfd52400f214718de8eaeca92e9da80669d5ffece"
+    }
+  ],
+  "not_selected": null
+}

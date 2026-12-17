@@ -3,13 +3,16 @@ pub fn g_Score(g_x: i64, g_rush: bool) -> i64 {
     let mut g_subtotal: i64 = Default::default();
     {
         let mut g_i: i64 = (0i64);
-        while (g_i < g_x) {
-            {
-                if ((g_i).wrapping_rem((2i64)) == (0i64)) {
-                    g_subtotal = g_subtotal.wrapping_add(crate::p_a342e865f0b07431::g_step(g_i));
-                } else {
-                    {
-                        g_subtotal = g_subtotal.wrapping_sub(1i64);
+        'go_loop_222: while (g_i < g_x) {
+            'go_body_222: {
+                {
+                    if ((g_i).wrapping_rem((2i64)) == (0i64)) {
+                        g_subtotal =
+                            g_subtotal.wrapping_add(crate::p_a342e865f0b07431::g_step(g_i));
+                    } else {
+                        {
+                            g_subtotal = g_subtotal.wrapping_sub(1i64);
+                        }
                     }
                 }
             }

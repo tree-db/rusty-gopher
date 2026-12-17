@@ -2,13 +2,15 @@
 pub fn g_main() {
     {
         let mut g_i: i64 = (-2i64);
-        while (g_i <= (7i64)) {
-            println!(
-                "{} {} {}",
-                g_i,
-                crate::p_a342e865f0b07431::g_Score(g_i, false),
-                crate::p_a342e865f0b07431::g_Score(g_i, true)
-            );
+        'go_loop_806: while (g_i <= (7i64)) {
+            'go_body_806: {
+                println!(
+                    "{} {} {}",
+                    g_i,
+                    crate::p_a342e865f0b07431::g_Score(g_i, false),
+                    crate::p_a342e865f0b07431::g_Score(g_i, true)
+                );
+            }
             g_i = g_i.wrapping_add(1i64);
         }
     }

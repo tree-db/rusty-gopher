@@ -36,12 +36,14 @@ type Package struct {
 	State int
 }
 type Compiler struct {
-	root     string
-	fs       *token.FileSet
-	pkgs     map[string]*Package
-	ext      types.Importer
-	files    map[string][]byte
-	manifest []Entry
+	root        string
+	fs          *token.FileSet
+	pkgs        map[string]*Package
+	ext         types.Importer
+	files       map[string][]byte
+	manifest    []Entry
+	usesSlice   bool
+	heapClasses string
 }
 type Entry struct {
 	Go      string `json:"go"`
@@ -79,6 +81,7 @@ func run() (exit int) {
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
 	out := f.String("out", "", "new output directory")
+	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
@@ -88,7 +91,10 @@ func run() (exit int) {
 	default:
 		fail("postprocess-mode", "expected fix, check, fmt or none")
 	}
-	c := load(*src)
+	if *appendProfile != "" && *appendProfile != heapMode {
+		fail("append-profile", "unrecognized profile")
+	}
+	c := load(*src, *appendProfile)
 	c.emit()
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
@@ -110,7 +116,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src string) *Compiler {
+func load(src, appendProfile string) *Compiler {
 	root, e := filepath.Abs(src)
 	if e != nil {
 		fail("source", e.Error())
@@ -126,7 +132,15 @@ func load(src string) *Compiler {
 	if e != nil || strings.TrimSpace(string(aa)) != "amd64" {
 		fail("platform", "initial target requires Go amd64")
 	}
-	cmd := exec.Command("go", "list", "-buildvcs=false", "-deps", "-export", "-json", "./...", "fmt", "testing")
+	args := []string{"list", "-buildvcs=false", "-deps", "-export", "-json"}
+	if appendProfile != "" {
+		var receipt []byte
+		c.heapClasses, receipt = loadHeapProfile(root)
+		c.files["go2rust-append-profile.json"] = receipt
+		args = append(args, heapBuildFlag)
+	}
+	args = append(args, "./...", "fmt", "testing")
+	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
@@ -259,7 +273,8 @@ type Emitter struct {
 	p        *Package
 	test     bool
 	tname    string
-	loopPost *string
+	loopExit string
+	loopNext string
 }
 
 func (e Emitter) reject(n ast.Node, detail string) { e.c.bad(n.Pos(), "unsupported", detail) }
@@ -302,7 +317,71 @@ func (e Emitter) object(o types.Object, s string) string {
 	}
 	return name(s)
 }
+func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
+	if t == nil {
+		return nil
+	}
+	q, ok := t.(*types.Slice)
+	if !ok {
+		return nil
+	}
+	e.basic(q.Elem(), n)
+	e.c.usesSlice = true
+	return q
+}
+func (e Emitter) index(x ast.Expr) string {
+	t := e.basic(e.p.Info.TypeOf(x), x)
+	if t[0] != 'i' && t[0] != 'u' {
+		e.reject(x, "non-integer index")
+	}
+	return "usize::try_from(" + e.eval(x, nil) + ").expect(\"slice bound out of range\")"
+}
+func (e Emitter) bound(x ast.Expr) string {
+	if x == nil {
+		return "None"
+	}
+	return "Some(" + e.index(x) + ")"
+}
+func (e Emitter) arrayType(t types.Type, n ast.Node) *types.Array {
+	if a, ok := t.(*types.Array); ok {
+		e.basic(a.Elem(), n)
+		return a
+	}
+	return nil
+}
+func (e Emitter) zero(t types.Type, n ast.Node) string {
+	if e.arrayType(t, n) != nil {
+		return "std::array::from_fn(|_| Default::default())"
+	}
+	return "Default::default()"
+}
+func (e Emitter) shift(op token.Token, a string, count ast.Expr, valueType types.Type, n ast.Node) string {
+	t := e.basic(valueType, n)
+	if !strings.HasPrefix(t, "i") && !strings.HasPrefix(t, "u") {
+		e.reject(n, "unsupported shift value")
+	}
+	typ := e.p.Info.TypeOf(count)
+	if b, ok := typ.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 {
+		typ = types.Typ[types.Uint64]
+	}
+	rhs := e.eval(count, typ)
+	m, over := "wrapping_shl", "0"+t
+	if op == token.SHR || op == token.SHR_ASSIGN {
+		m = "wrapping_shr"
+		if t[0] == 'i' {
+			over = "_gsval >> (" + t + "::BITS - 1)"
+		}
+	}
+	return "{ let _gsval: " + t + " = " + a + "; let _gscount = u64::try_from(" + rhs + ").expect(\"negative shift\"); if _gscount >= " + t + "::BITS as u64 { " + over + " } else { _gsval." + m + "(_gscount as u32) } }"
+}
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
+	if a := e.arrayType(t, n); a != nil {
+		return fmt.Sprintf("[%s; %d]", e.basic(a.Elem(), n), a.Len())
+	}
+	if q := e.sliceType(t, n); q != nil {
+		return "crate::go_slice::Slice<" + e.basic(q.Elem(), n) + ">"
+	}
+
 	if v, ok := t.(*types.Named); ok {
 		o := v.Obj()
 		if _, ok := v.Underlying().(*types.Struct); ok && o.Pkg() != nil &&
@@ -314,7 +393,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 }
 func (e Emitter) readValue(t types.Type, n ast.Node, v string) string {
 	r := e.valueType(t, n)
-	if r == "String" || strings.HasPrefix(r, "crate::") {
+	if r == "String" || strings.HasPrefix(r, "crate::") || strings.HasPrefix(r, "[") {
 		return "(" + v + ").clone()"
 	}
 	return v
@@ -341,6 +420,12 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	for _, f := range node.Fields.List {
 		if len(f.Names) == 0 || f.Tag != nil {
 			e.reject(f, "embedded or tagged field")
+		}
+		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Slice); ok {
+			e.reject(f.Type, "slice-valued struct field not lowered")
+		}
+		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Array); ok {
+			e.reject(f.Type, "array-valued struct field not lowered")
 		}
 		t := e.valueType(e.p.Info.TypeOf(f.Type), f.Type)
 		for _, id := range f.Names {
@@ -382,6 +467,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	switch n := x.(type) {
 	case *ast.Ident:
 		o := info.ObjectOf(n)
+		if _, isNil := o.(*types.Nil); isNil {
+			if q := e.sliceType(want, n); q != nil {
+				return "<" + e.valueType(want, n) + ">::default()"
+			}
+			e.reject(n, "nil requires a supported target type")
+		}
 		if o == nil {
 			e.reject(n, "unresolved identifier")
 		}
@@ -392,8 +483,50 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		return s
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
+	case *ast.IndexExpr:
+		if e.arrayType(info.TypeOf(n.X), n) != nil {
+			return "(" + e.eval(n.X, nil) + ")[" + e.index(n.Index) + "].clone()"
+		}
+		if e.sliceType(info.TypeOf(n.X), n) == nil {
+			e.reject(n, "indexing requires supported slice")
+		}
+		return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
+	case *ast.SliceExpr:
+		if e.sliceType(info.TypeOf(n.X), n) == nil {
+			e.reject(n, "reslicing requires supported slice")
+		}
+		return "(" + e.eval(n.X, nil) + ").view(" + e.bound(n.Low) + ", " + e.bound(n.High) + ", " + e.bound(n.Max) + ")"
 	case *ast.CompositeLit:
 		t := info.TypeOf(n)
+		if q := e.arrayType(t, n); q != nil {
+			var body strings.Builder
+			fmt.Fprintf(&body, "{let mut _ga: %s = %s; ", e.valueType(t, n), e.zero(t, n))
+			index := int64(0)
+			for _, x := range n.Elts {
+				if p, ok := x.(*ast.KeyValueExpr); ok {
+					k, ok := constant.Int64Val(info.Types[p.Key].Value)
+					if !ok {
+						e.reject(p, "array key is not an integer index")
+					}
+					index = k
+					x = p.Value
+				}
+				fmt.Fprintf(&body, "_ga[%d]=%s; ", index, e.eval(x, q.Elem()))
+				index++
+			}
+			body.WriteString("_ga}")
+			return body.String()
+		}
+		if q := e.sliceType(t, n); q != nil {
+			var a []string
+			for _, x := range n.Elts {
+				if _, ok := x.(*ast.KeyValueExpr); ok {
+					e.reject(x, "keyed slice literal")
+				}
+				a = append(a, e.eval(x, q.Elem()))
+			}
+			return "<" + e.valueType(t, n) + ">::literal(vec![" + strings.Join(a, ", ") + "])"
+		}
 		st, ok := t.Underlying().(*types.Struct)
 		if !ok {
 			e.reject(n, "non-struct composite literal")
@@ -447,7 +580,42 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported unary "+n.Op.String())
 	case *ast.BinaryExpr:
+		if n.Op == token.SHL || n.Op == token.SHR {
+			typ := info.TypeOf(n)
+			return e.shift(n.Op, e.eval(n.X, typ), n.Y, typ, n)
+		}
 		lt, rt := info.TypeOf(n.X), info.TypeOf(n.Y)
+		if e.sliceType(lt, n) != nil || e.sliceType(rt, n) != nil {
+			isNil := func(x ast.Expr) bool {
+				for {
+					p, ok := x.(*ast.ParenExpr)
+					if !ok {
+						break
+					}
+					x = p.X
+				}
+				id, ok := x.(*ast.Ident)
+				if !ok {
+					return false
+				}
+				_, nilID := info.ObjectOf(id).(*types.Nil)
+				return nilID
+			}
+			side := n.X
+			if isNil(n.X) {
+				side = n.Y
+			} else if !isNil(n.Y) {
+				e.reject(n, "slice comparisons are only with nil")
+			}
+			if n.Op != token.EQL && n.Op != token.NEQ {
+				e.reject(n, "unsupported slice comparison")
+			}
+			f := "(" + e.eval(side, nil) + ").is_nil()"
+			if n.Op == token.NEQ {
+				return "(!" + f + ")"
+			}
+			return f
+		}
 		if b, ok := lt.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 {
 			lt = rt
 		}
@@ -474,6 +642,34 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if id, ok := n.Fun.(*ast.Ident); ok {
+			if obj, ok := info.Uses[id].(*types.Builtin); ok && obj.Name() == "append" && e.c.heapClasses != "" {
+				q := e.sliceType(info.TypeOf(n), n)
+				if q == nil {
+					e.reject(n, "append result must be a supported primitive slice")
+				}
+				g := e.basic(q.Elem(), n)
+				widths := map[string]int{"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "i64": 8, "u64": 8, "String": 16}
+				w := widths[g]
+				if w == 0 {
+					e.reject(n, "missing element allocation policy")
+				}
+				host := e.eval(n.Args[0], info.TypeOf(n))
+				params := fmt.Sprintf(", %d, %t", w, g == "String")
+				if n.Ellipsis.IsValid() {
+					tail := e.sliceType(info.TypeOf(n.Args[1]), n)
+					if tail == nil || !types.Identical(q.Elem(), tail.Elem()) {
+						e.reject(n, "append spread requires same primitive slice type")
+					}
+					return "(" + host + ").append_slice(" + e.eval(n.Args[1], info.TypeOf(n)) + params + ")"
+				}
+				var v []string
+				for _, a := range n.Args[1:] {
+					v = append(v, e.eval(a, q.Elem()))
+				}
+				return "(" + host + ").append_values(vec![" + strings.Join(v, ", ") + "]" + params + ")"
+			}
+		}
 		if n.Ellipsis.IsValid() {
 			e.reject(n, "variadic calls")
 		}
@@ -509,6 +705,29 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
 			if b, ok := info.Uses[id].(*types.Builtin); ok {
+				switch b.Name() {
+				case "make":
+					if len(n.Args) >= 2 && len(n.Args) <= 3 && e.sliceType(info.TypeOf(n), n) != nil {
+						capExpr := "None"
+						if len(n.Args) == 3 {
+							capExpr = e.bound(n.Args[2])
+						}
+						return "<" + e.valueType(info.TypeOf(n), n) + ">::make(" + e.index(n.Args[1]) + ", " + capExpr + ")"
+					}
+				case "copy":
+					if len(n.Args) == 2 && e.sliceType(info.TypeOf(n.Args[0]), n) != nil && e.sliceType(info.TypeOf(n.Args[1]), n) != nil {
+						return "(" + e.eval(n.Args[0], nil) + ").copy_from(" + e.eval(n.Args[1], nil) + ")"
+					}
+				case "cap", "len":
+					if len(n.Args) == 1 && e.arrayType(info.TypeOf(n.Args[0]), n) != nil {
+						// Constant forms were handled by go/types before dispatch. When
+						// nonconstant, evaluate the array expression once for side effects.
+						return "(" + e.eval(n.Args[0], nil) + ").len() as i64"
+					}
+					if len(n.Args) == 1 && e.sliceType(info.TypeOf(n.Args[0]), n) != nil {
+						return "(" + e.eval(n.Args[0], nil) + ")." + b.Name() + "()"
+					}
+				}
 				if b.Name() == "len" && len(n.Args) == 1 && e.basic(info.TypeOf(n.Args[0]), n) == "String" {
 					return "(" + e.eval(n.Args[0], nil) + ").len() as i64"
 				}
@@ -616,6 +835,73 @@ func (e Emitter) parallel(n *ast.AssignStmt) string {
 	}
 	return b.String()
 }
+
+// Go ranges over a copy of a slice header, not a copy of its elements.
+func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
+	var b strings.Builder
+	for _, x := range []ast.Expr{n.Key, n.Value} {
+		if x == nil {
+			continue
+		}
+		if _, ok := x.(*ast.Ident); !ok {
+			e.reject(x, "range bindings must be local identifiers")
+		}
+	}
+	bind := func(x ast.Expr, rhs string) {
+		if x == nil || x.(*ast.Ident).Name == "_" {
+			return
+		}
+		dst := e.lhs(x)
+		if n.Tok == token.DEFINE {
+			fmt.Fprintf(&b, "let mut %s = %s;\n", dst, rhs)
+		} else {
+			fmt.Fprintf(&b, "%s = %s;\n", dst, rhs)
+		}
+	}
+	t := e.p.Info.TypeOf(n.X)
+	label := fmt.Sprintf("'go_loop_%d", n.Pos())
+	b.WriteString("{\n")
+	if e.sliceType(t, n.X) != nil {
+		fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in 0.._grange.len() {\n", e.eval(n.X, nil), label)
+		// Capture the iteration value before assigning either target.
+		if n.Value != nil && n.Value.(*ast.Ident).Name != "_" {
+			b.WriteString("let _grvalue = _grange.get(_gri as usize);\n")
+		}
+		bind(n.Key, "_gri")
+		bind(n.Value, "_grvalue")
+	} else {
+		x, ok := t.(*types.Basic)
+		if !ok {
+			e.reject(n.X, "range supports slices, strings and integer scalars")
+		}
+		switch {
+		case x.Info()&types.IsString != 0:
+			fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri, _grvalue) in _grange.char_indices() {\n", e.eval(n.X, nil), label)
+			bind(n.Key, "_gri as i64")
+			bind(n.Value, "_grvalue as i32")
+		case x.Info()&types.IsInteger != 0:
+			if n.Value != nil {
+				e.reject(n, "integer range only has one iteration value")
+			}
+			wt := t
+			if n.Key != nil && n.Key.(*ast.Ident).Name != "_" && x.Info()&types.IsUntyped != 0 {
+				wt = e.p.Info.TypeOf(n.Key)
+			}
+			typ := e.basic(wt, n.X)
+			fmt.Fprintf(&b, "let _grange: %s = %s;\n%s: for _gri in 0%s.._grange {\n", typ, e.eval(n.X, wt), label, typ)
+			bind(n.Key, "_gri")
+		default:
+			e.reject(n.X, "range supports slices, strings and integer scalars")
+		}
+	}
+	child := e
+	child.loopExit = "break " + label
+	child.loopNext = "continue " + label
+	b.WriteString(child.seq(n.Body.List, ret))
+	b.WriteString("}\n}\n")
+	return b.String()
+}
+
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	switch n := s.(type) {
 	case *ast.BlockStmt:
@@ -647,8 +933,24 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			}
 			return "let _ = " + e.eval(n.Rhs[0], nil) + ";\n"
 		}
+		if x, ok := n.Lhs[0].(*ast.IndexExpr); ok {
+			e0 := e.p.Info
+			if e.arrayType(e0.TypeOf(x.X), x) != nil {
+				if n.Tok != token.ASSIGN {
+					e.reject(n, "only simple array-index assignment")
+				}
+				return "{ let _gai = " + e.eval(x.Index, nil) + "; let _gav = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; " + e.lhs(x.X) + "[usize::try_from(_gai).expect(\"array index out of range\")] = _gav; }\n"
+			}
+			if n.Tok != token.ASSIGN || e.sliceType(e0.TypeOf(x.X), x) == nil {
+				e.reject(n, "only simple slice-index assignment")
+			}
+			return "(" + e.eval(x.X, nil) + ").set(" + e.index(x.Index) + ", " + e.eval(n.Rhs[0], e0.TypeOf(x)) + ");\n"
+		}
 		a := e.lhs(n.Lhs[0])
 		t := e.p.Info.TypeOf(n.Lhs[0])
+		if n.Tok == token.SHL_ASSIGN || n.Tok == token.SHR_ASSIGN {
+			return a + " = " + e.shift(n.Tok, a, n.Rhs[0], t, n) + ";\n"
+		}
 		b := e.eval(n.Rhs[0], t)
 		switch n.Tok {
 		case token.DEFINE:
@@ -689,7 +991,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				fmt.Fprintf(&b, "let (%s) = %s;\n", strings.Join(temps, ", "), e.tupleValues(v.Values, typs, v))
 			} else {
 				for i := range temps {
-					temps[i] = "Default::default()"
+					temps[i] = e.zero(typs[i], v)
 				}
 				if len(v.Values) == 1 {
 					temps[0] = e.eval(v.Values[0], typs[0])
@@ -716,6 +1018,8 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			s += "else {\n" + e.stmt(n.Else, ret) + "}\n"
 		}
 		return s + "}\n"
+	case *ast.RangeStmt:
+		return e.rangeStmt(n, ret)
 	case *ast.ForStmt:
 		a, b, c := "", "", "true"
 		if n.Init != nil {
@@ -728,8 +1032,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			c = e.eval(n.Cond, nil)
 		}
 		child := e
-		child.loopPost = &b
-		return "{\n" + a + "while " + c + " {\n" + child.seq(n.Body.List, ret) + b + "}\n}\n"
+		loop := fmt.Sprintf("'go_loop_%d", n.Pos())
+		body := fmt.Sprintf("'go_body_%d", n.Pos())
+		child.loopExit = "break " + loop
+		child.loopNext = "break " + body
+		return "{\n" + a + loop + ": while " + c + " {\n" + body + ": {\n" + child.seq(n.Body.List, ret) + "}\n" + b + "}\n}\n"
 	case *ast.IncDecStmt:
 		a := e.lhs(n.X)
 		t := e.basic(e.p.Info.TypeOf(n.X), n)
@@ -739,11 +1046,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return a + " = " + a + "." + m + "(1" + t + ");\n"
 	case *ast.BranchStmt:
-		if n.Tok == token.BREAK && n.Label == nil {
-			return "break;\n"
+		if n.Tok == token.BREAK && n.Label == nil && e.loopExit != "" {
+			return e.loopExit + ";\n"
 		}
-		if n.Tok == token.CONTINUE && n.Label == nil && e.loopPost != nil {
-			return *e.loopPost + "continue;\n"
+		if n.Tok == token.CONTINUE && n.Label == nil && e.loopNext != "" {
+			return e.loopNext + ";\n"
 		}
 		e.reject(n, "unsupported branch "+n.Tok.String())
 	case *ast.EmptyStmt:
@@ -811,7 +1118,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 func (c *Compiler) emit() {
 	var mainName string
 	var top strings.Builder
-	top.WriteString("#![allow(dead_code, unused_parens, non_snake_case, non_upper_case_globals, unreachable_code)]\n")
+	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\n")
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		pn := packageName(k)
@@ -916,6 +1223,14 @@ func (c *Compiler) emit() {
 	if mainName != "" {
 		file = "src/main.rs"
 		fmt.Fprintf(&top, "fn main() { crate::%s::g_main(); }\n", mainName)
+	}
+	if c.usesSlice {
+		top.WriteString("pub mod go_slice;\n")
+		ts := sliceRuntime
+		if c.heapClasses != "" {
+			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntime
+		}
+		c.files["src/go_slice.rs"] = []byte(ts)
 	}
 	c.files[file] = []byte(top.String())
 	c.files["Cargo.toml"] = []byte("[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n")
