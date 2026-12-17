@@ -31,6 +31,13 @@ func hasFloatField(t types.Type) bool {
 	return false
 }
 
+func (e Emitter) markFloat() {
+	e.c.usesFloat = true
+	if e.production() {
+		e.c.floatProduction = true
+	}
+}
+
 func (c *Compiler) recordFloatProfile() {
 	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS")
 	cmd.Dir = c.root
@@ -51,7 +58,8 @@ func (c *Compiler) recordFloatProfile() {
 		Target     string   `json:"rust_target"`
 		Exclusions string   `json:"exclusions"`
 		Adapters   []string `json:"adapters"`
-	}{"go1.26.3-linux-amd64-v1", "x86_64 Linux", "NaN payloads, dynamic integer casts, production float formatting", adapters}, "", "  ")
+		TestOnly   bool     `json:"test_only,omitempty"`
+	}{"go1.26.3-linux-amd64-v1", "x86_64 Linux", "NaN payloads, dynamic integer casts, production float formatting", adapters, !c.floatProduction}, "", "  ")
 	if err != nil {
 		fail("float-profile", err.Error())
 	}

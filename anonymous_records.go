@@ -43,7 +43,7 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 	if e.c.anonRecords == nil {
 		e.c.anonRecords = map[string]string{}
 	}
-	if !e.test && !e.c.testOnly[e.p.ImportPath] {
+	if e.production() {
 		if e.c.anonProduction == nil {
 			e.c.anonProduction = map[string]bool{}
 		}
