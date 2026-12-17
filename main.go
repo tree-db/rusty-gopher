@@ -50,6 +50,7 @@ type Compiler struct {
 	manifest             []Entry
 	usesSlice            bool
 	usesStd              bool
+	usesStable           bool
 	usesJSON             bool
 	usesSearch, usesJoin bool
 	usesMap              bool
@@ -431,13 +432,16 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 	if t == nil {
 		return nil
 	}
+	if v := e.nominalSlice(t); v != nil {
+		t = v.Underlying()
+	}
 	q, ok := t.(*types.Slice)
 	if !ok {
 		return nil
 	}
 	if _, nested := q.Elem().(*types.Slice); nested {
 		e.sliceType(q.Elem(), n)
-	} else {
+	} else if e.sliceRecord(q.Elem(), n) == nil {
 		e.basic(q.Elem(), n)
 	}
 	e.c.usesSlice = true
@@ -531,6 +535,10 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if a := e.arrayType(t, n); a != nil {
 		return fmt.Sprintf("[%s; %d]", e.basic(a.Elem(), n), a.Len())
 	}
+	if v := e.nominalSlice(t); v != nil {
+		e.sliceType(t, n)
+		return e.object(v.Obj(), v.Obj().Name())
+	}
 	if q := e.sliceType(t, n); q != nil {
 		return "crate::go_slice::Slice<" + e.valueType(q.Elem(), n) + ">"
 	}
@@ -566,6 +574,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	}
 	if t := e.p.Info.Defs[a.Name].Type(); e.nominalScalar(t) != nil {
 		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.basic(t, a) + ";\n"
+	}
+	if v := e.nominalSlice(e.p.Info.Defs[a.Name].Type()); v != nil {
+		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.valueType(v.Underlying(), a) + ";\n"
 	}
 	node, ok := a.Type.(*ast.StructType)
 	if !ok {
@@ -946,20 +957,32 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if obj, ok := info.Uses[id].(*types.Builtin); ok && obj.Name() == "append" && e.c.heapClasses != "" {
 				q := e.sliceType(info.TypeOf(n), n)
 				if q == nil {
-					e.reject(n, "append result must be a supported primitive slice")
+					e.reject(n, "append result must be a supported slice")
 				}
-				g := e.basic(q.Elem(), n)
-				widths := map[string]int{"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "i64": 8, "u64": 8, "crate::go_string::Str": 16}
-				w := widths[g]
-				if w == 0 {
+				w := int64(0)
+				scan := false
+				if st := e.sliceRecord(q.Elem(), n); st != nil {
+					w = types.SizesFor("gc", "amd64").Sizeof(q.Elem())
+					for i := 0; i < st.NumFields(); i++ {
+						scan = scan || goStr(st.Field(i).Type())
+					}
+				} else {
+					g := e.basic(q.Elem(), n)
+					w = map[string]int64{"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "i64": 8, "u64": 8, "crate::go_string::Str": 16}[g]
+					scan = g == "crate::go_string::Str"
+				}
+				if w <= 0 {
 					e.reject(n, "missing element allocation policy")
 				}
 				host := e.eval(n.Args[0], info.TypeOf(n))
-				params := fmt.Sprintf(", %d, %t", w, g == "crate::go_string::Str")
+				params := fmt.Sprintf(", %d, %t", w, scan)
 				if n.Ellipsis.IsValid() {
+					if types.Identical(q.Elem(), types.Typ[types.Byte]) && goStr(info.TypeOf(n.Args[1])) {
+						return "(" + host + ").append_values((" + e.eval(n.Args[1], nil) + ").bytes().to_vec()" + params + ")"
+					}
 					tail := e.sliceType(info.TypeOf(n.Args[1]), n)
 					if tail == nil || !types.Identical(q.Elem(), tail.Elem()) {
-						e.reject(n, "append spread requires same primitive slice type")
+						e.reject(n, "append spread requires matching slice element types")
 					}
 					return "(" + host + ").append_slice(" + e.evalReadOnlySlice(n.Args[1], info.TypeOf(n)) + params + ")"
 				}
@@ -1045,6 +1068,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
+					case "fmt.Sprintf":
+						return "crate::go_string::Str::new(&" + e.formatBytes(n) + ")"
+					case "sort.Stable":
+						return e.sortStable(n)
 					case "sort.Search":
 						if len(n.Args) != 2 {
 							e.reject(n, "sort.Search requires length and inline predicate")
@@ -1336,6 +1363,11 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 func (e Emitter) parallel(n *ast.AssignStmt) string {
 	if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
 		e.reject(n, "parallel compound assignment")
+	}
+	for _, x := range n.Lhs {
+		if _, ok := ast.Unparen(x).(*ast.IndexExpr); ok {
+			return e.parallelSliceStores(n)
+		}
 	}
 	ii := e.p.Info
 	targets := make([]types.Type, len(n.Lhs))
@@ -1722,8 +1754,11 @@ func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 	return b.String()
 }
 
-// Deliberately accept only package-level nominal, non-generic value structs.
+// Value receivers can be supported local nominal scalars, slices, or structs.
 func (e Emitter) receiverType(t types.Type, where ast.Node) string {
+	if e.nominalSlice(t) != nil {
+		return e.valueType(t, where)
+	}
 	if e.nominalScalar(t) != nil {
 		return e.basic(t, where)
 	}
@@ -1765,8 +1800,8 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	}
 	decl := "{ let _g_receiver = " + host + "; "
 	call := rt + "::" + name(f.Name()) + "(_g_receiver"
-	if v := e.nominalScalar(sig.Recv().Type()); v != nil {
-		call = "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + scalarMethodName(v, f.Name()) + "(_g_receiver"
+	if v := e.flatReceiver(sig.Recv().Type()); v != nil {
+		call = "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + flatMethodName(v, f.Name()) + "(_g_receiver"
 	}
 	if sig.Variadic() {
 		return decl + call + joinArgs(e.variadicArgs(n, sig)) + ") }"
@@ -1819,9 +1854,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			receiverType = e.receiverType(el, f)
 			e.c.usesPtr = true
 			args = append(args, param+": crate::go_ptr::Ptr<Self>")
-		} else if v := e.nominalScalar(recv.Type()); v != nil {
+		} else if v := e.flatReceiver(recv.Type()); v != nil {
 			receiverType = e.receiverType(recv.Type(), f)
-			emittedName = scalarMethodName(v, f.Name.Name)
+			emittedName = flatMethodName(v, f.Name.Name)
 			args = append(args, param+": "+receiverType)
 			receiverType = ""
 		} else {
@@ -1939,8 +1974,8 @@ func (c *Compiler) emit() {
 					if export {
 						symbol := name(d.Name.Name)
 						if recv := e.p.Info.Defs[d.Name].Type().(*types.Signature).Recv(); recv != nil {
-							if v := e.nominalScalar(recv.Type()); v != nil {
-								symbol = scalarMethodName(v, d.Name.Name)
+							if v := e.flatReceiver(recv.Type()); v != nil {
+								symbol = flatMethodName(v, d.Name.Name)
 							}
 						}
 						names = append(names, symbol)
@@ -2041,8 +2076,13 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesBytesCompare {
+	if c.usesSearch || c.usesJoin || c.usesBytesCompare || c.usesStable {
 		var features []string
+		if c.usesStable {
+			c.sortStableProfile()
+			features = append(features, quote("sort.Stable (Go 1.26.3 concrete callbacks)"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(sortStableRuntime)...)
+		}
 		if c.usesBytesCompare {
 			features = append(features, quote("bytes.HasPrefix"), quote("bytes.Equal"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(bytesCompareRuntime)...)

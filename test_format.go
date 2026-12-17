@@ -13,11 +13,11 @@ func (e Emitter) formatBytes(n *ast.CallExpr) string {
 		e.reject(n, "formatted spread not lowered")
 	}
 	if len(n.Args) == 0 {
-		e.reject(n, "Errorf requires a format")
+		e.reject(n, "formatted calls require a format")
 	}
 	tv := e.p.Info.Types[n.Args[0]]
 	if tv.Value == nil || tv.Value.Kind() != constant.String {
-		e.reject(n.Args[0], "Errorf requires a constant format")
+		e.reject(n.Args[0], "formatted calls require a constant format")
 	}
 	f := []byte(constant.StringVal(tv.Value))
 	var b, pre strings.Builder
@@ -30,7 +30,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr) string {
 		}
 		i++
 		if i == len(f) {
-			e.reject(n, "incomplete Errorf format")
+			e.reject(n, "incomplete format")
 		}
 		if f[i] == '%' {
 			b.WriteString("_g_error_line.push(37); ")
@@ -40,7 +40,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr) string {
 			e.reject(n, "unsupported format verb (only %d, %s, %q, %v for errors and %%)")
 		}
 		if arg >= len(n.Args) {
-			e.reject(n, "Errorf argument count mismatch")
+			e.reject(n, "format argument count mismatch")
 		}
 		x := n.Args[arg]
 		arg++
@@ -57,22 +57,22 @@ func (e Emitter) formatBytes(n *ast.CallExpr) string {
 		}
 		ty, ok := typ.(*types.Basic)
 		if !ok {
-			e.reject(x, "Errorf supports exact builtin scalars")
+			e.reject(x, "format supports exact builtin scalars")
 		}
 		switch f[i] {
 		case 'd':
 			if ty.Info()&types.IsInteger == 0 {
-				e.reject(x, "Errorf %d requires integer")
+				e.reject(x, "format %d requires integer")
 			}
 			fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).to_string().as_bytes()); ", y)
 		case 's':
 			if !goStr(ty) {
-				e.reject(x, "Errorf %s requires string")
+				e.reject(x, "format %s requires string")
 			}
 			fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", y)
 		case 'q':
 			if !goStr(ty) {
-				e.reject(x, "Errorf %q requires string")
+				e.reject(x, "format %q requires string")
 			}
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&(%s))); ", y)
 		default:
@@ -80,7 +80,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr) string {
 		}
 	}
 	if arg != len(n.Args) {
-		e.reject(n, "Errorf argument count mismatch")
+		e.reject(n, "format argument count mismatch")
 	}
 	return "{ " + pre.String() + b.String() + " _g_error_line }"
 }
