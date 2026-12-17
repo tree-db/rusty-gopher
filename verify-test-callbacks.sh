@@ -91,4 +91,20 @@ for c in production tuple pointer distinct stringer stale nil escape root header
  grep -q '"code":"unsupported"' "$w/$c"
  test ! -e "$w/neg-$c"
 done
+# Native Go runs these inferred and explicit nested calls. Until the
+# specialization pass handles generic bodies, reject instead of emitting an
+# undefined Rust helper symbol and leaving a partial workspace.
+for call in 'inner(t,x)' 'inner[T](t,x)'; do
+ cat >"$w/negative/root_test.go" <<GO
+package example
+import "testing"
+func inner[T ~int](t *testing.T, x T) { if x != 7 { t.Fatal("bad value") } }
+func outer[T ~int](t *testing.T, x T) { $call }
+func TestNested(t *testing.T) { outer(t, 7) }
+GO
+ (cd "$w/negative"; go test -buildvcs=false -count=1 -run '^TestNested$' .)
+ if "$w/rusty" translate --source "$w/negative" --out "$w/nested" >"$w/nested.log" 2>&1; then exit 1; fi
+ grep -q 'generic call has no collected specialization' "$w/nested.log"
+ test ! -e "$w/nested"
+done
 echo 'PASS: ordinary typed callbacks, sticky two-row error forwarding, test-only equality and Go test-header refusals'

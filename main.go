@@ -1053,15 +1053,23 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					return "(" + name(v.Name()) + ")(" + strings.Join(args, ", ") + ")"
 				}
 			}
-			if fn, ok := info.Uses[id].(*types.Func); ok && e.c.testHelpers[fn] != nil && e.c.genericCalls[n] == nil {
-				return e.object(fn, fn.Name()) + "(" + strings.Join(e.emitTestHelperArgs(n, fn.Type().(*types.Signature), e.c.testHelpers[fn]), ", ") + ")"
-			}
 		}
 		if cmp := standardCompare(e.p, n); cmp != nil && e.c.pkgs["cmp"] == nil {
 			return e.compareStrings(n, cmp)
 		}
 		if g := e.c.genericCalls[n]; g != nil {
 			return e.emitGenericCall(n, g)
+		}
+		if id := genericCallee(n.Fun); id != nil {
+			if fn, ok := info.Uses[id].(*types.Func); ok {
+				sig := fn.Type().(*types.Signature)
+				if sig.TypeParams().Len() != 0 {
+					e.reject(id, "generic call has no collected specialization")
+				}
+				if h := e.c.testHelpers[fn]; h != nil {
+					return e.object(fn, fn.Name()) + "(" + strings.Join(e.emitTestHelperArgs(n, sig, h), ", ") + ")"
+				}
+			}
 		}
 		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
 			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.closures[v] != nil {

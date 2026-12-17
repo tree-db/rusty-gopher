@@ -22,7 +22,13 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 			e.reject(n, "anonymous records support only plain scalar fields")
 		}
 		rt := e.basic(f.Type(), n)
-		keys = append(keys, fieldSig{types.Id(f.Pkg(), f.Name()), types.TypeString(f.Type(), func(p *types.Package) string { return p.Path() })})
+		// Go type identity treats byte/uint8 and rune/int32 as identical.
+		// Preserve named types, but give basic aliases a canonical spelling.
+		ft := f.Type()
+		if b, ok := ft.(*types.Basic); ok {
+			ft = types.Typ[b.Kind()]
+		}
+		keys = append(keys, fieldSig{types.Id(f.Pkg(), f.Name()), types.TypeString(ft, func(p *types.Package) string { return p.Path() })})
 		fmt.Fprintf(&body, "pub %s: %s,\n", name(f.Name()), rt)
 	}
 	key, err := json.Marshal(keys)
