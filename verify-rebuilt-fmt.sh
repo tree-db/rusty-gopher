@@ -128,7 +128,7 @@ done
 cmp "$gr/src/os/file.go" "$w/go/src/os/file.go"
 install_test "$d/oracle/rebuilt-fmt/example_test.go.in" pilot_test.go
 (cd "$testDir"; GOROOT="$w/go" go list -buildvcs=false -deps -json -test .) >"$w/transitive-original-graph.json"
-python3 - "$w/go/src/os/file.go" "$w/replacement-os" <<'PYSOURCE'
+python3 -E - "$w/go/src/os/file.go" "$w/replacement-os" <<'PYSOURCE'
 from pathlib import Path
 import sys
 old, staged = map(Path, sys.argv[1:])
@@ -140,7 +140,7 @@ staged.write_bytes(data.replace(signature, signature + guard))
 PYSOURCE
 mv -T -- "$w/replacement-os" "$w/go/src/os/file.go"
 (cd "$testDir"; GOROOT="$w/go" go list -buildvcs=false -deps -json -test .) >"$w/transitive-mutant-graph.json"
-python3 - "$w/transitive-original-graph.json" "$w/transitive-mutant-graph.json" <<'PYGRAPH'
+python3 -E - "$w/transitive-original-graph.json" "$w/transitive-mutant-graph.json" <<'PYGRAPH'
 import json, sys
 from pathlib import Path
 keys = ('Name','ForTest','Imports','ImportMap','GoFiles','CgoFiles','SFiles','HFiles','EmbedFiles')
