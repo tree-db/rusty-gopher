@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,13 +33,14 @@ func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage,
 		!slices.Equal(x.GoFiles, p.XTestGoFiles) || len(x.CgoFiles)+len(x.SFiles)+len(x.TestGoFiles)+len(x.XTestGoFiles) != 0 || !mixed && len(x.ImportMap) != 0 {
 		fail("external-test-graph", "external test package metadata or import map differs from the supported graph")
 	}
+	var rebuiltFmt *rebuiltFmtEdge
 	if mixed {
-		c.checkMixedTestGraph(p, x, listed)
+		rebuiltFmt = c.checkMixedTestGraph(p, x, listed)
 	}
 	if ordinary[stem] || c.pkgs[id] != nil {
 		fail("external-test-collision", "external test name collides with a real package: "+stem)
 	}
-	q := &Package{GoPackage: x}
+	q := &Package{GoPackage: x, rebuiltFmt: rebuiltFmt}
 	seen := map[string]bool{}
 	for _, n := range append(slices.Clone(p.GoFiles), p.TestGoFiles...) {
 		seen[n] = true
@@ -64,7 +66,7 @@ func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage,
 // A test run can also list rebuilt dependencies reached only by the generated
 // launcher. They are not compiler inputs. Do not collapse a variant reached
 // by an actual source package to its ordinary export data.
-func (c *Compiler) checkMixedTestGraph(p *Package, x GoPackage, listed map[string]GoPackage) {
+func (c *Compiler) checkMixedTestGraph(p *Package, x GoPackage, listed map[string]GoPackage) *rebuiltFmtEdge {
 	ordinary := p.ImportPath
 	launcher := ordinary + ".test"
 	augmented := ordinary + " [" + launcher + "]"
@@ -95,6 +97,7 @@ func (c *Compiler) checkMixedTestGraph(p *Package, x GoPackage, listed map[strin
 			seenFiles[n] = true
 		}
 	}
+	rebuiltFmt := c.certifyRebuiltFmt(p, x, listed)
 	checkEdges := func(root, allowedAugmented, allowedExternal string) {
 		seen := map[string]bool{}
 		var visit func(string)
@@ -114,6 +117,9 @@ func (c *Compiler) checkMixedTestGraph(p *Package, x GoPackage, listed map[strin
 				fail("external-test-graph", "import remap in translated Go source dependency: "+id)
 			}
 			for _, dep := range v.Imports {
+				if rebuiltFmt != nil && id == x.ImportPath && dep == rebuiltFmt.id {
+					continue // opaque edge, exact transitive metadata already checked
+				}
 				visit(dep)
 			}
 		}
@@ -123,23 +129,27 @@ func (c *Compiler) checkMixedTestGraph(p *Package, x GoPackage, listed map[strin
 	checkEdges(augmented, augmented, "")
 	checkEdges(x.ImportPath, augmented, x.ImportPath)
 
-	// Source-checking the external file keeps its literal import path.
-	// Confirm that Go remapped only that path to the exact single allowed
-	// augmented package before reusing P's ordinary key for its test build.
+	// Source-case import literals remain ordinary names. Prove their
+	// exact self/opaque resolutions before installing an owner importer.
 	want := slices.Clone(p.XTestImports)
-	self := false
+	wantRemaps := map[string]string{}
 	for i, id := range want {
-		if id == ordinary {
-			self = true
+		switch {
+		case id == ordinary:
+			wantRemaps[id] = augmented
 			want[i] = augmented
+		case id == "fmt" && rebuiltFmt != nil:
+			wantRemaps[id] = rebuiltFmt.id
+			want[i] = rebuiltFmt.id
 		}
 	}
-	if self && (len(x.ImportMap) != 1 || x.ImportMap[ordinary] != augmented) || !self && len(x.ImportMap) != 0 ||
+	if !maps.Equal(x.ImportMap, wantRemaps) ||
 		!sameTestImportMultiset(x.Imports, want) ||
 		!sameTestImportMultiset(a.Imports, append(slices.Clone(p.Imports), p.TestImports...)) ||
 		!slices.Equal(a.TestImports, p.TestImports) || !slices.Equal(a.XTestImports, p.XTestImports) {
 		fail("external-test-graph", "mixed test imports differ from the exact augmented-library edge")
 	}
+	return rebuiltFmt
 }
 
 // Go's augmented listing appends internal-test imports to the normal

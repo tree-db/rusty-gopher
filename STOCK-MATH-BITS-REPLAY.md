@@ -38,21 +38,39 @@ panic, and check the unreassigned result on unwind. Replacing one overflow
 with divide-by-zero fails these tests. A lookalike Go module, altered pinned
 runtime file, wrong profile, and Rust abort mode all refuse.
 
-## Original Go tests have a different blocker
+## One original Example file runs, not yet the whole test suite
 
-All 62 original top-level test/example roots pass in Go, with the real Go
-test graph and unmodified files. They have **not** been translated into
-Rust. The verifier attempts normal mixed `--tests include` and unit-file
-selection separately. Include refuses the actual rebuilt dependency
-`fmt [math/bits.test]`; unit-file selection currently refuses packages with
-external test files before it can select `export_test.go`.
+All 62 original top-level roots (26 unit tests and 36 stdout examples)
+pass in Go with the real mixed graph and untouched files. In a separate
+explicit verification selection, Rusty Gopher now runs all 28 originals
+from [`example_test.go`](generated/go-stock-math-bits-examples/src/ported/math/bits/example_test.rs).
+The verifier selects that entire unchanged file in a private scratch
+GOROOT, retaining the original production files and `export_test.go`; it
+does not select `bits_test.go` or `example_math_test.go`. Debug and
+release Rust run those real 28 examples out of the original 62, using
+their original Go Output comments, without Go on the execution path.
 
-This is not just an import spelling. `export_test.go` augments the tested
-package; external `math/bits_test` is then checked with remapped `fmt`,
-`runtime`, `testing`, and `math/bits`. The shortest backedge in the real Go
-listing is rebuilt `fmt → math → math/bits [math/bits.test]`. Any fix needs to
-prove how those remapped dependencies are represented, not substitute ordinary
-exports silently. The original test bodies also use a dot import of the tested
-package, `runtime.Error` recovery assertions, `unsafe.Sizeof`, and benchmark
-roots. The current success is the unchanged production package and independent
-native callers, not those test bodies or timed benchmark support.
+    ./verify-rebuilt-fmt.sh
+
+Go rebuilds `fmt` in this mixed profile because
+`fmt → math → math/bits [math/bits.test]`. The compiler checks the exact
+dependency edges and active source files, pins the original compile-time
+test export and the full stock fmt source closure (including transitive
+writers and assembler headers, CGO off), and supplies that specific Go export
+archive to just this external source's checker. Native output runs an
+adapter, not a second copy of fmt or the Go runtime. This boundary covers
+direct ordered Example statements for one built-in scalar `fmt.Println`,
+or constant-format `fmt.Printf` on the existing limited `%b`/`%d`
+integer path. A signed binary-format argument must be a nonnegative
+constant; the verifier checks the visible mismatch for a Go negative.
+Escaping results, unsupported formats, modified stock sources, and
+other rebuilt direct imports still fail closed. An altered `os.File.Write`
+with unchanged Go list topology changes the actual Go transcript in the
+verifier; the compiler rejects the altered stock source closure.
+
+The whole unchanged suite with `--tests include` now stops instead at
+`runtime [math/bits.test]`; the related `testing` remap is not admitted
+either. Existing unit-file selection still cannot select an external
+test package. The unselected original files contain real `runtime.Error`
+recovery, `unsafe.Sizeof`, unsigned-slice formatting and benchmarks.
+Nothing here replaces those checks or executes benchmarks in native Rust.

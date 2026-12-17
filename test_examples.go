@@ -331,6 +331,12 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 	if v == nil || v.Kind() != constant.String {
 		e.reject(n, "Example fmt.Printf requires a constant format")
 	}
+	if e.p.rebuiltFmt != nil {
+		if !rebuiltFmtPrintfArguments(e.p.Info, n) {
+			e.reject(n, "rebuilt fmt Example supports only scoped %b/%d integer arguments")
+		}
+		return "crate::go_example::append(&" + e.formatBytes(n, true) + ");\n"
+	}
 	f := constant.StringVal(v)
 	for i := 0; i < len(f); i++ {
 		if f[i] != '%' {
