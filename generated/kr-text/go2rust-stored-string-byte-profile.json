@@ -1,0 +1,10 @@
+{
+  "proof": "heap-escaping byte copies: indexed [][]byte store and exact bytes.Split source of a global string",
+  "compiler_source_sha256": {
+    "bytes/bytes.go": "2228844174e0f9b5e751bade463cb9ad5f0cd8ef209f5cabcb3cc18d8844438c",
+    "cmd/compile/internal/escape/assign.go": "7449e3f11aaea30023fa392f71f1112d187201620ae123bd457aceac5725ff5b",
+    "cmd/compile/internal/escape/escape.go": "024f78d137d468634fee98e8029e378f2567d2e1622d697ef06bf5e9daaccf20",
+    "cmd/compile/internal/escape/expr.go": "8d6248057a399e187bca7e743945df1cf8ff538b0c51fc2cc8a2b767a8e19e3f",
+    "cmd/compile/internal/walk/convert.go": "dff79da5df66cd29cb7352291d09a457b4a81e4575028fc4537a227f565156b5"
+  }
+}

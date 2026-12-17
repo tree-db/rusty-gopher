@@ -45,9 +45,22 @@ func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
 	if b, ok := e.ownedBufferCalls[n]; ok && b.kind != "Bytes" {
 		return bufferOperandAdapter
 	}
+	if sig, ok := e.p.Info.TypeOf(n.Fun).(*types.Signature); ok && sig.Variadic() {
+		if s, ok := sig.Params().At(sig.Params().Len() - 1).Type().(*types.Slice); ok &&
+			goBytes(types.Unalias(s.Elem())) {
+			return byteOperandAdapter
+		}
+	}
+	if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && e.p.Info.ObjectOf(id) == types.Universe.Lookup("append") {
+		if t := e.p.Info.TypeOf(n); t != nil {
+			if s, ok := t.Underlying().(*types.Slice); ok && nestedByteSliceHeader(s.Elem()) {
+				return byteOperandAdapter
+			}
+		}
+	}
 	if f := e.c.standardImportedFunc(e.p, n); f != nil {
 		switch f.Pkg().Path() + "." + f.Name() {
-		case "bytes.Index", "bytes.HasSuffix", "bytes.TrimSuffix", "bytes.ReplaceAll":
+		case "bytes.Index", "bytes.HasSuffix", "bytes.TrimSuffix", "bytes.ReplaceAll", "bytes.Replace", "bytes.Split", "bytes.Join", "bytes.TrimSpace":
 			return byteOperandAdapter
 		case "strings.SplitAfter", "strings.TrimSpace", "unicode/utf8.RuneCountInString":
 			return stringOperandAdapter

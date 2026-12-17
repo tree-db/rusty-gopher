@@ -61,7 +61,14 @@ func (e Emitter) privateBytesRead(x ast.Expr) *types.Var {
 			}
 			for _, n := range d.Specs {
 				s := n.(*ast.ValueSpec)
-				if len(s.Names) == 1 && e.p.Info.Defs[s.Names[0]] == v && e.constantPrivateBytes(v, s) {
+				if len(s.Names) != 1 || len(s.Values) != 1 || e.p.Info.Defs[s.Names[0]] != v {
+					continue
+				}
+				if e.constantPrivateBytes(v, s) {
+					return v
+				}
+				if e.constantByteSliceLiteral(s.Values[0]) {
+					e.c.usesPrivateConstBytes = true
 					return v
 				}
 			}
@@ -137,3 +144,24 @@ pub fn strings_trim_space(src: Str)->Str{
     if lo==hi {Str::default()} else {src.view(Some(lo),Some(hi))}
 }
 `
+
+// All writes and unproved aliasing reads of a global table remain rejected.
+// A constant literal is therefore usable at the existing content-only sites.
+func (e Emitter) constantByteSliceLiteral(x ast.Expr) bool {
+	l, ok := ast.Unparen(x).(*ast.CompositeLit)
+	if !ok || !goBytes(e.p.Info.TypeOf(l)) {
+		return false
+	}
+	for _, elt := range l.Elts {
+		if kv, ok := elt.(*ast.KeyValueExpr); ok {
+			if e.p.Info.Types[kv.Key].Value == nil {
+				return false
+			}
+			elt = kv.Value
+		}
+		if v := e.p.Info.Types[elt].Value; v == nil || v.Kind() != constant.Int {
+			return false
+		}
+	}
+	return true
+}

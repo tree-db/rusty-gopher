@@ -128,8 +128,12 @@ type Compiler struct {
 	scopedChecksum       scopedHash
 	usesBytesRepeat      bool
 	byteEdits            byteEdits
+	byteSliceHeaders     bool
+	storedStringBytes    map[*ast.CallExpr]bool
+	usesPlainTestControl bool
 	usesEndian           bool
 	heapClasses          string
+	heapGoRoot           string
 	testFixtureDir       string
 	testFixtures         []testFixture
 	usedPathBase         bool
@@ -353,7 +357,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	if appendProfile != "" {
 		var receipt []byte
 		var goFlag string
-		c.heapClasses, receipt, goFlag = loadHeapProfile(root, appendProfile)
+		c.heapClasses, receipt, goFlag, c.heapGoRoot = loadHeapProfile(root, appendProfile)
 		c.heapNoInline = appendProfile == heapNoInlineMode
 		c.files["go2rust-append-profile.json"] = receipt
 		args = append(args, goFlag)
@@ -1528,6 +1532,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					w = types.SizesFor("gc", "amd64").Sizeof(q.Elem())
 					scan = true
 					e.checkSiblingTrapOrder(n.Args, "nested rune append operands mix calls with potentially trapping operands")
+				} else if nestedByteSliceHeader(q.Elem()) {
+					e.c.byteSliceHeaders = true
+					w = types.SizesFor("gc", "amd64").Sizeof(q.Elem())
+					scan = true
+					e.checkSiblingTrapOrder(n.Args, "nested byte-slice append operands mix calls with potentially trapping operands")
 				} else if st := e.sliceRecord(q.Elem(), n); st != nil {
 					w = types.SizesFor("gc", "amd64").Sizeof(q.Elem())
 					scan = recordContainsString(st)
@@ -1605,6 +1614,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				if e.c.testByteCapFacts[n] == testByteStackTemp {
 					e.c.usesTestByteCapTmp = true
 					return "crate::go_slice::Slice::from_go_test_tmp32(&(" + e.eval(n.Args[0], nil) + "))"
+				}
+				if e.c.storedStringBytes[n] {
+					return "crate::go_slice::stored_string_bytes(" + e.eval(n.Args[0], nil) + ")"
 				}
 				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
 			}
@@ -1878,6 +1890,16 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "()"
 					case "Logf":
 						return e.testLogf(n)
+					case "Log":
+						e.c.usesPlainTestControl = true
+						e.checkTestPrintOrder(n)
+						return e.testLogLine(e.plainTestLine(n))
+					case "Fail":
+						e.c.usesPlainTestControl = true
+						if len(n.Args) != 0 {
+							e.reject(n, "Fail requires no arguments")
+						}
+						return "{ " + e.markTestFailure() + " }"
 					case "Fatalf":
 						return e.testFormatted(n, true)
 					case "Error":
@@ -2945,6 +2967,7 @@ func (c *Compiler) emit() {
 	c.collectAddressedArrayReceivers()
 	c.collectScalarInterfaces()
 	c.collectFloatFieldOrder()
+	c.collectStoredStringBytes()
 	c.collectByteBufferViews()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
@@ -3324,6 +3347,10 @@ func (c *Compiler) emit() {
 		if c.usesReturnedRuneBytes {
 			ts += returnedRuneBytesRuntime
 			c.files["go2rust-returned-rune-byte-profile.json"] = []byte("{\"scope\":\"direct returned []byte(string([]rune))\",\"profile\":\"" + heapNoInlineMode + "\"}\n")
+		}
+		if len(c.storedStringBytes) > 0 {
+			c.emitStoredStringByteProof()
+			ts += storedStringByteRuntime
 		}
 		if c.usesOwnedBuffers {
 			c.stampOwnedBuffers()

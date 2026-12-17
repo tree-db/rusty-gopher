@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"strings"
@@ -41,6 +42,67 @@ func runeTableType(t types.Type) *types.Struct {
 	return row
 }
 
+// A nested string table can use a named row (as regular scalar test
+// tables do), but its string-slice fields may never escape mutable aliases.
+func stringTableType(t types.Type) *types.Struct {
+	s, ok := types.Unalias(t).(*types.Slice)
+	if !ok {
+		return nil
+	}
+	r, ok := s.Elem().Underlying().(*types.Struct)
+	if !ok {
+		return nil
+	}
+	nested := false
+	for i := 0; i < r.NumFields(); i++ {
+		f := r.Field(i)
+		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" {
+			return nil
+		}
+		if testStringSlice(f.Type()) {
+			nested = true
+		} else if testPrintScalar(f.Type()) == nil {
+			return nil
+		}
+	}
+	if !nested {
+		return nil
+	}
+	return r
+}
+
+// Static string slices of constant text (raw literals commonly drop their
+// opening newline). A proof of both integer bounds avoids lazy panicking
+// initializers in the emitted thread-local table.
+func (e Emitter) constantTestString(x ast.Expr) bool {
+	info := e.p.Info
+	if v := info.Types[x].Value; v != nil {
+		return v.Kind() == constant.String
+	}
+	s, ok := ast.Unparen(x).(*ast.SliceExpr)
+	if !ok || s.Slice3 {
+		return false
+	}
+	v := info.Types[s.X].Value
+	if v == nil || v.Kind() != constant.String {
+		return false
+	}
+	size := int64(len(constant.StringVal(v)))
+	bound := func(x ast.Expr, def int64) (int64, bool) {
+		if x == nil {
+			return def, true
+		}
+		v := info.Types[x].Value
+		if v == nil || v.Kind() != constant.Int {
+			return 0, false
+		}
+		return constant.Int64Val(v)
+	}
+	lo, lok := bound(s.Low, 0)
+	hi, hik := bound(s.High, size)
+	return lok && hik && lo >= 0 && lo <= hi && hi <= size
+}
+
 func (e Emitter) constantRuneRows(s *ast.ValueSpec, row *types.Struct) bool {
 	if len(s.Values) != 1 {
 		return false
@@ -52,17 +114,29 @@ func (e Emitter) constantRuneRows(s *ast.ValueSpec, row *types.Struct) bool {
 	info := e.p.Info
 	for _, item := range l.Elts {
 		rec, ok := ast.Unparen(item).(*ast.CompositeLit)
-		if !ok || !types.Identical(info.TypeOf(rec), row) {
+		if !ok || !types.Identical(info.TypeOf(rec).Underlying(), row) {
 			return false
 		}
 		for _, elt := range rec.Elts {
 			if kv, ok := elt.(*ast.KeyValueExpr); ok {
 				elt = kv.Value
 			}
-			if info.Types[elt].Value != nil {
+			if info.Types[elt].Value != nil || e.constantTestString(elt) {
 				continue
 			}
 			mat, ok := ast.Unparen(elt).(*ast.CompositeLit)
+			if ok && testStringSlice(info.TypeOf(mat)) {
+				for _, item := range mat.Elts {
+					v := item
+					if kv, ok := item.(*ast.KeyValueExpr); ok {
+						v = kv.Value
+					}
+					if !e.constantTestString(v) {
+						return false
+					}
+				}
+				continue
+			}
 			if !ok || !testRuneMatrix(info.TypeOf(mat)) {
 				return false
 			}
@@ -104,11 +178,18 @@ func (c *Compiler) collectTestRuneRows() {
 						continue
 					}
 					v, ok := p.Info.Defs[s.Names[0]].(*types.Var)
-					if !ok || runeTableType(v.Type()) == nil {
+					if !ok {
 						continue
 					}
-					if ast.IsExported(v.Name()) || !e.constantRuneRows(s, runeTableType(v.Type())) {
-						c.bad(s.Pos(), "test-rune-table", "nested rune table requires one private constant-literal test binding")
+					row, label := runeTableType(v.Type()), "nested rune"
+					if row == nil {
+						row, label = stringTableType(v.Type()), "nested string"
+					}
+					if row == nil {
+						continue
+					}
+					if ast.IsExported(v.Name()) || !e.constantRuneRows(s, row) {
+						c.bad(s.Pos(), "test-rune-table", label+" table requires one private constant-literal test binding")
 					}
 					if c.testRuneTables == nil {
 						c.testRuneTables = map[*types.Var]bool{}
@@ -208,6 +289,9 @@ func (e Emitter) verifyTestRuneRowUses(file *ast.File) {
 		if e.runeRowRead(x, parents[x]) {
 			return true
 		}
+		if testStringSlice(e.p.Info.TypeOf(x)) {
+			e.c.bad(x.Pos(), "test-rune-table", "nested string test row permits only value reads, len/cap, and range of string fields")
+		}
 		e.c.bad(x.Pos(), "test-rune-table", "nested rune test row permits only value reads, len/cap, and direct test diagnostics")
 		return false
 	})
@@ -228,6 +312,9 @@ func (e Emitter) runeRowRead(x ast.Expr, parent ast.Node) bool {
 	case *ast.RangeStmt:
 		if n.Key == x || n.Value == x {
 			return false
+		}
+		if n.X == x && testStringSlice(t) {
+			return true // each ranged element is a copied immutable string
 		}
 	case *ast.UnaryExpr:
 		if n.Op == token.AND {

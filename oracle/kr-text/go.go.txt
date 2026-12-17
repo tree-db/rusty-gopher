@@ -1,0 +1,128 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	text "github.com/kr/text"
+)
+
+func info(b []byte) string {
+	return fmt.Sprintf("%t:%d:%d:%x", b == nil, len(b), cap(b), b[:cap(b)])
+}
+
+func rows(b [][]byte) string {
+	var elements []string
+	for _, row := range b {
+		elements = append(elements, info(row))
+	}
+	return fmt.Sprintf("%t:%d:%d:%s", b == nil, len(b), cap(b), strings.Join(elements, "/"))
+}
+
+func pages(b [][][]byte) string {
+	var elements []string
+	for _, row := range b {
+		elements = append(elements, rows(row))
+	}
+	return fmt.Sprintf("%t:%d:%d:%s", b == nil, len(b), cap(b), strings.Join(elements, "|"))
+}
+
+var fault = errors.New("first short write")
+
+type sink struct {
+	at, next int
+	out      []byte
+	events   []string
+}
+
+func (w *sink) Write(b []byte) (int, error) {
+	w.next++
+	w.events = append(w.events, info(b))
+	n := len(b)
+	if w.next == w.at {
+		n /= 2
+		w.out = append(w.out, b[:n]...)
+		return n, fault
+	}
+	w.out = append(w.out, b...)
+	return n, nil
+}
+
+func decode(x string) []byte {
+	if x == "-" {
+		return nil
+	}
+	v, err := hex.DecodeString(x)
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func main() {
+	f, err := os.Open(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	scan := bufio.NewScanner(f)
+	id := 0
+	for scan.Scan() {
+		args := strings.Split(scan.Text(), " ")
+		raw, prefix, sep := decode(args[0]), decode(args[1]), decode(args[2])
+		limit, err := strconv.Atoi(args[3])
+		if err != nil {
+			panic(err)
+		}
+		var b []byte
+		if raw != nil {
+			b = make([]byte, len(raw), len(raw)+7)
+			copy(b, raw)
+			for i := len(raw); i < cap(b); i++ {
+				b[:cap(b)][i] = byte(i ^ 0x5a)
+			}
+		}
+		fmt.Printf("%d indent %x %s\n", id, text.Indent(string(b), string(prefix)), info(text.IndentBytes(b, prefix)))
+		fmt.Printf("%d wrap %x %s\n", id, text.Wrap(string(b), limit), info(text.WrapBytes(b, limit)))
+		parts := bytes.Split(b, sep)
+		trim := bytes.TrimSpace(b)
+		joint := bytes.Join(parts, sep)
+		rep := bytes.Replace(b, sep, prefix, id%7-2)
+		words := text.WrapWords(parts, 1, limit, 100_000)
+		fmt.Printf("%d adapters %s %s %s %s\n", id, rows(parts), info(trim), info(joint), info(rep))
+		fmt.Printf("%d grouped %s\n", id, pages(words))
+		if len(b) > 0 {
+			b[len(b)/2] ^= 0xa5
+		}
+		fmt.Printf("%d alias %s %s %s %s %s\n", id, rows(parts), info(trim), info(joint), info(rep), pages(words))
+
+		pre := [][]byte{prefix, {0x56, 0x20}, {0x23, 0x23}}
+		for _, failAt := range []int{0, 1, 2, 5} {
+			out := &sink{at: failAt}
+			w := text.NewIndentWriter(out, pre...)
+			// A variadic spread retains the caller's outer headers.
+			pre[1] = []byte{byte('a' + failAt), '#'}
+			k := len(raw) / 2
+			for _, chunk := range [][]byte{raw[:k], raw[k:]} {
+				n, e := w.Write(chunk)
+				fmt.Printf("%d write %d:%t", id, n, e == fault)
+				if e != nil {
+					n, e = w.Write(chunk[n:])
+					fmt.Printf(":%d:%t", n, e == fault)
+				}
+				fmt.Println()
+			}
+			fmt.Printf("%d stream %s %x\n", id, strings.Join(out.events, ","), out.out)
+		}
+		id++
+	}
+	if err := scan.Err(); err != nil {
+		panic(err)
+	}
+}
