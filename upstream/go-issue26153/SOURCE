@@ -1,0 +1,4 @@
+Source: Go 1.26.3, test/fixedbugs/issue26153.go, unchanged.
+Upstream: https://github.com/golang/go/blob/go1.26.3/test/fixedbugs/issue26153.go
+This is a whole Go compiler // run regression with its original self-check.
+go.mod is the staging wrapper only.
