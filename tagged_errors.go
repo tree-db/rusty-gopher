@@ -146,6 +146,20 @@ func (e Emitter) taggedErrorPlan(t types.Type) *taggedErrorPlan {
 	return e.c.taggedErrors[n]
 }
 
+// A range assignment consumes an already-staged iteration value, which
+// still has the source's concrete representation until assigned to error.
+func (e Emitter) rangeAssignmentRHS(dest ast.Expr, from types.Type, rhs string) string {
+	from = e.actualType(from)
+	if !goError(e.actualType(e.p.Info.TypeOf(dest))) || goError(from) {
+		return rhs
+	}
+	if plan := e.taggedErrorPlan(from); plan != nil {
+		return fmt.Sprintf("crate::go_error::%s(%d, %s)", plan.constructor(), plan.id, rhs)
+	}
+	e.reject(dest, "range assignment from unsupported concrete value to Go error")
+	return ""
+}
+
 func (e Emitter) taggedBoxPlan(value ast.Expr, want types.Type) *taggedErrorPlan {
 	if !goError(e.actualType(want)) {
 		return nil

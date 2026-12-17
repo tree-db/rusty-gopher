@@ -1856,7 +1856,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 			e.reject(x, "whole-record overwrite with addressable array fields is not lowered")
 		}
 	}
-	bind := func(x ast.Expr, rhs string) {
+	bind := func(x ast.Expr, from types.Type, rhs string) {
 		if x == nil || x.(*ast.Ident).Name == "_" {
 			return
 		}
@@ -1864,7 +1864,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 		if n.Tok == token.DEFINE {
 			fmt.Fprintf(&b, "let mut %s = %s;\n", dst, rhs)
 		} else {
-			fmt.Fprintf(&b, "%s = %s;\n", dst, rhs)
+			fmt.Fprintf(&b, "%s = %s;\n", dst, e.rangeAssignmentRHS(x, from, rhs))
 		}
 	}
 	t := e.p.Info.TypeOf(n.X)
@@ -1879,8 +1879,8 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 			fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in _grange.keys_at_range_start() {\n", e.eval(n.X, nil), label)
 			b.WriteString("let (_grvalue, _g_present) = _grange.get_ok(&_gri);\nif !_g_present { continue; }\n")
 		}
-		bind(n.Key, e.mapRangeRHS(n, n.Key, m.Key(), "_gri"))
-		bind(n.Value, e.mapRangeRHS(n, n.Value, m.Elem(), "_grvalue"))
+		bind(n.Key, m.Key(), "_gri")
+		bind(n.Value, m.Elem(), "_grvalue")
 	} else if slice := e.sliceType(t, n.X); slice != nil {
 		if n.Tok == token.ASSIGN && n.Value != nil && mixedRecordTypes(slice.Elem(), e.p.Info.TypeOf(n.Value)) {
 			e.reject(n.Value, "mixed named and anonymous record range assignment is not lowered")
@@ -1896,8 +1896,8 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 		if n.Value != nil && n.Value.(*ast.Ident).Name != "_" {
 			b.WriteString("let _grvalue = _grange.get(_gri as usize);\n")
 		}
-		bind(n.Key, "_gri")
-		bind(n.Value, "_grvalue")
+		bind(n.Key, types.Typ[types.Int], "_gri")
+		bind(n.Value, slice.Elem(), "_grvalue")
 	} else {
 		x, ok := t.(*types.Basic)
 		if !ok {
@@ -1906,8 +1906,8 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 		switch {
 		case x.Info()&types.IsString != 0:
 			fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri, _grvalue) in _grange.char_indices() {\n", e.eval(n.X, nil), label)
-			bind(n.Key, "_gri as i64")
-			bind(n.Value, "_grvalue as i32")
+			bind(n.Key, types.Typ[types.Int], "_gri as i64")
+			bind(n.Value, types.Typ[types.Rune], "_grvalue as i32")
 		case x.Info()&types.IsInteger != 0:
 			if n.Value != nil {
 				e.reject(n, "integer range only has one iteration value")
@@ -1918,7 +1918,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 			}
 			typ := e.basic(wt, n.X)
 			fmt.Fprintf(&b, "let _grange: %s = %s;\n%s: for _gri in 0%s.._grange {\n", typ, e.eval(n.X, wt), label, typ)
-			bind(n.Key, "_gri")
+			bind(n.Key, wt, "_gri")
 		default:
 			e.reject(n.X, "range supports slices, strings and integer scalars")
 		}

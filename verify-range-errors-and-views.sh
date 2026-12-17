@@ -178,6 +178,6 @@ for mod in refuse-box bounds;do
   fi
   test ! -e "$w/refused-$mod"
 done
-grep -Fq 'map range assignment from unsupported concrete value to Go error' "$w/refuse-box-diag"
+grep -Fq 'range assignment from unsupported concrete value to Go error' "$w/refuse-box-diag"
 grep -Fq 'slice view mixes calls with potentially trapping operands' "$w/bounds-diag"
 echo 'PASS: tagged range assignments and ordinary views match pinned Go in both Rust profiles; unsupported boxing and competing view operands fail cleanly'
