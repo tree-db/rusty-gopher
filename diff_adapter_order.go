@@ -35,6 +35,7 @@ const (
 	fixtureOperandAdapter diffOperandKind = "path or fixture"
 	bufferOperandAdapter  diffOperandKind = "owned buffer"
 	slicesGrowOrder       diffOperandKind = "slices.Grow"
+	slicesSortOrder       diffOperandKind = "slices.Sort"
 )
 
 // Only the exact Diff/Txtar additions activate this check in enclosing
@@ -59,8 +60,13 @@ func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
 			}
 		}
 	}
-	if id := standardExactSlices(e.p, n); id != nil && id.Name == "Grow" && e.c.pkgs["slices"] == nil {
-		return slicesGrowOrder
+	if id := standardExactSlices(e.p, n); id != nil && e.c.pkgs["slices"] == nil {
+		switch id.Name {
+		case "Grow":
+			return slicesGrowOrder
+		case "Sort":
+			return slicesSortOrder
+		}
 	}
 	if f := e.c.standardImportedFunc(e.p, n); f != nil {
 		switch f.Pkg().Path() + "." + f.Name() {

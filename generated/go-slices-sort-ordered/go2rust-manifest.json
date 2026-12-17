@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/replay/main.go",
+      "rust": "src/ported/cmd/replay/main.rs",
+      "package": "example.org/ordered-slices-replay/cmd/replay",
+      "role": "production",
+      "sha256": "de2ef460bfc7d054870762587d88fbcf3edf8d4d25214e6e5fa51c13524e9c81"
+    },
+    {
+      "go": "cmd/replay/main_test.go",
+      "rust": "src/ported/cmd/replay/main_test.rs",
+      "package": "example.org/ordered-slices-replay/cmd/replay",
+      "role": "test",
+      "sha256": "931096aec8f3c6f6ad6f1a11be914184327b46cfb74ddfe4e5aebcfebda4fada"
+    },
+    {
+      "go": "official/ordered.go",
+      "rust": "src/ported/official/ordered.rs",
+      "package": "example.org/ordered-slices-replay/official",
+      "role": "production",
+      "sha256": "9586fc93da2c3af8bcf6e10e73bdf7fb0f27c29e9eb4edafd60db50f8c6f81b7"
+    }
+  ],
+  "not_selected": null
+}

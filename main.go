@@ -111,6 +111,7 @@ type Compiler struct {
 	usesTestPackets      bool
 	usesSlice            bool
 	usesSlicesSort       bool
+	usesOrderedSort      bool
 	usesSlicesEqual      bool
 	usesSlicesGrow       bool
 	usesStringCopy       bool
@@ -3405,6 +3406,9 @@ func (c *Compiler) emit() {
 		ts := sliceRuntime
 		if c.usesSlicesSort {
 			ts += sortSwapRuntime
+		}
+		if c.usesOrderedSort {
+			ts += orderedSliceSortRuntime
 		}
 		if c.usesByteBuffer || c.usesStringBuilder || c.usesStringReader || c.usesReadAll {
 			ts += sliceByteWindowRuntime
