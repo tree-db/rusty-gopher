@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/byteorder/byteorder.go",
+      "rust": "src/ported/internal/byteorder/byteorder.rs",
+      "package": "internal/byteorder",
+      "role": "production",
+      "sha256": "c31dade373ba9a6970fdec0943cdf95b2a8ae1f0e057fdd581e50165aca26fbb"
+    }
+  ],
+  "not_selected": null
+}

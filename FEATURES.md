@@ -813,3 +813,7 @@ a length-only control. Same-package benchmark replay is unchanged.
 - **Stock UTF-16 production** (Go 1.26.3/Linux amd64 v1, pinned heap profile):
   all seven exports from unchanged `unicode/utf16/utf16.go`. [Go-free replay](STOCK-UTF16-REPLAY.md)
   checks malformed surrogates, aliasing and capacities; original tests still run in Go only.
+
+- **Stock endian helpers** (Go 1.26.3/Linux amd64 v1, pinned heap profile):
+  all 18 exports of unchanged `internal/byteorder`, including its early bounds
+  check before a store and exact append behavior. [Native replay](STOCK-BYTEORDER-REPLAY.md).

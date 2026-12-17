@@ -1,0 +1,89 @@
+use go2rust_output::{go_slice::Slice, p_2f2a334462078a27::*};
+fn hex(b: &Slice<u8>) -> String {
+    b.to_vec().iter().map(|x| format!("{:02x}", x)).collect()
+}
+fn check(
+    w: usize,
+    i: usize,
+    v: u64,
+    read: fn(Slice<u8>) -> u64,
+    put: fn(Slice<u8>, u64),
+    add: fn(Slice<u8>, u64) -> Slice<u8>,
+) {
+    let b = Slice::literal((0..36).map(|j| (j * 11 + i) as u8).collect());
+    let off = 1 + i % 3;
+    let window = b.view(Some(off), Some(off + w), None);
+    put(window.clone(), v);
+    if i < 3 {
+        let s = window.view(Some(0), Some(w - 1), None);
+        let t =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| put(s.clone(), !v))).is_err();
+        let u = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(s))).is_err();
+        println!("P {} {} {}", t, u, hex(&b));
+    }
+    let l = i % 7;
+    let c = if i % 2 == 0 { l + w } else { l };
+    let a = add(b.view(Some(off), Some(off + l), Some(off + c)), v);
+    println!(
+        "D {:016x} {} {} {}",
+        read(window),
+        a.cap(),
+        hex(&a),
+        hex(&b)
+    );
+}
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut v = 0u64;
+    for i in 0..512 {
+        v = v.wrapping_mul(6364136223846793005).wrapping_add(1);
+        check(
+            2,
+            i,
+            v,
+            |b| g_LEUint16(b) as u64,
+            |b, u| g_LEPutUint16(b, u as u16),
+            |b, u| g_LEAppendUint16(b, u as u16),
+        );
+        check(
+            4,
+            i,
+            v,
+            |b| g_LEUint32(b) as u64,
+            |b, u| g_LEPutUint32(b, u as u32),
+            |b, u| g_LEAppendUint32(b, u as u32),
+        );
+        check(
+            8,
+            i,
+            v,
+            |b| g_LEUint64(b) as u64,
+            |b, u| g_LEPutUint64(b, u as u64),
+            |b, u| g_LEAppendUint64(b, u as u64),
+        );
+        check(
+            2,
+            i,
+            v,
+            |b| g_BEUint16(b) as u64,
+            |b, u| g_BEPutUint16(b, u as u16),
+            |b, u| g_BEAppendUint16(b, u as u16),
+        );
+        check(
+            4,
+            i,
+            v,
+            |b| g_BEUint32(b) as u64,
+            |b, u| g_BEPutUint32(b, u as u32),
+            |b, u| g_BEAppendUint32(b, u as u32),
+        );
+        check(
+            8,
+            i,
+            v,
+            |b| g_BEUint64(b) as u64,
+            |b, u| g_BEPutUint64(b, u as u64),
+            |b, u| g_BEAppendUint64(b, u as u64),
+        );
+    }
+}

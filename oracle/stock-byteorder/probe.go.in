@@ -1,0 +1,39 @@
+package main
+
+import (
+	"fmt"
+	"internal/byteorder"
+)
+
+func attempt(fn func()) (failed bool) { defer func() { failed = recover() != nil }(); fn(); return }
+func check(w, i int, v uint64, read func([]byte) uint64, put func([]byte, uint64), add func([]byte, uint64) []byte) {
+	b := make([]byte, 36)
+	for j := range b {
+		b[j] = byte(j*11 + i)
+	}
+	off := 1 + i%3
+	window := b[off : off+w]
+	put(window, v)
+	if i < 3 {
+		fmt.Printf("P %t %t %x\n", attempt(func() { put(window[:w-1], ^v) }), attempt(func() { read(window[:w-1]) }), b)
+	}
+	l := i % 7
+	c := l + w
+	if i%2 != 0 {
+		c = l
+	}
+	a := add(b[off:off+l:off+c], v)
+	fmt.Printf("D %016x %d %x %x\n", read(window), cap(a), a, b)
+}
+func main() {
+	var v uint64
+	for i := 0; i < 512; i++ {
+		v = v*6364136223846793005 + 1
+		check(2, i, v, func(b []byte) uint64 { return uint64(byteorder.LEUint16(b)) }, func(b []byte, u uint64) { byteorder.LEPutUint16(b, uint16(u)) }, func(b []byte, u uint64) []byte { return byteorder.LEAppendUint16(b, uint16(u)) })
+		check(4, i, v, func(b []byte) uint64 { return uint64(byteorder.LEUint32(b)) }, func(b []byte, u uint64) { byteorder.LEPutUint32(b, uint32(u)) }, func(b []byte, u uint64) []byte { return byteorder.LEAppendUint32(b, uint32(u)) })
+		check(8, i, v, func(b []byte) uint64 { return uint64(byteorder.LEUint64(b)) }, func(b []byte, u uint64) { byteorder.LEPutUint64(b, uint64(u)) }, func(b []byte, u uint64) []byte { return byteorder.LEAppendUint64(b, uint64(u)) })
+		check(2, i, v, func(b []byte) uint64 { return uint64(byteorder.BEUint16(b)) }, func(b []byte, u uint64) { byteorder.BEPutUint16(b, uint16(u)) }, func(b []byte, u uint64) []byte { return byteorder.BEAppendUint16(b, uint16(u)) })
+		check(4, i, v, func(b []byte) uint64 { return uint64(byteorder.BEUint32(b)) }, func(b []byte, u uint64) { byteorder.BEPutUint32(b, uint32(u)) }, func(b []byte, u uint64) []byte { return byteorder.BEAppendUint32(b, uint32(u)) })
+		check(8, i, v, func(b []byte) uint64 { return uint64(byteorder.BEUint64(b)) }, func(b []byte, u uint64) { byteorder.BEPutUint64(b, uint64(u)) }, func(b []byte, u uint64) []byte { return byteorder.BEAppendUint64(b, uint64(u)) })
+	}
+}
