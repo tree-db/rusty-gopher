@@ -17,7 +17,11 @@ is designed to run the six untouched tests in Go and both Rust profiles, check
 deterministic generation against the archive, compare an independent 222-input
 oracle (3,774 trace lines), detect a broken Split alias, and check refusals for
 unproved capacity or the wrong profile. Linked Rust runs from an empty working
-directory with an empty PATH.
+directory with an empty PATH. The
+[stored-byte capacity replay](verify-stored-byte-capacity.sh) compares every
+byte up to capacity for 26 indexed stores and 26 final Split views, including
+empty final views and nonzero offsets. Clamping capacity and filling spare
+bytes with nonzero data must each break parity in both Rust profiles.
 
 ## Scope
 
