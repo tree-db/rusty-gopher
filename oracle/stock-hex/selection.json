@@ -1,0 +1,7 @@
+{
+  "production": ["AppendDecode", "AppendEncode", "Decode", "DecodeString", "DecodedLen", "Dump", "Dumper", "Encode", "EncodeToString", "EncodedLen", "NewDecoder", "NewEncoder"],
+  "go_unit_roots": ["TestEncode", "TestDecode", "TestEncodeToString", "TestDecodeString", "TestDecodeErr", "TestDecodeStringErr", "TestEncoderDecoder", "TestDecoderErr", "TestDumper", "TestDumper_doubleclose", "TestDumper_earlyclose", "TestDump"],
+  "go_example_roots": ["ExampleEncode", "ExampleDecode", "ExampleDecodeString", "ExampleDump", "ExampleDumper", "ExampleEncodeToString"],
+  "go_benchmark_roots_not_run": ["BenchmarkEncode", "BenchmarkDecode", "BenchmarkDecodeString", "BenchmarkDump"],
+  "rust_original_test_roots": []
+}

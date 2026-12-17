@@ -1,0 +1,150 @@
+use go2rust_output::{go_error, go_io, go_slice::Slice, go_string::Str, @HEX@ as hex};
+use go_error::GoError;
+use std::{cell::RefCell, io::{self, BufRead, BufWriter, Write}, rc::Rc};
+
+fn hx(b: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut v = Vec::with_capacity(2 * b.len());
+    for &x in b {
+        v.push(DIGITS[(x >> 4) as usize]);
+        v.push(DIGITS[(x & 15) as usize]);
+    }
+    String::from_utf8(v).unwrap()
+}
+fn input(s: &str) -> Vec<u8> {
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i+2], 16).unwrap()).collect()
+}
+fn injected() -> GoError { go_error::new_text(Str::new(b"injected short write")) }
+fn error_row(e: &GoError, injected: &GoError) -> String {
+    let Some(value) = e else { return "-".to_string() };
+    if hex::g_ErrLength.with(|want| go_error::error_eq(e, want)) {
+        return "length".to_string();
+    }
+    if go_error::error_eq(e, &go_io::eof()) { return "eof".to_string(); }
+    if go_error::error_eq(e, &go_io::unexpected_eof()) { return "short-eof".to_string(); }
+    if go_error::error_eq(e, injected) { return "injected".to_string(); }
+    if let Some((type_path, b)) = value.int_payload() {
+        assert_eq!(type_path, "encoding/hex.InvalidByteError");
+        assert!((0..=255).contains(&b));
+        let short_type = type_path.rsplit('/').next().unwrap();
+        return format!("byte:{type_path}:{short_type}:{b:02x}:{}", hx(value.text().bytes()));
+    }
+    format!("error:*errors.errorString:{}", hx(value.text().bytes()))
+}
+fn stable_backing(n: usize, grow: bool) -> (Slice<u8>, Slice<u8>) {
+    let cap = if grow { 2 } else { 2 + n };
+    let all = Slice::literal(vec![b'~'; cap]);
+    all.set(0, b'X');
+    all.set(1, b'Y');
+    let prefix = all.view(None, Some(2), None);
+    (all, prefix)
+}
+fn buffer(out: &mut impl Write, data: Vec<u8>, encoded: Vec<u8>, grow: bool, i: &GoError) {
+    let dn = hex::g_DecodedLen(encoded.len() as i64) as usize;
+    let enc_size = hex::g_EncodedLen(data.len() as i64) as usize;
+    let data = Slice::literal(data);
+    let enc = Slice::literal(encoded.clone());
+    let dst = Slice::literal(vec![b'~'; enc_size + 3]);
+    let n = hex::g_Encode(dst.clone(), data.clone());
+    let (ae,a) = stable_backing(enc_size, grow);
+    let a = hex::g_AppendEncode(a, data.clone());
+    let de = Slice::literal(vec![b'~'; dn + 3]);
+    let (dn2,e) = hex::g_Decode(de.clone(),enc.clone());
+    let (ad,d) = stable_backing(dn,grow);
+    let (d,derr) = hex::g_AppendDecode(d,enc.clone());
+    let (s,serr) = hex::g_DecodeString(Str::new(&encoded));
+    let t = Slice::literal(encoded);
+    let (tn, te) = hex::g_Decode(t.view(None,Some(dn),None),t.clone());
+    writeln!(out,"B|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+          n,hx(&dst.to_vec()),hx(hex::g_EncodeToString(data.clone()).bytes()),a.cap(),hx(&a.to_vec()),hx(&ae.to_vec()),
+          dn2,hx(&de.to_vec()),error_row(&e,i),d.cap(),hx(&d.to_vec()),hx(&ad.to_vec()),error_row(&derr,i),
+          s.is_nil(),hx(&s.to_vec()),error_row(&serr,i),tn,hx(&t.to_vec()),error_row(&te,i),hx(hex::g_Dump(data).bytes())).unwrap();
+}
+type Part = (usize, Vec<u8>);
+fn sink(fail: usize,i: &GoError)->(go_io::Writer,Rc<RefCell<Part>>) {
+    let state = Rc::new(RefCell::new((0,Vec::new())));
+    let refx = state.clone();
+    let injection = i.clone();
+    let w = go_io::Writer::from_fn(move |p| {
+        let mut s=refx.borrow_mut();
+        s.0+=1;
+        let e = if s.0==fail {injection.clone()} else {None};
+        let n = if e.is_some() {p.len().min(3)} else {p.len()};
+        s.1.extend_from_slice(&p.to_vec()[..n as usize]);
+        (n,e)
+    });
+    (w,state)
+}
+fn stream(out: &mut impl Write, raw: Vec<u8>, enc: Vec<u8>, stride: usize, failure: usize, final_eof: bool, i: &GoError) {
+    let data = Slice::literal(raw);
+    let (w,state) = sink(failure,i);
+    let c = hex::g_NewEncoder(w);
+    let (n,err) = c.write(data.clone());
+    let (n2,e2) = c.write(Slice::literal(vec![0xB7]));
+    let (w,dstate) = sink(failure,i);
+    let d = hex::g_Dumper(w);
+    let mid = data.len() as usize/3;
+    let (d1,de1) = d.write(data.view(None,Some(mid),None));
+    let (d2,de2) = d.write(data.view(Some(mid),None,None));
+    let (close1,close2) = (d.close(),d.close());
+    let (d3,de3) = d.write(Slice::literal(vec![0xB7]));
+    let clen = enc.len();
+    let input_pos = RefCell::new(0);
+    let reader = go_io::Reader::from_fn(move |out| {
+        let mut pos = input_pos.borrow_mut();
+        if *pos==enc.len() {return (0,go_io::eof());}
+        let n = (out.len() as usize).min(enc.len()-*pos).min(stride);
+        for j in 0..n {out.set(j,enc[*pos+j]);}
+        *pos+=n;
+        (n as i64,if final_eof && *pos==enc.len() {go_io::eof()} else {None})
+    });
+    let r = hex::g_NewDecoder(reader);
+    let mut hit = false;
+    let mut trace = Vec::new();
+    for _ in 0..=2*clen+16 {
+        let dst=Slice::literal(vec![b'~';1+stride%17]);
+        let (n,e)=r.read(dst.clone());
+        trace.push(format!("{}:{}:{}", n,hx(&dst.to_vec()),error_row(&e,i)));
+        if hit {break;}
+        hit=e.is_some();
+    }
+    assert!(hit,"stream did not reach a terminal error");
+    let enc_w=state.borrow();
+    let dump_w=dstate.borrow();
+    writeln!(out,"S|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        n,error_row(&err,i),n2,error_row(&e2,i),enc_w.0,hx(&enc_w.1),
+        d1,error_row(&de1,i),d2,error_row(&de2,i),error_row(&close1,i),error_row(&close2,i),d3,error_row(&de3,i),
+        dump_w.0,hx(&dump_w.1),trace.join(",")).unwrap();
+}
+fn main() {
+    let injection = injected();
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line=line.unwrap();
+        let f: Vec<_>=line.split('|').collect();
+        match f[0] {
+            "N" => {
+                let n = f[1].parse().unwrap();
+                writeln!(out,"N|{}|{}",hex::g_EncodedLen(n),hex::g_DecodedLen(n)).unwrap();
+            }
+            "E" => {
+                let n: u8=f[1].parse().unwrap();
+                let e=hex::_g_scalar_496e76616c6964427974654572726f72_4572726f72(n);
+                // An odd final invalid byte returns the genuine scalar
+                // value (for a valid hexadecimal digit, ErrLength wins).
+                let (_,actual)=hex::g_DecodeString(Str::new(&[n]));
+                let tag = if n.is_ascii_hexdigit() {
+                    // The method still has a real source counterpart; a
+                    // separately boxed valid-byte tag is not public API.
+                    "-".to_string()
+                } else {
+                    error_row(&actual,&injection)
+                };
+                writeln!(out,"E|{}|{}|{}",n,hx(e.bytes()),tag).unwrap();
+            }
+            "B" => buffer(&mut out,input(f[1]),input(f[2]),f[3]=="1",&injection),
+            "S" => stream(&mut out,input(f[1]),input(f[2]),f[3].parse().unwrap(),f[4].parse().unwrap(),f[5]=="1",&injection),
+            _ => panic!("unknown row"),
+        }
+    }
+}

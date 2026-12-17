@@ -229,6 +229,13 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 						}
 					} else if b == nil || b.Name() != "make" {
 						effect := e.readOnlyCallEffect(p)
+						if effect == provedTotalScalar {
+							if e.totalScalarInputs(p) {
+								e.c.usesRangeSafeScalarCalls = true
+							} else {
+								effect = unknownReadEffect
+							}
+						}
 						f.call = f.call || effect == unknownReadEffect
 						f.bytePlanCall = f.bytePlanCall || effect == provedBytePlan
 					}
@@ -339,6 +346,17 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// The call may reach a scalar pointer through an ordinary
 				// helper even when no pointer appears in these operands.
 				e.checkSiblingTrapOrder(group, "scalar-pointer graph mixes calls with potentially trapping operands")
+			case e.c.stringBuilderOrder:
+				e.checkSiblingTrapOrder(group, "strings.Builder graph mixes calls with potentially trapping operands")
+			case e.c.taggedByteErrorOrder:
+				// Ordinary and method arguments can box a named byte without
+				// explicit conversion syntax. A sibling can also reach that
+				// operation through a helper whose signature does not mention it.
+				e.checkSiblingTrapOrder(group, "named byte error graph mixes calls with potentially trapping operands")
+			case len(e.c.indexedByteReads) != 0:
+				// Constant-length and nonescaping reads are not an order
+				// guarantee: the reader's ordinary call may have effects.
+				e.checkSiblingTrapOrder(group, "direct byte read graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through
@@ -567,6 +585,7 @@ const (
 	unknownReadEffect readOnlyEffect = iota
 	provedLegacyRead
 	provedBytePlan
+	provedTotalScalar
 )
 
 // Read-only calls permit sibling storage reads when the callee cannot
@@ -630,6 +649,9 @@ func (e Emitter) readOnlyDefinition(p *Package, f *types.Func, indirect bool) re
 						return provedLegacyRead
 					}
 				}
+			}
+			if !indirect && totalScalarBranch(p, decl, f) {
+				return provedTotalScalar
 			}
 			if !indirect && readOnlyScalarSwitch(p, decl, f) {
 				return provedLegacyRead

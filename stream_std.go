@@ -38,6 +38,9 @@ func (e Emitter) zeroStreamPointer(x ast.Expr) (string, bool) {
 				e.markStreamIO(kind)
 				return "(" + e.object(local, local.Name()) + ").clone()", true
 			}
+		} else if local := e.localStringBuilder(v.X); local != nil {
+			e.markStreamIO(kind)
+			return "(" + e.object(local, local.Name()) + ").clone()", true
 		}
 		c, ok := ast.Unparen(v.X).(*ast.CompositeLit)
 		if !ok || len(c.Elts) != 0 {
@@ -121,7 +124,7 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 		}
 	case stringBuilder:
 		pkg = "strings"
-		method = map[string]string{"Write": "write", "String": "string"}[sig.Name()]
+		method = map[string]string{"Write": "write", "String": "string", "Grow": "grow"}[sig.Name()]
 	case stringReader:
 		pkg = "strings"
 		method = map[string]string{"Read": "read", "ReadAt": "read_at"}[sig.Name()]
@@ -130,6 +133,9 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	}
 	if sig.Pkg() == nil || sig.Pkg().Path() != pkg || method == "" {
 		e.reject(call, "unsupported method on exact standard buffer, builder or string reader")
+	}
+	if kind == stringBuilder && method == "grow" {
+		e.c.usesStringBuilderGrow = true
 	}
 	// Exact Buffer.Write consumes only the contents of its source
 	// slice. Exact Buffer.Read mutates only len(destination) bytes
@@ -185,6 +191,14 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 		rt = append(rt, []byte(stringBuilderRuntime)...)
 		provided = append(provided, "strings.Builder (zero construction, Write, String)")
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], []byte(stringAppendRuntime)...)
+		if len(c.localStringBuilders) != 0 {
+			provided = append(provided, "strings.Builder (addressable zero locals, no value copies)")
+		}
+		if c.usesStringBuilderGrow {
+			rt = append(rt, []byte(stringBuilderGrowRuntime)...)
+			provided = append(provided, "strings.Builder.Grow (reserved bytes, not exact allocator capacity)")
+			c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], []byte(stringBuilderReserveRuntime)...)
+		}
 	}
 	if c.usesStringReader {
 		rt = append(rt, []byte(stringReaderRuntime)...)

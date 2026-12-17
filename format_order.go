@@ -43,6 +43,9 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	if at == len(f) {
 		return formatDirective{}, "incomplete format"
 	}
+	if f[at] == '#' && at+1 < len(f) && f[at+1] == 'U' {
+		return formatDirective{end: at + 1, verb: 'U'}, ""
+	}
 	end, precision, issue := fixedBinary64Verb(f, at)
 	if issue != "" {
 		return formatDirective{}, issue
@@ -64,7 +67,7 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 		}
 	}
 	if !strings.ContainsRune("%cdsqvtf", rune(f[end])) {
-		return formatDirective{}, "unsupported format verb (supported: %c, %d, %s, %q, %v in scoped uses, %t, %f/%.Nf and %%)"
+		return formatDirective{}, "unsupported format verb (supported: %c, %d, %s, %q, %v in scoped uses, %t, %f/%.Nf, bare %#U and %%)"
 	}
 	return formatDirective{end: end, precision: precision, verb: f[end]}, ""
 }
@@ -76,10 +79,13 @@ const (
 	stringerFormat
 	booleanFormat
 	fixedBinary64Format
+	sharpUnicodeFormat
 )
 
 func (k formatOrder) diagnostic() string {
 	switch k {
+	case sharpUnicodeFormat:
+		return "Unicode code-point format sibling expressions mix calls with potentially trapping operands"
 	case fixedBinary64Format:
 		return "fixed binary64 format sibling expressions mix calls with potentially trapping operands"
 	case booleanFormat:
@@ -93,6 +99,10 @@ func (k formatOrder) diagnostic() string {
 // for the new behavior. Legacy directives retain their existing order policy.
 func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bool) (formatOrder, *types.Func) {
 	switch d.verb {
+	case 'U':
+		if exactCodePointInteger(t) {
+			return sharpUnicodeFormat, nil
+		}
 	case 'f':
 		b, ok := types.Unalias(t).(*types.Basic)
 		if ok && goFloat64(b) {
@@ -184,7 +194,7 @@ func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
 			return legacyFormat
 		}
 		kind, _ := e.formatExtension(d, e.p.Info.TypeOf(call.Args[arg]), diagnostics)
-		if (d.verb == 'f' || d.verb == 't') && kind == legacyFormat {
+		if (d.verb == 'f' || d.verb == 't' || d.verb == 'U') && kind == legacyFormat {
 			return legacyFormat
 		}
 		order = max(order, kind)

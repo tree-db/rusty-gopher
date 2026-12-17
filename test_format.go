@@ -93,6 +93,15 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			fmt.Fprintf(&b, "%s.with_values(|bytes| { let hex = b\"0123456789abcdef\"; for &v in bytes { _g_error_line.push(hex[(v >> 4) as usize]); _g_error_line.push(hex[(v & 15) as usize]); } }); ", y)
 			continue
 		}
+		if d.verb == 'U' {
+			if kind != sharpUnicodeFormat {
+				e.reject(x, "format %#U requires a builtin integer other than uintptr")
+			}
+			e.basic(typ, x)
+			e.c.usesSharpUnicode = true
+			fmt.Fprintf(&b, "crate::go_string::append_sharp_unicode(&mut _g_error_line, %s as u64); ", y)
+			continue
+		}
 		if d.verb == 'f' {
 			if kind != fixedBinary64Format {
 				e.reject(x, "format %f requires builtin binary64")

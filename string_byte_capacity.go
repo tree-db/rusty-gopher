@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -86,6 +87,12 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "nested rune test values"
 	case c.usesRuneTestDiagnostics:
 		feature = "rune test diagnostics"
+	case c.usesRangeSafeScalarCalls:
+		feature = "total scalar calls over unchanged byte-slice ranges"
+	case c.stringBuilderOrder:
+		feature = "addressable strings.Builder locals or Grow"
+	case c.usesSharpUnicode:
+		feature = "typed Unicode code-point formatting"
 	case c.usesUnsignedHexTestDiagnostics:
 		feature = "unsigned hex test diagnostics"
 	case len(c.projectedTestBytes) != 0:
@@ -156,7 +163,8 @@ func (c *Compiler) noteByteContentsArgument(x ast.Expr) {
 // Follow only direct operands, through parentheses or a shortening view.
 // Copies, comparison, and length never expose the operand's spare capacity.
 func (c *Compiler) byteCapacityHidden(p *Package, conversion *ast.CallExpr, parents []ast.Node) bool {
-	return c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true)
+	return c.usesRangeSafeScalarCalls && c.indexedByteReads[conversion] ||
+		c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true)
 }
 
 // Follow one value along the exact operand that consumes it. In local
@@ -236,6 +244,128 @@ func (c *Compiler) byteContentsOnly(p *Package, expr ast.Expr, parents []ast.Nod
 		return false
 	}
 	return false
+}
+
+// Bind only an exact conversion supplied directly to an ordinary local
+// function's checked read-only formal. Do this before emission so enclosing
+// calls are guarded even when they precede the reader or call it indirectly.
+func (c *Compiler) collectIndexedByteReads() {
+	type readKey struct {
+		callee *types.Func
+		formal int
+	}
+	proved := make(map[readKey]bool)
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		for _, file := range p.Files {
+			ast.Inspect(file, func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if !ok || call.Ellipsis.IsValid() {
+					return true
+				}
+				id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+				if !ok {
+					return true
+				}
+				fn, ok := p.Info.ObjectOf(id).(*types.Func)
+				if !ok || fn.Pkg() != p.Type {
+					return true
+				}
+				for pos, arg := range call.Args {
+					value, ok := ast.Unparen(arg).(*ast.CallExpr)
+					if !ok || !dynamicStringBytes(p.Info, value) {
+						continue
+					}
+					key := readKey{fn, pos}
+					yes, checked := proved[key]
+					if !checked {
+						yes = c.directIndexedByteFormal(p, fn, pos)
+						proved[key] = yes
+					}
+					if yes {
+						if c.indexedByteReads == nil {
+							c.indexedByteReads = make(map[*ast.CallExpr]bool)
+						}
+						c.indexedByteReads[value] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+}
+
+// A selected same-package function may consume an exact byte-slice formal
+// by immutable length/range/index observations, without accessing its spare
+// capacity. No call/alias forwarding (even to another known helper), writes,
+// reslices, address taking or escaping storage are certified here.
+func (c *Compiler) directIndexedByteFormal(p *Package, fn *types.Func, pos int) bool {
+	sig := fn.Type().(*types.Signature)
+	if sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 || pos >= sig.Params().Len() {
+		return false
+	}
+	formal := sig.Params().At(pos)
+	if !goBytes(formal.Type()) {
+		return false
+	}
+	e := Emitter{c: c, p: p}
+	decl := e.localBody(fn)
+	if decl == nil {
+		return false
+	}
+	parents := parentNodes(decl.Body)
+	valid := true
+	ast.Inspect(decl.Body, func(n ast.Node) bool {
+		if !valid {
+			return false
+		}
+		if _, closure := n.(*ast.FuncLit); closure {
+			valid = false
+			return false
+		}
+		id, ok := n.(*ast.Ident)
+		if !ok || p.Info.Uses[id] != formal {
+			return true
+		}
+		x := outerRuneRowExpr(id, parents)
+		switch use := parents[x].(type) {
+		case *ast.RangeStmt:
+			valid = use.X == x
+		case *ast.IndexExpr:
+			valid = use.X == x && byteFormalIndexRead(use, parents)
+		case *ast.CallExpr:
+			var builtin *types.Builtin
+			if f, ok := ast.Unparen(use.Fun).(*ast.Ident); ok {
+				builtin, _ = p.Info.ObjectOf(f).(*types.Builtin)
+			}
+			valid = builtin != nil && builtin.Name() == "len" && len(use.Args) == 1 && use.Args[0] == x
+		default:
+			valid = false
+		}
+		return valid
+	})
+	return valid
+}
+
+// An indexed byte value cannot carry the slice header. Reject destinations
+// and addresses rather than extending the proof to hidden storage aliases.
+func byteFormalIndexRead(x *ast.IndexExpr, parents map[ast.Node]ast.Node) bool {
+	at := outerRuneRowExpr(x, parents)
+	switch n := parents[at].(type) {
+	case *ast.UnaryExpr:
+		return n.Op != token.AND
+	case *ast.AssignStmt:
+		for _, lhs := range n.Lhs {
+			if lhs == at {
+				return false
+			}
+		}
+	case *ast.RangeStmt:
+		return n.Key != at && n.Value != at
+	case *ast.IncDecStmt:
+		return false
+	}
+	return true
 }
 
 // Only exact ordinary same-package functions participate. Every reference

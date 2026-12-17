@@ -12,6 +12,7 @@ import (
 
 type taggedErrorPlan struct {
 	stringValue bool
+	byteValue   bool
 	n           *types.Named
 	id          uint32
 	name        string
@@ -23,11 +24,17 @@ func (p *taggedErrorPlan) constructor() string {
 	if p.stringValue {
 		return "new_str"
 	}
+	if p.byteValue {
+		return "new_byte"
+	}
 	return "new_int"
 }
 func (p *taggedErrorPlan) extraction() string {
 	if p.stringValue {
 		return "as_str"
+	}
+	if p.byteValue {
+		return "as_byte"
 	}
 	return "as_int"
 }
@@ -89,8 +96,8 @@ func totalErrorText(c *Compiler, p *Package, x ast.Expr, recv *types.Var) bool {
 	return false
 }
 
-// Only existing named int64 value types whose direct Error method is total
-// string formatting. This is enough for codecs' offset errors, without
+// Only named scalar value types whose direct Error method is total string
+// formatting over the receiver. This covers codecs' offset and byte errors, without
 // inventing panic-recovery behavior for arbitrary Stringer/error methods.
 // Select the ABI before emitting any file, including files used by tests.
 func (c *Compiler) collectTaggedErrors() {
@@ -108,7 +115,7 @@ func (c *Compiler) collectTaggedErrors() {
 				sig := fn.Type().(*types.Signature)
 				recv := sig.Recv()
 				n := e.nominalScalar(recv.Type())
-				if n == nil || !types.Identical(n.Underlying(), types.Typ[types.Int64]) && !types.Identical(n.Underlying(), types.Typ[types.String]) {
+				if n == nil || !types.Identical(n.Underlying(), types.Typ[types.Int64]) && !types.Identical(n.Underlying(), types.Typ[types.String]) && !types.Identical(n.Underlying(), types.Typ[types.Byte]) {
 					continue
 				}
 				iface := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
@@ -120,12 +127,15 @@ func (c *Compiler) collectTaggedErrors() {
 					continue
 				}
 				isString := types.Identical(n.Underlying(), types.Typ[types.String])
-				if isString && !directStringErrorText(p, ret.Results[0], recv) || !isString && !totalErrorText(c, p, ret.Results[0], recv) {
+				isByte := types.Identical(n.Underlying(), types.Typ[types.Byte])
+				if isString && !directStringErrorText(p, ret.Results[0], recv) ||
+					isByte && (n.NumMethods() != 1 || !totalByteErrorText(c, p, ret.Results[0], recv)) ||
+					!isString && !isByte && !totalErrorText(c, p, ret.Results[0], recv) {
 					continue
 				}
 				file := c.fs.File(f.Pos()).Name()
 				plans = append(plans, &taggedErrorPlan{
-					stringValue: isString, n: n, name: n.Obj().Pkg().Path() + "." + n.Obj().Name(),
+					stringValue: isString, byteValue: isByte, n: n, name: n.Obj().Pkg().Path() + "." + n.Obj().Name(),
 					render:   "crate::" + packageName(path) + "::" + flatMethodName(n, "Error"),
 					testOnly: c.testOnly[path] || strings.HasSuffix(file, "_test.go"),
 				})
@@ -138,6 +148,7 @@ func (c *Compiler) collectTaggedErrors() {
 	for i, p := range plans {
 		p.id = uint32(i)
 		c.taggedErrors[p.n] = p
+		c.taggedByteErrorOrder = c.taggedByteErrorOrder || p.byteValue
 	}
 }
 
@@ -257,6 +268,8 @@ func (e Emitter) errorAssertion(n *ast.TypeAssertExpr) string {
 		zero := "0i64"
 		if p.stringValue {
 			zero = "crate::go_string::Str::default()"
+		} else if p.byteValue {
+			zero = "0u8"
 		}
 		return "match " + x + " { Some(v) => (v, true), None => (" + zero + ", false) }"
 	}
@@ -318,7 +331,7 @@ func (e Emitter) errorTypeSwitch(n *ast.TypeSwitchStmt, ret types.Type) string {
 			fmt.Fprintf(&b, "if let Some(_g_error_int) = crate::go_error::%s(&_g_switch_err, %d) {\n", plan.extraction(), plan.id)
 			emitBody(item, "_g_error_int")
 		} else {
-			e.reject(t, "scalar error switch requires a supported named int64 error type")
+			e.reject(t, "scalar error switch requires a supported named scalar error type")
 		}
 	}
 	if fallback != nil {
@@ -337,9 +350,10 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 	var method, tags strings.Builder
 	method.WriteString("fn render(id: u32, value: i64) -> Str {\nmatch id {\n")
 	tags.WriteString("fn type_tag(id: u32) -> &'static str {\nmatch id {\n")
-	hasString := false
+	hasString, hasByte := false, false
 	for _, p := range c.taggedErrorPlans {
 		hasString = hasString || p.stringValue
+		hasByte = hasByte || p.byteValue
 		if p.testOnly {
 			tags.WriteString("#[cfg(test)] ")
 		}
@@ -347,7 +361,11 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 			if p.testOnly {
 				method.WriteString("#[cfg(test)] ")
 			}
-			fmt.Fprintf(&method, "%d => %s(value),\n", p.id, p.render)
+			arg := "value"
+			if p.byteValue {
+				arg = "value as u8"
+			}
+			fmt.Fprintf(&method, "%d => %s(%s),\n", p.id, p.render, arg)
 		}
 		fmt.Fprintf(&tags, "%d => %s,\n", p.id, quote(p.name))
 	}
@@ -363,6 +381,9 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 			"(Self::Int {id:l, value:x}, Self::Int {id:r, value:y}) => l == r && x == y,",
 			"(Self::Int {id:l, value:x}, Self::Int {id:r, value:y}) => l == r && x == y,\n            (Self::NamedStr {id:l, value:x}, Self::NamedStr {id:r, value:y}) => l == r && x == y,",
 		).Replace(rt) + taggedStringErrorRuntime
+	}
+	if hasByte {
+		rt += taggedByteErrorRuntime
 	}
 	c.files["src/go_error.rs"] = []byte(rt + method.String() + tags.String())
 }
