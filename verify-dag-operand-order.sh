@@ -15,6 +15,11 @@ type Syntax string
 func (s Syntax) Error() string { return string(s) }
 func failInt() int { panic(Syntax("named failure")) }
 func failError() error { panic(Syntax("named failure")) }
+func failString() string { panic(Syntax("named failure")) }
+func failInts() []int { panic(Syntax("named failure")) }
+func failBytes() []byte { panic(Syntax("named failure")) }
+func words(s string) string { return s }
+func intSlice(s []int) []int { return s }
 func value(x int) int { return x }
 func noError() error { return nil }
 func sum(a,b int) int { return a+b }
@@ -24,8 +29,15 @@ func variadicSum(a int, tail ...int) int { return a+tail[0] }
 func genericSum[T ~int](a,b T) T { return a+b }
 GO
 catch='defer func(){e:=recover();switch e:=e.(type){case nil:return;case Syntax:err=e;default:panic(e)}}()'
+heap=go1.26.3-linux-amd64-v1-heap
+heapflag=-gcflags=all=-d=variablemakethreshold=0
 case_probe() {
  local name=$1 imports=$2 typ=$3 arg=$4 body=$5 diagnostic=$6 helper=${7-}
+ local goflags=() outflags=()
+ if [[ ${8-} == heap ]];then
+  goflags+=("$heapflag")
+  outflags+=(--append-profile "$heap")
+ fi
  cat >"$w/go/case.go" <<GO
 package fixture
 $imports
@@ -44,8 +56,8 @@ func TestGoOrder(t *testing.T) {
  if got!=42||err!=Syntax("named failure"){t.Fatal("lost the named failure or committed the return")}
 }
 GO
- (cd "$w/go";go test -buildvcs=false -count=1 .)
- if "$w/gopher" translate --source "$w/go" --package . --out "$w/refuse-$name" >"$w/log-$name" 2>&1;then
+ (cd "$w/go";go test -buildvcs=false "${goflags[@]}" -count=1 .)
+ if "$w/gopher" translate --source "$w/go" --package . "${outflags[@]}" --out "$w/refuse-$name" >"$w/log-$name" 2>&1;then
   echo "accepted unresolved ordering: $name" >&2;exit 1
  fi
  grep -Fq "$diagnostic" "$w/log-$name"
@@ -87,9 +99,26 @@ func inClosure(x string){
 case_probe binary '' string '""' 'out=int(x[0])+failInt();return' "$binary"
 case_probe assign '' string '""' 'out,err=int(x[0]),failError();return' "$tuple"
 case_probe declare '' string '""' 'var a,b=int(x[0]),failInt();out=a+b;return' "$tuple"
+case_probe println 'import "fmt"' string '""' 'fmt.Println(int(x[0]),failInt());return' 'fmt.Println mixes calls with potentially trapping operands'
+case_probe make '' string '""' 'out=len(make([]int,int(x[0]),failInt()));return' 'slice make mixes calls with potentially trapping operands'
+app='append operands mix calls with potentially trapping operands'
+case_probe append '' string '""' 'q:=[]int{};out=len(append(q,int(x[0]),failInt()));return' "$app" '' heap
+case_probe append-div '' '[]int' nil 'x=append(x,10/len(x),failInt());return' "$app" '' heap
+case_probe append-host '' '[]int' nil 'out=len(append([]int{10/len(x)},failInt()));return' "$app" '' heap
+case_probe append-spread '' '[]int' nil 'out=len(append([]int{10/len(x)},failInts()...));return' "$app" '' heap
+case_probe copy '' '[]int' nil 'out=copy([]int{10/len(x)},failInts());return' 'copy operands mix calls with potentially trapping operands'
+case_probe index 'import "strings"' '[]int' nil 'a:=[1]string{"ok"};out=strings.Index(a[len(x)+1],failString());return' "$ordinary"
+case_probe index-any 'import "strings"' '[]int' nil 'a:=[1]string{"ok"};out=strings.IndexAny(a[len(x)+1],failString());return' "$ordinary"
+case_probe contains 'import "strings"' '[]int' nil 'a:=[1]string{"ok"};if strings.Contains(a[len(x)+1],failString()){out=1};return' "$ordinary"
+case_probe compare-string 'import "cmp"' '[]int' nil 'a:=[1]string{"ok"};out=cmp.Compare(a[len(x)+1],failString());return' 'string cmp.Compare mixes calls with potentially trapping operands'
+case_probe equal 'import "slices"' '[]int' nil 'if slices.Equal([]int{10/len(x)},failInts()){out=1};return' "$ordinary"
+case_probe bytes-equal 'import "bytes"' '[]int' nil 'if bytes.Equal([]byte{byte(10/len(x))},failBytes()){out=1};return' "$ordinary"
+case_probe bytes-repeat 'import "bytes"' '[]int' nil 'out=len(bytes.Repeat([]byte{byte(10/len(x))},failInt()));return' "$ordinary"
+case_probe big-endian 'import "encoding/binary"' '[]int' nil 'binary.BigEndian.PutUint16([]byte{byte(10/len(x)),0},uint16(failInt()));return' "$ordinary"
+case_probe strings-join 'import "strings"' '[]int' nil 'a:=[1]string{"ok"};out=len(strings.Join([]string{a[len(x)+1]},failString()));return' "$ordinary"
 cat >"$w/go/case.go" <<GO
 package fixture
-import "cmp"
+import ("cmp";"slices";"strings")
 func SafeExplicit(s string)(out int,err error){
  $catch
  return cmp.Compare[int](value(int(s[0])),value(5)),noError()
@@ -103,6 +132,20 @@ func SafeCalls(s string)(out int,err error){
  c:=Counter{Base:2}
  out,err=c.Sum(value(int(s[0])),genericSum[int](1,2)),noError()
  out=variadicSum(out,1)
+ q:=make([]int,value(int(s[0])),value(4))
+ out=out+len(q)-cap(q)+1
+ q=append(q,value(int(s[0])),value(4))
+ out=out+q[3]+q[4]-7
+ return
+}
+func SafeAdapters(s string)(out int,err error){
+ $catch
+ q:=[1]string{"prefix"}
+ at:=strings.Index(words(q[0]),words("fix"))
+ if slices.Equal(intSlice([]int{int(s[0])}),intSlice([]int{3})){out+=at}
+ target:=[]int{0}
+ out+=copy(intSlice(target),intSlice([]int{7}))
+ out+=target[0]
  return
 }
 func SafeShortCircuit(s string)(out int,err error){
@@ -129,14 +172,16 @@ func TestSequencedOperands(t *testing.T){
  if n!=3||e!=nil||SafeRecursive("\x03")!=6 {t.Fatal("prerequisites of earlier calls must remain admitted")}
  n,e=SafeCalls("\x03")
  if n!=9||e!=nil{t.Fatal("sequenced nested methods, generic calls and tuple assignment")}
+ n,e=SafeAdapters("\x03")
+ if n!=11||e!=nil{t.Fatal("known call prerequisites in standard adapters")}
  n,e=SafeShortCircuit("")
  if n!=55||e!=nil{t.Fatal("constant short circuit executed cold operands")}
 }
 GO
-(cd "$w/go";go test -buildvcs=false -count=1 .)
-"$w/gopher" translate --source "$w/go" --package . --out "$w/pass"
+(cd "$w/go";go test -buildvcs=false "$heapflag" -count=1 .)
+"$w/gopher" translate --source "$w/go" --package . --append-profile "$heap" --out "$w/pass"
 for mode in debug release;do
  flags=();[[ $mode == debug ]] || flags+=(--release)
  cargo test --offline --locked "${flags[@]}" --lib --manifest-path "$w/pass/Cargo.toml"
 done
-echo 'PASS: 15 pinned Go panic-order counterexamples are refused atomically; static, sequenced and short-circuit calls pass in both Rust build profiles'
+echo 'PASS: 31 pinned Go panic-order counterexamples are refused atomically; static, sequenced and short-circuit calls pass in both Rust build profiles'

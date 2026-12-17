@@ -198,10 +198,11 @@ func (e Emitter) checkNamedPanicOperands(operands []ast.Expr, detail string) {
 	}
 }
 
-// Ordinary selected functions, methods, instantiations and direct local
-// closures share this gate. Exact std adapters and recursive/reporter
-// closures keep their existing, operation-specific order checks.
-func (e Emitter) checkLocalPanicCall(n *ast.CallExpr) {
+// Arguments are eager whether the target is an emitted function or an
+// adapter. Inline callback bodies and conversions are not additional
+// evaluated arguments. Recursive/reporter and specially checked calls
+// retain their operation-specific operand diagnostics.
+func (e Emitter) checkNamedPanicCall(n *ast.CallExpr) {
 	if e.skipPanicOrder || len(n.Args) == 0 || !e.c.hasNamedStringPanicType() {
 		return
 	}
@@ -221,8 +222,21 @@ func (e Emitter) checkLocalPanicCall(n *ast.CallExpr) {
 	}
 	switch fn := obj.(type) {
 	case *types.Func:
-		if fn.Pkg() == nil || e.c.pkgs[fn.Pkg().Path()] == nil {
+		if fn.Pkg() == nil {
 			return
+		}
+		if path := fn.Pkg().Path(); e.c.pkgs[path] == nil {
+			switch path {
+			case "cmp":
+				if fn.Name() == "Compare" {
+					return // compareExactOrdered checks both exact types
+				}
+			case "fmt":
+				switch fn.Name() {
+				case "Sprintf", "Errorf", "Println":
+					return // use the formatter's actual evaluated arguments
+				}
+			}
 		}
 	case *types.Var:
 		if e.closures[fn] == nil {

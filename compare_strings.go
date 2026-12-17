@@ -44,6 +44,7 @@ func (e Emitter) compareExactOrdered(call *ast.CallExpr, id *ast.Ident) string {
 	var compare string
 	switch {
 	case types.Identical(t, types.Typ[types.String]):
+		e.checkNamedPanicOperands(call.Args, "string cmp.Compare mixes calls with potentially trapping operands")
 		compare = "_g_cmp_a.bytes().cmp(_g_cmp_b.bytes())"
 	case types.Identical(t, types.Typ[types.Int]):
 		e.checkSiblingTrapOrder(call.Args, "integer cmp.Compare mixes calls with potentially trapping operands")

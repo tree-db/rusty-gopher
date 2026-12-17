@@ -1175,7 +1175,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
-		e.checkLocalPanicCall(n)
+		e.checkNamedPanicCall(n)
 		if b, _ := borrowedByteString(e.p, n); b != nil {
 			return e.emitBorrowedByteString(b)
 		}
@@ -1264,6 +1264,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				if w <= 0 {
 					e.reject(n, "missing element allocation policy")
 				}
+				e.checkNamedPanicOperands(n.Args, "append operands mix calls with potentially trapping operands")
 				host := e.eval(n.Args[0], info.TypeOf(n))
 				params := fmt.Sprintf(", %d, %t", w, scan)
 				if n.Ellipsis.IsValid() {
@@ -1486,6 +1487,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					return e.newTextError("crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")")
 				}
 				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Println" {
+					e.checkNamedPanicOperands(n.Args, "fmt.Println mixes calls with potentially trapping operands")
 					var args []string
 					for _, arg := range n.Args {
 						t := info.TypeOf(arg)
@@ -1588,6 +1590,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					if len(n.Args) >= 2 && len(n.Args) <= 3 && e.sliceType(info.TypeOf(n), n) != nil {
 						target := "<" + e.valueType(info.TypeOf(n), n) + ">"
 						if len(n.Args) == 3 {
+							e.checkNamedPanicOperands(n.Args[1:], "slice make mixes calls with potentially trapping operands")
 							return "{ let _g_mk_len = " + e.eval(n.Args[1], nil) + "; let _g_mk_cap = " + e.eval(n.Args[2], nil) + "; " + target + "::make(usize::try_from(_g_mk_len).expect(\"slice length out of range\"), Some(usize::try_from(_g_mk_cap).expect(\"slice capacity out of range\"))) }"
 						}
 						return target + "::make(" + e.index(n.Args[1]) + ", None)"
@@ -1622,6 +1625,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					}
 				case "copy":
 					if len(n.Args) == 2 && e.sliceType(info.TypeOf(n.Args[0]), n) != nil && e.sliceType(info.TypeOf(n.Args[1]), n) != nil {
+						e.checkNamedPanicOperands(n.Args, "copy operands mix calls with potentially trapping operands")
 						return "(" + e.eval(n.Args[0], nil) + ").copy_from(" + e.eval(n.Args[1], nil) + ")"
 					}
 				case "cap", "len":
