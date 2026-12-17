@@ -44,6 +44,7 @@ type Package struct {
 	State int
 }
 type Compiler struct {
+	searchPrimitives     searchPrimitives
 	root                 string
 	workspaceOff         bool
 	genericDecls         map[*ast.FuncDecl]*genericDecl
@@ -67,6 +68,8 @@ type Compiler struct {
 	usesStringCut        bool
 	usesStringPrefix     bool
 	usesByteBuffer       bool
+	usesOwnedBuffers     bool
+	usesFixtureRead      bool
 	usesStringBuilder    bool
 	usesStringReader     bool
 	usesWriterIO         bool
@@ -87,11 +90,17 @@ type Compiler struct {
 	usesSearch, usesJoin bool
 	usesContains         bool
 	usesMap              bool
+	readOnlyCallMemo     map[*types.Func]bool
 	usesPtr              bool
 	usesBytesCompare     bool
 	usesBytesRepeat      bool
+	byteEdits            byteEdits
 	usesEndian           bool
 	heapClasses          string
+	testFixtureDir       string
+	testFixtures         []testFixture
+	usedPathBase         bool
+	usedFixtureGlob      bool
 }
 type Entry struct {
 	Go      string `json:"go"`
@@ -123,7 +132,7 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit] [--test-file NAME_test.go] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit] [--test-file NAME_test.go] [--test-fixtures DIR] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
@@ -138,6 +147,7 @@ func run() (exit int) {
 		stockDependencies = append(stockDependencies, s)
 		return nil
 	})
+	testFixtures := f.String("test-fixtures", "", "snapshot one flat fixture directory under the selected test package")
 	out := f.String("out", "", "new output directory")
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
@@ -168,12 +178,18 @@ func run() (exit int) {
 	default:
 		fail("tests-mode", "expected include, omit, or unit")
 	}
+	if *testFixtures != "" && (*selector == "" || *tests == "omit") {
+		fail("test-fixtures", "requires one --package and included tests")
+	}
 	if !*stockStdlib && len(stockDependencies) != 0 {
 		fail("stdlib-graph", "--stdlib-dependency requires --stock-stdlib")
 	}
 	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies)
 	if *tests == "unit" {
 		c.selectUnitFiles(*selector, testFiles)
+	}
+	if *testFixtures != "" {
+		c.loadTestFixtures(*selector, *testFixtures)
 	}
 	c.emit()
 	if e := c.publish(*out, *mode); e != nil {
@@ -433,6 +449,8 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	ownedBuffers     map[*types.Var]bool
+	ownedBufferCalls map[*ast.CallExpr]ownedBufferCall
 	arraySlots       map[*types.Var]bool
 	closures         map[*types.Var]*ast.FuncLit
 	slots            map[*types.Var]bool
@@ -1167,6 +1185,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if b, ok := e.ownedBufferCalls[n]; ok {
+			return e.emitOwnedBufferCall(n, b)
+		}
+		if code, ok := e.filepathCall(n); ok {
+			return code
+		}
+		if code, ok := e.byteEditCall(n); ok {
+			return code
+		}
 		if b, _ := borrowedByteString(e.p, n); b != nil {
 			return e.emitBorrowedByteString(b)
 		}
@@ -1407,6 +1434,20 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "strings.Contains":
 						adapter = "strings_contains"
 						e.c.usesContains = true
+					case "os.ReadFile":
+						return e.fixtureReadFile(n, sel, pkg.Imported())
+					case "strings.SplitAfter":
+						adapter = "strings_split_after"
+						e.c.searchPrimitives |= stringSplitAfter
+					case "strings.TrimSpace":
+						adapter = "strings_trim_space"
+						e.c.searchPrimitives |= stringTrimSpace
+					case "bytes.Index":
+						adapter = "bytes_index"
+						e.c.searchPrimitives |= byteIndex
+					case "bytes.HasSuffix":
+						adapter = "bytes_has_suffix"
+						e.c.searchPrimitives |= byteHasSuffix
 					case "strings.Join":
 						adapter = "strings_join"
 						e.c.usesJoin = true
@@ -1450,7 +1491,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							if adapter == "parse_uint16_hex" && i > 0 {
 								break
 							}
-							if adapter == "has_prefix" && i == 1 {
+							if adapter == "bytes_index" || adapter == "bytes_has_suffix" ||
+								i == 1 && adapter == "has_prefix" {
 								args = append(args, e.evalReadOnlySlice(a, sig.Params().At(i).Type()))
 								continue
 							}
@@ -1609,7 +1651,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "(" + e.eval(n.Args[0], nil) + ").len() as i64"
 					}
 					if len(n.Args) == 1 && e.sliceType(info.TypeOf(n.Args[0]), n) != nil {
-						return "(" + e.eval(n.Args[0], nil) + ")." + b.Name() + "()"
+						return "(" + e.evalReadOnlySlice(n.Args[0], nil) + ")." + b.Name() + "()"
 					}
 				}
 				if b.Name() == "len" && len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) {
@@ -1950,6 +1992,13 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				}
 				return "{ let _gai = " + e.eval(x.Index, nil) + "; let _gav = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; " + e.lhs(x.X) + "[usize::try_from(_gai).expect(\"array index out of range\")] = _gav; }\n"
 			}
+			if n.Tok == token.ADD_ASSIGN && goStr(e0.TypeOf(x)) && e.sliceType(e0.TypeOf(x.X), x) != nil {
+				e.checkSliceTrapOrder(n)
+				// Go 1.26.3 stages the slice header and raw index, then
+				// evaluates the RHS before checking bounds or loading the
+				// current string. The RHS may write through an alias.
+				return "{ let _g_append_host = " + e.eval(x.X, nil) + "; let _g_append_raw = " + e.eval(x.Index, nil) + "; let _g_append_rhs = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; let _g_append_pos = usize::try_from(_g_append_raw).expect(\"slice index out of range\"); let _g_append_left = _g_append_host.get(_g_append_pos); _g_append_host.set(_g_append_pos, _g_append_left + &_g_append_rhs); }\n"
+			}
 			if n.Tok != token.ASSIGN || e.sliceType(e0.TypeOf(x.X), x) == nil {
 				e.reject(n, "only simple slice-index assignment")
 			}
@@ -2018,6 +2067,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		if !ok || g.Tok != token.VAR {
 			e.reject(n, "only local var declarations")
+		}
+		if decl, ok := e.emitOwnedBufferDecl(g); ok {
+			return decl
 		}
 		var b strings.Builder
 		for _, raw := range g.Specs {
@@ -2287,6 +2339,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 		e.testHandles = map[*types.Var]bool{sig.Params().At(0): true}
 	}
+	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)
 	var args []string
@@ -2423,7 +2476,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings", "io", "cmp", "flag", "unicode":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings", "io", "cmp", "flag", "unicode", "path/filepath":
 		return true
 	}
 	return false
@@ -2516,7 +2569,7 @@ func (c *Compiler) emit() {
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -2663,7 +2716,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix {
 		var features []string
 		if c.usesStable {
 			c.sortStableProfile()
@@ -2690,6 +2743,14 @@ func (c *Compiler) emit() {
 			features = append(features, quote("strings.Join"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(joinRuntime)...)
 		}
+		// Preserve the previous runtime order for each adapter family. The
+		// first byte-window user emits the shared helper exactly once.
+		windowRuntime := byteWindowIndexRuntime
+		if c.searchPrimitives&(byteIndex|stringSplitAfter) != 0 {
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(windowRuntime)...)
+			windowRuntime = ""
+		}
+		features = c.addSearchPrimitives(features)
 		if c.usesUnicodeLower {
 			features = append(features, quote("strings.ToLower (Go simple Unicode casing)"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(stringLowerRuntime)...)
@@ -2697,7 +2758,7 @@ func (c *Compiler) emit() {
 		}
 		if c.usesStringCut {
 			features = append(features, quote("strings.Cut"))
-			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(byteWindowIndexRuntime+stringCutRuntime)...)
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(windowRuntime+stringCutRuntime)...)
 		}
 		if c.usesStringPrefix {
 			features = append(features, quote("strings.HasPrefix"))
@@ -2706,11 +2767,13 @@ func (c *Compiler) emit() {
 		stamp := c.files["go2rust-stdlib-adapters.json"]
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
 	}
+	c.appendByteEdits()
 	c.emitTaggedErrorRuntime(&top)
 	c.emitIOAndStringAdapters(&top)
-	if c.usesUnicodeLower || c.usesStringCut {
+	if c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 {
 		c.useSharedStringStorage()
 	}
+	c.emitTestFixtures(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
 		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.hasTaggedErrors()))
@@ -2735,6 +2798,14 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntime
+		}
+		if c.usesOwnedBuffers {
+			c.stampOwnedBuffers()
+			ts += ownedBufferRuntime
+		}
+		if c.usesFixtureRead {
+			c.stampFixtureRead()
+			ts += fixtureReadRuntime
 		}
 		if c.usesArrayFields {
 			ts += arrayFieldRuntime

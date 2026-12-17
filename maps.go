@@ -311,8 +311,8 @@ impl<K:Ord,V:Clone+Default> Map<K,V> {
 }
 `
 
-// Only definitions whose entire body is one side-effect-free return.
-// Type-checked operand reads and len/cap do not write each other's backing.
+// Read-only calls permit sibling storage reads when the callee cannot
+// change their backing. Continue visiting the arguments independently.
 func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	var obj types.Object
 	switch fn := ast.Unparen(call.Fun).(type) {
@@ -325,33 +325,48 @@ func (e Emitter) pureReadCall(call *ast.CallExpr) bool {
 	if !ok || f.Pkg() == nil {
 		return false
 	}
+	if result, done := e.c.readOnlyCallMemo[f]; done {
+		return result
+	}
 	p := e.c.pkgs[f.Pkg().Path()]
 	if p == nil {
 		return false
 	}
+	result := e.readOnlyDefinition(p, f)
+	if e.c.readOnlyCallMemo == nil {
+		e.c.readOnlyCallMemo = map[*types.Func]bool{}
+	}
+	e.c.readOnlyCallMemo[f] = result
+	return result
+}
+
+func (e Emitter) readOnlyDefinition(p *Package, f *types.Func) bool {
 	for _, file := range p.Files {
 		for _, raw := range file.Decls {
 			decl, ok := raw.(*ast.FuncDecl)
-			if !ok || p.Info.Defs[decl.Name] != f || decl.Body == nil || len(decl.Body.List) != 1 {
+			if !ok || p.Info.Defs[decl.Name] != f || decl.Body == nil || len(decl.Body.List) == 0 {
 				continue
 			}
-			ret, ok := decl.Body.List[0].(*ast.ReturnStmt)
-			if !ok {
-				return false
-			}
-			pure := true
-			ast.Inspect(ret, func(n ast.Node) bool {
-				if x, ok := n.(*ast.CallExpr); ok && !p.Info.Types[x.Fun].IsType() {
-					id, _ := ast.Unparen(x.Fun).(*ast.Ident)
-					b, _ := p.Info.Uses[id].(*types.Builtin)
-					if b == nil || b.Name() != "len" && b.Name() != "cap" {
-						pure = false
-						return false
+			if len(decl.Body.List) == 1 {
+				if ret, ok := decl.Body.List[0].(*ast.ReturnStmt); ok {
+					pure := true
+					ast.Inspect(ret, func(n ast.Node) bool {
+						if x, ok := n.(*ast.CallExpr); ok && !p.Info.Types[x.Fun].IsType() {
+							id, _ := ast.Unparen(x.Fun).(*ast.Ident)
+							b, _ := p.Info.Uses[id].(*types.Builtin)
+							if b == nil || b.Name() != "len" && b.Name() != "cap" {
+								pure = false
+								return false
+							}
+						}
+						return pure
+					})
+					if pure {
+						return true
 					}
 				}
-				return pure
-			})
-			return pure
+			}
+			return e.readOnlyBytePipeline(p, decl, f)
 		}
 	}
 	return false

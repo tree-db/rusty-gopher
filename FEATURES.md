@@ -171,3 +171,47 @@ The flat-record global subset admits a private immutable literal record and an e
   each Rust build profile. Direct `strings.Cut` and `strings.HasPrefix` are
   bytewise, including invalid UTF-8; `Cut` shares the matched input's
   immutable string spans.
+
+### Records with shared slice fields
+
+A slice of records may contain unnamed scalar-slice fields. Copying a record
+copies those slice headers while preserving their backing arrays; profiled
+append uses Go's size and scan class rather than the Rust layout. See the
+[alias and growth replay](verify-slice-record-fields.sh).
+
+### Owned local byte buffers
+
+- A standalone zero-value local `bytes.Buffer` can be written with `Write`, `WriteString`, and checked constant-format `fmt.Fprintf(&buffer, …)` without boxing a writer. A sole direct `return buffer.Bytes()` moves the storage with no byte copy and preserves nil and the pinned Go 1.26.3 capacity, including reslicing into the tail.
+- The compiler rejects address escape, value copying, captured uses, live views, or other methods on these exact local values. The existing `*bytes.Buffer` streaming subset is unchanged. Allocation failure identity is not qualified. [Replay](verify-owned-buffer.sh) compares both native Rust profiles with Go, preserves operand order and counts, and detects a wrong capacity class.
+
+Captured test-fixture reads specialize exact `os.ReadFile` only under explicit fixture selection and the pinned Go heap profile. The generated program chooses from captured regular files; it performs no ambient filesystem read. A fixture read returns new writable bytes and Go's logical regular-file capacity. Missing flat file names fail in the closed namespace; paths outside that scope report an explicit fixture-scope error. Default translation does not claim native `os.ReadFile` support. See [fixture read replay](verify-fixture-read.sh).
+
+### Go byte replacement and suffix views
+
+- The exact standard bytes.ReplaceAll and bytes.TrimSuffix support arbitrary byte sequences. ReplaceAll
+  copies even when nothing matches, uses nonoverlapping matches, and treats each invalid UTF-8 byte as
+  one rune when the pattern is empty. Its no-match copy uses the explicit pinned heap profile, so
+  the generated result preserves Go's observable nilness and capacity.
+- TrimSuffix changes only the slice view, keeping the original offset, backing and capacity. It
+  doesn't require the heap profile. See [Go/Rust parity and alias checks](verify-byte-edits.sh).
+
+### Offline test fixtures and Linux filepath operations
+
+- With explicitly selected tests and one package, --test-fixtures DIR captures the approved
+  flat directory under that package. Only direct regular files are admitted; links, directories,
+  non-UTF-8 names and oversize snapshots fail before output. A relative ledger records every file
+  SHA-256 and exact emitted bytes. The generated Rust reads only that embedded snapshot.
+- filepath.Base is pure Linux byte-path handling. The bounded filepath.Glob adapter requires the
+  pinned heap profile and a compile-time constant pattern with one component inside the fixture
+  root. It checks valid Go filename patterns against the captured names in sorted order, and
+  preserves nil/no-match results and Go's observable incrementally grown slice capacity. Arbitrary
+  dynamic patterns, recursive traversal, malformed patterns and ambient discovery stay outside
+  the subset. See [parity and scope checks](verify-fixture-paths.sh).
+
+- Test diagnostics (Errorf, Fatalf and Logf) support %s for exact byte slices,
+  including embedded NULs and malformed UTF-8. All argument effects precede
+  reading the staged slice views. [Raw byte and child failure replay](verify-test-byte-text.sh).
+
+### Read-only byte pipeline effects
+
+A typed, straight-line byte helper can rebind local slice headers and call exact read-only `bytes.ReplaceAll` and `bytes.TrimSuffix` without obscuring sibling storage reads. The proof forbids writes through aliases, append/copy, pointer or global rebinds, and unknown calls in the helper; actual argument expressions are still checked independently. [Replay](verify-readonly-byte-effects.sh) demonstrates both a returned alias and a fresh copy, and refuses valid Go cases that mutate the referenced storage.

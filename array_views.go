@@ -83,6 +83,9 @@ func (e Emitter) arrayView(base string, n *ast.SliceExpr) string {
 	return e.viewWithBounds(base, n, false)
 }
 func (e Emitter) evalReadOnlySlice(x ast.Expr, want types.Type) string {
+	if v := e.privateBytesRead(x); v != nil {
+		return e.globalRead(v)
+	}
 	if n, ok := ast.Unparen(x).(*ast.SliceExpr); ok {
 		if v := e.globalVar(n.X); v != nil && e.arrayType(v.Type(), n) != nil {
 			e.c.usesSlice = true

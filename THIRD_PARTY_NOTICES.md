@@ -18,6 +18,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/go-saferio`, `generated/saferio`, and Reader/ReaderAt semantics in the emitted runtime | Go 1.26.3 `internal/saferio`, `io`, and `bytes.Reader`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-slicereader`, `generated/slicereader` | Go 1.26.3 `internal/coverage/slicereader`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-ascii85` and `generated/ascii85` | Go 1.26.3 `encoding/ascii85`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
+| `upstream/go-diff`, `generated/diff`, owned Buffer and sealed-file read semantics | Go 1.26.3 `internal/diff`, `internal/txtar`, `bytes.Buffer`, and `os.ReadFile`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.
