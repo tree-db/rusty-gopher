@@ -34,6 +34,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "bytes.ReplaceAll"
 	case c.byteSliceHeaders:
 		feature = "nested byte-slice headers"
+	case len(c.storedStringBytes) != 0:
+		feature = "checked stored string-to-byte conversions"
+	case c.usesPlainTestControl:
+		feature = "new plain test diagnostics or failure control"
 	case c.searchPrimitives != 0:
 		feature = "byte search or string view adapters"
 	case c.usesByteSliceRecords:

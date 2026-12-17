@@ -96,7 +96,48 @@ if "$w/rusty" translate --source "$w/refuse" --package . --tests omit --postproc
 fi
 grep -q 'mix.*calls.*potentially trapping operands' "$w/refuse.log"
 test ! -e "$w/refused"
-echo 'Four capacity and ordering refusals: PASS'
+cat >"$w/refuse/source.go" <<'GO'
+package controls
+func Other(s string) []byte { return []byte(s) }
+func Same(a [][]byte, x []string) bool {
+    a[0] = []byte(x[0])
+    return cap(a[0]) == cap(Other(x[0]))
+}
+GO
+cat >"$w/refuse/source_test.go" <<'GO'
+package controls
+import "testing"
+func TestSame(t *testing.T) {
+    if !Same(make([][]byte, 1), []string{"abc"}) { t.Fatal("native capacities differ") }
+}
+GO
+(cd "$w/refuse"; go test -pgo=off -buildvcs=false "$goflag" .)
+if "$w/rusty" translate --source "$w/refuse" --package . --tests omit --postprocess none \
+    --append-profile "$profile" --out "$w/refused" >"$w/refuse.log" 2>&1; then
+    echo 'standalone stored string copy did not activate capacity checking'; exit 1
+fi
+grep -q 'unmodeled slice capacity in a graph using checked stored string-to-byte conversions' "$w/refuse.log"
+test ! -e "$w/refused"
+cat >"$w/refuse/source.go" <<'GO'
+package controls
+func Other(s string) []byte { return []byte(s) }
+GO
+cat >"$w/refuse/source_test.go" <<'GO'
+package controls
+import "testing"
+func TestLogCap(t *testing.T) {
+    t.Log("plain diagnostic")
+    if cap(Other("abc")) != 8 { t.Fatal("native capacity differs") }
+}
+GO
+(cd "$w/refuse"; go test -pgo=off -buildvcs=false "$goflag" .)
+if "$w/rusty" translate --source "$w/refuse" --package . --tests unit --test-file source_test.go --postprocess none \
+    --append-profile "$profile" --out "$w/refused" >"$w/refuse.log" 2>&1; then
+    echo 'standalone plain test control did not activate capacity checking'; exit 1
+fi
+grep -q 'unmodeled slice capacity in a graph using new plain test diagnostics or failure control' "$w/refuse.log"
+test ! -e "$w/refused"
+echo 'Six capacity and ordering refusals: PASS'
 for mode in debug release; do
     flags=(); if [[ $mode == release ]]; then flags=(--release); fi
     cargo test --offline --locked --manifest-path "$w/crate/Cargo.toml" --target-dir "$w/build" \

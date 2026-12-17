@@ -130,6 +130,7 @@ type Compiler struct {
 	byteEdits            byteEdits
 	byteSliceHeaders     bool
 	storedStringBytes    map[*ast.CallExpr]bool
+	usesPlainTestControl bool
 	usesEndian           bool
 	heapClasses          string
 	testFixtureDir       string
@@ -1889,9 +1890,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "Logf":
 						return e.testLogf(n)
 					case "Log":
+						e.c.usesPlainTestControl = true
 						e.checkTestPrintOrder(n)
 						return e.testLogLine(e.plainTestLine(n))
 					case "Fail":
+						e.c.usesPlainTestControl = true
 						if len(n.Args) != 0 {
 							e.reject(n, "Fail requires no arguments")
 						}
