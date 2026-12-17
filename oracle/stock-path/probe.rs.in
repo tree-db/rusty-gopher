@@ -1,0 +1,84 @@
+use go2rust_output::{go_slice::Slice, go_string::Str, __PATH__ as path};
+use std::io::{self, BufRead, BufWriter, Write};
+use std::rc::Rc;
+
+fn decode(s: &str) -> Str {
+    if s == "-" {
+        return Str::default();
+    }
+    let s = s.as_bytes();
+    assert_eq!(s.len() % 2, 0);
+    let bytes: Vec<u8> = s
+        .chunks_exact(2)
+        .map(|pair| {
+            let digit = |b: u8| b.to_ascii_lowercase();
+            let a = digit(pair[0]);
+            let b = digit(pair[1]);
+            fn hex(x: u8) -> u8 {
+                match x {
+                    b'0'..=b'9' => x - b'0',
+                    b'a'..=b'f' => x - b'a' + 10,
+                    _ => panic!("not lowercase hex"),
+                }
+            }
+            (hex(a) << 4) | hex(b)
+        })
+        .collect();
+    Str::new(&bytes)
+}
+fn pack(s: Str) -> String {
+    if s.bytes().is_empty() {
+        return "-".into();
+    }
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(s.bytes().len() * 2);
+    for &b in s.bytes() {
+        write!(out, "{b:02x}").unwrap();
+    }
+    out
+}
+
+fn main() {
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_ascii_whitespace();
+        let operation = fields.next().unwrap();
+        let mut args = fields.map(decode);
+        let mut next = || args.next().unwrap();
+        match operation {
+            "M" => {
+                let (matched, error) = path::g_Match(next(), next());
+                let kind = match error {
+                    None => "none",
+                    Some(value) => {
+                        path::g_ErrBadPattern.with(|global| {
+                            let pinned = global.as_ref().unwrap();
+                            assert!(Rc::ptr_eq(&value, pinned));
+                            assert_eq!(value.bytes(), b"syntax error in pattern");
+                        });
+                        "sentinel"
+                    }
+                };
+                writeln!(out, "{matched} {kind}").unwrap();
+            }
+            "C" => writeln!(out, "{}", pack(path::g_Clean(next()))).unwrap(),
+            "S" => {
+                let (a, b) = path::g_Split(next());
+                writeln!(out, "{} {}", pack(a), pack(b)).unwrap();
+            }
+            "J" => writeln!(
+                out,
+                "{}",
+                pack(path::g_Join(Slice::literal(args.by_ref().collect())))
+            )
+            .unwrap(),
+            "E" => writeln!(out, "{}", pack(path::g_Ext(next()))).unwrap(),
+            "B" => writeln!(out, "{}", pack(path::g_Base(next()))).unwrap(),
+            "A" => writeln!(out, "{}", path::g_IsAbs(next())).unwrap(),
+            "D" => writeln!(out, "{}", pack(path::g_Dir(next()))).unwrap(),
+            _ => panic!("unknown operation"),
+        }
+        assert!(args.next().is_none());
+    }
+}

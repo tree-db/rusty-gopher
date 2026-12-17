@@ -69,6 +69,9 @@ func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
 		}
 	}
 	if f := e.c.standardImportedFunc(e.p, n); f != nil {
+		if e.stringCursorFor(f) != 0 {
+			return stringOperandAdapter
+		}
 		switch f.Pkg().Path() + "." + f.Name() {
 		case "bytes.Index", "bytes.HasSuffix", "bytes.TrimSuffix", "bytes.ReplaceAll", "bytes.Replace", "bytes.Split", "bytes.Join", "bytes.TrimSpace":
 			return byteOperandAdapter
