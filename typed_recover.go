@@ -188,6 +188,52 @@ func (e Emitter) recoverRef(x ast.Expr, obj types.Object) bool {
 	id, ok := ast.Unparen(x).(*ast.Ident)
 	return ok && obj != nil && e.p.Info.ObjectOf(id) == obj
 }
+
+// In a crate carrying named-string panic payloads, guarding only the
+// recovering function misses ordinary helpers it calls before recovering.
+// Keep this gate scoped to those crates and to evaluated sibling operands.
+func (e Emitter) checkNamedPanicOperands(operands []ast.Expr, detail string) {
+	if !e.skipPanicOrder && e.c.hasNamedStringPanicType() {
+		e.checkSiblingTrapOrder(operands, detail)
+	}
+}
+
+// Ordinary selected functions, methods, instantiations and direct local
+// closures share this gate. Exact std adapters and recursive/reporter
+// closures keep their existing, operation-specific order checks.
+func (e Emitter) checkLocalPanicCall(n *ast.CallExpr) {
+	if e.skipPanicOrder || len(n.Args) == 0 || !e.c.hasNamedStringPanicType() {
+		return
+	}
+	fun := ast.Unparen(n.Fun)
+	switch x := fun.(type) {
+	case *ast.IndexExpr:
+		fun = ast.Unparen(x.X)
+	case *ast.IndexListExpr:
+		fun = ast.Unparen(x.X)
+	}
+	var obj types.Object
+	switch x := fun.(type) {
+	case *ast.Ident:
+		obj = e.p.Info.ObjectOf(x)
+	case *ast.SelectorExpr:
+		obj = e.p.Info.ObjectOf(x.Sel)
+	}
+	switch fn := obj.(type) {
+	case *types.Func:
+		if fn.Pkg() == nil || e.c.pkgs[fn.Pkg().Path()] == nil {
+			return
+		}
+	case *types.Var:
+		if e.closures[fn] == nil {
+			return
+		}
+	default:
+		return
+	}
+	e.checkSiblingTrapOrder(append([]ast.Expr{n.Fun}, n.Args...), "ordinary call mixes calls with potentially trapping operands")
+}
+
 func (e Emitter) typedRecoverReturn(n *ast.ReturnStmt) string {
 	if len(n.Results) == 0 {
 		return "return;\n"

@@ -17,6 +17,11 @@ func failInt() int { panic(Syntax("named failure")) }
 func failError() error { panic(Syntax("named failure")) }
 func value(x int) int { return x }
 func noError() error { return nil }
+func sum(a,b int) int { return a+b }
+type Counter struct { Base int }
+func (c Counter) Sum(a,b int) int { return c.Base+a+b }
+func variadicSum(a int, tail ...int) int { return a+tail[0] }
+func genericSum[T ~int](a,b T) T { return a+b }
 GO
 catch='defer func(){e:=recover();switch e:=e.(type){case nil:return;case Syntax:err=e;default:panic(e)}}()'
 case_probe() {
@@ -49,6 +54,9 @@ GO
 ret='recovered return mixes calls with potentially trapping operands'
 cmp='integer cmp.Compare mixes calls with potentially trapping operands'
 rec='recursive call mixes calls with potentially trapping operands'
+ordinary='ordinary call mixes calls with potentially trapping operands'
+binary='binary operands mix calls with potentially trapping operands'
+tuple='tuple operands mix calls with potentially trapping operands'
 case_probe return-div '' '[]int' nil 'return 10/len(x),failError()' "$ret"
 case_probe return-byte '' string '""' 'return int(x[0]),failError()' "$ret"
 case_probe cmp-div 'import "cmp"' '[]int' nil 'out=cmp.Compare(10/len(x),failInt());return' "$cmp"
@@ -65,6 +73,20 @@ func walkDiv(x []int){
  walk=func(n,k int){if n>0{walk(n-1,k)}}
  walk(10/len(x),failInt())
 }'
+case_probe ordinary '' string '""' 'out=sum(int(x[0]),failInt());return' "$ordinary"
+case_probe method '' string '""' 'c:=Counter{Base:1};out=c.Sum(int(x[0]),failInt());return' "$ordinary"
+case_probe variadic '' string '""' 'out=variadicSum(int(x[0]),failInt());return' "$ordinary"
+case_probe generic '' string '""' 'out=genericSum[int](int(x[0]),failInt());return' "$ordinary"
+case_probe callees '' string '""' 'out=inHelper(x);return' "$ordinary" '
+func inHelper(x string)int{return sum(int(x[0]),failInt())}'
+case_probe close-callee '' string '""' 'inClosure(x);return' "$ordinary" '
+func inClosure(x string){
+ apply:=func(a,b int){if a+b==1{return}}
+ apply(int(x[0]),failInt())
+}'
+case_probe binary '' string '""' 'out=int(x[0])+failInt();return' "$binary"
+case_probe assign '' string '""' 'out,err=int(x[0]),failError();return' "$tuple"
+case_probe declare '' string '""' 'var a,b=int(x[0]),failInt();out=a+b;return' "$tuple"
 cat >"$w/go/case.go" <<GO
 package fixture
 import "cmp"
@@ -75,6 +97,19 @@ func SafeExplicit(s string)(out int,err error){
 func SafeTuple(s string)(out int,err error){
  $catch
  return value(int(s[0])),noError()
+}
+func SafeCalls(s string)(out int,err error){
+ $catch
+ c:=Counter{Base:2}
+ out,err=c.Sum(value(int(s[0])),genericSum[int](1,2)),noError()
+ out=variadicSum(out,1)
+ return
+}
+func SafeShortCircuit(s string)(out int,err error){
+ $catch
+ if false && sum(int(s[0]),failInt())!=0 {out=1}
+ if true || sum(int(s[0]),failInt())!=0 {out=55}
+ return
 }
 func SafeRecursive(s string) int{
  seen:=0
@@ -92,6 +127,10 @@ func TestSequencedOperands(t *testing.T){
  if n!=-1||e!=nil{t.Fatal("static type application is not a trapping index")}
  n,e=SafeTuple("\x03")
  if n!=3||e!=nil||SafeRecursive("\x03")!=6 {t.Fatal("prerequisites of earlier calls must remain admitted")}
+ n,e=SafeCalls("\x03")
+ if n!=9||e!=nil{t.Fatal("sequenced nested methods, generic calls and tuple assignment")}
+ n,e=SafeShortCircuit("")
+ if n!=55||e!=nil{t.Fatal("constant short circuit executed cold operands")}
 }
 GO
 (cd "$w/go";go test -buildvcs=false -count=1 .)
@@ -100,4 +139,4 @@ for mode in debug release;do
  flags=();[[ $mode == debug ]] || flags+=(--release)
  cargo test --offline --locked "${flags[@]}" --lib --manifest-path "$w/pass/Cargo.toml"
 done
-echo 'PASS: six pinned Go panic-order counterexamples are refused atomically; typed static and already sequenced calls pass in both Rust build profiles'
+echo 'PASS: 15 pinned Go panic-order counterexamples are refused atomically; static, sequenced and short-circuit calls pass in both Rust build profiles'

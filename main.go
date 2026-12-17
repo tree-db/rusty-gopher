@@ -418,6 +418,7 @@ type Emitter struct {
 	recursiveLocal   *recursiveLocal
 	recursiveBorrow  map[types.Object]string
 	recursiveResume  string
+	skipPanicOrder   bool
 	arraySlots       map[*types.Var]bool
 	closures         map[*types.Var]*ast.FuncLit
 	formatReporters  map[*types.Var]formatReporter
@@ -1013,11 +1014,16 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported unary "+n.Op.String())
 	case *ast.BinaryExpr:
+		lt, rt := info.TypeOf(n.X), info.TypeOf(n.Y)
+		// Error comparisons already have their exact boxed-error guard;
+		// && and || explicitly sequence the first operand.
+		if n.Op != token.LAND && n.Op != token.LOR && !goError(lt) && !goError(rt) {
+			e.checkNamedPanicOperands([]ast.Expr{n.X, n.Y}, "binary operands mix calls with potentially trapping operands")
+		}
 		if n.Op == token.SHL || n.Op == token.SHR {
 			typ := info.TypeOf(n)
 			return e.shift(n.Op, e.eval(n.X, typ), n.Y, typ, n)
 		}
-		lt, rt := info.TypeOf(n.X), info.TypeOf(n.Y)
 		if mixedRecordTypes(lt, rt) {
 			e.reject(n, "mixed named and anonymous record comparison is not lowered")
 		}
@@ -1133,7 +1139,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if containsErrorField(lt) || containsErrorField(rt) {
 			e.reject(n, "record comparison with error fields is not lowered")
 		}
-		a, b := e.eval(n.X, lt), e.eval(n.Y, rt)
+		rhs := e
+		if (n.Op == token.LAND || n.Op == token.LOR) && e.unevaluatedOrderExpr(n) {
+			// Emit the already supported RHS, but don't treat its
+			// source operands as live on a known short-circuit path.
+			rhs.skipPanicOrder = true
+		}
+		a, b := e.eval(n.X, lt), rhs.eval(n.Y, rt)
 		typ := e.basic(info.TypeOf(n), n)
 		if typ == "f64" {
 			switch n.Op {
@@ -1163,6 +1175,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		e.checkLocalPanicCall(n)
 		if b, _ := borrowedByteString(e.p, n); b != nil {
 			return e.emitBorrowedByteString(b)
 		}
@@ -1724,6 +1737,9 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 				break
 			}
 		}
+	}
+	if len(list) > 1 {
+		e.checkNamedPanicOperands(list, "tuple operands mix calls with potentially trapping operands")
 	}
 	out := make([]string, len(list))
 	for i, x := range list {
