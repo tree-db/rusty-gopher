@@ -1,0 +1,11 @@
+Linux amd64 Xeon Platinum 8573C cloud VM; Go 1.26.3 (GOAMD64=v1, pinned heap comparator) and Rust 1.93.1 default release.
+Before compiler: bc3a91b76eef1e94f86eb8a4efe28c8bac6c91a7 (tree ac58581f45e5143253b3ab82a682709baeafd966)
+Before generated ASCII85 tree: 0b18b067e90de42c2230d8ade926815c5ac91e90
+After generated ASCII85 tree: caffe3bc4005036862e481b95199ddc72fd399ec
+Before kernel sha256: cd50ce718b2e46b5139d42b799b0f6073a8b6d222a589cb3ac56423d6f1485bb
+After kernel sha256: 7e73081f19035a551e4fae266c02d9c2266df186f3d93a22a0859dd9b4f3d6d7
+Unchanged slice runtime sha256: 5ff360e44fef8ffc0e2f7193d54d3173823053a6d7303544db1eda20653d5921
+forward-paired-7.csv: CPU 8, 7 warm alternating/rotated samples × 16 operations.
+forward-paired-11.csv: CPU 6, 11 warm alternating/rotated samples × 24 operations.
+forward-timed-allocations.csv: distinct allocator-instrumented Rust builds; CPU 8, 16 operations.
+Both paired runs used identical input/output hashes; sample 0 is preflight, not counted.

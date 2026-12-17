@@ -135,3 +135,12 @@ The exact in-memory adapters cover `new(bytes.Buffer)`, `&strings.Builder{}`, th
 - An `error` expression can use one of these exact tagged types in an assertion or a single-type switch case, with `nil` and `default` cases preserved. Comma-ok failures produce the zero integer value. [Replay](verify-tagged-errors.sh) checks tag-sensitive equality, error propagation with nonzero counts, same-text EOF distinction, per-case bindings, and unsupported controls.
 
 The flat-record global subset admits a private immutable literal record and an exact same-package record-table row read from that validated value. Reads produce value snapshots; direct overwrites, addressing, and dynamic initializers are rejected. See [global record trust-boundary checks](verify-flat-globals.sh).
+
+### Borrowing a local slice header for an indexed store
+
+- A single indexed store can avoid cloning a direct, ordinary slice header
+  when its index and value use only side-effect-free scalar expressions.
+  Named or pointer-backed headers, fields, calls and indirect operand reads
+  retain the snapshot. Operand order and the backing write/bounds check are
+  unchanged. See the [eligibility and trap controls](verify-borrowed-slice-store.sh)
+  and the [paired ASCII85 kernel benchmark](benchmarks/ascii85-kernel/README.md).

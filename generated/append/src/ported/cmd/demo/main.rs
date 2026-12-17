@@ -78,7 +78,7 @@ pub fn g_main() {
         },
     );
     {
-        let _g_slice_target = (g_detached).clone();
+        let _g_slice_target = &g_detached;
         let _g_slice_ix = (1i64);
         let _g_slice_rhs = (99i64);
         _g_slice_target.set(
@@ -87,7 +87,7 @@ pub fn g_main() {
         );
     }
     {
-        let _g_slice_target = (g_reuse).clone();
+        let _g_slice_target = &g_reuse;
         let _g_slice_ix = (1i64);
         let _g_slice_rhs = (7i64);
         _g_slice_target.set(
@@ -122,7 +122,7 @@ pub fn g_main() {
     let g_expanded: crate::go_slice::Slice<i64> =
         ((g_self).clone()).append_slice((g_self).clone(), 8, false);
     {
-        let _g_slice_target = (g_expanded).clone();
+        let _g_slice_target = &g_expanded;
         let _g_slice_ix = (2i64);
         let _g_slice_rhs = (88i64);
         _g_slice_target.set(
@@ -262,7 +262,7 @@ pub fn g_main() {
         )
     };
     {
-        let _g_slice_target = (g_aliased).clone();
+        let _g_slice_target = &g_aliased;
         let _g_slice_ix = (1i64);
         let _g_slice_rhs = (2i64);
         _g_slice_target.set(
@@ -280,7 +280,7 @@ pub fn g_main() {
         )
     };
     {
-        let _g_slice_target = (g_wide).clone();
+        let _g_slice_target = &g_wide;
         let _g_slice_ix = (2i64);
         let _g_slice_rhs = (8i64);
         _g_slice_target.set(
@@ -289,7 +289,7 @@ pub fn g_main() {
         );
     }
     {
-        let _g_slice_target = (g_wide).clone();
+        let _g_slice_target = &g_wide;
         let _g_slice_ix = (3i64);
         let _g_slice_rhs = (9i64);
         _g_slice_target.set(

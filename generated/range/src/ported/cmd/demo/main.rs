@@ -16,7 +16,7 @@ pub fn g_main() {
                 if (g_i == (0i64)) {
                     g_s = <crate::go_slice::Slice<i64>>::literal(vec![(90i64)]);
                     {
-                        let _g_slice_target = (g_backing).clone();
+                        let _g_slice_target = &g_backing;
                         let _g_slice_ix = (0i64);
                         let _g_slice_rhs = (11i64);
                         _g_slice_target.set(
@@ -25,7 +25,7 @@ pub fn g_main() {
                         );
                     }
                     {
-                        let _g_slice_target = (g_backing).clone();
+                        let _g_slice_target = &g_backing;
                         let _g_slice_ix = (1i64);
                         let _g_slice_rhs = (21i64);
                         _g_slice_target.set(
@@ -38,7 +38,7 @@ pub fn g_main() {
             {
                 if (g_i == (1i64)) {
                     {
-                        let _g_slice_target = (g_backing).clone();
+                        let _g_slice_target = &g_backing;
                         let _g_slice_ix = (2i64);
                         let _g_slice_rhs = (31i64);
                         _g_slice_target.set(

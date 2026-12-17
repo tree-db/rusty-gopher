@@ -13,7 +13,7 @@ pub fn g_Encode(
         'go_loop_863: while (((g_src).clone()).len() > (0i64)) {
             'go_body_863: {
                 {
-                    let _g_slice_target = (g_dst).clone();
+                    let _g_slice_target = &g_dst;
                     let _g_slice_ix = (0i64);
                     let _g_slice_rhs = (0u8);
                     _g_slice_target.set(
@@ -22,7 +22,7 @@ pub fn g_Encode(
                     );
                 }
                 {
-                    let _g_slice_target = (g_dst).clone();
+                    let _g_slice_target = &g_dst;
                     let _g_slice_ix = (1i64);
                     let _g_slice_rhs = (0u8);
                     _g_slice_target.set(
@@ -31,7 +31,7 @@ pub fn g_Encode(
                     );
                 }
                 {
-                    let _g_slice_target = (g_dst).clone();
+                    let _g_slice_target = &g_dst;
                     let _g_slice_ix = (2i64);
                     let _g_slice_rhs = (0u8);
                     _g_slice_target.set(
@@ -40,7 +40,7 @@ pub fn g_Encode(
                     );
                 }
                 {
-                    let _g_slice_target = (g_dst).clone();
+                    let _g_slice_target = &g_dst;
                     let _g_slice_ix = (3i64);
                     let _g_slice_rhs = (0u8);
                     _g_slice_target.set(
@@ -49,7 +49,7 @@ pub fn g_Encode(
                     );
                 }
                 {
-                    let _g_slice_target = (g_dst).clone();
+                    let _g_slice_target = &g_dst;
                     let _g_slice_ix = (4i64);
                     let _g_slice_rhs = (0u8);
                     _g_slice_target.set(
@@ -122,7 +122,7 @@ pub fn g_Encode(
                 {
                     if ((g_v == (0u32)) && (((g_src).clone()).len() >= (4i64))) {
                         {
-                            let _g_slice_target = (g_dst).clone();
+                            let _g_slice_target = &g_dst;
                             let _g_slice_ix = (0i64);
                             let _g_slice_rhs = (122u8);
                             _g_slice_target.set(
@@ -163,7 +163,7 @@ pub fn g_Encode(
                     'go_loop_1448: while (g_i >= (0i64)) {
                         'go_body_1448: {
                             {
-                                let _g_slice_target = (g_dst).clone();
+                                let _g_slice_target = &g_dst;
                                 let _g_slice_ix = g_i;
                                 let _g_slice_rhs =
                                     (33u8).wrapping_add(((g_v).wrapping_rem((85u32)) as u8));
@@ -611,7 +611,7 @@ pub fn g_Decode(
                 if (g_nb == (5i64)) {
                     g_nsrc = (g_i).wrapping_add((1i64));
                     {
-                        let _g_slice_target = (g_dst).clone();
+                        let _g_slice_target = &g_dst;
                         let _g_slice_ix = g_ndst;
                         let _g_slice_rhs = ({
                             let _gsval: u32 = g_v;
@@ -628,7 +628,7 @@ pub fn g_Decode(
                         );
                     }
                     {
-                        let _g_slice_target = (g_dst).clone();
+                        let _g_slice_target = &g_dst;
                         let _g_slice_ix = (g_ndst).wrapping_add((1i64));
                         let _g_slice_rhs = ({
                             let _gsval: u32 = g_v;
@@ -645,7 +645,7 @@ pub fn g_Decode(
                         );
                     }
                     {
-                        let _g_slice_target = (g_dst).clone();
+                        let _g_slice_target = &g_dst;
                         let _g_slice_ix = (g_ndst).wrapping_add((2i64));
                         let _g_slice_rhs = ({
                             let _gsval: u32 = g_v;
@@ -662,7 +662,7 @@ pub fn g_Decode(
                         );
                     }
                     {
-                        let _g_slice_target = (g_dst).clone();
+                        let _g_slice_target = &g_dst;
                         let _g_slice_ix = (g_ndst).wrapping_add((3i64));
                         let _g_slice_rhs = (g_v as u8);
                         _g_slice_target.set(
@@ -705,7 +705,7 @@ pub fn g_Decode(
                         'go_loop_5476: while (g_i < (g_nb).wrapping_sub((1i64))) {
                             'go_body_5476: {
                                 {
-                                    let _g_slice_target = (g_dst).clone();
+                                    let _g_slice_target = &g_dst;
                                     let _g_slice_ix = g_ndst;
                                     let _g_slice_rhs = ({
                                         let _gsval: u32 = g_v;

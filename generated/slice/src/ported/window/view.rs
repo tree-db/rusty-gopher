@@ -5,7 +5,7 @@ pub fn g_Put(
     g_value: i64,
 ) -> crate::go_slice::Slice<i64> {
     {
-        let _g_slice_target = (g_s).clone();
+        let _g_slice_target = &g_s;
         let _g_slice_ix = g_i;
         let _g_slice_rhs = g_value;
         _g_slice_target.set(

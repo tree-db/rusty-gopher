@@ -35,7 +35,7 @@ pub fn g_main() {
         )
     };
     {
-        let _g_slice_target = (g_s).clone();
+        let _g_slice_target = &g_s;
         let _g_slice_ix = (0i64);
         let _g_slice_rhs = (10i64);
         _g_slice_target.set(
@@ -44,7 +44,7 @@ pub fn g_main() {
         );
     }
     {
-        let _g_slice_target = (g_s).clone();
+        let _g_slice_target = &g_s;
         let _g_slice_ix = (1i64);
         let _g_slice_rhs = (20i64);
         _g_slice_target.set(
@@ -87,7 +87,7 @@ pub fn g_main() {
         ),
     ]);
     {
-        let _g_slice_target = (g_w).clone();
+        let _g_slice_target = &g_w;
         let _g_slice_ix = (2i64);
         let _g_slice_rhs = (40i64);
         _g_slice_target.set(
@@ -117,7 +117,7 @@ pub fn g_main() {
         )
     };
     {
-        let _g_slice_target = (g_cut).clone();
+        let _g_slice_target = &g_cut;
         let _g_slice_ix = (0i64);
         let _g_slice_rhs = (21i64);
         _g_slice_target.set(
@@ -189,7 +189,7 @@ pub fn g_main() {
             .wrapping_add((1i64)),
     );
     {
-        let _g_slice_target = (g_target).clone();
+        let _g_slice_target = &g_target;
         let _g_slice_ix = g_indexOnce;
         let _g_slice_rhs = g_rhs;
         _g_slice_target.set(

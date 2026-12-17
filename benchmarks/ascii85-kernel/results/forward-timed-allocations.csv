@@ -1,0 +1,9 @@
+variant,op,input,size,iterations,ns,produced,digest,input_digest,alloc_calls,alloc_bytes
+base-full,encode,mixed,1048579,16,318402157,1310724,ec945980c51b7914,e5bc2a3e7e54ec83,0,0
+pure-store,encode,mixed,1048579,16,205898561,1310724,ec945980c51b7914,e5bc2a3e7e54ec83,0,0
+base-full,encode,zero,1048579,16,204963739,262148,c1f40815a3491c59,d3f264acc9cf2fb7,0,0
+pure-store,encode,zero,1048579,16,161439096,262148,c1f40815a3491c59,d3f264acc9cf2fb7,0,0
+base-full,decode,mixed,1048579,16,186710803,1048579,e5bc2a3e7e54ec83,ec945980c51b7914,0,0
+pure-store,decode,mixed,1048579,16,127985722,1048579,e5bc2a3e7e54ec83,ec945980c51b7914,0,0
+base-full,decode,zero,1048579,16,65698911,1048579,d3f264acc9cf2fb7,c1f40815a3491c59,0,0
+pure-store,decode,zero,1048579,16,41723139,1048579,d3f264acc9cf2fb7,c1f40815a3491c59,0,0

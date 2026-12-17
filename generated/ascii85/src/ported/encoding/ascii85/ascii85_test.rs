@@ -48,7 +48,7 @@ pub fn g_strip85(g_s: crate::go_string::Str) -> crate::go_string::Str {
                 {
                     if (g_c > (32u8)) {
                         {
-                            let _g_slice_target = (g_t).clone();
+                            let _g_slice_target = &g_t;
                             let _g_slice_ix = g_w;
                             let _g_slice_rhs = g_c;
                             _g_slice_target.set(
