@@ -1860,8 +1860,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			if n.Tok != token.ASSIGN {
 				e.reject(n, "array field requires simple assignment")
 			}
-			a := e.arrayFieldPlace(s)
-			return "{ " + a.prepare + "let _g_af_rhs = " + e.eval(n.Rhs[0], e.p.Info.TypeOf(s)) + "; " + a.using(".replace(_g_af_rhs)") + "; }\n"
+			return e.arrayFieldReplace(s, n.Rhs[0])
 		}
 		if p, path, ok := e.pointerPlace(n.Lhs[0]); ok {
 			return e.pointerAssign(n, p, path)
@@ -1879,7 +1878,6 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				if n.Tok != token.ASSIGN {
 					e.reject(n, "indexed array field requires simple assignment")
 				}
-				e.checkSliceTrapOrder(n)
 				return e.arrayFieldIndex(s, x.Index, n.Rhs[0])
 			}
 			if v := e.arraySlotVar(x.X); v != nil {
@@ -2051,6 +2049,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.RangeStmt:
 		return e.rangeStmt(n, ret)
 	case *ast.ForStmt:
+		e.checkArrayForInitViews(n)
 		a, b, c := "", "", "true"
 		if n.Init != nil {
 			a = e.stmt(n.Init, ret)

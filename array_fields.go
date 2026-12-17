@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"strings"
 )
@@ -61,6 +62,39 @@ func (e Emitter) checkNamedArrayReturns(body *ast.BlockStmt, results *types.Tupl
 	})
 }
 
+// Go 1.22+ gives a record declared by a three-clause loop a new
+// address at the next iteration (before Post). Until those allocations
+// are modeled, refuse only slice views of the actual loop binding.
+func (e Emitter) checkArrayForInitViews(n *ast.ForStmt) {
+	init, ok := n.Init.(*ast.AssignStmt)
+	if !ok || init.Tok != token.DEFINE {
+		return
+	}
+	owners := map[*types.Var]bool{}
+	for _, lhs := range init.Lhs {
+		if id, ok := ast.Unparen(lhs).(*ast.Ident); ok {
+			if v, ok := e.p.Info.Defs[id].(*types.Var); ok && hasArrayFields(e.actualType(v.Type())) {
+				owners[v] = true
+			}
+		}
+	}
+	if len(owners) == 0 {
+		return
+	}
+	ast.Inspect(n, func(at ast.Node) bool {
+		if x, ok := at.(*ast.SliceExpr); ok {
+			if s := e.arrayFieldSelector(x.X); s != nil {
+				if id, ok := ast.Unparen(s.X).(*ast.Ident); ok {
+					if v, ok := e.p.Info.ObjectOf(id).(*types.Var); ok && owners[v] {
+						e.reject(x, "array field view of a for-init binding needs per-iteration storage")
+					}
+				}
+			}
+		}
+		return true
+	})
+}
+
 // Fixed arrays from named structs have array value semantics, but addressing
 // an element or slicing the field must use the same storage as existing views.
 func (e Emitter) arrayFieldSelector(x ast.Expr) *ast.SelectorExpr {
@@ -112,7 +146,14 @@ func (a arrayFieldLocation) using(suffix string) string {
 	return body
 }
 
+// The field's final nil and range checks happen after the explicitly
+// staged owner, bounds and values, not as siblings of those operands.
+func (e Emitter) checkArrayFieldOrder(s *ast.SelectorExpr, action string, operands ...ast.Expr) {
+	e.checkSiblingTrapOrder(append([]ast.Expr{e.pointerFieldBase(s)}, operands...), "array field "+action+" mixes calls with potentially trapping operands; evaluation order is not lowered")
+}
+
 func (e Emitter) arrayFieldView(s *ast.SelectorExpr, n *ast.SliceExpr) string {
+	e.checkArrayFieldOrder(s, "slice", n.Low, n.High, n.Max)
 	a := e.arrayFieldPlace(s)
 	out := "{ " + a.prepare
 	var args []string
@@ -130,7 +171,18 @@ func (e Emitter) arrayFieldView(s *ast.SelectorExpr, n *ast.SliceExpr) string {
 	return out + "let _g_af_view = " + a.using(".shared_view()") + "; _g_af_view.view(" + strings.Join(args, ", ") + ") }"
 }
 
+func (e Emitter) arrayFieldReplace(s *ast.SelectorExpr, rhs ast.Expr) string {
+	e.checkArrayFieldOrder(s, "store", rhs)
+	a := e.arrayFieldPlace(s)
+	return "{ " + a.prepare + "let _g_af_rhs = " + e.eval(rhs, e.p.Info.TypeOf(s)) + "; " + a.using(".replace(_g_af_rhs)") + "; }\n"
+}
+
 func (e Emitter) arrayFieldIndex(s *ast.SelectorExpr, ix ast.Expr, rhs ast.Expr) string {
+	action := "read"
+	if rhs != nil {
+		action = "store"
+	}
+	e.checkArrayFieldOrder(s, action, ix, rhs)
 	a := e.arrayFieldPlace(s)
 	out := "{ " + a.prepare + "let _g_af_index = " + e.eval(ix, nil) + "; "
 	if rhs != nil {

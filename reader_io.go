@@ -218,10 +218,8 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		} else if method == "" {
 			e.reject(n, "reader supports only Read and ReadAt")
 		}
-		sig := f.Type().(*types.Signature)
-		args := e.readerCallArgs(n, sig)
 		e.c.usesReaderIO = true
-		return "(" + e.eval(sel.X, nil) + ")." + method + "(" + args + ")", true
+		return e.emitStreamMethodCall(n, sel.X, f.Type().(*types.Signature), method), true
 	}
 	id, ok := ast.Unparen(sel.X).(*ast.Ident)
 	if !ok {
@@ -260,6 +258,27 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 	}
 	e.c.usesReaderIO = true
 	return "crate::go_io::" + adapter + "(" + e.readerCallArgs(n, f.Type().(*types.Signature)) + ")", true
+}
+
+// A Go argument call can run before a method receiver's non-call loads;
+// Rust evaluates the receiver eagerly. In particular, p.W.Write(f()) can
+// run f before trapping on a nil p, even when f's body is a pure expression
+// whose evaluation may itself trap. Keep this separate from method dispatch:
+// a plain nil reader/writer still evaluates its arguments before the method
+// traps, and a call is not a sibling of its own nested argument expressions.
+func (e Emitter) emitStreamMethodCall(call *ast.CallExpr, receiver ast.Expr, sig *types.Signature, method string) string {
+	if _, trap := e.orderEffects(receiver); trap != nil {
+		for _, arg := range call.Args {
+			if e.p.Info.Types[arg].Value != nil {
+				continue
+			}
+			if callback, _ := e.orderEffects(arg); callback {
+				e.reject(trap, "separate a potentially trapping stream receiver from argument calls")
+			}
+		}
+	}
+	args := e.readerCallArgs(call, sig)
+	return "(" + e.eval(receiver, nil) + ")." + method + "(" + args + ")"
 }
 
 func (e Emitter) readerCallArgs(n *ast.CallExpr, sig *types.Signature) string {

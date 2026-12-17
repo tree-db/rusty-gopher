@@ -302,3 +302,104 @@ for mode in debug release; do
   cmp "$w/result-go.out" "$w/result-rust-$mode.out"
 done
 echo 'PASS: refuse implicit named array-field overwrites; bare, self, unnamed, nested and blank results copy out correctly'
+
+# A three-clause for initializer owns a different record on each Go 1.22+
+# iteration. The old views must not observe either post or next body writes.
+mkdir "$w/loop"
+printf 'module example.org/array-loop\ngo 1.26.0\n' >"$w/loop/go.mod"
+for kind in body continue-post; do
+  case "$kind" in
+    body) post=''; first='s.B[0]=1; prev=s.B[:]'; expected=1 ;;
+    continue-post) post='s.B[0]=s.B[0]+1'; first='prev=s.B[:]'; expected=0 ;;
+  esac
+  cat >"$w/loop/main.go" <<GO
+package main
+import "fmt"
+type S struct {B [2]int}
+func main(){
+ var prev []int
+ for s:=(S{}); s.B[0]<2; $post {
+  if prev==nil { $first; continue }
+  s.B[0]=2; fmt.Println(prev[0]); return
+ }
+}
+GO
+  (cd "$w/loop"; go build -buildvcs=false -o "$w/loop-go" .)
+  "$w/loop-go" | grep -Fxq "$expected"
+  if "$w/rusty" translate --source "$w/loop" --out "$w/no-loop-$kind" --postprocess none >"$w/diag" 2>&1; then exit 1; fi
+  grep -Fq 'array field view of a for-init binding needs per-iteration storage' "$w/diag"
+  test ! -e "$w/no-loop-$kind"
+done
+
+# Each apparent sibling can be nested inside an index, bound, or value.
+# Go's pinned compiler executes the call even though the sibling divides
+# by zero. Evaluated len remains effectful even though folded len/cap do not.
+mkdir "$w/operands"
+printf 'module example.org/array-operands\ngo 1.26.0\n' >"$w/operands/go.mod"
+cat >"$w/operands-prefix" <<'GO'
+package main
+import "fmt"
+type S struct{ B [4]int }
+func call() int {fmt.Println("CALLED");return 0}
+func picked() []int {fmt.Println("PICKED");return []int{7}}
+func f(v int) int {fmt.Println("ENTERED",v);return v+1}
+GO
+for kind in read slice indexed-store whole-store evaluated-len signed-shift; do
+  case "$kind" in
+    read) stmt='_ = s.B[1/d+call()]' ;;
+    slice) stmt='_ = s.B[:1/d+call()]' ;;
+    indexed-store) stmt='s.B[0] = 1/d+call()' ;;
+    whole-store) stmt='s.B = [4]int{1/d+call()}' ;;
+    evaluated-len) stmt='s.B[1/d+len(picked())] = call()' ;;
+    signed-shift) stmt='s.B[0] = 1<<(d-1)+call()' ;;
+  esac
+  cp "$w/operands-prefix" "$w/operands/main.go"
+  printf 'func main(){s:=S{}; d:=0; %s}\n' "$stmt" >>"$w/operands/main.go"
+  (cd "$w/operands"; go build -buildvcs=false -o "$w/operands-go" .)
+  if "$w/operands-go" >"$w/operands.out" 2>"$w/operands.err"; then exit 1; fi
+  if [[ "$kind" == signed-shift ]]; then
+    grep -Fxq 'CALLED' "$w/operands.out"
+    grep -Fq 'negative shift amount' "$w/operands.err"
+  else
+    if [[ "$kind" == evaluated-len ]]; then grep -Fxq 'PICKED' "$w/operands.out"; else grep -Fxq 'CALLED' "$w/operands.out"; fi
+    grep -Fq 'integer divide by zero' "$w/operands.err"
+  fi
+  if "$w/rusty" translate --source "$w/operands" --out "$w/no-operand-$kind" --postprocess none >"$w/diag" 2>&1; then exit 1; fi
+  grep -Eq 'array field (store|read|slice) mixes calls with potentially trapping operands' "$w/diag"
+  test ! -e "$w/no-operand-$kind"
+done
+cp "$w/operands-prefix" "$w/operands/main.go"
+cat >>"$w/operands/main.go" <<'GO'
+func main(){
+ var p *S
+ var earlier S
+ var view []int
+ for s:=(S{}); s.B[0]<2; s.B[0]=s.B[0]+1 {
+  view=earlier.B[:]
+  view[0]=view[0]+s.B[0]
+  {s:=S{}; shadow:=s.B[:]; shadow[0]=5; view[1]=s.B[0]}
+ }
+ fmt.Println(view[0],view[1])
+ q:=[]int{7}; i:=0
+ earlier.B[0]=f(q[i])
+ x:=3; u:=uint(2)
+ earlier.B[1]=(x<<u)+call()
+ earlier.B[2]=(x<<1)+call()
+ earlier.B[3]=len(p.B)+cap(p.B)+call()
+ fmt.Println(earlier.B[0],earlier.B[1],earlier.B[2],earlier.B[3])
+ p.B[len(p.B)-1] = call()
+}
+GO
+(cd "$w/operands"; go build -buildvcs=false -o "$w/operands-go" .)
+if "$w/operands-go" >"$w/operands.out" 2>"$w/operands.err"; then exit 1; fi
+grep -Fq 'invalid memory address or nil pointer dereference' "$w/operands.err"
+printf '1 5\nENTERED 7\nCALLED\nCALLED\nCALLED\n8 12 6 8\nCALLED\n' | diff -u "$w/operands.out" -
+"$w/rusty" translate --source "$w/operands" --out "$w/operands-rust"
+for mode in debug release; do
+  flags=(); if [[ "$mode" == release ]]; then flags=(--release); fi
+  cargo build --offline --locked "${flags[@]}" --manifest-path "$w/operands-rust/Cargo.toml"
+  if env -i PATH=/usr/bin:/bin "$w/operands-rust/target/$mode/go2rust-output" >"$w/operands-$mode.out" 2>"$w/operands-$mode.err"; then exit 1; fi
+  grep -Fq 'nil Go pointer' "$w/operands-$mode.err"
+  cmp "$w/operands.out" "$w/operands-$mode.out"
+done
+echo 'PASS: loop slot lifetime, nested array operands, folded len/cap, and required argument-before-call order'

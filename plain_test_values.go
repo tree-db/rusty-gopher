@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"strings"
 )
@@ -97,37 +96,7 @@ func (e Emitter) extendedPlainTestArgs(n *ast.CallExpr) bool {
 // first. E.g. a second argument's call can precede a first argument's
 // division-by-zero trap. Do not make Rust's stricter order observable here.
 func (e Emitter) checkTestPrintOrder(n *ast.CallExpr) {
-	call, trap := false, false
-	for _, arg := range n.Args {
-		ast.Inspect(arg, func(n ast.Node) bool {
-			switch x := n.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.CallExpr:
-				if !e.p.Info.Types[x.Fun].IsType() {
-					id, _ := ast.Unparen(x.Fun).(*ast.Ident)
-					b, _ := e.p.Info.Uses[id].(*types.Builtin)
-					if b == nil || b.Name() != "len" && b.Name() != "cap" {
-						call = true
-					}
-				}
-			case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
-				trap = true
-			case *ast.SelectorExpr:
-				if s := e.p.Info.Selections[x]; s != nil && s.Kind() == types.FieldVal && s.Indirect() {
-					trap = true
-				}
-			case *ast.BinaryExpr:
-				if x.Op == token.QUO || x.Op == token.REM {
-					trap = true
-				}
-			}
-			return true
-		})
-	}
-	if call && trap {
-		e.reject(n, "separate calls from potentially trapping operands in test diagnostics")
-	}
+	e.checkSiblingTrapOrder(n.Args, "separate calls from potentially trapping operands in test diagnostics")
 }
 
 func appendTestScalar(out *strings.Builder, t *types.Basic, value string) {

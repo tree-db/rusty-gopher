@@ -97,8 +97,7 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 		e.reject(call, "unsupported method on exact standard buffer, builder or string reader")
 	}
 	e.markStreamIO(kind)
-	args := e.readerCallArgs(call, sig.Type().(*types.Signature))
-	return "(" + e.eval(receiver, nil) + ")." + method + "(" + args + ")", true
+	return e.emitStreamMethodCall(call, receiver, sig.Type().(*types.Signature), method), true
 }
 
 func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []string) {

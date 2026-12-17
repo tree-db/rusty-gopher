@@ -104,6 +104,10 @@ func (e Emitter) testPacketExpr(x ast.Expr) string {
 		}
 	case *ast.BinaryExpr:
 		if p.compares[n] {
+			// Each packet lookup can trap. In Go a sibling index's call
+			// can execute before that trap; eagerly indexing in Rust
+			// would change which action happens first.
+			e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "test packet comparison mixes calls with potentially trapping operands")
 			at := func(x ast.Expr) string {
 				i := ast.Unparen(x).(*ast.IndexExpr)
 				return "&" + values + "[" + e.index(i.Index) + "]"
@@ -227,6 +231,9 @@ func (e Emitter) emitTestPacketArgs(n *ast.CallExpr) []string {
 	if context == "" {
 		context = "&_g_failed"
 	}
+	// A packet copies its values only after each source operand has
+	// been evaluated in Go's order, not Rust's eager vector order.
+	e.checkSiblingTrapOrder(n.Args[2:], "test packet arguments mix calls with potentially trapping operands")
 	var values []string
 	var kinds []packetKind
 	for _, x := range n.Args[2:] {

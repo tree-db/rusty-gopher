@@ -25,74 +25,6 @@ func (e Emitter) pointerFieldBase(x ast.Expr) ast.Expr {
 	}
 }
 
-func (e Emitter) checkPointerFieldOrder(operands []ast.Expr) {
-	type effects struct {
-		call bool
-		trap ast.Node
-	}
-	memo := map[ast.Expr]effects{}
-	check := func(group []ast.Expr) {
-		var earlierCall bool
-		var earlierTrap ast.Node
-		for _, expr := range group {
-			if expr == nil {
-				continue
-			}
-			f, ok := memo[expr]
-			if !ok {
-				f.call, f.trap = e.orderEffects(expr)
-				memo[expr] = f
-			}
-			if f.call && earlierTrap != nil {
-				e.reject(earlierTrap, "parallel pointer-field assignment mixes calls with potentially trapping operands")
-			}
-			if earlierCall && f.trap != nil {
-				e.reject(f.trap, "parallel pointer-field assignment mixes calls with potentially trapping operands")
-			}
-			earlierCall = earlierCall || f.call
-			if earlierTrap == nil {
-				earlierTrap = f.trap
-			}
-		}
-	}
-	check(operands)
-	host := func(x ast.Expr) ast.Expr {
-		if s := e.arrayFieldSelector(x); s != nil {
-			return e.pointerFieldBase(s)
-		}
-		return x
-	}
-	for _, expr := range operands {
-		// Consider actual sibling evaluations, including ones nested
-		// inside an RHS. A call is not a sibling of its own arguments:
-		// f(s[i]) must obtain the argument before entering f.
-		ast.Inspect(expr, func(n ast.Node) bool {
-			switch x := n.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.BinaryExpr:
-				if x.Op != token.LAND && x.Op != token.LOR {
-					check([]ast.Expr{x.X, x.Y})
-				}
-			case *ast.CallExpr:
-				if e.p.Info.Types[x].Value != nil {
-					return false
-				}
-				check(append([]ast.Expr{x.Fun}, x.Args...))
-			case *ast.IndexExpr:
-				check([]ast.Expr{host(x.X), x.Index})
-			case *ast.SliceExpr:
-				check([]ast.Expr{host(x.X), x.Low, x.High, x.Max})
-			case *ast.CompositeLit:
-				check(x.Elts)
-			case *ast.KeyValueExpr:
-				check([]ast.Expr{x.Key, x.Value})
-			}
-			return true
-		})
-	}
-}
-
 // A parallel Go assignment resolves its pointer-field destinations and
 // evaluates all RHS values before committing stores from left to right.
 // Capturing a Ptr does not dereference it; a nil field destination traps
@@ -119,7 +51,7 @@ func (e Emitter) parallelPointerFields(n *ast.AssignStmt) (string, bool) {
 	if n.Tok != token.ASSIGN {
 		e.reject(n, "parallel pointer fields require ordinary assignment")
 	}
-	e.checkPointerFieldOrder(append(staged, n.Rhs...))
+	e.checkSiblingTrapOrder(append(staged, n.Rhs...), "parallel pointer-field assignment mixes calls with potentially trapping operands")
 	var b strings.Builder
 	targets := make([]types.Type, len(n.Lhs))
 	temps := make([]string, len(n.Lhs))

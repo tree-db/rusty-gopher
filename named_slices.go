@@ -79,12 +79,19 @@ func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 // Calls are lexically ordered in Go; non-call operand computations are
 // not necessarily sequenced as eagerly as the corresponding Rust operand.
 func (e Emitter) orderEffects(x ast.Expr) (hasCall bool, trap ast.Node) {
+	if x == nil {
+		return
+	}
 	ast.Inspect(x, func(node ast.Node) bool {
 		switch v := node.(type) {
 		case *ast.FuncLit:
 			// Declaring a literal does not execute its body.
 			return false
 		case *ast.CallExpr:
+			if e.p.Info.Types[v].Value != nil {
+				// Constant len/cap do not evaluate even a nil array owner.
+				return false
+			}
 			if !e.p.Info.Types[v.Fun].IsType() {
 				// len and cap are reads, not side-effecting calls. Inspect
 				// their arguments as usual: len(f()) still calls f.
@@ -97,9 +104,24 @@ func (e Emitter) orderEffects(x ast.Expr) (hasCall bool, trap ast.Node) {
 			}
 		case *ast.BinaryExpr:
 			switch v.Op {
-			case token.QUO, token.REM, token.SHL, token.SHR:
+			case token.QUO, token.REM:
 				if trap == nil && e.p.Info.Types[v].Value == nil {
 					trap = v
+				}
+			case token.SHL, token.SHR:
+				// Only a negative runtime count can trap. Constant
+				// counts were checked by Go, and unsigned ones
+				// only produce the defined overshift value.
+				if trap == nil && e.p.Info.Types[v.Y].Value == nil {
+					count := e.actualType(e.p.Info.TypeOf(v.Y))
+					var unsigned bool
+					if count != nil {
+						b, ok := count.Underlying().(*types.Basic)
+						unsigned = ok && b.Info()&types.IsUnsigned != 0
+					}
+					if !unsigned {
+						trap = v
+					}
 				}
 			}
 		case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
@@ -108,12 +130,95 @@ func (e Emitter) orderEffects(x ast.Expr) (hasCall bool, trap ast.Node) {
 			}
 		case *ast.SelectorExpr:
 			if sel := e.p.Info.Selections[v]; trap == nil && sel != nil && sel.Indirect() {
+				// Binding a direct pointer receiver of the same type
+				// does not dereference it. A nil access in the method
+				// body belongs to its ordered call, not this operand.
+				// Value receiver adaptation and promoted paths can
+				// perform an actual implicit receiver dereference.
+				if sel.Kind() == types.MethodVal && len(sel.Index()) == 1 {
+					declared := sel.Obj().Type().(*types.Signature).Recv()
+					if _, ptr := types.Unalias(sel.Recv()).(*types.Pointer); ptr &&
+						declared != nil && types.Identical(sel.Recv(), declared.Type()) {
+						return true // inspect the actual receiver expression
+					}
+				}
 				trap = v
 			}
 		}
 		return true
 	})
 	return
+}
+
+func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {
+	type effects struct {
+		call bool
+		trap ast.Node
+	}
+	memo := map[ast.Expr]effects{}
+	check := func(group []ast.Expr) {
+		var earlierCall bool
+		var earlierTrap ast.Node
+		for _, expr := range group {
+			if expr == nil {
+				continue
+			}
+			f, ok := memo[expr]
+			if !ok {
+				f.call, f.trap = e.orderEffects(expr)
+				memo[expr] = f
+			}
+			if f.call && earlierTrap != nil {
+				e.reject(earlierTrap, detail)
+			}
+			if earlierCall && f.trap != nil {
+				e.reject(f.trap, detail)
+			}
+			earlierCall = earlierCall || f.call
+			if earlierTrap == nil {
+				earlierTrap = f.trap
+			}
+		}
+	}
+	check(operands)
+	host := func(x ast.Expr) ast.Expr {
+		if s := e.arrayFieldSelector(x); s != nil {
+			return e.pointerFieldBase(s)
+		}
+		return x
+	}
+	for _, expr := range operands {
+		if expr == nil {
+			continue
+		}
+		// Consider actual sibling evaluations, including ones nested
+		// inside an RHS. A call is not a sibling of its own arguments:
+		// f(s[i]) must obtain the argument before entering f.
+		ast.Inspect(expr, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BinaryExpr:
+				if x.Op != token.LAND && x.Op != token.LOR {
+					check([]ast.Expr{x.X, x.Y})
+				}
+			case *ast.CallExpr:
+				if e.p.Info.Types[x].Value != nil {
+					return false
+				}
+				check(append([]ast.Expr{x.Fun}, x.Args...))
+			case *ast.IndexExpr:
+				check([]ast.Expr{host(x.X), x.Index})
+			case *ast.SliceExpr:
+				check([]ast.Expr{host(x.X), x.Low, x.High, x.Max})
+			case *ast.CompositeLit:
+				check(x.Elts)
+			case *ast.KeyValueExpr:
+				check([]ast.Expr{x.Key, x.Value})
+			}
+			return true
+		})
+	}
 }
 
 // Until exact order is lowered, do not move a potentially trapping

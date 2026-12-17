@@ -63,14 +63,14 @@ fn main(){
 RS
 for mode in debug release;do
  flags=();if [[ "$mode" == release ]];then flags=(--release);fi
- cargo test --offline --locked "${flags[@]}" --lib --manifest-path "$w/rust/Cargo.toml"
- cargo build --offline --locked "${flags[@]}" --bin oracle --manifest-path "$w/rust/Cargo.toml"
+ cargo test --offline --locked "${flags[@]}" --lib --manifest-path "$w/rust/Cargo.toml" --target-dir "$w/rust/target"
+ cargo build --offline --locked "${flags[@]}" --bin oracle --manifest-path "$w/rust/Cargo.toml" --target-dir "$w/rust/target"
  env -i PATH=/usr/bin:/bin "$w/rust/target/$mode/oracle" >"$w/oracle-$mode"
  diff -u "$w/oracle-go" "$w/oracle-$mode"
 done
 grep -q '"constant_base": 10' "$w/rust/go2rust-formatint.json"
 sed -i 's/if value < 0 {/if value > 0 {/' "$w/repeat/src/go_string.rs"
-if cargo test --offline --locked --lib --manifest-path "$w/repeat/Cargo.toml" >"$w/mutant" 2>&1;then exit 1;fi
+if cargo test --offline --locked --lib --manifest-path "$w/repeat/Cargo.toml" --target-dir "$w/repeat/target" >"$w/mutant" 2>&1;then exit 1;fi
 grep -q 'wrong decimal or argument evaluation' "$w/mutant"
 for mode in dynamic hexadecimal;do
  case "$mode" in dynamic) warg='base';; hexadecimal) warg=16;; esac
