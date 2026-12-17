@@ -2282,9 +2282,9 @@ func (c *Compiler) emit() {
 					if d.Tok == token.VAR {
 						for _, raw := range d.Specs {
 							vs := raw.(*ast.ValueSpec)
-							decl, symbol := e.globalDecl(vs)
+							decl, symbol, private := e.globalDecl(vs)
 							body.WriteString(decl)
-							if e.recordTable(p.Info.Defs[vs.Names[0]].Type(), vs) {
+							if private {
 								internalNames = append(internalNames, symbol)
 							} else {
 								names = append(names, symbol)

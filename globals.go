@@ -38,7 +38,25 @@ func (e Emitter) evalTableRead(x ast.Expr) string {
 	}
 	return e.eval(x, nil)
 }
-func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
+
+// The original global slice lowering already allowed an uninitialized
+// non-generic record slice or an empty flat literal. Keep that API, including
+// a public Rust static, without relaxing the new populated/generic table rules.
+func (e Emitter) privateRecordTable(t types.Type, s *ast.ValueSpec) bool {
+	if !e.recordTable(t, s) {
+		return false
+	}
+	if e.c.privateRecordType(t) {
+		return true
+	}
+	if len(s.Values) == 0 {
+		return false
+	}
+	l, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit)
+	return !ok || len(l.Elts) != 0
+}
+
+func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool) {
 	if len(s.Names) != 1 || len(s.Values) > 1 || s.Names[0].Name == "_" {
 		e.reject(s, "only one read-only global binding per declaration")
 	}
@@ -70,9 +88,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
 		}
 		value += "]"
 		n := name(id.Name)
-		return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n
+		return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n, false
 	}
-	if e.recordTable(t, s) {
+	if e.privateRecordTable(t, s) {
 		if ast.IsExported(id.Name) || len(s.Values) != 1 {
 			e.reject(s, "record table requires a private constant record-slice literal")
 		}
@@ -86,7 +104,7 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
 			}
 		}
 		n := name(id.Name)
-		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(lit, t)), n
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(lit, t)), n, true
 	}
 	typ := e.valueType(t, s)
 	table := globalTableType(t)
@@ -134,7 +152,7 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
 		value = e.eval(x, t)
 	}
 	n := name(id.Name)
-	return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n
+	return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n, false
 }
 
 func containsErrorField(t types.Type) bool {
