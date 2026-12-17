@@ -52,7 +52,7 @@ fn g_TestSharedHeader() {
             )
         };
         {
-            let _g_slice_target = (g_c).clone();
+            let _g_slice_target = &g_c;
             let _g_slice_ix = (0i64);
             let _g_slice_rhs = (43i64);
             _g_slice_target.set(

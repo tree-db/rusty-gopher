@@ -1915,7 +1915,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				e.reject(n, "only simple slice-index assignment")
 			}
 			e.checkSliceTrapOrder(n)
-			return "{ let _g_slice_target = " + e.eval(x.X, nil) + "; let _g_slice_ix = " + e.eval(x.Index, nil) + "; let _g_slice_rhs = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; _g_slice_target.set(usize::try_from(_g_slice_ix).expect(\"slice index out of range\"),_g_slice_rhs); }\n"
+			host := e.borrowStoreHeader(x, n.Rhs[0])
+			if host == "" {
+				host = e.eval(x.X, nil)
+			}
+			return "{ let _g_slice_target = " + host + "; let _g_slice_ix = " + e.eval(x.Index, nil) + "; let _g_slice_rhs = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; _g_slice_target.set(usize::try_from(_g_slice_ix).expect(\"slice index out of range\"),_g_slice_rhs); }\n"
 		}
 		a := e.lhs(n.Lhs[0])
 		t := e.p.Info.TypeOf(n.Lhs[0])

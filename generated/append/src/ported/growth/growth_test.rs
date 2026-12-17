@@ -77,7 +77,7 @@ fn g_TestAppendOverlapAndDetach() {
             },
         );
         {
-            let _g_slice_target = (g_detached).clone();
+            let _g_slice_target = &g_detached;
             let _g_slice_ix = (0i64);
             let _g_slice_rhs = (77i64);
             _g_slice_target.set(

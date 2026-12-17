@@ -16,7 +16,7 @@ fn g_TestRangeHeader() {
                 {
                     if (g_i == (0i64)) {
                         {
-                            let _g_slice_target = (g_alias).clone();
+                            let _g_slice_target = &g_alias;
                             let _g_slice_ix = (0i64);
                             let _g_slice_rhs = (99i64);
                             _g_slice_target.set(
@@ -25,7 +25,7 @@ fn g_TestRangeHeader() {
                             );
                         }
                         {
-                            let _g_slice_target = (g_alias).clone();
+                            let _g_slice_target = &g_alias;
                             let _g_slice_ix = (1i64);
                             let _g_slice_rhs = (7i64);
                             _g_slice_target.set(

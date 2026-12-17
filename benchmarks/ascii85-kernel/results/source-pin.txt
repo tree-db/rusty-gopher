@@ -1,0 +1,5 @@
+Paired release evidence: Go 1.26.3 Linux/amd64 v1 heap comparator, Rust 1.93.1 default release.
+Original compiler/qualified output: 42ac00b70d6ac8a4878e1c04f5c91fbe9e36216d
+Before kernel: cd50ce718b2e46b5139d42b799b0f6073a8b6d222a589cb3ac56423d6f1485bb
+After kernel: 7e73081f19035a551e4fae266c02d9c2266df186f3d93a22a0859dd9b4f3d6d7
+Unchanged slice runtime: bb8ab65c995bfb75de38b11150c5e8b4406a097c03f5a24d4f6d563232719b8e

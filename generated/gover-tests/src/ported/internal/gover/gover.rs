@@ -351,7 +351,7 @@ pub fn g_DecInt(g_decimal: crate::go_string::Str) -> crate::go_string::Str {
         {
             'go_body_5747: {
                 {
-                    let _g_slice_target = (g_digits).clone();
+                    let _g_slice_target = &g_digits;
                     let _g_slice_ix = g_i;
                     let _g_slice_rhs = (57u8);
                     _g_slice_target.set(

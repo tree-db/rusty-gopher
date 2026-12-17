@@ -178,7 +178,7 @@ pub fn g_FixCase(g_form: crate::go_string::Str, g_b: crate::go_slice::Slice<u8>)
                 }
             }
             {
-                let _g_slice_target = (g_b).clone();
+                let _g_slice_target = &g_b;
                 let _g_slice_ix = g_i;
                 let _g_slice_rhs = g_c;
                 _g_slice_target.set(
