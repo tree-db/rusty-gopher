@@ -161,7 +161,7 @@ func (e Emitter) closureDecl(v *types.Var, fn *ast.FuncLit) string {
 		rt = sig.Results().At(0).Type()
 		out = " -> " + e.valueType(rt, fn)
 	}
-	return "let mut " + name(v.Name()) + " = |" + strings.Join(params, ", ") + "|" + out + " {\n" + child.seq(fn.Body.List, rt) + "};\n"
+	return "let mut " + name(v.Name()) + " = |" + strings.Join(params, ", ") + "|" + out + " {\n" + child.seq(fn.Body.List, rt) + terminalSwitchTail(fn.Body, rt != nil) + "};\n"
 }
 func (e Emitter) markTestFailure() string {
 	if e.testContext != "" {
@@ -171,4 +171,30 @@ func (e Emitter) markTestFailure() string {
 		return "_g_failed.set(true);"
 	}
 	return "_g_failed = true;"
+}
+
+// Go's type checker has already proved that a result-bearing body cannot
+// fall out. Rust's synthetic switch breaks can nevertheless give its final
+// labeled block unit type. Supply a diverging tail only in this proven case.
+func terminalSwitchTail(body *ast.BlockStmt, hasResult bool) string {
+	if hasResult && body != nil && finalContainsSwitch(body) {
+		return "unreachable!(\"Go exhaustive result switch fell through\");\n"
+	}
+	return ""
+}
+
+func finalContainsSwitch(s ast.Stmt) bool {
+	switch n := s.(type) {
+	case *ast.SwitchStmt:
+		return true
+	case *ast.BlockStmt:
+		for i := len(n.List) - 1; i >= 0; i-- {
+			if _, empty := n.List[i].(*ast.EmptyStmt); !empty {
+				return finalContainsSwitch(n.List[i])
+			}
+		}
+	case *ast.IfStmt:
+		return finalContainsSwitch(n.Body) || finalContainsSwitch(n.Else)
+	}
+	return false
 }

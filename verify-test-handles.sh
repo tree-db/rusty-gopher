@@ -9,10 +9,14 @@ printf 'package handles\n' >"$w/in/main.go"
 cat >"$w/in/main_test.go" <<'GO'
 package handles
 import("fmt";"errors";"testing")
+func ordinarySwitch(x int) int {if x>0 {switch x {case 1:return 2;default:return 3}; ; } else {return 4}}
 func TestFormat(t *testing.T) {
  helper:=func(other *testing.T, x int) int {other.Helper(); if x!=4{other.Fatalf("got %d",x)};return x+1}
  another:=func(other *testing.T){other.Helper();if helper(other,4)!=5{other.Fatalf("forwarded helper result")}}
  another(t)
+ choose:=func(x int) int {{switch x {case 1:return 2;default:return 3}; ; }}
+ if choose(1)!=2||choose(4)!=3||ordinarySwitch(1)!=2||ordinarySwitch(4)!=3||ordinarySwitch(0)!=4 {t.Fatalf("wrong exhaustive switch")}
+
  var nilError error
  e:=fmt.Errorf("bad %d %v %v", -2, errors.New("é"),nilError)
  if e.Error()!="bad -2 é <nil>" || e==fmt.Errorf("bad %d %v %v", -2, errors.New("é"),nilError){t.Fatal("message or identity")}
@@ -21,6 +25,7 @@ GO
 (cd "$w/in";go test -buildvcs=false -count=1 ./...)
 "$w/rusty" translate --source "$w/in" --out "$w/rust"
 cargo test --offline --locked --manifest-path "$w/rust/Cargo.toml"
+cargo test --offline --locked --release --manifest-path "$w/rust/Cargo.toml"
 sed -i 's/helper(other,4)/helper(other,9)/' "$w/in/main_test.go"
 if (cd "$w/in";go test -buildvcs=false -count=1 ./...) >"$w/go-fail" 2>&1;then exit 1;fi
 "$w/rusty" translate --source "$w/in" --out "$w/rust-fail"

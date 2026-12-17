@@ -626,8 +626,12 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	if t := e.p.Info.Defs[a.Name].Type(); e.nominalScalar(t) != nil {
 		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.basic(t, a) + ";\n"
 	}
+	vis := "pub"
+	if e.c.privateRecordType(e.p.Info.Defs[a.Name].Type()) {
+		vis = "pub(crate)"
+	}
 	if v := e.nominalSlice(e.p.Info.Defs[a.Name].Type()); v != nil {
-		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.valueType(v.Underlying(), a) + ";\n"
+		return "#[allow(non_camel_case_types)]\n" + vis + " type " + name(a.Name.Name) + " = " + e.valueType(v.Underlying(), a) + ";\n"
 	}
 	node, ok := a.Type.(*ast.StructType)
 	if !ok {
@@ -641,7 +645,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 			de += ", Eq"
 		}
 	}
-	fmt.Fprintf(&b, "#[derive(%s)]\npub struct %s {\n", de, name(a.Name.Name))
+	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", de, vis, name(a.Name.Name))
 	for _, f := range node.Fields.List {
 		if len(f.Names) == 0 || f.Tag != nil {
 			e.reject(f, "embedded or tagged field")
@@ -681,6 +685,15 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 			f = 0
 		} // Go has no negative constant zero.
 		return fmt.Sprintf("f64::from_bits(0x%016x_u64)", math.Float64bits(f))
+	}
+	// Go's typed symbolic pass can retain the exact constant as Float
+	// until a type parameter receives an integer instantiation.
+	if e.genericName != "" && (s[0] == 'i' || s[0] == 'u') && tv.Value.Kind() == constant.Float {
+		v := constant.ToInt(tv.Value)
+		if v.Kind() != constant.Int {
+			e.reject(n, "integer specialization requires an exact integer constant")
+		}
+		tv.Value = v
 	}
 	switch tv.Value.Kind() {
 	case constant.Bool:
@@ -2104,7 +2117,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		prefix = "#[test]\nfn "
 	}
 	e.checkMapOrder(f.Body)
-	code := resultDecls.String() + e.seq(f.Body.List, rt)
+	code := resultDecls.String() + e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if isTest {
 		state, failed := "let mut _g_failed = false;", "_g_failed"
 		if e.useTestCell || len(e.closures) > 0 {
@@ -2239,7 +2252,11 @@ func (c *Compiler) emit() {
 							}
 
 							body.WriteString(e.structDecl(a))
-							names = append(names, name(a.Name.Name))
+							if c.privateRecordType(p.Info.Defs[a.Name].Type()) {
+								internalNames = append(internalNames, name(a.Name.Name))
+							} else {
+								names = append(names, name(a.Name.Name))
+							}
 						}
 						continue
 					}
