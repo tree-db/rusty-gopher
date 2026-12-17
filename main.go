@@ -67,6 +67,7 @@ type Compiler struct {
 	taggedErrorPlans     []*taggedErrorPlan
 	usesReadAll          bool
 	usesStringRepeat     bool
+	usesUnicodeLower     bool
 	usesByteBuffer       bool
 	usesStringBuilder    bool
 	usesStringReader     bool
@@ -1421,6 +1422,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						e.checkSearchCaptures(fn)
 						e.c.usesStd, e.c.usesSlice, e.c.usesSearch = true, true, true
 						return "crate::go_std::search(" + e.eval(n.Args[0], types.Typ[types.Int]) + ", |mut " + param + ": i64| -> bool {\n" + child.seq(fn.Body.List, types.Typ[types.Bool]) + "})"
+					case "strings.ToLower":
+						adapter = "strings_to_lower"
+						e.c.usesUnicodeLower = true
 					case "strings.Contains":
 						adapter = "strings_contains"
 						e.c.usesContains = true
@@ -1831,7 +1835,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 	t := e.p.Info.TypeOf(n.X)
 	label := fmt.Sprintf("'go_loop_%d", n.Pos())
 	b.WriteString("{\n")
-	if _, isMap := t.(*types.Map); isMap {
+	if m, isMap := t.(*types.Map); isMap {
 		if e.globalVar(n.X) != nil {
 			fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri,_grvalue) in _grange {\n", e.evalTableRead(n.X), label)
 		} else {
@@ -1840,8 +1844,8 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 			fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in _grange.keys_at_range_start() {\n", e.eval(n.X, nil), label)
 			b.WriteString("let (_grvalue, _g_present) = _grange.get_ok(&_gri);\nif !_g_present { continue; }\n")
 		}
-		bind(n.Key, "_gri")
-		bind(n.Value, "_grvalue")
+		bind(n.Key, e.mapRangeRHS(n, n.Key, m.Key(), "_gri"))
+		bind(n.Value, e.mapRangeRHS(n, n.Value, m.Elem(), "_grvalue"))
 	} else if slice := e.sliceType(t, n.X); slice != nil {
 		if n.Tok == token.ASSIGN && n.Value != nil && mixedRecordTypes(slice.Elem(), e.p.Info.TypeOf(n.Value)) {
 			e.reject(n.Value, "mixed named and anonymous record range assignment is not lowered")
@@ -2761,7 +2765,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.usesUnicodeLower {
 		var features []string
 		if c.usesStable {
 			c.sortStableProfile()
@@ -2789,6 +2793,11 @@ func (c *Compiler) emit() {
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(joinRuntime)...)
 		}
 		features = c.addStringScans(features)
+		if c.usesUnicodeLower {
+			features = append(features, quote("strings.ToLower (Go simple Unicode casing)"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(stringLowerRuntime)...)
+			c.emitUnicodeLower()
+		}
 		stamp := c.files["go2rust-stdlib-adapters.json"]
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
 	}
@@ -2805,7 +2814,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_typed_panic.rs"] = []byte(runtime)
 	}
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans != 0 {
+	if c.stringScans != 0 || c.usesUnicodeLower {
 		c.useSharedStringStorage()
 	}
 	c.emitExactSlices(&top)

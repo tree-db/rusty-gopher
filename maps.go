@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -31,6 +32,22 @@ func (e Emitter) validateMapKey(k types.Type, n ast.Node) {
 	}
 	e.basic(k, n)
 }
+
+// Ranging with = assigns an already staged Go key/value into an existing
+// variable. Apply the same closed Go error boxing as a typed assignment;
+// the row temp otherwise contains the concrete representation, not an interface.
+func (e Emitter) mapRangeRHS(n *ast.RangeStmt, dest ast.Expr, from types.Type, rhs string) string {
+	if n.Tok != token.ASSIGN || dest == nil || dest.(*ast.Ident).Name == "_" ||
+		!goError(e.actualType(e.p.Info.TypeOf(dest))) || goError(e.actualType(from)) {
+		return rhs
+	}
+	if plan := e.taggedErrorPlan(e.actualType(from)); plan != nil {
+		return fmt.Sprintf("crate::go_error::%s(%d, %s)", plan.constructor(), plan.id, rhs)
+	}
+	e.reject(dest, "map range assignment from unsupported concrete value to Go error")
+	return ""
+}
+
 func (e Emitter) mapGet(n *ast.IndexExpr, m *types.Map) string {
 	if e.globalVar(n.X) != nil {
 		e.reject(n, "static global maps support range only")

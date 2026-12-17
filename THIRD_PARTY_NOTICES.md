@@ -22,3 +22,9 @@ generated Rust. The notices also cover the corresponding derived source.
 
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.
+
+## Go standard-library HTTP ASCII replay
+
+`upstream/go-http-ascii/` contains the unchanged Go 1.26.3
+`net/http/internal/ascii` source and tests. See its local `LICENSE`,
+`PATENTS`, and `PROVENANCE.md`.
