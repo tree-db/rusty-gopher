@@ -48,6 +48,9 @@ type Compiler struct {
 	workspaceOff         bool
 	genericDecls         map[*ast.FuncDecl]*genericDecl
 	genericCalls         map[*ast.CallExpr]*genericSpec
+	recordByNode         map[*ast.TypeSpec]*recordTemplate
+	recordByOrigin       map[*types.Named]*recordTemplate
+	rangeOnly            map[*types.Func]map[int]bool
 	fs                   *token.FileSet
 	pkgs                 map[string]*Package
 	ext                  types.Importer
@@ -558,6 +561,9 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if r := e.concreteRecord(t, n); r != nil {
+		return "crate::" + packageName(r.Package) + "::" + r.Symbol
+	}
 	if el := e.ptrElem(t); el != nil {
 		e.c.usesPtr = true
 		return "crate::go_ptr::Ptr<" + e.valueType(el, n) + ">"
@@ -1006,6 +1012,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if cmp := standardCompare(e.p, n); cmp != nil && e.c.pkgs["cmp"] == nil {
+			return e.compareStrings(n, cmp)
+		}
 		if g := e.c.genericCalls[n]; g != nil {
 			return e.emitGenericCall(n, g)
 		}
@@ -1039,9 +1048,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				scan := false
 				if st := e.sliceRecord(q.Elem(), n); st != nil {
 					w = types.SizesFor("gc", "amd64").Sizeof(q.Elem())
-					for i := 0; i < st.NumFields(); i++ {
-						scan = scan || goStr(st.Field(i).Type())
-					}
+					scan = recordContainsString(st)
 				} else {
 					g := e.basic(q.Elem(), n)
 					w = map[string]int64{"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "i64": 8, "u64": 8, "crate::go_string::Str": 16}[g]
@@ -1399,8 +1406,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if sig.Params().Len() != len(n.Args) {
 			e.reject(n, "unsupported call arity")
 		}
-		for i, a := range n.Args {
-			args = append(args, e.eval(a, sig.Params().At(i).Type()))
+		for i := range n.Args {
+			args = append(args, e.evalDirectTableArg(n, i, sig.Params().At(i).Type()))
 		}
 		return e.eval(n.Fun, nil) + "(" + strings.Join(args, ", ") + ")"
 	}
@@ -1544,7 +1551,13 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type) string {
 		bind(n.Key, "_gri")
 		bind(n.Value, "_grvalue")
 	} else if e.sliceType(t, n.X) != nil {
-		fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in 0.._grange.len() {\n", e.eval(n.X, nil), label)
+		value := ""
+		if e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
+			value = e.evalTableRead(n.X)
+		} else {
+			value = e.eval(n.X, nil)
+		}
+		fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in 0.._grange.len() {\n", value, label)
 		// Capture the iteration value before assigning either target.
 		if n.Value != nil && n.Value.(*ast.Ident).Name != "_" {
 			b.WriteString("let _grvalue = _grange.get(_gri as usize);\n")
@@ -2030,7 +2043,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	prefix := "pub fn "
-	if e.genericName != "" {
+	if e.genericName != "" || e.c.privateRecordSignature(sig) {
 		prefix = "pub(crate) fn "
 	}
 	if isTest {
@@ -2053,14 +2066,17 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings", "io":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings", "io", "cmp":
 		return true
 	}
 	return false
 }
 func (c *Compiler) emit() {
 	c.collectGenericCalls()
+	c.collectRecords()
+	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
+	var recordLedger []*recordInstance
 	var mainName string
 	var top strings.Builder
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
@@ -2126,7 +2142,11 @@ func (c *Compiler) emit() {
 								symbol = flatMethodName(v, d.Name.Name)
 							}
 						}
-						names = append(names, symbol)
+						if e.c.privateRecordSignature(p.Info.Defs[d.Name].Type().(*types.Signature)) {
+							internalNames = append(internalNames, symbol)
+						} else {
+							names = append(names, symbol)
+						}
 					}
 				case *ast.GenDecl:
 					if d.Tok == token.IMPORT {
@@ -2148,6 +2168,20 @@ func (c *Compiler) emit() {
 							if a.Name.Name == "_" {
 								continue
 							}
+							if template := c.recordByNode[a]; template != nil {
+								for _, spec := range sortedRecordSpecs(template) {
+									if spec.TestOnly && !test {
+										body.WriteString("#[cfg(test)]\n")
+										testInternalNames = append(testInternalNames, spec.Symbol)
+									} else {
+										internalNames = append(internalNames, spec.Symbol)
+									}
+									body.WriteString(e.genericRecordDecl(spec, a))
+									recordLedger = append(recordLedger, spec)
+								}
+								continue
+							}
+
 							body.WriteString(e.structDecl(a))
 							names = append(names, name(a.Name.Name))
 						}
@@ -2155,9 +2189,14 @@ func (c *Compiler) emit() {
 					}
 					if d.Tok == token.VAR {
 						for _, raw := range d.Specs {
-							decl, symbol := e.globalDecl(raw.(*ast.ValueSpec))
+							vs := raw.(*ast.ValueSpec)
+							decl, symbol := e.globalDecl(vs)
 							body.WriteString(decl)
-							names = append(names, symbol)
+							if e.recordTable(p.Info.Defs[vs.Names[0]].Type(), vs) {
+								internalNames = append(internalNames, symbol)
+							} else {
+								names = append(names, symbol)
+							}
 						}
 						continue
 					}
@@ -2219,6 +2258,13 @@ func (c *Compiler) emit() {
 			fail("generic-manifest", err.Error())
 		}
 		c.files["go2rust-specializations.json"] = append(data, '\n')
+	}
+	if len(recordLedger) > 0 {
+		data, err := json.MarshalIndent(recordLedger, "", "  ")
+		if err != nil {
+			fail("generic-record-manifest", err.Error())
+		}
+		c.files["go2rust-generic-records.json"] = append(data, '\n')
 	}
 	file := "src/lib.rs"
 	if mainName != "" {

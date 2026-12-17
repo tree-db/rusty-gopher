@@ -72,6 +72,22 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
 		n := name(id.Name)
 		return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n
 	}
+	if e.recordTable(t, s) {
+		if ast.IsExported(id.Name) || len(s.Values) != 1 {
+			e.reject(s, "record table requires a private constant record-slice literal")
+		}
+		lit, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit)
+		if !ok {
+			e.reject(s, "record table requires a constant record-slice literal")
+		}
+		for _, a := range lit.Elts {
+			if !e.literalRecordRow(a) {
+				e.reject(a, "record table rows must be unindexed records with constant fields")
+			}
+		}
+		n := name(id.Name)
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(lit, t)), n
+	}
 	typ := e.valueType(t, s)
 	table := globalTableType(t)
 	if _, ok := t.(*types.Array); ok {
