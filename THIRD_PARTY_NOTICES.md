@@ -10,6 +10,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/xtext-tag`, `generated/tag`, `generated/stringset` | `golang.org/x/text` v0.34.0; [license](upstream/xtext-tag/LICENSE) and [patent grant](upstream/xtext-tag/PATENTS). |
 | Go-derived Unicode printability and Go heap profile table data embedded in emitted runtime files | Go 1.26.3; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-slicewriter`, `generated/slicewriter` | Go 1.26.3 `internal/coverage/slicewriter`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
+| `upstream/go-edit`, `generated/edit`, and the stable sort adapter | Go 1.26.3 `cmd/internal/edit` and `sort`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.

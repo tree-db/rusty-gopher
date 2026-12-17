@@ -1,0 +1,163 @@
+package main
+
+import (
+	"encoding/hex"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+func (e Emitter) nominalSlice(t types.Type) *types.Named {
+	v, ok := t.(*types.Named)
+	if !ok || v.TypeParams().Len() != 0 {
+		return nil
+	}
+	o := v.Obj()
+	if o.Pkg() == nil || o.Parent() != o.Pkg().Scope() || e.c.pkgs[o.Pkg().Path()] == nil {
+		return nil
+	}
+	if _, ok := v.Underlying().(*types.Slice); ok {
+		return v
+	}
+	return nil
+}
+
+func (e Emitter) flatReceiver(t types.Type) *types.Named {
+	if v := e.nominalScalar(t); v != nil {
+		return v
+	}
+	return e.nominalSlice(t)
+}
+
+func flatMethodName(v *types.Named, s string) string {
+	if _, ok := v.Underlying().(*types.Slice); ok {
+		return "_g_slice_" + hex.EncodeToString([]byte(v.Obj().Name())) + "_" + hex.EncodeToString([]byte(s))
+	}
+	return scalarMethodName(v, s)
+}
+
+// Records copy their fields when loaded; the slice header still shares storage.
+// Keep this limited to scalar fields: append's ABI classifier relies on that.
+func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
+	v, ok := t.(*types.Named)
+	if !ok || v.TypeParams().Len() != 0 {
+		return nil
+	}
+	o := v.Obj()
+	if o.Pkg() == nil || o.Parent() != o.Pkg().Scope() || e.c.pkgs[o.Pkg().Path()] == nil {
+		return nil
+	}
+	r, ok := v.Underlying().(*types.Struct)
+	if !ok {
+		return nil
+	}
+	for i := 0; i < r.NumFields(); i++ {
+		f := r.Field(i)
+		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" {
+			e.reject(n, "unsupported slice record field")
+		}
+		e.basic(f.Type(), n)
+	}
+	return r
+}
+
+// Go orders calls lexically, but it need not evaluate other operands as
+// soon as a left-to-right Rust expression would. In particular, the pinned
+// toolchain can call an RHS function before computing an LHS division.
+// Reject a mixture of calls and potentially trapping non-call computations
+// until the compiler has a lowering for that ordering. The outer store's
+// bounds check is deliberately not part of this scan: it belongs to phase 2.
+func (e Emitter) checkParallelSliceTrapOrder(n *ast.AssignStmt) {
+	hasCall := false
+	var trap ast.Node
+	scan := func(x ast.Expr) {
+		ast.Inspect(x, func(node ast.Node) bool {
+			switch v := node.(type) {
+			case *ast.FuncLit:
+				// Declaring a literal does not execute its body.
+				return false
+			case *ast.CallExpr:
+				if !e.p.Info.Types[v.Fun].IsType() {
+					hasCall = true
+				}
+			case *ast.BinaryExpr:
+				switch v.Op {
+				case token.QUO, token.REM, token.SHL, token.SHR:
+					if trap == nil && e.p.Info.Types[v].Value == nil {
+						trap = v
+					}
+				}
+			case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
+				if trap == nil {
+					trap = v
+				}
+			case *ast.SelectorExpr:
+				if sel := e.p.Info.Selections[v]; trap == nil && sel != nil && sel.Indirect() {
+					trap = v
+				}
+			}
+			return true
+		})
+	}
+	for _, x := range n.Lhs {
+		if ix, ok := ast.Unparen(x).(*ast.IndexExpr); ok {
+			scan(ix.Index)
+		}
+	}
+	for _, x := range n.Rhs {
+		scan(x)
+	}
+	if hasCall && trap != nil {
+		e.reject(trap, "parallel slice store mixes calls with potentially trapping operands; evaluation order is not lowered")
+	}
+}
+
+// Phase 1 stages every index and value. Phase 2 performs the writes in Go
+// order; a failing later bounds check does not undo an earlier write.
+func (e Emitter) parallelSliceStores(n *ast.AssignStmt) string {
+	if n.Tok != token.ASSIGN {
+		e.reject(n, "parallel slice stores require =")
+	}
+	e.checkParallelSliceTrapOrder(n)
+	info := e.p.Info
+	var b strings.Builder
+	b.WriteString("{\n")
+	var host *types.Var
+	targets := make([]types.Type, len(n.Lhs))
+	temps := make([]string, len(n.Lhs))
+	for i, x := range n.Lhs {
+		ix, ok := ast.Unparen(x).(*ast.IndexExpr)
+		if !ok {
+			e.reject(x, "parallel slice stores require all indexed targets")
+		}
+		id, ok := ast.Unparen(ix.X).(*ast.Ident)
+		if !ok {
+			e.reject(ix, "parallel slice stores require one local slice base")
+		}
+		v, ok := info.ObjectOf(id).(*types.Var)
+		if !ok || e.globalVar(id) != nil || e.sliceType(v.Type(), ix) == nil {
+			e.reject(ix, "parallel slice stores require one local slice base")
+		}
+		if i == 0 {
+			host = v
+			fmt.Fprintf(&b, "let _g_pshost = %s;\n", e.eval(id, nil))
+		} else if v != host {
+			e.reject(ix, "parallel slice stores require the same local slice base")
+		}
+		t := e.basic(info.TypeOf(ix.Index), ix.Index)
+		if t[0] != 'i' && t[0] != 'u' {
+			e.reject(ix.Index, "noninteger slice index")
+		}
+		fmt.Fprintf(&b, "let _g_psix%d = %s;\n", i, e.eval(ix.Index, nil))
+		targets[i] = info.TypeOf(ix)
+		temps[i] = fmt.Sprintf("_g_psv%d", i)
+	}
+	fmt.Fprintf(&b, "let (%s) = %s;\n", strings.Join(temps, ", "), e.tupleValues(n.Rhs, targets, n))
+	for i, v := range temps {
+		fmt.Fprintf(&b, "_g_pshost.set(usize::try_from(_g_psix%d).expect(\"slice index out of range\"),%s);\n", i, v)
+	}
+	b.WriteString("}\n")
+	return b.String()
+}

@@ -71,11 +71,21 @@ grep -q '"code":"append-profile"' "$w/wrong-profile.log"
 test ! -e "$w/wrong-profile"
 mkdir "$w/string-spread"
 printf 'module example.org/bytespread\n\ngo 1.23\n' > "$w/string-spread/go.mod"
-printf 'package main\nfunc main(){var b []byte;b=append(b,"Aλ"...);_=b}\n' > "$w/string-spread/main.go"
-(cd "$w/string-spread";go test -buildvcs=false -gcflags=all=-d=variablemakethreshold=0 ./...)
-if "$w/go2rust" translate --append-profile "$heap" --source "$w/string-spread" --out "$w/string-spread-rust" > "$w/string-spread.log" 2>&1;then exit 1;fi
-grep -q 'append spread requires same primitive slice type' "$w/string-spread.log"
-test ! -e "$w/string-spread-rust"
+cat >"$w/string-spread/main.go" <<'GO'
+package main
+import "fmt"
+func main(){
+ var b []byte
+ b=append(b,"Aλ\xff"...)
+ for _, x:=range b {fmt.Println(x)}
+}
+GO
+(cd "$w/string-spread";go build -buildvcs=false -gcflags=all=-d=variablemakethreshold=0 -o "$w/string-spread-go" .)
+"$w/go2rust" translate --append-profile "$heap" --source "$w/string-spread" --out "$w/string-spread-rust"
+"$w/string-spread-go" >"$w/string-spread-go.out"
+printf '65\n206\n187\n255\n' | cmp - "$w/string-spread-go.out"
+cargo run --quiet --offline --locked --manifest-path "$w/string-spread-rust/Cargo.toml" >"$w/string-spread-rust.out"
+cmp "$w/string-spread-go.out" "$w/string-spread-rust.out"
 
 check "$d/fixtures/tuple" tuple ./cmd/demo 2
 check "$d/fixtures/tuple" tuple-raw ./cmd/demo 2 none
