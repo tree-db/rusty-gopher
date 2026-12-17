@@ -63,7 +63,7 @@ production-only mode. Tests and comparators run only the documented
 subset; this is not a claim that all of Go's language or standard library is
 supported.
 
-The translation code is pinned to `4ebdf1534e7967688e05da4a6fdc09d9924a50bf`
+The original archive used compiler commit `4ebdf1534e7967688e05da4a6fdc09d9924a50bf`
 (tree `b4c6be88ca7953340f231ac5cb730cafc079ae10`); the independent corpus came
 from `e15591b13a4f092a55ad7a83c963295205c60505`. The compiler input module
 for the package run is `example.org/dag-replay`, using profile
@@ -89,4 +89,6 @@ chain and a branching graph with shared descendants. Both Rust debug and
 release must match all 50,008 observations. The compiler recognizes the call's
 typed slice-range shape, not the package or algorithm name. Only suspended
 parents use heap frames; reading the next range element is delayed until the
-previous child returns. This does not qualify other recursive forms at depth.
+previous child returns. The compiler in this checkout regenerates the archived
+`alg.rs` for this lowering; the other Rust files, Go inputs, and saved corpus
+are unchanged. This does not qualify other recursive forms at depth.
