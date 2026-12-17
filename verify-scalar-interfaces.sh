@@ -42,9 +42,22 @@ cmp "$scratch/go.log" "$scratch/debug.log"
 cmp "$scratch/go.log" "$scratch/release.log"
 # Substitute only the target for one real dynamic call. The original tagged
 # variant shape stays valid, so the failure cannot be a compilation failure.
-sed -i 's/::g_Step(p.clone(), a0)/::g_Value(p.clone())/g' "$scratch/native/src/go_scalar_iface.rs"
+dispatch="$scratch/native/src/go_scalar_iface.rs"
+sed 's/::g_Step(p.clone(), a0)/::g_Value(p.clone())/g' "$dispatch" >"$scratch/dispatch-mutant.rs"
+dispatch_cmp=0
+cmp -s "$dispatch" "$scratch/dispatch-mutant.rs" || dispatch_cmp=$?
+if [ "$dispatch_cmp" -ne 1 ]; then
+    echo "dispatch mutation must change the generated source (cmp exit $dispatch_cmp)" >&2
+    exit 1
+fi
+mv "$scratch/dispatch-mutant.rs" "$dispatch"
 run_rust >"$scratch/wrong-target.log"
-! cmp -s "$scratch/go.log" "$scratch/wrong-target.log"
+dispatch_cmp=0
+cmp -s "$scratch/go.log" "$scratch/wrong-target.log" || dispatch_cmp=$?
+if [ "$dispatch_cmp" -ne 1 ]; then
+    echo "dispatch mutant must change parity (cmp exit $dispatch_cmp)" >&2
+    exit 1
+fi
 reject() {
     local name=$1 expected=$2
     mkdir -p "$scratch/$name"

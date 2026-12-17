@@ -21,7 +21,19 @@ for dir in one two; do
         --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$scratch/$dir"
 done
 diff -r "$scratch/one" "$scratch/two"
-if test -d generated/ewma; then diff -r generated/ewma "$scratch/one"; fi
+if test -d generated/ewma; then
+    # The documented Cargo runs can leave a root target/ in the archive.
+    # Compare every other file, including any nested source named target.
+    mkdir "$scratch/archive"
+    (
+        shopt -s dotglob nullglob
+        for entry in generated/ewma/*; do
+            if [ "$entry" = generated/ewma/target ] && [ -d "$entry" ]; then continue; fi
+            cp -a -- "$entry" "$scratch/archive/"
+        done
+    )
+    diff -r "$scratch/archive" "$scratch/one"
+fi
 mkdir "$scratch/tools"
 for tool in cargo rustc cc as ld; do ln -s "$(command -v "$tool")" "$scratch/tools/$tool"; done
 ! PATH="$scratch/tools" command -v go
