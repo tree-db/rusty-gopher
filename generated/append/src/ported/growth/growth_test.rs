@@ -53,10 +53,15 @@ fn g_TestAppendOverlapAndDetach() {
                 None,
             ),
         );
-        ((g_detached).clone()).set(
-            usize::try_from((0i64)).expect("slice bound out of range"),
-            (77i64),
-        );
+        {
+            let _g_slice_target = (g_detached).clone();
+            let _g_slice_ix = (0i64);
+            let _g_slice_rhs = (77i64);
+            _g_slice_target.set(
+                usize::try_from(_g_slice_ix).expect("slice index out of range"),
+                _g_slice_rhs,
+            );
+        }
         {
             if ((((((g_detached).clone()).len() != (3i64))
                 || (((g_detached).clone())

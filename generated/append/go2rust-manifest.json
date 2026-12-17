@@ -6,7 +6,7 @@
       "rust": "src/ported/cmd/demo/main.rs",
       "package": "example.net/appendcheck/cmd/demo",
       "role": "production",
-      "sha256": "e12b686b8fd3f2f49d41c000e7cd66d2889e326cf943d9fd2431faeeff1177df"
+      "sha256": "5767d2b810ea110c6d7eb009e1fdc60c4305fe527e35cacbf06dd29e1d104614"
     },
     {
       "go": "growth/growth.go",

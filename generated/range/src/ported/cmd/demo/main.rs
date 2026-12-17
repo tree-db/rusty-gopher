@@ -15,22 +15,37 @@ pub fn g_main() {
             {
                 if (g_i == (0i64)) {
                     g_s = <crate::go_slice::Slice<i64>>::literal(vec![(90i64)]);
-                    ((g_backing).clone()).set(
-                        usize::try_from((0i64)).expect("slice bound out of range"),
-                        (11i64),
-                    );
-                    ((g_backing).clone()).set(
-                        usize::try_from((1i64)).expect("slice bound out of range"),
-                        (21i64),
-                    );
+                    {
+                        let _g_slice_target = (g_backing).clone();
+                        let _g_slice_ix = (0i64);
+                        let _g_slice_rhs = (11i64);
+                        _g_slice_target.set(
+                            usize::try_from(_g_slice_ix).expect("slice index out of range"),
+                            _g_slice_rhs,
+                        );
+                    }
+                    {
+                        let _g_slice_target = (g_backing).clone();
+                        let _g_slice_ix = (1i64);
+                        let _g_slice_rhs = (21i64);
+                        _g_slice_target.set(
+                            usize::try_from(_g_slice_ix).expect("slice index out of range"),
+                            _g_slice_rhs,
+                        );
+                    }
                 }
             }
             {
                 if (g_i == (1i64)) {
-                    ((g_backing).clone()).set(
-                        usize::try_from((2i64)).expect("slice bound out of range"),
-                        (31i64),
-                    );
+                    {
+                        let _g_slice_target = (g_backing).clone();
+                        let _g_slice_ix = (2i64);
+                        let _g_slice_rhs = (31i64);
+                        _g_slice_target.set(
+                            usize::try_from(_g_slice_ix).expect("slice index out of range"),
+                            _g_slice_rhs,
+                        );
+                    }
                 }
             }
             crate::go_string::line(&[

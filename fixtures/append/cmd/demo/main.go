@@ -38,7 +38,10 @@ func main() {
 	wide[3] = 9
 	result := append(tap("dest", aliased), wide[1:3]...)
 	fmt.Println("right-overlap", result[2], result[3])
-	via := append(tap("fixed", aliased), num("first", 77), num("second", wide[2]))
+	fixedDst := tap("fixed", aliased)
+	first := num("first", 77)
+	second := num("second", wide[2])
+	via := append(fixedDst, first, second)
 	fmt.Println("ordered", via[2], via[3])
 	for _, n := range []int{32, 33, 36, 512, 513, 576, 2047, 2048, 2049, 32768, 32769} {
 		fmt.Println("spread-cap", n, growth.BytesSpread(n), growth.StringSpread(n))

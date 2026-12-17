@@ -37,10 +37,15 @@ fn g_TestSharedHeader() {
             Some(usize::try_from((2i64)).expect("slice bound out of range")),
             Some(usize::try_from((2i64)).expect("slice bound out of range")),
         );
-        ((g_c).clone()).set(
-            usize::try_from((0i64)).expect("slice bound out of range"),
-            (43i64),
-        );
+        {
+            let _g_slice_target = (g_c).clone();
+            let _g_slice_ix = (0i64);
+            let _g_slice_rhs = (43i64);
+            _g_slice_target.set(
+                usize::try_from(_g_slice_ix).expect("slice index out of range"),
+                _g_slice_rhs,
+            );
+        }
         {
             if (((((g_c).clone()).len() != (1i64)) || (((g_c).clone()).cap() != (1i64)))
                 || (((g_s).clone())

@@ -6,7 +6,7 @@
       "rust": "src/ported/cmd/demo/main.rs",
       "package": "example.net/windows/cmd/demo",
       "role": "production",
-      "sha256": "793524b8b5484ed1948bf7be779c58a6f1996fc2201c78c7cdef3bd8b5399a77"
+      "sha256": "5c55f8c209410d56d6914d71e71f82c56a7405be52e05ea54dcef0eecbd14e51"
     },
     {
       "go": "window/view.go",

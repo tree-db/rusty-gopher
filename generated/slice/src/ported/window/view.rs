@@ -4,10 +4,15 @@ pub fn g_Put(
     g_i: i64,
     g_value: i64,
 ) -> crate::go_slice::Slice<i64> {
-    ((g_s).clone()).set(
-        usize::try_from(g_i).expect("slice bound out of range"),
-        g_value,
-    );
+    {
+        let _g_slice_target = (g_s).clone();
+        let _g_slice_ix = g_i;
+        let _g_slice_rhs = g_value;
+        _g_slice_target.set(
+            usize::try_from(_g_slice_ix).expect("slice index out of range"),
+            _g_slice_rhs,
+        );
+    }
     return ((g_s).clone()).view(
         None,
         Some(usize::try_from((1i64)).expect("slice bound out of range")),
