@@ -22,6 +22,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "an addressable copy of an array-bearing value receiver"
 	case c.scopedChecksum != 0:
 		feature = "scoped checksum adapters"
+	case c.usesScalarIfaces:
+		feature = "closed scalar interfaces"
+	case c.usesFloatFieldUpdate:
+		feature = "binary64 pointer field updates"
 	case c.byteEdits&byteTrimSuffix != 0:
 		feature = "bytes.TrimSuffix"
 	case c.byteEdits != 0:

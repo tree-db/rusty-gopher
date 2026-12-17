@@ -141,6 +141,11 @@ type Compiler struct {
 	usesBytesReaderSeek                     bool
 	bufferWritePos                          token.Pos
 
+	scalarIfaces         map[*types.Named]*scalarInterfacePlan
+	usesScalarIfaces     bool
+	usesFloatFieldUpdate bool
+	floatFieldOrder      bool
+
 	addressedArrayMethods map[*types.Func]bool
 	testByteCapFacts      map[*ast.CallExpr]testByteCapMode
 	parsedByteCapInputs   map[string][]byte
@@ -788,6 +793,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if a := fixedArrayPointer(t); a != nil {
 		return e.arrayPointerType(a, n)
 	}
+	if p := e.scalarIface(t); p != nil {
+		return p.rustType()
+	}
 	if el := e.ptrElem(t); el != nil {
 		e.c.usesPtr = true
 		return "crate::go_ptr::Ptr<" + e.valueType(el, n) + ">"
@@ -845,6 +853,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	if a.Assign.IsValid() || a.TypeParams != nil {
 		e.reject(a, "type alias or generic type")
 	}
+	if p := e.scalarIface(e.p.Info.Defs[a.Name].Type()); p != nil {
+		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + p.rustType() + ";\n"
+	}
 	if t := e.p.Info.Defs[a.Name].Type(); e.nominalScalar(t) != nil {
 		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.basic(t, a) + ";\n"
 	}
@@ -894,6 +905,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 			e.reject(f.Type, "pointer fields are not lowered")
 		}
 		ft := e.p.Info.TypeOf(f.Type)
+		if e.scalarIface(ft) != nil {
+			e.reject(f.Type, "retaining a scalar interface in a record field is not lowered")
+		}
 		if hasArrayFields(ft) {
 			e.reject(f.Type, "embedding records with array fields is not lowered")
 		}
@@ -995,6 +1009,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return fmt.Sprintf("crate::go_error::%s(%d, %s)", plan.constructor(), plan.id, e.eval(x, nil))
 		}
 		e.reject(x, "conversion from unsupported concrete value to Go error")
+	}
+	if code, ok := e.scalarInterfaceCoercion(x, want); ok {
+		return code
 	}
 	if code, ok := e.readerConversion(x, want); ok {
 		return code
@@ -1281,6 +1298,22 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if e.readerKind(lt) != noReader || e.readerKind(rt) != noReader {
 			return e.readerCompare(n)
+		}
+		if e.scalarIface(lt) != nil || e.scalarIface(rt) != nil {
+			if n.Op != token.EQL && n.Op != token.NEQ {
+				e.reject(n, "scalar interface comparison is only with nil")
+			}
+			x := n.X
+			if e.nilLiteral(x) {
+				x = n.Y
+			} else if !e.nilLiteral(n.Y) {
+				e.reject(n, "scalar interface comparison is only with nil")
+			}
+			out := "(" + e.eval(x, nil) + ").is_nil()"
+			if n.Op == token.NEQ {
+				out = "!" + out
+			}
+			return out
 		}
 		if e.ptrElem(lt) != nil || e.ptrElem(rt) != nil || fixedArrayPointer(lt) != nil || fixedArrayPointer(rt) != nil {
 			if n.Op != token.EQL && n.Op != token.NEQ {
@@ -2070,6 +2103,9 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 			if to := e.readerKind(target); to != noReader && e.readerKind(t.At(i).Type()) != to {
 				e.reject(n, "tuple reader conversion requires separate assignments")
 			}
+			if e.scalarIface(target) != nil && !types.Identical(types.Unalias(t.At(i).Type()), types.Unalias(target)) {
+				e.reject(n, "tuple conversion to a scalar interface requires separate assignments")
+			}
 			if goError(target) && !goError(t.At(i).Type()) {
 				e.reject(n, "tuple conversion to Go error is not lowered")
 			}
@@ -2660,6 +2696,9 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	if len(m.Index()) != 1 {
 		e.reject(n, "promoted method not lowered")
 	}
+	if p := e.scalarIface(m.Recv()); p != nil {
+		return e.scalarInterfaceCall(n, sel, m, p)
+	}
 	var rt, host string
 	if el := e.ptrElem(sig.Recv().Type()); el != nil {
 		rt = e.receiverType(el, n)
@@ -2904,6 +2943,8 @@ func allowedImport(v string) bool {
 func (c *Compiler) emit() {
 	c.collectReturnedRuneBytes()
 	c.collectAddressedArrayReceivers()
+	c.collectScalarInterfaces()
+	c.collectFloatFieldOrder()
 	c.collectByteBufferViews()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
@@ -3124,6 +3165,7 @@ func (c *Compiler) emit() {
 		c.files["src/groups/"+pn+"/mod.rs"] = []byte(group.String())
 	}
 	c.emitFormatInt10()
+	c.emitScalarInterfaces(&top)
 	if len(specLedger) > 0 {
 		data, err := json.MarshalIndent(specLedger, "", "  ")
 		if err != nil {

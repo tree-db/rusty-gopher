@@ -1,0 +1,36 @@
+use go2rust_output::MODULE_SLOT as a;
+use go2rust_output::go_slice::Slice;
+use std::panic::{catch_unwind,AssertUnwindSafe};
+
+fn f(x:f64)->String{
+    if x.is_nan(){"NaN".into()} else {format!("{:016x}",x.to_bits())}
+}
+fn main() {
+    std::panic::set_hook(Box::new(|_|{}));
+    for i in 0..129 {
+        let (n,change)=(i*31-23,99-i);
+        let(a0,a1,a2)=a::g_SharedMark(n,change);
+        println!("alias {a0} {a1} {a2}");
+        for k in 1..=4 {
+            let m=a::g_New(k,n);
+            let copy=a::g_Echo(m.clone());
+            let v=a::g_Step(copy.clone(),change);
+            println!("step {k} {} {v} {}",a::g_Nil(copy),a::g_Read(m));
+        }
+    }
+    for k in 0..5 {
+        let m=a::g_New(k,75);
+        let trace=Slice::literal(vec![0i64]);
+        let r=catch_unwind(AssertUnwindSafe(||a::g_Invoke(m.clone(),trace.clone())));
+        let did=r.is_err();
+        println!("invoke {k} {} {} {did} {}",a::g_Nil(m),r.unwrap_or_default(),trace.get(0));
+    }
+    let trace=Slice::literal(vec![0i64]);
+    let did=catch_unwind(AssertUnwindSafe(||a::g_Sequenced(a::g_New(3,15),trace.clone(),0))).is_err();
+    println!("sequenced {did} {}",trace.get(0));
+    for d in [0.0,-0.0,-1.0,1.0,2.0,f64::INFINITY,f64::NAN] {
+        let trace=Slice::literal(vec![0i64]);
+        let(x,y,z,u)=a::g_FloatFields(2.0,8.0,d,trace.clone());
+        println!("float {} {} {} {} {}",f(x),f(y),f(z),f(u),trace.get(0));
+    }
+}

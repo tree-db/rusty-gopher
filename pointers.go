@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strings"
 )
 
 func (e Emitter) ptrElem(t types.Type) *types.Named {
@@ -158,6 +159,20 @@ func (e Emitter) pointerAssign(n *ast.AssignStmt, p, path string) string {
 	t := e.p.Info.TypeOf(n.Lhs[0])
 	dst := "_g_ptr_place" + path
 	r := "_g_ptr_rhs"
+	if goFloat64(t) && n.Tok != token.ASSIGN {
+		e.c.usesFloatFieldUpdate = true
+		e.markFloat()
+		switch n.Tok {
+		case token.ADD_ASSIGN, token.SUB_ASSIGN, token.MUL_ASSIGN, token.QUO_ASSIGN:
+			r = dst + " " + strings.TrimSuffix(n.Tok.String(), "=") + " _g_ptr_rhs"
+		default:
+			e.reject(n, "unsupported binary64 pointer compound")
+		}
+		if path == "" {
+			e.reject(n, "binary64 pointer compound requires a record field")
+		}
+		return "{ let _g_ptr_target = " + p + "; let _g_ptr_rhs = " + e.eval(n.Rhs[0], t) + "; _g_ptr_target.with_mut(|_g_ptr_place| { " + dst + " = " + r + "; }); }\n"
+	}
 	switch n.Tok {
 	case token.ASSIGN:
 	case token.ADD_ASSIGN:
@@ -187,6 +202,40 @@ func (e Emitter) pointerAssign(n *ast.AssignStmt, p, path string) string {
 		dst = "*" + dst
 	}
 	return "{ let _g_ptr_target = " + p + "; let _g_ptr_rhs = " + e.eval(n.Rhs[0], t) + "; _g_ptr_target.with_mut(|_g_ptr_place| { " + dst + " = " + r + "; }); }\n"
+}
+
+// A newly admitted field update can be reached through an ordinary
+// scalar helper. Mark its selected graph before emitting functions, so
+// operand checks do not depend on helper or package emission order.
+func (c *Compiler) collectFloatFieldOrder() {
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, f := range p.Files {
+			ast.Inspect(f, func(node ast.Node) bool {
+				if c.floatFieldOrder {
+					return false
+				}
+				a, ok := node.(*ast.AssignStmt)
+				if !ok || len(a.Lhs) != 1 {
+					return true
+				}
+				switch a.Tok {
+				case token.ADD_ASSIGN, token.SUB_ASSIGN, token.MUL_ASSIGN, token.QUO_ASSIGN:
+					s, ok := ast.Unparen(a.Lhs[0]).(*ast.SelectorExpr)
+					if !ok || !goFloat64(p.Info.TypeOf(s)) {
+						break
+					}
+					if f := p.Info.Selections[s]; f != nil && f.Kind() == types.FieldVal {
+						c.floatFieldOrder = true
+					}
+				}
+				return !c.floatFieldOrder
+			})
+			if c.floatFieldOrder {
+				return
+			}
+		}
+	}
 }
 
 const goPtrRuntime = `

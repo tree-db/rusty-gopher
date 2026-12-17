@@ -1,0 +1,2 @@
+github.com/VividCortex/ewma v1.2.0 commit 487e8c9fe1e218b64696ee0219903a3a40d0dc2b (tree 9f50c838f2e9ed5c0f15a9e4e6ead8ceafdc8463).
+Both original Go files, go.mod, README, and license verified byte for byte against Git objects.

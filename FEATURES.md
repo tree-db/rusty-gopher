@@ -666,3 +666,28 @@ helpers. The specific escaped fixture initializer with a proved heap capacity
 and conversions whose consumers can only read logical bytes remain supported.
 [Native replay](verify-external-byte-capacity.sh) checks both refusal paths and
 a length-only control. Same-package benchmark replay is unchanged.
+
+### Closed scalar method interfaces and float field updates
+
+- An original named interface with direct methods of built-in integer,
+  bool, and binary64 shapes (nonvariadic, up to one result) gets a Rust
+  tagged sum of the exact direct pointer implementations boxed in the
+  selected graph. Boxes share existing mutable record pointers; copies
+  preserve identity, and an interface containing a typed nil pointer is
+  distinct from a nil interface. No new heap allocation is required to
+  box an already allocated pointer.
+- Admitted receivers are production-defined flat scalar records, and the
+  shared dispatch can target only production-defined pointer methods.
+  [Method ownership replay](verify-scalar-interface-test-methods.sh)
+  distinguishes test-only methods from production methods boxed by tests.
+  Direct calls, local/argument/result copies, and comparison with nil work. This
+  is not general Go interface support: embedding, arbitrary function
+  values, assertions, comparison with a non-nil interface or cross-
+  interface boxing, and retained interfaces in aggregate fields fail
+  closed. Pointer field updates also admit binary64 `+=`, `-=`, `*=`,
+  and `/=` with the existing evaluation and target profile.
+- The new modes preserve native receiver/argument evaluation before
+  a nil-interface check. [Replay](verify-scalar-interfaces.sh) checks
+  typed nil and alias behavior, exact floating bits, and rejects pinned
+  Go side-effect-before-trap sequences, including through ordinary
+  helpers. Cases that need a guessed ordering still fail closed.
