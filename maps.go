@@ -12,6 +12,9 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 	if !ok {
 		return nil
 	}
+	if goFloat64(m.Key()) {
+		e.reject(n, "binary64 map keys are not lowered")
+	}
 	e.basic(m.Key(), n)
 	e.basic(m.Elem(), n)
 	e.c.usesMap = true

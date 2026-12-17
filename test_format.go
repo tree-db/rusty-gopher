@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-func (e Emitter) formatBytes(n *ast.CallExpr) string {
+func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	if n.Ellipsis.IsValid() {
 		e.reject(n, "formatted spread not lowered")
 	}
@@ -55,6 +55,17 @@ func (e Emitter) formatBytes(n *ast.CallExpr) string {
 			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(e.bytes()), None=>_g_error_line.extend_from_slice(b\"<nil>\") }; ", y)
 			continue
 		}
+		// Keep production formatting byte-exact. Test failures may report
+		// numeric values in Rust's display format, without claiming Go's
+		// exact float diagnostic spelling or implicit method dispatch.
+		if diagnostics && f[i] == 'v' {
+			bt, _ := typ.Underlying().(*types.Basic)
+			if bt != nil && bt.Info()&(types.IsInteger|types.IsBoolean|types.IsFloat) != 0 && types.NewMethodSet(typ).Len() == 0 {
+				e.basic(typ, x)
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).to_string().as_bytes()); ", y)
+				continue
+			}
+		}
 		ty, ok := typ.(*types.Basic)
 		if !ok {
 			e.reject(x, "format supports exact builtin scalars")
@@ -85,7 +96,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr) string {
 	return "{ " + pre.String() + b.String() + " _g_error_line }"
 }
 func (e Emitter) testFormatted(n *ast.CallExpr, fatal bool) string {
-	s := "{ let mut _g_error_line = " + e.formatBytes(n) + "; " + e.markTestFailure() + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } "
+	s := "{ let mut _g_error_line = " + e.formatBytes(n, true) + "; " + e.markTestFailure() + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } "
 	if fatal {
 		s += "std::panic::resume_unwind(Box::new(\"Go test Fatalf\")); "
 	}

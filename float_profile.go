@@ -1,0 +1,57 @@
+package main
+
+import (
+	"encoding/json"
+	"go/types"
+	"os"
+	"os/exec"
+)
+
+func goFloat64(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	b, _ := t.Underlying().(*types.Basic)
+	return b != nil && (b.Kind() == types.Float64 || b.Kind() == types.UntypedFloat)
+}
+func hasFloatField(t types.Type) bool {
+	if goFloat64(t) {
+		return true
+	}
+	switch v := t.Underlying().(type) {
+	case *types.Array:
+		return hasFloatField(v.Elem())
+	case *types.Struct:
+		for i := 0; i < v.NumFields(); i++ {
+			if hasFloatField(v.Field(i).Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *Compiler) recordFloatProfile() {
+	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS")
+	cmd.Dir = c.root
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	raw, err := cmd.Output()
+	var env map[string]string
+	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" || env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOAMD64"] != "v1" || env["GOEXPERIMENT"] != "" || env["GOFLAGS"] != "" {
+		fail("float-profile", "requires stock Go 1.26.3 Linux/amd64 v1, empty GOEXPERIMENT and GOFLAGS")
+	}
+	adapters := []string{}
+	if c.usesFloor {
+		adapters = append(adapters, "math.Floor")
+	}
+	receipt, err := json.MarshalIndent(struct {
+		Version    string   `json:"go_profile"`
+		Target     string   `json:"rust_target"`
+		Exclusions string   `json:"exclusions"`
+		Adapters   []string `json:"adapters"`
+	}{"go1.26.3-linux-amd64-v1", "x86_64 Linux", "NaN payloads, dynamic integer casts, production float formatting", adapters}, "", "  ")
+	if err != nil {
+		fail("float-profile", err.Error())
+	}
+	c.files["go2rust-float-profile.json"] = append(receipt, '\n')
+}

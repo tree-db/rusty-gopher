@@ -15,6 +15,7 @@ import (
 	"go/token"
 	"go/types"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,7 @@ import (
 type GoPackage struct {
 	ImportPath, Name, Dir, Export, ForTest string
 	Match                                  []string
+	ImportMap                              map[string]string
 	Module                                 *struct {
 		Main bool
 		Dir  string
@@ -51,6 +53,10 @@ type Compiler struct {
 	usesSlice            bool
 	usesStd              bool
 	usesStable           bool
+	usesFloat, usesFloor bool
+	testOnly             map[string]bool
+	anonRecords          map[string]string
+	anonProduction       map[string]bool
 	usesJSON             bool
 	usesSearch, usesJoin bool
 	usesMap              bool
@@ -128,7 +134,7 @@ func run() (exit int) {
 	default:
 		fail("tests-mode", "expected include, omit, or unit")
 	}
-	c := load(*src, *appendProfile, *selector, *tests != "omit")
+	c := load(*src, *appendProfile, *selector, *tests)
 	if *tests == "unit" {
 		c.selectUnitFiles(*selector, testFiles)
 	}
@@ -153,7 +159,8 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector string, includeTests bool) *Compiler {
+func load(src, appendProfile, selector, tests string) *Compiler {
+	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
 		fail("source", e.Error())
@@ -210,6 +217,9 @@ func load(src, appendProfile, selector string, includeTests bool) *Compiler {
 	}
 	exports := map[string]string{}
 	matches := 0
+	variants := map[string][]GoPackage{}
+	ordinary := map[string]bool{}
+	var primary *Package
 	dec := json.NewDecoder(bytes.NewReader(data))
 	for {
 		var p GoPackage
@@ -221,7 +231,11 @@ func load(src, appendProfile, selector string, includeTests bool) *Compiler {
 			fail("go-list", e.Error())
 		}
 		if selector != "" {
-			if p.ForTest != "" || (strings.HasSuffix(p.ImportPath, ".test") && len(p.Match) == 0 && !p.DepOnly) {
+			if p.ForTest != "" {
+				variants[p.ForTest] = append(variants[p.ForTest], p)
+				continue
+			}
+			if strings.HasSuffix(p.ImportPath, ".test") && len(p.Match) == 0 && !p.DepOnly {
 				continue
 			}
 			if p.Module != nil && p.Module.Main && p.Module.Dir == root && p.Dir == selectedDir && !p.DepOnly {
@@ -235,6 +249,7 @@ func load(src, appendProfile, selector string, includeTests bool) *Compiler {
 				fail("package-selector", "not in source module: "+p.ImportPath)
 			}
 		}
+		ordinary[p.ImportPath] = true
 		if p.Export != "" {
 			exports[p.ImportPath] = p.Export
 		}
@@ -246,8 +261,11 @@ func load(src, appendProfile, selector string, includeTests bool) *Compiler {
 				p.IgnoredGoFiles = append(p.IgnoredGoFiles, p.XTestGoFiles...)
 				p.TestGoFiles, p.XTestGoFiles = nil, nil
 			}
-			if len(p.CgoFiles)+len(p.SFiles)+len(p.XTestGoFiles) > 0 {
-				fail("package-surface", p.ImportPath+": cgo, assembly and external tests are outside this slice")
+			if len(p.CgoFiles)+len(p.SFiles) > 0 {
+				fail("package-surface", p.ImportPath+": cgo and assembly are outside this slice")
+			}
+			if len(p.XTestGoFiles) > 0 && (selector == "" || tests != "include" || p.Dir != selectedDir || len(p.TestGoFiles) > 0 || p.Name == "main") {
+				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library with only external tests in --tests include mode")
 			}
 			q := &Package{GoPackage: p}
 			for _, name := range append(append([]string{}, p.GoFiles...), p.TestGoFiles...) {
@@ -258,6 +276,9 @@ func load(src, appendProfile, selector string, includeTests bool) *Compiler {
 				q.Files = append(q.Files, a)
 			}
 			c.pkgs[p.ImportPath] = q
+			if selector != "" && p.Dir == selectedDir && !p.DepOnly {
+				primary = q
+			}
 		}
 	}
 	if selector != "" && matches != 1 {
@@ -266,6 +287,7 @@ func load(src, appendProfile, selector string, includeTests bool) *Compiler {
 	if len(c.pkgs) == 0 {
 		fail("module", "no Go packages selected")
 	}
+	external := c.addExternalTests(primary, variants, ordinary)
 	c.ext = importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
 		if f := exports[path]; f != "" {
 			return os.Open(f)
@@ -276,6 +298,10 @@ func load(src, appendProfile, selector string, includeTests bool) *Compiler {
 		if _, e := c.Import(k); e != nil {
 			fail("go-types", e.Error())
 		}
+	}
+	if external != nil {
+		c.checkExternalTests(external)
+		c.markTestOnly(primary)
 	}
 	return c
 }
@@ -411,6 +437,9 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 		return "u16"
 	case types.Uint8:
 		return "u8"
+	case types.Float64, types.UntypedFloat:
+		e.c.usesFloat = true
+		return "f64"
 	case types.Bool, types.UntypedBool:
 		return "bool"
 	case types.String, types.UntypedString:
@@ -535,6 +564,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if a := e.arrayType(t, n); a != nil {
 		return fmt.Sprintf("[%s; %d]", e.basic(a.Elem(), n), a.Len())
 	}
+	if r, ok := t.(*types.Struct); ok {
+		return e.anonRecord(r, n)
+	}
 	if v := e.nominalSlice(t); v != nil {
 		e.sliceType(t, n)
 		return e.object(v.Obj(), v.Obj().Name())
@@ -585,7 +617,10 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	var b strings.Builder
 	de := "Clone, Debug, Default"
 	if types.Comparable(e.p.Info.Defs[a.Name].Type()) && !containsErrorField(e.p.Info.Defs[a.Name].Type()) {
-		de += ", PartialEq, Eq"
+		de += ", PartialEq"
+		if !hasFloatField(e.p.Info.Defs[a.Name].Type()) {
+			de += ", Eq"
+		}
 	}
 	fmt.Fprintf(&b, "#[derive(%s)]\npub struct %s {\n", de, name(a.Name.Name))
 	for _, f := range node.Fields.List {
@@ -615,6 +650,19 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 		t = want
 	}
 	s := e.basic(t, n)
+	if s == "f64" {
+		if tv.Value.Kind() != constant.Int && tv.Value.Kind() != constant.Float {
+			e.reject(n, "expected numeric binary64 constant")
+		}
+		f, _ := constant.Float64Val(tv.Value)
+		if math.IsInf(f, 0) || math.IsNaN(f) {
+			e.reject(n, "nonfinite binary64 constant")
+		}
+		if f == 0 {
+			f = 0
+		} // Go has no negative constant zero.
+		return fmt.Sprintf("f64::from_bits(0x%016x_u64)", math.Float64bits(f))
+	}
 	switch tv.Value.Kind() {
 	case constant.Bool:
 		return tv.Value.String()
@@ -637,6 +685,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.reject(x, "testing.T is only usable as a verified test handle")
 	}
 	info := e.p.Info
+	if mixedRecordTypes(info.TypeOf(x), want) {
+		e.reject(x, "mixed named and anonymous record types are not lowered")
+	}
 	if goError(want) && !goError(info.TypeOf(x)) && !e.nilLiteral(x) {
 		e.reject(x, "conversion from concrete value to Go error is not lowered")
 	}
@@ -800,6 +851,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			e.basic(t, n)
 			return a
 		case token.SUB:
+			if goFloat64(t) {
+				e.c.usesFloat = true
+				return "(-(" + a + "))"
+			}
 			if e.basic(t, n)[0] == 'i' {
 				return "(" + a + ").wrapping_neg()"
 			}
@@ -815,6 +870,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return e.shift(n.Op, e.eval(n.X, typ), n.Y, typ, n)
 		}
 		lt, rt := info.TypeOf(n.X), info.TypeOf(n.Y)
+		if mixedRecordTypes(lt, rt) {
+			e.reject(n, "mixed named and anonymous record comparison is not lowered")
+		}
 		if goError(lt) || goError(rt) {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported Go error comparison")
@@ -912,6 +970,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		a, b := e.eval(n.X, lt), e.eval(n.Y, rt)
 		typ := e.basic(info.TypeOf(n), n)
+		if typ == "f64" {
+			switch n.Op {
+			case token.ADD, token.SUB, token.MUL, token.QUO:
+				return "((" + a + ") " + n.Op.String() + " (" + b + "))"
+			}
+			e.reject(n, "unsupported binary64 arithmetic")
+		}
 		if goStr(info.TypeOf(n)) && n.Op == token.ADD {
 			return "(" + a + " + &(" + b + "))"
 		}
@@ -1016,7 +1081,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			to := e.basic(info.TypeOf(n), n)
 			from := e.basic(info.TypeOf(n.Args[0]), n)
-			if to == from && (to == "bool" || goStr(dst) && goStr(src)) {
+			if to == from && (to == "bool" || to == "f64" || goStr(dst) && goStr(src)) {
 				return e.eval(n.Args[0], nil)
 			}
 			if (to[0] == 'i' || to[0] == 'u') && (from[0] == 'i' || from[0] == 'u') {
@@ -1068,8 +1133,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
+					case "math.Floor":
+						if len(n.Args) != 1 {
+							e.reject(n, "invalid math.Floor call")
+						}
+						e.c.usesFloat, e.c.usesFloor = true, true
+						return "{ let _g_floor = " + e.eval(n.Args[0], types.Typ[types.Float64]) + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"
 					case "fmt.Sprintf":
-						return "crate::go_string::Str::new(&" + e.formatBytes(n) + ")"
+						return "crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")"
 					case "sort.Stable":
 						return e.sortStable(n)
 					case "sort.Search":
@@ -1144,12 +1215,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			if id, ok := sel.X.(*ast.Ident); ok {
 				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Errorf" && e.c.pkgs["fmt"] == nil {
-					return "Some(std::rc::Rc::new(crate::go_string::Str::new(&" + e.formatBytes(n) + ")))"
+					return "Some(std::rc::Rc::new(crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")))"
 				}
 				if obj, ok := info.Uses[id].(*types.PkgName); ok && obj.Imported().Path() == "fmt" && sel.Sel.Name == "Println" {
 					var args []string
 					for _, arg := range n.Args {
 						t := info.TypeOf(arg)
+						if goFloat64(t) {
+							e.reject(arg, "Go binary64 formatting not lowered")
+						}
 						if e.nominalScalar(t) != nil {
 							e.reject(arg, "formatting named scalars requires Go fmt method dispatch")
 						}
@@ -1197,6 +1271,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					}
 					var args []string
 					for _, arg := range n.Args {
+						if goFloat64(info.TypeOf(arg)) {
+							e.reject(arg, "Go binary64 formatting not lowered")
+						}
 						if e.nominalScalar(info.TypeOf(arg)) != nil {
 							e.reject(arg, "formatting named scalars requires Go fmt method dispatch")
 						}
@@ -1345,6 +1422,9 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 			e.reject(n, "tuple expression arity")
 		}
 		for i, target := range want {
+			if mixedRecordTypes(t.At(i).Type(), target) {
+				e.reject(n, "mixed named and anonymous record tuple is not lowered")
+			}
 			if goError(target) && !goError(t.At(i).Type()) {
 				e.reject(n, "tuple conversion to Go error is not lowered")
 			}
@@ -1565,6 +1645,17 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return "let mut " + a + ": " + e.valueType(t, n) + " = " + b + ";\n"
 		case token.ASSIGN:
 			return a + " = " + b + ";\n"
+		}
+		if goFloat64(t) {
+			id, ok := ast.Unparen(n.Lhs[0]).(*ast.Ident)
+			if !ok || e.globalVar(id) != nil {
+				e.reject(n, "binary64 compound assignment requires plain local binding")
+			}
+			switch n.Tok {
+			case token.ADD_ASSIGN, token.SUB_ASSIGN, token.MUL_ASSIGN, token.QUO_ASSIGN:
+				return a + " = " + a + " " + strings.TrimSuffix(n.Tok.String(), "=") + " (" + b + ");\n"
+			}
+			e.reject(n, "unsupported binary64 compound assignment")
 		}
 		if n.Tok == token.ADD_ASSIGN && goStr(t) {
 			return a + " = crate::go_string::Str::new(&[" + a + ".bytes(), (" + b + ").bytes()].concat());\n"
@@ -1951,10 +2042,18 @@ func (c *Compiler) emit() {
 			}
 			mainName = pn
 		}
-		fmt.Fprintf(&top, "#[path=%s] pub mod %s;\n", quote("groups/"+pn+"/mod.rs"), pn)
+		attr := ""
+		if c.testOnly[k] {
+			attr = "#[cfg(test)] "
+		}
+		fmt.Fprintf(&top, "%s#[path=%s] pub mod %s;\n", attr, quote("groups/"+pn+"/mod.rs"), pn)
 		var group strings.Builder
 		for _, f := range p.Files {
-			abs := c.fs.Position(f.Pos()).Filename
+			physical := c.fs.File(f.Pos())
+			if physical == nil {
+				c.bad(f.Pos(), "path", "missing physical Go source file")
+			}
+			abs := physical.Name()
 			rel, err := filepath.Rel(c.root, abs)
 			if err != nil || !in(c.root, abs) {
 				c.bad(f.Pos(), "path", "source outside module")
@@ -2043,6 +2142,9 @@ func (c *Compiler) emit() {
 			if len(names) > 0 {
 				fmt.Fprintf(&group, "%spub use %s::{%s};\n", attr, leaf, strings.Join(names, ","))
 			}
+			if _, exists := c.files[dst]; exists {
+				c.bad(f.Pos(), "output-collision", "multiple Go files map to "+dst)
+			}
 			c.files[dst] = []byte(body.String())
 			raw, err := os.ReadFile(abs)
 			if err != nil {
@@ -2114,12 +2216,23 @@ func (c *Compiler) emit() {
 		}
 		c.files["src/go_slice.rs"] = []byte(ts)
 	}
+	if c.usesFloat {
+		c.recordFloatProfile()
+		top.WriteString("#[cfg(not(all(target_arch=\"x86_64\",target_os=\"linux\")))] compile_error!(\"Go binary64 profile requires x86_64 Linux\");\n")
+	}
+	if len(c.anonRecords) > 0 {
+		top.WriteString("pub mod go_records;\n")
+		c.files["src/go_records.rs"] = []byte(c.emitAnonRecords())
+	}
 	c.files[file] = []byte(top.String())
 	c.files["Cargo.toml"] = []byte("[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n")
 	c.files["Cargo.lock"] = []byte("# Generated by go2rust.\nversion = 4\n\n[[package]]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\n")
 	sort.Slice(c.manifest, func(i, j int) bool { return c.manifest[i].Go < c.manifest[j].Go })
-	var ignored []string
+	var ignored, testOnly []string
 	for _, k := range c.keys() {
+		if c.testOnly[k] {
+			testOnly = append(testOnly, k)
+		}
 		p := c.pkgs[k]
 		for _, x := range p.IgnoredGoFiles {
 			r, _ := filepath.Rel(c.root, filepath.Join(p.Dir, x))
@@ -2131,7 +2244,8 @@ func (c *Compiler) emit() {
 		Schema      string   `json:"schema"`
 		Files       []Entry  `json:"files"`
 		NotSelected []string `json:"not_selected"`
-	}{"go2rust-manifest/v1", c.manifest, ignored}, "", "  ")
+		TestOnly    []string `json:"test_only_packages,omitempty"`
+	}{"go2rust-manifest/v1", c.manifest, ignored, testOnly}, "", "  ")
 	if err != nil {
 		fail("manifest", err.Error())
 	}

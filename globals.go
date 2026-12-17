@@ -45,6 +45,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
 	id := s.Names[0]
 	t := e.p.Info.Defs[id].Type()
 	if m, ok := t.(*types.Map); ok {
+		if goFloat64(m.Key()) {
+			e.reject(s, "binary64 map keys are not lowered")
+		}
 		if len(s.Values) != 1 {
 			e.reject(s, "global maps require constant flat literals")
 		}
