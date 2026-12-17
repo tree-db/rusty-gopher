@@ -105,6 +105,9 @@ type Compiler struct {
 	usesBinaryReadUvarint, usesBinaryVarint bool
 	usesBitsLen64                           bool
 	bufferWritePos                          token.Pos
+
+	exactFloatMath   map[string]bool
+	floatFixedFormat bool
 }
 type Entry struct {
 	Go      string `json:"go"`
@@ -1420,10 +1423,20 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
+					case "math.Abs", "math.Inf", "math.Min", "math.Max":
+						fn, ok := info.Uses[sel.Sel].(*types.Func)
+						if !ok || fn.Pkg() != pkg.Imported() {
+							e.reject(n, "wrong typed origin for math adapter")
+						}
+						if e.c.exactFloatMath == nil {
+							e.c.exactFloatMath = map[string]bool{}
+						}
+						return e.exactFloatMath(n, fn)
 					case "math.Floor":
 						if len(n.Args) != 1 {
 							e.reject(n, "invalid math.Floor call")
 						}
+						e.checkSiblingTrapOrder(n.Args, "math.Floor arguments mix calls with potentially trapping operands")
 						e.markFloat()
 						e.c.usesFloor = true
 						return "{ let _g_floor = " + e.eval(n.Args[0], types.Typ[types.Float64]) + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"

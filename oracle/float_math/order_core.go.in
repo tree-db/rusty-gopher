@@ -1,0 +1,44 @@
+package core
+
+import "math"
+
+func effect(t []int, step int) float64 {
+	t[0] = t[0]*10 + step
+	return 4.5
+}
+func effectInt(t []int) int {
+	t[0] = t[0]*10 + 6
+	return 3
+}
+func MinTrap(d int, t []int) float64 {
+	a := [2]float64{10.25, 20.75}
+	return math.Min(a[1/d], effect(t, 1))
+}
+func MaxTrap(d int, t []int) float64 {
+	a := [2]float64{10.25, 20.75}
+	return math.Max(a[1/d], effect(t, 2))
+}
+func AbsTrap(d int, t []int) float64 {
+	a := [2]float64{10.25, 20.75}
+	return math.Abs(a[1/d] + effect(t, 3))
+}
+func InfTrap(d int, t []int) float64 {
+	return math.Inf(1/d + effectInt(t))
+}
+func FloorTrap(d int, t []int) float64 {
+	a := [2]float64{10.25, 20.75}
+	return math.Floor(a[1/d] + effect(t, 5))
+}
+func Pair(d int, t []int) float64 {
+	return math.Max(math.Min(effect(t, 7), effect(t, 8)), effect(t, 9))
+}
+func pass(v float64) float64 { return v }
+func Required(d int, t []int) float64 {
+	a := [2]float64{10.25, 20.75}
+	return math.Min(pass(a[1/d]), effect(t, 7))
+}
+func Staged(d int, t []int) float64 {
+	a := [2]float64{10.25, 20.75}
+	x := a[1/d]
+	return math.Max(x, effect(t, 8))
+}

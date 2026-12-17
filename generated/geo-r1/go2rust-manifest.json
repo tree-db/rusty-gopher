@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "r1/doc.go",
+      "rust": "src/ported/r1/doc.rs",
+      "package": "github.com/golang/geo/r1",
+      "role": "production",
+      "sha256": "34fc272532782b9bc55f7891ea2e71c83437f1f5a322aa51cffa70cfe98a2a5d"
+    },
+    {
+      "go": "r1/interval.go",
+      "rust": "src/ported/r1/interval.rs",
+      "package": "github.com/golang/geo/r1",
+      "role": "production",
+      "sha256": "23eb8c88afd91c5a70482b501ae1b9ff2dc59f279c4e6fd8ea4f56a8c0fd0d22"
+    },
+    {
+      "go": "r1/interval_test.go",
+      "rust": "src/ported/r1/interval_test.rs",
+      "package": "github.com/golang/geo/r1",
+      "role": "test",
+      "sha256": "178bac0f56022282b6811779361259d7e8efaa2f3cbe8814385ea98c92394fee"
+    }
+  ],
+  "not_selected": null
+}

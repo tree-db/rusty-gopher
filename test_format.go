@@ -38,10 +38,29 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			b.WriteString("_g_error_line.push(37); ")
 			continue
 		}
+		precision := -1
+		if f[i] == 'f' {
+			precision = 6
+		} else if f[i] == '.' {
+			start := i + 1
+			at := start
+			digits := 0
+			for at < len(f) && f[at] >= '0' && f[at] <= '9' {
+				digits = digits*10 + int(f[at]-'0')
+				if digits > 32 {
+					e.reject(n, "fixed binary64 precision exceeds 32")
+				}
+				at++
+			}
+			if at == start || at == len(f) || f[at] != 'f' {
+				e.reject(n, "fixed binary64 format requires %f or a literal precision %.Nf")
+			}
+			i, precision = at, digits
+		}
 		if diagnostics && f[i] == '+' && i+1 < len(f) && f[i+1] == 'v' {
 			i++
 		}
-		if !strings.ContainsRune("cdsqv", rune(f[i])) {
+		if precision < 0 && !strings.ContainsRune("cdsqvt", rune(f[i])) {
 			e.reject(n, "unsupported format verb (only %c, %d, %s, %q, %v for errors and %%)")
 		}
 		if arg >= len(n.Args) {
@@ -52,6 +71,17 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		typ := e.p.Info.TypeOf(x)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+		if precision >= 0 {
+			bt, ok := types.Unalias(typ).(*types.Basic)
+			if !ok || !goFloat64(bt) {
+				e.reject(x, "format %f requires builtin binary64")
+			}
+			e.markFloat()
+			e.c.floatFixedFormat = true
+			fmt.Fprintf(&b, "{ use std::io::Write as _; let v: f64 = %s; if v.is_nan() { _g_error_line.extend_from_slice(b\"NaN\"); } else if v == f64::INFINITY { _g_error_line.extend_from_slice(b\"+Inf\"); } else if v == f64::NEG_INFINITY { _g_error_line.extend_from_slice(b\"-Inf\"); } else { write!(&mut _g_error_line, \"{:.%d}\", v).unwrap(); } } ", y, precision)
+			continue
+		}
+
 		if diagnostics && f[i] == 'q' && testStringSlice(typ) {
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend(crate::go_string::go_quote(item)); } _g_error_line.push(93); ", y)
 			continue
@@ -77,6 +107,10 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		// numeric values in Rust's display format, without claiming Go's
 		// exact float diagnostic spelling or implicit method dispatch.
 		if diagnostics && f[i] == 'v' {
+			if call := e.staticTestStringer(x, typ, y); call != "" {
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", call)
+				continue
+			}
 			if goStr(typ) && types.NewMethodSet(typ).Len() == 0 {
 				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", y)
 				continue
@@ -108,6 +142,11 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		case 'd':
 			if ty.Info()&types.IsInteger == 0 {
 				e.reject(x, "format %d requires integer")
+			}
+			fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).to_string().as_bytes()); ", y)
+		case 't':
+			if ty.Info()&types.IsBoolean == 0 {
+				e.reject(x, "format %t requires boolean")
 			}
 			fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).to_string().as_bytes()); ", y)
 		case 's':

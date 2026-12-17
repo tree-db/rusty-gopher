@@ -1,0 +1,31 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+
+	"example.org/float-order/core"
+)
+
+func main() {
+	d, _ := strconv.Atoi(os.Args[1])
+	for _, row := range []struct{
+		name string
+		call func(int, []int) float64
+	}{
+		{"Min",core.MinTrap}, {"Max",core.MaxTrap}, {"Abs",core.AbsTrap},
+		{"Inf",core.InfTrap}, {"Floor",core.FloorTrap},
+		{"Pair",core.Pair}, {"Required",core.Required}, {"Staged",core.Staged},
+	} {
+		trace := []int{0}
+		func() {
+			defer func() {
+				if recover() != nil { fmt.Printf("%s trap %d\n", row.name, trace[0]) }
+			}()
+			value := row.call(d, trace)
+			fmt.Printf("%s %016x %d\n", row.name, math.Float64bits(value), trace[0])
+		}()
+	}
+}

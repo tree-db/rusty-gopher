@@ -1,0 +1,21 @@
+package probe
+
+import (
+	"fmt"
+	"math"
+)
+
+func Min(x, y float64) float64 { return math.Min(x, y) }
+func Max(x, y float64) float64 { return math.Max(x, y) }
+func Abs(x float64) float64    { return math.Abs(x) }
+func Inf(sign int) float64     { return math.Inf(sign) }
+
+func mark(steps []int, i int, x float64) float64 {
+	steps[0] = steps[0]*10 + i
+	return x
+}
+func Ordered(steps []int, a, b float64) float64 {
+	return math.Max(mark(steps, 1, a), mark(steps, 2, b))
+}
+
+func Format(x, y float64) string { return fmt.Sprintf("[%.7f|%f|%.0f|%.32f]", x, y, x, y) }

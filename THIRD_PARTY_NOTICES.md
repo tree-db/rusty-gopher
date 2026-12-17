@@ -9,6 +9,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/treedb-mvcc`, `generated/mvcckey` | TreeDB, same commit; [MIT license](upstream/treedb-mvcc/LICENSE). |
 | `upstream/xtext-tag`, `generated/tag`, `generated/stringset` | `golang.org/x/text` v0.34.0; [license](upstream/xtext-tag/LICENSE) and [patent grant](upstream/xtext-tag/PATENTS). |
 | `upstream/go-varint` and `generated/go-varint` | [multiformats/go-varint v0.0.6](https://github.com/multiformats/go-varint/tree/v0.0.6); [MIT notice](upstream/go-varint/LICENSE). The exact stdlib binary and byte-reader adapters implement Go 1.26.3 semantics under its existing notice below. |
+| `upstream/geo-r1` and `generated/geo-r1` | `golang/geo/r1`, commit [`b8a198b3`](https://github.com/golang/geo/tree/b8a198b3c3177c46fe561c0de25393107c3e0124/r1); [Apache 2.0 license](upstream/geo-r1/LICENSE). |
 | Go-derived Unicode printability and Go heap profile table data embedded in emitted runtime files | Go 1.26.3; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-slicewriter`, `generated/slicewriter` | Go 1.26.3 `internal/coverage/slicewriter`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-edit`, `generated/edit`, and the stable sort adapter | Go 1.26.3 `cmd/internal/edit` and `sort`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
