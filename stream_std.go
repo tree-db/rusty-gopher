@@ -12,6 +12,8 @@ func (e Emitter) markStreamIO(kind readerKind) {
 		e.c.usesWriterIO = true
 	}
 	switch kind {
+	case streamByteReader:
+		e.c.usesByteReader = true
 	case byteBuffer:
 		e.c.usesByteBuffer = true
 	case stringBuilder:
@@ -83,7 +85,12 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	switch kind {
 	case byteBuffer:
 		pkg = "bytes"
-		method = map[string]string{"Read": "read", "Write": "write", "String": "string"}[sig.Name()]
+		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string"}[sig.Name()]
+		if method == "write" {
+			e.noteBufferWrite(call)
+		} else if method == "read_byte" {
+			e.markStreamIO(streamByteReader)
+		}
 	case stringBuilder:
 		pkg = "strings"
 		method = map[string]string{"Write": "write", "String": "string"}[sig.Name()]
@@ -102,8 +109,14 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 
 func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []string) {
 	if c.usesByteBuffer {
-		rt = append(rt, []byte(byteBufferRuntime)...)
-		provided = append(provided, "bytes.Buffer (zero construction, Read, Write, String)")
+		buffer := byteBufferRuntime
+		if c.usesSeededByteBuffer {
+			buffer = seededBufferRuntime(buffer)
+			provided = append(provided, "bytes.NewBuffer (shared initial backing, read-only graph)")
+		} else {
+			provided = append(provided, "bytes.Buffer (zero construction, Read, Write, String)")
+		}
+		rt = append(rt, []byte(buffer)...)
 	}
 	if c.usesStringBuilder {
 		rt = append(rt, []byte(stringBuilderRuntime)...)

@@ -101,6 +101,11 @@ type Compiler struct {
 	testFixtures         []testFixture
 	usedPathBase         bool
 	usedFixtureGlob      bool
+
+	usesByteReader, usesSeededByteBuffer    bool
+	usesBinaryReadUvarint, usesBinaryVarint bool
+	usesBitsLen64                           bool
+	bufferWritePos                          token.Pos
 }
 type Entry struct {
 	Go      string `json:"go"`
@@ -192,6 +197,7 @@ func run() (exit int) {
 		c.loadTestFixtures(*selector, *testFixtures)
 	}
 	c.emit()
+	c.checkSeededBufferWrites()
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		return 2
@@ -1431,6 +1437,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "strings.HasPrefix":
 						adapter = "strings_has_prefix"
 						e.c.usesStringPrefix = true
+					case "math/bits.Len64":
+						adapter = "bits_len64"
+						e.c.usesBitsLen64 = true
+					case "encoding/binary.PutUvarint":
+						adapter = "put_uvarint"
+						e.c.usesBinaryVarint = true
+					case "encoding/binary.Uvarint":
+						adapter = "uvarint"
+						e.c.usesBinaryVarint = true
 					case "strings.Contains":
 						adapter = "strings_contains"
 						e.c.usesContains = true
@@ -2476,7 +2491,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "strings", "io", "cmp", "flag", "unicode", "path/filepath":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "math/bits", "sort", "strings", "io", "cmp", "flag", "unicode", "path/filepath":
 		return true
 	}
 	return false
@@ -2770,6 +2785,7 @@ func (c *Compiler) emit() {
 	}
 	c.appendByteEdits()
 	c.emitTaggedErrorRuntime(&top)
+	c.emitVarintAndBits()
 	c.emitIOAndStringAdapters(&top)
 	if c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 {
 		c.useSharedStringStorage()

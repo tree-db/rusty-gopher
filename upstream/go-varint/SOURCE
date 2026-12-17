@@ -1,0 +1,8 @@
+https://github.com/multiformats/go-varint/tree/v0.0.6
+tag v0.0.6 resolves to a3ded45ab16ca9f2f2a516e68053ffa7ebd9bb0e.
+The official root contains exactly two Go files; their bytes were checked as Git blobs.
+47340d9b2942c84de3ca4d0c47cb4b18d277ad32 varint.go
+89f5921cb896e30e5d2465959094d2be6808991a varint_test.go
+f32e76408e45ab9f0368253ff776c5102e2106e0 go.mod
+14121ca71de3fb169d13952b628909b0a32e3653 LICENSE
+57f0a4a0246c3443c768b14bfa1f6ce9fc68f2a5 README.md
