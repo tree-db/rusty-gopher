@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 d=$(cd -- "$(dirname -- "$0")" && pwd)
+rust_version=$(rustc --version 2>/dev/null) || rust_version="not found"
+case "$rust_version" in
+    "rustc 1.93.1 "*) ;;
+    *) printf 'kr/text replay requires Rust 1.93.1; found %s\n' "$rust_version" >&2; exit 2 ;;
+esac
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOFLAGS=
