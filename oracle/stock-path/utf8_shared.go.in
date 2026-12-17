@@ -1,0 +1,15 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+func main() {
+	a, b, ok := strings.Cut("π|\xff😃", "|")
+	ar, an := utf8.DecodeRuneInString(a)
+	br, bn := utf8.DecodeRuneInString(b)
+	cr, cn := utf8.DecodeRuneInString(b[1:])
+	fmt.Println(ar, an, br, bn, cr, cn, ok)
+}

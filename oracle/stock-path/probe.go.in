@@ -1,0 +1,82 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"strings"
+)
+
+func decode(s string) string {
+	if s == "-" {
+		return ""
+	}
+	value, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(value)
+}
+func pack(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return hex.EncodeToString([]byte(s))
+}
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "external-set" {
+		saved := path.ErrBadPattern
+		replacement := errors.New("replacement sentinel")
+		path.ErrBadPattern = replacement
+		ok, err := path.Match("[", "a")
+		fmt.Println(ok, err == replacement, err == saved)
+		path.ErrBadPattern = saved
+		return
+	}
+	f := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for f.Scan() {
+		row := strings.Fields(f.Text())
+		args := make([]string, len(row)-1)
+		for i, token := range row[1:] {
+			args[i] = decode(token)
+		}
+		switch row[0] {
+		case "M":
+			v, err := path.Match(args[0], args[1])
+			code := "none"
+			if err != nil {
+				if err != path.ErrBadPattern {
+					panic("returned an error other than the exact sentinel")
+				}
+				code = "sentinel"
+			}
+			fmt.Fprintln(out, v, code)
+		case "C":
+			fmt.Fprintln(out, pack(path.Clean(args[0])))
+		case "S":
+			x, y := path.Split(args[0])
+			fmt.Fprintln(out, pack(x), pack(y))
+		case "J":
+			fmt.Fprintln(out, pack(path.Join(args...)))
+		case "E":
+			fmt.Fprintln(out, pack(path.Ext(args[0])))
+		case "B":
+			fmt.Fprintln(out, pack(path.Base(args[0])))
+		case "A":
+			fmt.Fprintln(out, path.IsAbs(args[0]))
+		case "D":
+			fmt.Fprintln(out, pack(path.Dir(args[0])))
+		default:
+			panic("unknown operation")
+		}
+	}
+	if err := f.Err(); err != nil {
+		panic(err)
+	}
+}
