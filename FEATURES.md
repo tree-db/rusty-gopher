@@ -809,3 +809,7 @@ a length-only control. Same-package benchmark replay is unchanged.
   standalone `fmt.Println` with exactly one `(bool, error)` producer in the
   plain-error profile. The producer runs once; returned errors are not
   raised. This is not general Go formatter or tuple support.
+
+- **Stock UTF-16 production** (Go 1.26.3/Linux amd64 v1, pinned heap profile):
+  all seven exports from unchanged `unicode/utf16/utf16.go`. [Go-free replay](STOCK-UTF16-REPLAY.md)
+  checks malformed surrogates, aliasing and capacities; original tests still run in Go only.

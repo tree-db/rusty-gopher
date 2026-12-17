@@ -1,0 +1,89 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+)
+
+func state[T ~int32 | ~uint16](w io.Writer, s []T) {
+	fmt.Fprintf(w, " %t %d", s == nil, cap(s))
+	for _, x := range s {
+		fmt.Fprint(w, " ", x)
+	}
+}
+
+func main() {
+	in := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for in.Scan() {
+		args := strings.Fields(in.Text())
+		vals := make([]int, len(args)-1)
+		for i, arg := range args[1:] {
+			x, err := strconv.Atoi(arg)
+			if err != nil {
+				panic(err)
+			}
+			vals[i] = x
+		}
+		fmt.Fprint(out, args[0])
+		switch args[0] {
+		case "S":
+			r := rune(vals[0])
+			a, b := utf16.EncodeRune(r)
+			fmt.Fprint(out, " ", utf16.IsSurrogate(r), " ", utf16.RuneLen(r), " ", a, " ", b)
+		case "P":
+			fmt.Fprint(out, " ", utf16.DecodeRune(rune(vals[0]), rune(vals[1])))
+		case "E":
+			var s []rune
+			if vals[0] == 1 {
+				s = make([]rune, len(vals)-1)
+				for i, v := range vals[1:] {
+					s[i] = rune(v)
+				}
+			}
+			state(out, utf16.Encode(s))
+		case "D":
+			var s []uint16
+			if vals[0] == 1 {
+				s = make([]uint16, len(vals)-1)
+				for i, v := range vals[1:] {
+					s[i] = uint16(v)
+				}
+			}
+			state(out, utf16.Decode(s))
+		case "A":
+			n, offset, used, avail, r := vals[0], vals[1], vals[2], vals[3], rune(vals[4])
+			var base, input []uint16
+			if n >= 0 {
+				base = make([]uint16, n)
+				for i := range base {
+					base[i] = uint16(0xc1ff + i*997)
+				}
+				input = base[offset : offset+used : offset+avail]
+			}
+			s := utf16.AppendRune(input, r)
+			state(out, s)
+			alias := false
+			if offset < len(base) {
+				before, first := base[offset], s[0]
+				s[0] ^= 1
+				alias = base[offset] != before
+				s[0] = first
+			}
+			fmt.Fprint(out, " / ", alias)
+			state(out, base)
+		default:
+			panic("invalid case")
+		}
+		fmt.Fprintln(out)
+	}
+	if err := in.Err(); err != nil {
+		panic(err)
+	}
+}
