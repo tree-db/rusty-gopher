@@ -1,0 +1,41 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cap/limit.go",
+      "rust": "src/ported/cap/limit.rs",
+      "package": "example.net/holdout/cap",
+      "role": "production",
+      "sha256": "5e10e3a5c3cee99c894c535bf8a93ce305ba1a737bea7c7e8667e54b2413dd25"
+    },
+    {
+      "go": "cmd/smoke/main.go",
+      "rust": "src/ported/cmd/smoke/main.rs",
+      "package": "example.net/holdout/cmd/smoke",
+      "role": "production",
+      "sha256": "454e30eb8792c902f51707e02397d2a83d92d66088ab50098d1ea03971453bdc"
+    },
+    {
+      "go": "quote/score.go",
+      "rust": "src/ported/quote/score.rs",
+      "package": "example.net/holdout/quote",
+      "role": "production",
+      "sha256": "141c0562680440b33f0f965ab02a6e00893507ef70ac3f7a714df4698dbc5e2b"
+    },
+    {
+      "go": "quote/score_test.go",
+      "rust": "src/ported/quote/score_test.rs",
+      "package": "example.net/holdout/quote",
+      "role": "test",
+      "sha256": "a4a4724cf0aefdcac9e493d7aff6e4676713e0eb1898de9ecb8001a73f887284"
+    },
+    {
+      "go": "quote/step.go",
+      "rust": "src/ported/quote/step.rs",
+      "package": "example.net/holdout/quote",
+      "role": "production",
+      "sha256": "24b48ff9947caefc2f80703fdf885ff1edfed6d19046eb2e2a209e8c7e70e38b"
+    }
+  ],
+  "not_selected": null
+}

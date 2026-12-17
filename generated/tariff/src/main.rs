@@ -1,0 +1,5 @@
+#![allow(dead_code, unused_mut, unused_parens, non_snake_case, non_upper_case_globals, unreachable_code)]
+#[path="groups/p_dd1ae7339e0fc139/mod.rs"] pub mod p_dd1ae7339e0fc139;
+#[path="groups/p_b2c9c4c861fbdafe/mod.rs"] pub mod p_b2c9c4c861fbdafe;
+#[path="groups/p_a342e865f0b07431/mod.rs"] pub mod p_a342e865f0b07431;
+fn main() { crate::p_b2c9c4c861fbdafe::g_main(); }

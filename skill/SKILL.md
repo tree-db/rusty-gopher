@@ -1,0 +1,18 @@
+---
+name: go-rust-transpile
+description: Translate supported local Go modules into native Rust source and tests, then validate emitted Cargo builds against stock Go.
+---
+
+Run the bundled transpiler first. Preserve one emitted Rust counterpart for
+each selected Go source and test. Keep the nonselected and unsupported file
+census across the intended Go build matrix. Retain the exact emitted Rust,
+original Go fixtures, generated tests, and command receipts.
+
+For each language extension, first add a valid independent Go fixture and
+oracle. Emit, build and run unedited generated Rust in debug and release, run
+and identify the emitted tests, and require an intentional Go test change to
+flow through to the Rust outcome. On unsupported semantics, fail explicitly;
+do not substitute a handwritten port or a stub and call it emitted coverage.
+Use compile and receipt claims separately from behavior claims. TreeDB or
+another large repository is a held-out stress case, not a special lowering.
+See the bundle README and verify.sh for the executable workflow.

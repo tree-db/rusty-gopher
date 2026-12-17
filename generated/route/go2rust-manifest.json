@@ -1,0 +1,41 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/route/main.go",
+      "rust": "src/ported/cmd/route/main.rs",
+      "package": "example.net/traversal/cmd/route",
+      "role": "production",
+      "sha256": "b06bd7772abce8b9b503083f6e7b3e2e34b5b302fa3730ca437b5d1249e9e2fa"
+    },
+    {
+      "go": "grid/cost.go",
+      "rust": "src/ported/grid/cost.rs",
+      "package": "example.net/traversal/grid",
+      "role": "production",
+      "sha256": "06dd0cfb90a9053337eaaa4a75f3dd99487e1acb4b5f4ab9696f6898cdb32be1"
+    },
+    {
+      "go": "grid/walk.go",
+      "rust": "src/ported/grid/walk.rs",
+      "package": "example.net/traversal/grid",
+      "role": "production",
+      "sha256": "ed3fdb9ee1e7f5e8e78d7218606fc046600261c7278c7aaeaf4b4728be764bed"
+    },
+    {
+      "go": "grid/walk_test.go",
+      "rust": "src/ported/grid/walk_test.rs",
+      "package": "example.net/traversal/grid",
+      "role": "test",
+      "sha256": "e9c1641f745fd969db13f6d4d187eabb9a5b49071716e5cf34bc268b10505074"
+    },
+    {
+      "go": "limits/signed.go",
+      "rust": "src/ported/limits/signed.rs",
+      "package": "example.net/traversal/limits",
+      "role": "production",
+      "sha256": "9c9df71d27a8cea4432e01ccb05f91e5ebecbf8bceb8b3651fd3882acf2dca57"
+    }
+  ],
+  "not_selected": null
+}
