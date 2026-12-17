@@ -45,6 +45,7 @@ type Package struct {
 }
 type Compiler struct {
 	root                 string
+	workspaceOff         bool
 	fs                   *token.FileSet
 	pkgs                 map[string]*Package
 	ext                  types.Importer
@@ -185,7 +186,7 @@ func load(src, appendProfile, selector, tests string) *Compiler {
 		}
 		pattern = selector
 	}
-	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	c := &Compiler{root: root, workspaceOff: selector != "", fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
 	// One explicit supported semantics: Go machine ints are 64-bit.
 	arch := exec.Command("go", "env", "GOARCH")
 	arch.Dir = root
@@ -206,7 +207,7 @@ func load(src, appendProfile, selector, tests string) *Compiler {
 	args = append(args, pattern, "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "sort", "strings")
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
-	if selector != "" {
+	if c.workspaceOff {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 	}
 	var errBuf bytes.Buffer

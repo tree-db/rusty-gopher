@@ -34,7 +34,9 @@ func hasFloatField(t types.Type) bool {
 func (c *Compiler) recordFloatProfile() {
 	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS")
 	cmd.Dir = c.root
-	cmd.Env = append(os.Environ(), "GOWORK=off")
+	if c.workspaceOff {
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+	}
 	raw, err := cmd.Output()
 	var env map[string]string
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" || env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOAMD64"] != "v1" || env["GOEXPERIMENT"] != "" || env["GOFLAGS"] != "" {

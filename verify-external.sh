@@ -86,4 +86,9 @@ sed 's/if !oracle.Check/if core.private() != 1 || !oracle.Check/' "$w/clean.go" 
 if "$w/rusty" translate --source "$g" --package ./core --out "$w/private" >"$w/private.log" 2>&1;then exit 1;fi
 grep -q 'private' "$w/private.log"
 test ! -e "$w/private"
+{ printf '//go:debug panicnil=1\n'; cat "$w/clean.go"; } >"$g/core/public_test.go"
+(cd "$g";go test -buildvcs=false -count=1 ./core)
+if "$w/rusty" translate --source "$g" --package ./core --out "$w/directive" >"$w/directive.log" 2>&1;then exit 1;fi
+grep -q 'external Go compiler directive is not lowered' "$w/directive.log"
+test ! -e "$w/directive"
 echo 'PASS: external and test-only dependency modules excluded from ordinary Rust build; physical paths and Go visibility retained'
