@@ -23,6 +23,10 @@ Linux/amd64, Rust, and Python 3 and run:
 
     bash verify-cmerge.sh
 
+The verifier uses a temporary module cache so its oracle overlay works
+even if the selected Go toolchain lives in your usual module cache. It
+keeps the same Go executable and GOROOT and never writes toolchain sources.
+
 The verifier checks the untouched Go files in GOROOT and in the [source
 archive](upstream/go-cmerge/), translates twice, compares the full emitted
 crate to the committed snapshot, runs both original tests in Go and native

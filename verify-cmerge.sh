@@ -4,6 +4,9 @@ d=$(cd "$(dirname "$0")" && pwd)
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOFLAGS= GOAMD64=v1
+# Go refuses overlay targets beneath its active module cache. On a
+# downloaded toolchain, the caller's cache may also contain this GOROOT.
+export GOMODCACHE="$w/gomodcache"
 export GOMAXPROCS=1 CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 unset CARGO_TARGET_DIR
 test "$(go version | awk '{print $3,$4}')" = 'go1.26.3 linux/amd64'
