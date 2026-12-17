@@ -85,10 +85,13 @@ pub fn g_Append(
     let g_start: i64 = ((g_dst).clone()).len();
     g_dst = crate::p_885e3c9059401e31::g_grow((g_dst).clone(), g_encodedLen);
     g_dst = ((g_dst).clone()).append_slice(
-        (crate::go_slice::Slice::literal(
-            (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())).to_vec(),
-        ))
-        .view(None, None, None),
+        {
+            let _g_view_host = &(crate::go_slice::Slice::literal(
+                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
+                    .to_vec(),
+            ));
+            _g_view_host.view(None, None, None)
+        },
         1,
         false,
     );
@@ -98,8 +101,21 @@ pub fn g_Append(
         let _g_array_owned: [u8; 8] = std::array::from_fn(|_| Default::default());
         crate::go_slice::Slice::<u8>::literal(_g_array_owned.to_vec())
     };
-    crate::go_std::put_be64((g_suffix).view(None, None, None), (!g_timestamp));
-    g_dst = ((g_dst).clone()).append_slice((g_suffix).view(None, None, None), 1, false);
+    crate::go_std::put_be64(
+        {
+            let _g_view_host = &(g_suffix);
+            _g_view_host.view(None, None, None)
+        },
+        (!g_timestamp),
+    );
+    g_dst = ((g_dst).clone()).append_slice(
+        {
+            let _g_view_host = &(g_suffix);
+            _g_view_host.view(None, None, None)
+        },
+        1,
+        false,
+    );
     {
         if ((((g_dst).clone()).len()).wrapping_sub(g_start) != g_encodedLen) {
             panic!(
@@ -147,14 +163,13 @@ pub fn g_DecodeAppend(
         }
     }
     {
-        if (!crate::go_std::has_prefix(
-            (g_physical).clone(),
-            (crate::go_slice::Slice::literal(
+        if (!crate::go_std::has_prefix((g_physical).clone(), {
+            let _g_view_host = &(crate::go_slice::Slice::literal(
                 (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
                     .to_vec(),
-            ))
-            .view(None, None, None),
-        )) {
+            ));
+            _g_view_host.view(None, None, None)
+        })) {
             return (
                 (g_dst).clone(),
                 (0u64),
@@ -226,13 +241,12 @@ pub fn g_DecodeAppend(
     );
 }
 pub fn g_InNamespace(g_physical: crate::go_slice::Slice<u8>) -> bool {
-    return crate::go_std::has_prefix(
-        (g_physical).clone(),
-        (crate::go_slice::Slice::literal(
+    return crate::go_std::has_prefix((g_physical).clone(), {
+        let _g_view_host = &(crate::go_slice::Slice::literal(
             (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())).to_vec(),
-        ))
-        .view(None, None, None),
-    );
+        ));
+        _g_view_host.view(None, None, None)
+    });
 }
 pub fn g_VersionAffinityPrefix(
     g_physical: crate::go_slice::Slice<u8>,
@@ -240,14 +254,13 @@ pub fn g_VersionAffinityPrefix(
     let _g_prefix: crate::go_slice::Slice<u8> = Default::default();
     let _g_ok: bool = Default::default();
     {
-        if (!crate::go_std::has_prefix(
-            (g_physical).clone(),
-            (crate::go_slice::Slice::literal(
+        if (!crate::go_std::has_prefix((g_physical).clone(), {
+            let _g_view_host = &(crate::go_slice::Slice::literal(
                 (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
                     .to_vec(),
-            ))
-            .view(None, None, None),
-        )) {
+            ));
+            _g_view_host.view(None, None, None)
+        })) {
             return (<crate::go_slice::Slice<u8>>::default(), false);
         }
     }
@@ -280,14 +293,18 @@ pub fn g_VersionAffinityPrefix(
                     }
                     if (_g_switch_tag == (0u8)) {
                         return (
-                            ((g_physical).clone()).view(
-                                None,
-                                Some(
-                                    usize::try_from((g_i).wrapping_add((2i64)))
-                                        .expect("slice bound out of range"),
-                                ),
-                                None,
-                            ),
+                            {
+                                let _g_view_host = &((g_physical).clone());
+                                let _g_view_bound1 = (g_i).wrapping_add((2i64));
+                                _g_view_host.view(
+                                    None,
+                                    Some(
+                                        usize::try_from(_g_view_bound1)
+                                            .expect("slice bound out of range"),
+                                    ),
+                                    None,
+                                )
+                            },
                             true,
                         );
                         break 'go_switch_4880;
@@ -308,14 +325,13 @@ pub fn g_VersionPrefix(
     let _g_ok: bool = Default::default();
     {
         if ((((g_physical).clone()).len() > (65535i64))
-            || (!crate::go_std::has_prefix(
-                (g_physical).clone(),
-                (crate::go_slice::Slice::literal(
+            || (!crate::go_std::has_prefix((g_physical).clone(), {
+                let _g_view_host = &(crate::go_slice::Slice::literal(
                     (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
                         .to_vec(),
-                ))
-                .view(None, None, None),
-            )))
+                ));
+                _g_view_host.view(None, None, None)
+            })))
         {
             return (<crate::go_slice::Slice<u8>>::default(), false);
         }
@@ -332,14 +348,15 @@ pub fn g_VersionPrefix(
         }
     }
     return (
-        ((g_physical).clone()).view(
-            None,
-            Some(
-                usize::try_from((g_bodyEnd).wrapping_add((2i64)))
-                    .expect("slice bound out of range"),
-            ),
-            None,
-        ),
+        {
+            let _g_view_host = &((g_physical).clone());
+            let _g_view_bound1 = (g_bodyEnd).wrapping_add((2i64));
+            _g_view_host.view(
+                None,
+                Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                None,
+            )
+        },
         true,
     );
 }
@@ -380,22 +397,24 @@ pub fn g_ExactVersionRange(
     }
     {
         if ((!crate::go_std::equal_bytes(
-            ((g_prefix).clone()).view(
-                None,
-                Some(
-                    usize::try_from((((g_prefix).clone()).len()).wrapping_sub((1i64)))
-                        .expect("slice bound out of range"),
-                ),
-                None,
-            ),
-            ((g_end).clone()).view(
-                None,
-                Some(
-                    usize::try_from((((g_end).clone()).len()).wrapping_sub((1i64)))
-                        .expect("slice bound out of range"),
-                ),
-                None,
-            ),
+            {
+                let _g_view_host = &((g_prefix).clone());
+                let _g_view_bound1 = (((g_prefix).clone()).len()).wrapping_sub((1i64));
+                _g_view_host.view(
+                    None,
+                    Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                    None,
+                )
+            },
+            {
+                let _g_view_host = &((g_end).clone());
+                let _g_view_bound1 = (((g_end).clone()).len()).wrapping_sub((1i64));
+                _g_view_host.view(
+                    None,
+                    Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                    None,
+                )
+            },
         )) || (((g_end).clone()).get(
             usize::try_from((((g_end).clone()).len()).wrapping_sub((1i64)))
                 .expect("slice bound out of range"),
@@ -408,20 +427,26 @@ pub fn g_ExactVersionRange(
 }
 pub fn g_AppendNamespaceLower(g_dst: crate::go_slice::Slice<u8>) -> crate::go_slice::Slice<u8> {
     return ((g_dst).clone()).append_slice(
-        (crate::go_slice::Slice::literal(
-            (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())).to_vec(),
-        ))
-        .view(None, None, None),
+        {
+            let _g_view_host = &(crate::go_slice::Slice::literal(
+                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
+                    .to_vec(),
+            ));
+            _g_view_host.view(None, None, None)
+        },
         1,
         false,
     );
 }
 pub fn g_AppendNamespaceUpper(mut g_dst: crate::go_slice::Slice<u8>) -> crate::go_slice::Slice<u8> {
     g_dst = ((g_dst).clone()).append_slice(
-        (crate::go_slice::Slice::literal(
-            (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())).to_vec(),
-        ))
-        .view(None, None, None),
+        {
+            let _g_view_host = &(crate::go_slice::Slice::literal(
+                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
+                    .to_vec(),
+            ));
+            _g_view_host.view(None, None, None)
+        },
         1,
         false,
     );
@@ -451,10 +476,13 @@ pub fn g_AppendLogicalPrefixLower(
     }
     g_dst = crate::p_885e3c9059401e31::g_grow((g_dst).clone(), g_encodedLen);
     g_dst = ((g_dst).clone()).append_slice(
-        (crate::go_slice::Slice::literal(
-            (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())).to_vec(),
-        ))
-        .view(None, None, None),
+        {
+            let _g_view_host = &(crate::go_slice::Slice::literal(
+                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
+                    .to_vec(),
+            ));
+            _g_view_host.view(None, None, None)
+        },
         1,
         false,
     );
@@ -512,10 +540,13 @@ pub fn g_AppendKeyVersionsLower(
     }
     g_dst = crate::p_885e3c9059401e31::g_grow((g_dst).clone(), (g_prefixLen).wrapping_add((2i64)));
     g_dst = ((g_dst).clone()).append_slice(
-        (crate::go_slice::Slice::literal(
-            (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())).to_vec(),
-        ))
-        .view(None, None, None),
+        {
+            let _g_view_host = &(crate::go_slice::Slice::literal(
+                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
+                    .to_vec(),
+            ));
+            _g_view_host.view(None, None, None)
+        },
         1,
         false,
     );
@@ -643,11 +674,18 @@ pub fn g_inspect(
                                 );
                             }
                         }
-                        g_timestamp = (!crate::go_std::read_be64(((g_physical).clone()).view(
-                            Some(usize::try_from(g_i).expect("slice bound out of range")),
-                            None,
-                            None,
-                        )));
+                        g_timestamp = (!crate::go_std::read_be64({
+                            let _g_view_host = &((g_physical).clone());
+                            let _g_view_bound0 = g_i;
+                            _g_view_host.view(
+                                Some(
+                                    usize::try_from(_g_view_bound0)
+                                        .expect("slice bound out of range"),
+                                ),
+                                None,
+                                None,
+                            )
+                        }));
                         {
                             if (g_timestamp == (0u64)) {
                                 return (
@@ -741,14 +779,18 @@ pub fn g_prefixSuccessor(
                             let _g_inc_value = _g_inc_slice.get(_g_inc_index).wrapping_add(1u8);
                             _g_inc_slice.set(_g_inc_index, _g_inc_value);
                         }
-                        return ((g_dst).clone()).view(
-                            None,
-                            Some(
-                                usize::try_from((g_i).wrapping_add((1i64)))
-                                    .expect("slice bound out of range"),
-                            ),
-                            None,
-                        );
+                        return {
+                            let _g_view_host = &((g_dst).clone());
+                            let _g_view_bound1 = (g_i).wrapping_add((1i64));
+                            _g_view_host.view(
+                                None,
+                                Some(
+                                    usize::try_from(_g_view_bound1)
+                                        .expect("slice bound out of range"),
+                                ),
+                                None,
+                            )
+                        };
                     }
                 }
             }

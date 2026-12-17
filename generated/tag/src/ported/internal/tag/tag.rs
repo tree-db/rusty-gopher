@@ -5,13 +5,15 @@ pub fn _g_scalar_496e646578_456c656d(
     g_s: crate::go_string::Str,
     g_x: i64,
 ) -> crate::go_string::Str {
-    return ((g_s).clone()).view(
-        Some(usize::try_from((g_x).wrapping_mul((4i64))).expect("slice bound out of range")),
-        Some(
-            usize::try_from(((g_x).wrapping_mul((4i64))).wrapping_add((4i64)))
-                .expect("slice bound out of range"),
-        ),
-    );
+    return {
+        let _g_view_host = &((g_s).clone());
+        let _g_view_bound0 = (g_x).wrapping_mul((4i64));
+        let _g_view_bound1 = ((g_x).wrapping_mul((4i64))).wrapping_add((4i64));
+        _g_view_host.view(
+            Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+            Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+        )
+    };
 }
 pub fn _g_scalar_496e646578_496e646578(
     g_s: crate::go_string::Str,
@@ -22,16 +24,15 @@ pub fn _g_scalar_496e646578_496e646578(
         (((g_s).clone()).len() as i64).wrapping_div((4i64)),
         |g_i: i64| -> bool {
             return (crate::p_7b638f20fe299726::g_cmp(
-                ((g_s).clone()).view(
-                    Some(
-                        usize::try_from((g_i).wrapping_mul((4i64)))
-                            .expect("slice bound out of range"),
-                    ),
-                    Some(
-                        usize::try_from(((g_i).wrapping_mul((4i64))).wrapping_add(g_n))
-                            .expect("slice bound out of range"),
-                    ),
-                ),
+                {
+                    let _g_view_host = &((g_s).clone());
+                    let _g_view_bound0 = (g_i).wrapping_mul((4i64));
+                    let _g_view_bound1 = ((g_i).wrapping_mul((4i64))).wrapping_add(g_n);
+                    _g_view_host.view(
+                        Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                        Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                    )
+                },
                 (g_key).clone(),
             ) != (-1i64));
         },
@@ -39,13 +40,15 @@ pub fn _g_scalar_496e646578_496e646578(
     let g_i: i64 = (g_index).wrapping_mul((4i64));
     {
         if (crate::p_7b638f20fe299726::g_cmp(
-            ((g_s).clone()).view(
-                Some(usize::try_from(g_i).expect("slice bound out of range")),
-                Some(
-                    usize::try_from((g_i).wrapping_add(((g_key).clone()).len()))
-                        .expect("slice bound out of range"),
-                ),
-            ),
+            {
+                let _g_view_host = &((g_s).clone());
+                let _g_view_bound0 = g_i;
+                let _g_view_bound1 = (g_i).wrapping_add(((g_key).clone()).len());
+                _g_view_host.view(
+                    Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                    Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                )
+            },
             (g_key).clone(),
         ) != (0i64))
         {
@@ -63,18 +66,16 @@ pub fn _g_scalar_496e646578_4e657874(
         g_x = g_x.wrapping_add(1i64);
         if (((g_x).wrapping_mul((4i64)) < ((g_s).clone()).len() as i64)
             && (crate::p_7b638f20fe299726::g_cmp(
-                ((g_s).clone()).view(
-                    Some(
-                        usize::try_from((g_x).wrapping_mul((4i64)))
-                            .expect("slice bound out of range"),
-                    ),
-                    Some(
-                        usize::try_from(
-                            ((g_x).wrapping_mul((4i64))).wrapping_add(((g_key).clone()).len()),
-                        )
-                        .expect("slice bound out of range"),
-                    ),
-                ),
+                {
+                    let _g_view_host = &((g_s).clone());
+                    let _g_view_bound0 = (g_x).wrapping_mul((4i64));
+                    let _g_view_bound1 =
+                        ((g_x).wrapping_mul((4i64))).wrapping_add(((g_key).clone()).len());
+                    _g_view_host.view(
+                        Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                        Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                    )
+                },
                 (g_key).clone(),
             ) == (0i64)))
         {
@@ -91,11 +92,15 @@ pub fn g_cmp(g_a: crate::go_string::Str, g_b: crate::go_slice::Slice<u8>) -> i64
         }
     }
     {
-        let _grange = ((g_b).clone()).view(
-            None,
-            Some(usize::try_from(g_n).expect("slice bound out of range")),
-            None,
-        );
+        let _grange = {
+            let _g_view_host = &((g_b).clone());
+            let _g_view_bound1 = g_n;
+            _g_view_host.view(
+                None,
+                Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                None,
+            )
+        };
         'go_loop_1621: for _gri in 0.._grange.len() {
             let _grvalue = _grange.get(_gri as usize);
             let g_i = _gri;

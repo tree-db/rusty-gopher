@@ -9,11 +9,15 @@ fn g_TestSharedHeader() {
         );
         let g_x: crate::go_slice::Slice<i64> =
             crate::p_279a806cbadb1555::g_Put((g_s).clone(), (1i64), (27i64));
-        let g_w: crate::go_slice::Slice<i64> = ((g_s).clone()).view(
-            None,
-            Some(usize::try_from((4i64)).expect("slice bound out of range")),
-            None,
-        );
+        let g_w: crate::go_slice::Slice<i64> = {
+            let _g_view_host = &((g_s).clone());
+            let _g_view_bound1 = (4i64);
+            _g_view_host.view(
+                None,
+                Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                None,
+            )
+        };
         {
             if ((((((g_x).clone()).len() != (1i64)) || (((g_x).clone()).cap() != (4i64)))
                 || (((g_w).clone())
@@ -32,11 +36,17 @@ fn g_TestSharedHeader() {
                 );
             }
         }
-        let g_c: crate::go_slice::Slice<i64> = ((g_w).clone()).view(
-            Some(usize::try_from((1i64)).expect("slice bound out of range")),
-            Some(usize::try_from((2i64)).expect("slice bound out of range")),
-            Some(usize::try_from((2i64)).expect("slice bound out of range")),
-        );
+        let g_c: crate::go_slice::Slice<i64> = {
+            let _g_view_host = &((g_w).clone());
+            let _g_view_bound0 = (1i64);
+            let _g_view_bound1 = (2i64);
+            let _g_view_bound2 = (2i64);
+            _g_view_host.view(
+                Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                Some(usize::try_from(_g_view_bound2).expect("slice bound out of range")),
+            )
+        };
         {
             let _g_slice_target = (g_c).clone();
             let _g_slice_ix = (0i64);
@@ -94,11 +104,15 @@ fn g_TestOverlap() {
         let g_z: crate::go_slice::Slice<i64> = Default::default();
         {
             if ((((!((g_z).clone()).is_nil())
-                || (!(((g_z).clone()).view(
-                    None,
-                    Some(usize::try_from((0i64)).expect("slice bound out of range")),
-                    None,
-                ))
+                || (!({
+                    let _g_view_host = &((g_z).clone());
+                    let _g_view_bound1 = (0i64);
+                    _g_view_host.view(
+                        None,
+                        Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                        None,
+                    )
+                })
                 .is_nil()))
                 || (<crate::go_slice::Slice<i64>>::make(
                     usize::try_from((0i64)).expect("slice bound out of range"),

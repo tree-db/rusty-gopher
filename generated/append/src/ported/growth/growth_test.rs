@@ -5,22 +5,35 @@ fn g_TestAppendOverlapAndDetach() {
     (|| {
         let g_base: crate::go_slice::Slice<i64> =
             <crate::go_slice::Slice<i64>>::literal(vec![(1i64), (2i64), (3i64), (4i64)]);
-        let g_read: crate::go_slice::Slice<i64> = ((g_base).clone()).view(
-            Some(usize::try_from((1i64)).expect("slice bound out of range")),
-            None,
-            None,
-        );
+        let g_read: crate::go_slice::Slice<i64> = {
+            let _g_view_host = &((g_base).clone());
+            let _g_view_bound0 = (1i64);
+            _g_view_host.view(
+                Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                None,
+                None,
+            )
+        };
         let g_shared: crate::go_slice::Slice<i64> = crate::p_d77228f9958c48e6::g_Join(
-            ((g_base).clone()).view(
-                None,
-                Some(usize::try_from((1i64)).expect("slice bound out of range")),
-                None,
-            ),
-            ((g_base).clone()).view(
-                Some(usize::try_from((2i64)).expect("slice bound out of range")),
-                Some(usize::try_from((4i64)).expect("slice bound out of range")),
-                None,
-            ),
+            {
+                let _g_view_host = &((g_base).clone());
+                let _g_view_bound1 = (1i64);
+                _g_view_host.view(
+                    None,
+                    Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                    None,
+                )
+            },
+            {
+                let _g_view_host = &((g_base).clone());
+                let _g_view_bound0 = (2i64);
+                let _g_view_bound1 = (4i64);
+                _g_view_host.view(
+                    Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                    Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                    None,
+                )
+            },
         );
         {
             if ((((((g_shared).clone()).len() != (3i64))
@@ -42,16 +55,26 @@ fn g_TestAppendOverlapAndDetach() {
             }
         }
         let g_detached: crate::go_slice::Slice<i64> = crate::p_d77228f9958c48e6::g_Join(
-            ((g_base).clone()).view(
-                None,
-                Some(usize::try_from((1i64)).expect("slice bound out of range")),
-                Some(usize::try_from((1i64)).expect("slice bound out of range")),
-            ),
-            ((g_base).clone()).view(
-                Some(usize::try_from((1i64)).expect("slice bound out of range")),
-                Some(usize::try_from((3i64)).expect("slice bound out of range")),
-                None,
-            ),
+            {
+                let _g_view_host = &((g_base).clone());
+                let _g_view_bound1 = (1i64);
+                let _g_view_bound2 = (1i64);
+                _g_view_host.view(
+                    None,
+                    Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                    Some(usize::try_from(_g_view_bound2).expect("slice bound out of range")),
+                )
+            },
+            {
+                let _g_view_host = &((g_base).clone());
+                let _g_view_bound0 = (1i64);
+                let _g_view_bound1 = (3i64);
+                _g_view_host.view(
+                    Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                    Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                    None,
+                )
+            },
         );
         {
             let _g_slice_target = (g_detached).clone();

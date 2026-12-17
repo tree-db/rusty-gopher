@@ -6,21 +6,18 @@ pub struct g_Set {
 }
 impl crate::p_ddbc8bdaec7731f4::g_Set {
     pub fn g_Elem(g_s: crate::go_ptr::Ptr<Self>, g_i: i64) -> crate::go_string::Str {
-        return (((g_s).clone()).with(|_g_ptr| _g_ptr.g_Data.clone())).view(
-            Some(
-                usize::try_from(
-                    (((g_s).clone()).with(|_g_ptr| _g_ptr.g_Index.clone()))
-                        .get(usize::try_from(g_i).expect("slice bound out of range")),
-                )
-                .expect("slice bound out of range"),
-            ),
-            Some(
-                usize::try_from((((g_s).clone()).with(|_g_ptr| _g_ptr.g_Index.clone())).get(
-                    usize::try_from((g_i).wrapping_add((1i64))).expect("slice bound out of range"),
-                ))
-                .expect("slice bound out of range"),
-            ),
-        );
+        return {
+            let _g_view_host = &(((g_s).clone()).with(|_g_ptr| _g_ptr.g_Data.clone()));
+            let _g_view_bound0 = (((g_s).clone()).with(|_g_ptr| _g_ptr.g_Index.clone()))
+                .get(usize::try_from(g_i).expect("slice bound out of range"));
+            let _g_view_bound1 = (((g_s).clone()).with(|_g_ptr| _g_ptr.g_Index.clone())).get(
+                usize::try_from((g_i).wrapping_add((1i64))).expect("slice bound out of range"),
+            );
+            _g_view_host.view(
+                Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+            )
+        };
     }
 }
 impl crate::p_ddbc8bdaec7731f4::g_Set {

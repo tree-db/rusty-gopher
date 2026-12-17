@@ -13,7 +13,7 @@
     {
       "code": "unused_assignments",
       "path": "src/ported/cmd/demo/main.rs",
-      "line": 144,
+      "line": 149,
       "message": "value assigned to `g_k` is never read"
     }
   ]

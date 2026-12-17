@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strings"
 )
 
 func (e Emitter) arraySlotVar(x ast.Expr) *types.Var {
@@ -79,7 +80,7 @@ func (e Emitter) arraySlotInit(v *types.Var, n ast.Node, value string) string {
 	return fmt.Sprintf("{ let _g_array_owned: %s = %s; crate::go_slice::Slice::<%s>::literal(_g_array_owned.to_vec()) }", e.valueType(a, n), value, e.basic(a.Elem(), n))
 }
 func (e Emitter) arrayView(base string, n *ast.SliceExpr) string {
-	return "(" + base + ").view(" + e.bound(n.Low) + ", " + e.bound(n.High) + ", " + e.bound(n.Max) + ")"
+	return e.viewWithBounds(base, n, false)
 }
 func (e Emitter) evalReadOnlySlice(x ast.Expr, want types.Type) string {
 	if n, ok := ast.Unparen(x).(*ast.SliceExpr); ok {
@@ -89,4 +90,24 @@ func (e Emitter) evalReadOnlySlice(x ast.Expr, want types.Type) string {
 		}
 	}
 	return e.eval(x, want)
+}
+
+// Evaluate the host and all supplied bounds before any range conversion.
+func (e Emitter) viewWithBounds(base string, n *ast.SliceExpr, isString bool) string {
+	parts := []ast.Expr{n.Low, n.High, n.Max}
+	if isString {
+		parts = parts[:2]
+	}
+	var args []string
+	body := "{let _g_view_host = &(" + base + "); "
+	for i, x := range parts {
+		if x == nil {
+			args = append(args, "None")
+			continue
+		}
+		binding := fmt.Sprintf("_g_view_bound%d", i)
+		body += "let " + binding + " = " + e.eval(x, nil) + "; "
+		args = append(args, "Some(usize::try_from("+binding+").expect(\"slice bound out of range\"))")
+	}
+	return body + "_g_view_host.view(" + strings.Join(args, ", ") + ")}"
 }

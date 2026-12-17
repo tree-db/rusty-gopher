@@ -14,11 +14,15 @@ pub fn g_main() {
         crate::go_string::display(((g_z).clone()).len()),
         crate::go_string::display(((g_z).clone()).cap()),
         crate::go_string::display(
-            (((g_z).clone()).view(
-                None,
-                Some(usize::try_from((0i64)).expect("slice bound out of range")),
-                None,
-            ))
+            ({
+                let _g_view_host = &((g_z).clone());
+                let _g_view_bound1 = (0i64);
+                _g_view_host.view(
+                    None,
+                    Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                    None,
+                )
+            })
             .is_nil(),
         ),
     ]);
@@ -60,11 +64,15 @@ pub fn g_main() {
             ((g_s).clone()).get(usize::try_from((1i64)).expect("slice bound out of range")),
         ),
     ]);
-    let g_w: crate::go_slice::Slice<i64> = ((g_s).clone()).view(
-        None,
-        Some(usize::try_from((4i64)).expect("slice bound out of range")),
-        None,
-    );
+    let g_w: crate::go_slice::Slice<i64> = {
+        let _g_view_host = &((g_s).clone());
+        let _g_view_bound1 = (4i64);
+        _g_view_host.view(
+            None,
+            Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+            None,
+        )
+    };
     crate::go_string::line(&[
         crate::go_string::Str::new(&[104, 105, 100, 100, 101, 110]),
         crate::go_string::display(
@@ -83,16 +91,27 @@ pub fn g_main() {
             _g_slice_rhs,
         );
     }
-    let g_win: crate::go_slice::Slice<i64> = ((g_w).clone()).view(
-        Some(usize::try_from((1i64)).expect("slice bound out of range")),
-        Some(usize::try_from((3i64)).expect("slice bound out of range")),
-        None,
-    );
-    let g_cut: crate::go_slice::Slice<i64> = ((g_w).clone()).view(
-        Some(usize::try_from((1i64)).expect("slice bound out of range")),
-        Some(usize::try_from((3i64)).expect("slice bound out of range")),
-        Some(usize::try_from((3i64)).expect("slice bound out of range")),
-    );
+    let g_win: crate::go_slice::Slice<i64> = {
+        let _g_view_host = &((g_w).clone());
+        let _g_view_bound0 = (1i64);
+        let _g_view_bound1 = (3i64);
+        _g_view_host.view(
+            Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+            Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+            None,
+        )
+    };
+    let g_cut: crate::go_slice::Slice<i64> = {
+        let _g_view_host = &((g_w).clone());
+        let _g_view_bound0 = (1i64);
+        let _g_view_bound1 = (3i64);
+        let _g_view_bound2 = (3i64);
+        _g_view_host.view(
+            Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+            Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+            Some(usize::try_from(_g_view_bound2).expect("slice bound out of range")),
+        )
+    };
     {
         let _g_slice_target = (g_cut).clone();
         let _g_slice_ix = (0i64);
@@ -135,11 +154,15 @@ pub fn g_main() {
             crate::go_string::Str::new(&[116, 119, 111]),
             crate::go_string::Str::new(&[116, 104, 114, 101, 101]),
         ]);
-    let g_cnt: i64 = (((g_tags).clone()).view(
-        Some(usize::try_from((1i64)).expect("slice bound out of range")),
-        None,
-        None,
-    ))
+    let g_cnt: i64 = ({
+        let _g_view_host = &((g_tags).clone());
+        let _g_view_bound0 = (1i64);
+        _g_view_host.view(
+            Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+            None,
+            None,
+        )
+    })
     .copy_from((g_tags).clone());
     crate::go_string::line(&[
         crate::go_string::Str::new(&[115, 116, 114, 105, 110, 103, 115]),
@@ -182,33 +205,27 @@ pub fn g_main() {
             ((g_w).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")),
         ),
     ]);
-    let g_v: crate::go_slice::Slice<i64> = (crate::p_2c8a7e7e86f8cfe8::g_expose(
-        crate::go_string::Str::new(&[115, 108, 105, 99, 101, 45, 98, 97, 115, 101]),
-        (g_w).clone(),
-    ))
-    .view(
-        Some(
-            usize::try_from(crate::p_2c8a7e7e86f8cfe8::g_index(
-                crate::go_string::Str::new(&[108, 111, 119]),
-                (1i64),
-            ))
-            .expect("slice bound out of range"),
-        ),
-        Some(
-            usize::try_from(crate::p_2c8a7e7e86f8cfe8::g_index(
-                crate::go_string::Str::new(&[104, 105, 103, 104]),
-                (3i64),
-            ))
-            .expect("slice bound out of range"),
-        ),
-        Some(
-            usize::try_from(crate::p_2c8a7e7e86f8cfe8::g_index(
-                crate::go_string::Str::new(&[109, 97, 120]),
-                (4i64),
-            ))
-            .expect("slice bound out of range"),
-        ),
-    );
+    let g_v: crate::go_slice::Slice<i64> = {
+        let _g_view_host = &(crate::p_2c8a7e7e86f8cfe8::g_expose(
+            crate::go_string::Str::new(&[115, 108, 105, 99, 101, 45, 98, 97, 115, 101]),
+            (g_w).clone(),
+        ));
+        let _g_view_bound0 = crate::p_2c8a7e7e86f8cfe8::g_index(
+            crate::go_string::Str::new(&[108, 111, 119]),
+            (1i64),
+        );
+        let _g_view_bound1 = crate::p_2c8a7e7e86f8cfe8::g_index(
+            crate::go_string::Str::new(&[104, 105, 103, 104]),
+            (3i64),
+        );
+        let _g_view_bound2 =
+            crate::p_2c8a7e7e86f8cfe8::g_index(crate::go_string::Str::new(&[109, 97, 120]), (4i64));
+        _g_view_host.view(
+            Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+            Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+            Some(usize::try_from(_g_view_bound2).expect("slice bound out of range")),
+        )
+    };
     crate::go_string::line(&[
         crate::go_string::Str::new(&[118, 105, 101, 119]),
         crate::go_string::display(((g_v).clone()).len()),
@@ -220,11 +237,15 @@ pub fn g_main() {
             ((g_v).clone()).get(usize::try_from((1i64)).expect("slice bound out of range")),
         ),
     ]);
-    let g_nleft: i64 = ((g_w).clone()).copy_from(((g_w).clone()).view(
-        Some(usize::try_from((1i64)).expect("slice bound out of range")),
-        None,
-        None,
-    ));
+    let g_nleft: i64 = ((g_w).clone()).copy_from({
+        let _g_view_host = &((g_w).clone());
+        let _g_view_bound0 = (1i64);
+        _g_view_host.view(
+            Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+            None,
+            None,
+        )
+    });
     crate::go_string::line(&[
         crate::go_string::Str::new(&[111, 118, 101, 114, 108, 97, 112, 45, 108, 101, 102, 116]),
         crate::go_string::display(g_nleft),

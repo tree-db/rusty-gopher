@@ -691,12 +691,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return e.arrayView(e.object(v, v.Name()), n)
 		}
 		if goStr(info.TypeOf(n.X)) {
-			return "(" + e.eval(n.X, nil) + ").view(" + e.bound(n.Low) + ", " + e.bound(n.High) + ")"
+			return e.viewWithBounds(e.eval(n.X, nil), n, true)
 		}
 		if e.sliceType(info.TypeOf(n.X), n) == nil {
 			e.reject(n, "reslicing requires supported slice")
 		}
-		return "(" + e.eval(n.X, nil) + ").view(" + e.bound(n.Low) + ", " + e.bound(n.High) + ", " + e.bound(n.Max) + ")"
+		return e.viewWithBounds(e.eval(n.X, nil), n, false)
 	case *ast.CompositeLit:
 		t := info.TypeOf(n)
 		if m := e.mapType(t, n); m != nil {

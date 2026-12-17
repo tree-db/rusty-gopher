@@ -84,11 +84,16 @@ pub fn g_main() {
     }
     let mut g_sumV: i64 = (0i64);
     {
-        let _grange = ((g_backing).clone()).view(
-            Some(usize::try_from((1i64)).expect("slice bound out of range")),
-            Some(usize::try_from((3i64)).expect("slice bound out of range")),
-            None,
-        );
+        let _grange = {
+            let _g_view_host = &((g_backing).clone());
+            let _g_view_bound0 = (1i64);
+            let _g_view_bound1 = (3i64);
+            _g_view_host.view(
+                Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                None,
+            )
+        };
         'go_loop_1296: for _gri in 0.._grange.len() {
             let _grvalue = _grange.get(_gri as usize);
             let g_v = _grvalue;

@@ -11,37 +11,37 @@
     {
       "code": "unused_assignments",
       "path": "src/ported/internal/mvcckey/codec.rs",
-      "line": 350,
+      "line": 367,
       "message": "value assigned to `g_prefix` is never read"
     },
     {
       "code": "unused_assignments",
       "path": "src/ported/internal/mvcckey/codec.rs",
-      "line": 351,
+      "line": 368,
       "message": "value assigned to `g_ok` is never read"
     },
     {
       "code": "unused_assignments",
       "path": "src/ported/internal/mvcckey/codec.rs",
-      "line": 474,
+      "line": 502,
       "message": "value assigned to `g_err` is never read"
     },
     {
       "code": "unused_assignments",
       "path": "src/ported/internal/mvcckey/codec.rs",
-      "line": 536,
+      "line": 567,
       "message": "value assigned to `g_err` is never read"
     },
     {
       "code": "unused_assignments",
       "path": "src/ported/internal/mvcckey/codec.rs",
-      "line": 593,
+      "line": 624,
       "message": "value assigned to `g_bodyEnd` is never read"
     },
     {
       "code": "unused_assignments",
       "path": "src/ported/internal/mvcckey/codec.rs",
-      "line": 595,
+      "line": 626,
       "message": "value assigned to `g_timestamp` is never read"
     },
     {
