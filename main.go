@@ -52,6 +52,7 @@ type Compiler struct {
 	usesLoopLabels                        bool
 	usesRuneTestValues                    bool
 	usesRuneTestDiagnostics               bool
+	usesUnsignedHexTestDiagnostics        bool
 
 	searchPrimitives     searchPrimitives
 	usesTypedPanic       bool

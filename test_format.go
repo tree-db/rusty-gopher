@@ -80,6 +80,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			}
 			if ty, builtin := types.Unalias(typ).(*types.Basic); builtin && ty.Kind() != types.Uintptr && ty.Info()&types.IsUnsigned != 0 {
 				e.basic(typ, x)
+				e.c.usesUnsignedHexTestDiagnostics = true
 				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:x}\", %s).unwrap(); } ", y)
 				continue
 			}

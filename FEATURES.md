@@ -624,6 +624,12 @@ checks those distinctions against pinned Go and native Rust.
   the current byte window without escaping it, return its count and
   nil, and nil data leaves state unchanged. Neither adapter adds
   arbitrary hash interfaces, captures, rebinding, or method values.
+- Scoped checksums and native test formatting of builtin unsigned integers
+  with `%x` activate the existing dynamic string-to-byte capacity check for
+  the selected graph. Direct checksum byte operands still qualify as
+  contents-only; neither checksum reads beyond their logical length.
+  [Capacity replay](verify-scoped-checksum-capacity.sh) checks both checksum
+  modes and the formatter independently.
 - [Replay](verify-scoped-checksums.sh) compares 2,664 rows per Rust
   profile, both fixed-count workload shapes, and exact ordering and
   scope controls. These are correctness replays, not speed comparisons.
