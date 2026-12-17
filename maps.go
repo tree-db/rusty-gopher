@@ -357,6 +357,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// Constant-length and nonescaping reads are not an order
 				// guarantee: the reader's ordinary call may have effects.
 				e.checkSiblingTrapOrder(group, "direct byte read graph mixes calls with potentially trapping operands")
+			case e.c.byteIndexedGenericOrder:
+				// The reached specialization can contain a checked byte
+				// access even when neither operand mentions the template.
+				e.checkSiblingTrapOrder(group, "generic byte-indexed graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through

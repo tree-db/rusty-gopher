@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/constant"
+	"go/token"
 	"go/types"
 	"sort"
 	"strings"
@@ -22,11 +24,12 @@ type genericSpec struct {
 	helper     *testHelper
 }
 type genericDecl struct {
-	node   *ast.FuncDecl
-	pkg    *Package
-	origin *types.Signature
-	specs  map[string]*genericSpec
-	layout *abiSizePlan
+	node        *ast.FuncDecl
+	pkg         *Package
+	origin      *types.Signature
+	specs       map[string]*genericSpec
+	layout      *abiSizePlan
+	byteIndexed bool
 }
 
 func genericCallee(x ast.Expr) *ast.Ident {
@@ -55,9 +58,69 @@ func genericScalar(t types.Type) bool {
 	return false
 }
 
-// The initial closed-world subset has scalar formals and a scalar, first-order
-// body. Do not silently relax this check without implementing type substitution
-// through compound types and a reachable instance graph.
+// A byte-indexed helper is the one compound exception to the first-order scalar
+// subset. Check exact type identity, not aliases' spellings or path names. A
+// named underlying string/slice, a tilde term, or an additional interface
+// bound is not this profile.
+func genericByteIndexType(t types.Type) string {
+	if b, ok := t.(*types.Basic); ok && b.Kind() == types.String {
+		return "string"
+	}
+	if s, ok := t.(*types.Slice); ok && types.Identical(s.Elem(), types.Typ[types.Uint8]) {
+		return "[]uint8"
+	}
+	return ""
+}
+
+func genericByteIndexScalar(t types.Type) bool {
+	if b, ok := t.(*types.Basic); ok && b.Kind() == types.Uintptr {
+		return true // checked amd64 word width; this is not a pointer value
+	}
+	return genericScalar(t)
+}
+
+func genericByteIndexParameter(p *Package, f *ast.FuncDecl, sig *types.Signature) (*types.Var, *types.TypeParam) {
+	if sig.TypeParams().Len() != 1 || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
+		!genericByteIndexScalar(sig.Results().At(0).Type()) {
+		return nil, nil
+	}
+	tp := sig.TypeParams().At(0)
+	v := sig.Params().At(0)
+	if v.Type() != tp || v.Name() == "_" || v.Name() == "" {
+		return nil, nil
+	}
+	iface, ok := tp.Constraint().Underlying().(*types.Interface)
+	if !ok || iface.NumMethods() != 0 || iface.NumEmbeddeds() != 1 {
+		return nil, nil
+	}
+	u, ok := iface.EmbeddedType(0).(*types.Union)
+	if !ok || u.Len() != 2 || u.Term(0).Tilde() || u.Term(1).Tilde() {
+		return nil, nil
+	}
+	a, b := genericByteIndexType(types.Unalias(u.Term(0).Type())), genericByteIndexType(types.Unalias(u.Term(1).Type()))
+	if !((a == "string" && b == "[]uint8") || (a == "[]uint8" && b == "string")) {
+		return nil, nil
+	}
+	// Don't narrow the preexisting scalar-only profile for declarations
+	// using the same constraint that never actually index this formal.
+	used := false
+	ast.Inspect(f.Body, func(n ast.Node) bool {
+		if x, ok := n.(*ast.IndexExpr); ok {
+			if id, ok := ast.Unparen(x.X).(*ast.Ident); ok && p.Info.Uses[id] == v {
+				used = true
+			}
+		}
+		return !used
+	})
+	if !used {
+		return nil, nil
+	}
+	return v, tp
+}
+
+// Keep first-order bodies. Only the certified byte-indexed formal may have
+// compound value types after specialization. No generic call graph is inferred
+// inside a body and no escaping reference may cross a specialization.
 func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	fn, ok := p.Info.Defs[f.Name].(*types.Func)
 	if !ok || f.Recv != nil || f.Body == nil || f.Name.Name == "_" {
@@ -72,16 +135,25 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		if layout != nil {
 			c.bad(f.Pos(), "unsupported", "Go ABI Sizeof helpers require scalar runtime parameters")
 		}
-		return &genericDecl{f, p, sig, map[string]*genericSpec{}, nil}
+		return &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}}
 	}
 	if sig.Variadic() || sig.Results().Len() > 1 {
 		c.bad(f.Pos(), "unsupported", "generic scalar functions cannot be variadic or return a tuple")
+	}
+	var seq *types.Var
+	var seqType *types.TypeParam
+	if layout == nil {
+		seq, seqType = genericByteIndexParameter(p, f, sig)
+	}
+	scalar := genericScalar
+	if seq != nil {
+		scalar = genericByteIndexScalar
 	}
 	check := func(t types.Type) {
 		if layout != nil && !genericScalar(t) {
 			c.bad(f.Pos(), "unsupported", "Go ABI Sizeof runtime signature must use exact scalars")
 		}
-		if _, ok := t.(*types.TypeParam); !ok && !genericScalar(t) {
+		if _, ok := t.(*types.TypeParam); !ok && !scalar(t) {
 			c.bad(f.Pos(), "unsupported", "generic function parameter and result must be a type parameter or exact scalar")
 		}
 	}
@@ -92,6 +164,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		check(sig.Results().At(i).Type())
 	}
 	ordinaryCalls := map[*ast.Ident]bool{}
+	checkedSeq := map[*ast.Ident]bool{}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		if n == nil {
 			return true
@@ -118,7 +191,44 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 			if _, ok := ast.Unparen(q.Fun).(*ast.Ident); !ok {
 				c.bad(q.Pos(), "unsupported", "only scalar type conversions in generic function bodies")
 			}
-		case *ast.BlockStmt, *ast.IfStmt, *ast.ReturnStmt, *ast.AssignStmt, *ast.IncDecStmt, *ast.DeclStmt, *ast.GenDecl, *ast.ValueSpec, *ast.Ident, *ast.BasicLit, *ast.BinaryExpr, *ast.UnaryExpr, *ast.ParenExpr:
+		case *ast.IndexExpr:
+			id, _ := ast.Unparen(q.X).(*ast.Ident)
+			at := p.Info.Types[q.Index].Value
+			// The result and all operand types still come from Go's
+			// check of the original declaration. Only an immutable formal
+			// reference through a constant byte index reaches the emitter.
+			if seq == nil || id == nil || p.Info.Uses[id] != seq || at == nil ||
+				at.Kind() != constant.Int || !types.Identical(p.Info.TypeOf(q), types.Typ[types.Uint8]) {
+				c.bad(q.Pos(), "unsupported", "generic byte indexing requires the exact sequence formal and a constant index")
+			}
+			i, ok := constant.Int64Val(at)
+			if !ok || i < 0 {
+				c.bad(q.Index.Pos(), "unsupported", "generic byte index must be a nonnegative amd64 int")
+			}
+			checkedSeq[id] = true
+		case *ast.Ident:
+			if seq != nil && p.Info.ObjectOf(q) == seq && !checkedSeq[q] {
+				c.bad(q.Pos(), "unsupported", "generic byte sequence can only be used as the indexed formal")
+			}
+		case *ast.AssignStmt:
+			if seq != nil {
+				for _, x := range q.Lhs {
+					if ix, ok := ast.Unparen(x).(*ast.IndexExpr); ok {
+						c.bad(ix.Pos(), "unsupported", "generic byte indexing is read-only")
+					}
+				}
+			}
+		case *ast.IncDecStmt:
+			if seq != nil {
+				if ix, ok := ast.Unparen(q.X).(*ast.IndexExpr); ok {
+					c.bad(ix.Pos(), "unsupported", "generic byte indexing is read-only")
+				}
+			}
+		case *ast.UnaryExpr:
+			if seq != nil && q.Op == token.AND {
+				c.bad(q.Pos(), "unsupported", "taking addresses in a generic byte-indexed helper is not supported")
+			}
+		case *ast.BlockStmt, *ast.IfStmt, *ast.ReturnStmt, *ast.DeclStmt, *ast.GenDecl, *ast.ValueSpec, *ast.BasicLit, *ast.BinaryExpr, *ast.ParenExpr:
 		default:
 			c.bad(n.Pos(), "unsupported", fmt.Sprintf("generic scalar body does not lower %T", n))
 		}
@@ -130,13 +240,19 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 					if layout != nil {
 						c.bad(e.Pos(), "unsupported", "Go ABI layout type cannot appear in a runtime expression")
 					}
+					if seq != nil && x == seqType {
+						id, _ := ast.Unparen(e).(*ast.Ident)
+						if !checkedSeq[id] {
+							c.bad(e.Pos(), "unsupported", "generic byte sequence can only be used as the indexed formal")
+						}
+					}
 				case *types.Signature:
 					id, _ := e.(*ast.Ident)
 					if !ordinaryCalls[id] {
 						c.bad(e.Pos(), "unsupported", "generic scalar body contains a compound type")
 					}
 				case *types.Basic:
-					if !genericScalar(x) && x.Info()&types.IsUntyped == 0 {
+					if !scalar(x) && x.Info()&types.IsUntyped == 0 {
 						c.bad(e.Pos(), "unsupported", "generic scalar body contains a nonscalar expression")
 					}
 				default:
@@ -146,7 +262,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		}
 		return true
 	})
-	return &genericDecl{f, p, sig, map[string]*genericSpec{}, layout}
+	return &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, layout: layout, byteIndexed: seq != nil}
 }
 
 func (c *Compiler) collectGenericCalls() {
@@ -221,6 +337,16 @@ func (c *Compiler) collectGenericCalls() {
 								args[i] = key
 								abiSizes = append(abiSizes, size)
 								actual[gd.origin.TypeParams().At(i)] = t
+								continue
+							}
+							if gd.byteIndexed {
+								key := genericByteIndexType(t)
+								if key == "" {
+									c.bad(id.Pos(), "unsupported", "generic byte-indexed calls require builtin string or []byte")
+								}
+								actual[gd.origin.TypeParams().At(i)] = t
+								args[i] = key
+								c.byteIndexedGenericOrder = true
 								continue
 							}
 							helper := c.testHelpers[fn]

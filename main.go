@@ -48,6 +48,8 @@ type Package struct {
 	rebuiltFmt *rebuiltFmtEdge
 }
 type Compiler struct {
+	byteIndexedGenericOrder bool
+
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
 	heapNoInline                          bool
@@ -714,7 +716,9 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 		return "i16"
 	case types.Int8:
 		return "i8"
-	case types.Uint, types.Uint64:
+	case types.Uint, types.Uint64, types.Uintptr:
+		// The loader checks GOARCH=amd64. Numeric uintptr is a 64-bit
+		// integer, not a Rust pointer or an unsafe conversion.
 		return "u64"
 	case types.Uint32:
 		return "u32"
