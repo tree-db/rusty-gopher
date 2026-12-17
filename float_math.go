@@ -29,7 +29,7 @@ func (e Emitter) exactMathOrderCall(call *ast.CallExpr) bool {
 		return false
 	}
 	switch fn.Name() {
-	case "Abs", "Floor", "Inf", "Min", "Max":
+	case "Abs", "Floor", "Inf", "Min", "Max", "Hypot", "Sqrt":
 		return true
 	}
 	return false
@@ -54,6 +54,14 @@ func (e Emitter) exactFloatMath(call *ast.CallExpr, fn *types.Func) string {
 	case "Abs":
 		// Clear the sign bit even for NaN and negative zero.
 		return "(" + a + ").abs()"
+	case "Sqrt":
+		return "(" + a + ").sqrt()"
+	case "Hypot":
+		// Go 1.26.3 amd64 math.archHypot, rather than platform libm:
+		// infinity wins over NaN, both zero inputs return +0, and
+		// max*sqrt(1+(min/max)^2) avoids intermediate over/underflow.
+		b := e.eval(call.Args[1], sig.Params().At(1).Type())
+		return fmt.Sprintf("{ let _g_hp = (%s).abs(); let _g_hq = (%s).abs(); if _g_hp.is_infinite() || _g_hq.is_infinite() { f64::INFINITY } else if _g_hp.is_nan() || _g_hq.is_nan() { f64::NAN } else { let (_g_hi, _g_lo) = if _g_hp < _g_hq { (_g_hq, _g_hp) } else { (_g_hp, _g_hq) }; if _g_hi == 0.0 { 0.0f64 } else { let _g_ratio = _g_lo / _g_hi; _g_hi * (1.0f64 + _g_ratio * _g_ratio).sqrt() } } }", a, b)
 	case "Inf":
 		return "{ let _g_inf_sign = " + a + "; if _g_inf_sign < 0 { f64::NEG_INFINITY } else { f64::INFINITY } }"
 	case "Min", "Max":

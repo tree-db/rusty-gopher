@@ -17,15 +17,35 @@ func (e Emitter) variadicSlice(s *types.Signature, n ast.Node) *types.Slice {
 		// slice. Ellipsis retains the caller's outer backing and capacity.
 		e.c.byteSliceHeaders = true
 		e.sliceType(a, n)
+	} else if e.plainNamedValueRecord(a.Elem()) {
+		e.c.usesValueRecordPaths = true
+		e.sliceType(a, n)
 	} else {
 		e.basic(a.Elem(), n)
 	}
 	return a
 }
+
+// This signature check is shared with the enclosing-operand walk. It
+// recognizes only the newly admitted variadic record path, not arbitrary
+// calls whose final argument happens to contain a record.
+func (e Emitter) recordVariadicSignature(s *types.Signature) bool {
+	if s == nil || !s.Variadic() {
+		return false
+	}
+	a, ok := s.Params().At(s.Params().Len() - 1).Type().(*types.Slice)
+	return ok && e.plainNamedValueRecord(a.Elem())
+}
+
 func (e Emitter) variadicArgs(n *ast.CallExpr, s *types.Signature) []string {
 	a := e.variadicSlice(s, n)
 	if goBytes(types.Unalias(a.Elem())) {
 		e.checkSiblingTrapOrder(n.Args, "byte-slice variadic arguments mix calls with potentially trapping operands")
+	} else if e.plainNamedValueRecord(a.Elem()) {
+		// A value method's receiver is evaluated as a sibling of its
+		// arguments. Looking only at variadic elements misses traps in
+		// an otherwise admissible value receiver.
+		e.checkSiblingTrapOrder(append([]ast.Expr{n.Fun}, n.Args...), "record variadic call mixes calls with potentially trapping operands")
 	}
 	fixed := s.Params().Len() - 1
 	if len(n.Args) < fixed {
