@@ -97,6 +97,7 @@ type Compiler struct {
 	usesMapRange         bool
 	usesPtr              bool
 	usesBytesCompare     bool
+	usesChecksumIEEE     bool
 	usesBytesRepeat      bool
 	usesEndian           bool
 	heapClasses          string
@@ -1004,6 +1005,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
 		}
 		typ := e.valueType(t, n)
+		if _, anonymous := t.(*types.Struct); anonymous && strings.HasPrefix(typ, "crate::go_records::") {
+			// A specialized row has a type argument list in type
+			// position, and a turbofish in constructor position.
+			typ = strings.Replace(typ, "<", "::<", 1)
+		}
 		var fields []string
 		for ix, el := range n.Elts {
 			if kv, ok := el.(*ast.KeyValueExpr); ok {
@@ -1488,6 +1494,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "math/bits.Len64":
 						adapter = "bits_len64"
 						e.c.usesBitsLen64 = true
+					case "hash/crc32.ChecksumIEEE":
+						fn, ok := info.Uses[sel.Sel].(*types.Func)
+						if !ok || fn.Pkg() != pkg.Imported() {
+							e.reject(n, "wrong typed origin for ChecksumIEEE adapter")
+						}
+						e.checkSiblingTrapOrder(n.Args, "ChecksumIEEE argument mixes calls with potentially trapping operands")
+						adapter = "checksum_ieee"
+						e.c.usesChecksumIEEE = true
 					case "encoding/binary.PutUvarint":
 						adapter = "put_uvarint"
 						e.c.usesBinaryVarint = true
@@ -2605,7 +2619,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "math/bits", "sort", "slices", "strings", "io", "cmp", "flag", "unicode":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "hash/crc32", "math", "math/bits", "sort", "slices", "strings", "io", "cmp", "flag", "unicode":
 		return true
 	}
 	return false
@@ -2919,6 +2933,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_typed_panic.rs"] = []byte(runtime)
 	}
 	c.emitVarintAndBits()
+	c.emitChecksumIEEE()
 	c.emitIOAndStringAdapters(&top)
 	if c.stringScans != 0 || c.usesUnicodeLower || c.usesStringCut {
 		c.useSharedStringStorage()

@@ -282,3 +282,20 @@ The flat-record global subset admits a private immutable literal record and an e
   it does not approximate unknown growth or alias effects. A bounded
   warmed, single-byte read reports zero Go allocations per run and zero
   Rust allocation/reallocation calls over 64 reads; no throughput claim.
+
+### Exact IEEE CRC32 and local named test records in anonymous rows
+
+- The exact `hash/crc32.ChecksumIEEE` adapter reads the supplied shared
+  byte-slice window and preserves nil, empty, alias and offset semantics.
+  [Its replay](verify-checksum-ieee.sh) compares 1,027 Go/Rust results per
+  Rust profile. Generic `hash.Hash32` values and custom tables are not
+  implied by this adapter.
+- An anonymous test row may contain a method-free flat named record
+  declared in the surrounding test. Its Rust row takes that named type
+  as a type parameter; the original declaration still owns the name and
+  layout in the block. Same-spelled local declarations in different
+  scopes do not share identity. Nonflat local records are refused.
+- The complete upstream `easy-func/string/crc32` package translates from
+  both unchanged files and [replays](verify-easy-crc32.sh) its original
+  test and all six synchronous subtests. An independent raw-byte
+  string corpus compares 1,039 checksums per profile.

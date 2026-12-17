@@ -1,0 +1,15 @@
+package core
+
+import "hash/crc32"
+
+func Plain(data []byte) uint32 { return crc32.ChecksumIEEE(data) }
+
+func Window(data []byte, lo, hi int) uint32 {
+	return crc32.ChecksumIEEE(data[lo:hi])
+}
+
+func ChangedWindow(data []byte, lo, hi, index int, value byte) uint32 {
+	view := data[lo:hi]
+	data[index] = value
+	return crc32.ChecksumIEEE(view)
+}

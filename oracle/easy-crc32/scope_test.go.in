@@ -1,0 +1,23 @@
+package scope
+
+import "testing"
+
+func TestScopedRecordIdentity(t *testing.T) {
+	type item struct{ Text string }
+	a := struct{ L, R item }{item{"first"}, item{"second"}}
+	var same struct{ L, R item }
+	same = a
+	if same.L.Text != "first" || same.R.Text != "second" {
+		t.Fatal("outer record identity or value was lost")
+	}
+	{
+		type item struct{ Text string }
+		b := []struct{ L, R item }{{item{"inner"}, item{"other"}}}
+		if b[0].L.Text != "inner" || b[0].R.Text != "other" {
+			t.Fatal("shadowed local record identity or value was lost")
+		}
+	}
+	if a.L.Text != "first" {
+		t.Fatal("inner declaration replaced outer declaration")
+	}
+}
