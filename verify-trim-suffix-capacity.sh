@@ -114,7 +114,10 @@ func safe(raw, needle string) {
 	chain := len(((b.TrimSuffix(b.TrimSuffix(([]byte(s)), []byte(needle)), []byte("b")))))
 	copied := make([]byte,3)
 	copy(copied,b.TrimSuffix([]byte(s),[]byte(needle)))
-	eq := b.Equal(b.TrimSuffix([]byte(s),[]byte(needle)),copied[:2])
+	// Check the independently safe local bounds before the calls; keep
+	// the temporary conversion inside its contents-only consumer.
+	copiedPrefix := copied[:2]
+	eq := b.Equal(b.TrimSuffix([]byte(s),[]byte(needle)),copiedPrefix)
 	edit := b.ReplaceAll([]byte(s),[]byte(needle),[]byte("!!!"))
 	roundtrip := string(b.TrimSuffix([]byte(s), []byte(needle)))
 	fmt.Println("consumers",readLen,chain,eq,string(edit),roundtrip)
