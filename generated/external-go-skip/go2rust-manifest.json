@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "skip/skip.go",
+      "rust": "src/ported/skip/skip.rs",
+      "package": "example.org/original/skip",
+      "role": "production",
+      "sha256": "027d3351f5e6b5a77b057d823e4eb31a3e85b012f6a6f966bd6b1d310fe0e3b1"
+    },
+    {
+      "go": "skip/skip_test.go",
+      "rust": "src/ported/skip/skip_test.rs",
+      "package": "example.org/original/skip_test [example.org/original/skip.test]",
+      "role": "test",
+      "sha256": "e515e4b308088ee14a5202b474a5840b9f79528381d555b490dd8f4c4b474f4c"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "example.org/original/skip_test [example.org/original/skip.test]"
+  ]
+}

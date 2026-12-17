@@ -15,6 +15,7 @@ type testExample struct{ wanted string }
 // Apply the same runnable-output discovery as cmd/go; not every function
 // whose name starts with Example is an executable documentation test.
 func (c *Compiler) collectTestExamples() {
+	var external []*types.Func
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		for _, f := range p.Files {
@@ -41,12 +42,15 @@ func (c *Compiler) collectTestExamples() {
 				}
 				sig := fn.Type().(*types.Signature)
 				if n.Body == nil || sig.Params().Len() != 0 || sig.Results().Len() != 0 || sig.TypeParams().Len() != 0 || d.Unordered {
-					c.bad(n.Pos(), "example", "only ordered same-package Example roots without parameters or returns are supported")
+					c.bad(n.Pos(), "example", "only ordered Example roots without parameters or returns are supported")
 				}
 				if c.testExamples == nil {
 					c.testExamples = map[*types.Func]testExample{}
 				}
 				c.testExamples[fn] = testExample{strings.TrimSpace(d.Output)}
+				if p.ForTest != "" {
+					external = append(external, fn)
+				}
 			}
 		}
 	}
@@ -68,6 +72,85 @@ func (c *Compiler) collectTestExamples() {
 		if len(refs) != 0 {
 			c.bad(refs[0].Pos(), "example", "runnable Example must not be invoked as an ordinary function")
 		}
+	}
+	if len(external) != 0 {
+		c.checkExternalExampleExecution(external)
+	}
+}
+
+// Ordered transcript equality cannot qualify a traversal that the Go runtime
+// deliberately randomizes. Follow typed references through emitted helpers
+// (including passed callbacks); an interface selector can call any emitted
+// implementation of that method. This is a conservative reachability check,
+// not a proof that some use of a map is later sorted before it reaches stdout.
+func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
+	type body struct {
+		p *Package
+		d *ast.BlockStmt
+	}
+	bodies := map[*types.Func]body{}
+	methods := map[string][]*types.Func{}
+	methodID := func(fn *types.Func) string { return types.Id(fn.Pkg(), fn.Name()) }
+	for _, k := range c.keys() {
+		p := c.pkgs[k]
+		for _, f := range p.Files {
+			for _, d := range f.Decls {
+				decl, ok := d.(*ast.FuncDecl)
+				if !ok || decl.Body == nil {
+					continue
+				}
+				fn, ok := p.Info.Defs[decl.Name].(*types.Func)
+				if !ok {
+					continue
+				}
+				bodies[fn.Origin()] = body{p, decl.Body}
+				if decl.Recv != nil {
+					id := methodID(fn)
+					methods[id] = append(methods[id], fn.Origin())
+				}
+			}
+		}
+	}
+	seen := map[*types.Func]bool{}
+	var visit func(*types.Func)
+	visit = func(fn *types.Func) {
+		fn = fn.Origin()
+		b, exists := bodies[fn]
+		if !exists || seen[fn] {
+			return
+		}
+		seen[fn] = true
+		ast.Inspect(b.d, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.RangeStmt:
+				if t := b.p.Info.TypeOf(x.X); t != nil {
+					if _, isMap := t.Underlying().(*types.Map); isMap {
+						c.bad(x.Pos(), "example", "external Example reaches unordered Go map iteration")
+					}
+				}
+			case *ast.GoStmt:
+				c.bad(x.Pos(), "example", "external Example cannot launch a goroutine")
+			case *ast.Ident:
+				if g, ok := b.p.Info.ObjectOf(x).(*types.Func); ok {
+					visit(g)
+				}
+			case *ast.SelectorExpr:
+				s := b.p.Info.Selections[x]
+				if s != nil && s.Kind() != types.FieldVal {
+					if _, dynamic := s.Recv().Underlying().(*types.Interface); dynamic {
+						// Include possible promoted implementations as well
+						// as receivers that implement the full interface directly.
+						for _, g := range methods[methodID(s.Obj().(*types.Func))] {
+							visit(g)
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+	for _, fn := range roots {
+		visit(fn)
 	}
 }
 

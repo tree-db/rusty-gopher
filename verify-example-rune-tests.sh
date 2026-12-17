@@ -139,5 +139,5 @@ printf '\nfunc TestInvoke(t *testing.T){ExamplePrinter()}\n' >>"$w/go/core_test.
 refuse invoke 'runnable Example must not be invoked as an ordinary function'
 cp "$w/clean.go" "$w/go/core_test.go"
 sed -i 's@// Output:$@// Unordered output:@' "$w/go/core_test.go"
-refuse unordered 'only ordered same-package Example roots'
+refuse unordered 'only ordered Example roots'
 printf '%s\n' 'PASS Example and rune test rows: ordered/empty stdout, expected-output mutation, signed rune hex; 130 Go/Rust append/header and capacity rows/profile; unsupported captures, calls and mutations refuse'

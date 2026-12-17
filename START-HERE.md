@@ -15,6 +15,20 @@ output, both Rust builds, and deliberately broken cleanup:
 
     bash verify-static-defer.sh
 
+## Run the original external Go example fixtures
+
+Two unchanged external test files from the Go 1.26.3 toolchain are available
+as complete Rust crates. The original Go doc example checks its exact ordered
+`Hello, world!` transcript; the Go test-skip fixture checks an empty example
+transcript alongside two original unit tests and a subtest:
+
+    cargo test --locked --offline --manifest-path generated/external-go-doc/Cargo.toml
+    cargo test --locked --offline --manifest-path generated/external-go-skip/Cargo.toml
+
+[Read the original source and verified replay](EXTERNAL-EXAMPLES-REPLAY.md)
+or run `bash verify-external-examples.sh` to check deterministic regeneration,
+Go-free compilation, the expected-output mutation, and declined cases.
+
 ## Multi-package Diff and Txtar
 
 This example translates two unchanged Go 1.26.3
