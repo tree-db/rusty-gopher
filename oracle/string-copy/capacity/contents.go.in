@@ -1,0 +1,22 @@
+package main
+
+import "fmt"
+
+func run(s string) {
+	b := make([]byte, 2)
+	n := copy(b, s)
+	legacy := copy(b, []byte(s))
+	size := len([]byte(s))
+	first, second := b[0], b[1]
+	explicit := make([]byte, len(s))
+	written := copy(explicit, s)
+	fixed := cap(explicit)
+	fmt.Println(n, legacy, size, first, second, written, fixed)
+}
+
+func main() {
+	run("")
+	run("a")
+	run("\xfféa")
+	run("abcdefghijk")
+}

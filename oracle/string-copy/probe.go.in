@@ -1,0 +1,123 @@
+package main
+
+import (
+	"bufio"
+	std32 "encoding/base32"
+	std64 "encoding/base64"
+	"encoding/hex"
+	w32 "example.org/copy-constructor/base32"
+	w64 "example.org/copy-constructor/base64"
+	"example.org/copy-constructor/window"
+	"fmt"
+	"os"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Reflection is only in this independent Go oracle and is not translated.
+func construct(fn func() any) (result string) {
+	defer func() {
+		if err := recover(); err != nil {
+			result = "PANIC " + fmt.Sprint(err)
+		}
+	}()
+	r := reflect.ValueOf(fn()).Elem()
+	toHex := func(v reflect.Value) string {
+		b := make([]byte, v.Len())
+		for i := range b {
+			b[i] = byte(v.Index(i).Uint())
+		}
+		return encode(b)
+	}
+	strict := r.FieldByName("strict")
+	return fmt.Sprintf("OK %s %s %d %t", toHex(r.FieldByName("encode")), toHex(r.FieldByName("decodeMap")),
+		r.FieldByName("padChar").Int(), strict.IsValid() && strict.Bool())
+}
+
+func encode(b []byte) string {
+	if len(b) == 0 {
+		return "-"
+	}
+	return hex.EncodeToString(b)
+}
+func bytes(s string) []byte {
+	if s == "nil" {
+		return nil
+	}
+	if s == "-" {
+		return []byte{}
+	}
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+func number(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+var sink int
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "alloc" {
+		dst := make([]byte, 512)
+		text := strings.Repeat("字\xc0\x00", 200)
+		const loops = 10000
+		dyn := testing.AllocsPerRun(loops, func() { sink += window.Copy(dst, text) })
+		lit := testing.AllocsPerRun(loops, func() { sink += window.CopyLiteral(dst) })
+		fmt.Printf("allocations per copy: dynamic=%.0f literal=%.0f; checksum %d\n", dyn, lit, sink/(loops+1))
+		return
+	}
+	s := bufio.NewScanner(os.Stdin)
+	for s.Scan() {
+		items := strings.Fields(s.Text())
+		key := items[0] + " " + items[1]
+		switch items[0] {
+		case "C32", "C64":
+			src := string(bytes(items[2]))
+			var witness, stock string
+			if items[0] == "C32" {
+				witness = construct(func() any { return w32.NewEncoding(src) })
+				stock = construct(func() any { return std32.NewEncoding(src) })
+			} else {
+				witness = construct(func() any { return w64.NewEncoding(src) })
+				stock = construct(func() any { return std64.NewEncoding(src) })
+			}
+			if witness != stock {
+				panic("extracted constructor diverges from Go standard library")
+			}
+			fmt.Println(key, witness)
+		case "W":
+			back := bytes(items[3])
+			start, end, limit := number(items[4]), number(items[5]), number(items[6])
+			src, lo, hi := string(bytes(items[7])), number(items[8]), number(items[9])
+			dst := back[start:end:limit]
+			var n int
+			switch items[2] {
+			case "D":
+				n = window.Copy(dst, src[lo:hi])
+			case "N":
+				n = window.CopyNamed(window.ByteWindow(dst), window.RawText(src[lo:hi]))
+			case "V":
+				n = window.CopyView(back, start, end, limit, src, lo, hi)
+			case "L":
+				n = window.CopyLiteral(dst)
+			default:
+				panic("unrecognized witness case")
+			}
+			fmt.Printf("%s %d %d %d %t %s\n", key, n, len(dst), cap(dst), dst == nil, encode(back))
+		default:
+			panic("unrecognized oracle case")
+		}
+	}
+	if err := s.Err(); err != nil {
+		panic(err)
+	}
+}

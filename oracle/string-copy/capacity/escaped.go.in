@@ -1,0 +1,24 @@
+package main
+
+import "fmt"
+
+//go:noinline
+func Make(s string) []byte { return []byte(s) }
+
+func Copied(s string) int {
+	b := make([]byte, 1)
+	return copy(b, s)
+}
+
+func main() {
+	small := Make("abc")
+	small[0] = 'X'
+	n := Copied("a")
+	l1, c1, v1 := len(small), cap(small), small[0]
+	fmt.Println(n, l1, c1, v1)
+	other := Make("abcdefghijk")
+	other[1] = 'X'
+	n = Copied("b")
+	l2, c2, v2 := len(other), cap(other), other[1]
+	fmt.Println(n, l2, c2, v2)
+}

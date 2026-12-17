@@ -113,6 +113,7 @@ type Compiler struct {
 	usesSlicesSort       bool
 	usesSlicesEqual      bool
 	usesSlicesGrow       bool
+	usesStringCopy       bool
 	usesExampleIntSlice  bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
@@ -992,13 +993,7 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	case constant.Bool:
 		return tv.Value.String()
 	case constant.String:
-		v := []byte(constant.StringVal(tv.Value))
-		var b strings.Builder
-		b.WriteString("crate::go_string::Str::new(&[")
-		for _, x := range v {
-			fmt.Fprintf(&b, "%d,", x)
-		}
-		return b.String() + "])"
+		return "crate::go_string::Str::new(" + rustByteLiteral(constant.StringVal(tv.Value)) + ")"
 	case constant.Int:
 		return "(" + tv.Value.ExactString() + s + ")"
 	}
@@ -1471,6 +1466,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if dst := stringCopyDestination(e.p, n); dst != nil {
+			return e.stringCopy(n, dst)
+		}
 		if !e.skipPanicOrder {
 			if kind := e.diffOperandAdapter(n); kind != "" {
 				e.checkSiblingTrapOrder(n.Args, string(kind)+" adapter arguments mix calls with potentially trapping operands")
@@ -2993,7 +2991,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	code = receiverSlot + resultDecls.String() + code
 	if hasExample {
-		code = "crate::go_example::run(|| {\n" + code + "}, " + formatExampleBytes(ex.wanted) + ");\n"
+		code = "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
 	} else if isHarness {
 		if e.benchmark != nil {
 			code = e.benchmarkPrelude() + code
@@ -3416,6 +3414,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesSlicesGrow {
 			ts += slicesGrowRuntime
+		}
+		if c.usesStringCopy {
+			ts += stringCopyRuntime
 		}
 		if c.usesReturnedRuneBytes {
 			ts += returnedRuneBytesRuntime

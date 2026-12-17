@@ -131,7 +131,7 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	top.WriteString("#[cfg(test)] mod go_example;\n")
 }
 
-func formatExampleBytes(s string) string {
+func rustByteLiteral(s string) string {
 	var b strings.Builder
 	b.WriteString("&[")
 	for i := 0; i < len(s); i++ {
