@@ -1,0 +1,1 @@
+{"provided":["bytes.IndexByte","unicode/utf8.Valid","encoding/json.Valid (JSON v1 syntax)","strconv.ParseUint (base 16, bit size 16)","encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)","hash/crc32.MakeTable(0) and Checksum (scoped table)","hash/fnv.New32 (scoped FNV-1 Write, Sum32, Reset)"]}

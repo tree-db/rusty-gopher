@@ -85,11 +85,20 @@ func (e Emitter) checkArrayForInitViews(n *ast.ForStmt) {
 		if x, ok := at.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 			return false
 		}
-		if x, ok := at.(*ast.SliceExpr); ok {
-			if s := e.arrayFieldSelector(x.X); s != nil {
+		var array ast.Expr
+		switch x := at.(type) {
+		case *ast.SliceExpr:
+			array = x.X
+		case *ast.UnaryExpr:
+			if x.Op == token.AND && fixedArrayPointer(e.p.Info.TypeOf(x)) != nil {
+				array = x.X
+			}
+		}
+		if array != nil {
+			if s := e.arrayFieldSelector(array); s != nil {
 				if id, ok := ast.Unparen(s.X).(*ast.Ident); ok {
 					if v, ok := e.p.Info.ObjectOf(id).(*types.Var); ok && owners[v] {
-						e.reject(x, "array field view of a for-init binding needs per-iteration storage")
+						e.reject(at, "array field view of a for-init binding needs per-iteration storage")
 					}
 				}
 			}

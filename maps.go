@@ -75,6 +75,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		format       formatOrder     // operand contains a newly admitted typed format adapter
 		newIOOrder   bool            // operand contains a newly admitted buffered or Unicode operation
 		runeText     bool            // operand contains a newly admitted exact rune conversion
+		arrayPtr     bool            // operand contains an admitted pointer-to-array access
+		checksum     bool            // operand contains a typed scoped checksum call
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -94,8 +96,13 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			ast.Inspect(owner, visit)
 		}
 		visit = func(n ast.Node) bool {
-			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
-				return false
+			if x, ok := n.(ast.Expr); ok {
+				if e.unevaluatedOrderExpr(x) {
+					return false
+				}
+				// Evaluated pointer results reach enclosing arithmetic
+				// through len/cap/nil tests as well as via indexing.
+				f.arrayPtr = f.arrayPtr || fixedArrayPointer(e.p.Info.TypeOf(x)) != nil
 			}
 			switch p := n.(type) {
 			case *ast.FuncLit:
@@ -103,6 +110,15 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			case *ast.UnaryExpr:
 				if p.Op == token.AND && e.slotVar(p.X) != nil {
 					return false
+				}
+				if p.Op == token.AND && fixedArrayPointer(e.p.Info.TypeOf(p)) != nil {
+					if field := e.arrayFieldSelector(p.X); field != nil {
+						indirect := e.p.Info.Selections[field].Indirect()
+						f.arrayPtr = f.arrayPtr || indirect
+						f.lookup = f.lookup || indirect
+						visitPlace(field.X)
+						return false
+					}
 				}
 			case *ast.StarExpr:
 				if e.ptrElem(e.p.Info.TypeOf(p.X)) != nil {
@@ -130,6 +146,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					return false
 				}
 			case *ast.SliceExpr:
+				if fixedArrayPointer(e.p.Info.TypeOf(p.X)) != nil {
+					f.arrayPtr = true
+					f.lookup = true
+				}
 				if field := e.arrayFieldSelector(p.X); field != nil {
 					// Creating an array field view clones its header,
 					// not its contents. Still inspect the real owner
@@ -146,6 +166,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			case *ast.IndexExpr:
 				if f.adapter == "" && e.staticIntTableOperand(p) {
 					f.adapter = diffOperandKind("static integer table")
+				}
+				if fixedArrayPointer(e.p.Info.TypeOf(p.X)) != nil {
+					f.arrayPtr = true
+					f.lookup = true
 				}
 				if e.arraySlotVar(p.X) != nil || e.arrayFieldSelector(p.X) != nil {
 					f.lookup = true
@@ -165,6 +189,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
 				f.format = max(f.format, e.formatOrderCall(p))
 				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
+				f.checksum = f.checksum || e.scopedChecksumOrder(p)
+				f.arrayPtr = f.arrayPtr || e.addressedArrayReceiverCall(p)
 				runeSnapshot := runeSnapshotInput(e.p, p) != nil
 				f.runeText = f.runeText || runeSnapshot || runeScalarTextInput(e.p, p) != nil
 				if byteSnapshotInput(e.p, p) != nil || runeSnapshot {
@@ -230,6 +256,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
 			old.newIOOrder = old.newIOOrder || f.newIOOrder
 			old.runeText = old.runeText || f.runeText
+			old.arrayPtr = old.arrayPtr || f.arrayPtr
+			old.checksum = old.checksum || f.checksum
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
@@ -239,6 +267,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		if len(group) > 1 {
 			// Evaluating an adapter's own arguments safely does not order a
 			// trap in another expression against the adapter or its arguments.
+			call, isCall := n.(*ast.CallExpr)
+			// A conversion has one evaluated operand, not a callable receiver.
+			// Its nested rune expression receives its own check.
+			conversionCall := isCall && e.p.Info.Types[call.Fun].IsType()
 			switch {
 			case old.format != legacyFormat:
 				e.checkSiblingTrapOrder(group, old.format.diagnostic())
@@ -246,16 +278,14 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "math adapter sibling expressions mix calls with potentially trapping operands")
 			case old.adapter != "":
 				e.checkSiblingTrapOrder(group, string(old.adapter)+" adapter in enclosing operands mixes calls with potentially trapping operands")
-			case old.runeText:
-				if call, ok := n.(*ast.CallExpr); ok && e.p.Info.Types[call.Fun].IsType() {
-					// A conversion has one evaluated operand, not a callable
-					// receiver. Nested groups and the direct conversion
-					// checks still cover its argument.
-					break
-				}
+			case old.runeText && !conversionCall:
 				e.checkSiblingTrapOrder(group, "rune text conversion in enclosing operands mixes calls with potentially trapping operands")
+			case old.checksum:
+				e.checkSiblingTrapOrder(group, "scoped checksum sibling expressions mix calls with potentially trapping operands")
 			case old.newIOOrder:
 				e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
+			case old.arrayPtr:
+				e.checkSiblingTrapOrder(group, "array pointer sibling expressions mix calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through

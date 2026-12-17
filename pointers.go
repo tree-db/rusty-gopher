@@ -38,6 +38,29 @@ func (e Emitter) slotVar(x ast.Expr) *types.Var {
 	}
 	return v
 }
+
+// The same typed address witness drives actual variable slots and the
+// pre-emission registry of new value-receiver method call paths.
+func (e Emitter) slotAddressOperand(n ast.Node) ast.Expr {
+	info := e.p.Info
+	switch a := n.(type) {
+	case *ast.UnaryExpr:
+		if a.Op == token.AND {
+			return a.X
+		}
+	case *ast.CallExpr:
+		if x, ok := ast.Unparen(a.Fun).(*ast.SelectorExpr); ok {
+			if sel := info.Selections[x]; sel != nil && sel.Kind() == types.MethodVal && len(sel.Index()) == 1 {
+				rs := sel.Obj().(*types.Func).Type().(*types.Signature).Recv().Type()
+				if el := e.ptrElem(rs); el != nil && types.Identical(sel.Recv(), el) {
+					return x.X
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (e Emitter) findSlots(f *ast.FuncDecl, sig *types.Signature) map[*types.Var]bool {
 	info := e.p.Info
 	out := map[*types.Var]bool{}
@@ -73,20 +96,10 @@ func (e Emitter) findSlots(f *ast.FuncDecl, sig *types.Signature) map[*types.Var
 		}
 	}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
+		if operand := e.slotAddressOperand(n); operand != nil {
+			add(operand)
+		}
 		switch a := n.(type) {
-		case *ast.UnaryExpr:
-			if a.Op == token.AND {
-				add(a.X)
-			}
-		case *ast.CallExpr:
-			if x, ok := ast.Unparen(a.Fun).(*ast.SelectorExpr); ok {
-				if sel := info.Selections[x]; sel != nil && sel.Kind() == types.MethodVal && len(sel.Index()) == 1 {
-					rs := sel.Obj().(*types.Func).Type().(*types.Signature).Recv().Type()
-					if el := e.ptrElem(rs); el != nil && types.Identical(sel.Recv(), el) {
-						add(x.X)
-					}
-				}
-			}
 		case *ast.RangeStmt:
 			if a.Tok == token.DEFINE {
 				ban(a.Key)
@@ -102,7 +115,10 @@ func (e Emitter) findSlots(f *ast.FuncDecl, sig *types.Signature) map[*types.Var
 		return true
 	})
 	for v := range out {
-		if forbid[v] || params[v] {
+		// A value receiver is already this invocation's own record copy.
+		// Only this admitted receiver shape gets an addressable slot.
+		valueArrayReceiver := v == sig.Recv() && hasArrayFields(v.Type())
+		if forbid[v] || (params[v] && !valueArrayReceiver) {
 			e.reject(f, "address-taken loop bindings, parameters and named results are not lowered")
 		}
 	}

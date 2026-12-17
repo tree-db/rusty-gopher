@@ -1,0 +1,32 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/xxh32/xxh32zero.go",
+      "rust": "src/ported/internal/xxh32/xxh32zero.rs",
+      "package": "github.com/pierrec/lz4/v4/internal/xxh32",
+      "role": "production",
+      "sha256": "ebff4d8484bfc0ab4ebc864f787c5454e042272f0c58169d35394245c044278f"
+    },
+    {
+      "go": "internal/xxh32/xxh32zero_other.go",
+      "rust": "src/ported/internal/xxh32/xxh32zero_other.rs",
+      "package": "github.com/pierrec/lz4/v4/internal/xxh32",
+      "role": "production",
+      "sha256": "f5146648504854c1140ec0e0c1add4dd0fdb408ac54b741e0079a3db3e696536"
+    },
+    {
+      "go": "internal/xxh32/xxh32zero_test.go",
+      "rust": "src/ported/internal/xxh32/xxh32zero_test.rs",
+      "package": "github.com/pierrec/lz4/v4/internal/xxh32_test [github.com/pierrec/lz4/v4/internal/xxh32.test]",
+      "role": "test",
+      "sha256": "99743052e57f261dafe34ae5c4678c7cba20fce90bcadeb70c5dd00e64b54b8d"
+    }
+  ],
+  "not_selected": [
+    "internal/xxh32/xxh32zero_arm.go"
+  ],
+  "test_only_packages": [
+    "github.com/pierrec/lz4/v4/internal/xxh32_test [github.com/pierrec/lz4/v4/internal/xxh32.test]"
+  ]
+}

@@ -22,8 +22,10 @@ with a different positive loop count:
       --tests include --bench-replay 7 --postprocess none \
       --append-profile go1.26.3-linux-amd64-v1-heap --out /tmp/go-varint-v007-rust
 
-Use a new output directory. The optional switch applies only to same-package
-standard `BenchmarkX(*testing.B)` functions in selected test files. The tool
+Use a new output directory. The optional switch applies to standard
+`BenchmarkX(*testing.B)` functions in selected same-package test files or
+the existing separately typed external test graph. External benchmarks do
+not extend library exports or add test-augmented imports. The tool
 requires direct read-only `B.N`, standalone `ResetTimer()`, and single-string
 `Fatal`; other uses of the benchmark handle stop translation. Without explicit
 opt-in, the compiler names the benchmark roots and refuses instead of dropping

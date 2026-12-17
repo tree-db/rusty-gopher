@@ -1,0 +1,61 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+
+	"example.org/scoped-checksums/core"
+)
+
+func main() {
+	s := bufio.NewScanner(os.Stdin)
+	for s.Scan() {
+		all, err := hex.DecodeString(s.Text())
+		if err != nil || len(all) < 2 {
+			panic("invalid input")
+		}
+		first, split := int(all[0]), int(all[1])
+		p := all[2+first:]
+		if split > len(p) {
+			split = len(p)
+		}
+		a, b, c, d, e, f, g, h, i, j, k := core.Probe(p, split)
+		fmt.Printf("ROW %08x %08x %08x %08x %08x %08x %08x %d %d %d %t\n", a, b, c, d, e, f, g, h, i, j, k)
+	}
+	for _, tc := range []struct {
+		name string
+		f    func([]byte) uint32
+	}{
+		{"nil", core.CRCLiteralNil}, {"typed", core.CRCTypedNil},
+	} {
+		for _, p := range [][]byte{nil, {}, {0}} {
+			func() {
+				defer func() {
+					if recover() != nil {
+						fmt.Printf("CRC %s %d trap\n", tc.name, len(p))
+					}
+				}()
+				v := tc.f(p)
+				fmt.Printf("CRC %s %d %d\n", tc.name, len(p), v)
+			}()
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		f    func(int, []byte) int
+	}{
+		{"crc", core.CRCStaged}, {"fnv", core.FNVStaged},
+	} {
+		t := []byte{0}
+		func() {
+			defer func() {
+				if recover() != nil {
+					fmt.Printf("ORDER %s %d\n", tc.name, t[0])
+				}
+			}()
+			tc.f(0, t)
+		}()
+	}
+}

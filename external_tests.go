@@ -2,7 +2,6 @@ package main
 
 import (
 	"go/ast"
-	"go/parser"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,7 +44,7 @@ func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage,
 			fail("external-test-graph", "invalid or duplicate external test filename")
 		}
 		seen[n] = true
-		f, err := parser.ParseFile(c.fs, filepath.Join(x.Dir, n), nil, parser.ParseComments|parser.SkipObjectResolution)
+		f, err := c.parseGoFile(filepath.Join(x.Dir, n))
 		if err != nil {
 			fail("go-source", err.Error())
 		}
@@ -58,7 +57,7 @@ func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage,
 	return q
 }
 
-func (c *Compiler) checkExternalTests(q *Package) {
+func (c *Compiler) checkExternalTests(q *Package, benchmarkReplay bool) {
 	count := 0
 	for _, f := range q.Files {
 		for _, group := range f.Comments {
@@ -70,7 +69,13 @@ func (c *Compiler) checkExternalTests(q *Package) {
 		}
 
 		for _, r := range c.testFileRoots(q, f) {
-			if r.Kind != "unit" {
+			switch r.Kind {
+			case "unit":
+			case "benchmark":
+				if !benchmarkReplay {
+					c.bad(f.Pos(), "external-test-root", "external benchmark requires explicit --bench-replay: "+r.Name)
+				}
+			default:
 				c.bad(f.Pos(), "external-test-root", "external tests cannot include "+r.Kind+" "+r.Name)
 			}
 			count++
@@ -82,7 +87,7 @@ func (c *Compiler) checkExternalTests(q *Package) {
 		}
 	}
 	if count == 0 {
-		fail("external-test-root", "expected at least one supported external Go unit test")
+		fail("external-test-root", "expected at least one supported external Go unit test or benchmark workload")
 	}
 }
 

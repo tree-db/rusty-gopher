@@ -44,6 +44,9 @@ func (c *Compiler) collectBenchmarks() {
 				fn := p.Info.Defs[n.Name].(*types.Func)
 				h := fn.Type().(*types.Signature).Params().At(0)
 				c.benchmarkHandles[fn] = h
+				if p.ForTest != "" && c.testOnly[k] {
+					c.usesExternalBenchmarks = true
+				}
 				list = append(list, found{Emitter{c: c, p: p, benchmark: h}, n})
 				labels = append(labels, p.ImportPath+"."+n.Name.Name)
 			}
@@ -51,7 +54,7 @@ func (c *Compiler) collectBenchmarks() {
 	}
 	if len(list) == 0 {
 		if c.benchmarkN != 0 {
-			fail("benchmark-replay", "no original benchmark roots in the selected same-package tests")
+			fail("benchmark-replay", "no original benchmark roots in the selected Go tests")
 		}
 		return
 	}
