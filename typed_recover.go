@@ -13,6 +13,7 @@ type typedRecoverPlan struct {
 	caught  *taggedErrorPlan
 	outputs *types.Tuple
 	result  *types.Var
+	slots   map[*types.Var]string
 }
 
 // Certify a leading deferred catch of exactly one named string error,
@@ -116,14 +117,39 @@ func (e Emitter) planTypedRecover(f *ast.FuncDecl, sig *types.Signature) *typedR
 	if !nilCase || !otherwise || plan.caught == nil {
 		fail(d)
 	}
+	resultByName := make(map[string]int, plan.outputs.Len())
 	for i := 0; i < plan.outputs.Len(); i++ {
 		named := plan.outputs.At(i)
 		if named.Name() == "" || named.Name() == "_" {
 			fail(d)
 		}
+		resultByName[named.Name()] = i
+	}
+	// Only the original named result gets a reserved Rust name. A
+	// synthetic return store must reach it even inside a Rust scope
+	// that declares a source variable with the same spelling.
+	shadow := func(obj types.Object) {
+		v, ok := obj.(*types.Var)
+		if !ok || v.IsField() {
+			return
+		}
+		i, ok := resultByName[v.Name()]
+		if !ok || v == plan.outputs.At(i) {
+			return
+		}
+		if plan.slots == nil {
+			plan.slots = map[*types.Var]string{}
+		}
+		plan.slots[plan.outputs.At(i)] = fmt.Sprintf("_g_recover_slot%d", i)
 	}
 	for _, s := range f.Body.List[1:] {
 		ast.Inspect(s, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.Ident:
+				shadow(e.p.Info.Defs[n])
+			case *ast.CaseClause:
+				shadow(e.p.Info.Implicits[n])
+			}
 			if _, ok := n.(*ast.FuncLit); ok {
 				fail(n)
 			}

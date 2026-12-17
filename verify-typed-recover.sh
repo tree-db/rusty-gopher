@@ -4,6 +4,7 @@ d=$(cd "$(dirname "$0")" && pwd)
 w=$(mktemp -d);trap 'rm -rf "$w"' EXIT
 unset CARGO_TARGET_DIR
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS=
+test "$(go env GOVERSION GOOS GOARCH | paste -sd /)" = go1.26.3/linux/amd64
 (cd "$d";go build -buildvcs=false -trimpath -o "$w/gopher" .)
 mkdir -p "$w/go/cmd/oracle"
 printf 'module example.org/rg/recover\ngo 1.26.0\n' >"$w/go/go.mod"
@@ -66,6 +67,32 @@ func AssertSyntax(e error) (string,bool) {
  x,ok:=e.(Syntax)
  return string(x),ok
 }
+func forward(n int,e error) (int,error) {return n+1,e}
+func ShadowPair(mode int) (out int,err error) {
+ defer func(){e:=recover();switch e:=e.(type){case nil:return;case Syntax:err=e;default:panic(e)}}()
+ out=40
+ if mode==1 {out:=mode+1;return out,nil}
+ if mode==2 {out,err:=10,errors.New("forwarded");return forward(out,err)}
+ if mode==3 {
+  out,err:=20,errors.New("shadow before trap")
+  if err==nil{return out,nil}
+  return out,evalFails(3)
+ }
+ if mode==4 {for _,out:=range []int{31}{return out,nil}}
+ out,increment:=out,5
+ out+=increment
+ return
+}
+func ShadowOne(on bool) (err error) {
+ defer func(){e:=recover();switch e:=e.(type){case nil:return;case Syntax:err=e;default:panic(e)}}()
+ if on {err:=errors.New("inner");return err}
+ return
+}
+func ShadowSwitch(s string) (err error) {
+ defer func(){e:=recover();switch e:=e.(type){case nil:return;case Syntax:err=e;default:panic(e)}}()
+ var e error=Syntax(s)
+ switch err:=e.(type){case Syntax:return err;default:return nil}
+}
 GO
 cat >"$w/go/parser_test.go" <<'GO'
 package parser
@@ -93,6 +120,22 @@ func TestRecovery(t *testing.T){
  if ok||missing!=""{t.Fatal("wrong dynamic type must return zero plus false")}
 }
 func errorsText() error {return Syntax("different")}
+func TestShadowedNamedResults(t *testing.T) {
+ n,e:=ShadowPair(1)
+ if n!=2||e!=nil{t.Fatal("scalar shadow captured a synthetic return assignment")}
+ n,e=ShadowPair(2)
+ if n!=11||e==nil||e.Error()!="forwarded"{t.Fatal("forwarded tuple did not reach both slots")}
+ n,e=ShadowPair(3)
+ if n!=40||e==nil||e.Error()!="return\x00value"{t.Fatal("a later panicking operand committed a named result or bypassed the catcher")}
+ n,e=ShadowPair(4)
+ if n!=31||e!=nil{t.Fatal("range shadow captured a result slot")}
+ n,e=ShadowPair(0)
+ if n!=45||e!=nil{t.Fatal("ordinary mixed declaration, update and naked return must use the same renamed result")}
+ e=ShadowOne(true)
+ if e==nil||e.Error()!="inner"||ShadowOne(false)!=nil{t.Fatal("single error shadow or nil return")}
+ s,ok:=AssertSyntax(ShadowSwitch("switch"))
+ if !ok||s!="switch"{t.Fatal("implicit type-switch shadow captured a named error result")}
+}
 GO
 cat >"$w/go/cmd/oracle/main.go" <<'GO'
 package main
@@ -214,4 +257,4 @@ reject 'func late()(err error){_ = 5;defer func(){_ = recover()}();return nil}' 
 reject 'func multi()(err error){defer func(){_ = recover()}();defer func(){}();return nil}' multi
 reject 'func escaped()(err error){ f:=func(){_ = recover()};defer f();return nil }' escape
 reject 'func swallow()(err error){defer func(){e:=recover();switch e:=e.(type){case nil:return;case Syntax:err=e;default:panic("replacement")}}();return nil}' wrong-default
-echo 'PASS: Go/native normal and typed recovery, partial/named results and RHS trap phases, unchanged nonmatching payload identity, and strict defer refusals'
+echo 'PASS: Go/native typed recovery, typed named-slot shadowing and forwarding, preserved RHS trap phases and unrelated panic identity, strict defer refusals'

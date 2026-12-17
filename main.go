@@ -499,6 +499,13 @@ func (e Emitter) object(o types.Object, s string) string {
 	if capture := e.recursiveBorrow[o]; capture != "" {
 		return "(*" + capture + ")"
 	}
+	if e.typedRecover != nil {
+		if v, ok := o.(*types.Var); ok {
+			if slot := e.typedRecover.slots[v]; slot != "" {
+				return slot
+			}
+		}
+	}
 	if o != nil && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() {
 		if _, ok := e.c.pkgs[o.Pkg().Path()]; !ok {
 			panic("unexpected external object")
@@ -2395,7 +2402,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 				v := sig.Results().At(i)
 				results[i] = e.valueType(v.Type(), f)
 				if v.Name() != "" {
-					local := name(v.Name())
+					local := e.object(v, v.Name())
 					if v.Name() == "_" {
 						local = fmt.Sprintf("_g_blank_result_%d", i)
 					}
