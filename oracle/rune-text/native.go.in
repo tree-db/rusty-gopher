@@ -1,0 +1,22 @@
+package main
+
+import (
+	p "example.org/rune-text-replay/probe"
+	"fmt"
+	"math"
+)
+
+func main() {
+	for i := 0; i < 256; i++ {
+		fmt.Printf("B %d %x\n", i, p.Octet(byte(i)))
+	}
+	for _, r := range []rune{math.MinInt32, -99, -1, 0, 1, 127, 128, 2047, 2048, 0xd7ff, 0xd800, 0xdfff, 0xe000, 0xfffd, 0xffff, 0x10000, 0x10ffff, 0x110000, math.MaxInt32} {
+		fmt.Printf("R %d %x\n", r, p.Rune(r))
+	}
+	for _, s := range [][]rune{nil, {}, {0}, {0x61, 0x301}, {0x1f1e9, 0x1f1ea, 0x1f3fd}, {-4, 0x61, 0xd800, 0x110000, 0x10ffff}} {
+		fmt.Printf("S %d %x\n", p.Sized(s), p.Text(s))
+	}
+	rs := []rune{0x61, 0x301}
+	a, b := p.Snap(rs)
+	fmt.Printf("A %x %x %d\n", a, b, rs[0])
+}

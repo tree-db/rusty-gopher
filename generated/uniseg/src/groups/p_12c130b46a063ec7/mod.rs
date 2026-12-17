@@ -1,0 +1,10 @@
+#[path="../../ported/doc.rs"] mod f_a20b1b3b4b2bca5b;
+#[path="../../ported/grapheme.rs"] mod f_f0568b3f09b0bfc0;
+pub use f_f0568b3f09b0bfc0::{g_grAny,g_grCR,g_grControlLF,g_grL,g_grLVV,g_grLVTT,g_grPrepend,g_grExtendedPictographic,g_grExtendedPictographicZWJ,g_grRIOdd,g_grRIEven,g_grNoBoundary,g_grBoundary,g_Graphemes,g_NewGraphemes,g_GraphemeClusterCount};
+pub(crate) use f_f0568b3f09b0bfc0::{g_grTransitions};
+#[path="../../ported/properties.rs"] mod f_e161ba761d95d749;
+pub use f_e161ba761d95d749::{g_prAny,g_prPreprend,g_prCR,g_prLF,g_prControl,g_prExtend,g_prRegionalIndicator,g_prSpacingMark,g_prL,g_prV,g_prT,g_prLV,g_prLVT,g_prZWJ,g_prExtendedPictographic,g_property};
+pub(crate) use f_e161ba761d95d749::{g_codePoints};
+#[cfg(test)] #[path="../../ported/grapheme_test.rs"] mod f_f86e81e24b4ed431;
+#[cfg(test)] pub use f_f86e81e24b4ed431::{g_decomposed};
+#[cfg(test)] pub(crate) use f_f86e81e24b4ed431::{g_testCases};

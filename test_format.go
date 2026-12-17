@@ -68,8 +68,18 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			continue
 		}
 		if diagnostics && d.verb == 'x' {
+			if testRuneSlice(typ) {
+				e.c.usesRuneTestDiagnostics = true
+				fmt.Fprintf(&b, "{ use std::io::Write as _; _g_error_line.push(91); %s.with_values(|data| { for (i,&r) in data.iter().enumerate() { if i!=0 { _g_error_line.push(32); } if r<0 { _g_error_line.push(b'-'); } write!(&mut _g_error_line, \"{:x}\", r.unsigned_abs()).unwrap(); } }); _g_error_line.push(93); } ", y)
+				continue
+			}
+			if types.Identical(typ, types.Typ[types.Int32]) {
+				e.c.usesRuneTestDiagnostics = true
+				fmt.Fprintf(&b, "{ use std::io::Write as _; let r:i32=%s; if r<0 { _g_error_line.push(b'-'); } write!(&mut _g_error_line, \"{:x}\", r.unsigned_abs()).unwrap(); } ", y)
+				continue
+			}
 			if !goBytes(typ) {
-				e.reject(x, "test %x requires an exact byte slice")
+				e.reject(x, "test %x requires exact []byte, []rune or rune")
 			}
 			e.c.usesByteStringDiagnostics = true
 			fmt.Fprintf(&b, "%s.with_values(|bytes| { let hex = b\"0123456789abcdef\"; for &v in bytes { _g_error_line.push(hex[(v >> 4) as usize]); _g_error_line.push(hex[(v & 15) as usize]); } }); ", y)
@@ -240,4 +250,8 @@ func (e Emitter) testLogf(n *ast.CallExpr) string {
 		"if _g_test_log.last() != Some(&10) { _g_test_log.push(10); } " +
 		"match std::str::from_utf8(&_g_test_log) { Ok(text) => eprint!(\"{}\", text), " +
 		"Err(_) => { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_test_log); } } }"
+}
+
+func testRuneSlice(t types.Type) bool {
+	return t != nil && types.Identical(t, types.NewSlice(types.Typ[types.Int32]))
 }

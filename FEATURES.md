@@ -15,7 +15,7 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 | Slices | Nil/empty, shared backing, literal/make, indexed read/write, reslice/copy, nested unnamed slices. Scalar `append` under explicit Go 1.26.3 heap profile; not a universal capacity claim. | Unprofiled append; arbitrary append of nested slices; some compound/parallel writes. |
 | Maps | Scalar keys/values and two layers of unnamed nested maps with scalar leaves; constant literals, make, len, nil, comma-ok, checked assignment order, delete/clear, value copies alias backing. Supported local ranges use canonical initial key order and live values; static global map literals retain source order. | Stock Go randomized iteration order, pointer/record/interface keys or values, deep/named maps, nonconstant literals, compound/parallel writes, ambiguous order. |
 | Package data | Constant-initialized readonly scalars and flat tables used through admitted operations such as strings.Join and static map range. | Mutable globals, alias escape, dynamic init and init functions. Rust internals are not a stable API. |
-| Flow | If/else, basic for/range, switch without tag, loop control, primitive string panic. | Switch tags, select, go/channels, arbitrary labels and deferred work. |
+| Flow | If/else, basic for/range, switch without tag, lexical loop control (including labels directly on for/range), primitive string panic. | Switch tags in the base subset, select, go/channels, goto, labels on non-loop statements, and deferred work. |
 | Library | Narrow fmt.Println, errors.New and string/nil error semantics, UTF-8/JSON v1 validation, byte search, ParseUint 16/16, Big/LittleEndian 16/32/64, strings.Join, sort.Search. | General stdlib, I/O, sync/concurrency, custom errors, error identity, Go fmt method dispatch. |
 | Tests and cleanup | Direct same-package unit tests, Fatal, limited Errorf, opt-in fixed-count benchmark workloads, rustfmt and rustc safe fix. | Fuzzing, timed/calibrated benchmarks, general testing API, general outer-package tests, recovered panic equivalence, perf parity. |
 
@@ -31,6 +31,12 @@ See FEATURE-HISTORY.md for earlier versions.
 ## v0.14 verification additions
 
 - Scalar tagged switches, compile-time local constants, and increment/decrement of admitted integer local array/slice elements.
+- Lexically scoped `break Label` and `continue Label` can target an
+  enclosing `for` or `range` loop across nested statements. Continue on a
+  three-clause `for` runs its post step before testing the condition again;
+  a labeled break skips that post. [Loop-label replay](verify-loop-labels.sh)
+  also checks nil/range behavior and keeps `goto` and non-loop labels outside
+  the subset.
 - Local array slice views share backing with original storage. Whole-array rebind of a viewed array is rejected. Constant global array views are allowed only when consumed without mutation or alias escape.
 - Supported error identity uses allocation identity, not equal text. Read-only constant-message sentinel errors and error-valued records are admitted. Record equality with embedded errors is not lowered.
 - TreeDB MVCC: complete unchanged production codec at pinned ef5b689e, native Rust debug/release, 53,096 matching independent output records. Explicitly omitted Go test/benchmark/fuzz files from Rust generation; Go still runs them. Default remains to translate tests and fail closed.
@@ -523,3 +529,66 @@ original tests translate using existing slice and record support.
 views from wrapped snapshots, preserves ordered overlapping copies, and
 compares 130 public observations per Rust profile. This is new coverage on
 existing compiler code, not general `bytes.Buffer` or any new I/O capability.
+
+### Readonly integer transition tables and exact UTF-8 rune counts
+
+- Private package literals can hold dense `[][N]int` rows or
+  `map[[N]int][M]int` transitions for fixed widths 1–32. Row index, length
+  and capacity, exact array-key lookup and comma-ok are supported. Arrays
+  are independent value copies. Immutable tables cannot escape or be
+  mutated. Missing keys return zero with false; duplicate valid literal
+  keys retain the final Go row. Rust uses static rows and native match
+  arms, not a mutable synthetic Go map.
+- `unicode/utf8.RuneCountInString` counts every malformed byte as one
+  RuneError, using the same decoder as Go string range. It does not copy
+  the input. [The replay](verify-static-int-tables.sh) compares 1,177
+  signed bounds, lookup, ownership and UTF-8 observations per native
+  profile. This does not implement dynamic array-key maps, package
+  initialization effects or writable global arrays.
+
+### Rune–string conversions
+
+An exact builtin byte or rune converts to one Unicode scalar, replacing
+invalid rune values with RuneError. Conversion of a typed `[]rune` reads
+its current window and returns a separate immutable string. Neither
+operation changes allocation or capacity rules for subsequent string-to-byte
+conversion. [Rune replay](verify-rune-text.sh) checks 282 observations per
+native profile, retained aliases, invalid values and scope refusals.
+
+### Explicit no-inline heap profile for escaping rune-byte results
+
+The opt-in `go1.26.3-linux-amd64-v1-heap-noinline` profile on a selected
+package allows the exact direct single-return `[]byte(string([]rune))`
+shape in ordinary functions. The returned bytes have independent
+storage and the pinned Go heap size-class capacity, including zero
+spare bytes. It does not extend that proof to local conversions, tuple
+returns or arbitrary dynamic strings, and it leaves the existing profile
+unchanged. [Uniseg replay](UNISEG-REPLAY.md) exercises it on the actual
+unchanged Unicode engine and checks the default-profile refusal.
+
+### Ordered Go examples and nested rune test tables
+
+The original Uniseg v0.2.0 test file contains eight unit tests, an ordered
+stdout Example, and 622 conformance rows. [Its full replay](UNISEG-REPLAY.md)
+checks the original Output comment from executed Rust stdout using Go's
+whitespace trim. The capture is test-only and supports the exact existing
+stdout adapter plus discarded direct fmt.Printf with unadorned %d/%x/%s/%%.
+Unordered or ordinarily called Example roots fail explicitly. The private
+constant nested rune tables permit read-only ranges and proven projections;
+their backing cannot escape or be written through a row. Test-only nested
+rune append preserves Go's 24-byte scanning header capacity model.
+
+The new rune and static-table adapters, lexical loop labels, and native rune
+test/example forms also activate the existing prepublication capacity check.
+A dynamic string-to-byte conversion must have a proved contents-only use or
+explicit writable storage when capacity can be observed. A selected no-inline
+profile alone does not broaden the proof. [The isolated replay](verify-uniseg-byte-capacity.sh)
+checks the routes independently and keeps ordinary legacy scopes unchanged.
+
+For rune text and rune counts, explicitly stage sibling operands when a Go
+call can precede a bounds or arithmetic trap that Rust would evaluate first.
+A conversion is not a call that orders its arguments; an actual call still
+orders its required arguments before the next lexical call. Captured Example
+`fmt.Println` checks its arguments too; formatted Example and test
+diagnostics already use the checked formatter. [Operand-order replay](verify-uniseg-operand-order.sh)
+checks those distinctions against pinned Go and native Rust.

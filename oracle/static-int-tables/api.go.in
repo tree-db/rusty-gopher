@@ -1,0 +1,32 @@
+package probe
+
+import utf "unicode/utf8"
+
+var transitions = map[[2]int][3]int{
+	{-9223372036854775808, 9223372036854775807}: {-9223372036854775808, 0, 9223372036854775807},
+	{0, 0}:        {},
+	{7, -9}:       {2, 8, 11},
+	{1: -9, 0: 7}: {2: -11, 0: 34},
+	{0: -2}:       {1: -3},
+}
+var rows = [][3]int{
+	{-9223372036854775808, -3, 5},
+	{0, 3, 7},
+	{9223372036854775807, 0, 0},
+}
+
+func Query(a, b int) ([3]int, bool) { v, ok := transitions[[2]int{a, b}]; return v, ok }
+func Value(a, b int) [3]int         { return transitions[[2]int{a, b}] }
+func Dim() (int, int)               { return len(rows), cap(rows) }
+func Row(i int) [3]int              { return rows[i] }
+func RowCopy(i int) ([3]int, [3]int) {
+	a := rows[i]
+	a[0] = -42
+	return a, rows[i]
+}
+func Count(s string) int { return utf.RuneCountInString(s) }
+func key(t []int) [2]int { t[0]++; return [2]int{7, -9} }
+func One(t []int) ([3]int, bool) {
+	v, ok := transitions[key(t)]
+	return v, ok
+}

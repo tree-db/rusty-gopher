@@ -29,6 +29,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | Pinned unstable `slices.SortFunc` adapter in emitted Rust | Go 1.26.3 `slices/sort.go` and `slices/zsortanyfunc.go`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-diff`, `generated/diff`, owned Buffer and sealed-file read semantics | Go 1.26.3 `internal/diff`, `internal/txtar`, `bytes.Buffer`, and `os.ReadFile`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-circbuf` and `generated/circbuf` | Armon Dadgar’s circular buffer; [MIT license](upstream/go-circbuf/LICENSE). |
+| `upstream/go-uniseg`, `generated/uniseg` and Uniseg grapheme replays | Uniseg v0.2.0: [MIT license](upstream/go-uniseg/LICENSE.txt) and [Unicode data provenance](upstream/go-uniseg/PROVENANCE.md). |
 
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.

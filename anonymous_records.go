@@ -42,6 +42,11 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 			// TypeString alone can spell distinct same-named local types
 			// identically. Key by the named declaration identity as well.
 			typeKey = "@lexical-test:" + locals[k].actual
+		} else if e.test && testRuneMatrix(ft) {
+			e.c.usesRuneTestValues = true
+			hasSlice = true
+			rt = e.valueType(ft, n)
+			ft = types.NewSlice(types.NewSlice(types.Typ[types.Int32]))
 		} else if normalized := testPlainScalarSlice(ft); e.test && normalized != nil {
 			hasSlice = true
 			rt = e.valueType(ft, n)

@@ -125,6 +125,7 @@ func (e Emitter) runSubtest(call *ast.CallExpr) string {
 	})
 	child := e
 	child.naked, child.loopExit, child.loopNext = "", "", ""
+	child.loopLabels = nil
 	child.testHandles = map[*types.Var]bool{sig.Params().At(0): true}
 	child.testContext = "_g_child"
 	testName := e.eval(call.Args[0], types.Typ[types.String])

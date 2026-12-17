@@ -6,9 +6,9 @@ import (
 )
 
 // Dynamic Go conversions can get either a stack buffer or a rounded heap
-// allocation. Recheck the entire selected graph once a Diff/Txtar feature
-// admits code that was previously outside the compiler subset. A conversion
-// may live in a different helper or package from the triggering operation.
+// allocation. Recheck the selected graph when one of these guarded frontend
+// features admits code or a native test root that was previously outside the
+// subset. The conversion may be in another helper or selected dependency.
 // Constants have cap == len; proved contents-only consumers cannot observe
 // the allocation.
 func (c *Compiler) checkDynamicByteCapacity() {
@@ -44,6 +44,20 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "a read-only byte pipeline beside storage reads"
 	case len(c.localByteBuffers) != 0 || c.usesOwnedBufferSeed || c.bufferMutation != 0 || c.usesByteBufferLen:
 		feature = "new shared bytes.Buffer operations"
+	case c.usesRuneScalarText || c.usesRuneSliceText || c.usesReturnedRuneBytes:
+		feature = "rune-to-string conversion"
+	case c.stringScans&stringRuneCount != 0:
+		feature = "unicode/utf8.RuneCountInString"
+	case c.usesStaticIntTables:
+		feature = "static integer tables"
+	case c.usesLoopLabels:
+		feature = "lexically labeled loops"
+	case len(c.testExamples) != 0:
+		feature = "runnable Go examples"
+	case c.usesRuneTestValues || len(c.testRuneTables) != 0:
+		feature = "nested rune test values"
+	case c.usesRuneTestDiagnostics:
+		feature = "rune test diagnostics"
 	case c.stringScans&stringUnicodeIsSpace != 0:
 		feature = "unicode.IsSpace"
 	default:
@@ -59,7 +73,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 					return true
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
-					dynamicStringBytes(p.Info, call) && !c.byteCapacityHidden(p, call, parents) {
+					dynamicStringBytes(p.Info, call) && c.returnedRuneBytes[call] == nil && !c.byteCapacityHidden(p, call, parents) {
 					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
 				parents = append(parents, n)

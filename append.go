@@ -12,6 +12,7 @@ import (
 
 const heapBuildFlag = "-gcflags=all=-d=variablemakethreshold=0"
 const heapMode = "go1.26.3-linux-amd64-v1-heap"
+const heapNoInlineMode = "go1.26.3-linux-amd64-v1-heap-noinline"
 
 var heapSources = map[string]string{
 	"runtime/slice.go":                   "90e3cf05f3c055780fe5b8b9b1cdda27dbc5a4956c49c152fd8935b0c96375e0",
@@ -23,7 +24,17 @@ var heapSources = map[string]string{
 	"cmd/compile/internal/base/flag.go":  "796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73",
 }
 
-func loadHeapProfile(root string) (string, []byte) {
+func loadHeapProfile(root, mode string) (string, []byte, string) {
+	proofSources, goFlag := heapSources, heapBuildFlag
+	if mode == heapNoInlineMode {
+		proofSources = make(map[string]string, len(heapSources)+1)
+		for path, sum := range heapSources {
+			proofSources[path] = sum
+		}
+		proofSources["runtime/string.go"] = "ba5aca9b7febcacdbe0e49c308768d79e09da1b2ddd4184e973d9f0c33b95c75"
+		goFlag += " -l"
+	}
+
 	command := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS", "GOROOT")
 	command.Dir = root
 	raw, e := command.Output()
@@ -38,7 +49,7 @@ func loadHeapProfile(root string) (string, []byte) {
 		fail("append-profile", "requires Go 1.26.3, linux/amd64 v1, empty GOEXPERIMENT and GOFLAGS")
 	}
 	var classes string
-	for rel, digest := range heapSources {
+	for rel, digest := range proofSources {
 		data, e := os.ReadFile(filepath.Join(env["GOROOT"], "src", rel))
 		if e != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
 			fail("append-profile", "toolchain source differs: "+rel)
@@ -55,11 +66,11 @@ func loadHeapProfile(root string) (string, []byte) {
 		Profile string            `json:"profile"`
 		GoFlag  string            `json:"oracle_go_flag"`
 		Sources map[string]string `json:"go_source_sha256"`
-	}{heapMode, heapBuildFlag, heapSources}, "", "  ")
+	}{mode, goFlag, proofSources}, "", "  ")
 	if e != nil {
 		fail("append-profile", e.Error())
 	}
-	return classes, append(data, '\n')
+	return classes, append(data, '\n'), goFlag
 }
 
 const appendRuntime = `

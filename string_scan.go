@@ -11,6 +11,7 @@ const (
 	stringIndex
 	stringIndexAny
 	stringUnicodeIsSpace
+	stringRuneCount
 )
 
 func (c *Compiler) addStringScans(features []string) []string {
@@ -23,6 +24,7 @@ func (c *Compiler) addStringScans(features []string) []string {
 		{stringIndex, "strings.Index", stringIndexRuntime},
 		{stringIndexAny, "strings.IndexAny", stringIndexAnyRuntime},
 		{stringUnicodeIsSpace, "unicode.IsSpace", unicodeIsSpaceRuntime},
+		{stringRuneCount, "unicode/utf8.RuneCountInString", stringRuneCountRuntime},
 	} {
 		if c.stringScans&a.use != 0 {
 			features = append(features, strconv.Quote(a.name))
@@ -109,5 +111,12 @@ pub fn strings_index_any(src: Str, chars: Str) -> i64 {
     }
     src.char_indices().find(|&(_,rune)| chars.char_indices().any(|(_,r)|r==rune))
         .map_or(-1, |(i,_)|i as i64)
+}
+`
+
+const stringRuneCountRuntime = `
+pub fn string_rune_count(src: Str) -> i64 {
+    if src.bytes().is_ascii() { src.len() as i64 }
+    else { src.char_indices().count() as i64 }
 }
 `

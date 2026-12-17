@@ -1,0 +1,12 @@
+package probe
+
+func Octet(r byte) string   { return string(r) }
+func Rune(r rune) string    { return string(r) }
+func Text(rs []rune) string { return string(rs) }
+func Sized(rs []rune) int   { return len([]byte(string(rs))) }
+
+func Snap(rs []rune) (string, string) {
+	first := string(rs)
+	rs[0] = -7
+	return first, string(rs)
+}

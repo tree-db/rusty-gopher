@@ -241,6 +241,7 @@ func (e Emitter) closureDecl(v *types.Var, fn *ast.FuncLit) string {
 	sig := e.p.Info.TypeOf(fn).(*types.Signature)
 	child := e
 	child.naked, child.loopExit, child.loopNext = "", "", ""
+	child.loopLabels = nil
 	if len(e.testHandles) > 0 {
 		child.testHandles = map[*types.Var]bool{}
 		for t := range e.testHandles {

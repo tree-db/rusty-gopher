@@ -74,6 +74,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		mathCall     bool            // operand contains an admitted exact binary64 math adapter
 		format       formatOrder     // operand contains a newly admitted typed format adapter
 		newIOOrder   bool            // operand contains a newly admitted buffered or Unicode operation
+		runeText     bool            // operand contains a newly admitted exact rune conversion
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -143,6 +144,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					return false
 				}
 			case *ast.IndexExpr:
+				if f.adapter == "" && e.staticIntTableOperand(p) {
+					f.adapter = diffOperandKind("static integer table")
+				}
 				if e.arraySlotVar(p.X) != nil || e.arrayFieldSelector(p.X) != nil {
 					f.lookup = true
 				}
@@ -161,7 +165,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
 				f.format = max(f.format, e.formatOrderCall(p))
 				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
-				if byteSnapshotInput(e.p, p) != nil {
+				runeSnapshot := runeSnapshotInput(e.p, p) != nil
+				f.runeText = f.runeText || runeSnapshot || runeScalarTextInput(e.p, p) != nil
+				if byteSnapshotInput(e.p, p) != nil || runeSnapshot {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
 				}
@@ -223,6 +229,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.bytePlanCall = old.bytePlanCall || f.bytePlanCall
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
 			old.newIOOrder = old.newIOOrder || f.newIOOrder
+			old.runeText = old.runeText || f.runeText
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
@@ -239,6 +246,14 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "math adapter sibling expressions mix calls with potentially trapping operands")
 			case old.adapter != "":
 				e.checkSiblingTrapOrder(group, string(old.adapter)+" adapter in enclosing operands mixes calls with potentially trapping operands")
+			case old.runeText:
+				if call, ok := n.(*ast.CallExpr); ok && e.p.Info.Types[call.Fun].IsType() {
+					// A conversion has one evaluated operand, not a callable
+					// receiver. Nested groups and the direct conversion
+					// checks still cover its argument.
+					break
+				}
+				e.checkSiblingTrapOrder(group, "rune text conversion in enclosing operands mixes calls with potentially trapping operands")
 			case old.newIOOrder:
 				e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
 			}

@@ -220,6 +220,7 @@ func (e Emitter) recursiveLocalFn(plan *recursiveLocal) string {
 	child := e
 	child.recursiveBorrow = map[types.Object]string{}
 	child.naked, child.loopExit, child.loopNext = "", "", ""
+	child.loopLabels = nil
 	var params, paramTypes, paramNames []string
 	for i := 0; i < plan.signature.Params().Len(); i++ {
 		p := plan.signature.Params().At(i)
