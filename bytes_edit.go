@@ -13,38 +13,11 @@ const (
 	byteTrimSuffix
 )
 
-// Resolve the actual imported standard function, not the selector spelling.
 func (c *Compiler) standardBytesFunc(p *Package, n *ast.CallExpr) *types.Func {
-	sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
-	if !ok {
-		return nil
+	if f := c.standardImportedFunc(p, n); f != nil && f.Pkg().Path() == "bytes" {
+		return f
 	}
-	id, ok := ast.Unparen(sel.X).(*ast.Ident)
-	if !ok {
-		return nil
-	}
-	info := p.Info
-	pkg, ok := info.ObjectOf(id).(*types.PkgName)
-	if !ok || pkg.Imported().Path() != "bytes" || c.pkgs["bytes"] != nil {
-		return nil
-	}
-	f, ok := info.ObjectOf(sel.Sel).(*types.Func)
-	if !ok || f.Pkg() != pkg.Imported() {
-		return nil
-	}
-	return f
-}
-
-// These newly admitted calls evaluate byte operands before entering the
-// adapter. An unsequenced trap must not jump ahead of a sibling Go call.
-func (c *Compiler) checkedByteAdapter(p *Package, n *ast.CallExpr) bool {
-	if f := c.standardBytesFunc(p, n); f != nil {
-		switch f.Name() {
-		case "Index", "HasSuffix", "TrimSuffix", "ReplaceAll":
-			return true
-		}
-	}
-	return false
+	return nil
 }
 
 // Only exact standard-library calls use the byte helpers. In particular, the

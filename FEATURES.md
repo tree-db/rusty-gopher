@@ -314,12 +314,15 @@ Captured test-fixture reads specialize exact `os.ReadFile` only under explicit f
   conversions and explicit `make` plus `copy` remain supported.
   [Suffix capacity replay](verify-trim-suffix-capacity.sh) and
   [string-view boundary replay](verify-string-view-boundaries.sh).
-- `strings.SplitAfter` refuses sibling calls mixed with potentially trapping
-  operands when evaluation order is not proven, as do `strings.Cut` and
-  `strings.HasPrefix`. `bytes.Index`, `bytes.HasSuffix`, `bytes.TrimSuffix` and
-  `bytes.ReplaceAll` also check their arguments and enclosing operand groups.
-  Bind ambiguous operands separately in the intended order.
-  [Byte adapter ordering replay](verify-byte-adapter-order.sh).
+- `bytes.Index`, `bytes.HasSuffix`, `bytes.TrimSuffix`, `bytes.ReplaceAll`,
+  `strings.SplitAfter`, `strings.TrimSpace`, `filepath.Base`, captured
+  `filepath.Glob` / `os.ReadFile`, and writes to a checked owned buffer
+  refuse mixes of calls and potentially trapping operands whose Go evaluation
+  order is not proven, both in adapter arguments and their enclosing operand
+  groups. `strings.Cut` and `strings.HasPrefix` retain their existing argument
+  checks. Bind ambiguous operands separately in the intended order.
+  [Byte adapter replay](verify-byte-adapter-order.sh) and
+  [Diff/Txtar adapter replay](verify-diff-adapter-order.sh).
 
 ### Offline test fixtures and Linux filepath operations
 
@@ -366,3 +369,20 @@ A typed, straight-line byte helper can rebind local slice headers and call exact
 - Does not admit a general `io.Seeker`, `ReadRune` or `UnreadRune`. The
   existing Go-reader runtime and generated artifacts are unchanged when
   seeking is unused.
+
+### Exact IEEE CRC32 and local named test records in anonymous rows
+
+- The exact `hash/crc32.ChecksumIEEE` adapter reads the supplied shared
+  byte-slice window and preserves nil, empty, alias and offset semantics.
+  [Its replay](verify-checksum-ieee.sh) compares 1,027 Go/Rust results per
+  Rust profile. Generic `hash.Hash32` values and custom tables are not
+  implied by this adapter.
+- An anonymous test row may contain a method-free flat named record
+  declared in the surrounding test. Its Rust row takes that named type
+  as a type parameter; the original declaration still owns the name and
+  layout in the block. Same-spelled local declarations in different
+  scopes do not share identity. Nonflat local records are refused.
+- The complete upstream `easy-func/string/crc32` package translates from
+  both unchanged files and [replays](verify-easy-crc32.sh) its original
+  test and all six synchronous subtests. An independent raw-byte
+  string corpus compares 1,039 checksums per profile.

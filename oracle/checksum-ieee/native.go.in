@@ -1,0 +1,47 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"example.org/checksum-probe/core"
+)
+
+func number(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+func main() {
+	s := bufio.NewScanner(os.Stdin)
+	for s.Scan() {
+		p := strings.Fields(s.Text())
+		var b []byte
+		if p[0] == "~" {
+			b = []byte{}
+		} else if p[0] != "-" {
+			var err error
+			b, err = hex.DecodeString(p[0])
+			if err != nil {
+				panic(err)
+			}
+		}
+		lo, hi := number(p[1]), number(p[2])
+		a, w := core.Plain(b), core.Window(b, lo, hi)
+		z := w
+		if len(b) != 0 {
+			z = core.ChangedWindow(b, lo, hi, number(p[3]), byte(number(p[4])))
+		}
+		fmt.Printf("%08x %08x %08x\n", a, w, z)
+	}
+	if err := s.Err(); err != nil {
+		panic(err)
+	}
+}
