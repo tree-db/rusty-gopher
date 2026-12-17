@@ -235,6 +235,30 @@ func (e Emitter) pointerAssign(n *ast.AssignStmt, p, path string) string {
 	return "{ let _g_ptr_target = " + p + "; let _g_ptr_rhs = " + e.eval(n.Rhs[0], t) + "; _g_ptr_target.with_mut(|_g_ptr_place| { " + dst + " = " + r + "; }); }\n"
 }
 
+// A helper or dependency can use a builtin scalar pointer without one
+// appearing in the caller's operands or signature. Detect that feature in
+// the selected typed files before emitting any function. The runtime-use
+// flag is set while emitting and cannot safely guard earlier functions.
+func (c *Compiler) collectScalarPointerOrder() {
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, f := range p.Files {
+			ast.Inspect(f, func(node ast.Node) bool {
+				if c.scalarPointerOrder {
+					return false
+				}
+				if x, ok := node.(ast.Expr); ok && scalarPointerElem(p.Info.TypeOf(x)) != nil {
+					c.scalarPointerOrder = true
+				}
+				return !c.scalarPointerOrder
+			})
+			if c.scalarPointerOrder {
+				return
+			}
+		}
+	}
+}
+
 // A newly admitted field update can be reached through an ordinary
 // scalar helper. Mark its selected graph before emitting functions, so
 // operand checks do not depend on helper or package emission order.

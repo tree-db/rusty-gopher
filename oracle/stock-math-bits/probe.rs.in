@@ -1,0 +1,184 @@
+use go2rust_output::{go_arithmetic::ArithmeticPanic, __BITS__ as bits};
+use std::io::{self, BufRead, BufWriter, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+fn unary(w: u32, x: u64, k: i64) -> [u64; 7] {
+    macro_rules! read {
+        ($v:expr, $l:ident, $t:ident, $o:ident, $rot:ident, $rev:ident, $bytes:expr, $len:ident) => {{
+            let v = $v;
+            [
+                bits::$l(v) as u64,
+                bits::$t(v) as u64,
+                bits::$o(v) as u64,
+                bits::$rot(v, k) as u64,
+                bits::$rev(v) as u64,
+                $bytes as u64,
+                bits::$len(v) as u64,
+            ]
+        }};
+    }
+    match w {
+        8 => read!(
+            x as u8,
+            g_LeadingZeros8,
+            g_TrailingZeros8,
+            g_OnesCount8,
+            g_RotateLeft8,
+            g_Reverse8,
+            0,
+            g_Len8
+        ),
+        16 => read!(
+            x as u16,
+            g_LeadingZeros16,
+            g_TrailingZeros16,
+            g_OnesCount16,
+            g_RotateLeft16,
+            g_Reverse16,
+            bits::g_ReverseBytes16(x as u16),
+            g_Len16
+        ),
+        32 => read!(
+            x as u32,
+            g_LeadingZeros32,
+            g_TrailingZeros32,
+            g_OnesCount32,
+            g_RotateLeft32,
+            g_Reverse32,
+            bits::g_ReverseBytes32(x as u32),
+            g_Len32
+        ),
+        64 => read!(
+            x,
+            g_LeadingZeros64,
+            g_TrailingZeros64,
+            g_OnesCount64,
+            g_RotateLeft64,
+            g_Reverse64,
+            bits::g_ReverseBytes64(x),
+            g_Len64
+        ),
+        0 => read!(
+            x,
+            g_LeadingZeros,
+            g_TrailingZeros,
+            g_OnesCount,
+            g_RotateLeft,
+            g_Reverse,
+            bits::g_ReverseBytes(x),
+            g_Len
+        ),
+        _ => panic!("unrecognized unary width"),
+    }
+}
+
+fn addsub(w: u32, x: u64, y: u64, carry: u64) -> [u64; 4] {
+    macro_rules! ops {
+        ($x:expr,$y:expr,$c:expr,$add:ident,$sub:ident) => {{
+            let (s, c) = bits::$add($x, $y, $c);
+            let (d, b) = bits::$sub($x, $y, $c);
+            [s as u64, c as u64, d as u64, b as u64]
+        }};
+    }
+    match w {
+        32 => ops!(x as u32, y as u32, carry as u32, g_Add32, g_Sub32),
+        64 => ops!(x, y, carry, g_Add64, g_Sub64),
+        0 => ops!(x, y, carry, g_Add, g_Sub),
+        _ => panic!("unrecognized carry width"),
+    }
+}
+
+fn mul(w: u32, x: u64, y: u64) -> (u64, u64) {
+    match w {
+        32 => {
+            let (a, b) = bits::g_Mul32(x as u32, y as u32);
+            (a as u64, b as u64)
+        }
+        64 => bits::g_Mul64(x, y),
+        0 => bits::g_Mul(x, y),
+        _ => panic!("unrecognized multiply width"),
+    }
+}
+
+fn divide(w: u32, hi: u64, lo: u64, y: u64, only_remainder: bool) -> String {
+    let mut path = String::new();
+    let caught = catch_unwind(AssertUnwindSafe(|| {
+        let mut mark = |c, v| {
+            path.push(c);
+            v
+        };
+        let result = match (w, only_remainder) {
+            (0, true) => (0, bits::g_Rem(mark('A', hi), mark('B', lo), mark('C', y))),
+            (0, false) => bits::g_Div(mark('A', hi), mark('B', lo), mark('C', y)),
+            (32, true) => (
+                0,
+                bits::g_Rem32(
+                    mark('A', hi) as u32,
+                    mark('B', lo) as u32,
+                    mark('C', y) as u32,
+                ) as u64,
+            ),
+            (32, false) => {
+                let (q, r) = bits::g_Div32(
+                    mark('A', hi) as u32,
+                    mark('B', lo) as u32,
+                    mark('C', y) as u32,
+                );
+                (q as u64, r as u64)
+            }
+            (64, true) => (0, bits::g_Rem64(mark('A', hi), mark('B', lo), mark('C', y))),
+            (64, false) => bits::g_Div64(mark('A', hi), mark('B', lo), mark('C', y)),
+            _ => panic!("unrecognized divide width"),
+        };
+        path.push('Z');
+        result
+    }));
+    match caught {
+        Ok((q, r)) => format!("ok|{q}|{r}|{path}"),
+        Err(value) => {
+            let runtime = value
+                .downcast_ref::<ArithmeticPanic>()
+                .expect("non-runtime arithmetic payload");
+            format!(
+                "panic|{}|{}|{path}",
+                runtime.go_type_name(),
+                runtime.go_message()
+            )
+        }
+    }
+}
+
+fn main() {
+    let mut out = BufWriter::new(io::stdout().lock());
+    writeln!(out, "uint-size {}", bits::g_UintSize).unwrap();
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut t = line.split_ascii_whitespace();
+        let op = t.next().unwrap();
+        let w: u32 = t.next().unwrap().parse().unwrap();
+        let x: u64 = t.next().unwrap().parse().unwrap();
+        let y: u64 = t.next().unwrap().parse().unwrap();
+        let z: u64 = t.next().unwrap().parse().unwrap();
+        assert!(t.next().is_none());
+        write!(out, "{op} {w} {x} {y} {z}").unwrap();
+        match op {
+            "U" => {
+                for n in unary(w, x, y as i64) {
+                    write!(out, " {n}").unwrap();
+                }
+            }
+            "A" => {
+                for n in addsub(w, x, y, z) {
+                    write!(out, " {n}").unwrap();
+                }
+            }
+            "M" => {
+                let (hi, lo) = mul(w, x, y);
+                write!(out, " {hi} {lo}").unwrap();
+            }
+            "D" | "R" => write!(out, " {}", divide(w, x, y, z, op == "R")).unwrap(),
+            _ => panic!("unrecognized operation"),
+        }
+        writeln!(out).unwrap();
+    }
+}

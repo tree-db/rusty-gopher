@@ -331,6 +331,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "static defer graph mixes calls with potentially trapping operands")
 			case e.c.builtinPrintlnOrder:
 				e.checkSiblingTrapOrder(group, "builtin println graph mixes calls with potentially trapping operands")
+			case e.c.scalarPointerOrder:
+				// The call may reach a scalar pointer through an ordinary
+				// helper even when no pointer appears in these operands.
+				e.checkSiblingTrapOrder(group, "scalar-pointer graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through

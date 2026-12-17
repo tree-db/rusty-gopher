@@ -33,11 +33,16 @@ binary64 assignments and strings with arbitrary bytes.
 Three failing programs check actual Go/Rust user-effect order and failure
 status for a nil-pointer load and for plain and compound nil-pointer stores.
 For both stores the address operand and RHS run before the final nil trap.
-The replay does not equate runtime panic text or backtraces. Eleven valid-Go
+The replay does not equate runtime panic text or backtraces. Fifteen valid-Go
 programs remain refused, including interior field and slice addresses, global
 and pointer-to-pointer addresses, named results and addressed loop or closure
 variables, parallel pointer stores, unsequenced effects, and a byte
-conversion whose spare capacity would be observable. Setting
+conversion whose spare capacity would be observable. The compiler applies the
+existing sibling operand check across the selected builtin-scalar-pointer
+graph, so putting a pointer read behind an ordinary helper or dependency does
+not silently move a trap before that call. Separate statements and ordinary
+nontrapping calls still work; this does not implement general Go operand order.
+Setting
 SCALAR_POINTERS_REPLAY_OUT to a new directory saves the complete generated
 Rust for the original and all executable native controls.
 

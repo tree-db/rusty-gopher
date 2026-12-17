@@ -47,7 +47,7 @@ native(){
 
 mkdir -p "$w/cases"
 printf 'module example.invalid/scalar-pointer-controls\ngo 1.26.0\n' >"$w/cases/go.mod"
-for name in good load_nil store_nil compound_nil field element global pointer_to_pointer named loop closure_param search_param parallel mixed_read mixed_new capacity test_only; do
+for name in good load_nil store_nil compound_nil field element global pointer_to_pointer named loop closure_param search_param parallel mixed_read mixed_new direct_order hidden_order hidden_import pointer_helper_impl capacity test_only; do
  mkdir "$w/cases/$name"
 done
 cat >"$w/cases/good/p.go" <<'GO'
@@ -89,6 +89,12 @@ func searchControls(needle int) (int,int) {
  })
  return plain,shadowed
 }
+
+func associate(n int) int {
+ fmt.Println("plain helper",n)
+ return n
+}
+func loadSlot(p *int)int {return *p}
 
 func main() {
  n:=3
@@ -137,6 +143,11 @@ func main() {
  fmt.Println("predeclared alias",aPtr==alias,a,*alias)
  plain,shadowed:=searchControls(3)
  fmt.Println("search ordinary slot and shadowed local",plain,shadowed)
+ helperPair:=associate(3)+associate(4)
+ loaded:=loadSlot(&helperPair)
+ divisor:=2
+ quotient:=10/divisor
+ fmt.Println("separate ordered work",loaded+quotient)
 }
 GO
 cat >"$w/good-expect" <<'OUT'
@@ -152,6 +163,9 @@ bool false
 negative zero true
 predeclared alias true 9 9
 search ordinary slot and shadowed local 3 3
+plain helper 3
+plain helper 4
+separate ordered work 12
 OUT
 cat >"$w/cases/load_nil/p.go" <<'GO'
 package main
@@ -227,6 +241,33 @@ import "fmt"
 func Other()*int{fmt.Println("call");return new(int)}
 func F(d int)bool{return new(10/d)==Other()}
 GO
+cat >"$w/cases/direct_order/main.go" <<'GO'
+package main
+import "fmt"
+func readPointer()*int{fmt.Println("reading pointer");return nil}
+func main(){d:=0;z:=10/d+*readPointer();fmt.Println(z)}
+GO
+cat >"$w/cases/hidden_order/a_main.go" <<'GO'
+package main
+import "fmt"
+func main(){d:=0;z:=10/d+read();fmt.Println(z)}
+GO
+cat >"$w/cases/hidden_order/z_pointer.go" <<'GO'
+package main
+import "fmt"
+func read()int{var p *int;fmt.Println("reading");return *p}
+GO
+cat >"$w/cases/hidden_import/main.go" <<'GO'
+package main
+import ("fmt";"example.invalid/scalar-pointer-controls/pointer_helper_impl")
+func bridge()int{return pointer_helper_impl.Read()}
+func main(){d:=0;z:=10/d+bridge();fmt.Println(z)}
+GO
+cat >"$w/cases/pointer_helper_impl/read.go" <<'GO'
+package pointer_helper_impl
+import "fmt"
+func Read()int{var p *int;fmt.Println("reading dependency");return *p}
+GO
 cat >"$w/cases/capacity/p.go" <<'GO'
 package capacity
 func Cell() *int {return new(7)}
@@ -287,6 +328,19 @@ deny search_param 'sort.Search requires a non-addressed inline predicate paramet
 deny parallel 'pointer-backed destination requires a simple assignment'
 deny mixed_read 'separate a map, pointer or slice read from sibling calls'
 deny mixed_new 'scalar pointer sibling expressions mix calls with potentially trapping operands'
+for pkg in direct_order hidden_order hidden_import;do
+ (cd "$w/cases";go build -p 1 -buildvcs=false -o "$w/$pkg-go" "./$pkg")
+ if "$w/$pkg-go" >"$w/$pkg.stdout" 2>"$w/$pkg.stderr";then exit 1;fi
+done
+printf 'reading pointer\n' | cmp - "$w/direct_order.stdout"
+grep -Fq 'integer divide by zero' "$w/direct_order.stderr"
+printf 'reading\n' | cmp - "$w/hidden_order.stdout"
+grep -Fq 'nil pointer dereference' "$w/hidden_order.stderr"
+printf 'reading dependency\n' | cmp - "$w/hidden_import.stdout"
+grep -Fq 'nil pointer dereference' "$w/hidden_import.stderr"
+deny direct_order 'scalar pointer sibling expressions mix calls with potentially trapping operands'
+deny hidden_order 'scalar-pointer graph mixes calls with potentially trapping operands'
+deny hidden_import 'scalar-pointer graph mixes calls with potentially trapping operands'
 deny capacity 'graph using builtin scalar pointers'
 
 rm -rf "$w/cases"
@@ -320,4 +374,4 @@ fi
 sed -i 's/\*_g_ptr_place = _g_ptr_rhs;/let _ = _g_ptr_rhs;/' "$w/stock/src/ported/issue26153/issue26153.rs"
 if native "$w/stock" run --offline --locked --quiet >"$w/mutant" 2>&1; then exit 1; fi
 grep -Fq 'write incorrectly elided' "$w/mutant"
-echo 'PASS: whole original issue26153 and lost-store mutation, exact scalar alias/escape/identity/capture traces, 3 nil-load/store controls, 12 refusals, including the Go-valid Search predicate, Go-free debug and release'
+echo 'PASS: whole original issue26153 and lost-store mutation, exact scalar alias/escape/identity/capture traces, 3 nil-load/store controls, 15 refusals, including the Go-valid Search predicate and helper-hidden pointer order, Go-free debug and release'

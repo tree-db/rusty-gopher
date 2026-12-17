@@ -57,6 +57,7 @@ type Compiler struct {
 
 	searchPrimitives     searchPrimitives
 	usesTypedPanic       bool
+	stockArithmetic      *stockArithmeticPlan
 	typedPanicProduction bool
 	typedPanicTests      bool
 
@@ -68,6 +69,7 @@ type Compiler struct {
 
 	usesScalarPointers        bool
 	usesScalarPointerIdentity bool
+	scalarPointerOrder        bool
 
 	root                 string
 	workspaceOff         bool
@@ -353,6 +355,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		standard = newStockSelection(root, selector, stockDependencies)
 	}
 	c := &Compiler{root: root, workspaceOff: selector != "", fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	if standard != nil {
+		c.stockArithmetic = standard.arithmetic()
+	}
 	if pinTestByteInputs {
 		c.parsedByteCapInputs = map[string][]byte{}
 		for _, name := range []string{"go.mod", "go.sum"} {
@@ -471,6 +476,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			if len(p.XTestGoFiles) > 0 && (selector == "" || tests != "include" || p.Dir != selectedDir || p.Name == "main") {
 				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library in --tests include mode")
 			}
+			c.stockArithmetic.checkProductionFiles(p)
 			q := &Package{GoPackage: p}
 			for _, name := range append(append([]string{}, p.GoFiles...), p.TestGoFiles...) {
 				a, e := c.parseGoFile(filepath.Join(p.Dir, name))
@@ -506,6 +512,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	if standard != nil {
 		standard.finish(c, primary)
 	}
+	c.bindStockArithmetic()
 	if external != nil {
 		c.checkExternalTests(external, externalBenchmarks)
 		c.markTestOnly(primary)
@@ -513,6 +520,11 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	return c
 }
 func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
+	if c.stockArithmetic != nil {
+		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
+			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
+		}
+	}
 	if c.parsedByteCapInputs == nil {
 		return parser.ParseFile(c.fs, path, nil, parser.ParseComments|parser.SkipObjectResolution)
 	}
@@ -1479,6 +1491,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return "(" + a + " + &(" + b + "))"
 		}
 		if m, ok := map[token.Token]string{token.ADD: "wrapping_add", token.SUB: "wrapping_sub", token.MUL: "wrapping_mul", token.QUO: "wrapping_div", token.REM: "wrapping_rem"}[n.Op]; ok && (typ[0] == 'i' || typ[0] == 'u') {
+			if code := e.runtimeArithmeticBinary(n, a, b, m); code != "" {
+				return code
+			}
 			return "(" + a + ")." + m + "(" + b + ")"
 		}
 		if n.Op == token.QUO || n.Op == token.REM {
@@ -2068,6 +2083,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					}
 				case "panic":
 					if len(n.Args) == 1 {
+						if kind := e.runtimeArithmeticArgument(n.Args[0]); kind != "" {
+							return "crate::go_arithmetic::raise(crate::go_arithmetic::ArithmeticPanic::" + kind + ")"
+						}
 						if p := e.taggedErrorPlan(info.TypeOf(n.Args[0])); p != nil && p.stringValue {
 							e.markTypedPanic()
 							return fmt.Sprintf("crate::go_typed_panic::panic_named_str(%d, %s, %s)", p.id, quote(p.name), e.eval(n.Args[0], nil))
@@ -3067,6 +3085,7 @@ func (c *Compiler) emit() {
 	c.collectReturnedRuneBytes()
 	c.collectAddressedArrayReceivers()
 	c.collectScalarInterfaces()
+	c.collectScalarPointerOrder()
 	c.collectFloatFieldOrder()
 	c.collectStoredStringBytes()
 	c.collectByteBufferViews()
@@ -3159,6 +3178,9 @@ func (c *Compiler) emit() {
 					if d.Tok == token.IMPORT {
 						for _, a := range d.Specs {
 							im := a.(*ast.ImportSpec)
+							if c.stockArithmetic.aliasImport(f, im) {
+								continue
+							}
 							v := strings.Trim(im.Path.Value, "\"")
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
@@ -3201,6 +3223,10 @@ func (c *Compiler) emit() {
 					if d.Tok == token.VAR {
 						for _, raw := range d.Specs {
 							vs := raw.(*ast.ValueSpec)
+							if c.stockArithmetic != nil && c.stockArithmetic.declarations[vs] {
+								body.WriteString("// Original pinned Go runtime error alias lowered at its typed panic use.\n")
+								continue
+							}
 							if e.flagValueWitness(vs) {
 								body.WriteString("// Go type checker verified a compile-only flag.Value witness.\n")
 								continue
@@ -3276,6 +3302,9 @@ func (c *Compiler) emit() {
 			}
 			c.files[dst] = []byte(body.String())
 			raw, captured := c.parsedByteCapInputs[abs]
+			if !captured && c.stockArithmetic != nil {
+				raw, captured = c.stockArithmetic.packageSource[abs]
+			}
 			if !captured {
 				var err error
 				raw, err = os.ReadFile(abs)
@@ -3386,6 +3415,7 @@ func (c *Compiler) emit() {
 	}
 	c.appendByteEdits()
 	c.emitTaggedErrorRuntime(&top)
+	c.emitStockArithmetic(&top)
 	if c.usesTypedPanic || c.typedPanicTests {
 		if !c.typedPanicProduction {
 			top.WriteString("#[cfg(test)]\n")
