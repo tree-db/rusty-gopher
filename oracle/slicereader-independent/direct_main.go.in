@@ -1,0 +1,24 @@
+package main
+
+import (
+	"fmt"
+
+	"example.org/copy-probe/direct"
+)
+
+func record(b []byte) (out string) {
+	defer func() {
+		if recover() != nil {
+			out = "panic"
+		}
+	}()
+	s := direct.Bytes(b)
+	return fmt.Sprintf("%x", []byte(s))
+}
+
+func main() {
+	a := []byte{12, 0xff, 0x80, 0, 65, 71, 23}
+	for _, b := range [][]byte{nil, a[1:1:5], a[1:5], a[0:1], a[2:3], a[1:4:4], a[3:5]} {
+		fmt.Println(record(b))
+	}
+}

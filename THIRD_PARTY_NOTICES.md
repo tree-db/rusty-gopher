@@ -15,6 +15,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/go-gover`, `generated/gover`, `generated/gover-tests` | Go 1.26.3 `internal/gover`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-quoted`, `generated/quoted` | Go 1.26.3 `cmd/internal/quoted`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-saferio`, `generated/saferio`, and Reader/ReaderAt semantics in the emitted runtime | Go 1.26.3 `internal/saferio`, `io`, and `bytes.Reader`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
+| `upstream/go-slicereader`, `generated/slicereader` | Go 1.26.3 `internal/coverage/slicereader`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.

@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/coverage/slicereader/slicereader.go",
+      "rust": "src/ported/internal/coverage/slicereader/slicereader.rs",
+      "package": "example.org/port-slicereader/internal/coverage/slicereader",
+      "role": "production",
+      "sha256": "a2dbfa8c8d8d9c58f664e0e5b2d12c52f802bacc8c4576fec94328b73a19ed64"
+    },
+    {
+      "go": "internal/coverage/slicereader/slr_test.go",
+      "rust": "src/ported/internal/coverage/slicereader/slr_test.rs",
+      "package": "example.org/port-slicereader/internal/coverage/slicereader",
+      "role": "test",
+      "sha256": "dd4fc4e7262b894342ddca2f2654cb631c4fcb5ac543b8894f66890da8ddeb55"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,73 @@
+package main
+
+import (
+	"encoding/binary"
+	"fmt"
+	"io"
+
+	sr "example.org/port-slicereader/internal/coverage/slicereader"
+)
+
+func message(e error) string {
+	if e == nil {
+		return "-"
+	}
+	return e.Error()
+}
+
+func main() {
+	for i := 0; i < 96; i++ {
+		data := make([]byte, 160)
+		for k := range data {
+			data[k] = byte(i*17 + k*29)
+		}
+		for _, ro := range []bool{false, true} {
+			r := sr.NewReader(data, ro)
+			expected := int64((i * 19) % 77)
+			pos, er := r.Seek(expected, io.SeekStart)
+			b := r.ReadUint8()
+			u := r.ReadUint32()
+			v := r.ReadUint64()
+			s := r.ReadString(int64(i % 12))
+			fmt.Printf("cursor %d %t %d %s %02x %08x %016x %x %d\n", i, ro, pos, message(er), b, u, v, s, r.Offset())
+
+			_, _ = r.Seek(-int64(i%9), io.SeekEnd)
+			dst := make([]byte, 16)
+			for j := range dst {
+				dst[j] = 0xa5
+			}
+			n, er := r.Read(dst)
+			n0, e0 := r.Read(nil)
+			fmt.Printf("tail %d %t %d %s %d %s %x %d\n", i, ro, n, message(er), n0, message(e0), dst, r.Offset())
+
+			p2, er2 := r.Seek(-int64(i%7), io.SeekCurrent)
+			p3, er3 := r.Seek(int64(161+i), io.SeekStart)
+			p4, er4 := r.Seek(-161, io.SeekEnd)
+			p5, er5 := r.Seek(0, 19)
+			fmt.Printf("seek %d %t %d %s %d %s %d %s %d %s %d\n",
+				i, ro, p2, message(er2), p3, message(er3), p4, message(er4), p5, message(er5), r.Offset())
+		}
+	}
+	for i := 0; i < 512; i++ {
+		v := uint64(i) * 0x9e3779b97f4a7c15
+		if i < 128 {
+			v = uint64(1) << uint(i%64)
+			if i >= 64 {
+				v--
+			}
+		}
+		data := binary.AppendUvarint(nil, v)
+		r := sr.NewReader(data, true)
+		got := r.ReadULEB128()
+		fmt.Printf("uleb %d %016x %x %016x %d\n", i, v, data, got, r.Offset())
+	}
+	for i := 0; i < 32; i++ {
+		data := []byte{byte(i), 'x', 0xff, 0, 1, 2, 3, 4}
+		r := sr.NewReader(data, false)
+		data[0] ^= 0xe0
+		s := r.ReadString(2)
+		_, _ = r.Seek(0, io.SeekStart)
+		n, err := r.Read(data[1:6])
+		fmt.Printf("alias %d %x %d %s %x %d\n", i, s, n, message(err), data, r.Offset())
+	}
+}
