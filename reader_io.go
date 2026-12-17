@@ -219,6 +219,11 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			if kind != streamReader && !kind.isWriter() {
 				method = "read_at"
 			}
+		case "Seek":
+			if kind == bytesReader {
+				method = "seek"
+				e.c.usesBytesReaderSeek = true
+			}
 		}
 		if kind.isWriter() {
 			switch f.Name() {
@@ -350,6 +355,10 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 		rt, stamp.Provided = c.emitWriterIO(rt, stamp.Provided)
 		rt, stamp.Provided = c.stdStreamAdapters(rt, stamp.Provided)
 		rt, stamp.Provided = c.byteReaderAdapters(rt, stamp.Provided)
+		if c.usesBytesReaderSeek {
+			rt = append(rt, []byte(bytesReaderSeekRuntime)...)
+			stamp.Provided = append(stamp.Provided, "bytes.Reader.Seek (direct)")
+		}
 		if c.usesReadAll {
 			rt = append(rt, []byte(readAllRuntime)...)
 			stamp.Provided = append(stamp.Provided, "io.ReadAll (pinned Go 1.26.3 heap profile)")
