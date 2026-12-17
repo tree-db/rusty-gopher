@@ -10,11 +10,11 @@ export GOMAXPROCS=1 CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEB
 unset CARGO_TARGET_DIR
 test "$(go env GOVERSION GOOS GOARCH | paste -sd /)" = go1.26.3/linux/amd64
 (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$w/gopher" .)
-mkdir -p "$w/empty" "$w/go-shared" "$w/go-legacy"
+mkdir -p "$w/empty" "$w/go-shared" "$w/go-cut" "$w/go-legacy"
 cat >"$w/main.in" <<'GO'
 package main
 import ("fmt";"strings")
-func observe(s string) string { return __OBSERVE__ }
+func observe(s string) string { __OBSERVE__ }
 func write(b *strings.Builder, data []byte) {
  n,err:=b.Write(data)
  fmt.Println("write",n,err==nil)
@@ -40,11 +40,12 @@ func main() {
  fmt.Println("raw",third,last,observe(last))
 }
 GO
-for variant in shared legacy; do
+for variant in shared cut legacy; do
  source="$w/go-$variant"
  printf 'module example.org/builder-replay\ngo 1.26.0\n' >"$source/go.mod"
- value=s
- if [[ "$variant" == shared ]]; then value='strings.ToLower(s)'; fi
+ value='return s'
+ if [[ "$variant" == shared ]]; then value='return strings.ToLower(s)'; fi
+ if [[ "$variant" == cut ]]; then value='a,b,ok:=strings.Cut(s,"B"); if ok {return b}; return a'; fi
  sed "s/__OBSERVE__/$value/" "$w/main.in" >"$source/main.go"
  (cd "$source"; go build -p 1 -buildvcs=false -o "$w/go-bin-$variant" .)
  "$w/go-bin-$variant" >"$w/want-$variant"
@@ -53,7 +54,11 @@ python3 - "$w" <<'PY'
 from pathlib import Path
 import sys
 w=Path(sys.argv[1])
-for mode,first,last in (('shared',b'abc',b'abcbc\xef\xbf\xbd\x00\xc3\xa9z'),('legacy',b'ABC',b'ABCBC\xff\x00\xc3\x89Z')):
+for mode,first,last in (
+    ('shared',b'abc',b'abcbc\xef\xbf\xbd\x00\xc3\xa9z'),
+    ('cut',b'C',b'CBC\xff\x00\xc3\x89Z'),
+    ('legacy',b'ABC',b'ABCBC\xff\x00\xc3\x89Z'),
+):
     out=(w/f'want-{mode}').read_bytes()
     assert b'first 3 ABC '+first+b'\n' in out,out
     assert b'lengths 0 3 3 5 9 10\n' in out,out
@@ -81,11 +86,12 @@ if [[ -n "$old" ]]; then
  grep -aFxq 'first 0  ' "$w/old.out"
  grep -aFq 'string slice bounds out of range' "$w/old.err"
 fi
-for variant in shared legacy; do translate "$w/gopher" "$variant" "$variant"; done
+for variant in shared cut legacy; do translate "$w/gopher" "$variant" "$variant"; done
 grep -qF 'pub struct Str(Rc<Vec<u8>>, usize, usize);' "$w/shared/src/go_string.rs"
+grep -qF 'pub struct Str(Rc<Vec<u8>>, usize, usize);' "$w/cut/src/go_string.rs"
 grep -qF 'pub struct Str(Rc<Vec<u8>>);' "$w/legacy/src/go_string.rs"
-rm -rf "$w/go-shared" "$w/go-legacy"
-for variant in shared legacy; do
+rm -rf "$w/go-shared" "$w/go-cut" "$w/go-legacy"
+for variant in shared cut legacy; do
  for mode in debug release; do
   native "$variant" "$mode" >"$w/got"
   cmp "$w/want-$variant" "$w/got"
