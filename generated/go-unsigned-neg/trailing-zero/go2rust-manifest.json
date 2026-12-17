@@ -1,0 +1,34 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "bits/bits_tables.go",
+      "rust": "src/ported/bits/bits_tables.rs",
+      "package": "example.org/unsigned-neg/bits",
+      "role": "production",
+      "sha256": "c4cb4a05dab6d395d9d51720893a42f0a9d1cdf8a0c2383d87268e49acb73f7f"
+    },
+    {
+      "go": "bits/trailing_zeros.go",
+      "rust": "src/ported/bits/trailing_zeros.rs",
+      "package": "example.org/unsigned-neg/bits",
+      "role": "production",
+      "sha256": "b2c47ef5cb5b38fd3ab4ab135a7a16ad94cf0515b3cea0d8f7247ab86b5abe83"
+    },
+    {
+      "go": "widths/negative.go",
+      "rust": "src/ported/widths/negative.rs",
+      "package": "example.org/unsigned-neg/widths",
+      "role": "production",
+      "sha256": "86d6a2ae51b46610dafbcb941c5699d6a52b6f3b7f13bc041afa72ae2e90eed5"
+    },
+    {
+      "go": "widths/negative_test.go",
+      "rust": "src/ported/widths/negative_test.rs",
+      "package": "example.org/unsigned-neg/widths",
+      "role": "test",
+      "sha256": "e9b185bd92c1f17d5ed370e64546e6d253698f3ddbd5af72d90f2b11f3c5bbb5"
+    }
+  ],
+  "not_selected": null
+}

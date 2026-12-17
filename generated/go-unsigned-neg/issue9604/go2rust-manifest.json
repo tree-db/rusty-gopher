@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "issue9604/issue9604.go",
+      "rust": "src/ported/issue9604/issue9604.rs",
+      "package": "example.org/unsigned-neg/issue9604",
+      "role": "production",
+      "sha256": "69b7c4e93cb66a660e1b91f9ef369d79c2e3a9f74668d69ca8285ebb2d52395d"
+    }
+  ],
+  "not_selected": null
+}

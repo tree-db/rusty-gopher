@@ -34,9 +34,13 @@ capture. Existing formatting, concurrency and benchmark boundaries still
 apply. Unordered output comments and reachable map iteration are refused:
 copying a fixed Rust map traversal cannot reproduce Go's randomized map
 order, even if one Go execution happens to match the expected comment. The
-check follows typed helper references and possible method implementations,
-not every function in the crate. An otherwise unsupported argument, format,
-or operation remains unsupported inside an example.
+check follows typed helper references, compatible full Go method sets,
+and the implicit callbacks of the checked sort.Stable and io.ReadAll
+adapters. A same-named method with the wrong signature or a missing
+required method does not count as an interface implementation. A
+deterministic sort and such an interface Example run natively; unordered
+map output reached through an actual callback still refuses. An otherwise
+unsupported argument, format, or operation remains unsupported.
 
 In a fixed 16-package stock Go trial, all nine prior external-example
 gates advanced. Eight reached the separate benchmark policy; the ninth

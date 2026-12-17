@@ -76,3 +76,9 @@ The verifier pins the Go source SHA256, the Go 1.26.3 amd64 append profile,
 deterministic repeat generation, debug and release behavior, and a
 wrong-endian mutation. The standalone runnable ZIP includes the Rust
 oracle and reference output for self-contained testing without Go.
+
+### Ordered `slices.Sort` example
+
+See [the ordered sort replay](SLICES-SORT-ORDERED-REPLAY.md) for the
+original Go `Ints` and `Strings` wrappers, their generated Rust, and
+reproducible tests that run without Go.

@@ -57,6 +57,10 @@ native crate.** Their next diagnostics with the same profile are:
 | `encoding/binary` | unsupported `reflect` import, line 28 |
 | `encoding/hex` | Go `%#U` formatting on error path, line 73 |
 
+[String-to-byte slice copy](STRING-COPY-REPLAY.md) later clears the first
+base32 and base64 blockers in the table. Replays of both whole packages
+then reached their pointer-valued package initializers.
+
 Set `GROW_BENCH=1` for optional matched-checksum reuse and growth loops.
 They include caller access/updates and allocation where needed, and are only
 directional observations. Rust allocation counts and Go parity are not gates.

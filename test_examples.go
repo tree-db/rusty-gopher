@@ -80,8 +80,8 @@ func (c *Compiler) collectTestExamples() {
 
 // Ordered transcript equality cannot qualify a traversal that the Go runtime
 // deliberately randomizes. Follow typed references through emitted helpers
-// (including passed callbacks); an interface selector can call any emitted
-// implementation of that method. This is a conservative reachability check,
+// (including passed callbacks), actual method sets, and pinned adapter
+// callback calls. This is a conservative reachability check,
 // not a proof that some use of a map is later sorted before it reaches stdout.
 func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 	type body struct {
@@ -89,8 +89,6 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 		d *ast.BlockStmt
 	}
 	bodies := map[*types.Func]body{}
-	methods := map[string][]*types.Func{}
-	methodID := func(fn *types.Func) string { return types.Id(fn.Pkg(), fn.Name()) }
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		for _, f := range p.Files {
@@ -104,15 +102,53 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 					continue
 				}
 				bodies[fn.Origin()] = body{p, decl.Body}
-				if decl.Recv != nil {
-					id := methodID(fn)
-					methods[id] = append(methods[id], fn.Origin())
-				}
 			}
 		}
 	}
 	seen := map[*types.Func]bool{}
+	type dispatch struct {
+		iface  *types.Interface
+		method string
+	}
+	seenDispatch := map[dispatch]bool{}
+	var receivers []types.Type
 	var visit func(*types.Func)
+	var visitMethod func(types.Type, *types.Func)
+	visitMethod = func(t types.Type, wanted *types.Func) {
+		if t == nil || wanted == nil {
+			return
+		}
+		if iface, dynamic := t.Underlying().(*types.Interface); dynamic {
+			key := dispatch{iface, wanted.Id()}
+			if seenDispatch[key] {
+				return
+			}
+			seenDispatch[key] = true
+			if receivers == nil {
+				receivers = c.exampleConcreteReceivers()
+			}
+			for _, r := range receivers {
+				if types.Implements(r, iface) {
+					visitMethod(r, wanted)
+				}
+			}
+			return
+		}
+		m := types.NewMethodSet(t).Lookup(wanted.Pkg(), wanted.Name())
+		if m == nil || !types.Identical(m.Obj().Type(), wanted.Type()) {
+			return // signature identity ignores the receiver, not other arguments
+		}
+		fn := m.Obj().(*types.Func)
+		// A promoted method through an embedded interface can dispatch
+		// again. Its field's interface may differ from the outer one.
+		if recv := fn.Type().(*types.Signature).Recv(); recv != nil {
+			if _, dynamic := recv.Type().Underlying().(*types.Interface); dynamic {
+				visitMethod(recv.Type(), fn)
+				return
+			}
+		}
+		visit(fn)
+	}
 	visit = func(fn *types.Func) {
 		fn = fn.Origin()
 		b, exists := bodies[fn]
@@ -138,10 +174,25 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 				s := b.p.Info.Selections[x]
 				if s != nil && s.Kind() != types.FieldVal {
 					if _, dynamic := s.Recv().Underlying().(*types.Interface); dynamic {
-						// Include possible promoted implementations as well
-						// as receivers that implement the full interface directly.
-						for _, g := range methods[methodID(s.Obj().(*types.Func))] {
-							visit(g)
+						visitMethod(s.Recv(), s.Obj().(*types.Func))
+					}
+				}
+			case *ast.CallExpr:
+				// These imported adapters invoke callbacks that are
+				// not named by a selector in the original Go source.
+				if f := c.exampleStdlibCall(b.p, x); f != nil {
+					switch f.Pkg().Path() + "." + f.Name() {
+					case "sort.Stable":
+						e := Emitter{c: c, p: b.p}
+						_, callbacks := e.stableSortCallbacks(x)
+						for _, cb := range callbacks {
+							visit(cb)
+						}
+					case "io.ReadAll":
+						param := f.Type().(*types.Signature).Params().At(0).Type()
+						read := types.NewMethodSet(param).Lookup(nil, "Read")
+						if len(x.Args) == 1 && read != nil {
+							visitMethod(b.p.Info.TypeOf(x.Args[0]), read.Obj().(*types.Func))
 						}
 					}
 				}
@@ -152,6 +203,83 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 	for _, fn := range roots {
 		visit(fn)
 	}
+}
+
+// Inspect only a resolved package-qualified standard call. A translated
+// package's ordinary function body is already followed by the AST walk.
+func (c *Compiler) exampleStdlibCall(p *Package, n *ast.CallExpr) *types.Func {
+	sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	pkg, ok := p.Info.Uses[id].(*types.PkgName)
+	if !ok || c.pkgs[pkg.Imported().Path()] != nil {
+		return nil
+	}
+	fn, ok := p.Info.Uses[sel.Sel].(*types.Func)
+	if !ok || fn.Pkg() != pkg.Imported() {
+		return nil
+	}
+	return fn
+}
+
+// A concrete value's full method set may come from promoted methods or
+// from an instantiated named type. Look at declarations AND typed
+// expressions in the loaded graph, in source order for stable diagnoses.
+func (c *Compiler) exampleConcreteReceivers() []types.Type {
+	out := []types.Type{}
+	seen := map[types.Type]bool{}
+	eligible := func(t types.Type) {
+		if t == nil {
+			return
+		}
+		t = types.Unalias(t)
+		if ptr, ok := t.(*types.Pointer); ok {
+			t = types.Unalias(ptr.Elem())
+		}
+		if seen[t] {
+			return
+		}
+		seen[t] = true
+		switch x := t.(type) {
+		case *types.Named:
+			if _, iface := x.Underlying().(*types.Interface); iface || x.TypeParams().Len() != x.TypeArgs().Len() {
+				return
+			}
+		case *types.Struct:
+			hasEmbedding := false
+			for i := 0; i < x.NumFields(); i++ {
+				hasEmbedding = hasEmbedding || x.Field(i).Embedded()
+			}
+			if !hasEmbedding {
+				return
+			}
+		default:
+			return
+		}
+		out = append(out, t, types.NewPointer(t))
+	}
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, f := range p.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.TypeSpec:
+					if o := p.Info.Defs[x.Name]; o != nil {
+						eligible(o.Type())
+					}
+				case ast.Expr:
+					eligible(p.Info.TypeOf(x))
+				}
+				return true
+			})
+		}
+	}
+	return out
 }
 
 func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
@@ -214,7 +342,7 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	top.WriteString("#[cfg(test)] mod go_example;\n")
 }
 
-func formatExampleBytes(s string) string {
+func rustByteLiteral(s string) string {
 	var b strings.Builder
 	b.WriteString("&[")
 	for i := 0; i < len(s); i++ {

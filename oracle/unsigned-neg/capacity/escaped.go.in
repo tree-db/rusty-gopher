@@ -1,0 +1,16 @@
+package main
+
+import "fmt"
+
+//go:noinline
+func Bytes(s string) []byte { return []byte(s) }
+
+func Neg(x uint8) uint8 { return -x }
+
+func main() {
+	b := Bytes("abc")
+	b[0] = 'X'
+	n := Neg(1)
+	size, allocated, first := len(b), cap(b), b[0]
+	fmt.Println(n, size, allocated, first)
+}

@@ -18,6 +18,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "bytes.Buffer.Bytes"
 	case c.usesSlicesGrow:
 		feature = "slices.Grow"
+	case c.usesOrderedSort:
+		feature = "slices.Sort"
 	case c.usesArrayPtr:
 		feature = "an addressable array pointer"
 	case c.usesArrayRecvSlot:
@@ -92,6 +94,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "checked native test byte conversions"
 	case c.stringScans&stringUnicodeIsSpace != 0:
 		feature = "unicode.IsSpace"
+	case c.usesStringCopy:
+		feature = "copy from a string to a byte slice"
+	case c.usesUnsignedNegation:
+		feature = "unsigned unary negation"
 	default:
 		return
 	}

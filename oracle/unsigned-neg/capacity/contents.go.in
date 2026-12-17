@@ -1,0 +1,12 @@
+package main
+
+import "fmt"
+
+func Measure(x uint8, s string) (uint8, int) {
+	return -x, len([]byte(s))
+}
+
+func main() {
+	n, length := Measure(1, "\xffé")
+	fmt.Println(n, length)
+}

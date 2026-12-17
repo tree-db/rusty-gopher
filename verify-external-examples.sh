@@ -26,7 +26,7 @@ assert raw.count(marker)==1 and raw.split(marker,1)[1]==test.read_bytes()
 PY
 
 g="$w/go"
-mkdir -p "$g"/{foo,skip,mixed,mapiface,denied} "$w/tools" "$w/home/tmp"
+mkdir -p "$g"/{foo,skip,mixed,mapiface,methodset,sortclean,sortmap,readmap,denied} "$w/tools" "$w/home/tmp"
 printf 'module example.org/original\ngo 1.26.0\n' >"$g/go.mod"
 printf 'package foo\n' >"$g/foo/foo.go"
 printf 'package skip\n' >"$g/skip/skip.go"
@@ -119,9 +119,9 @@ translate mixed mixed-rust
 
 printf 'package denied\n' >"$g/denied/denied.go"
 reject() {
- local package=$1 label=$2 detail=$3
+ local package=$1 label=$2 detail=$3; shift 3
  go_test -run '^$' "./$package" >/dev/null
- if translate "$package" "$label-rejected" >"$w/$label.log" 2>&1; then exit 1; fi
+ if translate "$package" "$label-rejected" "$@" >"$w/$label.log" 2>&1; then exit 1; fi
  grep -Fq "$detail" "$w/$label.log" || { cat "$w/$label.log" >&2; exit 1; }
  test ! -e "$w/$label-rejected"
 }
@@ -210,6 +210,136 @@ func Example() {
 GO
 reject mapiface interface-map 'external Example reaches unordered Go map iteration'
 
+cat >"$g/methodset/show.go" <<'GO'
+package methodset
+import "fmt"
+type V interface { Visit() int; Count() int }
+type Good struct{ N int }
+func(g *Good) Visit()int{return g.N}
+func(g *Good) Count()int{return 1}
+type WrongSignature struct{ N int }
+func(g *WrongSignature) Visit(x int)int{
+ for k:=range map[int]int{1:1,2:2,3:3}{fmt.Println(k)}
+ return x
+}
+func(g *WrongSignature) Count()int{return 2}
+type MissingMethod struct{ N int }
+func(g *MissingMethod) Visit()int{
+ for k:=range map[int]int{1:1,2:2,3:3}{fmt.Println(k)}
+ return g.N
+}
+func Build(n int)V{return &Good{n}}
+func Read(v V)int{return v.Visit()}
+GO
+cat >"$g/methodset/example_test.go" <<'GO'
+package methodset_test
+import("fmt";"example.org/original/methodset")
+func Example(){
+ fmt.Println(methodset.Read(methodset.Build(7)))
+ // Output: 7
+}
+GO
+go_test ./methodset
+translate methodset methodset-rust
+
+cat >"$g/sortclean/num.go" <<'GO'
+package sortclean
+import "fmt"
+type Numbers []int
+func(n Numbers) Len()int{return len(n)}
+func(n Numbers) Less(i,j int)bool{return n[i]<n[j]}
+func(n Numbers) Swap(i,j int){n[i],n[j]=n[j],n[i]}
+type Unrelated []int
+func(n Unrelated) Len()int {
+ for k:=range map[int]int{1:1,2:2,3:3}{fmt.Println(k)}
+ return len(n)
+}
+func(n Unrelated) Less(i,j int)bool{return n[i]<n[j]}
+func(n Unrelated) Swap(i,j int){n[i],n[j]=n[j],n[i]}
+GO
+cat >"$g/sortclean/example_test.go" <<'GO'
+package sortclean_test
+import("fmt";"sort";"example.org/original/sortclean")
+func Example(){
+ n:=sortclean.Numbers{2,1}
+ sort.Stable(n)
+ fmt.Println(n[0],n[1])
+ // Output: 1 2
+}
+GO
+go_test ./sortclean
+translate sortclean sortclean-rust
+
+# The Go call's own syntax has no method selectors. Each of these cases
+# enters a different typed callback that the adapter invokes implicitly.
+cat >"$w/sort-map-template.go" <<'GO'
+package sortmap
+import "fmt"
+type Numbers []int
+func orderedOutput(){
+ for k:=range map[int]int{1:1,2:2,3:3}{fmt.Println(k)}
+}
+func(n Numbers) Len()int {
+ // LEN
+ return len(n)
+}
+func(n Numbers) Less(i,j int)bool{
+ // LESS
+ return n[i]<n[j]
+}
+func(n Numbers) Swap(i,j int){
+ // SWAP
+ n[i],n[j]=n[j],n[i]
+}
+GO
+cat >"$g/sortmap/example_test.go" <<'GO'
+package sortmap_test
+import("fmt";"sort";"example.org/original/sortmap")
+func Example(){
+ n:=sortmap.Numbers{2,1}
+ sort.Stable(n)
+ fmt.Println(n[0],n[1])
+ // Output:
+ // 1
+ // 2
+ // 3
+ // 1 2
+}
+GO
+for callback in LEN LESS SWAP; do
+ sed "s@// $callback@orderedOutput()@" "$w/sort-map-template.go" >"$g/sortmap/num.go"
+ reject sortmap "stable-$callback" 'external Example reaches unordered Go map iteration'
+done
+
+cat >"$g/readmap/read.go" <<'GO'
+package readmap
+import("fmt";"io")
+type Source struct{ N int }
+func(r *Source) Read(dst []byte)(int,error){
+ for k:=range map[int]int{1:1,2:2,3:3}{fmt.Println(k)}
+ return 0,io.EOF
+}
+func Run()int{
+ r:=&Source{1}
+ data,_:=io.ReadAll(r)
+ return len(data)
+}
+GO
+cat >"$g/readmap/example_test.go" <<'GO'
+package readmap_test
+import("fmt";"example.org/original/readmap")
+func Example(){
+ fmt.Println(readmap.Run())
+ // Output:
+ // 1
+ // 2
+ // 3
+ // 0
+}
+GO
+reject readmap readall-map 'external Example reaches unordered Go map iteration' --append-profile go1.26.3-linux-amd64-v1-heap
+
+
 # Optionally retain the complete successful source/Rust inputs, not test build
 # caches or mutated archives. The canonical two stock fixtures are also checked in.
 if [[ -n ${EXTERNAL_EXAMPLE_EVIDENCE:-} ]]; then
@@ -238,6 +368,11 @@ for mode in debug release; do
  grep -Fq '3 passed; 0 failed' "$w/mixed-$mode"
  grep -Fq '::g_ExampleDisplay ... ok' "$w/mixed-$mode"
  grep -Fq '::g_Example_empty ... ok' "$w/mixed-$mode"
+ for case in methodset sortclean; do
+  cargo_at "$case-rust" test --offline --locked --lib "${args[@]}" >"$w/$case-$mode"
+  grep -Fq '1 passed; 0 failed' "$w/$case-$mode"
+  grep -Fq '::g_Example ... ok' "$w/$case-$mode"
+ done
  cargo_at mixed-rust test --offline --locked --lib "${args[@]}" -- --list >"$w/names-$mode"
  if grep -Fq 'g_Example_docsOnly: test' "$w/names-$mode"; then exit 1; fi
  if cargo_at wrong-rust test --offline --locked --lib "${args[@]}" >"$w/wrong-$mode" 2>&1; then exit 1; fi
@@ -252,4 +387,4 @@ for file in src/go_example.rs src/ported/foo/whole_file_test.rs; do
  grep -Fq 'external example test-only poison' "$w/poison"
  mv "$w/clean.rs" "$path"
 done
-echo 'PASS: two complete original Go toolchain fixtures, exact debug/release stdout, mixed external Example, live comment fault, and six atomic scope refusals'
+echo 'PASS: two complete original Go toolchain fixtures, exact debug/release stdout, mixed external Example, typed interface and sort positives, live comment fault, and ten atomic scope refusals'

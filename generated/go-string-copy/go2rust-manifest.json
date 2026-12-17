@@ -1,0 +1,48 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "base32/constructor.go",
+      "rust": "src/ported/base32/constructor.rs",
+      "package": "example.org/copy-constructor/base32",
+      "role": "production",
+      "sha256": "69781837180cdc63699bf3ff3160b40afe3f58293f1c677ecd645e2cb6011af7"
+    },
+    {
+      "go": "base64/constructor.go",
+      "rust": "src/ported/base64/constructor.rs",
+      "package": "example.org/copy-constructor/base64",
+      "role": "production",
+      "sha256": "45559f4408fbdab7a87d684f648270b93fe8c734e91dfffa3186fb3e74367da8"
+    },
+    {
+      "go": "shadow/copy.go",
+      "rust": "src/ported/shadow/copy.rs",
+      "package": "example.org/copy-constructor/shadow",
+      "role": "production",
+      "sha256": "43628e83ab3d8f4969d0130268944cd1f7a4f24e134242f9be6d5b6c6477c01b"
+    },
+    {
+      "go": "shadow/copy_test.go",
+      "rust": "src/ported/shadow/copy_test.rs",
+      "package": "example.org/copy-constructor/shadow",
+      "role": "test",
+      "sha256": "35f62ce2a92f5548b42297b5e91e8020c1c7a403d22dd10fe4cc5768aa7be773"
+    },
+    {
+      "go": "window/copy.go",
+      "rust": "src/ported/window/copy.rs",
+      "package": "example.org/copy-constructor/window",
+      "role": "production",
+      "sha256": "7ce5d4a2b2975dc55af6e6177edbe7b927d0318c5a0f6b36603a680c79867d60"
+    },
+    {
+      "go": "window/copy_test.go",
+      "rust": "src/ported/window/copy_test.rs",
+      "package": "example.org/copy-constructor/window",
+      "role": "test",
+      "sha256": "4d3af9d45936aeeb58c7d4546dcf76bc11bcd66c7b89ddf681161f4d0d6ccdf5"
+    }
+  ],
+  "not_selected": null
+}

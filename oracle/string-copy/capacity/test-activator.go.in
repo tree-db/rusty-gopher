@@ -1,0 +1,8 @@
+package probe
+
+import "testing"
+
+func TestActivator(t *testing.T) {
+	dest := make([]byte, 2)
+	_ = copy(dest, "a")
+}
