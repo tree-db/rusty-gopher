@@ -46,6 +46,8 @@ type Package struct {
 type Compiler struct {
 	root                 string
 	workspaceOff         bool
+	genericDecls         map[*ast.FuncDecl]*genericDecl
+	genericCalls         map[*ast.CallExpr]*genericSpec
 	fs                   *token.FileSet
 	pkgs                 map[string]*Package
 	ext                  types.Importer
@@ -319,7 +321,7 @@ func (c *Compiler) Import(path string) (*types.Package, error) {
 		return nil, fmt.Errorf("import cycle: %s", path)
 	}
 	p.State = 1
-	p.Info = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	p.Info = &types.Info{Instances: map[*ast.Ident]types.Instance{}, Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	cfg := types.Config{Importer: c, Sizes: types.SizesFor("gc", "amd64")}
 	t, e := cfg.Check(path, c.fs, p.Files, p.Info)
 	if e != nil {
@@ -383,20 +385,23 @@ func quote(s string) string {
 }
 
 type Emitter struct {
-	arraySlots  map[*types.Var]bool
-	closures    map[*types.Var]*ast.FuncLit
-	slots       map[*types.Var]bool
-	c           *Compiler
-	p           *Package
-	test        bool
-	testHandles map[*types.Var]bool
-	loopExit    string
-	loopNext    string
-	naked       string
+	arraySlots       map[*types.Var]bool
+	closures         map[*types.Var]*ast.FuncLit
+	slots            map[*types.Var]bool
+	c                *Compiler
+	p                *Package
+	test             bool
+	emissionTestOnly bool
+	testHandles      map[*types.Var]bool
+	loopExit         string
+	loopNext         string
+	naked            string
+	genericActual    map[*types.TypeParam]types.Type
+	genericName      string
 }
 
 func (e Emitter) production() bool {
-	return !e.test && !e.c.testOnly[e.p.ImportPath]
+	return !e.test && !e.emissionTestOnly && !e.c.testOnly[e.p.ImportPath]
 }
 
 func (e Emitter) reject(n ast.Node, detail string) { e.c.bad(n.Pos(), "unsupported", detail) }
@@ -418,6 +423,7 @@ func scalarMethodName(v *types.Named, s string) string {
 	return "_g_scalar_" + hex.EncodeToString([]byte(v.Obj().Name())) + "_" + hex.EncodeToString([]byte(s))
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
+	t = e.actualType(t)
 	if v := e.nominalScalar(t); v != nil {
 		t = v.Underlying()
 	}
@@ -557,6 +563,7 @@ func goBytes(t types.Type) bool {
 	return false
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
+	t = e.actualType(t)
 	if el := e.ptrElem(t); el != nil {
 		e.c.usesPtr = true
 		return "crate::go_ptr::Ptr<" + e.valueType(el, n) + ">"
@@ -669,6 +676,15 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 		} // Go has no negative constant zero.
 		return fmt.Sprintf("f64::from_bits(0x%016x_u64)", math.Float64bits(f))
 	}
+	// Go's typed symbolic pass can retain the exact constant as Float
+	// until a type parameter receives an integer instantiation.
+	if e.genericName != "" && (s[0] == 'i' || s[0] == 'u') && tv.Value.Kind() == constant.Float {
+		v := constant.ToInt(tv.Value)
+		if v.Kind() != constant.Int {
+			e.reject(n, "integer specialization requires an exact integer constant")
+		}
+		tv.Value = v
+	}
 	switch tv.Value.Kind() {
 	case constant.Bool:
 		return tv.Value.String()
@@ -687,6 +703,7 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	want = e.actualType(want)
 	if e.testHandle(x) {
 		e.reject(x, "testing.T is only usable as a verified test handle")
 	}
@@ -1004,6 +1021,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if g := e.c.genericCalls[n]; g != nil {
+			return e.emitGenericCall(n, g)
+		}
 		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
 			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.closures[v] != nil {
 				sig := v.Type().(*types.Signature)
@@ -1078,6 +1098,22 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if info.Types[n.Fun].IsType() {
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
+			if e.genericName != "" {
+				tv := info.Types[n.Args[0]]
+				if tv.Value != nil && (tv.Value.Kind() == constant.Int || tv.Value.Kind() == constant.Float) {
+					if b, ok := dst.(*types.Basic); ok && b.Info()&types.IsInteger != 0 {
+						tv.Value = constant.ToInt(tv.Value)
+						if tv.Value.Kind() != constant.Int {
+							e.reject(n, "generic integer constant conversion is not exact")
+						}
+						return e.constant(tv, n, dst)
+					}
+					if goFloat64(dst) {
+						return e.constant(tv, n, dst)
+					}
+				}
+			}
+
 			if goBytes(dst) && goStr(src) {
 				e.c.usesSlice = true
 				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
@@ -1927,7 +1963,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
-	if f.Type.TypeParams != nil || f.Body == nil || (f.Recv == nil && f.Name.Name == "init") {
+	if (f.Type.TypeParams != nil && e.genericName == "") || f.Body == nil || (f.Recv == nil && f.Name.Name == "init") {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
 	sig := e.p.Info.Defs[f.Name].Type().(*types.Signature)
@@ -1944,6 +1980,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	var args []string
 	receiverType := ""
 	emittedName := name(f.Name.Name)
+	if e.genericName != "" {
+		emittedName = e.genericName
+	}
 	if recv := sig.Recv(); recv != nil {
 		if f.Name.Name == "_" {
 			e.reject(f, "blank method name")
@@ -2002,7 +2041,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 				}
 			}
 			if count == 1 {
-				rt = sig.Results().At(0).Type()
+				rt = e.actualType(sig.Results().At(0).Type())
 				result = " -> " + results[0]
 			} else {
 				rt = sig.Results()
@@ -2011,6 +2050,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	prefix := "pub fn "
+	if e.genericName != "" {
+		prefix = "pub(crate) fn "
+	}
 	if isTest {
 		prefix = "#[test]\nfn "
 	}
@@ -2037,6 +2079,8 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectGenericCalls()
+	var specLedger []*genericSpec
 	var mainName string
 	var top strings.Builder
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
@@ -2075,10 +2119,24 @@ func (c *Compiler) emit() {
 			e := Emitter{c: c, p: p, test: test}
 			var body strings.Builder
 			body.WriteString("// Generated by go2rust. Do not edit.\n")
-			var names []string
+			var names, internalNames, testInternalNames []string
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
+					if gd := c.genericDecls[d]; gd != nil {
+						for _, spec := range sortedSpecs(gd) {
+							code, _ := e.loweringGeneric(gd, spec)
+							if spec.TestOnly && !test {
+								body.WriteString("#[cfg(test)]\n")
+								testInternalNames = append(testInternalNames, spec.Symbol)
+							} else {
+								internalNames = append(internalNames, spec.Symbol)
+							}
+							body.WriteString(code)
+							specLedger = append(specLedger, spec)
+						}
+						continue
+					}
 					s, export := e.fun(d)
 					body.WriteString(s)
 					if export {
@@ -2107,6 +2165,9 @@ func (c *Compiler) emit() {
 					if d.Tok == token.TYPE {
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
+							if a.Name.Name == "_" {
+								continue
+							}
 							body.WriteString(e.structDecl(a))
 							names = append(names, name(a.Name.Name))
 						}
@@ -2153,6 +2214,12 @@ func (c *Compiler) emit() {
 			if len(names) > 0 {
 				fmt.Fprintf(&group, "%spub use %s::{%s};\n", attr, leaf, strings.Join(names, ","))
 			}
+			if len(internalNames) > 0 {
+				fmt.Fprintf(&group, "%spub(crate) use %s::{%s};\n", attr, leaf, strings.Join(internalNames, ","))
+			}
+			if len(testInternalNames) > 0 {
+				fmt.Fprintf(&group, "#[cfg(test)] pub(crate) use %s::{%s};\n", leaf, strings.Join(testInternalNames, ","))
+			}
 			if _, exists := c.files[dst]; exists {
 				c.bad(f.Pos(), "output-collision", "multiple Go files map to "+dst)
 			}
@@ -2165,6 +2232,13 @@ func (c *Compiler) emit() {
 			c.manifest = append(c.manifest, Entry{rel, dst, k, role, hex.EncodeToString(sum[:])})
 		}
 		c.files["src/groups/"+pn+"/mod.rs"] = []byte(group.String())
+	}
+	if len(specLedger) > 0 {
+		data, err := json.MarshalIndent(specLedger, "", "  ")
+		if err != nil {
+			fail("generic-manifest", err.Error())
+		}
+		c.files["go2rust-specializations.json"] = append(data, '\n')
 	}
 	file := "src/lib.rs"
 	if mainName != "" {

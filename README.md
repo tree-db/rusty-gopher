@@ -17,6 +17,7 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | Go coverage byte buffer | [Implementation](generated/slicewriter/src/ported/internal/coverage/slicewriter/slicewriter.rs), [test](generated/slicewriter/src/ported/internal/coverage/slicewriter/slw_test.rs) | Unchanged upstream test and 54 independent observations of seek, overwrite, reads, and aliasing |
 | Go buffered byte editor | [Implementation](generated/edit/src/ported/cmd/internal/edit/edit.rs), [test](generated/edit/src/ported/cmd/internal/edit/edit_test.rs) | Unchanged upstream test and [12,699 differential records](verify-edit.sh), including exact sort callback order |
 | Binary64 arithmetic and floor | [Implementation](generated/binary64/src/ported/probe/core.rs) | [Bit-level replay](verify-float.sh); [real determinant package and external test](verify-geometry.sh) use a pinned upstream checkout |
+| Go compiler generic inference regression | [Generated Rust](generated/go-issue48424/src/ported/issue48424.rs) | [Four typed scalar instances](verify-generics.sh); unmodified stock Go issue #48424 regression |
 
 ## Translate a package
 
