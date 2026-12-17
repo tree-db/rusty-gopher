@@ -100,6 +100,11 @@ type Compiler struct {
 	usesBytesRepeat      bool
 	usesEndian           bool
 	heapClasses          string
+
+	usesByteReader, usesSeededByteBuffer    bool
+	usesBinaryReadUvarint, usesBinaryVarint bool
+	usesBitsLen64                           bool
+	bufferWritePos                          token.Pos
 }
 type Entry struct {
 	Go      string `json:"go"`
@@ -184,6 +189,7 @@ func run() (exit int) {
 		c.selectUnitFiles(*selector, testFiles)
 	}
 	c.emit()
+	c.checkSeededBufferWrites()
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		return 2
@@ -1457,6 +1463,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "strings.HasPrefix":
 						adapter = "strings_has_prefix"
 						e.c.usesStringPrefix = true
+					case "math/bits.Len64":
+						adapter = "bits_len64"
+						e.c.usesBitsLen64 = true
+					case "encoding/binary.PutUvarint":
+						adapter = "put_uvarint"
+						e.c.usesBinaryVarint = true
+					case "encoding/binary.Uvarint":
+						adapter = "uvarint"
+						e.c.usesBinaryVarint = true
 					case "strings.Contains":
 						adapter = "strings_contains"
 						e.c.usesContains = true
@@ -2555,7 +2570,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "sort", "slices", "strings", "io", "cmp", "flag", "unicode":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "math", "math/bits", "sort", "slices", "strings", "io", "cmp", "flag", "unicode":
 		return true
 	}
 	return false
@@ -2856,6 +2871,7 @@ func (c *Compiler) emit() {
 		}
 		c.files["src/go_typed_panic.rs"] = []byte(runtime)
 	}
+	c.emitVarintAndBits()
 	c.emitIOAndStringAdapters(&top)
 	if c.stringScans != 0 || c.usesUnicodeLower || c.usesStringCut {
 		c.useSharedStringStorage()

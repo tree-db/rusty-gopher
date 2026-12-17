@@ -1,0 +1,93 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"testing"
+
+	v "github.com/multiformats/go-varint"
+)
+
+func code(e error) string {
+	switch e {
+	case nil:
+		return "-"
+	case io.EOF:
+		return "eof"
+	case io.ErrUnexpectedEOF:
+		return "partial"
+	case v.ErrOverflow:
+		return "overflow"
+	case v.ErrUnderflow:
+		return "underflow"
+	case v.ErrNotMinimal:
+		return "nonminimal"
+	default:
+		return fmt.Sprintf("error:%x", e.Error())
+	}
+}
+
+func shortWrite() (tail []byte, panicked bool) {
+	tail = make([]byte, 2)
+	defer func(){ panicked = recover()!=nil }()
+	binary.PutUvarint(tail, 1<<28)
+	return
+}
+
+func main() {
+	in:=bufio.NewReader(os.Stdin)
+	for i:=0; ; i++ {
+		var h [9]byte
+		if _,e:=io.ReadFull(in,h[:]); e!=nil {
+			if e==io.EOF {break}
+			panic(e)
+		}
+		raw:=make([]byte,int(h[8]))
+		if _,e:=io.ReadFull(in,raw); e!=nil {panic(e)}
+		num:=binary.LittleEndian.Uint64(h[:8])
+		n,m,e:=v.FromUvarint(raw)
+		b:=bytes.NewBuffer(raw)
+		br,be:=v.ReadUvarint(b)
+		r:=bytes.NewReader(raw)
+		rr,re:=v.ReadUvarint(r)
+		standard,sn:=binary.Uvarint(raw)
+		sr:=bytes.NewReader(raw)
+		read,readErr:=binary.ReadUvarint(sr)
+		var placed [10]byte
+		p:=v.PutUvarint(placed[:],num)
+		fmt.Printf("ROW %d %d %x %x %d %d %s %d %s %d %d %s %d %d %d %d %s %d\n",
+			i,v.UvarintSize(num),v.ToUvarint(num),placed[:p],n,m,code(e),br,code(be),b.Len(),
+			rr,code(re),r.Len(),standard,sn,read,code(readErr),sr.Len())
+	}
+	data:=[]byte{0x81,0x01,0x02,0x07}
+	b:=bytes.NewBuffer(data)
+	var x,y io.ByteReader=b,b
+	data[1]=3
+	data=data[:1]
+	n,e:=v.ReadUvarint(x)
+	next,ne:=y.ReadByte()
+	last,le:=b.ReadByte()
+	_,eof:=x.ReadByte()
+	fmt.Printf("ROW alias %d %s %d %s %d %s %s %d\n",n,code(e),next,code(ne),last,code(le),code(eof),len(data))
+	var absent io.ByteReader
+	var nilBuffer *bytes.Buffer
+	var nilBytes *bytes.Reader
+	var typed,typedReader io.ByteReader=nilBuffer,nilBytes
+	fmt.Printf("ROW nil %t %t %t\n",absent==nil,typed==nil,typedReader==nil)
+	full:=[]byte{0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,3}
+	_,first:=binary.ReadUvarint(bytes.NewReader(full))
+	_,second:=binary.ReadUvarint(bytes.NewReader(full))
+	fmt.Printf("ROW identity %t %t\n",first==second,first==errors.New(first.Error()))
+	prefix,panicked:=shortWrite()
+	fmt.Printf("ROW short %x %t\n",prefix,panicked)
+	body:=bytes.Repeat([]byte{1},65)
+	fast:=bytes.NewBuffer(body)
+	sum:=uint64(0)
+	alloc:=testing.AllocsPerRun(64,func(){n,e:=v.ReadUvarint(fast); if e!=nil {panic(e)}; sum+=n})
+	fmt.Printf("ALLOC Go %.0f per read; sum %d\n",alloc,sum)
+}

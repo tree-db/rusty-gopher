@@ -226,3 +226,26 @@ The flat-record global subset admits a private immutable literal record and an e
   each Rust build profile. Direct `strings.Cut` and `strings.HasPrefix` are
   bytewise, including invalid UTF-8; `Cut` shares the matched input's
   immutable string spans.
+
+### Unchanged go-varint and closed byte reads
+
+- Pinned `github.com/multiformats/go-varint` v0.0.6 translates both
+  original files and passes all seven original tests in Go and in Go-free
+  Rust debug/release. [Replay](verify-go-varint.sh) compares 8,196 exact
+  records per Rust profile, including malformed inputs, remaining bytes,
+  overflow/error identity, partial writes before a short-buffer panic,
+  and cursor and slice aliases. A broken minimal-encoding check fails
+  the unchanged upstream test.
+- `math/bits.Len64`, `encoding/binary.PutUvarint`, `Uvarint` and
+  `ReadUvarint` lower as bounded bit/byte operations. The streaming
+  decoder preserves its different partial-result and EOF rules. Exact
+  `io.ByteReader` interface handles accept `*bytes.Reader` and
+  `*bytes.Buffer`; copies keep the same position and a typed nil
+  remains distinct from a nil interface. This is not general Go dynamic
+  interface support.
+- `bytes.NewBuffer` retains the shared initial backing and copies the
+  header, not the bytes. When a seeded buffer is selected, the whole
+  generated graph refuses `bytes.Buffer` writes and Writer conversions;
+  it does not approximate unknown growth or alias effects. A bounded
+  warmed, single-byte read reports zero Go allocations per run and zero
+  Rust allocation/reallocation calls over 64 reads; no throughput claim.
