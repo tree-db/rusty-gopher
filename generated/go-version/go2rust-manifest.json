@@ -1,0 +1,29 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "go/version/version.go",
+      "rust": "src/ported/go/version/version.rs",
+      "package": "go/version",
+      "role": "production",
+      "sha256": "99a0adb219f3bc15ebfb5cdb259be09d2bc9a77a4d860ca9bbf83cb4ce70b967"
+    },
+    {
+      "go": "go/version/version_test.go",
+      "rust": "src/ported/go/version/version_test.rs",
+      "package": "go/version",
+      "role": "test",
+      "sha256": "0fdb241d95179947273ac11a7b48bfc8e3aaac3e4142f2105823192a53a33a31"
+    },
+    {
+      "go": "internal/gover/gover.go",
+      "rust": "src/ported/internal/gover/gover.rs",
+      "package": "internal/gover",
+      "role": "production",
+      "sha256": "676d41a053ac52e7dbb95c0a6581d17ffe98a1b170f7e826b1a2c2e746186ba5"
+    }
+  ],
+  "not_selected": [
+    "internal/gover/gover_test.go"
+  ]
+}
