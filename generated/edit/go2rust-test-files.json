@@ -1,0 +1,19 @@
+{
+  "schema": "go2rust-test-files/v1",
+  "package": "gopher.example/edit-replay/cmd/internal/edit",
+  "files": [
+    {
+      "go": "cmd/internal/edit/edit_test.go",
+      "sha256": "8b3681ec165e0c3bcbcc626117639a76615c9b859e2c6cfe8c67b3c87c1a78db",
+      "selected": true,
+      "reason": "explicitly selected",
+      "roots": [
+        {
+          "name": "TestEdit",
+          "kind": "unit",
+          "line": 9
+        }
+      ]
+    }
+  ]
+}

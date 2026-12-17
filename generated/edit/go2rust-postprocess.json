@@ -1,0 +1,25 @@
+{
+  "schema": "go2rust-postprocess/v1",
+  "mode": "fix",
+  "rustfmt": "rustfmt 1.8.0-stable (01f6ddf758 2026-02-11)",
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "cargo": "cargo 1.93.1 (083ac5135 2025-12-15)",
+  "fixed_files": [
+    "src/ported/cmd/internal/edit/edit.rs",
+    "src/ported/cmd/internal/edit/edit_test.rs"
+  ],
+  "warnings": [
+    {
+      "code": "non_camel_case_types",
+      "path": "src/ported/cmd/internal/edit/edit.rs",
+      "line": 3,
+      "message": "type `g_Buffer` should have an upper camel case name"
+    },
+    {
+      "code": "non_camel_case_types",
+      "path": "src/ported/cmd/internal/edit/edit.rs",
+      "line": 8,
+      "message": "type `g_edit` should have an upper camel case name"
+    }
+  ]
+}

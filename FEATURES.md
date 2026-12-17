@@ -41,3 +41,11 @@ See FEATURE-HISTORY.md for earlier versions.
 - Direct, nonescaping local test helpers may forward a tracked `*testing.T`. `Helper` has no stack-reporting effect on Rust; supported `Fatalf` records its message and aborts that test. This does not supply Go's runtime `testing` package, subtests, or parallel test execution.
 - Constant-format `fmt.Errorf` supports `%d`, `%s`, `%q`, `%%`, and `%v` on admitted error values. It creates a fresh error; wraps and format directives outside that subset reject.
 - Slice allocation with dynamic length/capacity evaluates both operands before applying checks. Host memory exhaustion and panic text are outside parity.
+
+### Go buffered editor replay
+
+- The Go 1.26.3 `cmd/internal/edit` production file and its original test translate file-for-file. The archived crate runs `TestEdit` without Go.
+- Local package-level named slices can have direct value methods; slices of named records may contain plain scalar/string fields. Loading a record copies its value; assigning a slice copies its view and shares the backing store. Record append uses the pinned Go amd64 heap profile and Go record size, not Rust size.
+- Indexed parallel assignment is limited to a single plain local slice base, without mixed targets or captured header rebinding. Indices and values are evaluated before staged stores; each store performs its bounds check in left-to-right order. The sibling read/call guard still rejects ambiguous alias ordering.
+- `sort.Stable` accepts only a concrete named slice with direct value methods matching `Len`, `Less`, and `Swap`. The adapter pins Go 1.26.3's insertion sort and symmetric merge, including callback order, not merely the final permutation. General interface values, promoted methods, and pointer adapters are not supported.
+- `append([]byte, string...)` preserves raw string bytes. `fmt.Sprintf` accepts the same constant-format subset as the error printer; arbitrary directives, named Stringer dispatch, and exact panic rendering stay outside the claim.

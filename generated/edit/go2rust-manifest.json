@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/internal/edit/edit.go",
+      "rust": "src/ported/cmd/internal/edit/edit.rs",
+      "package": "gopher.example/edit-replay/cmd/internal/edit",
+      "role": "production",
+      "sha256": "f85e8319eabf9d4df01a8fa34e95c3dcac55ec2dd9c3bc8cc4f752f656eea84b"
+    },
+    {
+      "go": "cmd/internal/edit/edit_test.go",
+      "rust": "src/ported/cmd/internal/edit/edit_test.rs",
+      "package": "gopher.example/edit-replay/cmd/internal/edit",
+      "role": "test",
+      "sha256": "8b3681ec165e0c3bcbcc626117639a76615c9b859e2c6cfe8c67b3c87c1a78db"
+    }
+  ],
+  "not_selected": null
+}
