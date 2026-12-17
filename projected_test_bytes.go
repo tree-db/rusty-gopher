@@ -349,6 +349,13 @@ func (proof *fixtureReadProof) functionImpl(p *Package, fn *types.Func, idx int)
 	info := p.Info
 	up := parentNodes(f.Body)
 	alias := map[*types.Var]bool{seed: true}
+	// Bare returns expose named results even where no explicit result
+	// expression appears in the AST. Only genuinely local aliases may
+	// borrow the immutable global fixture.
+	results := make(map[*types.Var]bool, sig.Results().Len())
+	for i := 0; i < sig.Results().Len(); i++ {
+		results[sig.Results().At(i)] = true
+	}
 	var source func(ast.Expr) bool
 	source = func(x ast.Expr) bool {
 		switch n := ast.Unparen(x).(type) {
@@ -394,7 +401,7 @@ func (proof *fixtureReadProof) functionImpl(p *Package, fn *types.Func, idx int)
 					continue
 				}
 				v, ok := info.ObjectOf(id).(*types.Var)
-				if !ok || !goBytes(v.Type()) || v.Pos() <= f.Pos() || v.Pos() >= f.End() {
+				if !ok || results[v] || !goBytes(v.Type()) || v.Pos() <= f.Pos() || v.Pos() >= f.End() {
 					good = false
 					return false
 				}
