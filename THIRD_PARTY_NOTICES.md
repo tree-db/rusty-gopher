@@ -30,6 +30,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/go-dag` and `generated/dag` | Go 1.26.3 `internal/dag`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | Pinned unstable `slices.SortFunc` adapter in emitted Rust | Go 1.26.3 `slices/sort.go` and `slices/zsortanyfunc.go`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-slices-grow`, `generated/go-slices-grow`, and the `slices.Grow` adapter | Go 1.26.3 `slices/slices.go` and the original `ExampleGrow` declaration from `slices/example_test.go`; [license](upstream/go-slices-grow/LICENSE) and [patent grant](upstream/go-slices-grow/PATENTS). |
+| `upstream/go-slices-sort-ordered`, `generated/go-slices-sort-ordered` | Go 1.26.3 `sort.Ints` and `sort.Strings` declarations from `sort/sort.go`; [license](upstream/go-slices-sort-ordered/LICENSE) and [patent grant](upstream/go-slices-sort-ordered/PATENTS). |
 | `upstream/go-diff`, `generated/diff`, owned Buffer and sealed-file read semantics | Go 1.26.3 `internal/diff`, `internal/txtar`, `bytes.Buffer`, and `os.ReadFile`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-circbuf` and `generated/circbuf` | Armon Dadgar’s circular buffer; [MIT license](upstream/go-circbuf/LICENSE). |
 | `upstream/go-uniseg`, `generated/uniseg` and Uniseg grapheme replays | Uniseg v0.2.0: [MIT license](upstream/go-uniseg/LICENSE.txt) and [Unicode data provenance](upstream/go-uniseg/PROVENANCE.md). |
