@@ -1,0 +1,212 @@
+// This driver is outside the compiler repo; the two packages are exact pins.
+package main
+
+import (
+	"bytes"
+	"flag"
+	"fmt"
+	"os"
+	"runtime"
+	"runtime/pprof"
+	"time"
+
+	"example.org/rusty-perf/internal/coverage/slicereader"
+	"example.org/rusty-perf/internal/saferio"
+)
+
+const (
+	salt           = uint64(0x9e3779b97f4a7c15)
+	large          = (24 << 20) + 4096
+	page           = 4096
+	pageCount      = 8192
+	block          = 64 << 10
+	blocksPerImage = 384
+	imageSize      = 32 << 20
+)
+
+type result struct {
+	ticks uint64
+	n     uint64
+	last  []byte
+}
+
+func hash(b []byte) uint64 {
+	h := uint64(14695981039346656037)
+	for _, v := range b {
+		h = (h ^ uint64(v)) * 1099511628211
+	}
+	return h
+}
+
+func image(n int) []byte {
+	d := make([]byte, n)
+	for i := range d {
+		x := uint64(i)
+		d[i] = byte(x ^ (x >> 4) ^ (x >> 9) ^ (x >> 13) ^ (x >> 20))
+	}
+	return d
+}
+
+func readAt(data []byte, n int, huge bool, iters int) result {
+	r := bytes.NewReader(data)
+	var b []byte
+	var e error
+	var sum uint64
+	for i := 0; i < iters; i++ {
+		off := ((i * 2654435761) & (pageCount - 1)) * page
+		if huge {
+			off = (i & 7) * (1 << 20)
+		}
+		b, e = saferio.ReadDataAt(r, uint64(n), int64(off))
+		if e != nil || len(b) != n || b == nil {
+			panic("unexpected ReadDataAt failure")
+		}
+		sum += uint64(b[17])
+		runtime.KeepAlive(b)
+	}
+	return result{sum, uint64(n) * uint64(iters), b}
+}
+
+func readBlocks(data []byte, count int) result {
+	r := slicereader.NewReader(data, true)
+	b := make([]byte, block)
+	var sum uint64
+	for i := 0; i < count; i++ {
+		if i%blocksPerImage == 0 {
+			p, e := r.Seek(0, 0)
+			if e != nil || p != 0 {
+				panic("unexpected rewind result")
+			}
+		}
+		n, e := r.Read(b)
+		if e != nil || n != len(b) {
+			panic("unexpected short bulk read")
+		}
+		sum += uint64(b[17])
+	}
+	return result{sum + uint64(r.Offset()), uint64(block) * uint64(count), b}
+}
+
+func uleb(dst []byte, x uint64) []byte {
+	for x >= 128 {
+		dst = append(dst, byte(x)|0x80)
+		x >>= 7
+	}
+	return append(dst, byte(x))
+}
+
+func recordData(count int) []byte {
+	data := make([]byte, 0, 53*count)
+	for i := 0; i < count; i++ {
+		w := uint64(i+1) * salt
+		a, b := uint32(w>>15), w^(w>>33)
+		for shift := uint(0); shift < 32; shift += 8 {
+			data = append(data, byte(a>>shift))
+		}
+		for shift := uint(0); shift < 64; shift += 8 {
+			data = append(data, byte(b>>shift))
+		}
+		data = uleb(data, w&0xffffff)
+		l := int((w>>48)&31) + 4
+		data = uleb(data, uint64(l))
+		for j := 0; j < l; j++ {
+			data = append(data, byte(w>>uint(j%8*8))^byte(j*29))
+		}
+	}
+	return data
+}
+
+func readRecords(data []byte, count int) result {
+	r := slicereader.NewReader(data, true)
+	var sum uint64
+	for i := 0; i < count; i++ {
+		a := r.ReadUint32()
+		b := r.ReadUint64()
+		c := r.ReadULEB128()
+		l := r.ReadULEB128()
+		s := r.ReadString(int64(l))
+		if len(s) < 4 || uint64(len(s)) != l {
+			panic("invalid record")
+		}
+		sum += uint64(a) ^ b ^ (c << 8) ^ uint64(s[0]) ^ uint64(s[len(s)-1]) ^ l
+	}
+	off := uint64(r.Offset())
+	return result{sum + off, off, nil}
+}
+
+func main() {
+	workload := flag.String("workload", "", "extent, page, bulk, or records")
+	count := flag.Int("count", 0, "number of operations")
+	cpu := flag.String("cpu", "", "optional CPU profile path")
+	heap := flag.String("heap", "", "optional allocation profile path")
+	flag.Parse()
+	if *count < 1 {
+		panic("count")
+	}
+	var run func(int) result
+	var setupHash uint64
+	switch *workload {
+	case "extent", "page":
+		d := image(imageSize)
+		setupHash = hash(d)
+		huge := *workload == "extent"
+		n := page
+		if huge {
+			n = large
+		}
+		run = func(k int) result { return readAt(d, n, huge, k) }
+	case "bulk":
+		d := image(block * blocksPerImage)
+		setupHash = hash(d)
+		run = func(k int) result { return readBlocks(d, k) }
+	case "records":
+		d := recordData(*count)
+		setupHash = hash(d)
+		run = func(k int) result { return readRecords(d, k) }
+	default:
+		panic("unknown workload")
+	}
+	warm := max(1, *count/4)
+	r0 := run(warm)
+	if r0.n == 0 {
+		panic("warm result")
+	}
+	// Both processes run their normal allocator and release warm results before
+	// a clean batch. Keep Go's routine in-batch GC enabled at GOGC=100.
+	r0 = result{}
+	runtime.GC()
+	var afn func()
+	if *cpu != "" {
+		p, e := os.Create(*cpu)
+		if e != nil {
+			panic(e)
+		}
+		if e = pprof.StartCPUProfile(p); e != nil {
+			panic(e)
+		}
+		afn = func() { pprof.StopCPUProfile(); p.Close() }
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	r := run(*count)
+	elapsed := time.Since(start)
+	runtime.ReadMemStats(&after)
+	if afn != nil {
+		afn()
+	}
+	if *heap != "" {
+		f, e := os.Create(*heap)
+		if e != nil {
+			panic(e)
+		}
+		if e = pprof.Lookup("allocs").WriteTo(f, 0); e != nil {
+			panic(e)
+		}
+		f.Close()
+	}
+	digest := hash(r.last)
+	runtime.KeepAlive(r)
+	fmt.Printf("%s,%d,%d,%d,%016x,%016x,%016x,%d,%d,%d\n", *workload, *count, elapsed.Nanoseconds(),
+		r.n, r.ticks, digest, setupHash, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC)
+}

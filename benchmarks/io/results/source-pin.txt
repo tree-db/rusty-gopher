@@ -1,0 +1,10 @@
+Scope: warm portable native release builds, Linux/amd64, comments in ../README.md.
+Go Go1.26.3 linux/amd64 v1; Rust 1.93.1 release defaults; one pinned CPU of Xeon Platinum 8573C.
+
+Exact measured generated Rust sources and runtime SHA-256:
+1ac46616e2144ffada6ac6b73008a18c155fcf0b2a0ba3137d1a7c4ee290bc83  generated/saferio/src/go_slice.rs
+7886e7489ed4d17112a6690f8e4c3b297537ebc5f338a76b33584101f1d863f8  generated/saferio/src/ported/internal/saferio/io.rs
+1ac46616e2144ffada6ac6b73008a18c155fcf0b2a0ba3137d1a7c4ee290bc83  generated/slicereader/src/go_slice.rs
+447aeb66e1a73bbd72d506a3d773d1cc910075d3d7761e6a020cbe1d27e7bb14  generated/slicereader/src/ported/internal/coverage/slicereader/slicereader.rs
+
+Three separate data windows: Go pinned vs old Rust, Go pinned vs Go default, and old vs new Rust.

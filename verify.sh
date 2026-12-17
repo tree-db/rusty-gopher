@@ -66,6 +66,7 @@ heap=go1.26.3-linux-amd64-v1-heap
 check "$d/fixtures/append" append ./cmd/demo 2 fix "$heap"
 check "$d/fixtures/append" append-raw ./cmd/demo 2 none "$heap"
 check "$d/fixtures/append" append-fmt ./cmd/demo 2 fmt "$heap"
+bash "$d/verify-copy-ownership.sh" "$w/go2rust"
 if GOAMD64=v2 "$w/go2rust" translate --append-profile "$heap" --source "$d/fixtures/append" --out "$w/wrong-profile" > "$w/wrong-profile.log" 2>&1;then exit 1;fi
 grep -q '"code":"append-profile"' "$w/wrong-profile.log"
 test ! -e "$w/wrong-profile"

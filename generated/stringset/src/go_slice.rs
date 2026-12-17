@@ -46,6 +46,13 @@ impl<T: Clone + Default> Slice<T> {
             None => Vec::new(),
         }
     }
+    #[allow(dead_code)]
+    pub(crate) fn with_values<R>(&self, f: impl FnOnce(&[T]) -> R) -> R {
+        match &self.store {
+            Some(s) => f(&s.borrow()[self.off..self.off + self.len]),
+            None => f(&[]),
+        }
+    }
     pub fn is_nil(&self) -> bool {
         self.store.is_none()
     }
@@ -83,8 +90,18 @@ impl<T: Clone + Default> Slice<T> {
         if n == 0 {
             return 0;
         }
-        let vals = other.store.as_ref().unwrap().borrow()[other.off..other.off + n].to_vec();
-        self.store.as_ref().unwrap().borrow_mut()[self.off..self.off + n].clone_from_slice(&vals);
+        let dst = self.store.as_ref().unwrap();
+        let src = other.store.as_ref().unwrap();
+        if Rc::ptr_eq(dst, src) {
+            // An overlapping Go copy has memmove semantics. Preserve the
+            // snapshot and release its read borrow before mutating the store.
+            let vals = src.borrow()[other.off..other.off + n].to_vec();
+            dst.borrow_mut()[self.off..self.off + n].clone_from_slice(&vals);
+        } else {
+            let vals = src.borrow();
+            dst.borrow_mut()[self.off..self.off + n]
+                .clone_from_slice(&vals[other.off..other.off + n]);
+        }
         n as i64
     }
 }
@@ -98,12 +115,43 @@ const GO_CLASSES: &[usize] = &[
 ];
 
 impl<T: Clone + Default> Slice<T> {
-    pub fn append_slice(self, tail: Self, width: usize, scan: bool) -> Self {
+    pub fn append_slice(mut self, tail: Self, width: usize, scan: bool) -> Self {
         if tail.len == 0 {
             return self;
         }
-        let added = tail.store.as_ref().unwrap().borrow()[tail.off..tail.off + tail.len].to_vec();
-        self.append_values(added, width, scan)
+        let new_len = self
+            .len
+            .checked_add(tail.len)
+            .expect("append length overflow");
+        let src = tail.store.as_ref().unwrap();
+        if new_len > self.cap {
+            // Growth has a distinct destination even when tail views self.
+            let cap = go_heap_cap(new_len, self.cap, width, scan);
+            let mut dst = vec![T::default(); cap];
+            if self.len > 0 {
+                dst[..self.len].clone_from_slice(
+                    &self.store.as_ref().unwrap().borrow()[self.off..self.off + self.len],
+                );
+            }
+            dst[self.len..new_len].clone_from_slice(&src.borrow()[tail.off..tail.off + tail.len]);
+            return Self {
+                store: Some(Rc::new(RefCell::new(dst))),
+                off: 0,
+                len: new_len,
+                cap,
+            };
+        }
+        let dst = self.store.as_ref().unwrap();
+        if Rc::ptr_eq(dst, src) {
+            let added = src.borrow()[tail.off..tail.off + tail.len].to_vec();
+            dst.borrow_mut()[self.off + self.len..self.off + new_len].clone_from_slice(&added);
+        } else {
+            let view = src.borrow();
+            dst.borrow_mut()[self.off + self.len..self.off + new_len]
+                .clone_from_slice(&view[tail.off..tail.off + tail.len]);
+        }
+        self.len = new_len;
+        self
     }
     pub fn append_values(mut self, values: Vec<T>, width: usize, scan: bool) -> Self {
         if values.is_empty() {
