@@ -42,3 +42,23 @@ func Staged(d int, t []int) float64 {
 	x := a[1/d]
 	return math.Max(x, effect(t, 8))
 }
+
+func Divide(d int, t []int) float64 {
+    divisor := 0.0
+    if d != 0 { divisor = 2.0 }
+    return math.Max(1.0/divisor, effect(t, 4))
+}
+func DivideAfter(d int, t []int) float64 {
+    divisor := 0.0
+    if d != 0 { divisor = 2.0 }
+    return math.Min(effect(t, 6), -1.0/divisor)
+}
+func DivideNaN(d int, t []int) float64 {
+    divisor := 0.0
+    if d != 0 { divisor = 2.0 }
+    return math.Min(0.0/divisor, effect(t, 9))
+}
+func DivideIndexTrap(d int, t []int) float64 {
+    a := [2]float64{1.25, 2.5}
+    return math.Min(1.0/a[1/d], effect(t, 4))
+}

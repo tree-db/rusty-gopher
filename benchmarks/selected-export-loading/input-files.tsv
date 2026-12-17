@@ -1,0 +1,15 @@
+suite	path	sha256	stock_source
+dag	go.mod	f85f2fc12b64ae227f8bca854adae30c7f945986cb3b2ce57fd46b8cd9690f35	replay module wrapper
+http-ascii	go.mod	0553e4bb31ad847a2cabd7ceecb27a5e5350d58d30119706086ff7d44646fd83	replay module wrapper
+dag	internal/dag/alg.go	d3098737d07f2fd3a56ce616c58b6537e380ba0b7e27c9523d01b8ff0f6fdc37	src/internal/dag/alg.go
+dag	internal/dag/alg_test.go	69b6f7bd61d971bac5ce944f3fe74c515f50a8121e5e0df3405ec9cc41fdcabd	src/internal/dag/alg_test.go
+dag	internal/dag/parse.go	f7d404521d59f197ab71ba0df23c92981c6a032adcd3c22d425bcca09244f720	src/internal/dag/parse.go
+dag	internal/dag/parse_test.go	841de4af6bdf605108ec816000bb91df14b751cf4d053130c9a882efae32ca65	src/internal/dag/parse_test.go
+http-ascii	print.go	f2af00c0c1b74c279c0bd7d1b0054a5440cb4046cbd60292dfc1aa4ada76845e	src/net/http/internal/ascii/print.go
+http-ascii	print_test.go	3ae0de98eaa5f0019349945fe560938f75b0aae108f80e42edfc7914e0458ca0	src/net/http/internal/ascii/print_test.go
+go-varint	go.mod	74d72219094c08462c49d79a8ccafea8bb8fa1e8affb4649b434cc7380d1309a	upstream/go-varint/go.mod
+go-varint	varint.go	121ba67d37856d5b0b2f99cd449924952c07074224f88afefcc0cb831254bb51	upstream/go-varint/varint.go
+go-varint	varint_test.go	bff0c8db9426d7e7df3ae5b8eb7e8488704a53523b80b736f58159d8f8a7e8b4	upstream/go-varint/varint_test.go
+go-version	go/version/version.go	99a0adb219f3bc15ebfb5cdb259be09d2bc9a77a4d860ca9bbf83cb4ce70b967	src/go/version/version.go
+go-version	go/version/version_test.go	0fdb241d95179947273ac11a7b48bfc8e3aaac3e4142f2105823192a53a33a31	src/go/version/version_test.go
+go-version	internal/gover/gover.go	676d41a053ac52e7dbb95c0a6581d17ffe98a1b170f7e826b1a2c2e746186ba5	src/internal/gover/gover.go

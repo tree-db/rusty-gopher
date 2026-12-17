@@ -18,6 +18,8 @@ func main() {
 		{"Min",core.MinTrap}, {"Max",core.MaxTrap}, {"Abs",core.AbsTrap},
 		{"Inf",core.InfTrap}, {"Floor",core.FloorTrap},
 		{"Pair",core.Pair}, {"Required",core.Required}, {"Staged",core.Staged},
+		{"Divide",core.Divide}, {"DivideAfter",core.DivideAfter},
+		{"DivideNaN",core.DivideNaN}, {"DivideIndex",core.DivideIndexTrap},
 	} {
 		trace := []int{0}
 		func() {
@@ -25,7 +27,11 @@ func main() {
 				if recover() != nil { fmt.Printf("%s trap %d\n", row.name, trace[0]) }
 			}()
 			value := row.call(d, trace)
-			fmt.Printf("%s %016x %d\n", row.name, math.Float64bits(value), trace[0])
+			if math.IsNaN(value) {
+				fmt.Printf("%s nan %d\n", row.name, trace[0])
+			} else {
+				fmt.Printf("%s %016x %d\n", row.name, math.Float64bits(value), trace[0])
+			}
 		}()
 	}
 }
