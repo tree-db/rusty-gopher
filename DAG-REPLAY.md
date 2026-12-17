@@ -28,8 +28,17 @@ bash replay-dag-native.sh
 It compiles and executes the archived Rust with Go absent from the build and
 run paths. The four original tests must pass in debug and release. The
 native driver must reproduce the 597 saved Go observations in each build.
-The simplest direct path to the generated unit tests is
-`cargo test --offline --locked --manifest-path generated/dag/Cargo.toml`.
+To run just the generated unit tests without leaving a Cargo build cache
+inside the archived source directory:
+
+```sh
+(
+    target=$(mktemp -d)
+    trap 'rm -rf -- "$target"' EXIT
+    cargo test --offline --locked --manifest-path generated/dag/Cargo.toml \
+        --target-dir "$target"
+)
+```
 
 ## Translate and independently check the results again
 
@@ -43,8 +52,10 @@ GO_DAG_TEST_MODE=omit bash verify-dag-corpus.sh
 
 The main verifier checks all four unedited Go inputs against the stock
 toolchain and original file hashes, runs the original Go tests, rebuilds
-the compiler, and regenerates and compares the entire Rust directory
-twice. It runs the Go implementation on 129 graph and grammar inputs
+the compiler, and regenerates and compares the entire Rust source directory twice. A
+prior Cargo run may leave a top-level `generated/dag/target/` cache; the
+comparison ignores only that ordinary directory, not any source, metadata,
+or nested directories. It runs the Go implementation on 129 graph and grammar inputs
 against an independent Python graph model, then replays 597 output
 observations in each Rust profile. It also checks native detection of a
 deliberately broken transpose. The second command exercises the
@@ -68,3 +79,14 @@ The follow-on integration atop the independently verified ASCII85
 scalar-store performance base `e4994ab867d980a9e9e3b72e30b264266be3d7f7`
 also preserves those bytes. The scalar-store and named-array return
 replays continue to pass on that order of commits.
+
+## Check the deep native traversal
+
+`bash verify-recursive-range.sh` translates the same four unchanged Go files,
+then adds separate Go and Rust drivers. Under an 8 MiB native stack limit,
+the translated `Topo` returns the same complete order as Go for a 50,000-node
+chain and a branching graph with shared descendants. Both Rust debug and
+release must match all 50,008 observations. The compiler recognizes the call's
+typed slice-range shape, not the package or algorithm name. Only suspended
+parents use heap frames; reading the next range element is delayed until the
+previous child returns. This does not qualify other recursive forms at depth.

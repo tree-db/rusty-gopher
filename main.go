@@ -414,6 +414,7 @@ type Emitter struct {
 	typedRecover     *typedRecoverPlan
 	recursiveLocal   *recursiveLocal
 	recursiveBorrow  map[types.Object]string
+	recursiveResume  string
 	arraySlots       map[*types.Var]bool
 	closures         map[*types.Var]*ast.FuncLit
 	formatReporters  map[*types.Var]formatReporter
@@ -1882,6 +1883,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.BlockStmt:
 		return "{\n" + e.seq(n.List, ret) + "}\n"
 	case *ast.ReturnStmt:
+		if e.recursiveResume != "" {
+			return "continue " + e.recursiveResume + ";\n"
+		}
 		if e.typedRecover != nil {
 			return e.typedRecoverReturn(n)
 		}

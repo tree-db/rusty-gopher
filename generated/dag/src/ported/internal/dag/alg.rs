@@ -79,38 +79,75 @@ impl crate::p_b7d38cd00c8c288d::g_Graph {
             _g_recursive_ref_1: &mut crate::go_slice::Slice<crate::go_string::Str>,
             _g_recursive_ref_2: &mut crate::go_map::Map<crate::go_string::Str, bool>,
         ) {
+            enum _GoRecursiveFrame {
+                Enter((crate::go_string::Str,)),
+                Resume(
+                    (crate::go_string::Str,),
+                    crate::go_slice::Slice<crate::go_string::Str>,
+                    i64,
+                    i64,
+                ),
+            }
+            let mut _g_recursive_stack = Vec::new();
+            let mut _g_recursive_next = Some(_GoRecursiveFrame::Enter((g_n,)));
+            'go_recursive_work: while let Some(_g_recursive_frame) = _g_recursive_next
+                .take()
+                .or_else(|| _g_recursive_stack.pop())
             {
-                if ((*_g_recursive_ref_2).clone()).get(&((g_n).clone())) {
-                    return;
+                match _g_recursive_frame {
+                    _GoRecursiveFrame::Enter((g_n,)) => {
+                        {
+                            if ((*_g_recursive_ref_2).clone()).get(&((g_n).clone())) {
+                                continue 'go_recursive_work;
+                            }
+                        }
+                        let _g_recursive_slice = {
+                            let _g_receiver = (*_g_recursive_ref_0).clone();
+                            crate::p_b7d38cd00c8c288d::g_Graph::g_Edges(_g_receiver, (g_n).clone())
+                        };
+                        let _g_recursive_len = _g_recursive_slice.len();
+                        _g_recursive_next = Some(_GoRecursiveFrame::Resume(
+                            (g_n,),
+                            _g_recursive_slice,
+                            0,
+                            _g_recursive_len,
+                        ));
+                    }
+                    _GoRecursiveFrame::Resume(
+                        (g_n,),
+                        _g_recursive_slice,
+                        _g_recursive_index,
+                        _g_recursive_len,
+                    ) => {
+                        if _g_recursive_index < _g_recursive_len {
+                            let _g_recursive_child = {
+                                let g_to = _g_recursive_slice.get(_g_recursive_index as usize);
+                                let _g_recursive_arg_0 = (g_to).clone();
+                                (_g_recursive_arg_0,)
+                            };
+                            _g_recursive_stack.push(_GoRecursiveFrame::Resume(
+                                (g_n,),
+                                _g_recursive_slice,
+                                _g_recursive_index + 1,
+                                _g_recursive_len,
+                            ));
+                            _g_recursive_next = Some(_GoRecursiveFrame::Enter(_g_recursive_child));
+                        } else {
+                            {
+                                let _gm_host = (*_g_recursive_ref_2).clone();
+                                let _gm_key = (g_n).clone();
+                                let _gm_rhs = true;
+                                _gm_host.put(_gm_key, _gm_rhs);
+                            }
+                            (*_g_recursive_ref_1) = ((*_g_recursive_ref_1).clone()).append_values(
+                                vec![(g_n).clone()],
+                                16,
+                                true,
+                            );
+                        }
+                    }
                 }
             }
-            {
-                let _grange = {
-                    let _g_receiver = (*_g_recursive_ref_0).clone();
-                    crate::p_b7d38cd00c8c288d::g_Graph::g_Edges(_g_receiver, (g_n).clone())
-                };
-                'go_loop_730: for _gri in 0.._grange.len() {
-                    let _grvalue = _grange.get(_gri as usize);
-                    let g_to = _grvalue;
-                    {
-                        let _g_recursive_arg_0 = (g_to).clone();
-                        _g_recursive_local_681(
-                            _g_recursive_arg_0,
-                            &mut *_g_recursive_ref_0,
-                            &mut *_g_recursive_ref_1,
-                            &mut *_g_recursive_ref_2,
-                        )
-                    };
-                }
-            }
-            {
-                let _gm_host = (*_g_recursive_ref_2).clone();
-                let _gm_key = (g_n).clone();
-                let _gm_rhs = true;
-                _gm_host.put(_gm_key, _gm_rhs);
-            }
-            (*_g_recursive_ref_1) =
-                ((*_g_recursive_ref_1).clone()).append_values(vec![(g_n).clone()], 16, true);
         }
         {
             let _grange = ((g_g).clone()).with(|_g_ptr| _g_ptr.g_Nodes.clone());

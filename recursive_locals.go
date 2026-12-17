@@ -19,6 +19,7 @@ type recursiveLocal struct {
 	body              *ast.FuncLit
 	symbol            string
 	captures          []*types.Var
+	rangeWalk         *recursiveRangeWalk
 }
 
 func (e Emitter) planRecursiveLocal(f *ast.FuncDecl) *recursiveLocal {
@@ -138,6 +139,7 @@ func (e Emitter) planRecursiveLocal(f *ast.FuncDecl) *recursiveLocal {
 			}
 			return true
 		})
+		plan.rangeWalk = e.planRecursiveRangeWalk(plan)
 	}
 	return plan
 }
@@ -146,34 +148,52 @@ func (e Emitter) recursiveLocalFn(plan *recursiveLocal) string {
 	child := e
 	child.recursiveBorrow = map[types.Object]string{}
 	child.naked, child.loopExit, child.loopNext = "", "", ""
-	var params []string
+	var params, paramTypes, paramNames []string
 	for i := 0; i < plan.signature.Params().Len(); i++ {
 		p := plan.signature.Params().At(i)
 		if p.Name() == "" || p.Name() == "_" || e.slots[p] || e.arraySlots[p] {
 			e.reject(plan.body, "recursive local requires named, unaddressed parameters")
 		}
-		params = append(params, "mut "+name(p.Name())+": "+e.valueType(p.Type(), plan.body))
+		local, typ := name(p.Name()), e.valueType(p.Type(), plan.body)
+		paramNames, paramTypes = append(paramNames, local), append(paramTypes, typ)
+		params = append(params, "mut "+local+": "+typ)
 	}
 	for i, v := range plan.captures {
 		local := fmt.Sprintf("_g_recursive_ref_%d", i)
 		child.recursiveBorrow[v] = local
 		params = append(params, local+": &mut "+e.valueType(v.Type(), plan.body))
 	}
-	return "fn " + plan.symbol + "(" + strings.Join(params, ", ") + ") {\n" + child.seq(plan.body.Body.List, nil) + "}\n"
+	body := ""
+	if plan.rangeWalk != nil {
+		body = child.recursiveRangeBody(plan, paramNames, paramTypes)
+	} else {
+		body = child.seq(plan.body.Body.List, nil)
+	}
+	return "fn " + plan.symbol + "(" + strings.Join(params, ", ") + ") {\n" + body + "}\n"
 }
 
-func (e Emitter) recursiveLocalCall(call *ast.CallExpr, plan *recursiveLocal) string {
+// Materialize each Go argument before moving the parent frame or borrowing
+// its captures. Calls inside arguments run in their original lexical order.
+func (e Emitter) recursiveArgs(b *strings.Builder, call *ast.CallExpr, plan *recursiveLocal) []string {
 	if len(call.Args) != plan.signature.Params().Len() || call.Ellipsis.IsValid() {
 		e.reject(call, "recursive local requires direct full-arity argument list")
 	}
-	b := strings.Builder{}
-	b.WriteString("{ ")
+	if plan.rangeWalk != nil {
+		e.checkSiblingTrapOrder(call.Args, "recursive range call mixes calls with potentially trapping operands; evaluation order is not lowered")
+	}
 	var args []string
 	for i, a := range call.Args {
 		t := fmt.Sprintf("_g_recursive_arg_%d", i)
-		fmt.Fprintf(&b, "let %s = %s; ", t, e.eval(a, plan.signature.Params().At(i).Type()))
+		fmt.Fprintf(b, "let %s = %s; ", t, e.eval(a, plan.signature.Params().At(i).Type()))
 		args = append(args, t)
 	}
+	return args
+}
+
+func (e Emitter) recursiveLocalCall(call *ast.CallExpr, plan *recursiveLocal) string {
+	b := strings.Builder{}
+	b.WriteString("{ ")
+	args := e.recursiveArgs(&b, call, plan)
 	for _, v := range plan.captures {
 		if local := e.recursiveBorrow[v]; local != "" {
 			args = append(args, "&mut *"+local)

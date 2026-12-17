@@ -163,3 +163,22 @@ The flat-record global subset admits a private immutable literal record and an e
 
 - A same-function, directly called reporter with a verified body of `dst = append(dst, fmt.Sprintf(format, args...))` supports constant `%s`, `%d`, and `%%` against builtin scalars. The lowering evaluates argument expressions before taking the live destination header and uses the pinned heap append semantics. The [reporter replay](verify-format-reporters.sh) checks raw bytes, signed values, source operand order, destination rebinding, and old-buffer aliasing.
 - This subset does not admit reusable variadic Go function values, arbitrary `[]any`, dynamic formatting, escaping callbacks, or deferred calls.
+
+### Deep local DFS over slices
+
+- A directly called, nonescaping local void recursion with one top-level
+  slice range and a sole direct self-call as the loop body can use a Rust
+  heap worklist. It runs the prefix once, saves the slice header and initial
+  length, reads the next element only after the previous child returns, and
+  runs the suffix in postorder. Go parameters remain private to each frame;
+  checked capture bindings remain shared.
+- Requires fresh range variables (or no variables), no other recursive call
+  in the body, and no prefix local used in a child call or in the suffix.
+  Other previously supported recursive shapes keep the ordinary native-call
+  path, which is **not** qualified at large depths. This is not a general
+  Go stack or an extension to escaping closures.
+- [Deep differential replay](verify-recursive-range.sh) compares unchanged
+  stock Go DAG against Rust on a 50,000-node chain and a branching graph
+  with shared descendants, with an 8 MiB main-thread stack in both Rust
+  profiles. It also checks live slice backing after a child updates and
+  grows it, per-frame scope, nil/empty ranges, and emitted-code mutation.

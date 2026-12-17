@@ -2,6 +2,7 @@
 # Whole real stock DAG: generated outputs, unmodified Go originals, independent graph model.
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd)
+source "$d/oracle/dag-corpus/archive-tree.sh"
 src=$(cd "${1:-$d}" && pwd)
 w=$(mktemp -d);trap 'rm -rf "$w"' EXIT
 export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOAMD64=v1 GOFLAGS= CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
@@ -51,7 +52,10 @@ for out in rust repeat;do
    --append-profile "$profile" --out "$w/$out"
 done
 diff -ru "$w/rust" "$w/repeat"
-if [[ "$testmode" == include ]];then diff -ru "$d/generated/dag" "$w/rust";fi
+if [[ "$testmode" == include ]];then
+ copy_dag_archive_tree "$d/generated/dag" "$w/archive"
+ diff -ru "$w/archive" "$w/rust"
+fi
 sym=$(python3 - "$w/rust/go2rust-manifest.json" "$testmode" <<'PY'
 import hashlib,json,sys
 m=json.load(open(sys.argv[1]))["files"]

@@ -2,11 +2,12 @@
 # Only the archived Rust project and pinned Go observations are inputs.
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd)
+source "$d/oracle/dag-corpus/archive-tree.sh"
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
 f="$d/oracle/dag-corpus/recorded"
 (cd "$f";sha256sum -c SHA256SUMS)
-cp -a "$d/generated/dag" "$w/native"
+copy_dag_archive_tree "$d/generated/dag" "$w/native"
 sym=$(python3 - "$w/native/go2rust-manifest.json" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
