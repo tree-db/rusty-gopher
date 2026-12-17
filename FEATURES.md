@@ -246,7 +246,9 @@ The flat-record global subset admits a private immutable literal record and an e
   pinned heap profile only. The replay checks nil owners, array/slice aliases,
   operand call counts, and a wrong live-read mutation.
 - Plain exported Go string constants are available as Rust static raw
-  bytes; translated uses still take their exact Go constant value. Named
+  bytes through package re-exports. Their internal names do not collide
+  with Go parameters or local bindings; [replay](verify-exported-string-shadow.sh).
+  Translated uses still take their exact Go constant value. Named
   record integer padding is erased, without any Rust memory-layout promise.
   Unkeyed literals with blank padding reject. An unnamed scalar slice in
   a test row keeps Go's shared backing and is not given Rust record equality. Go's

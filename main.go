@@ -258,7 +258,16 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	if selector != "" && includeTests {
 		args = append(args, "-test")
 	}
-	args = append(args, pattern, "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "sort", "strings")
+	args = append(args, pattern)
+	if selector == "" {
+		// Whole-module mode still loads its own test files but does
+		// not ask go list for the test dependency graph. Preserve its
+		// existing fallback exports. With an explicit selection, the
+		// production graph (or -test graph) already contains all
+		// required exports. Adding stdlib roots to -test would build
+		// those packages' own unrelated tests.
+		args = append(args, "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "sort", "strings")
+	}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	if c.workspaceOff {
@@ -2754,12 +2763,17 @@ func (c *Compiler) emit() {
 							if b, ok := types.Unalias(o.Type()).(*types.Basic); ok && goStr(b) {
 								// Go references use the type checker's exact constant bytes.
 								if o.Exported() {
-									fmt.Fprintf(&body, "pub const %s: &'static [u8] = &[", name(id.Name))
+									// Rust cannot shadow a constant in a parameter or pattern.
+									// Reserve its leaf name and expose the normal Go name only
+									// at the package re-export, which has no local bindings.
+									public := name(id.Name)
+									symbol := "_g_exported_string_" + public
+									fmt.Fprintf(&body, "pub const %s: &'static [u8] = &[", symbol)
 									for _, x := range []byte(constant.StringVal(o.Val())) {
 										fmt.Fprintf(&body, "%d,", x)
 									}
 									body.WriteString("];\n")
-									names = append(names, name(id.Name))
+									names = append(names, symbol+" as "+public)
 								}
 								continue
 							}
