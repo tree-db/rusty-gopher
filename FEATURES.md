@@ -324,12 +324,13 @@ rounding edges and exact decimal bytes are checked in the same replay.
 Dynamic precision, other float verbs and named-value formatting are not
 implied by the fixed-decimal adapter.
 
-- In a larger expression containing an admitted math or fixed-decimal formatting
-  adapter, the same operand check covers binary expressions, ordinary calls,
+- In a larger expression containing an admitted math or newly extended format
+  adapter (builtin Boolean %t, fixed decimals, or a proven diagnostic Stringer),
+  the same operand check covers binary expressions, ordinary calls,
   return values and literals. Mixed calls and traps that cannot be ordered are
   rejected; staging the source operands in separate statements remains supported.
   [Math replay](verify-float-enclosing.sh) and [format replay](verify-float-format-order.sh)
-  include binary64 division, literal percent directives and dead-branch controls.
+  include binary64 division, mixed and escaped format directives, and dead-branch controls.
 
 ### Unchanged Go geometry real intervals and record test scopes
 
@@ -350,3 +351,20 @@ implied by the fixed-decimal adapter.
   dispatch, custom Formatter/Error precedence, pointer/embedded methods
   and formatter panics remain out of scope. Exact builtin Boolean %t is
   supported in constant formats.
+
+### Exact IEEE CRC32 and local named test records in anonymous rows
+
+- The exact `hash/crc32.ChecksumIEEE` adapter reads the supplied shared
+  byte-slice window and preserves nil, empty, alias and offset semantics.
+  [Its replay](verify-checksum-ieee.sh) compares 1,027 Go/Rust results per
+  Rust profile. Generic `hash.Hash32` values and custom tables are not
+  implied by this adapter.
+- An anonymous test row may contain a method-free flat named record
+  declared in the surrounding test. Its Rust row takes that named type
+  as a type parameter; the original declaration still owns the name and
+  layout in the block. Same-spelled local declarations in different
+  scopes do not share identity. Nonflat local records are refused.
+- The complete upstream `easy-func/string/crc32` package translates from
+  both unchanged files and [replays](verify-easy-crc32.sh) its original
+  test and all six synchronous subtests. An independent raw-byte
+  string corpus compares 1,039 checksums per profile.

@@ -16,15 +16,33 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 	type fieldSig struct{ ID, GoType string }
 	keys := make([]fieldSig, 0, r.NumFields())
 	var body strings.Builder
+
+	// A module-level anonymous row cannot name a block-local item.
+	// Parameterize only those fields and specialize to each actual local
+	// record at use sites; the named record itself remains in its block.
+	type localParam struct{ formal, actual string }
+	indices := map[*types.Named]int{}
+	var locals []localParam
 	hasSlice := false
 	for i := 0; i < r.NumFields(); i++ {
 		f := r.Field(i)
 		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" {
 			e.reject(n, "anonymous records support only plain scalar fields")
 		}
+		var rt, typeKey string
 		ft := f.Type()
-		var rt string
-		if normalized := testPlainScalarSlice(ft); e.test && normalized != nil {
+		if local, _ := e.localTestRecord(ft); local != nil {
+			k, seen := indices[local]
+			if !seen {
+				k = len(locals)
+				indices[local] = k
+				locals = append(locals, localParam{fmt.Sprintf("Local%d", k), localTestRecordName(local)})
+			}
+			rt = locals[k].formal
+			// TypeString alone can spell distinct same-named local types
+			// identically. Key by the named declaration identity as well.
+			typeKey = "@lexical-test:" + locals[k].actual
+		} else if normalized := testPlainScalarSlice(ft); e.test && normalized != nil {
 			hasSlice = true
 			rt = e.valueType(ft, n)
 			ft = normalized
@@ -34,13 +52,16 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 		} else {
 			rt = e.basic(ft, n)
 		}
-		// Go type identity treats byte/uint8 and rune/int32 as identical,
-		// including as the element of an admitted anonymous test slice.
-		// Never strip a genuinely named record or element type.
-		if b, ok := ft.(*types.Basic); ok {
-			ft = types.Typ[b.Kind()]
+		if typeKey == "" {
+			// Go type identity treats byte/uint8 and rune/int32 as identical,
+			// including as the element of an admitted anonymous test slice.
+			// Never strip a genuinely named record or element type.
+			if b, ok := ft.(*types.Basic); ok {
+				ft = types.Typ[b.Kind()]
+			}
+			typeKey = types.TypeString(ft, func(p *types.Package) string { return p.Path() })
 		}
-		keys = append(keys, fieldSig{types.Id(f.Pkg(), f.Name()), types.TypeString(ft, func(p *types.Package) string { return p.Path() })})
+		keys = append(keys, fieldSig{types.Id(f.Pkg(), f.Name()), typeKey})
 		fmt.Fprintf(&body, "pub %s: %s,\n", name(f.Name()), rt)
 	}
 	key, err := json.Marshal(keys)
@@ -64,8 +85,18 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 		}
 		e.c.anonProduction[id] = true
 	}
-	e.c.anonRecords[id] = fmt.Sprintf("#[allow(non_camel_case_types)]\n#[derive(%s)]\npub struct %s {\n%s}\n", traits, id, body.String())
-	return "crate::go_records::" + id
+	var formal, actual string
+	if len(locals) != 0 {
+		var f, a []string
+		for _, local := range locals {
+			f = append(f, local.formal)
+			a = append(a, local.actual)
+		}
+		formal = "<" + strings.Join(f, ", ") + ">"
+		actual = "<" + strings.Join(a, ", ") + ">"
+	}
+	e.c.anonRecords[id] = fmt.Sprintf("#[allow(non_camel_case_types)]\n#[derive(%s)]\npub struct %s%s {\n%s}\n", traits, id, formal, body.String())
+	return "crate::go_records::" + id + actual
 }
 func (c *Compiler) emitAnonRecords() string {
 	keys := make([]string, 0, len(c.anonRecords))

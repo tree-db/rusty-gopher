@@ -2,6 +2,15 @@ package core
 
 import f "fmt"
 
+type typedPretender struct{ Code int }
+
+func (p typedPretender) Sprintf(raw string, yes bool) string {
+	if yes && p.Code == 23 {
+		return raw
+	}
+	return "unexpected false"
+}
+
 func mark(t []int, code int) float64 {
 	t[0] = code
 	return -4.5
@@ -13,14 +22,14 @@ func word(t []int) string {
 func join(i int, s string) string { return f.Sprintf("%d:%s", i, s) }
 
 func sprintfPair(d int, t []int) (int, string) {
-	return 1/d, f.Sprintf("%f", mark(t, 7))
+	return 1 / d, f.Sprintf("%f", mark(t, 7))
 }
 func Sprintf(d int, t []int) string {
 	_, s := sprintfPair(d, t)
 	return s
 }
 func errorfPair(d int, t []int) (int, error) {
-	return 1/d, f.Errorf("tag %d: %%.2f %.2f", 3, mark(t, 8))
+	return 1 / d, f.Errorf("tag %d: %%.2f %.2f", 3, mark(t, 8))
 }
 func Errorf(d int, t []int) string {
 	_, err := errorfPair(d, t)
@@ -41,7 +50,7 @@ func After(d int, t []int) string {
 	return join(x, err.Error())
 }
 func Legacy(d int, t []int) string {
-	x, s := 1/d, f.Sprintf("%%f:%s", word(t))
+	x, s := 1/d, f.Sprintf("%%f/%%t:%s", word(t))
 	return join(x, s)
 }
 func Dead(d int, t []int) string {
@@ -50,4 +59,49 @@ func Dead(d int, t []int) string {
 		return "live"
 	}
 	return "dead"
+}
+
+func boolMark(t []int, code int) bool {
+	t[0] = code
+	return true
+}
+
+func sprintfBoolPair(d int, t []int) (int, string) {
+	return 1 / d, f.Sprintf("%t", boolMark(t, 17))
+}
+func SprintfBool(d int, t []int) string {
+	_, s := sprintfBoolPair(d, t)
+	return s
+}
+func errorfBoolPair(d int, t []int) (int, error) {
+	return 1 / d, f.Errorf("%s/%%f/%%%t", "tag", boolMark(t, 18))
+}
+func ErrorfBool(d int, t []int) string {
+	_, err := errorfBoolPair(d, t)
+	return err.Error()
+}
+func NestedBool(d int, t []int) string {
+	return join(1/d, f.Sprintf("%t", boolMark(t, 19)))
+}
+func BeforeBool(d int, t []int) string {
+	x := 1 / d
+	return f.Sprintf("%d:%t:%%t", x, boolMark(t, 14))
+}
+func AfterBool(d int, t []int) string {
+	err := f.Errorf("%%%t:%.2f:%s", boolMark(t, 15), mark(t, 16), "tag")
+	x := 1 / d
+	return join(x, err.Error())
+}
+func DeadBool(d int, t []int) string {
+	a := [2]string{"", ""}
+	if false && f.Sprintf("%t", boolMark(t, 20)) == a[1/d] {
+		return "live"
+	}
+	return "dead"
+}
+
+func MethodShadow(d int, t []int) string {
+	f := typedPretender{23}
+	x, s := 1/d, f.Sprintf("%t", boolMark(t, 21))
+	return join(x, s)
 }

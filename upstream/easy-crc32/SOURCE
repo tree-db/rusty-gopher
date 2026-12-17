@@ -1,0 +1,3 @@
+Official immutable source: https://github.com/bgos-open/easy-func/tree/5af33f91c843ea862fcf8d808a58813a959398b1/string/crc32
+The package contains exactly crc32.go and crc32_test.go. Its original go.mod and MIT license are from the same commit. No test files were omitted.
+All retrieved files matched their official Git blob IDs. SHA256SUMS lists the offline verification pins.

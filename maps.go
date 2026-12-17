@@ -67,10 +67,10 @@ func (e Emitter) constantMapRow(x ast.Expr, want *types.Map) bool {
 func (e Emitter) checkMapOrder(root ast.Node) {
 	type flags struct {
 		lookup, call bool
-		snapshot     bool // any backing snapshot during the operand
-		freeSnapshot bool // not required before an ordinary call inside this operand
-		mathCall     bool // operand contains an admitted exact binary64 math adapter
-		fixedFormat  bool // operand contains a call with a supported %f directive
+		snapshot     bool        // any backing snapshot during the operand
+		freeSnapshot bool        // not required before an ordinary call inside this operand
+		mathCall     bool        // operand contains an admitted exact binary64 math adapter
+		format       formatOrder // operand contains a newly admitted typed format adapter
 	}
 	memo := map[ast.Expr]flags{}
 	get := func(x ast.Expr) flags {
@@ -153,7 +153,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				}
 			case *ast.CallExpr:
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
-				f.fixedFormat = f.fixedFormat || e.fixedFormatOrderCall(p)
+				f.format = max(f.format, e.formatOrderCall(p))
 				if byteSnapshotInput(e.p, p) != nil {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
@@ -208,14 +208,14 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.call = old.call || f.call
 			old.freeSnapshot = old.freeSnapshot || f.freeSnapshot
 			old.mathCall = old.mathCall || f.mathCall
-			old.fixedFormat = old.fixedFormat || f.fixedFormat
+			old.format = max(old.format, f.format)
 		}
 		if len(group) > 1 {
 			// Evaluating an adapter's own arguments safely does not order a
 			// trap in another expression against the adapter or its arguments.
 			switch {
-			case old.fixedFormat:
-				e.checkSiblingTrapOrder(group, "fixed binary64 format sibling expressions mix calls with potentially trapping operands")
+			case old.format != legacyFormat:
+				e.checkSiblingTrapOrder(group, old.format.diagnostic())
 			case old.mathCall:
 				e.checkSiblingTrapOrder(group, "math adapter sibling expressions mix calls with potentially trapping operands")
 			}
