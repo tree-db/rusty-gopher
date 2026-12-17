@@ -151,7 +151,7 @@ func sameTestImportMultiset(a, b []string) bool {
 	return slices.Equal(a, b)
 }
 
-func (c *Compiler) checkExternalTests(q *Package, benchmarkReplay bool) {
+func (c *Compiler) checkExternalTests(q *Package, benchmarkReplay, allowNoRoots bool) {
 	count := 0
 	for _, f := range q.Files {
 		for _, group := range f.Comments {
@@ -180,7 +180,7 @@ func (c *Compiler) checkExternalTests(q *Package, benchmarkReplay bool) {
 			}
 		}
 	}
-	if count == 0 {
+	if count == 0 && !allowNoRoots {
 		fail("external-test-root", "expected at least one supported external Go unit test, example, or benchmark workload")
 	}
 }

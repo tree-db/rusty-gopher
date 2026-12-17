@@ -1,0 +1,97 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/multiformats/go-varint",
+  "roots": [
+    {
+      "name": "TestVarintSize",
+      "kind": "unit",
+      "line": 30,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": true
+    },
+    {
+      "name": "TestOverflow_9thSignalsMore",
+      "kind": "unit",
+      "line": 37,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": true
+    },
+    {
+      "name": "TestOverflow_ReadBuffer",
+      "kind": "unit",
+      "line": 50,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": true
+    },
+    {
+      "name": "TestOverflow",
+      "kind": "unit",
+      "line": 66,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": true
+    },
+    {
+      "name": "TestNotMinimal",
+      "kind": "unit",
+      "line": 85,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": true
+    },
+    {
+      "name": "TestNotMinimalRead",
+      "kind": "unit",
+      "line": 106,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": true
+    },
+    {
+      "name": "TestUnderflow",
+      "kind": "unit",
+      "line": 125,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": true
+    },
+    {
+      "name": "TestEOF",
+      "kind": "unit",
+      "line": 138,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": true
+    },
+    {
+      "name": "TestUnexpectedEOF",
+      "kind": "unit",
+      "line": 149,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkReadUvarint",
+      "kind": "benchmark",
+      "line": 160,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkFromUvarint",
+      "kind": "benchmark",
+      "line": 173,
+      "go": "varint_test.go",
+      "package": "github.com/multiformats/go-varint",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    }
+  ]
+}

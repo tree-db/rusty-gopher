@@ -218,12 +218,12 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit] [--test-file NAME_test.go] [--test-fixtures DIR] [--bench-replay N] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|unit-examples] [--test-file NAME_test.go] [--test-fixtures DIR] [--bench-replay N] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
-	tests := f.String("tests", "include", "include selected package tests (default), omit, or explicitly select unit test files")
+	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, or unit-examples (skip benchmark and fuzz roots)")
 	var testFiles []string
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
@@ -266,8 +266,12 @@ func run() (exit int) {
 		if *selector == "" || len(testFiles) == 0 {
 			fail("tests-mode", "unit requires --package and at least one --test-file")
 		}
+	case unitExamplesMode:
+		if *selector == "" || len(testFiles) > 0 {
+			fail("tests-mode", "unit-examples requires --package and no --test-file")
+		}
 	default:
-		fail("tests-mode", "expected include, omit, or unit")
+		fail("tests-mode", "expected include, omit, unit, or unit-examples")
 	}
 	if *testFixtures != "" && (*selector == "" || *tests == "omit") {
 		fail("test-fixtures", "requires one --package and included tests")
@@ -465,8 +469,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			if len(p.CgoFiles)+len(p.SFiles) > 0 {
 				fail("package-surface", p.ImportPath+": cgo and assembly are outside this slice")
 			}
-			if len(p.XTestGoFiles) > 0 && (selector == "" || tests != "include" || p.Dir != selectedDir || p.Name == "main") {
-				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library in --tests include mode")
+			if len(p.XTestGoFiles) > 0 && (selector == "" || (tests != "include" && tests != unitExamplesMode) || p.Dir != selectedDir || p.Name == "main") {
+				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library in --tests include mode or --tests unit-examples mode")
 			}
 			q := &Package{GoPackage: p}
 			for _, name := range append(append([]string{}, p.GoFiles...), p.TestGoFiles...) {
@@ -503,8 +507,13 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	if standard != nil {
 		standard.finish(c, primary)
 	}
+	if tests == unitExamplesMode {
+		c.selectUnitExamples(primary, external)
+	}
 	if external != nil {
-		c.checkExternalTests(external, externalBenchmarks)
+		c.checkExternalTests(external, externalBenchmarks, tests == unitExamplesMode)
+	}
+	if external != nil || tests == unitExamplesMode {
 		c.markTestOnly(primary)
 	}
 	return c

@@ -21,12 +21,15 @@ of parity. Run verify.sh for independent Go/Rust behavior and test evidence.
 Read FEATURES.md for the tested scope. Start with --package ./path relative
 to the Go module. Run the package-specific verifier where present, then
 verify-map.sh and verify-pointer.sh for aliasing and sequencing controls.
-If selected source has benchmark roots, do not drop those roots or present
+If selected source has benchmark roots, do not silently drop them or present
 workload verification as a performance comparison. For the supported subset,
 use `--bench-replay N --tests include --package PATH` to fix positive `B.N`,
-keep the benchmark receipt, and run the ordinary Cargo tests and the ignored
-workload tests separately. Unsupportable timing/allocator/subbenchmark
-semantics must remain explicitly blocked. See GO-VARINT-V007-REPLAY.md for a
-complete original mixed test/benchmark file.
+keep the benchmark receipt, and run ordinary and ignored Cargo tests separately.
+Unsupportable timing/allocator/subbenchmark semantics remain blocked in this
+mode. For a deliberate unit-and-example run use `--tests unit-examples
+--package PATH`. Keep `go2rust-test-selection.json`: it identifies each omitted
+benchmark and fuzz target (including seed runs). Keep all original Go files.
+Report unit-and-example coverage separately from full test-included coverage.
+See UNIT-EXAMPLES-REPLAY.md and GO-VARINT-V007-REPLAY.md for replays.
 
 See the bundle README and verify.sh for the executable workflow.

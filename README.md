@@ -54,11 +54,14 @@ cargo test --locked --offline --manifest-path /path/to/new-rust-crate/Cargo.toml
 ```
 
 The default is to include the selected package's Go tests. Use
-`--tests unit --test-file example_test.go` (repeat the file flag if needed)
-for explicit original unit-test files; the receipt lists selected and
-omitted files, hashes, and registered test roots. `--tests omit` is a
-deliberate production-only port, not a passing Rust test claim. Unsupported
-constructs fail with diagnostics rather than a partial output directory.
+`--tests unit-examples` with an explicit `--package` to retain original
+unit tests and runnable stdout examples without benchmark workloads or
+fuzz targets (including their seeds). All original files are still checked,
+and [the root receipt](UNIT-EXAMPLES-REPLAY.md) names each omission.
+`--tests unit --test-file NAME_test.go` (repeat the file flag if needed)
+instead selects whole, same-package unit-test files. `--tests omit` is a
+production-only port, not a passing Rust test claim. Unsupported constructs
+fail with diagnostics rather than a partial output directory.
 
 For an explicitly selected package's tests, `--test-fixtures testdata`
 captures a flat directory of regular files. The crate replays the sealed
