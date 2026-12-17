@@ -153,3 +153,13 @@ pub fn strings_join(src: Slice<Str>, sep: Str) -> Str {
  Str::new(&bytes)
 }
 `
+
+const bytesCompareRuntime = `
+pub fn has_prefix(s: Slice<u8>, prefix: Slice<u8>) -> bool {
+    if s.len() < prefix.len() {return false;}
+    (0..prefix.len() as usize).all(|i|s.get(i)==prefix.get(i))
+}
+pub fn equal_bytes(a: Slice<u8>, b: Slice<u8>) -> bool {
+    a.len()==b.len() && has_prefix(a,b)
+}
+`

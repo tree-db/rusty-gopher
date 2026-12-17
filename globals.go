@@ -71,7 +71,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
 	}
 	typ := e.valueType(t, s)
 	table := globalTableType(t)
-	if !table {
+	if _, ok := t.(*types.Array); ok {
+		table = true
+	}
+	if !table && !goError(t) {
 		e.basic(t, s)
 	}
 	value := e.zero(t, s)
@@ -91,6 +94,21 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
 					e.reject(a, "nonconstant global table element")
 				}
 			}
+		} else if goError(t) {
+			if !e.nilLiteral(x) {
+				call, ok := ast.Unparen(x).(*ast.CallExpr)
+				if !ok || len(call.Args) != 1 || e.p.Info.Types[call.Args[0]].Value == nil {
+					e.reject(x, "global error requires errors.New with a constant string")
+				}
+				sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+				if !ok {
+					e.reject(x, "global error requires errors.New with a constant string")
+				}
+				f, ok := e.p.Info.ObjectOf(sel.Sel).(*types.Func)
+				if !ok || f.Pkg() == nil || f.Pkg().Path() != "errors" || f.Name() != "New" {
+					e.reject(x, "global error requires standard errors.New")
+				}
+			}
 		} else if e.p.Info.Types[x].Value == nil {
 			e.reject(x, "nonconstant global scalar")
 		}
@@ -98,4 +116,22 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (string, string) {
 	}
 	n := name(id.Name)
 	return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n
+}
+
+func containsErrorField(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch v := t.Underlying().(type) {
+	case *types.Struct:
+		for i := 0; i < v.NumFields(); i++ {
+			p := v.Field(i).Type()
+			if goError(p) || containsErrorField(p) {
+				return true
+			}
+		}
+	case *types.Array:
+		return containsErrorField(v.Elem())
+	}
+	return false
 }

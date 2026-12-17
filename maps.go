@@ -71,6 +71,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					return false
 				}
 			case *ast.IndexExpr:
+				if e.arraySlotVar(p.X) != nil {
+					f.lookup = true
+				}
 				if _, ok := e.p.Info.TypeOf(p.X).(*types.Map); ok && e.globalVar(p.X) == nil {
 					f.lookup = true
 				}
@@ -181,6 +184,10 @@ func (e Emitter) checkSearchCaptures(fn *ast.FuncLit) {
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch a := n.(type) {
+		case *ast.Ident:
+			if v := e.arraySlotVar(a); v != nil && (v.Pos() < fn.Pos() || v.Pos() >= fn.End()) {
+				e.reject(a, "inline Search cannot capture a sliced array slot")
+			}
 		case *ast.FuncLit:
 			return false
 		case *ast.AssignStmt:

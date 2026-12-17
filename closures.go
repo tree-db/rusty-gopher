@@ -62,7 +62,7 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 			}
 			if id, ok := n.(*ast.Ident); ok {
 				if v, ok := info.Uses[id].(*types.Var); ok && v.Parent() != e.p.Type.Scope() && (v.Pos() < fn.Pos() || v.Pos() >= fn.End()) {
-					if found[v] != nil || e.slots[v] {
+					if found[v] != nil || e.slots[v] || e.arraySlots[v] {
 						e.reject(id, "capture of an inline closure or address-taken binding is not lowered")
 					}
 					captured[v] = true

@@ -54,6 +54,7 @@ type Compiler struct {
 	usesSearch, usesJoin bool
 	usesMap              bool
 	usesPtr              bool
+	usesBytesCompare     bool
 	usesEndian           bool
 	heapClasses          string
 }
@@ -87,11 +88,12 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
+	tests := f.String("tests", "include", "include selected package tests (default) or omit them explicitly")
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
 	out := f.String("out", "", "new output directory")
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap)")
@@ -107,7 +109,10 @@ func run() (exit int) {
 	if *appendProfile != "" && *appendProfile != heapMode {
 		fail("append-profile", "unrecognized profile")
 	}
-	c := load(*src, *appendProfile, *selector)
+	if *tests != "include" && (*tests != "omit" || *selector == "") {
+		fail("tests-mode", "expected include, or omit with an explicit package selector")
+	}
+	c := load(*src, *appendProfile, *selector, *tests == "include")
 	c.emit()
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
@@ -129,7 +134,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector string) *Compiler {
+func load(src, appendProfile, selector string, includeTests bool) *Compiler {
 	root, e := filepath.Abs(src)
 	if e != nil {
 		fail("source", e.Error())
@@ -169,7 +174,7 @@ func load(src, appendProfile, selector string) *Compiler {
 		c.files["go2rust-append-profile.json"] = receipt
 		args = append(args, heapBuildFlag)
 	}
-	if selector != "" {
+	if selector != "" && includeTests {
 		args = append(args, "-test")
 	}
 	args = append(args, pattern, "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "sort", "strings")
@@ -217,7 +222,7 @@ func load(src, appendProfile, selector string) *Compiler {
 		if p.Dir != "" && in(root, p.Dir) {
 			// In selected-package mode Go loads only the selected package's
 			// tests. A dependency's own test imports aren't in that graph.
-			if selector != "" && p.Dir != selectedDir {
+			if selector != "" && (p.Dir != selectedDir || !includeTests) {
 				p.IgnoredGoFiles = append(p.IgnoredGoFiles, p.TestGoFiles...)
 				p.IgnoredGoFiles = append(p.IgnoredGoFiles, p.XTestGoFiles...)
 				p.TestGoFiles, p.XTestGoFiles = nil, nil
@@ -331,15 +336,16 @@ func quote(s string) string {
 }
 
 type Emitter struct {
-	closures map[*types.Var]*ast.FuncLit
-	slots    map[*types.Var]bool
-	c        *Compiler
-	p        *Package
-	test     bool
-	tname    string
-	loopExit string
-	loopNext string
-	naked    string
+	arraySlots map[*types.Var]bool
+	closures   map[*types.Var]*ast.FuncLit
+	slots      map[*types.Var]bool
+	c          *Compiler
+	p          *Package
+	test       bool
+	tname      string
+	loopExit   string
+	loopNext   string
+	naked      string
 }
 
 func (e Emitter) reject(n ast.Node, detail string) { e.c.bad(n.Pos(), "unsupported", detail) }
@@ -549,7 +555,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	}
 	var b strings.Builder
 	de := "Clone, Debug, Default"
-	if types.Comparable(e.p.Info.Defs[a.Name].Type()) {
+	if types.Comparable(e.p.Info.Defs[a.Name].Type()) && !containsErrorField(e.p.Info.Defs[a.Name].Type()) {
 		de += ", PartialEq, Eq"
 	}
 	fmt.Fprintf(&b, "#[derive(%s)]\npub struct %s {\n", de, name(a.Name.Name))
@@ -562,9 +568,6 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Array); ok {
 			e.reject(f.Type, "array-valued struct field not lowered")
-		}
-		if goError(e.p.Info.TypeOf(f.Type)) {
-			e.reject(f.Type, "error-valued struct fields not lowered")
 		}
 		t := e.valueType(e.p.Info.TypeOf(f.Type), f.Type)
 		for _, id := range f.Names {
@@ -614,6 +617,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	if v := info.Types[x]; v.Value != nil {
 		return e.constant(v, x, want)
 	}
+	if e.arraySlotVar(x) != nil {
+		e.reject(x, "sliced array slot requires an index or slice view")
+	}
 	if p, path, ok := e.pointerPlace(x); ok {
 		return "(" + p + ").with(|_g_ptr| _g_ptr" + path + ".clone())"
 	}
@@ -646,6 +652,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.IndexExpr:
+		if v := e.arraySlotVar(n.X); v != nil {
+			return e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ")"
+		}
 		if m := e.mapType(info.TypeOf(n.X), n); m != nil {
 			return e.mapGet(n, m)
 		}
@@ -660,6 +669,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
+		if v := e.arraySlotVar(n.X); v != nil {
+			return e.arrayView(e.object(v, v.Name()), n)
+		}
 		if goStr(info.TypeOf(n.X)) {
 			return "(" + e.eval(n.X, nil) + ").view(" + e.bound(n.Low) + ", " + e.bound(n.High) + ")"
 		}
@@ -779,7 +791,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if e.nilLiteral(n.X) {
 				side = n.Y
 			} else if !e.nilLiteral(n.Y) {
-				e.reject(n, "Go error comparisons are only with nil")
+				if !goError(lt) || !goError(rt) {
+					e.reject(n, "error identity requires two supported Go errors")
+				}
+				equal := "{ let _g_err_l = " + e.eval(n.X, lt) + "; let _g_err_r = " + e.eval(n.Y, rt) + "; match (&_g_err_l,&_g_err_r) { (None,None)=>true, (Some(l),Some(r))=>std::rc::Rc::ptr_eq(l,r), _=>false } }"
+				if n.Op == token.NEQ {
+					return "!" + equal
+				}
+				return equal
 			}
 			method := "is_none"
 			if n.Op == token.NEQ {
@@ -856,6 +875,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if b, ok := rt.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 {
 			rt = lt
 		}
+		if containsErrorField(lt) || containsErrorField(rt) {
+			e.reject(n, "record comparison with error fields is not lowered")
+		}
 		a, b := e.eval(n.X, lt), e.eval(n.Y, rt)
 		typ := e.basic(info.TypeOf(n), n)
 		if goStr(info.TypeOf(n)) && n.Op == token.ADD {
@@ -911,7 +933,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					if tail == nil || !types.Identical(q.Elem(), tail.Elem()) {
 						e.reject(n, "append spread requires same primitive slice type")
 					}
-					return "(" + host + ").append_slice(" + e.eval(n.Args[1], info.TypeOf(n)) + params + ")"
+					return "(" + host + ").append_slice(" + e.evalReadOnlySlice(n.Args[1], info.TypeOf(n)) + params + ")"
 				}
 				var v []string
 				for _, a := range n.Args[1:] {
@@ -1019,6 +1041,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "strings.Join":
 						adapter = "strings_join"
 						e.c.usesJoin = true
+					case "bytes.HasPrefix":
+						adapter = "has_prefix"
+						e.c.usesBytesCompare = true
+					case "bytes.Equal":
+						adapter = "equal_bytes"
+						e.c.usesBytesCompare = true
 					case "bytes.IndexByte":
 						adapter = "index_byte"
 					case "unicode/utf8.Valid":
@@ -1044,6 +1072,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						for i, a := range n.Args {
 							if adapter == "parse_uint16_hex" && i > 0 {
 								break
+							}
+							if adapter == "has_prefix" && i == 1 {
+								args = append(args, e.evalReadOnlySlice(a, sig.Params().At(i).Type()))
+								continue
 							}
 							if adapter == "strings_join" && i == 0 {
 								args = append(args, e.evalTableRead(a))
@@ -1204,6 +1236,9 @@ func joinArgs(s []string) string {
 	return ", " + strings.Join(s, ", ")
 }
 func (e Emitter) lhs(a ast.Expr) string {
+	if e.arraySlotVar(a) != nil {
+		e.reject(a, "cannot rebind a sliced array slot")
+	}
 	if _, _, ok := e.pointerPlace(a); ok {
 		e.reject(a, "pointer-backed destination requires a simple assignment")
 	}
@@ -1401,6 +1436,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			}
 			return "let _ = " + e.eval(n.Rhs[0], nil) + ";\n"
 		}
+		if v := e.arraySlotVar(n.Lhs[0]); v != nil && n.Tok == token.DEFINE {
+			return "let " + e.object(v, v.Name()) + " = " + e.arraySlotInit(v, n, e.eval(n.Rhs[0], v.Type())) + ";\n"
+		}
 		if v := e.slotVar(n.Lhs[0]); v != nil && n.Tok == token.DEFINE {
 			return "let " + e.object(v, v.Name()) + " = <" + e.valueType(types.NewPointer(v.Type()), n) + ">::new(" + e.eval(n.Rhs[0], v.Type()) + ");\n"
 		}
@@ -1415,7 +1453,13 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				return "{ let _gm_host = " + e.eval(x.X, nil) + "; let _gm_key = " + e.eval(x.Index, m.Key()) + "; let _gm_rhs = " + e.eval(n.Rhs[0], m.Elem()) + "; _gm_host.put(_gm_key,_gm_rhs); }\n"
 			}
 		}
-		if x, ok := n.Lhs[0].(*ast.IndexExpr); ok {
+		if x, ok := ast.Unparen(n.Lhs[0]).(*ast.IndexExpr); ok {
+			if v := e.arraySlotVar(x.X); v != nil {
+				if n.Tok != token.ASSIGN {
+					e.reject(n, "sliced array slot requires a simple indexed store")
+				}
+				return "{let _gai=" + e.eval(x.Index, nil) + "; let _gav=" + e.eval(n.Rhs[0], e.p.Info.TypeOf(x)) + "; " + e.object(v, v.Name()) + ".set(usize::try_from(_gai).expect(\"array index out of range\"),_gav); }\n"
+			}
 			e0 := e.p.Info
 			if e.arrayType(e0.TypeOf(x.X), x) != nil {
 				if n.Tok != token.ASSIGN {
@@ -1452,6 +1496,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		e.reject(n, "unsupported assignment "+n.Tok.String())
 	case *ast.DeclStmt:
 		g, ok := n.Decl.(*ast.GenDecl)
+		if ok && g.Tok == token.CONST {
+			return ""
+		}
 		if !ok || g.Tok != token.VAR {
 			e.reject(n, "only local var declarations")
 		}
@@ -1488,7 +1535,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 						fmt.Fprintf(&b, "let _: %s = %s;\n", rust[i], temps[i])
 					}
 				} else {
-					if obj := e.slotVar(id); obj != nil {
+					if a := e.arraySlotVar(id); a != nil {
+						fmt.Fprintf(&b, "let %s = %s;\n", name(id.Name), e.arraySlotInit(a, id, temps[i]))
+					} else if obj := e.slotVar(id); obj != nil {
 						fmt.Fprintf(&b, "let %s = <%s>::new(%s);\n", name(id.Name), e.valueType(types.NewPointer(obj.Type()), id), temps[i])
 					} else {
 						fmt.Fprintf(&b, "let mut %s: %s = %s;\n", name(id.Name), rust[i], temps[i])
@@ -1508,9 +1557,6 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return s + "}\n"
 	case *ast.SwitchStmt:
-		if n.Tag != nil {
-			e.reject(n, "only expressionless switch is supported")
-		}
 		label := fmt.Sprintf("'go_switch_%d", n.Pos())
 		child := e
 		child.loopExit = "break " + label
@@ -1518,6 +1564,12 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		b.WriteString(label + ": {\n")
 		if n.Init != nil {
 			b.WriteString(e.stmt(n.Init, ret))
+		}
+		var tag types.Type
+		if n.Tag != nil {
+			tag = types.Default(e.p.Info.TypeOf(n.Tag))
+			ty := e.basic(tag, n.Tag)
+			fmt.Fprintf(&b, "let _g_switch_tag: %s = %s;\n", ty, e.eval(n.Tag, tag))
 		}
 		var fallback *ast.CaseClause
 		for _, stmt := range n.Body.List {
@@ -1528,7 +1580,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			}
 			predicates := make([]string, len(item.List))
 			for i, c := range item.List {
-				predicates[i] = "(" + e.eval(c, types.Typ[types.Bool]) + ")"
+				if tag == nil {
+					predicates[i] = "(" + e.eval(c, types.Typ[types.Bool]) + ")"
+				} else {
+					predicates[i] = "(_g_switch_tag == (" + e.eval(c, tag) + "))"
+				}
 			}
 			b.WriteString("if " + strings.Join(predicates, " || ") + " {\n" + child.seq(item.Body, ret) + "break " + label + ";\n}\n")
 		}
@@ -1561,12 +1617,38 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "{\n" + a + loop + ": " + syntax + " {\n" + body + ": {\n" + child.seq(n.Body.List, ret) + "}\n" + b + "}\n}\n"
 	case *ast.IncDecStmt:
-		a := e.lhs(n.X)
 		t := e.basic(e.p.Info.TypeOf(n.X), n)
+		if t[0] != 'i' && t[0] != 'u' {
+			e.reject(n, "indexed increment supports integer values only")
+		}
 		m := "wrapping_add"
 		if n.Tok == token.DEC {
 			m = "wrapping_sub"
 		}
+		if x, ok := ast.Unparen(n.X).(*ast.IndexExpr); ok {
+			host, ok := ast.Unparen(x.X).(*ast.Ident)
+			if !ok {
+				e.reject(x, "indexed increment requires a single local array or slice")
+			}
+			if _, ok := e.p.Info.ObjectOf(host).(*types.Var); !ok || e.globalVar(host) != nil {
+				e.reject(x, "indexed increment requires a single local array or slice")
+			}
+			i := e.index(x.Index)
+			if v := e.arraySlotVar(host); v != nil {
+				a := e.object(v, v.Name())
+				return "{let _g_inc_index = " + i + "; let _g_inc_value=" + a + ".get(_g_inc_index)." + m + "(1" + t + "); " + a + ".set(_g_inc_index,_g_inc_value); }\n"
+			}
+			if e.arrayType(e.p.Info.TypeOf(host), x) != nil {
+				a := e.lhs(host)
+				return "{let _g_inc_index = " + i + "; " + a + "[_g_inc_index] = " + a + "[_g_inc_index]." + m + "(1" + t + "); }\n"
+			}
+			if e.sliceType(e.p.Info.TypeOf(host), x) != nil {
+				a := e.eval(host, nil)
+				return "{let _g_inc_slice = " + a + "; let _g_inc_index = " + i + "; let _g_inc_value = _g_inc_slice.get(_g_inc_index)." + m + "(1" + t + "); _g_inc_slice.set(_g_inc_index,_g_inc_value); }\n"
+			}
+			e.reject(n, "indexed increment requires a single local array or slice")
+		}
+		a := e.lhs(n.X)
 		return a + " = " + a + "." + m + "(1" + t + ");\n"
 	case *ast.BranchStmt:
 		if n.Tok == token.BREAK && n.Label == nil && e.loopExit != "" {
@@ -1663,6 +1745,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	sig := e.p.Info.Defs[f.Name].Type().(*types.Signature)
 	e.slots = e.findSlots(f, sig)
+	e.arraySlots = e.findArraySlots(f, sig)
 	e.closures = e.findClosures(f)
 	isTest := f.Recv == nil && e.test && strings.HasPrefix(f.Name.Name, "Test")
 	var args []string
@@ -1907,8 +1990,12 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin {
+	if c.usesSearch || c.usesJoin || c.usesBytesCompare {
 		var features []string
+		if c.usesBytesCompare {
+			features = append(features, quote("bytes.HasPrefix"), quote("bytes.Equal"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(bytesCompareRuntime)...)
+		}
 		if c.usesSearch {
 			features = append(features, quote("sort.Search (inline func(int) bool)"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(searchRuntime)...)

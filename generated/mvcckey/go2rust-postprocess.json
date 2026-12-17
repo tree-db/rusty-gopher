@@ -1,0 +1,54 @@
+{
+  "schema": "go2rust-postprocess/v1",
+  "mode": "fix",
+  "rustfmt": "rustfmt 1.8.0-stable (01f6ddf758 2026-02-11)",
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "cargo": "cargo 1.93.1 (083ac5135 2025-12-15)",
+  "fixed_files": [
+    "src/ported/internal/mvcckey/codec.rs"
+  ],
+  "warnings": [
+    {
+      "code": "unused_assignments",
+      "path": "src/ported/internal/mvcckey/codec.rs",
+      "line": 350,
+      "message": "value assigned to `g_prefix` is never read"
+    },
+    {
+      "code": "unused_assignments",
+      "path": "src/ported/internal/mvcckey/codec.rs",
+      "line": 351,
+      "message": "value assigned to `g_ok` is never read"
+    },
+    {
+      "code": "unused_assignments",
+      "path": "src/ported/internal/mvcckey/codec.rs",
+      "line": 474,
+      "message": "value assigned to `g_err` is never read"
+    },
+    {
+      "code": "unused_assignments",
+      "path": "src/ported/internal/mvcckey/codec.rs",
+      "line": 536,
+      "message": "value assigned to `g_err` is never read"
+    },
+    {
+      "code": "unused_assignments",
+      "path": "src/ported/internal/mvcckey/codec.rs",
+      "line": 593,
+      "message": "value assigned to `g_bodyEnd` is never read"
+    },
+    {
+      "code": "unused_assignments",
+      "path": "src/ported/internal/mvcckey/codec.rs",
+      "line": 595,
+      "message": "value assigned to `g_timestamp` is never read"
+    },
+    {
+      "code": "non_camel_case_types",
+      "path": "src/ported/internal/mvcckey/read_batch.rs",
+      "line": 4,
+      "message": "type `g_VersionRangeResult` should have an upper camel case name"
+    }
+  ]
+}

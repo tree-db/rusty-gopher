@@ -1,21 +1,19 @@
-# Go-to-Rust deterministic compiler v0.13
+# Deterministic Go-to-Rust compiler v0.14
 
-Actual generated stringset implementation and test:
-- generated/stringset/src/ported/internal/stringset/set.rs
-- generated/stringset/src/ported/internal/stringset/set_test.rs
+Actual generated TreeDB MVCC source:
+- generated/mvcckey/src/ported/internal/mvcckey/codec.rs
+- generated/mvcckey/src/ported/internal/mvcckey/read_batch.rs
 
-Run the emitted crate without Go:
+The compiler emits both production Go files unchanged as input, one Rust
+file per Go file. The compiler's default is to translate package tests too;
+the MVCC replay explicitly omits the five upstream Go test/benchmark/fuzz
+files from Rust generation and records that in the manifest. They remain in
+the kit. Go ran the upstream test suite; Rust was checked by a separate
+differential oracle, not by a translation of those Go tests.
 
-    cd generated/stringset
-    cargo test --locked --offline
+    bash verify-mvcc.sh /path/to/full-pinned-TreeDB-checkout
 
-For exact regeneration from the original module use Go 1.26.3 on Linux amd64,
-with the dependencies already cached:
-
-    go mod download golang.org/x/text@v0.34.0
-    bash verify-stringset.sh "$(go env GOPATH)/pkg/mod/golang.org/x/text@v0.34.0"
-
-This replay checks the exact upstream source, generated Rust equality,
-original tests, and independent behavior under debug and release.
-The explicit heap profile for Go append is recorded by the generated crate.
-`FEATURES.md` describes supported and excluded language features.
+The verifier pins the Go source SHA256, the Go 1.26.3 amd64 append profile,
+deterministic repeat generation, debug and release behavior, and a
+wrong-endian mutation. The standalone runnable ZIP includes the Rust
+oracle and reference output for self-contained testing without Go.

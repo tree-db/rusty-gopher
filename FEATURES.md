@@ -1,4 +1,4 @@
-# Go → Rust feature map (v0.13)
+# Go → Rust feature map (v0.14)
 
 The compiler reads Go, type-checks it, and deterministically emits Rust. It
 has no model dependency at generation time. This is a subset, not a claim
@@ -27,3 +27,10 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 
 Run the per-package verification scripts for receipts, not just cargo check.
 See FEATURE-HISTORY.md for earlier versions.
+
+## v0.14 verification additions
+
+- Scalar tagged switches, compile-time local constants, and increment/decrement of admitted integer local array/slice elements.
+- Local array slice views share backing with original storage. Whole-array rebind of a viewed array is rejected. Constant global array views are allowed only when consumed without mutation or alias escape.
+- Supported error identity uses allocation identity, not equal text. Read-only constant-message sentinel errors and error-valued records are admitted. Record equality with embedded errors is not lowered.
+- TreeDB MVCC: complete unchanged production codec at pinned ef5b689e, native Rust debug/release, 53,096 matching independent output records. Explicitly omitted Go test/benchmark/fuzz files from Rust generation; Go still runs them. Default remains to translate tests and fail closed.

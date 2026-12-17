@@ -173,7 +173,7 @@ if (cd "$w/mutated-geometry";go test -buildvcs=false ./...) > "$w/mutated-geomet
 if cargo test --locked --offline --manifest-path "$w/mutated-geometry-rust/Cargo.toml" > "$w/mutated-geometry-rust.log" 2>&1;then exit 1;fi
 grep -q 'FAIL: TestValueReceiver' "$w/mutated-geometry-go.log"
 grep -q 'g_TestValueReceiver.*FAILED' "$w/mutated-geometry-rust.log"
-for feature in pointer-method implicit-deref promoted-method captured-method method-expression method-error-box typed-nil error-equality error-wrap error-field closure goroutine pointer embedded append parallel-index array-slice invalid;do
+for feature in pointer-method implicit-deref promoted-method captured-method method-expression method-error-box typed-nil error-wrap closure goroutine pointer embedded append parallel-index array-slice invalid;do
  mkdir "$w/$feature"
  printf 'module example.org/deferred\n\ngo 1.23\n' > "$w/$feature/go.mod"
  case "$feature" in
@@ -193,7 +193,7 @@ for feature in pointer-method implicit-deref promoted-method captured-method met
   embedded) printf 'package main\ntype Count struct{ N int64 }\ntype Box struct{ Count }\nfunc main(){}\n' > "$w/$feature/main.go";;
   append) printf 'package main\nfunc main(){s:=[]int64{1};s=append(s,2);_=s}\n' > "$w/$feature/main.go";;
   parallel-index) printf 'package main\nfunc main(){s:=[]int64{1,2};i:=0;s[i],i=9,1;_=i}\n' > "$w/$feature/main.go";;
-  array-slice) printf 'package main\nfunc main(){a:=[3]int{1};s:=a[:];_=s}\n' > "$w/$feature/main.go";;
+  array-slice) printf 'package main\nfunc main(){a:=[3]int{1};s:=a[:];_=s;a=[3]int{}}\n' > "$w/$feature/main.go";;
   invalid) printf 'package main\nfunc main(){missing()}\n' > "$w/$feature/main.go";;
  esac
  if [[ "$feature" != invalid ]];then (cd "$w/$feature";go test -buildvcs=false ./...);fi
