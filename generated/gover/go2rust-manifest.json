@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/gover/gover.go",
+      "rust": "src/ported/internal/gover/gover.rs",
+      "package": "example.org/gover-replay/internal/gover",
+      "role": "production",
+      "sha256": "676d41a053ac52e7dbb95c0a6581d17ffe98a1b170f7e826b1a2c2e746186ba5"
+    }
+  ],
+  "not_selected": [
+    "internal/gover/gover_test.go"
+  ]
+}

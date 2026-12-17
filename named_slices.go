@@ -41,6 +41,9 @@ func flatMethodName(v *types.Named, s string) string {
 // Records copy their fields when loaded; the slice header still shares storage.
 // Keep this limited to scalar fields: append's ABI classifier relies on that.
 func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
+	if r := e.concreteRecord(t, n); r != nil {
+		return r.record
+	}
 	if r, ok := t.(*types.Struct); ok {
 		e.anonRecord(r, n)
 		return r

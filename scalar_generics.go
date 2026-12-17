@@ -139,6 +139,10 @@ func (c *Compiler) collectGenericCalls() {
 				direct := map[*ast.Ident]bool{}
 				ast.Inspect(d, func(n ast.Node) bool {
 					if call, ok := n.(*ast.CallExpr); ok {
+						if cmp := standardCompare(p, call); cmp != nil && c.pkgs["cmp"] == nil {
+							direct[cmp] = true
+							return true
+						}
 						id := genericCallee(call.Fun)
 						if id == nil {
 							return true

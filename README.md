@@ -18,6 +18,7 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | Go buffered byte editor | [Implementation](generated/edit/src/ported/cmd/internal/edit/edit.rs), [test](generated/edit/src/ported/cmd/internal/edit/edit_test.rs) | Unchanged upstream test and [12,699 differential records](verify-edit.sh), including exact sort callback order |
 | Binary64 arithmetic and floor | [Implementation](generated/binary64/src/ported/probe/core.rs) | [Bit-level replay](verify-float.sh); [real determinant package and external test](verify-geometry.sh) use a pinned upstream checkout |
 | Go compiler generic inference regression | [Generated Rust](generated/go-issue48424/src/ported/issue48424.rs) | [Four typed scalar instances](verify-generics.sh); unmodified stock Go issue #48424 regression |
+| Go toolchain version parser | [Implementation](generated/gover/src/ported/internal/gover/gover.rs) | [4,580 differential cases](verify-gover.sh). Original tests run in Go only. |
 
 ## Translate a package
 
