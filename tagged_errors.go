@@ -149,6 +149,7 @@ func (e Emitter) errorAssertion(n *ast.TypeAssertExpr) string {
 	if p == nil {
 		e.reject(n, "type assertions require an error and a supported named scalar error target")
 	}
+	e.checkSiblingTrapOrder([]ast.Expr{n.X}, "tagged error assertion mixes calls with potentially trapping operands")
 	x := fmt.Sprintf("crate::go_error::as_int(&(%s), %d)", e.eval(n.X, nil), p.id)
 	if t, ok := e.p.Info.TypeOf(n).(*types.Tuple); ok && t.Len() == 2 && e.p.Info.Types[n].HasOk() {
 		return "match " + x + " { Some(v) => (v, true), None => (0i64, false) }"
@@ -180,6 +181,7 @@ func (e Emitter) errorTypeSwitch(n *ast.TypeSwitchStmt, ret types.Type) string {
 	if n.Init != nil {
 		b.WriteString(e.stmt(n.Init, ret))
 	}
+	e.checkSiblingTrapOrder([]ast.Expr{assertion.X}, "tagged error type switch mixes calls with potentially trapping operands")
 	b.WriteString("let _g_switch_err = " + e.eval(assertion.X, nil) + ";\n")
 	emitBody := func(c *ast.CaseClause, value string) {
 		if bind {

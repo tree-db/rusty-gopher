@@ -46,6 +46,7 @@ func (e Emitter) switchFallthrough(n *ast.SwitchStmt, ret types.Type) string {
 	}
 	var tag types.Type
 	if n.Tag != nil {
+		e.checkSiblingTrapOrder([]ast.Expr{n.Tag}, "fallthrough switch tag mixes calls with potentially trapping operands")
 		tag = types.Default(e.p.Info.TypeOf(n.Tag))
 		fmt.Fprintf(&b, "let _g_switch_tag: %s = %s;\n", e.basic(tag, n.Tag), e.eval(n.Tag, tag))
 	}
@@ -62,6 +63,11 @@ func (e Emitter) switchFallthrough(n *ast.SwitchStmt, ret types.Type) string {
 			b.WriteString(" else ")
 		}
 		clauses++
+		// Case expressions are short-circuited left to right; only
+		// siblings within each separately evaluated expression can mix.
+		for _, x := range c.List {
+			e.checkSiblingTrapOrder([]ast.Expr{x}, "fallthrough switch case mixes calls with potentially trapping operands")
+		}
 		fmt.Fprintf(&b, "if %s { %d }", e.switchCaseCondition(c, tag), i)
 	}
 	if clauses > 0 {

@@ -111,7 +111,6 @@ func (e Emitter) testPrintln(n *ast.CallExpr, fatal bool) string {
 	if n.Ellipsis.IsValid() || len(n.Args) == 0 {
 		e.reject(n, "test diagnostics require direct printable arguments")
 	}
-	e.checkTestPrintOrder(n)
 	var pre, out strings.Builder
 	out.WriteString("let mut _g_test_line = Vec::<u8>::new(); ")
 	for i, x := range n.Args {

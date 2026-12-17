@@ -779,6 +779,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	}
 	if goError(want) && !goError(info.TypeOf(x)) && !e.nilLiteral(x) {
 		if plan := e.taggedErrorPlan(info.TypeOf(x)); plan != nil {
+			e.checkSiblingTrapOrder([]ast.Expr{x}, "tagged error boxing mixes calls with potentially trapping operands")
 			return fmt.Sprintf("crate::go_error::new_int(%d, %s)", plan.id, e.eval(x, nil))
 		}
 		e.reject(x, "conversion from unsupported concrete value to Go error")
@@ -917,6 +918,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		st, ok := t.Underlying().(*types.Struct)
 		if !ok {
 			e.reject(n, "non-struct composite literal")
+		}
+		if hasArrayFields(t) {
+			e.checkSiblingTrapOrder(n.Elts, "addressable array record literal mixes calls with potentially trapping operands")
 		}
 		typ := e.valueType(t, n)
 		var fields []string
@@ -1459,8 +1463,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "Fatalf":
 						return e.testFormatted(n, true)
 					case "Error":
+						e.checkTestPrintOrder(n)
 						return e.testPlainError(n)
 					case "Fatal":
+						e.checkTestPrintOrder(n)
 						if len(n.Args) == 1 && goError(info.TypeOf(n.Args[0])) && !e.explicitNilError(n.Args[0]) {
 							return e.testFatalError(n.Args[0])
 						}
@@ -1483,6 +1489,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						if !utf8.ValidString(f) || strings.Count(f, "%") != 1 || !strings.HasSuffix(f, "%q") {
 							return e.testErrorf(n)
 						}
+						e.checkTestPrintOrder(n)
 						return "{ let _msg = crate::go_string::go_quote(&" + e.eval(n.Args[1], nil) + "); " + e.markTestFailure() + " eprintln!(\"{}{}\", " + quote(strings.TrimSuffix(f, "%q")) + ", String::from_utf8_lossy(&_msg)); }"
 					}
 					var args []string
@@ -1658,6 +1665,20 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 	}
 	if len(list) != len(want) {
 		e.reject(n, "value list arity")
+	}
+	if e.c.hasTaggedErrors() {
+		for i, x := range list {
+			info := e.p.Info
+			box := goError(e.actualType(want[i]))
+			if call, ok := ast.Unparen(x).(*ast.CallExpr); ok && len(call.Args) == 1 &&
+				info.Types[call.Fun].IsType() && goError(info.TypeOf(call)) {
+				box, x = true, call.Args[0]
+			}
+			if box && e.taggedErrorPlan(info.TypeOf(x)) != nil {
+				e.checkSiblingTrapOrder(list, "tagged error tuple mixes calls with potentially trapping operands")
+				break
+			}
+		}
 	}
 	out := make([]string, len(list))
 	for i, x := range list {

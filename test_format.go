@@ -19,6 +19,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	if tv.Value == nil || tv.Value.Kind() != constant.String {
 		e.reject(n.Args[0], "formatted calls require a constant format")
 	}
+	e.checkSiblingTrapOrder(n.Args[1:], "formatted arguments mix calls with potentially trapping operands")
 	f := []byte(constant.StringVal(tv.Value))
 	var b, pre strings.Builder
 	b.WriteString("let mut _g_error_line = Vec::<u8>::new(); ")

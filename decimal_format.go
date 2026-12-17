@@ -24,6 +24,7 @@ func (e Emitter) formatInt10(n *ast.CallExpr, s *ast.SelectorExpr, pkg *types.Pa
 	if x == nil || x.Kind() != constant.Int || x.ExactString() != "10" {
 		e.reject(n.Args[1], "strconv.FormatInt requires constant decimal base 10")
 	}
+	e.checkSiblingTrapOrder(n.Args, "FormatInt arguments mix calls with potentially trapping operands")
 	e.c.usesFormatInt10 = true
 	return "crate::go_string::format_i64_decimal(" + e.eval(n.Args[0], types.Typ[types.Int64]) + ")"
 }
