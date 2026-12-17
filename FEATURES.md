@@ -34,3 +34,10 @@ See FEATURE-HISTORY.md for earlier versions.
 - Local array slice views share backing with original storage. Whole-array rebind of a viewed array is rejected. Constant global array views are allowed only when consumed without mutation or alias escape.
 - Supported error identity uses allocation identity, not equal text. Read-only constant-message sentinel errors and error-valued records are admitted. Record equality with embedded errors is not lowered.
 - TreeDB MVCC: complete unchanged production codec at pinned ef5b689e, native Rust debug/release, 53,096 matching independent output records. Explicitly omitted Go test/benchmark/fuzz files from Rust generation; Go still runs them. Default remains to translate tests and fail closed.
+
+### Go coverage buffer replay
+
+- The Go 1.26.3 coverage slicewriter's two original files are pinned and archived unchanged. Both are translated to Rust; the native Rust executable runs the original translated test.
+- Direct, nonescaping local test helpers may forward a tracked `*testing.T`. `Helper` has no stack-reporting effect on Rust; supported `Fatalf` records its message and aborts that test. This does not supply Go's runtime `testing` package, subtests, or parallel test execution.
+- Constant-format `fmt.Errorf` supports `%d`, `%s`, `%q`, `%%`, and `%v` on admitted error values. It creates a fresh error; wraps and format directives outside that subset reject.
+- Slice allocation with dynamic length/capacity evaluates both operands before applying checks. Host memory exhaustion and panic text are outside parity.
