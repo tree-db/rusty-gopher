@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "official/example_test.go",
+      "rust": "src/ported/official/example_test.rs",
+      "package": "example.org/slices-grow/official",
+      "role": "test",
+      "sha256": "f474743da6f2b06bedd731295f85eb16254055228508bfbb44dfc6250b44fb02"
+    }
+  ],
+  "not_selected": null
+}

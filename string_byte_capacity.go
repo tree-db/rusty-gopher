@@ -16,6 +16,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 	switch {
 	case c.usesByteBufferViews:
 		feature = "bytes.Buffer.Bytes"
+	case c.usesSlicesGrow:
+		feature = "slices.Grow"
 	case c.usesArrayPtr:
 		feature = "an addressable array pointer"
 	case c.usesArrayRecvSlot:
