@@ -208,7 +208,7 @@ pub fn g_DecodeAppend(
                         != (0u8))
                     {
                         g_dst = ((g_dst).clone()).append_values(
-                            vec![((g_physical).clone())
+                            [((g_physical).clone())
                                 .get(usize::try_from(g_i).expect("slice bound out of range"))],
                             1,
                             false,
@@ -217,7 +217,7 @@ pub fn g_DecodeAppend(
                         break 'go_body_3478;
                     }
                 }
-                g_dst = ((g_dst).clone()).append_values(vec![(0u8)], 1, false);
+                g_dst = ((g_dst).clone()).append_values([(0u8)], 1, false);
                 g_i = g_i.wrapping_add((2i64));
             }
         }
@@ -740,7 +740,7 @@ pub fn g_appendEscaped(
                     continue 'go_loop_9577;
                 }
             }
-            g_dst = ((g_dst).clone()).append_values(vec![g_b], 1, false);
+            g_dst = ((g_dst).clone()).append_values([g_b], 1, false);
         }
     }
     return (g_dst).clone();

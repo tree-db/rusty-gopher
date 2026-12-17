@@ -1,0 +1,29 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"testing"
+
+	"github.com/kr/text"
+)
+
+var sink []byte
+
+func main() {
+	const line = "abcdefghijklmno\n"
+	input := bytes.Repeat([]byte(line), 256)
+	prefix := []byte("> ")
+	want := bytes.Repeat([]byte("> "+line), 256)
+	for block := 0; block < 3; block++ {
+		allocs := testing.AllocsPerRun(200, func() { sink = text.IndentBytes(input, prefix) })
+		if !bytes.Equal(sink, want) {
+			panic("unexpected output")
+		}
+		var sum uint64
+		for _, b := range sink {
+			sum += uint64(b)
+		}
+		fmt.Printf("%.2f %d %d\n", allocs, len(sink), sum)
+	}
+}

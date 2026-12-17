@@ -1,0 +1,10 @@
+implementation	block	allocator_calls_per_op	output_bytes	byte_sum
+go	1	13.00	4608	425984
+go	2	13.00	4608	425984
+go	3	13.00	4608	425984
+rust-baseline	1	4122.00	4608	425984
+rust-baseline	2	4122.00	4608	425984
+rust-baseline	3	4122.00	4608	425984
+rust-optimized	1	26.00	4608	425984
+rust-optimized	2	26.00	4608	425984
+rust-optimized	3	26.00	4608	425984

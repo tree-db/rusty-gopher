@@ -99,11 +99,12 @@ impl<T: Clone + Default> Slice<T> {
         self.len=new_len;
         self
     }
-    pub fn append_values(mut self,values:Vec<T>,width:usize,scan:bool)->Self {
+    pub fn append_values(mut self,values:impl AsRef<[T]>,width:usize,scan:bool)->Self {
+        let values=values.as_ref();
         if values.is_empty() { return self; }
         let new_len = self.len.checked_add(values.len()).expect("append length overflow");
         if new_len <= self.cap {
-            self.store.as_ref().unwrap().borrow_mut()[self.off+self.len..self.off+new_len].clone_from_slice(&values);
+            self.store.as_ref().unwrap().borrow_mut()[self.off+self.len..self.off+new_len].clone_from_slice(values);
             self.len = new_len;
             return self;
         }
@@ -112,7 +113,7 @@ impl<T: Clone + Default> Slice<T> {
         if self.len > 0 {
             dst[..self.len].clone_from_slice(&self.store.as_ref().unwrap().borrow()[self.off..self.off+self.len]);
         }
-        dst[self.len..new_len].clone_from_slice(&values);
+        dst[self.len..new_len].clone_from_slice(values);
         Self {store:Some(Rc::new(RefCell::new(dst))),off:0,len:new_len,cap}
     }
 }

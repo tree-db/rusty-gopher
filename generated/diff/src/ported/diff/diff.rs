@@ -53,7 +53,7 @@ let _grange = {let _g_view_host = &((g_x).clone()); let _g_view_bound0 = ((g_don
 'go_loop_3516: for _gri in 0.._grange.len() {
 let _grvalue = _grange.get(_gri as usize);
 let mut g_s = _grvalue;
-g_ctext = ((g_ctext).clone()).append_values(vec![(crate::go_string::Str::new(&[45,]) + &((g_s).clone()))], 16, true);
+g_ctext = ((g_ctext).clone()).append_values([(crate::go_string::Str::new(&[45,]) + &((g_s).clone()))], 16, true);
 g_count.g_x = g_count.g_x.wrapping_add(1i64);
 }
 }
@@ -62,7 +62,7 @@ let _grange = {let _g_view_host = &((g_y).clone()); let _g_view_bound0 = ((g_don
 'go_loop_3605: for _gri in 0.._grange.len() {
 let _grvalue = _grange.get(_gri as usize);
 let mut g_s = _grvalue;
-g_ctext = ((g_ctext).clone()).append_values(vec![(crate::go_string::Str::new(&[43,]) + &((g_s).clone()))], 16, true);
+g_ctext = ((g_ctext).clone()).append_values([(crate::go_string::Str::new(&[43,]) + &((g_s).clone()))], 16, true);
 g_count.g_y = g_count.g_y.wrapping_add(1i64);
 }
 }
@@ -73,7 +73,7 @@ let _grange = {let _g_view_host = &((g_x).clone()); let _g_view_bound0 = ((g_sta
 'go_loop_3964: for _gri in 0.._grange.len() {
 let _grvalue = _grange.get(_gri as usize);
 let mut g_s = _grvalue;
-g_ctext = ((g_ctext).clone()).append_values(vec![(crate::go_string::Str::new(&[32,]) + &((g_s).clone()))], 16, true);
+g_ctext = ((g_ctext).clone()).append_values([(crate::go_string::Str::new(&[32,]) + &((g_s).clone()))], 16, true);
 g_count.g_x = g_count.g_x.wrapping_add(1i64);
 g_count.g_y = g_count.g_y.wrapping_add(1i64);
 }
@@ -95,7 +95,7 @@ let _grange = {let _g_view_host = &((g_x).clone()); let _g_view_bound0 = ((g_sta
 'go_loop_4222: for _gri in 0.._grange.len() {
 let _grvalue = _grange.get(_gri as usize);
 let mut g_s = _grvalue;
-g_ctext = ((g_ctext).clone()).append_values(vec![(crate::go_string::Str::new(&[32,]) + &((g_s).clone()))], 16, true);
+g_ctext = ((g_ctext).clone()).append_values([(crate::go_string::Str::new(&[32,]) + &((g_s).clone()))], 16, true);
 g_count.g_x = g_count.g_x.wrapping_add(1i64);
 g_count.g_y = g_count.g_y.wrapping_add(1i64);
 }
@@ -136,7 +136,7 @@ let _grange = {let _g_view_host = &((g_x).clone()); let _g_view_bound0 = ((g_chu
 'go_loop_4937: for _gri in 0.._grange.len() {
 let _grvalue = _grange.get(_gri as usize);
 let mut g_s = _grvalue;
-g_ctext = ((g_ctext).clone()).append_values(vec![(crate::go_string::Str::new(&[32,]) + &((g_s).clone()))], 16, true);
+g_ctext = ((g_ctext).clone()).append_values([(crate::go_string::Str::new(&[32,]) + &((g_s).clone()))], 16, true);
 g_count.g_x = g_count.g_x.wrapping_add(1i64);
 g_count.g_y = g_count.g_y.wrapping_add(1i64);
 }
@@ -200,7 +200,7 @@ let mut g_s = _grvalue;
 {
 if (((g_m).clone()).get(&((g_s).clone())) == (-5i64)) {
 { let _gm_host = (g_m).clone(); let _gm_key = (g_s).clone(); let _gm_rhs = ((g_yi).clone()).len(); _gm_host.put(_gm_key,_gm_rhs); }
-g_yi = ((g_yi).clone()).append_values(vec![g_i], 8, false);
+g_yi = ((g_yi).clone()).append_values([g_i], 8, false);
 }
 }
 }
@@ -216,8 +216,8 @@ let (_gr0, _gr1) = ((g_m).clone()).get_ok(&((g_s).clone()));
 let mut g_j: i64 = _gr0;
 let mut g_ok: bool = _gr1;
 if (g_ok && (g_j >= (0i64))) {
-g_xi = ((g_xi).clone()).append_values(vec![g_i], 8, false);
-g_inv = ((g_inv).clone()).append_values(vec![g_j], 8, false);
+g_xi = ((g_xi).clone()).append_values([g_i], 8, false);
+g_inv = ((g_inv).clone()).append_values([g_j], 8, false);
 }
 }
 }

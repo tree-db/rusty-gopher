@@ -38,4 +38,7 @@ directory with an empty PATH.
   text views. Table fields can be indexed or ranged read-only; mutable aliases
   refuse. T.Log does not fail a test; T.Fail marks a failure without stopping.
 
-No claim about translated performance or general closure/interface support.
+The [IndentBytes allocation diagnostic](benchmarks/kr-text-indent-alloc/README.md)
+measures the effect of single-value append staging on one 4 KiB input.
+It is not a timing or package-wide performance claim. General
+closure/interface support is not claimed.

@@ -37,7 +37,7 @@ impl crate::p_b7d38cd00c8c288d::g_Graph {
         {
             let _g_ptr_target = (g_g).clone();
             let _g_ptr_rhs = (((g_g).clone()).with(|_g_ptr| _g_ptr.g_Nodes.clone())).append_values(
-                vec![(g_label).clone()],
+                [(g_label).clone()],
                 16,
                 true,
             );
@@ -114,7 +114,7 @@ impl crate::p_b7d38cd00c8c288d::g_Graph {
                     continue;
                 }
                 let g_k = _gri;
-                g_edges = ((g_edges).clone()).append_values(vec![(g_k).clone()], 16, true);
+                g_edges = ((g_edges).clone()).append_values([(g_k).clone()], 16, true);
             }
         }
         {
@@ -169,7 +169,7 @@ pub fn g_Parse(
             {
                 if ((((g_r).clone()).g_op).clone() == crate::go_string::Str::new(&[33, 60])) {
                     g_disallowed =
-                        ((g_disallowed).clone()).append_values(vec![(g_r).clone()], 64, true);
+                        ((g_disallowed).clone()).append_values([(g_r).clone()], 64, true);
                     continue 'go_loop_4147;
                 }
             }
@@ -670,7 +670,7 @@ pub fn g_parseRules(
                     {
                         if (!((g_prev).clone()).is_nil()) {
                             g_out = ((g_out).clone()).append_values(
-                                vec![crate::p_b7d38cd00c8c288d::g_rule {
+                                [crate::p_b7d38cd00c8c288d::g_rule {
                                     g_less: (g_prev).clone(),
                                     g_op: (g_op).clone(),
                                     g_def: (g_list).clone(),
@@ -840,7 +840,7 @@ impl crate::p_b7d38cd00c8c288d::g_rulesParser {
                             break 'go_switch_7160;
                         }
                     }
-                    g_list = ((g_list).clone()).append_values(vec![(g_tok).clone()], 16, true);
+                    g_list = ((g_list).clone()).append_values([(g_tok).clone()], 16, true);
                     g_tok = {
                         let _g_receiver = (g_p).clone();
                         crate::p_b7d38cd00c8c288d::g_rulesParser::g_nextToken(_g_receiver)

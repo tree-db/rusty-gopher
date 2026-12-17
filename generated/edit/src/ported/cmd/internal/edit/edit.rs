@@ -82,7 +82,7 @@ impl crate::p_97d48ef85e17961d::g_Buffer {
         {
             let _g_ptr_target = (g_b).clone();
             let _g_ptr_rhs = (((g_b).clone()).with(|_g_ptr| _g_ptr.g_q.clone())).append_values(
-                vec![crate::p_97d48ef85e17961d::g_edit {
+                [crate::p_97d48ef85e17961d::g_edit {
                     g_start: g_pos,
                     g_end: g_pos,
                     g_new: (g_new).clone(),
@@ -114,7 +114,7 @@ impl crate::p_97d48ef85e17961d::g_Buffer {
         {
             let _g_ptr_target = (g_b).clone();
             let _g_ptr_rhs = (((g_b).clone()).with(|_g_ptr| _g_ptr.g_q.clone())).append_values(
-                vec![crate::p_97d48ef85e17961d::g_edit {
+                [crate::p_97d48ef85e17961d::g_edit {
                     g_start: g_start,
                     g_end: g_end,
                     g_new: crate::go_string::Str::new(&[]),
@@ -151,7 +151,7 @@ impl crate::p_97d48ef85e17961d::g_Buffer {
         {
             let _g_ptr_target = (g_b).clone();
             let _g_ptr_rhs = (((g_b).clone()).with(|_g_ptr| _g_ptr.g_q.clone())).append_values(
-                vec![crate::p_97d48ef85e17961d::g_edit {
+                [crate::p_97d48ef85e17961d::g_edit {
                     g_start: g_start,
                     g_end: g_end,
                     g_new: (g_new).clone(),

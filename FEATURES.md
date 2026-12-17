@@ -113,6 +113,12 @@ See FEATURE-HISTORY.md for earlier versions.
 - Signed and unsigned pointer-field increments and decrements wrap, preserving aliased cursor state. Supported local integer bitwise compound assignments retain Go's fixed-width type. Indexed compound stores, dynamic unsafe addresses, and general file or writer interfaces are outside this slice.
 
 - Rust copies and slice appends read directly from disjoint backings; overlapping in-place operations still take a snapshot. The immutable byte-string adapter copies original bytes into its owned string once, without an intermediate vector. These optimizations preserve Go slice growth, byte values and length/index traps.
+- Under the same pinned heap profile, a single explicit append value
+  is staged in a one-element array instead of a temporary heap vector.
+  The existing write and growth rules apply after the value is evaluated;
+  multiple explicit values and spreads keep their original paths.
+  [Single-append replay](verify-single-append.sh) checks Go evaluation,
+  aliases, capacity, both Rust profiles and unchanged spread-only codegen.
 
 ### Go expression-switch fallthrough
 

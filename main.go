@@ -133,6 +133,7 @@ type Compiler struct {
 	usesPlainTestControl bool
 	usesEndian           bool
 	heapClasses          string
+	inlineSingleAppend   bool
 	testFixtureDir       string
 	testFixtures         []testFixture
 	usedPathBase         bool
@@ -1563,6 +1564,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				var v []string
 				for _, a := range n.Args[1:] {
 					v = append(v, e.eval(a, q.Elem()))
+				}
+				if len(v) == 1 {
+					// Evaluate the value first, before borrowing the
+					// destination backing, just as the Vec case did.
+					e.c.inlineSingleAppend = true
+					return "(" + host + ").append_values([" + v[0] + "]" + params + ")"
 				}
 				return "(" + host + ").append_values(vec![" + strings.Join(v, ", ") + "]" + params + ")"
 			}
@@ -3341,7 +3348,7 @@ func (c *Compiler) emit() {
 			ts += sliceByteWindowRuntime
 		}
 		if c.heapClasses != "" {
-			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntime
+			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(c.inlineSingleAppend)
 		}
 		if c.usesReturnedRuneBytes {
 			ts += returnedRuneBytesRuntime

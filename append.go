@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 const heapBuildFlag = "-gcflags=all=-d=variablemakethreshold=0"
@@ -73,6 +74,20 @@ func loadHeapProfile(root, mode string) (string, []byte, string) {
 	return classes, append(data, '\n'), goFlag
 }
 
+const appendValuesVecHeader = "    pub fn append_values(mut self,values:Vec<T>,width:usize,scan:bool)->Self {\n"
+
+// Only crate graphs with a single explicit value need the borrowed
+// input signature. The write and growth paths are the same for arrays
+// and Vecs; spread call sites and their runtime remain unchanged.
+func appendRuntimeFor(inlineSingle bool) string {
+	if !inlineSingle {
+		return appendRuntime
+	}
+	const header = "    pub fn append_values(mut self,values:impl AsRef<[T]>,width:usize,scan:bool)->Self {\n        let values=values.as_ref();\n"
+	code := strings.Replace(appendRuntime, appendValuesVecHeader, header, 1)
+	return strings.ReplaceAll(code, "clone_from_slice(&values)", "clone_from_slice(values)")
+}
+
 const appendRuntime = `
 impl<T: Clone + Default> Slice<T> {
     pub fn append_slice(mut self,tail:Self,width:usize,scan:bool)->Self {
@@ -100,8 +115,7 @@ impl<T: Clone + Default> Slice<T> {
         self.len=new_len;
         self
     }
-    pub fn append_values(mut self,values:Vec<T>,width:usize,scan:bool)->Self {
-        if values.is_empty() { return self; }
+` + appendValuesVecHeader + `        if values.is_empty() { return self; }
         let new_len = self.len.checked_add(values.len()).expect("append length overflow");
         if new_len <= self.cap {
             self.store.as_ref().unwrap().borrow_mut()[self.off+self.len..self.off+new_len].clone_from_slice(&values);

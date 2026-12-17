@@ -13,7 +13,7 @@ let _grange = crate::p_162fe48a1ae7ee36::g_WrapWords((g_words).clone(), (1i64), 
 'go_loop_2152: for _gri in 0.._grange.len() {
 let _grvalue = _grange.get(_gri as usize);
 let mut g_line = _grvalue;
-g_lines = ((g_lines).clone()).append_values(vec![crate::go_std::join_bytes((g_line).clone(), crate::p_162fe48a1ae7ee36::g_sp.with(|_g_global| _g_global.clone()))], 24, true);
+g_lines = ((g_lines).clone()).append_values([crate::go_std::join_bytes((g_line).clone(), crate::p_162fe48a1ae7ee36::g_sp.with(|_g_global| _g_global.clone()))], 24, true);
 }
 }
 return crate::go_std::join_bytes((g_lines).clone(), crate::p_162fe48a1ae7ee36::g_nl.with(|_g_global| _g_global.clone()));
@@ -93,7 +93,7 @@ let mut g_i: i64 = (0i64);
 {
 'go_loop_3778: while (g_i < g_n) {
 'go_body_3778: {
-g_lines = ((g_lines).clone()).append_values(vec![{let _g_view_host = &((g_words).clone()); let _g_view_bound0 = g_i; let _g_view_bound1 = ((g_nbrk).clone()).get(usize::try_from(g_i).expect("slice bound out of range")); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)}], 24, true);
+g_lines = ((g_lines).clone()).append_values([{let _g_view_host = &((g_words).clone()); let _g_view_bound0 = g_i; let _g_view_bound1 = ((g_nbrk).clone()).get(usize::try_from(g_i).expect("slice bound out of range")); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)}], 24, true);
 g_i = ((g_nbrk).clone()).get(usize::try_from(g_i).expect("slice bound out of range"));
 }
 }

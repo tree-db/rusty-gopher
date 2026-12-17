@@ -15,7 +15,7 @@ if (g_bol && (g_c != (10u8))) {
 g_res = ((g_res).clone()).append_slice((g_prefix).clone(), 1, false);
 }
 }
-g_res = ((g_res).clone()).append_values(vec![g_c], 1, false);
+g_res = ((g_res).clone()).append_values([g_c], 1, false);
 g_bol = (g_c == (10u8));
 }
 }

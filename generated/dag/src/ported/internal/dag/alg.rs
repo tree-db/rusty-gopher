@@ -140,7 +140,7 @@ impl crate::p_b7d38cd00c8c288d::g_Graph {
                                 _gm_host.put(_gm_key, _gm_rhs);
                             }
                             (*_g_recursive_ref_1) = ((*_g_recursive_ref_1).clone()).append_values(
-                                vec![(g_n).clone()],
+                                [(g_n).clone()],
                                 16,
                                 true,
                             );

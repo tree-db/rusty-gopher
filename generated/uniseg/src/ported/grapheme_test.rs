@@ -19,7 +19,7 @@ let mut g_gr: crate::go_ptr::Ptr<crate::p_12c130b46a063ec7::g_Graphemes> = crate
 {
 'go_loop_321115: while { let _g_receiver = (g_gr).clone(); crate::p_12c130b46a063ec7::g_Graphemes::g_Next(_g_receiver) } {
 'go_body_321115: {
-g_runes = ((g_runes).clone()).append_values(vec![{ let _g_receiver = (g_gr).clone(); crate::p_12c130b46a063ec7::g_Graphemes::g_Runes(_g_receiver) }], 24, true);
+g_runes = ((g_runes).clone()).append_values([{ let _g_receiver = (g_gr).clone(); crate::p_12c130b46a063ec7::g_Graphemes::g_Runes(_g_receiver) }], 24, true);
 }
 }
 }
