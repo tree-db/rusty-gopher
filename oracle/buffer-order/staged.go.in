@@ -1,0 +1,141 @@
+package probe
+
+import (
+	"bytes"
+	"io"
+	"unicode"
+)
+
+func mark(trace []byte) int { trace[0] = 97; return 7 }
+func pick(first, second int, dst *bytes.Buffer) *bytes.Buffer { return dst }
+func pickRune(first, second int) rune { return ' ' }
+func choose(first int, x bool) bool { return x }
+func chooseCount(first int, n int64) int64 { return n }
+func count(n int64, err error) int64 { return n }
+
+func NestedBuffer(d int, trace []byte) {
+	var src,dst bytes.Buffer
+	src.WriteRune('x')
+	marker:=mark(trace)
+	first:=1/d
+	src.WriteTo(pick(first,marker,&dst))
+}
+
+func NestedSpace(d int, trace []byte) bool {
+	marker:=mark(trace)
+	first:=1/d
+	return unicode.IsSpace(pickRune(first,marker))
+}
+
+func OuterSpace(d int, trace []byte) bool {
+	value:=unicode.IsSpace(pickRune(1,mark(trace)))
+	first:=1/d
+	return choose(first,value)
+}
+
+func OuterBuffer(d int, trace []byte) int64 {
+	var src,dst bytes.Buffer
+	src.WriteRune('x')
+	n:=count(src.WriteTo(pick(1,mark(trace),&dst)))
+	first:=1/d
+	return chooseCount(first,n)
+}
+
+func markBytes(trace []byte) []byte { trace[0] = 97; return trace }
+func countInt(n int, err error) int { return n }
+func byteAsInt(v byte, err error) int { return int(v) }
+func chooseInt(first, n int) int { return n }
+func joinInt(n, marker int) int { return n + marker }
+func textAndMark(s string, marker int) int { return len(s) + marker }
+
+func OuterLocalWrite(d int, trace []byte) int {
+	var src bytes.Buffer
+	src.Len() // Exercise the shared representation, not Diff write-only ownership.
+	value:=countInt(src.Write(markBytes(trace)))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterLocalRead(d int, trace []byte) int {
+	var src bytes.Buffer
+	src.Write([]byte{'a'})
+	value:=countInt(src.Read(markBytes(trace)))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterLocalReadByte(d int, trace []byte) int {
+	var src bytes.Buffer
+	src.Write([]byte{'a'})
+	value:=joinInt(byteAsInt(src.ReadByte()),mark(trace))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterLocalString(d int, trace []byte) int {
+	var src bytes.Buffer
+	src.Write([]byte{'a'})
+	value:=textAndMark(src.String(),mark(trace))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterAddressed(d int,trace []byte) int {
+	var src bytes.Buffer
+	value:=countInt((&src).Write(markBytes(trace)))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterAliased(d int,trace []byte) int {
+	var src bytes.Buffer
+	p := &src
+	value:=countInt(p.Write(markBytes(trace)))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterRebound(d int,trace []byte) int {
+	var src bytes.Buffer
+	p := new(bytes.Buffer)
+	p = &src
+	value:=countInt(p.Write(markBytes(trace)))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterPassed(d int,trace []byte) int {
+	var src bytes.Buffer
+	return passedWrite(&src,d,trace)
+}
+
+func passedWrite(p *bytes.Buffer,d int,trace []byte) int {
+	value:=countInt(p.Write(markBytes(trace)))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterWriter(d int,trace []byte) int {
+	var src bytes.Buffer
+	var w io.Writer = &src
+	value:=countInt(w.Write(markBytes(trace)))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterReader(d int,trace []byte) int {
+	var src bytes.Buffer
+	src.Write([]byte{'a'})
+	var r io.Reader = &src
+	value:=countInt(r.Read(markBytes(trace)))
+	first:=1/d
+	return chooseInt(first,value)
+}
+
+func OuterReadFull(d int,trace []byte) int {
+	var src bytes.Buffer
+	src.Write([]byte{'a'})
+	value:=countInt(io.ReadFull(&src,markBytes(trace)))
+	first:=1/d
+	return chooseInt(first,value)
+}

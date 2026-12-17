@@ -187,6 +187,9 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 	}
 	if m := info.Selections[sel]; m != nil {
 		kind := e.readerKind(m.Recv())
+		if kind == noReader && e.localByteBuffer(sel.X) != nil {
+			kind = byteBuffer
+		}
 		if kind == noReader {
 			return "", false
 		}
@@ -262,6 +265,12 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		adapter = "new_bytes_reader"
 	case "bytes.NewBuffer":
 		e.markStreamIO(byteBuffer)
+		if seed := e.c.ownedBufferConsumes[n]; seed != nil {
+			return e.object(seed, seed.Name()), true
+		}
+		if capacity := e.emptyBufferCapacity(n.Args[0]); capacity != nil {
+			return e.ownedEmptyBuffer(capacity), true
+		}
 		e.c.usesSeededByteBuffer = true
 		adapter = "new_bytes_buffer"
 	case "encoding/binary.ReadUvarint":
@@ -314,7 +323,18 @@ func (e Emitter) emitStreamMethodCall(call *ast.CallExpr, receiver ast.Expr, sig
 		}
 	}
 	e.checkSiblingTrapOrder([]ast.Expr{receiver}, "stream receiver mixes calls with potentially trapping operands")
-	args := e.readerCallArgs(call, sig)
+	var args string
+	if method == "write_to_buffer" {
+		// The argument was proved a concrete standard buffer by
+		// stdStreamMethod; keep its handle rather than boxing a Writer.
+		e.checkSiblingTrapOrder(call.Args, "stream arguments mix calls with potentially trapping operands")
+		args = e.eval(call.Args[0], nil)
+	} else {
+		args = e.readerCallArgs(call, sig)
+	}
+	if local := e.localByteBuffer(receiver); local != nil {
+		return e.object(local, local.Name()) + "." + method + "(" + args + ")"
+	}
 	return "(" + e.eval(receiver, nil) + ")." + method + "(" + args + ")"
 }
 

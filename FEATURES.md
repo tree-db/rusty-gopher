@@ -433,3 +433,33 @@ implied by the fixed-decimal adapter.
   both unchanged files and [replays](verify-easy-crc32.sh) its original
   test and all six synchronous subtests. An independent raw-byte
   string corpus compares 1,039 checksums per profile.
+
+### Owned byte buffers and Go rune whitespace
+
+- Local zero-value `bytes.Buffer` declarations retain a single addressable
+  object per binding, including grouped declarations and shared pointer
+  handles. Copying a Buffer by value is not implemented. Concrete
+  buffers admit `Len`, `WriteRune`, `Reset` and `WriteTo` into an exact
+  concrete Buffer, not an arbitrary runtime writer. Direct transfer
+  appends a borrowed byte range without a temporary. A self-transfer
+  reports the original unread byte count and leaves the object empty.
+- A fresh `make([]byte, 0, n)` may supply `bytes.NewBuffer` directly or
+  through a single-use local in the immediately adjacent statement.
+  Ownership is proven on resolved Go variables before emission. This
+  creates the reserved empty backing directly, with no intermediate
+  initialized slice. Shared/read-only seeds still use the existing
+  representation, and mixed graphs with an unproved seed and a mutable
+  buffer operation are refused. Buffer `Cap`, mutable byte views and
+  arbitrary Writer dispatch through `WriteTo` are not supplied.
+- `unicode.IsSpace` uses Go's White_Space set, not the host library's
+  locale or Unicode behavior. [The buffer replay](verify-byte-buffer-flow.sh)
+  covers byte/rune copying, nil targets, handle and backing aliases and
+  all Unicode scalar codepoint candidates, including surrogate exclusions.
+- [The operand-order replay](verify-buffer-order.sh) checks nested and
+  enclosing argument evaluation for the new buffered-I/O and whitespace
+  operations. Explicitly staged traps preserve prior effects; ambiguous
+  unsequenced forms are refused.
+- Both source and tests in `github.com/mitchellh/go-wordwrap` v1.0.1 are
+  unchanged. [The package replay](verify-wordwrap.sh) runs the original
+  unit test in Go-free Rust and compares 2,129 public results per
+  profile, including malformed UTF-8 and unsigned width boundaries.

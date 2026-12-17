@@ -1,0 +1,46 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"testing"
+
+	p "example.org/buffer-flow/core"
+)
+
+func main() {
+	i := 0
+	for _, r := range []int32{0, -1, 0x80, 0xd800, 0x10ffff, 0x110000, 0x263a, 0x10000} {
+		for take := 0; take < 16; take++ {
+			b := make([]byte, (3*i+take)%21)
+			for k := range b {
+				b[k] = byte(k*97 + i)
+			}
+			a, n, c, m, d, x, y, z := p.Inspect(b, r, take)
+			fmt.Printf("B %d %d %d %d %d %d %x %x %x\n", i, a, n, c, m, d, x, y, z)
+			i++
+		}
+	}
+	for _, full := range []bool{false, true} {
+		marked := []byte{0, 0}
+		trapped := func() (yes bool) {
+			defer func() { yes = recover() != nil }()
+			p.NilTarget(marked, full)
+			return
+		}()
+		fmt.Printf("NIL %t %t %x\n", full, trapped, marked)
+	}
+	for r := rune(-128); r < 0x110080; r++ {
+		if p.Space(r) {
+			fmt.Printf("S %x\n", r)
+		}
+	}
+	fmt.Printf("EXTREME %t %t\n", p.Space(math.MinInt32), p.Space(math.MaxInt32))
+	a, b := p.Fresh(), p.Fresh()
+	allocs := testing.AllocsPerRun(64, func() {
+		if p.Warm(a, b) != 3 {
+			panic("transferred wrong byte count")
+		}
+	})
+	fmt.Printf("ALLOC Go %.0f average allocation calls per warm transfer\n", allocs)
+}
