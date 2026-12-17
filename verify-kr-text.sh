@@ -30,7 +30,16 @@ for out in crate repeat; do
         --test-file wrap_test.go --append-profile "$profile" --postprocess none --out "$w/$out"
 done
 diff -ru "$w/crate" "$w/repeat"
-diff -ru "$d/generated/kr-text" "$w/crate"
+# Ignore only Cargo's root build cache, not nested emitted source.
+mkdir "$w/archive"
+(
+    shopt -s dotglob nullglob
+    for entry in "$d/generated/kr-text/"*; do
+        if [ "$entry" = "$d/generated/kr-text/target" ] && [ -d "$entry" ]; then continue; fi
+        cp -a -- "$entry" "$w/archive/"
+    done
+)
+diff -ru "$w/archive" "$w/crate"
 mkdir -p "$w/crate/src/bin"
 cp "$d/oracle/kr-text/rust.rs" "$w/crate/src/bin/oracle.rs"
 (cd "$w/go"; go build -pgo=off -buildvcs=false "$goflag" -o "$w/go-oracle" ./cmd/oracle)
@@ -137,7 +146,31 @@ if "$w/rusty" translate --source "$w/refuse" --package . --tests unit --test-fil
 fi
 grep -q 'unmodeled slice capacity in a graph using new plain test diagnostics or failure control' "$w/refuse.log"
 test ! -e "$w/refused"
-echo 'Six capacity and ordering refusals: PASS'
+cat >"$w/refuse/source.go" <<'GO'
+package controls
+var suffix = []byte{33}
+func Other(s string) []byte { return []byte(s) }
+func ResultCap(s string) int {
+    b := Other(s)
+    b = append(b, suffix...)
+    return cap(b)
+}
+GO
+cat >"$w/refuse/source_test.go" <<'GO'
+package controls
+import "testing"
+func TestResultCap(t *testing.T) {
+    if ResultCap("1234567") != 8 { t.Fatal("native append capacity differs") }
+}
+GO
+(cd "$w/refuse"; go test -pgo=off -buildvcs=false "$goflag" .)
+if "$w/rusty" translate --source "$w/refuse" --package . --tests omit --postprocess none \
+    --append-profile "$profile" --out "$w/refused" >"$w/refuse.log" 2>&1; then
+    echo 'constant byte literal did not activate capacity checking'; exit 1
+fi
+grep -q 'unmodeled slice capacity in a graph using private constant byte data' "$w/refuse.log"
+test ! -e "$w/refused"
+echo 'Seven capacity and ordering refusals: PASS'
 for mode in debug release; do
     flags=(); if [[ $mode == release ]]; then flags=(--release); fi
     cargo test --offline --locked --manifest-path "$w/crate/Cargo.toml" --target-dir "$w/build" \
@@ -177,6 +210,11 @@ cargo build --offline --locked --manifest-path "$w/crate/Cargo.toml" --target-di
 (cd "$w/empty"; env -i PATH= "$w/build/debug/oracle" "$w/cases") >"$w/mutant.out"
 grep ' alias ' "$w/go.out" >"$w/go-alias.out"
 grep ' alias ' "$w/mutant.out" >"$w/rust-alias.out"
-if cmp -s "$w/go-alias.out" "$w/rust-alias.out"; then echo 'alias-specific mutation escaped corpus'; exit 1; fi
+alias_cmp=0
+cmp -s "$w/go-alias.out" "$w/rust-alias.out" || alias_cmp=$?
+if [ "$alias_cmp" -ne 1 ]; then
+    echo "alias-specific mutation must change parity (cmp exit $alias_cmp)" >&2
+    exit 1
+fi
 
 echo 'kr/text v0.2.0, five original source files, pinned no-inline Linux/amd64: PASS'

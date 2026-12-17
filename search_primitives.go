@@ -61,8 +61,14 @@ func (e Emitter) privateBytesRead(x ast.Expr) *types.Var {
 			}
 			for _, n := range d.Specs {
 				s := n.(*ast.ValueSpec)
-				if len(s.Names) == 1 && len(s.Values) == 1 && e.p.Info.Defs[s.Names[0]] == v &&
-					(e.constantPrivateBytes(v, s) || e.constantByteSliceLiteral(s.Values[0])) {
+				if len(s.Names) != 1 || len(s.Values) != 1 || e.p.Info.Defs[s.Names[0]] != v {
+					continue
+				}
+				if e.constantPrivateBytes(v, s) {
+					return v
+				}
+				if e.constantByteSliceLiteral(s.Values[0]) {
+					e.c.usesPrivateConstBytes = true
 					return v
 				}
 			}
