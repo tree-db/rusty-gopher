@@ -204,7 +204,15 @@ func (c *Compiler) checkExternalTests(q *Package, benchmarkReplay, allowNoRoots 
 		}
 		for _, d := range f.Decls {
 			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "init" {
-				c.bad(fn.Pos(), "external-test-root", "external test init is not lowered")
+				table, plan, reason := c.planExternalTableInit(q, f, fn)
+				if plan == nil {
+					c.bad(fn.Pos(), "external-test-root", "external test init is not lowered: "+reason)
+				}
+				if q.externalTables == nil {
+					q.externalTables = map[*types.Var]*externalTableInit{}
+					q.externalInitDecls = map[*ast.FuncDecl]bool{}
+				}
+				q.externalTables[table], q.externalInitDecls[fn] = plan, true
 			}
 		}
 	}

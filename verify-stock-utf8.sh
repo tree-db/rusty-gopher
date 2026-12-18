@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if (( $# > 1 )); then
- echo 'Usage: ./verify-stock-utf8.sh [compiled-go2rust]' >&2
+usage() {
+ echo 'Usage: ./verify-stock-utf8.sh [--original-test-gate packet-56|external-table-init] [compiled-go2rust]' >&2
  exit 2
+}
+gate=''
+if [[ ${1:-} == --original-test-gate ]]; then
+ (( $# >= 2 )) || usage
+ gate=$2
+ case "$gate" in packet-56|external-table-init) ;; *) usage ;; esac
+ shift 2
 fi
+(( $# <= 1 )) || usage
+[[ ${1:-} != -* ]] || usage
 d=$(cd -- "$(dirname "$0")" && pwd -P)
 o="$d/oracle/stock-utf8"
 u="$d/upstream/go-stock-utf8"
@@ -14,10 +23,7 @@ export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOWORK=off GOTOOLCHAIN=l
 export GOFLAGS= GOEXPERIMENT= GOPROXY=off GOSUMDB=off GOMAXPROCS=1
 unset GOCOMPILEDEBUG GODEBUG
 test "$(go version | awk '{print $3,$4}')" = 'go1.26.3 linux/amd64'
-test "$(rustc --version | awk '{print $2}')" = 1.93.1
-test "$(rustc -vV | awk '$1=="host:" {print $2}')" = x86_64-unknown-linux-gnu
 gr=$(go env GOROOT); gr=$(cd -- "$gr" && pwd -P); export GOROOT="$gr"
-toolhome=$(rustc --print sysroot)/bin
 compiler=${1:-"$w/gopher"}
 if (( $# == 0 )); then
  (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
@@ -32,6 +38,49 @@ oracle_flag=-gcflags=all=-d=variablemakethreshold=0
 for f in utf8.go utf8_test.go example_test.go; do
  cmp "$u/unicode/utf8/$f" "$gr/src/unicode/utf8/$f"
 done
+
+translate() {
+ "$compiler" translate --source "$gr/src" --package ./unicode/utf8 --stock-stdlib --tests "$1" \
+  --append-profile "$profile" --postprocess none --out "$2"
+}
+
+# Exact snapshots of how much original test lowering was available at two
+# known compiler revisions. This is a separate diagnostic-only replay: a
+# future compiler advancing to another gate does not invalidate the
+# production archive or retroactively add original roots to its evidence.
+if [[ -n "$gate" ]]; then
+ rc=0
+ translate unit-examples "$w/native-original-tests" >"$w/rust-original-refusal.log" 2>&1 || rc=$?
+ if [[ "$rc" != 2 || -e "$w/native-original-tests" || -L "$w/native-original-tests" ]]; then
+  cat -- "$w/rust-original-refusal.log" >&2
+  echo "Expected atomic original-test refusal for $gate, got status $rc" >&2
+  exit 1
+ fi
+ python3 -I - "$gate" "$w/rust-original-refusal.log" <<'PY_NEW'
+import json
+from pathlib import Path
+import sys
+gate, path = sys.argv[1:]
+line, detail = {
+    'packet-56': (492, 'external test init is not lowered'),
+    'external-table-init': (636, 'external test init is not lowered: want one bounded integer range'),
+}[gate]
+actual = json.loads(Path(path).read_text())
+expected = {'code': 'external-test-root', 'path': 'unicode/utf8/utf8_test.go',
+            'line': line, 'column': 1, 'detail': detail}
+assert actual == expected, (actual, expected)
+PY_NEW
+ if [[ -n ${STOCK_UTF8_REPLAY_OUT:-} ]]; then
+  mkdir -- "$STOCK_UTF8_REPLAY_OUT"
+  cp -- "$w/rust-original-refusal.log" "$STOCK_UTF8_REPLAY_OUT/"
+ fi
+ echo "PASS: stock Unicode UTF-8 original tests, exact atomic refusal for $gate"
+ exit 0
+fi
+
+test "$(rustc --version | awk '{print $2}')" = 1.93.1
+test "$(rustc -vV | awk '$1=="host:" {print $2}')" = x86_64-unknown-linux-gnu
+toolhome=$(rustc --print sysroot)/bin
 (
  cd "$gr/src"
  go test -p 1 -buildvcs=false -count=1 "$oracle_flag" -list '^(Test|Example|Benchmark)' unicode/utf8
@@ -41,24 +90,11 @@ done
  go test -p 1 -buildvcs=false -count=1 "$oracle_flag" -run '^(Test|Example)' -v unicode/utf8
 ) >"$w/go-original"
 
-translate() {
- "$compiler" translate --source "$gr/src" --package ./unicode/utf8 --stock-stdlib --tests "$1" \
-  --append-profile "$profile" --postprocess none --out "$2"
-}
 translate omit "$w/utf8"
 translate omit "$w/repeat"
 diff -rq "$w/utf8" "$w/repeat"
 diff -rq "$d/generated/go-stock-utf8" "$w/utf8"
 
-# Production-only means exactly that. When the compiler learns original
-# test lowering, require a new coverage receipt rather than counting it here.
-if translate unit-examples "$w/native-original-tests" >"$w/rust-original-refusal.log" 2>&1; then
- echo 'Original UTF-8 tests now translate; qualify them in Rust and update this receipt.' >&2
- exit 1
-else
- test "$?" = 2
-fi
-test ! -e "$w/native-original-tests"
 python3 -I - "$o" "$u" "$w" "$profile" "$oracle_flag" <<'PY'
 import hashlib
 import json
@@ -82,11 +118,6 @@ listed = re.findall(r'^(?:Test|Example|Benchmark)\w+$', (work / 'go-listed').rea
 passed = re.findall(r'^--- PASS: (\w+) ', (work / 'go-original').read_text(), re.M)
 assert len(listed) == 64 and set(listed) == units | examples | benchmarks
 assert len(passed) == 31 and set(passed) == units | examples
-refusal = json.loads((work / 'rust-original-refusal.log').read_text())
-assert refusal == {
-    'code': 'external-test-root', 'path': 'unicode/utf8/utf8_test.go', 'line': 492,
-    'column': 1, 'detail': 'external test init is not lowered',
-}, refusal
 
 crate = work / 'utf8'
 source = 'unicode/utf8/utf8.go'
@@ -178,7 +209,7 @@ grep -Fq 'R 4 false ' "$w/mutant-actual.out"
 
 if [[ -n ${STOCK_UTF8_REPLAY_OUT:-} ]]; then
  mkdir -- "$STOCK_UTF8_REPLAY_OUT"
- cp -- "$w"/{case-counts,cases.txt,held.txt,go-*.out,rust-*.out,go-listed,go-original,rust-original-refusal.log,mutant-*.out} "$STOCK_UTF8_REPLAY_OUT/"
+ cp -- "$w"/{case-counts,cases.txt,held.txt,go-*.out,rust-*.out,go-listed,go-original,mutant-*.out} "$STOCK_UTF8_REPLAY_OUT/"
 fi
 cat "$w/case-counts"
-echo 'PASS: stock Unicode UTF-8, all 15 production functions, 78,452 Go/Rust comparisons in each native profile, mutation detected; 31 original roots pass in Go only'
+echo 'PASS: stock Unicode UTF-8, all 15 production functions, 78,452 Go/Rust comparisons in each native profile, mutation detected; 31 original roots verified in Go (no native original tests counted)'
