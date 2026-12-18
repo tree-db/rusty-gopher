@@ -59,10 +59,20 @@ func (c *Compiler) recordFloatProfile() {
 		}
 	}
 
-	excludes := "NaN payloads, dynamic integer casts, production float formatting"
+	casts := c.stockFloatCastReceipt()
+	castExclusion := "dynamic integer casts"
+	if len(casts) != 0 {
+		// The Debug.Converthash setting can opt into different overflow
+		// behavior in the pinned gc AMD64 rules.
+		if os.Getenv("GOCOMPILEDEBUG") != "" {
+			fail("float-profile", "stock dynamic binary64 casts require empty GOCOMPILEDEBUG")
+		}
+		castExclusion = "unlisted dynamic integer casts"
+	}
+	excludes := "NaN payloads, " + castExclusion + ", production float formatting"
 	if c.floatFixedFormat {
 		adapters = append(adapters, "fmt fixed %f (literal precision 0..32)")
-		excludes = "NaN payloads, dynamic integer casts, float formats other than fixed %f with literal precision 0..32"
+		excludes = "NaN payloads, " + castExclusion + ", float formats other than fixed %f with literal precision 0..32"
 	}
 	receipt, err := json.MarshalIndent(struct {
 		Version    string   `json:"go_profile"`
@@ -70,7 +80,8 @@ func (c *Compiler) recordFloatProfile() {
 		Exclusions string   `json:"exclusions"`
 		Adapters   []string `json:"adapters"`
 		TestOnly   bool     `json:"test_only,omitempty"`
-	}{"go1.26.3-linux-amd64-v1", "x86_64 Linux", excludes, adapters, !c.floatProduction}, "", "  ")
+		Casts      []string `json:"numeric_casts,omitempty"`
+	}{"go1.26.3-linux-amd64-v1", "x86_64 Linux", excludes, adapters, !c.floatProduction, casts}, "", "  ")
 	if err != nil {
 		fail("float-profile", err.Error())
 	}
