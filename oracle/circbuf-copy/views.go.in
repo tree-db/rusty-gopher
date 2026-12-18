@@ -1,0 +1,37 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	core "github.com/armon/circbuf"
+	"os"
+)
+
+func main() {
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for size := 1; size <= 19; size++ {
+		for cursor := 0; cursor < size; cursor++ {
+			for start := 0; start <= size; start++ {
+				for n := 0; n <= size-start; n++ {
+					seed := make([]byte, size)
+					for i := range seed {
+						seed[i] = byte(i*17 + size)
+					}
+					ring, e := core.NewBuffer(int64(size))
+					if e != nil {
+						panic(e)
+					}
+					ring.Write(seed)
+					alias := ring.Bytes()
+					ring.Write(seed[size-cursor:])
+					count, err := ring.Write(alias[start : start+n])
+					if err != nil {
+						panic(err)
+					}
+					fmt.Fprintf(out, "%d/%d/%d/%d %d %d %x %x\n", size, cursor, start, n, count, ring.TotalWritten(), alias, ring.Bytes())
+				}
+			}
+		}
+	}
+}

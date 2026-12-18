@@ -1,0 +1,17 @@
+app,case,mode,go,before,after
+circbuf-copy,shared-32,time,11.888,46.888,31.831
+circbuf-copy,shared-32,alloc,0.0,1.0,0.0
+circbuf-copy,separate-32,time,16.942,41.066,36.571
+circbuf-copy,separate-32,alloc,0.0,0.0,0.0
+circbuf-copy,shared-1023,time,38.976,78.578,47.519
+circbuf-copy,shared-1023,alloc,0.0,1.25,0.0
+circbuf-copy,separate-1023,time,36.293,50.475,51.206
+circbuf-copy,separate-1023,alloc,0.0,0.0,0.0
+circbuf-copy,shared-3071,time,97.344,158.182,73.064
+circbuf-copy,shared-3071,alloc,0.0,1.75,0.0
+circbuf-copy,separate-3071,time,96.497,72.631,82.748
+circbuf-copy,separate-3071,alloc,0.0,0.0,0.0
+circbuf-copy,identity,time,11.129,119.464,30.22
+circbuf-copy,identity,alloc,0.0,1.0,0.0
+circbuf-copy,empty,time,12.803,27.325,29.403
+circbuf-copy,empty,alloc,0.0,0.0,0.0

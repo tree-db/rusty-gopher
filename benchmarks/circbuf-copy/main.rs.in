@@ -1,0 +1,12 @@
+use go2rust_output::{MODULE::{g_Buffer as Buffer,g_NewBuffer},go_slice::Slice};
+use std::{env,hint::black_box,time::Instant};
+fn main(){
+    let a:Vec<_>=env::args().collect();let mode=&a[1];let rounds:usize=a[2].parse().unwrap();const SIZE:usize=4096;
+    let seed=Slice::literal((0..SIZE).map(|i|(i*29+(i>>3)*11+3) as u8).collect());let (b,e)=g_NewBuffer(SIZE as i64);assert!(e.is_none());Buffer::g_Write(b.clone(),seed.clone());
+    let width=if mode.ends_with("1023"){1023}else if mode.ends_with("3071"){3071}else if mode=="identity"{SIZE}else if mode=="empty"{0}else{32};
+    let origin=if mode.starts_with("separate"){seed}else{Buffer::g_Bytes(b.clone())};let views:Vec<_>=(0..64).map(|i|{let pos=i*97%(SIZE-width+1);origin.view(Some(pos),Some(pos+width),None)}).collect();
+    let mut sum=0u64;let c=events();let start=Instant::now();for i in 0..rounds{let(n,e)=Buffer::g_Write(black_box(b.clone()),black_box(views[i&63].clone()));assert!(e.is_none());sum=sum.wrapping_add(n as u64)}
+    let dt=start.elapsed().as_nanos();let alloc=events()-c;sum=sum.wrapping_add(Buffer::g_TotalWritten(b.clone()) as u64);
+    for x in Buffer::g_Bytes(b).to_vec(){sum=sum.wrapping_mul(16777619).wrapping_add(x as u64)}
+    println!("{} {}",if cfg!(feature="count-alloc"){alloc as u128}else{dt},black_box(sum));
+}

@@ -43,7 +43,7 @@ Rust counts alloc/realloc; Go uses testing.AllocsPerRun.
 | Small distinct-source writes, including occasional wraps | 0 | 0 |
 | Wrapped Bytes snapshot | 1 | 2 |
 | Wrapped String | 2 | 4 (was 5) |
-| One overlapping same-backing copy through Write | 0 | 1 |
+| One overlapping same-backing copy through Write | 0 | 0 (was 1) |
 
 The extra Rust allocation for the rotated snapshot is shared Slice
 bookkeeping plus the byte storage. Converting a byte slice to a string now
@@ -51,6 +51,8 @@ builds its owned snapshot directly from a scoped read of the slice, avoiding
 one extra 4 KiB allocation and byte copy in each measured String call.
 Three 500-call release repeats agreed: wrapped String went from 5 to 4
 allocations and 12,376 to 8,280 requested bytes per call; aligned String went
-from 3 to 2 and 8,232 to 4,136. The existing generic overlap path still uses
-a temporary snapshot. These are allocation requests, not elapsed time or
+from 3 to 2 and 8,232 to 4,136. Byte-slice field writes now use an overlap-safe in-place copy, so this ring
+no longer uses a temporary snapshot. Other generic slice copies are unchanged. These are allocation requests, not elapsed time or
 resident memory measurements.
+
+[Paired timing and allocation results for retained and distinct write inputs](benchmarks/circbuf-copy/README.md).

@@ -362,6 +362,7 @@ type Compiler struct {
 	usesShortFloatDiag   bool
 	allowHostTrig        bool
 
+	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
 	fixedByteArrayStores      map[*ast.AssignStmt]*fixedByteStore
 	usesFixedByteArrayStore   bool
@@ -2706,7 +2707,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				case "copy":
 					if len(n.Args) == 2 && e.sliceType(info.TypeOf(n.Args[0]), n) != nil && e.sliceType(info.TypeOf(n.Args[1]), n) != nil {
 						e.checkNamedPanicOperands(n.Args, "copy operands mix calls with potentially trapping operands")
-						return "(" + e.eval(n.Args[0], nil) + ").copy_from(" + e.eval(n.Args[1], nil) + ")"
+						method := "copy_from"
+						if e.byteFieldCopyDestination(n.Args[0]) && types.Identical(e.sliceType(info.TypeOf(n.Args[0]), n).Elem(), types.Typ[types.Uint8]) &&
+							types.Identical(e.sliceType(info.TypeOf(n.Args[1]), n).Elem(), types.Typ[types.Uint8]) {
+							method = "copy_bytes_from"
+							e.c.usesOverlapByteCopy = true
+						}
+						return "(" + e.eval(n.Args[0], nil) + ")." + method + "(" + e.eval(n.Args[1], nil) + ")"
 					}
 				case "cap", "len":
 					if b.Name() == "len" && len(n.Args) == 1 {
@@ -4433,6 +4440,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesOverlapByteCopy {
+			ts += overlapByteCopyRuntime
+		}
 		if c.usesRecordTableAddress {
 			ts += liveRecordTableSliceRuntime
 		}
