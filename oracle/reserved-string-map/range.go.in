@@ -1,0 +1,2 @@
+package mapprobe
+func Range(m map[string]int) int { var n int; for _,v:=range m{n+=v};return n }

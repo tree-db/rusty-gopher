@@ -296,6 +296,7 @@ type Compiler struct {
 	usesPaddedHex                   bool
 	usesMap                         bool
 	usesMapRange, usesSortedMapKeys bool
+	usesSliceLenMapHint, otherReservedMapKey bool
 	sortedMapOrder                  bool
 	usesMapClone, mapsCloneOrder    bool
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
@@ -2692,7 +2693,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					if m := e.mapType(info.TypeOf(n), n); m != nil {
 						value := "<" + e.valueType(m, n) + ">::literal(vec![])"
 						if len(n.Args) == 2 {
-							return "{let _ = " + e.eval(n.Args[1], nil) + "; " + value + "}"
+							hint := e.eval(n.Args[1], nil)
+							if e.canReserveStringMap(m, n.Args[1]) {
+								e.c.usesSliceLenMapHint = true
+								return "<" + e.valueType(m, n) + ">::with_slice_len_hint(" + hint + ")"
+							}
+							return "{let _ = " + hint + "; " + value + "}"
 						}
 						return value
 					}
@@ -4483,6 +4489,14 @@ func (c *Compiler) emit() {
 	if c.usesMap {
 		top.WriteString("pub mod go_map;\n")
 		rt := goMapRuntime
+		if c.usesSliceLenMapHint {
+			if !c.otherReservedMapKey && !c.usesMapRange && !c.usesSortedMapKeys && !c.usesMapClone {
+				rt = goHintedStringMapRuntime
+				c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], goVisibleBytesHash...)
+			} else {
+				rt += goMapIgnoredHint
+			}
+		}
 		if c.usesMapClone {
 			rt += goMapCloneRuntime
 		}

@@ -37,6 +37,9 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 	return m
 }
 func (e Emitter) validateMapKey(k types.Type, n ast.Node) {
+	if !types.Identical(k, types.Typ[types.String]) {
+		e.c.otherReservedMapKey = true
+	}
 	if goFloat32(k) {
 		e.reject(n, "binary32 map keys are not lowered")
 	}

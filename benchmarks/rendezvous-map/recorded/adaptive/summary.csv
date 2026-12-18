@@ -1,0 +1,13 @@
+app,case,mode,go,before,after
+rendezvous,hot-8,time,52.016,71.212,80.418
+rendezvous,hot-8,alloc,0.0,0.0,0.0
+rendezvous,hot-128,time,605.829,868.223,708.231
+rendezvous,hot-128,alloc,0.0,0.0,0.0
+rendezvous,build-8,time,674.042,1170.782,1088.517
+rendezvous,build-8,alloc,2.0,8.0,8.0
+rendezvous,build-128,time,14465.361,36455.949,22131.219
+rendezvous,build-128,alloc,5.008,27.0,9.0
+rendezvous,build-1024,time,80840.568,325139.271,97909.22
+rendezvous,build-1024,alloc,7.01,165.0,9.0
+rendezvous,dup-128,time,11140.441,9406.071,8845.963
+rendezvous,dup-128,alloc,5.008,8.0,8.0

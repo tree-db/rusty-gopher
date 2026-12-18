@@ -1,0 +1,6 @@
+use go2rust_output::{MODULE as m,go_string::Str,go_slice::Slice};
+fn key(bytes:&[u8],off:usize)->Str{let mut x=vec![43;off];x.extend_from_slice(bytes);x.push(99);
+Str::new(&x).view(Some(off),Some(off+bytes.len()))}
+fn main(){let pool=[&b""[..],b"x",b"\x00",b"\xff",b"same",b"\xc3\xa9",b"\x80",b"aa",b"ab",b"ac",b"ad",b"orphan"];
+for l in [0,1,3,8,9,10,127,128,4096,4097]{for mask in 0..4{let keys=Slice::literal((0..l).map(|n|key(pool[(n*7+mask)%11],(n+mask)%5)).collect());
+for (i,a) in pool.iter().enumerate(){for(j,b) in pool.iter().enumerate(){println!("{l} {mask} {i} {j} {}",m::g_Observe(keys.clone(),key(a,7),key(b,1)));}}}}}

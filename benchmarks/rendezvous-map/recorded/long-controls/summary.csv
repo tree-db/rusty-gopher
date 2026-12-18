@@ -1,0 +1,7 @@
+app,case,mode,go,before,after
+rendezvous,hot-8,time,24.322,43.781,44.498
+rendezvous,hot-8,alloc,0.0,0.0,0.0
+rendezvous,hot-128,time,290.356,369.607,359.021
+rendezvous,hot-128,alloc,0.0,0.0,0.0
+rendezvous,dup-128,time,6052.538,4974.196,4866.558
+rendezvous,dup-128,alloc,5.008,8.0,8.0

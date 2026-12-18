@@ -9,7 +9,7 @@ pub g_hash: crate::p_906465952ae92bd2::g_Hasher,
 #[allow(non_camel_case_types)]
 pub type g_Hasher = Option<fn(crate::go_string::Str) -> u64>;
 pub fn g_New(mut g_nodes: crate::go_slice::Slice<crate::go_string::Str>, mut g_hash: crate::p_906465952ae92bd2::g_Hasher) -> crate::go_ptr::Ptr<crate::p_906465952ae92bd2::g_Rendezvous> {
-let mut g_r: crate::go_ptr::Ptr<crate::p_906465952ae92bd2::g_Rendezvous> = <crate::go_ptr::Ptr<crate::p_906465952ae92bd2::g_Rendezvous>>::new(crate::p_906465952ae92bd2::g_Rendezvous { g_nodes: {let _ = ((g_nodes).clone()).len(); <crate::go_map::Map<crate::go_string::Str, i64>>::literal(vec![])}, g_nstr: <crate::go_slice::Slice<crate::go_string::Str>>::make(usize::try_from(((g_nodes).clone()).len()).expect("slice bound out of range"), None), g_nhash: <crate::go_slice::Slice<u64>>::make(usize::try_from(((g_nodes).clone()).len()).expect("slice bound out of range"), None), g_hash: (g_hash).clone() });
+let mut g_r: crate::go_ptr::Ptr<crate::p_906465952ae92bd2::g_Rendezvous> = <crate::go_ptr::Ptr<crate::p_906465952ae92bd2::g_Rendezvous>>::new(crate::p_906465952ae92bd2::g_Rendezvous { g_nodes: <crate::go_map::Map<crate::go_string::Str, i64>>::with_slice_len_hint(((g_nodes).clone()).len()), g_nstr: <crate::go_slice::Slice<crate::go_string::Str>>::make(usize::try_from(((g_nodes).clone()).len()).expect("slice bound out of range"), None), g_nhash: <crate::go_slice::Slice<u64>>::make(usize::try_from(((g_nodes).clone()).len()).expect("slice bound out of range"), None), g_hash: (g_hash).clone() });
 {
 let _grange = (g_nodes).clone();
 'go_loop_360: for _gri in 0.._grange.len() {

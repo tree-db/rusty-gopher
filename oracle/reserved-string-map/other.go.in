@@ -1,0 +1,2 @@
+package mapprobe
+func Word(m map[int]int,k int) int{return m[k]}

@@ -1,0 +1,23 @@
+{
+  "cpu": 0,
+  "model": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "go": "go version go1.26.3 linux/amd64",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "rounds": 24,
+  "scale": 1.0,
+  "manifests": {
+    "rendezvous": "5ad3d68d88dc27d12fb3743494bca748963556f2a07caa455c9d1b3e409abde3"
+  },
+  "compiler_sha256": {
+    "before": "1a128b7c881c3ff2478fe23371d9821901bd74aaf2b9ab2d0ae9830792780ef9",
+    "after": "f3bbb0b63958c3803ad446d9ea18f4e4665ab7490ca6937b3fa2a5ac57f11f2d"
+  },
+  "binaries": {
+    "go-time": "ca0f39d8cfb019bca29b8dfc533f8456765b499a08117f4560ff0ab9ec248d09",
+    "go-alloc": "ca0f39d8cfb019bca29b8dfc533f8456765b499a08117f4560ff0ab9ec248d09",
+    "before-time": "23aec0d3994020dfe55d9807805b3e052b8ba607b393fdd50c13a0b18cd6f593",
+    "before-alloc": "e6bdae1cc0981f846f9fc512e2597c65e88ee5d37a76a62e0f0456490f13f222",
+    "after-time": "9c5ff2513f97980842e1905955912eb4e6678b539c8cc62413afa16639e9ef44",
+    "after-alloc": "6bbe25b2fe87c975b5379240e94cd4c7bc85f0c0ba93da0bdbce6feca85555a3"
+  }
+}
