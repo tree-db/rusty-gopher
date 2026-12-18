@@ -1,0 +1,30 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+
+	"example.invalid/plain-type-alias/consumer"
+)
+
+func main() {
+	input := bufio.NewReader(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for {
+		var index int
+		var file, hint uint32
+		var off uint64
+		var sub uint16
+		if n, _ := fmt.Fscan(input, &index, &file, &off, &hint, &sub); n == 0 {
+			break
+		} else if n != 5 {
+			panic("invalid tape")
+		}
+		r, packed, same := consumer.Position(file, off, hint, sub)
+		before, after := consumer.Pointer(file, off, hint, sub)
+		fmt.Fprintln(out, index, r.File, r.Off, r.Hint, r.Sub, packed, same,
+			before.File, before.Sub, after.File, after.Sub)
+	}
+}

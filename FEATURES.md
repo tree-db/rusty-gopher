@@ -30,6 +30,8 @@ Run the per-package verification scripts for receipts, not just cargo check.
 - [Native UTF-8 rune codecs](UTF8-RUNE-CODEC.md): the typed reverse string/slice decoders reuse Go-compatible raw Rust decoding and `EncodeRune` uses Rust scalar encoding with checked writes through a live byte slice. No full standard-library port.
 See FEATURE-HISTORY.md for earlier versions.
 
+- [Transparent plain record aliases](PLAIN-TYPE-ALIAS-REPLAY.md): preserve the canonical type and method/slot identity across selected packages, without a new Rust struct. The unchanged Go issue #26390 regression builds after translation; native differential units exercise value and pointer behavior. The actual TreeDB page aliases clear, but the page package still has other blockers.
+
 ## v0.14 verification additions
 
 - Scalar tagged switches, compile-time local constants, and increment/decrement of admitted integer local array/slice elements.

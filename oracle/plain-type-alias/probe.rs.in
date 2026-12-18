@@ -1,0 +1,21 @@
+use go2rust_output::__PACKAGE__::{g_Pointer, g_Position};
+use std::io::{self, BufRead, BufWriter, Write};
+
+fn main() {
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut f = line.split_ascii_whitespace();
+        let index: usize = f.next().unwrap().parse().unwrap();
+        let file: u32 = f.next().unwrap().parse().unwrap();
+        let off: u64 = f.next().unwrap().parse().unwrap();
+        let hint: u32 = f.next().unwrap().parse().unwrap();
+        let sub: u16 = f.next().unwrap().parse().unwrap();
+        assert!(f.next().is_none());
+        let (r, packed, same) = g_Position(file, off, hint, sub);
+        let (before, after) = g_Pointer(file, off, hint, sub);
+        writeln!(out, "{index} {} {} {} {} {packed} {same} {} {} {} {}",
+                 r.g_File, r.g_Off, r.g_Hint, r.g_Sub,
+                 before.g_File, before.g_Sub, after.g_File, after.g_Sub).unwrap();
+    }
+}

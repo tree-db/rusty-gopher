@@ -12,8 +12,11 @@ func (e Emitter) ptrElem(t types.Type) *types.Named {
 	if !ok {
 		return nil
 	}
-	v, ok := p.Elem().(*types.Named)
-	if !ok || v.TypeParams().Len() != 0 {
+	v, _ := p.Elem().(*types.Named)
+	if v == nil {
+		v = e.plainRecordAlias(p.Elem())
+	}
+	if v == nil || v.TypeParams().Len() != 0 {
 		return nil
 	}
 	// A pointer to a named slice owns an addressable *header*. A load
