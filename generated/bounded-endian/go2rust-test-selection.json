@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "example.invalid/bounded-endian",
+  "roots": [
+    {
+      "name": "TestKnownWordOrder",
+      "kind": "unit",
+      "line": 5,
+      "go": "p_test.go",
+      "package": "example.invalid/bounded-endian",
+      "selected": true
+    }
+  ]
+}

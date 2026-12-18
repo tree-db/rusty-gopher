@@ -173,6 +173,9 @@ func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
 	if e.totalScalarInputs(c) && e.readOnlyCallEffect(c) == provedTotalScalar {
 		return false, false
 	}
+	if e.guardedEndianCalls[c] {
+		return true, false
+	}
 	if e.totalBitsTrailingZeros8(c) {
 		return true, false
 	}
@@ -289,7 +292,7 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 					record(v, required)
 				}
 			case *ast.SliceExpr:
-				if !e.guardedByteSuffixes[v] {
+				if !e.guardedByteSuffixes[v] && !e.guardedEndianSlices[v] {
 					record(v, required)
 				}
 			case *ast.StarExpr, *ast.TypeAssertExpr:

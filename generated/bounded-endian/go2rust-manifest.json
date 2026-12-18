@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "p.go",
+      "rust": "src/ported/p.rs",
+      "package": "example.invalid/bounded-endian",
+      "role": "production",
+      "sha256": "1cc046efe0e19b7b7f13d0ce6f04c1246dbe5dad0840ec40fc7188c53ae5b6c2"
+    },
+    {
+      "go": "p_test.go",
+      "rust": "src/ported/p_test.rs",
+      "package": "example.invalid/bounded-endian",
+      "role": "test",
+      "sha256": "fc7de59dec81f1fdec292f2157fe0da2c36a0dab7ceb750c2568f1330c80a9cc"
+    }
+  ],
+  "not_selected": null
+}
