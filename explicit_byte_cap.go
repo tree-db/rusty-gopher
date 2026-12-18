@@ -273,25 +273,41 @@ func (g *explicitByteCapacity) callInputs(info *types.Info, call *ast.CallExpr, 
 	}
 }
 
-// A captured Go variable belongs to the lexical parent, not the closure's
-// own invocation. Retain the parent context when the active call really is
-// this exact literal; otherwise use the conservative unframed walk.
+// A captured variable belongs to the callable that lexically declares it,
+// not to the closure invoking another closure. Its owner is the innermost
+// enclosing declaration or literal that actually contains its Go position.
 func (g *explicitByteCapacity) captureRef(info *types.Info, x ast.Expr, v *types.Var, ancestors []ast.Node) {
 	if _, id := x.(*ast.Ident); !id || v.IsField() || v.Pkg() == nil || v.Parent() == v.Pkg().Scope() {
 		return
 	}
+	captured := false
 	for i := len(ancestors) - 1; i >= 0; i-- {
 		switch f := ancestors[i].(type) {
 		case *ast.FuncDecl:
+			if captured {
+				var owner *types.Signature
+				if f.Pos() <= v.Pos() && v.Pos() < f.End() {
+					if fn, ok := info.ObjectOf(f.Name).(*types.Func); ok {
+						owner, _ = fn.Type().(*types.Signature)
+					}
+				}
+				g.captureRefs[x] = owner
+			}
 			return
 		case *ast.FuncLit:
 			if v.Pos() < f.Pos() || v.Pos() >= f.End() {
-				if sig, ok := info.TypeOf(f).(*types.Signature); ok {
-					g.captureRefs[x] = sig
-				}
+				captured = true
+				continue
+			}
+			if captured {
+				owner, _ := info.TypeOf(f).(*types.Signature)
+				g.captureRefs[x] = owner
 			}
 			return
 		}
+	}
+	if captured {
+		g.captureRefs[x] = nil
 	}
 }
 
@@ -577,11 +593,17 @@ func (g *explicitByteCapacity) reachable() (map[any]bool, bool) {
 		}
 		for _, edge := range g.from[p.node] {
 			stack := p.stack
-			if capture := g.captureRefs[p.node]; capture != nil && stack != nil && stack != opaque {
-				if g.callFrames[stack.call] == capture {
-					stack = stack.parent
-				} else {
-					stack = opaque
+			if owner, captured := g.captureRefs[p.node]; captured && stack != nil && stack != opaque {
+				// Backward along a returned closure call there may be more
+				// than one sibling closure frame before reaching the actual
+				// owner's invocation. Untyped/untracked owners fall back to
+				// considering every argument path, never dropping one.
+				stack = opaque
+				for at := p.stack; at != nil && at != opaque && owner != nil; at = at.parent {
+					if g.callFrames[at.call] == owner {
+						stack = at
+						break
+					}
 				}
 			}
 			// A field represents shared storage rather than one

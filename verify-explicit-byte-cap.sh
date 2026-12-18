@@ -18,7 +18,7 @@ translate() {
  "$1" translate --source "$w/$2" --package . --tests omit --postprocess none \
   --append-profile go1.26.3-linux-amd64-v1-heap --out "$w/$3"
 }
-for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy variadic-fixed variadic-spread closure-capture capture-positive variadic-positive shadow positive; do
+for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy variadic-fixed variadic-spread closure-capture closure-sibling closure-chain closure-cross nested-only capture-positive sibling-positive variadic-positive shadow positive; do
  mkdir "$w/$n"
  printf 'module example.org/explicit-cap\n\ngo 1.26.3\n' >"$w/$n/go.mod"
  cat >"$w/$n/main.go" <<'GO'
@@ -136,6 +136,62 @@ cat >>"$w/variadic-positive/main.go" <<'GO'
 func length(b []byte, rest ...int)int{return len(b)+len(rest)}
 func run(s string)int{return cap(make([]byte,3,17))+length([]byte(s),1)}
 GO
+cat >>"$w/closure-sibling/main.go" <<'GO'
+func mutate(b []byte){b[0]=82}
+//go:noinline
+func observe(b []byte)int{
+ mutate(b)
+ f:=func()[]byte{return b}
+ g:=func()[]byte{return f()}
+ return cap(g())
+}
+func run(s string)int{return observe([]byte(s))}
+GO
+cat >>"$w/closure-chain/main.go" <<'GO'
+func mutate(b []byte){b[0]=82}
+//go:noinline
+func observe(b []byte)int{
+ mutate(b)
+ f:=func()[]byte{return b}
+ g:=func()[]byte{return f()}
+ h:=func()[]byte{return g()}
+ i:=func()[]byte{return h()}
+ return cap(i())
+}
+func run(s string)int{return observe([]byte(s))}
+GO
+cat >>"$w/closure-cross/main.go" <<'GO'
+func mutate(b []byte){b[0]=82}
+func relay(x []byte)[]byte{return x}
+//go:noinline
+func observe(b []byte)int{
+ mutate(b)
+ f:=func()[]byte{return b}
+ g:=func(x []byte)[]byte {if len(x)==0{return x};return relay(f())}
+ h:=func()[]byte{return relay(g(make([]byte,1,17)))}
+ return cap(h())
+}
+func run(s string)int{return observe([]byte(s))}
+GO
+cat >>"$w/sibling-positive/main.go" <<'GO'
+func mutate(b []byte){b[0]=82}
+func relay(x []byte)[]byte{return x}
+//go:noinline
+func front(b []byte)[]byte{
+ f:=func()[]byte{return b}
+ g:=func()[]byte{return relay(f())}
+ h:=func()[]byte{return relay(g())}
+ return h()
+}
+func run(s string)int{return cap(front(make([]byte,3,17)))+len(front([]byte(s)))}
+GO
+cat >>"$w/nested-only/main.go" <<'GO'
+func run(s string)int{
+ b:=make([]byte,len(s),17)
+ f:=func()[]byte{g:=func()[]byte{return b};return g()}
+ return cap(f())
+}
+GO
 cat >>"$w/shadow/main.go" <<'GO'
 func cap(a []byte)int{return len(a)}
 func run(s string)int{return cap([]byte(s))}
@@ -155,7 +211,7 @@ check_go() {
  (cd "$w/$1"; go run -p 1 -gcflags=all=-d=variablemakethreshold=0 .) >"$w/go-$1"
  grep -Fxq "$2" "$w/go-$1"
 }
-for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy variadic-fixed variadic-spread closure-capture; do
+for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy variadic-fixed variadic-spread closure-capture closure-sibling closure-chain closure-cross; do
  case "$n" in
   tuple|pointer-field-calls|call-tuple) expected=8;;
   alias-index|nested-copy) expected=8;;
@@ -170,6 +226,12 @@ for n in local forwarded tuple field view shared closure field-calls pointer-fie
    cat "$w/$n.log" >&2; exit 1
  fi
 done
+check_go nested-only 17
+rc=0; translate "$c" nested-only nested-unsupported >"$w/nested-unsupported.log" 2>&1 || rc=$?
+if [[ $rc != 2 || -e "$w/nested-unsupported" ]] ||
+   ! grep -Fq 'nested local inline closures not lowered' "$w/nested-unsupported.log"; then
+ cat "$w/nested-unsupported.log" >&2; exit 1
+fi
 for name in cargo rustc rustdoc; do ln -s "$sys/$name" "$w/tools/$name"; done
 for name in cc gcc as ar ld; do ln -s "$(realpath -- "$(command -v "$name")")" "$w/tools/$name"; done
 ! PATH="$w/tools" command -v go
@@ -177,11 +239,11 @@ native() {
  local root=$1; shift
  (cd "$root"; env -i PATH="$w/tools" HOME="$w/home" TMPDIR="$w/tmp" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" run --locked --offline --quiet "$@")
 }
-for n in shadow positive capture-positive variadic-positive; do
+for n in shadow positive capture-positive sibling-positive variadic-positive; do
  case "$n" in
   shadow) expected=3;;
   positive) expected=26;;
-  capture-positive) expected=20;;
+  capture-positive|sibling-positive) expected=20;;
   variadic-positive) expected=21;;
  esac
  check_go "$n" "$expected"
@@ -197,11 +259,11 @@ for n in shadow positive capture-positive variadic-positive; do
  done
 done
 if [[ -n "$before" ]]; then
- for n in forwarded variadic-fixed variadic-spread closure-capture; do
+ for n in forwarded variadic-fixed variadic-spread closure-capture closure-sibling closure-chain closure-cross; do
   rc=0; translate "$before" "$n" "old-$n" >"$w/old-$n.log" 2>&1 || rc=$?
   if [[ $rc == 0 ]]; then
    case "$n" in
-    forwarded|closure-capture) wrong=3;;
+    forwarded|closure-capture|closure-sibling|closure-chain|closure-cross) wrong=3;;
     *) wrong=4;;
    esac
    native "$w/old-$n" --release >"$w/old-$n.txt"
@@ -213,4 +275,4 @@ if [[ -n "$before" ]]; then
   fi
  done
 fi
-echo 'PASS: seventeen Go-observed cap exposures refused atomically; unrelated and shadowed cap preserve Go/Rust and previous Rust output.'
+echo 'PASS: twenty Go-observed cap exposures refused atomically; unrelated and shadowed cap preserve Go/Rust and previous Rust output.'

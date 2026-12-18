@@ -1,0 +1,36 @@
+package main
+
+import (
+ "bufio"
+ "encoding/hex"
+ "fmt"
+ "os"
+ "strconv"
+ "strings"
+
+ "github.com/tidwall/match"
+)
+
+func bytes(s string) string {
+ if s == "-" { return "" }
+ v, err := hex.DecodeString(s)
+ if err != nil { panic(err) }
+ return string(v)
+}
+
+func main() {
+ scan := bufio.NewScanner(os.Stdin)
+ out := bufio.NewWriter(os.Stdout)
+ defer func(){ if err:=out.Flush(); err!=nil { panic(err) } }()
+ for scan.Scan() {
+  a := strings.Fields(scan.Text())
+  if len(a) != 3 { panic("bad tape row") }
+  txt, pat := bytes(a[0]), bytes(a[1])
+  limit, err := strconv.Atoi(a[2])
+  if err != nil { panic(err) }
+  lo, hi := match.Allowable(pat)
+  got, stopped := match.MatchLimit(txt, pat, limit)
+  fmt.Fprintf(out, "%t %t %t %t %x/%x\n", match.Match(txt,pat), got, stopped, match.IsPattern(pat), lo, hi)
+ }
+ if err:=scan.Err(); err!=nil { panic(err) }
+}

@@ -1,0 +1,32 @@
+use go2rust_output::{go_string::Str, PKG::*};
+use std::io::{self, BufRead, Write};
+
+fn bytes(s: &str) -> Str {
+    if s == "-" {
+        return Str::default();
+    }
+    let data: Vec<u8> = (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i+2], 16).unwrap())
+        .collect();
+    Str::new(&data)
+}
+fn hex(s: Str) -> String {
+    s.bytes().iter().map(|n| format!("{n:02x}")).collect()
+}
+fn main() -> io::Result<()> {
+    let out = io::stdout();
+    let mut out = io::BufWriter::new(out.lock());
+    for line in io::stdin().lock().lines() {
+        let line = line?;
+        let a: Vec<_> = line.split_ascii_whitespace().collect();
+        assert_eq!(a.len(), 3);
+        let (txt, pat) = (bytes(a[0]), bytes(a[1]));
+        let limit: i64 = a[2].parse().unwrap();
+        let (lo, hi) = g_Allowable(pat.clone());
+        let (got, stopped) = g_MatchLimit(txt.clone(), pat.clone(), limit);
+        writeln!(out, "{} {got} {stopped} {} {}/{}",
+            g_Match(txt, pat.clone()), g_IsPattern(pat), hex(lo), hex(hi))?;
+    }
+    out.flush()
+}
