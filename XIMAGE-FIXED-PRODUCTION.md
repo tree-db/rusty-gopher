@@ -19,7 +19,8 @@ are outside this new subset.
 
 `./verify-padded-order-scaling.sh PREBUILT_GO2RUST` compares 400- and
 800-addition expressions with and without padded formatting. It also
-checks a long expression that actually invokes a padded formatter.
+checks a long expression that actually invokes a padded formatter, and
+one where formatting and the UTF-8 codec are both in the graph.
 Unrelated generated arithmetic must be byte-identical. This is a
 targeted check for accidental subtree rescans, not a general speed gate.
 

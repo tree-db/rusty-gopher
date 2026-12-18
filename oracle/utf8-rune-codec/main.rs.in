@@ -1,0 +1,52 @@
+use go2rust_output::{go_slice::Slice, go_string::Str, @MODULE@ as codec};
+use std::io::{self, BufRead, Write};
+use std::panic::{self, AssertUnwindSafe};
+
+fn main() {
+    panic::set_hook(Box::new(|_| {}));
+    let stdout = io::stdout();
+    let mut out = io::BufWriter::new(stdout.lock());
+    for row in io::stdin().lock().lines() {
+        let row = row.unwrap();
+        let p = row.split_whitespace().collect::<Vec<_>>();
+        match p[0] {
+            "D" => {
+                let mut bytes = Vec::new();
+                if p[1] != "-" {
+                    for i in (0..p[1].len()).step_by(2) {
+                        bytes.push(u8::from_str_radix(&p[1][i..i+2], 16).unwrap());
+                    }
+                }
+                let text = Str::new(&bytes);
+                let (r, n, q, m) = codec::g_Last(text.clone(), Slice::literal(bytes));
+                let (w, v) = codec::g_LastConverted(text);
+                writeln!(out, "{} {} {} {} {} {}", r, n, q, m, w, v).unwrap();
+            }
+            "N" => {
+                let (r, n) = codec::g_LastNil();
+                writeln!(out, "{} {}", r, n).unwrap();
+            }
+            "E" => {
+                let b = Slice::literal(vec![16, 17, 18, 19, 20, 21, 22, 23]);
+                let r: i32 = p[1].parse().unwrap();
+                let off: i64 = p[2].parse().unwrap();
+                let len: i64 = p[3].parse().unwrap();
+                let result = panic::catch_unwind(AssertUnwindSafe(|| codec::g_WriteLive(b.clone(), r, off, len)));
+                let (n, bounds) = match result {
+                    Ok(n) => (n, false),
+                    Err(e) => {
+                        assert_eq!(e.downcast_ref::<&str>().copied(), Some("slice index out of range"));
+                        assert_eq!(b.to_vec(), vec![16,17,18,19,20,21,22,23]);
+                        (0, true)
+                    }
+                };
+                write!(out, "{} {} ", n, bounds).unwrap();
+                for byte in b.to_vec() {
+                    write!(out, "{:02x}", byte).unwrap();
+                }
+                writeln!(out).unwrap();
+            }
+            _ => panic!("bad input")
+        }
+    }
+}

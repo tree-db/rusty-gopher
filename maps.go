@@ -66,28 +66,36 @@ func (e Emitter) constantMapRow(x ast.Expr, want *types.Map) bool {
 }
 func (e Emitter) checkMapOrder(root ast.Node) {
 	type flags struct {
-		lookup, call bool
-		bytePlanCall bool            // uses the newly admitted read-only byte pipeline
-		snapshot     bool            // any backing snapshot during the operand
-		freeSnapshot bool            // not required before an ordinary call inside this operand
-		adapter      diffOperandKind // a checked adapter in this operand's evaluated expression
-		mathCall     bool            // operand contains an admitted exact binary64 math adapter
-		stringCopy   bool            // operand mutates byte backing from a string
-		format       formatOrder     // operand contains a newly admitted typed format adapter
-		paddedFormat bool            // the new direct formatter needs the padded diagnostic
-		paddedEffect bool            // an evaluated call can matter to the padded graph guard
-		newIOOrder   bool            // operand contains a newly admitted buffered or Unicode operation
-		runeText     bool            // operand contains a newly admitted exact rune conversion
-		arrayPtr     bool            // operand contains an admitted pointer-to-array access
-		scalarPtr    bool            // operand contains a newly admitted builtin scalar pointer
-		checksum     bool            // operand contains a typed scoped checksum call
-		scalarIface  bool            // an evaluated scalar interface call or value
-		recordArray  bool            // a new plain-record array value or element read
-		recordVararg bool            // a typed variadic call with plain record elements
-		nestedAnon   bool            // an anonymous test row in the extended nested-record subset
+		lookup, call        bool
+		bytePlanCall        bool            // uses the newly admitted read-only byte pipeline
+		snapshot            bool            // any backing snapshot during the operand
+		freeSnapshot        bool            // not required before an ordinary call inside this operand
+		adapter             diffOperandKind // a checked adapter in this operand's evaluated expression
+		mathCall            bool            // operand contains an admitted exact binary64 math adapter
+		stringCopy          bool            // operand mutates byte backing from a string
+		format              formatOrder     // operand contains a newly admitted typed format adapter
+		paddedFormat        bool            // the new direct formatter needs the padded diagnostic
+		formatOrCodecEffect bool            // an evaluated call can matter to the codec or padded guard
+		newIOOrder          bool            // operand contains a newly admitted buffered or Unicode operation
+		runeText            bool            // operand contains a newly admitted exact rune conversion
+		arrayPtr            bool            // operand contains an admitted pointer-to-array access
+		scalarPtr           bool            // operand contains a newly admitted builtin scalar pointer
+		checksum            bool            // operand contains a typed scoped checksum call
+		scalarIface         bool            // an evaluated scalar interface call or value
+		recordArray         bool            // a new plain-record array value or element read
+		recordVararg        bool            // a typed variadic call with plain record elements
+		nestedAnon          bool            // an anonymous test row in the extended nested-record subset
 	}
 	memo := map[ast.Expr]flags{}
-	var paddedOrder map[ast.Expr]operandOrder
+	var featureOrder map[ast.Expr]operandOrder
+	checkFeatureOrder := func(group []ast.Expr, detail string) {
+		// walkMapOrderGroups already visits nested sibling groups.
+		// Reuse the same typed operand summaries for these graph guards.
+		if featureOrder == nil {
+			featureOrder = make(map[ast.Expr]operandOrder)
+		}
+		e.checkImmediateSiblingTrapOrder(group, detail, featureOrder)
+	}
 	var callEffects map[*ast.CallExpr]bool
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
@@ -212,7 +220,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				} else {
 					f.format = max(f.format, order)
 				}
-				if (e.c.paddedDecimalOrder || f.paddedFormat) && !f.paddedEffect {
+				if (e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || f.paddedFormat) && !f.formatOrCodecEffect {
 					effect, known := callEffects[p]
 					if !known {
 						// Use the same typed effect classification as the
@@ -223,7 +231,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 						}
 						callEffects[p] = effect
 					}
-					f.paddedEffect = effect
+					f.formatOrCodecEffect = effect
 				}
 				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
 				f.checksum = f.checksum || e.scopedChecksumOrder(p)
@@ -315,7 +323,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.stringCopy = old.stringCopy || f.stringCopy
 			old.format = max(old.format, f.format)
 			old.paddedFormat = old.paddedFormat || f.paddedFormat
-			old.paddedEffect = old.paddedEffect || f.paddedEffect
+			old.formatOrCodecEffect = old.formatOrCodecEffect || f.formatOrCodecEffect
 		}
 		if len(group) > 1 {
 			// Evaluating an adapter's own arguments safely does not order a
@@ -414,6 +422,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")
 			case len(e.c.stockFloatCastSites) != 0:
 				e.checkSiblingTrapOrder(group, "numeric binary64 cast graph mixes calls with potentially trapping operands")
+			case e.c.utf8RuneCodecOrder:
+				if old.formatOrCodecEffect {
+					checkFeatureOrder(group, "UTF-8 rune codec graph mixes calls with potentially trapping operands")
+				}
 			}
 		}
 		// Enabling a shared byte view also enables operations through
@@ -429,18 +441,12 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			}
 			e.checkSiblingTrapOrder(group, detail)
 		}
-		if len(group) > 1 && (old.paddedFormat || e.c.paddedDecimalOrder && old.paddedEffect) {
-			// walkMapOrderGroups already visits nested sibling groups.
-			// Memoize once per function and do not enter the old recursive
-			// helper for every ancestor of the same source expression.
-			if paddedOrder == nil {
-				paddedOrder = make(map[ast.Expr]operandOrder)
-			}
+		if len(group) > 1 && (old.paddedFormat || e.c.paddedDecimalOrder && old.formatOrCodecEffect) {
 			detail := "zero-padded decimal format graph mixes calls with potentially trapping operands"
 			if old.paddedFormat {
 				detail = paddedDecimalFormat.diagnostic()
 			}
-			e.checkImmediateSiblingTrapOrder(group, detail, paddedOrder)
+			checkFeatureOrder(group, detail)
 		}
 	}
 	// A fixed array field's address uses the owner expression. The

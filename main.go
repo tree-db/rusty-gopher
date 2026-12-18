@@ -180,6 +180,8 @@ type Compiler struct {
 	stringScans          stringScans
 	stringCursors        stringCursorKind
 	stringCursorOrder    bool
+	utf8RuneOps          utf8RuneOperation
+	utf8RuneCodecOrder   bool
 	paddedDecimalOrder   bool
 	usesPaddedDecimal    bool
 	usesMap              bool
@@ -1653,6 +1655,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return code
 		}
 		if code := e.stringCursorCall(n); code != "" {
+			return code
+		}
+		if code := e.utf8RuneCodecCall(n); code != "" {
 			return code
 		}
 		if code := e.scopedChecksumCall(n); code != "" {
@@ -3272,6 +3277,7 @@ func (c *Compiler) emit() {
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
+	c.collectUTF8RuneCodecOrder()
 	c.collectPaddedDecimalOrder()
 	c.collectRuneUnicodeOrder()
 	c.collectStaticDeferOrder()
@@ -3659,7 +3665,7 @@ func (c *Compiler) emit() {
 	c.emitChecksumIEEE()
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || len(c.localRuneSlices) != 0 {
+	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 {
 		c.useSharedStringStorage()
 	}
 	c.emitRuneText()
@@ -3670,6 +3676,7 @@ func (c *Compiler) emit() {
 	c.recordBitsRotate64()
 	c.emitExactSlices(&top)
 	c.emitStringCursors(&top)
+	c.emitUTF8RuneCodecs(&top)
 	c.emitRuneUnicode(&top)
 	if c.usesSharpUnicode {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], sharpUnicodeRuntime...)
@@ -3712,7 +3719,7 @@ func (c *Compiler) emit() {
 		if c.usesOrderedSort {
 			ts += orderedSliceSortRuntime
 		}
-		if c.usesByteBuffer || c.usesStringBuilder || c.usesStringReader || c.usesReadAll {
+		if c.usesByteBuffer || c.usesStringBuilder || c.usesStringReader || c.usesReadAll || c.utf8RuneOps&utf8EncodeRune != 0 {
 			ts += sliceByteWindowRuntime
 		}
 		if c.heapClasses != "" {
