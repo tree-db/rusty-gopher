@@ -56,6 +56,7 @@ for pair in test:./tests:unit-examples prod:.:omit; do
  for stage in rust twin; do translate "$w/source" "$pkg" "$mode" "$w/$key-$stage"; done
  diff -rq "$w/$key-rust" "$w/$key-twin"
 done
+diff -rq "$d/generated/smetrics-index-range" "$w/test-rust"
 translate "$w/source" ./tests include "$w/default-rust"
 diff -rq "$w/test-rust/src/ported" "$w/default-rust/src/ported"
 python3 -I - "$w" <<'PY'

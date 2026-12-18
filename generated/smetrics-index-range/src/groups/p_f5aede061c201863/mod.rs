@@ -1,0 +1,13 @@
+#[path="../../ported/doc.rs"] mod f_a20b1b3b4b2bca5b;
+#[path="../../ported/hamming.rs"] mod f_1add93c26207053a;
+pub use f_1add93c26207053a::{g_Hamming};
+#[path="../../ported/jaro-winkler.rs"] mod f_846fc1307c9188b0;
+pub use f_846fc1307c9188b0::{g_JaroWinkler};
+#[path="../../ported/jaro.rs"] mod f_05d3be1dc94a55f7;
+pub use f_05d3be1dc94a55f7::{g_Jaro};
+#[path="../../ported/soundex.rs"] mod f_3145b55b117c0535;
+pub use f_3145b55b117c0535::{g_Soundex};
+#[path="../../ported/ukkonen.rs"] mod f_7793c15b10a50060;
+pub use f_7793c15b10a50060::{g_Ukkonen};
+#[path="../../ported/wagner-fischer.rs"] mod f_91e33ed99f17904e;
+pub use f_91e33ed99f17904e::{g_WagnerFischer};

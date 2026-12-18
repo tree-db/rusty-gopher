@@ -224,6 +224,7 @@ type Compiler struct {
 	usesOwnedBuffers     bool
 	usesFixtureRead      bool
 	usesStringBuilder    bool
+	usesStringIndexRange bool
 	usesStringReader     bool
 	usesWriterIO         bool
 	mutableIOField       token.Pos
@@ -873,6 +874,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	stringRangeIndex *types.Var
 	shadowedWordGlobals  map[*types.Var]bool
 	externalFixtureIndex *types.Var
 	externalFixtureEmpty map[ast.Expr]bool
@@ -1501,7 +1503,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return e.mapGet(n, m)
 		}
 		if goStr(info.TypeOf(n.X)) {
-			return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
+			host := e.eval(n.X, nil)
+			if borrowed, ok := e.borrowStringAtRangeIndex(n, host); ok {
+				return borrowed + ".get(" + e.index(n.Index) + ")"
+			}
+			return "(" + host + ").get(" + e.index(n.Index) + ")"
 		}
 		if e.arrayType(info.TypeOf(n.X), n) != nil {
 			if v := e.globalVar(n.X); e.c.fixedRecordTables[v] {
@@ -2847,9 +2853,34 @@ func (e Emitter) parallel(n *ast.AssignStmt) string {
 	return b.String()
 }
 
+// A bare loop-local integer read cannot rebind the string while .get()
+// is borrowing it. Retain the value-copy lowering for computed indexes and
+// special storage (globals, pointer slots, captured cells, fixture adapters).
+func (e Emitter) borrowStringAtRangeIndex(n *ast.IndexExpr, emittedHost string) (string, bool) {
+	if e.stringRangeIndex == nil {
+		return "", false
+	}
+	index, iok := n.Index.(*ast.Ident)
+	host, hok := n.X.(*ast.Ident)
+	if !iok || !hok || e.p.Info.ObjectOf(index) != e.stringRangeIndex {
+		return "", false
+	}
+	v, ok := e.p.Info.ObjectOf(host).(*types.Var)
+	if !ok || v.Pkg() == nil || v.Parent() == v.Pkg().Scope() {
+		return "", false
+	}
+	place := e.object(v, host.Name)
+	// Match the actual selected storage, not merely the Go spelling.
+	if !strings.HasPrefix(place, "g_") || emittedHost != "("+place+").clone()" || e.eval(index, nil) != e.object(e.stringRangeIndex, index.Name) {
+		return "", false
+	}
+	return place, true
+}
+
 // Go ranges over a copy of a slice header, not a copy of its elements.
 func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Label) string {
 	var b strings.Builder
+	var indexOnly *types.Var
 	for _, x := range []ast.Expr{n.Key, n.Value} {
 		if x == nil {
 			continue
@@ -2959,7 +2990,16 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		}
 		switch {
 		case x.Info()&types.IsString != 0:
-			fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri, _grvalue) in _grange.char_indices() {\n", e.eval(n.X, nil), label)
+			// An index-only range needs the original string's UTF-8 boundaries,
+			// not the value of each rune. Keep the evaluated snapshot alive:
+			// the Go loop may reassign its input inside the body.
+			if n.Key != nil && n.Key.(*ast.Ident).Name != "_" && (n.Value == nil || n.Value.(*ast.Ident).Name == "_") {
+				indexOnly, _ = e.p.Info.ObjectOf(n.Key.(*ast.Ident)).(*types.Var)
+				e.c.usesStringIndexRange = true
+				fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in crate::go_string::rune_offsets(_grange.bytes()) {\n", e.eval(n.X, nil), label)
+			} else {
+				fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri, _grvalue) in _grange.char_indices() {\n", e.eval(n.X, nil), label)
+			}
 			bind(n.Key, types.Typ[types.Int], "_gri as i64")
 			bind(n.Value, types.Typ[types.Rune], "_grvalue as i32")
 		case x.Info()&types.IsInteger != 0:
@@ -2978,6 +3018,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		}
 	}
 	child := e.loopChild(binding, "break "+label, "continue "+label)
+	child.stringRangeIndex = indexOnly
 	if cb != nil {
 		child.testCallbacks = map[*types.Var]int{}
 		for v, m := range e.testCallbacks {
@@ -4213,6 +4254,9 @@ func (c *Compiler) emit() {
 	c.emitIOAndStringAdapters(&top)
 	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 {
 		c.useSharedStringStorage()
+	}
+	if c.usesStringIndexRange {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], runeOffsetRuntime...)
 	}
 	c.emitRuneText()
 	if len(c.localRuneSlices) != 0 {

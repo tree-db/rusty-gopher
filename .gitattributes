@@ -30,3 +30,5 @@ upstream/natural-v120/** -text
 
 # This fixture replays byte-for-byte against Linux compiler output.
 generated/jackc-pgx-pgio-all/** text eol=lf
+# Replay complete smetrics generated source with original test counterparts.
+generated/smetrics-index-range/** text eol=lf
