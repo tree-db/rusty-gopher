@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "fnv1a/hash.go",
+      "rust": "src/ported/fnv1a/hash.rs",
+      "package": "github.com/segmentio/fasthash/fnv1a",
+      "role": "production",
+      "sha256": "ba4268cf46859d5dba1b0b729288c8fc27b23efe4771abba9a4ec5488da14e15"
+    },
+    {
+      "go": "fnv1a/hash32.go",
+      "rust": "src/ported/fnv1a/hash32.rs",
+      "package": "github.com/segmentio/fasthash/fnv1a",
+      "role": "production",
+      "sha256": "03b57b82866afdbff8683497ef2f2029b3aafeb28d5217b44f165bd17f6d2d57"
+    }
+  ],
+  "not_selected": [
+    "fnv1a/hash32_test.go",
+    "fnv1a/hash_test.go"
+  ]
+}
