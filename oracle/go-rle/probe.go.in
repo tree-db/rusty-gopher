@@ -1,0 +1,11 @@
+package main
+import ("bufio";"encoding/hex";"fmt";"os";"strings";"github.com/kirkegaard/go-rle/pkg/rle")
+func main() {
+  r:=bufio.NewScanner(os.Stdin)
+  for r.Scan(){
+    f:=strings.Fields(r.Text());var b []byte;var e error
+    if f[1]!="-" {b,e=hex.DecodeString(f[1]);if e!=nil{panic(e)}}
+    if f[0]=="E" {fmt.Printf("%x\n",rle.Encode(string(b)))} else {fmt.Printf("%x\n",rle.Decode(string(b)))}
+  }
+  if r.Err()!=nil {panic(r.Err())}
+}
