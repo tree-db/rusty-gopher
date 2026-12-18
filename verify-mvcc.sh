@@ -30,7 +30,16 @@ for profile in debug release;do
  cargo run --manifest-path "$w/rust/Cargo.toml" --locked --offline "${flags[@]}" --bin oracle >"$w/rust.out"
  if ! cmp "$w/go.out" "$w/rust.out";then diff -u "$w/go.out" "$w/rust.out" | head -65;exit 1;fi
 done
-sed -i 's/put_be64, u64, 8, from_be_bytes, to_be_bytes/put_be64, u64, 8, from_be_bytes, to_le_bytes/' "$w/rust/src/go_std.rs"
+# Mutate the active timestamp encoding site. Altering put_be64 in the
+# standard helper no longer touches this stack-local word.
+python3 -IB - "$w/rust/src/ported/internal/mvcckey/codec.rs" <<'MUTATE'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]);s=p.read_text()
+old='g_suffix.set((!g_timestamp).to_be_bytes())'
+if s.count(old)!=1: raise SystemExit("expected one active timestamp store")
+p.write_text(s.replace(old,old.replace("to_be_bytes","to_le_bytes")))
+MUTATE
 cargo run --manifest-path "$w/rust/Cargo.toml" --locked --offline --bin oracle >"$w/mutant"
 if cmp -s "$w/go.out" "$w/mutant";then echo "wrong-endian mutant survived";exit 1;fi
 echo "PASS: unchanged production files; $(wc -l < "$w/go.out") equal records in debug/release; wrong timestamp byte order detected. Upstream Go tests ran only in Go."

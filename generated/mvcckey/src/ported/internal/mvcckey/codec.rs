@@ -91,25 +91,9 @@ pub fn g_Append(
     );
     g_dst = crate::p_885e3c9059401e31::g_appendEscaped((g_dst).clone(), (g_logical).clone());
     g_dst = ((g_dst).clone()).append_borrowed_values(&[(0u8), (0u8)], 1, false);
-    let g_suffix = {
-        let _g_array_owned: [u8; 8] = std::array::from_fn(|_| Default::default());
-        crate::go_slice::Slice::<u8>::literal(_g_array_owned.to_vec())
-    };
-    crate::go_std::put_be64(
-        {
-            let _g_view_host = &(g_suffix);
-            _g_view_host.view(None, None, None)
-        },
-        (!g_timestamp),
-    );
-    g_dst = ((g_dst).clone()).append_slice(
-        {
-            let _g_view_host = &(g_suffix);
-            _g_view_host.view(None, None, None)
-        },
-        1,
-        false,
-    );
+    let g_suffix = std::cell::Cell::new(std::array::from_fn(|_| Default::default()));
+    g_suffix.set((!g_timestamp).to_be_bytes());
+    g_dst = ((g_dst).clone()).append_borrowed_values(&g_suffix.get(), 1, false);
     {
         if ((((g_dst).clone()).len()).wrapping_sub(g_start) != g_encodedLen) {
             panic!(

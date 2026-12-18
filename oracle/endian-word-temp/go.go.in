@@ -1,0 +1,7 @@
+package main
+import("fmt";w "example.invalid/temp/words")
+func run(op int,b []byte,u uint64)(res []byte,bad bool){defer func(){if recover()!=nil{bad=true}}();switch op {case 0:return w.Big16(b,u),false;case 1:return w.Big32(b,u),false;case 2:return w.Big64(b,u),false;case 3:return w.Little16(b,u),false;case 4:return w.Little32(b,u),false;case 5:return w.Little64(b,u),false;case 6:return w.ReadAfter(b,u),false;case 7:return w.Alias(b,u),false;case 8:return w.Truncated(b,u),false; };panic("unknown")}
+func main(){for op:=0;op<9;op++{for off:=0;off<3;off++{for l:=0;l<5;l++{for extra:=0;extra<10;extra++{for j:=0;j<3;j++{
+u:=uint64(0);if j==1{u=0x809183ff77a9dfb1}else if j==2{u=^uint64(0)};a:=make([]byte,off+l+extra+2);for i:=range a{a[i]=byte(21*i+5)};b:=a[off:off+l:off+l+extra];if off+l+extra==0{b=nil}
+v,bad:=run(op,b,u);fmt.Printf("%d %d %d %d %d %t %t %d %d %x %x\n",op,off,l,extra,j,bad,v==nil,len(v),cap(v),v,a)
+}}}}}}

@@ -46,3 +46,5 @@ crate was separately compared byte for byte with the final compiler's.
 CPU/compiler digests. `verification-plan.json` is independent of those
 outputs. Reproduce the compiler's narrower semantic controls with
 `./verify-static-byte-append.sh /path/to/compiler`.
+
+[Follow-up: eliminating the timestamp scratch allocation, including a directly timed combined comparison.](WORD-SCRATCH.md)
