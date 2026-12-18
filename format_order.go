@@ -174,6 +174,9 @@ func (k formatOrder) diagnostic() string {
 // for the new behavior. Legacy directives retain their existing order policy.
 func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bool) (formatOrder, *types.Func) {
 	if d.sharp && diagnostics {
+		if d.verb == 'q' && testStringSlice(t) {
+			return sharpDiagnosticFormat, nil
+		}
 		t, basic := types.Unalias(t).(*types.Basic)
 		if d.verb == 'v' || d.verb == 'q' && basic && t.Info()&types.IsString != 0 ||
 			d.verb == 'x' && basic && t.Info()&types.IsUnsigned != 0 && t.Kind() != types.Uintptr {

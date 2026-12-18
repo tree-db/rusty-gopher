@@ -8,6 +8,10 @@ import (
 	"strings"
 )
 
+// Use the same Go strconv.CanBackquote rule for a scalar and for every
+// exact string element of a checked slice. The fallback handles raw bytes.
+const sharpQuoteOperand = "{ let raw = (%[1]s).bytes(); if std::str::from_utf8(raw).is_ok_and(|v| !v.contains(char::from_u32(0xfeff).unwrap())) && raw.iter().all(|&b| (b >= 32 || b == 9) && b != 0x60 && b != 0x7f) { _g_error_line.push(0x60); _g_error_line.extend_from_slice(raw); _g_error_line.push(0x60); } else { _g_error_line.extend(crate::go_string::go_quote(&(%[1]s))); } } "
+
 func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	return e.formatOutput(n, diagnostics, false)
 }
@@ -112,13 +116,25 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				e.c.usesByteStringDiagnostics = true
 				fmt.Fprintf(&b, "{ use std::io::Write as _; if %[1]s.is_nil() { _g_error_line.extend_from_slice(b\"[]byte(nil)\"); } else { _g_error_line.extend_from_slice(b\"[]byte{\"); %[1]s.with_values(|data| { for (i, &v) in data.iter().enumerate() { if i != 0 { _g_error_line.extend_from_slice(b\", \"); } write!(&mut _g_error_line, \"{:#x}\", v).unwrap(); } }); _g_error_line.push(b'}'); } } ", y)
 			case d.verb == 'q':
+				if testStringSlice(typ) {
+					if !e.c.sharpStringSliceOrder || !directSharpStringSliceDiagnostic(e.p, n) {
+						e.reject(x, "test %#q string slices require a direct typed testing.T diagnostic")
+					}
+					// All arguments have already run. Inspect this copied
+					// header's live backing, without cloning the elements.
+					sliceDisplay = true
+					fmt.Fprintf(&b, "_g_error_line.push(91); %s.with_values(|data| { for (i,item) in data.iter().enumerate() { if i != 0 { _g_error_line.push(32); } ", y)
+					fmt.Fprintf(&b, sharpQuoteOperand, "item")
+					b.WriteString("} }); _g_error_line.push(93); ")
+					continue
+				}
 				if kind != sharpDiagnosticFormat {
-					e.reject(x, "test %#q requires an exact builtin string")
+					e.reject(x, "test %#q requires an exact builtin string or ordinary string slice")
 				}
 				// Go strconv.CanBackquote accepts valid UTF-8 other than
 				// BOM and ASCII controls except tab, plus neither DEL nor
 				// a backquote. Otherwise the ordinary Go quote is required.
-				fmt.Fprintf(&b, "{ let raw = (%[1]s).bytes(); if std::str::from_utf8(raw).is_ok_and(|v| !v.contains(char::from_u32(0xfeff).unwrap())) && raw.iter().all(|&b| (b >= 32 || b == 9) && b != 0x60 && b != 0x7f) { _g_error_line.push(0x60); _g_error_line.extend_from_slice(raw); _g_error_line.push(0x60); } else { _g_error_line.extend(crate::go_string::go_quote(&(%[1]s))); } } ", y)
+				fmt.Fprintf(&b, sharpQuoteOperand, y)
 			case d.verb == 'x':
 				t, ok := types.Unalias(typ).(*types.Basic)
 				if !ok || t.Kind() == types.Uintptr || t.Info()&types.IsUnsigned == 0 {

@@ -186,7 +186,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "seeded local math/rand"
 	case c.usedPCG:
 		feature = "native math/rand/v2 PCG"
-	case c.sharpDiagnosticOrder:
+	case c.sharpDiagnosticOrder || c.sharpStringSliceOrder:
 		feature = "sharp test diagnostics"
 	case c.wrappedErrorOrder:
 		feature = "scoped wrapped errors"

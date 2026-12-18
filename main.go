@@ -126,6 +126,7 @@ type Compiler struct {
 	byteCompareOrder         bool
 	benchmarkFixtureSelection      bool
 	typedNilByteAppendOrder          bool
+	sharpStringSliceOrder           bool
 	bytesLexCompareOrder     bool
 	plainAliasOrder          bool
 	countedIntSliceReads     map[*ast.IndexExpr]bool
@@ -2805,6 +2806,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "slice-valued maps"
 		case e.c.namedMapOrder:
 			guardedBuiltinGraph = "plain named maps"
+		case e.c.sharpStringSliceOrder:
+			guardedBuiltinGraph = "sharp string-slice diagnostics"
 		case e.c.typedNilByteAppendOrder:
 			guardedBuiltinGraph = "typed nil byte append"
 		case e.c.benchmarkFixtureSelection:
@@ -3989,6 +3992,7 @@ func (c *Compiler) emit() {
 	c.collectUTF8RuneCodecOrder()
 	c.collectPaddedDecimalOrder()
 	c.collectSharpDiagnosticOrder()
+	c.collectSharpStringSliceOrder()
 	c.collectFNV64Order()
 	c.collectSortedMapOrder()
 	c.collectRuneUnicodeOrder()
