@@ -1,0 +1,8 @@
+package main
+
+import "fmt"
+
+func mark() int {
+	fmt.Println("marked")
+	return 7
+}

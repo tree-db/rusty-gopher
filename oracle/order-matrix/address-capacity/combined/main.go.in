@@ -1,0 +1,13 @@
+package main
+
+import "fmt"
+
+func hasSpace(s string) bool {
+	b := []byte(s)
+	return cap(b) >= len(b)
+}
+func main() {
+	n := *cell()
+	space := hasSpace("x")
+	fmt.Println(n, space)
+}
