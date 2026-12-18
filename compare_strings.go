@@ -104,6 +104,9 @@ func (e Emitter) compareExactOrdered(call *ast.CallExpr, id *ast.Ident) string {
 	default:
 		e.reject(call, "cmp.Compare requires two direct builtin string, int, or byte arguments")
 	}
-	a, b := e.eval(call.Args[0], t), e.eval(call.Args[1], t)
+	return orderedComparisonRust(annotation, compare, e.eval(call.Args[0], t), e.eval(call.Args[1], t))
+}
+
+func orderedComparisonRust(annotation, compare, a, b string) string {
 	return "{ let _g_cmp_a" + annotation + " = " + a + "; let _g_cmp_b" + annotation + " = " + b + "; match " + compare + " { std::cmp::Ordering::Less => -1i64, std::cmp::Ordering::Equal => 0i64, std::cmp::Ordering::Greater => 1i64 } }"
 }

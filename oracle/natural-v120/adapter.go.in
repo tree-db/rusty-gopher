@@ -1,0 +1,11 @@
+package adapter
+
+import (
+	f "strings"
+
+	n "github.com/maruel/natural"
+)
+
+func Compare(a, b string) int { return n.Compare(a, b) }
+func Less(a, b string) bool   { return n.Less(a, b) }
+func Raw(a, b string) int     { return (f.Compare)(a, b) }

@@ -210,6 +210,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "decimal ParseUint"
 	case c.constStringArrayRowsOrder:
 		feature = "constant string array test rows"
+	case c.stringsCompareOrder:
+		feature = "strings.Compare"
+	case c.usesNamedSortFunc:
+		feature = "named slices.SortFunc callbacks"
 	default:
 		c.checkExplicitByteCapacity()
 		return

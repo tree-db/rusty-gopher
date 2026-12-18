@@ -80,7 +80,12 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	}
 	literal, ok := ast.Unparen(n.Args[1]).(*ast.FuncLit)
 	if !ok {
-		e.reject(n.Args[1], "slices.SortFunc requires an inline comparator")
+		if f := e.exactNamedSortComparator(n); f != nil {
+			e.c.usesSlicesSort, e.c.usesNamedSortFunc = true, true
+			return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) + "; crate::go_slices::sort_func(_g_sort_slice, " +
+				e.object(f, f.Name()) + "); }", true
+		}
+		e.reject(n.Args[1], "slices.SortFunc requires an inline comparator or a direct compiled package function")
 	}
 	s, ok := e.p.Info.TypeOf(literal).(*types.Signature)
 	if !ok || s.Variadic() || s.Params().Len() != 2 || s.Results().Len() != 1 ||
@@ -163,6 +168,9 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 		c.slicesSortProfile()
 		rt += slicesSortRuntime
 		stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, inline string/int comparator)")
+		if c.usesNamedSortFunc {
+			stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, named compiled string/int comparator)")
+		}
 	}
 	if c.usesOrderedSort {
 		stamp.Provided = append(stamp.Provided, "slices.Sort (in-place builtin integer and raw byte-string order)")

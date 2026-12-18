@@ -1,0 +1,25 @@
+use go2rust_output::{__PACKAGE__ as a, go_string::Str};
+use std::io::{self, BufRead, BufWriter, Write};
+
+fn input(s: &str) -> Str {
+    let mut bytes = Vec::new();
+    if s != "_" {
+        assert!(s.len() % 2 == 0);
+        for i in (0..s.len()).step_by(2) {
+            bytes.push(u8::from_str_radix(&s[i..i+2], 16).unwrap());
+        }
+    }
+    Str::new(&bytes)
+}
+fn main() {
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut f = line.split_whitespace();
+        let (x,y) = (input(f.next().unwrap()), input(f.next().unwrap()));
+        assert!(f.next().is_none());
+        writeln!(out, "{} {} {} {}",a::g_Compare(x.clone(),y.clone()), a::g_Compare(y.clone(),x.clone()),
+            a::g_Less(x.clone(),y.clone()), a::g_Raw(x,y)).unwrap();
+    }
+    out.flush().unwrap();
+}
