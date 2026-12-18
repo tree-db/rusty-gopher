@@ -344,6 +344,19 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 			continue
 		}
 		i++
+		if i < len(f) && arg < len(n.Args) {
+			t := e.p.Info.TypeOf(n.Args[arg])
+			if f[i] == 'v' && e.staticFixedFloatStringer(t) != nil {
+				arg++
+				continue
+			}
+			if f[i] == 'f' {
+				if k, _ := e.formatExtension(formatDirective{verb: 'f', precision: 6}, t, true); k == fixedBinary64Format {
+					arg++
+					continue
+				}
+			}
+		}
 		if i == len(f) || !strings.ContainsRune("%dxsq", rune(f[i])) {
 			e.reject(n, "Example fmt.Printf supports unadorned %d, %x, %s, %q and %%")
 		}

@@ -1,0 +1,5 @@
+package main
+import("bufio";"fmt";"os";"strconv";"strings";"math")
+func read(s string)float64{v,e:=strconv.ParseUint(s,16,64);if e!=nil{panic(e)};return math.Float64frombits(v)}
+func show(x float64) string{if math.IsNaN(x){return "nan"};return fmt.Sprintf("%016x",math.Float64bits(x))}
+func main(){s:=bufio.NewScanner(os.Stdin);for s.Scan(){v:=strings.Fields(s.Text());x,y:=read(v[0]),read(v[1]);fmt.Println(show(math.Remainder(x,y)),show(math.Nextafter(x,y)))};if e:=s.Err();e!=nil{panic(e)}}

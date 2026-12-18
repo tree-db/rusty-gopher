@@ -74,9 +74,16 @@ func (c *Compiler) recordFloatProfile() {
 	if c.usesFloor {
 		adapters = append(adapters, "math.Floor")
 	}
-	for _, name := range []string{"Abs", "Hypot", "Inf", "IsInf", "IsNaN", "Max", "Min", "Sqrt"} {
+	for _, name := range []string{"Abs", "Hypot", "Inf", "IsInf", "IsNaN", "Max", "Min", "Nextafter", "Remainder", "Sqrt"} {
 		if c.exactFloatMath[name] {
 			adapters = append(adapters, "math."+name)
+		}
+	}
+
+	var hostTrig []string
+	for _, name := range []string{"Asin", "Atan", "Cos", "Sin", "Tan"} {
+		if c.exactFloatMath[name] {
+			hostTrig = append(hostTrig, "math."+name)
 		}
 	}
 
@@ -95,6 +102,15 @@ func (c *Compiler) recordFloatProfile() {
 		adapters = append(adapters, "fmt fixed %f (literal precision 0..32)")
 		excludes = "NaN payloads, " + castExclusion + ", float formats other than fixed %f with literal precision 0..32"
 	}
+	if c.usesFixedFloatString {
+		if !c.floatFixedFormat {
+			excludes = "NaN payloads, " + castExclusion + ", float formats other than strconv fixed binary64 with constant precision 0..32"
+		}
+		adapters = append(adapters, "strconv.FormatFloat fixed binary64 (constant precision 0..32)")
+	}
+	if c.usesShortFloatDiag {
+		adapters = append(adapters, "shortest binary64 diagnostics for selected tests")
+	}
 	if c.usesFloat32 {
 		adapters = append(adapters, "binary32 storage, comparison and explicit binary32/binary64 conversion")
 		excludes += "; binary32 arithmetic, formatting and dynamic integer conversion"
@@ -106,7 +122,8 @@ func (c *Compiler) recordFloatProfile() {
 		Adapters   []string `json:"adapters"`
 		TestOnly   bool     `json:"test_only,omitempty"`
 		Casts      []string `json:"numeric_casts,omitempty"`
-	}{"go1.26.3-linux-amd64-v1", "x86_64 Linux", excludes, adapters, !c.floatProduction, casts}, "", "  ")
+		HostTrig   []string `json:"host_trig_not_go_bit_identical,omitempty"`
+	}{"go1.26.3-linux-amd64-v1", "x86_64 Linux", excludes, adapters, !c.floatProduction, casts, hostTrig}, "", "  ")
 	if err != nil {
 		fail("float-profile", err.Error())
 	}

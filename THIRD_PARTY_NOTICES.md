@@ -87,3 +87,7 @@ and are distributed under its included [MIT license](upstream/tidwall-match-v111
 The original sources and tests in `upstream/treedb-jsonsimd/` are from
 [TreeDB at 22da88099fea4148bbf2580222b52508132bce8b](https://github.com/tree-db/treedb/tree/22da88099fea4148bbf2580222b52508132bce8b/internal/jsonsimd)
 and retain its [MIT license](upstream/treedb-jsonsimd/LICENSE).
+
+The files under `upstream/geo-s1/` retain the original `s1` package and
+tests from [golang/geo b8a198b](https://github.com/golang/geo/tree/b8a198b3c3177c46fe561c0de25393107c3e0124/s1)
+and its included Apache-2.0 license.

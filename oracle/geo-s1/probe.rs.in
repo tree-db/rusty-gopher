@@ -1,0 +1,25 @@
+use go2rust_output::PKG::*;
+use std::io::{self, BufRead};
+fn read(v: &str)->f64 { f64::from_bits(u64::from_str_radix(v,16).unwrap()) }
+fn show(v:f64)->String { if v.is_nan() { return "nan".into(); } format!("{:016x}", v.to_bits()) }
+fn main(){
+    for row in io::stdin().lock().lines(){
+        let row = row.unwrap();
+        let f: Vec<_> = row.split_ascii_whitespace().collect();
+        assert_eq!(f.len(),4);
+        let (a,b,c,d)=(read(f[0]),read(f[1]),read(f[2]),read(f[3]));
+        let i=g_IntervalFromEndpoints(b,c);
+        let j=g_IntervalFromPointPair(c,d);
+        let ch=g_ChordAngleFromSquaredLength(b.abs());
+        let tr=g_ChordAngleFromAngle(c.abs());
+        let atext=_g_scalar_416e676c65_537472696e67(a);
+        println!("{} {} {} {} {} {} {} {} {} {} {} {} {} | {} {}",
+            show(_g_scalar_416e676c65_4e6f726d616c697a6564(a)),show(_g_scalar_416e676c65_44656772656573(a)),
+            _g_scalar_416e676c65_4537(a),std::str::from_utf8(atext.bytes()).unwrap(),
+            show(i.g_Lo),show(i.g_Hi),g_Interval::g_Contains(i.clone(),d),show(g_Interval::g_Project(i.clone(),d)),
+            show(g_Interval::g_DirectedHausdorffDistance(i.clone(),j.clone())),
+            show(_g_scalar_43686f7264416e676c65_537563636573736f72(ch)),show(_g_scalar_43686f7264416e676c65_5072656465636573736f72(ch)),
+            show(g_Interval::g_Union(i.clone(),j.clone()).g_Lo),show(g_Interval::g_Intersection(i,j).g_Hi),
+            show(tr),show(_g_scalar_43686f7264416e676c65_416e676c65(ch)));
+    }
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"strings"
 )
 
 // Match the compiler's admitted stdlib operations by typed package identity,
@@ -32,7 +33,7 @@ func (e Emitter) exactMathOrderCall(call *ast.CallExpr) bool {
 		return false
 	}
 	switch fn.Name() {
-	case "Abs", "Floor", "Inf", "Min", "Max", "Hypot", "Sqrt":
+	case "Abs", "Floor", "Inf", "Min", "Max", "Hypot", "Sqrt", "Nextafter", "Remainder", "Sin", "Cos", "Tan", "Asin", "Atan":
 		return true
 	}
 	return false
@@ -65,6 +66,21 @@ func (e Emitter) exactFloatMath(call *ast.CallExpr, fn *types.Func) string {
 		// max*sqrt(1+(min/max)^2) avoids intermediate over/underflow.
 		b := e.eval(call.Args[1], sig.Params().At(1).Type())
 		return fmt.Sprintf("{ let _g_hp = (%s).abs(); let _g_hq = (%s).abs(); if _g_hp.is_infinite() || _g_hq.is_infinite() { f64::INFINITY } else if _g_hp.is_nan() || _g_hq.is_nan() { f64::NAN } else { let (_g_hi, _g_lo) = if _g_hp < _g_hq { (_g_hq, _g_hp) } else { (_g_hp, _g_hq) }; if _g_hi == 0.0 { 0.0f64 } else { let _g_ratio = _g_lo / _g_hi; _g_hi * (1.0f64 + _g_ratio * _g_ratio).sqrt() } } }", a, b)
+	case "Sin", "Cos", "Tan", "Asin", "Atan":
+		if !e.c.allowHostTrig {
+			e.reject(call, "host math."+fn.Name()+" requires --allow-host-trig; it is not bit-identical to Go")
+		}
+		return "(" + a + ")." + strings.ToLower(fn.Name()) + "()"
+	case "Nextafter":
+		b := e.eval(call.Args[1], sig.Params().At(1).Type())
+		return fmt.Sprintf("{let x:f64=%s; let y:f64=%s; if x.is_nan() || y.is_nan() { f64::NAN } else if x == y { x } else if x < y { x.next_up() } else { x.next_down() }}", a, b)
+	case "Remainder":
+		// Reduce with Rust's truncated remainder before choosing the
+		// nearest-even multiple. Scale the comparator, not a tiny divisor,
+		// so subnormal half-ties don't disappear. For huge divisors |x|
+		// is already below 2*|y|.
+		b := e.eval(call.Args[1], sig.Params().At(1).Type())
+		return fmt.Sprintf("{let x:f64=%s; let y:f64=(%s).abs(); if !x.is_finite() || y.is_nan() || y == 0.0 {f64::NAN} else if y.is_infinite() {x} else { let mut r=x.abs(); if y<=f64::MAX/2.0 {r=r%%(y+y);} if y<2.0*f64::MIN_POSITIVE {if r+r>y {r-=y; if r+r>=y {r-=y;}}} else {let h=0.5*y; if r>h {r-=y; if r>=h {r-=y;}}} if x.is_sign_negative() {-r} else {r} }}", a, b)
 	case "Inf":
 		return "{ let _g_inf_sign = " + a + "; if _g_inf_sign < 0 { f64::NEG_INFINITY } else { f64::INFINITY } }"
 	case "Min", "Max":

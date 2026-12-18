@@ -165,7 +165,7 @@ func testPlainScalarSlice(t types.Type) *types.Slice {
 		return nil
 	}
 	b, ok := types.Unalias(s.Elem()).(*types.Basic)
-	if !ok || b.Kind() == types.Uintptr || b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
+	if !ok || b.Kind() == types.Uintptr || b.Kind() != types.Float64 && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
 		return nil
 	}
 	return types.NewSlice(types.Typ[b.Kind()])
