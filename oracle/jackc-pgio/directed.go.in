@@ -1,0 +1,7 @@
+package proof
+func mutate(backing []byte, result []byte) []byte {
+    backing[0]=17
+    backing[1]=17
+    backing[2]=17
+    return result
+}

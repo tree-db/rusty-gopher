@@ -54,8 +54,9 @@ type Compiler struct {
 	emptyMapValueOrder      bool
 	omittedBenchmarkImports map[*ast.ImportSpec]bool
 
-	testFlatRecordSliceOrder     bool
+	testAggregateSliceOrder      bool
 	usesFlatRecordSliceDeepEqual bool
+	usesByteSliceDeepEqual       bool
 
 	byteIndexedGenericOrder  bool
 	numericUintptrOrder      bool
@@ -3604,7 +3605,7 @@ func (c *Compiler) emit() {
 	c.collectLiteralTestBytes()
 	c.collectGenericCalls()
 	c.collectRecords()
-	c.collectFlatRecordSliceTestOrder()
+	c.collectTestAggregateSliceOrder()
 	c.collectPlainAliasOrder()
 	c.collectSortInterfaceOrder()
 	c.collectFixedRecordTables()

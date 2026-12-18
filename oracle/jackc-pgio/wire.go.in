@@ -1,0 +1,34 @@
+package main
+import ("bufio"; "encoding/hex"; "fmt"; "os"; "strconv"; "strings"; "github.com/jackc/pgio")
+func main(){
+   r:=bufio.NewScanner(os.Stdin)
+   for r.Scan(){
+       fields:=strings.Fields(r.Text())
+       read:=func(i int) int {v,e:=strconv.Atoi(fields[i]);if e!=nil{panic(e)};return v}
+       op,mode,off,n,c:=read(0),read(1),read(2),read(3),read(4)
+       raw:=fields[6]
+       word,e:=strconv.ParseUint(fields[5],10,64); if e!=nil{panic(e)}
+       var full []byte
+       if raw!="-" {full,e=hex.DecodeString(raw);if e!=nil{panic(e)}} else if mode==2 {full=[]byte{}}
+       var b []byte
+       if mode==1 {b=[]byte{}}
+       if mode==2 {b=full[off:off+n:off+c]}
+       result:=b
+       trapped:=false
+       func(){
+           defer func(){if recover()!=nil {trapped=true}}()
+           switch op{
+           case 0: result=pgio.AppendUint16(b,uint16(word))
+           case 1: result=pgio.AppendUint32(b,uint32(word))
+           case 2: result=pgio.AppendUint64(b,word)
+           case 3: result=pgio.AppendInt16(b,int16(word))
+           case 4: result=pgio.AppendInt32(b,int32(word))
+           case 5: result=pgio.AppendInt64(b,int64(word))
+           case 6: pgio.SetInt32(b,int32(word))
+           default: panic("bad oracle operation")
+           }
+       }()
+       fmt.Printf("%t|%t|%d|%d|%x|%x\n",trapped,result==nil,len(result),cap(result),result,full)
+   }
+   if r.Err()!=nil {panic(r.Err())}
+}

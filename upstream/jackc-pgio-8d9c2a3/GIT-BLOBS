@@ -1,0 +1,7 @@
+e176228e8e3df97fa9a5c5b0f87fcdc849ec8d4b  .travis.yml
+c1c4f50fc665520d4e4069dbfb4b180a92f40d12  LICENSE
+1952ed86213ed95bb5086319cb9e82767164038a  README.md
+ef2dcc7f72bea955db7fa779dac17e9529111d96  doc.go
+c1efdddb6e2dd9034ab0e2756b8fa09c591b294c  go.mod
+96aedf9dd14e334aa922f0b2be5082449fc8c535  write.go
+bd50e71cfd1f32748ce66119ca8f092dc13c61d0  write_test.go

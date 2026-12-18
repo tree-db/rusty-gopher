@@ -944,6 +944,10 @@ a length-only control. Same-package benchmark replay is unchanged.
   6,176 records in Go-free Rust debug and release.
 
 
+- **PostgreSQL wire integer writer (`jackc/pgio`, pinned 8d9c2a3):**
+  full unchanged production and all nine original native Rust unit tests.
+  The test-only `reflect.DeepEqual([]byte, []byte)` compares staged live
+  windows with exact nil/empty semantics. [Wire replay](JACKC-PGIO-REPLAY.md).
 - **Run-length codec (`kirkegaard/go-rle/pkg/rle`, pinned a429ae7b):**
   unchanged codec and both original tests passed in native Rust debug/release
   with 3,072 exact Go/Rust records per profile. Verification only; no compiler

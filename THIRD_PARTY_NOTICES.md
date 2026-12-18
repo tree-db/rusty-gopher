@@ -113,5 +113,7 @@ and their generated Rust counterparts are based on
 and retain its [MIT license](upstream/go-spooky-ed3d087/LICENSE).
 
 
+- [Original jackc/pgio source and tests](upstream/jackc-pgio-8d9c2a3/SOURCE.md)
+  retain their [MIT license](upstream/jackc-pgio-8d9c2a3/LICENSE).
 - [Original kirkegaard/go-rle package source](upstream/go-rle-a429ae7/SOURCE.md)
   retains its [MIT license](upstream/go-rle-a429ae7/LICENSE).
