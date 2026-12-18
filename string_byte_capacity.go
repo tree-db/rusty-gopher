@@ -19,6 +19,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "bytes.Buffer.Bytes"
 	case c.usesSlicesGrow:
 		feature = "slices.Grow"
+	case c.firstOrderFunctionValues:
+		feature = "first-order function values"
+	case c.usesOrderedSliceFieldStore:
+		feature = "ordered slice field store"
 	case c.usesFixedByteArrayStore:
 		feature = "staged fixed byte-array stores"
 	case c.usesFloatScalarStep || len(c.projectedPointerTables) != 0:

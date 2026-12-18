@@ -1,0 +1,25 @@
+use go2rust_output::{__PACKAGE__ as rdv,go_string::Str,go_slice::Slice};
+fn hex(s:&[u8])->String{s.iter().map(|v|format!("{v:02x}")).collect()}
+fn hash(s:Str)->u64{s.bytes().iter().fold(14695981039346656037,|h,b|(h^(*b as u64)).wrapping_mul(1099511628211))}
+fn hash2(s:Str)->u64{hash(s)^0x8877665544332211}
+fn main(){
+    std::panic::set_hook(Box::new(|_|{}));
+    let mut x=43u32;
+    for n in 0..32 {
+        let nodes=(0..n%8).map(|j|Str::new(format!("n{n}/{j}").as_bytes())).collect();
+        let f=if n%2==0{hash}else{hash2};
+        let r=rdv::g_New(Slice::literal(nodes),Some(f));
+        println!("start:{n}:{}",hex(rdv::g_Rendezvous::g_Lookup(r.clone(),Str::new(b"")).bytes()));
+        for k in 0..128{
+            if k%19==0{rdv::g_Rendezvous::g_Add(r.clone(),Str::new(format!("extra{n}/{k}").as_bytes()));}
+            if k%57==0{rdv::g_Rendezvous::g_Add(r.clone(),Str::new(b"\xff\0"));}
+            let mut key=[0u8;8];
+            for b in &mut key {x=x.wrapping_mul(1664525).wrapping_add(1013904223);*b=(x>>24) as u8;}
+            println!("{n}/{k}:{}",hex(rdv::g_Rendezvous::g_Lookup(r.clone(),Str::new(&key)).bytes()));
+        }
+        if n%4==0{
+            let failed=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||rdv::g_Rendezvous::g_Remove(r.clone(),Str::new(b"\xff\0")))).is_err();
+            println!("remove:{n}:{failed}:{}",hex(rdv::g_Rendezvous::g_Lookup(r,Str::new(b"next")).bytes()));
+        }
+    }
+}

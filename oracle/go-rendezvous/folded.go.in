@@ -1,0 +1,9 @@
+package folded
+
+type Row struct{ Values []int }
+
+const A = len([1]func(){func(){var r *Row; r.Values[0]=Mark(nil)}})
+
+func Mark(v []int) int { return len(v) }
+func Len(v []int) int { return len(v) }
+func Observe(v []int,k int) int { return 1/k + Len(v) }

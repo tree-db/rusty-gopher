@@ -1,0 +1,31 @@
+package main
+
+import (
+	"fmt"
+	"github.com/dgryski/go-rendezvous"
+)
+func hash(s string)uint64{
+	h:=uint64(14695981039346656037)
+	for i:=0;i<len(s);i++ {h=(h^uint64(s[i]))*1099511628211}
+	return h
+}
+func hash2(s string)uint64{return hash(s)^0x8877665544332211}
+func remove(r *rendezvous.Rendezvous,k string)(caught bool){defer func(){caught=recover()!=nil}();r.Remove(k);return false}
+func main(){
+	x:=uint32(43)
+	for n:=0;n<32;n++{
+		nodes:=[]string{}
+		for j:=0;j<n%8;j++{nodes=append(nodes,fmt.Sprintf("n%d/%d",n,j))}
+		f:=hash;if n%2==1{f=hash2}
+		r:=rendezvous.New(nodes,f)
+		fmt.Printf("start:%d:%x\n",n,r.Lookup(""))
+		for k:=0;k<128;k++{
+			if k%19==0{r.Add(fmt.Sprintf("extra%d/%d",n,k))}
+			if k%57==0{r.Add("\xff\x00")}
+			var key [8]byte
+			for i:=range key{x=x*1664525+1013904223;key[i]=byte(x>>24)}
+			fmt.Printf("%d/%d:%x\n",n,k,r.Lookup(string(key[:])))
+		}
+		if n%4==0{fmt.Printf("remove:%d:%t:%x\n",n,remove(r,"\xff\x00"),r.Lookup("next"))}
+	}
+}

@@ -967,3 +967,5 @@ a length-only control. Same-package benchmark replay is unchanged.
 
 - [Integer-slice header pointers and original min/max heaps](GO-INT-HEAPS-REPLAY.md): two unchanged packages and original unit suites run native, with 32,768 exact operations per Rust profile and live alias/capacity checks.
 - [Stock GODEBUG live table rows](STOCK-GODEBUGS-REPLAY.md): scoped typed addressing preserves actual record aliases; one unchanged stock production file, 2,384 independent checks/profile and a killed row-copy mutant. Original native tests remain unported.
+
+- [Rendezvous callbacks and field stores](GO-RENDEZVOUS-REPLAY.md): scoped named unary function handles plus late slice-field stores and same-field bound appends; exact original unit and independent active routing/alias proof.
