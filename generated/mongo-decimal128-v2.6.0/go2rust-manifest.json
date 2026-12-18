@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/decimal128/decimal128.go",
+      "rust": "src/ported/internal/decimal128/decimal128.rs",
+      "package": "go.mongodb.org/mongo-driver/v2/internal/decimal128",
+      "role": "production",
+      "sha256": "fa1fa87c80fcb9c892fe6e8ad4e0490016b8f8d371b55e1a43b701d20f7ddcc8"
+    }
+  ],
+  "not_selected": null
+}

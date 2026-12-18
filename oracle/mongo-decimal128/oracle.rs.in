@@ -1,0 +1,17 @@
+use go2rust_output::__MODULE__::{g_MaxDecimal128Exp, g_MinDecimal128Exp, g_String};
+use std::io::{self, BufRead, Write};
+fn main() {
+    assert_eq!((g_MinDecimal128Exp, g_MaxDecimal128Exp), (-6176, 6111));
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_whitespace();
+        let h = u64::from_str_radix(fields.next().unwrap(), 16).unwrap();
+        let l = u64::from_str_radix(fields.next().unwrap(), 16).unwrap();
+        assert!(fields.next().is_none());
+        let result = g_String(h, l);
+        write!(out, "{h:016x} {l:016x} ").unwrap();
+        out.write_all(result.bytes()).unwrap();
+        out.write_all(b"\n").unwrap();
+    }
+}

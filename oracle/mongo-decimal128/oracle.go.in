@@ -1,0 +1,28 @@
+package main
+
+import (
+ "bufio"
+ "fmt"
+ "os"
+ "strconv"
+ "strings"
+
+ "go.mongodb.org/mongo-driver/v2/internal/decimal128"
+)
+
+func main() {
+ if decimal128.MinDecimal128Exp != -6176 || decimal128.MaxDecimal128Exp != 6111 { panic("exponent constants") }
+ in := bufio.NewScanner(os.Stdin)
+ w := bufio.NewWriter(os.Stdout)
+ defer w.Flush()
+ for in.Scan() {
+  s := strings.Fields(in.Text())
+  if len(s) != 2 { panic("expected exactly h and l") }
+  h, err := strconv.ParseUint(s[0], 16, 64)
+  if err != nil { panic(err) }
+  l, err := strconv.ParseUint(s[1], 16, 64)
+  if err != nil { panic(err) }
+  fmt.Fprintf(w, "%016x %016x %s\n", h, l, decimal128.String(h, l))
+ }
+ if err := in.Err(); err != nil { panic(err) }
+}

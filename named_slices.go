@@ -108,7 +108,7 @@ func (e Emitter) unevaluatedOrderExpr(x ast.Expr) bool {
 // Keep other built-ins conservative: they may have effects without an
 // actual invocation guaranteeing the order of their prerequisites.
 func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
-	if e.p.Info.Types[c.Fun].IsType() || integerExtremumType(e.p, c) != nil {
+	if e.p.Info.Types[c.Fun].IsType() || integerExtremumType(e.p, c) != nil || e.decimalItoaArg(c) != nil {
 		return false, false
 	}
 	if id, ok := ast.Unparen(c.Fun).(*ast.Ident); ok {

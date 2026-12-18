@@ -29,12 +29,88 @@ func (e Emitter) formatInt10(n *ast.CallExpr, s *ast.SelectorExpr, pkg *types.Pa
 	return "crate::go_string::format_i64_decimal(" + e.eval(n.Args[0], types.Typ[types.Int64]) + ")"
 }
 
-func (c *Compiler) emitFormatInt10() {
-	if !c.usesFormatInt10 {
-		return
+// Only the checked standard unary conversion with a total scalar operand
+// is transparent to ordering. Do not make strconv a pure package or hide
+// an invocation/trap in an effectful argument behind this rule.
+func (e Emitter) decimalItoaArg(n *ast.CallExpr) ast.Expr {
+	if len(n.Args) != 1 || n.Ellipsis.IsValid() || e.genericName != "" {
+		return nil
 	}
-	c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], []byte(formatInt10Runtime)...)
-	c.files["go2rust-formatint.json"] = []byte("{\n  \"stdlib\": \"strconv.FormatInt\",\n  \"argument\": \"int64\",\n  \"constant_base\": 10,\n  \"encoding\": \"ASCII decimal\"\n}\n")
+	f := e.c.standardImportedFunc(e.p, n)
+	if f == nil || f.Pkg().Path() != "strconv" || f != f.Pkg().Scope().Lookup("Itoa") {
+		return nil
+	}
+	sig, ok := f.Type().(*types.Signature)
+	if !ok || sig.Recv() != nil || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
+		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.Int]) ||
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
+		return nil
+	}
+	x := n.Args[0]
+	v := e.p.Info.Types[x]
+	if !types.Identical(v.Type, types.Typ[types.Int]) {
+		return nil
+	}
+	if v.Value != nil && v.Value.Kind() == constant.Int {
+		return x
+	}
+	id, ok := ast.Unparen(x).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	local, ok := e.p.Info.ObjectOf(id).(*types.Var)
+	if !ok || local.Pkg() != e.p.Type || local.Parent() == nil ||
+		local.Parent() == e.p.Type.Scope() || e.slotVar(id) != nil {
+		return nil
+	}
+	return x
+}
+
+func (c *Compiler) collectItoaOrder() {
+	// A called helper can hide the new format in another file. Prescan
+	// the checked graph; the actual emitter also checks its slot plan.
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		e := Emitter{c: c, p: p}
+		for _, f := range p.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if d, ok := n.(*ast.FuncDecl); ok && d.Type.TypeParams != nil {
+					return false
+				}
+				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+					return false
+				}
+				if call, ok := n.(*ast.CallExpr); ok && e.decimalItoaArg(call) != nil {
+					c.itoaOrder = true
+				}
+				return !c.itoaOrder
+			})
+			if c.itoaOrder {
+				return
+			}
+		}
+	}
+}
+
+func (e Emitter) emitDecimalItoa(n *ast.CallExpr) string {
+	x := e.decimalItoaArg(n)
+	if x == nil {
+		e.reject(n, "strconv.Itoa requires a checked int constant or a non-addressed local int")
+	}
+	e.c.usesItoa = true
+	return "crate::go_string::format_i64_decimal(" + e.eval(x, types.Typ[types.Int]) + ")"
+}
+
+func (c *Compiler) emitFormatInt10() {
+	if c.usesFormatInt10 || c.usesItoa {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], []byte(formatInt10Runtime)...)
+	}
+	if c.usesFormatInt10 {
+		c.files["go2rust-formatint.json"] = []byte("{\n  \"stdlib\": \"strconv.FormatInt\",\n  \"argument\": \"int64\",\n  \"constant_base\": 10,\n  \"encoding\": \"ASCII decimal\"\n}\n")
+	}
+	if c.usesItoa {
+		c.files["go2rust-itoa.json"] = []byte("{\n  \"stdlib\": \"strconv.Itoa\",\n  \"argument\": \"int (amd64)\",\n  \"encoding\": \"ASCII decimal\"\n}\n")
+	}
 }
 
 const formatInt10Runtime = `

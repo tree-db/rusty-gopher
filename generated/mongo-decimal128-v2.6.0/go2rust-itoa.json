@@ -1,0 +1,5 @@
+{
+  "stdlib": "strconv.Itoa",
+  "argument": "int (amd64)",
+  "encoding": "ASCII decimal"
+}
