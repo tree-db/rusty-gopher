@@ -1,0 +1,31 @@
+use go2rust_output::{go_slice::Slice,p_fed0d679119a74d7::{g_Function,g_Span}};
+use std::io::{self,BufRead,Write};
+fn f(s:&str) -> f64 { f64::from_bits(u64::from_str_radix(s,16).unwrap()) }
+fn out(w:&mut impl Write,v:f64) {
+    if v.is_nan() { write!(w," nan").unwrap() } else { write!(w," {:016x}",v.to_bits()).unwrap() }
+}
+fn main() {
+    let mut w=io::BufWriter::new(io::stdout().lock());
+    for row in io::stdin().lock().lines() {
+        let row=row.unwrap();
+        let a:Vec<_>=row.split_ascii_whitespace().collect();
+        let n:usize=a[0].parse().unwrap();
+        let x=Slice::literal(a[1..1+n].iter().map(|s|f(s)).collect::<Vec<_>>());
+        let y=Slice::literal(a[1+n..1+2*n].iter().map(|s|f(s)).collect::<Vec<_>>());
+        let g=g_Function{g_X:x,g_Y:y.clone()};
+        let (z,lo,hi)=(f(a[1+2*n]),f(a[2+2*n]),f(a[3+2*n]));
+        let length=a[4+2*n].parse().unwrap();
+        write!(w,"{}",g_Function::g_IsInterpolatedAt(g.clone(),z)).unwrap();
+        out(&mut w,g_Function::g_Area(g.clone()));
+        out(&mut w,g_Function::g_AreaUpTo(g.clone(),z));
+        out(&mut w,g_Function::g_At(g.clone(),z));
+        if n!=0 {y.set(0,3.125);}
+        out(&mut w,g_Function::g_Area(g.clone()));
+        out(&mut w,g_Function::g_AreaUpTo(g.clone(),z));
+        out(&mut w,g_Function::g_At(g,z));
+        let span=g_Span(lo,hi,length);
+        write!(w," {} {} {}",span.is_nil(),span.len(),span.cap()).unwrap();
+        for v in span.to_vec() {out(&mut w,v);}
+        writeln!(w).unwrap();
+    }
+}

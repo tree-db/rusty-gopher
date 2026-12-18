@@ -953,3 +953,9 @@ a length-only control. Same-package benchmark replay is unchanged.
   unchanged codec and both original tests passed in native Rust debug/release
   with 3,072 exact Go/Rust records per profile. Verification only; no compiler
   delta. [Replay](GO-RLE-PACKAGE-REPLAY.md).
+
+- **Piecewise interpolation (`chmorgan/piecewiselinear`, pinned 42582719):**
+  all three original source files, four unchanged original unit roots and
+  32 subtests, plus the upstream stdout Example, pass in Go-free Rust.
+  A direct Example `fmt.Println` with builtin binary64 uses the existing
+  nearest-even decimal formatter. [Exact replay](GO-PIECEWISELINEAR-REPLAY.md).

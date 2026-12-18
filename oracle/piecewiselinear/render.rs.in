@@ -1,0 +1,19 @@
+
+// Independent corpus against the exact runtime the compiler selected.
+#[cfg(test)]
+#[test]
+fn independent_decimal_corpus() {
+    use std::io::{BufRead, Write};
+    let base = std::env::var("PWL_DECIMAL_DIR").unwrap();
+    let f = std::fs::File::open(format!("{base}/decimal.inputs")).unwrap();
+    let out = std::fs::File::create(format!("{base}/rust-decimal.result")).unwrap();
+    let mut out = std::io::BufWriter::new(out);
+    let mut row = Vec::new();
+    for line in std::io::BufReader::new(f).lines() {
+        let bits = u64::from_str_radix(&line.unwrap(),16).unwrap();
+        crate::go_string::append_test_short_f64(&mut row, f64::from_bits(bits));
+        row.push(b'\n');
+        out.write_all(&row).unwrap();
+        row.clear();
+    }
+}

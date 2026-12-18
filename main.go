@@ -2894,6 +2894,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.exampleTuplePrintln(n); out != "" {
 			return out
 		}
+		if out := e.exampleFloatPrintln(n); out != "" {
+			return out
+		}
 		if out := e.examplePrintf(n); out != "" {
 			return out
 		}

@@ -418,6 +418,63 @@ func (e Emitter) exampleTuplePrintln(s *ast.ExprStmt) string {
 		" else { crate::go_example::append(b\"<nil>\"); } crate::go_example::append(b\"\\n\"); }\n"
 }
 
+// A direct captured Println statement can use the existing Go-compatible
+// binary64 shortest renderer. Do not enable it for calls used as values,
+// for a user-defined Float or Formatter, or for production stdout.
+func (e Emitter) exampleFloatPrintln(s *ast.ExprStmt) string {
+	if !e.example || e.p.rebuiltFmt != nil || e.c.pkgs["fmt"] != nil {
+		return ""
+	}
+	n, ok := ast.Unparen(s.X).(*ast.CallExpr)
+	if !ok || n.Ellipsis.IsValid() {
+		return ""
+	}
+	f := e.c.standardImportedFunc(e.p, n)
+	if f == nil || f.Pkg().Path() != "fmt" || f.Name() != "Println" {
+		return ""
+	}
+	hasFloat := false
+	for _, arg := range n.Args {
+		hasFloat = hasFloat || builtinExampleF64(e.p.Info.TypeOf(arg))
+	}
+	if !hasFloat {
+		return ""
+	}
+	e.checkSiblingTrapOrder(n.Args, "Example float stdout arguments mix calls with potentially trapping operands")
+	e.checkNamedPanicOperands(n.Args, "fmt.Println mixes calls with potentially trapping operands")
+	var pre, out strings.Builder
+	out.WriteString("let mut _g_example_line = Vec::<u8>::new(); ")
+	for i, arg := range n.Args {
+		t := e.p.Info.TypeOf(arg)
+		symbol := fmt.Sprintf("_g_example_arg_%d", i)
+		if i != 0 {
+			out.WriteString("_g_example_line.push(b' '); ")
+		}
+		if builtinExampleF64(t) {
+			fmt.Fprintf(&pre, "let %s = %s; ", symbol, e.eval(arg, types.Typ[types.Float64]))
+			fmt.Fprintf(&out, "crate::go_string::append_test_short_f64(&mut _g_example_line, %s); ", symbol)
+			continue
+		}
+		if testPrintScalar(t) == nil {
+			e.reject(arg, "Example float fmt.Println accepts only builtin binary64, integer, bool or string arguments")
+		}
+		fmt.Fprintf(&pre, "let %s = %s; ", symbol, e.eval(arg, nil))
+		if goStr(t) {
+			fmt.Fprintf(&out, "_g_example_line.extend_from_slice((%s).bytes()); ", symbol)
+		} else {
+			fmt.Fprintf(&out, "{ use std::io::Write as _; write!(&mut _g_example_line, \"{}\", %s).unwrap(); } ", symbol)
+		}
+	}
+	e.c.usesShortFloatDiag = true
+	out.WriteString("_g_example_line.push(b'\\n'); crate::go_example::append(&_g_example_line);")
+	return "{ " + pre.String() + out.String() + " }\n"
+}
+
+func builtinExampleF64(t types.Type) bool {
+	b, ok := types.Unalias(t).(*types.Basic)
+	return ok && (b.Kind() == types.Float64 || b.Kind() == types.UntypedFloat)
+}
+
 func (c *Compiler) emitExamples(top *strings.Builder) {
 	if len(c.testExamples) == 0 {
 		return
