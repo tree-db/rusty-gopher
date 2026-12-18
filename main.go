@@ -199,6 +199,9 @@ type Compiler struct {
 	benchmarkHandles       map[*types.Func]*types.Var
 	usesExternalBenchmarks bool
 	testExamples           map[*types.Func]testExample
+	stdoutExampleSelection bool
+	exampleFatalCalls      map[*ast.CallExpr]bool
+	exampleFmtImportsOS    bool
 	testRuneTables         map[*types.Var]bool
 
 	exactFloatMath   map[string]bool
@@ -243,13 +246,17 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|unit-examples] [--test-file NAME_test.go] [--test-fixtures DIR] [--bench-replay N] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
-	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, or unit-examples (skip benchmark and fuzz roots)")
-	var testFiles []string
+	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, unit-examples, or examples (stdout examples only)")
+	var testFiles, exampleNames []string
+	f.Func("example-root", "select a registered stdout Example, repeat with --tests examples (default: all)", func(s string) error {
+		exampleNames = append(exampleNames, s)
+		return nil
+	})
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
 	testByteCap := f.Bool("test-byte-capacity", false, "qualify direct original test byte conversions with exact pinned Go compiler facts")
@@ -291,12 +298,15 @@ func run() (exit int) {
 		if *selector == "" || len(testFiles) == 0 {
 			fail("tests-mode", "unit requires --package and at least one --test-file")
 		}
-	case unitExamplesMode:
+	case unitExamplesMode, stdoutExamplesMode:
 		if *selector == "" || len(testFiles) > 0 {
-			fail("tests-mode", "unit-examples requires --package and no --test-file")
+			fail("tests-mode", *tests+" requires --package and no --test-file")
 		}
 	default:
-		fail("tests-mode", "expected include, omit, unit, or unit-examples")
+		fail("tests-mode", "expected include, omit, unit, unit-examples, or examples")
+	}
+	if len(exampleNames) != 0 && *tests != stdoutExamplesMode {
+		fail("test-selection", "--example-root requires --tests examples")
 	}
 	if *testFixtures != "" && (*selector == "" || *tests == "omit") {
 		fail("test-fixtures", "requires one --package and included tests")
@@ -312,7 +322,7 @@ func run() (exit int) {
 	if *testByteCap && (*selector == "" || *tests != "include" || *stockStdlib || *appendProfile != heapMode) {
 		fail("test-byte-capacity", "requires an explicit module package, included tests, and the pinned heap profile")
 	}
-	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap)
+	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames)
 	if *testByteCap {
 		c.collectTestByteCapacity(*selector)
 	}
@@ -348,7 +358,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool) *Compiler {
+func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames []string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -497,8 +507,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			if len(p.CgoFiles)+len(p.SFiles) > 0 {
 				fail("package-surface", p.ImportPath+": cgo and assembly are outside this slice")
 			}
-			if len(p.XTestGoFiles) > 0 && (selector == "" || (tests != "include" && tests != unitExamplesMode) || p.Dir != selectedDir || p.Name == "main") {
-				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library in --tests include mode or --tests unit-examples mode")
+			if len(p.XTestGoFiles) > 0 && (selector == "" || (tests != "include" && !rootSelectionMode(tests)) || p.Dir != selectedDir || p.Name == "main") {
+				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library in --tests include mode or --tests unit-examples mode or --tests examples mode")
 			}
 			c.stockArithmetic.checkProductionFiles(p)
 			q := &Package{GoPackage: p}
@@ -537,14 +547,26 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		standard.finish(c, primary)
 	}
 	c.bindStockArithmetic()
-	if tests == unitExamplesMode {
-		c.selectUnitExamples(primary, external)
+	if rootSelectionMode(tests) {
+		c.selectTestRoots(primary, external, tests, exampleNames)
+	}
+	if tests == stdoutExamplesMode {
+		c.stdoutExampleSelection = true
+		// Verify the actual opaque standard dependency. Keeping the
+		// original import metadata is what preserves the Go graph.
+		if f := listed["fmt"]; f.Standard && f.Goroot {
+			for _, dep := range f.Imports {
+				if dep == "os" {
+					c.exampleFmtImportsOS = true
+				}
+			}
+		}
 	}
 	if external != nil {
-		c.checkExternalTests(external, externalBenchmarks, tests == unitExamplesMode)
+		c.checkExternalTests(external, externalBenchmarks, rootSelectionMode(tests))
 		c.checkRebuiltFmtCalls(external)
 	}
-	if external != nil || tests == unitExamplesMode {
+	if external != nil || rootSelectionMode(tests) {
 		c.markTestOnly(primary)
 	}
 	return c
@@ -2529,6 +2551,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.exampleFatal(n); out != "" {
+			return out
+		}
 		if out := e.exampleTuplePrintln(n); out != "" {
 			return out
 		}
@@ -3179,6 +3204,7 @@ func (c *Compiler) emit() {
 	c.collectTestHelpers()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectExampleFatalCalls()
 	c.collectTestRuneRows()
 	c.collectProjectedTestBytes()
 	c.collectGenericCalls()
@@ -3274,7 +3300,7 @@ func (c *Compiler) emit() {
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") {
+							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
