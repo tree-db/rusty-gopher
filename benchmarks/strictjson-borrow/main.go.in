@@ -1,0 +1,66 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+	p "treedb.dev/internal/strictjson"
+)
+
+func main() {
+	k := os.Args[1]
+	n, _ := strconv.Atoi(os.Args[2])
+	alloc := os.Args[3] == "alloc"
+	ok := true
+	var text string
+	switch k {
+	case "small":
+		text = `{"a":1}`
+	case "plain8k":
+		text = "\"" + strings.Repeat("a", 8192) + "\""
+	case "escapes":
+		text = "\"" + strings.Repeat(`a\tb`, 128) + "\""
+	case "surrogate":
+		text = "\"" + strings.Repeat(`\uD83D\uDE00`, 64) + "\""
+	case "syntax-early":
+		text = "?" + strings.Repeat("a", 8192)
+		ok = false
+	case "utf8-early":
+		text = "\xff" + strings.Repeat("a", 8192)
+		ok = false
+	case "utf8-late":
+		text = strings.Repeat("a", 8192) + "\xff"
+		ok = false
+	default:
+		panic(k)
+	}
+	b := append([]byte{255}, []byte(text)...)
+	b = append(b, 255)
+	v := b[1 : len(b)-1 : len(b)-1]
+	var a, z runtime.MemStats
+	var sum uint64
+	if alloc {
+		runtime.ReadMemStats(&a)
+	}
+	start := time.Now()
+	for i := 0; i < n; i++ {
+		got := p.Valid(v)
+		if got != ok {
+			panic("wrong validity")
+		}
+		if got {
+			sum += 2
+		} else {
+			sum++
+		}
+	}
+	x := uint64(time.Since(start).Nanoseconds())
+	if alloc {
+		runtime.ReadMemStats(&z)
+		x = z.Mallocs - a.Mallocs
+	}
+	fmt.Println(x, sum)
+}
