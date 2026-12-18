@@ -14,8 +14,15 @@ func goFloat64(t types.Type) bool {
 	b, _ := t.Underlying().(*types.Basic)
 	return b != nil && (b.Kind() == types.Float64 || b.Kind() == types.UntypedFloat)
 }
+func goFloat32(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	b, _ := t.Underlying().(*types.Basic)
+	return b != nil && b.Kind() == types.Float32
+}
 func hasFloatField(t types.Type) bool {
-	if goFloat64(t) {
+	if goFloat64(t) || goFloat32(t) {
 		return true
 	}
 	switch v := t.Underlying().(type) {
@@ -29,6 +36,20 @@ func hasFloatField(t types.Type) bool {
 		}
 	}
 	return false
+}
+
+// The new scalar type enables ordinary helpers whose caller need
+// not mention float32. Find typed sites before walking sibling order.
+func (c *Compiler) collectBinary32Order() {
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		for _, tv := range p.Info.Types {
+			if goFloat32(tv.Type) {
+				c.binary32Order = true
+				return
+			}
+		}
+	}
 }
 
 func (e Emitter) markFloat() {
@@ -73,6 +94,10 @@ func (c *Compiler) recordFloatProfile() {
 	if c.floatFixedFormat {
 		adapters = append(adapters, "fmt fixed %f (literal precision 0..32)")
 		excludes = "NaN payloads, " + castExclusion + ", float formats other than fixed %f with literal precision 0..32"
+	}
+	if c.usesFloat32 {
+		adapters = append(adapters, "binary32 storage, comparison and explicit binary32/binary64 conversion")
+		excludes += "; binary32 arithmetic, formatting and dynamic integer conversion"
 	}
 	receipt, err := json.MarshalIndent(struct {
 		Version    string   `json:"go_profile"`

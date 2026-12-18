@@ -169,6 +169,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 		if _, nested := m.Elem().(*types.Map); nested {
 			e.reject(s, "global map values must be scalars")
 		}
+		if goFloat32(m.Key()) || goFloat32(m.Elem()) {
+			e.reject(s, "binary32 global maps are not lowered")
+		}
 		if goFloat64(m.Key()) {
 			e.reject(s, "binary64 map keys are not lowered")
 		}
