@@ -114,7 +114,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		e.checkImmediateSiblingTrapOrder(group, detail, featureOrder)
 	}
 	var callEffects map[*ast.CallExpr]bool
-	featureGraphOrder := e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder
+	featureGraphOrder := e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -488,6 +488,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		if len(group) > 1 && e.c.sortedMapOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "sorted map key graph mixes calls with potentially trapping operands")
 		}
+		if len(group) > 1 && e.c.bitsTrailingZeros8Order && old.featureGraphEffect {
+			checkFeatureOrder(group, "bit trailing-zero graph mixes calls with potentially trapping operands")
+		}
 	}
 	// A fixed array field's address uses the owner expression. The
 	// actual nil/bounds checks and storage access are staged after the
@@ -713,6 +716,11 @@ const (
 // Read-only calls permit sibling storage reads when the callee cannot
 // change their backing. Continue visiting the arguments independently.
 func (e Emitter) readOnlyCallEffect(call *ast.CallExpr) readOnlyEffect {
+	// Continue traversing operands, but the real native intrinsic cannot
+	// change storage or trap when its scalar input has this scoped proof.
+	if e.totalBitsTrailingZeros8(call) {
+		return provedLegacyRead
+	}
 	var obj types.Object
 	indirect := false
 	switch fn := ast.Unparen(call.Fun).(type) {

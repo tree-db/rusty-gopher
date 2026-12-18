@@ -61,6 +61,7 @@ See FEATURE-HISTORY.md for earlier versions.
 ### Integer min and max
 
 - The predeclared runtime `min` and `max` accept exact builtin signed and unsigned integers at their checked Go width. Each operand is evaluated once; pure comparisons run without an array allocation, arithmetic overflow, or type conversion. Conflicting sibling calls and traps reject. Go-checked constant expressions retain existing folding. Runtime floating-point (including NaNs and signed zero), string, `uintptr`, defined integer types, and unresolved type parameters remain outside this subset. [Replay](verify-integer-extrema.sh) covers all ten supported integer types, explicit grouping, call ordering, and refusal cases.
+- An opaque, direct `math/bits.TrailingZeros8(uint8) int` call emits the native Rust byte primitive (zero returns eight). Only a typed constant or a plain integer binding, optionally narrowed to a byte, is exempt from sibling call/storage guards. Arguments are evaluated once; argument calls and possible traps are retained. Observable unqualified conversion capacity is rejected. [Replay](verify-native-trailing-zeros8.sh) covers all 256 inputs and the indexed mask shape that exposed the missing primitive in TreeDB. This is not a complete TreeDB RaBitQ port.
 
 ### Binary64 and external Go tests
 

@@ -243,7 +243,8 @@ kind='compatibility-shim'; prim='rust-primitive'; bits='math/bits.Len64'; utf='u
 rotate='math/bits.RotateLeft64'
 le=lambda n: f'encoding/binary.LittleEndian.Uint{n}'
 original_covered=[bits,utf,'unicode.IsLetter','unicode.IsNumber','unicode.ToLower']
-covered=original_covered+[rotate,le(16),le(32),le(64)]
+before_trailing_zeros=original_covered+[rotate,le(16),le(32),le(64)]
+covered=before_trailing_zeros+['math/bits.TrailingZeros8']
 source=d/'upstream/go-varint-v007'; verify('varint-on',[row(source,'varint.go',b'bits.Len64(', 'github.com/multiformats/go-varint',bits,prim)])
 source=d/'upstream/go-uniseg'; verify('uniseg-on',[row(source,'grapheme.go',b'utf8.RuneCountInString(', 'github.com/rivo/uniseg',utf,kind)])
 source=d/'upstream/anchor-name-v100'; verify('anchor-on',[row(source,'main.go',n.encode()+b'(', 'github.com/shurcooL/sanitized_anchor_name',n,kind) for n in ('unicode.IsLetter','unicode.IsNumber','unicode.ToLower')])
@@ -256,7 +257,7 @@ for name in ('varint','uniseg','anchor'):
  earlier=w/(name+'-older-audit')/L
  if earlier.exists():
   old=json.loads(earlier.read_text()); now=json.loads((w/(name+'-on')/L).read_text())
-  assert old['covered_symbols']==original_covered or old['covered_symbols']==covered,old
+  assert old['covered_symbols'] in (original_covered,before_trailing_zeros,covered),old
   old['covered_symbols']=now['covered_symbols']
   assert old==now,(old,now)
 
