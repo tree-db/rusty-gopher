@@ -90,6 +90,7 @@ type Compiler struct {
 	recordByNode         map[*ast.TypeSpec]*recordTemplate
 	recordByOrigin       map[*types.Named]*recordTemplate
 	plainValueRecords    map[*types.Named]bool
+	fixedRecordTables    map[*types.Var]bool
 	staticStringers      map[staticStringerKey]staticStringerProof
 	rangeOnly            map[*types.Func]map[int]bool
 	testHelpers          map[*types.Func]*testHelper
@@ -1181,6 +1182,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
 		}
 		if e.arrayType(info.TypeOf(n.X), n) != nil {
+			if v := e.globalVar(n.X); e.c.fixedRecordTables[v] {
+				return e.fixedRecordTableRead(n, v)
+			}
 			if v := e.recordArrayReads[n]; v != nil {
 				// An owned plain array cannot change during index evaluation.
 				// Stage any call/bounds conversion before borrowing its element.
@@ -3154,6 +3158,7 @@ func (c *Compiler) emit() {
 	c.collectProjectedTestBytes()
 	c.collectGenericCalls()
 	c.collectRecords()
+	c.collectFixedRecordTables()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
 	var recordLedger []*recordInstance
