@@ -65,3 +65,8 @@ license for the rest of the compiler.
 ### kr/text v0.2.0
 
 The unchanged selected sources in `upstream/go-kr-text/` come from [kr/text 702c749](https://github.com/kr/text/tree/702c74938df48b97370179f33ce2107bd7ff3b3e); see its included `License`.
+
+The seeded PCG adapter in `native_pcg.go` and emitted `src/go_pcg.rs`
+implements the Go 1.26.3 `math/rand/v2` PCG stream and bounded integer selection.
+The Go implementation is covered by its [BSD license](licenses/go-1.26.3/LICENSE)
+and [patent grant](licenses/go-1.26.3/PATENTS).

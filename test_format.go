@@ -85,6 +85,25 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
 		if goBytes(typ) && (d.verb == 'q' || diagnostics && (d.verb == 'v' || d.verb == 's' || d.verb == 'x')) {
 			e.c.noteByteContentsArgument(x)
+			e.noteTestFixtureReadArg(n, arg-1)
+		}
+		if diagnostics && d.sharp {
+			switch {
+			case d.verb == 'v' && goBytes(typ):
+				e.c.usesByteStringDiagnostics = true
+				fmt.Fprintf(&b, "{ use std::io::Write as _; if %[1]s.is_nil() { _g_error_line.extend_from_slice(b\"[]byte(nil)\"); } else { _g_error_line.extend_from_slice(b\"[]byte{\"); %[1]s.with_values(|data| { for (i, &v) in data.iter().enumerate() { if i != 0 { _g_error_line.extend_from_slice(b\", \"); } write!(&mut _g_error_line, \"{:#x}\", v).unwrap(); } }); _g_error_line.push(b'}'); } } ", y)
+			case d.verb == 'x':
+				t, ok := types.Unalias(typ).(*types.Basic)
+				if !ok || t.Kind() == types.Uintptr || t.Info()&types.IsUnsigned == 0 {
+					e.reject(x, "test %#x requires an exact builtin unsigned integer")
+				}
+				e.basic(typ, x)
+				e.c.usesUnsignedHexTestDiagnostics = true
+				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:#x}\", %s).unwrap(); } ", y)
+			default:
+				e.reject(x, "test %#v requires an exact byte slice")
+			}
+			continue
 		}
 		if diagnostics && d.verb == 'b' {
 			t, builtin := types.Unalias(typ).(*types.Basic)

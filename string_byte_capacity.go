@@ -131,6 +131,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "math/bits.TrailingZeros8"
 	case c.exactFloatMath["IsInf"] || c.exactFloatMath["IsNaN"]:
 		feature = "math.IsNaN or math.IsInf"
+	case c.usedPCG:
+		feature = "native math/rand/v2 PCG"
+	case c.sharpDiagnosticOrder:
+		feature = "sharp test diagnostics"
 	case c.wrappedErrorOrder:
 		feature = "scoped wrapped errors"
 	case c.usesSliceClear:
@@ -251,6 +255,14 @@ func (c *Compiler) byteContentsOnly(p *Package, expr ast.Expr, parents []ast.Nod
 			if builtin, ok := p.Info.ObjectOf(id).(*types.Builtin); ok {
 				return builtin.Name() == "len" || builtin.Name() == "copy" && pos == 1 ||
 					builtin.Name() == "append" && pos == 1 && call.Ellipsis.IsValid()
+			}
+		}
+		if noted && !call.Ellipsis.IsValid() {
+			if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
+				if fn, ok := p.Info.ObjectOf(id).(*types.Func); ok && fn.Pkg() == p.Type &&
+					c.guardedByteFormal(p, fn, pos) {
+					return true
+				}
 			}
 		}
 		// Converting these bytes back to a string consumes only len bytes.
