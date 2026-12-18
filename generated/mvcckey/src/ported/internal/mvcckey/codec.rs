@@ -690,11 +690,11 @@ pub fn g_appendEscaped(
             let g_b = _grvalue;
             {
                 if (g_b == (0u8)) {
-                    g_dst = ((g_dst).clone()).append_borrowed_values(&[(0u8), (255u8)], 1, false);
+                    g_dst = (g_dst).append_borrowed_values(&[(0u8), (255u8)], 1, false);
                     continue 'go_loop_9577;
                 }
             }
-            g_dst = ((g_dst).clone()).append_borrowed_values(&[g_b], 1, false);
+            g_dst = (g_dst).append_borrowed_values(&[g_b], 1, false);
         }
     }
     return (g_dst).clone();

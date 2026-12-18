@@ -1,0 +1,7 @@
+package main
+import("fmt";p "example.invalid/temp/words")
+func call(op int,d,s []byte)(v []byte,bad bool){defer func(){if recover()!=nil{bad=true}}();switch op{case 0:return p.Escape(d,s),false;case 1:return p.Copy(d,s),false;default:return p.Observe(d,s),false}}
+func main(){for op:=0;op<3;op++{for do:=0;do<4;do++{for dl:=0;dl<5;dl++{for dc:=dl;dc<=7;dc++{for so:=0;so<5;so++{for sl:=0;sl<6;sl++{
+ a:=make([]byte,16);for i:=range a{if i%3!=1{a[i]=byte(17*i+3)}};d:=a[do:do+dl:do+dc];if do+dc==0{d=nil};s:=a[so:so+sl];if so+sl==0{s=nil}
+ v,bad:=call(op,d,s);fmt.Printf("%d %d %d %d %d %d %t %t %d %d %x %x %x\n",op,do,dl,dc,so,sl,bad,v==nil,len(v),cap(v),v,s,a)
+ }}}}}}}

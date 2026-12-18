@@ -48,3 +48,5 @@ outputs. Reproduce the compiler's narrower semantic controls with
 `./verify-static-byte-append.sh /path/to/compiler`.
 
 [Follow-up: eliminating the timestamp scratch allocation, including a directly timed combined comparison.](WORD-SCRATCH.md)
+
+[Measured removing redundant slice-header clones in the escape loop](BYTE-LOOP.md).

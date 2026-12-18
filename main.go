@@ -885,6 +885,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	byteLoopMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
 	stringRangeIndex *types.Var
@@ -2108,6 +2109,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 				e.checkNamedPanicOperands(n.Args, "append operands mix calls with potentially trapping operands")
 				host := e.eval(n.Args[0], info.TypeOf(n))
+				if v := e.byteLoopMoves[n]; v != nil {
+					place := e.object(v, v.Name())
+					if host == "("+place+").clone()" {
+							host = place
+						}
+				}
 				params := fmt.Sprintf(", %d, %t", w, scan)
 				if n.Ellipsis.IsValid() {
 					if tail, ok := ast.Unparen(n.Args[1]).(*ast.CallExpr); ok && e.c.pointerZeroTailMakes[tail] {
@@ -3664,6 +3671,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testPacket = helper.packet
 	}
 	e.slots = e.findSlots(f, sig)
+	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
 	e.localMarks = e.planLocalBoolMarks(f)
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.arraySlots = e.findArraySlots(f, sig)
