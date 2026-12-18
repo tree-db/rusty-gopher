@@ -129,3 +129,5 @@ The [original Go-Glob package](https://github.com/ryanuber/go-glob/tree/51a8f68e
 
 - [Original min/max heap input](upstream/xeoncross-go-heap-8c0dc85/SOURCE.md) and its generated counterparts retain their [MIT license](upstream/xeoncross-go-heap-8c0dc85/LICENSE).
 - `upstream/go-stock-godebugs` contains original Go 1.26.3 `internal/godebugs` files under the included Go BSD license and PATENTS notice.
+
+- `upstream/dgryski-rendezvous-9f7001d` archives dgryski/go-rendezvous 9f7001d12a5f under its included MIT license.

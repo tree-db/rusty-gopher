@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "rdv.go",
+      "rust": "src/ported/rdv.rs",
+      "package": "github.com/dgryski/go-rendezvous",
+      "role": "production",
+      "sha256": "d4a4033f42a6481ba40e2dc1bc6f4b87c0ba1ec071f1c4b35d90e2a170c8b09f"
+    },
+    {
+      "go": "rdv_test.go",
+      "rust": "src/ported/rdv_test.rs",
+      "package": "github.com/dgryski/go-rendezvous",
+      "role": "test",
+      "sha256": "e86e932b68449ef313d8e94676680302532cac6d7a34977e6e5cbc2afd62204d"
+    }
+  ],
+  "not_selected": null
+}

@@ -51,6 +51,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	firstOrderFunctionValues bool
 	emptyMapValueOrder      bool
 	omittedBenchmarkImports map[*ast.ImportSpec]bool
 
@@ -338,6 +339,8 @@ type Compiler struct {
 	usesIndexedStringAppend   bool
 	fixedByteArrayStores      map[*ast.AssignStmt]*fixedByteStore
 	usesFixedByteArrayStore   bool
+	orderedSliceFieldStoreGraph bool
+	usesOrderedSliceFieldStore bool
 	usesPrivateConstBytes     bool
 	projectedTestBytes        map[*types.Var]*projectedTestBytes
 	testFixtureReadArgs       map[*ast.CallExpr]map[int]bool
@@ -1100,6 +1103,9 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if f, _ := e.functionHandle(t); f != nil {
+		return e.object(f.Obj(), f.Obj().Name())
+	}
 	if r := e.plainRecordAlias(t); r != nil {
 		t = r
 	}
@@ -1172,6 +1178,10 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if f, sig := e.functionHandle(e.p.Info.Defs[a.Name].Type()); f != nil {
+		return fmt.Sprintf("#[allow(non_camel_case_types)]\npub type %s = Option<fn(%s) -> %s>;\n", name(a.Name.Name), e.valueType(sig.Params().At(0).Type(), a), e.valueType(sig.Results().At(0).Type(), a))
+	}
+
 	if a.TypeParams != nil {
 		e.reject(a, "type alias or generic type")
 	}
@@ -1316,6 +1326,15 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	if out, ok := e.staticFunctionHandle(x, want); ok {
+		return out
+	}
+	if e.nilLiteral(x) {
+		if _, sig := e.functionHandle(want); sig != nil {
+			return "None"
+		}
+	}
+
 	if e.externalFixtureEmpty != nil && e.externalFixtureEmpty[ast.Unparen(x)] {
 		return "crate::go_string::Str::default()"
 	}
@@ -1841,6 +1860,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if out, ok := e.callFunctionHandle(n); ok {
+			return out
+		}
 		if dst := stringCopyDestination(e.p, n); dst != nil {
 			return e.stringCopy(n, dst)
 		}
@@ -2952,6 +2974,8 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if plan:=e.orderedSliceAppendPlan(n);plan!=nil{return e.emitOrderedSliceAppend(plan)}
+		if plan:=e.orderedSliceFieldPlan(n);plan!=nil{return e.emitOrderedSliceFieldStore(n,plan)}
 		if store := e.c.fixedByteArrayStores[n]; store != nil {
 			return e.fixedByteArrayStore(n, store)
 		}
@@ -3692,6 +3716,8 @@ func (c *Compiler) emit() {
 	c.collectProjectedPointerTables()
 	c.collectFloatScalarSteps()
 	c.collectFixedByteArrayStores()
+	c.collectOrderedSliceFieldStores()
+	c.collectFirstOrderFunctionValues()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
 	var recordLedger []*recordInstance

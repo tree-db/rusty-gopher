@@ -1,0 +1,23 @@
+use go2rust_output::{__PACKAGE__ as late,go_slice::Slice,go_ptr::Ptr};
+fn list(s:&Slice<u64>)->String{format!("[{}]",s.to_vec().iter().map(|v|v.to_string()).collect::<Vec<_>>().join(" "))}
+fn main(){
+    std::panic::set_hook(Box::new(|_|{}));
+    for mode in 0..6 {
+        let a=Slice::literal(vec![1u64,2,6]);
+        let b=Slice::literal(vec![3u64,4,5]);
+        let m=Slice::literal(vec![0i64]);
+        let s=Ptr::new(late::g_State{g_Values:if mode==5{Slice::default()}else{a.view(None,Some(1),None)}});
+        let status=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||match mode{
+            0=>late::g_Append(s.clone(),b.view(Some(1),Some(2),None),m.clone()),
+            1=>late::g_Append(s.clone(),b.view(Some(1),Some(2),Some(2)),m.clone()),
+            2=>late::g_AppendOrdinary(Ptr::default(),m.clone()),
+            3=>late::g_AppendThrow(Ptr::default(),m.clone()),
+            4|5=>late::g_AppendOrdinary(s.clone(),m.clone()),
+            _=>unreachable!()
+        }));
+        let kind=match &status{Ok(_)=>"ok",Err(p) if p.downcast_ref::<String>().is_some_and(|s|s=="rhs") || p.downcast_ref::<&str>().is_some_and(|s|*s=="rhs")=>"rhs",Err(_)=>"trap"};
+        let dst=s.with(|x|x.g_Values.clone());
+        if mode==1{dst.set(0,7);}
+        println!("{mode}:{kind}:{}:{}:{}:{}:{}",m.get(0),list(&a),list(&b),list(&dst),dst.cap());
+    }
+}

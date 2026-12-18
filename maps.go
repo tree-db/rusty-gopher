@@ -492,6 +492,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "ordered slice graph mixes calls with potentially trapping operands")
 			case len(e.c.privateByteAppends) != 0:
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")
+			case e.c.firstOrderFunctionValues:
+				e.checkSiblingTrapOrder(group, "first-order function value graph mixes calls with potentially trapping operands")
+			case e.c.orderedSliceFieldStoreGraph:
+				e.checkSiblingTrapOrder(group, "ordered slice field graph mixes calls with potentially trapping operands")
 			case len(e.c.fixedByteArrayStores) != 0:
 				e.checkSiblingTrapOrder(group, "fixed byte-array store graph mixes calls with potentially trapping operands")
 			case len(e.c.projectedPointerTables) != 0 || e.c.floatScalarStepOrder:
@@ -614,6 +618,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 // Keep proof activation and storage validation on the same sibling
 // groups. A call and its own argument reads are not separate siblings.
 func (e Emitter) walkMapOrderGroups(root ast.Node, arrayHost func(ast.Expr) ast.Expr, test func(ast.Node, []ast.Expr)) {
+	lateAppend := map[*ast.CallExpr]bool{}
 	// The order scan walks closure bodies before their emitters exist.
 	// Remember only bindings the checked closure/Run paths synthesize.
 	// Keep this map local to the proof; it cannot authorize another use
@@ -670,7 +675,11 @@ func (e Emitter) walkMapOrderGroups(root ast.Node, arrayHost func(ast.Expr) ast.
 					break
 				}
 			}
-			test(p, append([]ast.Expr{p.Fun}, p.Args...))
+			if lateAppend[p] {
+				test(p, []ast.Expr{p.Fun, p.Args[1]})
+			} else {
+				test(p, append([]ast.Expr{p.Fun}, p.Args...))
+			}
 		case *ast.IndexExpr:
 			test(p, []ast.Expr{arrayHost(p.X), p.Index})
 		case *ast.SliceExpr:
@@ -684,6 +693,11 @@ func (e Emitter) walkMapOrderGroups(root ast.Node, arrayHost func(ast.Expr) ast.
 		case *ast.ValueSpec:
 			test(p, p.Values)
 		case *ast.AssignStmt:
+			if appendPlan:=e.orderedSliceAppendPlan(p);appendPlan!=nil{lateAppend[appendPlan.operation]=true}
+			if plan:=e.orderedSliceFieldPlan(p);plan!=nil{
+				test(p, append([]ast.Expr{plan.base, plan.index},p.Rhs...))
+				return true
+			}
 			var all []ast.Expr
 			for _, lhs := range p.Lhs {
 				if idx, ok := ast.Unparen(lhs).(*ast.IndexExpr); ok {

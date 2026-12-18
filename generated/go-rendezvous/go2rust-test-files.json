@@ -1,0 +1,19 @@
+{
+  "schema": "go2rust-test-files/v1",
+  "package": "github.com/dgryski/go-rendezvous",
+  "files": [
+    {
+      "go": "rdv_test.go",
+      "sha256": "e86e932b68449ef313d8e94676680302532cac6d7a34977e6e5cbc2afd62204d",
+      "selected": true,
+      "reason": "explicitly selected",
+      "roots": [
+        {
+          "name": "TestEmpty",
+          "kind": "unit",
+          "line": 14
+        }
+      ]
+    }
+  ]
+}
