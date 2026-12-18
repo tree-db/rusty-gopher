@@ -53,49 +53,55 @@ type Package struct {
 type Compiler struct {
 	emptyMapValueOrder bool
 
-	byteIndexedGenericOrder bool
-	numericUintptrOrder     bool
-	pointerZeroTailMakes    map[*ast.CallExpr]bool
-	usesPointerZeroTail     bool
-	usesNumericWordRecord   bool
-	usesSliceHeaderCast     bool
-	namedSliceCastOrder     bool
-	usesGroupedZeroGlobals  bool
-	numericWordRecordOrder  bool
-	groupedZeroGlobalOrder  bool
-	integerExtremumOrder    bool
-	bitsRotate64Order       bool
-	bitsTrailingZeros8Order bool
-	nativeBitCountOrder     bool
-	floatPredicateOrder     bool
-	standardPCG             bool
-	pcgLocals               map[*types.Var]*pcgLocal
-	usedPCG                 bool
-	standardLegacyRand      bool
-	legacyRandLocals        map[*types.Var]*legacyRandLocal
-	usedLegacyRand          bool
-	usedLegacyRandIntn      bool
-	sharpDiagnosticOrder    bool
-	literalTestByteOrder    bool
-	standardMathPredicates  bool
-	wrappedErrorOrder       bool
-	sliceClearOrder         bool
-	usesSliceClear          bool
-	scalarGlobalRangeOrder  bool
-	numericTestDiagOrder    bool
-	sliceCompoundOrder      bool
-	usesSliceCompound       bool
-	standardFmtErrors       bool
-	standardErrorQueries    bool
-	usesLegacyParseError    bool
-	wrappedErrorSites       [wrapUnwrap + 1]token.Pos
-	byteCompareOrder        bool
-	bytesLexCompareOrder    bool
-	plainAliasOrder         bool
-	countedIntSliceReads    map[*ast.IndexExpr]bool
-	localRuneSlices         map[*ast.CallExpr]ast.Expr
-	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
-	localUnsignedOwners     map[*types.Var]bool
+	byteIndexedGenericOrder  bool
+	numericUintptrOrder      bool
+	pointerZeroTailMakes     map[*ast.CallExpr]bool
+	usesPointerZeroTail      bool
+	usesNumericWordRecord    bool
+	usesSliceHeaderCast      bool
+	namedSliceCastOrder      bool
+	usesGroupedZeroGlobals   bool
+	numericWordRecordOrder   bool
+	groupedZeroGlobalOrder   bool
+	integerExtremumOrder     bool
+	bitsRotateOrder          bool
+	hasNativeRotate32Graph   bool
+	proveClosedByteWindows   bool
+	fixedFieldBitwiseOrder   bool
+	anonScalarTestOrder      bool
+	staticUnsignedTestTables map[*types.Var]bool
+	closedEndianEntryBounds  map[*ast.BlockStmt]endianPrefixesExperimental
+	bitsTrailingZeros8Order  bool
+	nativeBitCountOrder      bool
+	floatPredicateOrder      bool
+	standardPCG              bool
+	pcgLocals                map[*types.Var]*pcgLocal
+	usedPCG                  bool
+	standardLegacyRand       bool
+	legacyRandLocals         map[*types.Var]*legacyRandLocal
+	usedLegacyRand           bool
+	usedLegacyRandIntn       bool
+	sharpDiagnosticOrder     bool
+	literalTestByteOrder     bool
+	standardMathPredicates   bool
+	wrappedErrorOrder        bool
+	sliceClearOrder          bool
+	usesSliceClear           bool
+	scalarGlobalRangeOrder   bool
+	numericTestDiagOrder     bool
+	sliceCompoundOrder       bool
+	usesSliceCompound        bool
+	standardFmtErrors        bool
+	standardErrorQueries     bool
+	usesLegacyParseError     bool
+	wrappedErrorSites        [wrapUnwrap + 1]token.Pos
+	byteCompareOrder         bool
+	bytesLexCompareOrder     bool
+	plainAliasOrder          bool
+	countedIntSliceReads     map[*ast.IndexExpr]bool
+	localRuneSlices          map[*ast.CallExpr]ast.Expr
+	localUnsignedUpdates     map[*ast.AssignStmt]localUnsignedArrayUpdate
+	localUnsignedOwners      map[*types.Var]bool
 
 	staticStringMapLookup      bool
 	staticStringMapLookupOrder bool
@@ -110,6 +116,7 @@ type Compiler struct {
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
 	heapNoInline                          bool
+	heapProfileName                       string
 	returnedRuneBytes                     map[*ast.CallExpr]ast.Expr
 	usesStaticIntTables                   bool
 	usesLoopLabels                        bool
@@ -265,7 +272,11 @@ type Compiler struct {
 	usesBinaryReadUvarint, usesBinaryVarint bool
 	usesBitsLen64                           bool
 	usesRotate64                            bool
+	usesRotate32                            bool
 	usesGuardedEndianOrder                  bool
+	usesFixedFieldBitwise                   bool
+	usesUnusedZeroTestBytes                 bool
+	usesAnonScalarTestTable                 bool
 	usesBitsTrailingZeros8                  bool
 	usesNativeBitCounts                     nativeBitCount
 	usesBytesReaderSeek                     bool
@@ -357,6 +368,7 @@ func run() (exit int) {
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
 	testByteCap := f.Bool("test-byte-capacity", false, "qualify direct original test byte conversions with exact pinned Go compiler facts")
+	closedWindows := f.Bool("prove-closed-byte-windows", false, "prove scoped fixed-length byte windows across checked local loops and closed direct calls")
 	bench := f.Int64("bench-replay", 0, "explicit fixed positive B.N for original benchmark workload replays")
 	stockStdlib := f.Bool("stock-stdlib", false, "translate an explicit package graph from the current Go toolchain")
 	var stockDependencies []string
@@ -424,10 +436,16 @@ func run() (exit int) {
 	if !*stockStdlib && len(stockDependencies) != 0 {
 		fail("stdlib-graph", "--stdlib-dependency requires --stock-stdlib")
 	}
-	if *testByteCap && (*selector == "" || *tests != "include" || *stockStdlib || *appendProfile != heapMode) {
-		fail("test-byte-capacity", "requires an explicit module package, included tests, and the pinned heap profile")
+	if *testByteCap && (*selector == "" || *stockStdlib ||
+		!(*tests == "include" && *appendProfile == heapMode ||
+			*tests == unitExamplesMode && len(omittedUnits) == 0 && *appendProfile == heapPureGoMode)) {
+		fail("test-byte-capacity", "requires an explicit module package and either the pinned included-test heap profile or all original purego semantic tests")
+	}
+	if *closedWindows && (*selector == "" || *stockStdlib || *appendProfile != heapPureGoMode) {
+		fail("closed-byte-windows", "requires an explicit module package and the pinned purego heap profile")
 	}
 	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits)
+	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
 	if *testByteCap {
 		c.collectTestByteCapacity(*selector)
@@ -527,6 +545,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		var goFlag string
 		c.heapClasses, receipt, goFlag, c.heapGoRoot = loadHeapProfile(root, appendProfile)
 		c.heapNoInline = appendProfile == heapNoInlineMode
+		c.heapProfileName = appendProfile
 		c.files["go2rust-append-profile.json"] = receipt
 		args = append(args, goFlag)
 	}
@@ -845,6 +864,7 @@ type Emitter struct {
 	safeByteRangeReads    map[*ast.IndexExpr]bool
 	guardedByteSuffixes   map[*ast.SliceExpr]bool
 	guardedEndianSlices   map[*ast.SliceExpr]bool
+	guardedEndianIndexes  map[*ast.IndexExpr]bool
 	guardedEndianCalls    map[*ast.CallExpr]bool
 	countedIntScalarCalls map[*ast.CallExpr]bool
 }
@@ -1378,6 +1398,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.TypeAssertExpr:
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if v := e.globalVar(n.X); e.c.staticUnsignedTestTables[v] {
+			return "{ let _g_static_word_index = " + e.index(n.Index) + "; " + e.object(v, v.Name()) + ".with(|rows| rows.get(_g_static_word_index)) }"
+		}
 		if code, ok := e.staticIntTableRead(n); ok {
 			return code
 		}
@@ -1785,8 +1808,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if e.exactBytesLexCompare(n) {
 			return e.emitBytesLexCompare(n)
 		}
-		if e.exactBitsRotate64(n) {
-			return e.emitBitsRotate64(n)
+		if width := e.exactBitsRotateWidth(n); width != 0 {
+			return e.emitBitsRotate(n, width)
 		}
 		if e.exactBitsTrailingZeros8(n) {
 			return e.emitBitsTrailingZeros8(n)
@@ -3021,8 +3044,8 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		if n.Tok == token.OR_ASSIGN || n.Tok == token.AND_ASSIGN || n.Tok == token.XOR_ASSIGN || n.Tok == token.AND_NOT_ASSIGN {
 			id, ok := ast.Unparen(n.Lhs[0]).(*ast.Ident)
-			if !ok || e.globalVar(id) != nil {
-				e.reject(n, "integer bitwise compound assignment requires a local binding")
+			if (!ok || e.globalVar(id) != nil) && !e.acceptsFixedFieldBitwise(n) {
+				e.reject(n, "integer bitwise compound assignment requires a local binding or proved direct value field")
 			}
 			ty := e.basic(t, n)
 			if ty[0] != 'i' && ty[0] != 'u' {
@@ -3329,6 +3352,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.safeByteRangeReads = e.planSafeByteRangeReads(f.Body, sig)
 	e.guardedByteSuffixes = e.planGuardedByteSuffixes(f.Body)
 	e.planEndianPrefixProof(f.Body)
+	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)
@@ -3510,7 +3534,11 @@ func (c *Compiler) emit() {
 	c.collectItoaOrder()
 	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()
-	c.collectBitsRotate64Order()
+	c.collectBitsRotateOrder()
+	c.collectNativeRotate32Source()
+	c.collectFixedFieldBitwiseOrder()
+	c.collectClosedEndianEntryBounds()
+	c.collectAnonymousTestScalarTableOrder()
 	c.collectBitsTrailingZeros8Order()
 	c.collectNativeBitCountOrder()
 	c.collectFloatPredicateOrder()

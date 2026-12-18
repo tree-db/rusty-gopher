@@ -1,0 +1,4 @@
+https://github.com/dgryski/go-farm/tree/3414d57e47dafc94b763b0f8a0470333f5f44051
+The original root Go and assembly sources and license are unchanged.
+go.mod is a local module wrapper for this pre-module commit.
+For direct comparison, the original purego variant is selected.

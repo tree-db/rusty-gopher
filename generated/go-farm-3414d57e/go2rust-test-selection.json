@@ -1,0 +1,132 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/dgryski/go-farm",
+  "roots": [
+    {
+      "name": "BenchmarkHash32",
+      "kind": "benchmark",
+      "line": 17,
+      "go": "bench_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkFingerprint32",
+      "kind": "benchmark",
+      "line": 34,
+      "go": "bench_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkHash64",
+      "kind": "benchmark",
+      "line": 51,
+      "go": "bench_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkFingerprint64",
+      "kind": "benchmark",
+      "line": 65,
+      "go": "bench_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkHash128",
+      "kind": "benchmark",
+      "line": 79,
+      "go": "bench_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestHash32",
+      "kind": "unit",
+      "line": 146,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    },
+    {
+      "name": "TestFingerprint32",
+      "kind": "unit",
+      "line": 154,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    },
+    {
+      "name": "TestHash32WithSeed",
+      "kind": "unit",
+      "line": 162,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    },
+    {
+      "name": "TestHash64",
+      "kind": "unit",
+      "line": 170,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    },
+    {
+      "name": "TestFingerprint64",
+      "kind": "unit",
+      "line": 178,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    },
+    {
+      "name": "TestHash64WithSeed",
+      "kind": "unit",
+      "line": 186,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    },
+    {
+      "name": "TestHash64WithSeeds",
+      "kind": "unit",
+      "line": 194,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    },
+    {
+      "name": "TestHash128",
+      "kind": "unit",
+      "line": 202,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    },
+    {
+      "name": "TestHash128WithSeed",
+      "kind": "unit",
+      "line": 210,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    },
+    {
+      "name": "TestFingerprint64Data",
+      "kind": "unit",
+      "line": 246,
+      "go": "farmhash_test.go",
+      "package": "github.com/dgryski/go-farm",
+      "selected": true
+    }
+  ]
+}

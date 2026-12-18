@@ -34,6 +34,7 @@ const (
 	stdlibBitsTrailingZeros8
 	stdlibBitsOnesCount8
 	stdlibBitsLen
+	stdlibBitsRotateLeft32
 )
 
 var auditedStdlibCalls = [...]struct {
@@ -50,6 +51,7 @@ var auditedStdlibCalls = [...]struct {
 	stdlibLittleEndianUint64: {"encoding/binary.LittleEndian.Uint64", "compatibility-shim", "read_le64"},
 	stdlibBitsTrailingZeros8: {"math/bits.TrailingZeros8", "rust-primitive", ""},
 	stdlibBitsOnesCount8:     {"math/bits.OnesCount8", "rust-primitive", ""},
+	stdlibBitsRotateLeft32:   {"math/bits.RotateLeft32", "rust-primitive", ""},
 	stdlibBitsLen:            {"math/bits.Len", "rust-primitive", ""},
 }
 
@@ -137,12 +139,15 @@ func (e Emitter) lowerUnicodeCallOperand(n *ast.CallExpr, kind unicodeRuneOperat
 	return ""
 }
 
-func (e Emitter) lowerBitsRotateOperand(n *ast.CallExpr) string {
+func (e Emitter) lowerBitsRotateOperand(n *ast.CallExpr, width int) string {
 	if e.c.stdlibCallAudit == nil || !e.c.hasStandardAuditBits {
 		return ""
 	}
-	// Only emitBitsRotate64 calls this, after exactBitsRotate64 matched
-	// the actual opaque package function and its two-argument signature.
+	// Only emitBitsRotate calls this, after exactBitsRotateWidth matched
+	// the opaque package function and its two-argument signature.
+	if width == 32 {
+		return e.markStdlibCallSite(n, stdlibBitsRotateLeft32)
+	}
 	return e.markStdlibCallSite(n, stdlibBitsRotateLeft64)
 }
 
