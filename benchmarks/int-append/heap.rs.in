@@ -1,0 +1,6 @@
+use go2rust_output::{MODULE as p, go_slice::Slice,go_ptr::Ptr};
+use std::{env,time::Instant,hint::black_box};
+fn main(){let a:Vec<_>=env::args().collect();let size=a[1].parse::<i64>().unwrap();let n=a[2].parse::<i64>().unwrap();let h=Ptr::new(Slice::default());
+for i in 0..size{p::g_PushInt(h.clone(),i);}let mut sum=0u64;let startcount=events();let t=Instant::now();
+for i in 0..n{sum+=p::g_PopInt(black_box(h.clone())) as u64;p::g_PushInt(black_box(h.clone()),i);}
+let dt=t.elapsed().as_nanos();let count=events()-startcount;assert_eq!(h.with(|s|s.len()),size);println!("{} {}",if cfg!(feature="count-alloc"){count as u128}else{dt},black_box(sum));}

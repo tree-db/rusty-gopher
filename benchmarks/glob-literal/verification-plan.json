@@ -1,0 +1,7 @@
+{
+  "app": "glob",
+  "source_manifest": "481d5f02e5dc6a58565e3f32478b03e8ab079eccd6f2d64d3a9157f25342e83b",
+  "time_calls": {"mixed":180000,"positive":180000,"long":20000,"literal":180000,"star":180000,"raw":180000},
+  "count_calls": 8192,
+  "scaled_time": true
+}

@@ -86,7 +86,7 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 }
 
 // Emit the historical Vec-only interface unchanged in crates without a fixed
-// byte append. Both call paths otherwise share exactly the same backing writes,
+// stack-staged append. Both call paths otherwise share exactly the same backing writes,
 // Go capacity policy, and overflow handling.
 func appendRuntimeFor(borrowed bool) string {
 	if borrowed {

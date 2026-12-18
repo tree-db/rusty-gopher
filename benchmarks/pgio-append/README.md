@@ -39,8 +39,9 @@ The measured patch also inlines the spare-capacity path and thin wrappers;
 the table measures the combination, not the stack buffer in isolation.
 The receiver and operands still evaluate first; the Go slice keeps its
 actual shared backing store, checked length and pinned Go growth policy.
-String and slice spreads, non-byte elements and wider lists do not take
-this path. A growing Go slice still allocates. `./verify-fixed-byte-append.sh`
+This recorded pgx patch did not optimize string/slice spreads, non-byte
+elements or wider lists. A later pass also stages a single builtin `int`
+without a heap allocation; no other integer type or element count changed. A growing Go slice still allocates. `./verify-fixed-byte-append.sh`
 checks observable aliasing/panic timing and a deliberately incorrect early
 write; `./verify-jackc-pgx-store.sh` checks the 23 original pgx tests and wire
 traces. Allocation elimination is not Go speed parity.

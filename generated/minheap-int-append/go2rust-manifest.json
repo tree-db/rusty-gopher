@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "minheap/int_heap.go",
+      "rust": "src/ported/minheap/int_heap.rs",
+      "package": "github.com/xeoncross/go-heap/minheap",
+      "role": "production",
+      "sha256": "c7413aa9b9bfeed34abac035e4a4f6e844d8efff2fe28b9f5d9a7c9aa5263e0d"
+    },
+    {
+      "go": "minheap/int_heap_test.go",
+      "rust": "src/ported/minheap/int_heap_test.rs",
+      "package": "github.com/xeoncross/go-heap/minheap",
+      "role": "test",
+      "sha256": "26082b1e9b45616d6cdb4828bfeb15cff4645e340460d65fc06f8c18714876c6"
+    }
+  ],
+  "not_selected": null
+}

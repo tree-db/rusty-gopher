@@ -76,7 +76,7 @@ type Compiler struct {
 	numericUintptrOrder      bool
 	pointerZeroTailMakes     map[*ast.CallExpr]bool
 	usesPointerZeroTail      bool
-	fixedByteAppends         map[*ast.CallExpr]bool
+	stackAppendSites         map[*ast.CallExpr]bool
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
 	namedSliceCastOrder      bool
@@ -2113,13 +2113,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					v = append(v, e.eval(a, q.Elem()))
 				}
 				// The receiver is evaluated first; the stack array then materializes
-				// every byte exactly once before any destination backing is borrowed.
+				// every operand exactly once before any destination backing is borrowed.
 				// Bound the temporary so very large append lists keep heap staging.
-				if len(v) > 0 && len(v) <= 16 && types.Identical(q.Elem(), types.Typ[types.Byte]) {
-					if e.c.fixedByteAppends == nil {
-						e.c.fixedByteAppends = make(map[*ast.CallExpr]bool)
+				shortBytes := len(v) > 0 && len(v) <= 16 && types.Identical(q.Elem(), types.Typ[types.Byte])
+				singleInt := len(v) == 1 && types.Identical(q.Elem(), types.Typ[types.Int])
+				if shortBytes || singleInt {
+					if e.c.stackAppendSites == nil {
+						e.c.stackAppendSites = make(map[*ast.CallExpr]bool)
 					}
-					e.c.fixedByteAppends[n] = true
+					e.c.stackAppendSites[n] = true
 					return "(" + host + ").append_borrowed_values(&[" + strings.Join(v, ", ") + "]" + params + ")"
 				}
 				return "(" + host + ").append_values(vec![" + strings.Join(v, ", ") + "]" + params + ")"
@@ -3795,7 +3797,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	// marking enclosing loops or unrelated functions for inline expansion.
 	if !isHarness && len(f.Body.List) == 1 {
 		if ret, ok := f.Body.List[0].(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
-			if call, ok := ast.Unparen(ret.Results[0]).(*ast.CallExpr); ok && e.c.fixedByteAppends[call] {
+			if call, ok := ast.Unparen(ret.Results[0]).(*ast.CallExpr); ok && e.c.stackAppendSites[call] {
 				prefix = "#[inline]\n" + prefix
 			}
 		}
@@ -4404,7 +4406,7 @@ func (c *Compiler) emit() {
 			ts += sliceByteWindowRuntime
 		}
 		if c.heapClasses != "" {
-			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.fixedByteAppends) != 0)
+			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.stackAppendSites) != 0)
 		}
 		if c.usesPointerZeroTail {
 			ts += pointerZeroTailRuntime
