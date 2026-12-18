@@ -1,0 +1,4 @@
+package control
+import ("bytes";"io")
+type Port struct{At io.ReaderAt; N int}
+func Use(s string,w io.Writer)(int64,error){return bytes.NewReader([]byte(s)).WriteTo(w)}

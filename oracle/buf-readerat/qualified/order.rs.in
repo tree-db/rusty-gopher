@@ -1,0 +1,33 @@
+use go2rust_output::__PACKAGE__::{g_Port,g_RecordThenInvoke,g_SameOwner,g_Staged,g_Window};
+use go2rust_output::{go_io::{ReaderAt,new_bytes_reader},go_ptr::Ptr,go_slice::Slice};
+use std::panic::{self,AssertUnwindSafe};
+
+fn panic_kind(f: impl FnOnce()) -> &'static str {
+    match panic::catch_unwind(AssertUnwindSafe(f)) {
+        Ok(()) => "no-panic",
+        Err(e) => {
+            let msg = e.downcast_ref::<String>().map(String::as_str)
+                .or_else(|| e.downcast_ref::<&'static str>().copied())
+                .expect("expected a textual native panic");
+            if msg.contains("slice bound") { "bounds" }
+            else if msg.contains("nil Go") || msg.contains("nil pointer") { "nil" }
+            else { panic!("{msg}") }
+        }
+    }
+}
+
+fn main() {
+    panic::set_hook(Box::new(|_| {}));
+    let b=Slice::literal(vec![7u8]);
+    println!("plain-oob {}",panic_kind(||{g_Window(ReaderAt::default(),b.clone(),4);}));
+    println!("plain-nil {}",panic_kind(||{g_Window(ReaderAt::default(),b.clone(),0);}));
+    println!("staged-oob {}",panic_kind(||{g_Staged(Ptr::default(),b.clone(),4);}));
+    let audit=Slice::literal(vec![0u8]);
+    println!("record-nil {} {}",panic_kind(||{g_RecordThenInvoke(Ptr::new(g_Port::default()),b.clone(),audit.clone());}),audit.get(0));
+    let buf=Slice::literal(vec![0u8,0]);
+    let inner=new_bytes_reader(Slice::literal(vec![8u8,9])).as_reader_at();
+    let p=Ptr::new(g_Port{g_At:inner,g_B:buf.clone(),..Default::default()});
+    let (n,err)=g_SameOwner(p);
+    println!("same-owner {n} {} {} {}",buf.get(0),buf.get(1),err.is_none());
+    println!("same-owner-nil {}",panic_kind(||{g_SameOwner(Ptr::default());}));
+}

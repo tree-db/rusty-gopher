@@ -1,0 +1,4 @@
+package control
+import "io"
+type Port struct{At io.ReaderAt; N int; B []byte}
+func (r *Port) Get()int{return (cap)(r.B)}

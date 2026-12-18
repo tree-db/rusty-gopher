@@ -13,3 +13,6 @@ upstream/xeoncross-go-heap-8c0dc85/** -text
 # The portable column-kernel replay compares exact upstream and Rust output bytes.
 upstream/treedb-colsimd-22da8809/** -text
 generated/treedb-colsimd-purego/** text eol=lf
+
+# Preserve all six buf-readerat source blobs byte-for-byte for replay.
+upstream/avvmoto-buf-readerat-a17c8cb/** -text

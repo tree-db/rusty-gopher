@@ -1,0 +1,5 @@
+package control
+import "io"
+type Port struct{At io.ReaderAt; N int}
+func Mark(b []byte) int {b[0]=9;return 2}
+func Value(d int,b []byte)int{return 10/d+Mark(b)}

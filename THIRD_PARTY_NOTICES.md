@@ -133,3 +133,7 @@ The [original Go-Glob package](https://github.com/ryanuber/go-glob/tree/51a8f68e
 - `upstream/dgryski-rendezvous-9f7001d` archives dgryski/go-rendezvous 9f7001d12a5f under its included MIT license.
 
 - [Original TreeDB column kernels](TREEDB-COLSIMD-REPLAY.md) and their generated Rust counterparts retain the [TreeDB MIT license](upstream/treedb-colsimd-22da8809/LICENSE).
+
+The unchanged buffered ReaderAt implementation and tests in
+`upstream/avvmoto-buf-readerat-a17c8cb` come from [avvmoto/buf-readerat at a17c8cb](https://github.com/avvmoto/buf-readerat/tree/a17c8cb89270182cddc7633ee61c5512292025bb),
+under its included [MIT license](upstream/avvmoto-buf-readerat-a17c8cb/LICENSE).

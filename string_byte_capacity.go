@@ -15,6 +15,8 @@ import (
 func (c *Compiler) checkDynamicByteCapacity() {
 	var feature string
 	switch {
+	case len(c.readerAtRecords) != 0:
+		feature = "exact ReaderAt fields"
 	case c.usesByteBufferViews:
 		feature = "bytes.Buffer.Bytes"
 	case c.usesSlicesGrow:

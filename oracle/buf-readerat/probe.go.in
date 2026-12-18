@@ -1,0 +1,78 @@
+package main
+
+import (
+    "bufio"
+    "bytes"
+    "errors"
+    "fmt"
+    "io"
+    "os"
+
+    bufra "github.com/avvmoto/buf-readerat"
+)
+
+type callback func([]byte, int64)(int, error)
+func (c callback) ReadAt(b []byte, off int64) (int, error) { return c(b,off) }
+
+func caught(r *bufra.BufReaderAt, b []byte, off int64) (n int, err error, trapped bool) {
+    defer func(){ if recover()!=nil { trapped=true } }()
+    n,err=r.ReadAt(b,off)
+    return
+}
+
+func main() {
+    in:=bufio.NewReader(os.Stdin)
+    out:=bufio.NewWriter(os.Stdout)
+    defer out.Flush()
+    fault:=errors.New("tail")
+    otherEOF:=errors.New("EOF")
+    var data []byte
+    var r *bufra.BufReaderAt
+    var calls,seq uint64
+    for {
+        var kind string
+        if _, e:=fmt.Fscan(in,&kind);e!=nil {if e!=io.EOF{panic(e)};break}
+        switch kind {
+        case "new":
+            var mode,size,length,base,section,pattern int
+            if n,e:=fmt.Fscan(in,&mode,&size,&length,&base,&section,&pattern);n!=6{panic(e)}
+            data=make([]byte,length)
+            for i:=range data {data[i]=byte((i*131+pattern)^(i>>2))}
+            var inner io.ReaderAt=bytes.NewReader(data)
+            if mode==1{inner=io.NewSectionReader(inner,int64(base),int64(section))}
+            calls,seq=0,0
+            r=bufra.NewBufReaderAt(callback(func(b []byte, off int64)(int,error){
+                calls++
+                seq=seq*1099511628211+uint64(off)*257+uint64(len(b))
+                n,e:=inner.ReadAt(b,off)
+                if e==io.EOF{
+                    if mode==2{e=fault}
+                    if mode==3{e=otherEOF}
+                }
+                return n,e
+            }),size)
+        case "mut":
+            var i,v int
+            if n,e:=fmt.Fscan(in,&i,&v);n!=2{panic(e)}
+            data[i]=byte(v)
+        case "read":
+            var state,run,length int
+            var off int64
+            if n,e:=fmt.Fscan(in,&state,&run,&off,&length);n!=4{panic(e)}
+            b:=bytes.Repeat([]byte{0xa6},length+3)
+            n,e,trapped:=caught(r,b[1:len(b)-2],off)
+            result:="ok"
+            if trapped{n,result=0,"panic"}else{
+                switch e {
+                case nil:
+                case io.EOF:result="eof"
+                case fault:result="fault"
+                case otherEOF:result="other-eof"
+                default:result=fmt.Sprintf("err:%x",e.Error())
+                }
+            }
+            fmt.Fprintf(out,"%d %d %d %s %d %016x %x\n",state,run,n,result,calls,seq,b)
+        default:panic(kind)
+        }
+    }
+}

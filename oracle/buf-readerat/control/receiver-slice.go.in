@@ -1,0 +1,4 @@
+package control
+import "io"
+type Port struct{At io.ReaderAt}
+func Call(r *Port,b []byte,j int)(int,error){return r.At.ReadAt(b[j:],0)}

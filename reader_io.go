@@ -264,6 +264,13 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 	var adapter string
 	switch p.Imported().Path() + "." + f.Name() {
 	case "bytes.NewReader":
+		// The supported bytes.Reader surface cannot expose the saved
+		// backing capacity. In particular, neither its WriterTo method
+		// nor conversion to WriterTo/io.Copy is admitted. Only this
+		// typed constructor's direct byte conversion gets that proof.
+		if len(e.c.readerAtRecords) != 0 && len(n.Args) == 1 && !n.Ellipsis.IsValid() {
+			e.c.noteByteContentsArgument(n.Args[0])
+		}
 		adapter = "new_bytes_reader"
 	case "bytes.NewBuffer":
 		e.markStreamIO(byteBuffer)
@@ -312,6 +319,11 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 // traps, and a call is not a sibling of its own nested argument expressions.
 func (e Emitter) emitStreamMethodCall(call *ast.CallExpr, receiver ast.Expr, sig *types.Signature, method string) string {
 	recv := e.goOperandOrder(receiver)
+	readerAtFieldGraph := len(e.c.readerAtRecords) != 0 && method == "read_at" && e.readerKind(e.p.Info.TypeOf(receiver)) == offsetReader
+	var receiverOwner *types.Var
+	if readerAtFieldGraph && recv.freeTrap != nil {
+		receiverOwner = e.readerAtFieldOwner(receiver)
+	}
 	if recv.call || recv.freeTrap != nil {
 		for _, arg := range call.Args {
 			operand := e.goOperandOrder(arg)
@@ -323,6 +335,14 @@ func (e Emitter) emitStreamMethodCall(call *ast.CallExpr, receiver ast.Expr, sig
 			}
 			if recv.call && operand.trap != nil {
 				e.reject(operand.trap, "separate a stream receiver call from potentially trapping arguments")
+			}
+			// Go may check an argument's bounds or divide before an
+			// implicit receiver dereference. Rust reads the receiver first.
+			// Two direct fields of the same stable pointer can only compete
+			// at the very same nil owner; different owners or traps cannot.
+			if readerAtFieldGraph && recv.freeTrap != nil && operand.trap != nil &&
+				(receiverOwner == nil || e.readerAtFieldOwner(arg) != receiverOwner) {
+				e.reject(operand.trap, "separate a potentially trapping ReaderAt receiver from independently trapping arguments")
 			}
 		}
 	}

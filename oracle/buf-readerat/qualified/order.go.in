@@ -1,0 +1,28 @@
+package main
+import("bytes";"fmt";"strings"; p "github.com/avvmoto/buf-readerat")
+
+func panicKind(call func()) (out string) {
+    defer func(){
+        s:=fmt.Sprint(recover())
+        switch {
+        case strings.Contains(s,"slice bounds"):out="bounds"
+        case strings.Contains(s,"nil pointer"):out="nil"
+        default:out=s
+        }
+    }()
+    call()
+    return
+}
+
+func main() {
+    b:=[]byte{7}
+    fmt.Println("plain-oob",panicKind(func(){p.Window(nil,b,4)}))
+    fmt.Println("plain-nil",panicKind(func(){p.Window(nil,b,0)}))
+    fmt.Println("staged-oob",panicKind(func(){p.Staged(nil,b,4)}))
+    audit:=[]byte{0}
+    fmt.Println("record-nil",panicKind(func(){p.RecordThenInvoke(&p.Port{},b,audit)}),audit[0])
+    buf:=[]byte{0,0}
+    n,err:=p.SameOwner(&p.Port{At:bytes.NewReader([]byte{8,9}),B:buf})
+    fmt.Println("same-owner",n,buf[0],buf[1],err==nil)
+    fmt.Println("same-owner-nil",panicKind(func(){p.SameOwner(nil)}))
+}

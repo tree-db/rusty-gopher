@@ -1,0 +1,4 @@
+package control
+import "io"
+type Port struct{At io.ReaderAt; N int}
+func Change(r *Port,a io.ReaderAt){r.At=a}

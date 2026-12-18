@@ -357,13 +357,14 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		return f
 	}
 	test := func(n ast.Node, group []ast.Expr) {
+		readerAtPair := e.readerAtGetterFieldPair(group)
 		var old flags
 		for _, a := range group {
 			if a == nil {
 				continue
 			}
 			f := get(a)
-			if (old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot) {
+			if !readerAtPair && ((old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot)) {
 				e.reject(n, "separate a map, pointer or slice read from sibling calls into separate statements")
 			}
 			// Only record a new byte proof when it was needed to avoid
@@ -515,6 +516,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					checkFeatureOrder(group, detail)
 				}
 			}
+		}
+		if len(e.c.readerAtRecords) != 0 && len(group) > 1 && !readerAtPair {
+			e.checkSiblingTrapOrder(group, "ReaderAt field graph mixes calls with potentially trapping operands")
 		}
 		// Enabling a shared byte view also enables operations through
 		// ordinary compiled helpers and boxed Readers/Writers that are

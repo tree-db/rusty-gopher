@@ -1,0 +1,14 @@
+package control
+import "io"
+type Port struct { At io.ReaderAt; N int; B []byte }
+func (r *Port) Size() int { return len((r).B) }
+func (r *Port) Limit() int { return cap((r).B) }
+func (r *Port) ScoreLength() int { return (r.Size)() + r.N }
+func (r *Port) ScoreCapacity() int { return (r.Limit)() + r.N }
+const K = (len)([3]int{})
+func Folded() int { return K }
+func SameOwner(r *Port)(int,error){return (r.At).ReadAt((r).B,0)}
+func Window(a io.ReaderAt,b []byte,j int)(int,error){return a.ReadAt(b[j:],0)}
+func Staged(r *Port,b []byte,j int)(int,error){window:=b[j:];return r.At.ReadAt(window,0)}
+func RecordThenInvoke(r *Port,b,mark []byte)(int,error){a:=r.At;return a.ReadAt(b,offset(mark))}
+func offset(mark []byte)int64{mark[0]=9;return 0}

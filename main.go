@@ -220,6 +220,7 @@ type Compiler struct {
 	mutableIOField       token.Pos
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
+	readerAtRecords      map[*types.Named]bool
 	usesSubtests         bool
 	usesTestPackets      bool
 	usesSlice            bool
@@ -1239,8 +1240,8 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 			}
 			continue
 		}
-		if kind := e.readerKind(e.p.Info.TypeOf(f.Type)); kind != noReader && kind != streamReader && kind != streamWriter && kind != streamWriteCloser {
-			e.reject(f, "only exact Stream Reader, Writer and WriteCloser fields are lowered")
+		if kind := e.readerKind(e.p.Info.TypeOf(f.Type)); kind != noReader && kind != streamReader && kind != offsetReader && kind != streamWriter && kind != streamWriteCloser {
+			e.reject(f, "only exact Stream Reader, ReaderAt, Writer and WriteCloser fields are lowered")
 		}
 		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok {
 			e.reject(f.Type, "pointer fields are not lowered")
@@ -2619,6 +2620,16 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				e.reject(n, "unsupported builtin "+b.Name())
 			}
 		}
+		// Builtins reaching ordinary dispatch do not have a Rust function
+		// binding. Keep newly admitted ReaderAt field graphs fail-closed,
+		// including standalone getters with a parenthesized builtin.
+		if len(e.c.readerAtRecords) != 0 {
+			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
+				if b, ok := info.Uses[id].(*types.Builtin); ok {
+					e.reject(n, "parenthesized builtin is not lowered with ReaderAt fields: "+b.Name())
+				}
+			}
+		}
 		sig, ok := info.TypeOf(n.Fun).(*types.Signature)
 		if !ok || sig.TypeParams().Len() > 0 {
 			e.reject(n, "unsupported call signature")
@@ -3664,6 +3675,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectReaderAtFields()
 	c.collectEmptyMapValueOrder()
 	c.collectStockFloatCasts()
 	c.collectNamedSliceCastOrder()
