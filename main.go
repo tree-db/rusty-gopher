@@ -202,6 +202,7 @@ type Compiler struct {
 	usesStringCopy       bool
 	usesUnsignedNegation bool
 	usesExampleIntSlice  bool
+	usesExampleByteSlice bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
@@ -843,8 +844,8 @@ type Emitter struct {
 
 	safeByteRangeReads    map[*ast.IndexExpr]bool
 	guardedByteSuffixes   map[*ast.SliceExpr]bool
-	guardedEndianSlices map[*ast.SliceExpr]bool
-	guardedEndianCalls map[*ast.CallExpr]bool
+	guardedEndianSlices   map[*ast.SliceExpr]bool
+	guardedEndianCalls    map[*ast.CallExpr]bool
 	countedIntScalarCalls map[*ast.CallExpr]bool
 }
 
@@ -2305,6 +2306,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							}
 							e.c.usesExampleIntSlice = true
 							args = append(args, "crate::go_example::render_ints(&("+e.eval(arg, nil)+"))")
+							continue
+						}
+						if e.example && e.c.pkgs["fmt"] == nil && goBytes(t) && len(n.Args) == 1 {
+							e.c.usesExampleByteSlice = true
+							e.c.noteByteContentsArgument(arg)
+							args = append(args, "crate::go_example::render_bytes(&("+e.eval(arg, nil)+"))")
 							continue
 						}
 						if goFloat32(t) {

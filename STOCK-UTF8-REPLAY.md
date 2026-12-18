@@ -44,7 +44,8 @@ This production packet verifies all 15 original unit tests and 16 original
 Examples **in Go** and does not count them as native Rust tests. The 33
 original benchmarks are inventoried, not executed. The default production
 replay does not depend on where a newer compiler stops in the original test
-suite. A native replay of those tests needs a separate qualification.
+suite. The separate [native stdout example replay](STOCK-UTF8-EXAMPLES-REPLAY.md)
+covers all 16 originals; native unit tests and benchmarks are still open.
 
 To inspect either recorded original-test checkpoint with its corresponding
 compiler binary, run just the diagnostic probe (no production parity loop):
