@@ -1,0 +1,13 @@
+package control
+
+import "testing"
+
+func TestOriginalPanicOrder(t *testing.T) {
+	b := []byte{3}
+	defer func() {
+		if recover() == nil || b[0] != 9 {
+			t.Fatalf("expected Go panic after Mark wrote 9, observed %d", b[0])
+		}
+	}()
+	Value(0, b)
+}

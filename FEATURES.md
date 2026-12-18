@@ -21,6 +21,8 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 
 ## Real package receipts
 
+- [Natural-sort v1.0.0](GO-NATURAL-V100-REPLAY.md): the complete original Go tree translates with exact decimal `ParseUint(10,64)` and copied constant string test rows. Both untouched units and the stdout Example pass in Go-free Rust debug/release; 17,506 independent comparisons per profile.
+
 - [Buffered ReaderAt](GO-BUF-READERAT-REPLAY.md): exact constructor-owned `io.ReaderAt` fields reuse the native reader handle. All three untouched originals and the external stdout Example pass in Rust debug/release across two declared selections; 8,192 state transitions per Rust profile.
 
 - TreeDB `internal/strictjson` at `ef5b689e…`: both source files unchanged; original Go test and generated Rust debug/release tests, 9,050 independent comparisons.

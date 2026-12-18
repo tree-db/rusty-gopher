@@ -1,0 +1,11 @@
+package control
+
+import (
+	"errors"
+	"strconv"
+)
+
+func Cause(s string) error {
+	_, err := strconv.ParseUint(s, 10, 64)
+	return errors.Unwrap(err)
+}

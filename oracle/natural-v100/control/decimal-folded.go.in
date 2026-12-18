@@ -1,0 +1,5 @@
+package control
+import "strconv"
+const N = len([1]func(){func(){_,_=strconv.ParseUint("37",10,64)}})
+func Id(x int)int{return x}
+func Value(d int)int{return N+10/d+Id(7)}

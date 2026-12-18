@@ -1,0 +1,34 @@
+package main
+import(
+    "bufio"
+    "encoding/hex"
+    "fmt"
+    "os"
+    "strconv"
+    "strings"
+    "github.com/maruel/natural"
+)
+func decode(h string) string {
+    if h=="-"{return ""}
+    b,e:=hex.DecodeString(h)
+    if e!=nil{panic(e)}
+    return string(b)
+}
+func main(){
+    in:=bufio.NewScanner(os.Stdin)
+    out:=bufio.NewWriter(os.Stdout)
+    defer out.Flush()
+    for in.Scan(){
+        f:=strings.Fields(in.Text())
+        if f[0]=="C" {
+            a,b:=decode(f[1]),decode(f[2])
+            fmt.Fprintf(out,"C %t %t\n",natural.Less(a,b),natural.Less(b,a))
+        }else if f[0]=="P" {
+            n,e:=strconv.ParseUint(decode(f[1]),10,64)
+            msg:="-"
+            if e!=nil{msg=hex.EncodeToString([]byte(e.Error()))}
+            fmt.Fprintf(out,"P %d %s\n",n,msg)
+        }else{panic(f[0])}
+    }
+    if e:=in.Err();e!=nil{panic(e)}
+}

@@ -1,0 +1,8 @@
+package control
+import "testing"
+func TestUnsupported(t *testing.T) {
+    rows := [][2]string{{"a","b"}}
+    var nested [][][2]string
+    for _, r := range rows { if r[0]!="a"{t.Fatal("wrong row")} }
+    if len(nested)!=0 { t.Fatal("wrong nil shape") }
+}

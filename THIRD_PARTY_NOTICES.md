@@ -137,3 +137,6 @@ The [original Go-Glob package](https://github.com/ryanuber/go-glob/tree/51a8f68e
 The unchanged buffered ReaderAt implementation and tests in
 `upstream/avvmoto-buf-readerat-a17c8cb` come from [avvmoto/buf-readerat at a17c8cb](https://github.com/avvmoto/buf-readerat/tree/a17c8cb89270182cddc7633ee61c5512292025bb),
 under its included [MIT license](upstream/avvmoto-buf-readerat-a17c8cb/LICENSE).
+
+The unchanged [natural v1.0.0 package](https://github.com/maruel/natural/tree/43ad3fe5fd87502a0672a9dc2e03d43987ca7617)
+is archived in `upstream/natural-v100` under its included [Apache 2.0 license](upstream/natural-v100/LICENSE).

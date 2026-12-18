@@ -1,0 +1,7 @@
+package control
+import "testing"
+func TestUnsupported(t *testing.T) {
+    s:="x"
+    rows := [][2]string{{s,"y"}}
+    for _, r:=range rows{if r[0]!="x"{t.Fatal("wrong dynamic row")}}
+}

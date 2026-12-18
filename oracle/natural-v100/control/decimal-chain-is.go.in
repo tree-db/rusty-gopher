@@ -1,0 +1,11 @@
+package control
+
+import (
+	"errors"
+	"strconv"
+)
+
+func CompareToFreshError(s string) bool {
+	_, err := strconv.ParseUint(s, 10, 64)
+	return errors.Is(err, errors.New("invalid syntax"))
+}

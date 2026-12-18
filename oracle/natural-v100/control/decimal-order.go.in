@@ -1,0 +1,5 @@
+package control
+import "strconv"
+func Parse(s string)(uint64,error){return strconv.ParseUint(s,10,64)}
+func Mark(b []byte)int{b[0]=9;return 1}
+func Value(d int,b []byte)int{return 10/d+Mark(b)}

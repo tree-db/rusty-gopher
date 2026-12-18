@@ -1,0 +1,10 @@
+package control
+
+import "testing"
+
+func TestOriginalCapacity(t *testing.T) {
+	got := Spare("abc")
+	if got != 7 {
+		t.Fatalf("pinned Go conversion yielded %d, expected 7", got)
+	}
+}
