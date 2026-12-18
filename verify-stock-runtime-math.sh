@@ -95,4 +95,88 @@ GO
 rc=0; "$c" translate --source "$w/bad" --package . --tests omit --postprocess none --out "$w/bad-output" >"$w/bad.log" 2>&1 || rc=$?
 [[ $rc == 2 && ! -e "$w/bad-output" && ! -L "$w/bad-output" ]]
 grep -Fq 'only one read-only global binding per declaration' "$w/bad.log"
-echo 'PASS: 5 unchanged Go files, original TestMulUintptr and overflow mutant, 4,096 independent arithmetic rows in each Go-free Rust profile, deterministic emission, and atomic refusal of initialized multi-globals.'
+
+probe() {
+ mkdir -p "$w/$1/cmd/witness"
+ printf 'module example.org/word-safety\n\ngo 1.26.3\n' >"$w/$1/go.mod"
+}
+reject_probe() {
+ local dir=$1 expected=$2 rc=0
+ "$c" translate --source "$w/$dir" --package . --tests omit --postprocess none --out "$w/$dir-output" >"$w/$dir.log" 2>&1 || rc=$?
+ [[ $rc == 2 && ! -e "$w/$dir-output" && ! -L "$w/$dir-output" ]]
+ grep -Fq "$expected" "$w/$dir.log"
+}
+probe shadow
+cat >"$w/shadow/zero.go" <<'GO'
+package p
+var a, b uintptr
+func word() uintptr { return b }
+func Local(b uintptr) uintptr { return a + b + word() }
+GO
+cat >"$w/shadow/shadow_test.go" <<'GO'
+package p
+import "testing"
+func TestShadow(t *testing.T) {
+ if a != 0 || b != 0 || Local(7) != 7 { t.Fatal("shadowing changed a zero or a local") }
+}
+GO
+(cd "$w/shadow"; go test -p 1 -count=1 .)
+"$c" translate --source "$w/shadow" --package . --tests unit-examples --postprocess none --out "$w/shadow-output"
+native "$w/shadow-output" test --locked --offline --release >"$w/shadow.log" 2>&1
+grep -Eq '::g_TestShadow \.\.\. ok$' "$w/shadow.log"
+
+for probe_name in group-cap word-cap; do
+ probe "$probe_name"
+ cat >"$w/$probe_name/p.go" <<'GO'
+package p
+//go:noinline
+func Run(s string) (int,int) { b:=[]byte(s); b[0]=3; return int(b[0]),cap(b) }
+GO
+ if [[ $probe_name == group-cap ]]; then
+    cat >>"$w/$probe_name/p.go" <<'GO'
+var a,b int
+func Zero() int { return a+b }
+GO
+    reason='grouped zero scalar globals'
+ else
+    cat >>"$w/$probe_name/p.go" <<'GO'
+type item struct{ W uintptr }
+var rows=[]item{{7}}
+func Load() uintptr { for _, row:=range rows { return row.W }; return 0 }
+GO
+    reason='flat records with numeric uintptr fields'
+ fi
+ cat >"$w/$probe_name/cmd/witness/main.go" <<'GO'
+package main
+import (
+ "fmt"
+ p "example.org/word-safety"
+)
+func main(){ fmt.Println(p.Run("abc")) }
+GO
+ (cd "$w/$probe_name"; go run -p 1 ./cmd/witness) | cmp - <(printf '3 32\n')
+ reject_probe "$probe_name" "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using $reason"
+done
+
+probe group-order
+cat >"$w/group-order/p.go" <<'GO'
+package p
+var a,b int
+func touch(a []int)int{a[0]=9;return 4}
+func Run(d int,a []int)int{return 10/d+touch(a)}
+GO
+cat >"$w/group-order/cmd/witness/main.go" <<'GO'
+package main
+import (
+ "fmt"
+ p "example.org/word-safety"
+)
+func main(){
+ a:=[]int{0}
+ defer func(){ if recover()!=nil { fmt.Println(a[0]) } }()
+ p.Run(0,a)
+}
+GO
+(cd "$w/group-order"; go run -p 1 ./cmd/witness) | cmp - <(printf '9\n')
+reject_probe group-order 'grouped zero globals graph mixes calls with potentially trapping operands'
+echo 'PASS: 5 unchanged Go files, original TestMulUintptr and overflow mutant, 4,096 independent arithmetic rows/profile, deterministic emission, grouped-global shadowing, and atomic refusals for grouped initialization, capacity, and operand order.'

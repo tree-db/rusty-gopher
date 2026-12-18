@@ -55,9 +55,14 @@ type Compiler struct {
 
 	byteIndexedGenericOrder bool
 	numericUintptrOrder     bool
+	usesNumericWordRecord   bool
+	usesGroupedZeroGlobals  bool
+	numericWordRecordOrder  bool
+	groupedZeroGlobalOrder  bool
 	integerExtremumOrder    bool
 	bitsRotate64Order       bool
 	bitsTrailingZeros8Order bool
+	nativeBitCountOrder     bool
 	floatPredicateOrder     bool
 	standardPCG             bool
 	pcgLocals               map[*types.Var]*pcgLocal
@@ -244,6 +249,7 @@ type Compiler struct {
 	usesBitsLen64                           bool
 	usesRotate64                            bool
 	usesBitsTrailingZeros8                  bool
+	usesNativeBitCounts                     nativeBitCount
 	usesBytesReaderSeek                     bool
 	bufferWritePos                          token.Pos
 
@@ -1092,6 +1098,10 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	var b strings.Builder
 	de := "Clone, Debug, Default"
 	record := e.p.Info.Defs[a.Name].Type()
+	if e.c.numericWordRecord(record) {
+		// Only declarations actually emitted tighten the capacity guard.
+		e.c.usesNumericWordRecord = true
+	}
 	hasIO := e.recordHasIO(record)
 	if hasIO {
 		de = "Clone, Default"
@@ -1724,6 +1734,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if e.exactBitsTrailingZeros8(n) {
 			return e.emitBitsTrailingZeros8(n)
+		}
+		if op := e.nativeBitCountCall(n); op != 0 {
+			return e.emitNativeBitCount(n, op)
 		}
 		if out := e.emitPCGMethod(n); out != "" {
 			return out
@@ -3403,6 +3416,7 @@ func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
 	c.collectBitsTrailingZeros8Order()
+	c.collectNativeBitCountOrder()
 	c.collectFloatPredicateOrder()
 	c.collectNativePCG()
 	c.collectWrappedErrorOrder()
@@ -3417,6 +3431,7 @@ func (c *Compiler) emit() {
 	c.collectByteCountOrder()
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
+	c.collectWordRecordsAndGroupedGlobals()
 	c.collectStringCursorOrder()
 	c.collectUTF8RuneCodecOrder()
 	c.collectPaddedDecimalOrder()
@@ -3588,8 +3603,9 @@ func (c *Compiler) emit() {
 								body.WriteString("// Go type checker verified a compile-only flag.Value witness.\n")
 								continue
 							}
-							for _, item := range e.globalVarSpecs(vs) {
-								decl, symbol, private := e.globalDecl(item)
+							items := e.globalVarSpecs(vs)
+							for _, item := range items {
+								decl, symbol, private := e.globalDecl(item, len(items) > 1)
 								body.WriteString(decl)
 								if private {
 									internalNames = append(internalNames, symbol)

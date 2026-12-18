@@ -209,6 +209,7 @@ The flat-record global subset admits a private immutable literal record and an e
 ### Native bit rotation and purego GoMetro
 
 - Exact imported `math/bits.RotateLeft64` maps to Rust's unsigned 64-bit rotation; argument order is checked and counts retain Go's modulo-64 semantics. The rest of `math/bits` need not be translated for this adapter.
+- Exact direct `math/bits.OnesCount8` and `math/bits.Len(uint)` use native Rust byte popcount and 64-bit word length with checked evaluation order and typed provenance. [Replay and TreeDB scope](NATIVE-BIT-COUNTS.md).
 - Local unsigned value arrays admit constant in-bounds element `+=` and `^=` with a once-only RHS. Addressed, sliced, captured and global arrays, signed elements and dynamic slots do not gain this route.
 - The complete untouched GoMetro purego production package translates using these features and native endian reads. [Production replay](GO-METRO-REPLAY.md) compares three public APIs over 10,040 cases in Go-free Rust debug/release; original tests run in Go only.
 

@@ -129,6 +129,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "singleton bytes.Count"
 	case c.usesBitsTrailingZeros8:
 		feature = "math/bits.TrailingZeros8"
+	case c.usesNativeBitCounts != 0:
+		feature = "native bit counts"
 	case c.exactFloatMath["IsInf"] || c.exactFloatMath["IsNaN"]:
 		feature = "math.IsNaN or math.IsInf"
 	case c.usedPCG:
@@ -143,6 +145,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "read-only global scalar slice range"
 	case c.numericTestDiagOrder:
 		feature = "native numeric test diagnostics"
+	case c.usesGroupedZeroGlobals:
+		feature = "grouped zero scalar globals"
+	case c.usesNumericWordRecord:
+		feature = "flat records with numeric uintptr fields"
 	case c.usesSliceCompound:
 		feature = "compound slice update"
 	case c.usesItoa:

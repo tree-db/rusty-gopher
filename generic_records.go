@@ -55,6 +55,22 @@ func (c *Compiler) plainRecordField(t types.Type) bool {
 	return genericScalar(t) || c.numericUintptrOrder && types.Identical(t, types.Typ[types.Uintptr])
 }
 
+func (c *Compiler) numericWordRecord(t types.Type) bool {
+	if !c.numericUintptrOrder || t == nil || !c.checkPlainRecord(t, false) {
+		return false
+	}
+	r, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for i := 0; i < r.NumFields(); i++ {
+		if types.Identical(r.Field(i).Type(), types.Typ[types.Uintptr]) {
+			return true
+		}
+	}
+	return false
+}
+
 func recordConcreteKey(n *types.Named) string {
 	a := make([]string, n.TypeArgs().Len())
 	for i := range a {

@@ -117,16 +117,25 @@ func (e Emitter) staticRecordRowReference(x ast.Expr, row types.Type) bool {
 
 // A same-type declaration without initializers starts with independent
 // zero values and has no order or side-effect dependency between names.
-func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
+func (c *Compiler) groupedZeroScalarGlobals(s *ast.ValueSpec, info *types.Info) bool {
 	if len(s.Names) <= 1 || len(s.Values) != 0 || s.Type == nil ||
-		!e.c.plainRecordField(e.p.Info.TypeOf(s.Type)) {
+		!c.plainRecordField(info.TypeOf(s.Type)) {
+		return false
+	}
+	for _, id := range s.Names {
+		if id.Name == "_" {
+			return false
+		}
+	}
+	return true
+}
+
+func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
+	if !e.c.groupedZeroScalarGlobals(s, e.p.Info) {
 		return []*ast.ValueSpec{s}
 	}
 	out := make([]*ast.ValueSpec, 0, len(s.Names))
 	for _, id := range s.Names {
-		if id.Name == "_" {
-			return []*ast.ValueSpec{s}
-		}
 		item := *s
 		item.Names = []*ast.Ident{id}
 		out = append(out, &item)
@@ -134,7 +143,7 @@ func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
 	return out
 }
 
-func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool) {
+func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string, private bool) {
 	if len(s.Names) != 1 || len(s.Values) > 1 || s.Names[0].Name == "_" {
 		e.reject(s, "only one read-only global binding per declaration")
 	}
@@ -298,8 +307,16 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 		}
 		value = e.eval(x, t)
 	}
-	n := name(id.Name)
-	return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n, false
+	public := name(id.Name)
+	leaf, reexport := public, public
+	if grouped {
+		e.c.usesGroupedZeroGlobals = true
+		// Go locals may shadow a package variable. Rust rejects shadowing
+		// a leaf's static, so put only its re-export at the ordinary name.
+		leaf = "_g_grouped_global_" + public
+		reexport = leaf + " as " + public
+	}
+	return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", leaf, typ, value), reexport, false
 }
 
 func containsErrorField(t types.Type) bool {

@@ -58,7 +58,7 @@ func (e Emitter) emitBitsRotate64(n *ast.CallExpr) string {
 }
 
 func (c *Compiler) recordNativeBits() {
-	if !c.usesRotate64 && !c.usesBitsTrailingZeros8 {
+	if !c.usesRotate64 && !c.usesBitsTrailingZeros8 && c.usesNativeBitCounts == 0 {
 		return
 	}
 	key := "go2rust-stdlib-adapters.json"
@@ -75,6 +75,12 @@ func (c *Compiler) recordNativeBits() {
 	}
 	if c.usesBitsTrailingZeros8 {
 		stamp.Provided = append(stamp.Provided, "math/bits.TrailingZeros8 (native Rust unsigned byte trailing zeros)")
+	}
+	if c.usesNativeBitCounts&nativeOnesCount8 != 0 {
+		stamp.Provided = append(stamp.Provided, "math/bits.OnesCount8 (native Rust unsigned byte population count)")
+	}
+	if c.usesNativeBitCounts&nativeWordLen != 0 {
+		stamp.Provided = append(stamp.Provided, "math/bits.Len (native Rust 64-bit unsigned word length)")
 	}
 	raw, err := json.Marshal(stamp)
 	if err != nil {
