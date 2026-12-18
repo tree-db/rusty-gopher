@@ -23,7 +23,7 @@ func active(d []byte) int {
 }
 func main(){fmt.Println("control", active([]byte{66}), candidate("XYZ"))}
 GO
-for mode in write capacity reslice escape indirect address forwarded cap_round; do
+for mode in write capacity reslice escape indirect address forwarded forwarded_cap cap_round; do
  mkdir "$g/$mode"
  cp "$w/range-base" "$g/$mode/main.go"
 done
@@ -54,6 +54,14 @@ GO
 cat >>"$g/forwarded/main.go" <<'GO'
 func observe(b []byte) int { return len(b) }
 func wrap(b []byte) int { return observe(b) }
+func candidate(s string) int { return wrap([]byte(s)) }
+GO
+cat >>"$g/forwarded_cap/main.go" <<'GO'
+//go:noinline
+func observe(b []byte) int { b[0]='R'; return cap(b) }
+//go:noinline
+func wrap(b []byte) int { return observe(b) }
+//go:noinline
 func candidate(s string) int { return wrap([]byte(s)) }
 GO
 cat >>"$g/cap_round/main.go" <<'GO'
@@ -190,13 +198,13 @@ func run(k int, s string) { fmt.Println(1/k, consume([]byte(s))) }
 func main() { run(0,"A") }
 GO
 
-for unit in ok write capacity reslice escape indirect address forwarded cap_round unsafe_key unsafe_header effect direct_order grow_negative grow_nil builder_copy builder_cap width precision named uintptr tag_order tag_hidden_order tag_method_order direct_byte_read_order; do
+for unit in ok write capacity reslice escape indirect address forwarded forwarded_cap cap_round unsafe_key unsafe_header effect direct_order grow_negative grow_nil builder_copy builder_cap width precision named uintptr tag_order tag_hidden_order tag_method_order direct_byte_read_order; do
  (cd "$g"; go build -p 1 -buildvcs=false "-gcflags=all=$flag" -o "$w/go-control-$unit" "./$unit")
 done
 for unit in unsafe_key unsafe_header direct_order grow_negative grow_nil tag_order tag_hidden_order tag_method_order direct_byte_read_order; do
  if "$w/go-control-$unit" >"$w/go-control-$unit.out" 2>&1; then exit 1; fi
 done
-for unit in ok write capacity reslice escape indirect address forwarded cap_round effect builder_copy builder_cap width precision named uintptr; do
+for unit in ok write capacity reslice escape indirect address forwarded forwarded_cap cap_round effect builder_copy builder_cap width precision named uintptr; do
  "$w/go-control-$unit" >"$w/go-control-$unit.out"
 done
 python3 -E - "$w" <<'PY'
@@ -217,6 +225,8 @@ assert out('direct_byte_read_order').startswith(b'65 65\n') and b'divide by zero
 assert out('named')==b'own-formatter\n'
 assert out('effect') == b'callee evaluated\n'
 assert out('cap_round') == b'control 66 8\n'
+assert out('forwarded') == b'control 66 3\n'
+assert out('forwarded_cap') == b'control 66 32\n'
 assert out('grow_negative').startswith(b'Grow argument evaluated\n') and b'strings.Builder.Grow: negative count' in out('grow_negative')
 assert out('grow_nil').startswith(b'Grow nil argument evaluated\n') and b'nil pointer' in out('grow_nil')
 for mode in ('unsafe_key','unsafe_header','direct_order'):
@@ -227,8 +237,8 @@ translate(){
  "$compiler" translate --source "$g" --package "./$1" --tests omit \
   --append-profile "$heap" --postprocess none --out "$w/rust-control-$1"
 }
-for unit in ok grow_negative grow_nil; do translate "$unit"; done
-for unit in write capacity reslice escape indirect address forwarded cap_round unsafe_key unsafe_header effect direct_order builder_copy builder_cap width precision named uintptr tag_order tag_hidden_order tag_method_order direct_byte_read_order; do
+for unit in ok forwarded grow_negative grow_nil; do translate "$unit"; done
+for unit in write capacity reslice escape indirect address forwarded_cap cap_round unsafe_key unsafe_header effect direct_order builder_copy builder_cap width precision named uintptr tag_order tag_hidden_order tag_method_order direct_byte_read_order; do
  if translate "$unit" >"$w/refused-control-$unit.log" 2>&1; then
   echo "unexpected control admission: $unit" >&2
   exit 1
@@ -237,7 +247,7 @@ for unit in write capacity reslice escape indirect address forwarded cap_round u
  fi
  test ! -e "$w/rust-control-$unit"
 done
-for unit in write capacity reslice escape indirect forwarded cap_round; do
+for unit in write capacity reslice escape indirect forwarded_cap cap_round; do
  grep -Fq 'dynamic string-to-byte conversion' "$w/refused-control-$unit.log"
 done
 grep -Eq 'scalar address requires|dynamic string-to-byte conversion' "$w/refused-control-address.log"
