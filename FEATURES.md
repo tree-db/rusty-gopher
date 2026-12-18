@@ -277,7 +277,13 @@ The flat-record global subset admits a private immutable literal record and an e
   collisions keep the public Rust package name while the conflicting leaf
   symbol is reserved. Local, parameter, result, receiver, block and type-switch
   bindings still use Go scope; [replay](verify-constant-shadow.sh).
-  Translated uses still take their exact Go constant value. Named
+  Translated uses still take their exact Go constant value. Private untyped
+  integer and rune constants beyond their Go default width remain
+  compile-time values at their checked use sites, not Rust declarations.
+  An oversized untyped export is refused rather than assigned a Rust ABI;
+  a representable explicitly typed export keeps its scalar type.
+  [Replay](verify-wide-constant.sh) checks positive and negative values,
+  context typing, and both native profiles. Named
   record integer padding is erased, without any Rust memory-layout promise.
   Unkeyed literals with blank padding reject. An unnamed scalar slice in
   a test row keeps Go's shared backing and is not given Rust record equality. Go's

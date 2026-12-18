@@ -1023,6 +1023,9 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	if want != nil {
 		t = want
 	}
+	if untypedIntegerOutsideDefault(t, tv.Value) {
+		e.reject(n, "wide untyped integer constant requires a representable typed use")
+	}
 	s := e.basic(t, n)
 	if s == "f64" {
 		if tv.Value.Kind() != constant.Int && tv.Value.Kind() != constant.Float {
@@ -3326,6 +3329,15 @@ func (c *Compiler) emit() {
 								e.reject(id, "blank constant")
 							}
 							o := p.Info.Defs[id].(*types.Const)
+							if untypedIntegerOutsideDefault(o.Type(), o.Val()) {
+								if o.Exported() {
+									e.reject(id, "exported untyped integer constant exceeds its Go default width; no Rust scalar export")
+								}
+								// Checked uses already carry the exact Go constant
+								// with the type required by that expression. A
+								// private declaration needs no runtime Rust object.
+								continue
+							}
 							if b, ok := types.Unalias(o.Type()).(*types.Basic); ok && goStr(b) {
 								// Go references use the type checker's exact constant bytes.
 								if o.Exported() {
