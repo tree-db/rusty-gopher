@@ -47,3 +47,16 @@ The two unchanged Go blobs are:
 `glob.go` `e67db3be183f75c09bda284b21123a1c6d0138f3`,
 `glob_test.go` `fa4edee2bb8565dcdf6d61efa3a5762d854c038c`.
 The original [MIT license](upstream/go-glob-51a8f68/LICENSE) is included.
+
+## Shared runtime ownership
+
+A Rust crate may use both string and byte partition operations. The
+generator defines the common byte-window helper once for its first
+requester: search and string split, Cut, or byte split and replacement.
+No helper is emitted if none of those operations is present.
+
+Run `./verify-byte-window-sharing.sh` to exercise separate mixed
+`strings.Split` plus `bytes.Split` and `strings.Split` plus `bytes.Replace`
+crates, and a byte-only control. Each compares 4,115 results to Go
+in both Go-free Rust profiles, checking malformed bytes, empty and nil
+inputs, field contents, and exact slice lengths and capacities.

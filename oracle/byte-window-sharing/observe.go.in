@@ -1,0 +1,53 @@
+package main
+
+import (
+ "bufio"
+ "encoding/hex"
+ "fmt"
+ "os"
+ "strings"
+
+ bs "replay.invalid/byte-window/byteonly"
+ r "replay.invalid/byte-window/mixedreplace"
+ s "replay.invalid/byte-window/mixedsplit"
+)
+
+func decode(h string) []byte {
+ if h=="~" { return nil }
+ b,err:=hex.DecodeString(h); if err!=nil { panic(err) }; return b
+}
+
+func text(out *bufio.Writer, fields []string) {
+ fmt.Fprintf(out," T:%t:%d:%d",fields==nil,len(fields),cap(fields))
+ for _,f:=range fields {fmt.Fprintf(out,":%x",f)}
+}
+
+func data(out *bufio.Writer, b []byte) { fmt.Fprintf(out,":%t:%d:%d:%x",b==nil,len(b),cap(b),b) }
+
+func split(out *bufio.Writer, fields [][]byte) {
+ fmt.Fprintf(out," B:%t:%d:%d",fields==nil,len(fields),cap(fields))
+ for _,f:=range fields {data(out,f)}
+}
+
+func replace(out *bufio.Writer, src,pattern []byte, f func([]byte,[]byte,[]byte,int)[]byte) {
+ fmt.Fprintf(out," R")
+ for _,n:=range []int{-1,0,1,3} {data(out,f(src,pattern,[]byte{0,'$',255},n))}
+}
+
+func main() {
+ scan:=bufio.NewScanner(os.Stdin)
+ out:=bufio.NewWriter(os.Stdout); defer out.Flush()
+ for scan.Scan() {
+  rec:=strings.Split(scan.Text(),"\t")
+  if len(rec)!=3 || rec[0]!="P" {panic("bad test input")}
+  a,b:=decode(rec[1]),decode(rec[2])
+  switch os.Args[1] {
+  case "mixedsplit": text(out,s.Text(string(a),string(b))); split(out,s.Split(a,b))
+  case "mixedreplace": text(out,r.Text(string(a),string(b))); replace(out,a,b,r.Replace)
+  case "byteonly": split(out,bs.Split(a,b)); replace(out,a,b,bs.Replace)
+  default: panic("unexpected graph mode")
+  }
+  fmt.Fprintln(out)
+ }
+ if err:=scan.Err();err!=nil {panic(err)}
+}

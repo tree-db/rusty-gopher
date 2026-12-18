@@ -1,0 +1,35 @@
+use go2rust_output::{go_slice::{Slice,SliceArrayBounds},__PACKAGE__ as staged};
+use std::panic::{AssertUnwindSafe,catch_unwind};
+fn caught(f:impl FnOnce())->String {
+    match catch_unwind(AssertUnwindSafe(f)) {
+       Ok(()) => "ok".to_owned(),
+       Err(e)=>{
+           if let Some(b)=e.downcast_ref::<SliceArrayBounds>() {
+              return format!("runtime.boundsError:{b}");
+           }
+           format!("string:{}",e.downcast_ref::<String>().expect("unexpected panic class"))
+       }
+    }
+}
+fn hex(s:&Slice<u8>)->String{s.to_vec().iter().map(|x|format!("{x:02x}")).collect()}
+fn main(){
+    std::panic::set_hook(Box::new(|_|{}));
+    for n in 0..=6 {
+        for kind in 0..4 {
+            for mode in 0..2 {
+                let back=Slice::literal(vec![1,2,3,4,5,6,7,8]);
+                let b=if mode==1 {Slice::<u8>::default()} else {back.view(Some(2),Some(2+n),Some(8))};
+                let log=Slice::literal(vec![0]);
+                let s=caught(||staged::g_Apply(b.clone(),back.clone(),log.clone(),kind&1!=0,kind&2!=0));
+                println!("{} {} {} {} [{}] {} {}/{}",n,kind,mode,s,log.get(0),hex(&back),b.len(),b.cap());
+            }
+        }
+    }
+    for n in [0usize,1,63,64,65] {
+        let back=Slice::<u8>::make(68,None);
+        let b=back.view(Some(1),Some(1+n),Some(67));
+        let one=caught(||staged::g_StoreOne(b.clone(),3));
+        let max=caught(||staged::g_StoreMax(b.clone(),4));
+        println!("widths {} {} | {} | {}",n,one,max,hex(&back));
+    }
+}

@@ -963,3 +963,4 @@ a length-only control. Same-package benchmark replay is unchanged.
 - [String metrics (smetrics)](SMETRICS-REPLAY.md): all 14 unchanged Go files, seven original unit roots, and 4,096 exact all-API comparisons per Rust profile. Scoped binary64 scalar increments and private value-only pointer fixture tables.
 
 - [Go-Glob](GO-GLOB-REPLAY.md): both unchanged Go files and four original tests qualify in Rust. Exact direct `strings.Split` and `strings.HasSuffix` are raw-byte compatible, including malformed text.
+- [Fixed byte-array stores and modern pgx](JACKC-PGX-FIXED-STORE.md): all three original pgio production files and nine original write tests pass in native Rust. The 14 omitted read roots are accounted for explicitly.

@@ -1,5 +1,17 @@
 package main
 
+// All emitting adapter families using byte_window_index claim it here.
+// Keeping the first request's position preserves ordinary Rust output
+// ordering without requiring one family to know which others are enabled.
+func (c *Compiler) appendByteWindowIndex() {
+	if c.emittedByteWindowIndex {
+		return
+	}
+	c.emittedByteWindowIndex = true
+	const std = "src/go_std.rs"
+	c.files[std] = append(c.files[std], []byte(byteWindowIndexRuntime)...)
+}
+
 const byteWindowIndexRuntime = `
 pub(crate) fn byte_window_index(bytes:&[u8], needle:&[u8])->Option<usize>{
     match needle {

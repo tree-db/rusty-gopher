@@ -103,9 +103,8 @@ func (c *Compiler) appendByteEdits() {
 	if c.byteEdits&(byteReplace|byteSplit|byteTrimSpace) != 0 {
 		c.files[std] = append(c.files[std], []byte(byteSeqRuneRuntime)...)
 	}
-	if c.byteEdits&(byteReplace|byteSplit) != 0 &&
-		c.searchPrimitives&(byteIndex|stringSplitAfter) == 0 && !c.usesStringCut {
-		c.files[std] = append(c.files[std], []byte(byteWindowIndexRuntime)...)
+	if c.byteEdits&(byteReplace|byteSplit) != 0 {
+		c.appendByteWindowIndex()
 	}
 	for _, add := range []struct {
 		use           byteEdits

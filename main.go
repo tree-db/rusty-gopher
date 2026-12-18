@@ -140,12 +140,13 @@ type Compiler struct {
 	runeUnicodeOrder                      bool
 	runeUnicodeOps                        unicodeRuneOperation
 
-	searchPrimitives     searchPrimitives
-	stringPartitionOrder bool
-	usesTypedPanic       bool
-	stockArithmetic      *stockArithmeticPlan
-	typedPanicProduction bool
-	typedPanicTests      bool
+	searchPrimitives       searchPrimitives
+	emittedByteWindowIndex bool
+	stringPartitionOrder   bool
+	usesTypedPanic         bool
+	stockArithmetic        *stockArithmeticPlan
+	typedPanicProduction   bool
+	typedPanicTests        bool
 
 	usesBuiltinPrintln    bool
 	usesStaticDefers      bool
@@ -329,6 +330,8 @@ type Compiler struct {
 	allowHostTrig        bool
 
 	usesIndexedStringAppend   bool
+	fixedByteArrayStores      map[*ast.AssignStmt]*fixedByteStore
+	usesFixedByteArrayStore   bool
 	usesPrivateConstBytes     bool
 	projectedTestBytes        map[*types.Var]*projectedTestBytes
 	testFixtureReadArgs       map[*ast.CallExpr]map[int]bool
@@ -2928,6 +2931,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if store := e.c.fixedByteArrayStores[n]; store != nil {
+			return e.fixedByteArrayStore(n, store)
+		}
 		if out := e.emitLegacyRandDecl(n); out != "" {
 			return out
 		}
@@ -3663,6 +3669,7 @@ func (c *Compiler) emit() {
 	c.collectFixedRecordTables()
 	c.collectProjectedPointerTables()
 	c.collectFloatScalarSteps()
+	c.collectFixedByteArrayStores()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
 	var recordLedger []*recordInstance
@@ -3993,12 +4000,8 @@ func (c *Compiler) emit() {
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(joinRuntime)...)
 		}
 		features = c.addStringScans(features)
-		// Preserve the previous runtime order for each adapter family. The
-		// first byte-window user emits the shared helper exactly once.
-		windowRuntime := byteWindowIndexRuntime
 		if c.searchPrimitives&(byteIndex|stringSplitAfter|stringSplit) != 0 {
-			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(windowRuntime)...)
-			windowRuntime = ""
+			c.appendByteWindowIndex()
 		}
 		features = c.addSearchPrimitives(features)
 		if c.usesUnicodeLower {
@@ -4008,7 +4011,8 @@ func (c *Compiler) emit() {
 		}
 		if c.usesStringCut {
 			features = append(features, quote("strings.Cut"))
-			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(windowRuntime+stringCutRuntime)...)
+			c.appendByteWindowIndex()
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(stringCutRuntime)...)
 		}
 		if c.usesStringPrefix {
 			features = append(features, quote("strings.HasPrefix"))
@@ -4110,6 +4114,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesFixedByteArrayStore {
+			ts += fixedByteArrayStoreRuntime
+		}
 		if c.usesFlatRecordSliceDeepEqual {
 			ts += flatRecordTestSliceRuntime
 		}
