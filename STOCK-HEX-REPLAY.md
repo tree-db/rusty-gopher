@@ -51,6 +51,9 @@ the original order.
 
 The original package's 12 unit tests and six Examples pass in actual Go.
 The four benchmark roots are enumerated but not executed. This is **not**
-a port of the original test suite: `--tests unit-examples` still refuses
-the nested byte-slice table in `hex_test.go:21`. This replay makes no
-throughput or allocator-capacity claim for `strings.Builder.Grow`.
+a port of the full original test suite: unfiltered `--tests unit-examples`
+still refuses appending to a shared private byte fixture in `hex_test.go:51`.
+The separate [stock Hex unit replay](STOCK-HEX-UNITS-REPLAY.md)
+qualifies six original semantic tests without claiming the omitted roots.
+This production replay makes no throughput or allocator-capacity claim for
+`strings.Builder.Grow`.

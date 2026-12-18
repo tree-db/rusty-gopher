@@ -278,6 +278,7 @@ type Compiler struct {
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
 	testRuneTables         map[*types.Var]bool
+	testFixtureReadOrder   bool
 	testErrorRows          map[*types.Struct]bool
 	floatTestRows          bool
 
