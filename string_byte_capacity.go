@@ -19,6 +19,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "bytes.Buffer.Bytes"
 	case c.usesSlicesGrow:
 		feature = "slices.Grow"
+	case c.callbackLiteralRangeOrder:
+		feature = "literal test callback range"
 	case c.firstOrderFunctionValues:
 		feature = "first-order function values"
 	case c.usesOrderedSliceFieldStore:

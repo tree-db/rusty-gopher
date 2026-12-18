@@ -963,9 +963,11 @@ a length-only control. Same-package benchmark replay is unchanged.
 - [String metrics (smetrics)](SMETRICS-REPLAY.md): all 14 unchanged Go files, seven original unit roots, and 4,096 exact all-API comparisons per Rust profile. Scoped binary64 scalar increments and private value-only pointer fixture tables.
 
 - [Go-Glob](GO-GLOB-REPLAY.md): both unchanged Go files and four original tests qualify in Rust. Exact direct `strings.Split` and `strings.HasSuffix` are raw-byte compatible, including malformed text.
-- [Fixed byte-array stores and modern pgx](JACKC-PGX-FIXED-STORE.md): all three original pgio production files and nine original write tests pass in native Rust. The 14 omitted read roots are accounted for explicitly.
+- [Fixed byte-array stores and modern pgx](JACKC-PGX-FIXED-STORE.md): all three original pgio production files and the write-only subset remain qualified in native Rust; the full reader and writer run is linked below.
 
 - [Integer-slice header pointers and original min/max heaps](GO-INT-HEAPS-REPLAY.md): two unchanged packages and original unit suites run native, with 32,768 exact operations per Rust profile and live alias/capacity checks.
 - [Stock GODEBUG live table rows](STOCK-GODEBUGS-REPLAY.md): scoped typed addressing preserves actual record aliases; one unchanged stock production file, 2,384 independent checks/profile and a killed row-copy mutant. Original native tests remain unported.
 
 - [Rendezvous callbacks and field stores](GO-RENDEZVOUS-REPLAY.md): scoped named unary function handles plus late slice-field stores and same-field bound appends; exact original unit and independent active routing/alias proof.
+
+- [Original pgx reader callback rosters](JACKC-PGX-READ-CALLBACKS.md): bounded noncapturing unit-test function rosters close all 23 unchanged pgx read and write tests; captured, escaping, and general function-map forms remain unsupported.
