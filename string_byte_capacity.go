@@ -35,6 +35,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "an addressable array pointer"
 	case c.usesArrayRecvSlot:
 		feature = "an addressable copy of an array-bearing value receiver"
+	case c.usesIntSliceTestEqual || c.usesIntSliceTestDisplay:
+		feature = "integer slice equality or diagnostics in original tests"
+	case c.usesIntSliceHeaderPointer:
+		feature = "unnamed integer-slice pointers"
 	case c.usesScalarPointers:
 		feature = "builtin scalar pointers"
 	// Fresh scalar addresses can be immediately dereferenced without

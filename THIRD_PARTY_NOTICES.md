@@ -126,3 +126,5 @@ The unchanged [Go 1.26.3 platform sources](upstream/go-stock-platform/SOURCE.md)
 
 The [original Go-Glob package](https://github.com/ryanuber/go-glob/tree/51a8f68e6c24dc43f1e371749c89a267de4ebc53) in `upstream/go-glob-51a8f68` and its generated Rust retain the included [MIT license](upstream/go-glob-51a8f68/LICENSE).
 - [Original pgx pgio package](upstream/jackc-pgx-pgio-e2af963/SOURCE.md) and its generated counterparts retain the [MIT license](upstream/jackc-pgx-pgio-e2af963/LICENSE).
+
+- [Original min/max heap input](upstream/xeoncross-go-heap-8c0dc85/SOURCE.md) and its generated counterparts retain their [MIT license](upstream/xeoncross-go-heap-8c0dc85/LICENSE).

@@ -217,6 +217,13 @@ func (e Emitter) equalTestValues(n *ast.CallExpr) string {
 		a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
 		return "{let _g_deq_a = " + a + "; let _g_deq_b = " + b + "; _g_deq_a.is_nil() == _g_deq_b.is_nil() && _g_deq_a.with_values(|a| _g_deq_b.with_values(|b| a == b)) }"
 	}
+	if exactIntSlice(t) && types.Identical(t, u) {
+		e.requireConcreteIntSliceTest(n)
+		e.checkSiblingTrapOrder(n.Args, "integer slice DeepEqual arguments mix calls with potentially trapping operands")
+		e.c.usesIntSliceTestEqual = true
+		a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
+		return "{let _g_deq_a = " + a + "; let _g_deq_b = " + b + "; _g_deq_a.is_nil() == _g_deq_b.is_nil() && _g_deq_a.with_values(|a| _g_deq_b.with_values(|b| a == b)) }"
+	}
 	if e.testFlatRecordSlice(t) != nil && types.Identical(t, u) {
 		e.checkSiblingTrapOrder(n.Args, "flat record slice DeepEqual arguments mix calls with potentially trapping operands")
 		e.c.usesFlatRecordSliceDeepEqual = true

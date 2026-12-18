@@ -57,6 +57,8 @@ type Compiler struct {
 	testAggregateSliceOrder                   bool
 	usesFlatRecordSliceDeepEqual              bool
 	usesByteSliceDeepEqual                    bool
+	usesIntSliceTestEqual                     bool
+	usesIntSliceTestDisplay                   bool
 	projectedPointerTables                    map[*types.Var]*projectedPointerTable
 	projectedPointerBindings                  map[*types.Var]bool
 	floatScalarStepOrder, usesFloatScalarStep bool
@@ -154,6 +156,7 @@ type Compiler struct {
 	staticDeferFrames     map[*ast.FuncDecl]staticDeferFrame
 	builtinPrintlnOrder   bool
 
+	usesIntSliceHeaderPointer   bool
 	usesScalarPointers          bool
 	usesScalarPointerIdentity   bool
 	usesScalarPointerDiagnostic bool
@@ -1113,6 +1116,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if el := e.slotPointerElem(t); el != nil {
 		e.c.usesPtr = true
 		e.c.usesScalarPointers = e.c.usesScalarPointers || scalarPointerElem(t) != nil
+		e.c.usesIntSliceHeaderPointer = e.c.usesIntSliceHeaderPointer || intSlicePointerElem(t) != nil
 		return "crate::go_ptr::Ptr<" + e.valueType(el, n) + ">"
 	}
 	if m := e.mapType(t, n); m != nil {
@@ -2917,6 +2921,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.emitIntSliceTestPrintln(n); out != "" {
+			return out
+		}
 		if out := e.exampleFatal(n); out != "" {
 			return out
 		}
@@ -4114,6 +4121,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesIntSliceTestDisplay {
+			ts += intSliceTestDisplayRuntime
+		}
 		if c.usesFixedByteArrayStore {
 			ts += fixedByteArrayStoreRuntime
 		}

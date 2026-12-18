@@ -226,6 +226,13 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				fmt.Fprintf(&b, "{ use std::io::Write as _; match %s.scalar_diagnostic_address() { Some(a) => write!(&mut _g_error_line, \"{:#x}\", a).unwrap(), None => _g_error_line.extend_from_slice(b\"<nil>\") }; } ", y)
 				continue
 			}
+			if e.test && !e.example && len(e.testHandles) != 0 && exactIntSlice(typ) && e.typedTestNumericDiagnostic(n) && sel.Sel.Name == "Fatalf" {
+				e.requireConcreteIntSliceTest(n)
+				e.c.usesIntSliceTestDisplay = true
+				sliceDisplay = true
+				fmt.Fprintf(&b, "crate::go_slice::append_test_int_slice(&mut _g_error_line, &%s); ", y)
+				continue
+			}
 			if code := e.testFlatRecordSliceDiagnostic(typ, y); code != "" {
 				sliceDisplay = true
 				b.WriteString(code)

@@ -1,0 +1,47 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/xeoncross/go-heap/maxheap"
+	"github.com/xeoncross/go-heap/minheap"
+)
+
+func full(v []int) []int { return v[:cap(v)] }
+func main() {
+	push,pop:=minheap.PushInt,minheap.PopInt
+	if os.Args[1]=="maxheap" {push,pop=maxheap.PushInt,maxheap.PopInt}
+	in:=bufio.NewScanner(os.Stdin)
+	for in.Scan(){
+		fields:=strings.Fields(in.Text())
+		n:=func(i int) int{x,e:=strconv.ParseInt(fields[i],10,64);if e!=nil{panic(e)};return int(x)}
+		row,mode,off,reserve:=n(0),n(1),n(2),n(3)
+		back:=make([]int,off+reserve+1)
+		for i:=range back{back[i]=1000+row*64+i}
+		var h []int
+		if mode==1 {h=back[off:off:off+reserve]}
+		slot:=&h
+		if mode==2 {slot=nil}
+		alias:=slot
+		for i:=4;i<len(fields);i+=2 {
+			op,x := n(i),n(i+1)
+			step := (i-4)/2
+			old:=h
+			var result int
+			p:=slot
+			if step%2==0{p=alias}
+			trapped:=false
+			func(){
+				defer func(){if recover()!=nil {trapped=true}}()
+				if op==1{push(p,x)}else{result=pop(p)}
+			}()
+			fmt.Printf("%d %d %t %d | %t %d/%d %v | %t %d/%d %v | %v\n",
+				row,step,trapped,result,old==nil,len(old),cap(old),full(old),h==nil,len(h),cap(h),full(h),back)
+		}
+	}
+	if in.Err()!=nil{panic(in.Err())}
+}
