@@ -140,11 +140,13 @@ type Compiler struct {
 	runeUnicodeOrder                      bool
 	runeUnicodeOps                        unicodeRuneOperation
 
-	searchPrimitives     searchPrimitives
-	usesTypedPanic       bool
-	stockArithmetic      *stockArithmeticPlan
-	typedPanicProduction bool
-	typedPanicTests      bool
+	searchPrimitives       searchPrimitives
+	emittedByteWindowIndex bool
+	stringPartitionOrder   bool
+	usesTypedPanic         bool
+	stockArithmetic        *stockArithmeticPlan
+	typedPanicProduction   bool
+	typedPanicTests        bool
 
 	usesBuiltinPrintln    bool
 	usesStaticDefers      bool
@@ -1867,6 +1869,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return code
 		}
 		if code := e.stringCursorCall(n); code != "" {
+			return code
+		}
+		if code := e.stringPartitionCall(n); code != "" {
 			return code
 		}
 		if code := e.utf8RuneCodecCall(n); code != "" {
@@ -3626,6 +3631,7 @@ func (c *Compiler) emit() {
 	c.collectPointerZeroTailMakes()
 	c.collectWordRecordsAndGroupedGlobals()
 	c.collectStringCursorOrder()
+	c.collectStringPartitionOrder()
 	c.collectUTF8RuneCodecOrder()
 	c.collectPaddedDecimalOrder()
 	c.collectSharpDiagnosticOrder()
@@ -3994,12 +4000,8 @@ func (c *Compiler) emit() {
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(joinRuntime)...)
 		}
 		features = c.addStringScans(features)
-		// Preserve the previous runtime order for each adapter family. The
-		// first byte-window user emits the shared helper exactly once.
-		windowRuntime := byteWindowIndexRuntime
-		if c.searchPrimitives&(byteIndex|stringSplitAfter) != 0 {
-			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(windowRuntime)...)
-			windowRuntime = ""
+		if c.searchPrimitives&(byteIndex|stringSplitAfter|stringSplit) != 0 {
+			c.appendByteWindowIndex()
 		}
 		features = c.addSearchPrimitives(features)
 		if c.usesUnicodeLower {
@@ -4009,7 +4011,8 @@ func (c *Compiler) emit() {
 		}
 		if c.usesStringCut {
 			features = append(features, quote("strings.Cut"))
-			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(windowRuntime+stringCutRuntime)...)
+			c.appendByteWindowIndex()
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(stringCutRuntime)...)
 		}
 		if c.usesStringPrefix {
 			features = append(features, quote("strings.HasPrefix"))
@@ -4043,7 +4046,7 @@ func (c *Compiler) emit() {
 	c.emitChecksumIEEE()
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 {
+	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 {
 		c.useSharedStringStorage()
 	}
 	c.emitRuneText()

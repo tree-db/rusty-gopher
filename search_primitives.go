@@ -14,6 +14,8 @@ const (
 	byteHasSuffix
 	stringSplitAfter
 	stringTrimSpace
+	stringSplit
+	stringHasSuffix
 )
 
 func (c *Compiler) addSearchPrimitives(features []string) []string {
@@ -25,6 +27,8 @@ func (c *Compiler) addSearchPrimitives(features []string) []string {
 		{byteHasSuffix, "bytes.HasSuffix", bytesHasSuffixRuntime},
 		{stringSplitAfter, "strings.SplitAfter", stringSplitAfterRuntime},
 		{stringTrimSpace, "strings.TrimSpace", stringTrimSpaceRuntime},
+		{stringSplit, "strings.Split", stringSplitRuntime},
+		{stringHasSuffix, "strings.HasSuffix", stringHasSuffixRuntime},
 	} {
 		if c.searchPrimitives&op.use != 0 {
 			features = append(features, quote(op.name))

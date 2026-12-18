@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "glob.go",
+      "rust": "src/ported/glob.rs",
+      "package": "github.com/ryanuber/go-glob",
+      "role": "production",
+      "sha256": "a610ebf0cd133c9eef7786e761eaa1671bd6dc0ad93c225df3d2d99beddbd073"
+    },
+    {
+      "go": "glob_test.go",
+      "rust": "src/ported/glob_test.rs",
+      "package": "github.com/ryanuber/go-glob",
+      "role": "test",
+      "sha256": "824c4abd320944f36afae4172a50bfd26703681aabeee509a6aba460b4d09fe3"
+    }
+  ],
+  "not_selected": null
+}

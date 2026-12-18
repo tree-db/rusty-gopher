@@ -1,0 +1,15 @@
+package parts
+
+import raw "strings"
+
+func Inspect(s,sep string)([]string,bool,int,bool){
+    p:=raw.Split(s,sep)
+    return p,p==nil,cap(p),raw.HasSuffix(s,sep)
+}
+
+
+// Ambiguous evaluation local to an unreachable operand is harmless. The
+// enclosing graph still receives the native-adapter order fence.
+func mark(b []byte) string { b[0] = 9; return "x" }
+func DeadSuffix(s []string,b []byte) bool { return false && raw.HasSuffix(s[0],mark(b)) }
+func DeadSplit(s []string,b []byte) bool { return true || len(raw.Split(s[0],mark(b)))==0 }

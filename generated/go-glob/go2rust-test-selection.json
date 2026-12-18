@@ -1,0 +1,48 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/ryanuber/go-glob",
+  "roots": [
+    {
+      "name": "TestEmptyPattern",
+      "kind": "unit",
+      "line": 20,
+      "go": "glob_test.go",
+      "package": "github.com/ryanuber/go-glob",
+      "selected": true
+    },
+    {
+      "name": "TestEmptySubject",
+      "kind": "unit",
+      "line": 25,
+      "go": "glob_test.go",
+      "package": "github.com/ryanuber/go-glob",
+      "selected": true
+    },
+    {
+      "name": "TestPatternWithoutGlobs",
+      "kind": "unit",
+      "line": 61,
+      "go": "glob_test.go",
+      "package": "github.com/ryanuber/go-glob",
+      "selected": true
+    },
+    {
+      "name": "TestGlob",
+      "kind": "unit",
+      "line": 65,
+      "go": "glob_test.go",
+      "package": "github.com/ryanuber/go-glob",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkGlob",
+      "kind": "benchmark",
+      "line": 99,
+      "go": "glob_test.go",
+      "package": "github.com/ryanuber/go-glob",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+const MODE:&str="G";
+fn short_circuit() {}
+fn emit(out:&mut impl Write,left:Str,right:Str) {
+    writeln!(out,"{}",go2rust_output::p_a9d4bd358155f3d6::g_Glob(left,right)).unwrap();
+}
