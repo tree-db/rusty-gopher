@@ -1,0 +1,38 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/agnivade/levenshtein"
+)
+
+func decode(s string) string {
+	if s == "-" {
+		return ""
+	}
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+func main() {
+	scan := bufio.NewScanner(os.Stdin)
+	scan.Buffer(make([]byte, 4096), 1<<20)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for scan.Scan() {
+		a, b, ok := strings.Cut(scan.Text(), " ")
+		if !ok {
+			panic("invalid input tape")
+		}
+		fmt.Fprintln(out, levenshtein.ComputeDistance(decode(a), decode(b)))
+	}
+	if err := scan.Err(); err != nil {
+		panic(err)
+	}
+}

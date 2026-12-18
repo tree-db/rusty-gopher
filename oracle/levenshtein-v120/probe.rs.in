@@ -1,0 +1,19 @@
+use go2rust_output::__PACKAGE__::g_ComputeDistance;
+use go2rust_output::go_string::Str;
+use std::io::{self, BufRead, Write};
+fn decode(x: &str) -> Str {
+ if x == "-" { return Str::new(&[]); }
+ let mut data = Vec::with_capacity(x.len()/2);
+ for s in x.as_bytes().chunks_exact(2) {
+  data.push(u8::from_str_radix(std::str::from_utf8(s).unwrap(),16).unwrap());
+ }
+ Str::new(&data)
+}
+fn main(){
+ let mut out = io::BufWriter::new(io::stdout().lock());
+ for s in io::stdin().lock().lines() {
+  let s=s.unwrap();
+  let (a,b)=s.split_once(' ').unwrap();
+  writeln!(out,"{}",g_ComputeDistance(decode(a),decode(b))).unwrap();
+ }
+}
