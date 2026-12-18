@@ -1,0 +1,31 @@
+package main
+import (
+    "bufio"
+    "encoding/hex"
+    "fmt"
+    "math"
+    "os"
+    "strconv"
+    "strings"
+    sm "github.com/xrash/smetrics"
+)
+func decode(s string) string {
+    if s=="-" {return ""}
+    x,e:=hex.DecodeString(s); if e!=nil{panic(e)}
+    return string(x)
+}
+func i(s string) int { n,e:=strconv.Atoi(s); if e!=nil {panic(e)}; return n }
+func main() {
+    s:=bufio.NewScanner(os.Stdin)
+    for s.Scan(){
+        f:=strings.Fields(s.Text())
+        a,b:=decode(f[0]),decode(f[1])
+        ic,dc,sc:=i(f[2]),i(f[3]),i(f[4])
+        h,e:=sm.Hamming(a,b)
+        es:="";if e!=nil{es=e.Error()}
+        fmt.Printf("%d %x %016x %016x %x %x %d %d\n",h,es,
+            math.Float64bits(sm.Jaro(a,b)),math.Float64bits(sm.JaroWinkler(a,b,0.7,i(f[5]))),
+            sm.Soundex(a),sm.Soundex(b),sm.WagnerFischer(a,b,ic,dc,sc),sm.Ukkonen(a,b,ic,dc,sc))
+    }
+    if e:=s.Err();e!=nil {panic(e)}
+}

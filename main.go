@@ -54,9 +54,12 @@ type Compiler struct {
 	emptyMapValueOrder      bool
 	omittedBenchmarkImports map[*ast.ImportSpec]bool
 
-	testAggregateSliceOrder      bool
-	usesFlatRecordSliceDeepEqual bool
-	usesByteSliceDeepEqual       bool
+	testAggregateSliceOrder                   bool
+	usesFlatRecordSliceDeepEqual              bool
+	usesByteSliceDeepEqual                    bool
+	projectedPointerTables                    map[*types.Var]*projectedPointerTable
+	projectedPointerBindings                  map[*types.Var]bool
+	floatScalarStepOrder, usesFloatScalarStep bool
 
 	byteIndexedGenericOrder  bool
 	numericUintptrOrder      bool
@@ -1367,6 +1370,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	if s := e.arrayFieldSelector(x); s != nil {
 		a := e.arrayFieldPlace(s)
 		return "{ " + a.prepare + a.using(".value()") + " }"
+	}
+	if s, ok := ast.Unparen(x).(*ast.SelectorExpr); ok {
+		if id, ok := ast.Unparen(s.X).(*ast.Ident); ok {
+			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.c.projectedPointerBindings[v] {
+				return e.readValue(info.TypeOf(x), x, e.object(v, v.Name())+"."+name(s.Sel.Name))
+			}
+		}
 	}
 	if p, path, ok := e.pointerPlace(x); ok {
 		return "(" + p + ").with(|_g_ptr| _g_ptr" + path + ".clone())"
@@ -2744,7 +2754,15 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 	t := e.p.Info.TypeOf(n.X)
 	label := fmt.Sprintf("'go_loop_%d", n.Pos())
 	b.WriteString("{\n")
-	if m, ordered := e.c.sortedMapKeyRange(e.p, n.X); ordered {
+	if q := e.c.projectedPointerTables[e.globalVar(n.X)]; q != nil {
+		v := e.globalVar(n.X)
+		table := e.object(v, v.Name())
+		// No clone of the complete table, and never hold the TLS borrow
+		// across the original loop body.
+		fmt.Fprintf(&b, "let _g_table_len = %s.with(|rows| rows.len()) as i64;\n%s: for _gri in 0i64.._g_table_len {\nlet _grvalue = %s.with(|rows| rows[_gri as usize].clone());\n", table, label, table)
+		bind(n.Key, types.Typ[types.Int], "_gri")
+		bind(n.Value, q.row, "_grvalue")
+	} else if m, ordered := e.c.sortedMapKeyRange(e.p, n.X); ordered {
 		key, builtin := m.Key().(*types.Basic)
 		if !builtin || !genericScalar(key) || key.Info()&(types.IsInteger|types.IsString) == 0 {
 			e.reject(n.X, "sorted map key range requires builtin integer or string keys")
@@ -3202,6 +3220,26 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		return e.forStmt(n, ret, nil)
 	case *ast.IncDecStmt:
 		t := e.basic(e.p.Info.TypeOf(n.X), n)
+		if t == "f64" {
+			// A specialized body can present already-substituted float64
+			// operands even though the raw typed-AST preflight did not see
+			// a concrete binary64 mutation. Keep this admission non-generic.
+			if e.genericName != "" {
+				e.reject(n, "binary64 increment is not admitted inside generic specializations")
+			}
+			b, _ := types.Unalias(e.p.Info.TypeOf(n.X)).(*types.Basic)
+			id, ok := ast.Unparen(n.X).(*ast.Ident)
+			if !e.c.floatScalarStepOrder || b == nil || b.Kind() != types.Float64 || !ok || e.globalVar(id) != nil || e.slotVar(id) != nil {
+				e.reject(n, "binary64 increment requires a plain builtin float64 local")
+			}
+			e.c.usesFloatScalarStep = true
+			op := "+"
+			if n.Tok == token.DEC {
+				op = "-"
+			}
+			a := e.lhs(id)
+			return a + " = " + a + " " + op + " 1.0f64;\n"
+		}
 		if t[0] != 'i' && t[0] != 'u' {
 			e.reject(n, "indexed increment supports integer values only")
 		}
@@ -3614,6 +3652,8 @@ func (c *Compiler) emit() {
 	c.collectPlainAliasOrder()
 	c.collectSortInterfaceOrder()
 	c.collectFixedRecordTables()
+	c.collectProjectedPointerTables()
+	c.collectFloatScalarSteps()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
 	var recordLedger []*recordInstance
