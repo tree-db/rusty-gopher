@@ -193,6 +193,29 @@ func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
 
 const localRuneSliceRuntime = `
 pub(crate) fn local_runes_from_string(input: Str) -> crate::go_slice::Slice<i32> {
-    crate::go_slice::Slice::literal(input.char_indices().map(|(_, r)| r).collect())
+    let bytes = input.bytes();
+    if bytes.is_ascii() {
+        return crate::go_slice::Slice::literal(bytes.iter().map(|&b| i32::from(b)).collect());
+    }
+    let (head, mut tail) = match std::str::from_utf8(bytes) {
+        Ok(text) => (text, &bytes[bytes.len()..]),
+        Err(e) if e.valid_up_to() >= 16 => {
+            let (good, rest) = bytes.split_at(e.valid_up_to());
+            (std::str::from_utf8(good).expect("validated prefix"), rest)
+        }
+        // Go advances one byte on invalid UTF-8, unlike lossy conversion.
+        Err(_) => return crate::go_slice::Slice::literal(input.char_indices().map(|(_,r)| r).collect()),
+    };
+    // For a small suffix, reserve at most 16 extra runes. A large suffix
+    // reserves only its rigorous lower bound; don't assume its bytes are ASCII.
+    let tail_hint = if tail.len() <= 16 { tail.len() } else { tail.len().div_ceil(4) };
+    let mut out = Vec::with_capacity(head.chars().count() + tail_hint);
+    out.extend(head.chars().map(|r| r as i32));
+    while !tail.is_empty() {
+        let (r, n) = raw_rune(tail);
+        out.push(r);
+        tail = &tail[n..];
+    }
+    crate::go_slice::Slice::literal(out)
 }
 `

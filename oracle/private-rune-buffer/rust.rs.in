@@ -1,0 +1,2 @@
+use go2rust_output::{PKG as d,go_string::Str};use std::io::{self,BufRead,Write};
+fn main(){let mut out=io::BufWriter::new(io::stdout().lock());for line in io::stdin().lock().lines(){let x=line.unwrap();let b:Vec<u8>=(0..x.len()).step_by(2).map(|i|u8::from_str_radix(&x[i..i+2],16).unwrap()).collect();let s=Str::new(&b);let n=d::g_Size(s.clone());write!(out,"{} {}",n,d::g_Nil(s.clone())).unwrap();for i in 0..n{write!(out," {:x}",d::g_At(s.clone(),i)).unwrap()}writeln!(out).unwrap()}}

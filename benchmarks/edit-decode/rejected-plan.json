@@ -1,0 +1,1 @@
+{"app":"levenshtein-skew","source_manifest":"6579544c9ee6fbf5c759cc05249a0c400686a940f9da7b122df830a35a375487","time_calls":{"ascii32":60000,"ascii512":6000,"ascii4096":800,"three":8000,"four":8000,"raw":5000,"late-three":8000,"late-ascii":6000,"equal":150000,"empty":60000},"count_calls":256,"scaled_time":true}

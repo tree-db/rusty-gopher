@@ -1,0 +1,4 @@
+package decode
+func Size(s string) int { r:=[]rune(s); return len(r) }
+func Nil(s string) bool { r:=[]rune(s); return r==nil }
+func At(s string,i int) rune { r:=[]rune(s); return r[i] }

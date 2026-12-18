@@ -1,0 +1,7 @@
+package main
+import ("github.com/agnivade/levenshtein";"fmt";"os";"strconv";"runtime";"time")
+func main(){
+ mode:=os.Args[1];n,_:=strconv.Atoi(os.Args[2]);width:=512;switch mode{case "ascii32":width=32;case "ascii4096":width=4096};var a,b [32]string
+ for j:=0;j<32;j++{x:=make([]byte,width);for i:=range x{x[i]=byte(65+(j+i)%26);if mode=="three" || mode=="late-three" || mode=="mid-three"{x[i]=[]byte{0xe6,0xbc,0xa2}[i%3]};if mode=="four"{x[i]=[]byte{0xf0,0x9f,0x98,0x80}[i%4]};if mode=="raw" && i%8==0{x[i]=0xff}}
+ if mode=="three" || mode=="late-three" || mode=="mid-three"{x=x[:len(x)/3*3]};if mode=="late-ascii" || mode=="late-three"{x[len(x)-1]=0xff};if mode=="mid-three"{x[len(x)/2]=0xff};a[j]=string(x);b[j]=string([]byte{byte(65+j%26)});if mode=="equal"{b[j]=a[j]};if mode=="empty"{b[j]=""}}
+ alloc:=os.Args[3]=="alloc";var l,r runtime.MemStats;if alloc{runtime.ReadMemStats(&l)};t:=time.Now();sum:=uint64(0);for i:=0;i<n;i++{sum+=uint64(levenshtein.ComputeDistance(a[i&31],b[i&31]))};v:=uint64(time.Since(t).Nanoseconds());if alloc{runtime.ReadMemStats(&r);v=r.Mallocs-l.Mallocs};fmt.Println(v,sum)}
