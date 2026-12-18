@@ -16,3 +16,9 @@ generated/treedb-colsimd-purego/** text eol=lf
 
 # Preserve all six buf-readerat source blobs byte-for-byte for replay.
 upstream/avvmoto-buf-readerat-a17c8cb/** -text
+
+# Keep canonical natural v1.0.0 replay sources byte-identical across checkouts.
+upstream/natural-v100/** -text
+
+# The original v1.0.0 README ends with a blank line.
+upstream/natural-v100/README.md whitespace=-blank-at-eof

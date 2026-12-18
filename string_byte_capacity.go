@@ -204,6 +204,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "compound slice update"
 	case c.usesItoa:
 		feature = "strconv.Itoa decimal formatting"
+	case c.usesParseUintDecimal64:
+		feature = "decimal ParseUint"
+	case c.constStringArrayRowsOrder:
+		feature = "constant string array test rows"
 	default:
 		c.checkExplicitByteCapacity()
 		return

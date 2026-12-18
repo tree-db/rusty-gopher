@@ -1,0 +1,7 @@
+package control
+import "testing"
+func TestUnsupported(t *testing.T) {
+    rows := [][2]string{{"a","b"}}
+    observe:=func(){for _,r:=range rows{if r[0]!="a"{panic("wrong nested row")}}}
+    observe()
+}

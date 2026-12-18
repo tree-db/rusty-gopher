@@ -1,0 +1,3 @@
+package control
+import "strconv"
+func Parse(s string,base int) (uint64,error){return strconv.ParseUint(s,base,64)}

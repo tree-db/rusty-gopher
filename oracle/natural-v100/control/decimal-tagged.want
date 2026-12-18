@@ -1,0 +1,7 @@
+value 42 true 0 true 18446744073709551615 true
+identity true true true true true true true
+syntax strconv.ParseUint: parsing "+42": invalid syntax
+range strconv.ParseUint: parsing "18446744073709551616Z": value out of range
+hex 65535 true 65535 true strconv.ParseUint: parsing "FFFFF": value out of range
+folded 3 2
+shadow 17

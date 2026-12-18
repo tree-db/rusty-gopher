@@ -1,0 +1,8 @@
+package control
+import "testing"
+func TestUnsupported(t *testing.T) {
+    rows := [][2]string{{"a","b"}}
+    alias := rows
+    alias[0][0]="unexpected write"
+    for _, r:=range rows { if r[0]=="a"{t.Fatal("Go aliases should share backing")} }
+}

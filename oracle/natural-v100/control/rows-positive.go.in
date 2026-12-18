@@ -1,0 +1,15 @@
+package control
+
+import "testing"
+
+func TestLocalConstRows(t *testing.T) {
+	rows := [][3]string{{"a", "", "π"}, {"b", "q", "c"}}
+	for _, row := range rows {
+		row[0] = "changed copy"
+		if row[0] != "changed copy" { t.Fatal("range value could not be changed") }
+	}
+	for i, row := range rows {
+		if i==0 && (row[0]!="a" || row[1]!="" || row[2]!="π") ||
+			i==1 && (row[0]!="b" || row[1]!="q" || row[2]!="c") { t.Fatal("row mutation escaped its copied value") }
+	}
+}

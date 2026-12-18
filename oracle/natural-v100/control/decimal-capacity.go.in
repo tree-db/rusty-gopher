@@ -1,0 +1,12 @@
+package control
+
+import "strconv"
+
+func Parse(s string) (uint64, error) { return strconv.ParseUint(s, 10, 64) }
+
+//go:noinline
+func Spare(s string) byte {
+	b := []byte(s)
+	b[0] = 7
+	return b[:4][3] + b[0]
+}

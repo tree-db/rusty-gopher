@@ -1,0 +1,38 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+type Known string
+
+func (e Known) Error() string        { return string(e) }
+func Tag(b string) error             { return Known(b) }
+func Parse(s string) (uint64, error) { return strconv.ParseUint(s, 10, 64) }
+func Hex(s string) (uint64, error)   { return strconv.ParseUint(s, 16, 16) }
+
+func main() {
+	n, ok := Parse("42")
+	s, invalid := Parse("+42")
+	r, overflow := Parse("18446744073709551616Z")
+	_, invalid2 := Parse("+42")
+	copy := invalid
+	sameText := Tag(invalid.Error())
+	another := Tag(invalid.Error())
+	text := errors.New(invalid.Error())
+	var absent error
+	fmt.Println("value", n, ok == nil, s, invalid != nil, r, overflow != nil)
+	fmt.Println("identity", absent == ok, invalid == copy, invalid != invalid2, invalid != sameText, sameText == another, invalid != text, invalid != overflow)
+	fmt.Println("syntax", invalid.Error())
+	fmt.Println("range", overflow.Error())
+	a, validHex := Hex("FFFF")
+	b, wrongHex := Hex("FFFFF")
+	fmt.Println("hex", a, validHex == nil, b, wrongHex != nil, wrongHex.Error())
+	fmt.Println("folded", (len)("abc"), (cap)([2]int{}))
+	{
+		len := func(s string) int { return 17 }
+		fmt.Println("shadow", (len)("abc"))
+	}
+}

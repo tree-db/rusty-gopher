@@ -107,6 +107,9 @@ type Compiler struct {
 	standardFmtErrors        bool
 	standardErrorQueries     bool
 	usesLegacyParseError     bool
+	usesParseUintDecimal64    bool
+	decimalUint64Order        bool
+	constStringArrayRowsOrder bool
 	wrappedErrorSites        [wrapUnwrap + 1]token.Pos
 	byteCompareOrder         bool
 	bytesLexCompareOrder     bool
@@ -880,6 +883,7 @@ type Emitter struct {
 	test             bool
 	emissionTestOnly bool
 	callbackRangeUnit bool
+	localConstStringRows bool
 	testHandles      map[*types.Var]bool
 	testContext      string
 	useTestCell      bool
@@ -1011,6 +1015,8 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 	}
 	if _, nested := q.Elem().(*types.Slice); nested {
 		e.sliceType(q.Elem(), n)
+	} else if e.localConstStringRows && constStringArrayRows(q) != nil {
+		// Preflight restricts these value arrays to unaliased literal test tables.
 	} else if record := e.sliceRecord(q.Elem(), n); record != nil {
 		for i := 0; i < record.NumFields() && !e.c.usesByteSliceRecords; i++ {
 			e.c.usesByteSliceRecords = goBytes(types.Unalias(record.Field(i).Type()))
@@ -2350,10 +2356,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return e.emitDecimalItoa(n)
 					case "strconv.ParseUint":
 						val := func(a ast.Expr, w string) bool { v := info.Types[a].Value; return v != nil && v.ExactString() == w }
-						if len(n.Args) != 3 || !val(n.Args[1], "16") || !val(n.Args[2], "16") {
-							e.reject(n, "ParseUint requires constant base 16 and bit size 16")
+						switch {
+						case e.isDecimalUint64Call(n):
+							adapter = "parse_uint64_decimal"
+							e.c.usesParseUintDecimal64 = true
+						case len(n.Args) == 3 && val(n.Args[1], "16") && val(n.Args[2], "16"):
+							adapter = "parse_uint16_hex"
+						default:
+							e.reject(n, "ParseUint requires constant base 16 and bit size 16 or constant base 10 and bit size 64")
 						}
-						adapter = "parse_uint16_hex"
 						e.c.usesLegacyParseError = true
 					}
 					if adapter != "" {
@@ -2368,7 +2379,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						}
 						var args []string
 						for i, a := range n.Args {
-							if adapter == "parse_uint16_hex" && i > 0 {
+							if (adapter == "parse_uint16_hex" || adapter == "parse_uint64_decimal") && i > 0 {
 								break
 							}
 							if adapter == "bytes_index" || adapter == "bytes_has_suffix" ||
@@ -2621,12 +2632,21 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		// Builtins reaching ordinary dispatch do not have a Rust function
-		// binding. Keep newly admitted ReaderAt field graphs fail-closed,
-		// including standalone getters with a parenthesized builtin.
-		if len(e.c.readerAtRecords) != 0 {
+		// binding. Keep newly admitted graphs fail-closed without rejecting
+		// genuine shadowed functions or changing folded builtin expressions.
+		guardedBuiltinGraph := ""
+		switch {
+		case len(e.c.readerAtRecords) != 0:
+			guardedBuiltinGraph = "ReaderAt fields"
+		case e.c.decimalUint64Order:
+			guardedBuiltinGraph = "decimal ParseUint"
+		case e.c.constStringArrayRowsOrder:
+			guardedBuiltinGraph = "constant string array test rows"
+		}
+		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
 				if b, ok := info.Uses[id].(*types.Builtin); ok {
-					e.reject(n, "parenthesized builtin is not lowered with ReaderAt fields: "+b.Name())
+					e.reject(n, "parenthesized builtin is not lowered with "+guardedBuiltinGraph+": "+b.Name())
 				}
 			}
 		}
@@ -3632,6 +3652,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			prefix = "#[test]\n#[ignore = \"fixed-count Go benchmark workload replay\"]\nfn "
 		}
 	}
+	if isTest {
+		e.localConstStringRows = e.checkLocalConstStringRows(f.Body, true)
+	}
 	e.checkNamedArrayReturns(f.Body, sig.Results())
 	e.checkIOOwnershipStores(f.Body)
 	e.checkMapOrder(f.Body)
@@ -3675,6 +3698,8 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectDecimalUint64Order()
+	c.collectConstStringArrayRowsOrder()
 	c.collectReaderAtFields()
 	c.collectEmptyMapValueOrder()
 	c.collectStockFloatCasts()
@@ -4037,7 +4062,13 @@ func (c *Compiler) emit() {
 		c.files["go2rust-stdlib-adapters.json"] = []byte("{\"provided\":[\"bytes.IndexByte\",\"unicode/utf8.Valid\",\"encoding/json.Valid (JSON v1 syntax)\",\"strconv.ParseUint (base 16, bit size 16)\"]}\n")
 		top.WriteString("pub mod go_std;\n")
 		coreStd := stdRuntime
+		if c.usesParseUintDecimal64 {
+			coreStd += parseUintDecimal64Runtime
+			stamp := c.files["go2rust-stdlib-adapters.json"]
+			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"strconv.ParseUint (base 10, bit size 64)\"]}\n")...)
+		}
 		if c.usesErrorValues() {
+			// Apply the existing text-error ABI to both ParseUint adapters.
 			coreStd = strings.ReplaceAll(coreStd, "Option<Rc<Str>>", "crate::go_error::GoError")
 			coreStd = strings.ReplaceAll(coreStd, "Some(Rc::new(Str::new(&out)))", "crate::go_error::new_text(Str::new(&out))")
 		}
