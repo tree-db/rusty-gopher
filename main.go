@@ -50,6 +50,7 @@ type Package struct {
 type Compiler struct {
 	byteIndexedGenericOrder bool
 	numericUintptrOrder     bool
+	integerExtremumOrder    bool
 
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
@@ -674,7 +675,8 @@ type Emitter struct {
 	genericName      string
 	abiPlan          *abiSizePlan
 
-	safeByteRangeReads map[*ast.IndexExpr]bool
+	safeByteRangeReads  map[*ast.IndexExpr]bool
+	guardedByteSuffixes map[*ast.SliceExpr]bool
 }
 
 func (e Emitter) production() bool {
@@ -1566,6 +1568,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if builtin := extremumBuiltin(e.p, n); builtin != "" {
+			return e.integerExtremum(n, builtin)
+		}
 		if code := e.stringCursorCall(n); code != "" {
 			return code
 		}
@@ -2971,6 +2976,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
 	e.safeByteRangeReads = e.planSafeByteRangeReads(f.Body, sig)
+	e.guardedByteSuffixes = e.planGuardedByteSuffixes(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)
@@ -3146,6 +3152,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectIntegerExtremumOrder()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
 	c.collectStaticDeferOrder()

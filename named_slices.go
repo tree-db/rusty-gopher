@@ -108,7 +108,7 @@ func (e Emitter) unevaluatedOrderExpr(x ast.Expr) bool {
 // Keep other built-ins conservative: they may have effects without an
 // actual invocation guaranteeing the order of their prerequisites.
 func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
-	if e.p.Info.Types[c.Fun].IsType() {
+	if e.p.Info.Types[c.Fun].IsType() || integerExtremumType(e.p, c) != nil {
 		return false, false
 	}
 	if id, ok := ast.Unparen(c.Fun).(*ast.Ident); ok {
@@ -203,7 +203,11 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 					}
 				}
 				record(v, required)
-			case *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
+			case *ast.SliceExpr:
+				if !e.guardedByteSuffixes[v] {
+					record(v, required)
+				}
+			case *ast.StarExpr, *ast.TypeAssertExpr:
 				record(v, required)
 			case *ast.SelectorExpr:
 				if sel := e.p.Info.Selections[v]; sel != nil && sel.Indirect() {
