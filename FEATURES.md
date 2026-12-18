@@ -920,3 +920,5 @@ a length-only control. Same-package benchmark replay is unchanged.
   byte snapshots and Go amd64 `float64→uint32` retain their exact semantics.
 
 - [Original stock Hex units](STOCK-HEX-UNITS-REPLAY.md): six unchanged decoder, error and dumper units pass in Go-free Rust debug/release. Typed private byte fixtures and copied error values enable these roots; six other original units remain explicitly unqualified.
+
+- [Original TreeDB MVCC units](TREEDB-MVCC-UNITS-REPLAY.md): three unchanged native tests cover range membership, maximum key size and extreme-timestamp order. A typed native `bytes.Compare` adapter matches 682 independent cases/profile. This is a selected test view, not native Go leak-harness coverage.

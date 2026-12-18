@@ -48,30 +48,39 @@ func compareOrderedType(p *Package, call *ast.CallExpr, id *ast.Ident) types.Typ
 // the ordering proof before emitting any caller, even when the callee lives
 // in a later file or another selected package and hides the standard call.
 func (c *Compiler) collectByteCompareOrder() {
-	if c.pkgs["cmp"] != nil {
-		return
-	}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
+		scanCmp, scanBytes := false, false
+		for _, imp := range p.Type.Imports() {
+			scanCmp = scanCmp || imp.Path() == "cmp" && c.pkgs["cmp"] == nil && !c.byteCompareOrder
+			scanBytes = scanBytes || imp.Path() == "bytes" && c.pkgs["bytes"] == nil && !c.bytesLexCompareOrder
+		}
+		if !scanCmp && !scanBytes {
+			continue
+		}
 		e := Emitter{p: p, c: c}
 		for _, f := range p.Files {
 			ast.Inspect(f, func(n ast.Node) bool {
-				if c.byteCompareOrder {
+				if !scanCmp && !scanBytes {
 					return false
 				}
 				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 					return false
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
-					if id := standardCompare(p, call); id != nil && types.Identical(compareOrderedType(p, call, id), types.Typ[types.Uint8]) {
-						c.byteCompareOrder = true
-						return false
+					if scanCmp {
+						if id := standardCompare(p, call); id != nil && types.Identical(compareOrderedType(p, call, id), types.Typ[types.Uint8]) {
+							c.byteCompareOrder, scanCmp = true, false
+						}
+					}
+					if scanBytes && e.exactBytesLexCompare(call) {
+						c.bytesLexCompareOrder, scanBytes = true, false
 					}
 				}
 				return true
 			})
-			if c.byteCompareOrder {
-				return
+			if !scanCmp && !scanBytes {
+				break
 			}
 		}
 	}
