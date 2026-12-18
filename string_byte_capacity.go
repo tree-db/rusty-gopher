@@ -129,6 +129,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "singleton bytes.Count"
 	case c.usesBitsTrailingZeros8:
 		feature = "math/bits.TrailingZeros8"
+	case c.usesNativeBitCounts != 0:
+		feature = "native bit counts"
 	case c.exactFloatMath["IsInf"] || c.exactFloatMath["IsNaN"]:
 		feature = "math.IsNaN or math.IsInf"
 	case c.usedPCG:

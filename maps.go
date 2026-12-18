@@ -114,7 +114,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		e.checkImmediateSiblingTrapOrder(group, detail, featureOrder)
 	}
 	var callEffects map[*ast.CallExpr]bool
-	featureGraphOrder := e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order || e.c.floatPredicateOrder || len(e.c.pcgLocals) != 0 || e.c.sharpDiagnosticOrder || e.c.literalTestByteOrder || e.c.wrappedErrorOrder || e.c.scalarGlobalRangeOrder || e.c.numericTestDiagOrder || e.c.sliceClearOrder || e.c.sliceCompoundOrder
+	featureGraphOrder := e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order || e.c.nativeBitCountOrder || e.c.floatPredicateOrder || len(e.c.pcgLocals) != 0 || e.c.sharpDiagnosticOrder || e.c.literalTestByteOrder || e.c.wrappedErrorOrder || e.c.scalarGlobalRangeOrder || e.c.numericTestDiagOrder || e.c.sliceClearOrder || e.c.sliceCompoundOrder
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -490,6 +490,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && e.c.bitsTrailingZeros8Order && old.featureGraphEffect {
 			checkFeatureOrder(group, "bit trailing-zero graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && e.c.nativeBitCountOrder && old.featureGraphEffect {
+			checkFeatureOrder(group, "native bit count graph mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && e.c.floatPredicateOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "math classification graph mixes calls with potentially trapping operands")

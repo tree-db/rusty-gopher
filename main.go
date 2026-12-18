@@ -58,6 +58,7 @@ type Compiler struct {
 	integerExtremumOrder    bool
 	bitsRotate64Order       bool
 	bitsTrailingZeros8Order bool
+	nativeBitCountOrder     bool
 	floatPredicateOrder     bool
 	standardPCG             bool
 	pcgLocals               map[*types.Var]*pcgLocal
@@ -244,6 +245,7 @@ type Compiler struct {
 	usesBitsLen64                           bool
 	usesRotate64                            bool
 	usesBitsTrailingZeros8                  bool
+	usesNativeBitCounts                     nativeBitCount
 	usesBytesReaderSeek                     bool
 	bufferWritePos                          token.Pos
 
@@ -1724,6 +1726,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if e.exactBitsTrailingZeros8(n) {
 			return e.emitBitsTrailingZeros8(n)
+		}
+		if op := e.nativeBitCountCall(n); op != 0 {
+			return e.emitNativeBitCount(n, op)
 		}
 		if out := e.emitPCGMethod(n); out != "" {
 			return out
@@ -3403,6 +3408,7 @@ func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
 	c.collectBitsTrailingZeros8Order()
+	c.collectNativeBitCountOrder()
 	c.collectFloatPredicateOrder()
 	c.collectNativePCG()
 	c.collectWrappedErrorOrder()
