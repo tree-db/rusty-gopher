@@ -56,6 +56,8 @@ type Compiler struct {
 	integerExtremumOrder    bool
 	bitsRotate64Order       bool
 	byteCompareOrder        bool
+	countedIntSliceReads    map[*ast.IndexExpr]bool
+	localRuneSlices         map[*ast.CallExpr]ast.Expr
 	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
 	localUnsignedOwners     map[*types.Var]bool
 
@@ -725,8 +727,9 @@ type Emitter struct {
 	genericName      string
 	abiPlan          *abiSizePlan
 
-	safeByteRangeReads  map[*ast.IndexExpr]bool
-	guardedByteSuffixes map[*ast.SliceExpr]bool
+	safeByteRangeReads    map[*ast.IndexExpr]bool
+	guardedByteSuffixes   map[*ast.SliceExpr]bool
+	countedIntScalarCalls map[*ast.CallExpr]bool
 }
 
 func (e Emitter) production() bool {
@@ -1801,6 +1804,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 			}
 
+			if input := localRuneSliceInput(e.p, n); input != nil {
+				if e.c.localRuneSlices[n] != input {
+					e.reject(n, "string to []rune requires local contents-only uses")
+				}
+				e.c.usesSlice = true
+				return "crate::go_string::local_runes_from_string(" + e.eval(input, types.Typ[types.String]) + ")"
+			}
 			if code, ok := e.runeTextConversion(n); ok {
 				return code
 			}
@@ -3029,6 +3039,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testPacket = helper.packet
 	}
 	e.slots = e.findSlots(f, sig)
+	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.arraySlots = e.findArraySlots(f, sig)
 	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")
 	e.benchmark = e.c.benchmarkHandles[fn]
@@ -3229,6 +3240,8 @@ func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
 	c.collectByteCompareOrder()
+	c.collectCountedIntSliceReads()
+	c.collectLocalRuneSlices()
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
@@ -3617,10 +3630,13 @@ func (c *Compiler) emit() {
 	c.emitChecksumIEEE()
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 {
+	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || len(c.localRuneSlices) != 0 {
 		c.useSharedStringStorage()
 	}
 	c.emitRuneText()
+	if len(c.localRuneSlices) != 0 {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], localRuneSliceRuntime...)
+	}
 	c.emitExamples(&top)
 	c.recordBitsRotate64()
 	c.emitExactSlices(&top)

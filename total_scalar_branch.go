@@ -76,9 +76,14 @@ func totalScalarBranch(p *Package, d *ast.FuncDecl, f *types.Func) bool {
 }
 
 // A pure callee is not by itself an excuse to reorder the Go evaluation
-// of potentially trapping arguments. Admit only safe scalar bindings or
-// exact bounds proved by an unchanged byte-slice range.
+// of potentially trapping arguments; require exact, unchanged bounds.
 func (e Emitter) totalScalarInputs(call *ast.CallExpr) bool {
+	return e.countedIntScalarCalls[call] || e.rangeTotalScalarInputs(call)
+}
+
+// Keep the older byte-range proof separate: only this fact can enable its
+// checked byte-view fallback. A counted integer read says nothing about it.
+func (e Emitter) rangeTotalScalarInputs(call *ast.CallExpr) bool {
 	if call.Ellipsis.IsValid() {
 		return false
 	}

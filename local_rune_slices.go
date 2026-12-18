@@ -1,0 +1,159 @@
+package main
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+)
+
+func localRuneSliceInput(p *Package, n *ast.CallExpr) ast.Expr {
+	if n.Ellipsis.IsValid() || len(n.Args) != 1 || !p.Info.Types[n.Fun].IsType() ||
+		!testRuneSlice(p.Info.TypeOf(n)) || !types.Identical(p.Info.TypeOf(n.Args[0]), types.Typ[types.String]) {
+		return nil
+	}
+	return n.Args[0]
+}
+
+// Go may keep the converted runes in stack scratch space or use a rounded
+// heap allocation. Do not predict cap. Prove that the fresh rune backing
+// has only value reads and private header copies (including a true swap).
+func (c *Compiler) collectLocalRuneSlices() {
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, f := range p.Files {
+			for _, raw := range f.Decls {
+				d, ok := raw.(*ast.FuncDecl)
+				if ok && d.Body != nil {
+					c.collectLocalRuneBody(p, d.Body)
+				}
+			}
+		}
+	}
+}
+
+func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
+	info := p.Info
+	locals := map[*types.Var]bool{}
+	seeds := map[*ast.CallExpr]ast.Expr{}
+	obj := func(x ast.Expr) *types.Var {
+		id, _ := ast.Unparen(x).(*ast.Ident)
+		v, _ := info.ObjectOf(id).(*types.Var)
+		return v
+	}
+	var copies []*ast.AssignStmt
+	valid := true
+	ast.Inspect(body, func(n ast.Node) bool {
+		if !valid {
+			return false
+		}
+		switch x := n.(type) {
+		case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
+			valid = false
+			return false
+		case *ast.BranchStmt:
+			valid = x.Tok != token.GOTO
+		case *ast.AssignStmt:
+			if x.Tok != token.DEFINE || len(x.Lhs) != 1 || len(x.Rhs) != 1 {
+				return true
+			}
+			id, _ := ast.Unparen(x.Lhs[0]).(*ast.Ident)
+			v, _ := info.Defs[id].(*types.Var)
+			if v == nil || !testRuneSlice(v.Type()) {
+				return true
+			}
+			if call, ok := ast.Unparen(x.Rhs[0]).(*ast.CallExpr); ok {
+				if in := localRuneSliceInput(p, call); in != nil {
+					locals[v], seeds[call] = true, in
+				}
+			} else if obj(x.Rhs[0]) != nil {
+				copies = append(copies, x)
+			}
+		}
+		return valid
+	})
+	if !valid || len(seeds) == 0 {
+		return
+	}
+	for {
+		prior := len(locals)
+		for _, a := range copies {
+			if locals[obj(a.Rhs[0])] {
+				locals[obj(a.Lhs[0])] = true
+			}
+		}
+		if len(locals) == prior {
+			break
+		}
+	}
+	up := parentNodes(body)
+	check := func(id *ast.Ident) bool {
+		x := fixtureOuter(id, up)
+		if ix, ok := up[x].(*ast.IndexExpr); ok && ix.X == x {
+			slot := fixtureOuter(ix, up)
+			switch n := up[slot].(type) {
+			case *ast.AssignStmt:
+				for _, lhs := range n.Lhs {
+					if lhs == slot {
+						return false
+					}
+				}
+			case *ast.IncDecStmt:
+				return n.X != slot
+			case *ast.RangeStmt:
+				return n.Key != slot && n.Value != slot
+			case *ast.UnaryExpr:
+				return n.Op != token.AND
+			}
+			return true
+		}
+		switch n := up[x].(type) {
+		case *ast.CallExpr:
+			f, _ := ast.Unparen(n.Fun).(*ast.Ident)
+			return len(n.Args) == 1 && n.Args[0] == x && !n.Ellipsis.IsValid() &&
+				info.ObjectOf(f) == types.Universe.Lookup("len")
+		case *ast.RangeStmt:
+			return n.X == x
+		case *ast.AssignStmt:
+			if (n.Tok != token.DEFINE && n.Tok != token.ASSIGN) || len(n.Lhs) != len(n.Rhs) {
+				return false
+			}
+			for i := range n.Lhs {
+				if (n.Lhs[i] == x || n.Rhs[i] == x) && locals[obj(n.Lhs[i])] && locals[obj(n.Rhs[i])] {
+					return true
+				}
+			}
+		case *ast.BinaryExpr:
+			if n.Op == token.EQL || n.Op == token.NEQ {
+				other := n.X
+				if other == x {
+					other = n.Y
+				}
+				nilID, _ := ast.Unparen(other).(*ast.Ident)
+				return info.ObjectOf(nilID) == types.Universe.Lookup("nil")
+			}
+		}
+		return false
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if v, ok := info.Uses[id].(*types.Var); ok && locals[v] && !check(id) {
+				valid = false
+			}
+		}
+		return valid
+	})
+	if valid {
+		if c.localRuneSlices == nil {
+			c.localRuneSlices = map[*ast.CallExpr]ast.Expr{}
+		}
+		for conv, in := range seeds {
+			c.localRuneSlices[conv] = in
+		}
+	}
+}
+
+const localRuneSliceRuntime = `
+pub(crate) fn local_runes_from_string(input: Str) -> crate::go_slice::Slice<i32> {
+    crate::go_slice::Slice::literal(input.char_indices().map(|(_, r)| r).collect())
+}
+`

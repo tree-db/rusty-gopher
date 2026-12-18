@@ -88,7 +88,11 @@ func (c *Compiler) checkDynamicByteCapacity() {
 	case c.usesRuneTestDiagnostics:
 		feature = "rune test diagnostics"
 	case c.usesRangeSafeScalarCalls:
-		feature = "total scalar calls over unchanged byte-slice ranges"
+		feature = "total scalar calls over proved slice reads"
+	case len(c.countedIntSliceReads) != 0:
+		feature = "proved counted int slice reads"
+	case len(c.localRuneSlices) != 0:
+		feature = "local string-to-rune slices"
 	case c.stringBuilderOrder:
 		feature = "addressable strings.Builder locals or Grow"
 	case c.usesSharpUnicode:

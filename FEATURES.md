@@ -872,3 +872,8 @@ a length-only control. Same-package benchmark replay is unchanged.
   comparisons per profile and exhaustive byte controls](SORTORDER-REPLAY.md).
   The four original tests pass in Go; original native tests are not
   part of the production qualification.
+
+- **Levenshtein v1.0.2:** unchanged production and both original ASCII/Unicode
+  tests run in Go-free Rust debug and release. [68,368 independent raw-byte
+  pairs/profile](LEVENSHTEIN-V102-REPLAY.md), exact counted local slice reads,
+  and proved contents-only rune conversion. The benchmark is excluded.

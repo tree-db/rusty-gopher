@@ -122,6 +122,28 @@ func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
 	return true, true
 }
 
+// The fixed bound of a by-value array is established by its checked type;
+// an in-bounds constant index cannot trap of itself. The caller must still
+// inspect the owner expression for any dereference, call, or other trap.
+func (e Emitter) constantValueArrayIndex(x *ast.IndexExpr) bool {
+	// Only the new counted/converted-rune modes use this relaxation.
+	// Each also rechecks dynamic byte capacity; widening legacy graphs
+	// with no such capacity guard could expose unrelated wrong results.
+	if len(e.c.countedIntSliceReads) == 0 && len(e.c.localRuneSlices) == 0 {
+		return false
+	}
+	t := e.actualType(e.p.Info.TypeOf(x.X))
+	if t == nil {
+		return false
+	}
+	a, ok := types.Unalias(t).Underlying().(*types.Array)
+	if !ok {
+		return false
+	}
+	_, ok = checkedArrayIndex(e.p, x.Index, a.Len())
+	return ok
+}
+
 func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 	var out operandOrder
 	record := func(trap ast.Node, required bool) {
@@ -202,7 +224,7 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 						return false
 					}
 				}
-				if !e.safeLocalUnsignedIndex(v) {
+				if !e.constantValueArrayIndex(v) && !e.safeLocalUnsignedIndex(v) && !e.c.countedIntSliceReads[v] {
 					record(v, required)
 				}
 			case *ast.SliceExpr:

@@ -230,9 +230,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					} else if (b == nil || b.Name() != "make") && integerExtremumType(e.p, p) == nil {
 						effect := e.readOnlyCallEffect(p)
 						if effect == provedTotalScalar {
-							if e.totalScalarInputs(p) {
+							if e.rangeTotalScalarInputs(p) {
 								e.c.usesRangeSafeScalarCalls = true
-							} else {
+							} else if !e.countedIntScalarCalls[p] {
 								effect = unknownReadEffect
 							}
 						}
@@ -381,6 +381,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "bit rotation graph mixes calls with potentially trapping operands")
 			case e.c.byteCompareOrder:
 				e.checkSiblingTrapOrder(group, "byte cmp.Compare graph mixes calls with potentially trapping operands")
+			case len(e.c.countedIntSliceReads) != 0:
+				e.checkSiblingTrapOrder(group, "counted int slice read graph mixes calls with potentially trapping operands")
+			case len(e.c.localRuneSlices) != 0:
+				e.checkSiblingTrapOrder(group, "local string-to-rune graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through
@@ -411,6 +415,12 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		return x
 	}
+	e.walkMapOrderGroups(root, arrayHost, test)
+}
+
+// Keep proof activation and storage validation on the same sibling
+// groups. A call and its own argument reads are not separate siblings.
+func (e Emitter) walkMapOrderGroups(root ast.Node, arrayHost func(ast.Expr) ast.Expr, test func(ast.Node, []ast.Expr)) {
 	// The order scan walks closure bodies before their emitters exist.
 	// Remember only bindings the checked closure/Run paths synthesize.
 	// Keep this map local to the proof; it cannot authorize another use
