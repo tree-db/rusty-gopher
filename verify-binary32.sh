@@ -67,4 +67,6 @@ reject float_to_int 'binary32 dynamic conversion requires exact floating-point o
 reject int_to_float 'binary32 dynamic conversion requires exact floating-point operands' 'func F(x int) float32 { return float32(x) }'
 reject map_key 'binary32 map keys are not lowered' 'func F(m map[float32]int) int { return m[0] }'
 reject map_value 'binary32 map values are not lowered' 'func F(m map[int]float32) float32 { return m[0] }'
-echo "4132 observations matched each Go-free Rust profile; 6 Go-valid unsupported cases refused before output."
+reject caller_order 'binary32 graph mixes calls with potentially trapping operands' 'func H(b []byte,x float32) int { b[0]=7; if x<0 {return 2}; return 1 }; func F(d int,b []byte,x float32)(int,int){ return 1/d,H(b,x) }'
+
+echo "4132 observations matched each Go-free Rust profile; 7 Go-valid unsupported cases refused before output."

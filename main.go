@@ -168,6 +168,7 @@ type Compiler struct {
 	usesStd              bool
 	usesStable           bool
 	usesFloat32          bool
+	binary32Order        bool
 	usesFloat, usesFloor bool
 	floatProduction      bool
 
@@ -3315,6 +3316,7 @@ func allowedImport(v string) bool {
 func (c *Compiler) emit() {
 	c.collectStockFloatCasts()
 	c.collectItoaOrder()
+	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
 	c.collectByteCompareOrder()

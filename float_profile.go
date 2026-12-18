@@ -38,6 +38,20 @@ func hasFloatField(t types.Type) bool {
 	return false
 }
 
+// The new scalar type enables ordinary helpers whose caller need
+// not mention float32. Find typed sites before walking sibling order.
+func (c *Compiler) collectBinary32Order() {
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		for _, tv := range p.Info.Types {
+			if goFloat32(tv.Type) {
+				c.binary32Order = true
+				return
+			}
+		}
+	}
+}
+
 func (e Emitter) markFloat() {
 	e.c.usesFloat = true
 	if e.production() {
