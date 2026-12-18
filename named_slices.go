@@ -202,7 +202,9 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 						return false
 					}
 				}
-				record(v, required)
+				if !e.safeLocalUnsignedIndex(v) {
+					record(v, required)
+				}
 			case *ast.SliceExpr:
 				if !e.guardedByteSuffixes[v] {
 					record(v, required)

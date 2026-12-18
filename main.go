@@ -52,6 +52,9 @@ type Compiler struct {
 	byteIndexedGenericOrder bool
 	numericUintptrOrder     bool
 	integerExtremumOrder    bool
+	bitsRotate64Order       bool
+	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
+	localUnsignedOwners     map[*types.Var]bool
 
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
@@ -184,6 +187,7 @@ type Compiler struct {
 	usesByteReader, usesSeededByteBuffer    bool
 	usesBinaryReadUvarint, usesBinaryVarint bool
 	usesBitsLen64                           bool
+	usesRotate64                            bool
 	usesBytesReaderSeek                     bool
 	bufferWritePos                          token.Pos
 
@@ -1597,6 +1601,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if e.exactBitsRotate64(n) {
+			return e.emitBitsRotate64(n)
+		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
 			return e.integerExtremum(n, builtin)
 		}
@@ -2659,6 +2666,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			e0 := e.p.Info
 			if e.arrayType(e0.TypeOf(x.X), x) != nil {
 				if n.Tok != token.ASSIGN {
+					if plan, ok := e.c.localUnsignedUpdates[n]; ok {
+						return e.localUnsignedArrayUpdate(n, plan)
+					}
 					e.reject(n, "only simple array-index assignment")
 				}
 				return "{ let _gai = " + e.eval(x.Index, nil) + "; let _gav = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; " + e.lhs(x.X) + "[usize::try_from(_gai).expect(\"array index out of range\")] = _gav; }\n"
@@ -3188,6 +3198,8 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
+	c.collectBitsRotate64Order()
+	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
 	c.collectRuneUnicodeOrder()
@@ -3576,6 +3588,7 @@ func (c *Compiler) emit() {
 	}
 	c.emitRuneText()
 	c.emitExamples(&top)
+	c.recordBitsRotate64()
 	c.emitExactSlices(&top)
 	c.emitStringCursors(&top)
 	c.emitRuneUnicode(&top)
