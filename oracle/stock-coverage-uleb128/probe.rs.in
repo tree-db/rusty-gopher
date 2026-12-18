@@ -1,0 +1,48 @@
+use std::io::{self, BufRead, Write};
+use go2rust_output::{__PACKAGE__::g_AppendUleb128, go_slice::Slice};
+
+fn hex(out: &mut impl Write, items: &[u8]) -> io::Result<()> {
+    for b in items {
+        write!(out, "{b:02x}")?;
+    }
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let input = io::stdin().lock();
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in input.lines() {
+        let line = line?;
+        let mut f = line.split_ascii_whitespace();
+        let id: usize = f.next().unwrap().parse().unwrap();
+        let nil: usize = f.next().unwrap().parse().unwrap();
+        let size: usize = f.next().unwrap().parse().unwrap();
+        let start: usize = f.next().unwrap().parse().unwrap();
+        let length: usize = f.next().unwrap().parse().unwrap();
+        let limit: usize = f.next().unwrap().parse().unwrap();
+        let value: u64 = f.next().unwrap().parse().unwrap();
+        assert!(f.next().is_none());
+        let (back, initial) = if nil == 0 {
+            let back = Slice::literal((0..size).map(|i| (id * 31 + i * 73) as u8).collect());
+            let initial = back.view(Some(start), Some(start + length), Some(limit));
+            (back, initial)
+        } else {
+            (Slice::default(), Slice::default())
+        };
+        let result = g_AppendUleb128(initial.clone(), value);
+        write!(out, "{id}|{}|{}|{}|", initial.is_nil(), result.len(), result.cap())?;
+        hex(&mut out, &result.to_vec())?;
+        write!(out, "|")?;
+        hex(&mut out, &back.to_vec())?;
+        if length > 0 {
+            initial.set(length - 1, initial.get(length - 1) ^ 0xa5);
+        }
+        result.set(length, result.get(length) ^ 0x5a);
+        write!(out, "|")?;
+        hex(&mut out, &result.to_vec())?;
+        write!(out, "|")?;
+        hex(&mut out, &back.to_vec())?;
+        writeln!(out)?;
+    }
+    out.flush()
+}

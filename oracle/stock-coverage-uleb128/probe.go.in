@@ -1,0 +1,37 @@
+package main
+
+import (
+ "bufio"
+ "fmt"
+ "io"
+ "os"
+
+ "example.org/uleb128-oracle/codec"
+)
+
+func main() {
+ in := bufio.NewReader(os.Stdin)
+ out := bufio.NewWriter(os.Stdout)
+ defer out.Flush()
+ for {
+  var id, nilFlag, size, start, length, limit int
+  var v uint64
+  n, err := fmt.Fscan(in, &id, &nilFlag, &size, &start, &length, &limit, &v)
+  if err == io.EOF && n == 0 { return }
+  if err != nil { panic(err) }
+  var back, input []byte
+  if nilFlag == 0 {
+   back = make([]byte, size)
+   for i := range back { back[i] = byte(id*31 + i*73) }
+   input = back[start : start+length : limit]
+  }
+
+  got := uleb128.AppendUleb128(input, uint(v))
+  fmt.Fprintf(out, "%d|%t|%d|%d|%x|%x", id, input==nil, len(got), cap(got), got, back)
+  // Distinguish visibility of writes into the pre-existing prefix and
+  // into the output tail, with and without a growth detachment.
+  if length > 0 { input[length-1] ^= 0xa5 }
+  got[length] ^= 0x5a
+  fmt.Fprintf(out, "|%x|%x\n", got, back)
+ }
+}
