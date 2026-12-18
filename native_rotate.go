@@ -147,6 +147,12 @@ func (c *Compiler) recordNativeBits() {
 	if c.usesNativeBitCounts&nativeWordLen != 0 {
 		stamp.Provided = append(stamp.Provided, "math/bits.Len (native Rust 64-bit unsigned word length)")
 	}
+	if c.usesNativeBitCounts&nativeOnesCount64 != 0 {
+		stamp.Provided = append(stamp.Provided, "math/bits.OnesCount64 (native Rust unsigned word population count)")
+	}
+	if c.usesNativeBitCounts&nativeTrailingZeros64 != 0 {
+		stamp.Provided = append(stamp.Provided, "math/bits.TrailingZeros64 (native Rust unsigned word trailing zeros)")
+	}
 	raw, err := json.Marshal(stamp)
 	if err != nil {
 		fail("stdlib-manifest", err.Error())

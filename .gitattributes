@@ -9,3 +9,7 @@ upstream/xeoncross-go-heap-8c0dc85/README.md whitespace=-blank-at-eol
 
 # The verifier hashes these checkout bytes before using the pinned fixture.
 upstream/xeoncross-go-heap-8c0dc85/** -text
+
+# The portable column-kernel replay compares exact upstream and Rust output bytes.
+upstream/treedb-colsimd-22da8809/** -text
+generated/treedb-colsimd-purego/** text eol=lf

@@ -10,6 +10,8 @@ type nativeBitCount uint8
 const (
 	nativeOnesCount8 nativeBitCount = 1 << iota
 	nativeWordLen
+	nativeOnesCount64
+	nativeTrailingZeros64
 )
 
 func (e Emitter) nativeBitCountCall(n *ast.CallExpr) nativeBitCount {
@@ -27,6 +29,10 @@ func (e Emitter) nativeBitCountCall(n *ast.CallExpr) nativeBitCount {
 		op, input = nativeOnesCount8, types.Uint8
 	case "Len":
 		op, input = nativeWordLen, types.Uint
+	case "OnesCount64":
+		op, input = nativeOnesCount64, types.Uint64
+	case "TrailingZeros64":
+		op, input = nativeTrailingZeros64, types.Uint64
 	default:
 		return 0
 	}
@@ -51,8 +57,15 @@ func (c *Compiler) collectNativeBitCountOrder() {
 				if c.nativeBitCountOrder {
 					return false
 				}
-				// A dead operand can still admit new emitted syntax. The
-				// entire accepted graph needs the existing order proof.
+				// Folded constants and type expressions are not emitted.
+				// Unlike those, a dead logical operand can still admit new
+				// syntax and needs the order proof over the emitted graph.
+				if x, ok := n.(ast.Expr); ok {
+					t := p.Info.Types[x]
+					if t.IsType() || t.Value != nil {
+						return false
+					}
+				}
 				if call, ok := n.(*ast.CallExpr); ok && e.nativeBitCountCall(call) != 0 {
 					c.nativeBitCountOrder = true
 					return false
@@ -82,6 +95,13 @@ func (e Emitter) emitNativeBitCount(n *ast.CallExpr, op nativeBitCount) string {
 	if op == nativeOnesCount8 {
 		return "{" + audit(stdlibBitsOnesCount8) + " i64::from(u8::count_ones(" +
 			e.eval(n.Args[0], types.Typ[types.Uint8]) + ")) }"
+	}
+	if op == nativeOnesCount64 || op == nativeTrailingZeros64 {
+		method := "count_ones"
+		if op == nativeTrailingZeros64 {
+			method = "trailing_zeros"
+		}
+		return "{ i64::from(u64::" + method + "(" + e.eval(n.Args[0], types.Typ[types.Uint64]) + ")) }"
 	}
 	// The loader only accepts Go amd64. This intentionally uses its
 	// 64-bit uint rather than Rust's platform-sized usize.

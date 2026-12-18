@@ -1,0 +1,101 @@
+package main
+
+import (
+	"bufio"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	c "treedb.dev/internal/colsimd"
+)
+
+func raw(s string) []byte {
+	b, e := hex.DecodeString(s)
+	if e != nil {
+		panic(e)
+	}
+	return b
+}
+func number(s string) int64 {
+	v, e := strconv.ParseInt(s, 10, 64)
+	if e != nil {
+		panic(e)
+	}
+	return v
+}
+func words(s string) []uint64 {
+	b := raw(s)
+	w := make([]uint64, 0, len(b)/8)
+	for len(b) > 0 {
+		w = append(w, binary.LittleEndian.Uint64(b))
+		b = b[8:]
+	}
+	return w
+}
+func main() {
+	scan := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for scan.Scan() {
+		row := strings.Split(scan.Text(), "\t")
+		if len(row) != 8 {
+			panic("wrong fixture")
+		}
+		id := number(row[0])
+		a, b := words(row[1]), words(row[2])
+		offset := int(number(row[6]))
+		bs := make([]byte, 0, len(row[3])/2+offset)
+		bs = append(bs, make([]byte, offset)...)
+		bs = append(bs, raw(row[3])...)
+		src := bs[offset:]
+		query := uint32(number(row[4]))
+		limit := int(number(row[5]))
+		outcap := 1 + int(number(row[7]))
+		mask := make([]uint64, len(a))
+		if id%4 == 0 {
+			mask = a
+		}
+		n := c.BitmapAndCount64(mask, a, b)
+		and2 := make([]uint64, len(a))
+		c.BitmapAnd64(and2, mask, b)
+		first := make([]int, 1, outcap)
+		first[0] = -1
+		first32 := make([]uint32, 1, outcap)
+		first32[0] = 0xffffffff
+		ix := c.BitmapExtractIndices(first, mask, limit)
+		ix32 := c.BitmapExtractIndicesU32(first32, mask, limit)
+		empty := c.BitmapExtractIndices(nil, mask, limit)
+		fmt.Fprintf(out, "%d:%d:%v:%v:%d:%v:%d:%v:%t:%d:%v ", id, n, mask, and2, cap(ix), ix, cap(ix32), ix32, empty == nil, cap(empty), empty)
+		for _, width := range []int{1, 2, 4} {
+			dst := make([]uint64, (len(src)+63)/64+1)
+			for i := range dst {
+				dst[i] = 0xf0f0f0f0f0f0f0f0
+			}
+			x, y := 0, 0
+			switch width {
+			case 1:
+				x = c.FilterEqUint8Mask(src, uint8(query), dst)
+				y = c.CountEqUint8(src, uint8(query))
+			case 2:
+				x = c.FilterEqUint16Mask(src, uint16(query), dst)
+				y = c.CountEqUint16(src, uint16(query))
+			case 4:
+				x = c.FilterEqUint32Mask(src, query, dst)
+				y = c.CountEqUint32(src, query)
+			}
+			fmt.Fprintf(out, "%d:%d:%v ", x, y, dst)
+		}
+		signed := make([]int64, len(src)/8)
+		for i := range signed {
+			signed[i] = int64(binary.LittleEndian.Uint64(src[8*i:]))
+		}
+		lo, hi, ok := c.MinMaxInt64LE(src)
+		lo2, hi2, ok2 := c.MinMaxInt64(signed)
+		fmt.Fprintf(out, "%d:%d:%d:%t:%d:%d:%t:%d:%d:%d:%d\n", c.SumInt64LE(src), lo, hi, ok, lo2, hi2, ok2, c.SumInt64(signed), c.FilteredSumInt64(signed, mask), c.CountInt64Range(signed, -1<<40, 1<<40), c.SumSecondOfDaySquareLE(src))
+	}
+	if e := scan.Err(); e != nil {
+		panic(e)
+	}
+}
