@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "github.com/shurcooL/sanitized_anchor_name",
+      "role": "production",
+      "sha256": "74942a2629a08cacfdb0ed39fc210aecb49fc998af79e9a38db114ab23bd083e"
+    },
+    {
+      "go": "main_test.go",
+      "rust": "src/ported/main_test.rs",
+      "package": "github.com/shurcooL/sanitized_anchor_name_test [github.com/shurcooL/sanitized_anchor_name.test]",
+      "role": "test",
+      "sha256": "020a32493e2c5baf3384382eaea222c4d4e4accde8af00195b0c1275dc008ac1"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "github.com/shurcooL/sanitized_anchor_name_test [github.com/shurcooL/sanitized_anchor_name.test]"
+  ]
+}

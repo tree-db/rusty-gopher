@@ -1,0 +1,28 @@
+{
+  "go_toolchain": "go1.26.3",
+  "go_unicode_version": "15.0.0",
+  "go_source_sha256": {
+    "unicode/casetables.go": "b70c5009086ffaef3d8191924481b9b2a39108afb42d9f2b979ecf670c77670c",
+    "unicode/digit.go": "dfb14dbbcb918a6c7ee9be15293327d022f9d64a4c1a90f9c8049b682e799761",
+    "unicode/graphic.go": "46a43107a87c88cf17a05a557e00dbf6b0f4bb53ebcd7d3035e02f1e67c428be",
+    "unicode/letter.go": "b35a6d259313cef88d07e9e4027b8bd72c60ae140418f5be2c41a2ecea6074fe",
+    "unicode/tables.go": "6a88d48746c4b2c471cc04ae40559694b734770212e6f5ea5f1962adb0c0bdb1"
+  },
+  "generated_tables": [
+    {
+      "operation": "unicode.IsLetter",
+      "sha256": "eb8164aa4600cdedb2a5d4dcc78d96b5eee3e6c7a8bd2b8471c8971f373b599f",
+      "ranges": 623
+    },
+    {
+      "operation": "unicode.IsNumber",
+      "sha256": "e38f21eb6da4a9ec3704271527fd25c43ad1dd5d53090a5f3cc3d41dc9095461",
+      "ranges": 135
+    },
+    {
+      "operation": "unicode.ToLower",
+      "sha256": "5ba30fc08480548bb3dd42925e82702dc62bc0a215ef949d7054687ddb57026c",
+      "ranges": 668
+    }
+  ]
+}

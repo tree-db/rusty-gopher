@@ -1,0 +1,41 @@
+package main
+
+import (
+ "bufio"
+ "encoding/binary"
+ "encoding/hex"
+ "fmt"
+ "os"
+ "unicode"
+
+ anchor "github.com/shurcooL/sanitized_anchor_name"
+)
+
+func runeRow(out *bufio.Writer, r rune) {
+ var b [11]byte
+ if unicode.IsLetter(r) { b[0]=1 }
+ if unicode.IsNumber(r) { b[1]=1 }
+ binary.LittleEndian.PutUint32(b[2:], uint32(unicode.ToLower(r)))
+ a:=anchor.Create(string(r))
+ if len(a)>4 { panic("unexpected multi-scalar anchor") }
+ b[6]=byte(len(a)); copy(b[7:],a)
+ if _,err:=out.Write(b[:]);err!=nil{panic(err)}
+}
+
+func main(){
+ out:=bufio.NewWriter(os.Stdout)
+ defer out.Flush()
+ if len(os.Args)==2 && os.Args[1]=="--runes" {
+  for r:=rune(-257);r<=0x1100ff;r++ { runeRow(out,r) }
+  runeRow(out,-0x80000000); runeRow(out,0x7fffffff)
+  return
+ }
+ sc:=bufio.NewScanner(os.Stdin)
+ for sc.Scan() {
+  s:=sc.Text(); if s=="-" {s=""}
+  b,err:=hex.DecodeString(s);if err!=nil {panic(err)}
+  text:=anchor.Create(string(b)); v:=hex.EncodeToString([]byte(text));if v=="" {v="-"}
+  fmt.Fprintln(out,v)
+ }
+ if err:=sc.Err();err!=nil{panic(err)}
+}
