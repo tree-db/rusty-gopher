@@ -205,6 +205,12 @@ import "slices"'
 refuse named-slice 'requires a direct builtin integer, byte-string or float64 slice' "$base" \
  'type Seq []int
 func main(){ _ = slices.IsSorted(Seq{1}) }'
+refuse explicit-named-sorted 'requires a direct builtin integer, byte-string or float64 slice' "$base" \
+ 'type Seq []int
+func main(){ _ = slices.IsSorted[[]int](Seq{1}) }'
+refuse explicit-named-search 'requires a direct builtin integer, byte-string or float64 slice' "$base" \
+ 'type Seq []int
+func main(){ _,_ = slices.BinarySearch[[]int,int](Seq{1},1) }'
 refuse named-element 'requires a direct builtin integer, byte-string or float64 slice' "$base" \
  'type ID int
 func main(){ _,_ = slices.BinarySearch([]ID{1}, ID(1)) }'

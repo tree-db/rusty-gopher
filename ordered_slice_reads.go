@@ -55,6 +55,14 @@ func orderedSliceReadTypes(p *Package, call *ast.CallExpr, id *ast.Ident) (*type
 		!types.Identical(seq.Elem(), elem) {
 		return nil, nil
 	}
+	// Explicit type arguments may make the formal slice unnamed even
+	// when the Go argument itself has a defined slice type. Do not use
+	// that assignment conversion to admit an unqualified representation.
+	arg := p.Info.TypeOf(call.Args[0])
+	if arg == nil || (!types.Identical(arg, types.Typ[types.UntypedNil]) &&
+		!types.Identical(types.Unalias(arg), seq)) {
+		return nil, nil
+	}
 	sig, _ := inst.Type.(*types.Signature)
 	if sig == nil || sig.Recv() != nil || sig.Variadic() || sig.Params().Len() != arity ||
 		!types.Identical(sig.Params().At(0).Type(), seq) || sig.Results().Len() != arity ||
