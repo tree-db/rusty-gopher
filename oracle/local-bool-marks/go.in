@@ -1,0 +1,26 @@
+package main
+
+import (
+	m "fixture.invalid/marks"
+	"fmt"
+)
+
+func obs(f func() bool) (out string) {
+	defer func() {
+		if recover() != nil {
+			out = "panic"
+		}
+	}()
+	return fmt.Sprint(f())
+}
+func main() {
+	for _, s := range []string{"", "x", "abcd", "\xc3\xa9", "\xff\x00"} {
+		for i := -1; i <= len(s)+1; i++ {
+			for j := -1; j <= len(s)+1; j++ {
+				for _, q := range []bool{false, true} {
+					fmt.Println(len(s), i, j, q, obs(func() bool { return m.Walk(s, i, j, q) }), obs(func() bool { return m.Alias(s, i) }))
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,62 @@
+package main
+
+import (
+	"fmt"
+	core "github.com/xrash/smetrics"
+	"math"
+	"os"
+	"runtime"
+	"strconv"
+	"time"
+)
+
+func main() {
+	mode := os.Args[1]
+	n, _ := strconv.Atoi(os.Args[2])
+	alloc := os.Args[3] == "alloc"
+	width := 128
+	if mode == "16" {
+		width = 16
+	}
+	if mode == "empty" {
+		width = 0
+	}
+	var a, b [256]string
+	for j := 0; j < 256; j++ {
+		x, y := make([]byte, width), make([]byte, width)
+		for i := 0; i < width; i++ {
+			c := byte(97 + (i*7+j)%26)
+			x[i], y[i] = c, c
+			if (j+i)%7 == 0 {
+				y[i] = 'A'
+			}
+			switch mode {
+			case "no-matches":
+				y[i] = 0
+			case "raw":
+				if (i+j)%3 == 0 {
+					x[i], y[i] = 0xff, 0xff
+				}
+				if (i+j)%7 == 0 {
+					y[i] = 0x80
+				}
+			}
+		}
+		a[j], b[j] = string(x), string(y)
+	}
+	var sum uint64
+	var m1, m2 runtime.MemStats
+	if alloc {
+		runtime.ReadMemStats(&m1)
+	}
+	t := time.Now()
+	for i := 0; i < n; i++ {
+		sum += math.Float64bits(core.Jaro(a[i&255], b[i&255]))
+	}
+	v := uint64(time.Since(t).Nanoseconds())
+	if alloc {
+		runtime.ReadMemStats(&m2)
+		v = m2.Mallocs - m1.Mallocs
+	}
+	fmt.Println(v, sum)
+}
