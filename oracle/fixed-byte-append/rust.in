@@ -18,6 +18,12 @@ fn main() {
             }
         }
     }
+    for cap in 0..=6 {for size in 0..=cap {for fail in 0..3 {
+       let back=Slice::literal(vec![-77i64,-42,i64::MIN,i64::MAX,3,25,101,80,77]);let dst=back.view(Some(1),Some(1+size),Some(1+cap));let log=Slice::literal(vec![0]);
+       let (status,got)=match catch_unwind(AssertUnwindSafe(||f::g_StageInt(dst,back.clone(),log.clone(),fail))){ Ok(v)=>("ok".to_owned(),v), Err(e)=>(format!("string:{}",e.downcast_ref::<String>().unwrap()),Slice::default()) };
+       fn list(s:&Slice<i64>)->String{format!("[{}]",s.to_vec().into_iter().map(|v|v.to_string()).collect::<Vec<_>>().join(" "))}
+       println!("int {} {} {} {} {} {} {} {}/{} {}",cap,size,fail,status,log.get(0),list(&back),list(&got),got.len(),got.cap(),got.is_nil());
+    }}}
     let nil=Slice::<u8>::default();
     println!("nil {} {} {} {}",f::g_Empty(nil.clone()).is_nil(),f::g_Spread(nil.clone(),nil.clone()).is_nil(),f::g_Fixed16(nil.clone(),55).cap(),f::g_Wide17(nil,55).cap());
 }

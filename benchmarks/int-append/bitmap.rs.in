@@ -1,0 +1,6 @@
+use go2rust_output::{MODULE as p,go_slice::Slice};use std::{env,time::Instant,hint::black_box};
+fn main(){let a:Vec<_>=env::args().collect();let n=a[2].parse::<usize>().unwrap();let size=4096usize;
+let bm=Slice::literal((0..size/64).map(|i|if a[1]=="sparse"{1u64<<(i%64)}else if a[1]=="dense"{0x5555555555555555}else{match i%4{0=>0,1=>1u64<<(i%64),2=>0x0101010101010101,_=>0x5555555555555555}}).collect());let buf=if a[1]=="mixed-grow"{Slice::<i64>::default()}else{Slice::<i64>::make(0,Some(size))};
+let mut sum=0u64;let startcount=events();let t=Instant::now();
+for i in 0..n{let v=p::g_BitmapExtractIndices(black_box(buf.clone()),black_box(bm.clone()),size as i64);sum+=(v.get((i*17)%v.len() as usize)+v.len()) as u64;}
+let dt=t.elapsed().as_nanos();let count=events()-startcount;println!("{} {}",if cfg!(feature="count-alloc"){count as u128}else{dt},black_box(sum));}

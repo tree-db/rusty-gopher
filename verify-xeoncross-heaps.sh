@@ -50,6 +50,12 @@ for heap in minheap maxheap;do
   diff -rq "$w/$heap-$kind-a" "$w/$heap-$kind-b"
  done
 done
+for heap in minheap maxheap; do
+  # Ignore only Cargo's top-level build tree, not new/changed source or metadata.
+  mkdir "$w/$heap-golden"
+  (cd "$d/generated/$heap-int-append" && tar --anchored --exclude=./target -cf - .) | tar -xf - -C "$w/$heap-golden"
+  diff -rq "$w/$heap-tests-a" "$w/$heap-golden"
+done
 python3 -I - "$w" <<'PY'
 import hashlib,json,re,sys
 from pathlib import Path
