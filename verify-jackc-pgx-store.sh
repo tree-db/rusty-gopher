@@ -232,7 +232,9 @@ PYMUT
 rc=0
 native test --manifest-path "$w/callback-mutant/Cargo.toml" --locked --offline --lib g_TestUintExactWrongLength > "$w/callback-mutant.log" 2>&1 || rc=$?
 [[ $rc == 101 ]]
-grep -Fq 'g_TestUintExactWrongLength ... FAILED' "$w/callback-mutant.log"
+# Raw Go diagnostics can appear between Rust's test header and FAILED.
+grep -Eq '^    p_[0-9a-f]{16}::f_[0-9a-f]{16}::g_TestUintExactWrongLength$' "$w/callback-mutant.log"
+grep -Eq '^test result: FAILED\. 0 passed; 1 failed; 0 ignored; 0 measured;' "$w/callback-mutant.log"
 grep -Fq 'want ErrInvalidLength' "$w/callback-mutant.log"
 
 # These are legal Go but not closed immediate rosters.
