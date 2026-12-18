@@ -118,7 +118,7 @@ GO
 (cd "$w/alias"; go run -p 1 ./cmd/proof) | cmp - <(printf '7\n')
 refuse "$c" "$w/alias" bad-alias 'separate a map, pointer or slice read from sibling calls'
 
-for kind in nested indirect; do
+for kind in nested indirect dead-bit; do
  probe "$kind"
  cat >"$w/$kind/probe.go" <<'GO'
 package bitprobe
@@ -129,10 +129,19 @@ GO
   cat >>"$w/$kind/probe.go" <<'GO'
 func Run(d int,a []byte) int { return bits.TrailingZeros8(uint8(10/d + touch(a))) }
 GO
- else
+ elif [[ "$kind" == indirect ]]; then
   cat >>"$w/$kind/probe.go" <<'GO'
 func helper(a []byte) int { a[0]=9; return bits.TrailingZeros8(a[0]) }
 func Run(d int,a []byte) int { return 10/d + helper(a) }
+GO
+ else
+  cat >>"$w/$kind/probe.go" <<'GO'
+// The sole native bit site is not evaluated by Go, but the Rust emitter
+// still lowers it. Admitting that site must activate ordinary order proof.
+func Run(d int,a []byte) int {
+ if false && bits.TrailingZeros8(8) != 0 { return 1 }
+ return 10/d + touch(a)
+}
 GO
  fi
  cat >"$w/$kind/cmd/proof/main.go" <<'GO'
@@ -144,22 +153,39 @@ GO
  refuse "$c" "$w/$kind" "bad-$kind" 'bit trailing-zero graph mixes calls with potentially trapping operands'
 done
 
-probe capacity
-cat >"$w/capacity/probe.go" <<'GO'
+# Keep capacity checking active for both a live intrinsic and one emitted
+# under constant-short-circuit syntax. The post-emission use bit matters
+# independently of the graph's preflight order-guard activation.
+for kind in capacity dead-capacity; do
+ probe "$kind"
+ cat >"$w/$kind/probe.go" <<'GO'
 package bitprobe
 import "math/bits"
 //go:noinline
 func Run(s string) (int, int) {
  b:=[]byte(s)
  b[0]=3
+GO
+ if [[ "$kind" == capacity ]]; then
+  cat >>"$w/$kind/probe.go" <<'GO'
  return bits.TrailingZeros8(uint8(cap(b))),cap(b)
 }
 GO
-cat >"$w/capacity/cmd/proof/main.go" <<'GO'
+  expected='5 32'
+ else
+  cat >>"$w/$kind/probe.go" <<'GO'
+ if false && bits.TrailingZeros8(8) != 0 { return 1, 1 }
+ return len(b),cap(b)
+}
+GO
+  expected='3 32'
+ fi
+ cat >"$w/$kind/cmd/proof/main.go" <<'GO'
 package main
 import ("fmt";"example.org/bitprobe")
 func main(){ fmt.Println(bitprobe.Run("abc")) }
 GO
-(cd "$w/capacity"; go run -p 1 ./cmd/proof) | cmp - <(printf '5 32\n')
-refuse "$c" "$w/capacity" bad-capacity 'dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using math/bits.TrailingZeros8'
-echo 'PASS: all 256 unsigned byte inputs and all 256 mask sums, once-only arguments, 7 exact sites, 4 Go-valid ordering/capacity refusals, Go-free debug/release and mutation detection.'
+ (cd "$w/$kind"; go run -p 1 ./cmd/proof) | cmp - <(printf '%s\n' "$expected")
+ refuse "$c" "$w/$kind" "bad-$kind" 'dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using math/bits.TrailingZeros8'
+done
+echo 'PASS: all 256 unsigned byte inputs and all 256 mask sums, once-only arguments, 7 exact sites, 6 Go-valid ordering/capacity refusals, Go-free debug/release and mutation detection.'

@@ -69,9 +69,10 @@ func (c *Compiler) collectBitsTrailingZeros8Order() {
 				if c.bitsTrailingZeros8Order {
 					return false
 				}
-				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
-					return false
-				}
+				// Lowering emits both operands of constant short-circuits
+				// even when Rust will never evaluate one. An exact native
+				// site there can make an otherwise rejected source graph
+				// admissible. Keep the order proof for that entire graph.
 				if call, ok := n.(*ast.CallExpr); ok && e.exactBitsTrailingZeros8(call) {
 					c.bitsTrailingZeros8Order = true
 					return false
