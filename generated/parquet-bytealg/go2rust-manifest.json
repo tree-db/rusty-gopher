@@ -1,0 +1,36 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/bytealg/broadcast_purego.go",
+      "rust": "src/ported/internal/bytealg/broadcast_purego.rs",
+      "package": "github.com/parquet-go/parquet-go/internal/bytealg",
+      "role": "production",
+      "sha256": "351a9a48ae3f505d0427fa38918dfb8208c21503efa6836dbf6a4622160d67b0"
+    },
+    {
+      "go": "internal/bytealg/bytealg.go",
+      "rust": "src/ported/internal/bytealg/bytealg.rs",
+      "package": "github.com/parquet-go/parquet-go/internal/bytealg",
+      "role": "production",
+      "sha256": "b02cff5997e89ebb0af73413bb844894c45f79d48e5fcc500eb861a46f4d5873"
+    },
+    {
+      "go": "internal/bytealg/count_purego.go",
+      "rust": "src/ported/internal/bytealg/count_purego.rs",
+      "package": "github.com/parquet-go/parquet-go/internal/bytealg",
+      "role": "production",
+      "sha256": "45681c9bed6284408ba3c53a59246688a40f18be4057450356f98b34f2f17b74"
+    }
+  ],
+  "not_selected": [
+    "internal/bytealg/broadcast_amd64.go",
+    "internal/bytealg/broadcast_test.go",
+    "internal/bytealg/bytealg_amd64.go",
+    "internal/bytealg/bytealg_simd_amd64.go",
+    "internal/bytealg/bytealg_simd_test.go",
+    "internal/bytealg/bytealg_test.go",
+    "internal/bytealg/count_amd64.go",
+    "internal/bytealg/count_test.go"
+  ]
+}
