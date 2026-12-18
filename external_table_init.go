@@ -31,6 +31,8 @@ type externalTableInit struct {
 	rows  []*ast.CompositeLit
 	index *types.Var
 	steps int64
+
+	foldedEmpty map[ast.Expr]bool
 }
 
 func (c *Compiler) planExternalTableInit(p *Package, f *ast.File, fn *ast.FuncDecl) (*types.Var, *externalTableInit, string) {
@@ -113,7 +115,7 @@ func (c *Compiler) planExternalTableInit(p *Package, f *ast.File, fn *ast.FuncDe
 			return nil, nil, "want direct builtin append of the same private table"
 		}
 		for _, x := range app.Args[1:] {
-			row, width, ok := c.externalInitRow(p, x, rowType, plan.index, steps)
+			row, width, ok := c.externalInitRow(p, x, rowType, plan.index, steps, plan)
 			if !ok || len(plan.rows) == externalInitRowLimit || width > externalInitByteLimit-byteBound {
 				return nil, nil, "appended rows must be total, bounded scalar and byte-string literals"
 			}
@@ -148,7 +150,7 @@ func (c *Compiler) planExternalTableInit(p *Package, f *ast.File, fn *ast.FuncDe
 	}
 	byteBound *= steps
 	for _, x := range plan.seed.Elts {
-		_, width, ok := c.externalInitRow(p, x, rowType, nil, 0)
+		_, width, ok := c.externalInitRow(p, x, rowType, nil, 0, plan)
 		if !ok || width > externalInitByteLimit-byteBound {
 			return nil, nil, "initial table rows must be total, bounded scalar and byte-string literals"
 		}
@@ -232,7 +234,7 @@ func externalInitSameVar(p *Package, x ast.Expr, v *types.Var) bool {
 	return ok && v != nil && p.Info.Uses[i] == v
 }
 
-func (c *Compiler) externalInitRow(p *Package, x ast.Expr, t *types.Named, index *types.Var, steps int64) (*ast.CompositeLit, int64, bool) {
+func (c *Compiler) externalInitRow(p *Package, x ast.Expr, t *types.Named, index *types.Var, steps int64, plan *externalTableInit) (*ast.CompositeLit, int64, bool) {
 	lit, ok := ast.Unparen(x).(*ast.CompositeLit)
 	if !ok || !types.Identical(p.Info.TypeOf(lit), t) {
 		return nil, 0, false
@@ -255,7 +257,7 @@ func (c *Compiler) externalInitRow(p *Package, x ast.Expr, t *types.Named, index
 			return nil, 0, false
 		}
 		if f.Type() == types.Typ[types.String] {
-			width, ok := c.externalInitString(p, a, index, steps, 0)
+			width, ok := c.externalInitString(p, a, index, steps, 0, plan)
 			if !ok || width > externalInitByteLimit-total {
 				return nil, 0, false
 			}
@@ -286,7 +288,21 @@ func (c *Compiler) externalInitRepeat(p *Package, a *ast.CallExpr) bool {
 	return ok && f.Pkg() == pkg.Imported() && f == pkg.Imported().Scope().Lookup("Repeat")
 }
 
-func (c *Compiler) externalInitString(p *Package, x ast.Expr, index *types.Var, steps int64, depth int) (int64, bool) {
+func (p *externalTableInit) noteFoldedEmpty(x ast.Expr) {
+	if p == nil {
+		return
+	}
+	if p.foldedEmpty == nil {
+		p.foldedEmpty = map[ast.Expr]bool{}
+	}
+	p.foldedEmpty[x] = true
+}
+
+// Prove totality and bound string construction bytes per evaluation. When
+// planning an emitted fixture, that includes the extra copy of a Repeat
+// input (its one-repeat case already uses the same value for the result).
+// With no plan this is just the original totality check for other globals.
+func (c *Compiler) externalInitString(p *Package, x ast.Expr, index *types.Var, steps int64, depth int, plan *externalTableInit) (int64, bool) {
 	if depth > 32 {
 		return 0, false
 	}
@@ -299,9 +315,15 @@ func (c *Compiler) externalInitString(p *Package, x ast.Expr, index *types.Var, 
 		if a.Op != token.ADD || p.Info.TypeOf(a) != types.Typ[types.String] {
 			return 0, false
 		}
-		l, lok := c.externalInitString(p, a.X, index, steps, depth+1)
-		r, rok := c.externalInitString(p, a.Y, index, steps, depth+1)
-		return l + r, lok && rok && l+r <= externalInitByteLimit
+		l, lok := c.externalInitString(p, a.X, index, steps, depth+1, plan)
+		r, rok := c.externalInitString(p, a.Y, index, steps, depth+1, plan)
+		if !lok || !rok || l+r > externalInitByteLimit {
+			return 0, false
+		}
+		if l+r == 0 {
+			plan.noteFoldedEmpty(a)
+		}
+		return l + r, true
 	case *ast.CallExpr:
 		if c.externalInitRepeat(p, a) {
 			v := p.Info.Types[a.Args[0]].Value
@@ -316,7 +338,19 @@ func (c *Compiler) externalInitString(p *Package, x ast.Expr, index *types.Var, 
 			if !ok || n > externalInitByteLimit || n != 0 && count > externalInitByteLimit/n {
 				return 0, false
 			}
-			return n * count, true
+			// Both operands have now been proved total: a typed
+			// constant string and a nonnegative constant or the
+			// exact bounded loop variable. Only this fixture AST
+			// may skip constructing an input that Repeat discards.
+			if n == 0 || count == 0 {
+				plan.noteFoldedEmpty(a)
+				return 0, true
+			}
+			cost := n * count
+			if plan != nil && count > 1 {
+				cost += n
+			}
+			return cost, cost <= externalInitByteLimit
 		}
 		if len(a.Args) != 1 || a.Ellipsis.IsValid() || !p.Info.Types[a.Fun].IsType() || p.Info.TypeOf(a) != types.Typ[types.String] {
 			return 0, false
@@ -378,7 +412,7 @@ func (c *Compiler) proveExternalInitUses(p *Package, table *types.Var, plan *ext
 						}
 					}
 					if global && p.Info.Types[v].Value == nil && !p.Info.Types[v.Fun].IsType() {
-						if _, ok := c.externalInitString(p, v, nil, 0, 0); !ok {
+						if _, ok := c.externalInitString(p, v, nil, 0, 0, nil); !ok {
 							diagnosis = "unproved package initializer call could observe the pre-init fixture"
 						}
 					}
@@ -404,18 +438,23 @@ func (e Emitter) externalTableDecl(v *types.Var, p *externalTableInit) (string, 
 	var out strings.Builder
 	fmt.Fprintf(&out, "std::thread_local! { pub(crate) static %s: %s = {\n", symbol, typ)
 	fmt.Fprintf(&out, "let mut _g_fixture_rows = Vec::with_capacity(%d);\n", int64(len(p.seed.Elts))+p.steps*int64(len(p.rows)))
+	rows := e
+	rows.externalFixtureEmpty = p.foldedEmpty
 	for _, row := range p.seed.Elts {
-		fmt.Fprintf(&out, "_g_fixture_rows.push(%s);\n", e.eval(row, rowType))
+		fmt.Fprintf(&out, "_g_fixture_rows.push(%s);\n", rows.eval(row, rowType))
 	}
-	// The ordinary g_<identifier> pattern would bind a same-file
-	// thread-local global instead of declaring a loop variable in Rust.
-	// Override only this typed Go binding, and only inside the row body.
-	body := e
-	body.externalFixtureIndex = p.index
-	fmt.Fprintf(&out, "for %s in 0i64..%di64 {\n", externalFixtureIndexName, p.steps)
-	for _, row := range p.rows {
-		fmt.Fprintf(&out, "_g_fixture_rows.push(%s);\n", body.eval(row, rowType))
+	if p.steps > 0 {
+		// The ordinary g_<identifier> pattern would bind a same-file
+		// thread-local global instead of declaring a loop variable in Rust.
+		// Override only this typed Go binding, and only inside the row body.
+		body := rows
+		body.externalFixtureIndex = p.index
+		fmt.Fprintf(&out, "for %s in 0i64..%di64 {\n", externalFixtureIndexName, p.steps)
+		for _, row := range p.rows {
+			fmt.Fprintf(&out, "_g_fixture_rows.push(%s);\n", body.eval(row, rowType))
+		}
+		out.WriteString("}\n")
 	}
-	fmt.Fprintf(&out, "}\n<%s>::literal(_g_fixture_rows)\n}; }\n", typ)
+	fmt.Fprintf(&out, "<%s>::literal(_g_fixture_rows)\n}; }\n", typ)
 	return out.String(), symbol + " as " + name(v.Name()), true
 }

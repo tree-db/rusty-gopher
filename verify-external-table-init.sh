@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Usage: [EXTERNAL_INIT_COMPILER=/path/to/go2rust] ./verify-external-table-init.sh [pre-change-go2rust]
 # Set EXTERNAL_INIT_OLD_REVIEW to the affected first initializer compiler to reproduce both review failures.
+# Set EXTERNAL_INIT_OLD_REPEAT for the old Repeat expansion comparison and
+# EXTERNAL_INIT_OLD_INDEX for only the historical slice-shadow failure.
 set -euo pipefail
 if [[ $- == *x* && -z ${BASH_XTRACEFD:-} ]]; then
  exec {trace_fd}>&2
@@ -171,4 +173,5 @@ GO
  rm -rf "$w/probe"
 done
 bash "$d/verify-external-table-init-inline.sh" "$c" "${EXTERNAL_INIT_OLD_REVIEW:-}"
+bash "$d/verify-external-table-init-repeat.sh" "$c" "${EXTERNAL_INIT_OLD_REPEAT:-}" "${EXTERNAL_INIT_OLD_INDEX:-${EXTERNAL_INIT_OLD_REVIEW:-}}"
 echo 'PASS: 307 bounded initialized rows, 2 original fixture units and 1 example in Go and Go-free Rust debug/release, exact file mapping, 12 Go-valid atomic negatives'
