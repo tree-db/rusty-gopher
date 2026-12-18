@@ -1,0 +1,3 @@
+use go2rust_output::{MODULE as p,go_slice::Slice};
+fn main(){std::panic::set_hook(Box::new(|_|{}));for n in 0..=12usize{for o in 0..5usize{let b=Slice::literal((0..n+2).map(|i|(30+13*i) as u8).collect());
+let pan=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{let d=b.view(Some(1),Some(n+1),None);match o{0=>p::g_Fill(d,29),1=>p::g_CopyForward(d,b.view(None,Some(n),None)),2=>p::g_Shrink(d,29),3=>p::g_Effect(d,29),_=>p::g_Different(d,29)}})).is_err();print!("{} {} {} ",n,o,pan);for v in b.to_vec(){print!("{v:02x}");}println!();}}}

@@ -1,6 +1,6 @@
 """Build and benchmark a frozen Go module against two deterministic compilers."""
 import argparse,hashlib,json,math,os,pathlib,re,shutil,subprocess
-def benchmark(p, app, origin, manifest, manifest_sha, nominal, count_calls=8192, go_flags=(), translation_flags=(), package="."):
+def benchmark(p, app, origin, manifest, manifest_sha, nominal, count_calls=8192, go_flags=(), translation_flags=(), package=".", go_tags=()):
     P=pathlib.Path(p).resolve().parent
     ROOT=P.parent.parent
     parser=argparse.ArgumentParser(description=__doc__)
@@ -12,6 +12,7 @@ def benchmark(p, app, origin, manifest, manifest_sha, nominal, count_calls=8192,
     if a.cpu not in os.sched_getaffinity(0) or a.rounds<3 or not math.isfinite(a.scale) or a.scale<=0:parser.error('allowed CPU, >=3 rounds and positive scale required')
     w=a.out.resolve();w.mkdir(exist_ok=False)
     env=dict(os.environ, GOENV='off',GOWORK='off',GOFLAGS='',GOEXPERIMENT='',GOAMD64='v1',CGO_ENABLED='0',GOMAXPROCS='1',GOTOOLCHAIN='local',GOPROXY='off',GOSUMDB='off',CARGO_INCREMENTAL='0',CARGO_BUILD_JOBS='1')
+    if go_tags: env['GOFLAGS']='-tags='+','.join(go_tags)
     for k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CARGO_TARGET_DIR','GODEBUG','GOCOMPILEDEBUG'):env.pop(k,None)
     def run(cmd,cwd=w,local=None):
         return subprocess.check_output([str(c) for c in cmd],cwd=cwd,env=env if local is None else dict(env,**local),text=True).strip()

@@ -1,0 +1,40 @@
+package main
+
+import (
+	p "example.invalid/bytescope"
+	"fmt"
+)
+
+func call(op int, b []byte, n int) (panicked bool) {
+	defer func() {
+		if recover() != nil {
+			panicked = true
+		}
+	}()
+	d := b[1 : n+1]
+	switch op {
+	case 0:
+		p.Fill(d, 29)
+	case 1:
+		p.CopyForward(d, b[:n])
+	case 2:
+		p.Shrink(d, 29)
+	case 3:
+		p.Effect(d, 29)
+	default:
+		p.Different(d, 29)
+	}
+	return false
+}
+func main() {
+	for n := 0; n <= 12; n++ {
+		for o := 0; o < 5; o++ {
+			b := make([]byte, n+2)
+			for i := range b {
+				b[i] = byte(30 + 13*i)
+			}
+			pan := call(o, b, n)
+			fmt.Printf("%d %d %t %x\n", n, o, pan, b)
+		}
+	}
+}

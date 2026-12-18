@@ -1,0 +1,7 @@
+use go2rust_output::{MODULE::g_Broadcast,go_slice::Slice};
+use std::{env,hint::black_box,time::Instant};
+#[inline(never)] fn fill(buf:Slice<u8>,b:u8){g_Broadcast(buf,b)}
+fn main(){let a:Vec<_>=env::args().collect();let w=a[1].strip_prefix("view-").unwrap().parse::<usize>().unwrap();let n=a[2].parse::<usize>().unwrap();
+let b=Slice::literal(vec![0u8;w+2]);b.set(0,171);b.set(w+1,171);let v=b.view(Some(1),Some(1+w),Some(1+w));let mut sum=0u64;
+let first=events();let start=Instant::now();for i in 0..n {fill(black_box(v.clone()),(i*113%251)as u8);let k=if w==0{0}else{1+i%w};sum+=u64::from(b.get(k))}
+let dt=start.elapsed().as_nanos();let count=events()-first;assert_eq!(b.get(0),171);assert_eq!(b.get(w+1),171);assert!(v.to_vec().iter().all(|&x|x==((n-1)*113%251)as u8));println!("{} {}",if cfg!(feature="count-alloc"){count as u128}else{dt},black_box(sum));}

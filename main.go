@@ -311,6 +311,7 @@ type Compiler struct {
 	byteEdits                       byteEdits
 	byteCountOrder                  bool
 	usesByteCountOne                bool
+	usesByteFill                    bool
 	byteSliceHeaders                bool
 	usesValueRecordPaths            bool
 	storedStringBytes               map[*ast.CallExpr]bool
@@ -892,6 +893,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	byteFillLoop *ast.RangeStmt
 	byteLoopMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
@@ -3101,6 +3103,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		bind(n.Key, types.Typ[types.Int], "_gri")
 		bind(n.Value, types.Typ[types.Byte], "_grvalue")
 	} else if slice := e.sliceType(t, n.X); slice != nil {
+		if n == e.byteFillLoop && binding == nil {
+			if code, ok := e.emitPlannedByteFill(n); ok {
+				return code
+			}
+		}
 		value := ""
 		if e.scalarGlobalSliceRange(n.X) || e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
 			value = e.evalTableRead(n.X)
@@ -3737,6 +3744,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testPacket = helper.packet
 	}
 	e.slots = e.findSlots(f, sig)
+	e.byteFillLoop = e.planByteFill(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
 	e.localMarks = e.planLocalBoolMarks(f)
 	e.localRows = e.planPrivateIntRows(f)
@@ -4511,6 +4519,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesByteFill {
+			ts += byteFillRuntime
+		}
 		if c.usesOverlapByteCopy {
 			ts += overlapByteCopyRuntime
 		}
