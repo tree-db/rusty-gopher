@@ -50,6 +50,7 @@ type Package struct {
 type Compiler struct {
 	byteIndexedGenericOrder bool
 	numericUintptrOrder     bool
+	integerExtremumOrder    bool
 
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
@@ -1563,6 +1564,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if builtin := extremumBuiltin(e.p, n); builtin != "" {
+			return e.integerExtremum(n, builtin)
+		}
 		if code := e.stringCursorCall(n); code != "" {
 			return code
 		}
@@ -3143,6 +3147,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectIntegerExtremumOrder()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
 	c.collectStaticDeferOrder()
