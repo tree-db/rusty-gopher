@@ -1,0 +1,16 @@
+package main
+import ("bufio"; "fmt"; "os"; "strconv"; "strings"; "example.invalid/sorttrace")
+func main(){
+  s:=bufio.NewScanner(os.Stdin)
+  for s.Scan() {
+    vals:=strings.Fields(s.Text())
+    check:=vals[0]=="1"
+    n:=len(vals)-1
+    raw:=make([]int,n+3)
+    for i,v:=range vals[1:] {a,e:=strconv.Atoi(v); if e!=nil {panic(e)}; raw[i]=a}
+    fmt.Print(trace.Run(raw,n,check))
+    for _,v:=range raw{fmt.Printf(" %d",v)}
+    fmt.Println()
+  }
+  if s.Err()!=nil {panic(s.Err())}
+}

@@ -19,6 +19,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "bytes.Buffer.Bytes"
 	case c.usesSlicesGrow:
 		feature = "slices.Grow"
+	case c.usesSortInterface:
+		feature = "sort.Sort and sort.IsSorted concrete callbacks"
 	case c.usesOrderedSort:
 		feature = "slices.Sort"
 	case c.usesSortedSliceCheck || c.usesOrderedSliceSearch:

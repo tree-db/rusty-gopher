@@ -1,0 +1,22 @@
+use std::io::{self, BufRead};
+use go2rust_output::{go_slice::Slice,go_string::Str,__PACKAGE__ as s};
+fn hex(s:Str)->String {
+    s.bytes().iter().map(|v|format!("{v:02x}")).collect()
+}
+fn unhex(s:&str)->Str {
+    if s=="-" {return Str::new(&[]);}
+    let v=(0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).unwrap()).collect::<Vec<_>>();
+    Str::new(&v)
+}
+fn main(){
+    for line in io::stdin().lock().lines(){
+        let vals=line.unwrap().split_ascii_whitespace().map(unhex).collect::<Vec<_>>();
+        let (a,b)=(vals[0].clone(),vals[1].clone());
+        print!("{} {} {} {} {} {} {} {}", s::g_IsValid(a.clone()), hex(s::g_Canonical(a.clone())), hex(s::g_Major(a.clone())),
+           hex(s::g_MajorMinor(a.clone())),hex(s::g_Prerelease(a.clone())),hex(s::g_Build(a.clone())),s::g_Compare(a.clone(),b.clone()),hex(s::g_Max(a,b)));
+        let list=Slice::literal(vals);
+        s::g_Sort(list.clone());
+        for v in list.to_vec(){print!("|{}",hex(v));}
+        println!();
+    }
+}

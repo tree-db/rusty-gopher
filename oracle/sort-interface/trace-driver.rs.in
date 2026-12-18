@@ -1,0 +1,16 @@
+use std::io::{self, BufRead};
+use go2rust_output::{go_slice::Slice,__PACKAGE__ as t};
+fn main() {
+    for line in io::stdin().lock().lines() {
+        let line=line.unwrap();
+        let mut words=line.split_ascii_whitespace();
+        let check=words.next()==Some("1");
+        let mut raw=words.map(|s|s.parse::<i64>().unwrap()).collect::<Vec<_>>();
+        let n=raw.len();
+        raw.extend([0,0,0]);
+        let raw=Slice::literal(raw);
+        print!("{}",t::g_Run(raw.clone(),n as i64,check));
+        for v in raw.to_vec(){print!(" {}",v);}
+        println!();
+    }
+}

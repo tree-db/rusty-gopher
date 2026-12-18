@@ -1,0 +1,16 @@
+package main
+
+import ("bufio"; "encoding/hex"; "fmt"; "os"; "strings"; "golang.org/x/mod/semver")
+func main() {
+  s:=bufio.NewScanner(os.Stdin)
+  for s.Scan() {
+    list:=strings.Fields(s.Text())
+    for i,v:=range list { if v=="-" {list[i]=""; continue}; b,e:=hex.DecodeString(v); if e!=nil {panic(e)}; list[i]=string(b) }
+    a,b:=list[0],list[1]
+    fmt.Printf("%t %x %x %x %x %x %d %x",semver.IsValid(a),semver.Canonical(a),semver.Major(a),semver.MajorMinor(a),semver.Prerelease(a),semver.Build(a),semver.Compare(a,b),semver.Max(a,b))
+    semver.Sort(list)
+    for _,v:=range list {fmt.Printf("|%x",v)}
+    fmt.Println()
+  }
+  if s.Err()!=nil {panic(s.Err())}
+}
