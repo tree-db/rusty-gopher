@@ -909,3 +909,5 @@ a length-only control. Same-package benchmark replay is unchanged.
   tests run in Go-free Rust debug and release. [68,368 independent raw-byte
   pairs/profile](LEVENSHTEIN-V102-REPLAY.md), exact counted local slice reads,
   and proved contents-only rune conversion. The benchmark is excluded.
+
+- [Stock Path semantic replay](STOCK-PATH-UNITS-REPLAY.md) emits both unchanged production sources and all three original test files. Eight semantic units and eight stdout examples pass in Go-free Rust debug and release. The Go-only allocation root is explicitly omitted with a source-identified receipt; neither that unit nor the two benchmarks is counted as native. Test-only additions admit checked read-only string spreads, stable exact error rows, and bare alternate quotes of builtin strings.

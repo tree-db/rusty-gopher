@@ -102,6 +102,114 @@ func stringTableType(t types.Type) *types.Struct {
 	return r
 }
 
+// Exact test fixture errors are nil, existing read-only singleton errors,
+// or a recognized comparable scalar Error value. No constructor or
+// arbitrary out-of-package value may run while a lazy fixture is built.
+func testErrorRowType(r *types.Struct) bool {
+	hasError := false
+	for i := 0; i < r.NumFields(); i++ {
+		f := r.Field(i)
+		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" {
+			return false
+		}
+		if goError(f.Type()) {
+			hasError = true
+		} else if testPrintScalar(f.Type()) == nil {
+			return false
+		}
+	}
+	return hasError
+}
+
+func testErrorTableType(t types.Type) *types.Struct {
+	q, ok := types.Unalias(t).(*types.Slice)
+	if !ok {
+		return nil
+	}
+	r, ok := q.Elem().Underlying().(*types.Struct)
+	if !ok || !testErrorRowType(r) {
+		return nil
+	}
+	return r
+}
+
+// Trace the actual selected declaration. A stable package error gives
+// the same identity to the test table and the function returning it;
+// rebinds are independently rejected by the ordinary emitter.
+func (e Emitter) fixtureErrorSingleton(v *types.Var) bool {
+	p := e.c.pkgs[v.Pkg().Path()]
+	if p == nil {
+		return false
+	}
+	for _, file := range p.Files {
+		for _, decl := range file.Decls {
+			d, ok := decl.(*ast.GenDecl)
+			if !ok || d.Tok != token.VAR {
+				continue
+			}
+			for _, item := range d.Specs {
+				s := item.(*ast.ValueSpec)
+				if len(s.Names) != 1 || p.Info.Defs[s.Names[0]] != v || len(s.Values) != 1 {
+					continue
+				}
+				n, ok := ast.Unparen(s.Values[0]).(*ast.CallExpr)
+				if !ok || len(n.Args) != 1 || n.Ellipsis.IsValid() || p.Info.Types[n.Args[0]].Value == nil {
+					return false
+				}
+				f := e.c.standardImportedFunc(p, n)
+				return f != nil && f.Pkg().Path() == "errors" && f.Name() == "New"
+			}
+		}
+	}
+	return false
+}
+
+func (e Emitter) constantErrorRows(s *ast.ValueSpec, row *types.Struct) bool {
+	if len(s.Values) != 1 {
+		return false
+	}
+	l, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit)
+	if !ok {
+		return false
+	}
+	info := e.p.Info
+	for _, v := range l.Elts {
+		rec, ok := ast.Unparen(v).(*ast.CompositeLit)
+		if !ok || !types.Identical(info.TypeOf(rec).Underlying(), row) {
+			return false
+		}
+		for i, item := range rec.Elts {
+			var field *types.Var
+			if kv, ok := item.(*ast.KeyValueExpr); ok {
+				id, _ := kv.Key.(*ast.Ident)
+				field, _ = info.ObjectOf(id).(*types.Var)
+				item = kv.Value
+			} else if i < row.NumFields() {
+				field = row.Field(i)
+			}
+			if field == nil {
+				return false
+			}
+			if !goError(field.Type()) {
+				if !e.constantTestString(item) && info.Types[item].Value == nil {
+					return false
+				}
+			} else {
+				if e.nilLiteral(item) {
+					continue
+				}
+				if global := e.globalVar(item); global != nil && goError(global.Type()) && e.fixtureErrorSingleton(global) {
+					continue // emitter only admits stable package error values
+				}
+				if info.Types[item].Value == nil || e.taggedErrorPlan(info.TypeOf(item)) == nil {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // Static string slices of constant text (raw literals commonly drop their
 // opening newline). A proof of both integer bounds avoids lazy panicking
 // initializers in the emitted thread-local table.
@@ -220,15 +328,28 @@ func (c *Compiler) collectTestRuneRows() {
 						row, label = floatScalarTestTable(v.Type()), "flat binary64"
 					}
 					if row == nil {
+						row, label = testErrorTableType(v.Type()), "flat error"
+					}
+					if row == nil {
 						continue
 					}
-					if ast.IsExported(v.Name()) || !e.constantRuneRows(s, row) {
+					literal := e.constantRuneRows
+					if label == "flat error" {
+						literal = e.constantErrorRows
+					}
+					if ast.IsExported(v.Name()) || !literal(s, row) {
 						c.bad(s.Pos(), "test-rune-table", label+" table requires one private constant-literal test binding")
 					}
 					if c.testRuneTables == nil {
 						c.testRuneTables = map[*types.Var]bool{}
 					}
 					c.testRuneTables[v] = true
+					if label == "flat error" {
+						if c.testErrorRows == nil {
+							c.testErrorRows = map[*types.Struct]bool{}
+						}
+						c.testErrorRows[row] = true
+					}
 					if label == "flat binary64" {
 						c.floatTestRows = true
 					}
@@ -333,6 +454,86 @@ func (e Emitter) verifyTestRuneRowUses(file *ast.File) {
 		return false
 	})
 }
+
+// A direct variadic consumer of immutable strings may observe a nested
+// test slice only when its exact typed declaration never retains the slice
+// or writes its backing slots. An ordinary string copied by range is safe.
+func (e Emitter) readonlyTestStringSpread(x ast.Expr, call *ast.CallExpr) bool {
+	if len(call.Args) == 0 || call.Args[len(call.Args)-1] != x || !testStringSlice(e.p.Info.TypeOf(x)) {
+		return false
+	}
+	var callee *types.Func
+	switch target := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		callee, _ = e.p.Info.ObjectOf(target).(*types.Func)
+	case *ast.SelectorExpr:
+		if e.p.Info.Selections[target] == nil {
+			callee, _ = e.p.Info.ObjectOf(target.Sel).(*types.Func)
+		}
+	}
+	if callee == nil || callee.Pkg() == nil {
+		return false
+	}
+	sig := callee.Type().(*types.Signature)
+	if !sig.Variadic() || sig.Recv() != nil || sig.TypeParams().Len() != 0 {
+		return false
+	}
+	slot := sig.Params().At(sig.Params().Len() - 1)
+	p := e.c.pkgs[callee.Pkg().Path()]
+	if p == nil || !testStringSlice(slot.Type()) {
+		return false
+	}
+	for _, file := range p.Files {
+		for _, item := range file.Decls {
+			decl, ok := item.(*ast.FuncDecl)
+			if !ok || decl.Body == nil || p.Info.ObjectOf(decl.Name) != callee {
+				continue
+			}
+			safe := true
+			var ancestors []ast.Node
+			ast.Inspect(decl.Body, func(n ast.Node) bool {
+				if n == nil {
+					ancestors = ancestors[:len(ancestors)-1]
+					return true
+				}
+				if id, ok := n.(*ast.Ident); ok && p.Info.Uses[id] == slot {
+					i := len(ancestors) - 1
+					var selected ast.Expr = id
+					for i >= 0 {
+						a, ok := ancestors[i].(*ast.ParenExpr)
+						if !ok {
+							break
+						}
+						selected, i = a, i-1
+					}
+					if i < 0 {
+						safe = false
+					} else {
+						switch a := ancestors[i].(type) {
+						case *ast.RangeStmt:
+							safe = safe && a.X == selected && a.Tok != token.ASSIGN
+						case *ast.CallExpr:
+							f, ok := ast.Unparen(a.Fun).(*ast.Ident)
+							safe = safe && ok && len(a.Args) == 1 && a.Args[0] == selected &&
+								(p.Info.ObjectOf(f) == types.Universe.Lookup("len") || p.Info.ObjectOf(f) == types.Universe.Lookup("cap"))
+						default:
+							safe = false
+						}
+						for _, at := range ancestors[:i+1] {
+							if _, nested := at.(*ast.FuncLit); nested {
+								safe = false
+							}
+						}
+					}
+				}
+				ancestors = append(ancestors, n)
+				return true
+			})
+			return safe
+		}
+	}
+	return false
+}
 func (e Emitter) runeRowRead(x ast.Expr, parent ast.Node) bool {
 	t := e.p.Info.TypeOf(x)
 	switch n := parent.(type) {
@@ -361,9 +562,17 @@ func (e Emitter) runeRowRead(x ast.Expr, parent ast.Node) bool {
 	if _, ok := types.Unalias(t).(*types.Basic); ok {
 		return true
 	}
+	if goError(t) {
+		if op, ok := parent.(*ast.BinaryExpr); ok {
+			return op.Op == token.EQL || op.Op == token.NEQ
+		}
+	}
 	call, ok := parent.(*ast.CallExpr)
-	if !ok || call.Ellipsis.IsValid() {
+	if !ok {
 		return false
+	}
+	if call.Ellipsis.IsValid() {
+		return e.readonlyTestStringSpread(x, call)
 	}
 	info := e.p.Info
 	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
@@ -371,7 +580,7 @@ func (e Emitter) runeRowRead(x ast.Expr, parent ast.Node) bool {
 			return len(call.Args) == 1 && call.Args[0] == x
 		}
 	}
-	if !testRuneSlice(t) {
+	if !testRuneSlice(t) && !testStringSlice(t) && !goError(t) {
 		return false
 	}
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)

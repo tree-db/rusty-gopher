@@ -30,7 +30,7 @@ type testRootSelection struct {
 // removable only as a harness entry, never as a function retained code can
 // call. Keep every file, import, helper, type and initializer in this build:
 // a package imported only by a skipped body still initializes in Go.
-func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames []string) {
+func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames, omitUnitNames []string) {
 	requested := make(map[string]bool, len(exampleNames))
 	selected := map[string]bool{}
 	for _, name := range exampleNames {
@@ -38,6 +38,13 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 			fail("test-selection", "invalid or duplicate requested Example: "+name)
 		}
 		requested[name] = true
+	}
+	omitUnits, foundUnits := map[string]bool{}, map[string]bool{}
+	for _, name := range omitUnitNames {
+		if name == "" || omitUnits[name] {
+			fail("test-selection", "invalid or duplicate requested omitted Go unit: "+name)
+		}
+		omitUnits[name] = true
 	}
 	roots := []testRootSelection{}
 	omittedDecls := map[*ast.FuncDecl]bool{}
@@ -76,12 +83,19 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 						row.Reason = "fuzz target and its seed runs excluded by --tests " + mode
 					}
 				case "unit":
-					if mode == stdoutExamplesMode {
+					if mode == stdoutExamplesMode || omitUnits[r.Name] {
 						if !goTestSyntax(r.decl, "T") || r.decl.Body == nil {
 							c.bad(r.decl.Pos(), "test-selection", "cannot omit a nonstandard Go unit declaration")
 						}
 						row.Selected = false
 						row.Reason = "unit test excluded by --tests examples"
+						if omitUnits[r.Name] {
+							if foundUnits[r.Name] {
+								c.bad(r.decl.Pos(), "test-selection", "ambiguous requested omitted Go unit: "+r.Name)
+							}
+							foundUnits[r.Name] = true
+							row.Reason = "original unit explicitly omitted by --omit-unit-root"
+						}
 					}
 				case "example":
 					if mode == stdoutExamplesMode && len(requested) != 0 {
@@ -113,6 +127,11 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	for _, name := range exampleNames {
 		if !selected[name] {
 			fail("test-selection", "not a runnable stdout Example in selected package: "+name)
+		}
+	}
+	for _, name := range omitUnitNames {
+		if !foundUnits[name] {
+			fail("test-selection", "not a registered Go unit in selected package: "+name)
 		}
 	}
 	if retained == 0 {
@@ -242,4 +261,24 @@ func dropTestRootFacts(info *types.Info, decl *ast.FuncDecl) {
 		delete(info.Scopes, n)
 		return true
 	})
+}
+
+// Go initializes the verified standard runtime for every native test binary
+// even when no source imports it. For selected semantic units, an unused
+// runtime alias left by an explicitly omitted body need not lower an API
+// or hide extra package initialization. No other imports get this rule.
+func (e Emitter) omittedUnitRuntimeImport(im *ast.ImportSpec, path string) bool {
+	if !e.test || !e.c.omitUnitRuntime || path != "runtime" || e.c.pkgs[path] != nil {
+		return false
+	}
+	pkg := testImportObject(e.p, im)
+	if pkg == nil || pkg.Imported().Path() != path {
+		return false
+	}
+	for _, o := range e.p.Info.Uses {
+		if o == pkg {
+			return false
+		}
+	}
+	return true
 }

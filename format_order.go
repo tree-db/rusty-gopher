@@ -49,7 +49,7 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	if f[at] == '#' && at+1 < len(f) && f[at+1] == 'U' {
 		return formatDirective{end: at + 1, verb: 'U'}, ""
 	}
-	if diagnostics && f[at] == '#' && at+1 < len(f) && (f[at+1] == 'x' || f[at+1] == 'v') {
+	if diagnostics && f[at] == '#' && at+1 < len(f) && (f[at+1] == 'x' || f[at+1] == 'v' || f[at+1] == 'q') {
 		return formatDirective{end: at + 1, verb: f[at+1], sharp: true}, ""
 	}
 	if diagnostics && at+2 < len(f) && f[at] == '#' && f[at+1] == '0' && f[at+2] >= '1' && f[at+2] <= '9' {
@@ -145,7 +145,8 @@ func (k formatOrder) diagnostic() string {
 func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bool) (formatOrder, *types.Func) {
 	if d.sharp && diagnostics {
 		t, basic := types.Unalias(t).(*types.Basic)
-		if d.verb == 'v' || d.verb == 'x' && basic && t.Info()&types.IsUnsigned != 0 && t.Kind() != types.Uintptr {
+		if d.verb == 'v' || d.verb == 'q' && basic && t.Info()&types.IsString != 0 ||
+			d.verb == 'x' && basic && t.Info()&types.IsUnsigned != 0 && t.Kind() != types.Uintptr {
 			return sharpDiagnosticFormat, nil
 		}
 	}
