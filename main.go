@@ -66,6 +66,8 @@ type Compiler struct {
 	literalTestByteOrder    bool
 	standardMathPredicates  bool
 	wrappedErrorOrder       bool
+	scalarGlobalRangeOrder  bool
+	numericTestDiagOrder    bool
 	standardFmtErrors       bool
 	standardErrorQueries    bool
 	usesLegacyParseError    bool
@@ -2619,7 +2621,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		bind(n.Value, m.Elem(), "_grvalue")
 	} else if slice := e.sliceType(t, n.X); slice != nil {
 		value := ""
-		if e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
+		if e.scalarGlobalSliceRange(n.X) || e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
 			value = e.evalTableRead(n.X)
 		} else {
 			value = e.eval(n.X, nil)
@@ -3389,6 +3391,8 @@ func (c *Compiler) emit() {
 	c.collectFloatPredicateOrder()
 	c.collectNativePCG()
 	c.collectWrappedErrorOrder()
+	c.collectGlobalScalarRangeOrder()
+	c.collectNumericTestDiagnosticOrder()
 	c.collectByteCompareOrder()
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
