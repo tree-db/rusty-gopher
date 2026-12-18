@@ -184,7 +184,9 @@ type Compiler struct {
 	utf8RuneOps                  utf8RuneOperation
 	utf8RuneCodecOrder           bool
 	paddedDecimalOrder           bool
+	fnv64Order                   bool
 	usesPaddedDecimal            bool
+	usesPaddedHex                bool
 	usesMap                      bool
 	usesMapRange                 bool
 	usesMapClone, mapsCloneOrder bool
@@ -3290,6 +3292,7 @@ func (c *Compiler) emit() {
 	c.collectStringCursorOrder()
 	c.collectUTF8RuneCodecOrder()
 	c.collectPaddedDecimalOrder()
+	c.collectFNV64Order()
 	c.collectRuneUnicodeOrder()
 	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()

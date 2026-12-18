@@ -47,7 +47,7 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	if f[at] == '#' && at+1 < len(f) && f[at+1] == 'U' {
 		return formatDirective{end: at + 1, verb: 'U'}, ""
 	}
-	// Only canonical literal %0Nd, 1 <= N <= 128. Do not consume
+	// Only canonical integer literals %0Nd / %0Nx, 1 <= N <= 128. Do not consume
 	// other numeric-width directives (e.g. the diagnostic %016b).
 	if f[at] == '0' && at+1 < len(f) && f[at+1] >= '1' && f[at+1] <= '9' {
 		j, width := at+1, 0
@@ -57,11 +57,14 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 			}
 			j++
 		}
-		if j < len(f) && f[j] == 'd' {
+		if j < len(f) && (f[j] == 'd' || f[j] == 'x') {
+			if width > 128 && f[j] == 'x' {
+				return formatDirective{}, "zero-padded hex format width exceeds 128"
+			}
 			if width > 128 {
 				return formatDirective{}, "zero-padded decimal format width exceeds 128"
 			}
-			return formatDirective{end: j, verb: 'd', decimalPadding: width}, ""
+			return formatDirective{end: j, verb: f[j], decimalPadding: width}, ""
 		}
 	}
 	end, precision, issue := fixedBinary64Verb(f, at)
@@ -123,6 +126,11 @@ func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bo
 	case 'd':
 		t, ok := types.Unalias(t).(*types.Basic)
 		if d.decimalPadding != 0 && ok && t.Info()&types.IsInteger != 0 && t.Kind() != types.Uintptr {
+			return paddedDecimalFormat, nil
+		}
+	case 'x':
+		t, ok := types.Unalias(t).(*types.Basic)
+		if d.decimalPadding != 0 && ok && t.Info()&types.IsUnsigned != 0 && t.Kind() != types.Uintptr {
 			return paddedDecimalFormat, nil
 		}
 	case 'U':
