@@ -361,6 +361,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// The reached specialization can contain a checked byte
 				// access even when neither operand mentions the template.
 				e.checkSiblingTrapOrder(group, "generic byte-indexed graph mixes calls with potentially trapping operands")
+			case e.c.numericUintptrOrder:
+				// A new numeric word value can enable a helper even
+				// when its caller does not mention the type.
+				e.checkSiblingTrapOrder(group, "numeric uintptr graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through

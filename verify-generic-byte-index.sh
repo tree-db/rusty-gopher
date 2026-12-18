@@ -131,6 +131,78 @@ for mode in tilde named dynamic alias-rebind addressed higher-order exported com
  fi
  refuse "$c" "negative-$mode" "$detail" --source "$w/probe"
 done
+# No generic function appears in these two programs. A numeric uintptr
+# can be introduced by the current expression or by a later helper file.
+mkdir "$w/word-order"
+printf 'module example.org/word-order\ngo 1.26.0\n' >"$w/word-order/go.mod"
+legacy=${BYTE_INDEX_BEFORE_ORDER_FIX:-}
+if [[ -n "$legacy" ]]; then legacy=$(realpath -e -- "$legacy"); fi
+for mode in direct hidden; do
+ case "$mode" in
+ direct)
+  cat >"$w/word-order/main.go" <<'GO'
+package main
+import "fmt"
+func reached() uintptr {fmt.Println("called");return 1}
+func main(){var d uintptr;fmt.Println(1/d+reached())}
+GO
+  ;;
+ hidden)
+  cat >"$w/word-order/main.go" <<'GO'
+package main
+import "fmt"
+func main(){var d int;fmt.Println(1/d+reached())}
+GO
+  cat >"$w/word-order/zz_hidden.go" <<'GO'
+package main
+import "fmt"
+func reached() int { word(); return 1 }
+func word() {
+ var u uintptr = 1
+ if u != 0 { fmt.Println("called") }
+}
+GO
+  ;;
+ esac
+ (cd "$w/word-order"; go build -p 1 -buildvcs=false -o "$w/word-go" .)
+ if "$w/word-go" >"$w/results/$mode-word-go" 2>"$w/results/$mode-word-go.err"; then exit 1; fi
+ printf 'called\n' | cmp - "$w/results/$mode-word-go"
+ grep -Fq 'integer divide by zero' "$w/results/$mode-word-go.err"
+ refuse "$c" "word-negative-$mode" 'numeric uintptr graph mixes calls with potentially trapping operands' --source "$w/word-order"
+ if [[ -n "$legacy" ]]; then
+  "$legacy" translate --source "$w/word-order" --out "$w/word-old-$mode"
+  native "word-old-$mode" build --offline --locked >"$w/results/$mode-word-old.build" 2>&1 ||
+    { cat "$w/results/$mode-word-old.build" >&2; exit 1; }
+  if run_native "$w/word-old-$mode/target/debug/go2rust-output" >"$w/results/$mode-word-old" 2>"$w/results/$mode-word-old.err"; then exit 1; fi
+  test ! -s "$w/results/$mode-word-old"
+  grep -Fq 'divide by zero' "$w/results/$mode-word-old.err"
+ fi
+done
+rm "$w/word-order/zz_hidden.go"
+cat >"$w/word-order/main.go" <<'GO'
+package main
+import "fmt"
+func mark(label string, v uintptr) uintptr {fmt.Println(label);return v}
+func main(){
+ both := mark("first", ^uintptr(0)) + mark("second", 1)
+ fmt.Println(uint64(both))
+ a := mark("third", 3)
+ d := ^uintptr(0)
+ val := d/a
+ fmt.Println(uint64(val))
+}
+GO
+(cd "$w/word-order"; go build -p 1 -buildvcs=false -o "$w/word-go" .)
+"$w/word-go" >"$w/results/word-go-ok"
+printf 'first\nsecond\n0\nthird\n6148914691236517205\n' | cmp - "$w/results/word-go-ok"
+"$c" translate --source "$w/word-order" --postprocess none --out "$w/word-ok"
+for mode in debug release; do
+ args=(); [[ "$mode" != release ]] || args=(--release)
+ native word-ok build --offline --locked "${args[@]}" >"$w/results/$mode-word-ok.build" 2>&1 ||
+  { cat "$w/results/$mode-word-ok.build" >&2; exit 1; }
+ run_native "$w/word-ok/target/$mode/go2rust-output" >"$w/results/$mode-word-ok"
+ cmp "$w/results/word-go-ok" "$w/results/$mode-word-ok"
+done
 for mode in slice string; do
  case "$mode" in
   slice) init='var s []byte';;
@@ -151,4 +223,4 @@ for mode in slice string; do
   grep -Eq 'index out of (range|bounds)' "$w/results/trap-rust.err"
  done
 done
-echo 'PASS: deterministic mapping, 259 native Go/Rust/Python rows per profile, 1 translated unit, 2 checked traps per profile, and 10 atomic refusals'
+echo 'PASS: deterministic mapping, 259 native Go/Rust/Python rows per profile, 1 translated unit, 2 checked traps per profile, 5 ordinary uintptr rows per profile, and 12 atomic refusals'
