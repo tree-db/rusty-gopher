@@ -1,0 +1,6 @@
+package loops
+func Escape(dst,src []byte) []byte {
+ for _,v:=range src { if v==0 {dst=append(dst,0,255);continue};dst=append(dst,v) };return dst
+}
+func Copy(dst,src []byte) []byte {for _,v:=range src{dst=append(dst,v)};return dst}
+func Observe(dst,src []byte) []byte {for _,v:=range src{dst=append(dst,dst[int(v)&3])};return dst}
