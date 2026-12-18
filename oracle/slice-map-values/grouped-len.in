@@ -1,0 +1,3 @@
+package p
+func Set(m map[int][]int){m[1]=nil}
+func Count(s string)int{return (len)([]byte(s))}

@@ -1,0 +1,3 @@
+package p
+type Values []int
+func Set(m map[int]Values){m[1]=nil}

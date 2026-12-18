@@ -1,0 +1,4 @@
+package p
+func Set(m map[int][]int){m[1]=nil}
+//go:noinline
+func Expose(s string)byte{ b:=[]byte(s); b[0]=7; return b[:4][3]+b[0] }

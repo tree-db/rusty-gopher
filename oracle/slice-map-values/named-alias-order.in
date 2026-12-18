@@ -1,0 +1,4 @@
+package p
+type M map[int][]int
+func Mark(v []int)int{v[0]=9;return 1}
+func Run(m M,v []int)int{return m[0][0]+Mark(v)}

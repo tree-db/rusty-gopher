@@ -1,0 +1,4 @@
+package p
+func Set(m map[int][]int){m[1]=nil}
+func Mark(v []int)int{v[0]=9;return 1}
+func Run(d int,v []int)int{return 10/d+Mark(v)}

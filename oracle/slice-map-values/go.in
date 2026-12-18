@@ -1,0 +1,13 @@
+package main
+import (
+ "bufio"
+ "fmt"
+ "os"
+ "example.invalid/slicemap"
+)
+func nilWrite() (did bool) {defer func(){did=recover()!=nil}();slicemap.NullWrite();return false}
+func main(){
+ in:=bufio.NewReader(os.Stdin);var k uint32;var v uint16
+ for {if _,e:=fmt.Fscan(in,&k,&v);e!=nil{break}; x:=slicemap.Probe(slicemap.K(k),slicemap.V(v));for _,a:=range x{fmt.Printf("%d,",a)};fmt.Println()}
+ x,y,z:=slicemap.Unnamed([]int{1,2});fmt.Println(x,y,z,nilWrite())
+}

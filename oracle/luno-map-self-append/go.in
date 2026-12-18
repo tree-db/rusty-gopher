@@ -1,0 +1,28 @@
+package main
+import(
+ "bufio"
+ "fmt"
+ "os"
+ "github.com/luno/workflow/internal/graph"
+)
+func attempt(g *graph.Graph,a,b int)(trapped bool){defer func(){trapped=recover()!=nil}();g.AddTransition(a,b);return false}
+func main(){
+ var ep, a,b,active,step int
+ var g *graph.Graph
+ in:=bufio.NewReader(os.Stdin)
+ for {if _,e:=fmt.Fscan(in,&ep,&a,&b);e!=nil {break}; if g==nil || ep!=active {active=ep;step=0;g=graph.New(-30,-31)};step++
+  old:=g.Transitions(a)
+  oldLen:=len(old);oldCap:=cap(old)
+  nilBefore:=old==nil
+  trapped:=attempt(g,a,b)
+  if len(old)>0 && step%3==0{old[0] = -4100-step}
+  now:=g.Transitions(a)
+  info:=g.Info()
+  h:=uint64(14695981039346656037)
+  push:=func(v int){h=(h^uint64(v))*1099511628211}
+  list:=func(s []int){if s==nil{push(-1)};push(len(s));push(cap(s));for _,v:=range s{push(v)}}
+  list(g.Nodes());list(old);list(now);list(g.Transitions(b));list(info.StartingNodes);list(info.TerminalNodes)
+  push(len(info.Transitions));push(cap(info.Transitions));for _,e:=range info.Transitions{push(e.From);push(e.To)}
+  fmt.Printf("%d/%d/%d/%d/%t/%t/%d/%d/%d/%d/%t/%t/%t/%t/%016x\n",active,step,a,b,trapped,nilBefore,oldLen,oldCap,len(now),cap(now),g.IsValid(a),g.IsTerminal(a),g.IsValid(b),g.IsTerminal(b),h)
+ }
+}

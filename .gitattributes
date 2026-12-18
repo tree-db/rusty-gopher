@@ -40,3 +40,6 @@ generated/maxheap-int-append/** text eol=lf
 
 # Preserve the exact upstream interval blob hashes across checkouts.
 upstream/figure1-go-intervals-01097515/** -text
+
+# Keep the independent Luno source snapshot byte-exact.
+upstream/luno-graph-97e3cbb2/** -text

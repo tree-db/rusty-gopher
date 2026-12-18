@@ -1,0 +1,9 @@
+package p
+type Key uint16
+type Value uint32
+type R struct{ M map[Key][]Value }
+func Run(v Value) []Value {
+ a:=&R{M:map[Key][]Value{(1):{7}}}
+ a.M[1]=append((a.M[Key(1)]),v)
+ return a.M[1]
+}

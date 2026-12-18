@@ -25,6 +25,11 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 			e.reject(n, "binary32 map values are not lowered")
 		}
 		e.basic(child.Elem(), n)
+	} else if q := e.sliceMapValue(m); q != nil {
+		if !e.c.sliceMapValueOrder || e.genericName != "" {
+			e.reject(n, "slice-valued map requires prechecked nongeneric typed storage")
+		}
+		e.sliceType(q, n)
 	} else if !emptyMapValue(m.Elem()) {
 		e.basic(m.Elem(), n)
 	}
@@ -104,6 +109,10 @@ func (e Emitter) mapLit(n *ast.CompositeLit, m *types.Map) string {
 		if inner, nested := m.Elem().(*types.Map); nested {
 			if !ok || e.p.Info.Types[p.Key].Value == nil || !e.constantMapRow(p.Value, inner) {
 				e.reject(x, "nested map literals require constant keys and a nil or constant inner map literal")
+			}
+		} else if e.sliceMapValue(m) != nil {
+			if !ok || e.p.Info.Types[p.Key].Value == nil || !e.constantMapSliceRow(p.Value) {
+				e.reject(x, "slice-valued map literals require constant keys and nil or constant slice values")
 			}
 		} else if emptyMapValue(m.Elem()) {
 			if !ok || e.p.Info.Types[p.Key].Value == nil {
@@ -501,6 +510,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")
 			case e.c.callbackLiteralRangeOrder:
 				e.checkSiblingTrapOrder(group, "literal test callback range graph mixes calls with potentially trapping operands")
+			case e.c.sliceMapValueOrder:
+				e.checkSiblingTrapOrder(group, "slice-valued map graph mixes calls with potentially trapping operands")
 			case e.c.namedMapOrder:
 				e.checkSiblingTrapOrder(group, "named map graph mixes calls with potentially trapping operands")
 			case e.c.firstOrderFunctionValues:
@@ -722,6 +733,10 @@ func (e Emitter) walkMapOrderGroups(root ast.Node, arrayHost func(ast.Expr) ast.
 		case *ast.ValueSpec:
 			test(p, p.Values)
 		case *ast.AssignStmt:
+			if stable := e.mapSliceSelfAppend(p); stable != nil {
+				test(p, stable)
+				return true
+			}
 			if appendPlan:=e.orderedSliceAppendPlan(p);appendPlan!=nil{lateAppend[appendPlan.operation]=true}
 			if plan:=e.orderedSliceFieldPlan(p);plan!=nil{
 				test(p, append([]ast.Expr{plan.base, plan.index},p.Rhs...))
