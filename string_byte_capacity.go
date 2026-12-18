@@ -158,6 +158,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 	case c.usesItoa:
 		feature = "strconv.Itoa decimal formatting"
 	default:
+		c.checkExplicitByteCapacity()
 		return
 	}
 	for _, path := range c.keys() {
@@ -170,9 +171,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 					return true
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
-					dynamicStringBytes(p.Info, call) && c.returnedRuneBytes[call] == nil &&
-					!c.storedStringBytes[call] && c.testByteCapFacts[call] == "" &&
-					!c.exactProjectedTestByteConversion(call) && !c.byteCapacityHidden(p, call, parents) {
+					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents) {
 					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
 				parents = append(parents, n)
@@ -180,6 +179,12 @@ func (c *Compiler) checkDynamicByteCapacity() {
 			})
 		}
 	}
+}
+
+func (c *Compiler) unmodeledStringByteCapacity(p *Package, call *ast.CallExpr) bool {
+	return dynamicStringBytes(p.Info, call) && c.returnedRuneBytes[call] == nil &&
+		!c.storedStringBytes[call] && c.testByteCapFacts[call] == "" &&
+		!c.exactProjectedTestByteConversion(call)
 }
 
 func dynamicStringBytes(info *types.Info, call *ast.CallExpr) bool {
