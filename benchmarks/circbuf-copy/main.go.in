@@ -1,0 +1,72 @@
+package main
+
+import (
+	"fmt"
+	core "github.com/armon/circbuf"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func main() {
+	mode := os.Args[1]
+	rounds, e := strconv.Atoi(os.Args[2])
+	if e != nil {
+		panic(e)
+	}
+	const size = 4096
+	seed := make([]byte, size)
+	for i := range seed {
+		seed[i] = byte(i*29 + (i>>3)*11 + 3)
+	}
+	ring, _ := core.NewBuffer(size)
+	ring.Write(seed)
+	width := 32
+	if strings.HasSuffix(mode, "1023") {
+		width = 1023
+	}
+	if strings.HasSuffix(mode, "3071") {
+		width = 3071
+	}
+	if mode == "identity" {
+		width = size
+	}
+	if mode == "empty" {
+		width = 0
+	}
+	origin := seed
+	if !strings.HasPrefix(mode, "separate") {
+		origin = ring.Bytes()
+	}
+	var views [64][]byte
+	for i := range views {
+		n := i * 97 % (size - width + 1)
+		views[i] = origin[n : n+width]
+	}
+	var mem1, mem2 runtime.MemStats
+	isAlloc := os.Args[3] == "alloc"
+	if isAlloc {
+		runtime.ReadMemStats(&mem1)
+	}
+	var sum uint64
+	t := time.Now()
+	for i := 0; i < rounds; i++ {
+		n, err := ring.Write(views[i&63])
+		if err != nil {
+			panic(err)
+		}
+		sum += uint64(n)
+	}
+	elapsed := uint64(time.Since(t).Nanoseconds())
+	if isAlloc {
+		runtime.ReadMemStats(&mem2)
+		elapsed = mem2.Mallocs - mem1.Mallocs
+	}
+	sum += uint64(ring.TotalWritten())
+	for _, b := range ring.Bytes() {
+		sum = sum*16777619 + uint64(b)
+	}
+	fmt.Println(elapsed, sum)
+}

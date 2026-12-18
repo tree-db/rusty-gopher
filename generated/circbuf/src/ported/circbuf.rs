@@ -25,10 +25,10 @@ g_buf = {let _g_view_host = &((g_buf).clone()); let _g_view_bound0 = ((g_n as i6
 }
 }
 let mut g_remain: i64 = (((g_b).clone()).with(|_g_ptr| _g_ptr.g_size.clone())).wrapping_sub(((g_b).clone()).with(|_g_ptr| _g_ptr.g_writeCursor.clone()));
-({let _g_view_host = &(((g_b).clone()).with(|_g_ptr| _g_ptr.g_data.clone())); let _g_view_bound0 = ((g_b).clone()).with(|_g_ptr| _g_ptr.g_writeCursor.clone()); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)}).copy_from((g_buf).clone());
+({let _g_view_host = &(((g_b).clone()).with(|_g_ptr| _g_ptr.g_data.clone())); let _g_view_bound0 = ((g_b).clone()).with(|_g_ptr| _g_ptr.g_writeCursor.clone()); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)}).copy_bytes_from((g_buf).clone());
 {
 if ((((g_buf).clone()).len() as i64) > g_remain) {
-(((g_b).clone()).with(|_g_ptr| _g_ptr.g_data.clone())).copy_from({let _g_view_host = &((g_buf).clone()); let _g_view_bound0 = g_remain; _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)});
+(((g_b).clone()).with(|_g_ptr| _g_ptr.g_data.clone())).copy_bytes_from({let _g_view_host = &((g_buf).clone()); let _g_view_bound0 = g_remain; _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)});
 }
 }
 { let _g_ptr_target = (g_b).clone(); let _g_ptr_rhs = ((((((g_b).clone()).with(|_g_ptr| _g_ptr.g_writeCursor.clone())).wrapping_add((((g_buf).clone()).len() as i64)))).wrapping_rem(((g_b).clone()).with(|_g_ptr| _g_ptr.g_size.clone()))); _g_ptr_target.with_mut(|_g_ptr_place| { _g_ptr_place.g_writeCursor = _g_ptr_rhs; }); }
