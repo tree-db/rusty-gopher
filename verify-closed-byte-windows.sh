@@ -84,4 +84,4 @@ for mode in debug release;do
  CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 "$w/tools/cargo" run --offline --locked --quiet "${flag[@]}") >"$w/$mode"
  cmp "$w/expected" "$w/$mode"
 done
-printf '%s\n' '253 exact Go/Rust records in both Go-free profiles. The default, unproved reachable caller and stale length all refuse atomically.'
+printf '%s\n' '253 exact Go/Rust records in both Go-free profiles. The default, unproved typed caller and stale length all refuse atomically.'

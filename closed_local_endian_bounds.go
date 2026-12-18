@@ -539,14 +539,17 @@ func (p *endianProof) stmt(raw ast.Stmt, b endianBounds, emit bool) (endianBound
 					next, _ = p.stmt(s.Post, next, false)
 				}
 				if !back || next.entails(head) {
-					p.inspect(s.Cond, head, emit)
-					in := head.copy()
-					if s.Cond != nil {
-						p.guard(s.Cond, true, in)
-					}
-					out, cont := p.stmt(s.Body, in, emit)
-					if cont && s.Post != nil {
-						p.stmt(s.Post, out, emit)
+					// The second walk records certificates; its facts are discarded.
+					if emit {
+						p.inspect(s.Cond, head, true)
+						in := head.copy()
+						if s.Cond != nil {
+							p.guard(s.Cond, true, in)
+						}
+						out, cont := p.stmt(s.Body, in, true)
+						if cont && s.Post != nil {
+							p.stmt(s.Post, out, true)
+						}
 					}
 					// An arbitrary break may leave the loop with any
 					// bounds. Keep only facts for unchanged locals.

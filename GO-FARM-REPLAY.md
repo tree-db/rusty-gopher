@@ -18,6 +18,9 @@ The synthetic go.mod wrapper only names the original pre-module source.
   `51b8ed066ea5aa769b1250a8bad473d06ffe3a860228ac1b5754a93f7a779bac`.
 - **Five original benchmark roots** are explicitly omitted. This is not
   a throughput or allocation parity claim.
+  The excluded upstream Hash128 benchmark hashes its full buffer, not
+  slices sized by its subtest names. The archived assembly generator
+  requires separate upstream setup and is not part of this replay.
 
 ## Review in three scopes
 
