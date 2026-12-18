@@ -1,0 +1,6 @@
+package main
+import("fmt";"os";"runtime";"strconv";"time";pkg "treedb.dev/internal/colsimd")
+func main(){mode:=os.Args[1];n,_:=strconv.Atoi(os.Args[2]);const sz=4096;bm:=make([]uint64,sz/64);for i:=range bm{if mode=="sparse"{bm[i]=uint64(1)<<uint(i%64)}else if mode=="dense"{bm[i]=0x5555555555555555}else{switch i%4{case 0:bm[i]=0;case 1:bm[i]=1<<uint(i%64);case 2:bm[i]=0x0101010101010101;case 3:bm[i]=0x5555555555555555}}}
+buf:=make([]int,0,sz); if mode=="mixed-grow"{buf=nil}; var out []int;var sum uint64;var m,r runtime.MemStats;alloc:=os.Args[3]=="alloc";if alloc{runtime.ReadMemStats(&m)};t:=time.Now()
+for i:=0;i<n;i++{out=pkg.BitmapExtractIndices(buf[:0],bm,sz);sum+=uint64(out[(i*17)%len(out)]+len(out))}
+dt:=uint64(time.Since(t).Nanoseconds()); if alloc{runtime.ReadMemStats(&r);dt=r.Mallocs-m.Mallocs};fmt.Println(dt,sum)}

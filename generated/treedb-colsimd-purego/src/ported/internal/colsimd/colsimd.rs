@@ -569,7 +569,7 @@ if (g_row >= g_maxRow) {
 break 'go_loop_12243;
 }
 }
-g_dst = ((g_dst).clone()).append_values(vec![g_row], 8, false);
+g_dst = ((g_dst).clone()).append_borrowed_values(&[g_row], 8, false);
 g_word = g_word & ((g_word).wrapping_sub((1u64)));
 }
 }

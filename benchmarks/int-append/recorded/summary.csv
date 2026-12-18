@@ -1,0 +1,17 @@
+app,case,mode,go,before,after
+minheap,1000,time,122.214,510.967,478.931
+minheap,1000,alloc,0.0,1.0,0.0
+minheap,32768,time,115.09,560.504,580.378
+minheap,32768,alloc,0.0,1.0,0.0
+maxheap,1000,time,76.265,742.613,519.126
+maxheap,1000,alloc,0.0,1.0,0.0
+maxheap,32768,time,112.687,826.647,737.768
+maxheap,32768,alloc,0.0,1.0,0.0
+bitmap,sparse,time,189.113,1825.669,1218.915
+bitmap,sparse,alloc,0.0,64.0,0.0
+bitmap,mixed,time,758.129,18117.808,12194.243
+bitmap,mixed,alloc,0.0,656.0,0.0
+bitmap,dense,time,2961.057,54487.452,37535.025
+bitmap,dense,alloc,0.0,2048.0,0.0
+bitmap,mixed-grow,time,5627.6,19463.98,13455.417
+bitmap,mixed-grow,alloc,11.0,678.0,22.0
