@@ -35,6 +35,7 @@ type formatDirective struct {
 	verb           byte
 	binaryWidth    int
 	binaryZero     bool
+	decimalPadding int
 }
 
 // readFormatDirective is shared by the order preflight and formatBytes.
@@ -45,6 +46,23 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	}
 	if f[at] == '#' && at+1 < len(f) && f[at+1] == 'U' {
 		return formatDirective{end: at + 1, verb: 'U'}, ""
+	}
+	// Only canonical literal %0Nd, 1 <= N <= 128. Do not consume
+	// other numeric-width directives (e.g. the diagnostic %016b).
+	if f[at] == '0' && at+1 < len(f) && f[at+1] >= '1' && f[at+1] <= '9' {
+		j, width := at+1, 0
+		for j < len(f) && f[j] >= '0' && f[j] <= '9' {
+			if width <= 128 {
+				width = width*10 + int(f[j]-'0')
+			}
+			j++
+		}
+		if j < len(f) && f[j] == 'd' {
+			if width > 128 {
+				return formatDirective{}, "zero-padded decimal format width exceeds 128"
+			}
+			return formatDirective{end: j, verb: 'd', decimalPadding: width}, ""
+		}
 	}
 	end, precision, issue := fixedBinary64Verb(f, at)
 	if issue != "" {
@@ -80,10 +98,13 @@ const (
 	booleanFormat
 	fixedBinary64Format
 	sharpUnicodeFormat
+	paddedDecimalFormat
 )
 
 func (k formatOrder) diagnostic() string {
 	switch k {
+	case paddedDecimalFormat:
+		return "zero-padded decimal format sibling expressions mix calls with potentially trapping operands"
 	case sharpUnicodeFormat:
 		return "Unicode code-point format sibling expressions mix calls with potentially trapping operands"
 	case fixedBinary64Format:
@@ -99,6 +120,11 @@ func (k formatOrder) diagnostic() string {
 // for the new behavior. Legacy directives retain their existing order policy.
 func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bool) (formatOrder, *types.Func) {
 	switch d.verb {
+	case 'd':
+		t, ok := types.Unalias(t).(*types.Basic)
+		if d.decimalPadding != 0 && ok && t.Info()&types.IsInteger != 0 && t.Kind() != types.Uintptr {
+			return paddedDecimalFormat, nil
+		}
 	case 'U':
 		if exactCodePointInteger(t) {
 			return sharpUnicodeFormat, nil
@@ -126,6 +152,36 @@ func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bo
 		}
 	}
 	return legacyFormat, nil
+}
+
+func (e Emitter) directPaddedDecimalSprintf(n *ast.CallExpr) bool {
+	f := e.c.standardImportedFunc(e.p, n)
+	return f != nil && f.Pkg().Path() == "fmt" && f.Pkg().Scope().Lookup("Sprintf") == f
+}
+
+func (c *Compiler) collectPaddedDecimalOrder() {
+	// A caller can reach a padded formatter through an ordinary local
+	// helper in another file. Demand the same ordering before emission.
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		e := Emitter{c: c, p: p}
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if c.paddedDecimalOrder {
+					return false
+				}
+				call, ok := n.(*ast.CallExpr)
+				if ok && e.directPaddedDecimalSprintf(call) && e.formatOrderCall(call) == paddedDecimalFormat {
+					c.paddedDecimalOrder = true
+					return false
+				}
+				return true
+			})
+			if c.paddedDecimalOrder {
+				return
+			}
+		}
+	}
 }
 
 // These are the direct typed routes to the extended formatBytes renderer.
@@ -187,6 +243,9 @@ func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
 			return legacyFormat
 		}
 		i = d.end
+		if d.decimalPadding != 0 && !e.directPaddedDecimalSprintf(call) {
+			return legacyFormat
+		}
 		if d.verb == '%' {
 			continue
 		}
@@ -194,7 +253,7 @@ func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
 			return legacyFormat
 		}
 		kind, _ := e.formatExtension(d, e.p.Info.TypeOf(call.Args[arg]), diagnostics)
-		if (d.verb == 'f' || d.verb == 't' || d.verb == 'U') && kind == legacyFormat {
+		if (d.verb == 'f' || d.verb == 't' || d.verb == 'U' || d.decimalPadding != 0) && kind == legacyFormat {
 			return legacyFormat
 		}
 		order = max(order, kind)

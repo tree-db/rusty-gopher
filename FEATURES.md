@@ -216,6 +216,7 @@ The flat-record global subset admits a private immutable literal record and an e
 
 - A same-function, directly called reporter with a verified body of `dst = append(dst, fmt.Sprintf(format, args...))` supports constant `%s`, `%d`, and `%%` against builtin scalars. The lowering evaluates argument expressions before taking the live destination header and uses the pinned heap append semantics. The [reporter replay](verify-format-reporters.sh) checks raw bytes, signed values, source operand order, destination rebinding, and old-buffer aliasing.
 - This subset does not admit reusable variadic Go function values, arbitrary `[]any`, dynamic formatting, escaping callbacks, or deferred calls.
+- Direct standard `fmt.Sprintf` supports canonical literal `%0Nd`, `1 <= N <= 128`, for builtin integers other than `uintptr`. The minimum width counts the sign and never truncates. The [fixed-point production replay](verify-ximage-fixed.sh) checks the unchanged `golang.org/x/image/math/fixed` package in both Rust profiles.
 
 ### Deep local DFS over slices
 

@@ -1,0 +1,2 @@
+#[path="../../ported/math/fixed/fixed.rs"] mod f_951bbad25c34d632;
+pub use f_951bbad25c34d632::{g_I,g_Int26_6,_g_scalar_496e7432365f36_537472696e67,_g_scalar_496e7432365f36_466c6f6f72,_g_scalar_496e7432365f36_526f756e64,_g_scalar_496e7432365f36_4365696c,_g_scalar_496e7432365f36_4d756c,g_Int52_12,_g_scalar_496e7435325f3132_537472696e67,_g_scalar_496e7435325f3132_466c6f6f72,_g_scalar_496e7435325f3132_526f756e64,_g_scalar_496e7435325f3132_4365696c,_g_scalar_496e7435325f3132_4d756c,g_muli64,g_P,g_Point26_6,g_Point52_12,g_R,g_Rectangle26_6,g_Rectangle52_12};

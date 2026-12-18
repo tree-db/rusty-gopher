@@ -177,6 +177,8 @@ type Compiler struct {
 	stringScans          stringScans
 	stringCursors        stringCursorKind
 	stringCursorOrder    bool
+	paddedDecimalOrder   bool
+	usesPaddedDecimal    bool
 	usesMap              bool
 	usesMapRange         bool
 	readOnlyCallMemo     map[readOnlyCallKey]readOnlyEffect
@@ -3263,6 +3265,7 @@ func (c *Compiler) emit() {
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
+	c.collectPaddedDecimalOrder()
 	c.collectRuneUnicodeOrder()
 	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()

@@ -117,6 +117,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "unsigned unary negation"
 	case c.stringCursors != 0:
 		feature = "byte-string cursor adapters"
+	case c.usesPaddedDecimal:
+		feature = "zero-padded decimal formatting"
 	default:
 		return
 	}

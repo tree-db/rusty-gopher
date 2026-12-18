@@ -404,6 +404,11 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			}
 			e.checkSiblingTrapOrder(group, detail)
 		}
+		if len(group) > 1 && e.c.paddedDecimalOrder {
+			// A helper may hide a formatter's arguments. This new
+			// fallback must not displace any established diagnostics.
+			e.checkSiblingTrapOrder(group, "zero-padded decimal format graph mixes calls with potentially trapping operands")
+		}
 	}
 	// A fixed array field's address uses the owner expression. The
 	// actual nil/bounds checks and storage access are staged after the

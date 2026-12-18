@@ -1,0 +1,56 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+
+	f "golang.org/x/image/math/fixed"
+)
+
+func point26(p f.Point26_6) string     { return fmt.Sprintf("%d,%d", p.X, p.Y) }
+func point52(p f.Point52_12) string    { return fmt.Sprintf("%d,%d", p.X, p.Y) }
+func rect26(r f.Rectangle26_6) string  { return point26(r.Min) + "/" + point26(r.Max) }
+func rect52(r f.Rectangle52_12) string { return point52(r.Min) + "/" + point52(r.Max) }
+
+func main() {
+	in := bufio.NewReader(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for {
+		var a, b, c, d, e, g, h, k int64
+		_, err := fmt.Fscan(in, &a, &b, &c, &d, &e, &g, &h, &k)
+		if err == io.EOF {
+			return
+		}
+		if err != nil {
+			panic(err)
+		}
+		x, y := f.Int26_6(a), f.Int26_6(b)
+		z, w := f.Int52_12(a), f.Int52_12(b)
+		fmt.Fprintln(out, int32(f.I(int(k))), x.String(), x.Floor(), x.Round(), x.Ceil(), int32(x.Mul(y)), z.String(), z.Floor(), z.Round(), z.Ceil(), int64(z.Mul(w)))
+
+		p := f.P(int(a), int(b))
+		q := f.Point26_6{X: f.Int26_6(c), Y: f.Int26_6(d)}
+		r := f.R(int(c), int(d), int(e), int(g))
+		s := f.Rectangle26_6{Min: f.Point26_6{X: f.Int26_6(a), Y: f.Int26_6(c)}, Max: f.Point26_6{X: f.Int26_6(b), Y: f.Int26_6(h)}}
+		j := f.Int26_6(k)
+		if j == 0 {
+			j = 1
+		}
+		fmt.Fprintln(out, point26(p), rect26(r), point26(p.Add(q)), point26(p.Sub(q)), point26(p.Mul(j)), point26(p.Div(j)), p.In(r),
+			rect26(s.Add(q)), rect26(s.Sub(q)), rect26(s.Intersect(r)), rect26(s.Union(r)), s.Empty(), s.In(r))
+
+		pp := f.Point52_12{X: f.Int52_12(a), Y: f.Int52_12(b)}
+		qq := f.Point52_12{X: f.Int52_12(c), Y: f.Int52_12(d)}
+		rr := f.Rectangle52_12{Min: f.Point52_12{X: f.Int52_12(c), Y: f.Int52_12(d)}, Max: f.Point52_12{X: f.Int52_12(e), Y: f.Int52_12(g)}}
+		ss := f.Rectangle52_12{Min: f.Point52_12{X: f.Int52_12(a), Y: f.Int52_12(c)}, Max: f.Point52_12{X: f.Int52_12(b), Y: f.Int52_12(h)}}
+		jj := f.Int52_12(k)
+		if jj == 0 {
+			jj = 1
+		}
+		fmt.Fprintln(out, point52(pp.Add(qq)), point52(pp.Sub(qq)), point52(pp.Mul(jj)), point52(pp.Div(jj)), pp.In(rr),
+			rect52(ss.Add(qq)), rect52(ss.Sub(qq)), rect52(ss.Intersect(rr)), rect52(ss.Union(rr)), ss.Empty(), ss.In(rr))
+	}
+}

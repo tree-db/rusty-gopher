@@ -395,7 +395,7 @@ func rebuiltFmtPrintfArguments(info *types.Info, n *ast.CallExpr) bool {
 			continue
 		}
 		d, issue := readFormatDirective(f, i+1, true)
-		if issue != "" {
+		if issue != "" || d.decimalPadding != 0 {
 			return false
 		}
 		i = d.end
