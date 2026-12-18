@@ -82,6 +82,9 @@ func (e Emitter) totalScalarInputs(call *ast.CallExpr) bool {
 	if call.Ellipsis.IsValid() {
 		return false
 	}
+	if e.totalCountedIntInputs(call) {
+		return true
+	}
 	hasRangeRead := false
 	for _, arg := range call.Args {
 		if e.p.Info.Types[arg].Value != nil {

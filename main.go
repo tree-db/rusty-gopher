@@ -56,6 +56,7 @@ type Compiler struct {
 	integerExtremumOrder    bool
 	bitsRotate64Order       bool
 	byteCompareOrder        bool
+	countedIntSliceReads    map[*ast.IndexExpr]bool
 	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
 	localUnsignedOwners     map[*types.Var]bool
 
@@ -3229,6 +3230,7 @@ func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
 	c.collectByteCompareOrder()
+	c.collectCountedIntSliceReads()
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
