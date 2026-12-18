@@ -34,13 +34,53 @@ def integer(name, value, minimum=0):
     return n
 
 
-def schema(header, m, initial):
+def load_app_plan(path):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, f"repeated plan key: {key}")
+            result[key] = value
+        return result
+    with Path(path).open(encoding="utf-8") as f:
+        plan = json.load(f, object_pairs_hook=unique)
+    require(isinstance(plan, dict), "explicit app plan must be a JSON object")
+    return plan
+
+
+def app_grid(plan, m):
+    require(isinstance(plan, dict) and set(plan) == {"app", "source_manifest", "time_calls", "count_calls", "scaled_time"}, "invalid single-app plan fields")
+    app = plan["app"]
+    digest = plan["source_manifest"]
+    require(isinstance(app,str) and bool(app) and isinstance(digest,str) and re.fullmatch("[0-9a-f]{64}",digest), "invalid plan identity")
+    require(m.get("manifests") == {app:digest}, "source manifest does not match the independent plan")
+    require(type(plan["scaled_time"]) is bool,"scaled_time must be a boolean")
+    scale = m.get("scale")
+    require(type(scale) in (int,float) and math.isfinite(scale) and scale>0, "invalid time scale")
+    values = plan["time_calls"]
+    require(isinstance(values,dict) and values,"empty per-case plan")
+    count = integer("plan allocation calls",plan["count_calls"],1)
+    grid = {}
+    for name, value in values.items():
+        require(isinstance(name,str) and name,"invalid case name")
+        timed = integer("plan time calls",value,1)
+        if plan["scaled_time"]:
+            timed = max(100,int(scale*timed))
+        grid[(app,name,"time")] = ("time",timed)
+        grid[(app,name,"alloc")] = ("alloc",count)
+    return grid
+
+
+def schema(header, m, initial, plan=None):
     """Describe each harness's *planned* grid, independent of which rows survived."""
     marker = header.index("round")
     dims = tuple(header[:marker])
     iters, total = header[-3:-1]
     require(header[marker:] == ["round", "position", "lane", iters, total, "checksum"], "raw columns")
-    if dims == ("mode", "width", "batch", "capacity"):
+    if plan is not None:
+        require(not initial, "choose one plan mode")
+        require(dims == ("app", "case", "mode") and (iters,total)==("calls","total"), "single-app receipt dimensions/units")
+        grid = app_grid(plan,m)
+    elif dims == ("mode", "width", "batch", "capacity"):
         require((iters, total) == ("ops", "total"), "pgx units")
         grid = {(mode,str(w),str(b),str(c)): (mode, max(1000,m["calls"]//b) if mode=="time" else 10000)
                 for mode,w,b in itertools.product(("time","alloc"),(2,4,8),(1,16)) for c in (0,w*b)}
@@ -64,7 +104,7 @@ def schema(header, m, initial):
     return dims, iters, total, grid
 
 
-def audit(directory, initial=False):
+def audit(directory, initial=False, plan=None):
     directory = Path(directory)
     meta = json.loads((directory/"environment.json").read_text())
     rounds = integer("rounds",meta["rounds"],3)
@@ -74,7 +114,7 @@ def audit(directory, initial=False):
     require(all(isinstance(h,str) and re.fullmatch("[0-9a-f]{64}",h) for h in compilers.values()), "compiler hashes")
     require(len(set(compilers.values())) == len(compilers), "identical before/after compiler hashes")
     cols, raw = table(directory/"raw.csv")
-    dims, iters, total, grid = schema(cols, meta, initial)
+    dims, iters, total, grid = schema(cols, meta, initial, plan)
     lanes = ["go","before"] + (["offsets_only"] if "offsets_only" in compilers else []) + ["after"]
     require(len(lanes)==3 or dims[0]=="kind","unexpected intermediate lane")
     sums, summary = table(directory/"summary.csv")
@@ -122,10 +162,19 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directories",nargs="+",type=Path)
     parser.add_argument("--initial-int-grid",action="store_true",help="old explicit sparse+dense-only int-append workload, not current expanded grid")
+    parser.add_argument("--app-plan",type=Path,help="trusted per-application grid outside the receipt; for app/case/time+alloc harnesses")
     args=parser.parse_args()
+    if args.app_plan and args.initial_int_grid:
+        parser.error("choose --app-plan or --initial-int-grid, not both")
+    plan=None
+    if args.app_plan:
+        try:
+            plan=load_app_plan(args.app_plan)
+        except (OSError,ValueError) as e:
+            parser.error(str(e))
     for d in args.directories:
         try:
-            cases, samples=audit(d,args.initial_int_grid)
+            cases, samples=audit(d,args.initial_int_grid,plan)
         except (OSError,KeyError,TypeError,ValueError,csv.Error) as e:
             parser.exit(1,f"{d}: {e}\n")
         print(f"{d}: {cases} complete conditions, {samples} paired process samples and all medians verified")
