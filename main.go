@@ -214,6 +214,7 @@ type Compiler struct {
 	usesUnicodeLower     bool
 	usesStringCut        bool
 	usesStringPrefix     bool
+	usesConstStringSplit bool
 	usesByteBuffer       bool
 	usesByteBufferViews  bool
 	usesByteBufferLen    bool
@@ -2445,6 +2446,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 								continue
 							}
 							args = append(args, e.eval(a, sig.Params().At(i).Type()))
+						}
+						if adapter == "strings_has_prefix" {
+							if literal, ok := e.constantStringBytes(n.Args[1]); ok {
+								return "(" + args[0] + ").bytes().starts_with(" + literal + ")"
+							}
 						}
 						return "crate::go_std::" + adapter + "(" + e.lowerStdlibCallOperand(n, adapter) + strings.Join(args, ", ") + ")"
 					}

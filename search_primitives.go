@@ -19,6 +19,10 @@ const (
 )
 
 func (c *Compiler) addSearchPrimitives(features []string) []string {
+	partition := stringSplitRuntime
+	if c.usesConstStringSplit {
+		partition = stringSplitWithLiteralRuntime
+	}
 	for _, op := range []struct {
 		use           searchPrimitives
 		name, runtime string
@@ -27,7 +31,7 @@ func (c *Compiler) addSearchPrimitives(features []string) []string {
 		{byteHasSuffix, "bytes.HasSuffix", bytesHasSuffixRuntime},
 		{stringSplitAfter, "strings.SplitAfter", stringSplitAfterRuntime},
 		{stringTrimSpace, "strings.TrimSpace", stringTrimSpaceRuntime},
-		{stringSplit, "strings.Split", stringSplitRuntime},
+		{stringSplit, "strings.Split", partition},
 		{stringHasSuffix, "strings.HasSuffix", stringHasSuffixRuntime},
 	} {
 		if c.searchPrimitives&op.use != 0 {

@@ -133,8 +133,10 @@ pub(crate) fn byte_window_index(bytes:&[u8], needle:&[u8])->Option<usize>{
 }
 
 pub fn strings_split(src:Str, sep:Str)->Slice<Str>{
+    strings_split_literal(src,sep.bytes())
+}
+pub fn strings_split_literal(src:Str, pattern:&[u8])->Slice<Str>{
     let bytes=src.bytes();
-    let pattern=sep.bytes();
     if pattern.is_empty(){
         let mut fields=Vec::with_capacity(src.char_indices().count());
         let mut chars=src.char_indices().map(|(i,_)|i).peekable();
