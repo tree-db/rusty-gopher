@@ -125,6 +125,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "zero-padded decimal formatting"
 	case c.usesByteCountOne:
 		feature = "singleton bytes.Count"
+	case c.usesItoa:
+		feature = "strconv.Itoa decimal formatting"
 	default:
 		return
 	}

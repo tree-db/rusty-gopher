@@ -164,6 +164,7 @@ type Compiler struct {
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
+	usesItoa, itoaOrder  bool
 	usesStd              bool
 	usesStable           bool
 	usesFloat, usesFloor bool
@@ -2061,6 +2062,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						e.c.usesJSON = true
 					case "strconv.FormatInt":
 						return e.formatInt10(n, sel, pkg.Imported())
+					case "strconv.Itoa":
+						return e.emitDecimalItoa(n)
 					case "strconv.ParseUint":
 						val := func(a ast.Expr, w string) bool { v := info.Types[a].Value; return v != nil && v.ExactString() == w }
 						if len(n.Args) != 3 || !val(n.Args[1], "16") || !val(n.Args[2], "16") {
@@ -3270,6 +3273,7 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectStockFloatCasts()
+	c.collectItoaOrder()
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
 	c.collectByteCompareOrder()
