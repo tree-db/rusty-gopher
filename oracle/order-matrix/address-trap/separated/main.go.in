@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(*cell())
+	d := 2
+	y := mark()
+	fmt.Println(10/d + y)
+}

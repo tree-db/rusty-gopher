@@ -1,0 +1,10 @@
+package witness
+
+import "fmt"
+
+func Example() {
+	x := 1.0
+	fmt.Println(x, bump(&x))
+	// Output:
+	// 2 2
+}

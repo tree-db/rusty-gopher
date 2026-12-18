@@ -1,0 +1,22 @@
+[
+  {
+    "name": "address-trap",
+    "kind": "program",
+    "go_stdout": ["7\nmarked\n12\n", "7\nmarked\n"],
+    "go_panic": "integer divide by zero",
+    "rust_panic": "attempt to divide by zero",
+    "refusal": "scalar-pointer graph mixes calls with potentially trapping operands"
+  },
+  {
+    "name": "address-capacity",
+    "kind": "program",
+    "go_stdout": ["7 true\n", "7 true\n"],
+    "refusal": "graph using builtin scalar pointers"
+  },
+  {
+    "name": "float-example",
+    "kind": "example",
+    "profiles": ["stock"],
+    "refusal": "separate a map, pointer or slice read from sibling calls into separate statements"
+  }
+]
