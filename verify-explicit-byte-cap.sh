@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Compare an already qualified compiler with the explicit cap repair.
+set -euo pipefail
+(( $# <= 2 )) || { echo "usage: $0 [candidate] [baseline]" >&2; exit 2; }
+d=$(cd -- "$(dirname -- "$0")" && pwd -P)
+w=$(mktemp -d); trap 'rm -rf -- "$w"' EXIT
+sys="$(rustc --print sysroot)/bin"
+[[ $("$sys/rustc" --version | awk '{print $2}') == 1.93.1 ]]
+mkdir -p "$w"/{home,tools,tmp}
+export HOME="$w/home" TMPDIR="$w/tmp" GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1
+unset GOCOMPILEDEBUG GODEBUG CARGO_TARGET_DIR
+[[ $(go version | awk '{print $3,$4}') == 'go1.26.3 linux/amd64' ]]
+c=${1:-"$w/compiler"}; before=${2:-}
+if (( $# == 0 )); then (cd "$d"; go build -p 1 -buildvcs=false -o "$c" .); fi
+c=$(realpath -e "$c")
+if [[ -n "$before" ]]; then before=$(realpath -e "$before"); fi
+translate() {
+ "$1" translate --source "$w/$2" --package . --tests omit --postprocess none \
+  --append-profile go1.26.3-linux-amd64-v1-heap --out "$w/$3"
+}
+for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy shadow positive; do
+ mkdir "$w/$n"
+ printf 'module example.org/explicit-cap\n\ngo 1.26.3\n' >"$w/$n/go.mod"
+ cat >"$w/$n/main.go" <<'GO'
+package main
+import "fmt"
+func main(){fmt.Println(run("xyz"))}
+GO
+done
+cat >>"$w/local/main.go" <<'GO'
+//go:noinline
+func run(s string) int { b:=[]byte(s); b[0]='R'; alias:=b;return cap(alias) }
+GO
+cat >>"$w/forwarded/main.go" <<'GO'
+//go:noinline
+func observe(b []byte) int { b[0]='R';return cap(b) }
+//go:noinline
+func relay(b []byte) int { return observe(b) }
+//go:noinline
+func run(s string) int { return relay([]byte(s)) }
+GO
+cat >>"$w/tuple/main.go" <<'GO'
+//go:noinline
+func makeTuple(s string)(int,[]byte){return 3,[]byte(s)}
+func run(s string) int { _,b:=makeTuple(s);return cap(b) }
+GO
+cat >>"$w/field/main.go" <<'GO'
+type Row struct{ b []byte }
+//go:noinline
+func run(s string) int { r:=Row{b:[]byte(s)};r.b[0]='R';return cap(r.b) }
+GO
+cat >>"$w/view/main.go" <<'GO'
+//go:noinline
+func run(s string) int { b:=[]byte(s); b[0]='R'; return cap(b[1:]) }
+GO
+cat >>"$w/shared/main.go" <<'GO'
+//go:noinline
+func run(s string) int { b:=[]byte(s);b[0]='R'; other:=append(b,42);return cap(other) }
+GO
+cat >>"$w/closure/main.go" <<'GO'
+//go:noinline
+func run(s string) int {
+ fn:=func(b []byte)int{b[0]='R';return cap(b)};return fn([]byte(s))
+}
+GO
+cat >>"$w/field-calls/main.go" <<'GO'
+type box struct{ b []byte }
+//go:noinline
+func stash(b []byte)box{return box{b:b}}
+//go:noinline
+func back(r box)[]byte{return r.b}
+//go:noinline
+func run(s string)int{b:=[]byte(s);b[0]='R';return cap(back(stash(b)))}
+GO
+cat >>"$w/pointer-field-calls/main.go" <<'GO'
+type box struct{ b []byte }
+//go:noinline
+func stash(b []byte)*box{return &box{b:b}}
+//go:noinline
+func back(r *box)[]byte{return r.b}
+//go:noinline
+func run(s string)int{b:=[]byte(s);b[0]='R';return cap(back(stash(b)))}
+GO
+cat >>"$w/call-tuple/main.go" <<'GO'
+//go:noinline
+func pack(s string)(int,[]byte){return 3,[]byte(s)}
+//go:noinline
+func capAt(i int,b []byte)int{b[0]='R';return cap(b)}
+func run(s string)int{return capAt(pack(s))}
+GO
+cat >>"$w/nested/main.go" <<'GO'
+//go:noinline
+func run(s string)int{b:=[]byte(s);b[0]='R';m:=[][]byte{b};return cap(m[0])}
+GO
+cat >>"$w/range/main.go" <<'GO'
+//go:noinline
+func run(s string)int{
+ b:=[]byte(s);b[0]='R';m:=[][]byte{b};for _,v:=range m{return cap(v)};return 0
+}
+GO
+cat >>"$w/alias-index/main.go" <<'GO'
+//go:noinline
+func run(s string)int{
+ b:=[]byte(s);b[0]='R';m:=make([][]byte,1);alias:=m;alias[0]=b;return cap(m[0])
+}
+GO
+cat >>"$w/nested-copy/main.go" <<'GO'
+//go:noinline
+func run(s string)int{
+ b:=[]byte(s);b[0]='R';xs:=make([][]byte,1);copy(xs,[][]byte{b});return cap(xs[0])
+}
+GO
+cat >>"$w/shadow/main.go" <<'GO'
+func cap(a []byte)int{return len(a)}
+func run(s string)int{return cap([]byte(s))}
+GO
+cat >>"$w/positive/main.go" <<'GO'
+func size(b []byte)int{return len(b)}
+func readOnlyForward(b []byte)int{return size(b)}
+func identity(b []byte)[]byte{return b}
+//go:noinline
+func run(s string)int{
+ b:=[]byte(s);b[0]='R'
+ a:=make([]byte,len(s),17);copy(a,[]byte(s))
+ return cap(identity(a))+len(b)+readOnlyForward([]byte(s))+len(identity([]byte(s)))
+}
+GO
+check_go() {
+ (cd "$w/$1"; go run -p 1 -gcflags=all=-d=variablemakethreshold=0 .) >"$w/go-$1"
+ grep -Fxq "$2" "$w/go-$1"
+}
+for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy; do
+ case "$n" in
+  tuple|pointer-field-calls|call-tuple) expected=8;;
+  alias-index|nested-copy) expected=8;;
+  view) expected=31;;
+  *) expected=32;;
+ esac
+ check_go "$n" "$expected"
+ rc=0; translate "$c" "$n" "reject-$n" >"$w/$n.log" 2>&1 || rc=$?
+ if [[ "$rc" != 2 || -e "$w/reject-$n" || -L "$w/reject-$n" ]] ||
+   ! grep -Fq 'explicit cap with unmodeled slice capacity' "$w/$n.log"; then
+   cat "$w/$n.log" >&2; exit 1
+ fi
+done
+for name in cargo rustc rustdoc; do ln -s "$sys/$name" "$w/tools/$name"; done
+for name in cc gcc as ar ld; do ln -s "$(realpath -- "$(command -v "$name")")" "$w/tools/$name"; done
+! PATH="$w/tools" command -v go
+native() {
+ local root=$1; shift
+ (cd "$root"; env -i PATH="$w/tools" HOME="$w/home" TMPDIR="$w/tmp" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" run --locked --offline --quiet "$@")
+}
+for n in shadow positive; do
+ if [[ "$n" == shadow ]]; then check_go "$n" 3; else check_go "$n" 26; fi
+ translate "$c" "$n" "rust-$n"
+ if [[ -n "$before" ]]; then
+  translate "$before" "$n" "before-$n"
+  diff -rq "$w/rust-$n" "$w/before-$n"
+ fi
+ for mode in debug release; do
+  flags=(); if [[ $mode == release ]]; then flags+=(--release); fi
+  native "$w/rust-$n" "${flags[@]}" >"$w/rust-$n-$mode.txt"
+  cmp "$w/go-$n" "$w/rust-$n-$mode.txt"
+ done
+done
+if [[ -n "$before" ]]; then
+ translate "$before" forwarded old-wrong-forward
+ native "$w/old-wrong-forward" --release >"$w/old-run"
+ grep -Fxq '3' "$w/old-run"
+fi
+echo 'PASS: fourteen Go-observed cap exposures refused atomically; unrelated and shadowed cap preserve Go/Rust and previous Rust output.'
