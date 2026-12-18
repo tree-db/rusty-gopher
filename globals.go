@@ -137,6 +137,14 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 		n := name(id.Name)
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(s.Values[0], t)), n, true
 	}
+	if e.c.fixedRecordTables[v] {
+		n := name(id.Name)
+		// Rust does not allow a local to shadow a same-leaf static.
+		// Preserve the Go name at the package re-export, which all
+		// typed global reads already use; keep the leaf name reserved.
+		symbol := "_g_fixed_record_" + n
+		return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", symbol, e.valueType(t, s), e.eval(s.Values[0], t)), symbol + " as " + n, false
+	}
 	if e.flatGlobalRecord(v) {
 		if lit, ok := e.flatGlobalRecordLiteral(v, s); ok {
 			n := name(id.Name)

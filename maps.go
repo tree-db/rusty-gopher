@@ -353,6 +353,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// explicit conversion syntax. A sibling can also reach that
 				// operation through a helper whose signature does not mention it.
 				e.checkSiblingTrapOrder(group, "named byte error graph mixes calls with potentially trapping operands")
+			case len(e.c.fixedRecordTables) != 0:
+				// An ordinary helper may read a constant table, with
+				// calls or traps in its body invisible in its signature.
+				e.checkSiblingTrapOrder(group, "fixed record table graph mixes calls with potentially trapping operands")
 			case len(e.c.indexedByteReads) != 0:
 				// Constant-length and nonescaping reads are not an order
 				// guarantee: the reader's ordinary call may have effects.
