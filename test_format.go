@@ -215,6 +215,13 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				continue
 			}
 		}
+		if diagnostics && d.verb == 'v' && i > 0 && f[i-1] == '%' {
+			if code := e.testFlatRecordSliceDiagnostic(typ, y); code != "" {
+				sliceDisplay = true
+				b.WriteString(code)
+				continue
+			}
+		}
 		if diagnostics && d.verb == 'v' && testStringSlice(typ) {
 			sliceDisplay = true
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend_from_slice(item.bytes()); } _g_error_line.push(93); ", y)

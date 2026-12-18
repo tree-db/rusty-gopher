@@ -43,6 +43,7 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/go-diff`, `generated/diff`, owned Buffer and sealed-file read semantics | Go 1.26.3 `internal/diff`, `internal/txtar`, `bytes.Buffer`, and `os.ReadFile`; [license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS). |
 | `upstream/go-circbuf` and `generated/circbuf` | Armon Dadgar’s circular buffer; [MIT license](upstream/go-circbuf/LICENSE). |
 | `upstream/go-uniseg`, `generated/uniseg` and Uniseg grapheme replays | Uniseg v0.2.0: [MIT license](upstream/go-uniseg/LICENSE.txt) and [Unicode data provenance](upstream/go-uniseg/PROVENANCE.md). |
+| `upstream/go-lttb-cf56b75` and its emitted Rust | [dgryski/go-lttb at cf56b75](https://github.com/dgryski/go-lttb/tree/cf56b7511f67058bb2a51387f6564fb5b8884216); [upstream MIT notice](upstream/go-lttb-cf56b75/LICENSE). |
 
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.

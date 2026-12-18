@@ -1,0 +1,52 @@
+use go2rust_output::{go_slice::Slice, __PACKAGE__::{g_LTTB, g_Point}};
+use std::{
+    fmt::Write as _,
+    io::{self, BufRead, BufWriter, Write as _},
+    panic::{self, AssertUnwindSafe},
+};
+
+fn main() {
+    panic::set_hook(Box::new(|_| {}));
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut s = line.split_ascii_whitespace();
+        let mut next = || s.next().unwrap();
+        let id: usize = next().parse().unwrap();
+        let n: i64 = next().parse().unwrap();
+        let threshold: i64 = next().parse().unwrap();
+        let off: usize = next().parse().unwrap();
+        let extra: usize = next().parse().unwrap();
+        let data = if n < 0 {
+            Slice::<g_Point>::default()
+        } else {
+            let n = n as usize;
+            let points = Slice::<g_Point>::make(off + n + extra, None);
+            let data = points.view(Some(off), Some(off + n), None);
+            for j in 0..n {
+                let x = f64::from_bits(next().parse().unwrap());
+                let y = f64::from_bits(next().parse().unwrap());
+                data.set(j, g_Point {g_X: x, g_Y: y});
+            }
+            data
+        };
+        assert!(s.next().is_none());
+        let r = panic::catch_unwind(AssertUnwindSafe(|| g_LTTB(data.clone(), threshold)));
+        if let Ok(r) = r {
+            let mut line = format!("{id} {} {} {}", r.is_nil(), r.len(), r.cap());
+            for p in r.to_vec() {
+                write!(line, " {:016x}:{:016x}", p.g_X.to_bits(), p.g_Y.to_bits()).unwrap();
+            }
+            if r.len() > 0 {
+                let p = r.get(0);
+                r.set(0, g_Point {g_X: f64::from_bits(0x7ff8000000123456), g_Y: p.g_Y});
+            }
+            if data.len() > 0 {
+                write!(line, " {:016x}", data.get(0).g_X.to_bits()).unwrap();
+            }
+            writeln!(out, "{line}").unwrap();
+        } else {
+            writeln!(out, "{id} panic").unwrap();
+        }
+    }
+}

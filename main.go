@@ -53,6 +53,9 @@ type Package struct {
 type Compiler struct {
 	emptyMapValueOrder bool
 
+	testFlatRecordSliceOrder     bool
+	usesFlatRecordSliceDeepEqual bool
+
 	byteIndexedGenericOrder  bool
 	numericUintptrOrder      bool
 	pointerZeroTailMakes     map[*ast.CallExpr]bool
@@ -3596,6 +3599,7 @@ func (c *Compiler) emit() {
 	c.collectLiteralTestBytes()
 	c.collectGenericCalls()
 	c.collectRecords()
+	c.collectFlatRecordSliceTestOrder()
 	c.collectPlainAliasOrder()
 	c.collectFixedRecordTables()
 	c.recordRangeOnlyFormals()
@@ -4032,6 +4036,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesFlatRecordSliceDeepEqual {
+			ts += flatRecordTestSliceRuntime
+		}
 		if c.usesSliceClear {
 			ts += sliceClearRuntime
 		}
