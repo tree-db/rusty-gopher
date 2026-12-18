@@ -51,6 +51,9 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	localTestBufferReads  map[*ast.CallExpr]bool
+	localTestBufferEquals map[*ast.CallExpr]bool
+
 	firstOrderFunctionValues bool
 	callbackLiteralRangeOrder bool
 	privateReadOnlyTestBytes map[*ast.CallExpr]bool
@@ -2376,9 +2379,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "bytes.Equal":
 						adapter = "equal_bytes"
 						e.c.usesBytesCompare = true
-						if e.c.privateTestBytesEqual[n] {
-							// The exact contents proof already certified a fresh
-							// conversion operand on this call. Also allow its
+						if e.c.privateTestBytesEqual[n] || e.c.localTestBufferEquals[n] {
+							// Exact test contents proof certified a fresh conversion
+							// or immediate live-view operand. Also allow its
 							// direct frozen literal operand, never a dynamically
 							// projected legacy benchmark fixture.
 							for i, arg := range n.Args {
@@ -2707,6 +2710,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "strings.Compare"
 		case e.c.namedSortFuncOrder:
 			guardedBuiltinGraph = "named slices.SortFunc callbacks"
+		case len(e.c.localTestBufferReads) != 0:
+			guardedBuiltinGraph = "local test buffer byte reads"
 		case len(e.c.privateReadOnlyTestBytes) != 0:
 			guardedBuiltinGraph = "private contents-only test byte conversions"
 		}
@@ -3861,6 +3866,7 @@ func (c *Compiler) emit() {
 	c.collectFloatFieldOrder()
 	c.collectStoredStringBytes()
 	c.collectByteBufferViews()
+	c.collectLocalTestBufferContents()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
 	c.collectStringBuilderOrder()
