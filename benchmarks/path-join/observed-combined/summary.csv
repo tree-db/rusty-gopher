@@ -1,0 +1,13 @@
+app,case,mode,go,before,after
+path-join,one,time,171.431,715.222,735.588
+path-join,one,alloc,2.0,9.0,8.0
+path-join,four,time,294.819,1624.332,1188.217
+path-join,four,alloc,2.0,12.0,8.0
+path-join,many,time,1997.77,10473.838,8196.709
+path-join,many,alloc,2.0,40.0,8.0
+path-join,long,time,6759.564,56711.285,40966.386
+path-join,long,alloc,2.0,12.0,8.0
+path-join,dirty,time,304.643,1055.409,971.464
+path-join,dirty,alloc,4.0,16.0,12.0
+path-join,empty,time,9.021,109.39,102.213
+path-join,empty,alloc,0.0,1.0,1.0

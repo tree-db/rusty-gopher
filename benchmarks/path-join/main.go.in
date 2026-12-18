@@ -1,0 +1,66 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"runtime"
+	"strconv"
+	"time"
+)
+
+func main() {
+	c := os.Args[1]
+	n, _ := strconv.Atoi(os.Args[2])
+	counting := os.Args[3] == "alloc"
+	var inputs [32][]string
+	for k := range inputs {
+		words, size := 4, 7
+		switch c {
+		case "one":
+			words = 1
+		case "many":
+			words = 32
+		case "long":
+			words = 4
+			size = 512
+		case "empty":
+			words = 4
+			size = 0
+		}
+		for j := 0; j < words; j++ {
+			s := make([]byte, size)
+			for i := range s {
+				s[i] = byte(97 + (k+j+i)%24)
+			}
+			if c == "dirty" {
+				switch j {
+				case 1:
+					s = []byte("..")
+				case 2:
+					s = []byte{47, 255, 0, 47, 46}
+				}
+			}
+			inputs[k] = append(inputs[k], string(s))
+		}
+	}
+	var a, b runtime.MemStats
+	if counting {
+		runtime.ReadMemStats(&a)
+	}
+	start := time.Now()
+	var sum uint64
+	for i := 0; i < n; i++ {
+		s := path.Join(inputs[i&31]...)
+		sum += uint64(len(s))
+		if len(s) > 0 {
+			sum += uint64(s[0]) + uint64(s[len(s)-1])
+		}
+	}
+	t := uint64(time.Since(start).Nanoseconds())
+	if counting {
+		runtime.ReadMemStats(&b)
+		t = b.Mallocs - a.Mallocs
+	}
+	fmt.Println(t, sum)
+}

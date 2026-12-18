@@ -1,0 +1,15 @@
+{
+  "cpu": 0,
+  "model": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "go": "go version go1.26.3 linux/amd64",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "rounds": 12,
+  "scale": 1.0,
+  "manifests": {
+    "path-join": "5efd9d69b34ac48909ab39ee127a5c20b543efff79b277cd50a5219544d6ebce"
+  },
+  "compiler_sha256": {
+    "before": "8e965f3d5f21bebd759bcbae676c8d81acb888c131e657c91d602e28758581dd",
+    "after": "44776241d4f4310f9c256c7d7976b6c681b9c752591fdeb64a98674f5948d16d"
+  }
+}
