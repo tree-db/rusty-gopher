@@ -60,9 +60,13 @@ func (c *Compiler) collectStaticStringLookupOrder() {
 				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 					return false
 				}
+				if s, ok := n.(*ast.ValueSpec); ok && e.staticRecordCollectionDecl(s) {
+					c.staticStringMapLookupOrder = true
+					return false
+				}
 				if ix, ok := n.(*ast.IndexExpr); ok {
 					m, _ := p.Info.TypeOf(ix.X).(*types.Map)
-					c.staticStringMapLookupOrder = e.privateStaticStringMap(e.globalVar(ix.X), m)
+					c.staticStringMapLookupOrder = e.privateStaticStringMap(e.globalVar(ix.X), m) || e.privateStaticRecordMap(e.globalVar(ix.X), m)
 				}
 				return !c.staticStringMapLookupOrder
 			})

@@ -39,6 +39,9 @@ func (e Emitter) evalTableRead(x ast.Expr) string {
 		if key, _ := staticIntMap(v); key != nil || staticIntRows(v) != nil {
 			e.reject(x, "static integer table supports only direct read operations, not aggregate passing or range")
 		}
+		if m, _ := v.Type().(*types.Map); e.privateStaticRecordMap(v, m) {
+			e.reject(x, "static record map supports only direct key lookup, not aggregate passing or range")
+		}
 		return e.globalRead(v)
 	}
 	return e.eval(x, nil)
@@ -275,6 +278,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 		e.reject(s, "global record requires a flat literal with constant fields")
 	}
 	if m, ok := t.(*types.Map); ok {
+		if e.privateStaticRecordMap(v, m) {
+			decl, name := e.staticRecordMapDecl(s, v, m)
+			return decl, name, true
+		}
 		if _, nested := m.Elem().(*types.Map); nested {
 			e.reject(s, "global map values must be scalars")
 		}
@@ -311,14 +318,20 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 		return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", leaf, typ, value), reexport, false
 	}
 	if e.privateRecordTable(t, s) {
-		if ast.IsExported(id.Name) || len(s.Values) != 1 {
-			e.reject(s, "record table requires a private constant record-slice literal")
+		row := t.(*types.Slice).Elem()
+		// Populated public data uses the existing read-only table ABI
+		// only for an ordinary exported, flat value record.
+		public := ast.IsExported(id.Name)
+		if public && !e.publicFlatRecordTable(t.(*types.Slice)) {
+			e.reject(s, "public record table requires an exported flat non-generic row type")
+		}
+		if len(s.Values) != 1 {
+			e.reject(s, "record table requires a constant record-slice literal")
 		}
 		lit, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit)
 		if !ok {
 			e.reject(s, "record table requires a constant record-slice literal")
 		}
-		row := t.(*types.Slice).Elem()
 		for _, a := range lit.Elts {
 			if !e.literalRecordRow(a) && !e.staticRecordRowReference(a, row) {
 				e.reject(a, "record table rows must be unindexed records with constant fields or an exact private constant-record binding")
@@ -329,6 +342,14 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 			e.c.usesAnonScalarTestTable = true
 			leaf = "_g_anon_test_table_" + name(v.Name())
 			reexport = leaf + " as " + name(v.Name())
+		}
+		if public {
+			e.c.usesStaticRecordCollection = true
+			if !fixedRecordTableFitsStack(types.NewArray(row, int64(len(lit.Elts)))) {
+				e.reject(lit, "public record table exceeds the 64 KiB native value storage bound")
+			}
+			leaf = "_g_exported_record_table_" + name(id.Name)
+			return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(lit, t)), leaf + " as " + name(id.Name), false
 		}
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(lit, t)), reexport, true
 	}

@@ -176,6 +176,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "grouped zero scalar globals"
 	case c.staticStringMapLookup:
 		feature = "private string map lookup"
+	case c.usesStaticRecordCollection:
+		feature = "constant record map or table"
 	case c.closedTestTBOrder:
 		feature = "closed testing.TB forwarding"
 	case c.usesSliceHeaderCast:

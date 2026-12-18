@@ -1,0 +1,22 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/platform/supported.go",
+      "rust": "src/ported/internal/platform/supported.rs",
+      "package": "internal/platform",
+      "role": "production",
+      "sha256": "a1b061612001bc7deb97f7d17ba49d41a8115f2b8e14a34a1da9816df211352e"
+    },
+    {
+      "go": "internal/platform/zosarch.go",
+      "rust": "src/ported/internal/platform/zosarch.rs",
+      "package": "internal/platform",
+      "role": "production",
+      "sha256": "e08509c941032f26f2018d560c055b1519e0a1dab6177a80ee0d534f92f22e4b"
+    }
+  ],
+  "not_selected": [
+    "internal/platform/zosarch_test.go"
+  ]
+}
