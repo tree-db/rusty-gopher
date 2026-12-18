@@ -78,6 +78,7 @@ type Compiler struct {
 	pointerZeroTailMakes     map[*ast.CallExpr]bool
 	usesPointerZeroTail      bool
 	usesBoundedByteArrayAppend bool
+	usesStringAppend bool
 	stackAppendSites         map[*ast.CallExpr]bool
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
@@ -2141,7 +2142,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "(" + host + ").append_zero_tail((" + e.eval(tail.Args[1], nil) + ") as i64)"
 					}
 					if types.Identical(q.Elem(), types.Typ[types.Byte]) && goStr(info.TypeOf(n.Args[1])) {
-						return "(" + host + ").append_values((" + e.eval(n.Args[1], nil) + ").bytes().to_vec()" + params + ")"
+						// An emitted Go string owns immutable bytes. Keep its evaluated
+						// header alive for the duration of the copy, after evaluating
+						// the destination once and before mutating its backing.
+						e.c.usesStringAppend = true
+						return "(" + host + ").append_borrowed_values((" + e.eval(n.Args[1], nil) + ").bytes()" + params + ")"
 					}
 					tail := e.sliceType(info.TypeOf(n.Args[1]), n)
 					if tail == nil || !types.Identical(q.Elem(), tail.Elem()) {
@@ -4507,7 +4512,7 @@ func (c *Compiler) emit() {
 			ts += sliceByteWindowRuntime
 		}
 		if c.heapClasses != "" {
-			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.stackAppendSites) != 0 || c.usesBoundedByteArrayAppend)
+			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.stackAppendSites) != 0 || c.usesBoundedByteArrayAppend || c.usesStringAppend)
 		}
 		if c.usesPointerZeroTail {
 			ts += pointerZeroTailRuntime

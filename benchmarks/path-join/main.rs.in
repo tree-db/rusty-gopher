@@ -1,0 +1,15 @@
+use go2rust_output::{MODULE as path,go_string::Str,go_slice::Slice};
+use std::{env,hint::black_box,time::Instant};
+fn main(){
+ let a:Vec<_>=env::args().collect();let n=a[2].parse::<usize>().unwrap();let case=a[1].as_str();
+ let mut inputs:Vec<Slice<Str>>=vec![];
+ for k in 0..32usize {
+    let(words,size)=match case {"one"=>(1,7),"many"=>(32,7),"long"=>(4,512),"empty"=>(4,0),_=>(4,7)};
+    let mut parts=vec![];
+    for j in 0..words{let mut s:Vec<u8>=(0..size).map(|i|97+((k+j+i)%24) as u8).collect();if case=="dirty"{match j{1=>s=b"..".to_vec(),2=>s=vec![47,255,0,47,46],_=>{}}}parts.push(Str::new(&s))}
+    inputs.push(Slice::literal(parts));
+ }
+ let alloc=events();let now=Instant::now();let mut sum=0u64;
+ for i in 0..n {let s=black_box(path::g_Join(black_box(inputs[i&31].clone())));sum+=s.len()as u64;if !s.bytes().is_empty(){sum+=s.bytes()[0]as u64+s.bytes()[s.len()-1]as u64}}
+ let dt=now.elapsed().as_nanos();let ct=events()-alloc;println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{dt},black_box(sum));
+}
