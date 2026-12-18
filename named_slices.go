@@ -25,6 +25,57 @@ func (e Emitter) nominalSlice(t types.Type) *types.Named {
 	return nil
 }
 
+// Named and unnamed slices with identical element types have the same
+// backing storage and header in both languages. A conversion copies only
+// the header; it must not allocate or renormalize nil, length, or capacity.
+func (e Emitter) identicalSliceHeaderCast(src, dst types.Type, node ast.Node) bool {
+	return e.sameNamedSliceHeader(src, dst) &&
+		e.sliceType(src, node) != nil && e.sliceType(dst, node) != nil
+}
+
+func (e Emitter) sameNamedSliceHeader(src, dst types.Type) bool {
+	src, dst = types.Unalias(src), types.Unalias(dst)
+	if src == nil || dst == nil || e.nominalSlice(src) == nil && e.nominalSlice(dst) == nil {
+		return false
+	}
+	s, ok := src.Underlying().(*types.Slice)
+	if !ok {
+		return false
+	}
+	d, ok := dst.Underlying().(*types.Slice)
+	return ok && types.Identical(s.Elem(), d.Elem())
+}
+
+func (e Emitter) namedByteSnapshot(src, dst types.Type) bool {
+	ns := e.nominalSlice(types.Unalias(src))
+	return ns != nil && goBytes(ns.Underlying()) && goStr(dst)
+}
+
+func (c *Compiler) collectNamedSliceCastOrder() {
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		e := Emitter{c: c, p: p}
+		for _, f := range p.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if c.namedSliceCastOrder {
+					return false
+				}
+				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+					return false
+				}
+				if call, ok := n.(*ast.CallExpr); ok && len(call.Args) == 1 && p.Info.Types[call.Fun].IsType() {
+					src, dst := p.Info.TypeOf(call.Args[0]), p.Info.TypeOf(call)
+					c.namedSliceCastOrder = e.sameNamedSliceHeader(src, dst) || e.namedByteSnapshot(src, dst)
+				}
+				return !c.namedSliceCastOrder
+			})
+			if c.namedSliceCastOrder {
+				return
+			}
+		}
+	}
+}
+
 func (e Emitter) flatReceiver(t types.Type) *types.Named {
 	if p, ok := t.(*types.Pointer); ok {
 		return e.nominalSlice(p.Elem())

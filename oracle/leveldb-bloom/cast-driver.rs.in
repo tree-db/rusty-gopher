@@ -1,0 +1,35 @@
+use go2rust_output::PACKAGE::{g_Convert, g_Header};
+use go2rust_output::go_slice::Slice;
+use std::fmt::Write;
+
+fn main() {
+    let print = |x: u64| println!("{x:016x} {:08x}", g_Convert(f64::from_bits(x)));
+    for x in [0,1<<63,1,1<<63|1,0x7ff0000000000000,0xfff0000000000000,0x7ff0000000000001,0xffffffffffffffff] {
+        print(x);
+    }
+    for exp in [31u64,32,53,63] {
+        for sign in [0,1<<63] {
+            let base = ((exp+1023)<<52)|sign;
+            for x in [base-1,base,base+1] {
+                print(x);
+            }
+        }
+    }
+    let mut x = 0xa31f37e12df15e09u64;
+    for _ in 0..16384 {
+        x ^= x<<13;
+        x ^= x>>7;
+        x ^= x<<17;
+        print(x);
+    }
+    let mut result = String::new();
+    for input in [Slice::default(),Slice::make(0,None),Slice::make(0,Some(64)),Slice::literal(vec![0xff,0xfe,0x7f]),Slice::make(1,Some(17))] {
+        let (l,c,n,txt) = g_Header(input.clone());
+        write!(&mut result,"{l}/{c}/{n}/").unwrap();
+        for b in txt.bytes() { write!(&mut result,"{b:02x}").unwrap(); }
+        result.push('/');
+        for i in 0..input.len() as usize { write!(&mut result,"{:02x}",input.get(i)).unwrap(); }
+        result.push(' ');
+    }
+    println!("{result}");
+}

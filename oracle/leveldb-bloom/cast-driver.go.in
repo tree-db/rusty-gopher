@@ -1,0 +1,34 @@
+package main
+
+import (
+	w "example.invalid/cast"
+	"fmt"
+	"math"
+)
+
+func main() {
+	print := func(x uint64) { fmt.Printf("%016x %08x\n", x, w.Convert(math.Float64frombits(x))) }
+	for _, x := range []uint64{0, 1 << 63, 1, 1<<63 | 1, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff0000000000001, 0xffffffffffffffff} {
+		print(x)
+	}
+	for _, exp := range []uint64{31, 32, 53, 63} {
+		for _, sign := range []uint64{0, 1 << 63} {
+			base := ((exp + 1023) << 52) | sign
+			for _, x := range []uint64{base - 1, base, base + 1} {
+				print(x)
+			}
+		}
+	}
+	x := uint64(0xa31f37e12df15e09)
+	for j := 0; j < 16384; j++ {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+		print(x)
+	}
+	for _, s := range [][]byte{nil, make([]byte, 0), make([]byte, 0, 64), {0xff, 0xfe, 0x7f}, make([]byte, 1, 17)} {
+		l, c, n, k := w.Header(s)
+		fmt.Printf("%d/%d/%t/%x/%x ", l, c, n, []byte(k), s)
+	}
+	fmt.Println()
+}

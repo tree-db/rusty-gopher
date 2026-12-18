@@ -1,0 +1,17 @@
+package witness
+
+type A []byte
+type B []byte
+
+//go:noinline
+func Convert(x float64) uint32 { return uint32(x) }
+
+func Header(input []byte) (int, int, bool, string) {
+	a := A(input)
+	b := B(a)
+	back := []byte(b)
+	if len(b) > 0 {
+		b[0] = 0xfc
+	}
+	return len(a), cap(back), back == nil, string(a)
+}

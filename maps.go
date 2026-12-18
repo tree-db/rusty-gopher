@@ -438,6 +438,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "ordered slice graph mixes calls with potentially trapping operands")
 			case len(e.c.privateByteAppends) != 0:
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")
+			case e.c.namedSliceCastOrder:
+				e.checkSiblingTrapOrder(group, "named slice cast graph mixes calls with potentially trapping operands")
 			case len(e.c.stockFloatCastSites) != 0:
 				e.checkSiblingTrapOrder(group, "numeric binary64 cast graph mixes calls with potentially trapping operands")
 			case e.c.utf8RuneCodecOrder || (e.c.itoaOrder && !e.c.paddedDecimalOrder && !old.paddedFormat && !(e.c.byteCountOrder && e.orderedSliceOrderOperands(group))):

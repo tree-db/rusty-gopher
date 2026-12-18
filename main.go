@@ -58,6 +58,8 @@ type Compiler struct {
 	pointerZeroTailMakes    map[*ast.CallExpr]bool
 	usesPointerZeroTail     bool
 	usesNumericWordRecord   bool
+	usesSliceHeaderCast     bool
+	namedSliceCastOrder     bool
 	usesGroupedZeroGlobals  bool
 	numericWordRecordOrder  bool
 	groupedZeroGlobalOrder  bool
@@ -1957,6 +1959,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return code
 			}
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
+			if e.identicalSliceHeaderCast(src, dst, n) {
+				e.c.usesSliceHeaderCast = true
+				return e.eval(n.Args[0], nil)
+			}
+			if e.namedByteSnapshot(src, dst) {
+				e.c.usesSliceHeaderCast = true
+				return "(" + e.eval(n.Args[0], nil) + ").with_values(crate::go_string::Str::new)"
+			}
 			if goError(dst) {
 				return e.eval(n.Args[0], dst)
 			}
@@ -3459,6 +3469,7 @@ func allowedImport(v string) bool {
 func (c *Compiler) emit() {
 	c.collectEmptyMapValueOrder()
 	c.collectStockFloatCasts()
+	c.collectNamedSliceCastOrder()
 	c.collectItoaOrder()
 	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()
