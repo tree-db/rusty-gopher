@@ -60,6 +60,11 @@ type Compiler struct {
 	bitsTrailingZeros8Order bool
 	floatPredicateOrder     bool
 	standardMathPredicates  bool
+	wrappedErrorOrder       bool
+	standardFmtErrors       bool
+	standardErrorQueries    bool
+	usesLegacyParseError    bool
+	wrappedErrorSites       [wrapUnwrap + 1]token.Pos
 	byteCompareOrder        bool
 	countedIntSliceReads    map[*ast.IndexExpr]bool
 	localRuneSlices         map[*ast.CallExpr]ast.Expr
@@ -384,6 +389,7 @@ func run() (exit int) {
 		c.loadTestFixtures(*selector, *testFixtures)
 	}
 	c.emit()
+	c.checkWrappedErrorGraph()
 	c.checkSeededBufferWrites()
 	c.checkMutableIOFields()
 	c.checkDynamicByteCapacity()
@@ -550,6 +556,14 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		if p.ImportPath == "math" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.standardMathPredicates = true
+		}
+		if p.ForTest == "" && p.Standard && p.Goroot {
+			switch p.ImportPath {
+			case "fmt":
+				c.standardFmtErrors = true
+			case "errors":
+				c.standardErrorQueries = true
+			}
 		}
 		if p.ImportPath == "unicode" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.opaqueStandardUnicode = &p
@@ -1501,7 +1515,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if e.nilLiteral(n.X) {
 				side = n.Y
 			} else if !e.nilLiteral(n.Y) {
-				if e.c.hasTaggedErrors() {
+				if e.c.usesErrorValues() {
 					// Boxing operands as tagged values cannot move a possible
 					// trap ahead of a sibling Go call.
 					e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "tagged error comparison mixes calls with potentially trapping operands")
@@ -1694,6 +1708,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if name := e.floatPredicate(n); name != "" {
 			return e.emitFloatPredicate(n, name)
+		}
+		if op := e.exactWrappedErrorOp(n); op != 0 {
+			return e.emitWrappedErrorOp(n, op)
 		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
 			return e.integerExtremum(n, builtin)
@@ -1969,7 +1986,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			if m := info.Selections[sel]; goError(info.TypeOf(sel.X)) && m != nil && m.Kind() == types.MethodVal && m.Obj().Name() == "Error" && len(n.Args) == 0 {
 				value := "(" + e.eval(sel.X, nil) + ").as_ref().expect(" + quote("nil Go error") + ")"
-				if e.c.hasTaggedErrors() {
+				if e.c.usesErrorValues() {
 					return value + ".text()"
 				}
 				return value + ".as_ref().clone()"
@@ -2128,6 +2145,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							e.reject(n, "ParseUint requires constant base 16 and bit size 16")
 						}
 						adapter = "parse_uint16_hex"
+						e.c.usesLegacyParseError = true
 					}
 					if adapter != "" {
 						e.c.usesStd = true
@@ -3355,6 +3373,7 @@ func (c *Compiler) emit() {
 	c.collectBitsRotate64Order()
 	c.collectBitsTrailingZeros8Order()
 	c.collectFloatPredicateOrder()
+	c.collectWrappedErrorOrder()
 	c.collectByteCompareOrder()
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
@@ -3665,7 +3684,7 @@ func (c *Compiler) emit() {
 		c.files["go2rust-stdlib-adapters.json"] = []byte("{\"provided\":[\"bytes.IndexByte\",\"unicode/utf8.Valid\",\"encoding/json.Valid (JSON v1 syntax)\",\"strconv.ParseUint (base 16, bit size 16)\"]}\n")
 		top.WriteString("pub mod go_std;\n")
 		coreStd := stdRuntime
-		if c.hasTaggedErrors() {
+		if c.usesErrorValues() {
 			coreStd = strings.ReplaceAll(coreStd, "Option<Rc<Str>>", "crate::go_error::GoError")
 			coreStd = strings.ReplaceAll(coreStd, "Some(Rc::new(Str::new(&out)))", "crate::go_error::new_text(Str::new(&out))")
 		}
@@ -3772,7 +3791,7 @@ func (c *Compiler) emit() {
 	c.emitTestFixtures(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
-		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.hasTaggedErrors()))
+		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.usesErrorValues()))
 	}
 	if c.usesSubtests {
 		top.WriteString("#[cfg(test)] mod go_subtest;\n")

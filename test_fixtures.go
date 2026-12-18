@@ -127,7 +127,7 @@ func (c *Compiler) emitTestFixtures(top *strings.Builder) {
 	if c.usedFixtureGlob {
 		features = append(features, "path/filepath.Glob (constant flat fixture snapshot)")
 		abi := "Option<std::rc::Rc<crate::go_string::Str>>"
-		if c.hasTaggedErrors() {
+		if c.usesErrorValues() {
 			abi = "crate::go_error::GoError"
 		}
 		body.WriteString(strings.ReplaceAll(fixtureGlobRuntime, "FIXTURE_ERROR", abi))
