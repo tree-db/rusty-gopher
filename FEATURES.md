@@ -25,6 +25,8 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 - `golang.org/x/text@v0.34.0/internal/tag`: both files unchanged; both tests pass in Go and Rust debug/release; 66,818 independent comparisons.
 - `golang.org/x/text@v0.34.0/internal/stringset`: both files unchanged; original test passes in Go and Rust debug/release; 4,354 independent observations. Duplicate-check mutation fails. Go oracle uses explicit heap profile compiler flags.
 
+- [LTTB time-series downsampling](GO-LTTB-REPLAY.md): the complete original tree at cf56b75, with all original units (one) passing in native Rust. The sole benchmark has a manifest exclusion. Adds typed flat-record slice equality and bare test diagnostics.
+
 Run the per-package verification scripts for receipts, not just cargo check.
 
 - [Native UTF-8 rune codecs](UTF8-RUNE-CODEC.md): the typed reverse string/slice decoders reuse Go-compatible raw Rust decoding and `EncodeRune` uses Rust scalar encoding with checked writes through a live byte slice. No full standard-library port.

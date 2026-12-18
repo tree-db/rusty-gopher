@@ -1,0 +1,57 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"math"
+	"os"
+
+	"github.com/dgryski/go-lttb"
+)
+
+func run(out *bufio.Writer, index, threshold int, data []lttb.Point) {
+	defer func() {
+		if recover() != nil {
+			fmt.Fprintln(out, index, "panic")
+		}
+	}()
+	r := lttb.LTTB(data, threshold)
+	fmt.Fprint(out, index, " ", r == nil, " ", len(r), " ", cap(r))
+	for _, p := range r {
+		fmt.Fprintf(out, " %016x:%016x", math.Float64bits(p.X), math.Float64bits(p.Y))
+	}
+	if len(r) > 0 {
+		r[0].X = math.Float64frombits(0x7ff8000000123456)
+	}
+	if len(data) > 0 {
+		fmt.Fprintf(out, " %016x", math.Float64bits(data[0].X))
+	}
+	fmt.Fprintln(out)
+}
+
+func main() {
+	in := bufio.NewReader(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for {
+		var index, n, threshold, off, extra int
+		if items, _ := fmt.Fscan(in, &index, &n, &threshold, &off, &extra); items == 0 {
+			return
+		} else if items != 5 {
+			panic("invalid tape header")
+		}
+		var data []lttb.Point
+		if n >= 0 {
+			points := make([]lttb.Point, off+n+extra)
+			data = points[off : off+n]
+			for j := range data {
+				var x, y uint64
+				if items, _ := fmt.Fscan(in, &x, &y); items != 2 {
+					panic("invalid tape data")
+				}
+				data[j] = lttb.Point{X: math.Float64frombits(x), Y: math.Float64frombits(y)}
+			}
+		}
+		run(out, index, threshold, data)
+	}
+}

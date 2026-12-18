@@ -201,6 +201,12 @@ func (e Emitter) equalTestValues(n *ast.CallExpr) string {
 		e.reject(n, "DeepEqual is supported only for active tests")
 	}
 	t, u := e.p.Info.TypeOf(n.Args[0]), e.p.Info.TypeOf(n.Args[1])
+	if e.testFlatRecordSlice(t) != nil && types.Identical(t, u) {
+		e.checkSiblingTrapOrder(n.Args, "flat record slice DeepEqual arguments mix calls with potentially trapping operands")
+		e.c.usesFlatRecordSliceDeepEqual = true
+		a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
+		return "{let _g_equal_a = " + a + "; let _g_equal_b = " + b + "; _g_equal_a.go_deep_equal_flat(&_g_equal_b) }"
+	}
 	if testStringSlice(t) && types.Identical(t, u) {
 		a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
 		return "{ let _g_equal_a = " + a + "; let _g_equal_b = " + b + "; _g_equal_a.is_nil() == _g_equal_b.is_nil() && _g_equal_a.to_vec() == _g_equal_b.to_vec() }"
