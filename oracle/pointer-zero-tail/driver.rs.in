@@ -1,0 +1,31 @@
+use go2rust_output::{go_ptr::Ptr,go_slice::Slice,PKG as p};
+use std::panic::{catch_unwind,AssertUnwindSafe};
+
+fn call(b: Ptr<p::g_Buffer>, n:i64)->&'static str {
+    let err=catch_unwind(AssertUnwindSafe(||p::g_Extend(b,n,Slice::literal(vec![37]))));
+    let Err(err)=err else{return "ok"};
+    let s=err.downcast_ref::<String>().map(String::as_str)
+             .or_else(||err.downcast_ref::<&str>().copied()).unwrap();
+    if s.contains("nil Go pointer") {"nil"}
+    else if s.contains("slice bound out of range") {"len"}
+    else {panic!("unexpected panic: {s}")}
+}
+fn hex(s:&Slice<u8>)->String{
+    s.to_vec().iter().map(|x|format!("{x:02x}")).collect()
+}
+fn main(){
+    std::panic::set_hook(Box::new(|_|{}));
+    for n in [-1,1,2]{ println!("{}",call(Ptr::default(),n)); }
+    for max in [2,3,5,8] { for n in [-1,1,2,3,4,8,33,259] {
+        let backing=Slice::literal(vec![1,2,3,4,5,6,7,8]);
+        let b=p::g_New(backing.view(Some(1),Some(2),Some(max)));
+        let state=call(b.clone(),n);
+        let v=p::g_Get(b);
+        println!("{max} {n} {state} {} {} {} {} {}",v.is_nil(),v.len(),v.cap(),hex(&v),hex(&backing));
+    }}
+    for n in [-1,1,2,33] {
+        let b=p::g_New(Slice::default());
+        let state=call(b.clone(),n); let v=p::g_Get(b);
+        println!("{n} {state} {} {} {} {}",v.is_nil(),v.len(),v.cap(),hex(&v));
+    }
+}

@@ -55,6 +55,7 @@ type Compiler struct {
 
 	byteIndexedGenericOrder bool
 	numericUintptrOrder     bool
+	pointerZeroTailMakes    map[*ast.CallExpr]bool
 	usesNumericWordRecord   bool
 	usesGroupedZeroGlobals  bool
 	numericWordRecordOrder  bool
@@ -3446,6 +3447,7 @@ func (c *Compiler) emit() {
 	c.collectByteCountOrder()
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
+	c.collectPointerZeroTailMakes()
 	c.collectWordRecordsAndGroupedGlobals()
 	c.collectStringCursorOrder()
 	c.collectUTF8RuneCodecOrder()

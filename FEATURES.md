@@ -84,6 +84,10 @@ See FEATURE-HISTORY.md for earlier versions.
 - [Byte-indexed generic replay](verify-generic-byte-index.sh) compares inferred and explicit concrete calls in Go and Go-free Rust, tracks file counterparts and stable specialization identities, and rejects unsequenced sibling expressions with calls and bounds or arithmetic traps. The untouched stock `unicode/utf8` package progressed past its generic `word` helper to a fixed record array in the diagnostic probe; the whole stock package and its original Rust tests are not yet qualified.
 - A checked `len(header) > N &&` admits constant suffixes in an OR of the small, proven-total byte-indexed specializations on that exact same local, non-escaping string or byte-slice header. The proof covers both the suffix bounds and every concrete byte access; it keeps the lexical calls and actual runtime checks. No facts pass through other expressions, statements, closures, or aliases. [Replay](verify-guarded-byte-suffix.sh) covers the exact edge, right-arm short circuit, loop rechecks, missing dominance, mutation/effects, and insufficient helper bounds.
 
+### Direct pointer-field byte zero extension
+
+- A typed proof for direct same-field zero-tail append restores the untouched [stock slicewriter test](POINTER-ZERO-TAIL-REPLAY.md) while preserving nil/trap order, aliasing, and the existing heap profile.
+
 ### Stock runtime arithmetic and numeric word records
 
 - [Original runtime math replay](STOCK-RUNTIME-MATH-REPLAY.md) translates the unchanged amd64 math and architecture sources and runs the sole original Go unit root in Rust. Checked flat record fields can carry numeric `uintptr`; same-type scalar global declarations may group names only with an explicit type and no initializers.

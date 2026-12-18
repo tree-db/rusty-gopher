@@ -171,6 +171,10 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 				// Declaring a literal does not execute its body.
 				return false
 			case *ast.CallExpr:
+				if e.c.pointerZeroTailMakes[v] {
+					record(v, required)
+					break
+				}
 				lexical, effect := e.orderCallKind(v)
 				out.call = out.call || effect
 				out.unorderedEffect = out.unorderedEffect || effect && !lexical

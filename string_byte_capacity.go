@@ -147,6 +147,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "read-only global scalar slice range"
 	case c.numericTestDiagOrder:
 		feature = "native numeric test diagnostics"
+	case len(c.pointerZeroTailMakes) != 0:
+		feature = "pointer byte zero extension"
 	case c.usesGroupedZeroGlobals:
 		feature = "grouped zero scalar globals"
 	case c.usesNumericWordRecord:
