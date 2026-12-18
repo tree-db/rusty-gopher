@@ -1,0 +1,36 @@
+package main
+
+import "fmt"
+
+func copyBytes(b []byte) []byte {
+	return append([]byte(nil), b...)
+}
+
+func main() {
+	for n := 0; n <= 1024; n++ {
+		for low := 0; low < 4; low++ {
+			back := make([]byte, n+low+2)
+			for i := range back {
+				back[i] = byte(i*37 + n*13)
+			}
+			src := back[low : low+n : low+n]
+			out := copyBytes(src)
+			var seed []byte
+			bare := append(seed, src...)
+			same := len(out) == len(bare) && cap(out) == cap(bare) && (out == nil) == (bare == nil)
+			sum := 0
+			for _, b := range out {
+				sum = sum*23 + int(b)
+			}
+			if n > 0 {
+				out[0] ^= 0xff
+				same = same && out[0] != src[0] && bare[0] == src[0]
+			}
+			fmt.Println(n, low, len(out), cap(out), out == nil, same, sum, back[0], back[n+low+1])
+		}
+	}
+	empty := copyBytes(nil)
+	text := append([]byte(nil), ("\x00a\xff\x80")...)
+	emptyText := append([]byte(nil), ""...)
+	fmt.Println(len(empty), cap(empty), empty == nil, len(text), cap(text), text[0], text[2], emptyText == nil)
+}

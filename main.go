@@ -122,6 +122,7 @@ type Compiler struct {
 	constStringArrayRowsOrder bool
 	wrappedErrorSites        [wrapUnwrap + 1]token.Pos
 	byteCompareOrder         bool
+	typedNilByteAppendOrder          bool
 	bytesLexCompareOrder     bool
 	plainAliasOrder          bool
 	countedIntSliceReads     map[*ast.IndexExpr]bool
@@ -2109,12 +2110,23 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					e.reject(n, "missing element allocation policy")
 				}
 				e.checkNamedPanicOperands(n.Args, "append operands mix calls with potentially trapping operands")
-				host := e.eval(n.Args[0], info.TypeOf(n))
-				if v := e.byteLoopMoves[n]; v != nil {
-					place := e.object(v, v.Name())
-					if host == "("+place+").clone()" {
+				var host string
+				if typedNilByteAppend(e.p, n) {
+					if !e.c.typedNilByteAppendOrder {
+						e.reject(n, "typed nil byte append requires the checked source graph")
+					}
+					// Use the same nil header and growth path as ordinary
+					// append to a zero []byte. Do not manufacture an empty
+					// allocated backing when the spread is empty.
+					host = "crate::go_slice::Slice::<u8>::default()"
+				} else {
+					host = e.eval(n.Args[0], info.TypeOf(n))
+					if v := e.byteLoopMoves[n]; v != nil {
+						place := e.object(v, v.Name())
+						if host == "("+place+").clone()" {
 							host = place
 						}
+					}
 				}
 				params := fmt.Sprintf(", %d, %t", w, scan)
 				if n.Ellipsis.IsValid() {
@@ -2768,6 +2780,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "slice-valued maps"
 		case e.c.namedMapOrder:
 			guardedBuiltinGraph = "plain named maps"
+		case e.c.typedNilByteAppendOrder:
+			guardedBuiltinGraph = "typed nil byte append"
 		case len(e.c.readerAtRecords) != 0:
 			guardedBuiltinGraph = "ReaderAt fields"
 		case e.c.decimalUint64Order:
@@ -3979,6 +3993,7 @@ func (c *Compiler) emit() {
 	c.collectFirstOrderFunctionValues()
 	c.collectNamedMapOrder()
 	c.collectSliceMapValueOrder()
+	c.collectTypedNilByteAppendOrder()
 	c.collectCallbackLiteralRanges()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
