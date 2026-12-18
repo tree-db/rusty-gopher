@@ -170,6 +170,52 @@ import "unicode/utf8"
 func Last(s string,k int) (rune,int) { return utf8.DecodeLastRune([]byte(s)[:k]) }
 GO
 refuse cap-view 'unmodeled slice capacity in a graph using UTF-8 rune codec adapters'
+
+# A direct EncodeRune call can mutate the destination before Go reaches
+# a competing divide trap. Rust's eager left operand would panic before
+# the write. Check real Go execution and require the exact graph refusal.
+cat >"$w/scope/sample.go" <<'GO'
+package scope
+import "unicode/utf8"
+func F(b []byte, k int) int { return 10/k + utf8.EncodeRune(b, 65) }
+GO
+refuse encode-sibling-order 'UTF-8 rune codec graph mixes calls with potentially trapping operands'
+grep -Fxq '{"code":"unsupported","path":"sample.go","line":3,"column":38,"detail":"UTF-8 rune codec graph mixes calls with potentially trapping operands"}' \
+ "$w/proof/encode-sibling-order.log"
+cat >"$w/scope/sample_test.go" <<'GO'
+package scope
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestEncodeBeforeDivide(t *testing.T) {
+	b := []byte{0}
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		F(b, 0)
+	}()
+	trap, ok := recovered.(runtime.Error)
+	if !ok || !strings.Contains(trap.Error(), "integer divide by zero") {
+		t.Fatalf("expected integer divide panic, got %v", recovered)
+	}
+	if b[0] != 65 {
+		t.Fatalf("expected EncodeRune to commit byte 65 before the divide panic, got %d", b[0])
+	}
+	t.Logf("EncodeRune committed byte %d before the divide panic", b[0])
+}
+GO
+(cd "$w/scope"; go test -p 1 -count=1 -buildvcs=false -v -run '^TestEncodeBeforeDivide$' .) \
+ >"$w/proof/encode-sibling-go.log"
+grep -Fq 'EncodeRune committed byte 65 before the divide panic' "$w/proof/encode-sibling-go.log"
+grep -Fq -- '--- PASS: TestEncodeBeforeDivide ' "$w/proof/encode-sibling-go.log"
+cp "$w/scope/sample.go" "$w/proof/encode-sibling-source.go"
+cp "$w/scope/sample_test.go" "$w/proof/encode-sibling-oracle_test.go"
+rm "$w/scope/sample_test.go"
+
 cat >"$w/scope/sample.go" <<'GO'
 package scope
 import "unicode/utf8"
@@ -182,7 +228,7 @@ if [[ -n "$old" ]]; then
  diff -rq "$w/old-dormant" "$w/dormant"
 fi
 
-echo 'PASS: 72,257 suffix/encode ABI records in both Go-free profiles; two original fixture tests per profile; direct nil, malformed widths, live writes, 3 atomic negatives, inactive stability'
+echo 'PASS: 72,257 suffix/encode ABI records in both Go-free profiles; two original fixture tests per profile; direct nil, malformed widths, live writes, 4 atomic negatives including EncodeRune/write-before-panic, inactive stability'
 if [[ -n "${UTF8_RUNE_REPLAY_OUT:-}" ]]; then
  out=$(realpath -m "$UTF8_RUNE_REPLAY_OUT")
  mkdir "$out"
