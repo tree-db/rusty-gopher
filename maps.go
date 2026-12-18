@@ -25,7 +25,7 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 			e.reject(n, "binary32 map values are not lowered")
 		}
 		e.basic(child.Elem(), n)
-	} else {
+	} else if !emptyMapValue(m.Elem()) {
 		e.basic(m.Elem(), n)
 	}
 	e.c.usesMap = true
@@ -58,6 +58,14 @@ func (e Emitter) mapLit(n *ast.CompositeLit, m *types.Map) string {
 		if inner, nested := m.Elem().(*types.Map); nested {
 			if !ok || e.p.Info.Types[p.Key].Value == nil || !e.constantMapRow(p.Value, inner) {
 				e.reject(x, "nested map literals require constant keys and a nil or constant inner map literal")
+			}
+		} else if emptyMapValue(m.Elem()) {
+			if !ok || e.p.Info.Types[p.Key].Value == nil {
+				e.reject(x, "empty-struct map literals require constant keys and empty struct literals")
+			}
+			lit, ok := ast.Unparen(p.Value).(*ast.CompositeLit)
+			if !ok || len(lit.Elts) != 0 || !types.Identical(e.p.Info.TypeOf(lit), m.Elem()) {
+				e.reject(x, "empty-struct map literals require constant keys and empty struct literals")
 			}
 		} else if !ok || e.p.Info.Types[p.Key].Value == nil || e.p.Info.Types[p.Value].Value == nil {
 			e.reject(x, "map literals support constant keys and values only")
@@ -230,7 +238,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				} else {
 					f.format = max(f.format, order)
 				}
-				if (featureGraphOrder || f.paddedFormat) && !f.featureGraphEffect {
+				if (featureGraphOrder || e.c.emptyMapValueOrder || f.paddedFormat) && !f.featureGraphEffect {
 					effect, known := callEffects[p]
 					if !known {
 						// Use the same typed effect classification as the
@@ -467,6 +475,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && e.c.fnv64Order && old.featureGraphEffect {
 			checkFeatureOrder(group, "FNV-1a graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && e.c.emptyMapValueOrder && old.featureGraphEffect {
+			checkFeatureOrder(group, "empty-struct map graph mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && e.c.mapsCloneOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "maps.Clone graph mixes calls with potentially trapping operands")

@@ -51,6 +51,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	emptyMapValueOrder bool
+
 	byteIndexedGenericOrder bool
 	numericUintptrOrder     bool
 	integerExtremumOrder    bool
@@ -3332,6 +3334,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectEmptyMapValueOrder()
 	c.collectStockFloatCasts()
 	c.collectItoaOrder()
 	c.collectBinary32Order()
