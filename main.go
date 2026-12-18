@@ -125,6 +125,7 @@ type Compiler struct {
 	plainAliasOrder          bool
 	countedIntSliceReads     map[*ast.IndexExpr]bool
 	localRuneSlices          map[*ast.CallExpr]ast.Expr
+	localRuneIndexReads      map[*ast.IndexExpr]bool
 	localUnsignedUpdates     map[*ast.AssignStmt]localUnsignedArrayUpdate
 	localUnsignedOwners      map[*types.Var]bool
 	slicedUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
@@ -1542,7 +1543,18 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if e.sliceType(info.TypeOf(n.X), n) == nil {
 			e.reject(n, "indexing requires supported slice")
 		}
-		return "(" + e.eval(n.X, nil) + ").get(" + e.index(n.Index) + ")"
+		host := e.eval(n.X, nil)
+		if e.c.countedIntSliceReads[n] || e.c.localRuneIndexReads[n] {
+			if id, ok := ast.Unparen(n.X).(*ast.Ident); ok {
+				if v, ok := info.ObjectOf(id).(*types.Var); ok && !e.slots[v] && v.Pkg() != nil && v.Parent() != v.Pkg().Scope() {
+					place := e.object(v, v.Name())
+					if host == "("+place+").clone()" {
+						host = place
+					}
+				}
+			}
+		}
+		return "(" + host + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
 		if s := e.arrayFieldSelector(n.X); s != nil {
 			return e.arrayFieldView(s, n)

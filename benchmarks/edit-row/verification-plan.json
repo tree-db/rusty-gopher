@@ -1,0 +1,1 @@
+{"app":"levenshtein","source_manifest":"6579544c9ee6fbf5c759cc05249a0c400686a940f9da7b122df830a35a375487","time_calls":{"32":6000,"128":400,"256":100,"raw":400,"equal":200000,"empty":200000},"count_calls":128,"scaled_time":true}
