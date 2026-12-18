@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "iter.go",
+      "rust": "src/ported/iter.rs",
+      "package": "github.com/bradfitz/iter",
+      "role": "production",
+      "sha256": "3326e968f6bffbe7f9645a60a4f797fd5ce2669cfa70556bfc86345ca8b593ba"
+    },
+    {
+      "go": "iter_test.go",
+      "rust": "src/ported/iter_test.rs",
+      "package": "github.com/bradfitz/iter_test [github.com/bradfitz/iter.test]",
+      "role": "test",
+      "sha256": "f990ad3feb86ead5cb1d8e80d8e23edbb8c7ddd32141371e2f2a22524b6fc947"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "github.com/bradfitz/iter_test [github.com/bradfitz/iter.test]"
+  ]
+}
