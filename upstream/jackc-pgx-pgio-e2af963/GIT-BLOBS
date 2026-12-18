@@ -1,0 +1,8 @@
+5c486c39a2244d0637a7cd47626cbaee8ac92aa6 LICENSE
+f3bc5e7986062e9aaffe5c221a72640bef10e3ed go.mod
+138fe39843c0587080a0c981c50eef9556ba5892 go.sum
+60e2fbbe20e0a21aab88bdf3d195bfe775af1566 internal/pgio/doc.go
+9ea42c890b2e59b187616faee275ca3df4699585 internal/pgio/read.go
+8c5a490336f49d142807549d195103626e24878b internal/pgio/read_test.go
+3a6700dc4c824502957f39721ee8c4aea2aa34b9 internal/pgio/write.go
+bd50e71cfd1f32748ce66119ca8f092dc13c61d0 internal/pgio/write_test.go

@@ -490,6 +490,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "ordered slice graph mixes calls with potentially trapping operands")
 			case len(e.c.privateByteAppends) != 0:
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")
+			case len(e.c.fixedByteArrayStores) != 0:
+				e.checkSiblingTrapOrder(group, "fixed byte-array store graph mixes calls with potentially trapping operands")
 			case len(e.c.projectedPointerTables) != 0 || e.c.floatScalarStepOrder:
 				e.checkSiblingTrapOrder(group, "fixture projection or binary64 step graph mixes calls with potentially trapping operands")
 			case e.c.namedSliceCastOrder:

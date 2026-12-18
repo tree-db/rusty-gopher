@@ -328,6 +328,8 @@ type Compiler struct {
 	allowHostTrig        bool
 
 	usesIndexedStringAppend   bool
+	fixedByteArrayStores      map[*ast.AssignStmt]*fixedByteStore
+	usesFixedByteArrayStore   bool
 	usesPrivateConstBytes     bool
 	projectedTestBytes        map[*types.Var]*projectedTestBytes
 	testFixtureReadArgs       map[*ast.CallExpr]map[int]bool
@@ -2924,6 +2926,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if store := e.c.fixedByteArrayStores[n]; store != nil {
+			return e.fixedByteArrayStore(n, store)
+		}
 		if out := e.emitLegacyRandDecl(n); out != "" {
 			return out
 		}
@@ -3658,6 +3663,7 @@ func (c *Compiler) emit() {
 	c.collectFixedRecordTables()
 	c.collectProjectedPointerTables()
 	c.collectFloatScalarSteps()
+	c.collectFixedByteArrayStores()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
 	var recordLedger []*recordInstance
@@ -4105,6 +4111,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesFixedByteArrayStore {
+			ts += fixedByteArrayStoreRuntime
+		}
 		if c.usesFlatRecordSliceDeepEqual {
 			ts += flatRecordTestSliceRuntime
 		}
