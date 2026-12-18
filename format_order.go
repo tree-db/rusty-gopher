@@ -31,13 +31,15 @@ func fixedBinary64Verb(f string, at int) (end, precision int, issue string) {
 }
 
 type formatDirective struct {
-	end, precision   int
-	verb             byte
-	binaryWidth      int
-	binaryZero       bool
-	decimalPadding   int
-	sharp            bool
-	sharpZeroPadding int
+	end, precision         int
+	verb                   byte
+	binaryWidth            int
+	binaryZero             bool
+	decimalPadding         int
+	diagnosticDecimalWidth int
+	diagnosticHexPrecision int
+	sharp                  bool
+	sharpZeroPadding       int
 }
 
 // readFormatDirective is shared by the order preflight and formatBytes.
@@ -83,6 +85,31 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 				return formatDirective{}, "zero-padded decimal format width exceeds 128"
 			}
 			return formatDirective{end: j, verb: f[j], decimalPadding: width}, ""
+		}
+	}
+	// Scoped diagnostics can use a literal decimal width or hex
+	// precision. Neither accepts a flag, argument index or star.
+	if diagnostics && (f[at] == '.' || f[at] >= '1' && f[at] <= '9') {
+		j, width := at, 0
+		hex := f[at] == '.'
+		if hex {
+			j++
+		}
+		start := j
+		for j < len(f) && f[j] >= '0' && f[j] <= '9' {
+			if width <= 128 {
+				width = width*10 + int(f[j]-'0')
+			}
+			j++
+		}
+		if j > start && j < len(f) && (hex && f[j] == 'x' || !hex && f[j] == 'd') {
+			if width < 1 || width > 128 {
+				return formatDirective{}, "numeric test diagnostic width or precision must be 1..128"
+			}
+			if hex {
+				return formatDirective{end: j, verb: 'x', diagnosticHexPrecision: width}, ""
+			}
+			return formatDirective{end: j, verb: 'd', diagnosticDecimalWidth: width}, ""
 		}
 	}
 	if diagnostics && f[at] == '0' && at+1 < len(f) && f[at+1] == '.' {

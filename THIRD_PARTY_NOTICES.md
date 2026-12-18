@@ -99,3 +99,8 @@ and its included [BSD license](upstream/leveldb-bloom/LICENSE).
 The original Go sources in `upstream/strcase-v010/` and their generated Rust
 counterparts are from [iancoleman/strcase v0.1.0](https://github.com/iancoleman/strcase/tree/23e9d4e5c09d4767bb6a4d9fdc49a9d548b70898)
 and retain the [MIT license](upstream/strcase-v010/LICENSE).
+
+The original GoSpooky source and tests in `upstream/go-spooky-ed3d087/`
+and their generated Rust counterparts are based on
+[dgryski/go-spooky ed3d087](https://github.com/dgryski/go-spooky/tree/ed3d087f40e29d80bfe4d9c1c1f2d4885eb1b82a)
+and retain its [MIT license](upstream/go-spooky-ed3d087/LICENSE).

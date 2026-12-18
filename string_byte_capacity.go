@@ -127,6 +127,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "zero-padded hex formatting"
 	case c.usesByteCountOne:
 		feature = "singleton bytes.Count"
+	case c.usesSlicedUnsignedUpdate:
+		feature = "proved fixed unsigned update through an array view"
 	case c.usesGuardedEndianOrder:
 		feature = "proved bounded endian reads"
 	case c.usesBitsTrailingZeros8:

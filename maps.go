@@ -470,7 +470,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "numeric uintptr graph mixes calls with potentially trapping operands")
 			case e.c.integerExtremumOrder:
 				e.checkSiblingTrapOrder(group, "integer min/max graph mixes calls with potentially trapping operands")
-			case len(e.c.localUnsignedUpdates) != 0:
+			case len(e.c.localUnsignedUpdates) != 0 || len(e.c.slicedUnsignedUpdates) != 0:
 				e.checkSiblingTrapOrder(group, "local unsigned array update graph mixes calls with potentially trapping operands")
 			case e.c.bitsRotateOrder:
 				e.checkSiblingTrapOrder(group, "bit rotation graph mixes calls with potentially trapping operands")

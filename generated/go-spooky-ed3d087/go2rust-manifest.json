@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "bench_test.go",
+      "rust": "src/ported/bench_test.rs",
+      "package": "github.com/dgryski/go-spooky",
+      "role": "test",
+      "sha256": "e6b891262c2f00f4035e7dfede3fcc524880cf2534f86b18703f5a50e3a1cd91"
+    },
+    {
+      "go": "spooky.go",
+      "rust": "src/ported/spooky.rs",
+      "package": "github.com/dgryski/go-spooky",
+      "role": "production",
+      "sha256": "f953805f87d79130c10963039d2c9ee4203ac094f4ea11f1cff8de138fa166f2"
+    },
+    {
+      "go": "spooky_test.go",
+      "rust": "src/ported/spooky_test.rs",
+      "package": "github.com/dgryski/go-spooky",
+      "role": "test",
+      "sha256": "30fe93a075df45475261cdd31243cde87822e96664e85c382abab3e6d95c3c38"
+    }
+  ],
+  "not_selected": null
+}

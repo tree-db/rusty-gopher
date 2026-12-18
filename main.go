@@ -71,6 +71,7 @@ type Compiler struct {
 	anonScalarTestOrder      bool
 	staticUnsignedTestTables map[*types.Var]bool
 	closedEndianEntryBounds  map[*ast.BlockStmt]endianPrefixesExperimental
+	bitsRotate64Order        bool
 	bitsTrailingZeros8Order  bool
 	nativeBitCountOrder      bool
 	floatPredicateOrder      bool
@@ -102,6 +103,8 @@ type Compiler struct {
 	localRuneSlices          map[*ast.CallExpr]ast.Expr
 	localUnsignedUpdates     map[*ast.AssignStmt]localUnsignedArrayUpdate
 	localUnsignedOwners      map[*types.Var]bool
+	slicedUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
+	usesSlicedUnsignedUpdate bool
 
 	staticStringMapLookup      bool
 	staticStringMapLookupOrder bool
@@ -2981,7 +2984,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			}
 			if v := e.arraySlotVar(x.X); v != nil {
 				if n.Tok != token.ASSIGN {
-					e.reject(n, "sliced array slot requires a simple indexed store")
+					if s := e.slicedUnsignedArrayUpdate(v, n); s != "" {
+						return s
+					}
+					e.reject(n, "sliced array slot requires a simple indexed store or a proved fixed unsigned update")
 				}
 				return "{let _gai=" + e.eval(x.Index, nil) + "; let _gav=" + e.eval(n.Rhs[0], e.p.Info.TypeOf(x)) + "; " + e.object(v, v.Name()) + ".set(usize::try_from(_gai).expect(\"array index out of range\"),_gav); }\n"
 			}
@@ -3686,7 +3692,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -3726,6 +3732,10 @@ func (c *Compiler) emit() {
 							vs := raw.(*ast.ValueSpec)
 							if c.stockArithmetic != nil && c.stockArithmetic.declarations[vs] {
 								body.WriteString("// Original pinned Go runtime error alias lowered at its typed panic use.\n")
+								continue
+							}
+							if e.blankHashInterfaceWitness(vs) != nil {
+								body.WriteString("// Go type checker verified a compile-only hash interface witness.\n")
 								continue
 							}
 							if e.flagValueWitness(vs) {

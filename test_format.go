@@ -90,12 +90,15 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		}
 		if diagnostics {
 			if form := e.numericTestDirective(d, typ); form != "" && (d.decimalPadding == 0 || testPaddedHex) {
-				if !e.c.numericTestDiagOrder {
+				if !e.c.numericTestDiagOrder || (d.diagnosticDecimalWidth != 0 || d.diagnosticHexPrecision != 0) && !e.typedTestNumericDiagnostic(n) {
 					e.reject(n, "missing scoped numeric test diagnostic proof")
 				}
 				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, %s, %s).unwrap(); } ", quote(form), y)
 				continue
 			}
+		}
+		if d.diagnosticDecimalWidth != 0 || d.diagnosticHexPrecision != 0 {
+			e.reject(x, "scoped decimal width or hex precision needs an exact builtin integer; hex requires unsigned")
 		}
 		if diagnostics && d.sharpZeroPadding != 0 {
 			e.reject(x, "test prefixed padded hex requires an exact builtin unsigned integer other than uintptr")

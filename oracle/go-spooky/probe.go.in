@@ -1,0 +1,31 @@
+package main
+
+import (
+ "fmt"
+ spooky "github.com/dgryski/go-spooky"
+)
+
+func main() {
+ lens := make([]int, 0, 520)
+ for n:=0;n<=512;n++{lens=append(lens,n)}
+ lens=append(lens,513,1023,1024,4095,4096,4097,65536)
+ for _, n:=range lens {
+  for j:=uint64(0);j<8;j++{
+   a:=make([]byte,n)
+   k:=uint64(n)*0x9e3779b97f4a7c15 + j + 1
+   for i:= range a{k^=k<<13; k^=k>>7; k^=k<<17; a[i]=byte(k>>40)}
+   s0:=k; s1:=k^(j*0x19b1ca217)
+   h0,h1:=s0,s1
+   spooky.Hash128(a,&h0,&h1)
+   p:=spooky.New(s0,s1); total:=0
+   stride:=41+int(j)*23
+   for i:=0;i<n;{
+    q:=i+stride;if q>n{q=n};dx,err:=p.Write(a[i:q]);if err!=nil{panic(err)};i=q;total+=dx
+   }
+   combined:=p.Sum([]byte{7,9}); stream64,stream32:=p.Sum64(),p.Sum32()
+   p.Reset()
+   fmt.Printf("%d/%d %08x %016x %08x %016x %016x %016x %d %08x %016x %x %d %d %016x\n",
+     n,j,spooky.Hash32(a),spooky.Hash64(a),spooky.Hash32Seed(a,uint32(s0)),spooky.Hash64Seed(a,s0),h0,h1,total,stream32,stream64,combined,p.BlockSize(),p.Size(),p.Sum64())
+  }
+ }
+}
