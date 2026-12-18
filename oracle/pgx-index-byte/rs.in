@@ -1,0 +1,4 @@
+use go2rust_output::{MODULE as p,go_slice::Slice};fn call(d:Slice<u8>,u:Slice<u8>)->(i64,bool){match std::panic::catch_unwind(std::panic::AssertUnwindSafe(||p::g_Effect(d,u,255))){Ok(x)=>(x,false),Err(_)=>(-2,true)}}
+fn main(){std::panic::set_hook(Box::new(|_|{}));for n in 0..=12usize{for lo in 0..=n{for hi in lo..=n{let b=Slice::literal((0..n+2).map(|i|(1+i%5)as u8).collect());let d=b.view(Some(lo+1),Some(hi+1),Some(hi+1));let a=p::g_Find(d.clone(),3);let z=p::g_Find(d.clone(),99);
+let u=if hi>lo {d.view(Some(hi-lo-1),None,None)}else{b.view(None,Some(1),None)};let (v,x)=call(d.clone(),u);let(q,y)=call(d,Slice::default());
+print!("{n} {lo} {hi} {a} {z} {v} {x} {q} {y} ");for h in b.to_vec(){print!("{h:02x}");}println!();}}}println!("{}",p::g_Find(Slice::default(),0));}

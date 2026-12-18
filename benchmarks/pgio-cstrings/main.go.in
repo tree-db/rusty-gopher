@@ -1,0 +1,78 @@
+package main
+
+import (
+	"fmt"
+	p "github.com/jackc/pgx/v5/internal/pgio"
+	"os"
+	"runtime"
+	"strconv"
+	"time"
+)
+
+func main() {
+	c := os.Args[1]
+	n, _ := strconv.Atoi(os.Args[2])
+	alloc := os.Args[3] == "alloc"
+	batch, width, tail := 1, 8, 0
+	bad := false
+	switch c {
+	case "single-long":
+		width = 4096
+	case "early-tail":
+		tail = 8192
+	case "packed-64":
+		batch = 64
+	case "packed-512":
+		batch = 512
+	case "missing", "sticky":
+		width = 4096
+		bad = true
+	}
+	data := make([]byte, 1+batch*(width+1)+tail+1)
+	for i := range data {
+		data[i] = byte(1 + i%251)
+	}
+	for i := 0; !bad && i < batch; i++ {
+		data[1+i*(width+1)+width] = 0
+	}
+	buf := data[1 : len(data)-1 : len(data)-1]
+	sum := uint64(0)
+	var m1, m2 runtime.MemStats
+	if alloc {
+		runtime.ReadMemStats(&m1)
+	}
+	start := time.Now()
+	for it := 0; it < n; it++ {
+		r := p.NewReader(buf)
+		for j := 0; j < batch; j++ {
+			v := r.CString()
+			if bad {
+				if v != nil || r.Err() == nil {
+					panic("expected error")
+				}
+				sum += 3
+				continue
+			}
+			if len(v) != width {
+				panic("wrong width")
+			}
+			sum += uint64(v[0]) + uint64(v[width-1]) + uint64(len(v))
+		}
+		if c == "sticky" {
+			if r.CString() != nil || r.Err() == nil {
+				panic("not sticky")
+			}
+			sum += 5
+		}
+		if !bad && r.Err() != nil {
+			panic("unexpected error")
+		}
+		sum += uint64(r.Remaining())
+	}
+	elapsed := uint64(time.Since(start).Nanoseconds())
+	if alloc {
+		runtime.ReadMemStats(&m2)
+		elapsed = m2.Mallocs - m1.Mallocs
+	}
+	fmt.Println(elapsed, sum)
+}

@@ -1,0 +1,40 @@
+package main
+
+import (
+	p "example.invalid/indexscope"
+	"fmt"
+)
+
+func call(d, u []byte) (got int, pan bool) {
+	defer func() {
+		if recover() != nil {
+			got = -2
+			pan = true
+		}
+	}()
+	got = p.Effect(d, u, 255)
+	return
+}
+func main() {
+	for n := 0; n <= 12; n++ {
+		for lo := 0; lo <= n; lo++ {
+			for hi := lo; hi <= n; hi++ {
+				b := make([]byte, n+2)
+				for i := range b {
+					b[i] = byte(1 + i%5)
+				}
+				d := b[lo+1 : hi+1 : hi+1]
+				a := p.Find(d, 3)
+				z := p.Find(d, 99)
+				outside := b[:1]
+				if hi > lo {
+					outside = d[len(d)-1:]
+				}
+				v, x := call(d, outside)
+				q, y := call(d, nil)
+				fmt.Printf("%d %d %d %d %d %d %t %d %t %x\n", n, lo, hi, a, z, v, x, q, y, b)
+			}
+		}
+	}
+	fmt.Println(p.Find(nil, 0))
+}
