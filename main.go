@@ -51,7 +51,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
-	emptyMapValueOrder bool
+	emptyMapValueOrder      bool
+	omittedBenchmarkImports map[*ast.ImportSpec]bool
 
 	testAggregateSliceOrder      bool
 	usesFlatRecordSliceDeepEqual bool
@@ -712,7 +713,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	}
 	c.bindStockArithmetic()
 	if rootSelectionMode(tests) {
-		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits)
+		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits, listed)
 		if len(omittedUnits) != 0 {
 			c.omittedUnitHarness = nativeGoTestHarnessPackages(listed)
 		}
@@ -3702,7 +3703,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}

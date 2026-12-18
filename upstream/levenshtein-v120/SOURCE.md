@@ -14,6 +14,7 @@ and [dgryski/trifles/leven f50d829f](https://github.com/dgryski/trifles/tree/f50
 Only these root-package dependency files are present, not the dependencies'
 tests or other packages. `vendor/modules.txt` is local Go vendor wiring.
 
-The full original selected package is tested on Go. This packet translates
-the original production source; the native unit graph still refuses the
-off-module benchmark-only dependencies before emitting files.
+The full original selected package is tested on Go. The separate
+[benchmark-only import replay](../../BENCHMARK-ONLY-IMPORTS.md) runs both
+original unit roots in native Rust with a temporary offline module replacement
+appendix. The archived Go files and original go.mod remain unchanged.
