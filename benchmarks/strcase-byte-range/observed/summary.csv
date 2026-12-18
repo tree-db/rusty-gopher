@@ -1,0 +1,17 @@
+app,case,mode,go,before,after
+strcase,camel12,time,175.132,239.718,195.434
+strcase,camel12,alloc,1.0,7.005,5.005
+strcase,snake12,time,291.547,373.581,258.834
+strcase,snake12,alloc,1.0,5.0,3.0
+strcase,camel128,time,1275.486,1094.998,939.95
+strcase,camel128,alloc,1.0,7.005,5.005
+strcase,snake128,time,2387.524,2264.054,2090.275
+strcase,snake128,alloc,1.0,6.0,4.0
+strcase,camel4k,time,36047.681,34875.635,26622.121
+strcase,camel4k,alloc,1.004,7.005,5.005
+strcase,snake4k,time,80468.41,67094.912,64845.077
+strcase,snake4k,alloc,1.004,6.0,4.0
+strcase,raw,time,1040.324,961.813,675.395
+strcase,raw,alloc,1.0,7.005,5.005
+strcase,empty,time,5.214,25.774,22.651
+strcase,empty,alloc,0.0,1.0,1.0

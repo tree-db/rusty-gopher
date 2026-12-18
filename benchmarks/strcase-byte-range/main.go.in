@@ -1,0 +1,64 @@
+package main
+
+import (
+	"fmt"
+	core "github.com/iancoleman/strcase"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func main() {
+	mode := os.Args[1]
+	n, _ := strconv.Atoi(os.Args[2])
+	size := 128
+	if strings.HasSuffix(mode, "12") {
+		size = 12
+	}
+	if strings.HasSuffix(mode, "4k") {
+		size = 4096
+	}
+	if mode == "empty" {
+		size = 0
+	}
+	camel := !strings.HasPrefix(mode, "snake")
+	base := []byte("HTTPServer-id_35.HTTP.value")
+	if mode == "raw" {
+		base = []byte{195, 169, 255, 128, 'A', 0, 'z', '9'}
+	}
+	var input [64]string
+	for j := range input {
+		raw := make([]byte, size)
+		for i := range raw {
+			raw[i] = base[(i+j)%len(base)]
+		}
+		input[j] = string(raw)
+	}
+	var m1, m2 runtime.MemStats
+	c := os.Args[3] == "alloc"
+	if c {
+		runtime.ReadMemStats(&m1)
+	}
+	start := time.Now()
+	var sum uint64
+	for i := 0; i < n; i++ {
+		var out string
+		if camel {
+			out = core.ToCamel(input[i&63])
+		} else {
+			out = core.ToSnake(input[i&63])
+		}
+		sum += uint64(len(out))
+		if len(out) > 0 {
+			sum += uint64(out[0]) + uint64(out[len(out)-1])
+		}
+	}
+	dt := uint64(time.Since(start).Nanoseconds())
+	if c {
+		runtime.ReadMemStats(&m2)
+		dt = m2.Mallocs - m1.Mallocs
+	}
+	fmt.Println(dt, sum)
+}

@@ -1,0 +1,1 @@
+{"app":"strcase","source_manifest":"381491be4db9fdf3479137d2e65f8229df0db63647fb00aa93020c98286d4a28","time_calls":{"camel12":140000,"snake12":120000,"camel128":50000,"snake128":35000,"camel4k":1700,"snake4k":1200,"raw":50000,"empty":240000},"count_calls":1024,"scaled_time":true}

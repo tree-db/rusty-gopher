@@ -23,9 +23,9 @@ g_n.grow((((g_s).clone()).len() as i64).wrapping_add((2i64)));
 let mut g_start: bool = true;
 let mut g_spaces: i64 = (0i64);
 {
-let _grange = crate::go_slice::Slice::literal(((g_s).clone()).bytes().to_vec());
-'go_loop_5473: for _gri in 0.._grange.len() {
-let _grvalue = _grange.get(_gri as usize);
+let _grange = (g_s).clone();
+'go_loop_5473: for (_g_offset, _grvalue) in _grange.bytes().iter().copied().enumerate() {
+let _gri = _g_offset as i64;
 let mut g_i = _gri;
 let mut g_v = _grvalue;
 {
