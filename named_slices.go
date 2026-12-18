@@ -75,7 +75,7 @@ func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
 		}
 		if q, ok := f.Type().(*types.Slice); ok {
 			e.basic(q.Elem(), n)
-		} else {
+		} else if !(e.test && e.c.testErrorRows[r] && goError(f.Type())) {
 			e.basic(f.Type(), n)
 		}
 	}

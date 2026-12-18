@@ -274,9 +274,11 @@ type Compiler struct {
 	usesExternalBenchmarks bool
 	testExamples           map[*types.Func]testExample
 	stdoutExampleSelection bool
+	omitUnitRuntime        bool
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
 	testRuneTables         map[*types.Var]bool
+	testErrorRows          map[*types.Struct]bool
 	floatTestRows          bool
 
 	exactFloatMath   map[string]bool
@@ -321,15 +323,19 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--omit-unit-root TestName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, unit-examples, or examples (stdout examples only)")
-	var testFiles, exampleNames []string
+	var testFiles, exampleNames, omittedUnits []string
 	f.Func("example-root", "select a registered stdout Example, repeat with --tests examples (default: all)", func(s string) error {
 		exampleNames = append(exampleNames, s)
+		return nil
+	})
+	f.Func("omit-unit-root", "exclude a named original unit only with --tests unit-examples; repeat (default: admit all units)", func(s string) error {
+		omittedUnits = append(omittedUnits, s)
 		return nil
 	})
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
@@ -384,6 +390,9 @@ func run() (exit int) {
 	default:
 		fail("tests-mode", "expected include, omit, unit, unit-examples, or examples")
 	}
+	if len(omittedUnits) != 0 && *tests != unitExamplesMode {
+		fail("test-selection", "--omit-unit-root requires --tests unit-examples")
+	}
 	if len(exampleNames) != 0 && *tests != stdoutExamplesMode {
 		fail("test-selection", "--example-root requires --tests examples")
 	}
@@ -401,7 +410,7 @@ func run() (exit int) {
 	if *testByteCap && (*selector == "" || *tests != "include" || *stockStdlib || *appendProfile != heapMode) {
 		fail("test-byte-capacity", "requires an explicit module package, included tests, and the pinned heap profile")
 	}
-	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames)
+	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits)
 	if *testByteCap {
 		c.collectTestByteCapacity(*selector)
 	}
@@ -442,7 +451,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames []string) *Compiler {
+func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits []string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -656,7 +665,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	}
 	c.bindStockArithmetic()
 	if rootSelectionMode(tests) {
-		c.selectTestRoots(primary, external, tests, exampleNames)
+		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits)
+		rt := listed["runtime"]
+		c.omitUnitRuntime = len(omittedUnits) != 0 && rt.Standard && rt.Goroot
 	}
 	if tests == stdoutExamplesMode {
 		c.stdoutExampleSelection = true
@@ -3583,7 +3594,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitRuntimeImport(im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
