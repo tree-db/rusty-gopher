@@ -147,7 +147,7 @@ func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
 // the same typed local-binding check as for shadowed Go constants,
 // and preserve the package-facing symbol used by every typed read.
 func (c *Compiler) leafShadowedWordGlobals(p *Package, f *ast.File) map[*types.Var]bool {
-	if !c.numericWordRecordOrder {
+	if !c.numericWordRecordOrder && !c.testFixtureReadOrder {
 		return nil
 	}
 	globals := map[string]*types.Var{}
@@ -166,7 +166,7 @@ func (c *Compiler) leafShadowedWordGlobals(p *Package, f *ast.File) map[*types.V
 				if s, ok := t.(*types.Slice); ok {
 					t = s.Elem()
 				}
-				if c.numericWordRecord(t) {
+				if (c.numericWordRecordOrder && c.numericWordRecord(t)) || (c.testFixtureReadOrder && goError(v.Type())) {
 					globals[id.Name] = v
 				}
 			}
@@ -188,6 +188,9 @@ func (e Emitter) wordGlobalLeafSymbol(v *types.Var) (leaf, reexport string) {
 	public := name(v.Name())
 	if e.shadowedWordGlobals[v] {
 		leaf = "_g_word_global_" + public
+		if goError(v.Type()) {
+			leaf = "_g_test_error_global_" + public
+		}
 		return leaf, leaf + " as " + public
 	}
 	return public, public
@@ -208,6 +211,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 		leaf, reexport := n, n
 		if e.c.testErrorRows[testErrorTableType(t)] {
 			leaf = "_g_test_error_table_" + n
+			reexport = leaf + " as " + n
+		}
+		if byteTestTableType(t) != nil {
+			leaf = "_g_test_byte_table_" + n
 			reexport = leaf + " as " + n
 		}
 		if floatScalarTestTable(t) != nil {

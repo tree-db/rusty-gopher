@@ -913,3 +913,5 @@ a length-only control. Same-package benchmark replay is unchanged.
 - [Stock Path semantic replay](STOCK-PATH-UNITS-REPLAY.md) emits both unchanged production sources and all three original test files. Eight semantic units and eight stdout examples pass in Go-free Rust debug and release. The Go-only allocation root is explicitly omitted with a source-identified receipt; neither that unit nor the two benchmarks is counted as native. Test-only additions admit checked read-only string spreads, stable exact error rows, and bare alternate quotes of builtin strings.
 
 - [Stock coverage ULEB128 replay](STOCK-COVERAGE-ULEB128-REPLAY.md) qualifies the package's only unchanged Go production file and sole public API: 24,626 canonical byte, capacity, and backing-alias records per Go-free Rust profile. No original tests exist; this is behavior parity, not a timing comparison.
+
+- [Original stock Hex units](STOCK-HEX-UNITS-REPLAY.md): six unchanged decoder, error and dumper units pass in Go-free Rust debug/release. Typed private byte fixtures and copied error values enable these roots; six other original units remain explicitly unqualified.
