@@ -6,3 +6,6 @@ upstream/goutil-ptr-571c72f/x/ptr/ptr_test.go whitespace=-blank-at-eof
 
 # Preserve the pinned upstream heap README, including its trailing space.
 upstream/xeoncross-go-heap-8c0dc85/README.md whitespace=-blank-at-eol
+
+# The verifier hashes these checkout bytes before using the pinned fixture.
+upstream/xeoncross-go-heap-8c0dc85/** -text
