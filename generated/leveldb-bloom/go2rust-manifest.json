@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "bloom/bloom.go",
+      "rust": "src/ported/bloom/bloom.rs",
+      "package": "github.com/golang/leveldb/bloom",
+      "role": "production",
+      "sha256": "6ceeaa47722d00fadc76f272794c36e4a75390dce3831438ea7cfc35aca023a7"
+    },
+    {
+      "go": "bloom/bloom_test.go",
+      "rust": "src/ported/bloom/bloom_test.rs",
+      "package": "github.com/golang/leveldb/bloom",
+      "role": "test",
+      "sha256": "644516e061fc5a8386b1b027e6b3b4cae0030adf2b3046529a6be1ac10c502e5"
+    }
+  ],
+  "not_selected": null
+}

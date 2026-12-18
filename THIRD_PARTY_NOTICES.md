@@ -91,3 +91,7 @@ and retain its [MIT license](upstream/treedb-jsonsimd/LICENSE).
 The files under `upstream/geo-s1/` retain the original `s1` package and
 tests from [golang/geo b8a198b](https://github.com/golang/geo/tree/b8a198b3c3177c46fe561c0de25393107c3e0124/s1)
 and its included Apache-2.0 license.
+
+The files under `upstream/leveldb-bloom/` retain Go LevelDB's unchanged
+[Bloom package at 259d925](https://github.com/golang/leveldb/tree/259d9253d71996b7778a3efb4144fe4892342b18/bloom)
+and its included [BSD license](upstream/leveldb-bloom/LICENSE).

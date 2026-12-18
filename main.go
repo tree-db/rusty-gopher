@@ -58,6 +58,8 @@ type Compiler struct {
 	pointerZeroTailMakes    map[*ast.CallExpr]bool
 	usesPointerZeroTail     bool
 	usesNumericWordRecord   bool
+	usesSliceHeaderCast     bool
+	namedSliceCastOrder     bool
 	usesGroupedZeroGlobals  bool
 	numericWordRecordOrder  bool
 	groupedZeroGlobalOrder  bool
@@ -1958,6 +1960,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return code
 			}
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
+			if e.identicalSliceHeaderCast(src, dst, n) {
+				e.c.usesSliceHeaderCast = true
+				return e.eval(n.Args[0], nil)
+			}
 			if goError(dst) {
 				return e.eval(n.Args[0], dst)
 			}
@@ -2003,7 +2009,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
 			}
-			if input := byteSnapshotInput(e.p, n); input != nil {
+			if input := e.ownedByteSnapshotInput(n); input != nil {
+				e.c.usesSliceHeaderCast = e.c.usesSliceHeaderCast || e.namedByteSnapshot(src, dst)
 				// Str::new owns a fresh byte snapshot. The slice borrow lives
 				// only through that constructor, after the input was evaluated.
 				return "(" + e.eval(input, nil) + ").with_values(crate::go_string::Str::new)"
@@ -3460,6 +3467,7 @@ func allowedImport(v string) bool {
 func (c *Compiler) emit() {
 	c.collectEmptyMapValueOrder()
 	c.collectStockFloatCasts()
+	c.collectNamedSliceCastOrder()
 	c.collectItoaOrder()
 	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()

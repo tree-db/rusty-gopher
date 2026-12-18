@@ -19,6 +19,21 @@ func byteSnapshotInput(p *Package, call *ast.CallExpr) ast.Expr {
 	return nil
 }
 
+// Use the exact same owned snapshot recognition in rendering and in the
+// sibling storage-order check. A byte snapshot reads the live backing, even
+// when a nominal conversion on its input merely copied a slice header.
+func (e Emitter) ownedByteSnapshotInput(call *ast.CallExpr) ast.Expr {
+	if x := byteSnapshotInput(e.p, call); x != nil {
+		return x
+	}
+	info := e.p.Info
+	if len(call.Args) == 1 && !call.Ellipsis.IsValid() && info.Types[call.Fun].IsType() &&
+		e.namedByteSnapshot(info.TypeOf(call.Args[0]), info.TypeOf(call)) {
+		return call.Args[0]
+	}
+	return nil
+}
+
 // Recognize precisely unsafe.String(&b[0], len(b)) where both b uses
 // refer to the same local []byte binding. Go requires the bytes not to
 // change while the result exists. Within that contract an owned copy

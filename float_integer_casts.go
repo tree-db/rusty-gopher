@@ -14,10 +14,11 @@ const (
 	floatToSigned64
 	floatToSigned32
 	testSigned32ToFloat
+	floatToUnsigned32
 )
 
 // This is an exact, intentionally closed profile. No dynamic float-to-
-// unsigned, narrow signed, defined numeric or unresolved type-parameter
+// unsigned except uint32, narrow signed, defined numeric or unresolved type-parameter
 // conversions gain admission here. Constants retain Go's exact checker.
 func typedStockFloatCast(p *Package, call *ast.CallExpr) stockFloatCast {
 	if len(call.Args) != 1 || call.Ellipsis.IsValid() ||
@@ -44,6 +45,10 @@ func typedStockFloatCast(p *Package, call *ast.CallExpr) stockFloatCast {
 	case types.Int32:
 		if from.Kind() == types.Float64 {
 			return floatToSigned32
+		}
+	case types.Uint32:
+		if from.Kind() == types.Float64 {
+			return floatToUnsigned32
 		}
 	}
 	return 0
@@ -160,6 +165,13 @@ func (e Emitter) emitStockFloatCast(call *ast.CallExpr) string {
 		return "{ let _g_cast_f64: f64 = " + arg +
 			"; if _g_cast_f64 >= -9223372036854775808.0f64 && _g_cast_f64 < 9223372036854775808.0f64" +
 			" { _g_cast_f64 as i64 } else { i64::MIN } }"
+	case floatToUnsigned32:
+		// Pinned Go amd64 lowers uint32(f64) via CVTTSD2SIQ and
+		// consumes the low 32 bits. On invalid input the 64-bit
+		// indefinite (MIN) contributes 32 zero bits, not saturation.
+		return "{ let _g_cast_f64: f64 = " + arg +
+			"; if _g_cast_f64 >= -9223372036854775808.0f64 && _g_cast_f64 < 9223372036854775808.0f64" +
+			" { _g_cast_f64 as i64 as u32 } else { 0u32 } }"
 	case floatToSigned32:
 		// The 32-bit instruction CVTTSD2SL has its own threshold,
 		// not an i64 conversion followed by truncating low bits.
@@ -180,6 +192,7 @@ func (c *Compiler) stockFloatCastReceipt() []string {
 		{unsigned64ToFloat, "uint/uint64 to float64"},
 		{floatToSigned64, "float64 to int/int64"},
 		{floatToSigned32, "float64 to int32"},
+		{floatToUnsigned32, "float64 to uint32"},
 		{testSigned32ToFloat, "locally declared int32 to float64 in tests"},
 	} {
 		if c.usedStockFloatCasts&op.kind != 0 {

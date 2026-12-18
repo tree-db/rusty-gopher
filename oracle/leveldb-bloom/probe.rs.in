@@ -1,0 +1,81 @@
+use go2rust_output::PACKAGE::{
+    _g_scalar_46696c746572506f6c696379_417070656e6446696c746572 as append,
+    _g_scalar_46696c746572506f6c696379_4d6179436f6e7461696e as policy_contain,
+    _g_scalar_46696c746572506f6c696379_4e616d65 as name,
+    _g_slice_46696c746572_4d6179436f6e7461696e as contain,
+    g_NewFilter as new_filter,
+};
+use go2rust_output::go_slice::Slice;
+use std::fmt::Write;
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+    fn bytes(&mut self, n: usize) -> Slice<u8> {
+        Slice::literal((0..n).map(|_| self.next() as u8).collect())
+    }
+}
+
+fn add_hex(s: &mut String, values: &Slice<u8>) {
+    for i in 0..values.len() as usize {
+        write!(s, "{:02x}", values.get(i)).unwrap();
+    }
+}
+
+fn main() {
+    let mut r = Rng(0x123456789abcdef);
+    println!("{}", std::str::from_utf8(name(10).bytes()).unwrap());
+    for i in 0..4096 {
+        let bits = [-10, 0, 1, 2, 3, 7, 10, 11, 16, 31, 45, 80][i % 12];
+        let mut n = (r.next() % 51) as usize;
+        if i % 127 == 0 {
+            n = 193 + i % 211;
+        }
+        let mut keys = Vec::new();
+        for _ in 0..n {
+            let l = (r.next() % 45) as usize;
+            keys.push(r.bytes(l));
+        }
+        let keys = Slice::literal(keys);
+        let prefix = (r.next() % 63) as usize;
+        let extra = [0, 9, 73, 1024][i % 4];
+        let full = r.bytes(prefix + extra);
+        let dst = full.view(None, Some(prefix), None);
+        let f = new_filter(dst.clone(), keys.clone(), bits);
+        let o = append(bits, dst, keys.clone());
+        let mut s = format!("{i:04} {} {} {} {} ", f.len(), f.cap(), o.len(), o.cap());
+        for data in [&f, &o, &full] {
+            add_hex(&mut s, data);
+            s.push(' ');
+        }
+        for j in 0..17 {
+            let l = (r.next() % 46) as usize;
+            let mut q = r.bytes(l);
+            if j < keys.len() as usize && j % 2 == 0 {
+                q = keys.get(j);
+            }
+            let mut out = 0;
+            if contain(f.clone(), q.clone()) {
+                out |= 1;
+            }
+            if policy_contain(bits, o.view(Some(prefix), None, None), q.clone()) {
+                out |= 2;
+            }
+            if contain(Slice::literal(vec![0, 31 + j as u8]), q.clone()) {
+                out |= 4;
+            }
+            if contain(Slice::literal(vec![0]), q) {
+                out |= 8;
+            }
+            write!(&mut s, "{out:x}").unwrap();
+        }
+        println!("{s}");
+    }
+}

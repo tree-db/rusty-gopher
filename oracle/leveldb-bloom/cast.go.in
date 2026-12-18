@@ -1,0 +1,27 @@
+package witness
+
+type A []byte
+type B []byte
+
+//go:noinline
+func Convert(x float64) uint32 { return uint32(x) }
+
+func Header(input []byte) (int, int, bool, string) {
+	a := A(input)
+	b := B(a)
+	back := []byte(b)
+	if len(b) > 0 {
+		b[0] = 0xfc
+	}
+	return len(a), cap(back), back == nil, string(a)
+}
+
+// A statement boundary commits the snapshot before the backing mutation.
+// A call evaluates its own argument before the call can execute.
+func mark(a []byte) string { a[0] = 'z'; return "!" }
+func echo(s string) string { return s }
+func Separated(a []byte) string {
+	snapshot := string(A(a))
+	return snapshot + mark(a)
+}
+func Required(a []byte) string { return echo(string(A(a))) + mark(a) }

@@ -257,7 +257,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				f.scalarIface = f.scalarIface || e.exactScalarInterfaceCall(p)
 				runeSnapshot := runeSnapshotInput(e.p, p) != nil
 				f.runeText = f.runeText || runeSnapshot || runeScalarTextInput(e.p, p) != nil
-				if byteSnapshotInput(e.p, p) != nil || runeSnapshot {
+				if e.ownedByteSnapshotInput(p) != nil || runeSnapshot {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
 				}
@@ -438,6 +438,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "ordered slice graph mixes calls with potentially trapping operands")
 			case len(e.c.privateByteAppends) != 0:
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")
+			case e.c.namedSliceCastOrder:
+				e.checkSiblingTrapOrder(group, "named slice cast graph mixes calls with potentially trapping operands")
 			case len(e.c.stockFloatCastSites) != 0:
 				e.checkSiblingTrapOrder(group, "numeric binary64 cast graph mixes calls with potentially trapping operands")
 			case e.c.utf8RuneCodecOrder || (e.c.itoaOrder && !e.c.paddedDecimalOrder && !old.paddedFormat && !(e.c.byteCountOrder && e.orderedSliceOrderOperands(group))):

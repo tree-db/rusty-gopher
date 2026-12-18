@@ -1,0 +1,2 @@
+https://github.com/golang/leveldb/tree/259d9253d71996b7778a3efb4144fe4892342b18/bloom
+Complete unchanged bloom package at that commit; go.mod is a local module wrapper for this pre-module repository.

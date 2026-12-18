@@ -151,6 +151,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "pointer byte zero extension"
 	case c.usesGroupedZeroGlobals:
 		feature = "grouped zero scalar globals"
+	case c.usesSliceHeaderCast:
+		feature = "explicitly converted named slice headers"
 	case c.usesNumericWordRecord:
 		feature = "flat records with numeric uintptr fields"
 	case c.usesSliceCompound:
@@ -279,6 +281,18 @@ func (c *Compiler) byteContentsOnly(p *Package, expr ast.Expr, parents []ast.Nod
 			}
 		}
 		if noted && !call.Ellipsis.IsValid() {
+			if c.usesSliceHeaderCast {
+				if member, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+					if sel := p.Info.Selections[member]; sel != nil && sel.Kind() == types.MethodVal && len(sel.Index()) == 1 && !sel.Indirect() {
+						if fn, ok := sel.Obj().(*types.Func); ok && fn.Pkg() == p.Type {
+							emitter := Emitter{c: c, p: p}
+							if emitter.nominalSlice(sel.Recv()) != nil && c.guardedByteFormal(p, fn, pos) {
+								return true
+							}
+						}
+					}
+				}
+			}
 			if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
 				if fn, ok := p.Info.ObjectOf(id).(*types.Func); ok && fn.Pkg() == p.Type &&
 					c.guardedByteFormal(p, fn, pos) {

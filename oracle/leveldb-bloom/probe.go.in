@@ -1,0 +1,71 @@
+package main
+
+import (
+	"fmt"
+	"github.com/golang/leveldb/bloom"
+)
+
+type rng uint64
+
+func (r *rng) next() uint64 {
+	x := uint64(*r)
+	x ^= x << 13
+	x ^= x >> 7
+	x ^= x << 17
+	*r = rng(x)
+	return x
+}
+
+func (r *rng) bytes(n int) []byte {
+	s := make([]byte, n)
+	for j := range s {
+		s[j] = byte(r.next())
+	}
+	return s
+}
+
+func main() {
+	r := rng(0x123456789abcdef)
+	fmt.Println(bloom.FilterPolicy(10).Name())
+	for i := 0; i < 4096; i++ {
+		bits := []int{-10, 0, 1, 2, 3, 7, 10, 11, 16, 31, 45, 80}[i%12]
+		n := int(r.next() % 51)
+		if i%127 == 0 {
+			n = 193 + i%211
+		}
+		keys := make([][]byte, n)
+		for j := range keys {
+			keys[j] = r.bytes(int(r.next() % 45))
+		}
+		prefix := int(r.next() % 63)
+		extra := []int{0, 9, 73, 1024}[i%4]
+		full := r.bytes(prefix + extra)
+		dst := full[:prefix]
+		f := bloom.NewFilter(dst, keys, bits)
+		p := bloom.FilterPolicy(bits)
+		o := p.AppendFilter(dst, keys)
+		fmt.Printf("%04d %d %d %d %d %x %x %x ", i, len(f), cap(f), len(o), cap(o), []byte(f), o, full)
+		for j := 0; j < 17; j++ {
+			q := r.bytes(int(r.next() % 46))
+			if j < len(keys) && j%2 == 0 {
+				q = keys[j]
+			}
+			var out byte
+			if f.MayContain(q) {
+				out |= 1
+			}
+			if p.MayContain(o[prefix:], q) {
+				out |= 2
+			}
+			// Deliberately inspect a malformed filter: reserved probe count denotes match.
+			if bloom.Filter([]byte{0, 31 + byte(j)}).MayContain(q) {
+				out |= 4
+			}
+			if bloom.Filter([]byte{0}).MayContain(q) {
+				out |= 8
+			}
+			fmt.Printf("%x", out)
+		}
+		fmt.Println()
+	}
+}
