@@ -1,0 +1,40 @@
+use go2rust_output::{__PACKAGE__ as godebugs,go_string::Str};
+fn hex(b:&[u8])->String {b.iter().map(|v|format!("{v:02x}")).collect()}
+fn lookup(s:&[u8]){
+    let p=godebugs::g_Lookup(Str::new(s));
+    if p.is_nil(){println!("{}:miss",hex(s));return}
+    p.with(|r|println!("{}:{}:{}:{}:{}:{}:{}",hex(s),hex(r.g_Name.bytes()),hex(r.g_Package.bytes()),r.g_Changed,hex(r.g_Old.bytes()),r.g_Opaque,r.g_Immutable));
+}
+fn main(){
+    let all=godebugs::g_All.with(|r|r.clone());
+    let removed=godebugs::g_Removed.with(|r|r.clone());
+    println!("table:{}:{}",all.len(),all.cap());
+    let rows=all.to_vec();
+    for r in &rows{
+        let name=r.g_Name.bytes();
+        lookup(name);
+        lookup(&[name,b"a"].concat());
+        lookup(&[name,b"\0"].concat());
+        lookup(&name[..name.len()-1]);
+    }
+    for r in removed.to_vec(){
+        println!("removed:{}:{}",hex(r.g_Name.bytes()),r.g_Removed);
+        lookup(r.g_Name.bytes());
+    }
+    for k in [b"".as_slice(),b"a",b"z",b"zzzz",b"\xff",b"\xfe",b"\0","日本語".as_bytes(),"\u{fffd}".as_bytes()] {lookup(k)}
+    let mut x=324u32;
+    for _ in 0..2048 {
+        let mut b=[0u8;6];
+        for v in &mut b{x=x.wrapping_mul(1664525).wrapping_add(1013904223);*v=(x>>24) as u8;}
+        lookup(&b);
+    }
+    for (i,r) in rows.into_iter().enumerate(){
+        let p=godebugs::g_Lookup(r.g_Name.clone());
+        let q=godebugs::g_Lookup(r.g_Name.clone());
+        p.with_mut(|a|a.g_Old=Str::new(b"changed"));
+        let observed=q.with(|a|a.g_Old.clone());
+        println!("alias:{}:{}:{}:{}",i,observed.bytes()==b"changed",hex(observed.bytes()),hex(all.get(i).g_Old.bytes()));
+        all.set(i,r);
+        println!("restored:{}:{}",i,p.with(|a|hex(a.g_Old.bytes())));
+    }
+}

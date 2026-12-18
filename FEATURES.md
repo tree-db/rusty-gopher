@@ -966,3 +966,4 @@ a length-only control. Same-package benchmark replay is unchanged.
 - [Fixed byte-array stores and modern pgx](JACKC-PGX-FIXED-STORE.md): all three original pgio production files and nine original write tests pass in native Rust. The 14 omitted read roots are accounted for explicitly.
 
 - [Integer-slice header pointers and original min/max heaps](GO-INT-HEAPS-REPLAY.md): two unchanged packages and original unit suites run native, with 32,768 exact operations per Rust profile and live alias/capacity checks.
+- [Stock GODEBUG live table rows](STOCK-GODEBUGS-REPLAY.md): scoped typed addressing preserves actual record aliases; one unchanged stock production file, 2,384 independent checks/profile and a killed row-copy mutant. Original native tests remain unported.

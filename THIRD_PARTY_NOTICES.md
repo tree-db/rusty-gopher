@@ -128,3 +128,4 @@ The [original Go-Glob package](https://github.com/ryanuber/go-glob/tree/51a8f68e
 - [Original pgx pgio package](upstream/jackc-pgx-pgio-e2af963/SOURCE.md) and its generated counterparts retain the [MIT license](upstream/jackc-pgx-pgio-e2af963/LICENSE).
 
 - [Original min/max heap input](upstream/xeoncross-go-heap-8c0dc85/SOURCE.md) and its generated counterparts retain their [MIT license](upstream/xeoncross-go-heap-8c0dc85/LICENSE).
+- `upstream/go-stock-godebugs` contains original Go 1.26.3 `internal/godebugs` files under the included Go BSD license and PATENTS notice.
