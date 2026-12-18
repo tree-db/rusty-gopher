@@ -280,6 +280,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	if e.flatGlobalRecord(v) {
 		e.reject(s, "global record requires a flat literal with constant fields")
 	}
+	if e.nominalMap(t) != nil {
+		e.reject(s, "named package-global maps are not lowered")
+	}
 	if m, ok := t.(*types.Map); ok {
 		if e.privateStaticRecordMap(v, m) {
 			decl, name := e.staticRecordMapDecl(s, v, m)

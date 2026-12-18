@@ -83,12 +83,18 @@ func (e Emitter) flatReceiver(t types.Type) *types.Named {
 	if v := e.nominalScalar(t); v != nil {
 		return v
 	}
+	if n := e.nominalMap(t); n != nil {
+		return n
+	}
 	return e.nominalSlice(t)
 }
 
 func flatMethodName(v *types.Named, s string) string {
 	if _, ok := v.Underlying().(*types.Slice); ok {
 		return "_g_slice_" + hex.EncodeToString([]byte(v.Obj().Name())) + "_" + hex.EncodeToString([]byte(s))
+	}
+	if _, ok := v.Underlying().(*types.Map); ok {
+		return "_g_map_" + hex.EncodeToString([]byte(v.Obj().Name())) + "_" + hex.EncodeToString([]byte(s))
 	}
 	return scalarMethodName(v, s)
 }

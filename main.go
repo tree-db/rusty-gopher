@@ -54,6 +54,8 @@ type Compiler struct {
 	localTestBufferReads  map[*ast.CallExpr]bool
 	localTestBufferEquals map[*ast.CallExpr]bool
 
+	namedMapOrder bool
+
 	firstOrderFunctionValues bool
 	callbackLiteralRangeOrder bool
 	privateReadOnlyTestBytes map[*ast.CallExpr]bool
@@ -1221,6 +1223,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	if a.Assign.IsValid() {
 		return e.plainRecordAliasDecl(a)
 	}
+	if v := e.nominalMap(e.p.Info.Defs[a.Name].Type()); v != nil {
+		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.valueType(v.Underlying(), a) + ";\n"
+	}
 	if p := e.scalarIface(e.p.Info.Defs[a.Name].Type()); p != nil {
 		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + p.rustType() + ";\n"
 	}
@@ -2142,6 +2147,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if e.plainAliasConversion(n, dst, src) {
 				return e.eval(n.Args[0], nil)
 			}
+			if e.identicalNamedMapCast(src, dst, n) {
+				return e.eval(n.Args[0], nil)
+			}
 			if e.identicalSliceHeaderCast(src, dst, n) {
 				e.c.usesSliceHeaderCast = true
 				return e.eval(n.Args[0], nil)
@@ -2706,6 +2714,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
 		switch {
+		case e.c.namedMapOrder:
+			guardedBuiltinGraph = "plain named maps"
 		case len(e.c.readerAtRecords) != 0:
 			guardedBuiltinGraph = "ReaderAt fields"
 		case e.c.decimalUint64Order:
@@ -2971,7 +2981,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		fmt.Fprintf(&b, "let _gkeys = (%s).keys_at_range_start();\n%s: for (_gri,_grvalue) in _gkeys.into_iter().enumerate() {\nlet _gri = _gri as i64;\n", e.eval(arg, m), label)
 		bind(n.Key, types.Typ[types.Int], "_gri")
 		bind(n.Value, m.Key(), "_grvalue")
-	} else if m, isMap := t.(*types.Map); isMap {
+	} else if m := e.loweredMapShape(t); m != nil {
 		if e.globalVar(n.X) != nil {
 			fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri,_grvalue) in _grange {\n", e.evalTableRead(n.X), label)
 		} else {
@@ -3522,12 +3532,12 @@ func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 	return b.String()
 }
 
-// Value receivers can be supported local nominal scalars, slices, or structs.
+// Value receivers can be supported local nominal scalars, slices, maps, or structs.
 func (e Emitter) receiverType(t types.Type, where ast.Node) string {
 	if v := e.plainRecordAlias(t); v != nil {
 		t = v
 	}
-	if e.nominalSlice(t) != nil {
+	if e.nominalSlice(t) != nil || e.nominalMap(t) != nil {
 		return e.valueType(t, where)
 	}
 	if e.nominalScalar(t) != nil {
@@ -3906,6 +3916,7 @@ func (c *Compiler) emit() {
 	c.collectFixedByteArrayStores()
 	c.collectOrderedSliceFieldStores()
 	c.collectFirstOrderFunctionValues()
+	c.collectNamedMapOrder()
 	c.collectCallbackLiteralRanges()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
