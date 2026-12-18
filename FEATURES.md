@@ -948,3 +948,7 @@ a length-only control. Same-package benchmark replay is unchanged.
   full unchanged production and all nine original native Rust unit tests.
   The test-only `reflect.DeepEqual([]byte, []byte)` compares staged live
   windows with exact nil/empty semantics. [Wire replay](JACKC-PGIO-REPLAY.md).
+- **Run-length codec (`kirkegaard/go-rle/pkg/rle`, pinned a429ae7b):**
+  unchanged codec and both original tests passed in native Rust debug/release
+  with 3,072 exact Go/Rust records per profile. Verification only; no compiler
+  delta. [Replay](GO-RLE-PACKAGE-REPLAY.md).
