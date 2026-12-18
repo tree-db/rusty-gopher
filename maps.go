@@ -232,7 +232,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 						if effect == provedTotalScalar {
 							if e.rangeTotalScalarInputs(p) {
 								e.c.usesRangeSafeScalarCalls = true
-							} else if !e.totalCountedIntInputs(p) {
+							} else if !e.countedIntScalarCalls[p] {
 								effect = unknownReadEffect
 							}
 						}

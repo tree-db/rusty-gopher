@@ -727,8 +727,9 @@ type Emitter struct {
 	genericName      string
 	abiPlan          *abiSizePlan
 
-	safeByteRangeReads  map[*ast.IndexExpr]bool
-	guardedByteSuffixes map[*ast.SliceExpr]bool
+	safeByteRangeReads    map[*ast.IndexExpr]bool
+	guardedByteSuffixes   map[*ast.SliceExpr]bool
+	countedIntScalarCalls map[*ast.CallExpr]bool
 }
 
 func (e Emitter) production() bool {
@@ -3038,6 +3039,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testPacket = helper.packet
 	}
 	e.slots = e.findSlots(f, sig)
+	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.arraySlots = e.findArraySlots(f, sig)
 	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")
 	e.benchmark = e.c.benchmarkHandles[fn]

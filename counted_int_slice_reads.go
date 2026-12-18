@@ -16,13 +16,23 @@ import (
 // n+1 fits a Go int. Thus neither certified index can trap, even after
 // writes to the slice contents. Do not treat the backing as immutable.
 func (c *Compiler) collectCountedIntSliceReads() {
+	type candidateBody struct {
+		e    Emitter
+		body *ast.BlockStmt
+	}
+	var candidates []candidateBody
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		for _, f := range p.Files {
 			for _, raw := range f.Decls {
 				d, ok := raw.(*ast.FuncDecl)
-				if ok && d.Body != nil {
-					c.collectCountedIntSliceBody(p, d.Body)
+				if !ok || d.Body == nil {
+					continue
+				}
+				before := len(c.countedIntSliceReads)
+				slots := c.collectCountedIntSliceBody(p, d.Body)
+				if len(c.countedIntSliceReads) != before {
+					candidates = append(candidates, candidateBody{Emitter{c: c, p: p, slots: slots}, d.Body})
 				}
 			}
 		}
@@ -30,18 +40,9 @@ func (c *Compiler) collectCountedIntSliceReads() {
 	// A plain less(x[j], limit) is already legal: its own read is an
 	// input, not a sibling of the invocation. Turn on the whole-graph
 	// order guard only for a real sibling conflict removed by the proof.
-	if len(c.countedIntSliceReads) == 0 {
-		return
-	}
-	for _, key := range c.keys() {
-		p := c.pkgs[key]
-		e := Emitter{c: c, p: p}
-		for _, f := range p.Files {
-			for _, raw := range f.Decls {
-				if d, ok := raw.(*ast.FuncDecl); ok && d.Body != nil && e.countedIntProofNeeded(d.Body) {
-					return
-				}
-			}
+	for _, candidate := range candidates {
+		if candidate.e.countedIntProofNeeded(candidate.body) {
+			return
 		}
 	}
 	c.countedIntSliceReads = nil
@@ -53,6 +54,10 @@ func (c *Compiler) collectCountedIntSliceReads() {
 // intentionally needs a certified counted lookup in the other operand, not
 // an assumption about any unrelated receiver, alias, or test handle.
 func (e Emitter) countedIntProofNeeded(root *ast.BlockStmt) bool {
+	calls := e.planCountedIntScalarCalls(root)
+	if len(calls) == 0 {
+		return false
+	}
 	type facts struct{ read, call bool }
 	memo := map[ast.Expr]facts{}
 	get := func(root ast.Expr) facts {
@@ -70,7 +75,7 @@ func (e Emitter) countedIntProofNeeded(root *ast.BlockStmt) bool {
 			case *ast.IndexExpr:
 				f.read = f.read || e.c.countedIntSliceReads[x]
 			case *ast.CallExpr:
-				f.call = f.call || e.totalCountedIntInputs(x) && e.readOnlyCallEffect(x) == provedTotalScalar
+				f.call = f.call || calls[x]
 			}
 			return true
 		})
@@ -100,7 +105,7 @@ func (e Emitter) countedIntProofNeeded(root *ast.BlockStmt) bool {
 	return needed
 }
 
-func (c *Compiler) collectCountedIntSliceBody(p *Package, body *ast.BlockStmt) {
+func (c *Compiler) collectCountedIntSliceBody(p *Package, body *ast.BlockStmt) map[*types.Var]bool {
 	info := p.Info
 	obj := func(x ast.Expr) *types.Var {
 		id, _ := ast.Unparen(x).(*ast.Ident)
@@ -120,6 +125,10 @@ func (c *Compiler) collectCountedIntSliceBody(p *Package, body *ast.BlockStmt) {
 	}
 	writes := make(map[*types.Var][]ast.Node)
 	addressed := make(map[*types.Var]bool)
+	// Preflight only needs slots for direct address-taken int arguments;
+	// builtin int has no implicit pointer-receiver methods. Emission
+	// computes its own full checked slot map before using these facts.
+	var slots map[*types.Var]bool
 	unsupported := false
 	write := func(x ast.Expr, at ast.Node) {
 		if id, ok := ast.Unparen(x).(*ast.Ident); ok {
@@ -151,6 +160,12 @@ func (c *Compiler) collectCountedIntSliceBody(p *Package, body *ast.BlockStmt) {
 			}
 		case *ast.UnaryExpr:
 			if x.Op == token.AND {
+				if v := obj(x.X); isLocalInt(v) {
+					if slots == nil {
+						slots = map[*types.Var]bool{}
+					}
+					slots[v] = true
+				}
 				ast.Inspect(x.X, func(y ast.Node) bool {
 					if id, ok := y.(*ast.Ident); ok {
 						if v, ok := info.Uses[id].(*types.Var); ok {
@@ -164,7 +179,7 @@ func (c *Compiler) collectCountedIntSliceBody(p *Package, body *ast.BlockStmt) {
 		return !unsupported
 	})
 	if unsupported {
-		return
+		return nil
 	}
 	active := make(map[*types.Var]*types.Var) // local slice header -> unchanged bound
 	for _, stmt := range body.List {
@@ -244,16 +259,58 @@ func (c *Compiler) collectCountedIntSliceBody(p *Package, body *ast.BlockStmt) {
 			active[v] = bound
 		}
 	}
+	return slots
+}
+
+// A helper's own complete certified counted argument tree may also contain
+// total scalar calls with no counted read of their own. Record only those
+// exact descendants, not arbitrary scalar helpers elsewhere in the function.
+func (e Emitter) planCountedIntScalarCalls(root *ast.BlockStmt) map[*ast.CallExpr]bool {
+	if len(e.c.countedIntSliceReads) == 0 {
+		return nil
+	}
+	var proved map[*ast.CallExpr]bool
+	ast.Inspect(root, func(n ast.Node) bool {
+		if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+			return false
+		}
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CallExpr:
+			if proved[x] {
+				return false
+			}
+			if e.readOnlyCallEffect(x) != provedTotalScalar {
+				return true
+			}
+			nested, ok := e.countedIntScalarArguments(x)
+			if !ok {
+				return true
+			}
+			if proved == nil {
+				proved = map[*ast.CallExpr]bool{}
+			}
+			proved[x] = true
+			for _, child := range nested {
+				proved[child] = true
+			}
+			return false
+		}
+		return true
+	})
+	return proved
 }
 
 // A proof of the exact read can pass through wrapping +1 and a direct
-// already-certified scalar helper. Call/field/address/shift/divide and
-// unrelated indexed arguments do not inherit the proof.
-func (e Emitter) totalCountedIntInputs(call *ast.CallExpr) bool {
-	if len(e.c.countedIntSliceReads) == 0 || call.Ellipsis.IsValid() {
-		return false
+// already-certified scalar helper. Effectful calls, fields, addresses,
+// shifts, division, and unrelated indexes do not inherit the proof.
+func (e Emitter) countedIntScalarArguments(call *ast.CallExpr) ([]*ast.CallExpr, bool) {
+	if call.Ellipsis.IsValid() {
+		return nil, false
 	}
 	haveRead := false
+	var nested []*ast.CallExpr
 	info := e.p.Info
 	var pure func(ast.Expr) bool
 	pure = func(expr ast.Expr) bool {
@@ -289,14 +346,15 @@ func (e Emitter) totalCountedIntInputs(call *ast.CallExpr) bool {
 					return false
 				}
 			}
+			nested = append(nested, x)
 			return true
 		}
 		return false
 	}
 	for _, arg := range call.Args {
 		if !pure(arg) {
-			return false
+			return nil, false
 		}
 	}
-	return haveRead
+	return nested, haveRead
 }

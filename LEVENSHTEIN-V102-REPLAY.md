@@ -36,7 +36,10 @@ Two reusable proofs are used, not library-specific replacements:
   whole-graph sibling-order guard is only enabled when one operand
   contains such a proved call and a distinct sibling contains a
   proved counted read. A call merely consuming its own indexed
-  argument leaves existing translations unchanged.
+  argument leaves existing translations unchanged. A nested scalar
+  helper with no read of its own is included only in a complete
+  certified counted argument tree. This mode also rechecks dynamic
+  byte capacity, without granting the older byte-range exemption.
 - A fresh private `[]rune(string)` can be consumed only via len,
   indexing, range, nil checks, and verified local header copies and
   swaps. It uses the existing raw Go UTF-8 decoder and preserves
@@ -55,3 +58,8 @@ controls test actual local swaps and live loop writes. Fourteen
 Go-valid non-admitted inputs fail before output, including ambiguity
 hidden in another file. A mutant that skips two malformed bytes
 changes a true distance of 2 to 1 and is caught.
+
+With a pinned prebuilt compiler, run the focused order/capacity
+regressions via `./verify-counted-int-boundaries.sh /path/to/go2rust`.
+An optional second compiler (the failing pre-repair head) reproduces
+the earlier wrong-capacity output and false refusals.

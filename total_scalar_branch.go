@@ -78,7 +78,7 @@ func totalScalarBranch(p *Package, d *ast.FuncDecl, f *types.Func) bool {
 // A pure callee is not by itself an excuse to reorder the Go evaluation
 // of potentially trapping arguments; require exact, unchanged bounds.
 func (e Emitter) totalScalarInputs(call *ast.CallExpr) bool {
-	return e.totalCountedIntInputs(call) || e.rangeTotalScalarInputs(call)
+	return e.countedIntScalarCalls[call] || e.rangeTotalScalarInputs(call)
 }
 
 // Keep the older byte-range proof separate: only this fact can enable its
