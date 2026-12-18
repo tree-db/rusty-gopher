@@ -48,6 +48,9 @@ type Package struct {
 	rebuiltFmt *rebuiltFmtEdge
 }
 type Compiler struct {
+	byteIndexedGenericOrder bool
+	numericUintptrOrder     bool
+
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
 	heapNoInline                          bool
@@ -715,6 +718,14 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 	case types.Int8:
 		return "i8"
 	case types.Uint, types.Uint64:
+		return "u64"
+	case types.Uintptr:
+		// The loader checks GOARCH=amd64. Numeric uintptr is a 64-bit
+		// integer, not a Rust pointer or an unsafe conversion. Do not
+		// let a type discovered only in emission bypass the order guard.
+		if !e.c.numericUintptrOrder && !e.c.byteIndexedGenericOrder {
+			e.reject(n, "numeric uintptr requires prechecked operand order")
+		}
 		return "u64"
 	case types.Uint32:
 		return "u32"
@@ -3120,6 +3131,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
 	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()
