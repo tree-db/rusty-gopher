@@ -59,8 +59,8 @@ pure translate "$cmd" "$s" "$pkg" omit "$w/rust"
 pure translate "$cmd" "$s" "$pkg" omit "$w/same"
 diff -rq "$w/rust" "$w/same"
 if [[ -d "$d/generated/parquet-bytealg" ]]; then diff -rq "$w/rust" "$d/generated/parquet-bytealg"; fi
-pure refuse "$cmd" "$s" "$pkg" unit-examples original-tests 'generic function values are not lowered'
-grep -Fq '"path":"internal/quick/quick.go","line":75,"column":15' "$w/results/refused-original-tests.log"
+pure refuse "$cmd" "$s" "$pkg" unit-examples original-tests 'native legacy Rand local cannot escape, rebind, or use unsupported methods'
+grep -Fq '"path":"internal/quick/quick.go","line":49,"column":30' "$w/results/refused-original-tests.log"
 python3 -I - "$s" "$w/rust" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
