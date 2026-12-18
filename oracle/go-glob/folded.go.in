@@ -1,0 +1,9 @@
+package folded
+
+import s "strings"
+
+const N = len([1]func() bool{func() bool { return s.HasSuffix("x", "x") }})
+const M = len([1]func() int{func() int { return len(s.Split("x", "x")) }})
+
+func Call(b []int) int          { return len(b) }
+func Inspect(v []int, k int) int { return 1/k + Call(v) }

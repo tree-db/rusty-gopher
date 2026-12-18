@@ -961,3 +961,5 @@ a length-only control. Same-package benchmark replay is unchanged.
   nearest-even decimal formatter. [Exact replay](GO-PIECEWISELINEAR-REPLAY.md).
 - [Stock platform metadata](STOCK-PLATFORM-REPLAY.md): both unchanged Go production files translated; private constant record maps and checked public record slices. 492 byte-exact comparisons per native Rust profile; the original generator test is Go-only.
 - [String metrics (smetrics)](SMETRICS-REPLAY.md): all 14 unchanged Go files, seven original unit roots, and 4,096 exact all-API comparisons per Rust profile. Scoped binary64 scalar increments and private value-only pointer fixture tables.
+
+- [Go-Glob](GO-GLOB-REPLAY.md): both unchanged Go files and four original tests qualify in Rust. Exact direct `strings.Split` and `strings.HasSuffix` are raw-byte compatible, including malformed text.

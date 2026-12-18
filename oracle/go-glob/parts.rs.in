@@ -1,0 +1,17 @@
+const MODE:&str="P";
+fn short_circuit() {
+    use go2rust_output::{go_slice::Slice,PART_GROUP};
+    let b=Slice::literal(vec![7u8]);
+    assert!(!PART_GROUP::g_DeadSuffix(Slice::default(),b.clone()));
+    assert!(PART_GROUP::g_DeadSplit(Slice::default(),b.clone()));
+    assert_eq!(b.get(0),7);
+}
+fn emit(out:&mut impl Write,left:Str,right:Str) {
+    let (p,nilv,capv,suffix) = go2rust_output::PART_GROUP::g_Inspect(left,right);
+    write!(out,"{} {} {} {}",nilv,capv,suffix,p.len()).unwrap();
+    for i in 0..p.len(){
+        write!(out," ").unwrap();
+        for b in p.get(i as usize).bytes() {write!(out,"{:02x}",b).unwrap();}
+    }
+    writeln!(out).unwrap();
+}

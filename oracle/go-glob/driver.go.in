@@ -1,0 +1,35 @@
+package main
+
+import (
+ "bufio"
+ "encoding/hex"
+ "fmt"
+ "os"
+ "strings"
+
+ glob "github.com/ryanuber/go-glob"
+ "replay.invalid/parts"
+)
+
+func decode(h string) string { v,err:=hex.DecodeString(h); if err!=nil { panic(err) }; return string(v) }
+func main(){
+    probe := []byte{7}
+    if parts.DeadSuffix(nil,probe) || !parts.DeadSplit(nil,probe) || probe[0]!=7 {panic("dead operand executed")}
+
+    sc:=bufio.NewScanner(os.Stdin)
+    out:=bufio.NewWriter(os.Stdout); defer out.Flush()
+    for sc.Scan() {
+        row:=strings.Split(sc.Text(),"\t"); if len(row)!=3 {panic("bad input row")}
+        l,r:=decode(row[1]),decode(row[2])
+        switch row[0] {
+        case "G": fmt.Fprintln(out,glob.Glob(l,r))
+        case "P":
+           p,nilv,capv,suffix:=parts.Inspect(l,r)
+           fmt.Fprintf(out,"%t %d %t %d",nilv,capv,suffix,len(p))
+           for _,s:=range p {fmt.Fprintf(out," %x",s)}
+           fmt.Fprintln(out)
+        default: panic("unexpected row kind")
+        }
+    }
+    if err:=sc.Err(); err!=nil {panic(err)}
+}
