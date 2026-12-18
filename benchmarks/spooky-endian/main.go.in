@@ -1,0 +1,6 @@
+package main
+import("fmt";"os";"strconv";"runtime";"time";p "github.com/dgryski/go-spooky")
+func main(){width,_:=strconv.Atoi(os.Args[1]);n,_:=strconv.Atoi(os.Args[2]);count:=os.Args[3]=="alloc";var inputs[32][]byte
+for v:=range inputs{buf:=make([]byte,width+1);for i:=range buf{buf[i]=byte(v*31+i*19+5)};inputs[v]=buf[1:]}
+var m1,m2 runtime.MemStats;var sum uint64;if count{runtime.ReadMemStats(&m1)};st:=time.Now();for i:=0;i<n;i++{sum+=p.Hash64Seed(inputs[i&31],uint64(i&255))}
+tot:=uint64(time.Since(st).Nanoseconds());if count{runtime.ReadMemStats(&m2);tot=m2.Mallocs-m1.Mallocs};fmt.Println(tot,sum)}

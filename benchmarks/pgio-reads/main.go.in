@@ -1,0 +1,7 @@
+package main
+import("fmt";"os";"strconv";"runtime";"time";p "github.com/jackc/pgx/v5/internal/pgio")
+func main(){key:=os.Args[1];n,_:=strconv.Atoi(os.Args[2]);count:=os.Args[3]=="alloc";batch,width:=1,8;switch key{case "u16-1":width=2;case "u32-1":width=4;case "u64-16":batch=16;case "u64-128":batch=128}
+ var inputs[32][]byte;for v:=range inputs{l:=width*batch;if key=="short"{l=7};a:=make([]byte,l+1);for j:=range a{a[j]=byte(17*j+29*v+3)};inputs[v]=a[1:]}
+ var m1,m2 runtime.MemStats;var sum uint64;if count{runtime.ReadMemStats(&m1)};st:=time.Now()
+ for i:=0;i<n;i++{r:=p.NewReader(inputs[i&31]);for j:=0;j<batch;j++{switch width{case 2:sum+=uint64(r.Uint16());case 4:sum+=uint64(r.Uint32());case 8:sum+=r.Uint64()}};err:=r.Finish();if key=="short"{if err==nil{panic("missing error")};sum++}else if err!=nil{panic(err)}}
+ total:=uint64(time.Since(st).Nanoseconds());if count{runtime.ReadMemStats(&m2);total=m2.Mallocs-m1.Mallocs};fmt.Println(total,sum)}

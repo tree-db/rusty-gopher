@@ -116,9 +116,10 @@ macro_rules! byte_order {
     ($read:ident, $put:ident, $ty:ty, $width:expr, $from:ident, $to:ident) => {
         pub fn $read(src: Slice<u8>) -> $ty {
             assert!(src.len() >= $width);
-            let mut bytes = [0; $width as usize];
-            for (i, b) in bytes.iter_mut().enumerate() { *b = src.get(i); }
-            <$ty>::$from(bytes)
+            src.with_values(|bytes| {
+                let word = bytes[..$width as usize].try_into().expect("checked endian width");
+                <$ty>::$from(word)
+            })
         }
         pub fn $put(dst: Slice<u8>, value: $ty) {
             // Go checks the last index before the first store.

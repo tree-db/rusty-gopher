@@ -1,6 +1,6 @@
 """Build and benchmark a frozen Go module against two deterministic compilers."""
 import argparse,hashlib,json,math,os,pathlib,re,shutil,subprocess
-def benchmark(p, app, origin, manifest, manifest_sha, nominal, count_calls=8192, go_flags=(), translation_flags=()):
+def benchmark(p, app, origin, manifest, manifest_sha, nominal, count_calls=8192, go_flags=(), translation_flags=(), package="."):
     P=pathlib.Path(p).resolve().parent
     ROOT=P.parent.parent
     parser=argparse.ArgumentParser(description=__doc__)
@@ -35,7 +35,7 @@ def benchmark(p, app, origin, manifest, manifest_sha, nominal, count_calls=8192,
     for mode in ('time','alloc'):bins['go',mode]=native
     for k in ('before','after'):
         c=getattr(a,k).resolve();cids[k]=sha(c);out=w/k
-        run([c,'translate','--source',src,'--package','.','--tests','omit','--postprocess','none',*translation_flags,'--out',out])
+        run([c,'translate','--source',src,'--package',package,'--tests','omit','--postprocess','none',*translation_flags,'--out',out])
         mod,=re.findall(r'pub mod (p_[0-9a-f]+)',(out/'src/lib.rs').read_text())
         (out/'src/bin').mkdir();(out/'src/bin/paired.rs').write_text((ROOT/'benchmarks/tools/count_alloc.rs.in').read_text()+(P/'main.rs.in').read_text().replace('MODULE',mod))
         with (out/'Cargo.toml').open('a') as f:f.write('\n[features]\ncount-alloc=[]\n')
