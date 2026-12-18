@@ -1,0 +1,30 @@
+use go2rust_output::go_string::Str;
+use go2rust_output::MODULE as port;
+use std::io::{self, BufRead, Write};
+
+fn input(t: &str) -> Str {
+    if t == "-" {
+        return Str::new(&[]);
+    }
+    assert_eq!(t.len() % 2, 0);
+    let bytes: Vec<u8> = (0..t.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&t[i..i + 2], 16).unwrap())
+        .collect();
+    Str::new(&bytes)
+}
+
+fn main() {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_ascii_whitespace();
+        let a = input(fields.next().unwrap());
+        let b = input(fields.next().unwrap());
+        assert!(fields.next().is_none());
+        let x = port::g_ComputeDistance(a.clone(), b.clone());
+        let y = port::g_ComputeDistance(b, a);
+        writeln!(out, "{x} {y}").unwrap();
+    }
+    out.flush().unwrap();
+}

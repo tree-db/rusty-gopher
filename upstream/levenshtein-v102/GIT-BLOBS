@@ -1,0 +1,5 @@
+54b51f49938d7be4d2ff25283cc4bbcc3ce98fa1  License.txt
+f49ad08009286332508449dcb0355faf13c6de23  README.md
+10e65c298cbec26cfb2dc74b62b6aab02ed08315  go.mod
+327f8ddb8d51060d6819df25a88884d760054378  levenshtein.go
+b5d49adc16e109fcea85bd9b8cba1a6c128952cf  levenshtein_test.go
