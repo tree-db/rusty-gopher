@@ -32,3 +32,6 @@ upstream/natural-v120/** -text
 generated/jackc-pgx-pgio-all/** text eol=lf
 # Replay complete smetrics generated source with original test counterparts.
 generated/smetrics-index-range/** text eol=lf
+
+# Preserve the exact upstream interval blob hashes across checkouts.
+upstream/figure1-go-intervals-01097515/** -text

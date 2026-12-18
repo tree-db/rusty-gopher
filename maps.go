@@ -8,8 +8,8 @@ import (
 )
 
 func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
-	m, ok := t.(*types.Map)
-	if !ok {
+	m := e.loweredMapShape(t)
+	if m == nil {
 		return nil
 	}
 	e.validateMapKey(m.Key(), n)
@@ -274,7 +274,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 						f.lookup = true
 					}
 				}
-				if _, ok := e.p.Info.TypeOf(p.X).(*types.Map); ok && e.globalVar(p.X) == nil {
+				if e.loweredMapShape(e.p.Info.TypeOf(p.X)) != nil && e.globalVar(p.X) == nil {
 					f.lookup = true
 				}
 			case *ast.CallExpr:
@@ -326,7 +326,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 							return false
 						}
 						if len(p.Args) == 1 {
-							if _, ok := e.p.Info.TypeOf(p.Args[0]).(*types.Map); ok {
+							if e.loweredMapShape(e.p.Info.TypeOf(p.Args[0])) != nil {
 								f.lookup = true
 							}
 						}
@@ -501,6 +501,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")
 			case e.c.callbackLiteralRangeOrder:
 				e.checkSiblingTrapOrder(group, "literal test callback range graph mixes calls with potentially trapping operands")
+			case e.c.namedMapOrder:
+				e.checkSiblingTrapOrder(group, "named map graph mixes calls with potentially trapping operands")
 			case e.c.firstOrderFunctionValues:
 				e.checkSiblingTrapOrder(group, "first-order function value graph mixes calls with potentially trapping operands")
 			case e.c.orderedSliceFieldStoreGraph:
