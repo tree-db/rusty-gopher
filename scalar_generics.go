@@ -310,6 +310,11 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
+						if id := c.standardMapsClone(p, call); id != nil {
+							direct[id] = true
+							c.mapsCloneOrder = true
+							return true
+						}
 						if id := standardExactSlices(p, call); id != nil && c.pkgs["slices"] == nil {
 							direct[id] = true
 							return true

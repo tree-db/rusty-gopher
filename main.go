@@ -170,47 +170,48 @@ type Compiler struct {
 	usesFloat, usesFloor bool
 	floatProduction      bool
 
-	stockFloatCastSites  map[*ast.CallExpr]stockFloatCast
-	usedStockFloatCasts  stockFloatCast
-	testOnly             map[string]bool
-	anonRecords          map[string]string
-	anonProduction       map[string]bool
-	usesJSON             bool
-	usesSearch, usesJoin bool
-	usesContains         bool
-	stringScans          stringScans
-	stringCursors        stringCursorKind
-	stringCursorOrder    bool
-	utf8RuneOps          utf8RuneOperation
-	utf8RuneCodecOrder   bool
-	paddedDecimalOrder   bool
-	fnv64Order           bool
-	usesPaddedDecimal    bool
-	usesPaddedHex        bool
-	usesMap              bool
-	usesMapRange         bool
-	readOnlyCallMemo     map[readOnlyCallKey]readOnlyEffect
-	usesPtr              bool
-	usesArrayPtr         bool
-	usesArrayRecvSlot    bool
-	usesBytesCompare     bool
-	usesChecksumIEEE     bool
-	scopedChecksum       scopedHash
-	usesBytesRepeat      bool
-	byteEdits            byteEdits
-	byteCountOrder       bool
-	usesByteCountOne     bool
-	byteSliceHeaders     bool
-	usesValueRecordPaths bool
-	storedStringBytes    map[*ast.CallExpr]bool
-	usesPlainTestControl bool
-	usesEndian           bool
-	heapClasses          string
-	heapGoRoot           string
-	testFixtureDir       string
-	testFixtures         []testFixture
-	usedPathBase         bool
-	usedFixtureGlob      bool
+	stockFloatCastSites          map[*ast.CallExpr]stockFloatCast
+	usedStockFloatCasts          stockFloatCast
+	testOnly                     map[string]bool
+	anonRecords                  map[string]string
+	anonProduction               map[string]bool
+	usesJSON                     bool
+	usesSearch, usesJoin         bool
+	usesContains                 bool
+	stringScans                  stringScans
+	stringCursors                stringCursorKind
+	stringCursorOrder            bool
+	utf8RuneOps                  utf8RuneOperation
+	utf8RuneCodecOrder           bool
+	paddedDecimalOrder           bool
+	fnv64Order                   bool
+	usesPaddedDecimal            bool
+	usesPaddedHex                bool
+	usesMap                      bool
+	usesMapRange                 bool
+	usesMapClone, mapsCloneOrder bool
+	readOnlyCallMemo             map[readOnlyCallKey]readOnlyEffect
+	usesPtr                      bool
+	usesArrayPtr                 bool
+	usesArrayRecvSlot            bool
+	usesBytesCompare             bool
+	usesChecksumIEEE             bool
+	scopedChecksum               scopedHash
+	usesBytesRepeat              bool
+	byteEdits                    byteEdits
+	byteCountOrder               bool
+	usesByteCountOne             bool
+	byteSliceHeaders             bool
+	usesValueRecordPaths         bool
+	storedStringBytes            map[*ast.CallExpr]bool
+	usesPlainTestControl         bool
+	usesEndian                   bool
+	heapClasses                  string
+	heapGoRoot                   string
+	testFixtureDir               string
+	testFixtures                 []testFixture
+	usedPathBase                 bool
+	usedFixtureGlob              bool
 
 	privateByteAppends map[*ast.CallExpr]bool
 
@@ -1700,6 +1701,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if id := e.c.standardOrderedSliceRead(e.p, n); id != nil {
 			return e.emitOrderedSliceRead(n, id)
+		}
+		if code := e.mapsCloneCall(n); code != "" {
+			return code
 		}
 		if code, ok := e.exactSlicesCall(n); ok {
 			return code
@@ -3268,7 +3272,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "hash/crc32", "hash/fnv", "math", "math/bits", "sort", "slices", "strings", "io", "cmp", "flag", "unicode", "path/filepath":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "hash/crc32", "hash/fnv", "math", "math/bits", "sort", "slices", "maps", "strings", "io", "cmp", "flag", "unicode", "path/filepath":
 		return true
 	}
 	return false
@@ -3714,6 +3718,9 @@ func (c *Compiler) emit() {
 	if c.usesMap {
 		top.WriteString("pub mod go_map;\n")
 		rt := goMapRuntime
+		if c.usesMapClone {
+			rt += goMapCloneRuntime
+		}
 		if c.usesMapRange {
 			rt += goMapRangeRuntime
 			c.files["go2rust-map-range.json"] = []byte(goMapRangeProfile)
