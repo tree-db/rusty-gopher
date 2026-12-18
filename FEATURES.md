@@ -191,6 +191,12 @@ The flat-record global subset admits a private immutable literal record and an e
 - `slices.SortFunc` supports selected `[]string` and `[]int` inputs, including admitted named slices, and a synchronous inline comparator with exact parameters and a Go `int` result. It replays Go 1.26.3's in-place unstable partition sort, including comparator order and partial writes before a comparator panic. The adapter does not snapshot the whole slice or hold its backing borrow across a callback.
 - Exact `slices.Equal` supports matching string/int slices and observes nil and empty as equal. The [sort replay](verify-slices-sort.sh) checks signed comparator ranks, raw string bytes, duplicate keys, aliased views, order-sensitive traces, and a deliberately different insertion threshold. General function values, arbitrary comparator element types, and captured binding reassignment remain unsupported.
 
+### Native bit rotation and purego GoMetro
+
+- Exact imported `math/bits.RotateLeft64` maps to Rust's unsigned 64-bit rotation; argument order is checked and counts retain Go's modulo-64 semantics. The rest of `math/bits` need not be translated for this adapter.
+- Local unsigned value arrays admit constant in-bounds element `+=` and `^=` with a once-only RHS. Addressed, sliced, captured and global arrays, signed elements and dynamic slots do not gain this route.
+- The complete untouched GoMetro purego production package translates using these features and native endian reads. [Production replay](GO-METRO-REPLAY.md) compares three public APIs over 10,040 cases in Go-free Rust debug/release; original tests run in Go only.
+
 ### Go byte-string scans
 
 - [String-to-byte slice copy](STRING-COPY-REPLAY.md) lowers the real Go `copy(dst, srcString)` to a bounded raw byte copy into the existing slice and returns the number written. It preserves aliases, works without an allocator profile, and rejects ambiguous sibling effects or traps. This does not synthesize a `[]byte(srcString)` temporary.

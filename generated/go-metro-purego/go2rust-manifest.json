@@ -1,0 +1,31 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "gen.go",
+      "rust": "src/ported/gen.rs",
+      "package": "github.com/dgryski/go-metro",
+      "role": "production",
+      "sha256": "e539af232777adb3a270322752402430af92faae9b022e3e0d4005a0e04f5a3a"
+    },
+    {
+      "go": "metro128.go",
+      "rust": "src/ported/metro128.rs",
+      "package": "github.com/dgryski/go-metro",
+      "role": "production",
+      "sha256": "db398c997312a586118defd835f9cac19c7390f9d79dc545db5306af85d646f1"
+    },
+    {
+      "go": "metro64.go",
+      "rust": "src/ported/metro64.rs",
+      "package": "github.com/dgryski/go-metro",
+      "role": "production",
+      "sha256": "df9b9a17514ef468efeb07ef202b50ab218eaebee5b78817b4c51aee57c24aa8"
+    }
+  ],
+  "not_selected": [
+    "metro_stub.go",
+    "metro_test.go",
+    "ref_test.go"
+  ]
+}

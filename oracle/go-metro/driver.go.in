@@ -1,0 +1,58 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	metro "github.com/dgryski/go-metro"
+)
+
+func main() {
+	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(make([]byte, 4096), 1<<20)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for in.Scan() {
+		fields := strings.Fields(in.Text())
+		if len(fields) != 5 {
+			panic("wrong corpus field count")
+		}
+		seed, e0 := strconv.ParseUint(fields[1], 16, 64)
+		off, e1 := strconv.Atoi(fields[2])
+		n, e2 := strconv.Atoi(fields[3])
+		raw := fields[4]
+		if raw == "-" {
+			raw = ""
+		}
+		backing, e3 := hex.DecodeString(raw)
+		if e0 != nil || e1 != nil || e2 != nil || e3 != nil || off < 0 || n < 0 || off > len(backing) || n > len(backing)-off {
+			panic("bad corpus parameters")
+		}
+		var win []byte
+		switch fields[0] {
+		case "N":
+		case "E":
+			win = []byte{}
+		case "V":
+			win = backing[off : off+n]
+		default:
+			panic("bad corpus mode")
+		}
+		save := bytes.Clone(backing)
+		h := metro.Hash64(win, seed)
+		a, b := metro.Hash128(win, seed)
+		g := metro.Hash64Str(string(win), seed)
+		if !bytes.Equal(save, backing) || h != g {
+			panic("unexpected package mutation or string/byte hash mismatch")
+		}
+		fmt.Fprintf(out, "%016x %016x %016x %016x\n", h, a, b, g)
+	}
+	if err := in.Err(); err != nil {
+		panic(err)
+	}
+}
