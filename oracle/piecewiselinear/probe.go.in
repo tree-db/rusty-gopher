@@ -1,0 +1,54 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+
+	pwl "github.com/sgreben/piecewiselinear"
+)
+func f(s string) float64 {
+	v,e := strconv.ParseUint(s,16,64)
+	if e!=nil { panic(e) }
+	return math.Float64frombits(v)
+}
+func out(w *bufio.Writer, v float64) {
+	if math.IsNaN(v) {
+		fmt.Fprint(w," nan")
+	} else {
+		fmt.Fprintf(w," %016x",math.Float64bits(v))
+	}
+}
+func main() {
+	s,w:=bufio.NewScanner(os.Stdin),bufio.NewWriter(os.Stdout)
+	defer w.Flush()
+	for s.Scan(){
+		if len(os.Args)>1 {
+			fmt.Fprintln(w,f(s.Text()))
+			continue
+		}
+		a:=strings.Fields(s.Text())
+		n,err:=strconv.Atoi(a[0]); if err!=nil { panic(err) }
+		x,y:=make([]float64,n),make([]float64,n)
+		for j:=0;j<n;j++ { x[j],y[j]=f(a[1+j]),f(a[1+n+j]) }
+		g:=pwl.Function{X:x,Y:y}
+		z,lo,hi:=f(a[1+2*n]),f(a[2+2*n]),f(a[3+2*n])
+		length,err:=strconv.Atoi(a[4+2*n]); if err!=nil { panic(err) }
+		fmt.Fprint(w,g.IsInterpolatedAt(z))
+		out(w,g.Area())
+		out(w,g.AreaUpTo(z))
+		out(w,g.At(z))
+		if n!=0 { y[0]=3.125 }
+		out(w,g.Area())
+		out(w,g.AreaUpTo(z))
+		out(w,g.At(z))
+		span:=pwl.Span(lo,hi,length)
+		fmt.Fprintf(w," %t %d %d",span==nil,len(span),cap(span))
+		for _,v:=range span { out(w,v) }
+		fmt.Fprintln(w)
+	}
+	if e:=s.Err(); e!=nil { panic(e) }
+}

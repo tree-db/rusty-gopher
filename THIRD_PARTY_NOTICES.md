@@ -117,3 +117,6 @@ and retain its [MIT license](upstream/go-spooky-ed3d087/LICENSE).
   retain their [MIT license](upstream/jackc-pgio-8d9c2a3/LICENSE).
 - [Original kirkegaard/go-rle package source](upstream/go-rle-a429ae7/SOURCE.md)
   retains its [MIT license](upstream/go-rle-a429ae7/LICENSE).
+
+`upstream/go-piecewiselinear-4258271` contains the exact interpolation
+fork and its original tests, used under its [MIT license](upstream/go-piecewiselinear-4258271/LICENSE).
