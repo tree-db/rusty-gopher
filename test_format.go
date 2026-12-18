@@ -48,6 +48,9 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		x := n.Args[arg]
 		arg++
 		typ := e.p.Info.TypeOf(x)
+		if goFloat32(typ) {
+			e.reject(x, "Go binary32 formatting not lowered")
+		}
 		kind, stringer := e.formatExtension(d, typ, diagnostics)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))

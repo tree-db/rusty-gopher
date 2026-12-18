@@ -167,6 +167,7 @@ type Compiler struct {
 	usesItoa, itoaOrder  bool
 	usesStd              bool
 	usesStable           bool
+	usesFloat32          bool
 	usesFloat, usesFloor bool
 	floatProduction      bool
 
@@ -810,6 +811,13 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 		return "u16"
 	case types.Uint8:
 		return "u8"
+	case types.Float32:
+		if e.genericName != "" {
+			e.reject(n, "generic binary32 specialization is not lowered")
+		}
+		e.markFloat()
+		e.c.usesFloat32 = true
+		return "f32"
 	case types.Float64, types.UntypedFloat:
 		e.markFloat()
 		return "f64"
@@ -1104,6 +1112,19 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 		e.reject(n, "wide untyped integer constant requires a representable typed use")
 	}
 	s := e.basic(t, n)
+	if s == "f32" {
+		if tv.Value.Kind() != constant.Int && tv.Value.Kind() != constant.Float {
+			e.reject(n, "expected numeric binary32 constant")
+		}
+		f, _ := constant.Float32Val(tv.Value)
+		if math.IsInf(float64(f), 0) || math.IsNaN(float64(f)) {
+			e.reject(n, "nonfinite binary32 constant")
+		}
+		if f == 0 {
+			f = 0 // Go has no negative constant zero.
+		}
+		return fmt.Sprintf("f32::from_bits(0x%08x_u32)", math.Float32bits(f))
+	}
 	if s == "f64" {
 		if tv.Value.Kind() != constant.Int && tv.Value.Kind() != constant.Float {
 			e.reject(n, "expected numeric binary64 constant")
@@ -1608,6 +1629,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		a, b := e.eval(n.X, lt), rhs.eval(n.Y, rt)
 		typ := e.basic(info.TypeOf(n), n)
+		if typ == "f32" {
+			e.reject(n, "binary32 arithmetic not lowered")
+		}
 		if typ == "f64" {
 			switch n.Op {
 			case token.ADD, token.SUB, token.MUL, token.QUO:
@@ -1870,6 +1894,17 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			to := e.basic(info.TypeOf(n), n)
 			from := e.basic(info.TypeOf(n.Args[0]), n)
+			if to == "f32" || from == "f32" {
+				d, dok := types.Unalias(dst).(*types.Basic)
+				f, fok := types.Unalias(src).(*types.Basic)
+				if !dok || !fok || d.Info()&types.IsFloat == 0 || f.Info()&types.IsFloat == 0 {
+					e.reject(n, "binary32 dynamic conversion requires exact floating-point operands")
+				}
+				if to == from {
+					return e.eval(n.Args[0], nil)
+				}
+				return "(" + e.eval(n.Args[0], nil) + " as " + to + ")"
+			}
 			if to == from && (to == "bool" || to == "f64" || goStr(dst) && goStr(src)) {
 				return e.eval(n.Args[0], nil)
 			}
@@ -2121,6 +2156,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							args = append(args, "crate::go_example::render_ints(&("+e.eval(arg, nil)+"))")
 							continue
 						}
+						if goFloat32(t) {
+							e.reject(arg, "Go binary32 formatting not lowered")
+						}
 						if goFloat64(t) {
 							e.reject(arg, "Go binary64 formatting not lowered")
 						}
@@ -2194,6 +2232,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					}
 					var args []string
 					for _, arg := range n.Args {
+						if goFloat32(info.TypeOf(arg)) {
+							e.reject(arg, "Go binary32 formatting not lowered")
+						}
 						if goFloat64(info.TypeOf(arg)) {
 							e.reject(arg, "Go binary64 formatting not lowered")
 						}
@@ -3782,7 +3823,11 @@ func (c *Compiler) emit() {
 		if !c.floatProduction {
 			top.WriteString("#[cfg(test)]\n")
 		}
-		top.WriteString("#[cfg(not(all(target_arch=\"x86_64\",target_os=\"linux\")))] compile_error!(\"Go binary64 profile requires x86_64 Linux\");\n")
+		diagnostic := "Go binary64 profile requires x86_64 Linux"
+		if c.usesFloat32 {
+			diagnostic = "Go floating-point profile requires x86_64 Linux"
+		}
+		top.WriteString("#[cfg(not(all(target_arch=\"x86_64\",target_os=\"linux\")))] compile_error!(" + quote(diagnostic) + ");\n")
 	}
 	if len(c.anonRecords) > 0 {
 		top.WriteString("pub mod go_records;\n")

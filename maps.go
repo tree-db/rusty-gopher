@@ -13,11 +13,17 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 		return nil
 	}
 	e.validateMapKey(m.Key(), n)
+	if goFloat32(m.Elem()) {
+		e.reject(n, "binary32 map values are not lowered")
+	}
 	if child, ok := m.Elem().(*types.Map); ok {
 		if _, recursive := child.Elem().(*types.Map); recursive {
 			e.reject(n, "only two map layers are lowered")
 		}
 		e.validateMapKey(child.Key(), n)
+		if goFloat32(child.Elem()) {
+			e.reject(n, "binary32 map values are not lowered")
+		}
 		e.basic(child.Elem(), n)
 	} else {
 		e.basic(m.Elem(), n)
@@ -26,6 +32,9 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 	return m
 }
 func (e Emitter) validateMapKey(k types.Type, n ast.Node) {
+	if goFloat32(k) {
+		e.reject(n, "binary32 map keys are not lowered")
+	}
 	if goFloat64(k) {
 		e.reject(n, "binary64 map keys are not lowered")
 	}
