@@ -1,0 +1,9 @@
+package main
+import("bufio";"encoding/hex";"fmt";"os";"strconv";"strings"; h "github.com/segmentio/fasthash/fnv1")
+func main(){
+ s:=bufio.NewScanner(os.Stdin)
+ for s.Scan(){a:=strings.Split(s.Text(),"\t"); if len(a)!=3{panic(a)}
+ x,e:=strconv.ParseUint(a[0],10,64);if e!=nil{panic(e)};y,e:=strconv.ParseUint(a[1],10,64);if e!=nil{panic(e)};b,e:=hex.DecodeString(a[2]);if e!=nil{panic(e)}
+ fmt.Println(h.Init64,h.HashString64(string(b)),h.HashBytes64(b),h.HashUint64(x),h.AddString64(y,string(b)),h.AddBytes64(y,b),h.AddUint64(y,x),h.Init32,h.HashString32(string(b)),h.HashBytes32(b),h.HashUint32(uint32(x)),h.AddString32(uint32(y),string(b)),h.AddBytes32(uint32(y),b),h.AddUint32(uint32(y),uint32(x)))
+ };if e:=s.Err();e!=nil{panic(e)}
+}

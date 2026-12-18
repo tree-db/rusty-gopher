@@ -1,0 +1,24 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "examples",
+  "package": "github.com/bradfitz/iter",
+  "roots": [
+    {
+      "name": "ExampleN",
+      "kind": "example",
+      "line": 14,
+      "go": "iter_test.go",
+      "package": "github.com/bradfitz/iter_test [github.com/bradfitz/iter.test]",
+      "selected": true
+    },
+    {
+      "name": "TestAllocs",
+      "kind": "unit",
+      "line": 25,
+      "go": "iter_test.go",
+      "package": "github.com/bradfitz/iter_test [github.com/bradfitz/iter.test]",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    }
+  ]
+}
