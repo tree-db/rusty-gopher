@@ -30,5 +30,5 @@ func main() {
 		l, c, n, k := w.Header(s)
 		fmt.Printf("%d/%d/%t/%x/%x ", l, c, n, []byte(k), s)
 	}
-	fmt.Println()
+	fmt.Printf("%q %q\n", w.Separated([]byte{'a'}), w.Required([]byte{'a'}))
 }

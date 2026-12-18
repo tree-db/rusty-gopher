@@ -257,7 +257,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				f.scalarIface = f.scalarIface || e.exactScalarInterfaceCall(p)
 				runeSnapshot := runeSnapshotInput(e.p, p) != nil
 				f.runeText = f.runeText || runeSnapshot || runeScalarTextInput(e.p, p) != nil
-				if byteSnapshotInput(e.p, p) != nil || runeSnapshot {
+				if e.ownedByteSnapshotInput(p) != nil || runeSnapshot {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
 				}

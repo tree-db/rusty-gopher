@@ -15,3 +15,13 @@ func Header(input []byte) (int, int, bool, string) {
 	}
 	return len(a), cap(back), back == nil, string(a)
 }
+
+// A statement boundary commits the snapshot before the backing mutation.
+// A call evaluates its own argument before the call can execute.
+func mark(a []byte) string { a[0] = 'z'; return "!" }
+func echo(s string) string { return s }
+func Separated(a []byte) string {
+	snapshot := string(A(a))
+	return snapshot + mark(a)
+}
+func Required(a []byte) string { return echo(string(A(a))) + mark(a) }

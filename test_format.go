@@ -102,6 +102,9 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		}
 		if diagnostics && d.sharp {
 			switch {
+			case d.verb == 'v' && types.Identical(typ, types.Typ[types.String]):
+				// Go prints an exact string value as a quoted literal with %#v.
+				fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&%s)); ", y)
 			case d.verb == 'v' && goBytes(typ):
 				e.c.usesByteStringDiagnostics = true
 				fmt.Fprintf(&b, "{ use std::io::Write as _; if %[1]s.is_nil() { _g_error_line.extend_from_slice(b\"[]byte(nil)\"); } else { _g_error_line.extend_from_slice(b\"[]byte{\"); %[1]s.with_values(|data| { for (i, &v) in data.iter().enumerate() { if i != 0 { _g_error_line.extend_from_slice(b\", \"); } write!(&mut _g_error_line, \"{:#x}\", v).unwrap(); } }); _g_error_line.push(b'}'); } } ", y)

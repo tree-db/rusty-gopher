@@ -280,6 +280,7 @@ type Compiler struct {
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
 	testRuneTables         map[*types.Var]bool
+	testFixtureReadOrder   bool
 	testErrorRows          map[*types.Struct]bool
 	floatTestRows          bool
 
@@ -1963,10 +1964,6 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				e.c.usesSliceHeaderCast = true
 				return e.eval(n.Args[0], nil)
 			}
-			if e.namedByteSnapshot(src, dst) {
-				e.c.usesSliceHeaderCast = true
-				return "(" + e.eval(n.Args[0], nil) + ").with_values(crate::go_string::Str::new)"
-			}
 			if goError(dst) {
 				return e.eval(n.Args[0], dst)
 			}
@@ -2012,7 +2009,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 				return "crate::go_slice::Slice::literal((" + e.eval(n.Args[0], nil) + ").bytes().to_vec())"
 			}
-			if input := byteSnapshotInput(e.p, n); input != nil {
+			if input := e.ownedByteSnapshotInput(n); input != nil {
+				e.c.usesSliceHeaderCast = e.c.usesSliceHeaderCast || e.namedByteSnapshot(src, dst)
 				// Str::new owns a fresh byte snapshot. The slice borrow lives
 				// only through that constructor, after the input was evaluated.
 				return "(" + e.eval(input, nil) + ").with_values(crate::go_string::Str::new)"

@@ -35,13 +35,19 @@ Go from PATH before Rust tests. Both Rust debug and release must match:
   backing buffer. Cases exercise buffer reuse as well as growth. Output SHA-256:
   `99508e60b1b9f09837968ed8bb3a12a1af7b2963603ec1c66ff70deec0a0ba80`.
 - 16,416 raw binary64-to-uint32 inputs (thresholds, NaNs and infinities
-  included) and one combined observation of five named-slice cases.
-  The verifier checks Go's actual `CVTTSD2SIQ` instruction in a separate
-  pinned native witness.
+  included) and one combined observation of five named-slice cases and two
+  safely ordered snapshots. The verifier checks Go's actual `CVTTSD2SIQ`
+  instruction in a separate pinned native witness.
 - The unmodified original small-filter test fails when the generated stored
   probe count is deliberately zeroed. The compiler refuses potentially
   observable dynamic string-to-byte capacity, both directly and through a
   resolved method, and ambiguous evaluation order in a cast-enabled graph.
+- A conversion such as `string(Named(b)) + mutate(b)` reads backing bytes,
+  unlike a named slice header conversion. The pinned Go witness observes
+  the mutation first. The compiler refuses that mixed expression,
+  including nested and call-argument forms, instead of emitting a Rust
+  read-before-mutation. Staging the snapshot in its own statement or as
+  an earlier call's required argument remains supported and matches Go.
 
 ## What the compiler added
 

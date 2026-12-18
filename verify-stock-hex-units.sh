@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# The exact stock internal unit file; the separate stdout examples have their own verifier.
+set -euo pipefail
+(( $# <= 1 )) || { echo "usage: $0 [candidate]" >&2; exit 2; }
+d=$(cd -- "$(dirname -- "$0")" && pwd -P)
+gr=$(cd -- "$(go env GOROOT)" && pwd -P)
+sys=$(rustc --print sysroot)/bin
+[[ $(go version | awk '{print $3,$4}') == 'go1.26.3 linux/amd64' ]]
+[[ $("$sys/rustc" --version | awk '{print $2}') == 1.93.1 ]]
+w=$(mktemp -d)
+cleanup() {
+ if [[ -d "$w/go" && ! -L "$w/go" ]]; then find -P "$w/go" -type d -exec chmod u+w -- {} +; fi
+ rm -rf -- "$w"
+}
+trap cleanup EXIT
+mkdir -p "$w"/{home,tools,tmp}
+export HOME="$w/home" TMPDIR="$w/tmp" GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1
+unset GOCOMPILEDEBUG GODEBUG CARGO_TARGET_DIR
+c=${1:-"$w/compiler"}
+if (( $# == 0 )); then (cd "$d"; go build -p 1 -buildvcs=false -o "$c" .); fi
+c=$(realpath -e "$c")
+for path in cargo rustc rustdoc; do ln -s "$sys/$path" "$w/tools/$path"; done
+for name in cc gcc as ar ld; do ln -s "$(realpath -- "$(command -v "$name")")" "$w/tools/$name"; done
+if PATH="$w/tools" command -v go >/dev/null; then
+ echo 'Go unexpectedly available on native Rust PATH' >&2; exit 1
+fi
+profile=go1.26.3-linux-amd64-v1-heap
+heap=-gcflags=all=-d=variablemakethreshold=0
+stock=(encoding/hex/hex.go encoding/hex/hex_test.go)
+(cd "$gr/src"; sha256sum -c "$d/oracle/stock-hex/SHA256SUMS")
+GOROOT="$gr" go test -p 1 "$heap" -count=1 -run '^Test' -v encoding/hex >"$w/go.units"
+# Preserve the existing split between all original files and selected test scope.
+# Only the separate external examples file is excluded in a private copy.
+cp -a --reflink=auto -- "$gr" "$w/go"
+for x in "$w/go" "$w/go/src" "$w/go/src/encoding" "$w/go/src/encoding/hex"; do
+ [[ -d $x && ! -L $x && $(cd -- "$x" && pwd -P) == "$x" ]]
+done
+for x in "${stock[@]}" encoding/hex/example_test.go; do cmp "$gr/src/$x" "$w/go/src/$x"; done
+chmod u+w "$w/go/src/encoding/hex"
+mv -- "$w/go/src/encoding/hex/example_test.go" "$w/unselected-example_test.go"
+omitted=(TestEncode TestDecode TestEncodeToString TestEncoderDecoder TestDumper TestDump)
+selected=(TestDecodeString TestDecodeErr TestDecodeStringErr TestDecoderErr TestDumper_doubleclose TestDumper_earlyclose)
+printf '%s\n' "${selected[@]}" | LC_ALL=C sort >"$w/selected"
+printf '%s\n' "${omitted[@]}" | LC_ALL=C sort >"$w/omitted"
+printf '%s\n' "${selected[@]}" "${omitted[@]}" | LC_ALL=C sort >"$w/full"
+sed -n 's/^--- PASS: \(Test[^ ]*\) .*$/\1/p' "$w/go.units" | LC_ALL=C sort | cmp - "$w/full"
+opts=()
+for name in "${omitted[@]}"; do opts+=(--omit-unit-root "$name"); done
+stock() { GOROOT="$w/go" "$c" translate --source "$w/go/src" --stock-stdlib --package ./encoding/hex --tests unit-examples --append-profile "$profile" --postprocess none "$@"; }
+stock "${opts[@]}" --out "$w/crate"
+stock "${opts[@]}" --out "$w/twin"
+diff -rq "$w/crate" "$w/twin"
+if [[ -n ${HEX_UNITS_ARCHIVE:-} ]]; then
+ mkdir -- "$HEX_UNITS_ARCHIVE"
+ cp -a "$w/crate/." "$HEX_UNITS_ARCHIVE/"
+fi
+rc=0
+stock --out "$w/rejected-full" >"$w/full-diagnostic" 2>&1 || rc=$?
+[[ $rc == 2 && ! -e $w/rejected-full && ! -L $w/rejected-full ]]
+grep -Fq 'table may only be ranged with fresh local variables' "$w/full-diagnostic"
+python3 -I - "$w" "$gr" <<'PY'
+import hashlib,json,sys
+from pathlib import Path
+w,g=map(Path,sys.argv[1:])
+r=w/'crate'
+want=set((w/'selected').read_text().splitlines())
+omit=set((w/'omitted').read_text().splitlines())
+sel=json.loads((r/'go2rust-test-selection.json').read_text())
+assert sel['mode']=='unit-examples' and sel['package']=='encoding/hex'
+assert {x['name'] for x in sel['roots'] if x['selected']}==want
+assert {x['name'] for x in sel['roots'] if x['kind']=='unit' and not x['selected']}==omit
+assert all(x['go']=='encoding/hex/hex_test.go' and x['line']>0 for x in sel['roots'])
+assert all(x['reason']=='original unit explicitly omitted by --omit-unit-root' for x in sel['roots'] if x['name'] in omit)
+man=json.loads((r/'go2rust-manifest.json').read_text())
+assert {x['go']:x['role'] for x in man['files']}=={'encoding/hex/hex.go':'production','encoding/hex/hex_test.go':'test'}
+for row in man['files']:
+    source=(g/'src'/row['go']).read_bytes()
+    assert hashlib.sha256(source).hexdigest()==row['sha256']
+    assert row['rust']=='src/ported/'+row['go'].removesuffix('.go')+'.rs'
+    assert (r/row['rust']).is_file()
+assert not list(r.rglob('*.go'))
+PY
+for mode in debug release; do
+ flags=()
+ if [[ $mode == release ]]; then flags=(--release); fi
+ PATH="$w/tools" cargo test --lib --offline --locked "${flags[@]}" --manifest-path "$w/crate/Cargo.toml" >"$w/$mode.units" 2>"$w/$mode.cargo"
+ sed -n 's/^test .*::g_\(Test[^ ]*\) .* ok$/\1/p' "$w/$mode.units" | LC_ALL=C sort | cmp - "$w/selected"
+ grep -q '^test result: ok\. 6 passed; 0 failed; 0 ignored;' "$w/$mode.units"
+done
+
+# Show the native test actually rejects a broken byte fixture.
+python3 -I - "$w/crate/src/ported/encoding/hex/hex_test.rs" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text(); marker='::literal(vec![(103u8)])'
+assert s.count(marker)==1
+p.write_text(s.replace(marker,'::literal(vec![(102u8)])',1))
+PY
+# --exact needs the full generated name; use the same root actually run above.
+test_name=$(sed -n 's/^test \(.*::g_TestDecodeString\) .* ok$/\1/p' "$w/debug.units")
+[[ -n $test_name ]]
+rc=0
+PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Cargo.toml" -- "$test_name" --exact >"$w/mutant" 2>&1 || rc=$?
+[[ $rc == 101 ]]
+grep -Fq "$test_name ... FAILED" "$w/mutant"
+
+# Typed fixture literal, exact error identity, lexical shadow, and unsafe-use controls.
+mkdir -p "$w/fixtures"
+printf 'module fixture.example/hexunits\n\ngo 1.26.3\n' >"$w/fixtures/go.mod"
+for name in writes escape fake cap nonconstant diagnostic; do
+ mkdir -p "$w/fixtures/$name"
+ printf 'package %s\n' "$name" >"$w/fixtures/$name/p.go"
+done
+for name in writes escape fake cap nonconstant; do
+ decl="var rows = []row{{[]byte{9}}}"
+ helpers=""
+ case $name in
+  writes) body='r.data[0] = 2' ;;
+  escape) body='b := r.data; clear(b)' ;;
+  fake) helpers='func equal(a, b []byte) bool { a[0] = 7; return true }'; body='_ = equal(r.data, []byte{9})' ;;
+  cap) body='b := r.data[:cap(r.data)]; b[0] = 2' ;;
+  nonconstant) helpers='func allocate() []byte { return []byte{9} }'; decl='var rows = []row{{allocate()}}'; body='_ = len(r.data)' ;;
+ esac
+ cat >"$w/fixtures/$name/table_test.go" <<GO
+package $name
+import "testing"
+type row struct { data []byte }
+$helpers
+$decl
+func TestRow(t *testing.T) {
+ for _, r := range rows { $body }
+}
+GO
+ (cd "$w/fixtures"; GOROOT="$gr" go test -p 1 "./$name") >/dev/null
+ rc=0
+ GOROOT="$gr" "$c" translate --source "$w/fixtures" --package "./$name" --postprocess none --out "$w/refuse-$name" >"$w/$name.log" 2>&1 || rc=$?
+ [[ $rc == 2 && ! -e $w/refuse-$name && ! -L $w/refuse-$name ]]
+ if ! grep -Eq 'nested byte (test row permits|table requires)' "$w/$name.log"; then
+  cat "$w/$name.log" >&2; exit 1
+ fi
+done
+cat >"$w/fixtures/diagnostic/table_test.go" <<'GO'
+package diagnostic
+import ("bytes"; "errors"; "testing")
+type row struct { data []byte; text string }
+var rows = []row{{[]byte{0, 0xff}, "ok"}, {nil, "nil"}, {[]byte{}, "empty"}}
+var first = errors.New("same")
+var second = errors.New("same")
+var checks = []struct { err error }{{first}}
+func TestFixture(t *testing.T) {
+ for i, r := range rows {
+  if i == 0 && (!bytes.Equal(r.data, []byte{0, 0xff}) || len(r.data) != 2 || cap(r.data) != 2 || r.data[1] != 0xff) { t.Fatal("fixture data lost") }
+  if i != 0 && len(r.data) != 0 { t.Fatal("expected empty bytes") }
+ }
+ rows := 99
+ if rows != 99 { t.Fatal("lexical shadow failed") }
+ expected := first
+ for _, r := range checks {
+  first := r.err
+  if first != expected || first == second { t.Fatal("lost error identity") }
+  first = second
+  if first == expected || r.err != expected { t.Fatal("local rebinding changed the fixture") }
+ }
+}
+func TestQuote(t *testing.T) {
+ for _, r := range rows { t.Errorf("RG-DUMP %#v %#v", r.text, r.data) }
+ for _, s := range []string{"n\n", "é", "\xff", "\ufeff"} { t.Errorf("RG-QUOTE %#v", s) }
+}
+GO
+(cd "$w/fixtures"; GOROOT="$gr" go test -p 1 -run '^TestFixture$' ./diagnostic) >/dev/null
+rc=0
+(cd "$w/fixtures"; GOROOT="$gr" go test -p 1 -run '^TestQuote$' ./diagnostic) >"$w/quote.go" 2>&1 || rc=$?
+[[ $rc == 1 ]]
+GOROOT="$gr" "$c" translate --source "$w/fixtures" --package ./diagnostic --postprocess none --out "$w/probe"
+PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/probe/Cargo.toml" -- g_TestFixture >"$w/probe-ok" 2>&1
+grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$w/probe-ok"
+rc=0
+PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/probe/Cargo.toml" -- g_TestQuote >"$w/quote.rust" 2>&1 || rc=$?
+[[ $rc == 101 ]]
+sed -n 's/^.*\(RG-\(DUMP\|QUOTE\) .*\)$/\1/p' "$w/quote.go" >"$w/quote.rows"
+[[ $(wc -l <"$w/quote.rows") == 7 ]]
+grep '^RG-\(DUMP\|QUOTE\) ' "$w/quote.rust" | cmp - "$w/quote.rows"
+# Activate each new fixture mechanism in isolation. Go calls Mark before
+# the division trap. Ordinary eager Rust would otherwise change that trace.
+mkdir -p "$w/fixtures"/{orderbyte,ordererror,observer}
+for name in orderbyte ordererror; do
+ cat >"$w/fixtures/$name/p.go" <<GO
+package $name
+func Mark(b []byte) int { b[0] = 7; return 1 }
+func Run(b []byte, d int) int { return 10/d + Mark(b) }
+GO
+done
+cat >"$w/fixtures/orderbyte/p_test.go" <<'GO'
+package orderbyte
+import "testing"
+type row struct { data []byte }
+var rows = []row{{[]byte{9}}}
+func TestFixture(t *testing.T) {
+ for _, r := range rows { if len(r.data) != 1 { t.Fatal("wrong bytes") } }
+}
+GO
+cat >"$w/fixtures/ordererror/p_test.go" <<'GO'
+package ordererror
+import ("testing"; "errors")
+var first = errors.New("x")
+var rows = []struct { err error }{{first}}
+func TestFixture(t *testing.T) {
+ for _, r := range rows { v := r.err; if v != first { t.Fatal("wrong error") } }
+}
+GO
+cat >"$w/fixtures/observer/observer_test.go" <<'GO'
+package observer
+import (
+ "testing"
+ "fixture.example/hexunits/orderbyte"
+ "fixture.example/hexunits/ordererror"
+)
+func check(t *testing.T, run func([]byte,int) int) {
+ b := []byte{0}
+ defer func(){
+  if recover() == nil || b[0] != 7 { t.Fatal("expected mutation before division trap", b) }
+ }()
+ run(b,0)
+}
+func TestObserver(t *testing.T) { check(t, orderbyte.Run); check(t, ordererror.Run) }
+GO
+(cd "$w/fixtures"; GOROOT="$gr" go test -p 1 ./orderbyte ./ordererror ./observer) >/dev/null
+for name in orderbyte ordererror; do
+ rc=0
+ GOROOT="$gr" "$c" translate --source "$w/fixtures" --package "./$name" --postprocess none --out "$w/refuse-$name" >"$w/$name.log" 2>&1 || rc=$?
+ [[ $rc == 2 && ! -e $w/refuse-$name && ! -L $w/refuse-$name ]]
+ if ! grep -Fq 'binary operands mix calls with potentially trapping operands' "$w/$name.log"; then
+  cat "$w/$name.log" >&2; exit 1
+ fi
+done
+echo 'PASS: all 12 stock Hex units in Go, 6 original units in Go-free Rust debug/release, fixture mutant rejected, 5 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'

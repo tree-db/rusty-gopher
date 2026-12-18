@@ -102,6 +102,35 @@ func stringTableType(t types.Type) *types.Struct {
 	return r
 }
 
+// Nested byte tables are private test data. Both their construction
+// and each use are checked before emitting the per-thread Rust fixture.
+func byteTestTableType(t types.Type) *types.Struct {
+	q, ok := types.Unalias(t).(*types.Slice)
+	if !ok {
+		return nil
+	}
+	row, ok := q.Elem().Underlying().(*types.Struct)
+	if !ok {
+		return nil
+	}
+	hasBytes := false
+	for i := 0; i < row.NumFields(); i++ {
+		f := row.Field(i)
+		if f.Embedded() || f.Name() == "_" || row.Tag(i) != "" {
+			return nil
+		}
+		if goBytes(f.Type()) {
+			hasBytes = true
+		} else if testPrintScalar(f.Type()) == nil || goFloat32(f.Type()) || goFloat64(f.Type()) {
+			return nil
+		}
+	}
+	if !hasBytes {
+		return nil
+	}
+	return row
+}
+
 // Exact test fixture errors are nil, existing read-only singleton errors,
 // or a recognized comparable scalar Error value. No constructor or
 // arbitrary out-of-package value may run while a lazy fixture is built.
@@ -251,6 +280,7 @@ func (e Emitter) constantRuneRows(s *ast.ValueSpec, row *types.Struct) bool {
 		return false
 	}
 	info := e.p.Info
+	byteTable := byteTestTableType(info.TypeOf(l)) != nil
 	for _, item := range l.Elts {
 		rec, ok := ast.Unparen(item).(*ast.CompositeLit)
 		if !ok || !types.Identical(info.TypeOf(rec).Underlying(), row) {
@@ -263,7 +293,19 @@ func (e Emitter) constantRuneRows(s *ast.ValueSpec, row *types.Struct) bool {
 			if info.Types[elt].Value != nil || e.constantTestString(elt) {
 				continue
 			}
+			if byteTable && e.nilLiteral(elt) {
+				continue
+			}
 			mat, ok := ast.Unparen(elt).(*ast.CompositeLit)
+			if ok && byteTable && goBytes(info.TypeOf(mat)) {
+				for _, item := range mat.Elts {
+					v := info.Types[item].Value
+					if v == nil || v.Kind() != constant.Int {
+						return false
+					}
+				}
+				continue
+			}
 			if ok && testStringSlice(info.TypeOf(mat)) {
 				for _, item := range mat.Elts {
 					v := item
@@ -330,6 +372,11 @@ func (c *Compiler) collectTestRuneRows() {
 					if row == nil {
 						row, label = testErrorTableType(v.Type()), "flat error"
 					}
+					if row == nil && len(s.Values) == 1 {
+						if lit, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit); ok && len(lit.Elts) != 0 {
+							row, label = byteTestTableType(v.Type()), "nested byte"
+						}
+					}
 					if row == nil {
 						continue
 					}
@@ -344,6 +391,9 @@ func (c *Compiler) collectTestRuneRows() {
 						c.testRuneTables = map[*types.Var]bool{}
 					}
 					c.testRuneTables[v] = true
+					if label == "nested byte" {
+						c.testFixtureReadOrder = true
+					}
 					if label == "flat error" {
 						if c.testErrorRows == nil {
 							c.testErrorRows = map[*types.Struct]bool{}
@@ -446,6 +496,9 @@ func (e Emitter) verifyTestRuneRowUses(file *ast.File) {
 		}
 		if e.runeRowRead(x, parents[x]) {
 			return true
+		}
+		if goBytes(e.p.Info.TypeOf(sel)) {
+			e.c.bad(x.Pos(), "test-rune-table", "nested byte test row permits only value reads, len/cap, typed bytes.Equal, and direct test diagnostics")
 		}
 		if testStringSlice(e.p.Info.TypeOf(x)) {
 			e.c.bad(x.Pos(), "test-rune-table", "nested string test row permits only value reads, len/cap, and range of string fields")
@@ -563,6 +616,19 @@ func (e Emitter) runeRowRead(x ast.Expr, parent ast.Node) bool {
 		return true
 	}
 	if goError(t) {
+		// An error interface is copied by value into a fresh local slot.
+		// The admitted fixture values cannot expose a mutable record;
+		// rebinding the new slot therefore cannot change the row.
+		if a, ok := parent.(*ast.AssignStmt); ok && a.Tok == token.DEFINE && len(a.Rhs) == 1 && a.Rhs[0] == x && len(a.Lhs) == 1 {
+			id, ok := a.Lhs[0].(*ast.Ident)
+			if ok {
+				local, _ := e.p.Info.Defs[id].(*types.Var)
+				if local != nil && id.Name != "_" && goError(local.Type()) {
+					e.c.testFixtureReadOrder = true
+					return true
+				}
+			}
+		}
 		if op, ok := parent.(*ast.BinaryExpr); ok {
 			return op.Op == token.EQL || op.Op == token.NEQ
 		}
@@ -580,7 +646,13 @@ func (e Emitter) runeRowRead(x ast.Expr, parent ast.Node) bool {
 			return len(call.Args) == 1 && call.Args[0] == x
 		}
 	}
-	if !testRuneSlice(t) && !testStringSlice(t) && !goError(t) {
+	if goBytes(t) && e.c.pkgs["bytes"] == nil {
+		f := e.c.standardImportedFunc(e.p, call)
+		if f != nil && f.Pkg().Path() == "bytes" && f.Name() == "Equal" {
+			return len(call.Args) == 2 && (call.Args[0] == x || call.Args[1] == x)
+		}
+	}
+	if !testRuneSlice(t) && !testStringSlice(t) && !goError(t) && !goBytes(t) {
 		return false
 	}
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)

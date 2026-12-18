@@ -1,4 +1,4 @@
-use go2rust_output::PACKAGE::{g_Convert, g_Header};
+use go2rust_output::PACKAGE::{g_Convert, g_Header, g_Required, g_Separated};
 use go2rust_output::go_slice::Slice;
 use std::fmt::Write;
 
@@ -31,5 +31,7 @@ fn main() {
         for i in 0..input.len() as usize { write!(&mut result,"{:02x}",input.get(i)).unwrap(); }
         result.push(' ');
     }
-    println!("{result}");
+    let sep = g_Separated(Slice::literal(vec![b'a']));
+    let req = g_Required(Slice::literal(vec![b'a']));
+    println!("{result}{:?} {:?}", std::str::from_utf8(sep.bytes()).unwrap(), std::str::from_utf8(req.bytes()).unwrap());
 }

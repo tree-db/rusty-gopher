@@ -46,7 +46,8 @@ cp "$d/oracle/leveldb-bloom/probe.go.in" "$w/source/cmd/probe/main.go"
 test "$(wc -l <"$w/expected")" -eq 4097
 
 mkdir -p "$w/cast/cmd/go" "$w/unsafe-cap" "$w/unsafe-order" "$w/method-cap"
-for f in cast unsafe-cap unsafe-order method-cap; do
+for f in cast unsafe-cap unsafe-order method-cap snapshot-direct snapshot-argument snapshot-nested; do
+ mkdir -p "$w/$f"
  printf 'module example.invalid/%s\n\ngo 1.26\n' "$f" >"$w/$f/go.mod"
 done
 cp "$d/oracle/leveldb-bloom/cast.go.in" "$w/cast/cast.go"
@@ -79,7 +80,33 @@ func As(x []byte) A { return A(x) }
 func Mark(b []byte) int { b[0]=7; return 1 }
 func Observe(b []byte, d int) int { return 10/d + Mark(b) }
 EOF
-for f in unsafe-cap unsafe-order method-cap; do
+# A byte-to-string snapshot reads the live backing; a mere nominal cast
+# copies the slice header. Pin Go's observed order before requiring refusal
+# of each mixed expression shape.
+for f in snapshot-direct snapshot-argument snapshot-nested; do
+ case "$f" in
+  snapshot-direct) expression='string(A(b))+mark(b)' ;;
+  snapshot-argument) expression='join(string(A(b)),mark(b))' ;;
+  snapshot-nested) expression='(string(A(b))+"")+join(mark(b),"")' ;;
+ esac
+ cat >"$w/$f/p.go" <<EOF
+package witness
+type A []byte
+func mark(b []byte) string { b[0]='z'; return "!" }
+func join(a,b string) string { return a+b }
+func Snapshot(b []byte) string { return $expression }
+EOF
+ cat >"$w/$f/p_test.go" <<'EOF'
+package witness
+import "testing"
+func TestSnapshot(t *testing.T) {
+ b:=[]byte{'a'}
+ if got:=Snapshot(b); got!="z!" || b[0]!='z' { t.Fatal(got,b) }
+}
+EOF
+ (cd "$w/$f"; go test -p 1 .) >/dev/null
+done
+for f in unsafe-cap unsafe-order method-cap snapshot-direct snapshot-argument snapshot-nested; do
  (cd "$w/$f"; go test -p 1 .) >/dev/null
  if "$compiler" translate --source "$w/$f" --package . --tests omit --append-profile "$profile" --postprocess none --out "$w/refused-$f" >"$w/$f.log" 2>&1; then
    echo "unexpected acceptance: $f" >&2; exit 1
@@ -89,6 +116,9 @@ done
 grep -Fq 'dynamic string-to-byte conversion may expose unmodeled slice capacity' "$w/unsafe-cap.log"
 grep -Fq 'dynamic string-to-byte conversion may expose unmodeled slice capacity' "$w/method-cap.log"
 grep -Fq 'named slice cast graph mixes calls with potentially trapping operands' "$w/unsafe-order.log"
+for f in snapshot-direct snapshot-argument snapshot-nested; do
+ grep -Fq 'separate a map, pointer or slice read from sibling calls into separate statements' "$w/$f.log"
+done
 
 install_probe() {
  local root=$1 template=$2 mod

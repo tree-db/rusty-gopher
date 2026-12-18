@@ -47,7 +47,7 @@ else
  test "$?" = 2
 fi
 test ! -e "$w/unrun-original"
-grep -Eq '"path":"encoding/hex/hex_test.go".*"line":21.*nonconstant global table element' "$w/unit-examples.log"
+grep -Eq '"path":"encoding/hex/hex_test.go".*"line":51.*table may only be ranged with fresh local variables' "$w/unit-examples.log"
 
 python3 -E - "$o" "$gr/src" "$w/hex" "$w/go-listed" "$w/go-original" <<'PY'
 import hashlib,json,re,sys
@@ -136,4 +136,4 @@ if [[ -n ${STOCK_HEX_REPLAY_OUT:-} ]]; then
  cp -- "$w"/{go-listed,go-original,unit-examples.log,cases,go.out,rust-debug.out,rust-release.out,mutant.out} "$STOCK_HEX_REPLAY_OUT"
  cp -- "$w"/{go-control-*.out,rust-control-*.out,rust-forwarded-*.out,rust-grow_*.out,rust-grow_*.err,refused-control-*.log} "$STOCK_HEX_REPLAY_OUT"
 fi
-echo 'PASS: stock encoding/hex, 12 production functions, 1186 byte-exact Go/Rust comparisons in both profiles, 22 atomic negative controls, mutation detected (0 original tests counted as native)'
+echo 'PASS: stock encoding/hex, 12 production functions, 1186 byte-exact Go/Rust comparisons in both profiles, 22 atomic negative controls, mutation detected (this production-only replay runs no native original tests)'
