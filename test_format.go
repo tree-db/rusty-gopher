@@ -46,7 +46,8 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			e.reject(n, issue)
 		}
 		i = d.end
-		if d.decimalPadding != 0 && !e.directPaddedDecimalSprintf(n) {
+		testPaddedHex := d.verb == 'x' && d.decimalPadding != 0 && diagnostics && e.typedTestNumericDiagnostic(n)
+		if d.decimalPadding != 0 && !testPaddedHex && !e.directPaddedDecimalSprintf(n) {
 			if d.verb == 'x' {
 				e.reject(n, "zero-padded hex format requires direct fmt.Sprintf")
 			}
@@ -88,7 +89,7 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			e.noteTestFixtureReadArg(n, arg-1)
 		}
 		if diagnostics {
-			if form := e.numericTestDirective(d, typ); form != "" {
+			if form := e.numericTestDirective(d, typ); form != "" && (d.decimalPadding == 0 || testPaddedHex) {
 				if !e.c.numericTestDiagOrder {
 					e.reject(n, "missing scoped numeric test diagnostic proof")
 				}

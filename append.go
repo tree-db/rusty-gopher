@@ -12,6 +12,7 @@ import (
 
 const heapBuildFlag = "-gcflags=all=-d=variablemakethreshold=0"
 const heapMode = "go1.26.3-linux-amd64-v1-heap"
+const heapPureGoMode = "go1.26.3-linux-amd64-v1-heap-purego"
 const heapNoInlineMode = "go1.26.3-linux-amd64-v1-heap-noinline"
 
 var heapSources = map[string]string{
@@ -35,7 +36,7 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 		goFlag += " -l"
 	}
 
-	command := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS", "GOROOT")
+	command := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS", "GOROOT", "CGO_ENABLED")
 	command.Dir = root
 	raw, e := command.Output()
 	if e != nil {
@@ -45,7 +46,16 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 	if e = json.Unmarshal(raw, &env); e != nil {
 		fail("append-profile", e.Error())
 	}
-	if env["GOVERSION"] != "go1.26.3" || env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOAMD64"] != "v1" || env["GOEXPERIMENT"] != "" || env["GOFLAGS"] != "" {
+	// A separate, exact selection-only profile can read existing pure-Go
+	// build variants. The plain and no-inline profiles still forbid GOFLAGS.
+	wantFlags, wantCGO := "", ""
+	if mode == heapPureGoMode {
+		wantFlags, wantCGO = "-tags=purego", "0"
+	}
+	if env["GOVERSION"] != "go1.26.3" || env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOAMD64"] != "v1" || env["GOEXPERIMENT"] != "" || env["GOFLAGS"] != wantFlags || wantCGO != "" && env["CGO_ENABLED"] != wantCGO {
+		if mode == heapPureGoMode {
+			fail("append-profile", "requires Go 1.26.3, linux/amd64 v1, empty GOEXPERIMENT, exact GOFLAGS=-tags=purego and CGO_ENABLED=0")
+		}
 		fail("append-profile", "requires Go 1.26.3, linux/amd64 v1, empty GOEXPERIMENT and GOFLAGS")
 	}
 	var classes string
@@ -63,10 +73,12 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 		}
 	}
 	data, e := json.MarshalIndent(struct {
-		Profile string            `json:"profile"`
-		GoFlag  string            `json:"oracle_go_flag"`
-		Sources map[string]string `json:"go_source_sha256"`
-	}{mode, goFlag, proofSources}, "", "  ")
+		Profile             string            `json:"profile"`
+		GoFlag              string            `json:"oracle_go_flag"`
+		Sources             map[string]string `json:"go_source_sha256"`
+		SelectionGOFLAGS    string            `json:"selection_goflags,omitempty"`
+		SelectionCGOEnabled string            `json:"selection_cgo_enabled,omitempty"`
+	}{mode, goFlag, proofSources, wantFlags, wantCGO}, "", "  ")
 	if e != nil {
 		fail("append-profile", e.Error())
 	}

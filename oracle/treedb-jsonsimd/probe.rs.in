@@ -1,0 +1,13 @@
+use go2rust_output::{go_slice::Slice, PKG::g_ScanStringEnd};
+use std::io::{self, BufRead};
+fn main(){
+    for line in io::stdin().lock().lines() {
+        let line=line.unwrap();
+        let f=line.split_ascii_whitespace().collect::<Vec<_>>();
+        assert_eq!(f.len(),2);
+        let v=if f[0]=="-" { Slice::default() } else {
+            Slice::literal((0..f[0].len()).step_by(2).map(|i|u8::from_str_radix(&f[0][i..i+2],16).unwrap()).collect())
+        };
+        println!("{}",g_ScanStringEnd(v,f[1].parse().unwrap()));
+    }
+}

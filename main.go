@@ -344,7 +344,7 @@ func run() (exit int) {
 	})
 	testFixtures := f.String("test-fixtures", "", "snapshot one flat fixture directory under the selected test package")
 	out := f.String("out", "", "new output directory")
-	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline suffix opts into returned rune-byte capacities)")
+	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
@@ -355,8 +355,11 @@ func run() (exit int) {
 	default:
 		fail("postprocess-mode", "expected fix, check, fmt or none")
 	}
-	if *appendProfile != "" && *appendProfile != heapMode && *appendProfile != heapNoInlineMode {
+	if *appendProfile != "" && *appendProfile != heapMode && *appendProfile != heapNoInlineMode && *appendProfile != heapPureGoMode {
 		fail("append-profile", "unrecognized profile")
+	}
+	if *appendProfile == heapPureGoMode && (*selector == "" || *stockStdlib) {
+		fail("append-profile", "purego heap profile requires an explicit package in a Go module")
 	}
 	if *appendProfile == heapNoInlineMode && *selector == "" {
 		fail("append-profile", "no-inline heap profile requires an explicit --package")
