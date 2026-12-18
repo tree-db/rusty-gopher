@@ -115,6 +115,7 @@ type Compiler struct {
 	usesSlicedUnsignedUpdate bool
 
 	staticStringMapLookup      bool
+	usesStaticRecordCollection bool
 	staticStringMapLookupOrder bool
 	closedTestTBOrder          bool
 
@@ -1435,6 +1436,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
 		if v := e.arraySlotVar(n.X); v != nil {
 			return e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ")"
+		}
+		if code, ok := e.staticRecordMapRead(n); ok {
+			return code
 		}
 		if m := e.mapType(info.TypeOf(n.X), n); m != nil {
 			return e.mapGet(n, m)

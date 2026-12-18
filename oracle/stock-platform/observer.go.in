@@ -1,0 +1,53 @@
+package main
+
+import (
+    "encoding/hex"
+    "fmt"
+
+    "replay.invalid/platform/platform"
+)
+
+var systems = []string{"aix","android","darwin","dragonfly","freebsd","illumos","ios","js","linux","netbsd","openbsd","plan9","solaris","wasip1","windows","", "weird/os", "LInUx", "\xff", "日本語"}
+var machines = []string{"386","amd64","arm","armbe","arm64","arm64be","loong64","mips","mips64","mips64le","mipsle","ppc64","ppc64le","riscv64","s390x","sparc64","wasm","", "weird/arch", "AMD64", "\xff", "日本語"}
+var compilers = []string{"gc","gccgo","other"}
+var modes = []string{"archive","c-archive","c-shared","default","exe","pie","shared","plugin","unknown",""}
+
+func main() {
+    fmt.Printf("list:%d\n", len(platform.List))
+    for _, p := range platform.List {
+        fmt.Printf("list:%x/%x/%x\n", p.GOOS, p.GOARCH,p.String())
+    }
+    fmt.Printf("cases:%d\n", len(systems)*len(machines))
+    for _, os := range systems {
+        for _, arch := range machines {
+            p := platform.OSArch{GOOS: os, GOARCH: arch}
+            bits := []bool{
+                platform.RaceDetectorSupported(os,arch),
+                platform.MSanSupported(os,arch),
+                platform.ASanSupported(os,arch),
+                platform.FuzzSupported(os,arch),
+                platform.FuzzInstrumented(os,arch),
+                platform.MustLinkExternal(os,arch,false),
+                platform.MustLinkExternal(os,arch,true),
+                platform.InternalLinkPIESupported(os,arch),
+                platform.DefaultPIE(os,arch,false),
+                platform.DefaultPIE(os,arch,true),
+                platform.ExecutableHasDWARF(os,arch),
+                platform.CgoSupported(os,arch),
+                platform.FirstClass(os,arch),
+                platform.Broken(os,arch),
+            }
+            for _, c := range compilers {
+                for _, m := range modes {
+                    bits=append(bits,platform.BuildModeSupported(c,m,os,arch))
+                }
+            }
+            v := make([]byte,len(bits))
+            for i, b := range bits {
+                if b {v[i]='1'} else {v[i]='0'}
+            }
+            key := hex.EncodeToString([]byte(p.String()))
+            fmt.Printf("%s:%s\n",key,v)
+        }
+    }
+}

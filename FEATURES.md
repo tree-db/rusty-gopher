@@ -959,4 +959,5 @@ a length-only control. Same-package benchmark replay is unchanged.
   32 subtests, plus the upstream stdout Example, pass in Go-free Rust.
   A direct Example `fmt.Println` with builtin binary64 uses the existing
   nearest-even decimal formatter. [Exact replay](GO-PIECEWISELINEAR-REPLAY.md).
+- [Stock platform metadata](STOCK-PLATFORM-REPLAY.md): both unchanged Go production files translated; private constant record maps and checked public record slices. 492 byte-exact comparisons per native Rust profile; the original generator test is Go-only.
 - [String metrics (smetrics)](SMETRICS-REPLAY.md): all 14 unchanged Go files, seven original unit roots, and 4,096 exact all-API comparisons per Rust profile. Scoped binary64 scalar increments and private value-only pointer fixture tables.
