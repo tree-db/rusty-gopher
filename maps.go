@@ -472,7 +472,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "integer min/max graph mixes calls with potentially trapping operands")
 			case len(e.c.localUnsignedUpdates) != 0:
 				e.checkSiblingTrapOrder(group, "local unsigned array update graph mixes calls with potentially trapping operands")
-			case e.c.bitsRotate64Order:
+			case e.c.bitsRotateOrder:
 				e.checkSiblingTrapOrder(group, "bit rotation graph mixes calls with potentially trapping operands")
 			case e.c.byteCompareOrder:
 				e.checkSiblingTrapOrder(group, "byte cmp.Compare graph mixes calls with potentially trapping operands")
@@ -813,7 +813,7 @@ func (e Emitter) readOnlyCallEffect(call *ast.CallExpr) readOnlyEffect {
 	if e.guardedEndianCalls[call] {
 		return provedLegacyRead
 	}
-	if e.totalBitsTrailingZeros8(call) {
+	if e.totalBitsTrailingZeros8(call) || e.totalBitsRotate(call) {
 		return provedLegacyRead
 	}
 	var obj types.Object

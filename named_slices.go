@@ -176,7 +176,7 @@ func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
 	if e.guardedEndianCalls[c] {
 		return true, false
 	}
-	if e.totalBitsTrailingZeros8(c) {
+	if e.totalBitsTrailingZeros8(c) || e.totalBitsRotate(c) {
 		return true, false
 	}
 	return true, true

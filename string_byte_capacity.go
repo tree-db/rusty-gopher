@@ -131,6 +131,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "proved bounded endian reads"
 	case c.usesBitsTrailingZeros8:
 		feature = "math/bits.TrailingZeros8"
+	case c.usesFixedFieldBitwise:
+		feature = "proved direct numeric field bitwise compound writes"
+	case c.usesRotate32:
+		feature = "math/bits.RotateLeft32"
 	case c.usesNativeBitCounts != 0:
 		feature = "native bit counts"
 	case c.exactFloatMath["IsInf"] || c.exactFloatMath["IsNaN"]:

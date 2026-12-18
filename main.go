@@ -64,7 +64,9 @@ type Compiler struct {
 	numericWordRecordOrder  bool
 	groupedZeroGlobalOrder  bool
 	integerExtremumOrder    bool
-	bitsRotate64Order       bool
+	bitsRotateOrder         bool
+	hasNativeRotate32Graph  bool
+	fixedFieldBitwiseOrder  bool
 	bitsTrailingZeros8Order bool
 	nativeBitCountOrder     bool
 	floatPredicateOrder     bool
@@ -264,6 +266,8 @@ type Compiler struct {
 	usesBinaryReadUvarint, usesBinaryVarint bool
 	usesBitsLen64                           bool
 	usesRotate64                            bool
+	usesRotate32                            bool
+	usesFixedFieldBitwise                   bool
 	usesGuardedEndianOrder                  bool
 	usesBitsTrailingZeros8                  bool
 	usesNativeBitCounts                     nativeBitCount
@@ -843,8 +847,8 @@ type Emitter struct {
 
 	safeByteRangeReads    map[*ast.IndexExpr]bool
 	guardedByteSuffixes   map[*ast.SliceExpr]bool
-	guardedEndianSlices map[*ast.SliceExpr]bool
-	guardedEndianCalls map[*ast.CallExpr]bool
+	guardedEndianSlices   map[*ast.SliceExpr]bool
+	guardedEndianCalls    map[*ast.CallExpr]bool
 	countedIntScalarCalls map[*ast.CallExpr]bool
 }
 
@@ -1784,8 +1788,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if e.exactBytesLexCompare(n) {
 			return e.emitBytesLexCompare(n)
 		}
-		if e.exactBitsRotate64(n) {
-			return e.emitBitsRotate64(n)
+		if width := e.exactBitsRotateWidth(n); width != 0 {
+			return e.emitBitsRotate(n, width)
 		}
 		if e.exactBitsTrailingZeros8(n) {
 			return e.emitBitsTrailingZeros8(n)
@@ -3014,8 +3018,8 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		if n.Tok == token.OR_ASSIGN || n.Tok == token.AND_ASSIGN || n.Tok == token.XOR_ASSIGN || n.Tok == token.AND_NOT_ASSIGN {
 			id, ok := ast.Unparen(n.Lhs[0]).(*ast.Ident)
-			if !ok || e.globalVar(id) != nil {
-				e.reject(n, "integer bitwise compound assignment requires a local binding")
+			if (!ok || e.globalVar(id) != nil) && !e.acceptsFixedFieldBitwise(n) {
+				e.reject(n, "integer bitwise compound assignment requires a local binding or proved direct value field")
 			}
 			ty := e.basic(t, n)
 			if ty[0] != 'i' && ty[0] != 'u' {
@@ -3503,7 +3507,9 @@ func (c *Compiler) emit() {
 	c.collectItoaOrder()
 	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()
-	c.collectBitsRotate64Order()
+	c.collectBitsRotateOrder()
+	c.collectNativeRotate32Source()
+	c.collectFixedFieldBitwiseOrder()
 	c.collectBitsTrailingZeros8Order()
 	c.collectNativeBitCountOrder()
 	c.collectFloatPredicateOrder()
