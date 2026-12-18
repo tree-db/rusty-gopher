@@ -1,0 +1,45 @@
+use crate::{go_bytealg as b, go_string::Str, p_44ae19211737ef64 as s};
+use std::io::{BufRead, BufReader};
+
+fn decode(h: &str) -> Vec<u8> {
+    assert_eq!(h.len() % 2, 0);
+    (0..h.len()).step_by(2)
+        .map(|i| u8::from_str_radix(&h[i..i+2],16).unwrap()).collect()
+}
+fn hex(x: &Str) -> String {
+    use std::fmt::Write;
+    let mut h = String::new();
+    for &v in x.bytes() { write!(&mut h, "{v:02x}").unwrap(); }
+    h
+}
+
+#[test]
+fn observe() {
+    let path = std::env::var("STRINGSLITE_CASES").unwrap();
+    for line in BufReader::new(std::fs::File::open(path).unwrap()).lines() {
+        let line = line.unwrap();
+        let row: Vec<_> = line.split('\t').collect();
+        assert_eq!(row.len(),6);
+        let a = Str::new(&decode(row[1]));
+        let n = Str::new(&decode(row[2]));
+        let p = Str::new(&decode(row[3]));
+        let z = Str::new(&decode(row[4]));
+        let ch = row[5].parse::<u8>().unwrap();
+        let (x,y,f) = s::g_Cut(a.clone(), n.clone());
+        let (y2,f2) = s::g_CutPrefix(a.clone(), p.clone());
+        let (y3,f3) = s::g_CutSuffix(a.clone(), z.clone());
+        let cl = s::g_Clone(a.clone());
+        if a.len() > 0 { assert_ne!(a.bytes().as_ptr(), cl.bytes().as_ptr()); }
+        let (key1,pow1) = b::hash(n.bytes());
+        let (key2,pow2) = b::hash_rev(n.bytes());
+        let (h1,h2) = if n.len() <= a.len() {
+            (b::rk(a.bytes(),n.bytes()), b::rk_last(a.bytes(),n.bytes()))
+        } else { (-2,-2) };
+        println!("obs:{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            row[0],s::g_HasPrefix(a.clone(),p.clone()),s::g_HasSuffix(a.clone(),z.clone()),
+            s::g_IndexByte(a.clone(),ch),s::g_Index(a.clone(),n.clone()),
+            hex(&x),hex(&y),f,hex(&y2),f2,hex(&y3),f3,
+            hex(&s::g_TrimPrefix(a.clone(),p.clone())),
+            hex(&s::g_TrimSuffix(a.clone(),z.clone())),hex(&cl),key1,pow1,key2,pow2,h1,h2);
+    }
+}

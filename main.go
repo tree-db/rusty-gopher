@@ -178,6 +178,11 @@ type Compiler struct {
 	hasStandardAuditBits   bool
 	hasStandardAuditUTF8   bool
 	hasStandardAuditBinary bool
+	hasStandardBytealg     bool
+	bytealgOrder           bool
+	bytealgOps             bytealgOperation
+	usesStringliteMaxLen   bool
+	stockStringliteBytes   []byte
 
 	root                 string
 	workspaceOff         bool
@@ -554,6 +559,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	c := &Compiler{root: root, workspaceOff: selector != "", fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
 	if standard != nil {
 		c.stockArithmetic = standard.arithmetic()
+		if standard.want["internal/stringslite"] {
+			c.stockStringliteBytes = readBytealgPinnedSource(root, stockStringlitePath, stockStringliteSHA)
+		}
 	}
 	if pinTestByteInputs {
 		c.parsedByteCapInputs = map[string][]byte{}
@@ -764,6 +772,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	return c
 }
 func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
+	if raw := c.stockStringliteSource(path); raw != nil {
+		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
+	}
 	if c.stockArithmetic != nil {
 		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
 			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
@@ -1601,6 +1612,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
+		if e.stockStringliteMaxLen(n) {
+			return "31i64"
+		}
 		if out := e.ioSentinel(n); out != "" {
 			return out
 		}
@@ -1910,6 +1924,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
 			return e.integerExtremum(n, builtin)
+		}
+		if code := e.emitBytealgCall(n); code != "" {
+			return code
 		}
 		if code := e.runeUnicodeCall(n); code != "" {
 			return code
@@ -2642,6 +2659,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "decimal ParseUint"
 		case e.c.constStringArrayRowsOrder:
 			guardedBuiltinGraph = "constant string array test rows"
+		case e.c.bytealgOrder:
+			guardedBuiltinGraph = "native stock byte algorithms"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -3732,6 +3751,7 @@ func (c *Compiler) emit() {
 	c.collectPointerZeroTailMakes()
 	c.collectWordRecordsAndGroupedGlobals()
 	c.collectStringCursorOrder()
+	c.collectBytealgOrder()
 	c.collectStringPartitionOrder()
 	c.collectUTF8RuneCodecOrder()
 	c.collectPaddedDecimalOrder()
@@ -4014,6 +4034,9 @@ func (c *Compiler) emit() {
 			}
 			c.files[dst] = []byte(body.String())
 			raw, captured := c.parsedByteCapInputs[abs]
+			if st := c.stockStringliteSource(abs); st != nil {
+				raw, captured = st, true
+			}
 			if !captured && c.stockArithmetic != nil {
 				raw, captured = c.stockArithmetic.packageSource[abs]
 			}
@@ -4174,6 +4197,7 @@ func (c *Compiler) emit() {
 	c.emitExactSlices(&top)
 	c.emitSortInterface(&top)
 	c.emitStringCursors(&top)
+	c.emitBytealg(&top)
 	c.emitUTF8RuneCodecs(&top)
 	c.emitRuneUnicode(&top)
 	if c.usesShortFloatDiag {

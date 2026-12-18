@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/stringslite/strings.go",
+      "rust": "src/ported/internal/stringslite/strings.rs",
+      "package": "internal/stringslite",
+      "role": "production",
+      "sha256": "764f3227e30300d0227b8c971aa718032232aa16370535476dd8e7e830fa4985"
+    }
+  ],
+  "not_selected": null
+}

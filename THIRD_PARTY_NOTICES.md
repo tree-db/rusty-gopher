@@ -140,3 +140,4 @@ under its included [MIT license](upstream/avvmoto-buf-readerat-a17c8cb/LICENSE).
 
 The unchanged [natural v1.0.0 package](https://github.com/maruel/natural/tree/43ad3fe5fd87502a0672a9dc2e03d43987ca7617)
 is archived in `upstream/natural-v100` under its included [Apache 2.0 license](upstream/natural-v100/LICENSE).
+- [Original Go stringslite and generated Rust](STOCK-STRINGSLITE-REPLAY.md) retain the included [Go BSD license](upstream/go-stock-stringslite/LICENSE) and [patent grant](upstream/go-stock-stringslite/PATENTS). The Rabin–Karp compatibility runtime implements the pinned Go bytealg polynomial semantics.

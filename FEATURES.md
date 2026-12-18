@@ -977,3 +977,5 @@ a length-only control. Same-package benchmark replay is unchanged.
 - [Original pgx reader callback rosters](JACKC-PGX-READ-CALLBACKS.md): bounded noncapturing unit-test function rosters close all 23 unchanged pgx read and write tests; captured, escaping, and general function-map forms remain unsupported.
 
 - [Portable TreeDB column kernels](TREEDB-COLSIMD-REPLAY.md): both unchanged `purego` production files and 2,048 independent byte-exact observations per Go-free Rust profile. Maps typed `math/bits.OnesCount64` and `TrailingZeros64` to native Rust. All nine original tests pass in Go; none are claimed native.
+
+- [Stock Go stringslite](STOCK-STRINGSLITE-REPLAY.md): the complete unchanged production file and 4,096 exact all-API comparisons per Go-free Rust profile. Maps checked bytealg forward/reverse hash and search primitives, without claiming full `strings` or `bytes`.

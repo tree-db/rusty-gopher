@@ -71,6 +71,9 @@ func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
 			return slicesSortOrder
 		}
 	}
+	if id, _, _ := e.exactBytealgCall(n); id != nil {
+		return stringOperandAdapter
+	}
 	if f := e.c.standardImportedFunc(e.p, n); f != nil {
 		if e.stringCursorFor(f) != 0 || stringPartitionFor(f) != 0 {
 			return stringOperandAdapter
