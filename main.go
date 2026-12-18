@@ -58,6 +58,8 @@ type Compiler struct {
 	integerExtremumOrder    bool
 	bitsRotate64Order       bool
 	bitsTrailingZeros8Order bool
+	floatPredicateOrder     bool
+	standardMathPredicates  bool
 	byteCompareOrder        bool
 	countedIntSliceReads    map[*ast.IndexExpr]bool
 	localRuneSlices         map[*ast.CallExpr]ast.Expr
@@ -545,6 +547,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		c.noteAuditedStdlibOrigin(&p)
 		if p.ImportPath == "slices" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.standardOrderedSlices = true
+		}
+		if p.ImportPath == "math" && p.ForTest == "" && p.Standard && p.Goroot {
+			c.standardMathPredicates = true
 		}
 		if p.ImportPath == "unicode" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.opaqueStandardUnicode = &p
@@ -1686,6 +1691,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if e.exactBitsTrailingZeros8(n) {
 			return e.emitBitsTrailingZeros8(n)
+		}
+		if name := e.floatPredicate(n); name != "" {
+			return e.emitFloatPredicate(n, name)
 		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
 			return e.integerExtremum(n, builtin)
@@ -3346,6 +3354,7 @@ func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
 	c.collectBitsTrailingZeros8Order()
+	c.collectFloatPredicateOrder()
 	c.collectByteCompareOrder()
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()

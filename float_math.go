@@ -9,6 +9,9 @@ import (
 // Match the compiler's admitted stdlib operations by typed package identity,
 // not by an identifier such as a user function named Abs.
 func (e Emitter) exactMathOrderCall(call *ast.CallExpr) bool {
+	if e.c.floatPredicateOrder && e.floatPredicate(call) != "" {
+		return true
+	}
 	if e.c.pkgs["math"] != nil {
 		return false
 	}

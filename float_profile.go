@@ -74,7 +74,7 @@ func (c *Compiler) recordFloatProfile() {
 	if c.usesFloor {
 		adapters = append(adapters, "math.Floor")
 	}
-	for _, name := range []string{"Abs", "Hypot", "Inf", "Max", "Min", "Sqrt"} {
+	for _, name := range []string{"Abs", "Hypot", "Inf", "IsInf", "IsNaN", "Max", "Min", "Sqrt"} {
 		if c.exactFloatMath[name] {
 			adapters = append(adapters, "math."+name)
 		}

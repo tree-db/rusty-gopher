@@ -129,6 +129,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "singleton bytes.Count"
 	case c.usesBitsTrailingZeros8:
 		feature = "math/bits.TrailingZeros8"
+	case c.exactFloatMath["IsInf"] || c.exactFloatMath["IsNaN"]:
+		feature = "math.IsNaN or math.IsInf"
 	case c.usesItoa:
 		feature = "strconv.Itoa decimal formatting"
 	default:
