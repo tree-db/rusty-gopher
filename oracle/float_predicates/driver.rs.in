@@ -1,0 +1,22 @@
+use go2rust_output::{go_string::Str, PKG as p};
+use std::io::{self, BufRead};
+
+fn main() {
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_ascii_whitespace();
+        let raw = u64::from_str_radix(fields.next().unwrap(), 16).unwrap();
+        let sign = fields.next().unwrap().parse::<i64>().unwrap();
+        assert!(fields.next().is_none());
+        let f = f64::from_bits(raw);
+        let (nan, inf) = p::g_Classify(f, sign);
+        let (got_inf, got_nan, pre, post) = p::g_Observe(f, sign);
+        let (fake_nan, fake_inf) = p::g_Fake(f, sign);
+        println!("{nan} {inf} {got_inf} {got_nan} {pre} {post} {fake_nan} {fake_inf}");
+    }
+    println!(
+        "{} {}",
+        p::g_ExplicitCapacity(Str::new(b"")),
+        p::g_ExplicitCapacity(Str::new(b"abc"))
+    );
+}
