@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -41,7 +42,7 @@ func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage,
 	if ordinary[stem] || c.pkgs[id] != nil {
 		fail("external-test-collision", "external test name collides with a real package: "+stem)
 	}
-	q := &Package{GoPackage: x, rebuiltFmt: rebuiltFmt}
+	q := &Package{GoPackage: x, rebuiltFmt: rebuiltFmt, externalOwner: p}
 	seen := map[string]bool{}
 	for _, n := range append(slices.Clone(p.GoFiles), p.TestGoFiles...) {
 		seen[n] = true
@@ -62,6 +63,22 @@ func (c *Compiler) addExternalTests(p *Package, variants map[string][]GoPackage,
 	}
 	c.pkgs[id] = q
 	return q
+}
+
+// A self dot-import in an authenticated external test package is already
+// resolved file by file by go/types. Require that exact typed package object;
+// identifier lowering then uses the normal fully qualified Rust crate path.
+func (q *Package) externalSelfDotImport(im *ast.ImportSpec) bool {
+	owner := q.externalOwner
+	if owner == nil || owner.Type == nil || q.Info == nil || im.Name == nil || im.Name.Name != "." {
+		return false
+	}
+	path, err := strconv.Unquote(im.Path.Value)
+	if err != nil || path != owner.ImportPath || q.ForTest != owner.ImportPath {
+		return false
+	}
+	imported, ok := q.Info.Defs[im.Name].(*types.PkgName)
+	return ok && imported.Name() == "." && imported.Pkg() == q.Type && imported.Imported() == owner.Type
 }
 
 // A test run can also list rebuilt dependencies reached only by the generated

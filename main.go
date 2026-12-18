@@ -46,6 +46,7 @@ type Package struct {
 	Files             []*ast.File
 	State             int
 	rebuiltFmt        *rebuiltFmtEdge
+	externalOwner     *Package
 	externalTables    map[*types.Var]*externalTableInit
 	externalInitDecls map[*ast.FuncDecl]bool
 }
@@ -3298,6 +3299,9 @@ func (c *Compiler) emit() {
 							}
 							v := strings.Trim(im.Path.Value, "\"")
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
+								if test && p.externalSelfDotImport(im) {
+									continue
+								}
 								e.reject(im, "dot and side-effect imports")
 							}
 							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) {
