@@ -26,6 +26,8 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 - `golang.org/x/text@v0.34.0/internal/stringset`: both files unchanged; original test passes in Go and Rust debug/release; 4,354 independent observations. Duplicate-check mutation fails. Go oracle uses explicit heap profile compiler flags.
 
 Run the per-package verification scripts for receipts, not just cargo check.
+
+- [Native UTF-8 rune codecs](UTF8-RUNE-CODEC.md): the typed reverse string/slice decoders reuse Go-compatible raw Rust decoding and `EncodeRune` uses Rust scalar encoding with checked writes through a live byte slice. No full standard-library port.
 See FEATURE-HISTORY.md for earlier versions.
 
 ## v0.14 verification additions
