@@ -3,7 +3,7 @@
 set -euo pipefail
 d=$(cd -- "$(dirname -- "$0")" && pwd -P)
 w=$(mktemp -d); trap 'rm -rf -- "$w"' EXIT
-mkdir "$w"/{home,tools,pcg,bad,badcap,badguard,badfixture,sharp}
+mkdir "$w"/{home,tools,pcg,bad,badcap,badguard,badfixture,sharp,sharp-cap,sharp-safe}
 export GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1
 unset GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR
 [[ $(go env GOVERSION) == go1.26.3 && $(rustc --version | awk '{print $2}') == 1.93.1 ]]
@@ -60,7 +60,7 @@ for mode in debug release; do
  grep -F '4 passed; 0 failed' "$w/metro-$mode.log"
 done
 
-for p in pcg bad badcap badguard badfixture sharp; do printf 'module example.invalid/pcg-proof\n\ngo 1.26.3\n' >"$w/$p/go.mod"; done
+for p in pcg bad badcap badguard badfixture sharp sharp-cap sharp-safe; do printf 'module example.invalid/pcg-proof\n\ngo 1.26.3\n' >"$w/$p/go.mod"; done
 cat >"$w/pcg/main.go" <<'GO'
 package main
 import ("math/rand/v2"; "fmt")
@@ -168,4 +168,26 @@ grep -Fq "$witness" "$w/sharp-go"
 translate "$w/sharp" "$w/sharp-rust" --tests unit-examples
 if cargo_native "$w/sharp-rust" test >"$w/sharp-out" 2>&1; then exit 1; fi
 grep -Fq "$witness" "$w/sharp-out"
+# %#v is the only newly admitted operation here. It is allowed in the
+# safe program, but must not open the rest of a capacity-sensitive graph.
+cat >"$w/sharp-cap/main.go" <<'GO'
+package sharp
+//go:noinline
+func capacity(s string) int { b := []byte(s); b[0] = 0; return cap(b) }
+GO
+cat >"$w/sharp-cap/main_test.go" <<'GO'
+package sharp
+import "testing"
+func TestCapacity(t *testing.T) {
+ if got := capacity("xyz"); got != 32 { t.Errorf("bad %#v", []byte{byte(got)}) }
+}
+GO
+(cd "$w/sharp-cap"; go test -count=1 .)
+refuse "$w/sharp-cap" denied-sharp-capacity 'dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using byte slice test formatting' --tests unit-examples
+sed 's/b := \[\]byte(s)/b := make([]byte, len(s)); copy(b, []byte(s))/' "$w/sharp-cap/main.go" >"$w/sharp-safe/main.go"
+sed 's/got != 32/got != 3/' "$w/sharp-cap/main_test.go" >"$w/sharp-safe/main_test.go"
+(cd "$w/sharp-safe"; go test -count=1 .)
+translate "$w/sharp-safe" "$w/sharp-safe-rust" --tests unit-examples
+cargo_native "$w/sharp-safe-rust" test >"$w/sharp-safe-rust.log" 2>&1
+grep -Fq '1 passed; 0 failed' "$w/sharp-safe-rust.log"
 echo 'PASS: all 4 unchanged GoMetro unit tests plus 3,281 independent seeded PCG rows per Go-free Rust profile; pointer escape, slice capacity and diagnostic output checked.'

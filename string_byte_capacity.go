@@ -133,6 +133,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "math.IsNaN or math.IsInf"
 	case c.usedPCG:
 		feature = "native math/rand/v2 PCG"
+	case c.sharpDiagnosticOrder:
+		feature = "sharp test diagnostics"
 	case c.usesItoa:
 		feature = "strconv.Itoa decimal formatting"
 	default:

@@ -64,6 +64,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		if diagnostics && d.sharp {
 			switch {
 			case d.verb == 'v' && goBytes(typ):
+				e.c.usesByteStringDiagnostics = true
 				fmt.Fprintf(&b, "{ use std::io::Write as _; if %[1]s.is_nil() { _g_error_line.extend_from_slice(b\"[]byte(nil)\"); } else { _g_error_line.extend_from_slice(b\"[]byte{\"); %[1]s.with_values(|data| { for (i, &v) in data.iter().enumerate() { if i != 0 { _g_error_line.extend_from_slice(b\", \"); } write!(&mut _g_error_line, \"{:#x}\", v).unwrap(); } }); _g_error_line.push(b'}'); } } ", y)
 			case d.verb == 'x':
 				t, ok := types.Unalias(typ).(*types.Basic)
