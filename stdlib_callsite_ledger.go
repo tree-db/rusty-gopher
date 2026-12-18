@@ -32,6 +32,8 @@ const (
 	stdlibLittleEndianUint32
 	stdlibLittleEndianUint64
 	stdlibBitsTrailingZeros8
+	stdlibBitsOnesCount8
+	stdlibBitsLen
 )
 
 var auditedStdlibCalls = [...]struct {
@@ -47,6 +49,8 @@ var auditedStdlibCalls = [...]struct {
 	stdlibLittleEndianUint32: {"encoding/binary.LittleEndian.Uint32", "compatibility-shim", "read_le32"},
 	stdlibLittleEndianUint64: {"encoding/binary.LittleEndian.Uint64", "compatibility-shim", "read_le64"},
 	stdlibBitsTrailingZeros8: {"math/bits.TrailingZeros8", "rust-primitive", ""},
+	stdlibBitsOnesCount8:     {"math/bits.OnesCount8", "rust-primitive", ""},
+	stdlibBitsLen:            {"math/bits.Len", "rust-primitive", ""},
 }
 
 type stdlibCallSite struct {
