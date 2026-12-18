@@ -103,7 +103,7 @@ func guardedByteHeader(p *Package, x ast.Expr) (*types.Var, int64) {
 		return nil, 0
 	}
 	v, ok := p.Info.Uses[id].(*types.Var)
-	if !ok || v.Parent() == nil || v.Parent() == p.Type.Scope() ||
+	if !ok || v.Pkg() != p.Type || v.Parent() == nil || v.Parent() == p.Type.Scope() ||
 		genericByteIndexType(v.Type()) == "" {
 		return nil, 0
 	}
