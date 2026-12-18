@@ -301,6 +301,13 @@ func (c *Compiler) collectGenericCalls() {
 				}
 				direct := map[*ast.Ident]bool{}
 				ast.Inspect(d, func(n ast.Node) bool {
+					if r, ok := n.(*ast.RangeStmt); ok {
+						if _, yes := c.sortedMapKeyRange(p, r.X); yes {
+							for _, id := range c.sortedMapKeyIdents(p, r.X) {
+								direct[id] = true
+							}
+						}
+					}
 					if call, ok := n.(*ast.CallExpr); ok {
 						if cmp := standardCompare(p, call); cmp != nil && c.pkgs["cmp"] == nil {
 							direct[cmp] = true

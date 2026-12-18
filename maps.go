@@ -106,7 +106,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		e.checkImmediateSiblingTrapOrder(group, detail, featureOrder)
 	}
 	var callEffects map[*ast.CallExpr]bool
-	featureGraphOrder := e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order
+	featureGraphOrder := e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -473,6 +473,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && e.c.binary32Order && old.featureGraphEffect {
 			checkFeatureOrder(group, "binary32 graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && e.c.sortedMapOrder && old.featureGraphEffect {
+			checkFeatureOrder(group, "sorted map key graph mixes calls with potentially trapping operands")
 		}
 	}
 	// A fixed array field's address uses the owner expression. The

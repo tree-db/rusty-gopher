@@ -172,48 +172,49 @@ type Compiler struct {
 	usesFloat, usesFloor bool
 	floatProduction      bool
 
-	stockFloatCastSites          map[*ast.CallExpr]stockFloatCast
-	usedStockFloatCasts          stockFloatCast
-	testOnly                     map[string]bool
-	anonRecords                  map[string]string
-	anonProduction               map[string]bool
-	usesJSON                     bool
-	usesSearch, usesJoin         bool
-	usesContains                 bool
-	stringScans                  stringScans
-	stringCursors                stringCursorKind
-	stringCursorOrder            bool
-	utf8RuneOps                  utf8RuneOperation
-	utf8RuneCodecOrder           bool
-	paddedDecimalOrder           bool
-	fnv64Order                   bool
-	usesPaddedDecimal            bool
-	usesPaddedHex                bool
-	usesMap                      bool
-	usesMapRange                 bool
-	usesMapClone, mapsCloneOrder bool
-	readOnlyCallMemo             map[readOnlyCallKey]readOnlyEffect
-	usesPtr                      bool
-	usesArrayPtr                 bool
-	usesArrayRecvSlot            bool
-	usesBytesCompare             bool
-	usesChecksumIEEE             bool
-	scopedChecksum               scopedHash
-	usesBytesRepeat              bool
-	byteEdits                    byteEdits
-	byteCountOrder               bool
-	usesByteCountOne             bool
-	byteSliceHeaders             bool
-	usesValueRecordPaths         bool
-	storedStringBytes            map[*ast.CallExpr]bool
-	usesPlainTestControl         bool
-	usesEndian                   bool
-	heapClasses                  string
-	heapGoRoot                   string
-	testFixtureDir               string
-	testFixtures                 []testFixture
-	usedPathBase                 bool
-	usedFixtureGlob              bool
+	stockFloatCastSites             map[*ast.CallExpr]stockFloatCast
+	usedStockFloatCasts             stockFloatCast
+	testOnly                        map[string]bool
+	anonRecords                     map[string]string
+	anonProduction                  map[string]bool
+	usesJSON                        bool
+	usesSearch, usesJoin            bool
+	usesContains                    bool
+	stringScans                     stringScans
+	stringCursors                   stringCursorKind
+	stringCursorOrder               bool
+	utf8RuneOps                     utf8RuneOperation
+	utf8RuneCodecOrder              bool
+	paddedDecimalOrder              bool
+	fnv64Order                      bool
+	usesPaddedDecimal               bool
+	usesPaddedHex                   bool
+	usesMap                         bool
+	usesMapRange, usesSortedMapKeys bool
+	sortedMapOrder                  bool
+	usesMapClone, mapsCloneOrder    bool
+	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
+	usesPtr                         bool
+	usesArrayPtr                    bool
+	usesArrayRecvSlot               bool
+	usesBytesCompare                bool
+	usesChecksumIEEE                bool
+	scopedChecksum                  scopedHash
+	usesBytesRepeat                 bool
+	byteEdits                       byteEdits
+	byteCountOrder                  bool
+	usesByteCountOne                bool
+	byteSliceHeaders                bool
+	usesValueRecordPaths            bool
+	storedStringBytes               map[*ast.CallExpr]bool
+	usesPlainTestControl            bool
+	usesEndian                      bool
+	heapClasses                     string
+	heapGoRoot                      string
+	testFixtureDir                  string
+	testFixtures                    []testFixture
+	usedPathBase                    bool
+	usedFixtureGlob                 bool
 
 	privateByteAppends map[*ast.CallExpr]bool
 
@@ -2550,7 +2551,18 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 	t := e.p.Info.TypeOf(n.X)
 	label := fmt.Sprintf("'go_loop_%d", n.Pos())
 	b.WriteString("{\n")
-	if m, isMap := t.(*types.Map); isMap {
+	if m, ordered := e.c.sortedMapKeyRange(e.p, n.X); ordered {
+		key, builtin := m.Key().(*types.Basic)
+		if !builtin || !genericScalar(key) || key.Info()&(types.IsInteger|types.IsString) == 0 {
+			e.reject(n.X, "sorted map key range requires builtin integer or string keys")
+		}
+		arg := sortedMapKeysArg(n.X)
+		e.mapType(m, arg)
+		e.c.usesSortedMapKeys = true
+		fmt.Fprintf(&b, "let _gkeys = (%s).keys_at_range_start();\n%s: for (_gri,_grvalue) in _gkeys.into_iter().enumerate() {\nlet _gri = _gri as i64;\n", e.eval(arg, m), label)
+		bind(n.Key, types.Typ[types.Int], "_gri")
+		bind(n.Value, m.Key(), "_grvalue")
+	} else if m, isMap := t.(*types.Map); isMap {
 		if e.globalVar(n.X) != nil {
 			fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri,_grvalue) in _grange {\n", e.evalTableRead(n.X), label)
 		} else {
@@ -3336,6 +3348,7 @@ func (c *Compiler) emit() {
 	c.collectUTF8RuneCodecOrder()
 	c.collectPaddedDecimalOrder()
 	c.collectFNV64Order()
+	c.collectSortedMapOrder()
 	c.collectRuneUnicodeOrder()
 	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()
@@ -3764,8 +3777,10 @@ func (c *Compiler) emit() {
 		if c.usesMapClone {
 			rt += goMapCloneRuntime
 		}
-		if c.usesMapRange {
+		if c.usesMapRange || c.usesSortedMapKeys {
 			rt += goMapRangeRuntime
+		}
+		if c.usesMapRange {
 			c.files["go2rust-map-range.json"] = []byte(goMapRangeProfile)
 		}
 		c.files["src/go_map.rs"] = []byte(rt)
