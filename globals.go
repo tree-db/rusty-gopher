@@ -146,10 +146,11 @@ func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
 // The Rust leaf module sees only bindings from this Go file. Use
 // the same typed local-binding check as for shadowed Go constants,
 // and preserve the package-facing symbol used by every typed read.
+// Map declarations produce Rust statics even when every lookup is
+// unevaluated. Unlike evaluation order, leaf naming depends on their
+// lexical collision, not on whether a lookup can execute.
 func (c *Compiler) leafShadowedWordGlobals(p *Package, f *ast.File) map[*types.Var]bool {
-	if !c.numericWordRecordOrder && !c.testFixtureReadOrder {
-		return nil
-	}
+	e := Emitter{c: c, p: p}
 	globals := map[string]*types.Var{}
 	for _, raw := range f.Decls {
 		d, ok := raw.(*ast.GenDecl)
@@ -166,7 +167,9 @@ func (c *Compiler) leafShadowedWordGlobals(p *Package, f *ast.File) map[*types.V
 				if s, ok := t.(*types.Slice); ok {
 					t = s.Elem()
 				}
-				if (c.numericWordRecordOrder && c.numericWordRecord(t)) || (c.testFixtureReadOrder && goError(v.Type())) {
+				m, _ := v.Type().(*types.Map)
+				if (c.numericWordRecordOrder && c.numericWordRecord(t)) || (c.testFixtureReadOrder && goError(v.Type())) ||
+					e.privateStaticStringMap(v, m) {
 					globals[id.Name] = v
 				}
 			}
@@ -190,6 +193,8 @@ func (e Emitter) wordGlobalLeafSymbol(v *types.Var) (leaf, reexport string) {
 		leaf = "_g_word_global_" + public
 		if goError(v.Type()) {
 			leaf = "_g_test_error_global_" + public
+		} else if m, ok := v.Type().(*types.Map); ok && e.privateStaticStringMap(v, m) {
+			leaf = "_g_static_string_map_" + public
 		}
 		return leaf, leaf + " as " + public
 	}
@@ -292,8 +297,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 			value += pair
 		}
 		value += "]"
-		n := name(id.Name)
-		return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n, false
+		// Go permits a local to shadow this package map. Keep the
+		// typed package-facing name at the re-export, not in the leaf.
+		leaf, reexport := e.wordGlobalLeafSymbol(v)
+		return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", leaf, typ, value), reexport, false
 	}
 	if e.privateRecordTable(t, s) {
 		if ast.IsExported(id.Name) || len(s.Values) != 1 {

@@ -14,6 +14,13 @@ type testHelper struct {
 	packet    *testPacket
 }
 
+// A private test-only helper may receive the exact standard testing.TB
+// interface, but emitTestHelperArgs can supply only the active *testing.T.
+func standardTestTB(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "testing" && n.Obj().Name() == "TB"
+}
+
 func (c *Compiler) collectTestHelpers() {
 	c.testHelpers = map[*types.Func]*testHelper{}
 	c.testRoots = map[*types.Func]bool{}
@@ -40,7 +47,7 @@ func (c *Compiler) collectTestHelpers() {
 				sig := fn.Type().(*types.Signature)
 				var t *types.Var
 				for i := 0; i < sig.Params().Len(); i++ {
-					if v := sig.Params().At(i); standardTestT(v.Type()) {
+					if v := sig.Params().At(i); standardTestT(v.Type()) || standardTestTB(v.Type()) {
 						if t != nil {
 							c.bad(n.Pos(), "unsupported", "test helper requires only one current testing.T formal")
 						}
@@ -52,6 +59,12 @@ func (c *Compiler) collectTestHelpers() {
 				}
 				if ast.IsExported(n.Name.Name) {
 					c.bad(n.Pos(), "unsupported", "test helper must be private")
+				}
+				if standardTestTB(t.Type()) {
+					if c.pkgs["testing"] != nil || sig.Variadic() || sig.TypeParams().Len() != 0 {
+						c.bad(n.Pos(), "unsupported", "testing.TB forwarding requires a private nongeneric nonvariadic native test helper")
+					}
+					c.closedTestTBOrder = true
 				}
 				if !sig.Variadic() && (sig.Results().Len() > 1 || sig.Results().Len() == 1 && sig.TypeParams().Len() != 0) {
 					c.bad(n.Pos(), "unsupported", "ordinary test helper supports one result only when nongeneric")

@@ -1,0 +1,44 @@
+use go2rust_output::PACKAGE::{
+    g_ToCamel, g_ToDelimited, g_ToKebab, g_ToLowerCamel, g_ToScreamingDelimited,
+    g_ToScreamingKebab, g_ToScreamingSnake, g_ToSnake, g_ToSnakeWithIgnore,
+};
+use go2rust_output::go_string::Str;
+use std::io::{self, BufRead};
+
+fn main() {
+    for raw in io::stdin().lock().lines() {
+        let raw = raw.unwrap();
+        let mut parts = raw.split_ascii_whitespace();
+        let i: usize = parts.next().unwrap().parse().unwrap();
+        let mut hex = parts.next().unwrap();
+        if hex == "_" {
+            hex = "";
+        }
+        let mut input = Vec::new();
+        for j in (0..hex.len()).step_by(2) {
+            input.push(u8::from_str_radix(&hex[j..j + 2], 16).unwrap());
+        }
+        let d = parts.next().unwrap().parse().unwrap();
+        let ignore = parts.next().unwrap().parse().unwrap();
+        let scream = parts.next().unwrap() == "1";
+        let s = Str::new(&input);
+        print!("{i:04}");
+        for v in [
+            g_ToCamel(s.clone()),
+            g_ToLowerCamel(s.clone()),
+            g_ToSnake(s.clone()),
+            g_ToSnakeWithIgnore(s.clone(), ignore),
+            g_ToScreamingSnake(s.clone()),
+            g_ToKebab(s.clone()),
+            g_ToScreamingKebab(s.clone()),
+            g_ToDelimited(s.clone(), d),
+            g_ToScreamingDelimited(s, d, ignore, scream),
+        ] {
+            print!(" ");
+            for v in v.bytes() {
+                print!("{v:02x}");
+            }
+        }
+        println!();
+    }
+}
