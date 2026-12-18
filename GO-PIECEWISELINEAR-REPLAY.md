@@ -31,3 +31,15 @@ bytes under both native profiles to Go stdout, with all exponent classes
 and dense cutoff/midpoint/special-value controls. The directed Example
 also checks actual captured output and argument side-effect sequencing.
 These are correctness replays, not performance comparisons.
+
+The normal function-body order check runs before the captured formatter.
+It refuses an address-backed scalar read next to a call that may mutate it,
+even when neither operand can trap. The exact `fmt.Println(x, bump(&x))`
+witness prints `2 2` on pinned Go with and without inlining, but both default
+and pinned-heap translation refuse before emitting files. Moving the call
+to its own statement keeps the Go-visible `2 2` result in both Rust profiles.
+
+The replay verifies a private pristine copy of the three original Go files
+and the whole pinned tree. The Go probe runs on a separate working copy,
+and the optional proof export includes the verified pristine snapshot.
+It fails rather than replace an existing output path or dangling symlink.

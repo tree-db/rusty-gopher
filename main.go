@@ -148,9 +148,11 @@ type Compiler struct {
 	staticDeferFrames     map[*ast.FuncDecl]staticDeferFrame
 	builtinPrintlnOrder   bool
 
-	usesScalarPointers        bool
-	usesScalarPointerIdentity bool
-	scalarPointerOrder        bool
+	usesScalarPointers          bool
+	usesScalarPointerIdentity   bool
+	usesScalarPointerDiagnostic bool
+	usesGenericScalarAddress    bool
+	scalarPointerOrder          bool
 
 	usesStringBuilderGrow    bool
 	usesStringBuilderByte    bool
@@ -3664,6 +3666,12 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if gd := c.genericDecls[d]; gd != nil {
+						if gd.scalarAddress {
+							c.usesPtr = true
+							body.WriteString(scalarAddressRust(d))
+							names = append(names, name(d.Name.Name))
+							continue
+						}
 						for _, spec := range sortedSpecs(gd) {
 							code, _ := e.loweringGeneric(gd, spec)
 							if spec.TestOnly && !test {
@@ -4022,6 +4030,12 @@ func (c *Compiler) emit() {
 	if c.usesPtr {
 		top.WriteString("pub mod go_ptr;\n")
 		rt := goPtrRuntime
+		if c.usesGenericScalarAddress {
+			rt += genericScalarAddressRuntime
+		}
+		if c.usesScalarPointerDiagnostic {
+			rt += scalarPointerDiagnosticRuntime
+		}
 		if c.usesScalarPointerIdentity {
 			rt += scalarPointerIdentity
 		}

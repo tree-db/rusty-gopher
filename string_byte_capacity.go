@@ -33,6 +33,13 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "an addressable copy of an array-bearing value receiver"
 	case c.usesScalarPointers:
 		feature = "builtin scalar pointers"
+	// Fresh scalar addresses can be immediately dereferenced without
+	// appearing in valueType, and a diagnostic can format an inline
+	// address. Both expose new graphs even if the old flag stays false.
+	case c.usesGenericScalarAddress:
+		feature = "exported generic fresh scalar addresses"
+	case c.usesScalarPointerDiagnostic:
+		feature = "native scalar pointer test diagnostics"
 	case c.scopedChecksum != 0:
 		feature = "scoped checksum adapters"
 	case c.usesScalarIfaces:

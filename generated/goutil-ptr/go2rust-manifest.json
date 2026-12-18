@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "x/ptr/ptr.go",
+      "rust": "src/ported/x/ptr/ptr.rs",
+      "package": "github.com/gookit/goutil/x/ptr",
+      "role": "production",
+      "sha256": "85859157da94df5b40053a2d1a72f093737a2529eb8e3eb5747c3392c0bcbbb9"
+    },
+    {
+      "go": "x/ptr/ptr_test.go",
+      "rust": "src/ported/x/ptr/ptr_test.rs",
+      "package": "github.com/gookit/goutil/x/ptr",
+      "role": "test",
+      "sha256": "740f72fb83ff30a415273e5a3422cb5322afd075e226a282c78e3701186e61cc"
+    }
+  ],
+  "not_selected": null
+}
