@@ -48,6 +48,32 @@ func (e Emitter) scopedHashConstructor(call *ast.CallExpr) scopedHash {
 	return 0
 }
 
+// Admitting a native FNV-1a helper also admits caller graphs whose
+// operands contain only ordinary Go calls. Their effects do not disappear
+// just because the hasher is nonescaping inside its own helper.
+func (c *Compiler) collectFNV64Order() {
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		e := Emitter{c: c, p: p}
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if c.fnv64Order {
+					return false
+				}
+				call, ok := n.(*ast.CallExpr)
+				if ok && e.scopedHashConstructor(call) == fnvOneA64 {
+					c.fnv64Order = true
+					return false
+				}
+				return true
+			})
+			if c.fnv64Order {
+				return
+			}
+		}
+	}
+}
+
 func (e Emitter) hashLocal(x ast.Expr, kind scopedHash) (*ast.Ident, *types.Var) {
 	id, ok := ast.Unparen(x).(*ast.Ident)
 	if !ok || e.scopedHashes == nil {

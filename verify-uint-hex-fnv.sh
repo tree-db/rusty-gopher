@@ -70,4 +70,6 @@ reject order 'potentially trapping operands' 'import "fmt"; func Side(x uint64) 
 reject capacity 'graph using zero-padded hex formatting' 'import "fmt"; func F(x uint64, s string) (string,int) { b:=[]byte(s); return fmt.Sprintf("%016x", x),cap(b) }'
 reject copying 'scoped checksum bindings cannot escape' 'import "hash/fnv"; func F() uint64 { h:=fnv.New64a(); x:=h; return x.Sum64() }'
 reject sumSlice 'scoped checksum bindings cannot escape' 'import "hash/fnv"; func F() []byte { h:=fnv.New64a(); return h.Sum(nil) }'
-echo "8194 observations matched each Go-free Rust profile; 10 Go-valid unsupported cases refused before output."
+reject fnv_enclosing 'FNV-1a graph mixes calls with potentially trapping operands' 'import "hash/fnv"; func H(b []byte) uint64 { h:=fnv.New64a(); b[0]=7; _,_=h.Write(b); return h.Sum64() }; func F(d int,b []byte) (int,uint64) { return 1/d,H(b) }'
+
+echo "8194 observations matched each Go-free Rust profile; 11 Go-valid unsupported cases refused before output."
