@@ -12,6 +12,7 @@ type scopedHash uint8
 const (
 	crcZero scopedHash = 1 << iota
 	fnvOne32
+	fnvOneA64
 )
 
 type scopedHashPlan struct {
@@ -35,6 +36,9 @@ func (e Emitter) scopedHashConstructor(call *ast.CallExpr) scopedHash {
 	if len(call.Args) == 0 && e.hashImport(call, "hash/fnv", "New32") {
 		return fnvOne32
 	}
+	if len(call.Args) == 0 && e.hashImport(call, "hash/fnv", "New64a") {
+		return fnvOneA64
+	}
 	if len(call.Args) == 1 && e.hashImport(call, "hash/crc32", "MakeTable") {
 		v := e.p.Info.Types[call.Args[0]].Value
 		if v != nil && v.Kind() == constant.Int && constant.Sign(v) == 0 {
@@ -42,6 +46,32 @@ func (e Emitter) scopedHashConstructor(call *ast.CallExpr) scopedHash {
 		}
 	}
 	return 0
+}
+
+// Admitting a native FNV-1a helper also admits caller graphs whose
+// operands contain only ordinary Go calls. Their effects do not disappear
+// just because the hasher is nonescaping inside its own helper.
+func (c *Compiler) collectFNV64Order() {
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		e := Emitter{c: c, p: p}
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if c.fnv64Order {
+					return false
+				}
+				call, ok := n.(*ast.CallExpr)
+				if ok && e.scopedHashConstructor(call) == fnvOneA64 {
+					c.fnv64Order = true
+					return false
+				}
+				return true
+			})
+			if c.fnv64Order {
+				return
+			}
+		}
+	}
 }
 
 func (e Emitter) hashLocal(x ast.Expr, kind scopedHash) (*ast.Ident, *types.Var) {
@@ -66,6 +96,9 @@ func (e Emitter) fnvLocalMethod(n *ast.CallExpr) (*ast.Ident, *types.Var, *types
 	}
 	id, v := e.hashLocal(sel.X, fnvOne32)
 	if v == nil {
+		id, v = e.hashLocal(sel.X, fnvOneA64)
+	}
+	if v == nil {
 		return nil, nil, nil
 	}
 	m := e.p.Info.Selections[sel]
@@ -79,8 +112,16 @@ func (e Emitter) fnvLocalMethod(n *ast.CallExpr) (*ast.Ident, *types.Var, *types
 	// Write can be the original io.Writer declaration embedded in
 	// hash.Hash32. The checked receiver and method object prove dispatch.
 	switch fn.Name() {
-	case "Write", "Reset", "Sum32":
+	case "Write", "Reset":
 		return id, v, fn
+	case "Sum32":
+		if e.scopedHashes.slots[v] == fnvOne32 {
+			return id, v, fn
+		}
+	case "Sum64":
+		if e.scopedHashes.slots[v] == fnvOneA64 {
+			return id, v, fn
+		}
 	}
 	return nil, nil, nil
 }
@@ -170,6 +211,9 @@ func (e Emitter) scopedHashDecl(d *ast.AssignStmt) string {
 	if kind == crcZero {
 		return "let " + name + " = crate::go_std::Crc32ZeroTable;\n"
 	}
+	if kind == fnvOneA64 {
+		return "let mut " + name + " = crate::go_std::FnvOneA64::new();\n"
+	}
 	return "let mut " + name + " = crate::go_std::FnvOne32::new();\n"
 }
 
@@ -180,7 +224,7 @@ func (e Emitter) scopedChecksumOrder(call *ast.CallExpr) bool {
 
 func (e Emitter) scopedChecksumCall(call *ast.CallExpr) string {
 	if _, v, fn := e.fnvLocalMethod(call); v != nil {
-		e.markScopedHash(fnvOne32)
+		e.markScopedHash(e.scopedHashes.slots[v])
 		sig := fn.Type().(*types.Signature)
 		name := e.object(v, v.Name())
 		e.checkSiblingTrapOrder(call.Args, "FNV-1 arguments mix calls with potentially trapping operands")
@@ -193,6 +237,8 @@ func (e Emitter) scopedChecksumCall(call *ast.CallExpr) string {
 				e.errorType() + " = None; (_g_hash_n, _g_hash_err) }"
 		case "Sum32":
 			return name + ".sum32()"
+		case "Sum64":
+			return name + ".sum64()"
 		case "Reset":
 			return name + ".reset()"
 		}
@@ -234,6 +280,9 @@ func (e Emitter) scopedChecksumCall(call *ast.CallExpr) string {
 	if e.hashImport(call, "hash/fnv", "New32") {
 		e.reject(call, "FNV-1 New32 requires a fresh nonescaping short local binding")
 	}
+	if e.hashImport(call, "hash/fnv", "New64a") {
+		e.reject(call, "FNV-1a New64a requires a fresh nonescaping short local binding")
+	}
 	return ""
 }
 
@@ -244,6 +293,7 @@ func (c *Compiler) emitScopedChecksums() {
 	}{
 		{crcZero, crcZeroRuntime, "hash/crc32.MakeTable(0) and Checksum (scoped table)"},
 		{fnvOne32, fnvOne32Runtime, "hash/fnv.New32 (scoped FNV-1 Write, Sum32, Reset)"},
+		{fnvOneA64, fnvOneA64Runtime, "hash/fnv.New64a (scoped FNV-1a Write, Sum64, Reset)"},
 	} {
 		if c.scopedChecksum&item.kind == 0 {
 			continue
@@ -294,5 +344,28 @@ impl FnvOne32 {
     pub fn sum32(&self) -> u32 { self.0 }
 
     pub fn reset(&mut self) { self.0 = 2_166_136_261; }
+}
+`
+
+const fnvOneA64Runtime = `
+pub struct FnvOneA64(u64);
+
+impl FnvOneA64 {
+    pub fn new() -> Self { Self(14_695_981_039_346_656_037) }
+
+    pub fn write(&mut self, data: Slice<u8>) -> i64 {
+        data.with_values(|bytes| {
+            let mut h = self.0;
+            for &b in bytes {
+                h = (h ^ u64::from(b)).wrapping_mul(1_099_511_628_211);
+            }
+            self.0 = h;
+            bytes.len() as i64
+        })
+    }
+
+    pub fn sum64(&self) -> u64 { self.0 }
+
+    pub fn reset(&mut self) { self.0 = 14_695_981_039_346_656_037; }
 }
 `

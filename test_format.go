@@ -36,6 +36,9 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		}
 		i = d.end
 		if d.decimalPadding != 0 && !e.directPaddedDecimalSprintf(n) {
+			if d.verb == 'x' {
+				e.reject(n, "zero-padded hex format requires direct fmt.Sprintf")
+			}
 			e.reject(n, "zero-padded decimal format requires direct fmt.Sprintf")
 		}
 		if d.verb == '%' {
@@ -72,6 +75,15 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 					form = fmt.Sprintf("{:%db}", d.binaryWidth)
 				}
 			}
+			fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, %s, %s).unwrap(); } ", quote(form), y)
+			continue
+		}
+		if d.verb == 'x' && d.decimalPadding != 0 {
+			if kind != paddedDecimalFormat {
+				e.reject(x, "zero-padded hex format requires an exact builtin unsigned integer other than uintptr")
+			}
+			e.c.usesPaddedHex = true
+			form := fmt.Sprintf("{:0%dx}", d.decimalPadding)
 			fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, %s, %s).unwrap(); } ", quote(form), y)
 			continue
 		}
