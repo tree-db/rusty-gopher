@@ -31,12 +31,13 @@ func fixedBinary64Verb(f string, at int) (end, precision int, issue string) {
 }
 
 type formatDirective struct {
-	end, precision int
-	verb           byte
-	binaryWidth    int
-	binaryZero     bool
-	decimalPadding int
-	sharp          bool
+	end, precision   int
+	verb             byte
+	binaryWidth      int
+	binaryZero       bool
+	decimalPadding   int
+	sharp            bool
+	sharpZeroPadding int
 }
 
 // readFormatDirective is shared by the order preflight and formatBytes.
@@ -50,6 +51,19 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	}
 	if diagnostics && f[at] == '#' && at+1 < len(f) && (f[at+1] == 'x' || f[at+1] == 'v') {
 		return formatDirective{end: at + 1, verb: f[at+1], sharp: true}, ""
+	}
+	if diagnostics && at+2 < len(f) && f[at] == '#' && f[at+1] == '0' && f[at+2] >= '1' && f[at+2] <= '9' {
+		j, width := at+2, 0
+		for j < len(f) && f[j] >= '0' && f[j] <= '9' {
+			if width <= 128 {
+				width = width*10 + int(f[j]-'0')
+			}
+			j++
+		}
+		if j < len(f) && f[j] == 'x' && width <= 128 {
+			return formatDirective{end: j, verb: 'x', sharp: true, sharpZeroPadding: width}, ""
+		}
+		return formatDirective{}, "test prefixed padded hex requires %#0Nx with width 1..128"
 	}
 	// Only canonical integer literals %0Nd / %0Nx, 1 <= N <= 128. Do not consume
 	// other numeric-width directives (e.g. the diagnostic %016b).

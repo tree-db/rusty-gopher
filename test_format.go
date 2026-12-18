@@ -96,6 +96,9 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				continue
 			}
 		}
+		if diagnostics && d.sharpZeroPadding != 0 {
+			e.reject(x, "test prefixed padded hex requires an exact builtin unsigned integer other than uintptr")
+		}
 		if diagnostics && d.sharp {
 			switch {
 			case d.verb == 'v' && goBytes(typ):

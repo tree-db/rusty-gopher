@@ -205,7 +205,14 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	}
 	if e.c.testRuneTables[v] {
 		n := name(id.Name)
-		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(s.Values[0], t)), n, true
+		leaf, reexport := n, n
+		if floatScalarTestTable(t) != nil {
+			// Go locals may shadow a package variable. Rust cannot shadow a
+			// static in the same leaf; typed table reads use the re-export.
+			leaf = "_g_test_float_table_" + n
+			reexport = leaf + " as " + n
+		}
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(s.Values[0], t)), reexport, true
 	}
 	if code, ok := e.staticIntTableDecl(s, v); ok {
 		return code, name(v.Name()), true
