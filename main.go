@@ -61,6 +61,12 @@ type Compiler struct {
 	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
 	localUnsignedOwners     map[*types.Var]bool
 
+	standardOrderedSlices  bool
+	orderedSliceReadOrder  bool
+	orderedSliceCallees    map[*types.Func]bool
+	usesSortedSliceCheck   bool
+	usesOrderedSliceSearch bool
+
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
 	heapNoInline                          bool
@@ -515,6 +521,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		ordinary[p.ImportPath] = true
 		c.noteAuditedStdlibOrigin(&p)
+		if p.ImportPath == "slices" && p.ForTest == "" && p.Standard && p.Goroot {
+			c.standardOrderedSlices = true
+		}
 		if p.ImportPath == "unicode" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.opaqueStandardUnicode = &p
 		}
@@ -1671,6 +1680,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if out, ok := e.readerCall(n); ok {
 			return out
+		}
+		if id := e.c.standardOrderedSliceRead(e.p, n); id != nil {
+			return e.emitOrderedSliceRead(n, id)
 		}
 		if code, ok := e.exactSlicesCall(n); ok {
 			return code
@@ -3242,6 +3254,7 @@ func (c *Compiler) emit() {
 	c.collectByteCompareOrder()
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
+	c.collectOrderedSliceReadOrder()
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
