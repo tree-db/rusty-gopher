@@ -96,10 +96,11 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 		pkg = "bytes"
 		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string", "Len": "len",
 			"WriteTo": "write_to_buffer", "Reset": "reset", "WriteRune": "write_rune", "Bytes": "bytes"}[sig.Name()]
-		// An implicit value-local Bytes call still needs the exclusive
-		// terminal-return proof. A typed pointer (including &local)
-		// can use the independently proven shared view.
-		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews || e.localByteBuffer(receiver) != nil) {
+		// An implicit value-local Bytes call otherwise needs the
+		// exclusive terminal-return proof. The exact test consumers of
+		// an immediate live view are separately qualified; typed pointers
+		// (including &local) retain their existing shared-view support.
+		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews || e.localByteBuffer(receiver) != nil && !e.c.localTestBufferReads[call]) {
 			e.reject(call, "bytes.Buffer.Bytes requires the pinned append heap profile and a supported concrete receiver")
 		}
 		if method == "len" {

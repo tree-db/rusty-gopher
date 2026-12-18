@@ -1,8 +1,8 @@
 # Stock Go Hex semantic unit replay
 
-The existing stock Hex production translation remains unchanged. Nine of
+The existing stock Hex production translation acceptance stays unchanged. Ten of
 the original 12 Go 1.26.3 semantic unit roots from
-`encoding/hex/hex_test.go` are selected. All nine selected roots pass
+`encoding/hex/hex_test.go` are selected. All ten selected roots pass
 unchanged in Go-free Rust debug and release:
 
 | Areas | Native unit roots |
@@ -12,6 +12,7 @@ unchanged in Go-free Rust debug and release:
 | Read streamed input and replace the odd-length error with the standard unexpected-EOF sentinel | `TestDecoderErr` |
 | Close an output dumper early or twice, including a write after close | `TestDumper_earlyclose`, `TestDumper_doubleclose` |
 | Exact bytes of the known 40-byte input as a multiline hexadecimal dump | `TestDump` |
+| Close flushes every last partial line across all 39 input chunk sizes | `TestDumper` |
 
 Run `./verify-stock-hex-units.sh` with pinned Go 1.26.3 and Rust 1.93.1.
 An optional argument is the exact compiler binary to replay.
@@ -57,11 +58,23 @@ The original `TestDump` fails against a negative output mutant.
 `./verify-test-private-byte-contents.sh` checks the exact raw diagnostic
 and nine independent refusal controls.
 
-This is deliberately **not the full Hex suite**. `TestDecode`,
-`TestEncoderDecoder` and `TestDumper` are explicitly omitted. Remaining
-blockers include appending to the outer fixture, embedded interfaces and
-`io.CopyBuffer`, and a `bytes.Buffer.Bytes` receiver that does not meet
-the existing profile proof. The separate external examples file
+`TestDumper` reads an addressable zero-value `bytes.Buffer` after a
+writer created from that same object has appended and flushed. Direct
+native reads use the existing live-view buffer under the pinned heap
+profile, not a copy or a rewritten Go test. This admission is limited to
+an immediate typed `bytes.Equal` argument or a plain `%s` on the exact
+test handle with simple other operands. It does not admit storing or
+returning an implicit view, mutating or reslicing it, observing capacity,
+passing it to another helper, shadowed test handles, test closures, or
+production value receivers. The original native test fails against a
+mutant that omits the final flush. The dedicated
+`./verify-test-local-buffer-contents.sh` checks live writer state, exact
+raw diagnostic output, and atomic refusal outside the immediate-use scope.
+
+This is deliberately **not the full Hex suite**. `TestDecode` and
+`TestEncoderDecoder` are explicitly omitted. Remaining blockers include
+appending to the outer fixture, embedded interfaces and `io.CopyBuffer`.
+The separate external examples file
 is not part of this unit replay; [the existing examples
 replay](STOCK-HEX-EXAMPLES-REPLAY.md) covers five unchanged stdout examples.
 Both replays exclude benchmarks. No throughput, allocation parity, or

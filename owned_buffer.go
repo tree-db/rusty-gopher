@@ -102,6 +102,9 @@ func (e Emitter) planOwnedBuffers(f *ast.FuncDecl) (map[*types.Var]bool, map[*as
 				}
 				switch fn.Name() {
 				case "Bytes":
+					if e.c.localTestBufferReads[q] {
+						return true // Ordinary addressable local, not a terminal transfer.
+					}
 					requiresOwned[v] = true
 					if !terminal[q] {
 						e.reject(q, "owned bytes.Buffer.Bytes must be the sole direct return expression")
