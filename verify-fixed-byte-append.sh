@@ -20,16 +20,16 @@ python3 - "$tmp/a/src/ported/operation.rs" <<'PY'
 import pathlib,re,sys
 s = pathlib.Path(sys.argv[1]).read_text()
 def body(name): return re.search(r'^pub fn g_'+name+r'\b.*?^}',s,re.M|re.S).group()
-for name in ('Stage','Fixed16'):
+for name in ('Stage','Fixed16','Int','StageInt'):
  assert 'append_borrowed_values(&[' in body(name), name
-for name in ('Wide17','Int','Empty'):
+for name in ('Wide17','Int64','IntPair','Empty'):
  assert 'append_values(vec![' in body(name), name
 assert '.append_slice(' in body('Spread')
 PY
 mkdir -p "$tmp/go/cmd/probe" "$tmp/a/src/bin"
 cp "$src/go.in" "$tmp/go/cmd/probe/main.go"
 (cd "$tmp/go"; go run -p 1 -gcflags=all=-d=variablemakethreshold=0 ./cmd/probe) >"$tmp/go.out"
-[[ $(wc -l < "$tmp/go.out") == 113 ]]
+[[ $(wc -l < "$tmp/go.out") == 197 ]]
 mod=$(sed -n 's/^.*pub mod \(p_[a-f0-9]*\);$/\1/p' "$tmp/a/src/lib.rs")
 test -n "$mod"
 sed "s/MODULE/$mod/g" "$src/rust.in" > "$tmp/a/src/bin/check.rs"
@@ -51,4 +51,4 @@ PY
 (cd "$tmp/a"; cargo build -q --locked --offline --bin check)
 env -i PATH=/usr/bin:/bin "$tmp/a/target/debug/check" >"$tmp/mutant.out"
 if cmp -s "$tmp/go.out" "$tmp/mutant.out"; then echo 'early store mutant survived' >&2; exit 1; fi
-echo "PASS: fixed-byte append: 113 exact alias/order/growth/trap records per profile, 16/17 cutoff, empty/spread/non-byte exclusions, early store mutant rejected"
+echo "PASS: fixed-byte append: 197 exact alias/order/growth/trap records per profile, 16/17 cutoff, empty/spread/int64/multi-int exclusions, early store mutant rejected"

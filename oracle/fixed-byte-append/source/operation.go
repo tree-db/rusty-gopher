@@ -28,3 +28,25 @@ func Wide17(b []byte, x byte) []byte {
 func Int(b []int, x int) []int  { return append(b, x) }
 func Spread(b, t []byte) []byte { return append(b, t...) }
 func Empty(b []byte) []byte     { return append(b) }
+
+func Int64(b []int64, x int64) []int64 { return append(b, x) }
+func IntPair(b []int, x int) []int     { return append(b, x, x) }
+func intReceiver(dst, log []int, fail int) []int {
+	log[0] = 10*log[0] + 1
+	if fail == 1 {
+		panic("stop")
+	}
+	return dst
+}
+func intValue(back, log []int, fail int) int {
+	log[0] = 10*log[0] + 2
+	if fail == 2 {
+		panic("stop")
+	}
+	v := back[2]
+	back[1] = 117
+	return v
+}
+func StageInt(dst, backing, log []int, fail int) []int {
+	return append(intReceiver(dst, log, fail), intValue(backing, log, fail))
+}

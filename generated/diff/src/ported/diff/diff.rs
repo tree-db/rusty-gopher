@@ -200,7 +200,7 @@ let mut g_s = _grvalue;
 {
 if (((g_m).clone()).get(&((g_s).clone())) == (-5i64)) {
 { let _gm_host = (g_m).clone(); let _gm_key = (g_s).clone(); let _gm_rhs = ((g_yi).clone()).len(); _gm_host.put(_gm_key,_gm_rhs); }
-g_yi = ((g_yi).clone()).append_values(vec![g_i], 8, false);
+g_yi = ((g_yi).clone()).append_borrowed_values(&[g_i], 8, false);
 }
 }
 }
@@ -216,8 +216,8 @@ let (_gr0, _gr1) = ((g_m).clone()).get_ok(&((g_s).clone()));
 let mut g_j: i64 = _gr0;
 let mut g_ok: bool = _gr1;
 if (g_ok && (g_j >= (0i64))) {
-g_xi = ((g_xi).clone()).append_values(vec![g_i], 8, false);
-g_inv = ((g_inv).clone()).append_values(vec![g_j], 8, false);
+g_xi = ((g_xi).clone()).append_borrowed_values(&[g_i], 8, false);
+g_inv = ((g_inv).clone()).append_borrowed_values(&[g_j], 8, false);
 }
 }
 }

@@ -28,6 +28,10 @@ func main() {
 			}
 		}
 	}
+	for c:=0;c<=6;c++ {for n:=0;n<=c;n++ {for fail:=0;fail<3;fail++ {
+		back:=[]int{-77,-42,-9223372036854775808,9223372036854775807,3,25,101,80,77};dst:=back[1:1+n:1+c];log:=[]int{0}
+		var got []int;status:=caught(func(){got=fixedappend.StageInt(dst,back,log,fail)});fmt.Printf("int %d %d %d %s %d %v %v %d/%d %t\n",c,n,fail,status,log[0],back,got,len(got),cap(got),got==nil)
+	}}}
 	var b []byte
 	fmt.Printf("nil %t %t %d %d\n", fixedappend.Empty(b) == nil, fixedappend.Spread(b, b) == nil, cap(fixedappend.Fixed16(b, 55)), cap(fixedappend.Wide17(b, 55)))
 }

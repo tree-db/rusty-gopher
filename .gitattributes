@@ -32,3 +32,8 @@ upstream/natural-v120/** -text
 generated/jackc-pgx-pgio-all/** text eol=lf
 # Replay complete smetrics generated source with original test counterparts.
 generated/smetrics-index-range/** text eol=lf
+
+# Typed int append benchmark sources and complete regenerated heap fixtures.
+benchmarks/int-append/** text eol=lf
+generated/minheap-int-append/** text eol=lf
+generated/maxheap-int-append/** text eol=lf

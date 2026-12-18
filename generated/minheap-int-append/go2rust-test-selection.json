@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/xeoncross/go-heap/minheap",
+  "roots": [
+    {
+      "name": "TestMinHeap",
+      "kind": "unit",
+      "line": 9,
+      "go": "minheap/int_heap_test.go",
+      "package": "github.com/xeoncross/go-heap/minheap",
+      "selected": true
+    }
+  ]
+}
