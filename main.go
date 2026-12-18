@@ -875,6 +875,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	localMarks *localBoolMarks
 	stringRangeIndex *types.Var
 	shadowedWordGlobals  map[*types.Var]bool
 	externalFixtureIndex *types.Var
@@ -1478,6 +1479,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.TypeAssertExpr:
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if e.localMarks != nil {
+			if v := e.localMarks.reads[n]; v != nil {
+				return e.object(v, v.Name()) + "[" + e.index(n.Index) + "]"
+			}
+		}
 		if v := e.globalVar(n.X); e.c.staticUnsignedTestTables[v] {
 			return "{ let _g_static_word_index = " + e.index(n.Index) + "; " + e.object(v, v.Name()) + ".with(|rows| rows.get(_g_static_word_index)) }"
 		}
@@ -3110,6 +3116,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if code := e.localMarkAssignment(n); code != "" {
+			return code
+		}
 		if plan:=e.orderedSliceAppendPlan(n);plan!=nil{return e.emitOrderedSliceAppend(plan)}
 		if plan:=e.orderedSliceFieldPlan(n);plan!=nil{return e.emitOrderedSliceFieldStore(n,plan)}
 		if store := e.c.fixedByteArrayStores[n]; store != nil {
@@ -3581,6 +3590,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testPacket = helper.packet
 	}
 	e.slots = e.findSlots(f, sig)
+	e.localMarks = e.planLocalBoolMarks(f)
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.arraySlots = e.findArraySlots(f, sig)
 	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")

@@ -13,8 +13,8 @@ return f64::from_bits(0x0000000000000000_u64);
 let mut g_la: f64 = (((g_a).clone()).len() as i64 as f64);
 let mut g_lb: f64 = (((g_b).clone()).len() as i64 as f64);
 let mut g_matchRange: i64 = { let _g_cast_f64: f64 = { let _g_l: f64 = f64::from_bits(0x0000000000000000_u64); let _g_r: f64 = (({ let _g_floor = (({ let _g_l: f64 = g_la; let _g_r: f64 = g_lb; if _g_l == f64::INFINITY || _g_r == f64::INFINITY { f64::INFINITY } else if _g_l.is_nan() || _g_r.is_nan() { f64::NAN } else if _g_l == 0.0 && _g_r == 0.0 && (!_g_l.is_sign_negative() || !_g_r.is_sign_negative()) { 0.0f64 } else if _g_l > _g_r { _g_l } else { _g_r } }) / (f64::from_bits(0x4000000000000000_u64))); if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }) - (f64::from_bits(0x3ff0000000000000_u64))); if _g_l == f64::INFINITY || _g_r == f64::INFINITY { f64::INFINITY } else if _g_l.is_nan() || _g_r.is_nan() { f64::NAN } else if _g_l == 0.0 && _g_r == 0.0 && (!_g_l.is_sign_negative() || !_g_r.is_sign_negative()) { 0.0f64 } else if _g_l > _g_r { _g_l } else { _g_r } }; if _g_cast_f64 >= -9223372036854775808.0f64 && _g_cast_f64 < 9223372036854775808.0f64 { _g_cast_f64 as i64 } else { i64::MIN } };
-let mut g_matchesA: crate::go_slice::Slice<bool> = <crate::go_slice::Slice<bool>>::make(usize::try_from(((g_a).clone()).len() as i64).expect("slice bound out of range"), None);
-let mut g_matchesB: crate::go_slice::Slice<bool> = <crate::go_slice::Slice<bool>>::make(usize::try_from(((g_b).clone()).len() as i64).expect("slice bound out of range"), None);
+let mut g_matchesA: Vec<bool> = vec![false; usize::try_from(((g_a).clone()).len() as i64).expect("slice bound out of range")];
+let mut g_matchesB: Vec<bool> = vec![false; usize::try_from(((g_b).clone()).len() as i64).expect("slice bound out of range")];
 let mut g_matches: f64 = f64::from_bits(0x0000000000000000_u64);
 {
 let mut g_i: i64 = (0i64);
@@ -27,14 +27,14 @@ let mut g_j: i64 = g_start;
 'go_loop_11832: while (g_j <= g_end) {
 'go_body_11832: {
 {
-if ((g_matchesB).clone()).get(usize::try_from(g_j).expect("slice bound out of range")) {
+if g_matchesB[usize::try_from(g_j).expect("slice bound out of range")] {
 break 'go_body_11832;
 }
 }
 {
 if (((g_a).clone()).get(usize::try_from(g_i).expect("slice bound out of range")) == ((g_b).clone()).get(usize::try_from(g_j).expect("slice bound out of range"))) {
-{ let _g_slice_target = &g_matchesA; let _g_slice_ix = g_i; let _g_slice_rhs = true; _g_slice_target.set(usize::try_from(_g_slice_ix).expect("slice index out of range"),_g_slice_rhs); }
-{ let _g_slice_target = &g_matchesB; let _g_slice_ix = g_j; let _g_slice_rhs = true; _g_slice_target.set(usize::try_from(_g_slice_ix).expect("slice index out of range"),_g_slice_rhs); }
+{ let _g_mark_ix = g_i; let _g_mark_rhs = true; g_matchesA[usize::try_from(_g_mark_ix).expect("slice index out of range")] = _g_mark_rhs; }
+{ let _g_mark_ix = g_j; let _g_mark_rhs = true; g_matchesB[usize::try_from(_g_mark_ix).expect("slice index out of range")] = _g_mark_rhs; }
 g_matches = g_matches + 1.0f64;
 break 'go_loop_11832;
 }
@@ -59,12 +59,12 @@ let mut g_i: i64 = (0i64);
 'go_loop_12292: while (g_i < ((g_a).clone()).len() as i64) {
 'go_body_12292: {
 {
-if (!((g_matchesA).clone()).get(usize::try_from(g_i).expect("slice bound out of range"))) {
+if (!g_matchesA[usize::try_from(g_i).expect("slice bound out of range")]) {
 break 'go_body_12292;
 }
 }
 {
-'go_loop_12361: while (!((g_matchesB).clone()).get(usize::try_from(g_j).expect("slice bound out of range"))) {
+'go_loop_12361: while (!g_matchesB[usize::try_from(g_j).expect("slice bound out of range")]) {
 'go_body_12361: {
 g_j = g_j.wrapping_add(1i64);
 }
