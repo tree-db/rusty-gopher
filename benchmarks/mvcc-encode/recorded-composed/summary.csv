@@ -1,0 +1,15 @@
+app,case,mode,go,before,after
+mvcc-encode,prefix-spare,time,13.416,86.623,62.002
+mvcc-encode,prefix-spare,alloc,0.0,2.0,0.0
+mvcc-encode,prefix-grow,time,92.667,181.074,135.84
+mvcc-encode,prefix-grow,alloc,1.0,4.0,2.0
+mvcc-encode,spare-0,time,23.892,350.517,273.805
+mvcc-encode,spare-0,alloc,0.0,4.0,0.0
+mvcc-encode,spare-8,time,59.157,674.842,606.058
+mvcc-encode,spare-8,alloc,0.0,4.0,0.0
+mvcc-encode,spare-64,time,334.169,3179.547,2981.837
+mvcc-encode,spare-64,alloc,0.0,4.0,0.0
+mvcc-encode,grow-8,time,216.711,808.934,654.3
+mvcc-encode,grow-8,alloc,1.0,6.0,2.0
+mvcc-encode,zero-err,time,10.781,50.018,47.185
+mvcc-encode,zero-err,alloc,0.0,0.001,0.001

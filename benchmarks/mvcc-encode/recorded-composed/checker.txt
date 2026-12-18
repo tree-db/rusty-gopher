@@ -1,0 +1,4 @@
+benchmarks/mvcc-encode/recorded: 14 complete conditions, 399 paired process samples and all medians verified
+benchmarks/mvcc-encode/recorded-word-bench: 14 complete conditions, 399 paired process samples and all medians verified
+benchmarks/mvcc-encode/recorded-word-combined: 14 complete conditions, 441 paired process samples and all medians verified
+benchmarks/mvcc-encode/recorded-composed: 14 complete conditions, 210 paired process samples and all medians verified

@@ -51,3 +51,5 @@ Replay compiler proof accept/refusals with `go test -run TestExactEndianTempShap
 of byte order and width, forced growth, spare capacity, backing aliases
 and an intentional short write; the Go and two native Rust oracles must
 agree on every byte, length, capacity, nil state, and panic occurrence.
+
+[Separate seven-round composition replay with exact commit and raw receipts.](COMPOSED-REPLAY.md)
