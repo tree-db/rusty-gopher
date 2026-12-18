@@ -1,0 +1,7 @@
+use go2rust_output::{go_string::Str,MODULE as f};
+fn main(){
+ std::panic::set_hook(Box::new(|_|{}));
+ let mut cases:Vec<Vec<u8>>=vec![b"".to_vec(),b"abc".to_vec(),vec![0],"é".as_bytes().into(),"ê".as_bytes().into(),"💡".as_bytes().into(),vec![0xed,0xa0,0x80],vec![0xef,0xbf,0xbd],vec![0xf4,0x90,0x80,0x80],vec![0xe0,0x80,0x80],vec![0xc3,65],vec![0x80],vec![0xf0,0x9f],vec![0xc2],"aé界🙂b".as_bytes().into()];
+ for a in 0..=255u8{cases.push(vec![a]);for b in [0x41,0x80,0xa0,0xbf,0xc0,0xff]{cases.push(vec![a,b]);}}
+ for (j,b) in cases.iter().enumerate(){let owned=[b"!".as_slice(),b.as_slice(),b"!".as_slice()].concat();let s=Str::new(&owned).view(Some(1),Some(1+b.len()));let rep=Str::new(&cases[(j*13+5)%cases.len()]);let checked=|neg|std::panic::catch_unwind(||f::g_Unchecked(s.clone(),rep.clone(),neg) as i64).unwrap_or(-1);println!("{} {} {} {} {} {}",f::g_Reassign(s.clone(),rep.clone()),f::g_Keyassign(s.clone()),f::g_Computed(s.clone()),f::g_Values(s.clone()),checked(false),checked(true));}
+}

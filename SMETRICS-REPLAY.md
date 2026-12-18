@@ -17,3 +17,8 @@ Two features unlock real source shapes in this package:
 - A private, constant, nonnil `[]*NamedFlatRecord` table can be represented by record values when every table use is a direct range in an unchanged selected test file, and every typed row use is a direct scalar field read. The loop clones only the current record; there is no per-row boxed pointer and the whole table is not cloned. Production use, identity, any row or field mutation, alias or address escape, closure capture, or unknown initialization cannot use this projected representation.
 
 Newly admitted graphs retain whole-graph operand order and dynamic string-to-byte capacity guards. These narrowly proved representations are not support for arbitrary float expressions or mutable Go pointer slices.
+
+The [string-range speed comparison](benchmarks/string-range/README.md)
+includes original Go, baseline Rust, the iterator-only change, and the full
+optimization on identical inputs. [Full generated Rust and original test
+counterparts](generated/smetrics-index-range/) are checked on every replay.

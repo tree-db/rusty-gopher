@@ -1,0 +1,8 @@
+package main
+import ("fmt"; p "example.invalid/indexrange")
+func unchecked(a,b string,neg bool)(out int) {defer func(){if recover()!=nil{out=-1}}();return int(p.Unchecked(a,b,neg))}
+func main() {
+ cases:=[]string{"", "abc", "\x00", "é", "ê", "💡", "\xed\xa0\x80", "\xef\xbf\xbd", "\xf4\x90\x80\x80", "\xe0\x80\x80", "\xc3A", "\x80", "\xf0\x9f", "\xc2", "aé界🙂b"}
+ for a:=0;a<256;a++{cases=append(cases,string([]byte{byte(a)}));for _,b:=range []byte{0x41,0x80,0xa0,0xbf,0xc0,0xff}{cases=append(cases,string([]byte{byte(a),b}))}}
+ for j,s:=range cases { b:=cases[(j*13+5)%len(cases)]; fmt.Printf("%d %d %d %d %d %d\n",p.Reassign(s,b),p.Keyassign(s),p.Computed(s),p.Values(s),unchecked(s,b,false),unchecked(s,b,true)) }
+}

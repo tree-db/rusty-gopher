@@ -1,0 +1,22 @@
+package main
+import ("bufio"; "bytes"; "encoding/binary"; "fmt"; "os"; "strconv"; "time"; sm "github.com/xrash/smetrics")
+type pair struct { a,b string }
+func main() {
+    data,err:=os.ReadFile(os.Args[1]); if err!=nil {panic(err)}
+    pairs:=[]pair{}
+    for len(data)>0 {
+        la,lb:=int(binary.LittleEndian.Uint16(data)),int(binary.LittleEndian.Uint16(data[2:]))
+        data=data[4:]; pairs=append(pairs,pair{string(data[:la]),string(data[la:la+lb])}); data=data[la+lb:]
+    }
+    n,err:=strconv.Atoi(os.Args[2]); if err!=nil {panic(err)}
+    if n==0 {
+        var rows bytes.Buffer
+        for _,p:=range pairs {
+            d,e:=sm.Hamming(p.a,p.b); fmt.Fprintf(&rows,"%d %t\n",d,e!=nil)
+        }
+        bw:=bufio.NewWriter(os.Stdout);bw.Write(rows.Bytes());bw.Flush();return
+    }
+    var sum int64; start:=time.Now()
+    for i:=0;i<n;i++ {p:=pairs[i%len(pairs)]; d,e:=sm.Hamming(p.a,p.b);if e!=nil {panic(e)};sum+=int64(d)}
+    fmt.Printf("%d %d\n",time.Since(start).Nanoseconds(),sum)
+}
