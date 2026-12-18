@@ -207,6 +207,9 @@ The flat-record global subset admits a private immutable literal record and an e
 
 ### Go byte-string scans
 
+- Exact standard `bytes.Count(src, []byte{value})` on an unnamed Go byte slice stages both arguments before borrowing the visible bytes. It does not allocate the singleton literal or copy the slice. Other separator shapes are not admitted by this adapter. See the [pure-Go Parquet replay](PARQUET-BYTEALG-REPLAY.md).
+
+
 - [String-to-byte slice copy](STRING-COPY-REPLAY.md) lowers the real Go `copy(dst, srcString)` to a bounded raw byte copy into the existing slice and returns the number written. It preserves aliases, works without an allocator profile, and rejects ambiguous sibling effects or traps. This does not synthesize a `[]byte(srcString)` temporary.
 
 - Private builtin package string constants are inlined from Go type information even across source files in the same package. Plain exported string constants use static raw byte slices; named string constants remain unsupported.

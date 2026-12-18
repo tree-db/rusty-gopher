@@ -85,6 +85,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		nestedAnon   bool            // an anonymous test row in the extended nested-record subset
 	}
 	memo := map[ast.Expr]flags{}
+	var byteCountOrderMemo map[ast.Expr]operandOrder
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -407,6 +408,14 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				detail = "scalar-interface or binary64 field-update graph mixes calls with potentially trapping operands"
 			}
 			e.checkSiblingTrapOrder(group, detail)
+		}
+		if len(group) > 1 && e.c.byteCountOrder && e.orderedSliceOrderOperands(group) {
+			if byteCountOrderMemo == nil {
+				byteCountOrderMemo = make(map[ast.Expr]operandOrder)
+			}
+			// The existing walker visits nested groups. Keep this new
+			// narrow fallback after every established order diagnostic.
+			e.checkImmediateSiblingTrapOrder(group, "singleton bytes.Count graph mixes calls with potentially trapping operands", byteCountOrderMemo)
 		}
 	}
 	// A fixed array field's address uses the owner expression. The

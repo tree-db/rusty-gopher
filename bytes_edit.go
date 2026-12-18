@@ -34,6 +34,8 @@ func (e Emitter) byteEditCall(n *ast.CallExpr) (string, bool) {
 	}
 	var adapter string
 	switch f.Name() {
+	case "Count":
+		return e.emitByteCountOne(n), true
 	case "ReplaceAll":
 		if e.c.heapClasses == "" {
 			e.reject(n, "bytes.ReplaceAll requires the pinned append heap profile")
@@ -81,11 +83,15 @@ func (e Emitter) byteEditCall(n *ast.CallExpr) (string, bool) {
 }
 
 func (c *Compiler) appendByteEdits() {
-	if c.byteEdits == 0 {
+	if c.byteEdits == 0 && !c.usesByteCountOne {
 		return
 	}
 	var features []string
 	const std = "src/go_std.rs"
+	if c.usesByteCountOne {
+		features = append(features, quote("bytes.Count (single-byte literal)"))
+		c.files[std] = append(c.files[std], []byte(byteCountOneRuntime)...)
+	}
 	if c.byteEdits&byteReplaceAll != 0 {
 		features = append(features, quote("bytes.ReplaceAll (pinned Go heap profile)"))
 		c.files[std] = append(c.files[std], []byte(replaceAllBytesRuntime)...)
