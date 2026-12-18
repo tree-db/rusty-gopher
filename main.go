@@ -70,6 +70,8 @@ type Compiler struct {
 	usesSliceClear          bool
 	scalarGlobalRangeOrder  bool
 	numericTestDiagOrder    bool
+	sliceCompoundOrder      bool
+	usesSliceCompound       bool
 	standardFmtErrors       bool
 	standardErrorQueries    bool
 	usesLegacyParseError    bool
@@ -949,11 +951,16 @@ func (e Emitter) shift(op token.Token, a string, count ast.Expr, valueType types
 	if !strings.HasPrefix(t, "i") && !strings.HasPrefix(t, "u") {
 		e.reject(n, "unsupported shift value")
 	}
+	return scalarShiftWithCount(op, t, a, e.shiftCountOperand(count))
+}
+func (e Emitter) shiftCountOperand(count ast.Expr) string {
 	typ := e.p.Info.TypeOf(count)
 	if b, ok := typ.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 {
 		typ = types.Typ[types.Uint64]
 	}
-	rhs := e.eval(count, typ)
+	return e.eval(count, typ)
+}
+func scalarShiftWithCount(op token.Token, t, a, rhs string) string {
 	m, over := "wrapping_shl", "0"+t
 	if op == token.SHR || op == token.SHR_ASSIGN {
 		m = "wrapping_shr"
@@ -2869,6 +2876,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				// current string. The RHS may write through an alias.
 				return "{ let _g_append_host = " + e.eval(x.X, nil) + "; let _g_append_raw = " + e.eval(x.Index, nil) + "; let _g_append_rhs = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; let _g_append_pos = usize::try_from(_g_append_raw).expect(\"slice index out of range\"); let _g_append_left = _g_append_host.get(_g_append_pos); _g_append_host.set(_g_append_pos, _g_append_left + &_g_append_rhs); }\n"
 			}
+			if target := scalarSliceCompound(e.p, n); target != nil {
+				return e.emitSliceCompound(target, n)
+			}
 			if n.Tok != token.ASSIGN || e.sliceType(e0.TypeOf(x.X), x) == nil {
 				e.reject(n, "only simple slice-index assignment")
 			}
@@ -3399,6 +3409,7 @@ func (c *Compiler) emit() {
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()
+	c.collectSliceCompoundOrder()
 	c.collectByteCompareOrder()
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
@@ -3858,6 +3869,9 @@ func (c *Compiler) emit() {
 		ts := sliceRuntime
 		if c.usesSliceClear {
 			ts += sliceClearRuntime
+		}
+		if c.usesSliceCompound {
+			ts += sliceCompoundRuntime
 		}
 		if c.usesSlicesSort {
 			ts += sortSwapRuntime
