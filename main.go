@@ -72,6 +72,7 @@ type Compiler struct {
 	standardLegacyRand      bool
 	legacyRandLocals        map[*types.Var]*legacyRandLocal
 	usedLegacyRand          bool
+	usedLegacyRandIntn      bool
 	sharpDiagnosticOrder    bool
 	literalTestByteOrder    bool
 	standardMathPredicates  bool

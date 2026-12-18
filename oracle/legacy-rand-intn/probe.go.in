@@ -1,0 +1,28 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	p "example.invalid/rand-intn-probe"
+)
+
+func main() {
+	seeds := []int64{0, 1, -1, -2147483647, 2147483647, math.MinInt64, math.MaxInt64, 6841979, -951641587}
+	bounds := []int{1,2,3,16,17,256,257,65535,65536,65537,1<<30,1<<30+1,1<<31-1,1<<31,1<<31+1,1<<32,1<<33,1<<62,1<<62+1,math.MaxInt64}
+	for _, seed := range seeds {
+		for _, bound := range bounds {
+			for n := 0; n < 128; n++ {
+				val, after := p.Draw(seed,bound,n)
+				fmt.Printf("%d %d\n",val,after)
+			}
+			val, after := p.Nested(seed,bound)
+			fmt.Printf("%d %d\n",val,after)
+		}
+	}
+	for _, bound := range []int{0,-1,math.MinInt64} {
+		func() {
+			defer func(){ v:=recover(); if _, ok:=v.(string); !ok { panic("non-string panic") }; fmt.Printf("%s\n",v) }()
+			p.Invalid(42,bound)
+		}()
+	}
+}
