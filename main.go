@@ -59,6 +59,11 @@ type Compiler struct {
 	bitsRotate64Order       bool
 	bitsTrailingZeros8Order bool
 	floatPredicateOrder     bool
+	standardPCG             bool
+	pcgLocals               map[*types.Var]*pcgLocal
+	usedPCG                 bool
+	sharpDiagnosticOrder    bool
+	literalTestByteOrder    bool
 	standardMathPredicates  bool
 	wrappedErrorOrder       bool
 	standardFmtErrors       bool
@@ -553,6 +558,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		c.noteAuditedStdlibOrigin(&p)
 		if p.ImportPath == "slices" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.standardOrderedSlices = true
+		}
+		if p.ImportPath == goPCGPath && p.ForTest == "" && p.Standard && p.Goroot {
+			c.standardPCG = true
 		}
 		if p.ImportPath == "math" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.standardMathPredicates = true
@@ -1706,6 +1714,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if e.exactBitsTrailingZeros8(n) {
 			return e.emitBitsTrailingZeros8(n)
 		}
+		if out := e.emitPCGMethod(n); out != "" {
+			return out
+		}
 		if name := e.floatPredicate(n); name != "" {
 			return e.emitFloatPredicate(n, name)
 		}
@@ -2739,6 +2750,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.emitPCGDecl(n); out != "" {
+			return out
+		}
 		if n.Tok == token.ASSIGN || n.Tok == token.DEFINE {
 			for _, lhs := range n.Lhs {
 				// A short declaration may assign to bindings from the same
@@ -3373,6 +3387,7 @@ func (c *Compiler) emit() {
 	c.collectBitsRotate64Order()
 	c.collectBitsTrailingZeros8Order()
 	c.collectFloatPredicateOrder()
+	c.collectNativePCG()
 	c.collectWrappedErrorOrder()
 	c.collectByteCompareOrder()
 	c.collectCountedIntSliceReads()
@@ -3384,6 +3399,7 @@ func (c *Compiler) emit() {
 	c.collectStringCursorOrder()
 	c.collectUTF8RuneCodecOrder()
 	c.collectPaddedDecimalOrder()
+	c.collectSharpDiagnosticOrder()
 	c.collectFNV64Order()
 	c.collectSortedMapOrder()
 	c.collectRuneUnicodeOrder()
@@ -3408,6 +3424,7 @@ func (c *Compiler) emit() {
 	c.collectExampleFatalCalls()
 	c.collectTestRuneRows()
 	c.collectProjectedTestBytes()
+	c.collectLiteralTestBytes()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.collectFixedRecordTables()
@@ -3504,7 +3521,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -3781,6 +3798,10 @@ func (c *Compiler) emit() {
 	}
 	c.emitExamples(&top)
 	c.recordNativeBits()
+	c.emitNativePCG()
+	if c.usedPCG {
+		top.WriteString("pub(crate) mod go_pcg;\n")
+	}
 	c.emitExactSlices(&top)
 	c.emitStringCursors(&top)
 	c.emitUTF8RuneCodecs(&top)
@@ -3877,8 +3898,11 @@ func (c *Compiler) emit() {
 		if c.usesByteBufferViews && c.usesByteBuffer {
 			ts += bufferViewSliceRuntime
 		}
-		if len(c.projectedTestBytes) != 0 {
-			ts += projectedTestBytesRuntime
+		for _, fixture := range c.projectedTestBytes {
+			if !fixture.literal {
+				ts += projectedTestBytesRuntime
+				break
+			}
 		}
 		c.files["src/go_slice.rs"] = []byte(ts)
 	}

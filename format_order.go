@@ -36,6 +36,7 @@ type formatDirective struct {
 	binaryWidth    int
 	binaryZero     bool
 	decimalPadding int
+	sharp          bool
 }
 
 // readFormatDirective is shared by the order preflight and formatBytes.
@@ -46,6 +47,9 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	}
 	if f[at] == '#' && at+1 < len(f) && f[at+1] == 'U' {
 		return formatDirective{end: at + 1, verb: 'U'}, ""
+	}
+	if diagnostics && f[at] == '#' && at+1 < len(f) && (f[at+1] == 'x' || f[at+1] == 'v') {
+		return formatDirective{end: at + 1, verb: f[at+1], sharp: true}, ""
 	}
 	// Only canonical integer literals %0Nd / %0Nx, 1 <= N <= 128. Do not consume
 	// other numeric-width directives (e.g. the diagnostic %016b).
@@ -101,6 +105,7 @@ const (
 	booleanFormat
 	fixedBinary64Format
 	sharpUnicodeFormat
+	sharpDiagnosticFormat
 	paddedDecimalFormat
 )
 
@@ -112,6 +117,8 @@ func (k formatOrder) diagnostic() string {
 		return "Unicode code-point format sibling expressions mix calls with potentially trapping operands"
 	case fixedBinary64Format:
 		return "fixed binary64 format sibling expressions mix calls with potentially trapping operands"
+	case sharpDiagnosticFormat:
+		return "sharp test diagnostic mixes calls with potentially trapping operands"
 	case booleanFormat:
 		return "boolean format sibling expressions mix calls with potentially trapping operands"
 	default:
@@ -122,6 +129,12 @@ func (k formatOrder) diagnostic() string {
 // Both the renderer and the order walk use these same typed admission tests
 // for the new behavior. Legacy directives retain their existing order policy.
 func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bool) (formatOrder, *types.Func) {
+	if d.sharp && diagnostics {
+		t, basic := types.Unalias(t).(*types.Basic)
+		if d.verb == 'v' || d.verb == 'x' && basic && t.Info()&types.IsUnsigned != 0 && t.Kind() != types.Uintptr {
+			return sharpDiagnosticFormat, nil
+		}
+	}
 	switch d.verb {
 	case 'd':
 		t, ok := types.Unalias(t).(*types.Basic)
@@ -186,6 +199,57 @@ func (c *Compiler) collectPaddedDecimalOrder() {
 				return true
 			})
 			if c.paddedDecimalOrder {
+				return
+			}
+		}
+	}
+}
+
+// Unselected and dead syntax does not make an unsupported translation
+// harmless. Any emitted sharp diagnostic can enable its whole source graph.
+func (c *Compiler) collectSharpDiagnosticOrder() {
+	for _, k := range c.keys() {
+		p := c.pkgs[k]
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if c.sharpDiagnosticOrder {
+					return false
+				}
+				call, ok := n.(*ast.CallExpr)
+				if !ok || len(call.Args) < 2 || call.Ellipsis.IsValid() {
+					return true
+				}
+				sel, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+				if sel == nil {
+					return true
+				}
+				m := p.Info.Selections[sel]
+				if m == nil || m.Kind() != types.MethodVal || m.Obj().Pkg() == nil || m.Obj().Pkg().Path() != "testing" {
+					return true
+				}
+				switch m.Obj().Name() {
+				case "Errorf", "Fatalf", "Logf":
+					f := p.Info.Types[call.Args[0]].Value
+					if f != nil && f.Kind() == constant.String {
+						s := constant.StringVal(f)
+						for i := 0; i+1 < len(s); i++ {
+							if s[i] != '%' {
+								continue
+							}
+							if s[i+1] == '%' {
+								i++
+								continue
+							}
+							if i+2 < len(s) && s[i+1] == '#' && (s[i+2] == 'v' || s[i+2] == 'x') {
+								c.sharpDiagnosticOrder = true
+								return false
+							}
+						}
+					}
+				}
+				return true
+			})
+			if c.sharpDiagnosticOrder {
 				return
 			}
 		}

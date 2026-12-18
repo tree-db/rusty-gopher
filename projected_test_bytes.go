@@ -16,8 +16,9 @@ import (
 )
 
 type projectedTestBytes struct {
-	init  *ast.CallExpr
-	value string
+	init    *ast.CallExpr
+	value   string
+	literal bool
 }
 
 func (e Emitter) packageVarInit(v *types.Var) *ast.ValueSpec {
@@ -128,7 +129,7 @@ func (e Emitter) projectTestBytes(v *types.Var, s *ast.ValueSpec) *projectedTest
 		}
 		text = constant.StringVal(c)
 	}
-	return &projectedTestBytes{conv, text}
+	return &projectedTestBytes{init: conv, value: text}
 }
 
 func (c *Compiler) collectProjectedTestBytes() {
@@ -203,6 +204,49 @@ func (c *Compiler) collectProjectedTestBytes() {
 	c.files["go2rust-projected-test-bytes.json"] = append(data, '\n')
 }
 
+// Constant string conversions in private test globals are initialized
+// with distinct backing and exactly len bytes; validate all uses with
+// the same typed read-only proof as other immutable test fixtures.
+func (c *Compiler) collectLiteralTestBytes() {
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		for _, file := range p.Files {
+			if !strings.HasSuffix(c.fs.File(file.Pos()).Name(), "_test.go") {
+				continue
+			}
+			for _, d := range file.Decls {
+				x, ok := d.(*ast.GenDecl)
+				if !ok || x.Tok != token.VAR {
+					continue
+				}
+				for _, raw := range x.Specs {
+					s := raw.(*ast.ValueSpec)
+					if len(s.Names) != 1 || len(s.Values) != 1 {
+						continue
+					}
+					v, _ := p.Info.Defs[s.Names[0]].(*types.Var)
+					if v == nil || ast.IsExported(v.Name()) || !goBytes(v.Type()) {
+						continue
+					}
+					conv, _ := ast.Unparen(s.Values[0]).(*ast.CallExpr)
+					if conv == nil || !p.Info.Types[conv.Fun].IsType() || len(conv.Args) != 1 || !goBytes(p.Info.TypeOf(conv)) {
+						continue
+					}
+					val := p.Info.Types[conv.Args[0]].Value
+					if val == nil || val.Kind() != constant.String {
+						continue
+					}
+					if c.projectedTestBytes == nil {
+						c.projectedTestBytes = map[*types.Var]*projectedTestBytes{}
+					}
+					c.projectedTestBytes[v] = &projectedTestBytes{init: conv, value: constant.StringVal(val), literal: true}
+					c.literalTestByteOrder = true
+				}
+			}
+		}
+	}
+}
+
 func (e Emitter) noteTestFixtureReadArg(call *ast.CallExpr, position int) {
 	if len(e.c.projectedTestBytes) == 0 {
 		return
@@ -249,6 +293,7 @@ type testByteArgument struct {
 type fixtureReadProof struct {
 	c                      *Compiler
 	active, passed, failed map[testByteArgument]bool
+	capacityHidden         bool
 }
 
 func (proof *fixtureReadProof) call(p *Package, call *ast.CallExpr, pos int) bool {
@@ -261,7 +306,7 @@ func (proof *fixtureReadProof) call(p *Package, call *ast.CallExpr, pos int) boo
 	}
 	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
 		if fn, ok := info.ObjectOf(id).(*types.Builtin); ok {
-			return (fn.Name() == "len" || fn.Name() == "cap") && pos == 0 || fn.Name() == "copy" && pos == 1
+			return (fn.Name() == "len" || fn.Name() == "cap" && !proof.capacityHidden) && pos == 0 || fn.Name() == "copy" && pos == 1
 		}
 	}
 	if info.Types[call.Fun].IsType() {
@@ -440,6 +485,9 @@ func (proof *fixtureReadProof) reference(p *Package, id *ast.Ident, up map[ast.N
 	x := fixtureOuter(id, up)
 	for {
 		if s, ok := up[x].(*ast.SliceExpr); ok && s.X == x {
+			if proof.capacityHidden && !byteViewInsideLen(p, s, up) {
+				return false
+			}
 			x = fixtureOuter(s, up)
 			continue
 		}
@@ -535,7 +583,7 @@ func (c *Compiler) checkProjectedTestBytes() {
 	if len(c.projectedTestBytes) == 0 {
 		return
 	}
-	proof := fixtureReadProof{c, map[testByteArgument]bool{}, map[testByteArgument]bool{}, map[testByteArgument]bool{}}
+	proof := fixtureReadProof{c: c, active: map[testByteArgument]bool{}, passed: map[testByteArgument]bool{}, failed: map[testByteArgument]bool{}}
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		var ids []*ast.Ident
@@ -563,7 +611,11 @@ func (e Emitter) projectedTestBytesDecl(v *types.Var, a *projectedTestBytes) str
 	e.c.usesSlice = true
 	n := name(v.Name())
 	var b strings.Builder
-	fmt.Fprintf(&b, "std::thread_local! { pub(crate) static %s: crate::go_slice::Slice<u8> = crate::go_slice::projected_test_bytes(&[", n)
+	if a.literal {
+		fmt.Fprintf(&b, "std::thread_local! { pub(crate) static %s: crate::go_slice::Slice<u8> = crate::go_slice::Slice::literal(vec![", n)
+	} else {
+		fmt.Fprintf(&b, "std::thread_local! { pub(crate) static %s: crate::go_slice::Slice<u8> = crate::go_slice::projected_test_bytes(&[", n)
+	}
 	for i := 0; i < len(a.value); i++ {
 		fmt.Fprintf(&b, "%d,", a.value[i])
 	}

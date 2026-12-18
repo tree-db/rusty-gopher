@@ -114,7 +114,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		e.checkImmediateSiblingTrapOrder(group, detail, featureOrder)
 	}
 	var callEffects map[*ast.CallExpr]bool
-	featureGraphOrder := e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order || e.c.floatPredicateOrder || e.c.wrappedErrorOrder
+	featureGraphOrder := e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order || e.c.floatPredicateOrder || len(e.c.pcgLocals) != 0 || e.c.sharpDiagnosticOrder || e.c.literalTestByteOrder || e.c.wrappedErrorOrder
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -493,6 +493,12 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && e.c.floatPredicateOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "math classification graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && len(e.c.pcgLocals) != 0 && old.featureGraphEffect {
+			checkFeatureOrder(group, "native PCG graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && (e.c.sharpDiagnosticOrder || e.c.literalTestByteOrder) && old.featureGraphEffect {
+			checkFeatureOrder(group, "native test byte fixture or sharp diagnostic graph mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && e.c.wrappedErrorOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "wrapped error graph mixes calls with potentially trapping operands")
