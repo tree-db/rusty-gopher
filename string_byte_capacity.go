@@ -123,6 +123,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "UTF-8 rune codec adapters"
 	case c.usesPaddedDecimal:
 		feature = "zero-padded decimal formatting"
+	case c.usesByteCountOne:
+		feature = "singleton bytes.Count"
 	default:
 		return
 	}

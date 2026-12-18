@@ -448,6 +448,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			}
 			checkFeatureOrder(group, detail)
 		}
+		if len(group) > 1 && e.c.byteCountOrder && e.orderedSliceOrderOperands(group) {
+			checkFeatureOrder(group, "singleton bytes.Count graph mixes calls with potentially trapping operands")
+		}
 	}
 	// A fixed array field's address uses the owner expression. The
 	// actual nil/bounds checks and storage access are staged after the

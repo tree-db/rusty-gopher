@@ -1,0 +1,26 @@
+use go2rust_output::MODULE::{g_Broadcast, g_Count};
+use go2rust_output::go_slice::Slice;
+use std::io::{self, BufRead, Write};
+use std::fmt::Write as _;
+
+fn main() {
+    let mut out=io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line=line.unwrap();
+        let mut fields=line.split_whitespace();
+        let raw=fields.next().unwrap();
+        let needle=fields.next().unwrap().parse::<u8>().unwrap();
+        let opts:Vec<usize>=fields.map(|s|s.parse().unwrap()).collect();
+        let data=if raw=="-" { Slice::default() } else {
+            Slice::literal((1..raw.len()).step_by(2)
+                .map(|i|u8::from_str_radix(&raw[i..i+2],16).unwrap()).collect())
+        };
+        let view=data.view(Some(opts[0]),Some(opts[1]),Some(opts[2]));
+        let (full_before,view_before)=(g_Count(data.clone(),needle),g_Count(view.clone(),needle));
+        g_Broadcast(view.clone(),needle);
+        let mut raw_after=String::from("x");
+        for b in data.to_vec() { write!(raw_after,"{b:02x}").unwrap(); }
+        writeln!(out,"{} {} {} {} {} {} {} {}",full_before,view_before,g_Count(data.clone(),needle),
+            g_Count(view.clone(),needle),view.len(),view.cap(),data.is_nil(),raw_after).unwrap();
+    }
+}

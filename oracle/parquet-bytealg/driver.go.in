@@ -1,0 +1,42 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/parquet-go/parquet-go/internal/bytealg"
+)
+
+func main() {
+	in := bufio.NewReader(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for {
+		var row string
+		var needle byte
+		var lo, hi, max int
+		_, err := fmt.Fscan(in, &row, &needle, &lo, &hi, &max)
+		if err == io.EOF {
+			return
+		}
+		if err != nil {
+			panic(err)
+		}
+		var data []byte
+		if row != "-" {
+			data, err = hex.DecodeString(row[1:])
+			if err != nil {
+				panic(err)
+			}
+		}
+		view := data[lo:hi:max]
+		fullBefore, viewBefore := bytealg.Count(data, needle), bytealg.Count(view, needle)
+		bytealg.Broadcast(view, needle)
+		fmt.Fprintf(out, "%d %d %d %d %d %d %t x%s\n", fullBefore, viewBefore,
+			bytealg.Count(data, needle), bytealg.Count(view, needle), len(view), cap(view),
+			data == nil, hex.EncodeToString(data))
+	}
+}

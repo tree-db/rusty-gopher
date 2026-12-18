@@ -195,6 +195,8 @@ type Compiler struct {
 	scopedChecksum       scopedHash
 	usesBytesRepeat      bool
 	byteEdits            byteEdits
+	byteCountOrder       bool
+	usesByteCountOne     bool
 	byteSliceHeaders     bool
 	usesValueRecordPaths bool
 	storedStringBytes    map[*ast.CallExpr]bool
@@ -3274,6 +3276,7 @@ func (c *Compiler) emit() {
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
 	c.collectOrderedSliceReadOrder()
+	c.collectByteCountOrder()
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
