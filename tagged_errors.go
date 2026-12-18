@@ -48,6 +48,7 @@ func directStringErrorText(p *Package, x ast.Expr, recv *types.Var) bool {
 }
 
 func (c *Compiler) hasTaggedErrors() bool { return len(c.taggedErrors) != 0 }
+func (c *Compiler) usesErrorValues() bool { return c.hasTaggedErrors() || c.wrappedErrorOrder }
 
 func intErrorReceiver(p *Package, x ast.Expr, recv *types.Var) bool {
 	x = ast.Unparen(x)
@@ -237,21 +238,21 @@ func (e Emitter) taggedTupleOperand(x ast.Expr, want types.Type) bool {
 }
 
 func (e Emitter) errorType() string {
-	if e.c.hasTaggedErrors() {
+	if e.c.usesErrorValues() {
 		return "crate::go_error::GoError"
 	}
 	return rustError
 }
 
 func (e Emitter) newTextError(value string) string {
-	if e.c.hasTaggedErrors() {
+	if e.c.usesErrorValues() {
 		return "crate::go_error::new_text(" + value + ")"
 	}
 	return "Some(std::rc::Rc::new(" + value + "))"
 }
 
 func (e Emitter) errorByteView(value string) string {
-	if e.c.hasTaggedErrors() {
+	if e.c.usesErrorValues() {
 		return value + ".text().bytes()"
 	}
 	return value + ".bytes()"
@@ -343,7 +344,7 @@ func (e Emitter) errorTypeSwitch(n *ast.TypeSwitchStmt, ret types.Type) string {
 }
 
 func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
-	if !c.hasTaggedErrors() {
+	if !c.usesErrorValues() {
 		return
 	}
 	top.WriteString("pub mod go_error;\n")
@@ -385,11 +386,14 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 	if hasByte {
 		rt += taggedByteErrorRuntime
 	}
+	if c.wrappedErrorOrder {
+		rt = withWrappedErrorRuntime(rt)
+	}
 	c.files["src/go_error.rs"] = []byte(rt + method.String() + tags.String())
 }
 
 func (c *Compiler) taggedIORuntime(base []byte) []byte {
-	if !c.hasTaggedErrors() {
+	if !c.usesErrorValues() {
 		return base
 	}
 	f := strings.NewReplacer(

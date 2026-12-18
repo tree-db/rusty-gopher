@@ -41,6 +41,7 @@ See FEATURE-HISTORY.md for earlier versions.
   the subset.
 - Local array slice views share backing with original storage. Whole-array rebind of a viewed array is rejected. Constant global array views are allowed only when consumed without mutation or alias escape.
 - Supported error identity uses allocation identity, not equal text. Read-only constant-message sentinel errors and error-valued records are admitted. Record equality with embedded errors is not lowered.
+- [Single-cause error wrapping](WRAPPED-ERRORS.md) supports bare `%w` in a direct, constant `fmt.Errorf` with one builtin `error` operand, plus checked `errors.Is` / `errors.Unwrap`. It preserves the original cause, allocation identity, and raw message bytes. Multi-cause wrapping, dynamic formats, custom dispatch, and legacy adapters that flatten Go error chains stay out of scope.
 - TreeDB MVCC: complete unchanged production codec at pinned ef5b689e, native Rust debug/release, 53,096 matching independent output records. Explicitly omitted Go test/benchmark/fuzz files from Rust generation; Go still runs them. Default remains to translate tests and fail closed.
 
 ### Go coverage buffer replay

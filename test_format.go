@@ -9,6 +9,10 @@ import (
 )
 
 func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
+	return e.formatOutput(n, diagnostics, false)
+}
+
+func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) string {
 	if n.Ellipsis.IsValid() {
 		e.reject(n, "formatted spread not lowered")
 	}
@@ -22,6 +26,7 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	e.checkSiblingTrapOrder(n.Args[1:], "formatted arguments mix calls with potentially trapping operands")
 	f := constant.StringVal(tv.Value)
 	var b, pre strings.Builder
+	var cause string
 	b.WriteString("let mut _g_error_line = Vec::<u8>::new(); ")
 	arg := 1
 	sliceDisplay := false
@@ -30,7 +35,13 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			fmt.Fprintf(&b, "_g_error_line.push(%d); ", f[i])
 			continue
 		}
-		d, issue := readFormatDirective(f, i+1, diagnostics)
+		var d formatDirective
+		var issue string
+		if wrapping && i+1 < len(f) && f[i+1] == 'w' {
+			d = formatDirective{end: i + 1, verb: 'w'}
+		} else {
+			d, issue = readFormatDirective(f, i+1, diagnostics)
+		}
 		if issue != "" {
 			e.reject(n, issue)
 		}
@@ -51,11 +62,26 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 		x := n.Args[arg]
 		arg++
 		typ := e.p.Info.TypeOf(x)
+		y := fmt.Sprintf("_g_format_arg_%d", arg)
+		if d.verb == 'w' {
+			if cause != "" || !goError(typ) {
+				e.reject(x, "fmt.Errorf wrapping requires exactly one bare %w and a builtin error operand")
+			}
+			cause = y
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(%s), None=>_g_error_line.extend_from_slice(b\"%%!w(<nil>)\") }; ", y, e.errorByteView("e"))
+			continue
+		}
+		if wrapping {
+			// No new dynamic fmt method dispatch on another operand.
+			if _, scalar := types.Unalias(typ).(*types.Basic); !scalar && !(d.verb == 'v' && goError(typ)) {
+				e.reject(x, "fmt.Errorf with %w requires builtin formatting operands")
+			}
+		}
 		if goFloat32(typ) {
 			e.reject(x, "Go binary32 formatting not lowered")
 		}
 		kind, stringer := e.formatExtension(d, typ, diagnostics)
-		y := fmt.Sprintf("_g_format_arg_%d", arg)
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
 		if goBytes(typ) && (d.verb == 'q' || diagnostics && (d.verb == 'v' || d.verb == 's' || d.verb == 'x')) {
 			e.c.noteByteContentsArgument(x)
@@ -252,6 +278,12 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	}
 	if sliceDisplay {
 		e.checkTestPrintOrder(n)
+	}
+	if wrapping {
+		if cause == "" {
+			e.reject(n, "fmt.Errorf wrapping requires a single bare %w")
+		}
+		return "{ " + pre.String() + b.String() + " crate::go_error::new_wrap(crate::go_string::Str::new(&_g_error_line), " + cause + ") }"
 	}
 	return "{ " + pre.String() + b.String() + " _g_error_line }"
 }
