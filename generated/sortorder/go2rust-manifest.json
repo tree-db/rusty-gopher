@@ -1,0 +1,22 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "doc.go",
+      "rust": "src/ported/doc.rs",
+      "package": "github.com/fvbommel/sortorder",
+      "role": "production",
+      "sha256": "08e7e4a08f2978b9e8177c5bfe6c4cf47cf3faaf5ededb262e23597cf507e75a"
+    },
+    {
+      "go": "natsort.go",
+      "rust": "src/ported/natsort.rs",
+      "package": "github.com/fvbommel/sortorder",
+      "role": "production",
+      "sha256": "f0c36625cdfb1be805725a32e958e60f667779a92599d7701bd667f3ead4bd7a"
+    }
+  ],
+  "not_selected": [
+    "natsort_test.go"
+  ]
+}

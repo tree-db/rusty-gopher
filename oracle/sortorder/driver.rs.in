@@ -1,0 +1,44 @@
+use go2rust_output::go_slice::Slice;
+use go2rust_output::go_string::Str;
+use go2rust_output::MODULE as port;
+use std::io::{self, BufRead, Write};
+
+fn message(s: &str) -> Str {
+    if s == "-" {
+        return Str::new(&[]);
+    }
+    assert_eq!(s.len() % 2, 0);
+    let bytes: Vec<u8> = (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect();
+    Str::new(&bytes)
+}
+
+fn main() {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut parts = line.split_ascii_whitespace();
+        let a = message(parts.next().unwrap());
+        let b = message(parts.next().unwrap());
+        assert!(parts.next().is_none());
+        let cmp = port::g_NaturalCompare(a.clone(), b.clone());
+        let reverse = port::g_NaturalCompare(b.clone(), a.clone());
+        let less = port::g_NaturalLess(a.clone(), b.clone());
+        let pre = Str::new(b"untouched-prefix");
+        let suf = Str::new(b"untouched-suffix");
+        let backing = Slice::literal(vec![pre.clone(), a.clone(), b.clone(), suf.clone()]);
+        let n: port::g_Natural = backing.view(Some(1), Some(3), None);
+        let forward = port::_g_slice_4e61747572616c_4c657373(n.clone(), 0, 1);
+        port::_g_slice_4e61747572616c_53776170(n.clone(), 0, 0);
+        let self_swap = backing.get(1) == a && backing.get(2) == b;
+        port::_g_slice_4e61747572616c_53776170(n.clone(), 0, 1);
+        let alias = backing.get(0) == pre && backing.get(1) == b &&
+            backing.get(2) == a && backing.get(3) == suf;
+        let len = port::_g_slice_4e61747572616c_4c656e(n.clone());
+        let backwards = port::_g_slice_4e61747572616c_4c657373(n, 0, 1);
+        writeln!(out, "{cmp} {reverse} {less} {len} {forward} {backwards} {self_swap} {alias}").unwrap();
+    }
+    out.flush().unwrap();
+}

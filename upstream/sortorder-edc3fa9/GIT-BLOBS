@@ -1,0 +1,6 @@
+5c695fb590f70fae72a2c29514c7f7fe23f13097  LICENSE
+06779c88520a03599ba0531ed239167ee3fd6e5d  README.md
+a7dd9585d0cbcc49537d0a7656facff0ed6578b8  doc.go
+9940bb05ef7efca7b0da586ed7e6de83bcb8b9b2  go.mod
+5eba2bc6f5df757e3ac97088f73846768e6da504  natsort.go
+7bf22fdff844ccccfb30cb027535bba814d6e051  natsort_test.go

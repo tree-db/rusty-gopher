@@ -6,8 +6,9 @@ import (
 )
 
 // cmp.Compare on exact Go strings compares bytes, including invalid UTF-8.
-// Builtin ints compare in Go's signed word width, without subtraction. Other
-// specializations (notably float NaN ordering) need separate support.
+// Builtin ints and bytes compare at their exact signedness and width,
+// without subtraction. Other specializations (notably float NaN ordering)
+// need separate support.
 func standardCompare(p *Package, call *ast.CallExpr) *ast.Ident {
 	fun := ast.Unparen(call.Fun)
 	switch x := fun.(type) {
@@ -35,12 +36,50 @@ func standardCompare(p *Package, call *ast.CallExpr) *ast.Ident {
 	return sel.Sel
 }
 
-func (e Emitter) compareExactOrdered(call *ast.CallExpr, id *ast.Ident) string {
-	inst, ok := e.p.Info.Instances[id]
+func compareOrderedType(p *Package, call *ast.CallExpr, id *ast.Ident) types.Type {
+	inst, ok := p.Info.Instances[id]
 	if !ok || inst.TypeArgs.Len() != 1 || call.Ellipsis.IsValid() || len(call.Args) != 2 {
-		e.reject(call, "cmp.Compare requires two direct builtin string or int arguments")
+		return nil
 	}
-	t := inst.TypeArgs.At(0)
+	return inst.TypeArgs.At(0)
+}
+
+// Byte comparison can make a previously refused wrapper translatable. Apply
+// the ordering proof before emitting any caller, even when the callee lives
+// in a later file or another selected package and hides the standard call.
+func (c *Compiler) collectByteCompareOrder() {
+	if c.pkgs["cmp"] != nil {
+		return
+	}
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		e := Emitter{p: p, c: c}
+		for _, f := range p.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if c.byteCompareOrder {
+					return false
+				}
+				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+					return false
+				}
+				if call, ok := n.(*ast.CallExpr); ok {
+					if id := standardCompare(p, call); id != nil && types.Identical(compareOrderedType(p, call, id), types.Typ[types.Uint8]) {
+						c.byteCompareOrder = true
+						return false
+					}
+				}
+				return true
+			})
+			if c.byteCompareOrder {
+				return
+			}
+		}
+	}
+}
+
+func (e Emitter) compareExactOrdered(call *ast.CallExpr, id *ast.Ident) string {
+	t := compareOrderedType(e.p, call, id)
+	annotation := ""
 	var compare string
 	switch {
 	case types.Identical(t, types.Typ[types.String]):
@@ -49,9 +88,13 @@ func (e Emitter) compareExactOrdered(call *ast.CallExpr, id *ast.Ident) string {
 	case types.Identical(t, types.Typ[types.Int]):
 		e.checkSiblingTrapOrder(call.Args, "integer cmp.Compare mixes calls with potentially trapping operands")
 		compare = "_g_cmp_a.cmp(&_g_cmp_b)"
+	case types.Identical(t, types.Typ[types.Uint8]):
+		e.checkSiblingTrapOrder(call.Args, "byte cmp.Compare mixes calls with potentially trapping operands")
+		annotation = ": u8"
+		compare = "_g_cmp_a.cmp(&_g_cmp_b)"
 	default:
-		e.reject(call, "cmp.Compare requires two direct builtin string or int arguments")
+		e.reject(call, "cmp.Compare requires two direct builtin string, int, or byte arguments")
 	}
 	a, b := e.eval(call.Args[0], t), e.eval(call.Args[1], t)
-	return "{ let _g_cmp_a = " + a + "; let _g_cmp_b = " + b + "; match " + compare + " { std::cmp::Ordering::Less => -1i64, std::cmp::Ordering::Equal => 0i64, std::cmp::Ordering::Greater => 1i64 } }"
+	return "{ let _g_cmp_a" + annotation + " = " + a + "; let _g_cmp_b" + annotation + " = " + b + "; match " + compare + " { std::cmp::Ordering::Less => -1i64, std::cmp::Ordering::Equal => 0i64, std::cmp::Ordering::Greater => 1i64 } }"
 }
