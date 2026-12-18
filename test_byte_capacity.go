@@ -338,7 +338,11 @@ func (c *Compiler) prepareTestByteCapCommand(ctx context.Context, stage, selecto
 	}
 	cmd := exec.CommandContext(ctx, "go", "test", "-c", "-p=1", "-vet=off", "-buildvcs=false", "-mod=readonly", "-o", filepath.Join(stage, "unused.test"), heapBuildFlag, gcflag, selector)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off", "GONOPROXY=none", "GOPRIVATE=")
+	flags := ""
+	if c.heapProfileName == heapPureGoMode {
+		flags = "-tags=purego"
+	}
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOFLAGS="+flags, "CGO_ENABLED=0", "GOPROXY=off", "GONOPROXY=none", "GOPRIVATE=")
 	return cmd, nil
 }
 
@@ -430,7 +434,7 @@ func (c *Compiler) collectTestByteCapacity(selector string) {
 		CompilerFlag string              `json:"diagnostic_flag"`
 		Sources      map[string]string   `json:"go_capacity_source_sha256"`
 		Sites        []testByteCapReport `json:"sites"`
-	}{heapMode, gcflag, testByteCapSources, report}, "", "  ")
+	}{c.heapProfileName, gcflag, testByteCapSources, report}, "", "  ")
 	if err != nil {
 		fail("test-byte-capacity", err.Error())
 	}

@@ -208,6 +208,14 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if e.c.staticUnsignedTestTables[v] {
+		e.c.usesAnonScalarTestTable = true
+		leaf := "_g_uword_test_table_" + name(v.Name())
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(s.Values[0], t)), leaf + " as " + name(v.Name()), true
+	}
+	if out, leaf, ok := e.unusedZeroTestBytes(v, s); ok {
+		return out, leaf, true
+	}
 	if plan := e.p.externalTables[v]; plan != nil {
 		return e.externalTableDecl(v, plan)
 	}
@@ -317,6 +325,11 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 			}
 		}
 		leaf, reexport := e.wordGlobalLeafSymbol(v)
+		if e.anonymousTestScalarTable(t) {
+			e.c.usesAnonScalarTestTable = true
+			leaf = "_g_anon_test_table_" + name(v.Name())
+			reexport = leaf + " as " + name(v.Name())
+		}
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(lit, t)), reexport, true
 	}
 	typ := e.valueType(t, s)
