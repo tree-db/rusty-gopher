@@ -1,0 +1,4 @@
+712c8c0235cb947f517be619c17f8385456e9dde  LICENSE
+e019e74f750c9dcc94c127bba4156c3ba1deaa9b  spooky.go
+79c383f2335d996fb15158cce978b70dbb0453d7  spooky_test.go
+d17963396ac6f228b7d91aa98193e938bd07b9d5  bench_test.go

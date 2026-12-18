@@ -194,7 +194,7 @@ func (e Emitter) recoverRef(x ast.Expr, obj types.Object) bool {
 // Newly admitted fixture reads, private static lookups and closed testing.TB
 // forwarding need the same fence, including ordinary helpers reached by tests.
 func (e Emitter) needsNativeOrderFence() bool {
-	return e.c.testFixtureReadOrder || e.c.staticStringMapLookupOrder || e.c.closedTestTBOrder || e.c.plainAliasOrder || e.c.fixedFieldBitwiseOrder || e.c.anonScalarTestOrder
+	return e.c.testFixtureReadOrder || e.c.staticStringMapLookupOrder || e.c.closedTestTBOrder || e.c.plainAliasOrder || e.c.fixedFieldBitwiseOrder || e.c.anonScalarTestOrder || len(e.c.slicedUnsignedUpdates) != 0
 }
 func (e Emitter) checkNamedPanicOperands(operands []ast.Expr, detail string) {
 	if !e.skipPanicOrder && (e.c.hasNamedStringPanicType() || e.needsNativeOrderFence()) {

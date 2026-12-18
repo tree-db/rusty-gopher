@@ -1,0 +1,41 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/dgryski/go-spooky",
+  "roots": [
+    {
+      "name": "BenchmarkShort",
+      "kind": "benchmark",
+      "line": 5,
+      "go": "bench_test.go",
+      "package": "github.com/dgryski/go-spooky",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkHash64",
+      "kind": "benchmark",
+      "line": 17,
+      "go": "bench_test.go",
+      "package": "github.com/dgryski/go-spooky",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestShort",
+      "kind": "unit",
+      "line": 50,
+      "go": "spooky_test.go",
+      "package": "github.com/dgryski/go-spooky",
+      "selected": true
+    },
+    {
+      "name": "TestHash",
+      "kind": "unit",
+      "line": 62,
+      "go": "spooky_test.go",
+      "package": "github.com/dgryski/go-spooky",
+      "selected": true
+    }
+  ]
+}

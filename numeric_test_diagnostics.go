@@ -27,6 +27,18 @@ func (e Emitter) numericTestDirective(d formatDirective, t types.Type) string {
 	if methods.Lookup(nil, "Format") != nil {
 		return ""
 	}
+	if d.diagnosticDecimalWidth != 0 || d.diagnosticHexPrecision != 0 {
+		if _, builtin := t.(*types.Basic); !builtin {
+			return ""
+		}
+		if d.diagnosticDecimalWidth != 0 {
+			return fmt.Sprintf("{:>%d}", d.diagnosticDecimalWidth)
+		}
+		if b.Info()&types.IsUnsigned != 0 {
+			return fmt.Sprintf("{:0%dx}", d.diagnosticHexPrecision)
+		}
+		return ""
+	}
 	if d.decimalPadding != 0 {
 		if _, builtin := t.(*types.Basic); builtin && d.verb == 'x' && b.Info()&types.IsUnsigned != 0 {
 			return fmt.Sprintf("{:0%dx}", d.decimalPadding)
