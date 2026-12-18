@@ -27,9 +27,9 @@ func (c *Compiler) collectCountedIntSliceReads() {
 			}
 		}
 	}
-	// Do not turn on the graph-wide guard merely because a supported
-	// function already has this kind of loop. Bind it only when an
-	// actual proved scalar helper can now consume a counted read.
+	// A plain less(x[j], limit) is already legal: its own read is an
+	// input, not a sibling of the invocation. Turn on the whole-graph
+	// order guard only for a real sibling conflict removed by the proof.
 	if len(c.countedIntSliceReads) == 0 {
 		return
 	}
@@ -37,27 +37,67 @@ func (c *Compiler) collectCountedIntSliceReads() {
 		p := c.pkgs[key]
 		e := Emitter{c: c, p: p}
 		for _, f := range p.Files {
-			used := false
-			ast.Inspect(f, func(n ast.Node) bool {
-				if used {
-					return false
+			for _, raw := range f.Decls {
+				if d, ok := raw.(*ast.FuncDecl); ok && d.Body != nil && e.countedIntProofNeeded(d.Body) {
+					return
 				}
-				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
-					return false
-				}
-				if call, ok := n.(*ast.CallExpr); ok && e.totalCountedIntInputs(call) &&
-					e.readOnlyCallEffect(call) == provedTotalScalar {
-					used = true
-				}
-				return !used
-			})
-			if used {
-				return
 			}
 		}
 	}
 	c.countedIntSliceReads = nil
+}
 
+// Both features of this admission are independently visible in checkMapOrder:
+// a continued live slice lookup and a scalar invocation that used to be
+// treated as effectful because of its indexed arguments. This preflight
+// intentionally needs a certified counted lookup in the other operand, not
+// an assumption about any unrelated receiver, alias, or test handle.
+func (e Emitter) countedIntProofNeeded(root *ast.BlockStmt) bool {
+	type facts struct{ read, call bool }
+	memo := map[ast.Expr]facts{}
+	get := func(root ast.Expr) facts {
+		if f, ok := memo[root]; ok {
+			return f
+		}
+		var f facts
+		ast.Inspect(root, func(n ast.Node) bool {
+			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+				return false
+			}
+			switch x := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.IndexExpr:
+				f.read = f.read || e.c.countedIntSliceReads[x]
+			case *ast.CallExpr:
+				f.call = f.call || e.totalCountedIntInputs(x) && e.readOnlyCallEffect(x) == provedTotalScalar
+			}
+			return true
+		})
+		memo[root] = f
+		return f
+	}
+	needed := false
+	// A certified counted lookup can never be a fixed record-array
+	// field's plain owner; identity preserves these typed indexed uses.
+	e.walkMapOrderGroups(root, func(x ast.Expr) ast.Expr { return x }, func(_ ast.Node, group []ast.Expr) {
+		if needed || len(group) < 2 {
+			return
+		}
+		var earlier facts
+		for _, x := range group {
+			if x == nil {
+				continue
+			}
+			f := get(x)
+			if earlier.read && f.call || earlier.call && f.read {
+				needed = true
+				return
+			}
+			earlier = facts{earlier.read || f.read, earlier.call || f.call}
+		}
+	})
+	return needed
 }
 
 func (c *Compiler) collectCountedIntSliceBody(p *Package, body *ast.BlockStmt) {

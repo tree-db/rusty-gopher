@@ -2,6 +2,11 @@
 # Usage: [LEVEN_COMPILER=/path] ./verify-levenshtein-v102.sh [pre-feature-compiler]
 set -euo pipefail
 d=$(cd -- "$(dirname -- "$0")" && pwd -P)
+# A normal rustup proxy resolves its default toolchain in the caller's HOME
+# when RUSTUP_HOME is unset. Pin the real binaries before isolating it.
+sys=$(rustc --print sysroot)/bin
+test "$("$sys/rustc" --version | awk '{print $2}')" = '1.93.1'
+for tool in cargo rustc rustdoc; do test -x "$sys/$tool"; done
 w=$(mktemp -d); trap 'rm -rf -- "$w"' EXIT
 old=${1:-}; if [[ -n "$old" ]]; then old=$(realpath -e -- "$old"); fi
 mkdir -p "$w"/{go-home,native-home,tools,tmp,results,targets,negative}
@@ -9,7 +14,6 @@ export HOME="$w/go-home" XDG_CONFIG_HOME="$w/go-home/config" TMPDIR="$w/tmp"
 export GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1
 unset GOCOMPILEDEBUG GODEBUG CARGO_TARGET_DIR
 test "$(go version | awk '{print $3,$4}')" = 'go1.26.3 linux/amd64'
-test "$(rustc --version | awk '{print $2}')" = '1.93.1'
 go telemetry off
 cmd=${LEVEN_COMPILER:-"$w/gopher"}
 if [[ -z ${LEVEN_COMPILER:-} ]]; then
@@ -83,7 +87,40 @@ control="$d/fixtures/local-runes"
 "$w/go-control" >"$w/results/control.go"
 translate "$cmd" "$control" omit "$w/control"
 
-sys=$(rustc --print sysroot)/bin
+# A counted scalar invocation's own checked arguments do not require the
+# new sibling exception. Ordinary still-supported division and invocation
+# in a later expression must not get a counted-graph restriction.
+mkdir "$w/counted-standalone-source"
+cat >"$w/counted-standalone-source/go.mod" <<'EOF'
+module example.invalid/counted-standalone
+
+go 1.26.0
+EOF
+cat >"$w/counted-standalone-source/main.go" <<'EOF'
+package main
+import "fmt"
+func less(a,b int)int { if a<b{return a}; return b }
+func ordinary(j int)int { return j+1 }
+func calc(n int) {
+    x:=make([]int,n+1)
+    for j:=1;j<=n;j++ {
+        x[j]=2*j
+        fmt.Println(less(x[j],10))
+        d:=j
+        fmt.Println(12/d+ordinary(j))
+    }
+}
+func main(){calc(3)}
+EOF
+(cd "$w/counted-standalone-source"; go build -p 1 -buildvcs=false -trimpath -o "$w/go-standalone" .)
+"$w/go-standalone" >"$w/results/counted-standalone.go"
+printf '2\n14\n4\n9\n6\n8\n' | cmp - "$w/results/counted-standalone.go"
+translate "$cmd" "$w/counted-standalone-source" omit "$w/counted-standalone"
+if [[ -n "$old" ]]; then
+ translate "$old" "$w/counted-standalone-source" omit "$w/old-counted-standalone"
+ diff -rq "$w/old-counted-standalone" "$w/counted-standalone"
+fi
+
 for tool in cargo rustc rustdoc; do ln -s "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s "$(command -v "$tool")" "$w/tools/$tool"; done
 if PATH="$w/tools" command -v go >/dev/null; then echo 'unexpected Go on native PATH' >&2; exit 1; fi
@@ -104,12 +141,16 @@ for profile in debug release; do
   { cat "$w/results/native-$profile.log"; exit 1; }
  cargo_native "$w/control" build --offline --locked "${args[@]}" >"$w/results/control-$profile.log" 2>&1 ||
   { cat "$w/results/control-$profile.log"; exit 1; }
+ cargo_native "$w/counted-standalone" build --offline --locked "${args[@]}" >"$w/results/counted-standalone-$profile.log" 2>&1 ||
+  { cat "$w/results/counted-standalone-$profile.log"; exit 1; }
  for split in nominal heldout; do
   native_run "$w/targets/native/$profile/examples/oracle" <"$w/results/$split.cases" >"$w/results/$split.$profile"
   cmp "$w/results/$split.go" "$w/results/$split.$profile"
  done
  native_run "$w/targets/control/$profile/go2rust-output" >"$w/results/control.$profile"
  cmp "$w/results/control.go" "$w/results/control.$profile"
+ native_run "$w/targets/counted-standalone/$profile/go2rust-output" >"$w/results/counted-standalone.$profile"
+ cmp "$w/results/counted-standalone.go" "$w/results/counted-standalone.$profile"
 done
 
 # Confirm the real distance corpus sees a wrong malformed-rune advance.
@@ -180,4 +221,4 @@ for label in rune-cap rune-alias-cap rune-append rune-escape rune-reslice rune-w
 done
 (cd "$w/results"; sha256sum -c "$oracle/reference.sha256")
 (cd "$w/results"; sha256sum nominal.go heldout.go control.go mutant.go)
-echo 'PASS: 2 untouched original Go/native tests, 68,368 exact API pairs per Rust profile, independent raw-rune oracle, local alias/counted controls, 14 Go-valid atomic refusals and malformed-advance mutant'
+echo 'PASS: 2 untouched original Go/native tests, 68,368 exact API pairs per Rust profile, independent raw-rune oracle, local alias/counted controls and legacy standalone behavior, 14 Go-valid atomic refusals and malformed-advance mutant'
