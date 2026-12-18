@@ -56,8 +56,13 @@ for case in shadow near over many repeated; do
  (cd "$w/$case-go"; go test -p 1 -buildvcs=false -count=1 ./sample)
 done
 for case in over many; do
- if tr "$c" "$case" "rust-$case" >"$w/$case.log" 2>&1; then exit 1; else test "$?" = 2; fi
- test ! -e "$w/rust-$case"
+ status=0
+ tr "$c" "$case" "rust-$case" >"$w/$case.log" 2>&1 || status=$?
+ if [[ "$status" != 2 || -e "$w/rust-$case" || -L "$w/rust-$case" ]]; then
+  cat -- "$w/$case.log" >&2
+  printf 'Expected atomic refusal (%s), got status %s\n' "$case" "$status" >&2
+  exit 1
+ fi
  grep -F 'explicit fixture construction exceeds the 64 KiB native inline budget' "$w/$case.log"
 done
 for case in shadow near repeated; do tr "$c" "$case" "rust-$case"; done
@@ -67,7 +72,7 @@ for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$w/tools/$x"; done
 for x in cc gcc as ar ld; do ln -s "$(command -v "$x")" "$w/tools/$x"; done
 if PATH="$w/tools" command -v go >/dev/null; then exit 1; fi
 native() {
- (cd "$w/$1"; shift; env -i PATH="$w/tools" HOME="$w/native-home" TMPDIR="$w/tmp" CARGO_HOME="$w/native-home/cargo" RUST_MIN_STACK=2097152 \
+ (cd -- "$w/$1" || exit 1; shift; env -i PATH="$w/tools" HOME="$w/native-home" TMPDIR="$w/tmp" CARGO_HOME="$w/native-home/cargo" RUST_MIN_STACK=2097152 \
   CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 RUSTFLAGS=-Awarnings cargo "$@")
 }
 for profile in debug release; do

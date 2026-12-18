@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Usage: [EXTERNAL_INIT_COMPILER=/path/to/go2rust] ./verify-external-table-init.sh [pre-change-go2rust]
 # Set EXTERNAL_INIT_OLD_REVIEW to the affected first initializer compiler to reproduce both review failures.
-# Set EXTERNAL_INIT_OLD_REPEAT for the old Repeat expansion comparison and
-# EXTERNAL_INIT_OLD_INDEX for only the historical slice-shadow failure.
+# Set EXTERNAL_INIT_OLD_REPEAT for the old Repeat expansion comparison,
+# EXTERNAL_INIT_OLD_INDEX for the historical slice-shadow failure, and
+# EXTERNAL_INIT_OLD_CONCAT for the previous cumulative-copy misses.
 set -euo pipefail
 if [[ $- == *x* && -z ${BASH_XTRACEFD:-} ]]; then
  exec {trace_fd}>&2
@@ -33,7 +34,7 @@ translate() {
 refuse() {
  local cmd=$1 mode=$2 src=$3 detail=$4 rc=0
  translate "$cmd" "$w/$mode" "$src" >"$w/results/$mode" 2>&1 || rc=$?
- if [[ "$rc" != 2 || -e "$w/$mode" ]] || ! grep -Fq "$detail" "$w/results/$mode"; then
+ if [[ "$rc" != 2 || -e "$w/$mode" || -L "$w/$mode" ]] || ! grep -Fq -- "$detail" "$w/results/$mode"; then
   cat "$w/results/$mode" >&2
   echo "Expected atomic refusal ($mode), got $rc" >&2
   return 1
@@ -79,7 +80,7 @@ if PATH="$w/tools" command -v go >/dev/null; then
  exit 1
 fi
 native() {
- (cd "$w/rust"; env -i PATH="$w/tools" HOME="$w/native-home" TMPDIR="$w/tmp" CARGO_HOME="$w/native-home/cargo" \
+ (cd -- "$w/rust" || exit 1; env -i PATH="$w/tools" HOME="$w/native-home" TMPDIR="$w/tmp" CARGO_HOME="$w/native-home/cargo" \
   CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" "$@")
 }
 for mode in debug release; do
@@ -173,5 +174,5 @@ GO
  rm -rf "$w/probe"
 done
 bash "$d/verify-external-table-init-inline.sh" "$c" "${EXTERNAL_INIT_OLD_REVIEW:-}"
-bash "$d/verify-external-table-init-repeat.sh" "$c" "${EXTERNAL_INIT_OLD_REPEAT:-}" "${EXTERNAL_INIT_OLD_INDEX:-${EXTERNAL_INIT_OLD_REVIEW:-}}"
+bash "$d/verify-external-table-init-repeat.sh" "$c" "${EXTERNAL_INIT_OLD_REPEAT:-}" "${EXTERNAL_INIT_OLD_INDEX:-${EXTERNAL_INIT_OLD_REVIEW:-}}" "${EXTERNAL_INIT_OLD_CONCAT:-}"
 echo 'PASS: 307 bounded initialized rows, 2 original fixture units and 1 example in Go and Go-free Rust debug/release, exact file mapping, 12 Go-valid atomic negatives'

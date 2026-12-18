@@ -115,15 +115,18 @@ func (c *Compiler) planExternalTableInit(p *Package, f *ast.File, fn *ast.FuncDe
 			return nil, nil, "want direct builtin append of the same private table"
 		}
 		for _, x := range app.Args[1:] {
-			row, width, ok := c.externalInitRow(p, x, rowType, plan.index, steps, plan)
-			if !ok || len(plan.rows) == externalInitRowLimit || width > externalInitByteLimit-byteBound {
+			row, work, ok := c.externalInitRow(p, x, rowType, plan.index, steps, plan)
+			next, fits := externalInitBudgetSum(externalInitByteLimit, byteBound, work)
+			if !ok || len(plan.rows) == externalInitRowLimit || !fits {
 				return nil, nil, "appended rows must be total, bounded scalar and byte-string literals"
 			}
 			plan.rows = append(plan.rows, row)
-			byteBound += width
+			byteBound = next
 		}
 	}
-	if steps*int64(len(plan.rows)) > externalInitRowLimit || steps*byteBound > externalInitByteLimit {
+	loopRows, rowsFit := externalInitBudgetProduct(externalInitRowLimit, steps, int64(len(plan.rows)))
+	loopBytes, bytesFit := externalInitBudgetProduct(externalInitByteLimit, steps, byteBound)
+	if !rowsFit || !bytesFit {
 		return nil, nil, "fixture row or string byte budget exceeded"
 	}
 	for _, raw := range f.Decls {
@@ -145,16 +148,17 @@ func (c *Compiler) planExternalTableInit(p *Package, f *ast.File, fn *ast.FuncDe
 	if !ok || !types.Identical(p.Info.TypeOf(plan.seed), table.Type()) {
 		return nil, nil, "private table must have an explicit, unkeyed row slice literal"
 	}
-	if steps*int64(len(plan.rows))+int64(len(plan.seed.Elts)) > externalInitRowLimit {
+	if _, fits := externalInitBudgetSum(externalInitRowLimit, loopRows, int64(len(plan.seed.Elts))); !fits {
 		return nil, nil, "fixture row budget exceeded"
 	}
-	byteBound *= steps
+	byteBound = loopBytes
 	for _, x := range plan.seed.Elts {
-		_, width, ok := c.externalInitRow(p, x, rowType, nil, 0, plan)
-		if !ok || width > externalInitByteLimit-byteBound {
+		_, work, ok := c.externalInitRow(p, x, rowType, nil, 0, plan)
+		next, fits := externalInitBudgetSum(externalInitByteLimit, byteBound, work)
+		if !ok || !fits {
 			return nil, nil, "initial table rows must be total, bounded scalar and byte-string literals"
 		}
-		byteBound += width
+		byteBound = next
 	}
 	if !externalInitFitsInlineBudget(rowType, plan) {
 		return nil, nil, "explicit fixture construction exceeds the 64 KiB native inline budget"
@@ -176,22 +180,35 @@ func externalInitFitsInlineBudget(t *types.Named, p *externalTableInit) bool {
 	var rowSize int64
 	for i := 0; i < st.NumFields(); i++ {
 		size, _ := fixedRecordFieldStorage(st.Field(i).Type())
-		if size == 0 {
+		if size <= 0 || size > 24 {
 			return false
 		}
-		// All admitted scalar alignments are at most eight bytes.
+		// All admitted scalar alignments are at most eight bytes, and
+		// the planner has already bounded the row to 32 fields.
 		rowSize += (size + 7) / 8 * 8
 	}
 	remaining := externalInitInlineBudget
 	charge := func(row ast.Expr) bool {
+		if remaining < rowSize {
+			return false
+		}
 		remaining -= rowSize
+		fits := true
 		ast.Inspect(row, func(n ast.Node) bool {
-			if _, ok := n.(ast.Expr); ok {
-				remaining -= 24 // widest emitted scalar temporary (Str)
+			if !fits {
+				return false
 			}
-			return remaining >= 0
+			if _, ok := n.(ast.Expr); ok {
+				const temporary = 24 // widest emitted scalar temporary (Str)
+				if remaining < temporary {
+					fits = false
+					return false
+				}
+				remaining -= temporary
+			}
+			return true
 		})
-		return remaining >= 0
+		return fits
 	}
 	for _, row := range p.seed.Elts {
 		if !charge(row) {
@@ -204,6 +221,24 @@ func externalInitFitsInlineBudget(t *types.Named, p *externalTableInit) bool {
 		}
 	}
 	return true
+}
+
+func externalInitBudgetSum(limit int64, charges ...int64) (int64, bool) {
+	var result int64
+	for _, charge := range charges {
+		if charge < 0 || charge > limit-result {
+			return 0, false
+		}
+		result += charge
+	}
+	return result, true
+}
+
+func externalInitBudgetProduct(limit, count, each int64) (int64, bool) {
+	if count < 0 || each < 0 || count != 0 && each > limit/count {
+		return 0, false
+	}
+	return count * each, true
 }
 
 func externalInitCount(p *Package, x ast.Expr) (int64, bool) {
@@ -257,11 +292,12 @@ func (c *Compiler) externalInitRow(p *Package, x ast.Expr, t *types.Named, index
 			return nil, 0, false
 		}
 		if f.Type() == types.Typ[types.String] {
-			width, ok := c.externalInitString(p, a, index, steps, 0, plan)
-			if !ok || width > externalInitByteLimit-total {
+			bound, ok := c.externalInitString(p, a, index, steps, 0, plan)
+			next, fits := externalInitBudgetSum(externalInitByteLimit, total, bound.work)
+			if !ok || !fits {
 				return nil, 0, false
 			}
-			total += width
+			total = next
 		} else if q := p.Info.Types[a].Value; q == nil || q.Kind() != constant.Int && q.Kind() != constant.Bool {
 			if f.Type() != types.Typ[types.Int] || !externalInitSameVar(p, a, index) {
 				return nil, 0, false
@@ -298,76 +334,103 @@ func (p *externalTableInit) noteFoldedEmpty(x ast.Expr) {
 	p.foldedEmpty[x] = true
 }
 
-// Prove totality and bound string construction bytes per evaluation. When
-// planning an emitted fixture, that includes the extra copy of a Repeat
-// input (its one-repeat case already uses the same value for the result).
-// With no plan this is just the original totality check for other globals.
-func (c *Compiler) externalInitString(p *Package, x ast.Expr, index *types.Var, steps int64, depth int, plan *externalTableInit) (int64, bool) {
+// Keep the final byte length separate from the upper bound on how many
+// payload bytes the generated program constructs and copies per evaluation.
+type externalInitStringBound struct {
+	length int64
+	work   int64
+}
+
+// Prove totality and bound string construction bytes per evaluation. With no
+// plan this is only the original totality check for other package globals.
+func (c *Compiler) externalInitString(p *Package, x ast.Expr, index *types.Var, steps int64, depth int, plan *externalTableInit) (externalInitStringBound, bool) {
+	var zero externalInitStringBound
 	if depth > 32 {
-		return 0, false
+		return zero, false
 	}
 	if v := p.Info.Types[x].Value; v != nil && v.Kind() == constant.String {
 		n := int64(len(constant.StringVal(v)))
-		return n, n <= externalInitByteLimit
+		return externalInitStringBound{n, n}, n <= externalInitByteLimit
 	}
 	switch a := ast.Unparen(x).(type) {
 	case *ast.BinaryExpr:
 		if a.Op != token.ADD || p.Info.TypeOf(a) != types.Typ[types.String] {
-			return 0, false
+			return zero, false
 		}
 		l, lok := c.externalInitString(p, a.X, index, steps, depth+1, plan)
 		r, rok := c.externalInitString(p, a.Y, index, steps, depth+1, plan)
-		if !lok || !rok || l+r > externalInitByteLimit {
-			return 0, false
+		n, fits := externalInitBudgetSum(externalInitByteLimit, l.length, r.length)
+		if !lok || !rok || !fits {
+			return zero, false
 		}
-		if l+r == 0 {
+		if n == 0 {
 			plan.noteFoldedEmpty(a)
+			return zero, true
 		}
-		return l + r, true
+		if plan == nil {
+			return externalInitStringBound{n, n}, true
+		}
+		// Both Str::add implementations copy the right bytes absent
+		// a shortcut. Conservatively also charge the left payload
+		// twice (Rc detachment and moving a grown Vec). This counts
+		// payload work, not allocator capacity or metadata.
+		work, fits := externalInitBudgetSum(externalInitByteLimit, l.work, r.work, r.length, l.length, l.length)
+		return externalInitStringBound{n, work}, fits
 	case *ast.CallExpr:
 		if c.externalInitRepeat(p, a) {
 			v := p.Info.Types[a.Args[0]].Value
 			if v == nil || v.Kind() != constant.String {
-				return 0, false
+				return zero, false
 			}
 			count, ok := externalInitCount(p, a.Args[1])
 			if externalInitSameVar(p, a.Args[1], index) {
 				count, ok = max(0, steps-1), true
 			}
-			n := int64(len(constant.StringVal(v)))
-			if !ok || n > externalInitByteLimit || n != 0 && count > externalInitByteLimit/n {
-				return 0, false
+			input := int64(len(constant.StringVal(v)))
+			n, fits := externalInitBudgetProduct(externalInitByteLimit, count, input)
+			if !ok || input > externalInitByteLimit || !fits {
+				return zero, false
 			}
 			// Both operands have now been proved total: a typed
 			// constant string and a nonnegative constant or the
 			// exact bounded loop variable. Only this fixture AST
 			// may skip constructing an input that Repeat discards.
-			if n == 0 || count == 0 {
+			if n == 0 {
 				plan.noteFoldedEmpty(a)
-				return 0, true
+				return zero, true
 			}
-			cost := n * count
-			if plan != nil && count > 1 {
-				cost += n
+			if plan == nil || count == 1 {
+				return externalInitStringBound{n, n}, true
 			}
-			return cost, cost <= externalInitByteLimit
+			work, fits := externalInitBudgetSum(externalInitByteLimit, n, input)
+			return externalInitStringBound{n, work}, fits
 		}
 		if len(a.Args) != 1 || a.Ellipsis.IsValid() || !p.Info.Types[a.Fun].IsType() || p.Info.TypeOf(a) != types.Typ[types.String] {
-			return 0, false
+			return zero, false
 		}
 		b, ok := ast.Unparen(a.Args[0]).(*ast.CompositeLit)
 		if !ok || !goBytes(p.Info.TypeOf(b)) || len(b.Elts) > externalInitByteLimit {
-			return 0, false
+			return zero, false
 		}
 		for _, element := range b.Elts {
+			if _, keyed := element.(*ast.KeyValueExpr); keyed {
+				return zero, false
+			}
 			v := p.Info.Types[element].Value
 			if v == nil || v.Kind() != constant.Int {
-				return 0, false
+				return zero, false
 			}
 		}
-		return int64(len(b.Elts)), true
+		n := int64(len(b.Elts))
+		if plan == nil {
+			return externalInitStringBound{n, n}, true
+		}
+		// The byte-slice literal populates a vector; Str::new then
+		// takes its own immutable byte snapshot.
+		work, fits := externalInitBudgetSum(externalInitByteLimit, n, n)
+		return externalInitStringBound{n, work}, fits
 	}
-	return 0, false
+	return zero, false
 }
 
 // Go executes every initializer even in unit-examples mode. With nonconstant
