@@ -42,6 +42,9 @@ const (
 // operands. Even an adapter with no side effects of its own may take a
 // side-effectful argument, or share an expression with another Go call.
 func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
+	if e.exactBitsRotate64(n) {
+		return diffOperandKind("bit rotation")
+	}
 	// This plan covers only the new unaliased local buffer methods and
 	// Fprintf. Terminal Bytes cannot be nested in an operand.
 	if b, ok := e.ownedBufferCalls[n]; ok && b.kind != "Bytes" {

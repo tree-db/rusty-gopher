@@ -52,6 +52,7 @@ type Compiler struct {
 	byteIndexedGenericOrder bool
 	numericUintptrOrder     bool
 	integerExtremumOrder    bool
+	bitsRotate64Order       bool
 	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
 	localUnsignedOwners     map[*types.Var]bool
 
@@ -186,6 +187,7 @@ type Compiler struct {
 	usesByteReader, usesSeededByteBuffer    bool
 	usesBinaryReadUvarint, usesBinaryVarint bool
 	usesBitsLen64                           bool
+	usesRotate64                            bool
 	usesBytesReaderSeek                     bool
 	bufferWritePos                          token.Pos
 
@@ -1599,6 +1601,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if e.exactBitsRotate64(n) {
+			return e.emitBitsRotate64(n)
+		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
 			return e.integerExtremum(n, builtin)
 		}
@@ -3193,6 +3198,7 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
+	c.collectBitsRotate64Order()
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
@@ -3582,6 +3588,7 @@ func (c *Compiler) emit() {
 	}
 	c.emitRuneText()
 	c.emitExamples(&top)
+	c.recordBitsRotate64()
 	c.emitExactSlices(&top)
 	c.emitStringCursors(&top)
 	c.emitRuneUnicode(&top)
