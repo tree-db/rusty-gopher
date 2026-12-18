@@ -38,8 +38,8 @@ done
 for x in "${stock[@]}" encoding/hex/example_test.go; do cmp "$gr/src/$x" "$w/go/src/$x"; done
 chmod u+w "$w/go/src/encoding/hex"
 mv -- "$w/go/src/encoding/hex/example_test.go" "$w/unselected-example_test.go"
-omitted=(TestEncode TestDecode TestEncodeToString TestEncoderDecoder TestDumper TestDump)
-selected=(TestDecodeString TestDecodeErr TestDecodeStringErr TestDecoderErr TestDumper_doubleclose TestDumper_earlyclose)
+omitted=(TestDecode TestEncoderDecoder TestDumper TestDump)
+selected=(TestEncode TestEncodeToString TestDecodeString TestDecodeErr TestDecodeStringErr TestDecoderErr TestDumper_doubleclose TestDumper_earlyclose)
 printf '%s\n' "${selected[@]}" | LC_ALL=C sort >"$w/selected"
 printf '%s\n' "${omitted[@]}" | LC_ALL=C sort >"$w/omitted"
 printf '%s\n' "${selected[@]}" "${omitted[@]}" | LC_ALL=C sort >"$w/full"
@@ -50,10 +50,6 @@ stock() { GOROOT="$w/go" "$c" translate --source "$w/go/src" --stock-stdlib --pa
 stock "${opts[@]}" --out "$w/crate"
 stock "${opts[@]}" --out "$w/twin"
 diff -rq "$w/crate" "$w/twin"
-if [[ -n ${HEX_UNITS_ARCHIVE:-} ]]; then
- mkdir -- "$HEX_UNITS_ARCHIVE"
- cp -a "$w/crate/." "$HEX_UNITS_ARCHIVE/"
-fi
 rc=0
 stock --out "$w/rejected-full" >"$w/full-diagnostic" 2>&1 || rc=$?
 [[ $rc == 2 && ! -e $w/rejected-full && ! -L $w/rejected-full ]]
@@ -85,7 +81,7 @@ for mode in debug release; do
  if [[ $mode == release ]]; then flags=(--release); fi
  PATH="$w/tools" cargo test --lib --offline --locked "${flags[@]}" --manifest-path "$w/crate/Cargo.toml" >"$w/$mode.units" 2>"$w/$mode.cargo"
  sed -n 's/^test .*::g_\(Test[^ ]*\) .* ok$/\1/p' "$w/$mode.units" | LC_ALL=C sort | cmp - "$w/selected"
- grep -q '^test result: ok\. 6 passed; 0 failed; 0 ignored;' "$w/$mode.units"
+ grep -q '^test result: ok\. 8 passed; 0 failed; 0 ignored;' "$w/$mode.units"
 done
 
 # Show the native test actually rejects a broken byte fixture.
@@ -104,6 +100,23 @@ PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Ca
 [[ $rc == 101 ]]
 grep -Fq "$test_name ... FAILED" "$w/mutant"
 
+# Independently mutate the production encoder. Both newly admitted original
+# encode units must execute and notice the changed actual output.
+python3 -I - "$w/crate/src/ported/encoding/hex/hex.rs" <<'PYMUT'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text(); start=s.index('pub fn g_Encode(')
+end=s.index('pub fn g_AppendEncode(',start)
+body=s[start:end]; marker='[48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102,]'
+assert body.count(marker)==2
+p.write_text(s[:start]+body.replace(marker, marker.replace('[48,','[71,'),1)+s[end:])
+PYMUT
+rc=0
+PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Cargo.toml" -- g_TestEncode >"$w/encoder-mutants" 2>&1 || rc=$?
+[[ $rc == 101 ]]
+grep -Eq '^test .*::g_TestEncode \.{3} FAILED$' "$w/encoder-mutants"
+grep -Eq '^test .*::g_TestEncodeToString \.{3} FAILED$' "$w/encoder-mutants"
+
 # Typed fixture literal, exact error identity, lexical shadow, and unsafe-use controls.
 mkdir -p "$w/fixtures"
 printf 'module fixture.example/hexunits\n\ngo 1.26.3\n' >"$w/fixtures/go.mod"
@@ -111,7 +124,8 @@ for name in writes escape fake cap nonconstant diagnostic; do
  mkdir -p "$w/fixtures/$name"
  printf 'package %s\n' "$name" >"$w/fixtures/$name/p.go"
 done
-for name in writes escape fake cap nonconstant; do
+for name in writes escape fake cap nonconstant forwardedwrite returned captured recursive slots; do
+ mkdir -p "$w/fixtures/$name"
  decl="var rows = []row{{[]byte{9}}}"
  helpers=""
  case $name in
@@ -120,6 +134,11 @@ for name in writes escape fake cap nonconstant; do
   fake) helpers='func equal(a, b []byte) bool { a[0] = 7; return true }'; body='_ = equal(r.data, []byte{9})' ;;
   cap) body='b := r.data[:cap(r.data)]; b[0] = 2' ;;
   nonconstant) helpers='func allocate() []byte { return []byte{9} }'; decl='var rows = []row{{allocate()}}'; body='_ = len(r.data)' ;;
+  forwardedwrite) helpers='func store(x []byte){x[0]=7}; func f(x []byte){store(x)}'; body='f(r.data)' ;;
+  returned) helpers='func escape(x []byte) []byte{return x}'; body='b:=escape(r.data); b[0]=7' ;;
+  captured) helpers='func closed(x []byte)int{f:=func()int{return len(x)};return f()}'; body='_ = closed(r.data)' ;;
+  recursive) helpers='func rec(x []byte,n int)int{if n==0{return len(x)};return rec(x,n-1)}'; body='_ = rec(r.data,1)' ;;
+  slots) helpers='func f(read,write []byte){if len(read)>0{write[0]=4}}'; body='f(r.data,r.data)' ;;
  esac
  cat >"$w/fixtures/$name/table_test.go" <<GO
 package $name
@@ -138,6 +157,40 @@ GO
  if ! grep -Eq 'nested byte (test row permits|table requires)' "$w/$name.log"; then
   cat "$w/$name.log" >&2; exit 1
  fi
+done
+# Unrelated argument slots may be writable, but each fixture-backed slot
+# must be proved all the way into the selected qualified Go dependency.
+mkdir -p "$w/fixtures"/{readonly,readonlylib}
+printf 'package readonly\n' >"$w/fixtures/readonly/doc.go"
+cat >"$w/fixtures/readonlylib/fold.go" <<'GO'
+package readonlylib
+func Fold(dst, b []byte) (n int) {
+ for _, part := range (b) { n += int(part) }
+ if len(b) != 0 { dst[0] = byte(n) }
+ return n + cap((b))
+}
+GO
+cat >"$w/fixtures/readonly/readonly_test.go" <<'GO'
+package readonly
+import ("testing"; lib "fixture.example/hexunits/readonlylib")
+type row struct { data []byte; want int }
+var rows=[]row{{[]byte{0xff,1},258},{nil,0},{[]byte{},0}}
+func forward(dst, b []byte)int{return lib.Fold(dst,(b))}
+func TestForwarded(t *testing.T){
+ for i,r:=range rows{
+  dst:=[]byte{77}
+  if got:=forward(dst,(r.data));got!=r.want{t.Fatal("forwarded bytes changed")}
+  if i==0 {if dst[0]!=0{t.Fatal("distinct destination was not updated")}} else if dst[0]!=77{t.Fatal("nil/empty input changed destination")}
+ }
+}
+GO
+(cd "$w/fixtures"; GOROOT="$gr" go test -p 1 -count=1 -v ./readonly) >"$w/readonly.go"
+grep -Fq -- '--- PASS: TestForwarded' "$w/readonly.go"
+GOROOT="$gr" "$c" translate --source "$w/fixtures" --package ./readonly --tests unit-examples --postprocess none --out "$w/readonly"
+for mode in debug release; do
+  flags=(); if [[ $mode == release ]]; then flags=(--release); fi
+  PATH="$w/tools" cargo test --lib --offline --locked "${flags[@]}" --manifest-path "$w/readonly/Cargo.toml" >"$w/readonly-$mode" 2>&1
+  grep -Fq '1 passed; 0 failed; 0 ignored;' "$w/readonly-$mode"
 done
 cat >"$w/fixtures/diagnostic/table_test.go" <<'GO'
 package diagnostic
@@ -233,4 +286,8 @@ for name in orderbyte ordererror; do
   cat "$w/$name.log" >&2; exit 1
  fi
 done
-echo 'PASS: all 12 stock Hex units in Go, 6 original units in Go-free Rust debug/release, fixture mutant rejected, 5 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'
+if [[ -n ${HEX_UNITS_ARCHIVE:-} ]]; then
+ mkdir -- "$HEX_UNITS_ARCHIVE"
+ cp -a "$w/twin/." "$HEX_UNITS_ARCHIVE/"
+fi
+echo 'PASS: all 12 stock Hex units in Go, 8 original units in Go-free Rust debug/release, encoder and fixture mutants rejected, 10 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'

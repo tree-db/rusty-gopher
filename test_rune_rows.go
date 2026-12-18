@@ -646,6 +646,9 @@ func (e Emitter) runeRowRead(x ast.Expr, parent ast.Node) bool {
 			return len(call.Args) == 1 && call.Args[0] == x
 		}
 	}
+	if exactFixtureBytes(t) && e.readonlyTestByteArgument(x, call) {
+		return true
+	}
 	if goBytes(t) && e.c.pkgs["bytes"] == nil {
 		f := e.c.standardImportedFunc(e.p, call)
 		if f != nil && f.Pkg().Path() == "bytes" && f.Name() == "Equal" {
