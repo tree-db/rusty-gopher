@@ -139,6 +139,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "scoped wrapped errors"
 	case c.usesSliceClear:
 		feature = "slice clear"
+	case c.scalarGlobalRangeOrder:
+		feature = "read-only global scalar slice range"
+	case c.numericTestDiagOrder:
+		feature = "native numeric test diagnostics"
 	case c.usesItoa:
 		feature = "strconv.Itoa decimal formatting"
 	default:
