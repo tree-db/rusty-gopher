@@ -1,0 +1,59 @@
+use go2rust_output::{go_slice::Slice, MODULE as pg};
+use std::{env, hint::black_box, time::Instant};
+
+#[cfg(feature = "count-alloc")]
+mod allocations {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    struct Counting;
+    #[global_allocator]
+    static ALLOC: Counting = Counting;
+    static EVENTS: AtomicU64 = AtomicU64::new(0);
+    // Forward each request to System with its original layout/pointer. Record
+    // only allocation/reallocation requests, not frees or outstanding objects.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            EVENTS.fetch_add(1, Relaxed);
+            unsafe { System.alloc(l) }
+        }
+        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            EVENTS.fetch_add(1, Relaxed);
+            unsafe { System.alloc_zeroed(l) }
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+            EVENTS.fetch_add(1, Relaxed);
+            unsafe { System.realloc(p, l, n) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe { System.dealloc(p, l) }
+        }
+    }
+    pub fn snapshot() -> u64 { EVENTS.load(Relaxed) }
+}
+
+fn main() {
+    let a: Vec<usize> = env::args().skip(1).map(|s| s.parse().unwrap()).collect();
+    let [width, batch, spare, runs] = a[..] else { panic!("expected width batch spare runs") };
+    let seed = Slice::literal(vec![0u8; spare]).view(None, Some(0), None);
+    let mut sum = 0u64;
+    #[cfg(feature = "count-alloc")]
+    let before = allocations::snapshot();
+    let start = Instant::now();
+    for i in 0..runs {
+        let mut b = seed.clone();
+        for j in 0..batch {
+            let x = ((i + j) as u64).wrapping_mul(0x9e3779b97f4a7c15);
+            b = match width {
+                2 => pg::g_AppendUint16(b, x as u16),
+                4 => pg::g_AppendUint32(b, x as u32),
+                8 => pg::g_AppendUint64(b, x),
+                _ => panic!("unsupported width"),
+            }
+        }
+        sum += b.get((i*7)%(b.len() as usize)) as u64 + b.len() as u64 + b.cap() as u64;
+    }
+    let elapsed = start.elapsed().as_nanos();
+    #[cfg(feature = "count-alloc")]
+    let elapsed = { black_box(elapsed); (allocations::snapshot() - before) as u128 };
+    println!("{} {}", elapsed, black_box(sum));
+}

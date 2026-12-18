@@ -69,6 +69,7 @@ type Compiler struct {
 	numericUintptrOrder      bool
 	pointerZeroTailMakes     map[*ast.CallExpr]bool
 	usesPointerZeroTail      bool
+	fixedByteAppends         map[*ast.CallExpr]bool
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
 	namedSliceCastOrder      bool
@@ -2088,6 +2089,16 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				for _, a := range n.Args[1:] {
 					v = append(v, e.eval(a, q.Elem()))
 				}
+				// The receiver is evaluated first; the stack array then materializes
+				// every byte exactly once before any destination backing is borrowed.
+				// Bound the temporary so very large append lists keep heap staging.
+				if len(v) > 0 && len(v) <= 16 && types.Identical(q.Elem(), types.Typ[types.Byte]) {
+					if e.c.fixedByteAppends == nil {
+						e.c.fixedByteAppends = make(map[*ast.CallExpr]bool)
+					}
+					e.c.fixedByteAppends[n] = true
+					return "(" + host + ").append_borrowed_values(&[" + strings.Join(v, ", ") + "]" + params + ")"
+				}
 				return "(" + host + ").append_values(vec![" + strings.Join(v, ", ") + "]" + params + ")"
 			}
 		}
@@ -3693,6 +3704,15 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	} else if e.staticDefers {
 		code = "let mut _g_defers = crate::go_defer::Defers::default();\n" + code
 	}
+	// Permit cross-crate inlining of a thin fixed-width serializer, without
+	// marking enclosing loops or unrelated functions for inline expansion.
+	if !isHarness && len(f.Body.List) == 1 {
+		if ret, ok := f.Body.List[0].(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
+			if call, ok := ast.Unparen(ret.Results[0]).(*ast.CallExpr); ok && e.c.fixedByteAppends[call] {
+				prefix = "#[inline]\n" + prefix
+			}
+		}
+	}
 	code = receiverSlot + scalarParamSlots.String() + resultDecls.String() + code
 	if hasExample {
 		code = "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
@@ -4291,7 +4311,7 @@ func (c *Compiler) emit() {
 			ts += sliceByteWindowRuntime
 		}
 		if c.heapClasses != "" {
-			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntime
+			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.fixedByteAppends) != 0)
 		}
 		if c.usesPointerZeroTail {
 			ts += pointerZeroTailRuntime

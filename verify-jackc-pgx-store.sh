@@ -32,6 +32,10 @@ done
 diff -rq "$w/prod-a" "$w/prod-b"
 diff -rq "$w/write-a" "$w/write-b"
 diff -rq "$w/all-a" "$w/all-b"
+# Compare the whole committed crate except Cargo's root-local build output.
+mkdir "$w/golden"
+(cd "$d/generated/jackc-pgx-pgio-all" && tar --anchored --exclude=./target -cf - .) | tar -xf - -C "$w/golden"
+diff -rq "$w/all-a" "$w/golden"
 rc=0
 translate --tests unit --test-file read_test.go --out "$w/read-only-refusal" > "$w/read-only-init-frontier.log" 2>&1 || rc=$?
 [[ $rc == 2 && ! -e "$w/read-only-refusal" && ! -L "$w/read-only-refusal" ]]

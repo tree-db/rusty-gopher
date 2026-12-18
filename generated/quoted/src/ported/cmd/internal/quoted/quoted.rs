@@ -199,7 +199,7 @@ pub fn g_Join(
             let g_arg = _grvalue;
             {
                 if (g_i > (0i64)) {
-                    g_buf = ((g_buf).clone()).append_values(vec![(32u8)], 1, false);
+                    g_buf = ((g_buf).clone()).append_borrowed_values(&[(32u8)], 1, false);
                 }
             }
             let mut g_sawSpace: bool = Default::default();
@@ -239,23 +239,23 @@ pub fn g_Join(
                     break 'go_switch_1930;
                 }
                 if (!g_sawSingleQuote) {
-                    g_buf = ((g_buf).clone()).append_values(vec![(39u8)], 1, false);
+                    g_buf = ((g_buf).clone()).append_borrowed_values(&[(39u8)], 1, false);
                     g_buf = ((g_buf).clone()).append_values(
                         ((g_arg).clone()).bytes().to_vec(),
                         1,
                         false,
                     );
-                    g_buf = ((g_buf).clone()).append_values(vec![(39u8)], 1, false);
+                    g_buf = ((g_buf).clone()).append_borrowed_values(&[(39u8)], 1, false);
                     break 'go_switch_1930;
                 }
                 if (!g_sawDoubleQuote) {
-                    g_buf = ((g_buf).clone()).append_values(vec![(34u8)], 1, false);
+                    g_buf = ((g_buf).clone()).append_borrowed_values(&[(34u8)], 1, false);
                     g_buf = ((g_buf).clone()).append_values(
                         ((g_arg).clone()).bytes().to_vec(),
                         1,
                         false,
                     );
-                    g_buf = ((g_buf).clone()).append_values(vec![(34u8)], 1, false);
+                    g_buf = ((g_buf).clone()).append_borrowed_values(&[(34u8)], 1, false);
                     break 'go_switch_1930;
                 }
                 {

@@ -1,0 +1,23 @@
+use go2rust_output::{go_slice::Slice, MODULE as f};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+fn hex(s: &Slice<u8>) -> String { s.to_vec().iter().map(|b| format!("{b:02x}")).collect() }
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    for cap in 0..=6 {
+        for size in 0..=cap {
+            for fail in 0..=3 {
+                let back = Slice::literal((10..18).collect());
+                let b = back.view(Some(1), Some(1+size), Some(1+cap));
+                let log = Slice::literal(vec![0]);
+                let (status, got) = match catch_unwind(AssertUnwindSafe(||
+                    f::g_Stage(b,back.clone(),log.clone(),fail))) {
+                    Ok(r) => ("ok".to_owned(),r),
+                    Err(e) => (format!("string:{}", e.downcast_ref::<String>().unwrap()),Slice::default()),
+                };
+                println!("{} {} {} {} {} {} {} {}/{} {}",cap,size,fail,status,log.get(0),hex(&back),hex(&got),got.len(),got.cap(),got.is_nil());
+            }
+        }
+    }
+    let nil=Slice::<u8>::default();
+    println!("nil {} {} {} {}",f::g_Empty(nil.clone()).is_nil(),f::g_Spread(nil.clone(),nil.clone()).is_nil(),f::g_Fixed16(nil.clone(),55).cap(),f::g_Wide17(nil,55).cap());
+}

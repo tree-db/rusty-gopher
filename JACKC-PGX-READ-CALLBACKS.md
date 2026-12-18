@@ -41,3 +41,5 @@ This verifies every original source hash and manifest root, original Go
 tests, deterministic Go-free Rust debug and release tests, and 4,096
 wire/reader plus 61 store-order comparisons in each Rust profile. A
 wrong-success reader callback must fail the original wrong-length test.
+
+See the [paired pgx append benchmark](benchmarks/pgio-append/README.md) for generated Rust vs Go and before/after allocation measurements.

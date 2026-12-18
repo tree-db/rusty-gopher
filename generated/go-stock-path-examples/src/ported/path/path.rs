@@ -160,7 +160,7 @@ let mut g_e = _grvalue;
 if ((((g_buf).clone()).len() > (0i64)) || ((g_e).clone() != crate::go_string::Str::new(&[]))) {
 {
 if (((g_buf).clone()).len() > (0i64)) {
-g_buf = ((g_buf).clone()).append_values(vec![(47u8)], 1, false);
+g_buf = ((g_buf).clone()).append_borrowed_values(&[(47u8)], 1, false);
 }
 }
 g_buf = ((g_buf).clone()).append_values(((g_e).clone()).bytes().to_vec(), 1, false);

@@ -516,7 +516,7 @@ pub fn g_appendUleb128(
                         g_c = g_c | (128u8);
                     }
                 }
-                g_b = ((g_b).clone()).append_values(vec![g_c], 1, false);
+                g_b = ((g_b).clone()).append_borrowed_values(&[g_c], 1, false);
                 {
                     if ((g_c & (128u8)) == (0u8)) {
                         break 'go_loop_4421;
