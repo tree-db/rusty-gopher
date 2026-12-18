@@ -52,7 +52,7 @@ func (c *Compiler) collectBitsRotate64Order() {
 func (e Emitter) emitBitsRotate64(n *ast.CallExpr) string {
 	e.checkSiblingTrapOrder(n.Args, "bit rotation arguments mix calls with potentially trapping operands")
 	e.c.usesRotate64 = true
-	return "{ let _g_bits_value: u64 = " + e.eval(n.Args[0], types.Typ[types.Uint64]) +
+	return "{" + e.lowerBitsRotateOperand(n) + " let _g_bits_value: u64 = " + e.eval(n.Args[0], types.Typ[types.Uint64]) +
 		"; let _g_bits_count: i64 = " + e.eval(n.Args[1], types.Typ[types.Int]) +
 		"; _g_bits_value.rotate_left((_g_bits_count as u32) & 63) }"
 }
