@@ -133,6 +133,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "math.IsNaN or math.IsInf"
 	case c.wrappedErrorOrder:
 		feature = "scoped wrapped errors"
+	case c.usesSliceClear:
+		feature = "slice clear"
 	case c.usesItoa:
 		feature = "strconv.Itoa decimal formatting"
 	default:
