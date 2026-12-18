@@ -1,0 +1,6 @@
+package control
+import "io"
+type Port struct { At io.ReaderAt; N int; B []byte }
+func (r *Port) Size()int{return len(r.B)}
+func identity(x int)int{return x}
+func Bad(d int,r *Port)int{return 10/d+identity(r.Size()+r.N)}

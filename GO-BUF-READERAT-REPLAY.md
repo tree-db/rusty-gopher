@@ -32,7 +32,12 @@ no original benchmark in this pin.
   that receiver. Without those requirements the existing order checks still
   refuse the graph. Rust remains free to evaluate two side-effect-free
   expressions in its normal order when the only possible nil trap is on the
-  same receiver.
+  same receiver. A proved pair remains admitted inside ordinary wrapper
+  calls. The enclosing sibling checks keep the raw trap and memory-read
+  facts, so an independent outer operand can still force refusal. The
+  ReaderAt-specific checks share a nested visit set and reuse typed
+  operand/pair results per function body. A blank type declaration emits
+  no field and does not activate these graph checks.
 - A direct dynamic string-to-byte conversion going into the typed
   `bytes.NewReader` constructor is contents-only on this admitted ReaderAt
   graph. The supported reader methods cannot reveal the saved buffer's
@@ -77,7 +82,7 @@ underlying callback count/order checksum. The independent calling glue in
 Rust uses the native `ReaderAt::from_fn` to record the exact downstream
 request chronology; it is not a claim that arbitrary Go callback adapters
 transpile. A cached-copy result mutation must fail the unchanged
-`TestReadAt`; the fifteen legal Go refusal controls each require status 2,
+`TestReadAt`; the eighteen legal Go refusal controls each require status 2,
 a scoped diagnostic and no partial output.
 
 Set `READERAT_REPLAY_OUT=/new/dir` to save the verified upstream snapshot,

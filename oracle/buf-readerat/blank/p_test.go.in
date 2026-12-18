@@ -1,0 +1,5 @@
+package control
+import "testing"
+func TestBlankReaderAtTypeDoesNotActivateGraph(t *testing.T){
+    if Length("aé")!=3 || Length("")!=0 {t.Fatal("wrong byte length")}
+}

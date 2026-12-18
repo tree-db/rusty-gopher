@@ -111,7 +111,14 @@ same-owner 2 8 9 true
 same-owner-nil nil
 EXPECTED
 cmp "$w/qualified-order-expected" "$w/qualified-order-go.log"
-rm -rf -- "$w/source" "$w/units" "$w/qualified-source"
+mkdir "$w/blank-source"
+cp "$u/go.mod" "$w/blank-source/"
+cp "$p/blank/p.go.in" "$w/blank-source/p.go"
+cp "$p/blank/p_test.go.in" "$w/blank-source/p_test.go"
+(cd "$w/blank-source"; go test -p 1 -count=1 "$flag" -v .) > "$w/blank-go.log"
+grep -Fq -- '--- PASS: TestBlankReaderAtTypeDoesNotActivateGraph' "$w/blank-go.log"
+translate "$w/blank-source" unit-examples "$w/blank-native"
+rm -rf -- "$w/source" "$w/units" "$w/qualified-source" "$w/blank-source"
 sys=$(rustc --print sysroot)/bin
 mkdir "$w/tools" "$w/home"
 for x in cargo rustc rustdoc;do ln -s "$sys/$x" "$w/tools/$x";done
@@ -138,6 +145,9 @@ for mode in debug release;do
  grep -Fq '::g_TestParenthesizedMethodWithBareBuiltin ... ok' "$w/qualified-$mode.log"
  native run --manifest-path "$w/qualified-native/Cargo.toml" --quiet --locked --offline --bin order "${opts[@]}" > "$w/qualified-order-$mode.log"
  cmp "$w/qualified-order-go.log" "$w/qualified-order-$mode.log"
+ native test --manifest-path "$w/blank-native/Cargo.toml" --locked --offline --lib "${opts[@]}" > "$w/blank-$mode.log"
+ grep -Fq '1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out' "$w/blank-$mode.log"
+ grep -Fq '::g_TestBlankReaderAtTypeDoesNotActivateGraph ... ok' "$w/blank-$mode.log"
  native build --manifest-path "$r/Cargo.toml" --locked --offline --bin probe "${opts[@]}"
  for seed in "${seeds[@]}";do
   "$r/target/$mode/probe" < "$w/input-$seed" > "$w/$mode-$seed"
@@ -202,6 +212,9 @@ check_receiver_trap(){
 check_receiver_trap receiver-slice 4 'runtime error: slice bounds out of range [4:1]'
 check_receiver_trap receiver-divide 0 'runtime error: integer divide by zero'
 reject receiver-other-owner "$receiver_error"
+reject nested-inner-order 'ReaderAt field graph mixes calls with potentially trapping operands'
+reject nested-cross-trap 'ReaderAt field graph mixes calls with potentially trapping operands'
+reject nested-cross-mutation 'separate a map, pointer or slice read from sibling calls'
 if [[ -n "${READERAT_REPLAY_OUT:-}" ]];then
  out=$(realpath -m -- "$READERAT_REPLAY_OUT")
  [[ ! -e "$out" && ! -L "$out" ]]
@@ -210,11 +223,12 @@ if [[ -n "${READERAT_REPLAY_OUT:-}" ]];then
  cp -a -- "$u" "$stage/upstream"
  cp -a -- "$p" "$stage/oracle"
  mkdir "$stage/generated" "$stage/receipts"
- rm -rf -- "$w/production-a/target" "$w/tests-a/target" "$w/examples-a/target" "$w/qualified-native/target"
+ rm -rf -- "$w/production-a/target" "$w/tests-a/target" "$w/examples-a/target" "$w/qualified-native/target" "$w/blank-native/target"
  cp -a -- "$w/production-a" "$stage/generated/production"
  cp -a -- "$w/tests-a" "$stage/generated/units"
  cp -a -- "$w/examples-a" "$stage/generated/examples"
  cp -a -- "$w/qualified-native" "$stage/generated/qualification"
+ cp -a -- "$w/blank-native" "$stage/generated/blank-control"
  cp -- "$w/"*.log "$w/"go-[0-9]* "$w/"debug-[0-9]* "$w/"release-[0-9]* "$stage/receipts/"
  mv -nT -- "$stage" "$out"
  [[ ! -e "$stage" ]]

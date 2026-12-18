@@ -12,3 +12,6 @@ func Window(a io.ReaderAt,b []byte,j int)(int,error){return a.ReadAt(b[j:],0)}
 func Staged(r *Port,b []byte,j int)(int,error){window:=b[j:];return r.At.ReadAt(window,0)}
 func RecordThenInvoke(r *Port,b,mark []byte)(int,error){a:=r.At;return a.ReadAt(b,offset(mark))}
 func offset(mark []byte)int64{mark[0]=9;return 0}
+func identity(v int)int{return v}
+func NestedLength(r *Port)int{return identity(identity((r.Size)()+r.N))}
+func NestedCapacity(r *Port)int{return identity((r.Limit)()+r.N)}

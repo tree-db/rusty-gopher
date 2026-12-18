@@ -23,7 +23,7 @@ func (c *Compiler) collectReaderAtFields() {
 				for _, raw := range d.Specs {
 					a := raw.(*ast.TypeSpec)
 					shape, ok := a.Type.(*ast.StructType)
-					if !ok || a.Assign.IsValid() || a.TypeParams != nil {
+					if !ok || a.Name.Name == "_" || a.Assign.IsValid() || a.TypeParams != nil {
 						continue
 					}
 					obj := p.Info.Defs[a.Name]
@@ -324,4 +324,44 @@ func (e Emitter) readerAtGetterFieldPair(group []ast.Expr) bool {
 		}
 	}
 	return getterRead
+}
+
+// readerAtSiblingOrder applies the existing exact sibling walk once per
+// expression in a function. A same-owner proof exempts only its own
+// group: the raw typed call/trap summaries still apply to every sibling
+// at the enclosing call, expression, or statement.
+type readerAtSiblingOrder struct {
+	e        Emitter
+	pairs    map[[2]ast.Expr]bool
+	operands map[ast.Expr]operandOrder
+	visited  map[ast.Expr]bool
+}
+
+func (p *readerAtSiblingOrder) provedPair(group []ast.Expr) bool {
+	if p == nil || len(group) != 2 || group[0] == nil || group[1] == nil {
+		return false
+	}
+	key := [2]ast.Expr{group[0], group[1]}
+	ok, seen := p.pairs[key]
+	if !seen {
+		ok = p.e.readerAtGetterFieldPair(group)
+		p.pairs[key] = ok
+	}
+	return ok
+}
+
+func (p *readerAtSiblingOrder) check(group []ast.Expr) {
+	check := func(operands []ast.Expr) {
+		if !p.provedPair(operands) {
+			p.e.checkImmediateSiblingTrapOrder(operands, "ReaderAt field graph mixes calls with potentially trapping operands", p.operands)
+		}
+	}
+	check(group)
+	p.e.walkSiblingTrapGroups(group, func(x ast.Expr) bool {
+		if p.visited[x] {
+			return false
+		}
+		p.visited[x] = true
+		return true
+	}, check)
 }

@@ -2,5 +2,5 @@ package control
 import "testing"
 func TestParenthesizedMethodWithBareBuiltin(t *testing.T) {
     r:=&Port{N:7,B:make([]byte,2,5)}
-    if r.ScoreLength()!=9 || r.ScoreCapacity()!=12 || Folded()!=3 { t.Fatal("wrong bare builtin, parenthesized typed method, or folded constant") }
+    if r.ScoreLength()!=9 || r.ScoreCapacity()!=12 || NestedLength(r)!=9 || NestedCapacity(r)!=12 || Folded()!=3 { t.Fatal("wrong bare builtin, parenthesized typed method, or folded constant") }
 }

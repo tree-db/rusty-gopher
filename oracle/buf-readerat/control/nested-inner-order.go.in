@@ -1,0 +1,6 @@
+package control
+import "io"
+type Port struct { At io.ReaderAt }
+func Mark(b []byte)int{b[0]=9;return 1}
+func identity(x int)int{return x}
+func Bad(d int,b []byte)int{return identity(10/d+Mark(b))}
