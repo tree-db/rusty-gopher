@@ -239,6 +239,9 @@ type Compiler struct {
 	usesFloat, usesFloor bool
 	floatProduction      bool
 
+	liveRecordTables       map[*types.Var]bool
+	usesRecordTableAddress bool
+
 	stockFloatCastSites             map[*ast.CallExpr]stockFloatCast
 	usedStockFloatCasts             stockFloatCast
 	testOnly                        map[string]bool
@@ -1441,6 +1444,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if v := e.arraySlotVar(n.X); v != nil {
 			return e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ")"
 		}
+		if code, ok := e.liveRecordTableIndex(n, false); ok {
+			return code
+		}
 		if code, ok := e.staticRecordMapRead(n); ok {
 			return code
 		}
@@ -1583,6 +1589,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.reject(n, "nonlocal selector or field/method")
 	case *ast.UnaryExpr:
 		if n.Op == token.AND {
+			if ix, ok := ast.Unparen(n.X).(*ast.IndexExpr); ok {
+				if code, ok := e.liveRecordTableIndex(ix, true); ok {
+					return code
+				}
+			}
 			if a := fixedArrayPointer(info.TypeOf(n)); a != nil {
 				return e.addressArrayField(n, a)
 			}
@@ -2543,6 +2554,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						}
 					}
 					if len(n.Args) == 1 {
+						if v := e.globalVar(n.Args[0]); e.c.liveRecordTables[v] {
+							return e.object(v, v.Name()) + ".with(|table| table." + b.Name() + "())"
+						}
 						if v := e.globalVar(n.Args[0]); staticIntRows(v) != nil {
 							// A dense slice literal has no spare capacity.
 							return e.object(v, v.Name()) + ".len() as i64"
@@ -3667,6 +3681,7 @@ func (c *Compiler) emit() {
 	c.collectPlainAliasOrder()
 	c.collectSortInterfaceOrder()
 	c.collectFixedRecordTables()
+	c.collectLiveRecordTables()
 	c.collectProjectedPointerTables()
 	c.collectFloatScalarSteps()
 	c.collectFixedByteArrayStores()
@@ -4083,6 +4098,9 @@ func (c *Compiler) emit() {
 	if c.usesPtr {
 		top.WriteString("pub mod go_ptr;\n")
 		rt := goPtrRuntime
+		if c.usesRecordTableAddress {
+			rt = liveRecordTablePtrRuntime
+		}
 		if c.usesGenericScalarAddress {
 			rt += genericScalarAddressRuntime
 		}
@@ -4114,6 +4132,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesRecordTableAddress {
+			ts += liveRecordTableSliceRuntime
+		}
 		if c.usesFixedByteArrayStore {
 			ts += fixedByteArrayStoreRuntime
 		}

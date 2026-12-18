@@ -126,3 +126,5 @@ The unchanged [Go 1.26.3 platform sources](upstream/go-stock-platform/SOURCE.md)
 
 The [original Go-Glob package](https://github.com/ryanuber/go-glob/tree/51a8f68e6c24dc43f1e371749c89a267de4ebc53) in `upstream/go-glob-51a8f68` and its generated Rust retain the included [MIT license](upstream/go-glob-51a8f68/LICENSE).
 - [Original pgx pgio package](upstream/jackc-pgx-pgio-e2af963/SOURCE.md) and its generated counterparts retain the [MIT license](upstream/jackc-pgx-pgio-e2af963/LICENSE).
+
+- `upstream/go-stock-godebugs` contains original Go 1.26.3 `internal/godebugs` files under the included Go BSD license and PATENTS notice.

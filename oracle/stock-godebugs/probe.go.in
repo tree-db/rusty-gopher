@@ -1,0 +1,42 @@
+package main
+
+import (
+	"fmt"
+	"replay.invalid/control/godebugs"
+)
+
+func lookup(s string) {
+	p := godebugs.Lookup(s)
+	if p == nil {
+		fmt.Printf("%x:miss\n", s)
+		return
+	}
+	fmt.Printf("%x:%x:%x:%d:%x:%t:%t\n",s,p.Name,p.Package,p.Changed,p.Old,p.Opaque,p.Immutable)
+}
+func main() {
+	fmt.Printf("table:%d:%d\n",len(godebugs.All),cap(godebugs.All))
+	for _, r := range godebugs.All {
+		lookup(r.Name)
+		lookup(r.Name+"a")
+		lookup(r.Name+"\x00")
+		lookup(r.Name[:len(r.Name)-1])
+	}
+	for _,r := range godebugs.Removed{fmt.Printf("removed:%x:%d\n",r.Name,r.Removed);lookup(r.Name)}
+	for _,k:=range []string{"","a","z","zzzz","\xff","\xfe","\x00","日本語","\uFFFD"}{lookup(k)}
+	x:=uint32(324)
+	for i:=0;i<2048;i++ {
+		var b [6]byte
+		for j:=range b { x=x*1664525+1013904223;b[j]=byte(x>>24) }
+		lookup(string(b[:]))
+	}
+	// A retained pointer is the same row behind the public table and
+	// another lookup. Writes through the pointer and the Go slice alias.
+	for i,row := range godebugs.All {
+		p:=godebugs.Lookup(row.Name)
+		q:=godebugs.Lookup(row.Name)
+		p.Old="changed"
+		fmt.Printf("alias:%d:%t:%x:%x\n",i,p==q,q.Old,godebugs.All[i].Old)
+		godebugs.All[i]=row
+		fmt.Printf("restored:%d:%x\n",i,p.Old)
+	}
+}
