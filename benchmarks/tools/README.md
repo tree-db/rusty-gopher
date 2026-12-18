@@ -18,3 +18,19 @@ alone; rerun the pinned harness for that.
 `python3 -I benchmarks/tools/test_check_paired.py` exercises a real pgx
 receipt and nine mutations, including dropping an entire workload from
 both raw and summary. There is no prescribed maximum slower/faster ratio.
+
+For an additional `app,case,mode` harness, supply its independent plan:
+
+```sh
+python3 -IB benchmarks/tools/check_paired.py \
+  --app-plan benchmarks/glob-literal/verification-plan.json benchmarks/glob-literal/recorded
+python3 -IB benchmarks/tools/test_app_plan.py
+```
+
+A plan declares the source manifest digest, each timed workload and its
+iteration count, and the separate fixed allocation count. `scaled_time` is
+true for the standard runner (including its minimum of 100) and false for
+an explicitly fixed schedule. Store and review the plan alongside the
+benchmark driver, not inside the raw receipt. A forged plan and forged
+matching measurements are not authentication; this is an independent
+consistency check, not evidence a benchmark was executed.
