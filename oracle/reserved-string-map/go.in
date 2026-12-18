@@ -1,0 +1,6 @@
+package main
+import(m "fixture.invalid/mapprobe";"fmt")
+func main(){for _,l:=range []int{0,1,3,8,9,10,127,128,4096,4097}{
+ for mask:=0;mask<4;mask++{pool:=[]string{"","x","\x00","\xff","same","\xc3\xa9","\x80","aa","ab","ac","ad","orphan"}
+ keys:=make([]string,l);for n:=range keys{keys[n]=pool[(n*7+mask)%11]}
+ for i,a:=range pool{for j,b:=range pool{fmt.Println(l,mask,i,j,m.Observe(keys,a,b))}}}}}

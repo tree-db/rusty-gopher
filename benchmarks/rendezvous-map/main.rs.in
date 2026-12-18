@@ -1,0 +1,10 @@
+use go2rust_output::{MODULE as r,go_slice::Slice,go_string::Str};
+use std::{env,time::Instant,hint::black_box};
+fn hash(s:Str)->u64{s.bytes().iter().fold(14695981039346656037,|h,b|(h^(*b as u64)).wrapping_mul(1099511628211))}
+fn main(){let a:Vec<_>=env::args().collect();let n=a[2].parse::<usize>().unwrap();let (case,len)=a[1].split_once('-').unwrap();let len=len.parse::<usize>().unwrap();
+let nodes=Slice::literal((0..len).map(|i|Str::new(format!("node-{}",if case=="dup" {i&1}else{i}).as_bytes())).collect());
+let keys:Vec<_>=(0..256).map(|i|Str::new(format!("key-{i}").as_bytes())).collect();
+let router=r::g_New(nodes.clone(),Some(hash));let mut sum=0u64;
+let count=events();let start=Instant::now();for i in 0..n{let h=if case=="hot"{router.clone()}else{r::g_New(black_box(nodes.clone()),Some(hash))};
+let s=r::g_Rendezvous::g_Lookup(h,black_box(keys[i&255].clone()));sum+=*s.bytes().last().unwrap() as u64;}
+let dt=start.elapsed().as_nanos();let ct=events()-count;println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{dt},black_box(sum));}
