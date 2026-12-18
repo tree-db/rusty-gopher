@@ -1,0 +1,57 @@
+package main
+
+import (
+ "bufio"
+ "encoding/hex"
+ "fmt"
+ "os"
+ "strconv"
+ "strings"
+
+ q "golang.org/x/net/internal/quic/quicwire"
+)
+
+func decode(s string) []byte {
+ if s=="-" { return []byte{} }
+ bytes,err:=hex.DecodeString(s)
+ if err!=nil { panic(err) }
+ return bytes
+}
+
+func main() {
+ in:=bufio.NewScanner(os.Stdin)
+ out:=bufio.NewWriter(os.Stdout)
+ defer func(){if e:=out.Flush();e!=nil{panic(e)}}()
+ for in.Scan() {
+  words:=strings.Fields(in.Text())
+  if len(words)!=4 { panic("expected four fields") }
+  value,e:=strconv.ParseUint(words[0],10,64)
+  if e!=nil{panic(e)}
+  prefix,body:=decode(words[1]),decode(words[2])
+  spare,e:=strconv.Atoi(words[3])
+  if e!=nil{panic(e)}
+  buf:=make([]byte,len(prefix),len(prefix)+spare)
+  copy(buf,prefix)
+  wire:=q.AppendVarint(buf,value)
+  tail:=wire[len(prefix):]
+  u,n:=q.ConsumeVarint(tail)
+  i,ni:=q.ConsumeVarintInt64(tail)
+  cut,ncut:=q.ConsumeVarint(tail[:len(tail)-1])
+  fmt.Fprintf(out,"%x %d %x %d %d %d %d %d %d %d ",wire,cap(wire),buf[:cap(buf)],u,n,i,ni,q.SizeVarint(value),cut,ncut)
+  w32,n32:=q.ConsumeUint32(body)
+  w64,n64:=q.ConsumeUint64(body)
+  fmt.Fprintf(out,"%d %d %d %d ",w32,n32,w64,n64)
+  v8:=q.AppendUint8Bytes(nil,body)
+  vvar:=q.AppendVarintBytes(nil,body)
+  b8,n8:=q.ConsumeUint8Bytes(v8)
+  bv,nv:=q.ConsumeVarintBytes(vvar)
+  fmt.Fprintf(out,"%x/%x/%x/%x %d %d %t %t ",v8,vvar,b8,bv,n8,nv,b8==nil,bv==nil)
+  if len(b8)>0 {
+   v8[len(v8)-1]^=0xff
+   vvar[len(vvar)-1]^=0xff
+   fmt.Fprintf(out,"%d %d",b8[len(b8)-1],bv[len(bv)-1])
+  }
+  fmt.Fprintln(out)
+ }
+ if e:=in.Err();e!=nil{panic(e)}
+}

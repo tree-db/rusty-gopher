@@ -1,0 +1,50 @@
+use go2rust_output::{go_slice::Slice, PKG::*};
+use std::io::{self, BufRead, Write};
+
+fn decode(s:&str)->Vec<u8> {
+    if s=="-" { return vec![]; }
+    (0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).unwrap()).collect()
+}
+
+fn hex(v:&Slice<u8>)->String {
+    (0..v.len() as usize).map(|i|format!("{:02x}",v.get(i))).collect()
+}
+
+fn main()->io::Result<()> {
+    let mut out=io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line=line?;
+        let w:Vec<_>=line.split_ascii_whitespace().collect();
+        assert_eq!(w.len(),4);
+        let value:u64=w[0].parse().unwrap();
+        let prefix=decode(w[1]);
+        let body=Slice::literal(decode(w[2]));
+        let spare:usize=w[3].parse().unwrap();
+        let buf=Slice::make(prefix.len(),Some(prefix.len()+spare));
+        for (i,&v) in prefix.iter().enumerate(){buf.set(i,v);}
+        let wire=g_AppendVarint(buf.clone(),value);
+        let tail=wire.view(Some(prefix.len()),None,None);
+        let (u,n)=g_ConsumeVarint(tail.clone());
+        let (i,ni)=g_ConsumeVarintInt64(tail.clone());
+        let (cut,ncut)=g_ConsumeVarint(tail.view(None,Some(tail.len() as usize-1),None));
+        write!(out,"{} {} {} {u} {n} {i} {ni} {} {cut} {ncut} ",hex(&wire),wire.cap(),
+            hex(&buf.view(None,Some(buf.cap() as usize),None)),g_SizeVarint(value))?;
+        let (w32,n32)=g_ConsumeUint32(body.clone());
+        let (w64,n64)=g_ConsumeUint64(body.clone());
+        write!(out,"{w32} {n32} {w64} {n64} ")?;
+        let v8=g_AppendUint8Bytes(Slice::default(),body.clone());
+        let vv=g_AppendVarintBytes(Slice::default(),body);
+        let (b8,n8)=g_ConsumeUint8Bytes(v8.clone());
+        let (bv,nv)=g_ConsumeVarintBytes(vv.clone());
+        write!(out,"{}/{}/{}/{} {n8} {nv} {} {} ",hex(&v8),hex(&vv),hex(&b8),hex(&bv),b8.is_nil(),bv.is_nil())?;
+        if b8.len()>0 {
+            let last8=v8.len() as usize-1;
+            let lastv=vv.len() as usize-1;
+            v8.set(last8,v8.get(last8)^0xff);
+            vv.set(lastv,vv.get(lastv)^0xff);
+            write!(out,"{} {}",b8.get(b8.len() as usize-1),bv.get(bv.len() as usize-1))?;
+        }
+        writeln!(out)?;
+    }
+    out.flush()
+}
