@@ -1,0 +1,80 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strings"
+	"unicode/utf8"
+)
+
+func shortWrite(buf []byte, r rune) (n int, trapped bool) {
+	defer func() { trapped = recover() != nil }()
+	n = utf8.EncodeRune(buf, r)
+	return
+}
+func main() {
+	if utf8.RuneError != 0xfffd || utf8.RuneSelf != 0x80 || utf8.MaxRune != 0x10ffff || utf8.UTFMax != 4 {
+		panic("unexpected exported constants")
+	}
+	scan := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for scan.Scan() {
+		mode, data, ok := strings.Cut(scan.Text(), " ")
+		if !ok {
+			panic("missing row kind")
+		}
+		switch mode {
+		case "B":
+			var p []byte
+			if data != "-" {
+				var err error
+				p, err = hex.DecodeString(data)
+				if err != nil {
+					panic(err)
+				}
+			}
+			s := string(p)
+			var first byte
+			if len(p) > 0 {
+				first = p[0]
+			}
+			r, n := utf8.DecodeRune(p)
+			rs, ns := utf8.DecodeRuneInString(s)
+			l, m := utf8.DecodeLastRune(p)
+			ls, ms := utf8.DecodeLastRuneInString(s)
+			fmt.Fprintf(out, "B %t %t %d:%d %d:%d %d:%d %d:%d %d %d %t %t %t\n", utf8.FullRune(p), utf8.FullRuneInString(s), r, n, rs, ns, l, m, ls, ms, utf8.RuneCount(p), utf8.RuneCountInString(s), utf8.RuneStart(first), utf8.Valid(p), utf8.ValidString(s))
+		case "R":
+			var r rune
+			var c int
+			if n, err := fmt.Sscan(data, &r, &c); err != nil || n != 2 {
+				panic("bad rune row")
+			}
+			buf := [8]byte{204, 204, 204, 204, 204, 204, 204, 204}
+			w := utf8.EncodeRune(buf[3:], r)
+			store := [8]byte{0, 128, 255, 15, 23, 42, 77, 88}
+			var p []byte
+			if c >= 0 {
+				p = store[:2:c]
+			}
+			p = utf8.AppendRune(p, r)
+			fmt.Fprintf(out, "R %d %t %d:%x %d:%d:%x:%x\n", utf8.RuneLen(r), utf8.ValidRune(r), w, buf, len(p), cap(p), p, store)
+		case "P":
+			var r rune
+			var n int
+			if m, err := fmt.Sscan(data, &r, &n); err != nil || m != 2 {
+				panic("bad write row")
+			}
+			buf := [8]byte{204, 204, 204, 204, 204, 204, 204, 204}
+			w, trapped := shortWrite(buf[3:3+n], r)
+			fmt.Fprintf(out, "P %d %t %x\n", w, trapped, buf)
+		default:
+			panic("bad row kind")
+		}
+	}
+	if err := scan.Err(); err != nil {
+		panic(err)
+	}
+}
