@@ -109,3 +109,7 @@ The original GoSpooky source and tests in `upstream/go-spooky-ed3d087/`
 and their generated Rust counterparts are based on
 [dgryski/go-spooky ed3d087](https://github.com/dgryski/go-spooky/tree/ed3d087f40e29d80bfe4d9c1c1f2d4885eb1b82a)
 and retain its [MIT license](upstream/go-spooky-ed3d087/LICENSE).
+
+
+- [Original kirkegaard/go-rle package source](upstream/go-rle-a429ae7/SOURCE.md)
+  retains its [MIT license](upstream/go-rle-a429ae7/LICENSE).

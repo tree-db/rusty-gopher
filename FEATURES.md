@@ -940,3 +940,9 @@ a length-only control. Same-package benchmark replay is unchanged.
   standard endian loads in one expression. Rebindings, branch merges and
   unknown bounds continue to fail closed. The TreeDB-shaped replay checks
   6,176 records in Go-free Rust debug and release.
+
+
+- **Run-length codec (`kirkegaard/go-rle/pkg/rle`, pinned a429ae7b):**
+  unchanged codec and both original tests passed in native Rust debug/release
+  with 3,072 exact Go/Rust records per profile. Verification only; no compiler
+  delta. [Replay](GO-RLE-PACKAGE-REPLAY.md).
