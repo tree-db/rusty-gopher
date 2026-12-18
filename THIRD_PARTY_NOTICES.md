@@ -95,3 +95,7 @@ and its included Apache-2.0 license.
 The files under `upstream/leveldb-bloom/` retain Go LevelDB's unchanged
 [Bloom package at 259d925](https://github.com/golang/leveldb/tree/259d9253d71996b7778a3efb4144fe4892342b18/bloom)
 and its included [BSD license](upstream/leveldb-bloom/LICENSE).
+
+The original Go sources in `upstream/strcase-v010/` and their generated Rust
+counterparts are from [iancoleman/strcase v0.1.0](https://github.com/iancoleman/strcase/tree/23e9d4e5c09d4767bb6a4d9fdc49a9d548b70898)
+and retain the [MIT license](upstream/strcase-v010/LICENSE).

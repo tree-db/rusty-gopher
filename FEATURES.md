@@ -920,3 +920,8 @@ a length-only control. Same-package benchmark replay is unchanged.
   byte snapshots and Go amd64 `float64→uint32` retain their exact semantics.
 
 - [Original stock Hex units](STOCK-HEX-UNITS-REPLAY.md): six unchanged decoder, error and dumper units pass in Go-free Rust debug/release. Typed private byte fixtures and copied error values enable these roots; six other original units remain explicitly unqualified.
+
+- [strcase v0.1.0](STRCASE-V010-REPLAY.md): all six original source and test
+  files, 10 unchanged semantic units, and byte parity across all nine
+  exports. Ten benchmarks and the two private benchmark-only helpers
+  remain outside the native replay and are identified in its receipt.

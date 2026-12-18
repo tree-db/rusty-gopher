@@ -1,0 +1,48 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "acronyms.go",
+      "rust": "src/ported/acronyms.rs",
+      "package": "github.com/iancoleman/strcase",
+      "role": "production",
+      "sha256": "eef62d29d51fdae357923d5c5166e504590da4c6edcc30dca79d7122313c2bdd"
+    },
+    {
+      "go": "camel.go",
+      "rust": "src/ported/camel.rs",
+      "package": "github.com/iancoleman/strcase",
+      "role": "production",
+      "sha256": "d0593ce03e14ca426e15d638015e5f1a63ad86c55de38e951b89d30da8187726"
+    },
+    {
+      "go": "camel_test.go",
+      "rust": "src/ported/camel_test.rs",
+      "package": "github.com/iancoleman/strcase",
+      "role": "test",
+      "sha256": "2d4b232eb04f053309f8c906264ad44ad6564ce0dd95f2e67fc99387a61e2cb0"
+    },
+    {
+      "go": "doc.go",
+      "rust": "src/ported/doc.rs",
+      "package": "github.com/iancoleman/strcase",
+      "role": "production",
+      "sha256": "7622a16f57ba75277ad5502feb8c074207c9159d1de31d3e1106edd826261eb6"
+    },
+    {
+      "go": "snake.go",
+      "rust": "src/ported/snake.rs",
+      "package": "github.com/iancoleman/strcase",
+      "role": "production",
+      "sha256": "5c7ae3a9502f2ab4e33db0f6c7f348b11696616d06f0964d97089f31dabe2283"
+    },
+    {
+      "go": "snake_test.go",
+      "rust": "src/ported/snake_test.rs",
+      "package": "github.com/iancoleman/strcase",
+      "role": "test",
+      "sha256": "62318ca1a52ef6ab08f571f8253826f1bdd368757db1dca35a4d8ba85eba397f"
+    }
+  ],
+  "not_selected": null
+}
