@@ -124,6 +124,7 @@ type Compiler struct {
 	constStringArrayRowsOrder bool
 	wrappedErrorSites        [wrapUnwrap + 1]token.Pos
 	byteCompareOrder         bool
+	benchmarkFixtureSelection      bool
 	typedNilByteAppendOrder          bool
 	bytesLexCompareOrder     bool
 	plainAliasOrder          bool
@@ -2806,6 +2807,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "plain named maps"
 		case e.c.typedNilByteAppendOrder:
 			guardedBuiltinGraph = "typed nil byte append"
+		case e.c.benchmarkFixtureSelection:
+			guardedBuiltinGraph = "benchmark fixture selection"
 		case len(e.c.readerAtRecords) != 0:
 			guardedBuiltinGraph = "ReaderAt fields"
 		case e.c.decimalUint64Order:

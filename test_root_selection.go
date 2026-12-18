@@ -145,9 +145,31 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		}
 		fail("test-selection", "no registered Go unit tests or runnable stdout examples in selected package")
 	}
+	packages := []*Package{primary, external}
 	var droppedHelpers []testRootSelection
+	var droppedGraph map[ast.Decl]bool
+	var graphReceipt []benchmarkFixtureDecl
 	if mode == unitExamplesMode {
-		droppedHelpers = c.omitPrivateBenchmarkHelpers([]*Package{primary, external}, benchmarkDecls, omittedDecls, omittedFuncs, omittedLinkTargets)
+		droppedHelpers = c.omitPrivateBenchmarkHelpers(packages, benchmarkDecls, omittedDecls, omittedFuncs, omittedLinkTargets)
+		for _, x := range droppedHelpers {
+			benchmarkDecls[x.decl] = true
+		}
+		droppedGraph, graphReceipt = c.omittedBenchmarkFixtureGraph(packages, benchmarkDecls, omittedDecls)
+		c.benchmarkFixtureSelection = len(droppedGraph) != 0
+		for _, p := range packages {
+			if p == nil {
+				continue
+			}
+			for _, f := range p.Files {
+				for _, d := range f.Decls {
+					if fn, ok := d.(*ast.FuncDecl); ok && droppedGraph[d] {
+						omittedDecls[fn] = true
+						obj := p.Info.Defs[fn.Name].(*types.Func)
+						omittedFuncs[obj] = true
+					}
+				}
+			}
+		}
 	}
 	var droppedImports []omittedBenchmarkImport
 	if len(omittedDecls) != 0 {
@@ -178,7 +200,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 					}
 				}
 				for _, d := range f.Decls {
-					if fn, ok := d.(*ast.FuncDecl); ok && omittedDecls[fn] {
+					if fn, ok := d.(*ast.FuncDecl); droppedGraph[d] || ok && omittedDecls[fn] {
 						continue
 					}
 					ast.Inspect(d, func(n ast.Node) bool {
@@ -193,10 +215,8 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 			}
 		}
 		if mode == unitExamplesMode {
-			for _, x := range droppedHelpers {
-				benchmarkDecls[x.decl] = true
-			}
-			droppedImports = c.planOmittedBenchmarkImports([]*Package{primary, external}, listed, benchmarkDecls)
+			droppedImports = c.planOmittedBenchmarkImports(packages, listed, benchmarkDecls)
+			droppedImports = append(droppedImports, c.planOmittedBenchmarkHarnessImports(packages, listed, benchmarkDecls, droppedGraph)...)
 		}
 		for _, p := range []*Package{primary, external} {
 			if p == nil {
@@ -205,8 +225,8 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 			for _, f := range p.Files {
 				kept := f.Decls[:0]
 				for _, d := range f.Decls {
-					if fn, ok := d.(*ast.FuncDecl); ok && omittedDecls[fn] {
-						dropTestRootFacts(p.Info, fn)
+					if fn, ok := d.(*ast.FuncDecl); droppedGraph[d] || ok && omittedDecls[fn] {
+						dropTestRootFacts(p.Info, d)
 					} else {
 						kept = append(kept, d)
 					}
@@ -223,13 +243,14 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		return a.Line < b.Line
 	})
 	data, err := json.MarshalIndent(struct {
-		Schema         string                   `json:"schema"`
-		Mode           string                   `json:"mode"`
-		Package        string                   `json:"package"`
-		Roots          []testRootSelection      `json:"roots"`
-		OmittedHelpers []testRootSelection      `json:"omitted_benchmark_helpers,omitempty"`
-		OmittedImports []omittedBenchmarkImport `json:"omitted_benchmark_imports,omitempty"`
-	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedImports}, "", "  ")
+		Schema              string                   `json:"schema"`
+		Mode                string                   `json:"mode"`
+		Package             string                   `json:"package"`
+		Roots               []testRootSelection      `json:"roots"`
+		OmittedHelpers      []testRootSelection      `json:"omitted_benchmark_helpers,omitempty"`
+		OmittedImports      []omittedBenchmarkImport `json:"omitted_benchmark_imports,omitempty"`
+		OmittedFixtureGraph []benchmarkFixtureDecl   `json:"omitted_benchmark_fixture_graph,omitempty"`
+	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedImports, graphReceipt}, "", "  ")
 	if err != nil {
 		fail("test-selection", err.Error())
 	}
@@ -363,7 +384,7 @@ func testLinknameSymbol(path, name string) string {
 // Some later semantic checks iterate typed facts directly, not just the AST
 // (e.g. ordinary references to an Example). Prune facts for the omitted body
 // so those unexecuted references do not affect the retained translation.
-func dropTestRootFacts(info *types.Info, decl *ast.FuncDecl) {
+func dropTestRootFacts(info *types.Info, decl ast.Decl) {
 	ast.Inspect(decl, func(n ast.Node) bool {
 		if x, ok := n.(ast.Expr); ok {
 			delete(info.Types, x)
