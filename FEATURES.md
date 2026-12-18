@@ -26,7 +26,9 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 - `golang.org/x/text@v0.34.0/internal/stringset`: both files unchanged; original test passes in Go and Rust debug/release; 4,354 independent observations. Duplicate-check mutation fails. Go oracle uses explicit heap profile compiler flags.
 
 - [LTTB time-series downsampling](GO-LTTB-REPLAY.md): the complete original tree at cf56b75, with all original units (one) passing in native Rust. The sole benchmark has a manifest exclusion. Adds typed flat-record slice equality and bare test diagnostics.
-- [Private rune views](PRIVATE-RUNE-VIEWS.md): proved trims of local string-to-rune slice headers admit the unchanged agnivade/levenshtein v1.2.0 production algorithm. 4,096 native parity cases/profile; its two original tests are Go-only.
+- [Private rune views](PRIVATE-RUNE-VIEWS.md): proved trims of local string-to-rune slice headers admit the unchanged agnivade/levenshtein v1.2.0 production algorithm. 4,096 native parity cases/profile; original current tests are qualified separately below.
+
+- [Benchmark-only imports](BENCHMARK-ONLY-IMPORTS.md): typed exclusion of original benchmark-only init-free package bindings, with exact Go archive and source receipts. Both original agnivade/levenshtein v1.2.0 unit roots now pass in native Rust under documented offline module wiring.
 
 Run the per-package verification scripts for receipts, not just cargo check.
 

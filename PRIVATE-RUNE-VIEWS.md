@@ -21,11 +21,9 @@ for the allowed views without copying rune contents.
 The [unchanged selected root package](upstream/levenshtein-v120/SOURCE.md)
 uses live reslices to remove a shared prefix and suffix before computing
 edit distance. Before this change, translation stops at its first
-string-to-rune conversion. Both original units run in pinned Go; the
-original Rust test graph is **not qualified**, because its unchanged
-benchmark-only third-party imports still fail the current module loader.
-The older, independently qualified v1.0.2 original Rust suite is not
-counted as new coverage.
+string-to-rune conversion. This verifier runs both original units in pinned Go and validates native
+production independently. The original current unit roots are qualified
+by the separate [benchmark-only import replay](BENCHMARK-ONLY-IMPORTS.md).
 
 Run with Go 1.26.3 and Rust 1.93.1 on Linux amd64 v1:
 

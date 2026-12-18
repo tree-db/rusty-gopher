@@ -31,7 +31,7 @@ type testRootSelection struct {
 // call. Keep files, imports, types and initializers in this build: a package
 // imported only by a skipped body still initializes in Go. A typed private
 // benchmark helper can be omitted if only omitted benchmarks reference it.
-func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames, omitUnitNames []string) {
+func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames, omitUnitNames []string, listed map[string]GoPackage) {
 	requested := make(map[string]bool, len(exampleNames))
 	selected := map[string]bool{}
 	for _, name := range exampleNames {
@@ -149,6 +149,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	if mode == unitExamplesMode {
 		droppedHelpers = c.omitPrivateBenchmarkHelpers([]*Package{primary, external}, benchmarkDecls, omittedDecls, omittedFuncs, omittedLinkTargets)
 	}
+	var droppedImports []omittedBenchmarkImport
 	if len(omittedDecls) != 0 {
 		for _, k := range c.keys() {
 			p := c.pkgs[k]
@@ -191,6 +192,12 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 				}
 			}
 		}
+		if mode == unitExamplesMode {
+			for _, x := range droppedHelpers {
+				benchmarkDecls[x.decl] = true
+			}
+			droppedImports = c.planOmittedBenchmarkImports([]*Package{primary, external}, listed, benchmarkDecls)
+		}
 		for _, p := range []*Package{primary, external} {
 			if p == nil {
 				continue
@@ -216,12 +223,13 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		return a.Line < b.Line
 	})
 	data, err := json.MarshalIndent(struct {
-		Schema         string              `json:"schema"`
-		Mode           string              `json:"mode"`
-		Package        string              `json:"package"`
-		Roots          []testRootSelection `json:"roots"`
-		OmittedHelpers []testRootSelection `json:"omitted_benchmark_helpers,omitempty"`
-	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers}, "", "  ")
+		Schema         string                   `json:"schema"`
+		Mode           string                   `json:"mode"`
+		Package        string                   `json:"package"`
+		Roots          []testRootSelection      `json:"roots"`
+		OmittedHelpers []testRootSelection      `json:"omitted_benchmark_helpers,omitempty"`
+		OmittedImports []omittedBenchmarkImport `json:"omitted_benchmark_imports,omitempty"`
+	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedImports}, "", "  ")
 	if err != nil {
 		fail("test-selection", err.Error())
 	}
@@ -311,7 +319,7 @@ func (c *Compiler) omitPrivateBenchmarkHelpers(packages []*Package, benchmarks, 
 		omittedDecls[x.decl], omittedFuncs[fn] = true, true
 		linkTargets[testLinknameSymbol(fn.Pkg().Path(), fn.Name())] = fn
 		receipts = append(receipts, testRootSelection{
-			testFileRoot: testFileRoot{Kind: "benchmark-helper", Name: fn.Name(), Line: c.fs.Position(x.decl.Pos()).Line},
+			testFileRoot: testFileRoot{Kind: "benchmark-helper", Name: fn.Name(), Line: c.fs.Position(x.decl.Pos()).Line, decl: x.decl},
 			Go:           x.file, Package: x.p.ImportPath, Reason: "referenced only by omitted benchmark workloads",
 		})
 	}
@@ -319,7 +327,12 @@ func (c *Compiler) omitPrivateBenchmarkHelpers(packages []*Package, benchmarks, 
 		if receipts[i].Go != receipts[j].Go {
 			return receipts[i].Go < receipts[j].Go
 		}
-		return receipts[i].Line < receipts[j].Line
+		if receipts[i].Line != receipts[j].Line {
+			return receipts[i].Line < receipts[j].Line
+		}
+		// Distinct original Go declarations can share a source line.
+		// Break ties by their physical positions, not map order.
+		return receipts[i].decl.Pos() < receipts[j].decl.Pos()
 	})
 	return receipts
 }
