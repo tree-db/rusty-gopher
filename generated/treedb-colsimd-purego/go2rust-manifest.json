@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/colsimd/colsimd.go",
+      "rust": "src/ported/internal/colsimd/colsimd.rs",
+      "package": "treedb.dev/internal/colsimd",
+      "role": "production",
+      "sha256": "659fb535d56b3027514005c4347f8f27161301156007a0cbb67b0465758744b9"
+    },
+    {
+      "go": "internal/colsimd/dispatch_generic.go",
+      "rust": "src/ported/internal/colsimd/dispatch_generic.rs",
+      "package": "treedb.dev/internal/colsimd",
+      "role": "production",
+      "sha256": "5fb7a0afcf89ad8fa846c7ce0a2bd39699254ced10aa1522864cb27644bb75f4"
+    }
+  ],
+  "not_selected": [
+    "internal/colsimd/colsimd_test.go",
+    "internal/colsimd/dispatch_amd64.go",
+    "internal/colsimd/dispatch_amd64_test.go",
+    "internal/colsimd/dispatch_arm64.go",
+    "internal/colsimd/lut.go",
+    "internal/colsimd/unsafe_le.go"
+  ]
+}

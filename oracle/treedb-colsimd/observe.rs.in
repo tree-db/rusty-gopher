@@ -1,0 +1,44 @@
+use go2rust_output::{p_3326f498161b9a3d as c,go_slice::Slice};
+use std::io::{self,BufRead,BufWriter,Write};
+
+fn raw(s:&str)->Vec<u8>{
+    assert_eq!(s.len()%2,0);
+    (0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).unwrap()).collect()
+}
+fn words(s:&str)->Slice<u64>{
+    Slice::literal(raw(s).chunks_exact(8).map(|x|u64::from_le_bytes(x.try_into().unwrap())).collect())
+}
+fn values<T:Clone+Default+std::fmt::Display>(s:&Slice<T>)->String{
+    format!("[{}]",s.to_vec().iter().map(ToString::to_string).collect::<Vec<_>>().join(" "))
+}
+fn main(){
+    let mut out=BufWriter::new(io::stdout().lock());
+    for l in io::stdin().lock().lines(){
+        let l=l.unwrap();let row:Vec<_>=l.split('\t').collect();assert_eq!(row.len(),8);
+        let id:i64=row[0].parse().unwrap(); let a=words(row[1]);let b=words(row[2]);
+        let offset:usize=row[6].parse().unwrap();let mut backing=vec![0;offset];backing.extend(raw(row[3]));
+        let src=Slice::literal(backing).view(Some(offset),None,None);
+        let query:u32=row[4].parse().unwrap(); let limit:i64=row[5].parse().unwrap(); let outcap:usize=1+row[7].parse::<usize>().unwrap();
+        let mask=if id%4==0 {a.clone()} else {Slice::make(a.len() as usize,None)};
+        let n=c::g_BitmapAndCount64(mask.clone(),a.clone(),b.clone());
+        let and2=Slice::make(a.len() as usize,None);c::g_BitmapAnd64(and2.clone(),mask.clone(),b);
+        let first=Slice::make(1,Some(outcap));first.set(0,-1);
+        let first32=Slice::make(1,Some(outcap));first32.set(0,0xffffffff);
+        let ix=c::g_BitmapExtractIndices(first,mask.clone(),limit);
+        let ix32=c::g_BitmapExtractIndicesU32(first32,mask.clone(),limit);
+        let empty=c::g_BitmapExtractIndices(Slice::default(),mask.clone(),limit);
+        write!(out,"{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{} ",id,n,values(&mask),values(&and2),ix.cap(),values(&ix),ix32.cap(),values(&ix32),empty.is_nil(),empty.cap(),values(&empty)).unwrap();
+        for width in [1,2,4]{
+            let dst=Slice::literal(vec![0xf0f0f0f0f0f0f0f0;((src.len()+63)/64+1) as usize]);
+            let(x,y)=match width {
+                1=>(c::g_FilterEqUint8Mask(src.clone(),query as u8,dst.clone()),c::g_CountEqUint8(src.clone(),query as u8)),
+                2=>(c::g_FilterEqUint16Mask(src.clone(),query as u16,dst.clone()),c::g_CountEqUint16(src.clone(),query as u16)),
+                _=>(c::g_FilterEqUint32Mask(src.clone(),query,dst.clone()),c::g_CountEqUint32(src.clone(),query)),
+            };
+            write!(out,"{}:{}:{} ",x,y,values(&dst)).unwrap();
+        }
+        let signed=Slice::literal(src.to_vec().chunks_exact(8).map(|x|i64::from_le_bytes(x.try_into().unwrap())).collect());
+        let(lo,hi,ok)=c::g_MinMaxInt64LE(src.clone());let(lo2,hi2,ok2)=c::g_MinMaxInt64(signed.clone());
+        writeln!(out,"{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",c::g_SumInt64LE(src.clone()),lo,hi,ok,lo2,hi2,ok2,c::g_SumInt64(signed.clone()),c::g_FilteredSumInt64(signed.clone(),mask),c::g_CountInt64Range(signed,-1i64<<40,1i64<<40),c::g_SumSecondOfDaySquareLE(src)).unwrap();
+    }
+}

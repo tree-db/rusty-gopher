@@ -1,0 +1,1 @@
+{"provided":["bytes.IndexByte","unicode/utf8.Valid","encoding/json.Valid (JSON v1 syntax)","strconv.ParseUint (base 16, bit size 16)","encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)","math/bits.OnesCount64 (native Rust unsigned word population count)","math/bits.TrailingZeros64 (native Rust unsigned word trailing zeros)"]}
