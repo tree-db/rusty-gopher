@@ -1,0 +1,5 @@
+use go2rust_output::{MODULE as p,go_slice::Slice};use std::{env,time::Instant,hint::black_box};fn main(){let a:Vec<_>=env::args().collect();let k=a[1].as_str();let n=a[2].parse::<usize>().unwrap();let l=match k{"spare-0"=>0,"spare-64"=>64,_=>8};
+let keys:Vec<_>=(0..32).map(|j| Slice::literal((0..l).map(|v|if (v+j)%7==0{0}else{(13*j+7*v) as u8}).collect())).collect();
+let views:Vec<_>=(0..32).map(|_|{let b=Slice::<u8>::make(2,Some(140));b.set(0,71);b.set(1,65);b.view(Some(1),Some(2),Some(if k=="grow-8"||k=="prefix-grow"{2}else{140}))}).collect();
+let c=events();let start=Instant::now();let mut sum=0u64;for i in 0..n{let ts=if k=="zero-err"{0}else{1+i as u64};let (b,e)=if k=="prefix-spare"||k=="prefix-grow"{(p::g_AppendNamespaceLower(black_box(views[i&31].clone())),None)}else{p::g_Append(black_box(views[i&31].clone()),black_box(keys[i&31].clone()),ts)};assert_eq!(e.is_some(),ts==0);sum=sum.wrapping_add(b.len() as u64).wrapping_add(b.get(i%(b.len() as usize)) as u64);}
+let dt=start.elapsed().as_nanos();let ct=events()-c;println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{dt},black_box(sum));}

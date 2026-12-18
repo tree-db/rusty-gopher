@@ -76,6 +76,7 @@ type Compiler struct {
 	numericUintptrOrder      bool
 	pointerZeroTailMakes     map[*ast.CallExpr]bool
 	usesPointerZeroTail      bool
+	usesStaticByteAppend bool
 	stackAppendSites         map[*ast.CallExpr]bool
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
@@ -2105,6 +2106,16 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					tail := e.sliceType(info.TypeOf(n.Args[1]), n)
 					if tail == nil || !types.Identical(q.Elem(), tail.Elem()) {
 						e.reject(n, "append spread requires matching slice element types")
+					}
+					// Read a bounded, whole package-level byte array by value. The
+					// Rust array is the Go snapshot, including if the destination
+					// expression had effects. No slice header or heap array is needed.
+					if view, global := e.readOnlyStaticArrayView(n.Args[1]); global != nil && view.Low == nil && view.High == nil && view.Max == nil && types.Identical(q.Elem(), types.Typ[types.Byte]) {
+						arr, ok := global.Type().(*types.Array)
+						if ok && arr.Len() <= 64 {
+							e.c.usesStaticByteAppend = true
+							return "(" + host + ").append_borrowed_values(&(" + e.globalRead(global) + ")" + params + ")"
+						}
 					}
 					return "(" + host + ").append_slice(" + e.evalReadOnlySlice(n.Args[1], info.TypeOf(n)) + params + ")"
 				}
@@ -4406,7 +4417,7 @@ func (c *Compiler) emit() {
 			ts += sliceByteWindowRuntime
 		}
 		if c.heapClasses != "" {
-			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.stackAppendSites) != 0)
+			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.stackAppendSites) != 0 || c.usesStaticByteAppend)
 		}
 		if c.usesPointerZeroTail {
 			ts += pointerZeroTailRuntime

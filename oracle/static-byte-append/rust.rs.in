@@ -1,0 +1,6 @@
+use go2rust_output::{PKG as p,go_slice::Slice};
+fn hex(b:&Slice<u8>)->String{b.to_vec().iter().map(|x|format!("{:02x}",x)).collect()}
+fn main(){for op in 0..7{for o in 0usize..3{for n in 0usize..8{for extra in 0usize..8{
+let a=Slice::<u8>::literal((0..o+n+extra+2).map(|i|(17*i+7) as u8).collect());let b=if o+n+extra==0{Slice::default()}else{a.view(Some(o),Some(o+n),Some(o+n+extra))};
+let c=match op{0=>p::g_Whole(b),1=>p::g_EmptyTail(b),2=>p::g_AtBound(b),3=>p::g_OverBound(b),4=>p::g_Sub(b,(n%5) as i64),5=>p::g_Local(b,extra as u8),_=>p::g_FromCall(b,(n/2) as i64)};
+println!("{} {} {} {} {} {} {} {} {}",op,o,n,extra,c.is_nil(),c.len(),c.cap(),hex(&c),hex(&a));}}}}}
