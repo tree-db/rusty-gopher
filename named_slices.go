@@ -97,6 +97,9 @@ func flatMethodName(v *types.Named, s string) string {
 // Admitted fields are scalar values or unnamed scalar slices. Go size and
 // scanned allocation class are taken from the Go type, never the Rust layout.
 func (e Emitter) sliceRecord(t types.Type, n ast.Node) *types.Struct {
+	if v := e.plainRecordAlias(t); v != nil {
+		t = v
+	}
 	if r := e.concreteRecord(t, n); r != nil {
 		return r.record
 	}

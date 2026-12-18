@@ -91,6 +91,7 @@ type Compiler struct {
 	wrappedErrorSites       [wrapUnwrap + 1]token.Pos
 	byteCompareOrder        bool
 	bytesLexCompareOrder    bool
+	plainAliasOrder         bool
 	countedIntSliceReads    map[*ast.IndexExpr]bool
 	localRuneSlices         map[*ast.CallExpr]ast.Expr
 	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
@@ -664,6 +665,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		fail("module", "no Go packages selected")
 	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
+	c.requireMaterializedAliases()
 	c.ext = importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
 		if f := exports[path]; f != "" {
 			return os.Open(f)
@@ -1048,6 +1050,9 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if r := e.plainRecordAlias(t); r != nil {
+		t = r
+	}
 	if r := e.concreteRecord(t, n); r != nil {
 		return "crate::" + packageName(r.Package) + "::" + r.Symbol
 	}
@@ -1116,8 +1121,11 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
-	if a.Assign.IsValid() || a.TypeParams != nil {
+	if a.TypeParams != nil {
 		e.reject(a, "type alias or generic type")
+	}
+	if a.Assign.IsValid() {
+		return e.plainRecordAliasDecl(a)
 	}
 	if p := e.scalarIface(e.p.Info.Defs[a.Name].Type()); p != nil {
 		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + p.rustType() + ";\n"
@@ -1971,6 +1979,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return code
 			}
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
+			if e.plainAliasConversion(n, dst, src) {
+				return e.eval(n.Args[0], nil)
+			}
 			if e.identicalSliceHeaderCast(src, dst, n) {
 				e.c.usesSliceHeaderCast = true
 				return e.eval(n.Args[0], nil)
@@ -3196,6 +3207,9 @@ func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 
 // Value receivers can be supported local nominal scalars, slices, or structs.
 func (e Emitter) receiverType(t types.Type, where ast.Node) string {
+	if v := e.plainRecordAlias(t); v != nil {
+		t = v
+	}
 	if e.nominalSlice(t) != nil {
 		return e.valueType(t, where)
 	}
@@ -3537,6 +3551,7 @@ func (c *Compiler) emit() {
 	c.collectLiteralTestBytes()
 	c.collectGenericCalls()
 	c.collectRecords()
+	c.collectPlainAliasOrder()
 	c.collectFixedRecordTables()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
