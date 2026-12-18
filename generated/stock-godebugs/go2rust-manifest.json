@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/godebugs/table.go",
+      "rust": "src/ported/internal/godebugs/table.rs",
+      "package": "internal/godebugs",
+      "role": "production",
+      "sha256": "aeddbdbe768f0d186e418d4b8acc72cfb0bc73682493c6d3d19ef049560a2a56"
+    }
+  ],
+  "not_selected": [
+    "internal/godebugs/godebugs_test.go"
+  ]
+}
