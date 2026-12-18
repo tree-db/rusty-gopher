@@ -182,9 +182,9 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 				// not named by a selector in the original Go source.
 				if f := c.exampleStdlibCall(b.p, x); f != nil {
 					switch f.Pkg().Path() + "." + f.Name() {
-					case "sort.Stable":
+					case "sort.Stable", "sort.Sort", "sort.IsSorted":
 						e := Emitter{c: c, p: b.p}
-						_, callbacks := e.stableSortCallbacks(x)
+						_, callbacks := e.concreteSortCallbacks(x, f.Name())
 						for _, cb := range callbacks {
 							visit(cb)
 						}

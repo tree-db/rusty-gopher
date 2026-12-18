@@ -1,0 +1,24 @@
+package trace
+
+import "sort"
+type Rows []int
+func (r Rows) Len() int { return len(r) }
+func (r Rows) Less(i,j int) bool {
+    z := r[:cap(r)]
+    n := len(r)
+    z[n] += 1
+    z[n+2] = (z[n+2]*271 + i*131 + j + 1001) & 0x0000ffffffffffff
+    return r[i]/256 < r[j]/256
+}
+func (r Rows) Swap(i,j int) {
+    z := r[:cap(r)]
+    n := len(r)
+    z[n+1] += 1
+    z[n+2] = (z[n+2]*271 + i*131 + j + 99991) & 0x0000ffffffffffff
+    r[i],r[j] = r[j],r[i]
+}
+func Run(raw []int, n int, sortedCheck bool) bool {
+    if sortedCheck {return sort.IsSorted(Rows(raw[:n]))}
+    sort.Sort(Rows(raw[:n]))
+    return true
+}
