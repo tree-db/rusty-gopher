@@ -94,9 +94,10 @@ type Compiler struct {
 	stringBuilderOrder       bool
 	usesRangeSafeScalarCalls bool
 
-	stdlibCallAudit      *stdlibCallSiteAudit
-	hasStandardAuditBits bool
-	hasStandardAuditUTF8 bool
+	stdlibCallAudit        *stdlibCallSiteAudit
+	hasStandardAuditBits   bool
+	hasStandardAuditUTF8   bool
+	hasStandardAuditBinary bool
 
 	root                 string
 	workspaceOff         bool
@@ -1859,7 +1860,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							if len(args) == 2 {
 								verb = "put"
 							}
-							return "crate::go_std::" + verb + "_" + endian + width + "(" + strings.Join(args, ", ") + ")"
+							adapter := verb + "_" + endian + width
+							return "crate::go_std::" + adapter + "(" + e.lowerEndianReadOperand(n, recv, info.Selections[sel], pkg.Imported(), adapter) + strings.Join(args, ", ") + ")"
 						}
 					}
 				}

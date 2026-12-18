@@ -27,16 +27,24 @@ const (
 	stdlibUnicodeIsLetter
 	stdlibUnicodeIsNumber
 	stdlibUnicodeToLower
+	stdlibBitsRotateLeft64
+	stdlibLittleEndianUint16
+	stdlibLittleEndianUint32
+	stdlibLittleEndianUint64
 )
 
 var auditedStdlibCalls = [...]struct {
 	symbol, kind, rust string
 }{
-	stdlibBitsLen64:         {"math/bits.Len64", "rust-primitive", "bits_len64"},
-	stdlibRuneCountInString: {"unicode/utf8.RuneCountInString", "compatibility-shim", "string_rune_count"},
-	stdlibUnicodeIsLetter:   {"unicode.IsLetter", "compatibility-shim", "is_letter"},
-	stdlibUnicodeIsNumber:   {"unicode.IsNumber", "compatibility-shim", "is_number"},
-	stdlibUnicodeToLower:    {"unicode.ToLower", "compatibility-shim", "to_lower"},
+	stdlibBitsLen64:          {"math/bits.Len64", "rust-primitive", "bits_len64"},
+	stdlibRuneCountInString:  {"unicode/utf8.RuneCountInString", "compatibility-shim", "string_rune_count"},
+	stdlibUnicodeIsLetter:    {"unicode.IsLetter", "compatibility-shim", "is_letter"},
+	stdlibUnicodeIsNumber:    {"unicode.IsNumber", "compatibility-shim", "is_number"},
+	stdlibUnicodeToLower:     {"unicode.ToLower", "compatibility-shim", "to_lower"},
+	stdlibBitsRotateLeft64:   {"math/bits.RotateLeft64", "rust-primitive", ""},
+	stdlibLittleEndianUint16: {"encoding/binary.LittleEndian.Uint16", "compatibility-shim", "read_le16"},
+	stdlibLittleEndianUint32: {"encoding/binary.LittleEndian.Uint32", "compatibility-shim", "read_le32"},
+	stdlibLittleEndianUint64: {"encoding/binary.LittleEndian.Uint64", "compatibility-shim", "read_le64"},
 }
 
 type stdlibCallSite struct {
@@ -63,6 +71,8 @@ func (c *Compiler) noteAuditedStdlibOrigin(p *GoPackage) {
 		c.hasStandardAuditBits = true
 	case "unicode/utf8":
 		c.hasStandardAuditUTF8 = true
+	case "encoding/binary":
+		c.hasStandardAuditBinary = true
 	}
 }
 
@@ -119,6 +129,57 @@ func (e Emitter) lowerUnicodeCallOperand(n *ast.CallExpr, kind unicodeRuneOperat
 		return e.markStdlibCallSite(n, stdlibUnicodeToLower)
 	}
 	return ""
+}
+
+func (e Emitter) lowerBitsRotateOperand(n *ast.CallExpr) string {
+	if e.c.stdlibCallAudit == nil || !e.c.hasStandardAuditBits {
+		return ""
+	}
+	// Only emitBitsRotate64 calls this, after exactBitsRotate64 matched
+	// the actual opaque package function and its two-argument signature.
+	return e.markStdlibCallSite(n, stdlibBitsRotateLeft64)
+}
+
+func (e Emitter) lowerEndianReadOperand(n *ast.CallExpr, recv *ast.SelectorExpr, sel *types.Selection, pkg *types.Package, rustName string) string {
+	if e.c.stdlibCallAudit == nil || !e.c.hasStandardAuditBinary ||
+		pkg.Path() != "encoding/binary" || e.c.pkgs[pkg.Path()] != nil ||
+		len(n.Args) != 1 || n.Ellipsis.IsValid() || sel.Kind() != types.MethodVal || sel.Indirect() || len(sel.Index()) != 1 {
+		return ""
+	}
+	// A native byte primitive still needs this checked Go slice shim.
+	// Audit only LittleEndian reads, not the bundled BigEndian/Put helpers.
+	var kind auditedStdlibCall
+	var result types.BasicKind
+	var name string
+	switch rustName {
+	case auditedStdlibCalls[stdlibLittleEndianUint16].rust:
+		kind, result, name = stdlibLittleEndianUint16, types.Uint16, "Uint16"
+	case auditedStdlibCalls[stdlibLittleEndianUint32].rust:
+		kind, result, name = stdlibLittleEndianUint32, types.Uint32, "Uint32"
+	case auditedStdlibCalls[stdlibLittleEndianUint64].rust:
+		kind, result, name = stdlibLittleEndianUint64, types.Uint64, "Uint64"
+	default:
+		return ""
+	}
+	value, ok := e.p.Info.Uses[recv.Sel].(*types.Var)
+	if !ok || value.Pkg() != pkg || value != pkg.Scope().Lookup("LittleEndian") {
+		return ""
+	}
+	t, _ := types.Unalias(value.Type()).(*types.Named)
+	if t == nil || t.Obj().Pkg() != pkg || t.Obj().Name() != "littleEndian" || !types.Identical(sel.Recv(), t) {
+		return ""
+	}
+	f, ok := sel.Obj().(*types.Func)
+	if !ok || f.Pkg() != pkg || f.Name() != name {
+		return ""
+	}
+	s := f.Type().(*types.Signature)
+	if s.Recv() == nil || !types.Identical(s.Recv().Type(), t) || s.TypeParams().Len() != 0 || s.Variadic() ||
+		s.Params().Len() != 1 || !goBytes(s.Params().At(0).Type()) || s.Results().Len() != 1 ||
+		!types.Identical(s.Results().At(0).Type(), types.Typ[result]) {
+		return ""
+	}
+	return e.markStdlibCallSite(n, kind)
 }
 
 func (e Emitter) markStdlibCallSite(n *ast.CallExpr, kind auditedStdlibCall) string {
