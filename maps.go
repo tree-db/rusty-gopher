@@ -227,7 +227,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 								f.lookup = true
 							}
 						}
-					} else if b == nil || b.Name() != "make" {
+					} else if (b == nil || b.Name() != "make") && integerExtremumType(e.p, p) == nil {
 						effect := e.readOnlyCallEffect(p)
 						if effect == provedTotalScalar {
 							if e.totalScalarInputs(p) {
@@ -369,6 +369,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// A new numeric word value can enable a helper even
 				// when its caller does not mention the type.
 				e.checkSiblingTrapOrder(group, "numeric uintptr graph mixes calls with potentially trapping operands")
+			case e.c.integerExtremumOrder:
+				e.checkSiblingTrapOrder(group, "integer min/max graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through

@@ -56,6 +56,10 @@ See FEATURE-HISTORY.md for earlier versions.
 - `sort.Stable` accepts only a concrete named slice with direct value methods matching `Len`, `Less`, and `Swap`. The adapter pins Go 1.26.3's insertion sort and symmetric merge, including callback order, not merely the final permutation. General interface values, promoted methods, and pointer adapters are not supported.
 - `append([]byte, string...)` preserves raw string bytes. `fmt.Sprintf` accepts the same constant-format subset as the error printer; arbitrary directives, general runtime Stringer dispatch, and exact panic rendering stay outside the claim.
 
+### Integer min and max
+
+- The predeclared runtime `min` and `max` accept exact builtin signed and unsigned integers at their checked Go width. Each operand is evaluated once; pure comparisons run without an array allocation, arithmetic overflow, or type conversion. Conflicting sibling calls and traps reject. Go-checked constant expressions retain existing folding. Runtime floating-point (including NaNs and signed zero), string, `uintptr`, defined integer types, and unresolved type parameters remain outside this subset. [Replay](verify-integer-extrema.sh) covers all ten supported integer types, explicit grouping, call ordering, and refusal cases.
+
 ### Binary64 and external Go tests
 
 - Binary64 supports literals, basic arithmetic, comparisons, local scalar compound assignments, and the pinned `math.Floor`, `math.Abs`, `math.Inf`, `math.Min`, `math.Max`, `math.Hypot` and `math.Sqrt` adapters. The profile is Go 1.26.3 Linux/amd64 v1 and normal Rust builds for x86_64 Linux. If only tests or their exclusive dependencies use binary64, the target restriction applies only under Rust’s `cfg(test)` and the profile receipt records `test_only`. Constants use Go-rounded bit patterns; runtime signed zeros are retained. The replay compares NaNs by classification, not payload. Float32, dynamic float/integer casts, float map keys and float formatting beyond the fixed decimal subset are not lowered. Test-only numeric `%v` prints diagnostic values without promising byte-identical Go wording.
