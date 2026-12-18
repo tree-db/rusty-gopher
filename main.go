@@ -890,6 +890,7 @@ type Emitter struct {
 	byteLoopMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
+	localRows *privateIntRows
 	stringRangeIndex *types.Var
 	shadowedWordGlobals  map[*types.Var]bool
 	externalFixtureIndex *types.Var
@@ -1496,6 +1497,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.TypeAssertExpr:
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if e.localRows != nil {
+			if v := e.localRows.reads[n]; v != nil {
+				return e.object(v, v.Name()) + "[" + e.index(n.Index) + "]"
+			}
+		}
 		if e.localMarks != nil {
 			if v := e.localMarks.reads[n]; v != nil {
 				return e.object(v, v.Name()) + "[" + e.index(n.Index) + "]"
@@ -2728,6 +2734,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "(" + e.eval(n.Args[0], nil) + ")." + method + "(" + e.eval(n.Args[1], nil) + ")"
 					}
 				case "cap", "len":
+					if e.localRows != nil {
+						if v := e.localRows.lengths[n]; v != nil {
+							return "(" + e.object(v, v.Name()) + ".len() as i64)"
+						}
+					}
 					if b.Name() == "len" && len(n.Args) == 1 {
 						if v := e.globalVar(n.Args[0]); e.p.externalTables[v] != nil {
 							return e.object(v, v.Name()) + ".with(|_g_fixture| _g_fixture.len())"
@@ -3214,6 +3225,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if code := e.privateIntRowAssignment(n); code != "" {
+			return code
+		}
 		if code := e.localMarkAssignment(n); code != "" {
 			return code
 		}
@@ -3694,6 +3708,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.slots = e.findSlots(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
 	e.localMarks = e.planLocalBoolMarks(f)
+	e.localRows = e.planPrivateIntRows(f)
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.arraySlots = e.findArraySlots(f, sig)
 	e.endianTemps = nil

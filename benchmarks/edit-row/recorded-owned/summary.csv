@@ -1,0 +1,13 @@
+app,case,mode,go,before,after
+levenshtein,32,time,3773.81,9105.663,6602.814
+levenshtein,32,alloc,1.0,6.0,5.0
+levenshtein,128,time,63488.995,155308.19,107222.146
+levenshtein,128,alloc,3.0,6.0,5.0
+levenshtein,256,time,207594.04,592984.53,386160.57
+levenshtein,256,alloc,3.0,6.0,5.0
+levenshtein,raw,time,58431.256,132143.001,91566.95
+levenshtein,raw,alloc,3.0,16.0,15.0
+levenshtein,equal,time,21.713,20.486,23.678
+levenshtein,equal,alloc,0.0,0.0,0.0
+levenshtein,empty,time,3.566,12.334,12.683
+levenshtein,empty,alloc,0.0,0.0,0.0

@@ -26,17 +26,17 @@ g_s2 = _gr1;
 }
 let mut g_lenS1: i64 = ((g_s1).clone()).len();
 let mut g_lenS2: i64 = ((g_s2).clone()).len();
-let mut g_x: crate::go_slice::Slice<i64> = <crate::go_slice::Slice<i64>>::make(usize::try_from((g_lenS1).wrapping_add((1i64))).expect("slice bound out of range"), None);
+let mut g_x: Vec<i64> = vec![0i64; usize::try_from((g_lenS1).wrapping_add((1i64))).expect("slice bound out of range")];
 {
 let mut g_i: i64 = (0i64);
-'go_loop_1330: while (g_i < ((g_x).clone()).len()) {
+'go_loop_1330: while (g_i < (g_x.len() as i64)) {
 'go_body_1330: {
-{ let _g_slice_target = &g_x; let _g_slice_ix = g_i; let _g_slice_rhs = g_i; _g_slice_target.set(usize::try_from(_g_slice_ix).expect("slice index out of range"),_g_slice_rhs); }
+{ let _g_row_ix = g_i; let _g_row_rhs = g_i; g_x[usize::try_from(_g_row_ix).expect("slice index out of range")] = _g_row_rhs; }
 }
 g_i = g_i.wrapping_add(1i64);
 }
 }
-let _ = ((g_x).clone()).get(usize::try_from(g_lenS1).expect("slice bound out of range"));
+let _ = g_x[usize::try_from(g_lenS1).expect("slice bound out of range")];
 {
 let mut g_i: i64 = (1i64);
 'go_loop_1535: while (g_i <= g_lenS2) {
@@ -49,26 +49,26 @@ let mut g_j: i64 = (1i64);
 'go_body_1597: {
 {
 if ((g_s2).get(usize::try_from((g_i).wrapping_sub((1i64))).expect("slice bound out of range")) == (g_s1).get(usize::try_from((g_j).wrapping_sub((1i64))).expect("slice bound out of range"))) {
-g_current = (g_x).get(usize::try_from((g_j).wrapping_sub((1i64))).expect("slice bound out of range"));
+g_current = g_x[usize::try_from((g_j).wrapping_sub((1i64))).expect("slice bound out of range")];
 }
 else {
 {
-g_current = crate::p_b707bc3aa38e3aaf::g_min(crate::p_b707bc3aa38e3aaf::g_min(((g_x).get(usize::try_from((g_j).wrapping_sub((1i64))).expect("slice bound out of range"))).wrapping_add((1i64)), (g_prev).wrapping_add((1i64))), ((g_x).get(usize::try_from(g_j).expect("slice bound out of range"))).wrapping_add((1i64)));
+g_current = crate::p_b707bc3aa38e3aaf::g_min(crate::p_b707bc3aa38e3aaf::g_min((g_x[usize::try_from((g_j).wrapping_sub((1i64))).expect("slice bound out of range")]).wrapping_add((1i64)), (g_prev).wrapping_add((1i64))), (g_x[usize::try_from(g_j).expect("slice bound out of range")]).wrapping_add((1i64)));
 }
 }
 }
-{ let _g_slice_target = &g_x; let _g_slice_ix = (g_j).wrapping_sub((1i64)); let _g_slice_rhs = g_prev; _g_slice_target.set(usize::try_from(_g_slice_ix).expect("slice index out of range"),_g_slice_rhs); }
+{ let _g_row_ix = (g_j).wrapping_sub((1i64)); let _g_row_rhs = g_prev; g_x[usize::try_from(_g_row_ix).expect("slice index out of range")] = _g_row_rhs; }
 g_prev = g_current;
 }
 g_j = g_j.wrapping_add(1i64);
 }
 }
-{ let _g_slice_target = &g_x; let _g_slice_ix = g_lenS1; let _g_slice_rhs = g_prev; _g_slice_target.set(usize::try_from(_g_slice_ix).expect("slice index out of range"),_g_slice_rhs); }
+{ let _g_row_ix = g_lenS1; let _g_row_rhs = g_prev; g_x[usize::try_from(_g_row_ix).expect("slice index out of range")] = _g_row_rhs; }
 }
 g_i = g_i.wrapping_add(1i64);
 }
 }
-return ((g_x).clone()).get(usize::try_from(g_lenS1).expect("slice bound out of range"));
+return g_x[usize::try_from(g_lenS1).expect("slice bound out of range")];
 }
 pub fn g_min(mut g_a: i64, mut g_b: i64) -> i64 {
 {
