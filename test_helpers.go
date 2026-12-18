@@ -196,11 +196,27 @@ func (e Emitter) emitTestHelperArgs(n *ast.CallExpr, sig *types.Signature, h *te
 	}
 	return out
 }
+
+// Reflection on the original concrete []byte test value needs neither
+// dynamic interfaces nor a materialized copy of its live backing.
+func exactByteDeepEqualSlice(t types.Type) bool {
+	s, ok := t.(*types.Slice)
+	return ok && types.Identical(s.Elem(), types.Typ[types.Uint8])
+}
+
 func (e Emitter) equalTestValues(n *ast.CallExpr) string {
 	if len(e.testHandles) == 0 || len(n.Args) != 2 || n.Ellipsis.IsValid() {
 		e.reject(n, "DeepEqual is supported only for active tests")
 	}
 	t, u := e.p.Info.TypeOf(n.Args[0]), e.p.Info.TypeOf(n.Args[1])
+	if exactByteDeepEqualSlice(t) && types.Identical(t, u) {
+		e.checkSiblingTrapOrder(n.Args, "byte slice DeepEqual arguments mix calls with potentially trapping operands")
+		e.c.usesByteSliceDeepEqual = true
+		e.c.noteByteContentsArgument(n.Args[0])
+		e.c.noteByteContentsArgument(n.Args[1])
+		a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
+		return "{let _g_deq_a = " + a + "; let _g_deq_b = " + b + "; _g_deq_a.is_nil() == _g_deq_b.is_nil() && _g_deq_a.with_values(|a| _g_deq_b.with_values(|b| a == b)) }"
+	}
 	if e.testFlatRecordSlice(t) != nil && types.Identical(t, u) {
 		e.checkSiblingTrapOrder(n.Args, "flat record slice DeepEqual arguments mix calls with potentially trapping operands")
 		e.c.usesFlatRecordSliceDeepEqual = true

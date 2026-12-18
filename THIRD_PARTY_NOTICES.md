@@ -109,3 +109,7 @@ The original GoSpooky source and tests in `upstream/go-spooky-ed3d087/`
 and their generated Rust counterparts are based on
 [dgryski/go-spooky ed3d087](https://github.com/dgryski/go-spooky/tree/ed3d087f40e29d80bfe4d9c1c1f2d4885eb1b82a)
 and retain its [MIT license](upstream/go-spooky-ed3d087/LICENSE).
+
+
+- [Original jackc/pgio source and tests](upstream/jackc-pgio-8d9c2a3/SOURCE.md)
+  retain their [MIT license](upstream/jackc-pgio-8d9c2a3/LICENSE).

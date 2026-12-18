@@ -32,7 +32,7 @@ func (e Emitter) testFlatRecordSlice(t types.Type) *types.Struct {
 	return rec
 }
 
-func (c *Compiler) collectFlatRecordSliceTestOrder() {
+func (c *Compiler) collectTestAggregateSliceOrder() {
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		e := Emitter{c: c, p: p}
@@ -41,7 +41,7 @@ func (c *Compiler) collectFlatRecordSliceTestOrder() {
 				continue
 			}
 			ast.Inspect(file, func(node ast.Node) bool {
-				if c.testFlatRecordSliceOrder {
+				if c.testAggregateSliceOrder {
 					return false
 				}
 				call, yes := node.(*ast.CallExpr)
@@ -51,8 +51,8 @@ func (c *Compiler) collectFlatRecordSliceTestOrder() {
 				if f := c.standardImportedFunc(p, call); f != nil &&
 					f.Pkg().Path() == "reflect" && f.Name() == "DeepEqual" && len(call.Args) == 2 {
 					a, b := p.Info.TypeOf(call.Args[0]), p.Info.TypeOf(call.Args[1])
-					c.testFlatRecordSliceOrder = e.testFlatRecordSlice(a) != nil && types.Identical(a, b)
-					return !c.testFlatRecordSliceOrder
+					c.testAggregateSliceOrder = (exactByteDeepEqualSlice(a) || e.testFlatRecordSlice(a) != nil) && types.Identical(a, b)
+					return !c.testAggregateSliceOrder
 				}
 				if !e.typedTestNumericDiagnostic(call) || call.Ellipsis.IsValid() {
 					return true
@@ -77,14 +77,14 @@ func (c *Compiler) collectFlatRecordSliceTestOrder() {
 						continue
 					}
 					if bare && d.verb == 'v' && e.testFlatRecordSlice(p.Info.TypeOf(call.Args[arg])) != nil {
-						c.testFlatRecordSliceOrder = true
+						c.testAggregateSliceOrder = true
 						return false
 					}
 					arg++
 				}
 				return true
 			})
-			if c.testFlatRecordSliceOrder {
+			if c.testAggregateSliceOrder {
 				return
 			}
 		}

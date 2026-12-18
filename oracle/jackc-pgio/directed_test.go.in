@@ -1,0 +1,15 @@
+package proof
+import ("reflect";"testing")
+func TestDeepEqualBorrow(t *testing.T) {
+   var none []byte
+   empty:=[]byte{}
+   if reflect.DeepEqual(none,empty) || !reflect.DeepEqual(none,none) || !reflect.DeepEqual(empty,make([]byte,0,8)) {t.Fatal("nil distinction")}
+   backing:=[]byte{0,0,2}
+   left:=backing[:2]
+   right:=backing[1:3]
+   if reflect.DeepEqual(left,right) || !reflect.DeepEqual(left,backing[:2:2]) {t.Fatal("overlap/offset")}
+   if !reflect.DeepEqual(left,mutate(backing,right)) {t.Fatal("same backing must be examined after arguments")}
+   if reflect.DeepEqual([]byte{255,0},[]byte{0,255}) || !reflect.DeepEqual([]byte{255,0},[]byte{255,0}) {t.Fatal("byte values")}
+   s:="\xff\x00"
+   if !reflect.DeepEqual([]byte(s), []byte{255,0}) {t.Fatal("temporary conversion")}
+}

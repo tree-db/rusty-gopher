@@ -940,3 +940,9 @@ a length-only control. Same-package benchmark replay is unchanged.
   standard endian loads in one expression. Rebindings, branch merges and
   unknown bounds continue to fail closed. The TreeDB-shaped replay checks
   6,176 records in Go-free Rust debug and release.
+
+
+- **PostgreSQL wire integer writer (`jackc/pgio`, pinned 8d9c2a3):**
+  full unchanged production and all nine original native Rust unit tests.
+  The test-only `reflect.DeepEqual([]byte, []byte)` compares staged live
+  windows with exact nil/empty semantics. [Wire replay](JACKC-PGIO-REPLAY.md).
