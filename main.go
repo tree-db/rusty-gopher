@@ -55,6 +55,7 @@ type Compiler struct {
 	numericUintptrOrder     bool
 	integerExtremumOrder    bool
 	bitsRotate64Order       bool
+	byteCompareOrder        bool
 	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
 	localUnsignedOwners     map[*types.Var]bool
 
@@ -3225,6 +3226,7 @@ func allowedImport(v string) bool {
 func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
+	c.collectByteCompareOrder()
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
