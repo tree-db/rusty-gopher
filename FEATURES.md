@@ -865,3 +865,10 @@ a length-only control. Same-package benchmark replay is unchanged.
 - **Stock endian helpers** (Go 1.26.3/Linux amd64 v1, pinned heap profile):
   all 18 exports of unchanged `internal/byteorder`, including its early bounds
   check before a store and exact append behavior. [Native replay](STOCK-BYTEORDER-REPLAY.md).
+
+- **Natural sorting (`fvbommel/sortorder`, pinned edc3fa94):** complete
+  production translation from both unchanged Go files using native Rust
+  ordering for typed `cmp.Compare` byte calls. [73,984 native API
+  comparisons per profile and exhaustive byte controls](SORTORDER-REPLAY.md).
+  The four original tests pass in Go; original native tests are not
+  part of the production qualification.

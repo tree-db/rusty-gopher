@@ -1,0 +1,51 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/fvbommel/sortorder"
+)
+
+func message(s string) string {
+	if s == "-" {
+		return ""
+	}
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+func main() {
+	in := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	for in.Scan() {
+		parts := strings.Fields(in.Text())
+		if len(parts) != 2 {
+			panic(parts)
+		}
+		a, b := message(parts[0]), message(parts[1])
+		cmp, reverse := sortorder.NaturalCompare(a, b), sortorder.NaturalCompare(b, a)
+		less := sortorder.NaturalLess(a, b)
+		backing := []string{"untouched-prefix", a, b, "untouched-suffix"}
+		n := sortorder.Natural(backing[1:3])
+		forward := n.Less(0, 1)
+		n.Swap(0, 0)
+		correctSelfSwap := backing[1] == a && backing[2] == b
+		n.Swap(0, 1)
+		correctAlias := backing[0] == "untouched-prefix" && backing[1] == b &&
+			backing[2] == a && backing[3] == "untouched-suffix"
+		fmt.Fprintln(out, cmp, reverse, less, n.Len(), forward, n.Less(0, 1), correctSelfSwap, correctAlias)
+	}
+	if err := in.Err(); err != nil {
+		panic(err)
+	}
+	if err := out.Flush(); err != nil {
+		panic(err)
+	}
+}
