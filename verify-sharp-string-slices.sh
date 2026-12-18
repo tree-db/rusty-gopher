@@ -15,7 +15,10 @@ mkdir -p "$w/go" "$w/tools" "$w/home"
 sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(realpath -- "$(command -v "$tool")")" "$w/tools/$tool"; done
-! PATH="$w/tools" command -v go >/dev/null
+if PATH="$w/tools" command -v go >/dev/null; then
+ echo "unexpected Go executable on the native Rust PATH" >&2
+ exit 1
+fi
 printf 'module example.invalid/sharpquote\n\ngo 1.26.3\n' >"$w/go/go.mod"
 printf 'package fixture\n' >"$w/go/doc.go"
 cp -- "$d/oracle/sharp-string-slices/tape_test.go.in" "$w/go/tape_test.go"

@@ -93,7 +93,10 @@ PY
 sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(realpath -- "$(command -v "$tool")")" "$w/tools/$tool"; done
-! PATH="$w/tools" command -v go >/dev/null
+if PATH="$w/tools" command -v go >/dev/null; then
+ echo "unexpected Go executable on the native Rust PATH" >&2
+ exit 1
+fi
 for mode in debug release; do
   flags=(); if [[ $mode == release ]]; then flags=(--release); fi
   PATH="$w/tools" HOME="$w/home" cargo test --offline --locked --lib "${flags[@]}" --manifest-path "$w/rust/Cargo.toml" >"$w/$mode.log" 2>&1
