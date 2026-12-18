@@ -109,6 +109,8 @@ for profile in debug release; do
  cmp "$w/go.out" "$w/rust-$profile.out"
  native "$w/rust-control-ok" run --offline --locked --quiet "${flags[@]}" >"$w/rust-control-$profile.out"
  cmp "$w/go-control-ok.out" "$w/rust-control-$profile.out"
+ native "$w/rust-control-forwarded" run --offline --locked --quiet "${flags[@]}" >"$w/rust-forwarded-$profile.out"
+ cmp "$w/go-control-forwarded.out" "$w/rust-forwarded-$profile.out"
  for failure in grow_negative grow_nil; do
   if native "$w/rust-control-$failure" run --offline --locked --quiet "${flags[@]}" >"$w/rust-$failure-$profile.out" 2>"$w/rust-$failure-$profile.err"; then exit 1; fi
   test "$(head -1 "$w/go-control-$failure.out")" = "$(head -1 "$w/rust-$failure-$profile.out")"
@@ -132,6 +134,6 @@ if cmp -s "$w/go.out" "$w/mutant.out"; then exit 1; fi
 if [[ -n ${STOCK_HEX_REPLAY_OUT:-} ]]; then
  mkdir -- "$STOCK_HEX_REPLAY_OUT"
  cp -- "$w"/{go-listed,go-original,unit-examples.log,cases,go.out,rust-debug.out,rust-release.out,mutant.out} "$STOCK_HEX_REPLAY_OUT"
- cp -- "$w"/{go-control-*.out,rust-control-*.out,rust-grow_*.out,rust-grow_*.err,refused-control-*.log} "$STOCK_HEX_REPLAY_OUT"
+ cp -- "$w"/{go-control-*.out,rust-control-*.out,rust-forwarded-*.out,rust-grow_*.out,rust-grow_*.err,refused-control-*.log} "$STOCK_HEX_REPLAY_OUT"
 fi
 echo 'PASS: stock encoding/hex, 12 production functions, 1186 byte-exact Go/Rust comparisons in both profiles, 22 atomic negative controls, mutation detected (0 original tests counted as native)'

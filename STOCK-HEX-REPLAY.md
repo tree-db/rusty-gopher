@@ -38,9 +38,11 @@ snapshots, and live byte reads through safe ranges. It checks argument effects
 before Grow and nil-receiver panics. Unsupported width and precision,
 custom Formatter dispatch, value-copied Builder and Builder.Cap, invalidated
 range keys and headers, side-effecting calls, and exposing spare string-to-byte
-capacity through writes, forwarding, address, re-slicing or return are
-refused without a partial Rust crate. A forced length-3 Go conversion with
-capacity 8 guards against accepting a real capacity mismatch. Named byte
+capacity through writes, escaping forwards, address, re-slicing or return
+are refused without a partial Rust crate. A forced length-3 Go conversion with
+capacity 8 guards against accepting a real capacity mismatch. A two-hop local
+forward whose only consumer is `len` now matches in both languages; a
+neighboring forward that really observes Go capacity 32 remains refused. Named byte
 errors and direct read-only byte consumers activate the sibling evaluation
 order checks before emission. Mixing either new route with an earlier trap
 is rejected if it would move that trap ahead of a later call with observable
