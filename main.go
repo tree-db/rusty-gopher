@@ -3588,12 +3588,14 @@ func (c *Compiler) emit() {
 								body.WriteString("// Go type checker verified a compile-only flag.Value witness.\n")
 								continue
 							}
-							decl, symbol, private := e.globalDecl(vs)
-							body.WriteString(decl)
-							if private {
-								internalNames = append(internalNames, symbol)
-							} else {
-								names = append(names, symbol)
+							for _, item := range e.globalVarSpecs(vs) {
+								decl, symbol, private := e.globalDecl(item)
+								body.WriteString(decl)
+								if private {
+									internalNames = append(internalNames, symbol)
+								} else {
+									names = append(names, symbol)
+								}
 							}
 						}
 						continue

@@ -42,12 +42,19 @@ func (c *Compiler) checkPlainRecord(t types.Type, formals bool) bool {
 	}
 	for i := 0; i < r.NumFields(); i++ {
 		f := r.Field(i)
-		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" || !genericScalar(f.Type()) {
+		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" || !c.plainRecordField(f.Type()) {
 			return false
 		}
 	}
 	return true
 }
+
+// uintptr is numeric storage at the checked amd64 width, not a
+// translated pointer. Reuse the preflight that covers operand ordering.
+func (c *Compiler) plainRecordField(t types.Type) bool {
+	return genericScalar(t) || c.numericUintptrOrder && types.Identical(t, types.Typ[types.Uintptr])
+}
+
 func recordConcreteKey(n *types.Named) string {
 	a := make([]string, n.TypeArgs().Len())
 	for i := range a {

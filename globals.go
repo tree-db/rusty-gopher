@@ -115,6 +115,25 @@ func (e Emitter) staticRecordRowReference(x ast.Expr, row types.Type) bool {
 	return false
 }
 
+// A same-type declaration without initializers starts with independent
+// zero values and has no order or side-effect dependency between names.
+func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
+	if len(s.Names) <= 1 || len(s.Values) != 0 || s.Type == nil ||
+		!e.c.plainRecordField(e.p.Info.TypeOf(s.Type)) {
+		return []*ast.ValueSpec{s}
+	}
+	out := make([]*ast.ValueSpec, 0, len(s.Names))
+	for _, id := range s.Names {
+		if id.Name == "_" {
+			return []*ast.ValueSpec{s}
+		}
+		item := *s
+		item.Names = []*ast.Ident{id}
+		out = append(out, &item)
+	}
+	return out
+}
+
 func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool) {
 	if len(s.Names) != 1 || len(s.Values) > 1 || s.Names[0].Name == "_" {
 		e.reject(s, "only one read-only global binding per declaration")
