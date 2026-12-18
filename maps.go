@@ -375,6 +375,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "numeric uintptr graph mixes calls with potentially trapping operands")
 			case e.c.integerExtremumOrder:
 				e.checkSiblingTrapOrder(group, "integer min/max graph mixes calls with potentially trapping operands")
+			case len(e.c.localUnsignedUpdates) != 0:
+				e.checkSiblingTrapOrder(group, "local unsigned array update graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through

@@ -52,6 +52,8 @@ type Compiler struct {
 	byteIndexedGenericOrder bool
 	numericUintptrOrder     bool
 	integerExtremumOrder    bool
+	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
+	localUnsignedOwners     map[*types.Var]bool
 
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
@@ -2659,6 +2661,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			e0 := e.p.Info
 			if e.arrayType(e0.TypeOf(x.X), x) != nil {
 				if n.Tok != token.ASSIGN {
+					if plan, ok := e.c.localUnsignedUpdates[n]; ok {
+						return e.localUnsignedArrayUpdate(n, plan)
+					}
 					e.reject(n, "only simple array-index assignment")
 				}
 				return "{ let _gai = " + e.eval(x.Index, nil) + "; let _gav = " + e.eval(n.Rhs[0], e0.TypeOf(x)) + "; " + e.lhs(x.X) + "[usize::try_from(_gai).expect(\"array index out of range\")] = _gav; }\n"
@@ -3188,6 +3193,7 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
+	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
 	c.collectRuneUnicodeOrder()
