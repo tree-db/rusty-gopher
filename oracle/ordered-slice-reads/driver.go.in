@@ -1,0 +1,47 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+
+	x "example.org/ordered-slice-reads"
+)
+
+func tape[T any](fields []string, parse func(string) T) []T {
+	if fields[1] == "nil" {
+		return nil
+	}
+	v := make([]T, len(fields)-3)
+	for i, s := range fields[3:] {
+		v[i] = parse(s)
+	}
+	return v
+}
+func intensity(s string) int { x, e := strconv.ParseInt(s, 10, 64); if e != nil { panic(e) }; return int(x) }
+func unsigned(s string) uint64 { x, e := strconv.ParseUint(s, 10, 64); if e != nil { panic(e) }; return x }
+func float(s string) float64 { x, e := strconv.ParseUint(s, 16, 64); if e != nil { panic(e) }; return math.Float64frombits(x) }
+func raw(s string) string {
+	if s == "_" { return "" }
+	x, e := hex.DecodeString(s); if e != nil { panic(e) }; return string(x)
+}
+func main() {
+	input := bufio.NewScanner(os.Stdin)
+	for input.Scan() {
+		f := strings.Fields(input.Text())
+		switch f[0] {
+		case "i": fmt.Println(x.Ints(tape(f, intensity), intensity(f[2])))
+		case "u": fmt.Println(x.Uint64s(tape(f, unsigned), unsigned(f[2])))
+		case "s": fmt.Println(x.Strings(tape(f, raw), raw(f[2])))
+		case "f": fmt.Println(x.Floats(tape(f, float), float(f[2])))
+		case "a": fmt.Println(x.LiveAlias())
+		case "fake": fmt.Println(x.Fake())
+		default: panic(f)
+		}
+	}
+	if input.Err() != nil { panic(input.Err()) }
+}

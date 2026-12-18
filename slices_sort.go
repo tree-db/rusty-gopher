@@ -140,11 +140,12 @@ func (c *Compiler) slicesSortProfile() {
 }
 
 func (c *Compiler) emitExactSlices(top *strings.Builder) {
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort {
+	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads {
 		return
 	}
 	rt := ""
-	if c.usesSlicesEqual || c.usesSlicesSort {
+	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads {
 		top.WriteString("pub mod go_slices;\n")
 		c.usesSlice = true
 		rt = "use crate::go_slice::Slice;\n"
@@ -173,6 +174,17 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	if c.usesSlicesGrow {
 		c.verifySlicesGrowProfile()
 		stamp.Provided = append(stamp.Provided, "slices.Grow (builtin scalar slices, pinned Go heap capacity)")
+	}
+	if orderedReads {
+		rt += orderedSliceSharedRuntime
+	}
+	if c.usesSortedSliceCheck {
+		rt += sortedSliceCheckRuntime
+		stamp.Provided = append(stamp.Provided, "slices.IsSorted (borrowed scalar order)")
+	}
+	if c.usesOrderedSliceSearch {
+		rt += orderedSliceSearchRuntime
+		stamp.Provided = append(stamp.Provided, "slices.BinarySearch (borrowed scalar lower bound)")
 	}
 	data, err := json.Marshal(stamp)
 	if err != nil {

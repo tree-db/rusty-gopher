@@ -306,6 +306,10 @@ func (c *Compiler) collectGenericCalls() {
 							direct[cmp] = true
 							return true
 						}
+						if id := c.standardOrderedSliceRead(p, call); id != nil {
+							direct[id] = true
+							return true
+						}
 						if id := standardExactSlices(p, call); id != nil && c.pkgs["slices"] == nil {
 							direct[id] = true
 							return true

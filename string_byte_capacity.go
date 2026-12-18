@@ -21,6 +21,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "slices.Grow"
 	case c.usesOrderedSort:
 		feature = "slices.Sort"
+	case c.usesSortedSliceCheck || c.usesOrderedSliceSearch:
+		feature = "ordered slice reads"
 	case c.usesArrayPtr:
 		feature = "an addressable array pointer"
 	case c.usesArrayRecvSlot:
