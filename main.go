@@ -264,6 +264,7 @@ type Compiler struct {
 	usesBinaryReadUvarint, usesBinaryVarint bool
 	usesBitsLen64                           bool
 	usesRotate64                            bool
+	usesGuardedEndianOrder                  bool
 	usesBitsTrailingZeros8                  bool
 	usesNativeBitCounts                     nativeBitCount
 	usesBytesReaderSeek                     bool
@@ -842,6 +843,8 @@ type Emitter struct {
 
 	safeByteRangeReads    map[*ast.IndexExpr]bool
 	guardedByteSuffixes   map[*ast.SliceExpr]bool
+	guardedEndianSlices map[*ast.SliceExpr]bool
+	guardedEndianCalls map[*ast.CallExpr]bool
 	countedIntScalarCalls map[*ast.CallExpr]bool
 }
 
@@ -3318,6 +3321,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
 	e.safeByteRangeReads = e.planSafeByteRangeReads(f.Body, sig)
 	e.guardedByteSuffixes = e.planGuardedByteSuffixes(f.Body)
+	e.planEndianPrefixProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)

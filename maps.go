@@ -268,6 +268,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					f.lookup = true
 				}
 			case *ast.CallExpr:
+				// A proved endian window cannot trap or write. It still
+				// reads backing bytes: do not move it across an ordinary
+				// sibling call that could change those bytes.
+				f.lookup = f.lookup || e.guardedEndianCalls[p]
 				if f.adapter == "" {
 					f.adapter = e.diffOperandAdapter(p)
 				}
@@ -806,6 +810,9 @@ const (
 func (e Emitter) readOnlyCallEffect(call *ast.CallExpr) readOnlyEffect {
 	// Continue traversing operands, but the real native intrinsic cannot
 	// change storage or trap when its scalar input has this scoped proof.
+	if e.guardedEndianCalls[call] {
+		return provedLegacyRead
+	}
 	if e.totalBitsTrailingZeros8(call) {
 		return provedLegacyRead
 	}

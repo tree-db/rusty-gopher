@@ -929,3 +929,8 @@ a length-only control. Same-package benchmark replay is unchanged.
   files, 10 unchanged semantic units, and byte parity across all nine
   exports. Ten benchmarks and the two private benchmark-only helpers
   remain outside the native replay and are identified in its receipt.
+- [Bounded endian reads](BOUNDED-ENDIAN-REPLAY.md): an exact local byte header
+  with a dominating bounds probe or fixed-length guard can combine checked
+  standard endian loads in one expression. Rebindings, branch merges and
+  unknown bounds continue to fail closed. The TreeDB-shaped replay checks
+  6,176 records in Go-free Rust debug and release.
