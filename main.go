@@ -66,6 +66,8 @@ type Compiler struct {
 	integerExtremumOrder    bool
 	bitsRotateOrder         bool
 	hasNativeRotate32Graph  bool
+	proveClosedByteWindows  bool
+	closedEndianEntryBounds map[*ast.BlockStmt]endianPrefixesExperimental
 	fixedFieldBitwiseOrder  bool
 	bitsTrailingZeros8Order bool
 	nativeBitCountOrder     bool
@@ -360,6 +362,7 @@ func run() (exit int) {
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
 	testByteCap := f.Bool("test-byte-capacity", false, "qualify direct original test byte conversions with exact pinned Go compiler facts")
+	closedWindows := f.Bool("prove-closed-byte-windows", false, "prove scoped fixed-length byte windows across checked local loops and closed direct calls")
 	bench := f.Int64("bench-replay", 0, "explicit fixed positive B.N for original benchmark workload replays")
 	stockStdlib := f.Bool("stock-stdlib", false, "translate an explicit package graph from the current Go toolchain")
 	var stockDependencies []string
@@ -430,7 +433,11 @@ func run() (exit int) {
 	if *testByteCap && (*selector == "" || *tests != "include" || *stockStdlib || *appendProfile != heapMode) {
 		fail("test-byte-capacity", "requires an explicit module package, included tests, and the pinned heap profile")
 	}
+	if *closedWindows && (*selector == "" || *stockStdlib || *appendProfile != heapPureGoMode) {
+		fail("closed-byte-windows", "requires an explicit module package and the pinned purego heap profile")
+	}
 	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits)
+	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
 	if *testByteCap {
 		c.collectTestByteCapacity(*selector)
@@ -848,6 +855,7 @@ type Emitter struct {
 	safeByteRangeReads    map[*ast.IndexExpr]bool
 	guardedByteSuffixes   map[*ast.SliceExpr]bool
 	guardedEndianSlices   map[*ast.SliceExpr]bool
+	guardedEndianIndexes  map[*ast.IndexExpr]bool
 	guardedEndianCalls    map[*ast.CallExpr]bool
 	countedIntScalarCalls map[*ast.CallExpr]bool
 }
@@ -3326,6 +3334,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.safeByteRangeReads = e.planSafeByteRangeReads(f.Body, sig)
 	e.guardedByteSuffixes = e.planGuardedByteSuffixes(f.Body)
 	e.planEndianPrefixProof(f.Body)
+	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && e.rootUsesHelper(f)
@@ -3510,6 +3519,7 @@ func (c *Compiler) emit() {
 	c.collectBitsRotateOrder()
 	c.collectNativeRotate32Source()
 	c.collectFixedFieldBitwiseOrder()
+	c.collectClosedEndianEntryBounds()
 	c.collectBitsTrailingZeros8Order()
 	c.collectNativeBitCountOrder()
 	c.collectFloatPredicateOrder()
