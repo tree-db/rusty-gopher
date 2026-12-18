@@ -200,6 +200,8 @@ type Compiler struct {
 	usedPathBase         bool
 	usedFixtureGlob      bool
 
+	privateByteAppends map[*ast.CallExpr]bool
+
 	usesByteReader, usesSeededByteBuffer    bool
 	usesBinaryReadUvarint, usesBinaryVarint bool
 	usesBitsLen64                           bool
@@ -1731,6 +1733,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 				return name(v.Name()) + "(" + strings.Join(args, ", ") + ")"
 			}
+		}
+		if e.c.privateByteAppends[n] {
+			return e.privateByteAppend(n)
 		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
 			if obj, ok := info.Uses[id].(*types.Builtin); ok && obj.Name() == "append" && e.c.heapClasses != "" {
@@ -3272,6 +3277,7 @@ func (c *Compiler) emit() {
 	c.collectStringBuilderOrder()
 	c.collectTaggedErrors()
 	c.collectIndexedByteReads()
+	c.collectPrivateByteAppends()
 	c.genericContext = types.NewContext()
 	c.collectTestHelpers()
 	c.collectBenchmarks()
@@ -3701,6 +3707,9 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntime
+		}
+		if len(c.privateByteAppends) != 0 {
+			ts += privateByteAppendRuntime
 		}
 		if c.usesSlicesGrow {
 			ts += slicesGrowRuntime
