@@ -49,6 +49,8 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | Go anchored diff + txtar | [Diff](generated/diff/src/ported/diff/diff.rs), [txtar](generated/diff/src/ported/txtar/archive.rs), [original Diff test](generated/diff/src/ported/diff/diff_test.rs) | [12 original archives visited in native Rust](verify-stock-diff.sh) and [2,618 independent parity cases](verify-diff-parity.sh), without Go at replay |
 | Armon circular byte buffer | [Implementation](generated/circbuf/src/ported/circbuf.rs), [original tests](generated/circbuf/src/ported/circbuf_test.rs) | [Eight unchanged tests and 130 observations](CIRCBUF-REPLAY.md), including 1 MiB ring wrap and retained aliases |
 
+Bundled standard-library helpers are not necessarily called. [Opt in to the typed adapter callsite ledger](STDLIB-CALL-SITES.md) to see the audited calls the compiler actually emitted.
+
 ## Translate a package
 
 Use a trusted Go module and a populated Go module cache. The verified build
