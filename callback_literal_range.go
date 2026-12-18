@@ -54,7 +54,9 @@ func (c *Compiler) collectCallbackLiteralRanges() {
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		for _, f := range p.Files {
-			if !strings.HasSuffix(c.fs.Position(f.Pos()).Filename, "_test.go") {
+			// A diagnostic //line directive cannot move a real test
+			// file out of the ordering/capacity preflight.
+			if !strings.HasSuffix(c.fs.PositionFor(f.Pos(), false).Filename, "_test.go") {
 				continue
 			}
 			for _, d := range f.Decls {

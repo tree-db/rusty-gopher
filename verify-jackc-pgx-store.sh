@@ -319,11 +319,72 @@ func TestHelperEffects(t *testing.T) {
  if unsafeResult!=1{t.Fatal("missing result")}
 }
 GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func Mark(b []int) int {b[0]=7;return 1}
+func Mixed(b []int,d int) int {return 10/d + Mark(b)}
+GO
+reject_callback line-directive 'literal test callback range graph mixes calls with potentially trapping operands' <<'GO'
+//line generated.go:1
+package order
+import "testing"
+func TestRows(t *testing.T) {
+ for k,f := range map[string]func([]byte){"A":func(b []byte){b[0]='A'},"B":func(b []byte){b[0]='B'}} {
+  fresh:=[]byte{0}; f(fresh); if fresh[0]!=k[0]{t.Errorf("%s",k)}
+ }
+}
+GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func ViaAlias(s string) int { b:=[]byte(s); a:=b; return cap(a) }
+GO
+reject_callback capacity-alias 'dynamic string-to-byte conversion may expose unmodeled slice capacity' <<'GO'
+package order
+import "testing"
+func TestRows(t *testing.T) {
+ for k,f := range map[string]func([]byte){"A":func(b []byte){b[0]='A'},"B":func(b []byte){b[0]='B'}} {
+  fresh:=[]byte{0}; f(fresh); if fresh[0]!=k[0]{t.Errorf("%s",k)}
+ }
+}
+GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func Source() string {return "abc"}
+GO
+reject_callback capacity-through-callback 'dynamic string-to-byte conversion may expose unmodeled slice capacity' <<'GO'
+package order
+import "testing"
+func TestCapCallback(t *testing.T) {
+ for _,f := range map[string]func([]byte){"A":func(b []byte){b[0]=byte(cap(b))}} {
+  fresh:=[]byte(Source()); f(fresh)
+  if fresh[0]<3{t.Error("capacity shorter than input")}
+ }
+}
+GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func Length(s string) int { b:=[]byte(s); return (len)(b) }
+GO
+reject_callback parenthesized-len-callee 'dynamic string-to-byte conversion may expose unmodeled slice capacity' <<'GO'
+package order
+import "testing"
+func TestRows(t *testing.T) {
+ if Length("abc")!=3{t.Error("length")}
+ for k,f := range map[string]func([]byte){"A":func(b []byte){b[0]='A'}, "B":func(b []byte){b[0]='B'}} {
+  fresh:=[]byte{0}; f(fresh); if fresh[0]!=k[0]{t.Errorf("%s",k)}
+ }
+}
+GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func Length(s string) int { b:=([]byte(s)); return len((b)) }
+GO
 cat > "$w/callback-control/p_test.go" <<'GO'
 package order
 import "testing"
 func set(b []byte, v byte) {b[0]=v}
 func TestAllRowsSelfContained(t *testing.T) {
+ if n:=Length("a\xff\x00z"); n!=4 {t.Errorf("converted length: %d",n)}
  for key,f := range map[string]func([]byte){"A":func(b []byte){set(b,'A')},"B":func(b []byte){set(b,'B')}} {
   fresh:=[]byte{0}
   f(fresh)

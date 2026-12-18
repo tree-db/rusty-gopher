@@ -31,7 +31,10 @@ not emulate Go's randomized traversal or reproduce the order of failure
 diagnostics. Two verified negatives are an early exit that observes varying
 first keys and an all-entries test whose shared byte buffer depends on the
 last writer. Both refuse before emitting Rust, alongside the transitive
-global write control.
+global write control. The preflight uses physical test filenames even
+under Go line directives. An unrelated direct local string-to-byte
+conversion can coexist if every use of its typed slice binding is
+builtin length; forwarding through an alias or callback still refuses.
 
 Run `./verify-jackc-pgx-store.sh` on Go 1.26.3 / Rust 1.93.1 Linux/amd64.
 This verifies every original source hash and manifest root, original Go
