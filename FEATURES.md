@@ -85,6 +85,11 @@ See FEATURE-HISTORY.md for earlier versions.
 - The narrow `cmp.Compare` adapter compares built-in Go strings as unsigned bytes and built-in `int` in signed order without subtraction. It does not implement floating-point, named types, or general ordered type sets.
 - Real production gate: the stock Go 1.26.3 `internal/gover` production file translates unchanged. Native debug/release replay 4,580 malformed, version, prerelease, and large-number cases. Its original tests are archived and run in Go only; they are not yet translated.
 
+### Bounded external test fixture initialization
+
+- A checked external test `init()` can populate a same-file private slice of plain records through a bounded integer-range loop of direct builtin appends. Table fields may use typed constants, the exact loop index, raw-byte string literals, concatenation and bounded calls to the original standard `strings.Repeat`. The generated Rust materializes those immutable values without invoking Go. Direct range and builtin `len` are the only admitted table uses after init; writes, aliases, capacity observations, arbitrary initializer calls and unproved init bodies refuse before output.
+- [Native replay](verify-external-table-init.sh) runs the unchanged real fixture's external units and example, verifies the full Go→Rust file mapping, and probes before-init visibility, side effects, traps and unsupported uses. This is not general package init or global mutation support.
+
 ### Native Go table-driven test helpers
 
 - Direct `T.Logf` uses checked constant formats and does not mark failures. Formatted test diagnostics support Go `%v` for exact `[]string` (including nil and empty). Ordinary logs use Rust test capture; non-UTF-8 messages preserve bytes by writing directly. Go harness source prefixes and indentation are not reproduced. [Replay](verify-test-logf.sh) checks both logs and failing comparisons.

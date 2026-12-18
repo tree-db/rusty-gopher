@@ -41,11 +41,13 @@ type GoPackage struct {
 }
 type Package struct {
 	GoPackage
-	Type       *types.Package
-	Info       *types.Info
-	Files      []*ast.File
-	State      int
-	rebuiltFmt *rebuiltFmtEdge
+	Type              *types.Package
+	Info              *types.Info
+	Files             []*ast.File
+	State             int
+	rebuiltFmt        *rebuiltFmtEdge
+	externalTables    map[*types.Var]*externalTableInit
+	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
 	byteIndexedGenericOrder bool
@@ -2166,6 +2168,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "(" + e.eval(n.Args[0], nil) + ").copy_from(" + e.eval(n.Args[1], nil) + ")"
 					}
 				case "cap", "len":
+					if b.Name() == "len" && len(n.Args) == 1 {
+						if v := e.globalVar(n.Args[0]); e.p.externalTables[v] != nil {
+							return e.object(v, v.Name()) + ".with(|_g_fixture| _g_fixture.len())"
+						}
+					}
 					if len(n.Args) == 1 {
 						if v := e.globalVar(n.Args[0]); staticIntRows(v) != nil {
 							// A dense slice literal has no spare capacity.
@@ -3223,6 +3230,10 @@ func (c *Compiler) emit() {
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
+					if p.externalInitDecls[d] {
+						body.WriteString("// Original Go init lowered as a certified immutable fixture.\n")
+						continue
+					}
 					if gd := c.genericDecls[d]; gd != nil {
 						for _, spec := range sortedSpecs(gd) {
 							code, _ := e.loweringGeneric(gd, spec)
