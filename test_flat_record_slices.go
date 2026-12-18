@@ -44,6 +44,13 @@ func (c *Compiler) collectTestAggregateSliceOrder() {
 				if c.testAggregateSliceOrder {
 					return false
 				}
+				if stmt, ok := node.(*ast.ExprStmt); ok {
+					call, _ := ast.Unparen(stmt.X).(*ast.CallExpr)
+					if e.intSlicePrintln(call) {
+						c.testAggregateSliceOrder = true
+						return false
+					}
+				}
 				call, yes := node.(*ast.CallExpr)
 				if !yes || len(call.Args) <= 1 {
 					return true
@@ -51,7 +58,7 @@ func (c *Compiler) collectTestAggregateSliceOrder() {
 				if f := c.standardImportedFunc(p, call); f != nil &&
 					f.Pkg().Path() == "reflect" && f.Name() == "DeepEqual" && len(call.Args) == 2 {
 					a, b := p.Info.TypeOf(call.Args[0]), p.Info.TypeOf(call.Args[1])
-					c.testAggregateSliceOrder = (exactByteDeepEqualSlice(a) || e.testFlatRecordSlice(a) != nil) && types.Identical(a, b)
+					c.testAggregateSliceOrder = (exactByteDeepEqualSlice(a) || exactIntSlice(a) || e.testFlatRecordSlice(a) != nil) && types.Identical(a, b)
 					return !c.testAggregateSliceOrder
 				}
 				if !e.typedTestNumericDiagnostic(call) || call.Ellipsis.IsValid() {
@@ -76,7 +83,7 @@ func (c *Compiler) collectTestAggregateSliceOrder() {
 					if d.verb == '%' {
 						continue
 					}
-					if bare && d.verb == 'v' && e.testFlatRecordSlice(p.Info.TypeOf(call.Args[arg])) != nil {
+					if bare && d.verb == 'v' && (e.testFlatRecordSlice(p.Info.TypeOf(call.Args[arg])) != nil || exactIntSlice(p.Info.TypeOf(call.Args[arg]))) {
 						c.testAggregateSliceOrder = true
 						return false
 					}

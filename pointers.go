@@ -50,7 +50,27 @@ func scalarPointerElem(t types.Type) *types.Basic {
 	return nil
 }
 
+// A pointer to an unnamed []int refers to the slice header, not its
+// backing array. Use the same independent slot as named slice pointers.
+func intSlicePointerElem(t types.Type) *types.Slice {
+	if t == nil {
+		return nil
+	}
+	p, ok := types.Unalias(t).(*types.Pointer)
+	if !ok {
+		return nil
+	}
+	b, ok := types.Unalias(p.Elem()).(*types.Slice)
+	if ok && types.Identical(b.Elem(), types.Typ[types.Int]) {
+		return b
+	}
+	return nil
+}
+
 func (e Emitter) slotPointerElem(t types.Type) types.Type {
+	if a := intSlicePointerElem(t); a != nil && e.genericName == "" {
+		return a
+	}
 	if b := scalarPointerElem(t); b != nil {
 		return b
 	}
@@ -238,10 +258,10 @@ func (e Emitter) pointerAssign(n *ast.AssignStmt, p, path string) string {
 	return "{ let _g_ptr_target = " + p + "; let _g_ptr_rhs = " + e.eval(n.Rhs[0], t) + "; _g_ptr_target.with_mut(|_g_ptr_place| { " + dst + " = " + r + "; }); }\n"
 }
 
-// A helper or dependency can use a builtin scalar pointer without one
-// appearing in the caller's operands or signature. Detect that feature in
-// the selected typed files before emitting any function. The runtime-use
-// flag is set while emitting and cannot safely guard earlier functions.
+// A helper can reach a builtin scalar slot or an unnamed []int header
+// slot without a pointer in the caller's operands or signature. Preflight
+// the selected typed files before emitting any function. The independent
+// runtime-use flags cannot safely guard earlier functions.
 func (c *Compiler) collectScalarPointerOrder() {
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
@@ -250,7 +270,8 @@ func (c *Compiler) collectScalarPointerOrder() {
 				if c.scalarPointerOrder {
 					return false
 				}
-				if x, ok := node.(ast.Expr); ok && scalarPointerElem(p.Info.TypeOf(x)) != nil {
+				if x, ok := node.(ast.Expr); ok &&
+					(scalarPointerElem(p.Info.TypeOf(x)) != nil || intSlicePointerElem(p.Info.TypeOf(x)) != nil) {
 					c.scalarPointerOrder = true
 				}
 				return !c.scalarPointerOrder

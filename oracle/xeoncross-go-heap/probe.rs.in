@@ -1,0 +1,33 @@
+use go2rust_output::{go_ptr::Ptr,go_slice::Slice,__PACKAGE__ as heap};
+use std::io::{self,BufRead};
+use std::panic::{catch_unwind,AssertUnwindSafe};
+
+fn ints(v:&Slice<i64>)->String{
+    let items=v.to_vec().iter().map(i64::to_string).collect::<Vec<_>>().join(" ");
+    format!("[{items}]")
+}
+fn full(v:&Slice<i64>)->Slice<i64>{v.view(None,Some(v.cap() as usize),None)}
+
+fn main(){
+    std::panic::set_hook(Box::new(|_|{}));
+    for line in io::stdin().lock().lines(){
+        let line=line.unwrap();
+        let f=line.split_ascii_whitespace().map(|x|x.parse::<i64>().unwrap()).collect::<Vec<_>>();
+        let (row,mode,off,reserve)=(f[0],f[1],f[2] as usize,f[3] as usize);
+        let back=Slice::literal((0..off+reserve+1).map(|i|1000+row*64+i as i64).collect());
+        let initial=if mode==1 {back.view(Some(off),Some(off),Some(off+reserve))} else {Slice::default()};
+        let slot=if mode==2 {Ptr::default()} else {Ptr::new(initial.clone())};
+        let alias=slot.clone();
+        for (step,pair) in f[4..].chunks_exact(2).enumerate(){
+            let old=if slot.is_nil(){initial.clone()}else{slot.with(Clone::clone)};
+            let pointer=if step%2==0{alias.clone()}else{slot.clone()};
+            let result=catch_unwind(AssertUnwindSafe(||{
+                if pair[0]==1{heap::g_PushInt(pointer,pair[1]);0}else{heap::g_PopInt(pointer)}
+            }));
+            let now=if slot.is_nil(){initial.clone()}else{slot.with(Clone::clone)};
+            println!("{} {} {} {} | {} {}/{} {} | {} {}/{} {} | {}",
+                row,step,result.is_err(),result.unwrap_or(0),
+                old.is_nil(),old.len(),old.cap(),ints(&full(&old)),now.is_nil(),now.len(),now.cap(),ints(&full(&now)),ints(&back));
+        }
+    }
+}
