@@ -123,3 +123,5 @@ and retain its [MIT license](upstream/go-spooky-ed3d087/LICENSE).
 fork and its original tests, used under its [MIT license](upstream/go-piecewiselinear-4258271/LICENSE).
 The unchanged [Go 1.26.3 platform sources](upstream/go-stock-platform/SOURCE.md) and their generated Rust counterpart retain the [Go BSD license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS).
 - [Original smetrics source and tests at 39c47d93](https://github.com/xrash/smetrics/tree/39c47d93efbab0b20ae197bcf40c5f14df976a7b) retain their [MIT license](upstream/smetrics-39c47d93/LICENSE).
+
+- [Original pgx pgio package](upstream/jackc-pgx-pgio-e2af963/SOURCE.md) and its generated counterparts retain the [MIT license](upstream/jackc-pgx-pgio-e2af963/LICENSE).

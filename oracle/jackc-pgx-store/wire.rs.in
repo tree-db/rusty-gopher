@@ -1,0 +1,53 @@
+use std::io::{self, BufRead};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use go2rust_output::{go_slice::{Slice,SliceArrayBounds},__PACKAGE__ as pgio};
+fn unhex(s:&str)->Vec<u8>{
+    if s=="-" {return vec![];}
+    (0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).unwrap()).collect()
+}
+fn hex(s:&Slice<u8>)->String{
+    s.to_vec().iter().map(|x|format!("{x:02x}")).collect()
+}
+fn main(){
+    std::panic::set_hook(Box::new(|_|{}));
+    for line in io::stdin().lock().lines(){
+        let line=line.unwrap();
+        let f=line.split_ascii_whitespace().collect::<Vec<_>>();
+        let read=|i:usize|f[i].parse::<usize>().unwrap();
+        let (op,mode,off,n,c)=(read(0),read(1),read(2),read(3),read(4));
+        let word=f[5].parse::<u64>().unwrap();
+        let full=Slice::literal(unhex(f[6]));
+        let b=match mode{
+            0 => Slice::<u8>::default(),
+            1 => Slice::literal(vec![]),
+            2 => full.view(Some(off),Some(off+n),Some(off+c)),
+            _ => unreachable!(),
+        };
+        let orig=b.clone();
+        let run=catch_unwind(AssertUnwindSafe(||match op{
+            0 => pgio::g_AppendUint16(b,word as u16),
+            1 => pgio::g_AppendUint32(b,word as u32),
+            2 => pgio::g_AppendUint64(b,word),
+            3 => pgio::g_AppendInt16(b,word as i16),
+            4 => pgio::g_AppendInt32(b,word as i32),
+            5 => pgio::g_AppendInt64(b,word as i64),
+            6 => {pgio::g_SetInt32(b.clone(),word as i32);b},
+            _ => unreachable!(),
+        }));
+        let (fault,x)=match run {
+            Ok(x)=>("ok".to_owned(),x),
+            Err(p)=>{
+                let e=p.downcast::<SliceArrayBounds>().expect("unexpected Rust panic class");
+                assert_eq!((e.len,e.array_len),(orig.len() as usize,4));
+                (format!("runtime.boundsError:{e}"),orig.clone())
+            }
+        };
+        let r=pgio::g_NewReader(orig);
+        let u16_=pgio::g_Reader::g_Uint16(r.clone());
+        let u32_=pgio::g_Reader::g_Uint32(r.clone());
+        let u64_=pgio::g_Reader::g_Uint64(r.clone());
+        let remaining=pgio::g_Reader::g_Remaining(r.clone());
+        let read_error=pgio::g_Reader::g_Finish(r).map(|e|e.text().bytes().iter().map(|x|format!("{x:02x}")).collect::<String>()).unwrap_or_default();
+        println!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",fault,x.is_nil(),x.len(),x.cap(),hex(&x),hex(&full),u16_,u32_,u64_,remaining,read_error);
+    }
+}
