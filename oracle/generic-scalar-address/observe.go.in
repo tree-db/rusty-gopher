@@ -1,0 +1,32 @@
+package observe
+
+import imported "check.test/fresh-pointer/p"
+
+func next(counter *int) int {
+	*counter = *counter + 1
+	return *counter
+}
+
+func Observe() (bool, bool, bool, int, int, int, int, int, bool, bool, bool, byte) {
+	var n int
+	p := imported.Of(next(&n))
+	distinct := imported.Of[int](1)
+	same := p
+	val := 10
+	copied := imported.Of(val)
+	val = 20
+	*same = -3
+	var empty *int
+	a, b, c := p == same, p != distinct, p == empty
+	v1, v2, v3 := *p, *distinct, *copied
+	raw := imported.Of("a\xff")
+	original := *raw
+	*raw = "\xffq"
+	changed := *raw
+	truth := imported.Of(true)
+	tf := *truth
+	u := imported.Of[byte](255)
+	unsigned := *u
+	contentsOnly := *imported.Of(len([]byte(original)))
+	return a, b, c, n, v1, v2, v3, val, original == "a\xff" && contentsOnly == 2, changed == "\xffq", tf, unsigned
+}

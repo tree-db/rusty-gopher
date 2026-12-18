@@ -5,6 +5,7 @@ generated Rust. The notices also cover the corresponding derived source.
 
 | Material | Source and notice |
 | --- | --- |
+| `upstream/goutil-ptr-571c72f`, `generated/goutil-ptr` | [gookit/goutil x/ptr](https://github.com/gookit/goutil/tree/571c72f9d53c355762a11b764d3a9befbca8fe9b/x/ptr), [MIT license](upstream/goutil-ptr-571c72f/LICENSE). |
 | `upstream/strictjson`, `generated/strictjson` | TreeDB, commit `ef5b689e700fb691bec07e7f472feca7be443453`; [MIT notice](upstream/strictjson/UPSTREAM-LICENSE). |
 | `upstream/treedb-mvcc`, `generated/mvcckey` | TreeDB, same commit; [MIT license](upstream/treedb-mvcc/LICENSE). |
 | `upstream/xtext-tag`, `generated/tag`, `generated/stringset` | `golang.org/x/text` v0.34.0; [license](upstream/xtext-tag/LICENSE) and [patent grant](upstream/xtext-tag/PATENTS). |

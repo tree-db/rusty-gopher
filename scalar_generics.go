@@ -26,12 +26,13 @@ type genericSpec struct {
 	totalByteIndexPrefix int64
 }
 type genericDecl struct {
-	node        *ast.FuncDecl
-	pkg         *Package
-	origin      *types.Signature
-	specs       map[string]*genericSpec
-	layout      *abiSizePlan
-	byteIndexed bool
+	node          *ast.FuncDecl
+	pkg           *Package
+	origin        *types.Signature
+	specs         map[string]*genericSpec
+	layout        *abiSizePlan
+	scalarAddress bool
+	byteIndexed   bool
 
 	totalByteIndexPrefix int64
 }
@@ -131,6 +132,10 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		c.bad(f.Pos(), "unsupported", "generic function must be a local function with a body")
 	}
 	sig := fn.Type().(*types.Signature)
+	if scalarAddressGeneric(p, f, sig) {
+		c.usesGenericScalarAddress = true
+		return &genericDecl{node: f, pkg: p, origin: sig, scalarAddress: true}
+	}
 	layout := c.planABISize(p, f, sig)
 	if ast.IsExported(f.Name.Name) && layout == nil {
 		c.bad(f.Pos(), "unsupported", "generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body")
@@ -328,6 +333,15 @@ func (c *Compiler) collectGenericCalls() {
 						}
 						id := genericCallee(call.Fun)
 						if id == nil {
+							q := qualifiedGenericCallee(p.Info, call.Fun)
+							if q != nil {
+								fn, _ := p.Info.Uses[q].(*types.Func)
+								if gd := decls[fn]; gd != nil && gd.scalarAddress {
+									id = q
+								}
+							}
+						}
+						if id == nil {
 							return true
 						}
 						fn, _ := p.Info.Uses[id].(*types.Func)
@@ -336,6 +350,11 @@ func (c *Compiler) collectGenericCalls() {
 							return true
 						}
 						gd := decls[fn]
+						if gd != nil && gd.scalarAddress {
+							c.bindScalarAddressCall(call, id, gd, instance)
+							direct[id] = true
+							return true
+						}
 						if gd == nil || gd.pkg != p {
 							c.bad(id.Pos(), "unsupported", "generic calls require a selected private function in the same Go package")
 						}

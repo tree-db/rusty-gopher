@@ -216,6 +216,16 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			}
 		}
 		if diagnostics && d.verb == 'v' && i > 0 && f[i-1] == '%' {
+			// Bare %%v on an ordinary builtin scalar pointer in a real
+			// testing.T.Fatalf prints its process-local address, not the
+			// value under that pointer or a stable cross-process token.
+			sel, _ := ast.Unparen(n.Fun).(*ast.SelectorExpr)
+			if e.test && scalarPointerElem(typ) != nil && e.typedTestNumericDiagnostic(n) && sel.Sel.Name == "Fatalf" {
+				e.c.usesPtr = true
+				e.c.usesScalarPointerDiagnostic = true
+				fmt.Fprintf(&b, "{ use std::io::Write as _; match %s.scalar_diagnostic_address() { Some(a) => write!(&mut _g_error_line, \"{:#x}\", a).unwrap(), None => _g_error_line.extend_from_slice(b\"<nil>\") }; } ", y)
+				continue
+			}
 			if code := e.testFlatRecordSliceDiagnostic(typ, y); code != "" {
 				sliceDisplay = true
 				b.WriteString(code)

@@ -1,2 +1,5 @@
 # The recorded TSV ends rows with explicit empty columns; its bytes are hashed.
 oracle/dag-corpus/recorded/expected.tsv whitespace=-blank-at-eol
+
+# Preserve the canonical upstream test bytes, including its final blank line.
+upstream/goutil-ptr-571c72f/x/ptr/ptr_test.go whitespace=-blank-at-eof
