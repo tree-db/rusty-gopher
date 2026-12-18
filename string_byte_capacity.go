@@ -19,6 +19,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "bytes.Buffer.Bytes"
 	case c.usesSlicesGrow:
 		feature = "slices.Grow"
+	case c.usesFloatScalarStep || len(c.projectedPointerTables) != 0:
+		feature = "read-only projected pointer fixtures or scalar binary64 steps"
 	case c.usesByteSliceDeepEqual:
 		feature = "concrete byte slice test DeepEqual"
 	case c.usesSortInterface:

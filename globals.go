@@ -208,6 +208,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if q := e.c.projectedPointerTables[v]; q != nil {
+		return e.projectedPointerTableDecl(v, q)
+	}
 	if e.c.staticUnsignedTestTables[v] {
 		e.c.usesAnonScalarTestTable = true
 		leaf := "_g_uword_test_table_" + name(v.Name())
