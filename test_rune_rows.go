@@ -12,6 +12,37 @@ func testRuneMatrix(t types.Type) bool {
 	return t != nil && types.Identical(t, types.NewSlice(types.NewSlice(types.Typ[types.Int32])))
 }
 
+// Read-only test fixtures may contain an anonymous flat row of
+// exact scalar values including binary64. Thread-local Rust storage is
+// observationally sound only for the same checked read/range subset
+// as other table fixtures. Keep reference-bearing types out.
+func floatScalarTestTable(t types.Type) *types.Struct {
+	s, ok := types.Unalias(t).(*types.Slice)
+	if !ok {
+		return nil
+	}
+	row, ok := types.Unalias(s.Elem()).(*types.Struct)
+	if !ok {
+		return nil
+	}
+	floats := false
+	for i := 0; i < row.NumFields(); i++ {
+		f := row.Field(i)
+		if f.Embedded() || f.Name() == "_" || row.Tag(i) != "" {
+			return nil
+		}
+		if types.Identical(f.Type(), types.Typ[types.Float64]) {
+			floats = true
+		} else if testPrintScalar(f.Type()) == nil {
+			return nil
+		}
+	}
+	if !floats {
+		return nil
+	}
+	return row
+}
+
 func runeTableType(t types.Type) *types.Struct {
 	s, ok := types.Unalias(t).(*types.Slice)
 	if !ok {
@@ -186,6 +217,9 @@ func (c *Compiler) collectTestRuneRows() {
 						row, label = stringTableType(v.Type()), "nested string"
 					}
 					if row == nil {
+						row, label = floatScalarTestTable(v.Type()), "flat binary64"
+					}
+					if row == nil {
 						continue
 					}
 					if ast.IsExported(v.Name()) || !e.constantRuneRows(s, row) {
@@ -195,6 +229,9 @@ func (c *Compiler) collectTestRuneRows() {
 						c.testRuneTables = map[*types.Var]bool{}
 					}
 					c.testRuneTables[v] = true
+					if label == "flat binary64" {
+						c.floatTestRows = true
+					}
 				}
 			}
 		}

@@ -58,8 +58,7 @@ translate "$cmd" "$s" ./math/fixed omit "$w/native"
 translate "$cmd" "$s" ./math/fixed omit "$w/again"
 diff -rq -- "$w/native" "$w/again"
 diff -rq -- "$w/native" "$d/generated/ximage-fixed"
-refuse "$cmd" "$s" ./math/fixed unit-examples original-tests 'unsupported import math/rand'
-grep -Fq '"path":"math/fixed/fixed_test.go","line":9,"column":2' "$w/results/refused-original-tests.log"
+# Original native test coverage is qualified separately by verify-ximage-fixed-tests.sh.
 python3 -I - "$s" "$w/native" <<'PY'
 from pathlib import Path
 import json,hashlib,sys
@@ -209,5 +208,5 @@ if [[ -n ${FIXED_OUTPUT:-} ]]; then
  cp -R -- "$w/results" "$archive/"
  cp -- "$w/receipt.sha256" "$archive/"
 fi
-printf 'fixed input rows: %s nominal and %s heldout in both Go-free Rust profiles; 9 original Go tests pass; unmodified Rust test translation remains blocked by math/rand; all pad controls agree.\n' \
+printf 'fixed input rows: %s nominal and %s heldout in both Go-free Rust profiles; 9 original Go tests pass; native original-test coverage is verified separately; all pad controls agree.\n' \
  "$(wc -l <"$w/results/nominal.cases")" "$(wc -l <"$w/results/heldout.cases")"

@@ -3,6 +3,7 @@ package main
 import (
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"strings"
 )
@@ -23,6 +24,11 @@ type staticStringerProof struct {
 // The record arrives by value. This narrow Stringer proof avoids the need
 // to model fmt's arbitrary interface dispatch or recovery from user panics.
 func (e Emitter) staticTestStringer(typ types.Type) *types.Func {
+	if e.test {
+		if f := e.closedScalarStringer(typ); f != nil {
+			return f
+		}
+	}
 	return e.staticValueStringer(typ, make(map[*types.Func]bool), e.production()).fn
 }
 
@@ -253,4 +259,136 @@ func (e Emitter) localBody(fn *types.Func) *ast.FuncDecl {
 		}
 	}
 	return nil
+}
+
+// A closed scalar Stringer can format copies of its receiver in test
+// diagnostics. Exclude mutable state, effects other than statically typed
+// formatting, trapping operators, dynamic shifts, and fallback hooks.
+// Go fmt's panic recovery for arbitrary user methods is still unsupported.
+func (e Emitter) closedScalarStringer(typ types.Type) *types.Func {
+	t := e.nominalScalar(types.Unalias(typ))
+	if t == nil || t.Obj().Pkg() != e.p.Type || t.Underlying().(*types.Basic).Info()&types.IsInteger == 0 {
+		return nil
+	}
+	m := types.NewMethodSet(t)
+	if m.Lookup(nil, "Format") != nil || m.Lookup(nil, "Error") != nil {
+		return nil
+	}
+	sel := m.Lookup(nil, "String")
+	if sel == nil || sel.Indirect() || len(sel.Index()) != 1 {
+		return nil
+	}
+	f := sel.Obj().(*types.Func)
+	sig := f.Type().(*types.Signature)
+	v := sig.Recv()
+	if !types.Identical(v.Type(), t) || sig.Params().Len() != 0 ||
+		sig.Results().Len() != 1 || sig.Results().At(0).Name() != "" ||
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
+		return nil
+	}
+	d := e.localBody(f)
+	if d == nil || len(d.Body.List) == 0 {
+		return nil
+	}
+	info := e.p.Info
+	isReceiver := func(x ast.Expr) bool {
+		id, _ := ast.Unparen(x).(*ast.Ident)
+		return id != nil && info.ObjectOf(id) == v
+	}
+	var scalar func(ast.Expr) bool
+	scalar = func(x ast.Expr) bool {
+		if a := info.Types[x].Value; a != nil {
+			return a.Kind() == constant.Int || a.Kind() == constant.Bool
+		}
+		if isReceiver(x) {
+			return true
+		}
+		switch n := ast.Unparen(x).(type) {
+		case *ast.UnaryExpr:
+			return (n.Op == token.SUB || n.Op == token.XOR || n.Op == token.ADD || n.Op == token.NOT) && scalar(n.X)
+		case *ast.BinaryExpr:
+			switch n.Op {
+			case token.SHL, token.SHR:
+				count := info.Types[n.Y].Value
+				return count != nil && count.Kind() == constant.Int && constant.Sign(count) >= 0 && scalar(n.X)
+			case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT,
+				token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ, token.LAND, token.LOR:
+				return scalar(n.X) && scalar(n.Y)
+			}
+		case *ast.CallExpr:
+			rt, builtin := types.Unalias(info.TypeOf(n)).(*types.Basic)
+			return len(n.Args) == 1 && !n.Ellipsis.IsValid() && info.Types[n.Fun].IsType() &&
+				builtin && rt.Info()&types.IsInteger != 0 && rt.Kind() != types.Uintptr && scalar(n.Args[0])
+		}
+		return false
+	}
+	result := func(x ast.Expr) bool {
+		if v := info.Types[x].Value; v != nil {
+			return v.Kind() == constant.String
+		}
+		call, _ := ast.Unparen(x).(*ast.CallExpr)
+		if call == nil || len(call.Args) == 0 || call.Ellipsis.IsValid() || !e.directPaddedDecimalSprintf(call) {
+			return false
+		}
+		v := info.Types[call.Args[0]].Value
+		if v == nil || v.Kind() != constant.String {
+			return false
+		}
+		form := constant.StringVal(v)
+		arg := 1
+		for i := 0; i < len(form); i++ {
+			if form[i] != '%' {
+				continue
+			}
+			op, err := readFormatDirective(form, i+1, false)
+			if err != "" {
+				return false
+			}
+			i = op.end
+			if op.verb == '%' {
+				continue
+			}
+			if op.verb != 'd' || arg >= len(call.Args) || !scalar(call.Args[arg]) {
+				return false
+			}
+			b, ok := types.Unalias(info.TypeOf(call.Args[arg])).(*types.Basic)
+			if !ok || b.Info()&types.IsInteger == 0 || b.Kind() == types.Uintptr {
+				return false
+			}
+			arg++
+		}
+		return arg == len(call.Args)
+	}
+	var check func(ast.Stmt) bool
+	check = func(s ast.Stmt) bool {
+		switch n := s.(type) {
+		case *ast.DeclStmt:
+			decl, ok := n.Decl.(*ast.GenDecl)
+			return ok && decl.Tok == token.CONST
+		case *ast.AssignStmt:
+			return n.Tok == token.ASSIGN && len(n.Lhs) == 1 && len(n.Rhs) == 1 && isReceiver(n.Lhs[0]) && scalar(n.Rhs[0])
+		case *ast.IfStmt:
+			if n.Init != nil || n.Else != nil || !scalar(n.Cond) {
+				return false
+			}
+			for _, item := range n.Body.List {
+				if !check(item) {
+					return false
+				}
+			}
+			return true
+		case *ast.ReturnStmt:
+			return len(n.Results) == 1 && result(n.Results[0])
+		}
+		return false
+	}
+	for _, s := range d.Body.List {
+		if !check(s) {
+			return nil
+		}
+	}
+	if _, ok := d.Body.List[len(d.Body.List)-1].(*ast.ReturnStmt); !ok {
+		return nil
+	}
+	return f
 }

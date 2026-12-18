@@ -63,6 +63,9 @@ type Compiler struct {
 	standardPCG             bool
 	pcgLocals               map[*types.Var]*pcgLocal
 	usedPCG                 bool
+	standardLegacyRand      bool
+	legacyRandLocals        map[*types.Var]*legacyRandLocal
+	usedLegacyRand          bool
 	sharpDiagnosticOrder    bool
 	literalTestByteOrder    bool
 	standardMathPredicates  bool
@@ -267,6 +270,7 @@ type Compiler struct {
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
 	testRuneTables         map[*types.Var]bool
+	floatTestRows          bool
 
 	exactFloatMath   map[string]bool
 	floatFixedFormat bool
@@ -569,6 +573,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		if p.ImportPath == goPCGPath && p.ForTest == "" && p.Standard && p.Goroot {
 			c.standardPCG = true
+		}
+		if p.ImportPath == goLegacyRandPath && p.ForTest == "" && p.Standard && p.Goroot {
+			c.standardLegacyRand = true
 		}
 		if p.ImportPath == "math" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.standardMathPredicates = true
@@ -1730,6 +1737,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if op := e.nativeBitCountCall(n); op != 0 {
 			return e.emitNativeBitCount(n, op)
 		}
+		if out := e.emitLegacyRandMethod(n); out != "" {
+			return out
+		}
 		if out := e.emitPCGMethod(n); out != "" {
 			return out
 		}
@@ -2769,6 +2779,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.emitLegacyRandDecl(n); out != "" {
+			return out
+		}
 		if out := e.emitPCGDecl(n); out != "" {
 			return out
 		}
@@ -3411,6 +3424,7 @@ func (c *Compiler) emit() {
 	c.collectNativeBitCountOrder()
 	c.collectFloatPredicateOrder()
 	c.collectNativePCG()
+	c.collectNativeLegacyRand()
 	c.collectWrappedErrorOrder()
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
@@ -3548,7 +3562,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -3826,6 +3840,7 @@ func (c *Compiler) emit() {
 	c.emitExamples(&top)
 	c.recordNativeBits()
 	c.emitNativePCG()
+	c.emitNativeLegacyRand(&top)
 	if c.usedPCG {
 		top.WriteString("pub(crate) mod go_pcg;\n")
 	}

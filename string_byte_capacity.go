@@ -133,6 +133,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "native bit counts"
 	case c.exactFloatMath["IsInf"] || c.exactFloatMath["IsNaN"]:
 		feature = "math.IsNaN or math.IsInf"
+	case c.usedLegacyRand:
+		feature = "seeded local math/rand"
 	case c.usedPCG:
 		feature = "native math/rand/v2 PCG"
 	case c.sharpDiagnosticOrder:

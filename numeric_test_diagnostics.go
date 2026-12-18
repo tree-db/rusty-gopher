@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/types"
@@ -24,6 +25,13 @@ func (e Emitter) numericTestDirective(d formatDirective, t types.Type) string {
 	}
 	methods := types.NewMethodSet(t)
 	if methods.Lookup(nil, "Format") != nil {
+		return ""
+	}
+	if d.sharpZeroPadding != 0 {
+		if _, builtin := t.(*types.Basic); builtin && b.Info()&types.IsUnsigned != 0 {
+			// Go applies zero width to digits before adding the prefix.
+			return fmt.Sprintf("0x{:0%dx}", d.sharpZeroPadding)
+		}
 		return ""
 	}
 	if d.sharp {

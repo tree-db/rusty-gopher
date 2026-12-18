@@ -3,6 +3,7 @@ package main
 import (
 	"go/ast"
 	"go/types"
+	"strings"
 )
 
 type stockFloatCast uint8
@@ -12,6 +13,7 @@ const (
 	unsigned64ToFloat
 	floatToSigned64
 	floatToSigned32
+	testSigned32ToFloat
 )
 
 // This is an exact, intentionally closed profile. No dynamic float-to-
@@ -47,6 +49,42 @@ func typedStockFloatCast(p *Package, call *ast.CallExpr) stockFloatCast {
 	return 0
 }
 
+// A local, declared signed-width integer already has one checked Rust
+// representation. Test conversions to/from exact binary64 can use the
+// same stock conversion contract as its underlying type. This does not
+// extend the production or input alias conversion boundary.
+func (e Emitter) typedTestNominalFloatCast(call *ast.CallExpr) stockFloatCast {
+	if !e.test || len(call.Args) != 1 || call.Ellipsis.IsValid() ||
+		!e.p.Info.Types[call.Fun].IsType() || e.p.Info.Types[call].Value != nil {
+		return 0
+	}
+	from, to := types.Unalias(e.p.Info.TypeOf(call.Args[0])), types.Unalias(e.p.Info.TypeOf(call))
+	if from == nil || to == nil {
+		return 0
+	}
+	if to == types.Typ[types.Float64] {
+		if n := e.nominalScalar(from); n != nil && n.Obj().Pkg() == e.p.Type {
+			switch n.Underlying().(*types.Basic).Kind() {
+			case types.Int32:
+				return testSigned32ToFloat
+			case types.Int64:
+				return signed64ToFloat
+			}
+		}
+	}
+	if from == types.Typ[types.Float64] {
+		if n := e.nominalScalar(to); n != nil && n.Obj().Pkg() == e.p.Type {
+			switch n.Underlying().(*types.Basic).Kind() {
+			case types.Int32:
+				return floatToSigned32
+			case types.Int64:
+				return floatToSigned64
+			}
+		}
+	}
+	return 0
+}
+
 // Find the new graph mode before lowering functions in file order. A
 // translated ordinary call may hide a cast and side effects in another
 // file. Retain all existing sibling-order refusals in such a graph.
@@ -55,6 +93,8 @@ func (c *Compiler) collectStockFloatCasts() {
 		p := c.pkgs[key]
 		e := Emitter{c: c, p: p}
 		for _, f := range p.Files {
+			physical := c.fs.File(f.Pos())
+			e.test = physical != nil && strings.HasSuffix(physical.Name(), "_test.go")
 			ast.Inspect(f, func(n ast.Node) bool {
 				if d, ok := n.(*ast.FuncDecl); ok && d.Type.TypeParams != nil {
 					return false
@@ -63,7 +103,11 @@ func (c *Compiler) collectStockFloatCasts() {
 					return false
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
-					if kind := typedStockFloatCast(p, call); kind != 0 {
+					kind := typedStockFloatCast(p, call)
+					if kind == 0 {
+						kind = e.typedTestNominalFloatCast(call)
+					}
+					if kind != 0 {
 						if c.stockFloatCastSites == nil {
 							c.stockFloatCastSites = map[*ast.CallExpr]stockFloatCast{}
 						}
@@ -85,6 +129,9 @@ func (e Emitter) emitStockFloatCast(call *ast.CallExpr) string {
 		// Admit the same checked cast here without arming live guards.
 		// Generic specializations remain outside this cast profile.
 		kind = typedStockFloatCast(e.p, call)
+		if kind == 0 {
+			kind = e.typedTestNominalFloatCast(call)
+		}
 	}
 	if kind == 0 {
 		return ""
@@ -95,7 +142,7 @@ func (e Emitter) emitStockFloatCast(call *ast.CallExpr) string {
 	}
 	arg := e.eval(call.Args[0], nil)
 	switch kind {
-	case signed64ToFloat, unsigned64ToFloat:
+	case signed64ToFloat, unsigned64ToFloat, testSigned32ToFloat:
 		// Exact integer conversion under both implementations' default
 		// binary64 round-to-nearest, ties-to-even mode.
 		return "(" + arg + " as f64)"
@@ -128,6 +175,7 @@ func (c *Compiler) stockFloatCastReceipt() []string {
 		{unsigned64ToFloat, "uint/uint64 to float64"},
 		{floatToSigned64, "float64 to int/int64"},
 		{floatToSigned32, "float64 to int32"},
+		{testSigned32ToFloat, "locally declared int32 to float64 in tests"},
 	} {
 		if c.usedStockFloatCasts&op.kind != 0 {
 			kinds = append(kinds, op.name)

@@ -28,6 +28,6 @@ The verifier checks the original production crate and the native Go package
 against 2,017 deterministic and 3,000 held-out inputs per Rust profile
 (15,051 output records). It covers all 35 public functions/methods, both
 integer widths, formatting, rounding, multiplication, points, and rectangles. It runs
-the upstream nine Go tests and checks that their unchanged Rust translation
-still refuses the unsupported math/rand dependency. Native production checks
-are not an assertion that those original Go tests run in Rust.
+the upstream nine tests in Go. The separate
+[original-test replay](XIMAGE-FIXED-TESTS.md) now also qualifies all nine
+in generated Rust without changing any original Go source.
