@@ -40,9 +40,26 @@ maximum valid scalar U+10FFFF. Slice capacity is qualified only for the pinned
 Go heap profile (`-gcflags=all=-d=variablemakethreshold=0`); no speed or
 allocation-count claim is made.
 
-All 15 original unit tests and 16 original Examples pass **in Go only**.
-The 33 original benchmarks are inventoried, not executed. The original
-Rust-test translation request still refuses before writing any crate at
-[`utf8_test.go:492`](upstream/go-stock-utf8/unicode/utf8/utf8_test.go#L492):
-`external test init is not lowered`. The comparison above is independent
-production qualification, not native replay of those original tests.
+This production packet verifies all 15 original unit tests and 16 original
+Examples **in Go** and does not count them as native Rust tests. The 33
+original benchmarks are inventoried, not executed. The default production
+replay does not depend on where a newer compiler stops in the original test
+suite. A native replay of those tests needs a separate qualification.
+
+To inspect either recorded original-test checkpoint with its corresponding
+compiler binary, run just the diagnostic probe (no production parity loop):
+
+```sh
+./verify-stock-utf8.sh --original-test-gate packet-56 /path/to/packet-56-go2rust
+./verify-stock-utf8.sh --original-test-gate external-table-init /path/to/table-init-go2rust
+```
+
+At `packet-56`, the test request refuses atomically at
+[`utf8_test.go:492`](upstream/go-stock-utf8/unicode/utf8/utf8_test.go#L492)
+because the original test package initializer is not lowered. The bounded
+table initializer clears that loop; `external-table-init` instead refuses at
+[`utf8_test.go:636`](upstream/go-stock-utf8/unicode/utf8/utf8_test.go#L636),
+a separate `strings.Builder` initializer. Each optional mode requires its
+exact diagnostic and no output crate. With `STOCK_UTF8_REPLAY_OUT` it retains
+only that diagnostic receipt. Later compiler progress does not change either
+snapshot or the production comparison above.

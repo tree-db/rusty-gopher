@@ -122,6 +122,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if plan := e.p.externalTables[v]; plan != nil {
+		return e.externalTableDecl(v, plan)
+	}
 	if e.c.testRuneTables[v] {
 		n := name(id.Name)
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(s.Values[0], t)), n, true
