@@ -180,10 +180,10 @@ type Compiler struct {
 	stringScans          stringScans
 	stringCursors        stringCursorKind
 	stringCursorOrder    bool
-
-	utf8RuneOps        utf8RuneOperation
-	utf8RuneCodecOrder bool
-
+	utf8RuneOps          utf8RuneOperation
+	utf8RuneCodecOrder   bool
+	paddedDecimalOrder   bool
+	usesPaddedDecimal    bool
 	usesMap              bool
 	usesMapRange         bool
 	readOnlyCallMemo     map[readOnlyCallKey]readOnlyEffect
@@ -3281,6 +3281,7 @@ func (c *Compiler) emit() {
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
 	c.collectUTF8RuneCodecOrder()
+	c.collectPaddedDecimalOrder()
 	c.collectRuneUnicodeOrder()
 	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()

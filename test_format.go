@@ -35,6 +35,9 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			e.reject(n, issue)
 		}
 		i = d.end
+		if d.decimalPadding != 0 && !e.directPaddedDecimalSprintf(n) {
+			e.reject(n, "zero-padded decimal format requires direct fmt.Sprintf")
+		}
 		if d.verb == '%' {
 			b.WriteString("_g_error_line.push(37); ")
 			continue
@@ -198,7 +201,18 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 			if ty.Info()&types.IsInteger == 0 {
 				e.reject(x, "format %d requires integer")
 			}
-			fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).to_string().as_bytes()); ", y)
+			if d.decimalPadding != 0 {
+				if kind != paddedDecimalFormat {
+					e.reject(x, "zero-padded decimal format requires an exact builtin integer other than uintptr")
+				}
+				e.c.usesPaddedDecimal = true
+				// Rust Display's sign-aware zero padding counts the sign
+				// in the minimum width, just like Go fmt's %0Nd. Write
+				// to the existing byte buffer rather than making a String.
+				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:0%d}\", %s).unwrap(); } ", d.decimalPadding, y)
+			} else {
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).to_string().as_bytes()); ", y)
+			}
 		case 't':
 			if kind != booleanFormat {
 				e.reject(x, "format %t requires boolean")

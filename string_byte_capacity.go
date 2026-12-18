@@ -121,6 +121,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "stock dynamic binary64 casts"
 	case c.utf8RuneOps != 0:
 		feature = "UTF-8 rune codec adapters"
+	case c.usesPaddedDecimal:
+		feature = "zero-padded decimal formatting"
 	case c.usesByteCountOne:
 		feature = "singleton bytes.Count"
 	default:

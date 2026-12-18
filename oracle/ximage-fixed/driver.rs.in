@@ -1,0 +1,61 @@
+use go2rust_output::MODULE::{
+    _g_scalar_496e7432365f36_537472696e67 as str26,
+    _g_scalar_496e7432365f36_466c6f6f72 as floor26,
+    _g_scalar_496e7432365f36_526f756e64 as round26,
+    _g_scalar_496e7432365f36_4365696c as ceil26,
+    _g_scalar_496e7432365f36_4d756c as mul26,
+    _g_scalar_496e7435325f3132_537472696e67 as str52,
+    _g_scalar_496e7435325f3132_466c6f6f72 as floor52,
+    _g_scalar_496e7435325f3132_526f756e64 as round52,
+    _g_scalar_496e7435325f3132_4365696c as ceil52,
+    _g_scalar_496e7435325f3132_4d756c as mul52,
+    g_I, g_P, g_R, g_Point26_6 as P26, g_Point52_12 as P52,
+    g_Rectangle26_6 as R26, g_Rectangle52_12 as R52,
+};
+use std::io::{self, BufRead, Write};
+
+fn p26(x:i64,y:i64)->P26 { P26{g_X:x as i32,g_Y:y as i32} }
+fn p52(x:i64,y:i64)->P52 { P52{g_X:x,g_Y:y} }
+fn show_p26(p:P26)->String { format!("{},{}",p.g_X,p.g_Y) }
+fn show_p52(p:P52)->String { format!("{},{}",p.g_X,p.g_Y) }
+fn show_r26(r:R26)->String { format!("{}/{}",show_p26(r.g_Min),show_p26(r.g_Max)) }
+fn show_r52(r:R52)->String { format!("{}/{}",show_p52(r.g_Min),show_p52(r.g_Max)) }
+
+fn main() {
+    let mut out=io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines(){
+        let line=line.unwrap();
+        let [a,b,c,d,e,g,h,k]:[i64;8]=line.split_whitespace()
+            .map(|s|s.parse().unwrap()).collect::<Vec<_>>().try_into().unwrap();
+        let (x,y)=(a as i32,b as i32);
+        let (xs,zs)=(str26(x),str52(a));
+        writeln!(out,"{} {} {} {} {} {} {} {} {} {} {}",g_I(k),
+            std::str::from_utf8(xs.bytes()).unwrap(),floor26(x),round26(x),ceil26(x),mul26(x,y),
+            std::str::from_utf8(zs.bytes()).unwrap(),floor52(a),round52(a),ceil52(a),mul52(a,b)).unwrap();
+
+        let p=g_P(a,b);
+        let q=p26(c,d);
+        let r=g_R(c,d,e,g);
+        let s=R26{g_Min:p26(a,c),g_Max:p26(b,h)};
+        let j=if k as i32==0{1}else{k as i32};
+        writeln!(out,"{} {} {} {} {} {} {} {} {} {} {} {} {}",
+            show_p26(p.clone()),show_r26(r.clone()),show_p26(P26::g_Add(p.clone(),q.clone())),
+            show_p26(P26::g_Sub(p.clone(),q.clone())),show_p26(P26::g_Mul(p.clone(),j)),
+            show_p26(P26::g_Div(p.clone(),j)),P26::g_In(p,r.clone()),
+            show_r26(R26::g_Add(s.clone(),q.clone())),show_r26(R26::g_Sub(s.clone(),q)),
+            show_r26(R26::g_Intersect(s.clone(),r.clone())),show_r26(R26::g_Union(s.clone(),r.clone())),
+            R26::g_Empty(s.clone()),R26::g_In(s,r)).unwrap();
+
+        let pp=p52(a,b);
+        let qq=p52(c,d);
+        let rr=R52{g_Min:p52(c,d),g_Max:p52(e,g)};
+        let ss=R52{g_Min:p52(a,c),g_Max:p52(b,h)};
+        let jj=if k==0{1}else{k};
+        writeln!(out,"{} {} {} {} {} {} {} {} {} {} {}",
+            show_p52(P52::g_Add(pp.clone(),qq.clone())),show_p52(P52::g_Sub(pp.clone(),qq.clone())),
+            show_p52(P52::g_Mul(pp.clone(),jj)),show_p52(P52::g_Div(pp.clone(),jj)),P52::g_In(pp,rr.clone()),
+            show_r52(R52::g_Add(ss.clone(),qq.clone())),show_r52(R52::g_Sub(ss.clone(),qq)),
+            show_r52(R52::g_Intersect(ss.clone(),rr.clone())),show_r52(R52::g_Union(ss.clone(),rr.clone())),
+            R52::g_Empty(ss.clone()),R52::g_In(ss,rr)).unwrap();
+    }
+}

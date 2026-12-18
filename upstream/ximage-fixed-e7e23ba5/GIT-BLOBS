@@ -1,0 +1,4 @@
+2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 LICENSE
+3d916638f1fcf929e1507492f14521d17cb454c2 math/fixed/fixed.go
+c81fb720507461fde5c622f587a4de9be4d6f8ab math/fixed/fixed_test.go
+599f61cf7c50578b33a5ae842e1746f611700bbc go.mod
