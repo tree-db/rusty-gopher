@@ -79,3 +79,7 @@ and [patent grant](upstream/xnet-atom-v0400/PATENTS).
 The files under `upstream/xnet-quicwire-v0400/` retain the original
 QUIC wire helpers and tests from [golang.org/x/net v0.40.0](https://go.googlesource.com/net/+/refs/tags/v0.40.0/internal/quic/quicwire),
 and the original Go Authors' BSD notice and patent file.
+
+The unchanged matcher and tests in `upstream/tidwall-match-v111/` come
+from [tidwall/match v1.1.1](https://github.com/tidwall/match/tree/v1.1.1)
+and are distributed under its included [MIT license](upstream/tidwall-match-v111/LICENSE).
