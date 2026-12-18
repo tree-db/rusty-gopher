@@ -13,7 +13,7 @@ let mut g_i: i64 = (0i64);
 'go_loop_10719: while (g_i < g_prefixSize) {
 'go_body_10719: {
 {
-if (((g_a).clone()).get(usize::try_from(g_i).expect("slice bound out of range")) == ((g_b).clone()).get(usize::try_from(g_i).expect("slice bound out of range"))) {
+if (g_a.get(usize::try_from(g_i).expect("slice bound out of range")) == g_b.get(usize::try_from(g_i).expect("slice bound out of range"))) {
 g_prefixMatch = g_prefixMatch + 1.0f64;
 }
 else {

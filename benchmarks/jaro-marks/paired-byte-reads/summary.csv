@@ -1,0 +1,11 @@
+app,case,mode,go,before,after
+jaro,16,time,600.017,850.716,529.757
+jaro,16,alloc,2.0,2.0,2.0
+jaro,128,time,11087.939,13938.798,11363.617
+jaro,128,alloc,2.0,2.0,2.0
+jaro,no-matches,time,18859.659,51019.49,27261.543
+jaro,no-matches,alloc,2.0,2.0,2.0
+jaro,empty,time,3.852,8.197,7.574
+jaro,empty,alloc,0.0,0.0,0.0
+jaro,raw,time,13944.679,19235.784,16371.208
+jaro,raw,alloc,2.0,2.0,2.0

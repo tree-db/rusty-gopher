@@ -231,8 +231,11 @@ PY
 rc=0
 native test --manifest-path "$w/test-rust/Cargo.toml" --offline --locked --lib > "$w/mutant.log" 2>&1 || rc=$?
 [[ $rc == 101 ]]
-grep -Fq 'g_TestJaro ... FAILED' "$w/mutant.log"
-grep -Fq 'g_TestJaroWinkler ... FAILED' "$w/mutant.log"
+# Translated Go diagnostics write directly to stdout, delaying Rust's status
+# marker. Check the failed-test listing and the run summary independently.
+grep -Eq '^    [^[:space:]]+::g_TestJaro$' "$w/mutant.log"
+grep -Eq '^test result: FAILED\. [0-9]+ passed; [1-9][0-9]* failed;' "$w/mutant.log"
+grep -Eq '^    [^[:space:]]+::g_TestJaroWinkler$' "$w/mutant.log"
 if [[ -n ${SMETRICS_REPLAY_OUT:-} ]]; then
  parent=$(cd -- "$(dirname -- "$SMETRICS_REPLAY_OUT")" && pwd -P)
  out="$parent/$(basename -- "$SMETRICS_REPLAY_OUT")"

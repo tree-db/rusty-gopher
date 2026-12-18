@@ -1901,6 +1901,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			rhs.skipPanicOrder = true
 		}
 		a, b := e.eval(n.X, lt), rhs.eval(n.Y, rt)
+		if (n.Op == token.EQL || n.Op == token.NEQ) && !e.test && e.genericName == "" {
+			if left, ok := e.borrowComparedStringByte(n.X, a); ok {
+				if right, ok := e.borrowComparedStringByte(n.Y, b); ok {
+					a, b = left, right
+				}
+			}
+		}
 		typ := e.basic(info.TypeOf(n), n)
 		if typ == "f32" {
 			e.reject(n, "binary32 arithmetic not lowered")

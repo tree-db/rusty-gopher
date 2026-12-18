@@ -32,7 +32,7 @@ break 'go_body_11832;
 }
 }
 {
-if (((g_a).clone()).get(usize::try_from(g_i).expect("slice bound out of range")) == ((g_b).clone()).get(usize::try_from(g_j).expect("slice bound out of range"))) {
+if (g_a.get(usize::try_from(g_i).expect("slice bound out of range")) == g_b.get(usize::try_from(g_j).expect("slice bound out of range"))) {
 { let _g_mark_ix = g_i; let _g_mark_rhs = true; g_matchesA[usize::try_from(_g_mark_ix).expect("slice index out of range")] = _g_mark_rhs; }
 { let _g_mark_ix = g_j; let _g_mark_rhs = true; g_matchesB[usize::try_from(_g_mark_ix).expect("slice index out of range")] = _g_mark_rhs; }
 g_matches = g_matches + 1.0f64;
@@ -71,7 +71,7 @@ g_j = g_j.wrapping_add(1i64);
 }
 }
 {
-if (((g_a).clone()).get(usize::try_from(g_i).expect("slice bound out of range")) != ((g_b).clone()).get(usize::try_from(g_j).expect("slice bound out of range"))) {
+if (g_a.get(usize::try_from(g_i).expect("slice bound out of range")) != g_b.get(usize::try_from(g_j).expect("slice bound out of range"))) {
 g_unaligned = g_unaligned.wrapping_add(1i64);
 }
 }
