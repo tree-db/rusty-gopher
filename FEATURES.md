@@ -84,6 +84,10 @@ See FEATURE-HISTORY.md for earlier versions.
 - [Byte-indexed generic replay](verify-generic-byte-index.sh) compares inferred and explicit concrete calls in Go and Go-free Rust, tracks file counterparts and stable specialization identities, and rejects unsequenced sibling expressions with calls and bounds or arithmetic traps. The untouched stock `unicode/utf8` package progressed past its generic `word` helper to a fixed record array in the diagnostic probe; the whole stock package and its original Rust tests are not yet qualified.
 - A checked `len(header) > N &&` admits constant suffixes in an OR of the small, proven-total byte-indexed specializations on that exact same local, non-escaping string or byte-slice header. The proof covers both the suffix bounds and every concrete byte access; it keeps the lexical calls and actual runtime checks. No facts pass through other expressions, statements, closures, or aliases. [Replay](verify-guarded-byte-suffix.sh) covers the exact edge, right-arm short circuit, loop rechecks, missing dominance, mutation/effects, and insufficient helper bounds.
 
+### Stock runtime arithmetic and numeric word records
+
+- [Original runtime math replay](STOCK-RUNTIME-MATH-REPLAY.md) translates the unchanged amd64 math and architecture sources and runs the sole original Go unit root in Rust. Checked flat record fields can carry numeric `uintptr`; same-type scalar global declarations may group names only with an explicit type and no initializers.
+
 ### Concrete generic records and read-only record tables
 
 - Private method-free generic structs with scalar and flat named value fields get one concrete Rust record per Go type argument list. Field layout alone does not merge identities: even phantom types preserve their arguments. The type receipt preserves names and test-only scope. Aliases and function signatures that contain these records stay crate-private, including named slice and struct wrappers. Generic aliases/methods, pointer or reference fields, and types depending on unresolved body-local type parameters are outside this slice.

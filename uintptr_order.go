@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -37,6 +38,36 @@ func (c *Compiler) collectNumericUintptrOrder() {
 			})
 			if c.numericUintptrOrder {
 				return
+			}
+		}
+	}
+}
+
+// A newly admitted declaration unlocks the whole selected package graph,
+// even when an unsequenced caller does not show the new type or name.
+func (c *Compiler) collectWordRecordsAndGroupedGlobals() {
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, file := range p.Files {
+			for _, raw := range file.Decls {
+				d, ok := raw.(*ast.GenDecl)
+				if !ok {
+					continue
+				}
+				for _, item := range d.Specs {
+					switch d.Tok {
+					case token.VAR:
+						c.groupedZeroGlobalOrder = c.groupedZeroGlobalOrder || c.groupedZeroScalarGlobals(item.(*ast.ValueSpec), p.Info)
+					case token.TYPE:
+						t := item.(*ast.TypeSpec)
+						if !t.Assign.IsValid() && t.TypeParams == nil && t.Name.Name != "_" {
+							c.numericWordRecordOrder = c.numericWordRecordOrder || c.numericWordRecord(p.Info.TypeOf(t.Name))
+						}
+					}
+					if c.groupedZeroGlobalOrder && c.numericWordRecordOrder {
+						return
+					}
+				}
 			}
 		}
 	}

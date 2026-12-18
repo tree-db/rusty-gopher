@@ -115,7 +115,85 @@ func (e Emitter) staticRecordRowReference(x ast.Expr, row types.Type) bool {
 	return false
 }
 
-func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool) {
+// A same-type declaration without initializers starts with independent
+// zero values and has no order or side-effect dependency between names.
+func (c *Compiler) groupedZeroScalarGlobals(s *ast.ValueSpec, info *types.Info) bool {
+	if len(s.Names) <= 1 || len(s.Values) != 0 || s.Type == nil ||
+		!c.plainRecordField(info.TypeOf(s.Type)) {
+		return false
+	}
+	for _, id := range s.Names {
+		if id.Name == "_" {
+			return false
+		}
+	}
+	return true
+}
+
+func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
+	if !e.c.groupedZeroScalarGlobals(s, e.p.Info) {
+		return []*ast.ValueSpec{s}
+	}
+	out := make([]*ast.ValueSpec, 0, len(s.Names))
+	for _, id := range s.Names {
+		item := *s
+		item.Names = []*ast.Ident{id}
+		out = append(out, &item)
+	}
+	return out
+}
+
+// The Rust leaf module sees only bindings from this Go file. Use
+// the same typed local-binding check as for shadowed Go constants,
+// and preserve the package-facing symbol used by every typed read.
+func (c *Compiler) leafShadowedWordGlobals(p *Package, f *ast.File) map[*types.Var]bool {
+	if !c.numericWordRecordOrder {
+		return nil
+	}
+	globals := map[string]*types.Var{}
+	for _, raw := range f.Decls {
+		d, ok := raw.(*ast.GenDecl)
+		if !ok || d.Tok != token.VAR {
+			continue
+		}
+		for _, item := range d.Specs {
+			for _, id := range item.(*ast.ValueSpec).Names {
+				v, ok := p.Info.Defs[id].(*types.Var)
+				if !ok || id.Name == "_" {
+					continue
+				}
+				t := v.Type()
+				if s, ok := t.(*types.Slice); ok {
+					t = s.Elem()
+				}
+				if c.numericWordRecord(t) {
+					globals[id.Name] = v
+				}
+			}
+		}
+	}
+	if len(globals) == 0 {
+		return nil
+	}
+	shadowed := map[*types.Var]bool{}
+	walkLeafLocalBindings(p, f, func(v *types.Var) {
+		if global := globals[v.Name()]; global != nil {
+			shadowed[global] = true
+		}
+	})
+	return shadowed
+}
+
+func (e Emitter) wordGlobalLeafSymbol(v *types.Var) (leaf, reexport string) {
+	public := name(v.Name())
+	if e.shadowedWordGlobals[v] {
+		leaf = "_g_word_global_" + public
+		return leaf, leaf + " as " + public
+	}
+	return public, public
+}
+
+func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string, private bool) {
 	if len(s.Names) != 1 || len(s.Values) > 1 || s.Names[0].Name == "_" {
 		e.reject(s, "only one read-only global binding per declaration")
 	}
@@ -150,8 +228,8 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 	}
 	if e.flatGlobalRecord(v) {
 		if lit, ok := e.flatGlobalRecordLiteral(v, s); ok {
-			n := name(id.Name)
-			return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(lit, t)), n, true
+			leaf, reexport := e.wordGlobalLeafSymbol(v)
+			return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(lit, t)), reexport, true
 		}
 	}
 	if e.test && !ast.IsExported(v.Name()) && e.plainNamedValueRecord(t) {
@@ -159,8 +237,8 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 			e.reject(s, "test value record initializer requires a total, side-effect-free construction")
 		}
 		e.c.usesValueRecordPaths = true
-		n := name(id.Name)
-		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(s.Values[0], t)), n, true
+		leaf, reexport := e.wordGlobalLeafSymbol(v)
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(s.Values[0], t)), reexport, true
 	}
 	if e.flatGlobalRecord(v) {
 		e.reject(s, "global record requires a flat literal with constant fields")
@@ -213,8 +291,8 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 				e.reject(a, "record table rows must be unindexed records with constant fields or an exact private constant-record binding")
 			}
 		}
-		n := name(id.Name)
-		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", n, e.valueType(t, s), e.eval(lit, t)), n, true
+		leaf, reexport := e.wordGlobalLeafSymbol(v)
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(lit, t)), reexport, true
 	}
 	typ := e.valueType(t, s)
 	table := globalTableType(t)
@@ -279,8 +357,16 @@ func (e Emitter) globalDecl(s *ast.ValueSpec) (decl, symbol string, private bool
 		}
 		value = e.eval(x, t)
 	}
-	n := name(id.Name)
-	return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", n, typ, value), n, false
+	leaf, reexport := e.wordGlobalLeafSymbol(v)
+	if grouped {
+		public := name(id.Name)
+		e.c.usesGroupedZeroGlobals = true
+		// Go locals may shadow a package variable. Rust rejects shadowing
+		// a leaf's static, so put only its re-export at the ordinary name.
+		leaf = "_g_grouped_global_" + public
+		reexport = leaf + " as " + public
+	}
+	return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", leaf, typ, value), reexport, false
 }
 
 func containsErrorField(t types.Type) bool {
