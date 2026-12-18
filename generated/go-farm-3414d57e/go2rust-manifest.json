@@ -1,0 +1,72 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "basics.go",
+      "rust": "src/ported/basics.rs",
+      "package": "github.com/dgryski/go-farm",
+      "role": "production",
+      "sha256": "095589f7dd715c6beb4c0eb244e5d72807ad051096e2d1d83f0c1d6ddf0463fa"
+    },
+    {
+      "go": "bench_test.go",
+      "rust": "src/ported/bench_test.rs",
+      "package": "github.com/dgryski/go-farm",
+      "role": "test",
+      "sha256": "01f2cc915df0d1f1c845f169e314f8ff076a9141a1a8a8bdd00f29b4a0883282"
+    },
+    {
+      "go": "farmhash_test.go",
+      "rust": "src/ported/farmhash_test.rs",
+      "package": "github.com/dgryski/go-farm",
+      "role": "test",
+      "sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3"
+    },
+    {
+      "go": "farmhashcc.go",
+      "rust": "src/ported/farmhashcc.rs",
+      "package": "github.com/dgryski/go-farm",
+      "role": "production",
+      "sha256": "8054715758c3ed2aefafa1dc71a1d645e331a8ceeb6c1f35f95800b1e29e378e"
+    },
+    {
+      "go": "farmhashmk.go",
+      "rust": "src/ported/farmhashmk.rs",
+      "package": "github.com/dgryski/go-farm",
+      "role": "production",
+      "sha256": "ff3b1c45588debb557b62b2cdb8ba999aaf25494849fe380adb00513fa5e1992"
+    },
+    {
+      "go": "farmhashna.go",
+      "rust": "src/ported/farmhashna.rs",
+      "package": "github.com/dgryski/go-farm",
+      "role": "production",
+      "sha256": "743e608953a3d03a9af6eb69bbe06e20bb738e2eb87c9cf2b18abe76aa35baa4"
+    },
+    {
+      "go": "farmhashuo.go",
+      "rust": "src/ported/farmhashuo.rs",
+      "package": "github.com/dgryski/go-farm",
+      "role": "production",
+      "sha256": "9313d44a13fadb53c66b79b5b64235eca6541cc304fbddb4af0adb377b162db7"
+    },
+    {
+      "go": "farmhashxo.go",
+      "rust": "src/ported/farmhashxo.rs",
+      "package": "github.com/dgryski/go-farm",
+      "role": "production",
+      "sha256": "0589d68bb6aeb515a222fa4954774493f65fb3f3dad4b3eed815ab737ee8d9ac"
+    },
+    {
+      "go": "fp_generic.go",
+      "rust": "src/ported/fp_generic.rs",
+      "package": "github.com/dgryski/go-farm",
+      "role": "production",
+      "sha256": "770240ee5adb4cae7c04fbcd3649c72d747156ec7073fea9a2077a2cc9d39ebe"
+    }
+  ],
+  "not_selected": [
+    "asm.go",
+    "fp_stub.go"
+  ]
+}

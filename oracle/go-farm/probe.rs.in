@@ -1,0 +1,22 @@
+use go2rust_output::{go_slice::Slice,PACKAGE::*};
+fn main(){
+    for n in (0..=384usize).chain([511,512,513,1023,1024,1025,4095,4096,4097,65535,65536]) {
+        for k in 0..16usize {
+            if n>1025&&k>=4{break;}
+            let mut x=(n as u64+1).wrapping_mul(0x9e3779b185ebca87).wrapping_add((k as u64).wrapping_mul(0xc2b2ae3d27d4eb4f));
+            let mut b=Vec::<u8>::with_capacity(n);
+            for _ in 0..n {
+                x^=x<<13;x^=x>>7;x^=x<<17;b.push((x>>29) as u8);
+            }
+            let (mut s0,mut s1)=(x.wrapping_add(0x9e3779b185ebca87),!x);
+            if k==0 {(s0,s1)=(0,0);}else if k==1 {(s0,s1)=(u64::MAX,1<<63);}
+            let b=Slice::literal(b);
+            let (l,h)=g_Hash128(b.clone());
+            let (p,q)=g_Hash128WithSeed(b.clone(),s0,s1);
+            let (u,v)=g_Fingerprint128(b.clone());
+            println!("{}/{} {:08x} {:08x} {:08x} {:016x} {:016x} {:016x} {:016x} {:016x}{:016x} {:016x}{:016x} {:016x}{:016x}",
+              n,k,g_Hash32(b.clone()),g_Hash32WithSeed(b.clone(),s0 as u32),g_Fingerprint32(b.clone()),g_Hash64(b.clone()),
+              g_Hash64WithSeed(b.clone(),s0),g_Hash64WithSeeds(b.clone(),s0,s1),g_Fingerprint64(b),l,h,p,q,u,v);
+        }
+    }
+}

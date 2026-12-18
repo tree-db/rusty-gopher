@@ -1,0 +1,74 @@
+{
+  "profile": "go1.26.3-linux-amd64-v1-heap-purego",
+  "diagnostic_flag": "-gcflags=github.com/dgryski/go-farm=-d=variablemakethreshold=0 -m=1",
+  "go_capacity_source_sha256": {
+    "cmd/compile/internal/escape/escape.go": "024f78d137d468634fee98e8029e378f2567d2e1622d697ef06bf5e9daaccf20",
+    "cmd/compile/internal/walk/convert.go": "dff79da5df66cd29cb7352291d09a457b4a81e4575028fc4537a227f565156b5",
+    "runtime/string.go": "ba5aca9b7febcacdbe0e49c308768d79e09da1b2ddd4184e973d9f0c33b95c75"
+  },
+  "sites": [
+    {
+      "file": "farmhash_test.go",
+      "line": 148,
+      "column": 18,
+      "go_sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "farmhash_test.go",
+      "line": 156,
+      "column": 25,
+      "go_sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "farmhash_test.go",
+      "line": 164,
+      "column": 26,
+      "go_sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "farmhash_test.go",
+      "line": 172,
+      "column": 18,
+      "go_sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "farmhash_test.go",
+      "line": 180,
+      "column": 25,
+      "go_sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "farmhash_test.go",
+      "line": 188,
+      "column": 26,
+      "go_sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "farmhash_test.go",
+      "line": 196,
+      "column": 27,
+      "go_sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "farmhash_test.go",
+      "line": 204,
+      "column": 24,
+      "go_sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3",
+      "cap_rule": "zero-copy-classified-length"
+    },
+    {
+      "file": "farmhash_test.go",
+      "line": 212,
+      "column": 32,
+      "go_sha256": "339c47a5c2763214cc790f4c1407b60a8a6f6dcfe6331d24822b0ca5a28d27d3",
+      "cap_rule": "zero-copy-classified-length"
+    }
+  ]
+}

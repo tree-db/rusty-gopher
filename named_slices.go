@@ -176,7 +176,7 @@ func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
 	if e.guardedEndianCalls[c] {
 		return true, false
 	}
-	if e.totalBitsTrailingZeros8(c) {
+	if e.totalBitsTrailingZeros8(c) || e.totalBitsRotate(c) {
 		return true, false
 	}
 	return true, true
@@ -288,7 +288,7 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 						return false
 					}
 				}
-				if !e.constantValueArrayIndex(v) && !e.safeLocalUnsignedIndex(v) && !e.c.countedIntSliceReads[v] {
+				if !e.constantValueArrayIndex(v) && !e.safeLocalUnsignedIndex(v) && !e.c.countedIntSliceReads[v] && !e.guardedEndianIndexes[v] {
 					record(v, required)
 				}
 			case *ast.SliceExpr:
