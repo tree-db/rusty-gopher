@@ -214,6 +214,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "strings.Compare"
 	case c.usesNamedSortFunc:
 		feature = "named slices.SortFunc callbacks"
+	case len(c.privateReadOnlyTestBytes) != 0:
+		feature = "private contents-only test byte conversions"
 	default:
 		c.checkExplicitByteCapacity()
 		return
@@ -242,7 +244,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 func (c *Compiler) unmodeledStringByteCapacity(p *Package, call *ast.CallExpr) bool {
 	return dynamicStringBytes(p.Info, call) && c.returnedRuneBytes[call] == nil &&
 		!c.storedStringBytes[call] && c.testByteCapFacts[call] == "" &&
-		!c.exactProjectedTestByteConversion(call)
+		!c.exactProjectedTestByteConversion(call) && !c.privateReadOnlyTestBytes[call]
 }
 
 func dynamicStringBytes(info *types.Info, call *ast.CallExpr) bool {

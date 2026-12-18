@@ -29,17 +29,22 @@ heap=-gcflags=all=-d=variablemakethreshold=0
 stock=(encoding/hex/hex.go encoding/hex/hex_test.go)
 (cd "$gr/src"; sha256sum -c "$d/oracle/stock-hex/SHA256SUMS")
 GOROOT="$gr" go test -p 1 "$heap" -count=1 -run '^Test' -v encoding/hex >"$w/go.units"
-# Preserve the existing split between all original files and selected test scope.
-# Only the separate external examples file is excluded in a private copy.
-cp -a --reflink=auto -- "$gr" "$w/go"
+# Keep the tested package private without copying the full Go toolchain.
+# The installed compiler and unchanged standard dependency files are read
+# through symlinks. Only the isolated example file is moved out of scope.
+mkdir -p "$w/go/src/encoding"
+for f in "$gr"/*; do if [[ "${f##*/}" != src ]]; then ln -s "$f" "$w/go/${f##*/}"; fi; done
+for f in "$gr/src"/*; do if [[ "${f##*/}" != encoding ]]; then ln -s "$f" "$w/go/src/${f##*/}"; fi; done
+for f in "$gr/src/encoding"/*; do if [[ "${f##*/}" != hex ]]; then ln -s "$f" "$w/go/src/encoding/${f##*/}"; fi; done
+cp -a -- "$gr/src/encoding/hex" "$w/go/src/encoding/hex"
 for x in "$w/go" "$w/go/src" "$w/go/src/encoding" "$w/go/src/encoding/hex"; do
  [[ -d $x && ! -L $x && $(cd -- "$x" && pwd -P) == "$x" ]]
 done
 for x in "${stock[@]}" encoding/hex/example_test.go; do cmp "$gr/src/$x" "$w/go/src/$x"; done
 chmod u+w "$w/go/src/encoding/hex"
 mv -- "$w/go/src/encoding/hex/example_test.go" "$w/unselected-example_test.go"
-omitted=(TestDecode TestEncoderDecoder TestDumper TestDump)
-selected=(TestEncode TestEncodeToString TestDecodeString TestDecodeErr TestDecodeStringErr TestDecoderErr TestDumper_doubleclose TestDumper_earlyclose)
+omitted=(TestDecode TestEncoderDecoder)
+selected=(TestEncode TestEncodeToString TestDecodeString TestDecodeErr TestDecodeStringErr TestDecoderErr TestDumper TestDumper_doubleclose TestDumper_earlyclose TestDump)
 printf '%s\n' "${selected[@]}" | LC_ALL=C sort >"$w/selected"
 printf '%s\n' "${omitted[@]}" | LC_ALL=C sort >"$w/omitted"
 printf '%s\n' "${selected[@]}" "${omitted[@]}" | LC_ALL=C sort >"$w/full"
@@ -81,7 +86,7 @@ for mode in debug release; do
  if [[ $mode == release ]]; then flags=(--release); fi
  PATH="$w/tools" cargo test --lib --offline --locked "${flags[@]}" --manifest-path "$w/crate/Cargo.toml" >"$w/$mode.units" 2>"$w/$mode.cargo"
  sed -n 's/^test .*::g_\(Test[^ ]*\) .* ok$/\1/p' "$w/$mode.units" | LC_ALL=C sort | cmp - "$w/selected"
- grep -q '^test result: ok\. 8 passed; 0 failed; 0 ignored;' "$w/$mode.units"
+ grep -q '^test result: ok\. 10 passed; 0 failed; 0 ignored;' "$w/$mode.units"
 done
 
 # Show the native test actually rejects a broken byte fixture.
@@ -116,6 +121,43 @@ PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Ca
 [[ $rc == 101 ]]
 grep -Eq '^test .*::g_TestEncode \.{3} FAILED$' "$w/encoder-mutants"
 grep -Eq '^test .*::g_TestEncodeToString \.{3} FAILED$' "$w/encoder-mutants"
+
+# The original Dump test must exercise the actual production output.
+cp -a -- "$w/twin" "$w/dump-mutated"
+python3 -I - "$w/dump-mutated/src/ported/encoding/hex/hex.rs" <<'PYDUMP'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text()
+a=s.index('pub fn g_Dump(')
+i=s.index(' -> crate::go_string::Str {',a)+len(' -> crate::go_string::Str {')
+p.write_text(s[:i]+'\nreturn crate::go_string::Str::new(b"wrong dump");\n'+s[i:])
+PYDUMP
+name=$(sed -n 's/^test \(.*::g_TestDump\) .* ok$/\1/p' "$w/debug.units")
+[[ -n "$name" ]]
+rc=0
+PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/dump-mutated/Cargo.toml" -- "$name" --exact >"$w/dump-mutant" 2>&1 || rc=$?
+[[ $rc == 101 ]]
+grep -Fq "$name ... FAILED" "$w/dump-mutant"
+
+# The original multi-stride test must observe the trailing bytes flushed by Close.
+cp -R "$w/twin" "$w/dumper-mutated"
+python3 - "$w/dumper-mutated/src/ported/encoding/hex/hex_test.rs" <<'PYDUMPER'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text()
+start=s.index('fn g_TestDumper()')
+stop=s.index('fn g_TestDumper_doubleclose()',start)
+block=s[start:stop]
+needle='((g_dumper).clone()).close();'
+assert block.count(needle)==1
+p.write_text(s[:start]+block.replace(needle,'// deliberately omit trailing flush',1)+s[stop:])
+PYDUMPER
+name=$(sed -n 's/^test \(.*::g_TestDumper\) .* ok$/\1/p' "$w/debug.units")
+[[ -n $name ]]
+rc=0
+PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/dumper-mutated/Cargo.toml" -- "$name" --exact >"$w/dumper-mutant" 2>&1 || rc=$?
+[[ $rc == 101 ]]
+grep -Fq "$name ... FAILED" "$w/dumper-mutant"
 
 # Typed fixture literal, exact error identity, lexical shadow, and unsafe-use controls.
 mkdir -p "$w/fixtures"
@@ -290,4 +332,4 @@ if [[ -n ${HEX_UNITS_ARCHIVE:-} ]]; then
  mkdir -- "$HEX_UNITS_ARCHIVE"
  cp -a "$w/twin/." "$HEX_UNITS_ARCHIVE/"
 fi
-echo 'PASS: all 12 stock Hex units in Go, 8 original units in Go-free Rust debug/release, encoder and fixture mutants rejected, 10 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'
+echo 'PASS: all 12 stock Hex units in Go, 10 original units in Go-free Rust debug/release, encoder, dump, fixture and flush mutants rejected, 10 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'

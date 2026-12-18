@@ -51,8 +51,13 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	localTestBufferReads  map[*ast.CallExpr]bool
+	localTestBufferEquals map[*ast.CallExpr]bool
+
 	firstOrderFunctionValues bool
 	callbackLiteralRangeOrder bool
+	privateReadOnlyTestBytes map[*ast.CallExpr]bool
+	privateTestBytesEqual    map[*ast.CallExpr]bool
 	emptyMapValueOrder      bool
 	omittedBenchmarkImports map[*ast.ImportSpec]bool
 
@@ -2380,6 +2385,17 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					case "bytes.Equal":
 						adapter = "equal_bytes"
 						e.c.usesBytesCompare = true
+						if e.c.privateTestBytesEqual[n] || e.c.localTestBufferEquals[n] {
+							// Exact test contents proof certified a fresh conversion
+							// or immediate live-view operand. Also allow its
+							// direct frozen literal operand, never a dynamically
+							// projected legacy benchmark fixture.
+							for i, arg := range n.Args {
+								if fixture := e.c.projectedTestBytes[e.globalVar(arg)]; fixture != nil && fixture.literal {
+									e.noteTestFixtureReadArg(n, i)
+								}
+							}
+						}
 					case "bytes.Repeat":
 						adapter = "repeat_bytes"
 						e.c.usesBytesRepeat = true
@@ -2700,6 +2716,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "strings.Compare"
 		case e.c.namedSortFuncOrder:
 			guardedBuiltinGraph = "named slices.SortFunc callbacks"
+		case len(e.c.localTestBufferReads) != 0:
+			guardedBuiltinGraph = "local test buffer byte reads"
+		case len(e.c.privateReadOnlyTestBytes) != 0:
+			guardedBuiltinGraph = "private contents-only test byte conversions"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -3805,6 +3825,7 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectDecimalUint64Order()
+	c.collectPrivateReadOnlyTestBytes()
 	c.collectNewStringOrdering()
 	c.collectConstStringArrayRowsOrder()
 	c.collectReaderAtFields()
@@ -3855,6 +3876,7 @@ func (c *Compiler) emit() {
 	c.collectFloatFieldOrder()
 	c.collectStoredStringBytes()
 	c.collectByteBufferViews()
+	c.collectLocalTestBufferContents()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
 	c.collectStringBuilderOrder()
