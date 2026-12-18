@@ -29,6 +29,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "plain named maps"
 	case c.typedNilByteAppendOrder:
 		feature = "typed nil byte append"
+	case c.benchmarkFixtureSelection:
+		feature = "benchmark fixture selection"
 	case c.firstOrderFunctionValues:
 		feature = "first-order function values"
 	case c.usesOrderedSliceFieldStore:
@@ -184,7 +186,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "seeded local math/rand"
 	case c.usedPCG:
 		feature = "native math/rand/v2 PCG"
-	case c.sharpDiagnosticOrder:
+	case c.sharpDiagnosticOrder || c.sharpStringSliceOrder:
 		feature = "sharp test diagnostics"
 	case c.wrappedErrorOrder:
 		feature = "scoped wrapped errors"

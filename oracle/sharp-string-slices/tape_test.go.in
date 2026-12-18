@@ -1,0 +1,30 @@
+package fixture
+
+import "testing"
+
+func fill(x []string) int {
+	x[0] = "\x00\xef\xbb\xbf"
+	return 7
+}
+
+func TestTape(t *testing.T) {
+	var nils []string
+	t.Logf("RGBA-AUDIT nil %#q", nils)
+	t.Logf("RGBA-AUDIT empty %#q", []string{})
+	t.Logf("RGBA-AUDIT edge %#q", []string{"", "\t", "\n", "x`y", "\x7f", "\xef\xbb\xbf", "日本語", "\ufffd", "\x00", "\xff", "\U0010ffff", "\xc0\xaf"})
+	view := []string{"before", "live", "outside"}
+	window := view[:2:2]
+	later := view[:2]
+	t.Logf("RGBA-AUDIT live %#q %d %#q", window, fill(view), later)
+	t.Logf("RGBA-AUDIT pct %% scalar %#q slice %#q", "one", []string{"", "two"})
+	for n := 0; n < 256; n++ {
+		raw := string([]byte{byte(n)})
+		t.Logf("RGBA-AUDIT octet %d %#q", n, []string{raw, "\t" + raw, raw + "`"})
+	}
+	for a := 0; a < 64; a++ {
+		for b := 0; b < 64; b++ {
+			raw := string([]byte{byte(0xc0 + a), byte(0x80 + b)})
+			t.Logf("RGBA-AUDIT pair %d %d %#q", a, b, []string{raw, "x" + raw})
+		}
+	}
+}

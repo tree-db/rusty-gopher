@@ -17,9 +17,7 @@ Run with Go 1.26.3 Linux amd64/v1 and Rust 1.93.1:
 
 The verifier can use a prebuilt compiler via `SORTORDER_COMPILER`; an
 optional positional pre-feature compiler must atomically refuse the
-actual call at `natsort.go:59:12` before generating anything. An optional
-`SORTORDER_CHECK_CURRENT_TEST_LIMIT=1` also checks the measured limitation
-of the current original-test translation (not a production requirement).
+actual call at `natsort.go:59:12` before generating anything. The separate [native unit replay](SORTORDER-UNITS-REPLAY.md) covers the original semantic tests.
 
 The compiler now accepts exact builtin `byte`/`uint8` instantiations of
 standard `cmp.Compare`. It uses Rust unsigned ordering, including above
@@ -41,8 +39,7 @@ arithmetic trap, translation stops rather than changing stdout.
   instantiations use builtin `byte` and `uint8`, a same-named local package
   keeps its original behavior, and effectful arguments run once in order.
   Five separate Go-valid exclusion cases fail atomically.
-- **Original tests in Go only:** all four tests and three subtests pass
-  unchanged. Current translation with `--tests unit-examples` stops at
-  the original file's `math/rand` benchmark support import before emitting
-  tests. This does not claim a native port of the original test suite
-  or measure sorting performance.
+- **Original units:** all four unchanged unit roots pass in Go and both
+  native Rust profiles; see [the separate replay](SORTORDER-UNITS-REPLAY.md).
+  The four original benchmarks remain excluded from executable test
+  selection. No sorting performance claim is made.

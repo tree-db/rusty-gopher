@@ -49,11 +49,6 @@ translate "$c" "$src" omit "$w/native"
 translate "$c" "$src" omit "$w/repeat"
 diff -rq "$w/native" "$w/repeat"
 diff -rq "$w/native" "$d/generated/sortorder"
-# A recorded current boundary, not a requirement that tests remain broken.
-if [[ ${SORTORDER_CHECK_CURRENT_TEST_LIMIT:-0} == 1 ]]; then
- refuse "$c" "$src" unit-examples stock-units 'unsupported import math/rand'
- grep -Fq '"path":"natsort_test.go","line":4' "$w/results/stock-units.refusal"
-fi
 python3 -I - "$w/results/go-list.json" "$src" "$w/native" <<'PY'
 import hashlib,json,pathlib,sys
 ref,root,native=map(pathlib.Path,sys.argv[1:])

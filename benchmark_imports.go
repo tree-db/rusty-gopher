@@ -25,7 +25,8 @@ type omittedBenchmarkImport struct {
 	Package      string                `json:"package"`
 	ImportPath   string                `json:"import_path"`
 	GoVersion    string                `json:"go_version"`
-	DependencyGo []benchmarkImportFile `json:"dependency_go"`
+	DependencyGo []benchmarkImportFile `json:"dependency_go,omitempty"`
+	InitProof    string                `json:"init_proof,omitempty"`
 }
 
 // The import must have actual uses, and every use of this exact per-file
@@ -138,7 +139,7 @@ func (c *Compiler) planOmittedBenchmarkImports(packages []*Package, listed map[s
 					c.omittedBenchmarkImports = map[*ast.ImportSpec]bool{}
 				}
 				c.omittedBenchmarkImports[im] = true
-				receipts = append(receipts, omittedBenchmarkImport{filepath.ToSlash(rel), p.ImportPath, edge.path, version, src})
+				receipts = append(receipts, omittedBenchmarkImport{Go: filepath.ToSlash(rel), Package: p.ImportPath, ImportPath: edge.path, GoVersion: version, DependencyGo: src})
 			}
 		}
 	}

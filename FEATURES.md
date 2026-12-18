@@ -919,8 +919,9 @@ a length-only control. Same-package benchmark replay is unchanged.
   production translation from both unchanged Go files using native Rust
   ordering for typed `cmp.Compare` byte calls. [73,984 native API
   comparisons per profile and exhaustive byte controls](SORTORDER-REPLAY.md).
-  The four original tests pass in Go; original native tests are not
-  part of the production qualification.
+  [All four unchanged original tests](SORTORDER-UNITS-REPLAY.md) also
+  pass in Go-free Rust debug/release; their four benchmark roots are
+  explicitly omitted and no benchmark timing is asserted.
 
 - **Levenshtein v1.0.2:** unchanged production and both original ASCII/Unicode
   tests run in Go-free Rust debug and release. [68,368 independent raw-byte
