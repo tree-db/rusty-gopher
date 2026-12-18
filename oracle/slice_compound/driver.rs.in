@@ -1,0 +1,80 @@
+use go2rust_output::{go_slice::Slice, PKG as p};
+use std::io::{self, BufRead};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+fn outcome(f: impl FnOnce()) -> &'static str {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(()) => "ok",
+        Err(e) => {
+            let s = e.downcast_ref::<String>().map(String::as_str)
+                .or_else(|| e.downcast_ref::<&str>().copied()).unwrap();
+            if s.contains("slice index out of range") { "bounds" }
+            else if s.contains("by zero") || s.contains("divisor of zero") { "divide" }
+            else if s.contains("negative shift") { "shift" }
+            else { panic!("unexpected panic {s}") }
+        }
+    }
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_ascii_whitespace();
+        let flavor = fields.next().unwrap();
+        let i = fields.next().unwrap().parse::<i64>().unwrap();
+        let op = fields.next().unwrap().parse::<i64>().unwrap();
+        if flavor == "s" {
+            let x = fields.next().unwrap().parse::<i8>().unwrap();
+            let v = fields.next().unwrap().parse::<i8>().unwrap();
+            let count = fields.next().unwrap().parse::<i64>().unwrap();
+            let a = Slice::literal(vec![x, 37]);
+            let status = outcome(||p::g_Signed(a.clone(),i,v,count,op));
+            println!("{flavor} {status} {} {}", a.get(0), a.get(1));
+        } else {
+            let x = fields.next().unwrap().parse::<u64>().unwrap();
+            let v = fields.next().unwrap().parse::<u64>().unwrap();
+            let count = fields.next().unwrap().parse::<u64>().unwrap();
+            let a = Slice::literal(vec![x, 37]);
+            let status = outcome(||p::g_Unsigned(a.clone(),i,v,count,op));
+            println!("{flavor} {status} {} {}", a.get(0), a.get(1));
+        }
+        assert!(fields.next().is_none());
+    }
+    let a = Slice::literal(vec![1, 2]);
+    let t = Slice::literal(vec![0]);
+    for i in [0,-1,8] {
+        a.set(0,1);
+        t.set(0,0);
+        let tag = outcome(||p::g_ViaCalls(a.clone(),t.clone(),i));
+        println!("calls {tag} {} {} {}", t.get(0),a.get(0),a.get(1));
+    }
+    t.set(0,0);
+    let tag = outcome(||p::g_ViaCalls(Slice::default(),t.clone(),0));
+    println!("nil {tag} {}", t.get(0));
+    a.set(0,1);
+    t.set(0,0);
+    let tag=outcome(||p::g_FreeTrap(a.clone(),8,0));
+    println!("free {tag} {}",a.get(0));
+    let tag=outcome(||p::g_RequiredTrap(a.clone(),t.clone(),8,0));
+    println!("required {tag} {} {}",t.get(0),a.get(0));
+    let tag=outcome(||p::g_HiddenRHS(a.clone(),8,0));
+    println!("hidden rhs {tag} {}",a.get(0));
+    let tag=outcome(||p::g_HiddenIndex(a.clone(),t.clone(),0));
+    println!("hidden index {tag} {} {}",t.get(0),a.get(0));
+    a.set(0,1);
+    a.set(1,6);
+    p::g_SharedRead(a.clone(),0,1);
+    println!("shared {} {}",a.get(0),a.get(1));
+    let f=Slice::literal(vec![1.5f64,-0.0,1.0,f64::INFINITY]);
+    p::g_Float(f.clone(),0,2.5,0);
+    p::g_Float(f.clone(),1,2.0,3);
+    p::g_Float(f.clone(),2,0.0,3);
+    p::g_Float(f.clone(),3,0.0,2);
+    println!("float {:016x} {:016x} {:016x} {}", f.get(0).to_bits(),f.get(1).to_bits(),f.get(2).to_bits(),f.get(3).is_nan());
+    let w=Slice::literal(vec![65535u16]);
+    p::g_WordStore(w.clone(),0,65280);
+    let b=Slice::make(2,None);
+    for i in [0,4,7,9,11,15] {p::g_Pack(b.clone(),i);}
+    println!("named/pack {} {} {}",w.get(0),b.get(0),b.get(1));
+}

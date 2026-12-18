@@ -143,6 +143,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "read-only global scalar slice range"
 	case c.numericTestDiagOrder:
 		feature = "native numeric test diagnostics"
+	case c.usesSliceCompound:
+		feature = "compound slice update"
 	case c.usesItoa:
 		feature = "strconv.Itoa decimal formatting"
 	default:
