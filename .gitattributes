@@ -37,3 +37,6 @@ generated/smetrics-index-range/** text eol=lf
 benchmarks/int-append/** text eol=lf
 generated/minheap-int-append/** text eol=lf
 generated/maxheap-int-append/** text eol=lf
+
+# Preserve the exact upstream interval blob hashes across checkouts.
+upstream/figure1-go-intervals-01097515/** -text

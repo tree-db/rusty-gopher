@@ -1,0 +1,42 @@
+package main
+
+import (
+ "fmt"
+ "bufio"
+ "os"
+ "sort"
+ p "github.com/Figure1/go-intervals"
+)
+
+func keys(m p.Intervals) []int {
+ k:=make([]int,0,len(m));for v:=range m{k=append(k,v)};sort.Ints(k);return k
+}
+func state(m p.Intervals) string {
+ x:="";for _,i:=range keys(m){x+=fmt.Sprintf("%d:%d,",i,m[i])};return x
+}
+func doesPanic(f func()) (result bool) {
+ defer func(){result=recover()!=nil}();f();return false
+}
+
+func main() {
+ var m p.Intervals
+ fmt.Printf("nil %d %t %t %t %t\n",len(m),m.Contains(0),m.Overlaps(0,2),p.Equal(m,p.New()),doesPanic(func(){m.Insert(0,0)}))
+ m.Delete(1,5)
+ m=p.New()
+ in:=bufio.NewReader(os.Stdin); out:=bufio.NewWriter(os.Stdout);defer out.Flush()
+ for j:=0;;j++ {
+  var op,a,b int
+  if _,err:=fmt.Fscan(in,&op,&a,&b);err!=nil{break}
+  same:=m
+  switch op {
+  case 0:m=p.New();same=m
+  case 1:same.Insert(a,b)
+  case 2:m.Delete(a,b)
+  case 3:m=p.Intervals{a:b};same=m
+  case 4:if !p.Equal(m,same){panic("alias")}
+  }
+  fresh:=p.New()
+  for k,v:=range m {fresh[k]=v}
+  fmt.Fprintf(out,"%d %d %t %t %t %t %s %s\n",j,len(m),m.Contains(a),m.Overlaps(a,b),p.Equal(m,same),p.Equal(fresh,same),state(m),state(same))
+ }
+}

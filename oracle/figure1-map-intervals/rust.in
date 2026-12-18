@@ -1,0 +1,44 @@
+use go2rust_output::MODULE as p;
+use std::{io::{self, BufRead}, panic::{self, AssertUnwindSafe}};
+type Intervals = p::g_Intervals;
+
+fn insert(m: &Intervals, a: i64,b: i64) {
+ p::_g_map_496e74657276616c73_496e73657274(m.clone(),a,b)
+}
+fn delete(m: &Intervals, a: i64,b: i64) {
+ p::_g_map_496e74657276616c73_44656c657465(m.clone(),a,b)
+}
+fn contains(m: &Intervals, a: i64) -> bool {
+ p::_g_map_496e74657276616c73_436f6e7461696e73(m.clone(),a)
+}
+fn overlaps(m: &Intervals, a: i64,b: i64) -> bool {
+ p::_g_map_496e74657276616c73_4f7665726c617073(m.clone(),a,b)
+}
+fn state(m: &Intervals) -> String {
+ m.keys_at_range_start().into_iter().map(|k| format!("{k}:{},",m.get(&k))).collect()
+}
+fn main() {
+ let mut m=Intervals::default();
+ panic::set_hook(Box::new(|_|{}));
+ let trapped=panic::catch_unwind(AssertUnwindSafe(||insert(&m,0,0))).is_err();
+ println!("nil {} {} {} {} {}",m.len(),contains(&m,0),overlaps(&m,0,2),p::g_Equal(m.clone(),p::g_New()),trapped);
+ delete(&m,1,5);
+ m=p::g_New();
+ for (j,line) in io::stdin().lock().lines().enumerate() {
+  let line=line.unwrap();
+  let v:Vec<i64>=line.split_whitespace().map(|x|x.parse().unwrap()).collect();
+  let (op,a,b)=(v[0],v[1],v[2]);
+  let mut same=m.clone();
+  match op {
+   0=>{m=p::g_New();same=m.clone();},
+   1=>insert(&same,a,b),
+   2=>delete(&m,a,b),
+   3=>{m=Intervals::literal(vec![(a,b)]);same=m.clone();},
+   4=>assert!(p::g_Equal(m.clone(),same.clone())),
+   _=>unreachable!(),
+  }
+  let fresh=p::g_New();
+  for k in m.keys_at_range_start(){fresh.put(k,m.get(&k));}
+  println!("{j} {} {} {} {} {} {} {}",m.len(),contains(&m,a),overlaps(&m,a,b),p::g_Equal(m.clone(),same.clone()),p::g_Equal(fresh,same.clone()),state(&m),state(&same));
+ }
+}
