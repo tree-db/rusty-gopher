@@ -119,6 +119,9 @@ func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
 	if e.totalScalarInputs(c) && e.readOnlyCallEffect(c) == provedTotalScalar {
 		return false, false
 	}
+	if e.totalBitsTrailingZeros8(c) {
+		return true, false
+	}
 	return true, true
 }
 

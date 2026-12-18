@@ -13,7 +13,8 @@ The new `go2rust-stdlib-call-sites.json` records one row per physical Go call
 site and per-symbol counts. Each row has the caller package, module-relative
 Go filename, physical line and byte column, called standard-library symbol,
 and whether the replacement is a Rust primitive or a compatibility shim.
-Coverage is explicit: `math/bits.Len64` and `math/bits.RotateLeft64`;
+Coverage is explicit: `math/bits.Len64`, `math/bits.RotateLeft64` and
+`math/bits.TrailingZeros8`;
 `unicode/utf8.RuneCountInString`, `unicode.IsLetter`, `unicode.IsNumber`, and
 `unicode.ToLower`; and `encoding/binary.LittleEndian.Uint16`, `Uint32`,
 and `Uint64`. The endian reads use a checked Go slice shim backed by Rust's

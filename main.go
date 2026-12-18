@@ -57,6 +57,7 @@ type Compiler struct {
 	numericUintptrOrder     bool
 	integerExtremumOrder    bool
 	bitsRotate64Order       bool
+	bitsTrailingZeros8Order bool
 	byteCompareOrder        bool
 	countedIntSliceReads    map[*ast.IndexExpr]bool
 	localRuneSlices         map[*ast.CallExpr]ast.Expr
@@ -224,6 +225,7 @@ type Compiler struct {
 	usesBinaryReadUvarint, usesBinaryVarint bool
 	usesBitsLen64                           bool
 	usesRotate64                            bool
+	usesBitsTrailingZeros8                  bool
 	usesBytesReaderSeek                     bool
 	bufferWritePos                          token.Pos
 
@@ -1681,6 +1683,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.checkNamedPanicCall(n)
 		if e.exactBitsRotate64(n) {
 			return e.emitBitsRotate64(n)
+		}
+		if e.exactBitsTrailingZeros8(n) {
+			return e.emitBitsTrailingZeros8(n)
 		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
 			return e.integerExtremum(n, builtin)
@@ -3340,6 +3345,7 @@ func (c *Compiler) emit() {
 	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
+	c.collectBitsTrailingZeros8Order()
 	c.collectByteCompareOrder()
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
@@ -3746,7 +3752,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], localRuneSliceRuntime...)
 	}
 	c.emitExamples(&top)
-	c.recordBitsRotate64()
+	c.recordNativeBits()
 	c.emitExactSlices(&top)
 	c.emitStringCursors(&top)
 	c.emitUTF8RuneCodecs(&top)
