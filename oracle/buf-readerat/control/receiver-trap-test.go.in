@@ -1,0 +1,8 @@
+package control
+import("fmt";"testing")
+func TestGoReceiverChronology(t *testing.T){
+    defer func(){
+        if got:=fmt.Sprint(recover());got!="__TRAP__"{t.Fatalf("wrong first Go trap: %s",got)}
+    }()
+    Call(nil,[]byte{7},__N__)
+}

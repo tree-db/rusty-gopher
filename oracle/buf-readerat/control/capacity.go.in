@@ -1,0 +1,4 @@
+package control
+import "io"
+type Port struct{At io.ReaderAt; N int}
+func Size(s string)int{return cap([]byte(s))}

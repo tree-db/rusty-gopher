@@ -365,6 +365,12 @@ func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {
 	memo := map[ast.Expr]operandOrder{}
 	check := func(group []ast.Expr) { e.checkImmediateSiblingTrapOrder(group, detail, memo) }
 	check(operands)
+	e.walkSiblingTrapGroups(operands, nil, check)
+}
+
+// visit can share a visited set when one proof checks groups throughout a
+// function. It never changes the shape of an immediate sibling group.
+func (e Emitter) walkSiblingTrapGroups(operands []ast.Expr, visit func(ast.Expr) bool, check func([]ast.Expr)) {
 	host := func(x ast.Expr) ast.Expr {
 		if s := e.arrayFieldSelector(x); s != nil {
 			return e.pointerFieldBase(s)
@@ -379,7 +385,7 @@ func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {
 		// inside an RHS. A call is not a sibling of its own arguments:
 		// f(s[i]) must obtain the argument before entering f.
 		ast.Inspect(expr, func(n ast.Node) bool {
-			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+			if x, ok := n.(ast.Expr); ok && (e.unevaluatedOrderExpr(x) || visit != nil && !visit(x)) {
 				return false
 			}
 			switch x := n.(type) {

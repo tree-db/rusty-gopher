@@ -1,0 +1,4 @@
+package control
+import "io"
+type _ struct { At io.ReaderAt }
+func Length(s string)int { b:=[]byte(s);return len(b) }

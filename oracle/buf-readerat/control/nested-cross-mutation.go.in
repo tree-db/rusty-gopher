@@ -1,0 +1,7 @@
+package control
+import "io"
+type Port struct { At io.ReaderAt; N int; B []byte }
+func (r *Port) Size()int{return len(r.B)}
+func combine(a,b int)int{return a+b}
+func Mark(r *Port)int{r.N=9;return 1}
+func Bad(r *Port)int{return combine(r.Size()+r.N,Mark(r))}

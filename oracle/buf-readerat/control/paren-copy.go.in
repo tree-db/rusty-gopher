@@ -1,0 +1,4 @@
+package control
+import "io"
+type Port struct{At io.ReaderAt; B []byte}
+func (r *Port) Put(v []byte)int{return (copy)(r.B,v)}

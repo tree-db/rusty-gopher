@@ -21,6 +21,8 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 
 ## Real package receipts
 
+- [Buffered ReaderAt](GO-BUF-READERAT-REPLAY.md): exact constructor-owned `io.ReaderAt` fields reuse the native reader handle. All three untouched originals and the external stdout Example pass in Rust debug/release across two declared selections; 8,192 state transitions per Rust profile.
+
 - TreeDB `internal/strictjson` at `ef5b689e…`: both source files unchanged; original Go test and generated Rust debug/release tests, 9,050 independent comparisons.
 - `golang.org/x/text@v0.34.0/internal/tag`: both files unchanged; both tests pass in Go and Rust debug/release; 66,818 independent comparisons.
 - `golang.org/x/text@v0.34.0/internal/stringset`: both files unchanged; original test passes in Go and Rust debug/release; 4,354 independent observations. Duplicate-check mutation fails. Go oracle uses explicit heap profile compiler flags.

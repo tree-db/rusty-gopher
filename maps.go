@@ -150,6 +150,12 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		nestedAnon         bool            // an anonymous test row in the extended nested-record subset
 	}
 	memo := map[ast.Expr]flags{}
+	var readerAtOrder *readerAtSiblingOrder
+	if len(e.c.readerAtRecords) != 0 {
+		readerAtOrder = &readerAtSiblingOrder{
+			e: e, pairs: map[[2]ast.Expr]bool{}, operands: map[ast.Expr]operandOrder{}, visited: map[ast.Expr]bool{},
+		}
+	}
 	var featureOrder map[ast.Expr]operandOrder
 	checkFeatureOrder := func(group []ast.Expr, detail string) {
 		// walkMapOrderGroups already visits nested sibling groups.
@@ -357,13 +363,14 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		return f
 	}
 	test := func(n ast.Node, group []ast.Expr) {
+		readerAtPair := readerAtOrder.provedPair(group)
 		var old flags
 		for _, a := range group {
 			if a == nil {
 				continue
 			}
 			f := get(a)
-			if (old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot) {
+			if !readerAtPair && ((old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot)) {
 				e.reject(n, "separate a map, pointer or slice read from sibling calls into separate statements")
 			}
 			// Only record a new byte proof when it was needed to avoid
@@ -515,6 +522,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					checkFeatureOrder(group, detail)
 				}
 			}
+		}
+		if readerAtOrder != nil && len(group) > 1 && !readerAtPair {
+			readerAtOrder.check(group)
 		}
 		// Enabling a shared byte view also enables operations through
 		// ordinary compiled helpers and boxed Readers/Writers that are

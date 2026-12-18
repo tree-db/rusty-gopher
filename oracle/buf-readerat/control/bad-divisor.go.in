@@ -1,0 +1,5 @@
+package control
+import "io"
+type Port struct{At io.ReaderAt; N int}
+func (r *Port) Get(d int)int{return 9/d+r.N}
+func Value(r *Port,d int)int{return r.Get(d)+r.N}
