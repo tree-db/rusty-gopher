@@ -76,6 +76,7 @@ type Compiler struct {
 	numericUintptrOrder      bool
 	pointerZeroTailMakes     map[*ast.CallExpr]bool
 	usesPointerZeroTail      bool
+	usesBoundedByteArrayAppend bool
 	stackAppendSites         map[*ast.CallExpr]bool
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
@@ -882,6 +883,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
 	stringRangeIndex *types.Var
 	shadowedWordGlobals  map[*types.Var]bool
@@ -2106,6 +2108,22 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					if tail == nil || !types.Identical(q.Elem(), tail.Elem()) {
 						e.reject(n, "append spread requires matching slice element types")
 					}
+					if e.endianTemps != nil {
+						if v := e.endianTemps.spread[n]; v != nil {
+							e.c.usesBoundedByteArrayAppend = true
+							return "(" + host + ").append_borrowed_values(&" + e.object(v, v.Name()) + ".get()" + params + ")"
+						}
+					}
+					// Read a bounded, whole package-level byte array by value. The
+					// Rust array is the Go snapshot, including if the destination
+					// expression had effects. No slice header or heap array is needed.
+					if view, global := e.readOnlyStaticArrayView(n.Args[1]); global != nil && view.Low == nil && view.High == nil && view.Max == nil && types.Identical(q.Elem(), types.Typ[types.Byte]) {
+						arr, ok := global.Type().(*types.Array)
+						if ok && arr.Len() <= 64 {
+							e.c.usesBoundedByteArrayAppend = true
+							return "(" + host + ").append_borrowed_values(&(" + e.globalRead(global) + ")" + params + ")"
+						}
+					}
 					return "(" + host + ").append_slice(" + e.evalReadOnlySlice(n.Args[1], info.TypeOf(n)) + params + ")"
 				}
 				var v []string
@@ -2250,6 +2268,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							verb := "read"
 							if len(args) == 2 {
 								verb = "put"
+							}
+							if e.endianTemps != nil {
+								if v := e.endianTemps.store[n]; v != nil {
+									return e.object(v, v.Name()) + ".set((" + args[1] + ").to_" + endian + "_bytes())"
+								}
 							}
 							adapter := verb + "_" + endian + width
 							return "crate::go_std::" + adapter + "(" + e.lowerEndianReadOperand(n, recv, info.Selections[sel], pkg.Imported(), adapter) + strings.Join(args, ", ") + ")"
@@ -3625,6 +3648,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.localMarks = e.planLocalBoolMarks(f)
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.arraySlots = e.findArraySlots(f, sig)
+	e.endianTemps = nil
+	if len(e.arraySlots) != 0 && e.c.pkgs["encoding/binary"] == nil {
+		e.endianTemps = planEndianTemps(f, e.p.Info)
+	}
 	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")
 	e.callbackRangeUnit = isTest
 	e.benchmark = e.c.benchmarkHandles[fn]
@@ -4406,7 +4433,7 @@ func (c *Compiler) emit() {
 			ts += sliceByteWindowRuntime
 		}
 		if c.heapClasses != "" {
-			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.stackAppendSites) != 0)
+			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.stackAppendSites) != 0 || c.usesBoundedByteArrayAppend)
 		}
 		if c.usesPointerZeroTail {
 			ts += pointerZeroTailRuntime

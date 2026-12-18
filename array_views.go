@@ -75,6 +75,9 @@ func (e Emitter) findArraySlots(f *ast.FuncDecl, sig *types.Signature) map[*type
 	return out
 }
 func (e Emitter) arraySlotInit(v *types.Var, n ast.Node, value string) string {
+	if e.endianTemps != nil && e.endianTemps.array[v] {
+		return "std::cell::Cell::new(" + value + ")"
+	}
 	a := v.Type().(*types.Array)
 	e.c.usesSlice = true
 	return fmt.Sprintf("{ let _g_array_owned: %s = %s; crate::go_slice::Slice::<%s>::literal(_g_array_owned.to_vec()) }", e.valueType(a, n), value, e.basic(a.Elem(), n))

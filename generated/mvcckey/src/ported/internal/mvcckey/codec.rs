@@ -84,38 +84,16 @@ pub fn g_Append(
     }
     let g_start: i64 = ((g_dst).clone()).len();
     g_dst = crate::p_885e3c9059401e31::g_grow((g_dst).clone(), g_encodedLen);
-    g_dst = ((g_dst).clone()).append_slice(
-        {
-            let _g_view_host = &(crate::go_slice::Slice::literal(
-                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
-                    .to_vec(),
-            ));
-            _g_view_host.view(None, None, None)
-        },
+    g_dst = ((g_dst).clone()).append_borrowed_values(
+        &(crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())),
         1,
         false,
     );
     g_dst = crate::p_885e3c9059401e31::g_appendEscaped((g_dst).clone(), (g_logical).clone());
     g_dst = ((g_dst).clone()).append_borrowed_values(&[(0u8), (0u8)], 1, false);
-    let g_suffix = {
-        let _g_array_owned: [u8; 8] = std::array::from_fn(|_| Default::default());
-        crate::go_slice::Slice::<u8>::literal(_g_array_owned.to_vec())
-    };
-    crate::go_std::put_be64(
-        {
-            let _g_view_host = &(g_suffix);
-            _g_view_host.view(None, None, None)
-        },
-        (!g_timestamp),
-    );
-    g_dst = ((g_dst).clone()).append_slice(
-        {
-            let _g_view_host = &(g_suffix);
-            _g_view_host.view(None, None, None)
-        },
-        1,
-        false,
-    );
+    let g_suffix = std::cell::Cell::new(std::array::from_fn(|_| Default::default()));
+    g_suffix.set((!g_timestamp).to_be_bytes());
+    g_dst = ((g_dst).clone()).append_borrowed_values(&g_suffix.get(), 1, false);
     {
         if ((((g_dst).clone()).len()).wrapping_sub(g_start) != g_encodedLen) {
             panic!(
@@ -426,27 +404,15 @@ pub fn g_ExactVersionRange(
     return ((g_prefix).clone(), true);
 }
 pub fn g_AppendNamespaceLower(g_dst: crate::go_slice::Slice<u8>) -> crate::go_slice::Slice<u8> {
-    return ((g_dst).clone()).append_slice(
-        {
-            let _g_view_host = &(crate::go_slice::Slice::literal(
-                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
-                    .to_vec(),
-            ));
-            _g_view_host.view(None, None, None)
-        },
+    return ((g_dst).clone()).append_borrowed_values(
+        &(crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())),
         1,
         false,
     );
 }
 pub fn g_AppendNamespaceUpper(mut g_dst: crate::go_slice::Slice<u8>) -> crate::go_slice::Slice<u8> {
-    g_dst = ((g_dst).clone()).append_slice(
-        {
-            let _g_view_host = &(crate::go_slice::Slice::literal(
-                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
-                    .to_vec(),
-            ));
-            _g_view_host.view(None, None, None)
-        },
+    g_dst = ((g_dst).clone()).append_borrowed_values(
+        &(crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())),
         1,
         false,
     );
@@ -475,14 +441,8 @@ pub fn g_AppendLogicalPrefixLower(
         }
     }
     g_dst = crate::p_885e3c9059401e31::g_grow((g_dst).clone(), g_encodedLen);
-    g_dst = ((g_dst).clone()).append_slice(
-        {
-            let _g_view_host = &(crate::go_slice::Slice::literal(
-                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
-                    .to_vec(),
-            ));
-            _g_view_host.view(None, None, None)
-        },
+    g_dst = ((g_dst).clone()).append_borrowed_values(
+        &(crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())),
         1,
         false,
     );
@@ -539,14 +499,8 @@ pub fn g_AppendKeyVersionsLower(
         }
     }
     g_dst = crate::p_885e3c9059401e31::g_grow((g_dst).clone(), (g_prefixLen).wrapping_add((2i64)));
-    g_dst = ((g_dst).clone()).append_slice(
-        {
-            let _g_view_host = &(crate::go_slice::Slice::literal(
-                (crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone()))
-                    .to_vec(),
-            ));
-            _g_view_host.view(None, None, None)
-        },
+    g_dst = ((g_dst).clone()).append_borrowed_values(
+        &(crate::p_885e3c9059401e31::g_namespaceV1.with(|_g_global| _g_global.clone())),
         1,
         false,
     );

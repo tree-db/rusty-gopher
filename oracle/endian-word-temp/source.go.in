@@ -1,0 +1,11 @@
+package words
+import "encoding/binary"
+func Big16(dst []byte, u uint64) []byte { w:=uint16(u); var a [2]byte; binary.BigEndian.PutUint16(a[:],^w); dst=append(dst,a[:]...);return dst }
+func Big32(dst []byte, u uint64) []byte { w:=uint32(u); var a [4]byte; binary.BigEndian.PutUint32(a[:],^w); dst=append(dst,a[:]...);return dst }
+func Big64(dst []byte, u uint64) []byte { w:=uint64(u); var a [8]byte; binary.BigEndian.PutUint64(a[:],^w); dst=append(dst,a[:]...);return dst }
+func Little16(dst []byte, u uint64) []byte { w:=uint16(u); var a [2]byte; binary.LittleEndian.PutUint16(a[:],^w); dst=append(dst,a[:]...);return dst }
+func Little32(dst []byte, u uint64) []byte { w:=uint32(u); var a [4]byte; binary.LittleEndian.PutUint32(a[:],^w); dst=append(dst,a[:]...);return dst }
+func Little64(dst []byte, u uint64) []byte { w:=uint64(u); var a [8]byte; binary.LittleEndian.PutUint64(a[:],^w); dst=append(dst,a[:]...);return dst }
+func ReadAfter(dst []byte,u uint64) []byte { var a [8]byte; binary.BigEndian.PutUint64(a[:],u);dst=append(dst,a[:]...);return append(dst,a[3]) }
+func Alias(dst []byte,u uint64) []byte { var a [8]byte; v:=a[:]; binary.BigEndian.PutUint64(a[:],u);dst=append(dst,a[:]...);v[0]++;return append(dst,a[0]) }
+func Truncated(dst []byte,u uint64) []byte { var a [4]byte; binary.LittleEndian.PutUint64(a[:],u);dst=append(dst,a[:]...);return dst }

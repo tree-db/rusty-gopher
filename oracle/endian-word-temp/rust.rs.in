@@ -1,0 +1,8 @@
+use go2rust_output::{PKG as p,go_slice::Slice};use std::panic::{self,AssertUnwindSafe};
+fn hx(b:&Slice<u8>)->String{b.to_vec().iter().map(|x|format!("{:02x}",x)).collect()}
+fn main(){panic::set_hook(Box::new(|_|{}));for op in 0..9 {for off in 0usize..3{for l in 0usize..5{for e in 0usize..10{for j in 0..3{
+let u=if j==0{0}else if j==1{0x809183ff77a9dfb1}else{u64::MAX};
+let a=Slice::literal((0..off+l+e+2).map(|i|(21*i+5) as u8).collect());
+let b=if off+l+e==0{Slice::default()}else{a.view(Some(off),Some(off+l),Some(off+l+e))};
+let v=panic::catch_unwind(AssertUnwindSafe(||match op {0=>p::g_Big16(b,u),1=>p::g_Big32(b,u),2=>p::g_Big64(b,u),3=>p::g_Little16(b,u),4=>p::g_Little32(b,u),5=>p::g_Little64(b,u),6=>p::g_ReadAfter(b,u),7=>p::g_Alias(b,u),8=>p::g_Truncated(b,u),_=>unreachable!()}));let bad=v.is_err();let v=v.unwrap_or_default();
+println!("{} {} {} {} {} {} {} {} {} {} {}",op,off,l,e,j,bad,v.is_nil(),v.len(),v.cap(),hx(&v),hx(&a));}}}}}}

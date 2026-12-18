@@ -1,0 +1,8 @@
+package main
+import("fmt";"example.invalid/arrayproof/sample")
+func main(){ for op:=0;op<7;op++{for off:=0;off<3;off++{for n:=0;n<8;n++{for extra:=0;extra<8;extra++{
+base:=make([]byte,off+n+extra+2);for i:=range base{base[i]=byte(17*i+7)};b:=base[off:off+n:off+n+extra];if off+n+extra==0{b=nil}
+var c []byte
+switch op{case 0:c=sample.Whole(b);case 1:c=sample.EmptyTail(b);case 2:c=sample.AtBound(b);case 3:c=sample.OverBound(b);case 4:c=sample.Sub(b,n%5);case 5:c=sample.Local(b,byte(extra));case 6:c=sample.FromCall(b,n/2)}
+fmt.Printf("%d %d %d %d %t %d %d %x %x\n",op,off,n,extra,c==nil,len(c),cap(c),c,base)
+}}}}}
