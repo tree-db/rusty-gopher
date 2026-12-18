@@ -85,6 +85,9 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 			return formatDirective{end: j, verb: f[j], decimalPadding: width}, ""
 		}
 	}
+	if diagnostics && f[at] == '0' && at+1 < len(f) && f[at+1] == '.' {
+		at++
+	}
 	end, precision, issue := fixedBinary64Verb(f, at)
 	if issue != "" {
 		return formatDirective{}, issue
@@ -167,7 +170,7 @@ func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bo
 		}
 	case 'f':
 		b, ok := types.Unalias(t).(*types.Basic)
-		if ok && goFloat64(b) {
+		if (ok && goFloat64(b)) || diagnostics && e.nominalScalar(t) != nil && goFloat64(t) && types.NewMethodSet(t).Lookup(nil, "Format") == nil {
 			return fixedBinary64Format, nil
 		}
 	case 't':

@@ -274,6 +274,30 @@ func (p *testValueProof) call(e Emitter, outer testValueEnv, c *ast.CallExpr) bo
 
 // Result is (valid proof, definitely returned). The range body is checked
 // in an isolated environment and cannot mutate the sliced parameter.
+// A chain of non-promoted fields in a local value record owns its
+// storage. Assignment cannot reach a global, pointer, or aliased field.
+func (p *testValueProof) localValueField(e Emitter, r testValueEnv, lhs ast.Expr) bool {
+	sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	for {
+		m := e.p.Info.Selections[sel]
+		if m == nil || m.Kind() != types.FieldVal || m.Indirect() || len(m.Index()) != 1 ||
+			!e.plainNamedValueRecord(e.p.Info.TypeOf(sel.X)) || !p.value(e, e.p.Info.TypeOf(sel)) {
+			return false
+		}
+		switch v := ast.Unparen(sel.X).(type) {
+		case *ast.Ident:
+			return r.local[e.p.Info.ObjectOf(v)]
+		case *ast.SelectorExpr:
+			sel = v
+		default:
+			return false
+		}
+	}
+}
+
 func (p *testValueProof) block(e Emitter, env testValueEnv, stmts []ast.Stmt) (bool, bool) {
 	r := testValueEnv{local: copyTestValueLocals(env.local), length: env.length}
 	for _, stmt := range stmts {
@@ -287,6 +311,9 @@ func (p *testValueProof) block(e Emitter, env testValueEnv, stmts []ast.Stmt) (b
 			if len(x.Lhs) != 1 || len(x.Rhs) != 1 || (x.Tok != token.DEFINE && x.Tok != token.ASSIGN) ||
 				!p.expr(e, r, x.Rhs[0]) {
 				return false, false
+			}
+			if x.Tok == token.ASSIGN && p.localValueField(e, r, x.Lhs[0]) {
+				continue
 			}
 			id, ok := ast.Unparen(x.Lhs[0]).(*ast.Ident)
 			if !ok {

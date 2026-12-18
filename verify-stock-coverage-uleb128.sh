@@ -57,7 +57,10 @@ python3 -E "$o/cases.py" >"$w/tape"
 python3 -E "$o/cases.py" "$w/tape" "$w/go.out" >"$w/counts"
 for name in cargo rustc rustdoc; do ln -s "$sys/$name" "$w/tools/$name"; done
 for name in cc gcc as ar ld; do ln -s "$(realpath -- "$(command -v "$name")")" "$w/tools/$name"; done
-! PATH="$w/tools" command -v go
+if PATH="$w/tools" command -v go >/dev/null; then
+ echo 'Go unexpectedly available on the native Rust PATH' >&2
+ exit 1
+fi
 mkdir -p "$w/tree/src/bin"
 python3 -E - "$o/probe.rs.in" "$w/tree/src/bin/probe.rs" <<'PY'
 from pathlib import Path
@@ -87,7 +90,13 @@ PY
 echo '0 1 0 0 0 0 1' >"$w/mutant.tape"
 "$w/go-probe" <"$w/mutant.tape" >"$w/mutant.go"
 native run --offline --locked --quiet --bin probe <"$w/mutant.tape" >"$w/mutant.rust"
-! cmp -s "$w/mutant.go" "$w/mutant.rust"
+status=0
+cmp -s "$w/mutant.go" "$w/mutant.rust" || status=$?
+case "$status" in
+ 0) echo 'ULEB128 mutation survived the native comparison' >&2; exit 1;;
+ 1) ;; # Different outputs, as required.
+ *) echo "ULEB128 mutation comparison failed (cmp exit $status)" >&2; exit 1;;
+esac
 cp "$w/clean" "$f"
 if [[ -n ${STOCK_ULEB128_OUTPUT:-} ]]; then
  mkdir -p "$STOCK_ULEB128_OUTPUT"/{generated-rust,receipts,original-go}

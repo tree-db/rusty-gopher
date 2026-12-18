@@ -28,3 +28,8 @@ profile. The Oracle Go compiler flag is
 without Go or the upstream source on their PATH. Set STOCK_ULEB128_OUTPUT
 to capture all generated Rust, the exact original Go source, probe, and
 receipts. This qualifies behavior in the named profile, not relative speed.
+
+The optional ./verify-stock-coverage-uleb128-guards.sh [candidate]
+fault-injects Go onto the Rust PATH, makes the native mutant output
+identical to Go's, and removes one operand to make cmp fail. All three
+must stop verification with the corresponding diagnostic.

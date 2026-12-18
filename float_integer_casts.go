@@ -62,6 +62,11 @@ func (e Emitter) typedTestNominalFloatCast(call *ast.CallExpr) stockFloatCast {
 	if from == nil || to == nil {
 		return 0
 	}
+	if n := e.nominalScalar(to); n != nil && n.Obj().Pkg() == e.p.Type && n.Underlying() == types.Typ[types.Float64] {
+		if from == types.Typ[types.Int] || from == types.Typ[types.Int64] {
+			return signed64ToFloat
+		}
+	}
 	if to == types.Typ[types.Float64] {
 		if n := e.nominalScalar(from); n != nil && n.Obj().Pkg() == e.p.Type {
 			switch n.Underlying().(*types.Basic).Kind() {
