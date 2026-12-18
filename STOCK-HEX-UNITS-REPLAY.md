@@ -1,8 +1,9 @@
 # Stock Go Hex semantic unit replay
 
-The existing stock Hex production translation remains unchanged. The new unit
-replay runs eight unmodified Go 1.26.3 units from the original
-`encoding/hex/hex_test.go` in Go-free Rust debug and release:
+The existing stock Hex production translation remains unchanged. Nine of
+the original 12 Go 1.26.3 semantic unit roots from
+`encoding/hex/hex_test.go` are selected. All nine selected roots pass
+unchanged in Go-free Rust debug and release:
 
 | Areas | Native unit roots |
 |---|---|
@@ -10,6 +11,7 @@ replay runs eight unmodified Go 1.26.3 units from the original
 | Decode strings, preserve partial results and exact invalid-byte/length errors | `TestDecodeString`, `TestDecodeErr`, `TestDecodeStringErr` |
 | Read streamed input and replace the odd-length error with the standard unexpected-EOF sentinel | `TestDecoderErr` |
 | Close an output dumper early or twice, including a write after close | `TestDumper_earlyclose`, `TestDumper_doubleclose` |
+| Exact bytes of the known 40-byte input as a multiline hexadecimal dump | `TestDump` |
 
 Run `./verify-stock-hex-units.sh` with pinned Go 1.26.3 and Rust 1.93.1.
 An optional argument is the exact compiler binary to replay.
@@ -41,12 +43,25 @@ value read of the already-qualified error field may initialize a fresh builtin e
 doesn't change the fixture. Go test `%#v` for a builtin string uses the
 same quote implementation as `%q`, not arbitrary `GoString` dispatch.
 
-This is deliberately **not the full Hex suite**. `TestDecode`, `TestEncoderDecoder`,
-`TestDumper`, and `TestDump` are explicitly omitted. The blockers are
-appending to the outer fixture, embedded
-interfaces and `io.CopyBuffer`, a `bytes.Buffer.Bytes` receiver that does
-not meet the existing profile proof, and an unmodelled dynamic string
-conversion in the slice-growth graph. The separate external examples file
+`TestDump` also uses the checked contents-only proof for fresh dynamic
+`[]byte(s)` locals in a real Go test. The linked Rust output does not try
+to imitate Go's unknown stack or heap capacity. Only direct typed
+`bytes.Equal`, builtin length, and literal plain-%s diagnostics through
+the current testing handle may observe those bytes. Rebinding, retaining,
+mutation, aliasing, captures, reslicing and observing capacity remain
+unqualified. Where the exact native `bytes.Equal` already reads that
+fresh local, its other direct frozen literal operand can also remain
+a read-only fixture. It does not change fixture-only calls or dynamically
+projected benchmark fixtures.
+The original `TestDump` fails against a negative output mutant.
+`./verify-test-private-byte-contents.sh` checks the exact raw diagnostic
+and nine independent refusal controls.
+
+This is deliberately **not the full Hex suite**. `TestDecode`,
+`TestEncoderDecoder` and `TestDumper` are explicitly omitted. Remaining
+blockers include appending to the outer fixture, embedded interfaces and
+`io.CopyBuffer`, and a `bytes.Buffer.Bytes` receiver that does not meet
+the existing profile proof. The separate external examples file
 is not part of this unit replay; [the existing examples
 replay](STOCK-HEX-EXAMPLES-REPLAY.md) covers five unchanged stdout examples.
 Both replays exclude benchmarks. No throughput, allocation parity, or
