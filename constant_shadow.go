@@ -28,13 +28,19 @@ func leafShadowedConstants(p *Package, f *ast.File) map[*types.Const]bool {
 	}
 
 	shadowed := map[*types.Const]bool{}
-	bind := func(obj types.Object) {
-		v, ok := obj.(*types.Var)
-		if !ok || v.Pkg() != p.Type || v.IsField() || v.Parent() == p.Type.Scope() || v.Name() == "_" {
-			return
-		}
+	walkLeafLocalBindings(p, f, func(v *types.Var) {
 		if c := constants[v.Name()]; c != nil {
 			shadowed[c] = true
+		}
+	})
+	return shadowed
+}
+
+func walkLeafLocalBindings(p *Package, f *ast.File, visit func(*types.Var)) {
+	bind := func(obj types.Object) {
+		v, ok := obj.(*types.Var)
+		if ok && v.Pkg() == p.Type && !v.IsField() && v.Parent() != p.Type.Scope() && v.Name() != "_" {
+			visit(v)
 		}
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -48,5 +54,4 @@ func leafShadowedConstants(p *Package, f *ast.File) map[*types.Const]bool {
 		}
 		return true
 	})
-	return shadowed
 }

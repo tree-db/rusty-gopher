@@ -15,10 +15,15 @@ guard and checked amd64 word width. This does not add indirect pointer
 access or unsafe conversions. An explicitly typed same-type group of
 zero-initialized scalars can be split into independent declarations
 without losing initializer order or effects. Groups with initializers
-are deliberately not handled.
+are deliberately not handled. When a Go local shadows a numeric-word
+record or record table declared in the same file, only the internal Rust
+file symbol is renamed. The package re-export and noncolliding output
+stay unchanged.
 
 Run `./verify-stock-runtime-math.sh [candidate] [baseline]` with Go
-1.26.3 and Rust 1.93.1. The replay computes 4,096 widened-integer reference
+1.26.3 and Rust 1.93.1. The Rust toolchain is resolved before isolating
+the replay's HOME, so a rustup-managed installation works. The replay
+computes 4,096 widened-integer reference
 rows independently for each debug/release run, checking both multiply
 outputs and sum/carry. It also proves original test sensitivity by
 mutating the generated overflow flag and demonstrates atomic rejection

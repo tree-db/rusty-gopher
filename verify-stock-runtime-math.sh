@@ -5,9 +5,13 @@ set -euo pipefail
 d=$(cd -- "$(dirname -- "$0")" && pwd -P)
 w=$(mktemp -d); trap 'rm -rf -- "$w"' EXIT
 mkdir -p "$w"/{home,tools,tmp,bad}
+# rustup shims resolve installed versions through the invoking HOME.
+# Pin the real binaries before switching to an empty replay HOME.
+sys="$(rustc --print sysroot)/bin"
+[[ $("$sys/rustc" --version | awk '{print $2}') == 1.93.1 ]]
 export HOME="$w/home" TMPDIR="$w/tmp" GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1
 unset GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR
-[[ $(go version | awk '{print $3,$4}') == 'go1.26.3 linux/amd64' && $(rustc --version | awk '{print $2}') == 1.93.1 ]]
+[[ $(go version | awk '{print $3,$4}') == 'go1.26.3 linux/amd64' ]]
 c=${1:-"$w/compiler"}
 if (( $# == 0 )); then (cd "$d"; GOGC=20 GOMEMLIMIT=350MiB go build -p 1 -buildvcs=false -o "$c" .); fi
 c=$(realpath -e "$c")
@@ -62,7 +66,6 @@ mutated,n = re.subn(r'let mut g_overflow: bool = [^\n]*;', 'let mut g_overflow: 
 assert n == 1
 native.write_text(mutated)
 PY
-sys=$(rustc --print sysroot)/bin
 for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$w/tools/$x"; done
 for x in cc gcc as ar ld; do ln -s "$(realpath -e -- "$(command -v "$x")")" "$w/tools/$x"; done
 ! PATH="$w/tools" command -v go
@@ -112,18 +115,28 @@ package p
 var a, b uintptr
 func word() uintptr { return b }
 func Local(b uintptr) uintptr { return a + b + word() }
+type cell struct{ W uintptr }
+var entry=cell{W:7}
+var rows=[]cell{entry,{11}}
+func Entry(entry int) int { return entry+1 }
+func Total(rows int) uintptr { return uintptr(rows)+wordTotal() }
+func wordTotal() uintptr { var sum uintptr; for _, row:=range rows { sum+=row.W };return sum }
 GO
 cat >"$w/shadow/shadow_test.go" <<'GO'
 package p
 import "testing"
 func TestShadow(t *testing.T) {
  if a != 0 || b != 0 || Local(7) != 7 { t.Fatal("shadowing changed a zero or a local") }
+ if entry.W != 7 || Total(3) != 21 || Entry(3) != 4 { t.Fatal("shadowing changed a word record, table, or local") }
 }
 GO
 (cd "$w/shadow"; go test -p 1 -count=1 .)
 "$c" translate --source "$w/shadow" --package . --tests unit-examples --postprocess none --out "$w/shadow-output"
-native "$w/shadow-output" test --locked --offline --release >"$w/shadow.log" 2>&1
-grep -Eq '::g_TestShadow \.\.\. ok$' "$w/shadow.log"
+for mode in debug release; do
+ flags=(); if [[ $mode == release ]]; then flags+=(--release); fi
+ native "$w/shadow-output" test --locked --offline "${flags[@]}" >"$w/shadow-$mode.log" 2>&1
+ grep -Eq '::g_TestShadow \.\.\. ok$' "$w/shadow-$mode.log"
+done
 
 for probe_name in group-cap word-cap; do
  probe "$probe_name"
@@ -179,4 +192,4 @@ func main(){
 GO
 (cd "$w/group-order"; go run -p 1 ./cmd/witness) | cmp - <(printf '9\n')
 reject_probe group-order 'grouped zero globals graph mixes calls with potentially trapping operands'
-echo 'PASS: 5 unchanged Go files, original TestMulUintptr and overflow mutant, 4,096 independent arithmetic rows/profile, deterministic emission, grouped-global shadowing, and atomic refusals for grouped initialization, capacity, and operand order.'
+echo 'PASS: 5 unchanged Go files, original TestMulUintptr and overflow mutant, 4,096 independent arithmetic rows/profile, deterministic emission, grouped-global and word-record shadowing, and atomic refusals for grouped initialization, capacity, and operand order.'
