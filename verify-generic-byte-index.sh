@@ -28,7 +28,10 @@ c=$(realpath -e -- "$c")
 sys=$(rustc --print sysroot)/bin
 for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$w/tools/$x"; done
 for x in cc gcc as ar ld; do ln -s "$(command -v "$x")" "$w/tools/$x"; done
-! PATH="$w/tools" command -v go
+if PATH="$w/tools" command -v go >/dev/null; then
+ echo 'Go unexpectedly available on the native Rust PATH' >&2
+ exit 1
+fi
 native() {
  local output=$1; shift
  (cd "$w/$output"; env -i PATH="$w/tools" HOME="$w/native-home" TMPDIR="$w/tmp" CARGO_HOME="$w/native-home/cargo" \
@@ -57,7 +60,11 @@ stock_rc=0
 if [[ "$stock_rc" != 0 ]]; then
  test "$stock_rc" = 2
  test ! -e "$w/stock-after"
- ! grep -Fq 'generic function parameter and result must be a type parameter or exact scalar' "$w/results/stock-after"
+ if grep -Fq 'generic function parameter and result must be a type parameter or exact scalar' "$w/results/stock-after"; then
+  cat "$w/results/stock-after" >&2
+  echo 'Untouched stock UTF-8 still stops at its generic word helper' >&2
+  exit 1
+ fi
 fi
 cat "$w/results/stock-after"
 printf '%s  %s\n' "$stock_hash" "$utf8" | sha256sum -c
