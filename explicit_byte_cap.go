@@ -10,12 +10,15 @@ import (
 // header expressions and typed declarations. This is separate from the
 // broader capacity guards that come with specific frontend features.
 type explicitByteCapacity struct {
-	from          map[any][]byteCapEdge // expression or checked variable receiving a header
-	caps          []ast.Expr
-	closures      map[*types.Var]*types.Signature
-	opaque        map[any]bool
-	storageReads  map[any]types.Type
-	storageWrites []types.Type
+	from           map[any][]byteCapEdge // expression or checked variable receiving a header
+	caps           []ast.Expr
+	closures       map[*types.Var]*types.Signature
+	callFrames     map[*ast.CallExpr]*types.Signature
+	variadicBodies map[*types.Signature]bool
+	captureRefs    map[any]*types.Signature
+	opaque         map[any]bool
+	storageReads   map[any]types.Type
+	storageWrites  []types.Type
 }
 
 type byteCapEdge struct {
@@ -139,7 +142,7 @@ func byteCapFunc(info *types.Info, call *ast.CallExpr) *types.Signature {
 		return nil
 	}
 	s := fn.Type().(*types.Signature)
-	if s.Variadic() || s.TypeParams().Len() != 0 {
+	if s.TypeParams().Len() != 0 {
 		return nil
 	}
 	return s
@@ -147,7 +150,12 @@ func byteCapFunc(info *types.Info, call *ast.CallExpr) *types.Signature {
 
 func (g *explicitByteCapacity) callee(info *types.Info, call *ast.CallExpr) *types.Signature {
 	if sig := byteCapFunc(info, call); sig != nil {
-		return sig
+		// Do not replace opaque provenance for a native adapter
+		// or other variadic declaration whose body we did not load.
+		if !sig.Variadic() || g.variadicBodies[sig] {
+			return sig
+		}
+		return nil
 	}
 	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
 		v, _ := info.ObjectOf(id).(*types.Var)
@@ -174,6 +182,12 @@ func (g *explicitByteCapacity) bindClosures(info *types.Info, file *ast.File) {
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.FuncDecl:
+			if f, ok := info.ObjectOf(n.Name).(*types.Func); ok && n.Body != nil {
+				if sig, ok := f.Type().(*types.Signature); ok && sig.Variadic() {
+					g.variadicBodies[sig] = true
+				}
+			}
 		case *ast.AssignStmt:
 			if len(n.Lhs) == len(n.Rhs) {
 				for i, lhs := range n.Lhs {
@@ -210,6 +224,75 @@ func (g *explicitByteCapacity) values(info *types.Info, values []ast.Expr, arity
 		out[j] = ast.Unparen(values[j])
 	}
 	return out
+}
+
+// Observe fixed formals of checked variadic functions as ordinary call
+// slots. The packed tail may hold either a spread header or byte headers
+// stored as separate operands; use the checked formal's type for both.
+func (g *explicitByteCapacity) callInputs(info *types.Info, call *ast.CallExpr, sig *types.Signature) {
+	arity := len(call.Args)
+	if arity == 1 {
+		if tuple, ok := info.TypeOf(call.Args[0]).(*types.Tuple); ok {
+			arity = tuple.Len()
+		}
+	}
+	inputs := g.values(info, call.Args, arity)
+	if f, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && sig.Recv() != nil {
+		if sel := info.Selections[f]; sel != nil {
+			switch sel.Kind() {
+			case types.MethodVal:
+				if headerCarrier(sig.Recv().Type(), 8) {
+					g.linkCall(sig.Recv(), ast.Unparen(f.X), call, false)
+				}
+			case types.MethodExpr:
+				if len(inputs) == 0 {
+					return
+				}
+				if headerCarrier(sig.Recv().Type(), 8) {
+					g.linkCall(sig.Recv(), inputs[0], call, false)
+				}
+				inputs = inputs[1:]
+			}
+		}
+	}
+	fixed := sig.Params().Len()
+	if sig.Variadic() {
+		fixed--
+	}
+	if len(inputs) < fixed || (!sig.Variadic() && len(inputs) != fixed) {
+		return
+	}
+	for i, input := range inputs {
+		j := i
+		if i >= fixed {
+			j = fixed
+		}
+		if param := sig.Params().At(j); headerCarrier(param.Type(), 8) {
+			g.linkCall(param, input, call, false)
+		}
+	}
+}
+
+// A captured Go variable belongs to the lexical parent, not the closure's
+// own invocation. Retain the parent context when the active call really is
+// this exact literal; otherwise use the conservative unframed walk.
+func (g *explicitByteCapacity) captureRef(info *types.Info, x ast.Expr, v *types.Var, ancestors []ast.Node) {
+	if _, id := x.(*ast.Ident); !id || v.IsField() || v.Pkg() == nil || v.Parent() == v.Pkg().Scope() {
+		return
+	}
+	for i := len(ancestors) - 1; i >= 0; i-- {
+		switch f := ancestors[i].(type) {
+		case *ast.FuncDecl:
+			return
+		case *ast.FuncLit:
+			if v.Pos() < f.Pos() || v.Pos() >= f.End() {
+				if sig, ok := info.TypeOf(f).(*types.Signature); ok {
+					g.captureRefs[x] = sig
+				}
+			}
+			return
+		}
+	}
 }
 
 func (g *explicitByteCapacity) inspect(info *types.Info, file *ast.File) {
@@ -249,28 +332,9 @@ func (g *explicitByteCapacity) inspect(info *types.Info, file *ast.File) {
 					g.edge(n, ast.Unparen(n.Args[0]))
 				}
 			}
-			if s := g.callee(info, n); s != nil && !s.Variadic() {
-				args := n.Args
-				if f, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok && s.Recv() != nil {
-					if sel := info.Selections[f]; sel != nil {
-						if sel.Kind() == types.MethodVal && byteHeaderType(s.Recv().Type()) {
-							g.linkCall(s.Recv(), ast.Unparen(f.X), n, false)
-						}
-						if sel.Kind() == types.MethodExpr && len(args) == s.Params().Len()+1 {
-							if byteHeaderType(s.Recv().Type()) {
-								g.linkCall(s.Recv(), ast.Unparen(args[0]), n, false)
-							}
-							args = args[1:]
-						}
-					}
-				}
-				if inputs := g.values(info, args, s.Params().Len()); len(inputs) == s.Params().Len() {
-					for i, input := range inputs {
-						if v := s.Params().At(i); headerCarrier(v.Type(), 8) {
-							g.linkCall(v, input, n, false)
-						}
-					}
-				}
+			if s := g.callee(info, n); s != nil {
+				g.callFrames[n] = s
+				g.callInputs(info, n, s)
 				if s.Results().Len() == 1 && headerCarrier(s.Results().At(0).Type(), 8) {
 					g.linkCall(n, s.Results().At(0), n, true)
 					if fn := headerVar(info, n.Fun); fn != nil && g.opaque[fn] {
@@ -288,6 +352,7 @@ func (g *explicitByteCapacity) inspect(info *types.Info, file *ast.File) {
 			x := raw.(ast.Expr)
 			if v := headerVar(info, x); v != nil && headerCarrier(v.Type(), 8) {
 				g.edge(x, v)
+				g.captureRef(info, x, v, stack)
 			}
 		case *ast.SliceExpr:
 			if headerCarrier(info.TypeOf(n.X), 8) && headerCarrier(info.TypeOf(n), 8) {
@@ -417,6 +482,8 @@ func (c *Compiler) checkExplicitByteCapacity() {
 	graph := explicitByteCapacity{
 		from: map[any][]byteCapEdge{}, closures: map[*types.Var]*types.Signature{}, opaque: map[any]bool{},
 		storageReads: map[any]types.Type{},
+		callFrames:   map[*ast.CallExpr]*types.Signature{}, captureRefs: map[any]*types.Signature{},
+		variadicBodies: map[*types.Signature]bool{},
 	}
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
@@ -510,6 +577,13 @@ func (g *explicitByteCapacity) reachable() (map[any]bool, bool) {
 		}
 		for _, edge := range g.from[p.node] {
 			stack := p.stack
+			if capture := g.captureRefs[p.node]; capture != nil && stack != nil && stack != opaque {
+				if g.callFrames[stack.call] == capture {
+					stack = stack.parent
+				} else {
+					stack = opaque
+				}
+			}
 			// A field represents shared storage rather than one
 			// call frame. Do not match a field's writer to its reader.
 			if v, ok := edge.source.(*types.Var); ok && v.IsField() {

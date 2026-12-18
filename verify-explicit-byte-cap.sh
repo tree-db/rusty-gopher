@@ -18,7 +18,7 @@ translate() {
  "$1" translate --source "$w/$2" --package . --tests omit --postprocess none \
   --append-profile go1.26.3-linux-amd64-v1-heap --out "$w/$3"
 }
-for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy shadow positive; do
+for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy variadic-fixed variadic-spread closure-capture capture-positive variadic-positive shadow positive; do
  mkdir "$w/$n"
  printf 'module example.org/explicit-cap\n\ngo 1.26.3\n' >"$w/$n/go.mod"
  cat >"$w/$n/main.go" <<'GO'
@@ -110,6 +110,32 @@ func run(s string)int{
  b:=[]byte(s);b[0]='R';xs:=make([][]byte,1);copy(xs,[][]byte{b});return cap(xs[0])
 }
 GO
+cat >>"$w/variadic-fixed/main.go" <<'GO'
+//go:noinline
+func observe(b []byte,rest ...int)int{b[0]='R';return cap(b)+len(rest)}
+func run(s string)int{return observe([]byte(s),1)}
+GO
+cat >>"$w/variadic-spread/main.go" <<'GO'
+//go:noinline
+func observe(prefix int,rest ...byte)int{rest[0]='R';return cap(rest)+prefix}
+func run(s string)int{return observe(1,[]byte(s)...)}
+GO
+cat >>"$w/closure-capture/main.go" <<'GO'
+func mutate(b []byte){b[0]='R'}
+//go:noinline
+func observe(b []byte)int{mutate(b);f:=func()[]byte{return b};return cap(f())}
+func run(s string)int{return observe([]byte(s))}
+GO
+cat >>"$w/capture-positive/main.go" <<'GO'
+//go:noinline
+func front(b []byte)[]byte{f:=func()[]byte{return b};return f()}
+func run(s string)int{return cap(front(make([]byte,3,17)))+len(front([]byte(s)))}
+GO
+cat >>"$w/variadic-positive/main.go" <<'GO'
+//go:noinline
+func length(b []byte, rest ...int)int{return len(b)+len(rest)}
+func run(s string)int{return cap(make([]byte,3,17))+length([]byte(s),1)}
+GO
 cat >>"$w/shadow/main.go" <<'GO'
 func cap(a []byte)int{return len(a)}
 func run(s string)int{return cap([]byte(s))}
@@ -129,10 +155,11 @@ check_go() {
  (cd "$w/$1"; go run -p 1 -gcflags=all=-d=variablemakethreshold=0 .) >"$w/go-$1"
  grep -Fxq "$2" "$w/go-$1"
 }
-for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy; do
+for n in local forwarded tuple field view shared closure field-calls pointer-field-calls call-tuple nested range alias-index nested-copy variadic-fixed variadic-spread closure-capture; do
  case "$n" in
   tuple|pointer-field-calls|call-tuple) expected=8;;
   alias-index|nested-copy) expected=8;;
+  variadic-fixed|variadic-spread) expected=33;;
   view) expected=31;;
   *) expected=32;;
  esac
@@ -150,8 +177,14 @@ native() {
  local root=$1; shift
  (cd "$root"; env -i PATH="$w/tools" HOME="$w/home" TMPDIR="$w/tmp" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" run --locked --offline --quiet "$@")
 }
-for n in shadow positive; do
- if [[ "$n" == shadow ]]; then check_go "$n" 3; else check_go "$n" 26; fi
+for n in shadow positive capture-positive variadic-positive; do
+ case "$n" in
+  shadow) expected=3;;
+  positive) expected=26;;
+  capture-positive) expected=20;;
+  variadic-positive) expected=21;;
+ esac
+ check_go "$n" "$expected"
  translate "$c" "$n" "rust-$n"
  if [[ -n "$before" ]]; then
   translate "$before" "$n" "before-$n"
@@ -164,8 +197,20 @@ for n in shadow positive; do
  done
 done
 if [[ -n "$before" ]]; then
- translate "$before" forwarded old-wrong-forward
- native "$w/old-wrong-forward" --release >"$w/old-run"
- grep -Fxq '3' "$w/old-run"
+ for n in forwarded variadic-fixed variadic-spread closure-capture; do
+  rc=0; translate "$before" "$n" "old-$n" >"$w/old-$n.log" 2>&1 || rc=$?
+  if [[ $rc == 0 ]]; then
+   case "$n" in
+    forwarded|closure-capture) wrong=3;;
+    *) wrong=4;;
+   esac
+   native "$w/old-$n" --release >"$w/old-$n.txt"
+   grep -Fxq "$wrong" "$w/old-$n.txt"
+   ! cmp -s "$w/go-$n" "$w/old-$n.txt"
+  elif [[ $rc != 2 || -e "$w/old-$n" ]] ||
+       ! grep -Fq 'explicit cap with unmodeled slice capacity' "$w/old-$n.log"; then
+   cat "$w/old-$n.log" >&2; exit 1
+  fi
+ done
 fi
-echo 'PASS: fourteen Go-observed cap exposures refused atomically; unrelated and shadowed cap preserve Go/Rust and previous Rust output.'
+echo 'PASS: seventeen Go-observed cap exposures refused atomically; unrelated and shadowed cap preserve Go/Rust and previous Rust output.'
