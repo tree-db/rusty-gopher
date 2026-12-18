@@ -75,3 +75,7 @@ The original atom package and generated table in `upstream/xnet-atom-v0400`
 are from [golang.org/x/net v0.40.0](https://go.googlesource.com/net/+/refs/tags/v0.40.0/html/atom)
 with the upstream [BSD license](upstream/xnet-atom-v0400/LICENSE)
 and [patent grant](upstream/xnet-atom-v0400/PATENTS).
+
+The files under `upstream/xnet-quicwire-v0400/` retain the original
+QUIC wire helpers and tests from [golang.org/x/net v0.40.0](https://go.googlesource.com/net/+/refs/tags/v0.40.0/internal/quic/quicwire),
+and the original Go Authors' BSD notice and patent file.
