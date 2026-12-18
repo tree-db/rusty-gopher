@@ -111,7 +111,7 @@ func (e Emitter) findSlots(f *ast.FuncDecl, sig *types.Signature) map[*types.Var
 			return
 		}
 		v, ok := info.ObjectOf(id).(*types.Var)
-		if !ok || v.Parent() == e.p.Type.Scope() {
+		if !ok || v.Pkg() != e.p.Type || v.Parent() == e.p.Type.Scope() {
 			return
 		}
 		if e.slotPointerElem(types.NewPointer(v.Type())) != nil {

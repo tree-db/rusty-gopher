@@ -45,7 +45,7 @@ func (e Emitter) findArraySlots(f *ast.FuncDecl, sig *types.Signature) map[*type
 		switch x := n.(type) {
 		case *ast.SliceExpr:
 			if id, ok := ast.Unparen(x.X).(*ast.Ident); ok {
-				if v, ok := info.ObjectOf(id).(*types.Var); ok && v.Parent() != e.p.Type.Scope() {
+				if v, ok := info.ObjectOf(id).(*types.Var); ok && v.Pkg() == e.p.Type && v.Parent() != e.p.Type.Scope() {
 					if _, ok := v.Type().(*types.Array); ok {
 						out[v] = true
 					}
