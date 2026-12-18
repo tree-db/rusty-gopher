@@ -51,3 +51,34 @@ The unchanged sMetrics package's seven original tests, 4,096 all-API
 differential rows per debug/release profile and the existing rejection and
 mutant checks passed. The new semantic replay adds 248 rows per profile
 covering early returns, read/write panics, and a shared-slice alias control.
+
+## Separate experiment: compare two string bytes without temporary handles
+
+This follow-up starts **after** the owned-mark-array change above. In
+`a[i] == b[j]` and `a[i] != b[j]` the Go result needs two bytes, not two
+owned strings. If both hosts and both indexes are ordinary local variables
+with the proven plain storage lowering, borrow the string receivers. The
+established index conversion and bounds checks run unchanged, in the same
+order. Computed indexes, pointer slots, tests, and nonpaired byte reads keep
+their existing paths. Only Jaro and Jaro-Winkler changed among the checked-in
+generated sMetrics source files.
+
+The [second receipt](paired-byte-reads/) uses the same harness and input grid
+on another run. Compare lanes **within** this receipt, not across runs:
+
+| Workload | Go ns | Owned marks, before ns | After ns | Median paired after / before |
+|---|---:|---:|---:|---:|
+| 16-byte partial | 600 | 851 | 530 | 0.620 |
+| 128-byte partial | 11,088 | 13,939 | 11,364 | 0.847 |
+| No matches | 18,860 | 51,019 | 27,262 | 0.532 |
+| Empty (control) | 3.9 | 8.2 | 7.6 | 0.975 |
+| Invalid UTF-8 | 13,945 | 19,236 | 16,371 | 0.860 |
+
+Each nonempty case improved in at least 11 of 12 rounds. Empty was faster
+in six of twelve; it is not a win. No allocation counts changed. The
+new Go/Rust oracle (`./verify-compared-string-bytes.sh`) checks 2,048
+input/index/short-circuit rows per profile, including malformed strings,
+both bounds panics, local rebinding and fallback forms. The original
+7 sMetrics tests, 4,096 all-API differential rows/profile and both
+existing string storage layouts passed. This measures Jaro, not a general
+speedup for Go strings.

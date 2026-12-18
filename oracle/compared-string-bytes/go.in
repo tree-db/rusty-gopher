@@ -1,0 +1,8 @@
+package main
+import(m "fixture.invalid/comparebytes";"fmt")
+func obs(f func() bool)(r string){defer func(){if recover()!=nil{r="panic"}}();return fmt.Sprint(f())}
+func main(){ xs:=[]string{"","a","aaa","\xc3\xa9","\xc3\xaa","\xff\x00","\x80"};for _,a:=range xs{for _,b:=range xs{
+	for i:=-1;i<=len(a)+1;i++{for j:=-1;j<=len(b)+1;j++{for _,sw:=range []bool{false,true}{
+		fmt.Println(i,j,sw,obs(func()bool{return m.Equal(a,b,i,j)}),obs(func()bool{return m.Rebound(a,b,i,j,sw)}),obs(func()bool{return m.Skipped(a,b,i,j,sw)}),obs(func()bool{return m.Computed(a,b,i,j)}),obs(func()bool{return m.NonPair(a,i,0xff)}))
+	}}}
+}}}
