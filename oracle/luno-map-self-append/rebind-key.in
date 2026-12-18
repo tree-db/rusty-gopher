@@ -1,0 +1,4 @@
+package p
+type R struct{ M map[int][]int }
+func Mark(r *R)int{r.M=map[int][]int{1:{9}};return 1}
+func Run(r *R){r.M[Mark(r)]=append(r.M[1],2)}

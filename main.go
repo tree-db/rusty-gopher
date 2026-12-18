@@ -54,7 +54,8 @@ type Compiler struct {
 	localTestBufferReads  map[*ast.CallExpr]bool
 	localTestBufferEquals map[*ast.CallExpr]bool
 
-	namedMapOrder bool
+	namedMapOrder      bool
+	sliceMapValueOrder bool
 
 	firstOrderFunctionValues bool
 	callbackLiteralRangeOrder bool
@@ -2749,6 +2750,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
 		switch {
+		case e.c.sliceMapValueOrder:
+			guardedBuiltinGraph = "slice-valued maps"
 		case e.c.namedMapOrder:
 			guardedBuiltinGraph = "plain named maps"
 		case len(e.c.readerAtRecords) != 0:
@@ -3264,7 +3267,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 					}
 				}
 			}
-			e.checkNamedPanicOperands([]ast.Expr{host, x.Index, rhs}, "indexed store mixes calls with potentially trapping operands")
+			operands := []ast.Expr{host, x.Index, rhs}
+			if stable := e.mapSliceSelfAppend(n); stable != nil {
+				operands = stable
+			}
+			e.checkNamedPanicOperands(operands, "indexed store mixes calls with potentially trapping operands")
 			if m := e.mapType(e.p.Info.TypeOf(x.X), x); m != nil {
 				if n.Tok != token.ASSIGN {
 					e.reject(n, "only simple map assignment")
@@ -3956,6 +3963,7 @@ func (c *Compiler) emit() {
 	c.collectOrderedSliceFieldStores()
 	c.collectFirstOrderFunctionValues()
 	c.collectNamedMapOrder()
+	c.collectSliceMapValueOrder()
 	c.collectCallbackLiteralRanges()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec

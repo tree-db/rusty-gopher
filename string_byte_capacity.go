@@ -23,6 +23,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "slices.Grow"
 	case c.callbackLiteralRangeOrder:
 		feature = "literal test callback range"
+	case c.sliceMapValueOrder:
+		feature = "slice-valued maps"
 	case c.namedMapOrder:
 		feature = "plain named maps"
 	case c.firstOrderFunctionValues:

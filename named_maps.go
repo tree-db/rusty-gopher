@@ -17,7 +17,11 @@ func (e Emitter) nominalMap(t types.Type) *types.Named {
 		return nil
 	}
 	m, ok := n.Underlying().(*types.Map)
-	if !ok || !genericScalar(m.Key()) || goFloat64(m.Key()) || !genericScalar(m.Elem()) {
+	if !ok {
+		return nil
+	}
+	plain := genericScalar(m.Key()) && !goFloat64(m.Key()) && genericScalar(m.Elem())
+	if !plain && e.sliceMapValue(m) == nil {
 		return nil
 	}
 	return n

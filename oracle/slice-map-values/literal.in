@@ -1,0 +1,2 @@
+package p
+func Run(s []int)map[int][]int{return map[int][]int{1:s}}

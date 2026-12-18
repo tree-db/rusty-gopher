@@ -1,0 +1,2 @@
+package p
+func Set(m map[float64][]int){m[1]=nil}

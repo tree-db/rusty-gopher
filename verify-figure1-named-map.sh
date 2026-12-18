@@ -194,8 +194,8 @@ func Read(m M) int { return m[2] }
 GO
 try_refuse mapvalues 'type declaration is not a struct' <<'GO'
 package p
-type M map[int][]byte
-func Read(m M) []byte { return m[2] }
+type M map[int][][]byte
+func Read(m M) [][]byte { return m[2] }
 GO
 if [[ -n ${FIGURE1_ARCHIVE:-} ]]; then
  a="$FIGURE1_ARCHIVE"

@@ -1,0 +1,23 @@
+use go2rust_output::MODULE as g;
+use g::g_Graph as G;
+use go2rust_output::go_slice::Slice;
+use std::io::Read;
+fn push(h:&mut u64,v:i64){*h=(*h^(v as u64)).wrapping_mul(1099511628211);}
+fn list(h:&mut u64,s:&Slice<i64>){if s.is_nil(){push(h,-1);}push(h,s.len());push(h,s.cap());for v in s.to_vec(){push(h,v);}}
+fn main(){
+ std::panic::set_hook(Box::new(|_|{}));
+ let mut input=String::new();std::io::stdin().read_to_string(&mut input).unwrap();
+ let mut active=-1;let mut step=0;let mut g=g::g_New(Slice::literal(vec![-30,-31]));
+ for line in input.lines(){
+  let mut x=line.split_whitespace();let ep=x.next().unwrap().parse::<i64>().unwrap();let a=x.next().unwrap().parse::<i64>().unwrap();let b=x.next().unwrap().parse::<i64>().unwrap();
+  if ep!=active{active=ep;step=0;g=g::g_New(Slice::literal(vec![-30,-31]));}step+=1;
+  let old=G::g_Transitions(g.clone(),a);let old_len=old.len();let old_cap=old.cap();let nil_before=old.is_nil();
+  let trapped=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||G::g_AddTransition(g.clone(),a,b))).is_err();
+  if old.len()>0 && step%3==0 {old.set(0,-4100-step);}
+  let now=G::g_Transitions(g.clone(),a);let info=G::g_Info(g.clone());
+  let mut h=14695981039346656037u64;
+  list(&mut h,&G::g_Nodes(g.clone()));list(&mut h,&old);list(&mut h,&now);list(&mut h,&G::g_Transitions(g.clone(),b));list(&mut h,&info.g_StartingNodes);list(&mut h,&info.g_TerminalNodes);
+  push(&mut h,info.g_Transitions.len());push(&mut h,info.g_Transitions.cap());for e in info.g_Transitions.to_vec(){push(&mut h,e.g_From);push(&mut h,e.g_To);}
+  println!("{active}/{step}/{a}/{b}/{trapped}/{nil_before}/{old_len}/{old_cap}/{}/{}/{}/{}/{}/{}/{h:016x}",now.len(),now.cap(),G::g_IsValid(g.clone(),a),G::g_IsTerminal(g.clone(),a),G::g_IsValid(g.clone(),b),G::g_IsTerminal(g.clone(),b));
+ }
+}
