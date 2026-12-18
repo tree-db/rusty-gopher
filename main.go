@@ -185,6 +185,7 @@ type Compiler struct {
 	utf8RuneCodecOrder   bool
 	paddedDecimalOrder   bool
 	usesPaddedDecimal    bool
+	usesPaddedHex        bool
 	usesMap              bool
 	usesMapRange         bool
 	readOnlyCallMemo     map[readOnlyCallKey]readOnlyEffect

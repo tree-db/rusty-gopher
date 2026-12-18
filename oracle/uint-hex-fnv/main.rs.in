@@ -1,0 +1,16 @@
+use go2rust_output::{go_slice::Slice, __MODULE__::{g_Stamp,g_StampHash,g_Sum}};
+
+fn main() {
+    for i in 0u64..4096 {
+        let b: Vec<u8> = (0..i%257).map(|j| (199*i+31*j+j*j) as u8).collect();
+        let at = ((i>>1)%(b.len()+1) as u64) as i64;
+        let n = i.wrapping_mul(0x9e3779b185ebca87);
+        let d = n as i64;
+        println!("{} {}", g_Stamp(i as u8,n,(n>>32) as u32,d), g_StampHash(d,n));
+        let (h,empty,count,old) = g_Sum(Slice::literal(b),at);
+        println!("{h} {empty} {count} {old}");
+    }
+    println!("{}",g_Stamp(u8::MAX,u64::MAX,u32::MAX,-1));
+    let (h,empty,count,old) = g_Sum(Slice::default(),0);
+    println!("{h} {empty} {count} {old}");
+}
