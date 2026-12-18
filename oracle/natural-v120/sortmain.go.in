@@ -1,0 +1,39 @@
+package main
+
+import (
+	"fmt"
+	s "slices"
+	"strings"
+
+	cb "example.org/order-contract/callbacks"
+)
+
+func window(xs []int) []int {
+	fmt.Println("window", len(xs))
+	return xs[1 : len(xs)-1]
+}
+func local(a, b string) int {
+	fmt.Println("str-pair", a, b)
+	a, b = a[:1], b[:1]
+	return strings.Compare(a, b)
+}
+func ints(n int) {
+	xs := make([]int, n+2)
+	for i := range xs {
+		xs[i] = (i*i + 19*i + n*23) % 997
+	}
+	s.SortFunc((window)(xs), (cb.Int))
+	for _, x := range xs {
+		fmt.Println("int-out", x)
+	}
+}
+func main() {
+	for _, n := range []int{0, 1, 2, 11, 12, 13, 49, 50, 51, 120, 257} {
+		ints(n)
+	}
+	xs := []string{"b0", "a1", "c8", "a0", "c2", "b7", "a7", "a8", "a3", "b1", "b3", "b6", "a2"}
+	s.SortFunc(xs, local)
+	for _, x := range xs {
+		fmt.Println("str-out", x)
+	}
+}

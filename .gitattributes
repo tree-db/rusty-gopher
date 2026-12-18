@@ -24,3 +24,6 @@ upstream/natural-v100/** -text
 upstream/natural-v100/README.md whitespace=-blank-at-eof
 upstream/go-stock-stringslite/** -text
 generated/stringslite/** text eol=lf
+
+# Keep all canonical natural v1.2.0 files byte-identical across checkouts.
+upstream/natural-v120/** -text

@@ -1,0 +1,9 @@
+package callbacks
+
+import "fmt"
+
+// Observe the exact pinned callback order, not merely the sorted key set.
+func Int(a, b int) int {
+	fmt.Println("int-pair", a, b)
+	return a%7 - b%7
+}

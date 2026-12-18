@@ -1,0 +1,37 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/maruel/natural"
+)
+
+func input(s string) string {
+	if s == "_" {
+		return ""
+	}
+	b, e := hex.DecodeString(s)
+	if e != nil {
+		panic(e)
+	}
+	return string(b)
+}
+func main() {
+	in := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	for in.Scan() {
+		f := strings.Fields(in.Text())
+		a, b := input(f[0]), input(f[1])
+		fmt.Fprintln(out, natural.Compare(a, b), natural.Compare(b, a), natural.Less(a, b), strings.Compare(a, b))
+	}
+	if in.Err() != nil {
+		panic(in.Err())
+	}
+	if out.Flush() != nil {
+		panic("flush")
+	}
+}

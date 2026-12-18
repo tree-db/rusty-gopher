@@ -136,7 +136,8 @@ if [[ $(grep -c '^compare ' "$w/go.out") -le 1000 ]];then exit 1;fi
 grep -Fxq 'nil/empty true true true' "$w/go.out"
 grep -Fxq 'graph order true 7 7' "$w/go.out"
 grep -Fxq 'byte order true' "$w/go.out"
-translate() { "$w/gopher" translate --source "$w/go" --out "$w/$1" "${@:2}"; }
+# This is an execution/ordering proof, not a rustfmt qualification.
+translate() { "$w/gopher" translate --source "$w/go" --postprocess none --out "$w/$1" "${@:2}"; }
 translate rust
 translate repeat
 diff -ru "$w/rust" "$w/repeat"
@@ -181,14 +182,19 @@ if "$trap_target/debug/go2rust-output" >"$w/rust.trap" 2>"$w/rust.err";then exit
 grep -Fq 'chosen compare failure' "$w/rust.err"
 cmp "$w/go.trap" "$w/rust.trap"
 check_reject() {
+ local rc=0
  printf '%s\n' "$1" >"$w/go/main.go"
  (cd "$w/go"; go test -buildvcs=false .)
- if translate reject --postprocess none 2>"$w/diag";then exit 1;fi
- grep -Fq '"code":"unsupported"' "$w/diag"
- grep -Fq "$2" "$w/diag"
- test ! -e "$w/reject"
+ translate reject >"$w/diag" 2>&1 || rc=$?
+ if [[ $rc != 2 || -e "$w/reject" || -L "$w/reject" ]] || ! grep -Fq '"code":"unsupported"' "$w/diag" || ! grep -Fq "$2" "$w/diag";then
+   printf 'Unexpected comparator refusal (status %s):\n' "$rc" >&2
+   cat "$w/diag" >&2
+   return 1
+ fi
 }
-check_reject 'package main;import "slices";func order(a,b int)int{return a-b};func main(){slices.SortFunc([]int{1,2},order)}' 'inline comparator'
+# Direct package functions now have their own positive chronology replay.
+# A method value still captures a receiver and is not the same admitted form.
+check_reject 'package main;import "slices";type Ord struct{};func(Ord)order(a,b int)int{return a-b};func main(){slices.SortFunc([]int{1,2},Ord{}.order)}' 'inline comparator or a direct compiled package function'
 check_reject 'package main;import "slices";func main(){slices.SortFunc([]float64{1,2},func(a,b float64)int{return 0})}' 'only builtin string or int'
 check_reject 'package main;import "slices";func main(){n:=0;slices.SortFunc([]int{1,2},func(a,b int)int{n++;return a-b});_=n}' 'cannot rebind a captured variable'
 echo 'PASS: pinned in-place SortFunc, 184 ordered/duplicate/adversarial state traces, raw bytes, alias, partial panic state, changed-threshold detection and scope refusals'

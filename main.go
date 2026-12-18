@@ -233,6 +233,9 @@ type Compiler struct {
 	usesTestPackets      bool
 	usesSlice            bool
 	usesSlicesSort       bool
+	usesNamedSortFunc    bool
+	namedSortFuncOrder   bool
+	stringsCompareOrder bool
 	usesOrderedSort      bool
 	usesSlicesEqual      bool
 	usesSlicesGrow       bool
@@ -1895,6 +1898,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if e.exactStringsCompare(n) {
+			return e.emitStringsCompare(n)
+		}
 		if e.exactBytesLexCompare(n) {
 			return e.emitBytesLexCompare(n)
 		}
@@ -2661,6 +2667,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "constant string array test rows"
 		case e.c.bytealgOrder:
 			guardedBuiltinGraph = "native stock byte algorithms"
+		case e.c.stringsCompareOrder:
+			guardedBuiltinGraph = "strings.Compare"
+		case e.c.namedSortFuncOrder:
+			guardedBuiltinGraph = "named slices.SortFunc callbacks"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -3718,6 +3728,7 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectDecimalUint64Order()
+	c.collectNewStringOrdering()
 	c.collectConstStringArrayRowsOrder()
 	c.collectReaderAtFields()
 	c.collectEmptyMapValueOrder()
