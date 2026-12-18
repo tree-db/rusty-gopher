@@ -88,7 +88,7 @@ See FEATURE-HISTORY.md for earlier versions.
 
 ### Bounded external test fixture initialization
 
-- A checked external test `init()` can populate a same-file private slice of plain records through a bounded integer-range loop of direct builtin appends. Table fields may use typed constants, the exact loop index, raw-byte string literals, concatenation and bounded calls to the original standard `strings.Repeat`. The generated Rust materializes those immutable values without invoking Go. Direct range and builtin `len` are the only admitted table uses after init; writes, aliases, capacity observations, arbitrary initializer calls and unproved init bodies refuse before output.
+- A checked external test `init()` can populate a same-file private slice of plain records through a bounded integer-range loop of direct builtin appends. Table fields may use typed constants, the exact loop index, raw-byte string literals, concatenation and bounded calls to the original standard `strings.Repeat`. The generated Rust materializes those immutable values without invoking Go. A separate 64 KiB conservative inline-construction budget charges the explicit seed and loop-body literals and their expression work; runtime loop repeats don't consume that budget. Direct range and builtin `len` are the only admitted table uses after init; writes, aliases, capacity observations, arbitrary initializer calls and unproved init bodies refuse before output.
 - [Native replay](verify-external-table-init.sh) runs the unchanged real fixture's external units and example, verifies the full Go→Rust file mapping, and probes before-init visibility, side effects, traps and unsupported uses. This is not general package init or global mutation support.
 
 ### Native Go table-driven test helpers

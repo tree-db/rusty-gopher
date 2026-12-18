@@ -12,6 +12,12 @@ import (
 const (
 	externalInitRowLimit  = 4096
 	externalInitByteLimit = 1 << 20
+
+	// Leave room for Rust debug temporaries in the default test-thread
+	// stack. Count explicit record constructions, not loop iterations:
+	// the emitted loop reuses its stack slots.
+	externalInitInlineBudget int64 = 64 << 10
+	externalFixtureIndexName       = "_g_external_fixture_index"
 )
 
 // A pure external-test fixture initialization can be represented by an
@@ -148,10 +154,54 @@ func (c *Compiler) planExternalTableInit(p *Package, f *ast.File, fn *ast.FuncDe
 		}
 		byteBound += width
 	}
+	if !externalInitFitsInlineBudget(rowType, plan) {
+		return nil, nil, "explicit fixture construction exceeds the 64 KiB native inline budget"
+	}
 	if diagnosis := c.proveExternalInitUses(p, table, plan); diagnosis != "" {
 		return nil, nil, diagnosis
 	}
 	return table, plan, ""
+}
+
+// The TLS body has one push per literal in the seed and loop body.
+// Even sequential pushes can leave distinct debug stack slots. Charge each
+// emitted row, including its zero-filled fields, using the widest current
+// Rust string layout. Also charge expression work (such as nested string
+// construction or large explicit byte vectors) even when the resulting
+// string is empty. The separate runtime row/byte limits still apply.
+func externalInitFitsInlineBudget(t *types.Named, p *externalTableInit) bool {
+	st := t.Underlying().(*types.Struct)
+	var rowSize int64
+	for i := 0; i < st.NumFields(); i++ {
+		size, _ := fixedRecordFieldStorage(st.Field(i).Type())
+		if size == 0 {
+			return false
+		}
+		// All admitted scalar alignments are at most eight bytes.
+		rowSize += (size + 7) / 8 * 8
+	}
+	remaining := externalInitInlineBudget
+	charge := func(row ast.Expr) bool {
+		remaining -= rowSize
+		ast.Inspect(row, func(n ast.Node) bool {
+			if _, ok := n.(ast.Expr); ok {
+				remaining -= 24 // widest emitted scalar temporary (Str)
+			}
+			return remaining >= 0
+		})
+		return remaining >= 0
+	}
+	for _, row := range p.seed.Elts {
+		if !charge(row) {
+			return false
+		}
+	}
+	for _, row := range p.rows {
+		if !charge(row) {
+			return false
+		}
+	}
+	return true
 }
 
 func externalInitCount(p *Package, x ast.Expr) (int64, bool) {
@@ -357,13 +407,14 @@ func (e Emitter) externalTableDecl(v *types.Var, p *externalTableInit) (string, 
 	for _, row := range p.seed.Elts {
 		fmt.Fprintf(&out, "_g_fixture_rows.push(%s);\n", e.eval(row, rowType))
 	}
-	index := "_g_unused_fixture_index"
-	if p.index != nil {
-		index = e.object(p.index, p.index.Name())
-	}
-	fmt.Fprintf(&out, "for %s in 0i64..%di64 {\n", index, p.steps)
+	// The ordinary g_<identifier> pattern would bind a same-file
+	// thread-local global instead of declaring a loop variable in Rust.
+	// Override only this typed Go binding, and only inside the row body.
+	body := e
+	body.externalFixtureIndex = p.index
+	fmt.Fprintf(&out, "for %s in 0i64..%di64 {\n", externalFixtureIndexName, p.steps)
 	for _, row := range p.rows {
-		fmt.Fprintf(&out, "_g_fixture_rows.push(%s);\n", e.eval(row, rowType))
+		fmt.Fprintf(&out, "_g_fixture_rows.push(%s);\n", body.eval(row, rowType))
 	}
 	fmt.Fprintf(&out, "}\n<%s>::literal(_g_fixture_rows)\n}; }\n", typ)
 	return out.String(), symbol + " as " + name(v.Name()), true

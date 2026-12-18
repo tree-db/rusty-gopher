@@ -667,6 +667,8 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	externalFixtureIndex *types.Var
+
 	typedRecover     *typedRecoverPlan
 	staticDefers     bool
 	benchmark        *types.Var
@@ -773,6 +775,9 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 	return ""
 }
 func (e Emitter) object(o types.Object, s string) string {
+	if e.externalFixtureIndex != nil && o == e.externalFixtureIndex {
+		return externalFixtureIndexName
+	}
 	if capture := e.recursiveBorrow[o]; capture != "" {
 		return "(*" + capture + ")"
 	}
