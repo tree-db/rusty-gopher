@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import re
 from statistics import median
+from fractions import Fraction
 
 
 def require(ok, message):
@@ -104,7 +105,27 @@ def schema(header, m, initial, plan=None):
     return dims, iters, total, grid
 
 
-def audit(directory, initial=False, plan=None):
+def pair_effects(mode, count, pairs):
+    """Descriptive within-round changes, never pass/fail based on performance."""
+    delta = [after-before for before,after in pairs]
+    result = dict(rounds=len(pairs), lower_after=sum(v<0 for v in delta),
+                  tied=sum(v==0 for v in delta), higher_after=sum(v>0 for v in delta))
+    # Counts can be zero; an arithmetic delta has a meaning even at 0 -> 0.
+    # Keep integer totals until division so adjacent large values do not tie.
+    result["median_delta_per_iteration"] = round(float(Fraction(median_fraction(delta), count)), 6)
+    if mode == "time":
+        result["median_after_over_before"] = round(float(median_fraction(
+            [Fraction(after,before) for before,after in pairs])), 6)
+    return result
+
+
+def median_fraction(values):
+    values=sorted(values)
+    a,b=values[(len(values)-1)//2],values[len(values)//2]
+    return (Fraction(a)+b)/2
+
+
+def audit(directory, initial=False, plan=None, *, effects=None):
     directory = Path(directory)
     meta = json.loads((directory/"environment.json").read_text())
     rounds = integer("rounds",meta["rounds"],3)
@@ -138,7 +159,7 @@ def audit(directory, initial=False, plan=None):
         checksum = integer("checksum",r["checksum"])
         cell = cells.setdefault(key, {})
         require((rnd,lane) not in cell, f"duplicate {key} round {rnd} lane {lane}")
-        cell[(rnd,lane)] = (value/count,checksum)
+        cell[(rnd,lane)] = (value/count,checksum,value)
     require(set(cells)==set(grid), "missing entire raw condition")
     reported = {}
     for r in summary:
@@ -155,6 +176,15 @@ def audit(directory, initial=False, plan=None):
             advertised = float(reported[key][lane])
             require(math.isfinite(advertised) and advertised==computed,
                     f"{key} {lane}: report says {advertised}, raw samples say {computed}")
+    if effects is not None:
+        for key in sorted(cells):
+            mode,count=grid[key]
+            reps=rounds if mode=="time" else 3
+            pairs=[(cells[key][(i,"before")][2],cells[key][(i,"after")][2]) for i in range(reps)]
+            effects.append(dict(condition=dict(zip(dims,key)),
+                                source_iteration_column=iters,
+                                delta_unit="ns/iteration" if mode=="time" else "allocator events/iteration",
+                                **pair_effects(mode,count,pairs)))
     return len(cells),len(raw)
 
 
@@ -163,6 +193,8 @@ if __name__=="__main__":
     parser.add_argument("directories",nargs="+",type=Path)
     parser.add_argument("--initial-int-grid",action="store_true",help="old explicit sparse+dense-only int-append workload, not current expanded grid")
     parser.add_argument("--app-plan",type=Path,help="trusted per-application grid outside the receipt; for app/case/time+alloc harnesses")
+    parser.add_argument("--paired-effects",action="store_true",
+                        help="emit verified before/after round effects as JSON; no performance threshold")
     args=parser.parse_args()
     if args.app_plan and args.initial_int_grid:
         parser.error("choose --app-plan or --initial-int-grid, not both")
@@ -172,9 +204,17 @@ if __name__=="__main__":
             plan=load_app_plan(args.app_plan)
         except (OSError,ValueError) as e:
             parser.error(str(e))
+    reports=[]
     for d in args.directories:
+        effects=[] if args.paired_effects else None
         try:
-            cases, samples=audit(d,args.initial_int_grid,plan)
+            cases, samples=audit(d,args.initial_int_grid,plan,effects=effects)
         except (OSError,KeyError,TypeError,ValueError,csv.Error) as e:
             parser.exit(1,f"{d}: {e}\n")
-        print(f"{d}: {cases} complete conditions, {samples} paired process samples and all medians verified")
+        if effects is None:
+            print(f"{d}: {cases} complete conditions, {samples} paired process samples and all medians verified")
+        else:
+            reports.append(dict(directory=str(d),conditions=cases,samples=samples,effects=effects))
+    if args.paired_effects:
+        print(json.dumps(dict(schema="paired-effects/v1",baseline="before",candidate="after",receipts=reports),
+                         indent=2,allow_nan=False))
