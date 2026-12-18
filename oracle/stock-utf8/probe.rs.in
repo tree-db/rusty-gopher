@@ -1,0 +1,94 @@
+use go2rust_output::{go_slice::Slice, go_string::Str, @PKG@ as u};
+use std::io::{self, BufRead, Write};
+fn to_hex(p: &Slice<u8>) -> String {
+    (0..p.len())
+        .map(|i| format!("{:02x}", p.get(i as usize)))
+        .collect()
+}
+fn from_hex(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+fn main() {
+    assert_eq!(
+        (u::g_RuneError, u::g_RuneSelf, u::g_MaxRune, u::g_UTFMax),
+        (0xfffd, 0x80, 0x10ffff, 4)
+    );
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for row in io::stdin().lock().lines() {
+        let row = row.unwrap();
+        let (kind, data) = row.split_once(' ').unwrap();
+        match kind {
+            "B" => {
+                let raw = if data == "-" { vec![] } else { from_hex(data) };
+                let first = raw.first().copied().unwrap_or(0);
+                let s = Str::new(&raw);
+                let p = if data == "-" {
+                    Slice::default()
+                } else {
+                    Slice::literal(raw)
+                };
+                let (r, n) = u::g_DecodeRune(p.clone());
+                let (rs, ns) = u::g_DecodeRuneInString(s.clone());
+                let (l, m) = u::g_DecodeLastRune(p.clone());
+                let (ls, ms) = u::g_DecodeLastRuneInString(s.clone());
+                writeln!(
+                    out,
+                    "B {} {} {r}:{n} {rs}:{ns} {l}:{m} {ls}:{ms} {} {} {} {} {}",
+                    u::g_FullRune(p.clone()),
+                    u::g_FullRuneInString(s.clone()),
+                    u::g_RuneCount(p.clone()),
+                    u::g_RuneCountInString(s.clone()),
+                    u::g_RuneStart(first),
+                    u::g_Valid(p),
+                    u::g_ValidString(s)
+                )
+                .unwrap();
+            }
+            "R" => {
+                let (r, c) = data.split_once(' ').unwrap();
+                let r: i32 = r.parse().unwrap();
+                let c: i64 = c.parse().unwrap();
+                let buf = Slice::literal(vec![204; 8]);
+                let w = u::g_EncodeRune(buf.view(Some(3), None, None), r);
+                let store = Slice::literal(vec![0, 128, 255, 15, 23, 42, 77, 88]);
+                let start = if c < 0 {
+                    Slice::default()
+                } else {
+                    store.view(None, Some(2), Some(c as usize))
+                };
+                let p = u::g_AppendRune(start, r);
+                writeln!(
+                    out,
+                    "R {} {} {w}:{} {}:{}:{}:{}",
+                    u::g_RuneLen(r),
+                    u::g_ValidRune(r),
+                    to_hex(&buf),
+                    p.len(),
+                    p.cap(),
+                    to_hex(&p),
+                    to_hex(&store)
+                )
+                .unwrap();
+            }
+            "P" => {
+                let (r, n) = data.split_once(' ').unwrap();
+                let r: i32 = r.parse().unwrap();
+                let n: usize = n.parse().unwrap();
+                let buf = Slice::literal(vec![204; 8]);
+                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    u::g_EncodeRune(buf.view(Some(3), Some(3 + n), None), r)
+                }));
+                let (w, trapped) = match res {
+                    Ok(w) => (w, false),
+                    Err(_) => (0, true),
+                };
+                writeln!(out, "P {w} {trapped} {}", to_hex(&buf)).unwrap();
+            }
+            _ => panic!("bad row kind"),
+        }
+    }
+}
