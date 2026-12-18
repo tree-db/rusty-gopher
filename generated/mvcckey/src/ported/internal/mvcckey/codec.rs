@@ -96,7 +96,7 @@ pub fn g_Append(
         false,
     );
     g_dst = crate::p_885e3c9059401e31::g_appendEscaped((g_dst).clone(), (g_logical).clone());
-    g_dst = ((g_dst).clone()).append_values(vec![(0u8), (0u8)], 1, false);
+    g_dst = ((g_dst).clone()).append_borrowed_values(&[(0u8), (0u8)], 1, false);
     let g_suffix = {
         let _g_array_owned: [u8; 8] = std::array::from_fn(|_| Default::default());
         crate::go_slice::Slice::<u8>::literal(_g_array_owned.to_vec())
@@ -207,8 +207,8 @@ pub fn g_DecodeAppend(
                         .get(usize::try_from(g_i).expect("slice bound out of range"))
                         != (0u8))
                     {
-                        g_dst = ((g_dst).clone()).append_values(
-                            vec![((g_physical).clone())
+                        g_dst = ((g_dst).clone()).append_borrowed_values(
+                            &[((g_physical).clone())
                                 .get(usize::try_from(g_i).expect("slice bound out of range"))],
                             1,
                             false,
@@ -217,7 +217,7 @@ pub fn g_DecodeAppend(
                         break 'go_body_3478;
                     }
                 }
-                g_dst = ((g_dst).clone()).append_values(vec![(0u8)], 1, false);
+                g_dst = ((g_dst).clone()).append_borrowed_values(&[(0u8)], 1, false);
                 g_i = g_i.wrapping_add((2i64));
             }
         }
@@ -552,7 +552,7 @@ pub fn g_AppendKeyVersionsLower(
     );
     g_dst = crate::p_885e3c9059401e31::g_appendEscaped((g_dst).clone(), (g_logical).clone());
     return (
-        ((g_dst).clone()).append_values(vec![(0u8), (0u8)], 1, false),
+        ((g_dst).clone()).append_borrowed_values(&[(0u8), (0u8)], 1, false),
         <Option<std::rc::Rc<crate::go_string::Str>>>::default(),
     );
 }
@@ -736,11 +736,11 @@ pub fn g_appendEscaped(
             let g_b = _grvalue;
             {
                 if (g_b == (0u8)) {
-                    g_dst = ((g_dst).clone()).append_values(vec![(0u8), (255u8)], 1, false);
+                    g_dst = ((g_dst).clone()).append_borrowed_values(&[(0u8), (255u8)], 1, false);
                     continue 'go_loop_9577;
                 }
             }
-            g_dst = ((g_dst).clone()).append_values(vec![g_b], 1, false);
+            g_dst = ((g_dst).clone()).append_borrowed_values(&[g_b], 1, false);
         }
     }
     return (g_dst).clone();

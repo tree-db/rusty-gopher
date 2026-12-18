@@ -27,3 +27,6 @@ generated/stringslite/** text eol=lf
 
 # Keep all canonical natural v1.2.0 files byte-identical across checkouts.
 upstream/natural-v120/** -text
+
+# This fixture replays byte-for-byte against Linux compiler output.
+generated/jackc-pgx-pgio-all/** text eol=lf

@@ -32,6 +32,7 @@ done
 diff -rq "$w/prod-a" "$w/prod-b"
 diff -rq "$w/write-a" "$w/write-b"
 diff -rq "$w/all-a" "$w/all-b"
+diff -rq "$w/all-a" "$d/generated/jackc-pgx-pgio-all"
 rc=0
 translate --tests unit --test-file read_test.go --out "$w/read-only-refusal" > "$w/read-only-init-frontier.log" 2>&1 || rc=$?
 [[ $rc == 2 && ! -e "$w/read-only-refusal" && ! -L "$w/read-only-refusal" ]]

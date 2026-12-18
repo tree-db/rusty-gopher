@@ -407,7 +407,7 @@ unreachable!("Go exhaustive result switch fell through");
 pub fn g_AppendRune(mut g_p: crate::go_slice::Slice<u8>, mut g_r: i32) -> crate::go_slice::Slice<u8> {
 {
 if ((g_r as u32) <= (127u32)) {
-return ((g_p).clone()).append_values(vec![(g_r as u8)], 1, false);
+return ((g_p).clone()).append_borrowed_values(&[(g_r as u8)], 1, false);
 }
 }
 return crate::p_b80db920fbbb25c9::g_appendRuneNonASCII((g_p).clone(), g_r);
@@ -416,19 +416,19 @@ pub fn g_appendRuneNonASCII(mut g_p: crate::go_slice::Slice<u8>, mut g_r: i32) -
 'go_switch_12749: {
 let mut g_i: u32 = (g_r as u32);
 if ((g_i <= (2047u32))) {
-return ((g_p).clone()).append_values(vec![((192u8) | ({ let _gsval: i32 = g_r; let _gscount = u64::try_from((6u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8)), ((128u8) | ((g_r as u8) & (63u8)))], 1, false);
+return ((g_p).clone()).append_borrowed_values(&[((192u8) | ({ let _gsval: i32 = g_r; let _gscount = u64::try_from((6u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8)), ((128u8) | ((g_r as u8) & (63u8)))], 1, false);
 break 'go_switch_12749;
 }
 if ((g_i < (55296u32))) || ((((57343u32) < g_i) && (g_i <= (65535u32)))) {
-return ((g_p).clone()).append_values(vec![((224u8) | ({ let _gsval: i32 = g_r; let _gscount = u64::try_from((12u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8)), ((128u8) | (({ let _gsval: i32 = g_r; let _gscount = u64::try_from((6u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8) & (63u8))), ((128u8) | ((g_r as u8) & (63u8)))], 1, false);
+return ((g_p).clone()).append_borrowed_values(&[((224u8) | ({ let _gsval: i32 = g_r; let _gscount = u64::try_from((12u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8)), ((128u8) | (({ let _gsval: i32 = g_r; let _gscount = u64::try_from((6u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8) & (63u8))), ((128u8) | ((g_r as u8) & (63u8)))], 1, false);
 break 'go_switch_12749;
 }
 if (((g_i > (65535u32)) && (g_i <= (1114111u32)))) {
-return ((g_p).clone()).append_values(vec![((240u8) | ({ let _gsval: i32 = g_r; let _gscount = u64::try_from((18u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8)), ((128u8) | (({ let _gsval: i32 = g_r; let _gscount = u64::try_from((12u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8) & (63u8))), ((128u8) | (({ let _gsval: i32 = g_r; let _gscount = u64::try_from((6u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8) & (63u8))), ((128u8) | ((g_r as u8) & (63u8)))], 1, false);
+return ((g_p).clone()).append_borrowed_values(&[((240u8) | ({ let _gsval: i32 = g_r; let _gscount = u64::try_from((18u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8)), ((128u8) | (({ let _gsval: i32 = g_r; let _gscount = u64::try_from((12u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8) & (63u8))), ((128u8) | (({ let _gsval: i32 = g_r; let _gscount = u64::try_from((6u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8) & (63u8))), ((128u8) | ((g_r as u8) & (63u8)))], 1, false);
 break 'go_switch_12749;
 }
 {
-return ((g_p).clone()).append_values(vec![(239u8), (191u8), (189u8)], 1, false);
+return ((g_p).clone()).append_borrowed_values(&[(239u8), (191u8), (189u8)], 1, false);
 }
 }
 unreachable!("Go exhaustive result switch fell through");

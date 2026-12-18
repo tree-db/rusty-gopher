@@ -1,0 +1,55 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5/internal/pgio"
+)
+
+func number(i int) int {
+	n, err := strconv.Atoi(os.Args[i])
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+func main() {
+	width, batch, spare, n := number(1), number(2), number(3), number(4)
+	seed := make([]byte, 0, spare)
+	var sum uint64
+	count := os.Args[5] == "alloc"
+	var before, after runtime.MemStats
+	if count {
+		runtime.ReadMemStats(&before)
+	}
+	t := time.Now()
+	for i := 0; i < n; i++ {
+		b := seed
+		for j := 0; j < batch; j++ {
+			x := uint64(i+j) * 0x9e3779b97f4a7c15
+			switch width {
+			case 2:
+				b = pgio.AppendUint16(b, uint16(x))
+			case 4:
+				b = pgio.AppendUint32(b, uint32(x))
+			case 8:
+				b = pgio.AppendUint64(b, x)
+			default:
+				panic("unsupported width")
+			}
+		}
+		sum += uint64(b[(i*7)%len(b)]) + uint64(len(b)) + uint64(cap(b))
+	}
+	ns := time.Since(t).Nanoseconds()
+	if count {
+		runtime.ReadMemStats(&after)
+		fmt.Println(after.Mallocs-before.Mallocs, sum)
+		return
+	}
+	fmt.Println(ns, sum)
+}

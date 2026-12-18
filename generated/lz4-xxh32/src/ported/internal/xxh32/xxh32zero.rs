@@ -18,7 +18,7 @@ impl crate::p_b7c370bff9602fee::g_XXHZero {
 pub fn g_Sum(mut g_xxh: Self, mut g_b: crate::go_slice::Slice<u8>) -> crate::go_slice::Slice<u8> {
 let g_xxh = crate::go_ptr::Ptr::new(g_xxh);
 let mut g_h32: u32 = { let _g_receiver = g_xxh.clone(); crate::p_b7c370bff9602fee::g_XXHZero::g_Sum32(_g_receiver) };
-return ((g_b).clone()).append_values(vec![(g_h32 as u8), ({ let _gsval: u32 = g_h32; let _gscount = u64::try_from((8u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u32 = g_h32; let _gscount = u64::try_from((16u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u32 = g_h32; let _gscount = u64::try_from((24u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8)], 1, false);
+return ((g_b).clone()).append_borrowed_values(&[(g_h32 as u8), ({ let _gsval: u32 = g_h32; let _gscount = u64::try_from((8u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u32 = g_h32; let _gscount = u64::try_from((16u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u32 = g_h32; let _gscount = u64::try_from((24u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8)], 1, false);
 }
 }
 impl crate::p_b7c370bff9602fee::g_XXHZero {
