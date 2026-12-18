@@ -28,6 +28,9 @@ func (e Emitter) staticTestStringer(typ types.Type) *types.Func {
 		if f := e.closedScalarStringer(typ); f != nil {
 			return f
 		}
+		if f := e.staticFixedFloatStringer(typ); f != nil {
+			return f
+		}
 	}
 	return e.staticValueStringer(typ, make(map[*types.Func]bool), e.production()).fn
 }

@@ -1,0 +1,44 @@
+package main
+
+import (
+    "bufio"
+    "fmt"
+    "math"
+    "os"
+    "strconv"
+    "strings"
+
+    "github.com/golang/geo/s1"
+)
+
+func read(s string) float64 {
+    b, err := strconv.ParseUint(s,16,64)
+    if err != nil { panic(err) }
+    return math.Float64frombits(b)
+}
+
+func show(v float64) string {
+    if math.IsNaN(v) { return "nan" }
+    return fmt.Sprintf("%016x",math.Float64bits(v))
+}
+
+func main(){
+    scan := bufio.NewScanner(os.Stdin)
+    w := bufio.NewWriter(os.Stdout)
+    defer func(){if err:=w.Flush();err!=nil{panic(err)}}()
+    for scan.Scan(){
+        f:=strings.Fields(scan.Text())
+        if len(f)!=4 {panic("bad row")}
+        a, b,c,d := s1.Angle(read(f[0])),read(f[1]),read(f[2]),read(f[3])
+        i := s1.IntervalFromEndpoints(b,c)
+        j := s1.IntervalFromPointPair(c,d)
+        ch := s1.ChordAngleFromSquaredLength(math.Abs(b))
+        tr := s1.ChordAngleFromAngle(s1.Angle(math.Abs(c)))
+        fmt.Fprintf(w,"%s %s %d %s %s %s %t %s %s %s %s %s %s | %s %s\n",
+            show(float64(a.Normalized())),show(a.Degrees()),a.E7(),a.String(),
+            show(i.Lo),show(i.Hi),i.Contains(d),show(i.Project(d)),
+            show(float64(i.DirectedHausdorffDistance(j))),show(float64(ch.Successor())),show(float64(ch.Predecessor())),
+            show(i.Union(j).Lo),show(i.Intersection(j).Hi),show(float64(tr)),show(float64(ch.Angle())))
+    }
+    if err:=scan.Err();err!=nil{panic(err)}
+}

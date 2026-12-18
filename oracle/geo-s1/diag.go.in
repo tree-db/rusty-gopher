@@ -1,0 +1,3 @@
+package main
+import("bufio";"fmt";"math";"os";"strconv")
+func main(){s:=bufio.NewScanner(os.Stdin);for s.Scan(){v,e:=strconv.ParseUint(s.Text(),16,64);if e!=nil{panic(e)};fmt.Printf("%v\n",math.Float64frombits(v))}}

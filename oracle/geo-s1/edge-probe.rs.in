@@ -1,0 +1,5 @@
+use go2rust_output::PKG::g_Pair;
+use std::io::{self,BufRead};
+fn read(s:&str)->f64{f64::from_bits(u64::from_str_radix(s,16).unwrap())}
+fn show(x:f64)->String{if x.is_nan(){"nan".into()}else{format!("{:016x}",x.to_bits())}}
+fn main(){for l in io::stdin().lock().lines(){let l=l.unwrap();let mut p=l.split_ascii_whitespace();let (x,y)=g_Pair(read(p.next().unwrap()),read(p.next().unwrap()));println!("{} {}",show(x),show(y));}}

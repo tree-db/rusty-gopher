@@ -200,6 +200,15 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend(crate::go_string::go_quote(item)); } _g_error_line.push(93); ", y)
 			continue
 		}
+
+		if diagnostics && d.verb == 'v' {
+			if sl, ok := types.Unalias(typ).(*types.Slice); ok && types.Identical(sl.Elem(), types.Typ[types.Float64]) {
+				e.c.usesShortFloatDiag = true
+				sliceDisplay = true
+				fmt.Fprintf(&b, "_g_error_line.push(b'['); %s.with_values(|data| { for (i, &v) in data.iter().enumerate() { if i != 0 { _g_error_line.push(b' '); } crate::go_string::append_test_short_f64(&mut _g_error_line, v); } }); _g_error_line.push(b']'); ", y)
+				continue
+			}
+		}
 		if diagnostics && d.verb == 'v' && testStringSlice(typ) {
 			sliceDisplay = true
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend_from_slice(item.bytes()); } _g_error_line.push(93); ", y)
@@ -259,6 +268,14 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				continue
 			}
 
+			if e.nominalScalar(typ) != nil && goFloat64(typ) {
+				set := types.NewMethodSet(typ)
+				if set.Lookup(nil, "Format") == nil && set.Lookup(nil, "Error") == nil && set.Lookup(nil, "String") == nil {
+					e.c.usesShortFloatDiag = true
+					fmt.Fprintf(&b, "crate::go_string::append_test_short_f64(&mut _g_error_line, %s); ", y)
+					continue
+				}
+			}
 			bt, _ := typ.Underlying().(*types.Basic)
 			if bt != nil && bt.Info()&(types.IsInteger|types.IsBoolean|types.IsFloat) != 0 && types.NewMethodSet(typ).Len() == 0 {
 				e.basic(typ, x)

@@ -281,8 +281,11 @@ type Compiler struct {
 	testErrorRows          map[*types.Struct]bool
 	floatTestRows          bool
 
-	exactFloatMath   map[string]bool
-	floatFixedFormat bool
+	exactFloatMath       map[string]bool
+	floatFixedFormat     bool
+	usesFixedFloatString bool
+	usesShortFloatDiag   bool
+	allowHostTrig        bool
 
 	usesIndexedStringAppend   bool
 	usesPrivateConstBytes     bool
@@ -352,6 +355,7 @@ func run() (exit int) {
 	out := f.String("out", "", "new output directory")
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
+	hostTrig := f.Bool("allow-host-trig", false, "opt into Rust host transcendental math (not Go bit-identical)")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
@@ -411,6 +415,7 @@ func run() (exit int) {
 		fail("test-byte-capacity", "requires an explicit module package, included tests, and the pinned heap profile")
 	}
 	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits)
+	c.allowHostTrig = *hostTrig
 	if *testByteCap {
 		c.collectTestByteCapacity(*selector)
 	}
@@ -2072,7 +2077,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
-					case "math.Abs", "math.Inf", "math.Min", "math.Max", "math.Hypot", "math.Sqrt":
+					case "math.Abs", "math.Inf", "math.Min", "math.Max", "math.Hypot", "math.Sqrt", "math.Remainder", "math.Nextafter", "math.Sin", "math.Cos", "math.Tan", "math.Asin", "math.Atan":
 						fn, ok := info.Uses[sel.Sel].(*types.Func)
 						if !ok || fn.Pkg() != pkg.Imported() {
 							e.reject(n, "wrong typed origin for math adapter")
@@ -2089,6 +2094,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						e.markFloat()
 						e.c.usesFloor = true
 						return "{ let _g_floor = " + e.eval(n.Args[0], types.Typ[types.Float64]) + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"
+					case "strconv.FormatFloat":
+						return e.emitFixedFloatString(n)
 					case "reflect.DeepEqual":
 						return e.equalTestValues(n)
 					case "fmt.Sprintf":
@@ -2271,6 +2278,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							e.reject(arg, "Go binary32 formatting not lowered")
 						}
 						if goFloat64(t) {
+							if e.example && e.c.pkgs["fmt"] == nil {
+								if fn := e.staticFixedFloatStringer(t); fn != nil {
+									args = append(args, e.emitStaticTestStringer(arg, t, fn, e.eval(arg, nil)))
+									continue
+								}
+							}
 							e.reject(arg, "Go binary64 formatting not lowered")
 						}
 						if e.nominalScalar(t) != nil {
@@ -3508,6 +3521,7 @@ func (c *Compiler) emit() {
 	var top strings.Builder
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
+
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		pn := packageName(k)
@@ -3883,6 +3897,9 @@ func (c *Compiler) emit() {
 	c.emitStringCursors(&top)
 	c.emitUTF8RuneCodecs(&top)
 	c.emitRuneUnicode(&top)
+	if c.usesShortFloatDiag {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], shortFloatTestRuntime...)
+	}
 	if c.usesSharpUnicode {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], sharpUnicodeRuntime...)
 	}
