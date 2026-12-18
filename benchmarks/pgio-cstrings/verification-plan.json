@@ -1,0 +1,1 @@
+{"app":"pgio-cstrings","source_manifest":"6b5e83a8a8c3341bfafe608d8499964ac24de31ac90f583188c97cccaf2717f3","time_calls":{"single-short":180000,"single-long":9000,"early-tail":60000,"packed-64":12000,"packed-512":1000,"missing":9000,"sticky":9000},"count_calls":256,"scaled_time":true}

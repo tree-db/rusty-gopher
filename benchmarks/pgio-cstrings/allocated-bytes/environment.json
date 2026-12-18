@@ -1,0 +1,7 @@
+{
+  "cpu": 0,
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "rounds": 6,
+  "workload_sha256": "bf1800d778c317783d1182caf2930635a462dce9dac122813038d6a7c8fefa0a",
+  "scope": "Rust allocator requested bytes, not resident or retained bytes"
+}

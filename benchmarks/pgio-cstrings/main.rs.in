@@ -1,0 +1,9 @@
+use go2rust_output::{MODULE as p,go_slice::Slice};use std::{env,hint::black_box,time::Instant};
+fn main(){let a:Vec<_>=env::args().collect();let c=a[1].as_str();let n=a[2].parse::<usize>().unwrap();
+let (batch,width,tail,bad)=match c{"single-long"=>(1,4096,0,false),"early-tail"=>(1,8,8192,false),"packed-64"=>(64,8,0,false),"packed-512"=>(512,8,0,false),"missing"|"sticky"=>(1,4096,0,true),_=>(1,8,0,false)};
+let len=1+batch*(width+1)+tail+1;let mut b:Vec<u8>=(0..len).map(|i|(1+i%251)as u8).collect();if !bad{for i in 0..batch{b[1+i*(width+1)+width]=0;}}
+let buf=Slice::literal(b).view(Some(1),Some(len-1),Some(len-1));let mut sum=0u64;let first=events();let start=Instant::now();
+for _ in 0..n{let r=p::g_NewReader(black_box(buf.clone()));for _ in 0..batch{let v=p::g_Reader::g_CString(r.clone());if bad {assert!(v.is_nil()&&p::g_Reader::g_Err(r.clone()).is_some());sum+=3;continue;}
+assert_eq!(v.len()as usize,width);sum+=v.get(0)as u64+v.get(width-1)as u64+v.len()as u64;}
+if c=="sticky"{assert!(p::g_Reader::g_CString(r.clone()).is_nil()&&p::g_Reader::g_Err(r.clone()).is_some());sum+=5;}if !bad {assert!(p::g_Reader::g_Err(r.clone()).is_none());}sum+=p::g_Reader::g_Remaining(r)as u64;}
+let dt=start.elapsed().as_nanos();let count=events()-first;println!("{} {}",if cfg!(feature="count-alloc"){count as u128}else{dt},black_box(sum));}

@@ -1,0 +1,8 @@
+case,before,after
+single-short,89.0,80.0
+single-long,4177.0,80.0
+early-tail,8281.0,80.0
+packed-64,18800.0,80.0
+packed-512,1182032.0,80.0
+missing,4453.3203125,356.3203125
+sticky,4453.3203125,356.3203125

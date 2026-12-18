@@ -2,10 +2,12 @@ use crate::go_slice::Slice;
 use crate::go_string::Str;
 
 pub fn index_byte(src: Slice<u8>, key: u8) -> i64 {
-    src.to_vec()
-        .iter()
-        .position(|&v| v == key)
-        .map_or(-1, |n| n as i64)
+    src.with_values(|bytes| {
+        bytes
+            .iter()
+            .position(|&v| v == key)
+            .map_or(-1, |n| n as i64)
+    })
 }
 pub fn valid_utf8(src: Slice<u8>) -> bool {
     std::str::from_utf8(&src.to_vec()).is_ok()
