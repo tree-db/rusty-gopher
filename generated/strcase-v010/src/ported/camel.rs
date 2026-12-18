@@ -17,9 +17,9 @@ let g_n = crate::go_io::StringBuilder::new();
 g_n.grow(((g_s).clone()).len() as i64);
 let mut g_capNext: bool = g_initCase;
 {
-let _grange = crate::go_slice::Slice::literal(((g_s).clone()).bytes().to_vec());
-'go_loop_1540: for _gri in 0.._grange.len() {
-let _grvalue = _grange.get(_gri as usize);
+let _grange = (g_s).clone();
+'go_loop_1540: for (_g_offset, _grvalue) in _grange.bytes().iter().copied().enumerate() {
+let _gri = _g_offset as i64;
 let mut g_i = _gri;
 let mut g_v = _grvalue;
 let mut g_vIsCap: bool = ((g_v >= (65u8)) && (g_v <= (90u8)));

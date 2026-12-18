@@ -1,0 +1,9 @@
+use go2rust_output::{MODULE as core,go_string::Str};
+use std::{hint::black_box,time::Instant,env};
+fn main(){let a:Vec<_>=env::args().collect();let mode=a[1].as_str();let n:usize=a[2].parse().unwrap();
+let size=if mode.ends_with("12"){12}else if mode.ends_with("4k"){4096}else if mode=="empty"{0}else{128};
+let base:&[u8]=if mode=="raw"{&[195,169,255,128,b'A',0,b'z',b'9']}else{b"HTTPServer-id_35.HTTP.value"};let camel=!mode.starts_with("snake");
+let input:Vec<_>=(0..64).map(|j|Str::new(&(0..size).map(|i|base[(i+j)%base.len()]).collect::<Vec<u8>>())).collect();
+let mut sum=0u64;let c=events();let start=Instant::now();for i in 0..n{let v=black_box(input[i&63].clone());let out=if camel{core::g_ToCamel(v)}else{core::g_ToSnake(v)};
+let bytes=black_box(out.bytes());sum+=bytes.len() as u64;if !bytes.is_empty(){sum+=bytes[0] as u64+bytes[bytes.len()-1] as u64}}
+let dt=start.elapsed().as_nanos();let alloc=events()-c;println!("{} {}",if cfg!(feature="count-alloc"){alloc as u128}else{dt},black_box(sum));}

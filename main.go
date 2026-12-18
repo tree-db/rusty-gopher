@@ -3069,6 +3069,12 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		}
 		bind(n.Key, m.Key(), "_gri")
 		bind(n.Value, m.Elem(), "_grvalue")
+	} else if source := e.immutableByteRangeSource(n.X); source != nil {
+		// Preserve normal conversion validation and adapter accounting.
+		_ = e.eval(n.X, nil)
+		fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_g_offset, _grvalue) in _grange.bytes().iter().copied().enumerate() {\nlet _gri = _g_offset as i64;\n", e.eval(source, nil), label)
+		bind(n.Key, types.Typ[types.Int], "_gri")
+		bind(n.Value, types.Typ[types.Byte], "_grvalue")
 	} else if slice := e.sliceType(t, n.X); slice != nil {
 		value := ""
 		if e.scalarGlobalSliceRange(n.X) || e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
