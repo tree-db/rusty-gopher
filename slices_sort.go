@@ -205,10 +205,7 @@ struct Sort<'a, T, F> {
     cmp: F,
 }
 
-const UNKNOWN: u8 = 0;
-const INCREASING: u8 = 1;
-const DECREASING: u8 = 2;
-
+` + pdqSortHints + `
 pub fn sort_func<T: Clone + Default>(data: Slice<T>, cmp: impl FnMut(T, T) -> i64) {
     let n = data.len();
     let limit = 64 - (n as u64).leading_zeros();
@@ -228,7 +225,17 @@ impl<'a, T: Clone + Default, F: FnMut(T, T) -> i64> Sort<'a, T, F> {
         self.data.sort_swap(i as usize, j as usize);
     }
 
-    fn insert(&mut self, a: i64, b: i64) {
+` + pdqSortMethods + `}
+`
+
+const pdqSortHints = `const UNKNOWN: u8 = 0;
+const INCREASING: u8 = 1;
+const DECREASING: u8 = 2;
+`
+
+// The pinned sort.Interface and slices.SortFunc sources expand the same
+// algorithm over their respective less/swap primitives. Keep it shared.
+const pdqSortMethods = `    fn insert(&mut self, a: i64, b: i64) {
         for i in a + 1..b {
             let mut j = i;
             while j > a && self.less(j, j - 1) {
@@ -463,7 +470,6 @@ impl<'a, T: Clone + Default, F: FnMut(T, T) -> i64> Sort<'a, T, F> {
             j -= 1;
         }
     }
-}
 `
 const sortSwapRuntime = `
 impl<T: Clone + Default> Slice<T> {

@@ -13,38 +13,38 @@ import (
 
 // Both lowering and Example reachability use these exact methods. The
 // source call contains no Len/Less/Swap selector of its own.
-func (e Emitter) stableSortCallbacks(n *ast.CallExpr) (*types.Named, [3]*types.Func) {
+func (e Emitter) concreteSortCallbacks(n *ast.CallExpr, op string) (*types.Named, [3]*types.Func) {
 	if len(n.Args) != 1 || n.Ellipsis.IsValid() {
-		e.reject(n, "sort.Stable requires one concrete selected receiver")
+		e.reject(n, "sort."+op+" requires one concrete selected receiver")
 	}
 	a := n.Args[0]
 	t := e.p.Info.TypeOf(a)
 	v := e.nominalSlice(t)
 	if v == nil {
-		e.reject(a, "sort.Stable requires a concrete named slice")
+		e.reject(a, "sort."+op+" requires a concrete named slice")
 	}
 	set := types.NewMethodSet(t)
 	method := func(name string, arity int, result types.Type) *types.Func {
 		m := set.Lookup(nil, name)
 		if m == nil || m.Indirect() || len(m.Index()) != 1 {
-			e.reject(a, "sort.Stable requires a direct value "+name+" method")
+			e.reject(a, "sort."+op+" requires a direct value "+name+" method")
 		}
 		f := m.Obj().(*types.Func)
 		s := f.Type().(*types.Signature)
 		if !types.Identical(s.Recv().Type(), t) || s.Variadic() || s.Params().Len() != arity {
-			e.reject(a, "sort.Stable method shape: "+name)
+			e.reject(a, "sort."+op+" method shape: "+name)
 		}
 		for i := 0; i < arity; i++ {
 			if !types.Identical(s.Params().At(i).Type(), types.Typ[types.Int]) {
-				e.reject(a, "sort.Stable method parameter: "+name)
+				e.reject(a, "sort."+op+" method parameter: "+name)
 			}
 		}
 		if result == nil {
 			if s.Results().Len() != 0 {
-				e.reject(a, "sort.Stable method result: "+name)
+				e.reject(a, "sort."+op+" method result: "+name)
 			}
 		} else if s.Results().Len() != 1 || !types.Identical(s.Results().At(0).Type(), result) {
-			e.reject(a, "sort.Stable method result: "+name)
+			e.reject(a, "sort."+op+" method result: "+name)
 		}
 		return f
 	}
@@ -52,7 +52,7 @@ func (e Emitter) stableSortCallbacks(n *ast.CallExpr) (*types.Named, [3]*types.F
 }
 
 func (e Emitter) sortStable(n *ast.CallExpr) string {
-	v, callbacks := e.stableSortCallbacks(n)
+	v, callbacks := e.concreteSortCallbacks(n, "Stable")
 	symbol := func(m *types.Func) string {
 		return "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + flatMethodName(v, m.Name())
 	}
@@ -65,7 +65,7 @@ var sortStableFiles = map[string]string{
 	"src/sort/zsortinterface.go": "8978a49cc4174b0c35a84a2ddf73175d41254eb340ebeda29f21d3e546088a3b",
 }
 
-func (c *Compiler) sortStableProfile() {
+func (c *Compiler) sortCallbackProfile(op string) {
 	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOROOT")
 	cmd.Dir = c.root
 	raw, err := cmd.Output()
@@ -74,7 +74,7 @@ func (c *Compiler) sortStableProfile() {
 	}
 	env := map[string]string{}
 	if json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" {
-		fail("sort-profile", "sort.Stable requires Go 1.26.3")
+		fail("sort-profile", op+" requires Go 1.26.3")
 	}
 	for _, path := range []string{"src/sort/sort.go", "src/sort/zsortinterface.go"} {
 		b, err := os.ReadFile(filepath.Join(env["GOROOT"], path))

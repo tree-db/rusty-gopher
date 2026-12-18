@@ -222,6 +222,8 @@ type Compiler struct {
 	usesItoa, itoaOrder  bool
 	usesStd              bool
 	usesStable           bool
+	usesSortInterface    bool
+	sortInterfaceOrder   bool
 	usesFloat32          bool
 	binary32Order        bool
 	usesFloat, usesFloor bool
@@ -2165,6 +2167,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")"
 					case "sort.Stable":
 						return e.sortStable(n)
+					case "sort.Sort", "sort.IsSorted":
+						return e.sortInterface(n, sel.Sel.Name)
 					case "sort.Search":
 						if len(n.Args) != 2 {
 							e.reject(n, "sort.Search requires length and inline predicate")
@@ -3601,6 +3605,7 @@ func (c *Compiler) emit() {
 	c.collectRecords()
 	c.collectFlatRecordSliceTestOrder()
 	c.collectPlainAliasOrder()
+	c.collectSortInterfaceOrder()
 	c.collectFixedRecordTables()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
@@ -3897,7 +3902,7 @@ func (c *Compiler) emit() {
 	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix {
 		var features []string
 		if c.usesStable {
-			c.sortStableProfile()
+			c.sortCallbackProfile("sort.Stable")
 			features = append(features, quote("sort.Stable (Go 1.26.3 concrete callbacks)"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(sortStableRuntime)...)
 		}
@@ -3990,6 +3995,7 @@ func (c *Compiler) emit() {
 		top.WriteString("pub(crate) mod go_pcg;\n")
 	}
 	c.emitExactSlices(&top)
+	c.emitSortInterface(&top)
 	c.emitStringCursors(&top)
 	c.emitUTF8RuneCodecs(&top)
 	c.emitRuneUnicode(&top)
