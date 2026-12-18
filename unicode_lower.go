@@ -9,7 +9,7 @@ import (
 // Generate simple, single-code-point mappings from the compiler's Go
 // Unicode tables. Rust's char::to_lowercase may expand one rune into
 // several scalars; strings.ToLower uses Go's simple unicode.ToLower.
-func (c *Compiler) emitUnicodeLower() {
+func goSimpleLowerTable() (string, int) {
 	type run struct{ lo, hi, delta rune }
 	var ranges []run
 	for _, r := range unicode.CaseRanges {
@@ -31,13 +31,18 @@ func (c *Compiler) emitUnicodeLower() {
 		fmt.Fprintf(&out, "(%d,%d,%d),\n", r.lo, r.hi, r.delta)
 	}
 	out.WriteString("];\n")
-	c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(out.String())...)
-	c.files["go2rust-unicode-lower.json"] = []byte(fmt.Sprintf(
-		"{\"unicode_version\":%q,\"mapping\":\"Go simple unicode.ToLower\",\"ranges\":%d}\n",
-		unicode.Version, len(ranges)))
+	return out.String(), len(ranges)
 }
 
-const stringLowerRuntime = `
+func (c *Compiler) emitUnicodeLower() {
+	data, count := goSimpleLowerTable()
+	c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(data)...)
+	c.files["go2rust-unicode-lower.json"] = []byte(fmt.Sprintf(
+		"{\"unicode_version\":%q,\"mapping\":\"Go simple unicode.ToLower\",\"ranges\":%d}\n",
+		unicode.Version, count))
+}
+
+const simpleGoLowerRuntime = `
 fn simple_go_lower(rune: i32) -> i32 {
     if rune < 128 {
         if (65..=90).contains(&rune) { return rune + 32; }
@@ -49,7 +54,9 @@ fn simple_go_lower(rune: i32) -> i32 {
     }
     rune
 }
-pub fn strings_to_lower(input: Str) -> Str {
+`
+
+const stringLowerRuntime = simpleGoLowerRuntime + `pub fn strings_to_lower(input: Str) -> Str {
     let raw = input.bytes();
     let mut first = None;
     let mut ascii = true;

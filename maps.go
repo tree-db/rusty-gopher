@@ -342,6 +342,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				// An ordinary helper/callback can reach an adapter even when
 				// this operand contains no imported call at all.
 				e.checkSiblingTrapOrder(group, "byte-string cursor graph mixes calls with potentially trapping operands")
+			case e.c.runeUnicodeOrder:
+				// A surrounding Go call may hide a new Unicode adapter and
+				// ordinary effects not visible among its rune operands.
+				e.checkSiblingTrapOrder(group, "Unicode rune graph mixes calls with potentially trapping operands")
 			case e.c.scalarPointerOrder:
 				// The call may reach a scalar pointer through an ordinary
 				// helper even when no pointer appears in these operands.

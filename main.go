@@ -63,6 +63,9 @@ type Compiler struct {
 	usesRuneTestDiagnostics               bool
 	usesUnsignedHexTestDiagnostics        bool
 	usesSharpUnicode                      bool
+	opaqueStandardUnicode                 *GoPackage
+	runeUnicodeOrder                      bool
+	runeUnicodeOps                        unicodeRuneOperation
 
 	searchPrimitives     searchPrimitives
 	usesTypedPanic       bool
@@ -492,6 +495,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			fail("test-byte-capacity", "requires a self-contained local module package graph: "+p.ImportPath)
 		}
 		ordinary[p.ImportPath] = true
+		if p.ImportPath == "unicode" && p.ForTest == "" && p.Standard && p.Goroot {
+			c.opaqueStandardUnicode = &p
+		}
 		if p.Export != "" {
 			exports[p.ImportPath] = p.Export
 		}
@@ -1593,6 +1599,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.checkNamedPanicCall(n)
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
 			return e.integerExtremum(n, builtin)
+		}
+		if code := e.runeUnicodeCall(n); code != "" {
+			return code
 		}
 		if code := e.stringCursorCall(n); code != "" {
 			return code
@@ -3181,6 +3190,7 @@ func (c *Compiler) emit() {
 	c.collectIntegerExtremumOrder()
 	c.collectNumericUintptrOrder()
 	c.collectStringCursorOrder()
+	c.collectRuneUnicodeOrder()
 	c.collectStaticDeferOrder()
 	c.collectReturnedRuneBytes()
 	c.collectAddressedArrayReceivers()
@@ -3568,6 +3578,7 @@ func (c *Compiler) emit() {
 	c.emitExamples(&top)
 	c.emitExactSlices(&top)
 	c.emitStringCursors(&top)
+	c.emitRuneUnicode(&top)
 	if c.usesSharpUnicode {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], sharpUnicodeRuntime...)
 	}
