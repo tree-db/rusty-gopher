@@ -52,6 +52,7 @@ type Package struct {
 }
 type Compiler struct {
 	firstOrderFunctionValues bool
+	callbackLiteralRangeOrder bool
 	emptyMapValueOrder      bool
 	omittedBenchmarkImports map[*ast.ImportSpec]bool
 
@@ -877,6 +878,7 @@ type Emitter struct {
 	p                *Package
 	test             bool
 	emissionTestOnly bool
+	callbackRangeUnit bool
 	testHandles      map[*types.Var]bool
 	testContext      string
 	useTestCell      bool
@@ -2804,8 +2806,17 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 	}
 	t := e.p.Info.TypeOf(n.X)
 	label := fmt.Sprintf("'go_loop_%d", n.Pos())
+	var cb *callbackLiteralRange
+	if e.callbackRangeUnit {
+		cb = callbackLiteralRangeAt(e.p, n)
+	}
 	b.WriteString("{\n")
-	if q := e.c.projectedPointerTables[e.globalVar(n.X)]; q != nil {
+	if cb != nil {
+		b.WriteString(e.callbackLiteralRangeRows(n, cb))
+		fmt.Fprintf(&b, "%s: for (_gri,_grvalue) in _g_callback_rows {\n", label)
+		bind(n.Key, types.Typ[types.String], "_gri")
+		bind(n.Value, cb.sig, "_grvalue")
+	} else if q := e.c.projectedPointerTables[e.globalVar(n.X)]; q != nil {
 		v := e.globalVar(n.X)
 		table := e.object(v, v.Name())
 		// No clone of the complete table, and never hold the TLS borrow
@@ -2896,6 +2907,13 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		}
 	}
 	child := e.loopChild(binding, "break "+label, "continue "+label)
+	if cb != nil {
+		child.testCallbacks = map[*types.Var]int{}
+		for v, m := range e.testCallbacks {
+			child.testCallbacks[v] = m
+		}
+		child.testCallbacks[cb.fn] = 0
+	}
 	b.WriteString(child.seq(n.Body.List, ret))
 	b.WriteString("}\n}\n")
 	return b.String()
@@ -3448,6 +3466,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.arraySlots = e.findArraySlots(f, sig)
 	isTest := f.Recv == nil && e.test && looksLikeGoTest(f.Name.Name, "Test")
+	e.callbackRangeUnit = isTest
 	e.benchmark = e.c.benchmarkHandles[fn]
 	ex, hasExample := e.c.testExamples[fn]
 	e.example = hasExample
@@ -3718,6 +3737,7 @@ func (c *Compiler) emit() {
 	c.collectFixedByteArrayStores()
 	c.collectOrderedSliceFieldStores()
 	c.collectFirstOrderFunctionValues()
+	c.collectCallbackLiteralRanges()
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
 	var recordLedger []*recordInstance

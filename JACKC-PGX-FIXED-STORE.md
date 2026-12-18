@@ -25,12 +25,12 @@ orders and reuses the whole-graph order and dynamic byte-capacity checks.
 
 [Modern pgx's original `internal/pgio` inputs](upstream/jackc-pgx-pgio-e2af963/SOURCE.md)
 are compiled without Go source changes. The CLI emits all three production
-files and all **nine** original tests in `write_test.go`. Every selected
-original test runs in both Rust debug and release with Go absent from PATH.
-All 23 originals run and pass in Go. The generated test-file manifest
-explicitly records the **14 unported original read tests**, and an all-tests
-translation is required to refuse at the first callback-map barrier in
-`read_test.go`. The three native "DoesNotAllocate" original tests verify
+files and **all 23 original tests** when both original files are selected (14
+read, 9 write). Every original test runs in both Rust debug and release with
+Go absent from PATH. All 23 originals also pass in Go. The separate write-only
+mode still verifies the nine write roots and records the unselected reader
+file. See [closed reader callback rosters](JACKC-PGX-READ-CALLBACKS.md).
+The three native "DoesNotAllocate" original tests verify
 live backing reuse, not a measured allocation count.
 
 Separate Go and Rust callers compare **4,096 exact wire/reader rows per
@@ -40,8 +40,7 @@ per profile**. The second corpus checks single evaluation, RHS effects on
 the same backing, short and nil sources, left versus right panic precedence,
 and widths 1, 4 and 64. Replacing the required length check with a capacity
 check changes real outputs and the verifier requires the mutant to fail
-the oracle. These are correctness checks, not performance comparisons or
-full native qualification of the read suite.
+the oracle. These are correctness checks, not performance comparisons.
 
 ## Offline replay
 

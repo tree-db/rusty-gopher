@@ -19,6 +19,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "bytes.Buffer.Bytes"
 	case c.usesSlicesGrow:
 		feature = "slices.Grow"
+	case c.callbackLiteralRangeOrder:
+		feature = "literal test callback range"
 	case c.firstOrderFunctionValues:
 		feature = "first-order function values"
 	case c.usesOrderedSliceFieldStore:
@@ -214,7 +216,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 					return true
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
-					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents) {
+					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents) &&
+					!(c.callbackLiteralRangeOrder && localStringByteLengthOnly(p, call, parents)) {
 					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
 				parents = append(parents, n)
@@ -525,4 +528,67 @@ func (c *Compiler) byteFormalContentsOnly(p *Package, fn *types.Func, pos int, o
 		return true
 	})
 	return valid
+}
+
+// A callback roster can activate the existing whole-graph capacity fence
+// in an otherwise unrelated function. Prove this exact short declaration
+// cannot expose its capacity: every reference to the new typed binding is
+// the sole operand of builtin len. No aliasing, reassignment, callback
+// arguments, reslicing, or uses through an opaque call are admitted.
+func localStringByteLengthOnly(p *Package, call *ast.CallExpr, parents []ast.Node) bool {
+	for i := len(parents) - 1; i >= 0; i-- {
+		switch n := parents[i].(type) {
+		case *ast.ParenExpr:
+			continue
+		case *ast.AssignStmt:
+			if n.Tok != token.DEFINE || len(n.Lhs) != 1 || len(n.Rhs) != 1 || ast.Unparen(n.Rhs[0]) != call {
+				return false
+			}
+			id, ok := n.Lhs[0].(*ast.Ident)
+			if !ok {
+				return false
+			}
+			v, ok := p.Info.Defs[id].(*types.Var)
+			if !ok || !goBytes(v.Type()) {
+				return false
+			}
+			var owner ast.Node
+			for j := i - 1; j >= 0 && owner == nil; j-- {
+				switch f := parents[j].(type) {
+				case *ast.FuncDecl:
+					owner = f.Body
+				case *ast.FuncLit:
+					owner = f.Body
+				}
+			}
+			if owner == nil {
+				return false
+			}
+			uses := parentNodes(owner)
+			valid, saw := true, false
+			ast.Inspect(owner, func(raw ast.Node) bool {
+				if !valid {
+					return false
+				}
+				ref, ok := raw.(*ast.Ident)
+				if !ok || p.Info.Uses[ref] != v {
+					return true
+				}
+				saw = true
+				x := outerRuneRowExpr(ref, uses)
+				consumer, ok := uses[x].(*ast.CallExpr)
+				if !ok || len(consumer.Args) != 1 || consumer.Args[0] != x {
+					valid = false
+					return false
+				}
+				f, ok := consumer.Fun.(*ast.Ident)
+				valid = ok && p.Info.ObjectOf(f) == types.Universe.Lookup("len")
+				return valid
+			})
+			return valid && saw
+		default:
+			return false
+		}
+	}
+	return false
 }

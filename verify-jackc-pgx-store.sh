@@ -27,14 +27,16 @@ translate(){
 for gen in a b;do
  translate --tests omit --out "$w/prod-$gen"
  translate --tests unit --test-file write_test.go --out "$w/write-$gen"
+ translate --tests unit --test-file read_test.go --test-file write_test.go --out "$w/all-$gen"
 done
 diff -rq "$w/prod-a" "$w/prod-b"
 diff -rq "$w/write-a" "$w/write-b"
+diff -rq "$w/all-a" "$w/all-b"
 rc=0
-translate --tests unit-examples --out "$w/all-refusal" > "$w/all-go-tests-native-frontier.log" 2>&1 || rc=$?
-[[ $rc == 2 && ! -e "$w/all-refusal" && ! -L "$w/all-refusal" ]]
-grep -Fq '"path":"internal/pgio/read_test.go","line":85' "$w/all-go-tests-native-frontier.log"
-grep -Fq 'non-scalar or named type: func(*github.com/jackc/pgx/v5/internal/pgio.Reader)' "$w/all-go-tests-native-frontier.log"
+translate --tests unit --test-file read_test.go --out "$w/read-only-refusal" > "$w/read-only-init-frontier.log" 2>&1 || rc=$?
+[[ $rc == 2 && ! -e "$w/read-only-refusal" && ! -L "$w/read-only-refusal" ]]
+grep -Fq '"path":"internal/pgio/write_test.go","line":4' "$w/read-only-init-frontier.log"
+grep -Fq 'omitted-only test import may initialize a package' "$w/read-only-init-frontier.log"
 python3 -I - "$w" <<'PY'
 import hashlib,json,re,sys
 from pathlib import Path
@@ -46,28 +48,29 @@ assert {f.relative_to(u).as_posix() for f in u.rglob('*.go')}==all_go
 blobs={line.split()[1] for line in (u/'GIT-BLOBS').read_text().splitlines()}
 assert blobs==all_go|{'LICENSE','go.mod','go.sum'}
 assert {f.relative_to(u).as_posix() for f in u.rglob('*') if f.is_file()}==blobs|{'SHA256SUMS','GIT-BLOBS','SOURCE.md'}
-for key in ('prod','write'):
+for key in ('prod','write','all'):
     r=w/(key+'-a')
     m=json.loads((r/'go2rust-manifest.json').read_text())
-    include=prod|({dir+'write_test.go'} if key=='write' else set())
-    assert len(m['files'])==len(include)==(4 if key=='write' else 3)
+    include=all_go if key=='all' else prod|({dir+'write_test.go'} if key=='write' else set())
+    assert len(m['files'])==len(include)=={'all':5,'write':4,'prod':3}[key]
     assert {x['go'] for x in m['files']}==include
     assert not list(r.rglob('*.go'))
     for f in m['files']:
         assert f['role']==('test' if f['go'].endswith('_test.go') else 'production')
         assert hashlib.sha256((u/f['go']).read_bytes()).hexdigest()==f['sha256']
         assert (r/f['rust']).is_file()
-m=json.loads((w/'write-a'/'go2rust-test-files.json').read_text())
 expected={name:set(re.findall(r'^func (Test\w+)\(t \*testing\.T\)',(u/(dir+name)).read_text(),re.M))
           for name in ('read_test.go','write_test.go')}
 assert (len(expected['read_test.go']),len(expected['write_test.go']))==(14,9)
-assert len(m['files'])==2
-for f in m['files']:
-    base=f['go'].split('/')[-1]
-    assert f['selected']==(base=='write_test.go')
-    assert {x['name'] for x in f['roots']}==expected[base]
-    assert all(x['kind']=='unit' for x in f['roots'])
-    assert f['sha256']==hashlib.sha256((u/f['go']).read_bytes()).hexdigest()
+for subset in ('write','all'):
+    m=json.loads((w/(subset+'-a')/'go2rust-test-files.json').read_text())
+    assert len(m['files'])==2
+    for f in m['files']:
+        base=f['go'].split('/')[-1]
+        assert f['selected']==(subset=='all' or base=='write_test.go')
+        assert {x['name'] for x in f['roots']}==expected[base]
+        assert all(x['kind']=='unit' for x in f['roots'])
+        assert f['sha256']==hashlib.sha256((u/f['go']).read_bytes()).hexdigest()
 go_roots=set(re.findall(r'^--- PASS: (Test\w+)',(w/'upstream-go-test.log').read_text(),re.M))
 assert go_roots==set.union(*expected.values())
 PY
@@ -118,6 +121,9 @@ for profile in debug release;do
  opts=(); if [[ "$profile" == release ]];then opts=(--release);fi
  native test --manifest-path "$w/write-a/Cargo.toml" --locked --offline --lib "${opts[@]}" > "$w/pgx-original-$profile.log"
  grep -Fq '9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out' "$w/pgx-original-$profile.log"
+ native test --manifest-path "$w/all-a/Cargo.toml" --locked --offline --lib "${opts[@]}" > "$w/pgx-all-original-$profile.log"
+ grep -Fq '23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out' "$w/pgx-all-original-$profile.log"
+
  native run --manifest-path "$w/prod-a/Cargo.toml" --locked --offline --quiet --bin probe "${opts[@]}" < "$w/inputs" > "$w/wire-$profile"
  native run --manifest-path "$w/order-a/Cargo.toml" --locked --offline --quiet --bin probe "${opts[@]}" < /dev/null > "$w/order-$profile"
  cmp "$w/wire-expected" "$w/wire-$profile"
@@ -204,6 +210,193 @@ GO
 # store emitter's own defensive rejection.
 reject specialization 'generic scalar body does not lower *ast.CompositeLit'
 
+# Callback functions still run as real typed handles. Force one to return
+# a false successful result and require the original reader unit to fail.
+mkdir -p "$w/callback-mutant"
+cp -a "$w/all-b/Cargo.toml" "$w/all-b/Cargo.lock" "$w/all-b/src" "$w/callback-mutant/"
+python3 -I - "$w/callback-mutant/src/ported/internal/pgio/read_test.rs" <<'PYMUT'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+s=p.read_text()
+a=s.index('fn g_TestUintExactWrongLength')
+prefix, tail=s[:a], s[a:]
+site='return (g_err).clone();'
+assert tail.count(site)==3
+p.write_text(prefix+tail.replace(site,'return None;',1))
+PYMUT
+rc=0
+native test --manifest-path "$w/callback-mutant/Cargo.toml" --locked --offline --lib g_TestUintExactWrongLength > "$w/callback-mutant.log" 2>&1 || rc=$?
+[[ $rc == 101 ]]
+grep -Fq 'g_TestUintExactWrongLength ... FAILED' "$w/callback-mutant.log"
+grep -Fq 'want ErrInvalidLength' "$w/callback-mutant.log"
+
+# These are legal Go but not closed immediate rosters.
+mkdir "$w/callback-control"
+cp "$p/order/go.mod" "$w/callback-control/go.mod"
+printf 'package order\n' > "$w/callback-control/p.go"
+reject_callback(){
+ local name=$1 expected=$2 go_failure=${3:-} rc=0
+ cat > "$w/callback-control/p_test.go"
+ if [[ -n $go_failure ]]; then
+   (cd "$w/callback-control"; go test -p 1 -count=5 .) > "$w/callback-$name-go.log" 2>&1 || rc=$?
+   [[ $rc == 1 && $(grep -Fc -- "$go_failure" "$w/callback-$name-go.log") == 5 ]]
+   rc=0
+ else
+   (cd "$w/callback-control"; go test -p 1 -count=1 .) > "$w/callback-$name-go.log"
+ fi
+ "$c" translate --source "$w/callback-control" --package . --tests unit --test-file p_test.go --postprocess none --out "$w/refused-callback-$name" > "$w/refused-callback-$name.log" 2>&1 || rc=$?
+ if [[ $rc != 2 || -e "$w/refused-callback-$name" || -L "$w/refused-callback-$name" ]] ||
+    ! grep -Fq -- "$expected" "$w/refused-callback-$name.log"; then
+   printf 'Unexpected callback verifier result for %s (status %s):\n' "$name" "$rc" >&2
+   cat "$w/refused-callback-$name.log" >&2
+   return 1
+ fi
+}
+reject_callback capture 'literal callback range requires a noncapturing function' <<'GO'
+package order
+import "testing"
+func TestCapture(t *testing.T) {
+ seen := []byte{0}
+ for _,f := range map[string]func([]byte){"capture":func(b []byte){seen[0]=b[0]}} {f([]byte{1})}
+ if seen[0]!=1{t.Fatal("capture")}
+}
+GO
+reject_callback escape 'literal callback range binding requires a direct call' <<'GO'
+package order
+import "testing"
+func TestEscape(t *testing.T) {
+ b:=[]byte{0}
+ for _,f := range map[string]func([]byte){"local":func(b []byte){b[0]=1}} {keep:=f;keep(b)}
+ if b[0]!=1{t.Fatal("escape")}
+}
+GO
+reject_callback variable-map 'non-scalar or named type: func([]byte)' <<'GO'
+package order
+import "testing"
+func TestVariableMap(t *testing.T) {
+ roster:=map[string]func([]byte){"local":func(b []byte){b[0]=1}}
+ b:=[]byte{0}
+ for _,f := range roster {f(b)}
+ if b[0]!=1{t.Fatal("map")}
+}
+GO
+
+reject_callback first-wins 'literal callback range cannot prove iteration order independence' <<'GO'
+package order
+import "testing"
+func TestFirstWins(t *testing.T) {
+ a,b:=false,false
+ for i:=0;i<256;i++ {
+  for name, f := range map[string]func([]byte){"a":func(b []byte){b[0]=1},"b":func(b []byte){b[0]=2}} {
+   fresh:=[]byte{0}
+   f(fresh)
+   if name=="a"{a=true}else{b=true}
+   break
+  }
+ }
+ if !a||!b {t.Fatal("expected both Go first-entry observations")}
+}
+GO
+reject_callback last-writer 'literal callback range cannot prove iteration order independence' 'b did not overwrite a' <<'GO'
+package order
+import "testing"
+func TestLastWriter(t *testing.T) {
+ for i:=0;i<256;i++ {
+  shared:=[]byte{0}
+  for _,f := range map[string]func([]byte){"a":func(b []byte){b[0]=1},"b":func(b []byte){b[0]=2}} {f(shared)}
+  if shared[0]!=2{t.Fatal("b did not overwrite a")}
+ }
+}
+GO
+reject_callback helper-global 'global writes are not lowered' <<'GO'
+package order
+import "testing"
+var unsafeResult byte
+func touch(b []byte) {unsafeResult=b[0]}
+func TestHelperEffects(t *testing.T) {
+ for _,f := range map[string]func([]byte){"a":func(b []byte){touch(b)},"b":func(b []byte){touch(b)}} {f([]byte{1})}
+ if unsafeResult!=1{t.Fatal("missing result")}
+}
+GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func Mark(b []int) int {b[0]=7;return 1}
+func Mixed(b []int,d int) int {return 10/d + Mark(b)}
+GO
+reject_callback line-directive 'literal test callback range graph mixes calls with potentially trapping operands' <<'GO'
+//line generated.go:1
+package order
+import "testing"
+func TestRows(t *testing.T) {
+ for k,f := range map[string]func([]byte){"A":func(b []byte){b[0]='A'},"B":func(b []byte){b[0]='B'}} {
+  fresh:=[]byte{0}; f(fresh); if fresh[0]!=k[0]{t.Errorf("%s",k)}
+ }
+}
+GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func ViaAlias(s string) int { b:=[]byte(s); a:=b; return cap(a) }
+GO
+reject_callback capacity-alias 'dynamic string-to-byte conversion may expose unmodeled slice capacity' <<'GO'
+package order
+import "testing"
+func TestRows(t *testing.T) {
+ for k,f := range map[string]func([]byte){"A":func(b []byte){b[0]='A'},"B":func(b []byte){b[0]='B'}} {
+  fresh:=[]byte{0}; f(fresh); if fresh[0]!=k[0]{t.Errorf("%s",k)}
+ }
+}
+GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func Source() string {return "abc"}
+GO
+reject_callback capacity-through-callback 'dynamic string-to-byte conversion may expose unmodeled slice capacity' <<'GO'
+package order
+import "testing"
+func TestCapCallback(t *testing.T) {
+ for _,f := range map[string]func([]byte){"A":func(b []byte){b[0]=byte(cap(b))}} {
+  fresh:=[]byte(Source()); f(fresh)
+  if fresh[0]<3{t.Error("capacity shorter than input")}
+ }
+}
+GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func Length(s string) int { b:=[]byte(s); return (len)(b) }
+GO
+reject_callback parenthesized-len-callee 'dynamic string-to-byte conversion may expose unmodeled slice capacity' <<'GO'
+package order
+import "testing"
+func TestRows(t *testing.T) {
+ if Length("abc")!=3{t.Error("length")}
+ for k,f := range map[string]func([]byte){"A":func(b []byte){b[0]='A'}, "B":func(b []byte){b[0]='B'}} {
+  fresh:=[]byte{0}; f(fresh); if fresh[0]!=k[0]{t.Errorf("%s",k)}
+ }
+}
+GO
+cat > "$w/callback-control/p.go" <<'GO'
+package order
+func Length(s string) int { b:=([]byte(s)); return len((b)) }
+GO
+cat > "$w/callback-control/p_test.go" <<'GO'
+package order
+import "testing"
+func set(b []byte, v byte) {b[0]=v}
+func TestAllRowsSelfContained(t *testing.T) {
+ if n:=Length("a\xff\x00z"); n!=4 {t.Errorf("converted length: %d",n)}
+ for key,f := range map[string]func([]byte){"A":func(b []byte){set(b,'A')},"B":func(b []byte){set(b,'B')}} {
+  fresh:=[]byte{0}
+  f(fresh)
+  if fresh[0]!=key[0]{t.Errorf("%s => %d",key,fresh[0])}
+ }
+}
+GO
+(cd "$w/callback-control"; go test -p 1 -count=20 .)
+"$c" translate --source "$w/callback-control" --package . --tests unit --test-file p_test.go --postprocess none --out "$w/order-isolated"
+native test --manifest-path "$w/order-isolated/Cargo.toml" --lib --locked --offline
+native test --release --manifest-path "$w/order-isolated/Cargo.toml" --lib --locked --offline
+
 # A mutant using capacity instead of length must be killed by the exact wire
 # tape, not just by Rust's own borrow/index checks.
 install_probe "$w/prod-b" "$p/wire.rs.in"
@@ -241,6 +434,7 @@ if [[ -n ${PGX_FIXED_STORE_REPLAY_OUT:-} ]];then
  stage=$(mktemp -d "$parent/.pgx-fixed-proof.XXXXXXXX")
  trap 'rm -rf -- "$w" "$stage"' EXIT
  cp -a "$w/write-b" "$stage/generated-rust-original-write-tests"
+ cp -a "$w/all-b" "$stage/generated-rust-all-original-tests"
  for pair in prod:production order:ordering-probe;do
    IFS=: read -r key dst <<<"$pair"
    mkdir "$stage/generated-rust-$dst"
@@ -252,4 +446,4 @@ if [[ -n ${PGX_FIXED_STORE_REPLAY_OUT:-} ]];then
  mv -nT "$stage" "$out"
  [[ ! -e "$stage" ]]
 fi
-echo 'PASS: unchanged modern pgx pgio production (3 files), original write tests (9), 4096 wire/read and 61 staged-order rows per profile; 14 original read tests remain unported'
+echo 'PASS: unchanged modern pgx pgio production (3 files), all 23 original read and write tests, 4096 wire/read and 61 staged-order rows per profile'
