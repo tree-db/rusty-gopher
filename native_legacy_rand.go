@@ -49,7 +49,7 @@ func (e Emitter) nativeLegacyRandDecl(n *ast.AssignStmt) (*types.Var, *legacyRan
 	return v, &legacyRandLocal{inner.Args[0]}
 }
 
-// Direct local Uint32 uses preserve one evolving state. Escapes,
+// Direct local Uint32 and Intn uses preserve one evolving state. Escapes,
 // custom Sources, and package-global randomness stay unsupported.
 func (e Emitter) legacyRandMethod(call *ast.CallExpr) (string, *ast.Ident) {
 	sel, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
@@ -75,8 +75,15 @@ func (e Emitter) legacyRandMethod(call *ast.CallExpr) (string, *ast.Ident) {
 		r.Obj().Name() != "Rand" || f == nil || f.Pkg() != r.Obj().Pkg() {
 		return "", nil
 	}
-	if f.Name() == "Uint32" && len(call.Args) == 0 {
-		return "uint32", id
+	switch f.Name() {
+	case "Uint32":
+		if len(call.Args) == 0 {
+			return "uint32", id
+		}
+	case "Intn":
+		if len(call.Args) == 1 {
+			return "intn", id
+		}
 	}
 	return "", nil
 }
@@ -149,7 +156,12 @@ func (e Emitter) emitLegacyRandMethod(call *ast.CallExpr) string {
 		return ""
 	}
 	v := e.p.Info.Uses[id]
-	return e.object(v, v.Name()) + "." + method + "()"
+	args := ""
+	if method == "intn" {
+		e.c.usedLegacyRandIntn = true
+		args = e.eval(call.Args[0], types.Typ[types.Int])
+	}
+	return e.object(v, v.Name()) + "." + method + "(" + args + ")"
 }
 
 // Admit the import only in a file that has a real constructor in
@@ -226,14 +238,19 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 		fail("legacy-rand-profile", "unexpected pinned seed vector width")
 	}
 	top.WriteString("pub(crate) mod go_legacy_rand;\n")
-	c.files["src/go_legacy_rand.rs"] = []byte("const COOKED: [u64; 607] = [" + strings.Join(cooked, ",") + "];\n" + nativeLegacyRandRuntime)
+	runtime, scope := legacyRandUint32Body, "explicitly seeded local Uint32; no global RNG"
+	if c.usedLegacyRandIntn {
+		runtime = legacyRandStateWordBody + nativeLegacyRandIntn
+		scope = "explicitly seeded local Uint32 and Intn; no global RNG"
+	}
+	c.files["src/go_legacy_rand.rs"] = []byte("const COOKED: [u64; 607] = [" + strings.Join(cooked, ",") + "];\n" + nativeLegacyRandRuntimePrefix + runtime + nativeLegacyRandRuntimeSuffix)
 	receipt := struct {
 		Source       string            `json:"source"`
 		Scope        string            `json:"scope"`
 		SourceSHA256 map[string]string `json:"source_sha256"`
 	}{
 		"Go 1.26.3 math/rand NewSource",
-		"explicitly seeded local Uint32; no global RNG",
+		scope,
 		map[string]string{pins[0].file: pins[0].digest, pins[1].file: pins[1].digest},
 	}
 	raw, err := json.MarshalIndent(receipt, "", "  ")
@@ -246,7 +263,7 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 // Behavior based on Go 1.26.3's BSD-licensed math/rand/rng.go and rand.go.
 // Rust stores the feedback register as u64, whose wrapping operations are
 // exactly the word-bit semantics of the Go signed vector.
-const nativeLegacyRandRuntime = `
+const nativeLegacyRandRuntimePrefix = `
 use std::cell::RefCell;
 const LEN: usize = 607;
 struct State { tap: usize, feed: usize, vec: [u64; LEN] }
@@ -269,13 +286,48 @@ impl Seeded {
         Self(RefCell::new(State { tap: 0, feed: LEN-273, vec }))
     }
 
-    pub(crate) fn uint32(&self) -> u32 {
+`
+
+const nativeLegacyRandRuntimeSuffix = `
+}
+`
+
+// Emit the same original Rust artifact for graphs that only use Uint32.
+const legacyRandUint32Body = `    pub(crate) fn uint32(&self) -> u32 {
         let s = &mut *self.0.borrow_mut();
         s.tap = if s.tap == 0 { LEN-1 } else { s.tap-1 };
         s.feed = if s.feed == 0 { LEN-1 } else { s.feed-1 };
         let out = s.vec[s.feed].wrapping_add(s.vec[s.tap]);
         s.vec[s.feed] = out;
         ((out & 0x7fff_ffff_ffff_ffff) >> 31) as u32
+    }`
+
+const legacyRandStateWordBody = `    fn state_word(&self) -> u64 {
+        let s = &mut *self.0.borrow_mut();
+        s.tap = if s.tap == 0 { LEN-1 } else { s.tap-1 };
+        s.feed = if s.feed == 0 { LEN-1 } else { s.feed-1 };
+        let out = s.vec[s.feed].wrapping_add(s.vec[s.tap]);
+        s.vec[s.feed] = out;
+        out
     }
-}
-`
+
+    pub(crate) fn uint32(&self) -> u32 {
+        ((self.state_word() & 0x7fff_ffff_ffff_ffff) >> 31) as u32
+    }`
+
+const nativeLegacyRandIntn = `
+
+    pub(crate) fn intn(&self, bound: i64) -> i64 {
+        if bound <= 0 { panic!("invalid argument to Intn"); }
+        let n = bound as u64;
+        // Go's Intn switches primitives at MaxInt32, even for powers of two.
+        let width = if n <= i32::MAX as u64 { 31 } else { 63 };
+        let signed_range = 1u64 << width;
+        let sample = || (self.state_word() & 0x7fff_ffff_ffff_ffff) >> (63 - width);
+        if n.is_power_of_two() { return (sample() & (n-1)) as i64; }
+        let max = signed_range - 1 - signed_range % n;
+        loop {
+            let v = sample();
+            if v <= max { return (v % n) as i64; }
+        }
+    }`
