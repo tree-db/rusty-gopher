@@ -90,6 +90,7 @@ type Compiler struct {
 	usesLegacyParseError    bool
 	wrappedErrorSites       [wrapUnwrap + 1]token.Pos
 	byteCompareOrder        bool
+	bytesLexCompareOrder    bool
 	countedIntSliceReads    map[*ast.IndexExpr]bool
 	localRuneSlices         map[*ast.CallExpr]ast.Expr
 	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
@@ -237,6 +238,7 @@ type Compiler struct {
 	usesArrayPtr                    bool
 	usesArrayRecvSlot               bool
 	usesBytesCompare                bool
+	usesBytesLexCompare             bool
 	usesChecksumIEEE                bool
 	scopedChecksum                  scopedHash
 	usesBytesRepeat                 bool
@@ -281,7 +283,7 @@ type Compiler struct {
 	usesExternalBenchmarks bool
 	testExamples           map[*types.Func]testExample
 	stdoutExampleSelection bool
-	omitUnitRuntime        bool
+	omittedUnitHarness     map[string]bool
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
 	testRuneTables         map[*types.Var]bool
@@ -679,8 +681,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	c.bindStockArithmetic()
 	if rootSelectionMode(tests) {
 		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits)
-		rt := listed["runtime"]
-		c.omitUnitRuntime = len(omittedUnits) != 0 && rt.Standard && rt.Goroot
+		if len(omittedUnits) != 0 {
+			c.omittedUnitHarness = nativeGoTestHarnessPackages(listed)
+		}
 	}
 	if tests == stdoutExamplesMode {
 		c.stdoutExampleSelection = true
@@ -1767,6 +1770,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if e.exactBytesLexCompare(n) {
+			return e.emitBytesLexCompare(n)
+		}
 		if e.exactBitsRotate64(n) {
 			return e.emitBitsRotate64(n)
 		}
@@ -3626,7 +3632,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitRuntimeImport(im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -3820,7 +3826,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix {
 		var features []string
 		if c.usesStable {
 			c.sortStableProfile()
@@ -3830,6 +3836,10 @@ func (c *Compiler) emit() {
 		if c.usesBytesCompare {
 			features = append(features, quote("bytes.HasPrefix"), quote("bytes.Equal"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(bytesCompareRuntime)...)
+		}
+		if c.usesBytesLexCompare {
+			features = append(features, quote("bytes.Compare (read-only, lexicographic)"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(bytesLexCompareRuntime)...)
 		}
 		if c.usesBytesRepeat {
 			features = append(features, quote("bytes.Repeat"))

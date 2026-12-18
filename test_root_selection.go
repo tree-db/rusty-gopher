@@ -369,12 +369,31 @@ func dropTestRootFacts(info *types.Info, decl *ast.FuncDecl) {
 	})
 }
 
-// Go initializes the verified standard runtime for every native test binary
-// even when no source imports it. For selected semantic units, an unused
-// runtime alias left by an explicitly omitted body need not lower an API
-// or hide extra package initialization. No other imports get this rule.
-func (e Emitter) omittedUnitRuntimeImport(im *ast.ImportSpec, path string) bool {
-	if !e.test || !e.c.omitUnitRuntime || path != "runtime" || e.c.pkgs[path] != nil {
+// Find the exact ordinary standard-library initialization closure already
+// present in every Go test binary, before any test root is omitted.
+func nativeGoTestHarnessPackages(listed map[string]GoPackage) map[string]bool {
+	harness := map[string]bool{}
+	var walk func(string)
+	walk = func(path string) {
+		p := listed[path]
+		if harness[path] || !p.Standard || !p.Goroot || p.ForTest != "" || p.ImportPath != path {
+			return
+		}
+		harness[path] = true
+		for _, dep := range p.Imports {
+			walk(dep)
+		}
+	}
+	walk("testing")
+	return harness
+}
+
+// An alias left by an explicitly omitted Go unit needs no Rust API
+// lowering when the verified opaque Go harness already initialized that
+// exact standard dependency. Retained identifiers and side-effect aliases
+// are never covered by the rule.
+func (e Emitter) omittedUnitHarnessImport(im *ast.ImportSpec, path string) bool {
+	if !e.test || !e.c.omittedUnitHarness[path] || e.c.pkgs[path] != nil {
 		return false
 	}
 	pkg := testImportObject(e.p, im)

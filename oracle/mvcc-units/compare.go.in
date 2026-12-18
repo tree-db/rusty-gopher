@@ -1,0 +1,40 @@
+package main
+
+import (
+ "bytes"
+ "fmt"
+)
+
+func replace(b []byte) []byte {
+ b[0] = 10
+ return []byte{5, 4, 9}
+}
+
+func main() {
+ patterns := [][]byte{nil, {}, {0}, {1}, {0x7f}, {0x80}, {0xff}, {0,0}, {0,1}, {1,0}, {0x7f,0xff}, {0x80,0}, {0xff,0}}
+ for i, a := range patterns {
+  for j, b := range patterns {
+   sign := bytes.Compare(a,b)
+   fmt.Println(i,j,sign)
+  }
+ }
+ buf := make([]byte,64)
+ for i := range buf {
+  buf[i] = byte(i*37+9)
+ }
+ for i := 0; i < 16; i++ {
+  for j := 0; j < 16; j++ {
+   a := buf[i:i+16]
+   b := buf[j:j+16]
+   sign := bytes.Compare(a,b)
+   fmt.Println(i, j, sign)
+   a = a[:4]
+   b = b[:4]
+   sign = bytes.Compare(a,b)
+   fmt.Println(i, j, sign)
+  }
+ }
+ b := []byte{1,4,9}
+ sign := bytes.Compare(b, replace(b))
+ fmt.Println(sign,b[0])
+}

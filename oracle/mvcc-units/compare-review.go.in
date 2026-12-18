@@ -1,0 +1,34 @@
+package main
+
+import (
+ "bytes"
+ "fmt"
+)
+
+var static = [3]byte{1,4,9}
+
+func replace(b []byte) []byte {
+ b[0] = 10
+ return []byte{5,4,9}
+}
+
+func skipped(n int) {
+ b := []byte{1,4,9}
+ a := false && bytes.Compare(b[:n], replace(b)) != 0
+ z := true || bytes.Compare(b[:n], replace(b)) != 0
+ fmt.Println(a,z,b[0])
+}
+
+func main() {
+ skipped(200)
+ r := bytes.Compare(static[:], []byte{5,4,9})
+ fmt.Println(r)
+ local := [3]byte{1,4,9}
+ l, rr := local[:], local[:]
+ r = bytes.Compare(l, replace(rr))
+ fmt.Println(r,l[0])
+ buf := bytes.NewBuffer([]byte{1,4,9})
+ l, rr = buf.Bytes(), buf.Bytes()
+ r = bytes.Compare(l, replace(rr))
+ fmt.Println(r,l[0])
+}
