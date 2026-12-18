@@ -83,3 +83,7 @@ and the original Go Authors' BSD notice and patent file.
 The unchanged matcher and tests in `upstream/tidwall-match-v111/` come
 from [tidwall/match v1.1.1](https://github.com/tidwall/match/tree/v1.1.1)
 and are distributed under its included [MIT license](upstream/tidwall-match-v111/LICENSE).
+
+The original sources and tests in `upstream/treedb-jsonsimd/` are from
+[TreeDB at 22da88099fea4148bbf2580222b52508132bce8b](https://github.com/tree-db/treedb/tree/22da88099fea4148bbf2580222b52508132bce8b/internal/jsonsimd)
+and retain its [MIT license](upstream/treedb-jsonsimd/LICENSE).

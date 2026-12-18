@@ -1,0 +1,30 @@
+package main
+
+import (
+    "bufio"
+    "encoding/hex"
+    "fmt"
+    "os"
+    "strconv"
+    "strings"
+    "treedb.dev/internal/jsonsimd"
+)
+func main() {
+    scan:=bufio.NewScanner(os.Stdin)
+    out:=bufio.NewWriter(os.Stdout)
+    defer func(){if err:=out.Flush();err!=nil {panic(err)}}()
+    for scan.Scan(){
+        f:=strings.Fields(scan.Text())
+        if len(f)!=2 {panic("bad row")}
+        var input []byte
+        if f[0]!="-" {
+            var err error
+            input,err=hex.DecodeString(f[0])
+            if err!=nil {panic(err)}
+        }
+        start,err:=strconv.Atoi(f[1])
+        if err!=nil {panic(err)}
+        fmt.Fprintln(out,jsonsimd.ScanStringEnd(input,start))
+    }
+    if err:=scan.Err();err!=nil {panic(err)}
+}

@@ -11,7 +11,7 @@ import (
 // even when a named value implements String (but not GoString or
 // Formatter). Decimal deliberately does not use String methods.
 func (e Emitter) numericTestDirective(d formatDirective, t types.Type) string {
-	if t == nil || d.decimalPadding != 0 {
+	if t == nil {
 		return ""
 	}
 	t = types.Unalias(t)
@@ -25,6 +25,12 @@ func (e Emitter) numericTestDirective(d formatDirective, t types.Type) string {
 	}
 	methods := types.NewMethodSet(t)
 	if methods.Lookup(nil, "Format") != nil {
+		return ""
+	}
+	if d.decimalPadding != 0 {
+		if _, builtin := t.(*types.Basic); builtin && d.verb == 'x' && b.Info()&types.IsUnsigned != 0 {
+			return fmt.Sprintf("{:0%dx}", d.decimalPadding)
+		}
 		return ""
 	}
 	if d.sharpZeroPadding != 0 {
@@ -47,6 +53,22 @@ func (e Emitter) numericTestDirective(d formatDirective, t types.Type) string {
 	return ""
 }
 
+func (e Emitter) typedTestNumericDiagnostic(n *ast.CallExpr) bool {
+	sel, _ := ast.Unparen(n.Fun).(*ast.SelectorExpr)
+	if sel == nil {
+		return false
+	}
+	method := e.p.Info.Selections[sel]
+	if method == nil || method.Kind() != types.MethodVal || method.Obj().Pkg() == nil || method.Obj().Pkg().Path() != "testing" {
+		return false
+	}
+	switch method.Obj().Name() {
+	case "Errorf", "Fatalf", "Logf":
+		return true
+	}
+	return false
+}
+
 // A test-format site can enable helpers in another file; activate the
 // graph check up front, including syntax lowered in a dead branch.
 func (c *Compiler) collectNumericTestDiagnosticOrder() {
@@ -62,18 +84,7 @@ func (c *Compiler) collectNumericTestDiagnosticOrder() {
 				if !ok || len(call.Args) < 2 || call.Ellipsis.IsValid() {
 					return true
 				}
-				sel, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-				if sel == nil {
-					return true
-				}
-				method := p.Info.Selections[sel]
-				if method == nil || method.Kind() != types.MethodVal || method.Obj().Pkg() == nil ||
-					method.Obj().Pkg().Path() != "testing" {
-					return true
-				}
-				switch method.Obj().Name() {
-				case "Errorf", "Fatalf", "Logf":
-				default:
+				if !e.typedTestNumericDiagnostic(call) {
 					return true
 				}
 				v := p.Info.Types[call.Args[0]].Value
