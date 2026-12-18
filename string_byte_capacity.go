@@ -27,6 +27,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "slice-valued maps"
 	case c.namedMapOrder:
 		feature = "plain named maps"
+	case c.typedNilByteAppendOrder:
+		feature = "typed nil byte append"
 	case c.firstOrderFunctionValues:
 		feature = "first-order function values"
 	case c.usesOrderedSliceFieldStore:
