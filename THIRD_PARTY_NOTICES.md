@@ -49,6 +49,8 @@ generated Rust. The notices also cover the corresponding derived source.
 
 The [agnivade/levenshtein v1.2.0 original package](upstream/levenshtein-v120/SOURCE.md) and its generated Rust preserve the [MIT license](upstream/levenshtein-v120/License.txt). Its two vendored Go benchmark dependencies carry their original [Arbo BSD notice](upstream/levenshtein-v120/vendor/github.com/arbovm/levenshtein/LICENSE) and [Trifles MIT notice](upstream/levenshtein-v120/vendor/github.com/dgryski/trifles/LICENSE).
 
+The [eaxis/levenshtein original package](upstream/levenshtein-eaxis-6175ac1/SOURCE.md) used by the benchmark-import refusal replay preserves its [MIT license](upstream/levenshtein-eaxis-6175ac1/LICENSE).
+
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.
 

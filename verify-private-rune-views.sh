@@ -213,4 +213,4 @@ if [[ -n ${RUNE_VIEW_EVIDENCE:-} ]]; then
  mv -nT "$stage" "$out"
  [[ ! -e "$stage" ]]
 fi
-echo 'PASS: original v1.2.0 production, 4096 exact Go-free Rust comparisons per profile, live view and six capability refusals, and mutation detection; upstream v1.2 unit tests Go-only'
+echo 'PASS: original v1.2.0 production, 4096 exact Go-free Rust comparisons per profile, live view and six capability refusals, and mutation detection; this verifier runs upstream v1.2 unit tests in Go'
