@@ -66,6 +66,8 @@ type Compiler struct {
 	literalTestByteOrder    bool
 	standardMathPredicates  bool
 	wrappedErrorOrder       bool
+	sliceClearOrder         bool
+	usesSliceClear          bool
 	scalarGlobalRangeOrder  bool
 	numericTestDiagOrder    bool
 	standardFmtErrors       bool
@@ -1724,6 +1726,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if op := e.exactWrappedErrorOp(n); op != 0 {
 			return e.emitWrappedErrorOp(n, op)
+		}
+		if sliceClearCall(e.p, n) {
+			return e.emitSliceClear(n)
 		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
 			return e.integerExtremum(n, builtin)
@@ -3391,6 +3396,7 @@ func (c *Compiler) emit() {
 	c.collectFloatPredicateOrder()
 	c.collectNativePCG()
 	c.collectWrappedErrorOrder()
+	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()
 	c.collectByteCompareOrder()
@@ -3850,6 +3856,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesSliceClear {
+			ts += sliceClearRuntime
+		}
 		if c.usesSlicesSort {
 			ts += sortSwapRuntime
 		}

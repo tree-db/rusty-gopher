@@ -137,6 +137,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "sharp test diagnostics"
 	case c.wrappedErrorOrder:
 		feature = "scoped wrapped errors"
+	case c.usesSliceClear:
+		feature = "slice clear"
 	case c.scalarGlobalRangeOrder:
 		feature = "read-only global scalar slice range"
 	case c.numericTestDiagOrder:
