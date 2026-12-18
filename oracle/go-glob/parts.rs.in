@@ -1,6 +1,15 @@
 const MODE:&str="P";
 fn short_circuit() {
     use go2rust_output::{go_slice::Slice,PART_GROUP};
+    for bytes in [&b""[..],b"ab",b"abXab",b"x\xff\x00ab\xff\x00",b"\xc3\xa9\xf0\x9f\x8c\x83",b"\xe2\x82"] {
+      for (id,sep) in [&b""[..],b"\xff\x00",b"ab"].iter().enumerate() {
+        let st=Str::new(bytes);let (v,p,post)=PART_GROUP::g_LiteralAffixes(st.clone(),id as i64);
+        let (refv,_,_,_)=PART_GROUP::g_Inspect(st,Str::new(sep));
+        assert_eq!(p,bytes.starts_with(sep)); assert_eq!(post,bytes.ends_with(sep));
+        assert_eq!(v.len(),refv.len()); assert_eq!(v.cap(),refv.cap());assert_eq!(v.is_nil(),refv.is_nil());
+        for i in 0..v.len(){assert_eq!(v.get(i as usize).bytes(),refv.get(i as usize).bytes());}
+      }
+    }
     let b=Slice::literal(vec![7u8]);
     assert!(!PART_GROUP::g_DeadSuffix(Slice::default(),b.clone()));
     assert!(PART_GROUP::g_DeadSplit(Slice::default(),b.clone()));

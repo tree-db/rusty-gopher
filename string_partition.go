@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/types"
 )
 
@@ -65,6 +66,16 @@ func (c *Compiler) collectStringPartitionOrder() {
 	}
 }
 
+// A constant Go string consists of immutable bytes. No Str allocation or
+// Unicode conversion is required for a read-only separator or affix.
+func (e Emitter) constantStringBytes(x ast.Expr) (string, bool) {
+	v := e.p.Info.Types[x].Value
+	if v == nil || v.Kind() != constant.String {
+		return "", false
+	}
+	return rustByteLiteral(constant.StringVal(v)), true
+}
+
 func (e Emitter) stringPartitionCall(n *ast.CallExpr) string {
 	k := stringPartitionFor(e.c.standardImportedFunc(e.p, n))
 	if k == 0 {
@@ -83,7 +94,15 @@ func (e Emitter) stringPartitionCall(n *ast.CallExpr) string {
 		method = "strings_has_suffix"
 	}
 	str := types.Typ[types.String]
-	return "crate::go_std::" + method + "(" + e.eval(n.Args[0], str) + ", " + e.eval(n.Args[1], str) + ")"
+	host, arg := e.eval(n.Args[0], str), e.eval(n.Args[1], str)
+	if literal, ok := e.constantStringBytes(n.Args[1]); ok {
+		if k == stringHasSuffix {
+			return "(" + host + ").bytes().ends_with(" + literal + ")"
+		}
+		e.c.usesConstStringSplit = true
+		return "crate::go_std::strings_split_literal(" + host + ", " + literal + ")"
+	}
+	return "crate::go_std::" + method + "(" + host + ", " + arg + ")"
 }
 
 const stringHasSuffixRuntime = `
@@ -96,7 +115,17 @@ const stringSplitRuntime = `
 pub fn strings_split(src:Str, sep:Str)->Slice<Str>{
     let bytes=src.bytes();
     let pattern=sep.bytes();
-    if pattern.is_empty(){
+` + stringSplitBody
+
+const stringSplitWithLiteralRuntime = `
+pub fn strings_split(src:Str, sep:Str)->Slice<Str>{
+    strings_split_literal(src,sep.bytes())
+}
+pub fn strings_split_literal(src:Str, pattern:&[u8])->Slice<Str>{
+    let bytes=src.bytes();
+` + stringSplitBody
+
+const stringSplitBody = `    if pattern.is_empty(){
         let mut fields=Vec::with_capacity(src.char_indices().count());
         let mut chars=src.char_indices().map(|(i,_)|i).peekable();
         while let Some(start)=chars.next(){
