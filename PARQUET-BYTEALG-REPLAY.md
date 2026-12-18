@@ -17,4 +17,5 @@ Run `./verify-parquet-bytealg.sh [compiler] [prior-compiler]`. It checks
 profile, including all 256 needle values, nil/empty and overlapping views,
 argument mutation, and long/tail lengths. Both original Go tests pass.
 The unchanged Rust original-test selection still refuses
-`internal/quick/quick.go:75`; default and SIMD/assembly builds are not tested.
+`internal/quick/quick.go:49`, where the seeded local RNG is passed to a
+reflection callback outside the nonescaping local RNG subset; default and SIMD/assembly builds are not tested.
