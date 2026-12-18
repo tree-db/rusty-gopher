@@ -338,6 +338,9 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 		return "crate::go_example::append(&" + e.formatBytes(n, true) + ");\n"
 	}
 	f := constant.StringVal(v)
+	if exampleHasIndex(f) {
+		return e.indexedExamplePrintf(n, f)
+	}
 	arg := 1
 	for i := 0; i < len(f); i++ {
 		if f[i] != '%' {
@@ -350,6 +353,15 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 				arg++
 				continue
 			}
+			if b, exact := t.(*types.Basic); exact {
+				// The captured stdout must be Go-exact, unlike general test
+				// failure diagnostics. No Float or dynamic fmt dispatch.
+				if f[i] == 'c' && b.Info()&types.IsInteger != 0 ||
+					f[i] == 'v' && b.Info()&(types.IsInteger|types.IsBoolean|types.IsString) != 0 {
+					arg++
+					continue
+				}
+			}
 			if f[i] == 'f' {
 				if k, _ := e.formatExtension(formatDirective{verb: 'f', precision: 6}, t, true); k == fixedBinary64Format {
 					arg++
@@ -358,7 +370,7 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 			}
 		}
 		if i == len(f) || !strings.ContainsRune("%dxsq", rune(f[i])) {
-			e.reject(n, "Example fmt.Printf supports unadorned %d, %x, %s, %q and %%")
+			e.reject(n, "Example fmt.Printf supports unadorned %d, %x, %s, %q and %%; bare %c and %v require scoped builtin operands")
 		}
 		if f[i] == '%' {
 			continue
@@ -420,6 +432,9 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	runtime := exampleRuntime
 	if c.usesExampleIntSlice {
 		runtime += exampleIntSliceRuntime
+	}
+	if c.usesExampleByteSlice {
+		runtime += exampleByteSliceRuntime
 	}
 	c.files["src/go_example.rs"] = []byte(runtime)
 	top.WriteString("#[cfg(test)] mod go_example;\n")
@@ -491,6 +506,23 @@ pub(crate) fn run(body: impl FnOnce(), expected: &[u8]) {
 // Exact default fmt.Println formatting for []int in native examples only.
 const exampleIntSliceRuntime = `
 pub(crate) fn render_ints(values: &crate::go_slice::Slice<i64>) -> Str {
+    use std::fmt::Write as _;
+    values.with_values(|items| {
+        let mut out = String::from("[");
+        for (i, value) in items.iter().enumerate() {
+            if i != 0 { out.push(' '); }
+            write!(&mut out, "{}", value).unwrap();
+        }
+        out.push(']');
+        Str::new(out.as_bytes())
+    })
+}
+`
+
+// Go's default Println displays byte slices as unsigned decimal elements,
+// not a UTF-8 string, including when the Go slice is nil.
+const exampleByteSliceRuntime = `
+pub(crate) fn render_bytes(values: &crate::go_slice::Slice<u8>) -> Str {
     use std::fmt::Write as _;
     values.with_values(|items| {
         let mut out = String::from("[");

@@ -28,6 +28,8 @@ Qualified runtime: Linux amd64, Go 1.26.3, Rust 1.93.1; output crates run withou
 Run the per-package verification scripts for receipts, not just cargo check.
 
 - [Native UTF-8 rune codecs](UTF8-RUNE-CODEC.md): the typed reverse string/slice decoders reuse Go-compatible raw Rust decoding and `EncodeRune` uses Rust scalar encoding with checked writes through a live byte slice. No full standard-library port.
+- [Stock Go UTF-8 stdout examples](STOCK-UTF8-EXAMPLES-REPLAY.md): all 16 original examples run in Go-free native Rust. Scoped builtin rune and byte-list formatting includes exact indexed argument reuse; the original unit/benchmark file is not a native input.
+
 See FEATURE-HISTORY.md for earlier versions.
 
 - [Transparent plain record aliases](PLAIN-TYPE-ALIAS-REPLAY.md): preserve the canonical type and method/slot identity across selected packages, without a new Rust struct. The unchanged Go issue #26390 regression builds after translation; native differential units exercise value and pointer behavior. The actual TreeDB page aliases clear, but the page package still has other blockers.
