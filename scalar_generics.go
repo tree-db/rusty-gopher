@@ -22,6 +22,8 @@ type genericSpec struct {
 	actual     map[*types.TypeParam]types.Type
 	signature  *types.Signature
 	helper     *testHelper
+
+	totalByteIndexPrefix int64
 }
 type genericDecl struct {
 	node        *ast.FuncDecl
@@ -30,6 +32,8 @@ type genericDecl struct {
 	specs       map[string]*genericSpec
 	layout      *abiSizePlan
 	byteIndexed bool
+
+	totalByteIndexPrefix int64
 }
 
 func genericCallee(x ast.Expr) *ast.Ident {
@@ -262,7 +266,11 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		}
 		return true
 	})
-	return &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, layout: layout, byteIndexed: seq != nil}
+	decl := &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, layout: layout, byteIndexed: seq != nil}
+	if decl.byteIndexed {
+		decl.totalByteIndexPrefix = totalByteIndexPrefix(p, f.Body, seq)
+	}
+	return decl
 }
 
 func (c *Compiler) collectGenericCalls() {
@@ -365,6 +373,7 @@ func (c *Compiler) collectGenericCalls() {
 						spec := gd.specs[key]
 						if spec == nil {
 							spec = &genericSpec{Package: p.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, GoABISizes: abiSizes, actual: actual, signature: s, helper: c.testHelpers[fn]}
+							spec.totalByteIndexPrefix = gd.totalByteIndexPrefix
 							gd.specs[key] = spec
 						}
 						if !testFile {

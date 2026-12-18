@@ -203,7 +203,11 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 					}
 				}
 				record(v, required)
-			case *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr:
+			case *ast.SliceExpr:
+				if !e.guardedByteSuffixes[v] {
+					record(v, required)
+				}
+			case *ast.StarExpr, *ast.TypeAssertExpr:
 				record(v, required)
 			case *ast.SelectorExpr:
 				if sel := e.p.Info.Selections[v]; sel != nil && sel.Indirect() {
