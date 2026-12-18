@@ -1,0 +1,9 @@
+use go2rust_output::{MODULE as p,go_slice::Slice};use std::{time::Instant,hint::black_box,env};
+fn main(){let args:Vec<_>=env::args().collect();let k=args[1].as_str();let n=args[2].parse::<usize>().unwrap();
+let (width,batch)=match k{"u16-1"=>(2,1),"u32-1"=>(4,1),"u64-16"=>(8,16),"u64-128"=>(8,128),_=>(8,1)};
+let inputs:Vec<_>=(0..32).map(|v|{let len=if k=="short"{7}else{width*batch};
+Slice::literal((0..len+1).map(|j|(17*j+29*v+3) as u8).collect()).view(Some(1),None,None)}).collect();
+let mut sum=0u64;let count=events();let start=Instant::now();for i in 0..n{let r=p::g_NewReader(black_box(inputs[i&31].clone()));
+for _ in 0..batch{let w=match width{2=>p::g_Reader::g_Uint16(r.clone()) as u64,4=>p::g_Reader::g_Uint32(r.clone()) as u64,_=>p::g_Reader::g_Uint64(r.clone())};sum=sum.wrapping_add(w);}
+let err=p::g_Reader::g_Finish(r);if k=="short"{assert!(err.is_some());sum=sum.wrapping_add(1)}else{assert!(err.is_none())}}
+let dt=start.elapsed().as_nanos();let ct=events()-count;println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{dt},black_box(sum));}

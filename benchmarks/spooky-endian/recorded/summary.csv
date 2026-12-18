@@ -1,0 +1,11 @@
+app,case,mode,go,before,after
+spooky-endian,8,time,18.259,95.394,85.035
+spooky-endian,8,alloc,0.0,2.0,2.0
+spooky-endian,32,time,34.538,194.384,145.32
+spooky-endian,32,alloc,0.0,2.0,2.0
+spooky-endian,128,time,105.273,609.89,346.767
+spooky-endian,128,alloc,0.0,2.0,2.0
+spooky-endian,256,time,130.229,1113.606,862.76
+spooky-endian,256,alloc,0.0,6.0,6.0
+spooky-endian,2048,time,748.313,6033.557,3946.722
+spooky-endian,2048,alloc,0.0,6.0,6.0
