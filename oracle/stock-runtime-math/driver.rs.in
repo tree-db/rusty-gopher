@@ -1,0 +1,17 @@
+use go2rust_output::PKG::{g_Add64, g_Mul64, g_MulUintptr};
+use std::io::{self, BufRead};
+
+fn main() {
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut args = line.split_ascii_whitespace().map(|s| s.parse::<u64>().unwrap());
+        let a = args.next().unwrap();
+        let b = args.next().unwrap();
+        let cin = args.next().unwrap();
+        assert!(args.next().is_none());
+        let (prod, overflow) = g_MulUintptr(a, b);
+        let (hi, lo) = g_Mul64(a, b);
+        let (sum, carry) = g_Add64(a, b, cin);
+        println!("{prod} {} {hi} {lo} {sum} {carry}", u8::from(overflow));
+    }
+}

@@ -3,11 +3,13 @@
 set -euo pipefail
 (( $# <= 2 )) || { echo "usage: $0 [compiler] [pre-legacy]" >&2; exit 2; }
 d=$(cd -- "$(dirname -- "$0")" && pwd -P)
+# Resolve rustup shims before dropping the caller's Rust home.
+sys=$(rustc --print sysroot)/bin
 w=$(mktemp -d); trap 'rm -rf -- "$w"' EXIT
 mkdir -p "$w"/{home,tools,tmp,seeded/cmd/oracle,bad}
 export HOME="$w/home" TMPDIR="$w/tmp" GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1
 unset GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR
-[[ $(go version | awk '{print $3,$4}') == 'go1.26.3 linux/amd64' && $(rustc --version | awk '{print $2}') == 1.93.1 ]]
+[[ $(go version | awk '{print $3,$4}') == 'go1.26.3 linux/amd64' && $("$sys/rustc" --version | awk '{print $2}') == 1.93.1 ]]
 c=${1:-"$w/compiler"}; s="$d/upstream/ximage-fixed-e7e23ba5"
 if (( $# == 0 )); then (cd "$d"; GOGC=20 GOMEMLIMIT=350MiB go build -p 1 -buildvcs=false -o "$c" .); fi
 c=$(realpath -e "$c")
@@ -54,7 +56,6 @@ body,n=re.subn(r'(^pub fn g_mulu32\([^\n]+\) -> \(u32, u32\) \{\n)', r'\1return 
 assert n==1
 mutant.write_text(body)
 PY
-sys=$(rustc --print sysroot)/bin
 for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$w/tools/$x"; done
 for x in cc gcc as ar ld; do ln -s "$(realpath -e -- "$(command -v "$x")")" "$w/tools/$x"; done
 ! PATH="$w/tools" command -v go
@@ -153,6 +154,29 @@ probe other 'func Read() uint64 { rng:=rand.New(rand.NewSource(1)); return rng.U
 probe trap 'func touch(a []int)int{a[0]=9;return 4}; func Run(d int,a []int)int { r:=rand.New(rand.NewSource(42)); _=r.Uint32(); return 10/d+touch(a) }' 'seeded legacy rand graph mixes calls with potentially trapping operands'
 probe cap '//go:noinline
 func Run(s string) (uint32,int) { r:=rand.New(rand.NewSource(42)); out:=[]byte(s); out[0]=3; return r.Uint32(),cap(out) }' 'in a graph using seeded local math/rand'
+# Go parameters can shadow the test table in its own source file;
+# external visibility must still go through the Go package-level name.
+mkdir "$w/shadow"
+cp "$w/seeded/go.mod" "$w/shadow/"
+cat >"$w/shadow/p.go" <<'GO'
+package p
+func Label() int { return 1 }
+GO
+cat >"$w/shadow/p_test.go" <<'GO'
+package p
+import "testing"
+var rows=[]struct{X float64}{{1},{2}}
+func Local(rows int) int { return rows + Label() }
+func TestShadow(t *testing.T) {
+ got:=0.0
+ for _, r:=range rows { got+=r.X }
+ if got!=3 || Local(2)!=3 { t.Fatal("table shadowing changed result") }
+}
+GO
+(cd "$w/shadow"; go test -p 1 -count=1 .)
+translate "$c" "$w/shadow" . include "$w/shadow-rust"
+native "$w/shadow-rust" test --lib --locked --offline --release >"$w/shadow.log" 2>&1
+grep -Eq '::g_TestShadow \.\.\. ok$' "$w/shadow.log"
 if [[ -n ${FIXED_TEST_OUTPUT:-} ]]; then
  archive=$(realpath -m -- "$FIXED_TEST_OUTPUT")
  mkdir -p -- "$archive"
@@ -160,4 +184,4 @@ if [[ -n ${FIXED_TEST_OUTPUT:-} ]]; then
  mkdir "$archive/test-rust"
  (cd "$w/rust"; tar --exclude=target -cf - .) | (cd "$archive/test-rust"; tar -xf -)
 fi
-echo 'PASS: all nine unchanged x/image fixed unit roots in both Go-free Rust profiles, 35,000 exact seeded Uint32 results per Rust profile, deterministic emission, unchanged production, failing arithmetic mutation, and fail-closed global/escape/method/order/capacity controls.'
+echo 'PASS: all nine unchanged x/image fixed unit roots in both Go-free Rust profiles, 35,000 exact seeded Uint32 results per Rust profile, deterministic emission, unchanged production, failing arithmetic mutation, same-file table shadowing, and fail-closed global/escape/method/order/capacity controls.'
