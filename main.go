@@ -2408,13 +2408,21 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		bind(n.Value, slice.Elem(), "_grvalue")
 	} else if arr := e.arrayType(t, n.X); arr != nil {
 		value := n.Value != nil && n.Value.(*ast.Ident).Name != "_"
-		if value {
+		table := e.globalVar(n.X)
+		directTable := value && e.c.fixedRecordTables[table]
+		if value && !directTable {
 			fmt.Fprintf(&b, "let _grange = %s;\n", e.arrayRangeInput(n.X, arr))
-		} else if e.evaluateArrayIndexRange(n) {
+		} else if !value && e.evaluateArrayIndexRange(n) {
 			fmt.Fprintf(&b, "let _ = %s;\n", e.arrayRangeInput(n.X, arr))
 		}
 		fmt.Fprintf(&b, "%s: for _gri in 0i64..%di64 {\n", label, arr.Len())
-		if value {
+		if directTable {
+			// The certified package array cannot change and has value-only
+			// rows. A fresh row is equivalent to reading the array snapshot,
+			// without putting the whole array in every caller's stack frame.
+			// The TLS borrow ends before bindings, body effects or recursion.
+			fmt.Fprintf(&b, "let _grvalue = %s;\n", e.fixedRecordTableRow(table, "_gri as usize"))
+		} else if value {
 			b.WriteString("let _grvalue = _grange[_gri as usize].clone();\n")
 		}
 		bind(n.Key, types.Typ[types.Int], "_gri")

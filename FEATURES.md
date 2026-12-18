@@ -312,9 +312,11 @@ The flat-record global subset admits a private immutable literal record and an e
 - Package arrays with flat named records may be initialized with literal
   constant fields. Keyed slots, implicit indices after a key, keyed or
   positional fields and omitted zero slots retain Go's arrangement. Reads
-  clone only the selected record; taking the whole array by value still
-  makes a Go copy. New populated tables are limited to 64 KiB of
-  conservatively estimated inline Rust storage so debug lowering does not
+  clone only the selected record. A value range over this exact immutable
+  binding also clones one row at a time, releasing its borrow before the
+  loop body; ordinary array ranges still snapshot, and taking the whole
+  table by value still makes a Go copy. New populated tables are limited to
+  64 KiB of conservatively estimated inline Rust storage so debug lowering does not
   silently materialize large table temporaries on the stack. Runtime row
   initializers or aliases, writes, and storage escapes stay outside this
   subset. [Replay](verify-fixed-record-tables.sh) compares Go and both native

@@ -127,6 +127,10 @@ func fixedRecordTableFitsStack(a *types.Array) bool {
 // selected Go value (a separate copy, never a mutable reference).
 func (e Emitter) fixedRecordTableRead(x *ast.IndexExpr, v *types.Var) string {
 	return "{ let _g_fixed_index = usize::try_from(" + e.eval(x.Index, nil) +
-		").expect(\"array index out of range\"); " + e.object(v, v.Name()) +
-		".with(|_g_table| _g_table.get(_g_fixed_index).expect(\"array index out of range\").clone()) }"
+		").expect(\"array index out of range\"); " + e.fixedRecordTableRow(v, "_g_fixed_index") + " }"
+}
+
+func (e Emitter) fixedRecordTableRow(v *types.Var, index string) string {
+	return e.object(v, v.Name()) +
+		".with(|_g_table| _g_table.get(" + index + ").expect(\"array index out of range\").clone())"
 }
