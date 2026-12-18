@@ -22,3 +22,5 @@ upstream/natural-v100/** -text
 
 # The original v1.0.0 README ends with a blank line.
 upstream/natural-v100/README.md whitespace=-blank-at-eof
+upstream/go-stock-stringslite/** -text
+generated/stringslite/** text eol=lf

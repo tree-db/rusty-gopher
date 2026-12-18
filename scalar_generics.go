@@ -314,6 +314,10 @@ func (c *Compiler) collectGenericCalls() {
 						}
 					}
 					if call, ok := n.(*ast.CallExpr); ok {
+						if id, _, _ := (Emitter{c: c, p: p}).exactBytealgCall(call); id != nil {
+							direct[id] = true
+							return true
+						}
 						if cmp := standardCompare(p, call); cmp != nil && c.pkgs["cmp"] == nil {
 							direct[cmp] = true
 							return true

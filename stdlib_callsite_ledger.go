@@ -81,6 +81,8 @@ func (c *Compiler) noteAuditedStdlibOrigin(p *GoPackage) {
 		c.hasStandardAuditUTF8 = true
 	case "encoding/binary":
 		c.hasStandardAuditBinary = true
+	case "internal/bytealg":
+		c.hasStandardBytealg = true
 	}
 }
 

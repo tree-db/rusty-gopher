@@ -144,6 +144,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "unsigned unary negation"
 	case c.stringCursors != 0:
 		feature = "byte-string cursor adapters"
+	case c.bytealgOps != 0 || c.usesStringliteMaxLen:
+		feature = "stock bytealg search adapters"
 	case c.usedStockFloatCasts != 0:
 		feature = "stock dynamic binary64 casts"
 	case c.utf8RuneOps != 0:
@@ -319,6 +321,11 @@ func (c *Compiler) byteContentsOnly(p *Package, expr ast.Expr, parents []ast.Nod
 				input = call
 				continue
 			}
+		}
+		// The checked bytealg operations consume bytes up to len and
+		// return only scalars. No spare capacity or mutable header escapes.
+		if _, op, input := (Emitter{c: c, p: p}).exactBytealgCall(call); op != 0 && goBytes(input) {
+			return true
 		}
 		// The independently qualified checksum consumes only the bytes.
 		if f := c.standardImportedFunc(p, call); f != nil && f.Pkg().Path() == "hash/crc32" && f.Name() == "ChecksumIEEE" {

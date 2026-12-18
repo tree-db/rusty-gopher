@@ -1,0 +1,62 @@
+package stringslite_test
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"internal/bytealg"
+	"internal/stringslite"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestBytealgObserver(t *testing.T) {
+	path := os.Getenv("STRINGSLITE_CASES")
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fmt.Printf("tuning:%d\n", bytealg.MaxLen)
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(nil, 1<<20)
+	for scanner.Scan() {
+		parts := strings.Split(scanner.Text(), "\t")
+		if len(parts) != 6 {
+			t.Fatal("bad case", parts)
+		}
+		number, err := strconv.Atoi(parts[5])
+		if err != nil {
+			t.Fatal(err)
+		}
+		values := make([][]byte, 4)
+		for i := range values {
+			v, e := hex.DecodeString(parts[i+1])
+			if e != nil {
+				t.Fatal(e)
+			}
+			values[i] = v
+		}
+		a, n, p, s := string(values[0]), string(values[1]), string(values[2]), string(values[3])
+		x, y, f := stringslite.Cut(a, n)
+		y2, f2 := stringslite.CutPrefix(a, p)
+		y3, f3 := stringslite.CutSuffix(a, s)
+		key1, pow1 := bytealg.HashStr(n)
+		key2, pow2 := bytealg.HashStrRev(values[1])
+		h1, h2 := -2, -2
+		if len(n) <= len(a) {
+			h1 = bytealg.IndexRabinKarp(a, n)
+			h2 = bytealg.LastIndexRabinKarp(values[0], values[1])
+		}
+		clone := stringslite.Clone(a)
+		fmt.Printf("obs:%s|%t|%t|%d|%d|%x|%x|%t|%x|%t|%x|%t|%x|%x|%x|%d|%d|%d|%d|%d|%d\n",
+			parts[0], stringslite.HasPrefix(a, p), stringslite.HasSuffix(a, s),
+			stringslite.IndexByte(a, byte(number)), stringslite.Index(a, n),
+			x, y, f, y2, f2, y3, f3, stringslite.TrimPrefix(a, p), stringslite.TrimSuffix(a, s), clone, key1, pow1, key2, pow2, h1, h2)
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
