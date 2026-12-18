@@ -1,0 +1,197 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/iancoleman/strcase",
+  "roots": [
+    {
+      "name": "TestToCamel",
+      "kind": "unit",
+      "line": 55,
+      "go": "camel_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToCamel",
+      "kind": "benchmark",
+      "line": 59,
+      "go": "camel_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestToLowerCamel",
+      "kind": "unit",
+      "line": 82,
+      "go": "camel_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToLowerCamel",
+      "kind": "benchmark",
+      "line": 86,
+      "go": "camel_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestToSnake",
+      "kind": "unit",
+      "line": 68,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToSnake",
+      "kind": "benchmark",
+      "line": 70,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestToSnakeWithIgnore",
+      "kind": "unit",
+      "line": 113,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToSnakeWithIgnore",
+      "kind": "benchmark",
+      "line": 115,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestToDelimited",
+      "kind": "unit",
+      "line": 150,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToDelimited",
+      "kind": "benchmark",
+      "line": 152,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestToScreamingSnake",
+      "kind": "unit",
+      "line": 170,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToScreamingSnake",
+      "kind": "benchmark",
+      "line": 172,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestToKebab",
+      "kind": "unit",
+      "line": 190,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToKebab",
+      "kind": "benchmark",
+      "line": 192,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestToScreamingKebab",
+      "kind": "unit",
+      "line": 210,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToScreamingKebab",
+      "kind": "benchmark",
+      "line": 212,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestToScreamingDelimited",
+      "kind": "unit",
+      "line": 230,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToScreamingDelimited",
+      "kind": "benchmark",
+      "line": 232,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "TestToScreamingDelimitedWithIgnore",
+      "kind": "unit",
+      "line": 256,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkToScreamingDelimitedWithIgnore",
+      "kind": "benchmark",
+      "line": 258,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    }
+  ],
+  "omitted_benchmark_helpers": [
+    {
+      "name": "benchmarkCamelTest",
+      "kind": "benchmark-helper",
+      "line": 90,
+      "go": "camel_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "referenced only by omitted benchmark workloads"
+    },
+    {
+      "name": "benchmarkSnakeTest",
+      "kind": "benchmark-helper",
+      "line": 262,
+      "go": "snake_test.go",
+      "package": "github.com/iancoleman/strcase",
+      "selected": false,
+      "reason": "referenced only by omitted benchmark workloads"
+    }
+  ]
+}

@@ -41,9 +41,51 @@ func (e Emitter) validateMapKey(k types.Type, n ast.Node) {
 	e.basic(k, n)
 }
 
+// This lookup reads the existing immutable Vec-of-pairs representation.
+// The ordinary global emitter still requires a literal and rejects writes.
+func (e Emitter) privateStaticStringMap(v *types.Var, m *types.Map) bool {
+	return v != nil && m != nil && v.Pkg() == e.p.Type && !ast.IsExported(v.Name()) &&
+		types.Identical(m.Key(), types.Typ[types.String]) && types.Identical(m.Elem(), types.Typ[types.String])
+}
+
+func (c *Compiler) collectStaticStringLookupOrder() {
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		e := Emitter{c: c, p: p}
+		for _, f := range p.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if c.staticStringMapLookupOrder {
+					return false
+				}
+				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+					return false
+				}
+				if ix, ok := n.(*ast.IndexExpr); ok {
+					m, _ := p.Info.TypeOf(ix.X).(*types.Map)
+					c.staticStringMapLookupOrder = e.privateStaticStringMap(e.globalVar(ix.X), m)
+				}
+				return !c.staticStringMapLookupOrder
+			})
+			if c.staticStringMapLookupOrder {
+				return
+			}
+		}
+	}
+}
+
 func (e Emitter) mapGet(n *ast.IndexExpr, m *types.Map) string {
-	if e.globalVar(n.X) != nil {
-		e.reject(n, "static global maps support range only")
+	if v := e.globalVar(n.X); v != nil {
+		if !e.privateStaticStringMap(v, m) {
+			e.reject(n, "static global maps support range only")
+		}
+		e.c.staticStringMapLookup = true
+		body := e.object(v, v.Name()) + ".with(|rows| rows.iter().find(|(key, _)| key == &_g_map_key).map(|(_, value)| value.clone()))"
+		if t, ok := e.p.Info.TypeOf(n).(*types.Tuple); ok && t.Len() == 2 && e.p.Info.Types[n].HasOk() {
+			body = "match " + body + " { Some(value) => (value,true), None => (Default::default(),false) }"
+		} else {
+			body += ".unwrap_or_default()"
+		}
+		return "{ let _g_map_key = " + e.eval(n.Index, m.Key()) + "; " + body + " }"
 	}
 	method := "get"
 	if t, ok := e.p.Info.TypeOf(n).(*types.Tuple); ok && t.Len() == 2 && e.p.Info.Types[n].HasOk() {

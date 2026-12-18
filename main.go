@@ -96,6 +96,10 @@ type Compiler struct {
 	localUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
 	localUnsignedOwners     map[*types.Var]bool
 
+	staticStringMapLookup      bool
+	staticStringMapLookupOrder bool
+	closedTestTBOrder          bool
+
 	standardOrderedSlices  bool
 	orderedSliceReadOrder  bool
 	orderedSliceCallees    map[*types.Func]bool
@@ -133,6 +137,7 @@ type Compiler struct {
 	scalarPointerOrder        bool
 
 	usesStringBuilderGrow    bool
+	usesStringBuilderByte    bool
 	localStringBuilders      map[*types.Var]bool
 	stringBuilderOrder       bool
 	usesRangeSafeScalarCalls bool
@@ -2854,6 +2859,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				}
 			}
 		}
+		if code, ok := e.defineLocalStringBuilder(n); ok {
+			return code
+		}
 		if len(n.Lhs) == 1 && len(n.Rhs) == 1 && n.Tok == token.DEFINE {
 			if id, ok := n.Lhs[0].(*ast.Ident); ok {
 				if v, ok := e.p.Info.Defs[id].(*types.Var); ok {
@@ -3515,6 +3523,7 @@ func (c *Compiler) emit() {
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
 	c.collectStringBuilderOrder()
+	c.collectStaticStringLookupOrder()
 	c.collectTaggedErrors()
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()

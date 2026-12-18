@@ -1,0 +1,45 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+
+	s "github.com/iancoleman/strcase"
+)
+
+func main() {
+	r := bufio.NewReader(os.Stdin)
+	for {
+		var i int
+		var h string
+		var d, ignore byte
+		var scream int
+		if _, err := fmt.Fscan(r, &i, &h, &d, &ignore, &scream); err != nil {
+			if err != io.EOF {
+				panic(err)
+			}
+			break
+		}
+		if h == "_" {
+			h = ""
+		}
+		a, err := hex.DecodeString(h)
+		if err != nil {
+			panic(err)
+		}
+		input := string(a)
+		fmt.Printf("%04d", i)
+		for _, v := range []string{
+			s.ToCamel(input), s.ToLowerCamel(input), s.ToSnake(input),
+			s.ToSnakeWithIgnore(input, ignore), s.ToScreamingSnake(input), s.ToKebab(input),
+			s.ToScreamingKebab(input), s.ToDelimited(input, d),
+			s.ToScreamingDelimited(input, d, ignore, scream == 1),
+		} {
+			fmt.Printf(" %x", v)
+		}
+		fmt.Println()
+	}
+}

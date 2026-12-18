@@ -5,6 +5,7 @@ Run `./verify-treedb-mvcc-units.sh /path/to/that/checkout [go2rust]` with Go
 1.26.3 and Rust 1.93.1 installed. The offline Go test run also needs the
 pinned `go.uber.org/goleak v1.3.0` in its Go module cache. Set
 `MVCC_UNITS_ARCHIVE` to a new directory to keep the complete generated Rust.
+No archive becomes visible at that path until all checks pass.
 
 Go runs all ten original units with their actual package `TestMain`.
 The native view contains the two exact production files and
@@ -38,3 +39,11 @@ original test can be retained as metadata without lowering an API **only**
 when it is part of the actual ordinary standard Go `testing` initialization
 closure. Active imports, imports outside that closure and unmodeled
 `TestMain` still refuse.
+
+The comparison also preserves both constant short circuits: an unreachable
+right-hand side does not run or impose an operand-order constraint on the
+live program. The same uncertainty in a reachable branch is rejected.
+The review replay checks readonly static-array operands and shared local
+array and buffer slices. Two Go-valid examples that mutate a package array
+at the comparison site are refused before output. They are not treated as
+snapshot comparisons, and this adapter does not add writable package arrays.

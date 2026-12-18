@@ -1,0 +1,11 @@
+#[path="../../ported/acronyms.rs"] mod f_523e57aa31174baa;
+pub use f_523e57aa31174baa::{g_uppercaseAcronym};
+#[path="../../ported/camel.rs"] mod f_6bd74c5cd3c91689;
+pub use f_6bd74c5cd3c91689::{g_toCamelInitCase,g_ToCamel,g_ToLowerCamel};
+#[path="../../ported/doc.rs"] mod f_a20b1b3b4b2bca5b;
+#[path="../../ported/snake.rs"] mod f_b5a29843e74222f1;
+pub use f_b5a29843e74222f1::{g_ToSnake,g_ToSnakeWithIgnore,g_ToScreamingSnake,g_ToKebab,g_ToScreamingKebab,g_ToDelimited,g_ToScreamingDelimited};
+#[cfg(test)] #[path="../../ported/camel_test.rs"] mod f_ac6810d0e9279e55;
+#[cfg(test)] pub(crate) use f_ac6810d0e9279e55::{g_toCamel,g_toLowerCamel};
+#[cfg(test)] #[path="../../ported/snake_test.rs"] mod f_2b8b56a3d461f204;
+#[cfg(test)] pub(crate) use f_2b8b56a3d461f204::{g_toSnake,g_toSnakeWithIgnore,g_toDelimited,g_toScreamingSnake,g_toKebab,g_toScreamingKebab,g_toScreamingDelimited,g_toScreamingDelimitedWithIgnore};

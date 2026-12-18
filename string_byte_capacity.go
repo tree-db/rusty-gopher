@@ -151,6 +151,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "pointer byte zero extension"
 	case c.usesGroupedZeroGlobals:
 		feature = "grouped zero scalar globals"
+	case c.staticStringMapLookup:
+		feature = "private string map lookup"
+	case c.closedTestTBOrder:
+		feature = "closed testing.TB forwarding"
 	case c.usesSliceHeaderCast:
 		feature = "explicitly converted named slice headers"
 	case c.usesNumericWordRecord:

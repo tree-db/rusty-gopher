@@ -22,7 +22,9 @@ func (e Emitter) exactBytesLexCompare(call *ast.CallExpr) bool {
 }
 
 func (e Emitter) emitBytesLexCompare(call *ast.CallExpr) string {
-	e.checkSiblingTrapOrder(call.Args, "bytes.Compare mixes calls with potentially trapping operands")
+	if !e.skipPanicOrder {
+		e.checkSiblingTrapOrder(call.Args, "bytes.Compare mixes calls with potentially trapping operands")
+	}
 	e.c.usesStd, e.c.usesSlice, e.c.usesBytesLexCompare = true, true, true
 	arg := types.NewSlice(types.Typ[types.Uint8])
 	a, b := e.evalReadOnlySlice(call.Args[0], arg), e.evalReadOnlySlice(call.Args[1], arg)

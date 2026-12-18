@@ -8,8 +8,21 @@ gr=$(cd -- "$(GOENV=off go env GOROOT)" && pwd -P)
 sys=$(rustc --print sysroot)/bin
 modcache=$(GOENV=off go env GOMODCACHE)
 w=$(mktemp -d)
-trap 'rm -rf -- "$w"' EXIT
-mkdir -p "$w"/{home,tools,tmp,view/internal/mvcckey,comparison}
+archive=
+archive_stage=
+cleanup() {
+ if [[ -n $archive_stage ]]; then rm -rf -- "$archive_stage"; fi
+ rm -rf -- "$w"
+}
+trap cleanup EXIT
+if [[ -n ${MVCC_UNITS_ARCHIVE:-} ]]; then
+ archive_parent=$(cd -- "$(dirname -- "$MVCC_UNITS_ARCHIVE")" && pwd -P)
+ archive="$archive_parent/$(basename -- "$MVCC_UNITS_ARCHIVE")"
+ if [[ -e $archive || -L $archive ]]; then
+  echo 'MVCC archive destination already exists' >&2; exit 1
+ fi
+fi
+mkdir -p "$w"/{home,tools,tmp,view/internal/mvcckey,comparison,comparison-review}
 export HOME="$w/home" TMPDIR="$w/tmp" GOMODCACHE="$modcache" GOROOT="$gr" GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1 CARGO_BUILD_JOBS=1
 unset GOCOMPILEDEBUG GODEBUG CARGO_TARGET_DIR
 [[ $(go version | awk '{print $3,$4}') == 'go1.26.3 linux/amd64' ]]
@@ -48,10 +61,6 @@ for out in crate twin; do
  "$c" translate --source "$w/view" --package ./internal/mvcckey --tests unit-examples --append-profile "$profile" --postprocess none "${opts[@]}" --out "$w/$out"
 done
 diff -rq "$w/crate" "$w/twin"
-if [[ -n ${MVCC_UNITS_ARCHIVE:-} ]]; then
- mkdir -- "$MVCC_UNITS_ARCHIVE"
- cp -a "$w/crate/." "$MVCC_UNITS_ARCHIVE/"
-fi
 python3 -I - "$w" "$tr" "${omitted[@]}" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
@@ -85,6 +94,11 @@ cp "$d/oracle/mvcc-units/compare.go.in" "$w/comparison/main.go"
 [[ $(wc -l <"$w/compare.go") == 682 ]]
 [[ $(tail -1 "$w/compare.go") == '1 10' ]]
 "$c" translate --source "$w/comparison" --postprocess none --out "$w/compare"
+cp "$w/comparison/go.mod" "$w/comparison-review/go.mod"
+cp "$d/oracle/mvcc-units/compare-review.go.in" "$w/comparison-review/main.go"
+(cd "$w/comparison-review"; go run "$flag" .) >"$w/compare-review.go"
+printf 'false true 1\n-1\n1 10\n1 10\n' | cmp - "$w/compare-review.go"
+"$c" translate --source "$w/comparison-review" --append-profile "$profile" --postprocess none --out "$w/compare-review"
 for mode in debug release; do
  flags=()
  if [[ $mode == release ]]; then flags=(--release); fi
@@ -92,6 +106,8 @@ for mode in debug release; do
  sed -n 's/^test .*::g_\(Test[^ ]*\) .* ok$/\1/p' "$w/$mode.mvcc" | LC_ALL=C sort | cmp - "$w/wanted"
  PATH="$w/tools" cargo run --quiet --offline --locked "${flags[@]}" --manifest-path "$w/compare/Cargo.toml" >"$w/$mode.compare" 2>"$w/$mode.compare.err"
  cmp "$w/compare.go" "$w/$mode.compare"
+ PATH="$w/tools" cargo run --quiet --offline --locked "${flags[@]}" --manifest-path "$w/compare-review/Cargo.toml" >"$w/$mode.compare-review" 2>"$w/$mode.compare-review.err"
+ cmp "$w/compare-review.go" "$w/$mode.compare-review"
 done
 
 # The same production/native test path must detect wrong (reversed) order.
@@ -110,7 +126,7 @@ PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Ca
 grep -Fq "$target ... FAILED" "$w/mutant"
 
 printf 'module fixture.example/guards\n\ngo 1.26.3\n' >"$w/guards.mod"
-mkdir -p "$w/guards"/{retained,implicit,nonharness,order,direct}
+mkdir -p "$w/guards"/{retained,implicit,nonharness,order,direct,staticview,staticwrite,live}
 mv "$w/guards.mod" "$w/guards/go.mod"
 for name in retained implicit nonharness; do
  p="$w/guards/$name"
@@ -168,6 +184,35 @@ func TestGoObservedOrder(t *testing.T) {
  Run(b,2)
 }
 GO
+cat >"$w/guards/staticview/p.go" <<'GO'
+package staticview
+import "bytes"
+var g = [3]byte{1,4,9}
+func replace(b []byte) []byte { b[0] = 10; return []byte{5,4,9} }
+func Run() int { return bytes.Compare(g[:], replace(g[:])) }
+GO
+cat >"$w/guards/staticwrite/p.go" <<'GO'
+package staticwrite
+import "bytes"
+var g = [3]byte{1,4,9}
+func replace() []byte { g[0] = 10; return []byte{5,4,9} }
+func Run() int { return bytes.Compare(g[:], replace()) }
+GO
+for n in staticview staticwrite; do
+ cat >"$w/guards/$n/p_test.go" <<GO
+package $n
+import "testing"
+func TestGoObservedLiveArray(t *testing.T) {
+ if got := Run(); got != 1 { t.Fatal("Go observes the live shared array", got) }
+}
+GO
+done
+cat >"$w/guards/live/p.go" <<'GO'
+package live
+import "bytes"
+func replace(b []byte) []byte { b[0] = 10; return []byte{5,4,9} }
+func Run(b []byte, n int, yes bool) bool { return yes || bytes.Compare(b[:n], replace(b)) == 0 }
+GO
 if ! (cd "$w/guards"; go test -p 1 ./...) >"$w/guard-go" 2>&1; then
  cat "$w/guard-go" >&2; exit 1
 fi
@@ -187,4 +232,19 @@ reject retained 'unsupported import math/rand' --package ./retained --tests unit
 reject nonharness 'unsupported import crypto/rand' --package ./nonharness --tests unit-examples --omit-unit-root TestUnmodeled
 reject order 'mixes calls with potentially trapping operands' --package ./order --tests omit
 reject direct 'bytes.Compare graph mixes calls with potentially trapping operands' --package ./direct --tests omit
-echo 'PASS: ten original MVCC unit roots in Go with original harness; three selected original roots in Go-free Rust debug/release; 682 exact lexicographic/alias rows per profile; reversed comparison mutant rejected; five atomic boundary cases'
+reject staticview 'bytes.Compare graph mixes calls with potentially trapping operands' --package ./staticview --tests omit
+reject staticwrite 'global writes are not lowered' --package ./staticwrite --tests omit
+reject live 'bytes.Compare graph mixes calls with potentially trapping operands' --package ./live --tests omit
+# Retain the pristine second deterministic generation, not the test build
+# directory or the crate we later mutated. Only publish it after every
+# qualification step passes, with a no-clobber same-filesystem rename.
+if [[ -n $archive ]]; then
+ archive_stage=$(mktemp -d -- "$archive_parent/.mvcc-units-stage.XXXXXXXX")
+ cp -a "$w/twin/." "$archive_stage/"
+ mv -nT -- "$archive_stage" "$archive"
+ if [[ -e $archive_stage || -L $archive_stage ]]; then
+  echo 'MVCC archive destination appeared before publication' >&2; exit 1
+ fi
+ archive_stage=
+fi
+echo 'PASS: ten original MVCC unit roots in Go with original harness; three selected original roots in Go-free Rust debug/release; 682 exact lexicographic/alias rows plus four review rows per profile; reversed comparison mutant rejected; eight atomic boundary cases'

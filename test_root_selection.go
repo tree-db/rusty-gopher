@@ -28,8 +28,9 @@ type testRootSelection struct {
 
 // Check the complete original test build first. A skipped test root is
 // removable only as a harness entry, never as a function retained code can
-// call. Keep every file, import, helper, type and initializer in this build:
-// a package imported only by a skipped body still initializes in Go.
+// call. Keep files, imports, types and initializers in this build: a package
+// imported only by a skipped body still initializes in Go. A typed private
+// benchmark helper can be omitted if only omitted benchmarks reference it.
 func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames, omitUnitNames []string) {
 	requested := make(map[string]bool, len(exampleNames))
 	selected := map[string]bool{}
@@ -48,6 +49,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	}
 	roots := []testRootSelection{}
 	omittedDecls := map[*ast.FuncDecl]bool{}
+	benchmarkDecls := map[*ast.FuncDecl]bool{}
 	omittedFuncs := map[*types.Func]bool{}
 	omittedLinkTargets := map[string]*types.Func{}
 	retained := 0
@@ -116,6 +118,9 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 					retained++
 				} else {
 					omittedDecls[r.decl] = true
+					if r.Kind == "benchmark" {
+						benchmarkDecls[r.decl] = true
+					}
 					fn := p.Info.Defs[r.decl.Name].(*types.Func)
 					omittedFuncs[fn] = true
 					omittedLinkTargets[testLinknameSymbol(fn.Pkg().Path(), fn.Name())] = fn
@@ -139,6 +144,10 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 			fail("test-selection", "no runnable stdout examples in selected package")
 		}
 		fail("test-selection", "no registered Go unit tests or runnable stdout examples in selected package")
+	}
+	var droppedHelpers []testRootSelection
+	if mode == unitExamplesMode {
+		droppedHelpers = c.omitPrivateBenchmarkHelpers([]*Package{primary, external}, benchmarkDecls, omittedDecls, omittedFuncs, omittedLinkTargets)
 	}
 	if len(omittedDecls) != 0 {
 		for _, k := range c.keys() {
@@ -207,15 +216,112 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		return a.Line < b.Line
 	})
 	data, err := json.MarshalIndent(struct {
-		Schema  string              `json:"schema"`
-		Mode    string              `json:"mode"`
-		Package string              `json:"package"`
-		Roots   []testRootSelection `json:"roots"`
-	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots}, "", "  ")
+		Schema         string              `json:"schema"`
+		Mode           string              `json:"mode"`
+		Package        string              `json:"package"`
+		Roots          []testRootSelection `json:"roots"`
+		OmittedHelpers []testRootSelection `json:"omitted_benchmark_helpers,omitempty"`
+	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers}, "", "  ")
 	if err != nil {
 		fail("test-selection", err.Error())
 	}
 	c.files["go2rust-test-selection.json"] = append(data, '\n')
+}
+
+// Prune only an exact, ordinary, unexported test function whose first
+// formal is *testing.B, with at least one reference and every reference in
+// one of the omitted benchmark roots. Go still typechecks each file/import.
+// The existing linkname and retained-source checks run after this decision.
+func (c *Compiler) omitPrivateBenchmarkHelpers(packages []*Package, benchmarks, omittedDecls map[*ast.FuncDecl]bool,
+	omittedFuncs map[*types.Func]bool, linkTargets map[string]*types.Func) []testRootSelection {
+	if len(benchmarks) == 0 {
+		return nil
+	}
+	type candidate struct {
+		p              *Package
+		decl           *ast.FuncDecl
+		file           string
+		seen, retained bool
+	}
+	candidates := make(map[*types.Func]*candidate)
+	for _, p := range packages {
+		if p == nil {
+			continue
+		}
+		for _, file := range p.Files {
+			path := c.fs.File(file.Pos()).Name()
+			if !strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			for _, raw := range file.Decls {
+				n, ok := raw.(*ast.FuncDecl)
+				if !ok || n.Recv != nil || n.Body == nil || ast.IsExported(n.Name.Name) ||
+					n.Type.TypeParams != nil || omittedDecls[n] || n.Name.Name == "init" {
+					continue
+				}
+				fn, _ := p.Info.Defs[n.Name].(*types.Func)
+				if fn == nil {
+					continue
+				}
+				sig := fn.Type().(*types.Signature)
+				if sig.Params().Len() == 0 {
+					continue
+				}
+				ptr, ok := types.Unalias(sig.Params().At(0).Type()).(*types.Pointer)
+				if !ok {
+					continue
+				}
+				named, ok := types.Unalias(ptr.Elem()).(*types.Named)
+				if !ok || named.Obj().Name() != "B" || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "testing" || c.pkgs["testing"] != nil {
+					continue
+				}
+				rel, err := filepath.Rel(c.root, path)
+				if err == nil && in(c.root, path) {
+					candidates[fn] = &candidate{p: p, decl: n, file: filepath.ToSlash(rel)}
+				}
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	for _, k := range c.keys() {
+		p := c.pkgs[k]
+		for _, file := range p.Files {
+			for _, d := range file.Decls {
+				from, _ := d.(*ast.FuncDecl)
+				ast.Inspect(d, func(n ast.Node) bool {
+					if id, ok := n.(*ast.Ident); ok {
+						if fn, ok := p.Info.Uses[id].(*types.Func); ok && candidates[fn] != nil {
+							x := candidates[fn]
+							x.seen = true
+							x.retained = x.retained || !benchmarks[from]
+						}
+					}
+					return true
+				})
+			}
+		}
+	}
+	var receipts []testRootSelection
+	for fn, x := range candidates {
+		if !x.seen || x.retained {
+			continue
+		}
+		omittedDecls[x.decl], omittedFuncs[fn] = true, true
+		linkTargets[testLinknameSymbol(fn.Pkg().Path(), fn.Name())] = fn
+		receipts = append(receipts, testRootSelection{
+			testFileRoot: testFileRoot{Kind: "benchmark-helper", Name: fn.Name(), Line: c.fs.Position(x.decl.Pos()).Line},
+			Go:           x.file, Package: x.p.ImportPath, Reason: "referenced only by omitted benchmark workloads",
+		})
+	}
+	sort.Slice(receipts, func(i, j int) bool {
+		if receipts[i].Go != receipts[j].Go {
+			return receipts[i].Go < receipts[j].Go
+		}
+		return receipts[i].Line < receipts[j].Line
+	})
+	return receipts
 }
 
 // An explicit Go linkname target is an object-file symbol, not a Go

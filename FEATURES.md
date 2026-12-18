@@ -922,3 +922,8 @@ a length-only control. Same-package benchmark replay is unchanged.
 - [Original stock Hex units](STOCK-HEX-UNITS-REPLAY.md): six unchanged decoder, error and dumper units pass in Go-free Rust debug/release. Typed private byte fixtures and copied error values enable these roots; six other original units remain explicitly unqualified.
 
 - [Original TreeDB MVCC units](TREEDB-MVCC-UNITS-REPLAY.md): three unchanged native tests cover range membership, maximum key size and extreme-timestamp order. A typed native `bytes.Compare` adapter matches 682 independent cases/profile. This is a selected test view, not native Go leak-harness coverage.
+
+- [strcase v0.1.0](STRCASE-V010-REPLAY.md): all six original source and test
+  files, 10 unchanged semantic units, and byte parity across all nine
+  exports. Ten benchmarks and the two private benchmark-only helpers
+  remain outside the native replay and are identified in its receipt.
