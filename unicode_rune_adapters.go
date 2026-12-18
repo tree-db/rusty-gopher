@@ -162,7 +162,7 @@ func (e Emitter) runeUnicodeCall(n *ast.CallExpr) string {
 	} else if kind == unicodeRuneToLower {
 		fn = "to_lower"
 	}
-	return "crate::go_unicode_rune::" + fn + "(" + e.eval(n.Args[0], types.Typ[types.Rune]) + ")"
+	return "crate::go_unicode_rune::" + fn + "(" + e.lowerUnicodeCallOperand(n, kind) + e.eval(n.Args[0], types.Typ[types.Rune]) + ")"
 }
 
 func runeMembershipTable(name string, set *unicode.RangeTable) (string, int) {

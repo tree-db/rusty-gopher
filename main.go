@@ -88,6 +88,10 @@ type Compiler struct {
 	stringBuilderOrder       bool
 	usesRangeSafeScalarCalls bool
 
+	stdlibCallAudit      *stdlibCallSiteAudit
+	hasStandardAuditBits bool
+	hasStandardAuditUTF8 bool
+
 	root                 string
 	workspaceOff         bool
 	genericDecls         map[*ast.FuncDecl]*genericDecl
@@ -248,7 +252,7 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
@@ -273,6 +277,7 @@ func run() (exit int) {
 	out := f.String("out", "", "new output directory")
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline suffix opts into returned rune-byte capacities)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
+	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
 	}
@@ -328,6 +333,9 @@ func run() (exit int) {
 	if *testByteCap {
 		c.collectTestByteCapacity(*selector)
 	}
+	if *stdlibCalls {
+		c.stdlibCallAudit = &stdlibCallSiteAudit{candidates: map[token.Pos]stdlibCallSite{}}
+	}
 	c.benchmarkN = *bench
 	if *tests == "unit" {
 		c.selectUnitFiles(*selector, testFiles)
@@ -340,6 +348,7 @@ func run() (exit int) {
 	c.checkMutableIOFields()
 	c.checkDynamicByteCapacity()
 	c.checkProjectedTestBytes()
+	c.finishStdlibCallSites()
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		return 2
@@ -495,6 +504,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			fail("test-byte-capacity", "requires a self-contained local module package graph: "+p.ImportPath)
 		}
 		ordinary[p.ImportPath] = true
+		c.noteAuditedStdlibOrigin(&p)
 		if p.ImportPath == "unicode" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.opaqueStandardUnicode = &p
 		}
@@ -2021,7 +2031,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 							}
 							args = append(args, e.eval(a, sig.Params().At(i).Type()))
 						}
-						return "crate::go_std::" + adapter + "(" + strings.Join(args, ", ") + ")"
+						return "crate::go_std::" + adapter + "(" + e.lowerStdlibCallOperand(n, adapter) + strings.Join(args, ", ") + ")"
 					}
 				}
 			}
