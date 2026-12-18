@@ -1,0 +1,46 @@
+use go2rust_output::{go_error::GoError, go_slice::Slice, go_string::Str, PKG as p};
+use std::io::{self, BufRead};
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    for x in bytes { write!(&mut text, "{x:02x}").unwrap(); }
+    text
+}
+fn msg(e: &GoError) -> String { hex(p::g_Text(e.clone()).bytes()) }
+fn main() {
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let leaf = p::g_Leaf(Str::new(&line[1..].as_bytes().chunks_exact(2)
+            .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
+            .collect::<Vec<_>>()));
+        let body = p::g_Text(leaf.clone());
+        let form = p::g_Wrap(Str::new(b"raw"), leaf.clone());
+        let twin = p::g_Wrap(Str::new(b"raw"), leaf.clone());
+        let outer = p::g_Wrap(Str::new(b"outer"), form.clone());
+        let nil_wrap = p::g_Wrap(Str::new(b"nil"), None);
+        let tag_wrap = p::g_Wrap(Str::new(b"tag"), p::g_Tag(-72));
+        let trace = Slice::literal(vec![0u8]);
+        let traced = p::g_Trace(leaf.clone(), trace.clone());
+        print!("{} {} {} {}", msg(&form), msg(&nil_wrap), msg(&tag_wrap), msg(&traced));
+        for b in [
+            p::g_Same(form.clone(), form.clone()), p::g_Same(form.clone(), twin),
+            p::g_Same(form.clone(), leaf.clone()), p::g_Is(outer.clone(), form.clone()),
+            p::g_Is(outer.clone(), leaf), p::g_Is(outer.clone(), p::g_Plain(body)),
+            p::g_Same(p::g_Unwrap(outer), form), p::g_Is(nil_wrap.clone(), None),
+            p::g_Same(p::g_Unwrap(nil_wrap), None), p::g_Is(tag_wrap.clone(), p::g_Tag(-72)),
+            p::g_Is(tag_wrap, p::g_Tag(-73)),
+        ] { print!(" {b}"); }
+        println!(" {}", trace.get(0));
+    }
+    let root = p::g_Root.with(|e| e.clone());
+    let mid = p::g_Deep(root.clone(), 25000);
+    let outer = p::g_Deep(mid.clone(), 25000);
+    let found = p::g_Is(outer.clone(), root.clone());
+    let reached_middle = p::g_Is(outer.clone(), mid.clone());
+    drop(outer);
+    let middle_kept_root = p::g_Is(mid.clone(), root);
+    drop(mid);
+    println!("{} {} {} {} {}", found, reached_middle, middle_kept_root,
+        p::g_IsEOF(p::g_WrappedEOF()), p::g_IsEOF(p::g_Unwrap(p::g_WrappedEOF())));
+}

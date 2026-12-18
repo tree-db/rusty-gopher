@@ -389,7 +389,7 @@ func (e Emitter) exampleTuplePrintln(s *ast.ExprStmt) string {
 	e.checkSiblingTrapOrder(n.Args, "Example fmt.Println tuple mixes calls with potentially trapping operands")
 	return "{ let (_g_example_yes, _g_example_error) = " + e.eval(n.Args[0], nil) +
 		"; crate::go_example::append(if _g_example_yes { b\"true \" } else { b\"false \" });" +
-		" if let Some(err) = &_g_example_error { crate::go_example::append(err.bytes()); }" +
+		" if let Some(err) = &_g_example_error { crate::go_example::append(" + e.errorByteView("err") + "); }" +
 		" else { crate::go_example::append(b\"<nil>\"); } crate::go_example::append(b\"\\n\"); }\n"
 }
 

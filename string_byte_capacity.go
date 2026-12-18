@@ -135,6 +135,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "native math/rand/v2 PCG"
 	case c.sharpDiagnosticOrder:
 		feature = "sharp test diagnostics"
+	case c.wrappedErrorOrder:
+		feature = "scoped wrapped errors"
 	case c.usesItoa:
 		feature = "strconv.Itoa decimal formatting"
 	default:
