@@ -34,3 +34,22 @@ an explicitly fixed schedule. Store and review the plan alongside the
 benchmark driver, not inside the raw receipt. A forged plan and forged
 matching measurements are not authentication; this is an independent
 consistency check, not evidence a benchmark was executed.
+
+### Paired effect sizes, not another gate
+
+Add `--paired-effects` to an existing checker invocation for machine-readable JSON.
+For every workload it compares **after with before in the same round**: how
+many rounds were lower, higher or tied, and the median per-iteration change. The source iteration column (such as
+`calls` or `ops`) identifies the original denominator; an operation can itself be a batch.
+Time rows also report the median of the individual after/before ratios, not a
+ratio of two independently reported medians. Counts use the difference in
+allocator events per original iteration, so that zero to zero is well-defined. No effect-size
+threshold, claim of significance, or cross-benchmark ranking is implied.
+The Go and intermediate lanes do not enter the effect calculation but must
+still pass the same full validation. Invalid inputs emit no partial JSON.
+
+```sh
+python3 -IB benchmarks/tools/check_paired.py --paired-effects \
+  --app-plan benchmarks/glob-literal/verification-plan.json benchmarks/glob-literal/recorded
+python3 -IB benchmarks/tools/test_paired_effects.py
+```
