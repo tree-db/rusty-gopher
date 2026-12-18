@@ -168,6 +168,26 @@ func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
 		for conv, in := range seeds {
 			c.localRuneSlices[conv] = in
 		}
+		// Only a local integer or local-minus-constant index. It cannot
+		// call Go code, mutate a header or reacquire a collection borrow.
+		ast.Inspect(body, func(n ast.Node) bool {
+			ix, ok := n.(*ast.IndexExpr)
+			if !ok || !locals[obj(ix.X)] {
+				return true
+			}
+			i := ast.Unparen(ix.Index)
+			if sub, ok := i.(*ast.BinaryExpr); ok && sub.Op == token.SUB && info.Types[sub.Y].Value != nil {
+				i = ast.Unparen(sub.X)
+			}
+			v := obj(i)
+			if v != nil && v.Pkg() != nil && v.Parent() != v.Pkg().Scope() && types.Identical(v.Type(), types.Typ[types.Int]) {
+				if c.localRuneIndexReads == nil {
+					c.localRuneIndexReads = map[*ast.IndexExpr]bool{}
+				}
+				c.localRuneIndexReads[ix] = true
+			}
+			return true
+		})
 	}
 }
 

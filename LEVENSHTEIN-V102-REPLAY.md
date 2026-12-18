@@ -63,3 +63,5 @@ With a pinned prebuilt compiler, run the focused order/capacity
 regressions via `./verify-counted-int-boundaries.sh /path/to/go2rust`.
 An optional second compiler (the failing pre-repair head) reproduces
 the earlier wrong-capacity output and false refusals.
+
+[Actual original-Go versus generated-Rust timings of the optimized public API](benchmarks/edit-row/README.md).
