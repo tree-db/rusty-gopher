@@ -1,0 +1,6 @@
+package indexrange
+import "strings"
+
+// Selecting the standard index adapter requests the compiler's shared-view
+// string representation. The ranged string may now start inside a byte owner.
+func SharedHook(s string) int { return strings.Index(s,"!") }

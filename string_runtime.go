@@ -92,3 +92,32 @@ pub fn go_quote(s: &Str) -> Vec<u8> {
     out
 }
 `
+
+// UTF-8 is self-synchronising only for valid input; a malformed prefix
+// consumes exactly one byte in Go. Do not skip continuation bytes globally.
+const runeOffsetRuntime = `
+#[inline]
+pub(crate) fn rune_offsets(bytes: &[u8]) -> impl Iterator<Item=usize> + '_ {
+    let mut next=0usize;
+    std::iter::from_fn(move || {
+        let start=next;
+        let first=*bytes.get(start)?;
+        next+=if first<0x80 { 1 } else { go_nonascii_width(&bytes[start..]) };
+        Some(start)
+    })
+}
+
+#[inline]
+fn go_nonascii_width(bytes: &[u8]) -> usize {
+    let n=match bytes[0] {
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => return 1,
+    };
+    if let Some(seq)=bytes.get(..n) {
+        if std::str::from_utf8(seq).is_ok() { return n; }
+    }
+    1
+}
+`

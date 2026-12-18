@@ -1,0 +1,20 @@
+use go2rust_output::{MODULE::g_Hamming,go_string::Str};
+use std::{env,fs,io::{Write,BufWriter},time::Instant,hint::black_box};
+fn main(){
+    let args:Vec<_>=env::args().collect();
+    let data=fs::read(&args[1]).unwrap();
+    let n:usize=args[2].parse().unwrap(); let mut pairs=Vec::new(); let mut buf=&data[..];
+    while !buf.is_empty(){
+        let a=u16::from_le_bytes(buf[..2].try_into().unwrap()) as usize;
+        let b=u16::from_le_bytes(buf[2..4].try_into().unwrap()) as usize;
+        buf=&buf[4..]; pairs.push((Str::new(&buf[..a]),Str::new(&buf[a..a+b])));buf=&buf[a+b..];
+    }
+    if n==0{
+        let mut out=BufWriter::new(std::io::stdout().lock());
+        for (a,b) in pairs{let (d,e)=g_Hamming(a,b);writeln!(out,"{} {}",d,e.is_some()).unwrap();}
+        return
+    }
+    let mut sum=0i64; let start=Instant::now();
+    for i in 0..n {let (a,b)=&pairs[i%pairs.len()]; let(d,e)=g_Hamming(black_box(a.clone()),black_box(b.clone())); assert!(e.is_none());sum+=d;}
+    println!("{} {}",start.elapsed().as_nanos(),black_box(sum));
+}

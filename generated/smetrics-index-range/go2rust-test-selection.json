@@ -1,0 +1,63 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/xrash/smetrics/tests",
+  "roots": [
+    {
+      "name": "TestHamming",
+      "kind": "unit",
+      "line": 9,
+      "go": "tests/hamming_test.go",
+      "package": "github.com/xrash/smetrics/tests",
+      "selected": true
+    },
+    {
+      "name": "TestHammingError",
+      "kind": "unit",
+      "line": 34,
+      "go": "tests/hamming_test.go",
+      "package": "github.com/xrash/smetrics/tests",
+      "selected": true
+    },
+    {
+      "name": "TestJaroWinkler",
+      "kind": "unit",
+      "line": 9,
+      "go": "tests/jaro-winkler_test.go",
+      "package": "github.com/xrash/smetrics/tests",
+      "selected": true
+    },
+    {
+      "name": "TestJaro",
+      "kind": "unit",
+      "line": 9,
+      "go": "tests/jaro_test.go",
+      "package": "github.com/xrash/smetrics/tests",
+      "selected": true
+    },
+    {
+      "name": "TestSoundex",
+      "kind": "unit",
+      "line": 9,
+      "go": "tests/soundex_test.go",
+      "package": "github.com/xrash/smetrics/tests",
+      "selected": true
+    },
+    {
+      "name": "TestUkkonen",
+      "kind": "unit",
+      "line": 9,
+      "go": "tests/ukkonen_test.go",
+      "package": "github.com/xrash/smetrics/tests",
+      "selected": true
+    },
+    {
+      "name": "TestWagnerFischer",
+      "kind": "unit",
+      "line": 9,
+      "go": "tests/wagner-fischer_test.go",
+      "package": "github.com/xrash/smetrics/tests",
+      "selected": true
+    }
+  ]
+}
