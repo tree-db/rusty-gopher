@@ -1,0 +1,51 @@
+package main
+
+import (
+	"fmt"
+	a "github.com/parquet-go/parquet-go/internal/bytealg"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+//go:noinline
+func fill(buf []byte, b byte) { a.Broadcast(buf, b) }
+func main() {
+	w, _ := strconv.Atoi(strings.TrimPrefix(os.Args[1], "view-"))
+	n, _ := strconv.Atoi(os.Args[2])
+	alloc := os.Args[3] == "alloc"
+	b := make([]byte, w+2)
+	b[0] = 171
+	b[w+1] = 171
+	v := b[1 : 1+w : 1+w]
+	var count, sum uint64
+	var m1, m2 runtime.MemStats
+	if alloc {
+		runtime.ReadMemStats(&m1)
+	}
+	start := time.Now()
+	for i := 0; i < n; i++ {
+		fill(v, byte(i*113%251))
+		k := 0
+		if w != 0 {
+			k = 1 + i%w
+		}
+		sum += uint64(b[k])
+	}
+	count = uint64(time.Since(start).Nanoseconds())
+	if alloc {
+		runtime.ReadMemStats(&m2)
+		count = m2.Mallocs - m1.Mallocs
+	}
+	if b[0] != 171 || b[w+1] != 171 {
+		panic("outside view")
+	}
+	for _, x := range v {
+		if x != byte((n-1)*113%251) {
+			panic("partial fill")
+		}
+	}
+	fmt.Println(count, sum)
+}

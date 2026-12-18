@@ -1,0 +1,13 @@
+app,case,mode,go,before,after
+parquet-fill,view-0,time,9.874,19.699,11.956
+parquet-fill,view-0,alloc,0.0,0.0,0.0
+parquet-fill,view-1,time,10.932,24.215,23.871
+parquet-fill,view-1,alloc,0.0,0.0,0.0
+parquet-fill,view-8,time,22.67,34.468,24.875
+parquet-fill,view-8,alloc,0.0,0.0,0.0
+parquet-fill,view-128,time,119.518,264.912,18.289
+parquet-fill,view-128,alloc,0.0,0.0,0.0
+parquet-fill,view-4096,time,6413.527,14792.344,140.901
+parquet-fill,view-4096,alloc,0.0,0.0,0.0
+parquet-fill,view-65536,time,87373.386,223943.028,3657.692
+parquet-fill,view-65536,alloc,0.0,0.0,0.0

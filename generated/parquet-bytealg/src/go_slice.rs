@@ -70,3 +70,10 @@ impl<T: Clone + Default> Slice<T> {
         n as i64
     }
 }
+
+impl Slice<u8> {
+ #[inline] pub(crate) fn fill_byte(&self, value:u8){
+  if self.len==0{return}
+  self.store.as_ref().unwrap().borrow_mut()[self.off..self.off+self.len].fill(value);
+ }
+}
