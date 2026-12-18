@@ -264,38 +264,42 @@ func (e Emitter) orderEffects(x ast.Expr) (hasCall bool, trap ast.Node) {
 	return f.call, f.trap
 }
 
-func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {
-	memo := map[ast.Expr]operandOrder{}
-	check := func(group []ast.Expr) {
-		var earlierCall bool
-		var earlierTrap, earlierFreeTrap ast.Node
-		for _, expr := range group {
-			if expr == nil {
-				continue
-			}
-			f, ok := memo[expr]
-			if !ok {
-				f = e.goOperandOrder(expr)
-				memo[expr] = f
-			}
-			if f.call && earlierFreeTrap != nil {
-				e.reject(earlierFreeTrap, detail)
-			}
-			if f.unorderedEffect && earlierTrap != nil {
-				e.reject(earlierTrap, detail)
-			}
-			if earlierCall && f.trap != nil {
-				e.reject(f.trap, detail)
-			}
-			earlierCall = earlierCall || f.call
-			if earlierTrap == nil {
-				earlierTrap = f.trap
-			}
-			if earlierFreeTrap == nil {
-				earlierFreeTrap = f.freeTrap
-			}
+// Immediate groups are enough for callers that already walk the expression
+// tree. A caller may share summaries while its typed emitter context is fixed.
+func (e Emitter) checkImmediateSiblingTrapOrder(group []ast.Expr, detail string, memo map[ast.Expr]operandOrder) {
+	var earlierCall bool
+	var earlierTrap, earlierFreeTrap ast.Node
+	for _, expr := range group {
+		if expr == nil {
+			continue
+		}
+		f, ok := memo[expr]
+		if !ok {
+			f = e.goOperandOrder(expr)
+			memo[expr] = f
+		}
+		if f.call && earlierFreeTrap != nil {
+			e.reject(earlierFreeTrap, detail)
+		}
+		if f.unorderedEffect && earlierTrap != nil {
+			e.reject(earlierTrap, detail)
+		}
+		if earlierCall && f.trap != nil {
+			e.reject(f.trap, detail)
+		}
+		earlierCall = earlierCall || f.call
+		if earlierTrap == nil {
+			earlierTrap = f.trap
+		}
+		if earlierFreeTrap == nil {
+			earlierFreeTrap = f.freeTrap
 		}
 	}
+}
+
+func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {
+	memo := map[ast.Expr]operandOrder{}
+	check := func(group []ast.Expr) { e.checkImmediateSiblingTrapOrder(group, detail, memo) }
 	check(operands)
 	host := func(x ast.Expr) ast.Expr {
 		if s := e.arrayFieldSelector(x); s != nil {

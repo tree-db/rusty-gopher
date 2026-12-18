@@ -1,0 +1,31 @@
+package main
+import (
+ "bufio"
+ "fmt"
+ "math"
+ "os"
+ "strconv"
+ "strings"
+
+ "example.invalid/castprobe"
+)
+func main() {
+ s:=bufio.NewScanner(os.Stdin)
+ for s.Scan() {
+  f:=strings.Fields(s.Text())
+  switch f[0] {
+  case "S":
+   x,e:=strconv.ParseInt(f[1],10,64);if e!=nil{panic(e)}
+   fmt.Printf("%016x\n",math.Float64bits(castprobe.SignedToFloat(x)))
+  case "U":
+   x,e:=strconv.ParseUint(f[1],16,64);if e!=nil{panic(e)}
+   fmt.Printf("%016x\n",math.Float64bits(castprobe.UnsignedToFloat(x)))
+  case "F":
+   bits,e:=strconv.ParseUint(f[1],16,64);if e!=nil{panic(e)}
+   x:=math.Float64frombits(bits)
+   fmt.Println(castprobe.FloatToInt64(x),castprobe.FloatToInt32(x),castprobe.FloatToInt(x))
+  default: panic("unknown record")
+  }
+ }
+ if e:=s.Err();e!=nil{panic(e)}
+}

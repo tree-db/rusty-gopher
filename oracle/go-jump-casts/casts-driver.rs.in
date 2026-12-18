@@ -1,0 +1,20 @@
+use std::io::{self,BufRead,Write};
+use go2rust_output::MODULE::*;
+fn main() {
+ let mut out=io::BufWriter::new(io::stdout().lock());
+ for entry in io::stdin().lock().lines() {
+  let line=entry.unwrap();
+  let mut parts=line.split_whitespace();
+  let op=parts.next().unwrap();
+  let x=parts.next().unwrap();
+  match op {
+   "S"=>writeln!(out,"{:016x}",g_SignedToFloat(x.parse().unwrap()).to_bits()).unwrap(),
+   "U"=>writeln!(out,"{:016x}",g_UnsignedToFloat(u64::from_str_radix(x,16).unwrap()).to_bits()).unwrap(),
+   "F"=>{
+    let v=f64::from_bits(u64::from_str_radix(x,16).unwrap());
+    writeln!(out,"{} {} {}",g_FloatToInt64(v),g_FloatToInt32(v),g_FloatToInt(v)).unwrap();
+   }
+   _=>panic!("unknown record"),
+  }
+ }
+}

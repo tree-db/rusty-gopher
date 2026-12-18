@@ -17,6 +17,12 @@ are outside this new subset.
 ./verify-ximage-fixed.sh [compiler] [prior-compiler]
 ```
 
+`./verify-padded-order-scaling.sh PREBUILT_GO2RUST` compares 400- and
+800-addition expressions with and without padded formatting. It also
+checks a long expression that actually invokes a padded formatter.
+Unrelated generated arithmetic must be byte-identical. This is a
+targeted check for accidental subtree rescans, not a general speed gate.
+
 The verifier checks the original production crate and the native Go package
 against 2,017 deterministic and 3,000 held-out inputs per Rust profile
 (15,051 output records). It covers all 35 public functions/methods, both

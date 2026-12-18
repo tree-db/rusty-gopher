@@ -74,6 +74,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		mathCall     bool            // operand contains an admitted exact binary64 math adapter
 		stringCopy   bool            // operand mutates byte backing from a string
 		format       formatOrder     // operand contains a newly admitted typed format adapter
+		paddedFormat bool            // the new direct formatter needs the padded diagnostic
+		paddedEffect bool            // an evaluated call can matter to the padded graph guard
 		newIOOrder   bool            // operand contains a newly admitted buffered or Unicode operation
 		runeText     bool            // operand contains a newly admitted exact rune conversion
 		arrayPtr     bool            // operand contains an admitted pointer-to-array access
@@ -85,6 +87,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		nestedAnon   bool            // an anonymous test row in the extended nested-record subset
 	}
 	memo := map[ast.Expr]flags{}
+	var paddedOrder map[ast.Expr]operandOrder
+	var callEffects map[*ast.CallExpr]bool
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -203,7 +207,24 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				f.stringCopy = f.stringCopy || stringCopyDestination(e.p, p) != nil
 				sig, _ := e.p.Info.TypeOf(p.Fun).(*types.Signature)
 				f.recordVararg = f.recordVararg || e.recordVariadicSignature(sig)
-				f.format = max(f.format, e.formatOrderCall(p))
+				if order := e.formatOrderCall(p); order == paddedDecimalFormat {
+					f.paddedFormat = true
+				} else {
+					f.format = max(f.format, order)
+				}
+				if (e.c.paddedDecimalOrder || f.paddedFormat) && !f.paddedEffect {
+					effect, known := callEffects[p]
+					if !known {
+						// Use the same typed effect classification as the
+						// trap proof, not the narrower storage-call flag.
+						_, effect = e.orderCallKind(p)
+						if callEffects == nil {
+							callEffects = make(map[*ast.CallExpr]bool)
+						}
+						callEffects[p] = effect
+					}
+					f.paddedEffect = effect
+				}
 				f.newIOOrder = f.newIOOrder || e.needsBufferOrder(p)
 				f.checksum = f.checksum || e.scopedChecksumOrder(p)
 				f.arrayPtr = f.arrayPtr || e.addressedArrayReceiverCall(p)
@@ -293,6 +314,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.mathCall = old.mathCall || f.mathCall
 			old.stringCopy = old.stringCopy || f.stringCopy
 			old.format = max(old.format, f.format)
+			old.paddedFormat = old.paddedFormat || f.paddedFormat
+			old.paddedEffect = old.paddedEffect || f.paddedEffect
 		}
 		if len(group) > 1 {
 			// Evaluating an adapter's own arguments safely does not order a
@@ -389,6 +412,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "ordered slice graph mixes calls with potentially trapping operands")
 			case len(e.c.privateByteAppends) != 0:
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")
+			case len(e.c.stockFloatCastSites) != 0:
+				e.checkSiblingTrapOrder(group, "numeric binary64 cast graph mixes calls with potentially trapping operands")
 			}
 		}
 		// Enabling a shared byte view also enables operations through
@@ -404,10 +429,18 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			}
 			e.checkSiblingTrapOrder(group, detail)
 		}
-		if len(group) > 1 && e.c.paddedDecimalOrder {
-			// A helper may hide a formatter's arguments. This new
-			// fallback must not displace any established diagnostics.
-			e.checkSiblingTrapOrder(group, "zero-padded decimal format graph mixes calls with potentially trapping operands")
+		if len(group) > 1 && (old.paddedFormat || e.c.paddedDecimalOrder && old.paddedEffect) {
+			// walkMapOrderGroups already visits nested sibling groups.
+			// Memoize once per function and do not enter the old recursive
+			// helper for every ancestor of the same source expression.
+			if paddedOrder == nil {
+				paddedOrder = make(map[ast.Expr]operandOrder)
+			}
+			detail := "zero-padded decimal format graph mixes calls with potentially trapping operands"
+			if old.paddedFormat {
+				detail = paddedDecimalFormat.diagnostic()
+			}
+			e.checkImmediateSiblingTrapOrder(group, detail, paddedOrder)
 		}
 	}
 	// A fixed array field's address uses the owner expression. The
