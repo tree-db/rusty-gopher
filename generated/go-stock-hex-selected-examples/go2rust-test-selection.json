@@ -1,0 +1,56 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "examples",
+  "package": "encoding/hex",
+  "roots": [
+    {
+      "name": "ExampleEncode",
+      "kind": "example",
+      "line": 14,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDecode",
+      "kind": "example",
+      "line": 26,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDecodeString",
+      "kind": "example",
+      "line": 41,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDump",
+      "kind": "example",
+      "line": 54,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDumper",
+      "kind": "example",
+      "line": 65,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleEncodeToString",
+      "kind": "example",
+      "line": 90,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    }
+  ]
+}

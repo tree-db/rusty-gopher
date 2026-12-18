@@ -22,7 +22,7 @@ Generated crates use Rust's standard library and don't run Go or an LLM.
 | Stock Go UTF-8 production | [All 15 functions from the original source](generated/go-stock-utf8/src/ported/unicode/utf8/utf8.rs) | [78,452 comparisons per native profile](STOCK-UTF8-REPLAY.md); 31 original tests and Examples pass in Go only. |
 | Stock Go UTF-16 production | [All seven functions from the original source](generated/go-stock-utf16/src/ported/unicode/utf16/utf16.rs) | [86,105 comparisons per native profile](STOCK-UTF16-REPLAY.md), including surrogate boundaries, slice capacity, and aliasing |
 | Stock Go byte order | [All 18 endian functions from the original source](generated/go-stock-byteorder/src/ported/internal/byteorder/byteorder.rs) | [3,090 comparisons per native profile](STOCK-BYTEORDER-REPLAY.md), including before-write bounds guards |
-| Stock Go `encoding/hex` production | [All 12 public functions](generated/go-stock-hex/src/ported/encoding/hex/hex.rs) | [1,186 independent rows in both native Rust profiles](STOCK-HEX-REPLAY.md). Original tests pass in Go, not yet in Rust. |
+| Stock Go `encoding/hex` production | [All 12 public functions](generated/go-stock-hex/src/ported/encoding/hex/hex.rs) | [1,186 independent rows in both native Rust profiles](STOCK-HEX-REPLAY.md). [Five selected original stdout examples](STOCK-HEX-EXAMPLES-REPLAY.md) also pass. The full original test suite is Go-only. |
 | Go ordered `slices.Sort` | [Original Ints and Strings wrappers in Rust](generated/go-slices-sort-ordered/src/ported/official/ordered.rs) | [Four native tests and 25,440 raw output lines](SLICES-SORT-ORDERED-REPLAY.md) |
 | Stock Go `math/bits` production | [All 49 functions emitted as Rust](generated/go-stock-math-bits/src/ported/math/bits/bits.rs), [typed native panic payload](generated/go-stock-math-bits/src/go_arithmetic.rs) | [52,173 public caller comparisons](STOCK-MATH-BITS-REPLAY.md); 62 original Go roots in Go, not yet native |
 | Go compiler unsigned-width regression | [Original program emitted as Rust](generated/go-unsigned-neg/issue9604/src/ported/issue9604/issue9604.rs), [native bit arithmetic](generated/go-unsigned-neg/trailing-zero/src/ported/bits/trailing_zeros.rs) | [Unchanged Go issue #9604 executable and 76,078 independent rows](UNSIGNED-NEG-REPLAY.md) |
@@ -65,6 +65,11 @@ The default is to include the selected package's Go tests. Use
 unit tests and runnable stdout examples without benchmark workloads or
 fuzz targets (including their seeds). All original files are still checked,
 and [the root receipt](UNIT-EXAMPLES-REPLAY.md) names each omission.
+For stdout examples only, use `--tests examples` with an explicit package.
+Repeat `--example-root ExampleName` to select particular registered roots.
+Other harness entries are recorded as excluded; their files, imports, helpers,
+and initializers are not dropped. See the [stock Hex examples replay](STOCK-HEX-EXAMPLES-REPLAY.md).
+
 `--tests unit --test-file NAME_test.go` (repeat the file flag if needed)
 instead selects whole, same-package unit-test files. `--tests omit` is a
 production-only port, not a passing Rust test claim. Unsupported constructs

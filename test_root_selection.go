@@ -9,7 +9,14 @@ import (
 	"strings"
 )
 
-const unitExamplesMode = "unit-examples"
+const (
+	unitExamplesMode   = "unit-examples"
+	stdoutExamplesMode = "examples"
+)
+
+func rootSelectionMode(mode string) bool {
+	return mode == unitExamplesMode || mode == stdoutExamplesMode
+}
 
 type testRootSelection struct {
 	testFileRoot
@@ -19,11 +26,19 @@ type testRootSelection struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
-// Check the complete original test build first. A benchmark/fuzz root is
+// Check the complete original test build first. A skipped test root is
 // removable only as a harness entry, never as a function retained code can
 // call. Keep every file, import, helper, type and initializer in this build:
 // a package imported only by a skipped body still initializes in Go.
-func (c *Compiler) selectUnitExamples(primary, external *Package) {
+func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames []string) {
+	requested := make(map[string]bool, len(exampleNames))
+	selected := map[string]bool{}
+	for _, name := range exampleNames {
+		if name == "" || requested[name] {
+			fail("test-selection", "invalid or duplicate requested Example: "+name)
+		}
+		requested[name] = true
+	}
 	roots := []testRootSelection{}
 	omittedDecls := map[*ast.FuncDecl]bool{}
 	omittedFuncs := map[*types.Func]bool{}
@@ -56,24 +71,54 @@ func (c *Compiler) selectUnitExamples(primary, external *Package) {
 						c.bad(r.decl.Pos(), "test-selection", "cannot omit a nonstandard Go "+r.Kind+" declaration")
 					}
 					row.Selected = false
-					row.Reason = "benchmark workload excluded by --tests unit-examples"
+					row.Reason = "benchmark workload excluded by --tests " + mode
 					if r.Kind == "fuzz" {
-						row.Reason = "fuzz target and its seed runs excluded by --tests unit-examples"
+						row.Reason = "fuzz target and its seed runs excluded by --tests " + mode
 					}
+				case "unit":
+					if mode == stdoutExamplesMode {
+						if !goTestSyntax(r.decl, "T") || r.decl.Body == nil {
+							c.bad(r.decl.Pos(), "test-selection", "cannot omit a nonstandard Go unit declaration")
+						}
+						row.Selected = false
+						row.Reason = "unit test excluded by --tests examples"
+					}
+				case "example":
+					if mode == stdoutExamplesMode && len(requested) != 0 {
+						if !requested[r.Name] {
+							row.Selected = false
+							row.Reason = "stdout example not selected by --example-root"
+						} else {
+							if selected[r.Name] {
+								c.bad(r.decl.Pos(), "test-selection", "ambiguous requested Example: "+r.Name)
+							}
+							selected[r.Name] = true
+						}
+					}
+				default:
+					c.bad(r.decl.Pos(), "test-selection", "unknown test root kind "+r.Kind)
+				}
+				if row.Selected {
+					retained++
+				} else {
 					omittedDecls[r.decl] = true
 					fn := p.Info.Defs[r.decl.Name].(*types.Func)
 					omittedFuncs[fn] = true
 					omittedLinkTargets[testLinknameSymbol(fn.Pkg().Path(), fn.Name())] = fn
-				case "unit", "example":
-					retained++
-				default:
-					c.bad(r.decl.Pos(), "test-selection", "unknown test root kind "+r.Kind)
 				}
 				roots = append(roots, row)
 			}
 		}
 	}
+	for _, name := range exampleNames {
+		if !selected[name] {
+			fail("test-selection", "not a runnable stdout Example in selected package: "+name)
+		}
+	}
 	if retained == 0 {
+		if mode == stdoutExamplesMode {
+			fail("test-selection", "no runnable stdout examples in selected package")
+		}
 		fail("test-selection", "no registered Go unit tests or runnable stdout examples in selected package")
 	}
 	if len(omittedDecls) != 0 {
@@ -147,7 +192,7 @@ func (c *Compiler) selectUnitExamples(primary, external *Package) {
 		Mode    string              `json:"mode"`
 		Package string              `json:"package"`
 		Roots   []testRootSelection `json:"roots"`
-	}{"go2rust-test-selection/v1", unitExamplesMode, primary.ImportPath, roots}, "", "  ")
+	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots}, "", "  ")
 	if err != nil {
 		fail("test-selection", err.Error())
 	}
