@@ -70,3 +70,8 @@ The seeded PCG adapter in `native_pcg.go` and emitted `src/go_pcg.rs`
 implements the Go 1.26.3 `math/rand/v2` PCG stream and bounded integer selection.
 The Go implementation is covered by its [BSD license](licenses/go-1.26.3/LICENSE)
 and [patent grant](licenses/go-1.26.3/PATENTS).
+
+The original atom package and generated table in `upstream/xnet-atom-v0400`
+are from [golang.org/x/net v0.40.0](https://go.googlesource.com/net/+/refs/tags/v0.40.0/html/atom)
+with the upstream [BSD license](upstream/xnet-atom-v0400/LICENSE)
+and [patent grant](upstream/xnet-atom-v0400/PATENTS).

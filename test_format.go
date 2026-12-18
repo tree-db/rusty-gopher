@@ -87,6 +87,15 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			e.c.noteByteContentsArgument(x)
 			e.noteTestFixtureReadArg(n, arg-1)
 		}
+		if diagnostics {
+			if form := e.numericTestDirective(d, typ); form != "" {
+				if !e.c.numericTestDiagOrder {
+					e.reject(n, "missing scoped numeric test diagnostic proof")
+				}
+				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, %s, %s).unwrap(); } ", quote(form), y)
+				continue
+			}
+		}
 		if diagnostics && d.sharp {
 			switch {
 			case d.verb == 'v' && goBytes(typ):
@@ -101,7 +110,7 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				e.c.usesUnsignedHexTestDiagnostics = true
 				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:#x}\", %s).unwrap(); } ", y)
 			default:
-				e.reject(x, "test %#v requires an exact byte slice")
+				e.reject(x, "test %#v requires an exact byte slice or a supported unsigned operand without a custom formatting hook")
 			}
 			continue
 		}

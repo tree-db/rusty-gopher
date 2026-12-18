@@ -1,0 +1,102 @@
+package main
+
+import (
+	"go/ast"
+	"go/constant"
+	"go/types"
+)
+
+// Go's bare %#v presents unsigned integers as prefixed hexadecimal,
+// even when a named value implements String (but not GoString or
+// Formatter). Decimal deliberately does not use String methods.
+func (e Emitter) numericTestDirective(d formatDirective, t types.Type) string {
+	if t == nil || d.decimalPadding != 0 {
+		return ""
+	}
+	t = types.Unalias(t)
+	nominal := e.nominalScalar(t) != nil
+	if _, builtin := t.(*types.Basic); !builtin && !nominal {
+		return ""
+	}
+	b, ok := t.Underlying().(*types.Basic)
+	if !ok || b.Info()&types.IsInteger == 0 || b.Kind() == types.Uintptr {
+		return ""
+	}
+	methods := types.NewMethodSet(t)
+	if methods.Lookup(nil, "Format") != nil {
+		return ""
+	}
+	if d.sharp {
+		if b.Info()&types.IsUnsigned == 0 {
+			return ""
+		}
+		if d.verb == 'v' && methods.Lookup(nil, "GoString") == nil {
+			return "{:#x}"
+		}
+	} else if d.verb == 'd' && nominal {
+		return "{}"
+	}
+	return ""
+}
+
+// A test-format site can enable helpers in another file; activate the
+// graph check up front, including syntax lowered in a dead branch.
+func (c *Compiler) collectNumericTestDiagnosticOrder() {
+	for _, k := range c.keys() {
+		p := c.pkgs[k]
+		e := Emitter{c: c, p: p}
+		for _, f := range p.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if c.numericTestDiagOrder {
+					return false
+				}
+				call, ok := n.(*ast.CallExpr)
+				if !ok || len(call.Args) < 2 || call.Ellipsis.IsValid() {
+					return true
+				}
+				sel, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+				if sel == nil {
+					return true
+				}
+				method := p.Info.Selections[sel]
+				if method == nil || method.Kind() != types.MethodVal || method.Obj().Pkg() == nil ||
+					method.Obj().Pkg().Path() != "testing" {
+					return true
+				}
+				switch method.Obj().Name() {
+				case "Errorf", "Fatalf", "Logf":
+				default:
+					return true
+				}
+				v := p.Info.Types[call.Args[0]].Value
+				if v == nil || v.Kind() != constant.String {
+					return true
+				}
+				text := constant.StringVal(v)
+				arg := 1
+				for i := 0; i < len(text) && arg < len(call.Args); i++ {
+					if text[i] != '%' {
+						continue
+					}
+					d, issue := readFormatDirective(text, i+1, true)
+					if issue != "" {
+						return true
+					}
+					i = d.end
+					if d.verb == '%' {
+						continue
+					}
+					if e.numericTestDirective(d, p.Info.TypeOf(call.Args[arg])) != "" {
+						c.numericTestDiagOrder = true
+						return false
+					}
+					arg++
+				}
+				return true
+			})
+			if c.numericTestDiagOrder {
+				return
+			}
+		}
+	}
+}
