@@ -78,11 +78,21 @@ func (c *Compiler) collectStockFloatCasts() {
 
 func (e Emitter) emitStockFloatCast(call *ast.CallExpr) string {
 	kind := e.c.stockFloatCastSites[call]
+	live := kind != 0
+	if !live && e.skipPanicOrder && e.genericName == "" {
+		// The constant short-circuit proof prunes this RHS during the
+		// live scan, but Rust still type-checks its emitted expression.
+		// Admit the same checked cast here without arming live guards.
+		// Generic specializations remain outside this cast profile.
+		kind = typedStockFloatCast(e.p, call)
+	}
 	if kind == 0 {
 		return ""
 	}
 	e.markFloat()
-	e.c.usedStockFloatCasts |= kind
+	if live {
+		e.c.usedStockFloatCasts |= kind
+	}
 	arg := e.eval(call.Args[0], nil)
 	switch kind {
 	case signed64ToFloat, unsigned64ToFloat:

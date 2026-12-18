@@ -31,8 +31,11 @@ zero. Integer-to-binary64 uses nearest-even. The compiler captures the
 exact typed dynamic sites, preserves evaluation once and applies the
 established graph sibling/byte-capacity protections. A stock mode
 receipt lists only dynamic conversions actually emitted. The profile
-rejects custom conversion debug settings. Only existing exact integer
-and binary64 builtin representations are admitted by this change.
+rejects custom conversion debug settings for live casts. Only existing
+exact integer and binary64 builtin representations are admitted.
+A proven short-circuited arm is checked and emitted with the same
+typed lowering, but does not activate live cast checks or appear in
+the live cast receipt.
 
 Independent numeric checks decompose raw f64 bits with integer arithmetic:
 signed zeros, both signs of nonfinite/NaN cases, subnormals, adjacent

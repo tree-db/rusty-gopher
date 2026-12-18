@@ -139,6 +139,49 @@ for profile in debug release; do
  run_native "$w/targets/once-native/$profile/go2rust-output" >"$w/results/once.$profile"
  cmp "$w/results/once.go" "$w/results/once.$profile"
 done
+# A proven skipped RHS still gets Rust type checking. It must not invoke
+# the operand or activate the live-cast profile. The checked len is constant.
+prepare dead-cast
+cat >>"$w/dead-cast/main.go" <<'GO'
+const debugOff=false
+const debugOn=true
+func reached() float64 {fmt.Println("unexpected");return 4.75}
+func shouldDebug(x float64) bool {return debugOff && int(x)>0}
+func shouldContinue(x float64) bool {return debugOn || int(x)>0}
+func main(){
+ fmt.Println(shouldDebug(1.5),shouldContinue(-1.5))
+ fmt.Println(debugOff && (int64(reached())>0), debugOn || (int32(reached())>0))
+ x:=2.5
+ fmt.Println(len([1]int{int(x)}))
+}
+GO
+prepare live-cast
+cat >>"$w/live-cast/main.go" <<'GO'
+func reached(s string,x float64) float64 {fmt.Println(s);return x}
+func main(){
+ fmt.Println(true && int(reached("and",1.75))>0, false || int32(reached("or",-2.5))<0)
+}
+GO
+for key in dead-cast live-cast; do
+ (cd "$w/$key"; go run -p 1 -buildvcs=false .) >"$w/results/$key.go"
+ translate "$bin" "$w/$key" omit "$key-native"
+ fp="$w/$key-native/go2rust-float-profile.json"
+ if [[ $key == dead-cast ]]; then
+  printf 'false true\nfalse true\n1\n' | cmp - "$w/results/$key.go"
+  if grep -Fq '"numeric_casts"' "$fp"; then echo 'skipped cast entered the live receipt' >&2; exit 1; fi
+ else
+  printf 'and\nor\ntrue true\n' | cmp - "$w/results/$key.go"
+  grep -Fq '"float64 to int/int64"' "$fp"
+  grep -Fq '"float64 to int32"' "$fp"
+ fi
+ for profile in debug release; do
+  opts=(); [[ $profile != release ]] || opts=(--release)
+  cargo_native "$key-native" build --offline --locked --quiet "${opts[@]}"
+  run_native "$w/targets/$key-native/$profile/go2rust-output" >"$w/results/$key.$profile"
+  cmp "$w/results/$key.go" "$w/results/$key.$profile"
+ done
+done
+
 # Compare both activated extensions in one graph; preserve private mode's
 # narrower order and byte-capacity diagnostics below.
 prepare private-positive
@@ -162,7 +205,7 @@ for profile in debug release; do
  run_native "$w/targets/private-positive-native/$profile/go2rust-output" >"$w/results/private-positive.$profile"
  cmp "$w/results/private-positive.go" "$w/results/private-positive.$profile"
 done
-for key in unsigned narrow named f32 hidden capacity private-order private-capacity; do
+for key in unsigned narrow named f32 hidden capacity short-live-and short-live-or dead-unsupported private-order private-capacity; do
  prepare "$key"
  case "$key" in
  unsigned) srcbody='func main(){x:=2.5;fmt.Println(uint64(x))}'; detail='unsupported conversion';;
@@ -173,6 +216,17 @@ for key in unsigned narrow named f32 hidden capacity private-order private-capac
   srcbody='func main(){var d int;fmt.Println(1/d+reached())}'
   printf 'package main\nimport "fmt"\nfunc reached()int{fmt.Println("called");x:=3.5;return int(x)}\n' >"$w/$key/zz_reached.go"
   detail='numeric binary64 cast graph mixes calls with potentially trapping operands'
+  ;;
+ short-live-and|short-live-or)
+  srcbody='func main(){var d int;fmt.Println(1/d+reached())}'
+  expr='true && int(hit()) > 0'
+  [[ $key != short-live-or ]] || expr='false || int(hit()) > 0'
+  printf 'package main\nimport "fmt"\nfunc hit()float64{fmt.Println("called");return 3.5}\nfunc reached()int{if %s{return 1};return 0}\n' "$expr" >"$w/$key/zz_reached.go"
+  detail='numeric binary64 cast graph mixes calls with potentially trapping operands'
+  ;;
+ dead-unsupported)
+  srcbody='func main(){x:=2.5;fmt.Println(false && uint64(x)>0)}'
+  detail='unsupported conversion'
   ;;
  capacity)
   srcbody='func size(s string)int{a:=[]byte(s);a[0]=100;return cap(a)};func main(){x:=2.5;fmt.Println(int64(x),size("abc"))}'
@@ -190,7 +244,7 @@ for key in unsigned narrow named f32 hidden capacity private-order private-capac
  esac
  printf '%s\n' "$srcbody" >>"$w/$key/main.go"
  (cd "$w/$key"; go build -p 1 -buildvcs=false -trimpath -o "$w/canary" .)
- if [[ $key == hidden || $key == private-order ]]; then
+ if [[ $key == hidden || $key == private-order || $key == short-live-and || $key == short-live-or ]]; then
   if "$w/canary" >"$w/results/hidden.out" 2>"$w/results/hidden.err"; then exit 1; fi
   printf 'called\n' | cmp - "$w/results/hidden.out"
   grep -Fq 'integer divide by zero' "$w/results/hidden.err"
@@ -201,4 +255,4 @@ for key in unsigned narrow named f32 hidden capacity private-order private-capac
 done
 GOCOMPILEDEBUG=converthash=y refuse "$bin" "$w/once" omit custom-float-mode 'stock dynamic binary64 casts require empty GOCOMPILEDEBUG'
 (cd "$w/results"; wc -l casts-{nominal,heldout}.go jump-{nominal,heldout}.go; sha256sum casts-{nominal,heldout}.go jump-{nominal,heldout}.go)
-echo 'PASS: whole unchanged go-jump production and two original tests, exact Go and Go-free Rust debug+release differential, independent bit-cast oracle, once-only calls, private append composition and nine atomic refusals'
+echo 'PASS: whole unchanged go-jump production and two original tests, exact Go and Go-free Rust debug+release differential, independent bit-cast oracle, once-only calls, short-circuit parity, private append composition and twelve atomic refusals'
