@@ -1,0 +1,13 @@
+app,case,mode,go,before,after
+glob,mixed,time,127.614,364.483,248.113
+glob,mixed,alloc,1.0,11.0,5.0
+glob,positive,time,119.867,350.482,249.29
+glob,positive,alloc,1.0,11.0,5.0
+glob,long,time,1490.955,2089.192,1942.26
+glob,long,alloc,1.0,11.0,5.0
+glob,literal,time,51.466,145.166,121.101
+glob,literal,alloc,1.0,7.0,5.0
+glob,star,time,5.54,59.098,55.431
+glob,star,alloc,0.0,3.0,3.0
+glob,raw,time,94.752,261.452,168.983
+glob,raw,alloc,1.0,11.0,5.0

@@ -11,14 +11,14 @@ if ((g_pattern).clone() == crate::go_string::Str::new(&[42,])) {
 return true;
 }
 }
-let mut g_parts: crate::go_slice::Slice<crate::go_string::Str> = crate::go_std::strings_split((g_pattern).clone(), crate::go_string::Str::new(&[42,]));
+let mut g_parts: crate::go_slice::Slice<crate::go_string::Str> = crate::go_std::strings_split_literal((g_pattern).clone(), &[42,]);
 {
 if (((g_parts).clone()).len() == (1i64)) {
 return ((g_subj).clone() == (g_pattern).clone());
 }
 }
-let mut g_leadingGlob: bool = crate::go_std::strings_has_prefix((g_pattern).clone(), crate::go_string::Str::new(&[42,]));
-let mut g_trailingGlob: bool = crate::go_std::strings_has_suffix((g_pattern).clone(), crate::go_string::Str::new(&[42,]));
+let mut g_leadingGlob: bool = ((g_pattern).clone()).bytes().starts_with(&[42,]);
+let mut g_trailingGlob: bool = ((g_pattern).clone()).bytes().ends_with(&[42,]);
 let mut g_end: i64 = (((g_parts).clone()).len()).wrapping_sub((1i64));
 {
 let mut g_i: i64 = (0i64);

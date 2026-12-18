@@ -13,3 +13,14 @@ func Inspect(s,sep string)([]string,bool,int,bool){
 func mark(b []byte) string { b[0] = 9; return "x" }
 func DeadSuffix(s []string,b []byte) bool { return false && raw.HasSuffix(s[0],mark(b)) }
 func DeadSplit(s []string,b []byte) bool { return true || len(raw.Split(s[0],mark(b)))==0 }
+
+// Test the same native operations three ways: folded constants, empty
+// separator (Go rune boundaries), and invalid UTF-8 bytes.
+const firstPart = "\xff"
+func LiteralAffixes(s string, which int) ([]string,bool,bool) {
+ switch which {
+ case 0: return raw.Split(s,""),raw.HasPrefix(s,""),raw.HasSuffix(s,"")
+ case 1: return raw.Split(s,firstPart+"\x00"),raw.HasPrefix(s,firstPart+"\x00"),raw.HasSuffix(s,firstPart+"\x00")
+ default: return raw.Split(s,"ab"),raw.HasPrefix(s,"ab"),raw.HasSuffix(s,"ab")
+ }
+}
