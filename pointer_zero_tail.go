@@ -103,3 +103,35 @@ func (c *Compiler) collectPointerZeroTailMakes() {
 		}
 	}
 }
+
+// Go 1.26.3's Linux/amd64 compiler extends and zeroes the destination
+// rather than allocating a temporary for append(x, make([]byte,n)...).
+// Preserve its separate makeslice length and growslice length panics.
+// The scoped append uses the same pinned heap-growth policy as before.
+const pointerZeroTailRuntime = `
+impl Slice<u8> {
+    pub(crate) fn append_zero_tail(mut self, added: i64) -> Self {
+        const MAX_GO_ALLOC: u64 = 1u64 << 48;
+        assert!(added >= 0, "makeslice: len out of range");
+        if added == 0 { return self; }
+
+        let new_len = (self.len as u64).checked_add(added as u64)
+            .filter(|&n| n <= MAX_GO_ALLOC)
+            .and_then(|n| usize::try_from(n).ok())
+            .expect("growslice: len out of range");
+        if new_len <= self.cap {
+            self.store.as_ref().unwrap().borrow_mut()[self.off + self.len..self.off + new_len].fill(0);
+            self.len = new_len;
+            return self;
+        }
+
+        let cap = go_heap_cap(new_len, self.cap, 1, false);
+        assert!((cap as u64) <= MAX_GO_ALLOC, "growslice: len out of range");
+        let mut dst = vec![0u8; cap];
+        if self.len > 0 {
+            dst[..self.len].copy_from_slice(&self.store.as_ref().unwrap().borrow()[self.off..self.off+self.len]);
+        }
+        Self { store:Some(Rc::new(RefCell::new(dst))), off:0, len:new_len, cap }
+    }
+}
+`

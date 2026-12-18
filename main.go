@@ -56,6 +56,7 @@ type Compiler struct {
 	byteIndexedGenericOrder bool
 	numericUintptrOrder     bool
 	pointerZeroTailMakes    map[*ast.CallExpr]bool
+	usesPointerZeroTail     bool
 	usesNumericWordRecord   bool
 	usesGroupedZeroGlobals  bool
 	numericWordRecordOrder  bool
@@ -1899,6 +1900,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				host := e.eval(n.Args[0], info.TypeOf(n))
 				params := fmt.Sprintf(", %d, %t", w, scan)
 				if n.Ellipsis.IsValid() {
+					if tail, ok := ast.Unparen(n.Args[1]).(*ast.CallExpr); ok && e.c.pointerZeroTailMakes[tail] {
+						e.c.usesPointerZeroTail = true
+						return "(" + host + ").append_zero_tail((" + e.eval(tail.Args[1], nil) + ") as i64)"
+					}
 					if types.Identical(q.Elem(), types.Typ[types.Byte]) && goStr(info.TypeOf(n.Args[1])) {
 						return "(" + host + ").append_values((" + e.eval(n.Args[1], nil) + ").bytes().to_vec()" + params + ")"
 					}
@@ -3920,6 +3925,9 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntime
+		}
+		if c.usesPointerZeroTail {
+			ts += pointerZeroTailRuntime
 		}
 		if len(c.privateByteAppends) != 0 {
 			ts += privateByteAppendRuntime

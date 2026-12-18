@@ -54,19 +54,23 @@ for row in files:
     assert row['rust']=='src/ported/'+name.removesuffix('.go')+'.rs'
 assert not list((w/'stock').rglob('*.go'))
 go=(w/'go').read_text().splitlines()
-assert len(go)==39 and go[:3]==['nil']*3
+assert len(go)==55 and go[:3]==['nil']*3
 assert '3 2 ok false 2 2 0200 0102000405060708' in go
 assert '2 2 ok false 2 8 0200 0102030405060708' in go
 assert '1 ok true 0 0 ' in go
+assert 'unsigned live 1125899906842624 grow 2 2 0507' in go
+assert 'unsigned live 18446744073709551615 len 2 2 0507' in go
+assert 'signed live 281474976710656 grow 2 2 0507' in go
+assert 'signed nil -9223372036854775808 nil' in go
 pkg='p_'+hashlib.sha256(b'example.org/pointer-zero-tail').hexdigest()[:16]
 ex=w/'fixture/examples';ex.mkdir()
 ex.joinpath('oracle.rs').write_text((d/'oracle/pointer-zero-tail/driver.rs.in').read_text().replace('PKG',pkg))
 # An erroneous zero byte must be caught at the real writer's original test.
 path=w/'stock-repeat/src/ported/internal/coverage/slicewriter/slicewriter.rs'
 src=path.read_text()
-needle='.append_slice(<crate::go_slice::Slice<u8>>::make('
+needle='.append_zero_tail('
 assert src.count(needle)==1
-path.write_text(src.replace(needle,'.append_slice(<crate::go_slice::Slice<u8>>::make(0*'))
+path.write_text(src.replace(needle,'.append_zero_tail(0*'))
 PY
 for name in cargo rustc rustdoc; do ln -s "$sys/$name" "$w/tools/$name"; done
 for name in cc gcc as ar ld; do ln -s "$(realpath -- "$(command -v "$name")")" "$w/tools/$name"; done
@@ -116,4 +120,4 @@ GO
  (cd "$w/$name"; go build -p 1 .)
  refuse "$c" "bad-$name" "$expected" --source "$w/$name" --package . --tests omit
 done
-echo 'PASS: unmodified stock writer production + original unit root, 39 paired native alias/capacity/trap rows, original test catches zero-tail mutant, four atomic scope refusals.'
+echo 'PASS: unmodified stock writer production + original unit root, 55 paired native alias/capacity/trap rows (including signed and unsigned oversized growth), original test catches zero-tail mutant, four atomic scope refusals.'
