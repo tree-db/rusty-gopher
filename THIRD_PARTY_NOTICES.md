@@ -45,6 +45,8 @@ generated Rust. The notices also cover the corresponding derived source.
 | `upstream/go-uniseg`, `generated/uniseg` and Uniseg grapheme replays | Uniseg v0.2.0: [MIT license](upstream/go-uniseg/LICENSE.txt) and [Unicode data provenance](upstream/go-uniseg/PROVENANCE.md). |
 | `upstream/go-lttb-cf56b75` and its emitted Rust | [dgryski/go-lttb at cf56b75](https://github.com/dgryski/go-lttb/tree/cf56b7511f67058bb2a51387f6564fb5b8884216); [upstream MIT notice](upstream/go-lttb-cf56b75/LICENSE). |
 
+The [agnivade/levenshtein v1.2.0 original package](upstream/levenshtein-v120/SOURCE.md) and its generated Rust preserve the [MIT license](upstream/levenshtein-v120/License.txt). Its two vendored Go benchmark dependencies carry their original [Arbo BSD notice](upstream/levenshtein-v120/vendor/github.com/arbovm/levenshtein/LICENSE) and [Trifles MIT notice](upstream/levenshtein-v120/vendor/github.com/dgryski/trifles/LICENSE).
+
 These notices apply to the indicated materials. They do not specify the
 license for the rest of the compiler.
 

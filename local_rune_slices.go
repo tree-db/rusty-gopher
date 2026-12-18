@@ -65,7 +65,7 @@ func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
 				if in := localRuneSliceInput(p, call); in != nil {
 					locals[v], seeds[call] = true, in
 				}
-			} else if obj(x.Rhs[0]) != nil {
+			} else {
 				copies = append(copies, x)
 			}
 		}
@@ -74,10 +74,17 @@ func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
 	if !valid || len(seeds) == 0 {
 		return
 	}
+	views := localRuneViewOwners(p, body)
+	headerSource := func(x ast.Expr) *types.Var {
+		if view, ok := ast.Unparen(x).(*ast.SliceExpr); ok {
+			return views[view]
+		}
+		return obj(x)
+	}
 	for {
 		prior := len(locals)
 		for _, a := range copies {
-			if locals[obj(a.Rhs[0])] {
+			if locals[headerSource(a.Rhs[0])] {
 				locals[obj(a.Lhs[0])] = true
 			}
 		}
@@ -106,6 +113,18 @@ func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
 			}
 			return true
 		}
+		if view, ok := up[x].(*ast.SliceExpr); ok && view.X == x && views[view] == obj(id) {
+			x = fixtureOuter(view, up)
+			if a, ok := up[x].(*ast.AssignStmt); ok &&
+				(a.Tok == token.DEFINE || a.Tok == token.ASSIGN) && len(a.Lhs) == len(a.Rhs) {
+				for i, rhs := range a.Rhs {
+					if rhs == x && locals[obj(a.Lhs[i])] {
+						return true
+					}
+				}
+			}
+			return false
+		}
 		switch n := up[x].(type) {
 		case *ast.CallExpr:
 			f, _ := ast.Unparen(n.Fun).(*ast.Ident)
@@ -118,7 +137,7 @@ func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
 				return false
 			}
 			for i := range n.Lhs {
-				if (n.Lhs[i] == x || n.Rhs[i] == x) && locals[obj(n.Lhs[i])] && locals[obj(n.Rhs[i])] {
+				if (n.Lhs[i] == x || n.Rhs[i] == x) && locals[obj(n.Lhs[i])] && locals[headerSource(n.Rhs[i])] {
 					return true
 				}
 			}
