@@ -51,6 +51,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	localPrivateRecordTypes map[*types.Named]bool
 	localTestBufferReads  map[*ast.CallExpr]bool
 	localTestBufferEquals map[*ast.CallExpr]bool
 
@@ -1457,7 +1458,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 	}
 	if p, path, ok := e.pointerPlace(x); ok {
-		return "(" + p + ").with(|_g_ptr| _g_ptr" + path + ".clone())"
+		return "(" + e.borrowPrivateRecordField(x, p) + ").with(|_g_ptr| _g_ptr" + path + ".clone())"
 	}
 	switch n := x.(type) {
 	case *ast.Ident:
@@ -3992,6 +3993,7 @@ func (c *Compiler) emit() {
 	c.collectLocalTestBufferContents()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
+	c.collectLocalPrivateRecordTypes()
 	c.collectStringBuilderOrder()
 	c.collectStaticStringLookupOrder()
 	c.collectTaggedErrors()

@@ -8,39 +8,39 @@ pub g_w: i64,
 impl crate::p_a0af9f865bf637e6::g_lazybuf {
 pub fn g_index(mut g_b: crate::go_ptr::Ptr<Self>, mut g_i: i64) -> u8 {
 {
-if (!(((g_b).clone()).with(|_g_ptr| _g_ptr.g_buf.clone())).is_nil()) {
-return (((g_b).clone()).with(|_g_ptr| _g_ptr.g_buf.clone())).get(usize::try_from(g_i).expect("slice bound out of range"));
+if (!((g_b).with(|_g_ptr| _g_ptr.g_buf.clone())).is_nil()) {
+return ((g_b).with(|_g_ptr| _g_ptr.g_buf.clone())).get(usize::try_from(g_i).expect("slice bound out of range"));
 }
 }
-return (((g_b).clone()).with(|_g_ptr| _g_ptr.g_s.clone())).get(usize::try_from(g_i).expect("slice bound out of range"));
+return ((g_b).with(|_g_ptr| _g_ptr.g_s.clone())).get(usize::try_from(g_i).expect("slice bound out of range"));
 }
 }
 impl crate::p_a0af9f865bf637e6::g_lazybuf {
 pub fn g_append(mut g_b: crate::go_ptr::Ptr<Self>, mut g_c: u8) {
 {
-if (((g_b).clone()).with(|_g_ptr| _g_ptr.g_buf.clone())).is_nil() {
+if ((g_b).with(|_g_ptr| _g_ptr.g_buf.clone())).is_nil() {
 {
-if ((((g_b).clone()).with(|_g_ptr| _g_ptr.g_w.clone()) < (((g_b).clone()).with(|_g_ptr| _g_ptr.g_s.clone())).len() as i64) && ((((g_b).clone()).with(|_g_ptr| _g_ptr.g_s.clone())).get(usize::try_from(((g_b).clone()).with(|_g_ptr| _g_ptr.g_w.clone())).expect("slice bound out of range")) == g_c)) {
+if (((g_b).with(|_g_ptr| _g_ptr.g_w.clone()) < ((g_b).with(|_g_ptr| _g_ptr.g_s.clone())).len() as i64) && (((g_b).with(|_g_ptr| _g_ptr.g_s.clone())).get(usize::try_from((g_b).with(|_g_ptr| _g_ptr.g_w.clone())).expect("slice bound out of range")) == g_c)) {
 { let _g_inc_ptr = (g_b).clone(); _g_inc_ptr.with_mut(|_g_inc_place| { _g_inc_place.g_w = (_g_inc_place.g_w).wrapping_add(1i64); }); }
 return;
 }
 }
-{ let _g_ptr_target = (g_b).clone(); let _g_ptr_rhs = <crate::go_slice::Slice<u8>>::make(usize::try_from((((g_b).clone()).with(|_g_ptr| _g_ptr.g_s.clone())).len() as i64).expect("slice bound out of range"), None); _g_ptr_target.with_mut(|_g_ptr_place| { _g_ptr_place.g_buf = _g_ptr_rhs; }); }
-{ let _g_copy_dst = ((g_b).clone()).with(|_g_ptr| _g_ptr.g_buf.clone()); let _g_copy_src = {let _g_view_host = &(((g_b).clone()).with(|_g_ptr| _g_ptr.g_s.clone())); let _g_view_bound1 = ((g_b).clone()).with(|_g_ptr| _g_ptr.g_w.clone()); _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")))}; _g_copy_dst.copy_string_bytes(_g_copy_src.bytes()) };
+{ let _g_ptr_target = (g_b).clone(); let _g_ptr_rhs = <crate::go_slice::Slice<u8>>::make(usize::try_from(((g_b).with(|_g_ptr| _g_ptr.g_s.clone())).len() as i64).expect("slice bound out of range"), None); _g_ptr_target.with_mut(|_g_ptr_place| { _g_ptr_place.g_buf = _g_ptr_rhs; }); }
+{ let _g_copy_dst = (g_b).with(|_g_ptr| _g_ptr.g_buf.clone()); let _g_copy_src = {let _g_view_host = &((g_b).with(|_g_ptr| _g_ptr.g_s.clone())); let _g_view_bound1 = (g_b).with(|_g_ptr| _g_ptr.g_w.clone()); _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")))}; _g_copy_dst.copy_string_bytes(_g_copy_src.bytes()) };
 }
 }
-{ let _g_slice_target = ((g_b).clone()).with(|_g_ptr| _g_ptr.g_buf.clone()); let _g_slice_ix = ((g_b).clone()).with(|_g_ptr| _g_ptr.g_w.clone()); let _g_slice_rhs = g_c; _g_slice_target.set(usize::try_from(_g_slice_ix).expect("slice index out of range"),_g_slice_rhs); }
+{ let _g_slice_target = (g_b).with(|_g_ptr| _g_ptr.g_buf.clone()); let _g_slice_ix = (g_b).with(|_g_ptr| _g_ptr.g_w.clone()); let _g_slice_rhs = g_c; _g_slice_target.set(usize::try_from(_g_slice_ix).expect("slice index out of range"),_g_slice_rhs); }
 { let _g_inc_ptr = (g_b).clone(); _g_inc_ptr.with_mut(|_g_inc_place| { _g_inc_place.g_w = (_g_inc_place.g_w).wrapping_add(1i64); }); }
 }
 }
 impl crate::p_a0af9f865bf637e6::g_lazybuf {
 pub fn g_string(mut g_b: crate::go_ptr::Ptr<Self>) -> crate::go_string::Str {
 {
-if (((g_b).clone()).with(|_g_ptr| _g_ptr.g_buf.clone())).is_nil() {
-return {let _g_view_host = &(((g_b).clone()).with(|_g_ptr| _g_ptr.g_s.clone())); let _g_view_bound1 = ((g_b).clone()).with(|_g_ptr| _g_ptr.g_w.clone()); _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")))};
+if ((g_b).with(|_g_ptr| _g_ptr.g_buf.clone())).is_nil() {
+return {let _g_view_host = &((g_b).with(|_g_ptr| _g_ptr.g_s.clone())); let _g_view_bound1 = (g_b).with(|_g_ptr| _g_ptr.g_w.clone()); _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")))};
 }
 }
-return ({let _g_view_host = &(((g_b).clone()).with(|_g_ptr| _g_ptr.g_buf.clone())); let _g_view_bound1 = ((g_b).clone()).with(|_g_ptr| _g_ptr.g_w.clone()); _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)}).with_values(crate::go_string::Str::new);
+return ({let _g_view_host = &((g_b).with(|_g_ptr| _g_ptr.g_buf.clone())); let _g_view_bound1 = (g_b).with(|_g_ptr| _g_ptr.g_w.clone()); _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)}).with_values(crate::go_string::Str::new);
 }
 }
 pub fn g_Clean(mut g_path: crate::go_string::Str) -> crate::go_string::Str {
@@ -78,10 +78,10 @@ break 'go_switch_7951;
 if ((((((g_path).clone()).get(usize::try_from(g_r).expect("slice bound out of range")) == (46u8)) && (((g_path).clone()).get(usize::try_from((g_r).wrapping_add((1i64))).expect("slice bound out of range")) == (46u8))) && ((((g_r).wrapping_add((2i64)) == g_n) || (((g_path).clone()).get(usize::try_from((g_r).wrapping_add((2i64))).expect("slice bound out of range")) == (47u8)))))) {
 g_r = g_r.wrapping_add((2i64));
 'go_switch_8220: {
-if (((g_out.clone()).with(|_g_ptr| _g_ptr.g_w.clone()) > g_dotdot)) {
+if (((g_out).with(|_g_ptr| _g_ptr.g_w.clone()) > g_dotdot)) {
 { let _g_inc_ptr = g_out.clone(); _g_inc_ptr.with_mut(|_g_inc_place| { _g_inc_place.g_w = (_g_inc_place.g_w).wrapping_sub(1i64); }); }
 {
-'go_loop_8290: while (((g_out.clone()).with(|_g_ptr| _g_ptr.g_w.clone()) > g_dotdot) && ({ let _g_receiver = g_out.clone(); crate::p_a0af9f865bf637e6::g_lazybuf::g_index(_g_receiver, (g_out.clone()).with(|_g_ptr| _g_ptr.g_w.clone())) } != (47u8))) {
+'go_loop_8290: while (((g_out).with(|_g_ptr| _g_ptr.g_w.clone()) > g_dotdot) && ({ let _g_receiver = g_out.clone(); crate::p_a0af9f865bf637e6::g_lazybuf::g_index(_g_receiver, (g_out).with(|_g_ptr| _g_ptr.g_w.clone())) } != (47u8))) {
 'go_body_8290: {
 { let _g_inc_ptr = g_out.clone(); _g_inc_ptr.with_mut(|_g_inc_place| { _g_inc_place.g_w = (_g_inc_place.g_w).wrapping_sub(1i64); }); }
 }
@@ -91,13 +91,13 @@ break 'go_switch_8220;
 }
 if ((!g_rooted)) {
 {
-if ((g_out.clone()).with(|_g_ptr| _g_ptr.g_w.clone()) > (0i64)) {
+if ((g_out).with(|_g_ptr| _g_ptr.g_w.clone()) > (0i64)) {
 { let _g_receiver = g_out.clone(); crate::p_a0af9f865bf637e6::g_lazybuf::g_append(_g_receiver, (47u8)) };
 }
 }
 { let _g_receiver = g_out.clone(); crate::p_a0af9f865bf637e6::g_lazybuf::g_append(_g_receiver, (46u8)) };
 { let _g_receiver = g_out.clone(); crate::p_a0af9f865bf637e6::g_lazybuf::g_append(_g_receiver, (46u8)) };
-g_dotdot = (g_out.clone()).with(|_g_ptr| _g_ptr.g_w.clone());
+g_dotdot = (g_out).with(|_g_ptr| _g_ptr.g_w.clone());
 break 'go_switch_8220;
 }
 }
@@ -105,7 +105,7 @@ break 'go_switch_7951;
 }
 {
 {
-if ((g_rooted && ((g_out.clone()).with(|_g_ptr| _g_ptr.g_w.clone()) != (1i64))) || ((!g_rooted) && ((g_out.clone()).with(|_g_ptr| _g_ptr.g_w.clone()) != (0i64)))) {
+if ((g_rooted && ((g_out).with(|_g_ptr| _g_ptr.g_w.clone()) != (1i64))) || ((!g_rooted) && ((g_out).with(|_g_ptr| _g_ptr.g_w.clone()) != (0i64)))) {
 { let _g_receiver = g_out.clone(); crate::p_a0af9f865bf637e6::g_lazybuf::g_append(_g_receiver, (47u8)) };
 }
 }
@@ -123,7 +123,7 @@ g_r = g_r.wrapping_add(1i64);
 }
 }
 {
-if ((g_out.clone()).with(|_g_ptr| _g_ptr.g_w.clone()) == (0i64)) {
+if ((g_out).with(|_g_ptr| _g_ptr.g_w.clone()) == (0i64)) {
 return crate::go_string::Str::new(&[46,]);
 }
 }
