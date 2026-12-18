@@ -1,0 +1,20 @@
+package main
+import (
+ "bufio"
+ "fmt"
+ "os"
+ "strconv"
+ "strings"
+
+ "github.com/dgryski/go-jump"
+)
+func main(){
+ s:=bufio.NewScanner(os.Stdin)
+ for s.Scan() {
+  f:=strings.Fields(s.Text())
+  k,e:=strconv.ParseUint(f[0],16,64); if e!=nil{panic(e)}
+  n,e:=strconv.ParseInt(f[1],10,64);if e!=nil{panic(e)}
+  fmt.Println(jump.Hash(k,int(n)))
+ }
+ if e:=s.Err();e!=nil{panic(e)}
+}

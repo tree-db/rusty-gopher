@@ -168,6 +168,9 @@ type Compiler struct {
 	usesStable           bool
 	usesFloat, usesFloor bool
 	floatProduction      bool
+
+	stockFloatCastSites  map[*ast.CallExpr]stockFloatCast
+	usedStockFloatCasts  stockFloatCast
 	testOnly             map[string]bool
 	anonRecords          map[string]string
 	anonProduction       map[string]bool
@@ -1801,6 +1804,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		if info.Types[n.Fun].IsType() {
+			if code := e.emitStockFloatCast(n); code != "" {
+				return code
+			}
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
 			if goError(dst) {
 				return e.eval(n.Args[0], dst)
@@ -3254,6 +3260,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectStockFloatCasts()
 	c.collectIntegerExtremumOrder()
 	c.collectBitsRotate64Order()
 	c.collectByteCompareOrder()

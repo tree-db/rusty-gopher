@@ -1,0 +1,12 @@
+use std::io::{self,BufRead,Write};
+use go2rust_output::MODULE::g_Hash;
+fn main() {
+ let mut out=io::BufWriter::new(io::stdout().lock());
+ for entry in io::stdin().lock().lines() {
+  let line=entry.unwrap();
+  let mut parts=line.split_whitespace();
+  let key=u64::from_str_radix(parts.next().unwrap(),16).unwrap();
+  let n=parts.next().unwrap().parse::<i64>().unwrap();
+  writeln!(out,"{}",g_Hash(key,n)).unwrap();
+ }
+}
