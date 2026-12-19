@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"container/ring/ring_test.go","line":36,"column":7,"detail":"callbacks and test handles cannot be captured in helper closures"}
