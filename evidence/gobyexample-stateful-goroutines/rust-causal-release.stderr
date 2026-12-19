@@ -1,0 +1,3 @@
+   Compiling go2rust-output v0.0.0 (<private-workdir>/original/rust)
+    Finished `release` profile [optimized] target(s) in 3.35s
+     Running unittests src/main.rs (target/release/deps/go2rust_output-630e93326b64130c)

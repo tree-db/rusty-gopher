@@ -1,0 +1,20 @@
+
+running 1 test
+test go_stateful_owner::tests::completion_is_after_own_reply ... FAILED
+
+failures:
+
+---- go_stateful_owner::tests::completion_is_after_own_reply stdout ----
+
+thread 'go_stateful_owner::tests::completion_is_after_own_reply' (577) panicked at src/go_stateful_owner.rs:275:9:
+assertion `left == right` failed
+  left: (1, 0)
+ right: (0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    go_stateful_owner::tests::completion_is_after_own_reply
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.01s
+

@@ -1,0 +1,11 @@
+{
+  "profile": "closed stateful owner with two private request/reply rendezvous lanes",
+  "random_projection": "private bounded values; native entropy-seeded sampling, not the Go global stream",
+  "termination": "main returns after two loads/prints without joining or draining",
+  "go_source_sha256": {
+    "fmt/print.go": "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
+    "math/rand/rand.go": "a57f58bcc4baa4ac71fb09a6f2a8ce525f6f097d7b9c7ea61f206bcfd910aa39",
+    "sync/atomic/type.go": "448abbf2d0dfe655fc8d096d2aed2fa37e43b10558c2132f1d0b17c8e4de69b9",
+    "time/sleep.go": "9ee80a355252f5b71e9066175eea7a7c67e75724a483ab45258d6e5b5f023507"
+  }
+}
