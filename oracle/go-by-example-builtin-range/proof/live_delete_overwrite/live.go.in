@@ -1,0 +1,31 @@
+package main
+
+import "fmt"
+
+func main() {
+    values := map[string]string{"a": "A", "b": "B", "c": "C"}
+    first := true
+    for k, v := range values {
+        if first {
+            fmt.Printf("first:%s=%s\n", k, v)
+            first = false
+            if k == "a" {
+                delete(values, "b")
+                values["c"] = "C*"
+            } else if k == "b" {
+                delete(values, "c")
+                values["a"] = "A*"
+            } else {
+                delete(values, "a")
+                values["b"] = "B*"
+            }
+        } else {
+            fmt.Printf("next:%s=%s\n", k, v)
+        }
+    }
+    a, haveA := values["a"]
+    b, haveB := values["b"]
+    c, haveC := values["c"]
+    size := len(values)
+    fmt.Printf("remain:%d a=%t:%q b=%t:%q c=%t:%q\n", size, haveA, a, haveB, b, haveC, c)
+}

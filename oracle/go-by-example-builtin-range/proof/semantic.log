@@ -1,0 +1,63 @@
+{
+  "compiler": {
+    "built": "99d40d8b7a6588d42838821cc40bc873500782de",
+    "built_tree": "37ece8fbedfecd8f8a10d8f405b415f203af3df7",
+    "merged": "61189742402604ef38a46247d730180380bbbbb1",
+    "merged_tree": "d0fd827d3efbc10f2d2b018db4d44f31ba378e5b",
+    "sha256": "b9c5482f158ffb30b37d1df03fdde534f18c143a75ec76fe5856aeac33506a14"
+  },
+  "observed_order_counts": {
+    "live_delete_overwrite": {
+      "debug": {
+        "a": 16
+      },
+      "go": {
+        "a": 14,
+        "b": 1,
+        "c": 1
+      },
+      "release": {
+        "a": 16
+      }
+    },
+    "upstream": {
+      "debug": {
+        "a/a": 16
+      },
+      "go": {
+        "a/a": 12,
+        "a/b": 1,
+        "b/a": 2,
+        "b/b": 1
+      },
+      "release": {
+        "a/a": 16
+      }
+    }
+  },
+  "oracle_corruption_controls": 8,
+  "oracle_legal_map_block_combinations": 4,
+  "repetitions_per_profile": 16,
+  "toolchains": {
+    "go": "go1.26.3 linux/amd64 v1",
+    "native_rust_host": "x86_64-unknown-linux-gnu",
+    "rustc_verbose": [
+      "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+      "binary: rustc",
+      "commit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf",
+      "commit-date: 2026-02-11",
+      "host: x86_64-unknown-linux-gnu",
+      "release: 1.93.1",
+      "LLVM version: 21.1.8"
+    ]
+  },
+  "upstream": {
+    "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "git_blob": "6a55eb1488e53e8151c193f1cc57e02766ac91ff",
+    "path": "examples/range-over-built-in-types/range-over-built-in-types.go",
+    "repository": "https://github.com/mmcgrana/gobyexample",
+    "sha256": "cf72a169a87925cedd2637e7025edcd691740271ef3b3510758a08360b604a41",
+    "verification": "pinned-snapshot-bytes"
+  }
+}
+PASS: unchanged built-in range and live delete/overwrite control, independently validated allowed traces

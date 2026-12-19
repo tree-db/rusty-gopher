@@ -1,0 +1,3 @@
+first:b=B
+next:a=A*
+remain:2 a=true:"A*" b=true:"B" c=false:""

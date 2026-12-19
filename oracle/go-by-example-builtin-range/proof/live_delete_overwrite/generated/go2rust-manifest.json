@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "live.go",
+      "rust": "src/ported/live.rs",
+      "package": "example.invalid/builtinrange/live_delete_overwrite",
+      "role": "production",
+      "sha256": "b7e3364b57aef05363396464f73cfc411b7d77cbfe696c3c66b220cf8cd2b691"
+    }
+  ],
+  "not_selected": null
+}

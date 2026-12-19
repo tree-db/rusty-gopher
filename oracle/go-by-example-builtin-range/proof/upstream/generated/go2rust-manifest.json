@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "range-over-built-in-types.go",
+      "rust": "src/ported/range-over-built-in-types.rs",
+      "package": "example.invalid/builtinrange/upstream",
+      "role": "production",
+      "sha256": "cf72a169a87925cedd2637e7025edcd691740271ef3b3510758a08360b604a41"
+    }
+  ],
+  "not_selected": null
+}
