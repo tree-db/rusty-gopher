@@ -178,11 +178,15 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	}
 	if mode == stdoutExamplesMode {
 		droppedExampleHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets)
-	} else if mode == namedStockUnitMode && len(omitUnits) != 0 {
+	} else if mode == unitExamplesMode && len(omitUnits) == 0 || mode == namedStockUnitMode && len(omitUnits) != 0 {
 		droppedUnitHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets)
 		for i := range droppedUnitHelpers {
 			droppedUnitHelpers[i].Kind = "unit-helper"
-			droppedUnitHelpers[i].Reason = "unreachable from retained declarations after named unit selection"
+			if mode == unitExamplesMode {
+				droppedUnitHelpers[i].Reason = "unreachable from retained declarations after unit-examples selection"
+			} else {
+				droppedUnitHelpers[i].Reason = "unreachable from retained declarations after named unit selection"
+			}
 		}
 	}
 	var droppedImports []omittedBenchmarkImport

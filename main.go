@@ -53,6 +53,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	recursiveZeroLocals map[*types.Var]*recursiveRecordShape
 	nativeLogging *nativeLoggingPlan
 	nativeSignalContext *nativeSignalContextPlan
 	stockSignalContext, stockSignalOS, stockSignalSyscall bool
@@ -2118,7 +2119,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return e.addressArrayField(n, a)
 			}
 		}
-		if r:=e.recursivePointer(info.TypeOf(n));r!=nil&&n.Op==token.AND{return e.recursiveRecordPointerLiteral(n,r)}
+		if r:=e.recursivePointer(info.TypeOf(n));r!=nil&&n.Op==token.AND{
+			if v := e.recursiveZeroLocal(n.X); v != nil { return e.object(v, v.Name()) + ".clone()" }
+			return e.recursiveRecordPointerLiteral(n,r)
+		}
 		if n.Op == token.AND && e.slotPointerElem(info.TypeOf(n)) != nil {
 			if v := e.slotVar(n.X); v != nil {
 				return e.object(v, v.Name()) + ".clone()"
@@ -4349,6 +4353,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var b strings.Builder
 		for _, raw := range g.Specs {
 			v := raw.(*ast.ValueSpec)
+			if code := e.recursiveZeroLocalDecl(v); code != "" {
+				b.WriteString(code)
+				continue
+			}
 			if code, ok := e.declareLocalByteBuffers(v); ok {
 				b.WriteString(code)
 				continue
@@ -4581,6 +4589,8 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 			host = e.eval(sel.X, nil)
 		} else if site, ok := e.c.indexedReadonlyPointers[n]; ok {
 			host = e.indexedReadonlyPointerHost(n, site)
+		} else if v := e.recursiveZeroLocal(sel.X); v != nil && types.Identical(v.Type(), el) {
+			host = e.object(v, v.Name()) + ".clone()"
 		} else if e.recursiveRecord(el)!=nil {
             e.reject(n,"recursive methods require an explicit retained pointer receiver")
         } else if v := e.slotVar(sel.X); v != nil && types.Identical(m.Recv(), el) {
@@ -4964,6 +4974,7 @@ func (c *Compiler) emit() {
 	c.collectByteReaderCapability()
 	c.collectUnsignedPointerCompounds()
 	c.collectRecursiveRecords()
+	c.collectRecursiveZeroLocals()
 	c.checkRecursiveRecordCaptures()
 	c.collectRecursiveAnyCallbacks()
 	c.collectNativeStdinLines()

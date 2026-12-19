@@ -35,4 +35,4 @@ including the Go allocation-after-warm check. They were not translated:
 full Rust test selection hits the original `internal/colsimd` cgo/assembly
 build surface. No full-engine or benchmark claim.
 
-Integrated replay on top of #320: compiler SHA-256 `c9469c538ef18b5743c44775f5c16e86ff558de4eeb31be93a4bfb75519397f6`. The full 558-row corpus matched the archived bytes in Go and both native Rust profiles. The separate returned byte-slice proof matched 26 allocation/capacity/alias/reslice cases and verified default and ordinary heap profiles refuse before emission. Both production mutations were caught by the oracle; compiler vet and tests passed.
+Exact integrated replay on main after #322: compiler SHA-256 `fb2dee1910e10b236c072f1de076b4119b4318cd672a5238bbb11641c107d438` matched the same 558 Go rows in both Go-free Rust profiles and caught both deliberate mutations. The 26 returned-byte cases, padded wrapped-error text and identity, all 15 original Ring tests, and compiler vet and tests passed. Ordinary append profiles still refuse the direct returned formatted-byte conversion before output.

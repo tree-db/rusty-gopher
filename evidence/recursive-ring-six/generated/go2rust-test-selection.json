@@ -1,0 +1,84 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "named-unit",
+  "package": "command-line-arguments",
+  "roots": [
+    {
+      "name": "TestCornerCases",
+      "kind": "unit",
+      "line": 97,
+      "go": "container/ring/ring_test.go",
+      "package": "command-line-arguments",
+      "selected": true
+    },
+    {
+      "name": "TestNew",
+      "kind": "unit",
+      "line": 129,
+      "go": "container/ring/ring_test.go",
+      "package": "command-line-arguments",
+      "selected": true
+    },
+    {
+      "name": "TestLink1",
+      "kind": "unit",
+      "line": 140,
+      "go": "container/ring/ring_test.go",
+      "package": "command-line-arguments",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestLink2",
+      "kind": "unit",
+      "line": 160,
+      "go": "container/ring/ring_test.go",
+      "package": "command-line-arguments",
+      "selected": true
+    },
+    {
+      "name": "TestLink3",
+      "kind": "unit",
+      "line": 179,
+      "go": "container/ring/ring_test.go",
+      "package": "command-line-arguments",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestUnlink",
+      "kind": "unit",
+      "line": 188,
+      "go": "container/ring/ring_test.go",
+      "package": "command-line-arguments",
+      "selected": true
+    },
+    {
+      "name": "TestLinkUnlink",
+      "kind": "unit",
+      "line": 209,
+      "go": "container/ring/ring_test.go",
+      "package": "command-line-arguments",
+      "selected": true
+    },
+    {
+      "name": "TestMoveEmptyRing",
+      "kind": "unit",
+      "line": 223,
+      "go": "container/ring/ring_test.go",
+      "package": "command-line-arguments",
+      "selected": true
+    }
+  ],
+  "omitted_unit_helpers": [
+    {
+      "name": "dump",
+      "kind": "unit-helper",
+      "line": 13,
+      "go": "container/ring/ring_test.go",
+      "package": "command-line-arguments",
+      "selected": false,
+      "reason": "unreachable from retained declarations after named unit selection"
+    }
+  ]
+}

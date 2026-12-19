@@ -1,0 +1,13 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func main() {
+	cause := errors.New("cause")
+	err := fmt.Errorf("mixed %03x: %w", int8(-1), cause)
+	fmt.Println(err.Error())
+	fmt.Println(errors.Is(err, cause))
+}

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":24,"column":6,"detail":"recursive records require pointer storage (not by-value escape)"}

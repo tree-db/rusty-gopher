@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"node_test.go","line":24,"column":9,"detail":"scalar recursive payload sibling effect needs stable unaddressed lexical scalars or constants"}
