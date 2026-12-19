@@ -295,6 +295,7 @@ type fixtureReadProof struct {
 	active, passed, failed map[testByteArgument]bool
 	capacityHidden         bool
 	exampleRangeWindows    bool
+	namedUnitRangeWindows  bool
 }
 
 func (proof *fixtureReadProof) call(p *Package, call *ast.CallExpr, pos int) bool {
@@ -486,7 +487,8 @@ func (proof *fixtureReadProof) reference(p *Package, id *ast.Ident, up map[ast.N
 	x := fixtureOuter(id, up)
 	for {
 		if s, ok := up[x].(*ast.SliceExpr); ok && s.X == x {
-			if proof.capacityHidden && !byteViewInsideLen(p, s, up) && !(proof.exampleRangeWindows && exampleRangeByteWindow(p, s, up)) {
+			if proof.capacityHidden && !byteViewInsideLen(p, s, up) && !(proof.exampleRangeWindows && exampleRangeByteWindow(p, s, up)) &&
+				!(proof.namedUnitRangeWindows && namedTestRangeByteWindow(p, s, up)) {
 				return false
 			}
 			x = fixtureOuter(s, up)

@@ -15,7 +15,7 @@ const (
 )
 
 func rootSelectionMode(mode string) bool {
-	return mode == unitExamplesMode || mode == stdoutExamplesMode
+	return mode == unitExamplesMode || mode == stdoutExamplesMode || mode == namedStockUnitMode
 }
 
 type testRootSelection struct {
@@ -100,6 +100,9 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 						}
 					}
 				case "example":
+					if mode == namedStockUnitMode {
+						c.bad(r.decl.Pos(), "named-test-build", "named-unit selects original units, not runnable stdout examples")
+					}
 					if mode == stdoutExamplesMode && len(requested) != 0 {
 						if !requested[r.Name] {
 							row.Selected = false
@@ -150,7 +153,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	var droppedExampleHelpers []testRootSelection
 	var droppedGraph map[ast.Decl]bool
 	var graphReceipt []benchmarkFixtureDecl
-	if mode == unitExamplesMode {
+	if mode == unitExamplesMode || mode == namedStockUnitMode {
 		droppedHelpers = c.omitPrivateBenchmarkHelpers(packages, benchmarkDecls, omittedDecls, omittedFuncs, omittedLinkTargets)
 		for _, x := range droppedHelpers {
 			benchmarkDecls[x.decl] = true
@@ -218,7 +221,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 				}
 			}
 		}
-		if mode == unitExamplesMode {
+		if mode == unitExamplesMode || mode == namedStockUnitMode {
 			droppedImports = c.planOmittedBenchmarkImports(packages, listed, benchmarkDecls)
 			droppedImports = append(droppedImports, c.planOmittedBenchmarkHarnessImports(packages, listed, benchmarkDecls, droppedGraph)...)
 		}

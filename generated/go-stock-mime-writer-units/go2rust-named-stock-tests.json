@@ -1,0 +1,34 @@
+{
+  "schema": "go2rust-named-stock-tests/v1",
+  "original_package": "mime/quotedprintable",
+  "built_package": "command-line-arguments",
+  "oracle_file_arguments": [
+    "reader.go",
+    "writer.go",
+    "writer_test.go"
+  ],
+  "selected": [
+    {
+      "go": "mime/quotedprintable/reader.go",
+      "sha256": "8caa6835cbdea786381063601d021dc775751bf39c5b8d41a965f6370648227b"
+    },
+    {
+      "go": "mime/quotedprintable/writer.go",
+      "sha256": "c180dbcf62cfe6c686698b698883891703bdf93da7d27c722dac85e628683114"
+    },
+    {
+      "go": "mime/quotedprintable/writer_test.go",
+      "sha256": "6f618e367757d44690064d16c5920ec1c3a93afbc0277653ac55ab9be33a50e1"
+    }
+  ],
+  "excluded_from_named_build": [
+    {
+      "go": "mime/quotedprintable/reader_test.go",
+      "sha256": "47df3df2d7b06a95a5016c3a3189e1bb17aec0f564ce6889ba9dbf1ca68ea8f6"
+    },
+    {
+      "go": "mime/quotedprintable/example_test.go",
+      "sha256": "d7504ca1ebb459e8e909da1d90daba6f3f36d2669c61ff65a9170cbeb7c6eb5f"
+    }
+  ]
+}

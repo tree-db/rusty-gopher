@@ -49,6 +49,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = closedSliceIndexFeature
 	case c.nativeBufioGraph:
 		feature = "typed native bufio"
+	case c.namedStockTestMode:
+		feature = namedStockUnitFeature
 	case c.usesCopyBuffer || c.usesPlainCopy || c.usesShortWrite:
 		feature = c.copyDispatchGraphLabel()
 	case len(c.readerAtRecords) != 0:
@@ -377,7 +379,8 @@ func (c *Compiler) noteByteContentsArgument(x ast.Expr) {
 // Copies, comparison, and length never expose the operand's spare capacity.
 func (c *Compiler) byteCapacityHidden(p *Package, conversion *ast.CallExpr, parents []ast.Node) bool {
 	return c.usesRangeSafeScalarCalls && c.indexedByteReads[conversion] ||
-		c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true)
+		c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true) ||
+		c.namedUnitHiddenByteCapacity(p, conversion, parents)
 }
 
 // Follow one value along the exact operand that consumes it. In local
