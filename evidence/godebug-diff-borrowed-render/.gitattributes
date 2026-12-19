@@ -1,0 +1,3 @@
+generated/** -text -diff
+controls/** -text -diff
+mixed-view/** -text -diff

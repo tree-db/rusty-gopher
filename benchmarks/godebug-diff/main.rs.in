@@ -1,0 +1,117 @@
+use go2rust_output::{
+    go_slice::Slice, go_string::Str, p_103f5f79603940e2::{g_Diff, g_DiffChunks},
+};
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    io::Write,
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    time::Instant,
+};
+
+const COUNT: bool = option_env!("RG_COUNT_ALLOC").is_some();
+static EVENTS: AtomicU64 = AtomicU64::new(0);
+static BYTES: AtomicU64 = AtomicU64::new(0);
+struct Meter;
+unsafe impl GlobalAlloc for Meter {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc(l) };
+        if COUNT && !p.is_null() { EVENTS.fetch_add(1, Relaxed); BYTES.fetch_add(l.size() as u64, Relaxed); }
+        p
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc_zeroed(l) };
+        if COUNT && !p.is_null() { EVENTS.fetch_add(1, Relaxed); BYTES.fetch_add(l.size() as u64, Relaxed); }
+        p
+    }
+    unsafe fn realloc(&self, p: *mut u8, old: Layout, n: usize) -> *mut u8 {
+        let p = unsafe { System.realloc(p, old, n) };
+        if COUNT && !p.is_null() { EVENTS.fetch_add(1, Relaxed); BYTES.fetch_add(n as u64, Relaxed); }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { System.dealloc(p, l) } }
+}
+#[global_allocator] static ALLOC: Meter = Meter;
+struct Pair {
+    a: Slice<Str>, b: Slice<Str>, at: Str, bt: Str,
+}
+
+fn read_corpus(path: &str) -> Vec<Pair> {
+    fn bytes<'a>(raw: &mut &'a [u8], n: usize) -> &'a [u8] {
+        let (b, tail) = raw.split_at(n); *raw = tail; b
+    }
+    fn take(raw: &mut &[u8]) -> u32 { u32::from_le_bytes(bytes(raw,4).try_into().unwrap()) }
+    fn side(raw: &mut &[u8]) -> (Slice<Str>, Str) {
+        let n = take(raw);
+        if n == u32::MAX { return (Slice::default(), Str::default()); }
+        let mut out = Vec::with_capacity(n as usize);
+        let mut joined = Vec::new();
+        for i in 0..n {
+            let sz = take(raw) as usize;
+            let b = bytes(raw,sz);
+            if i != 0 { joined.push(b'\n'); }
+            joined.extend_from_slice(b);
+            out.push(Str::new(b));
+        }
+        (Slice::literal(out), Str::new(&joined))
+    }
+    let owned=std::fs::read(path).unwrap();
+    let mut raw=owned.as_slice();
+    let n=take(&mut raw);
+    assert!(n!=0);
+    let out=(0..n).map(|_|{
+        let (a,at)=side(&mut raw); let (b,bt)=side(&mut raw);
+        Pair {a,b,at,bt}
+    }).collect();
+    assert!(raw.is_empty());
+    out
+}
+fn u32b(out: &mut Vec<u8>, n: u32) { out.extend_from_slice(&n.to_le_bytes()); }
+fn blob(out: &mut Vec<u8>, s: &Str) { u32b(out,s.len() as u32); out.extend_from_slice(s.bytes()); }
+fn part(out: &mut Vec<u8>, s: Slice<Str>) {
+    if s.is_nil() { u32b(out,u32::MAX); return; }
+    u32b(out,s.len() as u32); u32b(out,s.cap() as u32);
+    for i in 0..s.len() as usize { blob(out,&s.get(i)); }
+}
+fn raw(xs: &[Pair]) -> Vec<u8> {
+    let mut out=Vec::new(); u32b(&mut out,xs.len() as u32);
+    for p in xs {
+        blob(&mut out,&g_Diff(p.at.clone(),p.bt.clone()));
+        let cs=g_DiffChunks(p.a.clone(),p.b.clone());
+        if cs.is_nil() { u32b(&mut out,u32::MAX); continue; }
+        u32b(&mut out,cs.len() as u32); u32b(&mut out,cs.cap() as u32);
+        for i in 0..cs.len() as usize {
+            let c=cs.get(i);
+            part(&mut out,c.g_Added); part(&mut out,c.g_Deleted); part(&mut out,c.g_Equal);
+        }
+    }
+    out
+}
+fn trial(xs: &[Pair], diff: bool, n: usize) -> u64 {
+    let mut h=0u64;
+    for i in 0..n {
+        let p=&xs[i%xs.len()];
+        let size=if diff { g_Diff(p.at.clone(),p.bt.clone()).len() as u64 }
+            else { g_DiffChunks(p.a.clone(),p.b.clone()).len() as u64 };
+        h=h.rotate_left(7)^size^i as u64;
+    }
+    std::hint::black_box(h)
+}
+fn main() {
+    let a:Vec<String>=std::env::args().collect();
+    assert_eq!(a.len(),5);
+    let xs=read_corpus(&a[1]);
+    assert!(matches!(a[2].as_str(),"diff"|"chunks"));
+    let n=a[3].parse::<usize>().unwrap(); assert!(n>0);
+    let mode=a[4].as_str();
+    if mode=="check" { std::io::stdout().lock().write_all(&raw(&xs)).unwrap(); return; }
+    assert!(matches!(mode,"time"|"alloc"));
+    assert_eq!(COUNT,mode=="alloc","wrong endpoint instrumentation");
+    let diff=a[2]=="diff";
+    trial(&xs,diff,xs.len());
+    let e=EVENTS.load(Relaxed);
+    let b=BYTES.load(Relaxed);
+    let start=Instant::now();
+    let h=trial(&xs,diff,n);
+    let elapsed=if COUNT {0} else {start.elapsed().as_nanos()};
+    println!("{elapsed},{},{},{h}", EVENTS.load(Relaxed)-e, BYTES.load(Relaxed)-b);
+}

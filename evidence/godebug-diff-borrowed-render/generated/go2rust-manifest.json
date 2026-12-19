@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "diff/diff.go",
+      "rust": "src/ported/diff/diff.rs",
+      "package": "github.com/kylelemons/godebug/diff",
+      "role": "production",
+      "sha256": "8028b532f572bf6902ae1c211b305c643fc099d664ccda8448399613d9ff5ad9"
+    },
+    {
+      "go": "diff/diff_test.go",
+      "rust": "src/ported/diff/diff_test.rs",
+      "package": "github.com/kylelemons/godebug/diff",
+      "role": "test",
+      "sha256": "b8072d7c2797cfb532a22e7c41d2f44119382e29b174363a334e4445c777639d"
+    }
+  ],
+  "not_selected": null
+}

@@ -187,6 +187,9 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 			}
 			provided = append(provided, "bytes.NewBuffer (fresh owned empty capacity)")
 		}
+		if !c.usesByteBufferViews && len(c.freshBufferFormats) != 0 {
+			buffer += freshBufferFormatPartsRuntime
+		}
 		extra, methods := c.emitBufferMutation()
 		provided = append(provided, methods...)
 		rt = append(rt, []byte(buffer+extra)...)
@@ -285,6 +288,25 @@ impl BytesBuffer {
         } else {
             self.0.with(|b| Str::new(&b.data[b.off..]))
         }
+    }
+}
+`
+
+// Only the proved new(bytes.Buffer) owner calls this helper: no mutating
+// operations other than these Fprintf calls and no alias/local escape.
+// The normal (possibly mixed seeded) runtime uses Vec, not a Slice view.
+const freshBufferFormatPartsRuntime = `
+impl BytesBuffer {
+    pub(crate) fn write_fresh_format_parts(&self, left: &[u8], text: &[u8], right: &[u8]) {
+        let n = left.len().checked_add(text.len()).and_then(|n| n.checked_add(right.len()))
+            .expect("bytes.Buffer: too large");
+        self.0.with_mut(|b| {
+            debug_assert_eq!(b.off, 0);
+            b.data.reserve(n);
+            b.data.extend_from_slice(left);
+            b.data.extend_from_slice(text);
+            b.data.extend_from_slice(right);
+        });
     }
 }
 `
