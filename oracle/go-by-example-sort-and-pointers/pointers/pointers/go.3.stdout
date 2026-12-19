@@ -1,0 +1,6 @@
+initial: 1
+zeroval: 1
+zeroptr: 0
+pointer: <slot-1>
+value at *p: 42
+value at *p: 0

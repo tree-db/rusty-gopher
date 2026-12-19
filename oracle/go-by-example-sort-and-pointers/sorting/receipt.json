@@ -1,0 +1,87 @@
+{
+  "baseline": {
+    "code": "unsupported",
+    "column": 26,
+    "detail": "local inline closure can only be called directly",
+    "line": 26,
+    "path": "sorting-by-functions.go"
+  },
+  "callback_calls": 364,
+  "cases": {
+    "capacity": {
+      "code": "unsupported",
+      "column": 31,
+      "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using lexical slices.SortFunc callbacks and records; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+      "line": 10,
+      "path": "source.go"
+    },
+    "captured-comparator": {
+      "code": "unsupported",
+      "column": 37,
+      "detail": "slices.SortFunc comparator cannot be captured by another local closure",
+      "line": 6,
+      "path": "source.go"
+    },
+    "escape": {
+      "code": "unsupported",
+      "column": 12,
+      "detail": "local inline closure can only be called directly",
+      "line": 7,
+      "path": "source.go"
+    },
+    "grouped": {
+      "code": "unsupported",
+      "column": 17,
+      "detail": "parenthesized builtin is not lowered with lexical slices.SortFunc callbacks and records: len",
+      "line": 7,
+      "path": "source.go"
+    },
+    "original": {
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "2548b2e30e516afc2b4b042a453e86aa491b6bbe5be8df4bde05ccbe8abccf38",
+        "go2rust-slices-sort-profile.json": "12c23b789f70056a6627c9afb37a2b7339ae47757cb64d7e9dde18f059f6b367",
+        "go2rust-stdlib-adapters.json": "7a19b25b0fc95cac28c59828c47ab8e048d56f1249ca348dcac694d62a77b1cc",
+        "src/go_slice.rs": "ace43ca442e1ec741fd82b6337398001cc8695d614755c3b92c58b217b305239",
+        "src/go_slices.rs": "7a20a214c6320fb4331513f7b914d3fca69b615802a96994cd8bb948c290e125",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_b1219c611800a279/mod.rs": "07e07dc0517641100294c16911998067916bf68d73d437a31e57937a08fab1ea",
+        "src/main.rs": "09959abeb95f330dab0dd8a38af971a8b3bd687be80d36affd389ec8ead42aa7",
+        "src/ported/sorting-by-functions.rs": "69b9857f45e481fae89e8f076b5b984c3ee11b8aa05a87bf8945cc64e8d8414a"
+      },
+      "stdout_sha256": "c5e35eda102ac536ea9c1c0643434d2671f6383bf4b652611e01a4d1dcf98f84"
+    },
+    "rebind": {
+      "code": "unsupported",
+      "column": 5,
+      "detail": "local inline closure can only be called directly",
+      "line": 7,
+      "path": "source.go"
+    },
+    "tape": {
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "8d4bf75cd7ed6b3aaf33a320b4f084b994a71703c3c41ea857168e073a936b7a",
+        "go2rust-slices-sort-profile.json": "12c23b789f70056a6627c9afb37a2b7339ae47757cb64d7e9dde18f059f6b367",
+        "go2rust-stdlib-adapters.json": "7a19b25b0fc95cac28c59828c47ab8e048d56f1249ca348dcac694d62a77b1cc",
+        "src/go_slice.rs": "ace43ca442e1ec741fd82b6337398001cc8695d614755c3b92c58b217b305239",
+        "src/go_slices.rs": "7a20a214c6320fb4331513f7b914d3fca69b615802a96994cd8bb948c290e125",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_62b32299b9e1679a/mod.rs": "cc0c618de71247a1949e74dc16220e5a4e6750e369e9f3c44c30f7911c045855",
+        "src/main.rs": "b252db33b631da474b1792eca58b161b01b900d0e5e86a8c3ba0e7389f5b835b",
+        "src/ported/source.rs": "85f4f232f27654fd11678403bf701c047388f2f2810342205c80bb473cb643c0"
+      },
+      "stdout_sha256": "0f7dd7a55a99f719e08991a3ad4ed7982e383d237c9e4317d807450687b3e499"
+    }
+  },
+  "compiler": {
+    "new": "5e2a5960228b5a4c5de89eefbab8b0f75506a5e04dec5b7ad92fe45f77f9f803",
+    "old": "e0793d3af585cd68dbe4a9e403144846663988face550b23caa5880863cb9853"
+  },
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "workspace": {
+    "loader_and_sort_profile_used_off": true
+  }
+}

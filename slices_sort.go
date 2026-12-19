@@ -68,7 +68,12 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	if f.Name() == "Grow" {
 		return e.slicesGrowCall(n, st, elem), true
 	}
-	if !types.Identical(elem, types.Typ[types.String]) && !types.Identical(elem, types.Typ[types.Int]) {
+	localRecord := f.Name() == "SortFunc" && e.c.sortRecordCalls[n] != nil &&
+		e.c.sortRecordCalls[n] == e.sortLocalRecord(elem)
+	if !localRecord && !types.Identical(elem, types.Typ[types.String]) && !types.Identical(elem, types.Typ[types.Int]) {
+		if f.Name() == "SortFunc" {
+			e.reject(n, "slices.SortFunc supports only builtin string or int elements or a checked lexical flat record")
+		}
 		e.reject(n, "slices."+f.Name()+" supports only builtin string or int elements")
 	}
 	if e.sliceType(st, n) == nil {
@@ -80,6 +85,9 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	}
 	literal, ok := ast.Unparen(n.Args[1]).(*ast.FuncLit)
 	if !ok {
+		if lowered := e.emitBoundSortClosure(n, st); lowered != "" {
+			return lowered, true
+		}
 		if f := e.exactNamedSortComparator(n); f != nil {
 			e.c.usesSlicesSort, e.c.usesNamedSortFunc = true, true
 			return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) + "; crate::go_slices::sort_func(_g_sort_slice, " +
@@ -108,6 +116,7 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	child.naked, child.loopExit, child.loopNext = "", "", ""
 	child.loopLabels = nil
 	e.c.usesSlicesSort = true
+	e.c.usesLocalSortExtension = e.c.usesLocalSortExtension || localRecord
 	ret := types.Typ[types.Int]
 	return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) + "; crate::go_slices::sort_func(_g_sort_slice, |" +
 		strings.Join(args, ", ") + "| -> i64 {\n" + child.seq(literal.Body.List, ret) +
@@ -122,6 +131,9 @@ var slicesSortFiles = map[string]string{
 func (c *Compiler) slicesSortProfile() {
 	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOROOT")
 	cmd.Dir = c.root
+	if c.workspaceOff {
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+	}
 	raw, err := cmd.Output()
 	env := map[string]string{}
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" ||
@@ -170,6 +182,9 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 		stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, inline string/int comparator)")
 		if c.usesNamedSortFunc {
 			stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, named compiled string/int comparator)")
+		}
+		if c.usesLocalSortExtension {
+			stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, checked lexical comparator or flat scalar record)")
 		}
 	}
 	if c.usesOrderedSort {

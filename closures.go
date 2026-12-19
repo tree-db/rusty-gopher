@@ -121,10 +121,18 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 	if len(found) == 0 {
 		return found
 	}
+	var sortBorrowed map[*types.Var]bool
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		if id, ok := n.(*ast.Ident); ok {
-			if v, ok := info.Uses[id].(*types.Var); ok && found[v] != nil && !direct[id] {
-				e.reject(id, "local inline closure can only be called directly")
+			if v, ok := info.Uses[id].(*types.Var); ok && found[v] != nil {
+				if e.isLocalSortClosureRef(id) {
+					if sortBorrowed == nil {
+						sortBorrowed = make(map[*types.Var]bool)
+					}
+					sortBorrowed[v] = true
+				} else if !direct[id] {
+					e.reject(id, "local inline closure can only be called directly")
+				}
 			}
 		}
 		return true
@@ -136,7 +144,19 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 			exclusive[v] = !p.sharedCaptures[v]
 		}
 	}
-	recOverlap := e.possibleRecursiveOverlap(f, found, direct)
+	sortOverlapSites := direct
+	if e.recursiveLocal != nil && len(e.c.sortClosureRefs) != 0 {
+		sortOverlapSites = make(map[*ast.Ident]bool, len(direct))
+		for id := range direct {
+			sortOverlapSites[id] = true
+		}
+		for id := range e.c.sortClosureRefs {
+			if id.Pos() >= f.Body.Pos() && id.Pos() < f.Body.End() && e.isLocalSortClosureRef(id) {
+				sortOverlapSites[id] = true
+			}
+		}
+	}
+	recOverlap := e.possibleRecursiveOverlap(f, found, sortOverlapSites)
 	var overlapCapture ast.Node
 	for _, fn := range order {
 		sig := info.TypeOf(fn).(*types.Signature)
@@ -160,6 +180,13 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 			if id, ok := n.(*ast.Ident); ok {
 				if v, ok := info.Uses[id].(*types.Var); ok && v.Parent() != e.p.Type.Scope() && (v.Pos() < fn.Pos() || v.Pos() >= fn.End()) {
 					if found[v] != nil {
+						// A longer-lived Rust capture of this closure may
+						// overlap SortFunc's short mutable borrow. Do not
+						// infer a borrowing order from lexical names or
+						// pretend a temporary copy is the same callback.
+						if sortBorrowed[v] {
+							e.reject(id, "slices.SortFunc comparator cannot be captured by another local closure")
+						}
 						if !direct[id] || v.Pos() >= fn.Pos() {
 							e.reject(id, "closure may call only earlier directly bound closures")
 						}

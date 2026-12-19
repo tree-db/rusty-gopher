@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":3,"column":88,"detail":"scalar pointer stdout requires immutable operand evaluation over ordinary local slots or constants"}
