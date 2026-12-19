@@ -36,6 +36,8 @@ const (
 	stdlibBitsLen
 	stdlibBitsRotateLeft32
 	stdlibSlicesBackward
+	stdlibSlicesAll
+	stdlibSlicesValues
 )
 
 var auditedStdlibCalls = [...]struct {
@@ -55,6 +57,8 @@ var auditedStdlibCalls = [...]struct {
 	stdlibBitsRotateLeft32:   {"math/bits.RotateLeft32", "rust-primitive", ""},
 	stdlibBitsLen:            {"math/bits.Len", "rust-primitive", ""},
 	stdlibSlicesBackward:     {"slices.Backward", "compatibility-shim", ""},
+	stdlibSlicesAll:          {"slices.All", "compatibility-shim", ""},
+	stdlibSlicesValues:       {"slices.Values", "compatibility-shim", ""},
 }
 
 type stdlibCallSite struct {

@@ -1,0 +1,21 @@
+use go2rust_output::{__GROUP__::{g_Solve,g_compute},go_slice::Slice};
+use std::io::{self,BufRead,Write};
+fn row(out: &mut impl Write, prefix: &str, value: go2rust_output::go_string::Str) {
+    write!(out,"{prefix} ").unwrap();
+    out.write_all(value.bytes()).unwrap();
+    writeln!(out).unwrap();
+}
+fn main() {
+    let stdout=io::stdout();
+    let mut out=io::BufWriter::new(stdout.lock());
+    row(&mut out,"solve",g_Solve());
+    row(&mut out,"nil",g_compute(Slice::default(),0));
+    for line in io::stdin().lock().lines() {
+        let line=line.unwrap();
+        let mut a=line.split_ascii_whitespace().map(|s|s.parse::<i64>().unwrap());
+        let target=a.next().unwrap();
+        let coins:Vec<_>=a.collect();
+        let coins=if coins.is_empty() { Slice::default() } else { Slice::literal(coins) };
+        row(&mut out,"tape",g_compute(coins,target));
+    }
+}

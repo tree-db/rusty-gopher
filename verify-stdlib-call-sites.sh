@@ -247,7 +247,8 @@ before_trailing_zeros=original_covered+[rotate,le(16),le(32),le(64)]
 before_bit_counts=before_trailing_zeros+['math/bits.TrailingZeros8']
 before_rotate32=before_bit_counts+['math/bits.OnesCount8','math/bits.Len']
 before_backward=before_rotate32+['math/bits.RotateLeft32']
-covered=before_backward+['slices.Backward']
+before_forward=before_backward+['slices.Backward']
+covered=before_forward+['slices.All','slices.Values']
 source=d/'upstream/go-varint-v007'; verify('varint-on',[row(source,'varint.go',b'bits.Len64(', 'github.com/multiformats/go-varint',bits,prim)])
 source=d/'upstream/go-uniseg'; verify('uniseg-on',[row(source,'grapheme.go',b'utf8.RuneCountInString(', 'github.com/rivo/uniseg',utf,kind)])
 source=d/'upstream/anchor-name-v100'; verify('anchor-on',[row(source,'main.go',n.encode()+b'(', 'github.com/shurcooL/sanitized_anchor_name',n,kind) for n in ('unicode.IsLetter','unicode.IsNumber','unicode.ToLower')])
@@ -261,7 +262,7 @@ for name in ('varint','uniseg','anchor'):
  if earlier.exists():
   old=json.loads(earlier.read_text()); now=json.loads((w/(name+'-on')/L).read_text())
   assert old['covered_symbols'] in (original_covered,before_trailing_zeros,before_bit_counts,
-                                    before_rotate32,before_backward,covered),old
+                                    before_rotate32,before_backward,before_forward,covered),old
   old['covered_symbols']=now['covered_symbols']
   assert old==now,(old,now)
 

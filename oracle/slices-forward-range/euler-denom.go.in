@@ -1,0 +1,30 @@
+package __PACKAGE__
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"testing"
+)
+
+func TestRustyGopherTape(t *testing.T) {
+	f, err := os.Open(os.Getenv("RG_EULER_TAPE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fmt.Printf("TRACE solve %s\n", Solve())
+	fmt.Printf("TRACE unit %s\n", compute(7))
+	s := bufio.NewScanner(f)
+	for s.Scan() {
+		d, e := strconv.Atoi(s.Text())
+		if e != nil {
+			t.Fatal(e)
+		}
+		fmt.Printf("TRACE tape %s\n", compute(d))
+	}
+	if s.Err() != nil {
+		t.Fatal(s.Err())
+	}
+}
