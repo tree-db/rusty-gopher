@@ -163,6 +163,14 @@ func (c *Compiler) emitNativePCG() {
 	if !c.usedPCG {
 		return
 	}
+	if c.nativeRandom != nil {
+		// The complete closed command already authenticated the same
+		// PCG and Rand sources using the loader's workspace policy.
+		c.emitPinnedPCGArtifacts()
+		c.files["LICENSE-Go"] = goShortestFloatLicense
+		c.files["PATENTS-Go"] = goShortestFloatPatents
+		return
+	}
 	cmd := exec.Command("go", "env", "GOROOT")
 	cmd.Dir = c.root
 	root, err := cmd.Output()
@@ -179,6 +187,10 @@ func (c *Compiler) emitNativePCG() {
 			fail("pcg-profile", "native PCG requires the pinned Go 1.26.3 sources: "+file)
 		}
 	}
+	c.emitPinnedPCGArtifacts()
+}
+
+func (c *Compiler) emitPinnedPCGArtifacts() {
 	c.files["src/go_pcg.rs"] = []byte(nativePCGRuntime)
 	c.files["go2rust-pcg-profile.json"] = []byte("{\"source\":\"Go 1.26.3 math/rand/v2.PCG\",\"uint64\":\"DXSM\",\"bounds\":\"IntN, pinned amd64\"}\n")
 }

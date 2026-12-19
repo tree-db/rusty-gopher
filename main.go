@@ -55,6 +55,7 @@ type Package struct {
 type Compiler struct {
 	utcClock bool
 	nativeEpoch *nativeEpochPlan
+	nativeRandom *nativeRandomPlan
 	testRecordVectorGraph bool
 	keyedTestRecordVectors map[*ast.CompositeLit]*testRecordVectorLiteral
 	indexedReadonlyPointers map[*ast.CallExpr]indexedReadonlyPointerSite
@@ -4463,6 +4464,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	if p := e.c.terminalExit; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeEpoch; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeRandom; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
 	if w := e.c.timedWorker; w != nil {
@@ -4760,6 +4762,7 @@ func (c *Compiler) emit() {
 	c.collectTerminalExit()
 	c.collectNativeFlagCommand()
 	c.collectNativeEpoch()
+	c.collectNativeRandom()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
 	c.collectNativeWorkerPool()
@@ -4794,7 +4797,7 @@ func (c *Compiler) emit() {
 	c.collectBitsTrailingZeros8Order()
 	c.collectNativeBitCountOrder()
 	c.collectFloatPredicateOrder()
-	c.collectNativePCG()
+	if c.nativeRandom == nil { c.collectNativePCG() }
 	c.collectNativeLegacyRand()
 	c.collectWrappedErrorOrder()
 	c.collectDefaultFloatPrints()
@@ -4913,6 +4916,7 @@ func (c *Compiler) emit() {
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
 	c.emitNativeEpoch(&top)
+	c.emitNativeRandom(&top)
 	if c.usesModernTimerDemo {
 		top.WriteString("mod go_modern_timer;\n")
 		runtime := modernTimerRuntime
@@ -5046,6 +5050,7 @@ func (c *Compiler) emit() {
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
+							if p := c.nativeRandom; p != nil && p.imports[im] { continue }
 							if p := c.nativeStdinLines; p != nil && p.imports[im] { continue }
 							if p := c.nativeTextTemplates; p != nil && p.imports[im] { continue }
 							if p := c.nativeURL; p != nil && p.imports[im] { continue }
