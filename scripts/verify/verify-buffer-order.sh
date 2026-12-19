@@ -26,7 +26,7 @@ test "$(grep -Ec '^0 [0-9]+ true 97$' "$w/expected")" -eq 15
 test "$(grep -Ec '^1 [0-9]+ false 97$' "$w/expected")" -eq 15
 compiler=${BUFFER_ORDER_COMPILER:-"$w/gopher"}
 if [[ -z ${BUFFER_ORDER_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 translate() {
  "$compiler" translate --source "$w/go" --package ./probe --tests omit --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$w/$1"

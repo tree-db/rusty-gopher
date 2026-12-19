@@ -1,0 +1,175 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+)
+
+type searchPrimitives uint8
+
+const (
+	byteIndex searchPrimitives = 1 << iota
+	byteHasSuffix
+	stringSplitAfter
+	stringTrimSpace
+	stringSplit
+	stringHasSuffix
+)
+
+func (c *Compiler) addSearchPrimitives(features []string) []string {
+	partition := stringSplitRuntime
+	if c.usesConstStringSplit {
+		partition = stringSplitWithLiteralRuntime
+	}
+	for _, op := range []struct {
+		use           searchPrimitives
+		name, runtime string
+	}{
+		{byteIndex, "bytes.Index", bytesIndexRuntime},
+		{byteHasSuffix, "bytes.HasSuffix", bytesHasSuffixRuntime},
+		{stringSplitAfter, "strings.SplitAfter", stringSplitAfterRuntime},
+		{stringTrimSpace, "strings.TrimSpace", stringTrimSpaceRuntime},
+		{stringSplit, "strings.Split", partition},
+		{stringHasSuffix, "strings.HasSuffix", stringHasSuffixRuntime},
+	} {
+		if c.searchPrimitives&op.use != 0 {
+			features = append(features, quote(op.name))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(op.runtime)...)
+		}
+	}
+	return features
+}
+
+// Go's []byte(constant string) globals may be used only at an admitted
+// read-only site. The general global-slice load and all writes stay blocked.
+func (e Emitter) constantPrivateBytes(v *types.Var, s *ast.ValueSpec) bool {
+	if !goBytes(v.Type()) || ast.IsExported(v.Name()) || len(s.Names) != 1 || len(s.Values) != 1 {
+		return false
+	}
+	call, ok := ast.Unparen(s.Values[0]).(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 || !e.p.Info.Types[call.Fun].IsType() || !goBytes(e.p.Info.TypeOf(call)) {
+		return false
+	}
+	value := e.p.Info.Types[call.Args[0]].Value
+	return value != nil && value.Kind() == constant.String
+}
+
+func (e Emitter) privateBytesRead(x ast.Expr) *types.Var {
+	v := e.globalVar(x)
+	if v == nil || !goBytes(v.Type()) || v.Pkg() != e.p.Type || ast.IsExported(v.Name()) {
+		return nil
+	}
+	for _, f := range e.p.Files {
+		for _, a := range f.Decls {
+			d, ok := a.(*ast.GenDecl)
+			if !ok || d.Tok != token.VAR {
+				continue
+			}
+			for _, n := range d.Specs {
+				s := n.(*ast.ValueSpec)
+				if len(s.Names) != 1 || len(s.Values) != 1 || e.p.Info.Defs[s.Names[0]] != v {
+					continue
+				}
+				if e.constantPrivateBytes(v, s) {
+					return v
+				}
+				if e.constantByteSliceLiteral(s.Values[0]) {
+					e.c.usesPrivateConstBytes = true
+					return v
+				}
+			}
+		}
+	}
+	return nil
+}
+
+const bytesIndexRuntime = `
+pub fn bytes_index(src: Slice<u8>, needle:Slice<u8>)->i64{
+    src.with_values(|bytes| needle.with_values(|pattern|byte_window_index(bytes,pattern)))
+       .map_or(-1,|i|i as i64)
+}
+`
+const bytesHasSuffixRuntime = `
+pub fn bytes_has_suffix(src:Slice<u8>, needle:Slice<u8>)->bool{
+    src.with_values(|bytes|needle.with_values(|pattern|bytes.ends_with(pattern)))
+}
+`
+const stringSplitAfterRuntime = `
+pub fn strings_split_after(src:Str, sep:Str)->Slice<Str>{
+    let bytes=src.bytes();
+    let pattern=sep.bytes();
+    if pattern.is_empty(){
+        let mut fields=Vec::with_capacity(src.char_indices().count());
+        let mut it=src.char_indices().map(|(i,_)|i).peekable();
+        while let Some(start)=it.next(){
+            fields.push(src.view(Some(start),Some(it.peek().copied().unwrap_or(bytes.len()))));
+        }
+        return Slice::literal(fields);
+    }
+    let mut count=1usize;
+    let mut start=0usize;
+    while let Some(relative)=byte_window_index(&bytes[start..],pattern){
+        start+=relative+pattern.len();
+        count+=1;
+    }
+    let mut fields=Vec::with_capacity(count);
+    start=0;
+    while let Some(relative)=byte_window_index(&bytes[start..],pattern){
+        let end=start+relative+pattern.len();
+        fields.push(src.view(Some(start),Some(end)));
+        start=end;
+    }
+    fields.push(src.view(Some(start),None));
+    Slice::literal(fields)
+}
+`
+const stringTrimSpaceRuntime = `
+pub fn strings_trim_space(src: Str)->Str{
+    use crate::go_string::raw_rune;
+    fn space(c:i32)->bool{
+      matches!(c,0x09..=0x0d|0x20|0x85|0xa0|0x1680|0x2000..=0x200a|0x2028|0x2029|0x202f|0x205f|0x3000)
+    }
+    let b=src.bytes();
+    let mut lo=0;
+    let mut hi=b.len();
+    while lo<hi {
+       let (c,width)=raw_rune(&b[lo..hi]);
+       if !space(c){break;}
+       lo+=width;
+    }
+    while lo<hi {
+       // Find the possible lead byte of the last UTF-8 width, never
+       // scanning past the (at most four-byte) candidate. If malformed
+       // the final byte is RuneError and therefore not whitespace.
+       let mut i=hi-1;
+       while i>lo && i>hi.saturating_sub(4) && b[i]&0xc0==0x80{i-=1;}
+       let (c,width)=raw_rune(&b[i..hi]);
+       if i+width!=hi || !space(c){break;}
+       hi=i;
+    }
+    if lo==hi {Str::default()} else {src.view(Some(lo),Some(hi))}
+}
+`
+
+// All writes and unproved aliasing reads of a global table remain rejected.
+// A constant literal is therefore usable at the existing content-only sites.
+func (e Emitter) constantByteSliceLiteral(x ast.Expr) bool {
+	l, ok := ast.Unparen(x).(*ast.CompositeLit)
+	if !ok || !goBytes(e.p.Info.TypeOf(l)) {
+		return false
+	}
+	for _, elt := range l.Elts {
+		if kv, ok := elt.(*ast.KeyValueExpr); ok {
+			if e.p.Info.Types[kv.Key].Value == nil {
+				return false
+			}
+			elt = kv.Value
+		}
+		if v := e.p.Info.Types[elt].Value; v == nil || v.Kind() != constant.Int {
+			return false
+		}
+	}
+	return true
+}

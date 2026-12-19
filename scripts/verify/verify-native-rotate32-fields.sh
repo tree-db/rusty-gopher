@@ -36,7 +36,7 @@ func main(){
 GO
 c=${ROTATE_COMPILER:-"$w/gopher"}
 if [[ -z ${ROTATE_COMPILER:-} ]];then
- (cd "$here"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$here"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 (cd "$w/source"; go run -p 1 -buildvcs=false . >"$w/expected")
 test "$(wc -l <"$w/expected")" -eq 114

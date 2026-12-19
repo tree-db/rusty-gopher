@@ -48,7 +48,7 @@ func main() {
 GO
 c=${WINDOW_COMPILER:-"$w/gopher"}
 if [[ -z ${WINDOW_COMPILER:-} ]];then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB GOFLAGS= go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB GOFLAGS= go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 translate(){
  "$c" translate --source "$1" --package . --tests omit --postprocess none --append-profile go1.26.3-linux-amd64-v1-heap-purego --out "$2" "${@:3}"

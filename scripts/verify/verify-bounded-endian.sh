@@ -10,7 +10,7 @@ sys=$(rustc --print sysroot)/bin
 test "$("$sys/rustc" --version | awk '{print $2}')" = 1.93.1
 c=${ENDIAN_COMPILER:-"$w/gopher"}
 if [[ -z ${ENDIAN_COMPILER:-} ]]; then
- (cd "$here"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$here"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 mkdir -p "$w/inputs" "$w/tools" "$w/home/tmp"
 cp -a "$here/fixtures/bounded-endian/." "$w/inputs/"

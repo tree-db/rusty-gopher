@@ -9,7 +9,7 @@ test "$(go version | awk '{print $3,$4}')" = 'go1.26.3 linux/amd64'
 test "$(rustc --version | awk '{print $2}')" = 1.93.1
 compiler=${1:-$w/go2rust}
 if [[ $# == 0 ]]; then
-  (cd "$root"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+  (cd "$root"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 s=$w/go; mkdir -p "$s/core" "$s/other" "$w/tools" "$w/home/tmp"
 printf 'module example.org/selfdot\n\ngo 1.26.0\n' > "$s/go.mod"

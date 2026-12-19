@@ -28,7 +28,7 @@ test "$(grep -c '^--- PASS: Test' "$w/go-tests")" -eq 28
 (cd "$d"; go test -p 1 -count=1 -run '^TestRecordProof' .)
 compiler=${R2_COMPILER:-"$w/gopher"}
 if [[ -z ${R2_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 for out in rust repeat; do
  "$compiler" translate --source "$w/source" --package ./r2 --tests include --postprocess none --out "$w/$out"

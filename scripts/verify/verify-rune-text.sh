@@ -19,7 +19,7 @@ grep -Fxq 'R 55296 efbfbd' "$w/go.out"
 grep -Fxq 'A 61cc81 efbfbdcc81 -7' "$w/go.out"
 g=${RUNE_TEXT_COMPILER:-"$w/gopher"}
 if [[ -z ${RUNE_TEXT_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$g" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$g" .)
 fi
 translate() {
  "$g" translate --source "$w/go" --package ./probe --tests omit --postprocess none --append-profile go1.26.3-linux-amd64-v1-heap --out "$w/$1"

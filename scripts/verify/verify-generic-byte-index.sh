@@ -22,7 +22,7 @@ stock_hash=3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54
 printf '%s  %s\n' "$stock_hash" "$utf8" | sha256sum -c
 c=${BYTE_INDEX_COMPILER:-"$w/gopher"}
 if [[ -z ${BYTE_INDEX_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 c=$(realpath -e -- "$c")
 sys=$(rustc --print sysroot)/bin

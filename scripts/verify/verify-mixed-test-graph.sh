@@ -9,7 +9,7 @@ test "$(go version | awk '{print $3,$4}')" = 'go1.26.3 linux/amd64'
 test "$(rustc --version | awk '{print $2}')" = 1.93.1
 compiler=${1:-"$w/gopher"}
 if [[ $# == 0 ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=250MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=250MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 
 # Use the actual pinned stock package, not an extracted/editable lookalike.

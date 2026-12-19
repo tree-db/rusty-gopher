@@ -157,7 +157,7 @@ done
 cmp <(printf 'example.org/buffergraph/z_seed\nexample.org/buffergraph/a_empty\n') "$w/imports"
 compiler=${BUFFER_GRAPH_COMPILER:-"$w/gopher"}
 if [[ -z ${BUFFER_GRAPH_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 P=go1.26.3-linux-amd64-v1-heap
 translate() {

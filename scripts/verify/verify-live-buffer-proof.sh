@@ -10,7 +10,7 @@ mkdir -p "$w/go/probe" "$w/tools" "$w/home/tmp"
 printf 'module example.org/live-buffer-proof\ngo 1.26.0\n' >"$w/go/go.mod"
 compiler=${LIVE_BUFFER_COMPILER:-"$w/gopher"}
 if [[ -z ${LIVE_BUFFER_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 translate(){
  "$compiler" translate --source "$w/go" --package "$1" --tests omit \

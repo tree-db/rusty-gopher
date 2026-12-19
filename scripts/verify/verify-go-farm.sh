@@ -20,7 +20,7 @@ cp -a "$d/upstream/go-farm-3414d57e/." "$w/source/"
 test "$(grep -c '^--- PASS: Test' "$w/go-test")" -eq 10
 c=${FARM_COMPILER:-"$w/gopher"}
 if [[ -z ${FARM_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 profile=go1.26.3-linux-amd64-v1-heap-purego
 gen(){

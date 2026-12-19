@@ -19,7 +19,7 @@ grep -Fxq 'NIL true true 6100' "$w/expected"
 grep '^ALLOC Go ' "$w/go.out"
 compiler=${BUFFER_COMPILER:-"$w/gopher"}
 if [[ -z ${BUFFER_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 "$compiler" translate --source "$w/go" --package ./core --append-profile go1.26.3-linux-amd64-v1-heap --tests omit --postprocess none --out "$w/rust"
 mod=$(sed -n 's/^.*pub mod \(p_[a-f0-9]*\);$/\1/p' "$w/rust/src/lib.rs")

@@ -22,7 +22,7 @@ test "$(rustc --version | awk '{print $2}')" = '1.93.1'
 go telemetry off
 c=${EXTERNAL_INIT_COMPILER:-"$w/gopher"}
 if [[ -z ${EXTERNAL_INIT_COMPILER:-} ]]; then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 c=$(realpath -e -- "$c")
 cp -R "$d/fixtures/external-table-init" "$w/original"

@@ -19,7 +19,7 @@ cp -a "$d/upstream/go-spooky-ed3d087/." "$w/source/"
 test "$(grep -c '^--- PASS: Test' "$w/go-tests")" -eq 2
 c=${SPOOKY_COMPILER:-"$w/gopher"}
 if [[ -z ${SPOOKY_COMPILER:-} ]];then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 gen(){
  "$c" translate --source "$1" --package . --tests "${3:-unit-examples}" --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$2"

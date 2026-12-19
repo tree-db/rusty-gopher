@@ -13,7 +13,7 @@ unset GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR
 [[ $(rustc --version | awk '{print $2}') == 1.93.1 ]]
 compiler=${1:-"$w/gopher"}; old=${2:-}
 if (( $# == 0 )); then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 compiler=$(realpath -e -- "$compiler"); if [[ -n "$old" ]]; then old=$(realpath -e -- "$old"); fi
 old_ledger=0

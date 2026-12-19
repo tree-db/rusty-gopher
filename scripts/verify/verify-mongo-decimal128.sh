@@ -19,7 +19,7 @@ for x in cc gcc as ar ld; do ln -s "$(command -v "$x")" "$w/tools/$x"; done
 if PATH="$w/tools" command -v go >/dev/null; then echo 'Go unexpectedly in native tool path' >&2; exit 1; fi
 bin=${MONGO_COMPILER:-"$w/gopher"}
 if [[ -z ${MONGO_COMPILER:-} ]]; then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$bin" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$bin" .)
 fi
 bin=$(realpath -e -- "$bin")
 (cd "$src"; sha256sum -c "$o/pins.sha256"; while read -r blob path;do test "$(git hash-object "$path")" = "$blob";done <"$o/pins.git")

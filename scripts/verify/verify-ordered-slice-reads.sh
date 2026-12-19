@@ -16,7 +16,7 @@ unset GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR
 c=${1:-"$w/gopher"}
 old=${2:-}
 if (( $# == 0 )); then
- (cd -- "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd -- "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 c=$(realpath -e -- "$c"); if [[ -n "$old" ]]; then old=$(realpath -e -- "$old"); fi
 source="$d/fixtures/ordered-slice-reads"

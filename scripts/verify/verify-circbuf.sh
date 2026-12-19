@@ -34,7 +34,7 @@ elif [[ $# = 0 ]]; then
   grep -Fxq 'ALIAS both-copies 8/8/false:3435616232333435 8/8/false:6162323334353435' "$w/expected"
   compiler=${CIRCBUF_COMPILER:-"$w/gopher"}
   if [[ -z ${CIRCBUF_COMPILER:-} ]]; then
-    (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+    (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
   fi
   for output in rust repeat; do
     "$compiler" translate --source "$w/go" --package . --tests include --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$w/$output"

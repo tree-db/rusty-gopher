@@ -12,7 +12,7 @@ filesystem/network adapter.
 | **Generated original tests** | `generated/dag/src/ported/internal/dag/alg_test.rs` and `parse_test.rs` |
 | Ready-to-build Rust project | `generated/dag/Cargo.toml`, runtime modules, and package map |
 | Original Go inputs | `upstream/go-dag/{alg,alg_test,parse,parse_test}.go` |
-| Compiler | Root `go.mod`, `main.go`, and other root `*.go` files |
+| Compiler | Root `go.mod` and `cli.go`; implementation in `internal/compiler` |
 | Independent comparative oracle | `oracle/dag-corpus/` |
 | Source-hash-to-Rust mapping | `generated/dag/go2rust-manifest.json` |
 

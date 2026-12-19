@@ -16,7 +16,7 @@ for x in cc gcc as ar ld; do ln -s "$(command -v "$x")" "$w/tools/$x"; done
 if PATH="$w/tools" command -v go >/dev/null; then echo 'Go unexpectedly in native tool path' >&2; exit 1; fi
 bin=${JUMP_COMPILER:-"$w/gopher"}
 if [[ -z ${JUMP_COMPILER:-} ]]; then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$bin" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$bin" .)
 fi
 bin=$(realpath -e -- "$bin")
 src="$d/upstream/go-jump-ba001c3"
