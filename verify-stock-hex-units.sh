@@ -90,6 +90,30 @@ for mode in debug release; do
  grep -q '^test result: ok\. 11 passed; 0 failed; 0 ignored;' "$w/$mode.units"
 done
 
+# Go diagnostics from a mutant can interleave with libtest's per-test
+# progress line. Independently require Cargo's failure exit at the caller,
+# then compare libtest's final failure-name list and exact failure count.
+assert_native_mutant_failures() {
+ local log=$1 actual
+ shift
+ actual=$(awk -v expected="$#" '
+   /^failures:$/ { listing=1; names=""; count=0; next }
+   listing && /^    [^[:space:]]+$/ {
+     names=names substr($0,5) "\n"; count++; next
+   }
+   /^test result: / {
+     summaries++
+     if (listing && count==expected &&
+         $0 ~ ("^test result: FAILED\\. 0 passed; " expected " failed; 0 ignored;")) {
+       printf "%s", names; valid++
+     }
+     listing=0
+   }
+   END { if (summaries!=1 || valid!=1) exit 1 }
+ ' "$log")
+ printf '%s\n' "$actual" | LC_ALL=C sort | cmp - <(printf '%s\n' "$@" | LC_ALL=C sort)
+}
+
 # The new original root must check the inherited table plus the appended
 # uppercase row. Corrupt just that row in an isolated generated crate.
 cp -a "$w/twin" "$w/extended-mutant"
@@ -109,7 +133,7 @@ test_name=$(sed -n 's/^test \(.*::g_TestDecode\) .* ok$/\1/p' "$w/debug.units")
 rc=0
 PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/extended-mutant/Cargo.toml" -- "$test_name" --exact >"$w/extended-mutant.log" 2>&1 || rc=$?
 [[ $rc == 101 ]]
-grep -Fq -- "$test_name ... FAILED" "$w/extended-mutant.log"
+assert_native_mutant_failures "$w/extended-mutant.log" "$test_name"
 
 # Show the native test actually rejects a broken byte fixture.
 python3 -I - "$w/crate/src/ported/encoding/hex/hex_test.rs" <<'PY'
@@ -125,7 +149,7 @@ test_name=$(sed -n 's/^test \(.*::g_TestDecodeString\) .* ok$/\1/p' "$w/debug.un
 rc=0
 PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Cargo.toml" -- "$test_name" --exact >"$w/mutant" 2>&1 || rc=$?
 [[ $rc == 101 ]]
-grep -Fq "$test_name ... FAILED" "$w/mutant"
+assert_native_mutant_failures "$w/mutant" "$test_name"
 
 # Independently mutate the production encoder. Both newly admitted original
 # encode units must execute and notice the changed actual output.
@@ -141,8 +165,10 @@ PYMUT
 rc=0
 PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Cargo.toml" -- g_TestEncode >"$w/encoder-mutants" 2>&1 || rc=$?
 [[ $rc == 101 ]]
-grep -Eq '^test .*::g_TestEncode \.{3} FAILED$' "$w/encoder-mutants"
-grep -Eq '^test .*::g_TestEncodeToString \.{3} FAILED$' "$w/encoder-mutants"
+encode=$(sed -n 's/^test \(.*::g_TestEncode\) .* ok$/\1/p' "$w/debug.units")
+encode_string=$(sed -n 's/^test \(.*::g_TestEncodeToString\) .* ok$/\1/p' "$w/debug.units")
+[[ -n $encode && -n $encode_string ]]
+assert_native_mutant_failures "$w/encoder-mutants" "$encode" "$encode_string"
 
 # The original Dump test must exercise the actual production output.
 cp -a -- "$w/twin" "$w/dump-mutated"
@@ -159,7 +185,7 @@ name=$(sed -n 's/^test \(.*::g_TestDump\) .* ok$/\1/p' "$w/debug.units")
 rc=0
 PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/dump-mutated/Cargo.toml" -- "$name" --exact >"$w/dump-mutant" 2>&1 || rc=$?
 [[ $rc == 101 ]]
-grep -Fq "$name ... FAILED" "$w/dump-mutant"
+assert_native_mutant_failures "$w/dump-mutant" "$name"
 
 # The original multi-stride test must observe the trailing bytes flushed by Close.
 cp -R "$w/twin" "$w/dumper-mutated"
@@ -179,7 +205,7 @@ name=$(sed -n 's/^test \(.*::g_TestDumper\) .* ok$/\1/p' "$w/debug.units")
 rc=0
 PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/dumper-mutated/Cargo.toml" -- "$name" --exact >"$w/dumper-mutant" 2>&1 || rc=$?
 [[ $rc == 101 ]]
-grep -Fq "$name ... FAILED" "$w/dumper-mutant"
+assert_native_mutant_failures "$w/dumper-mutant" "$name"
 
 # Typed fixture literal, exact error identity, lexical shadow, and unsafe-use controls.
 mkdir -p "$w/fixtures"
@@ -292,7 +318,7 @@ GOROOT="$gr" "$c" translate --source "$w/fixtures" --package ./diagnostic --post
 PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/probe/Cargo.toml" -- g_TestFixture >"$w/probe-ok" 2>&1
 grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$w/probe-ok"
 rc=0
-PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/probe/Cargo.toml" -- g_TestQuote >"$w/quote.rust" 2>&1 || rc=$?
+PATH="$w/tools" cargo test --quiet --lib --offline --locked --manifest-path "$w/probe/Cargo.toml" -- g_TestQuote --nocapture >"$w/quote.rust" 2>&1 || rc=$?
 [[ $rc == 101 ]]
 sed -n 's/^.*\(RG-\(DUMP\|QUOTE\) .*\)$/\1/p' "$w/quote.go" >"$w/quote.rows"
 [[ $(wc -l <"$w/quote.rows") == 7 ]]
