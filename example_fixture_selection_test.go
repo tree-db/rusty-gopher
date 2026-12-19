@@ -52,3 +52,24 @@ func sideEffect() int { panic("must not execute during translation") }
 		t.Fatal(want)
 	}
 }
+
+func TestClosedExampleFixtureSameLineOrder(t *testing.T) {
+	fs := token.NewFileSet()
+	f, err := parser.ParseFile(fs, "fixture_test.go", "package fixture\nvar zebra=1; var alpha=2\n", parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []benchmarkFixtureDecl
+	for _, d := range f.Decls {
+		v := d.(*ast.GenDecl).Specs[0].(*ast.ValueSpec)
+		at := fs.PositionFor(d.Pos(), false)
+		rows = append(rows, benchmarkFixtureDecl{Go: at.Filename, Line: at.Line, Name: v.Names[0].Name})
+	}
+	if len(rows) != 2 || rows[0].Line != rows[1].Line || rows[0].Name != "zebra" {
+		t.Fatal(rows)
+	}
+	sortClosedExampleFixtureRows(rows)
+	if rows[0].Name != "alpha" || rows[1].Name != "zebra" {
+		t.Fatal(rows)
+	}
+}

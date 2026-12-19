@@ -437,14 +437,21 @@ func (c *Compiler) closedSelectedExampleFixtures(primary, external *Package,
 	if len(plan.decls) == 0 {
 		return nil
 	}
-	sort.Slice(plan.rows, func(i, j int) bool {
-		a, b := plan.rows[i], plan.rows[j]
+	sortClosedExampleFixtureRows(plan.rows)
+	return plan
+}
+
+func sortClosedExampleFixtureRows(rows []benchmarkFixtureDecl) {
+	sort.Slice(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
 		if a.Go != b.Go {
 			return a.Go < b.Go
 		}
-		return a.Line < b.Line
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.Name < b.Name
 	})
-	return plan
 }
 
 func closedExampleDirectives(f *ast.File) bool {
