@@ -15,6 +15,8 @@ import (
 func (c *Compiler) checkDynamicByteCapacity() {
 	var feature string
 	switch {
+	case c.branchGenericOrder:
+		feature = "parametric selectors"
 	case len(c.readerAtRecords) != 0:
 		feature = "exact ReaderAt fields"
 	case c.usesByteBufferViews:

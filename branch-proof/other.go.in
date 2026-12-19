@@ -1,0 +1,3 @@
+package branches
+import "example.org/branches/choose"
+func Folded() int {return choose.If(true,((len))("abc"),9)}

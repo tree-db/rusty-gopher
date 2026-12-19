@@ -13,6 +13,7 @@ import (
 )
 
 type genericSpec struct {
+	branch     *branchGeneric
 	Package    string   `json:"package"`
 	Function   string   `json:"function"`
 	TypeArgs   []string `json:"go_type_args"`
@@ -26,6 +27,7 @@ type genericSpec struct {
 	totalByteIndexPrefix int64
 }
 type genericDecl struct {
+	branch        *branchGeneric
 	node          *ast.FuncDecl
 	pkg           *Package
 	origin        *types.Signature
@@ -132,6 +134,10 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		c.bad(f.Pos(), "unsupported", "generic function must be a local function with a body")
 	}
 	sig := fn.Type().(*types.Signature)
+	if b := branchGenericDecl(p, f, sig); b != nil {
+		c.branchGenericOrder = true
+		return &genericDecl{node: f, pkg: p, origin: sig, branch: b}
+	}
 	if scalarAddressGeneric(p, f, sig) {
 		c.usesGenericScalarAddress = true
 		return &genericDecl{node: f, pkg: p, origin: sig, scalarAddress: true}
@@ -340,7 +346,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && gd.scalarAddress {
+								if gd := decls[fn]; gd != nil && (gd.scalarAddress || gd.branch != nil) {
 									id = q
 								}
 							}
@@ -354,6 +360,11 @@ func (c *Compiler) collectGenericCalls() {
 							return true
 						}
 						gd := decls[fn]
+						if gd != nil && gd.branch != nil {
+							c.bindBranch(call, id, gd, instance)
+							direct[id] = true
+							return true
+						}
 						if gd != nil && gd.scalarAddress {
 							c.bindScalarAddressCall(call, id, gd, instance)
 							direct[id] = true
@@ -512,6 +523,9 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	return e.fun(d.node)
 }
 func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
+	if s.branch != nil {
+		return e.emitBranchCall(n, s)
+	}
 	if s.helper != nil {
 		return "crate::" + packageName(s.Package) + "::" + s.Symbol + "(" + strings.Join(e.emitTestHelperArgs(n, s.signature, s.helper), ", ") + ")"
 	}
