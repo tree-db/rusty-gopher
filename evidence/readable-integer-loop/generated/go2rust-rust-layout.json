@@ -1,0 +1,70 @@
+{
+  "schema": "go2rust-rust-layout/v1",
+  "layout": "readable",
+  "packages": [
+    {
+      "go_package": "example.invalid/range-layout/upstream",
+      "rust_module": "upstream"
+    }
+  ],
+  "files": [
+    {
+      "go": "for.go",
+      "rust": "src/ported/for.rs",
+      "rust_module": "upstream::for_",
+      "go_package": "example.invalid/range-layout/upstream"
+    }
+  ],
+  "symbols": [
+    {
+      "id": "6105cde7ffad72d6",
+      "go_package": "example.invalid/range-layout/upstream",
+      "go": "for.go",
+      "go_name": "main",
+      "line": 8,
+      "column": 6,
+      "rust_name": "main",
+      "kind": "function"
+    },
+    {
+      "id": "57982bc1fe3837f4",
+      "go_package": "example.invalid/range-layout/upstream",
+      "go": "for.go",
+      "go_name": "i",
+      "line": 11,
+      "column": 2,
+      "rust_name": "i",
+      "kind": "binding"
+    },
+    {
+      "id": "428fece9a4e993d8",
+      "go_package": "example.invalid/range-layout/upstream",
+      "go": "for.go",
+      "go_name": "j",
+      "line": 18,
+      "column": 6,
+      "rust_name": "j",
+      "kind": "binding"
+    },
+    {
+      "id": "2f0a60848278d57a",
+      "go_package": "example.invalid/range-layout/upstream",
+      "go": "for.go",
+      "go_name": "i",
+      "line": 24,
+      "column": 6,
+      "rust_name": "i_2f0a60",
+      "kind": "binding"
+    },
+    {
+      "id": "abc3e2a84a5da0cd",
+      "go_package": "example.invalid/range-layout/upstream",
+      "go": "for.go",
+      "go_name": "n",
+      "line": 38,
+      "column": 6,
+      "rust_name": "n",
+      "kind": "binding"
+    }
+  ]
+}

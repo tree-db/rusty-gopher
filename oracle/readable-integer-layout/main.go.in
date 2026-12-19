@@ -1,0 +1,92 @@
+package main
+
+import "fmt"
+
+func bound(tag string, n int) int {
+	fmt.Println(tag, n)
+	return n
+}
+
+func shadow(n int) int {
+	total := 0
+	for n := range bound("shadow-bound", n) {
+		n += 5
+		total += n
+	}
+	return 100*n + total
+}
+
+func noBinding(n int) int {
+	count := 0
+	for range bound("unused-bound", n) {
+		n--
+		count++
+	}
+	return 100*n + count
+}
+
+func writeBack(n int) int {
+	i, sum := 17, 0
+	for i = range n {
+		sum += i
+		i += 5
+	}
+	return 100*i + sum
+}
+
+func typed(n uint8) int {
+	sum := 0
+	for idx := range n {
+		if idx == 4 {
+			break
+		}
+		sum += int(idx)
+	}
+	return sum
+}
+
+func local(n int) int {
+	score := 0
+	for i := range n {
+		if i == 1 {
+			continue
+		}
+		if i == 3 {
+			break
+		}
+		score += i
+	}
+	return score
+}
+
+func nested(n int) int {
+	score := 0
+Outer:
+	for i := range bound("outer-bound", n) {
+		for k := range bound("inner-bound", 2) {
+			switch {
+			case i == 1 && k == 0:
+				continue Outer
+			case i == 3 && k == 0:
+				break Outer
+			case k == 1:
+				break
+			}
+			score += (i + 1) * (k + 1)
+		}
+	}
+	return score
+}
+
+func main() {
+	for n := -2; n <= 8; n++ {
+		a := shadow(n)
+		b := noBinding(n)
+		c := writeBack(n)
+		d := typed(uint8(n + 2))
+		e := local(n)
+		f := nested(n)
+		fmt.Println("result", n, a, b, c, d, e, f)
+	}
+	fmt.Println("wide", typed(255))
+}
