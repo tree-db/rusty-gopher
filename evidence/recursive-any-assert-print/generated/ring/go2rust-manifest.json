@@ -1,0 +1,30 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "container/ring/example_test.go",
+      "rust": "src/ported/container/ring/example_test.rs",
+      "package": "container/ring_test [container/ring.test]",
+      "role": "test",
+      "sha256": "c515b7b0c2b020783678b0acc3d753fc5fb7a813fe5bfbd4c84f0feeaea7f19a"
+    },
+    {
+      "go": "container/ring/ring.go",
+      "rust": "src/ported/container/ring/ring.rs",
+      "package": "container/ring",
+      "role": "production",
+      "sha256": "afd2489e5a3ee55297061be3273ef9a0331aee2c3871b4f13c0b25ceb5783451"
+    },
+    {
+      "go": "container/ring/ring_test.go",
+      "rust": "src/ported/container/ring/ring_test.rs",
+      "package": "container/ring",
+      "role": "test",
+      "sha256": "b3b0f02354f9b5da8deb5076d16413b7b7259e545c2266a0c1d7562c28ba8124"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "container/ring_test [container/ring.test]"
+  ]
+}

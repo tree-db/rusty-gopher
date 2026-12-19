@@ -174,3 +174,8 @@ The [default generated Slices crate](generated/go-by-example-slices) is a mechan
 The [original Structs witness](oracle/go-by-example-structs/proof/receipts/upstream/original-or-control.go.in) and [generated Structs crate](generated/go-by-example-structs) come from [Go by Example: Structs at `0383d41e`](https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/examples/structs/structs.go), attributed to Mark McGranaghan under [CC BY 3.0 Unported](https://creativecommons.org/licenses/by/3.0/) as stated in the [pinned upstream README](https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/README.md#license). The Rust crate is a mechanical adaptation; the Go witness is unchanged.
 
 The [paired Join benchmark Rust crates](benchmarks/strings-join-paired/native-crates) contain mechanically adapted Go 1.26.3 `cmd/internal/quoted` code in the flag workloads under the included [Go BSD license](licenses/go-1.26.3/LICENSE) and [patent grant](licenses/go-1.26.3/PATENTS).
+
+The `generated/go-stock-bzip2-bit-reader` replay contains derived Rust for the
+unchanged Go 1.26.3 `compress/bzip2/bit_reader.go`; its stock content and
+native buffered-I/O support retain the [Go license](licenses/go-1.26.3/LICENSE)
+and [patent grant](licenses/go-1.26.3/PATENTS).

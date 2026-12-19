@@ -103,6 +103,21 @@ func (e Emitter) readerConversion(x ast.Expr, want types.Type) (string, bool) {
 	if from == to {
 		return "", false
 	}
+	if e.c.byteReaderCapability {
+		switch from {
+		case bytesReader, byteBuffer, stringReader:
+			if to == streamReader {
+				e.markStreamIO(from)
+				e.markStreamIO(streamByteReader)
+				return "(" + e.eval(x, nil) + ").as_capable_reader()", true
+			}
+		}
+		if to == streamByteReader && (from == bufferedReader || from == stringReader) {
+			e.markStreamIO(from)
+			e.markStreamIO(to)
+			return "(" + e.eval(x, nil) + ").as_byte_reader()", true
+		}
+	}
 	if to == streamByteReader && (from == bytesReader || from == byteBuffer) {
 		e.markStreamIO(to)
 		e.markStreamIO(from)

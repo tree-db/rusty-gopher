@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "bits/observe.go",
+      "rust": "src/ported/bits/observe.rs",
+      "package": "example.invalid/bytecap/bits",
+      "role": "production",
+      "sha256": "df7461c08e1f6a4e29d92dd27ec3664222286e6ed3911f66911bf6d5a3b7de5c"
+    },
+    {
+      "go": "bits/window.go",
+      "rust": "src/ported/bits/window.rs",
+      "package": "example.invalid/bytecap/bits",
+      "role": "production",
+      "sha256": "7b4cf37f09f89249d63e3c02997303df71fd364532b795cbce9eeac5a2dc8bc7"
+    }
+  ],
+  "not_selected": null
+}

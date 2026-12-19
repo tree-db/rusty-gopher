@@ -1,0 +1,173 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "examples",
+  "package": "container/ring",
+  "roots": [
+    {
+      "name": "ExampleRing_Len",
+      "kind": "example",
+      "line": 12,
+      "go": "container/ring/example_test.go",
+      "package": "container/ring_test [container/ring.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRing_Next",
+      "kind": "example",
+      "line": 23,
+      "go": "container/ring/example_test.go",
+      "package": "container/ring_test [container/ring.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRing_Prev",
+      "kind": "example",
+      "line": 50,
+      "go": "container/ring/example_test.go",
+      "package": "container/ring_test [container/ring.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRing_Do",
+      "kind": "example",
+      "line": 77,
+      "go": "container/ring/example_test.go",
+      "package": "container/ring_test [container/ring.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRing_Move",
+      "kind": "example",
+      "line": 103,
+      "go": "container/ring/example_test.go",
+      "package": "container/ring_test [container/ring.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRing_Link",
+      "kind": "example",
+      "line": 132,
+      "go": "container/ring/example_test.go",
+      "package": "container/ring_test [container/ring.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRing_Unlink",
+      "kind": "example",
+      "line": 168,
+      "go": "container/ring/example_test.go",
+      "package": "container/ring_test [container/ring.test]",
+      "selected": true
+    },
+    {
+      "name": "TestCornerCases",
+      "kind": "unit",
+      "line": 97,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestNew",
+      "kind": "unit",
+      "line": 129,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestLink1",
+      "kind": "unit",
+      "line": 140,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestLink2",
+      "kind": "unit",
+      "line": 160,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestLink3",
+      "kind": "unit",
+      "line": 179,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestUnlink",
+      "kind": "unit",
+      "line": 188,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestLinkUnlink",
+      "kind": "unit",
+      "line": 209,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestMoveEmptyRing",
+      "kind": "unit",
+      "line": 223,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    }
+  ],
+  "omitted_example_helpers": [
+    {
+      "name": "dump",
+      "kind": "example-helper",
+      "line": 13,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unreachable from retained declarations after stdout example selection"
+    },
+    {
+      "name": "verify",
+      "kind": "example-helper",
+      "line": 26,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unreachable from retained declarations after stdout example selection"
+    },
+    {
+      "name": "makeN",
+      "kind": "example-helper",
+      "line": 118,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unreachable from retained declarations after stdout example selection"
+    },
+    {
+      "name": "sumN",
+      "kind": "example-helper",
+      "line": 127,
+      "go": "container/ring/ring_test.go",
+      "package": "container/ring",
+      "selected": false,
+      "reason": "unreachable from retained declarations after stdout example selection"
+    }
+  ]
+}

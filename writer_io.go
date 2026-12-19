@@ -53,6 +53,12 @@ func (e Emitter) boxLocalIO(x ast.Expr, want types.Type, from types.Type, kind r
 	}
 	switch kind {
 	case streamReader:
+		if e.c.byteReaderCapability && directStockReaderByteMethod(from) {
+			e.markStreamIO(streamByteReader)
+			return prefix + "let _g_byte_ptr = _g_io_ptr.clone(); " + wrap +
+				"::from_fn(move |_g_io_buf| " + meth("Read") + "(_g_io_ptr.clone(), _g_io_buf))" +
+				".with_identity(crate::go_io::ByteReader::from_read_byte(move || " + meth("ReadByte") + "(_g_byte_ptr.clone()))) }", true
+		}
 		return prefix + wrap + "::from_fn(move |_g_io_buf| " + meth("Read") + "(_g_io_ptr.clone(), _g_io_buf)) }", true
 	case streamWriter:
 		return prefix + wrap + "::from_fn(move |_g_io_buf| " + meth("Write") + "(_g_io_ptr.clone(), _g_io_buf)) }", true
@@ -104,6 +110,8 @@ func (e Emitter) checkIOOwnershipStores(root ast.Node) {
 			}
 			seen[t] = true
 			switch e.readerKind(t) {
+			case streamByteReader:
+				return e.c.byteReaderCapability
 			case streamReader, offsetReader, streamWriter, streamWriteCloser, bufferedReader, bufferedWriter:
 				return true
 			}
