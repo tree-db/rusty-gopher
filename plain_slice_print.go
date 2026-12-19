@@ -41,9 +41,13 @@ func plainPrintlnIdentity(f *types.Func) bool {
 }
 
 func (e Emitter) plainPrintlnArgs(n *ast.CallExpr) (valid, hasSlice bool) {
+	return e.plainPrintlnArgsWithRagged(n, false)
+}
+
+func (e Emitter) plainPrintlnArgsWithRagged(n *ast.CallExpr, ragged bool) (valid, hasSlice bool) {
 	for _, a := range n.Args {
 		t := e.p.Info.TypeOf(a)
-		if plainSlicePrintElem(t) != types.Invalid {
+		if plainSlicePrintElem(t) != types.Invalid || ragged && plainRaggedIntPrint(t) {
 			hasSlice = true
 			continue
 		}
@@ -59,7 +63,7 @@ func (e Emitter) plainSlicePrintSite(n *ast.CallExpr) bool {
 	if n.Ellipsis.IsValid() || len(n.Args) == 0 || e.c.pkgs["fmt"] != nil || !plainPrintlnIdentity(e.c.standardImportedFunc(e.p, n)) {
 		return false
 	}
-	valid, hasSlice := e.plainPrintlnArgs(n)
+	valid, hasSlice := e.plainPrintlnArgsWithRagged(n, true)
 	return valid && hasSlice
 }
 
@@ -234,6 +238,11 @@ func (e Emitter) emitPlainSlicePrint(s *ast.ExprStmt) string {
 			out.WriteString("_g_slice_stdout.push(b' '); ")
 		}
 		t := e.p.Info.TypeOf(a)
+		if plainRaggedIntPrint(t) {
+			e.c.usesPlainRaggedIntPrint = true
+			fmt.Fprintf(&out, "crate::go_slice::append_print_ragged_ints(&mut _g_slice_stdout, &_g_slice_arg%d); ", i)
+			continue
+		}
 		switch plainSlicePrintElem(t) {
 		case types.Int:
 			fmt.Fprintf(&out, "crate::go_slice::append_print_ints(&mut _g_slice_stdout, &_g_slice_arg%d); ", i)
