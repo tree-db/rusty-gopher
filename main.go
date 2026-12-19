@@ -448,6 +448,7 @@ type Compiler struct {
 	byteEdits                       byteEdits
 	nativeByteTrimOrder            bool
 	nativeByteTrimCutsets    map[*types.Var]bool
+	namedStockTestMode bool
 	byteCountOrder                  bool
 	usesByteCountOne                bool
 	usesByteFill                    bool
@@ -588,22 +589,22 @@ func run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--omit-unit-root TestName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|named-unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--omit-unit-root TestName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
-	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, unit-examples, or examples (stdout examples only)")
+	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, or examples (stdout examples only)")
 	var testFiles, exampleNames, omittedUnits []string
 	f.Func("example-root", "select a registered stdout Example, repeat with --tests examples (default: all)", func(s string) error {
 		exampleNames = append(exampleNames, s)
 		return nil
 	})
-	f.Func("omit-unit-root", "exclude a named original unit only with --tests unit-examples; repeat (default: admit all units)", func(s string) error {
+	f.Func("omit-unit-root", "exclude a named original unit with --tests unit-examples or named-unit; repeat (default: admit all units)", func(s string) error {
 		omittedUnits = append(omittedUnits, s)
 		return nil
 	})
-	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit", func(s string) error { testFiles = append(testFiles, s); return nil })
+	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit or named-unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
 	testByteCap := f.Bool("test-byte-capacity", false, "qualify direct original test byte conversions with exact pinned Go compiler facts")
 	closedWindows := f.Bool("prove-closed-byte-windows", false, "prove scoped fixed-length byte windows across checked local loops and closed direct calls")
@@ -647,6 +648,10 @@ func run() (exit int) {
 		if *selector == "" || len(testFiles) > 0 {
 			fail("tests-mode", "omit requires --package and no --test-file")
 		}
+	case namedStockUnitMode:
+		if !*stockStdlib || *selector == "" || len(testFiles) == 0 || len(stockDependencies) != 0 {
+			fail("tests-mode", "named-unit requires --stock-stdlib, --package, and selected --test-file basenames without --stdlib-dependency")
+		}
 	case "unit":
 		if *selector == "" || len(testFiles) == 0 {
 			fail("tests-mode", "unit requires --package and at least one --test-file")
@@ -656,10 +661,10 @@ func run() (exit int) {
 			fail("tests-mode", *tests+" requires --package and no --test-file")
 		}
 	default:
-		fail("tests-mode", "expected include, omit, unit, unit-examples, or examples")
+		fail("tests-mode", "expected include, omit, unit, named-unit, unit-examples, or examples")
 	}
-	if len(omittedUnits) != 0 && *tests != unitExamplesMode {
-		fail("test-selection", "--omit-unit-root requires --tests unit-examples")
+	if len(omittedUnits) != 0 && *tests != unitExamplesMode && *tests != namedStockUnitMode {
+		fail("test-selection", "--omit-unit-root requires --tests unit-examples or named-unit")
 	}
 	if len(exampleNames) != 0 && *tests != stdoutExamplesMode {
 		fail("test-selection", "--example-root requires --tests examples")
@@ -683,7 +688,7 @@ func run() (exit int) {
 	if *closedWindows && (*selector == "" || *stockStdlib || *appendProfile != heapPureGoMode) {
 		fail("closed-byte-windows", "requires an explicit module package and the pinned purego heap profile")
 	}
-	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits)
+	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, testFiles)
 	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
 	c.utcClock = *utcClock
@@ -731,7 +736,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits []string) *Compiler {
+func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, testFiles []string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -800,7 +805,14 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	if selector != "" && includeTests {
 		args = append(args, "-test")
 	}
-	args = append(args, pattern)
+	var named *namedStockTests
+	if tests == namedStockUnitMode {
+		named = planNamedStockTests(c, standard, selectedDir, pattern, testFiles)
+		c.namedStockTestMode = true
+		args = append(args, named.files...)
+	} else {
+		args = append(args, pattern)
+	}
 	if selector == "" {
 		// Whole-module mode still loads its own test files but does
 		// not ask go list for the test dependency graph. Preserve its
@@ -812,6 +824,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
+	if named != nil { cmd.Dir = selectedDir }
 	if c.workspaceOff {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 	}
@@ -839,7 +852,15 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		inside := p.Dir != "" && in(root, p.Dir)
 		if standard != nil && p.ForTest == "" {
-			inside = standard.includes(p)
+			if named == nil {
+				inside = standard.includes(p)
+			} else {
+				if p.ImportPath == named.canonical.ImportPath {
+					fail("named-test-build", "named files cannot resolve themselves through the ordinary stock package import path")
+				}
+				inside = named.match(p)
+				if inside { named.check(p, false) }
+			}
 		}
 		if selector != "" {
 			if includeTests {
@@ -857,9 +878,13 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			}
 			primaryModule := p.Module != nil && p.Module.Main && p.Module.Dir == root
 			if (primaryModule || standard != nil && inside) && p.Dir == selectedDir && !p.DepOnly {
-				for _, m := range p.Match {
-					if m == pattern {
-						matches++
+				if named != nil {
+					matches++
+				} else {
+					for _, m := range p.Match {
+						if m == pattern {
+							matches++
+						}
 					}
 				}
 			}
@@ -1000,7 +1025,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			fail("go-types", e.Error())
 		}
 	}
-	if standard != nil {
+	if named != nil {
+		named.finish(c, primary, variants)
+	} else if standard != nil {
 		standard.finish(c, primary)
 	}
 	c.bindStockArithmetic()
@@ -3372,6 +3399,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = nativeByteTrimFeature
 		case e.c.nativeBufioGraph:
 			guardedBuiltinGraph = "typed native bufio"
+		case e.c.namedStockTestMode:
+			guardedBuiltinGraph = namedStockUnitFeature
 		case len(e.c.openScalarAPI) != 0:
 			guardedBuiltinGraph = "open scalar generic API"
 		case e.c.fixedIntArrayOrder:

@@ -1,0 +1,76 @@
+{
+  "go_named_all": [
+    "TestWriter",
+    "TestWriterBinary",
+    "TestRoundTrip"
+  ],
+  "go_named_selected": [
+    "TestWriter",
+    "TestWriterBinary"
+  ],
+  "native_rust_debug": [
+    "TestWriter",
+    "TestWriterBinary"
+  ],
+  "native_rust_release": [
+    "TestWriter",
+    "TestWriterBinary"
+  ],
+  "refusals": {
+    "duplicate-file": {
+      "code": "named-test-build",
+      "column": 0,
+      "detail": "expected a unique active same-package test basename: writer_test.go",
+      "line": 0,
+      "path": ""
+    },
+    "example-basename": {
+      "code": "named-test-build",
+      "column": 0,
+      "detail": "expected a unique active same-package test basename: example_test.go",
+      "line": 0,
+      "path": ""
+    },
+    "old-unit": {
+      "code": "package-surface",
+      "column": 0,
+      "detail": "mime/quotedprintable: external tests require an explicitly selected library in --tests include mode or --tests unit-examples mode or --tests examples mode",
+      "line": 0,
+      "path": ""
+    },
+    "old-unit-examples-file": {
+      "code": "tests-mode",
+      "column": 0,
+      "detail": "unit-examples requires --package and no --test-file",
+      "line": 0,
+      "path": ""
+    },
+    "round-trip": {
+      "code": "unsupported",
+      "column": 30,
+      "detail": "native bufio local callbacks require leaf-owned I/O receivers",
+      "line": 131,
+      "path": "mime/quotedprintable/writer_test.go"
+    },
+    "wrong-root": {
+      "code": "test-selection",
+      "column": 0,
+      "detail": "not a registered Go unit in selected package: TestExhaustive",
+      "line": 0,
+      "path": ""
+    }
+  },
+  "typed_internal_tests": [
+    "TestNamedUnitByteCapacityWindow",
+    "TestNamedUnitByteCapacityWindow/range_upper_bound",
+    "TestNamedUnitByteCapacityWindow/spare_capacity",
+    "TestNamedUnitByteCapacityWindow/different_range",
+    "TestNamedUnitByteCapacityWindow/changed_key",
+    "TestNamedUnitByteCapacityWindow/changed_header",
+    "TestNamedUnitByteCapacityWindow/addressed_key",
+    "TestNamedUnitByteCapacityWindow/three_indices",
+    "TestNamedUnitByteCapacityWindow/escaped_alias",
+    "TestNamedUnitByteCapacityWindow/mutated_input",
+    "TestNamedUnitActivatesStandaloneCapacityFence"
+  ]
+}
