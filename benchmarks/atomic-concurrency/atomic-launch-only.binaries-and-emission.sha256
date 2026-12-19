@@ -1,0 +1,6 @@
+1883ecf65d203833378a7d1b83cb9358b73cf96d2996c9698c4d7ba50bff53bd  bin/atomic-launch-only-go
+9cd59bc64a7a0b36de7d48ad7d087a726fce7d3b918ac8e6f786f86555a97032  bin/atomic-launch-only-rust
+a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904  emitted-atomic-launch-only/src/go_string.rs
+e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf  emitted-atomic-launch-only/src/groups/p_068975e6a1af4dbf/mod.rs
+ebd44d85a159845dad8ee57879ca6c81db89b950c00970f369a2921bfb1886de  emitted-atomic-launch-only/src/main.rs
+2eacbe79ff8248a6889e9733a9b69aa5f98ff3eb658a711c51821e5b125e4ab6  emitted-atomic-launch-only/src/ported/main.rs
