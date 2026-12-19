@@ -1,0 +1,22 @@
+cohort	package	profile	mode	exit	admission	code	first_path	first_line	first_detail	stage
+treedb	internal/mvcckey	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading go.uber.org/goleak v1.3.0	initial
+treedb	internal/mvccadmission	default	omit	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/tree-db/go-crc32-asm v0.1.0	initial
+treedb	internal/mvccadmission	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/tree-db/go-crc32-asm v0.1.0	initial
+treedb	engine/page	default	omit	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/tree-db/go-crc32-asm v0.1.0	initial
+treedb	engine/page	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading go.uber.org/goleak v1.3.0	initial
+treedb	internal/memtable	default	omit	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/cespare/xxhash/v2 v2.3.0	initial
+treedb	internal/memtable	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/cespare/xxhash/v2 v2.3.0	initial
+treedb	internal/cowbtree	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/tree-db/go-crc32-asm v0.1.0	initial
+treedb	internal/freelist	default	omit	2	offline-dependency-unavailable	go-build		0	go: downloading golang.org/x/sys v0.48.0	initial
+treedb	internal/freelist	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading go.uber.org/goleak v1.3.0	initial
+treedb	internal/rabitq	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading go.uber.org/goleak v1.3.0	initial
+treedb	internal/columnlayout	default	omit	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/klauspost/cpuid/v2 v2.4.2	initial
+treedb	internal/columnlayout	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading go.uber.org/goleak v1.3.0	initial
+treedb	engine/db	default	omit	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/tree-db/compress v1.20.5-treedb.1	initial
+treedb	engine/db	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/tree-db/compress v1.20.5-treedb.1	initial
+treedb	internal/rabitq	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/klauspost/compress v1.20.5	first-dependency-retry
+treedb	internal/columnlayout	default	omit	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/klauspost/compress v1.20.5	first-dependency-retry
+treedb	internal/columnlayout	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/klauspost/compress v1.20.5	first-dependency-retry
+treedb	engine/db	default	omit	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/klauspost/compress v1.20.5	first-dependency-retry
+treedb	engine/db	default	unit-examples	2	offline-dependency-unavailable	go-build		0	go: downloading github.com/klauspost/compress v1.20.5	first-dependency-retry
+treedb	engine/db	default	unit-examples	124	runner-timeout					transitive-dependency-retry

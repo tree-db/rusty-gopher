@@ -1,0 +1,16 @@
+math/bits	bit arithmetic
+path	slash paths
+encoding/ascii85	binary/text codec
+encoding/base32	binary/text codec
+encoding/base64	binary/text codec
+encoding/hex	binary/text codec
+unicode/utf8	text encoding
+unicode/utf16	text encoding
+go/version	version semantics
+sort	ordering
+slices	generic collections
+container/heap	interface collections
+hash/adler32	checksum
+hash/crc32	checksum
+strings	text tools
+bytes	byte tools
