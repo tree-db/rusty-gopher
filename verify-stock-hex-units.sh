@@ -43,8 +43,8 @@ done
 for x in "${stock[@]}" encoding/hex/example_test.go; do cmp "$gr/src/$x" "$w/go/src/$x"; done
 chmod u+w "$w/go/src/encoding/hex"
 mv -- "$w/go/src/encoding/hex/example_test.go" "$w/unselected-example_test.go"
-omitted=(TestDecode TestEncoderDecoder)
-selected=(TestEncode TestEncodeToString TestDecodeString TestDecodeErr TestDecodeStringErr TestDecoderErr TestDumper TestDumper_doubleclose TestDumper_earlyclose TestDump)
+omitted=(TestEncoderDecoder)
+selected=(TestEncode TestEncodeToString TestDecode TestDecodeString TestDecodeErr TestDecodeStringErr TestDecoderErr TestDumper TestDumper_doubleclose TestDumper_earlyclose TestDump)
 printf '%s\n' "${selected[@]}" | LC_ALL=C sort >"$w/selected"
 printf '%s\n' "${omitted[@]}" | LC_ALL=C sort >"$w/omitted"
 printf '%s\n' "${selected[@]}" "${omitted[@]}" | LC_ALL=C sort >"$w/full"
@@ -58,7 +58,8 @@ diff -rq "$w/crate" "$w/twin"
 rc=0
 stock --out "$w/rejected-full" >"$w/full-diagnostic" 2>&1 || rc=$?
 [[ $rc == 2 && ! -e $w/rejected-full && ! -L $w/rejected-full ]]
-grep -Fq 'table may only be ranged with fresh local variables' "$w/full-diagnostic"
+grep -Fq '"line":130,"column":26' "$w/full-diagnostic"
+grep -Fq 'nested byte test row permits only value reads' "$w/full-diagnostic"
 python3 -I - "$w" "$gr" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
@@ -86,8 +87,29 @@ for mode in debug release; do
  if [[ $mode == release ]]; then flags=(--release); fi
  PATH="$w/tools" cargo test --lib --offline --locked "${flags[@]}" --manifest-path "$w/crate/Cargo.toml" >"$w/$mode.units" 2>"$w/$mode.cargo"
  sed -n 's/^test .*::g_\(Test[^ ]*\) .* ok$/\1/p' "$w/$mode.units" | LC_ALL=C sort | cmp - "$w/selected"
- grep -q '^test result: ok\. 10 passed; 0 failed; 0 ignored;' "$w/$mode.units"
+ grep -q '^test result: ok\. 11 passed; 0 failed; 0 ignored;' "$w/$mode.units"
 done
+
+# The new original root must check the inherited table plus the appended
+# uppercase row. Corrupt just that row in an isolated generated crate.
+cp -a "$w/twin" "$w/extended-mutant"
+python3 -I - "$w/extended-mutant/src/ported/encoding/hex/hex_test.rs" <<'MUTANT'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text()
+lines=s.splitlines(keepends=True)
+loc=[i for i,l in enumerate(lines) if "_g_rows.push" in l and "[(248u8)," in l]
+assert len(loc)==1
+i=loc[0]
+lines[i]=lines[i].replace("[(248u8),","[(249u8),",1)
+p.write_text(''.join(lines))
+MUTANT
+test_name=$(sed -n 's/^test \(.*::g_TestDecode\) .* ok$/\1/p' "$w/debug.units")
+[[ -n $test_name ]]
+rc=0
+PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/extended-mutant/Cargo.toml" -- "$test_name" --exact >"$w/extended-mutant.log" 2>&1 || rc=$?
+[[ $rc == 101 ]]
+grep -Fq -- "$test_name ... FAILED" "$w/extended-mutant.log"
 
 # Show the native test actually rejects a broken byte fixture.
 python3 -I - "$w/crate/src/ported/encoding/hex/hex_test.rs" <<'PY'
@@ -332,4 +354,4 @@ if [[ -n ${HEX_UNITS_ARCHIVE:-} ]]; then
  mkdir -- "$HEX_UNITS_ARCHIVE"
  cp -a "$w/twin/." "$HEX_UNITS_ARCHIVE/"
 fi
-echo 'PASS: all 12 stock Hex units in Go, 10 original units in Go-free Rust debug/release, encoder, dump, fixture and flush mutants rejected, 10 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'
+echo 'PASS: all 12 stock Hex units in Go, 11 original units in Go-free Rust debug/release, uppercase row, encoder, dump, fixture and flush mutants rejected, 10 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'

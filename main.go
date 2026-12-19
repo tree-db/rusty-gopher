@@ -125,6 +125,7 @@ type Compiler struct {
 	wrappedErrorSites        [wrapUnwrap + 1]token.Pos
 	byteCompareOrder         bool
 	benchmarkFixtureSelection      bool
+	testByteTableAppends            map[*ast.CallExpr]*types.Var
 	typedNilByteAppendOrder          bool
 	sharpStringSliceOrder           bool
 	bytesLexCompareOrder     bool
@@ -2098,6 +2099,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if e.c.privateByteAppends[n] {
 			return e.privateByteAppend(n)
 		}
+		if table := e.c.testByteTableAppends[n]; table != nil {
+			return e.appendExtendedTestRows(n, table)
+		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
 			if obj, ok := info.Uses[id].(*types.Builtin); ok && obj.Name() == "append" && e.c.heapClasses != "" {
 				q := e.sliceType(info.TypeOf(n), n)
@@ -2818,6 +2822,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "sharp string-slice diagnostics"
 		case e.c.typedNilByteAppendOrder:
 			guardedBuiltinGraph = "typed nil byte append"
+		case len(e.c.testByteTableAppends) != 0:
+			guardedBuiltinGraph = "extended byte test fixtures"
 		case e.c.benchmarkFixtureSelection:
 			guardedBuiltinGraph = "benchmark fixture selection"
 		case len(e.c.readerAtRecords) != 0:

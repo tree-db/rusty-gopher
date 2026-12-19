@@ -431,6 +431,7 @@ func (e Emitter) verifyTestRuneRowUses(file *ast.File) {
 	parents := map[ast.Node]ast.Node{}
 	var stack []ast.Node
 	rows := map[*types.Var]bool{}
+	extendedRows := map[*types.Var]bool{}
 	info := e.p.Info
 	ast.Inspect(file, func(n ast.Node) bool {
 		if n == nil {
@@ -443,6 +444,26 @@ func (e Emitter) verifyTestRuneRowUses(file *ast.File) {
 		stack = append(stack, n)
 		return true
 	})
+	noteRange := func(r *ast.RangeStmt, extended bool) {
+		if r.Value == nil {
+			return
+		}
+		dst, ok := r.Value.(*ast.Ident)
+		if !ok {
+			e.c.bad(r.Value.Pos(), "test-rune-table", "nested rune table needs a fresh row name")
+		}
+		if dst.Name == "_" {
+			return
+		}
+		row, ok := info.Defs[dst].(*types.Var)
+		if !ok {
+			e.c.bad(dst.Pos(), "test-rune-table", "nested rune table needs a fresh row variable")
+		}
+		rows[row] = true
+		if extended {
+			extendedRows[row] = true
+		}
+	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		id, ok := n.(*ast.Ident)
 		if !ok {
@@ -453,24 +474,18 @@ func (e Emitter) verifyTestRuneRowUses(file *ast.File) {
 			return true
 		}
 		expression := outerRuneRowExpr(id, parents)
-		r, ok := parents[expression].(*ast.RangeStmt)
-		if !ok || r.X != expression || r.Tok != token.DEFINE {
-			e.c.bad(id.Pos(), "test-rune-table", "nested rune table may only be ranged with fresh local variables")
+		if r, ok := parents[expression].(*ast.RangeStmt); ok && r.X == expression && r.Tok == token.DEFINE {
+			noteRange(r, false)
+			return true
 		}
-		if r.Value != nil {
-			dst, ok := r.Value.(*ast.Ident)
-			if !ok {
-				e.c.bad(r.Value.Pos(), "test-rune-table", "nested rune table needs a fresh row name")
+		if ranges, ok := e.extendedTestByteRows(file, expression, v, parents); ok {
+			for _, r := range ranges {
+				noteRange(r, true)
 			}
-			if dst.Name != "_" {
-				row, ok := info.Defs[dst].(*types.Var)
-				if !ok {
-					e.c.bad(dst.Pos(), "test-rune-table", "nested rune table needs a fresh row variable")
-				}
-				rows[row] = true
-			}
+			return true
 		}
-		return true
+		e.c.bad(id.Pos(), "test-rune-table", "nested rune table may only be ranged with fresh local variables or safely extended for a fresh range")
+		return false
 	})
 	ast.Inspect(file, func(n ast.Node) bool {
 		id, ok := n.(*ast.Ident)
@@ -494,7 +509,7 @@ func (e Emitter) verifyTestRuneRowUses(file *ast.File) {
 			}
 			x = outerRuneRowExpr(ix, parents)
 		}
-		if e.runeRowRead(x, parents[x]) {
+		if e.runeRowRead(x, parents[x]) || extendedRows[v] && e.readonlyExtendedByteSnapshot(x, parents[x]) {
 			return true
 		}
 		if goBytes(e.p.Info.TypeOf(sel)) {
