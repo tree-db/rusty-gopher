@@ -1,0 +1,80 @@
+
+use std::fmt;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+const B: i128 = 1_000_000_000;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Stamp {
+    ns: i128,
+    monotonic: Option<u128>,
+}
+
+impl Stamp {
+    fn checked(ns: i128, monotonic: Option<u128>) -> Self {
+        let seconds = ns.div_euclid(B);
+        assert!((-62_135_596_800..=253_402_300_799).contains(&seconds), "UTC calendar outside 0001..9999");
+        Self { ns, monotonic }
+    }
+
+    pub(crate) fn now(start: &Instant) -> Self {
+        let wall = SystemTime::now();
+        let monotonic = start.elapsed().as_nanos();
+        let ns = match wall.duration_since(UNIX_EPOCH) {
+            Ok(d) => d.as_nanos() as i128,
+            Err(e) => -(e.duration().as_nanos() as i128),
+        };
+        // Stock Go retains a monotonic value only in its 33-bit wall
+        // seconds window anchored at 1885-01-01 UTC.
+        let sec = ns.div_euclid(B);
+        let mono = (-2_682_288_000..(-2_682_288_000 + (1i128 << 33))).contains(&sec).then_some(monotonic);
+        Self::checked(ns, mono)
+    }
+
+    pub(crate) fn from_unix(sec: i64, ns: i64) -> Self {
+        Self::checked(i128::from(sec) * B + i128::from(ns), None)
+    }
+    pub(crate) fn from_split(units: i64, per_second: i64) -> Self {
+        Self::checked(i128::from(units) * (B / i128::from(per_second)), None)
+    }
+    pub(crate) fn unix(self) -> i64 { self.ns.div_euclid(B) as i64 }
+    pub(crate) fn unix_milli(self) -> i64 { self.ns.div_euclid(1_000_000) as i64 }
+    pub(crate) fn unix_micro(self) -> i64 { self.ns.div_euclid(1_000) as i64 }
+    pub(crate) fn unix_nano(self) -> i64 { self.ns as i64 }
+}
+
+// Gregorian days from Unix epoch, using March-based 400-year cycles.
+// Positive day-of-era arithmetic also covers dates before the epoch.
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let d = z.rem_euclid(146_097);
+    let y = (d - d / 1_460 + d / 36_524 - d / 146_096) / 365;
+    let doy = d - (365 * y + y / 4 - y / 100);
+    let march_month = (5 * doy + 2) / 153;
+    let m = march_month + if march_month < 10 { 3 } else { -9 };
+    (era * 400 + y + if m <= 2 { 1 } else { 0 }, m, doy - (153 * march_month + 2) / 5 + 1)
+}
+
+impl fmt::Display for Stamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sec = self.unix();
+        let (y, m, d) = civil(sec.div_euclid(86_400));
+        let t = sec.rem_euclid(86_400);
+        write!(f, "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)?;
+        let mut ns = self.ns.rem_euclid(B);
+        if ns != 0 {
+            let mut digits = 9_usize;
+            while ns % 10 == 0 {
+                ns /= 10;
+                digits -= 1;
+            }
+            write!(f, ".{ns:0digits$}")?;
+        }
+        f.write_str(" +0000 UTC")?;
+        if let Some(ns) = self.monotonic {
+            write!(f, " m=+{}.{:09}", ns / (B as u128), ns % (B as u128))?;
+        }
+        Ok(())
+    }
+}

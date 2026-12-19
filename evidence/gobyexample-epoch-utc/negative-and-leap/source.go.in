@@ -1,0 +1,22 @@
+package main
+import ( clock "time"; show "fmt" )
+func main(){
+    a := clock.Unix(0, -1)
+    show.Println(a)
+    show.Println(a.Unix())
+    show.Println(a.UnixMilli())
+    show.Println(a.UnixNano())
+    b := clock.Unix(-2, 1000000001)
+    show.Println(b)
+    show.Println(b.UnixMilli())
+    c := clock.UnixMilli(-1001)
+    show.Println(c)
+    show.Println(c.UnixNano())
+    d := clock.UnixMicro(-1)
+    show.Println(d)
+    show.Println(d.UnixMicro())
+    leap := clock.Unix(951782400, 120000000)
+    show.Println(leap)
+    earliest := clock.Unix(-62135596800, 0)
+    show.Println(earliest)
+}

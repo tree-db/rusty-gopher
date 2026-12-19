@@ -1,0 +1,56 @@
+{
+  "compiler_sha256": "c1f742122e9d13e5bbc991f768bf6b244ba3d9d937feb3fa907388a96085630d",
+  "go_reference_tz": "UTC",
+  "input_blob": "f77ab3030c987e000ff477db24bfdd37bb333947",
+  "input_sha256": "cb0dda38d90a869183761e32fded472ea323dcfd5405486d37f12f3d836531bf",
+  "live": {
+    "debug": {
+      "after_ns": 1797685807561065898,
+      "before_ns": 1797685807559071518,
+      "monotonic_ns": 132,
+      "observed_ns": 1797685807560756569,
+      "process_elapsed_ns": 1996008,
+      "stdout_sha256": "675c1dec9e5d68552490b2d0b8fd3b507594ff23e4626c99f59a054a2740cd1d"
+    },
+    "go": {
+      "after_ns": 1797685807258829050,
+      "before_ns": 1797685807255098848,
+      "monotonic_ns": 23485,
+      "observed_ns": 1797685807258339270,
+      "process_elapsed_ns": 3739137,
+      "stdout_sha256": "68cae71035cab0c268c1e226eb344a368f7df4ae43449aec758e572fda4037c0"
+    },
+    "release": {
+      "after_ns": 1797685807847383312,
+      "before_ns": 1797685807845965690,
+      "monotonic_ns": 168,
+      "observed_ns": 1797685807847238385,
+      "process_elapsed_ns": 1418529,
+      "stdout_sha256": "3359b925bad42f322ba418eb05142c1ac0dd6342728d996763d5e8682797ccc7"
+    }
+  },
+  "refusals": {
+    "calendar-escape": {
+      "code": "unsupported",
+      "column": 8,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "no-profile": {
+      "code": "unsupported",
+      "column": 1,
+      "detail": "closed UTC epoch clock requires explicit --utc-clock",
+      "line": 13,
+      "path": "epoch.go"
+    },
+    "non-utc-zone": {
+      "code": "unsupported",
+      "column": 8,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    }
+  },
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}
