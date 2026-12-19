@@ -195,6 +195,7 @@ func (c *Compiler) collectSleepingSelect() {
 			fmt.Fprintf(&code, "%d => {%s},\n", id, body)
 		}
 		code.WriteString("_ => unreachable!(),\n} } }); }\n")
+		c.usesSleepingSelect = true
 		c.timedWorker = &timedWorkerPlan{main: main, code: code.String(), imports: imports}
 	}
 }

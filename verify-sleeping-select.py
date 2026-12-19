@@ -144,6 +144,10 @@ def main():
                 raise ValueError(f'{slug}: generated manifest mismatch')
             if b'std::thread::scope' not in (gen/m['files'][0]['rust']).read_bytes() or b'sync_channel::<(usize,Vec<u8>)>(0)' not in (gen/m['files'][0]['rust']).read_bytes():
                 raise ValueError(f'{slug}: missing generated source')
+            channel_runtime = gen/'src/go_channel.rs'
+            crate = next((gen/'src'/n for n in ("lib.rs","main.rs") if (gen/'src'/n).is_file()))
+            if b'crate::go_channel::write_line' not in (gen/m['files'][0]['rust']).read_bytes() or not channel_runtime.is_file() or b'mod go_channel;' not in crate.read_bytes() or b'fn write_line' not in channel_runtime.read_bytes():
+                raise ValueError(f'{slug}: missing generated bounded channel output dependency')
             def check(tag, binary):
                 before=time.monotonic()
                 status, stdout, stderr=run((binary,),tmp,native,sec=5)
