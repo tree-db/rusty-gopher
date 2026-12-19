@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "writing-files.go",
+      "rust": "src/ported/writing-files.rs",
+      "package": "example.invalid/regularwrite",
+      "role": "production",
+      "sha256": "5ccb7cad94d0b467934b96ffc4a6abb0a6a3fea35da39b4bbbfd8a28aab06cce"
+    }
+  ],
+  "not_selected": null
+}

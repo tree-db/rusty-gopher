@@ -1,0 +1,15 @@
+{
+  "profile": "closed native fresh regular file writes",
+  "go_source_sha256": {
+    "bufio/bufio.go": "0393162eb1732d74ec5efe88760df58186f6847c525e577b297e8649c679580b",
+    "fmt/print.go": "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
+    "io/io.go": "3945d328a9072e4f5970b7d4bc0eb834eec29fd22889a1ed9f3fb76ad41c3274",
+    "os/error.go": "f073f7fb0bad2cd69df450956b4a267b5ecfb519a9089d44fe6b6e2d6f766e18",
+    "os/file.go": "85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139",
+    "os/file_posix.go": "c593da88d12e3991ba6cf488da81f29e0907b34e2bc8a0501202578fb7405a26",
+    "os/file_unix.go": "877dd004355c475e8805b5700061604558422da057037556e0cf6edeb36ab7ec",
+    "os/path_unix.go": "8a5d4913c2ffd085b54df516e983916ac56c660de9123c0877d57788267861c1",
+    "path/filepath/path.go": "eb7d1ddb99b53810f008faf096d15cdcb28ae04c66024345fcfcd0b08397d93a",
+    "path/filepath/path_unix.go": "d92b04d88e202d2916f803ceb3c8806475b510907a142571f4e9ba70b52c1c1d"
+  }
+}
