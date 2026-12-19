@@ -75,6 +75,8 @@ type Compiler struct {
 	staticEmbed *staticEmbedPlan
 	timedWorker *timedWorkerPlan
 	stockWorkerTime, stockWorkerSync bool
+	stockDurationImports map[*ast.ImportSpec]bool
+	usesStockDurationText bool
 	boundedAtomicGroupCode map[*ast.FuncDecl]string
 	boundedAtomicImports map[*ast.ImportSpec]bool
 	stockSync, stockAtomic bool
@@ -220,6 +222,7 @@ type Compiler struct {
 	staticStringMapLookup      bool
 	usesStaticRecordCollection bool
 	staticStringMapLookupOrder bool
+	staticStringInt64Maps      map[*types.Var]bool
 	staticNominalStringReads    map[*ast.IndexExpr]staticNominalStringMapRead
 	staticNominalStringTables   map[*types.Var]bool
 	closedTestTBOrder          bool
@@ -1152,6 +1155,9 @@ func (e Emitter) production() bool {
 
 func (e Emitter) reject(n ast.Node, detail string) { e.c.bad(n.Pos(), "unsupported", detail) }
 func (e Emitter) nominalScalar(t types.Type) *types.Named {
+	if e.c.stockDurationGraph() {
+		if v := stockDurationType(t); v != nil { return v }
+	}
 	v, ok := t.(*types.Named)
 	if !ok || v.TypeParams().Len() != 0 {
 		return nil
@@ -3311,6 +3317,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = processInputFeature
 		case e.c.literalRegexpGraph():
 			guardedBuiltinGraph = literalRegexpFeature
+		case e.c.stockDurationGraph():
+			guardedBuiltinGraph = stockDurationFeature
+		case len(e.c.staticStringInt64Maps) != 0:
+			guardedBuiltinGraph = staticStringInt64MapFeature
 		case len(e.c.literalNumericCalls) != 0:
 			guardedBuiltinGraph = literalNumericFeature
 		case len(e.c.privateStringAppends) != 0:
@@ -4293,6 +4303,14 @@ func (e Emitter) receiverType(t types.Type, where ast.Node) string {
 	return e.valueType(t, where)
 }
 func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Selection) string {
+	if e.stockDurationString(n, m) {
+		return e.durationText(e.eval(sel.X, nil))
+	}
+	if f, ok := m.Obj().(*types.Func); ok && e.c.stockDurationGraph() {
+		if sig := f.Type().(*types.Signature); sig.Recv() != nil && stockDurationType(sig.Recv().Type()) != nil {
+			e.reject(n, "only the direct stock Duration.String method is lowered")
+		}
+	}
 	if m.Kind() != types.MethodVal {
 		e.reject(n, "method expressions are not lowered")
 	}
@@ -4761,6 +4779,7 @@ func (c *Compiler) emit() {
 	c.collectLocalPrivateRecordTypes()
 	c.collectStringBuilderOrder()
 	c.collectStaticStringLookupOrder()
+	c.collectStaticStringInt64Maps()
 	c.collectStaticNominalStringMaps()
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
@@ -4770,6 +4789,7 @@ func (c *Compiler) emit() {
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()
 	c.genericContext = types.NewContext()
+	c.collectStockDurations()
 	c.collectTestHelpers()
 	c.collectBenchmarks()
 	c.collectTestExamples()
@@ -4949,6 +4969,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeEnv; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
+							if c.stockDurationImports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
@@ -5291,6 +5312,9 @@ func (c *Compiler) emit() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], runeOffsetRuntime...)
 	}
 	c.emitRuneText()
+	if c.usesStockDurationText {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], stockDurationRuntime...)
+	}
 	if len(c.localRuneSlices) != 0 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], localRuneSliceRuntime...)
 	}

@@ -87,7 +87,7 @@ func (c *Compiler) collectStaticStringLookupOrder() {
 
 func (e Emitter) mapGet(n *ast.IndexExpr, m *types.Map) string {
 	if v := e.globalVar(n.X); v != nil {
-		if !e.privateStaticStringMap(v, m) {
+		if !e.privateStaticStringMap(v, m) && !e.c.staticStringInt64Maps[v] {
 			e.reject(n, "static global maps support range only")
 		}
 		e.c.staticStringMapLookup = true
@@ -551,6 +551,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "slice-valued map graph mixes calls with potentially trapping operands")
 			case e.c.namedMapOrder:
 				e.checkSiblingTrapOrder(group, "named map graph mixes calls with potentially trapping operands")
+			case e.c.stockDurationGraph():
+				e.checkSiblingTrapOrder(group, stockDurationFeature+" graph mixes calls with potentially trapping operands")
 			case e.c.firstOrderFunctionValues:
 				e.checkSiblingTrapOrder(group, "first-order function value graph mixes calls with potentially trapping operands")
 			case e.c.orderedSliceFieldStoreGraph:

@@ -1,0 +1,4 @@
+*.stdout -text -diff
+*.rows -text -diff
+*.bin -text -diff
+*.in -text -diff

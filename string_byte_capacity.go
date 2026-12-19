@@ -41,6 +41,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "exact ReaderAt fields"
 	case c.usesByteBufferViews:
 		feature = "bytes.Buffer.Bytes"
+	case c.stockDurationGraph():
+		feature = stockDurationFeature
+	case len(c.staticStringInt64Maps) != 0:
+		feature = staticStringInt64MapFeature
 	case c.usesSlicesGrow:
 		feature = "slices.Grow"
 	case c.callbackLiteralRangeOrder:

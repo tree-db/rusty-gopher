@@ -119,6 +119,17 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		if goFloat32(typ) {
 			e.reject(x, "Go binary32 formatting not lowered")
 		}
+		if diagnostics && i > 0 && f[i-1] == '%' && e.stockDurationTestFormat(n, typ) &&
+			(d.verb == 's' || d.verb == 'v' || d.verb == 'q') {
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+			text := e.durationText(y)
+			if d.verb == 'q' {
+				fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&(%s))); ", text)
+			} else {
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", text)
+			}
+			continue
+		}
 		kind, stringer := e.formatExtension(d, typ, diagnostics)
 		if m := e.c.nominalTextErrors[n]; m != nil && d.verb == 's' {
 			if diagnostics || wrapping || !e.production() || e.example || e.genericName != "" {
@@ -481,7 +492,7 @@ func testLogfArg(t types.Type) bool {
 func (e Emitter) testLogf(n *ast.CallExpr) string {
 	for _, arg := range n.Args[1:] {
 		t := e.p.Info.TypeOf(arg)
-		if !testLogfArg(t) {
+		if !testLogfArg(t) && !e.stockDurationTestFormat(n, t) {
 			e.reject(arg, "Logf requires exact builtin scalars, byte or string slices, or supported errors")
 		}
 	}
