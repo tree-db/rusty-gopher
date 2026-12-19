@@ -264,6 +264,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = plainSlicePrintGraph
 	case len(c.closedPrintlnCalls) != 0:
 		feature = closedPrintlnAliasFeature
+	case len(c.stringSplitSeqSites) != 0:
+		feature = stringSplitSeqFeature
 	case len(c.stringTransformCalls) != 0:
 		feature = stringTransformFeature
 	case len(c.variadicIntStdout) != 0:

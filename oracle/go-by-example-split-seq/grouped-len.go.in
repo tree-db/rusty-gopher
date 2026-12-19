@@ -1,0 +1,15 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	s := "alpha,beta"
+	n := (len)(s)
+	fmt.Println(n)
+	for field := range strings.SplitSeq(s, ",") {
+		fmt.Println(field)
+	}
+}
