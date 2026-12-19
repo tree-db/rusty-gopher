@@ -1,0 +1,3 @@
+module fixture.test/cpu-worker
+
+go 1.26.3

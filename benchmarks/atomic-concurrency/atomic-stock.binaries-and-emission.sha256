@@ -1,0 +1,6 @@
+323554b3dfeb4aa1f45871f92c8e41fbe29d0160ed19ae0950aa9d0c847b42c2  bin/atomic-stock-go
+27555c03578a8058d2771eda5824a2a6e5c8f0ec524b1984ccdb5aed5c5b76f9  bin/atomic-stock-rust
+a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904  emitted-atomic-stock/src/go_string.rs
+e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf  emitted-atomic-stock/src/groups/p_068975e6a1af4dbf/mod.rs
+ebd44d85a159845dad8ee57879ca6c81db89b950c00970f369a2921bfb1886de  emitted-atomic-stock/src/main.rs
+a993bd15dfd2f9470ad0bf146148e50c96d2109ae09be939dc880b4506a336ee  emitted-atomic-stock/src/ported/main.rs

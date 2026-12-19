@@ -1,0 +1,6 @@
+617ba6c0744dddecaee2fc8942b63587b2f29916d5459ef352ab0742d60df1b6  bin/atomic-serial-go
+4a3fc99d956aeddaabfcefae455f0357dc606b189eb41a34dd63c4ae5a0428a4  bin/atomic-serial-rust
+a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904  emitted-atomic-serial/src/go_string.rs
+e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf  emitted-atomic-serial/src/groups/p_068975e6a1af4dbf/mod.rs
+ebd44d85a159845dad8ee57879ca6c81db89b950c00970f369a2921bfb1886de  emitted-atomic-serial/src/main.rs
+1edbb9aaff104298924d4d8b30d89c37ac266f1ac484753968e2654139146266  emitted-atomic-serial/src/ported/main.rs
