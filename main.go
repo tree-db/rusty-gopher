@@ -51,6 +51,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	usesBorrowedParseHex bool
+
 	localPrivateRecordTypes map[*types.Named]bool
 	localTestBufferReads  map[*ast.CallExpr]bool
 	localTestBufferEquals map[*ast.CallExpr]bool
@@ -2534,6 +2536,21 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						if len(n.Args) != sig.Params().Len() {
 							e.reject(n, "unsupported standard library call form")
 						}
+						// The other two ParseUint operands were proved constant. With a
+						// direct builtin string([]byte) conversion, there are no later
+						// operand effects and no parser callback that could mutate the
+						// window. Preserve ordinary evaluation of the complete slice
+						// expression (including bounds and side effects) before borrowing.
+						if adapter == "parse_uint16_hex" && e.genericName == "" && !e.test {
+							if cv, ok := ast.Unparen(n.Args[0]).(*ast.CallExpr); ok {
+								if b := byteSnapshotInput(e.p, cv); b != nil &&
+									types.Identical(info.TypeOf(cv), types.Typ[types.String]) &&
+									types.Identical(info.TypeOf(b), types.NewSlice(types.Typ[types.Byte])) {
+									e.c.usesBorrowedParseHex = true
+									return "(" + e.eval(b, nil) + ").with_values(crate::go_std::parse_uint16_hex_bytes)"
+								}
+							}
+						}
 						var args []string
 						for i, a := range n.Args {
 							if (adapter == "parse_uint16_hex" || adapter == "parse_uint64_decimal") && i > 0 {
@@ -4347,6 +4364,9 @@ func (c *Compiler) emit() {
 		c.files["go2rust-stdlib-adapters.json"] = []byte("{\"provided\":[\"bytes.IndexByte\",\"unicode/utf8.Valid\",\"encoding/json.Valid (JSON v1 syntax)\",\"strconv.ParseUint (base 16, bit size 16)\"]}\n")
 		top.WriteString("pub mod go_std;\n")
 		coreStd := stdRuntime
+		if c.usesBorrowedParseHex {
+			coreStd += parseUintHexBytesRuntime
+		}
 		if c.usesParseUintDecimal64 {
 			coreStd += parseUintDecimal64Runtime
 			stamp := c.files["go2rust-stdlib-adapters.json"]

@@ -1,0 +1,30 @@
+package hexwindow
+
+import "strconv"
+
+func Direct(b []byte) (uint64, error) {
+	return strconv.ParseUint(string(b), 16, 16)
+}
+
+func Window(b []byte, lo, hi int) (uint64, error) {
+	return strconv.ParseUint(string(b[lo:hi]), 16, 16)
+}
+
+func take(b []byte) []byte {
+	b[0]++
+	return b[1:]
+}
+
+func Effect(b []byte) (uint64, error) {
+	return strconv.ParseUint(string(take(b)), 16, 16)
+}
+
+func Keep(b []byte) (uint64, error) {
+	s := string(b)
+	b[0] = 'F'
+	return strconv.ParseUint(s, 16, 16)
+}
+
+func OtherBase(b []byte) (uint64, error) {
+	return strconv.ParseUint(string(b), 10, 64)
+}

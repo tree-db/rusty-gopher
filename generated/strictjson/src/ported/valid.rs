@@ -45,23 +45,17 @@ pub fn g_Valid(mut g_raw: crate::go_slice::Slice<u8>) -> bool {
                         break 'go_body_640;
                     }
                 }
-                let (_gr0, _gr1) = crate::go_std::parse_uint16_hex(
-                    ({
-                        let _g_view_host = &((g_raw).clone());
-                        let _g_view_bound0 = (1i64);
-                        let _g_view_bound1 = (5i64);
-                        _g_view_host.view(
-                            Some(
-                                usize::try_from(_g_view_bound0).expect("slice bound out of range"),
-                            ),
-                            Some(
-                                usize::try_from(_g_view_bound1).expect("slice bound out of range"),
-                            ),
-                            None,
-                        )
-                    })
-                    .with_values(crate::go_string::Str::new),
-                );
+                let (_gr0, _gr1) = ({
+                    let _g_view_host = &((g_raw).clone());
+                    let _g_view_bound0 = (1i64);
+                    let _g_view_bound1 = (5i64);
+                    _g_view_host.view(
+                        Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")),
+                        Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")),
+                        None,
+                    )
+                })
+                .with_values(crate::go_std::parse_uint16_hex_bytes);
                 let g_code: u64 = _gr0;
                 g_raw = {
                     let _g_view_host = &((g_raw).clone());
@@ -86,25 +80,23 @@ pub fn g_Valid(mut g_raw: crate::go_slice::Slice<u8>) -> bool {
                                 return false;
                             }
                         }
-                        let (_gr0, _gr1) = crate::go_std::parse_uint16_hex(
-                            ({
-                                let _g_view_host = &((g_raw).clone());
-                                let _g_view_bound0 = (2i64);
-                                let _g_view_bound1 = (6i64);
-                                _g_view_host.view(
-                                    Some(
-                                        usize::try_from(_g_view_bound0)
-                                            .expect("slice bound out of range"),
-                                    ),
-                                    Some(
-                                        usize::try_from(_g_view_bound1)
-                                            .expect("slice bound out of range"),
-                                    ),
-                                    None,
-                                )
-                            })
-                            .with_values(crate::go_string::Str::new),
-                        );
+                        let (_gr0, _gr1) = ({
+                            let _g_view_host = &((g_raw).clone());
+                            let _g_view_bound0 = (2i64);
+                            let _g_view_bound1 = (6i64);
+                            _g_view_host.view(
+                                Some(
+                                    usize::try_from(_g_view_bound0)
+                                        .expect("slice bound out of range"),
+                                ),
+                                Some(
+                                    usize::try_from(_g_view_bound1)
+                                        .expect("slice bound out of range"),
+                                ),
+                                None,
+                            )
+                        })
+                        .with_values(crate::go_std::parse_uint16_hex_bytes);
                         let g_low: u64 = _gr0;
                         {
                             if ((g_low < (56320u64)) || (g_low > (57343u64))) {

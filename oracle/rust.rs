@@ -10,6 +10,7 @@ fn main() {
         let src=Slice::literal(b.clone());
         let s=Str::new(&b);
         let (n,err)=go_std::parse_uint16_hex(s.clone());
+        assert_eq!(go_std::parse_uint16_hex_bytes(&b), (n,err.clone()));
         write!(w,"{} {} {} {} ",go_std::valid_json(src.clone()),go2rust_output::PKG::g_Valid(src.clone()),go_std::valid_utf8(src),n).unwrap();
         if let Some(e)=err {for k in e.bytes(){write!(w,"{k:02x}").unwrap();}}
         write!(w,":").unwrap();

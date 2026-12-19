@@ -1,0 +1,21 @@
+use std::{hint::black_box,time::Instant};
+fn data(k:&str)->(Vec<u8>,bool){match k{
+"utf8-late"=>([&vec![97u8;8192][..],&[255u8]].concat(),false),
+"syntax-early"=>(format!("?{}","a".repeat(8192)).into_bytes(),false),
+"surrogate"=>(format!("\"{}\"",r"\uD83D\uDE00".repeat(64)).into_bytes(),true),
+"plain8k"=>(format!("\"{}\"", "a".repeat(8192)).into_bytes(),true),
+"escapes"=>(format!("\"{}\"",r"a\tb".repeat(128)).into_bytes(),true),
+_=>unreachable!()}}
+fn bounded(d:&[u8],offset:usize)->(Vec<u8>,usize){
+ let mut v=Vec::with_capacity(d.len()+128);let addr=v.as_ptr() as usize;
+ let n=(offset+64-(addr%64))%64+1;v.resize(n,255);v.extend_from_slice(d);v.push(255);assert_eq!((v.as_ptr() as usize+n)%64,(offset+1)%64);(v,n)}
+fn main(){
+ let args:Vec<_>=std::env::args().collect();let n=args[1].parse::<u32>().unwrap();
+ for r in 0..10 {for k in ["syntax-early","utf8-late","surrogate","plain8k","escapes"]{let (d,ok)=data(k);let off=[0,7,15,31,47][r%5];
+ let (bo,lo)=bounded(&d,off);let (bn,ln)=bounded(&d,off);
+ let old=hex_before::go_slice::Slice::literal(bo).view(Some(lo),Some(lo+d.len()),Some(lo+d.len()));
+ let new=hex_after::go_slice::Slice::literal(bn).view(Some(ln),Some(ln+d.len()),Some(ln+d.len()));
+ for lane in if r%2==0 {["before","after"]} else {["after","before"]} {
+ let start=Instant::now();let mut sum=0; if lane=="before" {for _ in 0..n{sum+=u64::from(hex_before::p_a04d0dd7503470b9::g_Valid(black_box(old.clone())));}}
+ else {for _ in 0..n{sum+=u64::from(hex_after::p_a04d0dd7503470b9::g_Valid(black_box(new.clone())));}}
+ let dt=start.elapsed().as_nanos();assert_eq!(sum,u64::from(ok)*u64::from(n));println!("{r},{k},{off},{lane},{n},{dt},{sum}");}}}}
