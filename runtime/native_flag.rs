@@ -224,7 +224,7 @@ impl Set {
                 self.usage(Some(&[&b"flag provided but not defined: -"[..],name].concat()));
             };
             let boolean = matches!(&self.definitions[slot].value, Value::Bool(_));
-            let raw = if let Some(at) = eq {
+            let raw: &[u8] = if let Some(at) = eq {
                 &contents[at+1..]
             } else if boolean {
                 b"true"
