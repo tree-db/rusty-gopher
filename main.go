@@ -367,6 +367,7 @@ type Compiler struct {
 	lexicalPaths                    *lexicalPathPlan
 
 	privateByteAppends map[*ast.CallExpr]bool
+	privateStringAppends map[*ast.CallExpr]bool
 
 	usesByteReader, usesSeededByteBuffer    bool
 	usesBinaryReadUvarint, usesBinaryVarint bool
@@ -2280,6 +2281,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if e.c.privateByteAppends[n] {
 			return e.privateByteAppend(n)
 		}
+		if e.c.privateStringAppends[n] {
+			return e.privateStringAppend(n)
+		}
 		if table := e.c.testByteTableAppends[n]; table != nil {
 			return e.appendExtendedTestRows(n, table)
 		}
@@ -3113,6 +3117,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = nativePrintfFeature
 		case len(e.c.errorPrints) != 0:
 			guardedBuiltinGraph = errorStdoutFeature
+		case len(e.c.privateStringAppends) != 0:
+			guardedBuiltinGraph = privateStringAppendFeature
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -4390,6 +4396,7 @@ func (c *Compiler) emit() {
 	c.collectWrappedErrorOrder()
 	c.collectDefaultFloatPrints()
 	c.collectPlainSlicePrints()
+	c.collectPrivateStringAppends()
 	c.collectClosedPrintlnAliases()
 	c.collectStringTransformCalls()
 	c.collectVariadicIntStdout()
@@ -5057,6 +5064,9 @@ func (c *Compiler) emit() {
 		}
 		if len(c.privateByteAppends) != 0 {
 			ts += privateByteAppendRuntime
+		}
+		if len(c.privateStringAppends) != 0 {
+			ts += privateStringAppendRuntime
 		}
 		if c.usesSlicesGrow {
 			ts += slicesGrowRuntime

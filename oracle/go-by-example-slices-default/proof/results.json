@@ -1,0 +1,29 @@
+{
+  "compiler_sha256": "e1d7338a4e4381a697cd33659efd6d0d26c946c8082e764f80b8b7f8b0dde99f",
+  "compiler_source_commit": "d93e439f3303c8e83ac023ce39e89f7f0b081d95",
+  "compiler_source_tree": "1fdf240a2091b4a5afd7731b994d7ab957316e2f",
+  "default_emits_deterministically": true,
+  "default_unchanged_lesson": true,
+  "go_valid_atomic_refusals": 14,
+  "heap_generated_crate_old_and_new_byte_identical": true,
+  "inherited_errors_and_path_default_and_heap_identical": true,
+  "native": "Go-free Cargo debug and release after staged Go inputs removed",
+  "old_compiler_sha256": "5721bb781eb559d730428951ca8df2a0efe436527066eab390cab212afbf2a76",
+  "old_default": "refused at slices.go:46, no published crate",
+  "panic_control": "Go exit 2 and Rust exit 101 independently enforced; identical raw stdout before the expected bounds panic",
+  "stdout_each_go_debug_release": {
+    "independent": "b84cdaa3b23a2830daa76db420b325ab32321650b372837e7c2b6ccc2ad70356",
+    "original-default": "eb4ad3db8677a030a47d572a372555c99b9152a73e446f2b1c545f3d6aede36c",
+    "original-heap": "eb4ad3db8677a030a47d572a372555c99b9152a73e446f2b1c545f3d6aede36c",
+    "trap": "1aed65a674d601df2a5c130f80ece588a5f5cf415fac2c7ba67d740c5ed9256b"
+  },
+  "toolchains": {
+    "go": "go1.26.3 linux/amd64 v1",
+    "rust": "rustc 1.93.1"
+  },
+  "upstream_git_blob": "e9939eddbc8e51d88909fee1d061728ba791827d",
+  "upstream_git_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "upstream_source_sha256": "8935053f17369f2769d93460588c725a0d44b0aa474cdf211f468681c16b3586",
+  "verifier_commit": "47ea97da141e02e26d21f77c1c44634ae2ea5839",
+  "verifier_sha256": "88b4890575ce5f5ce54aa3fb34fda536a86cd184a1a0932517ad26b2ff3a02e6"
+}

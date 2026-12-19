@@ -122,6 +122,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "indexed string concatenation"
 	case len(c.privateByteAppends) != 0:
 		feature = "contents-only private byte append"
+	case len(c.privateStringAppends) != 0:
+		feature = privateStringAppendFeature
 	case c.usesPrivateConstBytes:
 		feature = "private constant byte data"
 	case c.usesByteStringDiagnostics:

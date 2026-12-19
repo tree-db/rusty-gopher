@@ -541,6 +541,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "typed nil byte append graph mixes calls with potentially trapping operands")
 			case len(e.c.privateByteAppends) != 0:
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")
+			case len(e.c.privateStringAppends) != 0:
+				e.checkSiblingTrapOrder(group, privateStringAppendFeature+" graph mixes calls with potentially trapping operands")
 			case e.c.callbackLiteralRangeOrder:
 				e.checkSiblingTrapOrder(group, "literal test callback range graph mixes calls with potentially trapping operands")
 			case e.c.sliceMapValueOrder:

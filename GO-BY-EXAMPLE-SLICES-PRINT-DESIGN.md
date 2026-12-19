@@ -1,3 +1,5 @@
+> Historical heap-profile milestone. [Default-mode Slices now passes via the scoped private append proof](PRIVATE-STRING-APPEND.md#verified-default-result).
+
 # Slice printing frontier
 
 The untouched Go by Example `examples/slices/slices.go` is pinned at
