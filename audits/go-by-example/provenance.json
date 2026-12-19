@@ -1,0 +1,67 @@
+{
+  "schema": "rusty-gopher-go-by-example-v1",
+  "input": {
+    "repository": "https://github.com/mmcgrana/gobyexample",
+    "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "tree": "b2e29374077e9a7dd44729af89f35cfa415b945f",
+    "site_module_go": "1.27.4",
+    "standalone_module_go": "1.26.3",
+    "original_go_examples": 85
+  },
+  "compiler": {
+    "merged_pr": 187,
+    "merged_commit_prefix": "c87c07ea",
+    "source_tree": "a20da3d3f440dbf97a58f37bcdd1c5615e726ec3",
+    "binary_sha256": "833d8f43c13b0a9fb6843a3388ef56c768168d11c6cd5c163e25ce797cb72e4e"
+  },
+  "go": "go version go1.26.3 linux/amd64",
+  "rust": "1.93.1",
+  "selection": {
+    "append": "default",
+    "postprocess": "none",
+    "ordinary": "omit",
+    "test_file": "unit-examples"
+  },
+  "outcomes": {
+    "attempted": 85,
+    "admitted_and_native_match": 6,
+    "unsupported": 77,
+    "original_go_load_error": 1,
+    "commands_missing_main": 1,
+    "infrastructure_or_partial_output": 0,
+    "unsupported_import_first_blockers": 43
+  },
+  "targeted": {
+    "testing-and-benchmarking": {
+      "go_tests": [
+        "TestIntMinBasic",
+        "TestIntMinTableDriven"
+      ],
+      "go_subtests": [
+        "TestIntMinTableDriven/0,1",
+        "TestIntMinTableDriven/1,0",
+        "TestIntMinTableDriven/2,-2",
+        "TestIntMinTableDriven/0,-1",
+        "TestIntMinTableDriven/-1,0"
+      ],
+      "benchmark_run": false,
+      "alternate_rusty_gopher_unit": {
+        "code": "test-file",
+        "path": "main_test.go",
+        "line": 9,
+        "column": 1,
+        "detail": "selected file mixes unit tests with benchmark BenchmarkIntMin"
+      }
+    },
+    "jsonv2": {
+      "go_experiment": "jsonv2",
+      "rusty_gopher_diagnostic": {
+        "code": "unsupported",
+        "path": "json.go",
+        "line": 9,
+        "column": 2,
+        "detail": "unsupported import encoding/json/v2"
+      }
+    }
+  }
+}

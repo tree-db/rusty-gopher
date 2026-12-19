@@ -1,0 +1,427 @@
+[
+  {
+    "path": "examples/arrays/arrays.go",
+    "sha": "90cfad652e883a3f6f6ac7057ab5dec5da849eaa",
+    "size": 1544
+  },
+  {
+    "path": "examples/atomic-counters/atomic-counters.go",
+    "sha": "be80aca62ec0f393e1a38779ae958a2813a859fe",
+    "size": 1084
+  },
+  {
+    "path": "examples/base64-encoding/base64-encoding.go",
+    "sha": "d5a0b9b1f21a574f2d42f8d6642bbe96bfae5a3e",
+    "size": 1085
+  },
+  {
+    "path": "examples/channel-buffering/channel-buffering.go",
+    "sha": "d2e8d8f78d99b9fdd156cf5716b4de667632b506",
+    "size": 729
+  },
+  {
+    "path": "examples/channel-directions/channel-directions.go",
+    "sha": "5f2786c523810e7066f1a3f4ef7bee7cb9b8ab29",
+    "size": 758
+  },
+  {
+    "path": "examples/channel-synchronization/channel-synchronization.go",
+    "sha": "889b97bb83ba3d418b620b1f41edb75d1e231e1a",
+    "size": 832
+  },
+  {
+    "path": "examples/channels/channels.go",
+    "sha": "7a5ac9adb9d1c0eb267ee0fa84b7323921f5bb73",
+    "size": 733
+  },
+  {
+    "path": "examples/closing-channels/closing-channels.go",
+    "sha": "9abc84373f8b950363269ffd9051a13ede8ff844",
+    "size": 1698
+  },
+  {
+    "path": "examples/closures/closures.go",
+    "sha": "27def721d1c4cf072534f88ef6788beab4b62309",
+    "size": 1108
+  },
+  {
+    "path": "examples/command-line-arguments/command-line-arguments.go",
+    "sha": "a3fb3e68f0586b5487f41062eb731cc1b73a4512",
+    "size": 706
+  },
+  {
+    "path": "examples/command-line-flags/command-line-flags.go",
+    "sha": "16412cd0d2f8b8b8ed6005c8391c1d6f3df09e36",
+    "size": 1715
+  },
+  {
+    "path": "examples/command-line-subcommands/command-line-subcommands.go",
+    "sha": "e2d41edc6ada1263f05342f9b3449f60c61ee516",
+    "size": 1572
+  },
+  {
+    "path": "examples/constants/constants.go",
+    "sha": "99370e564cecfa790211ff6c9d2bb1bbf461995d",
+    "size": 757
+  },
+  {
+    "path": "examples/context/context.go",
+    "sha": "dc2957a64ce8b7c4062025b0b8c9e0db7d1721c4",
+    "size": 1489
+  },
+  {
+    "path": "examples/custom-errors/custom-errors.go",
+    "sha": "de76d14d3b33cef9130806d03eed7b4b0313d5c2",
+    "size": 1159
+  },
+  {
+    "path": "examples/defer/defer.go",
+    "sha": "12fdae90a5cf92e1baf789000094bbbcdfef1a67",
+    "size": 1185
+  },
+  {
+    "path": "examples/directories/directories.go",
+    "sha": "23ed14898556f48c9a5396e2808d05844bea0172",
+    "size": 2273
+  },
+  {
+    "path": "examples/embed-directive/embed-directive.go",
+    "sha": "2350138f244f2ba79c88aa5ef492611449805be6",
+    "size": 1412
+  },
+  {
+    "path": "examples/enums/enums.go",
+    "sha": "c0cf90c4211b412edde92692dad2d1df4e048944",
+    "size": 2228
+  },
+  {
+    "path": "examples/environment-variables/environment-variables.go",
+    "sha": "f1d3dc1639120f2e68a8c3f095ebf3d4c09f3eed",
+    "size": 952
+  },
+  {
+    "path": "examples/epoch/epoch.go",
+    "sha": "f77ab3030c987e000ff477db24bfdd37bb333947",
+    "size": 733
+  },
+  {
+    "path": "examples/errors/errors.go",
+    "sha": "23d84c66d78e3be30d7840067c523a6eb362b2f5",
+    "size": 2485
+  },
+  {
+    "path": "examples/execing-processes/execing-processes.go",
+    "sha": "7ac83008ce612569ade2877ac2d52fed45a45fc2",
+    "size": 1481
+  },
+  {
+    "path": "examples/exit/exit.go",
+    "sha": "578e553e709c28aaafd13ca2295d2afb410dfae2",
+    "size": 466
+  },
+  {
+    "path": "examples/file-paths/file-paths.go",
+    "sha": "c001dfd54b3a2eb82fe85f0767d53c1c0e94a818",
+    "size": 1859
+  },
+  {
+    "path": "examples/for/for.go",
+    "sha": "83ca1bf7192f3392439949f1fe3a46623c540754",
+    "size": 801
+  },
+  {
+    "path": "examples/functions/functions.go",
+    "sha": "bf3e8447d0ddb610ac3296bd53ee2b931c9f4207",
+    "size": 785
+  },
+  {
+    "path": "examples/generics/generics.go",
+    "sha": "470594293dc1e2b477f299265b70665a53e56cdd",
+    "size": 2236
+  },
+  {
+    "path": "examples/goroutines/goroutines.go",
+    "sha": "2b9e26c1e48258a45c45e6002591d674796d23e0",
+    "size": 827
+  },
+  {
+    "path": "examples/hello-world/hello-world.go",
+    "sha": "4db5bfb946afe62bd4641529d8862c10d02ddb35",
+    "size": 171
+  },
+  {
+    "path": "examples/http-client/http-client.go",
+    "sha": "57b22f24c6e5b74c0ba38ddeb7d78ffa5daba482",
+    "size": 907
+  },
+  {
+    "path": "examples/http-server/http-server.go",
+    "sha": "42a83b3b928203dc04203922604ab5faebab706e",
+    "size": 1473
+  },
+  {
+    "path": "examples/if-else/if-else.go",
+    "sha": "a2a2f14e6fcc63c1de7a25bbd36adf63b08a8cc7",
+    "size": 897
+  },
+  {
+    "path": "examples/interfaces/interfaces.go",
+    "sha": "b6844f3769888c5041b5b1f07b54c85f0b6fa618",
+    "size": 1697
+  },
+  {
+    "path": "examples/json/json.go",
+    "sha": "157de3b8c4f29d964c8b0ac2a11458af187d7e93",
+    "size": 3910
+  },
+  {
+    "path": "examples/line-filters/line-filters.go",
+    "sha": "abcdf9633a7cb57e575843cebac40382b69e5320",
+    "size": 1067
+  },
+  {
+    "path": "examples/logging/logging.go",
+    "sha": "18bbaf76db5cbd228a3882c5d20e12b8fe7e278c",
+    "size": 2320
+  },
+  {
+    "path": "examples/maps/maps.go",
+    "sha": "40f7c5873b5b4c15abf246d76cd138fc4f204d03",
+    "size": 1830
+  },
+  {
+    "path": "examples/methods/methods.go",
+    "sha": "e56cb6fca32e57f898e8a349bfc5d3278ab28163",
+    "size": 894
+  },
+  {
+    "path": "examples/multiple-return-values/multiple-return-values.go",
+    "sha": "cb541c4fb769f8c929ff6cd6081ab435828d7941",
+    "size": 615
+  },
+  {
+    "path": "examples/mutexes/mutexes.go",
+    "sha": "b6e5a14d4947cefe4cb438c7bdbbf0bdcc5e9780",
+    "size": 1571
+  },
+  {
+    "path": "examples/non-blocking-channel-operations/non-blocking-channel-operations.go",
+    "sha": "2429da187ad280483e4875fe138e84ad358df514",
+    "size": 1339
+  },
+  {
+    "path": "examples/number-parsing/number-parsing.go",
+    "sha": "63716370acb7e7d1e8814f43a7823e24a522ede8",
+    "size": 972
+  },
+  {
+    "path": "examples/panic/panic.go",
+    "sha": "f1e750148737f1de79dc5780214be6da9813e863",
+    "size": 761
+  },
+  {
+    "path": "examples/pointers/pointers.go",
+    "sha": "82f22e636367a166a45155c7629de04d74f32b77",
+    "size": 1345
+  },
+  {
+    "path": "examples/random-numbers/random-numbers.go",
+    "sha": "d63d656ccd81be5f053d244a28e2b427d7a65dee",
+    "size": 1146
+  },
+  {
+    "path": "examples/range-over-built-in-types/range-over-built-in-types.go",
+    "sha": "6a55eb1488e53e8151c193f1cc57e02766ac91ff",
+    "size": 1264
+  },
+  {
+    "path": "examples/range-over-channels/range-over-channels.go",
+    "sha": "356c1289c85440255c6af3d98a0318ddb0af4b10",
+    "size": 627
+  },
+  {
+    "path": "examples/range-over-iterators/range-over-iterators.go",
+    "sha": "ba65dd6b50f8e0ff3baa91a2dd570129048b9c98",
+    "size": 2667
+  },
+  {
+    "path": "examples/rate-limiting/rate-limiting.go",
+    "sha": "64ea99697a45defa271b5e537b18be7b05bcd38a",
+    "size": 1954
+  },
+  {
+    "path": "examples/reading-files/reading-files.go",
+    "sha": "a6c8b46da1af0ac9f2719df64d73ac1512780eb7",
+    "size": 2432
+  },
+  {
+    "path": "examples/recover/recover.go",
+    "sha": "7cf72872048b421a2e93e67892b04e70e4bff6e8",
+    "size": 1198
+  },
+  {
+    "path": "examples/recursion/recursion.go",
+    "sha": "17d9c1dce8b63f29b547ddf67b9efc615690a5ae",
+    "size": 778
+  },
+  {
+    "path": "examples/regular-expressions/regular-expressions.go",
+    "sha": "aa7bf75b871e45821499de9f2c47d5d34c926089",
+    "size": 2759
+  },
+  {
+    "path": "examples/select/select.go",
+    "sha": "f313bb85c810d6cb1c1af1b0d08c9041a9382c5c",
+    "size": 830
+  },
+  {
+    "path": "examples/sha256-hashes/sha256-hashes.go",
+    "sha": "0576060ed1af4b3ca705f94e795def85e70a2b92",
+    "size": 832
+  },
+  {
+    "path": "examples/signals/signals.go",
+    "sha": "f90682ec022bdd8a756e97a8e24b8ced1d92fdb3",
+    "size": 991
+  },
+  {
+    "path": "examples/slices/slices.go",
+    "sha": "e9939eddbc8e51d88909fee1d061728ba791827d",
+    "size": 2642
+  },
+  {
+    "path": "examples/sorting-by-functions/sorting-by-functions.go",
+    "sha": "b30879039b2d7c5e56122a4242db0009adab2001",
+    "size": 1304
+  },
+  {
+    "path": "examples/sorting/sorting.go",
+    "sha": "f022982a69eca6e9edfcdf146becc334830602f1",
+    "size": 697
+  },
+  {
+    "path": "examples/spawning-processes/spawning-processes.go",
+    "sha": "490e6d4dac97545ce0ab6e21f1ef645720fc6343",
+    "size": 2569
+  },
+  {
+    "path": "examples/stateful-goroutines/stateful-goroutines.go",
+    "sha": "06aa9c92102a1c8b948a2f14fe502f630b066b1c",
+    "size": 2995
+  },
+  {
+    "path": "examples/string-formatting/string-formatting.go",
+    "sha": "2e7e6ca882a3529fa54cec40ee79f72f79243a22",
+    "size": 3302
+  },
+  {
+    "path": "examples/string-functions/string-functions.go",
+    "sha": "a30752b5a305bb3012dbd5dcedb62a832fec1e26",
+    "size": 1173
+  },
+  {
+    "path": "examples/strings-and-runes/strings-and-runes.go",
+    "sha": "9501c8a94f1eaff197972e27d3dfe996a89fdcaf",
+    "size": 2367
+  },
+  {
+    "path": "examples/struct-embedding/struct-embedding.go",
+    "sha": "d86709e28b1c9e89cc1a22621f68de286b8856ee",
+    "size": 1606
+  },
+  {
+    "path": "examples/structs/structs.go",
+    "sha": "e226675dc47858415bd2fa893534b8f0adcea8fb",
+    "size": 1688
+  },
+  {
+    "path": "examples/switch/switch.go",
+    "sha": "42f8eed284f7cb35d70e617428b855914eb4828a",
+    "size": 1336
+  },
+  {
+    "path": "examples/tcp-server/tcp-server.go",
+    "sha": "486394ac76b897f292df0b5dd88929dfd77eeae8",
+    "size": 1667
+  },
+  {
+    "path": "examples/temporary-files-and-directories/temporary-files-and-directories.go",
+    "sha": "8907f7181b97e5f5957cd9ec1e6b65d9691f3173",
+    "size": 1879
+  },
+  {
+    "path": "examples/testing-and-benchmarking/main_test.go",
+    "sha": "334ec5ba2824c4a1a2fb43da28669d94ac9f8e4a",
+    "size": 2263
+  },
+  {
+    "path": "examples/text-templates/text-templates.go",
+    "sha": "ec391fde91f5dd5fa074afe23602e21879c5fb5e",
+    "size": 2480
+  },
+  {
+    "path": "examples/tickers/tickers.go",
+    "sha": "d9615d3170ee88f83b2910d443e138c9247bd2eb",
+    "size": 947
+  },
+  {
+    "path": "examples/time-formatting-parsing/time-formatting-parsing.go",
+    "sha": "e1fb95edf378165f547f95185d8b8fd9bfcd4f50",
+    "size": 1461
+  },
+  {
+    "path": "examples/time/time.go",
+    "sha": "db96527f4f40959cdd2025c28e4807712ba37e49",
+    "size": 1375
+  },
+  {
+    "path": "examples/timeouts/timeouts.go",
+    "sha": "be5de76efdb63a972d33765c48d1679fda661d29",
+    "size": 1416
+  },
+  {
+    "path": "examples/timers/timers.go",
+    "sha": "693d9c2249f4dc98e804f5555e6f9d1d537bb88d",
+    "size": 1203
+  },
+  {
+    "path": "examples/url-parsing/url-parsing.go",
+    "sha": "f7590f1356a34800a999e2aa02ff9dd0a5450d02",
+    "size": 1508
+  },
+  {
+    "path": "examples/values/values.go",
+    "sha": "2d34a4b997483752182aad56fd8a88b5e3149366",
+    "size": 463
+  },
+  {
+    "path": "examples/variables/variables.go",
+    "sha": "5fa61d4b717cdd53a460901947f06bf570f4342c",
+    "size": 802
+  },
+  {
+    "path": "examples/variadic-functions/variadic-functions.go",
+    "sha": "f2c88ce986d885002fb6cb255ba6b6d327040541",
+    "size": 867
+  },
+  {
+    "path": "examples/waitgroups/waitgroups.go",
+    "sha": "588c4f83c7ea017628670b12dcc3f2a920f68e66",
+    "size": 1042
+  },
+  {
+    "path": "examples/worker-pools/worker-pools.go",
+    "sha": "b3c88922ceb5715f39d25522eca6017a915da157",
+    "size": 1418
+  },
+  {
+    "path": "examples/writing-files/writing-files.go",
+    "sha": "ba7070530c4f5dbd3788839c3eab12fb4ec371a2",
+    "size": 1334
+  },
+  {
+    "path": "examples/xml/xml.go",
+    "sha": "858a8b8c3513c383ceba8b27b1f7a6baf7b2aefe",
+    "size": 1919
+  }
+]

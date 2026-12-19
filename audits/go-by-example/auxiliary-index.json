@@ -1,0 +1,27 @@
+[
+  {
+    "path": "examples/embed-directive/folder/file1.hash",
+    "sha": "190a18037c64c43e6b11489df4bf0b9eb6d2c9bf",
+    "size": 4
+  },
+  {
+    "path": "go.mod",
+    "sha": "2a6f6b931035668db74d01d048af9a8a2c829029",
+    "size": 1370
+  },
+  {
+    "path": "examples/embed-directive/folder/file2.hash",
+    "sha": "8d38505c168687ee1b42c6b49f30d45468ab5638",
+    "size": 4
+  },
+  {
+    "path": "examples/embed-directive/folder/single_file.txt",
+    "sha": "606d5970aae7d073435e47680a26ef27a9581556",
+    "size": 9
+  },
+  {
+    "path": "examples.txt",
+    "sha": "c555252c4602b1d5c3673099ab1901cea74ddf9a",
+    "size": 1130
+  }
+]
