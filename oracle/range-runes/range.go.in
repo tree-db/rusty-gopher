@@ -1,0 +1,14 @@
+package rangerunes
+
+// The bounds slice bytes even when they bisect a UTF-8 sequence, and the
+// reported index is relative to that sliced string, not its backing bytes.
+func At(s string, lo, hi, ordinal int) (int, rune, bool) {
+	s = s[lo:hi]
+	for off, r := range s {
+		if ordinal == 0 {
+			return off, r, true
+		}
+		ordinal--
+	}
+	return -1, 0, false
+}

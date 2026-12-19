@@ -1,0 +1,26 @@
+use go2rust_output::{go_string::Str, PACKAGE::g_At};
+use std::io::{self, BufRead, BufWriter, Write};
+
+fn main() {
+    let stdin = io::stdin().lock();
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in stdin.lines() {
+        let line = line.unwrap();
+        let mut f = line.split(':');
+        let hex = f.next().unwrap();
+        let raw: Vec<_> = (0..hex.len()).step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let lo = f.next().unwrap().parse::<i64>().unwrap();
+        let hi = f.next().unwrap().parse::<i64>().unwrap();
+        let s = Str::new(&raw);
+        for j in 0.. {
+            let (i, c, ok) = g_At(s.clone(), lo, hi, j);
+            if !ok {
+                writeln!(out, "{i}:{c}").unwrap();
+                break;
+            }
+            write!(out, "{i}:{c},").unwrap();
+        }
+    }
+    out.flush().unwrap();
+}

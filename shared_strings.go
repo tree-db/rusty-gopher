@@ -45,28 +45,7 @@ impl Str {
         assert!(lo<=hi && hi<=self.len(),"string slice bounds out of range");
         Self(self.0.clone(),self.1+lo,self.1+hi)
     }
-    pub fn char_indices(&self)->impl Iterator<Item=(usize,i32)>+'_{
-        let b=self.bytes();
-        let mut i=0;
-        std::iter::from_fn(move||{
-            if i==b.len(){return None;}
-            let old=i;
-            let (c,n)=raw_rune(&b[i..]);
-            i+=n;
-            Some((old,c))
-        })
-    }
-}
-
-// The input is nonempty. Go advances by one byte for any invalid encoding,
-// including an invalid or unfinished multi-byte prefix.
-pub(crate) fn raw_rune(b:&[u8])->(i32,usize){
-    let width=match b[0]{0..=127=>1,194..=223=>2,224..=239=>3,240..=244=>4,_=>0};
-    if let Some(c)=b.get(..width).and_then(|s|std::str::from_utf8(s).ok()).and_then(|s|s.chars().next()){
-        (c as i32,width)
-    }else{(0xfffd,1)}
-}
-impl PartialEq for Str {
+` + goRawStringRunes + `impl PartialEq for Str {
     fn eq(&self, other:&Self)->bool {self.bytes()==other.bytes()}
 }
 impl Eq for Str {}

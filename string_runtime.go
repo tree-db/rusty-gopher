@@ -15,28 +15,7 @@ impl Str {
     pub fn view(&self, low: Option<usize>, high: Option<usize>) -> Self {
         Self::new(&self.0[low.unwrap_or(0)..high.unwrap_or(self.len())])
     }
-    pub fn char_indices(&self) -> impl Iterator<Item = (usize, i32)> + '_ {
-        let mut i = 0;
-        std::iter::from_fn(move || {
-            let first = *self.0.get(i)?;
-            let n = match first {
-                0..=127 => 1,
-                194..=223 => 2,
-                224..=239 => 3,
-                240..=244 => 4,
-                _ => 0,
-            };
-            let c = if n > 0 {
-                self.0.get(i..i+n).and_then(|p| std::str::from_utf8(p).ok())
-                    .and_then(|s| s.chars().next())
-            } else { None };
-            let old = i;
-            i += if c.is_some() { n } else { 1 };
-            Some((old, c.unwrap_or('�') as i32))
-        })
-    }
-}
-impl std::ops::Add<&Str> for Str {
+` + goRawStringRunes + `impl std::ops::Add<&Str> for Str {
     type Output = Self;
     fn add(mut self, right: &Str) -> Self {
         Rc::make_mut(&mut self.0).extend_from_slice(right.bytes());
@@ -119,5 +98,49 @@ fn go_nonascii_width(bytes: &[u8]) -> usize {
         if std::str::from_utf8(seq).is_ok() { return n; }
     }
     1
+}
+`
+
+// Both string storage ABIs scan the same visible byte window. The frozen
+// one-byte malformed fallback is not Rust's lossy-string replacement.
+const goRawStringRunes = `
+    pub fn char_indices(&self) -> impl Iterator<Item = (usize, i32)> + '_ {
+        let bytes = self.bytes();
+        let mut i = 0;
+        std::iter::from_fn(move || {
+            if i == bytes.len() {
+                return None;
+            }
+            let start = i;
+            let (rune, n) = raw_rune(&bytes[i..]);
+            i += n;
+            Some((start, rune))
+        })
+    }
+}
+
+// The input is nonempty. Every ASCII byte is already one valid rune.
+// Other widths, validation and one-byte malformed advancement are
+// unchanged: even a valid prefix truncated at the view end is malformed.
+#[inline]
+pub(crate) fn raw_rune(bytes: &[u8]) -> (i32, usize) {
+    let first = bytes[0];
+    if first < 128 {
+        return (i32::from(first), 1);
+    }
+    let width = match first {
+        194..=223 => 2,
+        224..=239 => 3,
+        240..=244 => 4,
+        _ => 0,
+    };
+    if let Some(c) = bytes.get(..width)
+        .and_then(|s| std::str::from_utf8(s).ok())
+        .and_then(|s| s.chars().next())
+    {
+        (c as i32, width)
+    } else {
+        (0xfffd, 1)
+    }
 }
 `

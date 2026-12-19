@@ -1,0 +1,8 @@
+package rangerunes
+
+import "strings"
+
+// Importing this exact adapter requests the shared-window string ABI.
+func SharedABI(s string) string {
+	return strings.TrimSpace(s)
+}
