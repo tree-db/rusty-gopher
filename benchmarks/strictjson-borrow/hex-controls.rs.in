@@ -1,0 +1,29 @@
+use go2rust_output::{go_slice::Slice, MODULE::*};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+fn main() {
+    for n in 0..=u16::MAX {
+        let s = if n % 2 == 0 { format!("{n:04x}") } else { format!("{n:04X}") };
+        let inner = s.as_bytes();
+        let storage = Slice::literal([&[b'X'][..], inner, &[0xff]].concat());
+        assert_eq!(g_Window(storage.clone(), 1, 5), (u64::from(n), None));
+        assert_eq!(storage.get(0), b'X');
+        assert_eq!(storage.get(5), 255);
+    }
+    let e = Slice::literal(b"Xffff".to_vec());
+    assert_eq!(g_Effect(e.clone()), (65535, None));
+    assert_eq!(e.get(0), b'Y', "slice-producing expression must run once");
+    let old = Slice::literal(b"1234".to_vec());
+    assert_eq!(g_Keep(old.clone()), (0x1234, None));
+    assert_eq!(old.get(0), b'F', "separate Go string is a snapshot");
+    assert_eq!(g_Direct(old.clone()), (0xF234, None));
+    let b = Slice::literal(b"+123".to_vec());
+    let (value, error) = g_Direct(b.clone());
+    b.set(0, b'4');
+    assert_eq!(value, 0);
+    assert_eq!(error.unwrap().bytes(), br#"strconv.ParseUint: parsing "+123": invalid syntax"#);
+    assert_eq!(g_OtherBase(Slice::literal(b"1234".to_vec())), (1234, None));
+    for (lo, hi) in [(-1, 2), (4,3), (0,5)] {
+        assert!(catch_unwind(AssertUnwindSafe(|| g_Window(old.clone(),lo,hi))).is_err());
+    }
+}

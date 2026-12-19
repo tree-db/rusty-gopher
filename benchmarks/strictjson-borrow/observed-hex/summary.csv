@@ -1,0 +1,15 @@
+app,case,mode,go,before,after
+strictjson-borrow,small,time,166.353,118.601,128.291
+strictjson-borrow,small,alloc,0.008,2.0,2.0
+strictjson-borrow,plain8k,time,46199.868,18250.007,18246.649
+strictjson-borrow,plain8k,alloc,0.006,1.0,1.0
+strictjson-borrow,escapes,time,5006.124,2802.811,2613.439
+strictjson-borrow,escapes,alloc,0.006,1.0,1.0
+strictjson-borrow,surrogate,time,11444.257,11609.732,4287.306
+strictjson-borrow,surrogate,alloc,0.006,257.0,1.0
+strictjson-borrow,syntax-early,time,830.374,431.998,422.119
+strictjson-borrow,syntax-early,alloc,4.006,1.0,1.0
+strictjson-borrow,utf8-early,time,14.613,14.944,10.981
+strictjson-borrow,utf8-early,alloc,0.0,0.0,0.0
+strictjson-borrow,utf8-late,time,437.651,397.85,390.683
+strictjson-borrow,utf8-late,alloc,0.0,0.0,0.0

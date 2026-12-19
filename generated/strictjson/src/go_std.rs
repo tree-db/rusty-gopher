@@ -220,3 +220,21 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
     }
     false
 }
+
+pub fn parse_uint16_hex_bytes(src: &[u8]) -> (u64, Option<Rc<Str>>) {
+    if (1..=4).contains(&src.len()) {
+        let mut n = 0u64;
+        for &b in src {
+            let digit = match b {
+                b'0'..=b'9' => b - b'0',
+                b'A'..=b'F' => b - b'A' + 10,
+                b'a'..=b'f' => b - b'a' + 10,
+                _ => return parse_uint16_hex(Str::new(src)),
+            };
+            // At most four hexadecimal digits fit u16 without overflow.
+            n = (n << 4) | u64::from(digit);
+        }
+        return (n, None);
+    }
+    parse_uint16_hex(Str::new(src))
+}
