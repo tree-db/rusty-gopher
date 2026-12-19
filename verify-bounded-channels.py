@@ -216,14 +216,18 @@ def main():
                 rlib=tmp/'libgo2rust_output.rlib'
                 rbin=tmp/'generated-rust'
                 args=(rust,'--edition=2021','-Awarnings','-C','debuginfo=0','-C','strip=symbols','-C',f'opt-level={level}','--crate-name','go2rust_output')
-                run((*args,'--crate-type','rlib',gen/'src/lib.rs','-o',rlib),tmp,rustenv)
-                run((*args,'--extern',f'go2rust_output={rlib}',gen/'src/main.rs','-o',rbin),tmp,rustenv)
+                extra=()
+                if (gen/'src/lib.rs').is_file():
+                    run((*args,'--crate-type','rlib',gen/'src/lib.rs','-o',rlib),tmp,rustenv)
+                    extra=('--extern',f'go2rust_output={rlib}')
+                run((*args,*extra,gen/'src/main.rs','-o',rbin),tmp,rustenv)
                 seen=run((rbin,),tmp,native,sec=8)
                 (case/f'{name}.stdout').write_bytes(seen[1])
                 (case/f'{name}.stderr').write_bytes(seen[2])
                 if seen!=expected:
                     raise ValueError(f'{slug} {name}: Go {expected!r} != Rust {seen!r}')
-                rlib.unlink()
+                if rlib.is_file():
+                    rlib.unlink()
                 rbin.unlink()
             records.append(dict(case=slug,status='both native profiles match',source_sha256=digest(source),stdout_sha256=digest(expected[1])))
     (out/'summary.json').write_text(json.dumps(dict(source=source_audit, original_paths=source_paths, compiler=a.compiler_sha, rustc_sha256=RUSTC_SHA, rustc_vv=rust_vv.decode(), results=records),indent=2)+'\n')

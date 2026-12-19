@@ -58,7 +58,7 @@ func (i item) Name() string { return i.label }
 '''
 DENIALS = {
     "assert-one": (
-        NEG_BASE + b'func main() { var x face = item{"yes"}; _ = x.(item) }\n',
+        NEG_BASE.replace(b'import "fmt"\n', b'') + b'func main() { var x face = item{"yes"}; _ = x.(item) }\n',
         b"record-value interface assertion requires comma-ok form",
     ),
     "custom-fmt": (
