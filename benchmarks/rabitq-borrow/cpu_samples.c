@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <errno.h>
 #include <link.h>
 #include <signal.h>
 #include <stdint.h>
@@ -27,10 +28,20 @@ __attribute__((constructor)) static void start(void) {
     if(sigaction(SIGPROF,&a,NULL)) {perror("sigaction");return;}
     struct sigevent sev={.sigev_notify=SIGEV_SIGNAL,.sigev_signo=SIGPROF};
     struct itimerspec s={{0,701009},{0,701009}};
-    if(!timer_create(CLOCK_THREAD_CPUTIME_ID,&sev,&timer) && !timer_settime(timer,0,&s,NULL)) {method=1;return;}
-    perror("thread CPU timer");
+    int timer_error;
+    if(!timer_create(CLOCK_THREAD_CPUTIME_ID,&sev,&timer)) {
+        if(!timer_settime(timer,0,&s,NULL)) {method=1;return;}
+        timer_error=errno;
+        timer_delete(timer);
+    } else {
+        timer_error=errno;
+    }
     struct itimerval it={{0,1000},{0,1000}};
     if(!setitimer(ITIMER_PROF,&it,NULL)) {method=2;return;}
+    int fallback_error=errno;
+    errno=timer_error;
+    perror("thread CPU timer");
+    errno=fallback_error;
     perror("setitimer");
 }
 __attribute__((destructor)) static void finish(void) {
