@@ -402,6 +402,11 @@ type Compiler struct {
 	usesShortFloatDiag   bool
 	allowHostTrig        bool
 
+	defaultFloatPrintSites  map[*ast.CallExpr]bool
+	usesGoShortestFloat     bool
+	usesDefaultFloatPrint32  bool
+	usesDefaultFloatPrint64  bool
+
 	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
 	fixedByteArrayStores      map[*ast.AssignStmt]*fixedByteStore
@@ -3005,6 +3010,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "local test buffer byte reads"
 		case len(e.c.privateReadOnlyTestBytes) != 0:
 			guardedBuiltinGraph = "private contents-only test byte conversions"
+		case len(e.c.defaultFloatPrintSites) != 0:
+			guardedBuiltinGraph = "native default floating stdout formatting"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -3450,6 +3457,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
 		if out := e.emitFixedIntArrayPrint(n); out != "" {
+			return out
+		}
+		if out := e.emitDefaultFloatPrint(n); out != "" {
 			return out
 		}
 		if out := e.emitIntSliceTestPrintln(n); out != "" {
@@ -4223,6 +4233,7 @@ func (c *Compiler) emit() {
 	c.collectNativePCG()
 	c.collectNativeLegacyRand()
 	c.collectWrappedErrorOrder()
+	c.collectDefaultFloatPrints()
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()
@@ -4747,6 +4758,10 @@ func (c *Compiler) emit() {
 	c.emitRuneUnicode(&top)
 	if c.usesShortFloatDiag {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], shortFloatTestRuntime...)
+	}
+	c.emitGoShortestFloatRuntime()
+	if c.usesDefaultFloatPrint32 || c.usesDefaultFloatPrint64 {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], defaultFloatPrintRuntime...)
 	}
 	if c.usesSharpUnicode {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], sharpUnicodeRuntime...)
