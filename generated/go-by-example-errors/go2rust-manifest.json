@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "errors.go",
+      "rust": "src/ported/errors.rs",
+      "package": "example.invalid/errorstdout/upstream",
+      "role": "production",
+      "sha256": "ecd2400f24ccf59e03edef06ea3dd51990a5be1c3580a789ced64123fcaa1998"
+    }
+  ],
+  "not_selected": null
+}

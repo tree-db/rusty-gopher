@@ -1,0 +1,26 @@
+{
+  "compiler_sha256": "5721bb781eb559d730428951ca8df2a0efe436527066eab390cab212afbf2a76",
+  "compiler_source_commit": "024e93143046d220ff7be5419d4d0df12271467e",
+  "compiler_source_tree": "0c1e9785771fc4935b4e9b45b63ee847cb2c1757",
+  "default_unchanged_lesson": true,
+  "go_valid_atomic_refusals": 7,
+  "inherited_runes_and_path_default_and_heap_emitted_crates_identical": true,
+  "native": "Go-free Rust offline debug and release after removing the staged Go source",
+  "stdout_each_go_debug_release": {
+    "ordered": "bc56dc7a3540e1327229fae2e05b3e54975bfc027f0c39ac9d2bcfb6cf7bb31a",
+    "panic_printf": "d3e0f650de1cb4f8f211281848ef7cfeda5f5daeb3b7e44579fe39b0a706c2d4",
+    "panic_println": "d3e0f650de1cb4f8f211281848ef7cfeda5f5daeb3b7e44579fe39b0a706c2d4",
+    "plain": "b639147be16302d11a7427931268d07be16463908f8980a5b243ade2382756a0",
+    "upstream": "64476e982005d8e43dfe22f0f69cd38928f55732501742661de8e4e212b8e535",
+    "wrapped": "319f98e935c2e09d12ccf5696dacbd20572e26da0a80131dce73b15b0ac0c482"
+  },
+  "toolchains": {
+    "go": "go1.26.3 linux/amd64 v1",
+    "rust": "rustc 1.93.1"
+  },
+  "upstream_git_blob": "23d84c66d78e3be30d7840067c523a6eb362b2f5",
+  "upstream_git_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "upstream_source_sha256": "ecd2400f24ccf59e03edef06ea3dd51990a5be1c3580a789ced64123fcaa1998",
+  "verifier_commit": "024e93143046d220ff7be5419d4d0df12271467e",
+  "verifier_sha256": "5db442d6564dee868d577d966bd90425a8318f9f284170a887465342ae2470a2"
+}

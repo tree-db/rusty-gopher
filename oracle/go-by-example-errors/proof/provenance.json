@@ -1,0 +1,10 @@
+{
+  "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "compiler_go": "go1.26.3",
+  "compiler_sha256": "5721bb781eb559d730428951ca8df2a0efe436527066eab390cab212afbf2a76",
+  "git_blob": "23d84c66d78e3be30d7840067c523a6eb362b2f5",
+  "path": "examples/errors/errors.go",
+  "repository": "https://github.com/mmcgrana/gobyexample",
+  "sha256": "ecd2400f24ccf59e03edef06ea3dd51990a5be1c3580a789ced64123fcaa1998",
+  "verification": "pinned-snapshot-bytes"
+}
