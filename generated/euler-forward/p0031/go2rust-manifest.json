@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/sol/p0031/p0031.go",
+      "rust": "src/ported/internal/sol/p0031/p0031.rs",
+      "package": "pe-solver/internal/sol/p0031",
+      "role": "production",
+      "sha256": "8c489360b8e43e748f0f45846cca179b179d110cda09977b26ef661c43db482c"
+    }
+  ],
+  "not_selected": [
+    "internal/sol/p0031/p0031_test.go"
+  ]
+}

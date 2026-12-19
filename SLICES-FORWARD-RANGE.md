@@ -38,3 +38,8 @@ Only p0078's entire original unit file is a native test target; p0031/p0076
 unit rows also need a separate local record containing a []int field.
 The unchanged stock slices package and arbitrary iterator values are
 not coverage claims from this feature.
+
+The [three complete generated Euler crates](generated/euler-forward) and
+[licensed pinned input slice](upstream/project-euler-forward) are also in this
+repository. The replay accepts that input directory in place of a full
+upstream checkout. See the snapshot README for checksums and exact coverage.

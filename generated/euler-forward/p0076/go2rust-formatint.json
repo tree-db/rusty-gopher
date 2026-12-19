@@ -1,0 +1,6 @@
+{
+  "stdlib": "strconv.FormatInt",
+  "argument": "int64",
+  "constant_base": 10,
+  "encoding": "ASCII decimal"
+}

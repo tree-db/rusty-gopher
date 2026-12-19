@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "pe-solver/internal/sol/p0078",
+  "roots": [
+    {
+      "name": "Test_compute",
+      "kind": "unit",
+      "line": 8,
+      "go": "internal/sol/p0078/p0078_test.go",
+      "package": "pe-solver/internal/sol/p0078",
+      "selected": true
+    }
+  ]
+}
