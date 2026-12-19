@@ -1,0 +1,27 @@
+package main
+
+import ("fmt"; clock "time")
+
+func main() {
+    t := clock.Now()
+    fmt.Println(int(t.Weekday()))
+    fmt.Println(t.Hour())
+    switch t.Weekday() {
+    case clock.Saturday, clock.Sunday:
+        fmt.Println("weekend")
+    default:
+        fmt.Println("weekday")
+    }
+    switch {
+    case t.Hour() < 12:
+        fmt.Println("morning")
+    default:
+        fmt.Println("afternoon")
+    }
+    switch clock.Now().Weekday() {
+    case clock.Saturday, clock.Sunday:
+        fmt.Println("weekend")
+    default:
+        fmt.Println("weekday")
+    }
+}

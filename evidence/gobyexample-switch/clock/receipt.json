@@ -1,0 +1,494 @@
+{
+  "compiler_sha256": "c949fa42ea84852c21104e232f4ca206005d2f555a967ab499231f8897d38dbb",
+  "fixture_sha256": "c5faa2c2a0e7af824ad776a651d9cafddfdf01895313965d284d5ea2826e4530",
+  "observed": {
+    "debug-America-New_York": {
+      "elapsed_ns": 8115844,
+      "go_bracket": [
+        [
+          6,
+          10
+        ],
+        [
+          6,
+          10
+        ]
+      ],
+      "pair": [
+        6,
+        10
+      ]
+    },
+    "debug-Asia-Kathmandu": {
+      "elapsed_ns": 17828947,
+      "go_bracket": [
+        [
+          6,
+          20
+        ],
+        [
+          6,
+          20
+        ]
+      ],
+      "pair": [
+        6,
+        20
+      ]
+    },
+    "debug-Etc-UTC": {
+      "elapsed_ns": 13464501,
+      "go_bracket": [
+        [
+          6,
+          15
+        ],
+        [
+          6,
+          15
+        ]
+      ],
+      "pair": [
+        6,
+        15
+      ]
+    },
+    "debug-Europe-Berlin": {
+      "elapsed_ns": 11302862,
+      "go_bracket": [
+        [
+          6,
+          16
+        ],
+        [
+          6,
+          16
+        ]
+      ],
+      "pair": [
+        6,
+        16
+      ]
+    },
+    "debug-Pacific-Honolulu": {
+      "elapsed_ns": 5893099,
+      "go_bracket": [
+        [
+          6,
+          5
+        ],
+        [
+          6,
+          5
+        ]
+      ],
+      "pair": [
+        6,
+        5
+      ]
+    },
+    "debug-UTC": {
+      "elapsed_ns": 5141375,
+      "go_bracket": [
+        [
+          6,
+          15
+        ],
+        [
+          6,
+          15
+        ]
+      ],
+      "pair": [
+        6,
+        15
+      ]
+    },
+    "debug-empty": {
+      "elapsed_ns": 5200278,
+      "go_bracket": [
+        [
+          6,
+          15
+        ],
+        [
+          6,
+          15
+        ]
+      ],
+      "pair": [
+        6,
+        15
+      ]
+    },
+    "debug-unset": {
+      "elapsed_ns": 5926951,
+      "go_bracket": [
+        [
+          6,
+          5
+        ],
+        [
+          6,
+          5
+        ]
+      ],
+      "pair": [
+        6,
+        5
+      ]
+    },
+    "go-America-New_York": {
+      "elapsed_ns": 7192803,
+      "go_bracket": [
+        [
+          6,
+          10
+        ],
+        [
+          6,
+          10
+        ]
+      ],
+      "pair": [
+        6,
+        10
+      ]
+    },
+    "go-Asia-Kathmandu": {
+      "elapsed_ns": 8945850,
+      "go_bracket": [
+        [
+          6,
+          20
+        ],
+        [
+          6,
+          20
+        ]
+      ],
+      "pair": [
+        6,
+        20
+      ]
+    },
+    "go-Etc-UTC": {
+      "elapsed_ns": 7536777,
+      "go_bracket": [
+        [
+          6,
+          15
+        ],
+        [
+          6,
+          15
+        ]
+      ],
+      "pair": [
+        6,
+        15
+      ]
+    },
+    "go-Europe-Berlin": {
+      "elapsed_ns": 10782663,
+      "go_bracket": [
+        [
+          6,
+          16
+        ],
+        [
+          6,
+          16
+        ]
+      ],
+      "pair": [
+        6,
+        16
+      ]
+    },
+    "go-Pacific-Honolulu": {
+      "elapsed_ns": 6892079,
+      "go_bracket": [
+        [
+          6,
+          5
+        ],
+        [
+          6,
+          5
+        ]
+      ],
+      "pair": [
+        6,
+        5
+      ]
+    },
+    "go-UTC": {
+      "elapsed_ns": 4368019,
+      "go_bracket": [
+        [
+          6,
+          15
+        ],
+        [
+          6,
+          15
+        ]
+      ],
+      "pair": [
+        6,
+        15
+      ]
+    },
+    "go-empty": {
+      "elapsed_ns": 4535237,
+      "go_bracket": [
+        [
+          6,
+          15
+        ],
+        [
+          6,
+          15
+        ]
+      ],
+      "pair": [
+        6,
+        15
+      ]
+    },
+    "go-unset": {
+      "elapsed_ns": 8248718,
+      "go_bracket": [
+        [
+          6,
+          5
+        ],
+        [
+          6,
+          5
+        ]
+      ],
+      "pair": [
+        6,
+        5
+      ]
+    },
+    "release-America-New_York": {
+      "elapsed_ns": 7809436,
+      "go_bracket": [
+        [
+          6,
+          10
+        ],
+        [
+          6,
+          10
+        ]
+      ],
+      "pair": [
+        6,
+        10
+      ]
+    },
+    "release-Asia-Kathmandu": {
+      "elapsed_ns": 4815934,
+      "go_bracket": [
+        [
+          6,
+          20
+        ],
+        [
+          6,
+          20
+        ]
+      ],
+      "pair": [
+        6,
+        20
+      ]
+    },
+    "release-Etc-UTC": {
+      "elapsed_ns": 8496095,
+      "go_bracket": [
+        [
+          6,
+          15
+        ],
+        [
+          6,
+          15
+        ]
+      ],
+      "pair": [
+        6,
+        15
+      ]
+    },
+    "release-Europe-Berlin": {
+      "elapsed_ns": 7019646,
+      "go_bracket": [
+        [
+          6,
+          16
+        ],
+        [
+          6,
+          16
+        ]
+      ],
+      "pair": [
+        6,
+        16
+      ]
+    },
+    "release-Pacific-Honolulu": {
+      "elapsed_ns": 4349543,
+      "go_bracket": [
+        [
+          6,
+          5
+        ],
+        [
+          6,
+          5
+        ]
+      ],
+      "pair": [
+        6,
+        5
+      ]
+    },
+    "release-UTC": {
+      "elapsed_ns": 21262844,
+      "go_bracket": [
+        [
+          6,
+          15
+        ],
+        [
+          6,
+          15
+        ]
+      ],
+      "pair": [
+        6,
+        15
+      ]
+    },
+    "release-empty": {
+      "elapsed_ns": 10007390,
+      "go_bracket": [
+        [
+          6,
+          15
+        ],
+        [
+          6,
+          15
+        ]
+      ],
+      "pair": [
+        6,
+        15
+      ]
+    },
+    "release-unset": {
+      "elapsed_ns": 23848323,
+      "go_bracket": [
+        [
+          6,
+          5
+        ],
+        [
+          6,
+          5
+        ]
+      ],
+      "pair": [
+        6,
+        5
+      ]
+    }
+  },
+  "runtime_refusals": {
+    "debug-absolute": "unsupported local clock profile: TZ is not UTC or an approved named system zone",
+    "debug-posix": "unsupported local clock profile: TZ is not UTC or an approved named system zone",
+    "debug-traversal": "unsupported local clock profile: TZ is not UTC or an approved named system zone",
+    "debug-tzdir": "unsupported local clock profile: TZDIR and ZONEINFO overrides are outside this profile",
+    "debug-unknown": "unsupported local clock profile: TZ is not UTC or an approved named system zone",
+    "debug-zoneinfo": "unsupported local clock profile: TZDIR and ZONEINFO overrides are outside this profile",
+    "release-absolute": "unsupported local clock profile: TZ is not UTC or an approved named system zone",
+    "release-posix": "unsupported local clock profile: TZ is not UTC or an approved named system zone",
+    "release-traversal": "unsupported local clock profile: TZ is not UTC or an approved named system zone",
+    "release-tzdir": "unsupported local clock profile: TZDIR and ZONEINFO overrides are outside this profile",
+    "release-unknown": "unsupported local clock profile: TZ is not UTC or an approved named system zone",
+    "release-zoneinfo": "unsupported local clock profile: TZDIR and ZONEINFO overrides are outside this profile"
+  },
+  "source_refusals": {
+    "effectful-hour-sibling": {
+      "code": "unsupported",
+      "column": 16,
+      "detail": "unsupported import time",
+      "line": 3,
+      "path": "clock.go"
+    },
+    "escaped-method": {
+      "code": "unsupported",
+      "column": 16,
+      "detail": "unsupported import time",
+      "line": 3,
+      "path": "clock.go"
+    },
+    "escaped-time": {
+      "code": "unsupported",
+      "column": 16,
+      "detail": "unsupported import time",
+      "line": 3,
+      "path": "clock.go"
+    },
+    "nonconstant-threshold": {
+      "code": "unsupported",
+      "column": 16,
+      "detail": "unsupported import time",
+      "line": 3,
+      "path": "clock.go"
+    },
+    "rebound-time": {
+      "code": "unsupported",
+      "column": 16,
+      "detail": "unsupported import time",
+      "line": 3,
+      "path": "clock.go"
+    },
+    "unsupported-projection": {
+      "code": "unsupported",
+      "column": 16,
+      "detail": "unsupported import time",
+      "line": 3,
+      "path": "clock.go"
+    },
+    "visible-nominal-weekday": {
+      "code": "unsupported",
+      "column": 16,
+      "detail": "unsupported import time",
+      "line": 3,
+      "path": "clock.go"
+    },
+    "weekday-outside-tag": {
+      "code": "unsupported",
+      "column": 16,
+      "detail": "unsupported import time",
+      "line": 3,
+      "path": "clock.go"
+    }
+  },
+  "units": {
+    "debug": 3,
+    "release": 3
+  },
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "upstream_blob": "42f8eed284f7cb35d70e617428b855914eb4828a",
+  "upstream_sha256": "b2699eb16c0b0bc8a5b7388077e374252c932e8fcf4708352d1a257058815d41",
+  "whole_upstream_pass": false
+}
