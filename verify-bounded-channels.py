@@ -76,6 +76,8 @@ func main() {
 }''',
 }
 REFUSE = {
+    "close-worker-too-many": 'jobs:=make(chan int); done:=make(chan bool); go func(){for{_,more:=<-jobs;if more{}else{done<-true;return}}}(); for j:=0;j<=65;j++{jobs<-j}; close(jobs); <-done; _,ok:=<-jobs; _=ok',
+    "close-worker-waits-before-close": 'jobs:=make(chan int); done:=make(chan bool); go func(){for{_,more:=<-jobs;if more{}else{done<-true;return}}}(); for j:=1;j<=2;j++{jobs<-j}; <-done; close(jobs); _,ok:=<-jobs; _=ok',
     "worker-two-sends": 'c:=make(chan int); go func(){c<-1;c<-2}(); x:=<-c; _=x',
     "worker-unmatched": 'c:=make(chan int); other:=make(chan int); go func(){c<-1}(); x:=<-other; _=x',
     "rendezvous-send": 'c:=make(chan int); c<-1',
@@ -91,6 +93,8 @@ REFUSE = {
     "escaped-channel": 'c:=make(chan int,1); _=[]chan int{c}',
 }
 REFUSAL_REASONS = {
+    "close-worker-too-many": "unsupported control flow or potential channel escape",
+    "close-worker-waits-before-close": "unsupported control flow or potential channel escape",
     "worker-two-sends": "unsupported control flow or potential channel escape",
     "worker-unmatched": "unsupported control flow or potential channel escape",
     "rendezvous-send": "send would panic or block",
