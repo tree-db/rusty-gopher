@@ -1,0 +1,7 @@
+0 true true false
+4 text:x b:true wide:-2 text:x true
+i:1|text:x|wide:-2|b:true text:x|wide:-2|b:true|i:1
+true
+true 6 i:1|nil-value|i:9|text:x|wide:-2|b:true nil-value|i:9|text:x|wide:-2|b:true|i:1
+4 true i:1|text:x|wide:-2|b:true nil-value|i:9 true
+true true true 1 nil-value

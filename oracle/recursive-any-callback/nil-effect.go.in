@@ -1,0 +1,18 @@
+package main
+
+import "fmt"
+
+type Cell struct { next *Cell; data any }
+
+//go:noinline
+func payload() any {
+	fmt.Println("prepared")
+	return 42
+}
+
+func (n *Cell) Visit(f func(any)) {
+	value:=payload()
+	f(value)
+}
+
+func main() { n:=new(Cell); n.Visit(nil) }

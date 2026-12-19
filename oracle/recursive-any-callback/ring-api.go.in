@@ -1,0 +1,64 @@
+package main
+
+import (
+	"container/ring"
+	"fmt"
+	"strings"
+)
+
+func one(r *ring.Ring) string {
+	if r == nil { return "nil" }
+	switch v := r.Value.(type) {
+	case nil:
+		return "nil-value"
+	case int:
+		return fmt.Sprintf("i:%d", v)
+	case int64:
+		return fmt.Sprintf("wide:%d", v)
+	case string:
+		return "text:"+v
+	case bool:
+		return fmt.Sprintf("b:%t", v)
+	}
+	panic("unexpected value")
+}
+
+func from(v ...any) *ring.Ring {
+	r := ring.New(len(v))
+	p := r
+	for _, t := range v { p.Value=t; p=p.Next() }
+	return r
+}
+
+func desc(r *ring.Ring) string {
+	o := make([]string, 0)
+	r.Do(func(x any) {
+		// Use the same independent dynamic-type classifier as one().
+		o=append(o, one(&ring.Ring{Value:x}))
+	})
+	return strings.Join(o, "|")
+}
+
+func observeNilCallback(r *ring.Ring) (panicked bool) {
+	defer func(){ if recover()!=nil {panicked=true} }()
+	r.Do(nil)
+	return false
+}
+
+func main() {
+	var n *ring.Ring
+	fmt.Println(n.Len(), ring.New(0)==nil, ring.New(-10)==nil, observeNilCallback(n))
+	r:=from(1,"x",int64(-2),true)
+	a:=r.Next()
+	fmt.Println(r.Len(), one(a), one(r.Prev()), one(r.Move(-2)), one(r.Move(5)), r.Move(4)==r)
+	fmt.Println(desc(r), desc(a))
+	fmt.Println(observeNilCallback(r))
+	other:=from(nil,9)
+	before:=r.Next()
+	back:=r.Link(other)
+	fmt.Println(before==back, r.Len(), desc(r), desc(other))
+	removed:=r.Unlink(2)
+	fmt.Println(r.Len(), removed==other, desc(r), desc(removed), r.Unlink(0)==nil)
+	p:=new(ring.Ring)
+	fmt.Println(p.Next()==p,p.Prev()==p,p.Move(1)==p,p.Len(),desc(p))
+}
