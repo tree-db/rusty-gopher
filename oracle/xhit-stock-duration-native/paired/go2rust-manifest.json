@@ -1,0 +1,22 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "stock_text.go",
+      "rust": "src/ported/stock_text.rs",
+      "package": "github.com/xhit/go-str2duration/v2",
+      "role": "production",
+      "sha256": "5684d4bb2160b5776d5bd264830da61f5eaeb5ace557cf7cfb9b7dcb07472961"
+    },
+    {
+      "go": "str2duration.go",
+      "rust": "src/ported/str2duration.rs",
+      "package": "github.com/xhit/go-str2duration/v2",
+      "role": "production",
+      "sha256": "ba34f08b3620bd4a5e30881b718d9ed00d2d42d7364f65e39d2005ab7b5211c8"
+    }
+  ],
+  "not_selected": [
+    "str2duration_test.go"
+  ]
+}
