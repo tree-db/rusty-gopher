@@ -157,4 +157,53 @@ grep -Fq '"code":"unsupported"' "$w/shadow-bad-refusal.log"
 grep -Fq '"path":"keys_test.go"' "$w/shadow-bad-refusal.log"
 grep -Fq '"detail":"bytes.Compare graph mixes calls with potentially trapping operands"' "$w/shadow-bad-refusal.log"
 
-echo 'PASS: bounded local mixed byte/error rows; raw static bytes, exact identity mutant, dynamic subslice panic, real shadowed function and thirteen Go-valid fail-closed proofs'
+# A Go local may shadow a package error in the same file. Its Rust leaf
+# cannot bind the same spelling as a thread_local static, so only rename
+# that leaf static and preserve the package-facing symbol. A cross-file
+# local named like a different singleton must not trigger any rename.
+fixture leaf-shadow
+cat >>"$w/leaf-shadow/keys.go" <<'GO'
+
+func shadowSameLeaf() (int, error) {
+ original := badWhole
+ badWhole := 7
+ return badWhole, original
+}
+GO
+python3 -I - "$w/leaf-shadow/keys_test.go" <<'PYSHADOW'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+a = "func TestReject(t *testing.T) {"
+assert s.count(a) == 1
+p.write_text(s.replace(a, a + """
+    n, shadowErr := shadowSameLeaf()
+    if n != 7 || !errors.Is(shadowErr, badWhole) {
+        t.Fatal("same-leaf shadow changed error identity")
+    }
+    {
+        badEndian := 9
+        if badEndian != 9 {
+            t.Fatal("cross-leaf shadow changed local value")
+        }
+    }
+"""))
+PYSHADOW
+(cd "$w/leaf-shadow"; go test -p 1 -buildvcs=false "$flag" -run '^TestReject$' -v .) >"$w/leaf-shadow-go.log" 2>&1
+[[ $(grep -c '^    --- PASS: TestReject/' "$w/leaf-shadow-go.log") == 3 ]]
+gen leaf-shadow
+leaf="$w/leaf-shadow-native/src/ported/keys.rs"
+grep -Fq 'static _g_test_error_global_g_badWhole:' "$leaf"
+grep -Fq 'let mut g_badWhole: i64' "$leaf"
+grep -Fq 'static g_badEndian:' "$leaf"
+if grep -Fq '_g_test_error_global_g_badEndian' "$leaf"; then
+ echo 'Unexpected rename for a cross-file lexical shadow' >&2; exit 1
+fi
+grep -RFq '_g_test_error_global_g_badWhole as g_badWhole' "$w/leaf-shadow-native/src/groups"
+for mode in debug release; do
+ run_rust leaf-shadow "$mode" --test-threads=1 >"$w/leaf-shadow-$mode.log" 2>&1
+ grep -Eq '^test [^ ]*::g_TestReject \.\.\. ok$' "$w/leaf-shadow-$mode.log"
+done
+
+echo 'PASS: bounded local mixed byte/error rows; raw static bytes, exact identity mutant, dynamic subslice panic, separate lexical shadows and thirteen Go-valid fail-closed proofs'
