@@ -22,5 +22,14 @@ The untouched Go by Example `examples/slices/slices.go` is pinned at
    `both+heap` separately attempts the original under Go1.26.3's existing
    explicit heap-append profile. It does not change the default audit.
 
-No build or replay is claimed by this design. When authorized, run
-`./verify-go-by-example-slice-print.sh {headers|both|both+heap} COMPILER PINNED_SLICES_GO [OUTPUT]`.
+## Qualified behavior
+
+The [whole unchanged Go by Example lesson](https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/examples/slices/slices.go) matches pinned Go in Go-free Rust debug and release **only under the existing opt-in heap append profile**. The Go oracle uses `-gcflags=all=-d=variablemakethreshold=0` to match that profile. The ordinary default run still atomically refuses `append` at line 46, so this is not a default-coverage gain. The [whole generated crate](generated/go-by-example-slices-heap) is archived verbatim.
+
+Independent default-mode tests cover the original prefix and ragged fragment excerpts, plus nil vs empty, capacity-limited views, raw bytes, a sibling write and live outer/inner aliases. The two excerpts are not whole programs from upstream. Four separate unproved patterns and the whole command in default mode remain fail-closed. The neighboring Recursion generated crate is byte-identical.
+
+```sh
+bash verify-go-by-example-slice-print.sh both+heap /path/to/go2rust /path/to/pinned/examples/slices/slices.go
+```
+
+See the [exact qualification receipt](oracle/go-by-example-slices/proof/results.json), [raw stdout and refusals](oracle/go-by-example-slices/proof/receipts), and [checksums](oracle/go-by-example-slices/proof/SHA256SUMS). The original is attributed to Mark McGranaghan under [CC BY 3.0 Unported](https://creativecommons.org/licenses/by/3.0/).

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"slices.go","line":4,"column":42,"detail":"native plain slice Println with sibling calls requires stable local operands or direct calls over them"}
