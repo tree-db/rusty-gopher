@@ -137,6 +137,8 @@ type Compiler struct {
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
 	recursiveScalarAny bool
+	recursiveAnyCallbacks map[*types.Func]*types.Var
+	recursiveAnyCallbackParams map[*types.Var]bool
 	usesBorrowedParseHex bool
 
 	localPrivateRecordTypes map[*types.Named]bool
@@ -2376,6 +2378,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			return e.emitBase64Call(n, plan)
 		}
+		if code := e.recursiveAnyCallbackCall(n); code != "" {
+			return code
+		}
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
 		}
@@ -4544,6 +4549,12 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	if v := e.flatReceiver(sig.Recv().Type()); v != nil {
 		call = "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + flatMethodName(v, f.Name()) + "(_g_receiver"
 	}
+	if e.c.recursiveAnyCallbacks[f] != nil {
+		if len(n.Args) != 1 || n.Ellipsis.IsValid() {
+			e.reject(n, "borrowed recursive payload callback requires one direct argument")
+		}
+		return decl + call + ", " + e.recursiveAnyCallbackArg(n.Args[0]) + ") }"
+	}
 	if sig.Variadic() {
 		return decl + call + joinArgs(e.variadicArgs(n, sig)) + ") }"
 	}
@@ -4747,6 +4758,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 					continue
 				}
 			}
+			if e.c.recursiveAnyCallbackParams[v] {
+				args = append(args, "mut "+name(v.Name())+": "+recursiveAnyCallbackRustType)
+				continue
+			}
 			if _, ok := e.testCallbacks[v]; ok {
 				cb, ok := e.actualType(v.Type()).(*types.Signature)
 				if !ok {
@@ -4886,6 +4901,7 @@ func (c *Compiler) emit() {
 	c.collectNativeBufioGraph()
 	c.collectRecursiveRecords()
 	c.checkRecursiveRecordCaptures()
+	c.collectRecursiveAnyCallbacks()
 	c.collectNativeStdinLines()
 	c.collectNativeTextTemplates()
 	c.collectNativeURL()

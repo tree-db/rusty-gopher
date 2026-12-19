@@ -1,0 +1,62 @@
+use go2rust_output::PACKAGE_GROUP::{g_New, g_Ring as Ring};
+use go2rust_output::go_recursive_any::ScalarAny as Value;
+use go2rust_output::go_recursive_record::RecursivePtr;
+use go2rust_output::go_string::Str;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+type P = RecursivePtr<Ring>;
+
+fn show(x: Value) -> String {
+    match x {
+        Value::Nil => "nil-value".to_owned(),
+        Value::Int(i) => format!("i:{i}"),
+        Value::Int64(i) => format!("wide:{i}"),
+        Value::Str(s) => format!("text:{}", std::str::from_utf8(s.bytes()).unwrap()),
+        Value::Bool(b) => format!("b:{b}"),
+        _ => panic!("unexpected value"),
+    }
+}
+
+fn one(r: &P) -> String {
+    if r.is_nil() { return "nil".to_owned(); }
+    show(r.with(|record| record.g_Value.clone()))
+}
+
+fn from(values: Vec<Value>) -> P {
+    let r = g_New(values.len() as i64);
+    let mut p = r.clone();
+    for x in values {
+        p.with_mut(|record| record.g_Value = x);
+        p = Ring::g_Next(p);
+    }
+    r
+}
+
+fn desc(r: &P) -> String {
+    let mut out = Vec::new();
+    Ring::g_Do(r.clone(), Some(&mut |x| out.push(show(x))));
+    out.join("|")
+}
+
+fn observe_nil_callback(r: &P) -> bool {
+    catch_unwind(AssertUnwindSafe(|| Ring::g_Do(r.clone(), None))).is_err()
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let n = P::default();
+    println!("{} {} {} {}", Ring::g_Len(n.clone()), g_New(0).is_nil(), g_New(-10).is_nil(), observe_nil_callback(&n));
+    let r = from(vec![Value::Int(1), Value::Str(Str::new(b"x")), Value::Int64(-2), Value::Bool(true)]);
+    let a = Ring::g_Next(r.clone());
+    println!("{} {} {} {} {} {}", Ring::g_Len(r.clone()), one(&a), one(&Ring::g_Prev(r.clone())), one(&Ring::g_Move(r.clone(), -2)), one(&Ring::g_Move(r.clone(),5)), Ring::g_Move(r.clone(),4) == r);
+    println!("{} {}", desc(&r), desc(&a));
+    println!("{}", observe_nil_callback(&r));
+    let other = from(vec![Value::Nil,Value::Int(9)]);
+    let before=Ring::g_Next(r.clone());
+    let back=Ring::g_Link(r.clone(), other.clone());
+    println!("{} {} {} {}", before==back, Ring::g_Len(r.clone()), desc(&r), desc(&other));
+    let removed=Ring::g_Unlink(r.clone(),2);
+    println!("{} {} {} {} {}", Ring::g_Len(r.clone()), removed==other,desc(&r),desc(&removed),Ring::g_Unlink(r.clone(),0).is_nil());
+    let p=P::new_with(Ring::default);
+    println!("{} {} {} {} {}", Ring::g_Next(p.clone())==p,Ring::g_Prev(p.clone())==p,Ring::g_Move(p.clone(),1)==p,Ring::g_Len(p.clone()),desc(&p));
+}

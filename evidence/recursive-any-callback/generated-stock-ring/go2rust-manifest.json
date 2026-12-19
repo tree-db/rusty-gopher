@@ -1,0 +1,16 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "container/ring/ring.go",
+      "rust": "src/ported/container/ring/ring.rs",
+      "package": "container/ring",
+      "role": "production",
+      "sha256": "afd2489e5a3ee55297061be3273ef9a0331aee2c3871b4f13c0b25ceb5783451"
+    }
+  ],
+  "not_selected": [
+    "container/ring/example_test.go",
+    "container/ring/ring_test.go"
+  ]
+}

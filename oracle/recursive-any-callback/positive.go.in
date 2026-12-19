@@ -1,0 +1,42 @@
+package main
+
+import "fmt"
+
+type Cell struct { next *Cell; data any }
+
+func (self *Cell) Visit(f func(any)) {
+	if self == nil { return }
+	n := self
+	for {
+		f(n.data)
+		n = n.next
+		if n == self { break }
+	}
+}
+
+func writeOne(x any) {
+	i, ok := x.(int)
+	fmt.Println(i, ok)
+}
+
+func main() {
+	var empty *Cell
+	empty.Visit(nil)
+	a := &Cell{data: 12}
+	b := &Cell{data: 30}
+	a.next = b
+	b.next = a
+	a.Visit(writeOne)
+	sum := 0
+	n := 0
+	b.Visit(func(payload any) {
+		i, ok := payload.(int)
+		if ok { sum += i; n++ }
+	})
+	fmt.Println(sum, n)
+	a.Visit(func(payload any) {
+		i, ok := payload.(int)
+		if ok { sum -= i }
+	})
+	fmt.Println(sum)
+}
