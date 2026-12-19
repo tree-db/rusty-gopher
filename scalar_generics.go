@@ -344,6 +344,11 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
+						if c.mapsEqualCalls[call] != nil {
+							id := c.exactImportedGenericArity(p, call, "maps", "Equal", 2)
+							direct[id] = true
+							return true
+						}
 						if id := c.standardMapsClone(p, call); id != nil {
 							direct[id] = true
 							c.mapsCloneOrder = true

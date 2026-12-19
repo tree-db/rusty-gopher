@@ -270,6 +270,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = errorStdoutFeature
 	case len(c.recordPrints) != 0:
 		feature = recordStdoutFeature
+	case c.mapConsumerGraph():
+		feature = mapConsumersFeature
 	default:
 		c.checkExplicitByteCapacity()
 		return
