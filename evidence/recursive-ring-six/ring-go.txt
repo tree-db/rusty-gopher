@@ -1,0 +1,14 @@
+=== RUN   TestCornerCases
+--- PASS: TestCornerCases (0.00s)
+=== RUN   TestNew
+--- PASS: TestNew (0.00s)
+=== RUN   TestLink2
+--- PASS: TestLink2 (0.00s)
+=== RUN   TestUnlink
+--- PASS: TestUnlink (0.00s)
+=== RUN   TestLinkUnlink
+--- PASS: TestLinkUnlink (0.00s)
+=== RUN   TestMoveEmptyRing
+--- PASS: TestMoveEmptyRing (0.00s)
+PASS
+ok  	container/ring	0.003s

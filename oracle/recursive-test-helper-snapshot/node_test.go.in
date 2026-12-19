@@ -1,0 +1,25 @@
+package fixture
+
+import (
+ "fmt"
+ "testing"
+)
+
+func observe(x int) int {
+ fmt.Println("nested", x)
+ return x + 1
+}
+
+func verify(t *testing.T, n *Node, got int, want int) {
+ sum, ok := n.Value.(int)
+ fmt.Println("helper", got, want)
+ if !ok || got + want != sum {
+  t.Errorf("sum %d expected %d", got+want, sum)
+ }
+}
+
+func TestObserve(t *testing.T) {
+ n := &Node{Value: 11}
+ i := 3
+ verify(t,n, observe(i)+2, 5)
+}

@@ -1,0 +1,52 @@
+package main
+
+import "fmt"
+
+type Node struct {
+ next *Node
+ Value int
+}
+
+func (n *Node) Touch() *Node {
+ n.Value++
+ n.next = n
+ return n
+}
+
+func (n *Node) Read() int { return n.Value }
+
+func zeroAddress() *Node {
+ var x Node
+ return &x
+}
+
+func main() {
+ var x Node
+ var nilNode *Node
+ before := x.Read()
+ p := &x
+ a := x.Touch()
+ q := &x
+ after := p.Read()
+ fmt.Println(before, after)
+ fmt.Println(p == q, a == q, nilNode == q)
+ var y Node
+ other := y.Touch()
+ fmt.Println(other == q)
+ detached := zeroAddress()
+ detached2 := zeroAddress()
+ fmt.Println(detached == detached2, detached == nilNode)
+ afterEscaping := detached.Touch()
+ fmt.Println(detached == afterEscaping)
+ hits := 0
+ var previous *Node
+ for i:=0; i<3; i++ {
+  var z Node
+  present := &z
+  if present != previous {
+   hits++
+  }
+  previous = present
+ }
+ fmt.Println(hits)
+}
