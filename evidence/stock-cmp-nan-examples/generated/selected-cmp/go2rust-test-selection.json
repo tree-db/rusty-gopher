@@ -1,0 +1,106 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "examples",
+  "package": "cmp",
+  "roots": [
+    {
+      "name": "TestLess",
+      "kind": "unit",
+      "line": 57,
+      "go": "cmp/cmp_test.go",
+      "package": "cmp_test [cmp.test]",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestCompare",
+      "kind": "unit",
+      "line": 76,
+      "go": "cmp/cmp_test.go",
+      "package": "cmp_test [cmp.test]",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestSort",
+      "kind": "unit",
+      "line": 95,
+      "go": "cmp/cmp_test.go",
+      "package": "cmp_test [cmp.test]",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "TestOr",
+      "kind": "unit",
+      "line": 110,
+      "go": "cmp/cmp_test.go",
+      "package": "cmp_test [cmp.test]",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    },
+    {
+      "name": "ExampleOr",
+      "kind": "example",
+      "line": 130,
+      "go": "cmp/cmp_test.go",
+      "package": "cmp_test [cmp.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleOr_sort",
+      "kind": "example",
+      "line": 145,
+      "go": "cmp/cmp_test.go",
+      "package": "cmp_test [cmp.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleLess",
+      "kind": "example",
+      "line": 180,
+      "go": "cmp/cmp_test.go",
+      "package": "cmp_test [cmp.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleCompare",
+      "kind": "example",
+      "line": 192,
+      "go": "cmp/cmp_test.go",
+      "package": "cmp_test [cmp.test]",
+      "selected": true
+    }
+  ],
+  "omitted_closed_example_fixtures": [
+    {
+      "go": "cmp/cmp_test.go",
+      "line": 18,
+      "package": "cmp_test [cmp.test]",
+      "name": "negzero",
+      "kind": "closed-example-fixture"
+    },
+    {
+      "go": "cmp/cmp_test.go",
+      "line": 19,
+      "package": "cmp_test [cmp.test]",
+      "name": "nonnilptr",
+      "kind": "closed-example-fixture"
+    },
+    {
+      "go": "cmp/cmp_test.go",
+      "line": 20,
+      "package": "cmp_test [cmp.test]",
+      "name": "nilptr",
+      "kind": "closed-example-fixture"
+    },
+    {
+      "go": "cmp/cmp_test.go",
+      "line": 22,
+      "package": "cmp_test [cmp.test]",
+      "name": "tests",
+      "kind": "closed-example-fixture"
+    }
+  ]
+}
