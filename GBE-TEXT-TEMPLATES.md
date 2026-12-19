@@ -1,8 +1,7 @@
 # Closed stock text templates
 
 Targets unchanged Go by Example **Text Templates** at
-`0383d41ee84bd75e07cd5603944af1613477f421`. This is source-only until
-qualified. The ordinary Go 1.26.3 Linux/amd64-v1 default compiler invokes
+`0383d41ee84bd75e07cd5603944af1613477f421`. See the [native qualification](oracle/go-by-example-timeouts-and-text-templates/README.md). The ordinary Go 1.26.3 Linux/amd64-v1 default compiler invokes
 the installed stock `text/template/parse` parser on bounded literal
 templates. It authenticates the selected Go package, then emits Rust
 instructions for the proven parsed text, dot, single field/map key,
@@ -30,7 +29,7 @@ stock Go parser package `text/template/parse`; there is no added Rust
 dependency or tool download.
 
 With pinned Go1.26.3 and Rust1.93.1, existing before/after compilers and
-the pinned upstream tree, the proposed native replay is:
+the pinned upstream tree, the qualified native replay is:
 
     python3 -I verify-gbe-text-templates.py OLD NEW GOBYEXAMPLE /fresh/receipt
 

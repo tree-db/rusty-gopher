@@ -1,0 +1,119 @@
+{
+  "pin": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "source_sha256": "3670d030f98ca1046237c7c7f8b35fca82a0e4278ead38fe35c279eb1191c3ff",
+  "compiler_sha256": "4887b98e92b23faf4c7e5e5a23fbd207074dadf0a0711a6ac1c5d0f5f5cdede8",
+  "results": [
+    {
+      "case": "original",
+      "runner": "go",
+      "stdout_hex": "74696d656f757420310a726573756c7420320a",
+      "elapsed_s": 3.0069049689918756,
+      "minimum_s": 3.0
+    },
+    {
+      "case": "original",
+      "runner": "debug",
+      "stdout_hex": "74696d656f757420310a726573756c7420320a",
+      "elapsed_s": 3.0053989220032236,
+      "minimum_s": 3.0
+    },
+    {
+      "case": "original",
+      "runner": "release",
+      "stdout_hex": "74696d656f757420310a726573756c7420320a",
+      "elapsed_s": 3.0049321510014124,
+      "minimum_s": 3.0
+    },
+    {
+      "case": "renamed-reversed",
+      "runner": "go",
+      "stdout_hex": "6120657870697265640a423a2000ff0a",
+      "elapsed_s": 0.06293586999527179,
+      "minimum_s": 0.06
+    },
+    {
+      "case": "renamed-reversed",
+      "runner": "debug",
+      "stdout_hex": "6120657870697265640a423a2000ff0a",
+      "elapsed_s": 0.06200843300030101,
+      "minimum_s": 0.06
+    },
+    {
+      "case": "renamed-reversed",
+      "runner": "release",
+      "stdout_hex": "6120657870697265640a423a2000ff0a",
+      "elapsed_s": 0.06347377700149082,
+      "minimum_s": 0.06
+    },
+    {
+      "case": "unbuffered",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 20,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "foreign-sender",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 20,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "worker-effect",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 20,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "observed-timer",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 20,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "extra-default",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 20,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "legacy-module",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 1,
+        "detail": "modern timer demos require stock Go 1.26.3, module Go >=1.23, no legacy timer default, and empty effective GOFLAGS and GOEXPERIMENT"
+      }
+    },
+    {
+      "case": "legacy-debug-default",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 1,
+        "detail": "modern timer demos require stock Go 1.26.3, module Go >=1.23, no legacy timer default, and empty effective GOFLAGS and GOEXPERIMENT"
+      }
+    }
+  ]
+}

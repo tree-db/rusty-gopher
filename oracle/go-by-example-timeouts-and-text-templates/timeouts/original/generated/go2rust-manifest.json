@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "timeouts.go",
+      "rust": "src/ported/timeouts.rs",
+      "package": "example.invalid/timeoutsproof",
+      "role": "production",
+      "sha256": "3670d030f98ca1046237c7c7f8b35fca82a0e4278ead38fe35c279eb1191c3ff"
+    }
+  ],
+  "not_selected": null
+}

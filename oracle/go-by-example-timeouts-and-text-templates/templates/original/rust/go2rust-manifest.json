@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "text-templates.go",
+      "rust": "src/ported/text-templates.rs",
+      "package": "example.invalid/texttemplates",
+      "role": "production",
+      "sha256": "c814fddeb498acf5252b8d38e5528c86f282d2da99437133bf7deefb9d2a7ebe"
+    }
+  ],
+  "not_selected": null
+}

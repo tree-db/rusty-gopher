@@ -1,0 +1,84 @@
+{
+  "compiled_source_commit": "2bd2b98b1a6c65f95943365e0e19e2eeeddad2ce",
+  "compiled_source_tree": "9fc284e18c1f1620f9ab58c16ea2c99628377b2e",
+  "base_source_tree": "85467f4dd96016e51059ac68970f2240a432402b",
+  "compiler_sha256": "4887b98e92b23faf4c7e5e5a23fbd207074dadf0a0711a6ac1c5d0f5f5cdede8",
+  "compiler_actual_and_dry_compile_packages": [
+    "text/template/parse",
+    "main"
+  ],
+  "predecessor_template_refusal_compiler_sha256": "d43c25b83780bc6f181c01e6d32ff22e6986f2af82b06b0f7af016fa62f8c7e0",
+  "go_by_example_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "original_git_blobs": {
+    "timeouts": "be5de76efdb63a972d33765c48d1679fda661d29",
+    "text-templates": "ec391fde91f5dd5fa074afe23602e21879c5fb5e"
+  },
+  "go": "go1.26.3 linux/amd64 v1, default profile",
+  "rust": "1.93.1, native; Timeout optimized no-Cargo opt2",
+  "verifier_blobs": {
+    "verify-modern-timeouts.py": "68e181f6d0b65d003c1023acac9010d7ed734811",
+    "verify-gbe-text-templates.py": "b884d0e40297e8d347d2fefc1277447406888fd9"
+  },
+  "fixture_dry_compile_only": {
+    "y-worker-effect": [
+      "main"
+    ],
+    "y-unbuffered": [
+      "main"
+    ],
+    "y-renamed-reversed": [
+      "main"
+    ],
+    "y-original": [
+      "main"
+    ],
+    "y-observed-timer": [
+      "main"
+    ],
+    "y-legacy-module": [
+      "main"
+    ],
+    "y-legacy-debug-default": [
+      "main"
+    ],
+    "y-foreign-sender": [
+      "main"
+    ],
+    "y-extra-default": [
+      "main"
+    ],
+    "x-wrong-writer": [
+      "main"
+    ],
+    "x-unproved-field": [
+      "main"
+    ],
+    "x-original": [
+      "main"
+    ],
+    "x-held-out-runtime": [
+      "main"
+    ],
+    "x-escaped-handle": [
+      "main"
+    ],
+    "x-empty-reparse": [
+      "main"
+    ],
+    "x-dynamic-template-text": [
+      "main"
+    ],
+    "x-defined-root": [
+      "main"
+    ],
+    "x-builtin-function": [
+      "main"
+    ]
+  },
+  "timed_task_status": 0,
+  "template_task_status": 0,
+  "adjacent_emission_only": [
+    "Timers",
+    "Line Filters"
+  ]
+}

@@ -1,0 +1,10 @@
+
+running 6 tests
+test tests::each_tied_alternative_is_possible_without_consuming_the_loser ... ok
+test tests::pending_after_deadline_is_stoppable_until_consumed ... ok
+test tests::owner_drop_does_not_wait_for_a_running_effect ... ok
+test timeout_tests::ready_entry_arbitrates_both_ways_without_consuming_loser ... ok
+test timeout_tests::dropping_owner_cancels_only_hidden_timer_work ... ok
+test timeout_tests::registered_first_delivery_is_not_overwritten ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
