@@ -1,0 +1,39 @@
+package main
+
+import (
+ "bufio"
+ "bytes"
+ "fmt"
+ "strings"
+)
+
+func main() {
+ r:=bufio.NewReaderSize(strings.NewReader("a\nb\nlast"),16)
+ first,e:=r.ReadSlice('\n')
+ remaining:=r.Buffered()
+ fmt.Println(string(first),e==nil,remaining)
+ twin:=bufio.NewReaderSize(r,1)
+ fmt.Println(twin==r)
+ b,e:=twin.ReadByte()
+ remaining=r.Buffered()
+ fmt.Println(int(b),e==nil,remaining)
+ last,e:=r.ReadSlice('\n')
+ remaining=r.Buffered()
+ fmt.Println(string(last),e==nil,remaining)
+ var dst bytes.Buffer
+ w:=bufio.NewWriterSize(&dst,4)
+ count,e:=w.Write([]byte("abc"))
+ written:=w.Buffered()
+ available:=w.Available()
+ fmt.Println(count,e==nil,written,available)
+ alias:=bufio.NewWriterSize(w,-1)
+ fmt.Println(alias==w)
+ e=alias.WriteByte('d')
+ written=w.Buffered()
+ beforeFlush:=dst.String()
+ fmt.Println(e==nil,written,beforeFlush)
+ e=w.Flush()
+ written=w.Buffered()
+ afterFlush:=dst.String()
+ fmt.Println(e==nil,written,afterFlush)
+}

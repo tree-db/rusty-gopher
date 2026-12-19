@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":12,"column":2,"detail":"I/O interface fields require constructor initialization; shared field or aggregate stores can form ownership cycles"}

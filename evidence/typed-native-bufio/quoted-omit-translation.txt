@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"mime/quotedprintable/reader.go","line":40,"column":12,"detail":"zero-padded hex format requires direct fmt.Sprintf"}
