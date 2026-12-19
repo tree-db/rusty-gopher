@@ -1,0 +1,20 @@
+package main
+
+import "fmt"
+
+func bound() int8 { fmt.Println("bound"); return 5 }
+
+func main() {
+ totalCount := 0
+ j := int8(42)
+ for j = range bound() {
+  if j == 1 { continue }
+  if j == 4 { break }
+  totalCount += int(j)
+ }
+ fmt.Println(totalCount,j)
+ for j := range uint8(3) { fmt.Println("shadow", j) }
+ for range -2 { fmt.Println("unexpected") }
+ for _ = range 2 { fmt.Println("ignored") }
+ fmt.Println("outer",j)
+}

@@ -99,7 +99,7 @@ guard() {
   grep -Fq '"code":"rust-layout"' "$out/$shape-refusal.log"
   grep -Fq "$refusal" "$out/$shape-refusal.log"
 }
-guard range 'sum:=0; for i:=range 3 {sum+=i}; _=sum' 'readable layout currently supports ordinary builtin scalar statements'
+guard range 'for range "x" {}' 'readable layout currently supports builtin integer range'
 guard closure 'f:=func(i int) int{return i+1}; _=f(1)' 'readable layout currently requires builtin scalar bindings'
 sys=$(rustc --print sysroot)/bin
 for name in cargo rustc rustdoc; do ln -s "$sys/$name" "$w/rust-only/$name"; done

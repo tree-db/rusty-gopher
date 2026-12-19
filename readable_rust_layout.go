@@ -288,7 +288,17 @@ func (c *Compiler) checkReadableSurface() {
 					if !ok || x.Ellipsis.IsValid() {
 						c.bad(x.Pos(), "rust-layout", "readable layout does not yet support this callable or adapter")
 					}
-				case *ast.FuncLit, *ast.TypeSpec, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.CompositeLit, *ast.SliceExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.TypeAssertExpr, *ast.RangeStmt:
+				case *ast.RangeStmt:
+					b, ok := types.Unalias(p.Info.TypeOf(x.X)).(*types.Basic)
+					if !ok || b.Info()&types.IsInteger == 0 || b.Kind() == types.Uintptr || x.Value != nil {
+						c.bad(x.Pos(), "rust-layout", "readable layout currently supports builtin integer range")
+					}
+					if x.Key != nil {
+						if _, plain := x.Key.(*ast.Ident); !plain {
+							c.bad(x.Key.Pos(), "rust-layout", "readable integer range requires a lexical binding")
+						}
+					}
+				case *ast.FuncLit, *ast.TypeSpec, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.CompositeLit, *ast.SliceExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.TypeAssertExpr:
 					c.bad(n.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
 				case *ast.UnaryExpr:
 					if x.Op == token.AND || x.Op == token.ARROW {
