@@ -1,0 +1,1 @@
+CPU7 busy / total ticks before 0 50

@@ -1,0 +1,2 @@
+after/src/ported/path/path.rs:160:if g_path.go_path_dot_reusable() { return g_path; }
+after/src/go_string.rs:136:impl Str { pub(crate) fn go_path_dot_reusable(&self) -> bool { self.1 == 0 && self.2 == 1 && self.0.capacity() == 1 && self.0.as_slice() == b"." } }

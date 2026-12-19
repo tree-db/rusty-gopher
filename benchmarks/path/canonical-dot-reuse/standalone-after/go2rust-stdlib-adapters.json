@@ -1,0 +1,1 @@
+{"provided":["internal/bytealg.IndexByteString","internal/bytealg.LastIndexByteString","unicode/utf8.DecodeRuneInString"]}
