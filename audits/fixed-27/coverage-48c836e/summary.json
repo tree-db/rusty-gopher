@@ -1,0 +1,148 @@
+{
+  "schema": "rusty-gopher-fixed-27/v1",
+  "compiler": {
+    "source_commit": "48c836e42bc2209f42bbf79a3c2ef818eb6b4a1e",
+    "source_tree": "4b132eab07213025766a87388e08e9eca6e44183",
+    "executable_sha256": "6b9a9b5e052dba1c53c4d5eac9c7af6ee837808362aa8dce364fd4935be4c58b",
+    "build_flags": [
+      "-p",
+      "2",
+      "-trimpath",
+      "-buildvcs=false"
+    ],
+    "toolchain_environment": {
+      "CGO_ENABLED": "0",
+      "GOOS": "linux",
+      "GOARCH": "amd64",
+      "GOAMD64": "v1",
+      "GOEXPERIMENT": "",
+      "GOFLAGS": ""
+    }
+  },
+  "candidate_recheck": {
+    "executable_sha256": "c126859b47b6d72cdd0992d2ea4a41de4035f1fcc0416efca95d5599a4159f9b",
+    "binary_identity_claimed": false,
+    "admission_tsv_identical": true
+  },
+  "toolchain": {
+    "go_version": "go1.26.3 linux/amd64",
+    "rustc_version": "1.93.1",
+    "cargo_version": "1.93.1",
+    "distribution_pins": {
+      "go": {
+        "sha256": "2b2cfc7148493da5e73981bffbf3353af381d5f93e789c82c79aff64962eb556",
+        "url": "https://dl.google.com/go/go1.26.3.linux-amd64.tar.gz"
+      },
+      "rustc": {
+        "sha256": "b9db2636f5a101c4cdaf46a26f8a0c8e4b5767ecdb02ae9c7ccc3ead577732bc",
+        "url": "https://static.rust-lang.org/dist/2026-02-12/rustc-1.93.1-x86_64-unknown-linux-gnu.tar.xz"
+      },
+      "rust-std": {
+        "sha256": "82c4e41268f1741e4eb68796aeb6ca5042406ae858dd56144155c4ef8d87d8b6",
+        "url": "https://static.rust-lang.org/dist/2026-02-12/rust-std-1.93.1-x86_64-unknown-linux-gnu.tar.xz"
+      },
+      "cargo": {
+        "sha256": "dbf12e8fd2a245a6bdd9f6c8df267cb2c25b0c56866ee91d8321337df0a00ddb",
+        "url": "https://static.rust-lang.org/dist/2026-02-12/cargo-1.93.1-x86_64-unknown-linux-gnu.tar.xz"
+      }
+    }
+  },
+  "treedb": {
+    "source_commit": "22da88099fea4148bbf2580222b52508132bce8b",
+    "source_tree": "07f100a365fbdf1bf106cbba77f6626e318b99c3",
+    "go_mod_sha256": "b2986ca9e0940c3f97020d32f2ffe497f0b4877a8708a5f6f196082955c792a6",
+    "go_sum_sha256": "2c17882f04de6654f0c9004055ad574f853689c0da37a90f5915a170b4e17aab",
+    "module_policy": "offline, verified original go.sum with the previously seeded module cache"
+  },
+  "input_manifests": {
+    "stock.tsv": "8f43652916b27476875783cd367e468d350155fbf38df8886343512800913c94",
+    "treedb.tsv": "169930a276cd444cee313e57901e7777515062d55b0303ccd2ebef333d0bd96e"
+  },
+  "profile": {
+    "append": "go1.26.3-linux-amd64-v1-heap",
+    "exception": {
+      "treedb/internal/jsonsimd": "go1.26.3-linux-amd64-v1-heap-purego"
+    },
+    "stock_default_append_retested": false,
+    "rust_layout": "legacy",
+    "rust_profiles": [
+      "debug",
+      "release"
+    ]
+  },
+  "counts": {
+    "packages": 27,
+    "production_builds": 10,
+    "complete_original_suites": 5,
+    "paired_original_roots": 34,
+    "by_cohort": {
+      "stock": {
+        "packages": 16,
+        "production_builds": 7,
+        "production_packages": [
+          "encoding/ascii85",
+          "encoding/hex",
+          "go/version",
+          "math/bits",
+          "path",
+          "unicode/utf16",
+          "unicode/utf8"
+        ],
+        "complete_original_suites": 3,
+        "suite_packages": [
+          "encoding/ascii85",
+          "encoding/hex",
+          "go/version"
+        ],
+        "paired_original_roots": 30
+      },
+      "treedb": {
+        "packages": 11,
+        "production_builds": 3,
+        "production_packages": [
+          "internal/jsonsimd",
+          "internal/mvcckey",
+          "internal/strictjson"
+        ],
+        "complete_original_suites": 2,
+        "suite_packages": [
+          "internal/jsonsimd",
+          "internal/strictjson"
+        ],
+        "paired_original_roots": 4
+      }
+    }
+  },
+  "admission": {
+    "rows": 54,
+    "atomic_compiler_refusals": 39,
+    "unresolved": 0
+  },
+  "difference_vs_308": {
+    "source_commit": "ea6bb77bc5866db1da19044a94982c3b056d640f",
+    "production_build_change": 0,
+    "complete_suite_change": 0,
+    "first_diagnostic_changes": [
+      {
+        "cohort": "treedb",
+        "package": "internal/rabitq",
+        "mode": "omit",
+        "before": {
+          "path": "internal/rabitq/rabitq.go",
+          "line": 437,
+          "detail": "Go binary32 formatting not lowered"
+        },
+        "after": {
+          "path": "internal/rabitq/rabitq.go",
+          "line": 58,
+          "detail": "direct returned fmt.Sprintf bytes require the pinned no-inline append profile"
+        }
+      }
+    ]
+  },
+  "receipts_sha256": {
+    "admission.tsv": "bdf9ffceb606f38d1fd87090962cefdafd7c2b5353a1638e583689e8b42df8a0",
+    "native.tsv": "27ff88e556d5e746cfed8eacec6f537712a9be9f3807971dfa8b5faba9717859",
+    "original-roots.tsv": "e33f462be3f531046597d657d48698561801f3433d47a6d34c4b684624d16534"
+  }
+}
