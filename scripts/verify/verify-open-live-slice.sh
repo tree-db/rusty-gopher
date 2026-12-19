@@ -2,6 +2,12 @@
 set -euo pipefail
 [[ $# == 3 ]] || { echo "usage: $0 GO2RUST LO_GIT_CHECKOUT NEW_RESULTS" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
+archive="$root/evidence/lo-open-live-slice"
+if [[ ! -d "$root/evidence" || -L "$root/evidence" || ! -d "$archive" || -L "$archive" ]]; then
+    printf '%s\n' 'required Lo replay archive must be a real directory: evidence/lo-open-live-slice' >&2
+    exit 2
+fi
+(cd "$archive"; sha256sum -c --quiet --strict SHA256SUMS)
 cli=$(realpath "$1")
 upstream=$(realpath "$2")
 results=$3
@@ -129,14 +135,10 @@ r = json.loads(pathlib.Path(sys.argv[1]).read_text())
 assert r["code"] == "unsupported" and r["path"] == sys.argv[3] and sys.argv[2] in r["detail"], r
 PY
 done
-archive="$root/evidence/lo-open-live-slice"
-if [[ -d "$archive" ]]; then
-    (cd "$archive"; sha256sum -c --quiet SHA256SUMS)
-    for c in native generated-integer generated-words; do
-        diff -r "$archive/$c" "$results/$c"
-    done
-    for f in "$archive"/observations/*; do
-        cmp "$f" "$results/${f##*/}"
-    done
-fi
+for c in native generated-integer generated-words; do
+    diff -r "$archive/$c" "$results/$c"
+done
+for f in "$results"/*.stdout "$results"/*.refused.json; do
+    cmp "$archive/observations/${f##*/}" "$f"
+done
 printf 'PASS: whole pinned production package, 2 typed Go consumers, 2 direct external Rust consumers, deterministic output, mutation and 6 atomic refusals; original ExampleReverse Go named-file oracle only\n'
