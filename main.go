@@ -53,6 +53,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	stockPathReturnReuse bool
+	usesPathDotReturnReuse bool
 	usesModernTimerDemo bool
 	usesModernTimeoutDemo bool
 	stockScannerBufio bool
@@ -720,6 +722,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	c := &Compiler{root: root, workspaceOff: selector != "", fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
 	if standard != nil {
 		c.stockArithmetic = standard.arithmetic()
+		c.stockPathReturnReuse = standard.want["path"]
 		if standard.want["internal/stringslite"] {
 			c.stockStringliteBytes = readBytealgPinnedSource(root, stockStringlitePath, stockStringliteSHA)
 		}
@@ -1077,6 +1080,8 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	pathDotReturn *ast.ReturnStmt
+	pathDotParam *types.Var
 	checkedPointerValueMethods bool
 	mutableRecordEmission bool
 	pureCursor *pureByteCursor
@@ -3784,6 +3789,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if len(n.Results) != 1 {
 			e.reject(n, "return arity")
 		}
+		if e.pathDotReturn == n && e.pathDotParam != nil {
+			e.c.usesPathDotReturnReuse = true
+			id := name(e.pathDotParam.Name())
+			return "if "+id+".go_path_dot_reusable() { return "+id+"; }\nreturn "+e.eval(n.Results[0], ret)+";\n"
+		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
 		if out := e.linkedIntListPrint(n); out != "" {
@@ -4585,6 +4595,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkIOOwnershipStores(f.Body)
 	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && !e.test && e.genericName == ""
 	e.checkMapOrder(f.Body)
+	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
 	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if p := e.c.plainStringRecover; p != nil && p.main == f {
 		code = e.plainStringRecoverBody(code, p)
@@ -5267,10 +5278,14 @@ func (c *Compiler) emit() {
 	c.emitChecksumIEEE()
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 || c.stringTransforms != 0 {
+	sharedStringStorage := c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 || c.stringTransforms != 0
+	if sharedStringStorage {
 		c.useSharedStringStorage()
 	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)
+	}
+	if c.usesPathDotReturnReuse {
+		c.emitPathDotReuseRuntime(sharedStringStorage)
 	}
 	if c.usesStringIndexRange || c.usesAdvancedWidth {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], runeOffsetRuntime...)
