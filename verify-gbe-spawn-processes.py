@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Closed child/pipes replay; runs no Bash, networks or arbitrary programs."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess as sp
+import sys
+
+if len(sys.argv) != 5:
+    sys.exit("verify-gbe-spawn-processes.py OLD NEW PINNED_GOBYEXAMPLE FRESH")
+OLD, NEW, UPSTREAM, OUT = map(lambda s: Path(s).resolve(), sys.argv[1:])
+OUT.mkdir(mode=0o700, parents=True)
+def run(args,cwd=None,env=None):
+    p=sp.run(list(map(str,args)),cwd=cwd,env=env,capture_output=True,timeout=45)
+    if p.returncode: raise RuntimeError((args,p.returncode,p.stdout[-2000:],p.stderr[-2000:]))
+    return p.stdout
+def check(b,msg):
+    if not b: raise RuntimeError(msg)
+def sha(f):
+    return hashlib.sha256(f.read_bytes()).hexdigest()
+def say(*a): print(*a,flush=True)
+lesson=UPSTREAM/"examples/spawning-processes/spawning-processes.go"
+pin="928e2a97150e9dfbcad8d906eaa02db655ff25b9a66b1f187e56ea8979da4c67"
+check(sha(lesson)==pin,"wrong upstream Go file")
+check(run(["git","-C",UPSTREAM,"rev-parse","HEAD"]).strip()==b"0383d41ee84bd75e07cd5603944af1613477f421","wrong upstream pin")
+check(b"go1.26.3 linux/amd64" in run(["go","version"]),"wrong Go")
+check(b"rustc 1.93.1 " in run(["rustc","-V"]),"wrong Rust")
+native=OUT/"native-tools";native.mkdir()
+for tool in ("cargo","rustc","rustdoc","cc","gcc","as","ld","ar"):
+    p=shutil.which(tool)
+    if p: (native/tool).symlink_to(p)
+env={**os.environ,"PATH":str(native),"CARGO_HOME":str(OUT/"home"),"CARGO_TARGET_DIR":str(OUT/"target"),"CARGO_NET_OFFLINE":"true","CARGO_INCREMENTAL":"0","CARGO_PROFILE_DEV_DEBUG":"0"}
+check(shutil.which("go",path=str(native)) is None,"Go leaked into native tool path")
+def create(name,source):
+    d=OUT/("source-"+name);d.mkdir()
+    (d/(name+".go")).write_bytes(source)
+    (d/"go.mod").write_text(f"module example.invalid/{name}\n\ngo 1.26.3\n")
+    return d
+def translate(c,d,dest):
+    return sp.run([c,"translate","--source",d,"--package",".","--tests","omit","--postprocess","none","--out",dest],capture_output=True,timeout=45)
+main=create("spawning-processes",lesson.read_bytes())
+baseline=translate(OLD,main,OUT/"baseline")
+check(baseline.returncode and not (OUT/"baseline").exists() and b"unsupported" in baseline.stdout+baseline.stderr,"baseline did not refuse")
+say("Baseline:",baseline.stderr.decode().strip())
+def build(d,name):
+    go=OUT/(name+"-go")
+    run(["go","build","-buildvcs=false","-o",go,"."],cwd=d)
+    dest=OUT/("generated-"+name)
+    p=translate(NEW,d,dest)
+    check(p.returncode==0,(name,p.stdout,p.stderr))
+    manifest=json.loads((dest/"go2rust-manifest.json").read_text())["files"]
+    src=next(d.glob("*.go"))
+    check(len(manifest)==1 and manifest[0]["go"]==src.name and manifest[0]["sha256"]==sha(src),"one-to-one manifest")
+    check(b"go_spawn_processes::CheckedCommand::new" in (dest/manifest[0]["rust"]).read_bytes(),"wrong lowering")
+    binaries=[go]
+    for prof in ("debug","release"):
+        run(["cargo","build","--offline"]+(["--release"] if prof=="release" else []),cwd=dest,env=env)
+        bin=OUT/(name+"-"+prof);shutil.copyfile(OUT/"target"/prof/"go2rust-output",bin);bin.chmod(0o700);binaries.append(bin)
+    return binaries
+child=r'''
+#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <stdlib.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+extern char **environ;
+
+static void hx(int fd,const char *tag, const unsigned char *s, size_t n) {
+    dprintf(fd,"%s:",tag);for(size_t i=0;i<n;i++)dprintf(fd,"%02x",s[i]);dprintf(fd,"\n");
+}
+static int mark(int ac,char **av, int stdout_pipe, int stderr_pipe, int stdin_pipe){
+    const char *s=getenv("TRACE_FD");if(!s)return 94;
+    int fd=atoi(s);
+    dprintf(fd,"child=%ld parent=%ld\n",(long)getpid(),(long)getppid());
+    for(int i=0;i<ac;i++)hx(fd,"arg",(unsigned char*)av[i],strlen(av[i]));
+    for(char **e=environ;*e;e++)hx(fd,"env",(unsigned char*)*e,strlen(*e));
+    char where[8192];if(!getcwd(where,sizeof(where)))return 95;
+    hx(fd,"cwd",(unsigned char*)where,strlen(where));
+    struct sigaction sa;if(sigaction(SIGPIPE,NULL,&sa)||sa.sa_handler!=SIG_DFL)return 96;
+    struct stat st;
+    if(fstat(0,&st)||(stdin_pipe?!S_ISFIFO(st.st_mode):!S_ISCHR(st.st_mode)))return 97;
+    if(fstat(1,&st)||(stdout_pipe?!S_ISFIFO(st.st_mode):!S_ISCHR(st.st_mode)))return 98;
+    if(fstat(2,&st)||(stderr_pipe?!S_ISFIFO(st.st_mode):!S_ISCHR(st.st_mode)))return 99;
+    return 0;
+}
+int main(int ac,char **av) {
+    if(!strcmp(av[0],"grep")){
+        int x=mark(ac,av,1,0,1);if(x)return x;
+        char input[256];size_t n=fread(input,1,sizeof(input),stdin);
+        const char want[]="hello grep\ngoodbye grep";
+        if(ac!=2||strcmp(av[1],"hello")||n!=sizeof(want)-1||memcmp(input,want,n))return 90;
+        fputs("hello grep\n",stdout);return 0;
+    }
+    int x=mark(ac,av,1,1,0);if(x)return x;
+    if(!strcmp(av[0],"date")){
+        if(ac==1){const unsigned char b[]={'d','a','t','e',' ',0xff,'\n'};fwrite(b,1,sizeof(b),stdout);return 0;}
+        if(ac!=2||strcmp(av[1],"-x"))return 91;
+        // Fill both streams enough to require real concurrent draining.
+        if(getenv("LARGE_STDERR")){
+            char block[8192];memset(block,'!',sizeof(block));
+            for(int i=0;i<8192;i++)if(fwrite(block,1,sizeof(block),stderr)!=sizeof(block))return 101;
+            // Read only the live launcher (our parent), after 64 MiB has
+            // passed through its stderr pipe. A collecting parent cannot
+            // hide its peak by freeing the accumulation on command return.
+            char path[128];snprintf(path,sizeof(path),"/proc/%ld/status",(long)getppid());
+            FILE *status=fopen(path,"r");if(!status)return 102;
+            char line[256];long hwm=-1;
+            while(fgets(line,sizeof(line),status))if(sscanf(line,"VmHWM: %ld kB",&hwm)==1)break;
+            fclose(status);if(hwm<0)return 103;
+            dprintf(atoi(getenv("TRACE_FD")),"parent_peak_kib=%ld\n",hwm);
+        }else{
+            for(int i=0;i<163840;i++)fputc('!',stderr);
+        }
+        for(int i=0;i<163840;i++)fputc('?',stdout);
+        return 23;
+    }
+    if(!strcmp(av[0],"bash")){
+        if(ac!=3||strcmp(av[1],"-c")||strcmp(av[2],"ls -a -l -h"))return 92;
+        // This binary only records argv; never parse or run the string.
+        fputs("literal shell argument delivered, not evaluated\n",stdout);return 0;
+    }
+    if(!strcmp(av[0],"probe")){
+        if(ac!=2||memcmp(av[1],"byte\xff",6)!=0)return 93;
+        fwrite("probe\0\xff",1,7,stdout);return 18;
+    }
+    return 100;
+}
+'''
+c=OUT/"trusted-child.c";c.write_text(child)
+exe=OUT/"trusted-child";run(["cc","-O2","-Wall","-Werror","-std=c11","-o",exe,c])
+for d in ("tools","system-grep","tools-no-grep","probe-dir","invalid","empty","cwd","not-exec"):
+    (OUT/d).mkdir()
+for d,names in (("tools",("date","grep","bash")),("tools-no-grep",("date","bash")),("cwd",("date",)),("system-grep",("date","bash")),("probe-dir",("probe",))):
+    for name in names: (OUT/d/name).symlink_to(exe)
+grep=Path("/usr/bin/grep")
+grep_sha=sha(grep)
+# Pin the system executable rather than resolving a role through ambient PATH.
+check(grep_sha=="bd6686bf7a650a9717fd7e73fdb07dc63b70547a1da41bce093c56df937a66eb","unrecognized /usr/bin/grep; verify the host pin")
+(OUT/"system-grep"/"grep").symlink_to(grep)
+(OUT/"invalid"/"date").write_bytes(b"\x7fELF\x00")
+(OUT/"invalid"/"date").chmod(0o700)
+(OUT/"not-exec"/"date").write_bytes(b"inert bytes\n")
+(OUT/"not-exec"/"date").chmod(0o600)
+rows=[]
+def paired(label,bins,path,want,err=b"",status=0,children=0,stderr_bound=False):
+    observations=[]
+    peaks=[]
+    for i,cmd in enumerate(bins):
+        trace=OUT/("trace-"+label+"-"+str(i))
+        with trace.open("w+b") as fd:
+            env={b"PATH":os.fsencode(path),b"LC_ALL":b"C",b"LANG":b"C",b"TZ":b"UTC",b"GOTRACEBACK":b"none",
+                 b"TRACE_FD":str(fd.fileno()).encode(),b"RAW":b"\xfe\xff"}
+            if stderr_bound:env[b"LARGE_STDERR"]=b"1"
+            p=sp.Popen([cmd],cwd=OUT/"cwd",env=env,pass_fds=[fd.fileno()],start_new_session=True,
+                       stdout=sp.PIPE,stderr=sp.PIPE,stdin=sp.DEVNULL)
+            try:o,e=p.communicate(timeout=8)
+            except sp.TimeoutExpired:
+                import signal
+                os.killpg(p.pid,signal.SIGKILL);p.communicate();raise
+            fd.seek(0);raw=fd.read().splitlines()
+        pp=[]
+        peak=None
+        for line in raw:
+            if line.startswith(b"parent_peak_kib="):
+                check(peak is None,(label,"duplicate peak record"))
+                peak=int(line.removeprefix(b"parent_peak_kib="))
+            elif line.startswith(b"child="):
+                a,b=line.split()
+                check(b==f"parent={p.pid}".encode() and a!=f"child={p.pid}".encode(),(label,"spawn parent/child identity",line))
+                pp.append(b"distinct child of this program")
+            else: pp.append(line)
+        check(pp.count(b"distinct child of this program")==children,(label,"child count",raw))
+        if stderr_bound:
+            check(peak is not None and 0<peak<32*1024,(label,"stderr accumulation exceeded 32 MiB RSS",peak))
+            peaks.append(peak)
+        else:
+            check(peak is None,(label,"unexpected RSS probe"))
+        check((o,e,p.returncode)==(want,err,status),(label,i,(o,e,p.returncode),(want,err,status)))
+        observations.append((o,e,p.returncode,pp))
+    check(observations[0]==observations[1]==observations[2],(label,"parity",observations))
+    row={"case":label,"matched_rust_profiles":2,"checked_children":children,"stdout_sha256":hashlib.sha256(want).hexdigest(),"exit":status}
+    if stderr_bound:
+        row["parent_peak_kib_go_rust_debug_rust_release"]=peaks
+        say("64 MiB stderr sender; parent peak KiB Go/Rust debug/Rust release:",*peaks)
+    rows.append(row)
+    say(label+": Go=Rust debug/release; checked children:",children)
+bins=build(main,"original")
+first=b"> date\ndate \xff\n\ncommand exit rc = 23\n> grep hello\n"
+last=b"> ls -a -l -h\nliteral shell argument delivered, not evaluated\n\n"
+paired("original-controlled-tools",bins,OUT/"tools",first+b"hello grep\n\n"+last,children=4)
+paired("bounded-stderr",bins,OUT/"tools",first+b"hello grep\n\n"+last,children=4,stderr_bound=True)
+paired("real-gnu-grep",bins,OUT/"system-grep",first+b"hello grep\n\n"+last,children=3)
+paired("ignored-unstarted-pipe",bins,OUT/"tools-no-grep",first+b"\n"+last,children=3)
+paired("PATH-noexec-then-good",bins,str(OUT/"not-exec")+":"+str(OUT/"tools"),first+b"hello grep\n\n"+last,children=4)
+paired("PATH-miss",bins,OUT/"empty",b"",b'panic: exec: "date": executable file not found in $PATH\n',2)
+paired("PATH-relative",bins,".:"+str(OUT/"tools"),b"",b'panic: exec: "date": cannot run executable found relative to current directory\n',2)
+paired("no-implicit-shell-on-ENOEXEC",bins,OUT/"invalid",b"",b"panic: fork/exec "+os.fsencode(OUT/"invalid"/"date")+b": exec format error\n",2)
+other=r'''package main
+import (fail "errors"; display "fmt"; processes "os/exec")
+func main(){
+  out, outcome:=processes.Command("probe","byte\xff").Output()
+  if outcome!=nil {
+    if issue, right := fail.AsType[*processes.ExitError](outcome);right {
+       code:=issue.ExitCode()
+       display.Println("native",code,string(out))
+    } else {panic(outcome)}
+  }
+  _, check:=processes.Command("never-present").Output()
+  if nil!=check {
+    if missing, right := fail.AsType[*processes.Error](check);right {
+        display.Println("lookup",missing)
+    } else {panic(check)}
+  }
+}
+'''.encode()
+other_rust=build(create("other",other),"other")
+paired("typed-aliased-lookups-and-child-error",other_rust,OUT/"probe-dir",b'native 18 probe\x00\xff\nlookup exec: "never-present": executable file not found in $PATH\n',children=1)
+refusals={
+ "nonconstant-command":lesson.read_bytes().replace(b'exec.Command("date")',b'exec.Command(fmt.Sprint("date"))',1),
+ "argument-splat":lesson.read_bytes().replace(b'exec.Command("date", "-x")',b'exec.Command("date", []string{"-x"}...)',1),
+ "wait-before-drain":lesson.read_bytes().replace(b'grepBytes, _ := io.ReadAll(grepOut)\n\tgrepCmd.Wait()',b'grepCmd.Wait()\n\tgrepBytes, _ := io.ReadAll(grepOut)'),
+ "changed-pipe-data":lesson.read_bytes().replace(b'grepIn.Write([]byte("hello grep\\ngoodbye grep"))',b'grepIn.Write([]byte(fmt.Sprint("hello grep\\ngoodbye grep")))'),
+ "different-AsType":other.replace(b'fail.AsType[*processes.Error]',b'fail.AsType[error]'),
+ "relative-program":other.replace(b'processes.Command("never-present")',b'processes.Command("./never-present")'),
+}
+for label,data in refusals.items():
+    d=create("reject-"+label,data)
+    run(["go","test","-buildvcs=false","-run","^$","."],cwd=d)
+    dest=OUT/("refusal-"+label)
+    r=translate(NEW,d,dest)
+    check(r.returncode!=0 and not dest.exists() and b"unsupported" in r.stdout+r.stderr,(label,r.stdout,r.stderr))
+say(f"{len(rows)} runtime cases x2 Go-free Rust profiles; {len(refusals)} Go-valid compile refusals; no shell run.")
+(OUT/"observations.json").write_text(json.dumps({"before":sha(OLD),"after":sha(NEW),"upstream":pin,"gnu_grep_sha256":grep_sha,"cases":rows,"refusals":list(refusals)},indent=2)+"\n")

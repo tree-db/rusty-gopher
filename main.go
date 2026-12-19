@@ -90,6 +90,7 @@ type Compiler struct {
 	nativeXML *closedXMLPlan
 	nativeEnv *closedEnvPlan
 	nativeExecReplace *execReplacePlan
+	nativeSpawn *spawnPlan
 	stockExecPath bool
 	nativeMutex *closedMutexPlan
 	nativeTextTemplates *nativeTemplatePlan
@@ -4782,6 +4783,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if p := e.c.nativeExecReplace; p != nil && f == p.main { return p.render(e.c.readableName(e.p.Info.Defs[f.Name], f.Name.Name)), true }
+	if p := e.c.nativeSpawn; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeEnv; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeStdinLines; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeTextTemplates; p != nil && f == p.main { return p.body, true }
@@ -5125,6 +5127,7 @@ func (c *Compiler) emit() {
 	c.collectNativeXML()
 	c.collectNativeEnvCommand()
 	c.collectExecReplacement()
+	c.collectSpawnProcesses()
 	c.collectNativeMutexCounters()
 	c.collectTerminalExit()
 	c.collectTerminalStringPanic()
@@ -5325,6 +5328,7 @@ func (c *Compiler) emit() {
 	c.emitNativeURL(&top)
 	c.emitNativeXML(&top)
 	c.emitExecReplacement(&top)
+	c.emitSpawnProcesses(&top)
 	if c.nativeEnv != nil {
 		top.WriteString("mod go_env_command;\n")
 		c.files["src/go_env_command.rs"] = []byte(nativeEnvRuntime)
@@ -5471,6 +5475,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeURL; p != nil && p.imports[im] { continue }
 							if p := c.nativeXML; p != nil && p.imports[im] { continue }
 							if p := c.nativeExecReplace; p != nil && p.imports[im] { continue }
+							if p := c.nativeSpawn; p != nil && p.imports[im] { continue }
 							if p := c.nativeEnv; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }

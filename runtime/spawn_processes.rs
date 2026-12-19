@@ -1,0 +1,185 @@
+use crate::go_env_command::Environment;
+use crate::go_exec_replace::{command_environment, errno_text, execve, find, go_panic};
+use std::{
+    ffi::{c_char, CString, OsStr},
+    io::{self, Read, Write},
+    os::unix::{ffi::OsStrExt, process::{CommandExt, ExitStatusExt}},
+    process::{Child, Command, ExitStatus, Stdio},
+    ptr,
+};
+
+pub(crate) enum Failure {
+    Lookup(Vec<u8>),
+    Exit(ExitStatus),
+    Other(Vec<u8>),
+}
+
+impl Failure {
+    pub(crate) fn is_lookup(&self) -> bool { matches!(self, Self::Lookup(_)) }
+    pub(crate) fn is_exit(&self) -> bool { matches!(self, Self::Exit(_)) }
+
+    pub(crate) fn exit_code(&self) -> i32 {
+        match self {
+            Self::Exit(s) => s.code().unwrap_or(-1),
+            _ => unreachable!("checked ExitError branch"),
+        }
+    }
+    pub(crate) fn text(&self) -> Vec<u8> {
+        match self {
+            Self::Lookup(s) | Self::Other(s) => s.clone(),
+            Self::Exit(s) => {
+                if let Some(code) = s.code() { return format!("exit status {code}").into_bytes(); }
+                let sig = s.signal().unwrap_or(0);
+                let extra = if s.core_dumped() { " (core dumped)" } else { "" };
+                format!("signal: {}{extra}", signal_text(sig)).into_bytes()
+            }
+        }
+    }
+}
+
+pub(crate) fn panic_error(err: &Failure) -> ! { go_panic(b"", &err.text()) }
+
+pub(crate) fn print_line(parts: &[&[u8]]) {
+    let mut w = io::stdout().lock();
+    for (i, p) in parts.iter().enumerate() {
+        if i != 0 { let _ = w.write_all(b" "); }
+        let _ = w.write_all(p);
+    }
+    let _ = w.write_all(b"\n");
+    let _ = w.flush();
+}
+
+struct ExecVector {
+    _strings: Vec<CString>,
+    pointers: Vec<*const c_char>,
+}
+
+impl ExecVector {
+    fn from_bytes<'a>(items: impl Iterator<Item = &'a [u8]>) -> io::Result<Self> {
+        let strings = items.map(CString::new).collect::<Result<Vec<_>, _>>()
+            .map_err(|_| io::Error::from_raw_os_error(22))?;
+        let pointers = strings.iter().map(|s| s.as_ptr()).chain(std::iter::once(ptr::null())).collect();
+        Ok(Self { _strings: strings, pointers })
+    }
+    fn as_ptr(&self) -> *const *const c_char { self.pointers.as_ptr() }
+}
+
+fn discard_stderr(mut stderr: impl Read) -> io::Result<()> {
+    let mut scratch = [0u8; 8192];
+    loop {
+        match stderr.read(&mut scratch) {
+            Ok(0) => return Ok(()),
+            Ok(_) => {}
+            Err(ref e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn copier_error(e: io::Error) -> Failure {
+    Failure::Other([b"read |0: ".as_slice(), &errno_text(e.raw_os_error().unwrap_or(5))].concat())
+}
+
+// The raw pointers refer into immutable CString heap allocations owned by
+// the same vector. Its pointees do not move and nobody mutates them. Only
+// the executing child reads the pointers after synchronous fork.
+unsafe impl Send for ExecVector {}
+unsafe impl Sync for ExecVector {}
+
+pub(crate) struct CheckedCommand {
+    file: Result<CString, Failure>,
+    argv: &'static [&'static [u8]],
+    env: Environment,
+}
+
+impl CheckedCommand {
+    pub(crate) fn new(name: &[u8], prefix: &[u8], argv: &'static [&'static [u8]]) -> Self {
+        let env = command_environment();
+        // Go Command does the lookup at construction, not after its pipes open.
+        let file = find(name, &env)
+            .map_err(|msg| Failure::Lookup([prefix, msg].concat()));
+        Self { file, argv, env }
+    }
+
+    fn start(self, piped_input: bool) -> Result<Child, Failure> {
+        let file = self.file?;
+        let native = |op: &[u8], e: io::Error| {
+            Failure::Other([op, b" ", file.as_bytes(), b": ", &errno_text(e.raw_os_error().unwrap_or(5))].concat())
+        };
+        let records = self.env.into_records();
+        let args = ExecVector::from_bytes(self.argv.iter().copied()).map_err(|e| native(b"fork/exec",e))?;
+        let vars = ExecVector::from_bytes(records.iter().map(Vec::as_slice)).map_err(|e| native(b"fork/exec",e))?;
+        let cfg = if piped_input { Stdio::piped() } else { Stdio::null() };
+        // Output() uses actual stdout and stderr pipes. The explicit pipe
+        // sequence only has stdout piped; it did not configure stderr.
+        let mut cmd = Command::new(OsStr::from_bytes(file.as_bytes()));
+        cmd.stdin(cfg).stdout(Stdio::piped())
+            .stderr(if piped_input { Stdio::null() } else { Stdio::piped() });
+        let child_file = file.clone();
+        // std owns the fork, descriptors, error reporting pipe and child PID.
+        // This hook either succeeds at direct execve or returns its errno:
+        // it never falls through to libc's execvp and shell fallback. The
+        // hook only reads prepared immutable storage, calls execve, and
+        // returns the captured errno. No allocation, lock, or I/O in the hook.
+        unsafe {
+            cmd.pre_exec(move || {
+                execve(child_file.as_ptr(), args.as_ptr(), vars.as_ptr());
+                Err(io::Error::last_os_error())
+            });
+        }
+        cmd.spawn().map_err(|e| native(b"fork/exec",e))
+    }
+
+    pub(crate) fn output(self) -> (Vec<u8>, Option<Failure>) {
+        let mut child = match self.start(false) {
+            Ok(child) => child,
+            Err(e) => return (Vec::new(), Some(e)),
+        };
+        // Go's Output drains stderr into a bounded prefix/suffix saver.
+        // This subset cannot read ExitError.Stderr, so discard its contents
+        // but keep a real pipe and drain it independently of stdout.
+        let (report, errors) = std::sync::mpsc::sync_channel(2);
+        let drainer = child.stderr.take().and_then(|stderr| {
+            let tx = report.clone();
+            match std::thread::Builder::new().spawn(move || {
+                if let Err(e) = discard_stderr(stderr) { let _ = tx.send(copier_error(e)); }
+            }) {
+                Ok(thread) => Some(thread),
+                Err(e) => {
+                    // The unscheduled closure drops its stderr handle.
+                    let _ = report.send(Failure::Other(errno_text(e.raw_os_error().unwrap_or(5))));
+                    None
+                }
+            }
+        });
+        let mut stdout = Vec::new();
+        if let Some(mut pipe) = child.stdout.take() {
+            if let Err(e) = pipe.read_to_end(&mut stdout) { let _ = report.send(copier_error(e)); }
+            // Close even on a read error before waiting for the child.
+        }
+        let status = child.wait();
+        let join_failed = drainer.is_some_and(|thread| thread.join().is_err());
+        let copy_error = errors.try_recv().ok().or_else(|| {
+            join_failed.then(|| Failure::Other(b"stderr copy thread failed".to_vec()))
+        });
+        let err = match status {
+            Err(e) => Some(Failure::Other(errno_text(e.raw_os_error().unwrap_or(5)))),
+            Ok(s) if !s.success() => Some(Failure::Exit(s)),
+            Ok(_) => copy_error,
+        };
+        (stdout, err)
+    }
+
+    pub(crate) fn pipe_input_output(self, input: &[u8]) -> Vec<u8> {
+        let Ok(mut p) = self.start(true) else { return Vec::new() };
+        let Some(mut writer) = p.stdin.take() else { unreachable!("piped stdin"); };
+        // The typed region does not inspect Write, Close, ReadAll, Start or
+        // Wait errors; this keeps Go's write, EOF, drain and wait order.
+        let _ = writer.write_all(input);
+        drop(writer);
+        let mut bytes = Vec::new();
+        if let Some(mut reader) = p.stdout.take() { let _ = reader.read_to_end(&mut bytes); }
+        let _ = p.wait();
+        bytes
+    }
+}

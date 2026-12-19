@@ -1,0 +1,84 @@
+{
+  "before": "af6919e261476baddfdb865db23aa8d8e124f4287980a3ffac3ad20fe9ca0d7d",
+  "after": "8aae4b56b78fa8eba3ab9b9defa3e279b4cfa6478afaaf20de6a6fcc2d40090d",
+  "upstream": "928e2a97150e9dfbcad8d906eaa02db655ff25b9a66b1f187e56ea8979da4c67",
+  "gnu_grep_sha256": "bd6686bf7a650a9717fd7e73fdb07dc63b70547a1da41bce093c56df937a66eb",
+  "cases": [
+    {
+      "case": "original-controlled-tools",
+      "matched_rust_profiles": 2,
+      "checked_children": 4,
+      "stdout_sha256": "515dd10ae0f4fa261715191098b02df0f57cdf59c77adb4bfb7f5fb7705c42c1",
+      "exit": 0
+    },
+    {
+      "case": "bounded-stderr",
+      "matched_rust_profiles": 2,
+      "checked_children": 4,
+      "stdout_sha256": "515dd10ae0f4fa261715191098b02df0f57cdf59c77adb4bfb7f5fb7705c42c1",
+      "exit": 0,
+      "parent_peak_kib_go_rust_debug_rust_release": [
+        2808,
+        1460,
+        1304
+      ]
+    },
+    {
+      "case": "real-gnu-grep",
+      "matched_rust_profiles": 2,
+      "checked_children": 3,
+      "stdout_sha256": "515dd10ae0f4fa261715191098b02df0f57cdf59c77adb4bfb7f5fb7705c42c1",
+      "exit": 0
+    },
+    {
+      "case": "ignored-unstarted-pipe",
+      "matched_rust_profiles": 2,
+      "checked_children": 3,
+      "stdout_sha256": "2610f0ffe40678a4384927c16dce4fd888d9e71b7b8570601c07ac5066b51a5e",
+      "exit": 0
+    },
+    {
+      "case": "PATH-noexec-then-good",
+      "matched_rust_profiles": 2,
+      "checked_children": 4,
+      "stdout_sha256": "515dd10ae0f4fa261715191098b02df0f57cdf59c77adb4bfb7f5fb7705c42c1",
+      "exit": 0
+    },
+    {
+      "case": "PATH-miss",
+      "matched_rust_profiles": 2,
+      "checked_children": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit": 2
+    },
+    {
+      "case": "PATH-relative",
+      "matched_rust_profiles": 2,
+      "checked_children": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit": 2
+    },
+    {
+      "case": "no-implicit-shell-on-ENOEXEC",
+      "matched_rust_profiles": 2,
+      "checked_children": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit": 2
+    },
+    {
+      "case": "typed-aliased-lookups-and-child-error",
+      "matched_rust_profiles": 2,
+      "checked_children": 1,
+      "stdout_sha256": "83e123efe6f8b1015d177ae9496602d2ac76cdcc4602239c9237ce6c30dfc967",
+      "exit": 0
+    }
+  ],
+  "refusals": [
+    "nonconstant-command",
+    "argument-splat",
+    "wait-before-drain",
+    "changed-pipe-data",
+    "different-AsType",
+    "relative-program"
+  ]
+}

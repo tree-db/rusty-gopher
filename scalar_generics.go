@@ -358,6 +358,12 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
+						if c.nativeSpawn != nil {
+							if id := c.nativeSpawn.asType[call]; id != nil {
+								direct[id] = true
+								return true
+							}
+						}
 						if c.recordErrorCalls[call] != nil {
 							// Only the earlier typed record-error proof can
 							// exempt this exact direct selector from the

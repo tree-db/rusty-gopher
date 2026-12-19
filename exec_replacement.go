@@ -33,7 +33,7 @@ func (plan *execReplacePlan) render(entry string) string {
 }
 
 func (c *Compiler) emitExecReplacement(top *strings.Builder) {
-	if c.nativeExecReplace == nil {
+	if c.nativeExecReplace == nil && c.nativeSpawn == nil {
 		return
 	}
 	top.WriteString("mod go_env_command;\nmod go_exec_replace;\n")
@@ -41,7 +41,7 @@ func (c *Compiler) emitExecReplacement(top *strings.Builder) {
 	// commands' runtime and emitted bytes unchanged.
 	c.files["src/go_env_command.rs"] = []byte(nativeEnvRuntime + "\nimpl Environment { pub(crate) fn into_records(self) -> Vec<Vec<u8>> { self.records } }\n")
 	var errs strings.Builder
-	errs.WriteString("\nfn errno_text(x: i32) -> Vec<u8> { match x {\n")
+	errs.WriteString("\npub(crate) fn errno_text(x: i32) -> Vec<u8> { match x {\n")
 	for i := 1; i <= 133; i++ {
 		fmt.Fprintf(&errs, "%d => %s.to_vec(),\n", i, rustLiteralByteString(syscall.Errno(i).Error()))
 	}

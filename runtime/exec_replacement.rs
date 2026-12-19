@@ -6,7 +6,7 @@ use std::{ffi::{c_char,c_int,c_long,CString,OsStr},io::{self,Write},os::unix::ff
            path::{Component,Path,PathBuf},ptr};
 
 extern "C" {
-    fn execve(path:*const c_char,argv:*const *const c_char,env:*const *const c_char)->c_int;
+    pub(crate) fn execve(path:*const c_char,argv:*const *const c_char,env:*const *const c_char)->c_int;
     fn syscall(n:c_long,...)->c_long;
     fn signal(sig:c_int, handler:usize)->usize;
 }
@@ -14,7 +14,7 @@ fn unsupported(msg:&[u8])->! {
     let mut e=io::stderr().lock(); let _=e.write_all(b"unsupported process-replacement profile: ");
     let _=e.write_all(msg); let _=e.write_all(b"\n"); std::process::exit(125)
 }
-fn go_panic(prefix:&[u8], msg:&[u8])->! {
+pub(crate) fn go_panic(prefix:&[u8], msg:&[u8])->! {
     let mut e=io::stderr().lock(); let _=e.write_all(b"panic: ");
     for &b in prefix.iter().chain(msg) { let _=e.write_all(&[b]); if b==b'\n'{let _=e.write_all(b"\t");} }
     let _=e.write_all(b"\n"); std::process::exit(2)
@@ -37,7 +37,7 @@ fn candidate(dir:&[u8],file:&[u8])->PathBuf {
     }
     cleaned.push(OsStr::from_bytes(file)); cleaned
 }
-fn find(file:&[u8], err_prefix:&[u8], env:&Environment)->CString {
+pub(crate) fn find(file:&[u8], env:&Environment)->Result<CString,&'static [u8]> {
     let search=env.get(b"PATH");
     if !search.is_empty() {
         for dir in search.split(|&b| b==b':') {
@@ -56,19 +56,23 @@ fn find(file:&[u8], err_prefix:&[u8], env:&Environment)->CString {
                 }
             }
             if !path.is_absolute(){
-                go_panic(err_prefix,b"cannot run executable found relative to current directory")
+                return Err(b"cannot run executable found relative to current directory")
             }
-            return cpath
+            return Ok(cpath)
         }
     }
-    go_panic(err_prefix,b"executable file not found in $PATH")
+    Err(b"executable file not found in $PATH")
 }
-pub(crate) fn replace(name:&[u8],error_prefix:&[u8],argv:&[&[u8]])->! {
+pub(crate) fn command_environment()->Environment {
     let env=Environment::capture();
     if env.get(b"GODEBUG").split(|&b|b==b',').any(|v|v.starts_with(b"execerrdot=")){
         unsupported(b"GODEBUG execerrdot override")
     }
-    let file=find(name,error_prefix,&env);
+    env
+}
+pub(crate) fn replace(name:&[u8],error_prefix:&[u8],argv:&[&[u8]])->! {
+    let env=command_environment();
+    let file=find(name,&env).unwrap_or_else(|why|go_panic(error_prefix,why));
     // Preserve argv[0], non-UTF-8 bytes, duplicate-key Go policy, environment
     // order, descriptors, cwd and PID. Unlike execvp/CommandExt::exec there
     // is no ENOEXEC retry through /bin/sh.
