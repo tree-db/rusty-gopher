@@ -274,6 +274,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = nativePrintfFeature
 	case len(c.errorPrints) != 0:
 		feature = errorStdoutFeature
+	case len(c.scalarPointerPrintSites) != 0:
+		feature = scalarPointerStdoutFeature
 	case len(c.recordPrints) != 0:
 		feature = recordStdoutFeature
 	case c.mapConsumerGraph():

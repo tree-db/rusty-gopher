@@ -52,6 +52,8 @@ type Package struct {
 }
 type Compiler struct {
 	boundedChannelCode map[*ast.FuncDecl]string
+	usesScalarPointerStdout bool
+	scalarPointerPrintSites map[*ast.CallExpr]bool
 	recursiveIntRecurrences map[*ast.FuncLit]*recursiveIntRecurrence
 	linkedIntList *linkedIntListPlan
 	pointerValueMethodOrderGraph bool
@@ -3182,6 +3184,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = nativePrintfFeature
 		case len(e.c.errorPrints) != 0:
 			guardedBuiltinGraph = errorStdoutFeature
+		case len(e.c.scalarPointerPrintSites) != 0:
+			guardedBuiltinGraph = scalarPointerStdoutFeature
 		case len(e.c.recordPrints) != 0:
 			guardedBuiltinGraph = recordStdoutFeature
 		case e.c.closedValueIfaceOrder:
@@ -3668,6 +3672,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitErrorPrintln(n); out != "" {
+			return out
+		}
+		if out := e.emitScalarPointerStdout(n); out != "" {
 			return out
 		}
 		if out := e.emitClosedIfacePrintln(n); out != "" {
@@ -4514,6 +4521,7 @@ func (c *Compiler) emit() {
 	c.collectErrorPrints()
 	c.collectLiteralNumericCalls()
 	c.collectRecordPrints()
+	c.collectScalarPointerStdout()
 	c.collectMapValueConsumers()
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
@@ -5103,6 +5111,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesScalarPointerDiagnostic {
 			rt += scalarPointerDiagnosticRuntime
+		}
+		if c.usesScalarPointerStdout {
+			rt += scalarPointerStdoutRuntime
 		}
 		if c.usesScalarPointerIdentity {
 			rt += scalarPointerIdentity
