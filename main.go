@@ -4726,6 +4726,7 @@ func (c *Compiler) emit() {
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
 	c.collectNativeWorkerPool()
+	c.collectDetachedPrintWorkers()
 	c.collectModernTimerDemo()
 	c.collectSleepingSelect()
 	c.collectBoundedAtomicGroup()
