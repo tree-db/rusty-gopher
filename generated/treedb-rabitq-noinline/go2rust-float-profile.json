@@ -1,0 +1,18 @@
+{
+  "go_profile": "go1.26.3-linux-amd64-v1",
+  "rust_target": "x86_64 Linux",
+  "exclusions": "NaN payloads, unlisted dynamic integer casts, production float formatting outside the explicitly listed adapters; binary32 arithmetic, other formats and dynamic integer conversion",
+  "adapters": [
+    "math.Abs",
+    "math.IsInf",
+    "math.IsNaN",
+    "math.Max",
+    "math.Sqrt",
+    "default builtin binary32 %v in direct single-%w fmt.Errorf",
+    "default builtin binary64 %v in direct single-%w fmt.Errorf",
+    "binary32 storage, comparison and explicit binary32/binary64 conversion"
+  ],
+  "numeric_casts": [
+    "int/int64 to float64"
+  ]
+}

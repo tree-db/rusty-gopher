@@ -1,0 +1,64 @@
+package main
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math"
+
+	"treedb.dev/internal/rabitq"
+)
+
+func check(e error) { if e != nil { panic(e) } }
+func vector(n,k,mode int) []float32 {
+	v:=make([]float32,n)
+	for i:=range v {
+		x:=((i+1)*(k+11)*(mode+7)+n*19+mode*k*3)%141-70
+		if i==0 && x==0 { x=1 }
+		v[i]=float32(x)/13
+	}
+	return v
+}
+func show(tag string, e,target error) {
+	text:="<nil>"
+	if e!=nil { text=e.Error() }
+	fmt.Printf("err %s %t %t %s\n",tag,errors.Is(e,target),errors.Unwrap(e)==target,hex.EncodeToString([]byte(text)))
+}
+func main() {
+	c:=rabitq.DefaultConfig()
+	a,b:=c.CanonicalBytes(),c.CanonicalBytes()
+	clean:=true
+	for _,x:=range a[len(a):cap(a)] { clean=clean&&x==0 }
+	a[0]='Z'
+	fmt.Printf("config %x %d %d %t %t %x\n",c.Hash64(),len(a),cap(a),clean,b[0]=='c',b)
+	for _,n:=range []int{1,2,3,7,8,9,17,31,32,33,63,64,65,127,128,129,257} {
+		for k:=0;k<32;k++ {
+			cfg:=c
+			cfg.Seed^=uint64(k)*0x9e3779b97f4a7c15
+			p,err:=rabitq.NewPlan(n,cfg);check(err)
+			d:=make([]byte,1,p.BytesPerCode()+7); d[0]=255
+			var w,qw rabitq.Workspace
+			enc,e:=p.Encode(d,vector(n,k,0),&w);check(e)
+			q,e:=p.EncodeQuery(vector(n,k,1),&qw);check(e)
+			score,e:=p.ScoreEncoded(q,enc);check(e)
+			tbl,sum,ok:=rabitq.PrepareQueryByteMismatchWeights(q,&qw)
+			prior,sum2,ok2:=rabitq.PrepareQueryByteMismatchWeights(q,&qw)
+			tv,pc:=float64(0),float64(0)
+			if len(tbl)!=0 { tv=tbl[len(tbl)-1]; pc=prior[len(prior)-1] }
+			fmt.Printf("vec %d %d %d %x %d %08x %x %08x %016x %d %t %t %d %016x %016x %t\n",
+				n,k,p.CodeDimensions(),enc.Code,enc.CodeCount,math.Float32bits(enc.QuantizedDotProductInv),
+				q.SignBits,math.Float32bits(q.WeightSum),math.Float64bits(score),cap(enc.Code),d[0]==enc.Code[0],
+				ok&&ok2,len(tbl),math.Float64bits(sum),math.Float64bits(tv),math.Float64bits(sum)==math.Float64bits(sum2)&&math.Float64bits(tv)==math.Float64bits(pc))
+		}
+	}
+	p,e:=rabitq.NewPlan(3,c);check(e)
+	for i,u:=range []uint32{0,0x80000000,0x7f800000,0xff800000,0x7fc00000,0x00000001,0x3f8ccccd,0x40000000,0x3f800000} {
+		show(fmt.Sprintf("inv%d",i),p.ValidateQuantizedDotProductInv(math.Float32frombits(u)),rabitq.ErrDegenerateVector)
+	}
+	show("pad",p.ValidateCode([]byte{0xf0},0),rabitq.ErrDimensionMismatch)
+	show("short",p.ValidateCode(nil,0),rabitq.ErrDimensionMismatch)
+	_,e=rabitq.NewPlan(0,c);show("zero-dim",e,rabitq.ErrInvalidConfig)
+	q,e:=p.EncodeQuery(vector(3,5,1),nil);check(e)
+	q.WeightSum*=2
+	show("weight",p.ValidateQuery(q),rabitq.ErrDimensionMismatch)
+}

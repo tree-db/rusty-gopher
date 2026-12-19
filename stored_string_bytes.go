@@ -100,10 +100,17 @@ func (c *Compiler) emitStoredStringByteProof() {
 			fail("byte-heap-profile", "toolchain source differs: "+rel)
 		}
 	}
+	proof := "heap-escaping byte copies: indexed [][]byte store and exact bytes.Split source of a global string"
+	if c.returnedFormatBytes {
+		proof += "; direct returned []byte of exact literal fmt.Sprintf, pinned no-inline"
+		sources["runtime/string.go"] = "ba5aca9b7febcacdbe0e49c308768d79e09da1b2ddd4184e973d9f0c33b95c75"
+		// The no-inline append profile separately verifies this source
+		// before any code is emitted.
+	}
 	data, err := json.MarshalIndent(struct {
 		Proof   string            `json:"proof"`
 		Sources map[string]string `json:"compiler_source_sha256"`
-	}{"heap-escaping byte copies: indexed [][]byte store and exact bytes.Split source of a global string", sources}, "", "  ")
+	}{proof, sources}, "", "  ")
 	if err != nil {
 		fail("byte-heap-profile", err.Error())
 	}

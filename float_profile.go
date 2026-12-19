@@ -126,6 +126,15 @@ func (c *Compiler) recordFloatProfile() {
 			adapters = append(adapters, "default builtin binary64 output in direct fmt.Println statements")
 		}
 	}
+	if c.usesWrappedFloat32 || c.usesWrappedFloat64 {
+		excludes = "NaN payloads, " + castExclusion + ", production float formatting outside the explicitly listed adapters"
+		if c.usesWrappedFloat32 {
+			adapters = append(adapters, "default builtin binary32 %v in direct single-%w fmt.Errorf")
+		}
+		if c.usesWrappedFloat64 {
+			adapters = append(adapters, "default builtin binary64 %v in direct single-%w fmt.Errorf")
+		}
+	}
 	if c.advancedFloatFormats != 0 {
 		excludes = "NaN payloads, " + castExclusion + ", production float formatting outside the explicitly listed adapters"
 		for _, adapter := range []struct {
@@ -143,7 +152,7 @@ func (c *Compiler) recordFloatProfile() {
 	}
 	if c.usesFloat32 {
 		adapters = append(adapters, "binary32 storage, comparison and explicit binary32/binary64 conversion")
-		if c.usesDefaultFloatPrint32 {
+		if c.usesDefaultFloatPrint32 || c.usesWrappedFloat32 {
 			excludes += "; binary32 arithmetic, other formats and dynamic integer conversion"
 		} else {
 			excludes += "; binary32 arithmetic, formatting and dynamic integer conversion"

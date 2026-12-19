@@ -179,3 +179,8 @@ The `generated/go-stock-bzip2-bit-reader` replay contains derived Rust for the
 unchanged Go 1.26.3 `compress/bzip2/bit_reader.go`; its stock content and
 native buffered-I/O support retain the [Go license](licenses/go-1.26.3/LICENSE)
 and [patent grant](licenses/go-1.26.3/PATENTS).
+
+The [unchanged TreeDB RaBitQ production replay](generated/treedb-rabitq-noinline)
+derives from [TreeDB 22da8809](https://github.com/tree-db/treedb/tree/22da88099fea4148bbf2580222b52508132bce8b/internal/rabitq)
+under its [MIT license](https://github.com/tree-db/treedb/blob/22da88099fea4148bbf2580222b52508132bce8b/LICENSE).
+The emitted shortest decimal runtime retains Go's license and patent notice.

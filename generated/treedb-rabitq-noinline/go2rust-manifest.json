@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/rabitq/doc.go",
+      "rust": "src/ported/internal/rabitq/doc.rs",
+      "package": "treedb.dev/internal/rabitq",
+      "role": "production",
+      "sha256": "ee8e9b5100b47decd91b5e128a7806b0cf6ac1a59bd382fd4636a8e697e98065"
+    },
+    {
+      "go": "internal/rabitq/rabitq.go",
+      "rust": "src/ported/internal/rabitq/rabitq.rs",
+      "package": "treedb.dev/internal/rabitq",
+      "role": "production",
+      "sha256": "af399f79eda2e412a6125ce68dfbfd55c47dc2438965b4079141aad9b1874d55"
+    }
+  ],
+  "not_selected": [
+    "internal/rabitq/leak_test.go",
+    "internal/rabitq/rabitq_test.go"
+  ]
+}

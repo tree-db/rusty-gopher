@@ -1,0 +1,26 @@
+spare 0
+raw 255 0 117
+0 0 0 false true true
+1 1 8 false true true
+2 2 8 false true true
+7 7 8 false true true
+8 8 8 false true true
+9 9 16 false true true
+15 15 16 false true true
+16 16 16 false true true
+17 17 24 false true true
+31 31 32 false true true
+32 32 32 false true true
+33 33 48 false true true
+63 63 64 false true true
+64 64 64 false true true
+65 65 80 false true true
+127 127 128 false true true
+128 128 128 false true true
+129 129 144 false true true
+1023 1023 1024 false true true
+1024 1024 1024 false true true
+1025 1025 1152 false true true
+32767 32767 32768 false true true
+32768 32768 32768 false true true
+32769 32769 40960 false true true

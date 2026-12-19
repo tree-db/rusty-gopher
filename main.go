@@ -204,6 +204,7 @@ type Compiler struct {
 	literalTestByteOrder     bool
 	standardMathPredicates   bool
 	wrappedErrorOrder        bool
+	usesWrappedFloat32, usesWrappedFloat64 bool
 	recordErrorCalls map[*ast.CallExpr]*types.Named
 	recordErrorVariants map[*types.Named]string
 	sliceClearOrder          bool
@@ -270,6 +271,7 @@ type Compiler struct {
 	heapNoInline                          bool
 	heapProfileName                       string
 	returnedRuneBytes                     map[*ast.CallExpr]ast.Expr
+	returnedFormatBytes                   bool
 	usesStaticIntTables                   bool
 	usesLoopLabels                        bool
 	usesRuneTestValues                    bool
@@ -3421,6 +3423,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = unsignedPointerCompoundFeature
 		case e.c.namedStockTestMode:
 			guardedBuiltinGraph = namedStockUnitFeature
+		case e.c.returnedFormatBytes:
+			guardedBuiltinGraph = returnedFormatBytesFeature
 		case len(e.c.openScalarAPI) != 0:
 			guardedBuiltinGraph = "open scalar generic API"
 		case e.c.fixedIntArrayOrder:
@@ -5069,6 +5073,7 @@ func (c *Compiler) emit() {
 	c.collectScalarPointerOrder()
 	c.collectFloatFieldOrder()
 	c.collectStoredStringBytes()
+	c.collectReturnedFormatBytes()
 	c.collectByteBufferViews()
 	c.collectLocalTestBufferContents()
 	c.collectCopyBuffer()
