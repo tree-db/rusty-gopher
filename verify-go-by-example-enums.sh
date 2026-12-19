@@ -59,13 +59,12 @@ cat >"$w/terminal/main.go" <<'GO'
 package main
 import f "fmt"
 type Phase int32
-type Alias = Phase
 var names = map[Phase]string{7:"payload\x00\xff\nlast\n"}
 func (p Phase) String() string { return names[p] }
 func argument(p Phase) Phase { f.Println("evaluated"); return p }
 func main() {
  f.Println("before")
- var p Alias = 7
+ var p Phase = 7
  f.Println(f.Errorf("normal %% %s", p))
  panic(f.Errorf("bad %% %s", argument(p)))
  f.Println("unreachable")

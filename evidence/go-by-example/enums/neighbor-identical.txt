@@ -1,0 +1,4 @@
+generated 1 Rust counterparts
+map unchanged emitted tree exactly equal to previously native-qualified Maps head
+generated 1 Rust counterparts
+range unchanged emitted tree exactly equal to previously native-qualified Maps head

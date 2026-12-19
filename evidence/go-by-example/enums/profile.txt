@@ -1,0 +1,10 @@
+go1.26.3 linux/amd64 v1 (CGO disabled)
+rustc 1.93.1 x86_64-unknown-linux-gnu (offline Cargo)
+compiler-source: 935b14ce5e886d5820c4f4310a167b178ffdb539
+compiler-tree: 8b9f978e46730bc88478f8d2a1bfd05529043188
+compiler-sha256: bef0a04ee3cab1bfd9f04a4e4dc8d387df0e66cdb7d79d55c50b6018996dfa6e
+actual compiled packages: main only; read-only dependency cache bridge
+Go by Example upstream revision: 0383d41ee84bd75e07cd5603944af1613477f421
+source path: examples/enums/enums.go
+Go blob: c0cf90c4211b412edde92692dad2d1df4e048944
+Go SHA256: 67a2aac8d10eed0ece95e5354dda5ca9d6e6aa0023454444562c4255d17829f2

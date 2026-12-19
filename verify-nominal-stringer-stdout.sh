@@ -147,5 +147,5 @@ func (V) String() string { return "text" }
 func witness() V { fmt.Println("call"); return 1 }
 func main() { x := []string{"x"}; n := 0; fmt.Println(witness(), x[n]) }
 GO
-refuse sibling 'mixes calls with potentially trapping operands'
+refuse sibling 'separate a map, pointer or slice read from sibling calls into separate statements'
 printf '%s\n' 'PASS: total named integer Stringer stdout, staging/byte parity, eight valid-Go atomic refusal controls.'

@@ -1,0 +1,2 @@
+generated 1 Rust counterparts
+PASS: total named integer Stringer stdout, staging/byte parity, eight valid-Go atomic refusal controls.
