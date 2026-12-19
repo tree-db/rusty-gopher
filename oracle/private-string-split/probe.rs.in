@@ -1,0 +1,23 @@
+use go2rust_output::{MODULE as p, go_string::Str};
+use std::io::{self, BufRead};
+fn hex(s: &Str) -> String {
+    s.bytes().iter().map(|b| format!("{b:02x}")).collect()
+}
+fn main() {
+    if let Some(a) = std::env::args().nth(1) {
+        p::g_Private(Str::new(b"x"), a.parse().unwrap());
+        panic!("missing bounds panic");
+    }
+    for row in io::stdin().lock().lines() {
+        let row = row.unwrap();
+        let b: Vec<_> = (0..row.len()).step_by(2)
+            .map(|i| u8::from_str_radix(&row[i..i+2], 16).unwrap()).collect();
+        let s = Str::new(&b);
+        let (n, first) = p::g_Private(s.clone(),0);
+        let (_, last) = p::g_Private(s.clone(),n-1);
+        p::g_Discard(s.clone());
+        println!("{n}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", hex(&first), hex(&last),
+            hex(&p::g_Alias(s.clone())), p::g_Capacity(s.clone()), hex(&p::g_Rebind(s.clone())),
+            hex(&p::g_Dynamic(s.clone(),Str::new(b"-"))), p::g_Escape(s.clone()).len(), p::g_Empty(s));
+    }
+}

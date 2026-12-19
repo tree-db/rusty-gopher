@@ -20,7 +20,9 @@ const (
 
 func (c *Compiler) addSearchPrimitives(features []string) []string {
 	partition := stringSplitRuntime
-	if c.usesConstStringSplit {
+	if c.usesPrivateStringSplit {
+		partition = stringSplitWithPrivateRuntime
+	} else if c.usesConstStringSplit {
 		partition = stringSplitWithLiteralRuntime
 	}
 	for _, op := range []struct {

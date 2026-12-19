@@ -11,20 +11,20 @@ if (((g_pattern).clone()).bytes() == &[42,]) {
 return true;
 }
 }
-let mut g_parts: crate::go_slice::Slice<crate::go_string::Str> = crate::go_std::strings_split_literal((g_pattern).clone(), &[42,]);
+let g_parts: Vec<crate::go_string::Str> = crate::go_std::strings_split_owned((g_pattern).clone(), &[42,]);
 {
-if (((g_parts).clone()).len() == (1i64)) {
+if ((g_parts.len() as i64) == (1i64)) {
 return ((g_subj).clone() == (g_pattern).clone());
 }
 }
 let mut g_leadingGlob: bool = ((g_pattern).clone()).bytes().starts_with(&[42,]);
 let mut g_trailingGlob: bool = ((g_pattern).clone()).bytes().ends_with(&[42,]);
-let mut g_end: i64 = (((g_parts).clone()).len()).wrapping_sub((1i64));
+let mut g_end: i64 = ((g_parts.len() as i64)).wrapping_sub((1i64));
 {
 let mut g_i: i64 = (0i64);
 'go_loop_844: while (g_i < g_end) {
 'go_body_844: {
-let mut g_idx: i64 = crate::go_std::strings_index((g_subj).clone(), ((g_parts).clone()).get(usize::try_from(g_i).expect("slice bound out of range")));
+let mut g_idx: i64 = crate::go_std::strings_index((g_subj).clone(), g_parts.get(usize::try_from(g_i).expect("slice bound out of range")).expect("slice index out of range").clone());
 'go_switch_913: {
 let _g_switch_tag: i64 = g_i;
 if (_g_switch_tag == ((0i64))) {
@@ -43,10 +43,10 @@ return false;
 }
 }
 }
-g_subj = {let _g_view_host = &((g_subj).clone()); let _g_view_bound0 = (g_idx).wrapping_add((((g_parts).clone()).get(usize::try_from(g_i).expect("slice bound out of range"))).len() as i64); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None)};
+g_subj = {let _g_view_host = &((g_subj).clone()); let _g_view_bound0 = (g_idx).wrapping_add((g_parts.get(usize::try_from(g_i).expect("slice bound out of range")).expect("slice index out of range").clone()).len() as i64); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None)};
 }
 g_i = g_i.wrapping_add(1i64);
 }
 }
-return (g_trailingGlob || crate::go_std::strings_has_suffix((g_subj).clone(), ((g_parts).clone()).get(usize::try_from(g_end).expect("slice bound out of range"))));
+return (g_trailingGlob || crate::go_std::strings_has_suffix((g_subj).clone(), g_parts.get(usize::try_from(g_end).expect("slice bound out of range")).expect("slice index out of range").clone()));
 }
