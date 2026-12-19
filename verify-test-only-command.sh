@@ -111,7 +111,7 @@ r=json.loads(Path(log).read_text())
 assert r['code']==code and detail in r['detail'], r
 PY
 }
-refuse include include "$w/go" commands 'main not found'
+refuse include-benchmark include "$w/go" benchmark-replay 'original benchmark roots require explicit --bench-replay'
 refuse file-unit unit "$w/go" test-file 'selected file mixes unit tests with benchmark BenchmarkIntMin' --test-file main_test.go
 cp -a "$w/go" "$w/ref-helper"
 printf 'package main\nvar heldBenchmark = BenchmarkIntMin\n' >"$w/ref-helper/retained_test.go"
@@ -135,6 +135,7 @@ func TestWrapped(t *testing.T) {
 GO
 (cd "$w/ref-wrapped"; go test -p 1 -buildvcs=false -count=1 -v -run '^TestWrapped$' .) >"$w/oracle-wrapped"
 grep -Eq '^--- PASS: TestWrapped [(]' "$w/oracle-wrapped"
+refuse include-no-command include "$w/ref-wrapped" commands 'main not found'
 refuse grouped-builtin unit-examples "$w/ref-wrapped" unsupported 'parenthesized builtin is not lowered with test-only Go commands: len'
 cp -a "$w/go" "$w/ref-production"
 printf 'package main\nfunc notMain() {}\n' >"$w/ref-production/ordinary.go"
@@ -146,4 +147,4 @@ test -f "$w/real-command-rust/src/main.rs" && test ! -e "$w/real-command-rust/sr
 export CARGO_TARGET_DIR="$w/target-command"
 native run --offline --locked --manifest-path "$w/real-command-rust/Cargo.toml"
 cmp "$source" "$w/go/main_test.go"
-printf '%s\n' 'Verified 2 original Go and Go-free Rust roots (five named subtest branches), deliberate mutant, and six refusals.'
+printf '%s\n' 'Verified 2 original Go and Go-free Rust roots (five named subtest branches), deliberate mutant, and seven refusals.'
