@@ -74,6 +74,9 @@ func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
 	if id, _, _ := e.exactBytealgCall(n); id != nil {
 		return stringOperandAdapter
 	}
+	if p := e.c.lexicalPaths; p != nil && p.calls[n] != "" {
+		return fixtureOperandAdapter
+	}
 	if f := e.c.standardImportedFunc(e.p, n); f != nil {
 		if k, _ := e.stringSingletonCursorFor(f, n); k != 0 || e.stringCursorFor(f) != 0 || stringPartitionFor(f) != 0 {
 			return stringOperandAdapter

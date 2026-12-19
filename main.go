@@ -53,6 +53,9 @@ type Package struct {
 type Compiler struct {
 	pointerValueMethodOrderGraph bool
 	counterFactories *counterPlans
+	stockBase64 bool
+	base64Calls map[*ast.CallExpr]base64Site
+	base64Error *taggedErrorPlan
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
 	copyBufferDecls map[*ast.AssignStmt]*copyBufferProjection
 	usesCopyBuffer, usesShortWrite bool
@@ -240,6 +243,7 @@ type Compiler struct {
 	rangeOnly            map[*types.Func]map[int]bool
 	testHelpers          map[*types.Func]*testHelper
 	testRoots            map[*types.Func]bool
+	testOnlyCommand      *Package
 	genericContext       *types.Context
 	fs                   *token.FileSet
 	pkgs                 map[string]*Package
@@ -356,6 +360,8 @@ type Compiler struct {
 	testFixtures                    []testFixture
 	usedPathBase                    bool
 	usedFixtureGlob                 bool
+	standardLexicalFilepath         bool
+	lexicalPaths                    *lexicalPathPlan
 
 	privateByteAppends map[*ast.CallExpr]bool
 
@@ -747,10 +753,14 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			switch p.ImportPath {
 			case "fmt":
 				c.standardFmtErrors = true
+			case "path/filepath":
+				c.standardLexicalFilepath = true
 			case "strings":
 				c.stockStringByte = true
 			case "errors":
 				c.standardErrorQueries = true
+			case base64Path:
+				c.stockBase64 = true
 			}
 		}
 		if p.ImportPath == "unicode" && p.ForTest == "" && p.Standard && p.Goroot {
@@ -834,7 +844,16 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		c.checkRebuiltFmtCalls(external)
 	}
 	if external != nil || rootSelectionMode(tests) {
-		c.markTestOnly(primary)
+		if tests == unitExamplesMode && external == nil && primary != nil && primary.Name == "main" &&
+			len(primary.GoFiles) == 0 && len(primary.TestGoFiles) > 0 && primary.Type.Scope().Lookup("main") == nil {
+			// Root selection already retained a real same-package Go test
+			// graph. This package has no ordinary command source, so emit
+			// only Rust's library test harness, not a fabricated entry point.
+			c.testOnlyCommand = primary
+			c.markTestOnly(nil)
+		} else {
+			c.markTestOnly(primary)
+		}
 	}
 	return c
 }
@@ -2069,6 +2088,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return e.object(v, v.Name()) + "()"
 			}
 		}
+		if p := e.c.lexicalPaths; p != nil && p.relGuardPanics[n] {
+			return "unreachable!(\"proved nil error after constant Linux filepath.Rel\")"
+		}
+		if plan, ok := e.c.base64Calls[n]; ok {
+			if !e.production() || e.genericName != "" {
+				e.reject(n, "stock padded base64 requires ordinary production code")
+			}
+			return e.emitBase64Call(n, plan)
+		}
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
 		}
@@ -2134,6 +2162,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if b, ok := e.ownedBufferCalls[n]; ok {
 			return e.emitOwnedBufferCall(n, b)
+		}
+		if code := e.lexicalPathCall(n); code != "" {
+			return code
 		}
 		if code, ok := e.filepathCall(n); ok {
 			return code
@@ -2889,6 +2920,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					if len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) && e.nominalScalar(info.TypeOf(n.Args[0])) == nil {
 						return "panic!(\"{}\", " + e.eval(n.Args[0], nil) + ")"
 					}
+					if e.c.lexicalPaths != nil && len(n.Args) == 1 && goError(info.TypeOf(n.Args[0])) {
+						e.reject(n, lexicalPathFeature+" does not lower reachable or unproved panic(error)")
+					}
 				case "println":
 					return e.builtinPrintln(n)
 				case "delete", "clear":
@@ -2975,6 +3009,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = e.c.sliceDirectRangeFeature()
 		case e.c.statefulCounterGraph():
 			guardedBuiltinGraph = statefulCounterFeature
+		case e.c.lexicalPaths != nil:
+			guardedBuiltinGraph = lexicalPathFeature
 		case len(e.c.inlineTestBoolCalls) != 0:
 			guardedBuiltinGraph = "inline test bool callbacks"
 		case e.c.mutableRecordOrder:
@@ -3027,6 +3063,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "implicit record value receivers"
 		case len(e.c.defaultFloatPrintSites) != 0:
 			guardedBuiltinGraph = "native default floating stdout formatting"
+		case e.c.testOnlyCommand != nil:
+			guardedBuiltinGraph = "test-only Go commands"
+		case e.c.base64Graph():
+			guardedBuiltinGraph = base64Feature
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -4241,6 +4281,7 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectCounterFactories()
+	c.collectLexicalPaths()
 	c.collectDecimalUint64Order()
 	c.collectPrivateReadOnlyTestBytes()
 	c.collectNewStringOrdering()
@@ -4306,6 +4347,7 @@ func (c *Compiler) emit() {
 	c.collectStringBuilderOrder()
 	c.collectStaticStringLookupOrder()
 	c.collectTaggedErrors()
+	c.collectBase64Calls()
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()
 	c.genericContext = types.NewContext()
@@ -4349,7 +4391,7 @@ func (c *Compiler) emit() {
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		pn := packageName(k)
-		if p.Name == "main" {
+		if p.Name == "main" && p != c.testOnlyCommand {
 			if mainName != "" {
 				fail("commands", "multiple command packages need multiple Cargo targets")
 			}
@@ -4460,7 +4502,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -4737,6 +4779,7 @@ func (c *Compiler) emit() {
 	}
 	c.appendByteEdits()
 	c.emitTaggedErrorRuntime(&top)
+	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)
 	if c.usesTypedPanic || c.typedPanicTests {
 		if !c.typedPanicProduction {
@@ -4802,6 +4845,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], fixedIntArrayPrintRuntime...)
 	}
 	c.emitTestFixtures(&top)
+	c.emitLexicalPaths(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
 		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.usesErrorValues()))

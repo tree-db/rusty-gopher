@@ -1,0 +1,94 @@
+   Compiling go2rust-output v0.0.0 (<work>/mutated)
+warning: variable does not need to be mutable
+ --> src/groups/p_cb43edf258e4a9ef/../../ported/main_test.rs:2:17
+  |
+2 | pub fn g_IntMin(mut g_a: i64, mut g_b: i64) -> i64 {
+  |                 ----^^^
+  |                 |
+  |                 help: remove this `mut`
+  |
+  = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+ --> src/groups/p_cb43edf258e4a9ef/../../ported/main_test.rs:2:31
+  |
+2 | pub fn g_IntMin(mut g_a: i64, mut g_b: i64) -> i64 {
+  |                               ----^^^
+  |                               |
+  |                               help: remove this `mut`
+
+warning: variable does not need to be mutable
+  --> src/groups/p_cb43edf258e4a9ef/../../ported/main_test.rs:14:5
+   |
+14 | let mut g_ans: i64 = crate::p_cb43edf258e4a9ef::g_IntMin((2i64), (-2i64));
+   |     ----^^^^^
+   |     |
+   |     help: remove this `mut`
+
+warning: variable does not need to be mutable
+  --> src/groups/p_cb43edf258e4a9ef/../../ported/main_test.rs:35:5
+   |
+35 | let mut g_ans: i64 = crate::p_cb43edf258e4a9ef::g_IntMin(((g_tt).clone()).g_a, ((g_tt).clone()).g_b);
+   |     ----^^^^^
+   |     |
+   |     help: remove this `mut`
+
+warning: variable does not need to be mutable
+  --> src/groups/p_cb43edf258e4a9ef/../../ported/main_test.rs:27:5
+   |
+27 | let mut g_tests: crate::go_slice::Slice<crate::go_records::Anon_95f54126b0208cd14a68e56f94f5e2877858881a7b3865853c04e75aeaf3dcc4> = <crat...
+   |     ----^^^^^^^
+   |     |
+   |     help: remove this `mut`
+
+warning: variable does not need to be mutable
+  --> src/groups/p_cb43edf258e4a9ef/../../ported/main_test.rs:32:5
+   |
+32 | let mut g_tt = _grvalue;
+   |     ----^^^^
+   |     |
+   |     help: remove this `mut`
+
+warning: variable does not need to be mutable
+  --> src/groups/p_cb43edf258e4a9ef/../../ported/main_test.rs:33:5
+   |
+33 | let mut g_testname: crate::go_string::Str = crate::go_string::Str::new(&{ let _g_format_arg_2 = ((g_tt).clone()).g_a; let _g_format_arg_3...
+   |     ----^^^^^^^^^^
+   |     |
+   |     help: remove this `mut`
+
+warning: `go2rust-output` (lib test) generated 7 warnings (run `cargo fix --lib -p go2rust-output --tests` to apply 7 suggestions)
+    Finished `test` profile [unoptimized] target(s) in 0.23s
+     Running unittests src/lib.rs (<work>/mutant-debug/debug/deps/go2rust_output-b2b747522b67a4ce)
+
+running 2 tests
+test p_cb43edf258e4a9ef::f_79ce3229c13921b7::g_TestIntMinBasic ... IntMin(2, -2) = 2; want -2
+
+thread 'p_cb43edf258e4a9ef::f_79ce3229c13921b7::g_TestIntMinBasic' (<thread>) panicked at src/groups/p_cb43edf258e4a9ef/../../ported/main_test.rs:21:1:
+Go test reported one or more errors
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test p_cb43edf258e4a9ef::f_79ce3229c13921b7::g_TestIntMinTableDriven ... got 1, want 0
+Go subtest failed: 0,1
+got 1, want 0
+Go subtest failed: 1,0
+got 2, want -2
+Go subtest failed: 2,-2
+got 0, want -1
+Go subtest failed: 0,-1
+got 0, want -1
+Go subtest failed: -1,0
+
+thread 'p_cb43edf258e4a9ef::f_79ce3229c13921b7::g_TestIntMinTableDriven' (<thread>) panicked at src/groups/p_cb43edf258e4a9ef/../../ported/main_test.rs:45:1:
+Go test reported one or more errors
+FAILED
+
+failures:
+
+failures:
+    p_cb43edf258e4a9ef::f_79ce3229c13921b7::g_TestIntMinBasic
+    p_cb43edf258e4a9ef::f_79ce3229c13921b7::g_TestIntMinTableDriven
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

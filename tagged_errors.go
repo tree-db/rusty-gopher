@@ -48,7 +48,7 @@ func directStringErrorText(p *Package, x ast.Expr, recv *types.Var) bool {
 }
 
 func (c *Compiler) hasTaggedErrors() bool { return len(c.taggedErrors) != 0 }
-func (c *Compiler) usesErrorValues() bool { return c.hasTaggedErrors() || c.wrappedErrorOrder }
+func (c *Compiler) usesErrorValues() bool { return c.hasTaggedErrors() || c.wrappedErrorOrder || c.base64Error != nil }
 
 func intErrorReceiver(p *Package, x ast.Expr, recv *types.Var) bool {
 	x = ast.Unparen(x)

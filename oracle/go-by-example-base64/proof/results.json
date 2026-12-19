@@ -1,0 +1,166 @@
+{
+  "compiler_executable_sha256": "07f4f8daaaac1700df989cf2193104fc9f6abddc0b04009902dcda6d6d24025a",
+  "compiler_source_commit": "2f60322b073ea9aaada62ad3510640a4cef9c5ce",
+  "compiler_source_tree": "31becdf9aa9ca746032bb948f218a4d0d177787d",
+  "mutants": [
+    {
+      "changed_from_authority": true,
+      "name": "wrong-raw-offset",
+      "stdout_sha256": "3e769001ad7734b56c933a3685ee91bf7781c6636b754758f3ee16359a1a294f",
+      "witness": "AA== 1 3 illegal base64 data at input byte 5"
+    },
+    {
+      "changed_from_authority": true,
+      "name": "discard-spare-capacity",
+      "stdout_sha256": "adcbc21cc36946f069af95de0b7782f9c29cdd852118b4f4db8af92671750c27",
+      "witness": "AA== 1 1 illegal base64 data at input byte 6"
+    }
+  ],
+  "original_go_rust_debug_rust_release": {
+    "exit": 0,
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stdout_lines": 5,
+    "stdout_sha256": "3b49614d4f98abce41124187c274b4acb68507080abb8fafaa19808184919999"
+  },
+  "raw_cases": {
+    "alphabets": 2,
+    "fixed_prologue_lines": 6,
+    "input_count": 867,
+    "input_sha256": "c78835a55e342ba0e4d0d7748721df182b7ba1ce2aee45999979387430a18b6b",
+    "oracle_rows": 1734
+  },
+  "raw_go_rust_debug_rust_release": {
+    "exit": 0,
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stdout_lines": 1740,
+    "stdout_sha256": "764f2608b5cda77a29971ef1c80fa4c667064b0f600755cffef777634a42a99c"
+  },
+  "refusals": {
+    "alias": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 76,
+        "detail": "stock padded base64 requires unchanged direct StdEncoding or URLEncoding method calls",
+        "line": 4,
+        "path": "main.go"
+      },
+      "exit": 2,
+      "go_build_exit": 0,
+      "output_absent": true
+    },
+    "bound": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 76,
+        "detail": "stock padded base64 requires unchanged direct StdEncoding or URLEncoding method calls",
+        "line": 4,
+        "path": "main.go"
+      },
+      "exit": 2,
+      "go_build_exit": 0,
+      "output_absent": true
+    },
+    "capacity": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 40,
+        "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using stock padded base64; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+        "line": 3,
+        "path": "main.go"
+      },
+      "exit": 2,
+      "go_build_exit": 0,
+      "output_absent": true
+    },
+    "grouped": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 36,
+        "detail": "parenthesized builtin is not lowered with stock padded base64: len",
+        "line": 3,
+        "path": "main.go"
+      },
+      "exit": 2,
+      "go_build_exit": 0,
+      "output_absent": true
+    },
+    "raw-encoding": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 85,
+        "detail": "stock padded base64 requires unchanged direct StdEncoding or URLEncoding method calls",
+        "line": 4,
+        "path": "main.go"
+      },
+      "exit": 2,
+      "go_build_exit": 0,
+      "output_absent": true
+    },
+    "rebind": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 73,
+        "detail": "stock padded base64 requires unchanged direct StdEncoding or URLEncoding method calls",
+        "line": 4,
+        "path": "main.go"
+      },
+      "exit": 2,
+      "go_build_exit": 0,
+      "output_absent": true
+    },
+    "stream": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 76,
+        "detail": "stock padded base64 requires unchanged direct StdEncoding or URLEncoding method calls",
+        "line": 5,
+        "path": "main.go"
+      },
+      "exit": 2,
+      "go_build_exit": 0,
+      "output_absent": true
+    },
+    "strict": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 85,
+        "detail": "stock padded base64 requires unchanged direct StdEncoding or URLEncoding method calls",
+        "line": 4,
+        "path": "main.go"
+      },
+      "exit": 2,
+      "go_build_exit": 0,
+      "output_absent": true
+    },
+    "trap": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 36,
+        "detail": "stock padded base64 graph mixes calls with potentially trapping operands",
+        "line": 4,
+        "path": "main.go"
+      },
+      "exit": 2,
+      "go_build_exit": 0,
+      "output_absent": true
+    }
+  },
+  "toolchain": {
+    "cargo": "offline/locked",
+    "go": "go1.26.3",
+    "go_present_for_native": false,
+    "goamd64": "v1",
+    "goarch": "amd64",
+    "goos": "linux",
+    "original_present_for_native": false,
+    "rustc": "1.93.1"
+  },
+  "upstream": {
+    "blob": "d5a0b9b1f21a574f2d42f8d6642bbe96bfae5a3e",
+    "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "path": "examples/base64-encoding/base64-encoding.go",
+    "sha256": "d7829f6e593ead8c7290f4c136ba4a2a4bcd21c689c75b154fdc0f5bd9fdb9c0",
+    "source_mode": "exact snapshot file; Git blob and SHA-256 verified, no Git traversal on this run"
+  },
+  "verifier_commit": "4e82bfc7a167e60855c893051875c2d05ff9236f"
+}

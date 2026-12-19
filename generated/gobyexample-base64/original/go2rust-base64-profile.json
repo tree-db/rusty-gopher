@@ -1,0 +1,9 @@
+{
+  "go_source": "encoding/base64/base64.go",
+  "go_source_sha256": "e6437c7716ecd1ae91c9d10037362cab186e5873a6365b713e2d8c57d8fc32fc",
+  "scope": "stock Go 1.26.3 padded StdEncoding/URLEncoding direct calls only",
+  "calls": [
+    "EncodeToString",
+    "DecodeString"
+  ]
+}

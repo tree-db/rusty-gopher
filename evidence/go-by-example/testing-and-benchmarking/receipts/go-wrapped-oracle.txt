@@ -1,0 +1,4 @@
+=== RUN   TestWrapped
+--- PASS: TestWrapped (0.00s)
+PASS
+ok  	example.invalid/gobyexample/testing-and-benchmarking	0.002s
