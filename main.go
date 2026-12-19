@@ -423,6 +423,9 @@ type Compiler struct {
 	stringTransformCalls    map[*ast.CallExpr]stringTransform
 	stringTransforms        stringTransform
 
+	variadicIntStdout     map[*ast.CallExpr]*plainSlicePrintScope
+	usesVariadicIntStdout bool
+
 	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
 	fixedByteArrayStores      map[*ast.AssignStmt]*fixedByteStore
@@ -3097,6 +3100,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = closedPrintlnAliasFeature
 		case len(e.c.stringTransformCalls) != 0:
 			guardedBuiltinGraph = stringTransformFeature
+		case len(e.c.variadicIntStdout) != 0:
+			guardedBuiltinGraph = variadicIntStdoutFeature
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -3556,6 +3561,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitPlainSlicePrint(n); out != "" {
+			return out
+		}
+		if out := e.emitVariadicIntStdout(n); out != "" {
 			return out
 		}
 		if out := e.emitIntSliceTestPrintln(n); out != "" {
@@ -4345,6 +4353,7 @@ func (c *Compiler) emit() {
 	c.collectPlainSlicePrints()
 	c.collectClosedPrintlnAliases()
 	c.collectStringTransformCalls()
+	c.collectVariadicIntStdout()
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()
@@ -4965,6 +4974,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesPlainSlicePrint {
 			ts += plainSlicePrintRuntime
+		}
+		if c.usesVariadicIntStdout {
+			ts += variadicIntStdoutRuntime
 		}
 		if c.usesFixedByteArrayStore {
 			ts += fixedByteArrayStoreRuntime
