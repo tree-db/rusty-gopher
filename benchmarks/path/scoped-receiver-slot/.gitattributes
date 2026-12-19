@@ -1,0 +1,3 @@
+# Exact raw Python CSV and native test runner receipts.
+timing/*.csv -text whitespace=cr-at-eol
+stock/*.log -text whitespace=-blank-at-eof

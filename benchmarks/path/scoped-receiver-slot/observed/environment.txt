@@ -1,0 +1,5 @@
+Linux 6.18.64 x86_64
+go version go1.26.3 linux/amd64
+rustc 1.93.1 (01f6ddf75 2026-02-11)
+model name	: INTEL(R) XEON(R) PLATINUM 8573C
+pid 7's current affinity list: 0-8

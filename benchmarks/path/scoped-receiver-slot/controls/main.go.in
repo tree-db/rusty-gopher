@@ -1,0 +1,21 @@
+package main
+
+import "fmt"
+
+type cell struct{ s string; n int; buf []byte }
+func (z *cell) mark(n int) int { z.n=int(z.buf[0])+n; return z.n }
+func mutate(b []byte) int {b[0]=23; return 4}
+func Scoped(b []byte) int { z:=cell{s:"s",buf:b}; return z.mark(mutate(z.buf)) }
+func Explicit(b []byte) int { z:=cell{s:"p",buf:b}; p:=&z; return p.mark(mutate(z.buf)) }
+func Copied(b []byte) int { z:=cell{s:"c",buf:b}; y:=z; y.n=7; return z.mark(mutate(z.buf))+y.n }
+func main(){
+ a:=[]byte{1}
+ x:=Scoped(a)
+ fmt.Println(x,a[0])
+ b:=[]byte{2}
+ y:=Explicit(b)
+ fmt.Println(y,b[0])
+ c:=[]byte{3}
+ z:=Copied(c)
+ fmt.Println(z,c[0])
+}

@@ -1,0 +1,11 @@
+   Compiling go2rust-output v0.0.0 (/tmp/tmp.5xnF5GDSNw/rust)
+    Finished `test` profile [unoptimized] target(s) in 1.21s
+     Running tests/native_callers.rs (target/debug/deps/native_callers-3c7c0e0a5518f2df)
+
+running 3 tests
+test bad_pattern_returns_shared_default_sentinel_identity ... ok
+test malformed_bytes_and_roots_remain_raw ... ok
+test one_rune_wildcard_matches_invalid_byte_but_never_slash ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

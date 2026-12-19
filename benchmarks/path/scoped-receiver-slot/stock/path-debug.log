@@ -1,0 +1,24 @@
+   Compiling go2rust-output v0.0.0 (/tmp/tmp.np1ogjpY5x/tree)
+    Finished `test` profile [unoptimized] target(s) in 0.86s
+     Running unittests src/lib.rs (target/debug/deps/go2rust_output-2db6d503d66a0d56)
+
+running 16 tests
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleDir ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleClean ... ok
+test p_9b1ead7bf2f4b40b::f_7bb82e10c218f4ae::g_TestMatch ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleExt ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleBase ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleIsAbs ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleJoin ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleMatch ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleSplit ... ok
+test p_9b1ead7bf2f4b40b::f_fc33ec6fd189abe1::g_TestBase ... ok
+test p_9b1ead7bf2f4b40b::f_fc33ec6fd189abe1::g_TestDir ... ok
+test p_9b1ead7bf2f4b40b::f_fc33ec6fd189abe1::g_TestClean ... ok
+test p_9b1ead7bf2f4b40b::f_fc33ec6fd189abe1::g_TestExt ... ok
+test p_9b1ead7bf2f4b40b::f_fc33ec6fd189abe1::g_TestIsAbs ... ok
+test p_9b1ead7bf2f4b40b::f_fc33ec6fd189abe1::g_TestJoin ... ok
+test p_9b1ead7bf2f4b40b::f_fc33ec6fd189abe1::g_TestSplit ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

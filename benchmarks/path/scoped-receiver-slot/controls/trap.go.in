@@ -1,0 +1,11 @@
+package main
+
+import "fmt"
+
+type cell struct{ s string; n int; buf []byte }
+func (z *cell) mark(n int) int { z.n=int(z.buf[0])+n; return z.n }
+func side() int { fmt.Println("argument ran"); return 4 }
+func main(){
+ z:=cell{s:"x",buf:[]byte{}}
+ fmt.Println(z.mark(side()))
+}

@@ -1,0 +1,29 @@
+{
+  "allocator_bytes": "Go counts TotalAlloc; Rust counts requested allocation and realloc bytes, not allocator-rounded memory",
+  "baseline_compiler_sha256": "cf21d05e612de0f951168b92015a7cc95287a598f9624fae0b29e79947f2e444",
+  "baseline_compiler_source_commit": "9997de09ade9556dbf673318da1455b9152e784f",
+  "baseline_compiler_source_measured_commit": "659a02792f98bcb3a3e49bda55c2e9ab6682d1ad",
+  "baseline_compiler_source_tree": "ff8078d10234f8c24e2cae30263fa7d4d009cc08",
+  "candidate_compiler_sha256": "c3e0a4847c4ee5fb49a00ac968497d4ef61e82307a3b8fa1502d92d3d8c05364",
+  "candidate_compiler_source_commit": "2ad2f935d4ee1f38c3b9ad021ecf6bef20b6aff0",
+  "candidate_compiler_source_tree": "e63b7e5cdb50707e5f12d5fab4cde626338119c7",
+  "comparison_rows": {
+    "full_candidate_stock": 18461,
+    "separate_allocation": 30,
+    "stock_original_table": 145,
+    "three_arm_clean": 8270,
+    "timed": 270
+  },
+  "original_native_selection": "8 semantic units and 8 examples; TestCleanMallocs passed in Go only, omitted in both native Rust profiles",
+  "raw_parity_sha256": {
+    "stock_go_and_native_both_profiles": "4829b3f396f5b740cddf2d2e6a44fa0ca45c7f42b78c7913b5aa2ebf8a122cff",
+    "three_arm_clean": "93623861e7d896278f32c1c835bd034fa5fce78d9641ab21c214a67abb466e75"
+  },
+  "receiver_controls": "default and heap debug/release versus Go; proved local uses private slot, explicit pointer and whole-copy methods identical; sibling mutates backing before method, argument effect observed before bounds panic",
+  "scope": "unchanged actual stock Path Clean, no extrapolation to other packages",
+  "stock_go_root_file_digests": {
+    "path/match.go": "0c6f2ce8e03bd945c71e669e129e65c555917192e054b962e0ca7c473defe959",
+    "path/path.go": "0a5024c364387eeea9ab5fe0b285f0d62355e8cd181cdbddfdfa227f6916d94c"
+  },
+  "timing_plan": "18 balanced blocks on CPU index 7, order and per-round checksums in timing.csv; heap profile on both emitted Rust crates and Go built with -gcflags=all=-d=variablemakethreshold=0"
+}

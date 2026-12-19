@@ -1,0 +1,118 @@
+{
+  "apps": {
+    "go-alloc": "8fe1c4bab670c360f8ce7bd6c7f8435cefb0b1ca2fcd7a838ccf3d06417141d1",
+    "go": "8fe1c4bab670c360f8ce7bd6c7f8435cefb0b1ca2fcd7a838ccf3d06417141d1",
+    "before": "a7cf65474da2268ed1f91968a90d511c979c11a3b53881619bd95928a9938b4e",
+    "after": "5033bc48d172581a382f0cdf3bfca850d61ede8d0832412e233fae9f3404f831",
+    "before-alloc": "b26a6434fe6a5b572b3314c21875420afdf872762a8a80b02c7d49f3d542d9ea",
+    "after-alloc": "bfca87a80122676ca665f79757de7cb6675b4be14151e6bf96644f9ba43eb1a6"
+  },
+  "tapes": {
+    "canonical": "c6e598a0acf0a7e3d2bf8ea255491afc48191bbc0a374d04c170c034342f88ef",
+    "original-input": "e568dbb801d2c53f823a0fb510fb58cfc03fb8b6b02dfd786400808dccc0753f",
+    "long-clean": "bbd55f7bec8b4400941460b2e933fa78685932af97f78c8986aa843cad9fe615",
+    "raw-mixed": "3fbd54f510660e862177278a5935f1548a590ea4dc54f21a0398023c381f766e",
+    "zero-width": "4b1df8b9e433473e721706745f4a95997c8b0a22aafb482b3ca357acff2ec84c"
+  },
+  "calls": {
+    "canonical": 180000,
+    "original-input": 130000,
+    "long-clean": 4500,
+    "raw-mixed": 65000,
+    "zero-width": 180000
+  },
+  "orders": [
+    [
+      "go",
+      "before",
+      "after"
+    ],
+    [
+      "before",
+      "after",
+      "go"
+    ],
+    [
+      "after",
+      "go",
+      "before"
+    ],
+    [
+      "go",
+      "after",
+      "before"
+    ],
+    [
+      "before",
+      "go",
+      "after"
+    ],
+    [
+      "after",
+      "before",
+      "go"
+    ],
+    [
+      "go",
+      "before",
+      "after"
+    ],
+    [
+      "before",
+      "after",
+      "go"
+    ],
+    [
+      "after",
+      "go",
+      "before"
+    ],
+    [
+      "go",
+      "after",
+      "before"
+    ],
+    [
+      "before",
+      "go",
+      "after"
+    ],
+    [
+      "after",
+      "before",
+      "go"
+    ],
+    [
+      "go",
+      "before",
+      "after"
+    ],
+    [
+      "before",
+      "after",
+      "go"
+    ],
+    [
+      "after",
+      "go",
+      "before"
+    ],
+    [
+      "go",
+      "after",
+      "before"
+    ],
+    [
+      "before",
+      "go",
+      "after"
+    ],
+    [
+      "after",
+      "before",
+      "go"
+    ]
+  ],
+  "cpu": 7,
+  "note": "exact old/new emitted Path scoped slot endpoints, native Go pinned heap profile, 5 pinned tapes on CPU7 18 balanced blocks; Rust bytes requested, Go bytes TotalAlloc (allocator-rounded)"
+}
