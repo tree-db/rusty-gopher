@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "proof.example/scalar-print",
+      "role": "production",
+      "sha256": "8cc17fda1f0e21ab9492af47b58f8a7010925f44e13efaf4a9ed5c0cf6504681"
+    }
+  ],
+  "not_selected": null
+}
