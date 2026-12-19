@@ -187,7 +187,7 @@ func (c *Compiler) collectSleepingSelect() {
 		var code strings.Builder
 		code.WriteString("pub fn g_main() { std::thread::scope(|_g_scope| {\nlet (_g_tx,_g_rx) = std::sync::mpsc::sync_channel::<(usize,Vec<u8>)>(0);\n")
 		for id, producer := range producers {
-			fmt.Fprintf(&code, "{ let _g_sender=_g_tx.clone(); _g_scope.spawn(move || {std::thread::sleep(std::time::Duration::from_nanos(%du64)); _g_sender.send((%dusize,%s.to_vec())).expect(\"proved receiver\"); }); }\n", producer.delay, id, rustByteLiteral(producer.value))
+			fmt.Fprintf(&code, "{ let _g_sender=_g_tx.clone(); _g_scope.spawn(move || {std::thread::sleep(std::time::Duration::from_nanos(%du64)); _g_sender.send((%dusize,(%s).to_vec())).expect(\"proved receiver\"); }); }\n", producer.delay, id, rustByteLiteral(producer.value))
 		}
 		code.WriteString("drop(_g_tx);\n")
 		fmt.Fprintf(&code, "for _ in 0..%dusize { let (_g_tag,_g_packet)=_g_rx.recv().expect(\"proved senders\"); match _g_tag {\n", n)
