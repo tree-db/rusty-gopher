@@ -238,6 +238,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "named slices.SortFunc callbacks"
 	case len(c.privateReadOnlyTestBytes) != 0:
 		feature = "private contents-only test byte conversions"
+	case c.pointerValueMethodOrderGraph:
+		feature = "implicit record value receivers"
 	default:
 		c.checkExplicitByteCapacity()
 		return
