@@ -1,0 +1,18 @@
+use go2rust_output::GROUP::{g_Out32, g_Out64};
+use std::io::{self, BufRead};
+fn main() {
+    let mut count = [0usize; 2];
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_ascii_whitespace();
+        let bits = u64::from_str_radix(fields.next().unwrap(), 16).unwrap();
+        match fields.next().unwrap() {
+            "s" => { count[0] += 1; g_Out32(f32::from_bits(u32::try_from(bits).unwrap())); }
+            "d" => { count[1] += 1; g_Out64(f64::from_bits(bits)); }
+            _ => panic!("unexpected oracle input width"),
+        }
+        assert!(fields.next().is_some() && fields.next().is_none(), "unexpected oracle row");
+    }
+    assert!(count[0] >= 518204 && count[1] >= 645790, "missing pinned oracle coverage");
+    eprintln!("binary32={} binary64={}", count[0], count[1]);
+}

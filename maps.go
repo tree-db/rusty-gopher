@@ -160,6 +160,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		recordArray        bool            // a new plain-record array value or element read
 		recordVararg       bool            // a typed variadic call with plain record elements
 		nestedAnon         bool            // an anonymous test row in the extended nested-record subset
+		pointerValueMethod bool            // a checked implicit record dereference
 	}
 	memo := map[ast.Expr]flags{}
 	var readerAtOrder *readerAtSiblingOrder
@@ -178,7 +179,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		e.checkImmediateSiblingTrapOrder(group, detail, featureOrder)
 	}
 	var callEffects map[*ast.CallExpr]bool
-	featureGraphOrder := e.c.statefulCounterGraph() || len(e.c.privateReadOnlyTestBytes) != 0 || e.c.stringsCompareOrder || e.c.namedSortFuncOrder || e.c.constStringArrayRowsOrder || e.c.decimalUint64Order || e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order || e.c.nativeBitCountOrder || e.c.floatPredicateOrder || len(e.c.pcgLocals) != 0 || len(e.c.legacyRandLocals) != 0 || e.c.floatTestRows || e.c.sharpDiagnosticOrder || e.c.sharpStringSliceOrder || e.c.benchmarkFixtureSelection || e.c.fixedIntArrayOrder || e.c.literalTestByteOrder || e.c.wrappedErrorOrder || e.c.scalarGlobalRangeOrder || e.c.numericTestDiagOrder || e.c.sliceClearOrder || e.c.sliceCompoundOrder || e.c.groupedZeroGlobalOrder || e.c.numericWordRecordOrder || len(e.c.pointerZeroTailMakes) != 0
+	featureGraphOrder := e.c.statefulCounterGraph() || len(e.c.defaultFloatPrintSites) != 0 || len(e.c.privateReadOnlyTestBytes) != 0 || e.c.stringsCompareOrder || e.c.namedSortFuncOrder || e.c.constStringArrayRowsOrder || e.c.decimalUint64Order || e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order || e.c.nativeBitCountOrder || e.c.floatPredicateOrder || len(e.c.pcgLocals) != 0 || len(e.c.legacyRandLocals) != 0 || e.c.floatTestRows || e.c.sharpDiagnosticOrder || e.c.sharpStringSliceOrder || e.c.benchmarkFixtureSelection || e.c.fixedIntArrayOrder || e.c.literalTestByteOrder || e.c.wrappedErrorOrder || e.c.scalarGlobalRangeOrder || e.c.numericTestDiagOrder || e.c.sliceClearOrder || e.c.sliceCompoundOrder || e.c.groupedZeroGlobalOrder || e.c.numericWordRecordOrder || len(e.c.pointerZeroTailMakes) != 0
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -248,6 +249,11 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					}
 					visitPlace(p.X)
 					return false
+				}
+				if e.pointerValueMethodRecord(sel) != nil {
+					f.pointerValueMethod = true
+					f.snapshot = true
+					f.freeSnapshot = f.freeSnapshot || callDepth == 0
 				}
 				if sel != nil && sel.Kind() == types.MethodVal && e.slotVar(p.X) != nil && e.ptrElem(sel.Obj().Type().(*types.Signature).Recv().Type()) != nil {
 					return false
@@ -403,6 +409,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.recordArray = old.recordArray || f.recordArray
 			old.recordVararg = old.recordVararg || f.recordVararg
 			old.nestedAnon = old.nestedAnon || f.nestedAnon
+			old.pointerValueMethod = old.pointerValueMethod || f.pointerValueMethod
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
@@ -411,6 +418,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.format = max(old.format, f.format)
 			old.paddedFormat = old.paddedFormat || f.paddedFormat
 			old.featureGraphEffect = old.featureGraphEffect || f.featureGraphEffect
+		}
+		if len(group) > 1 && (old.pointerValueMethod || e.c.pointerValueMethodOrderGraph) {
+			checkFeatureOrder(group, pointerValueMethodOrder)
 		}
 		if len(group) > 1 && len(e.c.sliceDirectRanges) != 0 {
 			e.checkSiblingTrapOrder(group, e.c.sliceDirectRangeFeature()+" graph mixes calls with potentially trapping operands")
@@ -641,6 +651,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && (e.c.sharpDiagnosticOrder || e.c.sharpStringSliceOrder || e.c.literalTestByteOrder) && old.featureGraphEffect {
 			checkFeatureOrder(group, "native test byte fixture or sharp diagnostic graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && len(e.c.defaultFloatPrintSites) != 0 && old.featureGraphEffect {
+			checkFeatureOrder(group, "native default floating stdout formatting mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && e.c.statefulCounterGraph() && old.featureGraphEffect {
 			checkFeatureOrder(group, statefulCounterFeature+" graph mixes calls with potentially trapping operands")
