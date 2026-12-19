@@ -32,6 +32,37 @@ func main() {
 		back:=[]int{-77,-42,-9223372036854775808,9223372036854775807,3,25,101,80,77};dst:=back[1:1+n:1+c];log:=[]int{0}
 		var got []int;status:=caught(func(){got=fixedappend.StageInt(dst,back,log,fail)});fmt.Printf("int %d %d %d %s %d %v %v %d/%d %t\n",c,n,fail,status,log[0],back,got,len(got),cap(got),got==nil)
 	}}}
+	for c := 0; c <= 6; c++ {
+		for n := 0; n <= c; n++ {
+			for fail := 0; fail < 3; fail++ {
+				back := []rune{-77, -42, -2147483648, 2147483647, 3, 25, 101, 80, 77}
+				dst := back[1 : 1+n : 1+c]
+				log := []int{0}
+				var got []rune
+				status := caught(func() { got = fixedappend.StageRune(dst, back, log, fail) })
+				alias := false
+				if len(got) != 0 {
+					before := back[1]
+					orig := got[0]
+					got[0] = orig ^ 1
+					alias = back[1] != before
+					got[0] = orig
+				}
+				fmt.Printf("rune %d %d %d %s %d %v %v %d/%d %t %t\n", c, n, fail, status, log[0], back, got, len(got), cap(got), got == nil, alias)
+			}
+		}
+	}
+	for _, i := range []int{-1, 0, 2} {
+		back := []rune{101, 201, 301}
+		destination := back[1:1:3]
+		src := back[:2:2]
+		var got []rune
+		status := caught(func() { got = fixedappend.RuneIndex(destination, src, i) })
+		fmt.Printf("rune-index %d %t %v %v %d/%d %t\n", i, status != "ok", back, got, len(got), cap(got), got == nil)
+	}
+	a := fixedappend.Rune(nil, -2147483648)
+	b32 := fixedappend.Int32Direct(nil, 2147483647)
+	fmt.Printf("rune-nil %v %d/%d %t %v %d/%d %t\n", a, len(a), cap(a), a == nil, b32, len(b32), cap(b32), b32 == nil)
 	var b []byte
 	fmt.Printf("nil %t %t %d %d\n", fixedappend.Empty(b) == nil, fixedappend.Spread(b, b) == nil, cap(fixedappend.Fixed16(b, 55)), cap(fixedappend.Wide17(b, 55)))
 }

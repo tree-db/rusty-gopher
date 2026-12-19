@@ -50,3 +50,30 @@ func intValue(back, log []int, fail int) int {
 func StageInt(dst, backing, log []int, fail int) []int {
 	return append(intReceiver(dst, log, fail), intValue(backing, log, fail))
 }
+
+func Rune(b []rune, x rune) []rune                   { return append(b, x) }
+func Int32Direct(b []int32, x int32) []int32 { return append(b, x) }
+func RunePair(b []rune, x rune) []rune               { return append(b, x, x) }
+func RuneSpread(b, tail []rune) []rune               { return append(b, tail...) }
+func UInt32(b []uint32, x uint32) []uint32           { return append(b, x) }
+func RuneIndex(dst, src []rune, i int) []rune        { return append(dst, src[i]) }
+
+func runeReceiver(dst []rune, log []int, fail int) []rune {
+	log[0] = 10*log[0] + 1
+	if fail == 1 {
+		panic("stop")
+	}
+	return dst
+}
+func runeValue(back []rune, log []int, fail int) rune {
+	log[0] = 10*log[0] + 2
+	if fail == 2 {
+		panic("stop")
+	}
+	v := back[2]
+	back[1] = 117
+	return v
+}
+func StageRune(dst, backing []rune, log []int, fail int) []rune {
+	return append(runeReceiver(dst, log, fail), runeValue(backing, log, fail))
+}

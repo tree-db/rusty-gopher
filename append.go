@@ -88,19 +88,27 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 // Emit the historical Vec-only interface unchanged in crates without a fixed
 // stack-staged append. Both call paths otherwise share exactly the same backing writes,
 // Go capacity policy, and overflow handling.
-func appendRuntimeFor(borrowed bool) string {
+func appendRuntimeFor(borrowed, preserveOwned bool) string {
 	if borrowed {
-		return appendRuntimePrefix + borrowedAppendSignature + appendRuntimeFast + borrowedAppendGrow + appendRuntimeGrowth
+		if preserveOwned {
+			// The rune-only activation must not reroute existing Vec calls
+			// through the borrowed growth path.
+			return appendRuntimePrefix + ownedAppendSignature + appendRuntimeFast + appendRuntimeGrowthBody +
+				borrowedAppendEntry + appendRuntimeFast + borrowedAppendGrow + appendRuntimeGrowth
+		}
+		return appendRuntimePrefix + borrowedAppendWrapper + borrowedAppendEntry + appendRuntimeFast + borrowedAppendGrow + appendRuntimeGrowth
 	}
 	return appendRuntimePrefix + ownedAppendSignature + appendRuntimeFast + appendRuntimeGrowth
 }
 
 const ownedAppendSignature = `    pub fn append_values(mut self,values:Vec<T>,width:usize,scan:bool)->Self {
 `
-const borrowedAppendSignature = `    pub fn append_values(self,values:Vec<T>,width:usize,scan:bool)->Self {
+const borrowedAppendWrapper = `    pub fn append_values(self,values:Vec<T>,width:usize,scan:bool)->Self {
         self.append_borrowed_values(&values,width,scan)
     }
-    #[inline(always)]
+`
+
+const borrowedAppendEntry = `    #[inline(always)]
     pub(crate) fn append_borrowed_values(mut self,values:&[T],width:usize,scan:bool)->Self {
 `
 
@@ -148,7 +156,7 @@ const borrowedAppendGrow = `        self.grow_borrowed_values(values,width,scan,
     fn grow_borrowed_values(self,values:&[T],width:usize,scan:bool,new_len:usize)->Self {
 `
 
-const appendRuntimeGrowth = `        let cap = go_heap_cap(new_len,self.cap,width,scan);
+const appendRuntimeGrowthBody = `        let cap = go_heap_cap(new_len,self.cap,width,scan);
         let mut dst=vec![T::default();cap];
         if self.len > 0 {
             dst[..self.len].clone_from_slice(&self.store.as_ref().unwrap().borrow()[self.off..self.off+self.len]);
@@ -156,7 +164,9 @@ const appendRuntimeGrowth = `        let cap = go_heap_cap(new_len,self.cap,widt
         dst[self.len..new_len].clone_from_slice(&values);
         Self {store:Some(Rc::new(RefCell::new(dst))),off:0,len:new_len,cap}
     }
-}
+`
+
+const appendRuntimeGrowth = appendRuntimeGrowthBody + `}
 
 fn go_heap_cap(len:usize, old:usize, width:usize, scan:bool)->usize {
     let doubled=old.saturating_mul(2);

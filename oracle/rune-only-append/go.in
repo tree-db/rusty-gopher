@@ -1,0 +1,64 @@
+package main
+
+import (
+	"example.org/runeappend"
+	"fmt"
+)
+
+func caught(f func()) (status string) {
+	status = "ok"
+	defer func() {
+		if r := recover(); r != nil {
+			status = fmt.Sprintf("%T:%v", r, r)
+		}
+	}()
+	f()
+	return
+}
+
+func main() {
+	for mode := 0; mode < 3; mode++ {
+		for c := 0; c <= 6; c++ {
+			for n := 0; n <= c; n++ {
+				for fail := 0; fail <= 3; fail++ {
+					back := []rune{101, -9, -2147483648, 2147483647, 12, 13, 14, 15}
+					dst := back[1 : 1+n : 1+c]
+					l := []int{0}
+					var got []rune
+					status := caught(func() {
+						switch mode {
+						case 0:
+							got = runeappend.One(dst, back, l, fail)
+						case 1:
+							got = runeappend.Many(dst, back, l, fail)
+						case 2:
+							first := runeappend.One(dst, back, l, 0)
+							got = runeappend.Many(first, back, l, fail)
+						}
+					})
+					alias := false
+					if len(got) > 0 {
+						before, original := back[1], got[0]
+						got[0] = original ^ 1
+						alias = back[1] != before
+						got[0] = original
+					}
+					fmt.Printf("%d %d %d %d %s %d %v %v %d/%d %t %t\n", mode, c, n, fail, status, l[0], back, got, len(got), cap(got), got == nil, alias)
+				}
+			}
+		}
+	}
+	for c := 0; c <= 6; c++ {
+		for n := 0; n <= c; n++ {
+			back := []uint16{1, 10, 20, 30, 40, 50, 60, 70}
+			got := runeappend.SmallMany(back[1:1+n:1+c], 0, 65535)
+			fmt.Printf("small %d %d %v %v %d/%d %t\n", c, n, back, got, len(got), cap(got), got == nil)
+		}
+	}
+	l := []int{0}
+	back := []rune{101, 2, 20, 30}
+	a := runeappend.One(nil, back, l, 0)
+	b := runeappend.Many(nil, back, l, 0)
+	c := runeappend.SmallMany(nil, 1, 2)
+	fmt.Printf("nil %d %v %d/%d %t %v %d/%d %t %v %d/%d %t\n", l[0], a, len(a), cap(a), a == nil, b, len(b), cap(b), b == nil, c, len(c), cap(c), c == nil)
+}

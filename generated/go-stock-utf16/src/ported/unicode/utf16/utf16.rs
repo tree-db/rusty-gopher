@@ -130,7 +130,7 @@ break 'go_switch_3663;
 g_ar = (65533i32);
 }
 }
-g_buf = ((g_buf).clone()).append_values(vec![g_ar], 4, false);
+g_buf = ((g_buf).clone()).append_borrowed_values(&[g_ar], 4, false);
 }
 g_i = g_i.wrapping_add(1i64);
 }

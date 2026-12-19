@@ -84,6 +84,7 @@ type Compiler struct {
 	usesBoundedByteArrayAppend bool
 	usesStringAppend bool
 	stackAppendSites         map[*ast.CallExpr]bool
+	usesLegacyStackAppend    bool
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
 	namedSliceCastOrder      bool
@@ -2237,7 +2238,16 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				// Bound the temporary so very large append lists keep heap staging.
 				shortBytes := len(v) > 0 && len(v) <= 16 && types.Identical(q.Elem(), types.Typ[types.Byte])
 				singleInt := len(v) == 1 && types.Identical(q.Elem(), types.Typ[types.Int])
-				if shortBytes || singleInt {
+				// A plain []int32 (also []rune) has the same scalar staging
+				// proof. Keep defined slice and element types on their old path.
+				singleInt32 := false
+				if len(v) == 1 && types.Identical(q.Elem(), types.Typ[types.Int32]) {
+					_, singleInt32 = types.Unalias(info.TypeOf(n)).(*types.Slice)
+				}
+				if shortBytes || singleInt || singleInt32 {
+					if shortBytes || singleInt {
+						e.c.usesLegacyStackAppend = true
+					}
 					if e.c.stackAppendSites == nil {
 						e.c.stackAppendSites = make(map[*ast.CallExpr]bool)
 					}
@@ -4650,7 +4660,9 @@ func (c *Compiler) emit() {
 			ts += sliceByteWindowRuntime
 		}
 		if c.heapClasses != "" {
-			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(len(c.stackAppendSites) != 0 || c.usesBoundedByteArrayAppend || c.usesStringAppend)
+			legacyBorrowed := c.usesLegacyStackAppend || c.usesBoundedByteArrayAppend || c.usesStringAppend
+			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed
+			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(borrowed, !legacyBorrowed)
 		}
 		if c.usesPointerZeroTail {
 			ts += pointerZeroTailRuntime
