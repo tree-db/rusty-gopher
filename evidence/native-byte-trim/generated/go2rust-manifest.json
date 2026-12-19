@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "proof.local/byte-trim",
+      "role": "production",
+      "sha256": "9ebf5b984fb169037f2a3744f93ff851e78c076d7b0f15e70fcd03e449dd7fc9"
+    }
+  ],
+  "not_selected": null
+}

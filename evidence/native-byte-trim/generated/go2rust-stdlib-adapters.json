@@ -1,0 +1,1 @@
+{"provided":["bytes.IndexByte","unicode/utf8.Valid","encoding/json.Valid (JSON v1 syntax)","strconv.ParseUint (base 16, bit size 16)","bytes.TrimRightFunc (direct rune predicate over a live slice)","bytes.TrimLeft (literal cutset and live slice)"]}

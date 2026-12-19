@@ -1,0 +1,2 @@
++ <fixture> translate --source <fixture> --package . --tests omit --postprocess none --out <fixture>
+{"code":"unsupported","path":"p.go","line":4,"column":31,"detail":"parenthesized builtin is not lowered with native live byte trim adapters: len"}

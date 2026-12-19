@@ -1,0 +1,53 @@
+package main
+
+import (
+	b "bytes"
+	"fmt"
+)
+
+func discard(r rune) bool {
+	fmt.Println("discard", r)
+	return r == ' ' || r == '界' || r == '\uFFFD'
+}
+
+func keepErrors(r rune) bool {
+	fmt.Println("keep", r)
+	return r == ' '
+}
+
+func report(label string, v []byte) {
+	fmt.Println(label, len(v), cap(v), v == nil)
+}
+
+func main() {
+	raw := []byte{'!', 'A', 0xe7, 0x95, 0x8c, 0xff, ' ', 'Z', 77}
+	window := raw[1:7:8]
+	kept := b.TrimRightFunc(window, discard)
+	report("right", kept)
+	kept[0] = 'Q'
+	hidden := kept[:cap(kept)]
+	fmt.Println("shared", raw[1], hidden[5], hidden[6])
+
+	invalid := b.TrimRightFunc([]byte{0xff, ' '}, keepErrors)
+	valid := b.TrimRightFunc([]byte{0xef, 0xbf, 0xbd, ' '}, keepErrors)
+	report("kept-malformed", invalid)
+	report("kept-rune-error", valid)
+
+	all := b.TrimRightFunc([]byte{' ', 0xff}, discard)
+	report("right-all", all)
+	empty := make([]byte, 0, 3)
+	report("right-empty", b.TrimRightFunc(empty, discard))
+	report("right-nil", b.TrimRightFunc(nil, discard))
+
+	leftRaw := []byte{0xe7, 0x95, 0x8c, 0xff, 'b', ','}
+	left := b.TrimLeft(leftRaw[:6:6], "界\xff")
+	report("left-offset", left)
+	left[0] = 'c'
+	fmt.Println("left-shared", leftRaw[4], left[1])
+	report("left-all", b.TrimLeft([]byte{' ', ' '}, " "))
+	report("left-empty", b.TrimLeft(empty, ""))
+	report("left-nil", b.TrimLeft(nil, " "))
+	rawASCII := b.TrimLeft([]byte{' ', 0xff, 'Z'}, " ")
+	report("left-ascii", rawASCII)
+	fmt.Println("left-malformed-byte", rawASCII[0])
+}

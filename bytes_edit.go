@@ -15,6 +15,8 @@ const (
 	byteSplit
 	byteJoin
 	byteTrimSpace
+	byteTrimRightFunc
+	byteTrimLeft
 )
 
 func (c *Compiler) standardBytesFunc(p *Package, n *ast.CallExpr) *types.Func {
@@ -59,6 +61,8 @@ func (e Emitter) byteEditCall(n *ast.CallExpr) (string, bool) {
 	case "TrimSpace":
 		e.c.byteEdits |= byteTrimSpace
 		adapter = "trim_space_bytes"
+	case "TrimRightFunc", "TrimLeft":
+		return e.emitNativeByteTrim(n, f), true
 	case "TrimSuffix":
 		e.c.byteEdits |= byteTrimSuffix
 		adapter = "trim_suffix_bytes"
@@ -119,6 +123,14 @@ func (c *Compiler) appendByteEdits() {
 			features = append(features, quote(add.name))
 			c.files[std] = append(c.files[std], []byte(add.runtime)...)
 		}
+	}
+	if c.byteEdits&byteTrimRightFunc != 0 {
+		features = append(features, quote("bytes.TrimRightFunc (direct rune predicate over a live slice)"))
+		c.files[std] = append(c.files[std], []byte(utf8SuffixRuntime+trimRightFuncBytesRuntime)...)
+	}
+	if c.byteEdits&byteTrimLeft != 0 {
+		features = append(features, quote("bytes.TrimLeft (literal cutset and live slice)"))
+		c.files[std] = append(c.files[std], []byte(trimLeftBytesRuntime)...)
 	}
 	const manifest = "go2rust-stdlib-adapters.json"
 	stamp := c.files[manifest]

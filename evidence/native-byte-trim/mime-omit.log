@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"mime/quotedprintable/reader.go","line":96,"column":62,"detail":"bytes.TrimLeft requires a literal or named constant string cutset"}

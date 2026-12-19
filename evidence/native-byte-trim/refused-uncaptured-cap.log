@@ -1,0 +1,2 @@
++ <fixture> translate --source <fixture> --package . --tests omit --postprocess none --out <fixture>
+{"code":"unsupported","path":"p.go","line":4,"column":50,"detail":"dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using native live byte trim adapters; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity"}
