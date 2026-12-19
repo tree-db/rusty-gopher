@@ -121,7 +121,7 @@ func (c *Compiler) omitUnreachableExampleHelpers(packages []*Package, omittedDec
 		omittedDecls[x.decl], omittedFuncs[fn] = true, true
 		linkTargets[testLinknameSymbol(fn.Pkg().Path(), fn.Name())] = fn
 		receipts = append(receipts, testRootSelection{
-			testFileRoot: testFileRoot{Kind: "example-helper", Name: fn.Name(), Line: c.fs.Position(x.decl.Pos()).Line, decl: x.decl},
+			testFileRoot: testFileRoot{Kind: "example-helper", Name: fn.Name(), Line: c.fs.PositionFor(x.decl.Pos(), false).Line, decl: x.decl},
 			Go:           x.file, Package: x.p.ImportPath, Reason: "unreachable from retained declarations after stdout example selection",
 		})
 	}
