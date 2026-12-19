@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Check repository layout and verifier entrypoints
+        run: python3 -IB tooling/ci/test_layout.py
       - uses: ./.github/actions/toolchain
       - name: Build, vet and test first-party Go packages
         run: python3 -IB tooling/ci/check.py go "$RUNNER_TEMP/go2rust"

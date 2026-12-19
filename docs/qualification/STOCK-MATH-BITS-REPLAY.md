@@ -1,0 +1,76 @@
+# Full stock Go math/bits production in native Rust
+
+Rusty Gopher translates all three production files and all 49 functions selected
+by Go 1.26.3 for `math/bits` on Linux amd64 v1. The arithmetic algorithms and
+tables are [emitted from the original Go source](../../generated/go-stock-math-bits/src/ported/math/bits/bits.rs),
+not replaced by handwritten Rust algorithms. The per-file manifest records the
+original bytes, and [a separate receipt](../../generated/go-stock-math-bits/go2rust-stock-arithmetic.json)
+pins the Go runtime files that specify the two error values.
+
+## The small runtime boundary
+
+The stock `bits_errors.go` file declares two Go linker aliases. Within this
+exact typed package, Rusty Gopher recognizes only their builtin `panic` uses
+and emits a native `ArithmeticPanic` payload. Explicit overflow and zero
+branches remain in their original functions. Dynamic integer division and
+remainder in this stock body use the same typed zero payload after evaluating
+their operands. This matters: `Div32` on zero and both remainder paths can
+trigger the ordinary integer zero trap, not just a Go source `panic` call.
+
+A pure native Rust caller can catch and distinguish `DivideByZero` and
+`Overflow`, inspect the exact Go type name `runtime.errorString` and message,
+and see the original argument evaluation and unwind boundary. Payloads are
+silent until the caller handles them. The same message in an unrelated
+string panic is not a runtime arithmetic error. Rust's unwind target is
+required. This is not arbitrary `go:linkname`, a new Go-side `recover` subset,
+or byte-for-byte top-level crash formatting and exit status.
+
+## What was run
+
+    ./scripts/verify/verify-stock-math-bits.sh
+
+In each offline native Rust profile, 52,173 public caller records matched actual
+stock Go and independent Python arithmetic. The tape exercises every emitted
+public function, including 384 divide-by-zero and 2,458 quotient-overflow cases
+and both successful and unwinding caller traces. Three additional native Rust
+integration tests catch the payload, distinguish it from a same-string foreign
+panic, and check the unreassigned result on unwind. Replacing one overflow
+with divide-by-zero fails these tests. A lookalike Go module, altered pinned
+runtime file, wrong profile, and Rust abort mode all refuse.
+
+## One original Example file runs, not yet the whole test suite
+
+All 62 original top-level roots (26 unit tests and 36 stdout examples)
+pass in Go with the real mixed graph and untouched files. In a separate
+explicit verification selection, Rusty Gopher now runs all 28 originals
+from [`example_test.go`](../../generated/go-stock-math-bits-examples/src/ported/math/bits/example_test.rs).
+The verifier selects that entire unchanged file in a private scratch
+GOROOT, retaining the original production files and `export_test.go`; it
+does not select `bits_test.go` or `example_math_test.go`. Debug and
+release Rust run those real 28 examples out of the original 62, using
+their original Go Output comments, without Go on the execution path.
+
+    ./scripts/verify/verify-rebuilt-fmt.sh
+
+Go rebuilds `fmt` in this mixed profile because
+`fmt → math → math/bits [math/bits.test]`. The compiler checks the exact
+dependency edges and active source files, pins the original compile-time
+test export and the full stock fmt source closure (including transitive
+writers and assembler headers, CGO off), and supplies that specific Go export
+archive to just this external source's checker. Native output runs an
+adapter, not a second copy of fmt or the Go runtime. This boundary covers
+direct ordered Example statements for one built-in scalar `fmt.Println`,
+or constant-format `fmt.Printf` on the existing limited `%b`/`%d`
+integer path. A signed binary-format argument must be a nonnegative
+constant; the verifier checks the visible mismatch for a Go negative.
+Escaping results, unsupported formats, modified stock sources, and
+other rebuilt direct imports still fail closed. An altered `os.File.Write`
+with unchanged Go list topology changes the actual Go transcript in the
+verifier; the compiler rejects the altered stock source closure.
+
+The whole unchanged suite with `--tests include` now stops instead at
+`runtime [math/bits.test]`; the related `testing` remap is not admitted
+either. Existing unit-file selection still cannot select an external
+test package. The unselected original files contain real `runtime.Error`
+recovery, `unsafe.Sizeof`, unsigned-slice formatting and benchmarks.
+Nothing here replaces those checks or executes benchmarks in native Rust.
