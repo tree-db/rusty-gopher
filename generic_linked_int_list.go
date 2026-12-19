@@ -16,6 +16,7 @@ type linkedIntListPlan struct {
 	decls      map[*ast.TypeSpec]bool
 	methods    map[*ast.FuncDecl]bool
 	push, all  *types.Func
+	sequence   bool
 	calls      map[*ast.CallExpr]bool // true means Push, false means AllElements
 	prints     map[*ast.CallExpr]bool
 }
@@ -188,6 +189,43 @@ func (q *linkedIntListPlan) matchAll(d *ast.FuncDecl) bool {
 		listIdent(inf, listField(inf, call.Args[1], 1)) == cur
 }
 
+// A finite iterator consumes the exact same checked live linked
+// representation. The selected body must read the current link's next
+// only after the callback has agreed to continue.
+func (q *linkedIntListPlan) matchYield(c *Compiler, d *ast.FuncDecl) bool {
+	s := q.all.Type().(*types.Signature)
+	recv := listPointer(s.Recv().Type())
+	if recv == nil || recv.TypeArgs().Len() != 1 || s.Params().Len() != 0 || s.Results().Len() != 1 ||
+		!c.stockIntSeq(s.Results().At(0).Type(), recv.TypeArgs().At(0)) {
+		return false
+	}
+	t := recv.TypeArgs().At(0)
+	if !listTypeArg(recv, q.list, t) {
+		return false
+	}
+	lit, yield := yieldReturnClosure(q.pkg, d, t)
+	if lit == nil || len(lit.Body.List) != 1 {
+		return false
+	}
+	loop, ok := lit.Body.List[0].(*ast.ForStmt)
+	if !ok || len(loop.Body.List) != 1 || c.intSeqImportSite(q.pkg, d) == nil {
+		return false
+	}
+	info := q.pkg.Info
+	x, src := listAssign(loop.Init, token.DEFINE)
+	cur, _ := listIdent(info, x).(*types.Var)
+	if cur == nil || cur.Name() == "_" || !listTypeArg(listPointer(cur.Type()), q.node, t) ||
+		listIdent(info, listField(info, src, 0)) != s.Recv() {
+		return false
+	}
+	cond, _ := ast.Unparen(loop.Cond).(*ast.BinaryExpr)
+	dst, next := listAssign(loop.Post, token.ASSIGN)
+	return cond != nil && cond.Op == token.NEQ && listIdent(info, cond.X) == cur &&
+		listIdent(info, cond.Y) == types.Universe.Lookup("nil") && listIdent(info, dst) == cur &&
+		listIdent(info, listField(info, next, 0)) == cur &&
+		listIdent(info, listField(info, singleCheckedYield(q.pkg, loop.Body.List[0], yield), 1)) == cur
+}
+
 func (c *Compiler) collectLinkedIntList() {
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
@@ -253,16 +291,32 @@ func (c *Compiler) collectLinkedIntList() {
 					q.all = m
 				}
 			}
-			if q.push == nil || q.all == nil {
+			if q.push != nil && q.all != nil {
+				if !q.matchPush(methods[q.push]) || !q.matchAll(methods[q.all]) {
+					c.bad(decls[n].Pos(), "unsupported", linkedIntListFeature+" requires exact typed Push and AllElements bodies")
+				}
+				if c.heapClasses == "" {
+					c.bad(decls[n].Pos(), "unsupported", linkedIntListFeature+" requires the pinned heap append profile")
+				}
+			} else if c.scopedIntYield != nil {
+				// For the lazy branch, discover roles by signatures and
+				// checked bodies, not compiler magic at method spellings.
+				a, b := n.Method(0).Origin(), n.Method(1).Origin()
+				for _, pair := range [][2]*types.Func{{a, b}, {b, a}} {
+					q.push, q.all = pair[0], pair[1]
+					if q.matchPush(methods[q.push]) && q.matchYield(c, methods[q.all]) {
+						q.sequence = true
+						break
+					}
+				}
+				if !q.sequence {
+					continue
+				}
+				c.scopedIntYield.iterImports[c.intSeqImportSite(p, methods[q.all])] = true
+			} else {
 				continue
 			}
 			push, all := methods[q.push], methods[q.all]
-			if !q.matchPush(push) || !q.matchAll(all) {
-				c.bad(decls[n].Pos(), "unsupported", linkedIntListFeature+" requires exact typed Push and AllElements bodies")
-			}
-			if c.heapClasses == "" {
-				c.bad(decls[n].Pos(), "unsupported", linkedIntListFeature+" requires the pinned heap append profile")
-			}
 			if c.linkedIntList != nil {
 				c.bad(decls[n].Pos(), "unsupported", linkedIntListFeature+" admits one closed representation per module")
 			}
@@ -349,6 +403,23 @@ func (c *Compiler) auditLinkedIntList(q *linkedIntListPlan) {
 			if f == nil || q.methods[f] || f.Body == nil || f.Recv != nil || f.Type.TypeParams != nil {
 				continue
 			}
+			parents := map[ast.Node]ast.Node{}
+			var ancestors []ast.Node
+			if q.sequence {
+				ast.Inspect(f.Body, func(n ast.Node) bool {
+					if n == nil {
+						ancestors = ancestors[:len(ancestors)-1]
+						return true
+					}
+					if len(ancestors) != 0 {
+						parents[n] = ancestors[len(ancestors)-1]
+					}
+					ancestors = append(ancestors, n)
+					return true
+				})
+			}
+			collectOwners := map[*types.Var]bool{}
+			e := Emitter{c: c, p: p}
 			ast.Inspect(f.Body, func(n ast.Node) bool {
 				switch x := n.(type) {
 				case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
@@ -368,12 +439,49 @@ func (c *Compiler) auditLinkedIntList(q *linkedIntListPlan) {
 							permitValue(x.Values[0])
 						}
 					}
+				case *ast.RangeStmt:
+					if q.sequence && x.Value == nil {
+						if call, ok := ast.Unparen(x.X).(*ast.CallExpr); ok {
+							if push, valid := validMethod(call); valid && !push {
+								c.scopedIntYield.ranges[x] = intYieldRange{list: call}
+								c.scopedIntYield.listCalls[call] = true
+							}
+						}
+					}
 				case *ast.CallExpr:
-					if push, valid := validMethod(x); valid {
+					if q.sequence {
+						if id := c.stockClosedCollect(p, x); id != nil {
+							if inner, ok := ast.Unparen(x.Args[0]).(*ast.CallExpr); ok {
+								if push, valid := validMethod(inner); valid && !push {
+									if !e.closedCollectRead(x, parents) {
+										owner, ok := parents[x].(*ast.AssignStmt)
+										if !ok || owner.Tok != token.DEFINE || len(owner.Lhs) != 1 || len(owner.Rhs) != 1 {
+											c.bad(x.Pos(), "unsupported", scopedIntYieldFeature+" collected results require a checked local capacity-blind use")
+										}
+										v, _ := listIdent(inf, owner.Lhs[0]).(*types.Var)
+										if v == nil || v.Name() == "_" || !plainIntSliceType(v.Type()) {
+											c.bad(x.Pos(), "unsupported", scopedIntYieldFeature+" collected results require a checked local slice")
+										}
+										collectOwners[v] = true
+									}
+									c.scopedIntYield.collects[x] = inner
+									c.scopedIntYield.collectIDs[x] = id
+									c.scopedIntYield.listCalls[inner] = true
+								}
+							}
+						}
+						if c.scopedIntYield.listCalls[x] {
+							permit(ast.Unparen(x.Fun).(*ast.SelectorExpr).X)
+						}
+					}
+					if push, valid := validMethod(x); valid && (push || !q.sequence) {
 						q.calls[x] = push
 						permit(ast.Unparen(x.Fun).(*ast.SelectorExpr).X)
 					}
 				case *ast.ExprStmt:
+					if q.sequence {
+						break // list iterator values are not fmt operands
+					}
 					call, _ := ast.Unparen(x.X).(*ast.CallExpr)
 					if call == nil || call.Ellipsis.IsValid() || len(call.Args) < 1 || len(call.Args) > 2 {
 						break
@@ -397,6 +505,18 @@ func (c *Compiler) auditLinkedIntList(q *linkedIntListPlan) {
 				}
 				return true
 			})
+			if len(collectOwners) != 0 {
+				ast.Inspect(f.Body, func(n ast.Node) bool {
+					id, ok := n.(*ast.Ident)
+					if ok {
+						v, _ := inf.Uses[id].(*types.Var)
+						if collectOwners[v] && !e.closedCollectRead(id, parents) {
+							c.bad(id.Pos(), "unsupported", scopedIntYieldFeature+" collected results may not expose capacity or escape")
+						}
+					}
+					return true
+				})
+			}
 		}
 	}
 	for _, file := range p.Files {
@@ -466,11 +586,17 @@ func (e Emitter) linkedIntListPrint(n *ast.ExprStmt) string {
 func (c *Compiler) emitLinkedIntList(top *strings.Builder) {
 	if c.linkedIntList != nil {
 		top.WriteString("mod go_linked_int_list;\n")
-		c.files["src/go_linked_int_list.rs"] = []byte(linkedIntListRuntime)
+		runtime := linkedIntListRuntime
+		if c.linkedIntList.sequence {
+			runtime = linkedIntListCommon + linkedIntListYieldRuntime
+		}
+		c.files["src/go_linked_int_list.rs"] = []byte(runtime)
 	}
 }
 
-const linkedIntListRuntime = `
+const linkedIntListRuntime = linkedIntListCommon + linkedIntListEager
+
+const linkedIntListCommon = `
 use std::cell::RefCell;
 use std::rc::Rc;
 use crate::go_slice::Slice;
@@ -522,7 +648,9 @@ impl List {
         self.tail = node;
     }
 
-    pub(crate) fn all_elements(&self) -> Slice<i64> {
+`
+
+const linkedIntListEager = `    pub(crate) fn all_elements(&self) -> Slice<i64> {
         let mut result = Slice::default();
         let mut current = self.head.clone();
         while let Some(rc) = current {
@@ -531,6 +659,29 @@ impl List {
             current = node.next.clone();
         }
         result
+    }
+}
+`
+
+const linkedIntListYieldRuntime = `    pub(crate) fn yield_iter(&self) -> impl Iterator<Item=i64> + use<> {
+        let mut current = self.head.clone();
+        let mut started = false;
+        std::iter::from_fn(move || {
+            // Read the previously yielded node's next *after* running user
+            // code. Appending via a shallow copy can change this next link.
+            if started {
+                let next = current.as_ref()?.borrow().next.clone();
+                current = next;
+            }
+            started = true;
+            let value = current.as_ref()?.borrow().value;
+            Some(value)
+        })
+    }
+
+    pub(crate) fn collect_yield(&self) -> Slice<i64> {
+        let data: Vec<_> = self.yield_iter().collect();
+        if data.is_empty() { Slice::default() } else { Slice::literal(data) }
     }
 }
 `

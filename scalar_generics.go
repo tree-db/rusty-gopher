@@ -332,6 +332,10 @@ func (c *Compiler) collectGenericCalls() {
 						}
 					}
 					if call, ok := n.(*ast.CallExpr); ok {
+						if q := c.scopedIntYield; q != nil && q.collectIDs[call] != nil {
+							direct[q.collectIDs[call]] = true
+							return true
+						}
 						if id, _, _ := (Emitter{c: c, p: p}).exactBytealgCall(call); id != nil {
 							direct[id] = true
 							return true
