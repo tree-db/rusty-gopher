@@ -52,6 +52,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	stockNativeFlag bool
+	nativeFlag *nativeFlagPlan
 	stockEmbed bool
 	staticEmbed *staticEmbedPlan
 	timedWorker *timedWorkerPlan
@@ -829,6 +831,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				c.stockAtomic = true
 			case "embed":
 				c.stockEmbed = true
+			case "flag":
+				c.stockNativeFlag = true
 			case "fmt":
 				c.standardFmtErrors = true
 			case "os":
@@ -4310,6 +4314,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
 	if w := e.c.timedWorker; w != nil {
 		if f == w.main { return w.code, true }
@@ -4594,6 +4599,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectNativeFlagCommand()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
 	c.collectBoundedAtomicGroup()
@@ -4732,6 +4738,7 @@ func (c *Compiler) emit() {
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	c.emitStaticEmbed(&top)
+	c.emitNativeFlagCommand(&top)
 	if len(c.boundedChannelCode) != 0 {
 		top.WriteString("pub mod go_channel;\n")
 		c.files["src/go_channel.rs"] = []byte(boundedChannelRuntime)
@@ -4849,6 +4856,7 @@ func (c *Compiler) emit() {
 						for _, a := range d.Specs {
 							im := a.(*ast.ImportSpec)
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
+							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}

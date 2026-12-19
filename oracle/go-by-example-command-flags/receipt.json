@@ -1,0 +1,135 @@
+{
+  "after": "faf43b597ca3b9e851c5eb986c2d291b82e16b2bbf075e120e66e074f2116402",
+  "before": "4b8f189292323fe6a18794c25142d46b13347a3780f5004976cc735af6d39afa",
+  "cases": {
+    "command-line-flags": {
+      "outputs_sha256": "1a365a98c9ba2a5291396462c0d2ab559f95094f172f537f0322663ca988432f",
+      "rows_per_rust_profile": 201,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "fbe560b97bbea3112041670c8e98ced9cc345c2582acb46e108db70c9e999e0e",
+        "src/go_native_flag.rs": "bc9fd4e2d8957efab6e2ad5eadcb4eba78940650eff7e2d044ae8b73e7a1aea6",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_049a7c8532ab6ed0/mod.rs": "ac62d7cc68fecd5d6ef297e823a2580c586c81532445d365004a4ae78e8d45a7",
+        "src/main.rs": "fe74c701e0ad5ea679064383ec25505075d91519c6c8c6870937b8f80f92a224",
+        "src/ported/command-line-flags.rs": "d0a05e1579f8c058d44675424bbc97261bc7115a6120418f4096ba5683d2bb51"
+      }
+    },
+    "command-line-subcommands": {
+      "outputs_sha256": "8688165bf46e21221b6ac3a3d45160dd4258016e8143acc26e9406c74d2e1767",
+      "rows_per_rust_profile": 198,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "9dae1c85f9c6ee512ac78c307901067f29f287aad6268c1c31f6d8d7e769c783",
+        "src/go_native_flag.rs": "bc9fd4e2d8957efab6e2ad5eadcb4eba78940650eff7e2d044ae8b73e7a1aea6",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_049a7c8532ab6ed0/mod.rs": "692bfca75b3dcc73480dd6bc469ed4175e5ab73cda1b4cfcc8300552bf058b82",
+        "src/main.rs": "fe74c701e0ad5ea679064383ec25505075d91519c6c8c6870937b8f80f92a224",
+        "src/ported/command-line-subcommands.rs": "f9ae41f45acee48c44bd3d50299a43673fb4bdd7abe6f8a0b34d292701e2afaf"
+      }
+    },
+    "implicit-fixture": {
+      "outputs_sha256": "d61d257360789c4973713ba8407398cc078bf0c50293e7196d7d6bfcc2fe4e86",
+      "rows_per_rust_profile": 201,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "84b3004902d9588cece4f7b9980f570cf33653a00cfd428185db57d04e7f6f04",
+        "src/go_native_flag.rs": "bc9fd4e2d8957efab6e2ad5eadcb4eba78940650eff7e2d044ae8b73e7a1aea6",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_049a7c8532ab6ed0/mod.rs": "e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf",
+        "src/main.rs": "fe74c701e0ad5ea679064383ec25505075d91519c6c8c6870937b8f80f92a224",
+        "src/ported/main.rs": "5cb9afc19d3feafd16b98180974f58ee92330a0774a9dd268697825508e2040f"
+      }
+    },
+    "local-fixture": {
+      "outputs_sha256": "d8d41e66bf66021c2fcd585ecc000fc0cf66ddfcb7ee221eb8ed875205f12056",
+      "rows_per_rust_profile": 9,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "e414151e9fe4626e5755a656587f78706e6a1f2accced58e029a40b1c876f150",
+        "src/go_native_flag.rs": "bc9fd4e2d8957efab6e2ad5eadcb4eba78940650eff7e2d044ae8b73e7a1aea6",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_049a7c8532ab6ed0/mod.rs": "e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf",
+        "src/main.rs": "fe74c701e0ad5ea679064383ec25505075d91519c6c8c6870937b8f80f92a224",
+        "src/ported/main.rs": "6fc02af63f1ae059be7fb6fc9fcef495f83d7a2d124a9d1e4eab04b78be7c816"
+      }
+    }
+  },
+  "refusals": {
+    "before-command-line-flags": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "nonlocal selector or field/method",
+      "line": 24,
+      "path": "command-line-flags.go"
+    },
+    "before-command-line-subcommands": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 13,
+      "path": "command-line-subcommands.go"
+    },
+    "custom-usage": {
+      "code": "unsupported",
+      "column": 5,
+      "detail": "separate a map, pointer or slice read from sibling calls into separate statements",
+      "line": 10,
+      "path": "main.go"
+    },
+    "escaping-option": {
+      "code": "unsupported",
+      "column": 5,
+      "detail": "separate a map, pointer or slice read from sibling calls into separate statements",
+      "line": 10,
+      "path": "main.go"
+    },
+    "explicit-heap": {
+      "code": "unsupported",
+      "column": 1,
+      "detail": "closed stock flag command requires pinned Go1.26.3 Linux amd64-v1 with default append profile",
+      "line": 3,
+      "path": "main.go"
+    },
+    "no-length-proof": {
+      "code": "unsupported",
+      "column": 30,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "two-options-address": {
+      "code": "unsupported",
+      "column": 5,
+      "detail": "separate a map, pointer or slice read from sibling calls into separate statements",
+      "line": 10,
+      "path": "main.go"
+    },
+    "unsafe-tail-scope": {
+      "code": "unsupported",
+      "column": 30,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "unsupported-policy": {
+      "code": "unsupported",
+      "column": 30,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "variable-argc-read": {
+      "code": "unsupported",
+      "column": 5,
+      "detail": "separate a map, pointer or slice read from sibling calls into separate statements",
+      "line": 10,
+      "path": "main.go"
+    }
+  },
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

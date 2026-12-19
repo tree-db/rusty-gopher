@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "command-line-subcommands.go",
+      "rust": "src/ported/command-line-subcommands.rs",
+      "package": "example.invalid/commandflags",
+      "role": "production",
+      "sha256": "31712b78e12412b679bc86e038fa3356e74494c70a0455e5a6ee1137471cc6d8"
+    }
+  ],
+  "not_selected": null
+}
