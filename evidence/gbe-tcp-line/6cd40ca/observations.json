@@ -1,0 +1,27 @@
+{
+  "upstream_go_sha256": "07d7f4491bd29ae68fa991da93a406d9746cc3dbd91afb97c36b8aa8b6cfec6c",
+  "before": "af6919e261476baddfdb865db23aa8d8e124f4287980a3ffac3ad20fe9ca0d7d",
+  "after": "5a22f26062bc0d42d088c14f1d709647774a322e28e75958fcdadfd4a989234e",
+  "original_execution": false,
+  "native_profiles": [
+    "debug",
+    "release"
+  ],
+  "loopback_source_delta": "only :8090 -> 127.0.0.1:ephemeral",
+  "output_hashes": [
+    "71701dbce2f8270d989e5c1bbd840ce0c2cd1869a2701efbaacb46501b886c17",
+    "54839ad6fd2cd759b5c9d079fc7be2d66cad12e6c10576b9b7153c6954d876e6",
+    "40e1237987a582ee1c3b8613e2cea8c4be4f9a898e2808ce45ecd10a4be04d6a",
+    "3be4b3d2847e15e5fd6b19e73f8dbf37ff98c553cb5b8acc698042ba370092bc",
+    "05df43440cd8795c781b494550f7f36b58e4af52e7273c3c6eab196ce7f5e30c",
+    "0f7aea927115e090e6b6c8935501c3392639be937c13a50868b0398d58b7e6a6",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fbb57caa5e66fb20ad72f1862dfd7fd5ce7650b98f07e3cee7cb7d4ae4b251a3"
+  ],
+  "negative_source_cases": [
+    "dynamic-address",
+    "different-write-value",
+    "no-defer",
+    "different-format"
+  ]
+}

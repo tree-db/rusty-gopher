@@ -1,0 +1,21 @@
+{
+  "base": "6cd40cad25424562a08d3293592cb5f366bd9e41",
+  "compiler_input_main_go_blob": "c040ac9549950ec8fa1b44b781390cd78f27407d",
+  "scope": "standalone TCP candidate over verified merged #336 compiler inputs, excluding concurrent Spawning/JSON candidates",
+  "source": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "default_before": {
+    "admitted": 78,
+    "refused": 7
+  },
+  "default_after": {
+    "admitted": 79,
+    "refused": 6
+  },
+  "changed_admissions": [
+    "tcp-server"
+  ],
+  "unchanged_previous_output_directories": 78,
+  "root_go_test_count": 39,
+  "go_vet": "pass",
+  "go_test": "pass"
+}

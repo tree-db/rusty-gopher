@@ -90,6 +90,7 @@ type Compiler struct {
 	stockNativeXML bool
 	nativeXML *closedXMLPlan
 	nativeEnv *closedEnvPlan
+	nativeTCPLine *tcpLinePlan
 	nativeExecReplace *execReplacePlan
 	nativeSpawn *spawnPlan
 	stockExecPath bool
@@ -4827,6 +4828,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if p := e.c.nativeExecReplace; p != nil && f == p.main { return p.render(e.c.readableName(e.p.Info.Defs[f.Name], f.Name.Name)), true }
 	if p := e.c.nativeSpawn; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeEnv; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeTCPLine; p != nil && f == p.main { return p.render(), true }
+	if p := e.c.nativeTCPLine; p != nil && f == p.worker { return "", false }
 	if p := e.c.nativeStdinLines; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeTextTemplates; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeURL; p != nil && f == p.main { return p.body, true }
@@ -5169,6 +5172,7 @@ func (c *Compiler) emit() {
 	c.collectNativeURL()
 	c.collectNativeXML()
 	c.collectNativeEnvCommand()
+	c.collectTCPLine()
 	c.collectExecReplacement()
 	c.collectSpawnProcesses()
 	c.collectNativeMutexCounters()
@@ -5355,6 +5359,7 @@ func (c *Compiler) emit() {
 	c.emitNativeEpoch(&top)
 	c.emitLocalSwitchClock(&top)
 	c.emitNativeLogging(&top)
+	c.emitTCPLine(&top)
 	c.emitNativeSignalContext(&top)
 	c.emitNativeRegularRead(&top)
 	c.emitNativeRandom(&top)
@@ -5522,6 +5527,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeExecReplace; p != nil && p.imports[im] { continue }
 							if p := c.nativeSpawn; p != nil && p.imports[im] { continue }
 							if p := c.nativeEnv; p != nil && p.imports[im] { continue }
+							if p := c.nativeTCPLine; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
