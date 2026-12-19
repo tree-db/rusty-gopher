@@ -1,14 +1,14 @@
 # Stock Go Hex semantic unit replay
 
-The existing stock Hex production translation acceptance stays unchanged. Ten of
+The existing stock Hex production translation acceptance stays unchanged. Eleven of
 the original 12 Go 1.26.3 semantic unit roots from
-`encoding/hex/hex_test.go` are selected. All ten selected roots pass
+`encoding/hex/hex_test.go` are selected. All eleven selected roots pass
 unchanged in Go-free Rust debug and release:
 
 | Areas | Native unit roots |
 |---|---|
 | Encode byte slices, append to an existing destination and encode directly to a string | `TestEncode`, `TestEncodeToString` |
-| Decode strings, preserve partial results and exact invalid-byte/length errors | `TestDecodeString`, `TestDecodeErr`, `TestDecodeStringErr` |
+| Decode strings and byte slices, preserve partial results and exact invalid-byte/length errors | `TestDecode`, `TestDecodeString`, `TestDecodeErr`, `TestDecodeStringErr` |
 | Read streamed input and replace the odd-length error with the standard unexpected-EOF sentinel | `TestDecoderErr` |
 | Close an output dumper early or twice, including a write after close | `TestDumper_earlyclose`, `TestDumper_doubleclose` |
 | Exact bytes of the known 40-byte input as a multiline hexadecimal dump | `TestDump` |
@@ -71,9 +71,24 @@ mutant that omits the final flush. The dedicated
 `./verify-test-local-buffer-contents.sh` checks live writer state, exact
 raw diagnostic output, and atomic refusal outside the immediate-use scope.
 
-This is deliberately **not the full Hex suite**. `TestDecode` and
-`TestEncoderDecoder` are explicitly omitted. Remaining blockers include
-appending to the outer fixture, embedded interfaces and `io.CopyBuffer`.
+`TestDecode` also extends an immutable byte-row fixture with one
+uppercase record. The compiler allows appending one to sixteen constant
+records to a proven dense private test-table literal, only if the fresh
+result is used directly by fresh-variable ranges in the same function.
+A dense literal must grow its outer backing, and the checked ranges never
+observe the resulting capacity. Nested byte headers keep their same
+read-only data, and a direct builtin string conversion snapshots the
+original bytes without Unicode reinterpretation. Aliasing, reslicing,
+observing the new capacity, mutating bytes, dynamic appended records,
+captured headers and shadowed operations remain outside this subset.
+The verifier corrupts only the appended uppercase record and the
+unchanged `TestDecode` catches it.
+`./verify-test-extended-byte-fixture.sh` checks both native profiles
+against Go on 17 raw rows and checks ten atomic refusals.
+
+This is deliberately **not the full Hex suite**. `TestEncoderDecoder`
+is explicitly omitted; passing fixture bytes to its encoder's write
+interface remains outside the read-only forwarder proof.
 The separate external examples file
 is not part of this unit replay; [the existing examples
 replay](STOCK-HEX-EXAMPLES-REPLAY.md) covers five unchanged stdout examples.
