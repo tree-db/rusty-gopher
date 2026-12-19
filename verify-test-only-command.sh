@@ -137,6 +137,87 @@ GO
 grep -Eq '^--- PASS: TestWrapped [(]' "$w/oracle-wrapped"
 refuse include-no-command include "$w/ref-wrapped" commands 'main not found'
 refuse grouped-builtin unit-examples "$w/ref-wrapped" unsupported 'parenthesized builtin is not lowered with test-only Go commands: len'
+# Go 1.26.3's mutable nonconstant conversion can expose zeroed spare
+# bytes through a reslice without calling cap. Check actual behavior first.
+mkdir "$w/ref-capacity"
+cp "$w/go/go.mod" "$w/ref-capacity/go.mod"
+cat >"$w/ref-capacity/main_test.go" <<'GO'
+package main
+
+import "testing"
+
+//go:noinline
+func fromInput(s string) byte {
+	b := []byte(s)
+	b[0] = 7
+	return b[:4][3] + b[0]
+}
+
+func TestReslice(t *testing.T) {
+	if got := fromInput("abc"); got != 7 {
+		t.Fatal("reslice must expose the zeroed fourth byte")
+	}
+}
+GO
+(cd "$w/ref-capacity"; go test -p 1 -buildvcs=false -count=1 -v -run '^TestReslice$' .) >"$w/oracle-capacity"
+grep -Eq '^--- PASS: TestReslice [(]' "$w/oracle-capacity"
+refuse dynamic-byte-capacity unit-examples "$w/ref-capacity" unsupported 'dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using test-only Go commands'
+# Use the same arithmetic helper in the compiler input and in the Go
+# oracle. Recover only in the oracle so unsupported recovery cannot mask
+# a missing compiler guard on the call/division expression.
+mkdir "$w/ref-order"
+cp "$w/go/go.mod" "$w/ref-order/go.mod"
+cat >"$w/ref-order/main_test.go" <<'GO'
+package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+//go:noinline
+func sideEffect() int {
+	fmt.Println("ORDER-EFFECT-BEFORE-DIVIDE")
+	return 1
+}
+
+//go:noinline
+func divideAfterEffect(d int) int {
+	return 3/d + sideEffect()
+}
+
+func TestOrderSafe(t *testing.T) {
+	if divideAfterEffect(1) != 4 {
+		t.Fatal("incorrect helper result")
+	}
+}
+GO
+cp -a "$w/ref-order" "$w/oracle-order-src"
+cat >"$w/oracle-order-src/recovery_test.go" <<'GO'
+package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestObservedTrap(t *testing.T) {
+	defer func() {
+		p := recover()
+		if p == nil || fmt.Sprint(p) != "runtime error: integer divide by zero" {
+			t.Fatalf("expected divide by zero, got %v", p)
+		}
+		t.Log("ORDER-TRAP-RECOVERED")
+	}()
+	_ = divideAfterEffect(0)
+}
+GO
+(cd "$w/oracle-order-src"; go test -p 1 -buildvcs=false -count=1 -v -run '^TestObservedTrap$' .) >"$w/oracle-order"
+awk '/^ORDER-EFFECT-BEFORE-DIVIDE$/ { effect=NR }
+     /ORDER-TRAP-RECOVERED$/ { recovery=NR }
+     END { exit !(effect && recovery > effect) }' "$w/oracle-order"
+grep -Eq '^--- PASS: TestObservedTrap [(]' "$w/oracle-order"
+refuse sibling-trap-order unit-examples "$w/ref-order" unsupported 'binary operands mix calls with potentially trapping operands'
 cp -a "$w/go" "$w/ref-production"
 printf 'package main\nfunc notMain() {}\n' >"$w/ref-production/ordinary.go"
 refuse missing-command unit-examples "$w/ref-production" commands 'main not found'
@@ -147,4 +228,4 @@ test -f "$w/real-command-rust/src/main.rs" && test ! -e "$w/real-command-rust/sr
 export CARGO_TARGET_DIR="$w/target-command"
 native run --offline --locked --manifest-path "$w/real-command-rust/Cargo.toml"
 cmp "$source" "$w/go/main_test.go"
-printf '%s\n' 'Verified 2 original Go and Go-free Rust roots (five named subtest branches), deliberate mutant, and seven refusals.'
+printf '%s\n' 'Verified 2 original Go and Go-free Rust roots (five named subtest branches), deliberate mutant, and nine refusals.'

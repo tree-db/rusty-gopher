@@ -36,5 +36,13 @@ and file ledgers, deterministic output, and a deliberate generated mutation
 that must fail both originals and report all five named subtests in Rust.
 Synthetic controls separately check refusal scope and preserve ordinary
 binary commands. A valid Go test with a parenthesized builtin that has no
-Rust lowering must pass in Go and refuse before creating Rust output. The
-version pins are Go 1.26.3 and Rust 1.93.1 on Linux/amd64.
+Rust lowering must pass in Go and refuse before creating Rust output. Two
+more Go-oracle controls cover a mutable dynamic string-to-byte conversion
+whose spare capacity is visible through a reslice, and a call that runs
+before a sibling divide-by-zero trap. The latter recovers only in the Go
+oracle, so an unsupported recovery cannot mask a missing compiler guard.
+The translator must refuse both unsafe shapes without publishing output.
+To express the two cases with explicit semantics, use an explicitly sized
+byte buffer plus a copy, or stage the call and the potentially trapping
+arithmetic in separate statements in the required order. The version pins
+are Go 1.26.3 and Rust 1.93.1 on Linux/amd64.
