@@ -230,6 +230,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	if e.c.testRuneTables[v] {
 		n := name(id.Name)
 		leaf, reexport := n, n
+		if e.c.runeCtorTables[v] {
+			leaf = "_g_rune_ctor_table_" + n
+			reexport = leaf + " as " + n
+		}
 		if e.c.testErrorRows[testErrorTableType(t)] {
 			leaf = "_g_test_error_table_" + n
 			reexport = leaf + " as " + n

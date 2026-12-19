@@ -258,6 +258,12 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			continue
 		}
 
+		if diagnostics && d.verb == 'q' && !d.sharp && e.c.runeCtorDiagnostics[x] && testRuneSlice(typ) {
+			e.c.usesRuneCtorQuote = true
+			sliceDisplay = true
+			fmt.Fprintf(&b, "crate::go_string::append_rune_fixture_quote(&mut _g_error_line, &%s); ", y)
+			continue
+		}
 		if diagnostics && d.verb == 'q' && testStringSlice(typ) {
 			fmt.Fprintf(&b, "_g_error_line.push(91); for (i, item) in %s.to_vec().iter().enumerate() { if i != 0 { _g_error_line.push(32); } _g_error_line.extend(crate::go_string::go_quote(item)); } _g_error_line.push(93); ", y)
 			continue
