@@ -402,7 +402,7 @@ func (c *Compiler) recordLocalSwitchClock() {
 }
 
 func (c *Compiler) emitLocalSwitchClock(out *strings.Builder) {
-	if c.localSwitchClock == nil {
+	if c.localSwitchClock == nil && !c.nativeTicker {
 		return
 	}
 	out.WriteString("mod go_local_switch_clock;\n")

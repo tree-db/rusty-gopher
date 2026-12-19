@@ -1,0 +1,9 @@
+package main
+import ("fmt"; "os"; "strconv"; "time")
+func main(){
+    for _, x:=range os.Args[1:]{
+        n,e:=strconv.ParseInt(x,10,64)
+        if e!=nil {panic(e)}
+        fmt.Println(time.Unix(0,n).In(time.Local).Format("2006-01-02 15:04:05.999999999 -0700 MST"))
+    }
+}

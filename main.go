@@ -75,6 +75,7 @@ type Compiler struct {
 	stockPathReturnReuse bool
 	usesPathDotReturnReuse bool
 	usesModernTimerDemo bool
+	nativeTicker bool
 	usesModernTimeoutDemo bool
 	stockScannerBufio bool
 	nativeStdinLines *nativeStdinLinesPlan
@@ -4828,6 +4829,7 @@ func (c *Compiler) emit() {
 	c.collectNativeWorkerPool()
 	c.collectDetachedPrintWorkers()
 	c.collectModernTimerDemo()
+	c.collectNativeTicker()
 	c.collectSleepingSelect()
 	c.collectNativeStatefulOwner()
 	c.collectBoundedAtomicGroup()
@@ -4982,11 +4984,15 @@ func (c *Compiler) emit() {
 	c.emitNativeSignalContext(&top)
 	c.emitNativeRegularRead(&top)
 	c.emitNativeRandom(&top)
-	if c.usesModernTimerDemo {
+	if c.usesModernTimerDemo || c.nativeTicker {
 		top.WriteString("mod go_modern_timer;\n")
 		runtime := modernTimerRuntime
 		if c.usesModernTimeoutDemo { runtime += modernTimeoutRuntime }
 		c.files["src/go_modern_timer.rs"] = []byte(runtime)
+	}
+	if c.nativeTicker {
+		top.WriteString("mod go_native_ticker;\n")
+		c.files["src/go_native_ticker.rs"] = nativeTickerRuntime
 	}
 	c.emitNativeStdinLines(&top)
 	c.emitNativeTextTemplates(&top)
