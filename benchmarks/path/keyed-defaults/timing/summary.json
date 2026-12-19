@@ -1,0 +1,207 @@
+{
+  "canonical": {
+    "wall": {
+      "medians": {
+        "go": 19.861822222222223,
+        "before": 115.14909444444444,
+        "after": 101.00757222222222
+      },
+      "paired_vs_before": {
+        "go": 0.16286412121554927,
+        "before": 1.0,
+        "after": 0.8600232392784435
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 16
+      }
+    },
+    "cpu": {
+      "medians": {
+        "go": 26.544444444444444,
+        "before": 122.16944444444445,
+        "after": 107.53333333333333
+      },
+      "paired_vs_before": {
+        "go": 0.20419825456944526,
+        "before": 1.0,
+        "after": 0.8684566382415707
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 16
+      }
+    },
+    "allocation": {
+      "go": 0.0,
+      "before": 2.2222222222222223,
+      "after": 1.2222222222222223
+    }
+  },
+  "original-input": {
+    "wall": {
+      "medians": {
+        "go": 56.529465384615385,
+        "before": 202.1292230769231,
+        "after": 183.51021153846153
+      },
+      "paired_vs_before": {
+        "go": 0.28044109555114083,
+        "before": 1.0,
+        "after": 0.849611880114758
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 12
+      }
+    },
+    "cpu": {
+      "medians": {
+        "go": 66.02307692307693,
+        "before": 213.22307692307692,
+        "after": 194.15
+      },
+      "paired_vs_before": {
+        "go": 0.3111957782633542,
+        "before": 1.0,
+        "after": 0.8592048444730893
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 12
+      }
+    },
+    "allocation": {
+      "go": 0.7222222222222222,
+      "before": 3.611111111111111,
+      "after": 2.638888888888889
+    }
+  },
+  "long-clean": {
+    "wall": {
+      "medians": {
+        "go": 508.03344444444446,
+        "before": 3272.3097777777775,
+        "after": 3255.347222222222
+      },
+      "paired_vs_before": {
+        "go": 0.162808397321808,
+        "before": 1.0,
+        "after": 0.9635375227650858
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 12
+      }
+    },
+    "cpu": {
+      "medians": {
+        "go": 785.6666666666667,
+        "before": 3572.8888888888887,
+        "after": 3595.1111111111113
+      },
+      "paired_vs_before": {
+        "go": 0.22704204162199082,
+        "before": 1.0,
+        "after": 0.9720267552165486
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 10
+      }
+    },
+    "allocation": {
+      "go": 0.0,
+      "before": 2.0,
+      "after": 1.0
+    }
+  },
+  "raw-mixed": {
+    "wall": {
+      "medians": {
+        "go": 113.43818461538461,
+        "before": 366.4664,
+        "after": 368.7382923076923
+      },
+      "paired_vs_before": {
+        "go": 0.30631776258413235,
+        "before": 1.0,
+        "after": 0.9898347676147903
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 11
+      }
+    },
+    "cpu": {
+      "medians": {
+        "go": 132.58461538461538,
+        "before": 387.8153846153846,
+        "after": 389.8461538461538
+      },
+      "paired_vs_before": {
+        "go": 0.3391877509467951,
+        "before": 1.0,
+        "after": 0.9868029124798419
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 12
+      }
+    },
+    "allocation": {
+      "go": 0.7619444444444444,
+      "before": 3.5444444444444443,
+      "after": 2.6486111111111112
+    }
+  },
+  "zero-width": {
+    "wall": {
+      "medians": {
+        "go": 16.428608333333333,
+        "before": 84.76930555555555,
+        "after": 64.09931944444445
+      },
+      "paired_vs_before": {
+        "go": 0.20311138644050147,
+        "before": 1.0,
+        "after": 0.7751955525997976
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 17
+      }
+    },
+    "cpu": {
+      "medians": {
+        "go": 21.825,
+        "before": 92.32777777777778,
+        "after": 72.68055555555556
+      },
+      "paired_vs_before": {
+        "go": 0.26006630306725315,
+        "before": 1.0,
+        "after": 0.7946575514880656
+      },
+      "wins_vs_before": {
+        "go": 18,
+        "before": 0,
+        "after": 17
+      }
+    },
+    "allocation": {
+      "go": 0.0,
+      "before": 3.0,
+      "after": 2.1
+    }
+  }
+}

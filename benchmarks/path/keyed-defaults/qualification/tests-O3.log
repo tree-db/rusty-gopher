@@ -1,0 +1,8 @@
+
+running 4 tests
+test p_b7d38cd00c8c288d::f_0a4e7b14c62f4cc9::g_TestParse ... ok
+test p_b7d38cd00c8c288d::f_cbf7a8922d0e003e::g_TestTopo ... ok
+test p_b7d38cd00c8c288d::f_cbf7a8922d0e003e::g_TestTransitiveReduction ... ok
+test p_b7d38cd00c8c288d::f_cbf7a8922d0e003e::g_TestTranspose ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

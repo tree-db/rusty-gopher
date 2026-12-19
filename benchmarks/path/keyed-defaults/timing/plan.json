@@ -1,0 +1,118 @@
+{
+  "apps": {
+    "go-alloc": "aadf29283b3a8d08815142886e3fbe56d3ecef948f3754b4d59b9e286c8c4c64",
+    "go": "aadf29283b3a8d08815142886e3fbe56d3ecef948f3754b4d59b9e286c8c4c64",
+    "before": "9dabf6866c9125b3257762ade5efe85a2e79d16f9f1b7ee34831a9ec4ecaa77b",
+    "after": "48758c15fd1ea7dac2da1b518cc8fc5def776ac300308d8786816f3ef7e64dd9",
+    "before-alloc": "efb09bd461926873f898ec72a2079220966a9f8771c54e8278da14c192544c75",
+    "after-alloc": "e5c0c4d43aefc94ef443d72b957f2594319e3e0272d39bca84dead2ba9f28da7"
+  },
+  "tapes": {
+    "canonical": "c6e598a0acf0a7e3d2bf8ea255491afc48191bbc0a374d04c170c034342f88ef",
+    "original-input": "e568dbb801d2c53f823a0fb510fb58cfc03fb8b6b02dfd786400808dccc0753f",
+    "long-clean": "bbd55f7bec8b4400941460b2e933fa78685932af97f78c8986aa843cad9fe615",
+    "raw-mixed": "3fbd54f510660e862177278a5935f1548a590ea4dc54f21a0398023c381f766e",
+    "zero-width": "4b1df8b9e433473e721706745f4a95997c8b0a22aafb482b3ca357acff2ec84c"
+  },
+  "calls": {
+    "canonical": 180000,
+    "original-input": 130000,
+    "long-clean": 4500,
+    "raw-mixed": 65000,
+    "zero-width": 180000
+  },
+  "orders": [
+    [
+      "go",
+      "before",
+      "after"
+    ],
+    [
+      "before",
+      "after",
+      "go"
+    ],
+    [
+      "after",
+      "go",
+      "before"
+    ],
+    [
+      "go",
+      "after",
+      "before"
+    ],
+    [
+      "before",
+      "go",
+      "after"
+    ],
+    [
+      "after",
+      "before",
+      "go"
+    ],
+    [
+      "go",
+      "before",
+      "after"
+    ],
+    [
+      "before",
+      "after",
+      "go"
+    ],
+    [
+      "after",
+      "go",
+      "before"
+    ],
+    [
+      "go",
+      "after",
+      "before"
+    ],
+    [
+      "before",
+      "go",
+      "after"
+    ],
+    [
+      "after",
+      "before",
+      "go"
+    ],
+    [
+      "go",
+      "before",
+      "after"
+    ],
+    [
+      "before",
+      "after",
+      "go"
+    ],
+    [
+      "after",
+      "go",
+      "before"
+    ],
+    [
+      "go",
+      "after",
+      "before"
+    ],
+    [
+      "before",
+      "go",
+      "after"
+    ],
+    [
+      "after",
+      "before",
+      "go"
+    ]
+  ],
+  "cpu": 7,
+  "note": "exact old and new emitted Path (only keyed lazybuf default line differs), unchanged native Go; same 5 tapes; CPU7, 18 blocks"
+}

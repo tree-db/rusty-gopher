@@ -1,0 +1,12 @@
+
+running 8 tests
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleBase ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleClean ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleExt ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleDir ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleJoin ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleIsAbs ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleMatch ... ok
+test p_9b1ead7bf2f4b40b::f_af1261bf7310c8f3::g_ExampleSplit ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

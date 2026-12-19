@@ -1,0 +1,54 @@
+{
+  "baseline": {
+    "commit": "15088640a0a7efc8d26c731a8decb6c096c4be00",
+    "tree": "7c5768335ddcd14e5d5e2c1a1663e73aaf58b2cd"
+  },
+  "measured_compilers": {
+    "baseline_source_tree": "9c0be60e921d9c200aab368e5bc5298a55687b1a",
+    "candidate_source_commit": "0c95186644e6f4083196a7ab0c486ef0bb9fa442",
+    "candidate_source_tree": "731b60a37d6d5d4f901966e31ff0436443c11e43",
+    "baseline_exe": "0b93e3ad7f4fae1aae9c3825b382ce08ce48f88408adc27714347e73f4ddd205",
+    "candidate_exe": "e4bc027e56dd5c40cc8f3450671ab88a2f4ecd0c87a45adfefe2b771d7469763"
+  },
+  "rust": {
+    "before": {
+      "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+      "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+      "go2rust-append-profile.json": "f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6",
+      "go2rust-manifest.json": "20fad413644362a8da0cabe3a513d0e78e95532b3676f9eb6649d79b7a768943",
+      "go2rust-stdlib-adapters.json": "7f1a554d857c7fa40bdaf441de841e35e70f078e02899fbd2bffba5223c32cac",
+      "go2rust-stock-stdlib.json": "6f65a93a9f686af22c1aaac22650ff5b7acc069b1dfcf4949f03ccd4ca1dafb3",
+      "src/go_ptr.rs": "77f3ad6fbdc9e197bd461d0063b57920fb07b22b318d6c440e3b43771c7f5384",
+      "src/go_slice.rs": "2f9e0878caba9afb6f4b6bca665b8c56b24e5476d19dc9fa26c627acde5d4b9a",
+      "src/go_string.rs": "74c264369fea630b676e308e81b62a082f438e3f31dac7e70c5be1382dbb23ff",
+      "src/go_string_cursor.rs": "56638f0724156f419741ec262c1db148d0eb36696f2e24dd4123448daca367da",
+      "src/groups/p_a0af9f865bf637e6/mod.rs": "cfffd1262e67c00994d4eea2b528b955e6e2164ad9e86a61dcd76d6b82447213",
+      "src/lib.rs": "5555752b4771831e9f2b4650351ddf987756b2fb8c6a130ad4b57d14dca57412",
+      "src/ported/path/match.rs": "7f4e294162af0e2d1100a535171e91226ec9e610a8cd32636c5e0dcb4fe81ad8",
+      "src/ported/path/path.rs": "e0d76b7b6cf5d8f2dcc854ba7d17dd5dcd8b4a0d3eede2590dcdd37f0524f002"
+    },
+    "after": {
+      "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+      "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+      "go2rust-append-profile.json": "f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6",
+      "go2rust-manifest.json": "20fad413644362a8da0cabe3a513d0e78e95532b3676f9eb6649d79b7a768943",
+      "go2rust-stdlib-adapters.json": "7f1a554d857c7fa40bdaf441de841e35e70f078e02899fbd2bffba5223c32cac",
+      "go2rust-stock-stdlib.json": "6f65a93a9f686af22c1aaac22650ff5b7acc069b1dfcf4949f03ccd4ca1dafb3",
+      "src/go_ptr.rs": "77f3ad6fbdc9e197bd461d0063b57920fb07b22b318d6c440e3b43771c7f5384",
+      "src/go_slice.rs": "2f9e0878caba9afb6f4b6bca665b8c56b24e5476d19dc9fa26c627acde5d4b9a",
+      "src/go_string.rs": "74c264369fea630b676e308e81b62a082f438e3f31dac7e70c5be1382dbb23ff",
+      "src/go_string_cursor.rs": "56638f0724156f419741ec262c1db148d0eb36696f2e24dd4123448daca367da",
+      "src/groups/p_a0af9f865bf637e6/mod.rs": "cfffd1262e67c00994d4eea2b528b955e6e2164ad9e86a61dcd76d6b82447213",
+      "src/lib.rs": "5555752b4771831e9f2b4650351ddf987756b2fb8c6a130ad4b57d14dca57412",
+      "src/ported/path/match.rs": "7f4e294162af0e2d1100a535171e91226ec9e610a8cd32636c5e0dcb4fe81ad8",
+      "src/ported/path/path.rs": "7ac43f1757c1268c87813b2b1fe72b0f351365fd2572d15eca39b629156620d8"
+    }
+  },
+  "go_version": "go1.26.3",
+  "rust_version": "1.93.1",
+  "rustc_persona": "Linux/amd64; -O; one pinned CPU; separate allocation executables",
+  "go": {
+    "path/match.go": "0c6f2ce8e03bd945c71e669e129e65c555917192e054b962e0ca7c473defe959",
+    "path/path.go": "0a5024c364387eeea9ab5fe0b285f0d62355e8cd181cdbddfdfa227f6916d94c"
+  }
+}

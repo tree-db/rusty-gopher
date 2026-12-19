@@ -632,7 +632,7 @@ pub fn g_parseRules(
                 crate::p_b7d38cd00c8c288d::g_rulesParser {
                     g_lineno: (1i64),
                     g_text: (g_rules).clone(),
-                    ..Default::default()
+                    g_lastWord: Default::default(),
                 },
             );
         let mut g_prev: crate::go_slice::Slice<crate::go_string::Str> = Default::default();
