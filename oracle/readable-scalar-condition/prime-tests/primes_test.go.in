@@ -1,0 +1,18 @@
+package primes_test
+
+import (
+	"testing"
+	"example.invalid/condition-primes"
+)
+
+func TestBelowTwo(t *testing.T) {
+	if primes.IsPrime(-7) || primes.IsPrime(0) || primes.IsPrime(1) {
+		t.Fatal("numbers below two cannot be prime")
+	}
+}
+
+func TestContextualWidths(t *testing.T) {
+	if !primes.IsMin(-9223372036854775808) || !primes.IsByte(-7) {
+		t.Fatal("converted input changed")
+	}
+}

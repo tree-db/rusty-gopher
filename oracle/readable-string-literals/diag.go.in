@@ -1,0 +1,3 @@
+package diagnosis
+
+const FoldedPrefix = "normal {raw braces}: "

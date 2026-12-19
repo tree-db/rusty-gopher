@@ -1,0 +1,32 @@
+package diagnosis
+
+import (
+ "fmt"
+ "testing"
+)
+
+func TestPass(t *testing.T) {
+ if false { t.Fatal("this diagnostic should not run") }
+ fmt.Println("passed sentinel")
+}
+func TestErrorText(t *testing.T) {
+ t.Error(FoldedPrefix + "\"quoted\" \\ path 🐈 \u202e" + "\nline\x00end")
+ fmt.Println("AFTER-ERROR")
+}
+func TestFatalText(t *testing.T) {
+ t.Fatal(FoldedPrefix + "{:invalid} \"quote\" \\ 🐈\nlast")
+ fmt.Println("AFTER-FATAL")
+}
+func TestRawError(t *testing.T) {
+ t.Error("invalid \xff\x00\xc0\x80 raw {data}")
+ fmt.Println("AFTER-RAW-ERROR")
+}
+func TestRawFatal(t *testing.T) {
+ t.Fatal("fatal \xff\x00\xc0\x80 raw {data}")
+ fmt.Println("AFTER-RAW-FATAL")
+}
+func TestNonliteral(t *testing.T) {
+ s := "dynamic text"
+ t.Error(s)
+ fmt.Println("AFTER-DYNAMIC")
+}

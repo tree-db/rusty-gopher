@@ -1,0 +1,66 @@
+{
+  "schema": "go2rust-rust-layout/v1",
+  "layout": "readable",
+  "packages": [
+    {
+      "go_package": "example.invalid/primes",
+      "rust_module": "primes"
+    }
+  ],
+  "files": [
+    {
+      "go": "primes.go",
+      "rust": "src/ported/primes.rs",
+      "rust_module": "primes::primes",
+      "go_package": "example.invalid/primes"
+    },
+    {
+      "go": "primes_test.go",
+      "rust": "src/ported/primes_test.rs",
+      "rust_module": "primes::primes_test",
+      "go_package": "example.invalid/primes"
+    }
+  ],
+  "symbols": [
+    {
+      "id": "22e562c5adb12843",
+      "go_package": "example.invalid/primes",
+      "go": "primes.go",
+      "go_name": "IsPrime",
+      "line": 3,
+      "column": 6,
+      "rust_name": "is_prime",
+      "kind": "function"
+    },
+    {
+      "id": "b18344b381fdbf6e",
+      "go_package": "example.invalid/primes",
+      "go": "primes_test.go",
+      "go_name": "TestBelowTwo",
+      "line": 5,
+      "column": 6,
+      "rust_name": "test_below_two",
+      "kind": "function"
+    },
+    {
+      "id": "94b5846a7043d3b8",
+      "go_package": "example.invalid/primes",
+      "go": "primes.go",
+      "go_name": "n",
+      "line": 3,
+      "column": 14,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "6503fc1537e2fab5",
+      "go_package": "example.invalid/primes",
+      "go": "primes.go",
+      "go_name": "divisor",
+      "line": 7,
+      "column": 6,
+      "rust_name": "divisor",
+      "kind": "binding"
+    }
+  ]
+}
