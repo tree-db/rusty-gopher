@@ -108,3 +108,24 @@ bounds, raw UTF-8 fragments, empty views, copy-on-write concatenation,
 mutable-byte conversions, and compatibility with the admitted Builder and
 Repeat adapters. A small surviving view can retain the original allocation,
 as in Go. See `benchmarks/dag-whitespace/` for the scoped scaling replay.
+
+## Shared string-index adapter refresh
+
+The long multi-byte `strings.Index` optimization changes the emitted adapter
+in `generated/dag/src/go_std.rs`; DAG's newline needle remains on the existing
+single-byte path. The rest of the generated DAG crate, pinned Go inputs,
+and recorded oracle are unchanged. The checked-in Go-Glob crate is the only
+other current whole-tree golden that emits this adapter. The String Functions
+verifier translates the pinned lesson afresh rather than comparing archived
+source bytes. Its historical `go_std.rs` checksum was already stale on the
+base tree and is not rewritten here.
+
+The compiler used to regenerate this one file was
+`8f07122265b947f8348fd166fe782ca38ebc7087cf1c49a280415644faa62fc0`
+(SHA-256, Go 1.26.3, compiler inputs at `772048a58d633c5083a4aa22c2e88458530fb70f`,
+Rust 1.93.1 and rustfmt 1.8.0). Both include and omit DAG corpus modes
+reproduced 597 Go observations per Rust profile on 129 inputs and detected the
+deliberate transpose mutation. Include mode also passed all four original
+tests in Go and both Rust profiles, and compared the entire fresh crate
+byte-for-byte with the updated golden. This replay reused the sealed
+compiler binary rather than rebuilding it.

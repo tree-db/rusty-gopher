@@ -330,12 +330,57 @@ pub fn strings_index(src: Str, needle: Str) -> i64 {
     match pattern {
         [] => 0,
         [b] => bytes.iter().position(|x| x == b).map_or(-1, |i| i as i64),
-        _ if bytes.len() < pattern.len() => -1,
+        _ if bytes.len() >= 514 => strings_index_long(bytes, pattern).map_or(-1, |i| i as i64),
         _ => bytes
             .windows(pattern.len())
             .position(|window| window == pattern)
             .map_or(-1, |i| i as i64),
     }
+}
+
+#[inline(never)]
+fn strings_index_long(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
+    const PREFIX: usize = 16;
+    let count = bytes.len().checked_sub(pattern.len())? + 1;
+    let mut windows = bytes.windows(pattern.len());
+    if count <= 512 {
+        return windows.position(|w| w == pattern);
+    }
+    if let Some(found) = windows.take(PREFIX).position(|w| w == pattern) {
+        return Some(found);
+    }
+    let tail = pattern.len() - 1;
+    let (first, last) = (pattern[0], pattern[tail]);
+    let middle = &pattern[1..tail];
+    let center_at = pattern.len() / 2;
+    let center = pattern[center_at];
+    let mut false_hits = 0;
+    for (i, (&a, &b)) in bytes[PREFIX..count]
+        .iter()
+        .zip(&bytes[PREFIX + tail..])
+        .enumerate()
+    {
+        if a != first || b != last {
+            continue;
+        }
+        let pos = i + PREFIX;
+        if bytes[pos + center_at] != center {
+            continue;
+        }
+        if bytes[pos + 1..].starts_with(middle) {
+            return Some(pos);
+        }
+        false_hits += 1;
+        if false_hits == 8 && i < 64 {
+            // Both edge bytes recur densely here. Return to the original
+            // exact scan rather than doing redundant prefilter work.
+            return bytes[pos + 1..]
+                .windows(pattern.len())
+                .position(|w| w == pattern)
+                .map(|k| pos + 1 + k);
+        }
+    }
+    None
 }
 
 pub fn strings_index_any(src: Str, chars: Str) -> i64 {
