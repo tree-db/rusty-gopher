@@ -1,0 +1,3 @@
+module review.invalid/semver-wrapper
+
+go 1.26.3

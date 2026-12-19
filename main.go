@@ -201,6 +201,8 @@ type Compiler struct {
 	hasStandardAuditBinary bool
 	hasStandardBytealg     bool
 	bytealgOrder           bool
+	stockStringByte        bool
+	stringSingletonOrder  bool
 	bytealgOps             bytealgOperation
 	usesStringliteMaxLen   bool
 	stockStringliteBytes   []byte
@@ -712,6 +714,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			switch p.ImportPath {
 			case "fmt":
 				c.standardFmtErrors = true
+			case "strings":
+				c.stockStringByte = true
 			case "errors":
 				c.standardErrorQueries = true
 			}
@@ -2891,6 +2895,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "native stock byte algorithms"
 		case e.c.stringsCompareOrder:
 			guardedBuiltinGraph = "strings.Compare"
+		case e.c.stringSingletonOrder:
+			guardedBuiltinGraph = "single-byte string operations"
 		case e.c.namedSortFuncOrder:
 			guardedBuiltinGraph = "named slices.SortFunc callbacks"
 		case len(e.c.localTestBufferReads) != 0:
