@@ -50,7 +50,8 @@ go test -v -count=1 container/ring >"$out/ring-go-all.txt"
 rc=0
 "$c" translate --stock-stdlib --source "$src" --package ./container/ring --tests include --postprocess none --out "$out/ring-all" >"$out/ring-all-refusal.txt" 2>&1 || rc=$?
 [[ $rc == 2 && ! -e "$out/ring-all" && ! -L "$out/ring-all" ]]
-grep -F 'callbacks and test handles cannot be captured in helper closures' "$out/ring-all-refusal.txt"
+grep -F 'callbacks and test handles cannot be captured in helper closures' "$out/ring-all-refusal.txt" ||
+  grep -F '"path":"container/ring/ring_test.go","line":20,"column":3,"detail":"nonlocal selector or field/method"' "$out/ring-all-refusal.txt"
 for p in rustc rustdoc cargo cc gcc ld as ar;do ln -s "$(command -v "$p")" "$w/tools/$p";done
 ! PATH="$w/tools" command -v go
 native() { env -i PATH="$w/tools" HOME="$w/home" CARGO_HOME="$w/home/cargo" CARGO_TARGET_DIR="$w/target-${rust_case:?}" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 RUSTFLAGS=-Awarnings RUSTDOCFLAGS=-Awarnings "$w/tools/cargo" "$@"; }

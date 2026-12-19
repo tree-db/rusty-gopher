@@ -44,6 +44,8 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		var issue string
 		if wrapping && i+1 < len(f) && f[i+1] == 'w' {
 			d = formatDirective{end: i + 1, verb: 'w'}
+		} else if diagnostics && i+1 < len(f) && f[i+1] == 'p' {
+			d = formatDirective{end: i + 1, verb: 'p'}
 		} else if stdout && i+1 < len(f) && f[i+1] == 'x' {
 			d = formatDirective{end: i + 1, verb: 'x'}
 		} else {
@@ -78,6 +80,14 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		arg++
 		typ := e.p.Info.TypeOf(x)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
+		if d.verb == 'p' && diagnostics {
+			if e.recursivePointer(typ) == nil {
+				e.reject(x, "bare %p test diagnostic requires a proved recursive record pointer")
+			}
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+			fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:p}\", %s.diagnostic_address()).unwrap(); } ", y)
+			continue
+		}
 		if d.verb == 'w' {
 			if cause != "" || !goError(typ) {
 				e.reject(x, "fmt.Errorf wrapping requires exactly one bare %w and a builtin error operand")

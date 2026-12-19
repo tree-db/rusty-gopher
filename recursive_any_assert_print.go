@@ -28,7 +28,6 @@ func (e Emitter) recursiveAnyAssertPrintln(n *ast.ExprStmt) string {
 	if !ok || tag == "" {
 		e.reject(assertion, "recursive payload assertion requires an exact supported builtin scalar")
 	}
-	targetName := types.Typ[target.Kind()].Name()
 	var render string
 	switch tag {
 	case "Str":
@@ -40,8 +39,16 @@ func (e Emitter) recursiveAnyAssertPrintln(n *ast.ExprStmt) string {
 	default:
 		render = "crate::go_string::display(_g_value)"
 	}
-	code := fmt.Sprintf("{ let _g_text = match %s {\n%s::%s(_g_value) => %s,\n",
-		e.eval(assertion.X, nil), recursiveScalarAnyRustType, tag, render)
+	return "{ let _g_value = " + e.recursiveAnyCheckedMatch(assertion, target, tag) +
+		"; let _g_text = " + render + "; crate::go_string::line(&[_g_text]); }\n"
+}
+
+// Evaluate one dynamic payload and return its typed owned match. The caller
+// must supply an already-proved sequencing context.
+func (e Emitter) recursiveAnyCheckedMatch(assertion *ast.TypeAssertExpr, target *types.Basic, tag string) string {
+	targetName := types.Typ[target.Kind()].Name()
+	code := fmt.Sprintf("(match %s {\n%s::%s(_g_value) => _g_value,\n",
+		e.eval(assertion.X, nil), recursiveScalarAnyRustType, tag)
 	code += fmt.Sprintf("%s::Nil => panic!(\"{}\",\"interface conversion: interface {} is nil, not %s\"),\n", recursiveScalarAnyRustType, targetName)
 	for _, variant := range recursiveAnyTags {
 		if variant.name == tag {
@@ -50,5 +57,5 @@ func (e Emitter) recursiveAnyAssertPrintln(n *ast.ExprStmt) string {
 		code += fmt.Sprintf("%s::%s(_) => panic!(\"{}\",\"interface conversion: interface {} is %s, not %s\"),\n",
 			recursiveScalarAnyRustType, variant.name, types.Typ[variant.kind].Name(), targetName)
 	}
-	return code + "}; crate::go_string::line(&[_g_text]); }\n"
+	return code + "})"
 }

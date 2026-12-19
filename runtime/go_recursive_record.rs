@@ -77,6 +77,12 @@ impl<T: 'static> RecursivePtr<T> {
         Self{link:Some((a,i))}
     }
     pub fn is_nil(&self)->bool{self.link.is_none()}
+    // For diagnostics only. Distinct live allocations have distinct
+    // addresses; alias handles agree, and nil renders as a null pointer.
+    // The source-language address is not a reproducible cross-process value.
+    pub(crate) fn diagnostic_address(&self)->*const T{
+        if self.is_nil(){std::ptr::null()}else{self.record().as_ptr().cast_const()}
+    }
     fn record(&self)->Rc<RefCell<T>> {
         let (a,i)=self.link.as_ref().expect("nil Go recursive record pointer");
         a.records.borrow()[*i].clone()

@@ -151,6 +151,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	packages := []*Package{primary, external}
 	var droppedHelpers []testRootSelection
 	var droppedExampleHelpers []testRootSelection
+	var droppedUnitHelpers []testRootSelection
 	var droppedGraph map[ast.Decl]bool
 	var graphReceipt []benchmarkFixtureDecl
 	if mode == unitExamplesMode || mode == namedStockUnitMode {
@@ -177,6 +178,12 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	}
 	if mode == stdoutExamplesMode {
 		droppedExampleHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets)
+	} else if mode == namedStockUnitMode && len(omitUnits) != 0 {
+		droppedUnitHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets)
+		for i := range droppedUnitHelpers {
+			droppedUnitHelpers[i].Kind = "unit-helper"
+			droppedUnitHelpers[i].Reason = "unreachable from retained declarations after named unit selection"
+		}
 	}
 	var droppedImports []omittedBenchmarkImport
 	if len(omittedDecls) != 0 {
@@ -256,9 +263,10 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		Roots                 []testRootSelection      `json:"roots"`
 		OmittedHelpers        []testRootSelection      `json:"omitted_benchmark_helpers,omitempty"`
 		OmittedExampleHelpers []testRootSelection      `json:"omitted_example_helpers,omitempty"`
+		OmittedUnitHelpers    []testRootSelection      `json:"omitted_unit_helpers,omitempty"`
 		OmittedImports        []omittedBenchmarkImport `json:"omitted_benchmark_imports,omitempty"`
 		OmittedFixtureGraph   []benchmarkFixtureDecl   `json:"omitted_benchmark_fixture_graph,omitempty"`
-	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedExampleHelpers, droppedImports, graphReceipt}, "", "  ")
+	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedExampleHelpers, droppedUnitHelpers, droppedImports, graphReceipt}, "", "  ")
 	if err != nil {
 		fail("test-selection", err.Error())
 	}

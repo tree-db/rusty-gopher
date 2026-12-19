@@ -1,0 +1,3 @@
+package fixture
+type Node struct { Next *Node; Value any }
+func (r *Node) Do(f func(any)) { if r != nil { f(r.Value) } }

@@ -1,0 +1,6 @@
+=== RUN   TestUnlink
+--- PASS: TestUnlink (0.00s)
+=== RUN   TestLinkUnlink
+--- PASS: TestLinkUnlink (0.00s)
+PASS
+ok  	container/ring	0.003s
