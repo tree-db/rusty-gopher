@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "maps.go",
+      "rust": "src/ported/maps.rs",
+      "package": "example.invalid/gobyexample/maps",
+      "role": "production",
+      "sha256": "b5f6887155dfba0a2d017049b6c3d73a4eb2c347d17b38503b5c83a3f31e1138"
+    }
+  ],
+  "not_selected": null
+}

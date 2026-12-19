@@ -86,6 +86,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "native scalar pointer test diagnostics"
 	case c.scopedChecksum != 0:
 		feature = "scoped checksum adapters"
+	case c.closedValueIfaceOrder:
+		feature = closedValueInterfaceFeature
 	case c.usesScalarIfaces:
 		feature = "closed scalar interfaces"
 	case c.usesValueRecordPaths || c.exactFloatMath["Hypot"] || c.exactFloatMath["Sqrt"]:

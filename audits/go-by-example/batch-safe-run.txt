@@ -1,0 +1,26 @@
+# Only independently reviewed original command Git blobs in source-index.json.
+# Format: profile lesson. Exact raw transcripts, so excludes map iteration,
+# pointers/addresses, clock and RNG, filesystem/OS/network, and all test roots.
+default arrays
+default base64-encoding
+default closures
+default errors
+default file-paths
+default for
+default functions
+default hello-world
+default if-else
+default maps
+default methods
+default multiple-return-values
+default recursion
+default slices
+default sorting
+default string-functions
+default strings-and-runes
+default structs
+default values
+default variables
+default variadic-functions
+heap generics
+heap slices

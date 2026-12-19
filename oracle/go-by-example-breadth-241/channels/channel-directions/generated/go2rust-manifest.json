@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "channel-directions.go",
+      "rust": "src/ported/channel-directions.rs",
+      "package": "example.invalid/channelproof",
+      "role": "production",
+      "sha256": "57f24a91827b584354f9cb0547f0d0847246ae821f7ab70c420c0829fd63c92f"
+    }
+  ],
+  "not_selected": null
+}

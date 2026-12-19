@@ -53,7 +53,7 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			e.reject(n, issue)
 		}
 		i = d.end
-		if stdout && (d.decimalPadding != 0 || !strings.ContainsRune("%cdxUsqt", rune(d.verb))) {
+		if stdout && (d.decimalPadding != 0 || (!strings.ContainsRune("%cdxUsqt", rune(d.verb)) && !(d.verb == 'v' && e.c.closedValueIfaceOrder))) {
 			e.reject(n, nativePrintfFeature+" supports bare %c, %d, %x, %#U, %s, %q, %t and %%")
 		}
 		testPaddedHex := d.verb == 'x' && d.decimalPadding != 0 && diagnostics && e.typedTestNumericDiagnostic(n)
@@ -88,6 +88,15 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			if _, scalar := types.Unalias(typ).(*types.Basic); !scalar && !(d.verb == 'v' && goError(typ)) {
 				e.reject(x, "fmt.Errorf with %w requires builtin formatting operands")
 			}
+		}
+		if d.verb == 'v' && !diagnostics && !wrapping && !d.sharp && e.closedBareScalarFormat(n, typ) {
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+			if goStr(typ) {
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice(%s.bytes()); ", y)
+			} else {
+				fmt.Fprintf(&b, "_g_error_line.extend_from_slice(%s.to_string().as_bytes()); ", y)
+			}
+			continue
 		}
 		stdoutErrorText := stdout && d.verb == 's' && goError(typ)
 		if stdoutErrorText {

@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "channel-buffering.go",
+      "rust": "src/ported/channel-buffering.rs",
+      "package": "example.invalid/channelproof",
+      "role": "production",
+      "sha256": "6f79aec915ed516c6b44809d22c1a93259c4c29f6520522cf95f32c354cd9fa2"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "arrays.go",
+      "rust": "src/ported/arrays.rs",
+      "package": "example.invalid/gobyexample/arrays",
+      "role": "production",
+      "sha256": "9b23202e95c943d209c6a60c61f2581c3b77137164f776fcfab2d5fe28f411cc"
+    }
+  ],
+  "not_selected": null
+}
