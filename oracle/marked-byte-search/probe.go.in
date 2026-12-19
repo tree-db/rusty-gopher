@@ -1,0 +1,32 @@
+package main
+
+import (
+	"fmt"
+	w "proof.local/bytewindow"
+)
+
+func row(name string, f func() int) {
+	defer func() {
+		if recover() != nil {
+			fmt.Println(name, "panic")
+		}
+	}()
+	fmt.Println(name, f())
+}
+
+func main() {
+	row("first-unmarked", func() int { return w.Find("a", "baaa", "++++", 0, 0, 3, 1) })
+	row("raw-offset", func() int { return w.Find("g\xff", "\x80\xff\xff", "+++", 1, 0, 2, -1) })
+	row("missing", func() int { return w.Find("z", "abc", "+++", 0, 0, 2, -1) })
+	row("one-at-end", func() int { return w.Find("z", "az", "++", 0, 1, 1, -1) })
+	row("all-marked", func() int { return w.Find("a", "a", "+", 0, 0, 0, 0) })
+	row("zero-trip-with-invalid-left", func() int { return w.Find("", "", "", -9, 7, 2, -1) })
+	row("marked-masks-invalid-byte", func() int { return w.Find("", "", "+", 0, 0, 0, 0) })
+	row("early-before-invalid-mark", func() int { return w.Find("a", "ab", "+", 0, 0, 9, -1) })
+	row("early-before-invalid-byte", func() int { return w.Find("a", "ab", "++++", 0, 0, 9, -1) })
+	row("mark-bounds", func() int { return w.Find("z", "ab", "+", 0, 0, 1, -1) })
+	row("right-bounds", func() int { return w.Find("z", "a", "++", 0, 0, 1, -1) })
+	row("left-bounds", func() int { return w.Find("a", "a", "+", -1, 0, 0, -1) })
+	row("negative-start", func() int { return w.Find("a", "a", "+", 0, -1, 0, -1) })
+	row("shared-alias", func() int { return w.Shared("a", "aaa", 0, 0, 2, 0) })
+}

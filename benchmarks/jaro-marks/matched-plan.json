@@ -1,0 +1,18 @@
+{
+  "app": "jaro",
+  "source_manifest": "61d32886fe08dff7c556f7b0b8bf3227a3c0db6ab980791c99e860467c1f69ac",
+  "time_calls": {
+    "16": 120000,
+    "128": 4000,
+    "no-matches": 8000,
+    "empty": 500000,
+    "raw": 5000,
+    "winkler-early-128": 4000,
+    "winkler-exact-threshold-128": 4000,
+    "winkler-boost-128": 4000,
+    "winkler-early-none": 8000,
+    "winkler-boost-raw": 5000
+  },
+  "count_calls": 4096,
+  "scaled_time": true
+}

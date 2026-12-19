@@ -14,6 +14,23 @@ func main() {
 	mode := os.Args[1]
 	n, _ := strconv.Atoi(os.Args[2])
 	alloc := os.Args[3] == "alloc"
+	winkler, mustBoost, atThreshold := false, false, false
+	threshold := 0.7
+	switch mode {
+	case "winkler-early-128":
+		winkler, mode, threshold = true, "128", 1
+	case "winkler-exact-threshold-128":
+		winkler, mode, atThreshold = true, "128", true
+	case "winkler-boost-128":
+		winkler, mode, mustBoost = true, "128", true
+	case "winkler-early-none":
+		winkler, mode = true, "no-matches"
+	case "winkler-boost-raw":
+		winkler, mode, mustBoost = true, "raw", true
+	case "16", "128", "no-matches", "empty", "raw":
+	default:
+		panic("unknown benchmark case")
+	}
 	width := 128
 	if mode == "16" {
 		width = 16
@@ -44,19 +61,48 @@ func main() {
 		}
 		a[j], b[j] = string(x), string(y)
 	}
+	var limits [256]float64
+	var orderHash uint64
+	const prefix = 8
+	if winkler {
+		changed := 0
+		orderHash = 14695981039346656037
+		for i := range a {
+			base := core.Jaro(a[i], b[i])
+			limits[i] = threshold
+			if atThreshold {
+				limits[i] = base
+			}
+			bits := math.Float64bits(core.JaroWinkler(a[i], b[i], limits[i], prefix))
+			orderHash = (orderHash ^ bits) * 1099511628211
+			if bits != math.Float64bits(base) {
+				changed++
+			}
+		}
+		if mustBoost != (changed > 0) {
+			panic("Winkler benchmark missed its intended score path")
+		}
+	}
 	var sum uint64
 	var m1, m2 runtime.MemStats
 	if alloc {
 		runtime.ReadMemStats(&m1)
 	}
 	t := time.Now()
-	for i := 0; i < n; i++ {
-		sum += math.Float64bits(core.Jaro(a[i&255], b[i&255]))
+	if winkler {
+		for i := 0; i < n; i++ {
+			j := i & 255
+			sum += math.Float64bits(core.JaroWinkler(a[j], b[j], limits[j], prefix))
+		}
+	} else {
+		for i := 0; i < n; i++ {
+			sum += math.Float64bits(core.Jaro(a[i&255], b[i&255]))
+		}
 	}
 	v := uint64(time.Since(t).Nanoseconds())
 	if alloc {
 		runtime.ReadMemStats(&m2)
 		v = m2.Mallocs - m1.Mallocs
 	}
-	fmt.Println(v, sum)
+	fmt.Println(v, sum^orderHash)
 }

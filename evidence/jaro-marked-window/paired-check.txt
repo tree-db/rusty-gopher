@@ -1,0 +1,4 @@
+20 complete conditions, 630 paired process samples and all medians verified
+Focused oracle: 14 exact Go/old Rust/new Rust rows in debug and release; first-hit predicate mutant detected.
+Unchanged sMetrics: seven original roots passed Go and Go-free Rust debug and release in unit-examples and include modes.
+Production package: 4,096 differential rows (Go versus new Rust debug and release); two identical emissions per selected package.
