@@ -1,0 +1,187 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "encoding/hex",
+  "roots": [
+    {
+      "name": "ExampleEncode",
+      "kind": "example",
+      "line": 14,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDecode",
+      "kind": "example",
+      "line": 26,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDecodeString",
+      "kind": "example",
+      "line": 41,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDump",
+      "kind": "example",
+      "line": 54,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDumper",
+      "kind": "example",
+      "line": 65,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleEncodeToString",
+      "kind": "example",
+      "line": 90,
+      "go": "encoding/hex/example_test.go",
+      "package": "encoding/hex_test [encoding/hex.test]",
+      "selected": true
+    },
+    {
+      "name": "TestEncode",
+      "kind": "unit",
+      "line": 30,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestDecode",
+      "kind": "unit",
+      "line": 48,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestEncodeToString",
+      "kind": "unit",
+      "line": 70,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestDecodeString",
+      "kind": "unit",
+      "line": 79,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestDecodeErr",
+      "kind": "unit",
+      "line": 108,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestDecodeStringErr",
+      "kind": "unit",
+      "line": 118,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestEncoderDecoder",
+      "kind": "unit",
+      "line": 127,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestDecoderErr",
+      "kind": "unit",
+      "line": 161,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestDumper",
+      "kind": "unit",
+      "line": 176,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestDumper_doubleclose",
+      "kind": "unit",
+      "line": 202,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestDumper_earlyclose",
+      "kind": "unit",
+      "line": 218,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "TestDump",
+      "kind": "unit",
+      "line": 231,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkEncode",
+      "kind": "benchmark",
+      "line": 250,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkDecode",
+      "kind": "benchmark",
+      "line": 264,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkDecodeString",
+      "kind": "benchmark",
+      "line": 278,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkDump",
+      "kind": "benchmark",
+      "line": 290,
+      "go": "encoding/hex/hex_test.go",
+      "package": "encoding/hex",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    }
+  ]
+}

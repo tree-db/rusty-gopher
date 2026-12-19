@@ -60,9 +60,16 @@ stock(){ GOROOT="$w/go" "$c" translate --source "$w/go/src" --package ./encoding
 stock "${pick[@]}" --out "$w/rust"
 stock "${pick[@]}" --out "$w/repeat"
 diff -rq "$w/rust" "$w/repeat"
-rc=0; stock --out "$w/unscoped" >"$w/results/unscoped.log" 2>&1 || rc=$?
-test "$rc" = 2; test ! -e "$w/unscoped"
-grep -Fq 'unsupported import os' "$w/results/unscoped.log"
+# Keeping the historical five-root snapshot does not exclude the
+# newly supported sixth Example from ordinary all-example selection.
+stock --out "$w/unscoped" >"$w/results/unscoped.log" 2>&1
+python3 -I - "$w/unscoped/go2rust-test-selection.json" "$w/results/all" <<'PYALL'
+import json,pathlib,sys
+plan=json.loads(pathlib.Path(sys.argv[1]).read_text())
+want=pathlib.Path(sys.argv[2]).read_text().splitlines()
+assert sorted(r['name'] for r in plan['roots'] if r['selected'])==want
+assert not [r for r in plan['roots'] if not r['selected']]
+PYALL
 if [[ -d "$d/generated/go-stock-hex-selected-examples" ]]; then
  diff -rq --exclude=target "$d/generated/go-stock-hex-selected-examples" "$w/rust"
 fi

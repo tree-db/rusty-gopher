@@ -1,0 +1,73 @@
+{
+  "schema": "rusty-gopher-stock-hex-complete/v1",
+  "toolchains": {
+    "go": "go1.26.3 linux/amd64",
+    "rust": "1.93.1",
+    "append_profile": "go1.26.3-linux-amd64-v1-heap"
+  },
+  "compiler": {
+    "go_source_tree": "0c3f16bd1642c361ac0ebab95fcd7bbbcaa10303",
+    "sha256": "b1f4346e9b806e2890273d9772d15e7bbc1eaae41ae81a3e0063b2d97279f59a"
+  },
+  "generated_snapshot": {
+    "path": "generated/go-stock-hex-complete",
+    "files": 24,
+    "rust_files": 14,
+    "canonical_sha256sum_manifest_sha256": "1612ce3b9afdcb81f8bd4a3071cd4e385780dbf46f73c67688fb9360547b13d1",
+    "unchanged_from_previous": "stock Hex production Rust and separate five-example emitted crate"
+  },
+  "unchanged_combined": {
+    "selected": [
+      "ExampleDecode",
+      "ExampleDecodeString",
+      "ExampleDump",
+      "ExampleDumper",
+      "ExampleEncode",
+      "ExampleEncodeToString",
+      "TestDecode",
+      "TestDecodeErr",
+      "TestDecodeString",
+      "TestDecodeStringErr",
+      "TestDecoderErr",
+      "TestDump",
+      "TestDumper",
+      "TestDumper_doubleclose",
+      "TestDumper_earlyclose",
+      "TestEncode",
+      "TestEncodeToString",
+      "TestEncoderDecoder"
+    ],
+    "go_passed": 18,
+    "rust_debug_passed": 18,
+    "rust_release_passed": 18,
+    "omitted_unit_or_example_roots": 0
+  },
+  "new_original_mutant": {
+    "remove": "ExampleDumper deferred Close registration",
+    "exact_failed_root": "ExampleDumper",
+    "runtime_failure": "stdout differs"
+  },
+  "scoped_controls": {
+    "normal_passed_go_and_both_rust_profiles": [
+      "Example_after",
+      "Example_before",
+      "Example_normal"
+    ],
+    "body_panic_marker": "example scoped panic sentinel",
+    "native_runtime_observers": [
+      "closes_once_after_unwind_and_preserves_original_payload",
+      "unexpected_double_unwind_retains_both_payloads_without_abort"
+    ],
+    "atomic_refusals": {
+      "arbitrary-stdout": "unsupported import os",
+      "close-panic": "unsupported import os",
+      "conditional": "unsupported import os",
+      "escape": "unsupported import os",
+      "fatal-defer": "log.Fatal example failure cannot unwind a Go defer",
+      "range-rebind": "unsupported import os",
+      "twice": "unsupported import os",
+      "write-cap": "unsupported import os"
+    }
+  },
+  "bounds": "Selected unary capture-only WriteCloser and one top-level deferred Close; no general os.File dispatch, general defer, recovery, or panic stack claims."
+}

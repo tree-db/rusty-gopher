@@ -284,6 +284,8 @@ type Compiler struct {
 	usesUnsignedNegation bool
 	usesExampleIntSlice  bool
 	usesExampleByteSlice bool
+	exampleStreamCloses map[*types.Func]*exampleStreamClosePlan
+	exampleStdoutUses map[*ast.Ident]bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
@@ -943,6 +945,7 @@ type Emitter struct {
 
 	typedRecover     *typedRecoverPlan
 	staticDefers     bool
+	exampleStreamClosePlan *exampleStreamClosePlan
 	benchmark        *types.Var
 	example          bool
 	recursiveLocal   *recursiveLocal
@@ -1482,6 +1485,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.reject(x, "conversion from unsupported concrete value to Go error")
 	}
 	if code, ok := e.scalarInterfaceCoercion(x, want); ok {
+		return code
+	}
+	if code, ok := e.exampleStdoutValue(x, want); ok {
 		return code
 	}
 	if code, ok := e.readerConversion(x, want); ok {
@@ -2965,6 +2971,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "named slices.SortFunc callbacks"
 		case len(e.c.copyBufferCalls) != 0:
 			guardedBuiltinGraph = "proved buffered io.CopyBuffer"
+		case len(e.c.exampleStreamCloses) != 0:
+			guardedBuiltinGraph = "captured Example writer"
 		case len(e.c.localTestBufferReads) != 0:
 			guardedBuiltinGraph = "local test buffer byte reads"
 		case len(e.c.privateReadOnlyTestBytes) != 0:
@@ -3379,6 +3387,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	}
 	switch n := s.(type) {
 	case *ast.DeferStmt:
+		if code, ok := e.emitExampleStreamDefer(n); ok {
+			return code
+		}
 		if !e.staticDefers {
 			e.reject(n, "defer requires a certified cleanup or typed recover")
 		}
@@ -3946,9 +3957,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.formatReporters = e.findFormatReporters(f)
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
-	e.staticDefers = e.planStaticDefers(f, sig)
-	if !e.staticDefers {
-		e.typedRecover = e.planTypedRecover(f, sig)
+	e.exampleStreamClosePlan = e.c.exampleStreamCloses[fn]
+	if e.exampleStreamClosePlan == nil {
+		e.staticDefers = e.planStaticDefers(f, sig)
+		if !e.staticDefers {
+			e.typedRecover = e.planTypedRecover(f, sig)
+		}
 	}
 	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
 	e.safeByteRangeReads = e.planSafeByteRangeReads(f.Body, sig)
@@ -4117,7 +4131,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		code = name(e.pureCursor.v.Name()) + ".with_values(|mut _g_byte_cursor| {\n" + code + "})\n"
 	}
 	if hasExample {
-		code = "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
+		if e.exampleStreamClosePlan != nil {
+			code = "crate::go_example::run_with_close(|_g_example_registered_close| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
+		} else {
+			code = "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
+		}
 	} else if isHarness {
 		if e.benchmark != nil {
 			code = e.benchmarkPrelude() + code
@@ -4219,6 +4237,7 @@ func (c *Compiler) emit() {
 	c.collectTestHelpers()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectExampleStreamCloses()
 	c.collectExampleFatalCalls()
 	c.collectTestRuneRows()
 	c.collectProjectedTestBytes()
