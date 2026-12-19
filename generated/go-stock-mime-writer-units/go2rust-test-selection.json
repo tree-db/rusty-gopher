@@ -1,0 +1,41 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "named-unit",
+  "package": "command-line-arguments",
+  "roots": [
+    {
+      "name": "TestWriter",
+      "kind": "unit",
+      "line": 14,
+      "go": "mime/quotedprintable/writer_test.go",
+      "package": "command-line-arguments",
+      "selected": true
+    },
+    {
+      "name": "TestWriterBinary",
+      "kind": "unit",
+      "line": 18,
+      "go": "mime/quotedprintable/writer_test.go",
+      "package": "command-line-arguments",
+      "selected": true
+    },
+    {
+      "name": "TestRoundTrip",
+      "kind": "unit",
+      "line": 120,
+      "go": "mime/quotedprintable/writer_test.go",
+      "package": "command-line-arguments",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "BenchmarkWriter",
+      "kind": "benchmark",
+      "line": 152,
+      "go": "mime/quotedprintable/writer_test.go",
+      "package": "command-line-arguments",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests named-unit"
+    }
+  ]
+}
