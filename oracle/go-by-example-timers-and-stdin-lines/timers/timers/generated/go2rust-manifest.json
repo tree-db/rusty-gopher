@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "timers.go",
+      "rust": "src/ported/timers.rs",
+      "package": "example.invalid/timedworkerproof",
+      "role": "production",
+      "sha256": "9a4f53271ce75bafb04decf8494af57b15923c17e28182beba4a7b23740a2989"
+    }
+  ],
+  "not_selected": null
+}

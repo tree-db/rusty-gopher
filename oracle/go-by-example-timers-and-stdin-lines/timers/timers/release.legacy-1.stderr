@@ -1,0 +1,1 @@
+unsupported legacy Go timer mode; this executable implements synchronous Go 1.26.3 timers only

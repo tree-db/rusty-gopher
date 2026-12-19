@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":14,"column":1,"detail":"modern timer demos require stock Go 1.26.3, module Go \u003e=1.23, no legacy timer default, and empty effective GOFLAGS and GOEXPERIMENT"}
