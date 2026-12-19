@@ -151,7 +151,13 @@ type Compiler struct {
 	usesSliceCompound        bool
 	standardFmtErrors        bool
 	standardLiteralStrconv  bool
-	stockLiteralRegexp bool
+	stockAdvancedStderr     bool
+	advancedStdout          map[*ast.CallExpr]advancedStdoutPlan
+	advancedStderrIDs       map[*ast.Ident]bool
+	usesAdvancedStdout      bool
+	usesAdvancedWidth       bool
+	usesAdvancedAddress     bool
+	stockLiteralRegexp      bool
 	literalRegexp *literalRegexpPlan
 	standardLiteralMath     bool
 	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
@@ -434,6 +440,7 @@ type Compiler struct {
 
 	exactFloatMath       map[string]bool
 	floatFixedFormat     bool
+	advancedFloatFormats uint8
 	usesFixedFloatString bool
 	usesShortFloatDiag   bool
 	allowHostTrig        bool
@@ -620,6 +627,9 @@ func run() (exit int) {
 	c.checkClosedRecordErrorGraph()
 	c.checkSeededBufferWrites()
 	c.checkMutableIOFields()
+	if c.usesAdvancedAddress && c.usesRecordTableAddress {
+		fail("unsupported", advancedStdoutFeature+" address scope excludes live record-table pointers")
+	}
 	c.checkDynamicByteCapacity()
 	c.checkProjectedTestBytes()
 	c.finishStdlibCallSites()
@@ -799,6 +809,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			switch p.ImportPath {
 			case "fmt":
 				c.standardFmtErrors = true
+			case "os":
+				c.stockAdvancedStderr = true
 			case "regexp":
 				c.stockLiteralRegexp = true
 			case "strconv":
@@ -3209,6 +3221,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = closedRecordErrorFeature
 		case e.c.mapConsumerGraph():
 			guardedBuiltinGraph = mapConsumersFeature
+		case e.c.advancedStdoutGraph():
+			guardedBuiltinGraph = advancedStdoutFeature
 		case e.c.literalRegexpGraph():
 			guardedBuiltinGraph = literalRegexpFeature
 		case len(e.c.literalNumericCalls) != 0:
@@ -3698,6 +3712,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitPlainSlicePrint(n); out != "" {
+			return out
+		}
+		if out := e.emitAdvancedStdout(n); out != "" {
 			return out
 		}
 		if out := e.emitNativePrintf(n); out != "" {
@@ -4555,6 +4572,7 @@ func (c *Compiler) emit() {
 	c.collectClosedPrintlnAliases()
 	c.collectStringTransformCalls()
 	c.collectVariadicIntStdout()
+	c.collectAdvancedStdout()
 	c.collectNativePrintfs()
 	c.collectErrorPrints()
 	c.collectLiteralNumericCalls()
@@ -4773,7 +4791,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im, v) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -5096,7 +5114,7 @@ func (c *Compiler) emit() {
 	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)
 	}
-	if c.usesStringIndexRange {
+	if c.usesStringIndexRange || c.usesAdvancedWidth {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], runeOffsetRuntime...)
 	}
 	c.emitRuneText()
@@ -5147,6 +5165,10 @@ func (c *Compiler) emit() {
 		top.WriteString("mod go_split_seq;\n")
 		c.files["src/go_split_seq.rs"] = []byte(stringSplitSeqRuntime)
 	}
+	if c.usesAdvancedStdout {
+		top.WriteString("mod go_fixed_output;\n")
+		c.files["src/go_fixed_output.rs"] = []byte(advancedNativeFormatRuntime)
+	}
 	if c.usesPtr {
 		top.WriteString("pub mod go_ptr;\n")
 		rt := goPtrRuntime
@@ -5158,6 +5180,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesScalarPointerDiagnostic {
 			rt += scalarPointerDiagnosticRuntime
+		}
+		if c.usesAdvancedAddress {
+			rt += advancedAddressFormatRuntime
 		}
 		if c.usesScalarPointerStdout {
 			rt += scalarPointerStdoutRuntime
