@@ -250,6 +250,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "implicit record value receivers"
 	case c.testOnlyCommand != nil:
 		feature = "test-only Go commands"
+	case len(c.plainSlicePrints) != 0:
+		feature = plainSlicePrintGraph
 	default:
 		c.checkExplicitByteCapacity()
 		return
