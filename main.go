@@ -133,6 +133,8 @@ type Compiler struct {
 	mutableRecordMethods map[*ast.FuncDecl]*mutableRecordPlan
 	mutableRecordCtors   map[*types.Func]*mutableRecordPlan
 	branchGenericOrder bool
+	openScalarAPI map[*types.Func]*openScalarGeneric
+	openScalarUnstable map[*types.Var]bool
 	usesBorrowedParseHex bool
 
 	localPrivateRecordTypes map[*types.Named]bool
@@ -3312,6 +3314,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "generic mutable records"
 		case e.c.branchGenericOrder:
 			guardedBuiltinGraph = "parametric selectors"
+		case len(e.c.openScalarAPI) != 0:
+			guardedBuiltinGraph = "open scalar generic API"
 		case e.c.fixedIntArrayOrder:
 			guardedBuiltinGraph = fixedIntArrayFeature
 		case e.c.closedSliceIndexOrder:
@@ -4978,6 +4982,10 @@ func (c *Compiler) emit() {
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
+	if len(c.openScalarAPI) > 0 {
+		top.WriteString("pub mod go_public_generic;\n")
+		c.files["src/go_public_generic.rs"] = []byte(goOpenScalarGenericRuntime)
+	}
 	c.emitNativeEpoch(&top)
 	c.emitLocalSwitchClock(&top)
 	c.emitNativeLogging(&top)
@@ -5064,6 +5072,17 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if gd := c.genericDecls[d]; gd != nil {
+						if gd.open != nil {
+							code, ok := gd.open.render(c.openScalarAPI)
+							if !ok { e.reject(d, "open scalar generic body lost validation") }
+							body.WriteString(code)
+							if d.Name.IsExported() {
+								names = append(names, name(d.Name.Name))
+							} else {
+								internalNames = append(internalNames, name(d.Name.Name))
+							}
+							continue
+						}
 						if gd.mutable != nil {
 							for _, kind := range mutableRecordABI {
 								source, export := e.mutableFunctionRust(d, gd.mutable, types.Typ[kind])
@@ -5185,6 +5204,16 @@ func (c *Compiler) emit() {
 								continue
 							}
 
+							if c.openOrderedDeclaration(p.Info.Defs[a.Name]) {
+								if a.Name.IsExported() {
+									body.WriteString("pub use crate::go_public_generic::Ordered as "+name(a.Name.Name)+";\n")
+									names = append(names, name(a.Name.Name))
+								} else {
+									body.WriteString("pub(crate) use crate::go_public_generic::Ordered as "+name(a.Name.Name)+";\n")
+									internalNames = append(internalNames, name(a.Name.Name))
+								}
+								continue
+							}
 							body.WriteString(e.structDecl(a))
 							if c.privateRecordType(p.Info.Defs[a.Name].Type()) {
 								internalNames = append(internalNames, name(a.Name.Name))

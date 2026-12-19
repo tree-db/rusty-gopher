@@ -13,6 +13,8 @@ import (
 )
 
 type genericSpec struct {
+	open       *openScalarGeneric
+	openType   types.Type
 	branch     *branchGeneric
 	sliceIndex bool
 	Package    string   `json:"package"`
@@ -28,6 +30,7 @@ type genericSpec struct {
 	totalByteIndexPrefix int64
 }
 type genericDecl struct {
+	open          *openScalarGeneric
 	mutable       *mutableRecordPlan
 	branch        *branchGeneric
 	sliceIndex    bool
@@ -137,6 +140,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		c.bad(f.Pos(), "unsupported", "generic function must be a local function with a body")
 	}
 	sig := fn.Type().(*types.Signature)
+	if q := c.openScalarAPI[fn]; q != nil {
+		return &genericDecl{open: q, node: f, pkg: p, origin: sig}
+	}
 	if m := c.mutableRecordCtors[fn.Origin()]; m != nil {
 		return &genericDecl{node: f, pkg: p, origin: sig, mutable: m}
 	}
@@ -294,6 +300,10 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 }
 
 func (c *Compiler) collectGenericCalls() {
+	c.collectOpenScalarCandidates()
+	if len(c.openScalarAPI) != 0 {
+		c.collectOpenScalarUnstable()
+	}
 	c.genericDecls = map[*ast.FuncDecl]*genericDecl{}
 	decls := map[*types.Func]*genericDecl{}
 	c.genericCalls = map[*ast.CallExpr]*genericSpec{}
@@ -378,7 +388,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.scalarAddress || gd.branch != nil || gd.mutable != nil) {
+								if gd := decls[fn]; gd != nil && (gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil) {
 									id = q
 								}
 							}
@@ -392,6 +402,11 @@ func (c *Compiler) collectGenericCalls() {
 							return true
 						}
 						gd := decls[fn]
+						if gd != nil && gd.open != nil {
+							c.bindOpenScalar(p, call, id, gd, instance)
+							direct[id] = true
+							return true
+						}
 						if gd != nil && gd.mutable != nil {
 							c.bindMutableCtor(call, id, gd, instance)
 							direct[id] = true
@@ -592,6 +607,9 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	return e.fun(d.node)
 }
 func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
+	if s.open != nil {
+		return e.emitOpenScalarCall(n, s)
+	}
 	if s.branch != nil {
 		return e.emitBranchCall(n, s)
 	}

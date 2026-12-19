@@ -1,0 +1,5 @@
+error[E0277]: the trait bound `Impostor: go_public_generic::sealed::Seal` is not satisfied
+help: the trait `go_public_generic::sealed::Seal` is not implemented for `Impostor`
+  = help: the following other types implement trait `go_public_generic::sealed::Seal`:
+3 | pub trait Comparable: Clone + sealed::Seal {
+  = note: `Comparable` is a "sealed trait", because to implement it you also need to implement `go2rust_output::go_public_generic::sealed::Seal`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it

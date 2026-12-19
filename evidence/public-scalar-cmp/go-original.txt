@@ -1,0 +1,18 @@
+=== RUN   TestLess
+--- PASS: TestLess (0.00s)
+=== RUN   TestCompare
+--- PASS: TestCompare (0.00s)
+=== RUN   TestSort
+--- PASS: TestSort (0.00s)
+=== RUN   TestOr
+--- PASS: TestOr (0.00s)
+=== RUN   ExampleOr
+--- PASS: ExampleOr (0.00s)
+=== RUN   ExampleOr_sort
+--- PASS: ExampleOr_sort (0.00s)
+=== RUN   ExampleLess
+--- PASS: ExampleLess (0.00s)
+=== RUN   ExampleCompare
+--- PASS: ExampleCompare (0.00s)
+PASS
+ok  	cmp	0.005s

@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmp/cmp.go",
+      "rust": "src/ported/cmp/cmp.rs",
+      "package": "cmp",
+      "role": "production",
+      "sha256": "9d8e18366a1a20d2a1981b7f6a0fe53362e801d9ca20eeee56d65536124dd91b"
+    }
+  ],
+  "not_selected": [
+    "cmp/cmp_test.go"
+  ]
+}
