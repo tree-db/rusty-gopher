@@ -148,6 +148,12 @@ def main():
             ),
             CONTROLS,
         ),
+        "combined-string-functions": (
+            "main.go",
+            b'package main\nimport ("fmt"; "strings")\nvar line=fmt.Println\n'
+            b'func main(){v:=[]int{3}; s:=strings.ToUpper("hi"); fmt.Print(v,":"); line(s)}\n',
+            b"[3]:HI\n",
+        ),
         "trap": ("main.go", command(r'v:=[]int{1,2}; fmt.Print(v,":before\x00\xff"); i:=len(v); x:=v[i]; fmt.Println(x)'), TRAP),
         "live": ("main.go", command(r'v:=[]int{9,-5}; fmt.Print(v,":live\x00\xff"); for {}'), LIVE),
     }
@@ -156,7 +162,7 @@ def main():
         "interface": (command('fmt.Print(any([]int{2}),"x")'), ("nonlocal selector",)),
         "count": (command('n,_:=fmt.Print([]int{2},"x"); fmt.Println(n)'), ("nonlocal selector",)),
         "wrongtail": (command('fmt.Print([]int{2},3)'), ("nonlocal selector",)),
-        "variadic": (command('fmt.Print([]any{[]int{2},"x"}...)'), ("nonlocal selector", "non-basic")),
+        "variadic": (command('fmt.Print([]any{[]int{2},"x"}...)'), ("variadic spread requires a translated direct function or method",)),
         "rebind": (
             b'package main\nimport "fmt"\nfunc main(){v:=[]int{2}; fmt.Print(v,rebind(&v))}\n'
             b'func rebind(p *[]int)string{*p=[]int{9}; return "x"}\n',
