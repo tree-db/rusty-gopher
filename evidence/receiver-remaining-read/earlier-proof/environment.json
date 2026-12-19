@@ -1,0 +1,15 @@
+{
+  "cpu": 7,
+  "model": "AMD EPYC 9V74 80-Core Processor",
+  "go": "go version go1.26.3 linux/amd64",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "rounds": 18,
+  "scale": 0.55,
+  "manifests": {
+    "pgio-reads": "6b5e83a8a8c3341bfafe608d8499964ac24de31ac90f583188c97cccaf2717f3"
+  },
+  "compiler_sha256": {
+    "before": "c9e3a23847bf39459fb171f9f276eb1f21b83beb0bde04862fc58392531981f9",
+    "after": "d6db7d547ea86da18d2651ecb3ed99c75db9df0333e11963db0653dee06aebe3"
+  }
+}

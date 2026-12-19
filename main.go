@@ -1188,6 +1188,7 @@ type Emitter struct {
 	terminalByteForward *terminalByteForward
 	terminalWordAppend map[*ast.CallExpr]*types.Var
 	receiverEndianReads map[*ast.CallExpr]receiverEndianWindow
+	receiverRemainingReads map[*ast.BinaryExpr]receiverEndianWindow
 	localRuneHeaderMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
@@ -2165,6 +2166,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported unary "+n.Op.String())
 	case *ast.BinaryExpr:
+		if code := e.emitReceiverRemainingRead(n); code != "" {
+			return code
+		}
 		lt, rt := info.TypeOf(n.X), info.TypeOf(n.Y)
 		if e.recursiveCallComparison(n) {
 			return "{ let _g_called_edge = " + e.eval(n.X, lt) + "; let _g_loaded_edge = " + e.eval(n.Y, rt) + "; _g_called_edge " + n.Op.String() + " _g_loaded_edge }"
@@ -4698,6 +4702,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.slots = e.findSlots(f, sig)
 	e.closedScalarSwitches = e.planClosedScalarSwitches(f)
 	e.receiverEndianReads = e.planReceiverEndianReads(f, sig)
+	e.receiverRemainingReads = e.planReceiverRemainingReads(f, sig)
 	e.byteFillLoop = e.planByteFill(f, sig)
 	e.byteRangeCounts = e.planByteRangeCounts(f, sig)
 	e.stringMismatchRanges = e.planStringMismatchRanges(f, sig)

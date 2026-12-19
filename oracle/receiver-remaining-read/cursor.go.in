@@ -1,0 +1,12 @@
+package window
+
+type Cursor struct {
+	data []byte
+	pos  int
+}
+
+func New(b []byte, p int) *Cursor       { return &Cursor{b, p} }
+func (c *Cursor) Remaining() int        { return len((c.data)) - (c.pos) }
+func (c *Cursor) Capacity() int         { return cap(c.data) - c.pos }
+func (c *Cursor) Other(d *Cursor) int   { return len(c.data) - d.pos }
+func (c *Cursor) Rebound(d *Cursor) int { c = d; return len(c.data) - c.pos }

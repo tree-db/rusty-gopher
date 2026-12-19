@@ -1,0 +1,13 @@
+app,case,mode,go,rust
+pgio-reads,u16-1,time,7.538,51.073
+pgio-reads,u16-1,alloc,0.0,1.0
+pgio-reads,u32-1,time,7.939,48.341
+pgio-reads,u32-1,alloc,0.0,1.0
+pgio-reads,u64-1,time,7.15,46.172
+pgio-reads,u64-1,alloc,0.0,1.0
+pgio-reads,u64-16,time,73.653,351.124
+pgio-reads,u64-16,alloc,0.0,1.0
+pgio-reads,u64-128,time,600.617,2801.777
+pgio-reads,u64-128,alloc,0.0,1.0
+pgio-reads,short,time,277.013,209.471
+pgio-reads,short,alloc,2.003,7.001
