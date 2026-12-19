@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "temporary-files-and-directories.go",
+      "rust": "src/ported/temporary-files-and-directories.rs",
+      "package": "example.invalid/privatetemp",
+      "role": "production",
+      "sha256": "8ee32aa460721a176fd0a5be8a9f3e80e75a9361f015dfa02ee978920af66378"
+    }
+  ],
+  "not_selected": null
+}

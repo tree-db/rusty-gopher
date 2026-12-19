@@ -1,0 +1,74 @@
+{
+  "blob": "ba7070530c4f5dbd3788839c3eab12fb4ec371a2",
+  "compiler_sha256": "8231f9564eb2e362d0e59f2468b3663b80e561b1d3126298a63d0a243d8303f2",
+  "refusals": {
+    "duplicate-leaf": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import bufio",
+      "line": 7,
+      "path": "writing-files.go"
+    },
+    "escaped-owner": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import bufio",
+      "line": 7,
+      "path": "writing-files.go"
+    },
+    "exact-buffer-capacity": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import bufio",
+      "line": 7,
+      "path": "writing-files.go"
+    },
+    "missing-defer": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import bufio",
+      "line": 7,
+      "path": "writing-files.go"
+    },
+    "missing-flush": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import bufio",
+      "line": 7,
+      "path": "writing-files.go"
+    },
+    "non-leaf-output": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import bufio",
+      "line": 7,
+      "path": "writing-files.go"
+    }
+  },
+  "results": {
+    "debug": {
+      "checked-owner-write-error": 2,
+      "checked-writefile-error": 2,
+      "hardlink": 2,
+      "ignored-partial-flush": 0,
+      "normal": 0,
+      "symlink": 2
+    },
+    "go": {
+      "checked-owner-write-error": 2,
+      "checked-writefile-error": 2,
+      "ignored-partial-flush": 0,
+      "normal": 0
+    },
+    "release": {
+      "checked-owner-write-error": 2,
+      "checked-writefile-error": 2,
+      "hardlink": 2,
+      "ignored-partial-flush": 0,
+      "normal": 0,
+      "symlink": 2
+    }
+  },
+  "source": "5ccb7cad94d0b467934b96ffc4a6abb0a6a3fea35da39b4bbbfd8a28aab06cce",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}
