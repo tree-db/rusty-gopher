@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"strconv"
 	"strings"
 )
 
@@ -157,12 +158,18 @@ func (e Emitter) advancedStderrSite(n *ast.CallExpr) *ast.Ident {
 	return e.actualProcessStderr(n.Args[0])
 }
 
-func (c *Compiler) onlyAdvancedStderrImport(p *Package, im *ast.ImportSpec, path string) bool {
-	if path != "os" || !c.advancedStdoutGraph() {
+func (c *Compiler) onlyAdvancedStderrImport(p *Package, im *ast.ImportSpec) bool {
+	if !c.advancedStdoutGraph() {
+		return false
+	}
+	// The source token can be a raw or an interpreted Go literal. Only
+	// this checked adapter decodes it; the wider import gates stay sealed.
+	path, err := strconv.Unquote(im.Path.Value)
+	if err != nil || path != "os" {
 		return false
 	}
 	binding := testImportObject(p, im)
-	if binding == nil {
+	if binding == nil || binding.Imported().Path() != path {
 		return false
 	}
 	found := false

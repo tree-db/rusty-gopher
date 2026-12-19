@@ -8,6 +8,12 @@ exact process stream. Writers, first-class formatters, any custom formatting
 dispatch, arbitrary format strings/argument indexing, and dynamic width are
 outside the boundary. Existing supported printf sites retain the old path.
 
+The byte-for-byte claim is for writable stdout and stderr. This lowering,
+like the existing native stdout path, discards write/flush errors. A pipe
+whose reader has closed can yield EPIPE on fd 1 or 2: stock Go normally
+terminates via SIGPIPE (unless ignored), while the emitted Rust command
+can continue. Process signal parity for closed pipes is not claimed.
+
 - Record %v, %+v, %#v and %T use ordinary named, package-level, method-free
   nonsynthetic scalar field values in their Go order. Built-in aliases byte/rune print canonical uint8/int32;
   unsupported defined non-record types fail closed. No Rust Debug output.
@@ -27,7 +33,8 @@ Run `python3 verify-gbe-fixed-format.py OLD NEW PINNED_UPSTREAM [EVIDENCE]` with
 Go 1.26.3 and Rust 1.93.1. The pinned lesson is checked without source changes.
 Separate scoped source checks aliases, distinct-live and typed nil addresses,
 raw output/width/escapes, live fields, signed extremes, precision and nonfinite
-values and the real stderr stream; seven valid Go programs are atomic negative
+values and the real stderr stream, including escaped and raw Go import paths;
+eight valid Go programs are atomic negative
 controls. The emitted program is rebuilt without Go or its source directory
 for both profiles. Only normalized pointer identities (not addresses) are
 retained in optional receipts; every other stdout byte and all stderr bytes

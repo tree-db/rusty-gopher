@@ -57,6 +57,10 @@ Bundled standard-library helpers are not necessarily called. [Opt in to the type
 Use a trusted Go module and a populated Go module cache. The verified build
 uses Go 1.26.3 on Linux amd64 and Rust 1.93.1 with rustfmt.
 
+[Native command formatting](GBE-FIXED-STDOUT-FORMAT.md) is qualified on
+writable stdout/stderr; it does not reproduce Go's SIGPIPE behavior when
+fd 1 or 2 writes to a closed pipe.
+
 ```sh
 go build -buildvcs=false -o /tmp/rusty-gopher .
 /tmp/rusty-gopher translate --source /path/to/go-module \
