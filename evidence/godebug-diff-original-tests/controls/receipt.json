@@ -1,0 +1,26 @@
+{
+  "compiler_sha256": "67756e2a25d32cd38a004c5526943dfba3802efb1ca311afffa07f1133e6c782",
+  "refusals": {
+    "effectful-field": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "keyed slice literal",
+      "line": 6,
+      "path": "records_test.go"
+    },
+    "nonliteral-row": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "keyed slice literal",
+      "line": 6,
+      "path": "records_test.go"
+    },
+    "oversize-key": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "keyed slice literal",
+      "line": 6,
+      "path": "records_test.go"
+    }
+  }
+}

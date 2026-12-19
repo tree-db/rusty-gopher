@@ -1,0 +1,19 @@
+
+running 1 test
+p_80147f67a39f91fe::f_dcacdb020c9b2135::g_TestRecordVector --- FAILED
+
+failures:
+
+---- p_80147f67a39f91fe::f_dcacdb020c9b2135::g_TestRecordVector stdout ----
+wrong keyed or zero row
+Go subtest failed: sparse
+
+thread 'p_80147f67a39f91fe::f_dcacdb020c9b2135::g_TestRecordVector' (190) panicked at src/ported/records_test.rs:65:1:
+Go test reported one or more errors
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    p_80147f67a39f91fe::f_dcacdb020c9b2135::g_TestRecordVector
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

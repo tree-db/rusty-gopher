@@ -21,6 +21,9 @@ func (e Emitter) nestedAnonTestRecord(t types.Type) bool {
 	}
 	for i := 0; i < r.NumFields(); i++ {
 		ft := r.Field(i).Type()
+		if e.testRecordVectorField(ft) != nil {
+			return true
+		}
 		if e.plainNamedValueRecord(ft) && !e.c.checkPlainRecord(ft, false) {
 			return true
 		}
@@ -70,6 +73,10 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 			hasSlice = true
 			rt = e.valueType(ft, n)
 			ft = normalized
+		} else if vector := e.testRecordVectorField(ft); vector != nil {
+			// Copy only the slice header; each record keeps its own ordinary value fields.
+			hasSlice = true
+			rt = e.valueType(vector, n)
 		} else if named, ok := ft.(*types.Named); e.test && ok && e.c.checkPlainRecord(named, false) {
 			// Named flat test records keep their exact Go identity.
 			rt = e.valueType(named, n)

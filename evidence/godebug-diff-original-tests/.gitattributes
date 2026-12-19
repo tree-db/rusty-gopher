@@ -1,0 +1,4 @@
+generated/** -text -diff
+original/** -text -diff
+controls/** -text -diff
+tests-*.stdout -text -diff
