@@ -53,6 +53,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	nativeRegularRead *nativeRegularReadPlan
+	stockRegularReadIO bool
 	utcClock bool
 	nativeEpoch *nativeEpochPlan
 	nativeRandom *nativeRandomPlan
@@ -880,6 +882,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				c.standardFmtErrors = true
 			case "bufio":
 				c.stockScannerBufio = true
+			case "io":
+				c.stockRegularReadIO = true
 			case "text/template":
 				c.stockTextTemplate = true
 			case "net":
@@ -4464,6 +4468,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	if p := e.c.terminalExit; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeEpoch; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeRegularRead; p != nil {
+		if f == p.main { return p.body, true }
+		if f == p.check { return "", false }
+	}
 	if p := e.c.nativeRandom; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
@@ -4762,6 +4770,7 @@ func (c *Compiler) emit() {
 	c.collectTerminalExit()
 	c.collectNativeFlagCommand()
 	c.collectNativeEpoch()
+	c.collectNativeRegularRead()
 	c.collectNativeRandom()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
@@ -4916,6 +4925,7 @@ func (c *Compiler) emit() {
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
 	c.emitNativeEpoch(&top)
+	c.emitNativeRegularRead(&top)
 	c.emitNativeRandom(&top)
 	if c.usesModernTimerDemo {
 		top.WriteString("mod go_modern_timer;\n")
@@ -5050,6 +5060,7 @@ func (c *Compiler) emit() {
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
+							if p := c.nativeRegularRead; p != nil && p.imports[im] { continue }
 							if p := c.nativeRandom; p != nil && p.imports[im] { continue }
 							if p := c.nativeStdinLines; p != nil && p.imports[im] { continue }
 							if p := c.nativeTextTemplates; p != nil && p.imports[im] { continue }
