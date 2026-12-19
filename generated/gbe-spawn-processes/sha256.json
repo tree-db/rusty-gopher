@@ -16,7 +16,7 @@
     "go2rust-manifest.json": "082429600375ff545eac0a29cd2d422568d794313301a264f34aa670b802ffee",
     "src/go_env_command.rs": "80c59fb9a0c92e308e1ff0c71191234cd813f6913b98ab6b8767f5bf3bb16196",
     "src/go_exec_replace.rs": "264ef2ed5d9b14596662d345790df315436ffe1ac5f7297b38bd7b1d77fc634f",
-    "src/go_spawn_processes.rs": "b4cd1a16e8b27d8aad57c053949c56549f0315dd2ea756d46ee6c84f363e5913",
+    "src/go_spawn_processes.rs": "4cadaef1bfbb3282d2d991c1728e2a90b9ef0cf2e237aa98ec15324b4ab25b5f",
     "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
     "src/groups/p_8fba42a3c93712ac/mod.rs": "3c36a1ac788f96435f37d0439e6b48b1dc25763be18aef945ef92b9473f81c2c",
     "src/main.rs": "6d4a24eee053a3c0786bb9098df322daacb230f87571b369fc323b7b303d93fa",

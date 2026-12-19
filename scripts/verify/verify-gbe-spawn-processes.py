@@ -280,6 +280,12 @@ def paired(label,bins,path,want,err=b"",status=0,children=0,stderr_bound=False,d
     rows.append(row)
     say(label+": Go=Rust debug/release; checked children:",children)
 bins=build(main,"original")
+for profile in ("debug", "release"):
+    flags=["--release"] if profile=="release" else []
+    result=run(["cargo","test","--offline","--locked",*flags,"--","go_spawn_processes::output_failure_tests"],
+               cwd=OUT/"generated-original",env=env)
+    check(b"3 passed; 0 failed" in result,("synthetic wait/copy outcomes",profile,result))
+    say("wait/copy precedence: 3 "+profile+" unit tests passed without launching a child")
 first=b"> date\ndate \xff\n\ncommand exit rc = 23\n> grep hello\n"
 last=b"> ls -a -l -h\nliteral shell argument delivered, not evaluated\n\n"
 paired("original-controlled-tools",bins,OUT/"tools",first+b"hello grep\n\n"+last,children=4)
@@ -415,4 +421,4 @@ for label,data in refusals.items():
     r=translate(NEW,d,dest)
     check(r.returncode!=0 and not dest.exists() and b"unsupported" in r.stdout+r.stderr,(label,r.stdout,r.stderr))
 say(f"{len(rows)} runtime cases x2 Go-free Rust profiles; {len(refusals)} Go-valid compile refusals; no shell run.")
-(OUT/"observations.json").write_text(json.dumps({"before":sha(OLD),"after":sha(NEW),"upstream":pin,"gnu_grep_sha256":grep_sha,"cases":rows,"refusals":list(refusals),"rust_only_descriptor_profile_refusal":{"rlimit_nofile":7,"exit":125,"profiles":2,"children":0}},indent=2)+"\n")
+(OUT/"observations.json").write_text(json.dumps({"before":sha(OLD),"after":sha(NEW),"upstream":pin,"gnu_grep_sha256":grep_sha,"cases":rows,"refusals":list(refusals),"output_failure_unit_tests_per_rust_profile":3,"rust_only_descriptor_profile_refusal":{"rlimit_nofile":7,"exit":125,"profiles":2,"children":0}},indent=2)+"\n")

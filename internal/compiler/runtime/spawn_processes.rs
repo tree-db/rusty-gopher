@@ -127,6 +127,51 @@ fn copier_error(e: io::Error) -> Failure {
     Failure::Other([b"read |0: ".as_slice(), &errno_text(e.raw_os_error().unwrap_or(5))].concat())
 }
 
+// Match Cmd.Wait: a failed wait or a nonzero exit wins over copying errors.
+fn select_output_failure(status: io::Result<ExitStatus>, copy_error: Option<Failure>) -> Option<Failure> {
+    match status {
+        Err(e) => Some(Failure::Other(errno_text(e.raw_os_error().unwrap_or(5)))),
+        Ok(s) if !s.success() => Some(Failure::Exit(s)),
+        Ok(_) => copy_error,
+    }
+}
+
+#[cfg(test)]
+mod output_failure_tests {
+    use super::*;
+
+    fn synthetic_copy_error() -> Option<Failure> {
+        Some(copier_error(io::Error::from_raw_os_error(5)))
+    }
+
+    #[test]
+    fn wait_failure_wins_over_copier_failure() {
+        let err = select_output_failure(Err(io::Error::from_raw_os_error(9)), synthetic_copy_error())
+            .expect("failed wait must return an error");
+        assert!(!err.is_exit() && !err.is_lookup());
+        assert_eq!(err.text().as_slice(), b"bad file descriptor");
+    }
+
+    #[test]
+    fn nonzero_exit_wins_over_copier_failure() {
+        let err = select_output_failure(Ok(ExitStatus::from_raw(23 << 8)), synthetic_copy_error())
+            .expect("nonzero exit must return an error");
+        assert!(err.is_exit() && !err.is_lookup());
+        assert_eq!(err.exit_code(), 23);
+        assert_eq!(err.text().as_slice(), b"exit status 23");
+    }
+
+    #[test]
+    fn successful_wait_reports_only_the_copier_failure() {
+        let status = ExitStatus::from_raw(0);
+        let err = select_output_failure(Ok(status), synthetic_copy_error())
+            .expect("successful wait must forward the copier failure");
+        assert!(!err.is_exit() && !err.is_lookup());
+        assert_eq!(err.text().as_slice(), b"read |0: input/output error");
+        assert!(select_output_failure(Ok(status), None).is_none());
+    }
+}
+
 // The raw pointers refer into immutable CString heap allocations owned by
 // the same vector. Its pointees do not move and nobody mutates them. Only
 // the executing child reads the pointers after synchronous fork.
@@ -242,12 +287,7 @@ impl CheckedCommand {
             (stdout_join_failed || stderr_join_failed)
                 .then(|| Failure::Other(b"output copy thread failed".to_vec()))
         });
-        let err = match status {
-            Err(e) => Some(Failure::Other(errno_text(e.raw_os_error().unwrap_or(5)))),
-            Ok(s) if !s.success() => Some(Failure::Exit(s)),
-            Ok(_) => copy_error,
-        };
-        (stdout, err)
+        (stdout, select_output_failure(status, copy_error))
     }
 
     pub(crate) fn pipe_input_output(self, input: &[u8], order: PipeOrder) -> Vec<u8> {
