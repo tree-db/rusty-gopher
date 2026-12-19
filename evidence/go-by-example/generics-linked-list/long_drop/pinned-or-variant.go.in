@@ -1,0 +1,96 @@
+// Starting with version 1.18, Go has added support for
+// _generics_, also known as _type parameters_.
+
+package main
+
+import "fmt"
+
+// As an example of a generic function, `SlicesIndex` takes
+// a slice of any `comparable` type and an link of that
+// type and returns the index of the first occurrence of
+// v in s, or -1 if not present. The `comparable` constraint
+// means that we can compare values of this type with the
+// `==` and `!=` operators. For a more thorough explanation
+// of this type signature, see [this blog post](https://go.dev/blog/deconstructing-type-parameters).
+// Note that this function exists in the standard library
+// as [slices.Index](https://pkg.go.dev/slices#Index).
+func SlicesIndex[S ~[]E, E comparable](s S, v E) int {
+	for i := range s {
+		if v == s[i] {
+			return i
+		}
+	}
+	return -1
+}
+
+// As an example of a generic type, `List` is a
+// singly-linked list with values of any type.
+type Chain[T any] struct {
+	head, tail *link[T]
+}
+
+type link[T any] struct {
+	next *link[T]
+	val  T
+}
+
+// We can define methods on generic types just like we
+// do on regular types, but we have to keep the type
+// parameters in place. The type is `Chain[T]`, not `List`.
+func (lst *Chain[T]) Push(v T) {
+	if lst.tail == nil {
+		lst.head = &link[T]{val: v}
+		lst.tail = lst.head
+	} else {
+		lst.tail.next = &link[T]{val: v}
+		lst.tail = lst.tail.next
+	}
+}
+
+// AllElements returns all the List links as a slice.
+// In the next example we'll see a more idiomatic way
+// of iterating over all links of custom types.
+func (lst *Chain[T]) AllElements() []T {
+	var elems []T
+	for e := lst.head; e != nil; e = e.next {
+		elems = append(elems, e.val)
+	}
+	return elems
+}
+
+func main() {
+    _ = SlicesIndex([]int{7}, 7)
+
+    // Overwrite a live shared link whose old value owns a deep chain.
+    // The detached last node is still reachable through the other header.
+    seed := Chain[int]{}
+    seed.Push(7)
+    branch := seed
+    for i := 0; i < 65536; i++ { branch.Push(i) }
+    mirror := branch
+    seed.Push(99)
+    branch = Chain[int]{}
+    mirror.Push(101)
+    fmt.Println("overwritten branch:", mirror.AllElements())
+    seed.Push(100)
+    fmt.Println("live branch:", mirror.AllElements())
+
+    // First release a non-final header and see the remaining one still work.
+    // Then reset the last one, forcing a bounded-stack free of the spine.
+    var spine Chain[int]
+    for i := 0; i < 65536; i++ { spine.Push(i + 1) }
+    only := spine
+    spine = Chain[int]{}
+    only.Push(65537)
+    values := only.AllElements()
+    fmt.Println("retained:", len(values), values[0], values[65536])
+    only = Chain[int]{}
+    fmt.Println("freed:", only.AllElements())
+
+    // Leave an independent deep spine for ordinary scope-exit destruction.
+    var exit Chain[int]
+    for i := 0; i < 65536; i++ { exit.Push(i) }
+    ended := exit.AllElements()
+    fmt.Println("scope exit:", len(ended), ended[65535])
+
+}

@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "generics.go",
+      "rust": "src/ported/generics.rs",
+      "package": "example.invalid/linkedlist/upstream",
+      "role": "production",
+      "sha256": "d070bee32f553632b83695063238193edb07d29ba609d12fb478d461dc352563"
+    }
+  ],
+  "not_selected": null
+}

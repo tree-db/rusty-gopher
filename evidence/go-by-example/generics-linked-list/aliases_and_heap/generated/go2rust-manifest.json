@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "generics.go",
+      "rust": "src/ported/generics.rs",
+      "package": "example.invalid/linkedlist/aliases_and_heap",
+      "role": "production",
+      "sha256": "4ddd38a8514d1f9da8755fa46cd62dd2ecf94ec89d7ec7a5820633172502fb03"
+    }
+  ],
+  "not_selected": null
+}

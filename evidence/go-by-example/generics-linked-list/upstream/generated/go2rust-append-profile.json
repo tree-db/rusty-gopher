@@ -1,0 +1,13 @@
+{
+  "profile": "go1.26.3-linux-amd64-v1-heap",
+  "oracle_go_flag": "-gcflags=all=-d=variablemakethreshold=0",
+  "go_source_sha256": {
+    "cmd/compile/internal/base/flag.go": "796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73",
+    "cmd/compile/internal/ssagen/ssa.go": "d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe",
+    "internal/runtime/gc/malloc.go": "889e4ee48345fd246b261a9352a0f8b9deb2c595ab59629c0ca70f7eaf06462c",
+    "internal/runtime/gc/sizeclasses.go": "7626b00bbb416c25c5279b29aa73a072d74ace3444e58b178a6ff855a2deec2c",
+    "runtime/malloc.go": "67e74184452cc6cb5bedee04fbbd6f395822e1cffbb4f91ad4a484796d7f021f",
+    "runtime/msize.go": "0164d15295726608812842b429e241f553a314985a7c6aa48cb1ad24346a52dd",
+    "runtime/slice.go": "90e3cf05f3c055780fe5b8b9b1cdda27dbc5a4956c49c152fd8935b0c96375e0"
+  }
+}

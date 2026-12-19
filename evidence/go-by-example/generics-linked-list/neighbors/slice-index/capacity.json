@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"capacity/index.go","line":13,"column":31,"detail":"dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using closed generic slice index; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity"}
