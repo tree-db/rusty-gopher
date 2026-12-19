@@ -1,0 +1,30 @@
+{
+  "compiler_head": "b728bb0d5a26b9b9d180b87b8552f648a03a13aa",
+  "compiler_tree": "8c39630489cf3682505dde8e915e3acf398b5eb8",
+  "compiler_sha256": "ccb1b268633702566352058bb782c5fc7695bd0b566d833e32a98f9f9535613a",
+  "upstream_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "upstream_tree": "b2e29374077e9a7dd44729af89f35cfa415b945f",
+  "toolchains": {
+    "go": "1.26.3 linux/amd64",
+    "rust": "1.93.1 x86_64 Linux GNU"
+  },
+  "admission": {
+    "translated": 75,
+    "refused": 9,
+    "go_loader_failure": 1
+  },
+  "both_native_builds": 75,
+  "programs_executed_by_sweep": 0,
+  "changes_from_316": [
+    [
+      "epoch",
+      "refused",
+      "admitted"
+    ]
+  ],
+  "epoch_separate": {
+    "tz_environments": 14,
+    "fixed_rows_per_rust_profile": 126,
+    "refusals_per_rust_profile": 7
+  }
+}

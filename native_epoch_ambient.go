@@ -2,20 +2,44 @@ package main
 
 import "strings"
 
-// Preserve the exact explicit-UTC runtime and share the timestamp and
-// projection implementations; only Display's local zone lookup differs.
-func ambientEpochRuntime(base string) string {
-	const lookup = "let sec = self.unix();"
-	const stamp = `f.write_str(" +0000 UTC")?;`
-	if strings.Count(base, lookup) != 1 || strings.Count(base, stamp) != 1 {
-		panic("closed ambient Epoch rendering hook drift")
+// Check each runtime hook before sharing it between emitted profiles.
+func replaceAmbientRuntimeOnce(runtime, old, replacement string) string {
+	if strings.Count(runtime, old) != 1 {
+		panic("closed ambient Time rendering hook drift")
 	}
-	base = strings.Replace(base, lookup, "let (offset, zone) = ambient_epoch_zone(self.unix());\n        let sec = self.unix() + offset;", 1)
-	base = strings.Replace(base, stamp, `let minutes = offset / 60;
+	return strings.Replace(runtime, old, replacement, 1)
+}
+
+// Preserve the explicit UTC emitter and the pure Epoch path. The new
+// Time-values profile records Local versus explicit UTC on each Stamp.
+func ambientEpochRuntime(base string, timeValues bool) string {
+	zone := "ambient_epoch_zone(self.unix())"
+	if timeValues {
+		base = replaceAmbientRuntimeOnce(base, "monotonic: Option<u128>,",
+			"monotonic: Option<u128>,\n    local: bool,")
+		base = replaceAmbientRuntimeOnce(base, "Self { ns, monotonic }",
+			"Self { ns, monotonic, local: true }")
+		zone = `if self.local { ambient_epoch_zone(self.unix()) } else { (0, "UTC".to_owned()) }`
+	}
+	base = replaceAmbientRuntimeOnce(base, "let sec = self.unix();",
+		"let (offset, zone) = "+zone+";\n        let sec = self.unix() + offset;")
+	base = replaceAmbientRuntimeOnce(base, `f.write_str(" +0000 UTC")?;`, `let minutes = offset / 60;
         let sign = if minutes < 0 { '-' } else { '+' };
         let a = minutes.abs();
-        write!(f, " {sign}{:02}{:02} {zone}", a / 60, a % 60)?;`, 1)
+        write!(f, " {sign}{:02}{:02} {zone}", a / 60, a % 60)?;`)
 	return base + nativeEpochAmbient
+}
+
+func ambientTimeValuesRuntime(values string) string {
+	values = replaceAmbientRuntimeOnce(values, "Self::checked(self.ns + i128::from(d), None)",
+		"Self { local: self.local, ..Self::checked(self.ns + i128::from(d), None) }")
+	return values + `
+impl Stamp {
+    pub(crate) fn from_utc_date(sec: i64, ns: i64) -> Self {
+        Self { local: false, ..Self::from_unix(sec, ns) }
+    }
+}
+`
 }
 
 const nativeEpochAmbient = `

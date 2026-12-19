@@ -27,20 +27,21 @@ type nativeEpochPlan struct {
 }
 
 type epochValue struct {
-	code           string
-	stamp, mayMono bool
-	facet          epochFacet
-	literalText    *string
-	lo, hi         int64 // whole seconds for stamps, exact conservative values for integers
+	code                     string
+	stamp, mayMono, utcStamp bool
+	facet                    epochFacet
+	literalText              *string
+	lo, hi                   int64 // whole seconds for stamps, exact conservative values for integers
 }
 
 type epochLowerer struct {
-	p                                     *Package
-	stock                                 *types.Package
-	timeType                              types.Type
-	locals                                map[*types.Var]epochValue
-	hasClock, hasStamp, hasTimeOps        bool
-	needsDuration, needsFloat, hasLayouts bool
+	p                                                 *Package
+	stock                                             *types.Package
+	timeType                                          types.Type
+	locals                                            map[*types.Var]epochValue
+	hasClock, hasStamp, hasTimeOps                    bool
+	needsDuration, needsFloat, hasLayouts             bool
+	ambientProfile, localDisplay, uncheckedLocalCivil bool
 }
 
 func epochFloor(v, unit int64) int64 {
@@ -218,7 +219,7 @@ func (c *Compiler) collectNativeEpoch() {
 				}
 			}
 		}
-		l := &epochLowerer{p: p, locals: map[*types.Var]epochValue{}}
+		l := &epochLowerer{p: p, locals: map[*types.Var]epochValue{}, ambientProfile: !c.utcClock}
 		plan := &nativeEpochPlan{imports: map[*ast.ImportSpec]bool{}}
 		for _, d := range file.Decls {
 			switch n := d.(type) {
@@ -348,7 +349,7 @@ func (c *Compiler) collectNativeEpoch() {
 		if !l.hasStamp {
 			return
 		}
-		plan.ambient = !c.utcClock && !l.hasTimeOps && !l.hasLayouts
+		plan.ambient = !c.utcClock && !l.hasLayouts && !l.uncheckedLocalCivil
 		if !c.utcClock && !plan.ambient {
 			c.bad(plan.main.Pos(), "unsupported", nativeEpochFeature+" requires explicit --utc-clock")
 		}
@@ -359,7 +360,7 @@ func (c *Compiler) collectNativeEpoch() {
 		if l.hasClock {
 			head += "let _g_epoch_boot = std::time::Instant::now();\n"
 		}
-		if plan.ambient {
+		if plan.ambient && (!l.hasTimeOps || l.localDisplay) {
 			head += "crate::go_utc_epoch::check_ambient_profile();\n"
 		}
 		plan.body = head + body.String() + "}\n"
@@ -426,10 +427,14 @@ func (c *Compiler) emitNativeEpoch(top *strings.Builder) {
 		top.WriteString("mod go_utc_epoch;\n")
 		runtime := nativeEpochRuntime
 		if c.nativeEpoch.ambient {
-			runtime = ambientEpochRuntime(runtime)
+			runtime = ambientEpochRuntime(runtime, c.nativeEpoch.timeValues)
 		}
 		if c.nativeEpoch.timeValues {
-			runtime += nativeTimeValuesRuntime
+			values := nativeTimeValuesRuntime
+			if c.nativeEpoch.ambient {
+				values = ambientTimeValuesRuntime(values)
+			}
+			runtime += values
 		}
 		if c.nativeEpoch.timeLayouts {
 			runtime += nativeTimeLayoutsRuntime
