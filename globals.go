@@ -172,7 +172,7 @@ func (c *Compiler) leafShadowedWordGlobals(p *Package, f *ast.File) map[*types.V
 				}
 				m, _ := v.Type().(*types.Map)
 				if (c.numericWordRecordOrder && c.numericWordRecord(t)) || ((c.testFixtureReadOrder || c.mixedLocalByteOrder) && goError(v.Type())) ||
-					e.privateStaticStringMap(v, m) || c.staticNominalStringTables[v] || c.staticStringInt64Maps[v] {
+					e.privateStaticStringMap(v, m) || c.staticNominalStringTables[v] || c.staticStringInt64Maps[v] || c.nativeByteTrimCutsets[v] {
 					globals[id.Name] = v
 				}
 			}

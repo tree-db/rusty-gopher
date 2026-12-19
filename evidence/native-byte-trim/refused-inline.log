@@ -1,2 +1,0 @@
-+ <fixture> translate --source <fixture> --package . --tests omit --postprocess none --out <fixture>
-{"code":"unsupported","path":"p.go","line":3,"column":56,"detail":"bytes.TrimRightFunc requires a direct private Go rune predicate"}

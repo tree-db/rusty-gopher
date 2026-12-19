@@ -3,7 +3,9 @@ package main
 import (
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
+	"strings"
 )
 
 const nativeByteTrimFeature = "native live byte trim adapters"
@@ -38,27 +40,104 @@ func nativeByteTrimFunc(f *types.Func, call *ast.CallExpr) bool {
 	return false
 }
 
+// Prove a private string global initialized by a Go constant cannot be
+// changed through any ordinary assignment or alias in the selected graph.
+// This permits its ordinary typed global read, not evaluating a runtime
+// function, eliding initialization, or replacing the argument with source text.
+func (e Emitter) proveNativeTrimCutset(v *types.Var) bool {
+	if v == nil || v.Pkg() != e.p.Type || v.Exported() ||
+		!types.Identical(v.Type(), types.Typ[types.String]) {
+		return false
+	}
+	initialized := false
+	for _, f := range e.p.Files {
+		for _, decl := range f.Decls {
+			g, ok := decl.(*ast.GenDecl)
+			if !ok || g.Tok != token.VAR {
+				continue
+			}
+			for _, raw := range g.Specs {
+				s := raw.(*ast.ValueSpec)
+				if len(s.Names) == 1 && len(s.Values) == 1 && e.p.Info.Defs[s.Names[0]] == v {
+					x := e.p.Info.Types[s.Values[0]].Value
+					initialized = x != nil && x.Kind() == constant.String
+				}
+			}
+		}
+	}
+	if !initialized {
+		return false
+	}
+	target := func(x ast.Expr) bool {
+		id, ok := ast.Unparen(x).(*ast.Ident)
+		return ok && e.p.Info.Uses[id] == v
+	}
+	for _, f := range e.p.Files {
+		writes := false
+		ast.Inspect(f, func(n ast.Node) bool {
+			if writes {
+				return false
+			}
+			switch a := n.(type) {
+			case *ast.AssignStmt:
+				for _, x := range a.Lhs {
+					writes = writes || target(x)
+				}
+			case *ast.RangeStmt:
+				if a.Tok == token.ASSIGN {
+					writes = a.Key != nil && target(a.Key) || a.Value != nil && target(a.Value)
+				}
+			case *ast.UnaryExpr:
+				writes = a.Op == token.AND && target(a.X)
+			}
+			return !writes
+		})
+		if writes {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Compiler) collectNativeByteTrimOrder() {
+	// A linker alias can name private storage without a typed Go use.
+	// Keep original constant cutsets available even in such a graph.
+	closed := true
+	for _, key := range c.keys() {
+		for _, f := range c.pkgs[key].Files {
+			for _, group := range f.Comments {
+				for _, comment := range group.List {
+					closed = closed && !strings.HasPrefix(comment.Text, "//go:linkname")
+				}
+			}
+		}
+	}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		e := Emitter{c: c, p: p}
-		for _, f := range p.Files {
-			ast.Inspect(f, func(n ast.Node) bool {
-				if c.nativeByteTrimOrder {
-					return false
-				}
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
 				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 					return false
 				}
-				if call, ok := n.(*ast.CallExpr); ok && nativeByteTrimFunc(c.standardBytesFunc(p, call), call) {
-					c.nativeByteTrimOrder = true
-					return false
+				if call, ok := n.(*ast.CallExpr); ok {
+					if f := c.standardBytesFunc(p, call); nativeByteTrimFunc(f, call) {
+						c.nativeByteTrimOrder = true
+						if closed && f.Name() == "TrimLeft" {
+							x := call.Args[1]
+							if v := e.globalVar(x); v != nil {
+								if c.nativeByteTrimCutsets == nil {
+									c.nativeByteTrimCutsets = map[*types.Var]bool{}
+								}
+								if _, done := c.nativeByteTrimCutsets[v]; !done {
+									c.nativeByteTrimCutsets[v] = e.proveNativeTrimCutset(v)
+								}
+							}
+						}
+					}
 				}
 				return true
 			})
-			if c.nativeByteTrimOrder {
-				return
-			}
 		}
 	}
 }
@@ -89,8 +168,8 @@ func (e Emitter) emitNativeByteTrim(n *ast.CallExpr, f *types.Func) string {
 		name, right = "trim_right_func_bytes", e.object(fn, fn.Name())
 	} else {
 		t := e.p.Info.Types[n.Args[1]].Value
-		if t == nil || t.Kind() != constant.String {
-			e.reject(n.Args[1], "bytes.TrimLeft requires a literal or named constant string cutset")
+		if (t == nil || t.Kind() != constant.String) && !e.c.nativeByteTrimCutsets[e.globalVar(n.Args[1])] {
+			e.reject(n.Args[1], "bytes.TrimLeft requires a string constant or a proved private read-only global cutset")
 		}
 		e.c.byteEdits |= byteTrimLeft
 		name, right = "trim_left_bytes", e.eval(n.Args[1], types.Typ[types.String])

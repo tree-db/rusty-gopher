@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":6,"column":22,"detail":"parenthesized builtin is not lowered with same-type recursive record pointers: len"}

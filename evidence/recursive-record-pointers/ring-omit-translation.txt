@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"container/ring/ring.go","line":14,"column":13,"detail":"pointer fields are not lowered"}

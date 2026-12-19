@@ -17,6 +17,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 	switch {
 	case c.localSwitchClock != nil:
 		feature = localSwitchClockFeature
+	case len(c.recursiveRecords) != 0:
+		feature = "same-type recursive record pointers"
 	case len(c.sliceDirectRanges) != 0:
 		feature = c.sliceDirectRangeFeature()
 	case c.scopedIntYieldGraph():

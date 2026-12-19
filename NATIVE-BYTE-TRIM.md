@@ -9,8 +9,15 @@ original Go implementation reads the retained byte and its **current** width
 again from the full source remainder. The returned prefix preserves the
 original slice backing, capacity, and nil/non-nil distinction.
 
-Direct standard `bytes.TrimLeft` supports an exact constant string cutset,
-including raw malformed bytes. It scans forward, matching decoded Go code
+Direct standard `bytes.TrimLeft` supports a Go constant string cutset or a
+same-package private plain string variable with one constant initializer.
+The typed graph checks every selected file for assignment, range
+assignment or taking the variable's address, and refuses this variable path
+in a graph with a source linkname directive. It emits the ordinary typed
+global read; runtime cutsets and exported state are outside this scope.
+The verifier checks raw malformed cutsets, a same-spelling local shadow,
+and preservation of the actual source backing and spare capacity after
+trim. The adapter scans forward, matching decoded Go code
 points; preserving a suffix also preserves its offset backing and capacity.
 Stock Go's historical nil result on empty/all-trimmed input is different
 from `TrimRightFunc` and kept. Neither adapter registers its first input as

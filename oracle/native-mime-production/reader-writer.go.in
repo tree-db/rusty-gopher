@@ -1,0 +1,7 @@
+package main
+import ("bufio";"bytes";"encoding/hex";"fmt";"mime/quotedprintable";"os";"strconv")
+func errHex(e error) string {if e==nil{return "-"};return hex.EncodeToString([]byte(e.Error()))}
+func main(){s:=bufio.NewScanner(os.Stdin);for s.Scan(){cols:=bytes.Split(s.Bytes(),[]byte{'\t'});kind:=string(cols[0]);n,e:=strconv.Atoi(string(cols[1]));if e!=nil||n<=0{panic("size")};data,e:=hex.DecodeString(string(cols[2]));if e!=nil{panic(e)}
+ fmt.Printf("%s/%d:",kind,n)
+ if kind=="read"{r:=quotedprintable.NewReader(bytes.NewReader(data));buf:=make([]byte,n);for k:=0;k<16384;k++{got,e:=r.Read(buf);fmt.Printf("%d/%s/%s;",got,hex.EncodeToString(buf[:got]),errHex(e));if e!=nil{break};if got==0||k==16383{panic("read did not progress")}}}else{var out bytes.Buffer;wr:=quotedprintable.NewWriter(&out);wr.Binary=kind=="binary";for start:=0;start<len(data);start+=n{end:=start+n;if end>len(data){end=len(data)};got,e:=wr.Write(data[start:end]);fmt.Printf("%d/%s;",got,errHex(e))};fmt.Printf("close/%s/%s",errHex(wr.Close()),hex.EncodeToString(out.Bytes()))};fmt.Println()
+};if s.Err()!=nil{panic(s.Err())}}

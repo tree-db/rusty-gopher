@@ -1,0 +1,4 @@
+
+thread 'main' (342) panicked at <fixture>/go_recursive_record.rs:94:38:
+nil Go recursive record pointer
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

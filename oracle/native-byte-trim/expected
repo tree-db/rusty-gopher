@@ -22,3 +22,7 @@ left-empty 0 0 true
 left-nil 0 0 true
 left-ascii 2 2 false
 left-malformed-byte 255
+left-shadow a local string
+left-static 2 3 false
+left-static-alias 84 59 90
+left-static-nil 0 0 true
