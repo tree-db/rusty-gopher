@@ -26,6 +26,7 @@ import (
 )
 
 type GoPackage struct {
+	DefaultGODEBUG string
 	ImportPath, Name, Dir, Export, ForTest string
 	Match                                  []string
 	Imports, TestImports, XTestImports     []string
@@ -52,6 +53,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	usesModernTimerDemo bool
 	terminalExit *terminalExitPlan
 	usesSleepingSelect bool
 	stockNativeFlag bool
@@ -4611,6 +4613,7 @@ func (c *Compiler) emit() {
 	c.collectNativeFlagCommand()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
+	c.collectModernTimerDemo()
 	c.collectSleepingSelect()
 	c.collectBoundedAtomicGroup()
 	c.collectPlainStringRecover()
@@ -4749,6 +4752,10 @@ func (c *Compiler) emit() {
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
+	if c.usesModernTimerDemo {
+		top.WriteString("mod go_modern_timer;\n")
+		c.files["src/go_modern_timer.rs"] = []byte(modernTimerRuntime)
+	}
 	if len(c.boundedChannelCode) != 0 || c.usesSleepingSelect {
 		top.WriteString("pub mod go_channel;\n")
 		c.files["src/go_channel.rs"] = []byte(boundedChannelRuntime)
