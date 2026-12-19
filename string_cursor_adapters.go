@@ -350,8 +350,8 @@ pub(crate) fn valid_utf8_string(input: Str) -> bool {
 }
 `
 
-// ownedStringBytesRuntime is used only by repair on the base string layout.
-// The separately selected shared layout already provides this constructor.
+// ownedStringBytesRuntime is used by Join and UTF-8 repair on the base
+// string layout. The shared layout already provides this constructor.
 const ownedStringBytesRuntime = `
 impl Str {
     pub(crate) fn from_vec(bytes: Vec<u8>) -> Self {
