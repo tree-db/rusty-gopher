@@ -1,0 +1,19 @@
+License.txt: OK
+README.md: OK
+go.mod: OK
+levenshtein.go: OK
+levenshtein_test.go: OK
+generated 2 Rust counterparts
+generated 2 Rust counterparts
+generated 2 Rust counterparts
+generated 1 Rust counterparts
+generated 1 Rust counterparts
+nominal.go: OK
+heldout.go: OK
+control.go: OK
+mutant.go: OK
+a7bbe45d8a1f69dd2f1ba223f9da228ed8db0067391c68bea9806d15191d4375  nominal.go
+60ab8c862754fb686145fcf3eeee9ca80c4c414a9f1660f8576556bd65893d3b  heldout.go
+347439d39793748c22ebb57d972bf2bb363719aa0ac458b03590a6a36e0c9e55  control.go
+f65ceaae246de02135c1326ff5188bdd166c9749c021c91e49c0b9a79f9c7262  mutant.go
+PASS: 2 untouched original Go/native tests, 68,368 exact API pairs per Rust profile, independent raw-rune oracle, local alias/counted controls and legacy standalone behavior, 14 Go-valid atomic refusals and malformed-advance mutant

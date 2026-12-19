@@ -1,0 +1,74 @@
+{
+  "cpu": 7,
+  "rounds": 18,
+  "shapes": {
+    "tiny": 250000,
+    "32": 20000,
+    "128": 1200,
+    "skew": 1200,
+    "raw": 700,
+    "unicode": 1200,
+    "equal": 1400000,
+    "empty": 1000000,
+    "width1": 150000,
+    "width63": 4300,
+    "width64": 4300,
+    "width65": 4200,
+    "width512": 160
+  },
+  "orders": [
+    [
+      "go",
+      "before",
+      "after"
+    ],
+    [
+      "go",
+      "after",
+      "before"
+    ],
+    [
+      "before",
+      "go",
+      "after"
+    ],
+    [
+      "before",
+      "after",
+      "go"
+    ],
+    [
+      "after",
+      "go",
+      "before"
+    ],
+    [
+      "after",
+      "before",
+      "go"
+    ]
+  ],
+  "tapes": {
+    "tiny": "461056527045f83679e6548ff7ffb0a995cdb418ca0d460e4720a1b4c96d22cd",
+    "32": "2c720edba4617cc08facd1859510ce38315519740e1404e4c014ee2d2f569ec1",
+    "128": "5640ea52ba673d8c16b87c3e53ea9d1e0ea2e22dc66635b181e2163cfa21de2d",
+    "skew": "ccde6bba6ac6b57a46c2fc7e9fae95ea924e8e3b5e94bc235fe4be0d537ded69",
+    "raw": "5240f5123468d44a057d5174a8eca04a4f296795f826d2da95eb7ca7187d69a8",
+    "unicode": "87081fb2bf685162744b885d612d3457e838767cc6ee53eb210d3617a3c327fc",
+    "equal": "d412be8b41e3b3bc1c6c16fcc0a291c2c525cce24dfa6f117ad40ddbabe7fab2",
+    "empty": "390277fe8215fffb4ce52f1b269f0ac04d738d1193fbd8d95cc030323618d708",
+    "width1": "356ed6d22e628cf880e7842bfd4e7c3aa5de620adf096bed4bd937b24bac7c4c",
+    "width63": "65a60b9f015f5ce021f6fecc18df83e500a9ad9b0c0a9af1cd6e148f227450e9",
+    "width64": "ef16c6fd8b90680b80634092346c403cdf9fdf3c31e3e9e734a64ceca6837d6c",
+    "width65": "774069a338cb21db07ec3871adcd87e2a5eadaa6fc21a9bc2156748cebb125c3",
+    "width512": "f104903a8ae90b08eb7f103faacb48cb80dec488cdb7390da7bbf03f238e677a"
+  },
+  "methodology": "Continuity inputs from #181, fresh same-head adjacent compilers only",
+  "exact_widths": {
+    "width1": 1,
+    "width63": 63,
+    "width64": 64,
+    "width65": 65,
+    "width512": 512
+  }
+}

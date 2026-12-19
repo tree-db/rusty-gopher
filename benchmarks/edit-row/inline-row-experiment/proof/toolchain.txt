@@ -1,0 +1,14 @@
+go version go1.26.3 linux/amd64
+rustc 1.93.1 (01f6ddf75 2026-02-11)
+binary: rustc
+commit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf
+commit-date: 2026-02-11
+host: x86_64-unknown-linux-gnu
+release: 1.93.1
+LLVM version: 21.1.8
+sha256 of Go and Rust compiler binaries:
+d68b7abbc40d0844f673f6cf06ae3cded225c50437c6454fa37ef178d079fe65
+bd1875234c27f9f0c9f9c700ade69f7e83d25e368f38407d32b4b0e2cbc2426d
+qualified source compiler SHA (old/new):
+64c006118652e13015036b46cbef0326293163bac134bd044b4ca6eef0ac35ba
+0112d0f73e6cf7b372d66ebfb4c1d5d130599e23488d29f27cadad6c1028f386

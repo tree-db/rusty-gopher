@@ -1,0 +1,16 @@
+{
+  "machine": {
+    "affinity": [
+      7
+    ],
+    "architecture": "x86_64",
+    "cpu": 7,
+    "governor": null,
+    "kernel": "6.18.64",
+    "model": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "sibling_threads": null
+  },
+  "preflight_sha256": "d0813a48dfe886de2f531a71b56333b278cbd9849e253b855314bc11a3e27f51",
+  "rows": 702,
+  "timing_sha256": "67a187a925a4f871fc13e94a14e3d3bae6d84b80391b6cce09b4b14abb7cbfad"
+}

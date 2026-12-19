@@ -1,0 +1,32 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/agnivade/levenshtein",
+  "roots": [
+    {
+      "name": "TestSanity",
+      "kind": "unit",
+      "line": 7,
+      "go": "levenshtein_test.go",
+      "package": "github.com/agnivade/levenshtein",
+      "selected": true
+    },
+    {
+      "name": "TestUnicode",
+      "kind": "unit",
+      "line": 32,
+      "go": "levenshtein_test.go",
+      "package": "github.com/agnivade/levenshtein",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkSimple",
+      "kind": "benchmark",
+      "line": 57,
+      "go": "levenshtein_test.go",
+      "package": "github.com/agnivade/levenshtein",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    }
+  ]
+}
