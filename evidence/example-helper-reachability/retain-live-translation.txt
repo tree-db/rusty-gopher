@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"subject_test.go","line":31,"column":1,"detail":"non-scalar or named type: func(int, int) int"}

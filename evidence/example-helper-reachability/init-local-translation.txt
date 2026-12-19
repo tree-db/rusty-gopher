@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"init_test.go","line":5,"column":1,"detail":"generic functions, external bodies and package init not emitted"}

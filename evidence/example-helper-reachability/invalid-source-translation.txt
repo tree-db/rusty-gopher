@@ -1,0 +1,1 @@
+{"code":"go-build","path":"","line":0,"column":0,"detail":"# example.invalid/example-reachability [example.invalid/example-reachability.test]\n./subject_test.go:26:2: undefined: deliberatelyUndefinedInOmittedUnit"}

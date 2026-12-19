@@ -451,7 +451,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			e.checkOpenScalarSnapshots(group)
 		}
 		if len(group) > 1 && len(e.c.copyBufferCalls) != 0 {
-			e.checkSiblingTrapOrder(group, "proved buffered io.CopyBuffer graph mixes calls with potentially trapping operands")
+			e.checkSiblingTrapOrder(group, e.c.copyDispatchGraphLabel()+" graph mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && len(e.c.exampleStreamCloses) != 0 {
 			e.checkSiblingTrapOrder(group, "captured Example writer graph mixes calls with potentially trapping operands")

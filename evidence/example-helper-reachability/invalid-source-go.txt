@@ -1,0 +1,4 @@
+# example.invalid/example-reachability [example.invalid/example-reachability.test]
+./subject_test.go:26:2: undefined: deliberatelyUndefinedInOmittedUnit
+FAIL	example.invalid/example-reachability [build failed]
+FAIL

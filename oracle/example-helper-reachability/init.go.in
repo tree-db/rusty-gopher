@@ -1,0 +1,5 @@
+package subject
+
+import "fmt"
+
+func init() { fmt.Println("test initializer ran") }

@@ -1,0 +1,17 @@
+package main
+
+import (
+	"example.com/plain-io-copy/lane"
+	"fmt"
+)
+
+func main() {
+	for r := 0; r < 5; r++ {
+		for w := 0; w < 6; w++ {
+			a, b, c, d, e, f, g, h, i := lane.Probe(r, w)
+			fmt.Println(r, w, a, b, c, d, e, f, g, h, i)
+		}
+	}
+	fmt.Println(lane.Masked())
+	fmt.Println(lane.Constructed())
+}

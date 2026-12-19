@@ -121,7 +121,8 @@ type Compiler struct {
 	scopedRecordSlots *scopedRecordSlots
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
 	copyBufferDecls map[*ast.AssignStmt]*copyBufferProjection
-	usesCopyBuffer, usesShortWrite bool
+	usesCopyBuffer, usesPlainCopy, usesShortWrite bool
+	hasExplicitCopyBuffer bool
 
 	sliceDirectRanges map[*ast.RangeStmt]*sliceDirectRange
 	sliceBackwardRange, sliceForwardRange bool
@@ -3410,7 +3411,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		case e.c.namedSortFuncOrder:
 			guardedBuiltinGraph = "named slices.SortFunc callbacks"
 		case len(e.c.copyBufferCalls) != 0:
-			guardedBuiltinGraph = "proved buffered io.CopyBuffer"
+			guardedBuiltinGraph = e.c.copyDispatchGraphLabel()
 		case len(e.c.exampleStreamCloses) != 0:
 			guardedBuiltinGraph = "captured Example writer"
 		case len(e.c.localTestBufferReads) != 0:

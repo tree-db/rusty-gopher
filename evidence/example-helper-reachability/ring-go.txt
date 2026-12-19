@@ -1,0 +1,4 @@
+=== RUN   ExampleRing_Len
+--- PASS: ExampleRing_Len (0.00s)
+PASS
+ok  	container/ring	0.001s

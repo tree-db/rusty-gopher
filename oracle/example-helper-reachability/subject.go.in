@@ -1,0 +1,7 @@
+package subject
+
+type Box struct { Count int }
+
+func (b Box) Add() int { return b.Count+1 }
+
+func Len() int { return 1 }

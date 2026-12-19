@@ -24,7 +24,7 @@ func scanReceiverEndianProofs(t *testing.T, file string, src []byte) map[string]
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Package{Type: pkg, Info: info, ImportPath: pkg.Path()}
+	p := &Package{Type: pkg, Info: info, GoPackage: GoPackage{ImportPath: pkg.Path()}}
 	e := Emitter{p: p, c: &Compiler{pkgs: map[string]*Package{pkg.Path(): p}, hasStandardAuditBinary: true}}
 	out := map[string]int64{}
 	for _, d := range f.Decls {
