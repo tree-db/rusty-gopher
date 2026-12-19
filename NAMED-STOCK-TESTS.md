@@ -2,14 +2,14 @@
 
 `go2rust translate --stock-stdlib --package ./mime/quotedprintable
 --source "$GOROOT/src" --tests named-unit --test-file writer_test.go
---omit-unit-root TestRoundTrip --append-profile go1.26.3-linux-amd64-v1-heap
+--append-profile go1.26.3-linux-amd64-v1-heap
 --postprocess none --out NEW` is an explicit **named-file** test build,
 not a filtered execution of the package's ordinary Go test binary.
 The source and files are not rewritten. The Go reference is:
 
 ```sh
 cd "$GOROOT/src/mime/quotedprintable"
-go test -gcflags=all=-d=variablemakethreshold=0 -run '^TestWriter(Binary)?$' \
+go test -gcflags=all=-d=variablemakethreshold=0 \
     reader.go writer.go writer_test.go
 ```
 
@@ -31,10 +31,22 @@ capacity access, three-index slices, and other unproved bounds fail
 closed. No new runtime data movement or I/O behavior is supplied by that
 proof.
 
-`verify-named-stock-mime-writers.sh COMPILER NEW_OUTPUT` checks exact
-original Go files, the two original Go and Go-free Rust debug/release
-roots, file and test selection receipts, deterministic source emission,
-and atomic refusals. Full Go named-file replay also passes
-`TestRoundTrip`. Rust still refuses that root because its reader callback
-owns a nested bufio reader; run the supported subset only with the
-explicit omission. This does not count the whole MIME test suite.
+Exact stock `io.ReadAll` can dispatch synchronously to an ordinary
+non-generic same-package concrete pointer `Read([]byte) (int, error)`
+with a private direct `*bufio.Reader` field in this pinned native-bufio
+profile. It evaluates its argument once and copies only the pointer
+value. The existing `io.ReadAll` loop controls live slice windows,
+capacity, EOF identity, and returned count/error; it calls the directly
+compiled Go method without holding a borrow over that call. Ordinary
+stored/interface boxing still has the previous leaf fence. This is not
+general support for stateful interface graphs.
+
+`bash verify-named-stock-mime-writers.sh COMPILER NEW_OUTPUT --all` checks
+all three unchanged named-file roots (`TestRoundTrip`, `TestWriter`, and
+`TestWriterBinary`) in native Go and Go-free Rust debug/release, exact
+source and test selection, deterministic emission, five atomic refusal
+controls, and the actual original test failing if the live ReadAll
+destination is lost. The two-argument verifier retains the earlier
+explicit two-root scope. `bash verify-direct-buffered-readall.sh COMPILER
+NEW_OUTPUT` checks the additional dynamic/identity cases. No whole MIME
+package unit/example/benchmark suite claim is made.

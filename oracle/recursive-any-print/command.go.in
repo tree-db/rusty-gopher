@@ -1,0 +1,12 @@
+package main
+import "fmt"
+type Node struct {next *Node; Value any}
+func main(){
+ n:=new(Node)
+ fmt.Println(n.Value)
+ n.Value="ab\x00\xff";fmt.Println(n.Value)
+ n.Value=false;fmt.Println(n.Value)
+ n.Value=int64(-9223372036854775808);fmt.Println(n.Value)
+ n.Value=uint64(18446744073709551615);fmt.Println(n.Value)
+ n.Value=float64(1e-9);fmt.Println(n.Value)
+}

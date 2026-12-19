@@ -346,6 +346,7 @@ type Compiler struct {
 	taggedByteErrorOrder bool
 	indexedByteReads     map[*ast.CallExpr]bool
 	usesReadAll          bool
+	usesDirectBufferedReadAll bool
 	usesStringRepeat     bool
 	usesUnicodeLower     bool
 	usesStringCut        bool
@@ -4068,6 +4069,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.exampleFloatPrintln(n); out != "" {
+			return out
+		}
+		if out := e.recursiveAnyPrintln(n); out != "" {
 			return out
 		}
 		if out := e.examplePrintf(n); out != "" {

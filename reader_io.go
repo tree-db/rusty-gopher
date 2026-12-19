@@ -326,6 +326,9 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			e.reject(n, "io.ReadAll requires the pinned append heap profile")
 		}
 		e.c.usesReadAll = true
+		if code, ok := e.directBufferedReadAll(n, f); ok {
+			return code, true
+		}
 		adapter = "read_all"
 	case "strings.Repeat":
 		e.c.usesStringRepeat = true
@@ -433,8 +436,13 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			stamp.Provided = append(stamp.Provided, "bytes.Reader.Seek (direct)")
 		}
 		if c.usesReadAll {
-			rt = append(rt, []byte(readAllRuntime)...)
+			readAll := readAllRuntime
 			stamp.Provided = append(stamp.Provided, "io.ReadAll (pinned Go 1.26.3 heap profile)")
+			if c.usesDirectBufferedReadAll {
+				readAll = directReadAllRuntime()
+				stamp.Provided = append(stamp.Provided, "io.ReadAll (synchronous local buffered Read method)")
+			}
+			rt = append(rt, []byte(readAll)...)
 			c.checkReadAllSource()
 		}
 		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)

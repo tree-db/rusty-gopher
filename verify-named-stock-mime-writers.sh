@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 2 ]] || { echo "usage: $0 COMPILER FRESH_OUTPUT" >&2; exit 2; }
+[[ $# == 2 || ( $# == 3 && $3 == --all ) ]] || { echo "usage: $0 COMPILER FRESH_OUTPUT [--all]" >&2; exit 2; }
+all=${3:-}
 c=$(realpath -e "$1")
 mkdir "$2"; out=$(realpath "$2")
 w=$(mktemp -d); trap 'rm -rf -- "$w"' EXIT
@@ -36,22 +37,27 @@ refuse() {
  grep -Fq -- "$reason" "$out/refuse-$name.log"
 }
 flags=(--tests named-unit --test-file writer_test.go)
-refuse round-trip 'native bufio local callbacks require leaf-owned I/O receivers' "${flags[@]}"
-grep -Fq '"path":"mime/quotedprintable/writer_test.go","line":131' "$out/refuse-round-trip.log"
 refuse old-unit 'external tests require an explicitly selected library' --tests unit --test-file writer_test.go
 refuse old-unit-examples-file 'unit-examples requires --package and no --test-file' --tests unit-examples --test-file writer_test.go
 refuse example-basename 'expected a unique active same-package test basename: example_test.go' --tests named-unit --test-file example_test.go
 refuse duplicate-file 'expected a unique active same-package test basename: writer_test.go' "${flags[@]}" --test-file writer_test.go
 refuse wrong-root 'not a registered Go unit' "${flags[@]}" --omit-unit-root TestExhaustive
-translate "$w/rust" "${flags[@]}" --omit-unit-root TestRoundTrip
-translate "$out/generated" "${flags[@]}" --omit-unit-root TestRoundTrip
+roots=(TestWriter TestWriterBinary)
+if [[ $all == --all ]]; then
+ roots=(TestRoundTrip "${roots[@]}")
+else
+ flags+=(--omit-unit-root TestRoundTrip)
+fi
+translate "$w/rust" "${flags[@]}"
+translate "$out/generated" "${flags[@]}"
 diff -rq "$w/rust" "$out/generated"
-python3 -I -B - "$out/generated" "$gr/src" <<'PY'
+python3 -I -B - "$out/generated" "$gr/src" "${roots[@]}" <<'PY'
 from pathlib import Path
 import hashlib,json,sys
 if not __debug__:
     raise SystemExit("Python assertions are required")
-d, root = map(Path, sys.argv[1:])
+d, root = map(Path, sys.argv[1:3])
+expected = set(sys.argv[3:])
 load=lambda name:json.loads((d/name).read_text())
 pick=load('go2rust-named-stock-tests.json')
 roots=load('go2rust-test-selection.json')
@@ -67,9 +73,15 @@ assert [r['role'] for r in files]==['production','production','test']
 for row in files + pick['selected'] + pick['excluded_from_named_build']:
     assert row['sha256']==hashlib.sha256((root/row['go']).read_bytes()).hexdigest()
 rows={r['name']:r for r in roots['roots']}
-assert {n for n,r in rows.items() if r['selected']}=={'TestWriter','TestWriterBinary'}
-assert [(rows[n]['kind'],rows[n]['selected']) for n in ('TestRoundTrip','BenchmarkWriter')]==[('unit',False),('benchmark',False)]
-assert '--omit-unit-root' in rows['TestRoundTrip']['reason']
+assert {n for n,r in rows.items() if r['selected']}==expected
+assert (rows['BenchmarkWriter']['kind'],rows['BenchmarkWriter']['selected'])==('benchmark',False)
+assert rows['TestRoundTrip']['kind']=='unit'
+if 'TestRoundTrip' not in expected:
+    assert '--omit-unit-root' in rows['TestRoundTrip']['reason']
+else:
+    assert 'synchronous local buffered Read method' in (d/'go2rust-stdlib-adapters.json').read_text()
+    assert '::read_all_with(' in (d / files[2]['rust']).read_text()
+    assert 'Reader::from_fn(' not in (d / files[2]['rust']).read_text()
 assert all((d/r['rust']).is_file() for r in files)
 PY
 sys="$(rustc --print sysroot)/bin"
@@ -82,8 +94,25 @@ native() {
 for mode in debug release; do
  f=(); [[ $mode != release ]] || f+=(--release)
  native test --offline --locked "${f[@]}" --lib -- --list >"$out/rust-$mode.list" 2>&1
- diff -u <(printf 'TestWriter\nTestWriterBinary\n') <(sed -En 's/.*::g_([^ ]+): test$/\1/p' "$out/rust-$mode.list")
+ diff -u <(printf '%s\n' "${roots[@]}") <(sed -En 's/.*::g_([^ ]+): test$/\1/p' "$out/rust-$mode.list")
  native test --offline --locked "${f[@]}" --lib >"$out/rust-$mode.log" 2>&1
- grep -Fq '2 passed; 0 failed; 0 ignored' "$out/rust-$mode.log"
+ grep -Fq "${#roots[@]} passed; 0 failed; 0 ignored" "$out/rust-$mode.log"
 done
-echo 'PASS: exact named-file originals TestWriter and TestWriterBinary in native Go and Go-free Rust debug/release; RoundTrip remains explicitly omitted, benchmark not run'
+if [[ $all == --all ]]; then
+ python3 -I -B - "$w/rust/src/go_io.rs" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+old='let (n, err) = read(current.view(Some(used), Some(cap), None));'
+code=p.read_text()
+if code.count(old) != 1:
+    raise SystemExit("missing exact ReadAll live-window call")
+p.write_text(code.replace(old, 'let (n, err) = read(Slice::make(cap - used, None));'))
+PY
+ rc=0
+ native test --offline --locked --lib -- g_TestRoundTrip >"$out/rust-readall-window-mutant.log" 2>&1 || rc=$?
+ [[ $rc == 101 ]]
+ grep -Fq '::g_TestRoundTrip ... FAILED' "$out/rust-readall-window-mutant.log"
+ grep -Fq '1 failed; 0 ignored; 0 measured; 2 filtered out' "$out/rust-readall-window-mutant.log"
+fi
+printf 'PASS: %s unchanged named-file original tests in native Go and Go-free Rust debug/release; benchmark not run\n' "${#roots[@]}"
