@@ -6,6 +6,8 @@ import (
 	"go/types"
 )
 
+const receiverByteScan int64 = -1
+
 type receiverEndianWindow struct {
 	receiver, buffer, offset *types.Var
 	width                    int64
@@ -17,7 +19,7 @@ type receiverEndianWindow struct {
 // between copying the byte header, evaluating the offset, and the read.
 func (e Emitter) planReceiverEndianReads(f *ast.FuncDecl, sig *types.Signature) map[*ast.CallExpr]receiverEndianWindow {
 	if !e.production() || e.genericName != "" || e.mutableRecordEmission || e.c.stdlibCallAudit != nil ||
-		!e.c.hasStandardAuditBinary || e.c.pkgs["encoding/binary"] != nil || f.Recv == nil || f.Body == nil || sig.Recv() == nil ||
+		f.Recv == nil || f.Body == nil || sig.Recv() == nil ||
 		sig.RecvTypeParams().Len() != 0 || sig.TypeParams().Len() != 0 {
 		return nil
 	}
@@ -64,7 +66,10 @@ func (e Emitter) planReceiverEndianReads(f *ast.FuncDecl, sig *types.Signature) 
 		}
 		width := e.exactEndianReadWidth(n)
 		if width == 0 {
-			return true
+			if _, ok := e.exactReceiverByteNeedle(n); !ok {
+				return true
+			}
+			width = receiverByteScan
 		}
 		view, ok := ast.Unparen(n.Args[0]).(*ast.SliceExpr)
 		if !ok || view.Low == nil || view.High != nil || view.Max != nil || view.Slice3 {
@@ -88,7 +93,7 @@ func (e Emitter) planReceiverEndianReads(f *ast.FuncDecl, sig *types.Signature) 
 
 func (e Emitter) emitReceiverEndianRead(n *ast.CallExpr, endian string) string {
 	w, ok := e.receiverEndianReads[n]
-	if !ok {
+	if !ok || w.width == receiverByteScan {
 		return ""
 	}
 	receiver := e.object(w.receiver, w.receiver.Name())
