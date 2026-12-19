@@ -159,8 +159,8 @@ PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Ca
 [[ $rc == 101 ]]
 assert_native_mutant_failures "$w/mutant" "$test_name"
 
-# Independently mutate the production encoder. Both newly admitted original
-# encode units must execute and notice the changed actual output.
+# Independently mutate the production encoder. Check all three named
+# original roots that exercise this encoder, not a Cargo substring filter.
 python3 -I - "$w/crate/src/ported/encoding/hex/hex.rs" <<'PYMUT'
 from pathlib import Path
 import sys
@@ -170,13 +170,15 @@ body=s[start:end]; marker='[48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102,]
 assert body.count(marker)==2
 p.write_text(s[:start]+body.replace(marker, marker.replace('[48,','[71,'),1)+s[end:])
 PYMUT
-rc=0
-PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Cargo.toml" -- g_TestEncode >"$w/encoder-mutants" 2>&1 || rc=$?
-[[ $rc == 101 ]]
-encode=$(sed -n 's/^test \(.*::g_TestEncode\) .* ok$/\1/p' "$w/debug.units")
-encode_string=$(sed -n 's/^test \(.*::g_TestEncodeToString\) .* ok$/\1/p' "$w/debug.units")
-[[ -n $encode && -n $encode_string ]]
-assert_native_mutant_failures "$w/encoder-mutants" "$encode" "$encode_string"
+for root in TestEncode TestEncodeToString TestEncoderDecoder; do
+ name=$(awk -v suffix="::g_$root" '$1=="test" && $2 ~ (suffix "$") && $NF=="ok" {print $2}' "$w/debug.units")
+ [[ -n $name && $name != *$'\n'* ]]
+ rc=0
+ log="$w/encoder-mutant-$root"
+ PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Cargo.toml" -- "$name" --exact >"$log" 2>&1 || rc=$?
+ [[ $rc == 101 ]]
+ assert_native_mutant_failures "$log" "$name"
+done
 
 # The original Dump test must exercise the actual production output.
 cp -a -- "$w/twin" "$w/dump-mutated"
@@ -387,5 +389,9 @@ done
 if [[ -n ${HEX_UNITS_ARCHIVE:-} ]]; then
  mkdir -- "$HEX_UNITS_ARCHIVE"
  cp -a "$w/twin/." "$HEX_UNITS_ARCHIVE/"
+fi
+if [[ -n ${HEX_UNITS_RECEIPTS:-} ]]; then
+ mkdir -- "$HEX_UNITS_RECEIPTS"
+ cp -- "$w/"{go.units,debug.units,release.units,selected,stream-mutant,extended-mutant.log,mutant,encoder-mutant-TestEncode,encoder-mutant-TestEncodeToString,encoder-mutant-TestEncoderDecoder,dump-mutant,dumper-mutant,quote.rows} "$HEX_UNITS_RECEIPTS/"
 fi
 echo 'PASS: all 12 stock Hex units in Go, 12 original units in Go-free Rust debug/release, uppercase row, encoder, dump, fixture, flush and streaming mutants rejected, 10 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'

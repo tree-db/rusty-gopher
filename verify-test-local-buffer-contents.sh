@@ -170,4 +170,12 @@ GO
   *) grep -Eq 'bytes.Buffer.Bytes requires|owned bytes.Buffer.Bytes must be' "$w/$n.log" || { cat "$w/$n.log"; exit 1; } ;;
  esac
 done
+if [[ -n ${BUFFER_CONTENTS_ARCHIVE:-} ]]; then
+ mkdir -- "$BUFFER_CONTENTS_ARCHIVE"
+ mkdir -- "$BUFFER_CONTENTS_ARCHIVE/generated"
+ for item in "$w"/rust/*; do
+  [[ ${item##*/} == target ]] || cp -a -- "$item" "$BUFFER_CONTENTS_ARCHIVE/generated/"
+ done
+ cp -- "$w/"{go.raw,go.list,debug.raw,debug.list,release.raw,release.list,debug.live,release.live} "$w/"*.log "$BUFFER_CONTENTS_ARCHIVE/"
+fi
 echo 'PASS: exact live writer state and raw/numeric Go/Rust diagnostics; 15 atomic out-of-scope refusals'
