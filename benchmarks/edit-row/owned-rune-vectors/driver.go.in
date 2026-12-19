@@ -1,0 +1,20 @@
+package main
+import(
+ "bytes";"encoding/hex";"fmt";"os";"runtime";"strconv";"time"
+ p "github.com/agnivade/levenshtein"
+)
+func decode(s []byte)string{v,err:=hex.DecodeString(string(s));if err!=nil{panic(err)};return string(v)}
+func main(){
+ in,err:=os.ReadFile(os.Args[1]);if err!=nil{panic(err)}
+ n,err:=strconv.Atoi(os.Args[2]);if err!=nil{panic(err)}
+ var pairs [][2]string
+ for _,l:=range bytes.Split(bytes.TrimSuffix(in,[]byte("\n")),[]byte("\n")){a,b,ok:=bytes.Cut(l,[]byte(" "));if !ok{panic("invalid line")};pairs=append(pairs,[2]string{decode(a),decode(b)})}
+ _=p.ComputeDistance(pairs[0][0],pairs[0][1])
+ var pre,post runtime.MemStats;var sum uint64
+ if os.Args[3]=="alloc"{runtime.ReadMemStats(&pre)}
+ start:=time.Now()
+ for i:=0;i<n;i++{q:=pairs[i%len(pairs)];sum+=uint64(p.ComputeDistance(q[0],q[1]))}
+ value:=uint64(time.Since(start).Nanoseconds())
+ if os.Args[3]=="alloc"{runtime.ReadMemStats(&post);value=post.Mallocs-pre.Mallocs}
+ fmt.Println(value,sum)
+}
