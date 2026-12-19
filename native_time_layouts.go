@@ -70,6 +70,9 @@ func (l *epochLowerer) formatEpochCall(call *ast.CallExpr) (epochValue, bool) {
 		return no, false
 	}
 	l.hasLayouts = true
+	if !host.utcStamp {
+		l.localDisplay = true
+	}
 	return epochValue{code: "(" + host.code + ")." + method + "().into_bytes()", facet: epochString}, true
 }
 
@@ -118,7 +121,33 @@ func (l *epochLowerer) parseEpochPair(x ast.Expr) ([2]epochValue, bool) {
 		}
 		text = p.Error()
 	}
-	result[0] = epochValue{code: fmt.Sprintf("crate::go_utc_epoch::Stamp::from_parse_utc(%di64, %di64)", sec, t.Nanosecond()), stamp: true, lo: sec, hi: sec}
+	ctor := "from_parse_utc"
+	utc := true
+	if l.ambientProfile && err == nil {
+		switch layout {
+		case time.RFC3339:
+			if strings.HasSuffix(input, "+00:00") || strings.HasSuffix(input, "-00:00") {
+				// Only the zero-offset numeric RFC3339 case needs a
+				// bounded runtime Local-offset match. A Z marker stays
+				// explicitly UTC. Do not expand the numeric offset or
+				// local lookup domain to general Parse.
+				if sec < -31_536_000 || sec > 2_145_916_799 {
+					return result, false
+				}
+				ctor, utc, l.localDisplay = "from_parse_numeric_zero", false, true
+			} else if !strings.HasSuffix(input, "Z") {
+				return result, false
+			}
+		case "2006-01-02T15:04:05.999999-07:00":
+			// A second numeric-zone grammar is not admitted by this
+			// profile just because the UTC reference could parse it.
+			return result, false
+		}
+	}
+	result[0] = epochValue{
+		code:  fmt.Sprintf("crate::go_utc_epoch::Stamp::%s(%di64, %di64)", ctor, sec, t.Nanosecond()),
+		stamp: true, utcStamp: utc, lo: sec, hi: sec,
+	}
 	result[1] = epochText(text, epochParseError)
 	l.hasStamp, l.hasLayouts = true, true
 	return result, true
@@ -144,6 +173,9 @@ func (l *epochLowerer) printEpochFields(e Emitter, call *ast.CallExpr, out *stri
 	}
 	var body strings.Builder
 	body.WriteString("{\n")
+	was := l.inAmbientNumericFields
+	l.inAmbientNumericFields = true
+	defer func() { l.inAmbientNumericFields = was }()
 	for i, arg := range call.Args[1:] {
 		v, ok := l.value(arg)
 		t := types.Default(l.p.Info.TypeOf(arg))
@@ -220,3 +252,44 @@ pub(crate) fn layout_line(bytes: &[u8]) {
     let _ = out.write_all(b"\n");
 }
 `
+
+// Specialize only the native ambient variant. The independent UTC
+// library is embedded byte-for-byte as before.
+func ambientTimeLayoutsRuntime(layouts string) string {
+	layouts = replaceAmbientRuntimeOnce(layouts,
+		"Self { ns: i128::from(sec) * B + i128::from(nsec), monotonic: None }",
+		"Self { ns: i128::from(sec) * B + i128::from(nsec), monotonic: None, local: false, unnamed_zero: false }")
+	layouts = replaceAmbientRuntimeOnce(layouts, "let secs = self.unix();", "let secs = self.layout_wall_seconds();")
+	layouts = replaceAmbientRuntimeOnce(layouts, "self.unix().div_euclid(86_400)", "self.layout_wall_seconds().div_euclid(86_400)")
+	layouts = replaceAmbientRuntimeOnce(layouts, `format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")`, `let suffix = if self.layout_offset() == 0 { "Z".to_owned() } else { self.layout_numeric_offset() };
+        format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}{suffix}")`)
+	layouts = replaceAmbientRuntimeOnce(layouts, `s.push_str("+00:00");`,
+		`s.push_str(&self.layout_numeric_offset());`)
+	return layouts + `
+impl Stamp {
+    pub(crate) fn from_parse_numeric_zero(sec: i64, nsec: i64) -> Self {
+        let local = ambient_epoch_zone(sec).0 == 0;
+        Self { local, unnamed_zero: !local, ..Self::from_parse_utc(sec, nsec) }
+    }
+
+    fn layout_offset(self) -> i64 {
+        if self.local { ambient_epoch_zone(self.unix()).0 } else { 0 }
+    }
+    fn layout_wall_seconds(self) -> i64 { self.unix() + self.layout_offset() }
+
+    fn layout_numeric_offset(self) -> String {
+        let mins = self.layout_offset() / 60;
+        let sign = if mins < 0 { '-' } else { '+' };
+        let m = mins.abs();
+        format!("{sign}{:02}:{:02}", m / 60, m % 60)
+    }
+
+    pub(crate) fn layout_local_year(self) -> i64 { self.layout_parts().0 }
+    pub(crate) fn layout_local_month(self) -> i64 { self.layout_parts().1 }
+    pub(crate) fn layout_local_day(self) -> i64 { self.layout_parts().2 }
+    pub(crate) fn layout_local_hour(self) -> i64 { self.layout_parts().3 }
+    pub(crate) fn layout_local_minute(self) -> i64 { self.layout_parts().4 }
+    pub(crate) fn layout_local_second(self) -> i64 { self.layout_parts().5 }
+}
+`
+}

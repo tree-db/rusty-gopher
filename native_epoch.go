@@ -42,6 +42,7 @@ type epochLowerer struct {
 	hasClock, hasStamp, hasTimeOps                    bool
 	needsDuration, needsFloat, hasLayouts             bool
 	ambientProfile, localDisplay, uncheckedLocalCivil bool
+	inAmbientNumericFields                            bool
 }
 
 func epochFloor(v, unit int64) int64 {
@@ -349,7 +350,7 @@ func (c *Compiler) collectNativeEpoch() {
 		if !l.hasStamp {
 			return
 		}
-		plan.ambient = !c.utcClock && !l.hasLayouts && !l.uncheckedLocalCivil
+		plan.ambient = !c.utcClock && !l.uncheckedLocalCivil
 		if !c.utcClock && !plan.ambient {
 			c.bad(plan.main.Pos(), "unsupported", nativeEpochFeature+" requires explicit --utc-clock")
 		}
@@ -360,7 +361,7 @@ func (c *Compiler) collectNativeEpoch() {
 		if l.hasClock {
 			head += "let _g_epoch_boot = std::time::Instant::now();\n"
 		}
-		if plan.ambient && (!l.hasTimeOps || l.localDisplay) {
+		if plan.ambient && (l.localDisplay || !l.hasTimeOps && !l.hasLayouts) {
 			head += "crate::go_utc_epoch::check_ambient_profile();\n"
 		}
 		plan.body = head + body.String() + "}\n"
@@ -427,17 +428,21 @@ func (c *Compiler) emitNativeEpoch(top *strings.Builder) {
 		top.WriteString("mod go_utc_epoch;\n")
 		runtime := nativeEpochRuntime
 		if c.nativeEpoch.ambient {
-			runtime = ambientEpochRuntime(runtime, c.nativeEpoch.timeValues)
+			runtime = ambientEpochRuntime(runtime, c.nativeEpoch.timeValues, c.nativeEpoch.timeLayouts)
 		}
 		if c.nativeEpoch.timeValues {
 			values := nativeTimeValuesRuntime
 			if c.nativeEpoch.ambient {
-				values = ambientTimeValuesRuntime(values)
+				values = ambientTimeValuesRuntime(values, c.nativeEpoch.timeLayouts)
 			}
 			runtime += values
 		}
 		if c.nativeEpoch.timeLayouts {
-			runtime += nativeTimeLayoutsRuntime
+			layouts := nativeTimeLayoutsRuntime
+			if c.nativeEpoch.ambient {
+				layouts = ambientTimeLayoutsRuntime(layouts)
+			}
+			runtime += layouts
 		}
 		c.files["src/go_utc_epoch.rs"] = []byte(runtime)
 	}
