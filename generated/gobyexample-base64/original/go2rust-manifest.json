@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "base64-encoding.go",
+      "rust": "src/ported/base64-encoding.rs",
+      "package": "example.invalid/gobyexample/base64-encoding",
+      "role": "production",
+      "sha256": "d7829f6e593ead8c7290f4c136ba4a2a4bcd21c689c75b154fdc0f5bd9fdb9c0"
+    }
+  ],
+  "not_selected": null
+}
