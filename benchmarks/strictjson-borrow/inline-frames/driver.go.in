@@ -1,0 +1,24 @@
+package main
+
+import (
+ "fmt"
+ "os"
+ "runtime"
+ "strconv"
+ "time"
+ p "treedb.dev/internal/strictjson"
+)
+func main(){
+ bytes,err:=os.ReadFile(os.Args[1]);if err!=nil{panic(err)}
+ n,err:=strconv.Atoi(os.Args[2]);if err!=nil{panic(err)}
+ data:=append([]byte{255},bytes...);data=append(data,255)
+ view:=data[1:len(data)-1:len(data)-1]
+ _=p.Valid(view)
+ var pre,post runtime.MemStats
+ if os.Args[3]=="alloc"{runtime.ReadMemStats(&pre)}
+ start:=time.Now();sum:=0
+ for i:=0;i<n;i++{sum++;if p.Valid(view){sum++}}
+ value:=uint64(time.Since(start).Nanoseconds())
+ if os.Args[3]=="alloc"{runtime.ReadMemStats(&post);value=post.Mallocs-pre.Mallocs}
+ fmt.Println(value,sum)
+}

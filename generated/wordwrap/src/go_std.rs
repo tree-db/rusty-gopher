@@ -34,7 +34,21 @@ pub fn valid_json(src: Slice<u8>) -> bool { src.with_values(valid_json_bytes) }
 pub fn valid_json_bytes(b: &[u8]) -> bool {
     #[derive(Clone,Copy)] enum Frame { Root, Done, ArrayStart, ArrayValue, ArrayTail, ObjectStart, ObjectKey, ObjectColon, ObjectValue, ObjectTail }
     use Frame::*;
-    let mut st = vec![Root];
+    const INLINE: usize = 16;
+    // Keep the active frame in a local. Only suspended parents are stored:
+    // inline up to INLINE, then in the spill vector until closing unwinds it.
+    let mut frame = Root;
+    let mut inline = [Root; INLINE];
+    let mut spill = Vec::new();
+    let mut depth = 0;
+    macro_rules! close {
+        () => {{
+            // Only closing a nested container reaches this point; Root and
+            // Done are never popped. The old Vec always kept its root frame.
+            depth -= 1;
+            frame = if depth < INLINE { inline[depth] } else { spill.pop().unwrap() };
+        }};
+    }
     let mut i = 0;
     fn scan_string(b:&[u8], i:&mut usize) -> bool {
         if b.get(*i) != Some(&b'"') { return false; }
@@ -64,32 +78,33 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
     fn digits(b:&[u8], i:&mut usize) -> bool {
         let start=*i; while matches!(b.get(*i),Some(b'0'..=b'9')) {*i+=1}; start!=*i
     }
-    while let Some(frame) = st.last().copied() {
+    loop {
         while matches!(b.get(i),Some(b' '|b'\r'|b'\t'|b'\n')) {i+=1;}
         let c=b.get(i).copied();
-        let last=st.len()-1;
         match frame {
             Done => return c.is_none(),
-            ArrayStart if c==Some(b']')=>{st.pop();i+=1;continue;}
-            ObjectStart if c==Some(b'}')=>{st.pop();i+=1;continue;}
+            ArrayStart if c==Some(b']')=>{close!();i+=1;continue;}
+            ObjectStart if c==Some(b'}')=>{close!();i+=1;continue;}
             ObjectStart|ObjectKey=>{
                 if !scan_string(b,&mut i) {return false;}
-                st[last]=ObjectColon;continue;
+                frame=ObjectColon;continue;
             }
             ObjectColon=>{
                 if c!=Some(b':'){return false;}
-                i+=1;st[last]=ObjectValue;continue;
+                i+=1;frame=ObjectValue;continue;
             }
-            ArrayTail=>{match c { Some(b']')=>{st.pop();},Some(b',')=>st[last]=ArrayValue,_=>return false };i+=1;continue;}
-            ObjectTail=>{match c { Some(b'}')=>{st.pop();},Some(b',')=>st[last]=ObjectKey,_=>return false };i+=1;continue;}
-            Root=>st[last]=Done,
-            ArrayStart|ArrayValue=>st[last]=ArrayTail,
-            ObjectValue=>st[last]=ObjectTail,
+            ArrayTail=>{match c { Some(b']')=>{close!();},Some(b',')=>frame=ArrayValue,_=>return false };i+=1;continue;}
+            ObjectTail=>{match c { Some(b'}')=>{close!();},Some(b',')=>frame=ObjectKey,_=>return false };i+=1;continue;}
+            Root=>frame=Done,
+            ArrayStart|ArrayValue=>frame=ArrayTail,
+            ObjectValue=>frame=ObjectTail,
         };
         match c {
             Some(b'{'|b'[')=>{
-                if st.len()>10000 {return false;}
-                st.push(if c==Some(b'{') {ObjectStart} else {ArrayStart});i+=1;
+                if depth >= 10000 {return false;}
+                if depth < INLINE { inline[depth] = frame; } else { spill.push(frame); }
+                depth += 1;
+                frame = if c==Some(b'{') {ObjectStart} else {ArrayStart};i+=1;
             }
             Some(b'"')=>{if !scan_string(b,&mut i){return false;}}
             Some(b't'|b'f'|b'n')=>{
@@ -109,7 +124,6 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
             _=>return false,
         }
     }
-    false
 }
 
 pub fn unicode_is_space(c: i32) -> bool {

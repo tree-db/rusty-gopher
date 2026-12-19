@@ -1,0 +1,20 @@
+package main
+import(
+ "bufio"
+ "encoding/hex"
+ "encoding/json"
+ "fmt"
+ "os"
+ p "treedb.dev/internal/strictjson"
+)
+func main(){
+ r:=bufio.NewScanner(os.Stdin);r.Buffer(make([]byte,4096),1<<21)
+ w:=bufio.NewWriter(os.Stdout);defer w.Flush()
+ for r.Scan(){
+  v,err:=hex.DecodeString(r.Text());if err!=nil{panic(err)}
+  data:=append([]byte{255},v...);data=append(data,0)
+  v=data[1:len(data)-1]
+  fmt.Fprintln(w,json.Valid(v),p.Valid(v))
+ }
+ if err:=r.Err();err!=nil{panic(err)}
+}

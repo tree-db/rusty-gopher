@@ -1,0 +1,10 @@
+use go2rust_output::{go_slice::Slice,go_std::valid_json_bytes,p_a04d0dd7503470b9::g_Valid};
+use std::io::{self, BufRead, Write};
+fn main(){
+ let mut out=io::BufWriter::new(io::stdout().lock());
+ for hex in io::stdin().lock().lines(){
+  let h=hex.unwrap();let mut v=vec![255];v.extend((0..h.len()).step_by(2).map(|i|u8::from_str_radix(&h[i..i+2],16).unwrap()));v.push(0);
+  let n=v.len()-1;let raw=valid_json_bytes(&v[1..n]);let strict=g_Valid(Slice::literal(v).view(Some(1),Some(n),None));
+  writeln!(out,"{raw} {strict}").unwrap();
+ }
+}
