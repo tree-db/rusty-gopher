@@ -11,14 +11,17 @@ return g_buf.append_terminal_bytes(&[({ let _gsval: u32 = g_n; let _gscount = u6
 pub fn g_AppendUint64(mut g_buf: crate::go_slice::Slice<u8>, mut g_n: u64) -> crate::go_slice::Slice<u8> {
 return g_buf.append_terminal_bytes(&[({ let _gsval: u64 = g_n; let _gscount = u64::try_from((56u64)).expect("negative shift"); if _gscount >= u64::BITS as u64 { 0u64 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u64 = g_n; let _gscount = u64::try_from((48u64)).expect("negative shift"); if _gscount >= u64::BITS as u64 { 0u64 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u64 = g_n; let _gscount = u64::try_from((40u64)).expect("negative shift"); if _gscount >= u64::BITS as u64 { 0u64 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u64 = g_n; let _gscount = u64::try_from((32u64)).expect("negative shift"); if _gscount >= u64::BITS as u64 { 0u64 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u64 = g_n; let _gscount = u64::try_from((24u64)).expect("negative shift"); if _gscount >= u64::BITS as u64 { 0u64 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u64 = g_n; let _gscount = u64::try_from((16u64)).expect("negative shift"); if _gscount >= u64::BITS as u64 { 0u64 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), ({ let _gsval: u64 = g_n; let _gscount = u64::try_from((8u64)).expect("negative shift"); if _gscount >= u64::BITS as u64 { 0u64 } else { _gsval.wrapping_shr(_gscount as u32) } } as u8), (g_n as u8)]);
 }
+#[inline]
 pub fn g_AppendInt16(mut g_buf: crate::go_slice::Slice<u8>, mut g_n: i16) -> crate::go_slice::Slice<u8> {
-return crate::p_7d8624ac3f376487::g_AppendUint16((g_buf).clone(), (g_n as u16));
+return crate::p_7d8624ac3f376487::g_AppendUint16(g_buf, (g_n as u16));
 }
+#[inline]
 pub fn g_AppendInt32(mut g_buf: crate::go_slice::Slice<u8>, mut g_n: i32) -> crate::go_slice::Slice<u8> {
-return crate::p_7d8624ac3f376487::g_AppendUint32((g_buf).clone(), (g_n as u32));
+return crate::p_7d8624ac3f376487::g_AppendUint32(g_buf, (g_n as u32));
 }
+#[inline]
 pub fn g_AppendInt64(mut g_buf: crate::go_slice::Slice<u8>, mut g_n: i64) -> crate::go_slice::Slice<u8> {
-return crate::p_7d8624ac3f376487::g_AppendUint64((g_buf).clone(), (g_n as u64));
+return crate::p_7d8624ac3f376487::g_AppendUint64(g_buf, (g_n as u64));
 }
 pub fn g_SetInt32(mut g_buf: crate::go_slice::Slice<u8>, mut g_n: i32) {
 { let _g_fixed_dst = (g_buf).clone(); let _g_fixed_rhs: [u8; 4] = {let mut _ga: [u8; 4] = std::array::from_fn(|_| Default::default()); _ga[0]=({ let _gsval: i32 = g_n; let _gscount = u64::try_from((24u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8); _ga[1]=({ let _gsval: i32 = g_n; let _gscount = u64::try_from((16u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8); _ga[2]=({ let _gsval: i32 = g_n; let _gscount = u64::try_from((8u64)).expect("negative shift"); if _gscount >= i32::BITS as u64 { _gsval >> (i32::BITS - 1) } else { _gsval.wrapping_shr(_gscount as u32) } } as u8); _ga[3]=(g_n as u8); _ga}; _g_fixed_dst.store_fixed_byte_array(_g_fixed_rhs); }
