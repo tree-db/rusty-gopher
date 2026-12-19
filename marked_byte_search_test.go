@@ -40,7 +40,7 @@ func TestMarkedByteSearchShape(t *testing.T) {
 			t.Fatal(err)
 		}
 		fn := file.Decls[1].(*ast.FuncDecl)
-		e := Emitter{p: &Package{Info: info, Type: pkg, ImportPath: pkg.Path()}, c: &Compiler{}}
+		e := Emitter{p: &Package{Info: info, Type: pkg, GoPackage: GoPackage{ImportPath: pkg.Path()}}, c: &Compiler{}}
 		e.localMarks = e.planLocalBoolMarks(fn)
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			if loop, ok := n.(*ast.ForStmt); ok {

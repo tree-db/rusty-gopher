@@ -1,0 +1,3 @@
+ring.go: OK
+ring_test.go: OK
+example_test.go: OK

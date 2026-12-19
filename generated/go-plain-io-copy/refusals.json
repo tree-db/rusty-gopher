@@ -1,0 +1,159 @@
+{
+  "copy": {
+    "capacity": [
+      {
+        "code": "unsupported",
+        "column": 31,
+        "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using proved buffered io.Copy; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+        "line": 10,
+        "path": "capacity/control.go"
+      }
+    ],
+    "grouped": [
+      {
+        "code": "unsupported",
+        "column": 62,
+        "detail": "parenthesized builtin is not lowered with proved buffered io.Copy: len",
+        "line": 8,
+        "path": "grouped/control.go"
+      }
+    ],
+    "limited": [
+      {
+        "code": "unsupported",
+        "column": 14,
+        "detail": "io.Copy requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered",
+        "line": 8,
+        "path": "limited/control.go"
+      }
+    ],
+    "opaque": [
+      {
+        "code": "unsupported",
+        "column": 25,
+        "detail": "io.Copy requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered",
+        "line": 8,
+        "path": "opaque/control.go"
+      }
+    ],
+    "order": [
+      {
+        "code": "unsupported",
+        "column": 92,
+        "detail": "proved buffered io.Copy graph mixes calls with potentially trapping operands",
+        "line": 8,
+        "path": "order/control.go"
+      }
+    ],
+    "rebound": [
+      {
+        "code": "unsupported",
+        "column": 69,
+        "detail": "io.Copy requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered",
+        "line": 8,
+        "path": "rebound/control.go"
+      }
+    ],
+    "sinkfast": [
+      {
+        "code": "unsupported",
+        "column": 77,
+        "detail": "io.Copy requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered",
+        "line": 8,
+        "path": "sinkfast/control.go"
+      }
+    ],
+    "sourcefast": [
+      {
+        "code": "unsupported",
+        "column": 14,
+        "detail": "io.Copy requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered",
+        "line": 8,
+        "path": "sourcefast/control.go"
+      }
+    ]
+  },
+  "copy_buffer": {
+    "capacity": [
+      {
+        "code": "unsupported",
+        "column": 31,
+        "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using proved buffered io.CopyBuffer; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+        "line": 11,
+        "path": "capacity/controls.go"
+      }
+    ],
+    "grouped": [
+      {
+        "code": "unsupported",
+        "column": 73,
+        "detail": "parenthesized builtin is not lowered with proved buffered io.CopyBuffer: len",
+        "line": 9,
+        "path": "grouped/controls.go"
+      }
+    ],
+    "opaque": [
+      {
+        "code": "unsupported",
+        "column": 25,
+        "detail": "io.CopyBuffer requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered",
+        "line": 9,
+        "path": "opaque/controls.go"
+      }
+    ],
+    "order": [
+      {
+        "code": "unsupported",
+        "column": 79,
+        "detail": "proved buffered io.CopyBuffer graph mixes calls with potentially trapping operands",
+        "line": 9,
+        "path": "order/controls.go"
+      }
+    ],
+    "projectionescape": [
+      {
+        "code": "unsupported",
+        "column": 17,
+        "detail": "anonymous records support only plain scalar fields",
+        "line": 9,
+        "path": "projectionescape/controls.go"
+      }
+    ],
+    "readerfast": [
+      {
+        "code": "unsupported",
+        "column": 14,
+        "detail": "io.CopyBuffer requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered",
+        "line": 9,
+        "path": "readerfast/controls.go"
+      }
+    ],
+    "rebind": [
+      {
+        "code": "unsupported",
+        "column": 69,
+        "detail": "io.CopyBuffer requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered",
+        "line": 9,
+        "path": "rebind/controls.go"
+      }
+    ],
+    "sentinel": [
+      {
+        "code": "unsupported",
+        "column": 27,
+        "detail": "io.ErrShortWrite requires a proved buffered io.CopyBuffer graph",
+        "line": 9,
+        "path": "sentinel/controls.go"
+      }
+    ],
+    "writerfast": [
+      {
+        "code": "unsupported",
+        "column": 77,
+        "detail": "io.CopyBuffer requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered",
+        "line": 9,
+        "path": "writerfast/controls.go"
+      }
+    ]
+  }
+}

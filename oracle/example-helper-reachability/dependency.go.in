@@ -1,0 +1,5 @@
+package dependency
+
+import "fmt"
+
+func init() { fmt.Println("import initializer ran") }

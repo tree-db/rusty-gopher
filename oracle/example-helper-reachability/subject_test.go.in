@@ -1,0 +1,37 @@
+package subject
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+var IdleTestGlobal = 17
+
+func (b Box) idleTestMethod() int { return b.Count }
+
+func ExampleLen() {
+	fmt.Println(activeStart())
+	// Output:
+	// 42
+}
+
+func activeStart() int { return activeMiddle().Add() }
+func activeMiddle() Box { return Box{Count:40+Len()} }
+
+func ExportedTestUtility() int { return onlyThroughExport() }
+func onlyThroughExport() int { return IdleTestGlobal }
+
+//line virtual-root-selection.go:700
+func TestIgnored(t *testing.T) {
+	deadA()
+}
+
+func deadA() { _ = deadB(3) }
+func deadB(seed int) func(int, int) int {
+	_ = strings.ToUpper("keep this test-file import")
+	return func(i, j int) int { return seed+i+j }
+}
+
+func unreachableA() { unreachableB() }
+func unreachableB() { unreachableA() }

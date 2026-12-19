@@ -18,7 +18,7 @@ for x in cc gcc as ar ld; do ln -s "$(realpath -- "$(command -v "$x")")" "$w/too
 if PATH="$w/tools" command -v go >/dev/null; then exit 1; fi
 fixture="$w/fixture"
 cp -a -- "$d/oracle/copybuffer/fixture" "$fixture"
-(cd "$fixture"; go build -p 1 -gcflags=all=-d=variablemakethreshold=0 -o "$w/go" ./oracle)
+(cd "$fixture"; go build -buildvcs=false -p 1 -gcflags=all=-d=variablemakethreshold=0 -o "$w/go" ./oracle)
 "$w/go" >"$w/go.rows"
 [[ $(wc -l <"$w/go.rows") == 63 ]]
 rc=0; "$w/go" empty >"$w/go-empty" 2>&1 || rc=$?
@@ -81,7 +81,7 @@ GO
   sed -i 's/import ("io"; "strings")/import "io"/' "$fixture/$name/controls.go"
  fi
  printf '%s\n' "$extra" >>"$fixture/$name/controls.go"
- (cd "$fixture"; go build -p 1 "./$name")
+ (cd "$fixture"; go build -buildvcs=false -p 1 "./$name")
  if [[ $name == capacity ]]; then
   mkdir "$fixture/caporacle"
   cat >"$fixture/caporacle/main.go" <<'GOCAP'
@@ -89,7 +89,7 @@ package main
 import "example.com/copybuffer-fixture/capacity"
 func main(){ if capacity.Spare("x") != 7 { panic("spare-capacity oracle did not observe 7") } }
 GOCAP
-  (cd "$fixture"; go run -p 1 -gcflags=all=-d=variablemakethreshold=0 ./caporacle)
+  (cd "$fixture"; go run -buildvcs=false -p 1 -gcflags=all=-d=variablemakethreshold=0 ./caporacle)
  fi
  rc=0; translate "$name" "$w/refused-$name" >"$w/deny-$name" 2>&1 || rc=$?
  [[ $rc == 2 && ! -e $w/refused-$name && ! -L $w/refused-$name ]]

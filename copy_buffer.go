@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// The ordinary CopyBuffer loop is correct only when neither Go optional
+// The ordinary Copy and CopyBuffer loop is correct only when neither Go optional
 // interface dispatch is reachable. We do not silently erase WriterTo or
 // ReaderFrom from arbitrary interfaces just because their declared methods
 // look like io.Reader/io.Writer.
@@ -30,10 +30,20 @@ type copyBufferProjection struct {
 
 func (e Emitter) copyBufferFunc(n *ast.CallExpr) *types.Func {
 	f := e.c.standardImportedFunc(e.p, n)
-	if f != nil && f.Pkg().Path() == "io" && f.Name() == "CopyBuffer" && f.Pkg().Scope().Lookup(f.Name()) == f {
+	if f == nil || f.Pkg().Path() != "io" || f.Pkg().Scope().Lookup(f.Name()) != f || n.Ellipsis.IsValid() {
+		return nil
+	}
+	if f.Name() == "Copy" && len(n.Args) == 2 || f.Name() == "CopyBuffer" && len(n.Args) == 3 {
 		return f
 	}
 	return nil
+}
+
+func (c *Compiler) copyDispatchGraphLabel() string {
+	if c.hasExplicitCopyBuffer {
+		return "proved buffered io.CopyBuffer"
+	}
+	return "proved buffered io.Copy"
 }
 
 func (e Emitter) copyBufferProjection(x ast.Expr) *copyBufferProjection {
@@ -130,7 +140,7 @@ func (e Emitter) collectFunctionCopyBuffer(body *ast.BlockStmt, ctors map[*types
 		if _, nested := n.(*ast.FuncLit); nested {
 			return false
 		}
-		if call, ok := n.(*ast.CallExpr); ok && e.copyBufferFunc(call) != nil && !call.Ellipsis.IsValid() && len(call.Args) == 3 {
+		if call, ok := n.(*ast.CallExpr); ok && e.copyBufferFunc(call) != nil {
 			calls = append(calls, call)
 		}
 		return true
@@ -243,6 +253,7 @@ func (e Emitter) collectFunctionCopyBuffer(body *ast.BlockStmt, ctors map[*types
 			c.copyBufferDecls = map[*ast.AssignStmt]*copyBufferProjection{}
 		}
 		c.copyBufferCalls[call] = plan
+		c.hasExplicitCopyBuffer = c.hasExplicitCopyBuffer || len(call.Args) == 3
 		for _, p := range plan.endpoints {
 			if p.project != nil && !p.inline {
 				c.copyBufferDecls[decls[p.project.local]] = p.project
@@ -292,7 +303,7 @@ func plainCopyBufferEndpoint(t types.Type, i int) bool {
 func (e Emitter) emitCopyBuffer(n *ast.CallExpr, f *types.Func) string {
 	plan := e.c.copyBufferCalls[n]
 	if plan == nil {
-		e.reject(n, "io.CopyBuffer requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered")
+		e.reject(n, "io."+f.Name()+" requires endpoints proved free of WriterTo and ReaderFrom dispatch; opaque interface and LimitedReader are not lowered")
 	}
 	sig := f.Type().(*types.Signature)
 	operands := append([]ast.Expr(nil), n.Args...)
@@ -301,7 +312,7 @@ func (e Emitter) emitCopyBuffer(n *ast.CallExpr, f *types.Func) string {
 			operands[i] = end.project.value
 		}
 	}
-	e.checkSiblingTrapOrder(operands, "io.CopyBuffer arguments mix calls with potentially trapping operands")
+	e.checkSiblingTrapOrder(operands, "io."+f.Name()+" arguments mix calls with potentially trapping operands")
 	args := make([]string, len(operands))
 	for i, a := range operands {
 		if i < 2 {
@@ -312,7 +323,15 @@ func (e Emitter) emitCopyBuffer(n *ast.CallExpr, f *types.Func) string {
 		}
 		args[i] = e.eval(a, sig.Params().At(i).Type())
 	}
-	e.c.usesCopyBuffer, e.c.usesShortWrite = true, true
+	if f.Name() == "Copy" {
+		// Go io.Copy is exactly copyBuffer(dst, src, nil) after the
+		// already-proved absence of both optional dispatch methods.
+		args = append(args, "crate::go_slice::Slice::<u8>::default()")
+		e.c.usesPlainCopy = true
+	} else {
+		e.c.usesCopyBuffer = true
+	}
+	e.c.usesShortWrite = true
 	e.markStreamIO(streamWriter)
 	return "crate::go_io::copy_buffer(" + strings.Join(args, ", ") + ")"
 }
@@ -322,17 +341,27 @@ func (c *Compiler) appendCopyBuffer(rt []byte, provided []string) ([]byte, []str
 		provided = append(provided, "io.ErrShortWrite")
 		rt = append(rt, shortWriteRuntime...)
 	}
-	if !c.usesCopyBuffer {
+	if !c.usesCopyBuffer && !c.usesPlainCopy {
 		return rt, provided
 	}
-	provided = append(provided, "io.CopyBuffer (proved ordinary buffered dispatch)")
 	rt = append(rt, copyBufferRuntime...)
-	path := c.pinnedIOPath("io.CopyBuffer")
+	api := "io.Copy"
+	if c.usesCopyBuffer {
+		api = "io.CopyBuffer"
+	}
+	path := c.pinnedIOPath(api)
 	source, err := os.ReadFile(path)
 	if err != nil || !isPinnedIOSource(source) {
-		fail("stdlib-profile", "io.CopyBuffer requires pinned Go 1.26.3 io/io.go")
+		fail("stdlib-profile", api+" requires pinned Go 1.26.3 io/io.go")
 	}
-	c.files["go2rust-copybuffer-profile.json"] = []byte(fmt.Sprintf("{\"source\":\"io/io.go\",\"sha256\":\"%s\",\"dispatch\":\"plain-buffered\"}\n", readAllGoSHA))
+	if c.usesCopyBuffer {
+		provided = append(provided, "io.CopyBuffer (proved ordinary buffered dispatch)")
+		c.files["go2rust-copybuffer-profile.json"] = []byte(fmt.Sprintf("{\"source\":\"io/io.go\",\"sha256\":\"%s\",\"dispatch\":\"plain-buffered\"}\n", readAllGoSHA))
+	}
+	if c.usesPlainCopy {
+		provided = append(provided, "io.Copy (proved ordinary buffered dispatch)")
+		c.files["go2rust-copy-profile.json"] = []byte(fmt.Sprintf("{\"source\":\"io/io.go\",\"sha256\":\"%s\",\"dispatch\":\"plain-default-buffer\"}\n", readAllGoSHA))
+	}
 	return rt, provided
 }
 

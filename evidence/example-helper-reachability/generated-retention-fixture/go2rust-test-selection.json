@@ -1,0 +1,62 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "examples",
+  "package": "example.invalid/example-reachability",
+  "roots": [
+    {
+      "name": "ExampleLen",
+      "kind": "example",
+      "line": 13,
+      "go": "subject_test.go",
+      "package": "example.invalid/example-reachability",
+      "selected": true
+    },
+    {
+      "name": "TestIgnored",
+      "kind": "unit",
+      "line": 25,
+      "go": "subject_test.go",
+      "package": "example.invalid/example-reachability",
+      "selected": false,
+      "reason": "unit test excluded by --tests examples"
+    }
+  ],
+  "omitted_example_helpers": [
+    {
+      "name": "deadA",
+      "kind": "example-helper",
+      "line": 29,
+      "go": "subject_test.go",
+      "package": "example.invalid/example-reachability",
+      "selected": false,
+      "reason": "unreachable from retained declarations after stdout example selection"
+    },
+    {
+      "name": "deadB",
+      "kind": "example-helper",
+      "line": 30,
+      "go": "subject_test.go",
+      "package": "example.invalid/example-reachability",
+      "selected": false,
+      "reason": "unreachable from retained declarations after stdout example selection"
+    },
+    {
+      "name": "unreachableA",
+      "kind": "example-helper",
+      "line": 35,
+      "go": "subject_test.go",
+      "package": "example.invalid/example-reachability",
+      "selected": false,
+      "reason": "unreachable from retained declarations after stdout example selection"
+    },
+    {
+      "name": "unreachableB",
+      "kind": "example-helper",
+      "line": 36,
+      "go": "subject_test.go",
+      "package": "example.invalid/example-reachability",
+      "selected": false,
+      "reason": "unreachable from retained declarations after stdout example selection"
+    }
+  ]
+}

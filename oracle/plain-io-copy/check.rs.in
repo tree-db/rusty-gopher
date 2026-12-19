@@ -1,0 +1,14 @@
+use go2rust_output::PORT_MODULE::{g_Constructed, g_Masked, g_Probe};
+
+fn main() {
+    for r in 0..5 {
+        for w in 0..6 {
+            let (a,b,c,d,e,f,g,h,i) = g_Probe(r,w);
+            println!("{r} {w} {a} {b} {c} {d} {e} {f} {g} {h} {i}");
+        }
+    }
+    let (a,b,c) = g_Masked();
+    println!("{a} {b} {c}");
+    let (a,b,c) = g_Constructed();
+    println!("{a} {b} {c}");
+}

@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "subject.go",
+      "rust": "src/ported/subject.rs",
+      "package": "example.invalid/example-reachability",
+      "role": "production",
+      "sha256": "4e15ae008cc951622dc8c8f5710b932467c91625114f5dde48bc241b640a5e67"
+    },
+    {
+      "go": "subject_test.go",
+      "rust": "src/ported/subject_test.rs",
+      "package": "example.invalid/example-reachability",
+      "role": "test",
+      "sha256": "5f759b57834acc6292325b7c13e7dca903d1dab14f2a0bf8daa179c86dbf4366"
+    }
+  ],
+  "not_selected": null
+}

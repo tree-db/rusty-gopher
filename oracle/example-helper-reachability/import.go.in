@@ -1,0 +1,3 @@
+package subject
+
+import _ "example.invalid/example-reachability/dependency"

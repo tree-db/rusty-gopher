@@ -1,0 +1,5 @@
+import initializer ran
+=== RUN   ExampleLen
+--- PASS: ExampleLen (0.00s)
+PASS
+ok  	example.invalid/example-reachability	0.002s

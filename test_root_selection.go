@@ -147,6 +147,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	}
 	packages := []*Package{primary, external}
 	var droppedHelpers []testRootSelection
+	var droppedExampleHelpers []testRootSelection
 	var droppedGraph map[ast.Decl]bool
 	var graphReceipt []benchmarkFixtureDecl
 	if mode == unitExamplesMode {
@@ -170,6 +171,9 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 				}
 			}
 		}
+	}
+	if mode == stdoutExamplesMode {
+		droppedExampleHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets)
 	}
 	var droppedImports []omittedBenchmarkImport
 	if len(omittedDecls) != 0 {
@@ -243,14 +247,15 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		return a.Line < b.Line
 	})
 	data, err := json.MarshalIndent(struct {
-		Schema              string                   `json:"schema"`
-		Mode                string                   `json:"mode"`
-		Package             string                   `json:"package"`
-		Roots               []testRootSelection      `json:"roots"`
-		OmittedHelpers      []testRootSelection      `json:"omitted_benchmark_helpers,omitempty"`
-		OmittedImports      []omittedBenchmarkImport `json:"omitted_benchmark_imports,omitempty"`
-		OmittedFixtureGraph []benchmarkFixtureDecl   `json:"omitted_benchmark_fixture_graph,omitempty"`
-	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedImports, graphReceipt}, "", "  ")
+		Schema                string                   `json:"schema"`
+		Mode                  string                   `json:"mode"`
+		Package               string                   `json:"package"`
+		Roots                 []testRootSelection      `json:"roots"`
+		OmittedHelpers        []testRootSelection      `json:"omitted_benchmark_helpers,omitempty"`
+		OmittedExampleHelpers []testRootSelection      `json:"omitted_example_helpers,omitempty"`
+		OmittedImports        []omittedBenchmarkImport `json:"omitted_benchmark_imports,omitempty"`
+		OmittedFixtureGraph   []benchmarkFixtureDecl   `json:"omitted_benchmark_fixture_graph,omitempty"`
+	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedExampleHelpers, droppedImports, graphReceipt}, "", "  ")
 	if err != nil {
 		fail("test-selection", err.Error())
 	}

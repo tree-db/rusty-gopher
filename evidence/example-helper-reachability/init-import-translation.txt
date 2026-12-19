@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"import_test.go","line":3,"column":8,"detail":"dot and side-effect imports"}
