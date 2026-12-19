@@ -30,21 +30,17 @@ func plainSlicePrintElem(t types.Type) types.BasicKind {
 	return types.Invalid
 }
 
-func (e Emitter) plainSlicePrintSite(n *ast.CallExpr) bool {
-	if n.Ellipsis.IsValid() || len(n.Args) == 0 || e.c.pkgs["fmt"] != nil {
-		return false
-	}
-	f := e.c.standardImportedFunc(e.p, n)
-	if f == nil || f.Pkg().Path() != "fmt" || f.Name() != "Println" || f.Pkg().Scope().Lookup("Println") != f {
+func plainPrintlnIdentity(f *types.Func) bool {
+	if f == nil || f.Pkg() == nil || f.Pkg().Path() != "fmt" || f.Name() != "Println" || f.Pkg().Scope().Lookup("Println") != f {
 		return false
 	}
 	sig := f.Type().(*types.Signature)
-	if sig.Recv() != nil || !sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 2 ||
+	return !(sig.Recv() != nil || !sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 2 ||
 		!types.Identical(sig.Params().At(0).Type(), types.NewSlice(types.Universe.Lookup("any").Type())) ||
-		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) || !goError(sig.Results().At(1).Type()) {
-		return false
-	}
-	hasSlice := false
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) || !goError(sig.Results().At(1).Type()))
+}
+
+func (e Emitter) plainPrintlnArgs(n *ast.CallExpr) (valid, hasSlice bool) {
 	for _, a := range n.Args {
 		t := e.p.Info.TypeOf(a)
 		if plainSlicePrintElem(t) != types.Invalid {
@@ -53,10 +49,18 @@ func (e Emitter) plainSlicePrintSite(n *ast.CallExpr) bool {
 		}
 		b, ok := types.Unalias(t).(*types.Basic)
 		if !ok || b.Kind() == types.Uintptr || b.Info()&(types.IsInteger|types.IsBoolean|types.IsString) == 0 {
-			return false
+			return false, false
 		}
 	}
-	return hasSlice
+	return true, hasSlice
+}
+
+func (e Emitter) plainSlicePrintSite(n *ast.CallExpr) bool {
+	if n.Ellipsis.IsValid() || len(n.Args) == 0 || e.c.pkgs["fmt"] != nil || !plainPrintlnIdentity(e.c.standardImportedFunc(e.p, n)) {
+		return false
+	}
+	valid, hasSlice := e.plainPrintlnArgs(n)
+	return valid && hasSlice
 }
 
 func (c *Compiler) collectPlainSlicePrints() {
@@ -182,18 +186,35 @@ func (s *plainSlicePrintScope) directCall(e Emitter, x ast.Expr) bool {
 
 func (e Emitter) emitPlainSlicePrint(s *ast.ExprStmt) string {
 	n, ok := ast.Unparen(s.X).(*ast.CallExpr)
-	if !ok || !e.production() || e.example || e.genericName != "" || e.c.plainSlicePrints[n] == nil {
+	if !ok || !e.production() || e.example || e.genericName != "" {
 		return ""
 	}
-	e.checkSiblingTrapOrder(n.Args, plainSlicePrintGraph+" mixes calls with potentially trapping operands")
-	if len(n.Args) > 1 {
+	scope := e.c.plainSlicePrints[n]
+	feature := plainSlicePrintGraph
+	literalSiblings := false
+	if alias := e.c.closedPrintlnCalls[n]; alias != nil {
+		scope, feature = alias, closedPrintlnAliasFeature
+		nonconstant := 0
+		for _, a := range n.Args {
+			if e.p.Info.Types[a].Value == nil {
+				nonconstant++
+			}
+		}
+		// With at most one nonconstant evaluation, a sibling constant
+		// cannot read mutable state, trap, or introduce an ordering choice.
+		literalSiblings = nonconstant <= 1
+	}
+	if scope == nil {
+		return ""
+	}
+	e.checkSiblingTrapOrder(n.Args, feature+" mixes calls with potentially trapping operands")
+	if len(n.Args) > 1 && !literalSiblings {
 		for _, a := range n.Args {
 			if arrayPrintEvaluatesCall(e.p, a) {
-				scope := e.c.plainSlicePrints[n]
 				scope.prepare(e)
 				for _, sibling := range n.Args {
 					if !scope.stable(e, sibling) && !scope.directCall(e, sibling) {
-						e.reject(sibling, plainSlicePrintGraph+" with sibling calls requires stable local operands or direct calls over them")
+						e.reject(sibling, feature+" with sibling calls requires stable local operands or direct calls over them")
 					}
 				}
 				break
