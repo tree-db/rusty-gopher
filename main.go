@@ -4483,7 +4483,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if p := e.c.nativeLogging; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeRegularRead; p != nil {
 		if f == p.main { return p.body, true }
-		if f == p.check { return "", false }
+		if f == p.check || p.deferred[f] { return "", false }
 	}
 	if p := e.c.nativeRandom; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }

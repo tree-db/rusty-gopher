@@ -1,0 +1,52 @@
+// _Defer_ is used to ensure that a function call is
+// performed later in a program's execution, usually for
+// purposes of cleanup. `defer` is often used where e.g.
+// `ensure` and `finally` would be used in other languages.
+
+package main
+
+import (
+	printer "fmt"
+	files "os"
+	paths "path/filepath"
+)
+
+// Suppose we wanted to create a file, write to it,
+// and then close when we're done. Here's how we could
+// do that with `defer`.
+func main() {
+
+	// Immediately after getting a file object with
+	// `createFile`, we defer the closing of that file
+	// with `closeFile`. This will be executed at the end
+	// of the enclosing function (`main`), after
+	// `writeFile` has finished.
+	path := paths.Join(files.TempDir(), "raw-leaf")
+	f := openOne(path)
+	defer closeOne(f)
+	writeOne(f)
+}
+
+func openOne(p string) *files.File {
+	printer.Println("opening\xFF")
+	f, err := files.Create(p)
+	if err != nil {
+		panic(err)
+	}
+	return f
+}
+
+func writeOne(f *files.File) {
+	printer.Println("attempt")
+	printer.Fprintln(f, "raw\xFF\x00\r")
+}
+
+func closeOne(f *files.File) {
+	printer.Println("release")
+	err := f.Close()
+	// It's important to check for errors when closing a
+	// file, even in a deferred function.
+	if err != nil {
+		panic(err)
+	}
+}

@@ -1,0 +1,88 @@
+{
+  "blob": "8907f7181b97e5f5957cd9ec1e6b65d9691f3173",
+  "compiler_sha256": "6533ecf9aa8190c3d2b9859734f799ccf82df3a9c26d6825e3bfa1110dc4fc84",
+  "refusals": {
+    "child-alias": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 11,
+      "path": "temporary-files-and-directories.go"
+    },
+    "different-cleanup-target": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 11,
+      "path": "temporary-files-and-directories.go"
+    },
+    "explicit-dir": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 11,
+      "path": "temporary-files-and-directories.go"
+    },
+    "nested-child": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 11,
+      "path": "temporary-files-and-directories.go"
+    },
+    "no-file-defer": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 11,
+      "path": "temporary-files-and-directories.go"
+    },
+    "pattern-separator": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 11,
+      "path": "temporary-files-and-directories.go"
+    }
+  },
+  "results": {
+    "original": {
+      "debug": {
+        "file-write-error": 2,
+        "nonempty-refusal": 2,
+        "success": 0,
+        "umask-no-owner-read": 0,
+        "umask-no-owner-write": 2
+      },
+      "go": {
+        "file-write-error": 2,
+        "success": 0,
+        "umask-no-owner-read": 0,
+        "umask-no-owner-write": 2
+      },
+      "release": {
+        "file-write-error": 2,
+        "nonempty-refusal": 2,
+        "success": 0,
+        "umask-no-owner-read": 0,
+        "umask-no-owner-write": 2
+      }
+    },
+    "wildcards": {
+      "debug": {
+        "child-write-error": 2,
+        "success": 0
+      },
+      "go": {
+        "child-write-error": 2,
+        "success": 0
+      },
+      "release": {
+        "child-write-error": 2,
+        "success": 0
+      }
+    }
+  },
+  "source": "8ee32aa460721a176fd0a5be8a9f3e80e75a9361f015dfa02ee978920af66378",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}
