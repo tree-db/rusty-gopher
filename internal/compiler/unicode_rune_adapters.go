@@ -1,0 +1,276 @@
+package compiler
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/types"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"unicode"
+)
+
+type unicodeRuneOperation uint8
+
+const (
+	unicodeRuneIsLetter unicodeRuneOperation = 1 << iota
+	unicodeRuneIsNumber
+	unicodeRuneToLower
+)
+
+// The host Rust Unicode version is not a Go compatibility profile. For the
+// supported Go toolchain the emitted deterministic data is fingerprinted,
+// including the cases where Rust's Alphabetic and full lowercase differ.
+const runeUnicodeGo = "go1.26.3"
+const runeUnicodeVersion = "15.0.0"
+
+var runeUnicodeSources = []struct{ path, hash string }{
+	{"unicode/casetables.go", "b70c5009086ffaef3d8191924481b9b2a39108afb42d9f2b979ecf670c77670c"},
+	{"unicode/digit.go", "dfb14dbbcb918a6c7ee9be15293327d022f9d64a4c1a90f9c8049b682e799761"},
+	{"unicode/graphic.go", "46a43107a87c88cf17a05a557e00dbf6b0f4bb53ebcd7d3035e02f1e67c428be"},
+	{"unicode/letter.go", "b35a6d259313cef88d07e9e4027b8bd72c60ae140418f5be2c41a2ecea6074fe"},
+	{"unicode/tables.go", "6a88d48746c4b2c471cc04ae40559694b734770212e6f5ea5f1962adb0c0bdb1"},
+}
+
+func (c *Compiler) checkRuneUnicodeTarget() {
+	// Go export data names types and functions but not their implementation.
+	// Match the actual target files, and don't claim equivalence for a Go
+	// build overlay that could substitute unseen library or client source.
+	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOFLAGS", "GOEXPERIMENT")
+	cmd.Dir = c.root
+	if c.workspaceOff {
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+	}
+	out, err := cmd.Output()
+	var env map[string]string
+	if err != nil || json.Unmarshal(out, &env) != nil || env["GOVERSION"] != runeUnicodeGo ||
+		env["GOFLAGS"] != "" || env["GOEXPERIMENT"] != "" {
+		fail("go-unicode-rune", "requires the pinned target Go "+runeUnicodeGo+" with empty GOFLAGS and GOEXPERIMENT")
+	}
+	pkg := c.opaqueStandardUnicode
+	if pkg == nil || len(pkg.GoFiles) != len(runeUnicodeSources) ||
+		len(pkg.CgoFiles)+len(pkg.SFiles)+len(pkg.CFiles)+len(pkg.HFiles)+len(pkg.CXXFiles)+len(pkg.MFiles)+
+			len(pkg.FFiles)+len(pkg.SwigFiles)+len(pkg.SwigCXXFiles)+len(pkg.SysoFiles)+len(pkg.EmbedFiles) != 0 {
+		fail("go-unicode-rune", "target Go Unicode production file set differs")
+	}
+	selected := map[string]int{}
+	for _, f := range pkg.GoFiles {
+		selected[f]++
+	}
+	for _, f := range runeUnicodeSources {
+		base := filepath.Base(f.path)
+		if selected[base] != 1 {
+			fail("go-unicode-rune", "target Go Unicode production file set differs")
+		}
+		data, err := os.ReadFile(filepath.Join(pkg.Dir, base))
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != f.hash {
+			fail("go-unicode-rune", "target Go Unicode source differs: "+f.path)
+		}
+	}
+	// The Go ranges are mutable exported variables. Direct uses already
+	// require supported source lowering; don't overlook a linker alias in
+	// the selected sources that could otherwise modify them invisibly.
+	for _, key := range c.keys() {
+		for _, f := range c.pkgs[key].Files {
+			for _, g := range f.Comments {
+				for _, comment := range g.List {
+					if !strings.HasPrefix(comment.Text, "//go:linkname ") {
+						continue
+					}
+					parts := strings.Fields(comment.Text)
+					if len(parts) == 3 && (parts[2] == "unicode.Letter" || parts[2] == "unicode.Number" || parts[2] == "unicode.CaseRanges") {
+						c.bad(comment.Pos(), "go-unicode-rune", "linker alias could change pinned Go Unicode data")
+					}
+				}
+			}
+		}
+	}
+}
+
+func (c *Compiler) exactRuneUnicode(p *Package, call *ast.CallExpr) unicodeRuneOperation {
+	if c.opaqueStandardUnicode == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+		return 0
+	}
+	f := c.standardImportedFunc(p, call)
+	if f == nil || f.Pkg().Path() != "unicode" || f.Pkg().Scope().Lookup(f.Name()) != f {
+		return 0
+	}
+	sig := f.Type().(*types.Signature)
+	if sig.Recv() != nil || sig.TypeParams().Len() != 0 || sig.Variadic() || sig.Params().Len() != 1 ||
+		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.Rune]) || sig.Results().Len() != 1 {
+		return 0
+	}
+	result := sig.Results().At(0).Type()
+	switch f.Name() {
+	case "IsLetter":
+		if types.Identical(result, types.Typ[types.Bool]) {
+			return unicodeRuneIsLetter
+		}
+	case "IsNumber":
+		if types.Identical(result, types.Typ[types.Bool]) {
+			return unicodeRuneIsNumber
+		}
+	case "ToLower":
+		if types.Identical(result, types.Typ[types.Rune]) {
+			return unicodeRuneToLower
+		}
+	}
+	return 0
+}
+
+func (c *Compiler) collectRuneUnicodeOrder() {
+	if c.opaqueStandardUnicode == nil {
+		return
+	}
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		for _, f := range p.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if c.runeUnicodeOrder {
+					return false
+				}
+				if call, ok := n.(*ast.CallExpr); ok && c.exactRuneUnicode(p, call) != 0 {
+					c.runeUnicodeOrder = true
+					return false
+				}
+				return true
+			})
+			if c.runeUnicodeOrder {
+				c.checkRuneUnicodeTarget()
+				return
+			}
+		}
+	}
+}
+
+func (e Emitter) runeUnicodeCall(n *ast.CallExpr) string {
+	kind := e.c.exactRuneUnicode(e.p, n)
+	if kind == 0 {
+		return ""
+	}
+	if !e.c.runeUnicodeOrder {
+		e.reject(n, "Unicode rune adapter requires checked Go operand order")
+	}
+	e.c.runeUnicodeOps |= kind
+	fn := "is_letter"
+	if kind == unicodeRuneIsNumber {
+		fn = "is_number"
+	} else if kind == unicodeRuneToLower {
+		fn = "to_lower"
+	}
+	return "crate::go_unicode_rune::" + fn + "(" + e.lowerUnicodeCallOperand(n, kind) + e.eval(n.Args[0], types.Typ[types.Rune]) + ")"
+}
+
+func runeMembershipTable(name string, set *unicode.RangeTable) (string, int) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "const %s: &[(i32,i32,i32)] = &[\n", name)
+	for _, r := range set.R16 {
+		fmt.Fprintf(&b, "(%d,%d,%d),\n", r.Lo, r.Hi, r.Stride)
+	}
+	for _, r := range set.R32 {
+		fmt.Fprintf(&b, "(%d,%d,%d),\n", r.Lo, r.Hi, r.Stride)
+	}
+	b.WriteString("];\n")
+	return b.String(), len(set.R16) + len(set.R32)
+}
+
+func (c *Compiler) emitRuneUnicode(top *strings.Builder) {
+	if c.runeUnicodeOps == 0 {
+		return
+	}
+	if runtime.Version() != runeUnicodeGo || unicode.Version != runeUnicodeVersion {
+		fail("go-unicode-rune", "requires Go "+runeUnicodeGo+" compiler Unicode "+runeUnicodeVersion)
+	}
+	const adapterManifest = "go2rust-stdlib-adapters.json"
+	var adapters struct {
+		Provided []string `json:"provided"`
+	}
+	if old := c.files[adapterManifest]; len(old) != 0 {
+		if err := json.Unmarshal(old, &adapters); err != nil {
+			fail("stdlib-manifest", err.Error())
+		}
+	}
+	type tableEvidence struct {
+		Operation string `json:"operation"`
+		SHA256    string `json:"sha256"`
+		Ranges    int    `json:"ranges"`
+	}
+	receipt := struct {
+		Go      string            `json:"go_toolchain"`
+		Unicode string            `json:"go_unicode_version"`
+		Sources map[string]string `json:"go_source_sha256"`
+		Tables  []tableEvidence   `json:"generated_tables"`
+	}{Go: runeUnicodeGo, Unicode: runeUnicodeVersion, Sources: map[string]string{}}
+	for _, f := range runeUnicodeSources {
+		receipt.Sources[f.path] = f.hash
+	}
+	var b strings.Builder
+	if c.runeUnicodeOps&(unicodeRuneIsLetter|unicodeRuneIsNumber) != 0 {
+		b.WriteString(unicodeMembershipRuntime)
+	}
+	for _, item := range []struct {
+		op         unicodeRuneOperation
+		name, hash string
+		data       func() (string, int)
+		code       string
+	}{
+		{unicodeRuneIsLetter, "unicode.IsLetter", "eb8164aa4600cdedb2a5d4dcc78d96b5eee3e6c7a8bd2b8471c8971f373b599f",
+			func() (string, int) { return runeMembershipTable("GO_LETTER_RANGES", unicode.Letter) },
+			unicodeIsLetterRuntime},
+		{unicodeRuneIsNumber, "unicode.IsNumber", "e38f21eb6da4a9ec3704271527fd25c43ad1dd5d53090a5f3cc3d41dc9095461",
+			func() (string, int) { return runeMembershipTable("GO_NUMBER_RANGES", unicode.Number) },
+			unicodeIsNumberRuntime},
+		{unicodeRuneToLower, "unicode.ToLower", "5ba30fc08480548bb3dd42925e82702dc62bc0a215ef949d7054687ddb57026c",
+			goSimpleLowerTable, simpleGoLowerRuntime + unicodeToLowerRuntime},
+	} {
+		if c.runeUnicodeOps&item.op == 0 {
+			continue
+		}
+		data, ranges := item.data()
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(data))) != item.hash {
+			fail("go-unicode-rune", "Unicode table differs from pinned Go data: "+item.name)
+		}
+		adapters.Provided = append(adapters.Provided, item.name)
+		receipt.Tables = append(receipt.Tables, tableEvidence{item.name, item.hash, ranges})
+		b.WriteString(data)
+		b.WriteString(item.code)
+	}
+	top.WriteString("mod go_unicode_rune;\n")
+	c.files["src/go_unicode_rune.rs"] = []byte(b.String())
+	stamp, err := json.Marshal(adapters)
+	if err != nil {
+		fail("stdlib-manifest", err.Error())
+	}
+	c.files[adapterManifest] = append(stamp, '\n')
+	evidence, err := json.MarshalIndent(receipt, "", "  ")
+	if err != nil {
+		fail("go-unicode-rune", err.Error())
+	}
+	c.files["go2rust-unicode-rune.json"] = append(evidence, '\n')
+}
+
+const unicodeMembershipRuntime = `
+fn go_rune_member(r: i32, ranges: &[(i32, i32, i32)]) -> bool {
+    let i = ranges.partition_point(|&(_, hi, _)| hi < r);
+    ranges.get(i).is_some_and(|&(lo, _, stride)| r >= lo && (r-lo) % stride == 0)
+}
+`
+const unicodeIsLetterRuntime = `
+pub(crate) fn is_letter(r: i32) -> bool {
+    if (0..128).contains(&r) { return (r as u8).is_ascii_alphabetic(); }
+    go_rune_member(r, GO_LETTER_RANGES)
+}
+`
+const unicodeIsNumberRuntime = `
+pub(crate) fn is_number(r: i32) -> bool {
+    if (0..128).contains(&r) { return (r as u8).is_ascii_digit(); }
+    go_rune_member(r, GO_NUMBER_RANGES)
+}
+`
+const unicodeToLowerRuntime = `
+pub(crate) fn to_lower(r: i32) -> i32 { simple_go_lower(r) }
+`

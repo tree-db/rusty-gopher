@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Check repository layout and verifier entrypoints
+        run: python3 -IB tooling/ci/test_layout.py
       - uses: ./.github/actions/toolchain
       - name: Build, vet and test first-party Go packages
         run: python3 -IB tooling/ci/check.py go "$RUNNER_TEMP/go2rust"
@@ -27,7 +29,10 @@ jobs:
       - name: Check the differential harness and benchmark accounting
         run: |
           python3 -IB tooling/ci/test_check.py
+          bash -n tooling/ci/extended.sh
+          python3 -IB tooling/ci/test_cohorts.py
           python3 -IB benchmarks/tools/test_check_paired.py
+          python3 -IB benchmarks/tools/test_sweep.py
           python3 -IB audits/fixed-27/test_replay.py --stock-root "$(go env GOROOT)/src"
       - name: Summarize
         if: always()

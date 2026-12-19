@@ -71,7 +71,9 @@ def go_checks(cli, race=False):
     skipped = [f"{r['Package']}/{r['Test']}" for r in rows
                if r["Action"] == "skip" and "Test" in r]
     passed = [r for r in rows if r["Action"] == "pass" and "Test" in r and "/" not in r["Test"]]
-    check(any(r["Test"].startswith("Test") for r in passed), "no first-party Go unit test ran")
+    check(any(r["Package"].endswith("/internal/compiler")
+              and r["Test"] == "TestCompilerCapacityFactsFailClosed" for r in passed),
+          "the moved compiler capacity fixture did not run")
     check(not skipped, "unexpected skipped Go tests: " + repr(skipped))
     print(f"{len(passed)} Go test roots passed; {len(skipped)} skipped", flush=True)
 

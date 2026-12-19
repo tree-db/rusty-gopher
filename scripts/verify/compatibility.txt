@@ -1,0 +1,20 @@
+# Previously documented public root entrypoints or immutable archive links.
+verify-ascii85.sh
+verify-diff-parity.sh
+verify-edit.sh
+verify-external-examples.sh
+verify-float.sh
+verify-gbe-ambient-epoch.py
+verify-gbe-rate-limiting.py
+verify-generics.sh
+verify-geometry.sh
+verify-gover-tests.sh
+verify-gover.sh
+verify-mvcc.sh
+verify-quoted.sh
+verify-readable-for-layout.sh
+verify-saferio.sh
+verify-static-defer.sh
+verify-stock-diff.sh
+verify-test-only-command.sh
+verify.sh

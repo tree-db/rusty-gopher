@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""List and run repository verification tools from any working directory."""
+import os
+from pathlib import Path
+import sys
+
+TOOLS = Path(__file__).resolve().parent / "scripts" / "verify"
+HELP = """Usage: ./verify --list | --path NAME | NAME [arguments...]
+Use an exact filename or a unique short name, e.g. ./verify readable-private-bridge.
+Arguments are forwarded unchanged. Use --path for source-only shell helpers."""
+
+
+def main(argv):
+    tools = {p.name: p for p in TOOLS.iterdir() if p.suffix in {".sh", ".py"} and p.is_file()}
+    if argv == ["--list"]:
+        print("\n".join(sorted(tools)))
+        return 0
+    if not argv or argv in (["-h"], ["--help"]):
+        print(HELP)
+        return 0 if argv else 2
+    path_only = argv[0] == "--path"
+    if path_only and len(argv) != 2:
+        print(HELP, file=sys.stderr)
+        return 2
+    name = argv[1 if path_only else 0]
+    # Exact names take priority. Never interpret arbitrary paths as tools.
+    candidates = ([tools[name]] if name in tools else [
+        p for p in tools.values()
+        if name in {p.stem, p.stem.removeprefix("verify-"), p.stem.removeprefix("replay-")}
+    ])
+    if len(candidates) != 1:
+        matches = ", ".join(sorted(p.name for p in candidates))
+        print(f"{'ambiguous' if candidates else 'unknown'} verifier: {name}" +
+              (f" ({matches})" if matches else ""), file=sys.stderr)
+        return 2
+    p = candidates[0]
+    if path_only:
+        print(p)
+        return 0
+    if p.name == "replay-output.sh":
+        print("source-only helper; use --path replay-output.sh with your shell's source command", file=sys.stderr)
+        return 2
+    cmd = ["bash"] if p.suffix == ".sh" else [sys.executable, "-IB"]
+    os.execvp(cmd[0], [*cmd, str(p), *argv[1:]])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -46,7 +46,7 @@ and independent per-case counts: [direct comparison](recorded-word-combined/).
 Both incremental and combined runs used the exact driver documented in
 [README](README.md), on one pinned core; neither is a database benchmark.
 
-Replay compiler proof accept/refusals with `go test -run TestExactEndianTempShape .`.
+Replay compiler proof accept/refusals with `go test -run TestExactEndianTempShape ./internal/compiler`.
 `./verify-endian-word-temp.sh /path/to/go2rust` tests all six combinations
 of byte order and width, forced growth, spare capacity, backing aliases
 and an intentional short write; the Go and two native Rust oracles must

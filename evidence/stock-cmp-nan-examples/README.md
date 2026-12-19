@@ -15,7 +15,7 @@ under the [Go license](../../licenses/go-1.26.3/LICENSE) and
 [patent grant](../../licenses/go-1.26.3/PATENTS). Exact input hashes, named
 native results and omitted roots are in `REPLAY.json`.
 
-Run `verify-stock-cmp-nan-examples.sh BASELINE CANDIDATE NEW_OUTPUT`
+Run `scripts/verify/verify-stock-cmp-nan-examples.sh BASELINE CANDIDATE NEW_OUTPUT`
 with Go 1.26.3 linux/amd64 and Rust 1.93.1. The baseline incorporates the
 stock selected-example fixture proof (#335 or #336) but not this adapter.
 The runner compares both checked-in Rust trees and the receipt byte for

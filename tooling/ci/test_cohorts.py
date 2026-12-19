@@ -1,0 +1,97 @@
+"""Validate real source cohorts and negative controls without executing the weekly workloads."""
+import csv
+import runpy
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+
+p = Path(__file__).with_name("cohort_report.py")
+s = importlib.util.spec_from_file_location("cohort_report", p)
+m = importlib.util.module_from_spec(s)
+s.loader.exec_module(m)
+
+
+class Reports(unittest.TestCase):
+    def test_fixed_frozen_rows_and_missing_root(self):
+        base = m.ROOT/"audits/fixed-27/coverage-48c836e"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for n in ("admission.tsv", "original-roots.tsv"):
+                shutil.copyfile(base/n, out/n)
+            self.assertEqual(m.fixed(out)["paired_original_roots"], 34)
+            roots = out/"original-roots.tsv"
+            roots.write_text("\n".join(roots.read_text().splitlines()[:-1]) + "\n")
+            with self.assertRaisesRegex(ValueError, "lost matched"):
+                m.fixed(out)
+
+    def test_tutorial_census_and_dropped_or_failed_program(self):
+        # Exercise the live reader using actual historical source IDs and
+        # dispositions, not a fabricated number of examples.
+        baseline = m.tsv(m.ROOT/"audits/go-by-example/coverage-b728bb0/ledger.tsv")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            a = [{"id":r["lesson"],"status":"admitted" if r["admission"] == "admitted" else "refused"}
+                 for r in baseline]
+            archived = [json.loads(raw) for raw in (m.ROOT/"audits/go-by-example/results.jsonl").read_text().splitlines()]
+            for row in a:
+                if row["status"] == "refused":
+                    row["diagnostic"] = {"code": "unsupported-language-feature"}
+                    if row["id"] == "json":
+                        row.update(next(r for r in archived if r["id"] == "json"))
+                        row["git_blob"] = "157de3b8c4f29d964c8b0ac2a11458af187d7e93"
+            n = [{"id":r["id"],"status":"both-build-not-run"} for r in a if r["status"] == "admitted"]
+            def write(file, rows):
+                (out/file).write_text("".join(json.dumps(r)+"\n" for r in rows))
+            write("admission.jsonl", a)
+            write("native.jsonl", n)
+            self.assertEqual(m.tutorial(out)["admission"]["admitted"], 75)
+            write("native.jsonl", n[1:])
+            with self.assertRaisesRegex(ValueError, "missing native"):
+                m.tutorial(out)
+            write("native.jsonl", n)
+            refused = next(r for r in a if r["status"] == "refused" and r["id"] != "json")
+            refusal = refused["diagnostic"]
+            refused["diagnostic"] = {"code": "go-build", "detail": "cannot load fmt"}
+            write("admission.jsonl", a)
+            with self.assertRaisesRegex(ValueError, "unexpected Go loader"):
+                m.tutorial(out)
+            refused["diagnostic"] = refusal
+            special = next(r for r in a if r["id"] == "json")
+            special["diagnostic"]["detail"] += "\nno Go files in fmt"
+            write("admission.jsonl", a)
+            with self.assertRaisesRegex(ValueError, "unexpected Go loader"):
+                m.tutorial(out)
+            a[0]["status"]="infrastructure"
+            write("admission.jsonl", a)
+            with self.assertRaisesRegex(ValueError, "non-compiler"):
+                m.tutorial(out)
+
+    def test_partial_failure_artifacts_and_cache_exclusion(self):
+        collect = runpy.run_path(str(p.with_name("collect_tutorial.py")))["collect"]
+        with tempfile.TemporaryDirectory() as t:
+            source, dest = Path(t)/"run", Path(t)/"reports"
+            broad = source/"replay-default"
+            broad.mkdir(parents=True)
+            (broad/"admission.jsonl").write_bytes(b"partial")
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                collect("all", source, dest)
+            self.assertEqual((dest/"admission.jsonl").read_bytes(), b"partial")
+            for rel, value in (("results.jsonl", b"refused"), ("summary.json", b"{}"),
+                               ("transcripts/generics/go.stdout", b"raw\x00\xff"),
+                               ("transcripts/generics/not-a-stream", b"no"),
+                               ("generated/generics/main.rs", b"no")):
+                f = source/rel
+                f.parent.mkdir(exist_ok=True, parents=True)
+                f.write_bytes(value)
+            (source/"transcripts/generics/debug.stderr").symlink_to(source/"results.jsonl")
+            collect("heap", source, dest/"heap")
+            files = {f.relative_to(dest/"heap").as_posix() for f in (dest/"heap").rglob("*") if f.is_file()}
+            self.assertEqual(files, {"results.jsonl","summary.json","transcripts/generics/go.stdout"})
+            self.assertEqual((dest/"heap/transcripts/generics/go.stdout").read_bytes(), b"raw\x00\xff")
+
+
+if __name__ == "__main__":
+    unittest.main()

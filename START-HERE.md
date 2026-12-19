@@ -8,12 +8,12 @@ Run its [complete native Rust crate](generated/go-issue19710/) without Go:
 
     cargo run --locked --offline --manifest-path generated/go-issue19710/Cargo.toml
 
-Success is silent. The [static defer replay](STATIC-DEFER-REPLAY.md)
+Success is silent. The [static defer replay](docs/qualification/STATIC-DEFER-REPLAY.md)
 links the full generated Rust source, pinned Go input and mapping, and
 documents the checked cleanup subset. To verify the original input, deterministic
 output, both Rust builds, and deliberately broken cleanup:
 
-    bash verify-static-defer.sh
+    bash scripts/verify/verify-static-defer.sh
 
 ## Run the original external Go example fixtures
 
@@ -25,8 +25,8 @@ transcript alongside two original unit tests and a subtest:
     cargo test --locked --offline --manifest-path generated/external-go-doc/Cargo.toml
     cargo test --locked --offline --manifest-path generated/external-go-skip/Cargo.toml
 
-[Read the original source and verified replay](EXTERNAL-EXAMPLES-REPLAY.md)
-or run `bash verify-external-examples.sh` to check deterministic regeneration,
+[Read the original source and verified replay](docs/qualification/EXTERNAL-EXAMPLES-REPLAY.md)
+or run `bash scripts/verify/verify-external-examples.sh` to check deterministic regeneration,
 Go-free compilation, the expected-output mutation, and declined cases.
 
 ## Multi-package Diff and Txtar
@@ -47,12 +47,12 @@ Build and run only Rust; the fixture bytes are already in the crate:
 For the full Go-to-Rust provenance, deterministic regeneration, and all 12 fixture
 visits in both native profiles, run:
 
-    bash verify-stock-diff.sh
+    bash scripts/verify/verify-stock-diff.sh
 
 The separately authored [parity replay](oracle/diff-parity/README.md)
 compares 2,618 additional Diff and Txtar Parse/Format/alias observations:
 
-    bash verify-diff-parity.sh
+    bash scripts/verify/verify-diff-parity.sh
 
 The test opt-in seals a fixture directory; native ambient `txtar.ParseFile`
 is not claimed. The standalone Diff production crate needs no fixture mode.
@@ -70,7 +70,7 @@ files from Rust generation and records that in the manifest. They remain in
 the kit. Go ran the upstream test suite; Rust was checked by a separate
 differential oracle, not by a translation of those Go tests.
 
-    bash verify-mvcc.sh /path/to/full-pinned-TreeDB-checkout
+    bash scripts/verify/verify-mvcc.sh /path/to/full-pinned-TreeDB-checkout
 
 The verifier pins the Go source SHA256, the Go 1.26.3 amd64 append profile,
 deterministic repeat generation, debug and release behavior, and a
@@ -79,6 +79,6 @@ oracle and reference output for self-contained testing without Go.
 
 ### Ordered `slices.Sort` example
 
-See [the ordered sort replay](SLICES-SORT-ORDERED-REPLAY.md) for the
+See [the ordered sort replay](docs/qualification/SLICES-SORT-ORDERED-REPLAY.md) for the
 original Go `Ints` and `Strings` wrappers, their generated Rust, and
 reproducible tests that run without Go.

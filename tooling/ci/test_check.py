@@ -11,10 +11,14 @@ spec.loader.exec_module(ci)
 
 class Harness(unittest.TestCase):
     def test_packages(self):
-        self.assertEqual(ci.packages(["main.go", "lexer/tokens.go", "internal/ir/x_test.go",
-                         "tooling/new/tool.go", "fixtures/invalid.go", "oracle/no.go",
-                         "example/testdata/input.go", "x/vendor/mod/x.go", "README.md"]),
-                         [".", "./internal/ir", "./lexer", "./tooling/new"])
+        self.assertEqual(
+            ci.packages(["cli.go", "internal/compiler/main.go",
+                         "internal/compiler/test_byte_capacity_test.go", "licenses/go1263.go",
+                         "lexer/tokens.go", "tooling/new/tool.go", "fixtures/invalid.go",
+                         "oracle/no.go", "tooling/ci/testdata/private-main/main_test.go",
+                         "x/vendor/mod/x.go", "README.md"]),
+            [".", "./internal/compiler", "./lexer", "./licenses", "./tooling/new"],
+        )
 
     def test_roots(self):
         self.assertEqual(ci.rust_names(b"test a::test_my_value ... ok\n"), {"testmyvalue"})
