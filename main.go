@@ -442,6 +442,8 @@ type Compiler struct {
 	scopedChecksum                  scopedHash
 	usesBytesRepeat                 bool
 	byteEdits                       byteEdits
+	nativeByteTrimOrder            bool
+	nativeByteTrimCutsets    map[*types.Var]bool
 	byteCountOrder                  bool
 	usesByteCountOne                bool
 	usesByteFill                    bool
@@ -3344,6 +3346,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "generic mutable records"
 		case e.c.branchGenericOrder:
 			guardedBuiltinGraph = "parametric selectors"
+		case e.c.nativeByteTrimOrder:
+			guardedBuiltinGraph = nativeByteTrimFeature
 		case e.c.nativeBufioGraph:
 			guardedBuiltinGraph = "typed native bufio"
 		case len(e.c.openScalarAPI) != 0:
@@ -4951,6 +4955,7 @@ func (c *Compiler) emit() {
 	c.collectStringPartitionOrder()
 	c.collectSplitSeqRanges()
 	c.collectUTF8RuneCodecOrder()
+	c.collectNativeByteTrimOrder()
 	c.collectPaddedDecimalOrder()
 	c.collectSharpDiagnosticOrder()
 	c.collectSharpStringSliceOrder()

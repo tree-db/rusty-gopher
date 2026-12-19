@@ -1,0 +1,15 @@
+use go2rust_output::go_io::{new_bytes_reader,Writer};
+use go2rust_output::go_slice::Slice;
+use go2rust_output::go_string::Str;
+use go2rust_output::PACKAGE_GROUP::{g_NewReader,g_NewWriter,g_Reader,g_Writer};
+use std::{cell::RefCell,io::{self,BufRead},rc::Rc};
+fn hx(x:&[u8])->String {x.iter().map(|v|format!("{v:02x}")).collect()}
+fn err(e:Option<Rc<Str>>)->String{e.map_or_else(||"-".into(),|s|hx(s.bytes()))}
+fn main(){for line in io::stdin().lock().lines(){let line=line.unwrap();let mut cols=line.split('\t');let k=cols.next().unwrap();let n:usize=cols.next().unwrap().parse().unwrap();let s=cols.next().unwrap().as_bytes();let v:Vec<u8>=s.chunks_exact(2).map(|x|u8::from_str_radix(std::str::from_utf8(x).unwrap(),16).unwrap()).collect();print!("{k}/{n}:");if k=="read"{
+ let io=new_bytes_reader(Slice::literal(v)).as_reader();let r=g_NewReader(io);let b=Slice::make(n,None);
+ for i in 0..16384 {let (got,e)=g_Reader::g_Read(r.clone(),b.clone());let end=e.is_some();print!("{got}/{}/{};",hx(&b.to_vec()[..got as usize]),err(e));if end{break}assert!(got>0 && i<16383);}
+ }else{
+ let out=Rc::new(RefCell::new(Vec::new()));let held=out.clone();let w=g_NewWriter(Writer::from_fn(move |b|{held.borrow_mut().extend(b.to_vec());(b.len(),None)}));w.with_mut(|m|m.g_Binary=k=="binary");
+ for chunk in v.chunks(n){let (got,e)=g_Writer::g_Write(w.clone(),Slice::literal(chunk.to_vec()));print!("{got}/{};",err(e));}
+ print!("close/{}/{}",err(g_Writer::g_Close(w)),hx(&out.borrow()));
+ }println!();}}

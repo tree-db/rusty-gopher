@@ -1,0 +1,19 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+)
+
+func main() {
+	src := []byte{'a', 0x80}
+	v := bytes.TrimRightFunc(src, func(r rune) bool {
+		fmt.Printf("rune %d\n", r)
+		if r == '\uFFFD' {
+			return true
+		}
+		src[0], src[1] = 0xc2, 0xa0
+		return false
+	})
+	fmt.Printf("returned %d %d %x\n", len(v), cap(v), v)
+}

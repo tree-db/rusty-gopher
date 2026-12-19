@@ -116,6 +116,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "value-record operations or binary64 norms"
 	case c.usesFloatFieldUpdate:
 		feature = "binary64 pointer field updates"
+	case c.byteEdits&(byteTrimRightFunc|byteTrimLeft) != 0:
+		feature = nativeByteTrimFeature
 	case c.byteEdits&byteTrimSuffix != 0:
 		feature = "bytes.TrimSuffix"
 	case c.byteEdits&(byteReplace|byteSplit|byteJoin|byteTrimSpace) != 0:
