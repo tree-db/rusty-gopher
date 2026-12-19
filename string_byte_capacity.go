@@ -23,6 +23,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "generic mutable records"
 	case c.branchGenericOrder:
 		feature = "parametric selectors"
+	case c.fixedIntArrayOrder:
+		feature = fixedIntArrayFeature
 	case c.usesCopyBuffer || c.usesShortWrite:
 		feature = "proved buffered io.CopyBuffer"
 	case len(c.readerAtRecords) != 0:
