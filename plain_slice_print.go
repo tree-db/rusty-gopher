@@ -217,7 +217,7 @@ func (e Emitter) emitPlainSlicePrint(s *ast.ExprStmt) string {
 			if arrayPrintEvaluatesCall(e.p, a) {
 				scope.prepare(e)
 				for _, sibling := range n.Args {
-					if !scope.stable(e, sibling) && !scope.printTotalHeaderOperand(e, sibling) && !scope.directCall(e, sibling) {
+					if !scope.stable(e, sibling) && !scope.printTotalHeaderOperand(e, sibling) && !scope.directCall(e, sibling) && !e.c.exactRegexpPrintOperand(sibling) {
 						e.reject(sibling, feature+" with sibling calls requires stable local operands or direct calls over them")
 					}
 				}

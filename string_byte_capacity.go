@@ -284,6 +284,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = nominalStringerStdoutFeature
 	case len(c.nominalTextErrors) != 0:
 		feature = nominalTextErrorFeature
+	case c.literalRegexpGraph():
+		feature = literalRegexpFeature
 	case len(c.literalNumericCalls) != 0:
 		feature = literalNumericFeature
 	default:
