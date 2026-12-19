@@ -1,5 +1,5 @@
 a005b8da2ae633c2cecdbd5158b42aae08186b12061953f66481069df90fe155  ./.gitattributes
-b41d1e9d271731fb6c0c48914698658fb8d2e51b431849a785e29ce89eb8578d  ./README.md
+35a8864d276c64a2333e9c4375b336742cedf78233983c2ac94a2287e9c9192e  ./README.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./channels/alias-and-closed/debug.stderr
 78d7e924b6106387ad6423d287f9adcc874b9137a8b5d7c9ef14d672c6469d97  ./channels/alias-and-closed/debug.stdout
 b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771  ./channels/alias-and-closed/generated/Cargo.lock
@@ -192,6 +192,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./channels/thr
 ae2f2e957e04f84cbaec8199219a23071de064269a5878248786bce128cf3b1b  ./channels/two-ready/refusal.txt
 6a197a8a9ae9c01481b95bf9c0b0970212db345f6577d686e4f36b0b99652e58  ./channels/worker-two-sends/refusal.txt
 65c63fd6466fe6d3c5cec55fe1b519d02adbf05ed1813e74867cf37a28e892ac  ./channels/worker-unmatched/refusal.txt
+4b8dda3550ee83c8b91e271f24f89799e3f5239d6aded61f077bc6de96f56bd8  ./closing-capacity-revalidation.json
 b6a89b95eadcb2de2b8ef92febe736be57cf540ad901d32ac82f845e6daadf79  ./compiler-source.txt
 6403203dd5a0867eb14d104ee8a73730bd72dd9ad92e78d996a6dba0a5dcfc01  ./compiler.actual
 6403203dd5a0867eb14d104ee8a73730bd72dd9ad92e78d996a6dba0a5dcfc01  ./compiler.plan

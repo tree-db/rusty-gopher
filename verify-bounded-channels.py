@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -136,7 +137,23 @@ def replace_once(source, before, after):
     return source.replace(before, after, 1)
 
 
-def closing_trace(result):
+def closing_data_capacity(source):
+    capacities = re.findall(rb"(?m)^[ \t]*jobs := make\(chan int, ([0-9]+)\)[ \t]*$", source)
+    if capacities not in ([b"0"], [b"5"]):
+        raise ValueError("expected one pinned Closing jobs capacity (0 or 5)")
+    return int(capacities[0])
+
+
+def closing_variants(original):
+    return {"closing-channels": original,
+            "closing-rendezvous-data-buffered-ack": replace_once(
+                replace_once(original, b'make(chan int, 5)', b'make(chan int, 0)'),
+                b'make(chan bool)', b'make(chan bool, 1)')}
+
+
+def closing_trace(result, *, data_capacity):
+    if data_capacity not in (0, 5):
+        raise ValueError("unknown pinned Closing data capacity")
     status, stdout, stderr = result
     rows = stdout.splitlines(keepends=True)
     sends = [f"sent job {i}\n".encode() for i in range(1, 4)]
@@ -149,6 +166,42 @@ def closing_trace(result):
              (reads[-1], drained), (drained, end), (sent, end)])
     if any(rows.index(a) >= rows.index(b) for a,b in edges):
         raise ValueError(f'closing causal order changed: {result!r}')
+
+    # The writer can finish send i+1 only after the worker accepts it.
+    # With a zero-capacity jobs channel the worker cannot accept i+1 until
+    # after it prints receipt i. No analogous edge exists with room for all
+    # three jobs, and prints for the same rendezvous can be in either order.
+    if data_capacity == 0 and any(rows.index(a) >= rows.index(b) for a,b in zip(reads, sends[1:])):
+        raise ValueError(f'closing rendezvous worker print must precede next send print: {result!r}')
+
+
+def closing_order_mutation_controls():
+    s1, s2, s3 = (f"sent job {i}\n".encode() for i in range(1, 4))
+    r1, r2, r3 = (f"received job {i}\n".encode() for i in range(1, 4))
+    tail = (b'sent all jobs\n', b'received all jobs\n', b'received more jobs: false\n')
+    base_first = (s1, s2, r1, r2, s3, r3)
+    base_second = (s1, r1, s2, s3, r2, r3)
+    all_sends_first = (s1, s2, s3, r1, r2, r3)
+    checked = []
+    for name, rows in (("all-sends-first", all_sends_first),
+                       ("missing-R1-before-S2", base_first), ("missing-R2-before-S3", base_second)):
+        trace = (0, b''.join((*rows, *tail)), b'')
+        closing_trace(trace, data_capacity=5)
+        try:
+            closing_trace(trace, data_capacity=0)
+        except ValueError as exc:
+            if "rendezvous worker print" not in str(exc):
+                raise
+        else:
+            raise ValueError(f"{name} improperly accepted at capacity zero")
+        checked.append({"case": name, "buffered": "accepted", "rendezvous": "rejected"})
+    for name, rows in (("sender-prints-first", (s1, r1, s2, r2, s3, r3)),
+                       ("receiver-prints-first", (r1, s1, r2, s2, r3, s3))):
+        trace = (0, b''.join((*rows, *tail)), b'')
+        for capacity in (0, 5):
+            closing_trace(trace, data_capacity=capacity)
+        checked.append({"case": name, "buffered": "accepted", "rendezvous": "accepted"})
+    return checked
 
 
 def main():
@@ -190,9 +243,12 @@ def main():
         raise ValueError('original source SHA mismatch')
     closing = fixture['closing-channels']
     fixture.update({n: v.encode() for n,v in CONTROL.items()})
-    fixture['closing-rendezvous-data-buffered-ack'] = replace_once(
-        replace_once(closing,b'make(chan int, 5)',b'make(chan int, 0)'),
-        b'make(chan bool)',b'make(chan bool, 1)')
+    variants = closing_variants(closing)
+    fixture.update(variants)
+    closing_capacities = {name: closing_data_capacity(data) for name, data in variants.items()}
+    if closing_capacities != {"closing-channels": 5, "closing-rendezvous-data-buffered-ack": 0}:
+        raise ValueError("pinned Closing variant capacities changed")
+    order_controls = closing_order_mutation_controls()
     refusals = {n:('package main\nfunc main(){'+code+'}\n').encode() for n,code in REFUSE.items()}
     refusals['close-worker-too-many'] = replace_once(closing,b'j <= 3',b'j <= 65')
     # Move the same typed ACK receive before close; do not run this program.
@@ -255,11 +311,11 @@ def main():
             if not (gen/m['files'][0]['rust']).is_file() or not (gen/'src/go_channel.rs').is_file():
                 raise ValueError(f'{slug}: missing generated source')
             expected=run((gbin,),tmp,native,sec=8)
-            if slug.startswith('closing-'):
-                closing_trace(expected)
+            if slug in closing_capacities:
+                closing_trace(expected, data_capacity=closing_capacities[slug])
                 for i in range(1,12):
                     obs = run((gbin,),tmp,native,sec=8)
-                    closing_trace(obs)
+                    closing_trace(obs, data_capacity=closing_capacities[slug])
                     (case/f'go-{i}.stdout').write_bytes(obs[1])
             (case/'go.stdout').write_bytes(expected[1])
             (case/'go.stderr').write_bytes(expected[2])
@@ -275,15 +331,16 @@ def main():
                 seen=run((rbin,),tmp,native,sec=8)
                 (case/f'{name}.stdout').write_bytes(seen[1])
                 (case/f'{name}.stderr').write_bytes(seen[2])
-                if slug.startswith('closing-'):
-                    closing_trace(seen)
+                if slug in closing_capacities:
+                    closing_trace(seen, data_capacity=closing_capacities[slug])
                 elif seen!=expected:
                     raise ValueError(f'{slug} {name}: Go {expected!r} != Rust {seen!r}')
                 if rlib.is_file():
                     rlib.unlink()
                 rbin.unlink()
-            records.append(dict(case=slug,status=('both native profiles satisfy causal partial order; 12 stock Go observations' if slug.startswith('closing-') else 'both native profiles match'),source_sha256=digest(source),stdout_sha256=digest(expected[1])))
-    (out/'summary.json').write_text(json.dumps(dict(source=source_audit, original_paths=source_paths, compiler=a.compiler_sha, rustc_sha256=RUSTC_SHA, rustc_vv=rust_vv.decode(), results=records),indent=2)+'\n')
+            records.append(dict(case=slug,status=('both native profiles satisfy causal partial order; 12 stock Go observations' if slug in closing_capacities else 'both native profiles match'),source_sha256=digest(source),stdout_sha256=digest(expected[1])))
+    (out/'summary.json').write_text(json.dumps(dict(source=source_audit, original_paths=source_paths, compiler=a.compiler_sha, rustc_sha256=RUSTC_SHA, rustc_vv=rust_vv.decode(), closing_data_capacities=closing_capacities,
+                                                    closing_order_controls=order_controls, results=records),indent=2)+'\n')
 
 
 if __name__=='__main__':

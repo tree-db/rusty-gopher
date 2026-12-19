@@ -25,3 +25,13 @@ refuses fifteen Go-build-valid scope negatives. All emitted Rust and
 the oracle receipts are included. The only post-build harness edit
 labels the alternative Closing control by the causal check it already
 used; no test logic or compiler source changed.
+
+For the capacity-zero jobs channel only, the worker must print receipt
+of job 1 before the sender can print completion of send 2, and likewise
+for receipt 2 before send 3. No such extra order is imposed on the
+buffered original, or between the two prints of the same handoff.
+The stricter oracle revalidated all 28 original archived raw transcripts
+without recompiling or rerunning. It also rejects an all-sends-first
+rendezvous trace and each isolated missing edge, while accepting those
+three as buffered traces and allowing either side to print first for
+an individual handoff. See the capacity-specific revalidation receipt.
