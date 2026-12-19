@@ -1,0 +1,23 @@
+[
+  {
+    "go_interface": "example.invalid/gobyexample/scope.face",
+    "methods": [
+      "Describe() string"
+    ],
+    "pointer_variants": [],
+    "record_value_variants": [
+      "example.invalid/gobyexample/scope.alternate",
+      "example.invalid/gobyexample/scope.outer"
+    ]
+  },
+  {
+    "go_interface": "example.invalid/gobyexample/scope.lexical",
+    "methods": [
+      "Describe() string"
+    ],
+    "pointer_variants": [],
+    "record_value_variants": [
+      "example.invalid/gobyexample/scope.outer"
+    ]
+  }
+]

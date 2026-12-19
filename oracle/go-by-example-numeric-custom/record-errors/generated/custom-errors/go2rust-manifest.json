@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "custom-errors.go",
+      "rust": "src/ported/custom-errors.rs",
+      "package": "example.invalid/gobyexample/custom-errors",
+      "role": "production",
+      "sha256": "88886635c0867df55b7fcc2680e2c5d346799129b3ea258e0b717d9170a40c3f"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,18 @@
+7.75
+-0
+5e-324
+NaN
+-Inf
++Inf
+-0.28470407323754404
+0.28470407323754404
+0
+-0.8178819121159087
+-9223372036854775808
+127 strconv.ParseInt: parsing "500": value out of range
+255
+18446744073709551615 strconv.ParseUint: parsing "0xffff_ffff_ffff_fffff": value out of range
+0 strconv.Atoi: parsing "no\xff\x00": invalid syntax
+41 <nil>
+other binding
+strconv.Atoi: parsing "no\xff\x00": invalid syntax

@@ -1,0 +1,7 @@
+{
+  "code": "unsupported",
+  "column": 27,
+  "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using pinned constant numeric calls; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+  "line": 7,
+  "path": "main.go"
+}

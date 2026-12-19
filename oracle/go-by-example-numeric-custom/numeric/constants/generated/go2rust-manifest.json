@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "constants.go",
+      "rust": "src/ported/constants.rs",
+      "package": "example.invalid/numeric/constants",
+      "role": "production",
+      "sha256": "d3b6ade3b908390119d598380867844f91805992b2b8285ba52043ac8cecf050"
+    }
+  ],
+  "not_selected": null
+}

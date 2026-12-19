@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "interfaces.go",
+      "rust": "src/ported/interfaces.rs",
+      "package": "example.invalid/gobyexample/interfaces",
+      "role": "production",
+      "sha256": "87e2b22c1f64bf33ac25a8ae109769745d9153a666d7ae2a8a7c1dcc43cef8a4"
+    }
+  ],
+  "not_selected": null
+}

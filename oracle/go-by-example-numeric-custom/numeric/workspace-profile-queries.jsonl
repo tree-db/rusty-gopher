@@ -1,0 +1,5 @@
+["off", {}]
+["off", {"GOAMD64": "v2"}]
+["off", {"GOFLAGS": "-trimpath"}]
+["off", {"GOEXPERIMENT": "jsonv2"}]
+["off", {}]

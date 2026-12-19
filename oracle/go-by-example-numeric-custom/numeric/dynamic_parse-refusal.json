@@ -1,0 +1,7 @@
+{
+  "code": "unsupported",
+  "column": 32,
+  "detail": "nonlocal selector or field/method",
+  "line": 6,
+  "path": "main.go"
+}

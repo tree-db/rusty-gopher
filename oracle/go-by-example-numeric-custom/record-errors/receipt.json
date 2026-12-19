@@ -1,0 +1,214 @@
+{
+  "controls": {
+    "assert-one": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 45,
+        "detail": "record-value interface assertion requires comma-ok form",
+        "line": 7,
+        "path": "main.go"
+      },
+      "valid_go_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "custom-as-hook": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 50,
+        "detail": "errors.AsType requires a direct scalar-field Error method without custom hooks and with an evaluated receiver field",
+        "line": 7,
+        "path": "main.go"
+      },
+      "valid_go_stdout_sha256": "a17fcf0a2f50e2d495e4f90ce263410edc183add6c62699a2facbccf60410f74"
+    },
+    "custom-fmt": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 41,
+        "detail": "record-value interface stdout does not dispatch Format, String, Error or GoString",
+        "line": 9,
+        "path": "main.go"
+      },
+      "valid_go_stdout_sha256": "c95b74032c438c7a91af14ef1af75c773ccd775ad81bf98a2a1fbdd1d75ea38d"
+    },
+    "embedding-pointer": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 20,
+        "detail": "embedded or tagged field",
+        "line": 8,
+        "path": "main.go"
+      },
+      "valid_go_stdout_sha256": "9654a5a75262020944d1153fe636c379b53e477813e75dc2615c38d0dc03d214"
+    },
+    "error-nil-field": {
+      "bytes": 16,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "de482df780853adc43f9e76252250df5d1945a29dcbfb3bceac500224534a895",
+        "src/go_error.rs": "5635f38df272bdbc84b583e366b36471e07f1c8f08776dfb8531fe75c6b550a7",
+        "src/go_ptr.rs": "23d3c74bcfb9d5f04bf61072bd2ca9e4636360a40be39bc51e02520a5ad8242d",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_0b4fdd1a962ed812/mod.rs": "833aa4e0e2f17123a0979064c4d607061f35d3299762b028217530a6e87e6150",
+        "src/main.rs": "ea2d19f9756a7928f2a04b8f149ba7fbc96faab011a09f51b3052232256264b9",
+        "src/ported/main.rs": "23b0184081da25c93f4a22d177bf70eaa919920413e7c40fdd792e0bd18aecb1"
+      },
+      "stdout_sha256": "10aa3e249aacb5189bd8cd541d1e9792d3c53ff1fde53ec5c9f3c72af36f646f"
+    },
+    "error-scope": {
+      "bytes": 64,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "f4c0695d048c6367277ff71dc8c9f72353c5c0911bafb6cf394f595e15aab098",
+        "src/go_error.rs": "b7316c4746bb7e6d2b0924c1a8f72d9724df796238b1a06d9fcf255b5187c616",
+        "src/go_ptr.rs": "23d3c74bcfb9d5f04bf61072bd2ca9e4636360a40be39bc51e02520a5ad8242d",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_ca4005dfe926b5ab/mod.rs": "833aa4e0e2f17123a0979064c4d607061f35d3299762b028217530a6e87e6150",
+        "src/main.rs": "e4179d188284a1afe233dbd2f1ec93b05aeb6709a3dfbe8026ab20f30e8ed682",
+        "src/ported/main.rs": "1a8f88b76c3aa9c82bf23d9d917fff92b3e2a6b5f795d145a0da7926f8502ce5"
+      },
+      "stdout_sha256": "a0b66093594e5107bcd2c1323f6c9d5413ab7f20ea97f539929ba6456153d551"
+    },
+    "first-class-as-type": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 21,
+        "detail": "generic function values are not lowered",
+        "line": 10,
+        "path": "main.go"
+      },
+      "valid_go_stdout_sha256": "05de384028ee63d0edc7697cfebbc07fbe9b216d70ad53f705f8dfdcfe734356"
+    },
+    "grouped-builtin": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 31,
+        "detail": "parenthesized builtin is not lowered with closed record-value interfaces: len",
+        "line": 8,
+        "path": "main.go"
+      },
+      "valid_go_stdout_sha256": "a3cc2e7fd9e51df8e4963c844bd1e2c5ce7489aa2e5bffc9eb0d25f690861a80"
+    },
+    "live-table-error": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 15,
+        "detail": "errors.AsType record-pointer graphs cannot compare live record-table pointer identities",
+        "line": 14,
+        "path": "main.go"
+      },
+      "valid_go_stdout_sha256": "3528c06199349fba9917690099a1c4ef110ececa3886796facc36f229d547061"
+    },
+    "nil-safe-error": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 15,
+        "detail": "errors.AsType requires a direct scalar-field Error method without custom hooks and with an evaluated receiver field",
+        "line": 10,
+        "path": "main.go"
+      },
+      "valid_go_stdout_sha256": "5acdbd3f3dc025b517846d0d459693da911b4ff54781791b4541ab5cd717a375"
+    },
+    "scope": {
+      "bytes": 70,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "0ff9d41b0d22473dc2036424dd497c0f95fa684145f716b05b70de8a3c2b377f",
+        "go2rust-scalar-interfaces.json": "400afddcf472361bd05ab94a4893a9245607c0b7bf5b1f08b866f5f184180dbf",
+        "src/go_scalar_iface.rs": "9115e97f5c83fc612cda98553ac828676aa1a2f3dac2047eee901984da204cb6",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_5902f3f65baa0ffc/mod.rs": "5e9a57c7670783a5add150d0b96882b6e3c8dd69d2894baac689080da7571db2",
+        "src/main.rs": "24521e80d84b107ef887f152279191aefe147645938292a25dd813e642a1ac2b",
+        "src/ported/main.rs": "365610d9bc2c6d909d9cb38b91a3a44a8ea16a7d0a36a170da75f16063b7185b"
+      },
+      "stdout_sha256": "af005210e0e781af3089af3aa39adc92cf76e96d0e232a3a195e43290ce59054"
+    },
+    "spare-capacity": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 32,
+        "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using closed record-value interfaces; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+        "line": 9,
+        "path": "main.go"
+      },
+      "valid_go_stdout_sha256": "c9c9b7d32895327cf0ea6a63949be1d1aa5849b0ad3cfe1bfeec576376d5233a"
+    }
+  },
+  "new": "e0793d3af585cd68dbe4a9e403144846663988face550b23caa5880863cb9853",
+  "old": "bef0a04ee3cab1bfd9f04a4e4dc8d387df0e66cdb7d79d55c50b6018996dfa6e",
+  "originals": {
+    "custom-errors": {
+      "baseline_refusal": {
+        "code": "unsupported",
+        "column": 22,
+        "detail": "generic function values are not lowered",
+        "line": 42,
+        "path": "custom-errors.go"
+      },
+      "bytes": 22,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "a30a3a0cbd63aac386938195e593c5dc279b2beccbaa0e3704ed34a3f32adefe",
+        "src/go_error.rs": "31fb0538f1022c1095422af6b702a6cab783ace674f0a5527a8834cb0a4ae6a4",
+        "src/go_ptr.rs": "23d3c74bcfb9d5f04bf61072bd2ca9e4636360a40be39bc51e02520a5ad8242d",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_612042080d5df913/mod.rs": "deff6aca6b622d7a5700737d00794366088dad42eb3e9a721bb78bec57f6229f",
+        "src/main.rs": "b8de6bf409099806a43b8979b7b7cd2c56426eaa653aeab14c19803900b254b8",
+        "src/ported/custom-errors.rs": "4b43169da30c00a4403cc7df77e6e17232e8ee7e02e529302272c927766d334c"
+      },
+      "stdout_sha256": "c851ea148123b33b6a505d75027a1c02ae797aa71b47dfe9878d5f2dc44d25c0"
+    },
+    "interfaces": {
+      "baseline_refusal": {
+        "code": "unsupported",
+        "column": 14,
+        "detail": "non-scalar or named type: example.invalid/gobyexample/interfaces.geometry",
+        "line": 49,
+        "path": "interfaces.go"
+      },
+      "bytes": 73,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "LICENSE-Go": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+        "PATENTS-Go": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
+        "go2rust-float-profile.json": "0504a53b7c3802d5a45228904f138592c45c3c99ab077d3f994f89d3b9f61dce",
+        "go2rust-go-shortest-float-profile.json": "3b0a7ba63e4f0486b00f959d8f87fcd614691676736ef773be4f643b013ba235",
+        "go2rust-manifest.json": "2d296a584b54e9dcec588332fd582996eb2792add09a47291d9c13ea4660ed66",
+        "go2rust-scalar-interfaces.json": "6079a6fedf094cc3356e91842708c9dbb5fc000b1bdcde1a4aec557db0448f82",
+        "src/go_scalar_iface.rs": "45d2864bc870f2bb068839afdd61837d115fae75b8bb7970287b894bef583618",
+        "src/go_string.rs": "4eebbf6f9b213c4e561042e61cb38e477b7e501dc5c95f9ecbe15c137505d3cd",
+        "src/groups/p_019ee67c752df1a5/mod.rs": "6b1de7eefff03560679f4a066e58fa01fd75d175cc67cc625efcf4ae2931c250",
+        "src/main.rs": "f7fc0c42853b62602eae878f3df67a35a9a94da576fbafaf92f502c51203fe61",
+        "src/ported/interfaces.rs": "498a157ec905e392efaa9907eacb6d16aed7edb8a1cd1c53da11f091dc3ed21d"
+      },
+      "stdout_sha256": "067c6e32f59d5d559f1c98f5671203c6eb85281b4c668a4008f47fa1509c0014"
+    },
+    "struct-embedding": {
+      "baseline_refusal": {
+        "code": "unsupported",
+        "column": 9,
+        "detail": "unsupported format verb for this value",
+        "line": 16,
+        "path": "struct-embedding.go"
+      },
+      "bytes": 93,
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "39b43de3b8920516f641f2f5e35ef54fd6b4777dfa03a4f3d599c42efac4a9f9",
+        "go2rust-scalar-interfaces.json": "3a9b2319afaf78acd0bb50257a1bdf89d9fcaeda0dd0bf7c63652b8b4b7e4e22",
+        "src/go_scalar_iface.rs": "df0bcd65ab5272e3624fff92f346708ac0e74074853a216044a49780c92dbc28",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_6c0c5b3b3e0c117c/mod.rs": "deb48c98987e63eed7279e9b4e1727941a89fa6afe9b782efbf4a7c1e5ad08ae",
+        "src/main.rs": "6d393c528f778573c812e12313f40d0412a505fedd0805fe4870b86ad8e82128",
+        "src/ported/struct-embedding.rs": "2dcad2d5200771b65b50afb2c3e079c8b8c3adb3841d16c96696b6d9f4501744"
+      },
+      "stdout_sha256": "7d421a0531ce391085366ef437ab16826a0d648675915a14bd845b625be33399"
+    }
+  },
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

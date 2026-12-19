@@ -1,0 +1,7 @@
+compiler-source: 09237c740feb563801ad96fb9baec4d3f2fa2d89
+compiler-tree: 3c0f9df28638c6b5fd231efc0d47131d857d684a
+compiler-sha256: e0793d3af585cd68dbe4a9e403144846663988face550b23caa5880863cb9853
+compiler-packages: main only; no newly built stdlib dependencies
+upstream: mmcgrana/gobyexample@0383d41ee84bd75e07cd5603944af1613477f421
+Go: go1.26.3 linux/amd64/v1, CGO off
+Rust: 1.93.1 x86_64-unknown-linux-gnu, Go-free offline debug/release

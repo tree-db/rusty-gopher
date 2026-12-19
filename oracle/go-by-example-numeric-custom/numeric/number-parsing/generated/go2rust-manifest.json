@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "number-parsing.go",
+      "rust": "src/ported/number-parsing.rs",
+      "package": "example.invalid/numeric/number-parsing",
+      "role": "production",
+      "sha256": "75ada008e5d6cb389050ddeadb56a5465becd62da26a40a928fb301e27e3598e"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,7 @@
+{
+  "code": "unsupported",
+  "column": 35,
+  "detail": "host math.Sin requires --allow-host-trig; it is not bit-identical to Go",
+  "line": 6,
+  "path": "main.go"
+}
