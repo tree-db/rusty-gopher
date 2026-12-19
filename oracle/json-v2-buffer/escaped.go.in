@@ -1,0 +1,14 @@
+package main
+
+import (
+	"bytes"
+	wirejson "encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	var writer bytes.Buffer
+	byLabel := map[string]int{"id\"\\<>&": 0}
+	_ = wirejson.MarshalWrite(&writer, byLabel)
+	fmt.Println("wire|" + writer.String() + "|end")
+}
