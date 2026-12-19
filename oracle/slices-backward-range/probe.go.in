@@ -1,0 +1,37 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+
+	"example.com/rg-backward"
+)
+
+func main() {
+	r := bufio.NewReader(os.Stdin)
+	w := bufio.NewWriter(os.Stdout)
+	defer w.Flush()
+	for {
+		var n, stop int
+		_, err := fmt.Fscan(r, &n, &stop)
+		if err == io.EOF {
+			return
+		}
+		if err != nil {
+			panic(err)
+		}
+		var values []int
+		if n != 0 {
+			values = make([]int, n)
+		}
+		for i := range values {
+			if _, err = fmt.Fscan(r, &values[i]); err != nil {
+				panic(err)
+			}
+		}
+		total, count := backward.Observe(values, stop)
+		fmt.Fprintln(w, total, count)
+	}
+}

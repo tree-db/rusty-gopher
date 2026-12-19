@@ -1,0 +1,10 @@
+package refused
+
+import "slices"
+
+func Run(s []int) *int {
+	for _, x := range slices.Backward(s) {
+		return &x
+	}
+	return nil
+}

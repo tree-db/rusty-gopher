@@ -1,0 +1,12 @@
+package refused
+
+import "slices"
+
+func Run(s []int) int {
+	seq := slices.Backward(s)
+	sum := 0
+	for _, x := range seq {
+		sum += x
+	}
+	return sum
+}
