@@ -36,6 +36,7 @@ type genericDecl struct {
 	branch        *branchGeneric
 	sliceIndex    bool
 	liveSlice     *openLiveSliceGeneric
+	push          pushOp
 	node          *ast.FuncDecl
 	pkg           *Package
 	origin        *types.Signature
@@ -142,6 +143,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		c.bad(f.Pos(), "unsupported", "generic function must be a local function with a body")
 	}
 	sig := fn.Type().(*types.Signature)
+	if op := c.pushTransform(fn); op != 0 {
+		return &genericDecl{node: f, pkg: p, origin: sig, push: op}
+	}
 	if q := c.openScalarAPI[fn]; q != nil {
 		return &genericDecl{open: q, node: f, pkg: p, origin: sig}
 	}
@@ -348,6 +352,10 @@ func (c *Compiler) collectGenericCalls() {
 						}
 					}
 					if call, ok := n.(*ast.CallExpr); ok {
+						if q := c.pushSequences; q != nil && q.ids[call] != nil {
+							direct[q.ids[call]] = true
+							return true
+						}
 						if q := c.scopedIntYield; q != nil && q.collectIDs[call] != nil {
 							direct[q.collectIDs[call]] = true
 							return true
@@ -414,6 +422,9 @@ func (c *Compiler) collectGenericCalls() {
 							return true
 						}
 						gd := decls[fn]
+						if gd != nil && gd.push != 0 {
+							c.bad(id.Pos(), "unsupported", pushSeqFeature+" requires a certified example pipeline")
+						}
 						if gd != nil && gd.open != nil {
 							c.bindOpenScalar(p, call, id, gd, instance)
 							direct[id] = true

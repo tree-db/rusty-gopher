@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "examples",
+  "package": "github.com/min0625/go-exp/iterx",
+  "roots": [
+    {
+      "name": "ExampleMap",
+      "kind": "example",
+      "line": 11,
+      "go": "iterx/example_iterx_test.go",
+      "package": "github.com/min0625/go-exp/iterx_test [github.com/min0625/go-exp/iterx.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleFilter",
+      "kind": "example",
+      "line": 23,
+      "go": "iterx/example_iterx_test.go",
+      "package": "github.com/min0625/go-exp/iterx_test [github.com/min0625/go-exp/iterx.test]",
+      "selected": true
+    }
+  ]
+}
