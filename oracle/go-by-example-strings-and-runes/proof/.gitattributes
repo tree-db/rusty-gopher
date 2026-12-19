@@ -1,0 +1,2 @@
+# The upstream example intentionally prints a space before the hex-line LF.
+receipts/original-*.stdout -text -diff whitespace=-blank-at-eol

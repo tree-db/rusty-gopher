@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":4,"column":32,"detail":"native literal fmt.Printf stdout graph mixes calls with potentially trapping operands"}

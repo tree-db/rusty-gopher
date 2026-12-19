@@ -34,3 +34,9 @@ an unrelated grouped builtin, observable dynamic byte capacity, and
 sibling trap order. The harness uses an existing translator and pins Go
 1.26.3 Linux/amd64 and Rust 1.93.1. It does not claim a general fmt
 implementation or equivalence for failing stdout sinks.
+
+## Verified result
+
+The unchanged Strings and Runes lesson runs in default mode. Its Go stdout and stderr match Go-free Rust in both debug and release, including the 18-byte UTF-8 string, six runes and their byte offsets. The independent scalar oracle checks malformed raw and quoted bytes, argument evaluation order, signed/unsigned code points and hex, and output without a final newline. The seven Go-valid negative cases fail closed with no output crate. This is not a general formatting implementation or a conformance claim for broken output sinks.
+
+The complete pristine [emitted Rust crate](generated/go-by-example-strings-and-runes), [qualification results](oracle/go-by-example-strings-and-runes/proof/results.json), [raw receipts](oracle/go-by-example-strings-and-runes/proof/receipts), and [SHA-256 inventory](oracle/go-by-example-strings-and-runes/proof/SHA256SUMS) are in the repo. The verifier's optional third path preserves the emitted crate and raw receipts. Its trusted local cache helper is used only if explicitly passed through `RG_NATIVE_PRINTF_GOCACHEPROG`; it is not needed in an ordinary standalone replay. The neighboring Recursion and heap-profile Slices output crates and the Slices default refusal remained byte-identical. Mark McGranaghan's original lesson is attributed under [CC BY 3.0 Unported](https://creativecommons.org/licenses/by/3.0/).

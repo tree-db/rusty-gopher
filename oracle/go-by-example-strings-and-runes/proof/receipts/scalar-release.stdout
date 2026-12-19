@@ -1,0 +1,6 @@
+ff 8000000000000000 U+0E2A 'ส' -42 κ x� "x\xff" true %
+codepoints: � � � | U+FFFFFFFFFFFFFFFF U+03BA 'κ' U+000A
+first
+second
+9 9
+no final newline
