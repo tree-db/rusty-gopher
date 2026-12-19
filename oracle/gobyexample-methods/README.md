@@ -10,4 +10,4 @@ Qualification uses exact old and candidate compiler executables, Go 1.26.3, Rust
     scratch=$(mktemp -d)
     bash "$d/verify.sh" OLD_COMPILER NEW_COMPILER "$d/original/methods.go" "$d/controls" "$scratch/results"
 
-The script checks the old diagnostic, runs the unchanged Go lesson and independent controls, checks exact stdout and expected nil-receiver trap behavior against Go-free Rust in both debug/release and both default/heap profiles, and requires atomic refusal for unproved shapes. The source-only stage does not claim a completed native replay.
+The script checks the old diagnostic, runs the unchanged Go lesson and independent controls, checks exact stdout and expected nil-receiver trap behavior against Go-free Rust in both debug/release and both default/heap profiles, and requires atomic refusal for unproved shapes. The checked-in generated/gobyexample-methods crate is the complete actual default output. Heap emits the same complete code and metadata plus the saved heap-append-profile.json sidecar. The receipts directory contains all raw stdout, normalized panic markers, and exact structured refusals from the qualifying runs.

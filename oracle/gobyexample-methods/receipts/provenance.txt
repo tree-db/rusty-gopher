@@ -1,0 +1,5 @@
+Compiler Go: go1.26.3 linux/amd64. Rust: 1.93.1; debug and release.
+Measured exact compiler source commit ebb3da470d8afcdc7ad074067b4fad10727a2072 (tree 1d477552efcae699f57c9cf9ecc00506ff808160); compiled before fixture-only updates.
+Compiler SHA-256: 11741b0f016e1886fe97b8f60bc2fad464b98c8bb74138415efb61f35169c0e2.
+Official Go by Example source revision: 0383d41ee84bd75e07cd5603944af1613477f421.
+Default and heap emitted full Rust sources match; only the optional append profile sidecar differs.
