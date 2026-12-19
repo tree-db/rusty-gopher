@@ -1,0 +1,26 @@
+use go2rust_output::{go_slice::Slice, go_string::Str, PACKAGE::g_Reverse};
+use std::io::{self, Write};
+
+fn line(label: &[u8], words: &[Str]) {
+    let mut out = io::stdout().lock();
+    out.write_all(label).unwrap();
+    for word in words {
+        out.write_all(b" ").unwrap();
+        out.write_all(word.bytes()).unwrap();
+    }
+    out.write_all(b"\n").unwrap();
+}
+
+fn main() {
+    let parent = Slice::literal([&b"prefix"[..], b" \xff", b"a\0", "bβ".as_bytes(), b"suffix"]
+        .into_iter().map(Str::new).collect());
+    let clip = parent.view(Some(1), Some(4), Some(4));
+    let peer = parent.view(Some(2), Some(4), None);
+    g_Reverse(clip.clone());
+    line(b"outside", &[parent.get(0), parent.get(4)]);
+    line(b"inside", &[clip.get(0), clip.get(1), clip.get(2)]);
+    line(b"shared", &[peer.get(0), peer.get(1)]);
+    println!("width {} {}", clip.len(), clip.cap());
+    peer.set(1, Str::new(b"changed"));
+    line(b"after", &[clip.get(2), parent.get(3)]);
+}

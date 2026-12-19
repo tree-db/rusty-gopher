@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "mutable/slice.go",
+      "rust": "src/ported/mutable/slice.rs",
+      "package": "github.com/samber/lo/mutable",
+      "role": "production",
+      "sha256": "94a49d3ab3441a3b4492946e9d77e425b6d4cffe7d09662e2974ae4725898b40"
+    },
+    {
+      "go": "qual_integer/main.go",
+      "rust": "src/ported/qual_integer/main.rs",
+      "package": "github.com/samber/lo/qual_integer",
+      "role": "production",
+      "sha256": "a0df879f3774e0c6e132ff12d2d031c3069825b76a11ebde9a75dec9ce5c9abc"
+    }
+  ],
+  "not_selected": [
+    "mutable/slice_example_test.go",
+    "mutable/slice_test.go"
+  ]
+}

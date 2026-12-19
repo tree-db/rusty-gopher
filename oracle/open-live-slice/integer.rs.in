@@ -1,0 +1,21 @@
+use go2rust_output::{go_slice::Slice, PACKAGE::g_Reverse};
+
+fn main() {
+    let parent = Slice::literal(vec![900i64, -7, 1, 3, -4, -800]);
+    let clip = parent.view(Some(1), Some(5), Some(5));
+    let peer = parent.view(Some(2), Some(5), None);
+    g_Reverse(clip.clone());
+    println!("outside {} {}", parent.get(0), parent.get(5));
+    println!("inside {} {} {} {}", clip.get(0), clip.get(1), clip.get(2), clip.get(3));
+    println!("width {} {} {}", clip.len(), clip.cap(), parent.cap());
+    println!("shared {} {}", peer.get(0), peer.get(1));
+    clip.set(1, 44);
+    println!("after {} {}", peer.get(0), parent.get(2));
+    let nils = Slice::<i64>::default();
+    g_Reverse(nils.clone());
+    let empty = Slice::<i64>::literal(vec![]);
+    g_Reverse(empty.clone());
+    let single = Slice::literal(vec![-99i64]);
+    g_Reverse(single.clone());
+    println!("short {} {} {} {}", nils.is_nil(), empty.is_nil(), empty.len(), single.get(0));
+}

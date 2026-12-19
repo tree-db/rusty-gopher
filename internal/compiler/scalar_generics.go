@@ -17,6 +17,7 @@ type genericSpec struct {
 	openType   types.Type
 	branch     *branchGeneric
 	sliceIndex bool
+	liveSlice  bool
 	Package    string   `json:"package"`
 	Function   string   `json:"function"`
 	TypeArgs   []string `json:"go_type_args"`
@@ -34,6 +35,7 @@ type genericDecl struct {
 	mutable       *mutableRecordPlan
 	branch        *branchGeneric
 	sliceIndex    bool
+	liveSlice     *openLiveSliceGeneric
 	node          *ast.FuncDecl
 	pkg           *Package
 	origin        *types.Signature
@@ -142,6 +144,10 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	sig := fn.Type().(*types.Signature)
 	if q := c.openScalarAPI[fn]; q != nil {
 		return &genericDecl{open: q, node: f, pkg: p, origin: sig}
+	}
+	if q := openLiveSliceDecl(p, f, sig); q != nil {
+		c.openLiveSliceOrder = true
+		return &genericDecl{node: f, pkg: p, origin: sig, liveSlice: q}
 	}
 	if m := c.mutableRecordCtors[fn.Origin()]; m != nil {
 		return &genericDecl{node: f, pkg: p, origin: sig, mutable: m}
@@ -394,7 +400,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil) {
+								if gd := decls[fn]; gd != nil && (gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil) {
 									id = q
 								}
 							}
@@ -410,6 +416,11 @@ func (c *Compiler) collectGenericCalls() {
 						gd := decls[fn]
 						if gd != nil && gd.open != nil {
 							c.bindOpenScalar(p, call, id, gd, instance)
+							direct[id] = true
+							return true
+						}
+						if gd != nil && gd.liveSlice != nil {
+							c.bindOpenLiveSlice(p, call, id, gd, instance)
 							direct[id] = true
 							return true
 						}
@@ -613,6 +624,9 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	return e.fun(d.node)
 }
 func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
+	if s.liveSlice {
+		return e.emitOpenLiveSliceCall(n, s)
+	}
 	if s.open != nil {
 		return e.emitOpenScalarCall(n, s)
 	}

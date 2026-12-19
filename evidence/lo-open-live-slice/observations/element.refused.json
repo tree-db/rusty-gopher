@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"qual_element/source.go","line":17,"column":22,"detail":"open generic live slice reversal requires an admitted slice header with builtin scalar elements"}
