@@ -1,0 +1,11 @@
+{
+  "upstream_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "source_blob": "b6e5a14d4947cefe4cb438c7bdbbf0bdcc5e9780",
+  "tested_source_commit": "713879573aba1db1db9e373cd712288ef74d569d",
+  "tested_source_tree": "0a373397c3d7a2da50d1336c7cfc9bf9c2424538",
+  "tested_compiler_sha256": "663a5535e3b2d834b0191b00272ab883d21789068975107ff7890a02f96d4f12",
+  "predecessor_compiler_sha256": "d544af20ca242ae0b64dae0b4dea4acbb1287b7613dad1e85093702a6b56fd08",
+  "go": "go1.26.3 linux/amd64-v1 stock",
+  "rust": "rustc 1.93.1, go-free native execution, debug and opt-level=2",
+  "run_count": 60
+}
