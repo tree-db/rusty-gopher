@@ -1,0 +1,24 @@
+{
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "base": "cfaa7cb175385b69ced054bb3dac77da140d55b6",
+  "scope": "85 frozen Go by Example inputs, default frontend admission",
+  "replay_status_totals": {
+    "before": {
+      "admitted": 78,
+      "refused": 7
+    },
+    "after": {
+      "admitted": 79,
+      "refused": 6
+    }
+  },
+  "sole_admission_delta": [
+    "spawning-processes"
+  ],
+  "unchanged_existing_output_directories": 77,
+  "changed_existing_output_files": {
+    "execing-processes": [
+      "src/go_exec_replace.rs"
+    ]
+  }
+}

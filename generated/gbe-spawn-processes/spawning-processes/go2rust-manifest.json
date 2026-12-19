@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "spawning-processes.go",
+      "rust": "src/ported/spawning-processes.rs",
+      "package": "example.invalid/spawning-processes",
+      "role": "production",
+      "sha256": "928e2a97150e9dfbcad8d906eaa02db655ff25b9a66b1f187e56ea8979da4c67"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,14 @@
+{
+  "prior_pr_head": "cb93eab9e2b578841e486c41fd5c437a100714c8",
+  "candidate_sha256": "251c410ffb627cbc82c3dfd2fcb7e11686eb5a99e192b33f11551a8e1d270ae8",
+  "go": "1.26.3",
+  "rust": "1.93.1",
+  "go_vet": "pass",
+  "go_test_root_pass": 39,
+  "stdin_pipe_order": "unchanged explicit Start -> Write -> Close -> ReadAll -> Wait",
+  "cmd_output_order": "start both copiers -> wait and reap direct child -> join -> choose wait/status before copier errors",
+  "changed_archived_native_files": [
+    "spawning-processes/src/go_spawn_processes.rs"
+  ],
+  "descendant_fixture": "owned C helper, checks own direct predecessor is gone, verifier subreaps, no external traffic or Bash"
+}

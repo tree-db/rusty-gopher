@@ -1,0 +1,25 @@
+{
+  "execing-processes": {
+    "Cargo.lock": "86657b2e60ecec5a6bd5895ead332a4c8ebbab148b2bfea40247cfcd1c639089",
+    "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+    "go2rust-manifest.json": "9a09101adaf961a1b91c9be3656f69b2cd21b1063093aa4ef6ed61fe72eee4ad",
+    "src/go_env_command.rs": "80c59fb9a0c92e308e1ff0c71191234cd813f6913b98ab6b8767f5bf3bb16196",
+    "src/go_exec_replace.rs": "264ef2ed5d9b14596662d345790df315436ffe1ac5f7297b38bd7b1d77fc634f",
+    "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "src/groups/p_debfd0db2340046d/mod.rs": "512bfa8ff016829daca10b9ffb0cc48b90b11938ffdcdbb794397a4db9be0c96",
+    "src/main.rs": "3d15a65b433159a41cf0cb1dd14c804a14eaefeb5fba127c2ab03124fd305ec0",
+    "src/ported/execing-processes.rs": "991543534a7e6bc5d986a7f720b1b5b4f7f3ae701f495293b558e7ccbf27ba4d"
+  },
+  "spawning-processes": {
+    "Cargo.lock": "86657b2e60ecec5a6bd5895ead332a4c8ebbab148b2bfea40247cfcd1c639089",
+    "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+    "go2rust-manifest.json": "082429600375ff545eac0a29cd2d422568d794313301a264f34aa670b802ffee",
+    "src/go_env_command.rs": "80c59fb9a0c92e308e1ff0c71191234cd813f6913b98ab6b8767f5bf3bb16196",
+    "src/go_exec_replace.rs": "264ef2ed5d9b14596662d345790df315436ffe1ac5f7297b38bd7b1d77fc634f",
+    "src/go_spawn_processes.rs": "4cadaef1bfbb3282d2d991c1728e2a90b9ef0cf2e237aa98ec15324b4ab25b5f",
+    "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "src/groups/p_8fba42a3c93712ac/mod.rs": "3c36a1ac788f96435f37d0439e6b48b1dc25763be18aef945ef92b9473f81c2c",
+    "src/main.rs": "6d4a24eee053a3c0786bb9098df322daacb230f87571b369fc323b7b303d93fa",
+    "src/ported/spawning-processes.rs": "500537e16f8bb0087ea7302043886d5f04a776ff52fc64e47f31d1863479a8a1"
+  }
+}

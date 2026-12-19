@@ -1,0 +1,17 @@
+Before: unchanged upstream refused with unsupported import os; no output crate.
+GNU ls /usr/bin/ls sha256=833d6f9cf3ede2225d80eaa159ef78a141c92842a691179aec37d182cc808a5c
+GNU ls, private fixed cwd: Go/Rust debug/release agree
+same PID/argv/env/cwd/stdin/extra descriptor/stderr/status: Go/Rust debug/release agree
+PATH skips directory and nonexecutable; duplicate/raw env: Go/Rust debug/release agree
+lexical PATH cleanup: Go/Rust debug/release agree
+PATH unset: Go/Rust debug/release agree
+PATH empty: Go/Rust debug/release agree
+lookup miss: Go/Rust debug/release agree
+non-executable only: Go/Rust debug/release agree
+relative first: Go/Rust debug/release agree
+empty PATH component: Go/Rust debug/release agree
+invalid ELF returns ENOEXEC: Go/Rust debug/release agree
+unsupported runtime execerrdot override: both Rust profiles refuse
+renamed imports, reordered declarations, distinct argv0, arbitrary Go bytes: Go/Rust debug/release agree
+NUL in argv returns EINVAL: Go/Rust debug/release agree
+13 matched runtime cases x2 Rust profiles; 1 Rust-only runtime-profile refusal x2; 9 compile refusals; no Go in native build or execution PATH.

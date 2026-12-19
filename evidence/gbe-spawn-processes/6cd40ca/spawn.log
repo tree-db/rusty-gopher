@@ -1,0 +1,12 @@
+Baseline: {"code":"unsupported","path":"spawning-processes.go","line":39,"column":22,"detail":"generic function values are not lowered"}
+original-controlled-tools: Go=Rust debug/release; checked children: 4
+64 MiB stderr sender; parent peak KiB Go/Rust debug/Rust release: 2808 1460 1304
+bounded-stderr: Go=Rust debug/release; checked children: 4
+real-gnu-grep: Go=Rust debug/release; checked children: 3
+ignored-unstarted-pipe: Go=Rust debug/release; checked children: 3
+PATH-noexec-then-good: Go=Rust debug/release; checked children: 4
+PATH-miss: Go=Rust debug/release; checked children: 0
+PATH-relative: Go=Rust debug/release; checked children: 0
+no-implicit-shell-on-ENOEXEC: Go=Rust debug/release; checked children: 0
+typed-aliased-lookups-and-child-error: Go=Rust debug/release; checked children: 1
+9 runtime cases x2 Go-free Rust profiles; 6 Go-valid compile refusals; no shell run.

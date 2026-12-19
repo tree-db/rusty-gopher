@@ -1,0 +1,13 @@
+{
+  "base": "6cd40cad25424562a08d3293592cb5f366bd9e41",
+  "scope": "compiler inputs reconstructed from verified cfaa7cb Git archive plus the sole #336 root compiler source diff and verified official main.go blob; not a claim that the synthetic sparse staging index is the hosted tree",
+  "observed_main_go_blob": "c040ac9549950ec8fa1b44b781390cd78f27407d",
+  "compiler_input_hashes_sha256": "31e833cf10ca7a4d22f60df215d52ceee8e4478ec8d093829703b02d0197c97d",
+  "compiler_input_file_count": 402,
+  "baseline_sha256": "af6919e261476baddfdb865db23aa8d8e124f4287980a3ffac3ad20fe9ca0d7d",
+  "candidate_sha256": "8aae4b56b78fa8eba3ab9b9defa3e279b4cfa6478afaaf20de6a6fcc2d40090d",
+  "go_vet": "pass",
+  "go_compiler_test_roots": 39,
+  "go_compiler_test": "pass",
+  "generated_original_crates_identical_to_cfaa": true
+}

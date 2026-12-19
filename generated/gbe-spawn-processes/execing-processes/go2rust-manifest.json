@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "execing-processes.go",
+      "rust": "src/ported/execing-processes.rs",
+      "package": "example.invalid/gbe-exec-replay",
+      "role": "production",
+      "sha256": "bf68541d4768c22da37c06286f3bfdf6dc3bf38f6e1b5dd69e6d9c9da1209a6f"
+    }
+  ],
+  "not_selected": null
+}
