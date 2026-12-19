@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build two exact Go→Rust compiler trees, run existing benchmark drivers, or audit receipts."""
 import argparse
+import csv
 import hashlib
 import json
 import math
@@ -18,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_paired as paired
 
 LANES = ('before', 'after')
+PGX_APPEND_RAW_COLUMNS = ['mode','width','batch','capacity','round','position','lane','ops','total','checksum']
 def need(ok, message):
     if not ok:
         raise ValueError(message)
@@ -121,8 +123,13 @@ def plain_path(raw, *, new=False):
             need(stat.S_ISDIR(entry.lstat().st_mode),'symlink or non-directory on chosen output path')
     return path
 
-def read_plan_at(repo,p,app):
+def read_plan_at(repo,p,app,receipt):
     if p['cases'][app]['format']=='pgx-append':
+        # The legacy auditor can infer several benchmark formats. This suite
+        # expects its fixed 24-condition pgx grid, not whatever the CSV names.
+        with (receipt/'raw.csv').open(newline='',encoding='utf-8') as f:
+            columns=next(csv.reader(f,strict=True),[])
+        need(columns==PGX_APPEND_RAW_COLUMNS,app+': pgx-append receipt dimensions/units')
         return None
     path='benchmarks/'+app+'/verification-plan.json'
     return json.loads(git(repo,'show',p['after']['tree']+':'+path))
@@ -235,7 +242,7 @@ def audit(repo, plan_path, out):
         if 'generated_sha256' in p['cases'][name]:
             need(actual==p['cases'][name]['generated_sha256'],name+': generated source disagrees with trusted plan')
         effects=[]
-        count,rows=paired.audit(d,plan=read_plan_at(repo,p,name),effects=effects)
+        count,rows=paired.audit(d,plan=read_plan_at(repo,p,name,d),effects=effects)
         result[name]={'conditions':count, 'samples':rows, 'effects':effects}
     return result
 
@@ -316,7 +323,7 @@ def main():
         for k in LANES:
             print(k+': '+identity_note(a.repo,p[k],meta['sources'][k]['actual_commit']))
         print(f'Verified {len(result)} workloads; {sum(v["samples"] for v in result.values())} individual process measurements. No cross-workload score.')
-    except (ValueError,KeyError,TypeError,OSError,subprocess.CalledProcessError) as e:
+    except (ValueError,KeyError,TypeError,OSError,csv.Error,subprocess.CalledProcessError) as e:
         print(str(e),file=sys.stderr);return 1
     return 0
 

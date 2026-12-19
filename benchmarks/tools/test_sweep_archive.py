@@ -1,12 +1,54 @@
 #!/usr/bin/env python3
 """Negative-check a COPY of a real complete extracted sweep; never modify input."""
 import argparse
+import csv
+import itertools
 from pathlib import Path
 import shutil
 import sys
 import tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import sweep
+
+def check_pgx_receipt_format(repo, plan, out):
+    # Keep the source, driver digests and provenance real, but substitute a
+    # different internally valid benchmark grid, including its effect ledger.
+    for name, spec in sweep.load(plan)['cases'].items():
+        if spec['format']!='pgx-append':
+            continue
+        d=out/'receipts'/name
+        raw,summary,ledger=d/'raw.csv',d/'summary.csv',out/'effects.json'
+        original={f:f.read_bytes() for f in (raw,summary,ledger)}
+        try:
+            meta=sweep.load(d/'environment.json')
+            dims=('kind','bytes','reversed'); lanes=('go','before','after')
+            orders=list(itertools.permutations(lanes))
+            with raw.open('w',newline='') as rf, summary.open('w',newline='') as sf:
+                rows,medians=csv.writer(rf),csv.writer(sf)
+                rows.writerow([*dims,'round','position','lane','calls','elapsed_ns','checksum'])
+                medians.writerow([*dims,*lanes])
+                cases=itertools.product(('ascii','utf8','invalid'),('16','128'),('False','True'))
+                for case in cases:
+                    for rnd in range(meta['rounds']):
+                        for pos,lane in enumerate(orders[rnd%len(orders)]):
+                            rows.writerow([*case,rnd,pos,lane,meta['calls'],11*meta['calls'],622])
+                    medians.writerow([*case,11,11,11])
+            effects=[]
+            conditions,samples=sweep.paired.audit(d,effects=effects)
+            report=sweep.load(ledger)
+            report[name]={'conditions':conditions,'samples':samples,'effects':effects}
+            sweep.store(ledger,report)
+            try:
+                sweep.verified(repo,plan,out)
+            except ValueError as e:
+                if str(e)!=name+': pgx-append receipt dimensions/units':
+                    raise
+            else:
+                raise AssertionError('pgx-append accepted valid string-range receipts')
+        finally:
+            for f,contents in original.items():
+                f.write_bytes(contents)
+
 
 def check(repo, plan, archive):
     sweep.verified(repo,plan,archive)
@@ -33,8 +75,9 @@ def check(repo, plan, archive):
                 p=sweep.load(f);p['sources']['before']['witness']='invalid';sweep.store(f,p)
             else:f.write_bytes(contents+b'\n// unrelated benchmark work\n')
             rejects(verify);f.write_bytes(contents)
+        check_pgx_receipt_format(repo,plan,out)
         verify()
-    print('Real-archive source, drivers, symlinks, provenance, effects negatives rejected; original unchanged.')
+    print('Real-archive source, drivers, symlinks, provenance, effects and workload-format negatives rejected; original unchanged.')
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
