@@ -114,6 +114,7 @@ jobs:
           path: .ci-inputs/iterx
           persist-credentials: false
       - name: Verify unchanged iterx examples and downstream native API
+        id: verify-iterx
         timeout-minutes: 5
         shell: bash
         run: |
@@ -126,6 +127,9 @@ jobs:
           if timeout --signal=TERM --kill-after=10s 240s bash scripts/verify/verify-iterx-push-sequences.sh \
               "$compiler" .ci-inputs/iterx "$scratch/results"; then
             echo "Both original examples and 19 separate API rows matched in Rust debug and release."
+            evidence="$RUNNER_TEMP/iterx-native-evidence"
+            python3 -IB tooling/ci/stage_iterx_evidence.py "$scratch/results" "$compiler" "$evidence"
+            printf 'evidence-directory=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
           else
             rc=$?
             for log in "$scratch"/results/*.log "$scratch"/results/*.stderr "$scratch"/results/*.json; do
@@ -133,6 +137,14 @@ jobs:
             done
             exit "$rc"
           fi
+      - name: Archive the verified iterx Rust source and ABI evidence
+        if: steps.verify-iterx.outcome == 'success' && steps.verify-iterx.outputs.evidence-directory != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: iterx-native-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify-iterx.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
