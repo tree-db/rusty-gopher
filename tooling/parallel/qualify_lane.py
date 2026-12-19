@@ -57,15 +57,22 @@ def git_args(repo, *cmd):
             "-C", str(repo), *cmd]
 
 
+def git_env(*, local_fetch=False):
+    # Neither a missing commit preflight nor a missing checkout object may
+    # implicitly fetch/promote data from a partial clone's promisor remote.
+    return {**os.environ, "GIT_NO_LAZY_FETCH": "1",
+            "GIT_ALLOW_PROTOCOL": "file" if local_fetch else ""}
+
+
 def git(repo, *cmd):
-    return output(git_args(repo, *cmd))
+    return output(git_args(repo, *cmd), env=git_env())
 
 
 def check_files(tree, head):
     # Pipeline one NUL-framed tree listing rather than invoking Git for each
     # path. Hash raw bytes like Git hashes a blob, without clean/EOL filters
     # or index stat shortcuts (which can hide changed materialized files).
-    records = subprocess.check_output(git_args(tree, "ls-tree", "-r", "-z", head))
+    records = subprocess.check_output(git_args(tree, "ls-tree", "-r", "-z", head), env=git_env())
     plain_dirs = {tree}
     require(stat.S_ISDIR(tree.lstat().st_mode), "checkout is not a plain directory")
     for record in records.split(b"\0")[:-1]:
@@ -101,7 +108,7 @@ def check_files(tree, head):
 def check(tree, head):
     require(git(tree, "rev-parse", "HEAD") == head, "checkout is not the requested head")
     detached = subprocess.run(git_args(tree, "symbolic-ref", "--quiet", "HEAD"),
-                              stdout=subprocess.DEVNULL, check=False).returncode
+                              stdout=subprocess.DEVNULL, check=False, env=git_env()).returncode
     require(detached == 1, "checkout HEAD is not detached")
     require(not git(tree, "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching"),
             "checkout has changes or build artifacts; create a new lane, or clean it explicitly")
@@ -112,7 +119,16 @@ def checkout(repo, destination, head):
     if not destination.exists():
         with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
             p = Path(tmp) / "tree"
-            git(repo, "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", str(repo), str(p))
+            # A shallow clone may omit an object reachable only via
+            # FETCH_HEAD or a remote-tracking ref. Fetch the literal local
+            # object instead of relying on clone's branch selection.
+            p.mkdir()
+            git(p, "init", "--quiet", "--object-format=sha1")
+            output(git_args(p, "fetch", "--quiet", "--depth=1", "--no-tags",
+                            "--no-recurse-submodules", "--", str(repo), head),
+                   env=git_env(local_fetch=True))
+            require(git(p, "rev-parse", "--verify", "FETCH_HEAD^{commit}") == head,
+                    "local fetch did not materialize the exact requested commit")
             git(p, "checkout", "--quiet", "--detach", head)
             check(p, head)
             p.rename(destination)

@@ -18,6 +18,59 @@ print(json.dumps(d))
 
 
 class TestQualification(unittest.TestCase):
+    def test_shallow_fetch_head_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream, shallow = root / "upstream", root / "shallow"
+            def git(cwd, *args):
+                return subprocess.check_output(["git", "-C", cwd, *args], text=True).strip()
+            upstream.mkdir()
+            git(upstream, "init", "-q")
+            def commit(value):
+                (upstream / "go.mod").write_text("module example.invalid/identity\n\ngo 1.23\n")
+                (upstream / "main.go").write_text(f'package main\nfunc main(){{println("{value}")}}\n')
+                git(upstream, "add", ".")
+                git(upstream, "-c", "user.email=test@example.invalid", "-c", "user.name=test",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", value)
+                return git(upstream, "rev-parse", "HEAD")
+            tip = commit("ordinary-local-branch")
+            subprocess.run(["git", "clone", "--quiet", "--depth=1", upstream.as_uri(), shallow], check=True)
+            fetched_head = commit("local-pin-not-on-any-ref")
+            git(shallow, "remote", "remove", "origin")
+            git(shallow, "fetch", "--quiet", "--depth=1", upstream, fetched_head)
+            self.assertEqual(git(shallow, "rev-parse", "--is-shallow-repository"), "true")
+            self.assertEqual(git(shallow, "rev-parse", "FETCH_HEAD"), fetched_head)
+            self.assertEqual(git(shallow, "for-each-ref", "--contains=" + fetched_head), "")
+            self.assertEqual(git(shallow, "rev-parse", "HEAD"), tip)
+
+            def run(lane, sha):
+                return subprocess.run([sys.executable, TOOL, "--repo", shallow, "--state", root / "state",
+                    "--lane", lane, "--head", sha, "--", sys.executable, "-c",
+                    "import pathlib; print(pathlib.Path('main.go').read_text())"],
+                    text=True, capture_output=True)
+            for lane, sha, value in (("fetched", fetched_head, "local-pin-not-on-any-ref"),
+                                      ("ordinary", tip, "ordinary-local-branch")):
+                r = run(lane, sha)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(value, r.stdout)
+            self.assertNotEqual(run("absent", "1"*40).returncode, 0)
+            self.assertFalse((root / "state" / ("1"*40)).exists())
+            self.assertEqual(git(shallow, "for-each-ref", "--contains=" + fetched_head), "")
+
+            missing = commit("must-not-fetch-from-promisor")
+            git(shallow, "config", "remote.origin.url", str(upstream))
+            git(shallow, "config", "remote.origin.promisor", "true")
+            git(shallow, "config", "remote.origin.partialclonefilter", "blob:none")
+            objects = shallow / ".git/objects"
+            before = sorted(f.relative_to(objects) for f in objects.rglob("*"))
+            refused = run("absent-promisor", missing)
+            self.assertNotEqual(refused.returncode, 0, refused.stdout)
+            self.assertFalse((root / "state" / missing).exists())
+            self.assertEqual(sorted(f.relative_to(objects) for f in objects.rglob("*")), before)
+            self.assertNotEqual(subprocess.run(["git", "-C", shallow, "cat-file", "-e", missing],
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""},
+                capture_output=True).returncode, 0)
+
     def test_isolation_locking_identity_and_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
