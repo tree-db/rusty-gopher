@@ -7,10 +7,16 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"strings"
 	"testing"
 )
 
-func scanReceiverEndianProofs(t *testing.T, file string, src []byte) map[string]int64 {
+type receiverWindowProbe struct {
+	receiverEndianWindow
+	byteRead string
+}
+
+func scanReceiverEndianProofs(t *testing.T, file string, src []byte) map[string]receiverWindowProbe {
 	t.Helper()
 	fs := token.NewFileSet()
 	f, err := parser.ParseFile(fs, file, src, 0)
@@ -26,16 +32,17 @@ func scanReceiverEndianProofs(t *testing.T, file string, src []byte) map[string]
 	}
 	p := &Package{Type: pkg, Info: info, GoPackage: GoPackage{ImportPath: pkg.Path()}}
 	e := Emitter{p: p, c: &Compiler{pkgs: map[string]*Package{pkg.Path(): p}, hasStandardAuditBinary: true}}
-	out := map[string]int64{}
+	out := map[string]receiverWindowProbe{}
 	for _, d := range f.Decls {
 		if fn, ok := d.(*ast.FuncDecl); ok {
 			sig := info.Defs[fn.Name].Type().(*types.Signature)
 			checked := e.planReceiverEndianReads(fn, sig)
-			for _, w := range checked {
+			e.receiverEndianReads = checked
+			for call, w := range checked {
 				if _, exists := out[fn.Name.Name]; exists {
 					t.Fatalf("unexpected multiple matched calls in %s", fn.Name.Name)
 				}
-				out[fn.Name.Name] = w.width
+				out[fn.Name.Name] = receiverWindowProbe{w, e.emitReceiverIndexByte(call)}
 			}
 		}
 	}
@@ -78,8 +85,8 @@ func (c *Cursor) Shadowed() uint16 { return local.Uint16(c.Data[c.Pos:]) }
 		t.Fatalf("eligible = %v; want %v", got, want)
 	}
 	for k, width := range want {
-		if got[k] != width {
-			t.Errorf("%s width = %d; want %d", k, got[k], width)
+		if got[k].width != width {
+			t.Errorf("%s width = %d; want %d", k, got[k].width, width)
 		}
 	}
 }
@@ -91,7 +98,34 @@ func TestReceiverEndianWindowPinnedPGIO(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := scanReceiverEndianProofs(t, file, src)
-	if len(got) != 3 || got["Uint16"] != 2 || got["Uint32"] != 4 || got["Uint64"] != 8 {
-		t.Fatalf("expected exactly three original cursor methods; got %v", got)
+	want := map[string]int64{"Uint16": 2, "Uint32": 4, "Uint64": 8, "CString": receiverByteScan}
+	if len(got) != len(want) {
+		t.Fatalf("eligible methods = %v; want exactly %v", got, want)
+	}
+	for method, width := range want {
+		if probe, ok := got[method]; !ok || probe.width != width {
+			t.Fatalf("%s proof = %v; want width/mode %d", method, probe, width)
+		}
+	}
+	probe := got["CString"]
+	if probe.receiver.Name() != "r" || probe.buffer.Name() != "s" || probe.offset.Name() != "rp" ||
+		!types.Identical(probe.buffer.Type(), types.NewSlice(types.Typ[types.Byte])) ||
+		!types.Identical(probe.offset.Type(), types.Typ[types.Int]) {
+		t.Fatalf("unexpected CString receiver window: %v", probe.receiverEndianWindow)
+	}
+	// Check the emitted sequence: use the visible length (not capacity),
+	// then borrow and scan precisely the suffix for the zero byte.
+	code := probe.byteRead
+	for _, step := range []string{
+		`g_r.with(|_g_byte_row| { let _g_byte_src = &_g_byte_row.g_s`,
+		`usize::try_from(_g_byte_row.g_rp)`,
+		`assert!(_g_byte_lo <= _g_byte_src.len() as usize`,
+		`_g_byte_src.with_values(|_g_byte_values| crate::go_std::index_byte_values(&_g_byte_values[_g_byte_lo..], 0u8))`,
+	} {
+		i := strings.Index(code, step)
+		if i == -1 {
+			t.Fatalf("CString window missing ordered step %q: %s", step, probe.byteRead)
+		}
+		code = code[i+len(step):]
 	}
 }

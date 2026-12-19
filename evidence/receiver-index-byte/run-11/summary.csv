@@ -1,0 +1,15 @@
+app,case,mode,go,before,after
+pgio-cstrings,single-short,time,10.967,59.861,59.037
+pgio-cstrings,single-short,alloc,0.0,1.0,1.0
+pgio-cstrings,single-long,time,80.166,375.719,358.236
+pgio-cstrings,single-long,alloc,0.0,1.0,1.0
+pgio-cstrings,early-tail,time,12.176,59.099,58.797
+pgio-cstrings,early-tail,alloc,0.0,1.0,1.0
+pgio-cstrings,packed-64,time,545.944,1900.871,1675.299
+pgio-cstrings,packed-64,alloc,0.0,1.0,1.0
+pgio-cstrings,packed-512,time,4424.806,14668.229,12472.051
+pgio-cstrings,packed-512,alloc,0.0,1.0,1.0
+pgio-cstrings,missing,time,273.527,506.985,489.848
+pgio-cstrings,missing,alloc,2.027,7.012,7.012
+pgio-cstrings,sticky,time,285.784,518.122,516.759
+pgio-cstrings,sticky,alloc,2.023,7.012,7.012
