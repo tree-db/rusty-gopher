@@ -237,6 +237,7 @@ type Compiler struct {
 	rangeOnly            map[*types.Func]map[int]bool
 	testHelpers          map[*types.Func]*testHelper
 	testRoots            map[*types.Func]bool
+	testOnlyCommand      *Package
 	genericContext       *types.Context
 	fs                   *token.FileSet
 	pkgs                 map[string]*Package
@@ -826,7 +827,16 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		c.checkRebuiltFmtCalls(external)
 	}
 	if external != nil || rootSelectionMode(tests) {
-		c.markTestOnly(primary)
+		if tests == unitExamplesMode && external == nil && primary != nil && primary.Name == "main" &&
+			len(primary.GoFiles) == 0 && len(primary.TestGoFiles) > 0 && primary.Type.Scope().Lookup("main") == nil {
+			// Root selection already retained a real same-package Go test
+			// graph. This package has no ordinary command source, so emit
+			// only Rust's library test harness, not a fabricated entry point.
+			c.testOnlyCommand = primary
+			c.markTestOnly(nil)
+		} else {
+			c.markTestOnly(primary)
+		}
 	}
 	return c
 }
@@ -4307,7 +4317,7 @@ func (c *Compiler) emit() {
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		pn := packageName(k)
-		if p.Name == "main" {
+		if p.Name == "main" && p != c.testOnlyCommand {
 			if mainName != "" {
 				fail("commands", "multiple command packages need multiple Cargo targets")
 			}
