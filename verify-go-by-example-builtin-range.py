@@ -80,7 +80,16 @@ def live_map(stdout):
 def exercise_oracles():
     good = b"sum: 9\nindex: 1\na -> apple\nb -> banana\nkey: b\nkey: a\n0 103\n1 111\n"
     assert lesson(good) == "a/b"
-    assert lesson(good.replace(b"a -> apple\nb -> banana", b"b -> banana\na -> apple")) == "b/b"
+    # Every pair of legal block orders is admitted independently, even
+    # when the native runtime never happens to observe all four.
+    examples = {
+        "a/a": (b"a -> apple\nb -> banana\n", b"key: a\nkey: b\n"),
+        "a/b": (b"a -> apple\nb -> banana\n", b"key: b\nkey: a\n"),
+        "b/a": (b"b -> banana\na -> apple\n", b"key: a\nkey: b\n"),
+        "b/b": (b"b -> banana\na -> apple\n", b"key: b\nkey: a\n"),
+    }
+    for branch, (values, keys) in examples.items():
+        assert lesson(b"sum: 9\nindex: 1\n" + values + keys + b"0 103\n1 111\n") == branch
     control = b"first:a=A\nnext:c=C*\n" + b'remain:2 a=true:"A" b=false:"" c=true:"C*"\n'
     assert live_map(control) == "a"
     invalid = [
@@ -134,7 +143,9 @@ def main():
         assert run(["go", "env", "GOVERSION"], top, env) == b"go1.26.3\n"
         compiler_go = run(["go", "version", "-m", str(compiler)], top, env).splitlines()[0].split()[-1]
         assert compiler_go == b"go1.26.3"
-        assert run(["rustc", "--version"], top, env).split()[1] == b"1.93.1"
+        rust_meta = run(["rustc", "-vV"], top, env).decode().splitlines()
+        rust_host = [line.removeprefix("host: ") for line in rust_meta if line.startswith("host: ")]
+        assert rust_meta[0].split()[1] == "1.93.1" and rust_host == ["x86_64-unknown-linux-gnu"], rust_meta
         checkout = (upstream / ".git").exists()
         if checkout:
             assert run(["git", "rev-parse", "HEAD"], upstream, env).strip().decode() == UPSTREAM_COMMIT
@@ -201,8 +212,10 @@ def main():
                                 "verification": "git-and-bytes" if checkout else "pinned-snapshot-bytes"},
                    "compiler": {"merged": MERGED_COMPILER, "merged_tree": MERGED_TREE,
                                 "built": BUILT_COMPILER, "built_tree": BUILT_TREE, "sha256": COMPILER_SHA},
+                   "toolchains": {"go": "go1.26.3 linux/amd64 v1", "rustc_verbose": rust_meta,
+                                  "native_rust_host": rust_host[0]},
                    "observed_order_counts": all_profiles, "repetitions_per_profile": 16,
-                   "oracle_corruption_controls": 8}
+                   "oracle_corruption_controls": 8, "oracle_legal_map_block_combinations": 4}
         payload = json.dumps(receipt, indent=2, sort_keys=True) + "\n"
         if evidence is not None:
             (evidence / "receipt.json").write_text(payload)
