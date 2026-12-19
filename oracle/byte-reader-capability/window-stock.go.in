@@ -1,0 +1,28 @@
+package bzip2
+
+import ("fmt";"io")
+
+func beforeAliases() {
+	// This constructor and bit-consumption path is original Go 1.26.3.
+	s := &state{data: []byte{18, 52, 86}}
+	fb := newBitReader(s)
+	a := fb.ReadBits(4)
+	b := fb.ReadBits(12)
+	c := fb.ReadBits(8)
+	missing := fb.ReadBits(1)
+	fallbackEOF := fb.Err() == io.ErrUnexpectedEOF
+	fmt.Println("fallback", a, b, c, missing, fallbackEOF, s.reads, s.next)
+
+	d := &dual{arr: []byte{18, 52, 86}}
+	db := newBitReader(d)
+	empty := db.ReadBits(0)
+	readsBefore := d.reads
+	bytesBefore := d.bytes
+	d.arr[0] = 127
+	ab := db.ReadBits(16)
+	cb := db.ReadBits(8)
+	eob := db.ReadBits(1)
+	byteEOF := db.Err() == io.ErrUnexpectedEOF
+	fmt.Println("byte-first", empty, readsBefore, bytesBefore, ab, cb, eob, byteEOF, d.reads, d.bytes)
+
+}

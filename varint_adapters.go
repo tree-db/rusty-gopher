@@ -85,8 +85,12 @@ func (c *Compiler) byteReaderAdapters(rt []byte, provided []string) ([]byte, []s
 		}
 		core := strings.ReplaceAll(byteReaderRuntime, "__BUFFER_VARIANT__", variants)
 		core = strings.ReplaceAll(core, "__BUFFER_ARM__", arms)
-		rt = append(rt, []byte(core)...)
+		rt = append(rt, []byte(c.enableByteReaderCapabilities(core))...)
 		provided = append(provided, "io.ByteReader (closed *bytes.Reader and *bytes.Buffer handles)")
+		if c.byteReaderCapability {
+			rt = append(rt, []byte(c.byteReaderCapabilityStockRuntime())...)
+			provided = append(provided, "io.Reader to io.ByteReader (exact comma-ok capability)")
+		}
 	}
 	if c.usesBinaryReadUvarint {
 		rt = append(rt, []byte(binaryReadUvarintRuntime)...)

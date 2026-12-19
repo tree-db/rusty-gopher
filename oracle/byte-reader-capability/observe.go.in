@@ -1,0 +1,108 @@
+package bzip2
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"strings"
+)
+
+type state struct {
+	data []byte
+	reads int
+	next int
+}
+
+// Deliberate zero progress, then one byte, then two bytes together with EOF.
+// Exactly how much state and which exception are retained is observable.
+func (s *state) Read(p []byte) (int, error) {
+	s.reads++
+	if s.reads == 1 { return 0, nil }
+	if s.next == 0 {
+		p[0] = s.data[0]
+		s.next++
+		return 1, nil
+	}
+	if s.next < len(s.data) {
+		p[0] = s.data[s.next]
+		p[1] = s.data[s.next+1]
+		s.next += 2
+		return 2, io.EOF
+	}
+	return 0, io.EOF
+}
+
+type dual struct {
+	arr []byte
+	reads int
+	bytes int
+}
+
+func (d *dual) Read(p []byte) (int, error) {
+	d.reads++
+	p[0] = 253
+	return 1, io.EOF
+}
+
+func (d *dual) ReadByte() (byte, error) {
+	if d == nil { return 78, io.EOF }
+	if d.bytes >= len(d.arr) { return 0, io.EOF }
+	b := d.arr[d.bytes]
+	d.bytes++
+	return b, nil
+}
+
+type holder struct { r io.ByteReader }
+
+func (h *holder) bind(s io.Reader) bool {
+	r, ok := s.(io.ByteReader)
+	if !ok && s != nil {
+		r = bufio.NewReader(s)
+	}
+	h.r = r
+	return ok
+}
+
+func Observe() {
+	beforeAliases()
+
+	h := new(holder)
+	source := []byte{1, 2, 3}
+	raw := bytes.NewReader(source)
+	choseBytes := h.bind(raw)
+	source[0] = 9
+	first, firstErr := h.r.ReadByte()
+	buf := make([]byte, 1)
+	n, nextErr := raw.Read(buf)
+	fmt.Println("bytes-reader alias", choseBytes, first, firstErr == nil, n, nextErr == nil, buf[0])
+
+	backing := []byte{33, 44}
+	store := bytes.NewBuffer(backing)
+	choseBuffer := h.bind(store)
+	backing[0] = 55
+	first, firstErr = h.r.ReadByte()
+	n, nextErr = store.Read(buf)
+	fmt.Println("bytes-buffer alias", choseBuffer, first, firstErr == nil, n, nextErr == nil, buf[0])
+
+	txt := strings.NewReader("\xffx")
+	choseText := h.bind(txt)
+	first, firstErr = h.r.ReadByte()
+	n, nextErr = txt.Read(buf)
+	fmt.Println("string-reader alias", choseText, first, firstErr == nil, n, nextErr == nil, buf[0])
+
+	rb := bufio.NewReaderSize(bytes.NewReader([]byte{11, 22, 33}), 16)
+	same := bufio.NewReaderSize(rb, 16)
+	choseBuffered := h.bind(same)
+	first, firstErr = h.r.ReadByte()
+	next, leftErr := rb.ReadByte()
+	fmt.Println("buffered-reader alias", choseBuffered, rb == same, first, firstErr == nil, next, leftErr == nil)
+
+	var typed *dual
+	choseTypedNil := h.bind(typed)
+	first, firstErr = h.r.ReadByte()
+	assertedIsNil := h.r == nil
+	fmt.Println("typed nil", choseTypedNil, assertedIsNil, first, firstErr == io.EOF)
+	choseNil := h.bind(nil)
+	fmt.Println("nil interface", choseNil, h.r == nil)
+}

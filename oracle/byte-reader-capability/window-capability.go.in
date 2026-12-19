@@ -1,0 +1,32 @@
+package bzip2
+
+import (
+	"fmt"
+	"io"
+)
+
+// Independent capabilities oracle, not original stock production. Its
+// peer window-stock fixture exercises the unchanged stock file instead.
+func beforeAliases() {
+	s := &state{data: []byte{18, 52, 86}}
+	fb := new(holder)
+	selected := fb.bind(s)
+	a, ae := fb.r.ReadByte()
+	b, be := fb.r.ReadByte()
+	c, ce := fb.r.ReadByte()
+	missing, e := fb.r.ReadByte()
+	fmt.Println("fallback", selected, a, b, c, missing, ae == nil, be == nil, ce == nil, e == io.EOF, s.reads, s.next)
+
+	d := &dual{arr: []byte{18, 52, 86}}
+	db := new(holder)
+	selected = db.bind(d)
+	readsBefore := d.reads
+	bytesBefore := d.bytes
+	d.arr[0] = 127
+	a, ae = db.r.ReadByte()
+	b, be = db.r.ReadByte()
+	c, ce = db.r.ReadByte()
+	missing, e = db.r.ReadByte()
+	fmt.Println("byte-first", selected, readsBefore, bytesBefore, a, b, c, missing,
+		ae == nil, be == nil, ce == nil, e == io.EOF, d.reads, d.bytes)
+}

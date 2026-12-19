@@ -81,7 +81,7 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 		fail("stdlib-profile", "native bufio requires the current builtin error identity profile")
 	}
 	top.WriteString("pub mod go_native_bufio;\n")
-	c.files["src/go_native_bufio.rs"] = nativeBufioRuntime
+	c.files["src/go_native_bufio.rs"] = c.bufferedByteReaderAdapter()
 	// Buffer wrappers round-trip identity through the exact io interface
 	// only when this adapter is used. Do not perturb established io output.
 	runtime := string(io)
