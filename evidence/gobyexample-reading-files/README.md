@@ -1,0 +1,5 @@
+# Unmodified Reading Files under the default Linux regular-file profile
+
+The unchanged pinned lesson uses a real private input file and one actual file cursor. Go and both Go-free Rust profiles match raw stdout bytes and scoped Go-style error payloads and exit codes. Cases cover full read, bounded short read, signed seek, read-at-least and unexpected EOF, missing file, and terminal buffered Peek. A separate private synthetic FIFO case is rejected by Rust before opening; the Go reference is not run on a FIFO, which is outside this profile. The verifier checks input bytes are never changed. Six Go-valid out-of-scope snippets refuse before creating a crate.
+
+The recipe is in GBE-READING-FILES.md and verify-gbe-reading-files.py at repository root. Use only a fresh private absolute TMPDIR, regular leaves and stable inputs. Examples and complete generated Rust crates are preserved; raw private synthetic fixture and stdout/stderr payload bytes are archived as base64 so no output bytes are normalized. Panic frames and unrestricted filesystem semantics are outside scope.
