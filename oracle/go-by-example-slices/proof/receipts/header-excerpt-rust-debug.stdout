@@ -1,0 +1,5 @@
+uninit: [] true true
+emp: [  ] len: 3 cap: 3
+set: [a b c]
+get: c
+len: 3

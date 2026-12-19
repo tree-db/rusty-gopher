@@ -1,0 +1,29 @@
+{
+  "compiler_sha256": "a16e97df961e40b8c6071c5395318ca12ad444baaab77b9970299fef2d95d7f5",
+  "compiler_source_commit": "d0cd4fb9f1e6bcfc475d53ba398ba25107beb140",
+  "compiler_source_tree": "9de5d9c023661c56ebd95157e4dd416ba3d96afc",
+  "default_excerpt_control_cases": 4,
+  "default_go_valid_atomic_refusals": 5,
+  "default_replay_whole_lesson": "atomic unsupported builtin append, slices.go line 46",
+  "inherited_recursion_emitted_crate_identical": true,
+  "native": "Go-free Cargo debug and release after removing temporary Go sources",
+  "native_default_unchanged_lesson": false,
+  "stdout_each_go_debug_release": {
+    "header-controls": "42b2e5bbf73285391920cd8153ab04404e914497d967aaf5996701f3f0eb0edf",
+    "header-excerpt": "45079669396232b43542fcda1831df1477bea0c5e114369c151d335183684a82",
+    "original": "eb4ad3db8677a030a47d572a372555c99b9152a73e446f2b1c545f3d6aede36c",
+    "ragged-controls": "b45844bfd296c3f44425d650c79880daa5ca6d945e2353eb231be8264435f276",
+    "ragged-excerpt": "18c36f571fbae6c2910caf832465023ea1419186c23911782a3786e10f25b013"
+  },
+  "toolchains": {
+    "go": "go1.26.3 linux/amd64 v1",
+    "rust": "rustc 1.93.1"
+  },
+  "upstream_git_blob": "e9939eddbc8e51d88909fee1d061728ba791827d",
+  "upstream_git_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "upstream_source_sha256": "8935053f17369f2769d93460588c725a0d44b0aa474cdf211f468681c16b3586",
+  "verifier_commit": "cedb06550443ff5127a4df561cf08fb8591358e3",
+  "verifier_sha256": "41efe13e7e16e502f0af4a4440e58a68aa322992913fb0e881962085b2076ce7",
+  "whole_lesson_go_oracle_flag": "-gcflags=all=-d=variablemakethreshold=0",
+  "whole_lesson_profile": "--append-profile go1.26.3-linux-amd64-v1-heap"
+}

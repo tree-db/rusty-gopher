@@ -419,6 +419,7 @@ type Compiler struct {
 	usesDefaultFloatPrint64  bool
 	plainSlicePrints         map[*ast.CallExpr]*plainSlicePrintScope
 	usesPlainSlicePrint      bool
+	usesPlainRaggedIntPrint  bool
 	closedPrintlnDecls      map[*ast.ValueSpec]bool
 	closedPrintlnCalls      map[*ast.CallExpr]*plainSlicePrintScope
 	stringTransformCalls    map[*ast.CallExpr]stringTransform
@@ -4978,6 +4979,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesPlainSlicePrint {
 			ts += plainSlicePrintRuntime
+		}
+		if c.usesPlainRaggedIntPrint {
+			ts += plainRaggedIntPrintRuntime
 		}
 		if c.usesVariadicIntStdout {
 			ts += variadicIntStdoutRuntime

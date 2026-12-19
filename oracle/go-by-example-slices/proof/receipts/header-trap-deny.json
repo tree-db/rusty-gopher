@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"slices.go","line":5,"column":46,"detail":"separate a map, pointer or slice read from sibling calls into separate statements"}
