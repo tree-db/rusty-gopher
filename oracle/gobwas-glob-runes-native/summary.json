@@ -1,0 +1,221 @@
+{
+  "compiler_sha256": "aa3e5866c1e87db6928cad3654bf48ac44916579f43f26ee53a3f45693736fe9",
+  "go_blobs": {
+    "LICENSE": "9d4735cad9f434ef007101e065ff31b01c47b539",
+    "util/runes/runes.go": "a72355641072ee6111e8ddbde4eff8a3cf9a539b",
+    "util/runes/runes_test.go": "54498eb8e518c0fa35c86c292d48b94a3097a0d7"
+  },
+  "negative": {
+    "address": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 40,
+        "detail": "rune test helper callback must only observe rune contents",
+        "line": 22,
+        "path": "fixture_test.go"
+      }
+    },
+    "alternate-mutator": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 66,
+        "detail": "rune test helper callback must only observe rune contents",
+        "line": 22,
+        "path": "fixture_test.go"
+      }
+    },
+    "capacity": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 40,
+        "detail": "rune test helper callback must only observe rune contents",
+        "line": 22,
+        "path": "fixture_test.go"
+      }
+    },
+    "closure": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 40,
+        "detail": "rune test helper callback must only observe rune contents",
+        "line": 22,
+        "path": "fixture_test.go"
+      }
+    },
+    "constructor-escape": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 35,
+        "detail": "rune table constructor may only initialize proved tables",
+        "line": 22,
+        "path": "fixture_test.go"
+      }
+    },
+    "constructor-side-effect": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 22,
+        "detail": "rune constructor table requires a total scalar-to-row constructor",
+        "line": 9,
+        "path": "fixture_test.go"
+      }
+    },
+    "row-capacity": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 23,
+        "detail": "rune constructor table fields must only observe rune contents",
+        "line": 17,
+        "path": "fixture_test.go"
+      }
+    },
+    "slot-write": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 40,
+        "detail": "rune test helper callback must only observe rune contents",
+        "line": 22,
+        "path": "fixture_test.go"
+      }
+    },
+    "table-escape": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 35,
+        "detail": "rune constructor table permits only fresh ranges or a proved test-helper argument",
+        "line": 22,
+        "path": "fixture_test.go"
+      }
+    },
+    "unstable-string": {
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refusal": {
+        "code": "unsupported",
+        "column": 29,
+        "detail": "rune constructor table arguments must be stable scalar values",
+        "line": 9,
+        "path": "fixture_test.go"
+      }
+    }
+  },
+  "positive": {
+    "diagnostic": {
+      "debug": {
+        "status": 101,
+        "stderr_sha256": "8040fee868de2fdc62601c9e1eb65629e7d80513843b5c01370bee29f638b07e",
+        "stdout_sha256": "734c9ab90a7c56328795625b42db2477b07aa9557cd92ef079ca59f629eed00f"
+      },
+      "diagnostic_sha256": "da160533472982f00cde0a66b442fecfe664f21cc3cf509b405b17764c7f8013",
+      "emitter": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "c0aa90efe1bd12153be3ca3e3240ba4efe568af02e09b51ccf5ec839d47b2db1"
+      },
+      "go": {
+        "status": 1,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "ce94425907b2327d8d2288180826df418e5ad1bb884061dd538ec98cf741cdfe"
+      },
+      "release": {
+        "status": 101,
+        "stderr_sha256": "68ab790359c4897353e217a8a2342ca8c992ade945386620d67f9e5c56c03abb",
+        "stdout_sha256": "734c9ab90a7c56328795625b42db2477b07aa9557cd92ef079ca59f629eed00f"
+      }
+    },
+    "held": {
+      "debug": {
+        "status": 0,
+        "stderr_sha256": "7a6f4c3ba686394cfcd08b86631f01bced446b24c03afa60047333abf2f45d88",
+        "stdout_sha256": "9f2fa7e3fe391724b125a3a04c1026b74ace25b796bf29e327befa8ebd4457c9"
+      },
+      "emitter": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "c0aa90efe1bd12153be3ca3e3240ba4efe568af02e09b51ccf5ec839d47b2db1"
+      },
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "6443213defeded5de733f065b4c0255a54bb92ee44a24b32df7f3eaf1104c40c"
+      },
+      "release": {
+        "status": 0,
+        "stderr_sha256": "1bf6d81e5236337e73f2508e286e65f588821b5bf9640d7b473ba2b08207c557",
+        "stdout_sha256": "9f2fa7e3fe391724b125a3a04c1026b74ace25b796bf29e327befa8ebd4457c9"
+      }
+    },
+    "original": {
+      "debug": {
+        "status": 0,
+        "stderr_sha256": "31de46e77d5ca1101e95e26e454955b5cb2bd39002c7ea00d7a3d1274ffae862",
+        "stdout_sha256": "fc26d4f2e1e9aaa442c4d25fcea37e95e26f5b0c056092beeb7ee7f20168080a"
+      },
+      "emitter": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "c0aa90efe1bd12153be3ca3e3240ba4efe568af02e09b51ccf5ec839d47b2db1"
+      },
+      "go": {
+        "status": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "3335cd82becc44bc7d2e5ac51c9cfc67006f79c066635d8a1ac79f57bb8fc1af"
+      },
+      "release": {
+        "status": 0,
+        "stderr_sha256": "f9405073932b2324b0486d2e8b7bc47572b157d3455894de153b444c68d0c944",
+        "stdout_sha256": "641e020027adf7d740bd6069b39d5e1b71ab3abb56d29933767f9a5cec23c1c7"
+      }
+    }
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "upstream": "5ccd90ef52e1e632236f7326478d4faa74f99438"
+}

@@ -1,0 +1,193 @@
+{
+  "pin": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "source": "1c8d6019811e77ed15c09a95913e3e60361382c6a8255af2c7a7c4ce3c522f21",
+  "compiler": "aa3e5866c1e87db6928cad3654bf48ac44916579f43f26ee53a3f45693736fe9",
+  "rows": [
+    {
+      "case": "original",
+      "profile": "debug",
+      "launch_profile": 0,
+      "stdout_sha256": "fa07041bb3eceb0100cc6bfc2f479b9b36d621420a150becbbd0b8c9c82c4553"
+    },
+    {
+      "case": "original",
+      "profile": "debug",
+      "launch_profile": 1,
+      "stdout_sha256": "c514f0bb0cc372af05a7554f12a16fa8e3788a83f43ea283c79c74abfc91076f"
+    },
+    {
+      "case": "original",
+      "profile": "debug",
+      "launch_profile": 2,
+      "stdout_sha256": "7cda32fa0eda3a5ec6b7e1cdfe2166d871811358331e7c7fc9dda98e22b16947"
+    },
+    {
+      "case": "original",
+      "profile": "debug",
+      "launch_profile": 3,
+      "stdout_sha256": "3f00b1c741629c84c74e746ab2c0a0754a3aedb33a2ab019723d4591579284ec"
+    },
+    {
+      "case": "original",
+      "profile": "release",
+      "launch_profile": 0,
+      "stdout_sha256": "fa07041bb3eceb0100cc6bfc2f479b9b36d621420a150becbbd0b8c9c82c4553"
+    },
+    {
+      "case": "original",
+      "profile": "release",
+      "launch_profile": 1,
+      "stdout_sha256": "c514f0bb0cc372af05a7554f12a16fa8e3788a83f43ea283c79c74abfc91076f"
+    },
+    {
+      "case": "original",
+      "profile": "release",
+      "launch_profile": 2,
+      "stdout_sha256": "7cda32fa0eda3a5ec6b7e1cdfe2166d871811358331e7c7fc9dda98e22b16947"
+    },
+    {
+      "case": "original",
+      "profile": "release",
+      "launch_profile": 3,
+      "stdout_sha256": "3f00b1c741629c84c74e746ab2c0a0754a3aedb33a2ab019723d4591579284ec"
+    },
+    {
+      "case": "old",
+      "refusal": {
+        "code": "unsupported",
+        "path": "environment-variables.go",
+        "line": 10,
+        "column": 2,
+        "detail": "unsupported import os"
+      }
+    },
+    {
+      "case": "heap",
+      "refusal": {
+        "code": "unsupported",
+        "path": "environment-variables.go",
+        "line": 14,
+        "column": 1,
+        "detail": "closed environment command requires pinned Go1.26.3 Linux amd64-v1 with default append profile"
+      }
+    },
+    {
+      "case": "aliased-repeated",
+      "profile": "debug",
+      "launch_profile": 0,
+      "stdout_sha256": "631bea87ca189789366c44d742f7a013b0c8782a51efebb2b6383896cf534e72"
+    },
+    {
+      "case": "aliased-repeated",
+      "profile": "debug",
+      "launch_profile": 1,
+      "stdout_sha256": "d0e6fe14858e5823a8ac210d66c2dd9656bd66df63872ccada8f66ef2dd96459"
+    },
+    {
+      "case": "aliased-repeated",
+      "profile": "debug",
+      "launch_profile": 2,
+      "stdout_sha256": "d21c0e3908e2146397f512c9878dd4788f45d21f5f5d30c6d3ef106dcfba8a0a"
+    },
+    {
+      "case": "aliased-repeated",
+      "profile": "debug",
+      "launch_profile": 3,
+      "stdout_sha256": "109201c6c6035a091450fd71eced7266872bcf8b4231326eb32a6129f98410bc"
+    },
+    {
+      "case": "aliased-repeated",
+      "profile": "release",
+      "launch_profile": 0,
+      "stdout_sha256": "631bea87ca189789366c44d742f7a013b0c8782a51efebb2b6383896cf534e72"
+    },
+    {
+      "case": "aliased-repeated",
+      "profile": "release",
+      "launch_profile": 1,
+      "stdout_sha256": "d0e6fe14858e5823a8ac210d66c2dd9656bd66df63872ccada8f66ef2dd96459"
+    },
+    {
+      "case": "aliased-repeated",
+      "profile": "release",
+      "launch_profile": 2,
+      "stdout_sha256": "d21c0e3908e2146397f512c9878dd4788f45d21f5f5d30c6d3ef106dcfba8a0a"
+    },
+    {
+      "case": "aliased-repeated",
+      "profile": "release",
+      "launch_profile": 3,
+      "stdout_sha256": "109201c6c6035a091450fd71eced7266872bcf8b4231326eb32a6129f98410bc"
+    },
+    {
+      "case": "bad-key",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "unsupported import os"
+      }
+    },
+    {
+      "case": "go-runtime-control",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "unsupported import os"
+      }
+    },
+    {
+      "case": "observe-error",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "unsupported import os"
+      }
+    },
+    {
+      "case": "other-split",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "unsupported import os"
+      }
+    },
+    {
+      "case": "write-inside",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "unsupported import os"
+      }
+    },
+    {
+      "case": "decorative-goroutine",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "unsupported import os"
+      }
+    },
+    {
+      "case": "read-two-columns",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "unsupported import os"
+      }
+    }
+  ]
+}

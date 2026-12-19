@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "replay.invalid/rune-fixtures",
+  "roots": [
+    {
+      "name": "TestHeld",
+      "kind": "unit",
+      "line": 22,
+      "go": "fixture_test.go",
+      "package": "replay.invalid/rune-fixtures",
+      "selected": true
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/gobwas/glob/util/runes",
+  "roots": [
+    {
+      "name": "TestIndex",
+      "kind": "unit",
+      "line": 92,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": true
+    },
+    {
+      "name": "TestLastIndex",
+      "kind": "unit",
+      "line": 93,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": true
+    },
+    {
+      "name": "TestIndexAny",
+      "kind": "unit",
+      "line": 94,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": true
+    },
+    {
+      "name": "TestEqual",
+      "kind": "unit",
+      "line": 103,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkLastIndexRunes",
+      "kind": "benchmark",
+      "line": 112,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkLastIndexStrings",
+      "kind": "benchmark",
+      "line": 120,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkIndexAnyRunes",
+      "kind": "benchmark",
+      "line": 129,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkIndexAnyStrings",
+      "kind": "benchmark",
+      "line": 137,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkIndexRuneRunes",
+      "kind": "benchmark",
+      "line": 146,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkIndexRuneStrings",
+      "kind": "benchmark",
+      "line": 154,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkIndexRunes",
+      "kind": "benchmark",
+      "line": 163,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkIndexStrings",
+      "kind": "benchmark",
+      "line": 171,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkEqualRunes",
+      "kind": "benchmark",
+      "line": 180,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkEqualStrings",
+      "kind": "benchmark",
+      "line": 191,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkNotEqualRunes",
+      "kind": "benchmark",
+      "line": 202,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkNotEqualStrings",
+      "kind": "benchmark",
+      "line": 213,
+      "go": "util/runes/runes_test.go",
+      "package": "github.com/gobwas/glob/util/runes",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    }
+  ]
+}
