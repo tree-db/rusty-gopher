@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "jump.go",
+      "rust": "src/ported/jump.rs",
+      "package": "github.com/dgryski/go-jump",
+      "role": "production",
+      "sha256": "0dcee6e6bf305c3ab8d37320ade80ec6299f86443de7bf3ee8ee98d145a5a1a9"
+    }
+  ],
+  "not_selected": [
+    "jump_test.go"
+  ]
+}

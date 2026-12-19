@@ -20,7 +20,7 @@ type rustLayout struct {
 	Files    []rustLayoutFile    `json:"files"`
 	Symbols  []rustLayoutSymbol  `json:"symbols"`
 	modules  map[string]string
-	leaves   map[*ast.File]string
+	leaves   map[*token.File]string
 	objects  map[types.Object]string
 }
 type rustLayoutPackage struct {
@@ -122,8 +122,29 @@ func (c *Compiler) layoutPackage(k string) string {
 	}
 	return packageName(k)
 }
+
+// Package modules are the public lookup boundary; their private leaf
+// modules correspond to physical source files.
+func (c *Compiler) layoutModuleFile(module string) (file, leafPrefix string) {
+	if c.rustLayout != nil {
+		return module + "/mod.rs", "../"
+	}
+	return "groups/" + module + "/mod.rs", "../../"
+}
+
+func (c *Compiler) layoutLeaf(file *token.File, rel string) string {
+	if c.rustLayout != nil {
+		return c.rustLayout.leaves[file]
+	}
+	return "f_" + rnd(rel)
+}
+
+func (c *Compiler) layoutPackageMember(packageKey string, object types.Object, fallback string) string {
+	return c.layoutPackage(packageKey) + "::" + c.readableName(object, fallback)
+}
+
 func (c *Compiler) planReadableLayout() {
-	l := &rustLayout{Schema: "go2rust-rust-layout/v1", Layout: "readable", modules: map[string]string{}, leaves: map[*ast.File]string{}, objects: map[types.Object]string{}}
+	l := &rustLayout{Schema: "go2rust-rust-layout/v1", Layout: "readable", modules: map[string]string{}, leaves: map[*token.File]string{}, objects: map[types.Object]string{}}
 	c.rustLayout = l
 	keys := c.keys()
 	mods := map[string]bool{"groups": true, "ported": true, "main": true, "lib": true, "std": true, "core": true}
@@ -191,7 +212,7 @@ func (c *Compiler) planReadableLayout() {
 		for _, f := range files {
 			g := rel(f)
 			leaf := claimReadable(readableSnake(strings.TrimSuffix(path.Base(g), ".go")), k+"\x00"+g, top)
-			l.leaves[f] = leaf
+			l.leaves[c.fs.File(f.Pos())] = leaf
 			l.Files = append(l.Files, rustLayoutFile{g, "src/ported/" + strings.TrimSuffix(g, ".go") + ".rs", pm + "::" + leaf, k})
 		}
 		for _, f := range files {
@@ -284,6 +305,13 @@ func (c *Compiler) checkReadableSurface() {
 						fn.Pkg().Path() == "testing" && strings.Contains(" Error Errorf Fatal Fatalf ", " "+fn.Name()+" "))
 					if !ok && p.Info.Types[x.Fun].IsType() {
 						ok = checkScalar(p.Info.TypeOf(x))
+						// Reuse the pinned stock lowering for dynamic integer-to-
+						// binary64 expressions. This does not widen stored values
+						// or signatures. Folded constants already use Go's value.
+						if !ok && p.Info.TypeOf(x) == types.Typ[types.Float64] {
+							cast := typedStockFloatCast(p, x)
+							ok = p.Info.Types[x].Value != nil || cast == signed64ToFloat || cast == unsigned64ToFloat
+						}
 					}
 					if !ok || x.Ellipsis.IsValid() {
 						c.bad(x.Pos(), "rust-layout", "readable layout does not yet support this callable or adapter")

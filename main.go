@@ -1356,7 +1356,7 @@ func (e Emitter) object(o types.Object, s string) string {
 		if e.c.rustLayout != nil && e.rustSource != nil && e.c.fs.File(o.Pos()) == e.rustSource {
 			return e.c.readableName(o,s)
 		}
-		return "crate::" + e.c.layoutPackage(o.Pkg().Path()) + "::" + e.c.readableName(o,s)
+		return "crate::" + e.c.layoutPackageMember(o.Pkg().Path(),o,s)
 	}
 	return e.c.readableName(o,s)
 }
@@ -5166,8 +5166,7 @@ func (c *Compiler) emit() {
 	c.recordRangeOnlyFormals()
 	var specLedger []*genericSpec
 	var recordLedger []*recordInstance
-	var mainName string
-	mainSymbol := "g_main"
+	var commandEntry string
 	var top strings.Builder
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
@@ -5218,22 +5217,20 @@ func (c *Compiler) emit() {
 		p := c.pkgs[k]
 		pn := c.layoutPackage(k)
 		if p.Name == "main" && p != c.testOnlyCommand {
-			if mainName != "" {
+			if commandEntry != "" {
 				fail("commands", "multiple command packages need multiple Cargo targets")
 			}
-			if p.Type.Scope().Lookup("main") == nil {
+			entry := p.Type.Scope().Lookup("main")
+			if entry == nil {
 				fail("commands", "main not found")
 			}
-			mainName = pn
-			mainSymbol = c.readableName(p.Type.Scope().Lookup("main"),"main")
+			commandEntry = "crate::" + c.layoutPackageMember(k, entry, entry.Name())
 		}
 		attr := ""
 		if c.testOnly[k] {
 			attr = "#[cfg(test)] "
 		}
-		groupPath := "groups/"+pn+"/mod.rs"
-		leafPrefix := "../../"
-		if c.rustLayout!=nil {groupPath=pn+"/mod.rs";leafPrefix="../"}
+		groupPath, leafPrefix := c.layoutModuleFile(pn)
 		fmt.Fprintf(&top, "%s#[path=%s] pub mod %s;\n", attr, quote(groupPath), pn)
 		var group strings.Builder
 		for _, f := range p.Files {
@@ -5521,8 +5518,7 @@ func (c *Compiler) emit() {
 					e.reject(d, "unsupported declaration")
 				}
 			}
-			leaf := "f_" + rnd(rel)
-			if c.rustLayout != nil {leaf=c.rustLayout.leaves[f]}
+			leaf := c.layoutLeaf(physical, rel)
 			attr := ""
 			role := "production"
 			if test {
@@ -5582,14 +5578,14 @@ func (c *Compiler) emit() {
 		c.files["go2rust-generic-records.json"] = append(data, '\n')
 	}
 	file := "src/lib.rs"
-	if mainName != "" {
+	if commandEntry != "" {
 		file = "src/main.rs"
 		if c.usesTerminalTextPanic {
 			top.WriteString("mod go_terminal_text_panic;\n")
-			fmt.Fprintf(&top, "fn main() { crate::go_terminal_text_panic::run(crate::%s::g_main); }\n", mainName)
+			fmt.Fprintf(&top, "fn main() { crate::go_terminal_text_panic::run(%s); }\n", commandEntry)
 			c.files["src/go_terminal_text_panic.rs"] = []byte(terminalTextPanicRuntime)
 		} else {
-			fmt.Fprintf(&top, "fn main() { crate::%s::%s(); }\n", mainName,mainSymbol)
+			fmt.Fprintf(&top, "fn main() { %s(); }\n", commandEntry)
 		}
 	}
 	if len(c.nativeStatefulTypes) != 0 {

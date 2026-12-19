@@ -1,0 +1,70 @@
+{
+  "schema": "go2rust-rust-layout/v1",
+  "layout": "readable",
+  "packages": [
+    {
+      "go_package": "github.com/dgryski/go-jump",
+      "rust_module": "jump"
+    }
+  ],
+  "files": [
+    {
+      "go": "jump.go",
+      "rust": "src/ported/jump.rs",
+      "rust_module": "jump::jump",
+      "go_package": "github.com/dgryski/go-jump"
+    }
+  ],
+  "symbols": [
+    {
+      "id": "6d240e50b27b1e79",
+      "go_package": "github.com/dgryski/go-jump",
+      "go": "jump.go",
+      "go_name": "Hash",
+      "line": 11,
+      "column": 6,
+      "rust_name": "hash",
+      "kind": "function"
+    },
+    {
+      "id": "6a6f9b6b1281f165",
+      "go_package": "github.com/dgryski/go-jump",
+      "go": "jump.go",
+      "go_name": "key",
+      "line": 11,
+      "column": 11,
+      "rust_name": "key",
+      "kind": "binding"
+    },
+    {
+      "id": "cbd90dc2425cc977",
+      "go_package": "github.com/dgryski/go-jump",
+      "go": "jump.go",
+      "go_name": "numBuckets",
+      "line": 11,
+      "column": 23,
+      "rust_name": "num_buckets",
+      "kind": "binding"
+    },
+    {
+      "id": "e9015f37faf46a59",
+      "go_package": "github.com/dgryski/go-jump",
+      "go": "jump.go",
+      "go_name": "b",
+      "line": 13,
+      "column": 6,
+      "rust_name": "b",
+      "kind": "binding"
+    },
+    {
+      "id": "d9f79e84acba7962",
+      "go_package": "github.com/dgryski/go-jump",
+      "go": "jump.go",
+      "go_name": "j",
+      "line": 14,
+      "column": 6,
+      "rust_name": "j",
+      "kind": "binding"
+    }
+  ]
+}

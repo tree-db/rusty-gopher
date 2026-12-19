@@ -80,12 +80,12 @@ func (c *Compiler) collectBenchmarks() {
 	rows := make([]benchmarkRoot, 0, len(list))
 	for _, item := range list {
 		p, f := item.e.p, item.f
-		abs := c.fs.File(f.Pos()).Name()
-		rel, _ := filepath.Rel(c.root, abs)
+		physical := c.fs.File(f.Pos())
+		rel, _ := filepath.Rel(c.root, physical.Name())
 		rel = filepath.ToSlash(rel)
-		n := f.Name.Name
-		rows = append(rows, benchmarkRoot{rel, p.ImportPath, n,
-			packageName(p.ImportPath) + "::f_" + rnd(rel) + "::" + name(n),
+		fn := p.Info.Defs[f.Name].(*types.Func)
+		rows = append(rows, benchmarkRoot{rel, p.ImportPath, fn.Name(),
+			c.layoutPackage(p.ImportPath) + "::" + c.layoutLeaf(physical, rel) + "::" + c.readableName(fn, fn.Name()),
 			item.e.checkBenchmarkBody(f)})
 	}
 	data, err := json.MarshalIndent(struct {
