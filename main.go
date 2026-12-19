@@ -161,6 +161,8 @@ type Compiler struct {
 	usesAdvancedWidth       bool
 	usesAdvancedAddress     bool
 	stockLiteralRegexp      bool
+	stockProcessOS bool
+	processInput *processInputPlan
 	literalRegexp *literalRegexpPlan
 	standardLiteralMath     bool
 	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
@@ -818,6 +820,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				c.standardFmtErrors = true
 			case "os":
 				c.stockAdvancedStderr = true
+				c.stockProcessOS = true
 			case "regexp":
 				c.stockLiteralRegexp = true
 			case "strconv":
@@ -1548,6 +1551,7 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	if code := e.processInputExpr(x); code != "" { return code }
 	if leaf, ok := x.(*ast.IndexExpr); ok {
 		if read := e.privateAdjacentReads[leaf]; read != "" {
 			return read
@@ -3230,6 +3234,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = mapConsumersFeature
 		case e.c.advancedStdoutGraph():
 			guardedBuiltinGraph = advancedStdoutFeature
+		case e.c.processInputGraph():
+			guardedBuiltinGraph = processInputFeature
 		case e.c.literalRegexpGraph():
 			guardedBuiltinGraph = literalRegexpFeature
 		case len(e.c.literalNumericCalls) != 0:
@@ -4586,6 +4592,7 @@ func (c *Compiler) emit() {
 	c.collectErrorPrints()
 	c.collectLiteralNumericCalls()
 	c.collectLiteralRegexpCalls()
+	c.collectProcessInput()
 	c.collectRecordPrints()
 	c.collectScalarPointerStdout()
 	c.collectMapValueConsumers()
@@ -4800,7 +4807,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !c.boundedAtomicImports[im] && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im, v) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im, v) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -5234,6 +5241,11 @@ func (c *Compiler) emit() {
 			c.files["go2rust-map-range.json"] = []byte(goMapRangeProfile)
 		}
 		c.files["src/go_map.rs"] = []byte(rt)
+	}
+	if c.processInputGraph() {
+		c.usesSlice = true
+		top.WriteString("mod go_process_input;\n")
+		c.files["src/go_process_input.rs"] = []byte(processInputRuntime)
 	}
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
