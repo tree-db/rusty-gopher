@@ -11,11 +11,15 @@ import (
 // It picks a value or invokes a zero-argument thunk once. Nothing escapes.
 // The formals can be reordered and the two branches may use the same one.
 type branchGeneric struct {
+	mapped        *mappedBranch
 	kinds         [3]byte // b=bool, v=T, f=func()T
 	cond, yes, no int
 }
 
 func branchGenericDecl(p *Package, f *ast.FuncDecl, sig *types.Signature) *branchGeneric {
+	if mapped := mappedBranchDecl(p, f, sig); mapped != nil {
+		return &branchGeneric{mapped: mapped}
+	}
 	if !ast.IsExported(f.Name.Name) || f.Recv != nil || sig.Variadic() || sig.TypeParams().Len() != 1 || sig.Params().Len() != 3 || sig.Results().Len() != 1 || sig.Results().At(0).Name() != "" {
 		return nil
 	}
@@ -100,6 +104,9 @@ func branchGenericDecl(p *Package, f *ast.FuncDecl, sig *types.Signature) *branc
 }
 
 func (b *branchGeneric) rust(f *ast.FuncDecl) string {
+	if b.mapped != nil {
+		return b.mapped.rust(f)
+	}
 	args := make([]string, 3)
 	for i, k := range b.kinds {
 		typ := "T"
@@ -121,6 +128,10 @@ func (b *branchGeneric) rust(f *ast.FuncDecl) string {
 }
 
 func (c *Compiler) bindBranch(call *ast.CallExpr, id *ast.Ident, d *genericDecl, ins types.Instance) {
+	if d.branch.mapped != nil {
+		c.bindMappedBranch(call, id, d, ins)
+		return
+	}
 	sig, ok := ins.Type.(*types.Signature)
 	if !ok || ins.TypeArgs.Len() != 1 || !genericScalar(types.Unalias(ins.TypeArgs.At(0))) || len(call.Args) != 3 || call.Ellipsis.IsValid() {
 		c.bad(id.Pos(), "unsupported", "generic selector requires one admitted concrete scalar type and three direct arguments")
@@ -207,6 +218,9 @@ func (e Emitter) branchLiteral(x ast.Expr, t types.Type) string {
 }
 
 func (e Emitter) emitBranchCall(n *ast.CallExpr, s *genericSpec) string {
+	if s.branch.mapped != nil {
+		return e.emitMappedBranch(n, s)
+	}
 	args := make([]string, 3)
 	for i, x := range n.Args {
 		if s.branch.kinds[i] == 'f' {

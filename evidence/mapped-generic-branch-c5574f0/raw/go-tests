@@ -1,0 +1,104 @@
+=== RUN   TestIf
+=== RUN   TestIf/String_True
+=== RUN   TestIf/String_False
+=== RUN   TestIf/Int_True
+=== RUN   TestIf/Int_False
+=== RUN   TestIf/Float_True
+=== RUN   TestIf/Float_False
+=== RUN   TestIf/Bool_True
+=== RUN   TestIf/Bool_False
+=== RUN   TestIf/Struct_True
+=== RUN   TestIf/Struct_False
+=== RUN   TestIf/Slice_True
+=== RUN   TestIf/Slice_False
+=== RUN   TestIf/Map_True
+=== RUN   TestIf/Map_False
+=== RUN   TestIf/Interface_True
+=== RUN   TestIf/Interface_False
+--- PASS: TestIf (0.00s)
+    --- PASS: TestIf/String_True (0.00s)
+    --- PASS: TestIf/String_False (0.00s)
+    --- PASS: TestIf/Int_True (0.00s)
+    --- PASS: TestIf/Int_False (0.00s)
+    --- PASS: TestIf/Float_True (0.00s)
+    --- PASS: TestIf/Float_False (0.00s)
+    --- PASS: TestIf/Bool_True (0.00s)
+    --- PASS: TestIf/Bool_False (0.00s)
+    --- PASS: TestIf/Struct_True (0.00s)
+    --- PASS: TestIf/Struct_False (0.00s)
+    --- PASS: TestIf/Slice_True (0.00s)
+    --- PASS: TestIf/Slice_False (0.00s)
+    --- PASS: TestIf/Map_True (0.00s)
+    --- PASS: TestIf/Map_False (0.00s)
+    --- PASS: TestIf/Interface_True (0.00s)
+    --- PASS: TestIf/Interface_False (0.00s)
+=== RUN   TestIfFunc
+=== RUN   TestIfFunc/String_True
+=== RUN   TestIfFunc/String_False
+=== RUN   TestIfFunc/Int_True
+=== RUN   TestIfFunc/Int_False
+=== RUN   TestIfFunc/Float_True
+=== RUN   TestIfFunc/Float_False
+=== RUN   TestIfFunc/Bool_True
+=== RUN   TestIfFunc/Bool_False
+=== RUN   TestIfFunc/Struct_True
+=== RUN   TestIfFunc/Struct_False
+=== RUN   TestIfFunc/Slice_True
+=== RUN   TestIfFunc/Slice_False
+=== RUN   TestIfFunc/Map_True
+=== RUN   TestIfFunc/Map_False
+=== RUN   TestIfFunc/Interface_True
+=== RUN   TestIfFunc/Interface_False
+--- PASS: TestIfFunc (0.00s)
+    --- PASS: TestIfFunc/String_True (0.00s)
+    --- PASS: TestIfFunc/String_False (0.00s)
+    --- PASS: TestIfFunc/Int_True (0.00s)
+    --- PASS: TestIfFunc/Int_False (0.00s)
+    --- PASS: TestIfFunc/Float_True (0.00s)
+    --- PASS: TestIfFunc/Float_False (0.00s)
+    --- PASS: TestIfFunc/Bool_True (0.00s)
+    --- PASS: TestIfFunc/Bool_False (0.00s)
+    --- PASS: TestIfFunc/Struct_True (0.00s)
+    --- PASS: TestIfFunc/Struct_False (0.00s)
+    --- PASS: TestIfFunc/Slice_True (0.00s)
+    --- PASS: TestIfFunc/Slice_False (0.00s)
+    --- PASS: TestIfFunc/Map_True (0.00s)
+    --- PASS: TestIfFunc/Map_False (0.00s)
+    --- PASS: TestIfFunc/Interface_True (0.00s)
+    --- PASS: TestIfFunc/Interface_False (0.00s)
+=== RUN   TestIff
+=== RUN   TestIff/String_True
+=== RUN   TestIff/String_False
+=== RUN   TestIff/Int_True
+=== RUN   TestIff/Int_False
+=== RUN   TestIff/Float_True
+=== RUN   TestIff/Float_False
+=== RUN   TestIff/Bool_True
+=== RUN   TestIff/Bool_False
+=== RUN   TestIff/Struct_True
+=== RUN   TestIff/Struct_False
+=== RUN   TestIff/Slice_True
+=== RUN   TestIff/Slice_False
+=== RUN   TestIff/Map_True
+=== RUN   TestIff/Map_False
+=== RUN   TestIff/Interface_True
+=== RUN   TestIff/Interface_False
+--- PASS: TestIff (0.00s)
+    --- PASS: TestIff/String_True (0.00s)
+    --- PASS: TestIff/String_False (0.00s)
+    --- PASS: TestIff/Int_True (0.00s)
+    --- PASS: TestIff/Int_False (0.00s)
+    --- PASS: TestIff/Float_True (0.00s)
+    --- PASS: TestIff/Float_False (0.00s)
+    --- PASS: TestIff/Bool_True (0.00s)
+    --- PASS: TestIff/Bool_False (0.00s)
+    --- PASS: TestIff/Struct_True (0.00s)
+    --- PASS: TestIff/Struct_False (0.00s)
+    --- PASS: TestIff/Slice_True (0.00s)
+    --- PASS: TestIff/Slice_False (0.00s)
+    --- PASS: TestIff/Map_True (0.00s)
+    --- PASS: TestIff/Map_False (0.00s)
+    --- PASS: TestIff/Interface_True (0.00s)
+    --- PASS: TestIff/Interface_False (0.00s)
+PASS
+ok  	github.com/julien040/go-ternary	0.002s

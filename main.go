@@ -5099,7 +5099,7 @@ func (c *Compiler) emit() {
 	}
 	if c.nativeTicker {
 		top.WriteString("mod go_native_ticker;\n")
-		c.files["src/go_native_ticker.rs"] = nativeTickerRuntime
+		c.files["src/go_native_ticker.rs"] = c.tickerRuntimeBytes()
 	}
 	c.emitNativeStdinLines(&top)
 	c.emitNativeTextTemplates(&top)

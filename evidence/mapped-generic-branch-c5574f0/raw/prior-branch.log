@@ -1,0 +1,31 @@
+branch replay: <replay-directory>
+--- PASS: TestIf (0.00s)
+--- PASS: TestLazyIf (0.00s)
+generated 1 Rust counterparts
+generated 2 Rust counterparts
+generated 2 Rust counterparts
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+generated 5 Rust counterparts
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+panic: runtime error: index out of range [0] with length 0 [recovered, repanicked]
+generated 5 Rust counterparts
+slice index out of range
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+panic: runtime error: index out of range [0] with length 0 [recovered, repanicked]
+generated 5 Rust counterparts
+slice index out of range
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+captured-variable selector thunk return must be a constant or a compiled zero-argument call
+function-variable non-scalar or named type: func() int
+slice-value generic selector requires one admitted concrete scalar type and three direct arguments
+different-constraint generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body
+unrelated-generic generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body
+generic-as-value generic function values are not lowered
+paren-builtin-arg parenthesized builtin is not lowered with parametric selectors: len
+paren-builtin-helper parenthesized builtin is not lowered with parametric selectors: len
+paren-builtin-cap parenthesized builtin is not lowered with parametric selectors: cap
+eager-operand-order generic selector graph mixes calls with potentially trapping operands
+capacity-observation dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using parametric selectors; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity
+unchanged original catches both laziness violations, unaffected eager test still passes

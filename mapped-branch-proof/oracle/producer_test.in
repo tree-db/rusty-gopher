@@ -1,0 +1,8 @@
+package oracle
+import "testing"
+func TestPick(t *testing.T) {
+ for i:=-23;i<31;i++ {
+   if Probe(true,i,i+1)!=(i%2!=0) {t.Fatal("true")}
+   if Probe(false,i,i+1)!=((i+1)%2!=0) {t.Fatal("false")}
+ }
+}

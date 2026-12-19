@@ -1,0 +1,7 @@
+{
+  "profile": "bounded-token-bucket-realtime-then-monotonic",
+  "go_source_sha256": {
+    "runtime/time_linux_amd64.s": "328970a6fb6973b917bc914931bb32d001f698b6a399b4d8d5f7c1939051f612",
+    "time/time.go": "e8b6ea9e6e7cb890aeed1d24ee7163a2237b6fa78ffc564efb8688dba717f02a"
+  }
+}

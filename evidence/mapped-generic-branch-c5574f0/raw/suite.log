@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"ternary_test.go","line":184,"column":14,"detail":"generic selector requires one admitted concrete scalar type and three direct arguments"}

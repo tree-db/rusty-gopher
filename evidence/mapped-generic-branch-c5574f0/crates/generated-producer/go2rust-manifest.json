@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "choose/ternary.go",
+      "rust": "src/ported/choose/ternary.rs",
+      "package": "example.org/mapping/choose",
+      "role": "production",
+      "sha256": "1da072eae694dd2a6eb1d06dd235754384f0d8be35a03f933a4cbb729870f59f"
+    },
+    {
+      "go": "producer.go",
+      "rust": "src/ported/producer.rs",
+      "package": "example.org/mapping",
+      "role": "production",
+      "sha256": "20fe6d39cc2723735dd04662d5c5a1921887668db30453e0485ff2f8ca132548"
+    },
+    {
+      "go": "producer_test.go",
+      "rust": "src/ported/producer_test.rs",
+      "package": "example.org/mapping",
+      "role": "test",
+      "sha256": "d06c007934aefd33a3b77d9b4f549aefc689184e5e6bb4081868167b7784b3bb"
+    }
+  ],
+  "not_selected": null
+}
