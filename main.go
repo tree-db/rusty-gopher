@@ -926,6 +926,8 @@ type Emitter struct {
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
 	localRows *privateIntRows
+	privateAdjacentRows map[*ast.ForStmt]*privateAdjacentRow
+	privateAdjacentReads map[*ast.IndexExpr]string
 	localRuneVectors *privateRuneVectors
 	stringRangeIndex *types.Var
 	shadowedWordGlobals  map[*types.Var]bool
@@ -1414,6 +1416,11 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	if leaf, ok := x.(*ast.IndexExpr); ok {
+		if read := e.privateAdjacentReads[leaf]; read != "" {
+			return read
+		}
+	}
 	if e.pureCursor != nil {
 		if cursor := e.pureCursor.expr[x]; cursor != "" {
 			return cursor
@@ -3901,6 +3908,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.localRows = e.planPrivateIntRows(f)
 	e.localRuneVectors = e.planPrivateRuneVectors(f)
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
+	e.privateAdjacentRows = e.planPrivateAdjacentRows(f)
 	e.arraySlots = e.findArraySlots(f, sig)
 	e.endianTemps = nil
 	if len(e.arraySlots) != 0 && e.c.pkgs["encoding/binary"] == nil {
