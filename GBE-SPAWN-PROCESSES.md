@@ -21,3 +21,9 @@ Stock `Cmd.Output` keeps only the first and last 32 KiB of stderr (on `ExitError
 The same combined qualifier was rerun on the exact compiler inputs of [merged #336](https://github.com/tree-db/rusty-gopher/commit/6cd40cad25424562a08d3293592cb5f366bd9e41). All 22 native runtime rows (in each Rust profile), both scoped refusal sets, Go vet and 39 compiler test roots passed again. The full generated original crates match the previous base byte-for-byte. The 64 MiB witness measured peak parent RSS of 2,808 KiB Go, 1,460 KiB Rust debug and 1,304 KiB Rust release. See [this qualification](evidence/gbe-spawn-processes/6cd40ca/qualification.json).
 
 The [complete Go-free Cargo projects](generated/gbe-spawn-processes/README.md) are checked in. Both regenerated original directories matched the checked-in source file-for-file.
+
+### Direct-child reap before joining Output copiers
+
+Both Output pipe readers now start before the direct child wait. The parent collects the wait result first, reaping the direct child while inherited stdout/stderr handles may remain open in trusted descendants, and joins its stdout and bounded stderr copiers afterward. Wait/exit status still takes precedence over copier errors. The explicitly ordered Go stdin/ReadAll/Wait route is unchanged.
+
+A bounded native witness now withholds its stdout until the original direct-child PID has been reaped; the private verifier subreaps the fixture descendant. Both Rust profiles match Go, including the 64 MiB bounded stderr witness (2,744 / 1,472 / 1,336 KiB parent peak RSS in Go / Rust debug / Rust release). This [follow-up qualification](evidence/gbe-spawn-processes/cb93eab-reap-fix/qualification.json) passed 10 Spawning and 13 Exec'ing runtime cases in each Rust profile, 39 Go compiler roots and Go vet. The [archival receipt](evidence/gbe-spawn-processes/cb93eab-reap-fix/archival-check.log) verifies both original crates against new compiler outputs.

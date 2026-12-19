@@ -1,0 +1,89 @@
+{
+  "upstream": "bf68541d4768c22da37c06286f3bfdf6dc3bf38f6e1b5dd69e6d9c9da1209a6f",
+  "before": "6b9a9b5e052dba1c53c4d5eac9c7af6ee837808362aa8dce364fd4935be4c58b",
+  "after": "251c410ffb627cbc82c3dfd2fcb7e11686eb5a99e192b33f11551a8e1d270ae8",
+  "ls_sha256": "833d6f9cf3ede2225d80eaa159ef78a141c92842a691179aec37d182cc808a5c",
+  "cases": [
+    [
+      "GNU ls, private fixed cwd",
+      "ls",
+      3
+    ],
+    [
+      "same PID/argv/env/cwd/stdin/extra descriptor/stderr/status",
+      "probe",
+      3
+    ],
+    [
+      "PATH skips directory and nonexecutable; duplicate/raw env",
+      "probe",
+      3
+    ],
+    [
+      "lexical PATH cleanup",
+      "probe",
+      3
+    ],
+    [
+      "PATH unset",
+      "executable file not found in $PATH",
+      3
+    ],
+    [
+      "PATH empty",
+      "executable file not found in $PATH",
+      3
+    ],
+    [
+      "lookup miss",
+      "executable file not found in $PATH",
+      3
+    ],
+    [
+      "non-executable only",
+      "executable file not found in $PATH",
+      3
+    ],
+    [
+      "relative first",
+      "cannot run executable found relative to current directory",
+      3
+    ],
+    [
+      "empty PATH component",
+      "cannot run executable found relative to current directory",
+      3
+    ],
+    [
+      "invalid ELF returns ENOEXEC",
+      "exec format error",
+      3
+    ],
+    [
+      "unsupported runtime execerrdot override",
+      "unsupported",
+      2
+    ],
+    [
+      "renamed imports, reordered declarations, distinct argv0, arbitrary Go bytes",
+      "probe",
+      3
+    ],
+    [
+      "NUL in argv returns EINVAL",
+      "invalid argument",
+      3
+    ]
+  ],
+  "compile_refusals": [
+    "dynamic-args",
+    "dynamic-search",
+    "direct-path",
+    "swapped-values",
+    "partial-errors",
+    "keyed-args",
+    "extra-effect",
+    "module-override",
+    "readable-layout"
+  ]
+}

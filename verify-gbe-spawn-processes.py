@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Closed child/pipes replay; runs no Bash, networks or arbitrary programs."""
+import ctypes
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess as sp
 import sys
+import time
 
 if len(sys.argv) != 5:
     sys.exit("verify-gbe-spawn-processes.py OLD NEW PINNED_GOBYEXAMPLE FRESH")
@@ -61,11 +63,13 @@ def build(d,name):
     return binaries
 child=r'''
 #define _POSIX_C_SOURCE 200809L
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 extern char **environ;
 
@@ -123,6 +127,28 @@ int main(int ac,char **av) {
         // This binary only records argv; never parse or run the string.
         fputs("literal shell argument delivered, not evaluated\n",stdout);return 0;
     }
+    if(!strcmp(av[0],"reap-probe")){
+        if(ac!=1)return 104;
+        pid_t direct=getpid(),helper=fork();
+        if(helper<0)return 105;
+        if(helper>0){
+            dprintf(atoi(getenv("TRACE_FD")),"descendant=%ld\n",(long)helper);
+            _exit(0);
+        }
+        // This fixture owns both processes and knows the direct child's PID.
+        // It never asks another process to execute or receives commands.
+        char path[64];snprintf(path,sizeof(path),"/proc/%ld/stat",(long)direct);
+        struct timespec step={0,10000000};
+        for(int i=0;i<250;i++){
+            if(access(path,F_OK)==-1&&errno==ENOENT){
+                const char msg[]="stdout after direct child reap";
+                if(write(1,msg,sizeof(msg)-1)!=(ssize_t)sizeof(msg)-1)_exit(107);
+                _exit(0);
+            }
+            nanosleep(&step,NULL);
+        }
+        _exit(106);
+    }
     if(!strcmp(av[0],"probe")){
         if(ac!=2||memcmp(av[1],"byte\xff",6)!=0)return 93;
         fwrite("probe\0\xff",1,7,stdout);return 18;
@@ -134,7 +160,7 @@ c=OUT/"trusted-child.c";c.write_text(child)
 exe=OUT/"trusted-child";run(["cc","-O2","-Wall","-Werror","-std=c11","-o",exe,c])
 for d in ("tools","system-grep","tools-no-grep","probe-dir","invalid","empty","cwd","not-exec"):
     (OUT/d).mkdir()
-for d,names in (("tools",("date","grep","bash")),("tools-no-grep",("date","bash")),("cwd",("date",)),("system-grep",("date","bash")),("probe-dir",("probe",))):
+for d,names in (("tools",("date","grep","bash")),("tools-no-grep",("date","bash")),("cwd",("date",)),("system-grep",("date","bash")),("probe-dir",("probe","reap-probe"))):
     for name in names: (OUT/d/name).symlink_to(exe)
 grep=Path("/usr/bin/grep")
 grep_sha=sha(grep)
@@ -146,7 +172,7 @@ check(grep_sha=="bd6686bf7a650a9717fd7e73fdb07dc63b70547a1da41bce093c56df937a66e
 (OUT/"not-exec"/"date").write_bytes(b"inert bytes\n")
 (OUT/"not-exec"/"date").chmod(0o600)
 rows=[]
-def paired(label,bins,path,want,err=b"",status=0,children=0,stderr_bound=False):
+def paired(label,bins,path,want,err=b"",status=0,children=0,stderr_bound=False,descendants=0):
     observations=[]
     peaks=[]
     for i,cmd in enumerate(bins):
@@ -164,8 +190,11 @@ def paired(label,bins,path,want,err=b"",status=0,children=0,stderr_bound=False):
             fd.seek(0);raw=fd.read().splitlines()
         pp=[]
         peak=None
+        helpers=[]
         for line in raw:
-            if line.startswith(b"parent_peak_kib="):
+            if line.startswith(b"descendant="):
+                helpers.append(int(line.removeprefix(b"descendant=")))
+            elif line.startswith(b"parent_peak_kib="):
                 check(peak is None,(label,"duplicate peak record"))
                 peak=int(line.removeprefix(b"parent_peak_kib="))
             elif line.startswith(b"child="):
@@ -174,6 +203,19 @@ def paired(label,bins,path,want,err=b"",status=0,children=0,stderr_bound=False):
                 pp.append(b"distinct child of this program")
             else: pp.append(line)
         check(pp.count(b"distinct child of this program")==children,(label,"child count",raw))
+        check(len(helpers)==descendants and all(h>1 and h!=p.pid for h in helpers),(label,"fixture descendants",helpers))
+        for h in helpers:
+            # The verifier alone is a subreaper around this witness. Wait
+            # only for the helper named by the trusted fixture on its trace FD.
+            deadline=time.monotonic()+2
+            while True:
+                pid,code=os.waitpid(h,os.WNOHANG)
+                if pid:
+                    check(os.WIFEXITED(code) and os.WEXITSTATUS(code)==0,
+                          (label,"trusted descendant did not observe prompt direct-child reaping",os.waitstatus_to_exitcode(code)))
+                    break
+                check(time.monotonic()<deadline,(label,"trusted descendant did not exit"))
+                time.sleep(.01)
         if stderr_bound:
             check(peak is not None and 0<peak<32*1024,(label,"stderr accumulation exceeded 32 MiB RSS",peak))
             peaks.append(peak)
@@ -183,6 +225,7 @@ def paired(label,bins,path,want,err=b"",status=0,children=0,stderr_bound=False):
         observations.append((o,e,p.returncode,pp))
     check(observations[0]==observations[1]==observations[2],(label,"parity",observations))
     row={"case":label,"matched_rust_profiles":2,"checked_children":children,"stdout_sha256":hashlib.sha256(want).hexdigest(),"exit":status}
+    if descendants:row["checked_descendants_reaped_by_verifier"]=descendants
     if stderr_bound:
         row["parent_peak_kib_go_rust_debug_rust_release"]=peaks
         say("64 MiB stderr sender; parent peak KiB Go/Rust debug/Rust release:",*peaks)
@@ -219,6 +262,24 @@ func main(){
 '''.encode()
 other_rust=build(create("other",other),"other")
 paired("typed-aliased-lookups-and-child-error",other_rust,OUT/"probe-dir",b'native 18 probe\x00\xff\nlookup exec: "never-present": executable file not found in $PATH\n',children=1)
+reap_source=b"""package main
+import ("os/exec"; "fmt")
+func main() {
+  output, err := exec.Command("reap-probe").Output()
+  if err != nil { panic(err) }
+  fmt.Println(string(output))
+}
+"""
+reapers=build(create("direct-child-reaping",reap_source),"direct-child-reaping")
+prctl=ctypes.CDLL(None,use_errno=True).prctl
+prctl.argtypes=(ctypes.c_int,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_ulong)
+def subreaper(enabled):
+    check(prctl(36,enabled,0,0,0)==0,("PR_SET_CHILD_SUBREAPER",ctypes.get_errno()))
+subreaper(1)
+try:
+    paired("reap-before-descendant-EOF",reapers,OUT/"probe-dir",b"stdout after direct child reap\n",children=1,descendants=1)
+finally:
+    subreaper(0)
 refusals={
  "nonconstant-command":lesson.read_bytes().replace(b'exec.Command("date")',b'exec.Command(fmt.Sprint("date"))',1),
  "argument-splat":lesson.read_bytes().replace(b'exec.Command("date", "-x")',b'exec.Command("date", []string{"-x"}...)',1),

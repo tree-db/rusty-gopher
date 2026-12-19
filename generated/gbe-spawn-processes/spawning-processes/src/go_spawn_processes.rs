@@ -139,7 +139,24 @@ impl CheckedCommand {
         // This subset cannot read ExitError.Stderr, so discard its contents
         // but keep a real pipe and drain it independently of stdout.
         let (report, errors) = std::sync::mpsc::sync_channel(2);
-        let drainer = child.stderr.take().and_then(|stderr| {
+        let stdout_reader = child.stdout.take().and_then(|mut stdout| {
+            let tx = report.clone();
+            match std::thread::Builder::new().spawn(move || {
+                let mut bytes = Vec::new();
+                if let Err(e) = stdout.read_to_end(&mut bytes) {
+                    let _ = tx.send(copier_error(e));
+                }
+                bytes
+            }) {
+                Ok(thread) => Some(thread),
+                Err(e) => {
+                    // The unscheduled closure drops its stdout handle.
+                    let _ = report.send(Failure::Other(errno_text(e.raw_os_error().unwrap_or(5))));
+                    None
+                }
+            }
+        });
+        let stderr_drainer = child.stderr.take().and_then(|stderr| {
             let tx = report.clone();
             match std::thread::Builder::new().spawn(move || {
                 if let Err(e) = discard_stderr(stderr) { let _ = tx.send(copier_error(e)); }
@@ -152,15 +169,19 @@ impl CheckedCommand {
                 }
             }
         });
-        let mut stdout = Vec::new();
-        if let Some(mut pipe) = child.stdout.take() {
-            if let Err(e) = pipe.read_to_end(&mut stdout) { let _ = report.send(copier_error(e)); }
-            // Close even on a read error before waiting for the child.
-        }
+        // Go Wait reaps the direct child before waiting for its pipe
+        // copiers. Its descendants may still be writing to either pipe
+        // and can even depend on the direct child's completed wait.
         let status = child.wait();
-        let join_failed = drainer.is_some_and(|thread| thread.join().is_err());
+        let (stdout, stdout_join_failed) = match stdout_reader.map(|thread| thread.join()) {
+            Some(Ok(bytes)) => (bytes, false),
+            Some(Err(_)) => (Vec::new(), true),
+            None => (Vec::new(), false),
+        };
+        let stderr_join_failed = stderr_drainer.is_some_and(|thread| thread.join().is_err());
         let copy_error = errors.try_recv().ok().or_else(|| {
-            join_failed.then(|| Failure::Other(b"stderr copy thread failed".to_vec()))
+            (stdout_join_failed || stderr_join_failed)
+                .then(|| Failure::Other(b"output copy thread failed".to_vec()))
         });
         let err = match status {
             Err(e) => Some(Failure::Other(errno_text(e.raw_os_error().unwrap_or(5)))),
