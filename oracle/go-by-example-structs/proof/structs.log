@@ -1,0 +1,1 @@
+PASS: unchanged Structs, same-call record snapshot/live pointee/nil/raw-byte control, 9 Go-valid atomic refusals

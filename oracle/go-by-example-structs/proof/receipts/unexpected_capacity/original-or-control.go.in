@@ -1,0 +1,7 @@
+package main
+import "fmt"
+func main() {
+r := card{}; v := spare("abcd"); fmt.Println(r, v)
+}
+type card struct { text string; amount int; alive bool }
+func spare(s string) byte { b:=[]byte(s); b[0]=1; return b[:4][3]+b[0] }

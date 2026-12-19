@@ -1,0 +1,7 @@
+package main
+import "fmt"
+func main() {
+r := card{}; d := 10; b := []byte{0}; fmt.Println(r, 3/d + touch(b))
+}
+type card struct { text string; amount int; alive bool }
+func touch(b []byte) int { b[0]=1; return 4 }

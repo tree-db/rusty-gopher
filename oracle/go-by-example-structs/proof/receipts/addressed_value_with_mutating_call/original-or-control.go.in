@@ -1,0 +1,7 @@
+package main
+import "fmt"
+func main() {
+seed := card{amount: 7}; current := &seed; fmt.Println(seed, change(current))
+}
+type card struct { text string; amount int; alive bool }
+func change(rec *card) int { rec.amount = 9; return 23 }

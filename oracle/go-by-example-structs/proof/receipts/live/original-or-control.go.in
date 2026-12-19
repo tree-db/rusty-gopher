@@ -1,0 +1,26 @@
+package main
+import "fmt"
+func main() {
+
+        var empty *card
+        seed := card{"old", 1, false}
+        current := &seed
+        alias := current
+        snapshot := seed
+        // The checked read call snapshots *current in this very
+        // argument list before change. The pointer still renders
+        // the same object's new fields after change, not a snapshot.
+        fmt.Println("pair", read(current), current, change(alias))
+        fmt.Println("later", snapshot, alias, empty, card{})
+        fmt.Println(struct{ note string; valid bool }{"raw:\xfe", true})
+    
+}
+type card struct { text string; amount int; alive bool }
+    func read(rec *card) card { return *rec }
+    func change(rec *card) int {
+        rec.text = "new:\xff\x00"
+        rec.amount = 7
+        rec.alive = true
+        return 23
+    }
+    

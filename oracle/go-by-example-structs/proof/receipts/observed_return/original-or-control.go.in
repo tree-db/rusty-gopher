@@ -1,0 +1,6 @@
+package main
+import "fmt"
+func main() {
+n, e := fmt.Println(card{}); fmt.Println(n, e == nil)
+}
+type card struct { text string; amount int; alive bool }

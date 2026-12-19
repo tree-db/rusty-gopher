@@ -1,0 +1,7 @@
+package main
+import "fmt"
+func main() {
+fmt.Println(card{amount: 7})
+}
+type card struct { text string; amount int; alive bool }
+func (c card) String() string {return "override"}

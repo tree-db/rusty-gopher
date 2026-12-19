@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"structs.go","line":4,"column":13,"detail":"non-scalar or named type: *example.invalid/recordstdout/pointer_stringer.card"}

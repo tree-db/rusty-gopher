@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"structs.go","line":4,"column":54,"detail":"native flat record stdout mixes calls with potentially trapping operands"}
