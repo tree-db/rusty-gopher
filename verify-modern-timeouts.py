@@ -123,8 +123,9 @@ def main():
                 detail=why.get("detail","")
                 expected=(
                     "modern timer demos require stock Go 1.26.3, module Go >=1.23, no legacy timer default, and empty effective GOFLAGS and GOEXPERIMENT"
-                    if name.startswith("legacy") else "unsupported import time")
+                    if name.startswith("legacy") else "bounded channel proof: only stock fmt is admitted")
                 assert why.get("code")=="unsupported" and why.get("path")==filename and detail==expected,why
+                assert why.get("line") and why.get("column"),why
                 (case/"refusal.json").write_bytes(p.stderr)
                 rows.append({"case":name,"refusal":why})
                 continue
