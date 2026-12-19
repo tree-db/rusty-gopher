@@ -1,0 +1,139 @@
+{
+  "blob": "f90682ec022bdd8a756e97a8e24b8ced1d92fdb3",
+  "compiler_sha256": "305ecbc2c364cef8ea70d5567c4ba37c074f86bec4e186a5f911664e57a37eff",
+  "go": "go1.26.3 linux/amd64 v1",
+  "observations": {
+    "original/debug-sigint": {
+      "signal": "SIGINT",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ff9cef48fb37f0bc6901fe1ff0a6aeca71e3f64e699eaefa5ef17a4dc25e75b8",
+      "withheld_monotonic_ns": 40121028
+    },
+    "original/debug-sigterm": {
+      "signal": "SIGTERM",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "716c8f24afe8fd777128ebfb529ce5a503a4b2d45c04bdf322abfd8eaf4ad1b6",
+      "withheld_monotonic_ns": 40125229
+    },
+    "original/go-sigint": {
+      "signal": "SIGINT",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ff9cef48fb37f0bc6901fe1ff0a6aeca71e3f64e699eaefa5ef17a4dc25e75b8",
+      "withheld_monotonic_ns": 40184963
+    },
+    "original/go-sigterm": {
+      "signal": "SIGTERM",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "716c8f24afe8fd777128ebfb529ce5a503a4b2d45c04bdf322abfd8eaf4ad1b6",
+      "withheld_monotonic_ns": 40298201
+    },
+    "original/release-sigint": {
+      "signal": "SIGINT",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ff9cef48fb37f0bc6901fe1ff0a6aeca71e3f64e699eaefa5ef17a4dc25e75b8",
+      "withheld_monotonic_ns": 40124563
+    },
+    "original/release-sigterm": {
+      "signal": "SIGTERM",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "716c8f24afe8fd777128ebfb529ce5a503a4b2d45c04bdf322abfd8eaf4ad1b6",
+      "withheld_monotonic_ns": 40111965
+    },
+    "raw-single/debug-sigterm": {
+      "signal": "SIGTERM",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "738162cf42bd04bc96a29bd621e466c0c0ac77d9b68df763cfe2f070bc0f73cb",
+      "withheld_monotonic_ns": 40111638
+    },
+    "raw-single/go-sigterm": {
+      "signal": "SIGTERM",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "738162cf42bd04bc96a29bd621e466c0c0ac77d9b68df763cfe2f070bc0f73cb",
+      "withheld_monotonic_ns": 40125810
+    },
+    "raw-single/release-sigterm": {
+      "signal": "SIGTERM",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "738162cf42bd04bc96a29bd621e466c0c0ac77d9b68df763cfe2f070bc0f73cb",
+      "withheld_monotonic_ns": 40118732
+    }
+  },
+  "refusals": {
+    "different-context-cause": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import context",
+      "line": 11,
+      "path": "signals.go"
+    },
+    "direct-stop": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import context",
+      "line": 11,
+      "path": "signals.go"
+    },
+    "duplicate-signum": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import context",
+      "line": 11,
+      "path": "signals.go"
+    },
+    "escaped-done-channel": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import context",
+      "line": 11,
+      "path": "signals.go"
+    },
+    "nonblocking-observer": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import context",
+      "line": 11,
+      "path": "signals.go"
+    },
+    "substituted-err": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import context",
+      "line": 11,
+      "path": "signals.go"
+    },
+    "unsupported-signum": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import context",
+      "line": 11,
+      "path": "signals.go"
+    },
+    "wrong-parent": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import context",
+      "line": 11,
+      "path": "signals.go"
+    }
+  },
+  "rustc": [
+    "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+    "binary: rustc",
+    "commit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf",
+    "commit-date: 2026-02-11",
+    "host: x86_64-unknown-linux-gnu",
+    "release: 1.93.1",
+    "LLVM version: 21.1.8"
+  ],
+  "source": "ae3085f94eda7c2199a167f73628efaf8e3e0b17904abace594103a29008a50b",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

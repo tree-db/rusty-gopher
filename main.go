@@ -54,6 +54,8 @@ type Package struct {
 }
 type Compiler struct {
 	nativeLogging *nativeLoggingPlan
+	nativeSignalContext *nativeSignalContextPlan
+	stockSignalContext, stockSignalOS, stockSignalSyscall bool
 	stockClassicLog, stockJSONLog bool
 	nativeRegularRead *nativeRegularReadPlan
 	stockRegularReadIO bool
@@ -875,6 +877,12 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				c.stockWorkerTime = true
 			case "log":
 				c.stockClassicLog = true
+			case "context":
+				c.stockSignalContext = true
+			case "os/signal":
+				c.stockSignalOS = true
+			case "syscall":
+				c.stockSignalSyscall = true
 			case "log/slog":
 				c.stockJSONLog = true
 			case "sync":
@@ -4503,6 +4511,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if p := e.c.terminalStringPanic; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeEpoch; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeLogging; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeSignalContext; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeRegularRead; p != nil {
 		if f == p.main { return p.body, true }
 		if f == p.check || p.deferred[f] { return "", false }
@@ -4811,6 +4820,7 @@ func (c *Compiler) emit() {
 	c.collectStockLocalSwitchClock()
 	if c.localSwitchClock == nil { c.collectNativeEpoch() }
 	c.collectNativeLogging()
+	c.collectNativeSignalContext()
 	c.collectNativeRegularRead()
 	c.collectNativeRandom()
 	c.collectStaticEmbedCommand()
@@ -4969,6 +4979,7 @@ func (c *Compiler) emit() {
 	c.emitNativeEpoch(&top)
 	c.emitLocalSwitchClock(&top)
 	c.emitNativeLogging(&top)
+	c.emitNativeSignalContext(&top)
 	c.emitNativeRegularRead(&top)
 	c.emitNativeRandom(&top)
 	if c.usesModernTimerDemo {
@@ -5105,6 +5116,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
 							if p := c.nativeLogging; p != nil && p.imports[im] { continue }
+							if p := c.nativeSignalContext; p != nil && p.imports[im] { continue }
 							if p := c.nativeRegularRead; p != nil && p.imports[im] { continue }
 							if p := c.nativeRandom; p != nil && p.imports[im] { continue }
 							if p := c.nativeStdinLines; p != nil && p.imports[im] { continue }

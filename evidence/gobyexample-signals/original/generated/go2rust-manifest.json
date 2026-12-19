@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "signals.go",
+      "rust": "src/ported/signals.rs",
+      "package": "example.invalid/signalcontext",
+      "role": "production",
+      "sha256": "ae3085f94eda7c2199a167f73628efaf8e3e0b17904abace594103a29008a50b"
+    }
+  ],
+  "not_selected": null
+}
