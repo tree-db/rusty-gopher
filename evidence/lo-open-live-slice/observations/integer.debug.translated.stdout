@@ -1,0 +1,6 @@
+outside 900 -800
+inside -4 3 1 -7
+width 4 4 6
+shared 3 1
+after 44 44
+short true false 0 -99

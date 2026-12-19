@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"qual_order/source.go","line":17,"column":39,"detail":"open generic live slice reversal mixes calls with potentially trapping operands"}

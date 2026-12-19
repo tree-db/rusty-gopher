@@ -144,6 +144,7 @@ type Compiler struct {
 	mutableRecordCtors   map[*types.Func]*mutableRecordPlan
 	branchGenericOrder bool
 	openScalarAPI map[*types.Func]*openScalarGeneric
+	openLiveSliceOrder bool
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
 	recursiveScalarAny bool
@@ -3584,6 +3585,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = fixedIntArrayFeature
 		case e.c.closedSliceIndexOrder:
 			guardedBuiltinGraph = closedSliceIndexFeature
+		case e.c.openLiveSliceOrder:
+			guardedBuiltinGraph = openLiveSliceFeature
 		case e.c.sliceMapValueOrder:
 			guardedBuiltinGraph = "slice-valued maps"
 		case e.c.namedMapOrder:
@@ -5446,6 +5449,12 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if gd := c.genericDecls[d]; gd != nil {
+						if gd.liveSlice != nil {
+							c.usesSlice = true
+							body.WriteString(openLiveSliceRust(d))
+							names = append(names, name(d.Name.Name))
+							continue
+						}
 						if gd.open != nil {
 							code, ok := gd.open.render(c.openScalarAPI)
 							if !ok { e.reject(d, "open scalar generic body lost validation") }
@@ -6069,7 +6078,7 @@ func (c *Compiler) emit() {
 		if c.usesSliceCompound {
 			ts += sliceCompoundRuntime
 		}
-		if c.usesSlicesSort || c.usesIndexedSortSlices {
+		if c.usesSlicesSort || c.usesIndexedSortSlices || c.openLiveSliceOrder {
 			ts += sortSwapRuntime
 		}
 		if c.usesOrderedSort {

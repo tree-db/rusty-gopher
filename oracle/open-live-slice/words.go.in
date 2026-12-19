@@ -1,0 +1,27 @@
+package main
+
+import (
+	"fmt"
+
+	mutate "github.com/samber/lo/mutable"
+)
+
+type Words []string
+
+func main() {
+	parent := Words{"prefix", " \xff", "a\x00", "bβ", "suffix"}
+	clip := parent[1:4:4]
+	peer := parent[2:4]
+	mutate.Reverse[string](clip)
+	edgeL, edgeR := parent[0], parent[4]
+	a, b, c := clip[0], clip[1], clip[2]
+	p0, p1 := peer[0], peer[1]
+	wl, wc := len(clip), cap(clip)
+	fmt.Println("outside", edgeL, edgeR)
+	fmt.Println("inside", a, b, c)
+	fmt.Println("shared", p0, p1)
+	fmt.Println("width", wl, wc)
+	peer[1] = "changed"
+	d0, d1 := clip[2], parent[3]
+	fmt.Println("after", d0, d1)
+}

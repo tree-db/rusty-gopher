@@ -1,0 +1,116 @@
+{
+  "schema": "lo-open-live-slice-qualification/v1",
+  "upstream": {
+    "repository": "https://github.com/samber/lo",
+    "commit": "64e89e4766791d3c22b053a1b898afb3a100043d",
+    "tree": "da5af805e72aac5784eb354aa9c76158b6c52de0",
+    "selected": "./mutable",
+    "production": [
+      "mutable/slice.go"
+    ]
+  },
+  "compiler": {
+    "tested_local_commit": "310c3ab0efb33573683d936075764c1a1c9f9b76",
+    "tested_tree": "6693a6043c1de5eff8f64d47e9cbd2265be54ff7",
+    "ancestor_hosted": "ec01e6b4c567f1e4ba112ce3ad2f734f8ca99dc9",
+    "binary_sha256": "990bddfafa3ea93c5dd54e59cc49a91ac8b23a9cc6789ef3c2113516e0b9da18"
+  },
+  "toolchain": {
+    "go": "1.26.3",
+    "rust": "1.93.1",
+    "target": "linux/amd64",
+    "postprocess": "none",
+    "append_profile": "default"
+  },
+  "production": "deterministic repeated full package emission; built by direct offline Rust consumers",
+  "runnable_upstream_originals": {
+    "Go": [
+      "ExampleReverse (named-file build: slice.go slice_example_test.go)"
+    ],
+    "native_Rust": []
+  },
+  "generated_files": {
+    "native": 8,
+    "generated-integer": 10,
+    "generated-words": 10
+  },
+  "stdout_equalities": [
+    {
+      "file": "integer.debug.translated.stdout",
+      "original": "integer.go.stdout",
+      "sha256": "e2c7d2fdde18c09410783b7399497f3e837ebd11ceb8756a0951df8159e9c639"
+    },
+    {
+      "file": "integer.debug.external.stdout",
+      "original": "integer.go.stdout",
+      "sha256": "e2c7d2fdde18c09410783b7399497f3e837ebd11ceb8756a0951df8159e9c639"
+    },
+    {
+      "file": "integer.release.translated.stdout",
+      "original": "integer.go.stdout",
+      "sha256": "e2c7d2fdde18c09410783b7399497f3e837ebd11ceb8756a0951df8159e9c639"
+    },
+    {
+      "file": "integer.release.external.stdout",
+      "original": "integer.go.stdout",
+      "sha256": "e2c7d2fdde18c09410783b7399497f3e837ebd11ceb8756a0951df8159e9c639"
+    },
+    {
+      "file": "words.debug.translated.stdout",
+      "original": "words.go.stdout",
+      "sha256": "0b9b84b73c32d2ed662df3072dba9cbe034c9b27d7beb3f61bd7550835d8677d"
+    },
+    {
+      "file": "words.debug.external.stdout",
+      "original": "words.go.stdout",
+      "sha256": "0b9b84b73c32d2ed662df3072dba9cbe034c9b27d7beb3f61bd7550835d8677d"
+    },
+    {
+      "file": "words.release.translated.stdout",
+      "original": "words.go.stdout",
+      "sha256": "0b9b84b73c32d2ed662df3072dba9cbe034c9b27d7beb3f61bd7550835d8677d"
+    },
+    {
+      "file": "words.release.external.stdout",
+      "original": "words.go.stdout",
+      "sha256": "0b9b84b73c32d2ed662df3072dba9cbe034c9b27d7beb3f61bd7550835d8677d"
+    }
+  ],
+  "mutation": {
+    "change": "remove live swap from separately compiled copied production crate",
+    "native_exit": 0,
+    "cmp_exit": 1
+  },
+  "atomic_refusals": [
+    {
+      "file": "capacity.refused.json",
+      "code": 2,
+      "output_created": false
+    },
+    {
+      "file": "element.refused.json",
+      "code": 2,
+      "output_created": false
+    },
+    {
+      "file": "grouped.refused.json",
+      "code": 2,
+      "output_created": false
+    },
+    {
+      "file": "order.refused.json",
+      "code": 2,
+      "output_created": false
+    },
+    {
+      "file": "shape.refused.json",
+      "code": 2,
+      "output_created": false
+    },
+    {
+      "file": "value.refused.json",
+      "code": 2,
+      "output_created": false
+    }
+  ]
+}

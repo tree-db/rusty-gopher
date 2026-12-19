@@ -1,0 +1,35 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/samber/lo/mutable"
+)
+
+func main() {
+	parent := []int{900, -7, 1, 3, -4, -800}
+	clip := parent[1:5:5]
+	peer := parent[2:5]
+	mutable.Reverse(clip)
+	edgeL, edgeR := parent[0], parent[5]
+	a, b, c, d := clip[0], clip[1], clip[2], clip[3]
+	wl, wc, pc := len(clip), cap(clip), cap(parent)
+	p0, p1 := peer[0], peer[1]
+	fmt.Println("outside", edgeL, edgeR)
+	fmt.Println("inside", a, b, c, d)
+	fmt.Println("width", wl, wc, pc)
+	fmt.Println("shared", p0, p1)
+	clip[1] = 44
+	n0, n1 := peer[0], parent[2]
+	fmt.Println("after", n0, n1)
+	var nils []int
+	mutable.Reverse[int, []int](nil)
+	mutable.Reverse(nils)
+	empty := []int{}
+	mutable.Reverse(empty)
+	single := []int{-99}
+	mutable.Reverse(single)
+	isNil, isEmptyNil := nils == nil, empty == nil
+	e0, s0 := len(empty), single[0]
+	fmt.Println("short", isNil, isEmptyNil, e0, s0)
+}

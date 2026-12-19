@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"qual_capacity/source.go","line":17,"column":31,"detail":"dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using open generic live slice reversal; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity"}

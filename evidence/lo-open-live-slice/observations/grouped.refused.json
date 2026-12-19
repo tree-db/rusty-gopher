@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"qual_grouped/source.go","line":15,"column":32,"detail":"parenthesized builtin is not lowered with open generic live slice reversal: len"}
