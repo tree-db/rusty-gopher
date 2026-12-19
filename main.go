@@ -33,6 +33,7 @@ type GoPackage struct {
 	Module                                 *struct {
 		Main bool
 		Dir  string
+		GoVersion string
 	}
 	DepOnly, Standard, Goroot                                            bool
 	GoFiles, TestGoFiles, XTestGoFiles, IgnoredGoFiles, CgoFiles, SFiles []string
@@ -51,6 +52,10 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	stockEmbed bool
+	staticEmbed *staticEmbedPlan
+	timedWorker *timedWorkerPlan
+	stockWorkerTime, stockWorkerSync bool
 	boundedAtomicGroupCode map[*ast.FuncDecl]string
 	boundedAtomicImports map[*ast.ImportSpec]bool
 	stockSync, stockAtomic bool
@@ -814,10 +819,15 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		if p.ForTest == "" && p.Standard && p.Goroot {
 			switch p.ImportPath {
+			case "time":
+				c.stockWorkerTime = true
 			case "sync":
+				c.stockWorkerSync = true
 				c.stockSync = true
 			case "sync/atomic":
 				c.stockAtomic = true
+			case "embed":
+				c.stockEmbed = true
 			case "fmt":
 				c.standardFmtErrors = true
 			case "os":
@@ -4291,6 +4301,11 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
+	if w := e.c.timedWorker; w != nil {
+		if f == w.main { return w.code, true }
+		if f == w.worker { return "", false }
+	}
 	if code:=e.c.boundedAtomicGroupCode[f]; code!="" {return code,true}
 	if code := e.c.boundedChannelCode[f]; code != "" { return code, true }
 	if e.c.counterFactories != nil {
@@ -4566,9 +4581,11 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectStaticEmbedCommand()
+	c.collectTimedWorker()
 	c.collectBoundedAtomicGroup()
 	c.collectPlainStringRecover()
-	c.collectBoundedChannels()
+	if c.timedWorker == nil { c.collectBoundedChannels() }
 	c.collectRecursiveIntRecurrences()
 	c.collectIntYieldRecurrences()
 	c.collectLinkedIntList()
@@ -4701,6 +4718,7 @@ func (c *Compiler) emit() {
 	var top strings.Builder
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
+	c.emitStaticEmbed(&top)
 	if len(c.boundedChannelCode) != 0 {
 		top.WriteString("pub mod go_channel;\n")
 		c.files["src/go_channel.rs"] = []byte(boundedChannelRuntime)
@@ -4813,9 +4831,11 @@ func (c *Compiler) emit() {
 						}
 					}
 				case *ast.GenDecl:
+					if p := c.staticEmbed; p != nil && p.decls[d] { continue }
 					if d.Tok == token.IMPORT {
 						for _, a := range d.Specs {
 							im := a.(*ast.ImportSpec)
+							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
@@ -4826,7 +4846,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
