@@ -418,6 +418,10 @@ type Compiler struct {
 	usesDefaultFloatPrint64  bool
 	plainSlicePrints         map[*ast.CallExpr]*plainSlicePrintScope
 	usesPlainSlicePrint      bool
+	closedPrintlnDecls      map[*ast.ValueSpec]bool
+	closedPrintlnCalls      map[*ast.CallExpr]*plainSlicePrintScope
+	stringTransformCalls    map[*ast.CallExpr]stringTransform
+	stringTransforms        stringTransform
 
 	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
@@ -2166,6 +2170,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if code := e.stringCursorCall(n); code != "" {
 			return code
 		}
+		if op := e.c.stringTransformCalls[n]; op != 0 {
+			return e.emitStringTransform(n, op)
+		}
 		if code := e.stringPartitionCall(n); code != "" {
 			return code
 		}
@@ -3086,6 +3093,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = base64Feature
 		case len(e.c.plainSlicePrints) != 0:
 			guardedBuiltinGraph = plainSlicePrintGraph
+		case len(e.c.closedPrintlnCalls) != 0:
+			guardedBuiltinGraph = closedPrintlnAliasFeature
+		case len(e.c.stringTransformCalls) != 0:
+			guardedBuiltinGraph = stringTransformFeature
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -4332,6 +4343,8 @@ func (c *Compiler) emit() {
 	c.collectWrappedErrorOrder()
 	c.collectDefaultFloatPrints()
 	c.collectPlainSlicePrints()
+	c.collectClosedPrintlnAliases()
+	c.collectStringTransformCalls()
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()
@@ -4582,6 +4595,10 @@ func (c *Compiler) emit() {
 					if d.Tok == token.VAR {
 						for _, raw := range d.Specs {
 							vs := raw.(*ast.ValueSpec)
+							if c.closedPrintlnDecls[vs] {
+								body.WriteString("// Closed standard Println alias lowered at every checked direct use.\n")
+								continue
+							}
 							if c.stockArithmetic != nil && c.stockArithmetic.declarations[vs] {
 								body.WriteString("// Original pinned Go runtime error alias lowered at its typed panic use.\n")
 								continue
@@ -4757,7 +4774,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix || c.stringTransforms != 0 {
 		var features []string
 		if c.usesStable {
 			c.sortCallbackProfile("sort.Stable")
@@ -4798,6 +4815,7 @@ func (c *Compiler) emit() {
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(stringLowerRuntime)...)
 			c.emitUnicodeLower()
 		}
+		features = c.emitStringTransforms(features)
 		if c.usesStringCut {
 			features = append(features, quote("strings.Cut"))
 			c.appendByteWindowIndex()
@@ -4836,7 +4854,7 @@ func (c *Compiler) emit() {
 	c.emitChecksumIEEE()
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
-	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 {
+	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 || c.stringTransforms != 0 {
 		c.useSharedStringStorage()
 	} else if c.stringCursors&stringToValidUTF8 != 0 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)

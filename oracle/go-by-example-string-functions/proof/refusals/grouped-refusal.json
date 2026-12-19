@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":4,"column":34,"detail":"parenthesized builtin is not lowered with closed immutable Println alias: len"}

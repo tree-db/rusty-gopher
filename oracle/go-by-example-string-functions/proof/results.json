@@ -1,0 +1,59 @@
+{
+  "atomic_refusals_after_go_runs": [
+    "address",
+    "closure",
+    "escape",
+    "grouped",
+    "rebind",
+    "results",
+    "tests",
+    "trap"
+  ],
+  "compiler_sha256": "1bfb99c193a5355fabaa044e03cf936febcb75b0da68363c5391f81c6b670e50",
+  "compiler_source_commit": "ceefed8b7f2886d1c63db0f4c03504c271ae3e7c",
+  "compiler_source_inventory_sha256": "a428bdd8f46453db1f3438ec20f6e68581ade9f7d614929fc2b9ea83efa7aac5",
+  "compiler_source_note": "Compiled this exact tree before the evidence-only archive.",
+  "compiler_source_tree": "a717f69a906ff3839051f84ae72171af1537e3d9",
+  "default_translation_unchanged_original": true,
+  "deterministic_emission": true,
+  "go": "go1.26.3 linux/amd64 v1",
+  "inherited_regressions": {
+    "generics": {
+      "default_profile_refusal_sha256": "9bd5d57d214b8512f5200cd07e990818d9faebe9ab1a83605ca1ab1a11ef6e24",
+      "go_free_debug_and_release_stdout_sha256": "c7db44ed389f69eed26112003727fa6583be164df2554c4b2fb4188ac1a070db",
+      "heap_profile_snapshot_matches": true
+    },
+    "sorting": "Go/native debug/release stdout, previously archived generated crate, and six atomic negatives match"
+  },
+  "replay_logs_sha256": {
+    "sorting": "e62da25408e48545b2f97c6561cf54ae2c72fbf7f4b7b30ddb7b053238ba4034",
+    "string-functions": "158e62aed18a80dd92ed630d2d4a2902b520d4273f98c80c10ac66726a1fd752"
+  },
+  "rust": "1.93.1",
+  "rust_path_contains_go": false,
+  "stdout_sha256": {
+    "alias": {
+      "debug": "36ce6b2357b88e94d129530b3fc1e068a566bf454ecd2487dc0fb9abf8275d14",
+      "go": "36ce6b2357b88e94d129530b3fc1e068a566bf454ecd2487dc0fb9abf8275d14",
+      "release": "36ce6b2357b88e94d129530b3fc1e068a566bf454ecd2487dc0fb9abf8275d14"
+    },
+    "original": {
+      "debug": "905e77131ba0f19d037f27d716472cb79739c2d5fd2edb57dce5a584e88d4fc7",
+      "go": "905e77131ba0f19d037f27d716472cb79739c2d5fd2edb57dce5a584e88d4fc7",
+      "release": "905e77131ba0f19d037f27d716472cb79739c2d5fd2edb57dce5a584e88d4fc7"
+    },
+    "replace": {
+      "debug": "75c64c4db22b576b351074d864235b39346bdcf4390fed11d084a16f2087fe37",
+      "go": "75c64c4db22b576b351074d864235b39346bdcf4390fed11d084a16f2087fe37",
+      "release": "75c64c4db22b576b351074d864235b39346bdcf4390fed11d084a16f2087fe37"
+    },
+    "upper": {
+      "debug": "b2bac68246339fd96af60a46406a0915b4d861b54ecec78d82d3616b54cbf0d6",
+      "go": "b2bac68246339fd96af60a46406a0915b4d861b54ecec78d82d3616b54cbf0d6",
+      "release": "b2bac68246339fd96af60a46406a0915b4d861b54ecec78d82d3616b54cbf0d6"
+    }
+  },
+  "upstream": "https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/examples/string-functions/string-functions.go",
+  "upstream_git_blob": "a30752b5a305bb3012dbd5dcedb62a832fec1e26",
+  "upstream_sha256": "8380ad154f5972f19da7d1919e9099460d6719a560427803e0b32d8e557cebf8"
+}
