@@ -1,0 +1,22 @@
+package fixture
+
+import "fmt"
+
+type Node struct { next *Node; Value any }
+
+func (n *Node) Touch() *Node {
+ fmt.Println("method")
+ n.next = n
+ return n
+}
+
+func (n *Node) Link(other *Node) *Node {
+ fmt.Println("link")
+ n.next = other
+ return n
+}
+
+func create(value int) *Node {
+ fmt.Println("argument")
+ return &Node{Value:value}
+}

@@ -1,0 +1,22 @@
+package fixture
+
+import (
+ "fmt"
+ "testing"
+)
+
+func use(t *testing.T, n *Node, expect int) {
+ // The link must be live before the helper sees it.
+ value, ok := n.next.Value.(int)
+ fmt.Println("helper")
+ if !ok || value != expect { t.Errorf("value %d expected %d",value,expect) }
+}
+
+func TestOrder(t *testing.T) {
+ var n Node
+ p:=&n
+ alias:=p
+ if alias != p.Touch() { t.Errorf("identity changed") }
+ x:=4
+ use(t,n.Link(create(x)),x)
+}

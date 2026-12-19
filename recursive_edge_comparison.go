@@ -16,7 +16,13 @@ func (e Emitter) recursiveCallComparison(n *ast.BinaryExpr) bool {
 	}
 	v := e.recursiveComparisonCallReceiver(n.X)
 	if v == nil {
-		return false
+		// A plain pointer binding can be copied before the lexical call
+		// because the call cannot rebind its unaddressed lexical slot.
+		// Do not accept a field/base read on the left: the call may write
+		// that field (the reverse-order control still refuses).
+		left := e.stableRecursiveLexicalHandle(n.X)
+		rhs := e.recursiveComparisonCallReceiver(n.Y)
+		return left != nil && rhs != nil && types.Identical(left.Type(), rhs.Type())
 	}
 	if rhs := e.recursiveComparisonCallReceiver(n.Y); rhs != nil {
 		return rhs == v
@@ -79,6 +85,19 @@ func (e Emitter) recursiveComparisonCallReceiver(x ast.Expr) *types.Var {
 		if !ok || value.Pkg() != e.p.Type || value.Parent() == nil || value.Parent() == e.p.Type.Scope() || e.openScalarUnstableVar(value) {
 			return nil
 		}
+	}
+	return v
+}
+
+func (e Emitter) stableRecursiveLexicalHandle(x ast.Expr) *types.Var {
+	id, ok := ast.Unparen(x).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, ok := e.p.Info.Uses[id].(*types.Var)
+	if !ok || v.Pkg() != e.p.Type || v.Parent() == nil || v.Parent() == e.p.Type.Scope() ||
+		e.openScalarUnstableVar(v) || e.recursivePointer(v.Type()) == nil {
+		return nil
 	}
 	return v
 }
