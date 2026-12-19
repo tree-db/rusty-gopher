@@ -1,0 +1,68 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+	"time"
+
+	m "treedb.dev/internal/mvcckey"
+)
+
+func main() {
+	name := os.Args[1]
+	calls, bad := strconv.Atoi(os.Args[2])
+	if bad != nil || calls < 1 {
+		panic("invalid call count")
+	}
+	count := os.Args[3] == "alloc"
+	size, heavy := 0, false
+	switch name {
+	case "nil", "empty":
+	case "tiny-4":
+		size = 4
+	case "light-64", "heavy-64":
+		size, heavy = 64, name == "heavy-64"
+	case "light-1024", "heavy-1024":
+		size, heavy = 1024, name == "heavy-1024"
+	case "light-8192", "heavy-8192":
+		size, heavy = 8192, name == "heavy-8192"
+	default:
+		panic("unknown workload")
+	}
+	var input [64][]byte
+	if name != "nil" {
+		for j := range input {
+			off := 1 + (j & 3)
+			end := off + size
+			buf := make([]byte, end+2)
+			for i := 0; i < size; i++ {
+				if (heavy && (i+3*j)%4 != 0) || (!heavy && (i+17*j)%257 == 0) {
+					continue
+				}
+				buf[off+i] = byte((i*17+53*j)%255 + 1)
+			}
+			input[j] = buf[off:end:end]
+		}
+	}
+	var a, b runtime.MemStats
+	var sum uint64
+	if count {
+		runtime.ReadMemStats(&a)
+	}
+	start := time.Now()
+	for i := 0; i < calls; i++ {
+		n, err := m.EncodedLen(input[i&63])
+		if err != nil {
+			panic("unexpected encoded length error")
+		}
+		sum += uint64(n)
+	}
+	amount := uint64(time.Since(start).Nanoseconds())
+	if count {
+		runtime.ReadMemStats(&b)
+		amount = b.Mallocs - a.Mallocs
+	}
+	fmt.Println(amount, sum)
+}

@@ -1,0 +1,26 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/mvcckey/codec.go",
+      "rust": "src/ported/internal/mvcckey/codec.rs",
+      "package": "treedb.dev/internal/mvcckey",
+      "role": "production",
+      "sha256": "b506d858b5821e7489c79e1a4d90fff84ee1807bc86e527563322ce22e142775"
+    },
+    {
+      "go": "internal/mvcckey/read_batch.go",
+      "rust": "src/ported/internal/mvcckey/read_batch.rs",
+      "package": "treedb.dev/internal/mvcckey",
+      "role": "production",
+      "sha256": "d5c1a6f9e4d1ed2c8406d909a53b4fe00e3bae0864e489b2e7945e22104d632b"
+    }
+  ],
+  "not_selected": [
+    "internal/mvcckey/codec_bench_test.go",
+    "internal/mvcckey/codec_fuzz_test.go",
+    "internal/mvcckey/codec_golden_test.go",
+    "internal/mvcckey/codec_test.go",
+    "internal/mvcckey/leak_test.go"
+  ]
+}

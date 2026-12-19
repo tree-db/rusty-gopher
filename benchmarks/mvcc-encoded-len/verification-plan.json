@@ -1,0 +1,17 @@
+{
+  "app": "mvcc-encoded-len",
+  "source_manifest": "8a6ecceadcf3f7d02e42dbdda955be41beae6be286dae7612c47f9bc02be95f2",
+  "time_calls": {
+    "nil": 1300000,
+    "empty": 1300000,
+    "tiny-4": 650000,
+    "light-64": 180000,
+    "heavy-64": 180000,
+    "light-1024": 18000,
+    "heavy-1024": 18000,
+    "light-8192": 2600,
+    "heavy-8192": 2600
+  },
+  "count_calls": 4096,
+  "scaled_time": true
+}
