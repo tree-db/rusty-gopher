@@ -1,0 +1,1 @@
+{"profile":"linux lexical slash paths; no filesystem; no reachable panic(error)","operations":["join","dir","is_abs","ext","rel","trim_suffix"],"constant_rel_nil_error_guards":2}
