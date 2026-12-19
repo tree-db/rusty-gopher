@@ -130,6 +130,9 @@ func (c *Compiler) collectProcessInput() {
 	for _, im := range bindings {
 		plan.imports[im] = true
 	}
+	if c.heapProfileName != "" {
+		c.bad(first, "unsupported", processInputFeature+" argv requires the default append profile")
+	}
 	if !c.literalNumericProfile() {
 		c.bad(first, "unsupported", processInputFeature+" requires pinned Go1.26.3 Linux amd64-v1")
 	}

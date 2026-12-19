@@ -7,6 +7,7 @@ BLOB="a3fb3e68f0586b5487f41062eb731cc1b73a4512"
 FILE="command-line-arguments.go"
 ALIAS=b'package main\nimport("fmt";p "os")\nfunc main(){a:=p.Args;b:=p.Args[1:];a[1]="edited";fmt.Println(b);fmt.Println(cap(a));fmt.Println(cap(b))}\n'
 REFUSE=b'package main\nimport("fmt";"os")\nfunc main(){os.Args=[]string{"replace"};fmt.Println(os.Args)}\n'
+ADDRESS=b'package main\nimport("fmt";"os")\nfunc main(){p:=&os.Args;fmt.Println(len(*p))}\n'
 sha=lambda data:hashlib.sha256(data).hexdigest()
 def run(cmd,env,cwd=None,exe=None,check=True):
     p=subprocess.run(cmd,cwd=cwd,env=env,executable=exe,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=45)
@@ -30,7 +31,7 @@ def main():
     args=[b"argv0-synthetic",b"a b",b"",b"\xff-tail"]
     def row(v):return b"["+b" ".join(v)+b"]\n"
     cases=[("original",raw,row(args)+row(args[1:])+args[3]+b"\n"),
-           ("alias",ALIAS,row([b"edited",*args[2:]])+b"4\n3\n"),("rebind",REFUSE,None)]
+           ("alias",ALIAS,row([b"edited",*args[2:]])+b"4\n3\n"),("rebind",REFUSE,None),("header-address",ADDRESS,None)]
     with tempfile.TemporaryDirectory(prefix="rg-argv-proof.") as temp:
         t=Path(temp); link=t/"native";link.mkdir()
         for n in ("cargo","rustc","rustdoc"):(link/n).symlink_to((rust/n).resolve(strict=True))
@@ -46,14 +47,21 @@ def main():
             (src/fname).write_bytes(data);(src/"go.mod").write_text("module example.invalid/argvproof\n\ngo 1.26.3\n")
             ref=case/"reference";dst=case/"generated"
             run(("go","build","-p","1","-buildvcs=false","-o",ref,"."),env,src)
-            def emit(compiler= new, dest=dst,check=True):
-                return run((compiler,"translate","--source",src,"--package",".","--tests","omit","--postprocess","none","--out",dest),env,src,check=check)
+            def emit(compiler=new,dest=dst,check=True,flags=()):
+                return run((compiler,"translate","--source",src,"--package",".","--tests","omit","--postprocess","none","--out",dest,*flags),env,src,check=check)
             if expected is None or slug=="original":
                 result=emit(old if slug=="original" else new,case/"denied",False)
                 assert result.returncode==2 and not os.path.lexists(case/"denied"),result
                 diag=json.loads(result.stderr)
                 assert diag["code"]=="unsupported" and diag["path"]==fname and "unsupported import os" in diag["detail"],diag
                 ledger["cases"]["old-original" if slug=="original" else slug]=diag
+            if slug=="original":
+                heap=case/"denied-heap"
+                refused=emit(new,heap,False,("--append-profile","go1.26.3-linux-amd64-v1-heap"))
+                assert refused.returncode==2 and not os.path.lexists(heap),refused
+                diag=json.loads(refused.stderr)
+                assert diag["code"]=="unsupported" and diag["path"]==fname and diag["detail"]=="closed Unix process input argv requires the default append profile",diag
+                ledger["cases"]["original-heap"]=diag
             if expected is None:continue
             ref_result=run(args,{},case,ref)
             assert ref_result.stdout==expected and not ref_result.stderr,ref_result
