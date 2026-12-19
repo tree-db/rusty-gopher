@@ -131,16 +131,19 @@ def audit(directory, initial=False, plan=None, *, effects=None):
     rounds = integer("rounds",meta["rounds"],3)
     integer("cpu",meta["cpu"])
     compilers = meta["compiler_sha256"]
-    require(set(compilers) in ({"before","after"},{"before","offsets_only","after"}), "compiler lanes")
+    baseline=set(compilers)=={"rust"}
+    require(set(compilers) in ({"before","after"},{"before","offsets_only","after"}) or (baseline and plan is not None), "compiler lanes")
+    require(not baseline or effects is None, "one baseline compiler has no before/after effects")
     require(all(isinstance(h,str) and re.fullmatch("[0-9a-f]{64}",h) for h in compilers.values()), "compiler hashes")
     require(len(set(compilers.values())) == len(compilers), "identical before/after compiler hashes")
     cols, raw = table(directory/"raw.csv")
     dims, iters, total, grid = schema(cols, meta, initial, plan)
-    lanes = ["go","before"] + (["offsets_only"] if "offsets_only" in compilers else []) + ["after"]
-    require(len(lanes)==3 or dims[0]=="kind","unexpected intermediate lane")
+    lanes = (["go","rust"] if baseline else
+             ["go","before"] + (["offsets_only"] if "offsets_only" in compilers else []) + ["after"])
+    require(len(lanes)<=3 or dims[0]=="kind","unexpected intermediate lane")
     sums, summary = table(directory/"summary.csv")
     require(sums==list(dims)+lanes,"summary header mismatch")
-    if len(lanes)==3:
+    if len(lanes)<=3:
         orders = list(itertools.permutations(lanes))
     else:
         orders = [tuple(seed[i:]+seed[:i]) for seed in (lanes,lanes[::-1]) for i in range(len(lanes))]

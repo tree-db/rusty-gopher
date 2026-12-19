@@ -82,3 +82,33 @@ both bounds panics, local rebinding and fallback forms. The original
 7 sMetrics tests, 4,096 all-API differential rows/profile and both
 existing string storage layouts passed. This measures Jaro, not a general
 speedup for Go strings.
+
+
+## Matched current baseline, including public Jaro–Winkler
+
+Run the exact current compiler alone to pair native Go with generated Rust
+and distinguish remaining algorithm work from the extra threshold/prefix
+path. This adds **no optimization**. The five original Jaro workloads
+and source pin are unchanged. Five additional cases call the unchanged
+public JaroWinkler over those same 256 prepared input pairs: high threshold,
+threshold exactly equal to each pair's Jaro score, actual prefix boost on
+128-byte ASCII and malformed bytes, and no-match early return. Preparation
+checks that intended boost paths change at least one score and that
+early paths change none. An ordered fold of all 256 exact float bit patterns
+is added to the timed-call checksum for Winkler and must match across
+languages in every process. That preflight is outside both measured phases.
+
+```sh
+python3 -IB benchmarks/jaro-marks/run.py --compiler /path/to/current-go2rust \
+  --cpu 2 --rounds 18 --out /new/matched-receipt
+python3 -IB benchmarks/tools/check_paired.py --app-plan benchmarks/jaro-marks/matched-plan.json \
+  /new/matched-receipt
+```
+
+Choose an available exclusive CPU; lane launch order alternates Go/Rust
+per round. Separate allocation passes and all raw per-process times, calls,
+and checksums are retained. To compare two compiler versions on this
+same plan, supply `--before` and `--after` with `--extended` in place of
+`--compiler` (three lanes). Existing two-compiler commands without that
+flag still run only the five Jaro cases. Compare lanes within this run,
+not historical native Go and Rust numbers across machines.

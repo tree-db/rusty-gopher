@@ -1,0 +1,14 @@
+first-unmarked 2
+raw-offset 1
+missing -1
+one-at-end 1
+all-marked -1
+zero-trip-with-invalid-left -1
+marked-masks-invalid-byte -1
+early-before-invalid-mark 0
+early-before-invalid-byte 0
+mark-bounds panic
+right-bounds panic
+left-bounds panic
+negative-start panic
+shared-alias 1

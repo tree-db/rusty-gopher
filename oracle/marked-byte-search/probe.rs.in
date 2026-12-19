@@ -1,0 +1,42 @@
+use go2rust_output::{go_string::Str, MODULE as w};
+
+fn row(name: &str, f: impl FnOnce() -> i64 + std::panic::UnwindSafe) {
+    match std::panic::catch_unwind(f) {
+        Ok(v) => println!("{name} {v}"),
+        Err(_) => println!("{name} panic"),
+    }
+}
+fn find(a: &[u8], b: &[u8], m: &[u8], i: i64, lo: i64, hi: i64, k: i64) -> i64 {
+    w::g_Find(Str::new(a), Str::new(b), Str::new(m), i, lo, hi, k)
+}
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    row("first-unmarked", || {
+        find(b"a", b"baaa", b"++++", 0, 0, 3, 1)
+    });
+    row("raw-offset", || {
+        find(b"g\xff", b"\x80\xff\xff", b"+++", 1, 0, 2, -1)
+    });
+    row("missing", || find(b"z", b"abc", b"+++", 0, 0, 2, -1));
+    row("one-at-end", || find(b"z", b"az", b"++", 0, 1, 1, -1));
+    row("all-marked", || find(b"a", b"a", b"+", 0, 0, 0, 0));
+    row("zero-trip-with-invalid-left", || {
+        find(b"", b"", b"", -9, 7, 2, -1)
+    });
+    row("marked-masks-invalid-byte", || {
+        find(b"", b"", b"+", 0, 0, 0, 0)
+    });
+    row("early-before-invalid-mark", || {
+        find(b"a", b"ab", b"+", 0, 0, 9, -1)
+    });
+    row("early-before-invalid-byte", || {
+        find(b"a", b"ab", b"++++", 0, 0, 9, -1)
+    });
+    row("mark-bounds", || find(b"z", b"ab", b"+", 0, 0, 1, -1));
+    row("right-bounds", || find(b"z", b"a", b"++", 0, 0, 1, -1));
+    row("left-bounds", || find(b"a", b"a", b"+", -1, 0, 0, -1));
+    row("negative-start", || find(b"a", b"a", b"+", 0, -1, 0, -1));
+    row("shared-alias", || {
+        w::g_Shared(Str::new(b"a"), Str::new(b"aaa"), 0, 0, 2, 0)
+    });
+}

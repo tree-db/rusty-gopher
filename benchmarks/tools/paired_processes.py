@@ -8,9 +8,11 @@ import os
 import statistics
 
 
-def measure(w, cpu, app, planned, rounds, binaries, execute):
+def measure(w, cpu, app, planned, rounds, binaries, execute, *, lanes=("go","before","after")):
+    if lanes not in (("go","before","after"),("go","rust")):
+        raise ValueError("unsupported paired lane set")
     os.sched_setaffinity(0,{cpu})
-    names=("go","before","after")
+    names=lanes
     orders=list(itertools.permutations(names))
     with (w/"raw.csv").open("w",newline="") as raw, (w/"summary.csv").open("w",newline="") as sm:
         log=csv.writer(raw,lineterminator="\n")
