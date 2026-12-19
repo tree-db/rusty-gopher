@@ -1,0 +1,223 @@
+{
+  "baseline": {
+    "compiler_sha256": "8231f9564eb2e362d0e59f2468b3663b80e561b1d3126298a63d0a243d8303f2",
+    "refusal": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 10,
+      "path": "defer.go"
+    }
+  },
+  "blob": "12fdae90a5cf92e1baf789000094bbbcdfef1a67",
+  "cases": {
+    "original": {
+      "debug": {
+        "ignored-partial-write": {
+          "bytes": 2,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "70b45022722364d0491fab34f6cbc0118e1f8fa7f27ceb3607a30faab21f83fd"
+        },
+        "ignored-zero-write": {
+          "bytes": 0,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "70b45022722364d0491fab34f6cbc0118e1f8fa7f27ceb3607a30faab21f83fd"
+        },
+        "normal": {
+          "bytes": 5,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "70b45022722364d0491fab34f6cbc0118e1f8fa7f27ceb3607a30faab21f83fd"
+        }
+      },
+      "debug-reject-existing": {
+        "hardlink": {
+          "sentinel_unchanged": true,
+          "status": 2
+        },
+        "regular": {
+          "sentinel_unchanged": true,
+          "status": 2
+        },
+        "symlink": {
+          "sentinel_unchanged": true,
+          "status": 2
+        }
+      },
+      "go": {
+        "ignored-partial-write": {
+          "bytes": 2,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "70b45022722364d0491fab34f6cbc0118e1f8fa7f27ceb3607a30faab21f83fd"
+        },
+        "ignored-zero-write": {
+          "bytes": 0,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "70b45022722364d0491fab34f6cbc0118e1f8fa7f27ceb3607a30faab21f83fd"
+        },
+        "normal": {
+          "bytes": 5,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "70b45022722364d0491fab34f6cbc0118e1f8fa7f27ceb3607a30faab21f83fd"
+        }
+      },
+      "release": {
+        "ignored-partial-write": {
+          "bytes": 2,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "70b45022722364d0491fab34f6cbc0118e1f8fa7f27ceb3607a30faab21f83fd"
+        },
+        "ignored-zero-write": {
+          "bytes": 0,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "70b45022722364d0491fab34f6cbc0118e1f8fa7f27ceb3607a30faab21f83fd"
+        },
+        "normal": {
+          "bytes": 5,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "70b45022722364d0491fab34f6cbc0118e1f8fa7f27ceb3607a30faab21f83fd"
+        }
+      },
+      "release-reject-existing": {
+        "hardlink": {
+          "sentinel_unchanged": true,
+          "status": 2
+        },
+        "regular": {
+          "sentinel_unchanged": true,
+          "status": 2
+        },
+        "symlink": {
+          "sentinel_unchanged": true,
+          "status": 2
+        }
+      }
+    },
+    "renamed-raw": {
+      "debug": {
+        "ignored-partial-write": {
+          "bytes": 2,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "cbff1dafe2d7b5299eb1d2d9644954107f80dd534c65357cca16aadfc59f5c0f"
+        },
+        "ignored-zero-write": {
+          "bytes": 0,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "cbff1dafe2d7b5299eb1d2d9644954107f80dd534c65357cca16aadfc59f5c0f"
+        },
+        "normal": {
+          "bytes": 7,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "cbff1dafe2d7b5299eb1d2d9644954107f80dd534c65357cca16aadfc59f5c0f"
+        }
+      },
+      "go": {
+        "ignored-partial-write": {
+          "bytes": 2,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "cbff1dafe2d7b5299eb1d2d9644954107f80dd534c65357cca16aadfc59f5c0f"
+        },
+        "ignored-zero-write": {
+          "bytes": 0,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "cbff1dafe2d7b5299eb1d2d9644954107f80dd534c65357cca16aadfc59f5c0f"
+        },
+        "normal": {
+          "bytes": 7,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "cbff1dafe2d7b5299eb1d2d9644954107f80dd534c65357cca16aadfc59f5c0f"
+        }
+      },
+      "release": {
+        "ignored-partial-write": {
+          "bytes": 2,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "cbff1dafe2d7b5299eb1d2d9644954107f80dd534c65357cca16aadfc59f5c0f"
+        },
+        "ignored-zero-write": {
+          "bytes": 0,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "cbff1dafe2d7b5299eb1d2d9644954107f80dd534c65357cca16aadfc59f5c0f"
+        },
+        "normal": {
+          "bytes": 7,
+          "mode": "0644",
+          "status": 0,
+          "stdout_sha256": "cbff1dafe2d7b5299eb1d2d9644954107f80dd534c65357cca16aadfc59f5c0f"
+        }
+      }
+    }
+  },
+  "compiler_sha256": "6533ecf9aa8190c3d2b9859734f799ccf82df3a9c26d6825e3bfa1110dc4fc84",
+  "go": "go1.26.3 linux/amd64 v1",
+  "refusals": {
+    "checked-write": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 10,
+      "path": "defer.go"
+    },
+    "foreign-owner": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 10,
+      "path": "defer.go"
+    },
+    "missing-defer": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 10,
+      "path": "defer.go"
+    },
+    "nonleaf": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 10,
+      "path": "defer.go"
+    },
+    "not-close": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 10,
+      "path": "defer.go"
+    },
+    "owner-alias": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 10,
+      "path": "defer.go"
+    },
+    "tail-effect": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 10,
+      "path": "defer.go"
+    }
+  },
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "sha256": "ab32212541effa44f926787c6fabd6ce979926e8179ef873a4f0cb02a1fd5e42",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

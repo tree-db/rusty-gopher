@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "defer.go",
+      "rust": "src/ported/defer.rs",
+      "package": "example.invalid/closeddefer",
+      "role": "production",
+      "sha256": "913a619c16feaf5d8de2ecb5c465d86af87cb0d219eae48b8f67f2fc44407c6b"
+    }
+  ],
+  "not_selected": null
+}

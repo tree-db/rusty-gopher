@@ -21,6 +21,7 @@ type nativeRegularReadPlan struct {
 	imports     map[*ast.ImportSpec]bool
 	body        string
 	write, temp bool
+	deferred    map[*ast.FuncDecl]bool
 }
 
 type regularReadKind uint8
@@ -438,6 +439,7 @@ func (c *Compiler) collectNativeRegularRead() {
 		}
 		l := &regularReadLowerer{c: c, p: p, pkgs: map[string]*types.Package{}, locals: map[*types.Var]regularReadValue{}}
 		plan := &nativeRegularReadPlan{imports: map[*ast.ImportSpec]bool{}}
+		var helpers []*ast.FuncDecl
 		for _, decl := range file.Decls {
 			switch n := decl.(type) {
 			case *ast.GenDecl:
@@ -474,20 +476,31 @@ func (c *Compiler) collectNativeRegularRead() {
 					}
 					plan.main = n
 				} else {
-					if plan.check != nil {
+					if len(helpers) == 3 {
 						return
 					}
-					l.check = l.checkHelper(n)
-					if l.check == nil {
-						return
-					}
-					plan.check = n
+					helpers = append(helpers, n)
 				}
 			default:
 				return
 			}
 		}
-		if plan.main == nil || plan.check == nil || len(plan.main.Body.List) > 128 {
+		if plan.main == nil || len(plan.main.Body.List) > 128 {
+			return
+		}
+		if len(helpers) == 3 {
+			if rendered, liveHelpers, ok := l.deferredFileBody(plan.main, helpers); ok {
+				plan.write, plan.deferred = true, liveHelpers
+				c.finishNativeRegularFiles(plan, rendered)
+			}
+			return
+		}
+		if len(helpers) != 1 {
+			return
+		}
+		plan.check = helpers[0]
+		l.check = l.checkHelper(plan.check)
+		if l.check == nil {
 			return
 		}
 		if rendered, ok := l.tempBody(plan.main.Body.List); ok {
@@ -577,6 +590,9 @@ func (c *Compiler) finishNativeRegularFiles(plan *nativeRegularReadPlan, body st
 	} else if plan.temp {
 		feature = regularTempFeature
 	}
+	if plan.deferred != nil {
+		feature = deferredRegularFileFeature
+	}
 	if c.heapProfileName != "" || c.stdlibCallAudit != nil || !c.literalNumericProfile() {
 		c.bad(plan.main.Pos(), "unsupported", feature+" requires pinned Go1.26.3 Linux amd64-v1 without another profile or stdlib audit")
 	}
@@ -613,6 +629,10 @@ func (c *Compiler) stampNativeRegularFiles(feature string) {
 		pins["os/path.go"] = "a901784cb6abfb4817a379bdc909f42090b9cc5e49a6b2dac5c06ee6e844966a"
 		pins["os/removeall_at.go"] = "77d5ea8558ccf4d1018ac6baad111d67d6bc39ab120cf6efe18065700b6d14eb"
 	}
+	if feature == deferredRegularFileFeature {
+		pins["fmt/format.go"] = "a668c0d6bb23f6ac929b73ef661a65be2225a9f665052a2ce02c4c58339c3335"
+		pins["internal/poll/fd_unix.go"] = "689fb78bb32b8e810fa1dd2ded475a79574f24a8f40260af2d4a3273392bc2cc"
+	}
 	paths := make([]string, 0, len(pins))
 	for f := range pins {
 		paths = append(paths, f)
@@ -634,6 +654,9 @@ func (c *Compiler) stampNativeRegularFiles(feature string) {
 	} else if feature == regularTempFeature {
 		path = "go2rust-regular-temp-profile.json"
 	}
+	if feature == deferredRegularFileFeature {
+		path = "go2rust-deferred-regular-file-profile.json"
+	}
 	c.files[path] = append(data, '\n')
 }
 
@@ -651,6 +674,9 @@ func (c *Compiler) emitNativeRegularRead(out *strings.Builder) {
 		}
 		if c.nativeRegularRead.temp {
 			runtime += nativeRegularTempRuntime
+		}
+		if c.nativeRegularRead.deferred != nil {
+			runtime += nativeDeferredRegularFileRuntime
 		}
 		c.files["src/go_regular_read.rs"] = []byte(runtime)
 	}
