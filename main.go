@@ -388,6 +388,8 @@ type Compiler struct {
 	bufferWritePos                          token.Pos
 
 	scalarIfaces         map[*types.Named]*scalarInterfacePlan
+	closedValueIfaceOrder bool
+	closedValueRecordProof map[*types.Named]bool
 	usesScalarIfaces     bool
 	usesFloatFieldUpdate bool
 	floatFieldOrder      bool
@@ -1392,6 +1394,15 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	}
 	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", de, vis, name(a.Name.Name))
 	for _, f := range node.Fields.List {
+		if len(f.Names) == 0 && f.Tag == nil && e.c.closedValueIfaceOrder && e.production() &&
+			e.genericName == "" && e.closedValueRecord(record) != nil {
+			if id, ok := f.Type.(*ast.Ident); ok {
+				if n := e.closedValueRecord(e.p.Info.TypeOf(id)); n != nil && id.Name == n.Obj().Name() {
+					fmt.Fprintf(&b, "pub %s: %s,\n", name(id.Name), e.valueType(n, f))
+					continue
+				}
+			}
+		}
 		if len(f.Names) == 0 || f.Tag != nil {
 			e.reject(f, "embedded or tagged field")
 		}
@@ -1630,6 +1641,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.TypeAssertExpr:
+		if code := e.closedRecordAssertion(n); code != "" {
+			return code
+		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
 		if code := e.nestedIntArrayRead(n); code != "" {
@@ -1839,6 +1853,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if sel := info.Selections[n]; sel != nil {
 			if sel.Kind() != types.FieldVal {
 				e.reject(n, "method values and method expressions are not lowered")
+			}
+			if path, ok := e.closedPromotedField(n); ok {
+				return e.readValue(info.TypeOf(n), n, "("+e.eval(n.X, nil)+")"+path)
 			}
 			e.field(n)
 			return e.readValue(info.TypeOf(n), n, "("+e.eval(n.X, nil)+")."+name(n.Sel.Name))
@@ -2449,6 +2466,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if e.identicalSliceHeaderCast(src, dst, n) {
 				e.c.usesSliceHeaderCast = true
 				return e.eval(n.Args[0], nil)
+			}
+			if p := e.scalarIface(dst); e.c.closedValueIfaceOrder && p != nil && p.recordValues != nil {
+				return e.eval(n.Args[0], dst)
 			}
 			if goError(dst) {
 				return e.eval(n.Args[0], dst)
@@ -3138,6 +3158,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = errorStdoutFeature
 		case len(e.c.recordPrints) != 0:
 			guardedBuiltinGraph = recordStdoutFeature
+		case e.c.closedValueIfaceOrder:
+			guardedBuiltinGraph = closedValueInterfaceFeature
 		case e.c.mapConsumerGraph():
 			guardedBuiltinGraph = mapConsumersFeature
 		case len(e.c.privateStringAppends) != 0:
@@ -3209,6 +3231,9 @@ func (e Emitter) lhs(a ast.Expr) string {
 		e.reject(a, "global writes are not lowered")
 	}
 	if s, ok := a.(*ast.SelectorExpr); ok {
+		if path, ok := e.closedPromotedField(s); ok {
+			return e.lhs(s.X) + path
+		}
 		e.field(s)
 		return e.lhs(s.X) + "." + name(s.Sel.Name)
 	}
@@ -3615,6 +3640,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitErrorPrintln(n); out != "" {
 			return out
 		}
+		if out := e.emitClosedIfacePrintln(n); out != "" {
+			return out
+		}
 		if out := e.emitRecordPrintln(n); out != "" {
 			return out
 		}
@@ -3859,6 +3887,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if ok && g.Tok == token.CONST {
 			return ""
 		}
+		if ok && g.Tok == token.TYPE && e.closedLocalTypeDefs(g) {
+			return ""
+		}
 		if ok && g.Tok == token.TYPE && e.test {
 			return e.localTestRecords(g)
 		}
@@ -4078,7 +4109,8 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	}
 	f := m.Obj().(*types.Func)
 	sig := f.Type().(*types.Signature)
-	if len(m.Index()) != 1 {
+	promotedPath, promoted := e.closedPromotedMethod(m)
+	if len(m.Index()) != 1 && !promoted {
 		e.reject(n, "promoted method not lowered")
 	}
 	if p := e.scalarIface(m.Recv()); p != nil {
@@ -4098,6 +4130,10 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 		} else {
 			e.reject(n, "implicit pointer receiver requires a named local record or slice slot")
 		}
+	} else if promoted {
+		e.checkSiblingTrapOrder(append([]ast.Expr{sel.X}, n.Args...), "promoted value receiver mixes calls with potentially trapping operands")
+		rt = e.receiverType(sig.Recv().Type(), n)
+		host = "(" + e.eval(sel.X, nil) + ")" + promotedPath + ".clone()"
 	} else if r := e.pointerValueMethodRecord(m); r != nil {
 		rt = e.receiverType(r, n)
 		host = e.pointerValueMethodSnapshot(n, sel)
@@ -4472,6 +4508,7 @@ func (c *Compiler) emit() {
 	c.collectReturnedRuneBytes()
 	c.collectAddressedArrayReceivers()
 	c.collectScalarInterfaces()
+	c.collectClosedValueInterfaces()
 	c.collectScalarPointerOrder()
 	c.collectFloatFieldOrder()
 	c.collectStoredStringBytes()

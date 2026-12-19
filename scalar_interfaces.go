@@ -14,11 +14,12 @@ import (
 // variant holds the existing Ptr, so conversion does not allocate or copy its
 // state. Interface nil is distinct from a variant containing a nil Go Ptr.
 type scalarInterfacePlan struct {
-	goType   *types.Named
-	set      *types.Interface
-	symbol   string
-	used     bool
-	variants map[*types.Named]string
+	goType       *types.Named
+	set          *types.Interface
+	symbol       string
+	used         bool
+	variants     map[*types.Named]string
+	recordValues *valueInterfacePlan
 }
 
 func scalarInterfacePrimitive(t types.Type) bool {
@@ -70,7 +71,7 @@ func (c *Compiler) collectScalarInterfaces() {
 			if c.scalarIfaces == nil {
 				c.scalarIfaces = map[*types.Named]*scalarInterfacePlan{}
 			}
-			c.scalarIfaces[n] = &scalarInterfacePlan{n, i, "Closed_" + rnd(k+"."+symbol), false, map[*types.Named]string{}}
+			c.scalarIfaces[n] = &scalarInterfacePlan{goType: n, set: i, symbol: "Closed_" + rnd(k+"."+symbol), variants: map[*types.Named]string{}}
 		}
 	}
 }
@@ -100,6 +101,9 @@ func (e Emitter) scalarInterfaceCoercion(x ast.Expr, want types.Type) (string, b
 	ty := p.rustType()
 	if e.nilLiteral(x) {
 		return ty + "::Nil", true
+	}
+	if code, ok := e.boxClosedRecord(x, got, p); ok {
+		return code, true
 	}
 	n := e.ptrElem(got)
 	if n == nil {
@@ -184,6 +188,7 @@ func (c *Compiler) emitScalarInterfaces(top *strings.Builder) {
 		Interface       string   `json:"go_interface"`
 		Methods         []string `json:"methods"`
 		Implementations []string `json:"pointer_variants"`
+		RecordValues    []string `json:"record_value_variants,omitempty"`
 	}
 	var list []receipt
 	var out strings.Builder
@@ -196,12 +201,20 @@ func (c *Compiler) emitScalarInterfaces(top *strings.Builder) {
 			vendors = append(vendors, v)
 		}
 		sort.Slice(vendors, func(i, j int) bool { return p.variants[vendors[i]] < p.variants[vendors[j]] })
-		r := receipt{obj.Pkg().Path() + "." + obj.Name(), []string{}, []string{}}
+		r := receipt{Interface: obj.Pkg().Path() + "." + obj.Name(), Methods: []string{}, Implementations: []string{}}
 		fmt.Fprintf(&out, "#[derive(Clone, Debug, Default)]\npub enum %s {\n    #[default] Nil,\n", p.symbol)
 		for _, v := range vendors {
 			which := v.Obj().Pkg().Path() + "." + v.Obj().Name()
 			r.Implementations = append(r.Implementations, "*"+which)
 			fmt.Fprintf(&out, "    %s(crate::go_ptr::Ptr<%s>),\n", p.variants[v], e.object(v.Obj(), v.Obj().Name()))
+		}
+		var records []*types.Named
+		if p.recordValues != nil {
+			records = closedValueNames(p.recordValues.variants)
+			for _, v := range records {
+				r.RecordValues = append(r.RecordValues, v.Obj().Pkg().Path()+"."+v.Obj().Name())
+				fmt.Fprintf(&out, "    %s(%s),\n", p.recordValues.variants[v], e.object(v.Obj(), v.Obj().Name()))
+			}
 		}
 		fmt.Fprintf(&out, "}\nimpl %s {\n    pub fn is_nil(&self) -> bool { matches!(self, Self::Nil) }\n", p.symbol)
 		for j := 0; j < p.set.NumMethods(); j++ {
@@ -222,8 +235,21 @@ func (c *Compiler) emitScalarInterfaces(top *strings.Builder) {
 			for _, v := range vendors {
 				fmt.Fprintf(&out, "            Self::%s(p) => %s::%s(p.clone()%s),\n", p.variants[v], e.object(v.Obj(), v.Obj().Name()), name(method.Name()), joinArgs(args))
 			}
+			for _, v := range records {
+				methods, ok := e.closedValueDispatch(v, p)
+				if !ok {
+					fail("scalar-interface", "record dispatch proof changed")
+				}
+				selected := methods[j]
+				call := e.object(selected.host.Obj(), selected.host.Obj().Name()) + "::" + name(selected.f.Name())
+				if host := e.flatReceiver(selected.host); host != nil {
+					call = "crate::" + packageName(host.Obj().Pkg().Path()) + "::" + flatMethodName(host, selected.f.Name())
+				}
+				fmt.Fprintf(&out, "            Self::%s(v) => %s(v%s.clone()%s),\n", p.recordValues.variants[v], call, selected.path, joinArgs(args))
+			}
 			out.WriteString("        }\n    }\n")
 		}
+		e.emitClosedRecordAssertions(&out, p)
 		out.WriteString("}\n")
 		list = append(list, r)
 	}

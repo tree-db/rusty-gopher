@@ -73,7 +73,8 @@ func (e Emitter) emitNativePrintf(s *ast.ExprStmt) string {
 	if len(n.Args) > 2 {
 		scope.prepare(e)
 		for _, a := range n.Args[1:] {
-			if !scope.stable(e, a) && !scope.directCall(e, a) {
+			if !scope.stable(e, a) && !scope.directCall(e, a) &&
+				!(e.c.closedValueIfaceOrder && stableClosedValueField(e, scope, a)) {
 				e.reject(a, nativePrintfFeature+" with multiple operands requires stable local values or direct calls over them")
 			}
 		}
