@@ -147,6 +147,8 @@ type Compiler struct {
 	branchGenericOrder bool
 	openScalarAPI map[*types.Func]*openScalarGeneric
 	openLiveSliceOrder bool
+	pushSequences *pushSeqPlan
+	pushSeqListedPackages map[string][]GoPackage
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
 	recursiveScalarAny bool
@@ -883,6 +885,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		if e != nil {
 			fail("go-list", e.Error())
 		}
+		c.notePushSeqStockPackage(p)
 		if isHexDecodeListRow(p) {
 			c.hexDecodeListedPackages = append(c.hexDecodeListedPackages, p)
 		}
@@ -3601,6 +3604,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = closedSliceIndexFeature
 		case e.c.openLiveSliceOrder:
 			guardedBuiltinGraph = openLiveSliceFeature
+		case e.c.pushSeqGraph():
+			guardedBuiltinGraph = pushSeqFeature
 		case e.c.sliceMapValueOrder:
 			guardedBuiltinGraph = "slice-valued maps"
 		case e.c.namedMapOrder:
@@ -4228,6 +4233,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.emitPushPrint(n); out != "" {
+			return out
+		}
 		if out := e.recursiveAnyAssertPrintln(n); out != "" {
 			return out
 		}
@@ -4302,6 +4310,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.emitPushBinding(n); out != "" {
+			return out
+		}
 		if out := e.recursiveAnyAssertAdd(n); out != "" { return out }
         for _,lhs:=range n.Lhs {
             if s,f:=e.recursiveEdgeSelector(lhs);f!=nil{return e.recursiveEdgeStore(n,s,f)}
@@ -5346,6 +5357,7 @@ func (c *Compiler) emit() {
 	c.collectInlineTestBoolCallbacks()
 	c.collectSliceDirectRanges()
 	c.collectBorrowedByteLeaves()
+	c.collectPushSequences()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.collectPointerValueMethodOrder()
@@ -5377,6 +5389,15 @@ func (c *Compiler) emit() {
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
+	if c.pushSeqGraph() {
+		c.usesSlice = true
+		top.WriteString("pub mod go_push_seq;\n")
+		runtime := pushSequenceRust
+		if c.pushSeqCollects() {
+			runtime += pushSequenceCollectRust
+		}
+		c.files["src/go_push_seq.rs"] = []byte(runtime)
+	}
 	if len(c.openScalarAPI) > 0 {
 		top.WriteString("pub mod go_public_generic;\n")
 		c.files["src/go_public_generic.rs"] = []byte(goOpenScalarGenericRuntime)
@@ -5479,6 +5500,11 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if gd := c.genericDecls[d]; gd != nil {
+						if gd.push != 0 {
+							body.WriteString(openPushRust(d, gd.push))
+							names = append(names, name(d.Name.Name))
+							continue
+						}
 						if gd.liveSlice != nil {
 							c.usesSlice = true
 							body.WriteString(openLiveSliceRust(d))
@@ -5585,7 +5611,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -6123,7 +6149,7 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			legacyBorrowed := c.usesLegacyStackAppend || c.usesBoundedByteArrayAppend || c.usesStringAppend
-			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend
+			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend || c.pushSeqCollects()
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(borrowed, !legacyBorrowed)
 		} else if c.defaultByteSpreadClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.defaultByteSpreadClasses + "];\n" + appendRuntimePrefix + appendRuntimeHeapCap

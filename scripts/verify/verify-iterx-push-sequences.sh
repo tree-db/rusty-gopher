@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 3 ]] || { echo "usage: $0 GO2RUST PINNED_GO_EXP_GIT_CHECKOUT NEW_RESULTS" >&2; exit 2; }
+cli=$(realpath "$1")
+gitroot=$(realpath "$2")
+out=$3
+fixtures="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/testdata/iterx-push-sequences"
+pin=6f3686660aeea92f6340fbebc4c99578334fa568
+export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOOS=linux GOARCH=amd64 GOAMD64=v1
+export CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOMAXPROCS=1 GOTOOLCHAIN=local GOTELEMETRY=off
+unset GODEBUG GOCOMPILEDEBUG GOCACHEPROG CARGO_TARGET_DIR RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+if [[ -n ${RG_PUSH_SEQ_GOCACHEPROG:-} ]]; then export GOCACHEPROG="$RG_PUSH_SEQ_GOCACHEPROG"; fi
+[[ $(go version) == "go version go1.26.3 linux/amd64" && $(go version "$cli") == *': go1.26.3' ]]
+[[ $(rustc --version | awk '{print $2}') == 1.93.1 ]]
+mkdir "$out"
+out=$(realpath "$out")
+w=$(mktemp -d)
+trap 'rm -rf -- "$w"' EXIT
+mkdir -p "$w/module/iterx" "$w/bin" "$w/home"
+python3 -I - "$gitroot" "$pin" "$w/module" <<'PY'
+import hashlib, pathlib, subprocess, sys
+checkout, pin, dest = sys.argv[1:]
+files = {
+    "go.mod": "e84dcc36b9f915eaebec7c9493258909a0c9e137",
+    "LICENSE": "f49a4e16e68b128803cc2dcea614603632b04eac",
+    "iterx/iterx.go": "9016e72d231a11d8f550625b03956b1ed0290bb2",
+    "iterx/example_iterx_test.go": "e3bcd7b0a2bef91ad2c2cd49ac4fdc5c7416dd7f",
+}
+tracked = subprocess.check_output(["git", "-C", checkout, "ls-tree", "-r", "--name-only", pin, "iterx"]).decode().splitlines()
+assert set(tracked) == {p for p in files if p.startswith("iterx/")}, tracked
+for path, oid in files.items():
+    raw = subprocess.check_output(["git", "-C", checkout, "show", f"{pin}:{path}"])
+    actual = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
+    assert actual == oid, (path, actual)
+    (pathlib.Path(dest) / path).write_bytes(raw)
+PY
+(cd "$w/module"; go test -p 1 -count=1 -v -gcflags=all=-d=variablemakethreshold=0 -run '^Example(Map|Filter)$' ./iterx) >"$out/original-go.log"
+for n in Map Filter; do grep -Ex -- "--- PASS: Example$n \([0-9]+\.[0-9]+s\)" "$out/original-go.log"; done
+profile=go1.26.3-linux-amd64-v1-heap
+argv=(translate --source "$w/module" --package ./iterx --tests examples --example-root ExampleMap --example-root ExampleFilter --postprocess none)
+"$cli" "${argv[@]}" --append-profile "$profile" --out "$out/native"
+"$cli" "${argv[@]}" --append-profile "$profile" --out "$w/repeat"
+diff -r "$out/native" "$w/repeat"
+python3 -I - "$w/module" "$out/native" "$(go env GOROOT)" <<'PY'
+import hashlib, json, pathlib, sys
+root, native, goroot = map(pathlib.Path, sys.argv[1:])
+profile = json.loads((native / "go2rust-push-sequence-profile.json").read_text())
+assert profile["go_version"] == "go1.26.3" and profile["append_profile"] == "go1.26.3-linux-amd64-v1-heap", profile
+sources = profile["active_go_source_sha256"]
+assert len(sources) == 25, sources
+for path in ("src/iter/iter.go", "src/slices/iter.go", "src/strconv/number.go", "src/internal/strconv/itoa.go"):
+    assert path in sources, (path, sources)
+for path, digest in sources.items():
+    assert hashlib.sha256((goroot / path).read_bytes()).hexdigest() == digest, (path, digest)
+rows = json.loads((native / "go2rust-manifest.json").read_text())["files"]
+assert len(rows) == 2 and {r["go"]: r["role"] for r in rows} == {
+    "iterx/iterx.go": "production", "iterx/example_iterx_test.go": "test"
+}, rows
+for r in rows:
+    assert (native / r["rust"]).is_file() and hashlib.sha256((root / r["go"]).read_bytes()).hexdigest() == r["sha256"], r
+roots = json.loads((native / "go2rust-test-selection.json").read_text())["roots"]
+assert sorted((r["name"], r["kind"], r["selected"]) for r in roots) == [
+    ("ExampleFilter", "example", True), ("ExampleMap", "example", True)
+], roots
+PY
+rc=0
+"$cli" "${argv[@]}" --out "$w/refused-default" > "$out/default.json" 2>&1 || rc=$?
+[[ $rc == 2 && ! -e "$w/refused-default" && ! -L "$w/refused-default" ]]
+grep -F 'Collect requires the pinned Go heap profile' "$out/default.json"
+
+# A valid source variant with a reassigned sequence is outside the
+# immutable-binding proof. It must not leave a partial output crate.
+cp -r "$w/module" "$w/rebound"
+python3 -I - "$w/rebound/iterx/example_iterx_test.go" <<'VARIANT'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+needle = "seq := slices.Values([]int{1, 2, 3})"
+assert s.count(needle) == 1
+p.write_text(s.replace(needle, needle + "\n\tseq = slices.Values([]int{99})"))
+VARIANT
+(cd "$w/rebound"; go test -p 1 -run '^$' -gcflags=all=-d=variablemakethreshold=0 ./iterx) >"$out/rebound-go-typecheck.log"
+rc=0
+"$cli" translate --source "$w/rebound" --package ./iterx --tests examples --example-root ExampleMap --example-root ExampleFilter \
+    --postprocess none --append-profile "$profile" --out "$w/refused-rebound" > "$out/rebound.json" 2>&1 || rc=$?
+[[ $rc == 2 && ! -e "$w/refused-rebound" && ! -L "$w/refused-rebound" ]]
+python3 -I - "$out/rebound.json" <<'NEGATIVE'
+import json, pathlib, sys
+d = json.loads(pathlib.Path(sys.argv[1]).read_text())
+assert d["code"] == "unsupported" and d["path"] == "iterx/example_iterx_test.go", d
+assert "generic function values are not lowered" in d["detail"], d
+NEGATIVE
+# Supplemental ABI conformance only: Go executes a separate oracle against
+# the same original package; Rust is a separate downstream binary linked to
+# the actual generated library. These are not two more translated Go tests.
+mkdir "$w/module/abi_oracle"
+cp "$fixtures/abi-oracle.go" "$w/module/abi_oracle/main.go"
+(cd "$w/module"; go run -p 1 -gcflags=all=-d=variablemakethreshold=0 ./abi_oracle) >"$out/abi-go.log"
+[[ $(wc -l <"$out/abi-go.log") == 19 ]]
+python3 -I - "$out/native/go2rust-manifest.json" "$fixtures/abi-consumer.rs" "$w/abi-consumer.rs" <<'PY'
+import hashlib, json, pathlib, sys
+manifest, source, dest = map(pathlib.Path, sys.argv[1:])
+rows = json.loads(manifest.read_text())["files"]
+pkg, = [r["package"] for r in rows if r["role"] == "production"]
+assert pkg == "github.com/min0625/go-exp/iterx", rows
+module = "p_" + hashlib.sha256(pkg.encode()).hexdigest()[:16]
+body = source.read_text()
+assert body.count("ITERX_MODULE") == 1
+dest.write_text(body.replace("ITERX_MODULE", module))
+PY
+sys="$(rustc --print sysroot)/bin"
+for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$w/bin/$x"; done
+for x in cc gcc ld as ar; do ln -s "$(command -v "$x")" "$w/bin/$x"; done
+! PATH="$w/bin" command -v go
+for mode in debug release; do
+    flags=(); [[ $mode != release ]] || flags+=(--release)
+    native() {
+        local op=$1
+        shift
+        env -i HOME="$w/home" PATH="$w/bin" CARGO_HOME="$w/home" CARGO_TARGET_DIR="$w/target" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/bin/cargo" "$op" --offline --locked --manifest-path "$out/native/Cargo.toml" "${flags[@]}" "$@"
+    }
+    native test --lib -- --list >"$out/rust-$mode-list.log" 2>&1
+    [[ $(grep -Ec ': test$' "$out/rust-$mode-list.log") == 2 ]]
+    for n in Map Filter; do grep -E "(^|::)g_Example$n: test$" "$out/rust-$mode-list.log"; done
+    native test --lib >"$out/rust-$mode.log" 2>&1
+    grep -F '2 passed; 0 failed' "$out/rust-$mode.log"
+    native build --lib >"$out/abi-rust-$mode-build.log" 2>&1
+    opt=(); [[ $mode != release ]] || opt+=(-C opt-level=3)
+    env -i HOME="$w/home" PATH="$w/bin" "$w/bin/rustc" --edition=2021 "${opt[@]}" \
+        --extern "go2rust_output=$w/target/$mode/libgo2rust_output.rlib" -L "dependency=$w/target/$mode/deps" \
+        "$w/abi-consumer.rs" -o "$w/abi-$mode" >>"$out/abi-rust-$mode-build.log" 2>&1
+    env -i HOME="$w/home" PATH="$w/bin" "$w/abi-$mode" >"$out/abi-rust-$mode.log" 2>"$out/abi-rust-$mode.stderr"
+    [[ ! -s "$out/abi-rust-$mode.stderr" ]]
+    cmp "$out/abi-go.log" "$out/abi-rust-$mode.log"
+done
+printf '%s\n' 'PASS: entire unchanged pinned iterx package, both original examples in Go and Go-free Rust debug/release'
+printf '%s\n' 'PASS: separate downstream Rust ABI tape matches Go (19 rows/profile)'

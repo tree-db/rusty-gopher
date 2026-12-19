@@ -106,6 +106,33 @@ jobs:
           python3 -IB benchmarks/tools/test_check_paired.py
           python3 -IB benchmarks/tools/test_sweep.py
           python3 -IB audits/fixed-27/test_replay.py --stock-root "$(go env GOROOT)/src"
+      - name: Check out the frozen iterx source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: min0625/go-exp
+          ref: 6f3686660aeea92f6340fbebc4c99578334fa568
+          path: .ci-inputs/iterx
+          persist-credentials: false
+      - name: Verify unchanged iterx examples and downstream native API
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-iterx.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -- "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          compiler="$RUNNER_TEMP/go2rust"
+          test -x "$compiler"
+          if timeout --signal=TERM --kill-after=10s 240s bash scripts/verify/verify-iterx-push-sequences.sh \
+              "$compiler" .ci-inputs/iterx "$scratch/results"; then
+            echo "Both original examples and 19 separate API rows matched in Rust debug and release."
+          else
+            rc=$?
+            for log in "$scratch"/results/*.log "$scratch"/results/*.stderr "$scratch"/results/*.json; do
+              [[ ! -f "$log" ]] || { printf '\n--- %s ---\n' "${log##*/}"; tail -n 120 -- "$log"; }
+            done
+            exit "$rc"
+          fi
       - name: Summarize
         if: always()
         env:
