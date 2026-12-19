@@ -1,0 +1,3 @@
+**/*.stdout -text
+**/*.stderr -text
+**/*.go.in -text

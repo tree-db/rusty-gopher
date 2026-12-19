@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"generics.go","line":63,"column":32,"detail":"checked generic linked List[int] default AllElements results must only be printed directly by stock fmt.Println"}

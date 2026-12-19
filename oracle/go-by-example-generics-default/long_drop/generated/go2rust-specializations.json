@@ -1,0 +1,11 @@
+[
+  {
+    "package": "example.invalid/linkedlist/long_drop",
+    "function": "SlicesIndex",
+    "go_type_args": [
+      "[]int",
+      "int"
+    ],
+    "rust_symbol": "_g_spec_6f338dd025342ceb0d643b9a0690b263c884264a9e39670b7828992f620d5941"
+  }
+]
