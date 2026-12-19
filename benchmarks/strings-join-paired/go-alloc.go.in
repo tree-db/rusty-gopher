@@ -1,0 +1,40 @@
+//go:build rgalloc
+
+package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+const countAlloc = true
+
+type counters struct{ events, bytes uint64 }
+
+func readCounters() counters {
+	var v runtime.MemStats
+	runtime.ReadMemStats(&v)
+	return counters{v.Mallocs, v.TotalAlloc}
+}
+
+//go:noinline
+func keepString(s string) { sink = s }
+
+func probeCounters() {
+	const n = 128
+	x := "^held$"[1:5]
+	for i := 0; i < n; i++ {
+		keepString(x)
+		bytesSink = heapBytes(13)
+	}
+	a := readCounters()
+	for i := 0; i < n; i++ {
+		keepString(x)
+	}
+	b := readCounters()
+	for i := 0; i < n; i++ {
+		bytesSink = heapBytes(13)
+	}
+	c := readCounters()
+	fmt.Println(b.events-a.events, b.bytes-a.bytes, c.events-b.events, c.bytes-b.bytes)
+}

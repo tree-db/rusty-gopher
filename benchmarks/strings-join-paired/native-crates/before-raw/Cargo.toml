@@ -1,0 +1,8 @@
+[package]
+name = "go2rust-output"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+count-alloc=[]

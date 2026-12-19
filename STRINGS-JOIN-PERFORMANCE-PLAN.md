@@ -17,7 +17,7 @@ length arithmetic tests exercise max-exact/one-past and strict separator
 equality without allocating enormous strings; resource exhaustion and
 allocator rounding are not part of the result.
 
-## Functional gates (pending)
+## Functional gates (verified)
 
 - Run `verify-strings-join-borrowed.sh EXACT_OLD EXACT_NEW [NEW_OUTPUT]`.
   This separate tiny Go program exercises nil, nonnil empty, all-empty,
@@ -70,7 +70,7 @@ allocator rounding are not part of the result.
   explicitly attributed evidence refresh. The reported old re-emit
   prefix is a provenance pointer, not a verifier assertion.
 
-## Same-run measurement (pending)
+## Same-run measurement (verified)
 
 Create actual native Go and Rust old/new release binaries for two frozen
 workloads, no hand edits in reported binaries. First measure Join on
@@ -91,4 +91,4 @@ the same tapes and proven allocator observers. Include a zero-allocation
 immutable clone/control and a known allocation positive control. A
 Str's Rc metadata allocation may remain even after avoiding Vec growth
 and the final byte-buffer copy; do not call all paths allocation-free.
-No qualification, performance or allocation result is claimed here.
+Exact [native correctness receipts](oracle/strings-join-borrowed/proof) and [paired timing and allocation results](benchmarks/strings-join-paired/RESULTS.md) are archived separately. The historical quote caller difference is refreshed separately from the measured runtime helpers.

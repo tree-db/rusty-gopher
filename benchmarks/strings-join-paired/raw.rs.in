@@ -1,0 +1,17 @@
+use go2rust_output::{go_slice::Slice, go_string::Str, PACKAGE as q};
+
+struct Record(Slice<Str>, Str);
+const APP: &str = "raw";
+
+fn record(input: Slice<Str>, sep: Str) -> Record {
+    Record(input, sep)
+}
+
+#[inline(never)]
+fn operation(r: &Record) -> Str {
+    q::g_Join(r.0.clone(), r.1.clone())
+}
+
+fn classify(_: &Record) -> &'static str {
+    "raw"
+}
