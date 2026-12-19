@@ -1,0 +1,15 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	var dst bytes.Buffer
+	dst.Write([]byte("keep|"))
+	payload := map[string]int{"\xff": 1}
+	_ = json.MarshalWrite(&dst, payload)
+	fmt.Println(dst.String())
+}

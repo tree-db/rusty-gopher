@@ -1,0 +1,10 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func main() {
+	fmt.Println(json.Valid([]byte(`{"legacy":true}`)), json.Valid([]byte(`{"legacy":}`)))
+}
