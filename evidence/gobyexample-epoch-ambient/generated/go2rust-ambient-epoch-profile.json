@@ -1,0 +1,10 @@
+{
+  "profile": "closed Linux/glibc ambient epoch",
+  "go_source_sha256": {
+    "time/format.go": "f288c56858ab25828551681778f006b591ed140fc12e60122b6a9a7e35b07eb7",
+    "time/time.go": "e8b6ea9e6e7cb890aeed1d24ee7163a2237b6fa78ffc564efb8688dba717f02a",
+    "time/zoneinfo.go": "03bc9ba0ed7f4657121992620a83621f2ac7c5a6eb8b559d46600829e618211c",
+    "time/zoneinfo_read.go": "47e6cc315fbf5ba3eea95043fe7ec5e982d14b98574e60da22ac9b4f774f254b",
+    "time/zoneinfo_unix.go": "d2001a2351a080f1a47ebb3999be74f99caceb4a8f1ea6369a3c843fa0442f08"
+  }
+}

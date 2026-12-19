@@ -23,6 +23,7 @@ type nativeEpochPlan struct {
 	body                    string
 	imports                 map[*ast.ImportSpec]bool
 	timeValues, timeLayouts bool
+	ambient                 bool
 }
 
 type epochValue struct {
@@ -347,7 +348,8 @@ func (c *Compiler) collectNativeEpoch() {
 		if !l.hasStamp {
 			return
 		}
-		if !c.utcClock {
+		plan.ambient = !c.utcClock && !l.hasTimeOps && !l.hasLayouts
+		if !c.utcClock && !plan.ambient {
 			c.bad(plan.main.Pos(), "unsupported", nativeEpochFeature+" requires explicit --utc-clock")
 		}
 		if c.heapProfileName != "" || c.stdlibCallAudit != nil || !c.literalNumericProfile() {
@@ -356,6 +358,9 @@ func (c *Compiler) collectNativeEpoch() {
 		head := "pub fn g_main() {\n#[cfg(not(all(target_os=\"linux\", target_arch=\"x86_64\")))]\ncompile_error!(\"closed UTC epoch requires Linux x86_64\");\n"
 		if l.hasClock {
 			head += "let _g_epoch_boot = std::time::Instant::now();\n"
+		}
+		if plan.ambient {
+			head += "crate::go_utc_epoch::check_ambient_profile();\n"
 		}
 		plan.body = head + body.String() + "}\n"
 		plan.timeValues, plan.timeLayouts = l.hasTimeOps, l.hasLayouts
@@ -366,12 +371,12 @@ func (c *Compiler) collectNativeEpoch() {
 			c.usesFloat, c.floatProduction = true, true
 			c.usesGoShortestFloat, c.usesDefaultFloatPrint64 = true, true
 		}
-		c.stampNativeEpoch(plan.timeLayouts)
+		c.stampNativeEpoch(plan.timeLayouts, plan.ambient)
 		c.nativeEpoch = plan
 	}
 }
 
-func (c *Compiler) stampNativeEpoch(layouts bool) {
+func (c *Compiler) stampNativeEpoch(layouts, ambient bool) {
 	cmd := c.literalNumericDriver("env", "GOROOT")
 	b, err := cmd.Output()
 	root := strings.TrimSpace(string(b))
@@ -388,11 +393,25 @@ func (c *Compiler) stampNativeEpoch(layouts bool) {
 		sources["time/zoneinfo.go"] = "03bc9ba0ed7f4657121992620a83621f2ac7c5a6eb8b559d46600829e618211c"
 		paths = append(paths, "time/format_rfc3339.go", "time/zoneinfo.go")
 	}
+	if ambient {
+		sources["time/zoneinfo.go"] = "03bc9ba0ed7f4657121992620a83621f2ac7c5a6eb8b559d46600829e618211c"
+		sources["time/zoneinfo_unix.go"] = "d2001a2351a080f1a47ebb3999be74f99caceb4a8f1ea6369a3c843fa0442f08"
+		sources["time/zoneinfo_read.go"] = "47e6cc315fbf5ba3eea95043fe7ec5e982d14b98574e60da22ac9b4f774f254b"
+		paths = append(paths, "time/zoneinfo.go", "time/zoneinfo_unix.go", "time/zoneinfo_read.go")
+	}
 	for _, path := range paths {
 		data, err := os.ReadFile(filepath.Join(root, "src", path))
 		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != sources[path] {
 			fail("utc-clock-profile", "toolchain source differs: "+path)
 		}
+	}
+	if ambient {
+		data, _ := json.MarshalIndent(struct {
+			Profile string            `json:"profile"`
+			Sources map[string]string `json:"go_source_sha256"`
+		}{"closed Linux/glibc ambient epoch", sources}, "", "  ")
+		c.files["go2rust-ambient-epoch-profile.json"] = append(data, '\n')
+		return
 	}
 	data, _ := json.MarshalIndent(struct {
 		Profile     string            `json:"profile"`
@@ -406,6 +425,9 @@ func (c *Compiler) emitNativeEpoch(top *strings.Builder) {
 	if c.nativeEpoch != nil {
 		top.WriteString("mod go_utc_epoch;\n")
 		runtime := nativeEpochRuntime
+		if c.nativeEpoch.ambient {
+			runtime = ambientEpochRuntime(runtime)
+		}
 		if c.nativeEpoch.timeValues {
 			runtime += nativeTimeValuesRuntime
 		}
