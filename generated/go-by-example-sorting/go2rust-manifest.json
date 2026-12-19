@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "sorting.go",
+      "rust": "src/ported/sorting.rs",
+      "package": "example.invalid/gobyexample/sorting/original",
+      "role": "production",
+      "sha256": "6c73638d79cf799d8de01597c9ffc53d2720e328cdfce6fb2da1301b35934805"
+    }
+  ],
+  "not_selected": null
+}

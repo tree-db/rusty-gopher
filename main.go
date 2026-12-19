@@ -415,6 +415,8 @@ type Compiler struct {
 	usesGoShortestFloat     bool
 	usesDefaultFloatPrint32  bool
 	usesDefaultFloatPrint64  bool
+	plainSlicePrints         map[*ast.CallExpr]*plainSlicePrintScope
+	usesPlainSlicePrint      bool
 
 	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
@@ -3067,6 +3069,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "test-only Go commands"
 		case e.c.base64Graph():
 			guardedBuiltinGraph = base64Feature
+		case len(e.c.plainSlicePrints) != 0:
+			guardedBuiltinGraph = plainSlicePrintGraph
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -3520,6 +3524,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitDefaultFloatPrint(n); out != "" {
+			return out
+		}
+		if out := e.emitPlainSlicePrint(n); out != "" {
 			return out
 		}
 		if out := e.emitIntSliceTestPrintln(n); out != "" {
@@ -4305,6 +4312,7 @@ func (c *Compiler) emit() {
 	c.collectNativeLegacyRand()
 	c.collectWrappedErrorOrder()
 	c.collectDefaultFloatPrints()
+	c.collectPlainSlicePrints()
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()
@@ -4910,6 +4918,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesIntSliceTestDisplay {
 			ts += intSliceTestDisplayRuntime
+		}
+		if c.usesPlainSlicePrint {
+			ts += plainSlicePrintRuntime
 		}
 		if c.usesFixedByteArrayStore {
 			ts += fixedByteArrayStoreRuntime
