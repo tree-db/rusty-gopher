@@ -27,7 +27,7 @@ go=Path(shutil.which('go')).resolve()
 rust_wrapper=shutil.which('rustc')
 if rust_wrapper is None:
     sys.exit('rustc is required on PATH')
-rust=Path(subprocess.check_output([rust_wrapper,'--print','sysroot'],text=True).strip())/'bin/rustc'
+rust=Path(subprocess.check_output([rust_wrapper,'--print','sysroot'],text=True,env={**os.environ,'RUSTUP_AUTO_INSTALL':'0'}).strip())/'bin/rustc'
 assert rust.is_file()
 baseenv={k:v for k,v in os.environ.items() if k in ('PATH','HOME','TMPDIR','GOCACHE','GOCACHEPROG','GOMODCACHE','LD_LIBRARY_PATH','GOGC','GOMEMLIMIT','CGO_ENABLED')}
 baseenv.update(GOENV='off',GOWORK='off',GOFLAGS='',GOEXPERIMENT='',GOTOOLCHAIN='local',GONOSUMDB='*',GOSUMDB='off',GOPROXY='off',GOMAXPROCS='1',GOOS='linux',GOARCH='amd64',GOAMD64='v1',CGO_ENABLED='0',GOTELEMETRY='off',TMPDIR=str(scratch))
@@ -89,7 +89,8 @@ with report.open('w') as records:
         out=suite/'generated'/slug
         assets=sorted((source/'examples'/'embed-directive'/'folder').glob('*')) if slug=='embed-directive' else []
         raw=map_for(slug,gp,go_path,assets) if a.mode=='admit' else (gp/go_path.name).read_bytes()
-        assert len(raw)==desc['size']
+        if len(raw)!=desc['size'] or hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()!=desc['sha']:
+            sys.exit(f'{slug}: Go source does not match the pinned Git blob')
         is_test=go_path.name.endswith('_test.go')
         info={'id':slug,'go_path':desc['path'],'git_blob':desc['sha'],'go_sha256':fingerprint(raw),'profile':a.profile}
         if a.mode=='admit':
@@ -113,7 +114,9 @@ with report.open('w') as records:
                 why=row_diagnostic(o,e)
                 msg=why.get('detail','').lower()
                 infra=rc in (124,137,-9) or any(s in msg for s in ('no space left','insufficient space','gocacheprog','failed to contact','resource temporarily unavailable','out of memory'))
-                info.update(status='infrastructure' if infra else 'refused',diagnostic=why)
+                refusal=rc==2 and isinstance(why.get('code'),str) and bool(why['code'])
+                status='infrastructure' if infra else ('refused' if refusal else 'compiler-failure')
+                info.update(status=status,diagnostic=why)
             append(records,info);continue
         assert out.is_dir()
         try:

@@ -14,7 +14,7 @@ out = a.output.absolute()
 if out.exists() or out.is_symlink():
     p.error("output already exists")
 def git(*args):
-    return subprocess.check_output(["git","--no-replace-objects","-C",str(repo),*args])
+    return subprocess.check_output(["git","--no-replace-objects","-C",str(repo),*args],env={**os.environ,"GIT_NO_LAZY_FETCH":"1"})
 s = P["input"]["commit"]
 assert git("rev-parse",s+"^{commit}").decode().strip() == s
 assert git("rev-parse",s+"^{tree}").decode().strip() == P["input"]["tree"]
@@ -35,8 +35,8 @@ for row in rows + aux:
     assert len(blob) == row["size"] and oid == row["sha"], name
     payload[name] = blob
 assert len(payload["examples.txt"].decode().splitlines()) == 85
-assert subprocess.check_output(["go","version"],text=True).strip() == P["go"]
-assert subprocess.check_output(["rustc","--version"],text=True).split()[1] == P["rust"]
+assert subprocess.check_output(["go","version"],text=True,env={**os.environ,"GOENV":"off","GOTOOLCHAIN":"local","GOPROXY":"off","GOSUMDB":"off"}).strip() == P["go"]
+assert subprocess.check_output(["rustc","--version"],text=True,env={**os.environ,"RUSTUP_AUTO_INSTALL":"0"}).split()[1] == P["rust"]
 actual = hashlib.sha256(cli.read_bytes()).hexdigest()
 if actual != P["compiler"]["binary_sha256"]:
     print("Different compiler executable digest; this is a new run, not the archived binary.",file=sys.stderr)
