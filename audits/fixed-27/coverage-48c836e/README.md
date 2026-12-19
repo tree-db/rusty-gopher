@@ -43,8 +43,26 @@ GOMODCACHE=/verified/module-cache python3 -I audits/fixed-27/replay.py \
   --native --translate-timeout 140 --native-timeout 180 --out /new/output
 ```
 
-The replay validates the frozen membership manifests, starts Cargo with
-Go absent from PATH, verifies all emitted original root input hashes, and
-keeps raw logs outside this repository. Entirely new emitted suites are
-reported separately until their execution has been inspected. No generated
-Rust crates or compiled binaries are checked into this audit.
+The replay validates the frozen membership and the 135 original stock files
+(including tests, test data and the two explicit stock dependencies indicated
+in the runner). [The stock inventory](../stock-files.tsv) was hashed directly
+from the SHA-pinned Go release archive, independently of the installed GOROOT
+or any transpiler manifest. The runner verifies exact inventory and content
+before and after the run. Input/type failures are distinguished from compiler
+refusals.
+
+The runner executes all runnable original Go test and example roots in the
+reviewed test suites, independently checks the native Rust debug/release
+root sets with Go absent from PATH, and emits paired roots only for entirely
+verified suites. It keeps raw logs outside this repository. Entirely new
+emitted suites are reported separately until their execution has been
+inspected. No generated Rust crates or binaries are checked in.
+
+Verify replay bytes directly, with no manual normalization:
+
+```sh
+for receipt in admission.tsv native.tsv original-roots.tsv; do
+  cmp "/new/output/$receipt" "audits/fixed-27/coverage-48c836e/$receipt" || exit 1
+done
+python3 -IB audits/fixed-27/test_replay.py --stock-root "$(go env GOROOT)/src"
+```

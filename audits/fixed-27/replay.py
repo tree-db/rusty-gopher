@@ -8,11 +8,15 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
 COHORTS = Path(__file__).resolve().parent
 SOURCE_PIN = "22da88099fea4148bbf2580222b52508132bce8b"
+STOCK_DEPENDENCIES = {"encoding/base64": "internal/byteorder", "go/version": "internal/gover"}
+STOCK_ARCHIVE_SHA = "2b2cfc7148493da5e73981bffbf3353af381d5f93e789c82c79aff64962eb556"
+STOCK_FILES_SHA = "f66acea46eb86b4825ba91130e632cbb31683fa09a3f9a4192191a495c31bd52"
 PIN = {
     "stock": (16, "8f43652916b27476875783cd367e468d350155fbf38df8886343512800913c94"),
     "treedb": (11,"169930a276cd444cee313e57901e7777515062d55b0303ccd2ebef333d0bd96e"),
@@ -21,6 +25,37 @@ PIN = {
 def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+def verify_stock(source, packages):
+    """Verify selected package subtrees against the original distribution inventory."""
+    table = COHORTS / "stock-files.tsv"
+    if sha(table) != STOCK_FILES_SHA:
+        raise ValueError("frozen stock content inventory digest mismatch")
+    head, *rows = table.read_text().splitlines()
+    if head != "go_relative_path\tsha256":
+        raise ValueError("invalid stock content inventory header")
+    expected = dict(row.split("\t") for row in rows)
+    actual = {}
+    for pkg in sorted(set(packages) | set(STOCK_DEPENDENCIES.values())):
+        folder = source / pkg
+        if not stat.S_ISDIR(folder.lstat().st_mode):
+            raise ValueError(f"stock source package directory is not a directory: {pkg}")
+        for path in sorted(folder.rglob("*")):
+            mode = path.lstat().st_mode
+            if stat.S_ISDIR(mode):
+                continue
+            name = path.relative_to(source).as_posix()
+            if not stat.S_ISREG(mode):
+                raise ValueError(f"non-regular stock source path: {name}")
+            actual[name] = path
+    if missing := sorted(expected.keys() - actual.keys()):
+        raise ValueError(f"missing frozen stock source: {missing[0]}")
+    if extra := sorted(actual.keys() - expected.keys()):
+        raise ValueError(f"unexpected stock source: {extra[0]}")
+    for name, digest in expected.items():
+        if sha(actual[name]) != digest:
+            raise ValueError(f"frozen stock source digest mismatch: {name}")
+    return len(expected)
 
 def flatten(s):
     return str(s).replace("\t", "\\t").replace("\r", "\\r").replace("\n", "\\n")
@@ -59,7 +94,8 @@ def diagnose(rc, first, crate_ok, partial):
         return "executor-resource-blocked", data
     if "module lookup disabled by GOPROXY=off" in details or "not a known dependency in the offline" in details:
         return "offline-dependency-unavailable", data
-    if data["code"] in {"go-parse", "go-list", "go-build", "go-packages", "typecheck", "go-typecheck"}:
+    if data["code"] in {"go-parse", "go-list", "go-build", "go-packages", "go-source", "go-types",
+                        "typecheck", "go-typecheck"}:
         return "source-load-or-typecheck", data
     return "compiler-refusal", data
 
@@ -137,18 +173,22 @@ def main():
         if len(raw) != size or len({line[0] for line in raw}) != size:
             p.error(f"historical manifest row mismatch at {manifest}")
         cohorts[tier] = [(line[0],line[1],line[2] if len(line)==3 else "default") for line in raw]
+    stock_packages = [name for name, _, _ in cohorts["stock"]]
+    stock_files = verify_stock(stock, stock_packages)
     out = args.out.absolute()
     out.mkdir(mode=0o700) # atomically refuse existing files, directories, and symlinks
     for d in ["tmp","crates","logs"]:
         (out / d).mkdir()
     env["TMPDIR"] = str(out / "tmp")
     env["GOTMPDIR"] = env["TMPDIR"]
-    for tier in PIN:
-        shutil.copyfile(COHORTS / f"{tier}.tsv", out / f"{tier}.tsv")
+    for manifest in ("stock.tsv", "stock-files.tsv", "treedb.tsv"):
+        shutil.copyfile(COHORTS / manifest, out / manifest)
     metadata = {
         "compiler":str(compiler), "compiler_sha256":compiler_sha, "compiler_ref_supplied":args.compiler_ref,
         "stock_go":gov, "stock_source":str(stock), "rustc":rust,
         "stock_manifest_sha256":PIN["stock"][1], "treedb_manifest_sha256":PIN["treedb"][1],
+        "stock_files_sha256":STOCK_FILES_SHA, "stock_files_verified":stock_files,
+        "stock_original_distribution_sha256":STOCK_ARCHIVE_SHA,
         "treedb_source_pin":SOURCE_PIN,"treedb_source":str(tree),"native_requested":args.native,
         "modes":["omit","unit-examples"],"timeout_seconds":args.translate_timeout,
         "go_env":{k: env[k] for k in ("GOENV","GOWORK","GOMAXPROCS","CGO_ENABLED","GOCACHE","GOMODCACHE","GOPROXY","GOOS","GOARCH","GOAMD64")},
@@ -173,6 +213,7 @@ def main():
                       "CARGO_TARGET_DIR":str(out / "rust-target")}
     counts = Counter()
     problem = False
+    paired_roots = []
     heads = ("cohort","package","role","profile","mode","exit","admission","code","first_path","first_line","first_detail","in_fixed_denominator")
     native_heads = ("cohort","package","role","mode","rust_profile","status","exit","original_roots_selected","original_roots_omitted","test_summary")
     with (out/"admission.tsv").open("w",buffering=1) as adm, (out/"native.tsv").open("w",buffering=1) as nat:
@@ -190,7 +231,7 @@ def main():
                         opts = ["--source",str(source)]
                         if tier == "stock":
                             opts += ["--stock-stdlib"]
-                            extra = {"encoding/base64":"internal/byteorder","go/version":"internal/gover"}.get(pkg)
+                            extra = STOCK_DEPENDENCIES.get(pkg)
                             if extra:
                                 opts += ["--stdlib-dependency",extra]
                         if variant == "purego":
@@ -202,7 +243,7 @@ def main():
                         log.write_bytes(data)
                         first = next(iter(data.decode(errors="replace").splitlines()),"")
                         status, info = diagnose(rc,first,(crate/"Cargo.toml").is_file(),os.path.lexists(crate))
-                        if status in {"runner-timeout","invalid-output","non-atomic-failure","runner-or-compiler-error","executor-resource-blocked"}:
+                        if status not in {"emitted", "compiler-refusal"}:
                             problem = True
                         counts[tier,mode,status]+=1
                         print(pkg,mode,rc,first,sep="\t",file=hist)
@@ -221,18 +262,20 @@ def main():
                             if (tier, pkg) not in safe:
                                 print(*(flatten(v) for v in (tier,pkg,role,mode,"none","new-suite-awaiting-source-inspection",0,len(selected),",".join(omitted),"")), sep="\t",file=nat)
                                 continue
-                            # Run actual unchanged Go against exact selected original
-                            # roots; avoid unrelated fuzz and benchmark entry points.
+                            # Independently execute all runnable original Go tests and examples
+                            # in the reviewed package (not a compiler-provided name filter).
+                            # -run excludes fuzz and benchmark roots.
                             go_env=run_env.copy()
                             go_env["GOFLAGS"] = " ".join(filter(None, [go_env["GOFLAGS"], "-gcflags=all=-d=variablemakethreshold=0"]))
-                            expr="^(?:"+"|".join(map(re.escape, selected))+")$"
-                            gargs=["go","test","-p","1","-count=1","-v","-run",expr,(pkg if tier=="stock" else "./"+pkg)]
+                            gargs=["go","test","-p","1","-count=1","-v","-run","^(Test|Example)",
+                                   (pkg if tier=="stock" else "./"+pkg)]
                             gr, gout=process(gargs,env=go_env,cwd=None if tier=="stock" else tree,timeout=args.native_timeout)
                             (out/"logs"/f"{slug}.go.log").write_bytes(gout)
                             gnames=re.findall(rb"^--- PASS: ([^ \n]+) \(",gout,re.M)
                             gstate="original-roots-pass" if gr==0 and selected and not omitted and Counter(n.decode() for n in gnames)==Counter(selected) else "original-roots-incomplete"
                             counts[tier,mode,"go:"+gstate]+=1
-                            print(*(flatten(v) for v in (tier,pkg,role,mode,"go",gstate,gr,len(selected),",".join(omitted),"")),sep="\t",file=nat)
+                            print(*(flatten(v) for v in (tier,pkg,role,mode,"go",gstate,gr,len(selected),",".join(omitted),"-")),sep="\t",file=nat)
+                        native_states = {}
                         for rp in ("debug","release"):
                             flags = [] if rp=="debug" else ["--release"]
                             req = [str(no_go/"cargo"),"test","--lib","--offline","--locked",*flags]
@@ -252,15 +295,29 @@ def main():
                                     status_n="no-original-roots-selected"
                                 else:
                                     status_n="original-roots-incomplete"
+                            native_states[rp] = status_n
                             counts[tier,mode,f"{rp}:{status_n}"]+=1
                             print(*(flatten(v) for v in (tier,pkg,role,mode,rp,status_n,nr,len(selected),",".join(omitted),line)),
                                   sep="\t",file=nat)
+                        if mode == "unit-examples":
+                            passed = gstate == native_states["debug"] == native_states["release"] == "original-roots-pass"
+                            if passed:
+                                paired_roots.extend((tier, pkg, name) for name in selected)
+                            else:
+                                problem = True
+                        elif set(native_states.values()) != {"build-pass"}:
+                            problem = True
                         # Keep exact logs and emitted source; discard only this run's disposable build outputs.
                         shutil.rmtree(out/"rust-target",ignore_errors=True)
     if sha(compiler) != compiler_sha:
         raise ValueError("compiler binary changed during run")
     if checked(["git","-C",str(tree),"status","--porcelain","--untracked-files=all"],env=env):
         raise ValueError("TreeDB sources changed during run")
+    verify_stock(stock, stock_packages)
+    with (out/"original-roots.tsv").open("w") as f:
+        print("cohort","package","root","go","rust_debug","rust_release",sep="\t",file=f)
+        for row in sorted(paired_roots):
+            print(*row,"pass","pass","pass",sep="\t",file=f)
     with (out/"summary.tsv").open("w") as f:
         print("cohort","mode","outcome","rows",sep="\t",file=f)
         for k,v in sorted(counts.items()):

@@ -56,7 +56,14 @@
   },
   "input_manifests": {
     "stock.tsv": "8f43652916b27476875783cd367e468d350155fbf38df8886343512800913c94",
-    "treedb.tsv": "169930a276cd444cee313e57901e7777515062d55b0303ccd2ebef333d0bd96e"
+    "treedb.tsv": "169930a276cd444cee313e57901e7777515062d55b0303ccd2ebef333d0bd96e",
+    "stock-files.tsv": "f66acea46eb86b4825ba91130e632cbb31683fa09a3f9a4192191a495c31bd52"
+  },
+  "stock_source_inventory": {
+    "files": 135,
+    "distribution": "Go 1.26.3 linux/amd64 (see Go distribution pin above)",
+    "scope": "the 16 fixed stock Go package directories and explicit internal/byteorder and internal/gover support directories, recursively",
+    "source_identity_checked_before_and_after": true
   },
   "profile": {
     "append": "go1.26.3-linux-amd64-v1-heap",
