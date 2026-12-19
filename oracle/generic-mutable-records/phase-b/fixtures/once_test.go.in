@@ -1,0 +1,40 @@
+package callbackproof
+
+import (
+	"testing"
+
+	"github.com/zyedidia/generic/stack"
+)
+
+func skip(t *testing.T, f func() bool) {
+	enabled := false
+	if enabled && f() {
+		t.Error("disabled predicate was evaluated")
+	}
+}
+
+func demand(t *testing.T, f func() bool) {
+	if !f() {
+		t.Fatal("predicate failed")
+	}
+}
+
+func namedPredicate() bool { return true }
+
+func TestCallbackOnce(t *testing.T) {
+	demand(t, namedPredicate)
+	var nilStack *stack.Stack[int]
+	skip(t, func() bool { return nilStack.Pop() == 0 })
+
+	s := newStack()
+	s.Push(1)
+	s.Push(2)
+	demand(t, func() bool { return s.Pop() == 2 })
+	if s.Size() != 1 {
+		t.Error("demand did not evaluate exactly once")
+	}
+	skip(t, func() bool { return s.Pop() == 1 })
+	if s.Size() != 1 {
+		t.Error("skip evaluated its callback")
+	}
+}

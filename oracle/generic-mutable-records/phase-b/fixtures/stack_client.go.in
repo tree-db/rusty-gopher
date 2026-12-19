@@ -1,0 +1,7 @@
+// All supplementary packages have one intentionally empty production file.
+// Their assertion and refusal fixtures are separate from upstream's tests.
+package callbackproof
+
+import "github.com/zyedidia/generic/stack"
+
+func newStack() *stack.Stack[int] { return stack.New[int]() }

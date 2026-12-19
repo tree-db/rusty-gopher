@@ -15,6 +15,8 @@ import (
 func (c *Compiler) checkDynamicByteCapacity() {
 	var feature string
 	switch {
+	case len(c.inlineTestBoolCalls) != 0:
+		feature = "inline test bool callbacks"
 	case c.mutableRecordOrder:
 		feature = "generic mutable records"
 	case c.branchGenericOrder:

@@ -1,0 +1,3 @@
+// All supplementary packages have one intentionally empty production file.
+// Their assertion and refusal fixtures are separate from upstream's tests.
+package PACKAGE

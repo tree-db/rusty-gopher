@@ -51,6 +51,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	inlineTestBoolCalls map[*ast.CallExpr]ast.Expr
 	mutableRecordOrder   bool
 	mutableRecordNodes   map[*ast.TypeSpec]*mutableRecordPlan
 	mutableRecordNames   map[*types.Named]*mutableRecordPlan
@@ -2895,6 +2896,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
 		switch {
+		case len(e.c.inlineTestBoolCalls) != 0:
+			guardedBuiltinGraph = "inline test bool callbacks"
 		case e.c.mutableRecordOrder:
 			guardedBuiltinGraph = "generic mutable records"
 		case e.c.branchGenericOrder:
@@ -3958,7 +3961,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 				if !ok {
 					e.reject(f, "invalid test callback signature")
 				}
-				args = append(args, name(v.Name())+": "+e.callbackRust(cb, f))
+				rust := e.callbackRust(cb, f)
+				if helper != nil && helper.inlineBool == v {
+					rust = "impl FnOnce() -> bool"
+				}
+				args = append(args, name(v.Name())+": "+rust)
 				continue
 			}
 			args = append(args, "mut "+name(v.Name())+": "+e.valueType(v.Type(), f))
@@ -4143,6 +4150,7 @@ func (c *Compiler) emit() {
 	c.collectProjectedTestBytes()
 	c.collectLiteralTestBytes()
 	c.collectMutableRecords()
+	c.collectInlineTestBoolCallbacks()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.collectTestAggregateSliceOrder()
