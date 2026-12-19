@@ -149,6 +149,8 @@ type Compiler struct {
 	usesSliceCompound        bool
 	standardFmtErrors        bool
 	standardLiteralStrconv  bool
+	stockLiteralRegexp bool
+	literalRegexp *literalRegexpPlan
 	standardLiteralMath     bool
 	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
 	standardErrorQueries     bool
@@ -795,6 +797,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			switch p.ImportPath {
 			case "fmt":
 				c.standardFmtErrors = true
+			case "regexp":
+				c.stockLiteralRegexp = true
 			case "strconv":
 				c.standardLiteralStrconv = true
 			case "math":
@@ -2287,6 +2291,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if code := e.mapsCloneCall(n); code != "" {
 			return code
 		}
+		if code := e.emitLiteralRegexCall(n); code != "" {
+			return code
+		}
 		if code := e.literalNumericCall(n); code != "" {
 			return code
 		}
@@ -3198,6 +3205,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = closedRecordErrorFeature
 		case e.c.mapConsumerGraph():
 			guardedBuiltinGraph = mapConsumersFeature
+		case e.c.literalRegexpGraph():
+			guardedBuiltinGraph = literalRegexpFeature
 		case len(e.c.literalNumericCalls) != 0:
 			guardedBuiltinGraph = literalNumericFeature
 		case len(e.c.privateStringAppends) != 0:
@@ -3672,6 +3681,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitDefaultFloatPrint(n); out != "" {
 			return out
 		}
+		if out := e.emitLiteralRegexPrint(n); out != "" {
+			return out
+		}
 		if out := e.emitPlainSlicePrint(n); out != "" {
 			return out
 		}
@@ -3719,6 +3731,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if code := e.emitLiteralRegexBind(n); code != "" {
+			return code
+		}
 		if code := e.nestedIntArrayStore(n); code != "" {
 			return code
 		}
@@ -4530,6 +4545,7 @@ func (c *Compiler) emit() {
 	c.collectNativePrintfs()
 	c.collectErrorPrints()
 	c.collectLiteralNumericCalls()
+	c.collectLiteralRegexpCalls()
 	c.collectRecordPrints()
 	c.collectScalarPointerStdout()
 	c.collectMapValueConsumers()
@@ -4743,7 +4759,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
