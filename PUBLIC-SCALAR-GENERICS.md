@@ -1,0 +1,9 @@
+# Exported scalar generics
+
+This is a typed source-body lowering, not a cmp package replacement or a set of specializations compiled only for observed local call sites. A separate Rust crate can instantiate the produced functions. Extending Rust operator behavior with an arbitrary outside implementation is compile-failed; a transparent typed `Named<Tag, T>` witness inherits a sealed scalar's behavior exactly.
+
+The ordered profile is the complete tilde-union of Go's ordered builtin scalar families, with a deliberately small grammar of actual AST bodies, direct helper references, conditions, returns and ordinal comparisons. Signed and unsigned widths are retained; on the pinned 64-bit ABI, Go int is i64 and uint/uintptr use u64. Go float equality and ordered operators handle NaNs and signed zero exactly; any special NaN ranking comes from the translated original source. Strings compare raw bytes, not Unicode scalar sequences.
+
+Rust `Comparable` designates only the sealed supported scalar subset, not every value satisfying Go comparable: compound records, pointers, interfaces/dynamic non-comparability and complex values are not admitted by this path. An admitted variadic declaration reads a slice and its Go producer performs scalar argument/slice staging. Tuple forwarding and mixed potentially trapping and effectful operands are refused atomically. Type aliases are published only for actual ordered constraints used by an admitted function; Go-private aliases do not become public.
+
+`verify-open-scalar-generic.sh COMPILER NEW_DIRECTORY` checks stock Go 1.26.3 cmp source hashes, translates unchanged production twice, compiles a distinct Cargo consumer with Rust 1.93.1 in debug and release and compares all 143 output records to native Go. It separately attempts the original complete Rust suite, scoped TestOr selection, and original ExampleOr, leaving refusal/runtime logs. It does not infer original-suite coverage from the external witness.

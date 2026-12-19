@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"p.go","line":12,"column":33,"detail":"open scalar generic calls do not lower tuple forwarding"}
