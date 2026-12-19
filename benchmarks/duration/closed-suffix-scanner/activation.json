@@ -1,0 +1,48 @@
+{
+  "alternate-caller": {
+    "changed": [],
+    "runtime_after": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "runtime_before": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904"
+  },
+  "independent-view": {
+    "changed": [],
+    "runtime_after": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "runtime_before": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904"
+  },
+  "prefix-value-escape": {
+    "changed": [],
+    "runtime_after": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "runtime_before": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904"
+  },
+  "renamed": {
+    "changed": [
+      "src/go_string.rs",
+      "src/ported/scan.rs"
+    ],
+    "runtime_after": "cba67f64fd4819fbe231dd31e13aa72c7b293032c9c7183bbd7d5db14e9a14cb",
+    "runtime_before": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904"
+  },
+  "returns-prefix": {
+    "changed": [],
+    "runtime_after": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "runtime_before": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904"
+  },
+  "side-effectful-low": {
+    "changed": [],
+    "runtime_after": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "runtime_before": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904"
+  },
+  "splitseq-retains": {
+    "changed": [],
+    "runtime_after": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "runtime_before": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904"
+  },
+  "xhit": {
+    "changed": [
+      "src/go_string.rs",
+      "src/ported/str2duration.rs"
+    ],
+    "runtime_after": "80eb8576967bf2bd1e6c8d493ec2466e661e7c1682ef62cde20bf1e5e26469cd",
+    "runtime_before": "863f778661f6f94070fdccde5d704ed34696fee275db8ad7d78a336f8270b5df"
+  }
+}

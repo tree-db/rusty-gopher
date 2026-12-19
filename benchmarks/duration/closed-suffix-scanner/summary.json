@@ -1,0 +1,25 @@
+{
+  "compiler": "3fb19a9ed851217a330d7b536c8c7e7617b1ded3142e43d9652fe11c4edababa",
+  "controls": {
+    "clock": "refused",
+    "grouped-builtin": "refused",
+    "higher-method": "refused",
+    "impostor": "adapter not activated",
+    "map-alias": "refused",
+    "map-delete": "refused",
+    "map-index-write": "refused",
+    "map-nil-binding": "refused",
+    "map-range": "refused"
+  },
+  "diagnostic_sha256": "b5a72aadb23ed23bf123513891831463376ef0797db6aeb6eca1f4aa10846c45",
+  "readonly_map_sha256": "7a6cfc0bf60d9dba1be3b02b8a058189730cc6a75d52f3d084f0d0753cc92af4",
+  "row_sha256": "782372d51f4fa64c7eebe58c40c6291a920cd3edcf850abf71a4c514aa98291c",
+  "rows_per_rust_profile": 2802,
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "tests": [
+    "TestParseDuration",
+    "TestParseString",
+    "TestString"
+  ],
+  "upstream": "017325bfda0895fe02177e4ebb07962e58735bbf"
+}

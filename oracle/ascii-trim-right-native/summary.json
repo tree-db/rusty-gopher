@@ -1,0 +1,18 @@
+{
+  "debug": "c2816dceaa26bd52060a409864c6f8c067e4cc84d3f09aa9bd698a8361a3e908",
+  "release": "c2816dceaa26bd52060a409864c6f8c067e4cc84d3f09aa9bd698a8361a3e908",
+  "unicode": {
+    "code": "unsupported",
+    "path": "main.go",
+    "line": 3,
+    "column": 25,
+    "detail": "TrimRight requires a constant ASCII cutset"
+  },
+  "dynamic": {
+    "code": "unsupported",
+    "path": "main.go",
+    "line": 3,
+    "column": 36,
+    "detail": "TrimRight requires a constant ASCII cutset"
+  }
+}
