@@ -10,6 +10,10 @@ import subprocess
 import sys
 import tempfile
 
+# The replay and its pinned audit driver use assertions for validation.
+if not __debug__:
+    raise SystemExit("Replay requires Python assertions; do not use -O or -OO.")
+
 HERE = Path(__file__).resolve().parent
 BASE = HERE.parent
 BASELINE = json.loads((HERE / "qualification.json").read_text())
@@ -29,6 +33,23 @@ def digest(data):
 
 def rows(path):
     return {r["id"]: r for r in map(json.loads, path.read_text().splitlines())}
+
+
+def replay_env():
+    env = {**os.environ, **STOCK}
+    # The inherited Go cache may be reused, but a user-supplied cache
+    # program would execute as part of otherwise offline admission.
+    for key in ("GOCACHEPROG", "GODEBUG", "GOCOMPILEDEBUG"):
+        env.pop(key, None)
+    return env
+
+
+def run_audit(out, cli, env, mode, *extra):
+    # The pinned auditor owns each workload deadline and reaps its process
+    # group, using separate sessions per workload. Wait for that cleanup:
+    # a timeout here would kill the auditor but not its active child group.
+    subprocess.run([sys.executable, "-I", out / "audit.py", mode, cli, "replay", *extra],
+                   env=env, check=True)
 
 
 def main():
@@ -53,9 +74,7 @@ def main():
     resource.setrlimit(resource.RLIMIT_FSIZE,
                        (file_limit if hard == resource.RLIM_INFINITY else min(file_limit, hard), hard))
 
-    env = {**os.environ, **STOCK}
-    env.pop("GODEBUG", None)
-    env.pop("GOCOMPILEDEBUG", None)
+    env = replay_env()
     assert subprocess.check_output(["go", "version"], env=env, timeout=10, text=True).strip() == INPUTS["tools"]["go"]
     assert subprocess.check_output(["rustc", "--version"], env=env, timeout=10, text=True).strip() == INPUTS["tools"]["rust"]
     actual = digest(cli.read_bytes())
@@ -112,11 +131,7 @@ def main():
             (tools / name).symlink_to(Path(path).resolve())
     assert not shutil.which("go", path=str(tools))
 
-    def audit(mode, *extra):
-        subprocess.run([sys.executable, "-I", out / "audit.py", mode, cli, "replay", *extra],
-                       env=env, timeout=600, check=True)
-
-    audit("admit")
+    run_audit(out, cli, env, "admit")
     scratch = out / "replay-default"
     archived = rows(HERE / "admission.jsonl")
     measured = rows(scratch / "admission.jsonl")
@@ -131,7 +146,7 @@ def main():
             diagnostic["detail"] = diagnostic["detail"].replace(goroot, "<GOROOT>")
             assert diagnostic == expected["diagnostic"], (slug, diagnostic)
 
-    audit("verify", "--only", ",".join(safe_names))
+    run_audit(out, cli, env, "verify", "--only", ",".join(safe_names))
     checked = rows(scratch / "native.jsonl")
     assert checked.keys() == expected_native.keys()
     for slug, got in checked.items():

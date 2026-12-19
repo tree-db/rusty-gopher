@@ -68,10 +68,13 @@ Use Go 1.26.3 and Rust 1.93.1 on Linux/amd64 and a warm Go cache. The replay
 verifies the pinned Git tree and every copied blob, reuses the unchanged
 [#188 audit driver](../audit.py) and source inventory, and rejects a
 different compiler digest unless `--allow-different-binary` is explicit.
-It needs a new scratch directory, disables dependency downloads, uses
-60-second-or-shorter per-process limits in the audit driver, and never
-executes a program outside the reviewed allowlist or the explicit
-Constants control. It compares refusal diagnostics with the Go root
+It needs a new scratch directory and Python assertions enabled (no
+`-O` or `-OO`). Dependency downloads and inherited `GOCACHEPROG` helpers are
+disabled. The pinned audit driver attempts a finite 85 admissions and
+runs only the reviewed allowlist, with per-workload deadlines and cleanup
+of each timed-out process group. The wrapper waits for the driver to reap
+its work rather than imposing a separate timer on the driver. Constants
+is the only additional, explicit run. It compares refusal diagnostics with the Go root
 normalized, excludes timing and test-report stdout hashes from comparison,
 and does not build or install the transpiler itself. The historical
 [#188 report](../README.md) and its receipts are unchanged.
