@@ -1,0 +1,56 @@
+package main
+
+import (
+	"fmt"
+
+	pg "github.com/jackc/pgx/v5/internal/pgio"
+)
+
+type layout struct {
+	name              string
+	size, off, n, cap int
+	share             bool
+}
+
+func main() {
+	cases := []layout{
+		{"nil", -1, 0, 0, 0, false},
+		{"empty", 0, 0, 0, 0, false},
+		{"unique-spare", 16, 0, 3, 16, false},
+		{"unique-grow", 16, 0, 15, 16, false},
+		{"shared-spare", 16, 0, 3, 16, true},
+		{"shared-grow", 16, 0, 15, 16, true},
+		{"offset-spare", 16, 2, 3, 14, true},
+		{"offset-grow", 16, 3, 12, 13, false},
+		{"clipped-grow", 16, 0, 7, 8, false},
+	}
+	for _, c := range cases {
+		for _, width := range []int{2, 4, 8} {
+			for _, word := range []uint64{0, 0x0123456789abcdef, 1 << (width*8 - 1), ^uint64(0)} {
+				var view, witness []byte
+				if c.size >= 0 {
+					raw := make([]byte, c.size)
+					for i := range raw {
+						raw[i] = byte(0xa0 + i)
+					}
+					view = raw[c.off : c.off+c.n : c.off+c.cap]
+					if c.share {
+						witness = raw
+					}
+				}
+				switch width {
+				case 2:
+					view = pg.AppendInt16(view, int16(word))
+				case 4:
+					view = pg.AppendInt32(view, int32(word))
+				case 8:
+					view = pg.AppendInt64(view, int64(word))
+				}
+				// A real alias must see writes with spare capacity, and not
+				// see the following returned-header write when growth detached.
+				view[0] ^= 0x40
+				fmt.Printf("%s|%d|%d|%d|%t|%x|%x\n", c.name, width, len(view), cap(view), view == nil, view[:cap(view)], witness)
+			}
+		}
+	}
+}

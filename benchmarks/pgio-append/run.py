@@ -11,6 +11,7 @@ for arg in ('before', 'after', 'out'):
 parser.add_argument('--rounds', default=7, type=int)
 parser.add_argument('--calls', default=300_000, type=int,
                     help='target individual appends per timed process (minimum 1000 batches)')
+parser.add_argument('--signed', action='store_true', help='measure the signed forwarding writers with the same bit patterns')
 parser.add_argument('--check-spare', action='store_true', help='require zero candidate allocation events in all preallocated batches; no timing gate')
 parser.add_argument('--cpu', default=min(os.sched_getaffinity(0)), type=int)
 args = parser.parse_args()
@@ -49,21 +50,29 @@ for line in manifest.decode('ascii').splitlines():
     target.parent.mkdir(parents=True,exist_ok=True)
     target.write_bytes(data)
 cmd = src/'cmd/append-bench'; cmd.mkdir(parents=True)
-shutil.copyfile(P/'main.go.in', cmd/'main.go')
+go_source = (P/'main.go.in').read_text()
+if args.signed:
+    go_source = (go_source.replace('AppendUint', 'AppendInt').replace('uint16(x)', 'int16(x)')
+                 .replace('uint32(x)', 'int32(x)').replace('AppendInt64(b, x)', 'AppendInt64(b, int64(x))'))
+(cmd/'main.go').write_text(go_source)
 for item in src.rglob('*'):
     if item.is_file(): item.chmod(0o444)
 
 compilers = {k:getattr(args,k).resolve() for k in ('before','after')}
 meta = {'go':go,'rust':rust, 'cpu':args.cpu,'rounds':args.rounds,'calls':args.calls,
         'cpu_description':next((l.split(':',1)[1].strip() for l in pathlib.Path('/proc/cpuinfo').read_text().splitlines() if l.startswith('model name')),None),
-        'go_input_manifest':digest(src/'SHA256SUMS'), 'compiler_sha256':{k:digest(v) for k,v in compilers.items()}}
+        'go_input_manifest':digest(src/'SHA256SUMS'), 'signed':args.signed, 'compiler_sha256':{k:digest(v) for k,v in compilers.items()}}
 for label, compiler in compilers.items():
     crate = w/label
     run([compiler,'translate','--source',src,'--package','./internal/pgio',
          '--append-profile','go1.26.3-linux-amd64-v1-heap','--tests','omit','--postprocess','none','--out',crate])
     module, = re.findall(r'pub mod (p_[0-9a-f]+)',(crate/'src/lib.rs').read_text())
     (crate/'src/bin').mkdir()
-    (crate/'src/bin/paired.rs').write_text((P/'main.rs.in').read_text().replace('MODULE',module))
+    rust_source = (P/'main.rs.in').read_text().replace('MODULE',module)
+    if args.signed:
+        rust_source = (rust_source.replace('g_AppendUint', 'g_AppendInt').replace('x as u16', 'x as i16')
+                       .replace('x as u32', 'x as i32').replace('g_AppendInt64(b, x)', 'g_AppendInt64(b, x as i64)'))
+    (crate/'src/bin/paired.rs').write_text(rust_source)
     with (crate/'Cargo.toml').open('a') as f: f.write('\n[features]\ncount-alloc = []\n')
     for mode in ('time','alloc'):
         features = ['--features','count-alloc'] if mode == 'alloc' else []

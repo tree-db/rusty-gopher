@@ -1182,6 +1182,7 @@ type Emitter struct {
 	stringMismatchRanges map[*ast.RangeStmt]stringMismatchRange
 	byteLoopMoves map[*ast.CallExpr]*types.Var
 	terminalByteAppend *terminalByteAppendPlan
+	terminalByteForward *terminalByteForward
 	terminalWordAppend map[*ast.CallExpr]*types.Var
 	receiverEndianReads map[*ast.CallExpr]receiverEndianWindow
 	localRuneHeaderMoves map[*ast.CallExpr]*types.Var
@@ -2590,6 +2591,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				}
 				return name(v.Name()) + "(" + strings.Join(args, ", ") + ")"
 			}
+		}
+		if code := e.emitTerminalByteForward(n); code != "" {
+			return code
 		}
 		if e.c.privateByteAppends[n] {
 			return e.privateByteAppend(n)
@@ -4686,6 +4690,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.pureCursor = e.planPureByteCursor(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
 	e.terminalByteAppend, e.terminalWordAppend = nil, nil
+	e.terminalByteForward = e.planTerminalByteForward(f, sig)
 	if e.production() && e.genericName == "" && e.c.heapClasses != "" {
 		e.terminalByteAppend = planTerminalByteAppend(e.p, f, sig, e.slots)
 		e.terminalWordAppend = planTerminalWordAppends(e.p, f, sig, e.slots)
@@ -4899,7 +4904,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	// marking enclosing loops or unrelated functions for inline expansion.
 	if !isHarness && len(f.Body.List) == 1 {
 		if ret, ok := f.Body.List[0].(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
-			if call, ok := ast.Unparen(ret.Results[0]).(*ast.CallExpr); ok && e.c.stackAppendSites[call] {
+			if call, ok := ast.Unparen(ret.Results[0]).(*ast.CallExpr); ok && (e.c.stackAppendSites[call] || e.terminalByteForward != nil && e.terminalByteForward.call == call) {
 				prefix = "#[inline]\n" + prefix
 			}
 		}
