@@ -1,0 +1,6 @@
+package main
+import ("fmt"; "maps")
+func main() {
+m := labels{"a": 0}; fmt.Println(maps.Equal(m,m))
+}
+type labels map[string]int

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"maps.go","line":4,"column":46,"detail":"non-scalar or named type: map[string]string"}

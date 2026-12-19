@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"maps.go","line":4,"column":69,"detail":"native scalar map consumers mixes calls with potentially trapping operands"}

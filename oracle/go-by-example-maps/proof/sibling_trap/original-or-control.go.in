@@ -1,0 +1,6 @@
+package main
+import "fmt"
+func main() {
+m := map[string]int{"a":0}; d := 10; b := []byte{0}; fmt.Println(m, 3/d + touch(b))
+}
+func touch(b []byte) int { b[0]=1; return 4 }

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"maps.go","line":4,"column":40,"detail":"generic function values are not lowered"}

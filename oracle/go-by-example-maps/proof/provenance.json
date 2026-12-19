@@ -1,0 +1,10 @@
+{
+  "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "compiler_go": "go1.26.3",
+  "compiler_sha256": "200187e3ea4e231345df3a913483549aa0ee26438d94addbf8fd5b1137da77e6",
+  "git_blob": "40f7c5873b5b4c15abf246d76cd138fc4f204d03",
+  "path": "examples/maps/maps.go",
+  "repository": "https://github.com/mmcgrana/gobyexample",
+  "sha256": "b5f6887155dfba0a2d017049b6c3d73a4eb2c347d17b38503b5c83a3f31e1138",
+  "verification": "pinned-snapshot-bytes"
+}

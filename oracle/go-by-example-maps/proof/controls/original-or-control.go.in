@@ -1,0 +1,39 @@
+package main
+import ("fmt"; "maps")
+func main() {
+
+        var absent map[string]int
+        empty := make(map[string]int)
+        zero1 := map[string]int{"a": 0}
+        zero2 := map[string]int{"b": 0}
+        equalNil := maps.Equal(absent, empty)
+        bothNil := maps.Equal(absent, absent)
+        different := maps.Equal(zero1, zero2)
+        same := maps.Equal(zero1, zero1)
+        generic := maps.Equal(map[int]string{-2: "raw:\xff"}, map[int]string{-2: "raw:\xff"})
+        fmt.Println("nils", absent, empty, equalNil, bothNil, different, same, generic)
+        target := map[string]int{"\xff": 3, "é": 4, "\x00": 0, "z": 2}
+        wanted := map[string]int{"\xff": 3, "é": 4, "\x00": 0, "z": 7}
+        aliased := target
+        sameAfter := maps.Equal(target, shift(aliased, wanted))
+        fmt.Println("equal after change:", sameAfter)
+        fmt.Println("ordered:", target, change(aliased))
+        raw := "prefix\xff\x00suffix"
+        subview := raw[6:8]
+        visible := make(map[string]int)
+        visible[subview] = 9
+        sameView := maps.Equal(visible, map[string]int{"\xff\x00": 9})
+        boolKey := maps.Equal(map[bool]uint64{true: 1<<64 - 1}, map[bool]uint64{true: 1<<64 - 1})
+        uintKey := maps.Equal(map[uint64]bool{1<<64 - 1: false}, map[uint64]bool{0: false})
+        fmt.Println("subview:", visible, sameView, boolKey, uintKey)
+        hints := []int{1, 2, 3}
+        hinted := make(map[string]int, len(hints))
+        hinted["ok"] = 6
+        sameHint := maps.Equal(hinted, map[string]int{"ok": 6})
+        fmt.Println("hinted:", hinted, sameHint)
+    
+}
+
+    func shift(alias, want map[string]int) map[string]int { alias["z"] = 7; return want }
+    func change(alias map[string]int) int { alias["z"] = 17; return 5 }
+    

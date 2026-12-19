@@ -1,0 +1,6 @@
+package main
+import "fmt"
+func main() {
+m := map[string]int{"a":0}; n,e := fmt.Println(m); fmt.Println(n,e==nil)
+}
+
