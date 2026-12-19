@@ -1,0 +1,70 @@
+{
+  "schema": "go2rust-rust-layout/v1",
+  "layout": "readable",
+  "packages": [
+    {
+      "go_package": "example.invalid/primes",
+      "rust_module": "primes"
+    }
+  ],
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "rust_module": "primes::main_a3dffa",
+      "go_package": "example.invalid/primes"
+    }
+  ],
+  "symbols": [
+    {
+      "id": "1337e9c9926154b6",
+      "go_package": "example.invalid/primes",
+      "go": "main.go",
+      "go_name": "isPrime",
+      "line": 3,
+      "column": 6,
+      "rust_name": "is_prime",
+      "kind": "function"
+    },
+    {
+      "id": "23ba9b8061326cf3",
+      "go_package": "example.invalid/primes",
+      "go": "main.go",
+      "go_name": "main",
+      "line": 10,
+      "column": 6,
+      "rust_name": "main",
+      "kind": "function"
+    },
+    {
+      "id": "17c179189826eec3",
+      "go_package": "example.invalid/primes",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 3,
+      "column": 14,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "19a9cb241936f8f8",
+      "go_package": "example.invalid/primes",
+      "go": "main.go",
+      "go_name": "divisor",
+      "line": 5,
+      "column": 6,
+      "rust_name": "divisor",
+      "kind": "binding"
+    },
+    {
+      "id": "f5563a97e24f358c",
+      "go_package": "example.invalid/primes",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 11,
+      "column": 6,
+      "rust_name": "n",
+      "kind": "binding"
+    }
+  ]
+}

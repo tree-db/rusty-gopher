@@ -15,6 +15,28 @@ type loopLabelTarget struct {
 	outer      *loopLabelTarget
 }
 
+// A readable for statement records only branches actually rendered to its
+// constructed targets. Nested emitters inherit the chain. Each destination
+// is local to its syntax position, and switch breaks use their own target.
+type forLabelUse struct {
+	outer               *forLabelUse
+	exit, next          string
+	breakUsed, nextUsed bool
+}
+
+func (e Emitter) noteForLabelUse(tok token.Token, dest string) {
+	for target := e.forLabelUses; target != nil; target = target.outer {
+		if tok == token.BREAK && target.exit == dest {
+			target.breakUsed = true
+			return
+		}
+		if tok == token.CONTINUE && target.next == dest {
+			target.nextUsed = true
+			return
+		}
+	}
+}
+
 func (e Emitter) loopChild(label *types.Label, exit, next string) Emitter {
 	e.loopExit, e.loopNext = exit, next
 	if label != nil {
@@ -57,9 +79,11 @@ func (e Emitter) loopBranch(n *ast.BranchStmt) string {
 			}
 		}
 		if n.Tok == token.BREAK && exit != "" {
+			e.noteForLabelUse(n.Tok, exit)
 			return exit + ";\n"
 		}
 		if n.Tok == token.CONTINUE && next != "" {
+			e.noteForLabelUse(n.Tok, next)
 			return next + ";\n"
 		}
 	}
@@ -84,6 +108,11 @@ func (e Emitter) forStmt(n *ast.ForStmt, ret types.Type, binding *types.Label) s
 	// Continue exits the iteration's body block, not the Rust loop:
 	// Go executes the target loop's post exactly once before retesting.
 	child := e.loopChild(binding, "break "+loop, "break "+body)
+	var use *forLabelUse
+	if e.c.rustLayout != nil {
+		use = &forLabelUse{outer: child.forLabelUses, exit: child.loopExit, next: child.loopNext}
+		child.forLabelUses = use
+	}
 	syntax := "while " + cond
 	if n.Cond == nil {
 		syntax = "loop"
@@ -98,7 +127,20 @@ func (e Emitter) forStmt(n *ast.ForStmt, ret types.Type, binding *types.Label) s
 	} else {
 		bodyCode = child.seq(n.Body.List, ret)
 	}
-	fallback := "{\n" + init + loop + ": " + syntax + " {\n" + body + ": {\n" + bodyCode + "}\n" + post + "}\n}\n"
+	if use == nil || use.breakUsed {
+		syntax = loop + ": " + syntax
+	}
+	if use == nil || use.nextUsed {
+		bodyCode = body + ": {\n" + bodyCode + "}\n"
+	} else if n.Post != nil {
+		// Keep the Go body's scope separate from the post. A body
+		// declaration can shadow a binding from the loop init.
+		bodyCode = "{\n" + bodyCode + "}\n"
+	}
+	fallback := init + syntax + " {\n" + bodyCode + post + "}\n"
+	if use == nil || n.Init != nil {
+		fallback = "{\n" + fallback + "}\n"
+	}
 	if binding != nil {
 		return fallback
 	}
