@@ -1,0 +1,78 @@
+{
+  "candidate_source_scope": "all admitted bare production non-stdout/non-diagnostic builtin decimal formatting",
+  "affected_other_snapshots": {
+    "dag": {
+      "source_path_delta": "src/ported/internal/dag/parse.rs",
+      "go_dry_compile_packages": [
+        "example.org/dag-replay/internal/dag",
+        "main"
+      ],
+      "native_tests_for_this_census": "not run",
+      "canonical_status": "stopped: exact fix workflow requires rustfmt 1.8.0; not installed"
+    },
+    "diff": {
+      "source_path_delta": "src/ported/diff/diff.rs",
+      "go_dry_compile_packages": [
+        "internal/diff",
+        "internal/txtar",
+        "main"
+      ],
+      "native_tests_for_this_census": "not run",
+      "canonical_status": "before equals canonical; direct candidate changes exactly one observed source file"
+    },
+    "cmerge": {
+      "source_path_delta": "src/ported/internal/coverage/cmerge/merge.rs",
+      "go_dry_compile_packages": [
+        "main"
+      ],
+      "native_tests_for_this_census": "not run",
+      "canonical_status": "before equals canonical; direct candidate changes exactly one observed source file"
+    },
+    "slicereader": {
+      "source_path_delta": "src/ported/internal/coverage/slicereader/slicereader.rs",
+      "go_dry_compile_packages": [
+        "example.org/port-slicereader/internal/coverage/slicereader",
+        "main"
+      ],
+      "native_tests_for_this_census": "not run",
+      "canonical_status": "stopped: exact fix workflow requires rustfmt 1.8.0; not installed"
+    },
+    "slicewriter": {
+      "source_path_delta": "src/ported/internal/coverage/slicewriter/slicewriter.rs",
+      "go_dry_compile_packages": [
+        "gopher.example/slicewriter-replay/internal/coverage/slicewriter",
+        "main"
+      ],
+      "native_tests_for_this_census": "not run",
+      "canonical_status": "stopped: exact fix workflow requires rustfmt 1.8.0; not installed"
+    },
+    "smetrics-index-range": {
+      "source_path_delta": null,
+      "go_dry_compile_packages": [
+        "github.com/xrash/smetrics",
+        "github.com/xrash/smetrics/tests",
+        "main"
+      ],
+      "native_tests_for_this_census": "not run",
+      "canonical_status": "before and after both equal the tracked canonical test artifact"
+    }
+  },
+  "wrapping_only_static_census": {
+    "scope": "only typed fmt.Errorf with a bare %w reaches formatOutput wrapping=true",
+    "tracked_callsites": {
+      "generated/go-by-example-errors/src/ported/errors.rs": 0,
+      "generated/jackc-pgx-pgio-all/src/ported/internal/pgio/read.rs": 6
+    },
+    "pgio_wrapped": {
+      "Reader.failShort": 3,
+      "Reader.CString": 1,
+      "errLength": 2
+    },
+    "standalone_wrapped_fixture": 1,
+    "extrema_fixture": {
+      "wrapped": 2,
+      "plain": 10
+    },
+    "qualification": "static tracked-output and source-branch census only; no narrower compiler was built"
+  }
+}
