@@ -89,7 +89,11 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				e.reject(x, "fmt.Errorf with %w requires builtin formatting operands")
 			}
 		}
-		if stdout {
+		stdoutErrorText := stdout && d.verb == 's' && goError(typ)
+		if stdoutErrorText {
+			e.checkErrorStdout(x)
+		}
+		if stdout && !stdoutErrorText {
 			scalar, ok := typ.(*types.Basic)
 			if !ok || scalar.Kind() == types.Uintptr {
 				e.reject(x, nativePrintfFeature+" requires exact builtin formatting operands")
@@ -300,7 +304,7 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			fmt.Fprintf(&b, "_g_error_line.extend(crate::go_string::go_quote(&crate::go_string::Str::new(&(%s).to_vec()))); ", y)
 			continue
 		}
-		if goError(typ) && (d.verb == 'v' || diagnostics && d.verb == 's') {
+		if goError(typ) && (d.verb == 'v' || diagnostics && d.verb == 's' || stdoutErrorText) {
 			nilText := "<nil>"
 			if d.verb == 's' {
 				nilText = "%!s(<nil>)"
