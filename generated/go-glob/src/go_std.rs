@@ -206,6 +206,9 @@ pub fn strings_split(src:Str, sep:Str)->Slice<Str>{
     strings_split_literal(src,sep.bytes())
 }
 pub fn strings_split_literal(src:Str, pattern:&[u8])->Slice<Str>{
+    Slice::literal(strings_split_owned(src,pattern))
+}
+pub(crate) fn strings_split_owned(src:Str, pattern:&[u8])->Vec<Str>{
     let bytes=src.bytes();
     if pattern.is_empty(){
         let mut fields=Vec::with_capacity(src.char_indices().count());
@@ -213,7 +216,7 @@ pub fn strings_split_literal(src:Str, pattern:&[u8])->Slice<Str>{
         while let Some(start)=chars.next(){
             fields.push(src.view(Some(start),Some(chars.peek().copied().unwrap_or(bytes.len()))));
         }
-        return Slice::literal(fields);
+        return fields;
     }
     let mut count=1usize;
     let mut start=0usize;
@@ -229,7 +232,7 @@ pub fn strings_split_literal(src:Str, pattern:&[u8])->Slice<Str>{
         start=end+pattern.len();
     }
     fields.push(src.view(Some(start),None));
-    Slice::literal(fields)
+    fields
 }
 
 pub fn strings_has_suffix(s:Str, suffix:Str)->bool{

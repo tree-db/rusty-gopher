@@ -1,0 +1,11 @@
+case,paired_new_over_old,new_faster,paired_rounds
+mixed,0.663484,18,18
+positive,0.657044,18,18
+long,0.799921,17,18
+literal,0.669977,18,18
+star,1.065420,6,18
+raw,0.637865,18,18
+long-late,0.975206,12,18
+long-absent,0.951805,16,18
+long-overlap,0.976445,12,18
+long-dense-interior,1.025211,7,18

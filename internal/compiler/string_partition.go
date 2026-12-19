@@ -81,12 +81,7 @@ func (e Emitter) stringPartitionCall(n *ast.CallExpr) string {
 	if k == 0 {
 		return e.asciiTrimRightCall(n)
 	}
-	if len(n.Args) != 2 || n.Ellipsis.IsValid() {
-		e.reject(n, "unsupported native string partition call form")
-	}
-	if !e.skipPanicOrder {
-		e.checkSiblingTrapOrder(n.Args, "string partition arguments mix calls with potentially trapping operands")
-	}
+	e.checkStringPartitionArgs(n)
 	e.c.searchPrimitives |= k
 	e.c.usesStd, e.c.usesSlice = true, true
 	method := "strings_split"
@@ -103,6 +98,15 @@ func (e Emitter) stringPartitionCall(n *ast.CallExpr) string {
 		return "crate::go_std::strings_split_literal(" + host + ", " + literal + ")"
 	}
 	return "crate::go_std::" + method + "(" + host + ", " + arg + ")"
+}
+
+func (e Emitter) checkStringPartitionArgs(n *ast.CallExpr) {
+	if len(n.Args) != 2 || n.Ellipsis.IsValid() {
+		e.reject(n, "unsupported native string partition call form")
+	}
+	if !e.skipPanicOrder {
+		e.checkSiblingTrapOrder(n.Args, "string partition arguments mix calls with potentially trapping operands")
+	}
 }
 
 const stringHasSuffixRuntime = `
@@ -125,15 +129,38 @@ pub fn strings_split_literal(src:Str, pattern:&[u8])->Slice<Str>{
     let bytes=src.bytes();
 ` + stringSplitBody
 
-const stringSplitBody = `    if pattern.is_empty(){
+// Only crates using a proven private local get this variant. Shared callers
+// in the same crate still receive the original Rc-backed slice header.
+const stringSplitWithPrivateRuntime = `
+pub fn strings_split(src:Str, sep:Str)->Slice<Str>{
+    strings_split_literal(src,sep.bytes())
+}
+pub fn strings_split_literal(src:Str, pattern:&[u8])->Slice<Str>{
+    Slice::literal(strings_split_owned(src,pattern))
+}
+pub(crate) fn strings_split_owned(src:Str, pattern:&[u8])->Vec<Str>{
+    let bytes=src.bytes();
+` + stringSplitEmptyFields + `        return fields;
+    }
+` + stringSplitNonemptyFields + `    fields
+}
+`
+
+const stringSplitBody = stringSplitEmptyFields + `        return Slice::literal(fields);
+    }
+` + stringSplitNonemptyFields + `    Slice::literal(fields)
+}
+`
+
+const stringSplitEmptyFields = `    if pattern.is_empty(){
         let mut fields=Vec::with_capacity(src.char_indices().count());
         let mut chars=src.char_indices().map(|(i,_)|i).peekable();
         while let Some(start)=chars.next(){
             fields.push(src.view(Some(start),Some(chars.peek().copied().unwrap_or(bytes.len()))));
         }
-        return Slice::literal(fields);
-    }
-    let mut count=1usize;
+`
+
+const stringSplitNonemptyFields = `    let mut count=1usize;
     let mut start=0usize;
     while let Some(relative)=byte_window_index(&bytes[start..],pattern){
         start+=relative+pattern.len();
@@ -147,6 +174,4 @@ const stringSplitBody = `    if pattern.is_empty(){
         start=end+pattern.len();
     }
     fields.push(src.view(Some(start),None));
-    Slice::literal(fields)
-}
 `
