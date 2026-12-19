@@ -1,0 +1,16 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main_test.go",
+      "rust": "src/ported/main_test.rs",
+      "package": "example.invalid/gobyexample/testing-and-benchmarking",
+      "role": "test",
+      "sha256": "4070ecf5d264e90d2d8ddb6f456e7d8430562fe804961de80690a340ab44a17e"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "example.invalid/gobyexample/testing-and-benchmarking"
+  ]
+}

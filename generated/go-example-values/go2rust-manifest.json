@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "values.go",
+      "rust": "src/ported/values.rs",
+      "package": "example.org/floatingvalues",
+      "role": "production",
+      "sha256": "184c9425f256879118cb4a155f81d1ba4cd0112bfcbdd3509c8a3da37d0ca80b"
+    }
+  ],
+  "not_selected": null
+}

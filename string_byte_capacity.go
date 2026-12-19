@@ -17,6 +17,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 	switch {
 	case len(c.sliceDirectRanges) != 0:
 		feature = c.sliceDirectRangeFeature()
+	case c.statefulCounterGraph():
+		feature = statefulCounterFeature
+	case c.lexicalPaths != nil:
+		feature = lexicalPathFeature
 	case len(c.inlineTestBoolCalls) != 0:
 		feature = "inline test bool callbacks"
 	case c.mutableRecordOrder:
@@ -202,6 +206,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "sharp test diagnostics"
 	case c.wrappedErrorOrder:
 		feature = "scoped wrapped errors"
+	case len(c.defaultFloatPrintSites) != 0:
+		feature = "native default floating stdout formatting"
 	case c.base64Graph():
 		feature = base64Feature
 	case c.usesSliceClear:
@@ -240,6 +246,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "private contents-only test byte conversions"
 	case c.pointerValueMethodOrderGraph:
 		feature = "implicit record value receivers"
+	case c.testOnlyCommand != nil:
+		feature = "test-only Go commands"
 	default:
 		c.checkExplicitByteCapacity()
 		return

@@ -1,0 +1,32 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "example.invalid/gobyexample/testing-and-benchmarking",
+  "roots": [
+    {
+      "name": "TestIntMinBasic",
+      "kind": "unit",
+      "line": 30,
+      "go": "main_test.go",
+      "package": "example.invalid/gobyexample/testing-and-benchmarking",
+      "selected": true
+    },
+    {
+      "name": "TestIntMinTableDriven",
+      "kind": "unit",
+      "line": 44,
+      "go": "main_test.go",
+      "package": "example.invalid/gobyexample/testing-and-benchmarking",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkIntMin",
+      "kind": "benchmark",
+      "line": 74,
+      "go": "main_test.go",
+      "package": "example.invalid/gobyexample/testing-and-benchmarking",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    }
+  ]
+}

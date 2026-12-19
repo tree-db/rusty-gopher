@@ -179,7 +179,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		e.checkImmediateSiblingTrapOrder(group, detail, featureOrder)
 	}
 	var callEffects map[*ast.CallExpr]bool
-	featureGraphOrder := e.c.base64Graph() || len(e.c.privateReadOnlyTestBytes) != 0 || e.c.stringsCompareOrder || e.c.namedSortFuncOrder || e.c.constStringArrayRowsOrder || e.c.decimalUint64Order || e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order || e.c.nativeBitCountOrder || e.c.floatPredicateOrder || len(e.c.pcgLocals) != 0 || len(e.c.legacyRandLocals) != 0 || e.c.floatTestRows || e.c.sharpDiagnosticOrder || e.c.sharpStringSliceOrder || e.c.benchmarkFixtureSelection || e.c.fixedIntArrayOrder || e.c.literalTestByteOrder || e.c.wrappedErrorOrder || e.c.scalarGlobalRangeOrder || e.c.numericTestDiagOrder || e.c.sliceClearOrder || e.c.sliceCompoundOrder || e.c.groupedZeroGlobalOrder || e.c.numericWordRecordOrder || len(e.c.pointerZeroTailMakes) != 0
+	featureGraphOrder := e.c.statefulCounterGraph() || e.c.lexicalPaths != nil || len(e.c.defaultFloatPrintSites) != 0 || e.c.base64Graph() || len(e.c.privateReadOnlyTestBytes) != 0 || e.c.stringsCompareOrder || e.c.namedSortFuncOrder || e.c.constStringArrayRowsOrder || e.c.decimalUint64Order || e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order || e.c.nativeBitCountOrder || e.c.floatPredicateOrder || len(e.c.pcgLocals) != 0 || len(e.c.legacyRandLocals) != 0 || e.c.floatTestRows || e.c.sharpDiagnosticOrder || e.c.sharpStringSliceOrder || e.c.benchmarkFixtureSelection || e.c.fixedIntArrayOrder || e.c.literalTestByteOrder || e.c.wrappedErrorOrder || e.c.scalarGlobalRangeOrder || e.c.numericTestDiagOrder || e.c.sliceClearOrder || e.c.sliceCompoundOrder || e.c.groupedZeroGlobalOrder || e.c.numericWordRecordOrder || len(e.c.pointerZeroTailMakes) != 0
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -651,6 +651,15 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && (e.c.sharpDiagnosticOrder || e.c.sharpStringSliceOrder || e.c.literalTestByteOrder) && old.featureGraphEffect {
 			checkFeatureOrder(group, "native test byte fixture or sharp diagnostic graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && len(e.c.defaultFloatPrintSites) != 0 && old.featureGraphEffect {
+			checkFeatureOrder(group, "native default floating stdout formatting mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && e.c.statefulCounterGraph() && old.featureGraphEffect {
+			checkFeatureOrder(group, statefulCounterFeature+" graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && e.c.lexicalPaths != nil && old.featureGraphEffect {
+			checkFeatureOrder(group, lexicalPathFeature+" graph mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && e.c.base64Graph() && old.featureGraphEffect {
 			checkFeatureOrder(group, base64Feature+" graph mixes calls with potentially trapping operands")

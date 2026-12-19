@@ -1,0 +1,12 @@
+<work>/go/main_test.go: OK
+generated 1 Rust counterparts
+generated 1 Rust counterparts
+    Checking go2rust-output v0.0.0 (<work>/rust)
+    Finished `dev` profile [unoptimized] target(s) in 0.14s
+    Checking go2rust-output v0.0.0 (<work>/rust)
+    Finished `release` profile [optimized] target(s) in 0.16s
+generated 2 Rust counterparts
+   Compiling go2rust-output v0.0.0 (<work>/real-command-rust)
+    Finished `dev` profile [unoptimized] target(s) in 0.16s
+     Running `<work>/target-command/debug/go2rust-output`
+Verified 2 original Go and Go-free Rust roots (five named subtest branches), deliberate mutant, and seven refusals.
