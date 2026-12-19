@@ -1,0 +1,6 @@
+
+running 2 tests
+test tests::query_preserves_duplicate_order_and_raw_bytes ... ok
+test tests::split_respects_brackets_empty_port_and_errors ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

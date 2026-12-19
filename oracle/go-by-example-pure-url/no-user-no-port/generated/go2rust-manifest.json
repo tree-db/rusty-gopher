@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "example.invalid/lexurlproof",
+      "role": "production",
+      "sha256": "cffdf5006d83357aee6166adefa94b6c200c03fcca763926ead7243764bc779f"
+    }
+  ],
+  "not_selected": null
+}
