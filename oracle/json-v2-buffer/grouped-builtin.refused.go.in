@@ -1,0 +1,16 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json/v2"
+	"fmt"
+)
+
+func unrelatedLength(s string) int { return (len)(s) }
+
+func main() {
+	var dst bytes.Buffer
+	payload := map[string]int{"a": 1}
+	_ = json.MarshalWrite(&dst, payload)
+	fmt.Println(dst.String(), unrelatedLength("unchanged"))
+}

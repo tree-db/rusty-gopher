@@ -1,0 +1,15 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	var dst bytes.Buffer
+	dst.Write([]byte("keep|"))
+	counts := map[string]int{"z": 3, "a": -2}
+	_ = json.MarshalWrite(&dst, counts)
+	fmt.Println(dst.String() + "|tail")
+}

@@ -297,6 +297,8 @@ type Compiler struct {
 	usesUnsignedHexTestDiagnostics        bool
 	hexDecodeString *hexDecodeStringPlan
 	hexDecodeListedPackages []GoPackage
+	jsonV2Buffer *jsonV2BufferPlan
+	jsonV2BufferPackages []GoPackage
 	usesSharpUnicode                      bool
 	fixedIntArrayOrder                    bool
 	usesFixedIntArrayPrint                bool
@@ -888,6 +890,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		c.notePushSeqStockPackage(p)
 		if isHexDecodeListRow(p) {
 			c.hexDecodeListedPackages = append(c.hexDecodeListedPackages, p)
+		}
+		if isJSONV2BufferListRow(p) {
+			c.jsonV2BufferPackages = append(c.jsonV2BufferPackages, p)
 		}
 		inside := p.Dir != "" && in(root, p.Dir)
 		if standard != nil && p.ForTest == "" {
@@ -3692,6 +3697,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = indexedReadonlyPointerFeature
 		case e.c.hexDecodeString != nil:
 			guardedBuiltinGraph = "encoding/hex.DecodeString"
+		case e.c.jsonV2Buffer != nil:
+			guardedBuiltinGraph = jsonV2BufferFeature
 		case len(e.c.indexedSortSlices) != 0:
 			guardedBuiltinGraph = indexedSortSliceFeature
 		case len(e.c.lexicalTestByteRecords) != 0:
@@ -4313,6 +4320,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitPushBinding(n); out != "" {
 			return out
 		}
+		if out := e.emitJSONV2BufferAssignment(n); out != "" { return out }
 		if out := e.recursiveAnyAssertAdd(n); out != "" { return out }
         for _,lhs:=range n.Lhs {
             if s,f:=e.recursiveEdgeSelector(lhs);f!=nil{return e.recursiveEdgeStore(n,s,f)}
@@ -5200,6 +5208,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectByteReaderCapability()
 	c.collectUnsignedPointerCompounds()
@@ -5599,6 +5608,7 @@ func (c *Compiler) emit() {
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
 							if p := c.hexDecodeString; p != nil && p.imports[im] { continue }
+							if p := c.jsonV2Buffer; p != nil && p.imports[im] { continue }
 							if clock := c.localSwitchClock; clock != nil && clock.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
@@ -5932,6 +5942,7 @@ func (c *Compiler) emit() {
 	}
 	c.appendByteEdits()
 	c.emitHexDecodeString(&top)
+	c.emitJSONV2Buffer(&top)
 	c.emitTaggedErrorRuntime(&top)
 	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)

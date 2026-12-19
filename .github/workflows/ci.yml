@@ -43,6 +43,23 @@ jobs:
             done
             exit "$rc"
           fi
+      - name: Verify finite JSON v2 buffer parity and JSON v1 isolation
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-json-v2-buffer.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -- "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          if bash scripts/verify/verify-json-v2-buffer.sh "$RUNNER_TEMP/go2rust" "$scratch/results"; then
+            echo "Pinned Go and Rust debug/release matched for the buffer scope and stock v1; full JSON lesson not claimed."
+          else
+            rc=$?
+            for log in "$scratch"/results/*.log; do
+              [[ ! -f "$log" ]] || { printf '\n--- %s ---\n' "${log##*/}"; cat -- "$log"; }
+            done
+            exit "$rc"
+          fi
       - name: Verify actual reusable CPU pool parity and original Worker Pools emission
         timeout-minutes: 5
         shell: bash
