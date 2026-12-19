@@ -1,0 +1,11 @@
+use go2rust_output::{MODULE as p,go_slice::Slice};
+use std::{env,hint::black_box,time::Instant};
+fn main(){
+ let args:Vec<_>=env::args().collect();let k=args[1].as_str();let n=args[2].parse::<usize>().unwrap();
+ let batch=match k{"byte-16"|"sticky-empty"=>16,"byte-128"=>128,"byte-1024"=>1024,_=>1};
+ let len=if k=="sticky-empty"{0}else{batch};
+ let inputs:Vec<_>=(0..32).map(|v|Slice::literal((0..len+3).map(|j|(17*j+29*v+3)as u8).collect()).view(Some(1),Some(len+1),None)).collect();
+ let mut sum=0u64;let count=events();let start=Instant::now();
+ for i in 0..n {let r=p::g_NewReader(black_box(inputs[i&31].clone()));for _ in 0..batch{sum=sum.wrapping_add(p::g_Reader::g_Byte(r.clone())as u64);}let err=p::g_Reader::g_Finish(r);if k=="sticky-empty"{assert!(err.is_some());sum+=1}else{assert!(err.is_none());}}
+ let dt=start.elapsed().as_nanos();let ct=events()-count;println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{dt},black_box(sum));
+}

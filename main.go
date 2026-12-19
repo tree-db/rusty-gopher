@@ -1198,6 +1198,7 @@ type Emitter struct {
 	terminalWordAppend map[*ast.CallExpr]*types.Var
 	receiverEndianReads map[*ast.CallExpr]receiverEndianWindow
 	receiverRemainingReads map[*ast.BinaryExpr]receiverEndianWindow
+	receiverByteIndexReads map[*ast.IndexExpr]receiverEndianWindow
 	localRuneHeaderMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
@@ -1911,6 +1912,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if code := e.emitReceiverByteIndexRead(n); code != "" {
+			return code
+		}
 		if code := e.nestedIntArrayRead(n); code != "" {
 			return code
 		}
@@ -4816,6 +4820,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.closedScalarSwitches = e.planClosedScalarSwitches(f)
 	e.receiverEndianReads = e.planReceiverEndianReads(f, sig)
 	e.receiverRemainingReads = e.planReceiverRemainingReads(f, sig)
+	e.receiverByteIndexReads = e.planReceiverByteIndexReads(f, sig)
 	e.byteFillLoop = e.planByteFill(f, sig)
 	e.byteRangeCounts = e.planByteRangeCounts(f, sig)
 	e.stringMismatchRanges = e.planStringMismatchRanges(f, sig)

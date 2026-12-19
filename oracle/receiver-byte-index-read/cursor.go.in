@@ -1,0 +1,13 @@
+package window
+
+type Cursor struct {
+	data []byte
+	pos  int
+}
+
+func New(b []byte, p int) *Cursor        { return &Cursor{b, p} }
+func (c *Cursor) Read() byte             { return (c.data)[(c.pos)] }
+func (c *Cursor) ReadLocal() byte        { x := c.data[c.pos]; return x }
+func (c *Cursor) Dynamic(i int) byte     { return c.data[i] }
+func (c *Cursor) Other(d *Cursor) byte   { return c.data[d.pos] }
+func (c *Cursor) Rebound(d *Cursor) byte { c = d; return c.data[c.pos] }
