@@ -184,6 +184,7 @@ type Compiler struct {
 	usesSharpUnicode                      bool
 	fixedIntArrayOrder                    bool
 	usesFixedIntArrayPrint                bool
+	closedSliceIndexOrder                 bool
 	opaqueStandardUnicode                 *GoPackage
 	runeUnicodeOrder                      bool
 	runeUnicodeOps                        unicodeRuneOperation
@@ -2982,6 +2983,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "parametric selectors"
 		case e.c.fixedIntArrayOrder:
 			guardedBuiltinGraph = fixedIntArrayFeature
+		case e.c.closedSliceIndexOrder:
+			guardedBuiltinGraph = closedSliceIndexFeature
 		case e.c.sliceMapValueOrder:
 			guardedBuiltinGraph = "slice-valued maps"
 		case e.c.namedMapOrder:

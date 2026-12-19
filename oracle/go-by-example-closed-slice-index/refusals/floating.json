@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"floating/index.go","line":11,"column":17,"detail":"closed generic slice index requires exact []int or []string and matching builtin elements"}

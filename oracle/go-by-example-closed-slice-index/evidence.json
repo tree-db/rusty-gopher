@@ -1,0 +1,86 @@
+{
+  "compiler": {
+    "built_source_commit": "949929e2fb8ac8f6a57fa971dbb3d7f0d2007082",
+    "built_source_tree": "ce5880df051885f09fd559b78a61034ce05bd033",
+    "compile_plan": [
+      "main"
+    ],
+    "sha256": "299463b3991708d8147f241d16e58baa24f130eb0036cb693b7bf05e6be22a62"
+  },
+  "fixture_verifier": {
+    "compiler_sources_unchanged": true,
+    "source_commit": "ec26d239032efb57570c8da69afafb0301a565d6",
+    "source_tree": "44fc89dcc9d59e18b831a3c5e7720c67b3246a4e"
+  },
+  "generated_files_sha256": {
+    "generated/go-by-example-closed-slice-index/Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+    "generated/go-by-example-closed-slice-index/Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+    "generated/go-by-example-closed-slice-index/go2rust-manifest.json": "2e9ba6a50d35da0c39feac01a6168426b6b77a4c9b0eb3d37523c4d74feb9364",
+    "generated/go-by-example-closed-slice-index/go2rust-specializations.json": "1ad75b0634f4a9e1e798d0e9d6255db0883a33dea7ff55ffea93934ca4d656d6",
+    "generated/go-by-example-closed-slice-index/src/go_slice.rs": "dc4fa03f9625666823d5078353fa534537e0c366ecfec0ced33fc54c5f481367",
+    "generated/go-by-example-closed-slice-index/src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "generated/go-by-example-closed-slice-index/src/groups/p_53b14026d83dc8e7/mod.rs": "b5c189dabd2227e1e128cbb4fe5127cdd1346ae2bf3c81283a97e328c459fc1a",
+    "generated/go-by-example-closed-slice-index/src/main.rs": "97b568e14678a46443d0f0df507b015e843cbab43e1082d717595ad102808d08",
+    "generated/go-by-example-closed-slice-index/src/ported/a_inference.rs": "2754fb129119d66e566362c60003b8b35f41be951411f05c89de994f083b0ac7",
+    "generated/go-by-example-closed-slice-index/src/ported/index.rs": "682c2cfbb642647b8bd1e10ad50dc75ac97e7e793cf83770ccf57c26d76b4a90",
+    "generated/go-by-example-closed-slice-index/src/ported/lookup.rs": "fde13ff9f0598c8fecf728cbfc4cafdef52f84d3f96ed7fc453212b803ed23ae",
+    "generated/go-by-example-closed-slice-index/src/ported/main.rs": "518a1600fce882750e4d1cdcb78c4ecc7e5ee1801f9004fb744c8b12ac7f929f",
+    "generated/go-by-example-closed-slice-index/src/ported/z_explicit.rs": "8de5f6f866aebf88e13ef03f1a3bca53a3707b6a302e4244e024eb5509b63794"
+  },
+  "observations_sha256": {
+    "expected.stdout": "e5600db68375e5ea4f578a8a5828520934d1888f25e23299ca8078c9911f98c8",
+    "fixture-debug.stdout": "e5600db68375e5ea4f578a8a5828520934d1888f25e23299ca8078c9911f98c8",
+    "fixture-go.stdout": "e5600db68375e5ea4f578a8a5828520934d1888f25e23299ca8078c9911f98c8",
+    "fixture-release.stdout": "e5600db68375e5ea4f578a8a5828520934d1888f25e23299ca8078c9911f98c8",
+    "original-go.stdout": "c7db44ed389f69eed26112003727fa6583be164df2554c4b2fb4188ac1a070db",
+    "refusals/assignable.json": "d93afebb7e0dddadb61e09810c1c9083cd624d6ccf4c7119287fc911f72b83af",
+    "refusals/body.json": "0b14cb83ff3c68d31a1e57babf5320b4480eedf806d5300696154aea47b855a0",
+    "refusals/capacity.json": "8cf15d13d29ec337aa182478b3b39af72e154e37f9bacb5dbcbf3a2e0ac13a10",
+    "refusals/constraint.json": "3282f5d488bc22e7231035ad934dabe77fd8abd745666192adaabc3f4efccb6a",
+    "refusals/floating.json": "e2bff284f5226b9e4ba933abd783ca56bbfc03fa064be48ec077fa0dc440e024",
+    "refusals/grouped.json": "0cb5aa41b7f50f75df4640a2e2d21f1ae37738fe5c57646063ab47c814af670c",
+    "refusals/interfaces.json": "6793368dce30a4fd78848011f512b48944ad734f43e109e431db746ba78507a3",
+    "refusals/library.json": "49a129cc5c0318007225aed2dae64dd43b2e26f196ebebcc8fd91f3a6ec18153",
+    "refusals/named.json": "7109e59e94ac32eaafb6386a35e0a7a0365053563b4064344f05fc6227126c3f",
+    "refusals/order.json": "e8b01d1ac15bee2ade029dec28d51fcdb1b38db25a7117c722e861348adb8094",
+    "refusals/unusedcapacity.json": "0a81a5bc3997485c4b7f62217ddb6558e09d71d59e76298f7cd735c8e80d7c44",
+    "refusals/unusedgrouped.json": "0428624b965b3d634f6ce9d1787d4c23c30a766ac292e44b3d436a7599d7f941",
+    "refusals/unusedorder.json": "798633d58e654d539d9e9a79bf3f4c8e8bae62ad9af29f9481f4c28b517c7d8f",
+    "refusals/value.json": "7a891a98ad70c5265e1c30ad1e5bf8ef4c853369da2b67923fd8b436ebc5f836",
+    "refusals/whole-diagnostic.json": "5fc484c10e7556ee7e72da41e0f55b2e628c43a0bcca6627ec9ccd64e0f44ef4",
+    "refusals/whole-heap-diagnostic.json": "5fc484c10e7556ee7e72da41e0f55b2e628c43a0bcca6627ec9ccd64e0f44ef4"
+  },
+  "separate_closed_command": {
+    "atomically_refused_go_valid_controls": 14,
+    "emitted_go_counterparts": 5,
+    "emitted_typed_instances": 3,
+    "go_rust_stdout_rows_per_profile": 7,
+    "identical_ledger_under_file_order_permutation": true,
+    "identical_second_emission": true
+  },
+  "tools": {
+    "go": "1.26.3",
+    "go_free_native_profiles": [
+      "debug",
+      "release"
+    ],
+    "rust": "1.93.1",
+    "target": "linux/amd64"
+  },
+  "upstream": {
+    "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "git_blob": "470594293dc1e2b477f299265b70665a53e56cdd",
+    "path": "examples/generics/generics.go",
+    "sha256": "d070bee32f553632b83695063238193edb07d29ba609d12fb478d461dc352563"
+  },
+  "whole_unchanged_lesson": {
+    "adds_fixed_85_cohort_pass": false,
+    "go": "pass",
+    "native": "refused_atomically",
+    "next_first_refusal_line": 28,
+    "profiles": [
+      "default",
+      "go1.26.3-linux-amd64-v1-heap"
+    ]
+  }
+}

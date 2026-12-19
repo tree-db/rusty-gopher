@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"constraint/index.go","line":3,"column":1,"detail":"generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body"}

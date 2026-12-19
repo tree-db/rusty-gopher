@@ -14,6 +14,7 @@ import (
 
 type genericSpec struct {
 	branch     *branchGeneric
+	sliceIndex bool
 	Package    string   `json:"package"`
 	Function   string   `json:"function"`
 	TypeArgs   []string `json:"go_type_args"`
@@ -29,6 +30,7 @@ type genericSpec struct {
 type genericDecl struct {
 	mutable       *mutableRecordPlan
 	branch        *branchGeneric
+	sliceIndex    bool
 	node          *ast.FuncDecl
 	pkg           *Package
 	origin        *types.Signature
@@ -141,6 +143,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	if b := branchGenericDecl(p, f, sig); b != nil {
 		c.branchGenericOrder = true
 		return &genericDecl{node: f, pkg: p, origin: sig, branch: b}
+	}
+	if closedSliceIndexDecl(p, f, sig) {
+		return &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, sliceIndex: true}
 	}
 	if scalarAddressGeneric(p, f, sig) {
 		c.usesGenericScalarAddress = true
@@ -392,9 +397,20 @@ func (c *Compiler) collectGenericCalls() {
 						}
 						actual := map[*types.TypeParam]types.Type{}
 						args := make([]string, instance.TypeArgs.Len())
+						if gd.sliceIndex {
+							args = closedSliceIndexArgs(p, call, instance, s)
+							if args == nil {
+								c.bad(id.Pos(), "unsupported", "closed generic slice index requires exact []int or []string and matching builtin elements")
+							}
+							c.closedSliceIndexOrder = true
+						}
 						var abiSizes []int64
 						for i := range args {
 							t := instance.TypeArgs.At(i)
+							if gd.sliceIndex {
+								actual[gd.origin.TypeParams().At(i)] = t
+								continue
+							}
 							if gd.layout != nil {
 								key, ok := abiSizeKey(t)
 								if !ok {
@@ -434,7 +450,7 @@ func (c *Compiler) collectGenericCalls() {
 						key := string(encoded)
 						spec := gd.specs[key]
 						if spec == nil {
-							spec = &genericSpec{Package: p.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, GoABISizes: abiSizes, actual: actual, signature: s, helper: c.testHelpers[fn]}
+							spec = &genericSpec{Package: p.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, GoABISizes: abiSizes, actual: actual, signature: s, helper: c.testHelpers[fn], sliceIndex: gd.sliceIndex}
 							spec.totalByteIndexPrefix = gd.totalByteIndexPrefix
 							gd.specs[key] = spec
 						}
@@ -452,6 +468,21 @@ func (c *Compiler) collectGenericCalls() {
 					}
 					return true
 				})
+			}
+		}
+	}
+	// A matched declaration with no retained concrete call used to be
+	// rejected by generic admission. Do not silently erase it and publish
+	// a graph that never activated the slice-index guards. Walk source
+	// order, not the declaration map, when reporting multiple misses.
+	for _, key := range c.keys() {
+		for _, file := range c.pkgs[key].Files {
+			for _, d := range file.Decls {
+				if f, ok := d.(*ast.FuncDecl); ok {
+					if gd := c.genericDecls[f]; gd != nil && gd.sliceIndex && len(gd.specs) == 0 {
+						c.bad(f.Pos(), "unsupported", "closed generic slice index requires at least one selected concrete direct call")
+					}
+				}
 			}
 		}
 	}
@@ -546,6 +577,9 @@ func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
 	}
 	if s.helper != nil {
 		return "crate::" + packageName(s.Package) + "::" + s.Symbol + "(" + strings.Join(e.emitTestHelperArgs(n, s.signature, s.helper), ", ") + ")"
+	}
+	if s.sliceIndex {
+		e.checkSiblingTrapOrder(n.Args, "closed generic slice index mixes calls with potentially trapping operands")
 	}
 	args := make([]string, len(n.Args))
 	for i, a := range n.Args {
