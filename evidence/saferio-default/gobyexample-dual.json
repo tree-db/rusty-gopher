@@ -1,0 +1,87 @@
+{
+  "compiled": {
+    "legacy-debug": 21,
+    "legacy-release": 21,
+    "readable-debug": 7,
+    "readable-release": 7
+  },
+  "compiler_files_unchanged": true,
+  "compiler_sha256": {
+    "baseline": "6b9a9b5e052dba1c53c4d5eac9c7af6ee837808362aa8dce364fd4935be4c58b",
+    "candidate": "76158497d16dc4ef0dfaf89c46b0226f664641842cffb1528f9e229d8a7e3a5a"
+  },
+  "executed": {
+    "legacy-debug": 21,
+    "legacy-release": 21,
+    "readable-debug": 7,
+    "readable-release": 7
+  },
+  "failures": {},
+  "go": "go version go1.26.3 linux/amd64",
+  "mutant_requested": "for",
+  "mutants_caught": [
+    "for"
+  ],
+  "native_selected": [
+    "arrays",
+    "base64-encoding",
+    "closures",
+    "errors",
+    "file-paths",
+    "for",
+    "functions",
+    "hello-world",
+    "if-else",
+    "maps",
+    "methods",
+    "multiple-return-values",
+    "recursion",
+    "slices",
+    "sorting",
+    "string-functions",
+    "strings-and-runes",
+    "structs",
+    "values",
+    "variables",
+    "variadic-functions"
+  ],
+  "outcomes": {
+    "baseline": {
+      "emitted": 77,
+      "loader-refusal": 1,
+      "refused": 7
+    },
+    "default": {
+      "emitted": 77,
+      "loader-refusal": 1,
+      "refused": 7
+    },
+    "legacy": {
+      "emitted": 77,
+      "loader-refusal": 1,
+      "refused": 7
+    },
+    "readable": {
+      "emitted": 7,
+      "loader-refusal": 1,
+      "refused": 77
+    },
+    "repeat": {
+      "emitted": 7,
+      "loader-refusal": 1,
+      "refused": 77
+    }
+  },
+  "profile": "default",
+  "programs": 85,
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-gbe-dual-layout/v1",
+  "upstream": {
+    "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "original_go_examples": 85,
+    "repository": "https://github.com/mmcgrana/gobyexample",
+    "site_module_go": "1.27.4",
+    "standalone_module_go": "1.26.3",
+    "tree": "b2e29374077e9a7dd44729af89f35cfa415b945f"
+  }
+}

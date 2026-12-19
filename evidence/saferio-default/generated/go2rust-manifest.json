@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/saferio/io.go",
+      "rust": "src/ported/internal/saferio/io.rs",
+      "package": "internal/saferio",
+      "role": "production",
+      "sha256": "efadc03e4126b93f9924cd2d3f70019387bd2945a86657bc6663207d0c8cebc1"
+    },
+    {
+      "go": "internal/saferio/io_test.go",
+      "rust": "src/ported/internal/saferio/io_test.rs",
+      "package": "internal/saferio",
+      "role": "test",
+      "sha256": "fd8ef61c3fee260343e153aec264d64c8b47bb16a835c26f811b03c503fb0e35"
+    }
+  ],
+  "not_selected": null
+}
