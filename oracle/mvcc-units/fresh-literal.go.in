@@ -1,0 +1,6 @@
+package fresh
+
+import "bytes"
+
+// Activate the same ordered byte comparison graph used by the original codec.
+func Compare(a, b []byte) int { return bytes.Compare(a, b) }
