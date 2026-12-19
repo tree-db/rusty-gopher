@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "time.go",
+      "rust": "src/ported/time.rs",
+      "package": "example.invalid/ambient/time/original",
+      "role": "production",
+      "sha256": "2b7d1abe239fcf0c27e1a6ed890b45f02f4d28fad3756d68d377954216a408d8"
+    }
+  ],
+  "not_selected": null
+}

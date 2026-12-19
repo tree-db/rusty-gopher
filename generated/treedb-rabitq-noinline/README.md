@@ -36,3 +36,5 @@ full Rust test selection hits the original `internal/colsimd` cgo/assembly
 build surface. No full-engine or benchmark claim.
 
 Exact integrated replay on main after #322: compiler SHA-256 `fb2dee1910e10b236c072f1de076b4119b4318cd672a5238bbb11641c107d438` matched the same 558 Go rows in both Go-free Rust profiles and caught both deliberate mutations. The 26 returned-byte cases, padded wrapped-error text and identity, all 15 original Ring tests, and compiler vet and tests passed. Ordinary append profiles still refuse the direct returned formatted-byte conversion before output.
+
+Reconciliation with merged #324: combined compiler SHA-256 `32f8d7ccdac0e845bebcf3ad9a45a588f2120fecea39c1313bf90e2ba1911d2e` passed the same RaBitQ and returned-byte checks, the padded wrapping verifier, all 21 unchanged Time rows in six timezones, and Go vet and test.
