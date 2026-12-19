@@ -56,7 +56,7 @@ if (!{ let _g_receiver = (g_r).clone(); crate::p_7d8624ac3f376487::g_Reader::g_n
 return (0u8);
 }
 }
-let mut g_b: u8 = (((g_r).clone()).with(|_g_ptr| _g_ptr.g_s.clone())).get(usize::try_from(((g_r).clone()).with(|_g_ptr| _g_ptr.g_rp.clone())).expect("slice bound out of range"));
+let mut g_b: u8 = g_r.with(|_g_byte_index_row| _g_byte_index_row.g_s.get(usize::try_from(_g_byte_index_row.g_rp).expect("slice bound out of range")));
 { let _g_ptr_target = (g_r).clone(); let _g_ptr_rhs = (1i64); _g_ptr_target.with_mut(|_g_ptr_place| { _g_ptr_place.g_rp = _g_ptr_place.g_rp.wrapping_add(_g_ptr_rhs); }); }
 return g_b;
 }

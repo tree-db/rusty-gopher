@@ -1,0 +1,11 @@
+app,case,mode,go,before,after
+pgio-byte-reads,byte-1,time,6.869,43.855,37.936
+pgio-byte-reads,byte-1,alloc,0.0,1.0,1.0
+pgio-byte-reads,byte-16,time,62.351,236.775,162.919
+pgio-byte-reads,byte-16,alloc,0.0,1.0,1.0
+pgio-byte-reads,byte-128,time,438.03,1345.351,968.804
+pgio-byte-reads,byte-128,alloc,0.0,1.0,1.0
+pgio-byte-reads,byte-1024,time,3280.947,9860.348,7269.95
+pgio-byte-reads,byte-1024,alloc,0.0,1.0,1.0
+pgio-byte-reads,sticky-empty,time,303.302,322.033,311.012
+pgio-byte-reads,sticky-empty,alloc,2.009,7.003,7.003

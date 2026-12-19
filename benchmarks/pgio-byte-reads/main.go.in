@@ -1,0 +1,64 @@
+package main
+
+import (
+	"fmt"
+	"github.com/jackc/pgx/v5/internal/pgio"
+	"os"
+	"runtime"
+	"strconv"
+	"time"
+)
+
+func main() {
+	k := os.Args[1]
+	n, _ := strconv.Atoi(os.Args[2])
+	alloc := os.Args[3] == "alloc"
+	batch := 1
+	switch k {
+	case "byte-16", "sticky-empty":
+		batch = 16
+	case "byte-128":
+		batch = 128
+	case "byte-1024":
+		batch = 1024
+	}
+	inputLength := batch
+	if k == "sticky-empty" {
+		inputLength = 0
+	}
+	var inputs [32][]byte
+	for i := range inputs {
+		p := make([]byte, inputLength+3)
+		for j := range p {
+			p[j] = byte(17*j + 29*i + 3)
+		}
+		inputs[i] = p[1 : 1+inputLength]
+	}
+	var sum uint64
+	var m1, m2 runtime.MemStats
+	if alloc {
+		runtime.ReadMemStats(&m1)
+	}
+	start := time.Now()
+	for i := 0; i < n; i++ {
+		r := pgio.NewReader(inputs[i&31])
+		for j := 0; j < batch; j++ {
+			sum += uint64(r.Byte())
+		}
+		err := r.Finish()
+		if k == "sticky-empty" {
+			if err == nil {
+				panic("expected sticky short read")
+			}
+			sum++
+		} else if err != nil {
+			panic(err)
+		}
+	}
+	elapsed := uint64(time.Since(start).Nanoseconds())
+	if alloc {
+		runtime.ReadMemStats(&m2)
+		elapsed = m2.Mallocs - m1.Mallocs
+	}
+	fmt.Println(elapsed, sum)
+}

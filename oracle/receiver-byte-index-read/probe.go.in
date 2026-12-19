@@ -1,0 +1,44 @@
+package main
+
+import (
+	w "example.invalid/bytewindow"
+	"fmt"
+)
+
+func show(f func() byte) {
+	defer func() {
+		if recover() != nil {
+			fmt.Println("panic")
+		}
+	}()
+	fmt.Println(f())
+}
+func main() {
+	var nilCursor *w.Cursor
+	show(nilCursor.Read)
+	for j := 0; j < 64; j++ {
+		raw := make([]byte, 77)
+		for i := range raw {
+			raw[i] = byte(i*37 + j)
+		}
+		for _, lo := range []int{0, 1, 17, 35} {
+			for _, hi := range []int{35, 64, 77} {
+				for _, s := range [][]byte{nil, raw[lo:hi], raw[lo:hi:hi]} {
+					for _, p := range []int{-1, 0, 1, len(s) - 1, len(s), len(s) + 1, -1 << 63, 1<<63 - 1} {
+						c := w.New(s, p)
+						other := w.New(raw, 0)
+						show(c.Read)
+						show(c.ReadLocal)
+						show(func() byte { return c.Dynamic(p) })
+						show(func() byte { return c.Other(other) })
+						show(func() byte { return c.Rebound(other) })
+						if p >= 0 && p < len(s) {
+							s[p] ^= 0xff
+						}
+						show(c.Read)
+					}
+				}
+			}
+		}
+	}
+}
