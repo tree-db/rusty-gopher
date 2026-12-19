@@ -27,7 +27,36 @@ def rows(path, names):
         yield from reader
 
 
+def verify_quota(quota):
+    state = quota["status"]
+    expected = quota["visible_levels_expected"]
+    levels = quota["cpu_max_levels"]
+    need(type(expected) is int and expected >= 0 and len(levels) <= expected, "invalid quota inventory")
+    finite = []
+    for row in levels:
+        cap, period = row.split()
+        need(period.isascii() and period.isdigit() and int(period) > 0, "invalid quota period")
+        if cap != "max":
+            need(cap.isascii() and cap.isdigit() and int(cap) > 0, "invalid finite quota")
+            finite.append(int(cap) / int(period))
+    reported = quota["effective_visible_cores"]
+    if state == "unresolved":
+        need(reported is None and (not expected or len(levels) < expected),
+             "unresolved quota reported as a completed read")
+    else:
+        need(expected > 0 and len(levels) == expected, "verified quota was not read completely")
+        if finite:
+            need(state == "verified-limited" and reported == min(finite), "wrong effective CPU quota")
+        else:
+            need(state == "verified-unlimited" and reported is None, "all visible quotas should be unlimited")
+    return state, reported
+
+
 def check(data, raw_rows, equality_rows, summary):
+    need(data["go_version"] == "go version go1.26.3 linux/amd64" and
+         data["rust_version"].split()[:2] == ["rustc", "1.93.1"] and
+         data["cargo_version"].split()[:2] == ["cargo", "1.93.1"],
+         "hosted receipt did not use the pinned Go, rustc and Cargo binaries")
     need((data["rounds"], data["warmups"], data["inner_samples"]) ==
          (ROUND_COUNT, WARMUP_COUNT, SAMPLE_COUNT), "wrong hosted repeat counts")
     masks = set(data["cpu_masks"])
@@ -36,6 +65,13 @@ def check(data, raw_rows, equality_rows, summary):
     need((masks == {"one", "four"} and skip is None) or
          (masks == {"one"} and isinstance(skip, str) and bool(skip)),
          "a four-core result must exist or have an explicit skip reason")
+    state, quota = verify_quota(data["cpu_quota"])
+    if state == "unresolved":
+        need(masks == {"one"} and skip == "visible cgroup v2 CPU quota could not be verified",
+             "unresolved quota must force an explicit one-core result")
+    elif quota is not None and quota < 4:
+        need(masks == {"one"} and skip == "visible cgroup CPU quota is less than four cores",
+             "a visible quota below four must force one core")
     cpus = data["cpu_masks"].get("four", data["cpu_masks"]["one"]).split(",")
     expected_width = 4 if "four" in masks else 1
     need(len(cpus) == len(set(cpus)) == expected_width and cpus[0] == data["cpu_masks"]["one"]
@@ -47,8 +83,6 @@ def check(data, raw_rows, equality_rows, summary):
         need(len({row["socket"] for row in topo}) == 1 and len({row["core_id"] for row in topo}) == 4 and
              all(type(row[k]) is int and row[k] >= 0 for row in topo for k in ("socket", "core_id")),
              "the four-core result does not identify four physical cores on one socket")
-        quota = data["cpu_quota"]["effective_visible_cores"]
-        need(quota is None or quota >= 4, "four-core result conflicts with the visible CPU quota")
     need(set(data["expected_indexed_values"]) == CASES, "missing expected indexed values")
     need(set(summary) == {f"{case}/{mode}" for case, mode in itertools.product(CASES, masks)},
          "missing matched summary")

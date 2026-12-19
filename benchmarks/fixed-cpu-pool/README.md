@@ -77,14 +77,19 @@ checked in from the source-only staging. Required CI remains unchanged.
 ## Hosted informational run
 
 The separate Informational fixed CPU pool benchmark workflow has paths for
-this directory and its own workflow, and can also be run manually. It builds
-one pinned compiler and runs four counterbalanced rounds, three timed samples
+this directory and its own workflow, and can also be run manually. It sets the
+Rust 1.93.1 selection explicitly before resolving rustup's shim, then checks
+the real isolated rustc and Cargo binaries; the runner's default is not used.
+It builds one pinned Go compiler and runs four counterbalanced rounds, three timed samples
 and one warmup per observation. The timing sweep after native builds has a
-60-second wall deadline. On a runner that does not expose four distinct
-physical cores on one socket, or shows a cgroup CPU quota below four, it
-reports one-core results and an explicit four-core skip reason. Those
-one-core observations are not labeled as four-core or compared across hosts.
-The quota reading is limited to the visible cgroup v2 hierarchy.
+60-second wall deadline. If four distinct physical cores on one socket are
+not exposed, the visible CPU quota is below four, or cgroup v2 CPU quota
+cannot be verified, automatic mode reports one-core results and an explicit
+four-core skip reason. An explicit four-core request refuses in those cases.
+The runner resolves the process's cgroup against /proc/self/mountinfo and
+reads cpu.max up to the widest matching visible mount root. It records
+verified unlimited, verified finite and unresolved separately. Hardware
+or quota constraints outside the visible hierarchy are not inferred.
 
 Hosted uploads are limited to raw.tsv, summary.json, inputs.json and
 equality.tsv. The last records each native process's independently parsed

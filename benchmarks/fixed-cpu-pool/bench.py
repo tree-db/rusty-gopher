@@ -5,7 +5,7 @@ import csv
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import statistics
@@ -26,6 +26,8 @@ GO_ENV = dict(GOENV="off", GOWORK="off", GOTOOLCHAIN="local", GOOS="linux", GOAR
               GOAMD64="v1", CGO_ENABLED="0", GOFLAGS="", GOEXPERIMENT="", GOCOMPILEDEBUG="",
               GOTELEMETRY="off", GOPROXY="off", GOSUMDB="off")
 RUNTIME = "src/go_worker_queue.rs"
+RUST_VERSION = "1.93.1"
+UNKNOWN_QUOTA = "visible cgroup v2 CPU quota could not be verified"
 
 
 def need(ok, detail):
@@ -150,36 +152,92 @@ def order(turn):
     return base[k:] + base[:k]
 
 
-def cpu_quota():
-    # cgroup v2, best visible quota across this process's ancestor chain.
-    # Container/hypervisor limits outside that chain are not observable.
-    root = Path("/sys/fs/cgroup")
-    relative = next((r[3:] for r in Path("/proc/self/cgroup").read_text().splitlines()
-                     if r.startswith("0::")), "")
-    rel = Path(relative).parts
-    if not rel or rel[0] != "/" or ".." in rel:
-        return {"cpu_max_levels": [], "effective_visible_cores": None}
-    group = root.joinpath(*rel[1:])
-    levels, finite = [], []
-    while True:
+def mount_unescape(s):
+    # mountinfo encodes space/tab/newline/backslash as octal. Decode a
+    # single layer; a literal backslash in a pathname stays literal.
+    return re.sub(r"\\(040|011|012|134)", lambda m: chr(int(m[1], 8)), s)
+
+
+def absolute_proc_path(s):
+    p = PurePosixPath(s)
+    return p if p.anchor == "/" and ".." not in p.parts else None
+
+
+def mounted_cpu_quota(cgroups, mountinfo, read):
+    def result(status, levels=(), visible=0, effective=None):
+        return {"status": status, "cpu_max_levels": list(levels), "visible_levels_expected": visible,
+                "effective_visible_cores": effective}
+
+    paths = [line[3:] for line in cgroups.splitlines() if line.startswith("0::")]
+    process = absolute_proc_path(paths[0]) if len(paths) == 1 else None
+    if process is None:
+        return result("unresolved")
+    mounts = []
+    for line in mountinfo.splitlines():
+        left, marker, right = line.partition(" - ")
+        fields = left.split()
+        if not marker or len(fields) < 6 or right.split()[:1] != ["cgroup2"]:
+            continue
+        root, mount = (absolute_proc_path(mount_unescape(field)) for field in fields[3:5])
+        if root is None or mount is None:
+            continue
         try:
-            raw = (group/"cpu.max").read_text().strip()
-            limit, period = raw.split()
-            if limit != "max" and int(period) > 0:
-                finite.append(int(limit) / int(period))
-            levels.append(raw)
-        except (OSError, ValueError):
-            pass
-        if group == root:
-            break
-        group = group.parent
-    return {"cpu_max_levels": levels, "effective_visible_cores": min(finite) if finite else None}
+            within_mount = process.relative_to(root)
+        except ValueError:
+            continue
+        mounts.append((len(root.parts), Path(mount), within_mount))
+    if not mounts:
+        return result("unresolved")
+    # Prefer the view exposing the most of the ancestor chain, not a
+    # narrower bind mount that might omit the limiting parent. Among
+    # equivalent views, accept a complete read from any mount.
+    widest = min(row[0] for row in mounts)
+    partial = result("unresolved")
+    for depth, mount, within in mounts:
+        if depth != widest:
+            continue
+        node = mount.joinpath(*within.parts)
+        count = len(within.parts)+1
+        levels, finite = [], []
+        while True:
+            try:
+                limit, period = read(node/"cpu.max").split()
+                if not re.fullmatch(r"[1-9][0-9]*", period):
+                    raise ValueError("invalid period")
+                if limit != "max":
+                    if not re.fullmatch(r"[1-9][0-9]*", limit):
+                        raise ValueError("invalid quota")
+                    finite.append(int(limit)/int(period))
+                levels.append(f"{limit} {period}")
+            except (OSError, ValueError):
+                pass
+            if node == mount:
+                break
+            node = node.parent
+        if len(levels) == count:
+            return result("verified-limited" if finite else "verified-unlimited",
+                          levels, count, min(finite) if finite else None)
+        if not partial["visible_levels_expected"] or len(levels) > len(partial["cpu_max_levels"]):
+            partial = result("unresolved", levels, count)
+    return partial
+
+
+def cpu_quota():
+    try:
+        groups = Path("/proc/self/cgroup").read_text()
+        mounts = Path("/proc/self/mountinfo").read_text()
+    except (OSError, ValueError):
+        groups = mounts = ""
+    return mounted_cpu_quota(groups, mounts, lambda path: path.read_text())
 
 
 def choose_affinity(request, available, locations, quota):
     available = sorted(available)
     need(available, "no allowed CPU for one-core timing")
     skip = None
+    status = quota["status"]
+    effective = quota["effective_visible_cores"]
+    need(status in {"verified-limited", "verified-unlimited", "unresolved"}, "invalid quota status")
     if request:
         cpus = [int(i) for i in request.split(",")]
         need(len(cpus) == len(set(cpus)) == 4 and set(cpus) <= set(available),
@@ -187,7 +245,8 @@ def choose_affinity(request, available, locations, quota):
         topo = [locations.get(c) for c in cpus]
         need(None not in topo and len(set(topo)) == 4 and len({v[0] for v in topo}) == 1,
              "select four physical cores on one socket, not SMT siblings")
-        need(quota is None or quota >= 4, "visible CPU quota below four cores")
+        need(status != "unresolved", UNKNOWN_QUOTA + "; use --auto-affinity for one-core")
+        need(effective is None or effective >= 4, "visible CPU quota below four cores")
     else:
         sockets = {}
         for c in available:
@@ -196,7 +255,9 @@ def choose_affinity(request, available, locations, quota):
                 socket, core = socket_core
                 sockets.setdefault(socket, {}).setdefault(core, c)
         candidates = [sorted(v.values())[:4] for v in sockets.values() if len(v) >= 4]
-        if quota is not None and quota < 4:
+        if status == "unresolved":
+            skip = UNKNOWN_QUOTA
+        elif effective is not None and effective < 4:
             skip = "visible cgroup CPU quota is less than four cores"
         elif not candidates:
             skip = "four distinct same-socket physical core IDs are not exposed in the allowed affinity"
@@ -222,13 +283,31 @@ def cpu_masks(request):
         if socket >= 0 and core >= 0:
             locations[cpu] = (socket, core)
     quota = cpu_quota()
-    return (*choose_affinity(request, allowed, locations, quota["effective_visible_cores"]), quota)
+    return (*choose_affinity(request, allowed, locations, quota), quota)
+
+
+def exact_rust_version(exe, label, env, invoke=run):
+    report = invoke([exe, "--version"], env).stdout.decode().strip()
+    need(report.split()[:2] == [label, RUST_VERSION],
+         (f"expected {label} {RUST_VERSION}", report))
+    return report
+
+
+def rust_bin(go_env, invoke=run):
+    # Discovery can still call a rustup shim, not the toolchain executable.
+    # Set the pin explicitly: the sanitized Go environment has dropped it,
+    # and cwd/default rustup selection can change across Actions images.
+    discovery = dict(go_env, RUSTUP_TOOLCHAIN=RUST_VERSION)
+    if "RUSTUP_HOME" in os.environ:
+        discovery["RUSTUP_HOME"] = os.environ["RUSTUP_HOME"]
+    exact_rust_version("rustc", "rustc", discovery, invoke)
+    sysroot = Path(os.fsdecode(invoke(["rustc", "--print", "sysroot"], discovery).stdout.strip()))
+    need(sysroot.is_absolute(), "rustc returned a non-absolute sysroot")
+    return sysroot/"bin"
 
 
 def rust_tools(work, go_env):
-    rust_version = run(["rustc", "--version"], go_env).stdout.decode().strip()
-    need(rust_version.split()[1] == "1.93.1", ("expected rustc 1.93.1", rust_version))
-    sysroot = Path(os.fsdecode(run(["rustc", "--print", "sysroot"], go_env).stdout.strip())) / "bin"
+    sysroot = rust_bin(go_env)
     tools, home = work/"tools", work/"home"
     tools.mkdir()
     home.mkdir()
@@ -238,10 +317,17 @@ def rust_tools(work, go_env):
         sys_tool = shutil.which(name)
         need(sys_tool, ("missing system tool", name))
         (tools/name).symlink_to(Path(sys_tool).resolve(strict=True))
+    # These links point to the real toolchain files, not rustup proxies.
+    # Pin Cargo's compiler and rustdoc explicitly in the clean HOME/PATH too.
     env = dict(PATH=str(tools), HOME=str(home), CARGO_HOME=str(home/"cargo"),
+               RUSTC=str(tools/"rustc"), RUSTDOC=str(tools/"rustdoc"),
                CARGO_BUILD_JOBS="1", CARGO_INCREMENTAL="0")
+    if "TMPDIR" in go_env:
+        env["TMPDIR"] = go_env["TMPDIR"]
     need(shutil.which("go", path=env["PATH"]) is None, "Rust build must be Go-free")
-    return env, rust_version
+    versions = {"rust_version": exact_rust_version(env["RUSTC"], "rustc", env),
+                "cargo_version": exact_rust_version(str(tools/"cargo"), "cargo", env)}
+    return env, versions
 
 
 def materialize(case, mode, jobs, steps, work, out, args, go_env, rust_env, values, runtime_sha):
@@ -333,21 +419,62 @@ def self_test():
     for position in range(4):
         need({order(turn)[position] for turn in range(4)} == set(VARIANTS), "imbalanced order")
     need(kernel(0, 7) == 128895, "model does not match qualified #352 recurrence root")
+    groups = "0::/tenant/job\n"
+    mi = "42 3 0:26 /tenant /mount/cgroup\\040root rw - cgroup2 cgroup rw\n"
+    cg_mount = Path("/mount/cgroup root")
+    def read_with(parent, job="max 100000"):
+        return lambda path: {cg_mount/"cpu.max":parent, cg_mount/"job/cpu.max":job}[path]
+    two = mounted_cpu_quota(groups, mi, read_with("200000 100000"))
+    need(two == {"status":"verified-limited", "effective_visible_cores":2,
+                 "cpu_max_levels":["max 100000","200000 100000"], "visible_levels_expected":2},
+         "did not resolve delegated mount and limiting ancestor")
+    unlimited = mounted_cpu_quota(groups, mi, read_with("max 100000"))
+    need(unlimited["status"] == "verified-unlimited" and unlimited["effective_visible_cores"] is None
+         and unlimited["visible_levels_expected"] == 2, "known unlimited hierarchy")
+    partial = mounted_cpu_quota(groups, mi, read_with("unreadable quota"))
+    unknown = mounted_cpu_quota("0::/tenant2/job\n", mi, read_with("max 100000"))
+    need(partial["status"] == unknown["status"] == "unresolved" and
+         partial["visible_levels_expected"] == 2 and partial["cpu_max_levels"] == ["max 100000"] and
+         unknown["visible_levels_expected"] == 0, "missing/other mount must not look unlimited")
     topo = {0:(0,0), 1:(0,1), 2:(0,2), 3:(0,3), 4:(0,0)}
-    full = choose_affinity(None, range(5), topo, 4)
+    full = choose_affinity(None, range(5), topo, unlimited)
     need(full[0] == {"one":"0", "four":"0,1,2,3"} and full[2] is None, "four distinct cores")
-    for allowed, locations, quota in (([0,4], topo, None), (range(5), topo, 2),
-                                      (range(4), {i:(i//2,i%2) for i in range(4)}, None),
-                                      ([3], {}, None)):
-        limited = choose_affinity(None, allowed, locations, quota)
+    for allowed, loc, quota in (([0,4], topo, unlimited), (range(5), topo, two),
+                               (range(5), topo, unknown), (range(5), topo, partial),
+                               (range(4), {i:(i//2,i%2) for i in range(4)}, unlimited),
+                               ([3], {}, unlimited)):
+        limited = choose_affinity(None, allowed, loc, quota)
         need(set(limited[0]) == {"one"} and limited[2], "four-core skip must not be mislabeled")
+        if quota["status"] == "unresolved":
+            need(limited[2] == UNKNOWN_QUOTA, "unresolved case lost explicit skip reason")
+    for request, quota in (("0,1,2,4",unlimited), ("0,1,2,3",unknown), ("0,1,2,3",two)):
+        try:
+            choose_affinity(request, range(5), topo, quota)
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("accepted unsupported strict four-core topology or quota")
+    # Simulate the exact hosted mismatch without launching any tool: the
+    # default changed, but explicit discovery must still choose the pin.
+    class Version:
+        def __init__(self, stdout):
+            self.stdout = stdout
+    def fake_rustup(argv, env):
+        selected = env.get("RUSTUP_TOOLCHAIN", "1.100.1")
+        result = (f"rustc {selected} (mock)\n" if argv == ["rustc", "--version"]
+                  else f"/pinned/{selected}\n")
+        return Version(result.encode())
+    incoming = {"PATH": "/runner/shims", "RUSTUP_TOOLCHAIN": "1.100.1"}
+    need(rust_bin(incoming, fake_rustup) == Path("/pinned/1.93.1/bin") and
+         incoming["RUSTUP_TOOLCHAIN"] == "1.100.1", "rustup discovery drifted to runner default")
     try:
-        choose_affinity("0,1,2,4", range(5), topo, None)
+        exact_rust_version("/pinned/bin/cargo", "cargo", {},
+                           lambda argv, env: Version(b"cargo 1.100.1 (mock)\n"))
     except RuntimeError:
         pass
     else:
-        raise RuntimeError("accepted an SMT sibling in the strict four-core mode")
-    print("Model, sample/equality checks, paired ordering, and CPU topology/quota controls passed; no native build or timing.")
+        raise RuntimeError("accepted a mismatching real Cargo executable")
+    print("Model, equality, paired ordering, topology/quota and pinned Rust selection controls passed; no native build or timing.")
 
 
 def main():
@@ -405,8 +532,8 @@ def main():
                "shared_worker_queue_sha256": runtime_sha, "builds": {}}
     with tempfile.TemporaryDirectory(prefix="rg-fixed-pool-") as temp:
         work = Path(temp)
-        rust, rv = rust_tools(work, gov)
-        methods["rust_version"] = rv
+        rust, versions = rust_tools(work, gov)
+        methods.update(versions)
         fixed = {}
         for case, (jobs, steps) in CASES.items():
             values = expected(jobs, steps)
