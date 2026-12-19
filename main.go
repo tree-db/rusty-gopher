@@ -54,6 +54,7 @@ type Package struct {
 }
 type Compiler struct {
 	usesModernTimerDemo bool
+	usesModernTimeoutDemo bool
 	stockScannerBufio bool
 	nativeStdinLines *nativeStdinLinesPlan
 	terminalExit *terminalExitPlan
@@ -4760,7 +4761,9 @@ func (c *Compiler) emit() {
 	c.emitNativeFlagCommand(&top)
 	if c.usesModernTimerDemo {
 		top.WriteString("mod go_modern_timer;\n")
-		c.files["src/go_modern_timer.rs"] = []byte(modernTimerRuntime)
+		runtime := modernTimerRuntime
+		if c.usesModernTimeoutDemo { runtime += modernTimeoutRuntime }
+		c.files["src/go_modern_timer.rs"] = []byte(runtime)
 	}
 	c.emitNativeStdinLines(&top)
 	if len(c.boundedChannelCode) != 0 || c.usesSleepingSelect {

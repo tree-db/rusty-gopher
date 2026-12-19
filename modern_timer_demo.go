@@ -266,11 +266,17 @@ func (c *Compiler) collectModernTimerDemo() {
 			return
 		}
 		code := c.modernTwoTimers(p, main)
+		isTimeout := false
 		if code == "" {
-			return
+			code = c.modernTwoTimeouts(p, main)
+			isTimeout = code != ""
+			if !isTimeout {
+				return
+			}
 		}
 		c.verifyModernTimerProfile(p, main)
 		c.usesModernTimerDemo = true
+		c.usesModernTimeoutDemo = isTimeout
 		c.timedWorker = &timedWorkerPlan{main: main, code: code, imports: imports}
 	}
 }
