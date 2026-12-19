@@ -1,0 +1,91 @@
+{
+  "base": "recurrence.go.in",
+  "base_sha256": "cf2a42161c0fb44b4b4cd6bc7d5bdea8c7f466c91cd7255253e6107989e39670",
+  "status": "AST-binder regression inputs; never execute these mutants",
+  "mutants": [
+    {
+      "case": "early-job-send",
+      "old": "\tfor batch := range batches {",
+      "new": "\tjobs <- 0\n\tfor batch := range batches {",
+      "reject_reason": "a send outside the proved batches",
+      "mutated_sha256": "0e75f6b3948bbb8c52bbe84b7c3b802087dab15e0c191242172a03cc601cd4bb"
+    },
+    {
+      "case": "extra-job",
+      "old": "\t\tfor range jobsPerBatch {",
+      "new": "\t\tjobs <- batch*jobsPerBatch\n\t\tfor range jobsPerBatch {",
+      "reject_reason": "an extra submission",
+      "mutated_sha256": "1e560c4e3c791b31a5a59ef85458e8407146c1a1125c7f82b17cf6904cbe89cf"
+    },
+    {
+      "case": "extra-result",
+      "old": "\t\tresults <- result{id: id, value: work(uint64(id))}",
+      "new": "\t\tresults <- result{id: id, value: work(uint64(id))}\n\t\tresults <- result{id: id, value: 0}",
+      "reject_reason": "not exactly one result per job",
+      "mutated_sha256": "a479b109199f0ab0ca3d174f853e0d3b82924542de0a832e9635629f7264714d"
+    },
+    {
+      "case": "early-close",
+      "old": "\tfor batch := range batches {",
+      "new": "\tclose(jobs)\n\tfor batch := range batches {",
+      "reject_reason": "close before submission",
+      "mutated_sha256": "e3d6b888e8c562a1ad0a64ee3aee76f138fd3704977780cd42ce7ee8082a768d"
+    },
+    {
+      "case": "send-after-close",
+      "old": "\tclose(jobs)\n\twg.Wait()",
+      "new": "\tclose(jobs)\n\tjobs <- 0\n\twg.Wait()",
+      "reject_reason": "send after close",
+      "mutated_sha256": "517ef67fd30778761183a85f7e0b060ba55f60bdaf8c1a204da6f2edfc8a289e"
+    },
+    {
+      "case": "job-cap-minus-one",
+      "old": "make(chan int, jobsPerBatch)",
+      "new": "make(chan int, jobsPerBatch-1)",
+      "reject_reason": "capacity not enough for all sends",
+      "mutated_sha256": "d56fdec73c271aa139686313326dd548b5ca0090bd0af5b7de49c5432cc582a1"
+    },
+    {
+      "case": "result-cap-minus-one",
+      "old": "make(chan result, jobsPerBatch)",
+      "new": "make(chan result, jobsPerBatch-1)",
+      "reject_reason": "capacity not enough for all result sends",
+      "mutated_sha256": "cc43b8de026794c2a1d3531c2ca3735aa6d7e7a2d23863c0d99e3e9e3cb09f19"
+    },
+    {
+      "case": "job-cap-plus-one-over-limit",
+      "old": "make(chan int, jobsPerBatch)",
+      "new": "make(chan int, 129)",
+      "reject_reason": "outside static pilot cap, not a Go error",
+      "mutated_sha256": "0c4a11cbcaaa9e5f33bc166cc8cd883b3a7d5757f4f34635836032e5aca8048c"
+    },
+    {
+      "case": "early-worker-return",
+      "old": "\tfor id := range jobs {",
+      "new": "\tfor id := range jobs {\n\t\tif id == 0 { return }",
+      "reject_reason": "may drop the corresponding result",
+      "mutated_sha256": "ffbd99ae1cef0452babc5116a38b4d98882f2565c42856975c5d493f4940c5e6"
+    },
+    {
+      "case": "work-effect",
+      "old": "\tx := seed + 1",
+      "new": "\tprintln(seed)\n\tx := seed + 1",
+      "reject_reason": "observable effect inside the pure work",
+      "mutated_sha256": "35b8092b56377528703e054ed9a9533055c16259d63da885ed3a54a4272c1e7c"
+    },
+    {
+      "case": "wrong-result-identity",
+      "old": "resultByID[got.id] = got.value",
+      "new": "resultByID[got.id/2] = got.value",
+      "reject_reason": "loses one-to-one result identity",
+      "mutated_sha256": "d3462b031d05aff83b6dec8db0f1ede64f969997db8254154a723c55326d28ee"
+    },
+    {
+      "case": "escape-channel",
+      "old": "\tvar wg sync.WaitGroup",
+      "new": "\t_ = func() chan int { return jobs }\n\tvar wg sync.WaitGroup",
+      "reject_reason": "unproved retained handle use",
+      "mutated_sha256": "90959ca2c9833081c6aaa1df0c6c686f2563e5c899354208136ff5cd0eb5a541"
+    }
+  ]
+}

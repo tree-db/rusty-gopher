@@ -1,0 +1,56 @@
+package pilot
+
+import "sync"
+
+const (
+	workers      = 2
+	batches      = 2
+	jobsPerBatch = 3
+)
+
+type result struct {
+	id    int
+	value uint64
+}
+
+func worker(jobs <-chan int, results chan<- result) {
+	for id := range jobs {
+		results <- result{id: id, value: work(uint64(id))}
+	}
+}
+
+func Run() [batches * jobsPerBatch]uint64 {
+	var resultByID [batches * jobsPerBatch]uint64
+	jobs := make(chan int, jobsPerBatch)
+	results := make(chan result, jobsPerBatch)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() { worker(jobs, results) })
+	}
+	for batch := range batches {
+		for k := range jobsPerBatch {
+			jobs <- batch*jobsPerBatch + k
+		}
+		for range jobsPerBatch {
+			got := <-results
+			resultByID[got.id] = got.value
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	return resultByID
+}
+
+func work(seed uint64) uint64 {
+	a := seed + 11
+	b := uint64(1)
+	for i := range 5 {
+		if (seed^uint64(i))&1 == 0 {
+			b = b + a
+		} else {
+			b = b*3 + 1
+		}
+		a = (a + uint64(i)) ^ (a >> 2)
+	}
+	return (b << 1) | 1
+}
