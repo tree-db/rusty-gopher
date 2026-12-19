@@ -56,3 +56,45 @@ a private environment. Network, server, file, process, and indefinite
 workloads were not executed. Compare a replay's admission and native
 JSONL files against the checked-in results.jsonl; compiler and source
 provenance are in provenance.json. Timing is not part of this audit.
+
+## Batch replay for reviewed pure commands
+
+Use the same local upstream commit and one already-built, qualified compiler.
+To recheck selected unchanged lessons on stock Go against native Rust debug
+and release in one pass:
+
+    python3 -I audits/go-by-example/replay.py \
+      /path/to/gobyexample /path/to/go2rust /new/scratch/output \
+      --batch arrays,errors,maps --expect-compiler-sha <verified SHA-256>
+
+Use `--batch all` for the whole checked-in list, `--shard 1/2` (or
+`2/2`) to partition the sorted selection across workers with separate output
+directories, or `--batch-plan` to see the selection without invoking the
+toolchains. Use `--profile heap` expressly when verifying that append
+profile; its wins do not count toward stock-default coverage. A refused
+translation, cache miss, build error or runtime difference is a separate
+outcome, not a pass or a reason to broaden the allowlist.
+
+This runner executes **only** the named original programs in
+`batch-safe-run.txt`, with their Git blob identities verified. It does not
+run examples that print unordered map iteration or nondeterministic pointers, host-opt-in
+Constants, tests, networking, process, OS or file-I/O examples. Those need
+their own admission and oracle, not blanket output normalization. If only
+the existing materialized 85-lesson corpus is available, use
+`--pinned-snapshot`: the runner compares the full Go file inventory and
+selected Git blob IDs to the pinned index instead of asserting the local
+directory is a Git commit. File
+Paths only exercises lexical operations on strings. Each case builds the
+original Go reference, removes its isolated source copies and then checks
+native Rust with no Go on PATH. No compiler is rebuilt, and the Go reference
+build uses a dry preflight to refuse dependency compilation; point
+`GOCACHE` at a suitably warmed cache, or explicitly pass an existing trusted
+local read-through command via `RG_GBE_BATCH_GOCACHEPROG`. No toolchain or
+package downloads are needed.
+
+Output is `results.jsonl`, `summary.json`, and raw go/debug/release stdout
+and stderr under `transcripts/`. Generated source hashes are recorded when
+native validation is reached; use `--retain-generated` to keep the complete
+emitted Rust crates too. Temporary builds are removed before the next
+lesson. This command checks whole-lesson behavior, not every variant of
+each Go feature, and does not modify the frozen 85-lesson audit above.

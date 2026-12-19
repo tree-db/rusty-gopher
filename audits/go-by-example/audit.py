@@ -8,9 +8,18 @@ ap.add_argument('compiler',type=Path)
 ap.add_argument('label')
 ap.add_argument('--profile', choices=('default','heap'),default='default')
 ap.add_argument('--only')
+ap.add_argument('--batch-native', action='store_true',
+    help='isolated batch: exact dual native command verification, removes its copied Go module')
 a=ap.parse_args()
+if not __debug__:
+    ap.error('run without optimization: replay checks require Python assertions')
+if a.batch_native and (not a.only or not re.fullmatch(r'[a-z0-9-]+',a.only)):
+    ap.error('isolated batch requires one lesson')
 assert re.fullmatch(r'[a-z0-9-]+',a.label)
 root=Path(__file__).resolve().parent
+if a.batch_native and (a.label!='batch' or not root.name.startswith('.case-') or
+                       not (root/'batch-isolated-case').is_file()):
+    ap.error('isolated batch must be launched by replay.py')
 source=root/'upstream'
 fingerprint=lambda b:hashlib.sha256(b).hexdigest()
 manifest=json.loads((root/'source-index.json').read_text())
@@ -71,11 +80,72 @@ def map_for(slug,dir,go_path,asset_paths):
         f.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(ass,f)
     return raw
+def verify_batch_command(info, gp, out, gbin, rbin, rlib):
+    # Go oracle and then the two native executables. No original modules are
+    # left inside the isolated case once Rust is compiled or run.
+    gargs=[go,'build']
+    if a.profile=='heap': gargs+=['-gcflags=all=-d=variablemakethreshold=0']
+    gcmd=gargs+['-p','1','-buildvcs=false','-trimpath','-ldflags=-s -w','-o',gbin,'.']
+    rc,o,e,_=invoke(gcmd[:2]+['-n','-x']+gcmd[2:],baseenv,gp,timeout=55)
+    planned=re.findall(rb'/compile[^\n]* -p (\S+)',e+o)
+    if rc or any(pkg!=b'main' for pkg in planned):
+        return dict(info,status='oracle-cache-preflight-failed',stage='go',
+                    planned_packages=[p.decode(errors='replace') for p in planned],
+                    diagnostic=row_diagnostic(o,e),exit=rc)
+    rc,o,e,_=invoke(gcmd,baseenv,gp,timeout=55)
+    if rc:
+        return dict(info,status='go-reference-build-failed',stage='go',
+                    diagnostic=row_diagnostic(o,e),exit=rc)
+    raw=invoke([gbin],nativeenv,scratch,timeout=8)
+    shutil.rmtree(gp)
+    (source/info['go_path']).unlink()
+    (scratch/'go.stdout').write_bytes(raw[1])
+    (scratch/'go.stderr').write_bytes(raw[2])
+    gbin.unlink()
+    def outcome(r):
+        return {'exit':r[0], 'stdout_sha256':fingerprint(r[1]), 'stderr_sha256':fingerprint(r[2])}
+    info['outcomes']={'go':outcome(raw)}
+    generated={f.relative_to(out).as_posix():fingerprint(f.read_bytes())
+               for f in sorted(out.rglob('*')) if f.is_file()}
+    info['generated_sha256']=generated
+    rsargs=[rust,'--edition=2021','-Awarnings','-C','debuginfo=0','-C','strip=symbols',
+            '--crate-name','go2rust_output']
+    differences=[]
+    for name,opts in (('debug',['-C','opt-level=0','-C','debug-assertions=yes','-C','overflow-checks=yes']),
+                      ('release',['-C','opt-level=3','-C','debug-assertions=no','-C','overflow-checks=no'])):
+        if (out/'src/lib.rs').is_file():
+            rc,o,e,_=invoke(rsargs+opts+['--crate-type','rlib',out/'src/lib.rs','-o',rlib],
+                            private_rust_env,scratch)
+            if rc:
+                return dict(info,status='native-rust-build-failed',stage=name+'-lib',
+                            diagnostic=row_diagnostic(o,e),exit=rc)
+        extra=['--extern','go2rust_output='+str(rlib)] if rlib.is_file() else []
+        rc,o,e,_=invoke(rsargs+opts+extra+[out/'src/main.rs','-o',rbin],private_rust_env,scratch)
+        if rc:
+            return dict(info,status='native-rust-build-failed',stage=name,
+                        diagnostic=row_diagnostic(o,e),exit=rc)
+        result=invoke([rbin],nativeenv,scratch,timeout=8)
+        (scratch/(name+'.stdout')).write_bytes(result[1])
+        (scratch/(name+'.stderr')).write_bytes(result[2])
+        info['outcomes'][name]=outcome(result)
+        if raw[:3] != result[:3] or raw[0] != 0:
+            differences.append(name)
+        rbin.unlink()
+        if rlib.is_file():
+            rlib.unlink()
+    if differences:
+        return dict(info,status='runtime-difference',stage='runtime',differing_profiles=differences)
+    return dict(info,status='verified',stage='runtime')
 by_id={Path(r['path']).parent.name:r for r in manifest}
 assert len(by_id)==85
 safe=set()
 if (root/'safe-run.txt').exists():
     safe={x.split('#')[0].strip() for x in (root/'safe-run.txt').read_text().splitlines()}-{''}
+if a.batch_native:
+    allowed={tuple(line.split()) for line in (root/'batch-safe-run.txt').read_text().splitlines()
+             if line.strip() and not line.lstrip().startswith('#')}
+    if (a.profile,a.only) not in allowed:
+        ap.error('lesson is not in the checked-in pure batch allowlist for this profile')
 prior={}
 if a.mode=='verify':
     prior={r['id']:r for r in map(json.loads,(suite/'admission.jsonl').read_text().splitlines())}
@@ -131,6 +201,10 @@ with report.open('w') as records:
             append(records,dict(info,status='unmapped-build-shape',diagnostic={'detail':str(ex)}));continue
         gbin=scratch/'reference'; rbin=scratch/'rust-result'; rlib=scratch/'libgo2rust_output.rlib'
         try:
+            if a.batch_native:
+                assert not is_test and 'main.rs' in rsfiles
+                append(records,verify_batch_command(info,gp,out,gbin,rbin,rlib))
+                continue
             rsargs=[rust,'--edition=2021','-Awarnings','-C','debuginfo=0','-C','strip=symbols','--crate-name','go2rust_output']
             if not is_test and 'lib.rs' in rsfiles:
                 rc,o,e,t=invoke(rsargs+['--crate-type','rlib',out/'src/lib.rs','-o',rlib],private_rust_env,scratch)

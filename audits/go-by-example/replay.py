@@ -1,5 +1,6 @@
 """Use a local immutable Go by Example checkout; no cloning or network access."""
-import argparse, hashlib, json, os, shutil, subprocess, sys
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+from collections import Counter
 from pathlib import Path, PurePosixPath
 HERE = Path(__file__).resolve().parent
 P = json.loads((HERE / "provenance.json").read_text())
@@ -7,7 +8,39 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("upstream", type=Path, help="local Go by Example Git checkout")
 p.add_argument("compiler", type=Path, help="existing go2rust executable")
 p.add_argument("output", type=Path, help="new scratch directory only")
+p.add_argument("--batch", metavar="ID,ID|all", help="replay checked-in pure exact-transcript commands")
+p.add_argument("--profile", choices=("default","heap"), default="default")
+p.add_argument("--shard", default="1/1", metavar="I/N", help="divide sorted batch cases into stable one-based shards")
+p.add_argument("--expect-compiler-sha", help="require this already-qualified executable digest in batch")
+p.add_argument("--retain-generated", action="store_true", help="preserve full emitted Rust for batch admissions")
+p.add_argument("--pinned-snapshot", action="store_true",
+    help="batch only: first input is a pre-materialized 85-lesson indexed snapshot, not a Git checkout")
+p.add_argument("--batch-plan", action="store_true", help="inspect selection only; do not invoke Go, Rust or a lesson")
 a = p.parse_args()
+if not __debug__:
+    p.error("run without optimization: replay checks require Python assertions")
+if not a.batch and (a.profile != "default" or a.shard != "1/1" or a.expect_compiler_sha or
+                    a.retain_generated or a.batch_plan or a.pinned_snapshot):
+    p.error("batch options require --batch")
+if a.batch:
+    safe = [tuple(line.split()) for line in (HERE / "batch-safe-run.txt").read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith("#")]
+    assert len(safe) == len(set(safe))
+    allowed = {slug for profile,slug in safe if profile == a.profile}
+    picked = sorted(allowed if a.batch == "all" else set(a.batch.split(",")))
+    if not picked or set(picked)-allowed:
+        p.error(f"not in the checked-in pure allowlist ({a.profile}): {sorted(set(picked)-allowed)}")
+    try:
+        i,n=map(int,a.shard.split("/"))
+        assert 1<=i<=n<=len(picked)
+    except (AssertionError,ValueError):
+        p.error("shard must be one-based I/N; N cannot exceed the selected case count")
+    picked = picked[i-1::n]
+    if a.batch_plan:
+        print(json.dumps({"profile":a.profile, "shard":a.shard, "cases":picked},sort_keys=True))
+        sys.exit(0)
+    if not a.expect_compiler_sha or not re.fullmatch(r"[0-9a-f]{64}",a.expect_compiler_sha):
+        p.error("batch replay requires --expect-compiler-sha with the qualified executable SHA-256")
 repo = a.upstream.resolve(strict=True)
 cli = a.compiler.resolve(strict=True)
 out = a.output.absolute()
@@ -16,42 +49,136 @@ if out.exists() or out.is_symlink():
 def git(*args):
     return subprocess.check_output(["git","--no-replace-objects","-C",str(repo),*args],env={**os.environ,"GIT_NO_LAZY_FETCH":"1"})
 s = P["input"]["commit"]
-assert git("rev-parse",s+"^{commit}").decode().strip() == s
-assert git("rev-parse",s+"^{tree}").decode().strip() == P["input"]["tree"]
 rows = json.loads((HERE/"source-index.json").read_text())
 aux = json.loads((HERE/"auxiliary-index.json").read_text())
-go_files = {
-    f for f in git("ls-tree","-r","--name-only",s,"--","examples").decode().splitlines()
-    if f.endswith(".go")
-}
+if a.pinned_snapshot:
+    go_files = {f.relative_to(repo).as_posix() for f in (repo/"examples").rglob("*.go") if f.is_file()}
+else:
+    assert git("rev-parse",s+"^{commit}").decode().strip() == s
+    assert git("rev-parse",s+"^{tree}").decode().strip() == P["input"]["tree"]
+    go_files = {
+        f for f in git("ls-tree","-r","--name-only",s,"--","examples").decode().splitlines()
+        if f.endswith(".go")
+    }
 assert go_files == {row["path"] for row in rows} and len(rows) == 85
+if a.batch:
+    from_index = {PurePosixPath(row["path"]).parent.name:row for row in rows}
+    assert set(picked) <= from_index.keys()
+    paths = [from_index[slug] for slug in picked]
+    assert all(not row["path"].endswith("_test.go") for row in paths)
+else:
+    paths = rows + aux
 payload = {}
-for row in rows + aux:
+for row in paths:
     name = row["path"]
     f = PurePosixPath(name)
     assert not f.is_absolute() and ".." not in f.parts and f.as_posix() == name
-    blob = git("show",s+":"+name)
+    if a.pinned_snapshot:
+        path = repo/f
+        assert path.resolve(strict=True) == path, name
+        blob = path.read_bytes()
+    else:
+        blob = git("show",s+":"+name)
     oid = hashlib.sha1(b"blob "+str(len(blob)).encode()+b"\0"+blob).hexdigest()
     assert len(blob) == row["size"] and oid == row["sha"], name
     payload[name] = blob
-assert len(payload["examples.txt"].decode().splitlines()) == 85
+if not a.batch:
+    assert len(payload["examples.txt"].decode().splitlines()) == 85
 assert subprocess.check_output(["go","version"],text=True,env={**os.environ,"GOENV":"off","GOTOOLCHAIN":"local","GOPROXY":"off","GOSUMDB":"off"}).strip() == P["go"]
 assert subprocess.check_output(["rustc","--version"],text=True,env={**os.environ,"RUSTUP_AUTO_INSTALL":"0"}).split()[1] == P["rust"]
 actual = hashlib.sha256(cli.read_bytes()).hexdigest()
+def setup_tools(directory):
+    p = directory/"native-tools"
+    p.mkdir()
+    for tool in ("cc","gcc","as","ar","ld"):
+        have = shutil.which(tool)
+        if have:
+            (p/tool).symlink_to(Path(have).resolve())
+def materialize(directory, files):
+    for name,blob in files.items():
+        f = directory/"upstream"/name
+        f.parent.mkdir(parents=True,exist_ok=True)
+        f.write_bytes(blob)
+    for name in ("audit.py","source-index.json","safe-run.txt"):
+        shutil.copyfile(HERE/name,directory/name)
+    setup_tools(directory)
+def read_one(path, stage, slug):
+    records=list(map(json.loads,path.read_text().splitlines()))
+    if len(records)!=1 or records[0].get("id")!=slug:
+        raise ValueError(f"{slug}: expected one {stage} record")
+    return records[0]
+def batch():
+    if actual!=a.expect_compiler_sha:
+        p.error("qualified compiler SHA-256 does not match executable")
+    go_env={**os.environ,"GOENV":"off","GOTOOLCHAIN":"local","GOPROXY":"off","GOSUMDB":"off","GOFLAGS":""}
+    binary_version=subprocess.check_output(["go","version","-m",cli],text=True,env=go_env)
+    if binary_version.splitlines()[0].split()[-1]!="go1.26.3":
+        p.error("qualified compiler was not built with go1.26.3")
+    rust_host=subprocess.check_output(["rustc","-vV"],text=True,
+        env={**os.environ,"RUSTUP_AUTO_INSTALL":"0"}).strip()
+    if "host: x86_64-unknown-linux-gnu" not in rust_host.splitlines():
+        p.error("batch verification requires native Rust x86_64 Linux GNU")
+    if shutil.disk_usage(out.parent).free<96*1024**2:
+        p.error("need ≥96 MiB free on the output filesystem before starting")
+    out.mkdir()
+    env={k:v for k,v in os.environ.items() if k!="GOCACHEPROG"}
+    if bridge:=env.pop("RG_GBE_BATCH_GOCACHEPROG",None):
+        env["GOCACHEPROG"]=bridge
+    outcomes=[]
+    for slug in picked:
+        receipt={"id":slug,"profile":a.profile}
+        if shutil.disk_usage(out).free<96*1024**2:
+            receipt.update(status="scratch-floor",stage="before-case")
+        else:
+            with tempfile.TemporaryDirectory(prefix=".case-",dir=out) as tmp:
+                case=Path(tmp)
+                name=from_index[slug]["path"]
+                materialize(case,{name:payload[name]})
+                (case/"batch-isolated-case").touch()
+                shutil.copyfile(HERE/"batch-safe-run.txt",case/"batch-safe-run.txt")
+                suite=case/f"batch-{a.profile}"
+                args=[str(cli),"batch","--profile",a.profile,"--only",slug,"--batch-native"]
+                try:
+                    receipt["admission"]=read_one(subprocess_run(case,"admit",args,env,
+                                                                 suite/"admission.jsonl"),"admit",slug)
+                    if receipt["admission"]["status"]=="admitted":
+                        receipt["native"]=read_one(subprocess_run(case,"verify",args,env,
+                                                                  suite/"native.jsonl"),"verify",slug)
+                        receipt["status"]=receipt["native"]["status"]
+                    else:
+                        receipt["status"]=receipt["admission"]["status"]
+                except (OSError,ValueError,subprocess.CalledProcessError) as exc:
+                    receipt.update(status="harness-failure",diagnostic=str(exc))
+                files=[f for f in (suite/"scratch").glob("*") if f.suffix in (".stdout",".stderr")]
+                if files:
+                    dest=out/"transcripts"/slug
+                    dest.mkdir(parents=True)
+                    for f in files:
+                        shutil.copyfile(f,dest/f.name)
+                if a.retain_generated and receipt.get("admission",{}).get("status")=="admitted":
+                    shutil.copytree(suite/"generated"/slug,out/"generated"/slug)
+        print(slug,receipt["status"],flush=True)
+        outcomes.append(receipt)
+        with (out/"results.jsonl").open("a") as f:
+            f.write(json.dumps(receipt,sort_keys=True)+"\n")
+    unchanged = hashlib.sha256(cli.read_bytes()).hexdigest()==actual
+    summary={"schema":"rusty-gopher-gbe-pure-batch-v1","upstream_commit":s,
+             "upstream_tree":P["input"]["tree"],
+             "source_receipt":"indexed-blobs" if a.pinned_snapshot else "git-commit-and-indexed-blobs",
+             "compiler_sha256":actual,"compiler_unchanged":unchanged,
+             "go":P["go"],"rust":rust_host,"profile":a.profile,"shard":a.shard,
+             "selected":picked,"counts":dict(Counter(row["status"] for row in outcomes))}
+    (out/"summary.json").write_text(json.dumps(summary,sort_keys=True,indent=2)+"\n")
+    return unchanged and all(row["status"]=="verified" for row in outcomes)
+def subprocess_run(case, stage, args, env, report):
+    subprocess.run([sys.executable,"-I",str(case/"audit.py"),stage,*args],check=True,env=env)
+    return report
+if a.batch:
+    sys.exit(0 if batch() else 1)
+
 if actual != P["compiler"]["binary_sha256"]:
     print("Different compiler executable digest; this is a new run, not the archived binary.",file=sys.stderr)
 out.mkdir()
-for name,blob in payload.items():
-    f = out/"upstream"/name
-    f.parent.mkdir(parents=True,exist_ok=True)
-    f.write_bytes(blob)
-for name in ("audit.py","source-index.json","safe-run.txt"):
-    shutil.copyfile(HERE/name,out/name)
-p = out/"native-tools"
-p.mkdir()
-for tool in ("cc","gcc","as","ar","ld"):
-    have = shutil.which(tool)
-    if have:
-        (p/tool).symlink_to(Path(have).resolve())
+materialize(out,payload)
 for mode in ("admit","verify"):
     subprocess.run([sys.executable,"-I",str(out/"audit.py"),mode,str(cli),"replay"],check=True)
