@@ -1,0 +1,41 @@
+use go2rust_output::{go_slice::Slice, MODULE as pg};
+
+fn show(x: &Slice<u8>) -> String {
+    x.to_vec().iter().map(|v| format!("{v:02x}")).collect::<Vec<_>>().join("")
+}
+
+fn main() {
+    let cases = [
+        ("nil", None, 0, 0, 0, false),
+        ("empty", Some(0), 0, 0, 0, false),
+        ("unique-spare", Some(16), 0, 3, 16, false),
+        ("unique-grow", Some(16), 0, 15, 16, false),
+        ("shared-spare", Some(16), 0, 3, 16, true),
+        ("shared-grow", Some(16), 0, 15, 16, true),
+        ("offset-spare", Some(16), 2, 3, 14, true),
+        ("offset-grow", Some(16), 3, 12, 13, false),
+        ("clipped-grow", Some(16), 0, 7, 8, false),
+    ];
+    for (name, size, off, n, cap, share) in cases {
+        for width in [2, 4, 8] {
+            let mut view = Slice::default();
+            let mut witness = Slice::default();
+            if let Some(size) = size {
+                let raw = Slice::literal((0..size).map(|i| 0xa0+i as u8).collect());
+                view = raw.view(Some(off), Some(off+n), Some(off+cap));
+                if share { witness = raw; }
+                // When this block leaves, unique cases own that one header.
+            }
+            let word = 0x0123456789abcdef_u64;
+            view = match width {
+                2 => pg::g_AppendUint16(view, word as u16),
+                4 => pg::g_AppendUint32(view, word as u32),
+                8 => pg::g_AppendUint64(view, word),
+                _ => unreachable!(),
+            };
+            view.set(0, view.get(0)^0x40);
+            let bytes = view.view(None,Some(view.cap() as usize),None);
+            println!("{name}|{width}|{}|{}|{}|{}|{}", view.len(), view.cap(), view.is_nil(), show(&bytes), show(&witness));
+        }
+    }
+}

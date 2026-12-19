@@ -172,3 +172,40 @@ fn go_heap_cap(len:usize, old:usize, width:usize, scan:bool)->usize {
     };
     rounded/width
 }
+
+impl Slice<u8> {
+    #[inline(always)]
+    pub(crate) fn append_terminal_bytes(mut self, values: &[u8]) -> Self {
+        if values.is_empty() { return self; }
+        let new_len = self.len.checked_add(values.len()).expect("append length overflow");
+        if new_len <= self.cap {
+            self.store.as_ref().unwrap().borrow_mut()[self.off+self.len..self.off+new_len].copy_from_slice(values);
+            self.len = new_len;
+            return self;
+        }
+        self.grow_terminal_bytes(values, new_len)
+    }
+
+    #[inline(never)]
+    fn grow_terminal_bytes(mut self, values: &[u8], new_len: usize) -> Self {
+        if self.off == 0 {
+            if let Some(cell) = self.store.as_mut().and_then(Rc::get_mut) {
+                let dst = cell.get_mut();
+                if dst.len() == self.cap {
+                    // The last header owns the full backing. Keep exactly
+                    // Go's visible rounded capacity regardless of Vec's
+                    // allocation details; do not retain old spare values.
+                    let cap = go_heap_cap(new_len, self.cap, 1, false);
+                    dst.truncate(self.len);
+                    dst.reserve_exact(cap - self.len);
+                    dst.resize(cap, 0);
+                    dst[self.len..new_len].copy_from_slice(values);
+                    self.len = new_len;
+                    self.cap = cap;
+                    return self;
+                }
+            }
+        }
+        self.grow_borrowed_values(values, 1, false, new_len)
+    }
+}

@@ -1,0 +1,255 @@
+{
+  "lanes": [
+    "go",
+    "before",
+    "after"
+  ],
+  "rounds": 18,
+  "alloc_rounds": 3,
+  "pair_blocks": 252,
+  "raw_records": 756,
+  "protocol": "Same Go1.26.3 and Rust1.93.1 pins and original harness except Go executable build without -trimpath. Median ns/batch, not per append.",
+  "alloc_semantics": "Go runtime ReadMemStats Mallocs delta; Rust allocation/zeroed/reallocation request counts, not number of bytes copied.",
+  "rows": [
+    {
+      "width": 2,
+      "batch": 1,
+      "spare": 0,
+      "ns_per_batch": [
+        32.72315833333333,
+        94.49920333333333,
+        83.81180333333333
+      ],
+      "alloc_per_batch": [
+        1.0,
+        2.0,
+        2.0
+      ],
+      "paired_old_over_new": 1.096777271138349,
+      "paired_old_over_new_min": 0.6279120062927979,
+      "paired_old_over_new_max": 2.0623558561656425,
+      "rounds_new_faster": 12,
+      "go_gap_paired_median": 2.5986500457963713
+    },
+    {
+      "width": 2,
+      "batch": 1,
+      "spare": 2,
+      "ns_per_batch": [
+        4.838996666666667,
+        42.10228166666667,
+        19.42934
+      ],
+      "alloc_per_batch": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "paired_old_over_new": 2.2825068981636933,
+      "paired_old_over_new_min": 1.1691333406670354,
+      "paired_old_over_new_max": 6.129068137990964,
+      "rounds_new_faster": 18,
+      "go_gap_paired_median": 3.781466707718183
+    },
+    {
+      "width": 2,
+      "batch": 16,
+      "spare": 0,
+      "ns_per_batch": [
+        168.16173333333333,
+        526.94968,
+        336.2578933333333
+      ],
+      "alloc_per_batch": [
+        3.0,
+        6.0,
+        4.0
+      ],
+      "paired_old_over_new": 1.5521178407792355,
+      "paired_old_over_new_min": 0.8498822143393626,
+      "paired_old_over_new_max": 3.067443660766073,
+      "rounds_new_faster": 16,
+      "go_gap_paired_median": 2.066634366957003
+    },
+    {
+      "width": 2,
+      "batch": 16,
+      "spare": 32,
+      "ns_per_batch": [
+        35.619706666666666,
+        365.57893333333334,
+        216.20034666666666
+      ],
+      "alloc_per_batch": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "paired_old_over_new": 1.6363653050533131,
+      "paired_old_over_new_min": 1.115636263889898,
+      "paired_old_over_new_max": 2.92906682329452,
+      "rounds_new_faster": 18,
+      "go_gap_paired_median": 5.951527378585069
+    },
+    {
+      "width": 4,
+      "batch": 1,
+      "spare": 0,
+      "ns_per_batch": [
+        31.46196833333333,
+        83.07553333333334,
+        86.33918166666666
+      ],
+      "alloc_per_batch": [
+        1.0,
+        2.0,
+        2.0
+      ],
+      "paired_old_over_new": 1.009872917309876,
+      "paired_old_over_new_min": 0.7702914689699796,
+      "paired_old_over_new_max": 1.2142668945200152,
+      "rounds_new_faster": 9,
+      "go_gap_paired_median": 2.6394011726342343
+    },
+    {
+      "width": 4,
+      "batch": 1,
+      "spare": 4,
+      "ns_per_batch": [
+        6.582166666666667,
+        42.45446166666667,
+        18.547798333333333
+      ],
+      "alloc_per_batch": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "paired_old_over_new": 2.2374672138980003,
+      "paired_old_over_new_min": 1.131167338941777,
+      "paired_old_over_new_max": 3.4780867979342656,
+      "rounds_new_faster": 18,
+      "go_gap_paired_median": 2.768274943250317
+    },
+    {
+      "width": 4,
+      "batch": 16,
+      "spare": 0,
+      "ns_per_batch": [
+        259.74138666666664,
+        631.0809866666666,
+        394.16613333333333
+      ],
+      "alloc_per_batch": [
+        4.0,
+        8.0,
+        5.0
+      ],
+      "paired_old_over_new": 1.7081893872212666,
+      "paired_old_over_new_min": 0.6375473260392767,
+      "paired_old_over_new_max": 2.392583770363363,
+      "rounds_new_faster": 16,
+      "go_gap_paired_median": 1.4379358458628255
+    },
+    {
+      "width": 4,
+      "batch": 16,
+      "spare": 64,
+      "ns_per_batch": [
+        39.54357333333333,
+        361.1238133333333,
+        239.7012
+      ],
+      "alloc_per_batch": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "paired_old_over_new": 1.5375424250475422,
+      "paired_old_over_new_min": 1.1335221971299978,
+      "paired_old_over_new_max": 2.299540895240019,
+      "rounds_new_faster": 18,
+      "go_gap_paired_median": 5.359634588196082
+    },
+    {
+      "width": 8,
+      "batch": 1,
+      "spare": 0,
+      "ns_per_batch": [
+        34.58324833333333,
+        84.66073,
+        88.40652
+      ],
+      "alloc_per_batch": [
+        1.0,
+        2.0,
+        2.0
+      ],
+      "paired_old_over_new": 0.9645797285317246,
+      "paired_old_over_new_min": 0.5578137741104462,
+      "paired_old_over_new_max": 1.4592921778848995,
+      "rounds_new_faster": 7,
+      "go_gap_paired_median": 2.371729545585743
+    },
+    {
+      "width": 8,
+      "batch": 1,
+      "spare": 8,
+      "ns_per_batch": [
+        6.620773333333333,
+        41.345365,
+        18.76629833333333
+      ],
+      "alloc_per_batch": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "paired_old_over_new": 2.2424965740695257,
+      "paired_old_over_new_min": 1.71871760898315,
+      "paired_old_over_new_max": 3.426605343330238,
+      "rounds_new_faster": 18,
+      "go_gap_paired_median": 2.836000932701973
+    },
+    {
+      "width": 8,
+      "batch": 16,
+      "spare": 0,
+      "ns_per_batch": [
+        353.05952,
+        653.86952,
+        421.9445866666666
+      ],
+      "alloc_per_batch": [
+        5.0,
+        10.0,
+        6.0
+      ],
+      "paired_old_over_new": 1.5389504090761994,
+      "paired_old_over_new_min": 1.0349781505046283,
+      "paired_old_over_new_max": 2.368997653251273,
+      "rounds_new_faster": 18,
+      "go_gap_paired_median": 1.2519000584378706
+    },
+    {
+      "width": 8,
+      "batch": 16,
+      "spare": 128,
+      "ns_per_batch": [
+        39.62696,
+        361.5035466666667,
+        251.28458666666666
+      ],
+      "alloc_per_batch": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "paired_old_over_new": 1.4911539655437895,
+      "paired_old_over_new_min": 1.1458147284361553,
+      "paired_old_over_new_max": 2.2958633982009946,
+      "rounds_new_faster": 18,
+      "go_gap_paired_median": 5.907419652214471
+    }
+  ]
+}

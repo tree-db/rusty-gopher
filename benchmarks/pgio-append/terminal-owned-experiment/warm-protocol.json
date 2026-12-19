@@ -1,0 +1,10 @@
+{
+  "original": "47e9ac986ecc18105a6bd7f68b152c4494126f37e0463189ace566b6fc9bf7f8",
+  "warm_copy": "4d3e000fc18302eb1621bd205ea72ca7327e5e59212bbd934d95be596d198498",
+  "only_change": "Go benchmark executable build omits -trimpath; pinned Go, heap profile, input source, Rust settings, counterbalance, verification and measurement unchanged.",
+  "dry_packages": [
+    "github.com/jackc/pgx/v5/internal/pgio",
+    "main"
+  ],
+  "qualification": "requires new explicit timing approval, idle pinned CPU, bounded scratch, qualified compiler SHAs"
+}

@@ -121,6 +121,7 @@ type Compiler struct {
 	usesBoundedByteArrayAppend bool
 	usesStringAppend bool
 	stackAppendSites         map[*ast.CallExpr]bool
+	usesTerminalByteAppend  bool
 	usesLegacyStackAppend    bool
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
@@ -1049,6 +1050,7 @@ type Emitter struct {
 
 	byteFillLoop *ast.RangeStmt
 	byteLoopMoves map[*ast.CallExpr]*types.Var
+	terminalByteAppend *terminalByteAppendPlan
 	localRuneHeaderMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
@@ -2508,6 +2510,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					}
 					e.c.stackAppendSites[n] = true
 					receiver := "(" + host + ")"
+					if plan := e.terminalByteAppend; shortBytes && plan != nil && plan.call == n {
+						place := e.object(plan.buf, plan.buf.Name())
+						if host == "("+place+").clone()" {
+							e.c.usesTerminalByteAppend = true
+							return place + ".append_terminal_bytes(&[" + strings.Join(v, ", ") + "])"
+						}
+					}
 					if donor := e.localRuneHeaderMoves[n]; singleInt32 && donor != nil {
 						place := e.object(donor, donor.Name())
 						if host == "(" + place + ").clone()" {
@@ -4329,6 +4338,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.byteFillLoop = e.planByteFill(f, sig)
 	e.pureCursor = e.planPureByteCursor(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
+	e.terminalByteAppend = nil
+	if e.production() && e.genericName == "" && e.c.heapClasses != "" {
+		e.terminalByteAppend = planTerminalByteAppend(e.p, f, sig, e.slots)
+	}
 	e.localRuneHeaderMoves = nil
 	if !e.test && e.genericName == "" && e.c.heapClasses != "" {
 		e.localRuneHeaderMoves = planLocalRuneHeaderMoves(e.p, f, sig, e.slots)
@@ -5335,6 +5348,9 @@ func (c *Compiler) emit() {
 			legacyBorrowed := c.usesLegacyStackAppend || c.usesBoundedByteArrayAppend || c.usesStringAppend
 			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(borrowed, !legacyBorrowed)
+		}
+		if c.usesTerminalByteAppend {
+			ts += terminalByteAppendRuntime
 		}
 		if c.usesPointerZeroTail {
 			ts += pointerZeroTailRuntime
