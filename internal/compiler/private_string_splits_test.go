@@ -49,7 +49,7 @@ func fake(x string, local mimic) string { p:=local.Split(x,"-"); return p[0] }
 	if err != nil {
 		t.Fatal(err)
 	}
-	emit := Emitter{c: &Compiler{}, p: &Package{Info: info, Type: pkg, ImportPath: "splitproof"}}
+	emit := Emitter{c: &Compiler{}, p: &Package{Info: info, Type: pkg, GoPackage: GoPackage{ImportPath: pkg.Path()}}}
 	for _, decl := range f.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok {
