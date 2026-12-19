@@ -1,0 +1,1 @@
+PASS: unchanged Errors, nil/raw wrapped identity and plain ABI, operand order, panic-before-write for both printers, 7 Go-valid atomic refusals

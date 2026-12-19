@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"errors.go","line":4,"column":63,"detail":"native builtin error stdout mixes calls with potentially trapping operands"}

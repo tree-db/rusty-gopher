@@ -1,0 +1,6 @@
+{
+  "guarantee": "same stdout, argument panics before the print emits any bytes",
+  "expected_panic_marker": "stdout argument stopped",
+  "go_status": 2,
+  "rust_status": 101
+}

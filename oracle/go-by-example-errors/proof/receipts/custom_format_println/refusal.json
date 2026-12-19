@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"errors.go","line":4,"column":49,"detail":"native builtin error stdout does not lower custom error Format methods"}
