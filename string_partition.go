@@ -79,7 +79,7 @@ func (e Emitter) constantStringBytes(x ast.Expr) (string, bool) {
 func (e Emitter) stringPartitionCall(n *ast.CallExpr) string {
 	k := stringPartitionFor(e.c.standardImportedFunc(e.p, n))
 	if k == 0 {
-		return ""
+		return e.asciiTrimRightCall(n)
 	}
 	if len(n.Args) != 2 || n.Ellipsis.IsValid() {
 		e.reject(n, "unsupported native string partition call form")
