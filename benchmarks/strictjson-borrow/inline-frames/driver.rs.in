@@ -1,0 +1,30 @@
+#[cfg(feature="count-alloc")]
+mod count {
+    use std::alloc::{GlobalAlloc,Layout,System};
+    use std::sync::atomic::{AtomicU64,Ordering::Relaxed};
+    struct Count;
+    static N:AtomicU64=AtomicU64::new(0);
+    #[global_allocator] static A:Count=Count;
+    unsafe impl GlobalAlloc for Count {
+        unsafe fn alloc(&self,l:Layout)->*mut u8 {N.fetch_add(1,Relaxed);unsafe{System.alloc(l)}}
+        unsafe fn alloc_zeroed(&self,l:Layout)->*mut u8 {N.fetch_add(1,Relaxed);unsafe{System.alloc_zeroed(l)}}
+        unsafe fn realloc(&self,p:*mut u8,l:Layout,n:usize)->*mut u8 {N.fetch_add(1,Relaxed);unsafe{System.realloc(p,l,n)}}
+        unsafe fn dealloc(&self,p:*mut u8,l:Layout) {unsafe{System.dealloc(p,l)}}
+    }
+    pub fn get()->u64 {N.load(Relaxed)}
+}
+#[cfg(feature="count-alloc")] use count::get;
+#[cfg(not(feature="count-alloc"))] fn get()->u64 {0}
+use go2rust_output::{go_slice::Slice,p_a04d0dd7503470b9::g_Valid};
+use std::{env,fs,hint::black_box,time::Instant};
+fn main(){
+    let a:Vec<_>=env::args().collect();
+    let bytes=fs::read(&a[1]).unwrap();let n=a[2].parse::<usize>().unwrap();let size=bytes.len()+1;
+    let mut guarded=vec![255];guarded.extend_from_slice(&bytes);guarded.push(255);
+    let view=Slice::literal(guarded).view(Some(1),Some(size),Some(size));
+    let _=g_Valid(view.clone());
+    let pre=get();let start=Instant::now();let mut sum=0u64;
+    for _ in 0..n{sum+=1+g_Valid(black_box(view.clone())) as u64;}
+    let elapsed=start.elapsed().as_nanos();let diff=get()-pre;
+    println!("{} {}",if cfg!(feature="count-alloc"){diff as u128}else{elapsed},black_box(sum));
+}

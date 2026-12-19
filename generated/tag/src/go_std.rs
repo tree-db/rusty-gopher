@@ -58,7 +58,25 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
         ObjectTail,
     }
     use Frame::*;
-    let mut st = vec![Root];
+    const INLINE: usize = 16;
+    // Keep the active frame in a local. Only suspended parents are stored:
+    // inline up to INLINE, then in the spill vector until closing unwinds it.
+    let mut frame = Root;
+    let mut inline = [Root; INLINE];
+    let mut spill = Vec::new();
+    let mut depth = 0;
+    macro_rules! close {
+        () => {{
+            // Only closing a nested container reaches this point; Root and
+            // Done are never popped. The old Vec always kept its root frame.
+            depth -= 1;
+            frame = if depth < INLINE {
+                inline[depth]
+            } else {
+                spill.pop().unwrap()
+            };
+        }};
+    }
     let mut i = 0;
     fn scan_string(b: &[u8], i: &mut usize) -> bool {
         if b.get(*i) != Some(&b'"') {
@@ -101,21 +119,20 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
         }
         start != *i
     }
-    while let Some(frame) = st.last().copied() {
+    loop {
         while matches!(b.get(i), Some(b' ' | b'\r' | b'\t' | b'\n')) {
             i += 1;
         }
         let c = b.get(i).copied();
-        let last = st.len() - 1;
         match frame {
             Done => return c.is_none(),
             ArrayStart if c == Some(b']') => {
-                st.pop();
+                close!();
                 i += 1;
                 continue;
             }
             ObjectStart if c == Some(b'}') => {
-                st.pop();
+                close!();
                 i += 1;
                 continue;
             }
@@ -123,7 +140,7 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
                 if !scan_string(b, &mut i) {
                     return false;
                 }
-                st[last] = ObjectColon;
+                frame = ObjectColon;
                 continue;
             }
             ObjectColon => {
@@ -131,15 +148,15 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
                     return false;
                 }
                 i += 1;
-                st[last] = ObjectValue;
+                frame = ObjectValue;
                 continue;
             }
             ArrayTail => {
                 match c {
                     Some(b']') => {
-                        st.pop();
+                        close!();
                     }
-                    Some(b',') => st[last] = ArrayValue,
+                    Some(b',') => frame = ArrayValue,
                     _ => return false,
                 };
                 i += 1;
@@ -148,28 +165,34 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
             ObjectTail => {
                 match c {
                     Some(b'}') => {
-                        st.pop();
+                        close!();
                     }
-                    Some(b',') => st[last] = ObjectKey,
+                    Some(b',') => frame = ObjectKey,
                     _ => return false,
                 };
                 i += 1;
                 continue;
             }
-            Root => st[last] = Done,
-            ArrayStart | ArrayValue => st[last] = ArrayTail,
-            ObjectValue => st[last] = ObjectTail,
+            Root => frame = Done,
+            ArrayStart | ArrayValue => frame = ArrayTail,
+            ObjectValue => frame = ObjectTail,
         };
         match c {
             Some(b'{' | b'[') => {
-                if st.len() > 10000 {
+                if depth >= 10000 {
                     return false;
                 }
-                st.push(if c == Some(b'{') {
+                if depth < INLINE {
+                    inline[depth] = frame;
+                } else {
+                    spill.push(frame);
+                }
+                depth += 1;
+                frame = if c == Some(b'{') {
                     ObjectStart
                 } else {
                     ArrayStart
-                });
+                };
                 i += 1;
             }
             Some(b'"') => {
@@ -218,7 +241,6 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
             _ => return false,
         }
     }
-    false
 }
 
 pub fn search(n: i64, mut check: impl FnMut(i64) -> bool) -> i64 {
