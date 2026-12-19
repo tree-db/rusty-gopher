@@ -78,13 +78,24 @@ def main():
     }
     fmt.Println(chain(65536))
     """
+    extrema = """
+    var edge func(v int) int
+    edge = func(z int) int {
+        if z < 9223372036854775807 { return z }
+        return edge(z-1) + edge(-9223372036854775808)
+    }
+    fmt.Println(edge(-9223372036854775808), edge(9223372036854775807))
+    """
     before_call = renamed[:renamed.index("    ticked")]
     bad = {
         "nondecreasing": (source(renamed.replace("gather(z-1)", "gather(z-0)"), tick), GRAMMAR),
+        "negative_threshold": (source(renamed.replace("z < 3", "z < -9223372036854775808"), tick), GRAMMAR),
         "capture": (source("salt := 8\n" + renamed.replace("return z }", "return z+salt }"), tick), GRAMMAR),
         "different_function": (source(renamed.replace("gather(z-3)", "outside(z-3)"),
                                       tick + "\nfunc outside(n int) int {return n}"), GRAMMAR),
         "first_class_alias": (source(before_call + "a := gather; fmt.Println(a(7))"), "directly called after binding"),
+        "address_escape": (source(before_call + "p := &gather; fmt.Println((*p)(7))"),
+                           "directly called after binding"),
         "rebind": (source(before_call + "gather = func(v int) int {return v}; fmt.Println(gather(7))"),
                    "directly called after binding"),
         "sibling_trap": (source(before_call + "d := 2; fmt.Println(12/d + gather(5))"),
@@ -101,6 +112,7 @@ def main():
         ("renamed", source(renamed, tick), b"renamed: 10 7\n"),
         ("wrapping", source(wrapping), b"-2 9223372036854775805\n"),
         ("deep", source(deep), b"-65536\n"),
+        ("signed_extrema", source(extrema), b"-9223372036854775808 -2\n"),
     ]
 
     with tempfile.TemporaryDirectory(prefix="recursive-int-") as temp:
@@ -162,7 +174,7 @@ def main():
                 (proof / "go.stderr").write_bytes(go.stderr)
                 shutil.copytree(out, proof / "generated")
             shutil.rmtree(case)
-    print("PASS: original Recursion 5040/13; renamed, wrapping and 65,536-deep bounded-stack controls; 8 Go-valid atomic refusals")
+    print("PASS: original Recursion 5040/13; renamed, wrapping, signed extrema and 65,536-deep bounded-stack controls; 10 Go-valid atomic refusals")
 
 
 if __name__ == "__main__":
