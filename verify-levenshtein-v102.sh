@@ -159,9 +159,9 @@ python3 -I - "$w/mutant/src/go_string.rs" <<'PY'
 from pathlib import Path
 import sys
 p=Path(sys.argv[1]); s=p.read_text()
-correct="}else{(0xfffd,1)}"
+correct="(0xfffd, 1)"
 assert s.count(correct)==1
-p.write_text(s.replace(correct,"}else{(0xfffd,b.len().min(2))}"))
+p.write_text(s.replace(correct,"(0xfffd, bytes.len().min(2))"))
 PY
 cargo_native "$w/mutant" build --offline --locked --example oracle >"$w/results/mutant.log" 2>&1 ||
   { cat "$w/results/mutant.log"; exit 1; }
