@@ -13,6 +13,7 @@ if not __debug__:
     raise SystemExit("record-interface verifier requires active Python assertions")
 
 PINS = {
+    "custom-errors": ("de76d14d3b33cef9130806d03eed7b4b0313d5c2", "88886635c0867df55b7fcc2680e2c5d346799129b3ea258e0b717d9170a40c3f", 42, "generic function values are not lowered"),
     "interfaces": ("b6844f3769888c5041b5b1f07b54c85f0b6fa618", "87e2b22c1f64bf33ac25a8ae109769745d9153a666d7ae2a8a7c1dcc43cef8a4", 49, "non-scalar or named type"),
     "struct-embedding": ("d86709e28b1c9e89cc1a22621f68de286b8856ee", "01fbc16e4bdf89569b9045bbe28f14eaf2e93276edfd06d8d6b1ed3054d06847", 16, "unsupported format verb for this value"),
 }
@@ -78,6 +79,84 @@ DENIALS = {
         b"unmodeled slice capacity",
     ),
 }
+ERROR_SCOPE = b'''package main
+
+import ("errors"; "fmt")
+
+type issue struct { number int; text string }
+func (i *issue) Error() string { return fmt.Sprintf("%d:%s", i.number, i.text) }
+
+func main() {
+    issuePtr := &issue{3, "raw\\x00\\xff"}
+    var err error = issuePtr
+    wrapped := fmt.Errorf("outer: %w", err)
+    issuePtr.number = 7
+    got, ok := errors.AsType[*issue](wrapped)
+    fmt.Println(ok)
+    fmt.Println(got.number)
+    fmt.Println(err)
+    fmt.Println(wrapped)
+    var typedNil *issue
+    var boxedNil error = typedNil
+    p, yes := errors.AsType[*issue](boxedNil)
+    fmt.Println(yes, p == nil, boxedNil == nil)
+    fmt.Println(boxedNil)
+    var nilErr error
+    _, no := errors.AsType[*issue](nilErr)
+    fmt.Println(no)
+    _, miss := errors.AsType[*issue](errors.New("other"))
+    fmt.Println(miss)
+}
+'''
+NIL_ERROR_FIELD = b'''package main
+
+import ("errors"; "fmt")
+type issue struct { number int }
+func (i *issue) Error() string { return fmt.Sprintf("%d", i.number) }
+
+func main() {
+    var ptr *issue
+    var err error = ptr
+    p, hit := errors.AsType[*issue](err)
+    fmt.Println(hit, p == nil)
+    fmt.Println(err)
+}
+'''
+DENIALS["nil-safe-error"] = (
+    NIL_ERROR_FIELD.replace(b'fmt.Sprintf("%d", i.number)', b'fmt.Sprintf("constant")'),
+    b"with an evaluated receiver field",
+)
+DENIALS["custom-as-hook"] = (
+    b'''package main
+
+import ("errors"; "fmt")
+type issue struct { number int }
+func (i *issue) Error() string { return fmt.Sprintf("%d", i.number) }
+func (i *issue) As(target any) bool { return false }
+func main(){ var err error = &issue{3}; _, ok := errors.AsType[*issue](err); fmt.Println(ok) }
+''',
+    b"errors.AsType requires a direct scalar-field Error method without custom hooks",
+)
+DENIALS["live-table-error"] = (
+    b'''package main
+
+import ("errors"; "fmt")
+type Issue struct { Number int }
+func (i *Issue) Error() string { return fmt.Sprintf("%d", i.Number) }
+var Rows = []Issue{{Number: 1}, {Number: 1}}
+
+func main() {
+    var a error = &Rows[0]
+    var b error = &Rows[1]
+    var sameRow error = &Rows[0]
+    var p *Issue
+    var boxedNil error = p
+    _, hit := errors.AsType[*Issue](a)
+    fmt.Println(hit, a == b, a == boxedNil, a == sameRow)
+}
+''',
+    b"errors.AsType record-pointer graphs cannot compare live record-table pointer identities",
+)
 PINNED_UPSTREAM = "0383d41ee84bd75e07cd5603944af1613477f421"
 
 
@@ -156,7 +235,13 @@ def main():
             out = generated / slug
             oracle = run(str(app), cwd=base, env={})
             assert oracle.stderr == b"", oracle.stderr
+            if slug == "error-nil-field":
+                assert oracle.stdout == b"true true\n<nil>\n", (slug, oracle.stdout)
             if not good:
+                if slug == "nil-safe-error":
+                    assert oracle.stdout == b"true true\nconstant\n", (slug, oracle.stdout)
+                if slug == "live-table-error":
+                    assert oracle.stdout == b"true false false true\n", (slug, oracle.stdout)
                 if slug == "spare-capacity":
                     assert oracle.stdout == b"yes 7\n", (slug, oracle.stdout)
                 diag = check_refusal(emit(new, src, out, env, False), out, name, expected)
@@ -171,8 +256,12 @@ def main():
             assert len(manifest) == 1 and manifest[0]["go"] == name and manifest[0]["sha256"] == sha(data), manifest
             assert manifest[0]["rust"] == "src/ported/" + str(Path(name).with_suffix(".rs")), manifest
             assert not any(out.rglob("*.go"))
-            ledger = json.loads((out / "go2rust-scalar-interfaces.json").read_text())
-            assert any(x.get("record_value_variants") for x in ledger), ledger
+            if slug in ("custom-errors", "error-scope", "error-nil-field"):
+                err_source = (out / "src/go_error.rs").read_bytes()
+                assert b"fn as_RecordError_" in err_source and b".same_scalar_slot(" in err_source, slug
+            else:
+                ledger = json.loads((out / "go2rust-scalar-interfaces.json").read_text())
+                assert any(x.get("record_value_variants") for x in ledger), ledger
             shutil.rmtree(src)
             app.unlink()
             for profile, flags in (("debug", ()), ("release", ("--release",))):
@@ -191,15 +280,17 @@ def main():
             assert run("git", "hash-object", "--no-filters", str(path), env=env).stdout.strip().decode() == blob
             receipt["originals"][slug] = program(slug, path.name, data, baseline=(line, text.encode()))
         receipt["controls"]["scope"] = program("scope", "main.go", SCOPE)
+        receipt["controls"]["error-scope"] = program("error-scope", "main.go", ERROR_SCOPE)
+        receipt["controls"]["error-nil-field"] = program("error-nil-field", "main.go", NIL_ERROR_FIELD)
         for slug, (src, text) in DENIALS.items():
             receipt["controls"][slug] = program(slug, "main.go", src, good=False, expected=text)
         if dest:
             dest.mkdir()
             shutil.copytree(generated, dest / "generated")
-            for slug in (*PINS, "scope"):
+            for slug in (*PINS, "scope", "error-scope", "error-nil-field"):
                 shutil.copyfile(w / slug / "stdout", dest / (slug + ".stdout"))
             (dest / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
-        print("PASS pinned Interfaces and Struct Embedding; exact default Go and Go-free Rust debug/release; 1 positive and 5 atomic scope controls.")
+        print("PASS pinned Interfaces, Struct Embedding and Custom Errors; exact default Go and Go-free Rust debug/release; 3 positive and 8 atomic scope controls.")
 
 
 if __name__ == "__main__":
