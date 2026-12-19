@@ -7,7 +7,7 @@ import (
 )
 
 func (kind readerKind) isWriter() bool {
-	return kind == streamWriter || kind == streamWriteCloser
+	return kind == streamWriter || kind == streamWriteCloser || kind == bufferedWriter
 }
 
 // Boxing a supported local pointer retains the pointer itself, not a copy
@@ -104,7 +104,7 @@ func (e Emitter) checkIOOwnershipStores(root ast.Node) {
 			}
 			seen[t] = true
 			switch e.readerKind(t) {
-			case streamReader, offsetReader, streamWriter, streamWriteCloser:
+			case streamReader, offsetReader, streamWriter, streamWriteCloser, bufferedReader, bufferedWriter:
 				return true
 			}
 			switch x := t.Underlying().(type) {

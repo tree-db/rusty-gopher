@@ -12,6 +12,8 @@ func (e Emitter) markStreamIO(kind readerKind) {
 		e.c.usesWriterIO = true
 	}
 	switch kind {
+	case bufferedReader, bufferedWriter:
+		e.c.usesNativeBufio,e.c.usesShortWrite,e.c.usesWriterIO=true,true,true
 	case streamByteReader:
 		e.c.usesByteReader = true
 	case byteBuffer:
@@ -67,6 +69,10 @@ func (e Emitter) zeroStreamPointer(x ast.Expr) (string, bool) {
 
 func (e Emitter) stdStreamCoercion(from, to readerKind) string {
 	switch from {
+	case bufferedReader:
+		if to==streamReader{return "as_reader"}
+	case bufferedWriter:
+		if to==streamWriter{return "as_writer"}
 	case byteBuffer:
 		if to == streamReader {
 			return "as_reader"
@@ -92,6 +98,12 @@ func (e Emitter) stdStreamCoercion(from, to readerKind) string {
 func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types.Func, receiver ast.Expr) (string, bool) {
 	var pkg, method string
 	switch kind {
+	case bufferedReader:
+		pkg="bufio"
+		method=map[string]string{"Read":"read","ReadByte":"read_byte","ReadSlice":"read_slice","Buffered":"buffered","Size":"size"}[sig.Name()]
+	case bufferedWriter:
+		pkg="bufio"
+		method=map[string]string{"Write":"write","WriteByte":"write_byte","Flush":"flush","Buffered":"buffered","Available":"available","Size":"size"}[sig.Name()]
 	case byteBuffer:
 		pkg = "bytes"
 		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string", "Len": "len",

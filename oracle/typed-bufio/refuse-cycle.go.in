@@ -1,0 +1,15 @@
+package main
+import("bufio";"fmt";"io")
+type Cycle struct{ enclosing *bufio.Reader }
+func (c *Cycle) Read(p []byte)(int,error){
+ if len(p)==0{return 0,nil}
+ fmt.Println(c.enclosing.Size())
+ return 0,io.EOF
+}
+func main(){
+ c:=new(Cycle)
+ r:=bufio.NewReaderSize(c,16)
+ c.enclosing=r
+ _,e:=r.ReadByte()
+ fmt.Println(e==io.EOF)
+}

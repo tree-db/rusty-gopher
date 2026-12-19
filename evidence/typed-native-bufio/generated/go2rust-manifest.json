@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "example.invalid/livebufio",
+      "role": "production",
+      "sha256": "4758dfe71aa0e1abc06c1569be66715a4a9385b661bc20d9ece813c52a626c3e"
+    }
+  ],
+  "not_selected": null
+}

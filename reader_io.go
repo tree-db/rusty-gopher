@@ -24,6 +24,8 @@ const (
 	byteBuffer        readerKind = "BytesBuffer"
 	stringBuilder     readerKind = "StringBuilder"
 	stringReader      readerKind = "StringReader"
+	bufferedReader readerKind = "BufferedReader"
+	bufferedWriter readerKind = "BufferedWriter"
 )
 
 func (e Emitter) readerKind(t types.Type) readerKind {
@@ -73,6 +75,10 @@ func (e Emitter) readerKind(t types.Type) readerKind {
 		if isPtr {
 			return stringReader
 		}
+	case "bufio.Reader":
+		if isPtr {return bufferedReader}
+	case "bufio.Writer":
+		if isPtr {return bufferedWriter}
 	case "bytes.Reader":
 		if isPtr {
 			return bytesReader
@@ -132,6 +138,13 @@ func (e Emitter) readerConversion(x ast.Expr, want types.Type) (string, bool) {
 func (e Emitter) readerCompare(n *ast.BinaryExpr) string {
 	if n.Op != token.EQL && n.Op != token.NEQ {
 		e.reject(n, "reader comparison supports only nil")
+	}
+	left,right:=e.readerKind(e.p.Info.TypeOf(n.X)),e.readerKind(e.p.Info.TypeOf(n.Y))
+	if !e.nilLiteral(n.X)&&!e.nilLiteral(n.Y)&&left==right&&(left==bufferedReader||left==bufferedWriter){
+		e.checkSiblingTrapOrder([]ast.Expr{n.X,n.Y},"buffered IO identity comparison mixes calls with potentially trapping operands")
+		if arrayPrintEvaluatesCall(e.p,n.X)||arrayPrintEvaluatesCall(e.p,n.Y){e.reject(n,"buffered IO identity comparison requires directly retained handles")}
+		code:="("+e.eval(n.X,nil)+").same_handle(&("+e.eval(n.Y,nil)+"))"
+		if n.Op==token.NEQ{return "!"+code};return code
 	}
 	side := n.X
 	if e.nilLiteral(n.X) {
@@ -272,6 +285,8 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 	}
 	var adapter string
 	switch p.Imported().Path() + "." + f.Name() {
+ case "bufio.NewReader", "bufio.NewReaderSize", "bufio.NewWriter", "bufio.NewWriterSize":
+  return e.emitBufioConstructor(n,f),true
 	case "bytes.NewReader":
 		// The supported bytes.Reader surface cannot expose the saved
 		// backing capacity. In particular, neither its WriterTo method
@@ -423,7 +438,8 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			c.checkReadAllSource()
 		}
 		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)
-		c.files["src/go_io.rs"] = c.taggedIORuntime(rt)
+		c.files["src/go_io.rs"] = c.taggedIORuntime(c.emitNativeBufio(rt,top))
+ if c.usesNativeBufio {stamp.Provided=append(stamp.Provided,"bufio.Reader/Writer (typed buffered byte subset)")}
 	}
 	if c.usesStringRepeat {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], []byte(repeatStringRuntime)...)

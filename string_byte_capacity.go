@@ -45,6 +45,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = fixedIntArrayFeature
 	case c.closedSliceIndexOrder:
 		feature = closedSliceIndexFeature
+	case c.nativeBufioGraph:
+		feature = "typed native bufio"
 	case c.usesCopyBuffer || c.usesShortWrite:
 		feature = "proved buffered io.CopyBuffer"
 	case len(c.readerAtRecords) != 0:

@@ -364,6 +364,8 @@ type Compiler struct {
 	mutableIOField       token.Pos
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
+	usesNativeBufio      bool
+	nativeBufioGraph     bool
 	readerAtRecords      map[*types.Named]bool
 	usesSubtests         bool
 	usesTestPackets      bool
@@ -1572,10 +1574,12 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 			}
 			continue
 		}
-		if kind := e.readerKind(e.p.Info.TypeOf(f.Type)); kind != noReader && kind != streamReader && kind != offsetReader && kind != streamWriter && kind != streamWriteCloser {
+		kind := e.readerKind(e.p.Info.TypeOf(f.Type))
+		buffered := kind == bufferedReader || kind == bufferedWriter
+		if !buffered && kind != noReader && kind != streamReader && kind != offsetReader && kind != streamWriter && kind != streamWriteCloser {
 			e.reject(f, "only exact Stream Reader, ReaderAt, Writer and WriteCloser fields are lowered")
 		}
-		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok {
+		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok && !buffered {
 			e.reject(f.Type, "pointer fields are not lowered")
 		}
 		ft := e.p.Info.TypeOf(f.Type)
@@ -3314,6 +3318,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "generic mutable records"
 		case e.c.branchGenericOrder:
 			guardedBuiltinGraph = "parametric selectors"
+		case e.c.nativeBufioGraph:
+			guardedBuiltinGraph = "typed native bufio"
 		case len(e.c.openScalarAPI) != 0:
 			guardedBuiltinGraph = "open scalar generic API"
 		case e.c.fixedIntArrayOrder:
@@ -4807,12 +4813,13 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "hash/crc32", "hash/fnv", "math", "math/bits", "sort", "slices", "maps", "strings", "io", "cmp", "flag", "unicode", "path/filepath":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "hash/crc32", "hash/fnv", "math", "math/bits", "sort", "slices", "maps", "strings", "io", "cmp", "flag", "unicode", "path/filepath", "bufio":
 		return true
 	}
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectNativeBufioGraph()
 	c.collectNativeStdinLines()
 	c.collectNativeTextTemplates()
 	c.collectNativeURL()

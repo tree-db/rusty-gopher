@@ -1,0 +1,11 @@
+package main
+import("bufio";"fmt")
+type Capacity struct{ capSeen int }
+func (s *Capacity) Write(p []byte)(int,error){s.capSeen=cap(p);return len(p),nil}
+func run(s string){
+ sink:=new(Capacity)
+ w:=bufio.NewWriterSize(sink,1)
+ n,e:=w.Write([]byte(s))
+ fmt.Println(n,e==nil,sink.capSeen)
+}
+func main(){run("abcde")}
