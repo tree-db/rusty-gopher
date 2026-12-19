@@ -1,0 +1,112 @@
+use go2rust_output::{go_slice::Slice, p_fd1170f498994c7d::g_AppendRune};
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    time::Instant,
+};
+
+const COUNT: bool = option_env!("COUNT_ALLOC").is_some();
+static EVENTS: AtomicU64 = AtomicU64::new(0);
+static BYTES: AtomicU64 = AtomicU64::new(0);
+struct Meter;
+unsafe impl GlobalAlloc for Meter {
+    unsafe fn alloc(&self, b: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc(b) };
+        if COUNT && !p.is_null() { EVENTS.fetch_add(1, Relaxed); BYTES.fetch_add(b.size() as u64, Relaxed); }
+        p
+    }
+    unsafe fn alloc_zeroed(&self, b: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc_zeroed(b) };
+        if COUNT && !p.is_null() { EVENTS.fetch_add(1, Relaxed); BYTES.fetch_add(b.size() as u64, Relaxed); }
+        p
+    }
+    unsafe fn realloc(&self, p: *mut u8, b: Layout, n: usize) -> *mut u8 {
+        let q = unsafe { System.realloc(p, b, n) };
+        if COUNT && !q.is_null() { EVENTS.fetch_add(1, Relaxed); BYTES.fetch_add(n as u64, Relaxed); }
+        q
+    }
+    unsafe fn dealloc(&self, p: *mut u8, b: Layout) { unsafe { System.dealloc(p, b) } }
+}
+#[global_allocator] static ALLOC: Meter = Meter;
+
+const BMP: [i32; 4] = [0x7f, 0x80, 0xd7ff, 0xe000];
+const PAIR: [i32; 4] = [0x10000, 0x1f600, 0x10437, 0x10ffff];
+const INVALID: [i32; 4] = [-1, 0xd800, 0xdfff, 0x110000];
+const MIX: [i32; 8] = [0x7f, 0x1f600, 0xd800, 0x10ffff, 0xe000, 0x10437, -1, 0xffff];
+
+struct Fixture { spare: Slice<u16>, shared: Slice<u16>, block: Slice<u16>, offset: Slice<u16> }
+impl Fixture {
+    fn prepare() -> Self {
+        let spare = Slice::make(0, Some(4));
+        let shared = Slice::literal(vec![0x9a7b]);
+        let block = Slice::literal(vec![0x1b2c, 0x9a7b, 0x3d4e, 0xa5f8]);
+        let offset = block.view(Some(1), Some(2), Some(2));
+        Self { spare, shared, block, offset }
+    }
+}
+
+fn trial(kind: &str, n: usize, input: &Fixture) -> u64 {
+    let Fixture { spare, shared, block, offset } = input;
+    let mut h = 0xf023u64;
+    for i in 0..n {
+        let out = match kind {
+            "spare-bmp" => g_AppendRune(spare.clone(), BMP[i&3]),
+            "spare-pair" => g_AppendRune(spare.clone(), PAIR[i&3]),
+            "spare-invalid" => g_AppendRune(spare.clone(), INVALID[i&3]),
+            "nil-pair" => g_AppendRune(Slice::default(), PAIR[i&3]),
+            "shared-growth" => g_AppendRune(shared.clone(), PAIR[i&3]),
+            "offset-growth" => g_AppendRune(offset.clone(), PAIR[i&3]),
+            "growth-8" | "growth-256" => {
+                let mut a = Slice::default();
+                let count = if kind == "growth-8" { 8 } else { 256 };
+                for k in 0..count { a = g_AppendRune(a, MIX[(i+k)&7]); }
+                a
+            }
+            _ => panic!("unknown workload"),
+        };
+        let len = out.len() as usize;
+        h = h.rotate_left(13) ^ len as u64;
+        h = h.rotate_left(13) ^ out.cap() as u64;
+        h = h.rotate_left(13) ^ out.get(0) as u64;
+        h = h.rotate_left(13) ^ out.get(len/2) as u64;
+        h = h.rotate_left(13) ^ out.get(len-1) as u64;
+        for j in 0..4 { h = h.rotate_left(13) ^ block.get(j) as u64; }
+        h = h.rotate_left(13) ^ shared.get(0) as u64;
+    }
+    std::hint::black_box(h)
+}
+fn tail_proof() {
+    fn print_all(label: &str, data: &Slice<u16>) {
+        print!("{label} {} {}", data.len(), data.cap());
+        let full = data.view(None, Some(data.cap() as usize), None);
+        for i in 0..full.len() as usize { print!(" {:04x}", full.get(i)); }
+        println!();
+    }
+    // The temporary original Slice is destroyed before g_AppendRune.
+    let only = Slice::literal(vec![0x1111, 0x2222, 0x3333, 0xfeed]).view(None, Some(3), None);
+    let grown = g_AppendRune(only, 0x1f600);
+    print_all("unique", &grown);
+    let back = Slice::literal(vec![0x1111, 0x2222, 0x3333, 0xfeed]);
+    let grown = g_AppendRune(back.view(None, Some(3), None), 0x1f600);
+    print_all("shared", &grown);
+    print_all("old", &back);
+}
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    assert_eq!(args.len(), 4);
+    if args[1] == "hidden-tail" && args[2] == "1" && args[3] == "check" {
+        tail_proof();
+        return;
+    }
+    assert!(if COUNT { args[3] == "alloc" } else { args[3] == "time" });
+    let n = args[2].parse::<usize>().unwrap();
+    assert!((1..=2000000).contains(&n));
+    let input = Fixture::prepare();
+    trial(&args[1], 512, &input);
+    let count = EVENTS.load(Relaxed);
+    let bytes = BYTES.load(Relaxed);
+    let start = Instant::now();
+    let h = trial(&args[1], n, &input);
+    let elapsed = start.elapsed().as_nanos();
+    println!("{elapsed},{n},{h},{},{}", EVENTS.load(Relaxed)-count, BYTES.load(Relaxed)-bytes);
+}

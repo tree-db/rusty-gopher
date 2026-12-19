@@ -1,0 +1,111 @@
+package main
+
+import (
+	"fmt"
+	"math/bits"
+	"os"
+	"runtime"
+	"strconv"
+	"time"
+	"unicode/utf16"
+)
+
+var bmp = [...]rune{0x7f, 0x80, 0xd7ff, 0xe000}
+var pair = [...]rune{0x10000, 0x1f600, 0x10437, 0x10ffff}
+var invalid = [...]rune{-1, 0xd800, 0xdfff, 0x110000}
+var mix = [...]rune{0x7f, 0x1f600, 0xd800, 0x10ffff, 0xe000, 0x10437, -1, 0xffff}
+
+type fixture struct{ spare, shared, block, offset []uint16 }
+
+func prepare() fixture {
+	block := []uint16{0x1b2c, 0x9a7b, 0x3d4e, 0xa5f8}
+	return fixture{make([]uint16, 0, 4), []uint16{0x9a7b}, block, block[1:2:2]}
+}
+
+func trial(kind string, n int, input fixture) uint64 {
+	spare, shared, block, offset := input.spare, input.shared, input.block, input.offset
+	h := uint64(0xf023)
+	for i := 0; i < n; i++ {
+		var data []uint16
+		switch kind {
+		case "spare-bmp":
+			data = utf16.AppendRune(spare, bmp[i&3])
+		case "spare-pair":
+			data = utf16.AppendRune(spare, pair[i&3])
+		case "spare-invalid":
+			data = utf16.AppendRune(spare, invalid[i&3])
+		case "nil-pair":
+			data = utf16.AppendRune(nil, pair[i&3])
+		case "shared-growth":
+			data = utf16.AppendRune(shared, pair[i&3])
+		case "offset-growth":
+			data = utf16.AppendRune(offset, pair[i&3])
+		case "growth-8", "growth-256":
+			count := 8
+			if kind == "growth-256" {
+				count = 256
+			}
+			for k := 0; k < count; k++ {
+				data = utf16.AppendRune(data, mix[(i+k)&7])
+			}
+		default:
+			panic("unknown workload")
+		}
+		h = bits.RotateLeft64(h, 13) ^ uint64(len(data))
+		h = bits.RotateLeft64(h, 13) ^ uint64(cap(data))
+		h = bits.RotateLeft64(h, 13) ^ uint64(data[0])
+		h = bits.RotateLeft64(h, 13) ^ uint64(data[len(data)/2])
+		h = bits.RotateLeft64(h, 13) ^ uint64(data[len(data)-1])
+		for _, i := range []int{0, 1, 2, 3} {
+			h = bits.RotateLeft64(h, 13) ^ uint64(block[i])
+		}
+		h = bits.RotateLeft64(h, 13) ^ uint64(shared[0])
+	}
+	return h
+}
+
+func tailProof() {
+	printAll := func(label string, data []uint16) {
+		fmt.Printf("%s %d %d", label, len(data), cap(data))
+		for _, word := range data[:cap(data)] {
+			fmt.Printf(" %04x", word)
+		}
+		fmt.Println()
+	}
+	u := []uint16{0x1111, 0x2222, 0x3333, 0xfeed}
+	u = utf16.AppendRune(u[:3], 0x1f600)
+	printAll("unique", u)
+	back := []uint16{0x1111, 0x2222, 0x3333, 0xfeed}
+	out := utf16.AppendRune(back[:3], 0x1f600)
+	printAll("shared", out)
+	printAll("old", back)
+}
+
+func main() {
+	if len(os.Args) != 4 {
+		panic("expected CASE ITERATIONS time|alloc")
+	}
+	kind, mode := os.Args[1], os.Args[3]
+	if kind == "hidden-tail" && os.Args[2] == "1" && mode == "check" {
+		tailProof()
+		return
+	}
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil || n <= 0 || n > 2000000 || mode != "time" && mode != "alloc" {
+		panic("invalid trial")
+	}
+	input := prepare()
+	trial(kind, 512, input)
+	var before, after runtime.MemStats
+	if mode == "alloc" {
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+	}
+	start := time.Now()
+	value := trial(kind, n, input)
+	ns := time.Since(start).Nanoseconds()
+	if mode == "alloc" {
+		runtime.ReadMemStats(&after)
+	}
+	fmt.Printf("%d,%d,%d,%d,%d\n", ns, n, value, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc)
+}
