@@ -1,0 +1,48 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	p "example.invalid/native-utf8-runs"
+)
+
+func unhex(s string) string {
+	if s == "-" {
+		return ""
+	}
+	out, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(out)
+}
+
+func main() {
+	in := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for in.Scan() {
+		line := strings.Split(in.Text(), "\t")
+		if len(line) != 3 {
+			panic("invalid input")
+		}
+		s, replacement := unhex(line[0]), unhex(line[1])
+		b, err := strconv.ParseUint(line[2], 10, 8)
+		if err != nil {
+			panic(err)
+		}
+		value, steps := p.Observe(s, replacement)
+		if steps != 12 || value != p.Repair(s, replacement) {
+			panic("unexpected operand order or repeated evaluation")
+		}
+		fmt.Fprintf(out, "%x\t%d\t%t\n", value, steps, p.StartsRune(byte(b)))
+	}
+	if err := in.Err(); err != nil {
+		panic(err)
+	}
+}
