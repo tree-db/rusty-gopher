@@ -51,6 +51,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	recursiveIntRecurrences map[*ast.FuncLit]*recursiveIntRecurrence
 	linkedIntList *linkedIntListPlan
 	pointerValueMethodOrderGraph bool
 	counterFactories *counterPlans
@@ -3102,6 +3103,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = stringTransformFeature
 		case len(e.c.variadicIntStdout) != 0:
 			guardedBuiltinGraph = variadicIntStdoutFeature
+		case len(e.c.recursiveIntRecurrences) != 0:
+			guardedBuiltinGraph = recursiveIntFeature
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -4324,6 +4327,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectRecursiveIntRecurrences()
 	c.collectLinkedIntList()
 	c.collectCounterFactories()
 	c.collectLexicalPaths()

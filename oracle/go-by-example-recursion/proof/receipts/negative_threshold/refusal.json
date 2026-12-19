@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"recursion.go","line":7,"column":14,"detail":"recursive local requires one production nonvariadic void closure with exact signature"}

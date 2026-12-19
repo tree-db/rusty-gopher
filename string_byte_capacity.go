@@ -260,6 +260,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = stringTransformFeature
 	case len(c.variadicIntStdout) != 0:
 		feature = variadicIntStdoutFeature
+	case len(c.recursiveIntRecurrences) != 0:
+		feature = recursiveIntFeature
 	default:
 		c.checkExplicitByteCapacity()
 		return

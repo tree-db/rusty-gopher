@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "recursion.go",
+      "rust": "src/ported/recursion.rs",
+      "package": "example.invalid/recursiveint/upstream",
+      "role": "production",
+      "sha256": "3e64a878e9dd7226620ed33e36c74318b0d75bf9d0119ce02094c95b78353ec2"
+    }
+  ],
+  "not_selected": null
+}

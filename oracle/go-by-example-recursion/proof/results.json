@@ -1,0 +1,26 @@
+{
+  "atomic_go_valid_refusals": 10,
+  "compiler_sha256": "b0a290d200c66584e1aabe52abcc23ca30c36a0fd2be579ae023995d91ee8ee6",
+  "compiler_source_commit": "5dee587bd66d5df2fc484f64d0d22f6b58fa3c5c",
+  "compiler_source_tree": "2f90bf2290065531e8715ea37512c1b12c277a41",
+  "deep_control_recursion_depth": 65536,
+  "inherited_variadic_emitted_crate_identical": true,
+  "native": "Go-free Cargo debug and release; original Go source removed after translation",
+  "positive_stdout_each_go_debug_release": {
+    "deep": "e1df11da099e8f47bbb2080029a617508f61d49003cb4b99d11e15d3f977b578",
+    "renamed": "0c1f66c384eacacff12aa4b3425ee5166150934098a2c37e36ea6d51dcf82122",
+    "signed_extrema": "033b5b200d98043f02f9e5ab64b347890ce89095488fda367864af36f255bb57",
+    "upstream": "315610a59d83cabdc74335663d21c2b4bf0dfd737f5e4d9b6d94058dd0df385d",
+    "wrapping": "d465a2d05239a47ef8889e2fa44efb973cce31af9f353a97f48075f48d96fba5"
+  },
+  "rust_stack_soft_limit_bytes": 524288,
+  "toolchains": {
+    "go": "go1.26.3 linux/amd64 v1",
+    "rust": "rustc 1.93.1"
+  },
+  "upstream_git_blob": "17d9c1dce8b63f29b547ddf67b9efc615690a5ae",
+  "upstream_git_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "upstream_source_sha256": "3e64a878e9dd7226620ed33e36c74318b0d75bf9d0119ce02094c95b78353ec2",
+  "verifier_commit": "5dee587bd66d5df2fc484f64d0d22f6b58fa3c5c",
+  "verifier_sha256": "dd9840673a5cca5902670c2bc6abba076a7eeaefd794f61510b042bd2f5786d7"
+}
