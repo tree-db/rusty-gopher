@@ -1,0 +1,46 @@
+use go2rust_output::{go_ptr::Ptr, go_slice::Slice, MODULE as word};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+fn capture(f: impl FnOnce() -> u64) -> String {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(v) => v.to_string(),
+        Err(e) => {
+            let s = e.downcast_ref::<String>().map(String::as_str)
+                .or_else(|| e.downcast_ref::<&str>().copied()).unwrap();
+            if s.contains("nil Go pointer") { "receiver".into() }
+            else if s.contains("slice bound") { "suffix".into() }
+            else if s.contains("src.len() >=") { "width".into() }
+            else { panic!("unclassified panic: {s}") }
+        }
+    }
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let ops: [fn(Ptr<word::g_Frame>) -> u64; 6] = [
+        |r| word::g_Frame::g_B16(r) as u64,
+        |r| word::g_Frame::g_B32(r) as u64,
+        word::g_Frame::g_B64,
+        |r| word::g_Frame::g_L16(r) as u64,
+        |r| word::g_Frame::g_L32(r) as u64,
+        word::g_Frame::g_L64,
+    ];
+    for (k,op) in ops.into_iter().enumerate() {
+        let data=Slice::literal(vec![0xaa,0xbb,0x10,0x20,0x30,0x40,0x50,0x61,0x72,0x83,0x94,0xa5]);
+        let row=word::g_New(data.view(Some(2),None,None),1);
+        println!("{k}|success|{}",capture(||op(row.clone())));
+        data.set(3,data.get(3)^0x80);
+        println!("{k}|shared-write|{}",capture(||op(row)));
+        let cases=[
+            ("nil",Ptr::default()),
+            ("negative",word::g_New(data.view(Some(2),None,None),-1)),
+            ("past-len-in-cap",word::g_New(data.view(Some(2),Some(4),Some(12)),3)),
+            ("len-bound",word::g_New(data.view(Some(2),Some(4),None),2)),
+            ("short",word::g_New(data.view(Some(2),Some(3),None),0)),
+            ("nil-bytes",word::g_New(Slice::default(),0)),
+        ];
+        for (name,r) in cases {
+            println!("{k}|{name}|{}",capture(||op(r)));
+        }
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "frozen": "59878504dd3ce22c6f236a2fd0a4c68e9dd192de1b132e0e32a577624f7314a5",
+  "matched_no_go_trimpath": "894d60011d80ff9c0455ce24ec2c7269f221579002c2d3f5cea6bdb2623a35c4",
+  "raw_csv": "afaa06f1f80c5bfcf92176000d546baed803641454586766da20770e0b48b624",
+  "outcome_rows": 270,
+  "harness_inputs": {
+    "benchmarks/pgio-reads/run.py": "38e12585fd938c06c53b6fa30b717418f661a7d15312f27b532191e61386e472",
+    "benchmarks/pgio-reads/main.go.in": "2b55d229c23ccef6d64587e9c04162d48699bb0d8c6faf1ab0f83af99aedb859",
+    "benchmarks/pgio-reads/main.rs.in": "9015280cb4f078cf57c991d075aaf7eab28c57e6071525f572b7db0a545e5f9d",
+    "benchmarks/tools/paired_generated.py": "59878504dd3ce22c6f236a2fd0a4c68e9dd192de1b132e0e32a577624f7314a5",
+    "benchmarks/tools/paired_processes.py": "84e908fba5aa98f76e6b779936cd354266f585662b87705d991a14c8c1488f4d",
+    "benchmarks/tools/count_alloc.rs.in": "3d1bb8205f32d3aaea3b130fd6b04902cad3a608f975dba636a1c4cd1f9e56fd"
+  }
+}
