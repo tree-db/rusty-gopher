@@ -1,0 +1,68 @@
+{
+  "upstream": {
+    "repository": "https://github.com/mmcgrana/gobyexample",
+    "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "path": "examples/testing-and-benchmarking/main_test.go",
+    "git_blob": "334ec5ba2824c4a1a2fb43da28669d94ac9f8e4a",
+    "sha256": "4070ecf5d264e90d2d8ddb6f456e7d8430562fe804961de80690a340ab44a17e"
+  },
+  "rusty_gopher": {
+    "compiler_source_commit": "40e2af1d6b6d9373d7adeabb12afd36bfda4c7c6",
+    "tested_source_tip": "fee5ae6708f19109c303ec949561c2a48ce4cd8b",
+    "tested_source_tree": "127fffdff0d14139e0882e073a690422a13aeff5",
+    "compiler_sha256": "aa12a2efa5779ce632b13f8b70c52990ec5c4ecb46153f902022ce5a131e5563",
+    "verifier_sha256": "5349a27112e70eddf63eae077783d44f47544d26655939d871a0ecc723f39bb5"
+  },
+  "environment": {
+    "go": "go1.26.3",
+    "rust": "1.93.1",
+    "target": "linux/amd64",
+    "go_append_profile": null,
+    "cargo_network": "offline",
+    "go_available_in_cargo_path": false
+  },
+  "translation_argv": [
+    "go2rust",
+    "translate",
+    "--source",
+    "<Go module>",
+    "--package",
+    ".",
+    "--tests",
+    "unit-examples",
+    "--postprocess",
+    "none",
+    "--out",
+    "<new directory>"
+  ],
+  "generated": {
+    "complete_crate": true,
+    "file_count": 11,
+    "repeated_emission_byte_identical": true,
+    "manifest_sha256": "d104e6143327b4f83032d79029fa4568ce5c1863c4948bf2e0151dcfc90b321f",
+    "test_selection_sha256": "660b847d744c1b5babaf9d6b7363549ea631c9ebe7ee0cf62105520937a71076"
+  },
+  "verification": {
+    "original_roots": [
+      "TestIntMinBasic",
+      "TestIntMinTableDriven"
+    ],
+    "table_subtest_names": [
+      "0,1",
+      "1,0",
+      "2,-2",
+      "0,-1",
+      "-1,0"
+    ],
+    "rust_profiles": [
+      "debug",
+      "release"
+    ],
+    "mutant_cargo_exit_code": 101,
+    "mutant_failed_roots_per_profile": 2,
+    "mutant_failed_named_subtests_per_profile": 5,
+    "refusals_before_output": 7,
+    "synthetic_ordinary_command_runs": true,
+    "original_benchmark_transpiled_or_run": false
+  }
+}

@@ -1,0 +1,86 @@
+[
+  {
+    "control": "include-benchmark",
+    "exit_code": 2,
+    "no_output": true,
+    "diagnostic": {
+      "code": "benchmark-replay",
+      "path": "main_test.go",
+      "line": 74,
+      "column": 1,
+      "detail": "original benchmark roots require explicit --bench-replay, or an explicitly different test selection: example.invalid/gobyexample/testing-and-benchmarking.BenchmarkIntMin"
+    }
+  },
+  {
+    "control": "file-unit",
+    "exit_code": 2,
+    "no_output": true,
+    "diagnostic": {
+      "code": "test-file",
+      "path": "main_test.go",
+      "line": 9,
+      "column": 1,
+      "detail": "selected file mixes unit tests with benchmark BenchmarkIntMin"
+    }
+  },
+  {
+    "control": "held",
+    "exit_code": 2,
+    "no_output": true,
+    "diagnostic": {
+      "code": "test-selection",
+      "path": "retained_test.go",
+      "line": 2,
+      "column": 21,
+      "detail": "retained code references skipped test root BenchmarkIntMin"
+    }
+  },
+  {
+    "control": "custom-harness",
+    "exit_code": 2,
+    "no_output": true,
+    "diagnostic": {
+      "code": "test-harness",
+      "path": "harness_test.go",
+      "line": 3,
+      "column": 1,
+      "detail": "TestMain(*testing.M) is not modeled; root selection cannot omit its effects"
+    }
+  },
+  {
+    "control": "include-no-command",
+    "exit_code": 2,
+    "no_output": true,
+    "diagnostic": {
+      "code": "commands",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "main not found"
+    }
+  },
+  {
+    "control": "grouped-builtin",
+    "exit_code": 2,
+    "no_output": true,
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "main_test.go",
+      "line": 7,
+      "column": 5,
+      "detail": "parenthesized builtin is not lowered with test-only Go commands: len"
+    }
+  },
+  {
+    "control": "missing-command",
+    "exit_code": 2,
+    "no_output": true,
+    "diagnostic": {
+      "code": "commands",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "main not found"
+    }
+  }
+]
