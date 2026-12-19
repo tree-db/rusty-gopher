@@ -270,6 +270,7 @@ type Compiler struct {
 	usesFormatInt10      bool
 	usesItoa, itoaOrder  bool
 	usesStd              bool
+	usesByteIndexByte    bool
 	usesStable           bool
 	usesSortInterface    bool
 	sortInterfaceOrder   bool
@@ -2508,6 +2509,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						e.c.usesBytesRepeat = true
 					case "bytes.IndexByte":
 						adapter = "index_byte"
+						e.c.usesByteIndexByte = true
 					case "unicode/utf8.RuneCountInString":
 						fn, ok := info.Uses[sel.Sel].(*types.Func)
 						if !ok || fn.Pkg() != pkg.Imported() {
@@ -4380,6 +4382,9 @@ func (c *Compiler) emit() {
 		c.files["go2rust-stdlib-adapters.json"] = []byte("{\"provided\":[\"bytes.IndexByte\",\"unicode/utf8.Valid\",\"encoding/json.Valid (JSON v1 syntax)\",\"strconv.ParseUint (base 16, bit size 16)\"]}\n")
 		top.WriteString("pub mod go_std;\n")
 		coreStd := stdRuntime
+		if c.usesByteIndexByte {
+			coreStd = strings.Replace(coreStd, scalarIndexByteRuntime, wordIndexByteRuntime, 1)
+		}
 		if c.usesBorrowedParseHex {
 			coreStd += parseUintHexBytesRuntime
 		}

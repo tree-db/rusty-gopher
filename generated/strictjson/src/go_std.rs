@@ -4,11 +4,37 @@ use std::rc::Rc;
 
 pub fn index_byte(src: Slice<u8>, key: u8) -> i64 {
     src.with_values(|bytes| {
-        bytes
-            .iter()
-            .position(|&v| v == key)
-            .map_or(-1, |n| n as i64)
+        for (i, &value) in bytes.iter().take(24).enumerate() {
+            if value == key {
+                return i as i64;
+            }
+        }
+        let Some(tail) = bytes.get(24..) else {
+            return -1;
+        };
+        index_byte_tail(tail, key).map_or(-1, |i| (24 + i) as i64)
     })
+}
+
+#[inline(never)]
+fn index_byte_tail(bytes: &[u8], key: u8) -> Option<usize> {
+    const LO: u128 = u128::MAX / 255;
+    const HI: u128 = LO << 7;
+    let needle = u128::from_le_bytes([key; 16]);
+    let mut blocks = bytes.chunks_exact(16);
+    for (i, block) in blocks.by_ref().enumerate() {
+        let x = u128::from_le_bytes(block.try_into().unwrap()) ^ needle;
+        let matches = x.wrapping_sub(LO) & !x & HI;
+        if matches != 0 {
+            // Borrow may set later mask bits, never one before the
+            // first true zero. Little endian makes that the first byte.
+            return Some(i * 16 + matches.trailing_zeros() as usize / 8);
+        }
+    }
+    let tail = blocks.remainder();
+    tail.iter()
+        .position(|&v| v == key)
+        .map(|i| bytes.len() - tail.len() + i)
 }
 pub fn valid_utf8(src: Slice<u8>) -> bool {
     src.with_values(|bytes| std::str::from_utf8(bytes).is_ok())
