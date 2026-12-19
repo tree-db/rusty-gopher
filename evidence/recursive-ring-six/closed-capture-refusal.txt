@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":28,"column":29,"detail":"closure capture of same-type recursive record graph values is not lowered"}
