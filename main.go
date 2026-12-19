@@ -383,6 +383,9 @@ type Compiler struct {
 	testRuneTables         map[*types.Var]bool
 	testFixtureReadOrder   bool
 	testErrorRows          map[*types.Struct]bool
+	mixedLocalByteOrder    bool
+	mixedTestByteAppends   map[*ast.CallExpr]bool
+	immutableTestByteViews map[*ast.SliceExpr]bool
 	floatTestRows          bool
 
 	exactFloatMath       map[string]bool
@@ -1625,6 +1628,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		return "(" + host + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
+		if e.test && e.c.immutableTestByteViews[n] {
+			return e.immutableFixtureSnapshot(n)
+		}
 		if s := e.arrayFieldSelector(n.X); s != nil {
 			return e.arrayFieldView(s, n)
 		}
@@ -2929,6 +2935,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "plain named maps"
 		case e.c.sharpStringSliceOrder:
 			guardedBuiltinGraph = "sharp string-slice diagnostics"
+		case e.c.mixedLocalByteOrder:
+			guardedBuiltinGraph = mixedLocalByteBuiltinGraph
 		case e.c.typedNilByteAppendOrder:
 			guardedBuiltinGraph = "typed nil byte append"
 		case len(e.c.testByteTableAppends) != 0:
@@ -4161,6 +4169,7 @@ func (c *Compiler) emit() {
 	c.collectByteCompareOrder()
 	c.collectWholeStaticByteAppends()
 	c.collectFreshLiteralTestAppends()
+	c.collectMixedLocalByteErrorRows()
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
 	c.collectOrderedSliceReadOrder()

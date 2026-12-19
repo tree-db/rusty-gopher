@@ -50,13 +50,18 @@ for file in "${files[@]}"; do
  cp "$tr/$file" "$w/view/$file"
  cmp "$tr/$file" "$w/view/$file"
 done
-selected=(TestEncodeDecodeRoundTrip TestLogicalPrefixAndKeyVersionBounds TestEncodedLengthMaximumBoundary TestTimestampExtremesSortNewestFirst TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged TestNamespaceBounds TestVersionPrefixAndExactVersionRange)
-omitted=(TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending TestDecodeRejectsMalformedKeys)
+selected=(TestEncodeDecodeRoundTrip TestLogicalPrefixAndKeyVersionBounds TestEncodedLengthMaximumBoundary TestTimestampExtremesSortNewestFirst TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged TestNamespaceBounds TestVersionPrefixAndExactVersionRange TestDecodeRejectsMalformedKeys)
+omitted=(TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending)
 opts=()
 for n in "${omitted[@]}"; do opts+=(--omit-unit-root "$n"); done
 printf '%s\n' "${selected[@]}" | LC_ALL=C sort >"$w/wanted"
 printf '%s\n' "${selected[@]}" "${omitted[@]}" TestCodecV1GoldenFixture | LC_ALL=C sort >"$w/go-wanted"
 sed -n 's/^--- PASS: \(Test[^ ]*\) .*$/\1/p' "$w/go-all" | LC_ALL=C sort | cmp - "$w/go-wanted"
+grep '^    --- PASS: TestDecodeRejectsMalformedKeys/' "$w/go-all" |
+ sed -E 's@^    --- PASS: TestDecodeRejectsMalformedKeys/([^ ]+) .*@\1@' |
+ LC_ALL=C sort >"$w/malformed-go-cases"
+printf '%s\n' empty extra_timestamp_byte invalid_escape marker_only missing_terminator truncated_timestamp zero_timestamp |
+ LC_ALL=C sort | cmp - "$w/malformed-go-cases"
 for out in crate twin; do
  "$c" translate --source "$w/view" --package ./internal/mvcckey --tests unit-examples --append-profile "$profile" --postprocess none "${opts[@]}" --out "$w/$out"
 done
@@ -248,4 +253,4 @@ if [[ -n $archive ]]; then
  fi
  archive_stage=
 fi
-echo 'PASS: ten original MVCC unit roots in Go with original harness; seven selected original roots in Go-free Rust debug/release; 682 exact lexicographic/alias rows plus four review rows per profile; reversed comparison mutant rejected; eight atomic boundary cases'
+echo 'PASS: ten original MVCC unit roots in Go with original harness; eight selected original roots in Go-free Rust debug/release; 682 exact lexicographic/alias rows plus four review rows per profile; reversed comparison mutant rejected; eight atomic boundary cases'

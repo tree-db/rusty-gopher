@@ -9,7 +9,7 @@ No archive becomes visible at that path until all checks pass.
 
 Go runs all ten original units with their actual package `TestMain`.
 The native view contains the two exact production files and
-`codec_test.go` with no changes. Explicit root selection runs seven
+`codec_test.go` with no changes. Explicit root selection runs eight
 of its original tests in both native Rust profiles:
 
 | Original test | What it checks |
@@ -21,15 +21,15 @@ of its original tests in both native Rust profiles:
 | `TestEncodeDecodeRoundTrip` | Round trips an empty key, embedded zeros, literal physical namespace bytes, and all 256 byte values at four timestamps. |
 | `TestNamespaceBounds` | Physical namespace bounds enclose an encoded key; changing only the version yields the exact wrong-namespace error. |
 | `TestVersionPrefixAndExactVersionRange` | Version prefix and affinity-prefix compatibility, exact lower/upper range identity, and rejection of malformed/truncated/oversized keys and noncanonical upper bounds. |
+| `TestDecodeRejectsMalformedKeys` | Seven exact malformed cases check error singleton identity and that the existing caller destination prefix is unchanged. |
 
 This is not the full native suite and does not implement Go's goroutine
 leak harness. The full unchanged package is intentionally refused at
 `TestMain`; the separate Go-only golden, fuzz, bench and leak test files are
-excluded from the native view. Two remaining unit roots in the retained file
-are explicitly omitted and recorded by name and source in the test
-selection manifest. They still pass in the original Go test run. Their
-blockers include random byte/uint64 generation and compound read/call
-ordering. The canonical test file and all retained assertions are unchanged. No timing claim is made.
+excluded from the native view. The remaining ordering unit root in the
+retained file is explicitly omitted and recorded by name and source in the
+test selection manifest. It still passes in the original Go test run. Its
+blockers include random byte/uint64 generation and callback sorting. The canonical test file and all retained assertions are unchanged. No timing claim is made.
 
 The compiler change maps exact standard `bytes.Compare` to Rust
 lexicographic byte comparison (including invalid UTF-8, empty and nil
@@ -81,5 +81,19 @@ proof recognizes that exact form only in retained test source and does not
 alter how its append is emitted. It does not certify the subsequent nil
 append or its dynamic subslice as nontrapping. An alias receiver, variable
 or effectful arguments, an ordinary call, and an arbitrary nested append all
-keep their prior checks. This change does not yet support the distinct
-direct package-array slice whose lifetime is used in the malformed-key test.
+keep their prior checks.
+
+The malformed-key test uses a runtime, locally ranged anonymous table
+with raw byte slices and stable error values. The compiler proves that
+the private package array cannot be changed or escape anywhere in the
+retained Go package. Its whole view is given identical bytes, length and
+capacity and may only enter verified readonly consumers. Reads of scalar
+index values, stock byte predicates and fixed-endian window consumers
+do not expose backing identity; writes, addressing, unverified forwarding
+and captures do not qualify. Error fields keep their existing singleton
+identity, not just an equal message. The original test's subslice bounds
+still run. The enclosing literal is evaluated at the original statement;
+nil-started appends cannot mutate earlier or sibling storage but retain
+their own potential length and allocation failures. Unknown effects keep
+the previous order checks. This is not a lowering for writable static
+array views, arbitrary error-typed fields or arbitrary list literals.

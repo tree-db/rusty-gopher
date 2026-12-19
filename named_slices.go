@@ -234,6 +234,13 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 				// Declaring a literal does not execute its body.
 				return false
 			case *ast.CallExpr:
+				if e.c.mixedTestByteAppends[v] {
+					// Private fresh backing has no sibling-visible write;
+					// allocation/length failure is still a possible trap.
+					// Keep scanning this call's actual operands.
+					record(v, required)
+					return true
+				}
 				if e.c.pointerZeroTailMakes[v] {
 					record(v, required)
 					break
@@ -298,7 +305,7 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 					record(v, required)
 				}
 			case *ast.SliceExpr:
-				if !e.guardedByteSuffixes[v] && !e.guardedEndianSlices[v] && !e.c.wholeStaticByteAppends[v] {
+				if !e.guardedByteSuffixes[v] && !e.guardedEndianSlices[v] && !e.c.wholeStaticByteAppends[v] && !e.c.immutableTestByteViews[v] {
 					record(v, required)
 				}
 			case *ast.StarExpr, *ast.TypeAssertExpr:
