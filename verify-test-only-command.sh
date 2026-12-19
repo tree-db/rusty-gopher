@@ -119,6 +119,23 @@ refuse held unit-examples "$w/ref-helper" test-selection 'retained code referenc
 cp -a "$w/go" "$w/ref-init"
 printf 'package main\nimport "testing"\nfunc TestMain(m *testing.M) {}\n' >"$w/ref-init/harness_test.go"
 refuse custom-harness unit-examples "$w/ref-init" test-harness 'TestMain(*testing.M) is not modeled'
+mkdir "$w/ref-wrapped"
+cp "$w/go/go.mod" "$w/ref-wrapped/go.mod"
+cat >"$w/ref-wrapped/main_test.go" <<'GO'
+package main
+
+import "testing"
+
+func TestWrapped(t *testing.T) {
+	s := "abc"
+	if (len)(s) != 3 {
+		t.Fatal("wrong length")
+	}
+}
+GO
+(cd "$w/ref-wrapped"; go test -p 1 -buildvcs=false -count=1 -v -run '^TestWrapped$' .) >"$w/oracle-wrapped"
+grep -Eq '^--- PASS: TestWrapped [(]' "$w/oracle-wrapped"
+refuse grouped-builtin unit-examples "$w/ref-wrapped" unsupported 'parenthesized builtin is not lowered with test-only Go commands: len'
 cp -a "$w/go" "$w/ref-production"
 printf 'package main\nfunc notMain() {}\n' >"$w/ref-production/ordinary.go"
 refuse missing-command unit-examples "$w/ref-production" commands 'main not found'
@@ -129,4 +146,4 @@ test -f "$w/real-command-rust/src/main.rs" && test ! -e "$w/real-command-rust/sr
 export CARGO_TARGET_DIR="$w/target-command"
 native run --offline --locked --manifest-path "$w/real-command-rust/Cargo.toml"
 cmp "$source" "$w/go/main_test.go"
-printf '%s\n' 'Verified 2 original Go and Go-free Rust roots (five named subtest branches), deliberate mutant, and five refusals.'
+printf '%s\n' 'Verified 2 original Go and Go-free Rust roots (five named subtest branches), deliberate mutant, and six refusals.'

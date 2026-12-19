@@ -35,4 +35,6 @@ The verifier checks both original `TestIntMin` roots in Go and Go-free Cargo
 and file ledgers, deterministic output, and a deliberate generated mutation
 that must fail both originals and report all five named subtests in Rust.
 Synthetic controls separately check refusal scope and preserve ordinary
-binary commands. The version pins are Go 1.26.3 and Rust 1.93.1 on Linux/amd64.
+binary commands. A valid Go test with a parenthesized builtin that has no
+Rust lowering must pass in Go and refuse before creating Rust output. The
+version pins are Go 1.26.3 and Rust 1.93.1 on Linux/amd64.

@@ -3015,6 +3015,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "local test buffer byte reads"
 		case len(e.c.privateReadOnlyTestBytes) != 0:
 			guardedBuiltinGraph = "private contents-only test byte conversions"
+		case e.c.testOnlyCommand != nil:
+			guardedBuiltinGraph = "test-only Go commands"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
