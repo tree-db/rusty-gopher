@@ -166,7 +166,7 @@ def main():
         "rebind": (
             b'package main\nimport "fmt"\nfunc main(){v:=[]int{2}; fmt.Print(v,rebind(&v))}\n'
             b'func rebind(p *[]int)string{*p=[]int{9}; return "x"}\n',
-            ("native int-slice Print with sibling calls requires stable local operands or direct calls over them",),
+            ("separate a map, pointer or slice read from sibling calls into separate statements",),
         ),
         "grouped": (command('fmt.Print([]int{2},"x"); fmt.Println(wrap("x"))','func wrap(s string)int{return (len)(s)}'), ("parenthesized builtin is not lowered with native int-slice Print",)),
         "capacity": (command('fmt.Print([]int{2},"x"); fmt.Println(spare("use"))','//go:noinline\nfunc spare(s string)byte{b:=[]byte(s); b[0]=7; return b[:4][3]+b[0]}'), ("unmodeled slice capacity",)),
