@@ -52,6 +52,9 @@ type Package struct {
 }
 type Compiler struct {
 	pointerValueMethodOrderGraph bool
+	stockBase64 bool
+	base64Calls map[*ast.CallExpr]base64Site
+	base64Error *taggedErrorPlan
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
 	copyBufferDecls map[*ast.AssignStmt]*copyBufferProjection
 	usesCopyBuffer, usesShortWrite bool
@@ -744,6 +747,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				c.stockStringByte = true
 			case "errors":
 				c.standardErrorQueries = true
+			case base64Path:
+				c.stockBase64 = true
 			}
 		}
 		if p.ImportPath == "unicode" && p.ForTest == "" && p.Standard && p.Goroot {
@@ -2057,6 +2062,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if plan, ok := e.c.base64Calls[n]; ok {
+			if !e.production() || e.genericName != "" {
+				e.reject(n, "stock padded base64 requires ordinary production code")
+			}
+			return e.emitBase64Call(n, plan)
+		}
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
 		}
@@ -3009,6 +3020,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "private contents-only test byte conversions"
 		case e.c.pointerValueMethodOrderGraph:
 			guardedBuiltinGraph = "implicit record value receivers"
+		case e.c.base64Graph():
+			guardedBuiltinGraph = base64Feature
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -4273,6 +4286,7 @@ func (c *Compiler) emit() {
 	c.collectStringBuilderOrder()
 	c.collectStaticStringLookupOrder()
 	c.collectTaggedErrors()
+	c.collectBase64Calls()
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()
 	c.genericContext = types.NewContext()
@@ -4426,7 +4440,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -4703,6 +4717,7 @@ func (c *Compiler) emit() {
 	}
 	c.appendByteEdits()
 	c.emitTaggedErrorRuntime(&top)
+	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)
 	if c.usesTypedPanic || c.typedPanicTests {
 		if !c.typedPanicProduction {
