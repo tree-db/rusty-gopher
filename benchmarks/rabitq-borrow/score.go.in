@@ -1,0 +1,116 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"runtime"
+	"strconv"
+	"time"
+
+	rq "treedb.dev/internal/rabitq"
+)
+
+var keep float64
+var keepEncoded rq.EncodedVector
+var keepQuery rq.Query
+
+func must(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+
+func main() {
+	if len(os.Args) != 4 {
+		panic("usage: bench score128|score1536|chain16 rounds time|alloc")
+	}
+	mode := os.Args[1]
+	n, err := strconv.Atoi(os.Args[2])
+	must(err)
+	if n <= 0 {
+		panic("rounds must be positive")
+	}
+	alloc := os.Args[3] == "alloc"
+	if !alloc && os.Args[3] != "time" {
+		panic("choose time or alloc")
+	}
+	var d int
+	var cfg rq.Config
+	var v, q []float32
+	switch mode {
+	case "score128", "score1536":
+		d = 128
+		if mode == "score1536" {
+			d = 1536
+		}
+		cfg = rq.DefaultConfig()
+		v, q = make([]float32, d), make([]float32, d)
+		for i := range v {
+			v[i] = float32((i%17)-8) / 17
+			q[i] = float32((i%23)-11) / 23
+		}
+	case "chain16":
+		d = 16
+		cfg = rq.Config{Seed: 0x2449}
+		v = []float32{0.30, -0.20, 0.70, 0.10, -0.55, 0.40, 0.05, -0.15, 0.33, -0.44, 0.12, 0.88, -0.25, 0.31, -0.05, 0.18}
+		q = []float32{-0.10, 0.35, 0.62, -0.41, 0.22, -0.09, 0.54, 0.13, -0.49, 0.27, 0.16, -0.31, 0.71, -0.06, 0.24, -0.19}
+	default:
+		panic("unknown case")
+	}
+	p, err := rq.NewPlan(d, cfg)
+	must(err)
+	var ws rq.Workspace
+	var dst []byte
+	if mode == "chain16" {
+		dst = make([]byte, 0, p.BytesPerCode())
+	}
+	enc, err := p.Encode(dst, v, &ws)
+	must(err)
+	query, err := p.EncodeQuery(q, &ws)
+	must(err)
+	one, err := p.ScoreEncoded(query, enc)
+	must(err)
+	var acc float64
+	var before, after runtime.MemStats
+	if alloc {
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+	}
+	t0 := time.Now()
+	if mode == "chain16" {
+		for i := 0; i < n; i++ {
+			enc, err = p.Encode(dst, v, &ws)
+			if err != nil {
+				panic(err)
+			}
+			query, err = p.EncodeQuery(q, &ws)
+			if err != nil {
+				panic(err)
+			}
+			s, err := p.ScoreEncoded(query, enc)
+			if err != nil {
+				panic(err)
+			}
+			acc += s
+		}
+	} else {
+		for i := 0; i < n; i++ {
+			s, err := p.ScoreEncoded(query, enc)
+			if err != nil {
+				panic(err)
+			}
+			acc += s
+		}
+	}
+	elapsed := time.Since(t0)
+	if alloc {
+		runtime.ReadMemStats(&after)
+	}
+	keep, keepEncoded, keepQuery = acc, enc, query
+	// Raw f32/f64 bits and full packed code/flags are compared outside the timer.
+	fmt.Printf("%s %d %d %d %016x %016x %08x %08x %x %x %d %d %d\n",
+		mode, n, p.CodeDimensions(), enc.CodeCount, math.Float64bits(one), math.Float64bits(acc),
+		math.Float32bits(enc.QuantizedDotProductInv), math.Float32bits(query.WeightSum),
+		enc.Code, query.SignBits, elapsed.Nanoseconds(), after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc)
+}

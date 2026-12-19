@@ -1,0 +1,47 @@
+package leaf
+
+type Box struct{ Data []byte }
+
+func bit(row []byte, i int) bool {
+	return row[i>>3]&(1<<uint(i&7)) != 0
+}
+
+func Read(row []byte, i int) bool {
+	return bit(row, i)
+}
+
+func ReadField(b Box, i int) bool {
+	return bit(b.Data, i)
+}
+
+func Interleaved(row []byte, i int) bool {
+	a := row
+	first := bit(row, i)
+	a[0] ^= 1
+	return first != bit(row, i)
+}
+
+func mutate(row []byte, i int) int {
+	row[0] ^= 1
+	return i
+}
+
+func EffectfulPeer(row []byte, i int) bool {
+	return bit(row, mutate(row, i))
+}
+
+func lazy(row []byte, at int) bool {
+	return at < 0 || row[at] != 0
+}
+
+func ReadLazy(row []byte, at int) bool {
+	return lazy(row, at)
+}
+
+func escape(row []byte, at int) []byte {
+	return row[at:]
+}
+
+func Escaped(row []byte, at int) []byte {
+	return escape(row, at)
+}

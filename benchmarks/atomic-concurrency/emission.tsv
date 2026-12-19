@@ -1,0 +1,9 @@
+pool-stock	0
+pool-cpu	2
+atomic-stock	0
+atomic-launch-only	0
+atomic-fine	0
+atomic-coarse	0
+atomic-serial	0
+pool-cpu-no-time	2
+atomic-process-only	0

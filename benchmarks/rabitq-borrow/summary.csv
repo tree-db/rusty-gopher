@@ -1,0 +1,4 @@
+case,rounds,go_median_ns,old_rust_median_ns,actual_median_ns,median_paired_actual_old,actual_faster_rounds
+score128,18,1717.529,3590.440,1219.589,0.345652,18
+score1536,18,24326.926,52015.331,16959.590,0.326359,18
+chain16,18,935.014,2857.533,2758.194,0.963997,12

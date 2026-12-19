@@ -53,6 +53,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	borrowedByteLeaves *borrowedByteLeaves
 	defaultByteSpread map[*ast.CallExpr]bool
 	defaultByteSpreadClasses string
 	rustLayout *rustLayout
@@ -1224,6 +1225,7 @@ type Emitter struct {
 	privateAdjacentReads map[*ast.IndexExpr]string
 	localRuneVectors *privateRuneVectors
 	localStringSplits *privateStringSplits
+	borrowedByteRead *borrowedByteLeaf
 	stringRangeIndex *types.Var
 	shadowedWordGlobals  map[*types.Var]bool
 	externalFixtureIndex *types.Var
@@ -1930,6 +1932,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if b := e.borrowedByteRead; b != nil && b.index == n {
+			return "(" + e.object(b.view, b.view.Name()) + ").get(" + e.index(n.Index) + ")"
+		}
 		if e.localStringSplits != nil {
 			if v := e.localStringSplits.reads[n]; v != nil {
 				e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
@@ -3723,6 +3728,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			e.reject(n, "unsupported call arity")
 		}
 		readableCall := style.minimum != 0 && e.readableConditionCall(n)
+		if code := e.borrowedByteLeafCall(n, sig); code != "" {
+			if readableCall {
+				return style.enclose(code, rustPostfix)
+			}
+			return code
+		}
 		for i, operand := range n.Args {
 			want := sig.Params().At(i).Type()
 			if readableCall && want == types.Typ[types.Int] {
@@ -5153,7 +5164,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 		return "impl " + receiverType + " {\n" + body + "}\n", false
 	}
-	return body, !isHarness
+	return body + e.borrowedByteLeafBody(f, fn, result, rt), !isHarness
 }
 func allowedImport(v string) bool {
 	switch v {
@@ -5316,6 +5327,7 @@ func (c *Compiler) emit() {
 	c.collectMutableRecords()
 	c.collectInlineTestBoolCallbacks()
 	c.collectSliceDirectRanges()
+	c.collectBorrowedByteLeaves()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.collectPointerValueMethodOrder()
