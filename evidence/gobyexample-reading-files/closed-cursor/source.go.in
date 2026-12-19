@@ -1,0 +1,23 @@
+package main
+import("fmt";"os";"path/filepath";"io";"bufio")
+func check(e error){if e!=nil {panic(e)}}
+func main(){
+    p:=filepath.Join(os.TempDir(),"fixture.dat")
+    f,e:=os.Open(p)
+    check(e)
+    fmt.Print("start:")
+
+    o,e:=f.Seek(0,io.SeekStart)
+    check(e)
+    b:=make([]byte,4)
+    n,e:=io.ReadAtLeast(f,b,2)
+    check(e)
+    fmt.Printf("%d @ %d: %s\n",n,o,string(b[:n]))
+    _,e=f.Seek(0,io.SeekStart)
+    check(e)
+    rd:=bufio.NewReader(f)
+    peek,e:=rd.Peek(3)
+    check(e)
+    fmt.Printf("peek=%s\n",string(peek))
+    f.Close()
+}
