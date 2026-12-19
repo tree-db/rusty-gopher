@@ -1,0 +1,11 @@
+case,median_after_over_before,after_wins,rounds
+mixed,1.027165,6,18
+positive,1.015048,8,18
+long,0.984241,11,18
+literal,1.020824,7,18
+star,0.994249,10,18
+raw,0.987442,10,18
+long-late,0.525471,18,18
+long-absent,0.525832,18,18
+long-overlap,0.382538,18,18
+long-dense-interior,0.694599,18,18
