@@ -1,14 +1,15 @@
 # Stock Go Hex semantic unit replay
 
-The existing stock Hex production translation acceptance stays unchanged. Eleven of
-the original 12 Go 1.26.3 semantic unit roots from
-`encoding/hex/hex_test.go` are selected. All eleven selected roots pass
-unchanged in Go-free Rust debug and release:
+The existing stock Hex production translation acceptance stays unchanged. All twelve
+original Go 1.26.3 semantic unit roots in the unchanged
+`encoding/hex/hex_test.go` are selected. The qualification runs each
+original in Go and in Go-free Rust debug and release:
 
 | Areas | Native unit roots |
 |---|---|
 | Encode byte slices, append to an existing destination and encode directly to a string | `TestEncode`, `TestEncodeToString` |
 | Decode strings and byte slices, preserve partial results and exact invalid-byte/length errors | `TestDecode`, `TestDecodeString`, `TestDecodeErr`, `TestDecodeStringErr` |
+| Stream repeated input through the actual encoder and decoder with 7-byte copy windows | `TestEncoderDecoder` |
 | Read streamed input and replace the odd-length error with the standard unexpected-EOF sentinel | `TestDecoderErr` |
 | Close an output dumper early or twice, including a write after close | `TestDumper_earlyclose`, `TestDumper_doubleclose` |
 | Exact bytes of the known 40-byte input as a multiline hexadecimal dump | `TestDump` |
@@ -19,9 +20,10 @@ An optional argument is the exact compiler binary to replay.
 Set `HEX_UNITS_ARCHIVE` to a new directory to retain the entire generated
 Cargo source tree. The verifier checks all 12 original units in Go, hashes
 the source and Rust mapping, regenerates byte-identically, checks the exact
-omitted unit IDs, runs both native profiles with no Go on PATH, and proves an
+selected unit IDs without unit omissions, runs both native profiles with no Go on PATH, and proves an
 incorrect byte fixture is detected and a mutated encoder fails both newly
-admitted original encoding tests. Separate boundary checks
+admitted original encoding tests, plus a copy-window mutant that the unchanged
+stream test notices. Separate boundary checks
 prove ten Go-valid mutable/escaping/unproved tables are refused before
 output; seven quote/byte diagnostic lines agree with Go, including invalid
 UTF-8, and copied error values retain sentinel identity even when a local
@@ -62,14 +64,16 @@ and nine independent refusal controls.
 writer created from that same object has appended and flushed. Direct
 native reads use the existing live-view buffer under the pinned heap
 profile, not a copy or a rewritten Go test. This admission is limited to
-an immediate typed `bytes.Equal` argument or a plain `%s` on the exact
-test handle with simple other operands. It does not admit storing or
+an immediate typed `bytes.Equal` argument or a plain `%s` or `%v` on
+the exact test handle with checked other operands. Numeric `%v` of
+the live byte window can also sit beside direct non-pointer local field
+reads in those other operands, as in the original stream diagnostic. It does not admit storing or
 returning an implicit view, mutating or reslicing it, observing capacity,
 passing it to another helper, shadowed test handles, test closures, or
 production value receivers. The original native test fails against a
 mutant that omits the final flush. The dedicated
 `./verify-test-local-buffer-contents.sh` checks live writer state, exact
-raw diagnostic output, and atomic refusal outside the immediate-use scope.
+raw and decimal byte-list diagnostic output, argument effects, and atomic refusal outside the immediate-use scope.
 
 `TestDecode` also extends an immutable byte-row fixture with one
 uppercase record. The compiler allows appending one to sixteen constant
@@ -86,11 +90,30 @@ unchanged `TestDecode` catches it.
 `./verify-test-extended-byte-fixture.sh` checks both native profiles
 against Go on 17 raw rows and checks ten atomic refusals.
 
-This is deliberately **not the full Hex suite**. `TestEncoderDecoder`
-is explicitly omitted; passing fixture bytes to its encoder's write
-interface remains outside the read-only forwarder proof.
-The separate external examples file
-is not part of this unit replay; [the existing examples
-replay](STOCK-HEX-EXAMPLES-REPLAY.md) covers five unchanged stdout examples.
-Both replays exclude benchmarks. No throughput, allocation parity, or
-expanded production API support is claimed.
+The streamed encoder/decoder test reads a frozen byte fixture through
+the already-existing typed `bytes.Repeat` adapter. It reads the contents
+without mutating or retaining the input, and produces separate fresh
+output. The test's two one-field embedded-interface records really mask
+the optional `WriterTo` and `ReaderFrom` methods. We lower exactly that
+operation, not any structurally similar aggregate or arbitrary Go
+interface dispatch. The ordinary `io.CopyBuffer` path also supports
+concrete endpoints with no optional methods or a closed direct
+constructor returning such a concrete pointer. A locally stored
+projection must be a fresh declaration used only at its corresponding
+CopyBuffer operands. Rebinding, escape, opaque unprojected interfaces,
+and the special `*io.LimitedReader` nil-buffer rule remain outside the
+subset. The supplied window's backing, length, and capacity are retained
+across reads and writes. The adapter keeps Go's write-error precedence,
+short/invalid write handling, partial count, and exact EOF identity;
+it does not swallow a different error merely because its text is EOF.
+`./verify-copybuffer.sh <compiler>` compares 63 independent Go and Rust
+records for each native profile, checks empty-buffer panic and nine
+refusals, and exercises both optional methods genuinely masked by a
+wrapper. Its reference is pinned Go 1.26.3 `io/io.go`.
+
+The separate external examples file is not part of this internal unit
+replay. [The existing examples replay](STOCK-HEX-EXAMPLES-REPLAY.md)
+covers five unchanged stdout examples; it still does not include
+`ExampleDumper`. Both selections exclude benchmarks. This does not
+claim the complete combined original test suite, throughput parity, or
+allocation parity.

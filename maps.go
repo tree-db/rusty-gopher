@@ -424,6 +424,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		if len(group) > 1 && e.c.branchGenericOrder {
 			e.checkSiblingTrapOrder(group, "generic selector graph mixes calls with potentially trapping operands")
 		}
+		if len(group) > 1 && len(e.c.copyBufferCalls) != 0 {
+			e.checkSiblingTrapOrder(group, "proved buffered io.CopyBuffer graph mixes calls with potentially trapping operands")
+		}
 		if len(group) > 1 {
 			// Evaluating an adapter's own arguments safely does not order a
 			// trap in another expression against the adapter or its arguments.

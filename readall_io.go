@@ -11,15 +11,23 @@ import (
 
 const readAllGoSHA = "3945d328a9072e4f5970b7d4bc0eb834eec29fd22889a1ed9f3fb76ad41c3274"
 
-func (c *Compiler) checkReadAllSource() {
+func (c *Compiler) pinnedIOPath(method string) string {
 	cmd := exec.Command("go", "env", "GOROOT")
 	cmd.Dir = c.root
 	root, err := cmd.Output()
 	if err != nil {
-		fail("stdlib-profile", "cannot locate pinned Go io source")
+		fail("stdlib-profile", "cannot locate pinned Go io source for "+method)
 	}
-	b, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(root)), "src", "io", "io.go"))
-	if err != nil || fmt.Sprintf("%x", sha256.Sum256(b)) != readAllGoSHA {
+	return filepath.Join(strings.TrimSpace(string(root)), "src", "io", "io.go")
+}
+
+func isPinnedIOSource(b []byte) bool {
+	return fmt.Sprintf("%x", sha256.Sum256(b)) == readAllGoSHA
+}
+
+func (c *Compiler) checkReadAllSource() {
+	b, err := os.ReadFile(c.pinnedIOPath("io.ReadAll"))
+	if err != nil || !isPinnedIOSource(b) {
 		fail("stdlib-profile", "io.ReadAll requires pinned Go 1.26.3 io/io.go")
 	}
 	c.files["go2rust-readall-profile.json"] = []byte(fmt.Sprintf("{\"source\":\"io/io.go\",\"sha256\":\"%s\",\"append_profile\":\"%s\"}\n", readAllGoSHA, heapMode))
