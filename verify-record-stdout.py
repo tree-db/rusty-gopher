@@ -56,10 +56,14 @@ def main():
         current := &seed
         alias := current
         snapshot := seed
-        fmt.Println("pair", snapshot, current, change(alias))
-        fmt.Println("later", alias, empty, card{})
+        // The checked read call snapshots *current in this very
+        // argument list before change. The pointer still renders
+        // the same object's new fields after change, not a snapshot.
+        fmt.Println("pair", read(current), current, change(alias))
+        fmt.Println("later", snapshot, alias, empty, card{})
         fmt.Println(struct{ note string; valid bool }{"raw:\xfe", true})
     ''', card + r'''
+    func read(rec *card) card { return *rec }
     func change(rec *card) int {
         rec.text = "new:\xff\x00"
         rec.amount = 7
@@ -71,7 +75,7 @@ def main():
         ("upstream", pinned, b"{Bob 20}\n{Alice 30}\n{Fred 0}\n&{Ann 40}\n&{Jon 42}\n"
                              b"Sean\n{Sean 51}\n52\n{Rex true}\n"),
         ("live", live, b"pair {old 1 false} &{new:\xff\x00 7 true} 23\n"
-                        b"later &{new:\xff\x00 7 true} <nil> { 0 false}\n{raw:\xfe true}\n"),
+                        b"later {old 1 false} &{new:\xff\x00 7 true} <nil> { 0 false}\n{raw:\xfe true}\n"),
     ]
     bad = {
         "value_stringer": (
@@ -91,6 +95,13 @@ def main():
         "observed_return": (
             program('n, e := fmt.Println(card{}); fmt.Println(n, e == nil)', card),
             "non-scalar or named type:"),
+        # Unlike the ordered read(current) call above, reading an
+        # address-taken variable beside a call may see an ambiguous
+        # ordinary read ordering. Keep this neighboring graph refused.
+        "addressed_value_with_mutating_call": (
+            program('seed := card{amount: 7}; current := &seed; fmt.Println(seed, change(current))',
+                    card + '\nfunc change(rec *card) int { rec.amount = 9; return 23 }'),
+            FEATURE + " with sibling calls requires stable locals or direct calls over them"),
         "sibling_trap": (
             program('r := card{}; d := 10; b := []byte{0}; fmt.Println(r, 3/d + touch(b))',
                     card + '\nfunc touch(b []byte) int { b[0]=1; return 4 }'),
@@ -175,7 +186,7 @@ def main():
                 (proof / "go.stderr").write_bytes(oracle.stderr)
                 shutil.copytree(out, proof / "generated")
             shutil.rmtree(case)
-    print("PASS: unchanged Structs, record-copy/live pointee/nil/raw-byte control, 8 Go-valid atomic refusals")
+    print("PASS: unchanged Structs, same-call record snapshot/live pointee/nil/raw-byte control, 9 Go-valid atomic refusals")
 
 
 if __name__ == "__main__":
