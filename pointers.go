@@ -234,6 +234,9 @@ func (e Emitter) pointerAssign(n *ast.AssignStmt, p, path string) string {
 		}
 		return "{ let _g_ptr_target = " + p + "; let _g_ptr_rhs = " + e.eval(n.Rhs[0], t) + "; _g_ptr_target.with_mut(|_g_ptr_place| { " + dst + " = " + r + "; }); }\n"
 	}
+	if code := e.emitUnsignedPointerCompound(n, p, path); code != "" {
+		return code
+	}
 	switch n.Tok {
 	case token.ASSIGN:
 	case token.ADD_ASSIGN:

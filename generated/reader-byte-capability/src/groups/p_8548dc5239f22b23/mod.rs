@@ -1,0 +1,4 @@
+#[path="../../ported/bits/observe.rs"] mod f_695f24f7dff07513;
+pub use f_695f24f7dff07513::{g_state,g_dual,g_holder,g_Observe};
+#[path="../../ported/bits/window.rs"] mod f_68085d7bb3d8f2f1;
+pub use f_68085d7bb3d8f2f1::{g_beforeAliases};

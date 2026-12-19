@@ -372,6 +372,8 @@ type Compiler struct {
 	usesReaderIO         bool
 	usesNativeBufio      bool
 	nativeBufioGraph     bool
+	byteReaderCapability bool
+	unsignedPointerCompoundOrder bool
 	readerAtRecords      map[*types.Named]bool
 	usesSubtests         bool
 	usesTestPackets      bool
@@ -1625,7 +1627,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 		kind := e.readerKind(e.p.Info.TypeOf(f.Type))
 		buffered := kind == bufferedReader || kind == bufferedWriter
-		if !buffered && kind != noReader && kind != streamReader && kind != offsetReader && kind != streamWriter && kind != streamWriteCloser {
+		if !buffered && !(e.c.byteReaderCapability && kind == streamByteReader) && kind != noReader && kind != streamReader && kind != offsetReader && kind != streamWriter && kind != streamWriteCloser {
 			e.reject(f, "only exact Stream Reader, ReaderAt, Writer and WriteCloser fields are lowered")
 		}
 		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok && !buffered {
@@ -1860,6 +1862,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.TypeAssertExpr:
+		if code := e.readerByteAssertion(n); code != "" {
+			return code
+		}
 		if code := e.recursiveAnyAssertion(n); code != "" {
 			return code
 		}
@@ -3404,6 +3409,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = nativeByteTrimFeature
 		case e.c.nativeBufioGraph:
 			guardedBuiltinGraph = "typed native bufio"
+		case e.c.unsignedPointerCompoundOrder:
+			guardedBuiltinGraph = unsignedPointerCompoundFeature
 		case e.c.namedStockTestMode:
 			guardedBuiltinGraph = namedStockUnitFeature
 		case len(e.c.openScalarAPI) != 0:
@@ -4940,6 +4947,8 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectNativeBufioGraph()
+	c.collectByteReaderCapability()
+	c.collectUnsignedPointerCompounds()
 	c.collectRecursiveRecords()
 	c.checkRecursiveRecordCaptures()
 	c.collectRecursiveAnyCallbacks()

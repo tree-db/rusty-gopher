@@ -16,6 +16,8 @@ func (e Emitter) mutableDirectIOField(x ast.Expr) bool {
 		return false
 	}
 	switch e.readerKind(e.p.Info.TypeOf(sel)) {
+	case streamByteReader:
+		return e.c.byteReaderCapability
 	case streamReader, streamWriter:
 		return true
 	}
