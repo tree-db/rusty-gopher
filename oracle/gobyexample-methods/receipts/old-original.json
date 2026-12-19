@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"methods.go","line":36,"column":24,"detail":"promoted, interface or pointer calls are not direct value-receiver calls"}

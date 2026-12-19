@@ -160,6 +160,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		recordArray        bool            // a new plain-record array value or element read
 		recordVararg       bool            // a typed variadic call with plain record elements
 		nestedAnon         bool            // an anonymous test row in the extended nested-record subset
+		pointerValueMethod bool            // a checked implicit record dereference
 	}
 	memo := map[ast.Expr]flags{}
 	var readerAtOrder *readerAtSiblingOrder
@@ -248,6 +249,11 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 					}
 					visitPlace(p.X)
 					return false
+				}
+				if e.pointerValueMethodRecord(sel) != nil {
+					f.pointerValueMethod = true
+					f.snapshot = true
+					f.freeSnapshot = f.freeSnapshot || callDepth == 0
 				}
 				if sel != nil && sel.Kind() == types.MethodVal && e.slotVar(p.X) != nil && e.ptrElem(sel.Obj().Type().(*types.Signature).Recv().Type()) != nil {
 					return false
@@ -403,6 +409,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.recordArray = old.recordArray || f.recordArray
 			old.recordVararg = old.recordVararg || f.recordVararg
 			old.nestedAnon = old.nestedAnon || f.nestedAnon
+			old.pointerValueMethod = old.pointerValueMethod || f.pointerValueMethod
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
@@ -411,6 +418,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.format = max(old.format, f.format)
 			old.paddedFormat = old.paddedFormat || f.paddedFormat
 			old.featureGraphEffect = old.featureGraphEffect || f.featureGraphEffect
+		}
+		if len(group) > 1 && (old.pointerValueMethod || e.c.pointerValueMethodOrderGraph) {
+			checkFeatureOrder(group, pointerValueMethodOrder)
 		}
 		if len(group) > 1 && len(e.c.sliceDirectRanges) != 0 {
 			e.checkSiblingTrapOrder(group, e.c.sliceDirectRangeFeature()+" graph mixes calls with potentially trapping operands")
