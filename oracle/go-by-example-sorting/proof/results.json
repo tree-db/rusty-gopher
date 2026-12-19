@@ -1,0 +1,45 @@
+{
+  "atomic_refusals_after_go_runs": [
+    "grouped",
+    "named",
+    "order",
+    "rebind",
+    "results",
+    "selected"
+  ],
+  "compiler_sha256": "dbea8b02e7da12e1877ab6ef4137e90c7d2f84ac20d5a37ba061f15caae621ae",
+  "default_translation": true,
+  "deterministic_complete_rust_output": true,
+  "go": "go1.26.3 linux/amd64 v1",
+  "logs_sha256": {
+    "base64": "4ad01307d127babcd30b371d2a388de9c29b0771457b331802a686825cce1b9c",
+    "index": "bc7e7ccdf9a4394c34aecb5e4015582cf13a3d258f588d3ac97eef197d735bb0",
+    "sorting": "e62da25408e48545b2f97c6561cf54ae2c72fbf7f4b7b30ddb7b053238ba4034"
+  },
+  "qualified_stdout_sha256": {
+    "control": {
+      "debug": "61c5d1649ee67c8f0acc8691d37d06f75167591981e3e5d5a4e0cb91b8054e79",
+      "go": "61c5d1649ee67c8f0acc8691d37d06f75167591981e3e5d5a4e0cb91b8054e79",
+      "release": "61c5d1649ee67c8f0acc8691d37d06f75167591981e3e5d5a4e0cb91b8054e79"
+    },
+    "original": {
+      "debug": "90537664ac1f190558b807bff9933a0cee9c789de522b3cafa3c37b4f2262fcc",
+      "go": "90537664ac1f190558b807bff9933a0cee9c789de522b3cafa3c37b4f2262fcc",
+      "release": "90537664ac1f190558b807bff9933a0cee9c789de522b3cafa3c37b4f2262fcc"
+    }
+  },
+  "regressions": {
+    "base64_original_raw_and_offset_capacity_mutants": "pass with nine atomic negatives",
+    "closed_generic_slice_index": "pass; generated crate matched; fourteen atomic negatives; full Generics still refuses List"
+  },
+  "rust": "1.93.1",
+  "rust_path_contains_go": false,
+  "source_blobs_manifest_sha256": "22e1b5b66a7c0c100ec2382a883b41ad85bfac0b9c22cb56adbe4dcff4664fed",
+  "source_commit": "60bf8c93ac59e948cb8c6fef23c415f62f34fc02",
+  "source_qualification_note": "Compiled this exact source tree before this evidence-only archive.",
+  "source_tree": "0cf79935e9c57f03e6d288ef3ea6e54c06a428d6",
+  "unchanged_complete_upstream_command": true,
+  "upstream": "https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/examples/sorting/sorting.go",
+  "upstream_git_blob": "f022982a69eca6e9edfcdf146becc334830602f1",
+  "upstream_sha256": "6c73638d79cf799d8de01597c9ffc53d2720e328cdfce6fb2da1301b35934805"
+}

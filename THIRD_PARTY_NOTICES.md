@@ -150,3 +150,5 @@ is archived in `upstream/natural-v100` under its included [Apache 2.0 license](u
 The Luno Workflow graph sources in `upstream/luno-graph-97e3cbb2` are redistributed under their [upstream license](upstream/luno-graph-97e3cbb2/LICENSE).
 
 [Go by Example: Values](upstream/gobyexample-values-0383d41/SOURCE.md), including the mechanically adapted [generated Rust](generated/go-example-values), is attributed to Mark McGranaghan and retained under [CC BY 3.0 Unported](https://creativecommons.org/licenses/by/3.0/).
+
+The complete [generated Sorting crate](generated/go-by-example-sorting) is a mechanical adaptation of [Go by Example: Sorting at `0383d41e`](https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/examples/sorting/sorting.go), attributed to Mark McGranaghan under [CC BY 3.0 Unported](https://creativecommons.org/licenses/by/3.0/) as documented in the [pinned upstream README](https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/README.md#license).
