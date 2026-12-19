@@ -17,7 +17,8 @@ Arbo and Trifles files archived with agnivade v1.2.0:
 The third dependency, [agnivade/levenshtein v1.2.1](https://github.com/agnivade/levenshtein/tree/813c5d3147488182a4d0d6aea81fc9f28d330cc1),
 has the same production source blob `861f409dd2b7aab0a75eba029de391c877cc244a`
 and module blob `f71f642b7f47cb1df49b1287dc56fc014c4eb1e6`
-as v1.2.0. Its production source imports `unicode/utf8`; this compiler
-packet intentionally does not certify any transitive initializer. The
-qualification verifier replays all original Go units and fuzz seeds, then
-requires the native translation to refuse before producing output.
+as v1.2.0. Its only production import, `unicode/utf8`, is an import-free
+stock leaf already in Go's `testing` graph. Both compiled archives are
+checked for initialization tasks before omission. The verifier replays
+both unchanged unit roots in Go and Go-free Rust, with the two fuzz
+seed roots qualified in Go only. No original source or test is edited.

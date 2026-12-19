@@ -43,7 +43,7 @@ GO
  printf 'package sideeffect\nfunc init() { panic("observed transitive initialization") }\n' > "$w/$kind/trans/effect.go"
 }
 
-for x in pure same-line local-init var-init transitive retained globals otherroot blank dotted annotated; do fixture "$x"; done
+for x in pure same-line local-init var-init transitive retained globals otherroot blank dotted annotated stock stock-init stock-blank stock-outside stock-chain; do fixture "$x"; done
 cat >>"$w/local-init/dep/plain.go" <<'GO'
 func init() { panic("observed direct initialization") }
 GO
@@ -97,9 +97,38 @@ GO
 # its Go function symbols escape that component.
 sed -i 's@example.invalid/benchdep@example.invalid/benchdep.v2@g'  "$w/same-line/active/go.mod" "$w/same-line/active/good_test.go" "$w/same-line/dep/go.mod"
 
+# A named stock leaf already in the Go harness does not add initialization.
+# An import outside that closure, a deeper edge, and a blank import still
+# refuse, even if the benchmark is unreachable from any selected unit.
+for x in stock stock-init; do
+cat >"$w/$x/dep/plain.go" <<'GO'
+package benchdep
+import utf "unicode/utf8"
+func Read() int { return utf.RuneCountInString("€") + 38 }
+GO
+done
+cat >>"$w/stock-init/dep/plain.go" <<'GO'
+func init() { panic("observed direct initialization with stock import") }
+GO
+cat >"$w/stock-blank/dep/plain.go" <<'GO'
+package benchdep
+import _ "unicode/utf8"
+func Read() int { return 39 }
+GO
+cat >"$w/stock-outside/dep/plain.go" <<'GO'
+package benchdep
+import "unicode/utf16"
+func Read() int { return utf16.RuneLen('€') + 38 }
+GO
+cat >"$w/stock-chain/dep/plain.go" <<'GO'
+package benchdep
+import "strings"
+func Read() int { return len(strings.TrimSpace(" a ")) + 38 }
+GO
+
 gotest() { (cd "$w/$1/active"; go test -p 1 -count=1 -run '^TestGood$' -v .); }
-for x in pure same-line retained globals otherroot blank dotted annotated; do gotest "$x" >"$w/go-$x.log"; grep -F -- '--- PASS: TestGood' "$w/go-$x.log"; done
-for x in local-init var-init transitive; do
+for x in pure same-line retained globals otherroot blank dotted annotated stock stock-blank stock-outside stock-chain; do gotest "$x" >"$w/go-$x.log"; grep -F -- '--- PASS: TestGood' "$w/go-$x.log"; done
+for x in local-init var-init transitive stock-init; do
  rc=0
  gotest "$x" >"$w/go-$x.log" 2>&1 || rc=$?
  [[ $rc != 0 ]]
@@ -112,6 +141,14 @@ translate() { "$c" translate --source "$w/$1/active" --package . --tests "$2" --
 translate pure unit-examples pure-rust
 translate pure unit-examples pure-twin
 diff -rq "$w/pure-rust" "$w/pure-twin"
+translate stock unit-examples stock-rust
+python3 -I - "$w/stock-rust/go2rust-test-selection.json" <<'PYSTOCK'
+import json,sys
+from pathlib import Path
+entry,=json.loads(Path(sys.argv[1]).read_text())['omitted_benchmark_imports']
+assert entry['import_path']=='example.invalid/benchdep'
+assert entry['stock_test_harness_imports']==['unicode/utf8']
+PYSTOCK
 translate same-line unit-examples same-order
 for i in {1..24}; do
  translate same-line unit-examples "again-$i"
@@ -154,6 +191,10 @@ refuse() {
 refuse local-init unit-examples reject-init 'explicit init'
 refuse var-init unit-examples reject-var 'package variables or imports'
 refuse transitive unit-examples reject-transitive 'import-free Go dependency'
+refuse stock-init unit-examples reject-stock-init 'explicit init'
+refuse stock-blank unit-examples reject-stock-blank 'unexpected source import'
+refuse stock-outside unit-examples reject-stock-outside 'unexpected unicode/utf16'
+refuse stock-chain unit-examples reject-stock-chain 'unexpected strings'
 refuse retained unit-examples reject-retained 'unsupported import example.invalid/benchdep'
 refuse globals unit-examples reject-global 'unsupported import example.invalid/benchdep'
 refuse otherroot unit-examples reject-otherroot 'unsupported import example.invalid/benchdep'
@@ -173,10 +214,12 @@ mkdir -- "$w/tools" "$w/home"
 for tool in cargo rustc rustdoc; do ln -s "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s "$(command -v "$tool")" "$w/tools/$tool"; done
 if PATH="$w/tools" command -v go >/dev/null; then echo 'Go unexpectedly on native PATH' >&2; exit 1; fi
-rm -rf "$w/"{pure,same-line,local-init,var-init,transitive,retained,globals,otherroot,blank,dotted,annotated}
+rm -rf "$w/"{pure,same-line,local-init,var-init,transitive,retained,globals,otherroot,blank,dotted,annotated,stock,stock-init,stock-blank,stock-outside,stock-chain}
 for cfg in debug release; do
  opts=(); [[ $cfg != release ]] || opts=(--release)
  env -i HOME="$w/home" PATH="$w/tools" CARGO_HOME="$w/home/cargo" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" test --manifest-path "$w/pure-rust/Cargo.toml" --offline --locked --lib "${opts[@]}" > "$w/native-$cfg.log"
  grep -F 'g_TestGood ... ok' "$w/native-$cfg.log"
+ env -i HOME="$w/home" PATH="$w/tools" CARGO_HOME="$w/home/cargo" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" test --manifest-path "$w/stock-rust/Cargo.toml" --offline --locked --lib "${opts[@]}" > "$w/stock-native-$cfg.log"
+ grep -F 'g_TestGood ... ok' "$w/stock-native-$cfg.log"
 done
-echo 'PASS: live original external unit in Go-free Rust, exact excluded helper/alias and leaf pins; 13 atomic scopes including real Go init effects and matching build tags; stable same-line helper order with a dotted dependency path'
+echo 'PASS: live original external unit in Go-free Rust, exact excluded helper/alias and leaf pins; 17 atomic scopes including real Go init effects and matching build tags; stable same-line helper order with a dotted dependency path'
