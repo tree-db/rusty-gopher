@@ -1,0 +1,68 @@
+{
+  "blob": "d63d656ccd81be5f053d244a28e2b427d7a65dee",
+  "compiler_sha256": "0af19fb63f0fced0a5fedd4c716e74133aa412e2a80a273f47071fb73edec68e",
+  "global_draw_repeats": 6,
+  "refusals": {
+    "control-flow": {
+      "code": "unsupported",
+      "column": 17,
+      "detail": "unsupported import math/rand/v2",
+      "line": 2,
+      "path": "main.go"
+    },
+    "function-value": {
+      "code": "unsupported",
+      "column": 17,
+      "detail": "unsupported import math/rand/v2",
+      "line": 2,
+      "path": "main.go"
+    },
+    "method-value": {
+      "code": "unsupported",
+      "column": 17,
+      "detail": "unsupported import math/rand/v2",
+      "line": 2,
+      "path": "main.go"
+    },
+    "nonpositive-bound": {
+      "code": "unsupported",
+      "column": 17,
+      "detail": "unsupported import math/rand/v2",
+      "line": 2,
+      "path": "main.go"
+    },
+    "source-mutation": {
+      "code": "unsupported",
+      "column": 17,
+      "detail": "unsupported import math/rand/v2",
+      "line": 2,
+      "path": "main.go"
+    },
+    "unproved-bound": {
+      "code": "unsupported",
+      "column": 17,
+      "detail": "unsupported import math/rand/v2",
+      "line": 2,
+      "path": "main.go"
+    }
+  },
+  "results": {
+    "constant-zero": {
+      "debug": 4,
+      "go": 4,
+      "release": 4
+    },
+    "original": {
+      "debug": 6,
+      "go": 6,
+      "release": 6
+    },
+    "shared-pcg": {
+      "debug": 130,
+      "go": 130,
+      "release": 130
+    }
+  },
+  "source": "77ab19c6defebea5fce189c6762d9b5cf90661023d51879810122bfb408f363d",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}
