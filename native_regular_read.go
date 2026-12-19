@@ -20,6 +20,7 @@ type nativeRegularReadPlan struct {
 	main, check *ast.FuncDecl
 	imports     map[*ast.ImportSpec]bool
 	body        string
+	write       bool
 }
 
 type regularReadKind uint8
@@ -173,6 +174,14 @@ func (l *regularReadLowerer) confirms(stmt ast.Stmt, err *types.Var) bool {
 }
 
 func (l *regularReadLowerer) path(c *ast.CallExpr) (string, bool) {
+	leaf, ok := l.tempLeaf(c)
+	if !ok {
+		return "", false
+	}
+	return "crate::go_regular_read::temp_leaf(" + rustByteLiteral(leaf) + ")", true
+}
+
+func (l *regularReadLowerer) tempLeaf(c *ast.CallExpr) (string, bool) {
 	if !l.stock(c, "path/filepath", "Join") || len(c.Args) != 2 {
 		return "", false
 	}
@@ -184,7 +193,7 @@ func (l *regularReadLowerer) path(c *ast.CallExpr) (string, bool) {
 	if !ok || leaf == "" || leaf == "." || leaf == ".." || len(leaf) > 255 || strings.ContainsAny(leaf, "/\x00") {
 		return "", false
 	}
-	return "crate::go_regular_read::temp_leaf(" + rustByteLiteral(leaf) + ")", true
+	return leaf, true
 }
 
 func (l *regularReadLowerer) first(c *ast.CallExpr) (regularReadValue, bool) {
@@ -481,6 +490,11 @@ func (c *Compiler) collectNativeRegularRead() {
 		if plan.main == nil || plan.check == nil || len(plan.main.Body.List) > 128 {
 			return
 		}
+		if rendered, ok := l.writeBody(plan.main.Body.List); ok {
+			plan.write = true
+			c.finishNativeRegularFiles(plan, rendered)
+			return
+		}
 		statements := plan.main.Body.List
 		var body strings.Builder
 		for i := 0; i < len(statements); i++ {
@@ -547,16 +561,24 @@ func (c *Compiler) collectNativeRegularRead() {
 		if l.owner == nil || !l.closed {
 			return
 		}
-		if c.heapProfileName != "" || c.stdlibCallAudit != nil || !c.literalNumericProfile() {
-			c.bad(plan.main.Pos(), "unsupported", regularReadFeature+" requires pinned Go1.26.3 Linux amd64-v1 without another profile or stdlib audit")
-		}
-		c.stampNativeRegularRead()
-		plan.body = "pub fn g_main() {\n#[cfg(not(all(target_os=\"linux\",target_arch=\"x86_64\")))]\ncompile_error!(\"regular-file proof requires Linux x86_64\");\n" + body.String() + "}\n"
-		c.nativeRegularRead = plan
+		c.finishNativeRegularFiles(plan, body.String())
 	}
 }
 
-func (c *Compiler) stampNativeRegularRead() {
+func (c *Compiler) finishNativeRegularFiles(plan *nativeRegularReadPlan, body string) {
+	feature := regularReadFeature
+	if plan.write {
+		feature = regularWriteFeature
+	}
+	if c.heapProfileName != "" || c.stdlibCallAudit != nil || !c.literalNumericProfile() {
+		c.bad(plan.main.Pos(), "unsupported", feature+" requires pinned Go1.26.3 Linux amd64-v1 without another profile or stdlib audit")
+	}
+	c.stampNativeRegularFiles(feature)
+	plan.body = "pub fn g_main() {\n#[cfg(not(all(target_os=\"linux\",target_arch=\"x86_64\")))]\ncompile_error!(\"regular-file proof requires Linux x86_64\");\n" + body + "}\n"
+	c.nativeRegularRead = plan
+}
+
+func (c *Compiler) stampNativeRegularFiles(feature string) {
 	cmd := c.literalNumericDriver("env", "GOROOT")
 	out, err := cmd.Output()
 	root := strings.TrimSpace(string(out))
@@ -589,13 +611,21 @@ func (c *Compiler) stampNativeRegularRead() {
 	data, _ := json.MarshalIndent(struct {
 		Profile string            `json:"profile"`
 		Sources map[string]string `json:"go_source_sha256"`
-	}{regularReadFeature, pins}, "", "  ")
-	c.files["go2rust-regular-read-profile.json"] = append(data, '\n')
+	}{feature, pins}, "", "  ")
+	path := "go2rust-regular-read-profile.json"
+	if feature == regularWriteFeature {
+		path = "go2rust-regular-write-profile.json"
+	}
+	c.files[path] = append(data, '\n')
 }
 
 func (c *Compiler) emitNativeRegularRead(out *strings.Builder) {
 	if c.nativeRegularRead != nil {
 		out.WriteString("mod go_regular_read;\n")
-		c.files["src/go_regular_read.rs"] = []byte(nativeRegularReadRuntime)
+		runtime := nativeRegularReadRuntime
+		if c.nativeRegularRead.write {
+			runtime += nativeRegularWriteRuntime
+		}
+		c.files["src/go_regular_read.rs"] = []byte(runtime)
 	}
 }
