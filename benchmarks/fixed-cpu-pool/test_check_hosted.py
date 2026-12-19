@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Regression controls for verifying recorded hosted timing summaries."""
+import json
+from pathlib import Path
+import runpy
+import unittest
+
+HERE = Path(__file__).resolve().parent
+ARCHIVE = HERE/"recorded/hosted-50555367240"
+CHECKER = runpy.run_path(str(HERE/"check_hosted.py"))
+
+
+class TimingSummary(unittest.TestCase):
+    def setUp(self):
+        self.data = json.loads((ARCHIVE/"inputs.json").read_text())
+        self.summary = json.loads((ARCHIVE/"summary.json").read_text())
+        key = CHECKER["IDENTITY"]
+        self.raw = list(CHECKER["rows"](ARCHIVE/"raw.tsv", key+["sample", "ns"]))
+        self.equality = list(CHECKER["rows"](
+            ARCHIVE/"equality.tsv", key+["matched_iterations", "observed_indexed_values_sha256"]))
+
+    def verify(self):
+        return CHECKER["check"](self.data, self.raw, self.equality, self.summary)
+
+    def test_published_one_core_receipt(self):
+        self.assertEqual(self.verify(), (48, 144))
+
+    def test_plausible_positive_ratio_is_not_enough(self):
+        self.summary["fine/one"]["reused_rust_over_go_paired"] *= 1.001
+        with self.assertRaisesRegex(RuntimeError, "summary does not match raw timings"):
+            self.verify()
+
+    def test_ratio_of_aggregate_medians_is_not_paired(self):
+        row = self.summary["fine/one"]
+        wrong = row["rust_fresh_ns"] / row["go_fresh_ns"]
+        self.assertNotEqual(wrong, row["fresh_rust_over_go_paired"])
+        row["fresh_rust_over_go_paired"] = wrong
+        with self.assertRaisesRegex(RuntimeError, "summary does not match raw timings"):
+            self.verify()
+
+    def test_swapped_language_arm_rejected(self):
+        row = self.summary["idle/one"]
+        self.assertNotEqual(row["go_fresh_ns"], row["rust_fresh_ns"])
+        row["go_fresh_ns"], row["rust_fresh_ns"] = row["rust_fresh_ns"], row["go_fresh_ns"]
+        with self.assertRaisesRegex(RuntimeError, "summary does not match raw timings"):
+            self.verify()
+
+    def test_four_core_results_are_recomputed_separately(self):
+        self.data["cpu_masks"] = {"one":"1", "four":"1,2,3,4"}
+        self.data["four_core_skip_reason"] = None
+        self.data["topology"] = [dict(cpu=i, socket=0, core_id=i) for i in range(1,5)]
+        self.data["cpu_quota"] = dict(status="verified-unlimited",
+                                     cpu_max_levels=[], visible_levels_expected=1,
+                                     root_cpu_max_not_applicable=True,
+                                     effective_visible_cores=None)
+        self.raw += [dict(row, cores="four", ns=str(2*int(row["ns"]))) for row in self.raw]
+        self.equality += [dict(row, cores="four") for row in self.equality]
+        for case, row in tuple(self.summary.items()):
+            self.summary[case.replace("/one", "/four")] = {
+                metric:2*value if metric.endswith("_ns") else value
+                for metric,value in row.items()
+            }
+        self.assertEqual(self.verify(), (96, 288))
+
+        # Both scopes continue to have the expected keys and positive values.
+        one, four = self.summary["coarse/one"], self.summary["coarse/four"]
+        self.summary["coarse/one"], self.summary["coarse/four"] = four, one
+        with self.assertRaisesRegex(RuntimeError, "summary does not match raw timings"):
+            self.verify()
+
+
+if __name__ == "__main__":
+    unittest.main()

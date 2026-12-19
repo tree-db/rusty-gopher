@@ -55,6 +55,34 @@ def verify_quota(quota):
     return state, reported
 
 
+def middle(values):
+    ordered = sorted(values)
+    half = len(ordered)//2
+    return ordered[half] if len(ordered)%2 else (ordered[half-1]+ordered[half])/2
+
+
+def verify_timing_summary(samples, masks, summary):
+    # Read the raw groups themselves; do not import the producer or divide
+    # overall medians. Every ratio compares arms in the same native round.
+    for case, mask in itertools.product(CASES, masks):
+        per_round = [
+            {arm: middle(samples[(case, mask, r)+arm].values()) for arm in VARIANTS}
+            for r in range(ROUND_COUNT)
+        ]
+        calculated = {f"{language}_{protocol}_ns": middle(row[language,protocol] for row in per_round)
+                      for language,protocol in VARIANTS}
+        for protocol in ("fresh", "reused"):
+            calculated[f"{protocol}_rust_over_go_paired"] = middle(
+                row["rust",protocol] / row["go",protocol] for row in per_round)
+        for language in ("go", "rust"):
+            calculated[f"{language}_fresh_over_reused_paired"] = middle(
+                row[language,"fresh"] / row[language,"reused"] for row in per_round)
+        stored = summary[f"{case}/{mask}"]
+        for field, value in calculated.items():
+            need(stored[field] == value,
+                 ("summary does not match raw timings", case, mask, field, stored[field], value))
+
+
 def check(data, raw_rows, equality_rows, summary):
     need(data["go_version"] == "go version go1.26.3 linux/amd64" and
          data["rust_version"].split()[:2] == ["rustc", "1.93.1"] and
@@ -98,21 +126,23 @@ def check(data, raw_rows, equality_rows, summary):
 
     expected = {(a,b,r,e,f) for a,b,r,(e,f) in
                 itertools.product(CASES, masks, range(ROUND_COUNT), VARIANTS)}
-    keys = defaultdict(set)
+    samples = defaultdict(dict)
     orders = {}
     for row in raw_rows:
         key = row["case"], row["cores"], int(row["round"]), row["language"], row["protocol"]
         sample, order = int(row["sample"]), int(row["order"])
         need(key in expected and 0 <= sample < SAMPLE_COUNT and 0 <= order < len(VARIANTS),
              "raw observation outside matrix")
-        need(sample not in keys[key] and int(row["ns"]) > 0, "duplicate or invalid timing")
+        ns = int(row["ns"])
+        need(sample not in samples[key] and ns > 0, "duplicate or invalid timing")
         need(orders.setdefault(key, order) == order, "inconsistent counterbalance order")
-        keys[key].add(sample)
-    need(set(keys) == expected and all(len(v) == SAMPLE_COUNT for v in keys.values()),
+        samples[key][sample] = ns
+    need(set(samples) == expected and all(len(v) == SAMPLE_COUNT for v in samples.values()),
          "incomplete raw paired observations")
     for case, mask, r in itertools.product(CASES, masks, range(ROUND_COUNT)):
         need({orders[case,mask,r,e,f] for e,f in VARIANTS} == set(range(len(VARIANTS))),
              "incomplete counterbalance order")
+    verify_timing_summary(samples, masks, summary)
 
     hashes = {case: hashlib.sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest()
               for case, values in data["expected_indexed_values"].items()}
@@ -138,7 +168,7 @@ def main():
     equality, timings = check(data, rows(root/"raw.tsv", IDENTITY+["sample","ns"]),
                               rows(root/"equality.tsv", IDENTITY+["matched_iterations",
                                    "observed_indexed_values_sha256"]), summary)
-    print(f"Verified {equality} native indexed-output receipts, {timings} paired timing samples.")
+    print(f"Verified {equality} native indexed-output receipts and recomputed summaries from {timings} paired timing samples.")
     if data["four_core_skip_reason"] is not None:
         print("Four-core result omitted: " + data["four_core_skip_reason"])
 
