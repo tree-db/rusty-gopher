@@ -1,0 +1,5 @@
+Repository: https://github.com/zyedidia/generic
+Commit: fa8e3265198be8ef21f42badd2a087cb042f82f9
+The selected stack subpackage contains both original Go files. The root
+go.mod, go.sum and MIT LICENSE are also unmodified. The rest of the module
+is not required by this selected package.

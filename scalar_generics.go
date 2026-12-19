@@ -27,6 +27,7 @@ type genericSpec struct {
 	totalByteIndexPrefix int64
 }
 type genericDecl struct {
+	mutable       *mutableRecordPlan
 	branch        *branchGeneric
 	node          *ast.FuncDecl
 	pkg           *Package
@@ -134,6 +135,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		c.bad(f.Pos(), "unsupported", "generic function must be a local function with a body")
 	}
 	sig := fn.Type().(*types.Signature)
+	if m := c.mutableRecordCtors[fn.Origin()]; m != nil {
+		return &genericDecl{node: f, pkg: p, origin: sig, mutable: m}
+	}
 	if b := branchGenericDecl(p, f, sig); b != nil {
 		c.branchGenericOrder = true
 		return &genericDecl{node: f, pkg: p, origin: sig, branch: b}
@@ -346,7 +350,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.scalarAddress || gd.branch != nil) {
+								if gd := decls[fn]; gd != nil && (gd.scalarAddress || gd.branch != nil || gd.mutable != nil) {
 									id = q
 								}
 							}
@@ -360,6 +364,11 @@ func (c *Compiler) collectGenericCalls() {
 							return true
 						}
 						gd := decls[fn]
+						if gd != nil && gd.mutable != nil {
+							c.bindMutableCtor(call, id, gd, instance)
+							direct[id] = true
+							return true
+						}
 						if gd != nil && gd.branch != nil {
 							c.bindBranch(call, id, gd, instance)
 							direct[id] = true
@@ -453,6 +462,12 @@ func (e Emitter) actualType(t types.Type) types.Type {
 	case *types.TypeParam:
 		if a := e.genericActual[v]; a != nil {
 			return a
+		}
+	case *types.Pointer:
+		if e.mutableRecordEmission {
+			if a := e.actualType(v.Elem()); a != v.Elem() {
+				return types.NewPointer(a)
+			}
 		}
 	case *types.Slice:
 		if a := e.actualType(v.Elem()); a != v.Elem() {

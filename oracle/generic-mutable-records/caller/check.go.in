@@ -1,0 +1,41 @@
+// Independent typed Go client, not a replacement for the upstream tests.
+package portconsumer
+
+import "github.com/zyedidia/generic/stack"
+
+func IntCase() bool {
+	p := stack.New[int]()
+	p.Push(11)
+	p.Push(21)
+	same := p
+	first := same.Pop()
+	p.Push(31)
+	copied := p.Copy()
+	shallow := *p
+	previous := p.Pop()
+	p.Push(41)
+
+	var empty stack.Stack[int]
+	_, wasPresent := empty.TryPeek() // implicit receiver address
+	empty.Push(7)
+	fromZero := empty.Pop()
+	copyValue := copied.Peek()
+	shallowValue := (&shallow).Peek() // explicit receiver address
+	pValue := p.Peek()
+	return first == 21 && previous == 31 && copyValue == 31 &&
+		shallowValue == 41 && pValue == 41 && fromZero == 7 && !wasPresent
+}
+
+func StringCase() bool {
+	p := stack.New[string]()
+	p.Push("")
+	p.Push("\x00\xff")
+	first, wasPresent := p.TryPop()
+	empty, stored := p.TryPop()
+	_, underflow := p.TryPop()
+	var implicit stack.Stack[string]
+	implicit.Push("ok")
+	actual := implicit.Peek()
+	return first == "\x00\xff" && wasPresent && empty == "" &&
+		stored && !underflow && actual == "ok"
+}

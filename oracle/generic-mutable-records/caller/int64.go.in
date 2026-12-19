@@ -1,0 +1,5 @@
+package negativeint64
+
+import "github.com/zyedidia/generic/stack"
+
+func Unsupported() int { p := stack.New[int64](); return p.Size() }

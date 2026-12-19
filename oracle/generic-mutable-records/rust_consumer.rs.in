@@ -1,0 +1,198 @@
+// Independent consumer for the finite public emitted API: only public
+// methods operate on stack storage. No Go code, FFI, or copied stack logic.
+use go2rust_output::go_ptr::Ptr;
+use go2rust_output::go_string::Str;
+use go2rust_output::p_f8929bbf0517e3e9 as port;
+
+trait Model: Clone {
+    type Value: Clone;
+
+    fn new() -> Self;
+    fn zero() -> Self;
+    fn nil() -> Self;
+    fn value_copy(&self) -> Self;
+    fn copy(&self) -> Self;
+    fn push(&self, x: Self::Value);
+    fn pop(&self) -> Self::Value;
+    fn peek(&self) -> Self::Value;
+    fn try_pop(&self) -> (Self::Value, bool);
+    fn try_peek(&self) -> (Self::Value, bool);
+    fn size(&self) -> i64;
+    fn empty(&self) -> bool;
+}
+
+macro_rules! consumer {
+    ($wrapper:ident, $v:ty, $record:ident, $new:ident) => {
+        #[derive(Clone)]
+        struct $wrapper(Ptr<port::$record>);
+        impl Model for $wrapper {
+            type Value = $v;
+            fn new() -> Self {
+                Self(port::$new())
+            }
+            fn zero() -> Self {
+                Self(Ptr::new(port::$record::default()))
+            }
+            fn nil() -> Self {
+                Self(Ptr::default())
+            }
+            fn value_copy(&self) -> Self {
+                Self(Ptr::new(self.0.with(Clone::clone)))
+            }
+            fn copy(&self) -> Self {
+                Self(port::$record::g_Copy(self.0.clone()))
+            }
+            fn push(&self, x: $v) {
+                port::$record::g_Push(self.0.clone(), x)
+            }
+            fn pop(&self) -> $v {
+                port::$record::g_Pop(self.0.clone())
+            }
+            fn peek(&self) -> $v {
+                port::$record::g_Peek(self.0.clone())
+            }
+            fn try_pop(&self) -> ($v, bool) {
+                port::$record::g_TryPop(self.0.clone())
+            }
+            fn try_peek(&self) -> ($v, bool) {
+                port::$record::g_TryPeek(self.0.clone())
+            }
+            fn size(&self) -> i64 {
+                port::$record::g_Size(self.0.clone())
+            }
+            fn empty(&self) -> bool {
+                port::$record::g_Empty(self.0.clone())
+            }
+        }
+    };
+}
+consumer!(IntStack, i64, __rg_record_g_Stack_int, __rg_ctor_g_New_int);
+consumer!(StrStack, Str, __rg_record_g_Stack_string, __rg_ctor_g_New_string);
+
+fn random(r: &mut u64) -> u64 {
+    let mut x = *r;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *r = x;
+    x
+}
+
+fn hex(s: Str) -> String {
+    s.bytes().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn shallow<M: Model>(a: M::Value, b: M::Value, c: M::Value, text: impl Fn(M::Value) -> String) {
+    let base = M::new();
+    base.push(a.clone());
+    base.push(b.clone());
+    let shadow = base.value_copy();
+    let independent = base.copy();
+    base.pop();
+    base.push(c);
+    let observe = |phase| {
+        println!(
+            "shallow-{phase} {}/{}/{} {}/{}/{}",
+            text(base.peek()), text(shadow.peek()), text(independent.peek()),
+            base.size(), shadow.size(), independent.size()
+        );
+    };
+    observe("inplace");
+    for _ in 0..128 {
+        base.push(b.clone());
+    }
+    for _ in 0..128 {
+        base.pop();
+    }
+    base.pop();
+    base.push(a);
+    observe("detached");
+}
+
+fn nil_must_trap<M: Model>(value: M::Value) {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let nil = M::nil();
+    let operations: Vec<Box<dyn FnOnce() + '_>> = vec![
+        Box::new(|| { nil.push(value); }),
+        Box::new(|| { nil.pop(); }),
+        Box::new(|| { nil.peek(); }),
+        Box::new(|| { nil.try_pop(); }),
+        Box::new(|| { nil.try_peek(); }),
+        Box::new(|| { nil.copy(); }),
+        Box::new(|| { nil.empty(); }),
+        Box::new(|| { nil.size(); }),
+    ];
+    for op in operations {
+        let error = catch_unwind(AssertUnwindSafe(op)).expect_err("nil receiver succeeded");
+        let message = error.downcast_ref::<String>().map(String::as_str)
+            .or_else(|| error.downcast_ref::<&str>().copied());
+        assert!(message.is_some_and(|s| s.contains("nil Go pointer")), "{message:?}");
+    }
+}
+
+fn trace<M: Model>(seed: u64, items: &[M::Value], text: impl Fn(M::Value) -> String) {
+    let mut state = seed;
+    let zero = M::zero();
+    let mut h = [M::new(), zero.clone(), M::new(), M::new()];
+    println!("begin seed={seed:x} values={}", items.len());
+    let (v, ok) = zero.try_pop();
+    println!("zero {}/{}/{}/{}", zero.size(), zero.empty(), text(v), ok);
+
+    for i in 0..96 {
+        h[0].push(items[i % items.len()].clone());
+    }
+    h[1] = h[0].clone();
+    h[2] = h[0].copy();
+    for _ in 0..64 {
+        println!("drain {}", text(h[1].pop()));
+    }
+
+    for i in 0..4096 {
+        let x = random(&mut state);
+        let j = ((x >> 12) % h.len() as u64) as usize;
+        let p = h[j].clone();
+        let o = h[((x >> 28) % h.len() as u64) as usize].clone();
+        let v = &items[((x >> 37) % items.len() as u64) as usize];
+        let out = match x % 12 {
+            0..=3 => { p.push(v.clone()); String::new() }
+            4 => text(p.pop()),
+            5 => text(p.peek()),
+            6 => { let (v, ok) = p.try_pop(); format!("{}/{ok}", text(v)) }
+            7 => { let (v, ok) = p.try_peek(); format!("{}/{ok}", text(v)) }
+            8 => { h[j] = o.copy(); String::new() }
+            9 => { h[j] = o; String::new() }
+            10 => { p.pop();p.push(v.clone());String::new() }
+            11 => { h[j] = M::zero(); String::new() }
+            _ => unreachable!(),
+        };
+        print!("{i} {} {j} <{out}>", x % 12);
+        for p in &h {
+            let (v, ok) = p.try_peek();
+            print!(" {}/{}/{}/{ok}", p.size(), p.empty(), text(v));
+        }
+        println!();
+    }
+}
+
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some("nil") {
+        std::panic::set_hook(Box::new(|_| {}));
+        nil_must_trap::<IntStack>(0);
+        nil_must_trap::<StrStack>(Str::default());
+        return;
+    }
+    let arg = std::env::args().nth(1).expect("give a nonzero seed");
+    let n = u64::from_str_radix(arg.strip_prefix("0x").unwrap_or(&arg), 16).unwrap();
+    let tostr = |n: i64| n.to_string();
+    shallow::<IntStack>(11, 21, 31, tostr);
+    shallow::<StrStack>(Str::new(b"before"), Str::new(b"tail"), Str::new(b"\x00\xff"), hex);
+    trace::<IntStack>(n, &[0, 1, -1, i64::MIN, i64::MAX, 128, 99, 42], tostr);
+    let mut r = n.wrapping_add(0x9e3779b97f4a7c15);
+    let mut v = [b"".as_slice(), b"plain", b"\x00", b"\xed\xa0\x80", b"\xf0\x9f\x90\xb9"]
+        .map(Str::new).to_vec();
+    for _ in 0..16 {
+        let x = random(&mut r);
+        v.push(Str::new(&[x as u8, (x >> 8) as u8, (x >> 16) as u8, 0, 255][..((x >> 24) % 6) as usize]));
+    }
+    trace::<StrStack>(n, &v, hex);
+}
