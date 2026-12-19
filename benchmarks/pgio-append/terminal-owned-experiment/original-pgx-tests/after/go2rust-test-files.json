@@ -1,0 +1,137 @@
+{
+  "schema": "go2rust-test-files/v1",
+  "package": "github.com/jackc/pgx/v5/internal/pgio",
+  "files": [
+    {
+      "go": "internal/pgio/read_test.go",
+      "sha256": "2787138b5a658c7e7cb00835d362bf331180343d13e33722794606daacd2670c",
+      "selected": true,
+      "reason": "explicitly selected",
+      "roots": [
+        {
+          "name": "TestReaderReadsSequentially",
+          "kind": "unit",
+          "line": 9
+        },
+        {
+          "name": "TestReaderNegativeIntegers",
+          "kind": "unit",
+          "line": 38
+        },
+        {
+          "name": "TestReaderInsufficientBytesIsSticky",
+          "kind": "unit",
+          "line": 59
+        },
+        {
+          "name": "TestReaderEmptySource",
+          "kind": "unit",
+          "line": 84
+        },
+        {
+          "name": "TestReaderBytesNegativeCount",
+          "kind": "unit",
+          "line": 102
+        },
+        {
+          "name": "TestReaderValue",
+          "kind": "unit",
+          "line": 112
+        },
+        {
+          "name": "TestReaderValueInvalidLength",
+          "kind": "unit",
+          "line": 132
+        },
+        {
+          "name": "TestReaderValueTruncatedData",
+          "kind": "unit",
+          "line": 143
+        },
+        {
+          "name": "TestReaderCString",
+          "kind": "unit",
+          "line": 153
+        },
+        {
+          "name": "TestReaderCStringUnterminated",
+          "kind": "unit",
+          "line": 171
+        },
+        {
+          "name": "TestReaderCount",
+          "kind": "unit",
+          "line": 183
+        },
+        {
+          "name": "TestReaderFinishTrailingBytes",
+          "kind": "unit",
+          "line": 209
+        },
+        {
+          "name": "TestUintExact",
+          "kind": "unit",
+          "line": 217
+        },
+        {
+          "name": "TestUintExactWrongLength",
+          "kind": "unit",
+          "line": 229
+        }
+      ]
+    },
+    {
+      "go": "internal/pgio/write_test.go",
+      "sha256": "5e6c0905172257d79b8881f6fd04511ea93a4e9f85098496f7d6ad5182424585",
+      "selected": true,
+      "reason": "explicitly selected",
+      "roots": [
+        {
+          "name": "TestAppendUint16NilBuf",
+          "kind": "unit",
+          "line": 8
+        },
+        {
+          "name": "TestAppendUint16EmptyBuf",
+          "kind": "unit",
+          "line": 15
+        },
+        {
+          "name": "TestAppendUint16BufWithCapacityDoesNotAllocate",
+          "kind": "unit",
+          "line": 23
+        },
+        {
+          "name": "TestAppendUint32NilBuf",
+          "kind": "unit",
+          "line": 32
+        },
+        {
+          "name": "TestAppendUint32EmptyBuf",
+          "kind": "unit",
+          "line": 39
+        },
+        {
+          "name": "TestAppendUint32BufWithCapacityDoesNotAllocate",
+          "kind": "unit",
+          "line": 47
+        },
+        {
+          "name": "TestAppendUint64NilBuf",
+          "kind": "unit",
+          "line": 56
+        },
+        {
+          "name": "TestAppendUint64EmptyBuf",
+          "kind": "unit",
+          "line": 63
+        },
+        {
+          "name": "TestAppendUint64BufWithCapacityDoesNotAllocate",
+          "kind": "unit",
+          "line": 71
+        }
+      ]
+    }
+  ]
+}

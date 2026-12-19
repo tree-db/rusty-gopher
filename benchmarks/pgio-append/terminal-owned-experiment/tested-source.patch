@@ -1,0 +1,526 @@
+diff --git a/TERMINAL-BYTE-APPEND.md b/TERMINAL-BYTE-APPEND.md
+new file mode 100644
+index 00000000000..1cdc347d29c
+--- /dev/null
++++ b/TERMINAL-BYTE-APPEND.md
+@@ -0,0 +1,36 @@
++# Scoped terminal byte packing append proposal
++
++This is an opt-in heap-profile optimization, not support for a new append
++shape. A non-method, nongeneric production function must consist of one
++terminal `return append(p, ...)` over its ordinary by-value first `[]byte`
++parameter and `[]byte` result. At most 16 staged elements are plain byte
++parameters/constants or exact unsigned 8/16/32/64 parameter-to-byte
++conversions. There must be at least one nonzero, in-range literal right
++shift of such a parameter. No siblings can capture or observe the donor
++header before its destruction. Other shapes keep their old emission.
++
++On growth, the only special path is an offset-zero, unshared backing
++whose full length is exactly the Go header's capacity. Compute the same
++Go target capacity, truncate old spare, reserve without geometric Vec
++growth, zero the new spare, and write the already staged bytes. Shared,
++offset, cap-clipped, or nil headers take the same old growth path;
++preallocated spare still writes into the existing live backing.
++
++## Qualification, not a performance claim
++
++Use existing Go1.26.3 and Rust1.93.1 pins and independently accepted OLD
++and NEW compiler binaries. First run the typed proof tests,
++`verify-terminal-byte-append.sh OLD NEW`, the 285-row
++`verify-fixed-byte-append.sh NEW` replay, and real unmodified pgx originals
++with `verify-jackc-pgx-store.sh`. The latter's archived Rust comparison
++must be refreshed from exact candidate emission (never by hand):
++`write.rs` and `go_slice.rs` alone are expected to change.
++
++Then run the existing benchmark unmodified on one pinned CPU:
++`python3 benchmarks/pgio-append/run.py --before OLD --after NEW --out NEW_DIR --rounds 18 --cpu PIN --check-spare`.
++Keep the same 12 Go/old/new workload cells, per-cell checksum assertions
++and toolchain/hardware settings. Inspect allocation requests separately
++from elapsed time and report what happened in shared versus owned and
++spare versus growth cells. Existing Rust harness transfers the header on
++each call; an ordinary transpiled caller that still clones a live header
++may instead hit the fallback. Do not generalize from owned Rust runs.
+diff --git a/main.go b/main.go
+index d60f175200b..3443a16c035 100644
+--- a/main.go
++++ b/main.go
+@@ -114,6 +114,7 @@ type Compiler struct {
+ 	usesBoundedByteArrayAppend bool
+ 	usesStringAppend bool
+ 	stackAppendSites         map[*ast.CallExpr]bool
++	usesTerminalByteAppend  bool
+ 	usesLegacyStackAppend    bool
+ 	usesNumericWordRecord    bool
+ 	usesSliceHeaderCast      bool
+@@ -1032,6 +1033,7 @@ type Emitter struct {
+ 
+ 	byteFillLoop *ast.RangeStmt
+ 	byteLoopMoves map[*ast.CallExpr]*types.Var
++	terminalByteAppend *terminalByteAppendPlan
+ 	localRuneHeaderMoves map[*ast.CallExpr]*types.Var
+ 	endianTemps *endianTempPlan
+ 	localMarks *localBoolMarks
+@@ -2487,6 +2489,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
+ 					}
+ 					e.c.stackAppendSites[n] = true
+ 					receiver := "(" + host + ")"
++					if plan := e.terminalByteAppend; shortBytes && plan != nil && plan.call == n {
++						place := e.object(plan.buf, plan.buf.Name())
++						if host == "("+place+").clone()" {
++							e.c.usesTerminalByteAppend = true
++							return place + ".append_terminal_bytes(&[" + strings.Join(v, ", ") + "])"
++						}
++					}
+ 					if donor := e.localRuneHeaderMoves[n]; singleInt32 && donor != nil {
+ 						place := e.object(donor, donor.Name())
+ 						if host == "(" + place + ").clone()" {
+@@ -4293,6 +4302,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+ 	e.byteFillLoop = e.planByteFill(f, sig)
+ 	e.pureCursor = e.planPureByteCursor(f, sig)
+ 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
++	e.terminalByteAppend = nil
++	if e.production() && e.genericName == "" && e.c.heapClasses != "" {
++		e.terminalByteAppend = planTerminalByteAppend(e.p, f, sig, e.slots)
++	}
+ 	e.localRuneHeaderMoves = nil
+ 	if !e.test && e.genericName == "" && e.c.heapClasses != "" {
+ 		e.localRuneHeaderMoves = planLocalRuneHeaderMoves(e.p, f, sig, e.slots)
+@@ -5285,6 +5298,9 @@ func (c *Compiler) emit() {
+ 			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed
+ 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(borrowed, !legacyBorrowed)
+ 		}
++		if c.usesTerminalByteAppend {
++			ts += terminalByteAppendRuntime
++		}
+ 		if c.usesPointerZeroTail {
+ 			ts += pointerZeroTailRuntime
+ 		}
+diff --git a/oracle/terminal-byte-append/control.go.in b/oracle/terminal-byte-append/control.go.in
+new file mode 100644
+index 00000000000..8c529602786
+--- /dev/null
++++ b/oracle/terminal-byte-append/control.go.in
+@@ -0,0 +1,55 @@
++package main
++
++import (
++	"fmt"
++
++	pg "github.com/jackc/pgx/v5/internal/pgio"
++)
++
++type layout struct {
++	name              string
++	size, off, n, cap int
++	share             bool
++}
++
++func main() {
++	cases := []layout{
++		{"nil", -1, 0, 0, 0, false},
++		{"empty", 0, 0, 0, 0, false},
++		{"unique-spare", 16, 0, 3, 16, false},
++		{"unique-grow", 16, 0, 15, 16, false},
++		{"shared-spare", 16, 0, 3, 16, true},
++		{"shared-grow", 16, 0, 15, 16, true},
++		{"offset-spare", 16, 2, 3, 14, true},
++		{"offset-grow", 16, 3, 12, 13, false},
++		{"clipped-grow", 16, 0, 7, 8, false},
++	}
++	for _, c := range cases {
++		for _, width := range []int{2, 4, 8} {
++			var view, witness []byte
++			if c.size >= 0 {
++				raw := make([]byte, c.size)
++				for i := range raw {
++					raw[i] = byte(0xa0 + i)
++				}
++				view = raw[c.off : c.off+c.n : c.off+c.cap]
++				if c.share {
++					witness = raw
++				}
++			}
++			const word = uint64(0x0123456789abcdef)
++			switch width {
++			case 2:
++				view = pg.AppendUint16(view, uint16(word&0xffff))
++			case 4:
++				view = pg.AppendUint32(view, uint32(word&0xffffffff))
++			case 8:
++				view = pg.AppendUint64(view, word)
++			}
++			// A real alias must see writes with spare capacity, and not
++			// see the following returned-header write when growth detached.
++			view[0] ^= 0x40
++			fmt.Printf("%s|%d|%d|%d|%t|%x|%x\n", c.name, width, len(view), cap(view), view == nil, view[:cap(view)], witness)
++		}
++	}
++}
+diff --git a/oracle/terminal-byte-append/control.rs.in b/oracle/terminal-byte-append/control.rs.in
+new file mode 100644
+index 00000000000..f5de83ddd65
+--- /dev/null
++++ b/oracle/terminal-byte-append/control.rs.in
+@@ -0,0 +1,41 @@
++use go2rust_output::{go_slice::Slice, MODULE as pg};
++
++fn show(x: &Slice<u8>) -> String {
++    x.to_vec().iter().map(|v| format!("{v:02x}")).collect::<Vec<_>>().join("")
++}
++
++fn main() {
++    let cases = [
++        ("nil", None, 0, 0, 0, false),
++        ("empty", Some(0), 0, 0, 0, false),
++        ("unique-spare", Some(16), 0, 3, 16, false),
++        ("unique-grow", Some(16), 0, 15, 16, false),
++        ("shared-spare", Some(16), 0, 3, 16, true),
++        ("shared-grow", Some(16), 0, 15, 16, true),
++        ("offset-spare", Some(16), 2, 3, 14, true),
++        ("offset-grow", Some(16), 3, 12, 13, false),
++        ("clipped-grow", Some(16), 0, 7, 8, false),
++    ];
++    for (name, size, off, n, cap, share) in cases {
++        for width in [2, 4, 8] {
++            let mut view = Slice::default();
++            let mut witness = Slice::default();
++            if let Some(size) = size {
++                let raw = Slice::literal((0..size).map(|i| 0xa0+i as u8).collect());
++                view = raw.view(Some(off), Some(off+n), Some(off+cap));
++                if share { witness = raw; }
++                // When this block leaves, unique cases own that one header.
++            }
++            let word = 0x0123456789abcdef_u64;
++            view = match width {
++                2 => pg::g_AppendUint16(view, word as u16),
++                4 => pg::g_AppendUint32(view, word as u32),
++                8 => pg::g_AppendUint64(view, word),
++                _ => unreachable!(),
++            };
++            view.set(0, view.get(0)^0x40);
++            let bytes = view.view(None,Some(view.cap() as usize),None);
++            println!("{name}|{width}|{}|{}|{}|{}|{}", view.len(), view.cap(), view.is_nil(), show(&bytes), show(&witness));
++        }
++    }
++}
+diff --git a/terminal_byte_append.go b/terminal_byte_append.go
+new file mode 100644
+index 00000000000..addc53dabb2
+--- /dev/null
++++ b/terminal_byte_append.go
+@@ -0,0 +1,164 @@
++package main
++
++import (
++	"go/ast"
++	"go/constant"
++	"go/token"
++	"go/types"
++)
++
++type terminalByteAppendPlan struct {
++	call *ast.CallExpr
++	buf  *types.Var
++}
++
++// Own the original by-value header only within this one exact terminal
++// expression. Other Go headers still point to the same backing array;
++// runtime uniqueness, not the source proof, distinguishes those cases.
++func planTerminalByteAppend(p *Package, f *ast.FuncDecl, sig *types.Signature, slots map[*types.Var]bool) *terminalByteAppendPlan {
++	if f.Recv != nil || f.Type.TypeParams != nil || f.Body == nil || len(f.Body.List) != 1 ||
++		sig.Variadic() || sig.Params().Len() == 0 || sig.Results().Len() != 1 {
++		return nil
++	}
++	slice := types.NewSlice(types.Typ[types.Byte])
++	buf := sig.Params().At(0)
++	if buf.Name() == "" || buf.Name() == "_" || slots[buf] || !types.Identical(buf.Type(), slice) ||
++		sig.Results().At(0).Name() != "" || !types.Identical(sig.Results().At(0).Type(), slice) {
++		return nil
++	}
++	r, ok := f.Body.List[0].(*ast.ReturnStmt)
++	if !ok || len(r.Results) != 1 {
++		return nil
++	}
++	call, ok := ast.Unparen(r.Results[0]).(*ast.CallExpr)
++	if !ok || call.Ellipsis.IsValid() || len(call.Args) < 2 || len(call.Args) > 17 ||
++		!types.Identical(p.Info.TypeOf(call), slice) {
++		return nil
++	}
++	fn, direct := call.Fun.(*ast.Ident)
++	id, local := ast.Unparen(call.Args[0]).(*ast.Ident)
++	if !direct || !local || p.Info.Uses[fn] != types.Universe.Lookup("append") || p.Info.Uses[id] != buf {
++		return nil
++	}
++	formals := make(map[*types.Var]bool)
++	for i := 1; i < sig.Params().Len(); i++ {
++		v := sig.Params().At(i)
++		if !slots[v] {
++			formals[v] = true
++		}
++	}
++	shifted := false
++	for _, a := range call.Args[1:] {
++		ok, shift := terminalByteOperand(p, a, formals)
++		if !ok {
++			return nil
++		}
++		shifted = shifted || shift
++	}
++	if !shifted {
++		return nil // leave ordinary scalar/constant appends on their established path
++	}
++	return &terminalByteAppendPlan{call, buf}
++}
++
++func terminalUnsignedFormal(p *Package, x ast.Expr, formals map[*types.Var]bool) int64 {
++	id, ok := ast.Unparen(x).(*ast.Ident)
++	if !ok {
++		return 0
++	}
++	v, _ := p.Info.Uses[id].(*types.Var)
++	if !formals[v] {
++		return 0
++	}
++	b, ok := types.Unalias(v.Type()).(*types.Basic)
++	if !ok {
++		return 0
++	}
++	switch b.Kind() {
++	case types.Uint8:
++		return 8
++	case types.Uint16:
++		return 16
++	case types.Uint32:
++		return 32
++	case types.Uint64:
++		return 64
++	}
++	return 0
++}
++
++func terminalByteOperand(p *Package, x ast.Expr, formals map[*types.Var]bool) (pure, shifted bool) {
++	if v := p.Info.Types[x].Value; v != nil && v.Kind() == constant.Int {
++		if n, ok := constant.Int64Val(v); ok && n >= 0 && n <= 255 {
++			return true, false
++		}
++		return false, false
++	}
++	if terminalUnsignedFormal(p, x, formals) == 8 {
++		return true, false
++	}
++	c, ok := ast.Unparen(x).(*ast.CallExpr)
++	if !ok || !p.Info.Types[c.Fun].IsType() || !types.Identical(p.Info.TypeOf(c), types.Typ[types.Byte]) ||
++		c.Ellipsis.IsValid() || len(c.Args) != 1 {
++		return false, false
++	}
++	value := c.Args[0]
++	if terminalUnsignedFormal(p, value, formals) != 0 {
++		return true, false
++	}
++	s, ok := ast.Unparen(value).(*ast.BinaryExpr)
++	if !ok || s.Op != token.SHR {
++		return false, false
++	}
++	width := terminalUnsignedFormal(p, s.X, formals)
++	if width == 0 {
++		return false, false
++	}
++	v := p.Info.Types[s.Y].Value
++	if v == nil || v.Kind() != constant.Int {
++		return false, false
++	}
++	n, ok := constant.Int64Val(v)
++	return ok && n >= 0 && n < width, ok && n > 0 && n < width
++}
++
++// All borrowed and Vec append adapters keep their original code and
++// allocation paths. Only the proved terminal packing emitter calls this.
++const terminalByteAppendRuntime = `
++impl Slice<u8> {
++    #[inline(always)]
++    pub(crate) fn append_terminal_bytes(mut self, values: &[u8]) -> Self {
++        if values.is_empty() { return self; }
++        let new_len = self.len.checked_add(values.len()).expect("append length overflow");
++        if new_len <= self.cap {
++            self.store.as_ref().unwrap().borrow_mut()[self.off+self.len..self.off+new_len].copy_from_slice(values);
++            self.len = new_len;
++            return self;
++        }
++        self.grow_terminal_bytes(values, new_len)
++    }
++
++    #[inline(never)]
++    fn grow_terminal_bytes(mut self, values: &[u8], new_len: usize) -> Self {
++        if self.off == 0 {
++            if let Some(cell) = self.store.as_mut().and_then(Rc::get_mut) {
++                let dst = cell.get_mut();
++                if dst.len() == self.cap {
++                    // The last header owns the full backing. Keep exactly
++                    // Go's visible rounded capacity regardless of Vec's
++                    // allocation details; do not retain old spare values.
++                    let cap = go_heap_cap(new_len, self.cap, 1, false);
++                    dst.truncate(self.len);
++                    dst.reserve_exact(cap - self.len);
++                    dst.resize(cap, 0);
++                    dst[self.len..new_len].copy_from_slice(values);
++                    self.len = new_len;
++                    self.cap = cap;
++                    return self;
++                }
++            }
++        }
++        self.grow_borrowed_values(values, 1, false, new_len)
++    }
++}
++`
+diff --git a/terminal_byte_append_test.go b/terminal_byte_append_test.go
+new file mode 100644
+index 00000000000..10815f8985e
+--- /dev/null
++++ b/terminal_byte_append_test.go
+@@ -0,0 +1,61 @@
++package main
++
++import (
++	"go/types"
++	"os"
++	"testing"
++)
++
++func TestTerminalByteAppendTypedScope(t *testing.T) {
++	p, funcs := typeLocalRuneMoveProbe(t, "terminal.go", []byte(`package test
++type Named []byte
++type Word uint32
++type Addresser struct { x int }
++var Value uint32
++func One(p []byte, u uint16) []byte { return append(p, byte(u>>8), byte(u)) }
++func Mixed(p []byte, u uint32, b byte) []byte { return append(p, b, byte(u>>24), 12, uint8(u)) }
++func ConstOnly(p []byte) []byte { return append(p, 1, 2) }
++func BytesOnly(p []byte, b byte) []byte { return append(p, b, b) }
++func ZeroShift(p []byte, u uint16) []byte { return append(p, byte(u>>0), byte(u)) }
++func Alias(p []byte, u uint16) []byte { other:=p; return append(other, byte(u>>8), byte(u)) }
++func Capture(p []byte, u uint16) []byte { defer func(){ _=p }(); return append(p, byte(u>>8), byte(u)) }
++func Combined(p []byte, u uint16) []byte { return append(p, byte(u>>8), p[0]) }
++func Next() uint16 { return 7 }
++func Call(p []byte, u uint16) []byte { return append(p, byte(u>>8), byte(Next())) }
++func Signed(p []byte, u int16) []byte { return append(p, byte(u>>8), byte(u)) }
++func Global(p []byte) []byte { return append(p, byte(Value>>8), byte(Value)) }
++func WideShift(p []byte, u uint16) []byte { return append(p, byte(u>>16), byte(u)) }
++func DynamicShift(p []byte, u uint16, n uint8) []byte { return append(p, byte(u>>n), byte(u)) }
++func NamedSlice(p Named, u uint16) Named { return append(p, byte(u>>8), byte(u)) }
++func NamedScalar(p []byte, u Word) []byte { return append(p, byte(u>>16), byte(u)) }
++func Spread(p,r []byte) []byte { return append(p,r...) }
++func Shadow(p []byte, u uint16, append func([]byte,byte,byte) []byte) []byte { return append(p,byte(u>>8),byte(u)) }
++func (Addresser) Method(p []byte, u uint16) []byte { return append(p,byte(u>>8),byte(u)) }
++`))
++	for name, f := range funcs {
++		sig := p.Info.Defs[f.Name].Type().(*types.Signature)
++		want := name == "One" || name == "Mixed"
++		if got := planTerminalByteAppend(p, f, sig, nil); (got != nil) != want {
++			t.Errorf("%s: terminal plan = %v, want activation %v", name, got, want)
++		}
++	}
++}
++
++func TestTerminalByteAppendPinnedPGIO(t *testing.T) {
++	const file = "upstream/jackc-pgx-pgio-e2af963/internal/pgio/write.go"
++	b, err := os.ReadFile(file)
++	if err != nil {
++		t.Fatal(err)
++	}
++	p, funcs := typeLocalRuneMoveProbe(t, file, b)
++	if len(funcs) != 7 {
++		t.Fatal("untouched pgio function roster changed")
++	}
++	for name, f := range funcs {
++		sig := p.Info.Defs[f.Name].Type().(*types.Signature)
++		want := name == "AppendUint16" || name == "AppendUint32" || name == "AppendUint64"
++		if got := planTerminalByteAppend(p, f, sig, nil); (got != nil) != want {
++			t.Errorf("%s: terminal plan = %v, want activation %v", name, got, want)
++		}
++	}
++}
+diff --git a/verify-terminal-byte-append.sh b/verify-terminal-byte-append.sh
+new file mode 100755
+index 00000000000..671dc425065
+--- /dev/null
++++ b/verify-terminal-byte-append.sh
+@@ -0,0 +1,78 @@
++#!/usr/bin/env bash
++# Compare actual original pgx writers from existing compiler binaries only.
++set -euo pipefail
++root=$(cd "$(dirname "$0")" && pwd -P)
++[[ $# == 2 ]] || { echo 'usage: verify-terminal-byte-append.sh OLD NEW' >&2; exit 2; }
++old=$(realpath "$1"); new=$(realpath "$2")
++tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
++export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOMAXPROCS=1 GOTOOLCHAIN=local
++export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=1
++unset CARGO_TARGET_DIR
++[[ $(go version) == 'go version go1.26.3 linux/amd64' ]]
++[[ $(rustc --version) == 'rustc 1.93.1 '* ]]
++for c in "$old" "$new"; do
++  metadata=$(go version -m "$c")
++  [[ ${metadata%%$'\n'*} =~ [[:blank:]]go1[.]26[.]3$ ]]
++done
++input="$root/upstream/jackc-pgx-pgio-e2af963"
++fixtures="$root/oracle/terminal-byte-append"
++cp -a "$input" "$tmp/go"
++(cd "$tmp/go"; sha256sum -c SHA256SUMS)
++mkdir -p "$tmp/go/cmd/terminal"
++cp "$fixtures/control.go.in" "$tmp/go/cmd/terminal/main.go"
++(cd "$tmp/go"; go build -p 1 -buildvcs=false -gcflags=all=-d=variablemakethreshold=0 -o "$tmp/go-probe" ./cmd/terminal)
++"$tmp/go-probe" > "$tmp/go.out"
++[[ $(wc -l < "$tmp/go.out") == 27 ]]
++for pair in before after; do
++  c=$old; if [[ $pair == after ]]; then c=$new; fi
++  "$c" translate --source "$tmp/go" --package ./internal/pgio --tests omit \
++      --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$tmp/$pair"
++done
++# The three ordinary generated writer functions and their opt-in runtime
++# are the only allowed emission changes.
++python3 - "$tmp" <<'PY'
++import pathlib, re, sys
++root=pathlib.Path(sys.argv[1])
++a,b=(root/p for p in ("before","after"))
++tree=lambda p:{f.relative_to(p).as_posix():f.read_bytes() for f in p.rglob("*") if f.is_file()}
++at,bt=tree(a),tree(b)
++assert set(at)==set(bt)
++differences={k for k in at if at[k]!=bt[k]}
++assert differences=={"src/go_slice.rs","src/ported/internal/pgio/write.rs"},differences
++f="src/ported/internal/pgio/write.rs"
++# Split at known function headings so lower append snippets remain exact.
++pattern=rb'(?ms)^pub fn g_(\w+)\b.*?(?=^pub fn g_|\Z)'
++left,right=([m.group() for m in re.finditer(pattern, t)] for t in (at[f],bt[f]))
++names=lambda rows:[re.match(rb'pub fn g_(\w+)',m).group(1) for m in rows]
++assert len(left)==7 and names(left)==names(right)
++changed={name for name,x,y in zip(names(left),left,right) if x!=y}
++assert changed=={b"AppendUint16",b"AppendUint32",b"AppendUint64"},changed
++for name,x,y in zip(names(left),left,right):
++    if name in changed:
++        assert b".append_borrowed_values(&[" in x and b".append_terminal_bytes(&[" in y,(name,x,y)
++        assert b".clone().append_terminal" not in y
++PY
++for kind in before after; do
++  module=$(sed -n 's/^pub mod \(p_[a-f0-9]*\);$/\1/p' "$tmp/$kind/src/lib.rs")
++  test -n "$module"
++  mkdir -p "$tmp/$kind/src/bin"
++  sed "s/MODULE/$module/g" "$fixtures/control.rs.in" > "$tmp/$kind/src/bin/control.rs"
++done
++rm -rf -- "$tmp/go"
++rm -f -- "$tmp/go-probe"
++rt=$(rustc --print sysroot)/bin
++mkdir "$tmp/tools" "$tmp/home"
++for tool in cargo rustc rustdoc; do ln -s "$(realpath "$rt/$tool")" "$tmp/tools/$tool"; done
++for tool in cc gcc as ar ld; do ln -s "$(realpath "$(command -v "$tool")")" "$tmp/tools/$tool"; done
++! PATH="$tmp/tools" command -v go
++for kind in before after; do
++  for profile in debug release; do
++    flags=(); if [[ $profile == release ]]; then flags=(--release); fi
++    (cd "$tmp/$kind"; env -i PATH="$tmp/tools" HOME="$tmp/home" CARGO_INCREMENTAL=0 \
++         CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=1 cargo build -q --locked --offline --bin control "${flags[@]}")
++    env -i "$tmp/$kind/target/$profile/control" > "$tmp/$kind-$profile.out"
++    cmp "$tmp/go.out" "$tmp/$kind-$profile.out"
++  done
++  rm -rf -- "$tmp/$kind/target" # only this verifier's reproducible target
++done
++echo 'PASS: 27 pinned Go/old Rust/new Rust capacity/backing rows in both native profiles'

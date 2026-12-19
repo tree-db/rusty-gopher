@@ -1,0 +1,41 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/pgio/doc.go",
+      "rust": "src/ported/internal/pgio/doc.rs",
+      "package": "github.com/jackc/pgx/v5/internal/pgio",
+      "role": "production",
+      "sha256": "8f1e339d7bb8a415a208123b84284b5549cf3f367a36f4d64ca530b6375b42df"
+    },
+    {
+      "go": "internal/pgio/read.go",
+      "rust": "src/ported/internal/pgio/read.rs",
+      "package": "github.com/jackc/pgx/v5/internal/pgio",
+      "role": "production",
+      "sha256": "23f613c1e6ee9fd276485c664f05e8cc7f31cd1560414fccba848cfeced3c4aa"
+    },
+    {
+      "go": "internal/pgio/read_test.go",
+      "rust": "src/ported/internal/pgio/read_test.rs",
+      "package": "github.com/jackc/pgx/v5/internal/pgio",
+      "role": "test",
+      "sha256": "2787138b5a658c7e7cb00835d362bf331180343d13e33722794606daacd2670c"
+    },
+    {
+      "go": "internal/pgio/write.go",
+      "rust": "src/ported/internal/pgio/write.rs",
+      "package": "github.com/jackc/pgx/v5/internal/pgio",
+      "role": "production",
+      "sha256": "884da94d5768762da7c89e7ad7e9dadcdb1cb7257daa8d71ccfee784ef9c190b"
+    },
+    {
+      "go": "internal/pgio/write_test.go",
+      "rust": "src/ported/internal/pgio/write_test.rs",
+      "package": "github.com/jackc/pgx/v5/internal/pgio",
+      "role": "test",
+      "sha256": "5e6c0905172257d79b8881f6fd04511ea93a4e9f85098496f7d6ad5182424585"
+    }
+  ],
+  "not_selected": null
+}
