@@ -52,6 +52,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	terminalExit *terminalExitPlan
 	stockNativeFlag bool
 	nativeFlag *nativeFlagPlan
 	stockEmbed bool
@@ -4314,6 +4315,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if p := e.c.terminalExit; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
 	if w := e.c.timedWorker; w != nil {
@@ -4599,6 +4601,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectTerminalExit()
 	c.collectNativeFlagCommand()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
@@ -4857,6 +4860,7 @@ func (c *Compiler) emit() {
 							im := a.(*ast.ImportSpec)
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
+							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}

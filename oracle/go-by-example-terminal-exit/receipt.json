@@ -1,0 +1,99 @@
+{
+  "after_sha256": "3a67ecbc6c8b8e0784317b5bc0cf57bcdfe1e452f527dab732b7144eea4726f7",
+  "before_sha256": "faf43b597ca3b9e851c5eb986c2d291b82e16b2bbf075e120e66e074f2116402",
+  "cases": {
+    "original": {
+      "go_and_both_rust_profiles": {
+        "status": 3,
+        "stderr": "",
+        "stdout": ""
+      },
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "119d904dba8dda337afd341c4e9d27b503814943ff424366355e29bb090179c7",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_1848797f04ec7501/mod.rs": "3c9e531063df08aca4254f3b7162a69af105231b77cfd45cce58b2dfa59def12",
+        "src/main.rs": "133abd75a87fab9b0ecc2ed82106b9eff75a760016b363201d0b0b57c4c3f730",
+        "src/ported/exit.rs": "698a5154c079a9cd22de29381daeb85fba2dda19500b6a3c5247ba0ecc91ce94"
+      }
+    },
+    "visible-before-exit": {
+      "go_and_both_rust_profiles": {
+        "status": 73,
+        "stderr": "",
+        "stdout": "6265666f726520726177ff207365636f6e640a"
+      },
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "6f47c308aef8afb8b261774183024a3ecef64ecca8076368e22d1a4a52c9c7e7",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_1848797f04ec7501/mod.rs": "e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf",
+        "src/main.rs": "133abd75a87fab9b0ecc2ed82106b9eff75a760016b363201d0b0b57c4c3f730",
+        "src/ported/main.rs": "737536b8ae8091adb844bfd64457a92ba6d0a48e33b18b7d99bef0429fb967e0"
+      }
+    }
+  },
+  "refusals": {
+    "before": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 8,
+      "path": "exit.go"
+    },
+    "conditional-terminal": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 16,
+        "detail": "unsupported import os",
+        "line": 2,
+        "path": "main.go"
+      },
+      "go": {
+        "status": 0,
+        "stderr": "",
+        "stdout": "6e6f6e7465726d696e616c206465666572206469642072756e0a"
+      }
+    },
+    "dynamic-status": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 16,
+        "detail": "unsupported import os",
+        "line": 2,
+        "path": "main.go"
+      },
+      "go": {
+        "status": 7,
+        "stderr": "",
+        "stdout": ""
+      }
+    },
+    "eager-defer": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 16,
+        "detail": "unsupported import os",
+        "line": 2,
+        "path": "main.go"
+      },
+      "go": {
+        "status": 7,
+        "stderr": "",
+        "stdout": "617267756d656e742072616e0a"
+      }
+    },
+    "explicit-heap": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "closed terminal os.Exit requires pinned Go1.26.3 Linux amd64-v1 with default append profile",
+      "line": 18,
+      "path": "exit.go"
+    }
+  },
+  "source_blob": "578e553e709c28aaafd13ca2295d2afb410dfae2",
+  "source_sha256": "e93cde4d0349043940e38a55b57cddfc0d60373586934ae9e6e7baf71c009d2a",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

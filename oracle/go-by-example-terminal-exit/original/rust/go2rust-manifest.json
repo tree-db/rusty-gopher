@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "exit.go",
+      "rust": "src/ported/exit.rs",
+      "package": "example.invalid/terminalexit",
+      "role": "production",
+      "sha256": "e93cde4d0349043940e38a55b57cddfc0d60373586934ae9e6e7baf71c009d2a"
+    }
+  ],
+  "not_selected": null
+}
