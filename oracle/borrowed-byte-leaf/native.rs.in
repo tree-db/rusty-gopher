@@ -1,0 +1,32 @@
+use go2rust_output::{go_slice::Slice, PACKAGE as leaf};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+fn panics(f: impl FnOnce() -> bool) -> bool {
+    catch_unwind(AssertUnwindSafe(f)).is_err()
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    for k in 0..256 {
+        for i in 0..8 {
+            let mem = Slice::literal(vec![0xaa,k as u8,0x55]);
+            let row = mem.view(Some(1),Some(2),if k&1 != 0 {Some(2)} else {None});
+            let left = leaf::g_Read(row.clone(),i);
+            let right = leaf::g_ReadField(leaf::g_Box{g_Data:row.clone()},i);
+            let change = leaf::g_Interleaved(row.clone(),i);
+            let alias_after = row.get(0);
+            let effect = leaf::g_EffectfulPeer(row.clone(),i);
+            println!("{k} {i} {left} {right} {change} {alias_after} {effect} {} {} {}",mem.get(0),mem.get(1),mem.get(2));
+        }
+    }
+    let escaped=Slice::literal(vec![0xaa,0x55]);
+    leaf::g_Escaped(escaped.clone(),1).set(0,0x19);
+    println!("escape/readlazy {} {} {} {}",escaped.get(0),escaped.get(1),leaf::g_ReadLazy(Slice::default(),-1),leaf::g_ReadLazy(Slice::literal(vec![1]),0));
+    println!("panics {} {} {} {} {} {}",
+        panics(|| leaf::g_Read(Slice::default(),0)),
+        panics(|| leaf::g_Read(Slice::make(0,Some(1)),0)),
+        panics(|| leaf::g_Read(Slice::literal(vec![1]),-1)),
+        panics(|| leaf::g_Read(Slice::literal(vec![1]),8)),
+        panics(|| leaf::g_Read(Slice::literal(vec![1,2,3]).view(Some(1),Some(2),Some(2)),8)),
+        panics(|| leaf::g_ReadLazy(Slice::default(),0)));
+}
