@@ -1,0 +1,493 @@
+From 3f09065cf1ec143bd11a19d6a2eb711a1ab9b782 Mon Sep 17 00:00:00 2001
+From: Rusty Gopher <rusty-gopher@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 23:05:42 -1000
+Subject: [PATCH 1/2] Inline one proven bounded adjacent integer scratch row
+
+---
+ PRIVATE-INLINE-INT-ROW.md        |  74 +++++++++++++++
+ main.go                          |   2 +
+ private_adjacent_row_test.go     |  11 +++
+ private_inline_int_row.go        |  89 ++++++++++++++++++
+ private_inline_int_row_test.go   |  26 ++++++
+ private_int_row.go               |   7 +-
+ verify-private-inline-int-row.sh | 149 +++++++++++++++++++++++++++++++
+ 7 files changed, 357 insertions(+), 1 deletion(-)
+ create mode 100644 PRIVATE-INLINE-INT-ROW.md
+ create mode 100644 private_inline_int_row.go
+ create mode 100644 private_inline_int_row_test.go
+ create mode 100755 verify-private-inline-int-row.sh
+
+diff --git a/PRIVATE-INLINE-INT-ROW.md b/PRIVATE-INLINE-INT-ROW.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..145ee5507cbcddda3af2629c50f3ae2f0740e8ad
+--- /dev/null
++++ b/PRIVATE-INLINE-INT-ROW.md
+@@ -0,0 +1,74 @@
++# Proposed: inline scratch for a certified private adjacent row
++
++Source-only. No compiler binary, native comparison or new speed claim has
++yet been produced by this change.
++
++The latest merged design already owns the row as a `Vec<i64>`
++(`private_int_row.go`, `privateIntRowAssignment`), and
++`private_adjacent_row.go` emits the bounds-proved cursor. The old
++pre-cursor performance gap does not describe main. The exact #179
++emissions qualified on #181 measured native Go 2.073 µs vs 1.138 µs
++for existing adjacent Rust at balanced 32×32. The row, two decoded
++rune vectors and occasional malformed decoder growth remain measurable
++allocation owners; this change touches only the one row.
++
++## Invariants
++
++- Require the existing private integer seed and single private adjacent
++  plan in an ordinary function. No row address, header alias, callback,
++  capacity query, rebind, or escape passes that earlier proof. This
++  optimization adds no accepted source shapes or evaluation exemption.
++- Keep the exact `make` lowering/validation pass, then run the same
++  Go-sized wrapping length and checked usize conversion once at that
++  site. A negative length takes the same prior check; an oversized
++  length uses the same heap allocation. The zero-length prefix is safe
++  but a certified adjacency row has at least the sentinel cell.
++- Initialize either a 64-cell zeroed stack array or the previous zeroed
++  heap vector. Both are exposed as a private `&mut [i64]` of exactly
++  the old length. Bounds tests, row initialization, loop order,
++  current/next values, scalar helper calls and tail write are unchanged.
++  No new borrow spans Go code or escapes the enclosing block; the
++  fallback vector lives/drops at the same lexical scope as the old
++  vector and contains only i64 values.
++- Reserve at most one 512-byte stack payload per eligible frame, plus
++  ordinary local slice/length/spill costs. The heap branch does not
++  initialize the inline array, although its frame may still reserve it.
++  The stronger call scan only admits the exact original make, typed len
++  and conversions, already certified total scalar argument trees, and
++  typed stock RuneCountInString. An unknown or recursive sibling keeps
++  the old emitted allocation. No unsafe casts or assumed pointer layout.
++
++## Qualification and performance plan
++
++1. Independently source-review and run
++   `go test -run 'TestPrivate(AdjacentRowBoundaries|InlineIntRowBinding)$' .`.
++   The typed negative controls keep the original adjacent cursor but
++   withhold inline storage for unknown or recursive sibling calls.
++2. A single adjacent compiler build, followed by both default and
++   pinned heap native comparisons: `verify-private-inline-int-row.sh
++   BEFORE_COMPILER AFTER_COMPILER`. The independent renamed recurrence
++   covers logical widths 0/1/8/31/32/62/63/64/65/128/512, the same
++   arguments in both orders, malformed UTF-8 and NUL. A width of 63
++   is physically 64 cells (last inline); width 64 is the first heap
++   row. Require the unproved sibling's emitted function to be
++   byte-identical. Also replay the two unchanged Levenshtein originals
++   and the full 68,368-row reference/holdout in both Go-free Rust
++   profiles, keeping all alias/fallback/mutation checks. Regenerate the
++   exact snapshot rather than relaxing the existing verifier.
++3. Benchmark unchanged upstream Go 1.26.3 and the actual two adjacent
++   Rust release exports with Rust 1.93.1, same pinned CPU/governor,
++   18 interleaved orders (6 lane orders × 3), identical input tapes
++   and prewarm, separate counter binaries, no timed fixture setup
++   or file writes. Freeze equal/empty bypass, tiny nonempty, 32×32
++   ASCII, exact boundary rows 63/64/65, 128×128/512×512, very skewed
++   pairs, Unicode at matching rune widths, and malformed bytes.
++   Independently compare full answers and per-sample checksums.
++   Archive every sample, pin source and generated modules, calibrate
++   both allocators and compare allocation counts/bytes separately.
++
++Hypothesis: one fewer Rust allocation for nonempty qualifying rows with
++at most 64 cells, unchanged for larger rows and early bypasses. The
++decoded rune allocations are explicitly untouched. Tiny wall-time
++improvement is plausible but the bounded zero-fill/frame overhead could
++cancel it; above the cutoff a branch may be a small loss. Do not gate
++breadth work on parity or combine compiler scope with a new DP algorithm.
+diff --git a/main.go b/main.go
+index b1009cef713340e78b150595d5c8e3b6552f403f..24033e5cef92e11ee5b9d730044a92db2559f235 100644
+--- a/main.go
++++ b/main.go
+@@ -1015,6 +1015,7 @@ type Emitter struct {
+ 	endianTemps *endianTempPlan
+ 	localMarks *localBoolMarks
+ 	localRows *privateIntRows
++	inlinePrivateIntRow *ast.AssignStmt
+ 	privateAdjacentRows map[*ast.ForStmt]*privateAdjacentRow
+ 	privateAdjacentReads map[*ast.IndexExpr]string
+ 	localRuneVectors *privateRuneVectors
+@@ -4264,6 +4265,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+ 	e.localRuneVectors = e.planPrivateRuneVectors(f)
+ 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
+ 	e.privateAdjacentRows = e.planPrivateAdjacentRows(f)
++	e.inlinePrivateIntRow = e.planPrivateInlineRow(f)
+ 	e.arraySlots = e.findArraySlots(f, sig)
+ 	e.endianTemps = nil
+ 	if len(e.arraySlots) != 0 && e.c.pkgs["encoding/binary"] == nil {
+diff --git a/private_adjacent_row_test.go b/private_adjacent_row_test.go
+index 535ea6c786e078f4f57e4e36773a2218aa6483f7..14939b3da69fe06319afe33e2ca2298dc94737df 100644
+--- a/private_adjacent_row_test.go
++++ b/private_adjacent_row_test.go
+@@ -49,6 +49,8 @@ func Window(aa,bb string) int {
+ 		want           bool
+ 	}{
+ 		{name: "renamed-row", want: true},
++		{"retained-unproved-sibling", "_ = trace[span]", "_ = trace[span]; _ = effect(1, 2)", true},
++		{"retained-recursive-sibling", "_ = trace[span]", "_ = trace[span]; _ = Window(aa,bb)", true},
+ 		{"reversed-ne", "north[horizon-1]==south[column-1]", "south[column-1]!=north[horizon-1]", true},
+ 		{"grouped-values", "future=trace[column-1]", "future=(trace[(column-1)])", true},
+ 		{"read-wrapping-scalar", "future=trace[column-1]", "future=trace[column-1]*register + trace[column]", true},
+@@ -129,6 +131,15 @@ func Window(aa,bb string) int {
+ 				t.Fatalf("cursors=%d wanted one=%v (row=%v, runes=%v, certified calls=%d)",
+ 					len(plans), test.want, e.localRows != nil, e.localRuneVectors != nil, len(e.countedIntScalarCalls))
+ 			}
++			e.privateAdjacentRows = plans
++			seed := e.planPrivateInlineRow(fn)
++			wantInline := test.want && test.name != "retained-unproved-sibling" && test.name != "retained-recursive-sibling"
++			if (seed != nil) != wantInline {
++				t.Fatalf("inline seed=%v wanted=%v", seed, wantInline)
++			}
++			if seed != nil && e.localRows.decls[seed].Name() != "trace" {
++				t.Fatal("changed storage on the wrong adjacent row")
++			}
+ 			for _, p := range plans {
+ 				if len(p.reads) < 5 || p.row.Name() != "trace" || p.short.Name() != "south" || p.next.Name() != "future" {
+ 					t.Fatalf("wrong row or remapped reads: %+v", p)
+diff --git a/private_inline_int_row.go b/private_inline_int_row.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..f32e4c02e20044181ffc5a76546cfc3e2bc6e624
+--- /dev/null
++++ b/private_inline_int_row.go
+@@ -0,0 +1,89 @@
++package main
++
++import (
++	"go/ast"
++	"go/types"
++	"strconv"
++)
++
++// One fixed 512-byte scratch area, used only by an already certified,
++// non-reentrant adjacent stencil. Keep the existing heap path above it.
++const privateInlineRowCells = 64
++
++func (e Emitter) planPrivateInlineRow(f *ast.FuncDecl) *ast.AssignStmt {
++	if f == nil || f.Body == nil || f.Recv != nil || e.localRows == nil ||
++		len(e.localRows.decls) != 1 || len(e.privateAdjacentRows) != 1 {
++		return nil
++	}
++	var seed *ast.AssignStmt
++	for _, p := range e.privateAdjacentRows {
++		// The existing adjacent proof independently identifies an exact
++		// dominating top-level row of width+1. Confirm it's the sole
++		// private row here before reserving any extra stack.
++		for _, stmt := range f.Body.List {
++			if a, ok := stmt.(*ast.AssignStmt); ok && e.localRows.decls[a] == p.row {
++				seed = a
++			}
++		}
++	}
++	if seed == nil {
++		return nil
++	}
++	orig, ok := seed.Rhs[0].(*ast.CallExpr)
++	if !ok {
++		return nil
++	}
++
++	// Do not add inline storage to a reentrant or unknown call graph.
++	// Retain the existing ordinary lowering for every unproved function;
++	// do not grant an ordering guarantee to any caller. The operands of
++	// each certified call are still visited.
++	stable := true
++	ast.Inspect(f.Body, func(n ast.Node) bool {
++		if !stable {
++			return false
++		}
++		call, ok := n.(*ast.CallExpr)
++		if !ok {
++			return true
++		}
++		info := e.p.Info
++		stable = call == orig || e.countedIntScalarCalls[call] ||
++			(info.Types[call.Fun].IsType() && len(call.Args) == 1 && !call.Ellipsis.IsValid())
++		if !stable {
++			if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok &&
++				info.ObjectOf(id) == types.Universe.Lookup("len") &&
++				len(call.Args) == 1 && !call.Ellipsis.IsValid() {
++				stable = true
++			}
++		}
++		if !stable {
++			f := e.c.standardImportedFunc(e.p, call)
++			// This already-lowered stock scalar read iterates immutable
++			// bytes; it cannot callback into the enclosing Go function.
++			stable = f != nil && f.Pkg().Path() == "unicode/utf8" &&
++				f.Name() == "RuneCountInString" && len(call.Args) == 1 && !call.Ellipsis.IsValid() &&
++				types.Identical(info.TypeOf(call.Args[0]), types.Typ[types.String])
++		}
++		return stable
++	})
++	if !stable {
++		return nil
++	}
++	return seed
++}
++
++func privateInlineRowBinding(row, checkedLength string) string {
++	limit := strconv.Itoa(privateInlineRowCells)
++	// Length and usize conversion run once, at the old make site.
++	// Only one owner is initialized; no backing pointer survives the
++	// Go lexical scope. Both branches expose precisely the same len
++	// and zero-initialized slots, never the larger inline capacity.
++	return "let _g_inline_row_len = " + checkedLength + ";\n" +
++		"let mut _g_inline_row_stack;\nlet mut _g_inline_row_heap;\n" +
++		"let " + row + ": &mut [i64] = if _g_inline_row_len <= " + limit + " {\n" +
++		"_g_inline_row_stack = [0i64; " + limit + "];\n" +
++		"&mut _g_inline_row_stack[.._g_inline_row_len]\n" +
++		"} else {\n_g_inline_row_heap = vec![0i64; _g_inline_row_len];\n" +
++		"&mut _g_inline_row_heap[..]\n};\n"
++}
+diff --git a/private_inline_int_row_test.go b/private_inline_int_row_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..32de0ed54e9e12becdf4545f73c1c1ea1ed6eff7
+--- /dev/null
++++ b/private_inline_int_row_test.go
+@@ -0,0 +1,26 @@
++package main
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestPrivateInlineIntRowBinding(t *testing.T) {
++	const length = `usize::try_from(wrapping_once()).expect("slice bound out of range")`
++	got := privateInlineRowBinding("g_trace", length)
++	for _, want := range []string{
++		"let _g_inline_row_len = " + length + ";",
++		"let g_trace: &mut [i64] = if _g_inline_row_len <= 64 {",
++		"_g_inline_row_stack = [0i64; 64];",
++		"&mut _g_inline_row_stack[.._g_inline_row_len]",
++		"_g_inline_row_heap = vec![0i64; _g_inline_row_len];",
++		"&mut _g_inline_row_heap[..]",
++	} {
++		if strings.Count(got, want) != 1 {
++			t.Fatalf("storage binding missing or repeats %q: %s", want, got)
++		}
++	}
++	if strings.Count(got, length) != 1 || strings.Contains(got, "unsafe") {
++		t.Fatalf("invalid once-only checked length or unsafe storage: %s", got)
++	}
++}
+diff --git a/private_int_row.go b/private_int_row.go
+index e9adac32566368bae033f4e8e3888587a360a1f4..5e541622760e25d640fe9308a3db1d8a789a2f80 100644
+--- a/private_int_row.go
++++ b/private_int_row.go
+@@ -206,7 +206,12 @@ func (e Emitter) privateIntRowAssignment(a *ast.AssignStmt) string {
+ 		// Retain normal make validation; storage here is never returned/aliased.
+ 		_ = e.eval(a.Rhs[0], e.p.Info.TypeOf(a.Lhs[0]))
+ 		size := a.Rhs[0].(*ast.CallExpr).Args[1]
+-		return "let mut " + e.object(v, v.Name()) + ": Vec<i64> = vec![0i64; usize::try_from(" + e.eval(size, nil) + ").expect(\"slice bound out of range\")];\n"
++		rowName := e.object(v, v.Name())
++		length := "usize::try_from(" + e.eval(size, nil) + ").expect(\"slice bound out of range\")"
++		if a == e.inlinePrivateIntRow {
++			return privateInlineRowBinding(rowName, length)
++		}
++		return "let mut " + rowName + ": Vec<i64> = vec![0i64; " + length + "];\n"
+ 	}
+ 	if v := e.localRows.writes[a]; v != nil {
+ 		ix := a.Lhs[0].(*ast.IndexExpr)
+diff --git a/verify-private-inline-int-row.sh b/verify-private-inline-int-row.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..aa8b42b96d0d72fb645a8eaf2072dee41731a81e
+--- /dev/null
++++ b/verify-private-inline-int-row.sh
+@@ -0,0 +1,149 @@
++#!/usr/bin/env bash
++# Replay using only already built exact BEFORE and AFTER compiler binaries.
++set -euo pipefail
++[[ $# == 2 ]]
++old=$(realpath -e -- "$1")
++new=$(realpath -e -- "$2")
++unset GOCACHEPROG GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR PYTHONOPTIMIZE
++export GOENV=off GOWORK=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1 GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOTELEMETRY=off
++if [[ -n ${RG_INLINE_ROW_GOCACHEPROG:-} ]]; then
++    export GOCACHEPROG="$RG_INLINE_ROW_GOCACHEPROG"
++fi
++[[ $(go version | awk '{print $3,$4}') = 'go1.26.3 linux/amd64' ]]
++for c in "$old" "$new"; do
++    [[ $(go version -m "$c" | awk 'NR==1 {print $NF}') = go1.26.3 ]]
++done
++sys=$(rustc --print sysroot)/bin
++[[ $("$sys/rustc" --version | awk '{print $2}') = 1.93.1 ]]
++w=$(mktemp -d)
++trap 'rm -rf -- "$w"' EXIT
++mkdir -p "$w/go/cmd/probe" "$w"/{tools,home,clean}
++for t in cargo rustc rustdoc; do ln -s "$sys/$t" "$w/tools/$t"; done
++for t in cc gcc as ar ld; do ln -s "$(realpath -- "$(command -v "$t")")" "$w/tools/$t"; done
++if PATH="$w/tools" command -v go >/dev/null; then exit 1; fi
++printf 'module example.invalid/inline-row-replay\n\ngo 1.26.3\n' >"$w/go/go.mod"
++python3 -I - "$w/go" <<'PY'
++from pathlib import Path
++import sys
++stage=Path(sys.argv[1])
++# One private adjacent row per function; these bodies are independent of the
++# library under test. Retain a real, unknown-to-the-proof call in the second.
++# Use exact separate seeds; no tuple admission is assumed.
++body='''func NAME(a, b string) int {
++    small := []rune(a)
++    large := []rune(b)
++    if len(small)>len(large) { small, large=large,small }
++    width := len(small)
++    height := len(large)
++    track := make([]int,width+1)
++    for j:=0; j<len(track); j++ { track[j]=j }
++    _ = track[width]
++    EFFECT
++    for i:=1; i<=height; i++ {
++        carry:=i
++        var next int
++        for j:=1; j<=width; j++ {
++            if small[j-1]==large[i-1] {
++                next=track[j-1]
++            } else {
++                next=shorter(shorter(track[j-1]+1,carry+1),track[j]+1)
++            }
++            track[j-1]=carry
++            carry=next
++        }
++        track[width]=carry
++    }
++    return track[width]
++}
++'''
++(stage/'row.go').write_text('''package rowprobe
++func shorter(a,b int) int { if a<b { return a }; return b }
++func unproved() int { return 7 }
++'''+body.replace('NAME','Sweep').replace('EFFECT','')+
++     body.replace('NAME','Fallback').replace('EFFECT','_ = unproved()'))
++PY
++cat >"$w/go/cmd/probe/main.go" <<'GO'
++package main
++
++import (
++    "fmt"
++    row "example.invalid/inline-row-replay"
++    "strings"
++)
++
++func main() {
++    for _, width := range []int{0, 1, 8, 31, 32, 62, 63, 64, 65, 128, 512} {
++        a := strings.Repeat("a", width)
++        b := strings.Repeat("b", width+2)
++        fmt.Printf("%d %d %d %d\n", width, row.Sweep(a,b), row.Sweep(b,a), row.Fallback(a,b))
++    }
++    // Malformed and embedded NUL are data, not lossy Rust strings.
++    a,b := "\xffe\u0301\x00","Ω\x00\xe2\x82"
++    fmt.Printf("raw %d %d %d\n", row.Sweep(a,b), row.Sweep(b,a), row.Fallback(a,b))
++}
++GO
++for layout in default heap;do
++    goflags=(); flags=()
++    if [[ "$layout" == heap ]]; then
++        flags=(--append-profile go1.26.3-linux-amd64-v1-heap)
++        goflags=(-gcflags=all=-d=variablemakethreshold=0)
++    fi
++    (cd "$w/go"; go run -p 1 -buildvcs=false "${goflags[@]}" ./cmd/probe) >"$w/$layout.go"
++    for lane in old new;do
++        c=$old; [[ "$lane" == old ]] || c=$new
++        "$c" translate --source "$w/go" --package . --tests omit --postprocess none --out "$w/$layout-$lane" "${flags[@]}"
++    done
++done
++rm -rf -- "$w/go"
++for layout in default heap;do
++    python3 -I - "$w/$layout-old" "$w/$layout-new" <<'PY'
++from pathlib import Path
++import hashlib, json, sys
++old,new=map(Path,sys.argv[1:])
++def files(d):
++    return {str(p.relative_to(d)):p.read_bytes() for p in d.rglob('*') if p.is_file()}
++a,b=map(files,(old,new))
++leaf='src/ported/row.rs'
++assert a.keys()==b.keys() and [p for p in a if a[p]!=b[p]]==[leaf]
++start=b'pub fn g_Fallback('
++assert a[leaf].split(start)[1]==b[leaf].split(start)[1]
++needle=b'let g_track: &mut [i64] = if _g_inline_row_len <= 64'
++assert needle not in a[leaf] and b[leaf].count(needle)==1
++assert a[leaf].count(b'owned_local_runes(')==b[leaf].count(b'owned_local_runes(')==4
++m=json.loads(b['go2rust-manifest.json'])['files']
++assert len(m)==1 and m[0]['role']=='production' and m[0]['go']=='row.go'
++pkg=m[0]['package']; assert pkg=='example.invalid/inline-row-replay'
++mod='p_'+hashlib.sha256(pkg.encode()).hexdigest()[:16]
++decl=f'#[path="groups/{mod}/mod.rs"] pub mod {mod};'.encode()
++for x in (old,new):
++    assert decl in (x/'src/lib.rs').read_bytes()
++    assert (x/'src/groups'/mod/'mod.rs').is_file()
++    dest=x/'src/bin';dest.mkdir()
++    driver=r'''use go2rust_output::{PKG as row,go_string::Str};
++fn call(f: fn(Str,Str)->i64,a:&[u8],b:&[u8])->i64 {
++    f(Str::from_bytes(a),Str::from_bytes(b))
++}
++fn main() {
++    for width in [0usize,1,8,31,32,62,63,64,65,128,512] {
++        let a=vec![b'a';width];let b=vec![b'b';width+2];
++        println!("{width} {} {} {}",call(row::g_Sweep,&a,&b),call(row::g_Sweep,&b,&a),call(row::g_Fallback,&a,&b));
++    }
++    let a=b"\xffe\xcc\x81\x00";let b=b"\xce\xa9\x00\xe2\x82";
++    println!("raw {} {} {}",call(row::g_Sweep,a,b),call(row::g_Sweep,b,a),call(row::g_Fallback,a,b));
++}
++'''
++    (dest/'probe.rs').write_text(driver.replace('PKG',mod))
++PY
++    for lane in old new;do
++        crate="$w/$layout-$lane"
++        for profile in debug release;do
++            flags=(); [[ "$profile" == debug ]] || flags+=(--release)
++            env -i PATH="$w/tools" HOME="$w/home" CARGO_HOME="$w/home/cargo" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings \
++                 "$w/tools/cargo" build --offline --locked --quiet --bin probe --manifest-path "$crate/Cargo.toml" "${flags[@]}"
++            (cd "$w/clean"; env -i PATH="$w/clean" HOME="$w/clean" "$crate/target/$profile/probe") >"$w/$layout-$lane-$profile.out"
++            cmp "$w/$layout.go" "$w/$layout-$lane-$profile.out"
++            rm -rf -- "$crate/target"
++        done
++    done
++done
++echo 'PASS: exact default/heap before+after, both native profiles, row width boundaries and unchanged unproved fallback'
+-- 
+2.56.1
+
+
+From 97639935d58f4edf9c9ac70ab355ca4fcbf5e294 Mon Sep 17 00:00:00 2001
+From: Rusty Gopher <rusty-gopher@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 23:05:44 -1000
+Subject: [PATCH 2/2] Use the qualified public Str constructor in the native
+ probe
+
+---
+ PRIVATE-INLINE-INT-ROW.md        | 3 ++-
+ verify-private-inline-int-row.sh | 2 +-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/PRIVATE-INLINE-INT-ROW.md b/PRIVATE-INLINE-INT-ROW.md
+index 145ee5507cbcddda3af2629c50f3ae2f0740e8ad..1cd924f316faed9c48eef0a26768365960237805 100644
+--- a/PRIVATE-INLINE-INT-ROW.md
++++ b/PRIVATE-INLINE-INT-ROW.md
+@@ -27,7 +27,8 @@ allocation owners; this change touches only the one row.
+   heap vector. Both are exposed as a private `&mut [i64]` of exactly
+   the old length. Bounds tests, row initialization, loop order,
+   current/next values, scalar helper calls and tail write are unchanged.
+-  No new borrow spans Go code or escapes the enclosing block; the
++  No new backing borrow reaches an unproved Go call or escapes the
++  enclosing block; the
+   fallback vector lives/drops at the same lexical scope as the old
+   vector and contains only i64 values.
+ - Reserve at most one 512-byte stack payload per eligible frame, plus
+diff --git a/verify-private-inline-int-row.sh b/verify-private-inline-int-row.sh
+index aa8b42b96d0d72fb645a8eaf2072dee41731a81e..e26667480c5f80bd25eccef8c6bc6a98ff1643e0 100755
+--- a/verify-private-inline-int-row.sh
++++ b/verify-private-inline-int-row.sh
+@@ -121,7 +121,7 @@ for x in (old,new):
+     dest=x/'src/bin';dest.mkdir()
+     driver=r'''use go2rust_output::{PKG as row,go_string::Str};
+ fn call(f: fn(Str,Str)->i64,a:&[u8],b:&[u8])->i64 {
+-    f(Str::from_bytes(a),Str::from_bytes(b))
++    f(Str::new(a),Str::new(b))
+ }
+ fn main() {
+     for width in [0usize,1,8,31,32,62,63,64,65,128,512] {
+-- 
+2.56.1
+

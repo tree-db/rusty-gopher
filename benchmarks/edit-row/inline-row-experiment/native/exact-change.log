@@ -1,0 +1,1 @@
+The only old/new generated delta is replacing the one allocation binding with the typed 64-cell stack/heap branch. Entire other source, both rune vectors, cursor and metadata are byte-identical.

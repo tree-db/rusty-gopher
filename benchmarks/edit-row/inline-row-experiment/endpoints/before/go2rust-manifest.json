@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "levenshtein.go",
+      "rust": "src/ported/levenshtein.rs",
+      "package": "github.com/agnivade/levenshtein",
+      "role": "production",
+      "sha256": "f17ad2478be0f29091524828d49050f220e4641f2bbd43f4dd30feeda02951f6"
+    },
+    {
+      "go": "levenshtein_test.go",
+      "rust": "src/ported/levenshtein_test.rs",
+      "package": "github.com/agnivade/levenshtein",
+      "role": "test",
+      "sha256": "492e5f1ac12f6a337631754ad74e2ae437cc9f5a50449cc36300bbc823b88a5d"
+    }
+  ],
+  "not_selected": null
+}

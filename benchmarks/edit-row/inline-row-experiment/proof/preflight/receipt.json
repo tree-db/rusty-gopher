@@ -1,0 +1,92 @@
+{
+  "alloc_sha256": "56359c42c7757afaa0bd29e83e9e14e0b1b49ed06c5abf247524877d983d46c0",
+  "answers": {
+    "128": "74f4545ff05fe01cbb749fc72928f0f455056252d6ae9b35614b0b4dbdb889a3",
+    "32": "17c4aa8f9c522f8d1fdb4225ad35d5f82e7a1f816012bf193b0567a5ce9b567a",
+    "empty": "1857d404c626b0bb65fd8b7ec60162815c0e2022bb84cfa3148848276eb219ee",
+    "equal": "2db8c89e1077627423301b30eb95670279339d07c1d385ebf61a91ed93cc2e84",
+    "raw": "a4c86ac79bf6cf6f5f0ba69989c2693229b4ef537716451b643bb9a7d7ce0632",
+    "skew": "d7899a9d7bdcaf891915e742ed18b9405ca7504bac4af8a30988e2154f4b7bda",
+    "tiny": "95f93f28e108d7864f379aafba1f79abd4b6cf80c9d53ae36b45d1e12a1c08cd",
+    "unicode": "35e91ea47cf843bce507e653a61be196c68e0c7b1fbd5521195a13fc2da20bfe",
+    "width1": "51b8b5d6fd40e092d43ab01e5c72cc857f86fbd4425dd83279c5d41559c19912",
+    "width512": "20b44f33e49c5597b7e771037b5e8296c089620c99d1bfbf4ad923901aad6821",
+    "width63": "1252d0e6314750bc710fe3180b9fa7b8cb3e87e3f5be49906fe7d0bcf3eee9fd",
+    "width64": "53968d8b65f93976ff3c3fda9a38f854e67a5400ad25f9efb27bdc325c9c7ec3",
+    "width65": "f1789d5633cbf48c95c44b84fa4fa74f723572b8cbe28abff126c0580f879707"
+  },
+  "calibrations": {
+    "after-alloc": [
+      [
+        0,
+        0,
+        130816
+      ],
+      [
+        512,
+        327680,
+        130816
+      ]
+    ],
+    "before-alloc": [
+      [
+        0,
+        0,
+        130816
+      ],
+      [
+        512,
+        327680,
+        130816
+      ]
+    ],
+    "go": [
+      [
+        0,
+        0,
+        130816
+      ],
+      [
+        512,
+        327680,
+        130816
+      ]
+    ]
+  },
+  "machine": {
+    "affinity": [
+      7
+    ],
+    "architecture": "x86_64",
+    "cpu": 7,
+    "governor": null,
+    "kernel": "6.18.64",
+    "model": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "sibling_threads": null
+  },
+  "pins": {
+    "128": "5640ea52ba673d8c16b87c3e53ea9d1e0ea2e22dc66635b181e2163cfa21de2d",
+    "32": "2c720edba4617cc08facd1859510ce38315519740e1404e4c014ee2d2f569ec1",
+    "after-alloc": "e03160e2a31740196482c22e86a184f19a0058b6b749ed54348b8217a30f1e3e",
+    "after-time": "de93c48886baa030840ea68949f46e51e9df6f99d77d60817957d2412038ac49",
+    "before-alloc": "97732de4df90b376e9ca170c575adcf6e53e908c15283a343be169c1b173f629",
+    "before-time": "cc233a3bfecb44f4f305cec888eb25f5e9c00ef0a49b80dcee29ad40b6e96f52",
+    "bench.go": "d1aaceebfedd76eb84cfe9a47c93eb4a746a70aa794a03bb7e63312c7d2e83f3",
+    "bench.rs": "0c78f55f0b0179834f71bd9658e415dd0a94a86dc896325c0738b90f84c2b215",
+    "empty": "390277fe8215fffb4ce52f1b269f0ac04d738d1193fbd8d95cc030323618d708",
+    "equal": "d412be8b41e3b3bc1c6c16fcc0a291c2c525cce24dfa6f117ad40ddbabe7fab2",
+    "native-go": "4d6a2e52cd0ed59a78891729f94841219dc817ca0c59fe52508cc31020241053",
+    "plan.json": "c0df41b8bcb68cbd0be72ce728d70d8b20bb4ed69ebe4c45b7f50bcc15cd3cdc",
+    "raw": "5240f5123468d44a057d5174a8eca04a4f296795f826d2da95eb7ca7187d69a8",
+    "run.py": "05173e8bde0ed01b33b9760520bf1a432e2948c088ff8171523437a25d1f4a07",
+    "skew": "ccde6bba6ac6b57a46c2fc7e9fae95ea924e8e3b5e94bc235fe4be0d537ded69",
+    "tiny": "461056527045f83679e6548ff7ffb0a995cdb418ca0d460e4720a1b4c96d22cd",
+    "unicode": "87081fb2bf685162744b885d612d3457e838767cc6ee53eb210d3617a3c327fc",
+    "width1": "356ed6d22e628cf880e7842bfd4e7c3aa5de620adf096bed4bd937b24bac7c4c",
+    "width512": "f104903a8ae90b08eb7f103faacb48cb80dec488cdb7390da7bbf03f238e677a",
+    "width63": "65a60b9f015f5ce021f6fecc18df83e500a9ad9b0c0a9af1cd6e148f227450e9",
+    "width64": "ef16c6fd8b90680b80634092346c403cdf9fdf3c31e3e9e734a64ceca6837d6c",
+    "width65": "774069a338cb21db07ec3871adcd87e2a5eadaa6fc21a9bc2156748cebb125c3"
+  },
+  "rows": 78
+}
