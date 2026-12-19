@@ -268,6 +268,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = nativePrintfFeature
 	case len(c.errorPrints) != 0:
 		feature = errorStdoutFeature
+	case len(c.recordPrints) != 0:
+		feature = recordStdoutFeature
 	default:
 		c.checkExplicitByteCapacity()
 		return
