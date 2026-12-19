@@ -53,6 +53,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	stockFreshFormatBytes bool
+	freshBufferFormats map[*ast.ExprStmt]freshBufferFormat
 	stockPathReturnReuse bool
 	usesPathDotReturnReuse bool
 	usesModernTimerDemo bool
@@ -224,6 +226,7 @@ type Compiler struct {
 	usesStaticRecordCollection bool
 	staticStringMapLookupOrder bool
 	staticStringInt64Maps      map[*types.Var]bool
+	closedSuffixScanSlots      map[*types.Var]bool
 	staticNominalStringReads    map[*ast.IndexExpr]staticNominalStringMapRead
 	staticNominalStringTables   map[*types.Var]bool
 	closedTestTBOrder          bool
@@ -859,6 +862,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				c.stockEmbed = true
 			case "flag":
 				c.stockNativeFlag = true
+			case "bytes":
+				c.stockFreshFormatBytes = true
 			case "fmt":
 				c.standardFmtErrors = true
 			case "bufio":
@@ -1806,6 +1811,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if goStr(info.TypeOf(n.X)) {
 			host := e.eval(n.X, nil)
+			if e.p.Info.Types[n.Index].Value != nil {
+				if borrowed, ok := e.suffixScanBorrow(n.X, host); ok {
+					return borrowed + ".get(" + e.index(n.Index) + ")"
+				}
+			}
 			if borrowed, ok := e.borrowStringAtRangeIndex(n, host); ok {
 				return borrowed + ".get(" + e.index(n.Index) + ")"
 			}
@@ -2190,7 +2200,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if !e.test && e.genericName == "" {
 			if source, literal, ok := literalStringEquality(info, n); ok {
-				host := "(" + e.eval(source, types.Typ[types.String]) + ").bytes()"
+				value := e.eval(source, types.Typ[types.String])
+				host := "(" + value + ").bytes()"
+				if borrowed, ok := e.suffixScanBorrow(source, value); ok {
+					host = borrowed + ".bytes()"
+					if literal == "" {
+						return "(" + borrowed + ".len() " + n.Op.String() + " 0)"
+					}
+				}
 				if literal == "" {
 					result := host + ".is_empty()"
 					if n.Op == token.NEQ {
@@ -3208,7 +3225,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					}
 				}
 				if b.Name() == "len" && len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) {
-					return "(" + e.eval(n.Args[0], nil) + ").len() as i64"
+					host := e.eval(n.Args[0], nil)
+					if borrowed, ok := e.suffixScanBorrow(n.Args[0], host); ok {
+						return "(" + borrowed + ".len() as i64)"
+					}
+					return "(" + host + ").len() as i64"
 				}
 				e.reject(n, "unsupported builtin "+b.Name())
 			}
@@ -3314,6 +3335,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = mapConsumersFeature
 		case e.c.advancedStdoutGraph():
 			guardedBuiltinGraph = advancedStdoutFeature
+		case len(e.c.freshBufferFormats) != 0:
+			guardedBuiltinGraph = freshBufferFormatFeature
 		case e.c.processInputGraph():
 			guardedBuiltinGraph = processInputFeature
 		case e.c.literalRegexpGraph():
@@ -3817,6 +3840,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitLiteralRegexPrint(n); out != "" {
+			return out
+		}
+		if out := e.emitFreshBufferFormat(n); out != "" {
 			return out
 		}
 		if out := e.emitPlainSlicePrint(n); out != "" {
@@ -4730,6 +4756,7 @@ func (c *Compiler) emit() {
 	c.collectStringTransformCalls()
 	c.collectVariadicIntStdout()
 	c.collectAdvancedStdout()
+	c.collectFreshBufferFormats()
 	c.collectNativePrintfs()
 	c.collectErrorPrints()
 	c.collectLiteralNumericCalls()
@@ -4782,6 +4809,7 @@ func (c *Compiler) emit() {
 	c.collectStringBuilderOrder()
 	c.collectStaticStringLookupOrder()
 	c.collectStaticStringInt64Maps()
+	c.collectClosedSuffixScanner()
 	c.collectStaticNominalStringMaps()
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
@@ -5306,8 +5334,12 @@ func (c *Compiler) emit() {
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
 	sharedStringStorage := c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 || c.stringTransforms != 0
-	if sharedStringStorage {
+	if sharedStringStorage || len(c.closedSuffixScanSlots) != 0 {
 		c.useSharedStringStorage()
+		if !sharedStringStorage {
+			c.preserveLegacyScannerStringDebug()
+		}
+		sharedStringStorage = true
 	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)
 	}

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":3,"column":25,"detail":"TrimRight requires a constant ASCII cutset"}

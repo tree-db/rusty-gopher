@@ -1,0 +1,31 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/xhit/go-str2duration/v2",
+  "roots": [
+    {
+      "name": "TestParseString",
+      "kind": "unit",
+      "line": 8,
+      "go": "str2duration_test.go",
+      "package": "github.com/xhit/go-str2duration/v2",
+      "selected": true
+    },
+    {
+      "name": "TestParseDuration",
+      "kind": "unit",
+      "line": 53,
+      "go": "str2duration_test.go",
+      "package": "github.com/xhit/go-str2duration/v2",
+      "selected": true
+    },
+    {
+      "name": "TestString",
+      "kind": "unit",
+      "line": 93,
+      "go": "str2duration_test.go",
+      "package": "github.com/xhit/go-str2duration/v2",
+      "selected": true
+    }
+  ]
+}
