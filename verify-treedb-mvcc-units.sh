@@ -50,8 +50,8 @@ for file in "${files[@]}"; do
  cp "$tr/$file" "$w/view/$file"
  cmp "$tr/$file" "$w/view/$file"
 done
-selected=(TestEncodeDecodeRoundTrip TestLogicalPrefixAndKeyVersionBounds TestEncodedLengthMaximumBoundary TestTimestampExtremesSortNewestFirst TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged TestNamespaceBounds)
-omitted=(TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending TestDecodeRejectsMalformedKeys TestVersionPrefixAndExactVersionRange)
+selected=(TestEncodeDecodeRoundTrip TestLogicalPrefixAndKeyVersionBounds TestEncodedLengthMaximumBoundary TestTimestampExtremesSortNewestFirst TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged TestNamespaceBounds TestVersionPrefixAndExactVersionRange)
+omitted=(TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending TestDecodeRejectsMalformedKeys)
 opts=()
 for n in "${omitted[@]}"; do opts+=(--omit-unit-root "$n"); done
 printf '%s\n' "${selected[@]}" | LC_ALL=C sort >"$w/wanted"
@@ -248,4 +248,4 @@ if [[ -n $archive ]]; then
  fi
  archive_stage=
 fi
-echo 'PASS: ten original MVCC unit roots in Go with original harness; six selected original roots in Go-free Rust debug/release; 682 exact lexicographic/alias rows plus four review rows per profile; reversed comparison mutant rejected; eight atomic boundary cases'
+echo 'PASS: ten original MVCC unit roots in Go with original harness; seven selected original roots in Go-free Rust debug/release; 682 exact lexicographic/alias rows plus four review rows per profile; reversed comparison mutant rejected; eight atomic boundary cases'

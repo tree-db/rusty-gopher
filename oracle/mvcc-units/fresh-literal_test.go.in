@@ -1,0 +1,47 @@
+package fresh
+
+import "testing"
+
+func probe(s []byte) bool {
+	count := 0
+	for i, row := range [][]byte{
+		nil,
+		append([]byte("raw-key"), 0, 255),
+		append([]byte(nil), s[:len(s)-1]...),
+	} {
+		switch i {
+		case 0:
+			if row != nil {
+				return false
+			}
+		case 1:
+			if string(row) != "raw-key\x00\xff" {
+				return false
+			}
+		case 2:
+			if len(row) != len(s)-1 || (len(s) == 1 && row != nil) {
+				return false
+			}
+			if len(row) > 0 {
+				row[0] = 0xf1
+			}
+		}
+		count++
+	}
+	return count == 3
+}
+
+func TestFreshLiteralAndNilCopy(t *testing.T) {
+	input := []byte("abc")
+	if !probe(input) || string(input) != "abc" {
+		t.Fatal("bounded fresh bytes or nil-copy independence failed")
+	}
+	one := []byte("x")
+	if !probe(one) || string(one) != "x" {
+		t.Fatal("an empty copy must keep the nil header")
+	}
+}
+
+func TestBoundsPanic(t *testing.T) {
+	probe(nil)
+}

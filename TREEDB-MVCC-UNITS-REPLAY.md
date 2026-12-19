@@ -9,7 +9,7 @@ No archive becomes visible at that path until all checks pass.
 
 Go runs all ten original units with their actual package `TestMain`.
 The native view contains the two exact production files and
-`codec_test.go` with no changes. Explicit root selection runs six
+`codec_test.go` with no changes. Explicit root selection runs seven
 of its original tests in both native Rust profiles:
 
 | Original test | What it checks |
@@ -20,11 +20,12 @@ of its original tests in both native Rust profiles:
 | `TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged` | A caller prefix survives append; a zero timestamp returns the exact error without modifying its destination. |
 | `TestEncodeDecodeRoundTrip` | Round trips an empty key, embedded zeros, literal physical namespace bytes, and all 256 byte values at four timestamps. |
 | `TestNamespaceBounds` | Physical namespace bounds enclose an encoded key; changing only the version yields the exact wrong-namespace error. |
+| `TestVersionPrefixAndExactVersionRange` | Version prefix and affinity-prefix compatibility, exact lower/upper range identity, and rejection of malformed/truncated/oversized keys and noncanonical upper bounds. |
 
 This is not the full native suite and does not implement Go's goroutine
 leak harness. The full unchanged package is intentionally refused at
 `TestMain`; the separate Go-only golden, fuzz, bench and leak test files are
-excluded from the native view. Three remaining unit roots in the retained file
+excluded from the native view. Two remaining unit roots in the retained file
 are explicitly omitted and recorded by name and source in the test
 selection manifest. They still pass in the original Go test run. Their
 blockers include random byte/uint64 generation and compound read/call
@@ -72,3 +73,13 @@ for the fresh/empty and staged live-view positives plus eight checked atomic
 refusals. In the newly admitted graph a lexical binding that shadows a
 package array in the same Go file refuses rather than emitting a conflicting
 Rust static. Locals in another file remain supported.
+
+The exact-version-range test keeps its original nested byte-slice literal.
+An earlier direct append to a fresh conversion of a bounded constant string,
+with only bounded constant byte items, cannot affect any sibling. The order
+proof recognizes that exact form only in retained test source and does not
+alter how its append is emitted. It does not certify the subsequent nil
+append or its dynamic subslice as nontrapping. An alias receiver, variable
+or effectful arguments, an ordinary call, and an arbitrary nested append all
+keep their prior checks. This change does not yet support the distinct
+direct package-array slice whose lifetime is used in the malformed-key test.
