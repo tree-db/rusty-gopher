@@ -1,0 +1,106 @@
+{
+  "after_sha256": "4887b98e92b23faf4c7e5e5a23fbd207074dadf0a0711a6ac1c5d0f5f5cdede8",
+  "before_sha256": "d43c25b83780bc6f181c01e6d32ff22e6986f2af82b06b0f7af016fa62f8c7e0",
+  "cases": {
+    "held-out-runtime": {
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "f990f6b9ab6ac9e29cba5a2caa2bafafd8464e84d4e0bd684eadbcd1070eac95",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/go_text_templates.rs": "0097fc05d70cc3db49027985447cb9632464e09b6af651bd0e569a5f08f888e0",
+        "src/groups/p_7c856646ace83f59/mod.rs": "e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf",
+        "src/main.rs": "8697b62304cc401b3819d3f98684de83c55bea90588eaeba2617354d467371d8",
+        "src/ported/main.rs": "838357a4a0b800776dcf6f0f9daf6fe0d953fff36112b396eb3669c900e3e9a0"
+      },
+      "stdout_sha256": "455e35b3c893055a290325958c21055d89f35c4c20ff75c4a2c054b73b31db16"
+    },
+    "original": {
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "35ed55904a912ce0e36bc05193123cc57c74032f980ae25571fa466b8336fa62",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/go_text_templates.rs": "0097fc05d70cc3db49027985447cb9632464e09b6af651bd0e569a5f08f888e0",
+        "src/groups/p_7c856646ace83f59/mod.rs": "5e3552d4f65de382acfcf45f69ff141254eda71238c0360ea54a5c391e72f1b4",
+        "src/main.rs": "8697b62304cc401b3819d3f98684de83c55bea90588eaeba2617354d467371d8",
+        "src/ported/text-templates.rs": "5b79285682469d8d4746813d6af55bf110b610f222819d39345f03c93cb15098"
+      },
+      "stdout_sha256": "4e35cff01b6e27ae327e2d3d21e467f19a0ba5934426cda28d381b58969a44e9"
+    }
+  },
+  "refusals": {
+    "before": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 9,
+      "path": "text-templates.go"
+    },
+    "builtin-function": {
+      "code": "unsupported",
+      "column": 9,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "defined-root": {
+      "code": "unsupported",
+      "column": 9,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "dynamic-template-text": {
+      "code": "unsupported",
+      "column": 9,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "empty-reparse": {
+      "code": "unsupported",
+      "column": 9,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "escaped-handle": {
+      "code": "unsupported",
+      "column": 9,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "explicit-heap": {
+      "code": "unsupported",
+      "column": 1,
+      "detail": "closed native stock text/template requires pinned Go1.26.3 Linux amd64-v1 with default append profile",
+      "line": 13,
+      "path": "text-templates.go"
+    },
+    "unproved-field": {
+      "code": "unsupported",
+      "column": 9,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "wrong-writer": {
+      "code": "unsupported",
+      "column": 9,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    }
+  },
+  "source_blob": "ec391fde91f5dd5fa074afe23602e21879c5fb5e",
+  "source_sha256": "c814fddeb498acf5252b8d38e5528c86f282d2da99437133bf7deefb9d2a7ebe",
+  "stock_sha256": {
+    "text/template/exec.go": "ca14feb551ec536deeddfd46efdfa60d1c328e6d1b00cd5aa6ca944e379c282a",
+    "text/template/parse/lex.go": "c9af8ace95f3bb1d8cf13e1bfbbeb72cf9b621acf09f7c000a2b9bd468ec2dd1",
+    "text/template/parse/parse.go": "b1e442c36924555be5f3b31e88d683991b1e94d4926d20269a7536e5be2df584",
+    "text/template/template.go": "de8f0e641b4b7d8fae4cb3375fe1335280bc279d1363885db75aaa6dd5310e32"
+  },
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

@@ -1,0 +1,26 @@
+package main
+import (out "os"; t "text/template")
+func main(){
+    view:=t.Must(t.New("dynamic").Parse("{{if . -}} [{{.}}] {{- else -}} (empty) {{- end}}\n"))
+    root:="raw"
+    tail:="\xff\x00"
+    value:=root+tail
+    view.Execute(out.Stdout,value)
+    tail="tail"
+    value=root+tail
+    view.Execute(out.Stdout,value)
+    value=""
+    view.Execute(out.Stdout,value)
+
+    lookup:=t.Must(t.New("lookup").Parse("{{.Name}}|{{.Other}}\n"))
+    lookup.Execute(out.Stdout,struct{Name string;Other string}{Other:"second",Name:"first\xff"})
+    lookup.Execute(out.Stdout,map[string]string{"Name":"from map"})
+
+    loop:=t.Must(t.New("loop").Parse("{{range .}}{{if .}}[{{.}}]{{else}}[]{{end}}{{else}}EMPTY LIST{{end}}\n"))
+    empty:=[]string{}
+    loop.Execute(out.Stdout, []string{"one","","two"})
+    loop.Execute(out.Stdout, empty)
+    loop=t.Must(loop.Parse("new template: {{.}}\n"))
+    loop.Execute(out.Stdout, -17)
+    loop.Execute(out.Stdout, false)
+}
