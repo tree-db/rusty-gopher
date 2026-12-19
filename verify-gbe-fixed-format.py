@@ -190,6 +190,11 @@ def main():
                 assert b"type-rune: int32\ntype-aliases: uint8 uint8 int32 int32\n" in oracle.stdout
                 assert b'raw: |    '+bytes.fromhex("c3a9e4b896")+b'|\xe2\x82\x00   |"\\xff\\x00"|ff00|\n' in oracle.stdout
             normalized=normalize(oracle.stdout,labels)
+            raw_stdout_sha256={"go.0":sha_bytes(oracle.stdout)}
+            for observed in range(1,8):
+                sample=run(str(w/"oracle"),cwd=w,env={})
+                assert normalize(sample.stdout,labels)==normalized and sample.stderr==oracle.stderr, (slug, observed)
+                raw_stdout_sha256[f"go.{observed}"]=sha_bytes(sample.stdout)
             emit(out); repeat=w/"repeat";emit(repeat); assert tree(out)==tree(repeat)
             profile=json.loads((out/"go2rust-float-profile.json").read_text())
             assert not profile.get("test_only") and "outside the explicitly listed adapters" in profile["exclusions"], profile
@@ -205,10 +210,11 @@ def main():
             for flags, mode in (((),"debug"),(("--release",),"release")):
                 run("cargo","build","--offline","--locked","--quiet",*flags,cwd=out,env=renv)
                 p=run(str(out/"target"/mode/"go2rust-output"),cwd=w,env={})
-                assert normalize(p.stdout,labels)==normalized and p.stderr==oracle.stderr,(slug,mode,p,normalized)
+                assert normalize(p.stdout,labels)==normalized and p.stderr==oracle.stderr,(slug,mode)
+                raw_stdout_sha256[mode]=sha_bytes(p.stdout)
                 shutil.rmtree(out/"target")
             ledger["cases"][slug]={"normalized_stdout_sha256":sha_bytes(normalized),"stderr_sha256":sha_bytes(oracle.stderr),
-                                    "native":tree(out)}
+                                    "raw_stdout_sha256":raw_stdout_sha256, "native":tree(out)}
             if evidence:
                 dest=evidence/slug;dest.mkdir(parents=True)
                 shutil.copytree(out,dest/"rust")

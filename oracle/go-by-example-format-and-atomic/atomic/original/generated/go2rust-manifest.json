@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "atomic-counters.go",
+      "rust": "src/ported/atomic-counters.rs",
+      "package": "example.invalid/atomicproof",
+      "role": "production",
+      "sha256": "77f8807f9aef698f9f459ba4d9da3db32ebc66be80ad264055ec28237310b600"
+    }
+  ],
+  "not_selected": null
+}

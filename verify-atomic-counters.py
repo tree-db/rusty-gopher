@@ -107,7 +107,7 @@ def main():
         gp=case/'go'
         gp.mkdir()
         (gp/'go.mod').write_text('module example.invalid/atomicproof\n\ngo 1.26.3\n')
-        source_name='main.go'
+        source_name=Path(ORIGINAL_PATH).name if slug=='original' else 'main.go'
         (gp/source_name).write_bytes(source)
         gen=case/'generated'
         with tempfile.TemporaryDirectory(prefix='temp.',dir=case) as temp:

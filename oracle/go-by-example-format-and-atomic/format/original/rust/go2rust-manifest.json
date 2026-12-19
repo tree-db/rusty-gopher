@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "string-formatting.go",
+      "rust": "src/ported/string-formatting.rs",
+      "package": "example.invalid/fixedformat/original",
+      "role": "production",
+      "sha256": "08701c8c3f24d97dc32adcee28e99e994e85a9b386e3c379efafccbc55370b2a"
+    }
+  ],
+  "not_selected": null
+}

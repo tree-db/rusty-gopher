@@ -1,0 +1,12 @@
+{
+  "atomic-counters": {
+    "git_blob": "be80aca62ec0f393e1a38779ae958a2813a859fe",
+    "path": "examples/atomic-counters/atomic-counters.go",
+    "sha256": "77f8807f9aef698f9f459ba4d9da3db32ebc66be80ad264055ec28237310b600"
+  },
+  "string-formatting": {
+    "git_blob": "2e7e6ca882a3529fa54cec40ee79f72f79243a22",
+    "path": "examples/string-formatting/string-formatting.go",
+    "sha256": "08701c8c3f24d97dc32adcee28e99e994e85a9b386e3c379efafccbc55370b2a"
+  }
+}

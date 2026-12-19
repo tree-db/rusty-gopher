@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":2,"column":16,"detail":"unsupported import sync"}
