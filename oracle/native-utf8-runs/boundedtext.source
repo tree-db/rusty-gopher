@@ -1,0 +1,19 @@
+Optional unchanged-package qualification; this repository vendors no downstream files.
+
+Repository: https://github.com/aipermission/aipermission
+Commit: e5b95d5b87dde423ccb702f074a90f7b9a869531
+Module relative path: backend
+Package relative path: backend/internal/boundedtext (entire two-file package)
+Upstream license file Git blob: be3f7b28e564e7dd05eaf59d64adba1a4065ac0e (AGPL-3.0 coverage at the source)
+The original Go module manifest and package sources must be used, not rewritten.
+Git blobs:
+  807713038a72c9669838650df975a349e4c0a91f  backend/internal/boundedtext/truncate.go
+  3f1961ec3cefecd83305674bf99baccc66441c2f  backend/internal/boundedtext/truncate_test.go
+  d38926625a0af7dc1442ffe20b9acd4f47ce28cc  backend/go.mod
+  7ae0eb2399a42f090a43b3e6a483364118f5b7e1  backend/go.sum
+
+Ordinary unit root: TestTruncateUTF8KeepsSuffixInsideByteBudget (7 subtests).
+The original FuzzTruncateUTF8IsValidAndBounded and its 3 explicit seed runs
+execute in Go; they are deliberately excluded by Rust unit-examples selection.
+Only testing's original unit root is claimed for native qualification, not
+the upstream fuzz target or the whole application.

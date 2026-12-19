@@ -18,6 +18,8 @@ const (
 	stringCountSingleton
 	stringLastIndexSingleton
 	stringUTF8Valid
+	stringToValidUTF8
+	utf8RuneStartByte
 )
 
 func stringBytealgImport(p *Package, path string) bool {
@@ -32,8 +34,16 @@ func (e Emitter) stringCursorFor(f *types.Func) stringCursorKind {
 		return 0
 	}
 	sig := f.Type().(*types.Signature)
-	if sig.Recv() != nil || sig.Variadic() || sig.Params().Len() == 0 ||
-		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.String]) {
+	if sig.Recv() != nil || sig.Variadic() || sig.Params().Len() == 0 {
+		return 0
+	}
+	if f.Pkg().Path() == "unicode/utf8" && f.Name() == "RuneStart" &&
+		e.c.hasStandardAuditUTF8 && sig.TypeParams().Len() == 0 && sig.Params().Len() == 1 &&
+		types.Identical(sig.Params().At(0).Type(), types.Typ[types.Byte]) &&
+		sig.Results().Len() == 1 && types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool]) {
+		return utf8RuneStartByte
+	}
+	if !types.Identical(sig.Params().At(0).Type(), types.Typ[types.String]) {
 		return 0
 	}
 	validByteSearch := sig.Params().Len() == 2 && sig.Results().Len() == 1 &&
@@ -47,6 +57,12 @@ func (e Emitter) stringCursorFor(f *types.Func) stringCursorKind {
 	case "internal/bytealg.LastIndexByteString":
 		if validByteSearch && stringBytealgImport(e.p, f.Pkg().Path()) {
 			return stringLastIndexByte
+		}
+	case "strings.ToValidUTF8":
+		if e.c.stockStringByte && sig.TypeParams().Len() == 0 && sig.Params().Len() == 2 &&
+			types.Identical(sig.Params().At(1).Type(), types.Typ[types.String]) &&
+			sig.Results().Len() == 1 && types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
+			return stringToValidUTF8
 		}
 	case "unicode/utf8.ValidString":
 		if e.c.hasStandardAuditUTF8 && sig.TypeParams().Len() == 0 && sig.Params().Len() == 1 &&
@@ -148,10 +164,10 @@ func (c *Compiler) collectStringSingletonOrder() bool {
 }
 
 // The first cursor encountered may be an older DecodeRuneInString call.
-// Look independently for the new UTF-8 operation so that grouped
+// Look independently for the guarded UTF-8 operations so that grouped
 // builtin refusal is active in preceding declarations and sibling files.
 func (c *Compiler) collectRawTextPrimitiveOrder() bool {
-	if !c.hasStandardAuditUTF8 {
+	if !c.hasStandardAuditUTF8 && !c.stockStringByte {
 		return false
 	}
 	for _, key := range c.keys() {
@@ -165,7 +181,7 @@ func (c *Compiler) collectRawTextPrimitiveOrder() bool {
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
 					k := e.stringCursorFor(c.standardImportedFunc(p, call))
-					found = k == stringUTF8Valid
+					found = k == stringUTF8Valid || k == stringToValidUTF8 || k == utf8RuneStartByte
 				}
 				return !found
 			})
@@ -215,7 +231,7 @@ func (e Emitter) stringCursorCall(n *ast.CallExpr) string {
 	}
 	args := n.Args
 	arity := 2
-	if k == decodeRuneFromString || k == stringUTF8Valid {
+	if k == decodeRuneFromString || k == stringUTF8Valid || k == utf8RuneStartByte {
 		arity = 1
 	}
 	if n.Ellipsis.IsValid() || len(args) != arity {
@@ -223,7 +239,13 @@ func (e Emitter) stringCursorCall(n *ast.CallExpr) string {
 	}
 	e.checkSiblingTrapOrder(args, "string cursor arguments mix calls with potentially trapping operands")
 	e.c.stringCursors |= k
+	if k == utf8RuneStartByte {
+		return "crate::go_string_cursor::rune_start_byte(" + e.eval(args[0], types.Typ[types.Byte]) + ")"
+	}
 	input := e.eval(args[0], types.Typ[types.String])
+	if k == stringToValidUTF8 {
+		return "crate::go_string_cursor::to_valid_utf8(" + input + ", " + e.eval(args[1], types.Typ[types.String]) + ")"
+	}
 	if k == stringUTF8Valid {
 		return "crate::go_string_cursor::valid_utf8_string(" + input + ")"
 	}
@@ -260,7 +282,10 @@ func (c *Compiler) emitStringCursors(top *strings.Builder) {
 			fail("stdlib-manifest", err.Error())
 		}
 	}
-	code := "use crate::go_string::Str;\n"
+	code := ""
+	if c.stringCursors&^utf8RuneStartByte != 0 {
+		code = "use crate::go_string::Str;\n"
+	}
 	for _, x := range []struct {
 		kind    stringCursorKind
 		goName  string
@@ -270,6 +295,8 @@ func (c *Compiler) emitStringCursors(top *strings.Builder) {
 		{stringLastIndexByte, "internal/bytealg.LastIndexByteString", lastIndexByteStringRuntime},
 		{decodeRuneFromString, "unicode/utf8.DecodeRuneInString", decodeRuneFromStringRuntime},
 		{stringUTF8Valid, "unicode/utf8.ValidString (Rust std::str::from_utf8)", stringUTF8ValidRuntime},
+		{stringToValidUTF8, "strings.ToValidUTF8 (Rust UTF-8 chunks with invalid runs coalesced)", stringToValidUTF8Runtime},
+		{utf8RuneStartByte, "unicode/utf8.RuneStart (continuation-byte predicate)", utf8RuneStartByteRuntime},
 		{stringCountSingleton, "strings.Count (single-byte constant)", stringCountByteRuntime},
 		// Use precisely the existing last_index_byte implementation.
 		// It is appended separately only if a stock bytealg caller has
@@ -320,5 +347,52 @@ pub(crate) fn decode_first(input: Str) -> (i32, i64) {
 const stringUTF8ValidRuntime = `
 pub(crate) fn valid_utf8_string(input: Str) -> bool {
     std::str::from_utf8(input.bytes()).is_ok()
+}
+`
+
+// ownedStringBytesRuntime is used only by repair on the base string layout.
+// The separately selected shared layout already provides this constructor.
+const ownedStringBytesRuntime = `
+impl Str {
+    pub(crate) fn from_vec(bytes: Vec<u8>) -> Self {
+        Self(Rc::new(bytes))
+    }
+}
+`
+
+const stringToValidUTF8Runtime = `
+pub(crate) fn to_valid_utf8(input: Str, replacement: Str) -> Str {
+    // Do not allocate or decode/re-encode the valid-input path.
+    let first_bad = match std::str::from_utf8(input.bytes()) {
+        Ok(_) => return input,
+        Err(error) => error.valid_up_to(),
+    };
+    let bytes = input.bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(&bytes[..first_bad]);
+    // Different invalid chunks can touch. Go uses exactly one replacement
+    // for an entire adjacent invalid run, not one per Rust chunk. Any valid
+    // bytes (including an encoded RuneError) break the run.
+    let mut invalid_run = false;
+    for chunk in bytes[first_bad..].utf8_chunks() {
+        let valid = chunk.valid().as_bytes();
+        if !valid.is_empty() {
+            out.extend_from_slice(valid);
+            invalid_run = false;
+        }
+        if !chunk.invalid().is_empty() && !invalid_run {
+            out.extend_from_slice(replacement.bytes());
+            invalid_run = true;
+        }
+    }
+    crate::go_string::Str::from_vec(out)
+}
+`
+
+const utf8RuneStartByteRuntime = `
+#[inline]
+pub(crate) fn rune_start_byte(b: u8) -> bool {
+    // RuneStart only excludes 10xxxxxx. For example, 0xff also returns true.
+    (b & 0xc0) != 0x80
 }
 `
