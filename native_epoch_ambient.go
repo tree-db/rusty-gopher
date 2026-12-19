@@ -12,14 +12,24 @@ func replaceAmbientRuntimeOnce(runtime, old, replacement string) string {
 
 // Preserve the explicit UTC emitter and the pure Epoch path. The new
 // Time-values profile records Local versus explicit UTC on each Stamp.
-func ambientEpochRuntime(base string, timeValues bool) string {
+func ambientEpochRuntime(base string, timeValues, layouts bool) string {
 	zone := "ambient_epoch_zone(self.unix())"
-	if timeValues {
+	ambient := nativeEpochAmbient
+	if timeValues || layouts {
 		base = replaceAmbientRuntimeOnce(base, "monotonic: Option<u128>,",
 			"monotonic: Option<u128>,\n    local: bool,")
 		base = replaceAmbientRuntimeOnce(base, "Self { ns, monotonic }",
 			"Self { ns, monotonic, local: true }")
 		zone = `if self.local { ambient_epoch_zone(self.unix()) } else { (0, "UTC".to_owned()) }`
+	}
+	if layouts {
+		base = replaceAmbientRuntimeOnce(base, "    local: bool,", "    local: bool,\n    unnamed_zero: bool,")
+		base = replaceAmbientRuntimeOnce(base, "Self { ns, monotonic, local: true }",
+			"Self { ns, monotonic, local: true, unnamed_zero: false }")
+		zone = `if self.local { ambient_epoch_zone(self.unix()) } else if self.unnamed_zero { (0, "+0000".to_owned()) } else { (0, "UTC".to_owned()) }`
+		// London distinguishes a matching zero-offset Local abbreviation
+		// (GMT) from explicit UTC and the unnamed numeric fallback.
+		ambient = replaceAmbientRuntimeOnce(ambient, `"Europe/Amsterdam",`, `"Europe/Amsterdam", "Europe/London",`)
 	}
 	base = replaceAmbientRuntimeOnce(base, "let sec = self.unix();",
 		"let (offset, zone) = "+zone+";\n        let sec = self.unix() + offset;")
@@ -27,12 +37,16 @@ func ambientEpochRuntime(base string, timeValues bool) string {
         let sign = if minutes < 0 { '-' } else { '+' };
         let a = minutes.abs();
         write!(f, " {sign}{:02}{:02} {zone}", a / 60, a % 60)?;`)
-	return base + nativeEpochAmbient
+	return base + ambient
 }
 
-func ambientTimeValuesRuntime(values string) string {
+func ambientTimeValuesRuntime(values string, layouts bool) string {
+	origin := "local: self.local, "
+	if layouts {
+		origin += "unnamed_zero: self.unnamed_zero, "
+	}
 	values = replaceAmbientRuntimeOnce(values, "Self::checked(self.ns + i128::from(d), None)",
-		"Self { local: self.local, ..Self::checked(self.ns + i128::from(d), None) }")
+		"Self { "+origin+"..Self::checked(self.ns + i128::from(d), None) }")
 	return values + `
 impl Stamp {
     pub(crate) fn from_utc_date(sec: i64, ns: i64) -> Self {

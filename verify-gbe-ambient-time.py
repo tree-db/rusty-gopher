@@ -75,7 +75,7 @@ def main():
                  "live":{},"mixed":{},"utc_extremes":{},"compile_refusals":{},"runtime_refusals":{}}
         cases=(("original",orig),("mixed",MIXED),("utc-extremes",UTC["FIXED"]),("oracle",oracle),
                ("local-getter",LOCAL_GETTER),("local-location-after-add",LOCAL_LOCATION_AFTER_ADD),
-               ("unchanged-layouts",upstream_file("time-formatting-parsing")))
+               ("unsupported-layout", b'package main\nimport ("fmt";"time")\nfunc main(){fmt.Println(time.Now().Format(time.RFC822))}\n'))
         profiles=(("debug",0),("release",3))
         def native(rs, dest, opt):
             run([rust/"rustc","--edition=2021","-Awarnings","-C",f"opt-level={opt}",
@@ -93,10 +93,12 @@ def main():
             rs=d/(name+"-rust")
             res=run([compiler,"translate","--source",g,"--package",".","--tests","omit",
                      "--postprocess","none","--out",rs],g,env,ok=False)
-            if name in ("local-getter","local-location-after-add","unchanged-layouts"):
+            if name in ("local-getter","local-location-after-add","unsupported-layout"):
                 assert res.returncode==2 and not os.path.lexists(rs),(name,res)
                 diag=json.loads(res.stderr)
-                assert diag["code"]=="unsupported" and "requires explicit --utc-clock" in diag["detail"],diag
+                assert diag["code"]=="unsupported",diag
+                want = "unsupported import time" if name=="unsupported-layout" else "requires explicit --utc-clock"
+                assert want in diag["detail"],diag
                 receipt["compile_refusals"][name]=diag["detail"]
                 continue
             assert res.returncode==0,(name,res.stderr)

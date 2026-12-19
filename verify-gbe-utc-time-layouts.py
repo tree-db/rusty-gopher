@@ -142,7 +142,9 @@ def main():
                 ledger["refusals"][case]=refuse(gen,("--utc-clock",),"unsupported import time")
                 continue
             if case=="original":
-                ledger["refusals"]["no-profile"]=refuse(d/"default",(),"closed UTC epoch clock requires explicit --utc-clock")
+                default = d/"default"
+                run((*cmd,"--out",default),env,d)
+                assert (default/"go2rust-ambient-epoch-profile.json").is_file()
             run((*cmd,"--utc-clock","--out",gen),env,d)
             file,=json.loads((gen/"go2rust-manifest.json").read_bytes())["files"]
             assert file["sha256"]==hashlib.sha256(code).hexdigest()
@@ -180,7 +182,7 @@ def main():
                 shutil.rmtree(gen/"target")
             shutil.copytree(gen,dest/"rust")
     (out/"receipt.json").write_text(json.dumps(ledger,indent=2,sort_keys=True)+"\n")
-    print("PASS: all eight original UTC layout rows, exact boundary transcript and eight atomic refusals.")
+    print("PASS: all eight original UTC layout rows, exact boundary transcript and seven atomic refusals.")
 
 if __name__=="__main__":
     main()
