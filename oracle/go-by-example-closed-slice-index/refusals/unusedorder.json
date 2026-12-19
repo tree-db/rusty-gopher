@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"unusedorder/index.go","line":3,"column":1,"detail":"closed generic slice index requires at least one selected concrete direct call"}

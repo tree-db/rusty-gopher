@@ -29,6 +29,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "parametric selectors"
 	case c.fixedIntArrayOrder:
 		feature = fixedIntArrayFeature
+	case c.closedSliceIndexOrder:
+		feature = closedSliceIndexFeature
 	case c.usesCopyBuffer || c.usesShortWrite:
 		feature = "proved buffered io.CopyBuffer"
 	case len(c.readerAtRecords) != 0:

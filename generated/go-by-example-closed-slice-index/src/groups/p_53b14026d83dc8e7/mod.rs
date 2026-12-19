@@ -1,0 +1,10 @@
+#[path="../../ported/a_inference.rs"] mod f_86317410d480e2d9;
+pub use f_86317410d480e2d9::{g_inferInt,g_inferText};
+#[path="../../ported/index.rs"] mod f_88ca3a9cf22d6ccb;
+pub(crate) use f_88ca3a9cf22d6ccb::{_g_spec_9fbb7b09c3d335f1f605b3cf7b519f44c6940062a2648a70558e79b03bd4eddc,_g_spec_014cba8ec13c7d64ca1155fbd3e3ba5aa1f333487644d066f207f6c3d1b03b59};
+#[path="../../ported/lookup.rs"] mod f_1dbf095d66f1daac;
+pub(crate) use f_1dbf095d66f1daac::{_g_spec_1079f4902e98df598a1e9a9aa545f98e6c78972dfdc0b9f6280350482346a906};
+#[path="../../ported/main.rs"] mod f_2873f79a86c0d8b3;
+pub use f_2873f79a86c0d8b3::{g_first,g_second,g_main};
+#[path="../../ported/z_explicit.rs"] mod f_d84824b70a527ada;
+pub use f_d84824b70a527ada::{g_explicitInt,g_explicitText};

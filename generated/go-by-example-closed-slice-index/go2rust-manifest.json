@@ -1,0 +1,41 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "a_inference.go",
+      "rust": "src/ported/a_inference.rs",
+      "package": "example.invalid/gobyexample/closedindex",
+      "role": "production",
+      "sha256": "3f54599e93aba51068cfa1a0c559c621ef55bb61dd25ced01bfaa60bc42aff62"
+    },
+    {
+      "go": "index.go",
+      "rust": "src/ported/index.rs",
+      "package": "example.invalid/gobyexample/closedindex",
+      "role": "production",
+      "sha256": "b65d0cb6c382897f2b8103934b423fda715343eaeacb3d01b220f0bf3a3cb7fc"
+    },
+    {
+      "go": "lookup.go",
+      "rust": "src/ported/lookup.rs",
+      "package": "example.invalid/gobyexample/closedindex",
+      "role": "production",
+      "sha256": "b3fdb927417a614732d925497d3e26c343933fb7d6d45e4ca092ca2ba3ac3523"
+    },
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "example.invalid/gobyexample/closedindex",
+      "role": "production",
+      "sha256": "b50b47e375dbeb9b998f60f2377f089fbf8067b405601a69b810393c1690baa5"
+    },
+    {
+      "go": "z_explicit.go",
+      "rust": "src/ported/z_explicit.rs",
+      "package": "example.invalid/gobyexample/closedindex",
+      "role": "production",
+      "sha256": "6f155395872f05193cdc868c785899573e3086bac2aa9849e534324cf196e3cf"
+    }
+  ],
+  "not_selected": null
+}
