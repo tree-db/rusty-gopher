@@ -30,3 +30,26 @@ Rust generation repeatability and exact original file mapping, plus
 independent wrapper/mutation, miss/zero, raw bytes and refusal controls.
 The actual warmed compiler build and native replay are separate; no
 new pass or updated coverage denominator is claimed by this source.
+
+## Optional Custom Errors layer
+
+The third unchanged lesson exercises authentic errors.AsType for one
+explicit pointer type argument. The existing tagged error sum now holds
+the real selected pointer cell (including a typed nil), not eager error
+text. Extraction returns a live alias; exact existing stock wraps can
+be searched iteratively, and fmt’s nil receiver rendering differs from
+direct Error method dispatch. Require a direct scalar-field Error method
+with an evaluated indirect receiver field and no As, Unwrap, Is or
+Format hooks on the new pointer type. This is the witness that a typed
+nil traps during Error execution so that Go fmt catches it and prints
+`<nil>`. A paired fixture matches that actual stdout; its nil-safe
+field-free counterexample prints `constant` in actual Go and must refuse
+atomically instead of incorrectly rendering `<nil>`. No
+interface target, fallback custom As, multi-error wrappers, escaped
+generic function value, zero-sized address identity, active live
+table-row addressing, or invented runtime type is admitted. An actual
+Go control distinguishes unequal rows with identical values from the
+same row, and distinguishes nonnil row pointers from typed nil. The
+combined graph is atomically refused until row identity is supported.
+The unchanged source is pinned separately
+from the differential wrap/mutation/typed-nil/miss and refusal controls.

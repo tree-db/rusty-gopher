@@ -1,0 +1,22 @@
+package main
+import ("errors"; "fmt"; "math"; "strconv")
+func main(){
+p0, _ := strconv.ParseFloat("0x1." + "fp+2", 64); fmt.Println(p0)
+p1, _ := strconv.ParseFloat("-0", 64); fmt.Println(p1)
+p2, _ := strconv.ParseFloat("0x1p-1074", 64); fmt.Println(p2)
+p3, _ := strconv.ParseFloat("NaN", 64); fmt.Println(p3)
+p4, _ := strconv.ParseFloat("-Inf", 64); fmt.Println(p4)
+p5, _ := strconv.ParseFloat("1e999", 64); fmt.Println(p5)
+fmt.Println(math.Sin(500000000))
+fmt.Println(math.Sin(-500000000))
+fmt.Println(math.Sin(0))
+fmt.Println(math.Sin(1e300))
+v, _ := strconv.ParseInt("-0x8000000000000000", 0, 64); fmt.Println(v)
+v8, e8 := strconv.ParseInt("500", 10, 8); fmt.Println(v8, e8)
+u, _ := strconv.ParseUint("0b1111_1111", 0, 8); fmt.Println(u)
+ux, ex := strconv.ParseUint("0xffff_ffff_ffff_fffff", 0, 64); fmt.Println(ux, ex)
+n, raw := strconv.Atoi("no"+"\xff\x00"); fmt.Println(n, raw)
+ordered, nilErr := strconv.Atoi("+41"); fmt.Println(ordered, nilErr)
+{ raw := errors.New("other binding"); fmt.Println(raw) }; fmt.Println(raw)
+}
+

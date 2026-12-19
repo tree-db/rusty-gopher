@@ -48,7 +48,9 @@ func directStringErrorText(p *Package, x ast.Expr, recv *types.Var) bool {
 }
 
 func (c *Compiler) hasTaggedErrors() bool { return len(c.taggedErrors) != 0 }
-func (c *Compiler) usesErrorValues() bool { return c.hasTaggedErrors() || c.wrappedErrorOrder || c.base64Error != nil }
+func (c *Compiler) usesErrorValues() bool {
+	return c.hasTaggedErrors() || c.wrappedErrorOrder || c.base64Error != nil || len(c.recordErrorCalls) != 0
+}
 
 func intErrorReceiver(p *Package, x ast.Expr, recv *types.Var) bool {
 	x = ast.Unparen(x)
@@ -252,6 +254,9 @@ func (e Emitter) newTextError(value string) string {
 }
 
 func (e Emitter) errorByteView(value string) string {
+	if len(e.c.recordErrorCalls) != 0 {
+		return value + ".fmt_text().bytes()"
+	}
 	if e.c.usesErrorValues() {
 		return value + ".text().bytes()"
 	}
@@ -389,6 +394,7 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 	if c.wrappedErrorOrder {
 		rt = withWrappedErrorRuntime(rt)
 	}
+	rt = c.withClosedRecordErrors(rt)
 	c.files["src/go_error.rs"] = []byte(rt + method.String() + tags.String())
 }
 

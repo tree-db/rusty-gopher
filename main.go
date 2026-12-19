@@ -136,6 +136,8 @@ type Compiler struct {
 	literalTestByteOrder     bool
 	standardMathPredicates   bool
 	wrappedErrorOrder        bool
+	recordErrorCalls map[*ast.CallExpr]*types.Named
+	recordErrorVariants map[*types.Named]string
 	sliceClearOrder          bool
 	usesSliceClear           bool
 	scalarGlobalRangeOrder   bool
@@ -143,6 +145,9 @@ type Compiler struct {
 	sliceCompoundOrder       bool
 	usesSliceCompound        bool
 	standardFmtErrors        bool
+	standardLiteralStrconv  bool
+	standardLiteralMath     bool
+	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
 	standardErrorQueries     bool
 	usesLegacyParseError     bool
 	usesParseUintDecimal64    bool
@@ -601,6 +606,7 @@ func run() (exit int) {
 	}
 	c.emit()
 	c.checkWrappedErrorGraph()
+	c.checkClosedRecordErrorGraph()
 	c.checkSeededBufferWrites()
 	c.checkMutableIOFields()
 	c.checkDynamicByteCapacity()
@@ -782,6 +788,10 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			switch p.ImportPath {
 			case "fmt":
 				c.standardFmtErrors = true
+			case "strconv":
+				c.standardLiteralStrconv = true
+			case "math":
+				c.standardLiteralMath = true
 			case "path/filepath":
 				c.standardLexicalFilepath = true
 			case "strings":
@@ -1558,6 +1568,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.reject(x, "mixed named and anonymous record types are not lowered")
 	}
 	if goError(want) && !goError(info.TypeOf(x)) && !e.nilLiteral(x) {
+		if code := e.boxRecordError(x, want); code != "" {
+			return code
+		}
 		if plan := e.taggedBoxPlan(x, want); plan != nil {
 			e.checkSiblingTrapOrder([]ast.Expr{x}, "tagged error boxing mixes calls with potentially trapping operands")
 			return fmt.Sprintf("crate::go_error::%s(%d, %s)", plan.constructor(), plan.id, e.eval(x, nil))
@@ -2192,6 +2205,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if name := e.floatPredicate(n); name != "" {
 			return e.emitFloatPredicate(n, name)
 		}
+		if code := e.emitClosedRecordAsType(n); code != "" {
+			return code
+		}
 		if op := e.exactWrappedErrorOp(n); op != 0 {
 			return e.emitWrappedErrorOp(n, op)
 		}
@@ -2259,6 +2275,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return e.emitOrderedSliceRead(n, id)
 		}
 		if code := e.mapsCloneCall(n); code != "" {
+			return code
+		}
+		if code := e.literalNumericCall(n); code != "" {
 			return code
 		}
 		if code := e.mapsEqualCall(n); code != "" {
@@ -3161,8 +3180,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = recordStdoutFeature
 		case e.c.closedValueIfaceOrder:
 			guardedBuiltinGraph = closedValueInterfaceFeature
+		case len(e.c.recordErrorCalls) != 0:
+			guardedBuiltinGraph = closedRecordErrorFeature
 		case e.c.mapConsumerGraph():
 			guardedBuiltinGraph = mapConsumersFeature
+		case len(e.c.literalNumericCalls) != 0:
+			guardedBuiltinGraph = literalNumericFeature
 		case len(e.c.privateStringAppends) != 0:
 			guardedBuiltinGraph = privateStringAppendFeature
 		case len(e.c.staticNominalStringReads) != 0:
@@ -4479,6 +4502,7 @@ func (c *Compiler) emit() {
 	c.collectVariadicIntStdout()
 	c.collectNativePrintfs()
 	c.collectErrorPrints()
+	c.collectLiteralNumericCalls()
 	c.collectRecordPrints()
 	c.collectMapValueConsumers()
 	c.collectSliceClearOrder()
@@ -4527,6 +4551,7 @@ func (c *Compiler) emit() {
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
 	c.collectTaggedErrors()
+	c.collectClosedRecordErrors()
 	c.collectBase64Calls()
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()

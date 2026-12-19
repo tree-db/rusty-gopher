@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "example.invalid/gobyexample/error-nil-field",
+      "role": "production",
+      "sha256": "7542a7d275930c73377556e0608baf40363ecb036213277d3a4841155899ebbe"
+    }
+  ],
+  "not_selected": null
+}

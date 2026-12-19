@@ -86,6 +86,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "native scalar pointer test diagnostics"
 	case c.scopedChecksum != 0:
 		feature = "scoped checksum adapters"
+	case len(c.recordErrorCalls) != 0:
+		feature = closedRecordErrorFeature
 	case c.closedValueIfaceOrder:
 		feature = closedValueInterfaceFeature
 	case c.usesScalarIfaces:
@@ -278,6 +280,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = nominalStringerStdoutFeature
 	case len(c.nominalTextErrors) != 0:
 		feature = nominalTextErrorFeature
+	case len(c.literalNumericCalls) != 0:
+		feature = literalNumericFeature
 	default:
 		c.checkExplicitByteCapacity()
 		return

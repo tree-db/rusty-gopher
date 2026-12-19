@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "example.invalid/numeric/edge-cases",
+      "role": "production",
+      "sha256": "0a00b83ebf4f8bf210b150264c55fac1687096b706328f57c86536cc47c90d6a"
+    }
+  ],
+  "not_selected": null
+}

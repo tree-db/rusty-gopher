@@ -1,0 +1,12 @@
+[
+  {
+    "go_interface": "example.invalid/gobyexample/struct-embedding.describer",
+    "methods": [
+      "describe() string"
+    ],
+    "pointer_variants": [],
+    "record_value_variants": [
+      "example.invalid/gobyexample/struct-embedding.container"
+    ]
+  }
+]

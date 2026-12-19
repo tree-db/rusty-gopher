@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "struct-embedding.go",
+      "rust": "src/ported/struct-embedding.rs",
+      "package": "example.invalid/gobyexample/struct-embedding",
+      "role": "production",
+      "sha256": "01fbc16e4bdf89569b9045bbe28f14eaf2e93276edfd06d8d6b1ed3054d06847"
+    }
+  ],
+  "not_selected": null
+}

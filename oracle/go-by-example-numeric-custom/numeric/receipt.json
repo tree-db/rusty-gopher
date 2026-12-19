@@ -1,0 +1,35 @@
+{
+  "binary64_oracle_bits": [
+    "401f000000000000",
+    "8000000000000000",
+    "0000000000000001",
+    "7ff8000000000001",
+    "fff0000000000000",
+    "7ff0000000000000",
+    "bfd238976ee5f7a7",
+    "3fd238976ee5f7a7",
+    "0000000000000000",
+    "bfea2c16b010e386"
+  ],
+  "compiler_sha256": "e0793d3af585cd68dbe4a9e403144846663988face550b23caa5880863cb9853",
+  "go_version": "go1.26.3",
+  "native_profiles": [
+    "debug",
+    "release"
+  ],
+  "profile": "linux/amd64/v1",
+  "rust_version": "1.93.1",
+  "source_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "source_pins": [
+    [
+      "examples/number-parsing/number-parsing.go",
+      "63716370acb7e7d1e8814f43a7823e24a522ede8",
+      "75ada008e5d6cb389050ddeadb56a5465becd62da26a40a928fb301e27e3598e"
+    ],
+    [
+      "examples/constants/constants.go",
+      "99370e564cecfa790211ff6c9d2bb1bbf461995d",
+      "d3b6ade3b908390119d598380867844f91805992b2b8285ba52043ac8cecf050"
+    ]
+  ]
+}

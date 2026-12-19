@@ -1,0 +1,1 @@
+PASS pinned Interfaces, Struct Embedding and Custom Errors; exact default Go and Go-free Rust debug/release; 3 positive and 9 atomic scope controls.
