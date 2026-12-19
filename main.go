@@ -1120,6 +1120,7 @@ type Emitter struct {
 
 	byteFillLoop *ast.RangeStmt
 	byteRangeCounts map[*ast.RangeStmt]byteRangeCount
+	stringMismatchRanges map[*ast.RangeStmt]stringMismatchRange
 	byteLoopMoves map[*ast.CallExpr]*types.Var
 	terminalByteAppend *terminalByteAppendPlan
 	terminalWordAppend map[*ast.CallExpr]*types.Var
@@ -3803,6 +3804,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 	}
 	b.WriteString(child.seq(n.Body.List, ret))
 	b.WriteString("}\n}\n")
+	if binding == nil && indexOnly != nil {
+		return e.emitStringMismatchRange(n, b.String())
+	}
 	return b.String()
 }
 
@@ -4517,6 +4521,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.receiverEndianReads = e.planReceiverEndianReads(f, sig)
 	e.byteFillLoop = e.planByteFill(f, sig)
 	e.byteRangeCounts = e.planByteRangeCounts(f, sig)
+	e.stringMismatchRanges = e.planStringMismatchRanges(f, sig)
 	e.pureCursor = e.planPureByteCursor(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
 	e.terminalByteAppend, e.terminalWordAppend = nil, nil

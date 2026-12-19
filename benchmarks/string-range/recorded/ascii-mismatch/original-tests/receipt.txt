@@ -1,0 +1,1 @@
+PASS: all seven unchanged sMetrics originals in Go and Go-free Rust debug/release. Test-mode generation byte-identical; separate 372/debug+release and 131,846 matched production probes covered optimized code.

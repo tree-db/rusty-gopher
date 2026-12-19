@@ -1,0 +1,107 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "doc.go",
+      "rust": "src/ported/doc.rs",
+      "package": "github.com/xrash/smetrics",
+      "role": "production",
+      "sha256": "cc3306b511dcf7d338f4bf0e029984b07d72afe8bcafb13871f97bbe478ecc0f"
+    },
+    {
+      "go": "hamming.go",
+      "rust": "src/ported/hamming.rs",
+      "package": "github.com/xrash/smetrics",
+      "role": "production",
+      "sha256": "6441d9855505da83d0a7e2de4588bc4e858f4e2176b941c37e7e13c54214c523"
+    },
+    {
+      "go": "jaro-winkler.go",
+      "rust": "src/ported/jaro-winkler.rs",
+      "package": "github.com/xrash/smetrics",
+      "role": "production",
+      "sha256": "3755b39db16664b6db90ddf5ce242a20c2743eab8282c9b597f64210c8af6a49"
+    },
+    {
+      "go": "jaro.go",
+      "rust": "src/ported/jaro.rs",
+      "package": "github.com/xrash/smetrics",
+      "role": "production",
+      "sha256": "8fecc9b6b281a1fee2a77d632787951131e1e851ce2411957b5da16843f411f6"
+    },
+    {
+      "go": "soundex.go",
+      "rust": "src/ported/soundex.rs",
+      "package": "github.com/xrash/smetrics",
+      "role": "production",
+      "sha256": "f442207931ab9459db77eb6752f6cc6e26f0caa0a07595571201ed04f76524a5"
+    },
+    {
+      "go": "tests/hamming_test.go",
+      "rust": "src/ported/tests/hamming_test.rs",
+      "package": "github.com/xrash/smetrics/tests",
+      "role": "test",
+      "sha256": "0773cd65622c1ec638ba8741671dc6e316bf7d9dae7fbf235dbf0ae61008ed9b"
+    },
+    {
+      "go": "tests/jaro-winkler_test.go",
+      "rust": "src/ported/tests/jaro-winkler_test.rs",
+      "package": "github.com/xrash/smetrics/tests",
+      "role": "test",
+      "sha256": "cd074e2f6847e2f55669a9a9689dc3fd8d4497d684aebb40303bcdd2f2616d99"
+    },
+    {
+      "go": "tests/jaro_test.go",
+      "rust": "src/ported/tests/jaro_test.rs",
+      "package": "github.com/xrash/smetrics/tests",
+      "role": "test",
+      "sha256": "ac504e57d9a8a55cbb7c70e4235fec77cd9f99cd48cf6ea22e8f3f1824fbffdc"
+    },
+    {
+      "go": "tests/soundex_test.go",
+      "rust": "src/ported/tests/soundex_test.rs",
+      "package": "github.com/xrash/smetrics/tests",
+      "role": "test",
+      "sha256": "34e18197b3028cf3f30bc0d9cbab2981b79732f26c316ba313786fcc6647edb3"
+    },
+    {
+      "go": "tests/testcases.go",
+      "rust": "src/ported/tests/testcases.rs",
+      "package": "github.com/xrash/smetrics/tests",
+      "role": "production",
+      "sha256": "5242d07a4de62acac86355b8f66bf69bd296e06a4db4064afad9de4d00a4baa5"
+    },
+    {
+      "go": "tests/ukkonen_test.go",
+      "rust": "src/ported/tests/ukkonen_test.rs",
+      "package": "github.com/xrash/smetrics/tests",
+      "role": "test",
+      "sha256": "458b7e3c61573fd37f309d910d5653cdb8ca905fc6b10f2390719c775bee28cc"
+    },
+    {
+      "go": "tests/wagner-fischer_test.go",
+      "rust": "src/ported/tests/wagner-fischer_test.rs",
+      "package": "github.com/xrash/smetrics/tests",
+      "role": "test",
+      "sha256": "b0ec0e5884e7d69fc9099b4b32b36b6cb8d85d18199643fe2e51090631b756ba"
+    },
+    {
+      "go": "ukkonen.go",
+      "rust": "src/ported/ukkonen.rs",
+      "package": "github.com/xrash/smetrics",
+      "role": "production",
+      "sha256": "3158a5925fa9182fa966f0f35208f744e07825f675a37c6f946c5eff8555faed"
+    },
+    {
+      "go": "wagner-fischer.go",
+      "rust": "src/ported/wagner-fischer.rs",
+      "package": "github.com/xrash/smetrics",
+      "role": "production",
+      "sha256": "bccd25c72d47ac527b53b3a83c82b7f3e604513837f64d0dfcf0b0de4e0cabb6"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "github.com/xrash/smetrics"
+  ]
+}
