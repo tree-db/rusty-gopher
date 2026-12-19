@@ -1,0 +1,33 @@
+package main
+
+import (
+	"fmt"
+	st "strings"
+)
+
+func source() string    { fmt.Println("source"); return "first--second--" }
+func separator() string { fmt.Println("separator"); return "--" }
+func main() {
+	for field := range st.SplitSeq(source(), separator()) {
+		fmt.Println(field)
+		break
+	}
+	for field := range st.SplitSeq("--a----", "--") {
+		fmt.Println("[" + field + "]")
+	}
+	for field := range st.SplitSeq("a\x00\xffé\xc3", "") {
+		fmt.Println(field)
+	}
+	for field := range st.SplitSeq("", "x") {
+		fmt.Println("[" + field + "]")
+	}
+	for field := range st.SplitSeq("", "") {
+		fmt.Println(field)
+	}
+	for field := range st.SplitSeq("next|skip", "|") {
+		if field == "next" {
+			continue
+		}
+		fmt.Println(field)
+	}
+}

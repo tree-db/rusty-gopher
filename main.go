@@ -52,6 +52,8 @@ type Package struct {
 }
 type Compiler struct {
 	plainStringRecover *plainStringRecoverPlan
+	usesStringSplitSeq bool
+	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
 	usesScalarPointerStdout bool
 	scalarPointerPrintSites map[*ast.CallExpr]bool
@@ -3185,6 +3187,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = plainSlicePrintGraph
 		case len(e.c.closedPrintlnCalls) != 0:
 			guardedBuiltinGraph = closedPrintlnAliasFeature
+		case len(e.c.stringSplitSeqSites) != 0:
+			guardedBuiltinGraph = stringSplitSeqFeature
 		case len(e.c.stringTransformCalls) != 0:
 			guardedBuiltinGraph = stringTransformFeature
 		case len(e.c.variadicIntStdout) != 0:
@@ -3458,6 +3462,15 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		fmt.Fprintf(&b, "let _g_table_len = %s.with(|rows| rows.len()) as i64;\n%s: for _gri in 0i64.._g_table_len {\nlet _grvalue = %s.with(|rows| rows[_gri as usize].clone());\n", table, label, table)
 		bind(n.Key, types.Typ[types.Int], "_gri")
 		bind(n.Value, q.row, "_grvalue")
+	} else if call := e.stringSplitSeqRange(n); call != nil {
+		if n.Value != nil {
+			e.reject(n, "strings.SplitSeq ranges have one binding")
+		}
+		e.checkSiblingTrapOrder(call.Args, "strings.SplitSeq mixes calls with potentially trapping operands")
+		e.c.usesStringSplitSeq = true
+		str := types.Typ[types.String]
+		fmt.Fprintf(&b, "let _g_seq_src = %s;\nlet _g_seq_sep = %s;\n%s: for _grvalue in crate::go_split_seq::SplitSeq::new(_g_seq_src, _g_seq_sep) {\n", e.eval(call.Args[0], str), e.eval(call.Args[1], str), label)
+		bind(n.Key, str, "_grvalue")
 	} else if direct := e.c.sliceDirectRanges[n]; direct != nil {
 		// Capture one Go slice header before any binding or body effect.
 		// Each get clones one value and ends its borrow before the body.
@@ -4568,6 +4581,7 @@ func (c *Compiler) emit() {
 	c.collectStringCursorOrder()
 	c.collectBytealgOrder()
 	c.collectStringPartitionOrder()
+	c.collectSplitSeqRanges()
 	c.collectUTF8RuneCodecOrder()
 	c.collectPaddedDecimalOrder()
 	c.collectSharpDiagnosticOrder()
@@ -5128,6 +5142,10 @@ func (c *Compiler) emit() {
 	if c.usesSubtests {
 		top.WriteString("#[cfg(test)] mod go_subtest;\n")
 		c.files["src/go_subtest.rs"] = []byte(subtestRuntime)
+	}
+	if c.usesStringSplitSeq {
+		top.WriteString("mod go_split_seq;\n")
+		c.files["src/go_split_seq.rs"] = []byte(stringSplitSeqRuntime)
 	}
 	if c.usesPtr {
 		top.WriteString("pub mod go_ptr;\n")
