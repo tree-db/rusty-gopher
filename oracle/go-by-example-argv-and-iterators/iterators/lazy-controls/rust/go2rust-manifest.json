@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "source.go",
+      "rust": "src/ported/source.rs",
+      "package": "example.invalid/intyield/lazy-controls",
+      "role": "production",
+      "sha256": "0605b843afce80bb8da8168c6fcc7fb05aa77c760c2e8f2603f8eae4f6ef5f2a"
+    }
+  ],
+  "not_selected": null
+}

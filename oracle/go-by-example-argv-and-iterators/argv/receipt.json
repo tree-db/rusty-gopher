@@ -1,0 +1,42 @@
+{
+  "cases": {
+    "alias": {
+      "source_sha256": "106e511be82907ee4559f6e6691a5745e9fa13db5d029830dc77db541f3c50e5",
+      "stdout_sha256": "35160c6a84057b8861f1b8fedf30f91a31e29b87243ac122cc2fe944b1eeb348"
+    },
+    "header-address": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "old-original": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import os",
+      "line": 10,
+      "path": "command-line-arguments.go"
+    },
+    "original": {
+      "source_sha256": "ec0640cbcf0c13b3abac38f902fd02104332c9565f3cdf1b09a8e6b46f969f33",
+      "stdout_sha256": "2fe62c12fa167c357bb68d672bc38c05e96185c1e1d2dd4793da0f28b8199660"
+    },
+    "original-heap": {
+      "code": "unsupported",
+      "column": 18,
+      "detail": "closed Unix process input argv requires the default append profile",
+      "line": 19,
+      "path": "command-line-arguments.go"
+    },
+    "rebind": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    }
+  },
+  "new": "ad38c35913bb1333044b34e3f4d503e3aa62b1356745b7482a71b3a7f86b5a0e",
+  "old": "fb8a431c991e4188bd57648bb9743baec0b8ba4a9261829c47cec532b85e3ad8"
+}

@@ -158,8 +158,8 @@ def main():
                 continue
             if slug=="original":
                 old=w/"old"
-                d=atomic(emit(old,before,False),old,"generic calls require a selected private function in the same Go package")
-                assert d["line"]==88,d
+                d=atomic(emit(old,before,False),old,"generic function values are not lowered")
+                assert d["line"]==88 and d["detail"]=="generic function values are not lowered",d
                 ledger["baseline"]=d
             emit(out)
             repeat=w/"repeat";emit(repeat);assert tree(repeat)==tree(out)
