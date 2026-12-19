@@ -1,0 +1,33 @@
+cohort	package	profile	mode	exit	admission	code	first_path	first_line	first_detail	stage
+stock	math/bits	default	omit	0	emitted				generated 3 Rust counterparts	stock-no-append-profile
+stock	math/bits	default	unit-examples	2	compiler-refusal	external-test-graph		0	unsupported rebuilt Go test dependency: runtime [math/bits.test]	stock-no-append-profile
+stock	path	default	omit	0	emitted				generated 2 Rust counterparts	stock-no-append-profile
+stock	path	default	unit-examples	2	compiler-refusal	unsupported	path/path_test.go	10	unsupported import runtime	stock-no-append-profile
+stock	encoding/ascii85	default	omit	0	emitted				generated 1 Rust counterparts	stock-no-append-profile
+stock	encoding/ascii85	default	unit-examples	2	compiler-refusal	unsupported	encoding/ascii85/ascii85_test.go	120	io.ReadAll requires the pinned append heap profile	stock-no-append-profile
+stock	encoding/base32	default	omit	2	compiler-refusal	unsupported	encoding/base32/base32.go	87	non-scalar or named type: *encoding/base32.Encoding	stock-no-append-profile
+stock	encoding/base32	default	unit-examples	2	compiler-refusal	unsupported	encoding/base32/base32.go	87	non-scalar or named type: *encoding/base32.Encoding	stock-no-append-profile
+stock	encoding/base64	default	omit	2	compiler-refusal	unsupported	encoding/base64/base64.go	119	non-scalar or named type: *encoding/base64.Encoding	stock-no-append-profile
+stock	encoding/base64	default	unit-examples	2	compiler-refusal	unsupported	encoding/base64/base64.go	119	non-scalar or named type: *encoding/base64.Encoding	stock-no-append-profile
+stock	encoding/hex	default	omit	2	compiler-refusal	unsupported	encoding/hex/hex.go	59	slices.Grow requires the pinned --append-profile for observable Go capacity	stock-no-append-profile
+stock	encoding/hex	default	unit-examples	2	compiler-refusal	unsupported	encoding/hex/hex.go	59	slices.Grow requires the pinned --append-profile for observable Go capacity	stock-no-append-profile
+stock	unicode/utf8	default	omit	2	compiler-refusal	unsupported	unicode/utf8/utf8.go	413	unsupported builtin append	stock-no-append-profile
+stock	unicode/utf8	default	unit-examples	2	compiler-refusal	external-test-root	unicode/utf8/utf8_test.go	636	external test init is not lowered: want one bounded integer range	stock-no-append-profile
+stock	unicode/utf16	default	omit	2	compiler-refusal	unsupported	unicode/utf16/utf16.go	105	unsupported builtin append	stock-no-append-profile
+stock	unicode/utf16	default	unit-examples	2	compiler-refusal	unsupported	unicode/utf16/utf16.go	105	unsupported builtin append	stock-no-append-profile
+stock	go/version	default	omit	0	emitted				generated 2 Rust counterparts	stock-no-append-profile
+stock	go/version	default	unit-examples	0	emitted				generated 3 Rust counterparts	stock-no-append-profile
+stock	sort	default	omit	2	compiler-refusal	unsupported	sort/search.go	58	non-scalar or named type: func(int) bool	stock-no-append-profile
+stock	sort	default	unit-examples	2	compiler-refusal	unsupported	sort/sort_test.go	426	test callbacks must be nonvariadic and return one value	stock-no-append-profile
+stock	slices	default	omit	2	compiler-refusal	unsupported	slices/iter.go	14	generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body	stock-no-append-profile
+stock	slices	default	unit-examples	2	compiler-refusal	unsupported	slices/iter.go	14	generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body	stock-no-append-profile
+stock	container/heap	default	omit	2	compiler-refusal	unsupported	container/heap/heap.go	31	type declaration is not a struct	stock-no-append-profile
+stock	container/heap	default	unit-examples	2	compiler-refusal	example	container/heap/example_pq_test.go	73	external Example reaches unordered Go map iteration	stock-no-append-profile
+stock	hash/adler32	default	omit	2	compiler-refusal	unsupported	hash/adler32/adler32.go	18	unsupported import hash	stock-no-append-profile
+stock	hash/adler32	default	unit-examples	2	compiler-refusal	unsupported	hash/adler32/adler32.go	18	unsupported import hash	stock-no-append-profile
+stock	hash/crc32	default	omit	2	compiler-refusal	package-surface		0	hash/crc32: cgo and assembly are outside this slice	stock-no-append-profile
+stock	hash/crc32	default	unit-examples	2	compiler-refusal	package-surface		0	hash/crc32: cgo and assembly are outside this slice	stock-no-append-profile
+stock	strings	default	omit	2	compiler-refusal	unsupported	strings/builder.go	8	unsupported import internal/abi	stock-no-append-profile
+stock	strings	default	unit-examples	2	compiler-refusal	external-test-graph		0	unsupported rebuilt Go test dependency: internal/testenv [strings.test]	stock-no-append-profile
+stock	bytes	default	omit	2	compiler-refusal	unsupported	bytes/buffer.go	166	unsupported builtin panic	stock-no-append-profile
+stock	bytes	default	unit-examples	2	compiler-refusal	external-test-graph		0	unsupported rebuilt Go test dependency: internal/testenv [bytes.test]	stock-no-append-profile

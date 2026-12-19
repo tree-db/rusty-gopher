@@ -1,0 +1,11 @@
+cohort	package	role	mode	rust_profile	status	exit	original_roots_selected	original_roots_omitted	test_summary
+stock	math/bits	bit arithmetic	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+stock	math/bits	bit arithmetic	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+stock	path	slash paths	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+stock	path	slash paths	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+stock	encoding/ascii85	binary/text codec	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+stock	encoding/ascii85	binary/text codec	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+stock	go/version	version semantics	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+stock	go/version	version semantics	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+stock	go/version	version semantics	unit-examples	debug	original-roots-pass	0	3		test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+stock	go/version	version semantics	unit-examples	release	original-roots-pass	0	3		test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
