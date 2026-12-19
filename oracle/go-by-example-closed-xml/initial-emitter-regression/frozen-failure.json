@@ -1,0 +1,16 @@
+{
+  "source_commit": "41dadae03867931ea552c67fa2e8a9e26fa029c5",
+  "source_tree": "63eefabd4cb4edbdf330a5ea1096fe78701bdf56",
+  "compiler": "0ff7ce1510a39845dae106cc3516446a94e8ac98c8699a43bc44e2bbe90a5b96",
+  "actual_go_stdout_sha256": "80e6c99de5a08292fcb5d4193e33ab68d01822fbbf956b98fabc52a8c233bbd8",
+  "actual_emitted_original_sha256": "13d8261471329624523f60be16bd7ddb8e8618c502d04d079356bc6a7bff51ae",
+  "native_status": 1,
+  "four_rust": "E0308 Vec<u8> vs &Vec",
+  "raw_trace_sha256": "f16e390c943f7c9f06145822de7463e47b76cfe851f1562358d891f006fa7d42",
+  "sanitized_native_stderr_sha256": "87ff4805f0e5c659c5e1317244f7f2ea2698f74781843d3ef757a3cc2521ad7f",
+  "not_run": [
+    "remaining native runs",
+    "independent tagged control",
+    "six denials"
+  ]
+}
