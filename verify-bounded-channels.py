@@ -76,8 +76,6 @@ func main() {
 }''',
 }
 REFUSE = {
-    "close-worker-too-many": 'jobs:=make(chan int); done:=make(chan bool); go func(){for{_,more:=<-jobs;if more{}else{done<-true;return}}}(); for j:=0;j<=65;j++{jobs<-j}; close(jobs); <-done; _,ok:=<-jobs; _=ok',
-    "close-worker-waits-before-close": 'jobs:=make(chan int); done:=make(chan bool); go func(){for{_,more:=<-jobs;if more{}else{done<-true;return}}}(); for j:=1;j<=2;j++{jobs<-j}; <-done; close(jobs); _,ok:=<-jobs; _=ok',
     "worker-two-sends": 'c:=make(chan int); go func(){c<-1;c<-2}(); x:=<-c; _=x',
     "worker-unmatched": 'c:=make(chan int); other:=make(chan int); go func(){c<-1}(); x:=<-other; _=x',
     "rendezvous-send": 'c:=make(chan int); c<-1',
@@ -132,6 +130,12 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def replace_once(source, before, after):
+    if source.count(before) != 1:
+        raise ValueError(f'expected exactly one pinned source edit site for {before!r}')
+    return source.replace(before, after, 1)
+
+
 def closing_trace(result):
     status, stdout, stderr = result
     rows = stdout.splitlines(keepends=True)
@@ -184,7 +188,16 @@ def main():
                             verified_git_tree=TREE)
     if any(digest(fixture[n])!=h for n,h in ORIGINAL.items()):
         raise ValueError('original source SHA mismatch')
+    closing = fixture['closing-channels']
     fixture.update({n: v.encode() for n,v in CONTROL.items()})
+    fixture['closing-rendezvous-data-buffered-ack'] = replace_once(
+        replace_once(closing,b'make(chan int, 5)',b'make(chan int, 0)'),
+        b'make(chan bool)',b'make(chan bool, 1)')
+    refusals = {n:('package main\nfunc main(){'+code+'}\n').encode() for n,code in REFUSE.items()}
+    refusals['close-worker-too-many'] = replace_once(closing,b'j <= 3',b'j <= 65')
+    # Move the same typed ACK receive before close; do not run this program.
+    refusals['close-worker-waits-before-close'] = replace_once(
+        replace_once(closing,b'\t<-done\n',b''),b'\tclose(jobs)\n',b'\t<-done\n\tclose(jobs)\n')
     go_env = {k:v for k,v in os.environ.items() if k in ('HOME','PATH','GOCACHE','GOCACHEPROG','GOMODCACHE','GOGC','GOMEMLIMIT','LD_LIBRARY_PATH')}
     go_env.update(GOENV='off', GOWORK='off', GOFLAGS='', GOEXPERIMENT='', GOTOOLCHAIN='local',
                   GOPROXY='off', GOSUMDB='off', GOOS='linux', GOARCH='amd64', GOAMD64='v1',
@@ -203,7 +216,7 @@ def main():
             (tools/name).symlink_to(Path(tool).resolve())
     nat={'PATH':str(tools),'HOME':str(out),'LANG':'C.UTF-8','TZ':'UTC'}
     records=[]
-    for slug,source in list(fixture.items())+[(n,('package main\nfunc main(){'+code+'}\n').encode()) for n,code in REFUSE.items()]:
+    for slug,source in list(fixture.items())+list(refusals.items()):
         case=out/slug
         case.mkdir()
         gp=case/'go'
@@ -222,7 +235,7 @@ def main():
             gbin=tmp/'go-reference'
             run((go,'build','-p','1','-buildvcs=false','-ldflags=-s -w','-o',gbin,'.'),gp,env)
             rc, stdout, stderr=run((compiler,'translate','--source',gp,'--package','.','--tests','omit','--postprocess','none','--out',gen),gp,env,expect=False)
-            if slug in REFUSE:
+            if slug in refusals:
                 if rc!=2 or os.path.lexists(gen):
                     raise ValueError(f'{slug}: expected diagnosed atomic refusal; received {rc} {stdout!r} {stderr!r}')
                 why=json.loads(stderr)
@@ -242,7 +255,7 @@ def main():
             if not (gen/m['files'][0]['rust']).is_file() or not (gen/'src/go_channel.rs').is_file():
                 raise ValueError(f'{slug}: missing generated source')
             expected=run((gbin,),tmp,native,sec=8)
-            if slug == 'closing-channels':
+            if slug.startswith('closing-'):
                 closing_trace(expected)
                 for i in range(1,12):
                     obs = run((gbin,),tmp,native,sec=8)
@@ -262,7 +275,7 @@ def main():
                 seen=run((rbin,),tmp,native,sec=8)
                 (case/f'{name}.stdout').write_bytes(seen[1])
                 (case/f'{name}.stderr').write_bytes(seen[2])
-                if slug == 'closing-channels':
+                if slug.startswith('closing-'):
                     closing_trace(seen)
                 elif seen!=expected:
                     raise ValueError(f'{slug} {name}: Go {expected!r} != Rust {seen!r}')
