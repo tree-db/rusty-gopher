@@ -1,0 +1,8 @@
+{
+  "source_commit": "ca5bd0c8dca59d8d1c8c39e98fb46b7fa16e1fe2",
+  "tested_tree": "70c2589bb32e6adc549b29387e96f0cb3814016f",
+  "compiler": "3b7a8687027394e863b820cda28ba989f6e675a823f98da438462bd5e7874475",
+  "baseline": "02158611d44c0b8f8177d4d05a77c8acd89740dd3e462d9823505b0dcad26827",
+  "go": "1.26.3 Linux amd64-v1",
+  "rust": "1.93.1 GNU Linux x86_64, debug and opt-level=2"
+}

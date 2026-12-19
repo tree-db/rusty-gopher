@@ -1,0 +1,317 @@
+{
+  "pin": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "compiler": "3b7a8687027394e863b820cda28ba989f6e675a823f98da438462bd5e7874475",
+  "source": "071e498c4d99d57a6963c095c1d40a94e0672e2a2b34b4875e7400c57aa1274e",
+  "rows": [
+    {
+      "case": "old",
+      "refusal": {
+        "code": "unsupported",
+        "path": "worker-pools.go",
+        "line": 8,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "original",
+      "mode": "go",
+      "sample": 0,
+      "rows": 10,
+      "elapsed_ns": 2007374099,
+      "sha256": "6905860a3ce5861ad68ff5c0851557720babd5631a2815f662d105ca9400bad6",
+      "jobs": 5,
+      "results": 0
+    },
+    {
+      "case": "original",
+      "mode": "go",
+      "sample": 1,
+      "rows": 10,
+      "elapsed_ns": 2007356540,
+      "sha256": "31c1a1646f8c64459208e51c1d3b2f879d2c95f31448c8b0e85fa000c973d61e",
+      "jobs": 5,
+      "results": 0
+    },
+    {
+      "case": "original",
+      "mode": "debug",
+      "sample": 0,
+      "rows": 10,
+      "elapsed_ns": 2002442885,
+      "sha256": "d67c311493a19fe1445a2f97b4bdfe413ecb519be840e3ce95b801a0a6179de5",
+      "jobs": 5,
+      "results": 0
+    },
+    {
+      "case": "original",
+      "mode": "debug",
+      "sample": 1,
+      "rows": 10,
+      "elapsed_ns": 2003979783,
+      "sha256": "d72ffdb6491809f75642af13ef85a66e52a221c91fdd62db588bf055d52995eb",
+      "jobs": 5,
+      "results": 0
+    },
+    {
+      "case": "original",
+      "mode": "release",
+      "sample": 0,
+      "rows": 10,
+      "elapsed_ns": 2002229454,
+      "sha256": "b62c788c748247b3732bfa9c1fed6f3f950a6fb96de899c5f315a17492423320",
+      "jobs": 5,
+      "results": 0
+    },
+    {
+      "case": "original",
+      "mode": "release",
+      "sample": 1,
+      "rows": 10,
+      "elapsed_ns": 2004255873,
+      "sha256": "709e0200be95ba42c588b1908ee73f16c64705730709cb52d90521aa9e0ada07",
+      "jobs": 5,
+      "results": 0
+    },
+    {
+      "case": "renamed",
+      "mode": "go",
+      "sample": 0,
+      "rows": 12,
+      "elapsed_ns": 43093307,
+      "sha256": "b1bacbc1c3fdf480ea322518fe4a4e577b72ee91dd149cc39f734edfffa0481a",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "go",
+      "sample": 1,
+      "rows": 12,
+      "elapsed_ns": 42186403,
+      "sha256": "b1bacbc1c3fdf480ea322518fe4a4e577b72ee91dd149cc39f734edfffa0481a",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "go",
+      "sample": 2,
+      "rows": 12,
+      "elapsed_ns": 42660426,
+      "sha256": "b1bacbc1c3fdf480ea322518fe4a4e577b72ee91dd149cc39f734edfffa0481a",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "go",
+      "sample": 3,
+      "rows": 12,
+      "elapsed_ns": 42206183,
+      "sha256": "dd33a73c5046314045e3303b6f218da47538808d6599a814853251c563d3eeab",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "go",
+      "sample": 4,
+      "rows": 12,
+      "elapsed_ns": 42598184,
+      "sha256": "dd33a73c5046314045e3303b6f218da47538808d6599a814853251c563d3eeab",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "go",
+      "sample": 5,
+      "rows": 12,
+      "elapsed_ns": 42256276,
+      "sha256": "9ee46c1e2a0c68fb5599d8941ad2a88fe58e55f23dc3cdc6c26cde882da718c3",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "debug",
+      "sample": 0,
+      "rows": 12,
+      "elapsed_ns": 41944930,
+      "sha256": "2f8a13623a72ba7b69188f34693ad18c4628957eef9eb554e0bf7197cf114a94",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "debug",
+      "sample": 1,
+      "rows": 12,
+      "elapsed_ns": 42441440,
+      "sha256": "611fa677df9ed89167f901018df4878b862d97e5be6731e56adaaba1468ec01f",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "debug",
+      "sample": 2,
+      "rows": 12,
+      "elapsed_ns": 42819119,
+      "sha256": "611fa677df9ed89167f901018df4878b862d97e5be6731e56adaaba1468ec01f",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "debug",
+      "sample": 3,
+      "rows": 12,
+      "elapsed_ns": 41845476,
+      "sha256": "ee23fb69aee524cc5c4a8361d5ba2dea55f0e1f0ccd38e016b026d6cd539df28",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "debug",
+      "sample": 4,
+      "rows": 12,
+      "elapsed_ns": 42145906,
+      "sha256": "b5aaf4f4b90f8161e06cf9d935eadd1c2bb5e5229c66645773e51e72d541ab97",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "debug",
+      "sample": 5,
+      "rows": 12,
+      "elapsed_ns": 42203588,
+      "sha256": "8ea4a0e164090e1ee3cb0b4319c977d13c0a49d143de057bddb774aafc05d2e0",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "release",
+      "sample": 0,
+      "rows": 12,
+      "elapsed_ns": 41934229,
+      "sha256": "0a8fbf12a192ad41bb55e33537e091c8653bf7b22c0eb59e74ad84e14d7985df",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "release",
+      "sample": 1,
+      "rows": 12,
+      "elapsed_ns": 42966927,
+      "sha256": "611fa677df9ed89167f901018df4878b862d97e5be6731e56adaaba1468ec01f",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "release",
+      "sample": 2,
+      "rows": 12,
+      "elapsed_ns": 42620938,
+      "sha256": "ae1462fbcfd1c4239a662e746c1f49bbe6f54b5e13feab1b6c2c8641e9f41733",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "release",
+      "sample": 3,
+      "rows": 12,
+      "elapsed_ns": 42532328,
+      "sha256": "38310adb42f7d3b68e74a603266a05615a5158ad39887d79e0106dd1bd72ea7b",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "release",
+      "sample": 4,
+      "rows": 12,
+      "elapsed_ns": 42013844,
+      "sha256": "b5aaf4f4b90f8161e06cf9d935eadd1c2bb5e5229c66645773e51e72d541ab97",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "renamed",
+      "mode": "release",
+      "sample": 5,
+      "rows": 12,
+      "elapsed_ns": 41921921,
+      "sha256": "c1e4d02e4118485c2bb357a66bb4859e9739dafb1d56aaa0ee02504b35e98ba2",
+      "jobs": 4,
+      "results": 4
+    },
+    {
+      "case": "duplicate-output",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "small-cap",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "retained-effect",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "no-close",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "wrong-target",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "case": "wrong-count",
+      "refusal": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 21,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    }
+  ]
+}

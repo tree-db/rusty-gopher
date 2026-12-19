@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "worker-pools.go",
+      "rust": "src/ported/worker-pools.rs",
+      "package": "example.invalid/workerproof",
+      "role": "production",
+      "sha256": "071e498c4d99d57a6963c095c1d40a94e0672e2a2b34b4875e7400c57aa1274e"
+    }
+  ],
+  "not_selected": null
+}

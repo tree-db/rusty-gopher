@@ -74,6 +74,7 @@ type Compiler struct {
 	stockEmbed bool
 	staticEmbed *staticEmbedPlan
 	timedWorker *timedWorkerPlan
+	usesWorkerPoolQueue bool
 	stockWorkerTime, stockWorkerSync bool
 	stockDurationImports map[*ast.ImportSpec]bool
 	usesStockDurationText bool
@@ -4688,6 +4689,7 @@ func (c *Compiler) emit() {
 	c.collectNativeFlagCommand()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
+	c.collectNativeWorkerPool()
 	c.collectModernTimerDemo()
 	c.collectSleepingSelect()
 	c.collectBoundedAtomicGroup()
@@ -5180,6 +5182,10 @@ func (c *Compiler) emit() {
 		} else {
 			fmt.Fprintf(&top, "fn main() { crate::%s::g_main(); }\n", mainName)
 		}
+	}
+	if c.usesWorkerPoolQueue {
+		top.WriteString("mod go_worker_queue;\n")
+		c.files["src/go_worker_queue.rs"] = nativeWorkerQueueRuntime
 	}
 	if c.usesJSON {
 		cmd := exec.Command("go", "env", "GOEXPERIMENT")
