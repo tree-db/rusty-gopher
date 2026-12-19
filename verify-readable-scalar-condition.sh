@@ -10,7 +10,10 @@ export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOOS=linux GOARCH=amd64 GOAMD
 unset GOCOMPILEDEBUG GODEBUG
 [[ $(go version) == 'go version go1.26.3 linux/amd64' ]]
 [[ $(rustc --version | awk '{print $2}') == '1.93.1' ]]
-for t in rustc rustdoc cargo cc gcc ld as ar; do ln -s "$(command -v "$t")" "$w/tools/$t"; done
+# Resolve rustup proxies before native() clears the toolchain environment.
+rust_bin=$(rustc --print sysroot)/bin
+for t in rustc rustdoc cargo; do ln -s "$rust_bin/$t" "$w/tools/$t"; done
+for t in cc gcc ld as ar; do ln -s "$(command -v "$t")" "$w/tools/$t"; done
 ! PATH="$w/tools" command -v go
 translate() {
  local compiler=$1 input=$2 form=$3 dest=$4
