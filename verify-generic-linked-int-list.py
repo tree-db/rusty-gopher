@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the unmodified Generics lesson with the qualified heap append profile.
+"""Replay the unmodified Generics lesson in both default and qualified heap profiles.
 
 Usage: verify-generic-linked-int-list.py GO2RUST PINNED_GOBYEXAMPLE [EVIDENCE_DIR]
 Requires Go 1.26.3 Linux/amd64 v1 and Rust 1.93.1. No Go on Cargo's PATH.
@@ -18,6 +18,7 @@ SHA = "d070bee32f553632b83695063238193edb07d29ba609d12fb478d461dc352563"
 HEAP = "go1.26.3-linux-amd64-v1-heap"
 FLAG = "-gcflags=all=-d=variablemakethreshold=0"
 SCOPE = "admits only local int headers, shallow copies and direct methods"
+DEFAULT_USE = "checked generic linked List[int] default AllElements results must only be printed directly by stock fmt.Println"
 
 
 def bounded_stack():
@@ -38,6 +39,8 @@ def run(args, where, env, rc=0, stack=False):
 
 
 def main():
+    if not __debug__:
+        raise SystemExit("verification requires assertions; remove Python -O")
     if len(sys.argv) not in (3, 4):
         raise SystemExit(__doc__)
     binary, upstream = (Path(x).resolve() for x in sys.argv[1:3])
@@ -131,6 +134,34 @@ def main():
 ''')
     drop_expected = (b"overwritten branch: [7 99]\nlive branch: [7 99 100]\n"
                      b"retained: 65537 1 65537\nfreed: []\nscope exit: 65536 65535\n")
+    direct_default = wrap('''
+    var empty Chain[int]
+    fmt.Println("empty:", (empty.AllElements()))
+    left := Chain[int]{}
+    left.Push(10)
+    right := left
+    left.Push(13)
+    right.Push(23)
+    fmt.Println("shared:", (left.AllElements()))
+    left.Push(99)
+    right.Push(37)
+    fmt.Println("detached:", right.AllElements())
+    fmt.Println(right.AllElements())
+''')
+    direct_expected = (b"empty: []\nshared: [10 23]\n"
+                       b"detached: [10 23 37]\n[10 23 37]\n")
+    default_bad = {
+        "default_cap": wrap("x := Chain[int]{}; fmt.Println(cap(x.AllElements()))"),
+        "default_len": wrap("x := Chain[int]{}; fmt.Println(len(x.AllElements()))"),
+        "default_local": wrap("x := Chain[int]{}; v := x.AllElements(); fmt.Println(v)"),
+        "default_reslice": wrap("x := Chain[int]{}; fmt.Println(x.AllElements()[:0:0])"),
+        "default_escape": wrap("x := Chain[int]{}; var v any = x.AllElements(); fmt.Println(v)"),
+        "default_named_prefix": (prefix + b'type Label string\nfunc (Label) String() string { return "method" }\n'
+                                 + b'func main() { _ = SlicesIndex([]int{7}, 7); x := Chain[int]{}; '
+                                   b'fmt.Println(Label("literal"), x.AllElements()) }\n'),
+        "default_partial_coverage": wrap("x := Chain[int]{}; fmt.Println(x.AllElements()); "
+                                         "fmt.Println(cap(x.AllElements()))"),
+    }
     bad = {
         "explicit_header_pointer": (wrap('x := Chain[int]{}; p := &x; p.Push(4); fmt.Println(0)'), SCOPE),
         "node_exposes_parent": (wrap('x := Chain[int]{}; n := x.head; fmt.Println(n == nil)'), SCOPE),
@@ -159,9 +190,10 @@ def main():
                         CARGO_BUILD_JOBS="1", RUSTFLAGS="-Awarnings")
         fixtures = [
             ("upstream", original, "positive"), ("aliases_and_heap", aliases, "positive"),
-            ("long_drop", drops, "positive"),
-            ("default_heap_not_claimed", original, "requires the pinned heap append profile"),
+            ("long_drop", drops, "positive"), ("upstream_default", original, "positive"),
+            ("direct_default", direct_default, "positive"),
             *((key, source, reason) for key, (source, reason) in bad.items()),
+            *((key, source, DEFAULT_USE) for key, source in default_bad.items()),
         ]
         for key, source, reason in fixtures:
             base = work / key
@@ -171,29 +203,35 @@ def main():
             (src / "generics.go").write_bytes(source)
             translate = [str(binary), "translate", "--source", str(src), "--package", ".",
                          "--tests", "omit", "--postprocess", "none", "--out", str(out)]
-            if key != "default_heap_not_claimed":
+            default_case = key in ("upstream_default", "direct_default") or key in default_bad
+            go_flags = [] if default_case else [FLAG]
+            if not default_case:
                 translate += ["--append-profile", HEAP]
             receipt = None if evidence is None else evidence / key
             if receipt is not None:
                 receipt.mkdir()
                 (receipt / "pinned-or-variant.go.in").write_bytes(source)
             if reason != "positive":
-                run(["go", "build", FLAG, "-buildvcs=false", "-o", str(base / "go-valid"), "."], src, env)
+                run(["go", "build", *go_flags, "-buildvcs=false", "-o", str(base / "go-valid"), "."], src, env)
                 result = run(translate, base, env, rc=2)
                 d = json.loads(result.stderr)
                 assert d["code"] == "unsupported" and d["path"] == "generics.go" and reason in d["detail"], d
                 assert not os.path.lexists(out)
+                if default_case:
+                    assert d["detail"] == DEFAULT_USE and d["line"] >= 61 and d["column"] > 0, d
                 if receipt is not None:
                     (receipt / "refusal.json").write_bytes(result.stderr)
                 shutil.rmtree(base)
                 continue
-            result_go = run(["go", "run", FLAG, "-buildvcs=false", "."], src, env)
+            result_go = run(["go", "run", *go_flags, "-buildvcs=false", "."], src, env)
             assert not result_go.stderr
             if receipt is not None:
                 (receipt / "go.stdout").write_bytes(result_go.stdout)
                 (receipt / "go.stderr").write_bytes(result_go.stderr)
-            if key == "upstream":
+            if key in ("upstream", "upstream_default"):
                 assert result_go.stdout == b"index of zoo: 2\nlist: [10 13 23]\n", result_go.stdout
+            elif key == "direct_default":
+                assert result_go.stdout == direct_expected, result_go.stdout
             elif key == "long_drop":
                 assert result_go.stdout == drop_expected, result_go.stdout
             else:
@@ -205,7 +243,15 @@ def main():
             stamps = json.loads((out / "go2rust-manifest.json").read_text())["files"]
             assert len(stamps) == 1 and stamps[0]["go"] == "generics.go"
             assert stamps[0]["sha256"] == hashlib.sha256(source).hexdigest()
-            assert (out / "src/go_linked_int_list.rs").is_file()
+            list_rt = (out / "src/go_linked_int_list.rs").read_bytes()
+            slice_rt = (out / "src/go_slice.rs").read_bytes()
+            leaf = (out / stamps[0]["rust"]).read_bytes()
+            if default_case:
+                assert b"Slice::literal(data)" in list_rt and b"append_values" not in list_rt
+                assert b"const GO_CLASSES" not in slice_rt and b"append_test_int_slice" in leaf
+            else:
+                assert b"result.append_values(vec![node.value], 8, false)" in list_rt
+                assert b"const GO_CLASSES" in slice_rt
             shutil.rmtree(src)
             for flags in ([], ["--release"]):
                 if key == "long_drop":
@@ -227,8 +273,8 @@ def main():
             if receipt is not None:
                 shutil.copytree(out, receipt / "generated")
             shutil.rmtree(base)
-    print("PASS: unchanged Generics (heap profile), shared-node alias/nil/capacity control, long overwrite/reset/scope-exit on 512 KiB native stack, "
-          "and 7 valid-Go output-free refusals")
+    print("PASS: unchanged Generics in default and heap profiles; contents-only shared-link stdout, original heap capacity and long-drop controls, "
+          "and 13 valid-Go output-free refusals")
 
 
 if __name__ == "__main__":
