@@ -54,6 +54,8 @@ type Package struct {
 }
 type Compiler struct {
 	usesModernTimerDemo bool
+	stockScannerBufio bool
+	nativeStdinLines *nativeStdinLinesPlan
 	terminalExit *terminalExitPlan
 	usesSleepingSelect bool
 	stockNativeFlag bool
@@ -839,6 +841,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				c.stockNativeFlag = true
 			case "fmt":
 				c.standardFmtErrors = true
+			case "bufio":
+				c.stockScannerBufio = true
 			case "os":
 				c.stockAdvancedStderr = true
 				c.stockProcessOS = true
@@ -4322,6 +4326,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if p := e.c.nativeStdinLines; p != nil && f == p.main { return p.body, true }
 	if p := e.c.terminalExit; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
@@ -4609,6 +4614,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectNativeStdinLines()
 	c.collectTerminalExit()
 	c.collectNativeFlagCommand()
 	c.collectStaticEmbedCommand()
@@ -4756,6 +4762,7 @@ func (c *Compiler) emit() {
 		top.WriteString("mod go_modern_timer;\n")
 		c.files["src/go_modern_timer.rs"] = []byte(modernTimerRuntime)
 	}
+	c.emitNativeStdinLines(&top)
 	if len(c.boundedChannelCode) != 0 || c.usesSleepingSelect {
 		top.WriteString("pub mod go_channel;\n")
 		c.files["src/go_channel.rs"] = []byte(boundedChannelRuntime)
@@ -4874,6 +4881,7 @@ func (c *Compiler) emit() {
 							im := a.(*ast.ImportSpec)
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
+							if p := c.nativeStdinLines; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
