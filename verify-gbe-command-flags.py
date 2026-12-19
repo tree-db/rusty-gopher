@@ -146,11 +146,11 @@ def main():
         def emit(compiler,src,out,extra=(),check=True):
             return run((compiler,"translate","--source",src,"--package",".","--tests","omit","--postprocess",
                         "none","--out",out,*extra),goenv,cwd=src,check=check)
-        def refuse(compiler,src,out,extra=()):
+        def refuse(compiler,src,out,expected_path,extra=()):
             p=emit(compiler,src,out,extra=extra,check=False)
             assert p.returncode==2 and not os.path.lexists(out), (p.returncode,p.stdout,p.stderr)
             d=json.loads(p.stderr)
-            assert d["code"]=="unsupported" and d["path"].endswith(".go"),d
+            assert d["code"]=="unsupported" and d["path"]==expected_path,d
             return d
         def compare(binary,rows,cwd):
             result=[]
@@ -164,7 +164,7 @@ def main():
             run(("go","build","-p","1","-buildvcs=false","-o",go,"."),goenv,cwd=src)
             originals=compare(go,args[slug],d)
             if slug in ORIGINALS:
-                ledger["refusals"]["before-"+slug]=refuse(old,src,d/"old")
+                ledger["refusals"]["before-"+slug]=refuse(old,src,d/"old",slug+".go")
             emit(new,src,generated)
             second=d/"again";emit(new,src,second)
             def emitted(path):
@@ -193,10 +193,12 @@ def main():
         for slug,code in DENY.items():
             d=work/slug;d.mkdir();src=d/"source";write_source(src,{"main.go":code})
             run(("go","build","-p","1","-buildvcs=false","-o",d/"go","."),goenv,cwd=src)
-            ledger["refusals"][slug]=refuse(new,src,d/"reject")
+            ledger["refusals"][slug]=refuse(new,src,d/"reject","main.go")
         d=work/"explicit-heap";d.mkdir();src=d/"source";write_source(src,{"main.go":IMPLICIT})
-        diag=refuse(new,src,d/"reject",("--append-profile","go1.26.3-linux-amd64-v1-heap"))
-        assert "closed stock flag command requires" in diag["detail"],diag
+        diag=refuse(new,src,d/"reject","main.go",("--append-profile","go1.26.3-linux-amd64-v1-heap"))
+        assert (diag["line"],diag["column"],diag["detail"]) == (
+            3,1,"closed stock flag command requires pinned Go1.26.3 Linux amd64-v1 with default append profile"
+        ),diag
         ledger["refusals"]["explicit-heap"]=diag
     (receipt/"receipt.json").write_text(json.dumps(ledger,indent=2,sort_keys=True)+"\n")
     print("PASS pinned commands, raw independent argv/status/stream rows in both Go-free Rust profiles, atomic source guards.")
