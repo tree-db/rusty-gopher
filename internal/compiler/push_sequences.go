@@ -2,6 +2,7 @@ package compiler
 
 import (
 	_ "embed"
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -10,6 +11,10 @@ import (
 )
 
 const pushSeqFeature = "closed lazy generic push sequences"
+
+// The emitted static adapter type nests through each transform. Keep a
+// bounded margin below Rust's default trait and type recursion limits.
+const pushSeqMaxTransforms = 12
 
 //go:embed runtime/push_sequence.rs
 var pushSequenceRust string
@@ -289,12 +294,17 @@ func (c *Compiler) collectPushSequences() {
 	c.qualifyPushSeqStockSources()
 }
 
-func pushReadLocal(p *Package, x ast.Expr, bindings map[*types.Var]types.Type) (*types.Var, types.Type) {
+type pushLocal struct {
+	element types.Type
+	depth   int
+}
+
+func pushReadLocal(p *Package, x ast.Expr, bindings map[*types.Var]pushLocal) (*types.Var, pushLocal) {
 	if id, ok := ast.Unparen(x).(*ast.Ident); ok {
 		v, _ := p.Info.Uses[id].(*types.Var)
 		return v, bindings[v]
 	}
-	return nil, nil
+	return nil, pushLocal{}
 }
 
 func pushScalarTag(t types.Type) types.BasicKind {
@@ -317,11 +327,12 @@ func (c *Compiler) planPushExample(p *Package, d *ast.FuncDecl) {
 	if !c.standardOrderedSlices || d.Recv != nil || d.Type.TypeParams != nil {
 		return
 	}
-	locals := map[*types.Var]types.Type{}
+	locals := map[*types.Var]pushLocal{}
 	binds := map[*ast.AssignStmt]pushBinding{}
 	prints := map[*ast.ExprStmt]pushPrint{}
 	ids := map[*ast.CallExpr]*ast.Ident{}
 	usesItoa := false
+	firstOverDepth := token.NoPos
 	for _, raw := range d.Body.List {
 		switch s := raw.(type) {
 		case *ast.AssignStmt:
@@ -345,7 +356,7 @@ func (c *Compiler) planPushExample(p *Package, d *ast.FuncDecl) {
 					return
 				}
 				binds[s] = pushBinding{op: pushValues, local: v, operand: n.Args[0]}
-				ids[n], locals[v] = std, res
+				ids[n], locals[v] = std, pushLocal{element: res}
 				continue
 			}
 			fid := qualifiedGenericCallee(p.Info, n.Fun)
@@ -354,7 +365,8 @@ func (c *Compiler) planPushExample(p *Package, d *ast.FuncDecl) {
 			if op == 0 || len(n.Args) != 2 || n.Ellipsis.IsValid() {
 				return
 			}
-			input, element := pushReadLocal(p, n.Args[0], locals)
+			input, producer := pushReadLocal(p, n.Args[0], locals)
+			element := producer.element
 			cb, ok := ast.Unparen(n.Args[1]).(*ast.FuncLit)
 			var out types.Type = res
 			if op == pushFilter {
@@ -370,8 +382,12 @@ func (c *Compiler) planPushExample(p *Package, d *ast.FuncDecl) {
 			if n, ok := ast.Unparen(pushOneReturn(cb.Body)).(*ast.CallExpr); ok && c.pushItoa(p, n) {
 				usesItoa = true
 			}
+			depth := producer.depth + 1
+			if depth > pushSeqMaxTransforms && !firstOverDepth.IsValid() {
+				firstOverDepth = n.Pos()
+			}
 			binds[s] = pushBinding{op: op, local: v, input: input, target: target, callback: cb}
-			ids[n], locals[v] = fid, res
+			ids[n], locals[v] = fid, pushLocal{element: res, depth: depth}
 		case *ast.ExprStmt:
 			print, ok := ast.Unparen(s.X).(*ast.CallExpr)
 			if !ok || len(print.Args) != 1 || print.Ellipsis.IsValid() ||
@@ -383,7 +399,8 @@ func (c *Compiler) planPushExample(p *Package, d *ast.FuncDecl) {
 				return
 			}
 			call := ast.Unparen(print.Args[0]).(*ast.CallExpr)
-			v, t := pushReadLocal(p, call.Args[0], locals)
+			v, producer := pushReadLocal(p, call.Args[0], locals)
+			t := producer.element
 			if t == nil || !types.Identical(p.Info.TypeOf(call), types.NewSlice(t)) {
 				return
 			}
@@ -394,6 +411,12 @@ func (c *Compiler) planPushExample(p *Package, d *ast.FuncDecl) {
 	}
 	if len(prints) == 0 {
 		return
+	}
+	// Do not commit, or change the refusal for an unrelated unsupported
+	// body, during speculative matching. No proved pipeline is published if
+	// any of its emitted bindings would exceed the static nesting budget.
+	if firstOverDepth.IsValid() {
+		c.bad(firstOverDepth, "unsupported", fmt.Sprintf("%s: pipeline exceeds %d Map/Filter transforms on one chain", pushSeqFeature, pushSeqMaxTransforms))
 	}
 	c.pushSequences.itoa = c.pushSequences.itoa || usesItoa
 	for k, v := range binds {

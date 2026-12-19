@@ -90,6 +90,57 @@ d = json.loads(pathlib.Path(sys.argv[1]).read_text())
 assert d["code"] == "unsupported" and d["path"] == "iterx/example_iterx_test.go", d
 assert "generic function values are not lowered" in d["detail"], d
 NEGATIVE
+# Separate witnessed static-composition contract: exercise the exact limit
+# through both transforms, then prove stock-Go-valid over-depth examples
+# fail atomically before Rust emission. The pinned originals are untouched.
+for depth in 12 13 140; do
+    module="$w/depth-$depth"
+    mkdir -p "$module/iterx"
+    cp "$w/module/go.mod" "$w/module/LICENSE" "$module/"
+    cp "$w/module/iterx/iterx.go" "$module/iterx/"
+    python3 -I - "$module/iterx/depth_test.go" "$depth" <<'DEPTH'
+import pathlib, sys
+dest, count = pathlib.Path(sys.argv[1]), int(sys.argv[2])
+lines = [
+    "package iterx_test", "",
+    'import ("fmt"; "slices"; "github.com/min0625/go-exp/iterx")', "",
+    "func ExampleMap_depth() {",
+    "\ts0 := slices.Values([]int{1, 2, 3})",
+]
+increments = 0
+for i in range(1, count + 1):
+    if count == 140:
+        transform, body = "Map", "func(x int) int { return x }"
+    elif i % 2:
+        transform, body = "Map", "func(x int) int { return x + 1 }"
+        increments += 1
+    else:
+        transform, body = "Filter", "func(x int) bool { return x > 0 }"
+    lines.append(f"\ts{i} := iterx.{transform}(s{i-1}, {body})")
+lines += [f"\tfmt.Println(slices.Collect(s{count}))", "\t// Output:",
+          f"\t// [{increments+1} {increments+2} {increments+3}]", "}"]
+dest.write_text("\n".join(lines) + "\n")
+DEPTH
+    (cd "$module"; go test -p 1 -count=1 -v -gcflags=all=-d=variablemakethreshold=0 -run '^ExampleMap_depth$' ./iterx) >"$out/depth-$depth-go.log" 2>&1
+    grep -Ex -- '--- PASS: ExampleMap_depth \([0-9]+\.[0-9]+s\)' "$out/depth-$depth-go.log"
+    dest="$w/depth-$depth-rust"
+    rc=0
+    "$cli" translate --source "$module" --package ./iterx --tests examples --example-root ExampleMap_depth \
+        --postprocess none --append-profile "$profile" --out "$dest" >"$out/depth-$depth-cli.json" 2>&1 || rc=$?
+    if [[ $depth == 12 ]]; then
+        [[ $rc == 0 && -f "$dest/Cargo.toml" ]]
+    else
+        [[ $rc == 2 && ! -e "$dest" && ! -L "$dest" ]]
+        python3 -I - "$out/depth-$depth-cli.json" <<'DEPTH_REFUSAL'
+import json, pathlib, sys
+diag = json.loads(pathlib.Path(sys.argv[1]).read_text())
+assert (diag["code"], diag["path"], diag["line"], diag["column"]) == (
+    "unsupported", "iterx/depth_test.go", 19, 9), diag
+assert diag["detail"] == "closed lazy generic push sequences: pipeline exceeds 12 Map/Filter transforms on one chain", diag
+DEPTH_REFUSAL
+    fi
+done
+
 # Supplemental ABI conformance only: Go executes a separate oracle against
 # the same original package; Rust is a separate downstream binary linked to
 # the actual generated library. These are not two more translated Go tests.
@@ -114,10 +165,11 @@ for x in cc gcc ld as ar; do ln -s "$(command -v "$x")" "$w/bin/$x"; done
 ! PATH="$w/bin" command -v go
 for mode in debug release; do
     flags=(); [[ $mode != release ]] || flags+=(--release)
+    native_manifest="$out/native/Cargo.toml"
     native() {
         local op=$1
         shift
-        env -i HOME="$w/home" PATH="$w/bin" CARGO_HOME="$w/home" CARGO_TARGET_DIR="$w/target" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/bin/cargo" "$op" --offline --locked --manifest-path "$out/native/Cargo.toml" "${flags[@]}" "$@"
+        env -i HOME="$w/home" PATH="$w/bin" CARGO_HOME="$w/home" CARGO_TARGET_DIR="$w/target" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/bin/cargo" "$op" --offline --locked --manifest-path "$native_manifest" "${flags[@]}" "$@"
     }
     native test --lib -- --list >"$out/rust-$mode-list.log" 2>&1
     [[ $(grep -Ec ': test$' "$out/rust-$mode-list.log") == 2 ]]
@@ -132,6 +184,14 @@ for mode in debug release; do
     env -i HOME="$w/home" PATH="$w/bin" "$w/abi-$mode" >"$out/abi-rust-$mode.log" 2>"$out/abi-rust-$mode.stderr"
     [[ ! -s "$out/abi-rust-$mode.stderr" ]]
     cmp "$out/abi-go.log" "$out/abi-rust-$mode.log"
+
+    native_manifest="$w/depth-12-rust/Cargo.toml"
+    native test --lib -- --list >"$out/depth-12-rust-$mode-list.log" 2>&1
+    [[ $(grep -Ec ': test$' "$out/depth-12-rust-$mode-list.log") == 1 ]]
+    grep -E '(^|::)g_ExampleMap_depth: test$' "$out/depth-12-rust-$mode-list.log"
+    native test --lib >"$out/depth-12-rust-$mode.log" 2>&1
+    grep -F '1 passed; 0 failed' "$out/depth-12-rust-$mode.log"
 done
 printf '%s\n' 'PASS: entire unchanged pinned iterx package, both original examples in Go and Go-free Rust debug/release'
 printf '%s\n' 'PASS: separate downstream Rust ABI tape matches Go (19 rows/profile)'
+printf '%s\n' 'PASS: mixed depth-12 pipeline native in both profiles; exact atomic refusal at depths 13 and 140'
