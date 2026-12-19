@@ -244,6 +244,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "private contents-only test byte conversions"
 	case c.pointerValueMethodOrderGraph:
 		feature = "implicit record value receivers"
+	case c.testOnlyCommand != nil:
+		feature = "test-only Go commands"
 	default:
 		c.checkExplicitByteCapacity()
 		return

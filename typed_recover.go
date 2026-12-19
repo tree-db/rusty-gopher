@@ -193,8 +193,9 @@ func (e Emitter) recoverRef(x ast.Expr, obj types.Object) bool {
 // recovering function misses ordinary helpers it calls before recovering.
 // Newly admitted fixture reads, private static lookups and closed testing.TB
 // forwarding need the same fence, including ordinary helpers reached by tests.
+// Test-only commands likewise newly admit the full graph of native test helpers.
 func (e Emitter) needsNativeOrderFence() bool {
-	return e.c.statefulCounterGraph() || e.c.lexicalPaths != nil || e.c.pointerValueMethodOrderGraph || len(e.c.copyBufferCalls) != 0 || len(e.c.exampleStreamCloses) != 0 || e.c.testFixtureReadOrder || e.c.staticStringMapLookupOrder || e.c.stringPartitionOrder || e.c.closedTestTBOrder || e.c.plainAliasOrder || e.c.fixedFieldBitwiseOrder || e.c.anonScalarTestOrder || len(e.c.slicedUnsignedUpdates) != 0 || e.c.testAggregateSliceOrder || e.c.sortInterfaceOrder
+	return e.c.statefulCounterGraph() || e.c.lexicalPaths != nil || e.c.pointerValueMethodOrderGraph || len(e.c.copyBufferCalls) != 0 || len(e.c.exampleStreamCloses) != 0 || e.c.testFixtureReadOrder || e.c.staticStringMapLookupOrder || e.c.stringPartitionOrder || e.c.closedTestTBOrder || e.c.plainAliasOrder || e.c.fixedFieldBitwiseOrder || e.c.anonScalarTestOrder || len(e.c.slicedUnsignedUpdates) != 0 || e.c.testAggregateSliceOrder || e.c.sortInterfaceOrder || e.c.testOnlyCommand != nil
 }
 func (e Emitter) checkNamedPanicOperands(operands []ast.Expr, detail string) {
 	if !e.skipPanicOrder && (e.c.hasNamedStringPanicType() || e.needsNativeOrderFence()) {
