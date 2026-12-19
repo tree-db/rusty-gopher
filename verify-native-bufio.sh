@@ -26,7 +26,7 @@ for mode in debug release;do
  env -i PATH="$s/tools" HOME="$s/home" CARGO_HOME="$s/home" CARGO_TARGET_DIR="$s/target"     CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings     "$s/tools/cargo" run --quiet --manifest-path "$o/generated/Cargo.toml" --offline --locked "${flags[@]}" >"$o/rust-$mode.txt"
  cmp "$o/stock.txt" "$o/rust-$mode.txt"
 done
-for name in refuse-cycle refuse-exposed-cap;do
+for name in refuse-cycle refuse-exposed-cap refuse-wrapped-error;do
  src="$s/$name";mkdir "$src"
  printf '%s\n' 'module example.invalid/bufio-refusal' 'go 1.26.3' >"$src/go.mod"
  cp "$root/oracle/typed-bufio/$name.go.in" "$src/main.go"
@@ -37,6 +37,9 @@ for name in refuse-cycle refuse-exposed-cap;do
  if [[ $name == refuse-cycle ]]; then
    grep -Eq 'ownership cycles|leaf-owned' "$o/$name-rust.txt"
    cmp <(printf '16\ntrue\n') "$o/$name-stock.txt"
+ elif [[ $name == refuse-wrapped-error ]]; then
+   grep -F 'native bufio requires the current builtin error identity profile' "$o/$name-rust.txt"
+   cmp <(printf 'true\n') "$o/$name-stock.txt"
  else
    grep -E 'dynamic string-to-byte conversion may expose unmodeled slice capacity' "$o/$name-rust.txt"
  fi

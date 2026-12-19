@@ -1,0 +1,17 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"io"
+	"strings"
+	"fmt"
+)
+
+func main() {
+	reader := bufio.NewReader(strings.NewReader(""))
+	_, err := reader.ReadByte()
+	wrapped := fmt.Errorf("buffered read: %w", err)
+	isEOF := errors.Is(wrapped, io.EOF)
+	fmt.Println(isEOF)
+}

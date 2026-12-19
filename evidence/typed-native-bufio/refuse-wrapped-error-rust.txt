@@ -1,0 +1,1 @@
+{"code":"stdlib-profile","path":"","line":0,"column":0,"detail":"native bufio requires the current builtin error identity profile"}

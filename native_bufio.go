@@ -75,7 +75,9 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 	if first.IsValid() {
 		c.bad(first, "unsupported", "native bufio local callbacks require leaf-owned I/O receivers")
 	}
-	if c.hasTaggedErrors() {
+	// Match the I/O runtime's complete ABI predicate, including wrapping,
+	// Base64 errors, and record errors, not just named tagged errors.
+	if c.usesErrorValues() {
 		fail("stdlib-profile", "native bufio requires the current builtin error identity profile")
 	}
 	top.WriteString("pub mod go_native_bufio;\n")
