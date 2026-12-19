@@ -1,0 +1,10 @@
+<upstream>/examples/string-functions/string-functions.go: OK
+generated 1 Rust counterparts
+generated 1 Rust counterparts
+generated 2 Rust counterparts
+generated 2 Rust counterparts
+generated 1 Rust counterparts
+generated 1 Rust counterparts
+generated 1 Rust counterparts
+generated 1 Rust counterparts
+String Functions: unchanged command and separate alias/Replace/ToUpper controls, byte-exact Go and Go-free debug/release, eight Go-valid atomic refusals.
