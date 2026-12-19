@@ -1,0 +1,60 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+	"time"
+
+	"github.com/golang/leveldb/bloom"
+)
+
+func main() {
+	width, err := strconv.Atoi(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		panic(err)
+	}
+	keys := make([][]byte, 256)
+	for i := range keys {
+		seed := uint64(i) + 9701
+		v := make([]byte, width+2)
+		v[0] = 42
+		v[len(v)-1] = 77
+		for j := 0; j < width; j++ {
+			seed ^= seed << 13
+			seed ^= seed >> 7
+			seed ^= seed << 17
+			v[1+j] = byte(seed)
+		}
+		keys[i] = v[1 : width+1 : width+1]
+	}
+	f := bloom.NewFilter(nil, keys[:128], 10)
+	for _, k := range keys[:128] {
+		if !f.MayContain(k) {
+			panic("false negative")
+		}
+	}
+	var a, z runtime.MemStats
+	alloc := os.Args[3] == "alloc"
+	if alloc {
+		runtime.ReadMemStats(&a)
+	}
+	var sum uint64
+	start := time.Now()
+	for i := 0; i < n; i++ {
+		if f.MayContain(keys[i%len(keys)]) {
+			sum++
+		}
+	}
+	measure := uint64(time.Since(start).Nanoseconds())
+	if alloc {
+		runtime.ReadMemStats(&z)
+		measure = z.Mallocs - a.Mallocs
+	}
+	fmt.Println(measure, sum+uint64(n))
+}

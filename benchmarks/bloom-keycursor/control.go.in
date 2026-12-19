@@ -1,0 +1,45 @@
+package cursor
+
+func Step(b []byte) uint32 {
+	var h uint32
+	for ; len(b) >= 2; b = b[2:] {
+		h = h*3 + uint32(b[1])
+	}
+	if len(b) > 0 {
+		h += uint32(b[0])
+	}
+	return h
+}
+
+func GetTrap(b []byte) int {
+	var h int
+	for ; len(b) > 0; b = b[2:] {
+		h += int(b[1])
+	}
+	return h
+}
+
+func ViewTrap(b []byte) int {
+	var h int
+	for ; len(b) > 0; b = b[2:] {
+		h += int(b[0])
+	}
+	return h
+}
+
+func Mutate(b []byte) int {
+	var h int
+	for ; len(b) >= 2; b = b[2:] {
+		b[0]++
+		h += int(b[1])
+	}
+	return h
+}
+
+func Capacity(b []byte) int {
+	var h int
+	for ; len(b) >= 2; b = b[2:] {
+		h += cap(b) + int(b[0])
+	}
+	return h
+}

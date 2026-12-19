@@ -1,0 +1,10 @@
+use go2rust_output::{go_slice::Slice,MODULE::{g_NewFilter,_g_slice_46696c746572_4d6179436f6e7461696e as contains}};
+use std::{hint::black_box,time::Instant};
+fn main(){let a=std::env::args().collect::<Vec<_>>();let width=a[1].parse::<usize>().unwrap();let n=a[2].parse::<usize>().unwrap();
+let keys=(0..256usize).map(|i|{let mut seed=i as u64+9701; let mut d=vec![42];
+for _ in 0..width {seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;d.push(seed as u8);}
+d.push(77);Slice::literal(d).view(Some(1),Some(width+1),Some(width+1))}).collect::<Vec<_>>();
+let filter=g_NewFilter(Slice::default(),Slice::literal(keys[..128].to_vec()),10);
+for k in &keys[..128]{assert!(contains(filter.clone(),k.clone()))}
+let first=events();let begin=Instant::now();let mut sum=0u64;for i in 0..n{sum+=u64::from(contains(black_box(filter.clone()),black_box(keys[i%256].clone())));}
+let dt=begin.elapsed().as_nanos();let ct=events()-first;println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{dt},sum+n as u64);}

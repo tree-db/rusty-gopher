@@ -897,6 +897,8 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	pureCursor *pureByteCursor
+
 	byteFillLoop *ast.RangeStmt
 	byteLoopMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
@@ -1026,6 +1028,9 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 	return ""
 }
 func (e Emitter) object(o types.Object, s string) string {
+	if e.pureCursor != nil && e.pureCursor.v == o {
+		return "_g_byte_cursor"
+	}
 	if e.externalFixtureIndex != nil && o == e.externalFixtureIndex {
 		return externalFixtureIndexName
 	}
@@ -1383,6 +1388,11 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	if e.pureCursor != nil {
+		if cursor := e.pureCursor.expr[x]; cursor != "" {
+			return cursor
+		}
+	}
 	if out, ok := e.staticFunctionHandle(x, want); ok {
 		return out
 	}
@@ -3769,6 +3779,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	e.slots = e.findSlots(f, sig)
 	e.byteFillLoop = e.planByteFill(f, sig)
+	e.pureCursor = e.planPureByteCursor(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
 	e.localMarks = e.planLocalBoolMarks(f)
 	e.localRows = e.planPrivateIntRows(f)
@@ -3956,6 +3967,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	code = receiverSlot + scalarParamSlots.String() + resultDecls.String() + code
+	if e.pureCursor != nil {
+		code = name(e.pureCursor.v.Name()) + ".with_values(|mut _g_byte_cursor| {\n" + code + "})\n"
+	}
 	if hasExample {
 		code = "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
 	} else if isHarness {
