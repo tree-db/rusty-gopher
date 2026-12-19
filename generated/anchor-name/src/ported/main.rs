@@ -10,11 +10,11 @@ let mut g_r = _grvalue as i32;
 if ((crate::go_unicode_rune::is_letter(g_r) || crate::go_unicode_rune::is_number(g_r))) {
 {
 if (g_futureDash && (((g_anchorName).clone()).len() > (0i64))) {
-g_anchorName = ((g_anchorName).clone()).append_values(vec![(45i32)], 4, false);
+g_anchorName = ((g_anchorName).clone()).append_borrowed_values(&[(45i32)], 4, false);
 }
 }
 g_futureDash = false;
-g_anchorName = ((g_anchorName).clone()).append_values(vec![crate::go_unicode_rune::to_lower(g_r)], 4, false);
+g_anchorName = ((g_anchorName).clone()).append_borrowed_values(&[crate::go_unicode_rune::to_lower(g_r)], 4, false);
 break 'go_switch_607;
 }
 {

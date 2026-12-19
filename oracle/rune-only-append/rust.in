@@ -1,0 +1,58 @@
+use go2rust_output::{go_slice::Slice, MODULE as f};
+use std::fmt::Display;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+fn show<T: Clone + Default + Display>(s: &Slice<T>) -> String {
+    format!("[{}]", s.to_vec().iter().map(ToString::to_string).collect::<Vec<_>>().join(" "))
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    for mode in 0..3 {
+        for c in 0..=6 {
+            for n in 0..=c {
+                for fail in 0..=3 {
+                    let back=Slice::literal(vec![101i32,-9,i32::MIN,i32::MAX,12,13,14,15]);
+                    let dst=back.view(Some(1),Some(1+n),Some(1+c));
+                    let log=Slice::literal(vec![0]);
+                    let call=catch_unwind(AssertUnwindSafe(|| match mode {
+                        0 => f::g_One(dst,back.clone(),log.clone(),fail),
+                        1 => f::g_Many(dst,back.clone(),log.clone(),fail),
+                        2 => {
+                            let first=f::g_One(dst,back.clone(),log.clone(),0);
+                            f::g_Many(first,back.clone(),log.clone(),fail)
+                        }
+                        _ => unreachable!(),
+                    }));
+                    let (status, got)=match call {
+                        Ok(got)=>("ok".to_owned(),got),
+                        Err(err)=>(format!("string:{}",err.downcast_ref::<String>().unwrap()),Slice::default()),
+                    };
+                    let mut alias=false;
+                    if got.len()>0 {
+                        let (before, original)=(back.get(1),got.get(0));
+                        got.set(0,original^1);
+                        alias=back.get(1)!=before;
+                        got.set(0,original);
+                    }
+                    println!("{mode} {c} {n} {fail} {status} {} {} {} {}/{} {} {alias}",
+                             log.get(0),show(&back),show(&got),got.len(),got.cap(),got.is_nil());
+                }
+            }
+        }
+    }
+    for c in 0..=6 {
+        for n in 0..=c {
+            let back=Slice::literal(vec![1u16,10,20,30,40,50,60,70]);
+            let got=f::g_SmallMany(back.view(Some(1),Some(1+n),Some(1+c)),0,u16::MAX);
+            println!("small {c} {n} {} {} {}/{} {}",show(&back),show(&got),got.len(),got.cap(),got.is_nil());
+        }
+    }
+    let l=Slice::literal(vec![0]);let back=Slice::literal(vec![101,2,20,30]);
+    let a=f::g_One(Slice::default(),back.clone(),l.clone(),0);
+    let b=f::g_Many(Slice::default(),back,l.clone(),0);
+    let c=f::g_SmallMany(Slice::default(),1,2);
+    println!("nil {} {} {}/{} {} {} {}/{} {} {} {}/{} {}",
+             l.get(0),show(&a),a.len(),a.cap(),a.is_nil(),show(&b),b.len(),b.cap(),b.is_nil(),
+             show(&c),c.len(),c.cap(),c.is_nil());
+}

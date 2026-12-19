@@ -115,6 +115,27 @@ impl<T: Clone + Default> Slice<T> {
         dst[self.len..new_len].clone_from_slice(&values);
         Self {store:Some(Rc::new(RefCell::new(dst))),off:0,len:new_len,cap}
     }
+    #[inline(always)]
+    pub(crate) fn append_borrowed_values(mut self,values:&[T],width:usize,scan:bool)->Self {
+        if values.is_empty() { return self; }
+        let new_len = self.len.checked_add(values.len()).expect("append length overflow");
+        if new_len <= self.cap {
+            self.store.as_ref().unwrap().borrow_mut()[self.off+self.len..self.off+new_len].clone_from_slice(&values);
+            self.len = new_len;
+            return self;
+        }
+        self.grow_borrowed_values(values,width,scan,new_len)
+    }
+    #[inline(never)]
+    fn grow_borrowed_values(self,values:&[T],width:usize,scan:bool,new_len:usize)->Self {
+        let cap = go_heap_cap(new_len,self.cap,width,scan);
+        let mut dst=vec![T::default();cap];
+        if self.len > 0 {
+            dst[..self.len].clone_from_slice(&self.store.as_ref().unwrap().borrow()[self.off..self.off+self.len]);
+        }
+        dst[self.len..new_len].clone_from_slice(&values);
+        Self {store:Some(Rc::new(RefCell::new(dst))),off:0,len:new_len,cap}
+    }
 }
 
 fn go_heap_cap(len:usize, old:usize, width:usize, scan:bool)->usize {
