@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "time-formatting-parsing.go",
+      "rust": "src/ported/time-formatting-parsing.rs",
+      "package": "example.invalid/utclayouts",
+      "role": "production",
+      "sha256": "d9b94429f2969fe69e5b13a4139a84e966c1ac541ef096cd7d2708a6a301b4e4"
+    }
+  ],
+  "not_selected": null
+}
