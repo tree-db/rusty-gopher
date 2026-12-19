@@ -1,0 +1,32 @@
+# Continuous integration
+
+**Required check name: `Compiler and generated Rust`** (workflow `Rusty Gopher CI`). Runs on every pull request, push to `main`, and merge queue entry. Updating a PR supersedes its old run. The full check runs even for docs-only changes; there is no filtered required check left pending or silently skipped. This repository defines the check. Making it a GitHub merge requirement is an independent administrator setting; these workflows do not change repository rules or claim enforcement.
+
+On Ubuntu/Linux AMD64, `actions/setup-go` installs Go **1.26.3** and restores the Go build/module cache; rustup installs **1.93.1** with its actual Cargo and rustfmt. A cache miss is valid. Official actions are pinned to full commits and run with a read-only contents token. Checkout credentials are not persisted. There are no publish steps, deployment credentials, or `pull_request_target` jobs. The review, source checkout and dependencies are separate from execution.
+
+## Fast feedback
+
+From a tracked checkout with the exact tools and Python 3.12+ on PATH:
+
+```sh
+tmp=$(mktemp -d)
+python3 -IB tooling/ci/check.py go "$tmp/go2rust"
+python3 -IB tooling/ci/check.py parity "$tmp/go2rust"
+python3 -IB tooling/ci/test_check.py
+python3 -IB tooling/ci/test_cohorts.py
+python3 -IB benchmarks/tools/test_check_paired.py
+python3 -IB audits/fixed-27/test_replay.py --stock-root "$(go env GOROOT)/src"
+```
+
+The first step builds the public root CLI, vets first-party packages and runs original compiler unit tests uncached. Discovery includes new first-party directories, not pinned snapshots, tests-as-data or deliberately incomplete programs. The second builds a real Go command and runs its two named Go tests. It translates production and test files together through the default postprocessor (rustfmt, **cargo fix**, all-target checking) in each layout. After removing the temporary copy of the Go source, it compiles and executes generated Rust with **no Go on PATH** in Cargo debug and release, checks both original test names actually passed and compares command stdout, stderr and exit status to Go. This catches unused-import fixes that break only sibling-file private test references.
+
+## Extended qualification, not a per-PR gate
+
+`Extended qualification` runs weekly, on manual dispatch, or when a PR changes the extended workflow or its own qualification tools. It is not a required check for ordinary PRs:
+
+- Go by Example: all 85 frozen sources inventoried; every admitted result must build. Report programs merely built separately from ones whose execution matched. Both reviewed safe batches (default and explicit heap profiles) run in native Go and Rust debug/release. Programs outside the runtime allowlist are never executed just to earn a coverage point.
+- Fixed packages: 16 pinned Go standard-library + 11 pinned TreeDB packages, each in production and original-suite modes. The public TreeDB revision's Go dependencies are downloaded and verified first. Replay is offline; a missing dependency, failed native test or lost previously confirmed result is a failure. A valid unsupported feature remains an explicit refusal, not a passing program.
+- Race detector on all eligible first-party Go packages and tests of isolated parallel qualification.
+- Opt-in manual performance: compare the current compiler and the frozen #158 compiler (the same PGX baseline used in the published suite) against original native Go for the same PGX append workloads on the same hosted machine, using six interleaved rounds. Upload raw CSV, medians, checksums, commit IDs and toolchain metadata. VM performance is noisy: **no timing threshold or Go parity gate**.
+
+The workflow uploads reports with a 14-day retention. See [Go module layout](https://go.dev/doc/modules/layout), [Actions security](https://docs.github.com/en/actions/reference/security/secure-use), [caching](https://docs.github.com/en/actions/concepts/workflows-and-actions/dependency-caching), and [concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).

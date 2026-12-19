@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# GitHub downloads data and toolchains before starting this offline stage.
+set -euo pipefail
+[[ $# == 2 ]] || { echo "usage: $0 tutorial|fixed-27|race|benchmark NEW_SCRATCH_DIR" >&2; exit 2; }
+root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+cd "$root"
+lane=$1
+mkdir -- "$2"
+work=$(cd -- "$2" && pwd -P)
+mkdir -- "$work/reports"
+export GOENV=off GOWORK=off GOTOOLCHAIN=local GOTELEMETRY=off GOFLAGS= GOEXPERIMENT=
+export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOPROXY=off GOSUMDB=off CARGO_NET_OFFLINE=true
+GOMODCACHE=$(go env GOMODCACHE)
+export GOMODCACHE
+go version
+rustc --version
+sha=$(git rev-parse HEAD)
+printf '%s\n' "$sha" >"$work/reports/compiler-commit"
+if [[ $lane == race ]]; then
+  python3 -IB tooling/ci/check.py race "$work/go2rust"
+  python3 -IB tooling/parallel/test_qualify_lane.py
+  exit 0
+fi
+go build -p 2 -trimpath -buildvcs=false -o "$work/go2rust" .
+digest=$(sha256sum "$work/go2rust" | cut -d' ' -f1)
+printf '%s\n' "$digest" >"$work/reports/compiler-sha256"
+case "$lane" in
+  tutorial)
+    upstream=${RG_CI_TUTORIAL:-"$root/.ci-inputs/tutorial"}
+    # The original audit has short per-case deadlines; pay startup once, not
+    # in the first case's time budget. The verified sources are still unchanged.
+    go build -p 2 -trimpath -ldflags='-s -w' std
+    python3 -IB audits/go-by-example/replay.py "$upstream" "$work/go2rust" "$work/all"
+    cp -- "$work/all/replay-default/admission.jsonl" "$work/all/replay-default/native.jsonl" "$work/reports/"
+    python3 -IB tooling/ci/cohort_report.py tutorial "$work/reports"
+    for profile in default heap; do
+      python3 -IB audits/go-by-example/replay.py "$upstream" "$work/go2rust" "$work/batch-$profile" \
+        --profile "$profile" --batch all --expect-compiler-sha "$digest"
+      cp -- "$work/batch-$profile/summary.json" "$work/reports/pure-$profile.json"
+    done
+    ;;
+  fixed-27)
+    upstream=${RG_CI_TREEDB:-"$root/.ci-inputs/treedb"}
+    go build -p 2 -trimpath -ldflags='-s -w' std
+    fixed_rc=0
+    python3 -IB audits/fixed-27/replay.py --compiler "$work/go2rust" --compiler-ref "$sha" \
+      --expected-compiler-sha "$digest" --treedb "$upstream" --go-cache "$(go env GOCACHE)" \
+      --native --translate-timeout 140 --native-timeout 180 --out "$work/fixed" || fixed_rc=$?
+    for report in "$work/fixed"/{*.tsv,metadata.json}; do [[ ! -f "$report" ]] || cp -- "$report" "$work/reports/"; done
+    (( fixed_rc == 0 )) || exit "$fixed_rc"
+    python3 -IB tooling/ci/cohort_report.py fixed-27 "$work/reports"
+    ;;
+  benchmark)
+    # Only for workflow_dispatch. Both compilers and native Go run with the
+    # same host, pin, original inputs and per-workload checksums. No time gate.
+    previous=${RG_CI_PERF_BASELINE:-"$root/.ci-inputs/perf-baseline"}
+    parent=$(git -C "$previous" rev-parse HEAD)
+    test "$parent" = 399c1e0e7338259685672416b5b62ae20938b577
+    test "$(git -C "$previous" rev-parse 'HEAD^{tree}')" = 0fe63d41fa0a86331f0ec519fd38a6d5da696711
+    (cd "$previous"; go build -p 2 -trimpath -buildvcs=false -o "$work/before" .)
+    python3 -IB benchmarks/pgio-append/run.py --before "$work/before" --after "$work/go2rust" \
+      --out "$work/paired" --rounds 6 --calls 300000
+    printf '%s\n' "$parent" >"$work/reports/baseline-commit"
+    cp -- "$work/paired/"{raw.csv,summary.csv,environment.json} "$work/reports/"
+    python3 -IB benchmarks/tools/check_paired.py "$work/reports"
+    ;;
+  *) echo "unknown qualification lane: $lane" >&2; exit 2;;
+esac
