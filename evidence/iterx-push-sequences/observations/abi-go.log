@@ -1,0 +1,19 @@
+lazy:0:0:777
+early:200
+stopped:1:1:31
+replay:[200 310 40]:4:1
+detached:999:20
+live:[610]:6:7:4
+nilseq:true:false:false:true:true
+nilcb:true:true:true:true
+caps:0:0:0:true:0:0:true
+caps:1:1:1:false:1:1:false
+caps:3:3:4:false:3:4:false
+caps:17:17:32:false:17:32:false
+caps:32:32:32:false:32:32:false
+caps:33:33:64:false:33:71:false
+caps:64:64:64:false:64:71:false
+caps:65:65:128:false:65:71:false
+caps:257:257:512:false:257:303:false
+raw:4100ff
+raw:4280
