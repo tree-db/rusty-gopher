@@ -1,0 +1,12 @@
+package refused
+
+import "slices"
+
+type record struct{ k int }
+
+func Run(s []record) int {
+	for _, x := range slices.Backward(s) {
+		return x.k
+	}
+	return 0
+}

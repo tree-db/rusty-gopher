@@ -1,0 +1,15 @@
+package refused
+
+import "slices"
+
+func Count(n *int) int { *n += 1; return *n }
+func TrapBeforeCall(s []int) int {
+	var n int
+	return s[0] + Count(&n)
+}
+func Run(s []int) int {
+	for i := range slices.Backward(s) {
+		return i
+	}
+	return -1
+}

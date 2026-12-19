@@ -1,0 +1,16 @@
+use go2rust_output::{go_slice::Slice, __GROUP__::g_Observe};
+use std::io::{self, BufRead};
+
+fn main() {
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut nums = line.split_ascii_whitespace().map(|x| x.parse::<i64>().unwrap());
+        let n = nums.next().unwrap() as usize;
+        let stop = nums.next().unwrap();
+        let values: Vec<_> = nums.collect();
+        assert_eq!(values.len(), n);
+        let input = if n == 0 { Slice::default() } else { Slice::literal(values) };
+        let (sum, visited) = g_Observe(input, stop);
+        println!("{} {}", sum, visited);
+    }
+}

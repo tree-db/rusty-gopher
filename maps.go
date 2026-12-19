@@ -412,6 +412,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.paddedFormat = old.paddedFormat || f.paddedFormat
 			old.featureGraphEffect = old.featureGraphEffect || f.featureGraphEffect
 		}
+		if len(group) > 1 && len(e.c.sliceBackwardRanges) != 0 {
+			e.checkSiblingTrapOrder(group, "slices.Backward direct range graph mixes calls with potentially trapping operands")
+		}
 		if len(group) > 1 && len(e.c.inlineTestBoolCalls) != 0 {
 			e.checkSiblingTrapOrder(group, "inline test bool callback graph mixes calls with potentially trapping operands")
 		}

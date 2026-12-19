@@ -1,0 +1,11 @@
+package refused
+
+import "slices"
+
+func Sibling(s []int) int { return (len)(s) }
+func Run(s []int) int {
+	for i := range slices.Backward(s) {
+		return i
+	}
+	return -1
+}
