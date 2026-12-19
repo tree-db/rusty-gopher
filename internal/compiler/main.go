@@ -293,6 +293,7 @@ type Compiler struct {
 	usesRuneTestDiagnostics               bool
 	usesUnsignedHexTestDiagnostics        bool
 	hexDecodeString *hexDecodeStringPlan
+	hexDecodeListedPackages []GoPackage
 	usesSharpUnicode                      bool
 	fixedIntArrayOrder                    bool
 	usesFixedIntArrayPrint                bool
@@ -880,6 +881,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		if e != nil {
 			fail("go-list", e.Error())
+		}
+		if isHexDecodeListRow(p) {
+			c.hexDecodeListedPackages = append(c.hexDecodeListedPackages, p)
 		}
 		inside := p.Dir != "" && in(root, p.Dir)
 		if standard != nil && p.ForTest == "" {

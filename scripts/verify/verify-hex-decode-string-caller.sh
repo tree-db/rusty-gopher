@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Standalone caller probe; this does not qualify the TreeDB JSON test.
 set -euo pipefail
-[[ $# == 3 ]] || { echo "usage: $0 OLD_GO2RUST NEW_GO2RUST FRESH_OUTPUT" >&2; exit 2; }
-old=$(realpath -e -- "$1")
+[[ $# == 3 ]] || { echo "usage: $0 {OLD_GO2RUST|--standalone} NEW_GO2RUST FRESH_OUTPUT" >&2; exit 2; }
+old=
+if [[ "$1" != --standalone ]]; then
+  old=$(realpath -e -- "$1")
+fi
 bin=$(realpath -e -- "$2")
 mkdir -- "$3"
 out=$(realpath -e -- "$3")
@@ -111,6 +114,42 @@ rc=0
 ) >"$out/overlay.log" 2>&1 || rc=$?
 [[ "$rc" == 2 && ! -e "$w/deny-overlay" && ! -L "$w/deny-overlay" ]]
 grep -F '"code":"hex-profile"' "$out/overlay.log" >/dev/null
+# Same physical stock hash, same effective flags, and the same exported
+# function signature, but a second active file changes the sentinel.
+# Symlink the toolchain skeleton; do not copy or modify the installed GOROOT.
+stock_root=$(go env GOROOT)
+extra_root="$w/supplemented-go"
+mkdir -p "$extra_root/src/encoding/hex"
+for child in "$stock_root/"*; do
+  [[ "${child##*/}" == src ]] || ln -s -- "$child" "$extra_root/${child##*/}"
+done
+for child in "$stock_root/src/"*; do
+  [[ "${child##*/}" == encoding ]] || ln -s -- "$child" "$extra_root/src/${child##*/}"
+done
+for child in "$stock_root/src/encoding/"*; do
+  [[ "${child##*/}" == hex ]] || ln -s -- "$child" "$extra_root/src/encoding/${child##*/}"
+done
+for child in "$stock_root/src/encoding/hex/"*; do
+  ln -s -- "$child" "$extra_root/src/encoding/hex/${child##*/}"
+done
+cat >"$extra_root/src/encoding/hex/supplement.go" <<'EXTRA'
+package hex
+import "errors"
+func init() { ErrLength = errors.New("sentinel injected by supplemental source") }
+EXTRA
+cmp "$stock_root/src/encoding/hex/hex.go" "$extra_root/src/encoding/hex/hex.go"
+(
+  export GOROOT="$extra_root"
+  [[ -z "$(go env GOFLAGS)" ]]
+  cd "$w/src"
+  go run -p 1 -buildvcs=false .
+) >"$out/go-supplemented"
+grep -Fx 'sentinel injected by supplemental source' "$out/go-supplemented" >/dev/null
+rc=0
+(GOROOT="$extra_root" translate "$w/deny-supplemental") >"$out/supplemental.log" 2>&1 || rc=$?
+[[ "$rc" == 2 && ! -e "$w/deny-supplemental" && ! -L "$w/deny-supplemental" ]]
+grep -F '"code":"hex-profile"' "$out/supplemental.log" >/dev/null
+grep -F 'requires the canonical standard encoding/hex dependency with only hex.go and no alternate source files' "$out/supplemental.log" >/dev/null
 sys=$(rustc --print sysroot)/bin
 for x in cargo rustc rustdoc; do ln -s -- "$sys/$x" "$w/tools/$x"; done
 for x in cc gcc as ar ld; do ln -s -- "$(realpath -- "$(command -v "$x")")" "$w/tools/$x"; done
@@ -158,8 +197,15 @@ package main
 import "fmt"
 func main() { fmt.Println(len("unrelated")) }
 GO
-"$old" translate --source "$w/src" --package . --tests omit --postprocess none --out "$w/unrelated-old"
+if [[ -n "$old" ]]; then
+  "$old" translate --source "$w/src" --package . --tests omit --postprocess none --out "$w/unrelated-old"
+fi
 translate "$w/unrelated-new"
-diff -rq "$w/unrelated-old" "$w/unrelated-new"
 [[ ! -e "$w/unrelated-new/src/go_hex_decode.rs" ]]
-printf '%s\n' 'DecodeString direct-call probe: byte-exact output, partial capacity, error identity, independent backing, 6 refusals; unrelated output unchanged.'
+if [[ -n "$old" ]]; then
+  diff -rq "$w/unrelated-old" "$w/unrelated-new"
+  printf '%s\n' 'Unrelated old/new output is byte-identical.'
+else
+  printf '%s\n' 'Unrelated program does not activate the hex runtime (standalone mode; no old compiler comparison).'
+fi
+printf '%s\n' 'DecodeString direct-call probe: byte-exact output, partial capacity, error identity, independent backing; 7 atomic refusals.'

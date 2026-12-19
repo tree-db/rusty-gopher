@@ -109,6 +109,34 @@ func (c *Compiler) collectHexDecodeStrings() {
 	}
 }
 
+// Keep the package row from the same dependency graph that provided
+// the imported objects. A physical hash alone cannot certify that cmd/go
+// did not compile a supplementary in-package source file.
+func isHexDecodeListRow(p GoPackage) bool {
+	return p.ImportPath == hexDecodeStringPath ||
+		strings.HasPrefix(p.ImportPath, hexDecodeStringPath+" [") ||
+		p.ForTest == hexDecodeStringPath
+}
+
+func canonicalHexDecodePackage(root string, rows []GoPackage) bool {
+	if !filepath.IsAbs(root) || len(rows) != 1 {
+		return false
+	}
+	p := rows[0]
+	if p.ImportPath != hexDecodeStringPath || p.Name != "hex" || p.ForTest != "" ||
+		!p.Standard || !p.Goroot || p.Module != nil ||
+		filepath.Clean(p.Dir) != filepath.Join(root, "src", "encoding", "hex") ||
+		len(p.GoFiles) != 1 || p.GoFiles[0] != "hex.go" {
+		return false
+	}
+	// Tests and their imports are known but are not compiled into this
+	// dependency; exclude source alternatives from the selected build.
+	return len(p.CgoFiles)+len(p.SFiles)+len(p.CFiles)+len(p.CXXFiles)+
+		len(p.MFiles)+len(p.HFiles)+len(p.FFiles)+len(p.SwigFiles)+
+		len(p.SwigCXXFiles)+len(p.SysoFiles)+len(p.EmbedFiles)+
+		len(p.EmbedPatterns)+len(p.IgnoredGoFiles)+len(p.IgnoredOtherFiles) == 0
+}
+
 func (c *Compiler) qualifyHexDecodeString() {
 	if c.hexDecodeString == nil {
 		return
@@ -128,6 +156,9 @@ func (c *Compiler) qualifyHexDecodeString() {
 		env["GOAMD64"] != "v1" || env["GOFLAGS"] != "" || env["GOEXPERIMENT"] != "" ||
 		os.Getenv("GOCOMPILEDEBUG") != "" {
 		fail("hex-profile", "requires stock Go 1.26.3 linux/amd64 v1 with empty effective GOFLAGS and GOEXPERIMENT and no GOCOMPILEDEBUG")
+	}
+	if !canonicalHexDecodePackage(env["GOROOT"], c.hexDecodeListedPackages) {
+		fail("hex-profile", "requires the canonical standard encoding/hex dependency with only hex.go and no alternate source files")
 	}
 	// An explicit named --append-profile is carried by the existing
 	// loader as a command-line compiler flag, not as ambient GOFLAGS.
