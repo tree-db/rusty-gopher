@@ -123,6 +123,10 @@ const workerCaptureProfileReason = "timed WaitGroup capture requires stock Go 1.
 // supply gcflags or experiments even when no shell variable is exported.
 // Keep this profile query local to a successfully matched WaitGroup graph.
 func (c *Compiler) workerCaptureProfile(main *ast.FuncDecl) {
+	c.workerStockProfile(main, workerCaptureProfileReason)
+}
+
+func (c *Compiler) workerStockProfile(main *ast.FuncDecl, reason string) {
 	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOFLAGS", "GOEXPERIMENT")
 	cmd.Dir = c.root
 	if c.workspaceOff {
@@ -132,7 +136,7 @@ func (c *Compiler) workerCaptureProfile(main *ast.FuncDecl) {
 	var env map[string]string
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" ||
 		env["GOFLAGS"] != "" || env["GOEXPERIMENT"] != "" || os.Getenv("GOCOMPILEDEBUG") != "" {
-		c.bad(main.Pos(), "unsupported", workerCaptureProfileReason)
+		c.bad(main.Pos(), "unsupported", reason)
 	}
 }
 
