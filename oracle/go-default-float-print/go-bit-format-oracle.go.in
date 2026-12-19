@@ -1,0 +1,36 @@
+package main
+import("bufio";"math";"os";"strconv")
+func main(){
+ w:=bufio.NewWriterSize(os.Stdout,1<<20); defer w.Flush()
+ line:=make([]byte,0,100)
+ f32:=func(b uint32){ line=strconv.AppendUint(line[:0],uint64(b),16);line=append(line,' ','s',' ');line=strconv.AppendFloat(line,float64(math.Float32frombits(b)),'g',-1,32);line=append(line,'\n');w.Write(line) }
+ f64:=func(b uint64){ line=strconv.AppendUint(line[:0],b,16);line=append(line,' ','d',' ');line=strconv.AppendFloat(line,math.Float64frombits(b),'g',-1,64);line=append(line,'\n');w.Write(line) }
+ if len(os.Args)>1 {
+  for _,sel:=range os.Args[1:]{
+   if sel=="tie64" {
+    for exponent:=uint64(1064); exponent<1080; exponent++{
+     for m:=uint64(0);m<65536;m++ {
+      f64(exponent<<52+m); f64(0x8000000000000000|exponent<<52+m)
+     }
+    }
+   } else {
+    biased,err:=strconv.ParseUint(sel,0,8); if err!=nil {panic(err)}
+    for m:=uint32(0); m<1<<23; m++{ f32(uint32(biased)<<23|m) }
+   }
+  }
+  return
+ }
+ for _,b:=range []uint32{0,0x80000000,0x7f800000,0xff800000,0x7fc00001,0xff800001,0xff7fffff,0x7f7fffff,1,0x80000001,0x4c000000,0x4c000001}{f32(b)}
+ for _,b:=range []uint64{0,0x8000000000000000,0x7ff0000000000000,0xfff0000000000000,0x7ff8000000000001,0xfff0000000000001,0xffefffffffffffff,0x7fefffffffffffff,1,0x8000000000000001}{f64(b)}
+ for i:=uint32(1);i<255;i++ { for j:=int32(-16);j<=16;j++ { f32(i<<23+uint32(j)); f32(0x80000000|i<<23+uint32(j)) } }
+ for i:=uint64(1);i<2047;i++ { for j:=int64(-16);j<=16;j++ { f64(i<<52+uint64(j)); f64(0x8000000000000000|i<<52+uint64(j)) } }
+ for p:=-45;p<=38;p++{ x:=math.Float32bits(float32(math.Pow10(p)));for j:=int32(-8); j<=8;j++{f32(x+uint32(j))} }
+ for p:=-323;p<=308;p++{ x:=math.Float64bits(math.Pow10(p));for j:=int64(-8);j<=8;j++{f64(x+uint64(j))} }
+ var a uint32=0x8315bc52
+ var b uint64=0x16bd3a9d0cefc004
+ for i:=0;i<500000;i++ {
+    a=a*1664525+1013904223;f32(a)
+    b=b*6364136223846793005+1442695040888963407;f64(b)
+ }
+
+}

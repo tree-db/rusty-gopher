@@ -1,0 +1,6 @@
+package tape
+
+import "fmt"
+
+func Out32(v float32) { fmt.Println(v) }
+func Out64(v float64) { fmt.Println(v) }

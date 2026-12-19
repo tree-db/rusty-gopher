@@ -202,6 +202,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "sharp test diagnostics"
 	case c.wrappedErrorOrder:
 		feature = "scoped wrapped errors"
+	case len(c.defaultFloatPrintSites) != 0:
+		feature = "native default floating stdout formatting"
 	case c.usesSliceClear:
 		feature = "slice clear"
 	case c.scalarGlobalRangeOrder:
