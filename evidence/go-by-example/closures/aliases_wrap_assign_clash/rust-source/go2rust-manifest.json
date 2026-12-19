@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "a_factories.go",
+      "rust": "src/ported/a_factories.rs",
+      "package": "example.invalid/counter/aliases_wrap_assign_clash",
+      "role": "production",
+      "sha256": "990bc489e9c63828efb10e98273d8e8787f6029fe0dca145857782ceab5acc48"
+    },
+    {
+      "go": "b_ordinary.go",
+      "rust": "src/ported/b_ordinary.rs",
+      "package": "example.invalid/counter/aliases_wrap_assign_clash",
+      "role": "production",
+      "sha256": "0a3728731fb983442e5ef88289df1a9fb0c11c14fe0e700e791b38fb1034f4fb"
+    },
+    {
+      "go": "z_main.go",
+      "rust": "src/ported/z_main.rs",
+      "package": "example.invalid/counter/aliases_wrap_assign_clash",
+      "role": "production",
+      "sha256": "a1a817d6a05bed1232d3e32fe22a0dd321b9560556993a841ae1009302bb3e57"
+    }
+  ],
+  "not_selected": null
+}
