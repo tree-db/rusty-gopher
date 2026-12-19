@@ -30,7 +30,6 @@ func (c *Compiler) collectProcessInput() {
 		}
 		p = selected
 	}
-	e := Emitter{c: c, p: p}
 	plan := &processInputPlan{
 		args: map[*ast.SelectorExpr]bool{}, imports: map[*ast.ImportSpec]bool{},
 	}
