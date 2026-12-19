@@ -299,6 +299,9 @@ func (e Emitter) markTestFailure() string {
 	if e.testContext != "" {
 		return e.testContext + ".set(true);"
 	}
+	if e.readableTestRoot != nil {
+		e.readableTestRoot.needsState = true
+	}
 	if e.useTestCell || len(e.closures) > 0 {
 		return "_g_failed.set(true);"
 	}

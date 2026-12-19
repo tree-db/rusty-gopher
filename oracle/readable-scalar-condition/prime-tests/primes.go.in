@@ -1,0 +1,12 @@
+package primes
+
+func IsPrime(n int) bool {
+	if n < 2 { return false }
+	for divisor:=2; divisor<n; divisor++ {
+		if n % divisor == 0 { return false }
+	}
+	return true
+}
+
+func IsMin(n int) bool { return n == -9223372036854775808 }
+func IsByte(n int8) bool { return n == -7 }

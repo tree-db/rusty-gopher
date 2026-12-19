@@ -473,7 +473,11 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 	return "{ " + pre.String() + b.String() + " _g_error_line }"
 }
 func (e Emitter) testFailure(line string, fatal bool, legacy string) string {
-	s := "{ let mut _g_error_line = " + line + "; " + e.markTestFailure() + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } "
+	mark := ""
+	if !fatal || e.readableTestRoot == nil {
+		mark = e.markTestFailure()
+	}
+	s := "{ let mut _g_error_line = " + line + "; " + mark + " _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } "
 	if fatal && e.c.usesSubtests {
 		s += "std::panic::resume_unwind(Box::new(crate::go_subtest::Fatal)); "
 	} else if fatal {

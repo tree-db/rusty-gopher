@@ -1,0 +1,27 @@
+package contexts
+
+import (
+	"fmt"
+	"testing"
+)
+
+func recordError(t *testing.T) {
+	t.Error("error-forwarded-cell")
+}
+
+func TestForwardedHandle(t *testing.T) {
+	recordError(t)
+	fmt.Println("trace:continued-after-forwarded-cell")
+	return
+}
+
+func TestChildFailure(t *testing.T) {
+	ok := t.Run("child", func(child *testing.T) {
+		child.Fatal("fatal-child {x}")
+		fmt.Println("MUST_NOT_CHILD_AFTER_FATAL")
+	})
+	if ok {
+		t.Fatal("MUST_NOT_CHILD_SUCCEEDED")
+	}
+	fmt.Println("trace:parent-continued-after-child")
+}

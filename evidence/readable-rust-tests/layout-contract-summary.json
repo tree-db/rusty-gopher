@@ -1,0 +1,56 @@
+{
+  "compiled": {},
+  "compiler_files_unchanged": true,
+  "compiler_sha256": {
+    "baseline": "9b7fa383b7bb48e8dbfe6cfb2f4daebff3575805092c4afc8b35db6c1517e3aa",
+    "candidate": "c126859b47b6d72cdd0992d2ea4a41de4035f1fcc0416efca95d5599a4159f9b"
+  },
+  "executed": {},
+  "failures": {},
+  "go": "go version go1.26.3 linux/amd64",
+  "mutant_requested": "for",
+  "mutants_caught": [
+    "for"
+  ],
+  "native_selected": [],
+  "outcomes": {
+    "baseline": {
+      "emitted": 77,
+      "loader-refusal": 1,
+      "refused": 7
+    },
+    "default": {
+      "emitted": 77,
+      "loader-refusal": 1,
+      "refused": 7
+    },
+    "legacy": {
+      "emitted": 77,
+      "loader-refusal": 1,
+      "refused": 7
+    },
+    "readable": {
+      "emitted": 7,
+      "loader-refusal": 1,
+      "refused": 77
+    },
+    "repeat": {
+      "emitted": 7,
+      "loader-refusal": 1,
+      "refused": 77
+    }
+  },
+  "profile": "default",
+  "programs": 85,
+  "rust": null,
+  "schema": "rusty-gopher-gbe-dual-layout/v1",
+  "seconds": 12.63,
+  "upstream": {
+    "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "original_go_examples": 85,
+    "repository": "https://github.com/mmcgrana/gobyexample",
+    "site_module_go": "1.27.4",
+    "standalone_module_go": "1.26.3",
+    "tree": "b2e29374077e9a7dd44729af89f35cfa415b945f"
+  }
+}

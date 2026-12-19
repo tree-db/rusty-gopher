@@ -1,0 +1,41 @@
+package main
+
+import "fmt"
+
+func visible(label string, result bool) bool {
+	fmt.Println(label)
+	return result
+}
+
+func probeCase(n, divisor int, small int8, left, middle, right bool) {
+	fmt.Println("row", n, divisor, small, left, middle, right)
+	if n < 2 { fmt.Println("lower") }
+	if 0 == n % divisor { fmt.Println("reverse") }
+	if n % divisor == 0 { fmt.Println("divides") }
+	if (left || middle) && right { fmt.Println("or then and") }
+	if left || middle && right { fmt.Println("and then or") }
+	if !(n < 2 || middle) { fmt.Println("negated predicate") }
+	if (n < 2) == (divisor >= 3) { fmt.Println("nested comparisons") }
+	if (-n) % divisor == 0 { fmt.Println("negated multiple") }
+	if (^n) % divisor == 0 { fmt.Println("complement multiple") }
+	if (-1) % divisor == n { fmt.Println("literal receiver") }
+	if int(small) % divisor == 0 { fmt.Println("cast receiver") }
+	if int(small) < n { fmt.Println("cast left of less") }
+	if uint8(small) < 240 { fmt.Println("unsigned width") }
+	if n + 1 < n { fmt.Println("wrapping addition") }
+	if left && visible("evaluated right", middle || right) { fmt.Println("both") }
+	if right || left && visible("evaluated right2", middle) { fmt.Println("condition hit") }
+	if visible("chain first", left) || visible("chain second", middle) || visible("chain third", right) {
+		fmt.Println("chain hit")
+	}
+}
+
+func main() {
+	probeCase(0, 3, -1, false, true, false)
+	probeCase(11, 1, 10, true, false, true)
+	probeCase(-9, 2, -40, true, false, false)
+	probeCase(-1, -1, -128, true, true, false)
+	probeCase(-9223372036854775808, -1, -1, false, false, true)
+	probeCase(9223372036854775807, 29, 5, false, true, true)
+	probeCase(20, 5, 3, true, true, true)
+}

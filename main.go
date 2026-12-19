@@ -1180,6 +1180,7 @@ func quote(s string) string {
 
 type Emitter struct {
 	rustSource *token.File
+	shortCalls *readableShortCalls
 	recursiveAnyClosureBody bool
 	closedScalarSwitches *closedScalarSwitchPlan
 	pathDotReturn *ast.ReturnStmt
@@ -1235,6 +1236,7 @@ type Emitter struct {
 	testHandles      map[*types.Var]bool
 	testContext      string
 	useTestCell      bool
+	readableTestRoot *readableTestRoot
 	testCallbacks    map[*types.Var]int
 	testPacket       *testPacket
 	loopExit         string
@@ -1679,6 +1681,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	return b.String()
 }
 func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) string {
+	return e.constantAt(tv, n, want, rustConditionStyle{})
+}
+func (e Emitter) constantAt(tv types.TypeAndValue, n ast.Node, want types.Type, style rustConditionStyle) string {
 	t := tv.Type
 	if want != nil {
 		t = want
@@ -1726,14 +1731,29 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	case constant.Bool:
 		return tv.Value.String()
 	case constant.String:
-		return "crate::go_string::Str::new(" + rustByteLiteral(constant.StringVal(tv.Value)) + ")"
+		return "crate::go_string::Str::new(" + e.c.sourceByteLiteral(constant.StringVal(tv.Value)) + ")"
 	case constant.Int:
-		return "(" + tv.Value.ExactString() + s + ")"
+		text := tv.Value.ExactString()
+		if style.minimum != 0 {
+			if style.inferInt && types.Default(t) == types.Typ[types.Int] {
+				if constant.Sign(tv.Value) < 0 {
+					return style.enclose(text, rustPrefix)
+				}
+				return text
+			}
+			if constant.Sign(tv.Value) >= 0 {
+				return text + s
+			}
+		}
+		return "(" + text + s + ")"
 	}
 	e.reject(n, "non-integer constant")
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	return e.evalAt(x, want, rustConditionStyle{})
+}
+func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) string {
 	if code := e.localClockExpr(x); code != "" { return code }
 	if code := e.processInputExpr(x); code != "" { return code }
 	if leaf, ok := x.(*ast.IndexExpr); ok {
@@ -1822,7 +1842,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		return e.globalRead(g)
 	}
 	if v := info.Types[x]; v.Value != nil {
-		return e.constant(v, x, want)
+		return e.constantAt(v, x, want, style)
 	}
 	if e.arraySlotVar(x) != nil {
 		e.reject(x, "sliced array slot requires an index or slice view")
@@ -2149,9 +2169,25 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			e.reject(n, "address requires a local struct slot or struct literal")
 		}
 		t := info.TypeOf(n)
-		a := e.eval(n.X, t)
+		var a string
+		if style.minimum != 0 {
+			if n.Op == token.ADD {
+				e.basic(t, n)
+				return e.readableConditionOperand(n.X, t, style)
+			}
+			power := rustPrefix
+			if n.Op == token.SUB {
+				power = rustPostfix // receiver of wrapping_neg
+			}
+			a = e.readableConditionOperand(n.X, t, rustConditionStyle{minimum: power})
+		} else {
+			a = e.eval(n.X, t)
+		}
 		switch n.Op {
 		case token.NOT:
+			if style.minimum != 0 {
+				return style.enclose("!"+a, rustPrefix)
+			}
 			return "(!" + a + ")"
 		case token.ADD:
 			e.basic(t, n)
@@ -2169,11 +2205,17 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				e.c.usesUnsignedNegation = true
 				fallthrough
 			case 'i':
+				if style.minimum != 0 {
+					return style.enclose(a+".wrapping_neg()", rustPostfix)
+				}
 				return "(" + a + ").wrapping_neg()"
 			}
 			e.reject(n, "unary minus requires an integer or binary64")
 		case token.XOR:
 			e.basic(t, n)
+			if style.minimum != 0 {
+				return style.enclose("!"+a, rustPrefix)
+			}
 			return "(!" + a + ")"
 		}
 		e.reject(n, "unsupported unary "+n.Op.String())
@@ -2374,7 +2416,29 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			// source operands as live on a known short-circuit path.
 			rhs.skipPanicOrder = true
 		}
-		a, b := e.eval(n.X, lt), rhs.eval(n.Y, rt)
+		var a, b string
+		var power rustConditionPower
+		if style.minimum != 0 {
+			power = e.readableConditionPower(n)
+		}
+		if power != 0 {
+			left, right := rustConditionStyle{minimum: power}, rustConditionStyle{minimum: power + 1}
+			if power == rustComparison {
+				// Rust comparisons do not chain and a cast before
+				// < can parse as type arguments. Keep both grouped.
+				left.minimum, right.minimum = rustPrefix, rustPrefix
+				left.inferInt = e.readableConditionIntAnchor(n.Y)
+				right.inferInt = e.readableConditionIntAnchor(n.X)
+			}
+			if power == rustPostfix {
+				right.minimum = rustWholeCondition // method argument
+				right.inferInt = e.readableConditionIntAnchor(n.X)
+			}
+			a = e.readableConditionOperand(n.X, lt, left)
+			b = rhs.readableConditionOperand(n.Y, rt, right)
+		} else {
+			a, b = e.eval(n.X, lt), rhs.eval(n.Y, rt)
+		}
 		if (n.Op == token.EQL || n.Op == token.NEQ) && !e.test && e.genericName == "" {
 			if left, ok := e.borrowComparedStringByte(n.X, a); ok {
 				if right, ok := e.borrowComparedStringByte(n.Y, b); ok {
@@ -2400,6 +2464,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			if code := e.runtimeArithmeticBinary(n, a, b, m); code != "" {
 				return code
 			}
+			if power != 0 {
+				return style.enclose(a+"."+m+"("+b+")", rustPostfix)
+			}
 			return "(" + a + ")." + m + "(" + b + ")"
 		}
 		if n.Op == token.QUO || n.Op == token.REM {
@@ -2410,6 +2477,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		switch n.Op {
 		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ, token.LAND, token.LOR, token.AND, token.OR, token.XOR:
+			if power != 0 {
+				return style.enclose(a+" "+n.Op.String()+" "+b, power)
+			}
 			if (n.Op == token.LSS || n.Op == token.LEQ) && strings.HasSuffix(a, " as i64") {
 				a = "(" + a + ")"
 			}
@@ -2861,6 +2931,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return e.eval(n.Args[0], nil)
 			}
 			if (to[0] == 'i' || to[0] == 'u') && (from[0] == 'i' || from[0] == 'u') {
+				if style.minimum != 0 {
+					arg := e.readableConditionOperand(n.Args[0], nil, rustConditionStyle{minimum: rustCast})
+					return style.enclose(arg+" as "+to, rustCast)
+				}
 				return "(" + e.eval(n.Args[0], nil) + " as " + to + ")"
 			}
 			e.reject(n, "unsupported conversion")
@@ -3219,9 +3293,15 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return e.testFormatted(n, true)
 					case "Error":
 						e.checkTestPrintOrder(n)
+						if code := e.readableLiteralTestFailure(n, false); code != "" {
+							return code
+						}
 						return e.testPlainError(n)
 					case "Fatal":
 						e.checkTestPrintOrder(n)
+						if code := e.readableLiteralTestFailure(n, true); code != "" {
+							return code
+						}
 						if len(n.Args) == 1 && goError(info.TypeOf(n.Args[0])) && !e.explicitNilError(n.Args[0]) {
 							return e.testFatalError(n.Args[0])
 						}
@@ -3577,15 +3657,27 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				expected[i] = sig.Params().At(i).Type()
 				args = append(args, fmt.Sprintf("_garg%d", i))
 			}
-			return "{ let (" + strings.Join(args, ", ") + ") = " + e.tupleValues(n.Args, expected, n) + "; " + e.eval(n.Fun, nil) + "(" + strings.Join(args, ", ") + ") }"
+			return "{ let (" + strings.Join(args, ", ") + ") = " + e.tupleValues(n.Args, expected, n) + "; " + e.ordinaryDirectCallee(n) + "(" + strings.Join(args, ", ") + ") }"
 		}
 		if sig.Params().Len() != len(n.Args) {
 			e.reject(n, "unsupported call arity")
 		}
-		for i := range n.Args {
-			args = append(args, e.evalDirectTableArg(n, i, sig.Params().At(i).Type()))
+		readableCall := style.minimum != 0 && e.readableConditionCall(n)
+		for i, operand := range n.Args {
+			want := sig.Params().At(i).Type()
+			if readableCall && want == types.Typ[types.Int] {
+				if v := info.Types[operand].Value; v != nil && v.Kind() == constant.Int {
+					args = append(args, e.readableConditionOperand(operand, want, rustConditionStyle{minimum: rustWholeCondition, inferInt: true}))
+					continue
+				}
+			}
+			args = append(args, e.evalDirectTableArg(n, i, want))
 		}
-		return e.eval(n.Fun, nil) + "(" + strings.Join(args, ", ") + ")"
+		result := e.ordinaryDirectCallee(n) + "(" + strings.Join(args, ", ") + ")"
+		if readableCall {
+			return style.enclose(result, rustPostfix)
+		}
+		return result
 	}
 	e.reject(x, fmt.Sprintf("expression %T", x))
 	return ""
@@ -4430,7 +4522,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if n.Init != nil {
 			a = e.stmt(n.Init, ret)
 		}
-		s := "if " + e.eval(n.Cond, nil) + " " + e.stmt(n.Body, ret)
+		s := "if " + e.evalReadableCondition(n.Cond) + " " + e.stmt(n.Body, ret)
 		if n.Else != nil {
 			s += "else {\n" + e.stmt(n.Else, ret) + "}\n"
 		}
@@ -4779,6 +4871,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && (e.rootUsesHelper(f) || e.c.branchGenericOrder)
+	if isTest {
+		e.readableTestRoot = e.planReadableTestRoot(f)
+	}
 	var args []string
 	receiverSlot := ""
 	receiverType := ""
@@ -4960,6 +5055,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		} else {
 			code = "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
 		}
+	} else if e.readableTestRoot != nil {
+		code = e.readableTestRoot.render(code)
 	} else if isHarness {
 		if e.benchmark != nil {
 			code = e.benchmarkPrelude() + code
@@ -5249,10 +5346,9 @@ func (c *Compiler) emit() {
 			rel = filepath.ToSlash(rel)
 			dst := "src/ported/" + strings.TrimSuffix(rel, ".go") + ".rs"
 			test := strings.HasSuffix(rel, "_test.go")
-			e := Emitter{c: c, p: p, test: test, rustSource: physical, shadowedWordGlobals: c.leafShadowedWordGlobals(p, f)}
+			e := Emitter{c: c, p: p, test: test, rustSource: physical, shortCalls: c.readableCallsFor(p, f), shadowedWordGlobals: c.leafShadowedWordGlobals(p, f)}
 			shadowedConstants := leafShadowedConstants(p, f)
 			var body strings.Builder
-			body.WriteString("// Generated by go2rust. Do not edit.\n")
 			var names, internalNames, testInternalNames, privateNames []string
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
@@ -5488,11 +5584,7 @@ func (c *Compiler) emit() {
 									// at the package re-export, which has no local bindings.
 									public := c.readableName(o,id.Name)
 									symbol := "_g_exported_string_" + public
-									fmt.Fprintf(&body, "pub const %s: &'static [u8] = &[", symbol)
-									for _, x := range []byte(constant.StringVal(o.Val())) {
-										fmt.Fprintf(&body, "%d,", x)
-									}
-									body.WriteString("];\n")
+									fmt.Fprintf(&body, "pub const %s: &'static [u8] = %s;\n", symbol, c.sourceByteLiteral(constant.StringVal(o.Val())))
 									names = append(names, symbol+" as "+public)
 								}
 								continue
@@ -5544,7 +5636,7 @@ func (c *Compiler) emit() {
 			if _, exists := c.files[dst]; exists {
 				c.bad(f.Pos(), "output-collision", "multiple Go files map to "+dst)
 			}
-			c.files[dst] = []byte(body.String())
+			c.files[dst] = []byte("// Generated by go2rust. Do not edit.\n" + e.shortCalls.rust() + body.String())
 			raw, captured := c.parsedByteCapInputs[abs]
 			if st := c.stockStringliteSource(abs); st != nil {
 				raw, captured = st, true

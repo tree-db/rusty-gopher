@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+
+const AllBytes = "@ALLBYTES@"
+const Escaped = "normal {text}: \"quote\" \\ path\nline\x00\xff"
+const Raw = `raw text { untouched } "quoted" \ path
+second line`
+
+func sideEffect() bool {
+ fmt.Println("unexpected evaluation")
+ return true
+}
+
+func main() {
+ if false && sideEffect() || true || sideEffect() {
+  fmt.Println("normal text")
+  fmt.Println(Escaped)
+  fmt.Println(Raw)
+  fmt.Println("Καλημέρα 🐈")
+  fmt.Println(AllBytes)
+ }
+}

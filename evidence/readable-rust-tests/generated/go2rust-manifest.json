@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "primes.go",
+      "rust": "src/ported/primes.rs",
+      "package": "example.invalid/primes",
+      "role": "production",
+      "sha256": "a6864dd92d570b85cc52927ffafd624c9604c8a463924b4c35ab3eb82d1b5444"
+    },
+    {
+      "go": "primes_test.go",
+      "rust": "src/ported/primes_test.rs",
+      "package": "example.invalid/primes",
+      "role": "test",
+      "sha256": "bed8c940d4c99f77736c25a7e8914eae046b6b1f870212c604f81b02db4f4f0a"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,93 @@
+package primes
+
+import (
+	"fmt"
+	"testing"
+)
+
+func prime(n int) bool {
+	for divisor := 2; divisor < n; divisor++ {
+		if n%divisor == 0 {
+			return false
+		}
+	}
+	return n >= 2
+}
+
+func witness(tag string, answer bool) bool {
+	fmt.Println(tag)
+	return answer
+}
+
+func diagnostic(n int) string {
+	if prime(n) {
+		return "error-from-scalar-helper"
+	}
+	return "MUST_NOT_WRONG_HELPER"
+}
+
+func TestBelowTwo(t *testing.T) {
+	if prime(1) {
+		t.Fatal("MUST_NOT_BELOW_TWO")
+	}
+}
+
+func TestFatalDirect(t *testing.T) {
+	if witness("trace:fatal-left", true) && witness("trace:fatal-right", prime(7)) {
+		t.Fatal("fatal-direct {x}")
+	}
+	fmt.Println("MUST_NOT_AFTER_FATAL")
+}
+
+func TestFatalfRaw(t *testing.T) {
+	t.Fatalf("fatalf {raw} %s %d", "\xff", 7)
+	fmt.Println("MUST_NOT_AFTER_FATALF")
+}
+
+func TestErrorThenReturn(t *testing.T) {
+	if prime(3) {
+		t.Error("error-before-return")
+		fmt.Println("trace:continued-before-return")
+		return
+	}
+	fmt.Println("MUST_NOT_AFTER_RETURN")
+}
+
+func TestErrorFallthrough(t *testing.T) {
+	t.Errorf("errorf diagnostic %d", 17)
+	fmt.Println("trace:continued-after-errorf")
+}
+
+func TestErrorScalarHelper(t *testing.T) {
+	t.Error(diagnostic(7))
+	fmt.Println("trace:continued-after-helper")
+}
+
+func TestErrorThenFatal(t *testing.T) {
+	t.Error("error-before-fatal")
+	fmt.Println("trace:continued-before-fatal")
+	t.Fatal("fatal-after-error {x}")
+	fmt.Println("MUST_NOT_AFTER_ERROR_FATAL")
+}
+
+func TestShortCircuit(t *testing.T) {
+	if witness("trace:and-left", false) && witness("MUST_NOT_AND_RIGHT", true) {
+		t.Fatal("MUST_NOT_AND_FATAL")
+	}
+	if witness("trace:or-left", true) || witness("MUST_NOT_OR_RIGHT", false) {
+		fmt.Println("trace:or-body")
+	}
+}
+
+func TestEarlyReturnPass(t *testing.T) {
+	if prime(7) {
+		return
+	}
+	t.Fatal("MUST_NOT_EARLY_RETURN")
+}
+
+func TestConditionalErrorPass(t *testing.T) {
+	if prime(1) {
+		t.Error("MUST_NOT_CONDITIONAL")
+	}
+}
