@@ -1,0 +1,45 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	r "example.invalid/rangerunes"
+)
+
+func bound(s string) int {
+	i, err := strconv.Atoi(s)
+	if err != nil {
+		panic(err)
+	}
+	return i
+}
+
+func main() {
+	w := bufio.NewWriter(os.Stdout)
+	defer w.Flush()
+	scan := bufio.NewScanner(os.Stdin)
+	for scan.Scan() {
+		fields := strings.SplitN(scan.Text(), ":", 3)
+		raw, err := hex.DecodeString(fields[0])
+		if err != nil {
+			panic(err)
+		}
+		lo, hi := bound(fields[1]), bound(fields[2])
+		for j := 0; ; j++ {
+			i, c, ok := r.At(string(raw), lo, hi, j)
+			if !ok {
+				fmt.Fprintf(w, "%d:%d\n", i, c)
+				break
+			}
+			fmt.Fprintf(w, "%d:%d,", i, c)
+		}
+	}
+	if err := scan.Err(); err != nil {
+		panic(err)
+	}
+}
