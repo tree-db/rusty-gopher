@@ -69,6 +69,7 @@ type Compiler struct {
 	localSwitchClock *localSwitchClockPlan
 	nativeRandom *nativeRandomPlan
 	testRecordVectorGraph bool
+	lexicalTestByteRecords map[*types.Named]*types.Struct
 	keyedTestRecordVectors map[*ast.CompositeLit]*testRecordVectorLiteral
 	indexedReadonlyPointers map[*ast.CallExpr]indexedReadonlyPointerSite
 	indexedRecordSliceFields map[*ast.AssignStmt]*indexedRecordSliceField
@@ -208,6 +209,9 @@ type Compiler struct {
 	legacyRandLocals         map[*types.Var]*legacyRandLocal
 	usedLegacyRand           bool
 	usedLegacyRandIntn       bool
+	legacyRandReadOrder     bool
+	legacyRandUint64Order   bool
+	usedLegacyRandUint64    bool
 	sharpDiagnosticOrder     bool
 	literalTestByteOrder     bool
 	standardMathPredicates   bool
@@ -416,6 +420,8 @@ type Compiler struct {
 	usesStable           bool
 	usesSortInterface    bool
 	sortInterfaceOrder   bool
+	indexedSortSlices map[*ast.CallExpr]*indexedSortSliceSite
+	usesIndexedSortSlices bool
 	usesFloat32          bool
 	binary32Order        bool
 	usesFloat, usesFloor bool
@@ -2090,6 +2096,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if hasArrayFields(t) {
 			e.checkSiblingTrapOrder(n.Elts, "addressable array record literal mixes calls with potentially trapping operands")
+		} else if named, _ := t.(*types.Named); e.c.lexicalTestByteRecords[named] != nil {
+			e.checkSiblingTrapOrder(n.Elts, lexicalTestByteRecordFeature+" literal mixes calls with potentially trapping operands")
 		} else if e.nestedAnonTestRecord(t) {
 			// The outer row is the new representation. Its field
 			// operands may have entirely ordinary named record types.
@@ -2545,6 +2553,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if site := e.c.indexedSortSlices[n]; site != nil {
+			return e.emitIndexedSortSlice(n, site)
+		}
+		if e.c.exactIndexedSortSlice(e.p, n) {
+			e.reject(n, "sort.Slice requires a plain local receiver and a bounded read-only comparator over its live indexed elements")
+		}
 		if e.exactStringsCompare(n) {
 			return e.emitStringsCompare(n)
 		}
@@ -2869,6 +2883,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 		if info.Types[n.Fun].IsType() {
+			if code := e.lexicalTestNilRecordSlice(n); code != "" {
+				return code
+			}
 			if code := e.emitStockFloatCast(n); code != "" {
 				return code
 			}
@@ -3546,6 +3563,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "inline test bool callbacks"
 		case e.c.mutableRecordOrder:
 			guardedBuiltinGraph = "generic mutable records"
+		case e.c.legacyRandReadOrder || e.c.legacyRandUint64Order:
+			guardedBuiltinGraph = legacyRandWideFeature
 		case e.c.branchGenericOrder:
 			guardedBuiltinGraph = "parametric selectors"
 		case e.c.nativeByteTrimOrder:
@@ -3648,6 +3667,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = indexedRecordSliceFieldFeature
 		case len(e.c.indexedReadonlyPointers) != 0:
 			guardedBuiltinGraph = indexedReadonlyPointerFeature
+		case len(e.c.indexedSortSlices) != 0:
+			guardedBuiltinGraph = indexedSortSliceFeature
+		case len(e.c.lexicalTestByteRecords) != 0:
+			guardedBuiltinGraph = lexicalTestByteRecordFeature
 		case e.c.testRecordVectorGraph:
 			guardedBuiltinGraph = testRecordVectorFeature
 		case e.c.processInputGraph():
@@ -5273,6 +5296,7 @@ func (c *Compiler) emit() {
 	c.genericContext = types.NewContext()
 	c.collectStockDurations()
 	c.collectTestHelpers()
+	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
 	c.collectExampleStreamCloses()
@@ -5292,6 +5316,7 @@ func (c *Compiler) emit() {
 	c.collectTestRecordVectors()
 	c.collectPlainAliasOrder()
 	c.collectSortInterfaceOrder()
+	c.collectIndexedSortSlices()
 	c.collectFixedRecordTables()
 	c.collectLiveRecordTables()
 	c.collectProjectedPointerTables()
@@ -6038,7 +6063,7 @@ func (c *Compiler) emit() {
 		if c.usesSliceCompound {
 			ts += sliceCompoundRuntime
 		}
-		if c.usesSlicesSort {
+		if c.usesSlicesSort || c.usesIndexedSortSlices {
 			ts += sortSwapRuntime
 		}
 		if c.usesOrderedSort {

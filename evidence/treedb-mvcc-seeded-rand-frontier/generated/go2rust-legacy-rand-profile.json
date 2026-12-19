@@ -1,0 +1,8 @@
+{
+  "source": "Go 1.26.3 math/rand NewSource",
+  "scope": "explicitly seeded local Uint32, Uint64, Intn and buffered Read; no global RNG",
+  "source_sha256": {
+    "rand.go": "a57f58bcc4baa4ac71fb09a6f2a8ce525f6f097d7b9c7ea61f206bcfd910aa39",
+    "rng.go": "e301d938fe5dbe4ef5ff52f31de68d2547c3ab50da5c95bb21c49ea983a817ab"
+  }
+}

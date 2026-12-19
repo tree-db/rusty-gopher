@@ -1,0 +1,14 @@
+Native Go (pinned original test file):
+  PASS TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged
+  PASS TestDecodeRejectsMalformedKeys
+  PASS TestEncodeDecodeRoundTrip
+  PASS TestEncodedLengthMaximumBoundary
+  PASS TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending
+  PASS TestLogicalPrefixAndKeyVersionBounds
+  PASS TestNamespaceBounds
+  PASS TestTimestampExtremesSortNewestFirst
+  PASS TestVersionPrefixAndExactVersionRange
+
+Go-free Rust debug and release: same 9 roots, 0 failures and 0 ignored.
+Mutant: Cargo 101; 1 failed, 8 filtered out; p_885e3c9059401e31::f_91bd9f2db6359d36::g_TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending
+order mismatch at 0: logical=(,17757840017457312885) physical=(60b53fd4cfbf00ee,11855280827546673221)

@@ -1,0 +1,51 @@
+{
+  "ambiguities_not_claimed": [
+    "goleak TestMain",
+    "golden tests in other files",
+    "benchmarks",
+    "fuzz tests",
+    "unrestricted package imports",
+    "full TreeDB engine"
+  ],
+  "compiler_qualified_source_commit": "f52b3af05ca6c0deba3e7cad0a1452e82998cd67",
+  "compiler_qualified_tree": "c8fc4eb73df12ee8247a84e77e8f7cd21f7c7cb1",
+  "compiler_sha256": "e6d7c8299f7098ea6f545a72038b492b5b1bfdc1cc1174ec5de23ed79579403e",
+  "exact_repeat_generated_bytes": true,
+  "files_unchanged": [
+    "internal/mvcckey/codec.go",
+    "internal/mvcckey/read_batch.go",
+    "internal/mvcckey/codec_test.go"
+  ],
+  "generated_file_count": 21,
+  "go": "go1.26.3 linux/amd64 v1",
+  "go_heap_flag": "-gcflags=all=-d=variablemakethreshold=0",
+  "identical_passed_roots": [
+    "TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged",
+    "TestDecodeRejectsMalformedKeys",
+    "TestEncodeDecodeRoundTrip",
+    "TestEncodedLengthMaximumBoundary",
+    "TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending",
+    "TestLogicalPrefixAndKeyVersionBounds",
+    "TestNamespaceBounds",
+    "TestTimestampExtremesSortNewestFirst",
+    "TestVersionPrefixAndExactVersionRange"
+  ],
+  "mutation": {
+    "cargo_exit": 101,
+    "failed": 1,
+    "filtered_out": 8,
+    "only_changed_site": "physical sort swap in the unchanged original ordering root",
+    "order_mismatch": "0: logical=(,17757840017457312885) physical=(60b53fd4cfbf00ee,11855280827546673221)",
+    "root": "p_885e3c9059401e31::f_91bd9f2db6359d36::g_TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending"
+  },
+  "profiles": [
+    "Go",
+    "Go-free Rust debug",
+    "Go-free Rust release"
+  ],
+  "qualified_hosted_base": "96b8ec0083ac4f2c608f06bb5c8437a823e4ec7d",
+  "rust": "1.93.1",
+  "rust_append_profile": "go1.26.3-linux-amd64-v1-heap",
+  "schema": "treedb-mvcc-key-ordering/replay-v1",
+  "upstream_commit": "ef5b689e700fb691bec07e7f472feca7be443453"
+}
