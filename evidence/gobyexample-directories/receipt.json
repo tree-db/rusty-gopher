@@ -1,0 +1,289 @@
+{
+  "blob": "23ed14898556f48c9a5396e2808d05844bea0172",
+  "compiler_sha256": "cf2d196593bcc5dd9cc574d17dc22b992e9c7ce7b95d38c870e6ec9fecedb9bd",
+  "refusals": {
+    "duplicate-write": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    },
+    "escaped-visitor": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    },
+    "escaping-chdir": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    },
+    "external-root": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    },
+    "no-cleanup-registration": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    },
+    "noncanonical-write": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    },
+    "repeated-relative-cleanup-name": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    },
+    "root-listing": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    },
+    "side-effectful-visitor": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    },
+    "unowned-listing": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "unsupported import io/fs",
+      "line": 8,
+      "path": "directories.go"
+    }
+  },
+  "results": {
+    "descended-error-debug": {
+      "entries": {
+        "737562646972": [
+          "dir",
+          null
+        ],
+        "7375626469722f66696c6531": [
+          "file",
+          ""
+        ],
+        "7375626469722f706172656e74": [
+          "dir",
+          null
+        ],
+        "7375626469722f706172656e742f6368696c64": [
+          "dir",
+          null
+        ],
+        "7375626469722f706172656e742f6368696c642f66696c6534": [
+          "file",
+          ""
+        ],
+        "7375626469722f706172656e742f6368696c642f6c617465": [
+          "file",
+          "4142"
+        ],
+        "7375626469722f706172656e742f66696c6532": [
+          "file",
+          ""
+        ],
+        "7375626469722f706172656e742f66696c6533": [
+          "file",
+          ""
+        ]
+      },
+      "status": 2
+    },
+    "descended-error-go": {
+      "entries": {
+        "737562646972": [
+          "dir",
+          null
+        ],
+        "7375626469722f66696c6531": [
+          "file",
+          ""
+        ],
+        "7375626469722f706172656e74": [
+          "dir",
+          null
+        ],
+        "7375626469722f706172656e742f6368696c64": [
+          "dir",
+          null
+        ],
+        "7375626469722f706172656e742f6368696c642f66696c6534": [
+          "file",
+          ""
+        ],
+        "7375626469722f706172656e742f6368696c642f6c617465": [
+          "file",
+          "4142"
+        ],
+        "7375626469722f706172656e742f66696c6532": [
+          "file",
+          ""
+        ],
+        "7375626469722f706172656e742f66696c6533": [
+          "file",
+          ""
+        ]
+      },
+      "status": 2
+    },
+    "descended-error-release": {
+      "entries": {
+        "737562646972": [
+          "dir",
+          null
+        ],
+        "7375626469722f66696c6531": [
+          "file",
+          ""
+        ],
+        "7375626469722f706172656e74": [
+          "dir",
+          null
+        ],
+        "7375626469722f706172656e742f6368696c64": [
+          "dir",
+          null
+        ],
+        "7375626469722f706172656e742f6368696c642f66696c6534": [
+          "file",
+          ""
+        ],
+        "7375626469722f706172656e742f6368696c642f6c617465": [
+          "file",
+          "4142"
+        ],
+        "7375626469722f706172656e742f66696c6532": [
+          "file",
+          ""
+        ],
+        "7375626469722f706172656e742f66696c6533": [
+          "file",
+          ""
+        ]
+      },
+      "status": 2
+    },
+    "non-cwd-debug": {
+      "entries": {
+        "756e747261636b6564": [
+          "file",
+          "6f75747369646520637764"
+        ]
+      },
+      "status": 2
+    },
+    "non-cwd-release": {
+      "entries": {
+        "756e747261636b6564": [
+          "file",
+          "6f75747369646520637764"
+        ]
+      },
+      "status": 2
+    },
+    "original-debug": {
+      "entries": {},
+      "status": 0
+    },
+    "original-go": {
+      "entries": {},
+      "status": 0
+    },
+    "original-release": {
+      "entries": {},
+      "status": 0
+    },
+    "preexisting-debug": {
+      "entries": {
+        "737562646972": [
+          "dir",
+          null
+        ],
+        "7375626469722f7072656578697374696e67": [
+          "file",
+          "666978747572652073656e74696e656c00"
+        ]
+      },
+      "status": 2
+    },
+    "preexisting-go": {
+      "entries": {
+        "737562646972": [
+          "dir",
+          null
+        ],
+        "7375626469722f7072656578697374696e67": [
+          "file",
+          "666978747572652073656e74696e656c00"
+        ]
+      },
+      "status": 2
+    },
+    "preexisting-release": {
+      "entries": {
+        "737562646972": [
+          "dir",
+          null
+        ],
+        "7375626469722f7072656578697374696e67": [
+          "file",
+          "666978747572652073656e74696e656c00"
+        ]
+      },
+      "status": 2
+    },
+    "raw-debug": {
+      "entries": {},
+      "status": 0
+    },
+    "raw-go": {
+      "entries": {},
+      "status": 0
+    },
+    "raw-release": {
+      "entries": {},
+      "status": 0
+    },
+    "unknown-child-mutant": {
+      "entries": {
+        "737562646972": [
+          "dir",
+          null
+        ],
+        "7375626469722f706172656e74": [
+          "dir",
+          null
+        ],
+        "7375626469722f706172656e742f756e747261636b6564": [
+          "file",
+          "70726976617465206e6f6e2d617574686f72697a65642073656e74696e656cff"
+        ]
+      },
+      "status": 2
+    }
+  },
+  "source": "3d749420f9cacda2ab10eda7d96ec6afda60be05cdec596c2ee7000fe255c7be",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

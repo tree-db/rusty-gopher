@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "directories.go",
+      "rust": "src/ported/directories.rs",
+      "package": "example.invalid/trackedowned",
+      "role": "production",
+      "sha256": "d7b734c8610ad8e9c96d94db17b4199cb95335da3454fb47bf79423392c75cdd"
+    }
+  ],
+  "not_selected": null
+}

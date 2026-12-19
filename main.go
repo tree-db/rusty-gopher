@@ -57,6 +57,7 @@ type Compiler struct {
 	stockClassicLog, stockJSONLog bool
 	nativeRegularRead *nativeRegularReadPlan
 	stockRegularReadIO bool
+	stockDirectoryFS bool
 	utcClock bool
 	nativeEpoch *nativeEpochPlan
 	nativeRandom *nativeRandomPlan
@@ -892,6 +893,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				c.stockScannerBufio = true
 			case "io":
 				c.stockRegularReadIO = true
+			case "io/fs":
+				c.stockDirectoryFS = true
 			case "text/template":
 				c.stockTextTemplate = true
 			case "net":
