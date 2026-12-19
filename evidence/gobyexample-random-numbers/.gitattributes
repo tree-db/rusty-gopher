@@ -1,0 +1,3 @@
+**/rust/** -text -diff
+**/*.stdout -text -diff
+**/*.stderr -text -diff

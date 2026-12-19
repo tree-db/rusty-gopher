@@ -1,0 +1,10 @@
+{
+  "profile": "closed native rand/v2 scalar command",
+  "global": "Linux OS entropy; no reproducible sequence",
+  "seeded_pcg": false,
+  "go_source_sha256": {
+    "fmt/print.go": "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
+    "math/rand/v2/pcg.go": "6ebd291420193e3d127c3c5bc46e7b3ee99eb5db6c3729e3ac9786c912a0ffa5",
+    "math/rand/v2/rand.go": "a0b0f516652e66ee56de089ec01457f5f786e0463cd08b2453eb025cd6ad6f58"
+  }
+}

@@ -1,0 +1,9 @@
+package main
+import(f "fmt"; r "math/rand/v2")
+func main(){
+    f.Println(r.IntN((1)))
+    f.Println((-1e-400))
+    f.Println((float64(-1e-400)))
+    a:=(-1e-300)
+    f.Println(a * (1e-300))
+}
