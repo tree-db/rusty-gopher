@@ -51,6 +51,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	boundedChannelCode map[*ast.FuncDecl]string
 	recursiveIntRecurrences map[*ast.FuncLit]*recursiveIntRecurrence
 	linkedIntList *linkedIntListPlan
 	pointerValueMethodOrderGraph bool
@@ -4171,6 +4172,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if code := e.c.boundedChannelCode[f]; code != "" { return code, true }
 	if e.c.counterFactories != nil {
 		if factory := e.c.counterFactories.factories[f]; factory != nil {
 			return factory.emit(f), true
@@ -4442,6 +4444,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectBoundedChannels()
 	c.collectRecursiveIntRecurrences()
 	c.collectLinkedIntList()
 	c.collectCounterFactories()
@@ -4565,6 +4568,10 @@ func (c *Compiler) emit() {
 	var top strings.Builder
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
+	if len(c.boundedChannelCode) != 0 {
+		top.WriteString("pub mod go_channel;\n")
+		c.files["src/go_channel.rs"] = []byte(boundedChannelRuntime)
+	}
 
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
