@@ -1,0 +1,17 @@
+use go2rust_output::__GROUP__::{g_Solve,g_compute};
+use std::io::{self,BufRead,Write};
+fn row(out: &mut impl Write, prefix: &str, value: go2rust_output::go_string::Str) {
+    write!(out,"{prefix} ").unwrap();
+    out.write_all(value.bytes()).unwrap();
+    writeln!(out).unwrap();
+}
+fn main() {
+    let stdout=io::stdout();
+    let mut out=io::BufWriter::new(stdout.lock());
+    row(&mut out,"solve",g_Solve());
+    row(&mut out,"unit",g_compute(7));
+    for line in io::stdin().lock().lines() {
+        let line=line.unwrap();
+        row(&mut out,"tape",g_compute(line.parse::<i64>().unwrap()));
+    }
+}

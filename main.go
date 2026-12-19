@@ -51,7 +51,9 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
-	sliceBackwardRanges  map[*ast.RangeStmt]*sliceBackwardRange
+	sliceDirectRanges map[*ast.RangeStmt]*sliceDirectRange
+	sliceBackwardRange, sliceForwardRange bool
+
 	inlineTestBoolCalls map[*ast.CallExpr]ast.Expr
 	mutableRecordOrder   bool
 	mutableRecordNodes   map[*ast.TypeSpec]*mutableRecordPlan
@@ -2906,8 +2908,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
 		switch {
-		case len(e.c.sliceBackwardRanges) != 0:
-			guardedBuiltinGraph = "slices.Backward direct range"
+		case len(e.c.sliceDirectRanges) != 0:
+			guardedBuiltinGraph = e.c.sliceDirectRangeFeature()
 		case len(e.c.inlineTestBoolCalls) != 0:
 			guardedBuiltinGraph = "inline test bool callbacks"
 		case e.c.mutableRecordOrder:
@@ -3184,23 +3186,34 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		fmt.Fprintf(&b, "let _g_table_len = %s.with(|rows| rows.len()) as i64;\n%s: for _gri in 0i64.._g_table_len {\nlet _grvalue = %s.with(|rows| rows[_gri as usize].clone());\n", table, label, table)
 		bind(n.Key, types.Typ[types.Int], "_gri")
 		bind(n.Value, q.row, "_grvalue")
-	} else if backward := e.c.sliceBackwardRanges[n]; backward != nil {
-		// The producer captured this header once before its first yield.
-		// Use the original descending index, not enumerate after reverse.
-		// get clones one Go value and ends its borrow before the body.
-		arg := backward.call.Args[0]
-		if e.sliceType(backward.slice, arg) == nil {
-			e.reject(arg, "slices.Backward requires an admitted scalar slice")
+	} else if direct := e.c.sliceDirectRanges[n]; direct != nil {
+		// Capture one Go slice header before any binding or body effect.
+		// Each get clones one value and ends its borrow before the body.
+		arg := direct.call.Args[0]
+		if e.sliceType(direct.slice, arg) == nil {
+			e.reject(arg, "slices."+direct.producer.name+" requires an admitted slice")
 		}
 		if e.c.stdlibCallAudit != nil {
-			b.WriteString(e.markStdlibCallSite(backward.call, stdlibSlicesBackward))
+			b.WriteString(e.markStdlibCallSite(direct.call, direct.producer.symbol))
 		}
-		fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in (0i64.._grange.len()).rev() {\n", e.eval(arg, backward.slice), label)
-		if n.Value != nil && n.Value.(*ast.Ident).Name != "_" {
+		indices := "0i64.._grange.len()"
+		if direct.producer.reverse {
+			// These are the original descending indices, not enumerate's
+			// ascending ordinals after a reversal.
+			indices = "(" + indices + ").rev()"
+		}
+		fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in %s {\n", e.eval(arg, direct.slice), label, indices)
+		at := n.Value
+		if direct.producer.valuesOnly {
+			at = n.Key
+		}
+		if at != nil && at.(*ast.Ident).Name != "_" {
 			b.WriteString("let _grvalue = _grange.get(_gri as usize);\n")
 		}
-		bind(n.Key, types.Typ[types.Int], "_gri")
-		bind(n.Value, backward.slice.Elem(), "_grvalue")
+		if !direct.producer.valuesOnly {
+			bind(n.Key, types.Typ[types.Int], "_gri")
+		}
+		bind(at, direct.slice.Elem(), "_grvalue")
 	} else if m, ordered := e.c.sortedMapKeyRange(e.p, n.X); ordered {
 		key, builtin := m.Key().(*types.Basic)
 		if !builtin || !genericScalar(key) || key.Info()&(types.IsInteger|types.IsString) == 0 {
@@ -4185,7 +4198,7 @@ func (c *Compiler) emit() {
 	c.collectLiteralTestBytes()
 	c.collectMutableRecords()
 	c.collectInlineTestBoolCallbacks()
-	c.collectSliceBackwardRanges()
+	c.collectSliceDirectRanges()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.collectTestAggregateSliceOrder()

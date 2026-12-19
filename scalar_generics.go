@@ -317,8 +317,8 @@ func (c *Compiler) collectGenericCalls() {
 				direct := map[*ast.Ident]bool{}
 				ast.Inspect(d, func(n ast.Node) bool {
 					if r, ok := n.(*ast.RangeStmt); ok {
-						if backward := c.sliceBackwardRanges[r]; backward != nil {
-							direct[backward.ident] = true
+						if slice := c.sliceDirectRanges[r]; slice != nil {
+							direct[slice.ident] = true
 						}
 						if _, yes := c.sortedMapKeyRange(p, r.X); yes {
 							for _, id := range c.sortedMapKeyIdents(p, r.X) {
