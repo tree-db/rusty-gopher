@@ -60,8 +60,21 @@ DENY = {
                       "requires an admitted typed operand for %v", b"same\n", b""),
     "grouped": (b'package main\nimport "fmt"\nfunc main(){s:="abc";fmt.Printf("%6d",(len)(s))}\n',
                 "parenthesized builtin", b"     3", b""),
-    "capacity": (b'package main\nimport "fmt"\n//go:noinline\nfunc Spare(s string) byte { b:=[]byte(s); b[0]=7; return b[:4][3]+b[0] }\nfunc main(){fmt.Printf("%6d",1);fmt.Println(Spare("a"))}\n',
-                 "typed native fixed-format stdout/stderr", b"     17\n", b""),
+    "capacity": (br'''package main
+import "fmt"
+//go:noinline
+func Spare(s string) byte {
+    b := []byte(s)
+    b[0] = 7
+    return b[:4][3] + b[0]
+}
+func main() {
+    fmt.Printf("%6d",1)
+    v := Spare("a")
+    fmt.Println(v)
+}
+''', "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using typed native fixed-format stdout/stderr",
+                 b"     17\n", b""),
     "named-type": (br'''package main
 import "fmt"
 type glyph int32
@@ -71,7 +84,7 @@ func main() { var g glyph; fmt.Printf("%T\n", g) }
 import "fmt"
 func f() int { fmt.Println("effect"); return 7 }
 func main() { x:=3; fmt.Printf("%6d%6d",x,f()) }
-''', "with siblings requires stable local operands or direct calls", b"effect\n     3     7", b""),
+''', "typed native fixed-format stdout/stderr mixes calls, mutable reads, or potential traps across evaluated operands", b"effect\n     3     7", b""),
 }
 
 def run(*args, cwd=None, env=None, check=True):
@@ -156,6 +169,8 @@ def main():
                 assert p.returncode==2 and not (out.exists() or out.is_symlink()),p
                 diag=json.loads(p.stderr or p.stdout)
                 assert diag["code"]=="unsupported" and diag["path"]==fname and msg in diag["detail"],diag
+                if slug in {"capacity","sibling"}:
+                    assert diag["line"]=={"capacity":5,"sibling":4}[slug],diag
                 ledger["cases"][slug]=diag
                 continue
             if slug=="original":
