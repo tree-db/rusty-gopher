@@ -1,0 +1,148 @@
+{
+  "after_sha256": "3a9535ebb7014db4eb226ef04ea033f9a94e1fff35ca54a5ddec508994f08be8",
+  "before_sha256": "6533ecf9aa8190c3d2b9859734f799ccf82df3a9c26d6825e3bfa1110dc4fc84",
+  "cases": {
+    "empty": {
+      "generated": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "9d59ae774a35884f8e233b73d8663d95978163afa762e93f16305fa18ceb8163",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_59e9047152dd0241/mod.rs": "e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf",
+        "src/main.rs": "a5a655eeac6670fe8103036e75502b4e653aa3cde9077928e9ab3a9dc00b4313",
+        "src/ported/main.rs": "b2b3f6d6b96ab9ae0aafaafe0cc1d242fd23ba6d444b9b449643c9540f9dd139"
+      },
+      "go": {
+        "status": 2,
+        "stderr": "70616e69633a200a",
+        "stdout": ""
+      },
+      "rust": {
+        "debug": {
+          "status": 2,
+          "stderr": "70616e69633a200a",
+          "stdout": ""
+        },
+        "release": {
+          "status": 2,
+          "stderr": "70616e69633a200a",
+          "stdout": ""
+        }
+      }
+    },
+    "original": {
+      "generated": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "09be44e41a54004c0c5261f20cd466a2a4a480c3a4d2941e3fcf49eabb8bc6e2",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_59e9047152dd0241/mod.rs": "01e975fb9af79539ccccb2c02ff5d4a56fe6e4d3f19a84b02c535537bed52682",
+        "src/main.rs": "a5a655eeac6670fe8103036e75502b4e653aa3cde9077928e9ab3a9dc00b4313",
+        "src/ported/panic.rs": "0e89e8f028e42f80d3ee4ab290817e311252a493462b6680082c5e43668b134e"
+      },
+      "go": {
+        "status": 2,
+        "stderr": "70616e69633a20612070726f626c656d0a",
+        "stdout": ""
+      },
+      "rust": {
+        "debug": {
+          "status": 2,
+          "stderr": "70616e69633a20612070726f626c656d0a",
+          "stdout": ""
+        },
+        "release": {
+          "status": 2,
+          "stderr": "70616e69633a20612070726f626c656d0a",
+          "stdout": ""
+        }
+      }
+    },
+    "raw-prefix-suffix": {
+      "generated": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "7e1ae82de2f4f0ecb80cb9042da4b77554184d9235a9bdb53e14e8724d9c3b34",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_59e9047152dd0241/mod.rs": "e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf",
+        "src/main.rs": "a5a655eeac6670fe8103036e75502b4e653aa3cde9077928e9ab3a9dc00b4313",
+        "src/ported/main.rs": "06626ce338ea4f48d264fadd4e9dfd0096e847a16548b6282bbaa402533d95ce"
+      },
+      "go": {
+        "status": 2,
+        "stderr": "70616e69633a206269747300ff0a09656e640a090a",
+        "stdout": "70726566697820726177800a"
+      },
+      "rust": {
+        "debug": {
+          "status": 2,
+          "stderr": "70616e69633a206269747300ff0a09656e640a090a",
+          "stdout": "70726566697820726177800a"
+        },
+        "release": {
+          "status": 2,
+          "stderr": "70616e69633a206269747300ff0a09656e640a090a",
+          "stdout": "70726566697820726177800a"
+        }
+      }
+    }
+  },
+  "excluded": {
+    "conditional-file": {
+      "classification": "atomic refusal; not executed",
+      "diagnostic": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":2,\"column\":8,\"detail\":\"unsupported import os\"}\n"
+    },
+    "defer": {
+      "classification": "atomic refusal; not executed",
+      "diagnostic": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":3,\"column\":15,\"detail\":\"static defer requires direct delete or a proven non-trapping cleanup function\"}\n"
+    },
+    "goroutine": {
+      "classification": "atomic refusal; not executed",
+      "diagnostic": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":2,\"column\":15,\"detail\":\"statement *ast.GoStmt\"}\n"
+    },
+    "ill-typed-dead-suffix": {
+      "classification": "both reject entire source",
+      "diagnostic": "{\"code\":\"go-build\",\"path\":\"\",\"line\":0,\"column\":0,\"detail\":\"# example.invalid/terminalpanic\\n./main.go:3:63: cannot use 7 (untyped int constant) as string value in argument to os.Create\"}\n",
+      "go": "# example.invalid/terminalpanic\n./main.go:3:63: cannot use 7 (untyped int constant) as string value in argument to os.Create\n"
+    },
+    "initialization-file": {
+      "classification": "atomic refusal; not executed",
+      "diagnostic": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":2,\"column\":8,\"detail\":\"unsupported import os\"}\n"
+    },
+    "recover": {
+      "classification": "atomic refusal; not executed",
+      "diagnostic": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":2,\"column\":15,\"detail\":\"defer/recover requires one leading typed string-error recovery into a named result\"}\n"
+    },
+    "return-before-panic": {
+      "classification": "ordinary lowering; not executed"
+    },
+    "shadowed-file": {
+      "classification": "atomic refusal; not executed",
+      "diagnostic": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":2,\"column\":8,\"detail\":\"unsupported import os\"}\n"
+    },
+    "typed-nonstring": {
+      "classification": "atomic refusal; not executed",
+      "diagnostic": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":2,\"column\":15,\"detail\":\"unsupported builtin panic\"}\n"
+    }
+  },
+  "exit_status_mutation": {
+    "status": 0,
+    "stderr": "70616e69633a206269747300ff0a09656e640a090a",
+    "stdout": "70726566697820726177800a"
+  },
+  "explicit_heap_refusal": {
+    "code": "unsupported",
+    "column": 2,
+    "detail": "closed terminal builtin string panic requires pinned Go1.26.3 Linux amd64-v1 with default append profile",
+    "line": 18,
+    "path": "panic.go"
+  },
+  "old_original": {
+    "diagnostic": "{\"code\":\"unsupported\",\"path\":\"panic.go\",\"line\":9,\"column\":2,\"detail\":\"unsupported import os\"}\n",
+    "status": 2
+  },
+  "oracle": "Linux x86_64 GNU, GOTRACEBACK=none, writable captured stdout/stderr",
+  "source_blob": "f1e750148737f1de79dc5780214be6da9813e863",
+  "source_sha256": "776fafea232f80b6dd876725afc2f7febe395e928b4bb8985e9c91a91a4cb156",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}
