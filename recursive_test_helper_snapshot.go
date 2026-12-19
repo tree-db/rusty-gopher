@@ -87,8 +87,14 @@ func (e Emitter) recursiveTestHelperSnapshots(call *ast.CallExpr, group []ast.Ex
 				return false
 			}
 		} else if e.recursivePointer(param.Type()) != nil {
-			if !types.Identical(param.Type(), e.p.Info.TypeOf(x)) || !stable(x) {
+			if !types.Identical(param.Type(), e.p.Info.TypeOf(x)) {
 				return false
+			}
+			if !stable(x) {
+				if calls != 0 || !e.recursiveTestHelperMethodResult(x, param.Type(), intExpr) {
+					return false
+				}
+				calls++
 			}
 			hasRecursive = true
 		} else if !intExpr(x, true) {
