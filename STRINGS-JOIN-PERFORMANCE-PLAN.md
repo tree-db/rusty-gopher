@@ -27,6 +27,14 @@ allocator rounding are not part of the result.
   TrimSpace witness switches the existing shared/cursor ABI. Both native
   profiles must match actual Go byte-for-byte; original caller and
   metadata must not change. Check synthetic guard at both profiles.
+  Both supplied compilers must have Go 1.26.3 build metadata; the
+  verifier ignores inherited executable Go cache hooks unless explicitly
+  passed through the trusted `RG_STRINGS_JOIN_GOCACHEPROG` override.
+  A real same-spelling local-package call must emit identical old/new
+  Rust with no stock adapter and preserve its distinct result. Direct
+  stock calls are supported but a stock function captured as a value
+  must continue to produce the same atomic refusal, with normal native
+  Go stdout verifying the source is valid.
 - Run the existing pinned Go by Example
   `verify-go-by-example-string-functions.sh EXACT_NEW PINNED_SOURCE`.
   That unchanged original exercises the Join call in the shared string
@@ -39,16 +47,28 @@ allocator rounding are not part of the result.
   containing both kinds of quote. Stock quoted sources pin SHA-256
   `f93bc428b4c69cfcba69715e98e83d984bc897aae9074c55f27c88dc9b118ac7`
   and `1c063364abf77440135e765977d79674c1460f98d650f62274509eb22cc8a2d2`.
-  Assert at least one actual fallback row, using the existing error
-  paths with retained seeded mixed-quote input. A realistic throughput
-  case should use intact mixed quotes, raw arguments, and long flags,
-  not just successful Flag.Set.
-- Four tracked canonical exports contain this helper:
-  `generated/quoted`, `generated/dag`, `generated/tag`, and
-  `generated/go-by-example-string-functions`. Re-emit exact original
-  profile and scope for each, run their existing original/replay gates,
-  and update affected snapshot blobs only after native validation.
-  This packet does not refresh or weaken the checkers.
+  The existing oracle flag case seeds two members (`start` and an
+  argument holding both quote types), then calls Set with an
+  unterminated argument. Set fails and leaves the seed intact, and
+  Flag.String returns `start '"` through the real multi-member fallback.
+  Pin at least one such row. The timing inputs should include intact
+  mixed quotes in both early and late positions, raw arguments, long
+  flags and a separate successful quote case.
+- Re-emit the original profile and scope for four tracked canonical
+  exports. Against an exact baseline re-emit, the Join change should
+  reach `src/go_std.rs` in `generated/{quoted,dag,tag,go-by-example-string-functions}`,
+  plus `src/go_string.rs` only where base storage needs the constructor
+  (`quoted` and `tag`). Check emitted callers and metadata for exact
+  equality, then run the existing original/replay gates. Do not bypass
+  or widen their snapshot comparisons.
+- Separately, the tracked `generated/quoted/src/ported/cmd/internal/quoted/quoted.rs`
+  SHA-256 `a313064e687d920c1095cc7ad59147b9512ff34e0e9183cf23b2319929c0628b`
+  already differs from a no-Join-change emitter replay (reported
+  SHA-256 prefix `2eb896db`). This is inherited ported caller drift from
+  #169, not a Join runtime change. Confirm the exact old and new re-emit
+  callers match, and address any tracked baseline mismatch as its own
+  explicitly attributed evidence refresh. The reported old re-emit
+  prefix is a provenance pointer, not a verifier assertion.
 
 ## Same-run measurement (pending)
 

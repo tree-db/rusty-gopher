@@ -4,16 +4,29 @@ set -euo pipefail
 [[ $# == 2 || $# == 3 ]]
 old=$(realpath -e -- "$1") new=$(realpath -e -- "$2"); evidence=${3:-}
 [[ -z $evidence || ( ! -e $evidence && ! -L $evidence ) ]]
+# Ignore inherited Go paths, flags, process hooks and rustup installation
+# before querying either toolchain. PATH selects the installed Go executable.
+unset GOROOT GOCACHEPROG GODEBUG GOCOMPILEDEBUG GOTMPDIR GOTOOLDIR
+unset RUSTC RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_TARGET_DIR CARGO_HOME
+export GOENV=off GOWORK=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1 GOTELEMETRY=off GOPROXY=off GOSUMDB=off RUSTUP_AUTO_INSTALL=0
+# As with GOCACHEPROG, an explicit trusted opt-in may include arguments.
+if [[ -n ${RG_STRINGS_JOIN_GOCACHEPROG:-} ]]; then
+  export GOCACHEPROG="$RG_STRINGS_JOIN_GOCACHEPROG"
+fi
 [[ $(go version | awk '{print $3,$4}') == 'go1.26.3 linux/amd64' ]]
+for compiler in "$old" "$new"; do
+  [[ -x $compiler ]]
+  [[ $(go version -m "$compiler" | awk 'NR == 1 { version=$NF } END { print version }') == go1.26.3 ]] ||
+    { echo 'both go2rust executables must be built with Go 1.26.3' >&2; exit 2; }
+done
 sys=$(rustc --print sysroot)/bin
 [[ $("$sys/rustc" --version | awk '{print $2}') == 1.93.1 ]]
 std_go=$(go env GOROOT)/src/strings/strings.go
 [[ $(sha256sum "$std_go" | cut -d' ' -f1) == ba9478be775d11b6956c828ebf870a8f8e7b7318ee382834f1e741f02d1336ef ]]
-export GOENV=off GOWORK=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOMAXPROCS=1 GOTELEMETRY=off GOPROXY=off GOSUMDB=off
-unset GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 mkdir -p "$w"/{tools,home,legacy/go,shared/go,receipts}
+printf 'old %s\nnew %s\n' "$(sha256sum "$old" | awk '{print $1}')" "$(sha256sum "$new" | awk '{print $1}')" >"$w/receipts/compiler-sha256.txt"
 for t in cargo rustc rustdoc; do ln -s "$sys/$t" "$w/tools/$t"; done
 for t in cc gcc as ar ld; do ln -s "$(realpath -- "$(command -v "$t")")" "$w/tools/$t"; done
 if PATH="$w/tools" command -v go >/dev/null; then exit 1; fi
@@ -108,6 +121,76 @@ exp = (
 assert (w/'legacy-go.stdout').read_bytes()==exp
 assert (w/'shared-go.stdout').read_bytes()==b"shared pad\n"+exp
 PY
+# Scope witnesses: identical spelling in a local package must not enable
+# the stock runtime, and an escaping stock function value stays refused.
+mkdir -p "$w/fake/go/strings" "$w/function-value/go"
+printf 'module example.invalid/join/fake\n\ngo 1.26.3\n' >"$w/fake/go/go.mod"
+cat >"$w/fake/go/strings/strings.go" <<'GO'
+package strings
+func Join(items []string, sep string) string { return items[1] + sep + items[0] }
+GO
+cat >"$w/fake/go/main.go" <<'GO'
+package main
+
+import (
+    "fmt"
+    "example.invalid/join/fake/strings"
+)
+
+func main() { fmt.Println(strings.Join([]string{"left", "right"}, "<>")) }
+GO
+printf 'module example.invalid/join/functionvalue\n\ngo 1.26.3\n' >"$w/function-value/go/go.mod"
+cat >"$w/function-value/go/main.go" <<'GO'
+package main
+
+import ("fmt"; "strings")
+
+func main() {
+    fmt.Println(strings.Join([]string{"direct", "stock"}, "/"))
+    f := strings.Join
+    fmt.Println(f([]string{"first", "class"}, ":"))
+}
+GO
+for scope in fake function-value; do
+  stage="$w/$scope"
+  (cd "$stage/go"; go build -p 1 -buildvcs=false -o "$stage/program" .)
+  "$stage/program" >"$w/receipts/$scope-go.stdout" 2>"$w/receipts/$scope-go.stderr"
+  [[ ! -s "$w/receipts/$scope-go.stderr" ]]
+  rm -- "$stage/program"
+done
+printf 'right<>left\n' | cmp - "$w/receipts/fake-go.stdout"
+printf 'direct/stock\nfirst:class\n' | cmp - "$w/receipts/function-value-go.stdout"
+for variant in old new; do
+  c=$old; [[ $variant == old ]] || c=$new
+  translate "$c" "$w/fake/go" "$w/fake/$variant"
+  if grep -R -qF -- 'strings_join' "$w/fake/$variant/src"; then exit 1; fi
+  if [[ -f "$w/fake/$variant/go2rust-stdlib-adapters.json" ]]; then
+    if grep -Fq '"strings.Join"' "$w/fake/$variant/go2rust-stdlib-adapters.json"; then exit 1; fi
+  fi
+  rc=0; out="$w/function-value/$variant"
+  translate "$c" "$w/function-value/go" "$out" >"$w/receipts/function-value-$variant.json" 2>&1 || rc=$?
+  [[ $rc == 2 && ! -e $out && ! -L $out ]]
+done
+cmp -- "$w/receipts/function-value-old.json" "$w/receipts/function-value-new.json"
+python3 -I - "$w/receipts/function-value-new.json" <<'PY'
+import json, sys
+from pathlib import Path
+r = json.loads(Path(sys.argv[1]).read_bytes())
+assert r["code"] == "unsupported" and r["path"] == "main.go" and r["line"] == 7, r
+assert r["detail"] == "nonlocal selector or field/method", r
+PY
+diff -rq -- "$w/fake/old" "$w/fake/new"
+rm -rf -- "$w/fake/go" "$w/function-value/go"
+for variant in old new; do
+  for profile in debug release; do
+    flags=(); [[ $profile == debug ]] || flags+=(--release)
+    native "$w/fake/$variant" build --quiet --offline --locked "${flags[@]}"
+    env -i PATH="$w/tools" HOME="$w/home" "$w/fake/$variant/target/$profile/go2rust-output" >"$w/receipts/fake-$variant-$profile.stdout" 2>"$w/receipts/fake-$variant-$profile.stderr"
+    [[ ! -s "$w/receipts/fake-$variant-$profile.stderr" ]]
+    cmp -- "$w/receipts/fake-go.stdout" "$w/receipts/fake-$variant-$profile.stdout"
+    rm -rf -- "$w/fake/$variant/target"
+  done
+done
 # Add a private synthetic numeric test to a disposable copy, not an
 # emitted acceptance crate or an original test suite. No huge allocation.
 cp -a "$w/legacy/new" "$w/overflow"
@@ -140,9 +223,9 @@ done
 if [[ -n $evidence ]]; then
  mkdir "$evidence"
  cp -a "$w/receipts" "$evidence/results"
- for abi in legacy shared; do
+ for abi in legacy shared fake; do
   mkdir "$evidence/$abi"
   cp -a "$w/$abi/old" "$w/$abi/new" "$evidence/$abi"
  done
 fi
-echo 'PASS Join-only and shared ABI outputs, live backing, unchanged call/metadata, explicit numeric guard edges.'
+echo 'PASS Join-only and shared ABI outputs, live backing, unchanged call/metadata, typed fake and atomic function-value boundary, explicit numeric guard edges.'
