@@ -69,12 +69,13 @@ def build(tag,d):
     return out
 orig=build("original",original)
 note("Original byte-exact wildcard source: Go and both Rust profiles built, NOT executed.")
+diagnostic_count=9
 for profile in ("debug","release"):
     release=["--release"] if profile=="release" else []
     output=run(["cargo","test","--offline","--locked",*release,"--","go_tcp_line::diagnostic_tests"],
                cwd=OUT/"generated-original",env=nenv)
-    demand(b"7 passed; 0 failed" in output,(profile,"pure socket diagnostic tests",output))
-    note("Seven pure socket diagnostic tests in "+profile+"; the wildcard listener was not started.")
+    demand(f"{diagnostic_count} passed; 0 failed".encode() in output,(profile,"pure socket diagnostic tests",output))
+    note(f"{diagnostic_count} pure socket diagnostic tests in {profile}; the wildcard listener was not started.")
 
 def source_inventory(d):
     rows={}
@@ -192,5 +193,5 @@ for tag,b in bad.items():
     demand(r.returncode and not (OUT/("refusal-"+tag)).exists() and b"unsupported" in r.stderr+r.stdout,(tag,r.stdout,r.stderr))
 note("Four compile refusals; unchanged wildcard binary never ran.")
 (OUT/"observations.json").write_text(json.dumps({"upstream_go_sha256":pin,"before":sha(OLD.read_bytes()),"after":sha(NEW.read_bytes()),"original_execution":False,
-    "native_profiles":["debug","release"],"diagnostic_unit_tests_per_profile":7,"canonical_address_translation_controls":list(spellings),
+    "native_profiles":["debug","release"],"diagnostic_unit_tests_per_profile":diagnostic_count,"canonical_address_translation_controls":list(spellings),
     "loopback_source_delta":"only :8090 -> 127.0.0.1:ephemeral","output_hashes":results[0],"negative_source_cases":list(bad)},indent=2)+"\n")

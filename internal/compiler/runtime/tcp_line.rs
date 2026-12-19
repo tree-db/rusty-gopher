@@ -3,7 +3,7 @@ use std::{
     ffi::{c_char, c_int, c_uint, c_void},
     io::{self, BufRead, BufReader, Write},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
-    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
 };
 
 // The emitted module is limited to Linux x86-64 GNU.
@@ -13,6 +13,12 @@ const SOCK_STREAM: c_int = 1;
 const SOCK_CLOEXEC: c_int = 0o2000000;
 const SOL_SOCKET: c_int = 1;
 const SO_REUSEADDR: c_int = 2;
+const SO_KEEPALIVE: c_int = 9;
+const IPPROTO_TCP: c_int = 6;
+const TCP_NODELAY: c_int = 1;
+const TCP_KEEPIDLE: c_int = 4;
+const TCP_KEEPINTVL: c_int = 5;
+const TCP_KEEPCNT: c_int = 6;
 const IPPROTO_IPV6: c_int = 41;
 const IPV6_V6ONLY: c_int = 26;
 const IF_NAMESIZE: usize = 16;
@@ -86,13 +92,33 @@ fn socket_result(result: c_int) -> io::Result<c_int> {
     if result == -1 { Err(io::Error::last_os_error()) } else { Ok(result) }
 }
 
+fn socket_int_option(fd: BorrowedFd<'_>, level: c_int, name: c_int, value: c_int) -> io::Result<c_int> {
+    // The borrowed fd and the Linux int option value live throughout the call.
+    socket_result(unsafe {
+        setsockopt(fd.as_raw_fd(), level, name, (&value as *const c_int).cast(),
+            std::mem::size_of_val(&value) as u32)
+    })
+}
+
 fn listener_option(fd: &OwnedFd, stage: ListenerStage, level: c_int, name: c_int, value: c_int)
     -> Result<c_int, ListenerError>
 {
-    listener_stage(stage, socket_result(unsafe {
-        setsockopt(fd.as_raw_fd(), level, name, (&value as *const c_int).cast(),
-            std::mem::size_of_val(&value) as u32)
-    }))
+    listener_stage(stage, socket_int_option(fd.as_fd(), level, name, value))
+}
+
+fn accepted_tcp_defaults(mut set: impl FnMut(c_int, c_int, c_int) -> io::Result<c_int>) {
+    // Go 1.26.3 net.newTCPConn with a zero ListenConfig. NoDelay is
+    // independent; SetKeepAliveConfig stops at its first error, and the
+    // constructor ignores that error without discarding the accepted stream.
+    let _ = set(IPPROTO_TCP, TCP_NODELAY, 1);
+    for (level, name, value) in [
+        (SOL_SOCKET, SO_KEEPALIVE, 1),
+        (IPPROTO_TCP, TCP_KEEPIDLE, 15),
+        (IPPROTO_TCP, TCP_KEEPINTVL, 15),
+        (IPPROTO_TCP, TCP_KEEPCNT, 9),
+    ] {
+        if set(level, name, value).is_err() { break; }
+    }
 }
 
 fn ipv6_only(fd: c_int) -> io::Result<bool> {
@@ -270,6 +296,7 @@ pub(crate) fn serve(addr:&str,listen_err:&[u8],accept_err:&[u8],delim:u8,reply:T
     loop {
         match ln.accept() {
             Ok((s,_)) => {
+                accepted_tcp_defaults(|level, name, value| socket_int_option(s.as_fd(), level, name, value));
                 // A successful worker owns the connection until EOF or one
                 // reply. If launch fails, the unstarted closure drops its
                 // socket and the main listener and other workers stay alive.
@@ -355,6 +382,34 @@ mod diagnostic_tests {
         else { panic!("unknown IPv6 mode must not be accepted"); };
         assert!(!unknown_mode.unavailable_ipv6());
         assert_eq!(unknown_mode.error.raw_os_error(), Some(1));
+    }
+
+    // Numeric Linux option triples in the order the pinned Go accept path uses.
+    const STOCK_ACCEPT_OPTIONS: [(c_int, c_int, c_int); 5] = [
+        (6, 1, 1), (1, 9, 1), (6, 4, 15), (6, 5, 15), (6, 6, 9),
+    ];
+
+    #[test]
+    fn accepted_connections_attempt_the_go_default_options_in_order() {
+        let mut observed = Vec::new();
+        accepted_tcp_defaults(|level, name, value| {
+            observed.push((level, name, value));
+            Ok(0)
+        });
+        assert_eq!(observed.as_slice(), &STOCK_ACCEPT_OPTIONS);
+    }
+
+    #[test]
+    fn accepted_connection_options_stop_only_the_failing_keepalive_sequence() {
+        for fail_at in 0..STOCK_ACCEPT_OPTIONS.len() {
+            let mut observed = Vec::new();
+            accepted_tcp_defaults(|level, name, value| {
+                observed.push((level, name, value));
+                if observed.len() == fail_at + 1 { Err(io::Error::from_raw_os_error(1)) } else { Ok(0) }
+            });
+            let expected = if fail_at == 0 { &STOCK_ACCEPT_OPTIONS[..] } else { &STOCK_ACCEPT_OPTIONS[..=fail_at] };
+            assert_eq!(observed.as_slice(), expected);
+        }
     }
 
     #[test]

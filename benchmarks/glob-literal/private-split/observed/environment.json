@@ -1,0 +1,71 @@
+{
+  "cpu": 8,
+  "model": "AMD EPYC 9V74 80-Core Processor",
+  "go": "go version go1.26.3 linux/amd64",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "rounds": 18,
+  "scale": 2.0,
+  "manifests": {
+    "glob": "481d5f02e5dc6a58565e3f32478b03e8ab079eccd6f2d64d3a9157f25342e83b"
+  },
+  "compiler_sha256": {
+    "before": "018d4c885dfdf12c7b3d948c901a0e3bfb338bc3e9cabcd6a0ea20b9c38ac046",
+    "after": "3a0576074e5fd0fef252dfa9015c260afd35a4a75f4a7e2ea3dcfcbdd15d67ee"
+  },
+  "phase": "actual Split compiler on exact Word-only main",
+  "hosted_base_commit": "96b8ec0083ac4f2c608f06bb5c8437a823e4ec7d",
+  "hosted_base_tree": "fad0a84d2b670a6c49ae48314760fff0a91ab693",
+  "candidate_compiler_input_tree": "f471d7a0ea2c7013900560c056303a69ec21f3c3",
+  "binary_sha256": {
+    "go/time": "b69e951301cb32e2bf2ba9e63fb2d75219ef43ab6ea3c3fcc2b207087eb310b0",
+    "before/time": "619e5f36e6e813f52f715869b545257d1e2ffa39fa571fe6b3f58660297cab38",
+    "after/time": "9e44a6dc55b73b1eb96faa04e6742e8a3a6290cdb6b508d3aad20903815301e0",
+    "go/alloc": "b69e951301cb32e2bf2ba9e63fb2d75219ef43ab6ea3c3fcc2b207087eb310b0",
+    "before/alloc": "6cfd3f20eaa19baec2883a7497e0c4ed228e3cb77aac426d7b04bd9b0769cf67",
+    "after/alloc": "8b1cec57d9df7871309ca4c537522b5124fa6ccc19d17f260bd6891e86558248"
+  },
+  "driver_go_sha256": "d5c57ac839d7320dbae2b65bf9dc8db57c154741b15b8f4f0a6fbfab0cf2bfec",
+  "driver_rust_sha256": "ea7ab955b77980b4bda56c26de4ec7a209bf523ec401ba94b9d593a7ed8ffaf9",
+  "planned_calls": {
+    "mixed": [
+      360000,
+      8192
+    ],
+    "positive": [
+      360000,
+      8192
+    ],
+    "long": [
+      40000,
+      8192
+    ],
+    "literal": [
+      360000,
+      8192
+    ],
+    "star": [
+      360000,
+      8192
+    ],
+    "raw": [
+      360000,
+      8192
+    ],
+    "long-late": [
+      12000,
+      8192
+    ],
+    "long-absent": [
+      12000,
+      8192
+    ],
+    "long-overlap": [
+      12000,
+      8192
+    ],
+    "long-dense-interior": [
+      12000,
+      8192
+    ]
+  }
+}

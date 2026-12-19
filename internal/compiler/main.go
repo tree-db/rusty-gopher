@@ -363,6 +363,7 @@ type Compiler struct {
 	usesStringCut        bool
 	usesStringPrefix     bool
 	usesConstStringSplit bool
+	usesPrivateStringSplit bool
 	usesByteBuffer       bool
 	usesByteBufferViews  bool
 	usesByteBufferLen    bool
@@ -1215,6 +1216,7 @@ type Emitter struct {
 	privateAdjacentRows map[*ast.ForStmt]*privateAdjacentRow
 	privateAdjacentReads map[*ast.IndexExpr]string
 	localRuneVectors *privateRuneVectors
+	localStringSplits *privateStringSplits
 	stringRangeIndex *types.Var
 	shadowedWordGlobals  map[*types.Var]bool
 	externalFixtureIndex *types.Var
@@ -1921,6 +1923,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if e.localStringSplits != nil {
+			if v := e.localStringSplits.reads[n]; v != nil {
+				e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
+				return e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ").expect(\"slice index out of range\").clone()"
+			}
+		}
 		if code := e.emitReceiverByteIndexRead(n); code != "" {
 			return code
 		}
@@ -3452,6 +3460,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return "(" + e.eval(n.Args[0], nil) + ")." + method + "(" + e.eval(n.Args[1], nil) + ")"
 					}
 				case "cap", "len":
+					if e.localStringSplits != nil {
+						if v := e.localStringSplits.lengths[n]; v != nil {
+							return "(" + e.object(v, v.Name()) + ".len() as i64)"
+						}
+					}
 					if e.localRuneVectors != nil {
 						if v := e.localRuneVectors.lengths[n]; v != nil {
 							return "(" + e.object(v, v.Name()) + ".len() as i64)"
@@ -4252,6 +4265,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if code := e.nestedIntArrayStore(n); code != "" {
 			return code
 		}
+		if code := e.emitPrivateStringSplit(n); code != "" {
+			return code
+		}
 		if code := e.privateRuneVectorAssignment(n); code != "" {
 			return code
 		}
@@ -4860,6 +4876,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.localMarks = e.planLocalBoolMarks(f)
 	e.localRows = e.planPrivateIntRows(f)
 	e.localRuneVectors = e.planPrivateRuneVectors(f)
+	e.localStringSplits = e.planPrivateStringSplits(f)
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.privateAdjacentRows = e.planPrivateAdjacentRows(f)
 	e.arraySlots = e.findArraySlots(f, sig)
