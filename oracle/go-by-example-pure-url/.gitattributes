@@ -1,0 +1,5 @@
+*/go.stdout binary
+*/debug.stdout binary
+*/release.stdout binary
+# Exact empty final value in the no-port oracle is a deliberate blank line.
+no-user-no-port/*.stdout -text -diff

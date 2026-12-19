@@ -1,0 +1,149 @@
+{
+  "pin": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "source": "ed41edf3e8072641decebd21569e90ae5281771533c481c3b127d24e085bd2f5",
+  "compiler": "313517feeb62e5c20ca250c05a8d5bea40c167f011b4bce50b93eac8d6ccc7d3",
+  "rows": [
+    {
+      "case": "original",
+      "profile": "debug",
+      "stdout_sha256": "dc948cfdd14a76be7756e309b81c8a1cd3078fa4d47e8ea600fc2e41d6e09406"
+    },
+    {
+      "case": "original",
+      "profile": "release",
+      "stdout_sha256": "dc948cfdd14a76be7756e309b81c8a1cd3078fa4d47e8ea600fc2e41d6e09406"
+    },
+    {
+      "case": "predecessor",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "url-parsing.go",
+        "line": 8,
+        "column": 2,
+        "detail": "unsupported import net"
+      }
+    },
+    {
+      "case": "explicit-heap",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "url-parsing.go",
+        "line": 12,
+        "column": 1,
+        "detail": "pure literal URL parsing requires pinned default Go1.26.3 Linux amd64-v1 URL settings"
+      }
+    },
+    {
+      "case": "runtime-profile",
+      "profile": "debug",
+      "refusals": 2,
+      "empty_last_override": true
+    },
+    {
+      "case": "runtime-profile",
+      "profile": "release",
+      "refusals": 2,
+      "empty_last_override": true
+    },
+    {
+      "case": "raw-alias",
+      "profile": "debug",
+      "stdout_sha256": "c4cc344c397af4c3389e726687d953211286a53af854ae0e4690a7ef5632041e"
+    },
+    {
+      "case": "raw-alias",
+      "profile": "release",
+      "stdout_sha256": "c4cc344c397af4c3389e726687d953211286a53af854ae0e4690a7ef5632041e"
+    },
+    {
+      "case": "no-user-no-port",
+      "profile": "debug",
+      "stdout_sha256": "0b1a875e7cdc45b391d91fe6647d9644af06ec496d9aa67ea1f79b27a4386730"
+    },
+    {
+      "case": "no-user-no-port",
+      "profile": "release",
+      "stdout_sha256": "0b1a875e7cdc45b391d91fe6647d9644af06ec496d9aa67ea1f79b27a4386730"
+    },
+    {
+      "case": "explicit-empty-port",
+      "profile": "debug",
+      "stdout_sha256": "e9443cae101f0ee38a6e67962d2f67bbeeee4d16b42ba6c974c4ecf8572da837"
+    },
+    {
+      "case": "explicit-empty-port",
+      "profile": "release",
+      "stdout_sha256": "e9443cae101f0ee38a6e67962d2f67bbeeee4d16b42ba6c974c4ecf8572da837"
+    },
+    {
+      "case": "missing-key",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 24,
+        "detail": "unsupported import net"
+      }
+    },
+    {
+      "case": "out-of-range",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 24,
+        "detail": "unsupported import net"
+      }
+    },
+    {
+      "case": "dynamic-index",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 24,
+        "detail": "unsupported import net"
+      }
+    },
+    {
+      "case": "dynamic-url",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 24,
+        "detail": "unsupported import net"
+      }
+    },
+    {
+      "case": "escaping-url",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 24,
+        "detail": "unsupported import net"
+      }
+    },
+    {
+      "case": "observed-error",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 2,
+        "column": 24,
+        "detail": "unsupported import net"
+      }
+    },
+    {
+      "case": "profile",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 1,
+        "detail": "pure literal URL parsing requires pinned default Go1.26.3 Linux amd64-v1 URL settings"
+      }
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":3,"column":1,"detail":"pure literal URL parsing requires pinned default Go1.26.3 Linux amd64-v1 URL settings"}

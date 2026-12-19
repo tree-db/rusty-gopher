@@ -1,0 +1,54 @@
+{
+  "compiler_source_commit": "130f75d8c173a3f67bc145bee348385edf64f9c0",
+  "compiler_source_tree": "bd770e225d09a4968e0e554c85b91825bb228582",
+  "go": "go1.26.3 linux/amd64-v1 default",
+  "rust": "1.93.1 debug and opt-level 2; exact rustc binary pin in verifier",
+  "compiler_sha256": "313517feeb62e5c20ca250c05a8d5bea40c167f011b4bce50b93eac8d6ccc7d3",
+  "compiler_actual_warm_approved_plan": [
+    "weak",
+    "unique",
+    "net/netip",
+    "net/url",
+    "text/template/parse",
+    "main"
+  ],
+  "preceding_compiler_sha256": "4887b98e92b23faf4c7e5e5a23fbd207074dadf0a0711a6ac1c5d0f5f5cdede8",
+  "verifier_blob": "59ffa8f0be8b2a3be1bad18f3fb9e695973515f4",
+  "original_source_git_blob": "f7590f1356a34800a999e2aa02ff9dd0a5450d02",
+  "upstream_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "stock_go_fixture_dry_packages": {
+    "raw-alias": [
+      "main"
+    ],
+    "profile": [
+      "main"
+    ],
+    "out-of-range": [
+      "main"
+    ],
+    "original": [
+      "main"
+    ],
+    "observed-error": [
+      "main"
+    ],
+    "no-user-no-port": [
+      "main"
+    ],
+    "missing-key": [
+      "main"
+    ],
+    "explicit-empty-port": [
+      "main"
+    ],
+    "escaping-url": [
+      "main"
+    ],
+    "dynamic-url": [
+      "main"
+    ],
+    "dynamic-index": [
+      "main"
+    ]
+  }
+}
