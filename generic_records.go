@@ -101,7 +101,7 @@ func (c *Compiler) collectRecords() {
 					if !ok || t.TypeParams == nil || t.Name.Name == "_" {
 						continue
 					}
-					if c.mutableRecordNodes[t] != nil {
+					if c.mutableRecordNodes[t] != nil || c.linkedIntList != nil && c.linkedIntList.decls[t] {
 						continue
 					}
 					if t.Assign.IsValid() || ast.IsExported(t.Name.Name) {

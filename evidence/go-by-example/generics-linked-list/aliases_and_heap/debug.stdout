@@ -1,0 +1,9 @@
+zero: true 0 0
+empty: []
+left shares overwritten link: [10 23]
+right: [10 23]
+detached tail is not healed: [10 23]
+both heads see common chain: [10 23 37]
+new backing each time: -1 10
+assignment also shallow: [10 23 37 51]
+growth: false 1025 1280 -2 1022

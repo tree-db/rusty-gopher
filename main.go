@@ -51,6 +51,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	linkedIntList *linkedIntListPlan
 	pointerValueMethodOrderGraph bool
 	counterFactories *counterPlans
 	stockBase64 bool
@@ -1172,6 +1173,9 @@ func (e Emitter) arrayType(t types.Type, n ast.Node) *types.Array {
 	return nil
 }
 func (e Emitter) zero(t types.Type, n ast.Node) string {
+	if e.linkedIntListType(t) {
+		return linkedIntListRustType + "::default()"
+	}
 	if a := e.arrayType(t, n); a != nil {
 		if fixedIntArrayRank(a) > 1 {
 			return "std::array::from_fn(|_| " + e.zero(a.Elem(), n) + ")"
@@ -1235,6 +1239,9 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if e.linkedIntListType(t) {
+		return linkedIntListRustType
+	}
 	if r := e.concreteMutableRecord(t, n); r != nil {
 		return "crate::" + packageName(r.Package) + "::" + r.Symbol
 	}
@@ -1699,6 +1706,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		return e.viewWithBounds(e.eval(n.X, nil), n, false)
 	case *ast.CompositeLit:
+		if e.linkedIntListType(info.TypeOf(n)) {
+			return linkedIntListRustType + "::default()"
+		}
 		t := info.TypeOf(n)
 		if m := e.mapType(t, n); m != nil {
 			return e.mapLit(n, m)
@@ -2085,6 +2095,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.linkedIntListCall(n); code != "" {
+			return code
+		}
 		if e.c.statefulCounterGraph() {
 			if v := e.c.counterFactories.calls[n]; v != nil {
 				return e.object(v, v.Name()) + "()"
@@ -3009,6 +3022,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		switch {
 		case len(e.c.sliceDirectRanges) != 0:
 			guardedBuiltinGraph = e.c.sliceDirectRangeFeature()
+		case e.c.linkedIntList != nil:
+			guardedBuiltinGraph = linkedIntListFeature
 		case e.c.statefulCounterGraph():
 			guardedBuiltinGraph = statefulCounterFeature
 		case e.c.lexicalPaths != nil:
@@ -3520,6 +3535,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.linkedIntListPrint(n); out != "" {
+			return out
+		}
 		if out := e.emitFixedIntArrayPrint(n); out != "" {
 			return out
 		}
@@ -4287,6 +4305,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectLinkedIntList()
 	c.collectCounterFactories()
 	c.collectLexicalPaths()
 	c.collectDecimalUint64Order()
@@ -4435,6 +4454,9 @@ func (c *Compiler) emit() {
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
+					if c.linkedIntList != nil && c.linkedIntList.methods[d] {
+						continue
+					}
 					if p.externalInitDecls[d] {
 						body.WriteString("// Original Go init lowered as a certified immutable fixture.\n")
 						continue
@@ -4519,6 +4541,9 @@ func (c *Compiler) emit() {
 					if d.Tok == token.TYPE {
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
+							if c.linkedIntList != nil && c.linkedIntList.decls[a] {
+								continue
+							}
 							if a.Name.Name == "_" {
 								continue
 							}
@@ -4853,6 +4878,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], fixedIntArrayPrintRuntime...)
 	}
 	c.emitTestFixtures(&top)
+	c.emitLinkedIntList(&top)
 	c.emitLexicalPaths(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")

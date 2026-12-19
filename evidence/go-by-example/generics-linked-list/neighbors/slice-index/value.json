@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"value/index.go","line":11,"column":18,"detail":"generic function values are not lowered"}

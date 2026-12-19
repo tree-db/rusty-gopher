@@ -19,11 +19,13 @@ graphs build in Go and then refuse atomically in the compiler, including
 unsupported types, first-class function values, effect/order hazards,
 and a matching declaration without a selected concrete direct call.
 
-**The original entire lesson does not translate.** Pinned Go runs all of
+**Historical scope of this receipt: the original entire lesson did not translate.** Pinned Go runs all of
 it. The compiler proceeds from the prior generic function refusal at
 line 17 to the exported generic linked list at line 28. The identical
 refusal was observed under default and explicit heap append profiles.
-This is not a new pass in the fixed 85-program scorecard.
+This historical slice-index receipt was not a new pass in the fixed 85-program scorecard.
+The [subsequent linked-list receipt](../../evidence/go-by-example/generics-linked-list)
+qualifies the entire unchanged lesson with the explicit pinned heap profile only.
 
 Replay on Linux/amd64 with Go 1.26.3 and Rust 1.93.1:
 

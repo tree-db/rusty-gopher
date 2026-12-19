@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":3,"column":36,"detail":"parenthesized builtin is not lowered with native plain slice Println: cap"}

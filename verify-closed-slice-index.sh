@@ -146,8 +146,9 @@ for profile in debug release; do
  cmp -- "$w/fixture-go.stdout" "$w/fixture-$profile.stdout"
  rm -rf -- "$w/rust/target"
 done
-# The original retains List[int] and element[int]. This command must not be
-# mistaken for the independently translated slice-index program.
+# The original retains List[int] and element[int]. This default-profile
+# command must not be mistaken for the independently translated slice-index
+# program. After checked linked-list lowering it needs a qualified heap profile.
 rc=0; "$c" translate --source "$w/upstream" --package . --tests omit --postprocess none --out "$w/whole-rust" >"$w/whole-diagnostic.json" 2>&1 || rc=$?
 [[ $rc == 2 && ! -e "$w/whole-rust" && ! -L "$w/whole-rust" ]]
 python3 -I - "$w/whole-diagnostic.json" <<'PY'
@@ -155,7 +156,10 @@ import json,sys
 from pathlib import Path
 r=json.loads(Path(sys.argv[1]).read_text())
 assert r['code']=='unsupported' and r['path']=='generics.go' and r['line']==28, r
-assert r['detail']=='generic record must be a private named type, not an alias', r
+assert r['detail'] in {
+    'generic record must be a private named type, not an alias',
+    'checked generic linked List[int] requires the pinned heap append profile',
+}, r
 PY
 python3 -I - "$w/fixture/index.go" "$w/negatives" <<'PY'
 from pathlib import Path
@@ -212,4 +216,4 @@ if [[ -n $evidence ]]; then
  cp -a -- "$w/rust" "$evidence/generated"
  cp -- "$w"/*.stdout "$w"/*.json "$evidence"
 fi
-printf 'closed generic slice index: two exact types, byte-exact Go/native debug+release, shape and instance ledgers, 14 atomic refusals; original Generics still refuses List\n'
+printf 'closed generic slice index: two exact types, byte-exact Go/native debug+release, shape and instance ledgers, 14 atomic refusals; original Generics still refuses under the default profile\n'

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"z_print_test.go","line":3,"column":44,"detail":"non-scalar or named type: []string"}

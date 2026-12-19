@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"grouped/index.go","line":12,"column":36,"detail":"parenthesized builtin is not lowered with closed generic slice index: cap"}

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"generics.go","line":28,"column":6,"detail":"checked generic linked List[int] requires exact typed Push and AllElements bodies"}

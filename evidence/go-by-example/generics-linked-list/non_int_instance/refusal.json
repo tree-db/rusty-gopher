@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"generics.go","line":63,"column":1,"detail":"checked generic linked List[int] admits only local int headers, shallow copies and direct methods"}

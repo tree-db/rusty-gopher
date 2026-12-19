@@ -1,0 +1,9 @@
+compiler and pinned-heap oracle dry-run plan:
+main
+main
+actual compiler build plan:
+main
+PASS: unchanged Generics (heap profile), shared-node alias/nil/capacity control, long overwrite/reset/scope-exit on 512 KiB native stack, and 7 valid-Go output-free refusals
+Sorting: unchanged complete command, exact Go/native debug and release stdout, live alias/end-of-arguments read, raw bytes, two admitted slice types, six Go-valid atomic refusals.
+closed generic slice index: two exact types, byte-exact Go/native debug+release, shape and instance ledgers, 14 atomic refusals; original Generics still refuses under the default profile
+Base64: pinned original and raw tape matched in Go-free debug/release; 9 Go-valid atomic refusals
