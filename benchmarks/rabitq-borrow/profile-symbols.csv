@@ -1,0 +1,10 @@
+case,variant,inside_image,outside_image,symbol,samples
+score128,old,420,0,g_bitAt,290
+score128,old,420,0,g_ValidateQuery,73
+score128,old,420,0,g_ScoreCosine,42
+score128,new,408,0,g_bitAt,0
+score128,new,408,0,g_ValidateQuery,184
+score128,new,408,0,g_ScoreCosine,185
+score1536,old,447,0,g_bitAt,317
+chain16,old,441,2,g_rotateUnit,143
+chain16,old,441,2,g_fwhtInPlace,127
