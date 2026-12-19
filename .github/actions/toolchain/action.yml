@@ -1,0 +1,17 @@
+name: Install qualification toolchains
+description: Exact Linux/amd64 Go, Rust and rustfmt profiles for the compiler.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      with:
+        go-version: '1.26.3'
+        check-latest: false
+        cache: true
+        cache-dependency-path: go.mod
+    - shell: bash
+      run: |
+        rustup toolchain install 1.93.1 --profile minimal --component rustfmt --no-self-update
+        echo 'RUSTUP_TOOLCHAIN=1.93.1' >> "$GITHUB_ENV"
+        RUSTUP_TOOLCHAIN=1.93.1 rustfmt --version
+        test "$(go env GOVERSION)" = go1.26.3

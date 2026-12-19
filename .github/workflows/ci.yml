@@ -1,0 +1,37 @@
+name: Rusty Gopher CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  required:
+    name: Compiler and generated Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build, vet and test first-party Go packages
+        run: python3 -IB tooling/ci/check.py go "$RUNNER_TEMP/go2rust"
+      - name: Execute Go and the actual default-postprocessed Rust (both layouts, debug and release)
+        run: python3 -IB tooling/ci/check.py parity "$RUNNER_TEMP/go2rust"
+      - name: Check the differential harness and benchmark accounting
+        run: |
+          python3 -IB tooling/ci/test_check.py
+          python3 -IB benchmarks/tools/test_check_paired.py
+          python3 -IB audits/fixed-27/test_replay.py --stock-root "$(go env GOROOT)/src"
+      - name: Summarize
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          printf '### Compiler and generated Rust: %s\n\nSee the individual build, unit, native differential and harness steps above.\n' "$RESULT" >> "$GITHUB_STEP_SUMMARY"
