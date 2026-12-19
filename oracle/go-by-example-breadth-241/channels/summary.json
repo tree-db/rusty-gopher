@@ -1,0 +1,126 @@
+{
+  "source": {
+    "mode": "fixed-path source snapshot with SHA-256 verified bytes",
+    "pinned_reference_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "verified_git_tree": null
+  },
+  "original_paths": {
+    "channel-buffering": "examples/channel-buffering/channel-buffering.go",
+    "channel-directions": "examples/channel-directions/channel-directions.go",
+    "range-over-channels": "examples/range-over-channels/range-over-channels.go",
+    "non-blocking-channel-operations": "examples/non-blocking-channel-operations/non-blocking-channel-operations.go"
+  },
+  "compiler": "af762762344aa743e1a7e358034aaa8e6db02f32552b2353e5bc766ea79a36e9",
+  "rustc_sha256": "bd1875234c27f9f0c9f9c700ade69f7e83d25e368f38407d32b4b0e2cbc2426d",
+  "rustc_vv": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "results": [
+    {
+      "case": "channel-buffering",
+      "status": "both native profiles match",
+      "source_sha256": "6f79aec915ed516c6b44809d22c1a93259c4c29f6520522cf95f32c354cd9fa2",
+      "stdout_sha256": "b327077607e4b4a3ecd58fe2224021a598d671972c41ee34f91de5c65941f0ab"
+    },
+    {
+      "case": "channel-directions",
+      "status": "both native profiles match",
+      "source_sha256": "57f24a91827b584354f9cb0547f0d0847246ae821f7ab70c420c0829fd63c92f",
+      "stdout_sha256": "743ee93a527baa55474b5cee66a6202020efbf0d44b1bac0f0b543c7771db658"
+    },
+    {
+      "case": "range-over-channels",
+      "status": "both native profiles match",
+      "source_sha256": "28b0c821c5abab03d502954325bec2ba75af27474973be9dcf5bcb9210c2fd24",
+      "stdout_sha256": "c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8"
+    },
+    {
+      "case": "non-blocking-channel-operations",
+      "status": "both native profiles match",
+      "source_sha256": "6a00893632b9026bc6c2540f89fd6f09f723e2350912cebf6a7837c15feb40f4",
+      "stdout_sha256": "f7e9c9403a32c034e73bb309daf4f9bc8551ec22380f1f6fa3ef918f1b9ce6bf"
+    },
+    {
+      "case": "alias-and-closed",
+      "status": "both native profiles match",
+      "source_sha256": "dcbff56e6e066772d242478364902dd3f21e58b86a9e909d00bcad95618517a9",
+      "stdout_sha256": "78d7e924b6106387ad6423d287f9adcc874b9137a8b5d7c9ef14d672c6469d97"
+    },
+    {
+      "case": "selected-ready",
+      "status": "both native profiles match",
+      "source_sha256": "57cd541c9069a3a1ab933ccbf9fc7d28382e9b272da353da2108d18fd4f9e872",
+      "stdout_sha256": "b33b77c9e74700716df768504aa1538aa05a1ade2c7b08e0ec8cfc035fb6a40e"
+    },
+    {
+      "case": "same-queue-send-expression",
+      "status": "both native profiles match",
+      "source_sha256": "7f2dcc8528402362c26acedad1f6298798187be8b49d8fe91b15d9231462bbe0",
+      "stdout_sha256": "54d1fead497e5c3b5c773ceff84a9dfefc9241fdcf29d9937b7643301ea2df35"
+    },
+    {
+      "case": "rendezvous-send",
+      "status": "Go build only; refused atomically",
+      "reason": "send would panic or block",
+      "source_sha256": "31026241721235100ee76cbc6f34762d25e3507a5fdebb521007d22a91dde011"
+    },
+    {
+      "case": "rendezvous-recv",
+      "status": "Go build only; refused atomically",
+      "reason": "receive would block",
+      "source_sha256": "90f7252b4bf7f4f1708a9f0579a6a6922f15c682a64b7c28e0809f1dc208141a"
+    },
+    {
+      "case": "full-send",
+      "status": "Go build only; refused atomically",
+      "reason": "send would panic or block",
+      "source_sha256": "bdcc186af897f8e73feebc8297cf6b88d42a90a276d6cd35d8ffe260f8d2b61c"
+    },
+    {
+      "case": "range-open",
+      "status": "Go build only; refused atomically",
+      "reason": "range must drain a closed channel into one fresh local",
+      "source_sha256": "e99b2c186dbf810c7bbd5a63a1dba35809814c7eee551bf758b8a6c7d9b913e9"
+    },
+    {
+      "case": "close-alias-twice",
+      "status": "Go build only; refused atomically",
+      "reason": "double close would panic",
+      "source_sha256": "8dc397271f75d51eb4995318a7d38ecf4dc8ca00f5a72d0e16871815d1152d0b"
+    },
+    {
+      "case": "closed-send",
+      "status": "Go build only; refused atomically",
+      "reason": "send would panic or block",
+      "source_sha256": "98d19f9a2f7e113de054c206f4e9b0364ffe61dd22caeccc252023b71476db18"
+    },
+    {
+      "case": "two-ready",
+      "status": "Go build only; refused atomically",
+      "reason": "multiple select cases are ready",
+      "source_sha256": "ccff2bee36b2c6aeb2f32b3653b06b9116b4352850ace510f1625759082f6740"
+    },
+    {
+      "case": "closed-select-send",
+      "status": "Go build only; refused atomically",
+      "reason": "select send on a closed channel would panic",
+      "source_sha256": "7da0e08fbb96fd572c222893d2447d141bbf5d45ac6efee96c5aa09d53b2a024"
+    },
+    {
+      "case": "side-effect-operand",
+      "status": "Go build only; refused atomically",
+      "reason": "scalar operand must be a constant, an immutable local, or a proved receive",
+      "source_sha256": "a4297397852ec3d732597277bd3a3fe80134f655df15cbfe9a958f8e859ce934"
+    },
+    {
+      "case": "goroutine",
+      "status": "Go build only; refused atomically",
+      "reason": "unsupported control flow or potential channel escape",
+      "source_sha256": "21b9567a1020a81a94d5afcb58a75aa52a3c2f5bf77cf369f9e93b883e22837c"
+    },
+    {
+      "case": "escaped-channel",
+      "status": "Go build only; refused atomically",
+      "reason": "only fresh single local bindings are admitted",
+      "source_sha256": "cab5d882842aa1cad392a2314f06ae2b6b216c89fc0292c4859653e8877f8d87"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "go_interface": "example.invalid/gobyexample/interfaces.geometry",
+    "methods": [
+      "area() float64",
+      "perim() float64"
+    ],
+    "pointer_variants": [],
+    "record_value_variants": [
+      "example.invalid/gobyexample/interfaces.circle",
+      "example.invalid/gobyexample/interfaces.rect"
+    ]
+  }
+]

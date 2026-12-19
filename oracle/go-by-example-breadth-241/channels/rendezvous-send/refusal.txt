@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":2,"column":32,"detail":"bounded channel proof: send would panic or block"}
