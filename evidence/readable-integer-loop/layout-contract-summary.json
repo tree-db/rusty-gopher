@@ -1,0 +1,70 @@
+{
+  "compiled": {
+    "legacy-debug": 3,
+    "legacy-release": 3,
+    "readable-debug": 2,
+    "readable-release": 2
+  },
+  "compiler_files_unchanged": true,
+  "compiler_sha256": {
+    "baseline": "319cf15f53ffe604fada6961dcefdea8d3a5f04e5a0944338a7f4d7b834b556d",
+    "candidate": "9b7fa383b7bb48e8dbfe6cfb2f4daebff3575805092c4afc8b35db6c1517e3aa"
+  },
+  "executed": {
+    "legacy-debug": 3,
+    "legacy-release": 3,
+    "readable-debug": 2,
+    "readable-release": 2
+  },
+  "failures": {},
+  "go": "go version go1.26.3 linux/amd64",
+  "mutant_requested": "for",
+  "mutants_caught": [
+    "for"
+  ],
+  "native_selected": [
+    "arrays",
+    "for",
+    "hello-world"
+  ],
+  "outcomes": {
+    "baseline": {
+      "emitted": 77,
+      "loader-refusal": 1,
+      "refused": 7
+    },
+    "default": {
+      "emitted": 77,
+      "loader-refusal": 1,
+      "refused": 7
+    },
+    "legacy": {
+      "emitted": 77,
+      "loader-refusal": 1,
+      "refused": 7
+    },
+    "readable": {
+      "emitted": 7,
+      "loader-refusal": 1,
+      "refused": 77
+    },
+    "repeat": {
+      "emitted": 7,
+      "loader-refusal": 1,
+      "refused": 77
+    }
+  },
+  "profile": "default",
+  "programs": 85,
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-gbe-dual-layout/v1",
+  "seconds": 31.8,
+  "upstream": {
+    "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "original_go_examples": 85,
+    "repository": "https://github.com/mmcgrana/gobyexample",
+    "site_module_go": "1.27.4",
+    "standalone_module_go": "1.26.3",
+    "tree": "b2e29374077e9a7dd44729af89f35cfa415b945f"
+  }
+}

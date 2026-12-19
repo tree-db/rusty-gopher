@@ -3947,6 +3947,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 				wt = e.p.Info.TypeOf(n.Key)
 			}
 			typ := e.basic(wt, n.X)
+			if readable, ok := e.readableIntegerRange(n, ret, binding, wt, typ, label); ok {
+				return readable
+			}
 			fmt.Fprintf(&b, "let _grange: %s = %s;\n%s: for _gri in 0%s.._grange {\n", typ, e.eval(n.X, wt), label, typ)
 			bind(n.Key, wt, "_gri")
 		default:
