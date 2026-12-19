@@ -181,13 +181,20 @@ func (l *epochLowerer) extendedTimeValue(call *ast.CallExpr) (epochValue, bool) 
 		// Only the stock allowlist above reaches this generated Rust method name.
 		names := map[string]string{"Year": "year", "Month": "month", "Day": "day", "Hour": "hour", "Minute": "minute",
 			"Second": "second", "Nanosecond": "nanosecond", "Weekday": "weekday", "Location": "location_utc"}
-		r.code = "(" + host.code + ")." + names[name] + "()"
+		method := names[name]
 		if !host.utcStamp {
-			// These existing getters are UTC-only. A local display uses
-			// the ambient adapter but local calendar getters need their
-			// own named-zone semantics before they can enter this path.
-			l.uncheckedLocalCivil = true
+			if l.ambientProfile && l.inAmbientNumericFields &&
+				(name == "Year" || name == "Month" || name == "Day" ||
+					name == "Hour" || name == "Minute" || name == "Second") {
+				method = "layout_local_" + method
+				l.localDisplay = true
+			} else {
+				// Standalone Local calendar getters and Location are
+				// still outside this profile's narrow numeric recipe.
+				l.uncheckedLocalCivil = true
+			}
 		}
+		r.code = "(" + host.code + ")." + method + "()"
 		l.hasTimeOps = true
 		return r, true
 	}
