@@ -1,0 +1,12 @@
+lane 2 started packet 1
+lane 1 started packet 2
+lane 2 finished packet 1
+lane 2 started packet 3
+result 3
+lane 1 finished packet 2
+lane 1 started packet 4
+result 6
+lane 2 finished packet 3
+lane 1 finished packet 4
+result 9
+result 12

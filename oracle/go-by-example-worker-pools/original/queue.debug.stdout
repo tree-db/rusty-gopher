@@ -1,0 +1,7 @@
+
+running 2 tests
+test tests::drains_fifo_before_reporting_close ... ok
+test tests::wakes_all_consumers_with_no_duplicate_deliveries ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
