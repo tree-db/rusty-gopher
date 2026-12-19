@@ -298,7 +298,7 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 					record(v, required)
 				}
 			case *ast.SliceExpr:
-				if !e.guardedByteSuffixes[v] && !e.guardedEndianSlices[v] {
+				if !e.guardedByteSuffixes[v] && !e.guardedEndianSlices[v] && !e.c.wholeStaticByteAppends[v] {
 					record(v, required)
 				}
 			case *ast.StarExpr, *ast.TypeAssertExpr:

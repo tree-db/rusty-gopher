@@ -131,6 +131,7 @@ type Compiler struct {
 	typedNilByteAppendOrder          bool
 	sharpStringSliceOrder           bool
 	bytesLexCompareOrder     bool
+	wholeStaticByteAppends map[*ast.SliceExpr]bool
 	plainAliasOrder          bool
 	countedIntSliceReads     map[*ast.IndexExpr]bool
 	localRuneSlices          map[*ast.CallExpr]ast.Expr
@@ -4015,6 +4016,7 @@ func (c *Compiler) emit() {
 	c.collectNumericTestDiagnosticOrder()
 	c.collectSliceCompoundOrder()
 	c.collectByteCompareOrder()
+	c.collectWholeStaticByteAppends()
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
 	c.collectOrderedSliceReadOrder()
