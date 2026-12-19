@@ -420,6 +420,7 @@ type Compiler struct {
 	utf8RuneOps                     utf8RuneOperation
 	utf8RuneCodecOrder              bool
 	paddedDecimalOrder              bool
+	paddedHexErrorOrder             bool
 	fnv64Order                      bool
 	usesPaddedDecimal               bool
 	usesPaddedHex                   bool

@@ -1,0 +1,26 @@
+package main
+
+import "fmt"
+
+//go:noinline
+func mutate(p *uint16) uint16 {
+	*p = 42
+	return 9
+}
+
+//go:noinline
+func helper(p *uint16) error {
+	return fmt.Errorf("%02x", mutate(p))
+}
+
+//go:noinline
+func inspect() (uint16, error) {
+	a := uint16(1)
+	return a, helper(&a)
+}
+
+func main() {
+	n, err := inspect()
+	message := err.Error()
+	fmt.Println(n, message)
+}

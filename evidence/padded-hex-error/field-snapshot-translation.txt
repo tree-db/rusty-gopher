@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":15,"column":33,"detail":"padded fmt.Errorf sibling effect needs stable unaddressed lexical scalars or constants"}

@@ -1,0 +1,5 @@
+# Verified padded unsigned hexadecimal errors
+
+Exact local compiler source c87618bebd10449f7194fd2f2540dce3c9d8616a, executable SHA-256 0fbea365e80fed9c7799fb51e0ed30290ac02ca092d1f86962bed1dedebf48ed. From the repository root run ./verify-padded-hex-error.sh COMPILER NEW_DIRECTORY. Pinned Go 1.26.3 and Go-free Rust 1.93.1 debug/release agree byte for byte on 259 rows, including the actual keyed struct initializer with a live call and the entire uint8 range. Output SHA-256 fadcc16cd3a60079a49fffe501cba438c80d10e1bf1e2850a1d7e2ce8d88df2b. Unsupported argument and ordering witnesses refuse atomically; evaluated field selector reaches the new exact snapshot guard, as opposed to a struct field label.
+
+This clears the recorded zero-padded fmt.Errorf blocker for unchanged mime/quotedprintable. Both production and test translation now reach reader.go:94 bytes.TrimRightFunc; neither emits a Rust crate yet. No support claim for generalized fmt formatting, wrapped padded errors, or stock quoted-printable production/native tests.

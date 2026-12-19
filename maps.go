@@ -598,6 +598,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			}
 			e.checkSiblingTrapOrder(group, detail)
 		}
+		if len(group) > 1 && e.c.paddedHexErrorOrder && old.featureGraphEffect {
+			e.checkStableScalarSnapshots(group, paddedHexErrorSnapshotDiagnostic)
+		}
 		if len(group) > 1 && (old.paddedFormat || e.c.paddedDecimalOrder && old.featureGraphEffect) {
 			detail := "zero-padded decimal format graph mixes calls with potentially trapping operands"
 			if old.paddedFormat {

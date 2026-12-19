@@ -1,0 +1,5 @@
+package main
+import "fmt"
+type label uint8
+func (l label) String() string { return "override" }
+func main() { fmt.Println(fmt.Errorf("%02x", label(15)).Error()) }

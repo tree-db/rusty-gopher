@@ -228,6 +228,18 @@ func (e Emitter) directPaddedDecimalSprintf(n *ast.CallExpr) bool {
 	return f != nil && f.Pkg().Path() == "fmt" && f.Pkg().Scope().Lookup("Sprintf") == f
 }
 
+const paddedHexErrorSnapshotDiagnostic = "padded fmt.Errorf sibling effect needs stable unaddressed lexical scalars or constants"
+
+// Reuse the already checked unsigned renderer, not Go's dynamic format
+// dispatch, and do not extend the separate %w or decimal-padding paths.
+func (e Emitter) directPaddedHexErrorf(n *ast.CallExpr) bool {
+	if len(n.Args) == 0 || hasBareErrorWrap(e.p.Info.Types[n.Args[0]]) {
+		return false
+	}
+	f := e.c.standardImportedFunc(e.p, n)
+	return f != nil && f.Pkg().Path() == "fmt" && f.Pkg().Scope().Lookup("Errorf") == f
+}
+
 func (c *Compiler) collectPaddedDecimalOrder() {
 	// A caller can reach a padded formatter through an ordinary local
 	// helper in another file. Demand the same ordering before emission.
@@ -236,17 +248,18 @@ func (c *Compiler) collectPaddedDecimalOrder() {
 		e := Emitter{c: c, p: p}
 		for _, file := range p.Files {
 			ast.Inspect(file, func(n ast.Node) bool {
-				if c.paddedDecimalOrder {
+				if c.paddedHexErrorOrder {
 					return false
 				}
 				call, ok := n.(*ast.CallExpr)
-				if ok && e.directPaddedDecimalSprintf(call) && e.formatOrderCall(call) == paddedDecimalFormat {
+				if ok && e.formatOrderCall(call) == paddedDecimalFormat {
 					c.paddedDecimalOrder = true
-					return false
+					c.paddedHexErrorOrder = e.directPaddedHexErrorf(call)
+					return !c.paddedHexErrorOrder
 				}
 				return true
 			})
-			if c.paddedDecimalOrder {
+			if c.paddedHexErrorOrder {
 				return
 			}
 		}
@@ -363,7 +376,8 @@ func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
 			return legacyFormat
 		}
 		i = d.end
-		if d.decimalPadding != 0 && !e.directPaddedDecimalSprintf(call) {
+		if d.decimalPadding != 0 && !e.directPaddedDecimalSprintf(call) &&
+			!(d.verb == 'x' && e.directPaddedHexErrorf(call)) {
 			return legacyFormat
 		}
 		if d.verb == '%' {
