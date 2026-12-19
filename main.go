@@ -918,6 +918,7 @@ type Emitter struct {
 
 	byteFillLoop *ast.RangeStmt
 	byteLoopMoves map[*ast.CallExpr]*types.Var
+	localRuneHeaderMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
 	localRows *privateIntRows
@@ -2262,7 +2263,14 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						e.c.stackAppendSites = make(map[*ast.CallExpr]bool)
 					}
 					e.c.stackAppendSites[n] = true
-					return "(" + host + ").append_borrowed_values(&[" + strings.Join(v, ", ") + "]" + params + ")"
+					receiver := "(" + host + ")"
+					if donor := e.localRuneHeaderMoves[n]; singleInt32 && donor != nil {
+						place := e.object(donor, donor.Name())
+						if host == "(" + place + ").clone()" {
+							receiver = place
+						}
+					}
+					return receiver + ".append_borrowed_values(&[" + strings.Join(v, ", ") + "]" + params + ")"
 				}
 				return "(" + host + ").append_values(vec![" + strings.Join(v, ", ") + "]" + params + ")"
 			}
@@ -3851,6 +3859,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.byteFillLoop = e.planByteFill(f, sig)
 	e.pureCursor = e.planPureByteCursor(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
+	e.localRuneHeaderMoves = nil
+	if !e.test && e.genericName == "" && e.c.heapClasses != "" {
+		e.localRuneHeaderMoves = planLocalRuneHeaderMoves(e.p, f, sig, e.slots)
+	}
 	e.localMarks = e.planLocalBoolMarks(f)
 	e.localRows = e.planPrivateIntRows(f)
 	e.localRuneVectors = e.planPrivateRuneVectors(f)

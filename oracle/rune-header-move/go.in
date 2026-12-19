@@ -1,0 +1,50 @@
+package main
+
+import (
+	"example.org/runemove"
+	"fmt"
+)
+
+func caught(f func()) (failed bool) {
+	defer func() { failed = recover() != nil }()
+	f()
+	return
+}
+
+func main() {
+	for mode := 0; mode < 5; mode++ {
+		for capn := 0; capn <= 6; capn++ {
+			for n := 0; n <= capn; n++ {
+				back := []rune{11, -8, -2147483648, 2147483647, 45, 46, 47, 48}
+				dst := back[1 : 1+n : 1+capn]
+				var got, keeper []rune
+				failed := caught(func() {
+					switch mode {
+					case 0:
+						got = runemove.Move(dst, 170)
+					case 1:
+						got, keeper = runemove.CopyHeader(dst, 170)
+					case 2:
+						got = runemove.Other(nil, dst, 170)
+					case 3:
+						got = runemove.SelfRead(dst)
+					case 4:
+						got = runemove.Effect(dst, 170)
+					}
+				})
+				alias := false
+				if len(got) != 0 {
+					prior, elem := back[1], got[0]
+					got[0] = elem ^ 1
+					alias = prior != back[1]
+					got[0] = elem
+				}
+				fmt.Printf("%d %d %d %t %v %v %d/%d %t %t %v %d/%d %t\n",
+					mode, capn, n, failed, back, got, len(got), cap(got), got == nil,
+					alias, keeper, len(keeper), cap(keeper), keeper == nil)
+			}
+		}
+	}
+	got, kept := runemove.CopyHeader(nil, 15)
+	fmt.Printf("nil %v %d/%d %t %v %d/%d %t\n", got, len(got), cap(got), got == nil, kept, len(kept), cap(kept), kept == nil)
+}
