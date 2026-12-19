@@ -8,9 +8,17 @@ original=$(realpath -e -- "$2")
 printf '%s  %s\n' 'c368cb6e9c99f57b3a35a9f22730811a653d076c6eac36f3956ff65ac20d1c01' "$original" | sha256sum -c --strict -
 [[ $(git hash-object --no-filters -- "$original") == 9501c8a94f1eaff197972e27d3dfe996a89fdcaf ]]
 unset GOCACHEPROG GODEBUG GOCOMPILEDEBUG RUSTC RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_TARGET_DIR CARGO_HOME
+# Only use a caller's trusted local Go cache helper when explicitly requested.
+# As with GOCACHEPROG, the value may be a command with arguments.
+if [[ -n ${RG_NATIVE_PRINTF_GOCACHEPROG:-} ]]; then
+  export GOCACHEPROG="$RG_NATIVE_PRINTF_GOCACHEPROG"
+fi
 export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
 export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOMAXPROCS=1 GOTELEMETRY=off RUSTUP_AUTO_INSTALL=0
 [[ $(go env GOVERSION) == go1.26.3 && $(rustc --version | awk '{print $2}') == 1.93.1 ]]
+# The transpiler's Unicode formatting table comes from its build-time Go.
+[[ $(go version -m "$compiler" | awk 'NR == 1 { version=$NF } END { print version }') == go1.26.3 ]] ||
+  { echo 'verifier requires a go2rust binary built with Go 1.26.3' >&2; exit 2; }
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 mkdir "$w/tools" "$w/home"
@@ -29,9 +37,12 @@ compare() {
   (cd "$w/$name"; timeout 40s go run -p 1 -buildvcs=false .) >"$w/$name-go.stdout" 2>"$w/$name-go.stderr"
   translate "$name"
   [[ -f "$w/$name-rust/src/main.rs" ]]
+  if [[ "$name" == release ]]; then cmp "$original" "$w/release/strings-and-runes.go"; fi
+  rm -rf -- "$w/$name"
+  [[ ! -e "$w/$name" && ! -L "$w/$name" ]]
   for profile in debug release; do
     flags=(); [[ "$profile" == debug ]] || flags+=(--release)
-    timeout 35s env -i PATH="$w/tools" HOME="$w/home" CARGO_HOME="$w/home/cargo" CARGO_TARGET_DIR="$w/target-$profile" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" run --offline --locked --quiet --manifest-path "$w/$name-rust/Cargo.toml" "${flags[@]}" >"$w/$name-$profile.stdout" 2>"$w/$name-$profile.stderr"
+    (cd "$w/$name-rust"; timeout 35s env -i PATH="$w/tools" HOME="$w/home" CARGO_HOME="$w/home/cargo" CARGO_TARGET_DIR="$w/target-$profile" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" run --offline --locked --quiet "${flags[@]}") >"$w/$name-$profile.stdout" 2>"$w/$name-$profile.stderr"
     cmp "$w/$name-go.stdout" "$w/$name-$profile.stdout"
     cmp "$w/$name-go.stderr" "$w/$name-$profile.stderr"
     rm -rf -- "$w/target-$profile"
@@ -40,7 +51,6 @@ compare() {
 module release
 cp -- "$original" "$w/release/strings-and-runes.go"
 compare release
-cmp "$original" "$w/release/strings-and-runes.go"
 grep -Fxq 'Len: 18' "$w/release-go.stdout"
 grep -Fxq 'Rune count: 6' "$w/release-go.stdout"
 module scalar
@@ -53,6 +63,7 @@ func effect(label string) int { f.Println(label); return 9 }
 
 func main() {
 	f.Printf("%x %x %#U %d %c %s %q %t %%\n", uint8(255), uint64(1<<63), 'ส', -42, 'κ', "x\xff", "x\xff", true)
+	f.Printf("codepoints: %c %c %c | %#U %#U %#U\n", -1, 0xD800, uint64(1<<32)+'A', -1, 'κ', '\n')
 	f.Printf("%d %d\n", effect("first"), effect("second"))
 	f.Printf("no final newline")
 }
@@ -64,6 +75,7 @@ import sys
 p=Path(sys.argv[1]).read_bytes()
 assert b"ff 8000000000000000 U+0E2A" in p
 assert b"x\xff" in p and b'"x\\xff"' in p
+assert "codepoints: � � � | U+FFFFFFFFFFFFFFFF U+03BA 'κ' U+000A\n".encode() in p
 assert p.endswith(b"\nfirst\nsecond\n9 9\nno final newline")
 PY
 refuse() {
@@ -133,4 +145,4 @@ func later(d int) int { return 3/d + effect() }
 func main() { fmt.Printf("%d", later(1)) }
 GO
 refuse order 'mixes calls with potentially trapping operands'
-echo 'PASS: pinned unchanged Strings and Runes; exact raw stdout/stderr debug/release; seven valid-Go no-output refusals.'
+echo 'PASS: pinned unchanged Strings and Runes; exit stdout/stderr match byte-for-byte in Go-free Rust debug/release; seven valid-Go no-output refusals.'
