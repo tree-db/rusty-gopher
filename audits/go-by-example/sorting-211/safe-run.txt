@@ -1,0 +1,15 @@
+# Reviewed pinned sources individually. Pure deterministic machine-local work only.
+arrays
+base64-encoding
+closures
+file-paths
+for
+functions
+hello-world
+if-else
+methods
+multiple-return-values
+sorting
+testing-and-benchmarking
+values
+variables
