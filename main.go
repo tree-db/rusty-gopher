@@ -83,6 +83,7 @@ type Compiler struct {
 	nativeMutex *closedMutexPlan
 	nativeTextTemplates *nativeTemplatePlan
 	terminalExit *terminalExitPlan
+	terminalStringPanic *terminalStringPanicPlan
 	usesSleepingSelect bool
 	stockNativeFlag bool
 	nativeFlag *nativeFlagPlan
@@ -4479,6 +4480,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if p.methods[f] { return "", false }
 	}
 	if p := e.c.terminalExit; p != nil && f == p.main { return p.body, true }
+	if p := e.c.terminalStringPanic; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeEpoch; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeLogging; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeRegularRead; p != nil {
@@ -4782,6 +4784,7 @@ func (c *Compiler) emit() {
 	c.collectNativeEnvCommand()
 	c.collectNativeMutexCounters()
 	c.collectTerminalExit()
+	c.collectTerminalStringPanic()
 	c.collectNativeFlagCommand()
 	c.collectNativeEpoch()
 	c.collectNativeLogging()
@@ -5086,6 +5089,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeEnv; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
+							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
