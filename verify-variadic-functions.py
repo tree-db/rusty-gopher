@@ -9,12 +9,14 @@ import select
 import shutil
 import subprocess
 import tempfile
+import time
 
 PIN_SHA = "e60f1e36e235b84e43aed7528bc74cb145cfd9a825e4bac1f9d3196143335c00"
 PIN_GIT = "f2c88ce986d885002fb6cb255ba6b6d327040541"
 ORIGINAL = b"[1 2] 3\n[1 2 3] 6\n[1 2 3 4] 10\n"
 TRAP = b"[1 2]:before\0\xff"
 LIVE = b"[9 -5]:live\0\xff"
+LIVE_REACHED = b"completed Print writer\n"
 CONTROLS = (
     b"[]/true\n[]/true\n[]/false\n[7 8]/false\n11 8\n"
     b"[11 8]/false\n11 8\n[42 4]:\0\xffe\xcc\x811 11 42\n"
@@ -49,23 +51,39 @@ def command(body, declarations=""):
     return f'package main\nimport "fmt"\n{declarations}\nfunc main() {{ {body} }}\n'.encode()
 
 
-def observe_live(argv, env, expect, *, immediate=True):
-    # The child stays alive and cannot flush stdout at program exit. Its
-    # process group is not shared with anything being tested; stop only
-    # this manually launched child and never wait on a pipe after kill.
+def observe_live(argv, env, expect, *, reached=None, immediate=True):
+    # This deliberately non-exiting child never reaches a process-exit flush.
+    # For the instrumented pair stderr separately proves completion of the
+    # writer, so a slow child cannot give a false-positive no-flush verdict.
+    assert immediate or reached is not None
     p = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    assert p.stdout is not None
+    assert p.stdout is not None and p.stderr is not None
+
+    def read_exact_or_end(pipe, size, seconds):
+        data = b""
+        deadline = time.monotonic() + seconds
+        while len(data) < size:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([pipe], [], [], remaining)[0]:
+                break
+            chunk = os.read(pipe.fileno(), size - len(data))
+            if not chunk:
+                break
+            data += chunk
+        return data
+
     try:
-        bytes_read = b""
-        deadline = __import__("time").monotonic() + (5 if immediate else 0.75)
-        while len(bytes_read) < len(expect):
-            remaining = deadline - __import__("time").monotonic()
-            if remaining <= 0 or not select.select([p.stdout], [], [], remaining)[0]:
-                break
-            b = os.read(p.stdout.fileno(), len(expect) - len(bytes_read))
-            if not b:
-                break
-            bytes_read += b
+        if reached is not None:
+            signal = read_exact_or_end(p.stderr, len(reached), 5)
+            assert signal == reached, (argv, signal, reached)
+        bytes_read = read_exact_or_end(p.stdout, len(expect), 5) if immediate else b""
+        # Read one extra byte if any is pending, even if the prefix already
+        # matches. After the optional handshake the single Print has fully
+        # returned from its output/flush statements and there are no later
+        # writes in the program. The uninstrumented positives additionally
+        # get a bounded drain check while the child remains running.
+        if select.select([p.stdout], [], [], 0.1 if reached is None else 0)[0]:
+            bytes_read += os.read(p.stdout.fileno(), 1)
         assert p.poll() is None, (argv, p.returncode, bytes_read)
         assert bytes_read == (expect if immediate else b""), (argv, bytes_read, expect, immediate)
         return bytes_read
@@ -139,6 +157,11 @@ def main():
         "count": (command('n,_:=fmt.Print([]int{2},"x"); fmt.Println(n)'), ("nonlocal selector",)),
         "wrongtail": (command('fmt.Print([]int{2},3)'), ("nonlocal selector",)),
         "variadic": (command('fmt.Print([]any{[]int{2},"x"}...)'), ("nonlocal selector", "non-basic")),
+        "rebind": (
+            b'package main\nimport "fmt"\nfunc main(){v:=[]int{2}; fmt.Print(v,rebind(&v))}\n'
+            b'func rebind(p *[]int)string{*p=[]int{9}; return "x"}\n',
+            ("native int-slice Print with sibling calls requires stable local operands or direct calls over them",),
+        ),
         "grouped": (command('fmt.Print([]int{2},"x"); fmt.Println(wrap("x"))','func wrap(s string)int{return (len)(s)}'), ("parenthesized builtin is not lowered with native int-slice Print",)),
         "capacity": (command('fmt.Print([]int{2},"x"); fmt.Println(spare("use"))','//go:noinline\nfunc spare(s string)byte{b:=[]byte(s); b[0]=7; return b[:4][3]+b[0]}'), ("unmodeled slice capacity",)),
         "order": (command('fmt.Print([]int{2},"x"); fmt.Println(order(2,[]byte{0}))','func mark(b []byte)int{b[0]=7; return 1}\nfunc order(d int,b []byte)int{return 10/d+mark(b)}'), ("native int-slice Print mixes calls with potentially trapping operands",)),
@@ -206,19 +229,37 @@ def main():
                 shutil.rmtree(crate / "target")
             rust_crates[k] = crate
 
+        # Identical instrumented crates, except that the mutant removes
+        # the single stdout flush. Both signal completion on a separate
+        # pipe only after their output operations; the original native
+        # runs above remain uninstrumented.
+        instrumented = w / "live" / "instrumented"
         mutant = w / "live" / "mutant"
-        shutil.copytree(rust_crates["live"], mutant)
-        layer = mutant / "src/go_slice.rs"
+        shutil.copytree(rust_crates["live"], instrumented)
+        layer = instrumented / "src/go_slice.rs"
         original_layer = layer.read_bytes()
         name = b"pub(crate) fn flush_variadic_int_stdout"
         flush = b"    let _ = out.flush();\n"
+        handshake = (
+            b"    let mut witness = std::io::stderr().lock();\n"
+            b'    let _ = witness.write_all(b"completed Print writer\\n");\n'
+            b"    let _ = witness.flush();\n"
+        )
         assert original_layer.count(name) == 1
         before, after = original_layer.split(name, 1)
         assert after.count(flush) == 1
-        layer.write_bytes(before + name + after.replace(flush, b"", 1))
-        exe = rust_build(mutant, "release")
-        observe_live([exe], rust_env, LIVE, immediate=False)
-        shutil.rmtree(mutant / "target")
+        layer.write_bytes(before + name + after.replace(flush, flush + handshake, 1))
+        shutil.copytree(instrumented, mutant)
+        mutant_layer = mutant / "src/go_slice.rs"
+        mutant_layer.write_bytes(before + name + after.replace(flush, handshake, 1))
+        for key, crate, immediate in (
+            ("instrumented", instrumented, True), ("missing-flush", mutant, False),
+        ):
+            exe = rust_build(crate, "release")
+            seen = observe_live([exe], rust_env, LIVE, reached=LIVE_REACHED, immediate=immediate)
+            (observations / f"live-{key}.stdout").write_bytes(seen)
+            (observations / f"live-{key}.reached-writer").write_bytes(LIVE_REACHED)
+            shutil.rmtree(crate / "target")
 
         for k, (data, alternatives) in no.items():
             src = module(w, k, "main.go", data)
