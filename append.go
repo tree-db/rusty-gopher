@@ -166,7 +166,8 @@ const appendRuntimeGrowthBody = `        let cap = go_heap_cap(new_len,self.cap,
     }
 `
 
-const appendRuntimeGrowth = appendRuntimeGrowthBody + `}
+const appendRuntimeGrowth = appendRuntimeGrowthBody + appendRuntimeHeapCap
+const appendRuntimeHeapCap = `}
 
 fn go_heap_cap(len:usize, old:usize, width:usize, scan:bool)->usize {
     let doubled=old.saturating_mul(2);

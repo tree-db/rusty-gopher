@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"input.go","line":3,"column":57,"detail":"variadic spread requires a translated direct function or method"}

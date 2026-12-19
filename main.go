@@ -53,6 +53,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	defaultByteSpread map[*ast.CallExpr]bool
+	defaultByteSpreadClasses string
 	rustLayout *rustLayout
 	recursiveZeroLocals map[*types.Var]*recursiveRecordShape
 	nativeLogging *nativeLoggingPlan
@@ -2704,6 +2706,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if table := e.c.testByteTableAppends[n]; table != nil {
 			return e.appendExtendedTestRows(n, table)
 		}
+		if e.c.defaultByteSpread[n] {
+			e.checkNamedPanicOperands(n.Args, "default byte spread operands mix calls with potentially trapping operands")
+			host := e.eval(n.Args[0], info.TypeOf(n))
+			tail := e.evalReadOnlySlice(n.Args[1], info.TypeOf(n))
+			return "(" + host + ").append_slice(" + tail + ", 1, false)"
+		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
 			if obj, ok := info.Uses[id].(*types.Builtin); ok && obj.Name() == "append" && e.c.heapClasses != "" {
 				q := e.sliceType(info.TypeOf(n), n)
@@ -5238,6 +5246,7 @@ func (c *Compiler) emit() {
 	c.collectBase64Calls()
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()
+	c.collectDefaultByteSpreads()
 	c.genericContext = types.NewContext()
 	c.collectStockDurations()
 	c.collectTestHelpers()
@@ -6015,6 +6024,8 @@ func (c *Compiler) emit() {
 			legacyBorrowed := c.usesLegacyStackAppend || c.usesBoundedByteArrayAppend || c.usesStringAppend
 			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(borrowed, !legacyBorrowed)
+		} else if c.defaultByteSpreadClasses != "" {
+			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.defaultByteSpreadClasses + "];\n" + appendRuntimePrefix + appendRuntimeHeapCap
 		}
 		if c.usesTerminalByteAppend {
 			ts += terminalByteAppendRuntime
