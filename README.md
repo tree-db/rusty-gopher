@@ -4,7 +4,7 @@ Rusty Gopher is a deterministic Go-to-Rust transpiler. It type-checks Go and
 emits one Rust source file per selected Go source file, with Cargo wiring.
 Generated crates use Rust's standard library and don't run Go or an LLM.
 
-[Feature map](FEATURES.md) · [Run a generated crate](START-HERE.md) · [Upstream notices](THIRD_PARTY_NOTICES.md)
+[Feature map](FEATURES.md) · [Run a generated crate](START-HERE.md) · [Upstream notices](THIRD_PARTY_NOTICES.md) · [CI and local checks](docs/ci.md)
 
 ## Read the generated Rust
 
