@@ -1,5 +1,9 @@
 # Five unchanged stock Go Hex examples
 
+This page preserves the historical five-root selection and snapshot.
+The later [combined replay](STOCK-HEX-COMPLETE-REPLAY.md) verifies all six
+original examples together with all twelve unchanged internal units.
+
 `--tests examples --package ./path/to/pkg` keeps the package's runnable stdout
 examples, not its unit, benchmark or fuzz entries. Repeat
 `--example-root ExampleName` to require exact names instead of all runnable

@@ -10,7 +10,7 @@ import (
 // process-exit adapter. In particular, we may not unwind a Go defer following
 // log.Fatal, and may not skip effects by hiding a call in a nested literal.
 func (c *Compiler) collectExampleFatalCalls() {
-	if !c.stdoutExampleSelection {
+	if !c.stdoutExampleSelection && len(c.exampleStreamCloses) == 0 {
 		return
 	}
 	for _, k := range c.keys() {
@@ -77,7 +77,7 @@ func testImportObject(p *Package, im *ast.ImportSpec) *types.PkgName {
 }
 
 func (e Emitter) stdoutExampleImport(file *ast.File, im *ast.ImportSpec, path string) bool {
-	if !e.test || !e.c.stdoutExampleSelection {
+	if !e.test || !e.c.stdoutExampleSelection && len(e.c.exampleStreamCloses) == 0 {
 		return false
 	}
 	switch path {
@@ -88,6 +88,12 @@ func (e Emitter) stdoutExampleImport(file *ast.File, im *ast.ImportSpec, path st
 			}
 		}
 	case "os":
+		if e.c.exactExampleStdoutImport(e.p, im) {
+			return true
+		}
+		if !e.c.stdoutExampleSelection {
+			return false
+		}
 		// A removed Example can be the only identifier use of os. Do
 		// not enable any os API or drop the import from the Go graph.
 		// Permit an unused alias only if the exact fmt adapter already
@@ -121,4 +127,24 @@ func (e Emitter) exampleFatal(s *ast.ExprStmt) string {
 		"; match &_g_example_fatal { Some(err) => panic!(\"Go Example called log.Fatal: {}\", " +
 		"String::from_utf8_lossy(" + e.errorByteView("err") +
 		")), None => panic!(\"Go Example called log.Fatal: <nil>\") }; }\n"
+}
+
+// All retained uses of this Go package alias must be the exact stdout
+// identifiers already proved for selected stream Example roots.
+func (c *Compiler) exactExampleStdoutImport(p *Package, im *ast.ImportSpec) bool {
+	o := testImportObject(p, im)
+	if o == nil {
+		return false
+	}
+	seen := false
+	for id, use := range p.Info.Uses {
+		if use != o {
+			continue
+		}
+		if !c.exampleStdoutUses[id] {
+			return false
+		}
+		seen = true
+	}
+	return seen
 }

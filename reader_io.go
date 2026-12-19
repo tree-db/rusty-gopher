@@ -248,6 +248,9 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			if method == "" {
 				e.reject(n, "writer supports only Write and Close")
 			}
+			if e.exampleStreamClosePlan != nil && e.exampleStreamClosePlan.writes[n] {
+				e.c.noteByteContentsArgument(n.Args[0])
+			}
 			e.c.usesWriterIO = true
 		} else if method == "" {
 			e.reject(n, "reader supports only Read and ReadAt")

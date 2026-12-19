@@ -487,6 +487,9 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	}
 	c.files["src/go_string.rs"] = []byte(strings.Replace(src, before, after, 1))
 	runtime := exampleRuntime
+	if len(c.exampleStreamCloses) != 0 {
+		runtime += exampleStreamCloseRuntime
+	}
 	if c.usesExampleIntSlice {
 		runtime += exampleIntSliceRuntime
 	}
