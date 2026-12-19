@@ -1,0 +1,107 @@
+{
+  "pin": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "source": "f44c127fc84cbc2491665fcf2dfdb08571f925fa2072777130d9b390001c1aec",
+  "compiler": "d544af20ca242ae0b64dae0b4dea4acbb1287b7613dad1e85093702a6b56fd08",
+  "rows": [
+    {
+      "case": "original",
+      "profile": "debug",
+      "stdout_sha256": "80e6c99de5a08292fcb5d4193e33ab68d01822fbbf956b98fabc52a8c233bbd8"
+    },
+    {
+      "case": "original",
+      "profile": "release",
+      "stdout_sha256": "80e6c99de5a08292fcb5d4193e33ab68d01822fbbf956b98fabc52a8c233bbd8"
+    },
+    {
+      "case": "old",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "xml.go",
+        "line": 7,
+        "column": 2,
+        "detail": "unsupported import encoding/xml"
+      }
+    },
+    {
+      "case": "heap",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "xml.go",
+        "line": 30,
+        "column": 1,
+        "detail": "closed XML record round-trip requires pinned Go1.26.3 Linux amd64-v1 with default append profile"
+      }
+    },
+    {
+      "case": "tagged-live",
+      "profile": "debug",
+      "stdout_sha256": "0d37237b19e77fa3b578921fa7dd5288997f7698ec56dbd841ef6f73814ae60a"
+    },
+    {
+      "case": "tagged-live",
+      "profile": "release",
+      "stdout_sha256": "0d37237b19e77fa3b578921fa7dd5288997f7698ec56dbd841ef6f73814ae60a"
+    },
+    {
+      "case": "external-xml",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 10,
+        "detail": "unsupported import encoding/xml"
+      }
+    },
+    {
+      "case": "warm-decode",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 10,
+        "detail": "unsupported import encoding/xml"
+      }
+    },
+    {
+      "case": "ambiguous-tags",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 10,
+        "detail": "unsupported import encoding/xml"
+      }
+    },
+    {
+      "case": "invalid-prefix",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 10,
+        "detail": "unsupported import encoding/xml"
+      }
+    },
+    {
+      "case": "empty-wrapper",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 10,
+        "detail": "unsupported import encoding/xml"
+      }
+    },
+    {
+      "case": "observed-marshal-err",
+      "diagnostic": {
+        "code": "unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 10,
+        "detail": "unsupported import encoding/xml"
+      }
+    }
+  ]
+}

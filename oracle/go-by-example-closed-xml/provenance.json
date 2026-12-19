@@ -1,0 +1,45 @@
+{
+  "compiler_source_commit": "18aa51ed1d32896b2d9c03c7b9c22cbec4eccc36",
+  "compiler_source_tree": "0647affc983842f9ca572508de7316741ac2e8c1",
+  "go": "go1.26.3 linux/amd64-v1 default",
+  "rust": "1.93.1 debug and opt-level 2; exact compiler pin in verifier",
+  "compiler_sha256": "d544af20ca242ae0b64dae0b4dea4acbb1287b7613dad1e85093702a6b56fd08",
+  "compiler_actual_approved_plan": [
+    "weak",
+    "unique",
+    "net/netip",
+    "net/url",
+    "text/template/parse",
+    "main"
+  ],
+  "preceding_compiler_sha256": "313517feeb62e5c20ca250c05a8d5bea40c167f011b4bce50b93eac8d6ccc7d3",
+  "verifier_blob": "30bbab864411bc55d378f2ee36b613dc2600f237",
+  "original_source_git_blob": "858a8b8c3513c383ceba8b27b1f7a6baf7b2aefe",
+  "upstream_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "exact_fixture_dry_packages": {
+    "warm-decode": [
+      "main"
+    ],
+    "tagged-live": [
+      "main"
+    ],
+    "original": [
+      "main"
+    ],
+    "observed-marshal-err": [
+      "main"
+    ],
+    "invalid-prefix": [
+      "main"
+    ],
+    "external-xml": [
+      "main"
+    ],
+    "empty-wrapper": [
+      "main"
+    ],
+    "ambiguous-tags": [
+      "main"
+    ]
+  }
+}

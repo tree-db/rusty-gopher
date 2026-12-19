@@ -1,0 +1,21 @@
+<spec counter="-9223372036854775808"><label>&lt;&amp;&#34;&#39;&#xD;&#xA;&#x9;��🍃</label><value>a&amp;b</value><value></value><value>x�y</value></spec>
+<?xml version="1.0" encoding="UTF-8"?>
+<spec counter="-9223372036854775808"><label>&lt;&amp;&#34;&#39;&#xD;&#xA;&#x9;��🍃</label><value>a&amp;b</value><value></value><value>x�y</value></spec>
+Label=<&"'
+	��🍃 count=-9223372036854775808 list=[a&b  x�y] %
+	<pair>
+	  <middle>
+	    <line>
+	      <spec counter="-9223372036854775808">
+	        <label>late&lt;&amp;</label>
+	        <value>a&amp;b</value>
+	        <value></value>
+	        <value>x�y</value>
+	      </spec>
+	      <spec counter="9223372036854775807">
+	        <label>other</label>
+	        <value>🙂</value>
+	      </spec>
+	    </line>
+	  </middle>
+	</pair>

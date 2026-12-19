@@ -60,6 +60,8 @@ type Compiler struct {
 	stockTextTemplate bool
 	stockURL, stockURLNet bool
 	nativeURL *nativeURLPlan
+	stockNativeXML bool
+	nativeXML *closedXMLPlan
 	nativeTextTemplates *nativeTemplatePlan
 	terminalExit *terminalExitPlan
 	usesSleepingSelect bool
@@ -854,6 +856,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				c.stockURLNet = true
 			case "net/url":
 				c.stockURL = true
+			case "encoding/xml":
+				c.stockNativeXML = true
 			case "os":
 				c.stockAdvancedStderr = true
 				c.stockProcessOS = true
@@ -4340,6 +4344,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if p := e.c.nativeStdinLines; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeTextTemplates; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeURL; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeXML; p != nil {
+		if f == p.main { return p.body, true }
+		if p.methods[f] { return "", false }
+	}
 	if p := e.c.terminalExit; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
@@ -4630,6 +4638,7 @@ func (c *Compiler) emit() {
 	c.collectNativeStdinLines()
 	c.collectNativeTextTemplates()
 	c.collectNativeURL()
+	c.collectNativeXML()
 	c.collectTerminalExit()
 	c.collectNativeFlagCommand()
 	c.collectStaticEmbedCommand()
@@ -4782,6 +4791,7 @@ func (c *Compiler) emit() {
 	c.emitNativeStdinLines(&top)
 	c.emitNativeTextTemplates(&top)
 	c.emitNativeURL(&top)
+	c.emitNativeXML(&top)
 	if len(c.boundedChannelCode) != 0 || c.usesSleepingSelect {
 		top.WriteString("pub mod go_channel;\n")
 		c.files["src/go_channel.rs"] = []byte(boundedChannelRuntime)
@@ -4903,6 +4913,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeStdinLines; p != nil && p.imports[im] { continue }
 							if p := c.nativeTextTemplates; p != nil && p.imports[im] { continue }
 							if p := c.nativeURL; p != nil && p.imports[im] { continue }
+							if p := c.nativeXML; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
@@ -4921,6 +4932,7 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if d.Tok == token.TYPE {
+						if c.isNativeXMLFile(f) { continue }
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
 							if c.linkedIntList != nil && c.linkedIntList.decls[a] {
