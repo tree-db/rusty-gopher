@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"recursion.go","line":11,"column":6,"detail":"recursive local may only be directly called after binding"}

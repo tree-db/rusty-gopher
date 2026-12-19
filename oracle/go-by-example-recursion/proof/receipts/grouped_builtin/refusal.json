@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"recursion.go","line":11,"column":24,"detail":"parenthesized builtin is not lowered with native scalar recursive local recurrence: len"}
