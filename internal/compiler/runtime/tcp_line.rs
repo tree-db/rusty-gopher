@@ -256,16 +256,29 @@ fn report_worker_launch<T>(result: io::Result<T>, report: impl FnOnce(&[u8])) {
 
 type TextFormat = (&'static [u8], &'static [u8]);
 
-fn line_reply(mut sock: TcpStream, delim: u8, reply: TextFormat, read_err: TextFormat, write_err: TextFormat) {
-    let local = sock.local_addr().map(go_tcp_addr).unwrap_or_default();
-    let peer = sock.peer_addr().map(go_tcp_addr).unwrap_or_default();
+struct AcceptedEndpoints {
+    local: Option<SocketAddr>,
+    peer: SocketAddr,
+}
+
+impl AcceptedEndpoints {
+    fn io_message(&self, operation: &[u8], format: TextFormat, errno: c_int) -> Vec<u8> {
+        let local = self.local.map(go_tcp_addr);
+        let peer = go_tcp_addr(self.peer);
+        // Go's OpError prints an arrow only when both endpoints are present.
+        let (source, arrow) = local.as_deref().map_or((b"".as_slice(), b"".as_slice()), |a| (a, b"->"));
+        [format.0, operation, b" tcp ", source, arrow, &peer,
+            b": ", operation, b": ", &errno_text(errno), format.1].concat()
+    }
+}
+
+fn line_reply(mut sock: TcpStream, endpoints: AcceptedEndpoints, delim: u8, reply: TextFormat, read_err: TextFormat, write_err: TextFormat) {
     let mut line = Vec::new();
     // Match stock Go bufio.NewReader's read-ahead, not Rust's default.
     let result = BufReader::with_capacity(4096, &mut sock).read_until(delim, &mut line);
     match result {
         Err(e) => {
-            log(&[read_err.0, b"read tcp ", &local, b"->", &peer,
-                b": read: ", &errno_text(e.raw_os_error().unwrap_or(5)), read_err.1].concat());
+            log(&endpoints.io_message(b"read", read_err, e.raw_os_error().unwrap_or(5)));
             return;
         }
         Ok(_) if line.last()!=Some(&delim) => {
@@ -279,8 +292,7 @@ fn line_reply(mut sock: TcpStream, delim: u8, reply: TextFormat, read_err: TextF
     let message = crate::go_std::strings_to_upper(trimmed);
     let result = [reply.0, message.bytes(), reply.1].concat();
     if let Err(e) = sock.write_all(&result) {
-        log(&[write_err.0, b"write tcp ",&local,b"->",&peer,
-            b": write: ",&errno_text(e.raw_os_error().unwrap_or(5)),write_err.1].concat());
+        log(&endpoints.io_message(b"write", write_err, e.raw_os_error().unwrap_or(5)));
     }
 }
 
@@ -295,13 +307,17 @@ pub(crate) fn serve(addr:&str,listen_err:&[u8],accept_err:&[u8],delim:u8,reply:T
     let bind = ln.local_addr().map(go_tcp_addr).unwrap_or_else(|_|addr.as_bytes().to_vec());
     loop {
         match ln.accept() {
-            Ok((s,_)) => {
+            Ok((s, peer)) => {
+                // As in Go's netFD.accept, capture the local endpoint now and
+                // retain the peer returned by accept. Diagnostics need neither
+                // a later peer query nor address formatting on the happy path.
+                let endpoints = AcceptedEndpoints { local: s.local_addr().ok(), peer };
                 accepted_tcp_defaults(|level, name, value| socket_int_option(s.as_fd(), level, name, value));
                 // A successful worker owns the connection until EOF or one
                 // reply. If launch fails, the unstarted closure drops its
                 // socket and the main listener and other workers stay alive.
                 report_worker_launch(
-                    std::thread::Builder::new().spawn(move || line_reply(s,delim,reply,read_err,write_err)),
+                    std::thread::Builder::new().spawn(move || line_reply(s,endpoints,delim,reply,read_err,write_err)),
                     log,
                 );
             }
@@ -340,6 +356,17 @@ mod diagnostic_tests {
         });
         assert_eq!(named.as_slice(), b"[fe80::1%eth\xff]:7090");
         assert_eq!(tcp_addr_with_zone(addr, |_| None).as_slice(), b"[fe80::1%7]:7090");
+    }
+
+    #[test]
+    fn connection_diagnostic_uses_the_captured_endpoints() {
+        let peer = "[::ffff:127.0.0.1]:43210".parse().unwrap();
+        let addresses = AcceptedEndpoints { local: Some("127.0.0.1:8090".parse().unwrap()), peer };
+        assert_eq!(addresses.io_message(b"read", (b"Read error: ", b"!"), 5).as_slice(),
+            b"Read error: read tcp 127.0.0.1:8090->127.0.0.1:43210: read: input/output error!");
+        let peer_only = AcceptedEndpoints { local: None, peer };
+        assert_eq!(peer_only.io_message(b"write", (b"Write error: ", b""), 32).as_slice(),
+            b"Write error: write tcp 127.0.0.1:43210: write: broken pipe");
     }
 
     #[test]

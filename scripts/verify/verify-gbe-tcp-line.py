@@ -69,7 +69,7 @@ def build(tag,d):
     return out
 orig=build("original",original)
 note("Original byte-exact wildcard source: Go and both Rust profiles built, NOT executed.")
-diagnostic_count=9
+diagnostic_count=10
 for profile in ("debug","release"):
     release=["--release"] if profile=="release" else []
     output=run(["cargo","test","--offline","--locked",*release,"--","go_tcp_line::diagnostic_tests"],
