@@ -30,8 +30,9 @@ ordinary read/seek error mapping. The fatal check writes the exact
 supported first-line panic payload to stderr, preserves prior stdout
 and exits 2; Go's runtime-dependent stack frames are not reproduced.
 A public/nonprivate TMPDIR, symlinks, device or other special files,
-concurrent filesystem modifications, and unknown OS errors are outside
-the proof. This profile is not a generic filesystem sandbox.
+concurrent filesystem modifications, Linux file leases (including an
+`EAGAIN` on nonblocking open), and unknown OS errors are outside the proof.
+The native implementation deliberately does not retry with a blocking open. This profile is not a generic filesystem sandbox.
 
     python3 -I verify-gbe-reading-files.py EXISTING_COMPILER PINNED_GOBYEXAMPLE NEW_EVIDENCE
 
