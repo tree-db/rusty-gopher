@@ -1,0 +1,15 @@
+before: x=y  
+after: last ÿ raw
+ZZ
+BAR
+FOO
+ÿ
+EMPTY
+NEW
+ZZ
+BAR
+FOO
+ÿ
+EMPTY
+NEW
+tail

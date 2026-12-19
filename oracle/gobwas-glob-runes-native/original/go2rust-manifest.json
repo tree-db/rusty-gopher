@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "util/runes/runes.go",
+      "rust": "src/ported/util/runes/runes.rs",
+      "package": "github.com/gobwas/glob/util/runes",
+      "role": "production",
+      "sha256": "974f4f7ed8b7c7164816e622f5f18ae05d4d63ef03b843728d7a8a5c843a4f7a"
+    },
+    {
+      "go": "util/runes/runes_test.go",
+      "rust": "src/ported/util/runes/runes_test.rs",
+      "package": "github.com/gobwas/glob/util/runes",
+      "role": "test",
+      "sha256": "6ce50e8894d7584e34612782871cd84be174b39619982efcccda8d761a79aecc"
+    }
+  ],
+  "not_selected": null
+}

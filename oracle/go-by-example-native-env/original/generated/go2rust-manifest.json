@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "environment-variables.go",
+      "rust": "src/ported/environment-variables.rs",
+      "package": "example.invalid/envproof",
+      "role": "production",
+      "sha256": "1c8d6019811e77ed15c09a95913e3e60361382c6a8255af2c7a7c4ce3c522f21"
+    }
+  ],
+  "not_selected": null
+}

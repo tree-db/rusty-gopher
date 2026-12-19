@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "fixture_test.go",
+      "rust": "src/ported/fixture_test.rs",
+      "package": "replay.invalid/rune-fixtures",
+      "role": "test",
+      "sha256": "1a965bb5be921f50fc0db7efc70fdf4c5f64bc1200a1321320cb1023a71cf579"
+    },
+    {
+      "go": "source.go",
+      "rust": "src/ported/source.rs",
+      "package": "replay.invalid/rune-fixtures",
+      "role": "production",
+      "sha256": "c9f09e0a76fbbf83847013f7d79aa09c1566778489cc499e76e3e5d72b1c8db6"
+    }
+  ],
+  "not_selected": null
+}

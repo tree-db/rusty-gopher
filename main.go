@@ -62,6 +62,7 @@ type Compiler struct {
 	nativeURL *nativeURLPlan
 	stockNativeXML bool
 	nativeXML *closedXMLPlan
+	nativeEnv *closedEnvPlan
 	nativeMutex *closedMutexPlan
 	nativeTextTemplates *nativeTemplatePlan
 	terminalExit *terminalExitPlan
@@ -460,6 +461,10 @@ type Compiler struct {
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
 	testRuneTables         map[*types.Var]bool
+	runeCtorTables         map[*types.Var]bool
+	runeCtorCallbackSigs   map[*types.Signature]bool
+	runeCtorDiagnostics    map[ast.Expr]bool
+	usesRuneCtorQuote      bool
 	testFixtureReadOrder   bool
 	testErrorRows          map[*types.Struct]bool
 	mixedLocalByteOrder    bool
@@ -2346,6 +2351,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					sig, ok := info.TypeOf(n.Fun).(*types.Signature)
 					if !ok || n.Ellipsis.IsValid() || len(n.Args) != sig.Params().Len() {
 						e.reject(n, "invalid direct test callback arguments")
+					}
+					if e.c.runeCtorCallbackSigs[sig] {
+						e.checkSiblingTrapOrder(n.Args, "rune fixture callback arguments mix calls with potentially trapping operands")
 					}
 					var args []string
 					for i, a := range n.Args {
@@ -4342,6 +4350,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if p := e.c.nativeEnv; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeStdinLines; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeTextTemplates; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeURL; p != nil && f == p.main { return p.body, true }
@@ -4644,6 +4653,7 @@ func (c *Compiler) emit() {
 	c.collectNativeTextTemplates()
 	c.collectNativeURL()
 	c.collectNativeXML()
+	c.collectNativeEnvCommand()
 	c.collectNativeMutexCounters()
 	c.collectTerminalExit()
 	c.collectNativeFlagCommand()
@@ -4756,6 +4766,7 @@ func (c *Compiler) emit() {
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
 	c.collectTestRuneRows()
+	c.collectRuneConstructorTables()
 	c.collectProjectedTestBytes()
 	c.collectLiteralTestBytes()
 	c.collectMutableRecords()
@@ -4798,6 +4809,10 @@ func (c *Compiler) emit() {
 	c.emitNativeTextTemplates(&top)
 	c.emitNativeURL(&top)
 	c.emitNativeXML(&top)
+	if c.nativeEnv != nil {
+		top.WriteString("mod go_env_command;\n")
+		c.files["src/go_env_command.rs"] = []byte(nativeEnvRuntime)
+	}
 	if len(c.boundedChannelCode) != 0 || c.usesSleepingSelect {
 		top.WriteString("pub mod go_channel;\n")
 		c.files["src/go_channel.rs"] = []byte(boundedChannelRuntime)
@@ -4920,6 +4935,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeTextTemplates; p != nil && p.imports[im] { continue }
 							if p := c.nativeURL; p != nil && p.imports[im] { continue }
 							if p := c.nativeXML; p != nil && p.imports[im] { continue }
+							if p := c.nativeEnv; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
@@ -5262,6 +5278,9 @@ func (c *Compiler) emit() {
 	c.emitRuneText()
 	if len(c.localRuneSlices) != 0 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], localRuneSliceRuntime...)
+	}
+	if c.usesRuneCtorQuote {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], runeCtorQuoteRuntime...)
 	}
 	if c.usesOwnedRuneVectors {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedLocalRuneRuntime()...)

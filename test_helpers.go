@@ -120,7 +120,7 @@ func (e Emitter) callbackRust(sig *types.Signature, n ast.Node) string {
 	var args []string
 	for i := 0; i < sig.Params().Len(); i++ {
 		t := e.actualType(sig.Params().At(i).Type())
-		if !e.c.checkPlainRecord(t, false) {
+		if !e.c.checkPlainRecord(t, false) && !(e.c.runeCtorCallbackSigs[sig] && testRuneSlice(t)) {
 			e.reject(n, "test callback requires scalar or flat record arguments")
 		}
 		args = append(args, e.valueType(t, n))
