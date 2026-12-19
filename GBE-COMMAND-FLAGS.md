@@ -35,7 +35,7 @@ THIRD_PARTY_NOTICES.md.
 
 Qualification (source-only until run): on pinned Go1.26.3/Rust1.93.1, pass
 before/after compiler binaries, the pinned upstream checkout (or byte-pinned
-extracted tree) and a fresh receipt path to `python3 verify-gbe-command-flags.py`.
+extracted tree) and a fresh receipt path to `python3 -I verify-gbe-command-flags.py`.
 It verifies source hashes at the original example paths. Each example is
 built in a separate synthetic module containing only its original Go file.
 The verifier checks old refusals and compares complete raw stdout, stderr

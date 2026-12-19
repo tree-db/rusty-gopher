@@ -10,7 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-assert __debug__
+if not __debug__:
+    raise SystemExit("verification requires assertions; remove Python -O")
 PIN = "0383d41ee84bd75e07cd5603944af1613477f421"
 ORIGINALS = {
     "command-line-flags": (
