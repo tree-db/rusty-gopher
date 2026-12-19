@@ -155,7 +155,7 @@ def main():
         gp=case/'go'
         gp.mkdir()
         (gp/'go.mod').write_text('module example.invalid/timedworkerproof\n\ngo '+('1.21' if slug=='waitgroups-old-capture' else '1.26.3')+'\n')
-        source_name='main.go'
+        source_name=f'{slug}.go' if slug in ORIGINAL else 'main.go'
         (gp/source_name).write_bytes(source)
         gen=case/'generated'
         with tempfile.TemporaryDirectory(prefix='temp.',dir=case) as temp:

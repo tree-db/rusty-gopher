@@ -2,7 +2,8 @@
 """Unchanged Go by Example Embed Directive and private raw-asset guard controls."""
 import hashlib,json,os,shutil,subprocess,sys,tempfile
 from pathlib import Path
-assert __debug__
+if not __debug__:
+    raise SystemExit("embed verifier requires active assertions")
 PIN="0383d41ee84bd75e07cd5603944af1613477f421"
 ORIGINAL="embed-directive.go"
 PINS={
