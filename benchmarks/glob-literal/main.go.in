@@ -5,6 +5,7 @@ import (
 	core "github.com/ryanuber/go-glob"
 	"os"
 	"runtime"
+	"strings"
 	"strconv"
 	"time"
 )
@@ -26,6 +27,12 @@ func main() {
 		pattern = "*"
 	case "raw":
 		pattern, subject = "*\xff\x00*", "x\xff\x00"
+	case "long-late":
+		pattern, subject = "*needle*", strings.Repeat("a", 8192)+"needle"
+	case "long-absent":
+		pattern, subject = "*needle*", strings.Repeat("a", 8192)
+	case "long-overlap":
+		pattern, subject = "*aaabaaa*", strings.Repeat("a", 8192)
 	}
 	no := subject + "-"
 	var sum, elapsed uint64
