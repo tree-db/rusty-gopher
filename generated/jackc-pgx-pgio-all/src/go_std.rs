@@ -4,7 +4,10 @@ use crate::go_slice::Slice;
 use std::rc::Rc;
 
 pub fn index_byte(src: Slice<u8>, key: u8) -> i64 {
-    src.with_values(|bytes| {
+    src.with_values(|bytes| index_byte_values(bytes, key))
+}
+
+pub(crate) fn index_byte_values(bytes: &[u8], key: u8) -> i64 {
         for (i, &value) in bytes.iter().take(24).enumerate() {
             if value == key {
                 return i as i64;
@@ -12,7 +15,6 @@ pub fn index_byte(src: Slice<u8>, key: u8) -> i64 {
         }
         let Some(tail) = bytes.get(24..) else { return -1; };
         index_byte_tail(tail, key).map_or(-1, |i| (24 + i) as i64)
-    })
 }
 
 #[inline(never)]

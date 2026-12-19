@@ -399,6 +399,7 @@ type Compiler struct {
 	usesItoa, itoaOrder  bool
 	usesStd              bool
 	usesByteIndexByte    bool
+	usesReceiverIndexByte bool
 	usesStable           bool
 	usesSortInterface    bool
 	sortInterfaceOrder   bool
@@ -3021,6 +3022,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						adapter = "repeat_bytes"
 						e.c.usesBytesRepeat = true
 					case "bytes.IndexByte":
+						if code := e.emitReceiverIndexByte(n); code != "" {
+							return code
+						}
 						adapter = "index_byte"
 						e.c.usesByteIndexByte = true
 					case "unicode/utf8.RuneCountInString":
@@ -5532,7 +5536,9 @@ func (c *Compiler) emit() {
 		top.WriteString("pub mod go_std;\n")
 		coreStd := stdRuntime
 		if c.usesByteIndexByte {
-			coreStd = strings.Replace(coreStd, scalarIndexByteRuntime, wordIndexByteRuntime, 1)
+			indexRuntime := wordIndexByteRuntime
+			if c.usesReceiverIndexByte { indexRuntime = receiverIndexByteRuntime() }
+			coreStd = strings.Replace(coreStd, scalarIndexByteRuntime, indexRuntime, 1)
 		}
 		if c.usesBorrowedParseHex {
 			coreStd += parseUintHexBytesRuntime

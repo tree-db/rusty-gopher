@@ -1,0 +1,29 @@
+package main
+
+import("fmt";w "example.invalid/window")
+
+func show(call func() int) {
+ defer func(){if recover()!=nil {fmt.Println("panic")}}()
+ fmt.Println(call())
+}
+
+func main(){
+ var nilCursor *w.Cursor
+ show(nilCursor.Find)
+ for j:=0;j<1024;j++ {
+  raw:=make([]byte,77)
+  for i:=range raw {raw[i] = byte(1+(i*37+j*19)%254)}
+  raw[j%len(raw)] = 0
+  raw[(j*5+3)%len(raw)] = 255
+  for _,lo:=range []int{0,1,17,35} {
+   for _,hi:=range []int{35,64,77} {
+    for _,c:=range [][]byte{nil, raw[lo:hi],raw[lo:hi:hi]} {
+     for _,start:=range []int{-1,0,1,23,len(c),len(c)+1} {
+      r:=w.New(c,start)
+      show(r.Find);show(r.FindFF);show(func()int{return r.Dynamic(0)})
+     }
+    }
+   }
+  }
+ }
+}
