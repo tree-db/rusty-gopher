@@ -109,6 +109,8 @@ def main():
     ap.add_argument("compiler", type=Path)
     ap.add_argument("compiler_sha")
     ap.add_argument("new_output", type=Path)
+    ap.add_argument("--omit-cold-loopvar-debug", action="store_true",
+                    help="record only the GOCOMPILEDEBUG control as not run for a stock-only warm cache")
     a = ap.parse_args()
     repo = a.reviewed_snapshot.resolve(strict=True)
     compiler = a.compiler.resolve(strict=True)
@@ -150,6 +152,10 @@ def main():
     nat={'PATH':str(tools),'HOME':str(out),'LANG':'C.UTF-8','TZ':'UTC'}
     records=[]
     for slug,source in fixture.items():
+        if a.omit_cold_loopvar_debug and slug=="waitgroups-loopvar-debug":
+            records.append(dict(case=slug, status="not run", source_sha256=digest(source),
+                                reason="GOCOMPILEDEBUG changes standard library cache keys; stock-only warm run"))
+            continue
         case=out/slug
         case.mkdir()
         gp=case/'go'
