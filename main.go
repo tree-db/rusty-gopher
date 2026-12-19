@@ -143,6 +143,9 @@ type Compiler struct {
 	sliceCompoundOrder       bool
 	usesSliceCompound        bool
 	standardFmtErrors        bool
+	standardLiteralStrconv  bool
+	standardLiteralMath     bool
+	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
 	standardErrorQueries     bool
 	usesLegacyParseError     bool
 	usesParseUintDecimal64    bool
@@ -782,6 +785,10 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			switch p.ImportPath {
 			case "fmt":
 				c.standardFmtErrors = true
+			case "strconv":
+				c.standardLiteralStrconv = true
+			case "math":
+				c.standardLiteralMath = true
 			case "path/filepath":
 				c.standardLexicalFilepath = true
 			case "strings":
@@ -2261,6 +2268,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if code := e.mapsCloneCall(n); code != "" {
 			return code
 		}
+		if code := e.literalNumericCall(n); code != "" {
+			return code
+		}
 		if code := e.mapsEqualCall(n); code != "" {
 			return code
 		}
@@ -3163,6 +3173,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = closedValueInterfaceFeature
 		case e.c.mapConsumerGraph():
 			guardedBuiltinGraph = mapConsumersFeature
+		case len(e.c.literalNumericCalls) != 0:
+			guardedBuiltinGraph = literalNumericFeature
 		case len(e.c.privateStringAppends) != 0:
 			guardedBuiltinGraph = privateStringAppendFeature
 		case len(e.c.staticNominalStringReads) != 0:
@@ -4479,6 +4491,7 @@ func (c *Compiler) emit() {
 	c.collectVariadicIntStdout()
 	c.collectNativePrintfs()
 	c.collectErrorPrints()
+	c.collectLiteralNumericCalls()
 	c.collectRecordPrints()
 	c.collectMapValueConsumers()
 	c.collectSliceClearOrder()
