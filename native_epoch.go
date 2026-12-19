@@ -19,23 +19,26 @@ const epochMinSecond int64 = -62135596800
 const epochMaxSecond int64 = 253402300799
 
 type nativeEpochPlan struct {
-	main    *ast.FuncDecl
-	body    string
-	imports map[*ast.ImportSpec]bool
+	main       *ast.FuncDecl
+	body       string
+	imports    map[*ast.ImportSpec]bool
+	timeValues bool
 }
 
 type epochValue struct {
-	code   string
-	stamp  bool
-	lo, hi int64 // whole seconds for stamps, exact conservative values for integers
+	code           string
+	stamp, mayMono bool
+	facet          epochFacet
+	lo, hi         int64 // whole seconds for stamps, exact conservative values for integers
 }
 
 type epochLowerer struct {
-	p                  *Package
-	stock              *types.Package
-	timeType           types.Type
-	locals             map[*types.Var]epochValue
-	hasClock, hasStamp bool
+	p                              *Package
+	stock                          *types.Package
+	timeType                       types.Type
+	locals                         map[*types.Var]epochValue
+	hasClock, hasStamp, hasTimeOps bool
+	needsDuration, needsFloat      bool
 }
 
 func epochFloor(v, unit int64) int64 {
@@ -50,8 +53,12 @@ func (l *epochLowerer) value(x ast.Expr) (epochValue, bool) {
 	x = ast.Unparen(x)
 	info := l.p.Info
 	tv := info.Types[x]
+	if tv.Value != nil && tv.Value.Kind() == constant.Bool && types.Identical(types.Default(tv.Type), types.Typ[types.Bool]) {
+		return epochValue{code: tv.Value.String(), facet: epochBool}, true
+	}
+	isDuration := tv.Type != nil && types.Identical(tv.Type, l.timeNamed("Duration"))
 	if tv.Value != nil && tv.Value.Kind() == constant.Int &&
-		(types.Identical(tv.Type, types.Typ[types.Int64]) || types.Identical(tv.Type, types.Typ[types.Int]) ||
+		(isDuration || types.Identical(tv.Type, types.Typ[types.Int64]) || types.Identical(tv.Type, types.Typ[types.Int]) ||
 			types.Identical(tv.Type, types.Typ[types.UntypedInt])) {
 		v, ok := constant.Int64Val(tv.Value)
 		if ok {
@@ -60,7 +67,11 @@ func (l *epochLowerer) value(x ast.Expr) (epochValue, bool) {
 			if v == math.MinInt64 {
 				text = "i64::MIN"
 			}
-			return epochValue{text, false, v, v}, true
+			r := epochValue{code: text, lo: v, hi: v}
+			if isDuration {
+				r.facet = epochDuration
+			}
+			return r, true
 		}
 	}
 	if id, ok := x.(*ast.Ident); ok {
@@ -68,9 +79,15 @@ func (l *epochLowerer) value(x ast.Expr) (epochValue, bool) {
 		bound, ok := l.locals[v]
 		return bound, ok
 	}
+	if unary, ok := x.(*ast.UnaryExpr); ok {
+		return l.durationNegation(unary)
+	}
 	call, _ := x.(*ast.CallExpr)
 	if call == nil || call.Ellipsis.IsValid() {
 		return epochValue{}, false
+	}
+	if v, ok := l.extendedTimeValue(call); ok {
+		return v, true
 	}
 	if obj, name := exactFlagQualified(l.p, call.Fun, "time"); obj != nil {
 		f, _ := obj.(*types.Func)
@@ -91,7 +108,7 @@ func (l *epochLowerer) value(x ast.Expr) (epochValue, bool) {
 		var args []epochValue
 		for i, x := range call.Args {
 			v, ok := l.value(x)
-			if !ok || v.stamp || !types.Identical(sig.Params().At(i).Type(), types.Typ[types.Int64]) {
+			if !ok || v.stamp || v.facet != epochInteger || !types.Identical(sig.Params().At(i).Type(), types.Typ[types.Int64]) {
 				return epochValue{}, false
 			}
 			args = append(args, v)
@@ -99,7 +116,7 @@ func (l *epochLowerer) value(x ast.Expr) (epochValue, bool) {
 		r := epochValue{stamp: true, lo: epochMinSecond, hi: epochMaxSecond}
 		switch name {
 		case "Now":
-			l.hasClock = true
+			l.hasClock, r.mayMono = true, true
 			r.code = "crate::go_utc_epoch::Stamp::now(&_g_epoch_boot)"
 		case "Unix":
 			base, ns := args[0], args[1]
@@ -227,6 +244,7 @@ func (c *Compiler) collectNativeEpoch() {
 		}
 		l.timeType = t.Type()
 		var body strings.Builder
+		aliases := map[*types.Var]bool{}
 		for _, stmt := range plan.main.Body.List {
 			switch n := stmt.(type) {
 			case *ast.EmptyStmt:
@@ -236,12 +254,21 @@ func (c *Compiler) collectNativeEpoch() {
 				}
 				id, _ := n.Lhs[0].(*ast.Ident)
 				obj, _ := p.Info.Defs[id].(*types.Var)
-				v, ok := l.value(n.Rhs[0])
-				if !ok || obj == nil || id.Name == "_" {
+				if obj == nil || id.Name == "_" {
 					return
 				}
-				if v.stamp && !types.Identical(obj.Type(), l.timeType) ||
-					!v.stamp && !types.Identical(obj.Type(), types.Typ[types.Int64]) && !types.Identical(obj.Type(), types.Typ[types.Int]) {
+				if x, _ := exactFlagQualified(p, n.Rhs[0], "fmt"); x != nil {
+					fn, _ := x.(*types.Func)
+					if !plainPrintlnIdentity(fn) || !types.Identical(obj.Type(), fn.Type()) {
+						return
+					}
+					// A fresh exact function binding with zero capture; no
+					// grammar path exists to reassign or escape the value.
+					aliases[obj] = true
+					continue
+				}
+				v, ok := l.value(n.Rhs[0])
+				if !ok || !l.epochCanBind(obj.Type(), v) {
 					return
 				}
 				symbol := fmt.Sprintf("_g_epoch_v%d", len(l.locals))
@@ -250,15 +277,21 @@ func (c *Compiler) collectNativeEpoch() {
 				l.locals[obj] = v
 			case *ast.ExprStmt:
 				call, _ := ast.Unparen(n.X).(*ast.CallExpr)
-				if call == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() ||
-					!plainPrintlnIdentity(c.standardImportedFunc(p, call)) {
+				if call == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
 					return
+				}
+				if !plainPrintlnIdentity(c.standardImportedFunc(p, call)) {
+					id, _ := ast.Unparen(call.Fun).(*ast.Ident)
+					obj, _ := p.Info.Uses[id].(*types.Var)
+					if !aliases[obj] {
+						return
+					}
 				}
 				v, ok := l.value(call.Args[0])
 				if !ok {
 					return
 				}
-				fmt.Fprintf(&body, "println!(\"{}\", %s);\n", v.code)
+				body.WriteString(l.epochPrint(v))
 			default:
 				return
 			}
@@ -277,6 +310,14 @@ func (c *Compiler) collectNativeEpoch() {
 			head += "let _g_epoch_boot = std::time::Instant::now();\n"
 		}
 		plan.body = head + body.String() + "}\n"
+		plan.timeValues = l.hasTimeOps
+		if l.needsDuration {
+			c.usesStockDurationText = true
+		}
+		if l.needsFloat {
+			c.usesFloat, c.floatProduction = true, true
+			c.usesGoShortestFloat, c.usesDefaultFloatPrint64 = true, true
+		}
 		c.stampNativeEpoch()
 		c.nativeEpoch = plan
 	}
@@ -310,7 +351,11 @@ func (c *Compiler) stampNativeEpoch() {
 func (c *Compiler) emitNativeEpoch(top *strings.Builder) {
 	if c.nativeEpoch != nil {
 		top.WriteString("mod go_utc_epoch;\n")
-		c.files["src/go_utc_epoch.rs"] = []byte(nativeEpochRuntime)
+		runtime := nativeEpochRuntime
+		if c.nativeEpoch.timeValues {
+			runtime += nativeTimeValuesRuntime
+		}
+		c.files["src/go_utc_epoch.rs"] = []byte(runtime)
 	}
 }
 
