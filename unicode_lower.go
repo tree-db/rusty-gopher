@@ -10,11 +10,15 @@ import (
 // Unicode tables. Rust's char::to_lowercase may expand one rune into
 // several scalars; strings.ToLower uses Go's simple unicode.ToLower.
 func goSimpleLowerTable() (string, int) {
+	return goSimpleCaseTable("GO_SIMPLE_LOWER", unicode.ToLower)
+}
+
+func goSimpleCaseTable(name string, mapping func(rune) rune) (string, int) {
 	type run struct{ lo, hi, delta rune }
 	var ranges []run
 	for _, r := range unicode.CaseRanges {
 		for u := rune(r.Lo); u <= rune(r.Hi); u++ {
-			v := unicode.ToLower(u)
+			v := mapping(u)
 			if u == v {
 				continue
 			}
@@ -26,7 +30,7 @@ func goSimpleLowerTable() (string, int) {
 		}
 	}
 	var out strings.Builder
-	out.WriteString("const GO_SIMPLE_LOWER: &[(i32,i32,i32)] = &[\n")
+	fmt.Fprintf(&out, "const %s: &[(i32,i32,i32)] = &[\n", name)
 	for _, r := range ranges {
 		fmt.Fprintf(&out, "(%d,%d,%d),\n", r.lo, r.hi, r.delta)
 	}

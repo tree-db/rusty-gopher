@@ -254,6 +254,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "test-only Go commands"
 	case len(c.plainSlicePrints) != 0:
 		feature = plainSlicePrintGraph
+	case len(c.closedPrintlnCalls) != 0:
+		feature = closedPrintlnAliasFeature
+	case len(c.stringTransformCalls) != 0:
+		feature = stringTransformFeature
 	default:
 		c.checkExplicitByteCapacity()
 		return

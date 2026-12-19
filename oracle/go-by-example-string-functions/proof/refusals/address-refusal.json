@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":4,"column":17,"detail":"closed immutable Println alias requires only ordinary discarded-result direct calls without rebinding, address taking, escape, spread, or unsupported operands"}
