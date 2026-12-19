@@ -1,0 +1,45 @@
+package main
+
+import (
+	p "example.invalid/indexscope"
+	"fmt"
+)
+
+func main() {
+	count := 0
+	for k := 0; k < 256; k++ {
+		needle := byte(k)
+		for _, offset := range []int{1, 2, 8, 16, 32, 64} {
+			for _, length := range []int{0, 1, 7, 15, 16, 17, 31, 32, 63, 64, 65, 79, 80, 81, 257} {
+				for _, match := range []int{-1, 0, 1, 15, 16, 17, 31, length - 1} {
+					buf := make([]byte, offset+length+2)
+					// Find must not use the preceding byte or the capacity tail.
+					buf[offset-1], buf[offset+length] = needle, needle
+					view := buf[offset : offset+length]
+					for i := range view {
+						// Adjacent xor=1 bytes stress borrow propagation in a word.
+						view[i] = needle ^ byte(1+i%7)
+					}
+					if match >= 0 && match < length {
+						view[match] = needle
+						if match+1 < length {
+							view[match+1] = needle ^ 1
+						}
+						if match+2 < length {
+							view[length-1] = needle
+						}
+					}
+					fmt.Println(p.Find(view, needle))
+					count++
+				}
+			}
+		}
+	}
+	for _, i := range []int{0, 15, 16, 31, 32, 63, 64, 79} {
+		b := make([]byte, 84)
+		d := b[2:82]
+		fmt.Println(p.Effect(d, b[i+2:], 255), p.Find(d, 255))
+		fmt.Println(p.Effect(d, b[82:], 200), b[82], p.Find(d, 200))
+	}
+	fmt.Println(p.Find(nil, 0), p.Find(make([]byte, 0, 99), 0), count)
+}

@@ -1,0 +1,24 @@
+#[cfg(feature="count-alloc")]
+mod counter{
+ use std::alloc::{GlobalAlloc,Layout,System};use std::sync::atomic::{AtomicU64,Ordering::Relaxed};
+ struct Count;static N:AtomicU64=AtomicU64::new(0);#[global_allocator]static A:Count=Count;
+ unsafe impl GlobalAlloc for Count{
+   unsafe fn alloc(&self,l:Layout)->*mut u8{N.fetch_add(1,Relaxed);unsafe{System.alloc(l)}}
+   unsafe fn alloc_zeroed(&self,l:Layout)->*mut u8{N.fetch_add(1,Relaxed);unsafe{System.alloc_zeroed(l)}}
+   unsafe fn realloc(&self,p:*mut u8,l:Layout,n:usize)->*mut u8{N.fetch_add(1,Relaxed);unsafe{System.realloc(p,l,n)}}
+   unsafe fn dealloc(&self,p:*mut u8,l:Layout){unsafe{System.dealloc(p,l)}}
+ }
+ pub fn events()->u64{N.load(Relaxed)}
+}
+#[cfg(feature="count-alloc")] use counter::events;
+#[cfg(not(feature="count-alloc"))] fn events()->u64{0}
+use go2rust_output::{p_7d8624ac3f376487 as p,go_slice::Slice};use std::{env,hint::black_box,time::Instant};
+fn main(){let a:Vec<_>=env::args().collect();let c=a[1].as_str();let n=a[2].parse::<usize>().unwrap();
+let (batch,width,tail,bad)=match c{"first-byte"=>(1,0,8192,false),"early-shift63"=>(1,8,8192,false),"edge15"=>(1,15,10,false),"edge16"=>(1,16,10,false),"shifted-late"=>(1,4096,0,false),"shifted-missing"=>(1,4096,0,true),"huge-late"=>(1,32768,0,false),"single-long"=>(1,4096,0,false),"early-tail"=>(1,8,8192,false),"packed-64"=>(64,8,0,false),"packed-512"=>(512,8,0,false),"missing"|"sticky"=>(1,4096,0,true),_=>(1,8,0,false)};
+let offset=match c{"early-shift63"|"shifted-missing"=>63,"shifted-late"=>31,_=>1};
+let len=offset+batch*(width+1)+tail+1;let mut b:Vec<u8>=(0..len).map(|i|(1+i%251)as u8).collect();if !bad{for i in 0..batch{b[offset+i*(width+1)+width]=0;}}
+let buf=Slice::literal(b).view(Some(offset),Some(len-1),Some(len-1));let mut sum=0u64;let first=events();let start=Instant::now();
+for _ in 0..n{let r=p::g_NewReader(black_box(buf.clone()));for _ in 0..batch{let v=p::g_Reader::g_CString(r.clone());if bad {assert!(v.is_nil()&&p::g_Reader::g_Err(r.clone()).is_some());sum+=3;continue;}
+assert_eq!(v.len()as usize,width);if width!=0{sum+=v.get(0)as u64+v.get(width-1)as u64+v.len()as u64;}}
+if c=="sticky"{assert!(p::g_Reader::g_CString(r.clone()).is_nil()&&p::g_Reader::g_Err(r.clone()).is_some());sum+=5;}if !bad {assert!(p::g_Reader::g_Err(r.clone()).is_none());}sum+=p::g_Reader::g_Remaining(r)as u64;}
+let dt=start.elapsed().as_nanos();let count=events()-first;println!("{} {}",if cfg!(feature="count-alloc"){count as u128}else{dt},black_box(sum));}

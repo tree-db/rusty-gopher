@@ -1,0 +1,39 @@
+use go2rust_output::{MODULE as p, go_slice::Slice};
+
+fn main() {
+    let mut count = 0;
+    for needle in 0..=255u8 {
+        for offset in [1, 2, 8, 16, 32, 64] {
+            for length in [0, 1, 7, 15, 16, 17, 31, 32, 63, 64, 65, 79, 80, 81, 257] {
+                for m in [-1, 0, 1, 15, 16, 17, 31, length as i32 - 1] {
+                    let mut buf = vec![0; offset + length + 2];
+                    buf[offset-1] = needle;
+                    buf[offset+length] = needle;
+                    let view = &mut buf[offset..offset+length];
+                    for (i,b) in view.iter_mut().enumerate() {
+                        *b = needle ^ (1+i%7) as u8;
+                    }
+                    if m >= 0 && (m as usize) < length {
+                        let m = m as usize;
+                        view[m] = needle;
+                        if m+1 < length { view[m+1] = needle ^ 1; }
+                        if m+2 < length { view[length-1] = needle; }
+                    }
+                    let d = Slice::literal(buf).view(Some(offset), Some(offset+length), None);
+                    println!("{}", p::g_Find(d,needle));
+                    count += 1;
+                }
+            }
+        }
+    }
+    for i in [0, 15, 16, 31, 32, 63, 64, 79] {
+        let b = Slice::literal(vec![0;84]);
+        let d = b.view(Some(2),Some(82),None);
+        let x = p::g_Effect(d.clone(),b.view(Some(i+2),None,None),255);
+        println!("{x} {}",p::g_Find(d.clone(),255));
+        let x = p::g_Effect(d.clone(),b.view(Some(82),None,None),200);
+        println!("{x} {} {}",b.get(82),p::g_Find(d,200));
+    }
+    let zero = Slice::literal(vec![0;99]).view(None,Some(0),None);
+    println!("{} {} {count}",p::g_Find(Slice::default(),0),p::g_Find(zero,0));
+}
