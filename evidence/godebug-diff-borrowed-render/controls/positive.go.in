@@ -1,0 +1,15 @@
+package main
+import ( b "bytes"; f "fmt" )
+func render(lines []string) string {
+    dst := new(b.Buffer)
+    f.Fprintf(dst, "\x00%s\xff", "start")
+    before := dst.String()
+    for _, line := range lines {
+        f.Fprintf((dst), "[%s]", line)
+    }
+    f.Fprintf(dst, "%s", "")
+    return before + "|" + dst.String()
+}
+func main() {
+    f.Println(render([]string{"one", "ABC\x00\xff", ""}))
+}

@@ -1,0 +1,6 @@
+
+running 2 tests
+test p_103f5f79603940e2::f_b7c47b27bdc20f1e::g_TestDiff ... ok
+test p_103f5f79603940e2::f_b7c47b27bdc20f1e::g_ExampleDiff ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

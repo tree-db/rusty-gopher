@@ -1,0 +1,656 @@
+{
+  "alloc_rounds": 6,
+  "corpus": {
+    "binary": {
+      "line_counts": [
+        [
+          null,
+          null
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          null,
+          1
+        ],
+        [
+          1,
+          null
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          4,
+          5
+        ]
+      ],
+      "rows": 8,
+      "sha256": "c41b0193f31a078497f3ff43084ccf4973d71d8c98d739875d10e0b0d605ae6a"
+    },
+    "identical": {
+      "line_counts": [
+        [
+          120,
+          120
+        ],
+        [
+          133,
+          133
+        ],
+        [
+          146,
+          146
+        ],
+        [
+          159,
+          159
+        ]
+      ],
+      "rows": 4,
+      "sha256": "cd2f380175bf176032ad17ba6b1868cbabec5732863809cf133e894ea100b64f"
+    },
+    "multiline": {
+      "line_counts": [
+        [
+          76,
+          81
+        ],
+        [
+          86,
+          91
+        ],
+        [
+          96,
+          102
+        ],
+        [
+          106,
+          112
+        ]
+      ],
+      "rows": 4,
+      "sha256": "8bf1043cca159e2011ab3685a5d1962acf01b491c39113afcca96e909c5ac5f0"
+    },
+    "near": {
+      "line_counts": [
+        [
+          56,
+          56
+        ],
+        [
+          60,
+          60
+        ],
+        [
+          64,
+          64
+        ],
+        [
+          68,
+          68
+        ]
+      ],
+      "rows": 4,
+      "sha256": "138884798803f57feb21654970ad55eb0b1ae4af1b93c8372cc2bba9b5306830"
+    },
+    "unrelated": {
+      "line_counts": [
+        [
+          36,
+          39
+        ],
+        [
+          40,
+          43
+        ],
+        [
+          44,
+          47
+        ],
+        [
+          48,
+          51
+        ]
+      ],
+      "rows": 4,
+      "sha256": "5ef4e4131c95aaaae9944627d3e32bf83840c679f17952cf2ca9a6810cd5fd58"
+    }
+  },
+  "cpu": 7,
+  "endpoints_sha256": {
+    "go": "e664dff2e2f71645f4ca1e50af1716f94461216e2a82703e2d835fa776f9d3f1",
+    "rust_new/debug": "a79da374e0f28286a92edde3ebd22c3ee1bb7be8faadc2cfa16674f3284cbe06",
+    "rust_new/release-alloc": "3703850f3c1a55b8c2fa5ff9e1f7d4e71c28d74c6682fbe6feb3c9c5f3477415",
+    "rust_new/release-time": "d7fdfd0ba091bd004d0b58c134e739fc8c48cc3434ab96ba3822966325473eb0",
+    "rust_old/debug": "2070221ade845ba06c817e72d7867338c33f81e685a9763b1592a92aae22d7b8",
+    "rust_old/release-alloc": "70e863365529160b42454ec9593067938436cd44c35b6180433e4415b05afa9b",
+    "rust_old/release-time": "c4fa45a3070038817e811ce1eee6709316dcc00cffa93d26b37cc47137741356"
+  },
+  "go_profile": "Go 1.26.3 linux amd64 v1 stock; default flags",
+  "raw_output_sha256": {
+    "binary": {
+      "go_release": "0bf1f90c563105bf6ca295f9f93fc4728a94c60c77c94c36dd6f923d0b1947c2",
+      "rust_new_debug": "0bf1f90c563105bf6ca295f9f93fc4728a94c60c77c94c36dd6f923d0b1947c2",
+      "rust_new_release": "0bf1f90c563105bf6ca295f9f93fc4728a94c60c77c94c36dd6f923d0b1947c2",
+      "rust_old_debug": "0bf1f90c563105bf6ca295f9f93fc4728a94c60c77c94c36dd6f923d0b1947c2",
+      "rust_old_release": "0bf1f90c563105bf6ca295f9f93fc4728a94c60c77c94c36dd6f923d0b1947c2"
+    },
+    "identical": {
+      "go_release": "386df637f152fe94f13a3fa455efe6064ad1d9a924e91bd178b0ae22e1cebbe6",
+      "rust_new_debug": "386df637f152fe94f13a3fa455efe6064ad1d9a924e91bd178b0ae22e1cebbe6",
+      "rust_new_release": "386df637f152fe94f13a3fa455efe6064ad1d9a924e91bd178b0ae22e1cebbe6",
+      "rust_old_debug": "386df637f152fe94f13a3fa455efe6064ad1d9a924e91bd178b0ae22e1cebbe6",
+      "rust_old_release": "386df637f152fe94f13a3fa455efe6064ad1d9a924e91bd178b0ae22e1cebbe6"
+    },
+    "multiline": {
+      "go_release": "403a6565002f52dc8507cf6e242900201c69541b94fac9542652d320e662f5dd",
+      "rust_new_debug": "403a6565002f52dc8507cf6e242900201c69541b94fac9542652d320e662f5dd",
+      "rust_new_release": "403a6565002f52dc8507cf6e242900201c69541b94fac9542652d320e662f5dd",
+      "rust_old_debug": "403a6565002f52dc8507cf6e242900201c69541b94fac9542652d320e662f5dd",
+      "rust_old_release": "403a6565002f52dc8507cf6e242900201c69541b94fac9542652d320e662f5dd"
+    },
+    "near": {
+      "go_release": "81ff9b275534c3681162ee6d58a1b84ebf3ae1176196099c71906a2103604dae",
+      "rust_new_debug": "81ff9b275534c3681162ee6d58a1b84ebf3ae1176196099c71906a2103604dae",
+      "rust_new_release": "81ff9b275534c3681162ee6d58a1b84ebf3ae1176196099c71906a2103604dae",
+      "rust_old_debug": "81ff9b275534c3681162ee6d58a1b84ebf3ae1176196099c71906a2103604dae",
+      "rust_old_release": "81ff9b275534c3681162ee6d58a1b84ebf3ae1176196099c71906a2103604dae"
+    },
+    "unrelated": {
+      "go_release": "a91574ef85cb6a5ebd74ec3dbe8231a47508c3e3714b869f1f81b47ff415c948",
+      "rust_new_debug": "a91574ef85cb6a5ebd74ec3dbe8231a47508c3e3714b869f1f81b47ff415c948",
+      "rust_new_release": "a91574ef85cb6a5ebd74ec3dbe8231a47508c3e3714b869f1f81b47ff415c948",
+      "rust_old_debug": "a91574ef85cb6a5ebd74ec3dbe8231a47508c3e3714b869f1f81b47ff415c948",
+      "rust_old_release": "a91574ef85cb6a5ebd74ec3dbe8231a47508c3e3714b869f1f81b47ff415c948"
+    }
+  },
+  "results": {
+    "identical/chunks": {
+      "go": {
+        "allocation_bytes_per_call": {
+          "median": 9600.0,
+          "p25": 9600.0,
+          "p75": 9600.0
+        },
+        "allocation_events_per_call": {
+          "median": 2.0,
+          "p25": 2.0,
+          "p75": 2.0
+        },
+        "ns_per_call": {
+          "median": 3811.0391250000002,
+          "p25": 3258.7544375,
+          "p75": 4083.8045625
+        }
+      },
+      "paired_new_div_old": {
+        "median": 1.0792939114316482,
+        "p25": 0.9644306508962817,
+        "p75": 1.1518602147998196
+      },
+      "paired_new_wins": 4,
+      "rust_new": {
+        "allocation_bytes_per_call": {
+          "median": 9344.0,
+          "p25": 9344.0,
+          "p75": 9344.0
+        },
+        "allocation_events_per_call": {
+          "median": 6.0,
+          "p25": 6.0,
+          "p75": 6.0
+        },
+        "ns_per_call": {
+          "median": 1995.8585,
+          "p25": 1846.2195625000002,
+          "p75": 2300.844875
+        }
+      },
+      "rust_old": {
+        "allocation_bytes_per_call": {
+          "median": 9344.0,
+          "p25": 9344.0,
+          "p75": 9344.0
+        },
+        "allocation_events_per_call": {
+          "median": 6.0,
+          "p25": 6.0,
+          "p75": 6.0
+        },
+        "ns_per_call": {
+          "median": 1941.7917499999999,
+          "p25": 1806.5573125,
+          "p75": 2017.7561875000001
+        }
+      }
+    },
+    "identical/diff": {
+      "go": {
+        "allocation_bytes_per_call": {
+          "median": 14512.0,
+          "p25": 14512.0,
+          "p75": 14512.0
+        },
+        "allocation_events_per_call": {
+          "median": 5.0,
+          "p25": 5.0,
+          "p75": 5.0
+        },
+        "ns_per_call": {
+          "median": 8854.182916666667,
+          "p25": 8582.402604166666,
+          "p75": 9875.165208333334
+        }
+      },
+      "paired_new_div_old": {
+        "median": 1.0214426744436707,
+        "p25": 0.933846690454284,
+        "p75": 1.0796213664803562
+      },
+      "paired_new_wins": 5,
+      "rust_new": {
+        "allocation_bytes_per_call": {
+          "median": 16232.0,
+          "p25": 16232.0,
+          "p75": 16232.0
+        },
+        "allocation_events_per_call": {
+          "median": 12.0,
+          "p25": 12.0,
+          "p75": 12.0
+        },
+        "ns_per_call": {
+          "median": 13810.849583333333,
+          "p25": 13716.286458333332,
+          "p75": 14766.902916666668
+        }
+      },
+      "rust_old": {
+        "allocation_bytes_per_call": {
+          "median": 16232.0,
+          "p25": 16232.0,
+          "p75": 16232.0
+        },
+        "allocation_events_per_call": {
+          "median": 12.0,
+          "p25": 12.0,
+          "p75": 12.0
+        },
+        "ns_per_call": {
+          "median": 13822.521041666667,
+          "p25": 13201.616770833334,
+          "p75": 14968.889062500002
+        }
+      }
+    },
+    "multiline/chunks": {
+      "go": {
+        "allocation_bytes_per_call": {
+          "median": 385237.9701492537,
+          "p25": 385237.9701492537,
+          "p75": 385237.9701492537
+        },
+        "allocation_events_per_call": {
+          "median": 116.73134328358209,
+          "p25": 116.73134328358209,
+          "p75": 116.73134328358209
+        },
+        "ns_per_call": {
+          "median": 106366.26851851851,
+          "p25": 97005.37314814815,
+          "p75": 122397.66296296296
+        }
+      },
+      "paired_new_div_old": {
+        "median": 1.0197500386150669,
+        "p25": 0.9534585739001395,
+        "p75": 1.0777680603680933
+      },
+      "paired_new_wins": 5,
+      "rust_new": {
+        "allocation_bytes_per_call": {
+          "median": 366130.50746268657,
+          "p25": 366130.50746268657,
+          "p75": 366130.50746268657
+        },
+        "allocation_events_per_call": {
+          "median": 232.70149253731344,
+          "p25": 232.70149253731344,
+          "p75": 232.70149253731344
+        },
+        "ns_per_call": {
+          "median": 177713.05925925926,
+          "p25": 170928.2972222222,
+          "p75": 185027.39444444445
+        }
+      },
+      "rust_old": {
+        "allocation_bytes_per_call": {
+          "median": 366130.50746268657,
+          "p25": 366130.50746268657,
+          "p75": 366130.50746268657
+        },
+        "allocation_events_per_call": {
+          "median": 232.70149253731344,
+          "p25": 232.70149253731344,
+          "p75": 232.70149253731344
+        },
+        "ns_per_call": {
+          "median": 172437.48518518519,
+          "p25": 166119.78703703705,
+          "p75": 182629.0888888889
+        }
+      }
+    },
+    "multiline/diff": {
+      "go": {
+        "allocation_bytes_per_call": {
+          "median": 410143.3142857143,
+          "p25": 410143.3142857143,
+          "p75": 410143.3142857143
+        },
+        "allocation_events_per_call": {
+          "median": 265.37142857142857,
+          "p25": 265.37142857142857,
+          "p75": 265.37142857142857
+        },
+        "ns_per_call": {
+          "median": 143176.84642857144,
+          "p25": 139903.9232142857,
+          "p75": 157168.96071428573
+        }
+      },
+      "paired_new_div_old": {
+        "median": 0.8353063705603584,
+        "p25": 0.770679795693719,
+        "p75": 0.9493439318823083
+      },
+      "paired_new_wins": 9,
+      "rust_new": {
+        "allocation_bytes_per_call": {
+          "median": 390516.77142857143,
+          "p25": 390516.77142857143,
+          "p75": 390516.77142857143
+        },
+        "allocation_events_per_call": {
+          "median": 248.2,
+          "p25": 248.2,
+          "p75": 248.2
+        },
+        "ns_per_call": {
+          "median": 169395.09285714285,
+          "p25": 161098.85,
+          "p75": 183288.475
+        }
+      },
+      "rust_old": {
+        "allocation_bytes_per_call": {
+          "median": 413393.1142857143,
+          "p25": 413393.1142857143,
+          "p75": 413393.1142857143
+        },
+        "allocation_events_per_call": {
+          "median": 817.5142857142857,
+          "p25": 817.5142857142857,
+          "p75": 817.5142857142857
+        },
+        "ns_per_call": {
+          "median": 198712.22142857144,
+          "p25": 187285.30714285714,
+          "p75": 204894.88035714286
+        }
+      }
+    },
+    "near/chunks": {
+      "go": {
+        "allocation_bytes_per_call": {
+          "median": 17920.0,
+          "p25": 17920.0,
+          "p75": 17920.0
+        },
+        "allocation_events_per_call": {
+          "median": 9.0,
+          "p25": 9.0,
+          "p75": 9.0
+        },
+        "ns_per_call": {
+          "median": 4917.19765625,
+          "p25": 4063.0896875,
+          "p75": 6324.940312500001
+        }
+      },
+      "paired_new_div_old": {
+        "median": 1.0629989564304156,
+        "p25": 1.0193877570824086,
+        "p75": 1.1421114192972035
+      },
+      "paired_new_wins": 2,
+      "rust_new": {
+        "allocation_bytes_per_call": {
+          "median": 17464.0,
+          "p25": 17464.0,
+          "p75": 17464.0
+        },
+        "allocation_events_per_call": {
+          "median": 21.0,
+          "p25": 21.0,
+          "p75": 21.0
+        },
+        "ns_per_call": {
+          "median": 2597.51734375,
+          "p25": 2398.733515625,
+          "p75": 2776.1575
+        }
+      },
+      "rust_old": {
+        "allocation_bytes_per_call": {
+          "median": 17464.0,
+          "p25": 17464.0,
+          "p75": 17464.0
+        },
+        "allocation_events_per_call": {
+          "median": 21.0,
+          "p25": 21.0,
+          "p75": 21.0
+        },
+        "ns_per_call": {
+          "median": 2507.540625,
+          "p25": 2232.34015625,
+          "p75": 2753.5984375
+        }
+      }
+    },
+    "near/diff": {
+      "go": {
+        "allocation_bytes_per_call": {
+          "median": 32513.36,
+          "p25": 32513.36,
+          "p75": 32513.7
+        },
+        "allocation_events_per_call": {
+          "median": 85.02,
+          "p25": 85.02,
+          "p75": 85.025
+        },
+        "ns_per_call": {
+          "median": 19632.225833333334,
+          "p25": 18704.809166666666,
+          "p75": 21642.090624999997
+        }
+      },
+      "paired_new_div_old": {
+        "median": 0.632591591921006,
+        "p25": 0.5482310000545687,
+        "p75": 0.7175573845660675
+      },
+      "paired_new_wins": 12,
+      "rust_new": {
+        "allocation_bytes_per_call": {
+          "median": 34074.0,
+          "p25": 34074.0,
+          "p75": 34074.0
+        },
+        "allocation_events_per_call": {
+          "median": 35.75,
+          "p25": 35.75,
+          "p75": 35.75
+        },
+        "ns_per_call": {
+          "median": 9603.44625,
+          "p25": 8719.156666666666,
+          "p75": 11746.759791666665
+        }
+      },
+      "rust_old": {
+        "allocation_bytes_per_call": {
+          "median": 46718.0,
+          "p25": 46718.0,
+          "p75": 46718.0
+        },
+        "allocation_events_per_call": {
+          "median": 294.75,
+          "p25": 294.75,
+          "p75": 294.75
+        },
+        "ns_per_call": {
+          "median": 15905.647083333333,
+          "p25": 14400.396875,
+          "p75": 17503.945625
+        }
+      }
+    },
+    "unrelated/chunks": {
+      "go": {
+        "allocation_bytes_per_call": {
+          "median": 149504.0,
+          "p25": 149504.0,
+          "p75": 149504.0
+        },
+        "allocation_events_per_call": {
+          "median": 94.0,
+          "p25": 94.0,
+          "p75": 94.0
+        },
+        "ns_per_call": {
+          "median": 54765.232812500006,
+          "p25": 47966.314062499994,
+          "p75": 60364.217968749996
+        }
+      },
+      "paired_new_div_old": {
+        "median": 0.9749356478844751,
+        "p25": 0.8964668655760634,
+        "p75": 1.0174492131329897
+      },
+      "paired_new_wins": 8,
+      "rust_new": {
+        "allocation_bytes_per_call": {
+          "median": 146752.0,
+          "p25": 146752.0,
+          "p75": 146752.0
+        },
+        "allocation_events_per_call": {
+          "median": 187.0,
+          "p25": 187.0,
+          "p75": 187.0
+        },
+        "ns_per_call": {
+          "median": 70316.415625,
+          "p25": 67262.74609375,
+          "p75": 72127.39374999999
+        }
+      },
+      "rust_old": {
+        "allocation_bytes_per_call": {
+          "median": 146752.0,
+          "p25": 146752.0,
+          "p75": 146752.0
+        },
+        "allocation_events_per_call": {
+          "median": 187.0,
+          "p25": 187.0,
+          "p75": 187.0
+        },
+        "ns_per_call": {
+          "median": 76816.12812499999,
+          "p25": 65621.55312499999,
+          "p75": 80602.70625
+        }
+      }
+    },
+    "unrelated/diff": {
+      "go": {
+        "allocation_bytes_per_call": {
+          "median": 155649.24444444446,
+          "p25": 155649.24444444446,
+          "p75": 155649.24444444446
+        },
+        "allocation_events_per_call": {
+          "median": 190.0888888888889,
+          "p25": 190.0888888888889,
+          "p75": 190.0888888888889
+        },
+        "ns_per_call": {
+          "median": 79373.33611111112,
+          "p25": 71666.67083333334,
+          "p75": 88011.55416666667
+        }
+      },
+      "paired_new_div_old": {
+        "median": 0.9596111963767413,
+        "p25": 0.8935576293267293,
+        "p75": 1.1638164533403519
+      },
+      "paired_new_wins": 7,
+      "rust_new": {
+        "allocation_bytes_per_call": {
+          "median": 151785.82222222222,
+          "p25": 151785.82222222222,
+          "p75": 151785.82222222222
+        },
+        "allocation_events_per_call": {
+          "median": 201.46666666666667,
+          "p25": 201.46666666666667,
+          "p75": 201.46666666666667
+        },
+        "ns_per_call": {
+          "median": 84750.23333333334,
+          "p25": 73610.33194444445,
+          "p75": 96578.89722222222
+        }
+      },
+      "rust_old": {
+        "allocation_bytes_per_call": {
+          "median": 158030.6222222222,
+          "p25": 158030.6222222222,
+          "p75": 158030.6222222222
+        },
+        "allocation_events_per_call": {
+          "median": 461.6666666666667,
+          "p25": 461.6666666666667,
+          "p75": 461.6666666666667
+        },
+        "ns_per_call": {
+          "median": 82135.66111111111,
+          "p25": 77471.53333333333,
+          "p75": 90460.7736111111
+        }
+      }
+    }
+  },
+  "rust_profile": "Rust 1.93.1 debug and optimized; exact compiler sources a3f0c12d and 651ff829",
+  "samples": 432,
+  "timing_rounds": 12
+}

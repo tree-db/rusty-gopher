@@ -1,0 +1,4 @@
+=== RUN   TestMix
+--- PASS: TestMix (0.00s)
+PASS
+ok  	example.invalid/formatbuffer	0.003s

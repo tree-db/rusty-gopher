@@ -1,0 +1,76 @@
+{
+  "compiler_sha256": "957577e8f920f954d731e442400c4a3cff1984e0ea702af27353f3c3f2acae31",
+  "positive_source_sha256": "b3bef560edd388cdadfc87e75818da140eaac8c9cb31084c7c56452da6ef2bdf",
+  "refusals": {
+    "defined-stringer": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 5,
+        "detail": "nonlocal selector or field/method",
+        "line": 5,
+        "path": "main.go"
+      },
+      "input_sha256": "f607976f59b2c21fe90e42aa38ef01a444cdbfe4d769c5a186ed83749d096c86"
+    },
+    "effect": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 5,
+        "detail": "nonlocal selector or field/method",
+        "line": 5,
+        "path": "main.go"
+      },
+      "input_sha256": "0f481c70bd3da0988127d0e1d98761d4572c6c305f9490e3fc478f25f1ede337"
+    },
+    "escape": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 19,
+        "detail": "nonlocal selector or field/method",
+        "line": 5,
+        "path": "main.go"
+      },
+      "input_sha256": "5cc251ebf6a3ab6f9548fef5cc3f26d0cf86d2a97d289f361ac2d15271b5f500"
+    },
+    "rebind": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 5,
+        "detail": "nonlocal selector or field/method",
+        "line": 5,
+        "path": "main.go"
+      },
+      "input_sha256": "e3778e8a4c842c9f3a97074642de83c2ca1650c672fa6bb877f283a180fbe068"
+    },
+    "unmodeled-format": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 5,
+        "detail": "nonlocal selector or field/method",
+        "line": 5,
+        "path": "main.go"
+      },
+      "input_sha256": "d2d58e56c610451d2c6c9c0eb8acbd7ce64c4abb9ba6e49f6f79049a48aa8e2f"
+    },
+    "used-result": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 15,
+        "detail": "nonlocal selector or field/method",
+        "line": 5,
+        "path": "main.go"
+      },
+      "input_sha256": "41e1c70a527857e0bb76d577c46e588fb6cd8f9e8b4e2c5cdd29565f9532a427"
+    },
+    "width": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 5,
+        "detail": "nonlocal selector or field/method",
+        "line": 5,
+        "path": "main.go"
+      },
+      "input_sha256": "da691af1b303a06afd6d4dc28a6d9750b77933fdcf88359650107659d76b9e63"
+    }
+  }
+}

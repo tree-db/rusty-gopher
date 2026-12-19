@@ -1,0 +1,10 @@
+package formatbuffer
+import ("testing"; "bytes")
+func TestMix(t *testing.T) {
+    var b bytes.Buffer
+    b.Write([]byte("x"))
+    want:=[]byte("x")
+    if !bytes.Equal(want,b.Bytes()) { t.Fatal("bad view") }
+    got:=render("原\xff")
+    if got!="\xff原\xff\x00|\xff原\xff\x00!" { t.Fatal("wrong raw formatted bytes") }
+}

@@ -1,0 +1,9 @@
+package formatbuffer
+import ("fmt"; "bytes")
+func render(line string) string {
+    b:=new(bytes.Buffer)
+    fmt.Fprintf(b,"\xff%s\x00",line)
+    x:=b.String()
+    fmt.Fprintf(b,"%s","!")
+    return x+"|"+b.String()
+}

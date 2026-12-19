@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "github.com/kylelemons/godebug/diff",
+  "roots": [
+    {
+      "name": "TestDiff",
+      "kind": "unit",
+      "line": 24,
+      "go": "diff/diff_test.go",
+      "package": "github.com/kylelemons/godebug/diff",
+      "selected": true
+    },
+    {
+      "name": "ExampleDiff",
+      "kind": "example",
+      "line": 138,
+      "go": "diff/diff_test.go",
+      "package": "github.com/kylelemons/godebug/diff",
+      "selected": true
+    }
+  ]
+}

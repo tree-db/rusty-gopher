@@ -1,0 +1,136 @@
+package main
+
+import (
+	"encoding/binary"
+	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kylelemons/godebug/diff"
+)
+
+type pair struct {
+	a, b   []string
+	at, bt string
+}
+
+func readCorpus(path string) []pair {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		panic(err)
+	}
+	take := func() uint32 {
+		v := binary.LittleEndian.Uint32(raw[:4])
+		raw = raw[4:]
+		return v
+	}
+	side := func() []string {
+		n := take()
+		if n == ^uint32(0) {
+			return nil
+		}
+		r := make([]string, n)
+		for i := range r {
+			sz := take()
+			r[i] = string(raw[:sz])
+			raw = raw[sz:]
+		}
+		return r
+	}
+	xs := make([]pair, take())
+	for i := range xs {
+		a, b := side(), side()
+		xs[i] = pair{a, b, strings.Join(a, "\n"), strings.Join(b, "\n")}
+	}
+	if len(raw) != 0 || len(xs) == 0 {
+		panic("invalid corpus")
+	}
+	return xs
+}
+
+func u32(out []byte, n int) []byte     { return binary.LittleEndian.AppendUint32(out, uint32(n)) }
+func blob(out []byte, s string) []byte { return append(u32(out, len(s)), s...) }
+func part(out []byte, s []string) []byte {
+	if s == nil {
+		return u32(out, -1)
+	}
+	out = u32(u32(out, len(s)), cap(s))
+	for _, l := range s {
+		out = blob(out, l)
+	}
+	return out
+}
+func raw(xs []pair) []byte {
+	out := u32(nil, len(xs))
+	for _, p := range xs {
+		out = blob(out, diff.Diff(p.at, p.bt))
+		cs := diff.DiffChunks(p.a, p.b)
+		if cs == nil {
+			out = u32(out, -1)
+			continue
+		}
+		out = u32(u32(out, len(cs)), cap(cs))
+		for _, c := range cs {
+			out = part(part(part(out, c.Added), c.Deleted), c.Equal)
+		}
+	}
+	return out
+}
+
+func trial(xs []pair, api string, n int) uint64 {
+	h := uint64(0)
+	for i := 0; i < n; i++ {
+		p := xs[i%len(xs)]
+		var size int
+		if api == "diff" {
+			size = len(diff.Diff(p.at, p.bt))
+		} else {
+			size = len(diff.DiffChunks(p.a, p.b))
+		}
+		h = (h<<7 | h>>57) ^ uint64(size) ^ uint64(i)
+	}
+	return h
+}
+
+func main() {
+	if len(os.Args) != 5 {
+		panic("want CORPUS diff|chunks N check|time|alloc")
+	}
+	xs := readCorpus(os.Args[1])
+	if os.Args[2] != "diff" && os.Args[2] != "chunks" {
+		panic("invalid api")
+	}
+	n, err := strconv.Atoi(os.Args[3])
+	if err != nil || n < 1 {
+		panic("invalid n")
+	}
+	mode := os.Args[4]
+	if mode == "check" {
+		b := raw(xs)
+		written, err := os.Stdout.Write(b)
+		if err != nil || written != len(b) {
+			panic("short stdout")
+		}
+		return
+	}
+	if mode != "time" && mode != "alloc" {
+		panic("invalid mode")
+	}
+	_ = trial(xs, os.Args[2], len(xs))
+	var before, after runtime.MemStats
+	if mode == "alloc" {
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+	}
+	start := time.Now()
+	h := trial(xs, os.Args[2], n)
+	elapsed := time.Since(start).Nanoseconds()
+	if mode == "alloc" {
+		runtime.ReadMemStats(&after)
+		elapsed = 0
+	}
+	fmt.Printf("%d,%d,%d,%d\n", elapsed, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, h)
+}
