@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "select.go",
+      "rust": "src/ported/select.rs",
+      "package": "example.invalid/timedworkerproof",
+      "role": "production",
+      "sha256": "525fca561d39e4668c6c5c724e769d0d2d7be0eda3f0bfa9929c7c626b18b58c"
+    }
+  ],
+  "not_selected": null
+}
