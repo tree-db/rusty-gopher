@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "variadic-functions.go",
+      "rust": "src/ported/variadic-functions.rs",
+      "package": "example.invalid/gobyexample/variadic-functions",
+      "role": "production",
+      "sha256": "e60f1e36e235b84e43aed7528bc74cb145cfd9a825e4bac1f9d3196143335c00"
+    }
+  ],
+  "not_selected": null
+}

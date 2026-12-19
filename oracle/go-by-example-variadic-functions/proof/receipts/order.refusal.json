@@ -1,0 +1,1 @@
+{"code": "unsupported", "column": 38, "detail": "native int-slice Print mixes calls with potentially trapping operands", "line": 4, "path": "main.go"}

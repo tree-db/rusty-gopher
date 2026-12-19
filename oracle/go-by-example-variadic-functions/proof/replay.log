@@ -1,0 +1,3 @@
+Variadic Functions: unchanged original and focused controls match Go/native debug + release
+Verified raw no-newline stdout before both bounds traps and a live blocked child; missing-flush mutant caught.
+9 Go-valid unproved graphs refused atomically.

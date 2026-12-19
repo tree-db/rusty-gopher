@@ -258,6 +258,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = closedPrintlnAliasFeature
 	case len(c.stringTransformCalls) != 0:
 		feature = stringTransformFeature
+	case len(c.variadicIntStdout) != 0:
+		feature = variadicIntStdoutFeature
 	default:
 		c.checkExplicitByteCapacity()
 		return

@@ -1,0 +1,1 @@
+{"code": "unsupported", "column": 31, "detail": "parenthesized builtin is not lowered with native int-slice Print: len", "line": 3, "path": "main.go"}
