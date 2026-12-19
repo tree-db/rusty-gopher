@@ -17,6 +17,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 	switch {
 	case len(c.sliceDirectRanges) != 0:
 		feature = c.sliceDirectRangeFeature()
+	case c.lexicalPaths != nil:
+		feature = lexicalPathFeature
 	case len(c.inlineTestBoolCalls) != 0:
 		feature = "inline test bool callbacks"
 	case c.mutableRecordOrder:
