@@ -1,0 +1,52 @@
+{
+  "schema": "go2rust-abi-size/v1",
+  "layout": "Go gc/amd64",
+  "scope": "closed retained Go call sites in the declaration's selected package",
+  "rust_external_generic_abi": false,
+  "declarations": [
+    {
+      "go": "internal/saferio/io.go",
+      "package": "internal/saferio",
+      "function": "SliceCap",
+      "go_exported": true,
+      "instances": [
+        {
+          "package": "internal/saferio",
+          "function": "SliceCap",
+          "go_type_args": [
+            "int"
+          ],
+          "rust_symbol": "_g_spec_fc5a6a49a6256a3164b6a715996c15a81a0e4d749a4457e2f3e3ce12bd87306a",
+          "test_only": true,
+          "go_abi_sizes_bytes": [
+            8
+          ]
+        },
+        {
+          "package": "internal/saferio",
+          "function": "SliceCap",
+          "go_type_args": [
+            "int64"
+          ],
+          "rust_symbol": "_g_spec_51dc676146369277d3e5b7a55e1e4813004b3168d2395aa68d54b48382b0cce4",
+          "test_only": true,
+          "go_abi_sizes_bytes": [
+            8
+          ]
+        },
+        {
+          "package": "internal/saferio",
+          "function": "SliceCap",
+          "go_type_args": [
+            "uint8"
+          ],
+          "rust_symbol": "_g_spec_9fc940a86f6e19ce071513b9501fb6f12b4c32320e16b49b64c7bd7a3f183516",
+          "test_only": true,
+          "go_abi_sizes_bytes": [
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

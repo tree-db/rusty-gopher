@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"internal/saferio/io.go","line":58,"column":9,"detail":"variadic spread requires a translated direct function or method"}

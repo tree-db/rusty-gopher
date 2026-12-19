@@ -1,0 +1,31 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "internal/saferio",
+  "roots": [
+    {
+      "name": "TestReadData",
+      "kind": "unit",
+      "line": 13,
+      "go": "internal/saferio/io_test.go",
+      "package": "internal/saferio",
+      "selected": true
+    },
+    {
+      "name": "TestReadDataAt",
+      "kind": "unit",
+      "line": 63,
+      "go": "internal/saferio/io_test.go",
+      "package": "internal/saferio",
+      "selected": true
+    },
+    {
+      "name": "TestSliceCap",
+      "kind": "unit",
+      "line": 106,
+      "go": "internal/saferio/io_test.go",
+      "package": "internal/saferio",
+      "selected": true
+    }
+  ]
+}
