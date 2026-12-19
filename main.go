@@ -1734,7 +1734,22 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 		if len(fields) < st.NumFields() {
-			fields = append(fields, "..Default::default()")
+			var missing []*types.Var
+			if rec, ok := t.(*types.Named); ok && !e.test && e.genericName == "" {
+				// Prove the direct local type first. Asking object to name an
+				// excluded external type would change fallback admission.
+				if fields := directKeyedRecordOmissions(e.p, n, rec); len(fields) != 0 &&
+					typ == e.object(rec.Obj(), rec.Obj().Name()) {
+					missing = fields
+				}
+			}
+			if len(missing) == 0 {
+				fields = append(fields, "..Default::default()")
+			} else {
+				for _, f := range missing {
+					fields = append(fields, name(f.Name())+": Default::default()")
+				}
+			}
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:

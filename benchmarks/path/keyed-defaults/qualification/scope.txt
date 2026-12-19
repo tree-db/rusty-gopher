@@ -1,0 +1,6 @@
+Path: complete actual before/after output only changes the one constructor in each Path profile.
+DAG: complete formatted actual before/after output only changes the one constructor.
+DAG: 597 saved Go observations identical at native optimization levels 0 and 3.
+Path: 8270 frozen output rows exactly identical in each native measurement arm.
+Typed guard: source order 21, omitted nil and zero, alias write-through, Unicode key, and output before panic.
+Typed guard: unchanged whole output in each of three actually supported fallback modules. Both ABIs, both optimization levels.

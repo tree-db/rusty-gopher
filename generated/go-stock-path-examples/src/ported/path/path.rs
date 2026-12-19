@@ -51,7 +51,7 @@ return crate::go_string::Str::new(&[46,]);
 }
 let mut g_rooted: bool = (((g_path).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")) == (47u8));
 let mut g_n: i64 = ((g_path).clone()).len() as i64;
-let g_out = <crate::go_ptr::Ptr<crate::p_a0af9f865bf637e6::g_lazybuf>>::new(crate::p_a0af9f865bf637e6::g_lazybuf { g_s: (g_path).clone(), ..Default::default() });
+let g_out = <crate::go_ptr::Ptr<crate::p_a0af9f865bf637e6::g_lazybuf>>::new(crate::p_a0af9f865bf637e6::g_lazybuf { g_s: (g_path).clone(), g_buf: Default::default(), g_w: Default::default() });
 let (_gr0, _gr1) = ((0i64), (0i64));
 let mut g_r: i64 = _gr0;
 let mut g_dotdot: i64 = _gr1;
