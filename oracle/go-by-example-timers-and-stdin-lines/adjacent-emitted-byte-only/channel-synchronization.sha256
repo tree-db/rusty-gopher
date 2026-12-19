@@ -1,0 +1,7 @@
+b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771  ./Cargo.lock
+e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7  ./Cargo.toml
+dcea8c50a17064e7dde7d4a700883125a78f7c971db9ade298a28c1294bea8c1  ./go2rust-manifest.json
+a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904  ./src/go_string.rs
+1191aad0265eaa6219363cd9f07be22904a3fec18d6a3ae03dd0c2084befc8ca  ./src/groups/p_2cf3157edf4db5bb/mod.rs
+62ddbfab70fe2ab9497fafed385e99333f64828f9d59d3462c70e16a97a86984  ./src/main.rs
+6335390efea9c3a709199e38a2a4973c9c2a5dadaff0c862464cb16254dd80a3  ./src/ported/channel-synchronization.rs

@@ -1,7 +1,7 @@
 # Closed stdin ScanLines
 
 Targets unchanged Go by Example **Line Filters** at
-`0383d41ee84bd75e07cd5603944af1613477f421`. Source-only until qualified.
+`0383d41ee84bd75e07cd5603944af1613477f421`. [Native qualification and artifacts](oracle/go-by-example-timers-and-stdin-lines/README.md).
 One ordinary default Go 1.26.3 Linux/amd64-v1 command may construct a
 typed stock `bufio.NewScanner(os.Stdin)` and consume it in one Scan loop.
 Each current token is raw Go `Text` and may be held in an immutable string

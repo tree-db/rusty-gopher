@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "line-filters.go",
+      "rust": "src/ported/line-filters.rs",
+      "package": "example.invalid/stdinlines",
+      "role": "production",
+      "sha256": "1f8b858817d3bdda938b6b6dc7ef217963d0d0eed9afb7080edb448188998617"
+    }
+  ],
+  "not_selected": null
+}

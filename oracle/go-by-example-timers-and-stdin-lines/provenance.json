@@ -1,0 +1,92 @@
+{
+  "go_by_example_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "original_source_git_blobs": {
+    "line-filters": "abcdf9633a7cb57e575843cebac40382b69e5320",
+    "timers": "693d9c2249f4dc98e804f5555e6f9d1d537bb88d"
+  },
+  "compiled_source_commit": "da79da5b7bf53397f6292e7b1264e10cfd9b86f4",
+  "compiled_source_tree": "601e270783479abeaba27c3d15f78e42df0a53e7",
+  "compiler_sha256": "d43c25b83780bc6f181c01e6d32ff22e6986f2af82b06b0f7af016fa62f8c7e0",
+  "predecessor_scanner_refusal_compiler_sha256": "a7225c2df53c60e4817e4677bcc06f414ac24bcfb1ea43b2bca023b9a96dc4cb",
+  "go": "go1.26.3 linux/amd64 v1, stock and default append profile",
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "verifier_blobs": {
+    "verify-modern-timers.py": "2a8e2979ea5e96d60e00009c802a90e512b05dcc",
+    "verify-gbe-stdin-lines.py": "ac8b700ea73154c2e6ac66e24bfae6966822b4e5"
+  },
+  "fixture_dry_compile_only": {
+    "t-timers": [
+      "main"
+    ],
+    "t-old-module": [
+      "main"
+    ],
+    "t-mismatched-receive": [
+      "main"
+    ],
+    "t-legacy-default": [
+      "main"
+    ],
+    "s-wrong-stream": [
+      "main"
+    ],
+    "s-wrong-error-stream": [
+      "main"
+    ],
+    "s-typed-alias": [
+      "main"
+    ],
+    "s-text-outside-scan": [
+      "main"
+    ],
+    "s-scanner-only": [
+      "main"
+    ],
+    "s-scanner-copy": [
+      "main"
+    ],
+    "s-original": [
+      "main"
+    ],
+    "s-custom-split": [
+      "main"
+    ],
+    "s-custom-buffer": [
+      "main"
+    ]
+  },
+  "timer_observations": {
+    "go.0": {
+      "stdout_sha256": "11f1d08630eddbb2771b213063f5f845b74cf886377666d72dd30d6658f85fd9",
+      "verified_elapsed_lower_bound_seconds": 3.95,
+      "status": 0
+    },
+    "go.1": {
+      "stdout_sha256": "11f1d08630eddbb2771b213063f5f845b74cf886377666d72dd30d6658f85fd9",
+      "verified_elapsed_lower_bound_seconds": 3.95,
+      "status": 0
+    },
+    "go.2": {
+      "stdout_sha256": "11f1d08630eddbb2771b213063f5f845b74cf886377666d72dd30d6658f85fd9",
+      "verified_elapsed_lower_bound_seconds": 3.95,
+      "status": 0
+    },
+    "debug": {
+      "stdout_sha256": "11f1d08630eddbb2771b213063f5f845b74cf886377666d72dd30d6658f85fd9",
+      "verified_elapsed_lower_bound_seconds": 3.95,
+      "status": 0
+    },
+    "release": {
+      "stdout_sha256": "11f1d08630eddbb2771b213063f5f845b74cf886377666d72dd30d6658f85fd9",
+      "verified_elapsed_lower_bound_seconds": 3.95,
+      "status": 0
+    }
+  },
+  "prior_native_source_emission_byte_only": [
+    "select",
+    "waitgroups",
+    "channel-synchronization",
+    "generics-upstream_default",
+    "generics-upstream"
+  ]
+}
