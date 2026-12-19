@@ -105,22 +105,48 @@ fn strings_index_long(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
     if let Some(found) = windows.take(PREFIX).position(|w| w==pattern) {
         return Some(found);
     }
-    let tail = pattern.len()-1;
-    let (first, last) = (pattern[0], pattern[tail]);
-    let middle = &pattern[1..tail];
-    let center_at = pattern.len()/2;
-    let center = pattern[center_at];
+    let tail = pattern.len() - 1;
+    let center = pattern.len() / 2;
     let mut false_hits = 0;
-    for (i, (&a, &b)) in bytes[PREFIX..count].iter().zip(&bytes[PREFIX+tail..]).enumerate() {
-        if a!=first || b!=last {continue;}
-        let pos=i+PREFIX;
-        if bytes[pos+center_at]!=center {continue;}
-        if bytes[pos+1..].starts_with(middle) {return Some(pos);}
-        false_hits+=1;
-        if false_hits==8 && i<64 {
-            // Both edge bytes recur densely here. Return to the original
-            // exact scan rather than doing redundant prefilter work.
-            return bytes[pos+1..].windows(pattern.len()).position(|w| w==pattern).map(|k| pos+1+k);
+    let mut i = PREFIX;
+    let words = u64::from_le_bytes([pattern[0]; 8]);
+    let centers = u64::from_le_bytes([pattern[center]; 8]);
+    let ends = u64::from_le_bytes([pattern[tail]; 8]);
+    // Set the high bit of each byte lane that is exactly zero. Masking
+    // the input high bit prevents carries crossing byte boundaries.
+    #[inline(always)]
+    fn zero_lanes(x: u64) -> u64 {
+        const LOW: u64 = 0x7f7f7f7f7f7f7f7f;
+        !(x | ((x & LOW) + LOW)) & !LOW
+    }
+    #[inline(always)]
+    fn word(chunk: &[u8]) -> u64 {
+        u64::from_le_bytes(chunk.try_into().expect("eight scan bytes"))
+    }
+    let first_blocks = bytes[PREFIX..count].chunks_exact(8);
+    let mid_blocks = bytes[PREFIX + center..count + center].chunks_exact(8);
+    let last_blocks = bytes[PREFIX + tail..].chunks_exact(8);
+    for ((first, mid), last) in first_blocks.zip(mid_blocks).zip(last_blocks) {
+        let mut mask = zero_lanes(word(first) ^ words);
+        if mask != 0 {
+            mask &= zero_lanes(word(mid) ^ centers) & zero_lanes(word(last) ^ ends);
+            while mask != 0 {
+                let pos = i + (mask.trailing_zeros() as usize / 8);
+                if bytes[pos..].starts_with(pattern) { return Some(pos); }
+                false_hits += 1;
+                if false_hits == 8 && pos < PREFIX + 64 {
+                    return bytes[pos + 1..].windows(pattern.len()).position(|w| w == pattern)
+                        .map(|k| pos + 1 + k);
+                }
+                mask &= mask - 1;
+            }
+        }
+        i += 8;
+    }
+    for pos in i..count {
+        if bytes[pos] == pattern[0] && bytes[pos + center] == pattern[center]
+            && bytes[pos + tail] == pattern[tail] && bytes[pos..].starts_with(pattern) {
+            return Some(pos);
         }
     }
     None
