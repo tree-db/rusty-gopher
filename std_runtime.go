@@ -9,7 +9,7 @@ pub fn index_byte(src: Slice<u8>, key: u8) -> i64 {
     src.with_values(|bytes| bytes.iter().position(|&v| v == key).map_or(-1, |n| n as i64))
 }
 pub fn valid_utf8(src: Slice<u8>) -> bool {
-    std::str::from_utf8(&src.to_vec()).is_ok()
+    src.with_values(|bytes| std::str::from_utf8(bytes).is_ok())
 }
 pub fn parse_uint16_hex(src: Str) -> (u64, Option<Rc<Str>>) {
     fn err(src: &Str, why: &[u8]) -> Option<Rc<Str>> {
@@ -32,7 +32,7 @@ pub fn parse_uint16_hex(src: Str) -> (u64, Option<Rc<Str>>) {
     (n,None)
 }
 
-pub fn valid_json(src: Slice<u8>) -> bool { valid_json_bytes(&src.to_vec()) }
+pub fn valid_json(src: Slice<u8>) -> bool { src.with_values(valid_json_bytes) }
 pub fn valid_json_bytes(b: &[u8]) -> bool {
     #[derive(Clone,Copy)] enum Frame { Root, Done, ArrayStart, ArrayValue, ArrayTail, ObjectStart, ObjectKey, ObjectColon, ObjectValue, ObjectTail }
     use Frame::*;

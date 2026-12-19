@@ -1,0 +1,31 @@
+use go2rust_output::{go_slice::Slice, MODULE::g_Valid};
+
+fn check(view: &Slice<u8>, backing: &Slice<u8>, expected: bool) {
+    let before = backing.to_vec();
+    assert_eq!(g_Valid(view.clone()), expected);
+    assert_eq!(backing.to_vec(), before, "validation mutated caller memory");
+}
+
+fn main() {
+    let storage = Slice::literal(vec![255, b'n', b'u', b'l', b'l', 255]);
+    let v = storage.view(Some(1), Some(5), Some(6));
+    let alias = storage.clone();
+    check(&v, &storage, true);
+    alias.set(3, b'?');
+    check(&v, &storage, false);
+    alias.set(3, 255);
+    check(&v, &storage, false);
+    alias.set(3, b'l');
+    check(&v, &storage, true);
+    for (i, byte) in [b'"', 0xc3, 0xa9, b'"'].into_iter().enumerate() {
+        alias.set(1 + i, byte);
+    }
+    check(&v, &storage, true);
+    alias.set(3, 0xff);
+    check(&v, &storage, false);
+    alias.set(3, 0xa9);
+    check(&v, &storage, true);
+    check(&storage.view(Some(6), Some(6), None), &storage, false);
+    let nil: Slice<u8> = Default::default();
+    check(&nil, &nil, false);
+}
