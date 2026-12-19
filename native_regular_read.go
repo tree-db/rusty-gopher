@@ -20,7 +20,7 @@ type nativeRegularReadPlan struct {
 	main, check *ast.FuncDecl
 	imports     map[*ast.ImportSpec]bool
 	body        string
-	write       bool
+	write, temp bool
 }
 
 type regularReadKind uint8
@@ -490,6 +490,11 @@ func (c *Compiler) collectNativeRegularRead() {
 		if plan.main == nil || plan.check == nil || len(plan.main.Body.List) > 128 {
 			return
 		}
+		if rendered, ok := l.tempBody(plan.main.Body.List); ok {
+			plan.temp = true
+			c.finishNativeRegularFiles(plan, rendered)
+			return
+		}
 		if rendered, ok := l.writeBody(plan.main.Body.List); ok {
 			plan.write = true
 			c.finishNativeRegularFiles(plan, rendered)
@@ -569,12 +574,18 @@ func (c *Compiler) finishNativeRegularFiles(plan *nativeRegularReadPlan, body st
 	feature := regularReadFeature
 	if plan.write {
 		feature = regularWriteFeature
+	} else if plan.temp {
+		feature = regularTempFeature
 	}
 	if c.heapProfileName != "" || c.stdlibCallAudit != nil || !c.literalNumericProfile() {
 		c.bad(plan.main.Pos(), "unsupported", feature+" requires pinned Go1.26.3 Linux amd64-v1 without another profile or stdlib audit")
 	}
 	c.stampNativeRegularFiles(feature)
 	plan.body = "pub fn g_main() {\n#[cfg(not(all(target_os=\"linux\",target_arch=\"x86_64\")))]\ncompile_error!(\"regular-file proof requires Linux x86_64\");\n" + body + "}\n"
+	if plan.temp {
+		plan.body = "#[cfg(" + regularTempTarget + ")]\npub fn g_main() {\n" + body +
+			"}\n#[cfg(not(" + regularTempTarget + "))]\npub fn g_main() {}\n"
+	}
 	c.nativeRegularRead = plan
 }
 
@@ -597,6 +608,11 @@ func (c *Compiler) stampNativeRegularFiles(feature string) {
 		"path/filepath/path_unix.go": "d92b04d88e202d2916f803ceb3c8806475b510907a142571f4e9ba70b52c1c1d",
 		"fmt/print.go":               "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
 	}
+	if feature == regularTempFeature {
+		pins["os/tempfile.go"] = "a337c2a6dc2e4368b2dc0015ea7c0b935b68b14885a0771a6cbe27e588c2cd16"
+		pins["os/path.go"] = "a901784cb6abfb4817a379bdc909f42090b9cc5e49a6b2dac5c06ee6e844966a"
+		pins["os/removeall_at.go"] = "77d5ea8558ccf4d1018ac6baad111d67d6bc39ab120cf6efe18065700b6d14eb"
+	}
 	paths := make([]string, 0, len(pins))
 	for f := range pins {
 		paths = append(paths, f)
@@ -615,16 +631,26 @@ func (c *Compiler) stampNativeRegularFiles(feature string) {
 	path := "go2rust-regular-read-profile.json"
 	if feature == regularWriteFeature {
 		path = "go2rust-regular-write-profile.json"
+	} else if feature == regularTempFeature {
+		path = "go2rust-regular-temp-profile.json"
 	}
 	c.files[path] = append(data, '\n')
 }
 
 func (c *Compiler) emitNativeRegularRead(out *strings.Builder) {
 	if c.nativeRegularRead != nil {
-		out.WriteString("mod go_regular_read;\n")
+		if c.nativeRegularRead.temp {
+			out.WriteString("#[cfg(" + regularTempTarget + ")]\nmod go_regular_read;\n")
+			out.WriteString("#[cfg(not(" + regularTempTarget + "))]\ncompile_error!(\"native temporary files require Linux x86_64 GNU LP64\");\n")
+		} else {
+			out.WriteString("mod go_regular_read;\n")
+		}
 		runtime := nativeRegularReadRuntime
-		if c.nativeRegularRead.write {
+		if c.nativeRegularRead.write || c.nativeRegularRead.temp {
 			runtime += nativeRegularWriteRuntime
+		}
+		if c.nativeRegularRead.temp {
+			runtime += nativeRegularTempRuntime
 		}
 		c.files["src/go_regular_read.rs"] = []byte(runtime)
 	}
