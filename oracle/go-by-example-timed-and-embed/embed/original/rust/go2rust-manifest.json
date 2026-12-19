@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "embed-directive.go",
+      "rust": "src/ported/embed-directive.rs",
+      "package": "example.invalid/staticembed",
+      "role": "production",
+      "sha256": "b545b105a85336f736e09378923d13bba8e57712d32ddcd9d8bd38dbf1082667"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,78 @@
+{
+  "after": "07377609e05edfc5fdb157539694b6f5d1527a657b8cefb84e3aac75a4fb02ed",
+  "before": "acb13727e94cc7d0af3c405438309227e58c7707e4517623fc864fcd5411374b",
+  "cases": {
+    "missing": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 8,
+        "detail": "unsupported import embed",
+        "line": 2,
+        "path": "main.go"
+      }
+    },
+    "mutation": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 8,
+        "detail": "unsupported import embed",
+        "line": 2,
+        "path": "main.go"
+      }
+    },
+    "observed-error": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 8,
+        "detail": "unsupported import embed",
+        "line": 2,
+        "path": "main.go"
+      }
+    },
+    "opaque-fs": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 8,
+        "detail": "unsupported import embed",
+        "line": 2,
+        "path": "main.go"
+      }
+    },
+    "original": {
+      "old_diagnostic": {
+        "code": "unsupported",
+        "column": 2,
+        "detail": "unsupported import embed",
+        "line": 11,
+        "path": "embed-directive.go"
+      },
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "a8086446eb40b05d2f70044957714d3f1826f8ea08ef4e97e2a05660aef88279",
+        "go2rust-static-embed-assets.json": "b72bb866bf1b9fce6e4ca127b6abfbff991d21a19814c81cefb43e3cfa805ee9",
+        "src/go_static_embed.rs": "72885209fbc6f88f0838d60922ed2be603f7f2189d3930442211730f6bcfe3fd",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_4211adb7de29dedc/mod.rs": "0c271d68d4eb52bab1e7e1ae9265ae58a3eac6a1a2b068c97b24db9a5e968a81",
+        "src/main.rs": "c5e8387e2002aa255478c5e5771c5f18e8378db2c7f600095883df0b932a2cb6",
+        "src/ported/embed-directive.rs": "72fea0c8d7c9b9983863b9f425682ba4f2f3c05cbb67f78e676c07c7ab364005"
+      },
+      "stderr_sha256": "78cbf875ec2f78f601ce2ed2bd57ef3c6a380006ec320eb65b1eedee6f71e3ae"
+    },
+    "raw": {
+      "rust": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "8859d426c641ee878e1752f4d208e47228e4da429a7ea839af3d967745d82d4d",
+        "go2rust-static-embed-assets.json": "790fe6e0780eff0730701315fa88e81fb9eb399aaec4409c89da42d4a71322ef",
+        "src/go_static_embed.rs": "ad7b9bdb0af0d204d97faff51b6f103de247616967e5e8e41799e2423ac97b08",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_4211adb7de29dedc/mod.rs": "e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf",
+        "src/main.rs": "c5e8387e2002aa255478c5e5771c5f18e8378db2c7f600095883df0b932a2cb6",
+        "src/ported/main.rs": "3d52aba5ce1420e6efdc07f2135c4ca3966f42160ac459ba6efc94389d68e50e"
+      },
+      "stderr_sha256": "77d922f6b8e5e531392cc0619af2737099f48207910f9913c1369d4be32cebff"
+    }
+  },
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "channel-synchronization.go",
+      "rust": "src/ported/channel-synchronization.rs",
+      "package": "example.invalid/timedworkerproof",
+      "role": "production",
+      "sha256": "2b2722c1b4005ae9ccbdff20b28dcb236c61895eefddd87f5f5b257916984f83"
+    }
+  ],
+  "not_selected": null
+}
