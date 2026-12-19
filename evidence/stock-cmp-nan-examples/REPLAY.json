@@ -1,0 +1,71 @@
+{
+  "atomic_refusals": [
+    "grouped builtin",
+    "unmodeled slice capacity",
+    "trapping sibling order",
+    "full cmp suite",
+    "ExampleOr_sort",
+    "mixed ExampleCompare and ExampleOr_sort"
+  ],
+  "byte_identical_to_baseline": [
+    "cmp production",
+    "cmp ExampleOr"
+  ],
+  "canonical_nan_bits": "7ff8000000000001",
+  "generated_sha256": {
+    "nan-constructor/Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+    "nan-constructor/Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+    "nan-constructor/go2rust-float-profile.json": "ec211189af33825954263c31609b74f3d4afb2bdca3d77f2c7584dcefa263e64",
+    "nan-constructor/go2rust-manifest.json": "e5bb564fb78c1a8a02aa24c4891d2230b796a57c8353b066ee9d13a466d1e0bd",
+    "nan-constructor/src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "nan-constructor/src/groups/p_8d63daf0ba569295/mod.rs": "8a96d2cb69152c253925f6449650467647ae3128e4c1e622848490ae6aaf1341",
+    "nan-constructor/src/lib.rs": "22b5800aaa31e1a0b64005b6564f65a6419c69389d3e7b348db7d63698b3c90b",
+    "nan-constructor/src/ported/carrier.rs": "5b209b7715b28755d486c1b3f8dff5badeec1bf56a0f06b899e70411ca3aa5dd",
+    "selected-cmp/Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+    "selected-cmp/Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+    "selected-cmp/go2rust-float-profile.json": "c65cfc3840fa485349080b9f6e8cf8c9ef70f22304df6954b96b37ebd2dcefa8",
+    "selected-cmp/go2rust-manifest.json": "8c45862574c311351fc6852a6e27b780099bd624916259763d37b2941c900020",
+    "selected-cmp/go2rust-stock-stdlib.json": "9cd7fedb476a3b61f255b87cffb39d8d189152a270a1e839c692c094010d5119",
+    "selected-cmp/go2rust-test-selection.json": "fe960699257ed98e672df3c652e984246e4fb01deecc25c81dfd79d1b5fde865",
+    "selected-cmp/src/go_example.rs": "3c00c60e92d8a4a9782015b8e889de4b1d4004c75d407f2368c68fb0da333a32",
+    "selected-cmp/src/go_public_generic.rs": "916cb4dde4d2d2ad56341efaa1f3dfa2fa3c59ae042b9febe6282011586d87d1",
+    "selected-cmp/src/go_string.rs": "435e7b10308aae8ed231b740f3825db0330fda132311db73666c43fbd5540589",
+    "selected-cmp/src/groups/p_c614281386cda888/mod.rs": "c006fedd46b58909accbbd13981e0877f12fa89c793d0be619c6513e496b0dde",
+    "selected-cmp/src/groups/p_e0a13b9cd64ba5f6/mod.rs": "f009331183e3546199991cf57a94bed0a028fcc99e9ce3a11cfe5b2238552320",
+    "selected-cmp/src/lib.rs": "44f8ed44c02b9f858f8042fb942512eae4a9aebc3aee0df8bcaa00e2cc5a80ca",
+    "selected-cmp/src/ported/cmp/cmp.rs": "f0cacb2d7605934cc9e5dfc8be9a8c4d1bc46dc3557023d3ea3142a05f91baf4",
+    "selected-cmp/src/ported/cmp/cmp_test.rs": "d47adca6aa69a30571a7c9ea966815f7a2a342478bd7fcf20a84d88fc451c7ec"
+  },
+  "go": "go1.26.3 linux/amd64",
+  "go_free_rust_pass": {
+    "debug": [
+      "ExampleCompare",
+      "ExampleLess",
+      "ExampleOr"
+    ],
+    "release": [
+      "ExampleCompare",
+      "ExampleLess",
+      "ExampleOr"
+    ]
+  },
+  "go_pass": [
+    "ExampleCompare",
+    "ExampleLess",
+    "ExampleOr"
+  ],
+  "omitted_original_roots": [
+    "ExampleOr_sort",
+    "TestCompare",
+    "TestLess",
+    "TestOr",
+    "TestSort"
+  ],
+  "rust": "1.93.1",
+  "schema": "stock-cmp-nan-replay/v1",
+  "stock_go_sha256": {
+    "cmp/cmp.go": "9d8e18366a1a20d2a1981b7f6a0fe53362e801d9ca20eeee56d65536124dd91b",
+    "cmp/cmp_test.go": "e6b076d02183cec141cd4ede570942623c20e0e5e50604c0b5fea2987a6a2795",
+    "math/bits.go": "eaf5a27831d55da48238beb6a86b08e8ce209cd36a535a24a457f7546ca031f7"
+  }
+}

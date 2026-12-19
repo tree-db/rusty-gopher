@@ -234,6 +234,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "math/bits.RotateLeft32"
 	case c.usesNativeBitCounts != 0:
 		feature = "native bit counts"
+	case c.exactFloatMath["NaN"]:
+		feature = "canonical math.NaN"
 	case c.exactFloatMath["IsInf"] || c.exactFloatMath["IsNaN"]:
 		feature = "math.IsNaN or math.IsInf"
 	case c.usedLegacyRand:

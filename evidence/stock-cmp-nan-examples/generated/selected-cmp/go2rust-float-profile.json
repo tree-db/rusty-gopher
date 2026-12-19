@@ -1,0 +1,9 @@
+{
+  "go_profile": "go1.26.3-linux-amd64-v1",
+  "rust_target": "x86_64 Linux",
+  "exclusions": "NaN payloads, dynamic integer casts, production float formatting",
+  "adapters": [
+    "math.NaN"
+  ],
+  "test_only": true
+}
