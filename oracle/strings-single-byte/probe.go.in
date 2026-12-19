@@ -1,0 +1,29 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+
+	b "replay.invalid/single-byte-string-ops"
+)
+
+func main() {
+	in := bufio.NewScanner(os.Stdin)
+	for in.Scan() {
+		data, err := hex.DecodeString(in.Text())
+		if err != nil {
+			panic(err)
+		}
+		s := string(data)
+		c0, l0 := b.Dots(s)
+		c1, l1 := b.Nuls(s)
+		c2, l2 := b.High(s)
+		c3, l3 := b.Inner(s)
+		fmt.Println(c0, l0, c1, l1, c2, l2, c3, l3)
+	}
+	if err := in.Err(); err != nil {
+		panic(err)
+	}
+}

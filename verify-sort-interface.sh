@@ -130,4 +130,4 @@ if [[ -n ${SORT_INTERFACE_REPLAY_OUT:-} ]]; then
   mv -nT "$stage" "$out"
   [[ ! -e "$stage" ]]
 fi
-echo 'PASS: unchanged semver production; 4096 exact semantic rows and 512 callback-trace cases/profile; all 9 original tests Go-only (Rust Shuffle boundary open); mutant detected'
+echo 'PASS: unchanged semver production, 4096 semantic rows and 512 callback traces/profile, all 9 original Go tests, atomic full native selection refusal (global Shuffle), and mutant detected; see verify-semver-string-singletons.sh for the separate eight-unit Rust selection'

@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"go/ast"
+	"go/constant"
 	"go/types"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +15,8 @@ const (
 	stringIndexByte stringCursorKind = 1 << iota
 	stringLastIndexByte
 	decodeRuneFromString
+	stringCountSingleton
+	stringLastIndexSingleton
 )
 
 func stringBytealgImport(p *Package, path string) bool {
@@ -53,7 +57,95 @@ func (e Emitter) stringCursorFor(f *types.Func) stringCursorKind {
 	return 0
 }
 
+// Exactly a one-byte compile-time needle, not a UTF-8 rune or a
+// dynamic/empty/multi-byte pattern. Go's Count and LastIndex use raw bytes
+// in this case, including NUL and isolated invalid UTF-8 bytes.
+func (e Emitter) stringSingletonCursorFor(f *types.Func, call *ast.CallExpr) (stringCursorKind, byte) {
+	if !e.c.stockStringByte || f == nil || f.Pkg() == nil || f.Pkg().Path() != "strings" ||
+		f.Pkg().Scope().Lookup(f.Name()) != f || len(call.Args) != 2 || call.Ellipsis.IsValid() {
+		return 0, 0
+	}
+	var kind stringCursorKind
+	switch f.Name() {
+	case "Count":
+		kind = stringCountSingleton
+	case "LastIndex":
+		kind = stringLastIndexSingleton
+	default:
+		return 0, 0
+	}
+	sig := f.Type().(*types.Signature)
+	str := types.Typ[types.String]
+	if sig.Recv() != nil || sig.TypeParams().Len() != 0 || sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 1 ||
+		!types.Identical(sig.Params().At(0).Type(), str) || !types.Identical(sig.Params().At(1).Type(), str) ||
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) {
+		return 0, 0
+	}
+	v := e.p.Info.Types[call.Args[1]].Value
+	if v == nil || v.Kind() != constant.String {
+		return 0, 0
+	}
+	if s := constant.StringVal(v); len(s) == 1 {
+		return kind, s[0]
+	}
+	return 0, 0
+}
+
+func (e Emitter) qualifiedStringCursor(n *ast.CallExpr) (stringCursorKind, byte) {
+	f := e.c.standardImportedFunc(e.p, n)
+	if k := e.stringCursorFor(f); k != 0 {
+		return k, 0
+	}
+	return e.stringSingletonCursorFor(f, n)
+}
+
+// Activate the narrow new graph fence before emission, including when a
+// sibling file or an earlier declaration contains the unsupported form.
+// An exact qualified singleton call is required; merely importing strings
+// or calling an existing cursor adapter does not change old coverage.
+func (c *Compiler) collectStringSingletonOrder() bool {
+	if !c.stockStringByte || c.pkgs["strings"] != nil {
+		return false
+	}
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		found := false
+		for _, imp := range p.Type.Imports() {
+			if imp.Path() == "strings" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		e := Emitter{c: c, p: p}
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if c.stringSingletonOrder {
+					return false
+				}
+				if call, ok := n.(*ast.CallExpr); ok {
+					if kind, _ := e.stringSingletonCursorFor(c.standardImportedFunc(p, call), call); kind != 0 {
+						c.stringSingletonOrder = true
+						return false
+					}
+				}
+				return true
+			})
+			if c.stringSingletonOrder {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *Compiler) collectStringCursorOrder() {
+	if c.collectStringSingletonOrder() {
+		c.stringCursorOrder = true
+		return
+	}
 	// Collect before emission: a caller can precede its helper or be in
 	// a different selected file. Demand sequencing across the same graph
 	// even if an adapted call is hidden behind a normally lowered function.
@@ -80,7 +172,7 @@ func (c *Compiler) collectStringCursorOrder() {
 }
 
 func (e Emitter) stringCursorCall(n *ast.CallExpr) string {
-	k := e.stringCursorFor(e.c.standardImportedFunc(e.p, n))
+	k, byteNeedle := e.qualifiedStringCursor(n)
 	if k == 0 {
 		return ""
 	}
@@ -93,6 +185,15 @@ func (e Emitter) stringCursorCall(n *ast.CallExpr) string {
 	input := e.eval(args[0], types.Typ[types.String])
 	if k == decodeRuneFromString {
 		return "crate::go_string_cursor::decode_first(" + input + ")"
+	}
+	if k == stringCountSingleton || k == stringLastIndexSingleton {
+		fn := "last_index_byte"
+		if k == stringCountSingleton {
+			fn = "count_byte"
+		}
+		// The other argument is a checked Go constant; evaluate the
+		// source exactly once before the read-only native scan.
+		return "crate::go_string_cursor::" + fn + "(" + input + ", " + strconv.Itoa(int(byteNeedle)) + "u8)"
 	}
 	needle := e.eval(args[1], types.Typ[types.Byte])
 	fn := "index_byte"
@@ -124,11 +225,19 @@ func (c *Compiler) emitStringCursors(top *strings.Builder) {
 		{stringIndexByte, "internal/bytealg.IndexByteString", indexByteStringRuntime},
 		{stringLastIndexByte, "internal/bytealg.LastIndexByteString", lastIndexByteStringRuntime},
 		{decodeRuneFromString, "unicode/utf8.DecodeRuneInString", decodeRuneFromStringRuntime},
+		{stringCountSingleton, "strings.Count (single-byte constant)", stringCountByteRuntime},
+		// Use precisely the existing last_index_byte implementation.
+		// It is appended separately only if a stock bytealg caller has
+		// not already requested it.
+		{stringLastIndexSingleton, "strings.LastIndex (single-byte constant)", ""},
 	} {
 		if c.stringCursors&x.kind != 0 {
 			code += x.runtime
 			stamp.Provided = append(stamp.Provided, x.goName)
 		}
+	}
+	if c.stringCursors&stringLastIndexSingleton != 0 && c.stringCursors&stringLastIndexByte == 0 {
+		code += lastIndexByteStringRuntime
 	}
 	c.files["src/go_string_cursor.rs"] = []byte(code)
 	top.WriteString("mod go_string_cursor;\n")
@@ -147,6 +256,11 @@ pub(crate) fn index_byte(input: Str, needle:u8) -> i64 {
 const lastIndexByteStringRuntime = `
 pub(crate) fn last_index_byte(input: Str, needle:u8) -> i64 {
     input.bytes().iter().rposition(|&b| b == needle).map_or(-1, |i| i as i64)
+}
+`
+const stringCountByteRuntime = `
+pub(crate) fn count_byte(input: Str, needle:u8) -> i64 {
+    input.bytes().iter().filter(|&&b| b == needle).count() as i64
 }
 `
 const decodeRuneFromStringRuntime = `

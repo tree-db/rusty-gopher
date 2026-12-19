@@ -1,0 +1,4 @@
+package scope
+import s "strings"
+func Count(src string) int { return s.Count(src, ".") }
+func Wrapped(src string) int { return (len)([]byte(src)) }

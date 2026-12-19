@@ -1,0 +1,18 @@
+use std::io::{self,BufRead};
+use go2rust_output::PACKAGE_MODULE::{g_Dots,g_Nuls,g_High,g_Inner};
+use go2rust_output::go_string::Str;
+fn main() {
+    for line in io::stdin().lock().lines() {
+        let line=line.unwrap();
+        let mut data=Vec::new();
+        for i in (0..line.len()).step_by(2) {
+            data.push(u8::from_str_radix(&line[i..i+2],16).unwrap());
+        }
+        let s=Str::new(&data);
+        let (c0,l0)=g_Dots(s.clone());
+        let (c1,l1)=g_Nuls(s.clone());
+        let (c2,l2)=g_High(s.clone());
+        let (c3,l3)=g_Inner(s);
+        println!("{c0} {l0} {c1} {l1} {c2} {l2} {c3} {l3}");
+    }
+}

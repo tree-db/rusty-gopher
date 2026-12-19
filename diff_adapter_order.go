@@ -75,7 +75,7 @@ func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
 		return stringOperandAdapter
 	}
 	if f := e.c.standardImportedFunc(e.p, n); f != nil {
-		if e.stringCursorFor(f) != 0 || stringPartitionFor(f) != 0 {
+		if k, _ := e.stringSingletonCursorFor(f, n); k != 0 || e.stringCursorFor(f) != 0 || stringPartitionFor(f) != 0 {
 			return stringOperandAdapter
 		}
 		switch f.Pkg().Path() + "." + f.Name() {
