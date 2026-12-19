@@ -20,7 +20,7 @@ heap=-gcflags=all=-d=variablemakethreshold=0
 test "$(grep -c '^--- PASS: Test' "$w/go-tests")" -eq 10
 c=${STRCASE_COMPILER:-"$w/gopher"}
 if [[ -z ${STRCASE_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 translate(){ "$c" translate --source "$1" --package . --tests unit-examples --append-profile "$profile" --postprocess none --out "$2"; }
 translate "$w/source" "$w/rust"

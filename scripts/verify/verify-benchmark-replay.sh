@@ -31,7 +31,7 @@ test "$(wc -l <"$w/expected")" -eq 8196
 
 compiler=${VARINT_BENCH_COMPILER:-"$w/gopher"}
 if [[ -z ${VARINT_BENCH_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 translate() {
  "$compiler" translate --postprocess none --append-profile go1.26.3-linux-amd64-v1-heap "$@"

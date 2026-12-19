@@ -16,7 +16,7 @@ grep -Fxq 'NIL true 97' "$w/expected"
 grep -Fxq 'ALLOC 0 per successful rewind/read' "$w/expected"
 compiler=${SEEK_COMPILER:-"$w/gopher"}
 if [[ -z ${SEEK_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 sys=$(rustc --print sysroot)/bin
 for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$w/tools/$x"; done

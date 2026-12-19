@@ -25,7 +25,7 @@ test "$(grep -c '^    --- PASS: Test' "$w/go-original")" -eq 11
 test "$(cat "$w/go-count")" = 'rows 1116429'
 compiler=${HTTP_ASCII_COMPILER:-"$w/gopher"}
 if [[ -z ${HTTP_ASCII_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 for dest in rust repeat; do
  "$compiler" translate --source "$w/go" --package ./selected --tests include --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$w/$dest"

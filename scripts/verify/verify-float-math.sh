@@ -11,7 +11,7 @@ cp "$d/oracle/float_math/core.go.in" "$w/go/probe/core.go"
 cp "$d/oracle/float_math/native.go.in" "$w/go/main.go"
 compiler=${FLOAT_MATH_COMPILER:-"$w/gopher"}
 if [[ -z ${FLOAT_MATH_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 "$compiler" translate --source "$w/go" --package ./probe --tests omit --postprocess none --out "$w/rust"
 python3 - "$w/cases" <<'PY'

@@ -29,7 +29,7 @@ test "$(wc -l <"$w/expected")" -eq 8196
 grep '^ALLOC Go .*per read; sum 65$' "$w/native-go"
 compiler=${VARINT_COMPILER:-"$w/gopher"}
 if [[ -z ${VARINT_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 for out in rust repeat; do
  "$compiler" translate --source "$w/go" --package . --tests include --postprocess none \

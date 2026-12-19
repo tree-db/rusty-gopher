@@ -18,7 +18,7 @@ cp -R "$d/upstream/go-issue19710/." "$w/source/"
 test ! -s "$w/stock-go.log"
 compiler=${STATIC_DEFER_COMPILER:-"$w/go2rust"}
 if [[ -z ${STATIC_DEFER_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 for out in stock stock-repeat; do
  "$compiler" translate --source "$w/source" --package ./issue19710 --tests include --postprocess none --out "$w/$out"

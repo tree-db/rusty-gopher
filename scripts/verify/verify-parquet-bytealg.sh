@@ -12,7 +12,7 @@ unset GOCOMPILEDEBUG GODEBUG CARGO_TARGET_DIR
 [[ $(go version | awk '{print $3,$4}') == 'go1.26.3 linux/amd64' ]]
 cmd=${1:-"$w/gopher"}; old=${2:-}
 if (( $# == 0 )); then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$cmd" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$cmd" .)
 fi
 cmd=$(realpath -e -- "$cmd"); if [[ -n "$old" ]]; then old=$(realpath -e -- "$old"); fi
 s="$d/upstream/parquet-bytealg-v0330"; o="$d/oracle/parquet-bytealg"; f="$d/fixtures/byte-count-one"

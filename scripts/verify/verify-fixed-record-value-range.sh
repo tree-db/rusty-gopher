@@ -14,7 +14,7 @@ test "$(rustc --version | awk '{print $2}')" = '1.93.1'
 go telemetry off
 c=${FIXED_ROW_RANGE_COMPILER:-"$w/gopher"}
 if [[ -z ${FIXED_ROW_RANGE_COMPILER:-} ]]; then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 c=$(realpath -e -- "$c")
 s="$w/source"

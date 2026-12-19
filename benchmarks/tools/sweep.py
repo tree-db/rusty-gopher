@@ -275,7 +275,7 @@ def run(a,p):
         for lane in LANES:
             roots[lane]=t/(lane+'-source');extract(repo,sources[lane]['tree'],roots[lane])
             exes[lane]=t/(lane+'-compiler')
-            subprocess.run(['go','build','-p','1','-trimpath','-buildvcs=false','-gcflags=example.invalid/go2rust=-l','-o',exes[lane],'.'],cwd=roots[lane],env=env,check=True)
+            subprocess.run(['go','build','-p','1','-trimpath','-buildvcs=false','-gcflags=example.invalid/go2rust/...=-l','-o',exes[lane],'.'],cwd=roots[lane],env=env,check=True)
         model=next(line.split(':',1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines() if line.startswith('model name'))
         prov=dict(plan_sha256=sha(a.plan),sources=sources,cpu=a.cpu,model=model,compiler_sha256={k:sha(v) for k,v in exes.items()})
         if 'compiler_sha256' in p:

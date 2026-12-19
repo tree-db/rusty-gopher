@@ -33,7 +33,7 @@ test "$(rustc --version | awk '{print $2}')" = 1.93.1
 toolhome=$(rustc --print sysroot)/bin
 compiler=${1:-"$w/gopher"}
 if [[ $# == 0 ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 heap=go1.26.3-linux-amd64-v1-heap
 manifest="$d/oracle/stock-path-examples/selection.json"

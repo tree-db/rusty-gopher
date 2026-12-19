@@ -14,7 +14,7 @@ gr=$(go env GOROOT); gr=$(cd -- "$gr" && pwd -P); export GOROOT="$gr"
 toolhome=$(rustc --print sysroot)/bin
 compiler=${1:-"$w/gopher"}
 if [[ $# == 0 ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 compiler=$(realpath -- "$compiler")
 heap=go1.26.3-linux-amd64-v1-heap

@@ -11,7 +11,7 @@ test "$(rustc --version | awk '{print $2}')" = 1.93.1
 compiler=${1:-"$w/gopher"}
 prior=${2:-}
 if [[ $# == 0 ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=250MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=250MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 translate() {
  "$1" translate --source "$w/go" --package "./$2" --tests include --postprocess none --out "$w/$3"

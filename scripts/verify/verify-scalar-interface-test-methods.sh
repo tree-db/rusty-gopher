@@ -8,7 +8,7 @@ export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOFLAGS= GOWORK=off GOPR
 test "$(go env GOVERSION)" = go1.26.3
 g=${SCALAR_TEST_METHOD_COMPILER:-"$w/gopher"}
 if [[ -z ${SCALAR_TEST_METHOD_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=250MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$g" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=250MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$g" .)
 fi
 module() {
  mkdir "$w/$1"

@@ -20,7 +20,7 @@ grep -Fxq 'M 7 -9 true 34 0 -11' "$w/go.out"
 grep -Fxq 'X true 34 0 -11 1' "$w/go.out"
 g=${STATIC_INT_TABLE_COMPILER:-"$w/gopher"}
 if [[ -z ${STATIC_INT_TABLE_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$g" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$g" .)
 fi
 translate() {
  "$g" translate --source "$w/go" --package ./probe --tests omit --postprocess none --append-profile go1.26.3-linux-amd64-v1-heap --out "$w/$1"

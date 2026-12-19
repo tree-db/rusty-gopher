@@ -18,7 +18,7 @@ grep -Fxq 'nil true false 0 true' "$w/expected"
 test "$(wc -l <"$w/expected")" -eq 133
 compiler=${LEAF_COMPILER:-"$w/gopher"}
 if [[ -z ${LEAF_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 translate(){
  "$compiler" translate --source "$w/go" --package . --tests omit --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$w/$1"

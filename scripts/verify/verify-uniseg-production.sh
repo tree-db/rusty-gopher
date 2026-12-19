@@ -28,7 +28,7 @@ test "$(grep -c '^--- PASS:' "$w/original.log")" -eq 9
 grep -Fxq 'ALIAS 61cc81 61cc81 78efbfbd 78efbfbd' "$w/go.out"
 g=${UNISEG_COMPILER:-"$w/gopher"}
 if [[ -z ${UNISEG_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$g" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$g" .)
 fi
 translate() {
  "$g" translate --source "$w/go" --package . --tests omit --postprocess none --append-profile "$2" --out "$w/$1"

@@ -33,7 +33,7 @@ test "$(wc -l <"$w/expected")" -eq 3078
 grep '^ALLOC Go .*per merge; width 4096; final 390$' "$w/native-go"
 compiler=${CMERGE_COMPILER:-"$w/gopher"}
 if [[ -z ${CMERGE_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 for dest in stock repeat; do
  "$compiler" translate --source "$src" --package ./internal/coverage/cmerge --stock-stdlib \

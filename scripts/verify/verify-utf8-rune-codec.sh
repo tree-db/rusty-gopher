@@ -16,7 +16,7 @@ for x in cc gcc as ar ld; do ln -s "$(command -v "$x")" "$w/tools/$x"; done
 if PATH="$w/tools" command -v go >/dev/null; then exit 1; fi
 c=${1:-"$w/compiler"}; old=${2:-}; actual=${3:-}
 if (( $# == 0 )); then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 c=$(realpath -e "$c")
 if [[ -n "$old" ]]; then old=$(realpath -e "$old"); fi

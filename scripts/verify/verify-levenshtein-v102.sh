@@ -17,7 +17,7 @@ test "$(go version | awk '{print $3,$4}')" = 'go1.26.3 linux/amd64'
 go telemetry off
 cmd=${LEVEN_COMPILER:-"$w/gopher"}
 if [[ -z ${LEVEN_COMPILER:-} ]]; then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$cmd" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$cmd" .)
 fi
 cmd=$(realpath -e -- "$cmd")
 src="$d/upstream/levenshtein-v102"; oracle="$d/oracle/levenshtein"

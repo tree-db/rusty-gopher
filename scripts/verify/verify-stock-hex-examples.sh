@@ -19,7 +19,7 @@ test "$(rustc --version | awk '{print $2}')" = '1.93.1'
 go telemetry off
 c=${1:-"$w/gopher"}
 if [[ $# == 0 ]]; then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$c" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$c" .)
 fi
 c=$(realpath -e -- "$c")
 gr=$(cd -- "$(go env GOROOT)" && pwd -P)

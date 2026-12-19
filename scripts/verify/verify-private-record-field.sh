@@ -3,7 +3,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 t=$(mktemp -d); trap 'rm -rf -- "$t"' EXIT
 cd "$root"; export GOWORK=off GOENV=off GOTOOLCHAIN=local GOPROXY=off
-c=${1:-"$t/compiler"}; if (($#==0)); then go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$c" .;fi
+c=${1:-"$t/compiler"}; if (($#==0)); then go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$c" .;fi
 src=benchmarks/path-join/private-field-probe
 (cd "$src"; go test -p 1 -count=1 .)
 "$c" translate --source "$src" --package . --tests unit-examples --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$t/rust"

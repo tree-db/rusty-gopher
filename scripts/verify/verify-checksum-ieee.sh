@@ -34,7 +34,7 @@ test "$(wc -l <"$w/expected")" -eq 1027
 test "$(sed -n '3p' "$w/expected" | cut -d ' ' -f 1)" = cbf43926
 compiler=${CRC_COMPILER:-"$w/gopher"}
 if [[ -z ${CRC_COMPILER:-} ]]; then
- (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=20 GOMEMLIMIT=420MiB go build -p 1 -buildvcs=false -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 "$compiler" translate --source "$w/go" --package ./core --tests omit --postprocess none --out "$w/rust"
 grep -Fq 'hash/crc32.ChecksumIEEE' "$w/rust/go2rust-stdlib-adapters.json"

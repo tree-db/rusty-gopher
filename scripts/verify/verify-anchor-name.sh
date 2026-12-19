@@ -17,7 +17,7 @@ unset GOCOMPILEDEBUG GODEBUG CARGO_TARGET_DIR
 goroot=$(go env GOROOT); goroot=$(cd -- "$goroot" && pwd -P); export GOROOT="$goroot"
 compiler=${1:-"$w/gopher"}; old=${2:-}
 if (( $# == 0 )); then
- (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust=-l -o "$compiler" .)
+ (cd "$d"; GOGC=25 GOMEMLIMIT=550MiB go build -p 1 -buildvcs=false -trimpath -gcflags=example.invalid/go2rust/...=-l -o "$compiler" .)
 fi
 compiler=$(realpath -e -- "$compiler"); if [[ -n "$old" ]]; then old=$(realpath -e -- "$old"); fi
 translate() {
