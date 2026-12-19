@@ -1,0 +1,3 @@
+# Preserve the exact checked bytes, including controls with raw stdout.
+receipts/*/*.stdout -text
+receipts/live/original-or-control.go.in -text whitespace=-blank-at-eol,-blank-at-eof

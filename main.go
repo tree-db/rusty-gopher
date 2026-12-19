@@ -431,6 +431,7 @@ type Compiler struct {
 	usesVariadicIntStdout bool
 	nativePrintfs         map[*ast.CallExpr]*plainSlicePrintScope
 	errorPrints           map[*ast.CallExpr]*plainSlicePrintScope
+	recordPrints          map[*ast.CallExpr]*plainSlicePrintScope
 
 	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
@@ -3117,6 +3118,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = nativePrintfFeature
 		case len(e.c.errorPrints) != 0:
 			guardedBuiltinGraph = errorStdoutFeature
+		case len(e.c.recordPrints) != 0:
+			guardedBuiltinGraph = recordStdoutFeature
 		case len(e.c.privateStringAppends) != 0:
 			guardedBuiltinGraph = privateStringAppendFeature
 		}
@@ -3584,6 +3587,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitErrorPrintln(n); out != "" {
+			return out
+		}
+		if out := e.emitRecordPrintln(n); out != "" {
 			return out
 		}
 		if out := e.emitVariadicIntStdout(n); out != "" {
@@ -4402,6 +4408,7 @@ func (c *Compiler) emit() {
 	c.collectVariadicIntStdout()
 	c.collectNativePrintfs()
 	c.collectErrorPrints()
+	c.collectRecordPrints()
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()

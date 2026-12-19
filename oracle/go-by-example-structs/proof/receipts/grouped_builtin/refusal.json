@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"structs.go","line":4,"column":19,"detail":"parenthesized builtin is not lowered with native flat record stdout: len"}

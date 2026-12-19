@@ -1,0 +1,4 @@
+Exact inherited errors default emitted crate byte-identical.
+Exact inherited errors heap emitted crate byte-identical.
+Exact inherited slices default emitted crate byte-identical.
+Exact inherited slices heap emitted crate byte-identical.

@@ -1,0 +1,20 @@
+{
+  "upstream": "mmcgrana/gobyexample@0383d41ee84bd75e07cd5603944af1613477f421",
+  "source_path": "examples/structs/structs.go",
+  "source_git_blob": "e226675dc47858415bd2fa893534b8f0adcea8fb",
+  "source_sha256": "5adab3a76d613688906e4d5e45478659539aa16bb0e28cb0c2e259230e0f9de4",
+  "go": "go1.26.3 linux/amd64 GOAMD64=v1",
+  "rustc": "1.93.1",
+  "compiler_build_commit": "99d40d8b7a6588d42838821cc40bc873500782de",
+  "compiler_build_tree": "37ece8fbedfecd8f8a10d8f405b415f203af3df7",
+  "compiler_sha256": "b9c5482f158ffb30b37d1df03fdde534f18c143a75ec76fe5856aeac33506a14",
+  "predecessor_compiler_sha256": "e1d7338a4e4381a697cd33659efd6d0d26c946c8082e764f80b8b7f8b0dde99f",
+  "predecessor_refused_original": true,
+  "default_unchanged_original_go_debug_release": true,
+  "same_call_record_value_snapshot_live_pointer_nil_and_raw_bytes_go_debug_release": true,
+  "all_nonempty_stdout_compared_byte_for_byte": true,
+  "original_stdout_sha256": "f3acf0730eed0c8e350f2b90ca31fc4d5454a2af2c55793b6d8863a2716f5439",
+  "control_stdout_sha256": "8c18bf053960555c9e3d140b5b140337f5298f77ffc21fa7170c743c58d0fc4f",
+  "go_valid_atomic_refusals": 9,
+  "errors_and_slices_default_and_heap_emitted_crates_unchanged": true
+}
