@@ -217,11 +217,18 @@ func (e Emitter) emitFreshBufferFormat(s *ast.ExprStmt) string {
 	e.markStreamIO(byteBuffer)
 	e.c.usesSlice = true
 	e.noteBufferWrite(p.call)
-	// All Go operands are read before the single real concrete Buffer.Write.
-	// Neither a mutable buffer borrow nor a user method can occur during format staging.
-	return "{ let _g_fmt_buf = " + e.eval(p.call.Args[0], nil) + "; let _g_fmt_text = " +
-		e.eval(p.call.Args[2], types.Typ[types.String]) +
-		"; let mut _g_fmt_bytes = Vec::new(); _g_fmt_bytes.extend_from_slice(" +
+	// Read both Go values before mutating the buffer. The format and its
+	// left/right byte lengths are true constants; a bare builtin string has
+	// no String or Format method to dispatch before the concrete write.
+	operands := "{ let _g_fmt_buf = " + e.eval(p.call.Args[0], nil) + "; let _g_fmt_text = " +
+		e.eval(p.call.Args[2], types.Typ[types.String])
+	if !e.c.usesByteBufferViews {
+		return operands + "; _g_fmt_buf.write_fresh_format_parts(" + rustByteLiteral(p.left) +
+			", _g_fmt_text.bytes(), " + rustByteLiteral(p.right) + "); }\n"
+	}
+	// Preserve the old single-write path for the alias-visible bytes.Buffer
+	// runtime. Its Go growth and alias behavior are modeled separately.
+	return operands + "; let mut _g_fmt_bytes = Vec::new(); _g_fmt_bytes.extend_from_slice(" +
 		rustByteLiteral(p.left) + "); _g_fmt_bytes.extend_from_slice(_g_fmt_text.bytes()); _g_fmt_bytes.extend_from_slice(" +
 		rustByteLiteral(p.right) + "); let _ = _g_fmt_buf.write(crate::go_slice::Slice::literal(_g_fmt_bytes)); }\n"
 }
