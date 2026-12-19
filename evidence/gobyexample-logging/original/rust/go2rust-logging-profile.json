@@ -1,0 +1,15 @@
+{
+  "profile": "closed typed classic and JSON logging",
+  "native_clock_target_cfg": "all(target_os=\"linux\",target_arch=\"x86_64\",target_pointer_width=\"64\",target_env=\"gnu\")",
+  "go_source_sha256": {
+    "bytes/buffer.go": "4457385c174f963728d57902c5b474dacf5c2b7226f103045371a2b4cde7f119",
+    "fmt/print.go": "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
+    "log/log.go": "57ac96bed54d29c3ed472f6af3001a6258021d123363068d3630875b7704ecf0",
+    "log/slog/attr.go": "963ad129a6e075c6ffa9b1fa92ce22ab29bed6262f7d5d2f21d0be1aa0fcb3e0",
+    "log/slog/handler.go": "c8d5520336772523a79b8044708274d787884ff33ff023dc199f08b9d2ebc6c8",
+    "log/slog/json_handler.go": "a10503560615180e018a44a0ebd5ab0c4d0a79f74ab7ee0248ca24277da259df",
+    "log/slog/logger.go": "7789f4aa1da8c627dc84a25d7386213f1f6ac7f0c95ea8ee1f588500a52aeac6",
+    "time/format_rfc3339.go": "14b2a58fa295cca1a4f99467f5a5059418ed266a2298316124af97ffa014f271",
+    "time/time.go": "e8b6ea9e6e7cb890aeed1d24ee7163a2237b6fa78ffc564efb8688dba717f02a"
+  }
+}

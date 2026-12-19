@@ -1,0 +1,19 @@
+package main
+import("bytes";"fmt"; l "log"; s "log/slog";"os")
+func main(){
+    l.SetFlags(0)
+    l.SetPrefix("raw:\xff")
+    l.Print("message", 1, 2)
+    l.SetFlags(l.Lmicroseconds | l.LUTC | l.Lmsgprefix)
+    l.SetPrefix("utc:")
+    l.Println("clock",false)
+    var buf bytes.Buffer
+    custom:=l.New(&buf, "B:", 0)
+    custom.Println("one")
+    custom.SetPrefix("C:")
+    custom.Print("two\n")
+    fmt.Print("buffer=",buf.String(),9,10)
+    h:=s.NewJSONHandler(os.Stdout,nil)
+    logger:=s.New(h)
+    logger.Info("A\xff\xe2\x82\u2028\u2029<&\b","key","v\x00\t\r\n\\\"","key",-7,"",true)
+}

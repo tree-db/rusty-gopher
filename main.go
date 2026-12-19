@@ -53,6 +53,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	nativeLogging *nativeLoggingPlan
+	stockClassicLog, stockJSONLog bool
 	nativeRegularRead *nativeRegularReadPlan
 	stockRegularReadIO bool
 	utcClock bool
@@ -867,6 +869,10 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			switch p.ImportPath {
 			case "time":
 				c.stockWorkerTime = true
+			case "log":
+				c.stockClassicLog = true
+			case "log/slog":
+				c.stockJSONLog = true
 			case "sync":
 				c.stockWorkerSync = true
 				c.stockSync = true
@@ -4468,6 +4474,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	if p := e.c.terminalExit; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeEpoch; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeLogging; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeRegularRead; p != nil {
 		if f == p.main { return p.body, true }
 		if f == p.check { return "", false }
@@ -4770,6 +4777,7 @@ func (c *Compiler) emit() {
 	c.collectTerminalExit()
 	c.collectNativeFlagCommand()
 	c.collectNativeEpoch()
+	c.collectNativeLogging()
 	c.collectNativeRegularRead()
 	c.collectNativeRandom()
 	c.collectStaticEmbedCommand()
@@ -4925,6 +4933,7 @@ func (c *Compiler) emit() {
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
 	c.emitNativeEpoch(&top)
+	c.emitNativeLogging(&top)
 	c.emitNativeRegularRead(&top)
 	c.emitNativeRandom(&top)
 	if c.usesModernTimerDemo {
@@ -5060,6 +5069,7 @@ func (c *Compiler) emit() {
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
+							if p := c.nativeLogging; p != nil && p.imports[im] { continue }
 							if p := c.nativeRegularRead; p != nil && p.imports[im] { continue }
 							if p := c.nativeRandom; p != nil && p.imports[im] { continue }
 							if p := c.nativeStdinLines; p != nil && p.imports[im] { continue }

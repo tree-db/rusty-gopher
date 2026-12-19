@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "logging.go",
+      "rust": "src/ported/logging.rs",
+      "package": "example.invalid/logging",
+      "role": "production",
+      "sha256": "fe5cd4afed166afb09ad8c3162face962b9019735c43b11600539ec2935d8b9a"
+    }
+  ],
+  "not_selected": null
+}

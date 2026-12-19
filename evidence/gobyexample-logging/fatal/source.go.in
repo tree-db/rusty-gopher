@@ -1,0 +1,3 @@
+package main
+import("fmt";"log")
+func main(){fmt.Print("prior"); log.SetFlags(0); log.SetPrefix("end:"); log.Fatalln("fatal",7)}

@@ -1,0 +1,3 @@
+buffer=B:one
+C:two
+9 10{"time":"2026-12-19T04:06:04.190131631-10:00","level":"INFO","msg":"A\ufffd\ufffd\ufffd\u2028\u2029<&\u0008","key":"v\u0000\t\r\n\\\"","key":-7,"":true}

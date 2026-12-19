@@ -1,0 +1,97 @@
+{
+  "blob": "a6c8b46da1af0ac9f2719df64d73ac1512780eb7",
+  "compiler_sha256": "536b15e2223938984d86a3f623e0a1711547e88b5767922a70b1ca9a624265fe",
+  "refusals": {
+    "cursor-after-reader": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "handle-alias": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "noncanonical-check": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "peek-cap": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "unchecked": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    },
+    "untrusted-component": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "main.go"
+    }
+  },
+  "results": {
+    "closed-cursor": {
+      "debug": {
+        "min-less-than-buffer": 0,
+        "terminal-peek-eof": 2
+      },
+      "go": {
+        "min-less-than-buffer": 0,
+        "terminal-peek-eof": 2
+      },
+      "release": {
+        "min-less-than-buffer": 0,
+        "terminal-peek-eof": 2
+      }
+    },
+    "original": {
+      "debug": {
+        "empty": 2,
+        "long": 0,
+        "missing": 2,
+        "normal": 0,
+        "raw": 0,
+        "read-at-least-eof": 2,
+        "scope-fifo": 2,
+        "short": 2
+      },
+      "go": {
+        "empty": 2,
+        "long": 0,
+        "missing": 2,
+        "normal": 0,
+        "raw": 0,
+        "read-at-least-eof": 2,
+        "short": 2
+      },
+      "release": {
+        "empty": 2,
+        "long": 0,
+        "missing": 2,
+        "normal": 0,
+        "raw": 0,
+        "read-at-least-eof": 2,
+        "scope-fifo": 2,
+        "short": 2
+      }
+    }
+  },
+  "source": "a865bbb658e91cb9b6ea9349a7bc5dfadf3d0d791144a3cb5bf8eaca50d21ae6",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}
