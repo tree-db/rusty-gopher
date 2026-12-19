@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "strings-and-runes.go",
+      "rust": "src/ported/strings-and-runes.rs",
+      "package": "example.invalid/printf-runes/release",
+      "role": "production",
+      "sha256": "c368cb6e9c99f57b3a35a9f22730811a653d076c6eac36f3956ff65ac20d1c01"
+    }
+  ],
+  "not_selected": null
+}

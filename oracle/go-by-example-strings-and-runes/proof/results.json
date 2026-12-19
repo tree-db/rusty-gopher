@@ -1,0 +1,25 @@
+{
+  "compiler_sha256": "cf21d05e612de0f951168b92015a7cc95287a598f9624fae0b29e79947f2e444",
+  "compiler_source_commit": "659a02792f98bcb3a3e49bda55c2e9ab6682d1ad",
+  "compiler_source_tree": "f9490d6ae10b32ff7bca172b9983d38e570811c4",
+  "default_unchanged_lesson": true,
+  "go_valid_atomic_refusals": 7,
+  "inherited_recursion_and_slices_emitted_crates_identical": true,
+  "inherited_slices_default_refusal_identical": true,
+  "native": "Go-free Cargo debug and release after removing temporary Go sources",
+  "std_stream_sha256_each_go_debug_release": {
+    "original-stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "original-stdout": "6d92a77cdaf49a4a3787ca9f538ce2b54635dd481cd0928a22eec687dba7b5ba",
+    "scalar-stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "scalar-stdout": "4296e72c0279f01615681efb955f4d32dc07c03a29a1fa5aee25b7459c855767"
+  },
+  "toolchains": {
+    "go": "go1.26.3 linux/amd64 v1",
+    "rust": "rustc 1.93.1"
+  },
+  "upstream_git_blob": "9501c8a94f1eaff197972e27d3dfe996a89fdcaf",
+  "upstream_git_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "upstream_source_sha256": "c368cb6e9c99f57b3a35a9f22730811a653d076c6eac36f3956ff65ac20d1c01",
+  "verifier_commit": "2e0dd4cdb98622dbcdd52e21a8bf210471519f64",
+  "verifier_sha256": "21197772fe32fb6e2e1ed366d46f7d5000e6acfa0d80a5892e07290d1e41b769"
+}

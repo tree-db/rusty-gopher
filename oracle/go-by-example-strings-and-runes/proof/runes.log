@@ -1,0 +1,4 @@
+/tmp/rg-gobyexample.BHgQTZrj/upstream/examples/strings-and-runes/strings-and-runes.go: OK
+generated 1 Rust counterparts
+generated 1 Rust counterparts
+PASS: pinned unchanged Strings and Runes; exit stdout/stderr match byte-for-byte in Go-free Rust debug/release; seven valid-Go no-output refusals.

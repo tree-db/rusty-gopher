@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":3,"column":32,"detail":"native literal fmt.Printf stdout %x requires an exact builtin unsigned integer"}
