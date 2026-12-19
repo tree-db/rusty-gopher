@@ -1,0 +1,123 @@
+{
+  "default": {
+    "admitted": 14,
+    "all": 85,
+    "atomic_refusals": 71,
+    "exact_comparison": "ordinary exit zero and byte-identical stdout and stderr; test-only matching named roots and zero exits",
+    "native_mismatches": 0,
+    "ordinary_programs_verified": [
+      "arrays",
+      "base64-encoding",
+      "closures",
+      "file-paths",
+      "for",
+      "functions",
+      "hello-world",
+      "if-else",
+      "methods",
+      "multiple-return-values",
+      "sorting",
+      "values",
+      "variables"
+    ],
+    "refusal_diagnostic_codes": {
+      "go-build": 1,
+      "unsupported": 70
+    },
+    "test_only": {
+      "benchmark_excluded_not_run": [
+        "BenchmarkIntMin"
+      ],
+      "id": "testing-and-benchmarking",
+      "verified_named_roots": [
+        "TestIntMinBasic",
+        "TestIntMinTableDriven"
+      ]
+    },
+    "timeouts_or_infra": 0
+  },
+  "delta_since_187": {
+    "lost_default_admissions": [],
+    "new_default_admissions": [
+      "arrays",
+      "base64-encoding",
+      "closures",
+      "file-paths",
+      "methods",
+      "sorting",
+      "testing-and-benchmarking",
+      "values"
+    ],
+    "older_receipt_sha256": "143e5cdd5defbac7c6650f130f1b29a3c39f64716a96c41170b191f5373ef491",
+    "previous_default_admissions": 6
+  },
+  "explicit_opt_in": {
+    "flag": "--allow-host-trig",
+    "go_rust_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "go_rust_stdout_sha256": "2b7c39482a16f5096df84a4e91a1697e8d3ea473e4e50e8313bc9687eb02b536",
+    "id": "constants",
+    "not_counted_in_default": true,
+    "verified": true
+  },
+  "inputs": {
+    "approved_auditor_sha256": "12d94f44db4afb38ff72914903c1f02a1f5c3b00bff052999ef680ce342dfa65",
+    "compiler_commit": "60bf8c93ac59e948cb8c6fef23c415f62f34fc02",
+    "compiler_sha256": "dbea8b02e7da12e1877ab6ef4137e90c7d2f84ac20d5a37ba061f15caae621ae",
+    "compiler_tree": "0cf79935e9c57f03e6d288ef3ea6e54c06a428d6",
+    "gobyexample_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "measured_runner_scope_note": "The observed run used the local qualified auditor (same admission/verification protocol), with a real rustc binary. Replay reuses the checked-in #188 auditor, which also supports rustup proxies and classifies unexpected process exits more strictly. All archived refusals are explicit exit-2 diagnostics.",
+    "pinned_go_profile": "linux/amd64 v1, stock Go without heap profile, CGO off, GOWORK off, GOPROXY off",
+    "pinned_source_inventory_sha256": "e31543e79679f7d4ee897b1ed37828a547c1f21499fe5ddb1c2564722c69a15d",
+    "replay_parent_auditor_sha256": "0b255388cd72e93bf1eb0c084fc76a3583831a3a840467985550359481a8d003",
+    "replay_parent_auxiliary_inventory_sha256": "5ed91cfc2f53b9a0088590cc996d939736765e86d58fea64ec043bacab10bb28",
+    "replay_upstream_git_tree": "b2e29374077e9a7dd44729af89f35cfa415b945f",
+    "tools": {
+      "go": "go version go1.26.3 linux/amd64",
+      "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)"
+    },
+    "translator_flags": [
+      "--package .",
+      "--tests omit (programs)",
+      "--tests unit-examples (test-only package)",
+      "--postprocess none"
+    ]
+  },
+  "later_separate_qualification": {
+    "append_profile": "go1.26.3-linux-amd64-v1-heap",
+    "covered_by_this_full_default_audit": false,
+    "lesson": "generics",
+    "pull": 213,
+    "record": "../../../evidence/go-by-example/generics-linked-list/README.md"
+  },
+  "read_only_barriers": {
+    "pointers": {
+      "code": "unsupported",
+      "column": 26,
+      "detail": "non-scalar or named type: *int",
+      "line": 41,
+      "path": "pointers.go"
+    },
+    "slices": {
+      "code": "unsupported",
+      "column": 28,
+      "detail": "native plain slice Println with sibling calls requires stable local operands or direct calls over them",
+      "line": 18,
+      "path": "slices.go"
+    },
+    "variadic-functions": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "nonlocal selector or field/method",
+      "line": 13,
+      "path": "variadic-functions.go"
+    }
+  },
+  "receipts": {
+    "admission_jsonl_sha256": "235d5a5259b79ec5ba6669394071bf8dbc8afa16831b698aa004ea81dfe6f435",
+    "admission_normalization": "Two GOROOT absolute prefixes in the stock Go JSON v2 load diagnostic replaced with <GOROOT>; no compiler statuses or findings altered.",
+    "constants_opt_in_json_sha256": "032563b453a1eb0e2acaa5ebae5ac6c4717259545355544a9affe424649cffb1",
+    "native_jsonl_sha256": "dd383c635db6b457a465dd13067e650e0b5ed1440e7c397a826a38b34ae38e87",
+    "test_selection_sha256": "660b847d744c1b5babaf9d6b7363549ea631c9ebe7ee0cf62105520937a71076"
+  },
+  "scope": "Full unchanged Go by Example stock default admission and source-reviewed deterministic native replay on qualified Rusty Gopher #211"
+}
