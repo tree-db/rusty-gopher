@@ -26,7 +26,7 @@ func Check(b []byte, n int) (int,int) { return len(b), n }
 func Compare(a,b []byte) int { return bytes.Compare(a,b) }
 GO
 }
-for n in good dynamic pointer dereference local aliaswrite cap parenthesized; do mk "$n"; done
+for n in good dynamic pointer dereference local aliaswrite cap parenthesized shadow; do mk "$n"; done
 cat >>"$w/good/p.go" <<'GO'
 func Run(scratch []byte) (int,int) {
  return Check(append([]byte(nil), (tab)[:]...), Observe(scratch))
@@ -43,13 +43,17 @@ func StagedLocalView() byte {
  return a[0]
 }
 GO
+cat >"$w/good/other.go" <<'GO'
+package good
+func OtherLeaf(tab int) int { return tab }
+GO
 cat >"$w/good/p_test.go" <<'GO'
 package good
 import "testing"
 func TestFullFreshView(t *testing.T) {
  scratch:=[]byte{6}
  n,x:=Run(scratch)
- if n!=4 || x!=7 || scratch[0]!=7 || !VerifyIndependent() || StagedLocalView()!=37 {t.Fatal("wrong append, alias, or callback result")}
+ if n!=4 || x!=7 || scratch[0]!=7 || !VerifyIndependent() || StagedLocalView()!=37 || OtherLeaf(97)!=97 {t.Fatal("wrong append, alias, or callback result")}
 }
 GO
 echo 'func Run(s []byte,n int)(int,int){return Check(append([]byte(nil),tab[:n]...),Observe(s))}' >>"$w/dynamic/p.go"
@@ -57,7 +61,7 @@ echo 'func Run(s []byte,a *[4]byte)(int,int){return Check(append([]byte(nil),a[:
 echo 'func Run(s []byte,a *[4]byte)(int,int){return Check(append([]byte(nil),(*a)[:]...),Observe(s))}' >>"$w/dereference/p.go"
 echo 'func Run(s []byte)(int,int){var a=[4]byte{3};return Check(append([]byte(nil),a[:]...),Observe(s))}' >>"$w/local/p.go"
 echo 'func Run(s []byte)(int,int){return Check(append(s,tab[:]...),Observe(s))}' >>"$w/aliaswrite/p.go"
-for n in cap parenthesized; do
+for n in cap parenthesized shadow; do
  echo 'func Open(s []byte)(int,int){return Check(append([]byte(nil),tab[:]...),Observe(s))}' >>"$w/$n/p.go"
 done
 cat >>"$w/cap/p.go" <<'GO'
@@ -65,6 +69,7 @@ cat >>"$w/cap/p.go" <<'GO'
 func Capacity(s string) byte { b:=[]byte(s); b[0]=7; return b[:4][3]+b[0] }
 GO
 echo 'func Wrapped(s string) int { return (len)([]byte(s)) }' >>"$w/parenthesized/p.go"
+echo 'func Echo(tab int) int { return tab }' >>"$w/shadow/p.go"
 (cd "$w"; go test -p 1 -gcflags=all=-d=variablemakethreshold=0 ./...)
 "$c" translate --source "$w" --package ./good --tests unit-examples --append-profile "$profile" --postprocess none --out "$w/native"
 for mode in debug release; do
@@ -73,13 +78,14 @@ for mode in debug release; do
  grep -Fq 'g_TestFullFreshView ... ok' "$w/original-$mode.log"
  grep -Fq '1 passed; 0 failed; 0 ignored;' "$w/original-$mode.log"
 done
-for n in dynamic pointer dereference local aliaswrite cap parenthesized; do
+for n in dynamic pointer dereference local aliaswrite cap parenthesized shadow; do
  rc=0
  "$c" translate --source "$w" --package "./$n" --append-profile "$profile" --postprocess none --out "$w/deny-$n" >"$w/$n.log" 2>&1 || rc=$?
  [[ $rc == 2 && ! -e $w/deny-$n && ! -L $w/deny-$n ]] || { echo "unexpected acceptance of $n"; cat "$w/$n.log"; exit 1; }
  case $n in
   cap) why='dynamic string-to-byte conversion may expose unmodeled slice capacity';;
   parenthesized) why='parenthesized builtin is not lowered';;
+  shadow) why='lexical shadow of a package array is not lowered';;
   pointer) why='separate a map, pointer or slice read from sibling calls';;
   dereference) why='array pointer sibling expressions mix calls with potentially trapping operands';;
   aliaswrite) why='mixes calls with potentially trapping operands';;
@@ -87,4 +93,4 @@ for n in dynamic pointer dereference local aliaswrite cap parenthesized; do
  esac
  if ! grep -Fq "$why" "$w/$n.log"; then cat "$w/$n.log" >&2; exit 1; fi
 done
-echo 'PASS stable fresh whole array append + separate live view mutation; seven Go-valid atomic exclusions'
+echo 'PASS stable fresh whole array append + separate live view mutation and sibling-leaf binding; eight Go-valid atomic exclusions'

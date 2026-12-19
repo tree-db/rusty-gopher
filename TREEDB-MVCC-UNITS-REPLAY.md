@@ -68,5 +68,7 @@ typed-nil append of at most 64 bytes. The pinned byte-comparison graph keeps
 the earlier evaluation-order and capacity fences. Sliced bounds, pointer
 dereferences, local live backing and non-nil append destinations do not
 receive this proof. Run `./verify-whole-static-byte-order.sh /path/to/go2rust`
-for the fresh/empty and staged live-view positives plus seven checked atomic
-refusals.
+for the fresh/empty and staged live-view positives plus eight checked atomic
+refusals. In the newly admitted graph a lexical binding that shadows a
+package array in the same Go file refuses rather than emitting a conflicting
+Rust static. Locals in another file remain supported.

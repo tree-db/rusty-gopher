@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -47,6 +48,47 @@ func (c *Compiler) collectWholeStaticByteAppends() {
 				}
 				c.wholeStaticByteAppends[view] = true
 				return true
+			})
+		}
+	}
+	if len(c.wholeStaticByteAppends) != 0 {
+		c.rejectWholeByteGraphArrayShadows()
+	}
+}
+
+// A Go file emits a Rust leaf module. A local Go binding in that file
+// cannot shadow one of its Rust statics, but siblings reference the array
+// by a qualified package path. Refuse just the underlying same-leaf name
+// collision instead of rejecting an independent binding in another file.
+func (c *Compiler) rejectWholeByteGraphArrayShadows() {
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, f := range p.Files {
+			names := make(map[string]bool)
+			for _, d := range f.Decls {
+				decl, ok := d.(*ast.GenDecl)
+				if !ok || decl.Tok != token.VAR {
+					continue
+				}
+				for _, spec := range decl.Specs {
+					for _, id := range spec.(*ast.ValueSpec).Names {
+						v, ok := p.Info.Defs[id].(*types.Var)
+						if !ok || id.Name == "_" || v.Parent() != p.Type.Scope() {
+							continue
+						}
+						if _, ok := v.Type().(*types.Array); ok {
+							names[id.Name] = true
+						}
+					}
+				}
+			}
+			if len(names) == 0 {
+				continue
+			}
+			walkLeafLocalBindings(p, f, func(local *types.Var) {
+				if names[local.Name()] {
+					c.bad(local.Pos(), "unsupported", "lexical shadow of a package array is not lowered in the same leaf with whole static byte appends")
+				}
 			})
 		}
 	}
