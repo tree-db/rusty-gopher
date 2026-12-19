@@ -32,6 +32,8 @@ def program(body, outside=""):
 
 
 def main():
+    if not __debug__:
+        raise SystemExit("error stdout verifier requires Python assertions; do not use -O or PYTHONOPTIMIZE")
     if len(sys.argv) not in (3, 4):
         raise SystemExit(__doc__)
     compiler, upstream = (Path(x).resolve() for x in sys.argv[1:3])
