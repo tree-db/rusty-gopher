@@ -1,0 +1,24 @@
+=== RUN   TestDiff
+=== RUN   TestDiff/nil
+=== RUN   TestDiff/empty
+=== RUN   TestDiff/same
+=== RUN   TestDiff/a_empty
+=== RUN   TestDiff/b_empty
+=== RUN   TestDiff/b_nil
+=== RUN   TestDiff/a_nil
+=== RUN   TestDiff/start_with_change
+=== RUN   TestDiff/constitution
+--- PASS: TestDiff (0.00s)
+    --- PASS: TestDiff/nil (0.00s)
+    --- PASS: TestDiff/empty (0.00s)
+    --- PASS: TestDiff/same (0.00s)
+    --- PASS: TestDiff/a_empty (0.00s)
+    --- PASS: TestDiff/b_empty (0.00s)
+    --- PASS: TestDiff/b_nil (0.00s)
+    --- PASS: TestDiff/a_nil (0.00s)
+    --- PASS: TestDiff/start_with_change (0.00s)
+    --- PASS: TestDiff/constitution (0.00s)
+=== RUN   ExampleDiff
+--- PASS: ExampleDiff (0.00s)
+PASS
+ok  	github.com/kylelemons/godebug/diff	0.003s

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"diff/diff_test.go","line":25,"column":11,"detail":"non-scalar or named type: []github.com/kylelemons/godebug/diff.Chunk"}
