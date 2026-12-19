@@ -282,7 +282,7 @@ def main():
                 if rlib.is_file():
                     rlib.unlink()
                 rbin.unlink()
-            records.append(dict(case=slug,status=('both native profiles satisfy causal partial order; 12 stock Go observations' if slug=='closing-channels' else 'both native profiles match'),source_sha256=digest(source),stdout_sha256=digest(expected[1])))
+            records.append(dict(case=slug,status=('both native profiles satisfy causal partial order; 12 stock Go observations' if slug.startswith('closing-') else 'both native profiles match'),source_sha256=digest(source),stdout_sha256=digest(expected[1])))
     (out/'summary.json').write_text(json.dumps(dict(source=source_audit, original_paths=source_paths, compiler=a.compiler_sha, rustc_sha256=RUSTC_SHA, rustc_vv=rust_vv.decode(), results=records),indent=2)+'\n')
 
 

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":2,"column":50,"detail":"bounded channel proof: double close would panic"}

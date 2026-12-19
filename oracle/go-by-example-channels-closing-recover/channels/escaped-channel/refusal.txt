@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":2,"column":34,"detail":"bounded channel proof: only fresh single local bindings are admitted"}

@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":3,"column":15,"detail":"defer/recover requires one leading typed string-error recovery into a named result"}

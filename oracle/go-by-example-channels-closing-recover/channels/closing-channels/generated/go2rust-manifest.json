@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "closing-channels.go",
+      "rust": "src/ported/closing-channels.rs",
+      "package": "example.invalid/channelproof",
+      "role": "production",
+      "sha256": "b2ddb4aa5bce6a532fc9bc29e67800e1a31f8da7fb7131f4ee8bde7eecfbe15c"
+    }
+  ],
+  "not_selected": null
+}
