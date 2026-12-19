@@ -42,8 +42,8 @@ func main() {
   if len(rec)!=3 || rec[0]!="P" {panic("bad test input")}
   a,b:=decode(rec[1]),decode(rec[2])
   switch os.Args[1] {
-  case "mixedsplit": text(out,s.Text(string(a),string(b))); split(out,s.Split(a,b))
-  case "mixedreplace": text(out,r.Text(string(a),string(b))); replace(out,a,b,r.Replace)
+  case "mixedsplit": fmt.Fprintf(out," I:%d",s.Index(string(a),string(b))); text(out,s.Text(string(a),string(b))); split(out,s.Split(a,b))
+  case "mixedreplace": fmt.Fprintf(out," I:%d",r.Index(string(a),string(b))); text(out,r.Text(string(a),string(b))); replace(out,a,b,r.Replace)
   case "byteonly": split(out,bs.Split(a,b)); replace(out,a,b,bs.Replace)
   default: panic("unexpected graph mode")
   }
