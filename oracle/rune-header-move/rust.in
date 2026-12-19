@@ -1,0 +1,44 @@
+use go2rust_output::{go_slice::Slice, MODULE as f};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+fn list(s: &Slice<i32>) -> String {
+    format!("[{}]", s.to_vec().iter().map(ToString::to_string).collect::<Vec<_>>().join(" "))
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    for mode in 0..5 {
+        for capn in 0..=6 {
+            for n in 0..=capn {
+                let back=Slice::literal(vec![11i32,-8,i32::MIN,i32::MAX,45,46,47,48]);
+                let dst=back.view(Some(1),Some(1+n),Some(1+capn));
+                let out=catch_unwind(AssertUnwindSafe(|| {
+                    let nil=Slice::default();
+                    match mode {
+                        0 => (f::g_Move(dst,170),nil),
+                        1 => f::g_CopyHeader(dst,170),
+                        2 => (f::g_Other(nil,dst,170),Slice::default()),
+                        3 => (f::g_SelfRead(dst),nil),
+                        4 => (f::g_Effect(dst,170),nil),
+                        _ => unreachable!(),
+                    }
+                }));
+                let failed=out.is_err();
+                let (got,keeper)=out.unwrap_or_default();
+                let mut alias=false;
+                if got.len()!=0 {
+                    let (before,elem)=(back.get(1),got.get(0));
+                    got.set(0,elem^1);
+                    alias=back.get(1)!=before;
+                    got.set(0,elem);
+                }
+                println!("{mode} {capn} {n} {failed} {} {} {}/{} {} {alias} {} {}/{} {}",
+                         list(&back),list(&got),got.len(),got.cap(),got.is_nil(),
+                         list(&keeper),keeper.len(),keeper.cap(),keeper.is_nil());
+            }
+        }
+    }
+    let (got,kept)=f::g_CopyHeader(Slice::default(),15);
+    println!("nil {} {}/{} {} {} {}/{} {}",list(&got),got.len(),got.cap(),got.is_nil(),
+             list(&kept),kept.len(),kept.cap(),kept.is_nil());
+}
