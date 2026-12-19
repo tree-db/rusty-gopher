@@ -1,0 +1,66 @@
+{
+  "compiler_sha256": "fcc3eac4d8d1f60442e9eb8dd2300ead41c5f543f060d4c9c92bfcf2519b14ab",
+  "positive_source_sha256": "07ac962b613c2ef8b43dfb20e5a5685b59a3435bf5400402a44c14d6dd53cac7",
+  "refusals": {
+    "callable-escape": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 17,
+        "detail": "local inline closure can only be called directly",
+        "line": 15,
+        "path": "main.go"
+      },
+      "source_sha256": "71cb16fe418531679af2befb4906c2c357cb5996cf20da070d64520c6aec9af3"
+    },
+    "different-operation": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 9,
+        "detail": "inline Search cannot rebind a captured variable",
+        "line": 9,
+        "path": "main.go"
+      },
+      "source_sha256": "14227f984a168339d7ef33a0827303c3ef27826ac1083c4b2946232b62bf2317"
+    },
+    "outer-cap": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 9,
+        "detail": "inline Search cannot rebind a captured variable",
+        "line": 9,
+        "path": "main.go"
+      },
+      "source_sha256": "c8983988106a62d8969bc58e9f0d9ccfa12fee7fa53ae9eec4b4bd58ba00b905"
+    },
+    "outer-slot": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 9,
+        "detail": "inline Search cannot rebind a captured variable",
+        "line": 9,
+        "path": "main.go"
+      },
+      "source_sha256": "a9272c1e0347ff8104300a0c605d0c010e1ac3e252bd94c789c6f0f8466552d6"
+    },
+    "outer-view": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 9,
+        "detail": "inline Search cannot rebind a captured variable",
+        "line": 9,
+        "path": "main.go"
+      },
+      "source_sha256": "e0e36ae5e2cb6edf7b2232ad0881452f40155f8ddb24af87a73d8248246af7d2"
+    },
+    "source-shadow": {
+      "diagnostic": {
+        "code": "unsupported",
+        "column": 9,
+        "detail": "inline Search cannot rebind a captured variable",
+        "line": 9,
+        "path": "main.go"
+      },
+      "source_sha256": "84ee985d4f763a4462b7d9751ab5692f99815434b77b0048c678a6c883f5d1e5"
+    }
+  }
+}
