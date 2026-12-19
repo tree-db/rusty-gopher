@@ -1,0 +1,26 @@
+renamed-default-old-O0 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+reverse-default-old-O0 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+not-rune-length-default-old-O0 : retained bounds panic
+renamed-default-old-O3 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+reverse-default-old-O3 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+not-rune-length-default-old-O3 : retained bounds panic
+renamed-default-new-O0 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+reverse-default-new-O0 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+not-rune-length-default-new-O0 : retained bounds panic
+renamed-default-new-O3 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+reverse-default-new-O3 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+not-rune-length-default-new-O3 : retained bounds panic
+renamed-heap-old-O0 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+reverse-heap-old-O0 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+not-rune-length-heap-old-O0 : retained bounds panic
+renamed-heap-old-O3 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+reverse-heap-old-O3 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+not-rune-length-heap-old-O3 : retained bounds panic
+renamed-heap-new-O0 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+reverse-heap-new-O0 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+not-rune-length-heap-new-O0 : retained bounds panic
+renamed-heap-new-O3 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+reverse-heap-new-O3 : 64 matched pairs in both directions, 14 with exactly one empty, 1 both empty
+not-rune-length-heap-new-O3 : retained bounds panic
+heap candidate O0: 2 untouched original Rust tests and 68368 exact input pairs both directions
+heap candidate O3: 2 untouched original Rust tests and 68368 exact input pairs both directions

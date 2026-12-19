@@ -1,0 +1,131 @@
+{
+  "schema": "levenshtein-adjacent-cursor/v1",
+  "old": {
+    "commit": "377a34a5e43f4f693cc784a144046836a8b832a6",
+    "tree": "74f2dddfe2d6bc7bf3f556b95d311ea433dac7a0",
+    "tracked_default": {
+      "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+      "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+      "go2rust-manifest.json": "41379b22b4e2b01145e9fbca886130c31aefa9cf74c26e22075affb5d7fcad5b",
+      "go2rust-stdlib-adapters.json": "d009fed38b5bb8917a331f891dd2cc436e7429a16e68b76ae5c356f5216b21f3",
+      "go2rust-test-selection.json": "82ea1fee29d3f489c1431030c1364f1552692bd9cc9a477c30b6dae894d55890",
+      "src/go_records.rs": "57688d3cf41311b1728bdeec453d2beebfd12f9f00e41de7eeb55ab6ed07b11b",
+      "src/go_slice.rs": "dc4fa03f9625666823d5078353fa534537e0c366ecfec0ced33fc54c5f481367",
+      "src/go_std.rs": "371b416f0764b5d19e07b879f1bebca6ee630674c11993a895351ea24770b729",
+      "src/go_string.rs": "fee2ad8e3796cf83d186c55c41830e96c358abaf16c08b528022ce2a0cbfb937",
+      "src/groups/p_b707bc3aa38e3aaf/mod.rs": "e2703b16a7c5d9214bd40a9c0628390bd10f63082b1cdf075495513b710de75b",
+      "src/lib.rs": "6cd2355fee409e8cc15b49fa2104808eb0f6676a9b59abd9124283a0755fcf60",
+      "src/ported/levenshtein.rs": "9d0fd9945c5708c6f4b5c1b4816861298500738d94a1d9516b1b256dc8b29680",
+      "src/ported/levenshtein_test.rs": "faaed2e8d8284af00ef73380ed78e85642db07b1f5f9a18b4ba95fa4ccf03983"
+    },
+    "qualified_default": {
+      "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+      "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+      "go2rust-manifest.json": "41379b22b4e2b01145e9fbca886130c31aefa9cf74c26e22075affb5d7fcad5b",
+      "go2rust-stdlib-adapters.json": "d009fed38b5bb8917a331f891dd2cc436e7429a16e68b76ae5c356f5216b21f3",
+      "go2rust-stdlib-call-sites.json": "8873dd8bce53abc5b6ab31d3f441e58699c8725ed9e74fda29824c0676fafe76",
+      "go2rust-test-selection.json": "82ea1fee29d3f489c1431030c1364f1552692bd9cc9a477c30b6dae894d55890",
+      "src/go_records.rs": "57688d3cf41311b1728bdeec453d2beebfd12f9f00e41de7eeb55ab6ed07b11b",
+      "src/go_slice.rs": "dc4fa03f9625666823d5078353fa534537e0c366ecfec0ced33fc54c5f481367",
+      "src/go_std.rs": "371b416f0764b5d19e07b879f1bebca6ee630674c11993a895351ea24770b729",
+      "src/go_string.rs": "fee2ad8e3796cf83d186c55c41830e96c358abaf16c08b528022ce2a0cbfb937",
+      "src/groups/p_b707bc3aa38e3aaf/mod.rs": "e2703b16a7c5d9214bd40a9c0628390bd10f63082b1cdf075495513b710de75b",
+      "src/lib.rs": "6cd2355fee409e8cc15b49fa2104808eb0f6676a9b59abd9124283a0755fcf60",
+      "src/ported/levenshtein.rs": "9d0fd9945c5708c6f4b5c1b4816861298500738d94a1d9516b1b256dc8b29680",
+      "src/ported/levenshtein_test.rs": "faaed2e8d8284af00ef73380ed78e85642db07b1f5f9a18b4ba95fa4ccf03983"
+    },
+    "qualified_heap": {
+      "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+      "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+      "go2rust-append-profile.json": "f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6",
+      "go2rust-manifest.json": "41379b22b4e2b01145e9fbca886130c31aefa9cf74c26e22075affb5d7fcad5b",
+      "go2rust-stdlib-adapters.json": "d009fed38b5bb8917a331f891dd2cc436e7429a16e68b76ae5c356f5216b21f3",
+      "go2rust-stdlib-call-sites.json": "8873dd8bce53abc5b6ab31d3f441e58699c8725ed9e74fda29824c0676fafe76",
+      "go2rust-test-selection.json": "82ea1fee29d3f489c1431030c1364f1552692bd9cc9a477c30b6dae894d55890",
+      "src/go_records.rs": "57688d3cf41311b1728bdeec453d2beebfd12f9f00e41de7eeb55ab6ed07b11b",
+      "src/go_slice.rs": "ac49d1a821044579474f9a3e4df3f3a83413572f338e04e6f756a885f448637b",
+      "src/go_std.rs": "371b416f0764b5d19e07b879f1bebca6ee630674c11993a895351ea24770b729",
+      "src/go_string.rs": "fee2ad8e3796cf83d186c55c41830e96c358abaf16c08b528022ce2a0cbfb937",
+      "src/groups/p_b707bc3aa38e3aaf/mod.rs": "e2703b16a7c5d9214bd40a9c0628390bd10f63082b1cdf075495513b710de75b",
+      "src/lib.rs": "6cd2355fee409e8cc15b49fa2104808eb0f6676a9b59abd9124283a0755fcf60",
+      "src/ported/levenshtein.rs": "9d0fd9945c5708c6f4b5c1b4816861298500738d94a1d9516b1b256dc8b29680",
+      "src/ported/levenshtein_test.rs": "faaed2e8d8284af00ef73380ed78e85642db07b1f5f9a18b4ba95fa4ccf03983"
+    }
+  },
+  "new": {
+    "commit": "1cb6557e369227db701f20ad2623007497cce61a",
+    "tree": "bd36282497944d58cf592632873068b08a372d66",
+    "tracked_default": {
+      "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+      "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+      "go2rust-manifest.json": "41379b22b4e2b01145e9fbca886130c31aefa9cf74c26e22075affb5d7fcad5b",
+      "go2rust-stdlib-adapters.json": "d009fed38b5bb8917a331f891dd2cc436e7429a16e68b76ae5c356f5216b21f3",
+      "go2rust-test-selection.json": "82ea1fee29d3f489c1431030c1364f1552692bd9cc9a477c30b6dae894d55890",
+      "src/go_records.rs": "57688d3cf41311b1728bdeec453d2beebfd12f9f00e41de7eeb55ab6ed07b11b",
+      "src/go_slice.rs": "dc4fa03f9625666823d5078353fa534537e0c366ecfec0ced33fc54c5f481367",
+      "src/go_std.rs": "371b416f0764b5d19e07b879f1bebca6ee630674c11993a895351ea24770b729",
+      "src/go_string.rs": "fee2ad8e3796cf83d186c55c41830e96c358abaf16c08b528022ce2a0cbfb937",
+      "src/groups/p_b707bc3aa38e3aaf/mod.rs": "e2703b16a7c5d9214bd40a9c0628390bd10f63082b1cdf075495513b710de75b",
+      "src/lib.rs": "6cd2355fee409e8cc15b49fa2104808eb0f6676a9b59abd9124283a0755fcf60",
+      "src/ported/levenshtein.rs": "930d9f48186069d355d1791cacf65d6ab655fcc53bdf30b648246b67fd3e7ceb",
+      "src/ported/levenshtein_test.rs": "faaed2e8d8284af00ef73380ed78e85642db07b1f5f9a18b4ba95fa4ccf03983"
+    },
+    "qualified_default": {
+      "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+      "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+      "go2rust-manifest.json": "41379b22b4e2b01145e9fbca886130c31aefa9cf74c26e22075affb5d7fcad5b",
+      "go2rust-stdlib-adapters.json": "d009fed38b5bb8917a331f891dd2cc436e7429a16e68b76ae5c356f5216b21f3",
+      "go2rust-stdlib-call-sites.json": "8873dd8bce53abc5b6ab31d3f441e58699c8725ed9e74fda29824c0676fafe76",
+      "go2rust-test-selection.json": "82ea1fee29d3f489c1431030c1364f1552692bd9cc9a477c30b6dae894d55890",
+      "src/go_records.rs": "57688d3cf41311b1728bdeec453d2beebfd12f9f00e41de7eeb55ab6ed07b11b",
+      "src/go_slice.rs": "dc4fa03f9625666823d5078353fa534537e0c366ecfec0ced33fc54c5f481367",
+      "src/go_std.rs": "371b416f0764b5d19e07b879f1bebca6ee630674c11993a895351ea24770b729",
+      "src/go_string.rs": "fee2ad8e3796cf83d186c55c41830e96c358abaf16c08b528022ce2a0cbfb937",
+      "src/groups/p_b707bc3aa38e3aaf/mod.rs": "e2703b16a7c5d9214bd40a9c0628390bd10f63082b1cdf075495513b710de75b",
+      "src/lib.rs": "6cd2355fee409e8cc15b49fa2104808eb0f6676a9b59abd9124283a0755fcf60",
+      "src/ported/levenshtein.rs": "930d9f48186069d355d1791cacf65d6ab655fcc53bdf30b648246b67fd3e7ceb",
+      "src/ported/levenshtein_test.rs": "faaed2e8d8284af00ef73380ed78e85642db07b1f5f9a18b4ba95fa4ccf03983"
+    },
+    "qualified_heap": {
+      "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+      "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+      "go2rust-append-profile.json": "f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6",
+      "go2rust-manifest.json": "41379b22b4e2b01145e9fbca886130c31aefa9cf74c26e22075affb5d7fcad5b",
+      "go2rust-stdlib-adapters.json": "d009fed38b5bb8917a331f891dd2cc436e7429a16e68b76ae5c356f5216b21f3",
+      "go2rust-stdlib-call-sites.json": "8873dd8bce53abc5b6ab31d3f441e58699c8725ed9e74fda29824c0676fafe76",
+      "go2rust-test-selection.json": "82ea1fee29d3f489c1431030c1364f1552692bd9cc9a477c30b6dae894d55890",
+      "src/go_records.rs": "57688d3cf41311b1728bdeec453d2beebfd12f9f00e41de7eeb55ab6ed07b11b",
+      "src/go_slice.rs": "ac49d1a821044579474f9a3e4df3f3a83413572f338e04e6f756a885f448637b",
+      "src/go_std.rs": "371b416f0764b5d19e07b879f1bebca6ee630674c11993a895351ea24770b729",
+      "src/go_string.rs": "fee2ad8e3796cf83d186c55c41830e96c358abaf16c08b528022ce2a0cbfb937",
+      "src/groups/p_b707bc3aa38e3aaf/mod.rs": "e2703b16a7c5d9214bd40a9c0628390bd10f63082b1cdf075495513b710de75b",
+      "src/lib.rs": "6cd2355fee409e8cc15b49fa2104808eb0f6676a9b59abd9124283a0755fcf60",
+      "src/ported/levenshtein.rs": "930d9f48186069d355d1791cacf65d6ab655fcc53bdf30b648246b67fd3e7ceb",
+      "src/ported/levenshtein_test.rs": "faaed2e8d8284af00ef73380ed78e85642db07b1f5f9a18b4ba95fa4ccf03983"
+    }
+  },
+  "upstream_go": {
+    "GIT-BLOBS": "1a78e5b735b177225c7e640c01c3587a398511dbedf240c34ade5a7ed06fcd55",
+    "License.txt": "911d0fb30ff3345e4df60da21c2f2340a69bd98c0e3d1e79d27ae6177ebeb617",
+    "README.md": "5b0d58fcb9ccd7e11d4440ae46f17b0e9d7abf5a9a7f51740768193c02635764",
+    "SHA256SUMS": "6579544c9ee6fbf5c759cc05249a0c400686a940f9da7b122df830a35a375487",
+    "SOURCE.md": "241e9898f97c5749acf147b9a78f8aea454994fc40232a64d68208bd11a2ca9b",
+    "go.mod": "cb65fbabac78195de29dde2cbff682708aa65c63dad6b14562ff312b5285afc8",
+    "levenshtein.go": "f17ad2478be0f29091524828d49050f220e4641f2bbd43f4dd30feeda02951f6",
+    "levenshtein_test.go": "492e5f1ac12f6a337631754ad74e2ae437cc9f5a50449cc36300bbc823b88a5d"
+  },
+  "corpus": {
+    "heldout.cases": "d5c52b8e34120cc11cf10930eec8ed20b111e8207274e0d7c215c68fd6e3ae2f",
+    "heldout.go-output": "60ab8c862754fb686145fcf3eeee9ca80c4c414a9f1660f8576556bd65893d3b",
+    "nominal.cases": "2e7184c78428f18f4c9292aca9aebbaff206fb988c5de8db0cca61136d5c1545",
+    "nominal.go-output": "a7bbe45d8a1f69dd2f1ba223f9da228ed8db0067391c68bea9806d15191d4375"
+  },
+  "qualification_before": {
+    "merged_commit": "99f5a64e760470afb2daab3e7cf1b6b7b0d3b856",
+    "compiler_sha256": "b9b204bbbca857e8965fe4f60ca03b42cf08ba8d6c0e6696f14cc0d6cf76e2ef"
+  },
+  "qualification_after": {
+    "merged_commit": "1cb6557e369227db701f20ad2623007497cce61a",
+    "compiler_sha256": "c1131864ec43f0d0e4dd9039ebde83465338a3b1a12d776326c107f1c2f3f585"
+  }
+}

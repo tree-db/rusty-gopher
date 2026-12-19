@@ -1,0 +1,202 @@
+{
+  "tiny": {
+    "wall": {
+      "medians": {
+        "go": 71.30369,
+        "before": 54.825308,
+        "after": 53.715256
+      },
+      "paired_after_over_before": 1.0348622324740415,
+      "new_wins": 7
+    },
+    "cpu": {
+      "medians": {
+        "go": 77.668,
+        "before": 59.498000000000005,
+        "after": 58.622
+      },
+      "paired_after_over_before": 1.0196849284719323,
+      "new_wins": 7
+    },
+    "allocs": {
+      "go": 0.560546875,
+      "before": 1.681640625,
+      "after": 1.681640625
+    }
+  },
+  "32": {
+    "wall": {
+      "medians": {
+        "go": 2072.502175,
+        "before": 1270.708525,
+        "after": 1137.614825
+      },
+      "paired_after_over_before": 0.8522134743733909,
+      "new_wins": 14
+    },
+    "cpu": {
+      "medians": {
+        "go": 2145.35,
+        "before": 1342.875,
+        "after": 1201.1999999999998
+      },
+      "paired_after_over_before": 0.872024450900168,
+      "new_wins": 13
+    },
+    "allocs": {
+      "go": 1.0,
+      "before": 3.0,
+      "after": 3.0
+    }
+  },
+  "128": {
+    "wall": {
+      "medians": {
+        "go": 27073.98416666667,
+        "before": 20561.402083333334,
+        "after": 16377.697083333333
+      },
+      "paired_after_over_before": 0.8519274019239855,
+      "new_wins": 17
+    },
+    "cpu": {
+      "medians": {
+        "go": 28172.916666666664,
+        "before": 21240.0,
+        "after": 17419.166666666668
+      },
+      "paired_after_over_before": 0.8579704700524087,
+      "new_wins": 16
+    },
+    "allocs": {
+      "go": 3.0,
+      "before": 3.0,
+      "after": 3.0
+    }
+  },
+  "skew": {
+    "wall": {
+      "medians": {
+        "go": 25871.182083333333,
+        "before": 14535.44625,
+        "after": 13105.07125
+      },
+      "paired_after_over_before": 0.8977456940985471,
+      "new_wins": 14
+    },
+    "cpu": {
+      "medians": {
+        "go": 27359.166666666664,
+        "before": 16439.583333333336,
+        "after": 14631.666666666666
+      },
+      "paired_after_over_before": 0.8991640833240496,
+      "new_wins": 15
+    },
+    "allocs": {
+      "go": 2.0,
+      "before": 3.0,
+      "after": 3.0
+    }
+  },
+  "raw": {
+    "wall": {
+      "medians": {
+        "go": 32456.810714285715,
+        "before": 23701.045714285712,
+        "after": 17830.89
+      },
+      "paired_after_over_before": 0.7522457742016995,
+      "new_wins": 16
+    },
+    "cpu": {
+      "medians": {
+        "go": 34846.42857142857,
+        "before": 25557.857142857145,
+        "after": 19575.714285714283
+      },
+      "paired_after_over_before": 0.776649851051179,
+      "new_wins": 16
+    },
+    "allocs": {
+      "go": 3.0,
+      "before": 13.0,
+      "after": 13.0
+    }
+  },
+  "unicode": {
+    "wall": {
+      "medians": {
+        "go": 19146.33,
+        "before": 12658.664166666666,
+        "after": 10485.6025
+      },
+      "paired_after_over_before": 0.819092332524837,
+      "new_wins": 16
+    },
+    "cpu": {
+      "medians": {
+        "go": 20603.333333333336,
+        "before": 14457.916666666666,
+        "after": 11670.0
+      },
+      "paired_after_over_before": 0.8171231203654813,
+      "new_wins": 16
+    },
+    "allocs": {
+      "go": 3.0,
+      "before": 3.0,
+      "after": 3.0
+    }
+  },
+  "equal": {
+    "wall": {
+      "medians": {
+        "go": 9.572209285714287,
+        "before": 14.198260357142857,
+        "after": 12.232456071428572
+      },
+      "paired_after_over_before": 0.9270105132450701,
+      "new_wins": 15
+    },
+    "cpu": {
+      "medians": {
+        "go": 10.495714285714286,
+        "before": 15.255714285714285,
+        "after": 13.230714285714285
+      },
+      "paired_after_over_before": 0.9343331726267474,
+      "new_wins": 14
+    },
+    "allocs": {
+      "go": 0.0,
+      "before": 0.0,
+      "after": 0.0
+    }
+  },
+  "empty": {
+    "wall": {
+      "medians": {
+        "go": 72.06234649999999,
+        "before": 11.653672499999999,
+        "after": 11.714464
+      },
+      "paired_after_over_before": 1.0020011626691336,
+      "new_wins": 9
+    },
+    "cpu": {
+      "medians": {
+        "go": 74.7535,
+        "before": 13.3415,
+        "after": 13.6105
+      },
+      "paired_after_over_before": 0.9940950671723332,
+      "new_wins": 9
+    },
+    "allocs": {
+      "go": 0.0,
+      "before": 0.0,
+      "after": 0.0
+    }
+  }
+}
