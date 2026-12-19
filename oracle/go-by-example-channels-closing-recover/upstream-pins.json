@@ -1,0 +1,17 @@
+{
+  "channels": {
+    "git_blob": "7a5ac9adb9d1c0eb267ee0fa84b7323921f5bb73",
+    "path": "examples/channels/channels.go",
+    "sha256": "e9e529e8e51aab0ffe37ca6a9a87c17d5c691d5d807a085f1ad70c0c5e4fd106"
+  },
+  "closing-channels": {
+    "git_blob": "9abc84373f8b950363269ffd9051a13ede8ff844",
+    "path": "examples/closing-channels/closing-channels.go",
+    "sha256": "b2ddb4aa5bce6a532fc9bc29e67800e1a31f8da7fb7131f4ee8bde7eecfbe15c"
+  },
+  "recover": {
+    "git_blob": "7cf72872048b421a2e93e67892b04e70e4bff6e8",
+    "path": "examples/recover/recover.go",
+    "sha256": "e31f5a9461feee5dfba8631ebda00c7faf6b84d76f4824a17e01c858ac799399"
+  }
+}

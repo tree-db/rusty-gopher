@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":2,"column":35,"detail":"bounded channel proof: receive would block"}

@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "range-over-channels.go",
+      "rust": "src/ported/range-over-channels.rs",
+      "package": "example.invalid/channelproof",
+      "role": "production",
+      "sha256": "28b0c821c5abab03d502954325bec2ba75af27474973be9dcf5bcb9210c2fd24"
+    }
+  ],
+  "not_selected": null
+}

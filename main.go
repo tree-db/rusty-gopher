@@ -51,6 +51,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	plainStringRecover *plainStringRecoverPlan
 	boundedChannelCode map[*ast.FuncDecl]string
 	usesScalarPointerStdout bool
 	scalarPointerPrintSites map[*ast.CallExpr]bool
@@ -2158,6 +2159,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if p := e.c.plainStringRecover; p != nil && p.panics[n] {
+			return "crate::go_typed_panic::panic_builtin_str(" + e.eval(n.Args[0], nil) + ")"
+		}
 		if code := e.linkedIntListCall(n); code != "" {
 			return code
 		}
@@ -3606,6 +3610,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return e.ownedBufferSeedDecl(seed)
 		}
 	}
+	if p := e.c.plainStringRecover; p != nil && s == p.entry {
+		return ""
+	}
 	if p := e.typedRecover; p != nil && s == p.entry {
 		return ""
 	}
@@ -4263,7 +4270,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.exampleStreamClosePlan = e.c.exampleStreamCloses[fn]
-	if e.exampleStreamClosePlan == nil {
+	if e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -4422,7 +4429,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && !e.test && e.genericName == ""
 	e.checkMapOrder(f.Body)
 	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
-	if e.typedRecover != nil {
+	if p := e.c.plainStringRecover; p != nil && p.main == f {
+		code = e.plainStringRecoverBody(code, p)
+	} else if e.typedRecover != nil {
 		code = e.typedRecoverBody(code)
 	} else if e.staticDefers {
 		code = "let mut _g_defers = crate::go_defer::Defers::default();\n" + code
@@ -4483,6 +4492,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectPlainStringRecover()
 	c.collectBoundedChannels()
 	c.collectRecursiveIntRecurrences()
 	c.collectLinkedIntList()
@@ -5032,6 +5042,9 @@ func (c *Compiler) emit() {
 		}
 		top.WriteString("pub mod go_typed_panic;\n")
 		runtime := typedPanicRuntime
+		if c.plainStringRecover != nil {
+			runtime += plainStringRecoverRuntime
+		}
 		if c.typedPanicTests {
 			runtime += typedPanicTestRuntime
 		}

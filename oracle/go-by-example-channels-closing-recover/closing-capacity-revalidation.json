@@ -1,0 +1,76 @@
+{
+  "cases": {
+    "closing-channels": {
+      "data_capacity": 5,
+      "existing_stdout_sha256": {
+        "debug": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-1": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-10": "d5431589cb3bec64b86b3deb7e31bfeb18e04a6d32486ef46fb72eccb64b9f15",
+        "go-11": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-2": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-3": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-4": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-5": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-6": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-7": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-8": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "go-9": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672",
+        "release": "e3dd6f69fa10aff6a49e77d8c50e8c812eecb2c88dba0be21e938e6c2d72a672"
+      },
+      "source_sha256": "b2ddb4aa5bce6a532fc9bc29e67800e1a31f8da7fb7131f4ee8bde7eecfbe15c"
+    },
+    "closing-rendezvous-data-buffered-ack": {
+      "data_capacity": 0,
+      "existing_stdout_sha256": {
+        "debug": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-1": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-10": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-11": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-2": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-3": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-4": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-5": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-6": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-7": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-8": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "go-9": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39",
+        "release": "1c2a34e3dd2663add2335bcb1d571b79179855425f666b09a2617c84e5513e39"
+      },
+      "source_sha256": "ea197e26c840aafeabe51ac455cc9a40bf77b96e7b006587b780c02fcf69bbff"
+    }
+  },
+  "compiler_sha256": "84495e177fdb96802b739158f23627e2b6dfbfe597b382f592a4945102504197",
+  "compiler_source": "6cf7fccda266dacd20cb85440e9eaddd71c75b16",
+  "compiler_tree": "496e4971c6012e001dc1849c8d7c09eacbd68084",
+  "input_receipt": "c42258dd020db9f9d2cce16f9c473e838afa15f8",
+  "method": "revalidated exact archived raw transcripts; did not rebuild or rerun programs",
+  "mutation_controls": [
+    {
+      "buffered": "accepted",
+      "case": "all-sends-first",
+      "rendezvous": "rejected"
+    },
+    {
+      "buffered": "accepted",
+      "case": "missing-R1-before-S2",
+      "rendezvous": "rejected"
+    },
+    {
+      "buffered": "accepted",
+      "case": "missing-R2-before-S3",
+      "rendezvous": "rejected"
+    },
+    {
+      "buffered": "accepted",
+      "case": "sender-prints-first",
+      "rendezvous": "accepted"
+    },
+    {
+      "buffered": "accepted",
+      "case": "receiver-prints-first",
+      "rendezvous": "accepted"
+    }
+  ]
+}

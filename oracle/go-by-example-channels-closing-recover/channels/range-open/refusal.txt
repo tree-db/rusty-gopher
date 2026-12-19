@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":2,"column":40,"detail":"bounded channel proof: range must drain a closed channel into one fresh local"}
