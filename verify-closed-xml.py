@@ -106,14 +106,14 @@ def main():
             def translate(c,target,flags=()):
                 return run((c,"translate","--source",src,"--package",".","--tests","omit","--postprocess","none","--out",target,*flags),
                     src,goenv,expected=None,turns=45)
-            def refuses(p,path,detail):
+            def refuses(p,path,detail,location):
                 assert p.returncode==2 and not p.stdout and not os.path.lexists(path)
                 d=json.loads(p.stderr)
-                assert d["code"]=="unsupported" and d["path"]==name and d["line"] and d["column"] and d["detail"]==detail,d
+                assert d["code"]=="unsupported" and d["path"]==name and (d["line"],d["column"])==location and d["detail"]==detail,d
                 return d
             p=translate(compiler,generated)
             if not positive:
-                diag=refuses(p,generated,"unsupported import encoding/xml")
+                diag=refuses(p,generated,"unsupported import encoding/xml",(3,10))
                 (result/"refusal.json").write_bytes(p.stderr);rows.append(dict(case=slug,diagnostic=diag))
                 continue
             assert p.returncode==0 and not p.stderr,(p.returncode,p.stderr)
@@ -136,10 +136,10 @@ def main():
                 rows.append(dict(case=slug,profile=mode,stdout_sha256=sha(p.stdout)))
             if slug=="original":
                 prev=result/"old-refused"
-                why=refuses(translate(old,prev),prev,"unsupported import encoding/xml")
+                why=refuses(translate(old,prev),prev,"unsupported import encoding/xml",(7,2))
                 rows.append(dict(case="old",diagnostic=why))
                 heap=result/"heap-refused"
-                why=refuses(translate(compiler,heap,("--append-profile","go1.26.3-linux-amd64-v1-heap")),heap,PROFILE)
+                why=refuses(translate(compiler,heap,("--append-profile","go1.26.3-linux-amd64-v1-heap")),heap,PROFILE,(30,1))
                 rows.append(dict(case="heap",diagnostic=why))
                 test=tmp/"closed-xml-unit"
                 run((rs,"--edition=2021","-Awarnings","--test",generated/"src/go_closed_xml.rs","-o",test),generated,rustenv,turns=45)
