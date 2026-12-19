@@ -1,5 +1,6 @@
 """Validate real source cohorts and negative controls without executing the weekly workloads."""
 import csv
+import runpy
 import importlib.util
 import json
 from pathlib import Path
@@ -34,6 +35,13 @@ class Reports(unittest.TestCase):
             out = Path(tmp)
             a = [{"id":r["lesson"],"status":"admitted" if r["admission"] == "admitted" else "refused"}
                  for r in baseline]
+            archived = [json.loads(raw) for raw in (m.ROOT/"audits/go-by-example/results.jsonl").read_text().splitlines()]
+            for row in a:
+                if row["status"] == "refused":
+                    row["diagnostic"] = {"code": "unsupported-language-feature"}
+                    if row["id"] == "json":
+                        row.update(next(r for r in archived if r["id"] == "json"))
+                        row["git_blob"] = "157de3b8c4f29d964c8b0ac2a11458af187d7e93"
             n = [{"id":r["id"],"status":"both-build-not-run"} for r in a if r["status"] == "admitted"]
             def write(file, rows):
                 (out/file).write_text("".join(json.dumps(r)+"\n" for r in rows))
@@ -44,10 +52,45 @@ class Reports(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing native"):
                 m.tutorial(out)
             write("native.jsonl", n)
+            refused = next(r for r in a if r["status"] == "refused" and r["id"] != "json")
+            refusal = refused["diagnostic"]
+            refused["diagnostic"] = {"code": "go-build", "detail": "cannot load fmt"}
+            write("admission.jsonl", a)
+            with self.assertRaisesRegex(ValueError, "unexpected Go loader"):
+                m.tutorial(out)
+            refused["diagnostic"] = refusal
+            special = next(r for r in a if r["id"] == "json")
+            special["diagnostic"]["detail"] += "\nno Go files in fmt"
+            write("admission.jsonl", a)
+            with self.assertRaisesRegex(ValueError, "unexpected Go loader"):
+                m.tutorial(out)
             a[0]["status"]="infrastructure"
             write("admission.jsonl", a)
             with self.assertRaisesRegex(ValueError, "non-compiler"):
                 m.tutorial(out)
+
+    def test_partial_failure_artifacts_and_cache_exclusion(self):
+        collect = runpy.run_path(str(p.with_name("collect_tutorial.py")))["collect"]
+        with tempfile.TemporaryDirectory() as t:
+            source, dest = Path(t)/"run", Path(t)/"reports"
+            broad = source/"replay-default"
+            broad.mkdir(parents=True)
+            (broad/"admission.jsonl").write_bytes(b"partial")
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                collect("all", source, dest)
+            self.assertEqual((dest/"admission.jsonl").read_bytes(), b"partial")
+            for rel, value in (("results.jsonl", b"refused"), ("summary.json", b"{}"),
+                               ("transcripts/generics/go.stdout", b"raw\x00\xff"),
+                               ("transcripts/generics/not-a-stream", b"no"),
+                               ("generated/generics/main.rs", b"no")):
+                f = source/rel
+                f.parent.mkdir(exist_ok=True, parents=True)
+                f.write_bytes(value)
+            (source/"transcripts/generics/debug.stderr").symlink_to(source/"results.jsonl")
+            collect("heap", source, dest/"heap")
+            files = {f.relative_to(dest/"heap").as_posix() for f in (dest/"heap").rglob("*") if f.is_file()}
+            self.assertEqual(files, {"results.jsonl","summary.json","transcripts/generics/go.stdout"})
+            self.assertEqual((dest/"heap/transcripts/generics/go.stdout").read_bytes(), b"raw\x00\xff")
 
 
 if __name__ == "__main__":

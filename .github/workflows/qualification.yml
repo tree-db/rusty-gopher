@@ -7,6 +7,13 @@ on:
       - 'tooling/ci/extended.sh'
       - 'tooling/ci/cohort_report.py'
       - 'tooling/ci/test_cohorts.py'
+      - 'tooling/ci/collect_tutorial.py'
+      - 'audits/go-by-example/*.py'
+      - 'audits/go-by-example/*-run.txt'
+      - 'audits/go-by-example/*index.json'
+      - 'audits/go-by-example/provenance.json'
+      - 'audits/fixed-27/*.py'
+      - 'tooling/parallel/*.py'
   schedule:
     - cron: '23 6 * * 1'
   workflow_dispatch:

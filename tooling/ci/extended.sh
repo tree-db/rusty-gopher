@@ -29,15 +29,30 @@ case "$lane" in
     upstream=${RG_CI_TUTORIAL:-"$root/.ci-inputs/tutorial"}
     # The original audit has short per-case deadlines; pay startup once, not
     # in the first case's time budget. The verified sources are still unchanged.
-    go build -p 2 -trimpath -ldflags='-s -w' std
-    python3 -IB audits/go-by-example/replay.py "$upstream" "$work/go2rust" "$work/all"
-    cp -- "$work/all/replay-default/admission.jsonl" "$work/all/replay-default/native.jsonl" "$work/reports/"
-    python3 -IB tooling/ci/cohort_report.py tutorial "$work/reports"
+    # Oracle preflight requires *only* main to compile. Go cache entries for
+    # the heap-capacity profile are distinct from the default profile.
+    go build -p 2 -buildvcs=false -trimpath -ldflags='-s -w' std
+    go build -p 2 -buildvcs=false -trimpath -ldflags='-s -w' -gcflags='all=-d=variablemakethreshold=0' std
+    tutorial_rc=0
+    python3 -IB audits/go-by-example/replay.py "$upstream" "$work/go2rust" "$work/all" || tutorial_rc=$?
+    collect_rc=0
+    python3 -IB tooling/ci/collect_tutorial.py all "$work/all" "$work/reports" || collect_rc=$?
+    (( tutorial_rc == 0 )) && tutorial_rc=$collect_rc
+    if (( tutorial_rc == 0 )); then
+      python3 -IB tooling/ci/cohort_report.py tutorial "$work/reports" || tutorial_rc=$?
+    fi
+    # Each pure batch is independent: preserve both reports and the first
+    # real failing status instead of losing evidence when a replay fails.
     for profile in default heap; do
+      batch_rc=0
       python3 -IB audits/go-by-example/replay.py "$upstream" "$work/go2rust" "$work/batch-$profile" \
-        --profile "$profile" --batch all --expect-compiler-sha "$digest"
-      cp -- "$work/batch-$profile/summary.json" "$work/reports/pure-$profile.json"
+        --profile "$profile" --batch all --expect-compiler-sha "$digest" || batch_rc=$?
+      collect_rc=0
+      python3 -IB tooling/ci/collect_tutorial.py "$profile" "$work/batch-$profile" "$work/reports/$profile" || collect_rc=$?
+      (( batch_rc == 0 )) && batch_rc=$collect_rc
+      if (( tutorial_rc == 0 && batch_rc != 0 )); then tutorial_rc=$batch_rc; fi
     done
+    exit "$tutorial_rc"
     ;;
   fixed-27)
     upstream=${RG_CI_TREEDB:-"$root/.ci-inputs/treedb"}

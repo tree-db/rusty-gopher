@@ -2,6 +2,7 @@
 import argparse
 import csv
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -18,6 +19,21 @@ def tsv(p):
         return list(csv.DictReader(f, delimiter="\t"))
 
 
+def allowed_go_load(row):
+    # The frozen lesson imports encoding/json/v2, which is intentionally
+    # disabled on this Go profile. Do not excuse any other loader error, even
+    # on this slug or on a lesson already refusing for a different reason.
+    if row["id"] != "json" or row.get("git_blob") != "157de3b8c4f29d964c8b0ac2a11458af187d7e93":
+        return False
+    detail = row.get("diagnostic", {}).get("detail", "")
+    lines = [line.strip() for line in detail.splitlines() if line.strip()]
+    package = "package example.invalid/gobyexample/json"
+    excluded = re.compile(r"imports encoding/json/v2: build constraints exclude all Go files in .*/encoding/json/v2")
+    return bool(lines) and any(excluded.fullmatch(line) for line in lines) and all(
+        excluded.fullmatch(line) or line in {package, "encoding/json/v2: " + package}
+        for line in lines)
+
+
 def tutorial(out):
     baseline = tsv(ROOT/"audits/go-by-example/coverage-b728bb0/ledger.tsv")
     read = lambda name: [json.loads(l) for l in (out/name).read_text().splitlines()]
@@ -27,6 +43,12 @@ def tutorial(out):
     require(len(a) == len({x["id"] for x in a}) == 85, "incomplete 85-source admission census")
     require({x["id"] for x in a} == {x["lesson"] for x in baseline}, "changed tutorial cohort")
     require(all(x["status"] in {"admitted","refused"} for x in a), "non-compiler admission failures")
+    for row in a:
+        if row["status"] == "refused":
+            code = row.get("diagnostic", {}).get("code")
+            require(bool(code), f"{row['id']}: missing compiler refusal diagnostic")
+            require(code != "go-build" or allowed_go_load(row),
+                    f"{row['id']}: unexpected Go loader failure: {row.get('diagnostic')}")
     require(not passed_before - admitted, f"lost previous admissions: {sorted(passed_before-admitted)}")
     require(len(n) == len(admitted) and {x["id"] for x in n} == admitted, "missing native results")
     require(all(x["status"] in {"verified","both-build-not-run"} for x in n), "native build or runtime failure")
