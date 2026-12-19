@@ -21,12 +21,13 @@ type benchmarkImportFile struct {
 }
 
 type omittedBenchmarkImport struct {
-	Go           string                `json:"go"`
-	Package      string                `json:"package"`
-	ImportPath   string                `json:"import_path"`
-	GoVersion    string                `json:"go_version"`
-	DependencyGo []benchmarkImportFile `json:"dependency_go,omitempty"`
-	InitProof    string                `json:"init_proof,omitempty"`
+	Go                      string                `json:"go"`
+	Package                 string                `json:"package"`
+	ImportPath              string                `json:"import_path"`
+	GoVersion               string                `json:"go_version"`
+	DependencyGo            []benchmarkImportFile `json:"dependency_go,omitempty"`
+	StockTestHarnessImports []string              `json:"stock_test_harness_imports,omitempty"`
+	InitProof               string                `json:"init_proof,omitempty"`
 }
 
 // The import must have actual uses, and every use of this exact per-file
@@ -36,7 +37,12 @@ func (c *Compiler) planOmittedBenchmarkImports(packages []*Package, listed map[s
 	if len(dropped) == 0 {
 		return nil
 	}
-	known := make(map[string][]benchmarkImportFile)
+	type witness struct {
+		sources      []benchmarkImportFile
+		stockImports []string
+	}
+	known := make(map[string]witness)
+	harness := nativeGoTestHarnessPackages(listed)
 	var receipts []omittedBenchmarkImport
 	version := ""
 	noLinknames := func() bool {
@@ -126,10 +132,10 @@ func (c *Compiler) planOmittedBenchmarkImports(packages []*Package, listed map[s
 					}
 					version = c.certifyBenchmarkImportToolchain(im)
 				}
-				src := known[edge.path]
-				if src == nil {
-					src = c.certifyBenchmarkImportLeaf(im, edge.path, listed[edge.path])
-					known[edge.path] = src
+				proof, ok := known[edge.path]
+				if !ok {
+					proof.sources, proof.stockImports = c.certifyBenchmarkImportLeaf(im, edge.path, listed, harness)
+					known[edge.path] = proof
 				}
 				rel, err := filepath.Rel(c.root, at.Name())
 				if err != nil || !in(c.root, at.Name()) {
@@ -139,7 +145,7 @@ func (c *Compiler) planOmittedBenchmarkImports(packages []*Package, listed map[s
 					c.omittedBenchmarkImports = map[*ast.ImportSpec]bool{}
 				}
 				c.omittedBenchmarkImports[im] = true
-				receipts = append(receipts, omittedBenchmarkImport{Go: filepath.ToSlash(rel), Package: p.ImportPath, ImportPath: edge.path, GoVersion: version, DependencyGo: src})
+				receipts = append(receipts, omittedBenchmarkImport{Go: filepath.ToSlash(rel), Package: p.ImportPath, ImportPath: edge.path, GoVersion: version, DependencyGo: proof.sources, StockTestHarnessImports: proof.stockImports})
 			}
 		}
 	}
@@ -173,19 +179,37 @@ func (c *Compiler) certifyBenchmarkImportToolchain(im *ast.ImportSpec) string {
 	return env.GOVERSION
 }
 
-// This intentionally is NOT a recursive proof of package initialization.
-// An ordinary dependency leaf with no imports, vars, init or toolchain
-// directives has nothing to run, and its exact original gc archive must
-// also lack a compiled package initialization task.
-func (c *Compiler) certifyBenchmarkImportLeaf(im *ast.ImportSpec, path string, p GoPackage) []benchmarkImportFile {
+// Certify an ordinary Go dependency's absence of initialization. It may
+// import only ordinary stock, import-free Go leaves already in the exact
+// testing closure; attest both the outer package and each leaf's gc archive.
+// This does not follow arbitrary transitive edges or lower the imported APIs.
+func (c *Compiler) certifyBenchmarkImportLeaf(im *ast.ImportSpec, path string, listed map[string]GoPackage,
+	harness map[string]bool) ([]benchmarkImportFile, []string) {
 	reject := func(why string) {
 		c.bad(im.Pos(), "benchmark-import-init", "cannot omit "+path+": "+why)
 	}
-	if p.ImportPath != path || p.ForTest != "" || p.Dir == "" || p.Name == "" || p.Name == "main" ||
-		p.Export == "" || !p.DepOnly || len(p.ImportMap) != 0 || len(p.GoFiles) == 0 || len(p.Imports) != 0 ||
-		len(p.CgoFiles)+len(p.SFiles)+len(p.CFiles)+len(p.CXXFiles)+len(p.MFiles)+len(p.HFiles)+len(p.FFiles)+
-			len(p.SwigFiles)+len(p.SwigCXXFiles)+len(p.SysoFiles)+len(p.EmbedFiles)+len(p.EmbedPatterns) != 0 {
+	ordinary := func(path string, p GoPackage) bool {
+		return p.ImportPath == path && p.ForTest == "" && p.Dir != "" && p.Name != "" && p.Name != "main" &&
+			p.Export != "" && p.DepOnly && len(p.ImportMap) == 0 && len(p.GoFiles) != 0 &&
+			len(p.CgoFiles)+len(p.SFiles)+len(p.CFiles)+len(p.CXXFiles)+len(p.MFiles)+len(p.HFiles)+len(p.FFiles)+
+				len(p.SwigFiles)+len(p.SwigCXXFiles)+len(p.SysoFiles)+len(p.EmbedFiles)+len(p.EmbedPatterns) == 0
+	}
+	p := listed[path]
+	if !ordinary(path, p) {
 		reject("expected an ordinary import-free Go dependency with no foreign or embedded build inputs")
+	}
+	allowed := make(map[string]bool)
+	seen := make(map[string]bool)
+	stock := append([]string(nil), p.Imports...)
+	sort.Strings(stock)
+	for _, dep := range stock {
+		d := listed[dep]
+		if c.pkgs["testing"] != nil || c.pkgs[dep] != nil || !harness[dep] || !ordinary(dep, d) ||
+			!d.Standard || !d.Goroot || d.Module != nil || len(d.Imports) != 0 || allowed[dep] {
+			reject("expected an ordinary import-free Go dependency or an import of an init-free stock Go testing leaf; unexpected " + dep)
+		}
+		c.certifyBenchmarkNoInitArchive(dep, d.Export, reject)
+		allowed[dep] = true
 	}
 	files := append([]string(nil), p.GoFiles...)
 	sort.Strings(files)
@@ -205,8 +229,15 @@ func (c *Compiler) certifyBenchmarkImportLeaf(im *ast.ImportSpec, path string, p
 			reject("could not read active Go source")
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), n, b, parser.ParseComments|parser.SkipObjectResolution)
-		if err != nil || f.Name.Name != p.Name || len(f.Imports) != 0 {
+		if err != nil || f.Name.Name != p.Name {
 			reject("active Go source disagrees with dependency metadata")
+		}
+		for _, dep := range f.Imports {
+			name := selectedTestImport(dep)
+			if !allowed[name] || dep.Name != nil && (dep.Name.Name == "_" || dep.Name.Name == ".") {
+				reject("unexpected source import in " + n)
+			}
+			seen[name] = true
 		}
 		for _, d := range f.Decls {
 			switch x := d.(type) {
@@ -215,7 +246,7 @@ func (c *Compiler) certifyBenchmarkImportLeaf(im *ast.ImportSpec, path string, p
 					reject("external function or explicit init in " + n)
 				}
 			case *ast.GenDecl:
-				if x.Tok != token.CONST && x.Tok != token.TYPE {
+				if x.Tok != token.CONST && x.Tok != token.TYPE && x.Tok != token.IMPORT {
 					reject("package variables or imports in " + n)
 				}
 			default:
@@ -233,10 +264,18 @@ func (c *Compiler) certifyBenchmarkImportLeaf(im *ast.ImportSpec, path string, p
 		receipt = append(receipt, benchmarkImportFile{n, hex.EncodeToString(h[:])})
 	}
 
-	if !filepath.IsAbs(p.Export) {
+	if len(seen) != len(allowed) {
+		reject("active Go source imports disagree with dependency metadata")
+	}
+	c.certifyBenchmarkNoInitArchive(path, p.Export, reject)
+	return receipt, stock
+}
+
+func (c *Compiler) certifyBenchmarkNoInitArchive(path, archive string, reject func(string)) {
+	if !filepath.IsAbs(archive) {
 		reject("missing absolute gc archive path")
 	}
-	cmd := exec.Command("go", "tool", "nm", p.Export)
+	cmd := exec.Command("go", "tool", "nm", archive)
 	cmd.Dir = c.root
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	nm, err := cmd.Output()
@@ -260,5 +299,4 @@ func (c *Compiler) certifyBenchmarkImportLeaf(im *ast.ImportSpec, path string, p
 	if !ownArchive {
 		reject("compiled archive does not identify the audited package")
 	}
-	return receipt
 }

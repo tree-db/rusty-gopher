@@ -85,10 +85,40 @@ translate() { "$c" translate --source "$1" --package . --tests unit-examples --a
 translate "$w/modern-selected" "$w/rust"
 translate "$w/modern-selected" "$w/twin"
 diff -rq "$w/rust" "$w/twin"
-rc=0
-translate "$w/second-selected" "$w/eaxis-refused" >"$w/eaxis-refused.log" 2>&1 || rc=$?
-[[ $rc == 2 && ! -e "$w/eaxis-refused" && ! -L "$w/eaxis-refused" ]]
-grep -F 'cannot omit github.com/agnivade/levenshtein: expected an ordinary import-free Go dependency' "$w/eaxis-refused.log"
+translate "$w/second-selected" "$w/eaxis-rust"
+translate "$w/second-selected" "$w/eaxis-twin"
+diff -rq "$w/eaxis-rust" "$w/eaxis-twin"
+python3 -I - "$w/eaxis-twin" "$eaxis" "$w/agni121" <<'PYEXACT'
+import hashlib, json, sys
+from pathlib import Path
+r,u,dep=map(Path,sys.argv[1:])
+m=json.loads((r/'go2rust-manifest.json').read_text())
+assert {(f['go'],f['role'],f['rust']) for f in m['files']}=={
+    ('levenshtein.go','production','src/ported/levenshtein.rs'),
+    ('levenshtein_test.go','test','src/ported/levenshtein_test.rs')}
+for f in m['files']:
+    assert f['sha256']==hashlib.sha256((u/f['go']).read_bytes()).hexdigest()
+    assert (r/f['rust']).is_file()
+selection=json.loads((r/'go2rust-test-selection.json').read_text())
+roots={(row['kind'],row['name']):row['selected'] for row in selection['roots']}
+assert len(roots)==len(selection['roots'])==8
+assert roots=={('unit','TestComputeDistance'):True,('unit','TestComputeDistanceUnicode'):True,
+               ('benchmark','BenchmarkComputeDistance'):False,
+               ('benchmark','BenchmarkComputeDistanceWithThreshold'):False,
+               ('benchmark','BenchmarkCompetitors'):False,
+               ('benchmark','BenchmarkCompetitorsWithThreshold'):False,
+               ('fuzz','FuzzComputeDistanceDifferent'):False,('fuzz','FuzzComputeDistanceEqual'):False}
+edges={row['import_path']:row for row in selection['omitted_benchmark_imports']}
+assert len(edges)==len(selection['omitted_benchmark_imports'])==3
+assert set(edges)=={'github.com/agnivade/levenshtein','github.com/arbovm/levenshtein','github.com/dgryski/trifles/leven'}
+proof=edges['github.com/agnivade/levenshtein']
+assert proof['go']=='levenshtein_test.go' and proof['go_version']=='go1.26.3'
+assert proof['stock_test_harness_imports']==['unicode/utf8']
+source,=proof['dependency_go']
+assert source['file']=='levenshtein.go' and source['sha256']==hashlib.sha256((dep/'levenshtein.go').read_bytes()).hexdigest()
+assert not any('stock_test_harness_imports' in edge for path,edge in edges.items() if path!='github.com/agnivade/levenshtein')
+assert not list(r.rglob('*.go'))
+PYEXACT
 python3 -I - "$w" "$agni" <<'PY'
 from pathlib import Path
 import hashlib, json, sys
@@ -123,6 +153,10 @@ for cfg in debug release; do
  grep -F 'g_TestSanity ... ok' "$w/modern-rust-$cfg.log"
  grep -F 'g_TestUnicode ... ok' "$w/modern-rust-$cfg.log"
  grep -F '2 passed; 0 failed; 0 ignored' "$w/modern-rust-$cfg.log"
+ env -i HOME="$w/home" PATH="$w/tools" CARGO_HOME="$w/home/cargo" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/tools/cargo" test --manifest-path "$w/eaxis-rust/Cargo.toml" --offline --locked --lib "${opts[@]}" > "$w/eaxis-rust-$cfg.log"
+ grep -F 'g_TestComputeDistance ... ok' "$w/eaxis-rust-$cfg.log"
+ grep -F 'g_TestComputeDistanceUnicode ... ok' "$w/eaxis-rust-$cfg.log"
+ grep -F '2 passed; 0 failed; 0 ignored' "$w/eaxis-rust-$cfg.log"
 done
 if [[ -n ${BENCH_IMPORT_EVIDENCE:-} ]]; then
  parent=$(cd -- "$(dirname -- "$BENCH_IMPORT_EVIDENCE")" && pwd -P)
@@ -133,8 +167,9 @@ if [[ -n ${BENCH_IMPORT_EVIDENCE:-} ]]; then
  mkdir "$stage/upstream-go"
  cp -a -- "$agni" "$eaxis" "$stage/upstream-go/"
  cp -a -- "$w/twin" "$stage/generated-rust"
- cp -- "$w/"{modern-vendored-go,modern-offline-go,eaxis-go,eaxis-refused,modern-rust-debug,modern-rust-release}.log "$stage/"
+ cp -a -- "$w/eaxis-twin" "$stage/eaxis-generated-rust"
+ cp -- "$w/"{modern-vendored-go,modern-offline-go,eaxis-go,eaxis-rust-debug,eaxis-rust-release,modern-rust-debug,modern-rust-release}.log "$stage/"
  mv -nT -- "$stage" "$out"
  [[ ! -e "$stage" ]]
 fi
-echo 'PASS: both unchanged agnivade v1.2.0 unit roots in Go and Go-free Rust debug/release; two explicit benchmark and dependency omissions; exact eaxis Go suite passes and native init gate refuses'
+echo 'PASS: all 4 original agnivade/eaxis unit roots in Go and Go-free Rust debug/release, with exact dependency witnesses; eaxis fuzz seeds pass in Go only, workload roots remain explicit omissions'
