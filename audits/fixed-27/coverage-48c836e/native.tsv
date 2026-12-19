@@ -1,0 +1,36 @@
+cohort	package	role	mode	rust_profile	status	exit	original_roots_selected	original_roots_omitted	test_summary
+stock	math/bits	bit arithmetic	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	math/bits	bit arithmetic	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	path	slash paths	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	path	slash paths	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	encoding/ascii85	binary/text codec	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	encoding/ascii85	binary/text codec	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	encoding/ascii85	binary/text codec	unit-examples	go	original-roots-pass	0	9		-
+stock	encoding/ascii85	binary/text codec	unit-examples	debug	original-roots-pass	0	9		test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	encoding/ascii85	binary/text codec	unit-examples	release	original-roots-pass	0	9		test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	encoding/hex	binary/text codec	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	encoding/hex	binary/text codec	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	encoding/hex	binary/text codec	unit-examples	go	original-roots-pass	0	18		-
+stock	encoding/hex	binary/text codec	unit-examples	debug	original-roots-pass	0	18		test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	encoding/hex	binary/text codec	unit-examples	release	original-roots-pass	0	18		test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	unicode/utf8	text encoding	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	unicode/utf8	text encoding	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	unicode/utf16	text encoding	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	unicode/utf16	text encoding	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	go/version	version semantics	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	go/version	version semantics	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	go/version	version semantics	unit-examples	go	original-roots-pass	0	3		-
+stock	go/version	version semantics	unit-examples	debug	original-roots-pass	0	3		test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+stock	go/version	version semantics	unit-examples	release	original-roots-pass	0	3		test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/strictjson	input validation	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/strictjson	input validation	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/strictjson	input validation	unit-examples	go	original-roots-pass	0	1		-
+treedb	internal/strictjson	input validation	unit-examples	debug	original-roots-pass	0	1		test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/strictjson	input validation	unit-examples	release	original-roots-pass	0	1		test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/jsonsimd	pure-Go JSON scanning	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/jsonsimd	pure-Go JSON scanning	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/jsonsimd	pure-Go JSON scanning	unit-examples	go	original-roots-pass	0	3		-
+treedb	internal/jsonsimd	pure-Go JSON scanning	unit-examples	debug	original-roots-pass	0	3		test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/jsonsimd	pure-Go JSON scanning	unit-examples	release	original-roots-pass	0	3		test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/mvcckey	versioned key format	omit	debug	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+treedb	internal/mvcckey	versioned key format	omit	release	build-pass	0	0		test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out

@@ -1,0 +1,11 @@
+internal/strictjson	input validation	default
+internal/jsonsimd	pure-Go JSON scanning	purego
+internal/mvcckey	versioned key format	default
+internal/mvccadmission	version admission	default
+engine/page	durable page codec	default
+internal/memtable	write buffer	default
+internal/cowbtree	in-memory ordered tree	default
+internal/freelist	page reclamation	default
+internal/rabitq	vector quantization	default
+internal/columnlayout	column data layout	default
+engine/db	storage engine(default assembly variants)	default

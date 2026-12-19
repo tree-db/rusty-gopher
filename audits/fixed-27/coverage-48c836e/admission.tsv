@@ -1,0 +1,55 @@
+cohort	package	role	profile	mode	exit	admission	code	first_path	first_line	first_detail	in_fixed_denominator
+stock	math/bits	bit arithmetic	default	omit	0	emitted				generated 3 Rust counterparts	True
+stock	math/bits	bit arithmetic	default	unit-examples	2	compiler-refusal	external-test-graph		0	unsupported rebuilt Go test dependency: runtime [math/bits.test]	True
+stock	path	slash paths	default	omit	0	emitted				generated 2 Rust counterparts	True
+stock	path	slash paths	default	unit-examples	2	compiler-refusal	unsupported	path/path_test.go	10	unsupported import runtime	True
+stock	encoding/ascii85	binary/text codec	default	omit	0	emitted				generated 1 Rust counterparts	True
+stock	encoding/ascii85	binary/text codec	default	unit-examples	0	emitted				generated 2 Rust counterparts	True
+stock	encoding/base32	binary/text codec	default	omit	2	compiler-refusal	unsupported	encoding/base32/base32.go	87	non-scalar or named type: *encoding/base32.Encoding	True
+stock	encoding/base32	binary/text codec	default	unit-examples	2	compiler-refusal	unsupported	encoding/base32/base32.go	87	non-scalar or named type: *encoding/base32.Encoding	True
+stock	encoding/base64	binary/text codec	default	omit	2	compiler-refusal	unsupported	encoding/base64/base64.go	119	non-scalar or named type: *encoding/base64.Encoding	True
+stock	encoding/base64	binary/text codec	default	unit-examples	2	compiler-refusal	unsupported	encoding/base64/base64.go	119	non-scalar or named type: *encoding/base64.Encoding	True
+stock	encoding/hex	binary/text codec	default	omit	0	emitted				generated 1 Rust counterparts	True
+stock	encoding/hex	binary/text codec	default	unit-examples	0	emitted				generated 3 Rust counterparts	True
+stock	unicode/utf8	text encoding	default	omit	0	emitted				generated 1 Rust counterparts	True
+stock	unicode/utf8	text encoding	default	unit-examples	2	compiler-refusal	external-test-root	unicode/utf8/utf8_test.go	636	external test init is not lowered: want one bounded integer range	True
+stock	unicode/utf16	text encoding	default	omit	0	emitted				generated 1 Rust counterparts	True
+stock	unicode/utf16	text encoding	default	unit-examples	2	compiler-refusal	unsupported	unicode/utf16/utf16_test.go	8	unsupported import internal/testenv	True
+stock	go/version	version semantics	default	omit	0	emitted				generated 2 Rust counterparts	True
+stock	go/version	version semantics	default	unit-examples	0	emitted				generated 3 Rust counterparts	True
+stock	sort	ordering	default	omit	2	compiler-refusal	unsupported	sort/search.go	58	non-scalar or named type: func(int) bool	True
+stock	sort	ordering	default	unit-examples	2	compiler-refusal	unsupported	sort/sort_test.go	426	test callbacks must be nonvariadic and return one value	True
+stock	slices	generic collections	default	omit	2	compiler-refusal	unsupported	slices/iter.go	14	generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body	True
+stock	slices	generic collections	default	unit-examples	2	compiler-refusal	unsupported	slices/iter.go	14	generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body	True
+stock	container/heap	interface collections	default	omit	2	compiler-refusal	unsupported	container/heap/heap.go	31	type declaration is not a struct	True
+stock	container/heap	interface collections	default	unit-examples	2	compiler-refusal	example	container/heap/example_pq_test.go	73	external Example reaches unordered Go map iteration	True
+stock	hash/adler32	checksum	default	omit	2	compiler-refusal	unsupported	hash/adler32/adler32.go	18	unsupported import hash	True
+stock	hash/adler32	checksum	default	unit-examples	2	compiler-refusal	unsupported	hash/adler32/adler32.go	18	unsupported import hash	True
+stock	hash/crc32	checksum	default	omit	2	compiler-refusal	package-surface		0	hash/crc32: cgo and assembly are outside this slice	True
+stock	hash/crc32	checksum	default	unit-examples	2	compiler-refusal	package-surface		0	hash/crc32: cgo and assembly are outside this slice	True
+stock	strings	text tools	default	omit	2	compiler-refusal	unsupported	strings/builder.go	8	unsupported import internal/abi	True
+stock	strings	text tools	default	unit-examples	2	compiler-refusal	external-test-graph		0	unsupported rebuilt Go test dependency: internal/testenv [strings.test]	True
+stock	bytes	byte tools	default	omit	2	compiler-refusal	unsupported	bytes/buffer.go	166	unsupported builtin panic	True
+stock	bytes	byte tools	default	unit-examples	2	compiler-refusal	external-test-graph		0	unsupported rebuilt Go test dependency: internal/testenv [bytes.test]	True
+treedb	internal/strictjson	input validation	default	omit	0	emitted				generated 1 Rust counterparts	True
+treedb	internal/strictjson	input validation	default	unit-examples	0	emitted				generated 2 Rust counterparts	True
+treedb	internal/jsonsimd	pure-Go JSON scanning	purego	omit	0	emitted				generated 2 Rust counterparts	True
+treedb	internal/jsonsimd	pure-Go JSON scanning	purego	unit-examples	0	emitted				generated 3 Rust counterparts	True
+treedb	internal/mvcckey	versioned key format	default	omit	0	emitted				generated 2 Rust counterparts	True
+treedb	internal/mvcckey	versioned key format	default	unit-examples	2	compiler-refusal	test-harness	internal/mvcckey/leak_test.go	11	TestMain(*testing.M) is not modeled; root selection cannot omit its effects	True
+treedb	internal/mvccadmission	version admission	default	omit	2	compiler-refusal	unsupported	engine/page/durable_meta_v1.go	5	unsupported import crypto/sha256	True
+treedb	internal/mvccadmission	version admission	default	unit-examples	2	compiler-refusal	unsupported	engine/page/durable_meta_v1.go	5	unsupported import crypto/sha256	True
+treedb	engine/page	durable page codec	default	omit	2	compiler-refusal	unsupported	engine/page/durable_meta_v1.go	5	unsupported import crypto/sha256	True
+treedb	engine/page	durable page codec	default	unit-examples	2	compiler-refusal	test-harness	engine/page/leak_test.go	11	TestMain(*testing.M) is not modeled; root selection cannot omit its effects	True
+treedb	internal/memtable	write buffer	default	omit	2	compiler-refusal	package-surface		0	treedb.dev/internal/node: cgo and assembly are outside this slice	True
+treedb	internal/memtable	write buffer	default	unit-examples	2	compiler-refusal	package-surface		0	treedb.dev/internal/node: cgo and assembly are outside this slice	True
+treedb	internal/cowbtree	in-memory ordered tree	default	omit	2	compiler-refusal	unsupported	internal/cowbtree/map.go	64	generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body	True
+treedb	internal/cowbtree	in-memory ordered tree	default	unit-examples	2	compiler-refusal	unsupported	internal/cowbtree/map_mutation_work_test.go	49	callbacks and test handles cannot be captured in helper closures	True
+treedb	internal/freelist	page reclamation	default	omit	2	compiler-refusal	package-surface		0	treedb.dev/internal/node: cgo and assembly are outside this slice	True
+treedb	internal/freelist	page reclamation	default	unit-examples	2	compiler-refusal	package-surface		0	treedb.dev/internal/node: cgo and assembly are outside this slice	True
+treedb	internal/rabitq	vector quantization	default	omit	2	compiler-refusal	byte-heap-profile	internal/rabitq/rabitq.go	58	direct returned fmt.Sprintf bytes require the pinned no-inline append profile	True
+treedb	internal/rabitq	vector quantization	default	unit-examples	2	compiler-refusal	package-surface		0	treedb.dev/internal/colsimd: cgo and assembly are outside this slice	True
+treedb	internal/columnlayout	column data layout	default	omit	2	compiler-refusal	package-surface		0	treedb.dev/internal/colsimd: cgo and assembly are outside this slice	True
+treedb	internal/columnlayout	column data layout	default	unit-examples	2	compiler-refusal	package-surface		0	treedb.dev/internal/colsimd: cgo and assembly are outside this slice	True
+treedb	engine/db	storage engine(default assembly variants)	default	omit	2	compiler-refusal	package-surface		0	treedb.dev/internal/node: cgo and assembly are outside this slice	True
+treedb	engine/db	storage engine(default assembly variants)	default	unit-examples	2	compiler-refusal	package-surface		0	treedb.dev/internal/node: cgo and assembly are outside this slice	True
