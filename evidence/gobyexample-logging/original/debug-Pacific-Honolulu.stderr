@@ -1,0 +1,5 @@
+2026/12/19 04:06:02 standard logger
+2026/12/19 04:06:02.343365 with micro
+2026/12/19 04:06:02 logging.go:40: with file/line
+{"time":"2026-12-19T04:06:02.34337463-10:00","level":"INFO","msg":"hi there"}
+{"time":"2026-12-19T04:06:02.34337817-10:00","level":"INFO","msg":"hello again","key":"val","age":25}
