@@ -1,0 +1,315 @@
+{
+  "blob": "d9615d3170ee88f83b2910d443e138c9247bd2eb",
+  "compiler_sha256": "a382c9b49f7b08cfb1e09243bdaece617d92ed1ef7b6d49472ff9c43a338a43d",
+  "legacy": {
+    "debug-asynctimerchan=1": 2,
+    "debug-asynctimerchan=2": 2,
+    "release-asynctimerchan=1": 2,
+    "release-asynctimerchan=2": 2
+  },
+  "mutants": {
+    "accept-preempted-sample": "go_native_ticker::tests::wide_sample_is_retried_and_midpoint_recovers_the_deadline",
+    "buffered-done": "go_native_ticker::tests::done_send_waits_for_real_receiver",
+    "ignored-stop": "go_native_ticker::tests::deadlines_coalesce_and_stop_revokes_unaccepted_tick",
+    "queue-missed-deadlines": "go_native_ticker::tests::deadlines_coalesce_and_stop_revokes_unaccepted_tick",
+    "unbracketed-endpoint": "go_native_ticker::tests::wide_sample_is_retried_and_midpoint_recovers_the_deadline"
+  },
+  "negatives": {
+    "alternate-select": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 11,
+      "path": "tickers.go"
+    },
+    "buffered-done": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 11,
+      "path": "tickers.go"
+    },
+    "close-not-handshake": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 11,
+      "path": "tickers.go"
+    },
+    "discard-stamp": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 11,
+      "path": "tickers.go"
+    },
+    "nonpositive": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 11,
+      "path": "tickers.go"
+    },
+    "observer-effect": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 11,
+      "path": "tickers.go"
+    },
+    "old-module": {
+      "code": "unsupported",
+      "column": 1,
+      "detail": "modern timer demos require stock Go 1.26.3, module Go >=1.23, no legacy timer default, and empty effective GOFLAGS and GOEXPERIMENT",
+      "line": 14,
+      "path": "tickers.go"
+    },
+    "reset-not-stop": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 11,
+      "path": "tickers.go"
+    },
+    "ticker-alias": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 11,
+      "path": "tickers.go"
+    }
+  },
+  "results": {
+    "early-debug-Pacific-Honolulu": [
+      {
+        "elapsed_ns": 612701296,
+        "phases": [],
+        "ticks": 0,
+        "wall_bracket": [
+          1797694067732182596,
+          1797694068344886024
+        ]
+      }
+    ],
+    "early-go-Pacific-Honolulu": [
+      {
+        "elapsed_ns": 617117742,
+        "phases": [],
+        "ticks": 0,
+        "wall_bracket": [
+          1797694066468032978,
+          1797694067085152400
+        ]
+      }
+    ],
+    "early-release-Pacific-Honolulu": [
+      {
+        "elapsed_ns": 612050778,
+        "phases": [],
+        "ticks": 0,
+        "wall_bracket": [
+          1797694069438142690,
+          1797694070050195470
+        ]
+      }
+    ],
+    "original-debug-unset": [
+      {
+        "elapsed_ns": 1603211304,
+        "phases": [
+          500000149,
+          1000000149,
+          1500000149
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694051406360086,
+          1797694053009574168
+        ]
+      }
+    ],
+    "original-go-unset": [
+      {
+        "elapsed_ns": 1604171755,
+        "phases": [
+          500053872,
+          1000018004,
+          1500018202
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694049039930804,
+          1797694050644105287
+        ]
+      }
+    ],
+    "original-release-unset": [
+      {
+        "elapsed_ns": 1607266465,
+        "phases": [
+          500000103,
+          1000000103,
+          1500000103
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694054955338058,
+          1797694056562606830
+        ]
+      }
+    ],
+    "slow-debug-America-New_York": [
+      {
+        "elapsed_ns": 233894406,
+        "phases": [
+          30000111,
+          60000111,
+          120000111
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694063827758378,
+          1797694064061654568
+        ]
+      }
+    ],
+    "slow-debug-Asia-Kathmandu": [
+      {
+        "elapsed_ns": 233323992,
+        "phases": [
+          30000144,
+          60000144,
+          120000144
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694063572959854,
+          1797694063806285721
+        ]
+      }
+    ],
+    "slow-debug-UTC": [
+      {
+        "elapsed_ns": 233498014,
+        "phases": [
+          30000092,
+          60000092,
+          120000092
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694063336367972,
+          1797694063569868097
+        ]
+      }
+    ],
+    "slow-go-America-New_York": [
+      {
+        "elapsed_ns": 252576512,
+        "phases": [
+          30016014,
+          60015301,
+          120015153
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694062601162675,
+          1797694062853741067
+        ]
+      }
+    ],
+    "slow-go-Asia-Kathmandu": [
+      {
+        "elapsed_ns": 236194132,
+        "phases": [
+          30058253,
+          60057368,
+          120057388
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694062362964672,
+          1797694062599160585
+        ]
+      }
+    ],
+    "slow-go-UTC": [
+      {
+        "elapsed_ns": 233968690,
+        "phases": [
+          30035146,
+          60034329,
+          120034200
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694062126678588,
+          1797694062360649154
+        ]
+      }
+    ],
+    "slow-release-America-New_York": [
+      {
+        "elapsed_ns": 235929237,
+        "phases": [
+          30000087,
+          60000087,
+          120000087
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694065647936137,
+          1797694065883867017
+        ]
+      }
+    ],
+    "slow-release-Asia-Kathmandu": [
+      {
+        "elapsed_ns": 234322863,
+        "phases": [
+          30000047,
+          60000047,
+          120000047
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694065411410425,
+          1797694065645734851
+        ]
+      }
+    ],
+    "slow-release-UTC": [
+      {
+        "elapsed_ns": 233338104,
+        "phases": [
+          30000067,
+          60000067,
+          120000067
+        ],
+        "ticks": 3,
+        "wall_bracket": [
+          1797694065175784041,
+          1797694065409124486
+        ]
+      }
+    ]
+  },
+  "sha256": "9dfd404595ed484a3f4e19ec9ab712d2d3451d2555f75197c94296af234d532f",
+  "units": {
+    "debug": [
+      "deadlines_coalesce_and_stop_revokes_unaccepted_tick",
+      "done_send_waits_for_real_receiver",
+      "clock_text_uses_full_local_zone_and_monotonic_fraction",
+      "wide_sample_is_retried_and_midpoint_recovers_the_deadline",
+      "clock_correlation_refuses_bounded_starvation"
+    ],
+    "release": [
+      "deadlines_coalesce_and_stop_revokes_unaccepted_tick",
+      "done_send_waits_for_real_receiver",
+      "clock_text_uses_full_local_zone_and_monotonic_fraction",
+      "wide_sample_is_retried_and_midpoint_recovers_the_deadline",
+      "clock_correlation_refuses_bounded_starvation"
+    ]
+  },
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

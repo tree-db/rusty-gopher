@@ -1,0 +1,20 @@
+
+running 1 test
+test go_native_ticker::tests::deadlines_coalesce_and_stop_revokes_unaccepted_tick ... FAILED
+
+failures:
+
+---- go_native_ticker::tests::deadlines_coalesce_and_stop_revokes_unaccepted_tick stdout ----
+
+thread 'go_native_ticker::tests::deadlines_coalesce_and_stop_revokes_unaccepted_tick' (327) panicked at src/go_native_ticker.rs:239:9:
+assertion `left == right` failed
+  left: Some(Tick(Instant { tv_sec: 125180, tv_nsec: 425992468 }))
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    go_native_ticker::tests::deadlines_coalesce_and_stop_revokes_unaccepted_tick
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+

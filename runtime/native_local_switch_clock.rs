@@ -27,46 +27,55 @@ fn recognize(raw: &[u8]) -> Option<&'static str> {
     }
 }
 
+struct Zone {
+    offset: i32,
+    name: Vec<u8>,
+}
+
 enum Tail {
     None,
-    Fixed(i32),
+    Fixed(Zone),
     Other,
 }
 
 struct Tzif {
-    offsets: Vec<i32>,
+    zones: Vec<Zone>,
     at: Vec<(i64, usize)>,
     tail: Tail,
 }
 
 impl Tzif {
-    fn offset_at(&self, at: i64) -> Option<i32> {
+    fn zone_at(&self, at: i64) -> Option<&Zone> {
         if self.at.is_empty() {
-            if self.offsets.len() != 1 {
+            if self.zones.len() != 1 {
                 return None;
             }
-            return self.tail_value(self.offsets[0]);
+            return self.tail_value(&self.zones[0]);
         }
         let n = self.at.partition_point(|(s,_)| *s <= at);
         if n == 0 {
             // Historical lookupFirstZone needs additional Go rules.
             return None;
         }
-        let offset = self.offsets[self.at[n-1].1];
+        let zone = &self.zones[self.at[n-1].1];
         if n == self.at.len() {
             // From the last explicit transition (inclusive), Go uses
             // the footer when it parses. Only verified fixed tails are
             // currently admitted; no approximate daylight rules.
-            self.tail_value(offset)
+            self.tail_value(zone)
         } else {
-            Some(offset)
+            Some(zone)
         }
     }
 
-    fn tail_value(&self, explicit: i32) -> Option<i32> {
-        match self.tail {
+    fn offset_at(&self, at: i64) -> Option<i32> {
+        self.zone_at(at).map(|z|z.offset)
+    }
+
+    fn tail_value<'a>(&'a self, explicit: &'a Zone) -> Option<&'a Zone> {
+        match &self.tail {
             Tail::None => Some(explicit),
-            Tail::Fixed(offset) if offset == explicit => Some(offset),
+            Tail::Fixed(zone) if zone.offset == explicit.offset => Some(zone),
             _ => None,
         }
     }
@@ -82,17 +91,20 @@ fn number(data: &[u8], from: &mut usize) -> Option<i32> {
     (*from != start).then_some(n)
 }
 
-fn fixed_tail(data: &[u8]) -> Option<i32> {
+fn fixed_tail(data: &[u8]) -> Option<Zone> {
     let mut at;
+    let name;
     if data.first() == Some(&b'<') {
         let end = data.iter().position(|&b| b == b'>')?;
         if end < 4 || !data[1..end].iter().all(|b| b.is_ascii_alphanumeric() || matches!(*b,b'+'|b'-')) {
             return None;
         }
+        name = &data[1..end];
         at = end+1;
     } else {
         at = data.iter().take_while(|b| b.is_ascii_alphabetic()).count();
         if at < 3 { return None; }
+        name = &data[..at];
     }
     // POSIX signs describe what to add to local to get UTC. Reverse for
     // Go zone offsets. Known fixed footers include HST10 and <+0545>-5:45.
@@ -113,7 +125,7 @@ fn fixed_tail(data: &[u8]) -> Option<i32> {
         if item > 59 { return None; }
         offset += item * unit;
     }
-    (at == data.len() && offset <= 86400).then_some(sign * offset)
+    (at == data.len() && offset <= 86400).then(||Zone { offset: sign*offset, name: name.to_vec() })
 }
 
 struct Header {
@@ -167,15 +179,16 @@ fn parse(data: &[u8]) -> Option<Tzif> {
     let names = body.get(names_at..names_at+h.abbrev)?;
     let flags = body.get(names_at+h.abbrev..h.block_len())?;
     if flags.iter().any(|&x| x > 1) { return None; }
-    let mut offsets = Vec::with_capacity(h.types);
+    let mut zones = Vec::with_capacity(h.types);
     for i in 0..h.types {
         let row = body.get(offsets_at+i*6..offsets_at+(i+1)*6)?;
         let offset = i32::from_be_bytes(row[..4].try_into().ok()?);
         let abbrev = names.get(usize::from(row[5])..)?;
-        if !(-86400..=86400).contains(&offset) || row[4] > 1 || !abbrev.contains(&0) {
+        let end = abbrev.iter().position(|&x|x==0)?;
+        if !(-86400..=86400).contains(&offset) || row[4] > 1 {
             return None;
         }
-        offsets.push(offset);
+        zones.push(Zone{offset,name:abbrev[..end].to_vec()});
     }
     let mut at = Vec::with_capacity(h.times);
     for i in 0..h.times {
@@ -183,7 +196,7 @@ fn parse(data: &[u8]) -> Option<Tzif> {
         let when = if h.width == 8 {i64::from_be_bytes(raw.try_into().ok()?)}
             else {i64::from(i32::from_be_bytes(raw.try_into().ok()?))};
         let kind = usize::from(*body.get(h.times*h.width+i)?);
-        if kind >= offsets.len() || at.last().is_some_and(|(old,_)| when <= *old) {
+        if kind >= zones.len() || at.last().is_some_and(|(old,_)| when <= *old) {
             return None;
         }
         at.push((when,kind));
@@ -199,7 +212,7 @@ fn parse(data: &[u8]) -> Option<Tzif> {
         }
         fixed_tail(&rest[1..rest.len()-1]).map_or(Tail::Other,Tail::Fixed)
     };
-    Some(Tzif{offsets,at,tail})
+    Some(Tzif{zones,at,tail})
 }
 
 enum Local {
@@ -284,6 +297,23 @@ fn offset_at(at:i64)->i32{
     }
 }
 
+// Ticker Time.String requires the very same qualified local zone at
+// the accepted scheduled instant, including that TZif type's abbreviation.
+pub(crate) fn ticker_zone(at:i64)->(i32,&'static [u8]){
+    let local=LOCAL.get_or_init(||parse_profile().unwrap_or_else(|e|unsupported(e)));
+    match local{
+        Local::Utc=>(0,b"UTC"),
+        Local::Tzif(zone)=>{
+            let value=zone.zone_at(at).unwrap_or_else(||unsupported("instant is outside supported TZif transitions and fixed tail"));
+            if value.name.is_empty() || !value.name.iter().all(|&c|c.is_ascii_alphanumeric() || matches!(c,b'+'|b'-'))
+                || value.offset % 60 != 0 {
+                unsupported("ticker formatting requires a named whole-minute zone");
+            }
+            (value.offset,&value.name)
+        }
+    }
+}
+
 fn local_parts(secs:i64,offset:i32)->(i64,i64){
     let civil=i128::from(secs)+i128::from(offset);
     let weekday=(civil.div_euclid(86400)+4).rem_euclid(7) as i64;
@@ -362,6 +392,8 @@ mod tests {
         fixed.extend(b"\n<+0545>-5:45\n");
         let tz=parse(&fixed).unwrap();
         assert_eq!(tz.offset_at(100),Some(20700));
+        assert_eq!(tz.zone_at(99).unwrap().name.as_slice(),b"XYZ");
+        assert_eq!(tz.zone_at(100).unwrap().name.as_slice(),b"+0545");
         assert_eq!(tz.offset_at(i64::MAX),Some(20700));
         fixed[28..32].copy_from_slice(&1i32.to_be_bytes()); // leap data is not supported.
         assert!(parse(&fixed).is_none());

@@ -1,0 +1,10 @@
+
+running 5 tests
+test go_native_ticker::tests::clock_correlation_refuses_bounded_starvation ... ok
+test go_native_ticker::tests::clock_text_uses_full_local_zone_and_monotonic_fraction ... ok
+test go_native_ticker::tests::deadlines_coalesce_and_stop_revokes_unaccepted_tick ... ok
+test go_native_ticker::tests::done_send_waits_for_real_receiver ... ok
+test go_native_ticker::tests::wide_sample_is_retried_and_midpoint_recovers_the_deadline ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.03s
+

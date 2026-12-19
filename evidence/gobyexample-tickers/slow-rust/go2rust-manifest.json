@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "tickers.go",
+      "rust": "src/ported/tickers.rs",
+      "package": "example.invalid/periodictickers",
+      "role": "production",
+      "sha256": "0b6ffe9ab1788eaa988196e1d2595487d6d51b71000cb14c0c7219c695de827b"
+    }
+  ],
+  "not_selected": null
+}
