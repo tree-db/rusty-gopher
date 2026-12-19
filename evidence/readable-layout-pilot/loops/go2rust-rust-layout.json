@@ -1,0 +1,380 @@
+{
+  "schema": "go2rust-rust-layout/v1",
+  "layout": "readable",
+  "packages": [
+    {
+      "go_package": "example.invalid/readable-for",
+      "rust_module": "readable_for"
+    }
+  ],
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "rust_module": "readable_for::main_e2fd57",
+      "go_package": "example.invalid/readable-for"
+    }
+  ],
+  "symbols": [
+    {
+      "id": "271fec708cbd5ac6",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "Prime",
+      "line": 5,
+      "column": 6,
+      "rust_name": "prime",
+      "kind": "function"
+    },
+    {
+      "id": "93713b6504ac9a6c",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "NoPost",
+      "line": 14,
+      "column": 6,
+      "rust_name": "no_post",
+      "kind": "function"
+    },
+    {
+      "id": "75d3d7c4a2a54a68",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "ShadowPost",
+      "line": 23,
+      "column": 6,
+      "rust_name": "shadow_post",
+      "kind": "function"
+    },
+    {
+      "id": "7411f61b7dad73e4",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "ContinueOnly",
+      "line": 32,
+      "column": 6,
+      "rust_name": "continue_only",
+      "kind": "function"
+    },
+    {
+      "id": "a839cf244722a14e",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "BreakOnly",
+      "line": 44,
+      "column": 6,
+      "rust_name": "break_only",
+      "kind": "function"
+    },
+    {
+      "id": "68280e28f053f0e3",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "SwitchBreak",
+      "line": 55,
+      "column": 6,
+      "rust_name": "switch_break",
+      "kind": "function"
+    },
+    {
+      "id": "0439aee8bc1a8aa2",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "NestedNamed",
+      "line": 68,
+      "column": 6,
+      "rust_name": "nested_named",
+      "kind": "function"
+    },
+    {
+      "id": "2c4bf4ce84b90cdf",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "main",
+      "line": 87,
+      "column": 6,
+      "rust_name": "main",
+      "kind": "function"
+    },
+    {
+      "id": "ec859d5f0e7c70af",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 5,
+      "column": 12,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "9655b8ca75435f36",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "divisor",
+      "line": 6,
+      "column": 6,
+      "rust_name": "divisor",
+      "kind": "binding"
+    },
+    {
+      "id": "1c91af9ff1128cf2",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 14,
+      "column": 13,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "dcaa86ed9cc0b2a8",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "steps",
+      "line": 15,
+      "column": 2,
+      "rust_name": "steps",
+      "kind": "binding"
+    },
+    {
+      "id": "458593ad90dcdaf7",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 23,
+      "column": 17,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "9d3ae2a9cda0dcd7",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "score",
+      "line": 24,
+      "column": 2,
+      "rust_name": "score",
+      "kind": "binding"
+    },
+    {
+      "id": "4661ca6ffc83e1a4",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "i",
+      "line": 25,
+      "column": 6,
+      "rust_name": "i",
+      "kind": "binding"
+    },
+    {
+      "id": "8a55d3db7079e9e1",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "i",
+      "line": 26,
+      "column": 3,
+      "rust_name": "i_8a55d3",
+      "kind": "binding"
+    },
+    {
+      "id": "5d6a469e552df4c4",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 32,
+      "column": 19,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "5b81afea2708932f",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "score",
+      "line": 33,
+      "column": 2,
+      "rust_name": "score",
+      "kind": "binding"
+    },
+    {
+      "id": "2a942bfc3a1d2f31",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "i",
+      "line": 34,
+      "column": 6,
+      "rust_name": "i",
+      "kind": "binding"
+    },
+    {
+      "id": "e255c5ad96aa8c31",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 44,
+      "column": 16,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "35e7ab7f7da56e43",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "score",
+      "line": 45,
+      "column": 2,
+      "rust_name": "score",
+      "kind": "binding"
+    },
+    {
+      "id": "9eec927069ae45ab",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 55,
+      "column": 18,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "735b2af1c260ccec",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "score",
+      "line": 56,
+      "column": 2,
+      "rust_name": "score",
+      "kind": "binding"
+    },
+    {
+      "id": "a9803b321a8b3d4b",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "i",
+      "line": 57,
+      "column": 6,
+      "rust_name": "i",
+      "kind": "binding"
+    },
+    {
+      "id": "39323147da3536cb",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 68,
+      "column": 18,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "13e69387472ea4f3",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "score",
+      "line": 69,
+      "column": 2,
+      "rust_name": "score",
+      "kind": "binding"
+    },
+    {
+      "id": "ba207dee42b2d372",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "i",
+      "line": 71,
+      "column": 6,
+      "rust_name": "i",
+      "kind": "binding"
+    },
+    {
+      "id": "7ef31a8310bc7766",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "k",
+      "line": 72,
+      "column": 7,
+      "rust_name": "k",
+      "kind": "binding"
+    },
+    {
+      "id": "74a35b8fa71cbfcc",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 88,
+      "column": 6,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "41436caa691e4868",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "p",
+      "line": 89,
+      "column": 3,
+      "rust_name": "p",
+      "kind": "binding"
+    },
+    {
+      "id": "d05379bb599b2750",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "v",
+      "line": 90,
+      "column": 3,
+      "rust_name": "v",
+      "kind": "binding"
+    },
+    {
+      "id": "aa945e18373663b4",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "w",
+      "line": 91,
+      "column": 3,
+      "rust_name": "w",
+      "kind": "binding"
+    },
+    {
+      "id": "b6ab70e1de7f3640",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "x",
+      "line": 92,
+      "column": 3,
+      "rust_name": "x",
+      "kind": "binding"
+    },
+    {
+      "id": "d6acbe1ebef3f013",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "y",
+      "line": 93,
+      "column": 3,
+      "rust_name": "y",
+      "kind": "binding"
+    },
+    {
+      "id": "5f674cf89d3f63de",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "z",
+      "line": 94,
+      "column": 3,
+      "rust_name": "z",
+      "kind": "binding"
+    },
+    {
+      "id": "d37830b9efd51be1",
+      "go_package": "example.invalid/readable-for",
+      "go": "main.go",
+      "go_name": "l",
+      "line": 95,
+      "column": 3,
+      "rust_name": "l",
+      "kind": "binding"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+package main
+import `fmt`
+func isPrime(n int) bool {
+ if n<2 {return false}
+ for divisor:=2;divisor<n;divisor++{
+  if n%divisor==0 {return false}
+ }
+ return true
+}
+func main() {
+ for n:=0;n<18;n++ {
+  if isPrime(n) {fmt.Println(n)}
+ }
+}

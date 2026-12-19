@@ -1,0 +1,98 @@
+package main
+
+import "fmt"
+
+func Prime(n int) bool {
+	for divisor := 2; divisor < n; divisor++ {
+		if n%divisor == 0 {
+			return false
+		}
+	}
+	return n >= 2
+}
+
+func NoPost(n int) int {
+	steps := 0
+	for n > 0 {
+		steps++
+		n--
+	}
+	return steps
+}
+
+func ShadowPost(n int) int {
+	score := 0
+	for i := 0; i < n; i++ {
+		i := i + 7
+		score += i
+	}
+	return score
+}
+
+func ContinueOnly(n int) int {
+	score := 0
+	for i := 0; i < n; i++ {
+		switch i % 2 {
+		case 0:
+			continue
+		}
+		score += i
+	}
+	return score
+}
+
+func BreakOnly(n int) int {
+	score := 0
+	for {
+		if score >= n {
+			break
+		}
+		score++
+	}
+	return score
+}
+
+func SwitchBreak(n int) int {
+	score := 0
+	for i := 0; i < n; i++ {
+		switch i {
+		case 2:
+			break
+		default:
+			score += i
+		}
+	}
+	return score
+}
+
+func NestedNamed(n int) int {
+	score := 0
+Outer:
+	for i := 0; i < 5; i++ {
+		for k := 0; k < 2; k++ {
+			switch {
+			case i == n && k == 0:
+				continue Outer
+			case i == n+1 && k == 0:
+				break Outer
+			case k == 1:
+				break
+			}
+			score += (i + 1) * (k + 1)
+		}
+	}
+	return score
+}
+
+func main() {
+	for n := -2; n < 19; n++ {
+		p := Prime(n)
+		v := NoPost(n)
+		w := ShadowPost(n)
+		x := ContinueOnly(n)
+		y := BreakOnly(n)
+		z := SwitchBreak(n)
+		l := NestedNamed(n)
+		fmt.Println(n, p, v, w, x, y, z, l)
+	}
+}

@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "example.invalid/primes",
+      "role": "production",
+      "sha256": "48332c7833ce43a58a892e07f6837f4acc061dd73c3d24a4a9402c64006620f2"
+    }
+  ],
+  "not_selected": null
+}

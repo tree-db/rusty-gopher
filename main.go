@@ -53,6 +53,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	rustLayout *rustLayout
 	recursiveZeroLocals map[*types.Var]*recursiveRecordShape
 	nativeLogging *nativeLoggingPlan
 	nativeSignalContext *nativeSignalContextPlan
@@ -628,10 +629,12 @@ func run() (exit int) {
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	hostTrig := f.Bool("allow-host-trig", false, "opt into Rust host transcendental math (not Go bit-identical)")
 	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
+	layout := f.String("rust-layout", "legacy", "legacy (default), or readable for ordinary builtin scalar packages")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
 	}
+	if *layout != "legacy" && *layout != "readable" { fail("rust-layout","expected legacy or readable") }
 	switch *mode {
 	case "fix", "check", "fmt", "none":
 	default:
@@ -711,6 +714,10 @@ func run() (exit int) {
 	}
 	if *testFixtures != "" {
 		c.loadTestFixtures(*selector, *testFixtures)
+	}
+	if *layout == "readable" {
+		c.checkReadableSurface()
+		c.planReadableLayout()
 	}
 	c.emit()
 	c.checkWrappedErrorGraph()
@@ -1172,6 +1179,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	rustSource *token.File
 	recursiveAnyClosureBody bool
 	closedScalarSwitches *closedScalarSwitchPlan
 	pathDotReturn *ast.ReturnStmt
@@ -1232,6 +1240,7 @@ type Emitter struct {
 	loopExit         string
 	loopNext         string
 	loopLabels       *loopLabelTarget
+	forLabelUses     *forLabelUse
 	naked            string
 	genericActual    map[*types.TypeParam]types.Type
 	genericName      string
@@ -1344,9 +1353,12 @@ func (e Emitter) object(o types.Object, s string) string {
 		if _, ok := e.c.pkgs[o.Pkg().Path()]; !ok {
 			panic("unexpected external object")
 		}
-		return "crate::" + packageName(o.Pkg().Path()) + "::" + name(s)
+		if e.c.rustLayout != nil && e.rustSource != nil && e.c.fs.File(o.Pos()) == e.rustSource {
+			return e.c.readableName(o,s)
+		}
+		return "crate::" + e.c.layoutPackage(o.Pkg().Path()) + "::" + e.c.readableName(o,s)
 	}
-	return name(s)
+	return e.c.readableName(o,s)
 }
 func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 	if t == nil {
@@ -4404,7 +4416,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 					} else if obj := e.slotVar(id); obj != nil {
 						fmt.Fprintf(&b, "let %s = <%s>::new(%s);\n", name(id.Name), e.valueType(types.NewPointer(obj.Type()), id), temps[i])
 					} else {
-						fmt.Fprintf(&b, "let mut %s: %s = %s;\n", name(id.Name), rust[i], temps[i])
+						fmt.Fprintf(&b, "let mut %s: %s = %s;\n", e.c.readableName(e.p.Info.Defs[id],id.Name), rust[i], temps[i])
 					}
 				}
 			}
@@ -4762,7 +4774,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	receiverSlot := ""
 	receiverType := ""
 	scopedReceiver := ""
-	emittedName := name(f.Name.Name)
+	emittedName := e.c.readableName(fn,f.Name.Name)
 	if e.genericName != "" {
 		emittedName = e.genericName
 	}
@@ -4851,7 +4863,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 				args = append(args, name(v.Name())+": "+rust)
 				continue
 			}
-			args = append(args, "mut "+name(v.Name())+": "+e.valueType(v.Type(), f))
+			args = append(args, "mut "+e.c.readableName(v,v.Name())+": "+e.valueType(v.Type(), f))
 			if e.slots[v] && scalarPointerElem(types.NewPointer(v.Type())) != nil {
 				id := name(v.Name())
 				fmt.Fprintf(&scalarParamSlots, "let %s = <%s>::new(%s);\n", id, e.valueType(types.NewPointer(v.Type()), f), id)
@@ -4897,6 +4909,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if e.mutableRecordEmission && !f.Name.IsExported() || !e.mutableRecordEmission && (e.genericName != "" || helper != nil || e.c.privateRecordSignature(sig)) {
 		prefix = "pub(crate) fn "
 	}
+	if e.c.rustLayout != nil && !fn.Exported() && !(e.p.Name == "main" && f.Name.Name == "main") { prefix = "pub(super) fn " }
 	if isHarness {
 		prefix = "#[test]\nfn "
 		if e.benchmark != nil {
@@ -5148,6 +5161,7 @@ func (c *Compiler) emit() {
 	var specLedger []*genericSpec
 	var recordLedger []*recordInstance
 	var mainName string
+	mainSymbol := "g_main"
 	var top strings.Builder
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
@@ -5196,7 +5210,7 @@ func (c *Compiler) emit() {
 
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
-		pn := packageName(k)
+		pn := c.layoutPackage(k)
 		if p.Name == "main" && p != c.testOnlyCommand {
 			if mainName != "" {
 				fail("commands", "multiple command packages need multiple Cargo targets")
@@ -5205,12 +5219,16 @@ func (c *Compiler) emit() {
 				fail("commands", "main not found")
 			}
 			mainName = pn
+			mainSymbol = c.readableName(p.Type.Scope().Lookup("main"),"main")
 		}
 		attr := ""
 		if c.testOnly[k] {
 			attr = "#[cfg(test)] "
 		}
-		fmt.Fprintf(&top, "%s#[path=%s] pub mod %s;\n", attr, quote("groups/"+pn+"/mod.rs"), pn)
+		groupPath := "groups/"+pn+"/mod.rs"
+		leafPrefix := "../../"
+		if c.rustLayout!=nil {groupPath=pn+"/mod.rs";leafPrefix="../"}
+		fmt.Fprintf(&top, "%s#[path=%s] pub mod %s;\n", attr, quote(groupPath), pn)
 		var group strings.Builder
 		for _, f := range p.Files {
 			physical := c.fs.File(f.Pos())
@@ -5225,11 +5243,11 @@ func (c *Compiler) emit() {
 			rel = filepath.ToSlash(rel)
 			dst := "src/ported/" + strings.TrimSuffix(rel, ".go") + ".rs"
 			test := strings.HasSuffix(rel, "_test.go")
-			e := Emitter{c: c, p: p, test: test, shadowedWordGlobals: c.leafShadowedWordGlobals(p, f)}
+			e := Emitter{c: c, p: p, test: test, rustSource: physical, shadowedWordGlobals: c.leafShadowedWordGlobals(p, f)}
 			shadowedConstants := leafShadowedConstants(p, f)
 			var body strings.Builder
 			body.WriteString("// Generated by go2rust. Do not edit.\n")
-			var names, internalNames, testInternalNames []string
+			var names, internalNames, testInternalNames, privateNames []string
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
@@ -5298,13 +5316,15 @@ func (c *Compiler) emit() {
 					s, export := e.fun(d)
 					body.WriteString(s)
 					if export {
-						symbol := name(d.Name.Name)
+						symbol := c.readableName(p.Info.Defs[d.Name],d.Name.Name)
 						if recv := e.p.Info.Defs[d.Name].Type().(*types.Signature).Recv(); recv != nil {
 							if v := e.flatReceiver(recv.Type()); v != nil {
 								symbol = flatMethodName(v, d.Name.Name)
 							}
 						}
-						if c.testHelpers[p.Info.Defs[d.Name].(*types.Func)] != nil || e.c.privateRecordSignature(p.Info.Defs[d.Name].Type().(*types.Signature)) ||
+						if c.rustLayout != nil && !d.Name.IsExported() && !(p.Name == "main" && d.Name.Name == "main") {
+							privateNames = append(privateNames, symbol)
+						} else if c.testHelpers[p.Info.Defs[d.Name].(*types.Func)] != nil || e.c.privateRecordSignature(p.Info.Defs[d.Name].Type().(*types.Signature)) ||
 						c.statefulCounterGraph() && c.counterFactories.factories[d] != nil {
 							internalNames = append(internalNames, symbol)
 						} else {
@@ -5337,6 +5357,7 @@ func (c *Compiler) emit() {
 								continue
 							}
 							v := strings.Trim(im.Path.Value, "\"")
+							if c.rustLayout != nil { v = c.readableImportPath(im) }
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								if test && p.externalSelfDotImport(im) {
 									continue
@@ -5459,7 +5480,7 @@ func (c *Compiler) emit() {
 									// Rust cannot shadow a constant in a parameter or pattern.
 									// Reserve its leaf name and expose the normal Go name only
 									// at the package re-export, which has no local bindings.
-									public := name(id.Name)
+									public := c.readableName(o,id.Name)
 									symbol := "_g_exported_string_" + public
 									fmt.Fprintf(&body, "pub const %s: &'static [u8] = &[", symbol)
 									for _, x := range []byte(constant.StringVal(o.Val())) {
@@ -5474,14 +5495,20 @@ func (c *Compiler) emit() {
 							if goStr(o.Type()) {
 								e.reject(id, "named package string constant has no Rust ABI")
 							}
-							public := name(id.Name)
+							public := c.readableName(o,id.Name)
 							symbol, reexport := public, public
 							if shadowedConstants[o] {
 								symbol = "_g_shadowed_const_" + public
 								reexport = symbol + " as " + public
 							}
-							fmt.Fprintf(&body, "pub const %s: %s = %s;\n", symbol, t, e.constant(types.TypeAndValue{Type: o.Type(), Value: o.Val()}, id, nil))
-							names = append(names, reexport)
+							vis := "pub"
+							if c.rustLayout != nil && !o.Exported() {
+								vis = "pub(super)"
+								privateNames = append(privateNames, reexport)
+							} else {
+								names = append(names, reexport)
+							}
+							fmt.Fprintf(&body, "%s const %s: %s = %s;\n", vis, symbol, t, e.constant(types.TypeAndValue{Type: o.Type(), Value: o.Val()}, id, nil))
 						}
 					}
 				default:
@@ -5489,18 +5516,22 @@ func (c *Compiler) emit() {
 				}
 			}
 			leaf := "f_" + rnd(rel)
+			if c.rustLayout != nil {leaf=c.rustLayout.leaves[f]}
 			attr := ""
 			role := "production"
 			if test {
 				attr = "#[cfg(test)] "
 				role = "test"
 			}
-			fmt.Fprintf(&group, "%s#[path=%s] mod %s;\n", attr, quote("../../"+strings.TrimPrefix(dst, "src/")), leaf)
+			fmt.Fprintf(&group, "%s#[path=%s] mod %s;\n", attr, quote(leafPrefix+strings.TrimPrefix(dst, "src/")), leaf)
 			if len(names) > 0 {
 				fmt.Fprintf(&group, "%spub use %s::{%s};\n", attr, leaf, strings.Join(names, ","))
 			}
 			if len(internalNames) > 0 {
 				fmt.Fprintf(&group, "%spub(crate) use %s::{%s};\n", attr, leaf, strings.Join(internalNames, ","))
+			}
+			if len(privateNames) > 0 {
+				fmt.Fprintf(&group, "%suse %s::{%s};\n", attr, leaf, strings.Join(privateNames, ","))
 			}
 			if len(testInternalNames) > 0 {
 				fmt.Fprintf(&group, "#[cfg(test)] pub(crate) use %s::{%s};\n", leaf, strings.Join(testInternalNames, ","))
@@ -5526,7 +5557,7 @@ func (c *Compiler) emit() {
 			sum := sha256.Sum256(raw)
 			c.manifest = append(c.manifest, Entry{rel, dst, k, role, hex.EncodeToString(sum[:])})
 		}
-		c.files["src/groups/"+pn+"/mod.rs"] = []byte(group.String())
+		c.files["src/"+groupPath] = []byte(group.String())
 	}
 	c.emitFormatInt10()
 	c.emitScalarInterfaces(&top)
@@ -5552,7 +5583,7 @@ func (c *Compiler) emit() {
 			fmt.Fprintf(&top, "fn main() { crate::go_terminal_text_panic::run(crate::%s::g_main); }\n", mainName)
 			c.files["src/go_terminal_text_panic.rs"] = []byte(terminalTextPanicRuntime)
 		} else {
-			fmt.Fprintf(&top, "fn main() { crate::%s::g_main(); }\n", mainName)
+			fmt.Fprintf(&top, "fn main() { crate::%s::%s(); }\n", mainName,mainSymbol)
 		}
 	}
 	if len(c.nativeStatefulTypes) != 0 {
@@ -5976,6 +6007,7 @@ func (c *Compiler) emit() {
 		fail("manifest", err.Error())
 	}
 	c.files["go2rust-manifest.json"] = append(data, '\n')
+	c.writeReadableLayout()
 }
 func (c *Compiler) publish(out, mode string) error {
 	dst, e := filepath.Abs(out)
