@@ -61,7 +61,8 @@ def validate(p):
         mf=d.get('manifest')
         need(isinstance(mf,str) and re.fullmatch(r'[A-Za-z0-9_./-]+',mf) and not mf.startswith('/') and '..' not in Path(mf).parts,'invalid input manifest path')
         if d.get('format')=='pgx-append':
-            need(type(d.get('calls')) is int and d['calls']>0 and hx(d.get('input'),64), 'invalid pgx plan')
+            need(type(d.get('calls')) is int and d['calls']>=1000 and hx(d.get('input'),64),
+                 'invalid pgx plan: expected at least 1000 calls and a pinned input digest')
         else:
             scale=d.get('scale')
             need(d.get('format')=='app-plan' and type(scale) in (float,int) and math.isfinite(scale) and scale>0, 'invalid app plan')
@@ -132,7 +133,9 @@ def read_plan_at(repo,p,app,receipt):
         need(columns==PGX_APPEND_RAW_COLUMNS,app+': pgx-append receipt dimensions/units')
         return None
     path='benchmarks/'+app+'/verification-plan.json'
-    return json.loads(git(repo,'show',p['after']['tree']+':'+path))
+    plan=json.loads(git(repo,'show',p['after']['tree']+':'+path))
+    need(isinstance(plan,dict),app+': pinned app verification plan must be a JSON object')
+    return plan
 
 def checked_meta(plan, receipt, prov, name):
     inp=plan['cases'][name]

@@ -5,13 +5,16 @@ import csv
 import itertools
 import json
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sweep
+import test_sweep_archive
 
 
 class TestSweep(unittest.TestCase):
@@ -156,6 +159,38 @@ class TestSweep(unittest.TestCase):
     def test_missing_row(self):
         p=self.d/'raw.csv';p.write_text('\n'.join(p.read_text().splitlines()[:-1])+'\n')
         with self.assertRaises(ValueError):self.check()
+    def test_pinned_app_plan_cannot_fall_back_to_legacy_grid(self):
+        name='example'; used=self.git/'benchmarks'/name/'verification-plan.json'
+        sweep.store(used,None)
+        subprocess.run(['git','-C',str(self.git),'-c','user.name=Test','-c','user.email=test@example.invalid',
+                        'commit','-qam','pin null app plan'],check=True)
+        commit=sweep.git(self.git,'rev-parse','HEAD').decode().strip()
+        tree=sweep.git(self.git,'rev-parse','HEAD^{tree}').decode().strip()
+        self.plan['after']={'commit':commit,'tree':tree}
+        sweep.store(self.planfile,self.plan)
+        self.prov['plan_sha256']=sweep.sha(self.planfile)
+        self.prov['sources']['after']=sweep.source_record(self.plan['after'],commit)
+        self.write()
+        with patch.object(sweep.paired,'audit',side_effect=AssertionError('legacy dispatch reached')):
+            with self.assertRaisesRegex(ValueError,'pinned app verification plan must be a JSON object'):
+                self.check()
+
+    def test_archive_driver_mutation_does_not_change_read_only_input(self):
+        source=self.d/'source/cmd/bench/main.go'
+        original=source.read_bytes()
+        source.chmod(0o444)
+        test_sweep_archive.check(self.git,self.planfile,self.out)
+        self.assertEqual(source.read_bytes(),original)
+        self.assertEqual(stat.S_IMODE(source.stat().st_mode),0o444)
+
+    def test_pgx_calls_match_the_pinned_driver_minimum(self):
+        case=self.plan['cases']['example']
+        case.update(format='pgx-append',calls=999,input=next(iter(case['input'].values())))
+        with self.assertRaisesRegex(ValueError,'at least 1000 calls'):
+            sweep.validate(self.plan)
+        case['calls']=1000
+        self.assertEqual(sweep.validate(self.plan)['cases']['example']['calls'],1000)
+
     def test_plan_refusals(self):
         for v in (None,[],{},dict(self.plan,rounds=1),dict(self.plan,rounds=True),dict(self.plan,rounds=7),dict(self.plan,cases={}),dict(self.plan,after=self.plan['before'])):
             with self.subTest(v=repr(v)[:75]),self.assertRaises(ValueError):sweep.validate(v)

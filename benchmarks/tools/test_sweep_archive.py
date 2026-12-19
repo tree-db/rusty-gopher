@@ -5,6 +5,7 @@ import csv
 import itertools
 from pathlib import Path
 import shutil
+import stat
 import sys
 import tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -70,6 +71,7 @@ def check(repo, plan, archive):
         extra=src/'unrecorded.go';extra.write_text('package extra\n');rejects(verify);extra.unlink()
         for f in (next(src.glob('cmd/*/main.go')),d/'before/src/bin/paired.rs',d/'after/src/bin/paired.rs',out/'effects.json',out/'provenance.json'):
             contents=f.read_bytes()
+            f.chmod(stat.S_IMODE(f.stat().st_mode) | stat.S_IWUSR)
             if f.name=='effects.json': sweep.store(f,{})
             elif f.name=='provenance.json':
                 p=sweep.load(f);p['sources']['before']['witness']='invalid';sweep.store(f,p)
