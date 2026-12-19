@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "example.invalid/dynamicprint",
+      "role": "production",
+      "sha256": "6a11599f1d13bfd3401d376f53b6b073fcf966cf84726e880877844d733e2a6c"
+    }
+  ],
+  "not_selected": null
+}

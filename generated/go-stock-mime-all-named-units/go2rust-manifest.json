@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "mime/quotedprintable/reader.go",
+      "rust": "src/ported/mime/quotedprintable/reader.rs",
+      "package": "command-line-arguments",
+      "role": "production",
+      "sha256": "8caa6835cbdea786381063601d021dc775751bf39c5b8d41a965f6370648227b"
+    },
+    {
+      "go": "mime/quotedprintable/writer.go",
+      "rust": "src/ported/mime/quotedprintable/writer.rs",
+      "package": "command-line-arguments",
+      "role": "production",
+      "sha256": "c180dbcf62cfe6c686698b698883891703bdf93da7d27c722dac85e628683114"
+    },
+    {
+      "go": "mime/quotedprintable/writer_test.go",
+      "rust": "src/ported/mime/quotedprintable/writer_test.rs",
+      "package": "command-line-arguments",
+      "role": "test",
+      "sha256": "6f618e367757d44690064d16c5920ec1c3a93afbc0277653ac55ab9be33a50e1"
+    }
+  ],
+  "not_selected": null
+}

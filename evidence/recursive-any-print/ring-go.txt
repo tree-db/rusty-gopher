@@ -1,0 +1,6 @@
+=== RUN   ExampleRing_Next
+--- PASS: ExampleRing_Next (0.00s)
+=== RUN   ExampleRing_Prev
+--- PASS: ExampleRing_Prev (0.00s)
+PASS
+ok  	container/ring	0.003s
