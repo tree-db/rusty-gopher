@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Run only the pinned deterministic lesson and a reviewed scalar-format probe.
 set -euo pipefail
-[[ $# == 2 ]] || { echo 'usage: verify-native-printf-runes.sh GO2RUST PINNED_STRINGS_AND_RUNES_GO' >&2; exit 2; }
+[[ $# == 2 || $# == 3 ]] || { echo 'usage: verify-native-printf-runes.sh GO2RUST PINNED_STRINGS_AND_RUNES_GO [EVIDENCE]' >&2; exit 2; }
 compiler=$(realpath -e -- "$1")
 original=$(realpath -e -- "$2")
+evidence=${3:-}
+if [[ -n $evidence ]]; then [[ ! -e $evidence && ! -L $evidence ]]; fi
 [[ -x "$compiler" ]]
 printf '%s  %s\n' 'c368cb6e9c99f57b3a35a9f22730811a653d076c6eac36f3956ff65ac20d1c01' "$original" | sha256sum -c --strict -
 [[ $(git hash-object --no-filters -- "$original") == 9501c8a94f1eaff197972e27d3dfe996a89fdcaf ]]
@@ -145,4 +147,10 @@ func later(d int) int { return 3/d + effect() }
 func main() { fmt.Printf("%d", later(1)) }
 GO
 refuse order 'mixes calls with potentially trapping operands'
+if [[ -n $evidence ]]; then
+  mkdir -- "$evidence"
+  cp -a -- "$w/release-rust" "$evidence/generated"
+  mkdir -- "$evidence/receipts"
+  cp -- "$w/"*.stdout "$w/"*.stderr "$w/"*.diag "$evidence/receipts/"
+fi
 echo 'PASS: pinned unchanged Strings and Runes; exit stdout/stderr match byte-for-byte in Go-free Rust debug/release; seven valid-Go no-output refusals.'
