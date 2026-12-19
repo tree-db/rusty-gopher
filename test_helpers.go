@@ -7,11 +7,13 @@ import (
 )
 
 type testHelper struct {
-	fn        *types.Func
-	handle    *types.Var
-	callbacks map[*types.Var]int
-	rangeOnly map[int]bool
-	packet    *testPacket
+	decl       *ast.FuncDecl
+	inlineBool *types.Var
+	fn         *types.Func
+	handle     *types.Var
+	callbacks  map[*types.Var]int
+	rangeOnly  map[int]bool
+	packet     *testPacket
 }
 
 // A private test-only helper may receive the exact standard testing.TB
@@ -72,7 +74,7 @@ func (c *Compiler) collectTestHelpers() {
 				// A result uses the normal Go value lowering. In particular,
 				// returning a pointer must keep its shared slot, not clone
 				// the pointed-to record or replace a nil with a zero value.
-				h := &testHelper{fn: fn, handle: t, callbacks: map[*types.Var]int{}, rangeOnly: rangeOnlyFormals(p, n, sig)}
+				h := &testHelper{decl: n, fn: fn, handle: t, callbacks: map[*types.Var]int{}, rangeOnly: rangeOnlyFormals(p, n, sig)}
 				if sig.Variadic() {
 					h.packet = c.planTestPacket(p, n, sig, t)
 					c.usesTestPackets, c.usesSlice = true, true
@@ -166,6 +168,10 @@ func (e Emitter) emitTestHelperArgs(n *ast.CallExpr, sig *types.Signature, h *te
 			continue
 		}
 		if _, ok := h.callbacks[param]; ok {
+			if body := e.c.inlineTestBoolCalls[n]; body != nil && h.inlineBool == param {
+				out[i] = e.emitInlineTestBool(body)
+				continue
+			}
 			id, ok := ast.Unparen(x).(*ast.Ident)
 			if !ok {
 				e.reject(x, "test callback must be a direct same-package function")

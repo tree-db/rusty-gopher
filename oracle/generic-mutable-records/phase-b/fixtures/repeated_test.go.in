@@ -1,0 +1,10 @@
+package negative_repeat
+
+import "testing"
+
+func repeat(t *testing.T, f func() bool) {
+	if f() && f() {
+		t.Error("unreachable")
+	}
+}
+func TestRepeated(t *testing.T) { repeat(t, func() bool { return false }) }

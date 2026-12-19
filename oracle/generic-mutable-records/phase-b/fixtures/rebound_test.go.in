@@ -1,0 +1,17 @@
+package negative_rebound
+
+import "testing"
+
+func demand(t *testing.T, f func() bool) {
+	if !f() {
+		t.Error("predicate failed")
+	}
+}
+func TestRebound(t *testing.T) {
+	k := 0
+	demand(t, func() bool { return k == 0 })
+	k = 1
+	if k != 1 {
+		t.Error("unexpected rebound")
+	}
+}

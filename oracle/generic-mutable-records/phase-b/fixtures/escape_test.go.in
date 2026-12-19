@@ -1,0 +1,8 @@
+package negative_escape
+
+import "testing"
+
+func escape(t *testing.T, f func() bool) {
+	_ = f
+}
+func TestEscaping(t *testing.T) { escape(t, func() bool { return false }) }
