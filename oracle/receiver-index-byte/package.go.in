@@ -1,0 +1,15 @@
+package window
+
+import b "bytes"
+
+type Cursor struct {
+    data []byte
+    pos int
+}
+
+func New(xs []byte, start int) *Cursor { return &Cursor{xs, start} }
+func (c *Cursor) Find() int { return b.IndexByte(c.data[c.pos:], 0) }
+func (c *Cursor) FindFF() int { return b.IndexByte(c.data[c.pos:], 255) }
+func (c *Cursor) Dynamic(key byte) int { return b.IndexByte(c.data[c.pos:], key) }
+func (c *Cursor) ExplicitEnd() int { return b.IndexByte(c.data[c.pos:len(c.data)], 0) }
+func (c *Cursor) DifferentOffset(start int) int { return b.IndexByte(c.data[start:], 0) }

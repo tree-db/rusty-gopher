@@ -1,0 +1,30 @@
+use go2rust_output::{MODULE as w, go_ptr::Ptr, go_slice::Slice};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+fn show(f: impl FnOnce() -> i64) {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(v) => println!("{v}"),
+        Err(_) => println!("panic"),
+    }
+}
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    show(|| w::g_Cursor::g_Find(Ptr::default()));
+    for j in 0..1024 {
+        let mut data: Vec<u8> = (0..77).map(|i| (1+(i*37+j*19)%254) as u8).collect();
+        data[j%77] = 0;
+        data[(j*5+3)%77] = 255;
+        let raw = Slice::literal(data);
+        for lo in [0,1,17,35] {
+            for hi in [35,64,77] {
+                for c in [Slice::default(), raw.view(Some(lo),Some(hi),None), raw.view(Some(lo),Some(hi),Some(hi))] {
+                    for start in [-1,0,1,23,c.len(),c.len()+1] {
+                        let r = w::g_New(c.clone(),start);
+                        show(|| w::g_Cursor::g_Find(r.clone()));
+                        show(|| w::g_Cursor::g_FindFF(r.clone()));
+                        show(|| w::g_Cursor::g_Dynamic(r.clone(),0));
+                    }
+                }
+            }
+        }
+    }
+}
