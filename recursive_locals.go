@@ -21,44 +21,55 @@ type recursiveLocal struct {
 	captures          []*types.Var
 	sharedCaptures    map[*types.Var]bool
 	rangeWalk         *recursiveRangeWalk
+	intResult         *recursiveIntRecurrence
+}
+
+// typed adjacent var + assignment, shared by preflight and body lowering
+func recursiveLocalBinding(info *types.Info, d, next ast.Stmt) (*types.Var, *ast.Ident, *ast.FuncLit) {
+	decl, ok := d.(*ast.DeclStmt)
+	if !ok {
+		return nil, nil, nil
+	}
+	g, ok := decl.Decl.(*ast.GenDecl)
+	if !ok || g.Tok != token.VAR || len(g.Specs) != 1 {
+		return nil, nil, nil
+	}
+	s := g.Specs[0].(*ast.ValueSpec)
+	if len(s.Names) != 1 || s.Names[0].Name == "_" || len(s.Values) != 0 {
+		return nil, nil, nil
+	}
+	v, ok := info.Defs[s.Names[0]].(*types.Var)
+	if !ok {
+		return nil, nil, nil
+	}
+	if _, ok := v.Type().(*types.Signature); !ok {
+		return nil, nil, nil
+	}
+	a, ok := next.(*ast.AssignStmt)
+	if !ok || a.Tok != token.ASSIGN || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
+		return nil, nil, nil
+	}
+	id, ok := ast.Unparen(a.Lhs[0]).(*ast.Ident)
+	if !ok || info.Uses[id] != v {
+		return nil, nil, nil
+	}
+	lit, _ := ast.Unparen(a.Rhs[0]).(*ast.FuncLit)
+	return v, id, lit
 }
 
 func (e Emitter) planRecursiveLocal(f *ast.FuncDecl) *recursiveLocal {
 	info := e.p.Info
 	var plan *recursiveLocal
 	for i, d := range f.Body.List {
-		decl, ok := d.(*ast.DeclStmt)
-		if !ok || i+1 == len(f.Body.List) {
+		if i+1 == len(f.Body.List) {
+			break
+		}
+		a := f.Body.List[i+1]
+		v, id, lit := recursiveLocalBinding(info, d, a)
+		if lit == nil {
 			continue
 		}
-		g, ok := decl.Decl.(*ast.GenDecl)
-		if !ok || g.Tok != token.VAR || len(g.Specs) != 1 {
-			continue
-		}
-		s := g.Specs[0].(*ast.ValueSpec)
-		if len(s.Names) != 1 || s.Names[0].Name == "_" || len(s.Values) != 0 {
-			continue
-		}
-		v, ok := info.Defs[s.Names[0]].(*types.Var)
-		if !ok {
-			continue
-		}
-		sig, ok := v.Type().(*types.Signature)
-		if !ok {
-			continue
-		}
-		a, ok := f.Body.List[i+1].(*ast.AssignStmt)
-		if !ok || a.Tok != token.ASSIGN || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
-			continue
-		}
-		id, ok := ast.Unparen(a.Lhs[0]).(*ast.Ident)
-		if !ok || info.Uses[id] != v {
-			continue
-		}
-		lit, ok := ast.Unparen(a.Rhs[0]).(*ast.FuncLit)
-		if !ok {
-			continue
-		}
+		sig := v.Type().(*types.Signature)
 		self := false
 		ast.Inspect(lit.Body, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok {
@@ -71,10 +82,11 @@ func (e Emitter) planRecursiveLocal(f *ast.FuncDecl) *recursiveLocal {
 		if !self {
 			continue
 		}
-		if plan != nil || e.test || e.genericName != "" || sig.Variadic() || sig.Results().Len() != 0 || !types.Identical(sig, info.TypeOf(lit)) {
+		intResult := e.c.recursiveIntRecurrences[lit]
+		if plan != nil || e.test || e.example && intResult != nil || e.genericName != "" || sig.Variadic() || sig.Results().Len() != 0 && intResult == nil || !types.Identical(sig, info.TypeOf(lit)) {
 			e.reject(lit, "recursive local requires one production nonvariadic void closure with exact signature")
 		}
-		plan = &recursiveLocal{v: v, signature: info.TypeOf(lit).(*types.Signature), declaration: d, init: a, body: lit, symbol: fmt.Sprintf("_g_recursive_local_%d", lit.Pos())}
+		plan = &recursiveLocal{v: v, signature: info.TypeOf(lit).(*types.Signature), declaration: d, init: a, body: lit, intResult: intResult, symbol: fmt.Sprintf("_g_recursive_local_%d", lit.Pos())}
 		calls := map[*ast.Ident]bool{}
 		ast.Inspect(f.Body, func(n ast.Node) bool {
 			if c, ok := n.(*ast.CallExpr); ok {
@@ -92,6 +104,26 @@ func (e Emitter) planRecursiveLocal(f *ast.FuncDecl) *recursiveLocal {
 			}
 			return true
 		})
+		if intResult != nil {
+			ast.Inspect(f.Body, func(n ast.Node) bool {
+				if n == lit {
+					return false
+				}
+				switch n.(type) {
+				case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
+					ast.Inspect(n, func(inner ast.Node) bool {
+						if use, ok := inner.(*ast.Ident); ok && info.Uses[use] == v {
+							e.reject(use, "scalar recursive local cannot be captured, deferred, or launched")
+						}
+						return true
+					})
+					return false
+				}
+				return true
+			})
+			// The result-bearing grammar already proves zero captures.
+			continue
+		}
 		seen := map[*types.Var]bool{}
 		ast.Inspect(lit.Body, func(n ast.Node) bool {
 			switch k := n.(type) {
@@ -217,6 +249,9 @@ func (p *recursiveLocal) captureBorrow(v *types.Var) string {
 }
 
 func (e Emitter) recursiveLocalFn(plan *recursiveLocal) string {
+	if plan.intResult != nil {
+		return plan.intResult.emit(plan.symbol)
+	}
 	child := e
 	child.recursiveBorrow = map[types.Object]string{}
 	child.naked, child.loopExit, child.loopNext = "", "", ""
