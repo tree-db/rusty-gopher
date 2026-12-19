@@ -21,6 +21,7 @@ release: 1.93.1
 LLVM version: 21.1.8
 """
 ORIGINAL = {
+    "closing-channels": "b2ddb4aa5bce6a532fc9bc29e67800e1a31f8da7fb7131f4ee8bde7eecfbe15c",
     "channels": "e9e529e8e51aab0ffe37ca6a9a87c17d5c691d5d807a085f1ad70c0c5e4fd106",
     "channel-buffering": "6f79aec915ed516c6b44809d22c1a93259c4c29f6520522cf95f32c354cd9fa2",
     "channel-directions": "57f24a91827b584354f9cb0547f0d0847246ae821f7ab70c420c0829fd63c92f",
@@ -127,6 +128,21 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def closing_trace(result):
+    status, stdout, stderr = result
+    rows = stdout.splitlines(keepends=True)
+    sends = [f"sent job {i}\n".encode() for i in range(1, 4)]
+    reads = [f"received job {i}\n".encode() for i in range(1, 4)]
+    sent, drained, end = b'sent all jobs\n', b'received all jobs\n', b'received more jobs: false\n'
+    if status or stderr or sorted(rows) != sorted(sends + reads + [sent, drained, end]):
+        raise ValueError(f'closing trace event/exit mismatch: {result!r}')
+    edges = (list(zip(sends, sends[1:]))+list(zip(reads, reads[1:]))+
+             list(zip(sends, reads[1:]))+[(sends[-1], sent), (sends[-1], drained),
+             (reads[-1], drained), (drained, end), (sent, end)])
+    if any(rows.index(a) >= rows.index(b) for a,b in edges):
+        raise ValueError(f'closing causal order changed: {result!r}')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("pinned_source", type=Path)
@@ -222,6 +238,12 @@ def main():
             if not (gen/m['files'][0]['rust']).is_file() or not (gen/'src/go_channel.rs').is_file():
                 raise ValueError(f'{slug}: missing generated source')
             expected=run((gbin,),tmp,native,sec=8)
+            if slug == 'closing-channels':
+                closing_trace(expected)
+                for i in range(1,12):
+                    obs = run((gbin,),tmp,native,sec=8)
+                    closing_trace(obs)
+                    (case/f'go-{i}.stdout').write_bytes(obs[1])
             (case/'go.stdout').write_bytes(expected[1])
             (case/'go.stderr').write_bytes(expected[2])
             for name,level in [('debug','0'),('release','3')]:
@@ -236,12 +258,14 @@ def main():
                 seen=run((rbin,),tmp,native,sec=8)
                 (case/f'{name}.stdout').write_bytes(seen[1])
                 (case/f'{name}.stderr').write_bytes(seen[2])
-                if seen!=expected:
+                if slug == 'closing-channels':
+                    closing_trace(seen)
+                elif seen!=expected:
                     raise ValueError(f'{slug} {name}: Go {expected!r} != Rust {seen!r}')
                 if rlib.is_file():
                     rlib.unlink()
                 rbin.unlink()
-            records.append(dict(case=slug,status='both native profiles match',source_sha256=digest(source),stdout_sha256=digest(expected[1])))
+            records.append(dict(case=slug,status=('both native profiles satisfy causal partial order; 12 stock Go observations' if slug=='closing-channels' else 'both native profiles match'),source_sha256=digest(source),stdout_sha256=digest(expected[1])))
     (out/'summary.json').write_text(json.dumps(dict(source=source_audit, original_paths=source_paths, compiler=a.compiler_sha, rustc_sha256=RUSTC_SHA, rustc_vv=rust_vv.decode(), results=records),indent=2)+'\n')
 
 
