@@ -27,6 +27,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = lexicalPathFeature
 	case len(c.freshBufferFormats) != 0:
 		feature = freshBufferFormatFeature
+	case len(c.privateIntSnapshotCalls) != 0:
+		feature = privateIntSnapshotFeature
 	case len(c.inlineTestBoolCalls) != 0:
 		feature = "inline test bool callbacks"
 	case c.mutableRecordOrder:

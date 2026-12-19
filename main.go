@@ -53,6 +53,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	privateIntSnapshotDecls map[ast.Stmt]bool
+	privateIntSnapshotCalls map[*ast.ExprStmt]privateIntSnapshot
 	stockFreshFormatBytes bool
 	freshBufferFormats map[*ast.ExprStmt]freshBufferFormat
 	stockPathReturnReuse bool
@@ -3337,6 +3339,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = advancedStdoutFeature
 		case len(e.c.freshBufferFormats) != 0:
 			guardedBuiltinGraph = freshBufferFormatFeature
+		case len(e.c.privateIntSnapshotCalls) != 0:
+			guardedBuiltinGraph = privateIntSnapshotFeature
 		case e.c.processInputGraph():
 			guardedBuiltinGraph = processInputFeature
 		case e.c.literalRegexpGraph():
@@ -3842,6 +3846,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitLiteralRegexPrint(n); out != "" {
 			return out
 		}
+		if out := e.emitPrivateIntSnapshot(n); out != "" {
+			return out
+		}
 		if out := e.emitFreshBufferFormat(n); out != "" {
 			return out
 		}
@@ -3932,6 +3939,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 					e.reject(lhs, "whole-record overwrite with addressable array fields is not lowered")
 				}
 			}
+		}
+		if e.c.privateIntSnapshotDecls[n] {
+			return ""
 		}
 		if code, ok := e.defineLocalStringBuilder(n); ok {
 			return code
@@ -4757,6 +4767,7 @@ func (c *Compiler) emit() {
 	c.collectVariadicIntStdout()
 	c.collectAdvancedStdout()
 	c.collectFreshBufferFormats()
+	c.collectPrivateIntSnapshots()
 	c.collectNativePrintfs()
 	c.collectErrorPrints()
 	c.collectLiteralNumericCalls()
@@ -5472,6 +5483,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if len(c.privateIntSnapshotCalls) != 0 {
+			ts += privateIntSnapshotRust
+		}
 		if c.usesByteFill {
 			ts += byteFillRuntime
 		}

@@ -102,6 +102,9 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 				direct[id] = true
 			}
 		case *ast.AssignStmt:
+			if e.c.privateIntSnapshotDecls[x] {
+				return false
+			}
 			if x.Tok == token.DEFINE && len(x.Lhs) == 1 && len(x.Rhs) == 1 {
 				if id, ok := x.Lhs[0].(*ast.Ident); ok {
 					if fn, ok := ast.Unparen(x.Rhs[0]).(*ast.FuncLit); ok {
