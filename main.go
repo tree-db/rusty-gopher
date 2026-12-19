@@ -51,6 +51,9 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	boundedAtomicGroupCode map[*ast.FuncDecl]string
+	boundedAtomicImports map[*ast.ImportSpec]bool
+	stockSync, stockAtomic bool
 	plainStringRecover *plainStringRecoverPlan
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
@@ -807,6 +810,10 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		if p.ForTest == "" && p.Standard && p.Goroot {
 			switch p.ImportPath {
+			case "sync":
+				c.stockSync = true
+			case "sync/atomic":
+				c.stockAtomic = true
 			case "fmt":
 				c.standardFmtErrors = true
 			case "os":
@@ -4263,6 +4270,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if code:=e.c.boundedAtomicGroupCode[f]; code!="" {return code,true}
 	if code := e.c.boundedChannelCode[f]; code != "" { return code, true }
 	if e.c.counterFactories != nil {
 		if factory := e.c.counterFactories.factories[f]; factory != nil {
@@ -4537,6 +4545,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectBoundedAtomicGroup()
 	c.collectPlainStringRecover()
 	c.collectBoundedChannels()
 	c.collectRecursiveIntRecurrences()
@@ -4791,7 +4800,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im, v) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !c.boundedAtomicImports[im] && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im, v) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
