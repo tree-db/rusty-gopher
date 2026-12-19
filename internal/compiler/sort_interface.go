@@ -88,12 +88,18 @@ func (e Emitter) sortInterface(n *ast.CallExpr, op string) string {
 }
 
 func (c *Compiler) emitSortInterface(top *strings.Builder) {
+	if !c.usesSortInterface && !c.usesIndexedSortSlices {
+		return
+	}
+	top.WriteString("pub mod go_sort_interface;\n")
+	c.files["src/go_sort_interface.rs"] = []byte(sortInterfaceRuntime)
+	if c.usesIndexedSortSlices {
+		c.indexedSortSliceProfile()
+	}
 	if !c.usesSortInterface {
 		return
 	}
 	c.sortCallbackProfile("sort.Sort and sort.IsSorted")
-	top.WriteString("pub mod go_sort_interface;\n")
-	c.files["src/go_sort_interface.rs"] = []byte(sortInterfaceRuntime)
 	c.files["go2rust-sort-interface.json"] = []byte("{\n  \"stdlib\": [\"sort.Sort\",\"sort.IsSorted\"],\n  \"profile\": \"Go 1.26.3 named concrete slice callbacks\"\n}\n")
 }
 

@@ -17,6 +17,8 @@ import (
 
 const goLegacyRandPath = "math/rand"
 
+const legacyRandWideFeature = "seeded legacy Rand.Read or Uint64"
+
 type legacyRandLocal struct {
 	seed ast.Expr
 }
@@ -49,7 +51,7 @@ func (e Emitter) nativeLegacyRandDecl(n *ast.AssignStmt) (*types.Var, *legacyRan
 	return v, &legacyRandLocal{inner.Args[0]}
 }
 
-// Direct local Uint32 and Intn uses preserve one evolving state. Escapes,
+// Direct local methods preserve one evolving seed and Read cache. Escapes,
 // custom Sources, and package-global randomness stay unsupported.
 func (e Emitter) legacyRandMethod(call *ast.CallExpr) (string, *ast.Ident) {
 	sel, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
@@ -83,6 +85,20 @@ func (e Emitter) legacyRandMethod(call *ast.CallExpr) (string, *ast.Ident) {
 	case "Intn":
 		if len(call.Args) == 1 {
 			return "intn", id
+		}
+	case "Uint64":
+		s := f.Type().(*types.Signature)
+		if len(call.Args) == 0 && !s.Variadic() && s.Params().Len() == 0 && s.Results().Len() == 1 &&
+			types.Identical(s.Results().At(0).Type(), types.Typ[types.Uint64]) {
+			return "uint64", id
+		}
+	case "Read":
+		s := f.Type().(*types.Signature)
+		if len(call.Args) == 1 && !s.Variadic() && s.Params().Len() == 1 && goBytes(s.Params().At(0).Type()) &&
+			s.Results().Len() == 2 && types.Identical(s.Results().At(0).Type(), types.Typ[types.Int]) &&
+			goError(s.Results().At(1).Type()) &&
+			(goBytes(types.Unalias(e.p.Info.TypeOf(call.Args[0]))) || e.nilLiteral(call.Args[0])) {
+			return "read", id
 		}
 	}
 	return "", nil
@@ -122,8 +138,10 @@ func (c *Compiler) collectNativeLegacyRand() {
 			allowed := map[*ast.Ident]bool{}
 			ast.Inspect(f, func(n ast.Node) bool {
 				if call, ok := n.(*ast.CallExpr); ok {
-					if _, id := e.legacyRandMethod(call); id != nil {
+					if method, id := e.legacyRandMethod(call); id != nil {
 						allowed[id] = true
+						c.legacyRandReadOrder = c.legacyRandReadOrder || method == "read"
+						c.legacyRandUint64Order = c.legacyRandUint64Order || method == "uint64"
 					}
 				}
 				return true
@@ -147,7 +165,11 @@ func (e Emitter) emitLegacyRandDecl(n *ast.AssignStmt) string {
 	}
 	e.c.usedLegacyRand = true
 	seed := e.eval(plan.seed, types.Typ[types.Int64])
-	return "let " + e.object(v, v.Name()) + " = crate::go_legacy_rand::Seeded::new(" + seed + ");\n"
+	runtime := "Seeded"
+	if e.c.legacyRandReadOrder {
+		runtime = "SeededWithRead"
+	}
+	return "let " + e.object(v, v.Name()) + " = crate::go_legacy_rand::" + runtime + "::new(" + seed + ");\n"
 }
 
 func (e Emitter) emitLegacyRandMethod(call *ast.CallExpr) string {
@@ -157,9 +179,18 @@ func (e Emitter) emitLegacyRandMethod(call *ast.CallExpr) string {
 	}
 	v := e.p.Info.Uses[id]
 	args := ""
-	if method == "intn" {
+	switch method {
+	case "intn":
 		e.c.usedLegacyRandIntn = true
 		args = e.eval(call.Args[0], types.Typ[types.Int])
+	case "uint64":
+		e.c.usedLegacyRandUint64 = true
+	case "read":
+		e.checkNamedPanicOperands(call.Args, "seeded Rand.Read window mixes calls with potentially trapping operands")
+		e.c.usesSlice = true
+		args = e.eval(call.Args[0], types.NewSlice(types.Typ[types.Uint8]))
+		return "{ let _g_rand_n = " + e.object(v, v.Name()) + ".read(" + args +
+			"); let _g_rand_err: " + e.errorType() + " = None; (_g_rand_n, _g_rand_err) }"
 	}
 	return e.object(v, v.Name()) + "." + method + "(" + args + ")"
 }
@@ -239,11 +270,26 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 	}
 	top.WriteString("pub(crate) mod go_legacy_rand;\n")
 	runtime, scope := legacyRandUint32Body, "explicitly seeded local Uint32; no global RNG"
-	if c.usedLegacyRandIntn {
-		runtime = legacyRandStateWordBody + nativeLegacyRandIntn
+	if c.usedLegacyRandIntn || c.legacyRandReadOrder || c.usedLegacyRandUint64 {
+		runtime = legacyRandStateWordBody
+	}
+	if c.usedLegacyRandIntn || c.legacyRandReadOrder {
+		runtime += nativeLegacyRandIntn
 		scope = "explicitly seeded local Uint32 and Intn; no global RNG"
 	}
-	c.files["src/go_legacy_rand.rs"] = []byte("const COOKED: [u64; 607] = [" + strings.Join(cooked, ",") + "];\n" + nativeLegacyRandRuntimePrefix + runtime + nativeLegacyRandRuntimeSuffix)
+	if c.usedLegacyRandUint64 || c.legacyRandReadOrder {
+		runtime += nativeLegacyRandUint64
+		scope = "explicitly seeded local Uint32, Uint64 and optionally Intn; no global RNG"
+	}
+	trailing := nativeLegacyRandRuntimeSuffix
+	if c.legacyRandReadOrder {
+		// The runtime itself names Slice even if the typed Read site
+		// was folded away before emitting any call or slice operand.
+		c.usesSlice = true
+		trailing += nativeLegacyRandReadRuntime
+		scope = "explicitly seeded local Uint32, Uint64, Intn and buffered Read; no global RNG"
+	}
+	c.files["src/go_legacy_rand.rs"] = []byte("const COOKED: [u64; 607] = [" + strings.Join(cooked, ",") + "];\n" + nativeLegacyRandRuntimePrefix + runtime + trailing)
 	receipt := struct {
 		Source       string            `json:"source"`
 		Scope        string            `json:"scope"`
@@ -331,3 +377,37 @@ const nativeLegacyRandIntn = `
             if v <= max { return (v % n) as i64; }
         }
     }`
+
+const nativeLegacyRandUint64 = `
+
+    pub(crate) fn uint64(&self) -> u64 {
+        self.state_word()
+    }`
+
+// An exact pinned NewSource is rngSource (also Source64). Rand.Read keeps
+// 0..6 pending bytes independently of calls to Intn/Uint32/Uint64.
+const nativeLegacyRandReadRuntime = `
+pub(crate) struct SeededWithRead(Seeded, std::cell::Cell<(u64, u8)>);
+impl SeededWithRead {
+    pub(crate) fn new(seed: i64) -> Self {
+        Self(Seeded::new(seed), std::cell::Cell::new((0, 0)))
+    }
+    pub(crate) fn uint32(&self) -> u32 { self.0.uint32() }
+    pub(crate) fn uint64(&self) -> u64 { self.0.uint64() }
+    pub(crate) fn intn(&self, bound: i64) -> i64 { self.0.intn(bound) }
+    pub(crate) fn read(&self, target: crate::go_slice::Slice<u8>) -> i64 {
+        let (mut word, mut left) = self.1.get();
+        for i in 0..target.len() as usize {
+            if left == 0 {
+                word = self.0.state_word() & 0x7fff_ffff_ffff_ffff;
+                left = 7;
+            }
+            target.set(i, word as u8);
+            word >>= 8;
+            left -= 1;
+        }
+        self.1.set((word, left));
+        target.len()
+    }
+}
+`

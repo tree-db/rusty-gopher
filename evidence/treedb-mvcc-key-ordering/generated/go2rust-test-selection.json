@@ -1,0 +1,79 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "treedb.dev/internal/mvcckey",
+  "roots": [
+    {
+      "name": "TestEncodeDecodeRoundTrip",
+      "kind": "unit",
+      "line": 12,
+      "go": "internal/mvcckey/codec_test.go",
+      "package": "treedb.dev/internal/mvcckey",
+      "selected": true
+    },
+    {
+      "name": "TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged",
+      "kind": "unit",
+      "line": 43,
+      "go": "internal/mvcckey/codec_test.go",
+      "package": "treedb.dev/internal/mvcckey",
+      "selected": true
+    },
+    {
+      "name": "TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending",
+      "kind": "unit",
+      "line": 60,
+      "go": "internal/mvcckey/codec_test.go",
+      "package": "treedb.dev/internal/mvcckey",
+      "selected": true
+    },
+    {
+      "name": "TestLogicalPrefixAndKeyVersionBounds",
+      "kind": "unit",
+      "line": 103,
+      "go": "internal/mvcckey/codec_test.go",
+      "package": "treedb.dev/internal/mvcckey",
+      "selected": true
+    },
+    {
+      "name": "TestNamespaceBounds",
+      "kind": "unit",
+      "line": 159,
+      "go": "internal/mvcckey/codec_test.go",
+      "package": "treedb.dev/internal/mvcckey",
+      "selected": true
+    },
+    {
+      "name": "TestDecodeRejectsMalformedKeys",
+      "kind": "unit",
+      "line": 180,
+      "go": "internal/mvcckey/codec_test.go",
+      "package": "treedb.dev/internal/mvcckey",
+      "selected": true
+    },
+    {
+      "name": "TestEncodedLengthMaximumBoundary",
+      "kind": "unit",
+      "line": 217,
+      "go": "internal/mvcckey/codec_test.go",
+      "package": "treedb.dev/internal/mvcckey",
+      "selected": true
+    },
+    {
+      "name": "TestTimestampExtremesSortNewestFirst",
+      "kind": "unit",
+      "line": 246,
+      "go": "internal/mvcckey/codec_test.go",
+      "package": "treedb.dev/internal/mvcckey",
+      "selected": true
+    },
+    {
+      "name": "TestVersionPrefixAndExactVersionRange",
+      "kind": "unit",
+      "line": 263,
+      "go": "internal/mvcckey/codec_test.go",
+      "package": "treedb.dev/internal/mvcckey",
+      "selected": true
+    }
+  ]
+}

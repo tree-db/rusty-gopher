@@ -35,6 +35,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = privateIntSnapshotFeature
 	case len(c.indexedReadonlyPointers) != 0:
 		feature = indexedReadonlyPointerFeature
+	case c.usesIndexedSortSlices:
+		feature = indexedSortSliceFeature
+	case len(c.lexicalTestByteRecords) != 0:
+		feature = lexicalTestByteRecordFeature
 	case c.testRecordVectorGraph:
 		feature = testRecordVectorFeature
 	case len(c.inlineTestBoolCalls) != 0:

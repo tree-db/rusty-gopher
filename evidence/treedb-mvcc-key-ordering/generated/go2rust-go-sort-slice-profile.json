@@ -1,0 +1,9 @@
+{
+  "go_version": "go1.26.3",
+  "go_source_sha256": {
+    "src/internal/reflectlite/swapper.go": "9e94a5d672db8bf6e0b3a4dba575e0345e069a0d2fefafc7c98ac9a93e126f64",
+    "src/sort/slice.go": "842b1095d5a97a239e0d88726de1e7a7bbcf5bb7417e2d6a4dd7706dd6645ae9",
+    "src/sort/zsortfunc.go": "35cdbcbc3a63372e12eebc815c249adfd420e9d783a99b0405998a7ccb00ac1a",
+    "src/sort/zsortinterface.go": "8978a49cc4174b0c35a84a2ddf73175d41254eb340ebeda29f21d3e546088a3b"
+  }
+}
