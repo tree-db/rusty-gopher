@@ -17,11 +17,11 @@ import (
 const regularReadFeature = "closed native regular file reads"
 
 type nativeRegularReadPlan struct {
-	main, check *ast.FuncDecl
-	imports     map[*ast.ImportSpec]bool
-	body        string
-	write, temp bool
-	deferred    map[*ast.FuncDecl]bool
+	main, check              *ast.FuncDecl
+	imports                  map[*ast.ImportSpec]bool
+	body                     string
+	write, temp, directories bool
+	deferred                 map[*ast.FuncDecl]bool
 }
 
 type regularReadKind uint8
@@ -459,6 +459,10 @@ func (c *Compiler) collectNativeRegularRead() {
 						if !c.stockScannerBufio {
 							return
 						}
+					case "io/fs":
+						if !c.stockDirectoryFS || c.pkgs["io/fs"] != nil {
+							return
+						}
 					case "io":
 						if !c.stockRegularReadIO {
 							return
@@ -486,6 +490,13 @@ func (c *Compiler) collectNativeRegularRead() {
 			}
 		}
 		if plan.main == nil || len(plan.main.Body.List) > 128 {
+			return
+		}
+		if l.pkgs["io/fs"] != nil {
+			if body, check, visit, ok := l.directoriesBody(plan.main, helpers); ok {
+				plan.directories, plan.check, plan.deferred = true, check, map[*ast.FuncDecl]bool{visit: true}
+				c.finishNativeRegularFiles(plan, body)
+			}
 			return
 		}
 		if len(helpers) == 3 {
@@ -590,7 +601,9 @@ func (c *Compiler) finishNativeRegularFiles(plan *nativeRegularReadPlan, body st
 	} else if plan.temp {
 		feature = regularTempFeature
 	}
-	if plan.deferred != nil {
+	if plan.directories {
+		feature = regularDirectoryFeature
+	} else if plan.deferred != nil {
 		feature = deferredRegularFileFeature
 	}
 	if c.heapProfileName != "" || c.stdlibCallAudit != nil || !c.literalNumericProfile() {
@@ -598,7 +611,7 @@ func (c *Compiler) finishNativeRegularFiles(plan *nativeRegularReadPlan, body st
 	}
 	c.stampNativeRegularFiles(feature)
 	plan.body = "pub fn g_main() {\n#[cfg(not(all(target_os=\"linux\",target_arch=\"x86_64\")))]\ncompile_error!(\"regular-file proof requires Linux x86_64\");\n" + body + "}\n"
-	if plan.temp {
+	if plan.temp || plan.directories {
 		plan.body = "#[cfg(" + regularTempTarget + ")]\npub fn g_main() {\n" + body +
 			"}\n#[cfg(not(" + regularTempTarget + "))]\npub fn g_main() {}\n"
 	}
@@ -629,6 +642,11 @@ func (c *Compiler) stampNativeRegularFiles(feature string) {
 		pins["os/path.go"] = "a901784cb6abfb4817a379bdc909f42090b9cc5e49a6b2dac5c06ee6e844966a"
 		pins["os/removeall_at.go"] = "77d5ea8558ccf4d1018ac6baad111d67d6bc39ab120cf6efe18065700b6d14eb"
 	}
+	if feature == regularDirectoryFeature {
+		for f, sha := range ownedDirectoryPins {
+			pins[f] = sha
+		}
+	}
 	if feature == deferredRegularFileFeature {
 		pins["fmt/format.go"] = "a668c0d6bb23f6ac929b73ef661a65be2225a9f665052a2ce02c4c58339c3335"
 		pins["internal/poll/fd_unix.go"] = "689fb78bb32b8e810fa1dd2ded475a79574f24a8f40260af2d4a3273392bc2cc"
@@ -654,6 +672,9 @@ func (c *Compiler) stampNativeRegularFiles(feature string) {
 	} else if feature == regularTempFeature {
 		path = "go2rust-regular-temp-profile.json"
 	}
+	if feature == regularDirectoryFeature {
+		path = "go2rust-owned-directories-profile.json"
+	}
 	if feature == deferredRegularFileFeature {
 		path = "go2rust-deferred-regular-file-profile.json"
 	}
@@ -662,20 +683,26 @@ func (c *Compiler) stampNativeRegularFiles(feature string) {
 
 func (c *Compiler) emitNativeRegularRead(out *strings.Builder) {
 	if c.nativeRegularRead != nil {
-		if c.nativeRegularRead.temp {
+		if c.nativeRegularRead.temp || c.nativeRegularRead.directories {
 			out.WriteString("#[cfg(" + regularTempTarget + ")]\nmod go_regular_read;\n")
-			out.WriteString("#[cfg(not(" + regularTempTarget + "))]\ncompile_error!(\"native temporary files require Linux x86_64 GNU LP64\");\n")
+			if c.nativeRegularRead.directories {
+				out.WriteString("#[cfg(not(" + regularTempTarget + "))]\ncompile_error!(\"native owned directories require Linux x86_64 GNU LP64\");\n")
+			} else {
+				out.WriteString("#[cfg(not(" + regularTempTarget + "))]\ncompile_error!(\"native temporary files require Linux x86_64 GNU LP64\");\n")
+			}
 		} else {
 			out.WriteString("mod go_regular_read;\n")
 		}
 		runtime := nativeRegularReadRuntime
-		if c.nativeRegularRead.write || c.nativeRegularRead.temp {
+		if c.nativeRegularRead.write || c.nativeRegularRead.temp || c.nativeRegularRead.directories {
 			runtime += nativeRegularWriteRuntime
 		}
 		if c.nativeRegularRead.temp {
 			runtime += nativeRegularTempRuntime
 		}
-		if c.nativeRegularRead.deferred != nil {
+		if c.nativeRegularRead.directories {
+			runtime += nativeOwnedDirectoriesRuntime
+		} else if c.nativeRegularRead.deferred != nil {
 			runtime += nativeDeferredRegularFileRuntime
 		}
 		c.files["src/go_regular_read.rs"] = []byte(runtime)
