@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "mutexes.go",
+      "rust": "src/ported/mutexes.rs",
+      "package": "example.invalid/mutexprf",
+      "role": "production",
+      "sha256": "288acf44044d532f12ead0d173a521d7a67f272f9d4ce611c90dcdcafe0221f7"
+    }
+  ],
+  "not_selected": null
+}
