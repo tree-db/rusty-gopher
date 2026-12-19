@@ -1,0 +1,3 @@
+*.go.in -text whitespace=-blank-at-eof,-blank-at-eol
+*.stdout -text
+*.stderr -text

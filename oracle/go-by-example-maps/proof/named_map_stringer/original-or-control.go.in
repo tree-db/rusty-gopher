@@ -1,0 +1,7 @@
+package main
+import "fmt"
+func main() {
+m := labels{"a":1}; fmt.Println(m)
+}
+type labels map[string]int
+func (m labels) String() string {return "override"}

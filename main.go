@@ -339,6 +339,8 @@ type Compiler struct {
 	usesSliceLenMapHint, otherReservedMapKey bool
 	sortedMapOrder                  bool
 	usesMapClone, mapsCloneOrder    bool
+	usesMapEqual, usesMapDisplay    bool
+	mapsEqualCalls, mapPrints       map[*ast.CallExpr]*plainSlicePrintScope
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
 	usesArrayPtr                    bool
@@ -2231,6 +2233,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if code := e.mapsCloneCall(n); code != "" {
 			return code
 		}
+		if code := e.mapsEqualCall(n); code != "" {
+			return code
+		}
 		if code, ok := e.exactSlicesCall(n); ok {
 			return code
 		}
@@ -3120,6 +3125,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = errorStdoutFeature
 		case len(e.c.recordPrints) != 0:
 			guardedBuiltinGraph = recordStdoutFeature
+		case e.c.mapConsumerGraph():
+			guardedBuiltinGraph = mapConsumersFeature
 		case len(e.c.privateStringAppends) != 0:
 			guardedBuiltinGraph = privateStringAppendFeature
 		}
@@ -3590,6 +3597,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitRecordPrintln(n); out != "" {
+			return out
+		}
+		if out := e.emitMapPrintln(n); out != "" {
 			return out
 		}
 		if out := e.emitVariadicIntStdout(n); out != "" {
@@ -4409,6 +4419,7 @@ func (c *Compiler) emit() {
 	c.collectNativePrintfs()
 	c.collectErrorPrints()
 	c.collectRecordPrints()
+	c.collectMapValueConsumers()
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()
@@ -4998,7 +5009,7 @@ func (c *Compiler) emit() {
 		top.WriteString("pub mod go_map;\n")
 		rt := goMapRuntime
 		if c.usesSliceLenMapHint {
-			if !c.otherReservedMapKey && !c.usesMapRange && !c.usesSortedMapKeys && !c.usesMapClone {
+			if !c.otherReservedMapKey && !c.usesMapRange && !c.usesSortedMapKeys && !c.usesMapClone && !c.usesMapEqual && !c.usesMapDisplay {
 				rt = goHintedStringMapRuntime
 				c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], goVisibleBytesHash...)
 			} else {
@@ -5007,6 +5018,12 @@ func (c *Compiler) emit() {
 		}
 		if c.usesMapClone {
 			rt += goMapCloneRuntime
+		}
+		if c.usesMapEqual {
+			rt += mapEqualRuntime
+		}
+		if c.usesMapDisplay {
+			rt += mapPrintRuntime
 		}
 		if c.usesMapRange || c.usesSortedMapKeys {
 			rt += goMapRangeRuntime

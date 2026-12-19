@@ -6,11 +6,15 @@ import (
 )
 
 func (c *Compiler) exactImportedGeneric(p *Package, x ast.Expr, path, name string) *ast.Ident {
+	return c.exactImportedGenericArity(p, x, path, name, 1)
+}
+
+func (c *Compiler) exactImportedGenericArity(p *Package, x ast.Expr, path, name string, arity int) *ast.Ident {
 	if c.pkgs[path] != nil {
 		return nil
 	}
 	call, ok := ast.Unparen(x).(*ast.CallExpr)
-	if !ok || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+	if !ok || len(call.Args) != arity || call.Ellipsis.IsValid() {
 		return nil
 	}
 	f := ast.Unparen(call.Fun)

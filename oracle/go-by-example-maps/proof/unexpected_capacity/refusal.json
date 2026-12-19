@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"maps.go","line":6,"column":32,"detail":"dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using native scalar map consumers; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity"}

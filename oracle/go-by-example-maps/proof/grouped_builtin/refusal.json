@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"maps.go","line":4,"column":59,"detail":"parenthesized builtin is not lowered with native scalar map consumers: len"}

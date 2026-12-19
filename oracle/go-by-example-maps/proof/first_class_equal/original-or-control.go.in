@@ -1,0 +1,6 @@
+package main
+import ("fmt"; "maps")
+func main() {
+m := map[string]int{"a": 0}; f := maps.Equal[map[string]int,map[string]int,string,int]; fmt.Println(f(m,m))
+}
+

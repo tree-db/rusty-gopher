@@ -1,0 +1,6 @@
+package main
+import ("fmt"; "maps")
+func main() {
+m := map[string]int{"a":0}; same := maps.Equal(m,m); v := spare("abcd"); fmt.Println(same, v)
+}
+func spare(s string) byte { b:=[]byte(s); b[0]=1; return b[:4][3]+b[0] }

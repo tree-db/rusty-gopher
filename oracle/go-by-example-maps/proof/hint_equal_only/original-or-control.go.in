@@ -1,0 +1,21 @@
+package main
+import ("fmt"; "maps")
+func main() {
+
+        hints := []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+        hinted := make(map[string]int, len(hints))
+        hinted["k11"] = 11
+    hinted["k10"] = 10
+    hinted["k09"] = 9
+    hinted["k08"] = 8
+    hinted["k07"] = 7
+    hinted["k06"] = 6
+    hinted["k05"] = 5
+    hinted["k04"] = 4
+    hinted["k03"] = 3
+    hinted["k02"] = 2
+    hinted["k01"] = 1
+    hinted["k00"] = 0
+w := map[string]int{"k00": 0, "k01": 1, "k02": 2, "k03": 3, "k04": 4, "k05": 5, "k06": 6, "k07": 7, "k08": 8, "k09": 9, "k10": 10, "k11": 11}; same := maps.Equal(hinted,w); size := len(hinted); ten := hinted["k10"]; fmt.Println("equal-only:", size, ten, same)
+}
+

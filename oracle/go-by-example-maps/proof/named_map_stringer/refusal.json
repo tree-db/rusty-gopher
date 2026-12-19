@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"maps.go","line":4,"column":33,"detail":"non-scalar or named type: example.invalid/mapconsumers/named_map_stringer.labels"}
