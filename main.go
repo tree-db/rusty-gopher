@@ -169,6 +169,8 @@ type Compiler struct {
 	staticStringMapLookup      bool
 	usesStaticRecordCollection bool
 	staticStringMapLookupOrder bool
+	staticNominalStringReads    map[*ast.IndexExpr]staticNominalStringMapRead
+	staticNominalStringTables   map[*types.Var]bool
 	closedTestTBOrder          bool
 
 	standardOrderedSlices  bool
@@ -434,6 +436,11 @@ type Compiler struct {
 	nativePrintfs         map[*ast.CallExpr]*plainSlicePrintScope
 	errorPrints           map[*ast.CallExpr]*plainSlicePrintScope
 	recordPrints          map[*ast.CallExpr]*plainSlicePrintScope
+	nominalStringerPrints map[*ast.CallExpr]*nominalStringerPrintSite
+	nominalTextErrors map[*ast.CallExpr]*types.Func
+	terminalTextPanicSites map[*ast.CallExpr]*ast.CallExpr
+	unprovedTextPanicSites map[*ast.CallExpr]bool
+	usesTerminalTextPanic bool
 
 	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
@@ -1663,6 +1670,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return code
 		}
 		if code, ok := e.staticRecordMapRead(n); ok {
+			return code
+		}
+		if code, ok := e.staticNominalStringMapRead(n); ok {
 			return code
 		}
 		if m := e.mapType(info.TypeOf(n.X), n); m != nil {
@@ -2948,6 +2958,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + initializer + ")"
 					}
 				case "panic":
+					if out := e.terminalTextPanic(n); out != "" {
+						return out
+					}
 					if len(n.Args) == 1 {
 						if kind := e.runtimeArithmeticArgument(n.Args[0]); kind != "" {
 							return "crate::go_arithmetic::raise(crate::go_arithmetic::ArithmeticPanic::" + kind + ")"
@@ -3129,6 +3142,12 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = mapConsumersFeature
 		case len(e.c.privateStringAppends) != 0:
 			guardedBuiltinGraph = privateStringAppendFeature
+		case len(e.c.staticNominalStringReads) != 0:
+			guardedBuiltinGraph = staticNominalStringMapFeature
+		case len(e.c.nominalStringerPrints) != 0:
+			guardedBuiltinGraph = nominalStringerStdoutFeature
+		case len(e.c.nominalTextErrors) != 0:
+			guardedBuiltinGraph = nominalTextErrorFeature
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -3600,6 +3619,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitMapPrintln(n); out != "" {
+			return out
+		}
+		if out := e.emitNominalStringerPrintln(n); out != "" {
 			return out
 		}
 		if out := e.emitVariadicIntStdout(n); out != "" {
@@ -4461,6 +4483,9 @@ func (c *Compiler) emit() {
 	c.collectLocalPrivateRecordTypes()
 	c.collectStringBuilderOrder()
 	c.collectStaticStringLookupOrder()
+	c.collectStaticNominalStringMaps()
+	c.collectNominalStringerPrints()
+	c.collectNominalTextErrors()
 	c.collectTaggedErrors()
 	c.collectBase64Calls()
 	c.collectIndexedByteReads()
@@ -4813,7 +4838,13 @@ func (c *Compiler) emit() {
 	file := "src/lib.rs"
 	if mainName != "" {
 		file = "src/main.rs"
-		fmt.Fprintf(&top, "fn main() { crate::%s::g_main(); }\n", mainName)
+		if c.usesTerminalTextPanic {
+			top.WriteString("mod go_terminal_text_panic;\n")
+			fmt.Fprintf(&top, "fn main() { crate::go_terminal_text_panic::run(crate::%s::g_main); }\n", mainName)
+			c.files["src/go_terminal_text_panic.rs"] = []byte(terminalTextPanicRuntime)
+		} else {
+			fmt.Fprintf(&top, "fn main() { crate::%s::g_main(); }\n", mainName)
+		}
 	}
 	if c.usesJSON {
 		cmd := exec.Command("go", "env", "GOEXPERIMENT")
