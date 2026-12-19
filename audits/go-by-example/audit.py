@@ -21,8 +21,13 @@ scratch=suite/'scratch'
 scratch.mkdir(exist_ok=True)
 report=suite/('admission.jsonl' if a.mode=='admit' else 'native.jsonl')
 go=Path(shutil.which('go')).resolve()
-rust_wrapper=Path(shutil.which('rustc')).resolve()
-rust=Path(subprocess.check_output([str(rust_wrapper),'--print','sysroot'],text=True).strip())/'bin/rustc'
+# Keep the rustc argv[0] spelling for rustup's multicall proxy. The
+# sysroot query runs with the user's toolchain environment; the actual
+# compiler inside that sysroot then runs in the isolated no-Go PATH.
+rust_wrapper=shutil.which('rustc')
+if rust_wrapper is None:
+    sys.exit('rustc is required on PATH')
+rust=Path(subprocess.check_output([rust_wrapper,'--print','sysroot'],text=True).strip())/'bin/rustc'
 assert rust.is_file()
 baseenv={k:v for k,v in os.environ.items() if k in ('PATH','HOME','TMPDIR','GOCACHE','GOCACHEPROG','GOMODCACHE','LD_LIBRARY_PATH','GOGC','GOMEMLIMIT','CGO_ENABLED')}
 baseenv.update(GOENV='off',GOWORK='off',GOFLAGS='',GOEXPERIMENT='',GOTOOLCHAIN='local',GONOSUMDB='*',GOSUMDB='off',GOPROXY='off',GOMAXPROCS='1',GOOS='linux',GOARCH='amd64',GOAMD64='v1',CGO_ENABLED='0',GOTELEMETRY='off',TMPDIR=str(scratch))
