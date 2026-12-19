@@ -1,0 +1,9 @@
+package main
+import "fmt"
+type Node struct { Next *Node; Value int }
+type Alias = Node
+func main() {
+ p := &Alias{Value:42}
+ p.Next=p
+ fmt.Println(p.Next.Value)
+}

@@ -1,0 +1,9 @@
+package main
+import "fmt"
+type Node struct { Next *Node; Value int }
+func main() {
+ p := &Node{Value:42}
+ p.Next=p
+ get := func()int { return p.Next.Value }
+ fmt.Println(get())
+}

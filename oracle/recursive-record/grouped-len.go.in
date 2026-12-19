@@ -1,0 +1,8 @@
+package main
+import "fmt"
+type Record struct{ next *Record; value int }
+func run(s string) int {
+ n:=new(Record);n.next=n
+ return n.next.value+(len)(s)
+}
+func main(){fmt.Println(run("three"))}

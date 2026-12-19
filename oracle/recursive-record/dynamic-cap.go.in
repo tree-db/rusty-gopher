@@ -1,0 +1,9 @@
+package main
+import "fmt"
+type Record struct{ next *Record; value int }
+//go:noinline
+func run(s string) int {
+ n:=new(Record);n.next=n
+ return n.next.value+cap([]byte(s))
+}
+func main(){fmt.Println(run("three"))}

@@ -1,0 +1,32 @@
+package main
+import "fmt"
+type Node struct { next,prev *Node; value int }
+func (q *Node) Next()*Node { return q.next }
+func (q *Node) Prev()*Node { return q.prev }
+func (q *Node) Add(v int){q.value+=v}
+func (q *Node) Value()int{return q.value}
+func Link(a,b *Node){a.next=b;b.prev=a}
+func construct()*Node{return &Node{next:&Node{value:123},value:9}}
+func main(){
+ n:=new(Node)
+ fmt.Println(n.Next()==nil,n.Prev()==nil)
+ Link(n,n)
+ fmt.Println(n.Next()==n,n.Prev()==n)
+ a:=&Node{value:1}
+ b:=&Node{value:2}
+ c:=&Node{value:3}
+ Link(a,b)
+ Link(b,a)
+ Link(c,c)
+ alias:=a
+ Link(c,b)
+ Link(a,c)
+ fmt.Println(a.Next()==c,c.Next()==b,b.Next()==a)
+ fmt.Println(a.Prev()==b,b.Prev()==c,c.Prev()==a)
+ alias.Add(77)
+ fmt.Println(b.Next().Value(),a.Value(),c.Prev().Value())
+ a.next=b
+ b.prev=a
+ c.next=nil
+ fmt.Println(a.Next()==b,b.Prev()==alias,c.Next()==nil,construct().Next().Value())
+}
