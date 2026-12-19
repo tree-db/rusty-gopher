@@ -105,6 +105,7 @@ type Compiler struct {
 	stockEmbed bool
 	staticEmbed *staticEmbedPlan
 	timedWorker *timedWorkerPlan
+	fixedCPUPool *fixedCPUPoolEmission
 	usesWorkerPoolQueue bool
 	nativeStatefulTypes map[*ast.TypeSpec]bool
 	stockWorkerTime, stockWorkerSync bool
@@ -4849,6 +4850,10 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if p := e.c.fixedCPUPool; p != nil {
+		if f == p.runDecl { return p.render(e.c), true }
+		if f == p.workerDecl { return "", false }
+	}
 	if p := e.c.nativeExecReplace; p != nil && f == p.main { return p.render(e.c.readableName(e.p.Info.Defs[f.Name], f.Name.Name)), true }
 	if p := e.c.nativeSpawn; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeEnv; p != nil && f == p.main { return p.body, true }
@@ -5212,6 +5217,7 @@ func (c *Compiler) emit() {
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
 	c.collectNativeWorkerPool()
+	c.collectFixedCPUPool()
 	c.collectDetachedPrintWorkers()
 	c.collectModernTimerDemo()
 	c.collectNativeTicker()
@@ -5546,6 +5552,7 @@ func (c *Compiler) emit() {
 					if d.Tok == token.IMPORT {
 						for _, a := range d.Specs {
 							im := a.(*ast.ImportSpec)
+							if p := c.fixedCPUPool; p != nil && im == p.importSpec { continue }
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
@@ -5588,6 +5595,7 @@ func (c *Compiler) emit() {
 						if c.isNativeXMLFile(f) || c.isNativeMutexFile(f) { continue }
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
+							if p := c.fixedCPUPool; p != nil && a == p.recordSpec { continue }
 							if c.nativeStatefulTypes[a] { continue }
 							if c.linkedIntList != nil && c.linkedIntList.decls[a] {
 								continue
