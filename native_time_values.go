@@ -73,7 +73,12 @@ func (l *epochLowerer) timeDate(call *ast.CallExpr, f *types.Func) (epochValue, 
 	}
 	sec := t.Unix()
 	l.hasStamp, l.hasTimeOps = true, true
-	return epochValue{code: fmt.Sprintf("crate::go_utc_epoch::Stamp::from_unix(%di64, %di64)", sec, t.Nanosecond()), stamp: true, lo: sec, hi: sec}, true
+	ctor := "from_unix"
+	if l.ambientProfile {
+		ctor = "from_utc_date"
+	}
+	return epochValue{code: fmt.Sprintf("crate::go_utc_epoch::Stamp::%s(%di64, %di64)", ctor, sec, t.Nanosecond()),
+		stamp: true, utcStamp: true, lo: sec, hi: sec}, true
 }
 
 func (l *epochLowerer) extendedTimeValue(call *ast.CallExpr) (epochValue, bool) {
@@ -177,6 +182,12 @@ func (l *epochLowerer) extendedTimeValue(call *ast.CallExpr) (epochValue, bool) 
 		names := map[string]string{"Year": "year", "Month": "month", "Day": "day", "Hour": "hour", "Minute": "minute",
 			"Second": "second", "Nanosecond": "nanosecond", "Weekday": "weekday", "Location": "location_utc"}
 		r.code = "(" + host.code + ")." + names[name] + "()"
+		if !host.utcStamp {
+			// These existing getters are UTC-only. A local display uses
+			// the ambient adapter but local calendar getters need their
+			// own named-zone semantics before they can enter this path.
+			l.uncheckedLocalCivil = true
+		}
 		l.hasTimeOps = true
 		return r, true
 	}
@@ -218,7 +229,7 @@ func (l *epochLowerer) extendedTimeValue(call *ast.CallExpr) (epochValue, bool) 
 		if r.lo < epochMinSecond || r.hi > epochMaxSecond {
 			return epochValue{}, false
 		}
-		r.stamp, method = true, "add_wall"
+		r.stamp, r.utcStamp, method = true, host.utcStamp, "add_wall"
 	default:
 		return epochValue{}, false
 	}
@@ -273,6 +284,9 @@ func (l *epochLowerer) durationNegation(x *ast.UnaryExpr) (epochValue, bool) {
 }
 
 func (l *epochLowerer) epochPrint(v epochValue) string {
+	if v.stamp && !v.utcStamp {
+		l.localDisplay = true
+	}
 	switch v.facet {
 	case epochString, epochParseError:
 		l.hasLayouts = true
