@@ -1,0 +1,13 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	seq := strings.SplitSeq("a,b", ",")
+	for part := range seq {
+		fmt.Println(part)
+	}
+}

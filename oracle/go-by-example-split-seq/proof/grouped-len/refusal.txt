@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":10,"column":7,"detail":"parenthesized builtin is not lowered with direct stock strings.SplitSeq ranges: len"}
