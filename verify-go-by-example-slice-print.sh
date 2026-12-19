@@ -138,7 +138,7 @@ for k in header-view-deny header-shadow-deny header-trap-deny; do
 done
 deny header-view-deny '' 'with sibling calls requires stable local'
 deny header-shadow-deny '' 'with sibling calls requires stable local'
-deny header-trap-deny '' 'mixes calls with potentially trapping operands'
+deny header-trap-deny 5 'separate a map, pointer or slice read from sibling calls into separate statements'
 # Append is not part of this implementation lane. Never conflate heap
 # qualification with default coverage, even if both print surfaces pass.
 deny original 46 'unsupported builtin append'
@@ -147,7 +147,7 @@ if [[ $mode != headers ]]; then
   qual ragged-controls
   (cd "$w/ragged-named-deny/go"; go build -p 1 -buildvcs=false -o "$w/ragged-named-deny/oracle" .)
   rm -- "$w/ragged-named-deny/oracle"
-  deny ragged-named-deny '' 'scalar|slice|method dispatch'
+  deny ragged-named-deny 5 'non-scalar or named type: [][]example.invalid/gobyexample/ragged-named-deny.Item'
 fi
 if [[ $mode == both+heap ]]; then
   qual original --append-profile go1.26.3-linux-amd64-v1-heap
