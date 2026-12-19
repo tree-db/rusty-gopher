@@ -1,0 +1,16 @@
+package branches
+import "example.org/branches/choose"
+import "example.org/branches/shadow"
+func a() int { println("BRANCH_A"); return 17 }
+func b() int { println("BRANCH_B"); return 23 }
+func explode() int { var empty []int; return empty[0] }
+func Eager(cond bool) int { return choose.If(cond,a(),b()) }
+func Lazy(cond bool) int { return choose.LazyIf(cond,a,b) }
+func LazyTrap(cond bool) int {return choose.LazyIf(cond, a, explode)}
+func EagerTrap(cond bool) int {return choose.If(cond,a(),explode())}
+
+func Backwards[T any](alt T, yes bool, first T) T { if yes { return first } else { return alt } }
+func Mixed[T any](yes bool, first func() T, alt T)T{if yes { return first() }; return alt}
+func NamedProbe()bool{return shadow.Check("ab")==23 && Folded()==3 && EagerBareLen("ab")==2 && Backwards[string]("z",true,"a")=="a" && Backwards(false,false,true)==false && Mixed[int](false,explode,9)==9}
+
+func EagerBareLen(s string)int{return choose.If(true,len(s),9)}

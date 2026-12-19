@@ -412,6 +412,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.paddedFormat = old.paddedFormat || f.paddedFormat
 			old.featureGraphEffect = old.featureGraphEffect || f.featureGraphEffect
 		}
+		if len(group) > 1 && e.c.branchGenericOrder {
+			e.checkSiblingTrapOrder(group, "generic selector graph mixes calls with potentially trapping operands")
+		}
 		if len(group) > 1 {
 			// Evaluating an adapter's own arguments safely does not order a
 			// trap in another expression against the adapter or its arguments.

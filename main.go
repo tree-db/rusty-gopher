@@ -51,6 +51,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	branchGenericOrder bool
 	usesBorrowedParseHex bool
 
 	localPrivateRecordTypes map[*types.Named]bool
@@ -2873,6 +2874,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
 		switch {
+		case e.c.branchGenericOrder:
+			guardedBuiltinGraph = "parametric selectors"
 		case e.c.sliceMapValueOrder:
 			guardedBuiltinGraph = "slice-valued maps"
 		case e.c.namedMapOrder:
@@ -3852,7 +3855,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.closures = e.findClosures(f)
-	e.useTestCell = isTest && e.rootUsesHelper(f)
+	e.useTestCell = isTest && (e.rootUsesHelper(f) || e.c.branchGenericOrder)
 	var args []string
 	receiverSlot := ""
 	receiverType := ""
@@ -4179,6 +4182,11 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if gd := c.genericDecls[d]; gd != nil {
+						if gd.branch != nil {
+							body.WriteString(gd.branch.rust(d))
+							names = append(names, name(d.Name.Name))
+							continue
+						}
 						if gd.scalarAddress {
 							c.usesPtr = true
 							body.WriteString(scalarAddressRust(d))

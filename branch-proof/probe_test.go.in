@@ -1,0 +1,10 @@
+package branches
+import "testing"
+func TestEvaluationOrder(t *testing.T) {
+ if !NamedProbe() {t.Error("renamed reordered selector")}
+ if Eager(true)!=17 {t.Error("eager true order")}
+ if Eager(false)!=23 {t.Error("eager false order")}
+ if Lazy(true)!=17 {t.Error("lazy true order")}
+ if Lazy(false)!=23 {t.Error("lazy false order")}
+ if LazyTrap(true)!=17 {t.Error("bad selected branch")}
+}

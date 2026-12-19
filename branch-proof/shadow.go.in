@@ -1,0 +1,4 @@
+package shadow
+import "example.org/branches/choose"
+func len(s string) int { return 23 }
+func Check(s string)int{return choose.If(true,(len)(s),9)}
