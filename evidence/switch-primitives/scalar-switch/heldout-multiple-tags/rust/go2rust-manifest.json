@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "switch.go",
+      "rust": "src/ported/switch.rs",
+      "package": "example.invalid/scalartypeswitch",
+      "role": "production",
+      "sha256": "bbb23b656301a5ec32112083dac06cfad41dcac10bda10d74f57b36649698da5"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,74 @@
+{
+  "blob": "42f8eed284f7cb35d70e617428b855914eb4828a",
+  "compiler_sha256": "68e4872497502fbde11bc39c5adc3103ea06c94cbbbfc357300365d9f9918f0f",
+  "refusals": {
+    "any-boxing": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "non-scalar or named type: any",
+      "line": 6,
+      "path": "switch.go"
+    },
+    "complex-outside-profile": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "non-scalar or named type: any",
+      "line": 6,
+      "path": "switch.go"
+    },
+    "eager-call": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "non-scalar or named type: any",
+      "line": 6,
+      "path": "switch.go"
+    },
+    "escaped-alias": {
+      "code": "unsupported",
+      "column": 11,
+      "detail": "local inline closure can only be called directly",
+      "line": 18,
+      "path": "switch.go"
+    },
+    "escaped-binding": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "non-scalar or named type: any",
+      "line": 6,
+      "path": "switch.go"
+    },
+    "nonbuiltin-nominal": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "non-scalar or named type: any",
+      "line": 6,
+      "path": "switch.go"
+    },
+    "noop-deferred-invocation": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "non-scalar or named type: any",
+      "line": 6,
+      "path": "switch.go"
+    },
+    "wrong-formatter-value": {
+      "code": "unsupported",
+      "column": 13,
+      "detail": "non-scalar or named type: any",
+      "line": 6,
+      "path": "switch.go"
+    }
+  },
+  "results": {
+    "heldout-multiple-tags": {
+      "status": 0,
+      "stdout_sha256": "e8f1d8880da00014985b4ff9d68ffc69ebc7eb4f4aeff640c96231402f18305f"
+    },
+    "upstream-classifier-only": {
+      "status": 0,
+      "stdout_sha256": "9af22a2a9dd95bdd86ff598361a168857e6822f815a5873cc449f74f82703930"
+    }
+  },
+  "source": "b2699eb16c0b0bc8a5b7388077e374252c932e8fcf4708352d1a257058815d41",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

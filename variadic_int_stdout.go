@@ -9,10 +9,10 @@ import (
 const variadicIntStdoutFeature = "native int-slice Print"
 
 // fmt.Print's results are only unobservable at direct expression statements.
-// Both arguments have builtin representation, including exact type aliases;
-// defined slices, methods, ellipsis and an interface box are not eligible.
+// A proved int-slice pair or a closed ordinary scalar pack uses the same
+// graph guards. Defined types, ellipsis and interface boxes stay outside.
 func (e Emitter) variadicIntStdoutSite(n *ast.CallExpr) bool {
-	if n.Ellipsis.IsValid() || len(n.Args) != 2 || e.c.pkgs["fmt"] != nil {
+	if n.Ellipsis.IsValid() || e.c.pkgs["fmt"] != nil {
 		return false
 	}
 	f := e.c.standardImportedFunc(e.p, n)
@@ -25,8 +25,9 @@ func (e Emitter) variadicIntStdoutSite(n *ast.CallExpr) bool {
 		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) || !goError(sig.Results().At(1).Type()) {
 		return false
 	}
-	return plainSlicePrintElem(e.p.Info.TypeOf(n.Args[0])) == types.Int &&
-		types.Identical(types.Default(e.p.Info.TypeOf(n.Args[1])), types.Typ[types.String])
+	return e.scalarStdoutPrintArgs(n) ||
+		len(n.Args) == 2 && plainSlicePrintElem(e.p.Info.TypeOf(n.Args[0])) == types.Int &&
+			types.Identical(types.Default(e.p.Info.TypeOf(n.Args[1])), types.Typ[types.String])
 }
 
 func (c *Compiler) collectVariadicIntStdout() {
@@ -79,6 +80,9 @@ func (e Emitter) emitVariadicIntStdout(s *ast.ExprStmt) string {
 	n, ok := ast.Unparen(s.X).(*ast.CallExpr)
 	if !ok || !e.production() || e.example || e.genericName != "" || e.c.variadicIntStdout[n] == nil {
 		return ""
+	}
+	if e.scalarStdoutPrintArgs(n) {
+		return e.emitScalarStdoutPrint(n, e.c.variadicIntStdout[n])
 	}
 	e.checkSiblingTrapOrder(n.Args, variadicIntStdoutFeature+" mixes calls with potentially trapping operands")
 	if arrayPrintEvaluatesCall(e.p, n.Args[0]) || arrayPrintEvaluatesCall(e.p, n.Args[1]) {

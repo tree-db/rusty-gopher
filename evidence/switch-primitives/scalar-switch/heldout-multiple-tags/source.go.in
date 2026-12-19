@@ -1,0 +1,40 @@
+package main
+import out "fmt"
+
+func main() {
+    describe := func(input interface{}) {
+        switch sample := input.(type) {
+        default:
+            out.Printf("default\xff: <%T>\n", sample)
+        case nil:
+            out.Printf("nil is %T\n", sample)
+        case byte, rune:
+            out.Printf("multi: %T\n", sample)
+        case bool:
+            out.Println("boolean\x00")
+        case string:
+            out.Printf("single: %T\n", sample)
+        case uint32:
+            out.Printf("%T", sample)
+            out.Println("")
+        case uint64:
+            out.Printf("%T!\n", sample)
+        case int16:
+            out.Printf("tag=%T", sample)
+            out.Println("")
+        }
+    }
+    describe(byte(21)); describe(rune('a')); describe('\U0001f600')
+    describe(nil); describe(false)
+    describe("path"); describe(uint16(7)); describe(float32(1.5)); describe(2.5)
+    describe(uint32(0)); describe(uint64(0)); describe(int16(0))
+    number := int64(-9)
+    describe(number)
+    test := func(other any) {
+        switch other.(type) {
+        case int:
+            out.Printf("binding-free %T\n", other)
+        }
+    }
+    test(6); test("ignored")
+}

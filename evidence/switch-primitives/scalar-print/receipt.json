@@ -1,0 +1,57 @@
+{
+  "cases": {
+    "aliased-eager": {
+      "generated": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "b0013c57ad6302c4dba53e1c86355027123836240b185d07ccd82b000fd3d9df",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_d82e21df2c99f036/mod.rs": "3350f215ee44a4f4c4f49a554a5ff3d4c771f220b6832aeb1080ed5c21a30889",
+        "src/main.rs": "5a7b83d9e1bc124a6db769215b77807c6c803b10c8a867bfba9d4db6420e5860",
+        "src/ported/main.rs": "dac11701d762f8a6adaf28d639368d91147b3ce92e7c3ffee231ac62b94f9c7e"
+      },
+      "native_profiles": [
+        "debug",
+        "release"
+      ],
+      "stdout_hex": "6c6566740a72696768740a6f70656e37207472756500ff323535202d3266616c7365210a7461696c"
+    },
+    "switch-prefix-excerpt": {
+      "generated": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "0b5acc4d79c900efcea4353fdaf6b8b97fc73787b45d2be4bd8a01fca95e5f89",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_d82e21df2c99f036/mod.rs": "e213a392011c1175d7335598d090e6f53c70ee33fa60b8354e285427fd62b7bf",
+        "src/main.rs": "5a7b83d9e1bc124a6db769215b77807c6c803b10c8a867bfba9d4db6420e5860",
+        "src/ported/main.rs": "443dfd1dd82e9eff022fd51c38f40a1a206fd4b6193c2ea28de7c0fd7d248e0b"
+      },
+      "native_profiles": [
+        "debug",
+        "release"
+      ],
+      "stdout_hex": "577269746520322061732074776f0a"
+    }
+  },
+  "excluded": {
+    "computed-order": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":4,\"column\":31,\"detail\":\"native plain scalar fmt.Print requires constants, stable locals or direct calls over them\"}\n",
+    "error": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":3,\"column\":15,\"detail\":\"nonlocal selector or field/method\"}\n",
+    "grouped-builtin": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":3,\"column\":50,\"detail\":\"parenthesized builtin is not lowered with native int-slice Print: len\"}\n",
+    "implicit-byte-capacity": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":4,\"column\":32,\"detail\":\"dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using native int-slice Print; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity\"}\n",
+    "interface": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":3,\"column\":19,\"detail\":\"non-scalar or named type: any\"}\n",
+    "named-stringer": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":5,\"column\":15,\"detail\":\"nonlocal selector or field/method\"}\n",
+    "spread": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":3,\"column\":18,\"detail\":\"non-scalar or named type: any\"}\n",
+    "used-results": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":3,\"column\":23,\"detail\":\"nonlocal selector or field/method\"}\n",
+    "user-declared-scalar-alias": "{\"code\":\"unsupported\",\"path\":\"main.go\",\"line\":3,\"column\":6,\"detail\":\"type alias requires an already selected plain, non-generic named record\"}\n"
+  },
+  "new": "68e4872497502fbde11bc39c5adc3103ea06c94cbbbfc357300365d9f9918f0f",
+  "old": "cf2d196593bcc5dd9cc574d17dc22b992e9c7ce7b95d38c870e6ec9fecedb9bd",
+  "original_switch_blob": "42f8eed284f7cb35d70e617428b855914eb4828a",
+  "original_switch_sha256": "b2699eb16c0b0bc8a5b7388077e374252c932e8fcf4708352d1a257058815d41",
+  "source_only_excerpt": {
+    "end_byte": 302,
+    "sha256": "91d41d1d66e5422967c2e4c8343d70052d4f5b4922cb90b6203a8301130b0be6",
+    "start_byte": 155
+  },
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

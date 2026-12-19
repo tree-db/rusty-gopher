@@ -1116,6 +1116,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	closedScalarSwitches *closedScalarSwitchPlan
 	pathDotReturn *ast.ReturnStmt
 	pathDotParam *types.Var
 	checkedPointerValueMethods bool
@@ -3815,6 +3816,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if code := e.emitClosedScalarSwitch(s); code != "" {
+		return code
+	}
 	if s, ok := s.(*ast.AssignStmt); ok {
 		if e.c.statefulCounterGraph() {
 			if binding, ok := e.c.counterFactories.bindings[s]; ok {
@@ -4522,6 +4526,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testPacket = helper.packet
 	}
 	e.slots = e.findSlots(f, sig)
+	e.closedScalarSwitches = e.planClosedScalarSwitches(f)
 	e.receiverEndianReads = e.planReceiverEndianReads(f, sig)
 	e.byteFillLoop = e.planByteFill(f, sig)
 	e.byteRangeCounts = e.planByteRangeCounts(f, sig)
