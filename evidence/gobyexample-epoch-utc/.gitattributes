@@ -1,0 +1,2 @@
+**/generated/** -text -diff
+**/*.stdout -text -diff

@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "epoch.go",
+      "rust": "src/ported/epoch.rs",
+      "package": "example.invalid/utcepoch",
+      "role": "production",
+      "sha256": "cb0dda38d90a869183761e32fded472ea323dcfd5405486d37f12f3d836531bf"
+    }
+  ],
+  "not_selected": null
+}
