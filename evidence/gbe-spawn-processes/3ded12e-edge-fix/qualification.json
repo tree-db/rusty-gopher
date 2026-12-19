@@ -1,0 +1,44 @@
+{
+  "reviewed_pull_request": 339,
+  "reviewed_parent": "3ded12edf26add3804c29d8da6ffffb19559b73b",
+  "reviewed_parent_tree": "29fe52427ec43a3172eae5000b36788de903504a",
+  "main_layout_anchor": "5955a9d4b00aad98eceb283eb3268cd61a55f4dd",
+  "qualified_internal_compiler_tree": "044c368da0bd521a7f03f19162b2318c9ea389bf",
+  "compiler_binary_sha256": "dbb6d7e7a1cb770c7c50320e0ea53576079d464fa35ab51315a9f118aec2184f",
+  "toolchains": {
+    "go": "1.26.3 linux/amd64-v1",
+    "rust": "1.93.1 Linux GNU x86-64"
+  },
+  "unchanged_go_by_example_revision": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "go_vet": "pass",
+  "go_tests": {
+    "passed_top_level": 39,
+    "failed": 0
+  },
+  "runtime_rows_per_go_free_rust_profile": {
+    "spawning": 19,
+    "execing": 13
+  },
+  "go_valid_compile_refusals": {
+    "spawning": 7,
+    "execing": 9
+  },
+  "profiles": [
+    "debug",
+    "release"
+  ],
+  "archive": {
+    "spawning_files": 10,
+    "execing_files": 9,
+    "all_byte_identical_to_fresh_output": true,
+    "exec_crate_unchanged_from_reviewed_parent": true
+  },
+  "scope": "Private trusted native tools, GNU grep and ls; no real Bash execution. Low-fd nil assertions validate Go's native fault record separately from exact panic line/status/child count. No claim of arbitrary resource limits or a fresh full-corpus count.",
+  "archive_and_replay_sha256": {
+    "archival-check.log": "5c2d0cd6fa0c6803ca2841a6067b99cc7ba09e6e8939051589abccc4cbe10e20",
+    "exec-observations.json": "88a5bbffd24753c61306fb38981fa91e1fe2023f1b43126636b3f14be6720bac",
+    "exec.log": "d54b4e5e8ee9f83aff8a530fe848df54317e184d728273c072f2d07c5d69306f",
+    "spawn-observations.json": "80676e1e4568a0b8e5a29f709bad7337e2d2f4adc5874f51a04d9cf66e876667",
+    "spawn.log": "de2a78495d552866f41682899738e9d6771ea7d32adde07126b025491aaa43b0"
+  }
+}

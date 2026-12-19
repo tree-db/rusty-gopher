@@ -106,6 +106,7 @@ func (l *spawnLower) callResult(s ast.Stmt) bool {
 		}
 	}
 	lhs := []string{"_", "_"}
+	var replaced []string
 	for i, k := range []string{"out", "err"} {
 		if urlLexBlank(a.Lhs[i]) {
 			continue
@@ -126,9 +127,18 @@ func (l *spawnLower) callResult(s ast.Stmt) bool {
 		if obj == nil {
 			return false
 		}
+		if prior := l.vars[obj]; prior != nil {
+			replaced = append(replaced, prior.name)
+		}
 		lhs[i] = l.bind(obj, k)
 	}
 	fmt.Fprintf(&l.out, "let (%s, %s) = %s.output();\n", lhs[0], lhs[1], cmd)
+	// This closed grammar cannot escape or alias command results: stdout is
+	// only converted to a string for an immediate print, and error borrows
+	// end at the checked if. Old bindings remain live while the RHS runs.
+	for _, prev := range replaced {
+		fmt.Fprintf(&l.out, "drop(%s);\n", prev)
+	}
 	return true
 }
 func (l *spawnLower) sameMethod(s ast.Stmt, pkg, method string, num int, rcv types.Object) *ast.CallExpr {
@@ -145,6 +155,7 @@ func (l *spawnLower) inlinePipes(b []ast.Stmt) bool {
 	}
 	var in, out, cmdObj types.Object
 	var cmd *spawnLocal
+	var stdinFirst bool
 	// The two separate os.File handles must belong to one checked command.
 	for i := 0; i < 2; i++ {
 		a := urlLexDefine(b[i], 2)
@@ -159,6 +170,7 @@ func (l *spawnLower) inlinePipes(b []ast.Stmt) bool {
 		x := l.method(n, "os/exec", "StdinPipe", 0)
 		if x != nil && in == nil {
 			in = v
+			stdinFirst = i == 0
 		} else {
 			x = l.method(n, "os/exec", "StdoutPipe", 0)
 			if x == nil || out != nil {
@@ -200,7 +212,11 @@ func (l *spawnLower) inlinePipes(b []ast.Stmt) bool {
 		return false
 	}
 	cmd.consumed = true
-	fmt.Fprintf(&l.out, "let %s = %s.pipe_input_output(%s);\n", l.bind(v, "out"), cmd.name, rustLiteralByteString(input))
+	order := "StdoutFirst"
+	if stdinFirst {
+		order = "StdinFirst"
+	}
+	fmt.Fprintf(&l.out, "let %s = %s.pipe_input_output(%s, crate::go_spawn_processes::PipeOrder::%s);\n", l.bind(v, "out"), cmd.name, rustLiteralByteString(input), order)
 	return true
 }
 func (l *spawnLower) print(n *ast.CallExpr, branch errorsSpawnBranch, codeObj types.Object) bool {

@@ -200,6 +200,7 @@ type Compiler struct {
 	bitsTrailingZeros8Order  bool
 	nativeBitCountOrder      bool
 	floatPredicateOrder      bool
+	canonicalNaNOrder        bool
 	standardPCG              bool
 	pcgLocals                map[*types.Var]*pcgLocal
 	usedPCG                  bool
@@ -3512,6 +3513,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
 		switch {
+		case e.c.canonicalNaNOrder:
+			guardedBuiltinGraph = "canonical math.NaN"
 		case e.c.localSwitchClock != nil:
 			guardedBuiltinGraph = localSwitchClockFeature
 		case len(e.c.recursiveRecords) != 0:

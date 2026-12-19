@@ -1,12 +1,54 @@
 use crate::go_env_command::Environment;
 use crate::go_exec_replace::{command_environment, errno_text, execve, find, go_panic};
 use std::{
-    ffi::{c_char, CString, OsStr},
+    ffi::{c_char, c_int, c_ulong, CString, OsStr},
     io::{self, Read, Write},
     os::unix::{ffi::OsStrExt, process::{CommandExt, ExitStatusExt}},
     process::{Child, Command, ExitStatus, Stdio},
     ptr,
 };
+
+// The shared exec module constrains this crate to Linux x86_64 GNU.
+const SIGPIPE: c_int = 13;
+const SIG_UNBLOCK: c_int = 1;
+const SIG_DFL: usize = 0;
+const SIG_ERR: usize = usize::MAX;
+#[repr(C)]
+struct SigSet([c_ulong; 16]); // Linux GNU sigset_t
+extern "C" {
+    fn signal(sig: c_int, handler: usize) -> usize;
+    fn raise(sig: c_int) -> c_int;
+    fn sigemptyset(set: *mut SigSet) -> c_int;
+    fn sigaddset(set: *mut SigSet, sig: c_int) -> c_int;
+    fn pthread_sigmask(how: c_int, set: *const SigSet, old: *mut SigSet) -> c_int;
+}
+
+fn unsupported_profile(why: &[u8]) -> ! {
+    let mut w = io::stderr().lock();
+    let _ = w.write_all(b"unsupported process-spawn profile: ");
+    let _ = w.write_all(why);
+    let _ = w.write_all(b"\n");
+    std::process::exit(125)
+}
+
+fn stdout_broken_pipe() -> ! {
+    // A terminal stdout error is different from an EPIPE writing a child
+    // stdin pipe: Go raises the actual signal only on standard output/error.
+    // This grammar cannot call os/signal. Stock Go replaces inherited
+    // SIG_IGN with its handler for SIGPIPE. Move to the default action here
+    // to exit by the same signal, not during ordinary pipe writes.
+    unsafe {
+        let mut mask = SigSet([0; 16]);
+        if sigemptyset(&mut mask) == 0 && sigaddset(&mut mask, SIGPIPE) == 0
+            && pthread_sigmask(SIG_UNBLOCK, &mask, ptr::null_mut()) == 0
+            && signal(SIGPIPE, SIG_DFL) != SIG_ERR
+        {
+            let _ = raise(SIGPIPE);
+        }
+    }
+    // Same last resort as Go runtime.dieFromSignal if delivery fails.
+    std::process::exit(2)
+}
 
 pub(crate) enum Failure {
     Lookup(Vec<u8>),
@@ -40,13 +82,18 @@ impl Failure {
 pub(crate) fn panic_error(err: &Failure) -> ! { go_panic(b"", &err.text()) }
 
 pub(crate) fn print_line(parts: &[&[u8]]) {
-    let mut w = io::stdout().lock();
-    for (i, p) in parts.iter().enumerate() {
-        if i != 0 { let _ = w.write_all(b" "); }
-        let _ = w.write_all(p);
+    let result = (|| -> io::Result<()> {
+        let mut w = io::stdout().lock();
+        for (i, p) in parts.iter().enumerate() {
+            if i != 0 { w.write_all(b" ")?; }
+            w.write_all(p)?;
+        }
+        w.write_all(b"\n")?;
+        w.flush()
+    })();
+    if result.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe) {
+        stdout_broken_pipe();
     }
-    let _ = w.write_all(b"\n");
-    let _ = w.flush();
 }
 
 struct ExecVector {
@@ -92,6 +139,22 @@ pub(crate) struct CheckedCommand {
     env: Environment,
 }
 
+pub(crate) enum PipeOrder {
+    StdinFirst,
+    StdoutFirst,
+}
+
+fn unavailable_pipe() -> ! {
+    go_panic(b"", b"runtime error: invalid memory address or nil pointer dereference")
+}
+
+fn reserve_go_poll_descriptors() -> (io::PipeReader, io::PipeWriter) {
+    // Stock Go registers the first successful Pipe with its runtime epoll
+    // and wake descriptor. Reserve that fd budget with two CLOEXEC ends.
+    // Unlike the actual command pipes this budget is not given to the child.
+    io::pipe().unwrap_or_else(|_| unsupported_profile(b"insufficient Go pipe-poller descriptor headroom"))
+}
+
 impl CheckedCommand {
     pub(crate) fn new(name: &[u8], prefix: &[u8], argv: &'static [&'static [u8]]) -> Self {
         let env = command_environment();
@@ -101,7 +164,7 @@ impl CheckedCommand {
         Self { file, argv, env }
     }
 
-    fn start(self, piped_input: bool) -> Result<Child, Failure> {
+    fn start(self, stdin: Stdio, stdout: Stdio, stderr: Stdio) -> Result<Child, Failure> {
         let file = self.file?;
         let native = |op: &[u8], e: io::Error| {
             Failure::Other([op, b" ", file.as_bytes(), b": ", &errno_text(e.raw_os_error().unwrap_or(5))].concat())
@@ -109,12 +172,8 @@ impl CheckedCommand {
         let records = self.env.into_records();
         let args = ExecVector::from_bytes(self.argv.iter().copied()).map_err(|e| native(b"fork/exec",e))?;
         let vars = ExecVector::from_bytes(records.iter().map(Vec::as_slice)).map_err(|e| native(b"fork/exec",e))?;
-        let cfg = if piped_input { Stdio::piped() } else { Stdio::null() };
-        // Output() uses actual stdout and stderr pipes. The explicit pipe
-        // sequence only has stdout piped; it did not configure stderr.
         let mut cmd = Command::new(OsStr::from_bytes(file.as_bytes()));
-        cmd.stdin(cfg).stdout(Stdio::piped())
-            .stderr(if piped_input { Stdio::null() } else { Stdio::piped() });
+        cmd.stdin(stdin).stdout(stdout).stderr(stderr);
         let child_file = file.clone();
         // std owns the fork, descriptors, error reporting pipe and child PID.
         // This hook either succeeds at direct execve or returns its errno:
@@ -131,7 +190,7 @@ impl CheckedCommand {
     }
 
     pub(crate) fn output(self) -> (Vec<u8>, Option<Failure>) {
-        let mut child = match self.start(false) {
+        let mut child = match self.start(Stdio::null(), Stdio::piped(), Stdio::piped()) {
             Ok(child) => child,
             Err(e) => return (Vec::new(), Some(e)),
         };
@@ -191,16 +250,40 @@ impl CheckedCommand {
         (stdout, err)
     }
 
-    pub(crate) fn pipe_input_output(self, input: &[u8]) -> Vec<u8> {
-        let Ok(mut p) = self.start(true) else { return Vec::new() };
-        let Some(mut writer) = p.stdin.take() else { unreachable!("piped stdin"); };
-        // The typed region does not inspect Write, Close, ReadAll, Start or
-        // Wait errors; this keeps Go's write, EOF, drain and wait order.
+    pub(crate) fn pipe_input_output(self, input: &[u8], order: PipeOrder) -> Vec<u8> {
+        // Go allocates both handles in source order even if lookup failed.
+        // Allocate and own the two actual pipes separately from Start, so a
+        // missing interface is not mistaken for a successfully allocated
+        // handle that Go's failed Start closes.
+        let first = io::pipe().ok();
+        let poll_budget = first.as_ref().map(|_| reserve_go_poll_descriptors());
+        let second = io::pipe().ok();
+        let _poll_budget = poll_budget.or_else(|| second.as_ref().map(|_| reserve_go_poll_descriptors()));
+        let (stdin, stdout) = match order {
+            PipeOrder::StdinFirst => (first, second),
+            PipeOrder::StdoutFirst => (second, first),
+        };
+        let (child_stdin, parent_stdin) = match stdin {
+            Some((reader, writer)) => (Stdio::from(reader), Some(writer)),
+            None => (Stdio::null(), None),
+        };
+        let (child_stdout, parent_stdout) = match stdout {
+            Some((reader, writer)) => (Stdio::from(writer), Some(reader)),
+            None => (Stdio::null(), None),
+        };
+        let Ok(mut child) = self.start(child_stdin, child_stdout, Stdio::null()) else {
+            if parent_stdin.is_none() || parent_stdout.is_none() { unavailable_pipe(); }
+            // Start failed with both interfaces present. Go closes their
+            // endpoints; the source ignores all further I/O/Wait errors.
+            return Vec::new();
+        };
+        let Some(mut writer) = parent_stdin else { unavailable_pipe(); };
         let _ = writer.write_all(input);
         drop(writer);
+        let Some(mut reader) = parent_stdout else { unavailable_pipe(); };
         let mut bytes = Vec::new();
-        if let Some(mut reader) = p.stdout.take() { let _ = reader.read_to_end(&mut bytes); }
-        let _ = p.wait();
+        let _ = reader.read_to_end(&mut bytes);
+        let _ = child.wait();
         bytes
     }
 }

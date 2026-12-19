@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "carrier.go",
+      "rust": "src/ported/carrier.rs",
+      "package": "example.invalid/stock-nan",
+      "role": "production",
+      "sha256": "a83ad2cd6e9d5902fe865f3e6fdae9687447b1cd0891ab3679a9a710159507fb"
+    }
+  ],
+  "not_selected": null
+}

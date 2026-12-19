@@ -8,6 +8,7 @@ crate::go_spawn_processes::panic_error(process_failure);
 crate::go_spawn_processes::print_line(&[b"> date"]);
 crate::go_spawn_processes::print_line(&[process_out_2.as_slice()]);
 let (_, process_err_4) = crate::go_spawn_processes::CheckedCommand::new(b"date", b"exec: \"date\": ", &[b"date", b"-x"]).output();
+drop(process_err_3);
 if let Some(process_failure) = &process_err_4 {
 if process_failure.is_lookup() {
 crate::go_spawn_processes::print_line(&[b"failed executing:", process_failure.text().as_slice()]);
@@ -19,11 +20,12 @@ crate::go_spawn_processes::print_line(&[b"command exit rc =", process_status.to_
 else { crate::go_spawn_processes::panic_error(process_failure); }
 }
 let process_cmd_5 = crate::go_spawn_processes::CheckedCommand::new(b"grep", b"exec: \"grep\": ", &[b"grep", b"hello"]);
-let process_out_6 = process_cmd_5.pipe_input_output(b"hello grep\ngoodbye grep");
+let process_out_6 = process_cmd_5.pipe_input_output(b"hello grep\ngoodbye grep", crate::go_spawn_processes::PipeOrder::StdinFirst);
 crate::go_spawn_processes::print_line(&[b"> grep hello"]);
 crate::go_spawn_processes::print_line(&[process_out_6.as_slice()]);
 let process_cmd_7 = crate::go_spawn_processes::CheckedCommand::new(b"bash", b"exec: \"bash\": ", &[b"bash", b"-c", b"ls -a -l -h"]);
 let (process_out_8, process_err_9) = process_cmd_7.output();
+drop(process_err_4);
 if let Some(process_failure) = &process_err_9 {
 crate::go_spawn_processes::panic_error(process_failure);
 }

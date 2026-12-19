@@ -1,0 +1,24 @@
+Baseline: {"code":"unsupported","path":"spawning-processes.go","line":39,"column":22,"detail":"generic function values are not lowered"}
+original-controlled-tools: Go=Rust debug/release; checked children: 4
+64 MiB stderr sender; parent peak KiB Go/Rust debug/Rust release: 3032 1504 1336
+bounded-stderr: Go=Rust debug/release; checked children: 4
+real-gnu-grep: Go=Rust debug/release; checked children: 3
+ignored-unstarted-pipe: Go=Rust debug/release; checked children: 3
+PATH-noexec-then-good: Go=Rust debug/release; checked children: 4
+PATH-miss: Go=Rust debug/release; checked children: 0
+PATH-relative: Go=Rust debug/release; checked children: 0
+no-implicit-shell-on-ENOEXEC: Go=Rust debug/release; checked children: 0
+typed-aliased-lookups-and-child-error: Go=Rust debug/release; checked children: 1
+reap-before-descendant-EOF: Go=Rust debug/release; checked children: 1
+closed-stdout-default-SIGPIPE: Go=Rust debug/release; checked children: 0
+closed-stdout-inherited-SIGPIPE-ignore: Go=Rust debug/release; checked children: 0
+child-default-after-inherited-SIGPIPE-ignore: Go=Rust debug/release; checked children: 1
+24 superseded 8 MiB stdout results; parent peak KiB Go/Rust debug/Rust release: 77984 25932 25776
+reassigned-stdout-memory: Go=Rust debug/release; checked children: 26
+both-pipes-before-start-failure: Go=Rust debug/release; checked children: 0
+failed-stdout-pipe-is-nil: Go=Rust debug/release; checked children: 0
+failed-stdin-pipe-is-nil: Go=Rust debug/release; checked children: 0
+allocated-pipes-but-resource-limited-start: Go=Rust debug/release; checked children: 0
+stdout-then-stdin-pipe: Go=Rust debug/release; checked children: 1
+descriptor headroom 7: explicit Rust-only profile refusal x2, no child
+19 runtime cases x2 Go-free Rust profiles; 7 Go-valid compile refusals; no shell run.
