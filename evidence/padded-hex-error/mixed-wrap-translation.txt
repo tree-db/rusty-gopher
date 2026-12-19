@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":4,"column":7,"detail":"zero-padded hex format requires direct fmt.Sprintf or nonwrapping fmt.Errorf"}

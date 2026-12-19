@@ -1,0 +1,7 @@
+package main
+import "fmt"
+func main() {
+	var i int8 = -1
+	err := fmt.Errorf("signed: %02x", i)
+	fmt.Println(err.Error())
+}

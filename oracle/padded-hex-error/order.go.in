@@ -1,0 +1,12 @@
+package main
+import "fmt"
+
+//go:noinline
+func observe(p *int) uint8 { *p=1; return 1 }
+
+//go:noinline
+func helper(p *int) error { return fmt.Errorf("effect %02x", observe(p)) }
+
+func check(d int, p *int) (int,error) { return 10/d, helper(p) }
+
+func main() { _, _=check(1, new(int)) }

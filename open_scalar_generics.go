@@ -395,6 +395,10 @@ func (c *Compiler) collectOpenScalarUnstable() {
 }
 
 func (e Emitter) checkOpenScalarSnapshots(group []ast.Expr) {
+	e.checkStableScalarSnapshots(group, "open scalar generic sibling effect needs stable unaddressed lexical scalars or constants")
+}
+
+func (e Emitter) checkStableScalarSnapshots(group []ast.Expr, diagnostic string) {
 	if len(group) < 2 {
 		return
 	}
@@ -425,7 +429,6 @@ func (e Emitter) checkOpenScalarSnapshots(group []ast.Expr) {
 	if !effect {
 		return
 	}
-	const diagnostic = "open scalar generic sibling effect needs stable unaddressed lexical scalars or constants"
 	for _, input := range group {
 		if input == nil {
 			continue
@@ -454,7 +457,11 @@ func (e Emitter) checkOpenScalarSnapshots(group []ast.Expr) {
 				e.reject(n, diagnostic)
 			case *ast.Ident:
 				v, ok := e.p.Info.ObjectOf(z).(*types.Var)
-				if !ok {
+				if !ok || v.IsField() {
+					// A bare identifier bound to a field is the label in a
+					// keyed struct literal, not an evaluated read. A field
+					// selection is handled above, before its label is visited;
+					// identifiers used as map keys bind to ordinary values.
 					return true
 				}
 				b, isscalar := types.Unalias(v.Type()).Underlying().(*types.Basic)

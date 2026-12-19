@@ -57,9 +57,13 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			e.reject(n, nativePrintfFeature+" supports bare %c, %d, %x, %#U, %s, %q, %t and %%")
 		}
 		testPaddedHex := d.verb == 'x' && d.decimalPadding != 0 && diagnostics && e.typedTestNumericDiagnostic(n)
-		if d.decimalPadding != 0 && !testPaddedHex && !e.directPaddedDecimalSprintf(n) {
+		plainPaddedHexErrorf := !diagnostics && !wrapping && d.verb == 'x' && d.decimalPadding != 0 && e.directPaddedHexErrorf(n)
+		if plainPaddedHexErrorf {
+			e.checkStableScalarSnapshots(n.Args[1:], paddedHexErrorSnapshotDiagnostic)
+		}
+		if d.decimalPadding != 0 && !testPaddedHex && !e.directPaddedDecimalSprintf(n) && !plainPaddedHexErrorf {
 			if d.verb == 'x' {
-				e.reject(n, "zero-padded hex format requires direct fmt.Sprintf")
+				e.reject(n, "zero-padded hex format requires direct fmt.Sprintf or nonwrapping fmt.Errorf")
 			}
 			e.reject(n, "zero-padded decimal format requires direct fmt.Sprintf")
 		}

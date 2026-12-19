@@ -1,0 +1,4 @@
+=== RUN   TestGoEvaluatesCallBeforeSiblingTrap
+--- PASS: TestGoEvaluatesCallBeforeSiblingTrap (0.00s)
+PASS
+ok  	example.invalid/formatted-error	0.002s

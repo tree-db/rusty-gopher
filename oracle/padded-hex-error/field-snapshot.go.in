@@ -1,0 +1,17 @@
+package main
+
+import "fmt"
+
+type Payload struct { Number uint16 }
+
+//go:noinline
+func observe() uint16 {
+	fmt.Println("effect")
+	return 9
+}
+
+func main() {
+	value := Payload{Number: 1}
+	err := fmt.Errorf("%02x %02x", value.Number, observe())
+	fmt.Println(err.Error())
+}

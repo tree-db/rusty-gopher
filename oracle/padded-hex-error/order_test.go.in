@@ -1,0 +1,9 @@
+package main
+import "testing"
+func TestGoEvaluatesCallBeforeSiblingTrap(t *testing.T) {
+ seen:=0
+ defer func(){
+   if recover()==nil || seen!=1 { t.Fatalf("expected trap after effect; seen=%d",seen) }
+ }()
+ _,_=check(0,&seen)
+}
