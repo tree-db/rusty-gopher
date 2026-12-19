@@ -13,11 +13,14 @@ or a compiler left by an earlier PR. This is a developer tool, not a CI gate.
 Set PATH to pinned Linux amd64 Go 1.26.3 and native Rust 1.93.1 when the
 verifier needs both. `--state` must be outside the repo on a local filesystem
 with flock support. Distinct lanes may run concurrently. A lane gets its own
-clean detached clone, Go cache, module cache, Go temporaries, Cargo target
+clean detached checkout, Go cache, module cache, Go temporaries, Cargo target
 and scratch. Every lane at one head receives the same already-built
 `RG_COMPILER`, `RG_COMPILER_SHA256`, and `RG_HEAD`. A lock covers initial
 compiler publication and another serializes same-name lane commands. Dirty
-integration inputs aren't implicitly included. The checked-out HEAD must be
+integration inputs aren't implicitly included. The runner fetches only the exact
+commit from the local source object database; a pin present only at
+`FETCH_HEAD` in a shallow repository is supported without modifying source
+refs or contacting its remote. The checked-out HEAD must be
 detached, and every tracked file must match the commit's literal blob bytes
 and executable bit, including under Git's autocrlf/clean and index shortcuts.
 Repositories with tracked symlinks, submodules or unsupported modes are refused.
