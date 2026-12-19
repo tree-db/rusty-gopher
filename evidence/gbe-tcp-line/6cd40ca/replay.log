@@ -1,0 +1,6 @@
+Before: unsupported import log; no output.
+Original byte-exact wildcard source: Go and both Rust profiles built, NOT executed.
+Original source archive: 15 files byte-identical to freshly generated Cargo output.
+Occupied loopback address: same Go-style fatal message and status, ignoring live clock.
+Eight local live probe replies per profile match Go, including UTF-8, invalid bytes, 16KB, incremental send, EOF and concurrent clients.
+Four compile refusals; unchanged wildcard binary never ran.

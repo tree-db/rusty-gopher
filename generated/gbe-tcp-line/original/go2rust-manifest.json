@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "tcp-server.go",
+      "rust": "src/ported/tcp-server.rs",
+      "package": "example.invalid/gbe-tcp-line",
+      "role": "production",
+      "sha256": "07d7f4491bd29ae68fa991da93a406d9746cc3dbd91afb97c36b8aa8b6cfec6c"
+    }
+  ],
+  "not_selected": null
+}
