@@ -4605,6 +4605,7 @@ func (c *Compiler) emit() {
 	c.collectNativeFlagCommand()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
+	c.collectSleepingSelect()
 	c.collectBoundedAtomicGroup()
 	c.collectPlainStringRecover()
 	if c.timedWorker == nil { c.collectBoundedChannels() }
