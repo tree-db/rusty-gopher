@@ -1,0 +1,8 @@
+
+running 3 tests
+test go_local_switch_clock::tests::absent_stock_localtime_fallback_is_not_an_override ... ok
+test go_local_switch_clock::tests::explicit_transition_and_dynamic_eof_boundary ... ok
+test go_local_switch_clock::tests::ordinary_epoch_and_nonhour_midnight ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

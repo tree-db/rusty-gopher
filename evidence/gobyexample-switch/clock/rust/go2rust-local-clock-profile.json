@@ -1,0 +1,10 @@
+{
+  "profile": "stock local clock hour and weekday",
+  "go_source_sha256": {
+    "lib/time/zoneinfo.zip": "8f55634d05f8bca1f7bc7c69c5933428c69357e0bdf565e5ba224e3f88ff12e8",
+    "src/time/time.go": "e8b6ea9e6e7cb890aeed1d24ee7163a2237b6fa78ffc564efb8688dba717f02a",
+    "src/time/zoneinfo.go": "03bc9ba0ed7f4657121992620a83621f2ac7c5a6eb8b559d46600829e618211c",
+    "src/time/zoneinfo_read.go": "47e6cc315fbf5ba3eea95043fe7ec5e982d14b98574e60da22ac9b4f774f254b",
+    "src/time/zoneinfo_unix.go": "d2001a2351a080f1a47ebb3999be74f99caceb4a8f1ea6369a3c843fa0442f08"
+  }
+}

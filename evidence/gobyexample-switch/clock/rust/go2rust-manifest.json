@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "clock.go",
+      "rust": "src/ported/clock.rs",
+      "package": "example.invalid/switchclock",
+      "role": "production",
+      "sha256": "c5faa2c2a0e7af824ad776a651d9cafddfdf01895313965d284d5ea2826e4530"
+    }
+  ],
+  "not_selected": null
+}

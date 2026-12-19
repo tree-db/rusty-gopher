@@ -1,0 +1,713 @@
+{
+  "compiler_sha256": "c949fa42ea84852c21104e232f4ca206005d2f555a967ab499231f8897d38dbb",
+  "excluded": {},
+  "go": "go1.26.3 linux/amd64 v1",
+  "observations": {
+    "debug-America-New_York": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's before noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 10,
+          "local_weekday": 5,
+          "offset_seconds": -18000,
+          "utc_second": 1797693073
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's before noon"
+      ],
+      "process_elapsed_ns": 1330487,
+      "status": 0,
+      "tz": "America/New_York",
+      "tz_present": true,
+      "utc_high_ns": 1797693073296738838,
+      "utc_low_ns": 1797693073295408689
+    },
+    "debug-Asia-Kathmandu": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 20,
+          "local_weekday": 5,
+          "offset_seconds": 20700,
+          "utc_second": 1797693073
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1391751,
+      "status": 0,
+      "tz": "Asia/Kathmandu",
+      "tz_present": true,
+      "utc_high_ns": 1797693073295190234,
+      "utc_low_ns": 1797693073293798840
+    },
+    "debug-Etc-UTC": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 15,
+          "local_weekday": 5,
+          "offset_seconds": 0,
+          "utc_second": 1797693073
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1310541,
+      "status": 0,
+      "tz": "Etc/UTC",
+      "tz_present": true,
+      "utc_high_ns": 1797693073292061013,
+      "utc_low_ns": 1797693073290750795
+    },
+    "debug-Europe-Berlin": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 16,
+          "local_weekday": 5,
+          "offset_seconds": 3600,
+          "utc_second": 1797693073
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1170546,
+      "status": 0,
+      "tz": "Europe/Berlin",
+      "tz_present": true,
+      "utc_high_ns": 1797693073298196778,
+      "utc_low_ns": 1797693073297026559
+    },
+    "debug-Pacific-Honolulu": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's before noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 5,
+          "local_weekday": 5,
+          "offset_seconds": -36000,
+          "utc_second": 1797693073
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's before noon"
+      ],
+      "process_elapsed_ns": 1290327,
+      "status": 0,
+      "tz": "Pacific/Honolulu",
+      "tz_present": true,
+      "utc_high_ns": 1797693073293576855,
+      "utc_low_ns": 1797693073292286771
+    },
+    "debug-UTC": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 15,
+          "local_weekday": 5,
+          "offset_seconds": 0,
+          "utc_second": 1797693073
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1247434,
+      "status": 0,
+      "tz": "UTC",
+      "tz_present": true,
+      "utc_high_ns": 1797693073290678774,
+      "utc_low_ns": 1797693073289431631
+    },
+    "debug-empty": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 15,
+          "local_weekday": 5,
+          "offset_seconds": 0,
+          "utc_second": 1797693073
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1891295,
+      "status": 0,
+      "tz": "",
+      "tz_present": true,
+      "utc_high_ns": 1797693073289267585,
+      "utc_low_ns": 1797693073287376685
+    },
+    "debug-unset": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's before noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 5,
+          "local_weekday": 5,
+          "offset_seconds": -36000,
+          "utc_second": 1797693073
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's before noon"
+      ],
+      "process_elapsed_ns": 1634128,
+      "status": 0,
+      "tz": null,
+      "tz_present": false,
+      "utc_high_ns": 1797693073287026879,
+      "utc_low_ns": 1797693073285393740
+    },
+    "go-America-New_York": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's before noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 10,
+          "local_weekday": 5,
+          "offset_seconds": -18000,
+          "utc_second": 1797693072
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's before noon"
+      ],
+      "process_elapsed_ns": 1784329,
+      "status": 0,
+      "tz": "America/New_York",
+      "tz_present": true,
+      "utc_high_ns": 1797693072938592648,
+      "utc_low_ns": 1797693072936808835
+    },
+    "go-Asia-Kathmandu": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 20,
+          "local_weekday": 5,
+          "offset_seconds": 20700,
+          "utc_second": 1797693072
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1632583,
+      "status": 0,
+      "tz": "Asia/Kathmandu",
+      "tz_present": true,
+      "utc_high_ns": 1797693072936543788,
+      "utc_low_ns": 1797693072934911715
+    },
+    "go-Etc-UTC": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 15,
+          "local_weekday": 5,
+          "offset_seconds": 0,
+          "utc_second": 1797693072
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 2276557,
+      "status": 0,
+      "tz": "Etc/UTC",
+      "tz_present": true,
+      "utc_high_ns": 1797693072932546293,
+      "utc_low_ns": 1797693072930270331
+    },
+    "go-Europe-Berlin": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 16,
+          "local_weekday": 5,
+          "offset_seconds": 3600,
+          "utc_second": 1797693072
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1561721,
+      "status": 0,
+      "tz": "Europe/Berlin",
+      "tz_present": true,
+      "utc_high_ns": 1797693072940425321,
+      "utc_low_ns": 1797693072938863911
+    },
+    "go-Pacific-Honolulu": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's before noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 5,
+          "local_weekday": 5,
+          "offset_seconds": -36000,
+          "utc_second": 1797693072
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's before noon"
+      ],
+      "process_elapsed_ns": 1760212,
+      "status": 0,
+      "tz": "Pacific/Honolulu",
+      "tz_present": true,
+      "utc_high_ns": 1797693072934624063,
+      "utc_low_ns": 1797693072932864306
+    },
+    "go-UTC": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 15,
+          "local_weekday": 5,
+          "offset_seconds": 0,
+          "utc_second": 1797693072
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 3054280,
+      "status": 0,
+      "tz": "UTC",
+      "tz_present": true,
+      "utc_high_ns": 1797693072930175092,
+      "utc_low_ns": 1797693072927121235
+    },
+    "go-empty": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 15,
+          "local_weekday": 5,
+          "offset_seconds": 0,
+          "utc_second": 1797693072
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 2879238,
+      "status": 0,
+      "tz": "",
+      "tz_present": true,
+      "utc_high_ns": 1797693072926962896,
+      "utc_low_ns": 1797693072924084678
+    },
+    "go-unset": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's before noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 5,
+          "local_weekday": 5,
+          "offset_seconds": -36000,
+          "utc_second": 1797693072
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's before noon"
+      ],
+      "process_elapsed_ns": 1949552,
+      "status": 0,
+      "tz": null,
+      "tz_present": false,
+      "utc_high_ns": 1797693072923485813,
+      "utc_low_ns": 1797693072921537663
+    },
+    "release-America-New_York": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's before noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 10,
+          "local_weekday": 5,
+          "offset_seconds": -18000,
+          "utc_second": 1797693074
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's before noon"
+      ],
+      "process_elapsed_ns": 1325240,
+      "status": 0,
+      "tz": "America/New_York",
+      "tz_present": true,
+      "utc_high_ns": 1797693074059094188,
+      "utc_low_ns": 1797693074057769234
+    },
+    "release-Asia-Kathmandu": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 20,
+          "local_weekday": 5,
+          "offset_seconds": 20700,
+          "utc_second": 1797693074
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1258027,
+      "status": 0,
+      "tz": "Asia/Kathmandu",
+      "tz_present": true,
+      "utc_high_ns": 1797693074057534069,
+      "utc_low_ns": 1797693074056276350
+    },
+    "release-Etc-UTC": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 15,
+          "local_weekday": 5,
+          "offset_seconds": 0,
+          "utc_second": 1797693074
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1149841,
+      "status": 0,
+      "tz": "Etc/UTC",
+      "tz_present": true,
+      "utc_high_ns": 1797693074054642792,
+      "utc_low_ns": 1797693074053493217
+    },
+    "release-Europe-Berlin": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 16,
+          "local_weekday": 5,
+          "offset_seconds": 3600,
+          "utc_second": 1797693074
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1344726,
+      "status": 0,
+      "tz": "Europe/Berlin",
+      "tz_present": true,
+      "utc_high_ns": 1797693074060660478,
+      "utc_low_ns": 1797693074059316034
+    },
+    "release-Pacific-Honolulu": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's before noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 5,
+          "local_weekday": 5,
+          "offset_seconds": -36000,
+          "utc_second": 1797693074
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's before noon"
+      ],
+      "process_elapsed_ns": 1172183,
+      "status": 0,
+      "tz": "Pacific/Honolulu",
+      "tz_present": true,
+      "utc_high_ns": 1797693074056058292,
+      "utc_low_ns": 1797693074054886419
+    },
+    "release-UTC": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 15,
+          "local_weekday": 5,
+          "offset_seconds": 0,
+          "utc_second": 1797693074
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1321390,
+      "status": 0,
+      "tz": "UTC",
+      "tz_present": true,
+      "utc_high_ns": 1797693074053405953,
+      "utc_low_ns": 1797693074052084926
+    },
+    "release-empty": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's after noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 15,
+          "local_weekday": 5,
+          "offset_seconds": 0,
+          "utc_second": 1797693074
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's after noon"
+      ],
+      "process_elapsed_ns": 1159274,
+      "status": 0,
+      "tz": "",
+      "tz_present": true,
+      "utc_high_ns": 1797693074051954590,
+      "utc_low_ns": 1797693074050795772
+    },
+    "release-unset": {
+      "allowed": [
+        [
+          "It's the weekend",
+          "It's before noon"
+        ]
+      ],
+      "inspected_local_civil_seconds": [
+        {
+          "fold": 0,
+          "local_hour": 5,
+          "local_weekday": 5,
+          "offset_seconds": -36000,
+          "utc_second": 1797693074
+        }
+      ],
+      "observed": [
+        "It's the weekend",
+        "It's before noon"
+      ],
+      "process_elapsed_ns": 1521351,
+      "status": 0,
+      "tz": null,
+      "tz_present": false,
+      "utc_high_ns": 1797693074050433342,
+      "utc_low_ns": 1797693074048912875
+    }
+  },
+  "oracle": "Python ZoneInfo on exact local TZif bytes and ordered real UTC samples",
+  "rustc": [
+    "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+    "binary: rustc",
+    "commit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf",
+    "commit-date: 2026-02-11",
+    "host: x86_64-unknown-linux-gnu",
+    "release: 1.93.1",
+    "LLVM version: 21.1.8"
+  ],
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "upstream_blob": "42f8eed284f7cb35d70e617428b855914eb4828a",
+  "upstream_sha256": "b2699eb16c0b0bc8a5b7388077e374252c932e8fcf4708352d1a257058815d41",
+  "whole_original_pass": true,
+  "zones": {
+    "America-New_York": {
+      "file": "America/New_York",
+      "kind": "tzif",
+      "len": 3552,
+      "sha256": "e9ed07d7bee0c76a9d442d091ef1f01668fee7c4f26014c0a868b19fe6c18a95"
+    },
+    "Asia-Kathmandu": {
+      "file": "Asia/Kathmandu",
+      "kind": "tzif",
+      "len": 198,
+      "sha256": "fd1b1f79259b0abf24338611262ed7bfa8401221d6d7820586c5ec7e16cf8e83"
+    },
+    "Etc-UTC": {
+      "file": "Etc/UTC",
+      "kind": "tzif",
+      "len": 114,
+      "sha256": "8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2"
+    },
+    "Europe-Berlin": {
+      "file": "Europe/Berlin",
+      "kind": "tzif",
+      "len": 2298,
+      "sha256": "5ee475f71a0fc1a32faeb849f8c39c6e7aa66d6d41ec742b97b3a7436b3b0701"
+    },
+    "Pacific-Honolulu": {
+      "file": "Pacific/Honolulu",
+      "kind": "tzif",
+      "len": 329,
+      "sha256": "7f03d1bf5264e7ab023a2ef9b997ddfc8cb6936692407c770762b9c549523f33"
+    },
+    "UTC": {
+      "kind": "literal-utc"
+    },
+    "empty": {
+      "kind": "literal-utc"
+    },
+    "unset": {
+      "file": "Pacific/Honolulu",
+      "kind": "tzif",
+      "len": 329,
+      "sha256": "7f03d1bf5264e7ab023a2ef9b997ddfc8cb6936692407c770762b9c549523f33"
+    }
+  }
+}

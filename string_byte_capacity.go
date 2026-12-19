@@ -15,6 +15,8 @@ import (
 func (c *Compiler) checkDynamicByteCapacity() {
 	var feature string
 	switch {
+	case c.localSwitchClock != nil:
+		feature = localSwitchClockFeature
 	case len(c.sliceDirectRanges) != 0:
 		feature = c.sliceDirectRangeFeature()
 	case c.scopedIntYieldGraph():

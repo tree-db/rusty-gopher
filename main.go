@@ -60,6 +60,7 @@ type Compiler struct {
 	stockDirectoryFS bool
 	utcClock bool
 	nativeEpoch *nativeEpochPlan
+	localSwitchClock *localSwitchClockPlan
 	nativeRandom *nativeRandomPlan
 	testRecordVectorGraph bool
 	keyedTestRecordVectors map[*ast.CompositeLit]*testRecordVectorLiteral
@@ -1649,6 +1650,7 @@ func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) st
 	return ""
 }
 func (e Emitter) eval(x ast.Expr, want types.Type) string {
+	if code := e.localClockExpr(x); code != "" { return code }
 	if code := e.processInputExpr(x); code != "" { return code }
 	if leaf, ok := x.(*ast.IndexExpr); ok {
 		if read := e.privateAdjacentReads[leaf]; read != "" {
@@ -3283,6 +3285,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
 		switch {
+		case e.c.localSwitchClock != nil:
+			guardedBuiltinGraph = localSwitchClockFeature
 		case len(e.c.sliceDirectRanges) != 0:
 			guardedBuiltinGraph = e.c.sliceDirectRangeFeature()
 		case e.c.scopedIntYieldGraph():
@@ -3820,6 +3824,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		return code
 	}
 	if s, ok := s.(*ast.AssignStmt); ok {
+		if clock := e.c.localSwitchClock; clock != nil {
+			if stamp := clock.decls[s]; stamp != nil { return "let " + e.object(stamp, stamp.Name()) + " = crate::go_local_switch_clock::Stamp::now();\n" }
+		}
 		if e.c.statefulCounterGraph() {
 			if binding, ok := e.c.counterFactories.bindings[s]; ok {
 				return binding.emit(e)
@@ -4274,6 +4281,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var tag types.Type
 		if n.Tag != nil {
 			tag = types.Default(e.p.Info.TypeOf(n.Tag))
+			if clock := e.c.localSwitchClock; clock != nil && clock.switches[n] { tag = types.Typ[types.Int] }
 			ty := e.basic(tag, n.Tag)
 			fmt.Fprintf(&b, "let _g_switch_tag: %s = %s;\n", ty, e.eval(n.Tag, tag))
 		}
@@ -4800,7 +4808,8 @@ func (c *Compiler) emit() {
 	c.collectTerminalExit()
 	c.collectTerminalStringPanic()
 	c.collectNativeFlagCommand()
-	c.collectNativeEpoch()
+	c.collectStockLocalSwitchClock()
+	if c.localSwitchClock == nil { c.collectNativeEpoch() }
 	c.collectNativeLogging()
 	c.collectNativeRegularRead()
 	c.collectNativeRandom()
@@ -4958,6 +4967,7 @@ func (c *Compiler) emit() {
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
 	c.emitNativeEpoch(&top)
+	c.emitLocalSwitchClock(&top)
 	c.emitNativeLogging(&top)
 	c.emitNativeRegularRead(&top)
 	c.emitNativeRandom(&top)
@@ -5106,6 +5116,7 @@ func (c *Compiler) emit() {
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
+							if clock := c.localSwitchClock; clock != nil && clock.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
