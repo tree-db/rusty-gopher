@@ -1,0 +1,38 @@
+{
+  "compiler_sha256": "5fff2722b45cf3e0156f3383212921207f326f5fcc41315b4933c64bab00050e",
+  "compiler_unchanged": true,
+  "counts": {
+    "verified": 21
+  },
+  "go": "go version go1.26.3 linux/amd64",
+  "profile": "default",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8",
+  "schema": "rusty-gopher-gbe-pure-batch-v1",
+  "selected": [
+    "arrays",
+    "base64-encoding",
+    "closures",
+    "errors",
+    "file-paths",
+    "for",
+    "functions",
+    "hello-world",
+    "if-else",
+    "maps",
+    "methods",
+    "multiple-return-values",
+    "recursion",
+    "slices",
+    "sorting",
+    "string-functions",
+    "strings-and-runes",
+    "structs",
+    "values",
+    "variables",
+    "variadic-functions"
+  ],
+  "shard": "1/1",
+  "source_receipt": "git-commit-and-indexed-blobs",
+  "upstream_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "upstream_tree": "b2e29374077e9a7dd44729af89f35cfa415b945f"
+}

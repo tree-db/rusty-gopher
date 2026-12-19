@@ -43,13 +43,14 @@ for case in positive retain-live init-import init-local invalid-source unchanged
     [[ $rust_rc == 0 ]]
     "$c" translate --source "$src" --package . "${mode[@]}" --postprocess none --out "$w/repeat"
     diff -rq "$o/positive-generated" "$w/repeat"
-    python3 - "$o/positive-generated" <<'PY'
+    python3 -I -B - "$o/positive-generated" <<'PY'
 import json, sys
 from pathlib import Path
 src = Path(sys.argv[1])
 record = json.loads((src/'go2rust-test-selection.json').read_text())
 assert sorted(f['name'] for f in record['omitted_example_helpers']) == ['deadA','deadB','unreachableA','unreachableB']
 assert all(f['go'] == 'subject_test.go' and not f['selected'] for f in record['omitted_example_helpers'])
+assert next(f for f in record['omitted_example_helpers'] if f['name'] == 'deadA')['line'] == 30
 assert [f['name'] for f in record['roots'] if f['selected']] == ['ExampleLen']
 text = '\n'.join(p.read_text() for p in (src/'src'/'ported').rglob('*.rs'))
 assert all('g_'+n in text for n in ('activeStart','activeMiddle','ExportedTestUtility','onlyThroughExport','idleTestMethod','IdleTestGlobal'))

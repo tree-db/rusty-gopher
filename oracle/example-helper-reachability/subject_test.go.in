@@ -22,6 +22,7 @@ func activeMiddle() Box { return Box{Count:40+Len()} }
 func ExportedTestUtility() int { return onlyThroughExport() }
 func onlyThroughExport() int { return IdleTestGlobal }
 
+//line virtual-root-selection.go:700
 func TestIgnored(t *testing.T) {
 	deadA()
 }
