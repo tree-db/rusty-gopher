@@ -51,6 +51,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	pointerValueMethodOrderGraph bool
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
 	copyBufferDecls map[*ast.AssignStmt]*copyBufferProjection
 	usesCopyBuffer, usesShortWrite bool
@@ -928,6 +929,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	checkedPointerValueMethods bool
 	mutableRecordEmission bool
 	pureCursor *pureByteCursor
 
@@ -3005,6 +3007,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "local test buffer byte reads"
 		case len(e.c.privateReadOnlyTestBytes) != 0:
 			guardedBuiltinGraph = "private contents-only test byte conversions"
+		case e.c.pointerValueMethodOrderGraph:
+			guardedBuiltinGraph = "implicit record value receivers"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -3912,6 +3916,9 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 		} else {
 			e.reject(n, "implicit pointer receiver requires a named local record or slice slot")
 		}
+	} else if r := e.pointerValueMethodRecord(m); r != nil {
+		rt = e.receiverType(r, n)
+		host = e.pointerValueMethodSnapshot(n, sel)
 	} else {
 		if m.Indirect() || !types.Identical(m.Recv(), sig.Recv().Type()) {
 			e.reject(n, "promoted, interface or pointer calls are not direct value-receiver calls")
@@ -4144,6 +4151,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	e.checkNamedArrayReturns(f.Body, sig.Results())
 	e.checkIOOwnershipStores(f.Body)
+	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && !e.test && e.genericName == ""
 	e.checkMapOrder(f.Body)
 	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if e.typedRecover != nil {
@@ -4281,6 +4289,7 @@ func (c *Compiler) emit() {
 	c.collectSliceDirectRanges()
 	c.collectGenericCalls()
 	c.collectRecords()
+	c.collectPointerValueMethodOrder()
 	c.collectTestAggregateSliceOrder()
 	c.collectPlainAliasOrder()
 	c.collectSortInterfaceOrder()
