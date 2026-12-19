@@ -21,6 +21,7 @@ release: 1.93.1
 LLVM version: 21.1.8
 """
 ORIGINAL = {
+    "channels": "e9e529e8e51aab0ffe37ca6a9a87c17d5c691d5d807a085f1ad70c0c5e4fd106",
     "channel-buffering": "6f79aec915ed516c6b44809d22c1a93259c4c29f6520522cf95f32c354cd9fa2",
     "channel-directions": "57f24a91827b584354f9cb0547f0d0847246ae821f7ab70c420c0829fd63c92f",
     "range-over-channels": "28b0c821c5abab03d502954325bec2ba75af27474973be9dcf5bcb9210c2fd24",
@@ -28,6 +29,13 @@ ORIGINAL = {
 }
 PREFIX = 'package main\nimport "fmt"\n'
 CONTROL = {
+    "thread-owned-string": PREFIX + r'''
+func main() {
+ c := make(chan string, 2)
+ go func() { c <- "x\x00\xff" }()
+ value := <-c
+ fmt.Println(value)
+}''',
     "alias-and-closed": PREFIX + r'''
 func push(c chan<- string, x string) { c <- x }
 func main() {
@@ -67,6 +75,8 @@ func main() {
 }''',
 }
 REFUSE = {
+    "worker-two-sends": 'c:=make(chan int); go func(){c<-1;c<-2}(); x:=<-c; _=x',
+    "worker-unmatched": 'c:=make(chan int); other:=make(chan int); go func(){c<-1}(); x:=<-other; _=x',
     "rendezvous-send": 'c:=make(chan int); c<-1',
     "rendezvous-recv": 'c:=make(chan int); x:=<-c; _=x',
     "full-send": 'c:=make(chan int,1); c<-1; c<-2',
@@ -80,6 +90,8 @@ REFUSE = {
     "escaped-channel": 'c:=make(chan int,1); _=[]chan int{c}',
 }
 REFUSAL_REASONS = {
+    "worker-two-sends": "unsupported control flow or potential channel escape",
+    "worker-unmatched": "unsupported control flow or potential channel escape",
     "rendezvous-send": "send would panic or block",
     "rendezvous-recv": "receive would block",
     "full-send": "send would panic or block",

@@ -124,7 +124,11 @@ func (c *Compiler) collectBoundedChannels() {
 		if main == nil {
 			return
 		}
-		a.fun(main, nil)
+		if code := a.oneShotWorker(main); code != "" {
+			a.code[main] = code
+		} else {
+			a.fun(main, nil)
+		}
 		for _, f := range p.Files {
 			for _, d := range f.Decls {
 				if fn, ok := d.(*ast.FuncDecl); ok && a.code[fn] == "" {
