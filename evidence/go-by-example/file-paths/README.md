@@ -18,3 +18,9 @@ PASS (Go and Go-free Rust debug/release): unchanged File Paths; 34 unary and 115
 These captures attest to the isolated compiler named above. The integration
 on the qualified Methods base retains the source and artifacts, but does not
 claim a new combined-tree replay.
+
+Later integration into the qualified Values tree explicitly fences the
+adapter to stock Go 1.26.3 Linux/amd64 v1 and adds version/profile rejection
+controls. These retained Rust files and receipts still come from the isolated
+Go 1.26.3 replay named above; they do not attest to a run of the new compiler
+or its revised profile manifest.

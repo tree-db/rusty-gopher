@@ -111,9 +111,22 @@ func (c *Compiler) recordFloatProfile() {
 	if c.usesShortFloatDiag {
 		adapters = append(adapters, "shortest binary64 diagnostics for selected tests")
 	}
+	if c.usesDefaultFloatPrint32 || c.usesDefaultFloatPrint64 {
+		excludes = "NaN payloads, " + castExclusion + ", production float formatting outside the explicitly listed adapters"
+		if c.usesDefaultFloatPrint32 {
+			adapters = append(adapters, "default builtin binary32 output in direct fmt.Println statements")
+		}
+		if c.usesDefaultFloatPrint64 {
+			adapters = append(adapters, "default builtin binary64 output in direct fmt.Println statements")
+		}
+	}
 	if c.usesFloat32 {
 		adapters = append(adapters, "binary32 storage, comparison and explicit binary32/binary64 conversion")
-		excludes += "; binary32 arithmetic, formatting and dynamic integer conversion"
+		if c.usesDefaultFloatPrint32 {
+			excludes += "; binary32 arithmetic, other formats and dynamic integer conversion"
+		} else {
+			excludes += "; binary32 arithmetic, formatting and dynamic integer conversion"
+		}
 	}
 	receipt, err := json.MarshalIndent(struct {
 		Version    string   `json:"go_profile"`

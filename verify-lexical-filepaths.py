@@ -15,6 +15,8 @@ import tempfile
 
 UPSTREAM_SHA = "c36d61ae8a805c0c36f3c41f0d68e4f03128a026b0f74de5751d9d162f13bd7b"
 FEATURE = "Linux lexical filepath"
+PROFILE = "go1.26.3-linux-amd64-v1"
+PROFILE_FIELDS = ["GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS"]
 EXPECTED = (b"p: dir1/dir2/filename\ndir1/filename\ndir1/filename\n"
             b"Dir(p): dir1/dir2\nBase(p): filename\nfalse\ntrue\n.json\nconfig\nt/file\n../c/t/file\n")
 
@@ -43,6 +45,27 @@ def rust_env(base, env):
     rs = dict(env, PATH=str(tools), HOME=str(home), RUSTFLAGS="-Awarnings")
     rs.pop("GOROOT", None)
     return rs
+
+
+def profile_shim(directory, env, field, reported):
+    # Delegate all real compiler work to the pinned Go binary. Change only
+    # one 'go env' result to test the adapter gate, not an older Go runtime.
+    directory.mkdir()
+    real_go = shutil.which("go", path=env["PATH"])
+    assert real_go
+    shim = directory / "go"
+    shim.write_text(f"""#!{sys.executable}
+import json, os, subprocess, sys
+argv = [{real_go!r}, *sys.argv[1:]]
+if sys.argv[1:] == {["env", "-json", *PROFILE_FIELDS]!r}:
+    fields = json.loads(subprocess.check_output(argv))
+    fields[{field!r}] = {reported!r}
+    print(json.dumps(fields))
+else:
+    os.execv(argv[0], argv)
+""")
+    shim.chmod(0o755)
+    return dict(env, PATH=str(directory) + os.pathsep + env["PATH"])
 
 
 def goquote(path):
@@ -151,9 +174,26 @@ func poke(b []byte) int { b[0] = 7; return 3 }
 func prior(n int, b []byte) int { return 10/n + poke(b) }
 ''')}), "a_prior.go", FEATURE + " graph mixes calls with potentially trapping operands"),
     }
+    profiles = {"GOVERSION": "go1.25.1", "GOOS": "darwin", "GOARCH": "arm64",
+                "GOAMD64": "v3", "GOEXPERIMENT": "loopvar", "GOFLAGS": "-trimpath"}
     with tempfile.TemporaryDirectory(prefix="lexical-paths-") as tmp:
         work = Path(tmp)
         native = None if go_only else rust_env(work, env)
+        if not go_only:
+            for field, reported in profiles.items():
+                base = work / ("profile-" + field.lower())
+                source, out = base / "go", base / "rust"
+                source.mkdir(parents=True)
+                (source / "go.mod").write_text("module example.invalid/lexpaths/profile\n\ngo 1.26.3\n")
+                (source / "main.go").write_bytes(simple('_ = fp.Join("a","b")'))
+                options = [str(binary), "translate", "--source", str(source), "--package", ".",
+                           "--tests", "omit", "--postprocess", "none", "--out", str(out)]
+                proc = run(options, base, profile_shim(base / "bin", env, field, reported), status=2)
+                diag = json.loads(proc.stderr)
+                assert diag["code"] == "unsupported" and diag["path"] == "main.go", diag
+                assert FEATURE + " requires profile " + PROFILE in diag["detail"], diag
+                assert f"want {field}=" in diag["detail"] and f"got {json.dumps(reported)}" in diag["detail"], diag
+                assert not os.path.lexists(out)
         cases = [(k, {filename: source}, (filename, guards), None)
                  for k, (filename, source, guards) in positives.items()]
         cases += [(k, files, None, (path, reason)) for k, (files, path, reason) in negatives.items()]
@@ -194,6 +234,7 @@ func prior(n int, b []byte) int { return 10/n + poke(b) }
             assert manifest[0]["sha256"] == hashlib.sha256(files[filename]).hexdigest()
             assert (out / manifest[0]["rust"]).is_file()
             receipt = json.loads((out / "go2rust-lexical-filepath.json").read_text())
+            assert receipt["profile"] == PROFILE, receipt
             assert receipt["constant_rel_nil_error_guards"] == guards, receipt
             assert receipt["operations"] == ["join", "dir", "is_abs", "ext", "rel", "trim_suffix"], receipt
             shutil.rmtree(source)
@@ -201,7 +242,8 @@ func prior(n int, b []byte) int { return 10/n + poke(b) }
                 rust = run(["cargo", "run", "--offline", "--locked", "--quiet", *flags], out, native)
                 assert (go.stdout, go.stderr) == (rust.stdout, rust.stderr), (key, flags, go, rust)
     qualifier = "Go only" if go_only else "Go and Go-free Rust debug/release"
-    print(f"PASS ({qualifier}): unchanged File Paths; {path_count} unary and {path_count**2} path pairs; {len(negatives)} valid-Go boundaries")
+    fences = "" if go_only else f"; {len(profiles)} profile metadata refusals"
+    print(f"PASS ({qualifier}): unchanged File Paths; {path_count} unary and {path_count**2} path pairs; {len(negatives)} valid-Go boundaries{fences}")
 
 
 if __name__ == "__main__":

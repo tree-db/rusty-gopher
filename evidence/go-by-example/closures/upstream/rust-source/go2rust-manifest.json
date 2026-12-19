@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "closures.go",
+      "rust": "src/ported/closures.rs",
+      "package": "example.invalid/counter/upstream",
+      "role": "production",
+      "sha256": "0f2810ab24f1db02e2492105409e75c035fee4f75fd11416cc7d86a5ce997b66"
+    }
+  ],
+  "not_selected": null
+}

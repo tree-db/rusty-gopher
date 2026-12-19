@@ -52,6 +52,7 @@ type Package struct {
 }
 type Compiler struct {
 	pointerValueMethodOrderGraph bool
+	counterFactories *counterPlans
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
 	copyBufferDecls map[*ast.AssignStmt]*copyBufferProjection
 	usesCopyBuffer, usesShortWrite bool
@@ -404,6 +405,11 @@ type Compiler struct {
 	usesFixedFloatString bool
 	usesShortFloatDiag   bool
 	allowHostTrig        bool
+
+	defaultFloatPrintSites  map[*ast.CallExpr]bool
+	usesGoShortestFloat     bool
+	usesDefaultFloatPrint32  bool
+	usesDefaultFloatPrint64  bool
 
 	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
@@ -2061,6 +2067,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if e.c.statefulCounterGraph() {
+			if v := e.c.counterFactories.calls[n]; v != nil {
+				return e.object(v, v.Name()) + "()"
+			}
+		}
 		if p := e.c.lexicalPaths; p != nil && p.relGuardPanics[n] {
 			return "unreachable!(\"proved nil error after constant Linux filepath.Rel\")"
 		}
@@ -2974,6 +2985,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		switch {
 		case len(e.c.sliceDirectRanges) != 0:
 			guardedBuiltinGraph = e.c.sliceDirectRangeFeature()
+		case e.c.statefulCounterGraph():
+			guardedBuiltinGraph = statefulCounterFeature
 		case e.c.lexicalPaths != nil:
 			guardedBuiltinGraph = lexicalPathFeature
 		case len(e.c.inlineTestBoolCalls) != 0:
@@ -3024,6 +3037,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "private contents-only test byte conversions"
 		case e.c.pointerValueMethodOrderGraph:
 			guardedBuiltinGraph = "implicit record value receivers"
+		case len(e.c.defaultFloatPrintSites) != 0:
+			guardedBuiltinGraph = "native default floating stdout formatting"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
@@ -3408,6 +3423,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	if s, ok := s.(*ast.AssignStmt); ok {
+		if e.c.statefulCounterGraph() {
+			if binding, ok := e.c.counterFactories.bindings[s]; ok {
+				return binding.emit(e)
+			}
+		}
 		if p := e.c.copyBufferDecls[s]; p != nil {
 			return "let " + e.object(p.local, p.local.Name()) + " = " + e.eval(p.value, p.target) + ";\n"
 		}
@@ -3469,6 +3489,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
 		if out := e.emitFixedIntArrayPrint(n); out != "" {
+			return out
+		}
+		if out := e.emitDefaultFloatPrint(n); out != "" {
 			return out
 		}
 		if out := e.emitIntSliceTestPrintln(n); out != "" {
@@ -3968,6 +3991,11 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if e.c.counterFactories != nil {
+		if factory := e.c.counterFactories.factories[f]; factory != nil {
+			return factory.emit(f), true
+		}
+	}
 	if (f.Type.TypeParams != nil && e.genericName == "") || f.Body == nil || (f.Recv == nil && f.Name.Name == "init") {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
@@ -4224,6 +4252,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectCounterFactories()
 	c.collectLexicalPaths()
 	c.collectDecimalUint64Order()
 	c.collectPrivateReadOnlyTestBytes()
@@ -4247,6 +4276,7 @@ func (c *Compiler) emit() {
 	c.collectNativePCG()
 	c.collectNativeLegacyRand()
 	c.collectWrappedErrorOrder()
+	c.collectDefaultFloatPrints()
 	c.collectSliceClearOrder()
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()
@@ -4422,7 +4452,8 @@ func (c *Compiler) emit() {
 								symbol = flatMethodName(v, d.Name.Name)
 							}
 						}
-						if c.testHelpers[p.Info.Defs[d.Name].(*types.Func)] != nil || e.c.privateRecordSignature(p.Info.Defs[d.Name].Type().(*types.Signature)) {
+						if c.testHelpers[p.Info.Defs[d.Name].(*types.Func)] != nil || e.c.privateRecordSignature(p.Info.Defs[d.Name].Type().(*types.Signature)) ||
+						c.statefulCounterGraph() && c.counterFactories.factories[d] != nil {
 							internalNames = append(internalNames, symbol)
 						} else {
 							names = append(names, symbol)
@@ -4772,6 +4803,10 @@ func (c *Compiler) emit() {
 	c.emitRuneUnicode(&top)
 	if c.usesShortFloatDiag {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], shortFloatTestRuntime...)
+	}
+	c.emitGoShortestFloatRuntime()
+	if c.usesDefaultFloatPrint32 || c.usesDefaultFloatPrint64 {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], defaultFloatPrintRuntime...)
 	}
 	if c.usesSharpUnicode {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], sharpUnicodeRuntime...)

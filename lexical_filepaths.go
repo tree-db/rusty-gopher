@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -12,7 +13,10 @@ import (
 	"strings"
 )
 
-const lexicalPathFeature = "Linux lexical filepath"
+const (
+	lexicalPathFeature = "Linux lexical filepath"
+	lexicalPathProfile = "go1.26.3-linux-amd64-v1"
+)
 
 type lexicalPathKind string
 
@@ -127,14 +131,7 @@ func (c *Compiler) collectLexicalPaths() {
 	if !first.IsValid() {
 		return // TrimSuffix is confined to the checked lexical-path graph.
 	}
-	cmd := exec.Command("go", "env", "GOOS")
-	cmd.Dir = c.root
-	if c.workspaceOff {
-		cmd.Env = append(os.Environ(), "GOWORK=off")
-	}
-	if got, err := cmd.Output(); err != nil || strings.TrimSpace(string(got)) != "linux" {
-		c.bad(first, "unsupported", lexicalPathFeature+" requires GOOS=linux")
-	}
+	c.requireLexicalPathProfile(first)
 	c.lexicalPaths = plan
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
@@ -151,6 +148,36 @@ func (c *Compiler) collectLexicalPaths() {
 				}
 				return true
 			})
+		}
+	}
+}
+
+// Rel's cleanup of the constructed relative path is version-sensitive.
+// Qualify the same stock toolchain profile as the byte-exact Go oracle;
+// operating-system path conventions alone do not prove that behavior.
+func (c *Compiler) requireLexicalPathProfile(at token.Pos) {
+	want := [][2]string{
+		{"GOVERSION", "go1.26.3"}, {"GOOS", "linux"}, {"GOARCH", "amd64"},
+		{"GOAMD64", "v1"}, {"GOEXPERIMENT", ""}, {"GOFLAGS", ""},
+	}
+	args := []string{"env", "-json"}
+	for _, v := range want {
+		args = append(args, v[0])
+	}
+	cmd := exec.Command("go", args...)
+	cmd.Dir = c.root
+	if c.workspaceOff {
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+	}
+	raw, err := cmd.Output()
+	var got map[string]string
+	if err != nil || json.Unmarshal(raw, &got) != nil {
+		c.bad(at, "unsupported", lexicalPathFeature+" requires profile "+lexicalPathProfile+"; cannot read Go environment")
+	}
+	for _, v := range want {
+		if observed, found := got[v[0]]; !found || observed != v[1] {
+			c.bad(at, "unsupported", fmt.Sprintf("%s requires profile %s; want %s=%q, got %q",
+				lexicalPathFeature, lexicalPathProfile, v[0], v[1], observed))
 		}
 	}
 }
@@ -283,10 +310,11 @@ func (c *Compiler) emitLexicalPaths(top *strings.Builder) {
 		}
 	}
 	stamp := struct {
-		Profile string   `json:"profile"`
-		Ops     []string `json:"operations"`
-		Guards  int      `json:"constant_rel_nil_error_guards"`
-	}{"linux lexical slash paths; no filesystem; no reachable panic(error)", ops, len(p.relGuardPanics)}
+		Profile  string   `json:"profile"`
+		Behavior string   `json:"behavior"`
+		Ops      []string `json:"operations"`
+		Guards   int      `json:"constant_rel_nil_error_guards"`
+	}{lexicalPathProfile, "byte paths; no filesystem; no reachable panic(error)", ops, len(p.relGuardPanics)}
 	raw, err := json.Marshal(stamp)
 	if err != nil {
 		fail("lexical-filepath-manifest", err.Error())

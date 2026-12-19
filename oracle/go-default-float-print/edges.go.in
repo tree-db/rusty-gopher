@@ -1,0 +1,27 @@
+package main
+
+import "fmt"
+
+func note(v int) int {
+	fmt.Println("arg", v)
+	return v
+}
+
+func main() {
+	z := 0.0
+	negativeZero := -z
+	nan := z / z
+	inf := 1.0 / z
+
+	// Round-to-nearest compatibility at normal powers of two, true
+	// binary32 (not widened first), smallest subnormals and exponent cuts.
+	fmt.Println(float32(0.000244140625), float32(-0.000244140625), float32(1.4012984e-45), 4.9406564584124654e-324)
+	fmt.Println(0.0001, 0.00001, 999999.0, 1000000.0)
+	fmt.Println(negativeZero, z, -inf, inf, nan)
+	fmt.Println(float32(negativeZero), float32(-inf), float32(inf), float32(nan))
+
+	// String bytes need not be UTF-8. Calls print before the enclosing
+	// Println writes the combined line with all of its separators.
+	fmt.Println(1.25, note(7), " + ", note(9), true, "\xff", -3)
+	fmt.Println("end", 2.5, "next", 3.25)
+}
