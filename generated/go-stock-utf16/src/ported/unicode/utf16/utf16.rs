@@ -92,18 +92,18 @@ return {let _g_view_host = &((g_a).clone()); let _g_view_bound1 = g_n; _g_view_h
 pub fn g_AppendRune(mut g_a: crate::go_slice::Slice<u16>, mut g_r: i32) -> crate::go_slice::Slice<u16> {
 'go_switch_2866: {
 if ((((0i32) <= g_r) && (g_r < (55296i32)))) || ((((57344i32) <= g_r) && (g_r < (65536i32)))) {
-return ((g_a).clone()).append_values(vec![(g_r as u16)], 2, false);
+return g_a.append_terminal_words(&[(g_r as u16)]);
 break 'go_switch_2866;
 }
 if ((((65536i32) <= g_r) && (g_r <= (1114111i32)))) {
 let (_gr0, _gr1) = crate::p_fd1170f498994c7d::g_EncodeRune(g_r);
 let mut g_r1: i32 = _gr0;
 let mut g_r2: i32 = _gr1;
-return ((g_a).clone()).append_values(vec![(g_r1 as u16), (g_r2 as u16)], 2, false);
+return g_a.append_terminal_words(&[(g_r1 as u16), (g_r2 as u16)]);
 break 'go_switch_2866;
 }
 }
-return ((g_a).clone()).append_values(vec![(65533u16)], 2, false);
+return g_a.append_terminal_words(&[(65533u16)]);
 }
 pub fn g_Decode(mut g_s: crate::go_slice::Slice<u16>) -> crate::go_slice::Slice<i32> {
 let mut g_buf: crate::go_slice::Slice<i32> = { let _g_mk_len = (0i64); let _g_mk_cap = (64i64); <crate::go_slice::Slice<i32>>::make(usize::try_from(_g_mk_len).expect("slice length out of range"), Some(usize::try_from(_g_mk_cap).expect("slice capacity out of range"))) };

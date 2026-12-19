@@ -1,0 +1,36 @@
+package scope
+
+func Mixed(a []uint16, r rune, double bool) []uint16 {
+	if double {
+		other := r + 1
+		return append(a, uint16(r), uint16(other))
+	}
+	return append(a, uint16(r))
+}
+
+func Alias(a []uint16, r rune, double bool) []uint16 {
+	other := a
+	if double {
+		return append(a, uint16(r), uint16(r))
+	}
+	return append(other, uint16(r))
+}
+
+func Wider(a []uint16, r int64, double bool) []uint16 {
+	if double {
+		return append(a, uint16(r), uint16(r))
+	}
+	return append(a, uint16(r))
+}
+
+func viaCall(r rune) uint16 { return uint16(r) }
+func Call(a []uint16, r rune, double bool) []uint16 {
+	if double {
+		return append(a, viaCall(r), uint16(r))
+	}
+	return append(a, uint16(r))
+}
+
+func OneWidth(a []uint16, r rune) []uint16 {
+	return append(a, uint16(r))
+}

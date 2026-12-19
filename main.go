@@ -154,6 +154,7 @@ type Compiler struct {
 	usesStringAppend bool
 	stackAppendSites         map[*ast.CallExpr]bool
 	usesTerminalByteAppend  bool
+	usesTerminalWordAppend  bool
 	usesLegacyStackAppend    bool
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
@@ -1108,6 +1109,7 @@ type Emitter struct {
 	byteFillLoop *ast.RangeStmt
 	byteLoopMoves map[*ast.CallExpr]*types.Var
 	terminalByteAppend *terminalByteAppendPlan
+	terminalWordAppend map[*ast.CallExpr]*types.Var
 	receiverEndianReads map[*ast.CallExpr]receiverEndianWindow
 	localRuneHeaderMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
@@ -2571,6 +2573,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				var v []string
 				for _, a := range n.Args[1:] {
 					v = append(v, e.eval(a, q.Elem()))
+				}
+				if donor := e.terminalWordAppend[n]; donor != nil {
+					place := e.object(donor, donor.Name())
+					if host == "("+place+").clone()" {
+						e.c.usesTerminalWordAppend = true
+						return place + ".append_terminal_words(&[" + strings.Join(v, ", ") + "])"
+					}
 				}
 				// The receiver is evaluated first; the stack array then materializes
 				// every operand exactly once before any destination backing is borrowed.
@@ -4484,9 +4493,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.byteFillLoop = e.planByteFill(f, sig)
 	e.pureCursor = e.planPureByteCursor(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
-	e.terminalByteAppend = nil
+	e.terminalByteAppend, e.terminalWordAppend = nil, nil
 	if e.production() && e.genericName == "" && e.c.heapClasses != "" {
 		e.terminalByteAppend = planTerminalByteAppend(e.p, f, sig, e.slots)
+		e.terminalWordAppend = planTerminalWordAppends(e.p, f, sig, e.slots)
 	}
 	e.localRuneHeaderMoves = nil
 	if !e.test && e.genericName == "" && e.c.heapClasses != "" {
@@ -5566,11 +5576,14 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			legacyBorrowed := c.usesLegacyStackAppend || c.usesBoundedByteArrayAppend || c.usesStringAppend
-			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed
+			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(borrowed, !legacyBorrowed)
 		}
 		if c.usesTerminalByteAppend {
 			ts += terminalByteAppendRuntime
+		}
+		if c.usesTerminalWordAppend {
+			ts += terminalWordAppendRuntime
 		}
 		if c.usesPointerZeroTail {
 			ts += pointerZeroTailRuntime
