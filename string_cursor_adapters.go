@@ -17,6 +17,7 @@ const (
 	decodeRuneFromString
 	stringCountSingleton
 	stringLastIndexSingleton
+	stringUTF8Valid
 )
 
 func stringBytealgImport(p *Package, path string) bool {
@@ -46,6 +47,11 @@ func (e Emitter) stringCursorFor(f *types.Func) stringCursorKind {
 	case "internal/bytealg.LastIndexByteString":
 		if validByteSearch && stringBytealgImport(e.p, f.Pkg().Path()) {
 			return stringLastIndexByte
+		}
+	case "unicode/utf8.ValidString":
+		if e.c.hasStandardAuditUTF8 && sig.TypeParams().Len() == 0 && sig.Params().Len() == 1 &&
+			sig.Results().Len() == 1 && types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool]) {
+			return stringUTF8Valid
 		}
 	case "unicode/utf8.DecodeRuneInString":
 		if sig.Params().Len() == 1 && sig.Results().Len() == 2 &&
@@ -141,8 +147,39 @@ func (c *Compiler) collectStringSingletonOrder() bool {
 	return false
 }
 
+// The first cursor encountered may be an older DecodeRuneInString call.
+// Look independently for the new UTF-8 operation so that grouped
+// builtin refusal is active in preceding declarations and sibling files.
+func (c *Compiler) collectRawTextPrimitiveOrder() bool {
+	if !c.hasStandardAuditUTF8 {
+		return false
+	}
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		e := Emitter{c: c, p: p}
+		for _, file := range p.Files {
+			found := false
+			ast.Inspect(file, func(n ast.Node) bool {
+				if found {
+					return false
+				}
+				if call, ok := n.(*ast.CallExpr); ok {
+					k := e.stringCursorFor(c.standardImportedFunc(p, call))
+					found = k == stringUTF8Valid
+				}
+				return !found
+			})
+			if found {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *Compiler) collectStringCursorOrder() {
-	if c.collectStringSingletonOrder() {
+	c.rawTextPrimitiveOrder = c.collectRawTextPrimitiveOrder()
+	if singleton := c.collectStringSingletonOrder(); singleton || c.rawTextPrimitiveOrder || c.boundedRunePrefixOrder {
 		c.stringCursorOrder = true
 		return
 	}
@@ -177,12 +214,19 @@ func (e Emitter) stringCursorCall(n *ast.CallExpr) string {
 		return ""
 	}
 	args := n.Args
-	if n.Ellipsis.IsValid() || (k == decodeRuneFromString && len(args) != 1) || (k != decodeRuneFromString && len(args) != 2) {
+	arity := 2
+	if k == decodeRuneFromString || k == stringUTF8Valid {
+		arity = 1
+	}
+	if n.Ellipsis.IsValid() || len(args) != arity {
 		e.reject(n, "invalid typed string cursor adapter call")
 	}
 	e.checkSiblingTrapOrder(args, "string cursor arguments mix calls with potentially trapping operands")
 	e.c.stringCursors |= k
 	input := e.eval(args[0], types.Typ[types.String])
+	if k == stringUTF8Valid {
+		return "crate::go_string_cursor::valid_utf8_string(" + input + ")"
+	}
 	if k == decodeRuneFromString {
 		return "crate::go_string_cursor::decode_first(" + input + ")"
 	}
@@ -225,6 +269,7 @@ func (c *Compiler) emitStringCursors(top *strings.Builder) {
 		{stringIndexByte, "internal/bytealg.IndexByteString", indexByteStringRuntime},
 		{stringLastIndexByte, "internal/bytealg.LastIndexByteString", lastIndexByteStringRuntime},
 		{decodeRuneFromString, "unicode/utf8.DecodeRuneInString", decodeRuneFromStringRuntime},
+		{stringUTF8Valid, "unicode/utf8.ValidString (Rust std::str::from_utf8)", stringUTF8ValidRuntime},
 		{stringCountSingleton, "strings.Count (single-byte constant)", stringCountByteRuntime},
 		// Use precisely the existing last_index_byte implementation.
 		// It is appended separately only if a stock bytealg caller has
@@ -269,5 +314,11 @@ pub(crate) fn decode_first(input: Str) -> (i32, i64) {
     if b.is_empty() { return (0xfffd, 0); }
     let (r, width) = crate::go_string::raw_rune(b);
     (r, width as i64)
+}
+`
+
+const stringUTF8ValidRuntime = `
+pub(crate) fn valid_utf8_string(input: Str) -> bool {
+    std::str::from_utf8(input.bytes()).is_ok()
 }
 `

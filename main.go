@@ -297,6 +297,8 @@ type Compiler struct {
 	stringScans                     stringScans
 	stringCursors                   stringCursorKind
 	stringCursorOrder               bool
+	rawTextPrimitiveOrder           bool
+	boundedRunePrefixOrder          bool
 	utf8RuneOps                     utf8RuneOperation
 	utf8RuneCodecOrder              bool
 	paddedDecimalOrder              bool
@@ -2900,6 +2902,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "strings.Compare"
 		case e.c.stringSingletonOrder:
 			guardedBuiltinGraph = "single-byte string operations"
+		case e.c.rawTextPrimitiveOrder || e.c.boundedRunePrefixOrder:
+			guardedBuiltinGraph = "guarded text snapshots or raw text primitives"
 		case e.c.namedSortFuncOrder:
 			guardedBuiltinGraph = "named slices.SortFunc callbacks"
 		case len(e.c.localTestBufferReads) != 0:

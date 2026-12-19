@@ -1,0 +1,9 @@
+Repository: https://github.com/Coder8124/logos
+Commit: b125d2d9f3a7f5f1a98d850252ade2b61f76474b
+Selected complete upstream directory: internal/text (text.go, text_test.go).
+The exact two Go files and LICENSE are retained verbatim; source-lock.json records Git blob identities.
+The original module and sum files are recorded as go.mod.upstream and go.sum.upstream.
+The isolated witness retains the upstream module path but uses an explicitly synthetic minimal go.mod:
+the upstream module requires Go 1.26.11 and dependencies used elsewhere, while the two-file
+text package imports only the standard library. Do not read this result as parity for the
+full upstream module, dependencies, or execution under Go 1.26.11.

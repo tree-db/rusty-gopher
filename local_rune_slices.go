@@ -75,6 +75,8 @@ func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
 		return
 	}
 	views := localRuneViewOwners(p, body)
+	bounded := boundedRuneSnapshots(p, body)
+	usedBounded := false
 	headerSource := func(x ast.Expr) *types.Var {
 		if view, ok := ast.Unparen(x).(*ast.SliceExpr); ok {
 			return views[view]
@@ -112,6 +114,14 @@ func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
 				return n.Op != token.AND
 			}
 			return true
+		}
+		if view, ok := up[x].(*ast.SliceExpr); ok && view.X == x && bounded[view] == obj(id) {
+			arg := fixtureOuter(view, up)
+			if call, ok := up[arg].(*ast.CallExpr); ok && runeSnapshotInput(p, call) == arg {
+				usedBounded = true
+				return true
+			}
+			return false
 		}
 		if view, ok := up[x].(*ast.SliceExpr); ok && view.X == x && views[view] == obj(id) {
 			x = fixtureOuter(view, up)
@@ -162,6 +172,7 @@ func (c *Compiler) collectLocalRuneBody(p *Package, body *ast.BlockStmt) {
 		return valid
 	})
 	if valid {
+		c.boundedRunePrefixOrder = c.boundedRunePrefixOrder || usedBounded
 		if c.localRuneSlices == nil {
 			c.localRuneSlices = map[*ast.CallExpr]ast.Expr{}
 		}
