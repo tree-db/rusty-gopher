@@ -165,4 +165,6 @@ def main():
         "compiler_sha256":q.compiler_sha,"results":rows},indent=2)+"\n")
 
 if __name__=="__main__":
+    if not __debug__:
+        raise SystemExit("Python assertions must be enabled")
     main()
