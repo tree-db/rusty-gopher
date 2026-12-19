@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "regular-expressions.go",
+      "rust": "src/ported/regular-expressions.rs",
+      "package": "example.invalid/regex/original",
+      "role": "production",
+      "sha256": "061619299ede25698866c615f0a215d0188c38b8cb6f6f056a0996bffe239088"
+    }
+  ],
+  "not_selected": null
+}
