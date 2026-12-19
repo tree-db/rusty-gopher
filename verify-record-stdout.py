@@ -101,7 +101,7 @@ def main():
         "addressed_value_with_mutating_call": (
             program('seed := card{amount: 7}; current := &seed; fmt.Println(seed, change(current))',
                     card + '\nfunc change(rec *card) int { rec.amount = 9; return 23 }'),
-            FEATURE + " with sibling calls requires stable locals or direct calls over them"),
+            "separate a map, pointer or slice read from sibling calls into separate statements"),
         "sibling_trap": (
             program('r := card{}; d := 10; b := []byte{0}; fmt.Println(r, 3/d + touch(b))',
                     card + '\nfunc touch(b []byte) int { b[0]=1; return 4 }'),
