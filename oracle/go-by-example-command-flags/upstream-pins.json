@@ -1,0 +1,13 @@
+{
+  "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "files": {
+    "examples/command-line-flags/command-line-flags.go": {
+      "git_blob": "16412cd0d2f8b8b8ed6005c8391c1d6f3df09e36",
+      "sha256": "3038d81a4af1f57c4b82bc5bfe66253eba0fd2a872afeb602a8af2c12eb1da25"
+    },
+    "examples/command-line-subcommands/command-line-subcommands.go": {
+      "git_blob": "e2d41edc6ada1263f05342f9b3449f60c61ee516",
+      "sha256": "31712b78e12412b679bc86e038fa3356e74494c70a0455e5a6ee1137471cc6d8"
+    }
+  }
+}
