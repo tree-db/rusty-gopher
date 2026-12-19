@@ -151,7 +151,9 @@ def main():
                 ledger["refusals"][case] = refusal(gen,("--utc-clock",),"unsupported import time")
                 continue
             if case == "original":
-                ledger["refusals"]["no-profile"] = refusal(d/"default",(),"closed UTC epoch clock requires explicit --utc-clock")
+                default = d/"default"
+                run((*cmd,"--out",default),env,d)
+                assert (default/"go2rust-ambient-epoch-profile.json").is_file()
             run((*cmd,"--utc-clock","--out",gen),env,d)
             file, = json.loads((gen/"go2rust-manifest.json").read_bytes())["files"]
             assert file["sha256"] == hashlib.sha256(code).hexdigest()

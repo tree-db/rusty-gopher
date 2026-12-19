@@ -1,0 +1,406 @@
+{
+  "absolute_binding": {
+    "(empty)": "retained explicit UTC",
+    "(unset)": "matched canonical absolute file",
+    "/etc/localtime": "matched canonical absolute file",
+    "/usr/share/zoneinfo/America/New_York": "matched canonical absolute file",
+    ":/usr/share/zoneinfo/America/New_York": "matched canonical absolute file",
+    ":America/New_York": "matched canonical absolute file",
+    "America/Los_Angeles": "matched canonical absolute file",
+    "America/New_York": "matched canonical absolute file",
+    "Asia/Kathmandu": "matched canonical absolute file",
+    "Australia/Lord_Howe": "matched canonical absolute file",
+    "Etc/UTC": "matched canonical absolute file",
+    "Europe/Amsterdam": "matched canonical absolute file",
+    "Pacific/Honolulu": "matched canonical absolute file",
+    "UTC": "retained explicit UTC"
+  },
+  "compiler_sha256": "7b92d36ddd80066b24e8f8b69426a2ced229d849131b7a7ff47b2d231baa3fb6",
+  "live": {
+    "(empty)": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "(unset)": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "/etc/localtime": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "/usr/share/zoneinfo/America/New_York": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    ":/usr/share/zoneinfo/America/New_York": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    ":America/New_York": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "America/Los_Angeles": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "America/New_York": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "Asia/Kathmandu": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "Australia/Lord_Howe": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "Etc/UTC": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "Europe/Amsterdam": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "Pacific/Honolulu": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    },
+    "UTC": {
+      "debug": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "go": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      },
+      "release": {
+        "reference_wall_matches": true,
+        "unix_relationships_match": true
+      }
+    }
+  },
+  "refused": {
+    "absolute-outside-set": {
+      "debug": 2,
+      "release": 2
+    },
+    "absolute-with-tzdir": {
+      "debug": 2,
+      "release": 2
+    },
+    "alternate-tzdir": {
+      "debug": 2,
+      "release": 2
+    },
+    "leap-seconds": {
+      "debug": 2,
+      "release": 2
+    },
+    "outside-local-window": {
+      "debug": 2,
+      "release": 2,
+      "utc_control_passed": true
+    },
+    "posix": {
+      "debug": 2,
+      "release": 2
+    },
+    "unknown": {
+      "debug": 2,
+      "release": 2
+    }
+  },
+  "source_sha256": "cb0dda38d90a869183761e32fded472ea323dcfd5405486d37f12f3d836531bf",
+  "transitions": {
+    "(empty)": [
+      "1969-12-31 23:59:59.999999999 +0000 UTC",
+      "1970-01-01 00:00:00.999999999 +0000 UTC",
+      "1970-01-01 00:00:01.999999999 +0000 UTC",
+      "1985-12-31 18:29:59.999999999 +0000 UTC",
+      "1985-12-31 18:30:00.999999999 +0000 UTC",
+      "2024-03-10 06:59:59.999999999 +0000 UTC",
+      "2024-03-10 07:00:00.999999999 +0000 UTC",
+      "2024-11-03 05:59:59.999999999 +0000 UTC",
+      "2024-11-03 06:00:00.999999999 +0000 UTC"
+    ],
+    "(unset)": [
+      "1969-12-31 13:59:59.999999999 -1000 HST",
+      "1969-12-31 14:00:00.999999999 -1000 HST",
+      "1969-12-31 14:00:01.999999999 -1000 HST",
+      "1985-12-31 08:29:59.999999999 -1000 HST",
+      "1985-12-31 08:30:00.999999999 -1000 HST",
+      "2024-03-09 20:59:59.999999999 -1000 HST",
+      "2024-03-09 21:00:00.999999999 -1000 HST",
+      "2024-11-02 19:59:59.999999999 -1000 HST",
+      "2024-11-02 20:00:00.999999999 -1000 HST"
+    ],
+    "/etc/localtime": [
+      "1969-12-31 13:59:59.999999999 -1000 HST",
+      "1969-12-31 14:00:00.999999999 -1000 HST",
+      "1969-12-31 14:00:01.999999999 -1000 HST",
+      "1985-12-31 08:29:59.999999999 -1000 HST",
+      "1985-12-31 08:30:00.999999999 -1000 HST",
+      "2024-03-09 20:59:59.999999999 -1000 HST",
+      "2024-03-09 21:00:00.999999999 -1000 HST",
+      "2024-11-02 19:59:59.999999999 -1000 HST",
+      "2024-11-02 20:00:00.999999999 -1000 HST"
+    ],
+    "/usr/share/zoneinfo/America/New_York": [
+      "1969-12-31 18:59:59.999999999 -0500 EST",
+      "1969-12-31 19:00:00.999999999 -0500 EST",
+      "1969-12-31 19:00:01.999999999 -0500 EST",
+      "1985-12-31 13:29:59.999999999 -0500 EST",
+      "1985-12-31 13:30:00.999999999 -0500 EST",
+      "2024-03-10 01:59:59.999999999 -0500 EST",
+      "2024-03-10 03:00:00.999999999 -0400 EDT",
+      "2024-11-03 01:59:59.999999999 -0400 EDT",
+      "2024-11-03 01:00:00.999999999 -0500 EST"
+    ],
+    ":/usr/share/zoneinfo/America/New_York": [
+      "1969-12-31 18:59:59.999999999 -0500 EST",
+      "1969-12-31 19:00:00.999999999 -0500 EST",
+      "1969-12-31 19:00:01.999999999 -0500 EST",
+      "1985-12-31 13:29:59.999999999 -0500 EST",
+      "1985-12-31 13:30:00.999999999 -0500 EST",
+      "2024-03-10 01:59:59.999999999 -0500 EST",
+      "2024-03-10 03:00:00.999999999 -0400 EDT",
+      "2024-11-03 01:59:59.999999999 -0400 EDT",
+      "2024-11-03 01:00:00.999999999 -0500 EST"
+    ],
+    ":America/New_York": [
+      "1969-12-31 18:59:59.999999999 -0500 EST",
+      "1969-12-31 19:00:00.999999999 -0500 EST",
+      "1969-12-31 19:00:01.999999999 -0500 EST",
+      "1985-12-31 13:29:59.999999999 -0500 EST",
+      "1985-12-31 13:30:00.999999999 -0500 EST",
+      "2024-03-10 01:59:59.999999999 -0500 EST",
+      "2024-03-10 03:00:00.999999999 -0400 EDT",
+      "2024-11-03 01:59:59.999999999 -0400 EDT",
+      "2024-11-03 01:00:00.999999999 -0500 EST"
+    ],
+    "America/Los_Angeles": [
+      "1969-12-31 15:59:59.999999999 -0800 PST",
+      "1969-12-31 16:00:00.999999999 -0800 PST",
+      "1969-12-31 16:00:01.999999999 -0800 PST",
+      "1985-12-31 10:29:59.999999999 -0800 PST",
+      "1985-12-31 10:30:00.999999999 -0800 PST",
+      "2024-03-09 22:59:59.999999999 -0800 PST",
+      "2024-03-09 23:00:00.999999999 -0800 PST",
+      "2024-11-02 22:59:59.999999999 -0700 PDT",
+      "2024-11-02 23:00:00.999999999 -0700 PDT"
+    ],
+    "America/New_York": [
+      "1969-12-31 18:59:59.999999999 -0500 EST",
+      "1969-12-31 19:00:00.999999999 -0500 EST",
+      "1969-12-31 19:00:01.999999999 -0500 EST",
+      "1985-12-31 13:29:59.999999999 -0500 EST",
+      "1985-12-31 13:30:00.999999999 -0500 EST",
+      "2024-03-10 01:59:59.999999999 -0500 EST",
+      "2024-03-10 03:00:00.999999999 -0400 EDT",
+      "2024-11-03 01:59:59.999999999 -0400 EDT",
+      "2024-11-03 01:00:00.999999999 -0500 EST"
+    ],
+    "Asia/Kathmandu": [
+      "1970-01-01 05:29:59.999999999 +0530 +0530",
+      "1970-01-01 05:30:00.999999999 +0530 +0530",
+      "1970-01-01 05:30:01.999999999 +0530 +0530",
+      "1985-12-31 23:59:59.999999999 +0530 +0530",
+      "1986-01-01 00:15:00.999999999 +0545 +0545",
+      "2024-03-10 12:44:59.999999999 +0545 +0545",
+      "2024-03-10 12:45:00.999999999 +0545 +0545",
+      "2024-11-03 11:44:59.999999999 +0545 +0545",
+      "2024-11-03 11:45:00.999999999 +0545 +0545"
+    ],
+    "Australia/Lord_Howe": [
+      "1970-01-01 09:59:59.999999999 +1000 AEST",
+      "1970-01-01 10:00:00.999999999 +1000 AEST",
+      "1970-01-01 10:00:01.999999999 +1000 AEST",
+      "1986-01-01 05:29:59.999999999 +1100 +11",
+      "1986-01-01 05:30:00.999999999 +1100 +11",
+      "2024-03-10 17:59:59.999999999 +1100 +11",
+      "2024-03-10 18:00:00.999999999 +1100 +11",
+      "2024-11-03 16:59:59.999999999 +1100 +11",
+      "2024-11-03 17:00:00.999999999 +1100 +11"
+    ],
+    "Etc/UTC": [
+      "1969-12-31 23:59:59.999999999 +0000 UTC",
+      "1970-01-01 00:00:00.999999999 +0000 UTC",
+      "1970-01-01 00:00:01.999999999 +0000 UTC",
+      "1985-12-31 18:29:59.999999999 +0000 UTC",
+      "1985-12-31 18:30:00.999999999 +0000 UTC",
+      "2024-03-10 06:59:59.999999999 +0000 UTC",
+      "2024-03-10 07:00:00.999999999 +0000 UTC",
+      "2024-11-03 05:59:59.999999999 +0000 UTC",
+      "2024-11-03 06:00:00.999999999 +0000 UTC"
+    ],
+    "Europe/Amsterdam": [
+      "1970-01-01 00:59:59.999999999 +0100 CET",
+      "1970-01-01 01:00:00.999999999 +0100 CET",
+      "1970-01-01 01:00:01.999999999 +0100 CET",
+      "1985-12-31 19:29:59.999999999 +0100 CET",
+      "1985-12-31 19:30:00.999999999 +0100 CET",
+      "2024-03-10 07:59:59.999999999 +0100 CET",
+      "2024-03-10 08:00:00.999999999 +0100 CET",
+      "2024-11-03 06:59:59.999999999 +0100 CET",
+      "2024-11-03 07:00:00.999999999 +0100 CET"
+    ],
+    "Pacific/Honolulu": [
+      "1969-12-31 13:59:59.999999999 -1000 HST",
+      "1969-12-31 14:00:00.999999999 -1000 HST",
+      "1969-12-31 14:00:01.999999999 -1000 HST",
+      "1985-12-31 08:29:59.999999999 -1000 HST",
+      "1985-12-31 08:30:00.999999999 -1000 HST",
+      "2024-03-09 20:59:59.999999999 -1000 HST",
+      "2024-03-09 21:00:00.999999999 -1000 HST",
+      "2024-11-02 19:59:59.999999999 -1000 HST",
+      "2024-11-02 20:00:00.999999999 -1000 HST"
+    ],
+    "UTC": [
+      "1969-12-31 23:59:59.999999999 +0000 UTC",
+      "1970-01-01 00:00:00.999999999 +0000 UTC",
+      "1970-01-01 00:00:01.999999999 +0000 UTC",
+      "1985-12-31 18:29:59.999999999 +0000 UTC",
+      "1985-12-31 18:30:00.999999999 +0000 UTC",
+      "2024-03-10 06:59:59.999999999 +0000 UTC",
+      "2024-03-10 07:00:00.999999999 +0000 UTC",
+      "2024-11-03 05:59:59.999999999 +0000 UTC",
+      "2024-11-03 06:00:00.999999999 +0000 UTC"
+    ]
+  },
+  "upstream_commit": "0383d41ee84bd75e07cd5603944af1613477f421"
+}
