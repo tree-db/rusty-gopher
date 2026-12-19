@@ -13,8 +13,15 @@ The origin is commit `0383d41ee84bd75e07cd5603944af1613477f421`, file
 - Run on the qualified Linux x86-64 GNU LP64 profile with pinned stock Go
   1.26.3 linux/amd64-v1, sufficient descriptors, ordinary writable stdout and
   a stable caller-owned mode-0700 current directory explicitly named exactly
-  by a canonical absolute `TMPDIR`. The command opens only actual cwd for
-  its root, does not enumerate the root, and never creates another root.
+  by a canonical absolute `TMPDIR`. Use an ordinary case-sensitive filesystem
+  where distinct raw-byte names resolve to distinct entries (no case folding
+  or Unicode normalization), with no append-only or immutable attributes
+  on the private root or its descendants. This is a caller contract, not a
+  runtime test for filesystem flags or name policy. An unexpected alias is
+  never truncated; exclusive creation may conservatively refuse it. On a
+  special filesystem, an unrecognized removal error can leave the owned
+  tree in place rather than broadening cleanup. The command opens only actual
+  cwd for its root, does not enumerate it, and never creates another root.
   Pre-existing top names, including unrelated nearby paths, are not reused,
   truncated, or removed. The descriptor links are the process's own
   `/proc/self/fd` entries, not arbitrary proc data.
