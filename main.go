@@ -51,6 +51,11 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	mutableRecordOrder   bool
+	mutableRecordNodes   map[*ast.TypeSpec]*mutableRecordPlan
+	mutableRecordNames   map[*types.Named]*mutableRecordPlan
+	mutableRecordMethods map[*ast.FuncDecl]*mutableRecordPlan
+	mutableRecordCtors   map[*types.Func]*mutableRecordPlan
 	branchGenericOrder bool
 	usesBorrowedParseHex bool
 
@@ -907,6 +912,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	mutableRecordEmission bool
 	pureCursor *pureByteCursor
 
 	byteFillLoop *ast.RangeStmt
@@ -1173,6 +1179,9 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if r := e.concreteMutableRecord(t, n); r != nil {
+		return "crate::" + packageName(r.Package) + "::" + r.Symbol
+	}
 	if f, _ := e.functionHandle(t); f != nil {
 		return e.object(f.Obj(), f.Obj().Name())
 	}
@@ -2886,6 +2895,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
 		switch {
+		case e.c.mutableRecordOrder:
+			guardedBuiltinGraph = "generic mutable records"
 		case e.c.branchGenericOrder:
 			guardedBuiltinGraph = "parametric selectors"
 		case e.c.sliceMapValueOrder:
@@ -3743,6 +3754,9 @@ func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 
 // Value receivers can be supported local nominal scalars, slices, maps, or structs.
 func (e Emitter) receiverType(t types.Type, where ast.Node) string {
+	if m := e.concreteMutableRecord(e.actualType(t), where); m != nil {
+		return e.valueType(t, where)
+	}
 	if v := e.plainRecordAlias(t); v != nil {
 		t = v
 	}
@@ -3990,7 +4004,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	prefix := "pub fn "
-	if e.genericName != "" || helper != nil || e.c.privateRecordSignature(sig) {
+	if e.mutableRecordEmission && !f.Name.IsExported() || !e.mutableRecordEmission && (e.genericName != "" || helper != nil || e.c.privateRecordSignature(sig)) {
 		prefix = "pub(crate) fn "
 	}
 	if isHarness {
@@ -4128,6 +4142,7 @@ func (c *Compiler) emit() {
 	c.collectTestRuneRows()
 	c.collectProjectedTestBytes()
 	c.collectLiteralTestBytes()
+	c.collectMutableRecords()
 	c.collectGenericCalls()
 	c.collectRecords()
 	c.collectTestAggregateSliceOrder()
@@ -4195,7 +4210,23 @@ func (c *Compiler) emit() {
 						body.WriteString("// Original Go init lowered as a certified immutable fixture.\n")
 						continue
 					}
+					if m := c.mutableRecordMethods[d]; m != nil {
+						for _, kind := range mutableRecordABI {
+							source, _ := e.mutableFunctionRust(d, m, types.Typ[kind])
+							body.WriteString(source)
+						}
+						continue
+					}
 					if gd := c.genericDecls[d]; gd != nil {
+						if gd.mutable != nil {
+							for _, kind := range mutableRecordABI {
+								source, export := e.mutableFunctionRust(d, gd.mutable, types.Typ[kind])
+								body.WriteString(source)
+								names = append(names, export)
+								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name, TypeArgs: []string{types.Typ[kind].Name()}, Symbol: export})
+							}
+							continue
+						}
 						if gd.branch != nil {
 							body.WriteString(gd.branch.rust(d))
 							names = append(names, name(d.Name.Name))
@@ -4259,6 +4290,15 @@ func (c *Compiler) emit() {
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
 							if a.Name.Name == "_" {
+								continue
+							}
+							if m := c.mutableRecordNodes[a]; m != nil {
+								for _, kind := range mutableRecordABI {
+									decl, spec := e.mutableRecordRust(m, types.Typ[kind])
+									body.WriteString(decl)
+									names = append(names, spec.Symbol)
+									recordLedger = append(recordLedger, spec)
+								}
 								continue
 							}
 							if template := c.recordByNode[a]; template != nil {

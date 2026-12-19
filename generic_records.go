@@ -101,6 +101,9 @@ func (c *Compiler) collectRecords() {
 					if !ok || t.TypeParams == nil || t.Name.Name == "_" {
 						continue
 					}
+					if c.mutableRecordNodes[t] != nil {
+						continue
+					}
 					if t.Assign.IsValid() || ast.IsExported(t.Name.Name) {
 						c.bad(t.Pos(), "unsupported", "generic record must be a private named type, not an alias")
 					}

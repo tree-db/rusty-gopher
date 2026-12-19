@@ -8,6 +8,9 @@ import (
 )
 
 func (e Emitter) ptrElem(t types.Type) *types.Named {
+	if e.mutableRecordEmission {
+		t = e.actualType(t)
+	}
 	p, ok := t.(*types.Pointer)
 	if !ok {
 		return nil
@@ -15,6 +18,10 @@ func (e Emitter) ptrElem(t types.Type) *types.Named {
 	v, _ := p.Elem().(*types.Named)
 	if v == nil {
 		v = e.plainRecordAlias(p.Elem())
+	}
+	if e.c != nil && v != nil && e.c.mutableRecordNames[v.Origin()] != nil &&
+		v.TypeArgs().Len() == 1 && mutableABIType(v.TypeArgs().At(0)) != nil {
+		return v
 	}
 	if v == nil || v.TypeParams().Len() != 0 {
 		return nil

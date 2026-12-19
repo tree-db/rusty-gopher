@@ -1,0 +1,5 @@
+package negativefunc
+
+import "github.com/zyedidia/generic/stack"
+
+func Unsupported() int { ctor := stack.New[int]; p := ctor(); return p.Size() }

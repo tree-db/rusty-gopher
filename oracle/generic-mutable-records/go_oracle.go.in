@@ -1,0 +1,132 @@
+// This oracle imports the unmodified Go upstream package. Every output
+// comes from a public method; it does not duplicate stack implementation.
+package main
+
+import (
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+
+	"github.com/zyedidia/generic/stack"
+)
+
+type rng uint64
+
+func (r *rng) next() uint64 {
+	x := uint64(*r)
+	x ^= x << 13
+	x ^= x >> 7
+	x ^= x << 17
+	*r = rng(x)
+	return x
+}
+
+func bitsToString(x uint64) string {
+	b := []byte{byte(x), byte(x >> 8), byte(x >> 16), 0, 0xff}
+	return string(b[:(x>>24)%6])
+}
+
+func trace[T any](seed uint64, items []T, text func(T) string) {
+	var zero stack.Stack[T]
+	handles := []*stack.Stack[T]{stack.New[T](), &zero, stack.New[T](), stack.New[T]()}
+	r := rng(seed)
+	fmt.Printf("begin seed=%x values=%d\n", seed, len(items))
+	v0, ok0 := zero.TryPop()
+	fmt.Printf("zero %d/%t/%s/%t\n", zero.Size(), zero.Empty(), text(v0), ok0)
+
+	// Force growth, mix aliasing and true copying in a filled container,
+	// then drain after refill so nil, empty and zero values are exercised.
+	for i := 0; i < 96; i++ {
+		handles[0].Push(items[i%len(items)])
+	}
+	handles[1] = handles[0]
+	handles[2] = handles[0].Copy()
+	for i := 0; i < 64; i++ {
+		fmt.Printf("drain %s\n", text(handles[1].Pop()))
+	}
+
+	for i := 0; i < 4096; i++ {
+		x := r.next()
+		h := int(x>>12) % len(handles)
+		if h < 0 {
+			panic("invalid handle")
+		}
+		p := handles[h]
+		other := handles[int((x>>28)%uint64(len(handles)))]
+		v := items[(x>>37)%uint64(len(items))]
+		out := ""
+		switch x % 12 {
+		case 0, 1, 2, 3:
+			p.Push(v)
+		case 4:
+			out = text(p.Pop())
+		case 5:
+			out = text(p.Peek())
+		case 6:
+			t, present := p.TryPop()
+			out = fmt.Sprintf("%s/%t", text(t), present)
+		case 7:
+			t, present := p.TryPeek()
+			out = fmt.Sprintf("%s/%t", text(t), present)
+		case 8:
+			handles[h] = other.Copy()
+		case 9:
+			handles[h] = other
+		case 10:
+			p.Pop()
+			p.Push(v)
+		case 11:
+			var fresh stack.Stack[T]
+			handles[h] = &fresh
+		}
+		fmt.Printf("%d %d %d <%s>", i, x%12, h, out)
+		for _, p := range handles {
+			t, present := p.TryPeek()
+			fmt.Printf(" %d/%t/%s/%t", p.Size(), p.Empty(), text(t), present)
+		}
+		fmt.Println()
+	}
+}
+
+// A copied Go struct retains an independent len-cap header, but until a
+// reallocation the two headers still share the original backing slice.
+func shallowControl[T any](a, b, c T, text func(T) string) {
+	base := stack.New[T]()
+	base.Push(a)
+	base.Push(b)
+	shadow := *base
+	independent := base.Copy()
+	base.Pop()
+	base.Push(c)
+	fmt.Printf("shallow-inplace %s/%s/%s %d/%d/%d\n", text(base.Peek()), text(shadow.Peek()), text(independent.Peek()), base.Size(), shadow.Size(), independent.Size())
+	for i := 0; i < 128; i++ {
+		base.Push(b)
+	}
+	// Remove all additionally pushed items and overwrite the original tail.
+	for i := 0; i < 128; i++ {
+		base.Pop()
+	}
+	base.Pop()
+	base.Push(a)
+	fmt.Printf("shallow-detached %s/%s/%s %d/%d/%d\n", text(base.Peek()), text(shadow.Peek()), text(independent.Peek()), base.Size(), shadow.Size(), independent.Size())
+}
+
+func main() {
+	if len(os.Args) != 2 {
+		panic("give a nonzero seed")
+	}
+	n, err := strconv.ParseUint(os.Args[1], 0, 64)
+	if err != nil || n == 0 {
+		panic("give a nonzero seed")
+	}
+	shallowControl(11, 21, 31, strconv.Itoa)
+	shallowControl("before", "tail", "\x00\xff", func(x string) string { return hex.EncodeToString([]byte(x)) })
+	trace(n, []int{0, 1, -1, -1 << 63, 1<<63 - 1, 128, 99, 42}, strconv.Itoa)
+	r := rng(n + 0x9e3779b97f4a7c15)
+	values := []string{"", "plain", "\x00", "\xed\xa0\x80", "\xf0\x9f\x90\xb9"}
+	for i := 0; i < 16; i++ {
+		values = append(values, bitsToString(r.next()))
+	}
+	trace(n, values, func(x string) string { return hex.EncodeToString([]byte(x)) })
+}

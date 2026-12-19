@@ -1,0 +1,12 @@
+package portconsumer
+
+import "testing"
+
+func TestTranspiledStackBindings(t *testing.T) {
+	if !IntCase() {
+		t.Error("int variant: constructor, methods, or alias semantics diverged")
+	}
+	if !StringCase() {
+		t.Error("string variant: constructor, methods, or empty/zero semantics diverged")
+	}
+}
