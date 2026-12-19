@@ -1,0 +1,15 @@
+diff --git a/test_format.go b/test_format.go
+index b10993f92dc998bb4c0a467c7a1cfeeb4675e7d8..0246bac7e4ac5d01f4d29c13403f2adaac0acd68 100644
+--- a/test_format.go
++++ b/test_format.go
+@@ -394,6 +394,10 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
+ 				// in the minimum width, just like Go fmt's %0Nd. Write
+ 				// to the existing byte buffer rather than making a String.
+ 				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:0%d}\", %s).unwrap(); } ", d.decimalPadding, y)
++			} else if e.production() && !diagnostics && !stdout {
++				// Use the same builtin integer Display without a temporary
++				// String. Arguments already live in evaluated-once slots.
++				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{}\", %s).unwrap(); } ", y)
+ 			} else {
+ 				fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).to_string().as_bytes()); ", y)
+ 			}

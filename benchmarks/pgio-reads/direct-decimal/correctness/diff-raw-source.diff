@@ -1,0 +1,11 @@
+--- before/src/ported/diff/diff.rs
++++ after/src/ported/diff/diff.rs
+@@ -111,7 +111,7 @@
+ g_chunk.g_y = g_chunk.g_y.wrapping_add(1i64);
+ }
+ }
+-{ let _g_buf_input = { let _g_format_arg_2 = ((g_chunk).clone()).g_x; let _g_format_arg_3 = ((g_count).clone()).g_x; let _g_format_arg_4 = ((g_chunk).clone()).g_y; let _g_format_arg_5 = ((g_count).clone()).g_y; let mut _g_error_line = Vec::<u8>::new(); _g_error_line.push(64); _g_error_line.push(64); _g_error_line.push(32); _g_error_line.push(45); _g_error_line.extend_from_slice((_g_format_arg_2).to_string().as_bytes()); _g_error_line.push(44); _g_error_line.extend_from_slice((_g_format_arg_3).to_string().as_bytes()); _g_error_line.push(32); _g_error_line.push(43); _g_error_line.extend_from_slice((_g_format_arg_4).to_string().as_bytes()); _g_error_line.push(44); _g_error_line.extend_from_slice((_g_format_arg_5).to_string().as_bytes()); _g_error_line.push(32); _g_error_line.push(64); _g_error_line.push(64); _g_error_line.push(10);  _g_error_line }; let _g_buf_count = g_out.append_raw(&_g_buf_input); (_g_buf_count, <Option<std::rc::Rc<crate::go_string::Str>>>::default()) };
++{ let _g_buf_input = { let _g_format_arg_2 = ((g_chunk).clone()).g_x; let _g_format_arg_3 = ((g_count).clone()).g_x; let _g_format_arg_4 = ((g_chunk).clone()).g_y; let _g_format_arg_5 = ((g_count).clone()).g_y; let mut _g_error_line = Vec::<u8>::new(); _g_error_line.push(64); _g_error_line.push(64); _g_error_line.push(32); _g_error_line.push(45); { use std::io::Write as _; write!(&mut _g_error_line, "{}", _g_format_arg_2).unwrap(); } _g_error_line.push(44); { use std::io::Write as _; write!(&mut _g_error_line, "{}", _g_format_arg_3).unwrap(); } _g_error_line.push(32); _g_error_line.push(43); { use std::io::Write as _; write!(&mut _g_error_line, "{}", _g_format_arg_4).unwrap(); } _g_error_line.push(44); { use std::io::Write as _; write!(&mut _g_error_line, "{}", _g_format_arg_5).unwrap(); } _g_error_line.push(32); _g_error_line.push(64); _g_error_line.push(64); _g_error_line.push(10);  _g_error_line }; let _g_buf_count = g_out.append_raw(&_g_buf_input); (_g_buf_count, <Option<std::rc::Rc<crate::go_string::Str>>>::default()) };
+ {
+ let _grange = (g_ctext).clone();
+ 'go_loop_4662: for _gri in 0.._grange.len() {

@@ -1,0 +1,18 @@
+use go2rust_output::{go_string::Str, MODULE as p};
+use std::io::{self,Write};
+fn main() {
+ let mut stdout=io::stdout().lock();
+ for v in [
+  p::g_Signed(i8::MIN,i16::MIN,i32::MIN,i64::MIN,i64::MIN),
+  p::g_Signed(i8::MAX,i16::MAX,i32::MAX,i64::MAX,i64::MAX),
+  p::g_Unsigned(u8::MAX,u16::MAX,u32::MAX,u64::MAX,u64::MAX),
+  p::g_Unsigned(0,0,0,0,0)
+ ] {
+  stdout.write_all(p::g_Text(v).bytes()).unwrap();
+  stdout.write_all(b"\n").unwrap();
+ }
+ let cause=p::g_Cause(Str::new(b"bad\xff\0"));
+ let wrapped=p::g_Decorate(i64::MIN,cause.clone(),u64::MAX);
+ stdout.write_all(p::g_Text(wrapped.clone()).bytes()).unwrap();
+ writeln!(stdout," {} {}",p::g_Link(wrapped.clone(),cause),p::g_Link(wrapped,p::g_Cause(Str::new(b"bad\xff\0")))).unwrap();
+}
