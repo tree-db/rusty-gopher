@@ -28,6 +28,12 @@ The verifier checks all 21 original output rows per live clock bracket
 and exact same-process time/duration relationships, rather than comparing
 different clock samples. A separate deterministic command checks both
 saturation limits, wrapping min negation, signed float/text formatting,
-late leap-day rollover and name/getter behavior. Both Rust profiles run
-after removing the Go source with no Go on PATH. Five atomic controls
-guard default admission, alias mutation, zone and unsupported Add forms.
+late leap-day rollover and name/getter behavior. A test-only extension
+of the exact generated Stamp runtime forces its wall and monotonic
+orders to disagree, and checks Before, After, Equal and Sub in both
+directions and with either side lacking monotonic time. The production
+runtime is restored before saving the emitted crate. Both Rust profiles
+run after removing the Go source with no Go on PATH. Six atomic controls
+guard default admission, alias mutation, zone, invalid normal calendar
+components and unsupported Add forms. The invalid-date fixture first
+verifies that unchanged pinned Go normalizes February 30 to March 1.

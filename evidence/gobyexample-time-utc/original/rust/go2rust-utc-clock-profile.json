@@ -1,0 +1,8 @@
+{
+  "profile": "closed UTC epoch clock",
+  "reference_tz": "UTC",
+  "go_source_sha256": {
+    "time/format.go": "f288c56858ab25828551681778f006b591ed140fc12e60122b6a9a7e35b07eb7",
+    "time/time.go": "e8b6ea9e6e7cb890aeed1d24ee7163a2237b6fa78ffc564efb8688dba717f02a"
+  }
+}

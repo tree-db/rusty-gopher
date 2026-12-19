@@ -63,6 +63,9 @@ func main(){
     p(next.Equal(leap))
 }
 """
+# Test-only extension of a fresh generated runtime; never part of a production crate.
+MONO_TEST = Path(__file__).with_name("oracle")/"utc-time"/"monotonic_stamp.rs"
+MONO_TEST_NAME = "go_utc_epoch::utc_time_control::comparison_sub_use_both_monotonic_stamps_only"
 DENY = {
     "mutable-alias": br"""package main
 import("fmt";"time")
@@ -75,6 +78,10 @@ func main(){
     "non-utc-date": br"""package main
 import("fmt";"time")
 func main(){ fmt.Println(time.Date(2009,11,17,20,34,58,0,time.Local)) }
+""",
+    "invalid-gregorian-date": br"""package main
+import("fmt";"time")
+func main(){ fmt.Println(time.Date(2000,time.February,30,0,0,0,0,time.UTC)) }
 """,
     "calendar-crossing-add": br"""package main
 import("fmt";"time")
@@ -170,6 +177,8 @@ def main():
     out.mkdir()
     ledger = dict(source=SHA,blob=BLOB,upstream=PIN,reference_tz="UTC",live={},refusals={},
                   compiler_sha256=hashlib.sha256(compiler.read_bytes()).hexdigest())
+    monotonic_test = MONO_TEST.read_bytes()
+    ledger["mechanism_controls"] = dict(monotonic_test_sha256=hashlib.sha256(monotonic_test).hexdigest())
     with tempfile.TemporaryDirectory(prefix="closed-utc-time-") as tmp:
         root = Path(tmp); tools = root/"tools"; tools.mkdir()
         for n in ("cargo","rustc","rustdoc"):
@@ -192,6 +201,12 @@ def main():
                 diag=json.loads(q.stderr)
                 assert (diag["code"],diag["path"],diag["detail"]) == ("unsupported",filename,reason),diag
                 return diag
+            if case == "invalid-gregorian-date":
+                # This restriction is ours: exact pinned Go accepts and normalizes it.
+                go = run((ref,),{"TZ":"UTC"},d)
+                assert not go.stderr and go.stdout == b"2000-03-01 00:00:00 +0000 UTC\n", go
+                (out/"invalid-date.go.stdout").write_bytes(go.stdout)
+                (out/"invalid-date.source.go.in").write_bytes(code)
             if case in DENY:
                 ledger["refusals"][case]=refuse(gen,("--utc-clock",),"unsupported import time")
                 continue
@@ -226,14 +241,32 @@ def main():
                 (dest/f"{label}.stderr").write_bytes(p.stderr)
             observe("go",ref,{"TZ":"UTC"})
             shutil.rmtree(src);ref.unlink()
+            runtime=gen/"src"/"go_utc_epoch.rs"
+            runtime_bytes=runtime.read_bytes()
+            if case == "original":
+                original_runtime=runtime_bytes
+            else:
+                assert runtime_bytes == original_runtime
+                ledger["mechanism_controls"]["runtime_sha256"]=hashlib.sha256(runtime_bytes).hexdigest()
             for profile in ("debug","release"):
                 extra=("--release",) if profile == "release" else ()
                 run(("cargo","build","--offline","--locked","--quiet",*extra),nat,gen)
                 observe(profile,gen/"target"/profile/"go2rust-output",{})
+                if case == "signed-extrema":
+                    runtime.write_bytes(runtime_bytes+b"\n"+monotonic_test)
+                    try:
+                        test=run(("cargo","test","--offline","--locked","--quiet",*extra,
+                                  "--bin","go2rust-output",MONO_TEST_NAME,"--","--exact"),nat,gen)
+                        assert re.search(rb"(?m)^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;",test.stdout),test
+                        assert not test.stderr, test
+                        (dest/f"monotonic-{profile}.stdout").write_bytes(test.stdout)
+                        ledger["mechanism_controls"][profile]="pass"
+                    finally:
+                        runtime.write_bytes(runtime_bytes)
                 shutil.rmtree(gen/"target")
             shutil.copytree(gen,dest/"rust")
     (out/"receipt.json").write_text(json.dumps(ledger,indent=2,sort_keys=True)+"\n")
-    print("PASS: all 21 Time lines under each live UTC bracket; exact signed/extreme duration case and five atomic refusals.")
+    print("PASS: all 21 Time lines under each live UTC bracket; exact signed/extreme durations, isolated monotonic branch and six atomic refusals.")
 
 if __name__=="__main__":
     main()
