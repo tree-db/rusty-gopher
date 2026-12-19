@@ -43,3 +43,9 @@ upstream/figure1-go-intervals-01097515/** -text
 
 # Keep the independent Luno source snapshot byte-exact.
 upstream/luno-graph-97e3cbb2/** -text
+
+# Preserve the bytes of the checked-in MVCC test replays and Go witness.
+generated/treedb-mvcc-selected/** text eol=lf
+generated/mixed-byte-error-leaf-shadow/** text eol=lf
+oracle/mixed-byte-error-rows/leaf-shadow/** -text
+oracle/mvcc-units/CHECKED-IN-EVIDENCE.sha256 text eol=lf

@@ -1,0 +1,7 @@
+{
+  "go_version": "go1.26.3",
+  "go_source_sha256": {
+    "src/iter/iter.go": "ae73fb7933353c001ce3f85095ce248848a724e24490444918b467f725082019",
+    "src/slices/iter.go": "986cce7d58c65e6f87987544908ec138ae664c4bf5c8868d2177a425f6fa2bbc"
+  }
+}

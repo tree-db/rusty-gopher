@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "keys.go",
+      "rust": "src/ported/keys.rs",
+      "package": "fixture.example/mixedrows",
+      "role": "production",
+      "sha256": "dbcc046081a0031ba8849f568bb43e7e330ffb4ac204126f8b11e028c4db538f"
+    },
+    {
+      "go": "keys_test.go",
+      "rust": "src/ported/keys_test.rs",
+      "package": "fixture.example/mixedrows",
+      "role": "test",
+      "sha256": "d7c77702c2763694f5aacff434b6aa766075059404b457f09c889ec1328152fa"
+    }
+  ],
+  "not_selected": null
+}

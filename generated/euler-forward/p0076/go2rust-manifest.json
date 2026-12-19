@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/sol/p0076/p0076.go",
+      "rust": "src/ported/internal/sol/p0076/p0076.rs",
+      "package": "pe-solver/internal/sol/p0076",
+      "role": "production",
+      "sha256": "3eb5a0649c4370aabeea456f15b04b71fcda84d6c8596209c41c67a4e0323a5c"
+    }
+  ],
+  "not_selected": [
+    "internal/sol/p0076/p0076_test.go"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "internal/sol/p0078/p0078.go",
+      "rust": "src/ported/internal/sol/p0078/p0078.rs",
+      "package": "pe-solver/internal/sol/p0078",
+      "role": "production",
+      "sha256": "820311089d1997377b9130ec7f4a4c1181c8ea652575bd1bd3762d77038bef90"
+    },
+    {
+      "go": "internal/sol/p0078/p0078_test.go",
+      "rust": "src/ported/internal/sol/p0078/p0078_test.rs",
+      "package": "pe-solver/internal/sol/p0078",
+      "role": "test",
+      "sha256": "c6247a44dd88d1be2cee3465aabe9cb59af8caead5884c3e9fc59bb67c66e64c"
+    }
+  ],
+  "not_selected": null
+}

@@ -1,0 +1,51 @@
+{
+  "schema": "go2rust-stdlib-call-sites/v1",
+  "covered_symbols": [
+    "math/bits.Len64",
+    "unicode/utf8.RuneCountInString",
+    "unicode.IsLetter",
+    "unicode.IsNumber",
+    "unicode.ToLower",
+    "math/bits.RotateLeft64",
+    "encoding/binary.LittleEndian.Uint16",
+    "encoding/binary.LittleEndian.Uint32",
+    "encoding/binary.LittleEndian.Uint64",
+    "math/bits.TrailingZeros8",
+    "math/bits.OnesCount8",
+    "math/bits.Len",
+    "math/bits.RotateLeft32",
+    "slices.Backward",
+    "slices.All",
+    "slices.Values"
+  ],
+  "sites": [
+    {
+      "package": "pe-solver/internal/sol/p0078",
+      "go": "internal/sol/p0078/p0078.go",
+      "line": 50,
+      "column": 21,
+      "symbol": "slices.All",
+      "kind": "compatibility-shim"
+    },
+    {
+      "package": "pe-solver/internal/sol/p0078",
+      "go": "internal/sol/p0078/p0078_test.go",
+      "line": 20,
+      "column": 18,
+      "symbol": "slices.Values",
+      "kind": "compatibility-shim"
+    }
+  ],
+  "counts": [
+    {
+      "symbol": "slices.All",
+      "kind": "compatibility-shim",
+      "count": 1
+    },
+    {
+      "symbol": "slices.Values",
+      "kind": "compatibility-shim",
+      "count": 1
+    }
+  ]
+}

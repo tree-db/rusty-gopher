@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "fixture.example/mixedrows",
+  "roots": [
+    {
+      "name": "TestReject",
+      "kind": "unit",
+      "line": 9,
+      "go": "keys_test.go",
+      "package": "fixture.example/mixedrows",
+      "selected": true
+    }
+  ]
+}
