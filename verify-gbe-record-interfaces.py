@@ -157,6 +157,23 @@ func main() {
 ''',
     b"errors.AsType record-pointer graphs cannot compare live record-table pointer identities",
 )
+DENIALS["first-class-as-type"] = (
+    b'''package main
+
+import ("errors"; "fmt")
+type issue struct { number int }
+func (i *issue) Error() string { return fmt.Sprintf("%d", i.number) }
+
+func main() {
+    var e error = &issue{3}
+    _, direct := errors.AsType[*issue](e)
+    saved := errors.AsType[*issue]
+    _, indirect := saved(e)
+    fmt.Println(direct, indirect)
+}
+''',
+    b"generic function values are not lowered",
+)
 PINNED_UPSTREAM = "0383d41ee84bd75e07cd5603944af1613477f421"
 
 
@@ -238,6 +255,8 @@ def main():
             if slug == "error-nil-field":
                 assert oracle.stdout == b"true true\n<nil>\n", (slug, oracle.stdout)
             if not good:
+                if slug == "first-class-as-type":
+                    assert oracle.stdout == b"true true\n", (slug, oracle.stdout)
                 if slug == "nil-safe-error":
                     assert oracle.stdout == b"true true\nconstant\n", (slug, oracle.stdout)
                 if slug == "live-table-error":
@@ -290,7 +309,7 @@ def main():
             for slug in (*PINS, "scope", "error-scope", "error-nil-field"):
                 shutil.copyfile(w / slug / "stdout", dest / (slug + ".stdout"))
             (dest / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
-        print("PASS pinned Interfaces, Struct Embedding and Custom Errors; exact default Go and Go-free Rust debug/release; 3 positive and 8 atomic scope controls.")
+        print("PASS pinned Interfaces, Struct Embedding and Custom Errors; exact default Go and Go-free Rust debug/release; 3 positive and 9 atomic scope controls.")
 
 
 if __name__ == "__main__":

@@ -344,6 +344,17 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
+						if c.recordErrorCalls[call] != nil {
+							// Only the earlier typed record-error proof can
+							// exempt this exact direct selector from the
+							// generic function-value rejection below.
+							id := c.exactImportedGenericArity(p, call, "errors", "AsType", 1)
+							if id == nil {
+								c.bad(call.Pos(), "unsupported", "missing authenticated direct errors.AsType selector")
+							}
+							direct[id] = true
+							return true
+						}
 						if c.mapsEqualCalls[call] != nil {
 							id := c.exactImportedGenericArity(p, call, "maps", "Equal", 2)
 							direct[id] = true
