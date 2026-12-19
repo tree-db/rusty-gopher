@@ -1,0 +1,12 @@
+{
+  "command-line-arguments": {
+    "git_blob": "a3fb3e68f0586b5487f41062eb731cc1b73a4512",
+    "path": "examples/command-line-arguments/command-line-arguments.go",
+    "sha256": "ec0640cbcf0c13b3abac38f902fd02104332c9565f3cdf1b09a8e6b46f969f33"
+  },
+  "range-over-iterators": {
+    "git_blob": "ba65dd6b50f8e0ff3baa91a2dd570129048b9c98",
+    "path": "examples/range-over-iterators/range-over-iterators.go",
+    "sha256": "7ee6216ba19fe8e06821e1e46391a5040f3ae29c289f477d17c6a5f1b8f60717"
+  }
+}

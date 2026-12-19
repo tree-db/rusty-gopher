@@ -17,6 +17,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 	switch {
 	case len(c.sliceDirectRanges) != 0:
 		feature = c.sliceDirectRangeFeature()
+	case c.scopedIntYieldGraph():
+		feature = scopedIntYieldFeature
 	case c.linkedIntList != nil:
 		feature = linkedIntListFeature
 	case c.statefulCounterGraph():
@@ -288,6 +290,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = nominalStringerStdoutFeature
 	case len(c.nominalTextErrors) != 0:
 		feature = nominalTextErrorFeature
+	case c.processInputGraph():
+		feature = processInputFeature
 	case c.literalRegexpGraph():
 		feature = literalRegexpFeature
 	case len(c.literalNumericCalls) != 0:

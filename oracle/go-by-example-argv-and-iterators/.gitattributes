@@ -1,0 +1,3 @@
+stdout -text -diff whitespace=-trailing-space,-blank-at-eof
+*.stdout -text -diff whitespace=-trailing-space,-blank-at-eof
+*.stderr -text -diff whitespace=-trailing-space,-blank-at-eof
