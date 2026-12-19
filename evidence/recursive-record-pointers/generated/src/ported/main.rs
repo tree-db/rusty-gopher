@@ -54,4 +54,14 @@ crate::go_string::line(&[crate::go_string::display({ let _g_receiver = { let _g_
 {let _g_edge_host = (g_b).clone(); let _g_edge_val = (g_a).clone(); _g_edge_host.update_edge(|p| &mut p.g_prev, _g_edge_val); }
 {let _g_edge_host = (g_c).clone(); let _g_edge_val = <crate::go_recursive_record::RecursivePtr<crate::p_7aac6200898c61e1::g_Node>>::default(); _g_edge_host.update_edge(|p| &mut p.g_next, _g_edge_val); }
 crate::go_string::line(&[crate::go_string::display(({ let _g_receiver = (g_a).clone(); crate::p_7aac6200898c61e1::g_Node::g_Next(_g_receiver) } == (g_b).clone())), crate::go_string::display(({ let _g_receiver = (g_b).clone(); crate::p_7aac6200898c61e1::g_Node::g_Prev(_g_receiver) } == (g_alias).clone())), crate::go_string::display(({ let _g_receiver = (g_c).clone(); crate::p_7aac6200898c61e1::g_Node::g_Next(_g_receiver) } == <crate::go_recursive_record::RecursivePtr<crate::p_7aac6200898c61e1::g_Node>>::default())), crate::go_string::display({ let _g_receiver = { let _g_receiver = crate::p_7aac6200898c61e1::g_construct(); crate::p_7aac6200898c61e1::g_Node::g_Next(_g_receiver) }; crate::p_7aac6200898c61e1::g_Node::g_Value(_g_receiver) })]);
+let mut g_p: crate::go_recursive_record::RecursivePtr<crate::p_7aac6200898c61e1::g_Node> = <crate::go_recursive_record::RecursivePtr<crate::p_7aac6200898c61e1::g_Node>>::new_with(|| crate::p_7aac6200898c61e1::g_Node{g_value: (51i64), ..Default::default()});
+{let _g_edge_host = (g_p).clone(); let _g_edge_val = (g_p).clone(); _g_edge_host.update_edge(|p| &mut p.g_next, _g_edge_val); }
+let mut g_q: crate::go_recursive_record::RecursivePtr<crate::p_7aac6200898c61e1::g_Node> = ((g_p).clone()).load_edge(|p| &p.g_next);
+crate::go_string::line(&[crate::go_string::display(((g_q).clone() == (g_p).clone()))]);
+{let _g_edge_host = (g_q).clone(); let _g_edge_val = (g_b).clone(); _g_edge_host.update_edge(|p| &mut p.g_prev, _g_edge_val); }
+let mut g_track: crate::go_recursive_record::RecursivePtr<crate::p_7aac6200898c61e1::g_Node> = ((g_p).clone()).load_edge(|p| &p.g_prev);
+crate::go_string::line(&[crate::go_string::display(((g_track).clone() == (g_b).clone()))]);
+{let _g_edge_host = (g_q).clone(); let _g_edge_val = <crate::go_recursive_record::RecursivePtr<crate::p_7aac6200898c61e1::g_Node>>::default(); _g_edge_host.update_edge(|p| &mut p.g_next, _g_edge_val); }
+let mut g_old: crate::go_recursive_record::RecursivePtr<crate::p_7aac6200898c61e1::g_Node> = ((g_p).clone()).load_edge(|p| &p.g_next);
+crate::go_string::line(&[crate::go_string::display(((g_old).clone() == <crate::go_recursive_record::RecursivePtr<crate::p_7aac6200898c61e1::g_Node>>::default()))]);
 }

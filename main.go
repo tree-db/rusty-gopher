@@ -421,6 +421,7 @@ type Compiler struct {
 	utf8RuneOps                     utf8RuneOperation
 	utf8RuneCodecOrder              bool
 	paddedDecimalOrder              bool
+	paddedHexErrorOrder             bool
 	fnv64Order                      bool
 	usesPaddedDecimal               bool
 	usesPaddedHex                   bool
@@ -1776,7 +1777,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 	}
-	if s,f:=e.recursiveEdgeSelector(x); f!=nil {return "("+e.eval(s.X,nil)+").load_edge(|p| &p."+name(f.Name())+")"}
+	if base, f := e.recursiveEdgeSelector(x); f != nil { return "(" + e.eval(base, nil) + ").load_edge(|p| &p." + name(f.Name()) + ")" }
 	if s,ok:=ast.Unparen(x).(*ast.StarExpr);ok&&e.recursivePointer(info.TypeOf(s.X))!=nil{e.reject(s,"recursive pointee cannot be copied by value")}
 	if p, path, ok := e.pointerPlace(x); ok {
 		return "(" + e.borrowPrivateRecordField(x, p) + ").with(|_g_ptr| _g_ptr" + path + ".clone())"

@@ -146,13 +146,24 @@ func (e Emitter) recursiveRecordRust(a *ast.TypeSpec, r *recursiveRecordShape) s
 	out.WriteString("}\n")
 	return out.String()
 }
-func (e Emitter) recursiveEdgeSelector(x ast.Expr) (*ast.SelectorExpr, *types.Var) {
+func (e Emitter) recursiveEdgeSelector(x ast.Expr) (ast.Expr, *types.Var) {
 	sel, ok := ast.Unparen(x).(*ast.SelectorExpr)
 	if !ok {
 		return nil, nil
 	}
 	pick := e.p.Info.Selections[sel]
-	shape := e.recursivePointer(e.p.Info.TypeOf(sel.X))
+	base := sel.X
+	shape := e.recursivePointer(e.p.Info.TypeOf(base))
+	if shape == nil {
+		// In (*p).next the explicit indirection chooses a field location,
+		// not a by-value copy of the record. Staging p retains the same
+		// owner and leaves the final nil check to load/store.
+		if deref, ok := ast.Unparen(base).(*ast.StarExpr); ok {
+			if r := e.recursivePointer(e.p.Info.TypeOf(deref.X)); r != nil && e.recursiveRecord(e.p.Info.TypeOf(deref)) == r {
+				base, shape = deref.X, r
+			}
+		}
+	}
 	if shape == nil || pick == nil || pick.Kind() != types.FieldVal || len(pick.Index()) != 1 {
 		return nil, nil
 	}
@@ -160,7 +171,7 @@ func (e Emitter) recursiveEdgeSelector(x ast.Expr) (*ast.SelectorExpr, *types.Va
 	if !ok || !shape.edge[f] {
 		return nil, nil
 	}
-	return sel, f
+	return base, f
 }
 func (e Emitter) recursiveRecordPointerLiteral(n *ast.UnaryExpr, r *recursiveRecordShape) string {
 	lit, ok := ast.Unparen(n.X).(*ast.CompositeLit)
@@ -202,13 +213,13 @@ func (e Emitter) recursiveRecordPointerLiteral(n *ast.UnaryExpr, r *recursiveRec
 	rt := e.object(r.named.Obj(), r.named.Obj().Name())
 	return "<" + e.valueType(e.p.Info.TypeOf(n), n) + ">::new_with(|| " + rt + "{" + strings.Join(fields, ", ") + "})"
 }
-func (e Emitter) recursiveEdgeStore(n *ast.AssignStmt, sel *ast.SelectorExpr, f *types.Var) string {
+func (e Emitter) recursiveEdgeStore(n *ast.AssignStmt, base ast.Expr, f *types.Var) string {
 	if len(n.Lhs) != 1 || len(n.Rhs) != 1 || n.Tok != token.ASSIGN {
 		e.reject(n, "recursive pointer fields require an ordinary single assignment")
 	}
-	e.checkSiblingTrapOrder([]ast.Expr{sel.X, n.Rhs[0]}, "recursive pointer field store mixes sibling calls with a trap")
+	e.checkSiblingTrapOrder([]ast.Expr{base, n.Rhs[0]}, "recursive pointer field store mixes sibling calls with a trap")
 	// At a pointer field store the target's final nil trap is a commit
 	// effect, not an evaluated sibling of the source RHS.
-	return "{let _g_edge_host = " + e.eval(sel.X, nil) + "; let _g_edge_val = " + e.eval(n.Rhs[0], f.Type()) +
+	return "{let _g_edge_host = " + e.eval(base, nil) + "; let _g_edge_val = " + e.eval(n.Rhs[0], f.Type()) +
 		"; _g_edge_host.update_edge(|p| &mut p." + name(f.Name()) + ", _g_edge_val); }\n"
 }

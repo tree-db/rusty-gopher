@@ -12,6 +12,8 @@ unset GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 cp "$root/oracle/recursive-record/witness.go.in" "$w/go/main.go"
 printf '%s\n' 'module example.invalid/topology' 'go 1.26.3' >"$w/go/go.mod"
 (cd "$w/go"; go run .) >"$out/native-go.txt"
+cp "$root/oracle/recursive-record/explicit-deref_test.go.in" "$w/go/explicit-deref_test.go"
+(cd "$w/go"; go test -v -count=1 -run '^TestExplicitDereferenceNil$') >"$out/native-go-explicit-deref-nil.txt"
 "$compiler" translate --source "$w/go" --package . --tests omit --postprocess none --out "$out/generated"
 "$compiler" translate --source "$w/go" --package . --tests omit --postprocess none --out "$w/twin"
 diff -rq "$out/generated" "$w/twin"

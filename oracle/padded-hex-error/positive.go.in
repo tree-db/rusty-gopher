@@ -1,0 +1,32 @@
+package main
+
+import f "fmt"
+
+func padded(b byte, a uint16, c uint32, d uint64, u uint) error {
+	return f.Errorf("\xff prefix %%w:%02x/%01x/%06x/%020x/%03x", b, a, c, d, u)
+}
+type result struct { code uint16; count int }
+
+//go:noinline
+func counted(code uint16) uint16 {
+	f.Println("constructor input")
+	return code
+}
+
+//go:noinline
+func record(code uint16) result {
+	return result{code: counted(code), count: 7}
+}
+
+func main() {
+	data := record(42)
+	code, count := data.code, data.count
+	f.Println(code, count)
+	for i:=0; i<256; i++ {
+		err:=padded(byte(i), uint16(i)*257, uint32(i)*65793, 0xffffffffffffffff-uint64(i), uint(i)*9)
+		message:=err.Error()
+		f.Println(message)
+	}
+	wide := f.Errorf("wide:%0128x", uint64(1))
+	f.Println(wide.Error())
+}

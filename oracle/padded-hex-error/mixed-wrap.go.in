@@ -1,0 +1,6 @@
+package main
+import ("errors";"fmt")
+func main() {
+ err:=fmt.Errorf("mixed %02x: %w", uint8(2), errors.New("cause"))
+ fmt.Println(err.Error())
+}

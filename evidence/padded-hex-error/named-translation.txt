@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":5,"column":46,"detail":"zero-padded hex format requires an exact builtin unsigned integer other than uintptr"}

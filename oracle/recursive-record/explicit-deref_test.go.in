@@ -1,0 +1,29 @@
+package main
+
+import "testing"
+
+//go:noinline
+func observeBeforeStore(p *int) *Node {
+	*p = 17
+	return nil
+}
+
+func TestExplicitDereferenceNil(t *testing.T) {
+	t.Run("read", func(t *testing.T) {
+		defer func() {
+			if recover() == nil { t.Fatal("nil explicit edge read must panic") }
+		}()
+		var p *Node
+		_ = (*p).next
+	})
+	t.Run("store", func(t *testing.T) {
+		seen := 0
+		defer func() {
+			if recover() == nil || seen != 17 {
+				t.Fatalf("nil explicit edge store must evaluate RHS before commit, seen=%d", seen)
+			}
+		}()
+		var p *Node
+		(*p).next = observeBeforeStore(&seen)
+	})
+}

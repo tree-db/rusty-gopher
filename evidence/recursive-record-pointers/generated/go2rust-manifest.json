@@ -6,8 +6,10 @@
       "rust": "src/ported/main.rs",
       "package": "example.invalid/topology",
       "role": "production",
-      "sha256": "aff77e9942064eb370f09dc2cc000513f4b2948803ca3c8803f26eb1ae555aad"
+      "sha256": "08025f7f9f5ee87e26b0968d1bfe331341c32b41760d71708cc9179587df0fa0"
     }
   ],
-  "not_selected": null
+  "not_selected": [
+    "explicit-deref_test.go"
+  ]
 }

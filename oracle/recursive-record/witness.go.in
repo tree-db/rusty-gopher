@@ -29,4 +29,14 @@ func main(){
  b.prev=a
  c.next=nil
  fmt.Println(a.Next()==b,b.Prev()==alias,c.Next()==nil,construct().Next().Value())
+ p:=&Node{value:51}
+ (*p).next=p
+ q:=(*p).next
+ fmt.Println(q==p)
+ (*q).prev=b
+ track:=((*p)).prev
+ fmt.Println(track==b)
+ (*q).next=nil
+ old:=(*p).next
+ fmt.Println(old==nil)
 }
