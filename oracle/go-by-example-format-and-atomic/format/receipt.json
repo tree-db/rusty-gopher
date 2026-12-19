@@ -1,0 +1,206 @@
+{
+  "baseline": {
+    "code": "unsupported",
+    "column": 2,
+    "detail": "unsupported import os",
+    "line": 9,
+    "path": "string-formatting.go"
+  },
+  "cases": {
+    "capacity": {
+      "code": "unsupported",
+      "column": 10,
+      "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using typed native fixed-format stdout/stderr; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+      "line": 5,
+      "path": "source.go"
+    },
+    "float-metadata-E": {
+      "adapters": [
+        "fmt native binary64 %E (literal precision 0..32, signed exponent)"
+      ],
+      "exclusions": "NaN payloads, dynamic integer casts, production float formatting outside the explicitly listed adapters",
+      "go_profile": "go1.26.3-linux-amd64-v1",
+      "rust_target": "x86_64 Linux"
+    },
+    "float-metadata-e": {
+      "adapters": [
+        "fmt native binary64 %e (literal precision 0..32, signed exponent)"
+      ],
+      "exclusions": "NaN payloads, dynamic integer casts, production float formatting outside the explicitly listed adapters",
+      "go_profile": "go1.26.3-linux-amd64-v1",
+      "rust_target": "x86_64 Linux"
+    },
+    "float-metadata-f": {
+      "adapters": [
+        "fmt native binary64 %f (literal precision 0..32, optional space alignment)"
+      ],
+      "exclusions": "NaN payloads, dynamic integer casts, production float formatting outside the explicitly listed adapters",
+      "go_profile": "go1.26.3-linux-amd64-v1",
+      "rust_target": "x86_64 Linux"
+    },
+    "grouped": {
+      "code": "unsupported",
+      "column": 39,
+      "detail": "parenthesized builtin is not lowered with native literal fmt.Printf stdout: len",
+      "line": 3,
+      "path": "source.go"
+    },
+    "named-type": {
+      "code": "unsupported",
+      "column": 47,
+      "detail": "typed native fixed-format stdout/stderr requires an admitted typed operand for %T",
+      "line": 4,
+      "path": "source.go"
+    },
+    "original": {
+      "native": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-float-profile.json": "b47e4ae1591134cfd40665562ebf4c7464a0e6c80af5947c8a2b9227a0692db9",
+        "go2rust-manifest.json": "e889611f136e998e131b5ee5044ca007a7999d2abf4609772f504f14849ae9e6",
+        "src/go_fixed_output.rs": "143df029a2cce7bae308c800878b13f5045a44b5f31a8e57c96b548f974b42cc",
+        "src/go_ptr.rs": "3f6eb6268ec48b63e3dc00a9b03c02dc04477f6a4df4c62b75981b8664b5bb68",
+        "src/go_string.rs": "9b01fe4627fcee491a79cafabbbbaa08ed2a3777b93cbb2360ae7db37d80a1e6",
+        "src/groups/p_4c8e0919fd0546f2/mod.rs": "a9c89d7e941c287750e8e7ad6419386e82bd06bb39cae98f20dfcb786cb4c336",
+        "src/main.rs": "a6cd7de6d0f9b38f25ea7ab218ec3e3041dfe6e655af66073846328dc1789f00",
+        "src/ported/string-formatting.rs": "9e85fcf900a346ad86b4aa051ffc97fcfb76a952e5773a57ea0ef2e478e199dd"
+      },
+      "normalized_stdout_sha256": "c03b739777957496ff947f4af4c5120c33b0d48bef9022a81b885cd3a3c1f116",
+      "raw_stdout_sha256": {
+        "debug": "d8c0fc49fcfb9d36afcc0321a9547c2c9d12f9989405fb545c59a3b287d26bd9",
+        "go.0": "75bc04c6e1c3948259b586ada10621f30320c0fe053b64ebc8134db5226fdeba",
+        "go.1": "cb4ce5cd3c47ab041b99d00c795a2b0de6be4c3e9b7e1b7cfbb14045b8f51fea",
+        "go.2": "2cf6b92071b7afe76355873f402b16bd21c98d2e49678ee590c0a1c702694010",
+        "go.3": "e1e2a5a592a2de27b16dfe436440abeb03ae57271fc1e27546dc7e58e77c8858",
+        "go.4": "5786a117c17d2069b6a72f03e5f44f562d3d5c73a46d41b4c0f94ef240c7f5c2",
+        "go.5": "1cf0438f8d6d31452f0131a45b7c163e85f4d0f90457ac140c11db771a232c93",
+        "go.6": "f3ba2d71145beff5c380f10b8229a072b81ba547cf8836d27afbc34d618ac6a8",
+        "go.7": "bafb6df85b52db02899fda2671393e48aafd9bd56bcc6f6e9417e06cfd1d1452",
+        "release": "7c6f569dec261a3853170b071b63600050c37ae16b6141ff2c9f33d55c036c1e"
+      },
+      "stderr_sha256": "0146b73a2592cc7cc2799ce68a13fbf6ad6c51d5aabda8ebea191b6e99c0a554"
+    },
+    "scope": {
+      "native": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-float-profile.json": "b47e4ae1591134cfd40665562ebf4c7464a0e6c80af5947c8a2b9227a0692db9",
+        "go2rust-manifest.json": "7c1404186607b2cab10d067460d8eed925a84aa02733993f35e005bdc484ce97",
+        "src/go_fixed_output.rs": "143df029a2cce7bae308c800878b13f5045a44b5f31a8e57c96b548f974b42cc",
+        "src/go_ptr.rs": "3f6eb6268ec48b63e3dc00a9b03c02dc04477f6a4df4c62b75981b8664b5bb68",
+        "src/go_string.rs": "9b01fe4627fcee491a79cafabbbbaa08ed2a3777b93cbb2360ae7db37d80a1e6",
+        "src/groups/p_eb6a0a423d9b54fb/mod.rs": "1f2d9f9fd321b3f9c91b753a494ec31aacd88e9d19cafafb3dc438f3ce53a20a",
+        "src/main.rs": "1418e607f052708762d2e7aba97b8b5be579608aed07481c5bfea171d3697cf0",
+        "src/ported/source.rs": "93f5e8b2467f772f9a4f0725c4d2085dae033334e13285267e51efb21e2ab23d"
+      },
+      "normalized_stdout_sha256": "b8c7d56f009412e7cc6a12c87b5b9d2a6f6b2199db9204476987b1e39562e75a",
+      "raw_stdout_sha256": {
+        "debug": "bac86c27e31d639a04d51ca5ce8c61893e418e652d789b3d174a68ec0d4e0475",
+        "go.0": "bbd75bfea43a4051a5988bcfb206ed637aaa108c61fc1462fb6b24e6911fde17",
+        "go.1": "3c77b1893d403559d7d2e4d7b18ec48a119c051dc4783116f64c065e23a8b0f4",
+        "go.2": "4ab38d2e9738dc14d8b5dce76f67cfdd0931ba5ddbdb8fc93e3eb4813201fc17",
+        "go.3": "96ed72fe89dd99492534c20551a092001a10bdf6c1d6e5c1978dce4caa66d947",
+        "go.4": "d660ef941da79e302606d2733cfe53207905f17403fa3193e6abf4715d2b77ff",
+        "go.5": "6cb22e432129b8a16bfffe065bc9d20f689f0074dcd378093d9d26382526f7fc",
+        "go.6": "14bfa652f53a59205b0985bb2274b3e36b81ed93ec1e37eadbeea8a5142c7b5e",
+        "go.7": "7be76537f401f0ad3e0f9484f22d71fc9965b4ffa6866f666c1bb8d249a4dbfd",
+        "release": "64abda2ec4d428c0f545e791d91db8f45311337b7a730c5c0ee60a40a52db20c"
+      },
+      "stderr_sha256": "b5cf93708eb9771f574e12184e49e4bba4ef16efb34f373551d3d02b37693e1a"
+    },
+    "sibling": {
+      "code": "unsupported",
+      "column": 21,
+      "detail": "typed native fixed-format stdout/stderr mixes calls, mutable reads, or potential traps across evaluated operands",
+      "line": 4,
+      "path": "source.go"
+    },
+    "stderr-escaped-import": {
+      "native": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-float-profile.json": "b47e4ae1591134cfd40665562ebf4c7464a0e6c80af5947c8a2b9227a0692db9",
+        "go2rust-manifest.json": "99afc81b284f5a6c04a548ce1c9522a32465f8864c24f9f2ec7e5750111aa9db",
+        "src/go_fixed_output.rs": "143df029a2cce7bae308c800878b13f5045a44b5f31a8e57c96b548f974b42cc",
+        "src/go_ptr.rs": "3f6eb6268ec48b63e3dc00a9b03c02dc04477f6a4df4c62b75981b8664b5bb68",
+        "src/go_string.rs": "9b01fe4627fcee491a79cafabbbbaa08ed2a3777b93cbb2360ae7db37d80a1e6",
+        "src/groups/p_246297e9162f3d38/mod.rs": "1f2d9f9fd321b3f9c91b753a494ec31aacd88e9d19cafafb3dc438f3ce53a20a",
+        "src/main.rs": "fd333580e33e8d6af74a064e7cb18e472df411cc2c174de8260b3e1d872b5167",
+        "src/ported/source.rs": "54dc54f5e748193a4a4bf5477e27ca7ca97be41797d0be57f365b5c304190024"
+      },
+      "normalized_stdout_sha256": "b8c7d56f009412e7cc6a12c87b5b9d2a6f6b2199db9204476987b1e39562e75a",
+      "raw_stdout_sha256": {
+        "debug": "dec4928119ed203c077d274831fa62e7c86c979498c95c5b6e0b95e4ec5d6cc3",
+        "go.0": "864fbd589d0ebcfb251219924e5a0c34b553c0ad2d04f88b0c791b0c27b0c51d",
+        "go.1": "b53f4c403b79f3441cc39b422a4dc3ebb8f50af92c8251efe69ca3c91295eeac",
+        "go.2": "5b2783032699a2714584f130a165ac26ffa17e837e8e1544b70926390012421c",
+        "go.3": "0b9d24febe0f826aa6f662cb839e62d17ceb59102e57ee91d09c74ff81b3f8aa",
+        "go.4": "26f2fec999b911d12705ca362cbc3d726f208f2fcc183d240290820cb8c78b3c",
+        "go.5": "12295ae6503e9924e3c4515329092b6319fcbda3d27434f18ae35c21dc2fb0c7",
+        "go.6": "3723a8117144c7db17e507e9456a290665d3d2fd9d4b62211dd68a09f5dbce79",
+        "go.7": "4d27f5076fec0d551a3254ad2093a838b70d9b484e47a29f82c3636b8fb5d2b1",
+        "release": "c39625015d02b0c474b359fd246f2970ed77811bf4c962463570c33e029fd65a"
+      },
+      "stderr_sha256": "b5cf93708eb9771f574e12184e49e4bba4ef16efb34f373551d3d02b37693e1a"
+    },
+    "stderr-raw-import": {
+      "native": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-float-profile.json": "b47e4ae1591134cfd40665562ebf4c7464a0e6c80af5947c8a2b9227a0692db9",
+        "go2rust-manifest.json": "275de36d25c81f91248f0dc3d2b8545ba09f18ecbe5c63762d907f0762c54e66",
+        "src/go_fixed_output.rs": "143df029a2cce7bae308c800878b13f5045a44b5f31a8e57c96b548f974b42cc",
+        "src/go_ptr.rs": "3f6eb6268ec48b63e3dc00a9b03c02dc04477f6a4df4c62b75981b8664b5bb68",
+        "src/go_string.rs": "9b01fe4627fcee491a79cafabbbbaa08ed2a3777b93cbb2360ae7db37d80a1e6",
+        "src/groups/p_b15216058127c0d8/mod.rs": "1f2d9f9fd321b3f9c91b753a494ec31aacd88e9d19cafafb3dc438f3ce53a20a",
+        "src/main.rs": "2c84a804585ab544251992c623e88be1710b9135f46a5bf377a807c902340e0a",
+        "src/ported/source.rs": "ceed5e173944d570cad598a8a91f03f34181a6077bb3a3ec0ff585c85ac3b05f"
+      },
+      "normalized_stdout_sha256": "b8c7d56f009412e7cc6a12c87b5b9d2a6f6b2199db9204476987b1e39562e75a",
+      "raw_stdout_sha256": {
+        "debug": "502c7c1a780ec6e1c7e7199f7b9c74b404afe5dd47d43eebe510575c6cfe77c6",
+        "go.0": "f9bd96b184a6e31cef69ada6cba2c937c1f19964d54a174bc8530082d7269e12",
+        "go.1": "165edf558fbeaa1221e76e4fc9b34a18e786bdd8e9b16c6216d12989b0f1940a",
+        "go.2": "3e8feb45a54d68d5eb89435ee2130f5e36e8f975202789f8491e4461c7500c5a",
+        "go.3": "42b035ab00cb5fa0bb9810e6d5854ea12c84c3542e9ddf9b400847bb215731e4",
+        "go.4": "45b4a02cee71fa054adecd7b2e72d1eeb28dd619e67460d496c3bc2bef273934",
+        "go.5": "da6ddfcaa0ed0bf7f179aeecdbd04af1c49371eb634c73e91fe13df9bf0c0fb3",
+        "go.6": "091657d2efe5fcee4537ce3f9669c512e554a7c67ddc205366ff52d478cc3876",
+        "go.7": "e9391a3e950521db9d2f50b9ec1591c037cae03efd12948b91328b039bc2564e",
+        "release": "74748f0b7d57b23bb8afdc96e635897393a0223515b31eb2c53f129ff562e269"
+      },
+      "stderr_sha256": "b5cf93708eb9771f574e12184e49e4bba4ef16efb34f373551d3d02b37693e1a"
+    },
+    "string-method": {
+      "code": "unsupported",
+      "column": 42,
+      "detail": "typed native fixed-format stdout/stderr requires an admitted typed operand for %v",
+      "line": 5,
+      "path": "source.go"
+    },
+    "writer-alias": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "source.go"
+    },
+    "writer-rebind": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import os",
+      "line": 2,
+      "path": "source.go"
+    },
+    "writer-rebind-escaped": {
+      "code": "unsupported",
+      "column": 16,
+      "detail": "unsupported import \\x6fs",
+      "line": 2,
+      "path": "source.go"
+    }
+  },
+  "new": "7057d6717200da69c8deabb4b2614dc20bbbce85f76efc98ab03d3ad39de1440",
+  "old": "5d89e4a0b6f5d2e104389fb31ba71b46f67c4c11fe05558289e92286dcf2e30c",
+  "source": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

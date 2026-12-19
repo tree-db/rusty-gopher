@@ -7,6 +7,12 @@ import (
 	"os/exec"
 )
 
+const (
+	advancedFloatDecimal uint8 = 1 << iota
+	advancedFloatLower
+	advancedFloatUpper
+)
+
 func goFloat64(t types.Type) bool {
 	if t == nil {
 		return false
@@ -118,6 +124,21 @@ func (c *Compiler) recordFloatProfile() {
 		}
 		if c.usesDefaultFloatPrint64 {
 			adapters = append(adapters, "default builtin binary64 output in direct fmt.Println statements")
+		}
+	}
+	if c.advancedFloatFormats != 0 {
+		excludes = "NaN payloads, " + castExclusion + ", production float formatting outside the explicitly listed adapters"
+		for _, adapter := range []struct {
+			mask uint8
+			name string
+		}{
+			{advancedFloatDecimal, "fmt native binary64 %f (literal precision 0..32, optional space alignment)"},
+			{advancedFloatLower, "fmt native binary64 %e (literal precision 0..32, signed exponent)"},
+			{advancedFloatUpper, "fmt native binary64 %E (literal precision 0..32, signed exponent)"},
+		} {
+			if c.advancedFloatFormats&adapter.mask != 0 {
+				adapters = append(adapters, adapter.name)
+			}
 		}
 	}
 	if c.usesFloat32 {

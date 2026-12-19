@@ -1,0 +1,4 @@
+*.stdout -text -diff whitespace=-trailing-space,-blank-at-eof
+*.stderr -text -diff whitespace=-trailing-space,-blank-at-eof
+*.normalized -text -diff whitespace=-trailing-space,-blank-at-eof
+stderr -text -diff whitespace=-trailing-space,-blank-at-eof

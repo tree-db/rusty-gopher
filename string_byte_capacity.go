@@ -272,6 +272,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = variadicIntStdoutFeature
 	case len(c.recursiveIntRecurrences) != 0:
 		feature = recursiveIntFeature
+	case c.advancedStdoutGraph():
+		feature = advancedStdoutFeature
 	case len(c.nativePrintfs) != 0:
 		feature = nativePrintfFeature
 	case len(c.errorPrints) != 0:
