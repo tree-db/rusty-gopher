@@ -1,0 +1,59 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"example.invalid/receiverword"
+)
+
+func capture(f func() uint64) (result string) {
+	defer func() {
+		if x := recover(); x != nil {
+			s := fmt.Sprint(x)
+			switch {
+			case strings.Contains(s, "nil pointer"):
+				result = "receiver"
+			case strings.Contains(s, "slice bounds"):
+				result = "suffix"
+			case strings.Contains(s, "index out of range"):
+				result = "width"
+			default:
+				panic(x)
+			}
+		}
+	}()
+	return fmt.Sprint(f())
+}
+
+func main() {
+	ops := []func(*word.Frame) uint64{
+		func(r *word.Frame) uint64 { return uint64(r.B16()) },
+		func(r *word.Frame) uint64 { return uint64(r.B32()) },
+		(*word.Frame).B64,
+		func(r *word.Frame) uint64 { return uint64(r.L16()) },
+		func(r *word.Frame) uint64 { return uint64(r.L32()) },
+		(*word.Frame).L64,
+	}
+	for k, op := range ops {
+		data := []byte{0xaa, 0xbb, 0x10, 0x20, 0x30, 0x40, 0x50, 0x61, 0x72, 0x83, 0x94, 0xa5}
+		row := word.New(data[2:], 1)
+		fmt.Printf("%d|success|%s\n", k, capture(func() uint64 { return op(row) }))
+		data[3] ^= 0x80
+		fmt.Printf("%d|shared-write|%s\n", k, capture(func() uint64 { return op(row) }))
+		cases := []struct {
+			name string
+			r    *word.Frame
+		}{
+			{"nil", nil},
+			{"negative", word.New(data[2:], -1)},
+			{"past-len-in-cap", word.New(data[2:4:12], 3)},
+			{"len-bound", word.New(data[2:4], 2)},
+			{"short", word.New(data[2:3], 0)},
+			{"nil-bytes", word.New(nil, 0)},
+		}
+		for _, c := range cases {
+			fmt.Printf("%d|%s|%s\n", k, c.name, capture(func() uint64 { return op(c.r) }))
+		}
+	}
+}

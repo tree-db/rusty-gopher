@@ -1057,6 +1057,7 @@ type Emitter struct {
 	byteFillLoop *ast.RangeStmt
 	byteLoopMoves map[*ast.CallExpr]*types.Var
 	terminalByteAppend *terminalByteAppendPlan
+	receiverEndianReads map[*ast.CallExpr]receiverEndianWindow
 	localRuneHeaderMoves map[*ast.CallExpr]*types.Var
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
@@ -2653,6 +2654,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						if endian != "" && (width == "16" || width == "32" || width == "64") &&
 							(method == "Uint"+width || method == "PutUint"+width) && len(n.Args) == sig.Params().Len() {
 							e.c.usesEndian, e.c.usesStd, e.c.usesSlice = true, true, true
+							if code := e.emitReceiverEndianRead(n, endian); code != "" {
+								return code
+							}
 							args := make([]string, len(n.Args))
 							for i, a := range n.Args {
 								args[i] = e.eval(a, sig.Params().At(i).Type())
@@ -4343,6 +4347,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testPacket = helper.packet
 	}
 	e.slots = e.findSlots(f, sig)
+	e.receiverEndianReads = e.planReceiverEndianReads(f, sig)
 	e.byteFillLoop = e.planByteFill(f, sig)
 	e.pureCursor = e.planPureByteCursor(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
