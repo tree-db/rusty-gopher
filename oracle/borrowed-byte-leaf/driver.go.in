@@ -1,0 +1,41 @@
+package main
+
+import (
+	"fmt"
+
+	"fixture.test/byteleaf/leaf"
+)
+
+func panics(f func()) (ok bool) {
+	defer func() { ok = recover() != nil }()
+	f()
+	return
+}
+
+func main() {
+	for k := 0; k < 256; k++ {
+		for i := 0; i < 8; i++ {
+			mem := []byte{0xaa, byte(k), 0x55}
+			r := mem[1:2]
+			if k&1 != 0 {
+				r = mem[1:2:2]
+			}
+			left := leaf.Read(r, i)
+			right := leaf.ReadField(leaf.Box{Data: r}, i)
+			change := leaf.Interleaved(r, i)
+			aliasAfter := r[0]
+			effect := leaf.EffectfulPeer(r, i)
+			fmt.Printf("%d %d %v %v %v %d %v %d %d %d\n", k, i, left, right, change, aliasAfter, effect, mem[0], mem[1], mem[2])
+		}
+	}
+	escaped := []byte{0xaa, 0x55}
+	leaf.Escaped(escaped, 1)[0] = 0x19
+	fmt.Printf("escape/readlazy %d %d %v %v\n", escaped[0], escaped[1], leaf.ReadLazy(nil, -1), leaf.ReadLazy([]byte{1}, 0))
+	fmt.Printf("panics %v %v %v %v %v %v\n",
+		panics(func() { leaf.Read(nil, 0) }),
+		panics(func() { leaf.Read(make([]byte, 0, 1), 0) }),
+		panics(func() { leaf.Read([]byte{1}, -1) }),
+		panics(func() { leaf.Read([]byte{1}, 8) }),
+		panics(func() { b := []byte{1, 2, 3}; leaf.Read(b[1:2:2], 8) }),
+		panics(func() { leaf.ReadLazy(nil, 0) }))
+}
