@@ -17,12 +17,14 @@ Peek can be observed. Escape, owner aliasing, live reading after creation
 of the buffered view, reassignment, and unproved error consumers are
 outside the gate.
 
-The host contract is a stable private absolute TMPDIR, with no concurrent
-replacement, a bounded ordinary regular file at a literal single child
-component, and writable stdout. This runs without a special translation
-flag; the caller provides the ordinary input at runtime. Native reads do
-not open the final component through a symbolic link or block waiting on
-a special file. ReadFile is bounded to 1 MiB. The scope includes ordinary
+The host contract is a stable private absolute TMPDIR with no `..`
+components and no concurrent replacement, a bounded ordinary regular
+file at a literal single child component, and writable stdout. This runs
+without a special translation flag; the caller provides the ordinary
+input at runtime. No-follow metadata rejects a stable non-regular or
+symlink leaf before opening it; a missing file retains the Go opening
+error. The native open also uses no-follow/nonblocking flags and checks
+the resulting descriptor again. ReadFile is bounded to 1 MiB. The scope includes ordinary
 short reads, missing file, EOF, unexpected EOF, Peek EOF, and the pinned
 ordinary read/seek error mapping. The fatal check writes the exact
 supported first-line panic payload to stderr, preserves prior stdout
@@ -38,6 +40,7 @@ module. Every native and Go observation gets its own mode-0700 TMPDIR
 and entirely synthetic input; the upstream checkout and real user files
 are never used as data. It checks seven original cases, a separate
 two-case fixture with read-ahead and ReadAtLeast returning more than the
-minimum, and six valid-Go atomic translation refusals. It saves complete
+minimum, one native-only rejection of a synthetic private FIFO, and six
+valid-Go atomic translation refusals. It saves complete
 Go-free generated crates, raw stdout, and normalized first-line error
 receipts rather than private temp paths or native stack data.

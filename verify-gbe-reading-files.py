@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import stat
 import sys
 import tempfile
 
@@ -174,7 +175,21 @@ def main():
             for mode in ("debug","release"):
                 extra=("--release",) if mode=="release" else ()
                 run(("cargo","build","--offline","--locked","--quiet",*extra),nat,gen)
-                replay(mode,gen/"target"/mode/"go2rust-output")
+                binary=gen/"target"/mode/"go2rust-output"
+                replay(mode,binary)
+                if case=="original":
+                    # This is deliberately not run by Go: FIFO is outside
+                    # the scope and the stock command can wait for a peer.
+                    with tempfile.TemporaryDirectory(prefix="regular-fifo-",dir=d) as inp:
+                        fifo=Path(inp)/leaf
+                        os.mkfifo(fifo,0o600)
+                        assert stat.S_ISFIFO(fifo.lstat().st_mode)
+                        p=run((binary,),{"TMPDIR":inp},d,False)
+                        assert (p.returncode,p.stdout,p.stderr)==(
+                            2,b"",b"panic: regular-file profile: not a regular file\n"),p
+                        assert stat.S_ISFIFO(fifo.lstat().st_mode)
+                    (dest/f"{mode}-scope-fifo.stderr-first").write_bytes(p.stderr)
+                    ledger["results"][case][mode]["scope-fifo"]=p.returncode
                 shutil.rmtree(gen/"target")
             shutil.copytree(gen,dest/"rust")
         for label,code in DENIED.items():

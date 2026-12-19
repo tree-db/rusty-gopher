@@ -64,6 +64,14 @@ pub(crate) fn temp_leaf(name: &[u8]) -> PathBuf {
 pub(crate) struct OwnedFile { fd: File, path: PathBuf }
 
 pub(crate) fn open(path: &Path) -> OwnedFile {
+    // Under the stable private-input contract, do not even open a
+    // non-regular object. Missing leaves retain Go's "open PATH" error.
+    let before = std::fs::symlink_metadata(path).unwrap_or_else(|e| path_error(b"open", path, &e));
+    if !before.is_file() {
+        fatal(&[b"regular-file profile: not a regular file"]);
+    }
+    // Retain the descriptor check and no-follow/nonblock defensively;
+    // this is not a sandbox against concurrent directory replacement.
     let fd = OpenOptions::new().read(true)
         .custom_flags(LINUX_NOFOLLOW | LINUX_NONBLOCK).open(path)
         .unwrap_or_else(|e| path_error(b"open", path, &e));
