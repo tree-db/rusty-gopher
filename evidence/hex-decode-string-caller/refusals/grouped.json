@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":4,"column":36,"detail":"parenthesized builtin is not lowered with encoding/hex.DecodeString: len"}

@@ -145,6 +145,12 @@ func (c *Compiler) collectTaggedErrors() {
 			}
 		}
 	}
+	if hex := c.hexDecodeString; hex != nil {
+		plans = append(plans, &taggedErrorPlan{
+			byteValue: true, n: hex.invalid, name: "encoding/hex.InvalidByteError",
+			render: "crate::go_hex_decode::invalid_byte_text",
+		})
+	}
 	sort.Slice(plans, func(i, j int) bool { return plans[i].name < plans[j].name })
 	c.taggedErrorPlans = plans
 	c.taggedErrors = make(map[*types.Named]*taggedErrorPlan)

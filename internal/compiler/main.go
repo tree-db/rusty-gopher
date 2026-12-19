@@ -292,6 +292,8 @@ type Compiler struct {
 	usesRuneTestValues                    bool
 	usesRuneTestDiagnostics               bool
 	usesUnsignedHexTestDiagnostics        bool
+	hexDecodeString *hexDecodeStringPlan
+	hexDecodeListedPackages []GoPackage
 	usesSharpUnicode                      bool
 	fixedIntArrayOrder                    bool
 	usesFixedIntArrayPrint                bool
@@ -879,6 +881,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		if e != nil {
 			fail("go-list", e.Error())
+		}
+		if isHexDecodeListRow(p) {
+			c.hexDecodeListedPackages = append(c.hexDecodeListedPackages, p)
 		}
 		inside := p.Dir != "" && in(root, p.Dir)
 		if standard != nil && p.ForTest == "" {
@@ -2569,6 +2574,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if e.exactStringsCompare(n) {
 			return e.emitStringsCompare(n)
 		}
+		if p := e.c.hexDecodeString; p != nil && p.calls[n] {
+			return "crate::go_hex_decode::decode_string(" + e.eval(n.Args[0], types.Typ[types.String]) + ")"
+		}
 		if e.exactBytesLexCompare(n) {
 			return e.emitBytesLexCompare(n)
 		}
@@ -3676,6 +3684,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = indexedRecordSliceFieldFeature
 		case len(e.c.indexedReadonlyPointers) != 0:
 			guardedBuiltinGraph = indexedReadonlyPointerFeature
+		case e.c.hexDecodeString != nil:
+			guardedBuiltinGraph = "encoding/hex.DecodeString"
 		case len(e.c.indexedSortSlices) != 0:
 			guardedBuiltinGraph = indexedSortSliceFeature
 		case len(e.c.lexicalTestByteRecords) != 0:
@@ -5305,6 +5315,8 @@ func (c *Compiler) emit() {
 	c.collectStaticNominalStringMaps()
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
+	c.collectHexDecodeStrings()
+	c.qualifyHexDecodeString()
 	c.collectTaggedErrors()
 	c.collectClosedRecordErrors()
 	c.collectBase64Calls()
@@ -5553,6 +5565,7 @@ func (c *Compiler) emit() {
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
+							if p := c.hexDecodeString; p != nil && p.imports[im] { continue }
 							if clock := c.localSwitchClock; clock != nil && clock.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
@@ -5884,6 +5897,7 @@ func (c *Compiler) emit() {
 		c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(","+strings.Join(features, ",")+"]}\n")...)
 	}
 	c.appendByteEdits()
+	c.emitHexDecodeString(&top)
 	c.emitTaggedErrorRuntime(&top)
 	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)

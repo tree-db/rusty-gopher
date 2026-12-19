@@ -1,0 +1,11 @@
+{
+  "adapter": "encoding/hex.DecodeString",
+  "append_profile": "",
+  "effective_goexperiment": "",
+  "effective_goflags": "",
+  "go_amd64": "v1",
+  "go_arch": "amd64",
+  "go_os": "linux",
+  "go_version": "go1.26.3",
+  "source_sha256": "b3344957ddc5d4090972f94b552a5a7a5bdfb8174a189df033adb0ede97002ba"
+}
