@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "waitgroups.go",
+      "rust": "src/ported/waitgroups.rs",
+      "package": "example.invalid/timedworkerproof",
+      "role": "production",
+      "sha256": "40ab445a59161f7e44990577def34722d376e00c939551a5a14552ac5e0e8ef4"
+    }
+  ],
+  "not_selected": null
+}

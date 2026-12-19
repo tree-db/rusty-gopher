@@ -1,0 +1,4 @@
+**/*.stdout -text
+**/*.stderr -text
+**/stdout -text
+**/stderr -text

@@ -1,0 +1,12 @@
+[
+  {
+    "path": "files/example.dat",
+    "sha256": "46a1fda4b60882b250ae85357e3b3e51fa7fe529c67f246b36eb16a702c7dfd6",
+    "bytes": 4
+  },
+  {
+    "path": "files/second.dat",
+    "sha256": "dd4e40907cff3a20eb810f91049d09e29a7ba65033a0bc348fa1973b55e4bfde",
+    "bytes": 3
+  }
+]
