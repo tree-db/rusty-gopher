@@ -1,58 +1,244 @@
 use crate::go_string::Str;
 use std::{
-    ffi::{c_int, c_void},
+    ffi::{c_char, c_int, c_uint, c_void},
     io::{self, BufRead, BufReader, Write},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
-    os::fd::AsRawFd,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
 };
 
+// The emitted module is limited to Linux x86-64 GNU.
+const AF_INET: c_int = 2;
+const AF_INET6: c_int = 10;
+const SOCK_STREAM: c_int = 1;
+const SOCK_CLOEXEC: c_int = 0o2000000;
+const SOL_SOCKET: c_int = 1;
+const SO_REUSEADDR: c_int = 2;
+const IPPROTO_IPV6: c_int = 41;
+const IPV6_V6ONLY: c_int = 26;
+const IF_NAMESIZE: usize = 16;
+
 unsafe extern "C" {
+    fn socket(domain: c_int, kind: c_int, protocol: c_int) -> c_int;
+    fn setsockopt(fd: c_int, level: c_int, name: c_int, value: *const c_void, len: u32) -> c_int;
+    fn bind(fd: c_int, addr: *const c_void, len: u32) -> c_int;
+    fn listen(fd: c_int, backlog: c_int) -> c_int;
     fn getsockopt(fd: c_int, level: c_int, name: c_int, out: *mut c_void, len: *mut u32) -> c_int;
+    fn if_indextoname(index: c_uint, name: *mut c_char) -> *mut c_char;
+}
+
+#[repr(C)]
+struct SockAddrV4 {
+    family: u16,
+    port: u16,
+    address: u32,
+    padding: [u8; 8],
+}
+
+#[repr(C)]
+struct SockAddrV6 {
+    family: u16,
+    port: u16,
+    flowinfo: u32,
+    address: [u8; 16],
+    scope: u32,
+}
+
+const _: () = {
+    assert!(std::mem::size_of::<SockAddrV4>() == 16);
+    assert!(std::mem::size_of::<SockAddrV6>() == 28);
+};
+
+#[derive(Clone, Copy)]
+enum ListenerStage { Socket, Ipv6Mode, SocketOption, Bind, Listen }
+
+impl ListenerStage {
+    fn name(self) -> &'static [u8] {
+        match self {
+            Self::Socket => b"socket",
+            Self::Ipv6Mode | Self::SocketOption => b"setsockopt",
+            Self::Bind => b"bind",
+            Self::Listen => b"listen",
+        }
+    }
+}
+
+struct ListenerError { stage: ListenerStage, error: io::Error, mode_unavailable: bool }
+
+impl ListenerError {
+    fn message(&self, prefix: &[u8], addr: &str) -> Vec<u8> {
+        let detail = errno_text(self.error.raw_os_error().unwrap_or(5));
+        [prefix, b"listen tcp ", addr.as_bytes(), b": ", self.stage.name(), b": ", &detail].concat()
+    }
+
+    fn unavailable_ipv6(&self) -> bool {
+        self.mode_unavailable || matches!((self.stage, self.error.raw_os_error()),
+            (ListenerStage::Socket, Some(93|97)) |
+            (ListenerStage::Ipv6Mode, Some(22|92|93|97)) |
+            (ListenerStage::Bind, Some(93|97|99)))
+    }
+}
+
+fn listener_stage<T>(stage: ListenerStage, result: io::Result<T>) -> Result<T, ListenerError> {
+    result.map_err(|error| ListenerError { stage, error, mode_unavailable: false })
+}
+
+fn socket_result(result: c_int) -> io::Result<c_int> {
+    if result == -1 { Err(io::Error::last_os_error()) } else { Ok(result) }
+}
+
+fn listener_option(fd: &OwnedFd, stage: ListenerStage, level: c_int, name: c_int, value: c_int)
+    -> Result<c_int, ListenerError>
+{
+    listener_stage(stage, socket_result(unsafe {
+        setsockopt(fd.as_raw_fd(), level, name, (&value as *const c_int).cast(),
+            std::mem::size_of_val(&value) as u32)
+    }))
+}
+
+fn ipv6_only(fd: c_int) -> io::Result<bool> {
+    let mut value: c_int = 0;
+    let size = std::mem::size_of_val(&value) as u32;
+    let mut length = size;
+    socket_result(unsafe { getsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY,
+        (&mut value as *mut c_int).cast(), &mut length) })?;
+    if length == size { Ok(value != 0) } else { Err(io::Error::from_raw_os_error(22)) }
+}
+
+fn establish_dual_stack(change: Result<c_int, ListenerError>, current: impl FnOnce() -> io::Result<bool>)
+    -> Result<(), ListenerError>
+{
+    let Err(mut failure) = change else { return Ok(()); };
+    // Stock Go does not require an optional setsockopt to succeed if the
+    // socket already supports v4-mapped endpoints. Inspect actual mode, not
+    // only the request's errno. Retain that errno if mode is unknown.
+    match current() {
+        Ok(false) => Ok(()),
+        Ok(true) => {
+            failure.mode_unavailable = true;
+            Err(failure)
+        }
+        Err(_) => Err(failure),
+    }
+}
+
+fn bind_tcp(addr: SocketAddr, dual_stack: bool) -> Result<TcpListener, ListenerError> {
+    let family = if addr.is_ipv4() { AF_INET } else { AF_INET6 };
+    let raw = listener_stage(ListenerStage::Socket,
+        socket_result(unsafe { socket(family, SOCK_STREAM | SOCK_CLOEXEC, 0) }))?;
+    // Adopt a successful fd exactly once, so every setup failure closes it.
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    if dual_stack {
+        // Go explicitly requests v4-mapped support before wildcard bind;
+        // the system default alone does not describe host capabilities.
+        establish_dual_stack(
+            listener_option(&fd, ListenerStage::Ipv6Mode, IPPROTO_IPV6, IPV6_V6ONLY, 0),
+            || ipv6_only(fd.as_raw_fd()),
+        )?;
+    }
+    listener_option(&fd, ListenerStage::SocketOption, SOL_SOCKET, SO_REUSEADDR, 1)?;
+    // The sockaddr records live throughout bind(), with native families,
+    // network-order ports and address bytes, and Linux socklen_t lengths.
+    let bound = match addr {
+        SocketAddr::V4(a) => {
+            let sa = SockAddrV4 { family: AF_INET as u16, port: a.port().to_be(),
+                address: u32::from_ne_bytes(a.ip().octets()), padding: [0; 8] };
+            unsafe { bind(fd.as_raw_fd(), (&sa as *const SockAddrV4).cast(), std::mem::size_of_val(&sa) as u32) }
+        }
+        SocketAddr::V6(a) => {
+            let sa = SockAddrV6 { family: AF_INET6 as u16, port: a.port().to_be(),
+                flowinfo: a.flowinfo(), address: a.ip().octets(), scope: a.scope_id() };
+            unsafe { bind(fd.as_raw_fd(), (&sa as *const SockAddrV6).cast(), std::mem::size_of_val(&sa) as u32) }
+        }
+    };
+    listener_stage(ListenerStage::Bind, socket_result(bound))?;
+    // Preserve the backlog of the previous std::net::TcpListener::bind
+    // Linux path. Keeping the individual calls exposes their real errors.
+    listener_stage(ListenerStage::Listen, socket_result(unsafe { listen(fd.as_raw_fd(), 128) }))?;
+    Ok(TcpListener::from(fd))
+}
+
+fn interface_zone(index: u32) -> Option<Vec<u8>> {
+    let mut name = [0u8; IF_NAMESIZE];
+    // if_indextoname accepts an IF_NAMESIZE-byte Linux output buffer.
+    if unsafe { if_indextoname(index, name.as_mut_ptr().cast()) }.is_null() {
+        return None;
+    }
+    let end = name.iter().position(|&b| b == 0)?;
+    (end != 0).then(|| name[..end].to_vec())
+}
+
+fn tcp_addr_with_zone(addr: SocketAddr, zone_name: impl FnOnce(u32) -> Option<Vec<u8>>) -> Vec<u8> {
+    let SocketAddr::V6(a) = addr else { return addr.to_string().into_bytes(); };
+    // net.IP.String unmaps IPv4-in-IPv6 before TCPAddr joins host and port.
+    // An IPv4-compatible (not mapped) address stays IPv6.
+    let host = a.ip().to_ipv4_mapped().map_or_else(|| a.ip().to_string(), |v4| v4.to_string());
+    let zone = (a.scope_id() != 0).then(|| {
+        zone_name(a.scope_id()).unwrap_or_else(|| a.scope_id().to_string().into_bytes())
+    });
+    let bracket = host.as_bytes().contains(&b':') || zone.as_ref().is_some_and(|z| z.contains(&b':'));
+    let port = a.port().to_string();
+    let mut out = Vec::with_capacity(host.len() + port.len() + 3 + zone.as_ref().map_or(0, |z| z.len() + 1));
+    if bracket { out.push(b'['); }
+    out.extend_from_slice(host.as_bytes());
+    if let Some(zone) = zone {
+        out.push(b'%');
+        out.extend_from_slice(&zone);
+    }
+    if bracket { out.push(b']'); }
+    out.push(b':');
+    out.extend_from_slice(port.as_bytes());
+    out
+}
+
+fn go_tcp_addr(addr: SocketAddr) -> Vec<u8> {
+    tcp_addr_with_zone(addr, interface_zone)
 }
 
 fn log(bytes: &[u8]) {
     let row = crate::go_logging::classic(3, b"", b"", 0, bytes);
     crate::go_logging::write_stream(true,&row);
 }
-fn listener(addr: &str) -> io::Result<TcpListener> {
+fn listener(addr: &str) -> Result<TcpListener, ListenerError> {
     if let Some(p) = addr.strip_prefix(':') {
         let port: u16 = p.parse().expect("checked numeric port");
         // Stock net.Listen("tcp", ":port") selects a dual-stack wildcard on
         // hosts supporting v4-mapped v6, with a v4 fallback without IPv6.
         // A host selecting IPv6-only cannot use this profile silently.
-        let sock = match TcpListener::bind((Ipv6Addr::UNSPECIFIED, port)) {
+        let sock = match bind_tcp(SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)), true) {
             Ok(sock) => sock,
-            Err(e) if matches!(e.raw_os_error(), Some(93|97|99)) => {
-                return TcpListener::bind((Ipv4Addr::UNSPECIFIED,port))
+            Err(e) if e.unavailable_ipv6() => {
+                return bind_tcp(SocketAddr::from((Ipv4Addr::UNSPECIFIED,port)), false)
             }
             Err(e) => return Err(e),
         };
-        let mut v6only: c_int = 0;
-        let mut length: u32 = std::mem::size_of_val(&v6only) as u32;
-        // These constants are Linux IPPROTO_IPV6 and IPV6_V6ONLY.
-        // Storage points to a live c_int and a u32 Linux socklen_t.
-        let rc = unsafe { getsockopt(sock.as_raw_fd(),41,26,(&mut v6only as *mut c_int).cast(),&mut length) };
-        if rc!=0 || length!=4 || v6only!=0 {
+        if ipv6_only(sock.as_raw_fd()).unwrap_or(true) {
             crate::go_logging::write_stream(true,b"unsupported TCP line profile: no dual-stack wildcard\n");
             std::process::exit(125);
         }
         Ok(sock)
     } else {
-        TcpListener::bind(addr.parse::<SocketAddr>().expect("checked loopback address"))
+        bind_tcp(addr.parse::<SocketAddr>().expect("checked loopback address"), false)
+    }
+}
+
+fn report_worker_launch<T>(result: io::Result<T>, report: impl FnOnce(&[u8])) {
+    if let Err(e) = result {
+        let detail = errno_text(e.raw_os_error().unwrap_or(5));
+        report(&[b"TCP line: spawn connection worker: ".as_slice(), &detail].concat());
     }
 }
 
 type TextFormat = (&'static [u8], &'static [u8]);
 
 fn line_reply(mut sock: TcpStream, delim: u8, reply: TextFormat, read_err: TextFormat, write_err: TextFormat) {
-    let local = sock.local_addr().map(|a| a.to_string()).unwrap_or_default();
-    let peer = sock.peer_addr().map(|a| a.to_string()).unwrap_or_default();
+    let local = sock.local_addr().map(go_tcp_addr).unwrap_or_default();
+    let peer = sock.peer_addr().map(go_tcp_addr).unwrap_or_default();
     let mut line = Vec::new();
     // Match stock Go bufio.NewReader's read-ahead, not Rust's default.
     let result = BufReader::with_capacity(4096, &mut sock).read_until(delim, &mut line);
     match result {
         Err(e) => {
-            log(&[read_err.0, b"read tcp ", local.as_bytes(), b"->", peer.as_bytes(),
+            log(&[read_err.0, b"read tcp ", &local, b"->", &peer,
                 b": read: ", &errno_text(e.raw_os_error().unwrap_or(5)), read_err.1].concat());
             return;
         }
@@ -67,7 +253,7 @@ fn line_reply(mut sock: TcpStream, delim: u8, reply: TextFormat, read_err: TextF
     let message = crate::go_std::strings_to_upper(trimmed);
     let result = [reply.0, message.bytes(), reply.1].concat();
     if let Err(e) = sock.write_all(&result) {
-        log(&[write_err.0, b"write tcp ",local.as_bytes(),b"->",peer.as_bytes(),
+        log(&[write_err.0, b"write tcp ",&local,b"->",&peer,
             b": write: ",&errno_text(e.raw_os_error().unwrap_or(5)),write_err.1].concat());
     }
 }
@@ -76,20 +262,108 @@ pub(crate) fn serve(addr:&str,listen_err:&[u8],accept_err:&[u8],delim:u8,reply:T
     let ln = match listener(addr) {
         Ok(ln) => ln,
         Err(e) => {
-            log(&[listen_err,b"listen tcp ",addr.as_bytes(),b": bind: ",&errno_text(e.raw_os_error().unwrap_or(5))].concat());
+            log(&e.message(listen_err, addr));
             std::process::exit(1);
         }
     };
-    let bind = ln.local_addr().map(|a|a.to_string()).unwrap_or_else(|_|addr.to_owned());
+    let bind = ln.local_addr().map(go_tcp_addr).unwrap_or_else(|_|addr.as_bytes().to_vec());
     loop {
         match ln.accept() {
             Ok((s,_)) => {
-                // One independent handler owns the connection until EOF
-                // or one response, just as the closed source goroutine does.
-                std::thread::spawn(move || line_reply(s,delim,reply,read_err,write_err));
+                // A successful worker owns the connection until EOF or one
+                // reply. If launch fails, the unstarted closure drops its
+                // socket and the main listener and other workers stay alive.
+                report_worker_launch(
+                    std::thread::Builder::new().spawn(move || line_reply(s,delim,reply,read_err,write_err)),
+                    log,
+                );
             }
-            Err(e) => log(&[accept_err,b" accept tcp ",bind.as_bytes(),b": accept4: ",&errno_text(e.raw_os_error().unwrap_or(5))].concat()),
+            Err(e) => log(&[accept_err,b" accept tcp ",&bind,b": accept4: ",&errno_text(e.raw_os_error().unwrap_or(5))].concat()),
         }
+    }
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+    use super::*;
+    use std::net::SocketAddrV6;
+
+    fn unscoped(s: &str) -> Vec<u8> {
+        tcp_addr_with_zone(s.parse().unwrap(), |_| panic!("unscoped address looked up an interface"))
+    }
+
+    #[test]
+    fn ordinary_and_mapped_ipv4_are_dotted_unbracketed() {
+        assert_eq!(unscoped("127.0.0.1:8090").as_slice(), b"127.0.0.1:8090");
+        assert_eq!(unscoped("[::ffff:127.0.0.1]:43210").as_slice(), b"127.0.0.1:43210");
+    }
+
+    #[test]
+    fn true_ipv6_and_ipv4_compatible_keep_ipv6_brackets() {
+        assert_eq!(unscoped("[::1]:8090").as_slice(), b"[::1]:8090");
+        assert_eq!(unscoped("[::192.0.2.1]:8090").as_slice(), b"[::c000:201]:8090");
+    }
+
+    #[test]
+    fn scoped_ipv6_uses_interface_bytes_or_a_numeric_fallback() {
+        let addr = SocketAddr::V6(SocketAddrV6::new("fe80::1".parse().unwrap(), 7090, 0, 7));
+        let named = tcp_addr_with_zone(addr, |index| {
+            assert_eq!(index, 7);
+            Some(b"eth\xff".to_vec())
+        });
+        assert_eq!(named.as_slice(), b"[fe80::1%eth\xff]:7090");
+        assert_eq!(tcp_addr_with_zone(addr, |_| None).as_slice(), b"[fe80::1%7]:7090");
+    }
+
+    #[test]
+    fn listener_diagnostic_preserves_each_operation_with_the_same_errno() {
+        for (step, expected) in [(ListenerStage::Socket, b"socket".as_slice()),
+            (ListenerStage::Ipv6Mode, b"setsockopt"),
+            (ListenerStage::SocketOption, b"setsockopt"),
+            (ListenerStage::Bind, b"bind"), (ListenerStage::Listen, b"listen")]
+        {
+            let Err(failure) = listener_stage::<()>(step, Err(io::Error::from_raw_os_error(24)))
+            else { panic!("synthetic listener failure was lost"); };
+            let want = [b"Error listening:listen tcp 127.0.0.1:8090: ".as_slice(),
+                expected, b": too many open files"].concat();
+            assert_eq!(failure.message(b"Error listening:", "127.0.0.1:8090"), want);
+        }
+    }
+
+    #[test]
+    fn wildcard_fallback_does_not_mask_an_occupied_port_or_resource_failure() {
+        let failure = |stage, errno| ListenerError {
+            stage, error: io::Error::from_raw_os_error(errno), mode_unavailable: false,
+        };
+        assert!(failure(ListenerStage::Socket, 97).unavailable_ipv6()); // EAFNOSUPPORT
+        assert!(failure(ListenerStage::Ipv6Mode, 92).unavailable_ipv6()); // ENOPROTOOPT
+        assert!(failure(ListenerStage::Bind, 99).unavailable_ipv6()); // EADDRNOTAVAIL
+        assert!(!failure(ListenerStage::Bind, 98).unavailable_ipv6()); // EADDRINUSE
+        assert!(!failure(ListenerStage::Socket, 24).unavailable_ipv6()); // EMFILE
+        assert!(!failure(ListenerStage::SocketOption, 92).unavailable_ipv6());
+    }
+
+    #[test]
+    fn denied_dual_stack_request_checks_the_existing_mode() {
+        let denied = || listener_stage(ListenerStage::Ipv6Mode, Err(io::Error::from_raw_os_error(1)));
+        assert!(establish_dual_stack(Ok(0), || panic!("successful option request checked for a fallback")).is_ok());
+        assert!(establish_dual_stack(denied(), || Ok(false)).is_ok());
+        let Err(v6_only) = establish_dual_stack(denied(), || Ok(true))
+        else { panic!("already IPv6-only mode must not be accepted"); };
+        assert!(v6_only.unavailable_ipv6());
+        let Err(unknown_mode) = establish_dual_stack(denied(), || Err(io::Error::from_raw_os_error(5)))
+        else { panic!("unknown IPv6 mode must not be accepted"); };
+        assert!(!unknown_mode.unavailable_ipv6());
+        assert_eq!(unknown_mode.error.raw_os_error(), Some(1));
+    }
+
+    #[test]
+    fn unsuccessful_worker_launch_reports_one_error_and_returns() {
+        let mut errors = Vec::new();
+        report_worker_launch::<()>(Err(io::Error::from_raw_os_error(11)), |e| errors.push(e.to_vec()));
+        report_worker_launch(Ok(()), |_| panic!("successful worker launch reported an error"));
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].as_slice(), b"TCP line: spawn connection worker: resource temporarily unavailable");
     }
 }
 

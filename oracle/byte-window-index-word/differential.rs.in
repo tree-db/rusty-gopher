@@ -1,0 +1,147 @@
+use go2rust_output::{go_std::strings_index, go_string::Str};
+fn check(hay: &[u8], needle: &[u8]) {
+    let expected = if needle.is_empty() {
+        0
+    } else {
+        hay.windows(needle.len())
+            .position(|w| w == needle)
+            .map_or(-1, |i| i as i64)
+    };
+    assert_eq!(
+        strings_index(Str::new(hay), Str::new(needle)),
+        expected,
+        "len {}, needle {:?}",
+        hay.len(),
+        needle
+    );
+}
+#[test]
+fn boundary_and_raw_cases() {
+    for length in [
+        0, 1, 15, 16, 17, 31, 32, 33, 511, 512, 513, 514, 515, 520, 521, 527, 528, 529, 1024, 8192,
+    ] {
+        for pattern in [
+            b"".as_slice(),
+            b"a",
+            b"aa",
+            b"aa\xffaa",
+            b"\xff\x00\x80",
+            b"needle",
+            b"abcdabca",
+            b"aaaabaaaa",
+        ] {
+            let mut base = vec![b'a'; length];
+            check(&base, pattern);
+            if pattern.len() > length {
+                continue;
+            }
+            let max = length - pattern.len();
+            for i in [
+                0,
+                1,
+                15,
+                16,
+                17,
+                22,
+                23,
+                24,
+                25,
+                31,
+                32,
+                79,
+                80,
+                max.saturating_sub(9),
+                max.saturating_sub(8),
+                max.saturating_sub(1),
+                max,
+            ] {
+                if i > max {
+                    continue;
+                }
+                base.fill(b'a');
+                base[i..i + pattern.len()].copy_from_slice(pattern);
+                check(&base, pattern);
+            }
+        }
+    }
+}
+#[test]
+fn dense_decoys_and_first_match_order() {
+    let pattern = b"axyza";
+    let mut hay = b"axxza".repeat(1638);
+    hay[818..823].copy_from_slice(pattern);
+    hay[767..772].copy_from_slice(pattern);
+    check(&hay, pattern);
+    hay.fill(b'a');
+    check(&hay, b"aaabaaa");
+    let mut high_byte = [0x80; 8192];
+    for i in 0..512 {
+        high_byte[16 * i..16 * i + 3].copy_from_slice(&[0, 0xff, 0x80]);
+    }
+    check(&high_byte, &[0, 0xff, 0x81]);
+    high_byte[8171..8174].copy_from_slice(&[0, 0xff, 0x81]);
+    check(&high_byte, &[0, 0xff, 0x81]);
+}
+#[test]
+fn randomized_byte_exact_reference() {
+    let mut seed = 0x61dda1b5d901387du64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for t in 0..24000 {
+        let n = (next() % 1200 + 450) as usize;
+        let m = (next() % 122) as usize;
+        let mask = [1, 3, 7, 15, 255][t % 5];
+        let mut h = (0..n).map(|_| next() as u8 & mask).collect::<Vec<_>>();
+        let p = (0..m).map(|_| next() as u8 & mask).collect::<Vec<_>>();
+        if t % 3 <= 1 {
+            let i = (next() as usize) % (n - m + 1);
+            h[i..i + m].copy_from_slice(&p);
+        }
+        if t % 3 == 0 {
+            let i = (next() as usize) % (n - m + 1);
+            h[i..i + m].copy_from_slice(&p);
+        }
+        check(&h, &p);
+    }
+}
+
+#[test]
+fn eighth_decoy_falls_back_at_next_byte() {
+    // At 16, 22, ..., 58 the three probes see a/b/a, but only
+    // the overlapping start at 59 can match "abbaa".
+    let pattern = b"abbaa";
+    let mut hay = vec![b'_'; 8192];
+    for pos in (16..=58).step_by(6) {
+        hay[pos..pos + 5].copy_from_slice(b"aabba");
+    }
+    check(&hay, pattern);
+    hay[59..64].copy_from_slice(pattern);
+    assert_eq!(
+        hay.windows(pattern.len()).position(|w| w == pattern),
+        Some(59)
+    );
+    check(&hay, pattern);
+    let backing = [b'x']
+        .into_iter()
+        .chain(hay)
+        .chain([b'x'])
+        .collect::<Vec<_>>();
+    let unaligned = Str::new(&backing).view(Some(1), Some(backing.len() - 1));
+    assert_eq!(strings_index(unaligned, Str::new(pattern)), 59);
+}
+
+#[test]
+fn dense_late_probe_collisions_still_require_exact_equality() {
+    let mut hay = vec![b'b'; 80];
+    hay.extend_from_slice(&[b'a'; 8192]);
+    let mut pattern = [b'a'; 64];
+    pattern[31] = b'b';
+    check(&hay, &pattern);
+    let last = hay.len() - pattern.len();
+    hay[last..].copy_from_slice(&pattern);
+    check(&hay, &pattern);
+}

@@ -16,7 +16,6 @@ import time
 if len(sys.argv) != 5:
     sys.exit("scripts/verify/verify-gbe-tcp-line.py OLD NEW PINNED_GOBYEXAMPLE FRESH")
 OLD, NEW, UP, OUT=map(lambda x:Path(x).resolve(),sys.argv[1:])
-OUT.mkdir(mode=0o700,parents=True)
 def sha(b): return hashlib.sha256(b).hexdigest()
 def demand(ok,msg):
     if not ok:raise RuntimeError(msg)
@@ -26,9 +25,14 @@ def run(args,cwd=None,env=None):
     return z.stdout
 def note(s): print(s,flush=True)
 
+archive=Path(__file__).resolve().parents[2]/"generated/gbe-tcp-line/original"
+demand(archive.is_dir() and not archive.is_symlink(),"required original Cargo archive is missing or not a real directory")
+OUT.mkdir(mode=0o700,parents=True)
 source=(UP/"examples/tcp-server/tcp-server.go").read_bytes()
 pin="07d7f4491bd29ae68fa991da93a406d9746cc3dbd91afb97c36b8aa8b6cfec6c"
 demand(sha(source)==pin and run(["git","-C",UP,"rev-parse","HEAD"]).strip()==b"0383d41ee84bd75e07cd5603944af1613477f421","wrong source pin")
+before=b'":8090"'
+demand(source.count(before)==1,"upstream listener literal changed")
 demand(b"go1.26.3 linux/amd64" in run(["go","version"]) and b"rustc 1.93.1 " in run(["rustc","-V"]),"wrong tools")
 tools=OUT/"rust-only";tools.mkdir()
 for name in ("cargo","rustc","rustdoc","cc","gcc","as","ld","ar"):
@@ -65,8 +69,13 @@ def build(tag,d):
     return out
 orig=build("original",original)
 note("Original byte-exact wildcard source: Go and both Rust profiles built, NOT executed.")
+for profile in ("debug","release"):
+    release=["--release"] if profile=="release" else []
+    output=run(["cargo","test","--offline","--locked",*release,"--","go_tcp_line::diagnostic_tests"],
+               cwd=OUT/"generated-original",env=nenv)
+    demand(b"7 passed; 0 failed" in output,(profile,"pure socket diagnostic tests",output))
+    note("Seven pure socket diagnostic tests in "+profile+"; the wildcard listener was not started.")
 
-archive=Path(__file__).resolve().parents[2]/"generated/gbe-tcp-line/original"
 def source_inventory(d):
     rows={}
     for x in sorted(d.rglob("*")):
@@ -78,17 +87,28 @@ def source_inventory(d):
             demand(not any(n in raw for n in (b"/tmp/",b"/workspace/",b"/Users/")),("nonrelative host path",path))
             rows[path.as_posix()]=sha(raw)
     return rows
-if archive.exists():
-    frozen=source_inventory(archive)
-    demand(frozen and frozen==source_inventory(OUT/"generated-original"),"original Cargo archive differs from fresh proposal")
-    note(f"Original source archive: {len(frozen)} files byte-identical to freshly generated Cargo output.")
+frozen=source_inventory(archive)
+demand(frozen and frozen==source_inventory(OUT/"generated-original"),"original Cargo archive differs from fresh proposal")
+note(f"Original source archive: {len(frozen)} files byte-identical to freshly generated Cargo output.")
+
+spellings={
+    "bracketed-ipv4":(b'"[127.0.0.1]:8090"',b'"127.0.0.1:8090"'),
+    "bracketed-empty-host":(b'"[]:8090"',b'":8090"'),
+}
+for tag,(spelling,canonical) in spellings.items():
+    dest=OUT/("generated-"+tag)
+    r=translate(NEW,create(tag,source.replace(before,spelling)),dest)
+    demand(r.returncode==0,(tag,r.stdout,r.stderr))
+    emitted=(dest/"src/ported/tcp-server.rs").read_bytes()
+    demand(b"go_tcp_line::serve("+canonical+b"," in emitted,(tag,"noncanonical runtime address"))
+note("Both bracketed address spellings translate canonically; neither listener was started.")
+
 # Reserve a private-loopback port while compiling the exact single-literal variant.
 with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as held:
     held.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
     held.bind(("127.0.0.1",0));port=held.getsockname()[1]
     addr=("127.0.0.1",port)
-    before=b'":8090"';after=f'"127.0.0.1:{port}"'.encode()
-    demand(source.count(before)==1,"upstream listener literal changed")
+    after=f'"127.0.0.1:{port}"'.encode()
     local_data=source.replace(before,after)
     local=build("local",create("local",local_data))
     # Keep the private socket held and listening for a bounded bind-failure
@@ -172,4 +192,5 @@ for tag,b in bad.items():
     demand(r.returncode and not (OUT/("refusal-"+tag)).exists() and b"unsupported" in r.stderr+r.stdout,(tag,r.stdout,r.stderr))
 note("Four compile refusals; unchanged wildcard binary never ran.")
 (OUT/"observations.json").write_text(json.dumps({"upstream_go_sha256":pin,"before":sha(OLD.read_bytes()),"after":sha(NEW.read_bytes()),"original_execution":False,
-    "native_profiles":["debug","release"],"loopback_source_delta":"only :8090 -> 127.0.0.1:ephemeral","output_hashes":results[0],"negative_source_cases":list(bad)},indent=2)+"\n")
+    "native_profiles":["debug","release"],"diagnostic_unit_tests_per_profile":7,"canonical_address_translation_controls":list(spellings),
+    "loopback_source_delta":"only :8090 -> 127.0.0.1:ephemeral","output_hashes":results[0],"negative_source_cases":list(bad)},indent=2)+"\n")

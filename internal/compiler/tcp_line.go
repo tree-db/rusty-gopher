@@ -129,7 +129,9 @@ func (l tcpLineMatch) main(plan *tcpLinePlan) bool {
 	if e != nil || port == 0 || strconv.FormatUint(port, 10) != portText {
 		return false
 	}
-	plan.addr = addr
+	// SplitHostPort accepts bracketed IPv4 and empty hosts as well.
+	// Emit their equivalent canonical spellings for Rust's address parser.
+	plan.addr = net.JoinHostPort(host, portText)
 	ln := workerDef(l.p, a.Lhs[0])
 	err := workerDef(l.p, a.Lhs[1])
 	branch := l.errorBranch(b[1], err)
