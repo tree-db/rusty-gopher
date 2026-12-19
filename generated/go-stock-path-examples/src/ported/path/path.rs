@@ -157,6 +157,7 @@ g_r = g_r.wrapping_add(1i64);
 }
 {
 if ((g_out).with(|_g_ptr| _g_ptr.g_w.clone()) == (0i64)) {
+if g_path.go_path_dot_reusable() { return g_path; }
 return crate::go_string::Str::new(&[46,]);
 }
 }
