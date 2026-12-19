@@ -91,6 +91,7 @@ type Compiler struct {
 	staticEmbed *staticEmbedPlan
 	timedWorker *timedWorkerPlan
 	usesWorkerPoolQueue bool
+	nativeStatefulTypes map[*ast.TypeSpec]bool
 	stockWorkerTime, stockWorkerSync bool
 	stockDurationImports map[*ast.ImportSpec]bool
 	usesStockDurationText bool
@@ -4801,6 +4802,7 @@ func (c *Compiler) emit() {
 	c.collectDetachedPrintWorkers()
 	c.collectModernTimerDemo()
 	c.collectSleepingSelect()
+	c.collectNativeStatefulOwner()
 	c.collectBoundedAtomicGroup()
 	c.collectPlainStringRecover()
 	if c.timedWorker == nil { c.collectBoundedChannels() }
@@ -5116,6 +5118,7 @@ func (c *Compiler) emit() {
 						if c.isNativeXMLFile(f) || c.isNativeMutexFile(f) { continue }
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
+							if c.nativeStatefulTypes[a] { continue }
 							if c.linkedIntList != nil && c.linkedIntList.decls[a] {
 								continue
 							}
@@ -5306,6 +5309,10 @@ func (c *Compiler) emit() {
 		} else {
 			fmt.Fprintf(&top, "fn main() { crate::%s::g_main(); }\n", mainName)
 		}
+	}
+	if len(c.nativeStatefulTypes) != 0 {
+		top.WriteString("mod go_stateful_owner;\n")
+		c.files["src/go_stateful_owner.rs"] = nativeStatefulOwnerRuntime
 	}
 	if c.usesWorkerPoolQueue {
 		top.WriteString("mod go_worker_queue;\n")

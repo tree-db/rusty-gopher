@@ -110,7 +110,10 @@ func (e Emitter) planStringMismatchRanges(f *ast.FuncDecl, sig *types.Signature)
 			return true
 		}
 		acc := varOf(dest)
-		if acc == nil || acc.Pkg() != e.p.Type || acc.Parent() == e.p.Type.Scope() ||
+		// A range index is iteration-local, not an outer accumulator.
+		// In particular its emitted spelling can also name a shadowed outer int.
+		if acc == nil || acc == idx || acc.Name() == idx.Name() || acc.Pos() >= r.Pos() ||
+			acc.Pkg() != e.p.Type || acc.Parent() == e.p.Type.Scope() ||
 			!types.Identical(acc.Type(), types.Typ[types.Int]) || e.slots[acc] ||
 			!byteHeaderDoesNotEscape(e.p, f.Body, a) ||
 			!byteHeaderDoesNotEscape(e.p, f.Body, b) ||
@@ -131,7 +134,8 @@ func (e Emitter) emitStringMismatchRange(r *ast.RangeStmt, fallback string) stri
 	a := e.object(p.left, p.left.Name())
 	b := e.object(p.right, p.right.Name())
 	dst := e.object(p.count, p.count.Name())
-	if e.eval(r.X, nil) != "("+a+").clone()" || e.eval(p.rightExpr, nil) != "("+b+").clone()" ||
+	if a != name(p.left.Name()) || b != name(p.right.Name()) || dst != name(p.count.Name()) ||
+		e.eval(r.X, nil) != "("+a+").clone()" || e.eval(p.rightExpr, nil) != "("+b+").clone()" ||
 		e.eval(p.dest, nil) != dst {
 		return fallback
 	}

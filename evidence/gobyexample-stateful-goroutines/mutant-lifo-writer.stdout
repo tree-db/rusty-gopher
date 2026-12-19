@@ -1,0 +1,20 @@
+
+running 1 test
+test go_stateful_owner::tests::dequeues_fifo_in_each_ready_lane ... FAILED
+
+failures:
+
+---- go_stateful_owner::tests::dequeues_fifo_in_each_ready_lane stdout ----
+
+thread 'go_stateful_owner::tests::dequeues_fifo_in_each_ready_lane' (704) panicked at src/go_stateful_owner.rs:306:9:
+assertion `left == right` failed
+  left: [(43, 12), (18, 41), (92, 61)]
+ right: [(92, 61), (18, 41), (43, 12)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    go_stateful_owner::tests::dequeues_fifo_in_each_ready_lane
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+

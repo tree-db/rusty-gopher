@@ -44,6 +44,90 @@ def pairs():
             data.extend(((a,b),(b,a),(a,c),(c,a),(a,a)))
     return data
 
+SHADOW = br'''package main
+import "fmt"
+
+func IndexShadow(a, b string, seed int) int {
+    i := seed
+    {
+        for i := range a {
+            if a[i] != b[i] {
+                i++
+            }
+        }
+    }
+    return i
+}
+
+func AccumulatorShadow(a, b string, seed int) (int, int) {
+    count := seed
+    var observed int
+    {
+        count := seed + 10
+        for i := range a {
+            if a[i] != b[i] {
+                count++
+            }
+        }
+        observed = count
+    }
+    return count, observed
+}
+
+func main() {
+    first := IndexShadow("abc", "xbc", 41)
+    fmt.Println(first)
+    a, b := AccumulatorShadow("ab", "xy", 13)
+    fmt.Println(a, b)
+    second := IndexShadow("\xc3\xa9", "\xc3\xaa", 9)
+    fmt.Println(second)
+    c, d := AccumulatorShadow("\xc3\xa9", "\xc3\xaa", 12)
+    fmt.Println(c, d)
+}
+'''
+
+
+def verify_shadow(w, env, native, old, new):
+    source = w/"shadow-source"
+    source.mkdir()
+    (source/"go.mod").write_text("module proof.example/string-mismatch-shadow\n\ngo 1.26.3\n")
+    (source/"main.go").write_bytes(SHADOW)
+    ref = w/"shadow-go"
+    run(("go","build","-p","1","-buildvcs=false","-o",ref,"."),env,cwd=source)
+    oracle = run((ref,),{},cwd=w)
+    assert oracle==b"41\n13 25\n9\n12 22\n",oracle
+    def fn(code, name):
+        pattern = rb"(?ms)^pub fn g_"+name+rb"\(.*?(?=^pub fn |\Z)"
+        body, = re.findall(pattern,code)
+        return body
+    crates={}
+    bodies={}
+    for key,c in (("before",old),("after",new)):
+        dst=w/("shadow-"+key)
+        run((c,"translate","--source",source,"--package",".","--tests","omit","--postprocess","none",
+             "--out",dst),env,cwd=source)
+        crates[key]=dst
+        bodies[key]=(dst/"src/ported/main.rs").read_bytes()
+    x,y=(bodies[k] for k in ("before","after"))
+    # The problematic index increment must retain the exact old scoped loop.
+    assert fn(y,b"IndexShadow")==fn(x,b"IndexShadow") and mark not in fn(y,b"IndexShadow")
+    # Independently named inner accumulator count shadows the outer one;
+    # the fast path must update only the live inner binding.
+    assert mark not in x and y.count(mark)==1 and mark in fn(y,b"AccumulatorShadow")
+    assert fn(y,b"main")==fn(x,b"main")
+    shutil.rmtree(source)
+    ref.unlink()
+    for dst in crates.values():
+        for mode in ("debug","release"):
+            flags=("--release",) if mode=="release" else ()
+            run(("cargo","build","--quiet","--offline","--locked",*flags),native,cwd=dst)
+            exe=dst/"target"/mode/"go2rust-output"
+            actual=run((exe,),{},cwd=w)
+            assert actual==oracle,(mode,actual,oracle)
+            shutil.rmtree(dst/"target")
+    return {"source_sha256":sha(SHADOW),"rows":4,"stdout_sha256":sha(oracle)}
+
+
 def main():
     assert len(sys.argv)==4,"usage: verify-string-mismatch-range.py OLD NEW FRESH_RECEIPT"
     old,new=(Path(x).resolve(strict=True) for x in sys.argv[1:3])
@@ -136,10 +220,11 @@ def main():
         run(("cargo","build","--quiet","--offline","--locked","--bin","paired"),native,cwd=dest)
         mutant=run((dest/"target/debug/paired",tape,"0"),{},cwd=w).splitlines()
         assert len(mutant)==len(rows) and mutant[3]==b"1 false" and rows[3]==b"0 false"
-        (out/"receipt.json").write_text(json.dumps(dict(actual_sha256=sha(oracle),rows=len(rows),
+        shadow=verify_shadow(w,env,native,old,new)
+        (out/"receipt.json").write_text(json.dumps(dict(actual_sha256=sha(oracle),rows=len(rows),shadow=shadow,
             source_manifest=sha(pin),before_compiler=sha(old.read_bytes()),after_compiler=sha(new.read_bytes()),
             emitted_before=x,emitted_after=y,ascii_guard_mutant_caught=True),indent=2,sort_keys=True)+"\n")
-    print("PASS 372 original Hamming outputs/profile, byte-identical fallback, first-ASCII guard mutant caught")
+    print("PASS 372 original Hamming outputs/profile, byte-identical fallback, first-ASCII guard mutant caught, 4 nested-shadow rows/profile")
 
 if __name__=="__main__":
     main()

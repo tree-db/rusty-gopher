@@ -29,6 +29,9 @@ func MoreThanOne(a,b string,n int) int {for i:=range a {if a[i]!=b[i]{n+=2}};ret
 func CompareOther(a,b string,n int) int {for i:=range a {if b[i]!=a[i]{n++}};return n}
 func SameOperand(a,b string,n int) int {for i:=range a {if a[i]!=a[i]{n++}};return n}
 func AssignedIndex(a,b string,n int) int {var i int;for i=range a {if a[i]!=b[i]{n++}};return n}
+func RangeIndexCounter(a,b string) {for i:=range a {if a[i]!=b[i]{i++}}}
+func RangeIndexShadowsOuter(a,b string,seed int) int {i:=seed;{for i:=range a {if a[i]!=b[i]{i++}}};return i}
+func CounterShadowsOuter(a,b string,seed int) (int,int) {n:=seed;var after int;{n:=seed+10;for i:=range a {if a[i]!=b[i]{n++}};after=n};return n,after}
 func Else(a,b string,n int) int {for i:=range a {if a[i]!=b[i]{n++} else {n--}};return n}
 func Capture(a,b string,n int) int {f:=func()int{return n};for i:=range a {if a[i]!=b[i]{n++}};return f()}
 `
@@ -48,7 +51,7 @@ func Capture(a,b string,n int) int {f:=func()int{return n};for i:=range a {if a[
 		t.Fatal(err)
 	}
 	p := &Package{GoPackage: GoPackage{ImportPath: pkg.Path()}, Info: info, Type: pkg}
-	wants := map[string]bool{"Count": true, "Increment": true, "AddAssign": true}
+	wants := map[string]bool{"Count": true, "Increment": true, "AddAssign": true, "CounterShadowsOuter": true}
 	e := Emitter{p: p, c: &Compiler{}}
 	for _, decl := range f.Decls {
 		fn, ok := decl.(*ast.FuncDecl)

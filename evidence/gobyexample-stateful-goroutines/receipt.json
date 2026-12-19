@@ -1,0 +1,200 @@
+{
+  "blob": "06aa9c92102a1c8b948a2f14fe502f630b066b1c",
+  "causal": {
+    "buffered-reply": "killed by owner_cannot_step_past_withheld_reply",
+    "debug": [
+      "completion_is_after_own_reply",
+      "map_state_and_reply_identity",
+      "dequeues_fifo_in_each_ready_lane",
+      "owner_cannot_step_past_withheld_reply",
+      "formats_current_distinct_counter_values"
+    ],
+    "discard-update": "killed by map_state_and_reply_identity",
+    "early-count": "killed by completion_is_after_own_reply",
+    "fake-positive-count": "killed by formats_current_distinct_counter_values",
+    "go": "map misses, updates, separated replies, gated completion",
+    "lifo-reader": "killed by dequeues_fifo_in_each_ready_lane",
+    "lifo-writer": "killed by dequeues_fifo_in_each_ready_lane",
+    "release": [
+      "completion_is_after_own_reply",
+      "map_state_and_reply_identity",
+      "dequeues_fifo_in_each_ready_lane",
+      "owner_cannot_step_past_withheld_reply",
+      "formats_current_distinct_counter_values"
+    ],
+    "zero-count": {
+      "observations": [
+        {
+          "counts": [
+            0,
+            0
+          ],
+          "elapsed_ns": 1024836040,
+          "status": 0
+        },
+        {
+          "counts": [
+            0,
+            0
+          ],
+          "elapsed_ns": 1027993876,
+          "status": 0
+        },
+        {
+          "counts": [
+            0,
+            0
+          ],
+          "elapsed_ns": 1029998228,
+          "status": 0
+        }
+      ],
+      "rejected": true
+    }
+  },
+  "compiler_sha256": "4206e13b2be0e669e9d8cfa2bd52d67e46ea541fba4c917fd8fafe17236228b6",
+  "refusals": {
+    "aliased-counter": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 14,
+      "path": "stateful-goroutines.go"
+    },
+    "buffered-inbound": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 14,
+      "path": "stateful-goroutines.go"
+    },
+    "buffered-reply": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 14,
+      "path": "stateful-goroutines.go"
+    },
+    "changed-owner-index": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 14,
+      "path": "stateful-goroutines.go"
+    },
+    "count-before-reply": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 14,
+      "path": "stateful-goroutines.go"
+    },
+    "dynamic-extra-main-effect": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 14,
+      "path": "stateful-goroutines.go"
+    },
+    "exposed-read-reply": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 14,
+      "path": "stateful-goroutines.go"
+    },
+    "nonpositive-random-bound": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted",
+      "line": 14,
+      "path": "stateful-goroutines.go"
+    }
+  },
+  "results": {
+    "original": {
+      "debug": {
+        "observations": [
+          {
+            "counts": [
+              67516,
+              7242
+            ],
+            "elapsed_ns": 1041955471,
+            "status": 0
+          }
+        ],
+        "saw_both_lanes": true
+      },
+      "go": {
+        "observations": [
+          {
+            "counts": [
+              70951,
+              7263
+            ],
+            "elapsed_ns": 1013458745,
+            "status": 0
+          }
+        ],
+        "saw_both_lanes": true
+      },
+      "release": {
+        "observations": [
+          {
+            "counts": [
+              80959,
+              8258
+            ],
+            "elapsed_ns": 1022876445,
+            "status": 0
+          }
+        ],
+        "saw_both_lanes": true
+      }
+    },
+    "renamed": {
+      "debug": {
+        "observations": [
+          {
+            "counts": [
+              155,
+              230
+            ],
+            "elapsed_ns": 92734556,
+            "status": 0
+          }
+        ],
+        "saw_both_lanes": true
+      },
+      "go": {
+        "observations": [
+          {
+            "counts": [
+              166,
+              248
+            ],
+            "elapsed_ns": 92132810,
+            "status": 0
+          }
+        ],
+        "saw_both_lanes": true
+      },
+      "release": {
+        "observations": [
+          {
+            "counts": [
+              152,
+              229
+            ],
+            "elapsed_ns": 94467950,
+            "status": 0
+          }
+        ],
+        "saw_both_lanes": true
+      }
+    }
+  },
+  "source": "104f19e04dc0e2e6a0edc4d5be5158217005d13eb074459d63d221412503d857",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

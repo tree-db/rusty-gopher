@@ -1,0 +1,10 @@
+
+running 5 tests
+test go_stateful_owner::tests::completion_is_after_own_reply ... ok
+test go_stateful_owner::tests::dequeues_fifo_in_each_ready_lane ... ok
+test go_stateful_owner::tests::formats_current_distinct_counter_values ... ok
+test go_stateful_owner::tests::map_state_and_reply_identity ... ok
+test go_stateful_owner::tests::owner_cannot_step_past_withheld_reply ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+

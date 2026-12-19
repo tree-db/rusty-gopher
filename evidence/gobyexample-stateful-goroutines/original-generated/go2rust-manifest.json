@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "stateful-goroutines.go",
+      "rust": "src/ported/stateful-goroutines.rs",
+      "package": "example.invalid/statefulowner",
+      "role": "production",
+      "sha256": "104f19e04dc0e2e6a0edc4d5be5158217005d13eb074459d63d221412503d857"
+    }
+  ],
+  "not_selected": null
+}
