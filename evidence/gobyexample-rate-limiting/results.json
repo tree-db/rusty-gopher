@@ -1,0 +1,155 @@
+{
+  "original": {
+    "go": {
+      "elapsed_ns": 1408049885,
+      "monotonic_ms": [
+        200.571,
+        400.989,
+        600.56,
+        801.086,
+        1000.449,
+        1000.549,
+        1000.551,
+        1000.553,
+        1200.914,
+        1401.313
+      ],
+      "idle_smoke_clock_drift_under_5ms": true,
+      "idle_smoke_burst_span_under_100ms": true
+    },
+    "rust_debug": {
+      "elapsed_ns": 1414434206,
+      "monotonic_ms": [
+        200.534,
+        400.451,
+        604.558,
+        800.681,
+        1000.448,
+        1002.889,
+        1002.907,
+        1002.909,
+        1203.134,
+        1403.152
+      ],
+      "idle_smoke_clock_drift_under_5ms": true,
+      "idle_smoke_burst_span_under_100ms": true
+    },
+    "rust_release": {
+      "elapsed_ns": 1423289442,
+      "monotonic_ms": [
+        200.376,
+        400.252,
+        600.254,
+        800.259,
+        1000.273,
+        1000.701,
+        1000.712,
+        1000.714,
+        1202.049,
+        1403.035
+      ],
+      "idle_smoke_clock_drift_under_5ms": true,
+      "idle_smoke_burst_span_under_100ms": true
+    }
+  },
+  "burst-first": {
+    "go": {
+      "elapsed_ns": 152696970,
+      "monotonic_ms": [
+        0.033,
+        50.35,
+        100.608,
+        150.853
+      ],
+      "idle_smoke_clock_drift_under_5ms": true,
+      "idle_smoke_burst_span_under_100ms": null
+    },
+    "rust_debug": {
+      "elapsed_ns": 151999742,
+      "monotonic_ms": [
+        0.083,
+        50.323,
+        100.352,
+        150.364
+      ],
+      "idle_smoke_clock_drift_under_5ms": true,
+      "idle_smoke_burst_span_under_100ms": null
+    },
+    "rust_release": {
+      "elapsed_ns": 171392734,
+      "monotonic_ms": [
+        0.057,
+        50.303,
+        103.973,
+        152.976
+      ],
+      "idle_smoke_clock_drift_under_5ms": true,
+      "idle_smoke_burst_span_under_100ms": null
+    }
+  },
+  "prefilled-only": {
+    "go": {
+      "elapsed_ns": 1757794,
+      "monotonic_ms": [
+        0.036,
+        0.119
+      ],
+      "idle_smoke_clock_drift_under_5ms": true,
+      "idle_smoke_burst_span_under_100ms": null
+    },
+    "rust_debug": {
+      "elapsed_ns": 1346465,
+      "monotonic_ms": [
+        0.029,
+        0.056
+      ],
+      "idle_smoke_clock_drift_under_5ms": true,
+      "idle_smoke_burst_span_under_100ms": null
+    },
+    "rust_release": {
+      "elapsed_ns": 1099323,
+      "monotonic_ms": [
+        0.005,
+        0.025
+      ],
+      "idle_smoke_clock_drift_under_5ms": true,
+      "idle_smoke_burst_span_under_100ms": null
+    }
+  },
+  "visible-token": {
+    "valid_go": true,
+    "translator_exit": 2,
+    "no_output_path": true,
+    "diagnostic": "bounded channel proof: only stock fmt is admitted"
+  },
+  "insufficient": {
+    "valid_go": true,
+    "translator_exit": 2,
+    "no_output_path": true,
+    "diagnostic": "bounded channel proof: only stock fmt is admitted"
+  },
+  "not-refill": {
+    "valid_go": true,
+    "translator_exit": 2,
+    "no_output_path": true,
+    "diagnostic": "bounded channel proof: only stock fmt is admitted"
+  },
+  "overfill": {
+    "valid_go": true,
+    "translator_exit": 2,
+    "no_output_path": true,
+    "diagnostic": "bounded channel proof: only stock fmt is admitted"
+  },
+  "modified-output": {
+    "valid_go": true,
+    "translator_exit": 2,
+    "no_output_path": true,
+    "diagnostic": "bounded channel proof: only stock fmt is admitted"
+  },
+  "zero-period": {
+    "valid_go": true,
+    "translator_exit": 2,
+    "no_output_path": true,
+    "diagnostic": "bounded channel proof: only stock fmt is admitted"
+  }
+}

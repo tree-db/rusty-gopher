@@ -1,0 +1,81 @@
+generated 1 Rust counterparts
+generated 1 Rust counterparts
+Pinned upstream: c5574f0ca910c0c7e48c766bd8bafd1c416c6c80; all 48 original subtests in Go only; all 3 exported production APIs; 4096 native Go vs Go-free Rust records per build.
+{"code":"unsupported","path":"ternary_test.go","line":184,"column":14,"detail":"generic selector requires one admitted concrete scalar type and three direct arguments"}
+generated 3 Rust counterparts
+warning: variable does not need to be mutable
+ --> src/groups/p_ffd81b77612a63ca/../../ported/producer.rs:2:14
+  |
+2 | pub fn g_odd(mut g_a: i64) -> bool {
+  |              ----^^^
+  |              |
+  |              help: remove this `mut`
+  |
+  = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+ --> src/groups/p_ffd81b77612a63ca/../../ported/producer.rs:5:16
+  |
+5 | pub fn g_Probe(mut g_which: bool, mut g_a: i64, mut g_b: i64) -> bool {
+  |                ----^^^^^^^
+  |                |
+  |                help: remove this `mut`
+
+warning: variable does not need to be mutable
+ --> src/groups/p_ffd81b77612a63ca/../../ported/producer.rs:5:35
+  |
+5 | pub fn g_Probe(mut g_which: bool, mut g_a: i64, mut g_b: i64) -> bool {
+  |                                   ----^^^
+  |                                   |
+  |                                   help: remove this `mut`
+
+warning: variable does not need to be mutable
+ --> src/groups/p_ffd81b77612a63ca/../../ported/producer.rs:5:49
+  |
+5 | pub fn g_Probe(mut g_which: bool, mut g_a: i64, mut g_b: i64) -> bool {
+  |                                                 ----^^^
+  |                                                 |
+  |                                                 help: remove this `mut`
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+warning: variable does not need to be mutable
+ --> src/groups/p_ffd81b77612a63ca/../../ported/producer.rs:2:14
+  |
+2 | pub fn g_odd(mut g_a: i64) -> bool {
+  |              ----^^^
+  |              |
+  |              help: remove this `mut`
+  |
+  = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+ --> src/groups/p_ffd81b77612a63ca/../../ported/producer.rs:5:16
+  |
+5 | pub fn g_Probe(mut g_which: bool, mut g_a: i64, mut g_b: i64) -> bool {
+  |                ----^^^^^^^
+  |                |
+  |                help: remove this `mut`
+
+warning: variable does not need to be mutable
+ --> src/groups/p_ffd81b77612a63ca/../../ported/producer.rs:5:35
+  |
+5 | pub fn g_Probe(mut g_which: bool, mut g_a: i64, mut g_b: i64) -> bool {
+  |                                   ----^^^
+  |                                   |
+  |                                   help: remove this `mut`
+
+warning: variable does not need to be mutable
+ --> src/groups/p_ffd81b77612a63ca/../../ported/producer.rs:5:49
+  |
+5 | pub fn g_Probe(mut g_which: bool, mut g_a: i64, mut g_b: i64) -> bool {
+  |                                                 ----^^^
+  |                                                 |
+  |                                                 help: remove this `mut`
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+{"code":"unsupported","path":"x.go","line":2,"column":1,"detail":"generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body"}
+{"code":"unsupported","path":"x.go","line":2,"column":1,"detail":"generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body"}
+{"code":"unsupported","path":"x.go","line":2,"column":1,"detail":"generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body"}
+{"code":"unsupported","path":"bad.go","line":3,"column":1,"detail":"non-scalar or named type: func(int) bool"}
+{"code":"unsupported","path":"bad.go","line":4,"column":41,"detail":"mapped selector expects constants or direct scalar values; nontrivial eager operands are not supported"}
+Mutating just the mapped branch breaks native Go parity as expected.

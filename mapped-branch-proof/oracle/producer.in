@@ -1,0 +1,5 @@
+package oracle
+import t "example.org/mapping/choose"
+
+func odd(a int) bool { return a%2 != 0 }
+func Probe(which bool, a,b int) bool { return t.IfFunc(which, a, b, odd) }

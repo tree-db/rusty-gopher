@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "ternary.go",
+      "rust": "src/ported/ternary.rs",
+      "package": "github.com/julien040/go-ternary",
+      "role": "production",
+      "sha256": "1da072eae694dd2a6eb1d06dd235754384f0d8be35a03f933a4cbb729870f59f"
+    }
+  ],
+  "not_selected": [
+    "ternary_test.go"
+  ]
+}

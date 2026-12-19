@@ -1,0 +1,7 @@
+use kg::p_c22bce0e4dd5892e::{g_If,g_IfFunc,g_Iff};
+use std::cell::Cell;
+#[derive(Clone,Copy)] struct Word(i64); struct ResultV(i64);
+fn main(){for i in -2048i64..2048 { let n=Cell::new(0);let(a,b)=(Word(i),Word(-i-1));let c=i%2==0;
+ let v=g_If(c,a,b);let m=g_IfFunc(c,a,b,|x:Word| {n.set(n.get()+1);ResultV(x.0*3+1)});
+ let z=g_Iff(c,|| {n.set(n.get()+10);i+4},|| {n.set(n.get()+100);i-4});
+ println!("{} {} {} {} {}",i,v.0,m.0,z,n.get());}}

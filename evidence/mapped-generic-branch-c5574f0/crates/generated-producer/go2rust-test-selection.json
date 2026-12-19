@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "example.org/mapping",
+  "roots": [
+    {
+      "name": "TestPick",
+      "kind": "unit",
+      "line": 3,
+      "go": "producer_test.go",
+      "package": "example.org/mapping",
+      "selected": true
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+package main
+import ("fmt"; t "github.com/julien040/go-ternary")
+type Word int64
+type Result struct{X int64}
+func main() {
+ for i:=int64(-2048);i<2048;i++ {
+  n:=0; a,b:=Word(i),Word(-i-1); c:=i%2==0
+  v:=t.If(c,a,b); m:=t.IfFunc(c,a,b,func(x Word) Result{n++; return Result{int64(x)*3+1}})
+  z:=t.Iff(c,func()int64{n+=10;return i+4},func()int64{n+=100;return i-4})
+  fmt.Printf("%d %d %d %d %d\n",i,v,m.X,z,n)
+ }
+}

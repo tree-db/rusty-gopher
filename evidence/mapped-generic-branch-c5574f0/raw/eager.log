@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"bad.go","line":4,"column":41,"detail":"mapped selector expects constants or direct scalar values; nontrivial eager operands are not supported"}

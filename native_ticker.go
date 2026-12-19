@@ -287,6 +287,10 @@ func (c *Compiler) collectNativeTicker() {
 			return
 		}
 		code := tickerCommand(c, p, main, stock)
+		rate := code == ""
+		if rate {
+			code = rateCommand(c, p, main, stock)
+		}
 		if code == "" {
 			return
 		}
@@ -296,6 +300,9 @@ func (c *Compiler) collectNativeTicker() {
 		}
 		c.recordLocalSwitchClock()
 		c.recordNativeTicker()
+		if rate {
+			c.recordRateLimit()
+		}
 		c.nativeTicker = true
 		c.timedWorker = &timedWorkerPlan{main: main, code: code, imports: imports}
 	}
