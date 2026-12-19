@@ -1,0 +1,10 @@
+//go:build !rgalloc
+
+package main
+
+const countAlloc = false
+
+type counters struct{ events, bytes uint64 }
+
+func readCounters() counters { panic("uninstrumented") }
+func probeCounters()         { panic("uninstrumented") }

@@ -1,0 +1,44 @@
+quoted.go: OK
+quoted_test.go: OK
+quoted.go: OK
+quoted_test.go: OK
+Go: 15 Split + 7 Join subtests and 19,155 independent oracle records
+<replay>/tmp/tmp.3FjUufyIyn/go.out: OK
+generated 2 Rust counterparts
+generated 2 Rust counterparts
+quoted.go: OK
+quoted_test.go: OK
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.3FjUufyIyn/rust)
+    Finished `dev` profile [unoptimized] target(s) in 1.10s
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.3FjUufyIyn/rust)
+    Finished `test` profile [unoptimized] target(s) in 0.92s
+
+running 2 tests
+test p_7f60c88e5155c6b2::f_fe539d837e625f9f::g_TestJoin ... ok
+test p_7f60c88e5155c6b2::f_fe539d837e625f9f::g_TestSplit ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.3FjUufyIyn/rust)
+    Finished `release` profile [optimized] target(s) in 3.67s
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.3FjUufyIyn/rust)
+    Finished `release` profile [optimized] target(s) in 4.18s
+
+running 2 tests
+test p_7f60c88e5155c6b2::f_fe539d837e625f9f::g_TestJoin ... ok
+test p_7f60c88e5155c6b2::f_fe539d837e625f9f::g_TestSplit ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.3FjUufyIyn/rust)
+    Finished `dev` profile [unoptimized] target(s) in 0.21s
+Go/Rust: 19,155 exact records in both modes; detached pointer detected in 4841 Flag.Set successes
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.3FjUufyIyn/repeat)
+    Finished `test` profile [unoptimized] target(s) in 0.64s
+Both unchanged tests reject a space-to-exclamation-mark mutation
+generated 2 Rust counterparts
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.3FjUufyIyn/mutant)
+    Finished `test` profile [unoptimized] target(s) in 0.78s
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.3FjUufyIyn/mutant)
+    Finished `release` profile [optimized] target(s) in 2.69s
+PASS: two original tests mapped 1:1; all 22 subtest callbacks individually observed in a failing control

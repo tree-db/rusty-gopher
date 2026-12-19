@@ -19,6 +19,16 @@ MERGED_TREE = "d0fd827d3efbc10f2d2b018db4d44f31ba378e5b"
 BUILT_COMPILER = "99d40d8b7a6588d42838821cc40bc873500782de"
 BUILT_TREE = "37ece8fbedfecd8f8a10d8f405b415f203af3df7"
 COMPILER_SHA = "b9c5482f158ffb30b37d1df03fdde534f18c143a75ec76fe5856aeac33506a14"
+JOIN_COMPILER_SHA = "210ced8aa3c5575d61d1eee347a8f3ed5dae181420351f4c25f147f788e5095a"
+QUALIFIED_COMPILERS = {
+    COMPILER_SHA: {"merged": MERGED_COMPILER, "merged_tree": MERGED_TREE,
+                   "built": BUILT_COMPILER, "built_tree": BUILT_TREE, "sha256": COMPILER_SHA},
+    JOIN_COMPILER_SHA: {"merged": "32e8cd1d2c3da2c7352bf095c3d21fb818607770",
+                        "merged_tree": "447974bf354db9142ee9302b0ec18087f454a961",
+                        "built": "bc07d030ab70a2907b5ceb2dccf6c421ad15ae7d",
+                        "built_tree": "4d97fcdceba9b109c5bcc8cef3c127ae517c9718",
+                        "sha256": JOIN_COMPILER_SHA},
+}
 
 CONTROL = br'''
 package main
@@ -128,7 +138,9 @@ def main():
     pinned = (upstream / GO_PATH).read_bytes()
     assert hashlib.sha256(pinned).hexdigest() == GO_SHA
     assert hashlib.sha1(b"blob " + str(len(pinned)).encode() + b"\0" + pinned).hexdigest() == GO_BLOB
-    assert hashlib.sha256(compiler.read_bytes()).hexdigest() == COMPILER_SHA
+    digest = hashlib.sha256(compiler.read_bytes()).hexdigest()
+    assert digest in QUALIFIED_COMPILERS, digest
+    compiler_proof = QUALIFIED_COMPILERS[digest]
     env = dict(os.environ, GOENV="off", GOWORK="off", GOOS="linux", GOARCH="amd64", GOAMD64="v1",
                GOFLAGS="", GOEXPERIMENT="", CGO_ENABLED="0", GOPROXY="off",
                GOTOOLCHAIN="local", GOSUMDB="off", GOTELEMETRY="off", GOMAXPROCS="1")
@@ -210,8 +222,7 @@ def main():
         receipt = {"upstream": {"repository": UPSTREAM, "commit": UPSTREAM_COMMIT, "path": GO_PATH,
                                 "git_blob": GO_BLOB, "sha256": GO_SHA,
                                 "verification": "git-and-bytes" if checkout else "pinned-snapshot-bytes"},
-                   "compiler": {"merged": MERGED_COMPILER, "merged_tree": MERGED_TREE,
-                                "built": BUILT_COMPILER, "built_tree": BUILT_TREE, "sha256": COMPILER_SHA},
+                   "compiler": compiler_proof,
                    "toolchains": {"go": "go1.26.3 linux/amd64 v1", "rustc_verbose": rust_meta,
                                   "native_rust_host": rust_host[0]},
                    "observed_order_counts": all_profiles, "repetitions_per_profile": 16,

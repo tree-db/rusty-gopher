@@ -8,7 +8,7 @@ built-in range emitters now qualify the unchanged lesson under the default
 profile. This is one covered example, not a new language implementation.
 
 `verify-go-by-example-builtin-range.py` checks the upstream SHA-256 and Git blob,
-and reuses the exact merged-Structs-qualified binary rather than rebuilding it.
+and reuses the exact qualified Structs or Join binary rather than rebuilding a compiler.
 The receipt distinguishes that binary's actual build source tree from the later
 evidence-bearing merged tree with the same compiler sources. No input source
 stays in the generated crate or its staging directory during Go-free Rust runs.
@@ -45,6 +45,15 @@ all three alternatives (14/1/1) and Rust consistently choosing `a`.
 The Rust samples do not establish that it produces all permitted orders.
 The validator separately accepted all four legal synthetic block orders
 and rejected all eight corrupt transcripts.
+
+The [Join recheck](oracle/go-by-example-builtin-range/join-replay/receipt.json)
+reran all 96 executions with the exact qualified Join binary on the new
+base. Both recovered Rust crates' complete generated trees were
+[byte-identical](oracle/go-by-example-builtin-range/join-replay/generated.sha256)
+to the already archived crates, including the manifests. The fresh
+[stdout digests](oracle/go-by-example-builtin-range/join-replay/stdout-transcripts.sha256)
+describe independent observations, not a claim that Go repeated its
+previous random orders.
 
 The original is [Go by Example: Range over Built-in Types](https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/examples/range-over-built-in-types/range-over-built-in-types.go),
 by Mark McGranaghan and Eli Bendersky, published under

@@ -1,0 +1,147 @@
+package main
+
+import (
+	"bytes"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+
+	"example.invalid/joinbench/cmd/internal/quoted"
+	"example.invalid/joinbench/joinprobe"
+)
+
+type record struct {
+	input []string
+	flag  quoted.Flag
+	sep   string
+}
+
+var sink string
+var bytesSink []byte
+
+func viewed(h string) string {
+	b, e := hex.DecodeString(h)
+	if e != nil {
+		panic(e)
+	}
+	s := "^" + string(b) + "$"
+	return s[1 : len(s)-1]
+}
+
+func number(s string) int {
+	n, e := strconv.Atoi(s)
+	if e != nil || n < 0 {
+		panic("bad count")
+	}
+	return n
+}
+
+func load(path string) []record {
+	body, e := os.ReadFile(path)
+	if e != nil {
+		panic(e)
+	}
+	var records []record
+	for _, line := range bytes.Split(bytes.TrimSuffix(body, []byte("\n")), []byte("\n")) {
+		c := bytes.Split(line, []byte("\t"))
+		r := record{sep: viewed(string(c[1]))}
+		switch string(c[0]) {
+		case "nil":
+			if len(c) != 5 {
+				panic("nil with members")
+			}
+		case "slice":
+			b := make([]string, len(c)-5)
+			for h, x := range c[5:] {
+				b[h] = viewed(string(x))
+			}
+			r.input = b[number(string(c[2])):number(string(c[3])):number(string(c[4]))]
+		default:
+			panic("bad input shape")
+		}
+		r.flag = quoted.Flag(r.input)
+		records = append(records, r)
+	}
+	return records
+}
+
+//go:noinline
+func raw(x *record) string { return joinprobe.Join(x.input, x.sep) }
+
+//go:noinline
+func flag(x *record) string { return x.flag.String() }
+
+func power(x string) uint64 {
+	n := len(x)
+	if n == 0 {
+		return 0
+	}
+	return uint64(n) + uint64(x[0]) + uint64(x[n/2]) + uint64(x[n-1])
+}
+
+//go:noinline
+func loop(records []record, calls int, run func(*record) string) uint64 {
+	var sum uint64
+	for j := 0; j < calls; j++ {
+		out := run(&records[j%len(records)])
+		sink = out
+		sum += power(out)
+	}
+	return sum
+}
+
+//go:noinline
+func heapBytes(n int) []byte { return make([]byte, n) }
+
+func main() {
+	app, tape, mode := os.Args[1], os.Args[2], os.Args[3]
+	var run func(*record) string
+	switch app {
+	case "raw":
+		run = raw
+	case "flag":
+		run = flag
+	default:
+		panic("bad app")
+	}
+	records := load(tape)
+	if mode == "check" && !countAlloc {
+		for i := range records {
+			r := &records[i]
+			tag := "raw"
+			if app == "flag" {
+				tag = "quoted"
+				_, e := quoted.Join(r.input)
+				if e != nil {
+					tag = "fallback"
+				}
+			}
+			fmt.Printf("%s\t%x\n", tag, run(r))
+		}
+		return
+	}
+	if mode == "alloc-control" && countAlloc {
+		probeCounters()
+		return
+	}
+	n := number(os.Args[4])
+	if n == 0 {
+		panic("zero calls")
+	}
+	loop(records, max(32, len(records)), run)
+	if mode == "alloc" && countAlloc {
+		before := readCounters()
+		sum := loop(records, n, run)
+		after := readCounters()
+		fmt.Println(after.events-before.events, after.bytes-before.bytes, sum)
+	} else if mode == "time" && !countAlloc {
+		start := time.Now()
+		sum := loop(records, n, run)
+		ns := time.Since(start).Nanoseconds()
+		fmt.Println(ns, sum)
+	} else {
+		panic("driver mode does not match binary")
+	}
+}

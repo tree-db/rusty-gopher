@@ -1,0 +1,138 @@
+alg.go: OK
+alg_test.go: OK
+parse.go: OK
+parse_test.go: OK
+alg.go: OK
+alg_test.go: OK
+parse.go: OK
+parse_test.go: OK
+cases.tsv: OK
+expected.tsv: OK
+generated 4 Rust counterparts
+generated 4 Rust counterparts
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.jXiaPMT08W/rust)
+warning: type `g_Graph` should have an upper camel case name
+ --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:3:12
+  |
+3 | pub struct g_Graph {
+  |            ^^^^^^^ help: convert the identifier to upper camel case: `GGraph`
+  |
+  = note: `#[warn(non_camel_case_types)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: type `g_rule` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:609:12
+    |
+609 | pub struct g_rule {
+    |            ^^^^^^ help: convert the identifier to upper camel case: `GRule`
+
+warning: type `g_rulesParser` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:722:12
+    |
+722 | pub struct g_rulesParser {
+    |            ^^^^^^^^^^^^^ help: convert the identifier to upper camel case: `GRulesParser`
+
+warning: `go2rust-output` (lib test) generated 3 warnings
+    Finished `test` profile [unoptimized] target(s) in 0.98s
+     Running unittests src/lib.rs (<replay>/tmp/tmp.jXiaPMT08W/rust/target/debug/deps/go2rust_output-b2b747522b67a4ce)
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.jXiaPMT08W/rust)
+warning: type `g_Graph` should have an upper camel case name
+ --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:3:12
+  |
+3 | pub struct g_Graph {
+  |            ^^^^^^^ help: convert the identifier to upper camel case: `GGraph`
+  |
+  = note: `#[warn(non_camel_case_types)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: type `g_rule` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:609:12
+    |
+609 | pub struct g_rule {
+    |            ^^^^^^ help: convert the identifier to upper camel case: `GRule`
+
+warning: type `g_rulesParser` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:722:12
+    |
+722 | pub struct g_rulesParser {
+    |            ^^^^^^^^^^^^^ help: convert the identifier to upper camel case: `GRulesParser`
+
+warning: `go2rust-output` (lib) generated 3 warnings
+    Finished `dev` profile [unoptimized] target(s) in 0.98s
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.jXiaPMT08W/rust)
+warning: type `g_Graph` should have an upper camel case name
+ --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:3:12
+  |
+3 | pub struct g_Graph {
+  |            ^^^^^^^ help: convert the identifier to upper camel case: `GGraph`
+  |
+  = note: `#[warn(non_camel_case_types)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: type `g_rule` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:609:12
+    |
+609 | pub struct g_rule {
+    |            ^^^^^^ help: convert the identifier to upper camel case: `GRule`
+
+warning: type `g_rulesParser` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:722:12
+    |
+722 | pub struct g_rulesParser {
+    |            ^^^^^^^^^^^^^ help: convert the identifier to upper camel case: `GRulesParser`
+
+warning: `go2rust-output` (lib test) generated 3 warnings
+    Finished `release` profile [optimized] target(s) in 4.70s
+     Running unittests src/lib.rs (<replay>/tmp/tmp.jXiaPMT08W/rust/target/release/deps/go2rust_output-10b510b8fb0fef9e)
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.jXiaPMT08W/rust)
+warning: type `g_Graph` should have an upper camel case name
+ --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:3:12
+  |
+3 | pub struct g_Graph {
+  |            ^^^^^^^ help: convert the identifier to upper camel case: `GGraph`
+  |
+  = note: `#[warn(non_camel_case_types)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: type `g_rule` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:609:12
+    |
+609 | pub struct g_rule {
+    |            ^^^^^^ help: convert the identifier to upper camel case: `GRule`
+
+warning: type `g_rulesParser` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:722:12
+    |
+722 | pub struct g_rulesParser {
+    |            ^^^^^^^^^^^^^ help: convert the identifier to upper camel case: `GRulesParser`
+
+warning: `go2rust-output` (lib) generated 3 warnings
+    Finished `release` profile [optimized] target(s) in 5.40s
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.jXiaPMT08W/rust)
+warning: type `g_Graph` should have an upper camel case name
+ --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:3:12
+  |
+3 | pub struct g_Graph {
+  |            ^^^^^^^ help: convert the identifier to upper camel case: `GGraph`
+  |
+  = note: `#[warn(non_camel_case_types)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: type `g_rule` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:609:12
+    |
+609 | pub struct g_rule {
+    |            ^^^^^^ help: convert the identifier to upper camel case: `GRule`
+
+warning: type `g_rulesParser` should have an upper camel case name
+   --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/parse.rs:722:12
+    |
+722 | pub struct g_rulesParser {
+    |            ^^^^^^^^^^^^^ help: convert the identifier to upper camel case: `GRulesParser`
+
+warning: unused variable: `g_g`
+ --> src/groups/p_b7d38cd00c8c288d/../../ported/internal/dag/alg.rs:3:24
+  |
+3 |     pub fn g_Transpose(g_g: crate::go_ptr::Ptr<Self>) {
+  |                        ^^^ help: if this is intentional, prefix it with an underscore: `_g_g`
+  |
+  = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `go2rust-output` (lib) generated 4 warnings (run `cargo fix --lib -p go2rust-output` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized] target(s) in 0.91s
+PASS: 129 actual stock DAG graph/syntax inputs and 597 exact public observations per Rust profile, model parity and transpose mutation; test selection include

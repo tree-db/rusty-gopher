@@ -231,8 +231,8 @@ pub fn g_Join(
             }
             'go_switch_1930: {
                 if (((!g_sawSpace) && (!g_sawSingleQuote)) && (!g_sawDoubleQuote)) {
-                    g_buf = ((g_buf).clone()).append_values(
-                        ((g_arg).clone()).bytes().to_vec(),
+                    g_buf = ((g_buf).clone()).append_borrowed_values(
+                        ((g_arg).clone()).bytes(),
                         1,
                         false,
                     );
@@ -240,8 +240,8 @@ pub fn g_Join(
                 }
                 if (!g_sawSingleQuote) {
                     g_buf = ((g_buf).clone()).append_borrowed_values(&[(39u8)], 1, false);
-                    g_buf = ((g_buf).clone()).append_values(
-                        ((g_arg).clone()).bytes().to_vec(),
+                    g_buf = ((g_buf).clone()).append_borrowed_values(
+                        ((g_arg).clone()).bytes(),
                         1,
                         false,
                     );
@@ -250,8 +250,8 @@ pub fn g_Join(
                 }
                 if (!g_sawDoubleQuote) {
                     g_buf = ((g_buf).clone()).append_borrowed_values(&[(34u8)], 1, false);
-                    g_buf = ((g_buf).clone()).append_values(
-                        ((g_arg).clone()).bytes().to_vec(),
+                    g_buf = ((g_buf).clone()).append_borrowed_values(
+                        ((g_arg).clone()).bytes(),
                         1,
                         false,
                     );

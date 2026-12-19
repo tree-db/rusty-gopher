@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "joinprobe/main.go",
+      "rust": "src/ported/joinprobe/main.rs",
+      "package": "example.invalid/joinbench/joinprobe",
+      "role": "production",
+      "sha256": "0e187ffe753bd28533cbfd99eda9b51b6a8bcd7874a8d63e5ecda2e03319dad8"
+    }
+  ],
+  "not_selected": null
+}

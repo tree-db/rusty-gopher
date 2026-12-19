@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "cmd/internal/quoted/quoted.go",
+      "rust": "src/ported/cmd/internal/quoted/quoted.rs",
+      "package": "example.invalid/joinbench/cmd/internal/quoted",
+      "role": "production",
+      "sha256": "f93bc428b4c69cfcba69715e98e83d984bc897aae9074c55f27c88dc9b118ac7"
+    }
+  ],
+  "not_selected": null
+}

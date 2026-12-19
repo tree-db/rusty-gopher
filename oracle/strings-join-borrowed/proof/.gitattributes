@@ -1,0 +1,4 @@
+# The Go fixture renderer emits deliberate final spaces and raw byte strings.
+controls/*.stdout -text whitespace=-blank-at-eol
+controls/overflow-debug.log -text whitespace=-blank-at-eof
+controls/overflow-release.log -text whitespace=-blank-at-eof
