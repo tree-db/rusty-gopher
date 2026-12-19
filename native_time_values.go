@@ -20,6 +20,8 @@ const (
 	epochMonth
 	epochWeekday
 	epochLocation
+	epochString
+	epochParseError
 )
 
 func (l *epochLowerer) timeNamed(name string) types.Type {
@@ -144,6 +146,9 @@ func (l *epochLowerer) extendedTimeValue(call *ast.CallExpr) (epochValue, bool) 
 		switch name {
 		case "Year":
 			r.lo, r.hi = 1, 9999
+			if host.lo < epochMinSecond {
+				r.lo = 0 // Closed Parse may create a valid year-zero Stamp.
+			}
 		case "Day":
 			r.lo, r.hi = 1, 31
 		case "Hour":
@@ -227,6 +232,10 @@ func (l *epochLowerer) epochCanBind(t types.Type, v epochValue) bool {
 		return types.Identical(t, l.timeType)
 	}
 	switch v.facet {
+	case epochString:
+		return types.Identical(t, types.Typ[types.String])
+	case epochParseError:
+		return false // Only the authentic Parse tuple creates this printable facet.
 	case epochDuration:
 		return types.Identical(t, l.timeNamed("Duration"))
 	case epochFloat:
@@ -265,6 +274,9 @@ func (l *epochLowerer) durationNegation(x *ast.UnaryExpr) (epochValue, bool) {
 
 func (l *epochLowerer) epochPrint(v epochValue) string {
 	switch v.facet {
+	case epochString, epochParseError:
+		l.hasLayouts = true
+		return "crate::go_utc_epoch::layout_line(&(" + v.code + "));\n"
 	case epochDuration:
 		l.needsDuration = true
 		v.code = "crate::go_string::duration_text(" + v.code + ")"

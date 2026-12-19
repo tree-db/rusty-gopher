@@ -19,26 +19,27 @@ const epochMinSecond int64 = -62135596800
 const epochMaxSecond int64 = 253402300799
 
 type nativeEpochPlan struct {
-	main       *ast.FuncDecl
-	body       string
-	imports    map[*ast.ImportSpec]bool
-	timeValues bool
+	main                    *ast.FuncDecl
+	body                    string
+	imports                 map[*ast.ImportSpec]bool
+	timeValues, timeLayouts bool
 }
 
 type epochValue struct {
 	code           string
 	stamp, mayMono bool
 	facet          epochFacet
+	literalText    *string
 	lo, hi         int64 // whole seconds for stamps, exact conservative values for integers
 }
 
 type epochLowerer struct {
-	p                              *Package
-	stock                          *types.Package
-	timeType                       types.Type
-	locals                         map[*types.Var]epochValue
-	hasClock, hasStamp, hasTimeOps bool
-	needsDuration, needsFloat      bool
+	p                                     *Package
+	stock                                 *types.Package
+	timeType                              types.Type
+	locals                                map[*types.Var]epochValue
+	hasClock, hasStamp, hasTimeOps        bool
+	needsDuration, needsFloat, hasLayouts bool
 }
 
 func epochFloor(v, unit int64) int64 {
@@ -50,9 +51,16 @@ func epochFloor(v, unit int64) int64 {
 }
 
 func (l *epochLowerer) value(x ast.Expr) (epochValue, bool) {
-	x = ast.Unparen(x)
 	info := l.p.Info
 	tv := info.Types[x]
+	if tv.Value != nil && tv.Value.Kind() == constant.String {
+		if text, ok := l.literalEpochText(x); ok {
+			v := epochText(text, epochString)
+			v.literalText = &text
+			return v, true
+		}
+	}
+	x = ast.Unparen(x)
 	if tv.Value != nil && tv.Value.Kind() == constant.Bool && types.Identical(types.Default(tv.Type), types.Typ[types.Bool]) {
 		return epochValue{code: tv.Value.String(), facet: epochBool}, true
 	}
@@ -77,6 +85,9 @@ func (l *epochLowerer) value(x ast.Expr) (epochValue, bool) {
 	if id, ok := x.(*ast.Ident); ok {
 		v, _ := info.Uses[id].(*types.Var)
 		bound, ok := l.locals[v]
+		if ok && (bound.facet == epochString || bound.facet == epochParseError) {
+			bound.code += ".clone()" // Go strings copy their immutable value, not Rust Vec ownership.
+		}
 		return bound, ok
 	}
 	if unary, ok := x.(*ast.UnaryExpr); ok {
@@ -85,6 +96,9 @@ func (l *epochLowerer) value(x ast.Expr) (epochValue, bool) {
 	call, _ := x.(*ast.CallExpr)
 	if call == nil || call.Ellipsis.IsValid() {
 		return epochValue{}, false
+	}
+	if v, ok := l.formatEpochCall(call); ok {
+		return v, true
 	}
 	if v, ok := l.extendedTimeValue(call); ok {
 		return v, true
@@ -244,12 +258,43 @@ func (c *Compiler) collectNativeEpoch() {
 		}
 		l.timeType = t.Type()
 		var body strings.Builder
+		bind := func(obj *types.Var, v epochValue) {
+			symbol := fmt.Sprintf("_g_epoch_v%d", len(l.locals))
+			fmt.Fprintf(&body, "let %s = %s;\n", symbol, v.code)
+			v.code = symbol
+			l.locals[obj] = v
+		}
 		aliases := map[*types.Var]bool{}
 		for _, stmt := range plan.main.Body.List {
 			switch n := stmt.(type) {
 			case *ast.EmptyStmt:
 			case *ast.AssignStmt:
-				if n.Tok != token.DEFINE || len(n.Lhs) != 1 || len(n.Rhs) != 1 {
+				if n.Tok != token.DEFINE || len(n.Rhs) != 1 {
+					return
+				}
+				if len(n.Lhs) == 2 {
+					values, ok := l.parseEpochPair(n.Rhs[0])
+					if !ok {
+						return
+					}
+					for i, lhs := range n.Lhs {
+						id, ok := lhs.(*ast.Ident)
+						if !ok {
+							return
+						}
+						if id.Name == "_" {
+							continue
+						}
+						o, _ := p.Info.Defs[id].(*types.Var)
+						if o == nil || i == 0 && !types.Identical(o.Type(), l.timeType) ||
+							i == 1 && !types.Identical(o.Type(), types.Universe.Lookup("error").Type()) {
+							return
+						}
+						bind(o, values[i])
+					}
+					continue
+				}
+				if len(n.Lhs) != 1 {
 					return
 				}
 				id, _ := n.Lhs[0].(*ast.Ident)
@@ -271,13 +316,16 @@ func (c *Compiler) collectNativeEpoch() {
 				if !ok || !l.epochCanBind(obj.Type(), v) {
 					return
 				}
-				symbol := fmt.Sprintf("_g_epoch_v%d", len(l.locals))
-				fmt.Fprintf(&body, "let %s = %s;\n", symbol, v.code)
-				v.code = symbol
-				l.locals[obj] = v
+				bind(obj, v)
 			case *ast.ExprStmt:
 				call, _ := ast.Unparen(n.X).(*ast.CallExpr)
-				if call == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+				if call == nil || call.Ellipsis.IsValid() {
+					return
+				}
+				if l.printEpochFields(Emitter{c: c, p: p}, call, &body) {
+					continue
+				}
+				if len(call.Args) != 1 {
 					return
 				}
 				if !plainPrintlnIdentity(c.standardImportedFunc(p, call)) {
@@ -310,7 +358,7 @@ func (c *Compiler) collectNativeEpoch() {
 			head += "let _g_epoch_boot = std::time::Instant::now();\n"
 		}
 		plan.body = head + body.String() + "}\n"
-		plan.timeValues = l.hasTimeOps
+		plan.timeValues, plan.timeLayouts = l.hasTimeOps, l.hasLayouts
 		if l.needsDuration {
 			c.usesStockDurationText = true
 		}
@@ -318,12 +366,12 @@ func (c *Compiler) collectNativeEpoch() {
 			c.usesFloat, c.floatProduction = true, true
 			c.usesGoShortestFloat, c.usesDefaultFloatPrint64 = true, true
 		}
-		c.stampNativeEpoch()
+		c.stampNativeEpoch(plan.timeLayouts)
 		c.nativeEpoch = plan
 	}
 }
 
-func (c *Compiler) stampNativeEpoch() {
+func (c *Compiler) stampNativeEpoch(layouts bool) {
 	cmd := c.literalNumericDriver("env", "GOROOT")
 	b, err := cmd.Output()
 	root := strings.TrimSpace(string(b))
@@ -334,7 +382,13 @@ func (c *Compiler) stampNativeEpoch() {
 		"time/time.go":   "e8b6ea9e6e7cb890aeed1d24ee7163a2237b6fa78ffc564efb8688dba717f02a",
 		"time/format.go": "f288c56858ab25828551681778f006b591ed140fc12e60122b6a9a7e35b07eb7",
 	}
-	for _, path := range []string{"time/time.go", "time/format.go"} {
+	paths := []string{"time/time.go", "time/format.go"}
+	if layouts {
+		sources["time/format_rfc3339.go"] = "14b2a58fa295cca1a4f99467f5a5059418ed266a2298316124af97ffa014f271"
+		sources["time/zoneinfo.go"] = "03bc9ba0ed7f4657121992620a83621f2ac7c5a6eb8b559d46600829e618211c"
+		paths = append(paths, "time/format_rfc3339.go", "time/zoneinfo.go")
+	}
+	for _, path := range paths {
 		data, err := os.ReadFile(filepath.Join(root, "src", path))
 		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != sources[path] {
 			fail("utc-clock-profile", "toolchain source differs: "+path)
@@ -354,6 +408,9 @@ func (c *Compiler) emitNativeEpoch(top *strings.Builder) {
 		runtime := nativeEpochRuntime
 		if c.nativeEpoch.timeValues {
 			runtime += nativeTimeValuesRuntime
+		}
+		if c.nativeEpoch.timeLayouts {
+			runtime += nativeTimeLayoutsRuntime
 		}
 		c.files["src/go_utc_epoch.rs"] = []byte(runtime)
 	}
