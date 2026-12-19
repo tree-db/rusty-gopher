@@ -15,17 +15,15 @@ if ((g_a).clone() == (g_b).clone()) {
 return (0i64);
 }
 }
-let mut g_s1: crate::go_slice::Slice<i32> = crate::go_string::local_runes_from_string((g_a).clone());
-let mut g_s2: crate::go_slice::Slice<i32> = crate::go_string::local_runes_from_string((g_b).clone());
+let mut g_s1: Vec<i32> = crate::go_string::owned_local_runes((g_a).clone());
+let mut g_s2: Vec<i32> = crate::go_string::owned_local_runes((g_b).clone());
 {
-if (((g_s1).clone()).len() > ((g_s2).clone()).len()) {
-let (_gr0, _gr1) = ((g_s2).clone(), (g_s1).clone());
-g_s1 = _gr0;
-g_s2 = _gr1;
+if ((g_s1.len() as i64) > (g_s2.len() as i64)) {
+std::mem::swap(&mut g_s1, &mut g_s2);
 }
 }
-let mut g_lenS1: i64 = ((g_s1).clone()).len();
-let mut g_lenS2: i64 = ((g_s2).clone()).len();
+let mut g_lenS1: i64 = (g_s1.len() as i64);
+let mut g_lenS2: i64 = (g_s2.len() as i64);
 let mut g_x: Vec<i64> = vec![0i64; usize::try_from((g_lenS1).wrapping_add((1i64))).expect("slice bound out of range")];
 {
 let mut g_i: i64 = (0i64);
@@ -48,7 +46,7 @@ let mut g_j: i64 = (1i64);
 'go_loop_1597: while (g_j <= g_lenS1) {
 'go_body_1597: {
 {
-if ((g_s2).get(usize::try_from((g_i).wrapping_sub((1i64))).expect("slice bound out of range")) == (g_s1).get(usize::try_from((g_j).wrapping_sub((1i64))).expect("slice bound out of range"))) {
+if (*g_s2.get(usize::try_from((g_i).wrapping_sub((1i64))).expect("slice bound out of range")).expect("slice index out of range") == *g_s1.get(usize::try_from((g_j).wrapping_sub((1i64))).expect("slice bound out of range")).expect("slice index out of range")) {
 g_current = g_x[usize::try_from((g_j).wrapping_sub((1i64))).expect("slice bound out of range")];
 }
 else {

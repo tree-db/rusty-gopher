@@ -136,6 +136,7 @@ type Compiler struct {
 	countedIntSliceReads     map[*ast.IndexExpr]bool
 	localRuneSlices          map[*ast.CallExpr]ast.Expr
 	localRuneIndexReads      map[*ast.IndexExpr]bool
+	usesOwnedRuneVectors    bool
 	localUnsignedUpdates     map[*ast.AssignStmt]localUnsignedArrayUpdate
 	localUnsignedOwners      map[*types.Var]bool
 	slicedUnsignedUpdates    map[*ast.AssignStmt]localUnsignedArrayUpdate
@@ -905,6 +906,7 @@ type Emitter struct {
 	endianTemps *endianTempPlan
 	localMarks *localBoolMarks
 	localRows *privateIntRows
+	localRuneVectors *privateRuneVectors
 	stringRangeIndex *types.Var
 	shadowedWordGlobals  map[*types.Var]bool
 	externalFixtureIndex *types.Var
@@ -1519,6 +1521,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.TypeAssertExpr:
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if e.localRuneVectors != nil {
+			if v := e.localRuneVectors.reads[n]; v != nil {
+				return "*" + e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ").expect(\"slice index out of range\")"
+			}
+		}
 		if e.localRows != nil {
 			if v := e.localRows.reads[n]; v != nil {
 				return e.object(v, v.Name()) + "[" + e.index(n.Index) + "]"
@@ -2791,6 +2798,11 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return "(" + e.eval(n.Args[0], nil) + ")." + method + "(" + e.eval(n.Args[1], nil) + ")"
 					}
 				case "cap", "len":
+					if e.localRuneVectors != nil {
+						if v := e.localRuneVectors.lengths[n]; v != nil {
+							return "(" + e.object(v, v.Name()) + ".len() as i64)"
+						}
+					}
 					if e.localRows != nil {
 						if v := e.localRows.lengths[n]; v != nil {
 							return "(" + e.object(v, v.Name()) + ".len() as i64)"
@@ -3299,6 +3311,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if code := e.privateRuneVectorAssignment(n); code != "" {
+			return code
+		}
 		if code := e.privateIntRowAssignment(n); code != "" {
 			return code
 		}
@@ -3785,6 +3800,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
 	e.localMarks = e.planLocalBoolMarks(f)
 	e.localRows = e.planPrivateIntRows(f)
+	e.localRuneVectors = e.planPrivateRuneVectors(f)
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.arraySlots = e.findArraySlots(f, sig)
 	e.endianTemps = nil
@@ -4492,6 +4508,9 @@ func (c *Compiler) emit() {
 	c.emitRuneText()
 	if len(c.localRuneSlices) != 0 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], localRuneSliceRuntime...)
+	}
+	if c.usesOwnedRuneVectors {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedLocalRuneRuntime()...)
 	}
 	c.emitExamples(&top)
 	c.recordNativeBits()

@@ -66,7 +66,7 @@ assert {x["name"]:x["selected"] for x in selected["roots"]}=={"TestSanity":True,
 ledger=json.loads((a/"go2rust-stdlib-call-sites.json").read_text())
 assert {(x["line"],x["symbol"]) for x in ledger["sites"]}=={(17,"unicode/utf8.RuneCountInString"),(21,"unicode/utf8.RuneCountInString")}
 assert len(ledger["sites"])==2
-assert (r/"src/ported/levenshtein.rs").read_text().count("crate::go_string::local_runes_from_string(")==2
+assert (r/"src/ported/levenshtein.rs").read_text().count("crate::go_string::owned_local_runes(")==2
 assert not list(r.rglob("*.go"))
 PY
 
