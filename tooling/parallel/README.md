@@ -7,7 +7,7 @@ or a compiler left by an earlier PR. This is a developer tool, not a CI gate.
     head=$(git rev-parse HEAD)
     python3 -I tooling/parallel/qualify_lane.py --repo . --head "$head" \
       --state /absolute/path/to/private-scratch --lane intmin -- \
-      sh -ec 'bash verify-test-only-command.sh "$RG_COMPILER" "$1"' sh \
+      sh -ec 'bash scripts/verify/verify-test-only-command.sh "$RG_COMPILER" "$1"' sh \
       /absolute/path/to/gobyexample/examples/testing-and-benchmarking/main_test.go
 
 Set PATH to pinned Linux amd64 Go 1.26.3 and native Rust 1.93.1 when the

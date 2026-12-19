@@ -33,7 +33,7 @@ struct-field arrays, and general pointers remain unsupported.
 2. **Ordinary library shape:** named types, pointer receivers, pointer aliasing, and maps. Add custom Go errors and wrapping only when pointer identity and typed-nil semantics can be preserved.
 3. **Practical packages:** common APIs in `bytes`, `encoding/binary`, and `io` first. Then measure on unmodified packages from multiple projects and rank the actual blockers. Use a real package milestone, not a percentage of syntax recognized.
 
-Run `bash verify.sh` for the full v0.11 qualification; append uses the explicit Go profile documented in README.
+Run `bash scripts/verify/verify.sh` for the full v0.11 qualification; append uses the explicit Go profile documented in README.
 
 ### v0.12 additions
 

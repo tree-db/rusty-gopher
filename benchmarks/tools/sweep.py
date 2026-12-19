@@ -259,6 +259,16 @@ def extract(repo,tree,dest):
         tar.extractall(dest,filter='data')
     archive.unlink()
 
+def compiler_build_command(source, output):
+    # The literal -gcflags is in the executable's Go build info. Preserve the
+    # exact recipe of the archived root compilers, even when the runner moved.
+    split = (not (source/'main.go').is_file() and (source/'cli.go').is_file()
+             and (source/'internal/compiler/main.go').is_file())
+    package = 'example.invalid/go2rust' + ('/...' if split else '')
+    return ['go','build','-p','1','-trimpath','-buildvcs=false',
+            '-gcflags='+package+'=-l','-o',output,'.']
+
+
 def run(a,p):
     repo=a.repo.resolve(); out=plain_path(a.out,new=True)
     sources={k:pinned(repo,p[k],getattr(a,k+'_source')) for k in LANES}
@@ -275,7 +285,7 @@ def run(a,p):
         for lane in LANES:
             roots[lane]=t/(lane+'-source');extract(repo,sources[lane]['tree'],roots[lane])
             exes[lane]=t/(lane+'-compiler')
-            subprocess.run(['go','build','-p','1','-trimpath','-buildvcs=false','-gcflags=example.invalid/go2rust=-l','-o',exes[lane],'.'],cwd=roots[lane],env=env,check=True)
+            subprocess.run(compiler_build_command(roots[lane],exes[lane]),cwd=roots[lane],env=env,check=True)
         model=next(line.split(':',1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines() if line.startswith('model name'))
         prov=dict(plan_sha256=sha(a.plan),sources=sources,cpu=a.cpu,model=model,compiler_sha256={k:sha(v) for k,v in exes.items()})
         if 'compiler_sha256' in p:

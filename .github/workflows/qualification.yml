@@ -1,0 +1,105 @@
+name: Extended qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qualification.yml'
+      - '.github/actions/toolchain/**'
+      - 'tooling/ci/extended.sh'
+      - 'tooling/ci/cohort_report.py'
+      - 'tooling/ci/test_cohorts.py'
+      - 'tooling/ci/collect_tutorial.py'
+      - 'audits/go-by-example/*.py'
+      - 'audits/go-by-example/*-run.txt'
+      - 'audits/go-by-example/*index.json'
+      - 'audits/go-by-example/provenance.json'
+      - 'audits/fixed-27/*.py'
+      - 'tooling/parallel/*.py'
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      benchmark:
+        description: Run matched Go and before/after generated Rust timings (informational)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: qualification-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  cohort:
+    name: Extended / ${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [tutorial, fixed-27, race]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Check out the frozen tutorial source
+        if: matrix.lane == 'tutorial'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mmcgrana/gobyexample
+          ref: 0383d41ee84bd75e07cd5603944af1613477f421
+          path: .ci-inputs/tutorial
+          persist-credentials: false
+      - name: Check out the frozen TreeDB source
+        if: matrix.lane == 'fixed-27'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: tree-db/treedb
+          ref: 22da88099fea4148bbf2580222b52508132bce8b
+          path: .ci-inputs/treedb
+          persist-credentials: false
+      - name: Prime and verify pinned public TreeDB dependencies before offline execution
+        if: matrix.lane == 'fixed-27'
+        working-directory: .ci-inputs/treedb
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          go mod download
+          go mod verify
+          test -z "$(git status --porcelain)"
+      - name: Run qualification
+        env:
+          LANE: ${{ matrix.lane }}
+        run: bash tooling/ci/extended.sh "$LANE" "$RUNNER_TEMP/rg-results"
+      - name: Archive reports (no generated build cache)
+        if: always() && matrix.lane != 'race'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rg-results/reports/
+          retention-days: 14
+          if-no-files-found: error
+
+  performance:
+    name: Informational / paired Go and generated Rust
+    if: github.event_name == 'workflow_dispatch' && inputs.benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 399c1e0e7338259685672416b5b62ae20938b577
+          path: .ci-inputs/perf-baseline
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - run: bash tooling/ci/extended.sh benchmark "$RUNNER_TEMP/rg-results"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: matched-pgio-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rg-results/reports/
+          retention-days: 14
+          if-no-files-found: error

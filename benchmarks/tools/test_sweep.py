@@ -17,6 +17,30 @@ import sweep
 import test_sweep_archive
 
 
+class TestCompilerBuildCommand(unittest.TestCase):
+    def test_pinned_build_recipe_uses_the_extracted_source_layout(self):
+        historical = '-gcflags=example.invalid/go2rust=-l'
+        relocated = '-gcflags=example.invalid/go2rust/...=-l'
+        cases = (
+            ('old archive', ('main.go',), historical),
+            ('unrecognized layout', ('internal/compiler/main.go',), historical),
+            ('root compiler with extra files',
+             ('main.go', 'cli.go', 'internal/compiler/main.go'), historical),
+            ('relocated compiler', ('cli.go', 'internal/compiler/main.go'), relocated),
+        )
+        for name, paths, flag in cases:
+            with self.subTest(layout=name), tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp)/'source'
+                for path in paths:
+                    file = source/path
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.touch()
+                output = Path(tmp)/'compiler'
+                self.assertEqual(sweep.compiler_build_command(source, output),
+                                 ['go','build','-p','1','-trimpath','-buildvcs=false',
+                                  flag,'-o',output,'.'])
+
+
 class TestSweep(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
