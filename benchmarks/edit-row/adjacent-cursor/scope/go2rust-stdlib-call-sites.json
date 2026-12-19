@@ -1,0 +1,46 @@
+{
+  "schema": "go2rust-stdlib-call-sites/v1",
+  "covered_symbols": [
+    "math/bits.Len64",
+    "unicode/utf8.RuneCountInString",
+    "unicode.IsLetter",
+    "unicode.IsNumber",
+    "unicode.ToLower",
+    "math/bits.RotateLeft64",
+    "encoding/binary.LittleEndian.Uint16",
+    "encoding/binary.LittleEndian.Uint32",
+    "encoding/binary.LittleEndian.Uint64",
+    "math/bits.TrailingZeros8",
+    "math/bits.OnesCount8",
+    "math/bits.Len",
+    "math/bits.RotateLeft32",
+    "slices.Backward",
+    "slices.All",
+    "slices.Values"
+  ],
+  "sites": [
+    {
+      "package": "github.com/agnivade/levenshtein",
+      "go": "levenshtein.go",
+      "line": 17,
+      "column": 10,
+      "symbol": "unicode/utf8.RuneCountInString",
+      "kind": "compatibility-shim"
+    },
+    {
+      "package": "github.com/agnivade/levenshtein",
+      "go": "levenshtein.go",
+      "line": 21,
+      "column": 10,
+      "symbol": "unicode/utf8.RuneCountInString",
+      "kind": "compatibility-shim"
+    }
+  ],
+  "counts": [
+    {
+      "symbol": "unicode/utf8.RuneCountInString",
+      "kind": "compatibility-shim",
+      "count": 2
+    }
+  ]
+}

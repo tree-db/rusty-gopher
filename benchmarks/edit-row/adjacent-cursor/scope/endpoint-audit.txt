@@ -1,0 +1,6 @@
+default old: complete active crate exact to measured/qualified #179 (13 non-ledger files), source set SHA-256 befeda8286214ace3cdb7835b5ea93057e1976310c7ca473586f76ddbcfed908
+default new: complete active crate exact to measured/qualified #179 (13 non-ledger files), source set SHA-256 e7a33a00b34369d1d5b000363ca5341f1ec73dc0b68d2ad9a9e4c6fac5c53799
+heap old: complete active crate exact to measured/qualified #179 (14 non-ledger files), source set SHA-256 ac6e9d96988bd1f915e3ecad0cec4e3f320ed9960ba50b10aaa86d1264af3620
+heap new: complete active crate exact to measured/qualified #179 (14 non-ledger files), source set SHA-256 9da27ec5558a9cec16e2159c637c2d3057fb0b8e6240ce8b0e6861b0e5d77929
+341 current result files byte-identical to #179 actual archive, 32 exact registry-only additions; all Rust and live ledgers unchanged, both compiler arms and 24 source shapes.
+29 archived benchmark/reproduction payload files byte-identical: harness, frozen input, expectations, process metadata, raw rows, and summaries.
