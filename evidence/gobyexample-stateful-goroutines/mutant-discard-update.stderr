@@ -1,0 +1,4 @@
+   Compiling go2rust-output v0.0.0 (<private-workdir>/original/rust)
+    Finished `test` profile [unoptimized] target(s) in 0.52s
+     Running unittests src/main.rs (target/debug/deps/go2rust_output-8055a944fbaf6a60)
+error: test failed, to rerun pass `--bin go2rust-output`
