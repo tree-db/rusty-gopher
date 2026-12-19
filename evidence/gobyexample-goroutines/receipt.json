@@ -1,0 +1,191 @@
+{
+  "compiler_sha256": "44775a7cac47d0d7eef3c5e2df393cea032b4cdb0a221bda01c00aff4ca06afc",
+  "environment": "Linux amd64 writable standard streams",
+  "observations": [
+    {
+      "case": "original",
+      "profile": "go",
+      "seconds": 1.003048,
+      "status": 0,
+      "stdout_hex": "646972656374203a20300a646972656374203a20310a646972656374203a20320a676f696e670a676f726f7574696e65203a20300a676f726f7574696e65203a20310a676f726f7574696e65203a20320a646f6e650a"
+    },
+    {
+      "case": "original",
+      "profile": "go",
+      "seconds": 1.003397,
+      "status": 0,
+      "stdout_hex": "646972656374203a20300a646972656374203a20310a646972656374203a20320a676f696e670a676f726f7574696e65203a20300a676f726f7574696e65203a20310a676f726f7574696e65203a20320a646f6e650a"
+    },
+    {
+      "case": "original",
+      "profile": "go",
+      "seconds": 1.006479,
+      "status": 0,
+      "stdout_hex": "646972656374203a20300a646972656374203a20310a646972656374203a20320a676f696e670a676f726f7574696e65203a20300a676f726f7574696e65203a20310a676f726f7574696e65203a20320a646f6e650a"
+    },
+    {
+      "case": "original",
+      "profile": "debug",
+      "seconds": 1.00228,
+      "status": 0,
+      "stdout_hex": "646972656374203a20300a646972656374203a20310a646972656374203a20320a676f726f7574696e65203a20300a676f726f7574696e65203a20310a676f726f7574696e65203a20320a676f696e670a646f6e650a"
+    },
+    {
+      "case": "original",
+      "profile": "debug",
+      "seconds": 1.00319,
+      "status": 0,
+      "stdout_hex": "646972656374203a20300a646972656374203a20310a646972656374203a20320a676f696e670a676f726f7574696e65203a20300a676f726f7574696e65203a20310a676f726f7574696e65203a20320a646f6e650a"
+    },
+    {
+      "case": "original",
+      "profile": "debug",
+      "seconds": 1.002468,
+      "status": 0,
+      "stdout_hex": "646972656374203a20300a646972656374203a20310a646972656374203a20320a676f696e670a676f726f7574696e65203a20300a676f726f7574696e65203a20310a676f726f7574696e65203a20320a646f6e650a"
+    },
+    {
+      "case": "original",
+      "profile": "release",
+      "seconds": 1.002393,
+      "status": 0,
+      "stdout_hex": "646972656374203a20300a646972656374203a20310a646972656374203a20320a676f696e670a676f726f7574696e65203a20300a676f726f7574696e65203a20310a676f726f7574696e65203a20320a646f6e650a"
+    },
+    {
+      "case": "original",
+      "profile": "release",
+      "seconds": 1.002855,
+      "status": 0,
+      "stdout_hex": "646972656374203a20300a646972656374203a20310a646972656374203a20320a676f696e670a676f726f7574696e65203a20300a676f726f7574696e65203a20310a676f726f7574696e65203a20320a646f6e650a"
+    },
+    {
+      "case": "original",
+      "profile": "release",
+      "seconds": 1.002522,
+      "status": 0,
+      "stdout_hex": "646972656374203a20300a646972656374203a20310a646972656374203a20320a676f726f7574696e65203a20300a676f726f7574696e65203a20310a676f726f7574696e65203a20320a676f696e670a646f6e650a"
+    },
+    {
+      "case": "delayed",
+      "profile": "go",
+      "seconds": 0.043328,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "go",
+      "seconds": 0.041735,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "go",
+      "seconds": 0.042006,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "go",
+      "seconds": 0.041801,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "debug",
+      "seconds": 0.041948,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "debug",
+      "seconds": 0.041458,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "debug",
+      "seconds": 0.041709,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "debug",
+      "seconds": 0.041942,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "release",
+      "seconds": 0.041886,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "release",
+      "seconds": 0.041868,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "release",
+      "seconds": 0.042122,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    },
+    {
+      "case": "delayed",
+      "profile": "release",
+      "seconds": 0.041584,
+      "status": 0,
+      "stdout_hex": "7374617274ff000a656e64000a"
+    }
+  ],
+  "original_sha256": "5340052f4894c443597e177c515a104988b95d57a0ce1ac17475e8a6cad858d4",
+  "refusals": {
+    "capture": {
+      "code": "unsupported",
+      "column": 18,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "program.go"
+    },
+    "dynamic-argument": {
+      "code": "unsupported",
+      "column": 18,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "program.go"
+    },
+    "effect": {
+      "code": "unsupported",
+      "column": 18,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "program.go"
+    },
+    "larger-range": {
+      "code": "unsupported",
+      "column": 18,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "program.go"
+    },
+    "zero-sleep": {
+      "code": "unsupported",
+      "column": 18,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "program.go"
+    }
+  }
+}
