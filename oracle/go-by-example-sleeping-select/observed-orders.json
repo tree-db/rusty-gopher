@@ -1,0 +1,58 @@
+{
+  "debug.0": {
+    "observed_order": [
+      "received one",
+      "received two"
+    ],
+    "stdout_sha256": "220787a0b80796fa7b1fd0d5177c989e4115112419b4fe92f0f907bd76570ba8"
+  },
+  "debug.1": {
+    "observed_order": [
+      "received one",
+      "received two"
+    ],
+    "stdout_sha256": "220787a0b80796fa7b1fd0d5177c989e4115112419b4fe92f0f907bd76570ba8"
+  },
+  "go.0": {
+    "observed_order": [
+      "received one",
+      "received two"
+    ],
+    "stdout_sha256": "220787a0b80796fa7b1fd0d5177c989e4115112419b4fe92f0f907bd76570ba8"
+  },
+  "go.1": {
+    "observed_order": [
+      "received one",
+      "received two"
+    ],
+    "stdout_sha256": "220787a0b80796fa7b1fd0d5177c989e4115112419b4fe92f0f907bd76570ba8"
+  },
+  "go.2": {
+    "observed_order": [
+      "received one",
+      "received two"
+    ],
+    "stdout_sha256": "220787a0b80796fa7b1fd0d5177c989e4115112419b4fe92f0f907bd76570ba8"
+  },
+  "go.3": {
+    "observed_order": [
+      "received one",
+      "received two"
+    ],
+    "stdout_sha256": "220787a0b80796fa7b1fd0d5177c989e4115112419b4fe92f0f907bd76570ba8"
+  },
+  "release.0": {
+    "observed_order": [
+      "received one",
+      "received two"
+    ],
+    "stdout_sha256": "220787a0b80796fa7b1fd0d5177c989e4115112419b4fe92f0f907bd76570ba8"
+  },
+  "release.1": {
+    "observed_order": [
+      "received one",
+      "received two"
+    ],
+    "stdout_sha256": "220787a0b80796fa7b1fd0d5177c989e4115112419b4fe92f0f907bd76570ba8"
+  }
+}

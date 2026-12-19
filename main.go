@@ -53,6 +53,7 @@ type Package struct {
 }
 type Compiler struct {
 	terminalExit *terminalExitPlan
+	usesSleepingSelect bool
 	stockNativeFlag bool
 	nativeFlag *nativeFlagPlan
 	stockEmbed bool
@@ -4605,6 +4606,7 @@ func (c *Compiler) emit() {
 	c.collectNativeFlagCommand()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
+	c.collectSleepingSelect()
 	c.collectBoundedAtomicGroup()
 	c.collectPlainStringRecover()
 	if c.timedWorker == nil { c.collectBoundedChannels() }
@@ -4742,7 +4744,7 @@ func (c *Compiler) emit() {
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
-	if len(c.boundedChannelCode) != 0 {
+	if len(c.boundedChannelCode) != 0 || c.usesSleepingSelect {
 		top.WriteString("pub mod go_channel;\n")
 		c.files["src/go_channel.rs"] = []byte(boundedChannelRuntime)
 	}

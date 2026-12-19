@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":9,"column":2,"detail":"bounded channel proof: only stock fmt is admitted"}
