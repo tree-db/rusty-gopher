@@ -53,3 +53,5 @@ python3 -IB benchmarks/tools/check_paired.py --paired-effects \
   --app-plan benchmarks/glob-literal/verification-plan.json benchmarks/glob-literal/recorded
 python3 -IB benchmarks/tools/test_paired_effects.py
 ```
+
+For an opt-in cross-workload run on one source-verified compiler pair, see [the sweep quickstart and frozen plan](../suites/README.md). This is not a CI timing gate.
