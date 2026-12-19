@@ -13,7 +13,7 @@ const epochParsedMinSecond int64 = -62167219200 // 0000-01-01T00:00:00Z
 const epochNumericLayout = "%d-%02d-%02dT%02d:%02d:%02d-00:00\n"
 
 func epochText(v string, facet epochFacet) epochValue {
-	return epochValue{code: "(" + rustByteLiteral(v) + " as &[u8]).to_vec()", facet: facet}
+	return epochValue{code: "{ let _g_epoch_bytes: &[u8] = " + rustByteLiteral(v) + "; _g_epoch_bytes.to_vec() }", facet: facet}
 }
 
 func (l *epochLowerer) literalEpochText(x ast.Expr) (string, bool) {
