@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "matrix.go",
+      "rust": "src/ported/matrix.rs",
+      "package": "example.invalid/lexpaths/matrix",
+      "role": "production",
+      "sha256": "3ec1cfcccd052909343d5e6c56f9a04d30844605896874e6373b868188732961"
+    }
+  ],
+  "not_selected": null
+}

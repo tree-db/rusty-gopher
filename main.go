@@ -356,6 +356,8 @@ type Compiler struct {
 	testFixtures                    []testFixture
 	usedPathBase                    bool
 	usedFixtureGlob                 bool
+	standardLexicalFilepath         bool
+	lexicalPaths                    *lexicalPathPlan
 
 	privateByteAppends map[*ast.CallExpr]bool
 
@@ -747,6 +749,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			switch p.ImportPath {
 			case "fmt":
 				c.standardFmtErrors = true
+			case "path/filepath":
+				c.standardLexicalFilepath = true
 			case "strings":
 				c.stockStringByte = true
 			case "errors":
@@ -2078,6 +2082,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return e.object(v, v.Name()) + "()"
 			}
 		}
+		if p := e.c.lexicalPaths; p != nil && p.relGuardPanics[n] {
+			return "unreachable!(\"proved nil error after constant Linux filepath.Rel\")"
+		}
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
 		}
@@ -2143,6 +2150,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if b, ok := e.ownedBufferCalls[n]; ok {
 			return e.emitOwnedBufferCall(n, b)
+		}
+		if code := e.lexicalPathCall(n); code != "" {
+			return code
 		}
 		if code, ok := e.filepathCall(n); ok {
 			return code
@@ -2898,6 +2908,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 					if len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) && e.nominalScalar(info.TypeOf(n.Args[0])) == nil {
 						return "panic!(\"{}\", " + e.eval(n.Args[0], nil) + ")"
 					}
+					if e.c.lexicalPaths != nil && len(n.Args) == 1 && goError(info.TypeOf(n.Args[0])) {
+						e.reject(n, lexicalPathFeature+" does not lower reachable or unproved panic(error)")
+					}
 				case "println":
 					return e.builtinPrintln(n)
 				case "delete", "clear":
@@ -2984,6 +2997,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = e.c.sliceDirectRangeFeature()
 		case e.c.statefulCounterGraph():
 			guardedBuiltinGraph = statefulCounterFeature
+		case e.c.lexicalPaths != nil:
+			guardedBuiltinGraph = lexicalPathFeature
 		case len(e.c.inlineTestBoolCalls) != 0:
 			guardedBuiltinGraph = "inline test bool callbacks"
 		case e.c.mutableRecordOrder:
@@ -4250,6 +4265,7 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectCounterFactories()
+	c.collectLexicalPaths()
 	c.collectDecimalUint64Order()
 	c.collectPrivateReadOnlyTestBytes()
 	c.collectNewStringOrdering()
@@ -4811,6 +4827,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], fixedIntArrayPrintRuntime...)
 	}
 	c.emitTestFixtures(&top)
+	c.emitLexicalPaths(&top)
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
 		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.usesErrorValues()))
