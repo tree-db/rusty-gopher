@@ -1,0 +1,14 @@
+--- before/go_ptr.rs
++++ after/go_ptr.rs
+@@ -10,3 +10,11 @@
+  pub fn with<R>(&self,f:impl FnOnce(&T)->R)->R{f(&self.0.as_ref().expect("nil Go pointer").borrow())}
+  pub fn with_mut<R>(&self,f:impl FnOnce(&mut T)->R)->R{f(&mut self.0.as_ref().expect("nil Go pointer").borrow_mut())}
+ }
++
++pub(crate) struct ScopedRecordSlot<'a,T>(&'a RefCell<T>);
++impl<T> Clone for ScopedRecordSlot<'_,T>{fn clone(&self)->Self{Self(self.0)}}
++impl<'a,T> ScopedRecordSlot<'a,T>{
++ pub(crate) fn new(place:&'a RefCell<T>)->Self{Self(place)}
++ pub(crate) fn with<R>(&self,f:impl FnOnce(&T)->R)->R{f(&self.0.borrow())}
++ pub(crate) fn with_mut<R>(&self,f:impl FnOnce(&mut T)->R)->R{f(&mut self.0.borrow_mut())}
++}

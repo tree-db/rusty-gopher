@@ -58,6 +58,7 @@ type Compiler struct {
 	stockBase64 bool
 	base64Calls map[*ast.CallExpr]base64Site
 	base64Error *taggedErrorPlan
+	scopedRecordSlots *scopedRecordSlots
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
 	copyBufferDecls map[*ast.AssignStmt]*copyBufferProjection
 	usesCopyBuffer, usesShortWrite bool
@@ -3656,6 +3657,13 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return "let " + e.object(v, v.Name()) + " = " + e.arraySlotInit(v, n, e.eval(n.Rhs[0], v.Type())) + ";\n"
 		}
 		if v := e.slotVar(n.Lhs[0]); v != nil && n.Tok == token.DEFINE {
+			if scoped := e.c.scopedRecordSlots; !e.test && e.genericName == "" && scoped != nil && scoped.decls[n] == v {
+				e.c.usesPtr = true
+				local := e.object(v, v.Name())
+				storage := "_go2rust_record_slot_" + local
+				return "let " + storage + " = std::cell::RefCell::new(" + e.eval(n.Rhs[0], v.Type()) + ");\n" +
+					"let " + local + " = crate::go_ptr::ScopedRecordSlot::new(&" + storage + ");\n"
+			}
 			return "let " + e.object(v, v.Name()) + " = <" + e.valueType(types.NewPointer(v.Type()), n) + ">::new(" + e.eval(n.Rhs[0], v.Type()) + ");\n"
 		}
 		if s := e.arrayFieldSelector(n.Lhs[0]); s != nil {
@@ -4027,12 +4035,16 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 		return e.scalarInterfaceCall(n, sel, m, p)
 	}
 	var rt, host string
+	method := name(f.Name())
 	if el := e.ptrElem(sig.Recv().Type()); el != nil {
 		rt = e.receiverType(el, n)
 		if types.Identical(m.Recv(), sig.Recv().Type()) {
 			host = e.eval(sel.X, nil)
 		} else if v := e.slotVar(sel.X); v != nil && types.Identical(m.Recv(), el) {
 			host = e.object(v, v.Name()) + ".clone()"
+			if scoped := e.c.scopedRecordSlots; !e.test && e.genericName == "" && scoped != nil && scoped.calls[n] == v {
+				method = scopedRecordMethodName(f)
+			}
 		} else {
 			e.reject(n, "implicit pointer receiver requires a named local record or slice slot")
 		}
@@ -4047,7 +4059,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 		host = e.eval(sel.X, nil)
 	}
 	decl := "{ let _g_receiver = " + host + "; "
-	call := rt + "::" + name(f.Name()) + "(_g_receiver"
+	call := rt + "::" + method + "(_g_receiver"
 	if v := e.flatReceiver(sig.Recv().Type()); v != nil {
 		call = "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + flatMethodName(v, f.Name()) + "(_g_receiver"
 	}
@@ -4141,6 +4153,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	var args []string
 	receiverSlot := ""
 	receiverType := ""
+	scopedReceiver := ""
 	emittedName := name(f.Name.Name)
 	if e.genericName != "" {
 		emittedName = e.genericName
@@ -4162,6 +4175,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			receiverType = e.receiverType(el, f)
 			e.c.usesPtr = true
 			args = append(args, param+": crate::go_ptr::Ptr<Self>")
+			if scoped := e.c.scopedRecordSlots; !e.test && e.genericName == "" && scoped != nil && scoped.methods[fn] {
+				scopedReceiver = param
+			}
 		} else if v := e.flatReceiver(recv.Type()); v != nil {
 			receiverType = e.receiverType(recv.Type(), f)
 			emittedName = flatMethodName(v, f.Name.Name)
@@ -4322,6 +4338,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	body := prefix + emittedName + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
 	if receiverType != "" {
+		if scopedReceiver != "" {
+			// Reuse the exact existing method body, including sequencing and
+			// RefCell borrow timing, not a second pointer lowering.
+			args[0] = scopedReceiver + ": crate::go_ptr::ScopedRecordSlot<'_,Self>"
+			body += "pub(crate) fn " + scopedRecordMethodName(fn) + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
+		}
 		return "impl " + receiverType + " {\n" + body + "}\n", false
 	}
 	return body, !isHarness
@@ -4416,6 +4438,7 @@ func (c *Compiler) emit() {
 	c.collectBenchmarks()
 	c.collectTestExamples()
 	c.collectExampleStreamCloses()
+	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
 	c.collectTestRuneRows()
 	c.collectProjectedTestBytes()
@@ -4944,6 +4967,9 @@ func (c *Compiler) emit() {
 		}
 		if c.bufferMutation&bufferTransfer != 0 && !c.usesByteBufferViews {
 			rt += goPtrBufferIdentity
+		}
+		if c.scopedRecordSlots != nil && len(c.scopedRecordSlots.methods) != 0 {
+			rt += scopedRecordSlotRuntime
 		}
 		c.files["src/go_ptr.rs"] = []byte(rt)
 	}

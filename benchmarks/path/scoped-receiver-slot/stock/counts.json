@@ -1,0 +1,15 @@
+{
+  "stock_original_table_rows": 145,
+  "independent_expected_rows": 14261,
+  "total_rows": 18461,
+  "additional_rows_by_operation": {
+    "A": 1513,
+    "B": 1513,
+    "C": 1513,
+    "D": 1513,
+    "E": 1513,
+    "J": 1507,
+    "M": 7731,
+    "S": 1513
+  }
+}

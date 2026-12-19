@@ -1,0 +1,6 @@
+canonical go: 19.04ns, 0.000allocs, before: 102.41ns, 1.222allocs, after: 81.21ns, 0.222allocs  | paired after/before, wall 0.818 (18/18) CPU 0.837
+original-input go: 59.14ns, 0.722allocs, before: 180.08ns, 2.639allocs, after: 163.39ns, 1.667allocs  | paired after/before, wall 0.897 (17/18) CPU 0.913
+long-clean go: 534.41ns, 0.000allocs, before: 3219.40ns, 1.000allocs, after: 2945.10ns, 0.000allocs  | paired after/before, wall 0.920 (14/18) CPU 0.929
+raw-mixed go: 118.81ns, 0.762allocs, before: 362.70ns, 2.649allocs, after: 327.22ns, 1.753allocs  | paired after/before, wall 0.901 (16/18) CPU 0.908
+zero-width go: 14.61ns, 0.000allocs, before: 68.14ns, 2.100allocs, after: 50.92ns, 1.200allocs  | paired after/before, wall 0.825 (18/18) CPU 0.828
+270 timing rows 30 separate allocation rows
