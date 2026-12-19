@@ -283,6 +283,9 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 	}
 	trailing := nativeLegacyRandRuntimeSuffix
 	if c.legacyRandReadOrder {
+		// The runtime itself names Slice even if the typed Read site
+		// was folded away before emitting any call or slice operand.
+		c.usesSlice = true
 		trailing += nativeLegacyRandReadRuntime
 		scope = "explicitly seeded local Uint32, Uint64, Intn and buffered Read; no global RNG"
 	}

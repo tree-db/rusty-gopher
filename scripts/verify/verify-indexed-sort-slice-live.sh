@@ -104,7 +104,13 @@ if t.count(call) != 5:
 p.write_text(t.replace(call, '()', 1))
 PY
 native "$w/twin" > "$out/mutant"
-! cmp -s "$out/go" "$out/mutant"
+cmp_status=0
+cmp -s "$out/go" "$out/mutant" || cmp_status=$?
+case "$cmp_status" in
+  0) printf '%s\n' 'no-swap mutant matched the Go oracle' >&2; exit 1;;
+  1) :;; # Expected byte difference.
+  *) printf 'cannot compare no-swap mutant (cmp status %s)\n' "$cmp_status" >&2; exit "$cmp_status";;
+esac
 [[ "$(wc -l < "$out/mutant")" == 109 ]]
 for kind in alternate effect address offset; do
   case "$kind" in

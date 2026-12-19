@@ -15,9 +15,10 @@ e301d938fe5dbe4ef5ff52f31de68d2547c3ab50da5c95bb21c49ea983a817ab  rng.go
 a57f58bcc4baa4ac71fb09a6f2a8ce525f6f097d7b9c7ea61f206bcfd910aa39  rand.go
 SUMS
 )
-mkdir "$w"/{src,legacy,tools,home}
+mkdir "$w"/{src,legacy,folded,tools,home}
 printf 'module example.invalid/seeded-rand-wide\n\ngo 1.26.3\n' >"$w/src/go.mod"
 cp "$w/src/go.mod" "$w/legacy/go.mod"
+cp "$w/src/go.mod" "$w/folded/go.mod"
 cat >"$w/src/main.go" <<'GO'
 package main
 import ("fmt"; r "math/rand")
@@ -65,6 +66,18 @@ func main() {
   fmt.Println(n)
 }
 GO
+cat >"$w/folded/main.go" <<'GO'
+package main
+import ("fmt"; r "math/rand")
+func main() {
+    a := r.New(r.NewSource(3670))
+    // Declaring a const proves the array length folds. The function
+    // literal is not called; its typed Read site still selects the runtime.
+    const folded = len([1]func(){func(){ _, _ = a.Read(nil) }})
+    fmt.Println(folded)
+    fmt.Println(a.Uint32())
+}
+GO
 translate(){
   "$1" translate --source "$2" --package . --tests omit --postprocess none --out "$3"
 }
@@ -90,6 +103,24 @@ native(){
     CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings \
     "$w/tools/cargo" run -j1 --locked --offline --quiet --manifest-path "$1/Cargo.toml" "${@:2}"
 }
+# No live byte-slice source or emitted Read call can cause go_slice to
+# appear here. The chosen Read runtime must declare its own dependency.
+[[ ! -e "$w/legacy-new/src/go_slice.rs" ]]
+(cd "$w/folded"; go run -p 1 -buildvcs=false .) >"$w/folded-go"
+[[ "$(wc -l < "$w/folded-go")" == 2 && "$(head -n1 "$w/folded-go")" == 1 ]]
+translate "$new" "$w/folded" "$w/folded-rust"
+test -f "$w/folded-rust/src/go_slice.rs"
+grep -Fx 'pub mod go_slice;' "$w/folded-rust/src/main.rs" >/dev/null
+grep -F 'target: crate::go_slice::Slice<u8>' "$w/folded-rust/src/go_legacy_rand.rs" >/dev/null
+read_status=0
+grep -Fq '.read(' "$w/folded-rust/src/ported/main.rs" || read_status=$?
+[[ "$read_status" == 1 ]] || {
+  printf 'folded Read call was emitted or could not be checked (grep status %s)\n' "$read_status" >&2; exit 1;
+}
+native "$w/folded-rust" >"$w/folded-debug"
+native "$w/folded-rust" --release >"$w/folded-release"
+cmp "$w/folded-go" "$w/folded-debug"
+cmp "$w/folded-go" "$w/folded-release"
 native "$w/rust" >"$w/debug"
 native "$w/rust" --release >"$w/release"
 cmp "$w/go" "$w/debug"
