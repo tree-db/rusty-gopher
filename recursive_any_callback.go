@@ -161,6 +161,7 @@ func (e Emitter) recursiveAnyCallbackLiteral(lit *ast.FuncLit) string {
 		param = "mut " + name(v.Name())
 	}
 	child := e
+	child.recursiveAnyClosureBody = true
 	child.naked, child.loopExit, child.loopNext = "", "", ""
 	child.loopLabels = nil
 	child.staticDefers, child.typedRecover = false, nil

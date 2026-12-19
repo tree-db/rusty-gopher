@@ -1,0 +1,23 @@
+package main
+import "fmt"
+type Node struct { next *Node; other *Node }
+func(n *Node) Next() *Node {
+ fmt.Println("mutating-call")
+ n.next = n
+ return n
+}
+func(n *Node) Move(i int) *Node {
+ fmt.Println(i)
+ n.next = n
+ return n
+}
+func main(){
+ n:=&Node{}
+ same:=n.Next()==n.next
+ fmt.Println(same)
+ i:=3
+ stable:=n.Move(-i)==n
+ fmt.Println(stable)
+ leftFirst:=n.Move(i)==n.Move(-i)
+ fmt.Println(leftFirst)
+}

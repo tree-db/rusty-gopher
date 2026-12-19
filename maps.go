@@ -383,6 +383,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		return f
 	}
 	test := func(n ast.Node, group []ast.Expr) {
+		if b, ok := n.(*ast.BinaryExpr); ok && len(group)==2 && group[0]==b.X && group[1]==b.Y && e.recursiveCallComparison(b) { return }
 		readerAtPair := readerAtOrder.provedPair(group)
 		var old flags
 		for _, a := range group {

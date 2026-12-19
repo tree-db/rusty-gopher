@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"node_test.go","line":6,"column":33,"detail":"recursive payload callback capture requires an unaddressed builtin scalar local"}

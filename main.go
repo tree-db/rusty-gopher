@@ -1169,6 +1169,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	recursiveAnyClosureBody bool
 	closedScalarSwitches *closedScalarSwitchPlan
 	pathDotReturn *ast.ReturnStmt
 	pathDotParam *types.Var
@@ -2158,6 +2159,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		e.reject(n, "unsupported unary "+n.Op.String())
 	case *ast.BinaryExpr:
 		lt, rt := info.TypeOf(n.X), info.TypeOf(n.Y)
+		if e.recursiveCallComparison(n) {
+			return "{ let _g_called_edge = " + e.eval(n.X, lt) + "; let _g_loaded_edge = " + e.eval(n.Y, rt) + "; _g_called_edge " + n.Op.String() + " _g_loaded_edge }"
+		}
 		// Error comparisons already have their exact boxed-error guard;
 		// && and || explicitly sequence the first operand.
 		if n.Op != token.LAND && n.Op != token.LOR && !goError(lt) && !goError(rt) {
@@ -4093,6 +4097,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.recursiveAnyAssertAdd(n); out != "" { return out }
         for _,lhs:=range n.Lhs {
             if s,f:=e.recursiveEdgeSelector(lhs);f!=nil{return e.recursiveEdgeStore(n,s,f)}
             if s,ok:=ast.Unparen(lhs).(*ast.StarExpr);ok&&e.recursivePointer(e.p.Info.TypeOf(s.X))!=nil{e.reject(s,"whole recursive pointee assignment is not lowered")}

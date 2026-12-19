@@ -89,8 +89,9 @@ func (c *Compiler) collectTestHelpers() {
 					}
 				}
 				direct := map[*ast.Ident]bool{}
+				proved := c.scopedTestHelperRecursiveLiterals(p, h)
 				ast.Inspect(n.Body, func(node ast.Node) bool {
-					if _, ok := node.(*ast.FuncLit); ok {
+					if lit, ok := node.(*ast.FuncLit); ok && !proved[lit] {
 						c.bad(node.Pos(), "unsupported", "callbacks and test handles cannot be captured in helper closures")
 					}
 					if call, ok := node.(*ast.CallExpr); ok {

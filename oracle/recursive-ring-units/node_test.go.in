@@ -1,0 +1,20 @@
+package fixture
+import "testing"
+func tally(t *testing.T, r *Node) {
+ sum:=int(9223372036854775807)
+ r.Do(func(p any){
+  sum += p.(int)
+ })
+ if sum != -9223372036854775808 { t.Errorf("wrapping sum %d",sum) }
+}
+func TestTally(t *testing.T) {
+ n:=&Node{Value: 1}
+ tally(t,n)
+}
+func TestDiagnostic(t *testing.T) {
+ n:=&Node{}
+ m:=&Node{}
+ alias:=n
+ var no *Node
+ t.Errorf("roles=%p,%p,%p,%p",n,alias,m,no)
+}

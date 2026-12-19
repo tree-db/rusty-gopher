@@ -31,7 +31,8 @@ func plainPrivateExampleHelper(n *ast.FuncDecl) bool {
 }
 
 // The original Go compiler has already built and typechecked all test files.
-// For selected stdout examples only, model the unreachable private test-only
+// For selected stdout examples or explicitly narrowed named units, model the
+// unreachable private test-only
 // function bodies as omitted as well. Use objects, not text names or only
 // direct calls: references through a value, closure, or initializer retain
 // the helper. Every retained noncandidate declaration is a root. Imports,
