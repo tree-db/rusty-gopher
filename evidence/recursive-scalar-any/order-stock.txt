@@ -1,0 +1,5 @@
+=== RUN   TestEffectBeforePanic
+effect
+--- PASS: TestEffectBeforePanic (0.00s)
+PASS
+ok  	example.invalid/record-payload	0.002s

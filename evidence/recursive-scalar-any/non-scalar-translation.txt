@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":7,"column":12,"detail":"recursive payload dynamic type must be an exact supported builtin scalar or nil"}

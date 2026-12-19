@@ -436,6 +436,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		if len(group)>1 && e.c.nativeBufioGraph && old.featureGraphEffect {
 			e.checkSiblingTrapOrder(group,"typed native bufio graph mixes calls with potentially trapping operands")
 		}
+		if len(group) > 1 && e.c.recursiveScalarAny && old.featureGraphEffect {
+			e.checkSiblingTrapOrder(group, recursiveAnyOrderDiagnostic)
+			e.checkStableScalarSnapshots(group, recursiveAnySnapshotDiagnostic)
+		}
 		if len(group)>1 && len(e.c.recursiveRecords)!=0 && old.featureGraphEffect {
             e.checkSiblingTrapOrder(group,"recursive record graph mixes calls with potentially trapping operands")
         }

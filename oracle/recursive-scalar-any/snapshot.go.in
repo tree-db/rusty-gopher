@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+
+type Record struct { next *Record; Value any }
+
+//go:noinline
+func mutate(p *int) int {
+	*p = 42
+	return 9
+}
+
+//go:noinline
+func convert() (any, int) {
+	n := 1
+	return n, mutate(&n)
+}
+
+func main() {
+	v, n := convert()
+	i, ok := v.(int)
+	fmt.Println(i, n, ok)
+}

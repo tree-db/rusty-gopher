@@ -1,0 +1,9 @@
+package main
+import "fmt"
+type Scalar uint16
+type Record struct { next *Record; Value any }
+func main() {
+	n := &Record{Value: Scalar(1)}
+	n.next = n
+	fmt.Println(n.Value != nil)
+}

@@ -1,0 +1,70 @@
+package main
+
+import "fmt"
+
+type Node struct {
+	next *Node
+	Value any
+}
+
+func take(n *Node) any { return n.Value }
+func set(n *Node, value any) { n.Value = value }
+
+func main() {
+	n := new(Node)
+	n.next = n
+	fmt.Println(n.Value == nil)
+	a := &Node{Value: 42}
+	a.next = n
+	n.next = a
+	hold := n.next
+	stored := take(hold)
+	i, iOK := stored.(int)
+	b, bOK := stored.(int64)
+	fmt.Println(i, iOK, b, bOK)
+	set(a, int64(-9223372036854775808))
+	payload := hold.Value
+	j, jOK := payload.(int64)
+	z, zOK := payload.(int)
+	fmt.Println(j, jOK, z, zOK)
+	a.Value = any("\x00\xffraw")
+	txt, tOK := a.Value.(string)
+	fmt.Println(txt, tOK)
+	a.Value = byte(255)
+	u8, u8OK := hold.Value.(uint8)
+	u, uOK := hold.Value.(uint)
+	fmt.Println(int(u8), u8OK, u, uOK)
+	a.Value = false
+	flag, fOK := hold.Value.(bool)
+	fmt.Println(flag, fOK)
+	a.Value = nil
+	zero, zOK := hold.Value.(string)
+	fmt.Println(hold.Value == nil)
+	fmt.Println(zero, zOK)
+	fmt.Println(hold.next == n)
+
+	a.Value = int8(-128)
+	s8, s8OK := hold.Value.(int8)
+	fmt.Println(s8, s8OK)
+	a.Value = int16(-32768)
+	s16, s16OK := hold.Value.(int16)
+	fmt.Println(s16, s16OK)
+	a.Value = rune('λ')
+	s32, s32OK := hold.Value.(int32)
+	fmt.Println(s32, s32OK)
+	a.Value = uint(18446744073709551615)
+	word, wordOK := hold.Value.(uint)
+	fmt.Println(word, wordOK)
+	a.Value = uint16(65535)
+	u16, u16OK := hold.Value.(uint16)
+	fmt.Println(u16, u16OK)
+	a.Value = uint32(4294967295)
+	u32, u32OK := hold.Value.(uint32)
+	fmt.Println(u32, u32OK)
+	a.Value = uint64(18446744073709551615)
+	counter, counterOK := hold.Value.(uint64)
+	fmt.Println(counter, counterOK)
+	a.Value = float64(-0.5)
+	rate, rateOK := hold.Value.(float64)
+	fmt.Println(rate == -0.5, rateOK)
+}

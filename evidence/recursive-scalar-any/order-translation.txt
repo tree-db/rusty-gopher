@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":15,"column":49,"detail":"scalar recursive payload graph mixes calls with potentially trapping operands"}

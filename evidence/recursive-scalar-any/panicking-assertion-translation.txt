@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":7,"column":14,"detail":"recursive payload assertion requires a two-result builtin scalar assertion"}
