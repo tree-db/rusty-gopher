@@ -17,14 +17,14 @@ cp "$root/oracle/recursive-record/explicit-deref_test.go.in" "$w/go/explicit-der
 "$compiler" translate --source "$w/go" --package . --tests omit --postprocess none --out "$out/generated"
 "$compiler" translate --source "$w/go" --package . --tests omit --postprocess none --out "$w/twin"
 diff -rq "$out/generated" "$w/twin"
-cmp "$root/runtime/go_recursive_record.rs" "$out/generated/src/go_recursive_record.rs"
+cmp "$root/internal/compiler/runtime/go_recursive_record.rs" "$out/generated/src/go_recursive_record.rs"
 rm -rf "$w/go"
 sys="$(rustc --print sysroot)/bin"
 for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$w/tools/$x"; done
 for x in cc gcc ld as ar; do ln -s "$(command -v "$x")" "$w/tools/$x"; done
 ! PATH="$w/tools" command -v go
 cp "$root/oracle/recursive-record/probe.rs.in" "$w/probe.rs"
-cp "$root/runtime/go_recursive_record.rs" "$w/"
+cp "$root/internal/compiler/runtime/go_recursive_record.rs" "$w/"
 for mode in debug release;do
  flags=(); optim=(); if [[ $mode == release ]];then flags+=(--release);optim+=(-O);fi
  env -i PATH="$w/tools" HOME="$w/home" CARGO_HOME="$w/home" CARGO_TARGET_DIR="$w/target"     CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings     "$w/tools/cargo" run --quiet --manifest-path "$out/generated/Cargo.toml" --offline --locked "${flags[@]}" >"$out/native-rust-$mode.txt"

@@ -7,7 +7,8 @@ trap 'rm -rf "$scratch"' EXIT
 export GOAMD64=v1 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOFLAGS=
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_TARGET_DIR="$scratch/target"
 test "$(go env GOVERSION)" = go1.26.3
-go test -p 1 -run '^TestCompilerCapacityFactsFailClosed$' .
+go test -p 1 -v -count=1 -run '^TestCompilerCapacityFactsFailClosed$' ./internal/compiler | tee "$scratch/compiler-capacity-test.log"
+grep -q '^--- PASS: TestCompilerCapacityFactsFailClosed ' "$scratch/compiler-capacity-test.log"
 go build -p 1 -buildvcs=false -o "$scratch/go2rust" .
 mkdir -p "$scratch/source" "$scratch/tools"
 cat >"$scratch/source/go.mod" <<'GO'

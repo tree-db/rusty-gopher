@@ -15,7 +15,7 @@ unset GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 "$c" translate --source "$s/go" --package . --tests omit --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$o/generated"
 "$c" translate --source "$s/go" --package . --tests omit --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$s/repeat"
 diff -rq "$o/generated" "$s/repeat"
-cmp "$root/runtime/native_bufio.rs" "$o/generated/src/go_native_bufio.rs"
+cmp "$root/internal/compiler/runtime/native_bufio.rs" "$o/generated/src/go_native_bufio.rs"
 rm -rf "$s/go"
 sys="$(rustc --print sysroot)/bin"
 for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$s/tools/$x"; done
