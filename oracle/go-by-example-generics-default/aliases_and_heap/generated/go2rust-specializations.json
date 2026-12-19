@@ -1,0 +1,11 @@
+[
+  {
+    "package": "example.invalid/linkedlist/aliases_and_heap",
+    "function": "SlicesIndex",
+    "go_type_args": [
+      "[]int",
+      "int"
+    ],
+    "rust_symbol": "_g_spec_2392cfdc3d00b35275ebd7d102f86586d5508b3c3285c1c5959a7dddebf78ed1"
+  }
+]

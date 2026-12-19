@@ -11,14 +11,15 @@ const linkedIntListFeature = "checked generic linked List[int]"
 const linkedIntListRustType = "crate::go_linked_int_list::List"
 
 type linkedIntListPlan struct {
-	pkg        *Package
-	list, node *types.Named
-	decls      map[*ast.TypeSpec]bool
-	methods    map[*ast.FuncDecl]bool
-	push, all  *types.Func
-	sequence   bool
-	calls      map[*ast.CallExpr]bool // true means Push, false means AllElements
-	prints     map[*ast.CallExpr]bool
+	pkg         *Package
+	list, node  *types.Named
+	decls       map[*ast.TypeSpec]bool
+	methods     map[*ast.FuncDecl]bool
+	push, all   *types.Func
+	sequence    bool
+	contentOnly bool
+	calls       map[*ast.CallExpr]bool // true means Push, false means AllElements
+	prints      map[*ast.CallExpr]bool
 }
 
 func listNamed(t types.Type) *types.Named {
@@ -293,9 +294,9 @@ func (c *Compiler) collectLinkedIntList() {
 			}
 			eagerNames := q.push != nil && q.all != nil
 			if eagerNames && q.matchPush(methods[q.push]) && q.matchAll(methods[q.all]) {
-				if c.heapClasses == "" {
-					c.bad(decls[n].Pos(), "unsupported", linkedIntListFeature+" requires the pinned heap append profile")
-				}
+				// The typed consumer audit below is mandatory in the default
+				// profile. Heap callers retain their existing capacity ABI.
+				q.contentOnly = c.heapClasses == ""
 			} else {
 				if c.scopedIntYield != nil {
 					// The eager names do not preclude a differently typed,
@@ -339,10 +340,14 @@ func (q *linkedIntListPlan) isIntList(t types.Type) bool {
 	return listTypeArg(listNamed(t), q.list, types.Typ[types.Int])
 }
 
+const linkedIntDefaultUse = linkedIntListFeature + " default AllElements results must only be printed directly by stock fmt.Println"
+
 func (c *Compiler) auditLinkedIntList(q *linkedIntListPlan) {
 	p := q.pkg
 	inf := p.Info
 	allowed := map[ast.Node]bool{}
+	var defaultCalls []*ast.CallExpr
+	defaultPrinted := map[*ast.CallExpr]bool{}
 	var permit func(ast.Expr)
 	permit = func(x ast.Expr) {
 		allowed[x] = true
@@ -477,6 +482,9 @@ func (c *Compiler) auditLinkedIntList(q *linkedIntListPlan) {
 					}
 					if push, valid := validMethod(x); valid && (push || !q.sequence) {
 						q.calls[x] = push
+						if q.contentOnly && !push {
+							defaultCalls = append(defaultCalls, x)
+						}
 						permit(ast.Unparen(x.Fun).(*ast.SelectorExpr).X)
 					}
 				case *ast.ExprStmt:
@@ -492,15 +500,27 @@ func (c *Compiler) auditLinkedIntList(q *linkedIntListPlan) {
 						f != f.Pkg().Scope().Lookup("Println") {
 						break
 					}
+					if q.contentOnly && !plainPrintlnIdentity(f) {
+						break
+					}
 					last := len(call.Args) - 1
 					if last == 1 && (!goStr(inf.TypeOf(call.Args[0])) || inf.Types[call.Args[0]].Value == nil) {
 						break
+					}
+					if q.contentOnly && last == 1 {
+						t := inf.TypeOf(call.Args[0])
+						if !types.Identical(t, types.Typ[types.String]) && !types.Identical(t, types.Typ[types.UntypedString]) {
+							break // Named strings can dispatch a fmt method.
+						}
 					}
 					inner, _ := ast.Unparen(call.Args[last]).(*ast.CallExpr)
 					if inner != nil {
 						push, valid := validMethod(inner)
 						if valid && !push {
 							q.prints[call] = true
+							if q.contentOnly {
+								defaultPrinted[inner] = true
+							}
 						}
 					}
 				}
@@ -539,6 +559,19 @@ func (c *Compiler) auditLinkedIntList(q *linkedIntListPlan) {
 			}
 			return true
 		})
+	}
+	// Only the identical typed CallExpr consumed by the custom immediate
+	// print adapter may become a contents-only slice. Do not infer safety
+	// from the method name, a local alias, or a discarded result.
+	if q.contentOnly {
+		if len(defaultCalls) == 0 {
+			c.bad(q.list.Obj().Pos(), "unsupported", linkedIntDefaultUse)
+		}
+		for _, call := range defaultCalls {
+			if !defaultPrinted[call] {
+				c.bad(call.Pos(), "unsupported", linkedIntDefaultUse)
+			}
+		}
 	}
 }
 
@@ -590,6 +623,8 @@ func (c *Compiler) emitLinkedIntList(top *strings.Builder) {
 		runtime := linkedIntListRuntime
 		if c.linkedIntList.sequence {
 			runtime = linkedIntListCommon + linkedIntListYieldRuntime
+		} else if c.linkedIntList.contentOnly {
+			runtime = linkedIntListCommon + linkedIntListEagerContents
 		}
 		c.files["src/go_linked_int_list.rs"] = []byte(runtime)
 	}
@@ -660,6 +695,21 @@ const linkedIntListEager = `    pub(crate) fn all_elements(&self) -> Slice<i64> 
             current = node.next.clone();
         }
         result
+    }
+}
+`
+
+// Only the original values/order are observable under the default
+// direct-print use proof. Do not model or invoke Go's heap-growth ABI.
+const linkedIntListEagerContents = `    pub(crate) fn all_elements(&self) -> Slice<i64> {
+        let mut data = Vec::new();
+        let mut current = self.head.clone();
+        while let Some(rc) = current {
+            let node = rc.borrow();
+            data.push(node.value);
+            current = node.next.clone();
+        }
+        if data.is_empty() { Slice::default() } else { Slice::literal(data) }
     }
 }
 `

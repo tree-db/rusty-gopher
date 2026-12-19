@@ -1,0 +1,107 @@
+{
+  "baseline": {
+    "code": "unsupported",
+    "column": 16,
+    "detail": "generic function values are not lowered",
+    "line": 88,
+    "path": "range-over-iterators.go"
+  },
+  "cases": {
+    "capacity": {
+      "code": "unsupported",
+      "column": 85,
+      "detail": "direct closed integer yield ranges and collection collected results may not expose capacity or escape",
+      "line": 15,
+      "path": "source.go"
+    },
+    "lazy-controls": {
+      "native": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "bb5f7763f673c625a4d0878efbd022480f768878352ccec872cac2d0c83bcbcf",
+        "src/go_linked_int_list.rs": "229d49435cf04508c5cd82d1cf54d9df8789c503c2a870e6d32d8077b9ce6ba8",
+        "src/go_slice.rs": "f5367de22952f7175329b159986a8472063033269630fa7c4ddf135b3ed67369",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_c19e3babb64de163/mod.rs": "aecc2ea7ce3540b77b79f52ad6c5181104d0389a2c48afcb73689b20c948eda1",
+        "src/main.rs": "7138ef0cb34320921ca5d75432a72b806f9c0490fb68d512d8bef417ea1d224d",
+        "src/ported/source.rs": "45f64ac245faee24fd8c6e41a7b67b97721b9614994c3e24616dc903ada0192a"
+      },
+      "stdout_sha256": "c663332d0bdda3ff9cfa6ef02f904f4a47d5e834bd4cc16578444047f8894c8a"
+    },
+    "named-lazy-controls": {
+      "native": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "b944cf71fc058c71e137a1b32c92f7375324b665cb1e86ddfd9e8520f98b13ab",
+        "src/go_linked_int_list.rs": "229d49435cf04508c5cd82d1cf54d9df8789c503c2a870e6d32d8077b9ce6ba8",
+        "src/go_slice.rs": "f5367de22952f7175329b159986a8472063033269630fa7c4ddf135b3ed67369",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_e407e19e281bc1a5/mod.rs": "aecc2ea7ce3540b77b79f52ad6c5181104d0389a2c48afcb73689b20c948eda1",
+        "src/main.rs": "caff1e3ea526ffaf398764aaf7b209ca97af23ff62a5edd02d886eedb8916e8f",
+        "src/ported/source.rs": "a963aa11c9fa6b927fe503843603b8118f74d78cc79ea0957892cd6c84670cc5"
+      },
+      "stdout_sha256": "c663332d0bdda3ff9cfa6ef02f904f4a47d5e834bd4cc16578444047f8894c8a"
+    },
+    "original": {
+      "native": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "6d52868a10371492a1c2f37e5fcc0093710450469da4b1234f091f106759d691",
+        "src/go_linked_int_list.rs": "229d49435cf04508c5cd82d1cf54d9df8789c503c2a870e6d32d8077b9ce6ba8",
+        "src/go_slice.rs": "f5367de22952f7175329b159986a8472063033269630fa7c4ddf135b3ed67369",
+        "src/go_split_seq.rs": "e5fb78cb1a94140a61a48477e8cfbe3f401289fa58796e57ad987eb70684e7d7",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_3a28cb27ea5d27d5/mod.rs": "23aa3acf12d05eb482a536f3ae8e431119c0c00ffc556a920b76b67897da0356",
+        "src/main.rs": "a0b921f3969098beae76c92cf41f90c7dd81d301e815c7ed16efc64663ee349f",
+        "src/ported/range-over-iterators.rs": "3e86dda70df9b2b7bda5e6a11692b5e5d8a6b87dc53ed1610c0ffe609d96a20a"
+      },
+      "stdout_sha256": "21acd991ed7da56e6d544978ea380b9fd275a5a4bc89c992dbb5004d54085bf4"
+    },
+    "recurrence-capacity": {
+      "code": "unsupported",
+      "column": 30,
+      "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using direct closed integer yield ranges and collection; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+      "line": 10,
+      "path": "source.go"
+    },
+    "recurrence-escape": {
+      "code": "unsupported",
+      "column": 19,
+      "detail": "direct closed integer yield ranges and collection recurrence must appear only at a direct range site",
+      "line": 9,
+      "path": "source.go"
+    },
+    "recurrence-grouped": {
+      "code": "unsupported",
+      "column": 79,
+      "detail": "parenthesized builtin is not lowered with direct closed integer yield ranges and collection: len",
+      "line": 9,
+      "path": "source.go"
+    },
+    "stored-seq": {
+      "code": "unsupported",
+      "column": 44,
+      "detail": "checked generic linked List[int] admits only local int headers, shallow copies and direct methods",
+      "line": 15,
+      "path": "source.go"
+    },
+    "unclosed-producer": {
+      "code": "unsupported",
+      "column": 15,
+      "detail": "unsupported import iter",
+      "line": 2,
+      "path": "source.go"
+    }
+  },
+  "named_lazy_baseline": {
+    "code": "unsupported",
+    "column": 6,
+    "detail": "checked generic linked List[int] requires exact typed Push and AllElements bodies",
+    "line": 3,
+    "path": "source.go"
+  },
+  "named_old": "ad38c35913bb1333044b34e3f4d503e3aa62b1356745b7482a71b3a7f86b5a0e",
+  "new": "ac837b7e25a9f3d84459ce794bce74848fcf8dea433709bcea7e132c8b313d01",
+  "old": "7057d6717200da69c8deabb4b2614dc20bbbce85f76efc98ab03d3ad39de1440",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

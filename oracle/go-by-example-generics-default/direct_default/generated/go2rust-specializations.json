@@ -1,0 +1,11 @@
+[
+  {
+    "package": "example.invalid/linkedlist/direct_default",
+    "function": "SlicesIndex",
+    "go_type_args": [
+      "[]int",
+      "int"
+    ],
+    "rust_symbol": "_g_spec_0643ebfc9bc2c97202cc1bc7f0244f1780331bdc1380f3656f6e1ea60cf06198"
+  }
+]

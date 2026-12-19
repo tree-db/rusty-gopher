@@ -1,0 +1,11 @@
+[
+  {
+    "package": "example.invalid/linkedlist/upstream",
+    "function": "SlicesIndex",
+    "go_type_args": [
+      "[]string",
+      "string"
+    ],
+    "rust_symbol": "_g_spec_b8832672fa8dc411f9351438b4d3cbf947f5b83509857d649e5ed36919a5e964"
+  }
+]
