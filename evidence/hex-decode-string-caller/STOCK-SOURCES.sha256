@@ -1,0 +1,3 @@
+b3344957ddc5d4090972f94b552a5a7a5bdfb8174a189df033adb0ede97002ba  encoding/hex/hex.go
+b59de7b29f9b3d0bd75d661666d57fed17d87574b79f5a299a92f9c0f88123bb  encoding/hex/hex_test.go
+450a029d784f6dd4d40b5c5b94114a3d4b0ab910342edbe3367ac89ecfcb849c  encoding/hex/example_test.go

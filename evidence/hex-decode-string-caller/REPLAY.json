@@ -1,0 +1,94 @@
+{
+  "archive_emit_only": {
+    "lo_archive_Cargo_prefix_only_files": 2,
+    "lo_exact_archive_files": 26,
+    "lo_exact_vs_fresh_pre_hex_compiler_files": 28,
+    "stock_hex_exact_files": 15
+  },
+  "atomic_exit_2_no_crate": {
+    "function-value": {
+      "code": "unsupported",
+      "column": 8,
+      "detail": "unsupported import encoding/hex",
+      "line": 2,
+      "path": "main.go"
+    },
+    "grouped": {
+      "code": "unsupported",
+      "column": 36,
+      "detail": "parenthesized builtin is not lowered with encoding/hex.DecodeString: len",
+      "line": 4,
+      "path": "main.go"
+    },
+    "other-selector": {
+      "code": "unsupported",
+      "column": 8,
+      "detail": "unsupported import encoding/hex",
+      "line": 2,
+      "path": "main.go"
+    },
+    "overlay": {
+      "code": "hex-profile",
+      "column": 0,
+      "detail": "requires stock Go 1.26.3 linux/amd64 v1 with empty effective GOFLAGS and GOEXPERIMENT and no GOCOMPILEDEBUG",
+      "line": 0,
+      "path": ""
+    },
+    "sentinel": {
+      "code": "unsupported",
+      "column": 8,
+      "detail": "unsupported import encoding/hex",
+      "line": 2,
+      "path": "main.go"
+    },
+    "treedb-golden": {
+      "code": "unsupported",
+      "column": 2,
+      "detail": "embedded or tagged field",
+      "line": 13,
+      "path": "internal/mvcckey/codec_golden_test.go"
+    },
+    "type-selector": {
+      "code": "unsupported",
+      "column": 8,
+      "detail": "unsupported import encoding/hex",
+      "line": 2,
+      "path": "main.go"
+    }
+  },
+  "client": {
+    "Go_and_Go_free_Rust_stdout_sha256": {
+      "debug": "a9814ada295bd6f71a918d0511797647daa864db1b51313d3653bbbeba233624",
+      "go": "a9814ada295bd6f71a918d0511797647daa864db1b51313d3653bbbeba233624",
+      "release": "a9814ada295bd6f71a918d0511797647daa864db1b51313d3653bbbeba233624"
+    },
+    "bytes": 574,
+    "generated_files": 11,
+    "translated_twice_identically": true
+  },
+  "compiler": {
+    "binary_sha256": "9a38eca36529b5c2a13fcdcec8b5c20b1d4fda4a94d8120bfb28cab864a820d4",
+    "local_candidate_commit": "1dcb8081326921aad9d2d879ea882393276acf1c",
+    "merged_base_commit": "3193d2de96ad45ba341a917e103b4e7d14d67202",
+    "merged_base_tree": "3d80cc5de9769eb87cba442a05582f00e48f180a",
+    "source_tree": "c191bc86f63cd7b07542368674bef25c37378d3d"
+  },
+  "library": {
+    "generated_files": 11,
+    "native_executed": false,
+    "translated_twice_identically": true
+  },
+  "schema": "encoding-hex-decode-string/replay-v1",
+  "toolchains": {
+    "go": "go1.26.3 linux/amd64 v1",
+    "rust": "1.93.1"
+  },
+  "treedb_golden": {
+    "Go_result": "PASS",
+    "Go_test": "TestCodecV1GoldenFixture",
+    "Rust_result": "refused before emission",
+    "fixture_case_count": 5,
+    "previous_first_blocker": "unsupported import encoding/hex",
+    "upstream_commit": "ef5b689e700fb691bec07e7f472feca7be443453"
+  }
+}
