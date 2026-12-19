@@ -4427,11 +4427,17 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if n.Init != nil {
 			a = e.stmt(n.Init, ret)
 		}
-		s := "{\n" + a + "if " + e.eval(n.Cond, nil) + " " + e.stmt(n.Body, ret)
+		s := "if " + e.eval(n.Cond, nil) + " " + e.stmt(n.Body, ret)
 		if n.Else != nil {
 			s += "else {\n" + e.stmt(n.Else, ret) + "}\n"
 		}
-		return s + "}\n"
+		if e.c.rustLayout != nil && n.Init == nil {
+			// The wrapper would hold only this if statement: any
+			// condition temporaries are in its expression, and the
+			// actual branch scopes (including else/else-if) stay intact.
+			return s
+		}
+		return "{\n" + a + s + "}\n"
 	case *ast.SwitchStmt:
 		if switchHasFallthrough(n) {
 			return e.switchFallthrough(n, ret)

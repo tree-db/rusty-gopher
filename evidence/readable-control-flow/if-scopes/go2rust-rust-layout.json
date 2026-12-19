@@ -1,0 +1,350 @@
+{
+  "schema": "go2rust-rust-layout/v1",
+  "layout": "readable",
+  "packages": [
+    {
+      "go_package": "example.invalid/readable-if",
+      "rust_module": "readable_if"
+    }
+  ],
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "rust_module": "readable_if::main_2b557c",
+      "go_package": "example.invalid/readable-if"
+    }
+  ],
+  "symbols": [
+    {
+      "id": "d45cf33918eae2f4",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "prime",
+      "line": 5,
+      "column": 6,
+      "rust_name": "prime",
+      "kind": "function"
+    },
+    {
+      "id": "ca4398c747e5aaa9",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "mark",
+      "line": 14,
+      "column": 6,
+      "rust_name": "mark",
+      "kind": "function"
+    },
+    {
+      "id": "67bed7cc69916929",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "guard",
+      "line": 19,
+      "column": 6,
+      "rust_name": "guard",
+      "kind": "function"
+    },
+    {
+      "id": "759f17ae4e1cd454",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "scopeCheck",
+      "line": 31,
+      "column": 6,
+      "rust_name": "scope_check",
+      "kind": "function"
+    },
+    {
+      "id": "d0091b7e886aa156",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "collision",
+      "line": 50,
+      "column": 6,
+      "rust_name": "collision",
+      "kind": "function"
+    },
+    {
+      "id": "36eab783b11a1cd6",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "loopCheck",
+      "line": 59,
+      "column": 6,
+      "rust_name": "loop_check",
+      "kind": "function"
+    },
+    {
+      "id": "7a0e95d14a2008a9",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "main",
+      "line": 74,
+      "column": 6,
+      "rust_name": "main",
+      "kind": "function"
+    },
+    {
+      "id": "19842e71a8cc7828",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 5,
+      "column": 12,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "e33fb1b4486926d9",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "divisor",
+      "line": 6,
+      "column": 6,
+      "rust_name": "divisor",
+      "kind": "binding"
+    },
+    {
+      "id": "c1ee592fdd75ced9",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "tag",
+      "line": 14,
+      "column": 11,
+      "rust_name": "tag",
+      "kind": "binding"
+    },
+    {
+      "id": "37f3155f82cce6a2",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 14,
+      "column": 23,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "fb421bb11829e544",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 19,
+      "column": 12,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "5368f6c35f120e85",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "out",
+      "line": 20,
+      "column": 2,
+      "rust_name": "out",
+      "kind": "binding"
+    },
+    {
+      "id": "0bbfa69a48da6c3c",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "q",
+      "line": 23,
+      "column": 12,
+      "rust_name": "q",
+      "kind": "binding"
+    },
+    {
+      "id": "b2c71c8b7c6a8005",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "x",
+      "line": 31,
+      "column": 17,
+      "rust_name": "x",
+      "kind": "binding"
+    },
+    {
+      "id": "4261b66a132e5e9c",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "sum",
+      "line": 32,
+      "column": 2,
+      "rust_name": "sum",
+      "kind": "binding"
+    },
+    {
+      "id": "05ead5a19844cf49",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "x",
+      "line": 33,
+      "column": 5,
+      "rust_name": "x_05ead5",
+      "kind": "binding"
+    },
+    {
+      "id": "05f0a0b107112bd3",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "x",
+      "line": 34,
+      "column": 3,
+      "rust_name": "x_05f0a0",
+      "kind": "binding"
+    },
+    {
+      "id": "ec4589592ebd6feb",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "x",
+      "line": 40,
+      "column": 3,
+      "rust_name": "x_ec4589",
+      "kind": "binding"
+    },
+    {
+      "id": "8bcff1a6db176fe1",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "x",
+      "line": 44,
+      "column": 3,
+      "rust_name": "x_8bcff1",
+      "kind": "binding"
+    },
+    {
+      "id": "d852c7e27f72f47f",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "fooBar",
+      "line": 50,
+      "column": 16,
+      "rust_name": "foo_bar",
+      "kind": "binding"
+    },
+    {
+      "id": "9001c26e4f7a7e3f",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "foo_bar",
+      "line": 51,
+      "column": 2,
+      "rust_name": "foo_bar_9001c2",
+      "kind": "binding"
+    },
+    {
+      "id": "e51c4cb6c38c4fae",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "fooBar",
+      "line": 53,
+      "column": 3,
+      "rust_name": "foo_bar_e51c4c",
+      "kind": "binding"
+    },
+    {
+      "id": "d258d5dcb3aa4535",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 59,
+      "column": 16,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "2f60824d87d415ff",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "count",
+      "line": 60,
+      "column": 2,
+      "rust_name": "count",
+      "kind": "binding"
+    },
+    {
+      "id": "7a8d70319d969789",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "i",
+      "line": 60,
+      "column": 9,
+      "rust_name": "i",
+      "kind": "binding"
+    },
+    {
+      "id": "871cf58eda60e244",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "j",
+      "line": 66,
+      "column": 6,
+      "rust_name": "j",
+      "kind": "binding"
+    },
+    {
+      "id": "65a6ec7559cdb158",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "n",
+      "line": 75,
+      "column": 6,
+      "rust_name": "n",
+      "kind": "binding"
+    },
+    {
+      "id": "d7225ad7e5e00586",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "p",
+      "line": 76,
+      "column": 3,
+      "rust_name": "p",
+      "kind": "binding"
+    },
+    {
+      "id": "bae2dc77ad49d069",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "a",
+      "line": 77,
+      "column": 3,
+      "rust_name": "a",
+      "kind": "binding"
+    },
+    {
+      "id": "845cf8efa03a4cbc",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "b",
+      "line": 78,
+      "column": 3,
+      "rust_name": "b",
+      "kind": "binding"
+    },
+    {
+      "id": "a02d1ac3c6e045b1",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "c",
+      "line": 79,
+      "column": 3,
+      "rust_name": "c",
+      "kind": "binding"
+    },
+    {
+      "id": "f289daf80cba2275",
+      "go_package": "example.invalid/readable-if",
+      "go": "main.go",
+      "go_name": "d",
+      "line": 80,
+      "column": 3,
+      "rust_name": "d",
+      "kind": "binding"
+    }
+  ]
+}

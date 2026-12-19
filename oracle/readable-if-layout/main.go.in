@@ -1,0 +1,83 @@
+package main
+
+import "fmt"
+
+func prime(n int) bool {
+	for divisor := 2; divisor < n; divisor++ {
+		if n%divisor == 0 {
+			return false
+		}
+	}
+	return n >= 2
+}
+
+func mark(tag string, n int) int {
+	fmt.Println(tag, n)
+	return n
+}
+
+func guard(n int) int {
+	out := 0
+	if mark("left", n) > 0 && mark("right", 100/n) > 10 {
+		out = 10
+	} else if q := mark("else-init", n+3); q > 4 {
+		out = 20 + q
+	} else {
+		out = 30 + q
+	}
+	return out
+}
+
+func scopeCheck(x int) int {
+	sum := 0
+	if x := mark("shadow-init", x+2); x > 2 {
+		x := x + 100
+		sum += x
+	} else {
+		sum += x
+	}
+	if sum > 0 {
+		x := sum + 7
+		sum = x
+	}
+	{
+		x := x + 1000
+		sum += x
+	}
+	return x*100 + sum
+}
+
+func collision(fooBar int) int {
+	foo_bar := fooBar + 3
+	if foo_bar > 1 {
+		fooBar := foo_bar + 11
+		foo_bar = fooBar
+	}
+	return fooBar*100 + foo_bar
+}
+
+func loopCheck(n int) int {
+	count, i := 0, 0
+Outer:
+	for i = 0; i < 4; i = mark("post", i+1) {
+		if i == n {
+			continue Outer
+		}
+		if j := mark("inner-init", i+1); j == n+2 {
+			break Outer
+		}
+		count++
+	}
+	return i*100 + count
+}
+
+func main() {
+	for n := -2; n <= 12; n++ {
+		p := prime(n)
+		a := guard(n)
+		b := scopeCheck(n)
+		c := collision(n)
+		d := loopCheck(n)
+		fmt.Println("result", n, p, a, b, c, d)
+	}
+}

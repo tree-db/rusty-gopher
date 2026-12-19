@@ -1,0 +1,163 @@
+left -2
+else-init 1
+shadow-init 0
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result -2 false 31 798 -199 404
+left -1
+else-init 2
+shadow-init 1
+inner-init 1
+result -1 false 32 907 -87 0
+left 0
+else-init 3
+shadow-init 2
+post 1
+inner-init 2
+result 0 false 33 1009 14 100
+left 1
+right 100
+shadow-init 3
+inner-init 1
+post 1
+post 2
+inner-init 3
+result 1 false 10 1211 115 201
+left 2
+right 50
+shadow-init 4
+inner-init 1
+post 1
+inner-init 2
+post 2
+post 3
+inner-init 4
+result 2 true 10 1313 216 302
+left 3
+right 33
+shadow-init 5
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+post 4
+result 3 true 10 1415 317 403
+left 4
+right 25
+shadow-init 6
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result 4 false 10 1517 418 404
+left 5
+right 20
+shadow-init 7
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result 5 true 10 1619 519 404
+left 6
+right 16
+shadow-init 8
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result 6 false 10 1721 620 404
+left 7
+right 14
+shadow-init 9
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result 7 true 10 1823 721 404
+left 8
+right 12
+shadow-init 10
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result 8 false 10 1925 822 404
+left 9
+right 11
+shadow-init 11
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result 9 false 10 2027 923 404
+left 10
+right 10
+else-init 13
+shadow-init 12
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result 10 false 33 2129 1024 404
+left 11
+right 9
+else-init 14
+shadow-init 13
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result 11 true 34 2231 1125 404
+left 12
+right 8
+else-init 15
+shadow-init 14
+inner-init 1
+post 1
+inner-init 2
+post 2
+inner-init 3
+post 3
+inner-init 4
+post 4
+result 12 false 35 2333 1226 404
