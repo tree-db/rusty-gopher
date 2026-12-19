@@ -1,0 +1,8 @@
+=== RUN   TestExplicitDereferenceNil
+=== RUN   TestExplicitDereferenceNil/read
+=== RUN   TestExplicitDereferenceNil/store
+--- PASS: TestExplicitDereferenceNil (0.00s)
+    --- PASS: TestExplicitDereferenceNil/read (0.00s)
+    --- PASS: TestExplicitDereferenceNil/store (0.00s)
+PASS
+ok  	example.invalid/topology	0.002s

@@ -1,0 +1,43 @@
+#[path="go_recursive_record.rs"]
+mod runtime;
+use runtime::{Edge,RecursivePtr as P};
+use std::cell::Cell;
+use std::rc::Rc;
+
+#[derive(Default)]
+struct Node { value:i64, next:Edge<Node>, prev:Edge<Node>, receipt:Option<Rc<Receipt>> }
+struct Receipt(Rc<Cell<u32>>);
+impl Drop for Receipt{fn drop(&mut self){self.0.set(self.0.get()+1);}}
+fn value(p:&P<Node>)->i64{p.with(|x|x.value)}
+fn next(p:&P<Node>)->P<Node>{p.load_edge(|x|&x.next)}
+fn prev(p:&P<Node>)->P<Node>{p.load_edge(|x|&x.prev)}
+fn fwd(p:&P<Node>,q:P<Node>){p.update_edge(|x|&mut x.next,q)}
+fn back(p:&P<Node>,q:P<Node>){p.update_edge(|x|&mut x.prev,q)}
+fn fresh(i:i64,receipt:Option<Rc<Receipt>>)->P<Node>{P::new_with(||Node{value:i,receipt,..Node::default()})}
+fn main(){
+ let n=P::<Node>::default();
+ assert!(n.is_nil()&&n==P::<Node>::default());
+ assert!(std::panic::catch_unwind(||next(&P::<Node>::default())).is_err());
+ let dropped=Rc::new(Cell::new(0));
+ let obsolete={
+  let a=fresh(1,Some(Rc::new(Receipt(dropped.clone()))));
+  let b=fresh(2,Some(Rc::new(Receipt(dropped.clone()))));
+  let c=fresh(3,Some(Rc::new(Receipt(dropped.clone()))));
+  let alias=a.clone();assert!(alias==a&&alias!=b&&a!=n&&next(&a).is_nil());
+  fwd(&a,a.clone());back(&a,a.clone());
+  fwd(&b,c.clone());back(&c,b.clone());fwd(&c,b.clone());back(&b,c.clone());
+  fwd(&a,b.clone());back(&b,a.clone());fwd(&c,a.clone());back(&a,c.clone());
+  assert_eq!((value(&next(&a)),value(&next(&b)),value(&next(&c)),value(&prev(&a))), (2,3,1,3));
+  alias.with_mut(|x|x.value=99);assert_eq!(value(&next(&c)),99);
+  fwd(&a,b.clone());back(&b,a);fwd(&c,n.clone());assert!(next(&c).is_nil());
+  let snapshot=b.to_edge();
+  drop(b);drop(c);drop(alias);
+  assert_eq!(dropped.get(),3,"cyclic/unreachable nodes released with last root");
+  snapshot
+ };
+ let newer=fresh(7,None);
+ assert_ne!(obsolete,newer.to_edge(),"reused slot must keep arena-generation identity");
+ let parent=P::new_with(||Node{next:fresh(123,None).to_edge(),..Node::default()});
+ assert_eq!(value(&next(&parent)),123,"a temporary child survives constructor field staging");
+ println!("cycle alias, relink, nil, old identity, delayed child and teardown pass");
+}

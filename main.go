@@ -135,6 +135,7 @@ type Compiler struct {
 	branchGenericOrder bool
 	openScalarAPI map[*types.Func]*openScalarGeneric
 	openScalarUnstable map[*types.Var]bool
+	recursiveRecords map[*types.Named]*recursiveRecordShape
 	usesBorrowedParseHex bool
 
 	localPrivateRecordTypes map[*types.Named]bool
@@ -1448,6 +1449,8 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if p := e.scalarIface(t); p != nil {
 		return p.rustType()
 	}
+	if r:=e.recursivePointer(t);r!=nil{return "crate::go_recursive_record::RecursivePtr<"+e.object(r.named.Obj(),r.named.Obj().Name())+">"}
+	if e.recursiveRecord(t)!=nil{e.reject(n,"recursive records require pointer storage (not by-value escape)")}
 	if el := e.slotPointerElem(t); el != nil {
 		e.c.usesPtr = true
 		e.c.usesScalarPointers = e.c.usesScalarPointers || scalarPointerElem(t) != nil
@@ -1504,6 +1507,13 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if a.Assign.IsValid() {
+		t := e.p.Info.Defs[a.Name].Type()
+		if e.recursiveRecord(t) != nil || e.recursivePointer(t) != nil {
+			e.reject(a, "aliases into same-type recursive record graphs are not lowered")
+		}
+	}
+	if r:=e.recursiveRecord(e.p.Info.Defs[a.Name].Type());r!=nil{return e.recursiveRecordRust(a,r)}
 	if f, sig := e.functionHandle(e.p.Info.Defs[a.Name].Type()); f != nil {
 		return fmt.Sprintf("#[allow(non_camel_case_types)]\npub type %s = Option<fn(%s) -> %s>;\n", name(a.Name.Name), e.valueType(sig.Params().At(0).Type(), a), e.valueType(sig.Results().At(0).Type(), a))
 	}
@@ -1767,6 +1777,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 		}
 	}
+	if base, f := e.recursiveEdgeSelector(x); f != nil { return "(" + e.eval(base, nil) + ").load_edge(|p| &p." + name(f.Name()) + ")" }
+	if s,ok:=ast.Unparen(x).(*ast.StarExpr);ok&&e.recursivePointer(info.TypeOf(s.X))!=nil{e.reject(s,"recursive pointee cannot be copied by value")}
 	if p, path, ok := e.pointerPlace(x); ok {
 		return "(" + e.borrowPrivateRecordField(x, p) + ").with(|_g_ptr| _g_ptr" + path + ".clone())"
 	}
@@ -2053,6 +2065,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return e.addressArrayField(n, a)
 			}
 		}
+		if r:=e.recursivePointer(info.TypeOf(n));r!=nil&&n.Op==token.AND{return e.recursiveRecordPointerLiteral(n,r)}
 		if n.Op == token.AND && e.slotPointerElem(info.TypeOf(n)) != nil {
 			if v := e.slotVar(n.X); v != nil {
 				return e.object(v, v.Name()) + ".clone()"
@@ -2175,7 +2188,13 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			}
 			return "{ let _g_ptr_a = " + e.eval(n.X, lt) + "; let _g_ptr_b = " + e.eval(n.Y, rt) + "; " + test + " }"
 		}
-		if e.slotPointerElem(lt) != nil || e.slotPointerElem(rt) != nil || fixedArrayPointer(lt) != nil || fixedArrayPointer(rt) != nil {
+		if l,r:=e.recursivePointer(lt),e.recursivePointer(rt);l!=nil||r!=nil{
+            e.checkSiblingTrapOrder([]ast.Expr{n.X,n.Y},"recursive pointer identity mixes calls with potentially trapping operands")
+            if n.Op!=token.EQL&&n.Op!=token.NEQ{e.reject(n,"recursive pointer identity supports == and !=")}
+            t:=lt;if l==nil{t=rt}
+            return "("+e.eval(n.X,t)+" "+n.Op.String()+" "+e.eval(n.Y,t)+")"
+        }
+        if e.slotPointerElem(lt) != nil || e.slotPointerElem(rt) != nil || fixedArrayPointer(lt) != nil || fixedArrayPointer(rt) != nil {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported pointer comparison")
 			}
@@ -3189,6 +3208,10 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 						return target + "::make(" + e.index(n.Args[1]) + ", None)"
 					}
 				case "new":
+                    if r:=e.recursivePointer(info.TypeOf(n));r!=nil&&len(n.Args)==1{
+                        if !info.Types[n.Args[0]].IsType(){e.reject(n,"recursive new requires a zero record constructor")}
+                        return "<"+e.valueType(info.TypeOf(n),n)+">::new_with(Default::default)"
+                    }
 					if el := e.slotPointerElem(info.TypeOf(n)); el != nil && len(n.Args) == 1 {
 						initializer := e.zero(el, n)
 						if !info.Types[n.Args[0]].IsType() {
@@ -3303,6 +3326,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		switch {
 		case e.c.localSwitchClock != nil:
 			guardedBuiltinGraph = localSwitchClockFeature
+		case len(e.c.recursiveRecords) != 0:
+			guardedBuiltinGraph = "same-type recursive record pointers"
 		case len(e.c.sliceDirectRanges) != 0:
 			guardedBuiltinGraph = e.c.sliceDirectRangeFeature()
 		case e.c.scopedIntYieldGraph():
@@ -3988,6 +4013,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+        for _,lhs:=range n.Lhs {
+            if s,f:=e.recursiveEdgeSelector(lhs);f!=nil{return e.recursiveEdgeStore(n,s,f)}
+            if s,ok:=ast.Unparen(lhs).(*ast.StarExpr);ok&&e.recursivePointer(e.p.Info.TypeOf(s.X))!=nil{e.reject(s,"whole recursive pointee assignment is not lowered")}
+        }
 		if code := e.emitLiteralRegexBind(n); code != "" {
 			return code
 		}
@@ -4407,6 +4436,7 @@ func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 
 // Value receivers can be supported local nominal scalars, slices, maps, or structs.
 func (e Emitter) receiverType(t types.Type, where ast.Node) string {
+	if r:=e.recursiveRecord(t);r!=nil{return e.object(r.named.Obj(),r.named.Obj().Name())}
 	if m := e.concreteMutableRecord(e.actualType(t), where); m != nil {
 		return e.valueType(t, where)
 	}
@@ -4458,7 +4488,9 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 			host = e.eval(sel.X, nil)
 		} else if site, ok := e.c.indexedReadonlyPointers[n]; ok {
 			host = e.indexedReadonlyPointerHost(n, site)
-		} else if v := e.slotVar(sel.X); v != nil && types.Identical(m.Recv(), el) {
+		} else if e.recursiveRecord(el)!=nil {
+            e.reject(n,"recursive methods require an explicit retained pointer receiver")
+        } else if v := e.slotVar(sel.X); v != nil && types.Identical(m.Recv(), el) {
 			host = e.object(v, v.Name()) + ".clone()"
 			if scoped := e.c.scopedRecordSlots; !e.test && e.genericName == "" && scoped != nil && scoped.calls[n] == v {
 				method = scopedRecordMethodName(f)
@@ -4632,6 +4664,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			// Qualify their pointer methods like their value methods.
 			emittedName = flatMethodName(e.nominalSlice(ptr.Elem()), f.Name.Name)
 			args = append(args, param+": "+e.valueType(recv.Type(), f))
+		} else if r:=e.recursivePointer(recv.Type());r!=nil {
+            receiverType=e.receiverType(r.named,f)
+            args=append(args,param+": crate::go_recursive_record::RecursivePtr<Self>")
 		} else if el := e.ptrElem(recv.Type()); el != nil {
 			receiverType = e.receiverType(el, f)
 			e.c.usesPtr = true
@@ -4645,6 +4680,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			args = append(args, param+": "+receiverType)
 			receiverType = ""
 		} else {
+            if e.recursiveRecord(recv.Type())!=nil{e.reject(f,"recursive records require pointer receiver methods")}
 			receiverType = e.receiverType(recv.Type(), f)
 			args = append(args, param+": Self")
 			if e.slots[recv] {
@@ -4821,6 +4857,8 @@ func allowedImport(v string) bool {
 }
 func (c *Compiler) emit() {
 	c.collectNativeBufioGraph()
+	c.collectRecursiveRecords()
+	c.checkRecursiveRecordCaptures()
 	c.collectNativeStdinLines()
 	c.collectNativeTextTemplates()
 	c.collectNativeURL()
@@ -4993,6 +5031,10 @@ func (c *Compiler) emit() {
 	if len(c.openScalarAPI) > 0 {
 		top.WriteString("pub mod go_public_generic;\n")
 		c.files["src/go_public_generic.rs"] = []byte(goOpenScalarGenericRuntime)
+	}
+	if len(c.recursiveRecords) != 0 {
+		top.WriteString("pub mod go_recursive_record;\n")
+		c.files["src/go_recursive_record.rs"] = recursiveRecordRuntime
 	}
 	c.emitNativeEpoch(&top)
 	c.emitLocalSwitchClock(&top)

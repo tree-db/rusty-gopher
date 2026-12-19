@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "example.invalid/topology",
+      "role": "production",
+      "sha256": "08025f7f9f5ee87e26b0968d1bfe331341c32b41760d71708cc9179587df0fa0"
+    }
+  ],
+  "not_selected": [
+    "explicit-deref_test.go"
+  ]
+}
