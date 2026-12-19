@@ -60,10 +60,13 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		}
 		testPaddedHex := d.verb == 'x' && d.decimalPadding != 0 && diagnostics && e.typedTestNumericDiagnostic(n)
 		plainPaddedHexErrorf := !diagnostics && !wrapping && d.verb == 'x' && d.decimalPadding != 0 && e.directPaddedHexErrorf(n)
-		if plainPaddedHexErrorf {
+		wrappedPaddedHexErrorf := !diagnostics && wrapping && !stdout && d.verb == 'x' &&
+			d.decimalPadding != 0 && e.production() && !e.example && e.genericName == "" &&
+			e.exactWrappedErrorOp(n) == wrapFormat
+		if plainPaddedHexErrorf || wrappedPaddedHexErrorf {
 			e.checkStableScalarSnapshots(n.Args[1:], paddedHexErrorSnapshotDiagnostic)
 		}
-		if d.decimalPadding != 0 && !testPaddedHex && !e.directPaddedDecimalSprintf(n) && !plainPaddedHexErrorf {
+		if d.decimalPadding != 0 && !testPaddedHex && !e.directPaddedDecimalSprintf(n) && !plainPaddedHexErrorf && !wrappedPaddedHexErrorf {
 			if d.verb == 'x' {
 				e.reject(n, "zero-padded hex format requires direct fmt.Sprintf or nonwrapping fmt.Errorf")
 			}
@@ -129,6 +132,10 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:x}\", %s).unwrap(); } ", y)
 				continue
 			}
+		}
+		if wrapping && !diagnostics && !stdout && d.verb == 'v' && !d.sharp &&
+			i > 0 && f[i-1] == '%' && e.appendWrappedDefaultFloat(&pre, &b, n, x, y) {
+			continue
 		}
 		if goFloat32(typ) {
 			e.reject(x, "Go binary32 formatting not lowered")

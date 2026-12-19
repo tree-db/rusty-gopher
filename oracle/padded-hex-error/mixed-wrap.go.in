@@ -1,6 +1,16 @@
 package main
-import ("errors";"fmt")
+
+import (
+	"errors"
+	"fmt"
+)
+
 func main() {
- err:=fmt.Errorf("mixed %02x: %w", uint8(2), errors.New("cause"))
- fmt.Println(err.Error())
+	cause := errors.New("cause")
+	sameText := errors.New("cause")
+	err := fmt.Errorf("mixed %02x: %w", uint8(2), cause)
+	fmt.Println(err.Error())
+	unwrapped := errors.Unwrap(err)
+	fmt.Println(errors.Is(err, cause), errors.Is(err, sameText))
+	fmt.Println(errors.Is(unwrapped, cause), errors.Is(unwrapped, sameText), errors.Unwrap(unwrapped) == nil)
 }

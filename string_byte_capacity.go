@@ -53,6 +53,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = unsignedPointerCompoundFeature
 	case c.namedStockTestMode:
 		feature = namedStockUnitFeature
+	case c.returnedFormatBytes:
+		feature = returnedFormatBytesFeature
 	case c.usesCopyBuffer || c.usesPlainCopy || c.usesShortWrite:
 		feature = c.copyDispatchGraphLabel()
 	case len(c.readerAtRecords) != 0:
