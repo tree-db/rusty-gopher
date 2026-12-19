@@ -9,7 +9,7 @@ No archive becomes visible at that path until all checks pass.
 
 Go runs all ten original units with their actual package `TestMain`.
 The native view contains the two exact production files and
-`codec_test.go` with no changes. Explicit root selection runs five
+`codec_test.go` with no changes. Explicit root selection runs six
 of its original tests in both native Rust profiles:
 
 | Original test | What it checks |
@@ -18,12 +18,13 @@ of its original tests in both native Rust profiles:
 | `TestEncodedLengthMaximumBoundary` | Max-size and one-over keys with ordinary bytes and escaped zeros, plus range-bound construction at the boundary. |
 | `TestTimestampExtremesSortNewestFirst` | Timestamps `1` and `MaxUint64` sort newest first, while zero is rejected by exact error identity. |
 | `TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged` | A caller prefix survives append; a zero timestamp returns the exact error without modifying its destination. |
+| `TestEncodeDecodeRoundTrip` | Round trips an empty key, embedded zeros, literal physical namespace bytes, and all 256 byte values at four timestamps. |
 | `TestNamespaceBounds` | Physical namespace bounds enclose an encoded key; changing only the version yields the exact wrong-namespace error. |
 
 This is not the full native suite and does not implement Go's goroutine
 leak harness. The full unchanged package is intentionally refused at
 `TestMain`; the separate Go-only golden, fuzz, bench and leak test files are
-excluded from the native view. Four remaining unit roots in the retained file
+excluded from the native view. Three remaining unit roots in the retained file
 are explicitly omitted and recorded by name and source in the test
 selection manifest. They still pass in the original Go test run. Their
 blockers include random byte/uint64 generation and compound read/call
@@ -60,3 +61,12 @@ trap order, parenthesized unlowered builtins, and dynamic string-to-byte
 capacity. Run `./verify-typed-nil-byte-append.sh [go2rust]` for 4,101
 independent rows per native profile, an incorrect nil-header mutant,
 and fail-closed Go-valid controls.
+
+The RoundTrip addition proves only the whole slice of a private, same-package
+non-pointer byte array when it is copied by the already supported
+typed-nil append of at most 64 bytes. The pinned byte-comparison graph keeps
+the earlier evaluation-order and capacity fences. Sliced bounds, pointer
+dereferences, local live backing and non-nil append destinations do not
+receive this proof. Run `./verify-whole-static-byte-order.sh /path/to/go2rust`
+for the fresh/empty and staged live-view positives plus seven checked atomic
+refusals.
