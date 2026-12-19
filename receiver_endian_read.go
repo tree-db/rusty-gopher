@@ -13,25 +13,22 @@ type receiverEndianWindow struct {
 	width                    int64
 }
 
-// Only remove temporary headers from an already admitted stock call.
-// There must be exactly two direct reads of the same ordinary method
-// receiver, with no call, address alias, hidden indirection, or side effect
-// between copying the byte header, evaluating the offset, and the read.
-func (e Emitter) planReceiverEndianReads(f *ast.FuncDecl, sig *types.Signature) map[*ast.CallExpr]receiverEndianWindow {
+// A window proof only reads direct fields on its own ordinary receiver.
+func (e Emitter) receiverWindowFields(f *ast.FuncDecl, sig *types.Signature) (*types.Var, func(ast.Expr, types.Type) *types.Var) {
 	if !e.production() || e.genericName != "" || e.mutableRecordEmission || e.c.stdlibCallAudit != nil ||
 		f.Recv == nil || f.Body == nil || sig.Recv() == nil ||
 		sig.RecvTypeParams().Len() != 0 || sig.TypeParams().Len() != 0 {
-		return nil
+		return nil, nil
 	}
 	v := sig.Recv()
 	record := e.ptrElem(v.Type())
 	if record == nil || record.Obj().Pkg() != e.p.Type || record.TypeArgs().Len() != 0 ||
 		record.TypeParams().Len() != 0 || v.Name() == "_" || v.Name() == "" || e.slots[v] {
-		return nil
+		return nil, nil
 	}
 	st, ok := record.Underlying().(*types.Struct)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	info := e.p.Info
 	field := func(x ast.Expr, want types.Type) *types.Var {
@@ -53,6 +50,15 @@ func (e Emitter) planReceiverEndianReads(f *ast.FuncDecl, sig *types.Signature) 
 			return nil
 		}
 		return field
+	}
+	return v, field
+}
+
+// Remove temporary headers from an already admitted stock byte call.
+func (e Emitter) planReceiverEndianReads(f *ast.FuncDecl, sig *types.Signature) map[*ast.CallExpr]receiverEndianWindow {
+	v, field := e.receiverWindowFields(f, sig)
+	if v == nil {
+		return nil
 	}
 	var out map[*ast.CallExpr]receiverEndianWindow
 	ast.Inspect(f.Body, func(x ast.Node) bool {

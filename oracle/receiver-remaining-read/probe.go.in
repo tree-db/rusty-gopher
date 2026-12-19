@@ -1,0 +1,43 @@
+package main
+
+import (
+	w "example.invalid/window"
+	"fmt"
+)
+
+func show(f func() int) {
+	defer func() {
+		if recover() != nil {
+			fmt.Println("panic")
+		}
+	}()
+	fmt.Println(f())
+}
+func main() {
+	var nilCursor *w.Cursor
+	show(nilCursor.Remaining)
+	for j := 0; j < 256; j++ {
+		raw := make([]byte, 77)
+		for i := range raw {
+			raw[i] = byte(i*37 + j)
+		}
+		for _, lo := range []int{0, 1, 17, 35} {
+			for _, hi := range []int{35, 64, 77} {
+				for _, s := range [][]byte{nil, raw[lo:hi], raw[lo:hi:hi]} {
+					for _, pos := range []int{-1, 0, 1, 23, len(s), len(s) + 1, -1 << 63, 1<<63 - 1} {
+						cursor := w.New(s, pos)
+						other := w.New(raw, 2)
+						show(cursor.Remaining)
+						show(cursor.Capacity)
+						show(func() int { return cursor.Other(other) })
+						show(func() int { return cursor.Rebound(other) })
+						if len(s) > 0 {
+							s[0] ^= 0xff
+						}
+						show(cursor.Remaining)
+					}
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,13 @@
+app,case,mode,go,before,after
+pgio-reads,u16-1,time,7.568,51.099,41.47
+pgio-reads,u16-1,alloc,0.0,1.0,1.0
+pgio-reads,u32-1,time,7.545,49.52,40.204
+pgio-reads,u32-1,alloc,0.0,1.0,1.0
+pgio-reads,u64-1,time,7.351,48.847,40.733
+pgio-reads,u64-1,alloc,0.0,1.0,1.0
+pgio-reads,u64-16,time,72.545,375.433,197.708
+pgio-reads,u64-16,alloc,0.0,1.0,1.0
+pgio-reads,u64-128,time,567.578,2736.249,1233.906
+pgio-reads,u64-128,alloc,0.0,1.0,1.0
+pgio-reads,short,time,253.776,215.399,204.201
+pgio-reads,short,alloc,2.003,7.001,7.001

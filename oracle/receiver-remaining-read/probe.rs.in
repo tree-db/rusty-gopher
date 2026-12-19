@@ -1,0 +1,18 @@
+use go2rust_output::{MODULE as w,go_slice::Slice,go_ptr::Ptr};
+use std::panic::{catch_unwind,AssertUnwindSafe};
+fn show(f:impl FnOnce()->i64){match catch_unwind(AssertUnwindSafe(f)){Ok(x)=>println!("{x}"),Err(_)=>println!("panic")}}
+fn main(){std::panic::set_hook(Box::new(|_|{}));show(||w::g_Cursor::g_Remaining(Ptr::default()));
+for j in 0..256 {
+ let raw=Slice::literal((0..77).map(|i|(i*37+j)as u8).collect());
+ for lo in [0,1,17,35] { for hi in [35,64,77] {
+  for s in [Slice::default(),raw.view(Some(lo),Some(hi),None),raw.view(Some(lo),Some(hi),Some(hi))]{
+   for pos in [-1,0,1,23,s.len(),s.len()+1,i64::MIN,i64::MAX]{
+    let c=w::g_New(s.clone(),pos);let other=w::g_New(raw.clone(),2);
+    show(||w::g_Cursor::g_Remaining(c.clone()));show(||w::g_Cursor::g_Capacity(c.clone()));
+    show(||w::g_Cursor::g_Other(c.clone(),other.clone()));
+    show(||w::g_Cursor::g_Rebound(c.clone(),other));
+    if s.len()>0{s.set(0,s.get(0)^0xff);}show(||w::g_Cursor::g_Remaining(c));
+   }
+  }
+ }}
+}}
