@@ -68,7 +68,7 @@ if (!{ let _g_receiver = (g_r).clone(); crate::p_7d8624ac3f376487::g_Reader::g_n
 return (0u16);
 }
 }
-let mut g_n: u16 = crate::go_std::read_be16({let _g_view_host = &(((g_r).clone()).with(|_g_ptr| _g_ptr.g_s.clone())); let _g_view_bound0 = ((g_r).clone()).with(|_g_ptr| _g_ptr.g_rp.clone()); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)});
+let mut g_n: u16 = g_r.with(|_g_word_row| { let _g_word_src = &_g_word_row.g_s; let _g_word_lo = usize::try_from(_g_word_row.g_rp).expect("slice bound out of range"); let _g_word_len = _g_word_src.len() as usize; assert!(_g_word_lo <= _g_word_len, "slice bounds out of range"); assert!(_g_word_len - _g_word_lo >= 2, "assertion failed: src.len() >= 2"); _g_word_src.with_values(|_g_word_bytes| { u16::from_be_bytes(_g_word_bytes[_g_word_lo.._g_word_lo+2].try_into().expect("checked endian width")) }) });
 { let _g_ptr_target = (g_r).clone(); let _g_ptr_rhs = (2i64); _g_ptr_target.with_mut(|_g_ptr_place| { _g_ptr_place.g_rp = _g_ptr_place.g_rp.wrapping_add(_g_ptr_rhs); }); }
 return g_n;
 }
@@ -85,7 +85,7 @@ if (!{ let _g_receiver = (g_r).clone(); crate::p_7d8624ac3f376487::g_Reader::g_n
 return (0u32);
 }
 }
-let mut g_n: u32 = crate::go_std::read_be32({let _g_view_host = &(((g_r).clone()).with(|_g_ptr| _g_ptr.g_s.clone())); let _g_view_bound0 = ((g_r).clone()).with(|_g_ptr| _g_ptr.g_rp.clone()); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)});
+let mut g_n: u32 = g_r.with(|_g_word_row| { let _g_word_src = &_g_word_row.g_s; let _g_word_lo = usize::try_from(_g_word_row.g_rp).expect("slice bound out of range"); let _g_word_len = _g_word_src.len() as usize; assert!(_g_word_lo <= _g_word_len, "slice bounds out of range"); assert!(_g_word_len - _g_word_lo >= 4, "assertion failed: src.len() >= 4"); _g_word_src.with_values(|_g_word_bytes| { u32::from_be_bytes(_g_word_bytes[_g_word_lo.._g_word_lo+4].try_into().expect("checked endian width")) }) });
 { let _g_ptr_target = (g_r).clone(); let _g_ptr_rhs = (4i64); _g_ptr_target.with_mut(|_g_ptr_place| { _g_ptr_place.g_rp = _g_ptr_place.g_rp.wrapping_add(_g_ptr_rhs); }); }
 return g_n;
 }
@@ -102,7 +102,7 @@ if (!{ let _g_receiver = (g_r).clone(); crate::p_7d8624ac3f376487::g_Reader::g_n
 return (0u64);
 }
 }
-let mut g_n: u64 = crate::go_std::read_be64({let _g_view_host = &(((g_r).clone()).with(|_g_ptr| _g_ptr.g_s.clone())); let _g_view_bound0 = ((g_r).clone()).with(|_g_ptr| _g_ptr.g_rp.clone()); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)});
+let mut g_n: u64 = g_r.with(|_g_word_row| { let _g_word_src = &_g_word_row.g_s; let _g_word_lo = usize::try_from(_g_word_row.g_rp).expect("slice bound out of range"); let _g_word_len = _g_word_src.len() as usize; assert!(_g_word_lo <= _g_word_len, "slice bounds out of range"); assert!(_g_word_len - _g_word_lo >= 8, "assertion failed: src.len() >= 8"); _g_word_src.with_values(|_g_word_bytes| { u64::from_be_bytes(_g_word_bytes[_g_word_lo.._g_word_lo+8].try_into().expect("checked endian width")) }) });
 { let _g_ptr_target = (g_r).clone(); let _g_ptr_rhs = (8i64); _g_ptr_target.with_mut(|_g_ptr_place| { _g_ptr_place.g_rp = _g_ptr_place.g_rp.wrapping_add(_g_ptr_rhs); }); }
 return g_n;
 }

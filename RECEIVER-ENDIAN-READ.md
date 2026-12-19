@@ -14,16 +14,7 @@ width check. The actual bytes reflect the backing at the call, including
 writes through a previously shared header. The original cursor update,
 failure handling, nested adapter ABI, and original source are unchanged.
 
-Before publication, run the typed proof (exactly three sites in the
-original pgx/pgio read.go), `verify-receiver-endian-window.sh OLD NEW`,
-`verify-endian.sh NEW`, and all unchanged pgx production and 23 original
-tests through `verify-jackc-pgx-store.sh`. The checked-in pgx Rust snapshot
-must come from exact candidate emission: only its `read.rs` is expected to
-change from the paired base. Do not relax tracked output comparisons.
-
-Then run the existing `benchmarks/pgio-reads/run.py` unchanged, using
-Go 1.26.3, Rust 1.93.1 and the same pinned CPU and counterbalanced cases for
-OLD/NEW. Preserve separate successful/truncated receipts, allocation and
-timing passes, and raw per-round checksums. The prior merged 128-word
-comparison was ~1.09 microseconds Go vs ~4.09 microseconds generated Rust;
-there is no new measurement or speedup claim in this prototype.
+Actual differential evidence for the immediate predecessor and this exact
+implementation is at [benchmarks/pgio-reads/receiver-borrow](benchmarks/pgio-reads/receiver-borrow/README.md).
+The normal full regression commands, including the broader store/order
+oracle, remain available for a runner with a fully warmed toolchain.

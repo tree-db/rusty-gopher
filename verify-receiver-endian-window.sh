@@ -27,8 +27,8 @@ done
 [[ $(grep -c '_g_word_row' "$w/new/src/ported/word.rs") == 6 ]]
 ! grep -q '_g_word_row' "$w/old/src/ported/word.rs"
 for lane in old new; do
-    group=$(sed -n 's/^pub mod \(p_[a-f0-9]*\);$/\1/p' "$w/$lane/src/lib.rs")
-    test -n "$group"
+    group=$(sed -nE 's/^.*pub mod (p_[a-f0-9]{16});$/\1/p' "$w/$lane/src/lib.rs")
+    [[ $group =~ ^p_[a-f0-9]{16}$ ]]
     mkdir "$w/$lane/src/bin"
     sed "s/MODULE/$group/g" "$f/probe.rs.in" > "$w/$lane/src/bin/probe.rs"
 done
