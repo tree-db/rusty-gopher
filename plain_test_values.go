@@ -35,7 +35,7 @@ func testPrintRecord(t types.Type) *types.Struct {
 
 func (e Emitter) localTestRecord(t types.Type) (*types.Named, *types.Struct) {
 	typ, ok := t.(*types.Named)
-	if !e.test || !ok || typ.TypeParams().Len() != 0 {
+	if !ok || typ.TypeParams().Len() != 0 || !e.test && e.sortLocalRecord(t) == nil {
 		return nil, nil
 	}
 	o := typ.Obj()

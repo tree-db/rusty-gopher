@@ -250,6 +250,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "constant string array test rows"
 	case c.stringsCompareOrder:
 		feature = "strings.Compare"
+	case c.sortFuncExtensionGraph():
+		feature = localSortCallbackFeature
 	case c.usesNamedSortFunc:
 		feature = "named slices.SortFunc callbacks"
 	case len(c.privateReadOnlyTestBytes) != 0:

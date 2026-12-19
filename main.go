@@ -296,6 +296,10 @@ type Compiler struct {
 	usesSlicesSort       bool
 	usesNamedSortFunc    bool
 	namedSortFuncOrder   bool
+	sortClosureRefs      map[*ast.Ident]*ast.CallExpr
+	sortRecordCalls      map[*ast.CallExpr]*types.Named
+	sortLocalRecords     map[*types.Named]bool
+	usesLocalSortExtension bool
 	stringsCompareOrder bool
 	usesOrderedSort      bool
 	usesSlicesEqual      bool
@@ -3144,6 +3148,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "single-byte string operations"
 		case e.c.rawTextPrimitiveOrder || e.c.boundedRunePrefixOrder:
 			guardedBuiltinGraph = "guarded text snapshots or raw text primitives"
+		case e.c.sortFuncExtensionGraph():
+			guardedBuiltinGraph = localSortCallbackFeature
 		case e.c.namedSortFuncOrder:
 			guardedBuiltinGraph = "named slices.SortFunc callbacks"
 		case len(e.c.copyBufferCalls) != 0:
@@ -3667,6 +3673,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitClosedIfacePrintln(n); out != "" {
 			return out
 		}
+		if out := e.emitSortRecordPrint(n); out != "" {
+			return out
+		}
 		if out := e.emitRecordPrintln(n); out != "" {
 			return out
 		}
@@ -3914,7 +3923,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if ok && g.Tok == token.TYPE && e.closedLocalTypeDefs(g) {
 			return ""
 		}
-		if ok && g.Tok == token.TYPE && e.test {
+		if ok && g.Tok == token.TYPE && (e.test || e.sortLocalTypeDecl(g)) {
 			return e.localTestRecords(g)
 		}
 		if !ok || g.Tok != token.VAR {
@@ -4475,6 +4484,7 @@ func (c *Compiler) emit() {
 	c.collectDecimalUint64Order()
 	c.collectPrivateReadOnlyTestBytes()
 	c.collectNewStringOrdering()
+	c.collectLocalSortCallbacks()
 	c.collectConstStringArrayRowsOrder()
 	c.collectReaderAtFields()
 	c.collectEmptyMapValueOrder()
