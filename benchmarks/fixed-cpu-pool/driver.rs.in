@@ -1,0 +1,48 @@
+use std::time::Instant;
+use pool::@MODULE@::g_Run;
+
+const EXPECTED: [u64; @TOTAL@] = [@VALUES@];
+
+fn collect() -> [u64; @TOTAL@] {
+    let mut merged = [0u64; @TOTAL@];
+    for call in 0usize..@CALLS@ {
+        let value = g_Run();
+        merged[call * @CHUNK@..(call + 1) * @CHUNK@].copy_from_slice(&value);
+    }
+    merged
+}
+
+fn check(got: &[u64; @TOTAL@]) {
+    assert_eq!(got, &EXPECTED, "indexed result mismatch");
+}
+
+fn count(arg: &str) -> usize {
+    let n = arg.parse::<usize>().expect("integer repetition count");
+    assert!((1..=64).contains(&n));
+    n
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    assert_eq!(args.len(), 3, "expected warmups and samples");
+    let (warmups, samples) = (count(&args[1]), count(&args[2]));
+    for _ in 0..warmups {
+        check(&collect());
+    }
+    let mut elapsed = vec![0; samples];
+    let mut last = [0u64; @TOTAL@];
+    for ns in &mut elapsed[..] {
+        let start = Instant::now();
+        last = collect();
+        *ns = start.elapsed().as_nanos();
+        check(&last);
+    }
+    print!("result");
+    for val in last {
+        print!("\t{val}");
+    }
+    println!();
+    for ns in elapsed {
+        println!("ns\t{ns}");
+    }
+}
