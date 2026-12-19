@@ -194,7 +194,7 @@ func (e Emitter) recoverRef(x ast.Expr, obj types.Object) bool {
 // Newly admitted fixture reads, private static lookups and closed testing.TB
 // forwarding need the same fence, including ordinary helpers reached by tests.
 func (e Emitter) needsNativeOrderFence() bool {
-	return e.c.statefulCounterGraph() || e.c.pointerValueMethodOrderGraph || len(e.c.copyBufferCalls) != 0 || len(e.c.exampleStreamCloses) != 0 || e.c.testFixtureReadOrder || e.c.staticStringMapLookupOrder || e.c.stringPartitionOrder || e.c.closedTestTBOrder || e.c.plainAliasOrder || e.c.fixedFieldBitwiseOrder || e.c.anonScalarTestOrder || len(e.c.slicedUnsignedUpdates) != 0 || e.c.testAggregateSliceOrder || e.c.sortInterfaceOrder
+	return e.c.statefulCounterGraph() || e.c.lexicalPaths != nil || e.c.pointerValueMethodOrderGraph || len(e.c.copyBufferCalls) != 0 || len(e.c.exampleStreamCloses) != 0 || e.c.testFixtureReadOrder || e.c.staticStringMapLookupOrder || e.c.stringPartitionOrder || e.c.closedTestTBOrder || e.c.plainAliasOrder || e.c.fixedFieldBitwiseOrder || e.c.anonScalarTestOrder || len(e.c.slicedUnsignedUpdates) != 0 || e.c.testAggregateSliceOrder || e.c.sortInterfaceOrder
 }
 func (e Emitter) checkNamedPanicOperands(operands []ast.Expr, detail string) {
 	if !e.skipPanicOrder && (e.c.hasNamedStringPanicType() || e.needsNativeOrderFence()) {
