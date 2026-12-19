@@ -1,0 +1,17 @@
+{
+  "default": {
+    "detail": "host math.Sin requires --allow-host-trig; it is not bit-identical to Go",
+    "exit_code": 2,
+    "no_destination": true
+  },
+  "go_sha256": "d3b6ade3b908390119d598380867844f91805992b2b8285ba52043ac8cecf050",
+  "id": "constants",
+  "included_in_default_count": false,
+  "opt_in": {
+    "go_exit_code": 0,
+    "go_rust_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "go_rust_stdout_sha256": "2b7c39482a16f5096df84a4e91a1697e8d3ea473e4e50e8313bc9687eb02b536",
+    "rust_exit_code": 0
+  },
+  "option": "--allow-host-trig"
+}
