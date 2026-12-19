@@ -88,5 +88,15 @@ func (e Emitter) forStmt(n *ast.ForStmt, ret types.Type, binding *types.Label) s
 	if n.Cond == nil {
 		syntax = "loop"
 	}
-	return "{\n" + init + loop + ": " + syntax + " {\n" + body + ": {\n" + child.seq(n.Body.List, ret) + "}\n" + post + "}\n}\n"
+	bodyCode := ""
+	if p := e.privateAdjacentRows[n]; p != nil {
+		bodyCode = child.seq(n.Body.List[:2], ret)
+		// Preserve all the ordinary statement-level admission checks and
+		// bookkeeping; the alternative is only an emitted representation.
+		_ = child.seq(n.Body.List[2:], ret)
+		bodyCode += child.emitPrivateAdjacentRow(p)
+	} else {
+		bodyCode = child.seq(n.Body.List, ret)
+	}
+	return "{\n" + init + loop + ": " + syntax + " {\n" + body + ": {\n" + bodyCode + "}\n" + post + "}\n}\n"
 }
