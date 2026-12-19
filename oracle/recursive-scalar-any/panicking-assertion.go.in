@@ -1,0 +1,8 @@
+package main
+import "fmt"
+type Record struct { next *Record; Value any }
+func main() {
+	n := &Record{Value: 42}
+	n.next = n
+	fmt.Println(n.Value.(int))
+}

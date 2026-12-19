@@ -1,0 +1,13 @@
+package main
+
+import "testing"
+
+func TestEffectBeforePanic(t *testing.T) {
+	seen := 0
+	defer func() {
+		if p := recover(); p == nil || seen != 8 {
+			t.Fatalf("wanted sibling effect before division panic; panic=%v seen=%d", p, seen)
+		}
+	}()
+	_, _ = convert(0, &seen)
+}

@@ -136,6 +136,7 @@ type Compiler struct {
 	openScalarAPI map[*types.Func]*openScalarGeneric
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
+	recursiveScalarAny bool
 	usesBorrowedParseHex bool
 
 	localPrivateRecordTypes map[*types.Named]bool
@@ -1426,6 +1427,9 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if e.recursiveAnyType(t) {
+		return recursiveScalarAnyRustType
+	}
 	if e.linkedIntListType(t) {
 		return linkedIntListRustType
 	}
@@ -1718,6 +1722,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 	}
 	want = e.actualType(want)
+	if code := e.recursiveAnyBox(x, want); code != "" {
+		return code
+	}
 	if e.testHandle(x) {
 		e.reject(x, "testing.T is only usable as a verified test handle")
 	}
@@ -1821,6 +1828,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.TypeAssertExpr:
+		if code := e.recursiveAnyAssertion(n); code != "" {
+			return code
+		}
 		if code := e.closedRecordAssertion(n); code != "" {
 			return code
 		}
@@ -2122,6 +2132,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		}
 		if mixedRecordTypes(lt, rt) {
 			e.reject(n, "mixed named and anonymous record comparison is not lowered")
+		}
+		if e.recursiveAnyType(lt) || e.recursiveAnyType(rt) {
+			return e.recursiveAnyNilComparison(n)
 		}
 		if goError(lt) || goError(rt) {
 			if n.Op != token.EQL && n.Op != token.NEQ {
@@ -2694,6 +2707,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 				return code
 			}
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
+			if e.recursiveAnyType(dst) {
+				return e.eval(n.Args[0], dst)
+			}
 			if e.plainAliasConversion(n, dst, src) {
 				return e.eval(n.Args[0], nil)
 			}
@@ -3555,6 +3571,9 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 			if e.scalarIface(target) != nil && !types.Identical(types.Unalias(t.At(i).Type()), types.Unalias(target)) {
 				e.reject(n, "tuple conversion to a scalar interface requires separate assignments")
 			}
+			if e.recursiveAnyType(target) && !e.recursiveAnyType(t.At(i).Type()) {
+				e.reject(n, "tuple conversion to a scalar recursive payload requires separate assignments")
+			}
 			if goError(target) && !goError(t.At(i).Type()) {
 				e.reject(n, "tuple conversion to Go error is not lowered")
 			}
@@ -3573,6 +3592,10 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 		}
 	}
 	if len(list) > 1 {
+		if e.c.recursiveScalarAny {
+			e.checkSiblingTrapOrder(list, recursiveAnyOrderDiagnostic)
+			e.checkStableScalarSnapshots(list, recursiveAnySnapshotDiagnostic)
+		}
 		e.checkNamedPanicOperands(list, "tuple operands mix calls with potentially trapping operands")
 	}
 	out := make([]string, len(list))
@@ -5040,6 +5063,10 @@ func (c *Compiler) emit() {
 	if len(c.recursiveRecords) != 0 {
 		top.WriteString("pub mod go_recursive_record;\n")
 		c.files["src/go_recursive_record.rs"] = recursiveRecordRuntime
+		if c.recursiveScalarAny {
+			top.WriteString("pub mod go_recursive_any;\n")
+			c.files["src/go_recursive_any.rs"] = recursiveScalarAnyRuntime()
+		}
 	}
 	c.emitNativeEpoch(&top)
 	c.emitLocalSwitchClock(&top)

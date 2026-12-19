@@ -45,7 +45,7 @@ func (c *Compiler) collectRecursiveRecords() {
 						continue
 					}
 					v := &recursiveRecordShape{named: named, edge: map[*types.Var]bool{}}
-					valid := true
+					valid, scalarAny := true, false
 					for j := 0; j < st.NumFields(); j++ {
 						field := st.Field(j)
 						t := types.Unalias(field.Type())
@@ -57,6 +57,10 @@ func (c *Compiler) collectRecursiveRecords() {
 							v.edge[field] = true
 							continue
 						}
+						if exactRecursiveEmptyInterface(t) {
+							scalarAny = true
+							continue
+						}
 						if !genericScalar(t) {
 							valid = false
 							break
@@ -64,6 +68,7 @@ func (c *Compiler) collectRecursiveRecords() {
 					}
 					if valid && len(v.edge) != 0 {
 						c.recursiveRecords[named] = v
+						c.recursiveScalarAny = c.recursiveScalarAny || scalarAny
 					}
 				}
 			}

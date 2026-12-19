@@ -1,0 +1,20 @@
+package main
+
+import "fmt"
+
+type Record struct { next *Record; Value any }
+
+//go:noinline
+func observe(p *int) int {
+	*p = 8
+	fmt.Println("effect")
+	return 9
+}
+
+//go:noinline
+func convert(d int, p *int) (any, int) { return 10/d, observe(p) }
+
+func main() {
+	var seen int
+	_, _ = convert(1, &seen)
+}

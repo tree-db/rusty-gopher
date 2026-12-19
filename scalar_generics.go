@@ -301,7 +301,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 
 func (c *Compiler) collectGenericCalls() {
 	c.collectOpenScalarCandidates()
-	if len(c.openScalarAPI) != 0 || c.paddedHexErrorOrder {
+	if len(c.openScalarAPI) != 0 || c.paddedHexErrorOrder || c.recursiveScalarAny {
 		c.collectOpenScalarUnstable()
 	}
 	c.genericDecls = map[*ast.FuncDecl]*genericDecl{}
