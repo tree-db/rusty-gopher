@@ -661,6 +661,17 @@ func (e Emitter) runeRowRead(x ast.Expr, parent ast.Node) bool {
 			return len(call.Args) == 1 && call.Args[0] == x
 		}
 	}
+	if exactFixtureBytes(t) && len(call.Args) == 2 && call.Args[0] == x &&
+		types.Identical(types.Default(info.TypeOf(call.Args[1])), types.Typ[types.Int]) &&
+		exactFixtureBytes(info.TypeOf(call)) {
+		if f := e.c.standardImportedFunc(e.p, call); f != nil && f.Pkg().Path() == "bytes" &&
+			f.Name() == "Repeat" && f.Pkg().Scope().Lookup(f.Name()) == f {
+			// bytes.Repeat consumes contents and allocates an independent
+			// result; it cannot mutate or retain the frozen input header.
+			e.c.testFixtureReadOrder = true
+			return true
+		}
+	}
 	if exactFixtureBytes(t) && e.readonlyTestByteArgument(x, call) {
 		return true
 	}

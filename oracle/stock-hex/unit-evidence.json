@@ -1,0 +1,105 @@
+{
+  "schema": "rusty-gopher-stock-hex-qualification/v1",
+  "toolchains": {
+    "go": "go1.26.3 linux/amd64",
+    "rust": "1.93.1",
+    "append_profile": "go1.26.3-linux-amd64-v1-heap"
+  },
+  "compiler": {
+    "go_source_tree": "67682f2c97dd9647fe3a02786d0d3ef1360da06d",
+    "sha256": "0b93e3ad7f4fae1aae9c3825b382ce08ce48f88408adc27714347e73f4ddd205"
+  },
+  "generated_snapshots": {
+    "generated/go-stock-hex-units": {
+      "files": 21,
+      "rust_files": 11,
+      "canonical_sha256sum_manifest_sha256": "6d0941855fe589794e5b1a5bb57f915d45676e9ce80ad57c00d0c07d4a262f30"
+    },
+    "generated/go-copybuffer": {
+      "files": 13,
+      "rust_files": 7,
+      "canonical_sha256sum_manifest_sha256": "d7dad065ecb45d910aa97107acb7465e1e8853f21036b13a99b74272b3e5a4d9"
+    },
+    "generated/go-test-buffer-list": {
+      "files": 15,
+      "rust_files": 9,
+      "canonical_sha256sum_manifest_sha256": "a6c5252766e6dc564c70ef0092a5bd33a65f5500c9c48b5bdde6972564694027"
+    }
+  },
+  "stock_hex_internal": {
+    "exact_selected_roots": [
+      "TestDecode",
+      "TestDecodeErr",
+      "TestDecodeString",
+      "TestDecodeStringErr",
+      "TestDecoderErr",
+      "TestDump",
+      "TestDumper",
+      "TestDumper_doubleclose",
+      "TestDumper_earlyclose",
+      "TestEncode",
+      "TestEncodeToString",
+      "TestEncoderDecoder"
+    ],
+    "go_passed": 12,
+    "rust_debug_passed": 12,
+    "rust_release_passed": 12,
+    "one_failure_mutations": {
+      "stream-mutant": "TestEncoderDecoder",
+      "encoder-mutant-TestEncode": "TestEncode",
+      "encoder-mutant-TestEncodeToString": "TestEncodeToString",
+      "encoder-mutant-TestEncoderDecoder": "TestEncoderDecoder",
+      "extended-mutant.log": "TestDecode",
+      "mutant": "TestDecodeString",
+      "dump-mutant": "TestDump",
+      "dumper-mutant": "TestDumper"
+    },
+    "fixture_refusals": 10,
+    "trap_effect_refusals": 2,
+    "prior_production_rust_unchanged": true
+  },
+  "stock_hex_stdout_examples_separate": {
+    "go_passed": 6,
+    "rust_debug_passed": 5,
+    "rust_release_passed": 5,
+    "exact_native_selected_roots": [
+      "ExampleDecode",
+      "ExampleDecodeString",
+      "ExampleDump",
+      "ExampleEncode",
+      "ExampleEncodeToString"
+    ],
+    "existing_snapshot_unchanged": true,
+    "not_native": "ExampleDumper",
+    "all_examples_atomic_refusal": {
+      "go": "encoding/hex/example_test.go",
+      "line": 11,
+      "column": 2,
+      "detail": "unsupported import os"
+    }
+  },
+  "copybuffer": {
+    "go_rust_rows_per_profile": 63,
+    "all_three_tapes_sha256": "8bdbd0f8d4f7d324e34e275e4d0fd43c5f0c5d6db126f0d6ccf72ec356ef054c",
+    "atomic_refusals": 9,
+    "direct_optional_fast_methods": "refused",
+    "explicit_typed_masks": "verified",
+    "empty_buffer_panic": "verified Go and both Rust profiles",
+    "baseline_generated_bytes_unchanged": true
+  },
+  "live_buffer_diagnostic": {
+    "compiler_fixture_atomic_refusals": 15,
+    "outcomes": [
+      "Go",
+      "Rust debug",
+      "Rust release"
+    ],
+    "live_numeric_label": "buffer-list \"marked\"+3 -> [255 0 3 4]; want [3 4]",
+    "live_raw_label_bytes_hex": "6275666665722d6c69766520333aff003a646f6e653a25",
+    "positive_test": "TestLive",
+    "deliberately_failing_diagnostic_roots": [
+      "TestRaw",
+      "TestList"
+    ]
+  }
+}

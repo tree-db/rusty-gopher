@@ -51,6 +51,10 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
+	copyBufferDecls map[*ast.AssignStmt]*copyBufferProjection
+	usesCopyBuffer, usesShortWrite bool
+
 	sliceDirectRanges map[*ast.RangeStmt]*sliceDirectRange
 	sliceBackwardRange, sliceForwardRange bool
 
@@ -2959,6 +2963,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "guarded text snapshots or raw text primitives"
 		case e.c.namedSortFuncOrder:
 			guardedBuiltinGraph = "named slices.SortFunc callbacks"
+		case len(e.c.copyBufferCalls) != 0:
+			guardedBuiltinGraph = "proved buffered io.CopyBuffer"
 		case len(e.c.localTestBufferReads) != 0:
 			guardedBuiltinGraph = "local test buffer byte reads"
 		case len(e.c.privateReadOnlyTestBytes) != 0:
@@ -3347,6 +3353,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	if s, ok := s.(*ast.AssignStmt); ok {
+		if p := e.c.copyBufferDecls[s]; p != nil {
+			return "let " + e.object(p.local, p.local.Name()) + " = " + e.eval(p.value, p.target) + ";\n"
+		}
 		if code := e.scopedHashDecl(s); code != "" {
 			return code
 		}
@@ -4197,6 +4206,7 @@ func (c *Compiler) emit() {
 	c.collectStoredStringBytes()
 	c.collectByteBufferViews()
 	c.collectLocalTestBufferContents()
+	c.collectCopyBuffer()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
 	c.collectLocalPrivateRecordTypes()

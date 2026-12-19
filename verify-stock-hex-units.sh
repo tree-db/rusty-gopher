@@ -43,36 +43,25 @@ done
 for x in "${stock[@]}" encoding/hex/example_test.go; do cmp "$gr/src/$x" "$w/go/src/$x"; done
 chmod u+w "$w/go/src/encoding/hex"
 mv -- "$w/go/src/encoding/hex/example_test.go" "$w/unselected-example_test.go"
-omitted=(TestEncoderDecoder)
-selected=(TestEncode TestEncodeToString TestDecode TestDecodeString TestDecodeErr TestDecodeStringErr TestDecoderErr TestDumper TestDumper_doubleclose TestDumper_earlyclose TestDump)
+selected=(TestEncode TestEncodeToString TestDecode TestDecodeString TestDecodeErr TestDecodeStringErr TestDecoderErr TestDumper TestDumper_doubleclose TestDumper_earlyclose TestDump TestEncoderDecoder)
 printf '%s\n' "${selected[@]}" | LC_ALL=C sort >"$w/selected"
-printf '%s\n' "${omitted[@]}" | LC_ALL=C sort >"$w/omitted"
-printf '%s\n' "${selected[@]}" "${omitted[@]}" | LC_ALL=C sort >"$w/full"
-sed -n 's/^--- PASS: \(Test[^ ]*\) .*$/\1/p' "$w/go.units" | LC_ALL=C sort | cmp - "$w/full"
-opts=()
-for name in "${omitted[@]}"; do opts+=(--omit-unit-root "$name"); done
+sed -n 's/^--- PASS: \(Test[^ ]*\) .*$/\1/p' "$w/go.units" | LC_ALL=C sort | cmp - "$w/selected"
 stock() { GOROOT="$w/go" "$c" translate --source "$w/go/src" --stock-stdlib --package ./encoding/hex --tests unit-examples --append-profile "$profile" --postprocess none "$@"; }
-stock "${opts[@]}" --out "$w/crate"
-stock "${opts[@]}" --out "$w/twin"
+stock --out "$w/crate"
+stock --out "$w/twin"
 diff -rq "$w/crate" "$w/twin"
-rc=0
-stock --out "$w/rejected-full" >"$w/full-diagnostic" 2>&1 || rc=$?
-[[ $rc == 2 && ! -e $w/rejected-full && ! -L $w/rejected-full ]]
-grep -Fq '"line":130,"column":26' "$w/full-diagnostic"
-grep -Fq 'nested byte test row permits only value reads' "$w/full-diagnostic"
 python3 -I - "$w" "$gr" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
 w,g=map(Path,sys.argv[1:])
 r=w/'crate'
 want=set((w/'selected').read_text().splitlines())
-omit=set((w/'omitted').read_text().splitlines())
 sel=json.loads((r/'go2rust-test-selection.json').read_text())
 assert sel['mode']=='unit-examples' and sel['package']=='encoding/hex'
 assert {x['name'] for x in sel['roots'] if x['selected']}==want
-assert {x['name'] for x in sel['roots'] if x['kind']=='unit' and not x['selected']}==omit
+assert not [x for x in sel['roots'] if x['kind']=='unit' and not x['selected']]
 assert all(x['go']=='encoding/hex/hex_test.go' and x['line']>0 for x in sel['roots'])
-assert all(x['reason']=='original unit explicitly omitted by --omit-unit-root' for x in sel['roots'] if x['name'] in omit)
+assert json.loads((r/'go2rust-copybuffer-profile.json').read_text())['dispatch']=='plain-buffered'
 man=json.loads((r/'go2rust-manifest.json').read_text())
 assert {x['go']:x['role'] for x in man['files']}=={'encoding/hex/hex.go':'production','encoding/hex/hex_test.go':'test'}
 for row in man['files']:
@@ -87,7 +76,7 @@ for mode in debug release; do
  if [[ $mode == release ]]; then flags=(--release); fi
  PATH="$w/tools" cargo test --lib --offline --locked "${flags[@]}" --manifest-path "$w/crate/Cargo.toml" >"$w/$mode.units" 2>"$w/$mode.cargo"
  sed -n 's/^test .*::g_\(Test[^ ]*\) .* ok$/\1/p' "$w/$mode.units" | LC_ALL=C sort | cmp - "$w/selected"
- grep -q '^test result: ok\. 11 passed; 0 failed; 0 ignored;' "$w/$mode.units"
+ grep -q '^test result: ok\. 12 passed; 0 failed; 0 ignored;' "$w/$mode.units"
 done
 
 # Go diagnostics from a mutant can interleave with libtest's per-test
@@ -114,7 +103,26 @@ assert_native_mutant_failures() {
  printf '%s\n' "$actual" | LC_ALL=C sort | cmp - <(printf '%s\n' "$@" | LC_ALL=C sort)
 }
 
-# The new original root must check the inherited table plus the appended
+# The new original encoder/decoder test must detect broken stream output.
+# Corrupt the actual live write path, and check the exact emitted original.
+cp -a -- "$w/twin" "$w/stream-mutated"
+python3 -I - "$w/stream-mutated/src/go_io.rs" <<'PYSTREAM'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+needle = "dst.write(buf.view(Some(0), Some(hi), None))"
+assert s.count(needle) == 1
+p.write_text(s.replace(needle, "dst.write(Slice::make(hi, None))", 1))
+PYSTREAM
+name=$(sed -n 's/^test \(.*::g_TestEncoderDecoder\) .* ok$/\1/p' "$w/debug.units")
+[[ -n $name ]]
+rc=0
+PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/stream-mutated/Cargo.toml" -- "$name" --exact >"$w/stream-mutant" 2>&1 || rc=$?
+[[ $rc == 101 ]]
+assert_native_mutant_failures "$w/stream-mutant" "$name"
+
+# The original decode unit must check the inherited table plus the appended
 # uppercase row. Corrupt just that row in an isolated generated crate.
 cp -a "$w/twin" "$w/extended-mutant"
 python3 -I - "$w/extended-mutant/src/ported/encoding/hex/hex_test.rs" <<'MUTANT'
@@ -151,8 +159,8 @@ PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Ca
 [[ $rc == 101 ]]
 assert_native_mutant_failures "$w/mutant" "$test_name"
 
-# Independently mutate the production encoder. Both newly admitted original
-# encode units must execute and notice the changed actual output.
+# Independently mutate the production encoder. Check all three named
+# original roots that exercise this encoder, not a Cargo substring filter.
 python3 -I - "$w/crate/src/ported/encoding/hex/hex.rs" <<'PYMUT'
 from pathlib import Path
 import sys
@@ -162,13 +170,15 @@ body=s[start:end]; marker='[48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102,]
 assert body.count(marker)==2
 p.write_text(s[:start]+body.replace(marker, marker.replace('[48,','[71,'),1)+s[end:])
 PYMUT
-rc=0
-PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Cargo.toml" -- g_TestEncode >"$w/encoder-mutants" 2>&1 || rc=$?
-[[ $rc == 101 ]]
-encode=$(sed -n 's/^test \(.*::g_TestEncode\) .* ok$/\1/p' "$w/debug.units")
-encode_string=$(sed -n 's/^test \(.*::g_TestEncodeToString\) .* ok$/\1/p' "$w/debug.units")
-[[ -n $encode && -n $encode_string ]]
-assert_native_mutant_failures "$w/encoder-mutants" "$encode" "$encode_string"
+for root in TestEncode TestEncodeToString TestEncoderDecoder; do
+ name=$(awk -v suffix="::g_$root" '$1=="test" && $2 ~ (suffix "$") && $NF=="ok" {print $2}' "$w/debug.units")
+ [[ -n $name && $name != *$'\n'* ]]
+ rc=0
+ log="$w/encoder-mutant-$root"
+ PATH="$w/tools" cargo test --lib --offline --locked --manifest-path "$w/crate/Cargo.toml" -- "$name" --exact >"$log" 2>&1 || rc=$?
+ [[ $rc == 101 ]]
+ assert_native_mutant_failures "$log" "$name"
+done
 
 # The original Dump test must exercise the actual production output.
 cp -a -- "$w/twin" "$w/dump-mutated"
@@ -380,4 +390,8 @@ if [[ -n ${HEX_UNITS_ARCHIVE:-} ]]; then
  mkdir -- "$HEX_UNITS_ARCHIVE"
  cp -a "$w/twin/." "$HEX_UNITS_ARCHIVE/"
 fi
-echo 'PASS: all 12 stock Hex units in Go, 11 original units in Go-free Rust debug/release, uppercase row, encoder, dump, fixture and flush mutants rejected, 10 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'
+if [[ -n ${HEX_UNITS_RECEIPTS:-} ]]; then
+ mkdir -- "$HEX_UNITS_RECEIPTS"
+ cp -- "$w/"{go.units,debug.units,release.units,selected,stream-mutant,extended-mutant.log,mutant,encoder-mutant-TestEncode,encoder-mutant-TestEncodeToString,encoder-mutant-TestEncoderDecoder,dump-mutant,dumper-mutant,quote.rows} "$HEX_UNITS_RECEIPTS/"
+fi
+echo 'PASS: all 12 stock Hex units in Go, 12 original units in Go-free Rust debug/release, uppercase row, encoder, dump, fixture, flush and streaming mutants rejected, 10 atomic fixture and 2 trap/effect refusals, 7 exact byte/string diagnostic lines'

@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "buffer.go",
+      "rust": "src/ported/buffer.rs",
+      "package": "example.org/live-buffer-test",
+      "role": "production",
+      "sha256": "c0a4728a3a230f55276b7f4a9f872e01438b4e4e5d46e137e186e960df03036c"
+    },
+    {
+      "go": "buffer_test.go",
+      "rust": "src/ported/buffer_test.rs",
+      "package": "example.org/live-buffer-test",
+      "role": "test",
+      "sha256": "89170796c1634e1d73a03285994df9167b2f8135b18e3d09037b031cf8965928"
+    }
+  ],
+  "not_selected": null
+}

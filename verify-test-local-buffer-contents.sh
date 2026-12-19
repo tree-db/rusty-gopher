@@ -55,10 +55,22 @@ func TestRaw(t *testing.T) {
  field := "done"
  t.Errorf("buffer-live %d:%s:%s:%%", 3, out.Bytes(), field)
 }
+type message struct{ tag string }
+func TestList(t *testing.T) {
+ var out bx.Buffer
+ write(&out, []byte("\xff\x00"))
+ label := message{tag: "marked"}
+ want := []byte("\x03\x04")
+ write(&out, want)
+ t.Errorf("buffer-list %q+%d -> %v; want %v", label.tag, 3, out.Bytes(), want)
+}
 GO
 (cd "$w/positive"; go test -p 1 -gcflags=all=-d=variablemakethreshold=0 -run '^TestLive$' -count=1 .)
 rc=0
 (cd "$w/positive"; go test -p 1 -gcflags=all=-d=variablemakethreshold=0 -run '^TestRaw$' -count=1 .) >"$w/go.raw" 2>&1 || rc=$?
+[[ $rc == 1 ]]
+rc=0
+(cd "$w/positive"; go test -p 1 -gcflags=all=-d=variablemakethreshold=0 -run '^TestList$' -count=1 .) >"$w/go.list" 2>&1 || rc=$?
 [[ $rc == 1 ]]
 "$c" translate --source "$w/positive" --package . --tests unit-examples --append-profile "$profile" --postprocess none --out "$w/rust"
 python3 - "$w/rust/go2rust-stdlib-adapters.json" <<'PY'
@@ -77,6 +89,9 @@ for mode in debug release; do
  rc=0; native "${args[@]}" -- g_TestRaw --nocapture >"$w/$mode.raw" 2>&1 || rc=$?
  [[ $rc == 101 ]]
  grep -q 'test result: FAILED. 0 passed; 1 failed;' "$w/$mode.raw"
+ rc=0; native "${args[@]}" -- g_TestList --nocapture >"$w/$mode.list" 2>&1 || rc=$?
+ [[ $rc == 101 ]]
+ grep -q 'test result: FAILED. 0 passed; 1 failed;' "$w/$mode.list"
 done
 python3 - "$w" <<'PY'
 from pathlib import Path
@@ -85,10 +100,12 @@ p=Path(sys.argv[1])
 for k in ('go','debug','release'):
  vals=re.findall(b'buffer-live [^\n]*', (p/(k+'.raw')).read_bytes())
  assert vals==[b'buffer-live 3:\xff\x00:done:%'], (k,vals)
+ vals=re.findall(b'buffer-list [^\n]*', (p/(k+'.list')).read_bytes())
+ assert vals==[b'buffer-list "marked"+3 -> [255 0 3 4]; want [3 4]'], (k,vals)
 PY
 
 safe='var b bytes.Buffer; b.Write([]byte("x")); want:=[]byte("x"); if !bytes.Equal(want,b.Bytes()) { t.Fatal("bad view") }'
-for n in alias reslice mutation cap effectful equalcall wrongformat capture testshadow order cold-paren default production; do
+for n in alias reslice mutation cap effectful effectful-list indirect-field equalcall wrongformat capture testshadow order cold-paren default production; do
  new "$n"
  case "$n" in
   alias) body='v:=b.Bytes(); if len(v)!=1 { t.Fatal("length") }' ;;
@@ -96,6 +113,8 @@ for n in alias reslice mutation cap effectful equalcall wrongformat capture test
   mutation) body='b.Bytes()[0]=7' ;;
   cap) body='if cap(b.Bytes())<1 { t.Fatal("capacity") }' ;;
   effectful) body='t.Errorf("%s %s",b.Bytes(),Forward(want))' ;;
+  effectful-list) body='t.Errorf("%v %v",b.Bytes(),Forward(want))' ;;
+  indirect-field) body='type note struct { value string }; v:=&note{value:"x"}; t.Errorf("%q %v",v.value,b.Bytes())' ;;
   equalcall) body='_ = bytes.Equal(b.Bytes(), Forward(want))' ;;
   wrongformat) body='t.Errorf("%q",b.Bytes())' ;;
   capture) body='func(){if !bytes.Equal(want,b.Bytes()) { t.Fatal("capture") }}()' ;;
@@ -151,4 +170,12 @@ GO
   *) grep -Eq 'bytes.Buffer.Bytes requires|owned bytes.Buffer.Bytes must be' "$w/$n.log" || { cat "$w/$n.log"; exit 1; } ;;
  esac
 done
-echo 'PASS: exact live writer state and raw Go/Rust diagnostic; 13 atomic out-of-scope refusals'
+if [[ -n ${BUFFER_CONTENTS_ARCHIVE:-} ]]; then
+ mkdir -- "$BUFFER_CONTENTS_ARCHIVE"
+ mkdir -- "$BUFFER_CONTENTS_ARCHIVE/generated"
+ for item in "$w"/rust/*; do
+  [[ ${item##*/} == target ]] || cp -a -- "$item" "$BUFFER_CONTENTS_ARCHIVE/generated/"
+ done
+ cp -- "$w/"{go.raw,go.list,debug.raw,debug.list,release.raw,release.list,debug.live,release.live} "$w/"*.log "$BUFFER_CONTENTS_ARCHIVE/"
+fi
+echo 'PASS: exact live writer state and raw/numeric Go/Rust diagnostics; 15 atomic out-of-scope refusals'

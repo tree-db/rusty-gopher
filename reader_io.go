@@ -163,6 +163,12 @@ func (e Emitter) ioSentinel(n *ast.SelectorExpr) string {
 	case "EOF":
 		e.c.usesReaderIO = true
 		return "crate::go_io::eof()"
+	case "ErrShortWrite":
+		if len(e.c.copyBufferCalls) == 0 {
+			e.reject(n, "io.ErrShortWrite requires a proved buffered io.CopyBuffer graph")
+		}
+		e.c.usesReaderIO, e.c.usesShortWrite = true, true
+		return "crate::go_io::short_write()"
 	case "ErrUnexpectedEOF":
 		e.c.usesReaderIO = true
 		return "crate::go_io::unexpected_eof()"
@@ -293,6 +299,8 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		adapter = "new_string_reader"
 	case "io.NewSectionReader":
 		adapter = "new_section_reader"
+	case "io.CopyBuffer":
+		return e.emitCopyBuffer(n, f), true
 	case "io.ReadFull":
 		adapter = "read_full"
 	case "io.ReadAll":
@@ -411,6 +419,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			stamp.Provided = append(stamp.Provided, "io.ReadAll (pinned Go 1.26.3 heap profile)")
 			c.checkReadAllSource()
 		}
+		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)
 		c.files["src/go_io.rs"] = c.taggedIORuntime(rt)
 	}
 	if c.usesStringRepeat {

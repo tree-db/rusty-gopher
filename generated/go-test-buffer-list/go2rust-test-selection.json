@@ -1,0 +1,31 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "example.org/live-buffer-test",
+  "roots": [
+    {
+      "name": "TestLive",
+      "kind": "unit",
+      "line": 9,
+      "go": "buffer_test.go",
+      "package": "example.org/live-buffer-test",
+      "selected": true
+    },
+    {
+      "name": "TestRaw",
+      "kind": "unit",
+      "line": 26,
+      "go": "buffer_test.go",
+      "package": "example.org/live-buffer-test",
+      "selected": true
+    },
+    {
+      "name": "TestList",
+      "kind": "unit",
+      "line": 33,
+      "go": "buffer_test.go",
+      "package": "example.org/live-buffer-test",
+      "selected": true
+    }
+  ]
+}

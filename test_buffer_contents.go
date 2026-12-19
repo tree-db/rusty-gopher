@@ -130,7 +130,18 @@ func (e Emitter) localTestBufferFormat(n *ast.CallExpr, arg ast.Expr, test *type
 	if f == nil || f.Kind() != constant.String {
 		return false
 	}
-	format, pos, found := constant.StringVal(f), 1, false
+	format := constant.StringVal(f)
+	return e.localTestBufferFormatOperands(n, arg, format, false) ||
+		e.localTestBufferFormatOperands(n, arg, format, true)
+}
+
+// The existing %s shape is unchanged. Bare %v renders an exact byte
+// slice's live contents with the same native diagnostic. Its siblings
+// may additionally read one plain field of a local value record; no
+// pointer traversal, callbacks, or custom formatting hooks are added.
+func (e Emitter) localTestBufferFormatOperands(n *ast.CallExpr, arg ast.Expr, format string, list bool) bool {
+	info := e.p.Info
+	pos, found := 1, false
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
 			continue
@@ -148,14 +159,22 @@ func (e Emitter) localTestBufferFormat(n *ast.CallExpr, arg ast.Expr, test *type
 		x := n.Args[pos]
 		pos++
 		if x == arg {
-			if format[i] != 's' {
+			want := byte('s')
+			if list {
+				want = 'v'
+			}
+			if format[i] != want {
 				return false
 			}
 			found = true
 			continue
 		}
-		switch ast.Unparen(x).(type) {
+		switch x := ast.Unparen(x).(type) {
 		case *ast.Ident, *ast.BasicLit:
+		case *ast.SelectorExpr:
+			if !list || !e.localTestBufferPlainField(x) {
+				return false
+			}
 		default:
 			return false
 		}
@@ -171,9 +190,30 @@ func (e Emitter) localTestBufferFormat(n *ast.CallExpr, arg ast.Expr, test *type
 			if !(ok && b.Info()&types.IsString != 0 || exactFixtureBytes(ty)) {
 				return false
 			}
+		case 'q', 'v':
+			if !list || !types.Identical(types.Default(ty), types.Typ[types.String]) && !exactFixtureBytes(ty) {
+				return false
+			}
 		default:
 			return false
 		}
 	}
 	return found && pos == len(n.Args)
+}
+
+func (e Emitter) localTestBufferPlainField(x *ast.SelectorExpr) bool {
+	m := e.p.Info.Selections[x]
+	if m == nil || m.Kind() != types.FieldVal || m.Indirect() || len(m.Index()) != 1 {
+		return false
+	}
+	id, ok := ast.Unparen(x.X).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, _ := e.p.Info.Uses[id].(*types.Var)
+	if v == nil || v.Pkg() == nil || v.Parent() == v.Pkg().Scope() {
+		return false
+	}
+	_, value := v.Type().Underlying().(*types.Struct)
+	return value
 }
