@@ -1,0 +1,13 @@
+app,case,mode,go,before,after
+bloom-keycursor,0,time,75.109,98.328,101.509
+bloom-keycursor,0,alloc,0.0,0.0,0.0
+bloom-keycursor,4,time,30.583,86.545,44.797
+bloom-keycursor,4,alloc,0.0,0.0,0.0
+bloom-keycursor,16,time,29.166,165.129,48.873
+bloom-keycursor,16,alloc,0.0,0.0,0.0
+bloom-keycursor,64,time,82.467,538.664,78.439
+bloom-keycursor,64,alloc,0.0,0.0,0.0
+bloom-keycursor,255,time,284.893,2065.136,262.766
+bloom-keycursor,255,alloc,0.0,0.0,0.0
+bloom-keycursor,1024,time,1173.747,8105.048,872.675
+bloom-keycursor,1024,alloc,0.0,0.0,0.0

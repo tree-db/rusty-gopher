@@ -122,34 +122,36 @@ g_trailer = {let _g_view_host = &((g_overall).clone()); let _g_view_bound0 = ((g
 return ((g_overall).clone(), (g_trailer).clone());
 }
 pub fn g_hash(mut g_b: crate::go_slice::Slice<u8>) -> u32 {
-let mut g_h: u32 = ((3164544308u32) ^ ((((g_b).clone()).len()).wrapping_mul((3332679571i64)) as u32));
+g_b.with_values(|mut _g_byte_cursor| {
+let mut g_h: u32 = ((3164544308u32) ^ (((_g_byte_cursor.len() as i64)).wrapping_mul((3332679571i64)) as u32));
 {
-'go_loop_2791: while (((g_b).clone()).len() >= (4i64)) {
+'go_loop_2791: while ((_g_byte_cursor.len() as i64) >= (4i64)) {
 'go_body_2791: {
-g_h = g_h.wrapping_add(((((((g_b).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")) as u32) | { let _gsval: u32 = (((g_b).clone()).get(usize::try_from((1i64)).expect("slice bound out of range")) as u32); let _gscount = u64::try_from((8u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } }) | { let _gsval: u32 = (((g_b).clone()).get(usize::try_from((2i64)).expect("slice bound out of range")) as u32); let _gscount = u64::try_from((16u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } }) | { let _gsval: u32 = (((g_b).clone()).get(usize::try_from((3i64)).expect("slice bound out of range")) as u32); let _gscount = u64::try_from((24u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } }));
+g_h = g_h.wrapping_add((((((*_g_byte_cursor.get(0usize).unwrap_or_else(|| panic!("slice index out of range"))) as u32) | { let _gsval: u32 = ((*_g_byte_cursor.get(1usize).unwrap_or_else(|| panic!("slice index out of range"))) as u32); let _gscount = u64::try_from((8u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } }) | { let _gsval: u32 = ((*_g_byte_cursor.get(2usize).unwrap_or_else(|| panic!("slice index out of range"))) as u32); let _gscount = u64::try_from((16u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } }) | { let _gsval: u32 = ((*_g_byte_cursor.get(3usize).unwrap_or_else(|| panic!("slice index out of range"))) as u32); let _gscount = u64::try_from((24u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } }));
 g_h = g_h.wrapping_mul((3332679571u32));
 g_h = g_h ^ ({ let _gsval: u32 = g_h; let _gscount = u64::try_from((16u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shr(_gscount as u32) } });
 }
-g_b = {let _g_view_host = &((g_b).clone()); let _g_view_bound0 = (4i64); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)};
+_g_byte_cursor = _g_byte_cursor.get(4usize..).unwrap_or_else(|| panic!("slice bounds out of range"));
 }
 }
 'go_switch_2926: {
-let _g_switch_tag: i64 = ((g_b).clone()).len();
+let _g_switch_tag: i64 = (_g_byte_cursor.len() as i64);
 let _g_switch_entry: usize = if (_g_switch_tag == ((3i64))) { 0 } else if (_g_switch_tag == ((2i64))) { 1 } else if (_g_switch_tag == ((1i64))) { 2 } else { 3 };
 if _g_switch_entry == 0 {
-g_h = g_h.wrapping_add({ let _gsval: u32 = (((g_b).clone()).get(usize::try_from((2i64)).expect("slice bound out of range")) as u32); let _gscount = u64::try_from((16u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } });
+g_h = g_h.wrapping_add({ let _gsval: u32 = ((*_g_byte_cursor.get(2usize).unwrap_or_else(|| panic!("slice index out of range"))) as u32); let _gscount = u64::try_from((16u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } });
 }
 if _g_switch_entry <= 1 {
-g_h = g_h.wrapping_add({ let _gsval: u32 = (((g_b).clone()).get(usize::try_from((1i64)).expect("slice bound out of range")) as u32); let _gscount = u64::try_from((8u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } });
+g_h = g_h.wrapping_add({ let _gsval: u32 = ((*_g_byte_cursor.get(1usize).unwrap_or_else(|| panic!("slice index out of range"))) as u32); let _gscount = u64::try_from((8u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shl(_gscount as u32) } });
 }
 if _g_switch_entry <= 2 {
-g_h = g_h.wrapping_add((((g_b).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")) as u32));
+g_h = g_h.wrapping_add(((*_g_byte_cursor.get(0usize).unwrap_or_else(|| panic!("slice index out of range"))) as u32));
 g_h = g_h.wrapping_mul((3332679571u32));
 g_h = g_h ^ ({ let _gsval: u32 = g_h; let _gscount = u64::try_from((24u64)).expect("negative shift"); if _gscount >= u32::BITS as u64 { 0u32 } else { _gsval.wrapping_shr(_gscount as u32) } });
 break 'go_switch_2926;
 }
 }
 return g_h;
+})
 }
 #[allow(non_camel_case_types)]
 pub type g_FilterPolicy = i64;

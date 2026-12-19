@@ -1,0 +1,20 @@
+use go2rust_output::{go_slice::Slice, MODULE::*};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+fn safe(f:impl FnOnce()->i64, msg:&str)->i64{
+    match catch_unwind(AssertUnwindSafe(f)){Ok(n)=>n,Err(e)=>{
+        let s=e.downcast_ref::<&str>().copied();
+        assert_eq!(s,Some(msg));-7777}}
+}
+fn run(buf:&Slice<u8>,v:&Slice<u8>){
+    let s=g_Step(v.clone());let g=safe(||g_GetTrap(v.clone()),"slice index out of range");
+    let p=safe(||g_ViewTrap(v.clone()),"slice bounds out of range");
+    let x=g_Capacity(v.clone());let y=g_Mutate(v.clone());
+    print!("{s}:{g}:{p}:{x}:{y}:");for b in buf.to_vec(){print!("{b:02x}")};println!()
+}
+fn main(){std::panic::set_hook(Box::new(|_|{}));
+ let nil:Slice<u8>=Default::default();run(&nil,&nil);
+ for n in 0..=48 {for off in 0..=3 {for slack in 0..=2{
+   let buf=Slice::literal((0..n+off+slack+1).map(|i|(i*13+n*3+77) as u8).collect());
+   let v=buf.view(Some(off),Some(off+n),Some(off+n+slack));run(&buf,&v);
+   if n>0 {buf.set(off,buf.get(off)^0x55)};run(&buf,&v)
+ }}}}

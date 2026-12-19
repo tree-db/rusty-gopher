@@ -1,0 +1,28 @@
+package main
+
+import (
+	c "example.test/cursor"
+	"fmt"
+)
+
+func safe(f func()int)(n int){
+	defer func(){ if recover()!=nil {n=-7777} }()
+	return f()
+}
+func run(buf,v []byte){
+	s:=c.Step(v)
+	g,p:=safe(func()int{return c.GetTrap(v)}),safe(func()int{return c.ViewTrap(v)})
+	x,y:=c.Capacity(v),c.Mutate(v)
+	fmt.Printf("%d:%d:%d:%d:%d:",s,g,p,x,y)
+	for _,b:=range buf{fmt.Printf("%02x",b)};fmt.Println()
+}
+func main(){
+	run(nil,nil)
+	for n:=0;n<=48;n++ {for off:=0;off<=3;off++{for slack:=0;slack<=2;slack++{
+		buf:=make([]byte,n+off+slack+1)
+		for i:=range buf {buf[i]=byte(i*13+n*3+77)}
+		v:=buf[off:off+n:off+n+slack]
+		run(buf,v)
+		if n>0 {buf[off]^=0x55};run(buf,v)
+	}}}
+}
