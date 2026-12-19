@@ -31,6 +31,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = privateIntSnapshotFeature
 	case len(c.indexedReadonlyPointers) != 0:
 		feature = indexedReadonlyPointerFeature
+	case c.testRecordVectorGraph:
+		feature = testRecordVectorFeature
 	case len(c.inlineTestBoolCalls) != 0:
 		feature = "inline test bool callbacks"
 	case c.mutableRecordOrder:

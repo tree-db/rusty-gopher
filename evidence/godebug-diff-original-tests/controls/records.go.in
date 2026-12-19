@@ -1,0 +1,3 @@
+package records
+type Cell struct { Tag int; Text []string; Raw []byte }
+func computed() Cell { return Cell{Tag:99} }

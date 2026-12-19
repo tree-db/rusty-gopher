@@ -53,6 +53,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	testRecordVectorGraph bool
+	keyedTestRecordVectors map[*ast.CompositeLit]*testRecordVectorLiteral
 	indexedReadonlyPointers map[*ast.CallExpr]indexedReadonlyPointerSite
 	indexedRecordSliceFields map[*ast.AssignStmt]*indexedRecordSliceField
 	privateIntSnapshotDecls map[ast.Stmt]bool
@@ -1906,6 +1908,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			body.WriteString("_ga}")
 			return body.String()
 		}
+		if out := e.emitKeyedTestRecordVector(n); out != "" {
+			return out
+		}
 		if q := e.sliceType(t, n); q != nil {
 			e.checkNamedPanicOperands(n.Elts, "composite literal mixes calls with potentially trapping operands")
 			var a []string
@@ -2349,6 +2354,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			return code
 		}
 		if code := e.stringCursorCall(n); code != "" {
+			return code
+		}
+		if code, ok := e.literalExampleTrimSpace(n); ok {
 			return code
 		}
 		if op := e.c.stringTransformCalls[n]; op != 0 {
@@ -3347,6 +3355,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = indexedRecordSliceFieldFeature
 		case len(e.c.indexedReadonlyPointers) != 0:
 			guardedBuiltinGraph = indexedReadonlyPointerFeature
+		case e.c.testRecordVectorGraph:
+			guardedBuiltinGraph = testRecordVectorFeature
 		case e.c.processInputGraph():
 			guardedBuiltinGraph = processInputFeature
 		case e.c.literalRegexpGraph():
@@ -4860,6 +4870,7 @@ func (c *Compiler) emit() {
 	c.collectRecords()
 	c.collectPointerValueMethodOrder()
 	c.collectTestAggregateSliceOrder()
+	c.collectTestRecordVectors()
 	c.collectPlainAliasOrder()
 	c.collectSortInterfaceOrder()
 	c.collectFixedRecordTables()

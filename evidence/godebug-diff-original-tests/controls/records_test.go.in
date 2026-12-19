@@ -1,0 +1,33 @@
+package records
+import("reflect"; "testing")
+func TestRecordVector(t *testing.T) {
+    cases := []struct{ name string; rows []Cell }{
+        {name:"sparse", rows:[]Cell{
+            3:{Tag:4, Text:[]string{}},
+            0:{Tag:1, Text:[]string{"one"}, Raw:[]byte{0xff}},
+            {Tag:2, Text:nil},
+        }},
+        {name:"empty",rows:[]Cell{}},
+        {name:"nil"},
+    }
+    for _, row := range cases {
+        t.Run(row.name, func(t *testing.T) {
+            if row.name == "empty" {
+                if row.rows == nil || len(row.rows) != 0 || cap(row.rows) != 0 { t.Fatal("bad empty vector") }
+                return
+            }
+            if row.name == "nil" {
+                if row.rows != nil { t.Fatal("bad nil vector") }
+                return
+            }
+            if row.rows == nil || len(row.rows) != 4 || cap(row.rows) != 4 { t.Fatal("wrong sparse length/capacity") }
+            a, b, missing, last := row.rows[0], row.rows[1], row.rows[2], row.rows[3]
+            if a.Tag != 1 || b.Tag != 2 || missing.Tag != 0 || last.Tag != 4 { t.Fatal("wrong keyed or zero row") }
+            if b.Text != nil || missing.Text != nil || last.Text == nil || len(last.Text) != 0 { t.Fatal("inner nil/empty distinction") }
+            a.Text[0] = "shared"
+            a.Tag = 5
+            got := row.rows[0]
+            if got.Tag != 1 || !reflect.DeepEqual(got.Text, []string{"shared"}) || got.Raw[0] != 0xff { t.Fatalf("copy or backing mismatch: %v", got.Text) }
+        })
+    }
+}
