@@ -172,7 +172,7 @@ func (c *Compiler) leafShadowedWordGlobals(p *Package, f *ast.File) map[*types.V
 				}
 				m, _ := v.Type().(*types.Map)
 				if (c.numericWordRecordOrder && c.numericWordRecord(t)) || ((c.testFixtureReadOrder || c.mixedLocalByteOrder) && goError(v.Type())) ||
-					e.privateStaticStringMap(v, m) {
+					e.privateStaticStringMap(v, m) || c.staticNominalStringTables[v] {
 					globals[id.Name] = v
 				}
 			}
@@ -196,6 +196,8 @@ func (e Emitter) wordGlobalLeafSymbol(v *types.Var) (leaf, reexport string) {
 		leaf = "_g_word_global_" + public
 		if goError(v.Type()) {
 			leaf = "_g_test_error_global_" + public
+		} else if e.c.staticNominalStringTables[v] {
+			leaf = "_g_static_nominal_string_map_" + public
 		} else if m, ok := v.Type().(*types.Map); ok && e.privateStaticStringMap(v, m) {
 			leaf = "_g_static_string_map_" + public
 		}

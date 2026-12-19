@@ -111,6 +111,13 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			e.reject(x, "Go binary32 formatting not lowered")
 		}
 		kind, stringer := e.formatExtension(d, typ, diagnostics)
+		if m := e.c.nominalTextErrors[n]; m != nil && d.verb == 's' {
+			if diagnostics || wrapping || !e.production() || e.example || e.genericName != "" {
+				e.reject(n, nominalTextErrorFeature+" requires an ordinary production site")
+			}
+			typ = types.Unalias(typ)
+			kind, stringer = stringerFormat, m
+		}
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
 		if goBytes(typ) && (d.verb == 'q' || diagnostics && (d.verb == 'v' || d.verb == 's' || d.verb == 'x')) {
 			e.c.noteByteContentsArgument(x)
