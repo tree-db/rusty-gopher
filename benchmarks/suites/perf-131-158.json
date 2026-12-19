@@ -1,0 +1,96 @@
+{
+  "after": {
+    "commit": "399c1e0e7338259685672416b5b62ae20938b577",
+    "source_surrogates": [
+      "ac7513044a1dd08158f2826a26cfaf67f6bd1649"
+    ],
+    "tree": "0fe63d41fa0a86331f0ec519fd38a6d5da696711"
+  },
+  "before": {
+    "commit": "5d326dad1f28123003d10853555fd9140ebbfbe8",
+    "source_surrogates": [
+      "957f7b4e2a3c1ba2940fded9944583f61d872ee9"
+    ],
+    "tree": "7a45a870fd74d6e9182424baf701caf0c8bc042a"
+  },
+  "cases": {
+    "edit-row": {
+      "format": "app-plan",
+      "generated_sha256": {
+        "after": "56dd61e9b1bc0e6fbd3af07318d3658516a398ec85cc68acf949bc945196d34b",
+        "before": "1ea341c8478444f43c41b71926816a7fd7aa143b5332b56d5be6722b00580e97"
+      },
+      "input": {
+        "levenshtein": "6579544c9ee6fbf5c759cc05249a0c400686a940f9da7b122df830a35a375487"
+      },
+      "manifest": "upstream/levenshtein-v102/SHA256SUMS",
+      "scale": 0.4
+    },
+    "glob-literal": {
+      "format": "app-plan",
+      "generated_sha256": {
+        "after": "199a78a65a77c160b66e8c1fd292c2f8830f4f5db960721a228c46696bf7d83b",
+        "before": "0457d1b10f65fc20b2a801f89917d451295d8d8e6b0be03394487f8ecbc76276"
+      },
+      "input": {
+        "glob": "481d5f02e5dc6a58565e3f32478b03e8ab079eccd6f2d64d3a9157f25342e83b"
+      },
+      "manifest": "oracle/go-glob/sources.sha256",
+      "scale": 0.4
+    },
+    "pgio-append": {
+      "calls": 120000,
+      "format": "pgx-append",
+      "generated_sha256": {
+        "after": "9bb768a2f5a30313c3bb4956a67d4d6c46ce9a23ffcde4055bf086e8b88d775f",
+        "before": "6f8f2bde8c3822c1b3463bc059290f55a39f572ea18b806112400d4b186c9448"
+      },
+      "input": "6b5e83a8a8c3341bfafe608d8499964ac24de31ac90f583188c97cccaf2717f3",
+      "manifest": "upstream/jackc-pgx-pgio-e2af963/SHA256SUMS"
+    },
+    "pgio-cstrings": {
+      "format": "app-plan",
+      "generated_sha256": {
+        "after": "5e21d2d9f88c6b4b6bfd0982bd4bafa49d4090626dc949c59ae86211591a6e43",
+        "before": "bde80ce80bd20d06849a70b1cc8b6f44238633107c0c16c91cd8b0b93058ee9f"
+      },
+      "input": {
+        "pgio-cstrings": "6b5e83a8a8c3341bfafe608d8499964ac24de31ac90f583188c97cccaf2717f3"
+      },
+      "manifest": "upstream/jackc-pgx-pgio-e2af963/SHA256SUMS",
+      "scale": 0.4
+    },
+    "strcase-byte-range": {
+      "format": "app-plan",
+      "generated_sha256": {
+        "after": "40cf0e481e5daef39ef5eda83d02572c9bcbf58a5695f20f769165da21056a94",
+        "before": "62afb59b38ed841e601b3c4120df906fb6d5ba040b4645e17484fe80abba2325"
+      },
+      "input": {
+        "strcase": "381491be4db9fdf3479137d2e65f8229df0db63647fb00aa93020c98286d4a28"
+      },
+      "manifest": "upstream/strcase-v010/SHA256SUMS",
+      "scale": 0.4
+    },
+    "strictjson-borrow": {
+      "format": "app-plan",
+      "generated_sha256": {
+        "after": "89b5929b8879ba82a89144b2cdbb108450ebd286cd14f3027940ecc2fbe18e04",
+        "before": "a4e05da86555d18b0f152e2b3152415457a143584847648c6af8e05547ab5e11"
+      },
+      "input": {
+        "strictjson-borrow": "c6da27418e0c45cddd04ddd1cdb4f57af3d2fa6f90e4ed6dc8e82e82e85668c8"
+      },
+      "manifest": "benchmarks/strictjson-borrow/SHA256SUMS",
+      "scale": 0.4
+    }
+  },
+  "compiler_sha256": {
+    "after": "58cc956973f95a21227b24c0caab35689553c6d7bf86e9f182cb6f19b4dcd29b",
+    "before": "21b5ff73a7db844aca032e0657a3d20bf031feb87d898adf7e7dd4d5c665cda2"
+  },
+  "go": "go version go1.26.3 linux/amd64",
+  "rounds": 6,
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "schema": "rusty-gopher-sweep/v1"
+}
