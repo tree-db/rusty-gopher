@@ -163,10 +163,27 @@ def absolute_proc_path(s):
     return p if p.anchor == "/" and ".." not in p.parts else None
 
 
+def is_unified_cgroup_root(node, read):
+    # A private cgroup namespace can also spell its delegated mount root "/".
+    # The cgroup core interface identifies the genuine hierarchy root:
+    # controllers exists on all cgroups, but type only on non-root cgroups.
+    try:
+        read(node/"cgroup.controllers")
+    except (OSError, ValueError):
+        return False
+    try:
+        read(node/"cgroup.type")
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
 def mounted_cpu_quota(cgroups, mountinfo, read):
-    def result(status, levels=(), visible=0, effective=None):
+    def result(status, levels=(), visible=0, effective=None, root_na=False):
         return {"status": status, "cpu_max_levels": list(levels), "visible_levels_expected": visible,
-                "effective_visible_cores": effective}
+                "effective_visible_cores": effective, "root_cpu_max_not_applicable": root_na}
 
     paths = [line[3:] for line in cgroups.splitlines() if line.startswith("0::")]
     process = absolute_proc_path(paths[0]) if len(paths) == 1 else None
@@ -185,7 +202,7 @@ def mounted_cpu_quota(cgroups, mountinfo, read):
             within_mount = process.relative_to(root)
         except ValueError:
             continue
-        mounts.append((len(root.parts), Path(mount), within_mount))
+        mounts.append((len(root.parts), Path(mount), within_mount, root == PurePosixPath("/")))
     if not mounts:
         return result("unresolved")
     # Prefer the view exposing the most of the ancestor chain, not a
@@ -193,12 +210,13 @@ def mounted_cpu_quota(cgroups, mountinfo, read):
     # equivalent views, accept a complete read from any mount.
     widest = min(row[0] for row in mounts)
     partial = result("unresolved")
-    for depth, mount, within in mounts:
+    for depth, mount, within, root_path in mounts:
         if depth != widest:
             continue
         node = mount.joinpath(*within.parts)
         count = len(within.parts)+1
         levels, finite = [], []
+        root_na = False
         while True:
             try:
                 limit, period = read(node/"cpu.max").split()
@@ -209,16 +227,21 @@ def mounted_cpu_quota(cgroups, mountinfo, read):
                         raise ValueError("invalid quota")
                     finite.append(int(limit)/int(period))
                 levels.append(f"{limit} {period}")
+            except FileNotFoundError:
+                if node == mount and root_path:
+                    root_na = is_unified_cgroup_root(node, read)
             except (OSError, ValueError):
                 pass
             if node == mount:
                 break
             node = node.parent
-        if len(levels) == count:
+        accounted = len(levels) + int(root_na)
+        if accounted == count:
             return result("verified-limited" if finite else "verified-unlimited",
-                          levels, count, min(finite) if finite else None)
-        if not partial["visible_levels_expected"] or len(levels) > len(partial["cpu_max_levels"]):
-            partial = result("unresolved", levels, count)
+                          levels, count, min(finite) if finite else None, root_na)
+        prior = len(partial["cpu_max_levels"]) + int(partial["root_cpu_max_not_applicable"])
+        if not partial["visible_levels_expected"] or accounted > prior:
+            partial = result("unresolved", levels, count, root_na=root_na)
     return partial
 
 
@@ -426,7 +449,8 @@ def self_test():
         return lambda path: {cg_mount/"cpu.max":parent, cg_mount/"job/cpu.max":job}[path]
     two = mounted_cpu_quota(groups, mi, read_with("200000 100000"))
     need(two == {"status":"verified-limited", "effective_visible_cores":2,
-                 "cpu_max_levels":["max 100000","200000 100000"], "visible_levels_expected":2},
+                 "cpu_max_levels":["max 100000","200000 100000"], "visible_levels_expected":2,
+                 "root_cpu_max_not_applicable":False},
          "did not resolve delegated mount and limiting ancestor")
     unlimited = mounted_cpu_quota(groups, mi, read_with("max 100000"))
     need(unlimited["status"] == "verified-unlimited" and unlimited["effective_visible_cores"] is None
@@ -436,6 +460,48 @@ def self_test():
     need(partial["status"] == unknown["status"] == "unresolved" and
          partial["visible_levels_expected"] == 2 and partial["cpu_max_levels"] == ["max 100000"] and
          unknown["visible_levels_expected"] == 0, "missing/other mount must not look unlimited")
+    root_mount = "42 3 0:26 / /mount/root rw - cgroup2 cgroup rw\n"
+    root_dir = Path("/mount/root")
+    core = {root_dir/"cgroup.controllers": "cpu io memory", root_dir/"job/cpu.max": "200000 100000"}
+    def fake(files, denied=()):
+        def read(path):
+            if path in denied:
+                raise PermissionError(path)
+            if path not in files:
+                raise FileNotFoundError(path)
+            return files[path]
+        return read
+    real = mounted_cpu_quota("0::/job\n", root_mount, fake(core))
+    need(real == {"status":"verified-limited", "effective_visible_cores":2,
+                  "cpu_max_levels":["200000 100000"], "visible_levels_expected":2,
+                  "root_cpu_max_not_applicable":True},
+         "genuine root has no cpu.max; accessible leaf still limits")
+    full_root = mounted_cpu_quota("0::/job\n", root_mount,
+                                  fake(core | {root_dir/"job/cpu.max":"max 100000"}))
+    need(full_root["status"] == "verified-unlimited" and full_root["root_cpu_max_not_applicable"],
+         "genuine root plus unlimited leaf")
+    root_only = mounted_cpu_quota("0::/\n", root_mount, fake(core))
+    need(root_only["status"] == "verified-unlimited" and root_only["root_cpu_max_not_applicable"]
+         and root_only["visible_levels_expected"] == 1 and not root_only["cpu_max_levels"],
+         "genuine root-only cgroup does not have a synthetic cpu.max")
+    absent_leaf = mounted_cpu_quota("0::/missing\n", root_mount, fake(core))
+    need(absent_leaf["status"] == "unresolved" and absent_leaf["root_cpu_max_not_applicable"]
+         and absent_leaf["visible_levels_expected"] == 2, "genuine root must not hide a missing leaf")
+    cases = (
+        fake(core | {root_dir/"cgroup.type": "domain"}),  # Namespace-root spelling, not physical root.
+        fake(core, [root_dir/"cgroup.type"]),
+        fake(core, [root_dir/"cpu.max"]),
+        fake(core | {root_dir/"cpu.max": "malformed"}),
+        fake({root_dir/"job/cpu.max": "max 100000"}),    # No independently readable core file.
+    )
+    for reader in cases:
+        bad_root = mounted_cpu_quota("0::/job\n", root_mount, reader)
+        need(bad_root["status"] == "unresolved" and not bad_root["root_cpu_max_not_applicable"],
+             "accepted an unproven root, permission error or malformed quota")
+    delegated_mount = "42 3 0:26 /tenant /mount/root rw - cgroup2 cgroup rw\n"
+    delegated = mounted_cpu_quota("0::/tenant/job\n", delegated_mount, fake(core))
+    need(delegated["status"] == "unresolved" and not delegated["root_cpu_max_not_applicable"],
+         "accepted missing quota at a delegated root with a genuine-root-like core fixture")
     topo = {0:(0,0), 1:(0,1), 2:(0,2), 3:(0,3), 4:(0,0)}
     full = choose_affinity(None, range(5), topo, unlimited)
     need(full[0] == {"one":"0", "four":"0,1,2,3"} and full[2] is None, "four distinct cores")

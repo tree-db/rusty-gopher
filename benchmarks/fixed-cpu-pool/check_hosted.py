@@ -31,7 +31,10 @@ def verify_quota(quota):
     state = quota["status"]
     expected = quota["visible_levels_expected"]
     levels = quota["cpu_max_levels"]
-    need(type(expected) is int and expected >= 0 and len(levels) <= expected, "invalid quota inventory")
+    root_na = quota.get("root_cpu_max_not_applicable", False)  # Older receipts had no exempt level.
+    need(type(root_na) is bool, "invalid unified-root quota marker")
+    accounted = len(levels) + int(root_na)
+    need(type(expected) is int and expected >= 0 and accounted <= expected, "invalid quota inventory")
     finite = []
     for row in levels:
         cap, period = row.split()
@@ -41,10 +44,10 @@ def verify_quota(quota):
             finite.append(int(cap) / int(period))
     reported = quota["effective_visible_cores"]
     if state == "unresolved":
-        need(reported is None and (not expected or len(levels) < expected),
+        need(reported is None and (not expected or accounted < expected),
              "unresolved quota reported as a completed read")
     else:
-        need(expected > 0 and len(levels) == expected, "verified quota was not read completely")
+        need(expected > 0 and accounted == expected, "verified quota was not read completely")
         if finite:
             need(state == "verified-limited" and reported == min(finite), "wrong effective CPU quota")
         else:

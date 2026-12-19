@@ -87,9 +87,14 @@ not exposed, the visible CPU quota is below four, or cgroup v2 CPU quota
 cannot be verified, automatic mode reports one-core results and an explicit
 four-core skip reason. An explicit four-core request refuses in those cases.
 The runner resolves the process's cgroup against /proc/self/mountinfo and
-reads cpu.max up to the widest matching visible mount root. It records
-verified unlimited, verified finite and unresolved separately. Hardware
-or quota constraints outside the visible hierarchy are not inferred.
+reads cpu.max up to the widest matching visible mount root. The [kernel
+documentation](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu-interface-files)
+defines cpu.max only on non-root cgroups. At mount root /, ENOENT is recorded
+as not applicable only when readable cgroup.controllers and absent
+cgroup.type identify the genuine unified root; a delegated or namespace root
+does not qualify. A missing non-root file keeps the quota unresolved. The
+receipt does not invent a max/period value for the genuine root. Hardware or
+quota constraints outside the visible hierarchy are not inferred.
 
 Hosted uploads are limited to raw.tsv, summary.json, inputs.json and
 equality.tsv. The last records each native process's independently parsed

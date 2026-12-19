@@ -1,0 +1,19 @@
+{
+  "compiler_sha256": "8271d70e3c3c13c6544161c69bd865eb232e5edcae1dc51b32176b47da8b59ec",
+  "external_abi_rows_per_profile": 19,
+  "original_examples": [
+    "ExampleFilter",
+    "ExampleMap"
+  ],
+  "original_rust_profiles": [
+    "debug",
+    "release"
+  ],
+  "upstream_commit": "6f3686660aeea92f6340fbebc4c99578334fa568",
+  "upstream_repository": "min0625/go-exp",
+  "workflow": {
+    "GITHUB_RUN_ATTEMPT": "1",
+    "GITHUB_RUN_ID": "50553982335",
+    "GITHUB_SHA": "d124d6fffcbfc81d11688c7459cd354f0ebca358"
+  }
+}

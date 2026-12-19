@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "iterx/example_iterx_test.go",
+      "rust": "src/ported/iterx/example_iterx_test.rs",
+      "package": "github.com/min0625/go-exp/iterx_test [github.com/min0625/go-exp/iterx.test]",
+      "role": "test",
+      "sha256": "fd2f01fe9d9464ecd2f5cf0c55151281f21bd0eb8bd7da7e22a6d418b91ef40f"
+    },
+    {
+      "go": "iterx/iterx.go",
+      "rust": "src/ported/iterx/iterx.rs",
+      "package": "github.com/min0625/go-exp/iterx",
+      "role": "production",
+      "sha256": "3be9ddd1681f725059707d79480c49a2666de310e9530b9ad3d0cc8552a91ef6"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "github.com/min0625/go-exp/iterx_test [github.com/min0625/go-exp/iterx.test]"
+  ]
+}

@@ -53,6 +53,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = closedSliceIndexFeature
 	case c.openLiveSliceOrder:
 		feature = openLiveSliceFeature
+	case c.pushSeqGraph():
+		feature = pushSeqFeature
 	case c.nativeBufioGraph:
 		feature = "typed native bufio"
 	case c.unsignedPointerCompoundOrder:
