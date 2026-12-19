@@ -16,7 +16,14 @@ printf 'module replay.invalid/byte-window\ngo 1.26\n' > "$w/src/go.mod"
 cp "$o/observe.go.in" "$w/src/cmd/reference/main.go"
 python3 -I "$d/oracle/go-glob/cases.py" | awk -F '\t' '$1=="P"' > "$w/inputs"
 printf 'P\t~\t00\nP\t~\t~\n' >> "$w/inputs"
-[[ $(wc -l < "$w/inputs") -eq 4115 ]]
+python3 -I - >> "$w/inputs" <<'PY_LONG'
+for size in (14, 15, 16, 17, 63, 64, 79, 510, 511, 512, 513, 514, 255, 257, 4096):
+    for word in (b"\xff\x00", b"aaaaaabaaa", b"aaabaaa", b"baba", b"\xff\x00\x80\xff", b"xy"*300, b"a"*512+b"\xff"):
+        base=b"a"*size
+        for content in (base, word+base, base+word, base[:size//2]+word+base[size//2:]+word):
+            print("P", content.hex(), word.hex(), sep="\t")
+PY_LONG
+[[ $(wc -l < "$w/inputs") -eq 4535 ]]
 sys=$(rustc --print sysroot)/bin
 for t in cargo rustc rustdoc; do ln -s "$sys/$t" "$w/tools/$t"; done
 for t in cc gcc ar as ld; do ln -s "$(command -v "$t")" "$w/tools/$t"; done
@@ -27,7 +34,7 @@ for graph in mixedsplit mixedreplace byteonly; do
  {
   printf 'package %s\nimport "bytes"\n' "$graph"
   if [[ "$graph" != byteonly ]]; then
-   printf 'import "strings"\nfunc Text(s,p string) []string { return strings.Split(s,p) }\n'
+   printf 'import "strings"\nfunc Text(s,p string) []string { return strings.Split(s,p) }\nfunc Index(s,p string) int { return strings.Index(s,p) }\n'
   fi
   if [[ "$graph" != mixedreplace ]]; then
    printf 'func Split(s,p []byte) [][]byte { return bytes.Split(s,p) }\n'
@@ -50,7 +57,7 @@ for graph in mixedsplit mixedreplace byteonly; do
  std="$w/$graph/src/go_std.rs"
  [[ $(grep -c '^pub(crate) fn byte_window_index(' "$std") -eq 1 ]]
  (cd "$w/src"; go run -p 1 -buildvcs=false "${goflags[@]}" ./cmd/reference "$graph" < "$w/inputs") > "$w/$graph.go"
- [[ $(wc -l < "$w/$graph.go") -eq 4115 ]]
+ [[ $(wc -l < "$w/$graph.go") -eq 4535 ]]
  group=$(find "$w/$graph/src/groups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
  [[ "$group" =~ ^p_[0-9a-f]{16}$ ]]
  mkdir -p "$w/$graph/src/bin"
@@ -58,7 +65,7 @@ for graph in mixedsplit mixedreplace byteonly; do
 from pathlib import Path
 import sys
 source,dest,kind,group=sys.argv[1:]
-text='text(&mut out,api::g_Text(Str::new(a.as_deref().unwrap_or_default()),Str::new(b.as_deref().unwrap_or_default())));'
+text='let at=Str::new(a.as_deref().unwrap_or_default()); let bt=Str::new(b.as_deref().unwrap_or_default()); write!(&mut out," I:{}",api::g_Index(at.clone(),bt.clone())).unwrap(); text(&mut out,api::g_Text(at,bt));'
 splice='split(&mut out,api::g_Split(source.clone(),pattern.clone()));'
 replace='replace(&mut out,source,pattern,api::g_Replace);'
 body={
@@ -74,5 +81,5 @@ PY
    "$w/tools/cargo" run --quiet --offline --locked "${opts[@]}" --manifest-path "$w/$graph/Cargo.toml" < "$w/inputs" > "$w/$graph.$mode"
   cmp -- "$w/$graph.go" "$w/$graph.$mode"
  done
- printf 'PASS %s: one helper, 4,115 Go/Rust parity records in each profile\n' "$graph"
+ printf 'PASS %s: one helper, 4,535 Go/Rust parity records in each profile\n' "$graph"
 done
