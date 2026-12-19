@@ -53,6 +53,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	indexedReadonlyPointers map[*ast.CallExpr]indexedReadonlyPointerSite
 	indexedRecordSliceFields map[*ast.AssignStmt]*indexedRecordSliceField
 	privateIntSnapshotDecls map[ast.Stmt]bool
 	privateIntSnapshotCalls map[*ast.ExprStmt]privateIntSnapshot
@@ -3344,6 +3345,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = privateIntSnapshotFeature
 		case len(e.c.indexedRecordSliceFields) != 0:
 			guardedBuiltinGraph = indexedRecordSliceFieldFeature
+		case len(e.c.indexedReadonlyPointers) != 0:
+			guardedBuiltinGraph = indexedReadonlyPointerFeature
 		case e.c.processInputGraph():
 			guardedBuiltinGraph = processInputFeature
 		case e.c.literalRegexpGraph():
@@ -4372,6 +4375,8 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 		rt = e.receiverType(el, n)
 		if types.Identical(m.Recv(), sig.Recv().Type()) {
 			host = e.eval(sel.X, nil)
+		} else if site, ok := e.c.indexedReadonlyPointers[n]; ok {
+			host = e.indexedReadonlyPointerHost(n, site)
 		} else if v := e.slotVar(sel.X); v != nil && types.Identical(m.Recv(), el) {
 			host = e.object(v, v.Name()) + ".clone()"
 			if scoped := e.c.scopedRecordSlots; !e.test && e.genericName == "" && scoped != nil && scoped.calls[n] == v {
@@ -4864,6 +4869,7 @@ func (c *Compiler) emit() {
 	c.collectFixedIntArrayOrder()
 	c.collectOrderedSliceFieldStores()
 	c.collectIndexedRecordSliceFields()
+	c.collectIndexedReadonlyPointers()
 	c.collectFirstOrderFunctionValues()
 	c.collectNamedMapOrder()
 	c.collectSliceMapValueOrder()
