@@ -1,0 +1,8 @@
+{
+  "scope": "closed fresh bytes.Buffer Fprintf",
+  "go_source_sha256": {
+    "bytes/buffer.go": "4457385c174f963728d57902c5b474dacf5c2b7226f103045371a2b4cde7f119",
+    "fmt/format.go": "a668c0d6bb23f6ac929b73ef661a65be2225a9f665052a2ce02c4c58339c3335",
+    "fmt/print.go": "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1"
+  }
+}

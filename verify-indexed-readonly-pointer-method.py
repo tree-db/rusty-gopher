@@ -42,8 +42,10 @@ func main() { observe(ARGUMENT) }
 """
 RUN = {
     "live-offset-and-short-circuit": (GOOD, WANT, None, 4),
-    "nil-backing": (FAULT.replace(b"ARGUMENT", b"0"), b"", b"index out of range", 1),
-    "negative-index": (FAULT.replace(b"ARGUMENT", b"-1"), b"", b"index out of range", 1),
+    "nil-backing": (FAULT.replace(b"ARGUMENT", b"0"), b"",
+                    (b"index out of range", b"slice index out of range"), 1),
+    "negative-index": (FAULT.replace(b"ARGUMENT", b"-1"), b"",
+                       (b"index out of range", b"slice bound out of range"), 1),
 }
 CAUSE = "implicit pointer receiver requires a named local record or slice slot"
 DENY = {
@@ -118,9 +120,11 @@ def main():
                 if trap is None:
                     assert p.returncode == 0 and p.stderr == b"", (name, p)
                 else:
-                    assert p.returncode != 0 and trap in p.stderr, (name, p)
-                    # Go and Rust messages/status differ; only the failing
-                    # operation and write-before-fault transcript are common.
+                    marker = trap[0 if is_go else 1]
+                    assert p.returncode != 0 and marker in p.stderr, (name, marker, p)
+                    # Negative Rust indices fail conversion before Slice.get;
+                    # nil with index zero reaches Slice.get's bounds check.
+                    # Go and Rust need not emit identical messages/status.
                     assert (b"panic: runtime error:" if is_go else b"panicked at") in p.stderr
                 (dest / f"{case}.stdout").write_bytes(p.stdout)
                 (dest / f"{case}.stderr").write_bytes(p.stderr)
