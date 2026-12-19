@@ -1,0 +1,71 @@
+{
+  "exact_atomic_refusals": [
+    {
+      "code": "unsupported",
+      "column": 10,
+      "detail": "native legacy Rand local cannot escape, rebind, or use unsupported methods",
+      "line": 70,
+      "path": "internal/mvcckey/codec_test.go"
+    },
+    {
+      "code": "unsupported",
+      "column": 7,
+      "detail": "local test types require a method-free flat scalar struct",
+      "line": 62,
+      "path": "internal/mvcckey/codec_test.go"
+    }
+  ],
+  "generated_fixture_sha256": {
+    "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+    "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+    "go2rust-legacy-rand-profile.json": "52d184c51ab15f5f156965de93006368e5663131b42be9e722d4831ef2820e18",
+    "go2rust-manifest.json": "984978fc10e6291eec50aab8317b1d8bf66e1915203db46dc2f1f6f3c127a1ae",
+    "src/go_legacy_rand.rs": "a14b83e152003627f8a33e71799ec234af79270961c1cdd3bde01310d471ebf8",
+    "src/go_slice.rs": "dc4fa03f9625666823d5078353fa534537e0c366ecfec0ced33fc54c5f481367",
+    "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+    "src/groups/p_b043a689812714d4/mod.rs": "d8c9a87e43ba9b571dc0b0e1978c215846ae04048dac97c7adb63e54c40c5e76",
+    "src/main.rs": "984026f9666f072de5fc4f0c3512753f2a89056b4a027e5527d0714f5bdcb1f5",
+    "src/ported/main.rs": "d211f2bb350fab995dcc89df34e1de2f701b89c26966d9fc495f4f2e99f9cae2"
+  },
+  "go": "go1.26.3 linux/amd64",
+  "old_uint32_intn_byte_identical": true,
+  "post_test_composition_nonactivation": {
+    "commit": "1bd216032fba89405939df2bec80b2d7e326095a",
+    "compiler_diff": "internal/compiler/string_scan.go: runtime helper for exact strings.Index",
+    "generated_fixture_calls_strings_index": false,
+    "pinned_go_files_import_strings": false
+  },
+  "real_treedb_go_pass": [
+    "TestAppendPreservesPrefixAndErrorLeavesDestinationUnchanged",
+    "TestDecodeRejectsMalformedKeys",
+    "TestEncodeDecodeRoundTrip",
+    "TestEncodedLengthMaximumBoundary",
+    "TestEncodedOrderingMatchesLogicalKeyAscendingTimestampDescending",
+    "TestLogicalPrefixAndKeyVersionBounds",
+    "TestNamespaceBounds",
+    "TestTimestampExtremesSortNewestFirst",
+    "TestVersionPrefixAndExactVersionRange"
+  ],
+  "real_treedb_native_test_not_qualified": true,
+  "real_treedb_pinned_commit": "ef5b689e700fb691bec07e7f472feca7be443453",
+  "rows": 168,
+  "rust": "1.93.1",
+  "schema": "seeded-rand-frontier-replay/v1",
+  "seeds": [
+    0,
+    1,
+    3670,
+    -12,
+    -9223372036854775808,
+    9223372036854775807
+  ],
+  "tape_sha256": {
+    "debug": "64ffca89ab2cdc70a7af39aadcec6d6e4541d51100081f7934e21924788ef91d",
+    "go": "64ffca89ab2cdc70a7af39aadcec6d6e4541d51100081f7934e21924788ef91d",
+    "mutant": "e62dd127419fc59ee901ff35b801a5f590f2b3bb60733137ae1c752ced7d11a5",
+    "release": "64ffca89ab2cdc70a7af39aadcec6d6e4541d51100081f7934e21924788ef91d"
+  },
+  "tested_compiler_sha256": "c7aa2241ce74eb0ca862d59a2dbf30a8f52704671395fba526f0290384c5b235",
+  "tested_hosted_base": "a0a41db393df5da29e455b1a62d9256d599e1df6",
+  "tested_source_tree": "1db2eb10353c71164bee6b510ca049fa805161fb"
+}

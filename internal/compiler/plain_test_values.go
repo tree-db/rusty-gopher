@@ -45,6 +45,9 @@ func (e Emitter) localTestRecord(t types.Type) (*types.Named, *types.Struct) {
 	if r := testPrintRecord(t); r != nil {
 		return typ, r
 	}
+	if r := e.c.lexicalTestByteRecords[typ]; e.test && !e.example && e.genericName == "" && r != nil {
+		return typ, r
+	}
 	return nil, nil
 }
 
@@ -63,10 +66,18 @@ func (e Emitter) localTestRecords(g *ast.GenDecl) string {
 		if t == nil || !direct || d.Assign.IsValid() || d.TypeParams != nil {
 			e.reject(d, "local test types require a method-free flat scalar struct")
 		}
-		fmt.Fprintf(&out, "#[allow(non_camel_case_types)]\n#[derive(Clone, Debug, Default, Eq, PartialEq)]\nstruct %s {\n", localTestRecordName(t))
-		for i := 0; i < r.NumFields(); i++ {
-			f := r.Field(i)
-			fmt.Fprintf(&out, "%s: %s,\n", name(f.Name()), e.basic(f.Type(), d))
+		if e.c.lexicalTestByteRecords[t] != nil {
+			fmt.Fprintf(&out, "#[allow(non_camel_case_types)]\n#[derive(Clone, Debug, Default)]\nstruct %s {\n", localTestRecordName(t))
+			for i := 0; i < r.NumFields(); i++ {
+				f := r.Field(i)
+				fmt.Fprintf(&out, "%s: %s,\n", name(f.Name()), e.valueType(f.Type(), d))
+			}
+		} else {
+			fmt.Fprintf(&out, "#[allow(non_camel_case_types)]\n#[derive(Clone, Debug, Default, Eq, PartialEq)]\nstruct %s {\n", localTestRecordName(t))
+			for i := 0; i < r.NumFields(); i++ {
+				f := r.Field(i)
+				fmt.Fprintf(&out, "%s: %s,\n", name(f.Name()), e.basic(f.Type(), d))
+			}
 		}
 		out.WriteString("}\n")
 	}
