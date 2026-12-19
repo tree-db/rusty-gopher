@@ -98,5 +98,9 @@ func (e Emitter) forStmt(n *ast.ForStmt, ret types.Type, binding *types.Label) s
 	} else {
 		bodyCode = child.seq(n.Body.List, ret)
 	}
-	return "{\n" + init + loop + ": " + syntax + " {\n" + body + ": {\n" + bodyCode + "}\n" + post + "}\n}\n"
+	fallback := "{\n" + init + loop + ": " + syntax + " {\n" + body + ": {\n" + bodyCode + "}\n" + post + "}\n}\n"
+	if binding != nil {
+		return fallback
+	}
+	return e.emitMarkedByteSearch(n, ret, fallback)
 }

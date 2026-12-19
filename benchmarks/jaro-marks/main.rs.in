@@ -1,5 +1,66 @@
-use go2rust_output::{MODULE as core,go_string::Str};use std::{env,time::Instant,hint::black_box};
-fn main(){let args:Vec<_>=env::args().collect();let n=args[2].parse::<usize>().unwrap();let mode=args[1].as_str();let width=match mode{"16"=>16,"empty"=>0,_=>128};
-let pairs:Vec<_>=(0..256).map(|j|{let(mut x,mut y)=(vec![0; width],vec![0;width]);for i in 0..width{let c=(97+(i*7+j)%26)as u8;x[i]=c;y[i]=if (j+i)%7==0{b'A'}else{c};if mode=="no-matches"{y[i]=0}if mode=="raw"{if (i+j)%3==0{x[i]=0xff;y[i]=0xff}if (i+j)%7==0{y[i]=0x80}}};(Str::new(&x),Str::new(&y))}).collect();
-let mut sum=0u64;let count=events();let start=Instant::now();for i in 0..n{let(a,b)=&pairs[i&255];sum=sum.wrapping_add(core::g_Jaro(black_box(a.clone()),black_box(b.clone())).to_bits())}
-let t=start.elapsed().as_nanos();let ct=events()-count;println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{t},black_box(sum));}
+use go2rust_output::{MODULE as core,go_string::Str};
+use std::{env,hint::black_box,time::Instant};
+
+fn main() {
+    let args:Vec<_>=env::args().collect();
+    let n=args[2].parse::<usize>().unwrap();
+    let (mode, winkler, threshold, must_boost, at_threshold) = match args[1].as_str() {
+        "winkler-early-128" => ("128",true,1.0,false,false),
+        "winkler-exact-threshold-128" => ("128",true,0.7,false,true),
+        "winkler-boost-128" => ("128",true,0.7,true,false),
+        "winkler-early-none" => ("no-matches",true,0.7,false,false),
+        "winkler-boost-raw" => ("raw",true,0.7,true,false),
+        s @ ("16" | "128" | "no-matches" | "empty" | "raw") => (s,false,0.7,false,false),
+        _ => panic!("unknown benchmark case"),
+    };
+    let width=match mode { "16"=>16, "empty"=>0, _=>128 };
+    let pairs:Vec<_>=(0..256).map(|j|{
+        let (mut x,mut y)=(vec![0;width],vec![0;width]);
+        for i in 0..width{
+            let c=(97+(i*7+j)%26) as u8;
+            x[i]=c;
+            y[i]=if (j+i)%7==0 { b'A' } else { c };
+            if mode=="no-matches" { y[i]=0; }
+            if mode=="raw" {
+                if (i+j)%3==0{ x[i]=0xff; y[i]=0xff; }
+                if (i+j)%7==0{ y[i]=0x80; }
+            }
+        }
+        (Str::new(&x),Str::new(&y))
+    }).collect();
+
+    let mut order_hash=0u64;
+    let mut limits=[threshold;256];
+    const PREFIX:i64=8;
+    if winkler {
+        order_hash=14695981039346656037;
+        let mut changed=0;
+        for (i,(a,b)) in pairs.iter().enumerate() {
+            let base=core::g_Jaro(a.clone(),b.clone());
+            if at_threshold { limits[i]=base; }
+            let bits=core::g_JaroWinkler(a.clone(),b.clone(),limits[i],PREFIX).to_bits();
+            order_hash=(order_hash ^ bits).wrapping_mul(1099511628211);
+            if bits!=base.to_bits() { changed+=1; }
+        }
+        assert_eq!(must_boost,changed>0,"Winkler benchmark missed its intended score path");
+    }
+
+    let mut sum=0u64;
+    let count=events();
+    let start=Instant::now();
+    if winkler {
+        for i in 0..n {
+            let j=i&255;
+            let (a,b)=&pairs[j];
+            sum=sum.wrapping_add(core::g_JaroWinkler(black_box(a.clone()),black_box(b.clone()),limits[j],PREFIX).to_bits());
+        }
+    } else {
+        for i in 0..n {
+            let (a,b)=&pairs[i&255];
+            sum=sum.wrapping_add(core::g_Jaro(black_box(a.clone()),black_box(b.clone())).to_bits());
+        }
+    }
+    let t=start.elapsed().as_nanos();
+    let ct=events()-count;
+    println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{t},black_box(sum ^ order_hash));
+}
