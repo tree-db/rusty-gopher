@@ -4921,7 +4921,7 @@ func (c *Compiler) emit() {
 	c.emitIOAndStringAdapters(&top)
 	if c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 || c.stringTransforms != 0 {
 		c.useSharedStringStorage()
-	} else if c.stringCursors&stringToValidUTF8 != 0 {
+	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)
 	}
 	if c.usesStringIndexRange {

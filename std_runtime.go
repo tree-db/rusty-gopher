@@ -166,10 +166,44 @@ pub fn strings_contains(src: Str, sub: Str) -> bool {
 `
 
 const joinRuntime = `
+// Pinned Go 1.26.3 uses signed 64-bit int. The separator guard is
+// intentionally >= (not just checked multiplication): equality falls
+// on the overflow path in the original Go implementation as well.
+fn strings_join_size(gaps: usize, sep_len: usize, lengths: impl IntoIterator<Item=usize>) -> usize {
+    const GO_MAX_INT: usize = i64::MAX as usize;
+    debug_assert!(gaps != 0);
+    if sep_len != 0 && sep_len >= GO_MAX_INT / gaps {
+        panic!("strings: Join output length overflow");
+    }
+    let mut n = sep_len * gaps;
+    for len in lengths {
+        if len > GO_MAX_INT - n {
+            panic!("strings: Join output length overflow");
+        }
+        n += len;
+    }
+    n
+}
+
 pub fn strings_join(src: Slice<Str>, sep: Str) -> Str {
- let items=src.to_vec(); if items.len()==1{return items[0].clone();}
- let mut bytes=Vec::new(); for (i,item) in items.iter().enumerate(){if i!=0{bytes.extend_from_slice(sep.bytes());} bytes.extend_from_slice(item.bytes());}
- Str::new(&bytes)
+    // Both actual arguments have already been evaluated. This scoped
+    // immutable borrow is only the visible slice window, and calls no
+    // Go code. A returned single string is its immutable byte view.
+    src.with_values(|items| match items {
+        [] => Str::default(),
+        [one] => one.clone(),
+        [first, rest @ ..] => {
+            let sep = sep.bytes();
+            let n = strings_join_size(rest.len(), sep.len(), items.iter().map(Str::len));
+            let mut bytes = Vec::with_capacity(n);
+            bytes.extend_from_slice(first.bytes());
+            for item in rest {
+                bytes.extend_from_slice(sep);
+                bytes.extend_from_slice(item.bytes());
+            }
+            Str::from_vec(bytes)
+        }
+    })
 }
 `
 

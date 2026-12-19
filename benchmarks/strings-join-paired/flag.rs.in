@@ -1,0 +1,20 @@
+use go2rust_output::{go_ptr::Ptr, go_slice::Slice, go_string::Str, PACKAGE as q};
+use q::_g_slice_466c6167_537472696e67 as flag_string;
+
+struct Record(Slice<Str>, Ptr<q::g_Flag>);
+const APP: &str = "flag";
+
+fn record(input: Slice<Str>, _: Str) -> Record {
+    let flag = Ptr::new(input.clone());
+    Record(input, flag)
+}
+
+#[inline(never)]
+fn operation(r: &Record) -> Str {
+    flag_string(r.1.clone())
+}
+
+fn classify(r: &Record) -> &'static str {
+    let (_, err) = q::g_Join(r.0.clone());
+    if err.is_some() { "fallback" } else { "quoted" }
+}

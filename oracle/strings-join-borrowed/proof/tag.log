@@ -1,0 +1,61 @@
+internal/tag/tag.go: OK
+internal/tag/tag_test.go: OK
+=== RUN   TestIndex
+--- PASS: TestIndex (0.00s)
+=== RUN   TestFixCase
+--- PASS: TestFixCase (0.00s)
+PASS
+ok  	golang.org/x/text/internal/tag	0.002s
+generated 2 Rust counterparts
+generated 2 Rust counterparts
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.I1dptA4XwF/rust)
+    Finished `test` profile [unoptimized] target(s) in 0.81s
+     Running unittests src/lib.rs (<replay>/tmp/tmp.I1dptA4XwF/rust/target/debug/deps/go2rust_output-b2b747522b67a4ce)
+
+running 2 tests
+test p_7b638f20fe299726::f_cd0a04f00e716b0c::g_TestFixCase ... ok
+test p_7b638f20fe299726::f_cd0a04f00e716b0c::g_TestIndex ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/oracle.rs (<replay>/tmp/tmp.I1dptA4XwF/rust/target/debug/deps/oracle-c4ff07ea4fdee34e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests go2rust_output
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.I1dptA4XwF/rust)
+    Finished `dev` profile [unoptimized] target(s) in 0.13s
+     Running `<replay>/tmp/tmp.I1dptA4XwF/rust/target/debug/oracle`
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.I1dptA4XwF/rust)
+    Finished `release` profile [optimized] target(s) in 3.71s
+     Running unittests src/lib.rs (<replay>/tmp/tmp.I1dptA4XwF/rust/target/release/deps/go2rust_output-10b510b8fb0fef9e)
+
+running 2 tests
+test p_7b638f20fe299726::f_cd0a04f00e716b0c::g_TestFixCase ... ok
+test p_7b638f20fe299726::f_cd0a04f00e716b0c::g_TestIndex ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/oracle.rs (<replay>/tmp/tmp.I1dptA4XwF/rust/target/release/deps/oracle-48553693f652c013)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests go2rust_output
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling go2rust-output v0.0.0 (<replay>/tmp/tmp.I1dptA4XwF/rust)
+    Finished `release` profile [optimized] target(s) in 0.24s
+     Running `<replay>/tmp/tmp.I1dptA4XwF/rust/target/release/oracle`
+PASS: two unchanged Go tests mapped, 66,818 record comparisons byte-identical in both profiles, broken case-normalizer detected

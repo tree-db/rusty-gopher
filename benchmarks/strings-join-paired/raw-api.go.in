@@ -1,0 +1,8 @@
+package joinprobe
+
+import "strings"
+
+func Join(x []string, separator string) string { return strings.Join(x, separator) }
+
+// Keep the shared-string ABI available so the benchmark sees actual byte views.
+func Trim(x string) string { return strings.TrimSpace(x) }
