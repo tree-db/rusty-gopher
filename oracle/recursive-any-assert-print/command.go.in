@@ -1,0 +1,25 @@
+package main
+import "fmt"
+type Node struct { next *Node; Value any }
+//go:noinline
+func observed(p *Node) any {
+ fmt.Println("payload")
+ return p.Value
+}
+func main(){
+ p:=&Node{}
+ p.next=p
+ p.Value=19
+ fmt.Println("before")
+ fmt.Println(observed(p).(int))
+ p.Value=uint64(18446744073709551615)
+ fmt.Println(p.Value.(uint64))
+ p.Value="a\x00\xff"
+ fmt.Println(p.Value.(string))
+ p.Value=true
+ fmt.Println(p.Value.(bool))
+ p.Value=float64(1.25e-10)
+ fmt.Println(p.Value.(float64))
+ p.Value=int32(-65)
+ fmt.Println(p.Value.(rune))
+}

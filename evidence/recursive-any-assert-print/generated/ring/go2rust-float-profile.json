@@ -1,0 +1,9 @@
+{
+  "go_profile": "go1.26.3-linux-amd64-v1",
+  "rust_target": "x86_64 Linux",
+  "exclusions": "NaN payloads, dynamic integer casts, production float formatting outside the explicitly listed adapters",
+  "adapters": [
+    "default builtin binary64 output in direct fmt.Println statements"
+  ],
+  "test_only": true
+}

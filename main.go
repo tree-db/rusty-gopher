@@ -4012,6 +4012,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.recursiveAnyAssertPrintln(n); out != "" {
+			return out
+		}
 		if out := e.linkedIntListPrint(n); out != "" {
 			return out
 		}
