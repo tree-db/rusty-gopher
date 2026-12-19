@@ -37,11 +37,14 @@ with (out/'triples.csv').open('x',newline='') as f,(out/'summary.csv').open('x',
         want=call('go-noinline',case,n)[0][:10]
         observations={arm:[] for arm in src}
         for arm in src:
-            assert call(arm,case,n)[0][:10]==want,(arm,case)
+            warm,_=call(arm,case,n)
+            if warm[:10]!=want:
+                raise SystemExit(f'warm-up output mismatch: {arm} {case}')
         for round in range(18):
             for slot,arm in enumerate(orders[round%len(orders)]):
                 b,_=call(arm,case,n)
-                assert b[:10]==want,(arm,case,round)
+                if b[:10]!=want:
+                    raise SystemExit(f'timed output mismatch: {arm} {case} round {round}')
                 w.writerow([*b[:2],round,slot,arm,*b[2:]])
                 observations[arm].append(int(b[10])/n)
             f.flush()
@@ -54,6 +57,9 @@ with (out/'triples.csv').open('x',newline='') as f,(out/'summary.csv').open('x',
             sn=max(n,int(1.4e9/statistics.median(observations['rust-candidate'])))
             b,r=call('rust-candidate',case,sn,sample=True)
             go,_=call('go-noinline',case,sn)
-            assert b[:10]==go[:10] and r.stderr.startswith('method ') and len(r.stderr.splitlines())>1
+            if b[:10]!=go[:10]:
+                raise SystemExit(f'sampled score output mismatch: {case}')
+            if not r.stderr.startswith('method ') or len(r.stderr.splitlines())<=1:
+                raise SystemExit(f'missing sampled CPU evidence: {case}')
             (out/'score128.actual.pcs').write_text(r.stderr)
             (out/'score128.actual-profile-witness').write_text('actual '+r.stdout+'go '+' '.join(go)+'\n')
