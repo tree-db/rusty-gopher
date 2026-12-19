@@ -1,0 +1,14 @@
+right 2
+true
+left 3
+true
+empty 0
+true
+before 4
+true
+false
+true
+ordinary A 4
+ordinary B 3
+false
+true

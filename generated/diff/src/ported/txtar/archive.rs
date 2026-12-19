@@ -45,7 +45,7 @@ g_name = _g_pf_value1;
 g_data = _g_pf_value2;
 }
 {
-'go_loop_11338: while ((g_name).clone() != crate::go_string::Str::new(&[])) {
+'go_loop_11338: while (!((g_name).clone()).bytes().is_empty()) {
 'go_body_11338: {
 let mut g_f: crate::p_3800e674f102c76a::g_File = crate::p_3800e674f102c76a::g_File { g_Name: (g_name).clone(), g_Data: <crate::go_slice::Slice<u8>>::default() };
 let (_gr0, _gr1, _gr2) = crate::p_3800e674f102c76a::g_findFileMarker((g_data).clone());
@@ -73,7 +73,7 @@ let mut g_i: i64 = Default::default();
 let (_gr0, _gr1) = crate::p_3800e674f102c76a::g_isMarker({let _g_view_host = &((g_data).clone()); let _g_view_bound0 = g_i; _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)});
 g_name = _gr0;
 g_after = _gr1;
-if ((g_name).clone() != crate::go_string::Str::new(&[])) {
+if (!((g_name).clone()).bytes().is_empty()) {
 return ({let _g_view_host = &((g_data).clone()); let _g_view_bound1 = g_i; _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)}, (g_name).clone(), (g_after).clone());
 }
 }

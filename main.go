@@ -1921,6 +1921,19 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 		if containsErrorField(lt) || containsErrorField(rt) {
 			e.reject(n, "record comparison with error fields is not lowered")
 		}
+		if !e.test && e.genericName == "" {
+			if source, literal, ok := literalStringEquality(info, n); ok {
+				host := "(" + e.eval(source, types.Typ[types.String]) + ").bytes()"
+				if literal == "" {
+					result := host + ".is_empty()"
+					if n.Op == token.NEQ {
+						result = "!" + result
+					}
+					return "(" + result + ")"
+				}
+				return "(" + host + " " + n.Op.String() + " " + rustByteLiteral(literal) + ")"
+			}
+		}
 		rhs := e
 		if (n.Op == token.LAND || n.Op == token.LOR) && e.unevaluatedOrderExpr(n) {
 			// Emit the already supported RHS, but don't treat its

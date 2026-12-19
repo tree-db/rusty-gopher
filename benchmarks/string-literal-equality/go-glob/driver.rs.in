@@ -1,0 +1,23 @@
+#[cfg(feature="count-alloc")]
+mod count {
+    use std::alloc::{GlobalAlloc,Layout,System};
+    use std::sync::atomic::{AtomicU64,Ordering::Relaxed};
+    struct Count;static N:AtomicU64=AtomicU64::new(0);
+    #[global_allocator] static A:Count=Count;
+    unsafe impl GlobalAlloc for Count {
+        unsafe fn alloc(&self,l:Layout)->*mut u8{N.fetch_add(1,Relaxed);unsafe{System.alloc(l)}}
+        unsafe fn alloc_zeroed(&self,l:Layout)->*mut u8{N.fetch_add(1,Relaxed);unsafe{System.alloc_zeroed(l)}}
+        unsafe fn realloc(&self,p:*mut u8,l:Layout,n:usize)->*mut u8{N.fetch_add(1,Relaxed);unsafe{System.realloc(p,l,n)}}
+        unsafe fn dealloc(&self,p:*mut u8,l:Layout){unsafe{System.dealloc(p,l)}}
+    }
+    pub fn events()->u64{N.load(Relaxed)}
+}
+#[cfg(feature="count-alloc")]use count::events;
+#[cfg(not(feature="count-alloc"))]fn events()->u64{0}
+use go2rust_output::{p_a9d4bd358155f3d6 as core,go_string::Str};use std::{env,time::Instant,hint::black_box};
+fn main(){let a:Vec<_>=env::args().collect();let n=a[2].parse::<usize>().unwrap();let mode=a[1].as_str();
+let(mut pattern,mut subject)=(b"*quick*fox*dog".to_vec(),b"The quick brown fox jumped over the lazy dog".to_vec());
+match mode{"empty"=>{pattern.clear();subject.clear()},"empty-no"=>{pattern.clear();subject=b"x".to_vec()},"literal-miss"=>{pattern=b"quick".to_vec();subject=b"fox".to_vec()},"long"=>for _ in 0..32 {pattern.extend_from_slice(b"*dog");subject.extend_from_slice(b" and dog")},"literal"=>{pattern=b"quick".to_vec();subject=pattern.clone()},"star"=>pattern=b"*".to_vec(),"raw"=>{pattern=b"*\xff\x00*".to_vec();subject=b"x\xff\x00".to_vec()},_=>{}}
+let pat=Str::new(&pattern);let yes=Str::new(&subject);subject.push(b'-');let no=Str::new(&subject);let mut sum=0u64;
+let count=events();let start=Instant::now();for i in 0..n{let s=if mode!="positive" && i&3==0{&no}else{&yes};sum+=core::g_Glob(black_box(pat.clone()),black_box(s.clone())) as u64}
+let dt=start.elapsed().as_nanos();let ct=events()-count;println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{dt},black_box(sum));}

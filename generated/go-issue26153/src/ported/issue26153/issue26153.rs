@@ -3,7 +3,7 @@ pub fn g_main() {
 let g_s = <crate::go_ptr::Ptr<crate::go_string::Str>>::new(Default::default());
 crate::p_2992eb92d3ff41d7::g_mangle(g_s.clone());
 {
-if ((g_s.clone()).with(|_g_ptr| _g_ptr.clone()) != crate::go_string::Str::new(&[104,101,108,108,111,32,119,111,114,108,100,])) {
+if (((g_s.clone()).with(|_g_ptr| _g_ptr.clone())).bytes() != &[104,101,108,108,111,32,119,111,114,108,100,]) {
 panic!("{}", crate::go_string::Str::new(&[119,114,105,116,101,32,105,110,99,111,114,114,101,99,116,108,121,32,101,108,105,100,101,100,]));
 }
 }

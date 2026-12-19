@@ -79,17 +79,17 @@ pub fn g_IsLang(g_x: crate::go_string::Str) -> bool {
         != crate::p_be2c63984ab21499::g_Version {
             ..Default::default()
         })
-        && ((((g_v).clone()).g_Patch).clone() == crate::go_string::Str::new(&[])))
-        && ((((g_v).clone()).g_Kind).clone() == crate::go_string::Str::new(&[])))
-        && ((((g_v).clone()).g_Pre).clone() == crate::go_string::Str::new(&[])));
+        && (((((g_v).clone()).g_Patch).clone()).bytes().is_empty()))
+        && (((((g_v).clone()).g_Kind).clone()).bytes().is_empty()))
+        && (((((g_v).clone()).g_Pre).clone()).bytes().is_empty()));
 }
 pub fn g_Lang(g_x: crate::go_string::Str) -> crate::go_string::Str {
     let g_v: crate::p_be2c63984ab21499::g_Version =
         crate::p_be2c63984ab21499::g_Parse((g_x).clone());
     {
-        if (((((g_v).clone()).g_Minor).clone() == crate::go_string::Str::new(&[]))
-            || (((((g_v).clone()).g_Major).clone() == crate::go_string::Str::new(&[49]))
-                && ((((g_v).clone()).g_Minor).clone() == crate::go_string::Str::new(&[48]))))
+        if ((((((g_v).clone()).g_Minor).clone()).bytes().is_empty())
+            || ((((((g_v).clone()).g_Major).clone()).bytes() == &[49])
+                && (((((g_v).clone()).g_Minor).clone()).bytes() == &[48])))
         {
             return (((g_v).clone()).g_Major).clone();
         }
@@ -118,7 +118,7 @@ pub fn g_Parse(mut g_x: crate::go_string::Str) -> crate::p_be2c63984ab21499::g_V
         }
     }
     {
-        if ((g_x).clone() == crate::go_string::Str::new(&[])) {
+        if (((g_x).clone()).bytes().is_empty()) {
             g_v.g_Minor = crate::go_string::Str::new(&[48]);
             g_v.g_Patch = crate::go_string::Str::new(&[48]);
             return (g_v).clone();
@@ -152,7 +152,7 @@ pub fn g_Parse(mut g_x: crate::go_string::Str) -> crate::p_be2c63984ab21499::g_V
         }
     }
     {
-        if ((g_x).clone() == crate::go_string::Str::new(&[])) {
+        if (((g_x).clone()).bytes().is_empty()) {
             {
                 if (crate::p_be2c63984ab21499::g_CmpInt(
                     (((g_v).clone()).g_Minor).clone(),
@@ -181,7 +181,7 @@ pub fn g_Parse(mut g_x: crate::go_string::Str) -> crate::p_be2c63984ab21499::g_V
             g_x = _gr1;
             g_ok = _gr2;
             {
-                if ((!g_ok) || ((g_x).clone() != crate::go_string::Str::new(&[]))) {
+                if ((!g_ok) || (!((g_x).clone()).bytes().is_empty())) {
                     return crate::p_be2c63984ab21499::g_Version {
                         ..Default::default()
                     };
@@ -245,7 +245,7 @@ pub fn g_Parse(mut g_x: crate::go_string::Str) -> crate::p_be2c63984ab21499::g_V
     g_v.g_Kind = _gr0;
     g_x = _gr1;
     {
-        if ((g_x).clone() == crate::go_string::Str::new(&[])) {
+        if (((g_x).clone()).bytes().is_empty()) {
             return (g_v).clone();
         }
     }
@@ -254,7 +254,7 @@ pub fn g_Parse(mut g_x: crate::go_string::Str) -> crate::p_be2c63984ab21499::g_V
     g_x = _gr1;
     g_ok = _gr2;
     {
-        if ((!g_ok) || ((g_x).clone() != crate::go_string::Str::new(&[]))) {
+        if ((!g_ok) || (!((g_x).clone()).bytes().is_empty())) {
             return crate::p_be2c63984ab21499::g_Version {
                 ..Default::default()
             };

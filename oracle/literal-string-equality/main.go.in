@@ -1,0 +1,26 @@
+package main
+
+import "fmt"
+
+const folded = "\xff" + "\x00"
+
+func observe(label, s string) string {
+	fmt.Println(label, len(s))
+	return s
+}
+
+func main() {
+	// Go strings can be raw bytes. The view has nonmatching backing bytes on
+	// both sides. The old source ABI and exactly one call must survive.
+	s := "X" + folded + "Y"
+	fmt.Println(observe("right", s[1:3]) == folded)
+	fmt.Println(folded != observe("left", s[1:]))
+	fmt.Println(observe("empty", s[0:0]) == "")
+	fmt.Println("" != observe("before", s))
+	fmt.Println(false && observe("forbidden AND", s) == "")
+	fmt.Println(true || observe("forbidden OR", s) != "")
+	a := observe("ordinary A", s)
+	b := observe("ordinary B", s[1:])
+	fmt.Println(a == b)
+	fmt.Println(folded == "\xff\x00")
+}

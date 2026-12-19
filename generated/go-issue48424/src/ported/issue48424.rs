@@ -49,7 +49,7 @@ panic!("{}", crate::go_string::Str::new(&[109,105,110,40,50,44,32,51,41,32,102,9
 }
     }
     {
-        if (crate::p_af61d2eea3be7e22::_g_spec_d9d0e3b71a8c0993dff710b87f2a951eca656b0d47ebc3b46a0ee4a16bbb4899(crate::go_string::Str::new(&[102,111,111,]), crate::go_string::Str::new(&[98,97,114,])) != crate::go_string::Str::new(&[98,97,114,])) {
+        if ((crate::p_af61d2eea3be7e22::_g_spec_d9d0e3b71a8c0993dff710b87f2a951eca656b0d47ebc3b46a0ee4a16bbb4899(crate::go_string::Str::new(&[102,111,111,]), crate::go_string::Str::new(&[98,97,114,]))).bytes() != &[98,97,114,]) {
 panic!("{}", crate::go_string::Str::new(&[109,105,110,40,34,102,111,111,34,44,32,34,98,97,114,34,41,32,102,97,105,108,101,100,]));
 }
     }

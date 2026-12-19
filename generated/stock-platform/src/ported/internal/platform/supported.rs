@@ -13,15 +13,15 @@ pub fn g_RaceDetectorSupported(mut g_goos: crate::go_string::Str, mut g_goarch: 
 'go_switch_778: {
 let _g_switch_tag: crate::go_string::Str = (g_goos).clone();
 if (_g_switch_tag == (crate::go_string::Str::new(&[108,105,110,117,120,]))) {
-return (((((((g_goarch).clone() == crate::go_string::Str::new(&[97,109,100,54,52,])) || ((g_goarch).clone() == crate::go_string::Str::new(&[97,114,109,54,52,]))) || ((g_goarch).clone() == crate::go_string::Str::new(&[108,111,111,110,103,54,52,]))) || ((g_goarch).clone() == crate::go_string::Str::new(&[112,112,99,54,52,108,101,]))) || ((g_goarch).clone() == crate::go_string::Str::new(&[114,105,115,99,118,54,52,]))) || ((g_goarch).clone() == crate::go_string::Str::new(&[115,51,57,48,120,])));
+return ((((((((g_goarch).clone()).bytes() == &[97,109,100,54,52,]) || (((g_goarch).clone()).bytes() == &[97,114,109,54,52,])) || (((g_goarch).clone()).bytes() == &[108,111,111,110,103,54,52,])) || (((g_goarch).clone()).bytes() == &[112,112,99,54,52,108,101,])) || (((g_goarch).clone()).bytes() == &[114,105,115,99,118,54,52,])) || (((g_goarch).clone()).bytes() == &[115,51,57,48,120,]));
 break 'go_switch_778;
 }
 if (_g_switch_tag == (crate::go_string::Str::new(&[100,97,114,119,105,110,]))) {
-return (((g_goarch).clone() == crate::go_string::Str::new(&[97,109,100,54,52,])) || ((g_goarch).clone() == crate::go_string::Str::new(&[97,114,109,54,52,])));
+return ((((g_goarch).clone()).bytes() == &[97,109,100,54,52,]) || (((g_goarch).clone()).bytes() == &[97,114,109,54,52,]));
 break 'go_switch_778;
 }
 if (_g_switch_tag == (crate::go_string::Str::new(&[102,114,101,101,98,115,100,]))) || (_g_switch_tag == (crate::go_string::Str::new(&[110,101,116,98,115,100,]))) || (_g_switch_tag == (crate::go_string::Str::new(&[119,105,110,100,111,119,115,]))) {
-return ((g_goarch).clone() == crate::go_string::Str::new(&[97,109,100,54,52,]));
+return (((g_goarch).clone()).bytes() == &[97,109,100,54,52,]);
 break 'go_switch_778;
 }
 {
@@ -34,11 +34,11 @@ pub fn g_MSanSupported(mut g_goos: crate::go_string::Str, mut g_goarch: crate::g
 'go_switch_1239: {
 let _g_switch_tag: crate::go_string::Str = (g_goos).clone();
 if (_g_switch_tag == (crate::go_string::Str::new(&[108,105,110,117,120,]))) {
-return ((((g_goarch).clone() == crate::go_string::Str::new(&[97,109,100,54,52,])) || ((g_goarch).clone() == crate::go_string::Str::new(&[97,114,109,54,52,]))) || ((g_goarch).clone() == crate::go_string::Str::new(&[108,111,111,110,103,54,52,])));
+return (((((g_goarch).clone()).bytes() == &[97,109,100,54,52,]) || (((g_goarch).clone()).bytes() == &[97,114,109,54,52,])) || (((g_goarch).clone()).bytes() == &[108,111,111,110,103,54,52,]));
 break 'go_switch_1239;
 }
 if (_g_switch_tag == (crate::go_string::Str::new(&[102,114,101,101,98,115,100,]))) {
-return ((g_goarch).clone() == crate::go_string::Str::new(&[97,109,100,54,52,]));
+return (((g_goarch).clone()).bytes() == &[97,109,100,54,52,]);
 break 'go_switch_1239;
 }
 {
@@ -51,7 +51,7 @@ pub fn g_ASanSupported(mut g_goos: crate::go_string::Str, mut g_goarch: crate::g
 'go_switch_1549: {
 let _g_switch_tag: crate::go_string::Str = (g_goos).clone();
 if (_g_switch_tag == (crate::go_string::Str::new(&[108,105,110,117,120,]))) {
-return ((((((g_goarch).clone() == crate::go_string::Str::new(&[97,114,109,54,52,])) || ((g_goarch).clone() == crate::go_string::Str::new(&[97,109,100,54,52,]))) || ((g_goarch).clone() == crate::go_string::Str::new(&[108,111,111,110,103,54,52,]))) || ((g_goarch).clone() == crate::go_string::Str::new(&[114,105,115,99,118,54,52,]))) || ((g_goarch).clone() == crate::go_string::Str::new(&[112,112,99,54,52,108,101,])));
+return (((((((g_goarch).clone()).bytes() == &[97,114,109,54,52,]) || (((g_goarch).clone()).bytes() == &[97,109,100,54,52,])) || (((g_goarch).clone()).bytes() == &[108,111,111,110,103,54,52,])) || (((g_goarch).clone()).bytes() == &[114,105,115,99,118,54,52,])) || (((g_goarch).clone()).bytes() == &[112,112,99,54,52,108,101,]));
 break 'go_switch_1549;
 }
 {
@@ -97,7 +97,7 @@ break 'go_switch_2520;
 }
 if (_g_switch_tag == (crate::go_string::Str::new(&[112,112,99,54,52,]))) {
 {
-if (((g_goos).clone() == crate::go_string::Str::new(&[97,105,120,])) || ((g_goos).clone() == crate::go_string::Str::new(&[108,105,110,117,120,]))) {
+if ((((g_goos).clone()).bytes() == &[97,105,120,]) || (((g_goos).clone()).bytes() == &[108,105,110,117,120,])) {
 return true;
 }
 }
@@ -121,7 +121,7 @@ break 'go_switch_2895;
 let _g_switch_tag: crate::go_string::Str = (g_goos).clone();
 if (_g_switch_tag == (crate::go_string::Str::new(&[97,110,100,114,111,105,100,]))) {
 {
-if ((g_goarch).clone() != crate::go_string::Str::new(&[97,114,109,54,52,])) {
+if (((g_goarch).clone()).bytes() != &[97,114,109,54,52,]) {
 return true;
 }
 }
@@ -129,7 +129,7 @@ break 'go_switch_3159;
 }
 if (_g_switch_tag == (crate::go_string::Str::new(&[105,111,115,]))) {
 {
-if ((g_goarch).clone() == crate::go_string::Str::new(&[97,114,109,54,52,])) {
+if (((g_goarch).clone()).bytes() == &[97,114,109,54,52,]) {
 return true;
 }
 }
@@ -140,7 +140,7 @@ return false;
 }
 pub fn g_BuildModeSupported(mut g_compiler: crate::go_string::Str, mut g_buildmode: crate::go_string::Str, mut g_goos: crate::go_string::Str, mut g_goarch: crate::go_string::Str) -> bool {
 {
-if ((g_compiler).clone() == crate::go_string::Str::new(&[103,99,99,103,111,])) {
+if (((g_compiler).clone()).bytes() == &[103,99,99,103,111,]) {
 return true;
 }
 }
@@ -179,7 +179,7 @@ return false;
 break 'go_switch_3795;
 }
 if (_g_switch_tag == (crate::go_string::Str::new(&[102,114,101,101,98,115,100,]))) {
-return ((g_goarch).clone() == crate::go_string::Str::new(&[97,109,100,54,52,]));
+return (((g_goarch).clone()).bytes() == &[97,109,100,54,52,]);
 break 'go_switch_3795;
 }
 }

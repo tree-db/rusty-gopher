@@ -13,7 +13,7 @@ g_star = _gr0;
 g_chunk = _gr1;
 g_pattern = _gr2;
 {
-if (g_star && ((g_chunk).clone() == crate::go_string::Str::new(&[]))) {
+if (g_star && (((g_chunk).clone()).bytes().is_empty())) {
 return ((crate::go_string_cursor::index_byte((g_name).clone(), (47u8)) < (0i64)), <Option<std::rc::Rc<crate::go_string::Str>>>::default());
 }
 }

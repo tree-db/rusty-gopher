@@ -45,7 +45,7 @@ return ({let _g_view_host = &((g_b).with(|_g_ptr| _g_ptr.g_buf.clone())); let _g
 }
 pub fn g_Clean(mut g_path: crate::go_string::Str) -> crate::go_string::Str {
 {
-if ((g_path).clone() == crate::go_string::Str::new(&[])) {
+if (((g_path).clone()).bytes().is_empty()) {
 return crate::go_string::Str::new(&[46,]);
 }
 }
@@ -157,7 +157,7 @@ let _grange = (g_elem).clone();
 let _grvalue = _grange.get(_gri as usize);
 let mut g_e = _grvalue;
 {
-if ((((g_buf).clone()).len() > (0i64)) || ((g_e).clone() != crate::go_string::Str::new(&[]))) {
+if ((((g_buf).clone()).len() > (0i64)) || (!((g_e).clone()).bytes().is_empty())) {
 {
 if (((g_buf).clone()).len() > (0i64)) {
 g_buf = ((g_buf).clone()).append_borrowed_values(&[(47u8)], 1, false);
@@ -188,7 +188,7 @@ return crate::go_string::Str::new(&[]);
 }
 pub fn g_Base(mut g_path: crate::go_string::Str) -> crate::go_string::Str {
 {
-if ((g_path).clone() == crate::go_string::Str::new(&[])) {
+if (((g_path).clone()).bytes().is_empty()) {
 return crate::go_string::Str::new(&[46,]);
 }
 }
@@ -206,7 +206,7 @@ g_path = {let _g_view_host = &((g_path).clone()); let _g_view_bound0 = (g_i).wra
 }
 }
 {
-if ((g_path).clone() == crate::go_string::Str::new(&[])) {
+if (((g_path).clone()).bytes().is_empty()) {
 return crate::go_string::Str::new(&[47,]);
 }
 }

@@ -22,13 +22,13 @@
     {
       "code": "non_camel_case_types",
       "path": "src/ported/internal/dag/parse.rs",
-      "line": 611,
+      "line": 609,
       "message": "type `g_rule` should have an upper camel case name"
     },
     {
       "code": "non_camel_case_types",
       "path": "src/ported/internal/dag/parse.rs",
-      "line": 724,
+      "line": 722,
       "message": "type `g_rulesParser` should have an upper camel case name"
     }
   ]

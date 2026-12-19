@@ -1,0 +1,56 @@
+package main
+
+import (
+	"fmt"
+	core "github.com/ryanuber/go-glob"
+	"os"
+	"runtime"
+	"strconv"
+	"time"
+)
+
+func main() {
+	mode := os.Args[1]
+	n, _ := strconv.Atoi(os.Args[2])
+	isAlloc := os.Args[3] == "alloc"
+	pattern, subject := "*quick*fox*dog", "The quick brown fox jumped over the lazy dog"
+	switch mode {
+case "empty": pattern,subject="",""
+case "empty-no": pattern,subject="","x"
+case "literal-miss":pattern,subject="quick","fox"
+
+	case "long":
+		for j := 0; j < 32; j++ {
+			pattern += "*dog"
+			subject += " and dog"
+		}
+	case "literal":
+		pattern, subject = "quick", "quick"
+	case "star":
+		pattern = "*"
+	case "raw":
+		pattern, subject = "*\xff\x00*", "x\xff\x00"
+	}
+	no := subject + "-"
+	var sum, elapsed uint64
+	var m1, m2 runtime.MemStats
+	if isAlloc {
+		runtime.ReadMemStats(&m1)
+	}
+	start := time.Now()
+	for i := 0; i < n; i++ {
+		s := subject
+		if mode != "positive" && i&3 == 0 {
+			s = no
+		}
+		if core.Glob(pattern, s) {
+			sum++
+		}
+	}
+	elapsed = uint64(time.Since(start).Nanoseconds())
+	if isAlloc {
+		runtime.ReadMemStats(&m2)
+		elapsed = m2.Mallocs - m1.Mallocs
+	}
+	fmt.Println(elapsed, sum)
+}
