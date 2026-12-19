@@ -4826,7 +4826,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im, v) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}

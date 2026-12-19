@@ -28,6 +28,20 @@
       },
       "stdout_sha256": "c663332d0bdda3ff9cfa6ef02f904f4a47d5e834bd4cc16578444047f8894c8a"
     },
+    "named-lazy-controls": {
+      "native": {
+        "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+        "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+        "go2rust-manifest.json": "b944cf71fc058c71e137a1b32c92f7375324b665cb1e86ddfd9e8520f98b13ab",
+        "src/go_linked_int_list.rs": "229d49435cf04508c5cd82d1cf54d9df8789c503c2a870e6d32d8077b9ce6ba8",
+        "src/go_slice.rs": "f5367de22952f7175329b159986a8472063033269630fa7c4ddf135b3ed67369",
+        "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+        "src/groups/p_e407e19e281bc1a5/mod.rs": "aecc2ea7ce3540b77b79f52ad6c5181104d0389a2c48afcb73689b20c948eda1",
+        "src/main.rs": "caff1e3ea526ffaf398764aaf7b209ca97af23ff62a5edd02d886eedb8916e8f",
+        "src/ported/source.rs": "a963aa11c9fa6b927fe503843603b8118f74d78cc79ea0957892cd6c84670cc5"
+      },
+      "stdout_sha256": "c663332d0bdda3ff9cfa6ef02f904f4a47d5e834bd4cc16578444047f8894c8a"
+    },
     "original": {
       "native": {
         "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
@@ -79,7 +93,15 @@
       "path": "source.go"
     }
   },
-  "new": "ad38c35913bb1333044b34e3f4d503e3aa62b1356745b7482a71b3a7f86b5a0e",
-  "old": "fb8a431c991e4188bd57648bb9743baec0b8ba4a9261829c47cec532b85e3ad8",
+  "named_lazy_baseline": {
+    "code": "unsupported",
+    "column": 6,
+    "detail": "checked generic linked List[int] requires exact typed Push and AllElements bodies",
+    "line": 3,
+    "path": "source.go"
+  },
+  "named_old": "ad38c35913bb1333044b34e3f4d503e3aa62b1356745b7482a71b3a7f86b5a0e",
+  "new": "acb13727e94cc7d0af3c405438309227e58c7707e4517623fc864fcd5411374b",
+  "old": "7057d6717200da69c8deabb4b2614dc20bbbce85f76efc98ab03d3ad39de1440",
   "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
 }

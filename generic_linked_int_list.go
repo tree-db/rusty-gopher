@@ -291,30 +291,31 @@ func (c *Compiler) collectLinkedIntList() {
 					q.all = m
 				}
 			}
-			if q.push != nil && q.all != nil {
-				if !q.matchPush(methods[q.push]) || !q.matchAll(methods[q.all]) {
-					c.bad(decls[n].Pos(), "unsupported", linkedIntListFeature+" requires exact typed Push and AllElements bodies")
-				}
+			eagerNames := q.push != nil && q.all != nil
+			if eagerNames && q.matchPush(methods[q.push]) && q.matchAll(methods[q.all]) {
 				if c.heapClasses == "" {
 					c.bad(decls[n].Pos(), "unsupported", linkedIntListFeature+" requires the pinned heap append profile")
 				}
-			} else if c.scopedIntYield != nil {
-				// For the lazy branch, discover roles by signatures and
-				// checked bodies, not compiler magic at method spellings.
-				a, b := n.Method(0).Origin(), n.Method(1).Origin()
-				for _, pair := range [][2]*types.Func{{a, b}, {b, a}} {
-					q.push, q.all = pair[0], pair[1]
-					if q.matchPush(methods[q.push]) && q.matchYield(c, methods[q.all]) {
-						q.sequence = true
-						break
+			} else {
+				if c.scopedIntYield != nil {
+					// The eager names do not preclude a differently typed,
+					// fully checked lazy producer.
+					a, b := n.Method(0).Origin(), n.Method(1).Origin()
+					for _, pair := range [][2]*types.Func{{a, b}, {b, a}} {
+						q.push, q.all = pair[0], pair[1]
+						if q.matchPush(methods[q.push]) && q.matchYield(c, methods[q.all]) {
+							q.sequence = true
+							break
+						}
 					}
 				}
 				if !q.sequence {
+					if eagerNames {
+						c.bad(decls[n].Pos(), "unsupported", linkedIntListFeature+" requires exact typed Push and AllElements bodies")
+					}
 					continue
 				}
 				c.scopedIntYield.iterImports[c.intSeqImportSite(p, methods[q.all])] = true
-			} else {
-				continue
 			}
 			push, all := methods[q.push], methods[q.all]
 			if c.linkedIntList != nil {

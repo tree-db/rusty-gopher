@@ -74,6 +74,10 @@ func main() {
 '''
 CONTROL = (b"empty true 0\nnext 7\nnext 9\nalias [7 9]\nrebound true 0\nreturn 9223372036854775807\n"
            b"step 9223372036854775807\nstep -9223372036854775807\nstep -9223372036854775804\nassign 9223372036854775807\n")
+# Change only the method identifiers; keep the full live/lazy oracle.
+NAMED_LINK_CONTROL = LINK_CONTROL.replace(b"Join(", b"Push(").replace(b"Yield(", b"AllElements(")
+assert NAMED_LINK_CONTROL != LINK_CONTROL
+assert NAMED_LINK_CONTROL.replace(b"Push(", b"Join(").replace(b"AllElements(", b"Yield(") == LINK_CONTROL
 REC_HEAD = b'package main\nimport ("fmt"; stream "iter")\n' + REC
 DENY = {
     "capacity": (LINK + b'func main(){h:=Chain[int]{};h.Join(3);items:=sl.Collect(h.Yield()); fmt.Println(cap(items)>=len(items))}\n',
@@ -109,6 +113,9 @@ def main():
     before,after,upstream=(Path(x).resolve(strict=True) for x in sys.argv[1:4])
     evidence=Path(sys.argv[4]).absolute() if len(sys.argv)==5 else None
     assert evidence is None or not(evidence.exists() or evidence.is_symlink())
+    # The exact pre-repair #251 compiler can witness the method-name
+    # collision independently from the older whole-lesson baseline.
+    named_before=Path(os.environ.get("RG_CLOSED_INT_YIELD_NAMED_BASELINE",str(before))).resolve(strict=True)
     original=upstream/"examples"/"range-over-iterators"/FILE
     assert sha(original)==SHA and run("git","hash-object","--no-filters",str(original)).stdout.strip().decode()==BLOB
     env=dict(os.environ)
@@ -120,7 +127,7 @@ def main():
     if cache:=env.get("RG_CLOSED_INT_YIELD_GOCACHEPROG"):
         env["GOCACHEPROG"]=cache
     assert run("go","version",env=env).stdout.split()[2:4]==[b"go1.26.3",b"linux/amd64"]
-    for c in (before,after):
+    for c in (before,after,named_before):
         assert run("go","version","-m",str(c),env=env).stdout.splitlines()[0].split()[-1]==b"go1.26.3"
     rust=Path(run("rustc","--print","sysroot",env=env).stdout.decode().strip())/"bin"
     assert run(str(rust/"rustc"),"--version",env=env).stdout.split()[1]==b"1.93.1"
@@ -133,8 +140,9 @@ def main():
         renv={"PATH":str(tools),"HOME":str(home),"CARGO_HOME":str(home/"cargo"),"CARGO_INCREMENTAL":"0",
               "CARGO_BUILD_JOBS":"1","CARGO_PROFILE_DEV_DEBUG":"0","RUSTFLAGS":"-Awarnings"}
         assert shutil.which("go",path=renv["PATH"]) is None
-        ledger={"upstream":PIN,"old":sha(before),"new":sha(after),"cases":{}}
-        inputs=[("original",original.read_bytes(),ORIGINAL),("lazy-controls",LINK_CONTROL,CONTROL)]
+        ledger={"upstream":PIN,"old":sha(before),"named_old":sha(named_before),"new":sha(after),"cases":{}}
+        inputs=[("original",original.read_bytes(),ORIGINAL),("lazy-controls",LINK_CONTROL,CONTROL),
+                ("named-lazy-controls",NAMED_LINK_CONTROL,CONTROL)]
         inputs += [(x,data,want) for x,(data,_,want) in DENY.items()]
         for slug,data,want in inputs:
             w=t/slug;w.mkdir();src=w/"go";src.mkdir();fn=FILE if slug=="original" else "source.go"
@@ -161,6 +169,12 @@ def main():
                 d=atomic(emit(old,before,False),old,"generic function values are not lowered")
                 assert d["line"]==88 and d["detail"]=="generic function values are not lowered",d
                 ledger["baseline"]=d
+            if slug=="named-lazy-controls":
+                old=w/"old"
+                detail="checked generic linked List[int] requires exact typed Push and AllElements bodies"
+                d=atomic(emit(old,named_before,False),old,detail)
+                assert d["detail"]==detail,d
+                ledger["named_lazy_baseline"]=d
             emit(out)
             repeat=w/"repeat";emit(repeat);assert tree(repeat)==tree(out)
             manifest=json.loads((out/"go2rust-manifest.json").read_text())["files"]

@@ -51,11 +51,20 @@ func main() {
     f.Fprintf(process.Stderr, ":%6d\n", -9)
 }
 '''.encode("utf-8")
+OS_SPELLINGS = {
+    "stderr-escaped-import": SCOPE.replace(b'process "os"', br'process "\x6fs"', 1),
+    "stderr-raw-import": SCOPE.replace(b'process "os"', b'process `os`', 1),
+}
+assert all(source != SCOPE for source in OS_SPELLINGS.values())
 DENY = {
     "writer-alias": (b'package main\nimport("fmt";"os")\nfunc main(){w:=os.Stderr;fmt.Fprintf(w,"%6d",1)}\n',
                      "unsupported import os", b"", b"     1"),
     "writer-rebind": (b'package main\nimport("fmt";"os")\nfunc main(){os.Stderr=os.Stdout;fmt.Fprintf(os.Stderr,"%6d",1)}\n',
                       "unsupported import os", b"     1", b""),
+    "writer-rebind-escaped": (br'''package main
+import ("fmt"; redirect "\x6fs")
+func main(){redirect.Stderr=redirect.Stdout;fmt.Fprintf(redirect.Stderr,"%6d",1)}
+''', r"unsupported import \x6fs", b"     1", b""),
     "string-method": (b'package main\nimport "fmt"\ntype row struct{x int}\nfunc (row) String() string { return "same" }\nfunc main(){p:=row{1};fmt.Printf("%+v\n",p)}\n'.replace(b'%+v\n"', b'%+v\\n"'),
                       "requires an admitted typed operand for %v", b"same\n", b""),
     "grouped": (b'package main\nimport "fmt"\nfunc main(){s:="abc";fmt.Printf("%6d",(len)(s))}\n',
@@ -151,7 +160,7 @@ def main():
               "CARGO_BUILD_JOBS":"1","CARGO_PROFILE_DEV_DEBUG":"0","RUSTFLAGS":"-Awarnings"}
         assert shutil.which("go",path=renv["PATH"]) is None
         ledger={"source":PIN,"old":sha(before),"new":sha(exe),"cases":{}}
-        for slug,data in [("original",original.read_bytes()),("scope",SCOPE)]+[(k,v[0]) for k,v in DENY.items()]:
+        for slug,data in [("original",original.read_bytes()),("scope",SCOPE),*OS_SPELLINGS.items()]+[(k,v[0]) for k,v in DENY.items()]:
             w=t/slug;w.mkdir();src=w/"go";src.mkdir();fname=FILE if slug=="original" else "source.go"
             leaf=src/fname;leaf.write_bytes(data)
             (src/"go.mod").write_text(f"module example.invalid/fixedformat/{slug}\n\ngo 1.26.3\n")
@@ -235,7 +244,7 @@ def main():
             ledger["cases"]["float-metadata-"+verb]=profile
         if evidence:
             (evidence/"receipt.json").write_text(json.dumps(ledger,indent=2,sort_keys=True)+"\n")
-    print("PASS pinned unchanged String Formatting and scoped dynamic controls, native debug/release, live addresses normalized, seven atomic refusals.")
+    print("PASS pinned unchanged String Formatting and scoped dynamic controls, native debug/release, live addresses normalized, two Go import spellings, eight atomic refusals.")
 
 if __name__=="__main__":
     main()

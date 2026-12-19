@@ -19,4 +19,7 @@ bytes and verification receipts are included.
   integer wrapping, and early control flow. Six compiling Go cases
   refuse atomically. The preceding compiler rejects the original at
   line 88 with `generic function values are not lowered`, as
-  asserted by the matching old-binary check.
+  asserted by the matching old-binary check. The renamed lazy witness also matches Go
+  and both Rust profiles; only method identifiers change. The preceding
+  argv/iterator compiler rejects this witness at its eager linked-list
+  name gate, so both refusal baselines are recorded separately.

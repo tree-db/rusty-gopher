@@ -16,7 +16,9 @@ binaries are archived.
   distinct slots and a nil pointer, byte/rune types, malformed UTF-8,
   and floating/string formatting. Only the stable normalized texts and
   SHA-256 values for raw stdout are archived, never the addresses.
-  Scoped float-metadata emission and seven output-free refusals pass.
+  The same check passes escaped and raw Go import spellings for the
+  restricted stderr form. Scoped float-metadata emission and eight
+  output-free refusals pass, including escaped-import stderr rebinding.
 - **Atomic Counters** uses real Rust scoped threads and sequentially
   consistent atomic operations for this bounded WaitGroup pattern.
   The unchanged `atomic-counters.go` maps to `src/ported/atomic-counters.rs`;
