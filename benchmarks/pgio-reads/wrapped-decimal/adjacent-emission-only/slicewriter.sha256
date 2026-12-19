@@ -1,0 +1,12 @@
+b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771  ./Cargo.lock
+e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7  ./Cargo.toml
+f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6  ./go2rust-append-profile.json
+04deee982b6cf23320fae64237ac0b4c741b6c1a9f330c8bd7da07b4f0f4f7ad  ./go2rust-manifest.json
+168ef9d744ef3cf0fa8987eadcbc3e9860666722a8c17cf8d70380de55e8f99b  ./go2rust-test-files.json
+77f3ad6fbdc9e197bd461d0063b57920fb07b22b318d6c440e3b43771c7f5384  ./src/go_ptr.rs
+a3c40bf1eec943ed6b14b374a04e1b63ed6200800ff927b383244e1a96512e4e  ./src/go_slice.rs
+a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904  ./src/go_string.rs
+c201e0de519c5ffb8d2d05ca577eae8f186b70d57dcd7c3e4afbaca9e9c8949e  ./src/groups/p_989c844811ec1f31/mod.rs
+9e3c9aded6e930b2487903dde5d2859ef89fa4c914c36199e2284a2c5778a82f  ./src/lib.rs
+f42358094295aefc1c8dda03107e4cb227fb9f71af01c2684b5d8fd39c0c5842  ./src/ported/internal/coverage/slicewriter/slicewriter.rs
+1a4a7d39a4d9753bd39aaede7147e4e631d6c7a7627cd2def15eadb56cfdf817  ./src/ported/internal/coverage/slicewriter/slw_test.rs

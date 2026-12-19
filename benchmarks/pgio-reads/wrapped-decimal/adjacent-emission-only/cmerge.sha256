@@ -1,0 +1,17 @@
+b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771  ./Cargo.lock
+e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7  ./Cargo.toml
+f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6  ./go2rust-append-profile.json
+df8447013acff5c2645146e6031af22c762536b72bc061360c2e8b6f38d1b44b  ./go2rust-manifest.json
+733d7a8d2e1190033c3f629bef1d780b237f3132d5e11247c5f52f8d94634fa7  ./go2rust-stock-stdlib.json
+77f3ad6fbdc9e197bd461d0063b57920fb07b22b318d6c440e3b43771c7f5384  ./src/go_ptr.rs
+a92ebed5e9fef41b3a528d71e974a842737508586f525693950d8fd6c4771add  ./src/go_records.rs
+57ce219827eb0be47729e72268d0ba6165d9ead36f4339390fa230333d11ef28  ./src/go_slice.rs
+a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904  ./src/go_string.rs
+289213c3f8957252a9b2b77c6016fffa8ff7606e2bb89e8707b6210411e2d36e  ./src/groups/p_47d72873d6c2c128/mod.rs
+aedf814eeddfdf12cc8a9d37a8eb45059bfe70559d5aecc68902257e8482a9bd  ./src/groups/p_4875d9bac915366c/mod.rs
+dc569e16cd20d035e5cea9ae6b202e326847db7898f40884d53f6b63da5714ce  ./src/groups/p_def5d8d2e72b240d/mod.rs
+a23483ea18640da8f57bca3e3c679cd02cdc5206f98e8b2680c55f63270d1568  ./src/lib.rs
+8cd697e463b2c6bf705d1373f599252f353a4451efa544cab6929cae0ac57c2d  ./src/ported/internal/coverage/cmerge/merge.rs
+b799946ed2f92747fdeb83d4acf549fd134a26a0ec0712e2453efe36d0f1d76c  ./src/ported/internal/coverage/cmerge/merge_test.rs
+7cb11446d236dea417c048d465755eef7bc4d25e8d55d3697e73dd692e6c9c79  ./src/ported/internal/coverage/defs.rs
+a517188f46d33b8ffa46c5db64a77494d4c38fe2a26974f4449b14bd2be3a0e7  ./src/ported/internal/coverage/pkid.rs
