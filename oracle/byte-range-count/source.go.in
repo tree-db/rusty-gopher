@@ -1,0 +1,67 @@
+package counts
+
+func CountZero(s []byte, count int) int {
+	if len(s) == 9999 {
+		return count
+	}
+	for _, b := range s {
+		if b == 0 {
+			count++
+		}
+	}
+	return count
+}
+
+func CountFF(s []byte, count int) int {
+	const ff byte = 255
+	for _, b := range s {
+		if ff == b {
+			count++
+		}
+	}
+	return count
+}
+
+func Alias(s []byte, count int) int {
+	view := s
+	if len(view) != 0 {
+		view[0] = 255
+	}
+	for _, b := range s {
+		if b == 0 {
+			count++
+		}
+	}
+	return count
+}
+
+func CounterSlot(s []byte, seed int) int {
+	count := seed
+	p := &count
+	for _, b := range s {
+		if b == 0 {
+			count++
+		}
+	}
+	return *p
+}
+
+func needle(b byte) byte { return b ^ 255 }
+
+func Call(s []byte, count int) int {
+	for _, b := range s {
+		if b == needle(255) {
+			count++
+		}
+	}
+	return count
+}
+
+func Index(s []byte, count int) int {
+	for i, b := range s {
+		if b == 0 {
+			count += i
+		}
+	}
+	return count
+}

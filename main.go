@@ -1118,6 +1118,7 @@ type Emitter struct {
 	pureCursor *pureByteCursor
 
 	byteFillLoop *ast.RangeStmt
+	byteRangeCounts map[*ast.RangeStmt]byteRangeCount
 	byteLoopMoves map[*ast.CallExpr]*types.Var
 	terminalByteAppend *terminalByteAppendPlan
 	terminalWordAppend map[*ast.CallExpr]*types.Var
@@ -3712,6 +3713,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		bind(n.Key, types.Typ[types.Int], "_gri")
 		bind(n.Value, types.Typ[types.Byte], "_grvalue")
 	} else if slice := e.sliceType(t, n.X); slice != nil {
+		if binding == nil {
+			if code := e.emitByteRangeCount(n); code != "" {
+				return code
+			}
+		}
 		if n == e.byteFillLoop && binding == nil {
 			if code, ok := e.emitPlannedByteFill(n); ok {
 				return code
@@ -4508,6 +4514,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.slots = e.findSlots(f, sig)
 	e.receiverEndianReads = e.planReceiverEndianReads(f, sig)
 	e.byteFillLoop = e.planByteFill(f, sig)
+	e.byteRangeCounts = e.planByteRangeCounts(f, sig)
 	e.pureCursor = e.planPureByteCursor(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
 	e.terminalByteAppend, e.terminalWordAppend = nil, nil
