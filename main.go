@@ -53,6 +53,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	utcClock bool
+	nativeEpoch *nativeEpochPlan
 	testRecordVectorGraph bool
 	keyedTestRecordVectors map[*ast.CompositeLit]*testRecordVectorLiteral
 	indexedReadonlyPointers map[*ast.CallExpr]indexedReadonlyPointerSite
@@ -592,6 +594,7 @@ func run() (exit int) {
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	hostTrig := f.Bool("allow-host-trig", false, "opt into Rust host transcendental math (not Go bit-identical)")
+	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
@@ -658,6 +661,7 @@ func run() (exit int) {
 	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits)
 	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
+	c.utcClock = *utcClock
 	if *testByteCap {
 		c.collectTestByteCapacity(*selector)
 	}
@@ -4449,6 +4453,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if p.methods[f] { return "", false }
 	}
 	if p := e.c.terminalExit; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeEpoch; p != nil && f == p.main { return p.body, true }
 	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
 	if w := e.c.timedWorker; w != nil {
@@ -4744,6 +4749,7 @@ func (c *Compiler) emit() {
 	c.collectNativeMutexCounters()
 	c.collectTerminalExit()
 	c.collectNativeFlagCommand()
+	c.collectNativeEpoch()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
 	c.collectNativeWorkerPool()
@@ -4896,6 +4902,7 @@ func (c *Compiler) emit() {
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
+	c.emitNativeEpoch(&top)
 	if c.usesModernTimerDemo {
 		top.WriteString("mod go_modern_timer;\n")
 		runtime := modernTimerRuntime
@@ -5028,6 +5035,7 @@ func (c *Compiler) emit() {
 							im := a.(*ast.ImportSpec)
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
+							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
 							if p := c.nativeStdinLines; p != nil && p.imports[im] { continue }
 							if p := c.nativeTextTemplates; p != nil && p.imports[im] { continue }
 							if p := c.nativeURL; p != nil && p.imports[im] { continue }
