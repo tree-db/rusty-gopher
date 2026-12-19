@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"no.go","line":5,"column":42,"detail":"fixed int array graph mixes calls with potentially trapping operands"}

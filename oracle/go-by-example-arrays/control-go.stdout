@@ -1,0 +1,6 @@
+three dimensions [[[0 0] [0 0] [0 0]] [[0 0] [0 0] [0 0]]]
+zero width [[] []]
+original copy [[0 0 0] [0 0 -9223372036854775808]] copied row [0 0 -9223372036854775808] true
+changed [[0 0 0] [0 0 -21]] -21 len 3
+evaluation [2 3] 2
+effects 1 2

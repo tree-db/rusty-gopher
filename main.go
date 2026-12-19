@@ -180,6 +180,8 @@ type Compiler struct {
 	usesRuneTestDiagnostics               bool
 	usesUnsignedHexTestDiagnostics        bool
 	usesSharpUnicode                      bool
+	fixedIntArrayOrder                    bool
+	usesFixedIntArrayPrint                bool
 	opaqueStandardUnicode                 *GoPackage
 	runeUnicodeOrder                      bool
 	runeUnicodeOps                        unicodeRuneOperation
@@ -1127,6 +1129,9 @@ func (e Emitter) bound(x ast.Expr) string {
 }
 func (e Emitter) arrayType(t types.Type, n ast.Node) *types.Array {
 	if a, ok := t.(*types.Array); ok {
+		if fixedIntArrayRank(a) > 1 {
+			return a
+		}
 		if e.plainNamedValueRecord(a.Elem()) {
 			e.c.usesValueRecordPaths = true
 		} else {
@@ -1137,7 +1142,10 @@ func (e Emitter) arrayType(t types.Type, n ast.Node) *types.Array {
 	return nil
 }
 func (e Emitter) zero(t types.Type, n ast.Node) string {
-	if e.arrayType(t, n) != nil {
+	if a := e.arrayType(t, n); a != nil {
+		if fixedIntArrayRank(a) > 1 {
+			return "std::array::from_fn(|_| " + e.zero(a.Elem(), n) + ")"
+		}
 		return "std::array::from_fn(|_| Default::default())"
 	}
 	return "Default::default()"
@@ -1564,6 +1572,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	case *ast.TypeAssertExpr:
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if code := e.nestedIntArrayRead(n); code != "" {
+			return code
+		}
 		if e.localRuneVectors != nil {
 			if v := e.localRuneVectors.reads[n]; v != nil {
 				return "*" + e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ").expect(\"slice index out of range\")"
@@ -2954,6 +2965,8 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 			guardedBuiltinGraph = "generic mutable records"
 		case e.c.branchGenericOrder:
 			guardedBuiltinGraph = "parametric selectors"
+		case e.c.fixedIntArrayOrder:
+			guardedBuiltinGraph = fixedIntArrayFeature
 		case e.c.sliceMapValueOrder:
 			guardedBuiltinGraph = "slice-valued maps"
 		case e.c.namedMapOrder:
@@ -3436,6 +3449,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.emitFixedIntArrayPrint(n); out != "" {
+			return out
+		}
 		if out := e.emitIntSliceTestPrintln(n); out != "" {
 			return out
 		}
@@ -3453,6 +3469,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if code := e.nestedIntArrayStore(n); code != "" {
+			return code
+		}
 		if code := e.privateRuneVectorAssignment(n); code != "" {
 			return code
 		}
@@ -4270,6 +4289,7 @@ func (c *Compiler) emit() {
 	c.collectProjectedPointerTables()
 	c.collectFloatScalarSteps()
 	c.collectFixedByteArrayStores()
+	c.collectFixedIntArrayOrder()
 	c.collectOrderedSliceFieldStores()
 	c.collectFirstOrderFunctionValues()
 	c.collectNamedMapOrder()
@@ -4730,6 +4750,9 @@ func (c *Compiler) emit() {
 	}
 	if c.usesSharpUnicode {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], sharpUnicodeRuntime...)
+	}
+	if c.usesFixedIntArrayPrint {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], fixedIntArrayPrintRuntime...)
 	}
 	c.emitTestFixtures(&top)
 	if c.usesTestPackets {

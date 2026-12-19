@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"no.go","line":5,"column":32,"detail":"dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using fixed int array values; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity"}
