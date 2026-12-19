@@ -1,0 +1,2 @@
+generated/** -text -diff
+original/original-go-test.stdout -text -diff

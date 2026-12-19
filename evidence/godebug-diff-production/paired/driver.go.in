@@ -1,0 +1,27 @@
+package main
+import (
+	"bufio"
+	"encoding/hex"
+	"os"
+	"strings"
+	"github.com/kylelemons/godebug/diff"
+)
+func source(s string) string { b,e:=hex.DecodeString(s);if e!=nil{panic(e)};return string(b) }
+func slice(s,fl string) []string { switch fl {case "0":return nil;case "1":return []string{};case "2":return strings.Split(s,"\n");default:panic(fl)} }
+func record(s []string) string {
+	if s==nil {return "n"}
+	var b strings.Builder;b.WriteString("s[")
+	for _,x:=range s{b.WriteString(hex.EncodeToString([]byte(x)));b.WriteByte(',')}
+	b.WriteByte(']');return b.String()
+}
+func main(){
+	r:=bufio.NewScanner(os.Stdin);w:=bufio.NewWriter(os.Stdout)
+	for r.Scan(){
+		p:=strings.Split(r.Text(),"|");if len(p)!=4{panic("input")};a,b:=source(p[0]),source(p[1])
+		w.WriteString(hex.EncodeToString([]byte(diff.Diff(a,b))));w.WriteByte('|')
+		ch:=diff.DiffChunks(slice(a,p[2]),slice(b,p[3]))
+		if ch==nil{w.WriteByte('n')}else{w.WriteString("s[");for _,c:=range ch{w.WriteString(record(c.Added));w.WriteString(record(c.Deleted));w.WriteString(record(c.Equal));w.WriteByte(',')};w.WriteByte(']')}
+		w.WriteByte('\n')
+	}
+	if r.Err()!=nil{panic(r.Err())};if err:=w.Flush();err!=nil{panic(err)}
+}

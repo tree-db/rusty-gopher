@@ -1,0 +1,26 @@
+{
+  "repo": "kylelemons/godebug",
+  "rev": "9ff306d4fbead574800b66369df5b6144732d58e",
+  "got": [
+    {
+      "path": "diff/diff.go",
+      "sha": "200e596c6259ba24a604703fec507808a9dc43d2"
+    },
+    {
+      "path": "diff/diff_test.go",
+      "sha": "1426eceb8b207c1b418861fb4839a38077bdd2aa"
+    },
+    {
+      "path": "LICENSE",
+      "sha": "d645695673349e3947e8e5ae42332d0ac3164cd7"
+    },
+    {
+      "path": "go.mod",
+      "sha": "92e0120032a7fb0fc7cb292417fc771a0e3eb44c"
+    },
+    {
+      "path": "go.sum",
+      "missing": true
+    }
+  ]
+}

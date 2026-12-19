@@ -1,0 +1,47 @@
+{
+  "compiler_sha256": "efc15678fa693219e17518604b6c13f14833d5e806867727f515dcc31063355d",
+  "refusals": {
+    "captured-receiver": {
+      "code": "unsupported",
+      "column": 12,
+      "detail": "implicit pointer receiver requires a named local record or slice slot",
+      "line": 12,
+      "path": "main.go"
+    },
+    "dynamic-index": {
+      "code": "unsupported",
+      "column": 12,
+      "detail": "implicit pointer receiver requires a named local record or slice slot",
+      "line": 12,
+      "path": "main.go"
+    },
+    "mutation": {
+      "code": "unsupported",
+      "column": 12,
+      "detail": "implicit pointer receiver requires a named local record or slice slot",
+      "line": 12,
+      "path": "main.go"
+    },
+    "other-call": {
+      "code": "unsupported",
+      "column": 12,
+      "detail": "implicit pointer receiver requires a named local record or slice slot",
+      "line": 12,
+      "path": "main.go"
+    },
+    "receiver-identity": {
+      "code": "unsupported",
+      "column": 12,
+      "detail": "implicit pointer receiver requires a named local record or slice slot",
+      "line": 12,
+      "path": "main.go"
+    },
+    "source-slice": {
+      "code": "unsupported",
+      "column": 12,
+      "detail": "implicit pointer receiver requires a named local record or slice slot",
+      "line": 12,
+      "path": "main.go"
+    }
+  }
+}

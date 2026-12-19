@@ -1,0 +1,26 @@
+{
+  "compiler_sha256": "d706bf4a5781b56d6c2337ee04dedd4c780c062669eda1bdade49db3f34ce69e",
+  "refusals": {
+    "lhs-call": {
+      "code": "unsupported",
+      "column": 22,
+      "detail": "only named scalar assignment",
+      "line": 12,
+      "path": "main.go"
+    },
+    "rhs-call": {
+      "code": "unsupported",
+      "column": 22,
+      "detail": "only named scalar assignment",
+      "line": 12,
+      "path": "main.go"
+    },
+    "three-index": {
+      "code": "unsupported",
+      "column": 22,
+      "detail": "only named scalar assignment",
+      "line": 12,
+      "path": "main.go"
+    }
+  }
+}
