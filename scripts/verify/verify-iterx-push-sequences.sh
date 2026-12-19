@@ -90,6 +90,75 @@ d = json.loads(pathlib.Path(sys.argv[1]).read_text())
 assert d["code"] == "unsupported" and d["path"] == "iterx/example_iterx_test.go", d
 assert "generic function values are not lowered" in d["detail"], d
 NEGATIVE
+# Provider-body negative controls. A separate Go-only consumer observes the
+# changed semantics; each CLI probe still selects both unchanged example roots.
+cat >"$w/provider-probe.go" <<'PROVIDER_ORACLE'
+package main
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/min0625/go-exp/iterx"
+)
+
+func main() {
+	seq := slices.Values([]int{1, 2, 3})
+	maps, yields := 0, 0
+	iterx.Map(seq, func(x int) int { maps++; return x })(func(int) bool {
+		yields++
+		return false
+	})
+	even := slices.Collect(iterx.Filter(seq, func(x int) bool { return x%2 == 0 }))
+	fmt.Printf("%d:%d:%v\n", maps, yields, even)
+}
+PROVIDER_ORACLE
+provider_go() {
+    local module=$1 tag=$2 expected=$3
+    mkdir "$module/provider_probe"
+    cp "$w/provider-probe.go" "$module/provider_probe/main.go"
+    (cd "$module"; go run -p 1 -gcflags=all=-d=variablemakethreshold=0 ./provider_probe) >"$out/provider-$tag-go.log" 2>"$out/provider-$tag-go.stderr"
+    [[ ! -s "$out/provider-$tag-go.stderr" ]]
+    printf '%s\n' "$expected" | cmp - "$out/provider-$tag-go.log"
+}
+provider_go "$w/module" original '1:1:[2]'
+for mutant in ignore-yield stop-on-reject double-map; do
+    module="$w/provider-$mutant"
+    mkdir -p "$module/iterx"
+    cp "$w/module/go.mod" "$w/module/LICENSE" "$module/"
+    cp "$w/module/iterx/iterx.go" "$w/module/iterx/example_iterx_test.go" "$module/iterx/"
+    python3 -I - "$module/iterx/iterx.go" "$mutant" <<'PROVIDER_MUTANT'
+import pathlib, sys
+path, name = pathlib.Path(sys.argv[1]), sys.argv[2]
+raw = path.read_text()
+original, replacement = {
+    "ignore-yield": ("return yield(mapper(item))", "yield(mapper(item))\n\t\t\treturn true"),
+    "stop-on-reject": ("return true", "return false"),
+    "double-map": ("return yield(mapper(item))", "_ = mapper(item)\n\t\t\treturn yield(mapper(item))"),
+}[name]
+assert raw.count(original) == 1
+path.write_text(raw.replace(original, replacement))
+PROVIDER_MUTANT
+    case "$mutant" in
+        ignore-yield) expected='3:3:[2]'; line=10 ;;
+        stop-on-reject) expected='1:1:[]'; line=19 ;;
+        double-map) expected='2:1:[2]'; line=10 ;;
+    esac
+    provider_go "$module" "$mutant" "$expected"
+    dest="$w/refused-provider-$mutant"
+    rc=0
+    "$cli" translate --source "$module" --package ./iterx --tests examples --example-root ExampleMap --example-root ExampleFilter \
+        --postprocess none --append-profile "$profile" --out "$dest" >"$out/provider-$mutant-cli.json" 2>&1 || rc=$?
+    [[ $rc == 2 && ! -e "$dest" && ! -L "$dest" ]]
+    python3 -I - "$out/provider-$mutant-cli.json" "$line" <<'PROVIDER_REFUSAL'
+import json, pathlib, sys
+diag = json.loads(pathlib.Path(sys.argv[1]).read_text())
+assert (diag["code"], diag["path"], diag["line"], diag["column"]) == (
+    "unsupported", "iterx/iterx.go", int(sys.argv[2]), 1), diag
+assert diag["detail"] == "generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body", diag
+PROVIDER_REFUSAL
+done
+
 # Separate witnessed static-composition contract: exercise the exact limit
 # through both transforms, then prove stock-Go-valid over-depth examples
 # fail atomically before Rust emission. The pinned originals are untouched.
@@ -195,3 +264,4 @@ done
 printf '%s\n' 'PASS: entire unchanged pinned iterx package, both original examples in Go and Go-free Rust debug/release'
 printf '%s\n' 'PASS: separate downstream Rust ABI tape matches Go (19 rows/profile)'
 printf '%s\n' 'PASS: mixed depth-12 pipeline native in both profiles; exact atomic refusal at depths 13 and 140'
+printf '%s\n' 'PASS: three behavior-changing provider bodies refused atomically with the unchanged example roots'
