@@ -1,0 +1,27 @@
+package main
+import(t "time"; f "fmt")
+func main(){
+    p:=f.Println
+    iso:=(t.RFC3339)
+    year0, ok:=t.Parse(iso, ("0000-02-29T23:59:58Z"))
+    p(year0)
+    p(year0.Year())
+    p(year0.Format(iso))
+    p(ok)
+    a:=t.Date(2000,2,9,0,4,5,123450999,t.UTC)
+    b:=t.Date(2000,2,9,12,4,5,999,t.UTC)
+    p(a.Format("3:04PM"))
+    p(b.Format("3:04PM"))
+    p(a.Format("Mon Jan _2 15:04:05 2006"))
+    decimal:="2006-01-02T15:04:05.999999-07:00"
+    raw:=a.Format(decimal)
+    same:=raw
+    p(raw)
+    p(same)
+    p(b.Format(decimal))
+    f.Printf("%d-%02d-%02dT%02d:%02d:%02d-00:00\n",a.Year(),a.Month(),a.Day(),a.Hour(),a.Minute(),a.Second())
+    p("literal:\xff\x00")
+    zero, failed:=t.Parse(iso,"bad\x00\xff")
+    p(zero)
+    p(failed)
+}

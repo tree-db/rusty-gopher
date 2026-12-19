@@ -1,0 +1,82 @@
+{
+  "blob": "e1fb95edf378165f547f95185d8b8fd9bfcd4f50",
+  "compiler_sha256": "54dd31b3e742360be8f989973096598e66891f5540458a091b3ed75cced072e3",
+  "live": {
+    "debug": {
+      "high_ns": 1797687667415890099,
+      "low_ns": 1797687667413822341,
+      "observed_microsecond_floor_ns": 1797687667415648000
+    },
+    "go": {
+      "high_ns": 1797687667036433437,
+      "low_ns": 1797687667033847930,
+      "observed_microsecond_floor_ns": 1797687667035991000
+    },
+    "release": {
+      "high_ns": 1797687667896569949,
+      "low_ns": 1797687667895238495,
+      "observed_microsecond_floor_ns": 1797687667896362000
+    }
+  },
+  "reference_tz": "UTC",
+  "refusals": {
+    "error-escape": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "no-profile": {
+      "code": "unsupported",
+      "column": 1,
+      "detail": "closed UTC epoch clock requires explicit --utc-clock",
+      "line": 11,
+      "path": "time-formatting-parsing.go"
+    },
+    "non-scoped-layout": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "non-utc-parse": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "other-printf-format": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "runtime-format": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "runtime-parse": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "year-zero-add": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    }
+  },
+  "source": "d9b94429f2969fe69e5b13a4139a84e966c1ac541ef096cd7d2708a6a301b4e4",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}
