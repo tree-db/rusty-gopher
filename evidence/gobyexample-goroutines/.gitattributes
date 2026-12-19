@@ -1,0 +1,2 @@
+original/generated/** -text -diff
+delayed/generated/** -text -diff

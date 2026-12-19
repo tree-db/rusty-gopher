@@ -1,0 +1,9 @@
+package main
+import (f "fmt"; t "time")
+func echo(s string) { f.Println(s) }
+func main() {
+    echo("start\xff\x00")
+    go func(message string) { t.Sleep(1500 * t.Millisecond); f.Println(message) }("may end\xfe")
+    t.Sleep(40 * t.Millisecond)
+    f.Println("end\x00")
+}
