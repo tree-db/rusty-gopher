@@ -1,0 +1,83 @@
+{
+  "blob": "db96527f4f40959cdd2025c28e4807712ba37e49",
+  "compiler_sha256": "20df04bb655124ed33eb05f29442f3d1eb34581b393174a63ce80f7ae71d0720",
+  "live": {
+    "debug": {
+      "duration_ns": 539196310443402554,
+      "high_ns": 1797686409094956880,
+      "low_ns": 1797686409093635674,
+      "monotonic_ns": 163,
+      "observed_ns": 1797686409094789791,
+      "process_elapsed_ns": 1322796
+    },
+    "go": {
+      "duration_ns": 539196310004240866,
+      "high_ns": 1797686408656090760,
+      "low_ns": 1797686408654169716,
+      "monotonic_ns": 21861,
+      "observed_ns": 1797686408655628103,
+      "process_elapsed_ns": 1922631
+    },
+    "release": {
+      "duration_ns": 539196311025798335,
+      "high_ns": 1797686409677425371,
+      "low_ns": 1797686409675068128,
+      "monotonic_ns": 160,
+      "observed_ns": 1797686409677185572,
+      "process_elapsed_ns": 2358443
+    }
+  },
+  "mechanism_controls": {
+    "debug": "pass",
+    "monotonic_test_sha256": "909935e4ab969cab55e5feb62c39623489de39b14534cb8e9a70f6eb9dc74a50",
+    "release": "pass",
+    "runtime_sha256": "449437381ce5153c47918f2c99b3d0db26fa90c7a960a6c3c5d1ec28e0c69b3e"
+  },
+  "reference_tz": "UTC",
+  "refusals": {
+    "calendar-crossing-add": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "invalid-gregorian-date": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "monotonic-add-outside-proof": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "mutable-alias": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    },
+    "no-profile": {
+      "code": "unsupported",
+      "column": 1,
+      "detail": "closed UTC epoch clock requires explicit --utc-clock",
+      "line": 11,
+      "path": "time.go"
+    },
+    "non-utc-date": {
+      "code": "unsupported",
+      "column": 14,
+      "detail": "unsupported import time",
+      "line": 2,
+      "path": "main.go"
+    }
+  },
+  "source": "2b7d1abe239fcf0c27e1a6ed890b45f02f4d28fad3756d68d377954216a408d8",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421"
+}

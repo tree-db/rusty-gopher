@@ -1,0 +1,5 @@
+# Unmodified Time lesson, explicit UTC profile
+
+The original [Go by Example Time source](https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/examples/time/time.go) is pinned and archived unchanged. Go runs with `TZ=UTC`. Each generated Rust profile uses its own real clock sample and is checked against that run’s own time bracket. The verifier checks all 21 lines jointly (not just format), including fixed Date getters, duration arithmetic, comparison, true wall-time Add and the current time.
+
+Rust debug and release also pass the fixed signed-duration extrema and leap-date oracle byte for byte, and run an isolated fixture on the emitted runtime to check monotonic vs. wall comparison in both directions. The test-only fixture is removed before saving generated Rust. Six compile-valid wrong-scope controls refuse with no output crate, including February 30, which Go actually normalizes. See `GBE-UTC-TIME.md` and `verify-gbe-utc-time.py` at the repository root. This is an opt-in profile, not another default lesson.
