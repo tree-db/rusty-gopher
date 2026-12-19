@@ -1,0 +1,17 @@
+package main
+import (
+    cx "context"
+    out "fmt"
+    watch "os/signal"
+    host "syscall"
+)
+func main(){
+    ticket, stopWatching := watch.NotifyContext(cx.Background(), host.SIGTERM)
+    defer stopWatching()
+    out.Println("raw\xff ready")
+    out.Println("waiting\x00")
+    <-ticket.Done()
+    out.Println(cx.Cause(ticket))
+    out.Println()
+    out.Println("done\xff")
+}

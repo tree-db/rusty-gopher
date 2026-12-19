@@ -1,0 +1,10 @@
+{
+  "profile": "closed POSIX signal cancellation",
+  "go_source_sha256": {
+    "context/context.go": "765f99f7cc0710b0117ffa183e432524f429c21496fcbad9b63fb9886fdbaac7",
+    "fmt/print.go": "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
+    "os/signal/signal.go": "dd39b1ca50e39b728d5d579e977d867ff0490f4a69df1debb28c32986c16de03",
+    "os/signal/signal_unix.go": "f0f15b42aa5d147baad17a03d1417a65cdae9df997e0589b1e6e104f54d052f4",
+    "syscall/zerrors_linux_amd64.go": "2d96a92f48c420b427f48090663c854672433142fe7c6f7d67638e1e7113a173"
+  }
+}
