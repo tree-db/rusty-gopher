@@ -21,30 +21,45 @@ The generated directory is published only after all checks pass.
   also verifies that a cross-file local does not rename an unrelated
   singleton. The names and Go source hashes are recorded in each crate.
 - The existing [production snapshot](generated/mvcckey) is unchanged.
-  The [vendored TreeDB inputs](upstream/treedb-mvcc) match the
-  [original replay SHA-256 manifest](oracle/mvcc-units/SHA256SUMS).
+  The [vendored TreeDB inputs](upstream/treedb-mvcc) record upstream commit
+  `ef5b689e700fb691bec07e7f472feca7be443453`. Every file listed in the
+  [replay SHA-256 manifest](oracle/mvcc-units/SHA256SUMS) was verified to match
+  byte-for-byte the corresponding file at the pinned qualification revision
+  `22da88099fea4148bbf2580222b52508132bce8b`.
 
 Run these offline with Rust 1.93.1 from the repository root. Add
 `--release` to test the corresponding optimized profiles. The generated
-crates do not depend on Go or the original Go source:
+crates do not depend on Go or the original Go source. Build targets are
+temporary so the checked-in snapshots stay unchanged for the comparisons below:
 
 ~~~sh
-sha256sum -c oracle/mvcc-units/CHECKED-IN-EVIDENCE.sha256
-cargo test --manifest-path generated/treedb-mvcc-selected/Cargo.toml --offline --locked --lib
-cargo test --manifest-path generated/mixed-byte-error-leaf-shadow/Cargo.toml --offline --locked --lib
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  sha256sum -c oracle/mvcc-units/CHECKED-IN-EVIDENCE.sha256
+  CARGO_TARGET_DIR="$work/mvcc-target" \
+    cargo test --manifest-path generated/treedb-mvcc-selected/Cargo.toml --offline --locked --lib
+  CARGO_TARGET_DIR="$work/shadow-target" \
+    cargo test --manifest-path generated/mixed-byte-error-leaf-shadow/Cargo.toml --offline --locked --lib
+)
 ~~~
 
 To verify fresh output against both checked-in crates using pinned Go
 1.26.3 Linux/amd64 and a compiled `go2rust` from this repository:
 
 ~~~sh
-work=$(mktemp -d)
-MVCC_UNITS_ARCHIVE="$work/mvcc" ./verify-treedb-mvcc-units.sh upstream/treedb-mvcc /path/to/go2rust
-/path/to/go2rust translate --source oracle/mixed-byte-error-rows/leaf-shadow \
-  --package . --tests unit-examples --append-profile go1.26.3-linux-amd64-v1-heap \
-  --postprocess none --out "$work/leaf-shadow"
-diff -r generated/treedb-mvcc-selected "$work/mvcc"
-diff -r generated/mixed-byte-error-leaf-shadow "$work/leaf-shadow"
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  MVCC_UNITS_ARCHIVE="$work/mvcc" ./verify-treedb-mvcc-units.sh upstream/treedb-mvcc /path/to/go2rust
+  /path/to/go2rust translate --source oracle/mixed-byte-error-rows/leaf-shadow \
+    --package . --tests unit-examples --append-profile go1.26.3-linux-amd64-v1-heap \
+    --postprocess none --out "$work/leaf-shadow"
+  diff -r generated/treedb-mvcc-selected "$work/mvcc"
+  diff -r generated/mixed-byte-error-leaf-shadow "$work/leaf-shadow"
+)
 ~~~
 
 For directed mutants and atomic refusals, also run

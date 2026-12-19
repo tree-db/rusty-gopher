@@ -23,11 +23,18 @@ Redistributed sources and their generated derivatives retain the
 
 Run from the repository root. The first command verifies the exact published
 crate files; the second runs the unchanged p0078 unit against its native
-snapshot without invoking Go. Add `--release` for the other Rust profile.
+snapshot without invoking Go or writing build output into the snapshot.
+Add `--release` for the other Rust profile.
 
 ```sh
 (cd generated/euler-forward && sha256sum -c SHA256SUMS)
-cargo test --offline --locked --lib --manifest-path generated/euler-forward/p0078/Cargo.toml
+(
+  set -eu
+  target=$(mktemp -d)
+  trap 'rm -rf -- "$target"' EXIT
+  CARGO_TARGET_DIR="$target" \
+    cargo test --offline --locked --lib --manifest-path generated/euler-forward/p0078/Cargo.toml
+)
 bash oracle/slices-forward-range/qualify-euler.sh /path/to/go2rust upstream/project-euler-forward
 bash oracle/slices-forward-range/qualify-controls.sh /path/to/go2rust
 ```
