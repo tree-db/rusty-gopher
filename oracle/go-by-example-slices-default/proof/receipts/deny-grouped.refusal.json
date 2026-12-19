@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":3,"column":34,"detail":"parenthesized builtin is not lowered with contents-only private string slice append: len"}

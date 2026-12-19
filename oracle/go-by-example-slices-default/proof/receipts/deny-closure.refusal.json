@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":4,"column":37,"detail":"local inline closure captures a reassigned binding"}
