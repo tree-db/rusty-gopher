@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "lane/lane.go",
+      "rust": "src/ported/lane/lane.rs",
+      "package": "example.com/copybuffer-fixture/lane",
+      "role": "production",
+      "sha256": "55e7a4584077989696a6df9c235a5d05b6e59f5de7179007479e4f9eda61d3fd"
+    }
+  ],
+  "not_selected": null
+}

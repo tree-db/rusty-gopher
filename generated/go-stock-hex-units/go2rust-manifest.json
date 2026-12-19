@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "encoding/hex/hex.go",
+      "rust": "src/ported/encoding/hex/hex.rs",
+      "package": "encoding/hex",
+      "role": "production",
+      "sha256": "b3344957ddc5d4090972f94b552a5a7a5bdfb8174a189df033adb0ede97002ba"
+    },
+    {
+      "go": "encoding/hex/hex_test.go",
+      "rust": "src/ported/encoding/hex/hex_test.rs",
+      "package": "encoding/hex",
+      "role": "test",
+      "sha256": "b59de7b29f9b3d0bd75d661666d57fed17d87574b79f5a299a92f9c0f88123bb"
+    }
+  ],
+  "not_selected": null
+}

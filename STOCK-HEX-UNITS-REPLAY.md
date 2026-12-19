@@ -117,3 +117,5 @@ covers five unchanged stdout examples; it still does not include
 `ExampleDumper`. Both selections exclude benchmarks. This does not
 claim the complete combined original test suite, throughput parity, or
 allocation parity.
+
+See [the committed generated crates and qualification receipts](oracle/stock-hex/UNIT-EVIDENCE.md).
