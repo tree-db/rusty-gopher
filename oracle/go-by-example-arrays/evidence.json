@@ -1,0 +1,156 @@
+{
+  "compiler": {
+    "binary_sha256": "3251e2113993dad3c398135525763ca2844c78c5fdef006a3062ecf857fb7d03",
+    "tested_commit": "f75222d78e6331d5888c902b23e02e12426b05c5",
+    "tested_tree": "3936f8a8c5f8f7e38850f39cea1ee0d1faa4434d"
+  },
+  "full_cohort_rerun": false,
+  "prior_arrays_refusal": {
+    "column": 22,
+    "compiler_pr": 187,
+    "detail": "non-scalar or named type: [5]int",
+    "line": 17,
+    "path": "arrays.go"
+  },
+  "profile": {
+    "append": "default",
+    "go": "1.26.3 linux/amd64/v1",
+    "postprocess": "none",
+    "rust": "1.93.1 debug and release",
+    "tests": "omit"
+  },
+  "runtime": {
+    "bounds": {
+      "debug_exit": 101,
+      "go_exit": 2,
+      "program_stderr": "runtime bounds panic; wording not compared",
+      "release_exit": 101,
+      "stdout_lines": 1
+    },
+    "control": {
+      "debug_exit": 0,
+      "go_exit": 0,
+      "program_stderr": "empty",
+      "release_exit": 0
+    },
+    "upstream": {
+      "debug_exit": 0,
+      "go_exit": 0,
+      "program_stderr": "empty",
+      "release_exit": 0,
+      "stdout_lines": 9
+    }
+  },
+  "schema": "rusty-gopher-go-by-example-array-v1",
+  "sha256_generated": {
+    "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+    "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+    "go2rust-manifest.json": "b93837c58bf81cc195497ce596d2a3ae5b0de49706ee91b78f6c67dbecdc75a1",
+    "src/go_string.rs": "c79d5690c95aebabf1f54034abacc62cca023e3520a42299fa2c45f8952b8b7a",
+    "src/groups/p_3c37bb185bcd3038/mod.rs": "44799bded6429909080bced3653750cb54f14696cc5163120a9a5a05ab7ec091",
+    "src/main.rs": "133fd060d11e8ccf9b6f47c9be26ddf92da4bcb3a353584f6ec99270f630534a",
+    "src/ported/arrays.rs": "2089c501696b181a630611ba2347c75e356fbfae362ab709ffa12e8fb681e9e6"
+  },
+  "sha256_outcomes": {
+    "bounds-debug.stdout": "07cdca9fc3cb79156476a94a485630b97af9f00cef45518d6158715f0999aaff",
+    "bounds-go.stdout": "07cdca9fc3cb79156476a94a485630b97af9f00cef45518d6158715f0999aaff",
+    "bounds-release.stdout": "07cdca9fc3cb79156476a94a485630b97af9f00cef45518d6158715f0999aaff",
+    "cap.refusal.json": "3cf60b042dec85d0ba938a4c0c07c776c3482aee2acb18885a46ecfc0d5c7b3c",
+    "control-debug.stdout": "0b2799585a8cbc4d727d0b4f6a9f2d6fcea35f3c0730af6fa2e67a420cd3e544",
+    "control-go.stdout": "0b2799585a8cbc4d727d0b4f6a9f2d6fcea35f3c0730af6fa2e67a420cd3e544",
+    "control-release.stdout": "0b2799585a8cbc4d727d0b4f6a9f2d6fcea35f3c0730af6fa2e67a420cd3e544",
+    "count.refusal.json": "478f40c5ec8c52b69572eaaefbd3883f2d356e8d06d768c09095516cc2d4380c",
+    "index.refusal.json": "5bd2cf6369e319291ec6eb6d99facc8c79acdcb16a536867582dffaf7ce0b5cb",
+    "order.refusal.json": "80bc598829e5a212834c08e25305aa2de3448f150fc715ba458c7ab7d128db36",
+    "readindex.refusal.json": "5429a314b7103f79a806e710a19a4dde1537a7c3918bea80d4ba0ac7d4c62205",
+    "sibling.refusal.json": "343cb2687c20897d5814fe89a9fae73c087676dff33ef7c47ea6608a28240e21",
+    "upstream-debug.stdout": "70a62ed797d34c6808ca09bbef82d1f9aa80a62b61a5df93ccf7fc227ef188d6",
+    "upstream-go.stdout": "70a62ed797d34c6808ca09bbef82d1f9aa80a62b61a5df93ccf7fc227ef188d6",
+    "upstream-release.stdout": "70a62ed797d34c6808ca09bbef82d1f9aa80a62b61a5df93ccf7fc227ef188d6",
+    "wrapped.refusal.json": "22977e8c46381ae9bd777a031ff5c287c1f2a6b44ed608f212849b3937a21c41"
+  },
+  "six_previous_native_matches": [
+    {
+      "git_blob": "83ca1bf7192f3392439949f1fe3a46623c540754",
+      "go_exit": 0,
+      "go_path": "examples/for/for.go",
+      "go_sha256": "33b19fa2ec287be6b6e31837a4bd1db0bf2dbfe6cbd6b9f95479f5cfe001443a",
+      "go_stdout_sha256": "9ef2971b2f28221fa580233a3bb195bdd617e1b587d8d322679e375c55a4fc60",
+      "id": "for",
+      "profile": "default",
+      "rust_exit": 0,
+      "rust_stdout_sha256": "9ef2971b2f28221fa580233a3bb195bdd617e1b587d8d322679e375c55a4fc60",
+      "status": "verified"
+    },
+    {
+      "git_blob": "bf3e8447d0ddb610ac3296bd53ee2b931c9f4207",
+      "go_exit": 0,
+      "go_path": "examples/functions/functions.go",
+      "go_sha256": "49ba9f22c99bdeb4b3cac06d8a0543aa8f21cf96f9752fc1fcc8bca552d03a2f",
+      "go_stdout_sha256": "8549418914818d966dfe5fc634dd21fdd61f16b52ce560e03ba35aca94a160f6",
+      "id": "functions",
+      "profile": "default",
+      "rust_exit": 0,
+      "rust_stdout_sha256": "8549418914818d966dfe5fc634dd21fdd61f16b52ce560e03ba35aca94a160f6",
+      "status": "verified"
+    },
+    {
+      "git_blob": "4db5bfb946afe62bd4641529d8862c10d02ddb35",
+      "go_exit": 0,
+      "go_path": "examples/hello-world/hello-world.go",
+      "go_sha256": "8d84be5c494a2014543abbabde8085216b1a15d8802865d24a645cd7e7429690",
+      "go_stdout_sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447",
+      "id": "hello-world",
+      "profile": "default",
+      "rust_exit": 0,
+      "rust_stdout_sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447",
+      "status": "verified"
+    },
+    {
+      "git_blob": "a2a2f14e6fcc63c1de7a25bbd36adf63b08a8cc7",
+      "go_exit": 0,
+      "go_path": "examples/if-else/if-else.go",
+      "go_sha256": "6e98f481b15b40c64986eb884145bc400995d40d9ed156bce02b9cf8a6063408",
+      "go_stdout_sha256": "7cda69bbf2b7c2200edcdca38ca3f7e7514d05003a7d7fc6ed6f61ec5e197fe9",
+      "id": "if-else",
+      "profile": "default",
+      "rust_exit": 0,
+      "rust_stdout_sha256": "7cda69bbf2b7c2200edcdca38ca3f7e7514d05003a7d7fc6ed6f61ec5e197fe9",
+      "status": "verified"
+    },
+    {
+      "git_blob": "cb541c4fb769f8c929ff6cd6081ab435828d7941",
+      "go_exit": 0,
+      "go_path": "examples/multiple-return-values/multiple-return-values.go",
+      "go_sha256": "c4b98dce32c4f49ca07b9044154639b6096902af4623c06838b7f1049d0bc85c",
+      "go_stdout_sha256": "38537161d37d2eb00486d908420f664462ad353615bf1e335dca33655ee1f776",
+      "id": "multiple-return-values",
+      "profile": "default",
+      "rust_exit": 0,
+      "rust_stdout_sha256": "38537161d37d2eb00486d908420f664462ad353615bf1e335dca33655ee1f776",
+      "status": "verified"
+    },
+    {
+      "git_blob": "5fa61d4b717cdd53a460901947f06bf570f4342c",
+      "go_exit": 0,
+      "go_path": "examples/variables/variables.go",
+      "go_sha256": "77397742b5d3a6c2bd99e6b076258d5f6c1f8251963629e81ff92d32118db363",
+      "go_stdout_sha256": "d32d9acc8a777d1fb5460b6d46f569873cff343a6fd1133f274595cc9e124962",
+      "id": "variables",
+      "profile": "default",
+      "rust_exit": 0,
+      "rust_stdout_sha256": "d32d9acc8a777d1fb5460b6d46f569873cff343a6fd1133f274595cc9e124962",
+      "status": "verified"
+    }
+  ],
+  "upstream": {
+    "commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+    "git_blob": "90cfad652e883a3f6f6ac7057ab5dec5da849eaa",
+    "license": "CC-BY-3.0",
+    "module_sha256": "3ebfe0113f07d189f6b10a38ae891d7b172a012a1d4decc1092546a09900a4ec",
+    "path": "examples/arrays/arrays.go",
+    "repository": "https://github.com/mmcgrana/gobyexample",
+    "source_sha256": "9b23202e95c943d209c6a60c61f2581c3b77137164f776fcfab2d5fe28f411cc",
+    "standalone_module": "example.invalid/gobyexample/arrays"
+  }
+}
