@@ -5650,7 +5650,9 @@ func (c *Compiler) emit() {
 				fmt.Fprintf(&group, "%spub(crate) use %s::{%s};\n", attr, leaf, strings.Join(internalNames, ","))
 			}
 			if len(privateNames) > 0 {
-				fmt.Fprintf(&group, "%suse %s::{%s};\n", attr, leaf, strings.Join(privateNames, ","))
+				// A Go package-private name may be used only by a sibling test file.
+				// Keep cargo fix on the non-test target from deleting the shared import.
+				fmt.Fprintf(&group, "%s#[allow(unused_imports)] use %s::{%s};\n", attr, leaf, strings.Join(privateNames, ","))
 			}
 			if len(testInternalNames) > 0 {
 				fmt.Fprintf(&group, "#[cfg(test)] pub(crate) use %s::{%s};\n", leaf, strings.Join(testInternalNames, ","))
