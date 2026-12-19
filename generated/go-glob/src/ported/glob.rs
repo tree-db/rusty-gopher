@@ -2,12 +2,12 @@
 pub const _g_exported_string_g_GLOB: &'static [u8] = &[42,];
 pub fn g_Glob(mut g_pattern: crate::go_string::Str, mut g_subj: crate::go_string::Str) -> bool {
 {
-if ((g_pattern).clone() == crate::go_string::Str::new(&[])) {
+if (((g_pattern).clone()).bytes().is_empty()) {
 return ((g_subj).clone() == (g_pattern).clone());
 }
 }
 {
-if ((g_pattern).clone() == crate::go_string::Str::new(&[42,])) {
+if (((g_pattern).clone()).bytes() == &[42,]) {
 return true;
 }
 }

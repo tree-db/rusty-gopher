@@ -1,0 +1,25 @@
+use go2rust_output::{go_string::Str,p_646541c920033670 as v};
+use std::{env,hint::black_box,time::Instant};
+fn main(){
+ let a:Vec<_>=env::args().collect();let case=&a[1];let n=a[2].parse::<usize>().unwrap();
+ let good:[&[u8];8]=[b"go1.26.3",b"go1.27rc1",b"go1.1",b"go1.21",b"go1.24.0",b"go1.27beta2",b"go1.23.6-custom",b"go1.25"];
+ let bad:[&[u8];8]=[b"gccgo1.2",b"go1.0.00",b"go1.2.3.4",b"1.26.3",b"go\xff",b"",b"go1.04",b".go1.5"];
+ let g:Vec<_>=good.iter().map(|s|Str::new(s)).collect();let b:Vec<_>=bad.iter().map(|s|Str::new(s)).collect();
+ let pre=events();let start=Instant::now();let mut sum=0u64;
+ for i in 0..n {
+  let x=black_box(g[i&7].clone());let y=black_box(b[i&7].clone());
+  let r=match case.as_str(){
+   "valid"=>v::g_IsValid(x) as u64,
+   "invalid"=>v::g_IsValid(y) as u64,
+   "lang"|"lang-invalid"=> {
+      let z=v::g_Lang(if case=="lang"{x}else{y});
+      (z.len()*257)as u64 + u64::from(z.bytes().last().copied().unwrap_or(0))
+   }
+   "compare"=> (2+v::g_Compare(x,black_box(g[(i+1)&7].clone()))) as u64,
+   _=> (2+v::g_Compare(x,y))as u64,
+  };
+  sum=sum.wrapping_add(r);
+ }
+ let dt=start.elapsed().as_nanos();let ct=events()-pre;
+ println!("{} {}",if cfg!(feature="count-alloc"){ct as u128}else{dt},black_box(sum));
+}

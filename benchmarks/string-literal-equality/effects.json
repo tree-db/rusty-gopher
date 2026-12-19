@@ -1,0 +1,285 @@
+{
+  "go-glob": {
+    "cases": {
+      "empty": {
+        "alloc": {
+          "medians": {
+            "after": 0.0,
+            "base": 1.0,
+            "go": 0.0
+          }
+        },
+        "time": {
+          "faster_rounds": 6,
+          "medians": {
+            "after": 121.601872,
+            "base": 128.582232,
+            "go": 5.47258
+          },
+          "paired_ratio": 0.944327,
+          "rounds": 8
+        }
+      },
+      "empty-no": {
+        "alloc": {
+          "medians": {
+            "after": 0.0,
+            "base": 1.0,
+            "go": 0.0
+          }
+        },
+        "time": {
+          "faster_rounds": 7,
+          "medians": {
+            "after": 14.592447,
+            "base": 21.247436,
+            "go": 5.197504
+          },
+          "paired_ratio": 0.688237,
+          "rounds": 8
+        }
+      },
+      "literal": {
+        "alloc": {
+          "medians": {
+            "after": 2.0,
+            "base": 5.0,
+            "go": 1.0
+          }
+        },
+        "time": {
+          "faster_rounds": 8,
+          "medians": {
+            "after": 60.46658,
+            "base": 115.525594,
+            "go": 55.002678
+          },
+          "paired_ratio": 0.521085,
+          "rounds": 8
+        }
+      },
+      "literal-miss": {
+        "alloc": {
+          "medians": {
+            "after": 2.0,
+            "base": 5.0,
+            "go": 1.0
+          }
+        },
+        "time": {
+          "faster_rounds": 8,
+          "medians": {
+            "after": 59.463104,
+            "base": 107.457458,
+            "go": 47.279706
+          },
+          "paired_ratio": 0.553943,
+          "rounds": 8
+        }
+      },
+      "long": {
+        "alloc": {
+          "medians": {
+            "after": 2.0,
+            "base": 5.0,
+            "go": 1.0
+          }
+        },
+        "time": {
+          "faster_rounds": 4,
+          "medians": {
+            "after": 2266.76105,
+            "base": 2268.4143,
+            "go": 1772.883
+          },
+          "paired_ratio": 0.962107,
+          "rounds": 8
+        }
+      },
+      "mixed": {
+        "alloc": {
+          "medians": {
+            "after": 2.0,
+            "base": 5.0,
+            "go": 1.0
+          }
+        },
+        "time": {
+          "faster_rounds": 6,
+          "medians": {
+            "after": 231.405733,
+            "base": 264.475328,
+            "go": 136.333806
+          },
+          "paired_ratio": 0.870626,
+          "rounds": 8
+        }
+      },
+      "positive": {
+        "alloc": {
+          "medians": {
+            "after": 2.0,
+            "base": 5.0,
+            "go": 1.0
+          }
+        },
+        "time": {
+          "faster_rounds": 8,
+          "medians": {
+            "after": 226.641283,
+            "base": 271.512339,
+            "go": 134.6102
+          },
+          "paired_ratio": 0.797347,
+          "rounds": 8
+        }
+      },
+      "raw": {
+        "alloc": {
+          "medians": {
+            "after": 2.0,
+            "base": 5.0,
+            "go": 1.0
+          }
+        },
+        "time": {
+          "faster_rounds": 8,
+          "medians": {
+            "after": 135.786405,
+            "base": 173.157335,
+            "go": 130.920475
+          },
+          "paired_ratio": 0.773657,
+          "rounds": 8
+        }
+      },
+      "star": {
+        "alloc": {
+          "medians": {
+            "after": 0.0,
+            "base": 3.0,
+            "go": 0.0
+          }
+        },
+        "time": {
+          "faster_rounds": 8,
+          "medians": {
+            "after": 6.978334,
+            "base": 69.217047,
+            "go": 6.382935
+          },
+          "paired_ratio": 0.090703,
+          "rounds": 8
+        }
+      }
+    },
+    "process_rows": 270
+  },
+  "go-version": {
+    "cases": {
+      "compare": {
+        "alloc": {
+          "medians": {
+            "after": 28.25,
+            "base": 38.0
+          }
+        },
+        "time": {
+          "faster_rounds": 5,
+          "medians": {
+            "after": 1357.151915,
+            "base": 1306.080831
+          },
+          "paired_ratio": 0.938563,
+          "rounds": 8
+        }
+      },
+      "compare-mixed": {
+        "alloc": {
+          "medians": {
+            "after": 32.625,
+            "base": 40.0
+          }
+        },
+        "time": {
+          "faster_rounds": 7,
+          "medians": {
+            "after": 807.235086,
+            "base": 1116.482171
+          },
+          "paired_ratio": 0.83044,
+          "rounds": 8
+        }
+      },
+      "invalid": {
+        "alloc": {
+          "medians": {
+            "after": 23.5,
+            "base": 26.0
+          }
+        },
+        "time": {
+          "faster_rounds": 8,
+          "medians": {
+            "after": 1156.66065,
+            "base": 1267.755363
+          },
+          "paired_ratio": 0.943179,
+          "rounds": 8
+        }
+      },
+      "lang": {
+        "alloc": {
+          "medians": {
+            "after": 19.125,
+            "base": 30.0
+          }
+        },
+        "time": {
+          "faster_rounds": 8,
+          "medians": {
+            "after": 630.902025,
+            "base": 949.414112
+          },
+          "paired_ratio": 0.673845,
+          "rounds": 8
+        }
+      },
+      "lang-invalid": {
+        "alloc": {
+          "medians": {
+            "after": 19.5,
+            "base": 24.0
+          }
+        },
+        "time": {
+          "faster_rounds": 8,
+          "medians": {
+            "after": 425.868885,
+            "base": 651.98607
+          },
+          "paired_ratio": 0.680696,
+          "rounds": 8
+        }
+      },
+      "valid": {
+        "alloc": {
+          "medians": {
+            "after": 19.125,
+            "base": 24.0
+          }
+        },
+        "time": {
+          "faster_rounds": 7,
+          "medians": {
+            "after": 482.451072,
+            "base": 601.100183
+          },
+          "paired_ratio": 0.815405,
+          "rounds": 8
+        }
+      }
+    },
+    "process_rows": 120
+  }
+}

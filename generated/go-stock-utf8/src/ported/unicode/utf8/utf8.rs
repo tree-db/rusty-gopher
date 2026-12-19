@@ -174,7 +174,7 @@ pub fn g_DecodeRuneInString(mut g_s: crate::go_string::Str) -> (i32, i64) {
 let mut g_r: i32 = Default::default();
 let mut g_size: i64 = Default::default();
 {
-if (((g_s).clone() != crate::go_string::Str::new(&[])) && (((g_s).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")) < (128u8))) {
+if ((!((g_s).clone()).bytes().is_empty()) && (((g_s).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")) < (128u8))) {
 return ((((g_s).clone()).get(usize::try_from((0i64)).expect("slice bound out of range")) as i32), (1i64));
 }
 else {

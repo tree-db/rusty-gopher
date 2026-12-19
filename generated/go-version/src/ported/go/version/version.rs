@@ -3,7 +3,7 @@ pub fn g_stripGo(mut g_v: crate::go_string::Str) -> crate::go_string::Str {
 let (_gr0, _gr1, _gr2) = crate::go_std::strings_cut((g_v).clone(), crate::go_string::Str::new(&[45,]));
 g_v = _gr0;
 {
-if (((((g_v).clone()).len() as i64) < (2i64)) || ({let _g_view_host = &((g_v).clone()); let _g_view_bound1 = (2i64); _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")))} != crate::go_string::Str::new(&[103,111,]))) {
+if (((((g_v).clone()).len() as i64) < (2i64)) || (({let _g_view_host = &((g_v).clone()); let _g_view_bound1 = (2i64); _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")))}).bytes() != &[103,111,])) {
 return crate::go_string::Str::new(&[]);
 }
 }
@@ -12,7 +12,7 @@ return {let _g_view_host = &((g_v).clone()); let _g_view_bound0 = (2i64); _g_vie
 pub fn g_Lang(mut g_x: crate::go_string::Str) -> crate::go_string::Str {
 let mut g_v: crate::go_string::Str = crate::p_116ac91d982c57b1::g_Lang(crate::p_646541c920033670::g_stripGo((g_x).clone()));
 {
-if ((g_v).clone() == crate::go_string::Str::new(&[])) {
+if (((g_v).clone()).bytes().is_empty()) {
 return crate::go_string::Str::new(&[]);
 }
 }

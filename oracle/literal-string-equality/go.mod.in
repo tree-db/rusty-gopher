@@ -1,0 +1,2 @@
+module replay.invalid/literal-equality
+go 1.26.0

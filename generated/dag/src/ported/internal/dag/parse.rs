@@ -167,7 +167,7 @@ pub fn g_Parse(
             let _grvalue = _grange.get(_gri as usize);
             let g_r = _grvalue;
             {
-                if ((((g_r).clone()).g_op).clone() == crate::go_string::Str::new(&[33, 60])) {
+                if (((((g_r).clone()).g_op).clone()).bytes() == &[33, 60]) {
                     g_disallowed =
                         ((g_disallowed).clone()).append_values(vec![(g_r).clone()], 64, true);
                     continue 'go_loop_4147;
@@ -179,7 +179,7 @@ pub fn g_Parse(
                     let _grvalue = _grange.get(_gri as usize);
                     let g_def = _grvalue;
                     {
-                        if ((g_def).clone() == crate::go_string::Str::new(&[78, 79, 78, 69])) {
+                        if (((g_def).clone()).bytes() == &[78, 79, 78, 69]) {
                             {
                                 let _g_report_line = crate::go_string::Str::new(&{
                                     let mut _g_error_line = Vec::<u8>::new();
@@ -274,9 +274,7 @@ pub fn g_Parse(
                             let _grvalue = _grange.get(_gri as usize);
                             let g_less = _grvalue;
                             {
-                                if ((g_less).clone()
-                                    == crate::go_string::Str::new(&[78, 79, 78, 69]))
-                                {
+                                if (((g_less).clone()).bytes() == &[78, 79, 78, 69]) {
                                     continue 'go_loop_4439;
                                 }
                             }
@@ -649,7 +647,7 @@ pub fn g_parseRules(
                     let g_list: crate::go_slice::Slice<crate::go_string::Str> = _gr0;
                     let g_tok: crate::go_string::Str = _gr1;
                     {
-                        if ((g_tok).clone() == crate::go_string::Str::new(&[])) {
+                        if (((g_tok).clone()).bytes().is_empty()) {
                             {
                                 if ((g_prev).clone()).is_nil() {
                                     break 'go_loop_6291;
@@ -682,15 +680,15 @@ pub fn g_parseRules(
                     }
                     g_prev = (g_list).clone();
                     {
-                        if ((g_tok).clone() == crate::go_string::Str::new(&[59])) {
+                        if (((g_tok).clone()).bytes() == &[59]) {
                             g_prev = <crate::go_slice::Slice<crate::go_string::Str>>::default();
                             g_op = crate::go_string::Str::new(&[]);
                             break 'go_body_6291;
                         }
                     }
                     {
-                        if (((g_tok).clone() != crate::go_string::Str::new(&[60]))
-                            && ((g_tok).clone() != crate::go_string::Str::new(&[33, 60])))
+                        if ((((g_tok).clone()).bytes() != &[60])
+                            && (((g_tok).clone()).bytes() != &[33, 60]))
                         {
                             {
                                 let _g_receiver = (g_p).clone();
@@ -846,7 +844,7 @@ impl crate::p_b7d38cd00c8c288d::g_rulesParser {
                         crate::p_b7d38cd00c8c288d::g_rulesParser::g_nextToken(_g_receiver)
                     };
                     {
-                        if ((g_tok).clone() != crate::go_string::Str::new(&[44])) {
+                        if (((g_tok).clone()).bytes() != &[44]) {
                             return ((g_list).clone(), (g_tok).clone());
                         }
                     }
@@ -861,8 +859,9 @@ impl crate::p_b7d38cd00c8c288d::g_rulesParser {
             'go_loop_7549: loop {
                 'go_body_7549: {
                     {
-                        if (((g_p).clone()).with(|_g_ptr| _g_ptr.g_text.clone())
-                            == crate::go_string::Str::new(&[]))
+                        if ((((g_p).clone()).with(|_g_ptr| _g_ptr.g_text.clone()))
+                            .bytes()
+                            .is_empty())
                         {
                             return crate::go_string::Str::new(&[]);
                         }
