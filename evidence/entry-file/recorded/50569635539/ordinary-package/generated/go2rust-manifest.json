@@ -1,0 +1,16 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "lesson/decoy.go",
+      "rust": "src/ported/lesson/decoy.rs",
+      "package": "example.invalid/namedfiles/lesson",
+      "role": "production",
+      "sha256": "bad96634e92e57140e0d95ec91cdc3608f779b67b8821ab380f1206f5883daa8"
+    }
+  ],
+  "not_selected": [
+    "lesson/data.go",
+    "lesson/hello.go"
+  ]
+}
