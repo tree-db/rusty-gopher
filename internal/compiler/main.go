@@ -821,6 +821,7 @@ func Run() (exit int) {
 		}
 	}
 	c.emit()
+	c.checkClosedBoolRuntimeOperands()
 	c.checkWrappedErrorGraph()
 	c.checkClosedRecordErrorGraph()
 	c.checkSeededBufferWrites()

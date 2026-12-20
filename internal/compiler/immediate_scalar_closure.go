@@ -33,7 +33,7 @@ func (e Emitter) immediateScalarVoidStatement(stmt *ast.ExprStmt) string {
 	if n, detail := e.immediateScalarVoidIssue(lit); n != nil {
 		e.reject(n, detail)
 	}
-	e.checkScopedArithmetic(lit.Body, "immediate scalar closures require ")
+	e.checkScopedRuntimeOperands(lit.Body, "immediate scalar closures require ", true)
 	return "{\n" + e.seq(lit.Body.List, nil) + "}\n"
 }
 

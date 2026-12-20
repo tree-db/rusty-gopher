@@ -14,7 +14,7 @@ sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
 arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
-for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents "${arithmetic[@]}"; do
+for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents bounds-array bounds-slice bounds-string bounds-fixed bounds-rebound "${arithmetic[@]}"; do
   mkdir "$w/$c"
   printf 'module example.invalid/func7\n\ngo 1.26.3\n' >"$w/$c/go.mod"
 done
@@ -126,10 +126,10 @@ cat >"$w/bool-explicit/main.go" <<'EOF'
 package main
 var flag bool
 func sample(s string, n int) {
-    a := make([]byte, len(s), 8)
+    a := make([]byte, 3, 8)
     copy(a, []byte(s))
     a[0] = 42
-    flag = len(a[:n]) == n
+    flag = len(a[:4]) == n
 }
 func main() { sample("abc", 4) }
 EOF
@@ -156,7 +156,32 @@ for c in "${arithmetic[@]}"; do
   esac
   printf 'package main\nvar ok bool\nfunc main() { ok = true; %s }\n' "$body" >"$w/$c/main.go"
 done
-for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents "${arithmetic[@]}"; do
+cat >"$w/bounds-array/main.go" <<'EOF'
+package main
+var flag bool
+func main() { flag = true; i := 2; x := [1]int{1}; println(x[i]) }
+EOF
+cat >"$w/bounds-slice/main.go" <<'EOF'
+package main
+var flag bool
+func main() { flag = true; x := make([]byte, 1, 2); i := 3; println(len(x[:i])) }
+EOF
+cat >"$w/bounds-string/main.go" <<'EOF'
+package main
+var flag bool
+func main() { flag = true; s := "x"; i := 2; println(s[i]) }
+EOF
+cat >"$w/bounds-fixed/main.go" <<'EOF'
+package main
+var flag bool
+func main() { flag = true; a := make([]byte, 2, 4); a[1] = 9; b := a[:4]; println(a[1], len(b), "ok"[1]) }
+EOF
+cat >"$w/bounds-rebound/main.go" <<'EOF'
+package main
+var flag bool
+func main() { flag = true; a := make([]byte, 1, 4); a = nil; println(a[0]) }
+EOF
+for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents bounds-array bounds-slice bounds-string bounds-fixed bounds-rebound "${arithmetic[@]}"; do
   (cd "$w/$c" && go build -p 1 -o "$w/$c.go-bin" .)
   go_status=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || go_status=$?
@@ -168,6 +193,22 @@ for c in original before-after declaration-safe address concurrent sibling-read 
     arith-*-left|arith-*-right)
       test "$go_status" = 2; test ! -s "$w/$c.go.stdout"
       printf 'panic: runtime error: negative shift amount\n' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-array)
+      test "$go_status" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: index out of range [2] with length 1' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-slice)
+      test "$go_status" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: slice bounds out of range [:3] with capacity 2' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-string)
+      test "$go_status" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: index out of range [2] with length 1' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-rebound)
+      test "$go_status" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: index out of range [0] with length 0' | cmp - "$w/$c.go.stderr"
       ;;
     sibling-trap)
       test "$go_status" -eq 2
@@ -183,7 +224,8 @@ for c in original before-after declaration-safe address concurrent sibling-read 
   status=0
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
   if [[ $c != original && $c != before-after && $c != declaration-safe && $c != len-plain && $c != len-shadow &&
-        $c != bool-explicit && $c != bool-contents && $c != arith-safe && $c != arith-ordinary ]]; then
+        $c != bool-explicit && $c != bool-contents && $c != arith-safe && $c != arith-ordinary &&
+        $c != bounds-fixed ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case $c in
@@ -206,10 +248,31 @@ import json
 import sys
 with open(sys.argv[1], encoding="utf-8") as data:
     assert json.load(data) == {
-        "code": "unsupported", "path": "main.go", "line": 4, "column": 10,
-        "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity "
-                  "in a graph using mutable bool command; use make([]byte, len(s)) and "
-                  "copy(dst, []byte(s)) for explicit capacity",
+        "code": "unsupported", "path": "main.go", "line": 5, "column": 5,
+        "detail": "mutable bool commands require a proved in-bounds index",
+    }
+PY
+        ;;
+      bounds-*)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" "$w/$c/main.go" "$c" <<'PY'
+import json
+import sys
+from pathlib import Path
+needle, reason = {
+    "bounds-array": ("x[i]", "a proved in-bounds index"),
+    "bounds-slice": ("x[:i]", "proved slice bounds"),
+    "bounds-string": ("s[i]", "a proved in-bounds index"),
+    "bounds-rebound": ("a[0]", "a proved in-bounds index"),
+}[sys.argv[3]]
+source = Path(sys.argv[2]).read_text()
+assert source.count(needle) == 1
+pos = source.index(needle)
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go",
+        "line": source.count("\n", 0, pos) + 1, "column": pos - source.rfind("\n", 0, pos),
+        "detail": "mutable bool commands require " + reason,
     }
 PY
         ;;
@@ -299,3 +362,5 @@ test ! -s "$w/arith-safe.go.stdout"
 printf '%s\n' '-9223372036854775808 0 0 -1' | cmp - "$w/arith-safe.go.stderr"
 test ! -s "$w/arith-ordinary.go.stdout"
 printf '%b\n' '4' | cmp - "$w/arith-ordinary.go.stderr"
+printf '%s\n' '9 4 107' | cmp - "$w/bounds-fixed.go.stderr"
+test ! -s "$w/bounds-fixed.go.stdout"

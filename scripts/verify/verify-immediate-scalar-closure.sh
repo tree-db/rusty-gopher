@@ -14,7 +14,7 @@ sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
 arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal "${arithmetic[@]}"; do
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal bounds-array bounds-helper-div bounds-helper-transitive bounds-helper-safe bounds-ordinary bounds-indirect bounds-fixed bounds-rebound "${arithmetic[@]}"; do
   mkdir -- "$w/$c"
   printf 'module example.invalid/immediate-closure\n\ngo 1.26.3\n' >"$w/$c/go.mod"
 done
@@ -110,10 +110,10 @@ package main
 import "fmt"
 func sample(s string, n int) {
     func() {
-        a := make([]byte, len(s), 8)
+        a := make([]byte, 3, 8)
         copy(a, []byte(s))
         a[0] = 42
-        fmt.Println(len(a[:n]))
+        fmt.Println(len(a[:4]))
     }()
 }
 func main() { sample("abc", 4) }
@@ -244,7 +244,46 @@ for c in "${arithmetic[@]}"; do
   esac
   printf 'package main\nfunc main() { func() { %s }() }\n' "$body" >"$w/$c/main.go"
 done
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal "${arithmetic[@]}"; do
+cat >"$w/bounds-array/main.go" <<'EOF'
+package main
+func main() { func() { i := 2; x := [1]int{1}; println(x[i]) }() }
+EOF
+cat >"$w/bounds-helper-div/main.go" <<'EOF'
+package main
+func div(d int) int { return 7 / d }
+func main() { func() { println(div(0)) }() }
+EOF
+cat >"$w/bounds-helper-transitive/main.go" <<'EOF'
+package main
+func div(d int) int { return 7 / d }
+func call() int { return div(0) }
+func main() { func() { println(call()) }() }
+EOF
+cat >"$w/bounds-helper-safe/main.go" <<'EOF'
+package main
+func add(d int) int { return d + 1 }
+func half(d int) int { return add(d) / 2 }
+func main() { func() { println(half(7)) }() }
+EOF
+cat >"$w/bounds-ordinary/main.go" <<'EOF'
+package main
+func div(d int) int { return 7 / d }
+func main() { println(div(2)); func() { println(9) }() }
+EOF
+cat >"$w/bounds-indirect/main.go" <<'EOF'
+package main
+func add(d int) int { return d + 1 }
+func main() { func() { f := add; println(f(4)) }() }
+EOF
+cat >"$w/bounds-fixed/main.go" <<'EOF'
+package main
+func main() { func() { a := make([]byte, 2, 4); a[1] = 9; b := a[:4]; println(a[1], len(b), "ok"[1]) }() }
+EOF
+cat >"$w/bounds-rebound/main.go" <<'EOF'
+package main
+func main() { func() { a := make([]byte, 1, 4); a = nil; println(a[0]) }() }
+EOF
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal bounds-array bounds-helper-div bounds-helper-transitive bounds-helper-safe bounds-ordinary bounds-indirect bounds-fixed bounds-rebound "${arithmetic[@]}"; do
   (cd "$w/$c" && go build -p 1 -o "$w/$c.go-bin" .)
   gs=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || gs=$?
@@ -256,6 +295,22 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
     arith-*-left|arith-*-right)
       test "$gs" = 2; test ! -s "$w/$c.go.stdout"
       printf 'panic: runtime error: negative shift amount\n' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-array)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: index out of range [2] with length 1' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-helper-div)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: integer divide by zero' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-helper-transitive)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: integer divide by zero' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-rebound)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: index out of range [0] with length 0' | cmp - "$w/$c.go.stderr"
       ;;
     trap-helper) test "$gs" = 2
                  printf '123\n' | cmp - "$w/$c.go.stdout"
@@ -274,7 +329,8 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
   if [[ $c != original && $c != live && $c != shadow-panic && $c != sequenced && $c != terminal-panic && $c != sequenced-predicate &&
         $c != capacity-explicit && $c != capacity-hidden && $c != len-plain && $c != len-shadow &&
-        $c != search-predicate-param && $c != search-predicate-local && $c != arith-safe && $c != arith-ordinary ]]; then
+        $c != search-predicate-param && $c != search-predicate-local && $c != arith-safe && $c != arith-ordinary &&
+        $c != bounds-fixed && $c != bounds-ordinary && $c != bounds-helper-safe ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case "$c" in
@@ -285,8 +341,8 @@ import json
 import sys
 with open(sys.argv[1], encoding="utf-8") as data:
     assert json.load(data) == {
-        "code": "unsupported", "path": "main.go", "line": 5, "column": 14,
-        "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using immediate scalar closure; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+        "code": "unsupported", "path": "main.go", "line": 6, "column": 9,
+        "detail": "immediate scalar closures require a proved in-bounds index",
     }
 PY
         ;;
@@ -317,6 +373,30 @@ line, column, detail = {
 with open(sys.argv[1], encoding="utf-8") as data:
     assert json.load(data) == {
         "code": "unsupported", "path": "main.go", "line": line, "column": column, "detail": detail,
+    }
+PY
+        ;;
+      bounds-*)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" "$w/$c/main.go" "$c" <<'PY'
+import json
+import sys
+from pathlib import Path
+needle, reason = {
+    "bounds-array": ("x[i]", "a proved in-bounds index"),
+    "bounds-helper-div": ("d }", "a proved nonzero integer divisor"),
+    "bounds-helper-transitive": ("d }", "a proved nonzero integer divisor"),
+    "bounds-indirect": ("f(4)", "an audited direct call"),
+    "bounds-rebound": ("a[0]", "a proved in-bounds index"),
+}[sys.argv[3]]
+source = Path(sys.argv[2]).read_text()
+assert source.count(needle) == 1
+pos = source.index(needle)
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go",
+        "line": source.count("\n", 0, pos) + 1, "column": pos - source.rfind("\n", 0, pos),
+        "detail": "immediate scalar closures require " + reason,
     }
 PY
         ;;
@@ -391,3 +471,8 @@ test ! -s "$w/arith-safe.go.stdout"
 printf '%s\n' '-9223372036854775808 0 0 -1' | cmp - "$w/arith-safe.go.stderr"
 test ! -s "$w/arith-ordinary.go.stdout"
 printf '%b\n' '4\n7' | cmp - "$w/arith-ordinary.go.stderr"
+printf '%s\n' '9 4 107' | cmp - "$w/bounds-fixed.go.stderr"
+test ! -s "$w/bounds-fixed.go.stdout"
+printf '4\n' | cmp - "$w/bounds-helper-safe.go.stderr"
+printf '3\n9\n' | cmp - "$w/bounds-ordinary.go.stderr"
+printf '5\n' | cmp - "$w/bounds-indirect.go.stderr"
