@@ -11,6 +11,13 @@ import (
 // quoteText is the real quote for Rust &str (MIME types, validated routes).
 func (h http1Handler) render(rustName string, quoteExpr func(string) string) string {
 	var w strings.Builder
+	if p:=h.context;p!=nil {
+		mime:="None"
+		if p.successMIME!="" {mime="Some("+quote(p.successMIME)+")"}
+		fmt.Fprintf(&w,"pub fn %s() -> &'static crate::go_http1::ContextPlan {\n",rustName)
+		fmt.Fprintf(&w,"static PLAN: crate::go_http1::ContextPlan = crate::go_http1::ContextPlan { start: %s, end: %s, cancel_prefix: %s, success: %s, success_mime: %s, delay_ns: %du64, cancel_status: %du16 };\n&PLAN\n}\n",quoteExpr(p.start),quoteExpr(p.end),quoteExpr(p.cancelPrefix),quoteExpr(p.successBody),mime,p.delayNS,p.cancelStatus)
+		return w.String()
+	}
 	fmt.Fprintf(&w,"pub fn %s(_rg_w: &mut crate::go_http1::TextResponseWriter, _rg_req: &crate::go_http1::Request) {\n",rustName)
 	var emit func([]http1Operation)
 	emit=func(ops []http1Operation) {
@@ -58,7 +65,9 @@ func (p *http1StaticPlan) renderEntry(rustName string, quoteText func(string) st
 		h:=p.handlers[p.declByFn[r.fn]]
 		mime:="crate::go_http1::ResponseMime::Static(None)"
 		if h.headerEcho {mime="crate::go_http1::ResponseMime::HeaderEcho"} else if h.bodyType!="" {mime="crate::go_http1::ResponseMime::Static(Some("+quoteText(h.bodyType)+"))"}
-		fmt.Fprintf(&w,"        crate::go_http1::Route { path: %s, handler: %s, mime: %s },\n",quoteText(r.path),lower(r.fn),mime)
+		kind:="Text"
+		if h.context!=nil {kind="Context"}
+		fmt.Fprintf(&w,"        crate::go_http1::Route { path: %s, handler: crate::go_http1::Handler::%s(%s), mime: %s },\n",quoteText(r.path),kind,lower(r.fn),mime)
 	}
 	w.WriteString("    ];\n    ROUTES\n}\n")
 	fmt.Fprintf(&w,"pub fn %s() {\n    let _ = crate::go_http1::listen_and_serve(%s, %du16, __rg_http_static_routes());\n}\n",rustName,quoteText(p.host),p.port)
