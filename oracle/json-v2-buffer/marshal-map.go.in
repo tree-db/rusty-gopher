@@ -1,0 +1,15 @@
+package main
+
+import (
+	wire "encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	counts := map[string]int{"z": 12, "a": -34}
+	wireBytes, _ := wire.Marshal(counts)
+	fmt.Println("map|" + string(wireBytes) + "|tail")
+	empty := map[string]int{}
+	emptyBytes, _ := wire.Marshal(empty)
+	fmt.Println(string(emptyBytes))
+}

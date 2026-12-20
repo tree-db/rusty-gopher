@@ -1,0 +1,50 @@
+package pool
+
+import "sync"
+
+const (
+	workers = @WORKERS@
+	batches = @BATCHES@
+	jobsPerBatch = @JOBS@
+)
+
+type result struct {
+	id int
+	value uint64
+}
+
+func worker(jobs <-chan int, results chan<- result) {
+	for id := range jobs {
+		results <- result{id: id, value: work(uint64(id))}
+	}
+}
+
+func Run() [batches * jobsPerBatch]uint64 {
+	var resultByID [batches * jobsPerBatch]uint64
+	jobs := make(chan int, jobsPerBatch)
+	results := make(chan result, jobsPerBatch)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() { worker(jobs, results) })
+	}
+	for batch := range batches {
+		for k := range jobsPerBatch {
+			jobs <- batch*jobsPerBatch + k
+		}
+		for range jobsPerBatch {
+			got := <-results
+			resultByID[got.id] = got.value
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	return resultByID
+}
+
+func work(seed uint64) uint64 {
+	x := (seed & @MASK@) + 1
+	for i := range @STEPS@ {
+		x = (x*5 + uint64(i) + 1) ^ (x >> 1)
+	}
+	return x | 1
+}

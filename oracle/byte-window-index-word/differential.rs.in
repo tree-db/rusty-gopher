@@ -117,6 +117,24 @@ fn sparse_prefix_ends_at_the_first_candidate_block() {
 }
 
 #[test]
+fn sparse_prefix_then_dense_fallback_preserves_overlap() {
+    let prefix = 160;
+    let pattern = b"abbaa";
+    let mut hay = vec![b'_'; 8192];
+    for pos in (prefix + 16..=prefix + 58).step_by(6) {
+        hay[pos..pos + 5].copy_from_slice(b"aabba");
+    }
+    check(&hay, pattern);
+    let found = prefix + 59;
+    hay[found..found + pattern.len()].copy_from_slice(pattern);
+    assert_eq!(
+        hay.windows(pattern.len()).position(|w| w == pattern),
+        Some(found)
+    );
+    check(&hay, pattern);
+}
+
+#[test]
 fn randomized_byte_exact_reference() {
     let mut seed = 0x61dda1b5d901387du64;
     let mut next = || {

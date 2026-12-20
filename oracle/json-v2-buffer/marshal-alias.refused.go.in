@@ -1,0 +1,13 @@
+package main
+
+import (
+	"encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	counts := map[string]int{"alias": 2}
+	output, _ := json.Marshal(counts)
+	alias := output
+	fmt.Println(string(alias))
+}

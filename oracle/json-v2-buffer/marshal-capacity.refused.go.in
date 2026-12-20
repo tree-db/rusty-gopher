@@ -1,0 +1,12 @@
+package main
+
+import (
+	"encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	counts := map[string]int{"byte-length": 7}
+	output, _ := json.Marshal(counts)
+	fmt.Println(string(output), cap(output))
+}

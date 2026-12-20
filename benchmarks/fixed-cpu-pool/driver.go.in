@@ -1,0 +1,83 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime/pprof"
+	"strconv"
+	"time"
+
+	p "@MODULE@"
+)
+
+var expected = [@TOTAL@]uint64{@VALUES@}
+
+func collect() (merged [@TOTAL@]uint64) {
+	for call := range @CALLS@ {
+		value := p.Run()
+		copy(merged[call*@CHUNK@:(call+1)*@CHUNK@], value[:])
+	}
+	return
+}
+
+func check(value [@TOTAL@]uint64) {
+	if value != expected {
+		panic("indexed result mismatch")
+	}
+}
+
+func profile(path string) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		panic(err)
+	}
+	if err = pprof.StartCPUProfile(f); err != nil {
+		panic(err)
+	}
+	until := time.Now().Add(3 * time.Second)
+	for time.Now().Before(until) {
+		check(collect())
+	}
+	pprof.StopCPUProfile()
+	if err = f.Close(); err != nil {
+		panic(err)
+	}
+}
+
+func count(arg string) int {
+	n, err := strconv.Atoi(arg)
+	if err != nil || n < 1 || n > 64 {
+		panic("invalid repetition count")
+	}
+	return n
+}
+
+func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--profile" {
+		profile(os.Args[2])
+		return
+	}
+	if len(os.Args) != 3 {
+		panic("expected warmups and samples")
+	}
+	warmups, samples := count(os.Args[1]), count(os.Args[2])
+	for range warmups {
+		check(collect())
+	}
+	elapsed := make([]int64, samples)
+	var last [@TOTAL@]uint64
+	for i := range samples {
+		start := time.Now()
+		last = collect()
+		elapsed[i] = time.Since(start).Nanoseconds()
+		check(last)
+	}
+	fmt.Print("result")
+	for _, value := range last {
+		fmt.Printf("\t%d", value)
+	}
+	fmt.Println()
+	for _, ns := range elapsed {
+		fmt.Printf("ns\t%d\n", ns)
+	}
+}

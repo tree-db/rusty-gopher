@@ -16,19 +16,22 @@ import (
 )
 
 const (
-	jsonV2BufferPath    = "encoding/json/v2"
-	jsonV2BufferFeature = jsonV2BufferPath + ".MarshalWrite"
+	jsonV2BufferPath        = "encoding/json/v2"
+	jsonV2BufferFeature     = jsonV2BufferPath + ".MarshalWrite"
+	jsonV2MapMarshalFeature = jsonV2BufferPath + ".Marshal"
 )
 
 type jsonV2BufferSite struct {
-	dest *types.Var
-	mapv *types.Var
+	dest   *types.Var // MarshalWrite buffer
+	result *types.Var // Marshal byte slice, observed only by string conversions
+	mapv   *types.Var
 }
 
 type jsonV2BufferPlan struct {
-	imports map[*ast.ImportSpec]bool
-	sites   map[*ast.AssignStmt]jsonV2BufferSite
-	used    bool
+	imports   map[*ast.ImportSpec]bool
+	sites     map[*ast.AssignStmt]jsonV2BufferSite
+	wrote     bool
+	marshaled bool
 }
 
 // Record ordinary rows and alternates from the loader before it skips variants.
@@ -72,6 +75,92 @@ func jsonV2BufferLiteral(p *Package, x ast.Expr) bool {
 	return true
 }
 
+// Use the exact typed map object, not a re-encoded proof-time constant.
+// It is a fresh local whose only use is the selected JSON call.
+func jsonV2ClosedIntMap(p *Package, arg ast.Expr, body *ast.BlockStmt, stop *ast.AssignStmt) *types.Var {
+	payload, _ := ast.Unparen(arg).(*ast.Ident)
+	if payload == nil {
+		return nil
+	}
+	m, _ := p.Info.Uses[payload].(*types.Var)
+	if m == nil || !types.Identical(m.Type(), types.NewMap(types.Typ[types.String], types.Typ[types.Int])) {
+		return nil
+	}
+	for id, obj := range p.Info.Uses {
+		if obj == m && id != payload {
+			return nil
+		}
+	}
+	for _, before := range body.List {
+		if before == stop {
+			break
+		}
+		a, ok := before.(*ast.AssignStmt)
+		if !ok || a.Tok != token.DEFINE || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
+			continue
+		}
+		if id, ok := a.Lhs[0].(*ast.Ident); ok && p.Info.Defs[id] == m && jsonV2BufferLiteral(p, a.Rhs[0]) {
+			return m
+		}
+	}
+	return nil
+}
+
+func (c *Compiler) jsonV2MapMarshalSite(p *Package, call *ast.CallExpr, parent map[ast.Node]ast.Node) (*ast.AssignStmt, jsonV2BufferSite, bool) {
+	var site jsonV2BufferSite
+	if call == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+		return nil, site, false
+	}
+	f := c.standardImportedFunc(p, call)
+	if f == nil || f.Pkg().Path() != jsonV2BufferPath || f.Pkg().Scope().Lookup("Marshal") != f {
+		return nil, site, false
+	}
+	sig := f.Type().(*types.Signature)
+	byteSlice := types.NewSlice(types.Typ[types.Uint8])
+	if sig.Recv() != nil || !sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 2 ||
+		!types.Identical(sig.Results().At(0).Type(), byteSlice) || !goError(sig.Results().At(1).Type()) {
+		return nil, site, false
+	}
+	stmt, _ := parent[fixtureOuter(call, parent)].(*ast.AssignStmt)
+	if stmt == nil || stmt.Tok != token.DEFINE || len(stmt.Lhs) != 2 || len(stmt.Rhs) != 1 || ast.Unparen(stmt.Rhs[0]) != call {
+		return nil, site, false
+	}
+	out, _ := stmt.Lhs[0].(*ast.Ident)
+	drop, _ := stmt.Lhs[1].(*ast.Ident)
+	body, _ := parent[stmt].(*ast.BlockStmt)
+	fn, _ := parent[body].(*ast.FuncDecl)
+	if out == nil || out.Name == "_" || drop == nil || drop.Name != "_" || fn == nil || fn.Body != body || fn.Recv != nil || fn.Type.TypeParams != nil {
+		return nil, site, false
+	}
+	site.result, _ = p.Info.Defs[out].(*types.Var)
+	site.mapv = jsonV2ClosedIntMap(p, call.Args[0], body, stmt)
+	if site.result == nil || !types.Identical(site.result.Type(), byteSlice) || site.mapv == nil {
+		return nil, site, false
+	}
+	seen := false
+	for id, obj := range p.Info.Uses {
+		if obj != site.result {
+			continue
+		}
+		seen = true
+		host := fixtureOuter(id, parent)
+		cast, _ := parent[host].(*ast.CallExpr)
+		if cast == nil || len(cast.Args) != 1 || cast.Args[0] != host || cast.Ellipsis.IsValid() ||
+			!p.Info.Types[cast.Fun].IsType() || !types.Identical(p.Info.TypeOf(cast.Fun), types.Typ[types.String]) {
+			return nil, site, false
+		}
+		// Only the materialized string value can escape; no slice alias,
+		// header observations, mutation, or capture of the backing bytes.
+		for n := ast.Node(cast); n != body; n = parent[n] {
+			switch n.(type) {
+			case nil, *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
+				return nil, site, false
+			}
+		}
+	}
+	return stmt, site, seen
+}
+
 // The two initializers dominate the call in one ordinary body. The local map
 // is only read by this call, and the buffer cannot be copied or escaped.
 func (c *Compiler) jsonV2BufferSite(p *Package, call *ast.CallExpr, parent map[ast.Node]ast.Node) (*ast.AssignStmt, jsonV2BufferSite, bool) {
@@ -98,8 +187,7 @@ func (c *Compiler) jsonV2BufferSite(p *Package, call *ast.CallExpr, parent map[a
 		return nil, site, false
 	}
 	addr, _ := ast.Unparen(call.Args[0]).(*ast.UnaryExpr)
-	payload, _ := ast.Unparen(call.Args[1]).(*ast.Ident)
-	if addr == nil || addr.Op != token.AND || payload == nil {
+	if addr == nil || addr.Op != token.AND {
 		return nil, site, false
 	}
 	buf, _ := ast.Unparen(addr.X).(*ast.Ident)
@@ -107,14 +195,13 @@ func (c *Compiler) jsonV2BufferSite(p *Package, call *ast.CallExpr, parent map[a
 		return nil, site, false
 	}
 	site.dest, _ = p.Info.Uses[buf].(*types.Var)
-	site.mapv, _ = p.Info.Uses[payload].(*types.Var)
+	site.mapv = jsonV2ClosedIntMap(p, call.Args[1], body, stmt)
 	e := Emitter{c: c, p: p}
-	if site.dest == nil || site.mapv == nil || !e.byteBufferValue(site.dest.Type()) ||
-		!types.Identical(site.mapv.Type(), types.NewMap(types.Typ[types.String], types.Typ[types.Int])) {
+	if site.dest == nil || site.mapv == nil || !e.byteBufferValue(site.dest.Type()) {
 		return nil, site, false
 	}
 
-	zero, literal := false, false
+	zero := false
 	for _, before := range body.List {
 		if before == stmt {
 			break
@@ -129,17 +216,12 @@ func (c *Compiler) jsonV2BufferSite(p *Package, call *ast.CallExpr, parent map[a
 				}
 			}
 		}
-		if a, ok := before.(*ast.AssignStmt); ok && a.Tok == token.DEFINE && len(a.Lhs) == 1 && len(a.Rhs) == 1 {
-			if id, ok := a.Lhs[0].(*ast.Ident); ok && p.Info.Defs[id] == site.mapv && jsonV2BufferLiteral(p, a.Rhs[0]) {
-				literal = true
-			}
-		}
 	}
-	if !zero || !literal {
+	if !zero {
 		return nil, site, false
 	}
 	for id, obj := range p.Info.Uses {
-		if obj == site.mapv && id != payload || obj == site.dest && id != buf && !jsonV2BufferLocalMethod(p, id, body, parent) {
+		if obj == site.dest && id != buf && !jsonV2BufferLocalMethod(p, id, body, parent) {
 			return nil, site, false
 		}
 	}
@@ -223,6 +305,9 @@ func (c *Compiler) collectJSONV2Buffers() {
 					var stmt *ast.AssignStmt
 					var site jsonV2BufferSite
 					stmt, site, ok = c.jsonV2BufferSite(p, call, parent)
+					if !ok {
+						stmt, site, ok = c.jsonV2MapMarshalSite(p, call, parent)
+					}
 					if ok {
 						local[stmt] = site
 					}
@@ -351,9 +436,20 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 		}
 		digests[p.ImportPath] = files
 	}
+	adapter := jsonV2BufferFeature
+	scope := "private bytes.Buffer, immutable finite literal map[string]int, printable ASCII keys, discarded error, no options"
+	if c.jsonV2Buffer.marshaled {
+		marshalScope := "fresh byte result observed only by direct string conversions, immutable finite literal map[string]int, printable ASCII keys, discarded error, no options"
+		if c.jsonV2Buffer.wrote {
+			adapter += " + " + jsonV2MapMarshalFeature
+			scope += "; Marshal: " + marshalScope
+		} else {
+			adapter, scope = jsonV2MapMarshalFeature, marshalScope
+		}
+	}
 	stamp, err := json.MarshalIndent(map[string]any{
-		"adapter": jsonV2BufferFeature, "go_version": env["GOVERSION"], "go_experiment": "jsonv2",
-		"go_target": "linux/amd64/v1", "scope": "private bytes.Buffer, immutable finite literal map[string]int, printable ASCII keys, discarded error, no options",
+		"adapter": adapter, "go_version": env["GOVERSION"], "go_experiment": "jsonv2",
+		"go_target": "linux/amd64/v1", "scope": scope,
 		"dependency_scope":       "active encoding/json/v2, encoding/json/jsontext and their internal JSON implementation dependencies",
 		"selected_source_sha256": digests,
 	}, "", "  ")
@@ -372,22 +468,38 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 	if !ok {
 		return ""
 	}
+	e.c.usesMap, e.c.usesSortedMapKeys, e.c.usesSlice = true, true, true
+	m := e.object(site.mapv, site.mapv.Name())
+	if site.result != nil {
+		if !e.production() || e.genericName != "" {
+			e.reject(stmt, "JSON v2 Marshal requires the proved ordinary local byte result")
+		}
+		p.marshaled = true
+		return "let " + e.object(site.result, site.result.Name()) + " = crate::go_json_v2_buffer::marshal_int_map(&" + m + ");\n"
+	}
 	if !e.production() || e.genericName != "" || !e.c.localByteBuffers[site.dest] {
 		e.reject(stmt, "JSON v2 MarshalWrite requires the proved local byte buffer")
 	}
-	p.used = true
+	p.wrote = true
 	e.markStreamIO(byteBuffer)
-	e.c.usesMap, e.c.usesSortedMapKeys, e.c.usesSlice = true, true, true
-	return "crate::go_json_v2_buffer::write_int_map(&" + e.object(site.dest, site.dest.Name()) + ", &" + e.object(site.mapv, site.mapv.Name()) + ");\n"
+	return "crate::go_json_v2_buffer::write_int_map(&" + e.object(site.dest, site.dest.Name()) + ", &" + m + ");\n"
 }
 
 func (c *Compiler) emitJSONV2Buffer(top *strings.Builder) {
-	if c.jsonV2Buffer == nil || !c.jsonV2Buffer.used {
+	p := c.jsonV2Buffer
+	if p == nil || (!p.wrote && !p.marshaled) {
 		return
 	}
 	c.qualifyJSONV2Buffer()
 	top.WriteString("mod go_json_v2_buffer;\n")
-	c.files["src/go_json_v2_buffer.rs"] = []byte(jsonV2BufferRuntime)
+	runtime := jsonV2BufferRuntime
+	if p.marshaled {
+		runtime = jsonV2MapMarshalRuntime
+		if p.wrote {
+			runtime += jsonV2MapWriteWrapper
+		}
+	}
+	c.files["src/go_json_v2_buffer.rs"] = []byte(runtime)
 }
 
 const jsonV2BufferRuntime = `
@@ -395,7 +507,26 @@ use crate::{go_io::BytesBuffer, go_map::Map, go_slice::Slice, go_string::Str};
 use std::io::Write;
 
 pub(crate) fn write_int_map(dst: &BytesBuffer, value: &Map<Str, i64>) {
-    let mut keys = value.keys_at_range_start();
+` + jsonV2IntMapEncodeBody + `    let _ = dst.write(Slice::literal(out));
+}
+`
+
+const jsonV2MapMarshalRuntime = `
+use crate::{go_map::Map, go_slice::Slice, go_string::Str};
+use std::io::Write;
+
+pub(crate) fn marshal_int_map(value: &Map<Str, i64>) -> Slice<u8> {
+` + jsonV2IntMapEncodeBody + `    Slice::literal(out)
+}
+`
+
+const jsonV2MapWriteWrapper = `
+pub(crate) fn write_int_map(dst: &crate::go_io::BytesBuffer, value: &Map<Str, i64>) {
+    let _ = dst.write(marshal_int_map(value));
+}
+`
+
+const jsonV2IntMapEncodeBody = `    let mut keys = value.keys_at_range_start();
     // Stock v2 does not specify object-member order for these maps. Use
     // a stable lexical order without changing evaluation of the Go map.
     keys.sort_by(|a,b| a.bytes().cmp(b.bytes()));
@@ -411,6 +542,4 @@ pub(crate) fn write_int_map(dst: &BytesBuffer, value: &Map<Str, i64>) {
         write!(&mut out, ":{}", value.get(&key)).expect("Vec writer cannot fail");
     }
     out.push(b'}');
-    let _ = dst.write(Slice::literal(out));
-}
 `
