@@ -4251,10 +4251,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
-		if out := e.emitEagerPushExampleStrings(n); out != "" {
+		if out := e.emitPushPrint(n); out != "" {
 			return out
 		}
-		if out := e.emitPushPrint(n); out != "" {
+		if out := e.emitEagerPushExampleStrings(n); out != "" {
 			return out
 		}
 		if out := e.recursiveAnyAssertPrintln(n); out != "" {

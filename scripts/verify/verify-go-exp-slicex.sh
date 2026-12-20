@@ -138,6 +138,14 @@ func main() {
             len(filtered),cap(filtered),filtered==nil,filtered,slicex.FirstOr(s,-1),slicex.LastOr(s,-1))
         if len(mapped)>0 { mapped[0]=99; fmt.Println(s[0],slicex.Last(s)) }
     }
+    mapInput := []int{1,2,3}
+    mapAlias := mapInput[:]
+    mapped := slicex.Map(mapInput,func(i int) int { if i==1 { mapAlias[1]=20 }; return i*2 })
+    fmt.Printf("alias-map %v %v\n", mapped, mapInput)
+    filterInput := []int{1,2,3}
+    filterAlias := filterInput[:]
+    filtered := slicex.Filter(filterInput,func(i int) bool { if i==1 { filterAlias[1]=20 }; return i>=10 })
+    fmt.Printf("alias-filter %v %v\n", filtered, filterInput)
 }
 GO_ABI
 (cd "$w/module"; go run -p 1 -gcflags=all=-d=variablemakethreshold=0 ./abi_probe) >"$out/abi-go.log"
@@ -159,6 +167,14 @@ fn main() {
             f.len(),f.cap(),f.is_nil(),text(&f),g_FirstOr(s.clone(),-1),g_LastOr(s.clone(),-1));
         if m.len()>0 {m.set(0,99);println!("{} {}",s.get(0),g_Last(s));}
     }
+    let map_input=Slice::literal(vec![1i64,2,3]);
+    let map_alias=map_input.clone();
+    let mapped=g_Map(map_input.clone(),Some(|i:i64| {if i==1 {map_alias.set(1,20);} i*2}));
+    println!("alias-map {} {}",text(&mapped),text(&map_input));
+    let filter_input=Slice::literal(vec![1i64,2,3]);
+    let filter_alias=filter_input.clone();
+    let filtered=g_Filter(filter_input.clone(),Some(|i:i64| {if i==1 {filter_alias.set(1,20);} i>=10}));
+    println!("alias-filter {} {}",text(&filtered),text(&filter_input));
 }
 RUST_ABI
 sed "s/P_MOD/p_$mod/" "$w/abi-template.rs" >"$w/abi.rs"
