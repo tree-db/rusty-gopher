@@ -8,11 +8,13 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -21,17 +23,30 @@ const (
 	jsonV2MapMarshalFeature = jsonV2BufferPath + ".Marshal"
 )
 
+type jsonV2MarshalKind uint8
+
+const (
+	jsonV2MarshalMap jsonV2MarshalKind = 1 << iota
+	jsonV2MarshalBool
+	jsonV2MarshalInt
+	jsonV2MarshalFloat
+	jsonV2MarshalString
+	jsonV2MarshalStrings
+)
+
 type jsonV2BufferSite struct {
 	dest   *types.Var // MarshalWrite buffer
 	result *types.Var // Marshal byte slice, observed only by string conversions
 	mapv   *types.Var
+	arg    ast.Expr
+	kind   jsonV2MarshalKind
 }
 
 type jsonV2BufferPlan struct {
-	imports   map[*ast.ImportSpec]bool
-	sites     map[*ast.AssignStmt]jsonV2BufferSite
-	wrote     bool
-	marshaled bool
+	imports      map[*ast.ImportSpec]bool
+	sites        map[*ast.AssignStmt]jsonV2BufferSite
+	wrote        bool
+	marshalKinds jsonV2MarshalKind
 }
 
 // Record ordinary rows and alternates from the loader before it skips variants.
@@ -75,20 +90,20 @@ func jsonV2BufferLiteral(p *Package, x ast.Expr) bool {
 	return true
 }
 
-// Use the exact typed map object, not a re-encoded proof-time constant.
-// It is a fresh local whose only use is the selected JSON call.
-func jsonV2ClosedIntMap(p *Package, arg ast.Expr, body *ast.BlockStmt, stop *ast.AssignStmt) *types.Var {
+// A fresh, single-use local makes its literal's contents a proof of the
+// argument, not a substitute for evaluating the actual Go argument.
+func jsonV2LiteralOrigin(p *Package, arg ast.Expr, body *ast.BlockStmt, stop *ast.AssignStmt) (*types.Var, ast.Expr) {
 	payload, _ := ast.Unparen(arg).(*ast.Ident)
 	if payload == nil {
-		return nil
+		return nil, nil
 	}
-	m, _ := p.Info.Uses[payload].(*types.Var)
-	if m == nil || !types.Identical(m.Type(), types.NewMap(types.Typ[types.String], types.Typ[types.Int])) {
-		return nil
+	v, _ := p.Info.Uses[payload].(*types.Var)
+	if v == nil {
+		return nil, nil
 	}
 	for id, obj := range p.Info.Uses {
-		if obj == m && id != payload {
-			return nil
+		if obj == v && id != payload {
+			return nil, nil
 		}
 	}
 	for _, before := range body.List {
@@ -99,14 +114,98 @@ func jsonV2ClosedIntMap(p *Package, arg ast.Expr, body *ast.BlockStmt, stop *ast
 		if !ok || a.Tok != token.DEFINE || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
 			continue
 		}
-		if id, ok := a.Lhs[0].(*ast.Ident); ok && p.Info.Defs[id] == m && jsonV2BufferLiteral(p, a.Rhs[0]) {
-			return m
+		if id, ok := a.Lhs[0].(*ast.Ident); ok && p.Info.Defs[id] == v {
+			return v, a.Rhs[0]
 		}
 	}
-	return nil
+	return nil, nil
 }
 
-func (c *Compiler) jsonV2MapMarshalSite(p *Package, call *ast.CallExpr, parent map[ast.Node]ast.Node) (*ast.AssignStmt, jsonV2BufferSite, bool) {
+func jsonV2ClosedIntMap(p *Package, arg ast.Expr, body *ast.BlockStmt, stop *ast.AssignStmt) *types.Var {
+	mapType := types.NewMap(types.Typ[types.String], types.Typ[types.Int])
+	if !types.Identical(p.Info.TypeOf(arg), mapType) {
+		return nil
+	}
+	v, origin := jsonV2LiteralOrigin(p, arg, body, stop)
+	if v == nil || !jsonV2BufferLiteral(p, origin) {
+		return nil
+	}
+	return v
+}
+
+func jsonV2ValidTextConstant(p *Package, arg ast.Expr) bool {
+	v := p.Info.Types[arg].Value
+	if v == nil || v.Kind() != constant.String {
+		return false
+	}
+	s := constant.StringVal(v)
+	return len(s) <= 4096 && utf8.ValidString(s)
+}
+
+func jsonV2StringListLiteral(p *Package, arg ast.Expr) bool {
+	lit, ok := ast.Unparen(arg).(*ast.CompositeLit)
+	if !ok || len(lit.Elts) > 64 || !types.Identical(p.Info.TypeOf(lit), types.NewSlice(types.Typ[types.String])) {
+		return false
+	}
+	for _, entry := range lit.Elts {
+		// A keyed literal can introduce holes. The first slice profile
+		// operates on ordinary, finite, dense literal elements only.
+		if _, keyed := entry.(*ast.KeyValueExpr); keyed || !jsonV2ValidTextConstant(p, entry) {
+			return false
+		}
+	}
+	return true
+}
+
+// Match the ordinary constant emitter's nearest binary64 conversion and
+// positive constant zero, without opting this JSON-only value into the
+// independent runtime-float profile.
+func jsonV2FiniteFloatBits(v constant.Value) (uint64, bool) {
+	if v == nil || (v.Kind() != constant.Int && v.Kind() != constant.Float) {
+		return 0, false
+	}
+	f, _ := constant.Float64Val(v)
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return 0, false
+	}
+	if f == 0 {
+		return 0, true // Go has no negative constant zero.
+	}
+	return math.Float64bits(f), true
+}
+
+func jsonV2MarshalArgument(p *Package, arg ast.Expr, body *ast.BlockStmt, stop *ast.AssignStmt) (jsonV2MarshalKind, *types.Var) {
+	t := types.Default(p.Info.TypeOf(arg))
+	switch {
+	case types.Identical(t, types.Typ[types.Bool]):
+		return jsonV2MarshalBool, nil
+	case types.Identical(t, types.Typ[types.Int]):
+		return jsonV2MarshalInt, nil
+	case types.Identical(t, types.Typ[types.Float64]):
+		if _, ok := jsonV2FiniteFloatBits(p.Info.Types[arg].Value); ok {
+			return jsonV2MarshalFloat, nil
+		}
+	case types.Identical(t, types.Typ[types.String]):
+		if jsonV2ValidTextConstant(p, arg) {
+			return jsonV2MarshalString, nil
+		}
+	case types.Identical(t, types.NewSlice(types.Typ[types.String])):
+		if jsonV2StringListLiteral(p, arg) {
+			return jsonV2MarshalStrings, nil
+		}
+		v, origin := jsonV2LiteralOrigin(p, arg, body, stop)
+		if v != nil && jsonV2StringListLiteral(p, origin) {
+			return jsonV2MarshalStrings, nil
+		}
+	default:
+		if m := jsonV2ClosedIntMap(p, arg, body, stop); m != nil {
+			return jsonV2MarshalMap, m
+		}
+	}
+	return 0, nil
+}
+
+func (c *Compiler) jsonV2MarshalSite(p *Package, call *ast.CallExpr, parent map[ast.Node]ast.Node) (*ast.AssignStmt, jsonV2BufferSite, bool) {
 	var site jsonV2BufferSite
 	if call == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
 		return nil, site, false
@@ -133,8 +232,9 @@ func (c *Compiler) jsonV2MapMarshalSite(p *Package, call *ast.CallExpr, parent m
 		return nil, site, false
 	}
 	site.result, _ = p.Info.Defs[out].(*types.Var)
-	site.mapv = jsonV2ClosedIntMap(p, call.Args[0], body, stmt)
-	if site.result == nil || !types.Identical(site.result.Type(), byteSlice) || site.mapv == nil {
+	site.arg = call.Args[0]
+	site.kind, site.mapv = jsonV2MarshalArgument(p, site.arg, body, stmt)
+	if site.result == nil || !types.Identical(site.result.Type(), byteSlice) || site.kind == 0 {
 		return nil, site, false
 	}
 	seen := false
@@ -306,7 +406,7 @@ func (c *Compiler) collectJSONV2Buffers() {
 					var site jsonV2BufferSite
 					stmt, site, ok = c.jsonV2BufferSite(p, call, parent)
 					if !ok {
-						stmt, site, ok = c.jsonV2MapMarshalSite(p, call, parent)
+						stmt, site, ok = c.jsonV2MarshalSite(p, call, parent)
 					}
 					if ok {
 						local[stmt] = site
@@ -438,8 +538,12 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 	}
 	adapter := jsonV2BufferFeature
 	scope := "private bytes.Buffer, immutable finite literal map[string]int, printable ASCII keys, discarded error, no options"
-	if c.jsonV2Buffer.marshaled {
+	kinds := c.jsonV2Buffer.marshalKinds
+	if kinds != 0 {
 		marshalScope := "fresh byte result observed only by direct string conversions, immutable finite literal map[string]int, printable ASCII keys, discarded error, no options"
+		if kinds&^jsonV2MarshalMap != 0 {
+			marshalScope = "fresh byte result observed only by direct string conversions; typed bool/int, finite binary64 constants, valid UTF-8 constants or finite literal string slices, and/or proved int maps; discarded error; no options"
+		}
 		if c.jsonV2Buffer.wrote {
 			adapter += " + " + jsonV2MapMarshalFeature
 			scope += "; Marshal: " + marshalScope
@@ -459,6 +563,46 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 	c.files["go2rust-json-v2-buffer-profile.json"] = append(stamp, '\n')
 }
 
+// These private package constants need no Rust declaration: every use
+// is consumed by the exact binary64 lowering of an admitted JSON argument.
+func (c *Compiler) jsonV2OnlyPackageFloatConstants(p *Package) map[*types.Const]bool {
+	if c.jsonV2Buffer == nil {
+		return nil
+	}
+	certified := map[*ast.Ident]bool{}
+	for _, site := range c.jsonV2Buffer.sites {
+		if site.kind != jsonV2MarshalFloat {
+			continue
+		}
+		ast.Inspect(site.arg, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				certified[id] = true
+			}
+			return true
+		})
+	}
+	only, other := map[*types.Const]bool{}, map[*types.Const]bool{}
+	for id, obj := range p.Info.Uses {
+		k, ok := obj.(*types.Const)
+		if !ok || k.Exported() || k.Pkg() != p.Type || k.Parent() != p.Type.Scope() {
+			continue
+		}
+		b, ok := types.Unalias(k.Type()).(*types.Basic)
+		if !ok || (b.Kind() != types.Float64 && b.Kind() != types.UntypedFloat) {
+			continue
+		}
+		if certified[id] {
+			only[k] = true
+		} else {
+			other[k] = true
+		}
+	}
+	for k := range other {
+		delete(only, k)
+	}
+	return only
+}
+
 func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 	p := e.c.jsonV2Buffer
 	if p == nil {
@@ -468,38 +612,86 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 	if !ok {
 		return ""
 	}
-	e.c.usesMap, e.c.usesSortedMapKeys, e.c.usesSlice = true, true, true
-	m := e.object(site.mapv, site.mapv.Name())
+	e.c.usesSlice = true
 	if site.result != nil {
 		if !e.production() || e.genericName != "" {
 			e.reject(stmt, "JSON v2 Marshal requires the proved ordinary local byte result")
 		}
-		p.marshaled = true
-		return "let " + e.object(site.result, site.result.Name()) + " = crate::go_json_v2_buffer::marshal_int_map(&" + m + ");\n"
+		p.marshalKinds |= site.kind
+		var callee, arg string
+		switch site.kind {
+		case jsonV2MarshalMap:
+			e.c.usesMap, e.c.usesSortedMapKeys = true, true
+			callee, arg = "marshal_int_map", "&"+e.object(site.mapv, site.mapv.Name())
+		case jsonV2MarshalBool:
+			callee, arg = "marshal_bool", e.eval(site.arg, types.Typ[types.Bool])
+		case jsonV2MarshalInt:
+			callee, arg = "marshal_int", e.eval(site.arg, types.Typ[types.Int])
+		case jsonV2MarshalFloat:
+			bits, ok := jsonV2FiniteFloatBits(e.p.Info.Types[site.arg].Value)
+			if !ok {
+				e.reject(stmt, "JSON v2 Marshal requires the proved finite binary64 constant")
+			}
+			e.c.usesGoShortestFloat = true
+			// e.eval would activate the independent stock runtime-float
+			// profile. This argument has no runtime Go expression.
+			callee, arg = "marshal_float64", fmt.Sprintf("f64::from_bits(0x%016x_u64)", bits)
+		case jsonV2MarshalString:
+			callee, arg = "marshal_string", e.eval(site.arg, types.Typ[types.String])
+		case jsonV2MarshalStrings:
+			callee, arg = "marshal_strings", e.eval(site.arg, types.NewSlice(types.Typ[types.String]))
+		}
+		return "let " + e.object(site.result, site.result.Name()) + " = crate::go_json_v2_buffer::" + callee + "(" + arg + ");\n"
 	}
 	if !e.production() || e.genericName != "" || !e.c.localByteBuffers[site.dest] {
 		e.reject(stmt, "JSON v2 MarshalWrite requires the proved local byte buffer")
 	}
 	p.wrote = true
 	e.markStreamIO(byteBuffer)
+	e.c.usesMap, e.c.usesSortedMapKeys = true, true
+	m := e.object(site.mapv, site.mapv.Name())
 	return "crate::go_json_v2_buffer::write_int_map(&" + e.object(site.dest, site.dest.Name()) + ", &" + m + ");\n"
 }
 
 func (c *Compiler) emitJSONV2Buffer(top *strings.Builder) {
 	p := c.jsonV2Buffer
-	if p == nil || (!p.wrote && !p.marshaled) {
+	if p == nil || (!p.wrote && p.marshalKinds == 0) {
 		return
 	}
 	c.qualifyJSONV2Buffer()
 	top.WriteString("mod go_json_v2_buffer;\n")
-	runtime := jsonV2BufferRuntime
-	if p.marshaled {
-		runtime = jsonV2MapMarshalRuntime
+	kinds := p.marshalKinds
+	var code strings.Builder
+	if kinds&jsonV2MarshalMap != 0 {
+		code.WriteString(jsonV2MapMarshalRuntime)
 		if p.wrote {
-			runtime += jsonV2MapWriteWrapper
+			code.WriteString(jsonV2MapWriteWrapper)
 		}
+	} else if p.wrote {
+		code.WriteString(jsonV2BufferRuntime)
 	}
-	c.files["src/go_json_v2_buffer.rs"] = []byte(runtime)
+	if kinds&jsonV2MarshalBool != 0 {
+		code.WriteString(jsonV2BoolRuntime)
+	}
+	if kinds&jsonV2MarshalInt != 0 {
+		code.WriteString(jsonV2IntRuntime)
+	}
+	if kinds&jsonV2MarshalFloat != 0 {
+		code.WriteString(jsonV2FloatRuntime)
+		// Same module as the pinned binary64 shortest digit generator.
+		// The JSON layout does not change unrelated fmt adapters.
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], jsonV2FloatLayoutRuntime...)
+	}
+	if kinds&(jsonV2MarshalString|jsonV2MarshalStrings) != 0 {
+		code.WriteString(jsonV2QuoteRuntime)
+	}
+	if kinds&jsonV2MarshalString != 0 {
+		code.WriteString(jsonV2StringRuntime)
+	}
+	if kinds&jsonV2MarshalStrings != 0 {
+		code.WriteString(jsonV2StringsRuntime)
+	}
+	c.files["src/go_json_v2_buffer.rs"] = []byte(code.String())
 }
 
 const jsonV2BufferRuntime = `
@@ -542,4 +734,111 @@ const jsonV2IntMapEncodeBody = `    let mut keys = value.keys_at_range_start();
         write!(&mut out, ":{}", value.get(&key)).expect("Vec writer cannot fail");
     }
     out.push(b'}');
+`
+
+const jsonV2BoolRuntime = `
+pub(crate) fn marshal_bool(x: bool) -> crate::go_slice::Slice<u8> {
+    crate::go_slice::Slice::literal(if x { b"true".to_vec() } else { b"false".to_vec() })
+}
+`
+
+const jsonV2IntRuntime = `
+pub(crate) fn marshal_int(x: i64) -> crate::go_slice::Slice<u8> {
+    crate::go_slice::Slice::literal(x.to_string().into_bytes())
+}
+`
+
+const jsonV2FloatRuntime = `
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+compile_error!("JSON v2 finite float profile requires x86_64 Linux");
+
+pub(crate) fn marshal_float64(x: f64) -> crate::go_slice::Slice<u8> {
+    let mut out = Vec::new();
+    crate::go_string::append_go_json_v2_f64(&mut out, x);
+    crate::go_slice::Slice::literal(out)
+}
+`
+
+const jsonV2FloatLayoutRuntime = `
+pub(crate) fn append_go_json_v2_f64(out: &mut Vec<u8>, x: f64) {
+    use std::io::Write as _;
+    debug_assert!(x.is_finite());
+    let bits = x.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    let frac = bits & ((1 << 52) - 1);
+    let (mantissa, power) = if biased == 0 && frac == 0 { (0, 0) }
+        else { go_short_dbox_short64(frac | if biased == 0 {0} else {1 << 52}, biased.max(1) - 1023 - 52, biased == 0) };
+    if bits >> 63 != 0 { out.push(b'-'); }
+    let digits = mantissa.to_string();
+    let ds = digits.as_bytes();
+    let place = ds.len() as i32 + power;
+    let abs = x.abs();
+    if abs != 0.0 && (abs < 1e-6 || abs >= 1e21) {
+        out.push(ds[0]);
+        if ds.len() > 1 {
+            out.push(b'.');
+            out.extend_from_slice(&ds[1..]);
+        }
+        // JSON's e-09 -> e-9. All admitted positive exponents are >= 21.
+        write!(out, "e{:+}", place - 1).expect("Vec writer cannot fail");
+    } else if place <= 0 {
+        out.extend_from_slice(b"0.");
+        out.extend(std::iter::repeat_n(b'0', -place as usize));
+        out.extend_from_slice(ds);
+    } else if (place as usize) >= ds.len() {
+        out.extend_from_slice(ds);
+        out.extend(std::iter::repeat_n(b'0', place as usize - ds.len()));
+    } else {
+        let place = place as usize;
+        out.extend_from_slice(&ds[..place]);
+        out.push(b'.');
+        out.extend_from_slice(&ds[place..]);
+    }
+}
+`
+
+const jsonV2QuoteRuntime = `
+// Inputs have been proved valid UTF-8. Default v2 does not request HTML or
+// JavaScript escapes. Leave valid non-ASCII bytes untouched.
+fn append_json_quoted(out: &mut Vec<u8>, text: &[u8]) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    out.push(b'"');
+    for &ch in text {
+        match ch {
+            b'"' | b'\\' => { out.push(b'\\'); out.push(ch); }
+            8 => out.extend_from_slice(b"\\b"),
+            9 => out.extend_from_slice(b"\\t"),
+            10 => out.extend_from_slice(b"\\n"),
+            12 => out.extend_from_slice(b"\\f"),
+            13 => out.extend_from_slice(b"\\r"),
+            0..=31 => {
+                out.extend_from_slice(b"\\u00");
+                out.push(HEX[(ch >> 4) as usize]);
+                out.push(HEX[(ch & 15) as usize]);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out.push(b'"');
+}
+`
+
+const jsonV2StringRuntime = `
+pub(crate) fn marshal_string(x: crate::go_string::Str) -> crate::go_slice::Slice<u8> {
+    let mut out = Vec::with_capacity(x.bytes().len() + 2);
+    append_json_quoted(&mut out, x.bytes());
+    crate::go_slice::Slice::literal(out)
+}
+`
+
+const jsonV2StringsRuntime = `
+pub(crate) fn marshal_strings(x: crate::go_slice::Slice<crate::go_string::Str>) -> crate::go_slice::Slice<u8> {
+    let mut out = vec![b'['];
+    x.with_values(|values| for (i, value) in values.iter().enumerate() {
+        if i != 0 { out.push(b','); }
+        append_json_quoted(&mut out, value.bytes());
+    });
+    out.push(b']');
+    crate::go_slice::Slice::literal(out)
+}
 `

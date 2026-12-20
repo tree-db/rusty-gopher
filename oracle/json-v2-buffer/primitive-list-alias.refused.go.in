@@ -1,0 +1,13 @@
+package main
+
+import (
+	"encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	list := []string{"safe"}
+	alias := list
+	out, _ := json.Marshal(list)
+	fmt.Println(string(out), len(alias))
+}
