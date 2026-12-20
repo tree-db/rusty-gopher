@@ -80,7 +80,8 @@ PY
   "$cli" translate --source "$w/go" --package . --tests omit --out "$w/fail-$probe" >"$report/$probe.stdout" 2>"$report/$probe.stderr" || status=$?
   [[ "$status" == 2 && ! -e "$w/fail-$probe" ]]
   if [[ "$probe" == packed-order ]]; then
-    grep -F 'ordinary call mixes calls with potentially trapping operands' "$report/$probe.stderr"
+    # The existing storage-order preflight runs before the native fence.
+    grep -F 'separate a map, pointer or slice read from sibling calls into separate statements' "$report/$probe.stderr"
   fi
 done
 

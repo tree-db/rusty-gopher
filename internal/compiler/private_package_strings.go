@@ -18,6 +18,11 @@ func (c *Compiler) planPrivatePackageStrings() {
 		c.orderedScalarCommand != nil || c.closedPackageInit != nil {
 		return
 	}
+	c.collectPrivatePackageStrings()
+}
+
+// Keep typed lifetime proof separate from the pinned host/target check.
+func (c *Compiler) collectPrivatePackageStrings() {
 	for key, p := range c.pkgs {
 		if p.Name != "main" || p.ForTest != "" || c.testOnly[key] ||
 			p.Type.Scope().Lookup("main") == nil || len(p.Info.InitOrder) != 0 {
