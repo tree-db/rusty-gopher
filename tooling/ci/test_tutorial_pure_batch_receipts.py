@@ -1,10 +1,13 @@
+from contextlib import redirect_stderr, redirect_stdout
 import copy
 import hashlib
+import io
 import json
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 _sibling_spec = spec_from_file_location("tutorial_pure_batch_receipts", Path(__file__).with_name("tutorial_pure_batch_receipts.py"))
 assert _sibling_spec is not None and _sibling_spec.loader is not None
@@ -50,6 +53,61 @@ class PureBatch(unittest.TestCase):
                              lambda _: self.source, lambda n,p,s:self.streams.get((n,p,s)), linkage,
                              expected=self.expected if expected is None else expected,
                              allowlist="default mock-0\nheap mock-1\n")
+
+    def test_export_two_validated_shards_and_feed_standalone_union(self):
+        union_module = sys.modules["tutorial_receipt_union"]
+        root = Path("/mock-artifact")
+        options = ["--commit", self.expected["commit"], "--tree", self.expected["tree"],
+                   "--compiler-sha256", self.expected["compiler_sha256"]]
+
+        def export(name, *, qualified=True):
+            ledger_rows = copy.deepcopy(self.rows)
+            row = ledger_rows[0]
+            for node in (row, row["admission"], row["native"]):
+                node.update(id=name, go_path=f"examples/{name}/{name}.go")
+            ledger = (json.dumps(row, sort_keys=True) + "\n").encode()
+            summary = {**self.summary, "selected":[name], "results_sha256":hashlib.sha256(ledger).hexdigest()}
+            if not qualified:
+                del summary["results_sha256"]
+            def contained(_, path, limit=None):
+                if path == "summary.json":
+                    return json.dumps(summary).encode()
+                if path == "results.jsonl":
+                    return ledger
+                if path in self.link:
+                    return self.link[path].encode()
+                if path.startswith("transcripts/"):
+                    return b"mock output\n" if path.endswith(".stdout") else b""
+                return self.source
+            output = io.StringIO()
+            with (mock.patch.object(sys, "argv", ["producer", str(root), "/mock-source", "--emit-bundle", *options]),
+                  mock.patch.object(Path, "resolve", lambda self, **_: self),
+                  mock.patch.object(Path, "is_dir", return_value=False),
+                  mock.patch.object(Path, "exists", lambda path: path.name in self.link),
+                  mock.patch.object(Path, "read_bytes", return_value=b"mock index bytes"),
+                  mock.patch.object(Path, "read_text", return_value=f"default {name}\n"),
+                  mock.patch.object(_sibling, "read_frozen_index", return_value=self.index),
+                  mock.patch.object(_sibling, "contained_bytes", side_effect=contained),
+                  redirect_stdout(output), redirect_stderr(io.StringIO())):
+                if qualified:
+                    _sibling.main()
+                else:
+                    with self.assertRaises(SystemExit) as raised:
+                        _sibling.main()
+                    self.assertEqual(raised.exception.code, 2)
+            return output.getvalue()
+
+        exports = {"1.json":export("mock-0"), "2.json":export("mock-1")}
+        self.assertEqual(export("mock-0", qualified=False), "")
+        output = io.StringIO()
+        with (mock.patch.object(sys, "argv", ["union", *options, *exports]),
+              mock.patch.object(Path, "read_bytes", lambda path: exports.get(path.name, "").encode()),
+              mock.patch.object(union_module, "read_frozen_index", return_value=self.index),
+              redirect_stdout(output)):
+            union_module.main()
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["cohort"], 85)
+        self.assertEqual(result["matched_default_exact_lessons"], ["mock-0", "mock-1"])
 
     def test_accepts_current_pure_batch_with_machine_linkage(self):
         result, bundle = self.inspect(self.link)

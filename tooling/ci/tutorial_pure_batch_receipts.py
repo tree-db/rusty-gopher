@@ -160,6 +160,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact_root", type=Path)
     parser.add_argument("original_source_root", type=Path)
+    parser.add_argument("--emit-bundle", action="store_true",
+                        help="print a countable union input JSON instead of the inspection report")
     for field in ("commit", "tree", "compiler-sha256"):
         parser.add_argument("--" + field)
     args = parser.parse_args()
@@ -175,12 +177,17 @@ def main():
         ledger = contained_bytes(batch, "results.jsonl", 8 * MAX_STREAM_BYTES)
         linkage = {k: contained_bytes(root, k, 200).decode("ascii").strip()
                    for k in LINK_FIELDS if (root / k).exists() or (root / k).is_symlink()}
-        result, _ = inspect_batch(index, summary, ledger, lambda p: contained_bytes(source, p),
+        result, bundle = inspect_batch(index, summary, ledger, lambda p: contained_bytes(source, p),
                                   lambda n, p, s: contained_bytes(batch, f"transcripts/{n}/{p}.{s}"),
                                   linkage, expected=expected, allowlist=ALLOWLIST.read_text())
     except (OSError, ValueError) as exc:
         parser.exit(2, f"{exc}\n")
-    print(json.dumps(result, indent=2, sort_keys=True))
+    if args.emit_bundle:
+        if bundle is None:
+            parser.exit(2, "; ".join(result["count_blockers"]) + "\n")
+        print(json.dumps(bundle, indent=2, sort_keys=True))
+    else:
+        print(json.dumps(result, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

@@ -103,7 +103,7 @@ def inspect_checkout(commit):
     packages = decode_packages(subprocess.check_output(
         ["go", "list", "-deps", "-json", "-trimpath", "-buildvcs=false", "."], text=True))
     tracked = tracked_regular_blobs(subprocess.check_output(
-        ["git", "ls-tree", "-rz", "--full-tree", commit]))
+        ["git", "--no-replace-objects", "ls-tree", "-rz", "--full-tree", commit]))
 
     def read(rel):
         path = root / rel

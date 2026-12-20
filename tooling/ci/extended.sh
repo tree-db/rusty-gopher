@@ -18,6 +18,7 @@ rustc --version
 # Local dirty or changing checkouts still execute, but are not countable.
 compiler_tree_candidate() {
   local expected=$1 actual
+  local -x GIT_NO_REPLACE_OBJECTS=1
   actual=$(git rev-parse --verify 'HEAD^{commit}') || return
   [[ $actual == "$expected" ]] || return 1
   git diff --quiet "$expected" -- || return
@@ -34,7 +35,7 @@ confirmed_compiler_tree() {
   fi
 }
 
-sha=$(git rev-parse HEAD)
+sha=$(git --no-replace-objects rev-parse HEAD)
 printf '%s\n' "$sha" >"$work/reports/compiler-commit"
 compiler_tree_before=
 if [[ $lane == tutorial ]]; then

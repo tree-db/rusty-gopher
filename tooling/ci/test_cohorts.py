@@ -19,7 +19,7 @@ s.loader.exec_module(m)
 class Reports(unittest.TestCase):
     def test_tutorial_compiler_tree_sidecar_requires_same_tracked_checkout(self):
         producer = p.with_name("extended.sh").read_text()
-        functions = producer[producer.index("compiler_tree_candidate() {"):producer.index("\nsha=$(git rev-parse HEAD)")]
+        functions = producer[producer.index("compiler_tree_candidate() {"):producer.index("\nsha=$(git --no-replace-objects rev-parse HEAD)")]
         # Run only the production helpers. The mocked Git calls never touch a
         # checkout; no toolchain, lesson, benchmark, output or compiler executes.
         probe = """\
@@ -29,10 +29,13 @@ current=$expected
 tree=2222222222222222222222222222222222222222
 clean=1
 inputs_clean=1
+GIT_NO_REPLACE_OBJECTS=0
 python3() {
+  [[ $GIT_NO_REPLACE_OBJECTS == 1 ]] || return 2
   [[ "$*" == "-IB tooling/ci/compiler_tree_inputs.py $expected" && $inputs_clean == 1 ]]
 }
 git() {
+  [[ $GIT_NO_REPLACE_OBJECTS == 1 ]] || return 2
   case "$*" in
     "rev-parse --verify HEAD^{commit}") printf '%s\\n' "$current" ;;
     "diff --quiet $expected --") [[ $clean == 1 ]] ;;
