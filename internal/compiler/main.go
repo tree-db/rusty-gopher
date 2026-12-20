@@ -3516,6 +3516,13 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return "(" + e.eval(n.Args[0], nil) + ")." + method + "(" + e.eval(n.Args[1], nil) + ")"
 					}
 				case "cap", "len":
+					if b.Name() == "len" && len(n.Args) == 1 {
+						if conv, ok := ast.Unparen(n.Args[0]).(*ast.CallExpr); ok {
+							if input := localRuneSliceInput(e.p, conv); input != nil {
+								return "(" + e.eval(input, types.Typ[types.String]) + ").char_indices().count() as i64"
+							}
+						}
+					}
 					if e.localStringSplits != nil {
 						if v := e.localStringSplits.lengths[n]; v != nil {
 							return "(" + e.object(v, v.Name()) + ".len() as i64)"

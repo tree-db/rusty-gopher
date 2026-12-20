@@ -1,0 +1,23 @@
+   Compiling go2rust-output v0.0.0 (/home/runner/work/_temp/rusty-utf8-original.u9zuY1Ou/evidence/diagnostic)
+    Finished `test` profile [unoptimized] target(s) in 0.15s
+     Running unittests src/lib.rs (/home/runner/work/_temp/rusty-utf8-original.u9zuY1Ou/tmp/tmp.w1gWTv4v5G/target-diagnostic/debug/deps/go2rust_output-2db6d503d66a0d56)
+
+running 1 test
+DIAG: sharp=-0x7/-0x80000000/0x7fffffff/0x0/0x10ffff
+DIAG: padded=-0x007/-0x80000000/0x7fffffff/0x0000/0x10ffff
+DIAG: unicode=U+FFFFFFFFFFFFFFF9/U+FFFFFFFF80000000/U+7FFFFFFF/U+0000/U+10FFFF
+DIAG: raw=0x00ff41//00 ff 41/
+
+thread 'p_2cbefa7e5b0298ad::f_660282bc67a62533::g_TestSignedAndRawDiagnostics' (14648) panicked at src/groups/p_2cbefa7e5b0298ad/../../ported/diagnostics_test.rs:19:1:
+Go test reported one or more errors
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test p_2cbefa7e5b0298ad::f_660282bc67a62533::g_TestSignedAndRawDiagnostics ... FAILED
+
+failures:
+
+failures:
+    p_2cbefa7e5b0298ad::f_660282bc67a62533::g_TestSignedAndRawDiagnostics
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
