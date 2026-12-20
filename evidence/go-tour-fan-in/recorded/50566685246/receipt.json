@@ -1,0 +1,142 @@
+{
+  "source_sha256": "aaf40be2a2e92cf549e93fb95c9f056b9f0d6bb1a6d91c14176dcc0b4ddb7dab",
+  "compiler_sha256": "2405fee5383bcf041391cecf67ed63d298714778fe35fe940b5c05ef2d8150a6",
+  "baseline_sha256": null,
+  "observations": [
+    {
+      "case": "tour",
+      "mode": "go",
+      "traces": [
+        "-5 17 12\n",
+        "-5 17 12\n",
+        "-5 17 12\n",
+        "-5 17 12\n",
+        "-5 17 12\n",
+        "-5 17 12\n",
+        "-5 17 12\n",
+        "-5 17 12\n"
+      ]
+    },
+    {
+      "case": "tour",
+      "mode": "debug",
+      "traces": [
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n"
+      ]
+    },
+    {
+      "case": "tour",
+      "mode": "release",
+      "traces": [
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n",
+        "17 -5 12\n"
+      ]
+    },
+    {
+      "case": "held",
+      "mode": "go",
+      "traces": [
+        "2 -9223372036854775785 167 -9223372036854775616\n",
+        "2 -9223372036854775785 167 -9223372036854775616\n",
+        "2 -9223372036854775785 167 -9223372036854775616\n",
+        "2 -9223372036854775785 167 -9223372036854775616\n",
+        "2 -9223372036854775785 167 -9223372036854775616\n",
+        "2 -9223372036854775785 167 -9223372036854775616\n",
+        "2 -9223372036854775785 167 -9223372036854775616\n",
+        "2 -9223372036854775785 167 -9223372036854775616\n"
+      ]
+    },
+    {
+      "case": "held",
+      "mode": "debug",
+      "traces": [
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n"
+      ]
+    },
+    {
+      "case": "held",
+      "mode": "release",
+      "traces": [
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 2 167 -9223372036854775616\n",
+        "2 -9223372036854775785 167 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n",
+        "-9223372036854775785 167 2 -9223372036854775616\n"
+      ]
+    }
+  ],
+  "refusals": {
+    "dynamic-bound": {
+      "code": "unsupported",
+      "path": "channels.go",
+      "line": 11,
+      "column": 13,
+      "detail": "bounded channel proof: only builtin string, bool and int values are admitted"
+    },
+    "out-of-range": {
+      "code": "unsupported",
+      "path": "channels.go",
+      "line": 11,
+      "column": 13,
+      "detail": "bounded channel proof: only builtin string, bool and int values are admitted"
+    },
+    "mutable-backing": {
+      "code": "unsupported",
+      "path": "channels.go",
+      "line": 11,
+      "column": 13,
+      "detail": "bounded channel proof: only builtin string, bool and int values are admitted"
+    },
+    "extra-send": {
+      "code": "unsupported",
+      "path": "channels.go",
+      "line": 12,
+      "column": 13,
+      "detail": "bounded channel proof: only builtin string, bool and int values are admitted"
+    },
+    "partial-drain": {
+      "code": "unsupported",
+      "path": "channels.go",
+      "line": 11,
+      "column": 13,
+      "detail": "bounded channel proof: only builtin string, bool and int values are admitted"
+    },
+    "extra-worker": {
+      "code": "unsupported",
+      "path": "channels.go",
+      "line": 11,
+      "column": 13,
+      "detail": "bounded channel proof: only builtin string, bool and int values are admitted"
+    },
+    "output-side-effect": {
+      "code": "unsupported",
+      "path": "channels.go",
+      "line": 12,
+      "column": 13,
+      "detail": "bounded channel proof: only builtin string, bool and int values are admitted"
+    }
+  }
+}
