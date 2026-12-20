@@ -13,7 +13,7 @@ mkdir -- "$w/tools" "$w/home"
 sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic; do
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic; do
   mkdir -- "$w/$c"
   printf 'module example.invalid/immediate-closure\n\ngo 1.26.3\n' >"$w/$c/go.mod"
 done
@@ -75,7 +75,24 @@ import "fmt"
 func f() int { x := 123; func(){ fmt.Println(x) }(); return 1 }
 func main(){ n:=f(); i := 0; s := "a"; fmt.Println(int(s[i]) + n) }
 EOF
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic; do
+for c in trap-predicate sequenced-predicate; do
+  cat >"$w/$c/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func f() int { return sort.Search(3, func(i int) bool { func(){ fmt.Println(i) }(); return i >= 2 }) }
+EOF
+  if [[ $c == trap-predicate ]]; then
+    printf 'func main(){ i:=2; s:="a"; _ = int(s[i]) + f() }\n'
+  else
+    printf 'func main(){ n:=f(); i:=0; s:="a"; fmt.Println(int(s[i]) + n) }\n'
+  fi >>"$w/$c/main.go"
+done
+cat >"$w/mixed-panic/main.go" <<'EOF'
+package main
+func fail() { panic("bad") }
+func main(){ fail(); func(){ panic("ok") }() }
+EOF
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic; do
   (cd "$w/$c" && go build -p 1 -o "$w/$c.go-bin" .)
   gs=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || gs=$?
@@ -83,6 +100,11 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
     trap-helper) test "$gs" = 2
                  printf '123\n' | cmp - "$w/$c.go.stdout"
                  printf 'panic: runtime error: index out of range [2] with length 1\n' | cmp - "$w/$c.go.stderr";;
+    trap-predicate) test "$gs" = 2
+                    printf '1\n2\n' | cmp - "$w/$c.go.stdout"
+                    printf 'panic: runtime error: index out of range [2] with length 1\n' | cmp - "$w/$c.go.stderr";;
+    mixed-panic) test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+                 printf 'panic: bad\n' | cmp - "$w/$c.go.stderr";;
     terminal-panic|dynamic-panic) test "$gs" = 2; test ! -s "$w/$c.go.stdout"
                     printf 'panic: oops\n' | cmp - "$w/$c.go.stderr";;
     *) test "$gs" = 0;;
@@ -90,12 +112,12 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
   rm -- "$w/$c.go-bin"
   status=0
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
-  if [[ $c != original && $c != live && $c != shadow-panic && $c != sequenced && $c != terminal-panic ]]; then
+  if [[ $c != original && $c != live && $c != shadow-panic && $c != sequenced && $c != terminal-panic && $c != sequenced-predicate ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case "$c" in
-      trap-helper) grep -Fq 'immediate scalar closure graph mixes calls with potentially trapping operands' "$w/$c.translate.err";;
-      dynamic-panic) grep -Fq 'immediate scalar closure panic requires a proved terminal lowering' "$w/$c.translate.err";;
+      trap-helper|trap-predicate) grep -Fq 'immediate scalar closure graph mixes calls with potentially trapping operands' "$w/$c.translate.err";;
+      dynamic-panic|mixed-panic) grep -Fq 'immediate scalar closure panic requires a proved terminal lowering' "$w/$c.translate.err";;
     esac
     printf 'refused %s without a crate\n' "$c"
     continue
@@ -123,3 +145,4 @@ done
 printf '7 1\n45\n16 9\n16 9\n' | cmp - "$w/live.go.stderr"
 printf 'not builtin\n' | cmp - "$w/shadow-panic.go.stdout"
 printf '123\n98\n' | cmp - "$w/sequenced.go.stdout"
+printf '1\n2\n99\n' | cmp - "$w/sequenced-predicate.go.stdout"

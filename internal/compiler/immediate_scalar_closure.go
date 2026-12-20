@@ -107,9 +107,10 @@ func (c *Compiler) collectImmediateScalarVoidOrder() {
 					if c.immediateScalarVoidOrder {
 						return false
 					}
-					if _, nested := n.(*ast.FuncLit); nested {
-						return false
-					}
+					// Other supported emitters can execute an inline literal
+					// with child.seq (for example, a sort.Search predicate).
+					// Discover the same typed statement there without admitting
+					// any previously unsupported closure by itself.
 					stmt, ok := n.(*ast.ExprStmt)
 					if !ok {
 						return true
@@ -209,7 +210,8 @@ func (c *Compiler) collectImmediateScalarStringPanics() {
 				if q, ok := n.(*ast.CallExpr); ok && e.recoverBuiltin(q, "panic", 1) {
 					_, printable := sites[q]
 					_, numeric := c.terminalIntegerPanicSites[q]
-					unproved = !printable && !numeric && c.terminalTextPanicSites[q] == nil
+					// ast.Inspect still visits siblings after a false return.
+					unproved = unproved || (!printable && !numeric && c.terminalTextPanicSites[q] == nil)
 				}
 				return !unproved
 			})
