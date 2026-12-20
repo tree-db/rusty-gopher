@@ -55,6 +55,7 @@ type Package struct {
 }
 type Compiler struct {
 	officialRundir bool
+	officialRundirCase string
 	officialRundirInputs map[string][]byte
 	closedPackageInit *closedPackageInitPlan
 	defaultIntPackageSlots map[*types.Var]bool
@@ -1340,6 +1341,8 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	boundedSelfCall *ast.CallExpr
+	boundedSelfSpec *genericSpec
 	rustSource *token.File
 	shortCalls *readableShortCalls
 	recursiveAnyClosureBody bool
@@ -2505,7 +2508,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if identity := e.closedInitPointerIdentity(n, lt, rt); identity != "" { return identity }
 		scalarIdentity := scalarPointerElem(lt) != nil && scalarPointerElem(rt) != nil
-		if types.Identical(lt, rt) && (scalarIdentity || e.recursivePointer(lt) == nil && e.nonzeroPlainRecordPointer(lt)) {
+		if (scalarIdentity && types.Identical(lt, rt)) || e.plainRecordPointerIdentity(lt, rt) {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported scalar pointer comparison")
 			}
@@ -2866,6 +2869,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if cmp := standardCompare(e.p, n); cmp != nil && e.c.pkgs["cmp"] == nil {
 			return e.compareExactOrdered(n, cmp)
+		}
+		if n == e.boundedSelfCall && e.boundedSelfSpec != nil {
+			return e.emitGenericCall(n, e.boundedSelfSpec)
 		}
 		if g := e.c.genericCalls[n]; g != nil {
 			return e.emitGenericCall(n, g)
