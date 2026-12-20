@@ -15,6 +15,8 @@ var got, want string
 func payload() string { want = "inside"; got = "temporary"; return "raw\xff" }
 func appendRaw(s string) { got += "\x00" + s }
 func local(got string) string { got += "!"; return got }
+func mark() string { want = "ordered"; return "safe" }
+func choose(n int, tag string) string { if n == 4 { return tag }; return "unexpected" }
 func main() {
 	println(got == "", want == "")
 	got = payload()
@@ -22,12 +24,18 @@ func main() {
 	println(got)
 	localText := local("shadow")
 	println(want, localText)
+	values := []int{9, 4}
+	idx := 1
+	item := values[idx]
+	tag := mark()
+	got = choose(item, tag)
+	println(got, want)
 }
 GO
 (cd "$w/go"; go build -o "$w/native" .)
 "$w/native" >"$report/go.stdout" 2>"$report/go.stderr"
 test ! -s "$report/go.stdout"
-printf 'true true\nraw\377\000end\ninside shadow!\n' | cmp - "$report/go.stderr"
+printf 'true true\nraw\377\000end\ninside shadow!\nsafe ordered\n' | cmp - "$report/go.stderr"
 "$cli" translate --source "$w/go" --package . --tests omit --out "$w/rust"
 grep -F 'static _rg_init_global_g_got:' "$w/rust/src/ported/main.rs"
 grep -F 'static _rg_init_global_g_want:' "$w/rust/src/ported/main.rs"
@@ -44,12 +52,17 @@ for profile in debug release; do
   cmp -- "$report/go.stderr" "$report/rust-$profile.stderr"
 done
 cp "$w/go/main.go" "$w/positive.go"
-for probe in compound-call slot-address; do
+for probe in compound-call slot-address packed-order; do
   python3 -IB - "$w/positive.go" "$w/go/main.go" "$probe" <<'PY'
 import sys
 from pathlib import Path
 base, out, mode = sys.argv[1:]
 text = Path(base).read_text()
+if mode == 'packed-order':
+    split = 'item := values[idx]\n\ttag := mark()\n\tgot = choose(item, tag)'
+    assert text.count(split) == 1
+    Path(out).write_text(text.replace(split, 'got = choose(values[idx], mark())'))
+    raise SystemExit(0)
 needle = 'got += "\\x00" + s'
 assert text.count(needle) == 1
 if mode == 'compound-call':
@@ -66,5 +79,8 @@ PY
   status=0
   "$cli" translate --source "$w/go" --package . --tests omit --out "$w/fail-$probe" >"$report/$probe.stdout" 2>"$report/$probe.stderr" || status=$?
   [[ "$status" == 2 && ! -e "$w/fail-$probe" ]]
+  if [[ "$probe" == packed-order ]]; then
+    grep -F 'ordinary call mixes calls with potentially trapping operands' "$report/$probe.stderr"
+  fi
 done
 
