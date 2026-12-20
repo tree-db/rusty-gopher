@@ -5421,7 +5421,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkNamedArrayReturns(f.Body, sig.Results())
 	e.checkIOOwnershipStores(f.Body)
 	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && (!e.test || e.c.closedStockTestOnly()) && e.genericName == ""
-	e.collectValueArrayNewHandles(f.Body)
+	e.collectValueArrayNewHandles(f.Body, sig)
 	e.checkMapOrder(f.Body)
 	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)

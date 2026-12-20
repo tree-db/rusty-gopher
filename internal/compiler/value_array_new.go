@@ -35,13 +35,13 @@ func valueArrayNew(info *types.Info, x ast.Expr) *types.Array {
 // storage; copying through it is a new Go array value. Refuse unknown,
 // assigned, or address-exposed bindings, even when a read happens to precede
 // a later rebind. The typed object's identity disambiguates shadowing.
-func (e *Emitter) collectValueArrayNewHandles(body *ast.BlockStmt) {
+func (e *Emitter) collectValueArrayNewHandles(body *ast.BlockStmt, sig *types.Signature) {
 	e.valueArrayNewSites, e.valueArrayNewHandles = nil, nil
 	if body == nil || !e.production() || e.genericName != "" {
 		return
 	}
 	info := e.p.Info
-	sites, fits := valueArrayNewFrame(body, info, valueArrayNewFrameWords)
+	sites, fits := valueArrayNewFrame(body, info, sig, valueArrayNewFrameWords)
 	if len(sites) == 0 {
 		return
 	}
@@ -137,12 +137,15 @@ func (e Emitter) snapshotValueArrayNew(x ast.Expr) string {
 // Over-budget functions remain unsupported before any code is published.
 const valueArrayNewFrameWords int64 = 8192
 
-func valueArrayNewFrame(body *ast.BlockStmt, info *types.Info, remaining int64) (map[*ast.CallExpr]bool, bool) {
+func valueArrayNewFrame(body *ast.BlockStmt, info *types.Info, sig *types.Signature, remaining int64) (map[*ast.CallExpr]bool, bool) {
 	sites := make(map[*ast.CallExpr]bool)
 	fits := true
 	charge := func(t types.Type, copies int64) {
-		a, ok := t.(*types.Array)
-		if !fits || !ok || !types.Identical(a.Elem(), types.Typ[types.Int]) {
+		if !fits || t == nil {
+			return
+		}
+		a, ok := types.Unalias(t).Underlying().(*types.Array)
+		if !ok || !types.Identical(a.Elem(), types.Typ[types.Int]) {
 			return
 		}
 		if a.Len() > remaining/copies {
@@ -150,6 +153,19 @@ func valueArrayNewFrame(body *ast.BlockStmt, info *types.Info, remaining int64) 
 			return
 		}
 		remaining -= a.Len() * copies
+	}
+	// These bindings are declared outside body. Named results (including
+	// blank ones) are real initialized locals in the emitted function.
+	if sig != nil {
+		for i := 0; i < sig.Params().Len(); i++ {
+			charge(sig.Params().At(i).Type(), 1)
+		}
+		for i := 0; i < sig.Results().Len(); i++ {
+			v := sig.Results().At(i)
+			if v.Name() != "" {
+				charge(v.Type(), 1)
+			}
+		}
 	}
 	ast.Inspect(body, func(node ast.Node) bool {
 		if x, ok := node.(ast.Expr); ok {

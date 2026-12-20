@@ -44,9 +44,49 @@ func two() {
 		fits  bool
 	}{{1, true}, {2, false}} {
 		f := file.Decls[i].(*ast.FuncDecl)
-		sites, fits := valueArrayNewFrame(f.Body, info, 24)
+		sites, fits := valueArrayNewFrame(f.Body, info, info.Defs[f.Name].Type().(*types.Signature), 24)
 		if len(sites) != want.sites || fits != want.fits {
 			t.Fatalf("%s: sites=%d fits=%t; want sites=%d fits=%t", f.Name, len(sites), fits, want.sites, want.fits)
+		}
+	}
+}
+
+func TestValueArrayNewFrameCountsSignatureBindings(t *testing.T) {
+	// Only small source trees and lowered test budgets, with no generated
+	// code execution. Body-only counting fits in both fixtures.
+	const source = `package test
+func parameter(a [2]int) int {
+	p := new(a)
+	return p[0]
+}
+func namedResult() (out [2]int) {
+	p := new([1]int{1})
+	_ = p
+	return
+}
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "signature.go", source, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: make(map[ast.Expr]types.TypeAndValue),
+		Defs:  make(map[*ast.Ident]types.Object),
+		Uses:  make(map[*ast.Ident]types.Object),
+	}
+	conf := types.Config{GoVersion: "go1.26"}
+	if _, err := conf.Check("test", fset, []*ast.File{f}, info); err != nil {
+		t.Fatal(err)
+	}
+	for i, limit := range []int64{9, 5} {
+		d := f.Decls[i].(*ast.FuncDecl)
+		sig := info.Defs[d.Name].Type().(*types.Signature)
+		sites, bodyFits := valueArrayNewFrame(d.Body, info, nil, limit)
+		_, fullFits := valueArrayNewFrame(d.Body, info, sig, limit)
+		_, relaxedFits := valueArrayNewFrame(d.Body, info, sig, limit+2)
+		if len(sites) != 1 || !bodyFits || fullFits || !relaxedFits {
+			t.Fatalf("%s: sites=%d body=%t full=%t relaxed=%t", d.Name, len(sites), bodyFits, fullFits, relaxedFits)
 		}
 	}
 }
