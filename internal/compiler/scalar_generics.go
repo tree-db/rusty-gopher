@@ -34,6 +34,7 @@ type genericSpec struct {
 	totalByteIndexPrefix int64
 }
 type genericDecl struct {
+	boundedSelf *ast.CallExpr
 	open          *openScalarGeneric
 	mutable       *mutableRecordPlan
 	branch        *branchGeneric
@@ -152,6 +153,91 @@ func (c *Compiler) officialEmptyGeneric(f *ast.FuncDecl, sig *types.Signature) b
 	return any != nil && types.Identical(sig.TypeParams().At(0).Constraint(), any.Type())
 }
 
+// boundedScalarRecurrence proves one closed scalar recurrence. The declaration
+// shape ensures immutable n, no early effects, and a same-type self call.
+// Every concrete entry is separately checked by boundedScalarEntry.
+func boundedScalarRecurrence(p *Package, f *ast.FuncDecl, fn *types.Func, sig *types.Signature) *ast.CallExpr {
+	if sig.TypeParams().Len() != 1 || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
+		sig.Recv() != nil || f.Body == nil || len(f.Body.List) != 2 {
+		return nil
+	}
+	t := sig.TypeParams().At(0)
+	n := sig.Params().At(0)
+	if !types.Identical(n.Type(), t) || !types.Identical(sig.Results().At(0).Type(), t) {
+		return nil
+	}
+	isN := func(x ast.Expr) bool {
+		id, ok := ast.Unparen(x).(*ast.Ident)
+		return ok && p.Info.Uses[id] == n
+	}
+	isOne := func(x ast.Expr) bool {
+		if _, ok := x.(*ast.BasicLit); !ok {
+			return false
+		}
+		v := p.Info.Types[x].Value
+		if v == nil {
+			return false
+		}
+		i, ok := constant.Int64Val(constant.ToInt(v))
+		return ok && i == 1
+	}
+	ret := func(s ast.Stmt) ast.Expr {
+		r, ok := s.(*ast.ReturnStmt)
+		if !ok || len(r.Results) != 1 {
+			return nil
+		}
+		return ast.Unparen(r.Results[0])
+	}
+	ifs, ok := f.Body.List[0].(*ast.IfStmt)
+	if !ok || ifs.Init != nil || ifs.Else != nil || len(ifs.Body.List) != 1 || !isOne(ret(ifs.Body.List[0])) {
+		return nil
+	}
+	eq, ok := ast.Unparen(ifs.Cond).(*ast.BinaryExpr)
+	if !ok || eq.Op != token.EQL || !isN(eq.X) || !isOne(eq.Y) {
+		return nil
+	}
+	mul, ok := ret(f.Body.List[1]).(*ast.BinaryExpr)
+	if !ok || mul.Op != token.MUL || !isN(mul.X) {
+		return nil
+	}
+	call, ok := ast.Unparen(mul.Y).(*ast.CallExpr)
+	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 {
+		return nil
+	}
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok || p.Info.Uses[id] != fn {
+		return nil
+	}
+	inst, ok := p.Info.Instances[id]
+	if !ok || inst.TypeArgs.Len() != 1 || !types.Identical(inst.TypeArgs.At(0), t) {
+		return nil
+	}
+	sub, ok := ast.Unparen(call.Args[0]).(*ast.BinaryExpr)
+	if !ok || sub.Op != token.SUB || !isN(sub.X) || !isOne(sub.Y) {
+		return nil
+	}
+	return call
+}
+
+func boundedScalarEntry(p *Package, call *ast.CallExpr, inst types.Instance) bool {
+	if call.Ellipsis.IsValid() || len(call.Args) != 1 || inst.TypeArgs.Len() != 1 {
+		return false
+	}
+	t := types.Unalias(inst.TypeArgs.At(0))
+	if !types.Identical(t, types.Typ[types.Int]) && !types.Identical(t, types.Typ[types.Int64]) &&
+		!types.Identical(t, types.Typ[types.Float64]) {
+		return false
+	}
+	v := p.Info.Types[call.Args[0]].Value
+	if v == nil {
+		return false
+	}
+	i, ok := constant.Int64Val(constant.ToInt(v))
+	// A concrete float64 integer in this range represents every decrement
+	// exactly; a maximum of 64 frames also bounds Rust stack use.
+	return ok && 1 <= i && i <= 64
+}
+
 func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	fn, ok := p.Info.Defs[f.Name].(*types.Func)
 	if !ok || f.Recv != nil || f.Body == nil || f.Name.Name == "_" {
@@ -234,6 +320,10 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	for i := 0; i < sig.Results().Len(); i++ {
 		check(sig.Results().At(i).Type())
 	}
+	var boundedSelf *ast.CallExpr
+	if c.officialClosedScalar(sig) {
+		boundedSelf = boundedScalarRecurrence(p, f, fn, sig)
+	}
 	ordinaryCalls := map[*ast.Ident]bool{}
 	checkedSeq := map[*ast.Ident]bool{}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
@@ -250,6 +340,11 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		}
 		switch q := n.(type) {
 		case *ast.CallExpr:
+			if q == boundedSelf {
+				ordinaryCalls[ast.Unparen(q.Fun).(*ast.Ident)] = true
+				// The shape proof already checks the sole pure argument.
+				return false
+			}
 			if layout != nil {
 				if id := abiScalarCall(p, q); id != nil {
 					ordinaryCalls[id] = true
@@ -333,7 +428,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		}
 		return true
 	})
-	decl := &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, layout: layout, byteIndexed: seq != nil}
+	decl := &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, boundedSelf: boundedSelf, layout: layout, byteIndexed: seq != nil}
 	if decl.byteIndexed {
 		decl.totalByteIndexPrefix = totalByteIndexPrefix(p, f.Body, seq)
 	}
@@ -500,6 +595,9 @@ func (c *Compiler) collectGenericCalls() {
 							c.bad(id.Pos(), "unsupported", "generic calls require a selected private function in the same Go package")
 						}
 						direct[id] = true
+						if gd.boundedSelf != nil && !boundedScalarEntry(p, call, instance) {
+							c.bad(call.Pos(), "unsupported", "bounded scalar recursion requires an exact builtin integer-valued starting constant from 1 through 64")
+						}
 						s, ok := instance.Type.(*types.Signature)
 						if !ok || call.Ellipsis.IsValid() || len(call.Args) != s.Params().Len() {
 							c.bad(call.Pos(), "unsupported", "generic calls require direct scalar arguments; variadic and tuple forwarding are not lowered")
@@ -662,6 +760,9 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	info := *q.Info
 	info.Types = make(map[ast.Expr]types.TypeAndValue)
 	e.genericActual = s.actual
+	if d.boundedSelf != nil {
+		e.boundedSelfCall, e.boundedSelfSpec = d.boundedSelf, s
+	}
 	e.abiPlan = d.layout
 	e.genericName = s.Symbol
 	e.emissionTestOnly = e.emissionTestOnly || s.TestOnly
