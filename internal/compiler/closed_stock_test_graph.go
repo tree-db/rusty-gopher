@@ -26,12 +26,14 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 		}
 	}
 	selectedRoots := 0
+	var rootDecl *ast.FuncDecl
 	for _, file := range p.Files {
 		for _, row := range c.testFileRoots(p, file) {
 			if row.Kind != "unit" {
 				c.bad(row.decl.Pos(), closedPackageInitFeature, "closed stock test requires exactly one original named unit")
 			}
 			selectedRoots++
+			rootDecl = row.decl
 			add(row.decl)
 		}
 		for _, decl := range file.Decls {
@@ -61,10 +63,19 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 	if selectedRoots != 1 {
 		fail(closedPackageInitFeature, "closed stock test requires exactly one original named unit")
 	}
+	stream := planClosedStockWriter(p, rootDecl, decls)
+	p.closedStockWriter = stream
+	var streamSites map[*ast.CallExpr]*types.Func
+	if stream != nil {
+		streamSites = stream.calls
+	}
 	directFunctions := map[*ast.Ident]bool{}
 	for i := 0; i < len(queue); i++ {
 		owner, _ := queue[i].(*ast.FuncDecl)
 		ast.Inspect(queue[i], func(node ast.Node) bool {
+			if !stream.allowsNode(p, node) {
+				c.bad(node.Pos(), closedPackageInitFeature, "unproved stream owner or writer field use in closed stock test graph")
+			}
 			switch x := node.(type) {
 			case *ast.TypeAssertExpr, *ast.TypeSwitchStmt:
 				c.bad(x.Pos(), closedPackageInitFeature, "dynamic type dispatch is outside the closed stock test graph")
@@ -72,6 +83,7 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 				if p.Info.Types[x.Fun].IsType() {
 					return true
 				}
+				concrete, streamSite := streamSites[x]
 				var target types.Object
 				var identifier *ast.Ident
 				switch callee := ast.Unparen(x.Fun).(type) {
@@ -82,10 +94,17 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 					identifier = callee.Sel
 					target = p.Info.ObjectOf(callee.Sel)
 					if sel := p.Info.Selections[callee]; sel != nil {
-						if _, dynamic := sel.Recv().Underlying().(*types.Interface); dynamic {
+						if _, dynamic := sel.Recv().Underlying().(*types.Interface); dynamic && !streamSite {
 							c.bad(callee.Pos(), closedPackageInitFeature, "interface method dispatch is outside the closed stock test graph")
 						}
 					}
+				}
+				if streamSite {
+					directFunctions[identifier] = true
+					if concrete != nil {
+						add(decls[concrete])
+					}
+					return true
 				}
 				switch fn := target.(type) {
 				case *types.Builtin:

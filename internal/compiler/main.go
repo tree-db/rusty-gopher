@@ -52,6 +52,7 @@ type Package struct {
 	externalTables    map[*types.Var]*externalTableInit
 	externalStringInits map[*types.Var][]byte
 	externalInitDecls map[*ast.FuncDecl]bool
+	closedStockWriter *closedStockWriterPlan
 }
 type Compiler struct {
 	officialRundir bool
@@ -1838,10 +1839,13 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		if !buffered && !(e.c.byteReaderCapability && kind == streamByteReader) && kind != noReader && kind != streamReader && kind != offsetReader && kind != streamWriter && kind != streamWriteCloser {
 			e.reject(f, "only exact Stream Reader, ReaderAt, Writer and WriteCloser fields are lowered")
 		}
-		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok && !buffered {
-			e.reject(f.Type, "pointer fields are not lowered")
-		}
 		ft := e.p.Info.TypeOf(f.Type)
+		if _, ok := ft.(*types.Pointer); ok && !buffered {
+			q := e.p.closedStockWriter
+			if q == nil || !hasIO || !types.Identical(record, q.record) || e.closedInitRecordPointer(ft) == nil {
+				e.reject(f.Type, "pointer fields are not lowered")
+			}
+		}
 		if e.scalarIface(ft) != nil {
 			e.reject(f.Type, "retaining a scalar interface in a record field is not lowered")
 		}
