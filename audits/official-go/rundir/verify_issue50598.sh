@@ -25,7 +25,10 @@ a0, a1, a2, main = ((dir / (stem+'.rs')).read_text() for stem in ['a0','a1','a2'
 assert re.search(r'pub\(crate\) struct _g_rec_[0-9a-f]{64}', a0)
 assert '.g_New1()' in a2 and '.g_New2()' in a0
 assert re.search(r'::g_IntBuilder::g_New\(_g_receiver\)', a1), a1
-assert len(re.findall(r'crate::p_[0-9a-f]+::g_New\(\)', main)) == 2
+wrapper = re.findall(r'(?ms)^(?:pub(?:\(crate\))?\s+)?fn g_New\(\)[^{]*\{(.*?)^\}', main)
+assert len(wrapper) == 1, main
+imports = re.findall(r'crate::(p_[0-9a-f]+)::g_New\(\)', wrapper[0])
+assert len(imports) == 2 and len(set(imports)) == 2, wrapper[0]
 for i in ['1', '2']:
     dest = changed.with_name(changed.name+i)
     shutil.copytree(original, dest)
