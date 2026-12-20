@@ -112,6 +112,9 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 						// Direct stock scalar bytes; the emitter checks the ASCII cutset.
 					case c.closedStockReplaceAllCall(p, x):
 						// Direct stock string ReplaceAll is Replace with limit -1.
+					case c.closedStockPlainTestError(p, owner, x):
+						// The existing plain, non-fatal diagnostic lowers this
+						// without interface dispatch or generic formatting.
 					case fn.Pkg() != nil && fn.Pkg().Path() == "testing" &&
 						(fn.Name() == "Helper" || fn.Name() == "Errorf" || fn.Name() == "Fatal" || fn.Name() == "Fatalf"):
 						// Test diagnostics may otherwise dispatch a missing
@@ -233,4 +236,32 @@ func (c *Compiler) checkClosedStockPacketForward(p *Package, owner *ast.FuncDecl
 		}
 	}
 	c.bad(call.Pos(), closedPackageInitFeature, "test packet must come from a checked local helper")
+}
+
+// Only a plain builtin string on the owning stock testing.T uses the
+// non-fatal direct diagnostic. Do not allow arbitrary Testing.Error args.
+func (c *Compiler) closedStockPlainTestError(p *Package, owner *ast.FuncDecl, call *ast.CallExpr) bool {
+	if owner == nil || c.pkgs["testing"] != nil || call.Ellipsis.IsValid() || len(call.Args) != 1 {
+		return false
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || !stockTestingCommonMethod(p.Info.Selections[sel], "Error") {
+		return false
+	}
+	arg, _ := types.Unalias(p.Info.TypeOf(call.Args[0])).(*types.Basic)
+	if arg == nil || arg.Kind() != types.String && arg.Kind() != types.UntypedString {
+		return false
+	}
+	recv, ok := ast.Unparen(sel.X).(*ast.Ident)
+	fn, declared := p.Info.Defs[owner.Name].(*types.Func)
+	if !ok || !declared {
+		return false
+	}
+	params := fn.Type().(*types.Signature).Params()
+	for i := 0; i < params.Len(); i++ {
+		if v := params.At(i); p.Info.Uses[recv] == v && standardTestT(v.Type()) {
+			return true
+		}
+	}
+	return false
 }
