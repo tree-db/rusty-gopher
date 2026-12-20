@@ -1,0 +1,18 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	hello := map[string]int{"quoted\"": 0}
+	jsonBytes, _ := json.Marshal(hello)
+	fmt.Println(string(jsonBytes))
+	var writer bytes.Buffer
+	writer.Write([]byte("old|"))
+	other := map[string]int{"next": -3}
+	_ = json.MarshalWrite(&writer, other)
+	fmt.Println(writer.String())
+}

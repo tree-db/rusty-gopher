@@ -35,7 +35,7 @@ rust_cargo() {
     "$w/tools/cargo" "$@"
 }
 snapshot() { (cd "$1"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
-for name in prefilled escaped legacy-v1; do
+for name in prefilled escaped marshal-map mixed-int-maps legacy-v1; do
   caseout="$out/$name"
   mkdir "$caseout"
   cp -- "$fixtures/$name.go.in" "$w/src/main.go"
@@ -64,6 +64,8 @@ out = Path(sys.argv[1])
 allowed = {
     "prefilled": {b'keep|{"a":-2,"z":3}|tail\n', b'keep|{"z":3,"a":-2}|tail\n'},
     "escaped": {("wire|" + json.dumps({'id"\\<>&': 0}, separators=(",", ":")) + "|end\n").encode("ascii")},
+    "marshal-map": {b'map|{"a":-34,"z":12}|tail\n{}\n', b'map|{"z":12,"a":-34}|tail\n{}\n'},
+    "mixed-int-maps": {(json.dumps({'quoted"': 0}, separators=(",", ":")) + '\nold|{"next":-3}\n').encode("ascii")},
     "legacy-v1": {b"true false\n"},
 }
 pins = {
@@ -86,6 +88,12 @@ for name, choices in allowed.items():
         profile = json.loads(profile_path.read_bytes())
         assert profile["go_experiment"] == "jsonv2"
         assert {p: len(v) for p, v in profile["selected_source_sha256"].items()} == pins
+        assert profile["adapter"] == {
+            "marshal-map": "encoding/json/v2.Marshal",
+            "mixed-int-maps": "encoding/json/v2.MarshalWrite + encoding/json/v2.Marshal",
+        }.get(name, "encoding/json/v2.MarshalWrite")
+        if name == "marshal-map":
+            assert "go_io" not in runtime_path.read_text()
 PY
 
 assert_refusal() {
@@ -105,4 +113,9 @@ cp -- "$fixtures/prefilled.go.in" "$w/src/main.go"
 GOEXPERIMENT= assert_refusal experiment-off '"code":"go-build"'
 cp -- "$fixtures/legacy-v1.go.in" "$w/src/main.go"
 GOEXPERIMENT=jsonv2 assert_refusal v1-under-v2 'encoding/json.Valid requires stock Go JSON v1'
-printf '%s\n' 'PASS: 2 finite v2 buffer witnesses and legacy v1 control in native Go and both Go-free Rust profiles; 4 atomic refusals; full lesson not qualified.'
+for name in marshal-capacity marshal-alias; do
+  cp -- "$fixtures/$name.refused.go.in" "$w/src/main.go"
+  GOEXPERIMENT=jsonv2 go_run >"$out/$name.go.stdout"
+  GOEXPERIMENT=jsonv2 assert_refusal "$name" 'unsupported import encoding/json/v2'
+done
+printf '%s\n' 'PASS: 4 finite v2 int-map witnesses and legacy v1 control in native Go and both Go-free Rust profiles; 6 atomic refusals; full lesson not qualified.'
