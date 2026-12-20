@@ -5856,7 +5856,7 @@ func (c *Compiler) emit() {
 	}
 	if c.usesWorkerPoolQueue {
 		top.WriteString("mod go_worker_queue;\n")
-		c.files["src/go_worker_queue.rs"] = nativeWorkerQueueRuntime
+		c.files["src/go_worker_queue.rs"] = c.selectedWorkerPoolQueueRuntime()
 	}
 	if c.usesJSON {
 		cmd := exec.Command("go", "env", "GOEXPERIMENT")
