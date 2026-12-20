@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Verify unchanged Constants and Range over Built-in Types without claiming map order."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+PIN = "0383d41ee84bd75e07cd5603944af1613477f421"
+CASES = {
+    "constants": ("99370e564cecfa790211ff6c9d2bb1bbf461995d",
+                  "d3b6ade3b908390119d598380867844f91805992b2b8285ba52043ac8cecf050"),
+    "range-over-built-in-types": ("6a55eb1488e53e8151c193f1cc57e02766ac91ff",
+                                 "cf72a169a87925cedd2637e7025edcd691740271ef3b3510758a08360b604a41"),
+}
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+def canonical(name, data):
+    if name == "constants":
+        assert data == b"constant\n6e+11\n600000000000\n-0.28470407323754404\n", data
+        return data
+    a = data.splitlines(keepends=True)
+    assert len(a) == 8 and a[:2] == [b"sum: 9\n", b"index: 1\n"], a
+    assert set(a[2:4]) == {b"a -> apple\n", b"b -> banana\n"}, a
+    assert set(a[4:6]) == {b"key: a\n", b"key: b\n"}, a
+    assert a[6:] == [b"0 103\n", b"1 111\n"], a
+    return b"".join(a[:2] + sorted(a[2:4]) + sorted(a[4:6]) + a[6:])
+
+def run(args, env=None, cwd=None):
+    p = subprocess.run(args, env=env, cwd=cwd, capture_output=True, timeout=90)
+    assert p.returncode == 0, (args, p.returncode, p.stdout, p.stderr)
+    return p
+
+def run_case(name, pin, compiler, work, tools, env, clean, postprocess, repeat):
+    rel = f"examples/{name}/{name}.go"
+    original = pin / rel
+    blob, expected_hash = CASES[name]
+    assert run(["git", "-C", pin, "rev-parse", f"{PIN}:{rel}"]).stdout.decode().strip() == blob
+    assert digest(original.read_bytes()) == expected_hash
+    scratch = work / name
+    src = scratch / "source"
+    src.mkdir(parents=True)
+    (src / "go.mod").write_text("module example.invalid/gbebuiltins\ngo 1.26\n")
+    (src / (name + ".go")).write_bytes(original.read_bytes())
+    native = scratch / "native"
+    out = scratch / "rust"
+    run([tools["go"], "build", "-p", "1", "-buildvcs=false", "-trimpath", "-o", native, "."], env, src)
+    run([compiler, "translate", "--source", src, "--package", ".", "--postprocess", postprocess, "--out", out], env)
+    manifest = json.loads((out / "go2rust-manifest.json").read_text())
+    rows = [r for r in manifest["files"] if r["go"] == name + ".go"]
+    assert len(rows) == 1 and rows[0]["sha256"] == expected_hash and rows[0]["role"] == "production"
+    assert (out / rows[0]["rust"]).is_file()
+    assert (src / (name + ".go")).read_bytes() == original.read_bytes()
+    shutil.rmtree(src)
+    def sample(binary):
+        outputs = []
+        for _ in range(repeat):
+            p = run([binary], clean, scratch)
+            assert p.stderr == b"", p.stderr
+            outputs.append(p.stdout)
+        return {"raw": [x.decode("ascii") for x in outputs],
+                "semantic_sha256": [digest(canonical(name, x)) for x in outputs]}
+    results = {"go": sample(native)}
+    native.unlink()
+    for profile in ["debug", "release"]:
+        release = ["--release"] if profile == "release" else []
+        run([tools["cargo"], "build", "--offline", "--locked", *release], clean, out)
+        results["rust_" + profile] = sample(out / "target" / profile / "go2rust-output")
+    comparisons = {d for val in results.values() for d in val["semantic_sha256"]}
+    assert len(comparisons) == 1, comparisons
+    assert digest(original.read_bytes()) == expected_hash
+    return {"upstream_blob": blob, "source_sha256": expected_hash, "matched_runs_per_profile": repeat,
+            "profiles": results, "generated_path": rows[0]["rust"],
+            "comparison": "exact" if name == "constants" else "exact fixed lines; independent two-line map permutations"}
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("compiler", type=Path)
+    p.add_argument("checkout", type=Path)
+    p.add_argument("receipt", type=Path)
+    p.add_argument("--postprocess", choices=["none", "check"], default="check")
+    p.add_argument("--repeat", type=int, default=12)
+    p.add_argument("--case", action="append", choices=list(CASES))
+    a = p.parse_args()
+    assert a.repeat > 0
+    tools = {k: Path(shutil.which(k)).resolve() for k in ("go","cargo","rustc","cc","ld","as")}
+    # Hosted toolchain installs rustup shims. The Rust-only build uses actual
+    # binaries because its environment intentionally has no inherited HOME.
+    if shutil.which("rustup") and any(tools[k].name == "rustup" for k in ("cargo","rustc")):
+        for k in ("cargo", "rustc"):
+            tools[k] = Path(run(["rustup", "which", k]).stdout.decode().strip()).resolve()
+            assert tools[k].name == k
+    env = dict(os.environ, GOENV="off", GOWORK="off", GOTOOLCHAIN="local", GOCOMPILEDEBUG="", GOFLAGS="",
+               GOPROXY="off", GOSUMDB="off", GOOS="linux", GOARCH="amd64", GOAMD64="v1", CGO_ENABLED="0",
+               GOEXPERIMENT="", GOMAXPROCS="1")
+    assert "go1.26.3 linux/amd64" in run([tools["go"], "version"], env).stdout.decode()
+    assert run([tools["rustc"], "--version"],env).stdout.startswith(b"rustc 1.93.1 ")
+    assert run(["git", "-C", a.checkout, "rev-parse", "HEAD"]).stdout.decode().strip() == PIN
+    with tempfile.TemporaryDirectory(prefix="rg-gbe-builtins-") as stage:
+        work = Path(stage)
+        for d in ("tools","home","tmp","cargo"): (work / d).mkdir()
+        for tool in ("cargo","rustc","cc","ld","as"): (work / "tools" / tool).symlink_to(tools[tool])
+        clean = {"PATH": str(work / "tools"), "HOME": str(work / "home"), "TMPDIR": str(work / "tmp"),
+                 "CARGO_HOME": str(work / "cargo"), "CARGO_NET_OFFLINE": "true",
+                 "CARGO_BUILD_JOBS": "1", "CARGO_INCREMENTAL": "0", "LC_ALL": "C"}
+        assert shutil.which("go", path=clean["PATH"]) is None
+        cases = {name: run_case(name,a.checkout.resolve(),a.compiler.resolve(),work,tools,env,clean,a.postprocess,a.repeat)
+                 for name in (a.case or CASES)}
+        a.receipt.write_text(json.dumps({"schema":"rg-gbe-builtins-v1","upstream_commit":PIN,
+                                         "compiler_sha256":digest(a.compiler.read_bytes()),
+                                         "postprocess":a.postprocess,"cases":cases}, indent=2) + "\n")
+        print("PASS:", ", ".join(cases))
+
+if __name__ == "__main__":
+    main()
