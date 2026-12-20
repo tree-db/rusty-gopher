@@ -13,9 +13,27 @@ def run(cmd,env,cwd=None,exe=None,check=True):
     p=subprocess.run(cmd,cwd=cwd,env=env,executable=exe,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=45)
     assert not check or p.returncode==0,(cmd,p.returncode,p.stdout,p.stderr)
     return p
+def argv_cases():
+    return {
+        "minimum": [b"argv0-synthetic", b"one", b"two", b"three"],
+        "raw": [b"argv0-synthetic", b"a b", b"", b"\xff-tail"],
+        "empty-third": [b"argv0-synthetic", b"left", b"right", b""],
+        "extra-and-no-shell": [b"argv 0", b"-n", b"$(literal)", "é".encode(), b"tail\nrow"],
+    }
+
+
+def argv_line(values):
+    return b"[" + b" ".join(values) + b"]\n"
+
+
+def capture_result(p):
+    return {"status":p.returncode, "stdout_hex":p.stdout.hex(), "stderr_hex":p.stderr.hex()}
+
+
 def main():
-    assert len(sys.argv) in (4,5)
-    old,new,up=(Path(s).resolve(strict=True) for s in sys.argv[1:4])
+    assert len(sys.argv) in (4,5), "usage: verify-gbe-argv.py [BEFORE | --current] AFTER UPSTREAM [OUTPUT]"
+    old = None if sys.argv[1] == "--current" else Path(sys.argv[1]).resolve(strict=True)
+    new,up=(Path(s).resolve(strict=True) for s in sys.argv[2:4])
     out=Path(sys.argv[4]).absolute() if len(sys.argv)==5 else None
     assert out is None or not os.path.lexists(out)
     env={k:os.environ[k] for k in ("PATH","HOME","GOCACHE","GOMODCACHE","LD_LIBRARY_PATH") if k in os.environ}
@@ -28,10 +46,15 @@ def main():
     leaf=up/"examples"/"command-line-arguments"/FILE
     raw=leaf.read_bytes()
     assert sha(raw)==SHA and run(("git","hash-object","--no-filters",leaf),env).stdout.strip().decode()==BLOB
-    args=[b"argv0-synthetic",b"a b",b"",b"\xff-tail"]
-    def row(v):return b"["+b" ".join(v)+b"]\n"
-    cases=[("original",raw,row(args)+row(args[1:])+args[3]+b"\n"),
-           ("alias",ALIAS,row([b"edited",*args[2:]])+b"4\n3\n"),("rebind",REFUSE,None),("header-address",ADDRESS,None)]
+    original_rows = {name:(args, argv_line(args)+argv_line(args[1:])+args[3]+b"\n")
+                     for name,args in argv_cases().items()}
+    cases=[("original",raw,original_rows)]
+    if old is not None:
+        args=argv_cases()["raw"]
+        expected_alias=argv_line([b"edited",*args[2:]])+b"4\n3\n"
+        cases=[("original",raw,{"raw":original_rows["raw"]}),
+               ("alias",ALIAS,{"shared-argv":(args,expected_alias)}),
+               ("rebind",REFUSE,None),("header-address",ADDRESS,None)]
     with tempfile.TemporaryDirectory(prefix="rg-argv-proof.") as temp:
         t=Path(temp); link=t/"native";link.mkdir()
         for n in ("cargo","rustc","rustdoc"):(link/n).symlink_to((rust/n).resolve(strict=True))
@@ -39,7 +62,11 @@ def main():
         assert shutil.which("go",path=str(link)) is None
         native={"PATH":str(link),"HOME":temp,"CARGO_HOME":temp+"/cargo","CARGO_INCREMENTAL":"0",
                 "CARGO_BUILD_JOBS":"1","CARGO_PROFILE_DEV_DEBUG":"0","RUSTFLAGS":"-Awarnings"}
-        ledger={"old":sha(old.read_bytes()),"new":sha(new.read_bytes()),"cases":{}}
+        ledger={"old":sha(old.read_bytes()) if old else None,"new":sha(new.read_bytes()),"cases":{}}
+        if old is None:
+            ledger.update(schema="rg-gbe-command-argv-v1", scope="zero-exit-byte-exact-controlled-argv",
+                          upstream="0383d41ee84bd75e07cd5603944af1613477f421",
+                          source_path=f"examples/command-line-arguments/{FILE}", source_blob=BLOB)
         if out:out.mkdir()
         for slug,data,expected in cases:
             case=t/slug;case.mkdir();src=case/"source";src.mkdir()
@@ -49,13 +76,13 @@ def main():
             run(("go","build","-p","1","-buildvcs=false","-o",ref,"."),env,src)
             def emit(compiler=new,dest=dst,check=True,flags=()):
                 return run((compiler,"translate","--source",src,"--package",".","--tests","omit","--postprocess","none","--out",dest,*flags),env,src,check=check)
-            if expected is None or slug=="original":
+            if expected is None or (slug=="original" and old is not None):
                 result=emit(old if slug=="original" else new,case/"denied",False)
                 assert result.returncode==2 and not os.path.lexists(case/"denied"),result
                 diag=json.loads(result.stderr)
                 assert diag["code"]=="unsupported" and diag["path"]==fname and "unsupported import os" in diag["detail"],diag
                 ledger["cases"]["old-original" if slug=="original" else slug]=diag
-            if slug=="original":
+            if slug=="original" and old is not None:
                 heap=case/"denied-heap"
                 refused=emit(new,heap,False,("--append-profile","go1.26.3-linux-amd64-v1-heap"))
                 assert refused.returncode==2 and not os.path.lexists(heap),refused
@@ -63,8 +90,11 @@ def main():
                 assert diag["code"]=="unsupported" and diag["path"]==fname and diag["detail"]=="closed Unix process input argv requires the default append profile",diag
                 ledger["cases"]["original-heap"]=diag
             if expected is None:continue
-            ref_result=run(args,{},case,ref)
-            assert ref_result.stdout==expected and not ref_result.stderr,ref_result
+            observed = {}
+            for name,(raw_argv,want) in expected.items():
+                ref_result=run(raw_argv,{},case,ref)
+                assert ref_result.stdout==want and not ref_result.stderr,ref_result
+                observed[name]={"argv_hex":[arg.hex() for arg in raw_argv], "go":capture_result(ref_result)}
             emit()
             manifest=json.loads((dst/"go2rust-manifest.json").read_text())["files"]
             assert len(manifest)==1 and manifest[0]["go"]==fname and manifest[0]["sha256"]==sha(data)
@@ -73,13 +103,24 @@ def main():
             for profile in ("debug","release"):
                 flags=("--release",) if profile=="release" else ()
                 run(("cargo","build","--offline","--locked","--quiet",*flags),native,dst)
-                r=run(args,{},case,dst/"target"/profile/"go2rust-output")
-                assert r.stdout==expected and not r.stderr,r
+                for name,(raw_argv,_) in expected.items():
+                    r=run(raw_argv,{},case,dst/"target"/profile/"go2rust-output")
+                    got=capture_result(r)
+                    assert got==observed[name]["go"],(name,profile,got,observed[name]["go"])
+                    observed[name]["rust_"+profile]=got
                 shutil.rmtree(dst/"target")
-            ledger["cases"][slug]={"source_sha256":sha(data),"stdout_sha256":sha(expected)}
+            if old is None:
+                ledger["cases"][slug]={"source_sha256":sha(data),"rows":observed}
+            else:
+                legacy_stdout=next(iter(expected.values()))[1]
+                ledger["cases"][slug]={"source_sha256":sha(data),"stdout_sha256":sha(legacy_stdout)}
             if out:
                 shutil.copytree(dst,out/slug/"rust")
-                (out/slug/"stdout").write_bytes(expected)
+                if old is not None:
+                    (out/slug/"stdout").write_bytes(legacy_stdout)
         if out:(out/"receipt.json").write_text(json.dumps(ledger,indent=2,sort_keys=True)+"\n")
-    print("PASS unchanged Command-Line Arguments, shared argv alias, raw inputs and atomic refusal.")
+    if old is None:
+        print("PASS unchanged Command-Line Arguments: four byte-exact Go and Go-free Rust argv workloads.")
+    else:
+        print("PASS unchanged Command-Line Arguments, shared argv alias, raw inputs and atomic refusal.")
 if __name__=="__main__":main()
