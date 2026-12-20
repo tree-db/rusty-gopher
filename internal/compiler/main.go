@@ -402,6 +402,8 @@ type Compiler struct {
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
 	usesNativeBufio      bool
+	usesBufferedScanner  bool
+	scannerExampleStderr map[*ast.CallExpr]bool
 	nativeBufioGraph     bool
 	byteReaderCapability bool
 	unsignedPointerCompoundOrder bool
@@ -4355,6 +4357,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitPlainSlicePrint(n); out != "" {
 			return out
 		}
+		if out := e.emitScannerExampleStderr(n); out != "" {
+			return out
+		}
 		if out := e.emitAdvancedStdout(n); out != "" {
 			return out
 		}
@@ -5451,6 +5456,7 @@ func (c *Compiler) emit() {
 	c.collectExampleStreamCloses()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
+	c.collectScannerExampleStderr()
 	c.collectTestRuneRows()
 	c.collectRuneConstructorTables()
 	c.collectProjectedTestBytes()
