@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cli=$(realpath "${1:?compiled go2rust}")
+report=${2:?new evidence directory}
+mkdir -- "$report"; report=$(realpath "$report")
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+root="$(go env GOROOT)"
+python3 -IB audits/official-go/rundir/verify_rundir.py --catalog audits/official-go/rundir/package-graphs.json --goroot "$root" --out "$report/original" --case dedup --native
+for tree in generated repeated; do
+  "$cli" translate --source "$root/test/typeparam" --official-rundir dedup --postprocess none --out "$scratch/$tree"
+done
+diff -rq -- "$scratch/generated" "$scratch/repeated"
+cp -R -- "$scratch/generated" "$report/generated"
+cp -- "$root/LICENSE" "$report/GO-LICENSE"
+python3 -IB - "$report/generated" <<'PY'
+import json, re, sys
+from pathlib import Path
+original = Path(sys.argv[1])
+m = json.loads((original / 'go2rust-manifest.json').read_bytes())
+assert len(m['files']) == 4
+assert {Path(row['go']).name for row in m['files']} == {'a.go', 'b.go', 'c.go', 'main.go'}
+assert any(row['package'] == 'test/a' for row in m['files'])
+rows = json.loads((original / 'go2rust-specializations.json').read_bytes())
+assert len(rows) == 2, rows
+assert {tuple(r['go_type_args']) for r in rows} == {('*int32',), ('*int64',)}, rows
+impl = (original / 'src/ported/dedup.dir/a.rs').read_text()
+for row in rows:
+    assert row['package'] == 'test/a' and row['function'] == 'F' and not row.get('test_only'), row
+    sym = row['rust_symbol']
+    assert re.fullmatch(r'_g_spec_[0-9a-f]{64}', sym)
+    assert len(re.findall(r'\bfn ' + sym + r'\(', impl)) == 1
+    for p in ['b', 'c']:
+        caller = (original / f'src/ported/dedup.dir/{p}.rs').read_text()
+        assert len(re.findall(r'crate::p_[a-f0-9]+::' + sym + r'\(', caller)) == 1
+assert impl.count('.same_scalar_slot(') == 2
+
+PY
+tools="$scratch/tools"; home="$scratch/home"; mkdir "$tools" "$home"
+sys="$(rustc --print sysroot)/bin"
+[[ "$("$sys/rustc" --version)" == 'rustc 1.93.1 '* ]]
+for tool in cargo rustc rustdoc; do ln -s "$sys/$tool" "$tools/$tool"; done
+for tool in cc gcc as ar ld; do ln -s "$(command -v "$tool")" "$tools/$tool"; done
+if PATH="$tools" command -v go >/dev/null; then exit 2; fi
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  for tree in generated; do
+    status=0
+    (cd "$scratch/$tree"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/$tree-$profile.stdout" 2>"$report/$tree-$profile.stderr" || status=$?
+    printf '%s\n' "$status" >"$report/$tree-$profile.status"
+    cmp -- "$report/original/dedup.stdout" "$report/$tree-$profile.stdout"
+    cmp -- "$report/original/dedup.stderr" "$report/$tree-$profile.stderr"
+    test "$status" -eq 0
+  done
+done
