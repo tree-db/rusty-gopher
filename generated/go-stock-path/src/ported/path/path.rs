@@ -100,15 +100,15 @@ g_dotdot = _gr1;
 'go_loop_7937: while (g_r < g_n) {
 'go_body_7937: {
 'go_switch_7951: {
-if ((((g_path).clone()).get(usize::try_from(g_r).expect("slice bound out of range")) == (47u8))) {
+if ((g_path.get(usize::try_from(g_r).expect("slice bound out of range")) == (47u8))) {
 g_r = g_r.wrapping_add(1i64);
 break 'go_switch_7951;
 }
-if (((((g_path).clone()).get(usize::try_from(g_r).expect("slice bound out of range")) == (46u8)) && ((((g_r).wrapping_add((1i64)) == g_n) || (((g_path).clone()).get(usize::try_from((g_r).wrapping_add((1i64))).expect("slice bound out of range")) == (47u8)))))) {
+if (((g_path.get(usize::try_from(g_r).expect("slice bound out of range")) == (46u8)) && ((((g_r).wrapping_add((1i64)) == g_n) || (g_path.get(usize::try_from((g_r).wrapping_add((1i64))).expect("slice bound out of range")) == (47u8)))))) {
 g_r = g_r.wrapping_add(1i64);
 break 'go_switch_7951;
 }
-if ((((((g_path).clone()).get(usize::try_from(g_r).expect("slice bound out of range")) == (46u8)) && (((g_path).clone()).get(usize::try_from((g_r).wrapping_add((1i64))).expect("slice bound out of range")) == (46u8))) && ((((g_r).wrapping_add((2i64)) == g_n) || (((g_path).clone()).get(usize::try_from((g_r).wrapping_add((2i64))).expect("slice bound out of range")) == (47u8)))))) {
+if ((((g_path.get(usize::try_from(g_r).expect("slice bound out of range")) == (46u8)) && (g_path.get(usize::try_from((g_r).wrapping_add((1i64))).expect("slice bound out of range")) == (46u8))) && ((((g_r).wrapping_add((2i64)) == g_n) || (g_path.get(usize::try_from((g_r).wrapping_add((2i64))).expect("slice bound out of range")) == (47u8)))))) {
 g_r = g_r.wrapping_add((2i64));
 'go_switch_8220: {
 if (((g_out).with(|_g_ptr| _g_ptr.g_w.clone()) > g_dotdot)) {
@@ -143,9 +143,9 @@ if ((g_rooted && ((g_out).with(|_g_ptr| _g_ptr.g_w.clone()) != (1i64))) || ((!g_
 }
 }
 {
-'go_loop_8710: while ((g_r < g_n) && (((g_path).clone()).get(usize::try_from(g_r).expect("slice bound out of range")) != (47u8))) {
+'go_loop_8710: while ((g_r < g_n) && (g_path.get(usize::try_from(g_r).expect("slice bound out of range")) != (47u8))) {
 'go_body_8710: {
-{ let _g_receiver = g_out.clone(); crate::p_a0af9f865bf637e6::g_lazybuf::_go2rust_scoped_record_g_append(_g_receiver, ((g_path).clone()).get(usize::try_from(g_r).expect("slice bound out of range"))) };
+{ let _g_receiver = g_out.clone(); crate::p_a0af9f865bf637e6::g_lazybuf::_go2rust_scoped_record_g_append(_g_receiver, g_path.get(usize::try_from(g_r).expect("slice bound out of range"))) };
 }
 g_r = g_r.wrapping_add(1i64);
 }
@@ -207,10 +207,10 @@ return crate::p_a0af9f865bf637e6::g_Clean(((g_buf).clone()).with_values(crate::g
 pub fn g_Ext(mut g_path: crate::go_string::Str) -> crate::go_string::Str {
 {
 let mut g_i: i64 = (((g_path).clone()).len() as i64).wrapping_sub((1i64));
-'go_loop_10085: while ((g_i >= (0i64)) && (((g_path).clone()).get(usize::try_from(g_i).expect("slice bound out of range")) != (47u8))) {
+'go_loop_10085: while ((g_i >= (0i64)) && (g_path.get(usize::try_from(g_i).expect("slice bound out of range")) != (47u8))) {
 'go_body_10085: {
 {
-if (((g_path).clone()).get(usize::try_from(g_i).expect("slice bound out of range")) == (46u8)) {
+if (g_path.get(usize::try_from(g_i).expect("slice bound out of range")) == (46u8)) {
 return {let _g_view_host = &((g_path).clone()); let _g_view_bound0 = g_i; _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None)};
 }
 }

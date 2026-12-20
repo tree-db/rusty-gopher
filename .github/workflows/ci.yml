@@ -395,6 +395,12 @@ jobs:
           path: ${{ steps.verify-tour-close-drain.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify read-only string indexing on unchanged stock Path
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          bash scripts/verify/verify-stock-path.sh "$RUNNER_TEMP/go2rust"
+          bash scripts/verify/verify-stock-path-examples.sh "$RUNNER_TEMP/go2rust"
       - name: Summarize
         if: always()
         env:

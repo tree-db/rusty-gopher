@@ -1,0 +1,19 @@
+package main
+import("encoding/hex";"fmt";"os";"path";"strconv";"strings";"time")
+//go:noinline
+func clean(s string) string { return path.Clean(s) }
+func main() {
+   n,_:=strconv.Atoi(os.Args[1])
+   sets:=[][]string{
+     {"a/b/c","/tmp/scratch/src/main.go","foo","/a/b/c/d/e"},
+     {"a/./b//../c","/tmp//scratch/../src/./main.go","./../../foo","/a/./b/c/d/../e"},
+     {strings.Repeat("abcdefghi",64),"/"+strings.Repeat("abcdefghi",192),strings.Repeat("abcdefgh/",32)+"a",strings.Repeat("abcd/efgh/",128)+"a"},
+     {string([]byte{0xff,0x00,'/','x'}),string([]byte{'a','/',0x80,0xc0,'/','.','/','b'}),"/あ/../カ/./夜","/é/../日本語/x"},
+   }
+   for k,ss:=range sets {
+     for _,s:=range ss {fmt.Printf("OUT %d %s\n",k,hex.EncodeToString([]byte(clean(s))))}
+     start:=time.Now();var sum uint64
+     for i:=0;i<n;i++ { x:=clean(ss[i%len(ss)]); sum+=uint64(len(x))*81719+uint64(x[0])*97+uint64(x[len(x)-1]) }
+     fmt.Printf("BENCH %d %d %.3f\n",k,sum,float64(time.Since(start).Nanoseconds())/float64(n))
+   }
+}

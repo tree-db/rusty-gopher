@@ -1,0 +1,20 @@
+use go2rust_output::{p_a0af9f865bf637e6::g_Clean,go_string::Str};
+use std::{hint::black_box,time::Instant};
+#[inline(never)]
+fn clean(x:&Str)->Str { black_box(g_Clean(black_box(x.clone()))) }
+fn main() {
+ let n:usize=std::env::args().nth(1).unwrap().parse().unwrap();
+ let lit = |s:&str| Str::new(s.as_bytes());
+ let sets=[
+  [lit("a/b/c"),lit("/tmp/scratch/src/main.go"),lit("foo"),lit("/a/b/c/d/e")],
+  [lit("a/./b//../c"),lit("/tmp//scratch/../src/./main.go"),lit("./../../foo"),lit("/a/./b/c/d/../e")],
+  [lit(&"abcdefghi".repeat(64)),lit(&format!("/{}","abcdefghi".repeat(192))),lit(&format!("{}a","abcdefgh/".repeat(32))),lit(&format!("{}a","abcd/efgh/".repeat(128)))],
+  [Str::new(&[0xff,0,b'/',b'x']),Str::new(&[b'a',b'/',0x80,0xc0,b'/',b'.',b'/',b'b']),lit("/あ/../カ/./夜"),lit("/é/../日本語/x")],
+ ];
+ for (k,ss) in sets.iter().enumerate() {
+   for s in ss { print!("OUT {k} "); for b in clean(s).bytes() { print!("{b:02x}"); } println!(); }
+   let start=Instant::now(); let mut sum=0u64;
+   for i in 0..n { let out=clean(&ss[i%ss.len()]); let x=out.bytes(); sum+=x.len() as u64*81719+x[0] as u64*97+x[x.len()-1] as u64; }
+   println!("BENCH {k} {sum} {:.3}",start.elapsed().as_nanos() as f64/n as f64);
+ }
+}

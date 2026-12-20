@@ -1,0 +1,569 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "unicode/utf8",
+  "roots": [
+    {
+      "name": "ExampleDecodeLastRune",
+      "kind": "example",
+      "line": 12,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDecodeLastRuneInString",
+      "kind": "example",
+      "line": 33,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDecodeRune",
+      "kind": "example",
+      "line": 55,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDecodeRuneInString",
+      "kind": "example",
+      "line": 76,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleEncodeRune",
+      "kind": "example",
+      "line": 97,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleEncodeRune_outOfRange",
+      "kind": "example",
+      "line": 110,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleFullRune",
+      "kind": "example",
+      "line": 130,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleFullRuneInString",
+      "kind": "example",
+      "line": 139,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRuneCount",
+      "kind": "example",
+      "line": 148,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRuneCountInString",
+      "kind": "example",
+      "line": 157,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRuneLen",
+      "kind": "example",
+      "line": 166,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleRuneStart",
+      "kind": "example",
+      "line": 174,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleValid",
+      "kind": "example",
+      "line": 185,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleValidRune",
+      "kind": "example",
+      "line": 196,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleValidString",
+      "kind": "example",
+      "line": 207,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleAppendRune",
+      "kind": "example",
+      "line": 218,
+      "go": "unicode/utf8/example_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "TestConstants",
+      "kind": "unit",
+      "line": 16,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "TestFullRune",
+      "kind": "unit",
+      "line": 79,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestEncodeRune",
+      "kind": "unit",
+      "line": 109,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestAppendRune",
+      "kind": "unit",
+      "line": 121,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "TestDecodeRune",
+      "kind": "unit",
+      "line": 132,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestDecodeSurrogateRune",
+      "kind": "unit",
+      "line": 190,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestSequencing",
+      "kind": "unit",
+      "line": 207,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestRuntimeConversion",
+      "kind": "unit",
+      "line": 225,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "TestDecodeInvalidSequence",
+      "kind": "unit",
+      "line": 311,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "TestNegativeRune",
+      "kind": "unit",
+      "line": 396,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "TestRuneCount",
+      "kind": "unit",
+      "line": 420,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "TestRuneCountNonASCIIAllocation",
+      "kind": "unit",
+      "line": 431,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestRuneLen",
+      "kind": "unit",
+      "line": 458,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "TestValid",
+      "kind": "unit",
+      "line": 502,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "TestValidRune",
+      "kind": "unit",
+      "line": 533,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": true
+    },
+    {
+      "name": "BenchmarkRuneCountTenASCIIChars",
+      "kind": "benchmark",
+      "line": 541,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkRuneCountTenJapaneseChars",
+      "kind": "benchmark",
+      "line": 548,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkRuneCountInStringTenASCIIChars",
+      "kind": "benchmark",
+      "line": 555,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkRuneCountInStringTenJapaneseChars",
+      "kind": "benchmark",
+      "line": 561,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValidTenASCIIChars",
+      "kind": "benchmark",
+      "line": 569,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValid100KASCIIChars",
+      "kind": "benchmark",
+      "line": 576,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValidTenJapaneseChars",
+      "kind": "benchmark",
+      "line": 583,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValidLongMostlyASCII",
+      "kind": "benchmark",
+      "line": 589,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValidLongJapanese",
+      "kind": "benchmark",
+      "line": 596,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValidStringTenASCIIChars",
+      "kind": "benchmark",
+      "line": 603,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValidString100KASCIIChars",
+      "kind": "benchmark",
+      "line": 609,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValidStringTenJapaneseChars",
+      "kind": "benchmark",
+      "line": 615,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValidStringLongMostlyASCII",
+      "kind": "benchmark",
+      "line": 621,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkValidStringLongJapanese",
+      "kind": "benchmark",
+      "line": 627,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkEncodeASCIIRune",
+      "kind": "benchmark",
+      "line": 650,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkEncodeSpanishRune",
+      "kind": "benchmark",
+      "line": 657,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkEncodeJapaneseRune",
+      "kind": "benchmark",
+      "line": 664,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkEncodeMaxRune",
+      "kind": "benchmark",
+      "line": 671,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkEncodeInvalidRuneMaxPlusOne",
+      "kind": "benchmark",
+      "line": 678,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkEncodeInvalidRuneSurrogate",
+      "kind": "benchmark",
+      "line": 685,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkEncodeInvalidRuneNegative",
+      "kind": "benchmark",
+      "line": 692,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkAppendASCIIRune",
+      "kind": "benchmark",
+      "line": 699,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkAppendSpanishRune",
+      "kind": "benchmark",
+      "line": 706,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkAppendJapaneseRune",
+      "kind": "benchmark",
+      "line": 713,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkAppendMaxRune",
+      "kind": "benchmark",
+      "line": 720,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkAppendInvalidRuneMaxPlusOne",
+      "kind": "benchmark",
+      "line": 727,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkAppendInvalidRuneSurrogate",
+      "kind": "benchmark",
+      "line": 734,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkAppendInvalidRuneNegative",
+      "kind": "benchmark",
+      "line": 741,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkDecodeASCIIRune",
+      "kind": "benchmark",
+      "line": 748,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkDecodeJapaneseRune",
+      "kind": "benchmark",
+      "line": 755,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkDecodeASCIIRuneInString",
+      "kind": "benchmark",
+      "line": 762,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkDecodeJapaneseRuneInString",
+      "kind": "benchmark",
+      "line": 769,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    },
+    {
+      "name": "BenchmarkFullRune",
+      "kind": "benchmark",
+      "line": 785,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "benchmark workload excluded by --tests unit-examples"
+    }
+  ],
+  "omitted_unit_helpers": [
+    {
+      "name": "testSequence",
+      "kind": "unit-helper",
+      "line": 335,
+      "go": "unicode/utf8/utf8_test.go",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "selected": false,
+      "reason": "unreachable from retained declarations after unit-examples selection"
+    }
+  ]
+}
