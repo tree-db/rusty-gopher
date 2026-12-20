@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Negative and positive audit-contract controls, independent of Go/Rust availability."""
 from pathlib import Path
-from subprocess import CompletedProcess
+from subprocess import CompletedProcess, TimeoutExpired
 import json
 import os
+import re
 import runpy
 import shutil
 import tempfile
@@ -21,7 +22,7 @@ def proc(status=0, stdout=b"", stderr=b""):
 
 
 class ContractTest(unittest.TestCase):
-    def replay(self, go_build=0, translator=None, rust_streams=(b"", b"hello\n"), mapping=None, dep_mode=None):
+    def replay(self, go_build=0, translator=None, rust_streams=(b"", b"hello\n"), mapping=None, dep_mode=None, timeout_stage=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             log = root / "log"
@@ -60,6 +61,19 @@ class ContractTest(unittest.TestCase):
                     target = Path(cmd[cmd.index("--target-dir") + 1])
                     self.assertEqual(list(target.iterdir()), [])
                     profile = "release" if "--release" in cmd else "debug"
+                    stage = "code-probe" if target.name.startswith("probe-target-") else "build"
+                    if timeout_stage == profile + "-" + stage:
+                        raise TimeoutExpired(cmd, timeout, output=b"partial out", stderr=b"partial err")
+                    if stage == "code-probe":
+                        leaf = cwd / "src/ported/case.rs"
+                        body = leaf.read_bytes()
+                        nonce, = re.findall(rb'compile_error!\("([^"]+)"\);', body)
+                        message = {"reason": "compiler-message", "manifest_path": str(cwd / "Cargo.toml"),
+                                   "target": {"kind": ["bin"], "name": "generated"},
+                                   "message": {"level": "error", "message": nonce.decode(), "spans": [
+                                       {"is_primary": True, "file_name": "src/ported/case.rs",
+                                        "line_start": 3, "line_end": 3}]}}
+                        return proc(101, stdout=json.dumps(message).encode() + b"\n")
                     binary = target / profile / "generated"
                     deps = binary.parent / "deps"
                     deps.mkdir(parents=True)
@@ -76,13 +90,21 @@ class ContractTest(unittest.TestCase):
                                 "fresh": dep_mode == "stale",
                                 "target": {"kind": ["bin"], "name": "generated"}}
                     return proc(stdout=json.dumps(artifact).encode() + b"\n")
+                stage = Path(cmd[0]).parent.name + ("-combined" if combine else "-split")
+                self.assertEqual((cwd / "src/ported/case.rs").read_bytes(), b"fn original() {}\n")
+                if timeout_stage == stage:
+                    raise TimeoutExpired(cmd, timeout, output=b"partial out", stderr=b"partial err")
                 if combine:
                     return proc(stdout=b"hello\n", stderr=None)
                 return proc(stdout=rust_streams[0], stderr=rust_streams[1])
 
             with patch.dict(replay.__globals__, {"run": fake_run}):
-                return replay({"name": "case.go", "role": "selected", "sha256": src_sha},
-                              source, b"hello\n", root, "audit-compiler", {}, {}, log)
+                result = replay({"name": "case.go", "role": "selected", "sha256": src_sha},
+                                source, b"hello\n", root, "audit-compiler", {}, {}, log)
+            if timeout_stage:
+                for suffix, data in (("stdout", b"partial out"), ("stderr", b"partial err"), ("status", b"timeout\n")):
+                    self.assertEqual((log / "case" / (timeout_stage + "." + suffix)).read_bytes(), data)
+            return result
 
     def test_native_oracle_failure_fails_qualification(self):
         row = self.replay(go_build=1)
@@ -99,6 +121,31 @@ class ContractTest(unittest.TestCase):
                     self.assertEqual(result["status"], "rust_split_output_mismatch")
                     self.assertFalse(result["streams_also_equal"])
         self.assertEqual(self.replay()["status"], "pass")
+
+    def test_timeout_retains_earlier_proofs_and_profile_state(self):
+        for phase in ("build", "code-probe", "combined", "split"):
+            stage = "release-" + phase
+            with self.subTest(stage=stage):
+                row = self.replay(timeout_stage=stage)
+                self.assertEqual(row["status"], "rust_profile_failed")
+                self.assertTrue(failed([row]))
+                self.assertEqual(row["official"], "pass")
+                self.assertEqual(row["source_mapping"], "pass")
+                self.assertTrue(row["rust_source_sha256"])
+                debug, release = row["profiles"]["debug"], row["profiles"]["release"]
+                self.assertEqual(debug["status"], "pass")
+                self.assertEqual(debug["compiled_as_rust"], "proved")
+                self.assertTrue(debug["streams_also_equal"])
+                self.assertEqual(release["status"], "timeout")
+                self.assertEqual(release["timed_out_stage"], stage)
+                if phase != "build":
+                    self.assertEqual(release["build_returncode"], 0)
+                    self.assertTrue(release["rustc_dep_info_sha256"])
+                if phase in ("combined", "split"):
+                    self.assertEqual(release["compiled_as_rust"], "proved")
+                if phase == "split":
+                    self.assertTrue(release["combined_output_equal"])
+                self.assertNotIn("streams_also_equal", release)
 
     def test_only_structured_unsupported_is_a_clean_refusal(self):
         good_bytes = json.dumps(good).encode()
@@ -233,8 +280,9 @@ class NativeDepInfoTest(unittest.TestCase):
             rustenv = {"PATH": str(tools), "HOME": str(home), "CARGO_HOME": str(home / "cargo"),
                        "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0"}
             self.assertIsNone(shutil.which("go", path=rustenv["PATH"]))
-            for use_mapped in (True, False):
-                out = root / ("positive" if use_mapped else "unreferenced")
+            for mode in ("positive", "unreferenced", "include-str", "include-bytes", "include-both"):
+                use_mapped = mode == "positive"
+                out = root / mode
                 out.mkdir()
 
                 def translate_or_run(cmd, cwd, env, combine=False, timeout=90):
@@ -247,9 +295,14 @@ class NativeDepInfoTest(unittest.TestCase):
                         '[package]\nname = "audit-decl"\nversion = "0.0.0"\nedition = "2021"\n')
                     (generated / "Cargo.lock").write_text(
                         'version = 4\n\n[[package]]\nname = "audit-decl"\nversion = "0.0.0"\n')
-                    (generated / "src/main.rs").write_text(
-                        '#[path = "ported/decl.rs"] mod decl;\nfn main() { decl::run(); }\n'
-                        if use_mapped else "fn main() {}\n")
+                    entries = {
+                        "positive": '#[path = "ported/decl.rs"] mod decl;\nfn main() { decl::run(); }\n',
+                        "unreferenced": "fn main() {}\n",
+                        "include-str": 'fn main() { assert!(!include_str!("ported/decl.rs").is_empty()); }\n',
+                        "include-bytes": 'fn main() { assert!(!include_bytes!("ported/decl.rs").is_empty()); }\n',
+                        "include-both": 'fn main() { assert_eq!(include_str!("ported/decl.rs").as_bytes(), include_bytes!("ported/decl.rs")); }\n',
+                    }
+                    (generated / "src/main.rs").write_text(entries[mode])
                     (generated / "src/ported/decl.rs").write_text(
                         "pub fn run() {}\n" if use_mapped else "fn this is deliberately not valid Rust\n")
                     receipt = {"schema": "go2rust-manifest/v1", "files": [
@@ -267,11 +320,17 @@ class NativeDepInfoTest(unittest.TestCase):
                     if use_mapped:
                         self.assertEqual(result["status"], "pass")
                         self.assertEqual(result["profiles"][profile]["status"], "pass")
+                        self.assertEqual(result["profiles"][profile]["compiled_as_rust"], "proved")
+                        self.assertEqual((evidence / (profile + "-code-probe.status")).read_text(), "101\n")
                         self.assertIn(b"src/ported/decl.rs", (evidence / (profile + ".rustc-dep-info")).read_bytes())
                     else:
                         self.assertTrue(failed([result]))
                         self.assertEqual(result["profiles"][profile]["status"], "rust_compiled_source_unproven")
                         self.assertFalse((evidence / (profile + "-combined.status")).exists())
+                        if mode.startswith("include-"):
+                            self.assertEqual(result["profiles"][profile]["compiled_as_rust"], "unproven")
+                            self.assertIn(b"src/ported/decl.rs", (evidence / (profile + ".rustc-dep-info")).read_bytes())
+                            self.assertEqual((evidence / (profile + "-code-probe.status")).read_text(), "0\n")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -37,6 +38,58 @@ def write_proc(d, label, p):
     if p.stderr is not None:
         (d / (label + ".stderr")).write_bytes(p.stderr)
     (d / (label + ".status")).write_text(str(p.returncode) + "\n")
+
+def run_recorded(d, label, *args, **kwargs):
+    try:
+        proc = run(*args, **kwargs)
+    except subprocess.TimeoutExpired as exc:
+        (d / (label + ".stdout")).write_bytes(exc.stdout or b"")
+        (d / (label + ".stderr")).write_bytes(exc.stderr or b"")
+        (d / (label + ".status")).write_text("timeout\n")
+        return None
+    write_proc(d, label, proc)
+    return proc
+
+def code_probe_message(proc, probe, mapped, nonce, line, bin_name):
+    """One exact nonce diagnostic in the compiled mapped file and binary target."""
+    if proc.returncode == 0:
+        return False  # e.g. include_str! / include_bytes! instead of Rust code
+    matches = []
+    for raw in proc.stdout.splitlines():
+        event = json.loads(raw)
+        if event.get("reason") != "compiler-message":
+            continue
+        diag = event["message"]
+        if (diag.get("level") == "error" and diag.get("message") == nonce
+                and event.get("manifest_path") == str(probe / "Cargo.toml")
+                and event["target"]["name"] == bin_name and "bin" in event["target"]["kind"]):
+            matches.extend(span for span in diag["spans"] if span["is_primary"]
+                           and (probe / span["file_name"]).resolve() == mapped
+                           and span["line_start"] == line and span["line_end"] == line)
+    return len(matches) == 1
+
+def probe_compiled_rust_source(d, profile, gen, mapped, executable, w, rustenv, opt):
+    # Keep original binary/source bytes for all runtime receipts. A nonce is
+    # chosen only after the generated tree is frozen and validated.
+    probe = Path(tempfile.mkdtemp(prefix=f"probe-src-{profile}-", dir=w))
+    shutil.copytree(gen, probe, dirs_exist_ok=True)
+    probe_leaf = probe / mapped.relative_to(gen)
+    raw = probe_leaf.read_bytes()
+    line = raw.count(b"\n") + 2
+    nonce = "rg-compiled-leaf-" + secrets.token_hex(16)
+    probe_leaf.write_bytes(raw + b'\ncompile_error!("' + nonce.encode() + b'");\n')
+    target = Path(tempfile.mkdtemp(prefix=f"probe-target-{profile}-", dir=w))
+    p = run_recorded(d, profile + "-code-probe",
+                     ["cargo", "build", "--offline", "--locked", "--message-format=json",
+                      "--target-dir", target, *opt], probe, rustenv)
+    if p is None:
+        return "timeout", None
+    try:
+        if code_probe_message(p, probe, probe_leaf.resolve(), nonce, line, executable.name):
+            return "proved", sha(p.stdout)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return "unproven", None
 
 COHORT_SIZES = {"cohort.json": (26, 5), "supplement.json": (6, 0)}
 TESTDIR_PACKAGE = "cmd/internal/testdir"
@@ -219,23 +272,27 @@ def replay_case(row, source, reference, root, compiler, go, rustenv, out):
         original.write_bytes(source)
         (src / "go.mod").write_text("module example.invalid/official-go-run-case\n\ngo 1.26.3\n")
         g = w / "native-go"
-        p = run(["go", "build", "-p", "1", "-trimpath", "-buildvcs=false", "-o", g, original], src, go)
-        write_proc(d, "go-build", p)
+        p = run_recorded(d, "go-build", ["go", "build", "-p", "1", "-trimpath", "-buildvcs=false", "-o", g, original], src, go)
+        if p is None:
+            return result | {"status": "timeout", "timed_out_stage": "go-build"}
         if p.returncode:
             return result | {"status": "native_go_build_failed"}
-        p = run([g], src, go, combine=True, timeout=15)
-        write_proc(d, "go-combined", p)
+        p = run_recorded(d, "go-combined", [g], src, go, combine=True, timeout=15)
+        if p is None:
+            return result | {"status": "timeout", "timed_out_stage": "go-combined"}
         if p.returncode or canonical(p.stdout) != reference:
             return result | {"status": "native_go_direct_oracle_mismatch"}
-        gp = run([g], src, go, timeout=15)
-        write_proc(d, "go-split", gp)
+        gp = run_recorded(d, "go-split", [g], src, go, timeout=15)
+        if gp is None:
+            return result | {"status": "timeout", "timed_out_stage": "go-split"}
         if gp.returncode:
             return result | {"status": "native_go_split_execution_failed"}
         g.unlink()  # PATH isolation does not prevent relative-path execution.
         gen = w / "rust"
-        p = run([compiler, "translate", "--source", src, "--package", ".", "--tests",
+        p = run_recorded(d, "translate", [compiler, "translate", "--source", src, "--package", ".", "--tests",
                  "omit", "--postprocess", "none", "--out", gen], src, go)
-        write_proc(d, "translate", p)
+        if p is None:
+            return result | {"status": "timeout", "timed_out_stage": "translate"}
         if p.returncode:
             diagnostic = clean_refusal(p, gen, name)
             if diagnostic is not None:
@@ -251,42 +308,68 @@ def replay_case(row, source, reference, root, compiler, go, rustenv, out):
         if mapped is None or sha(original.read_bytes()) != row["sha256"]:
             return result | {"status": "source_mapping_or_purity_failed"}
         result["rust_source_sha256"] = sha(mapped.read_bytes())
+        result["source_mapping"] = "pass"
         # The generated executable is not allowed access to the original source.
         shutil.rmtree(src)
         profiles = {}
         for profile in ("debug", "release"):
             opt = ["--release"] if profile == "release" else []
+            evidence = profiles[profile] = {}
             # Never read dependency evidence copied into the generated crate,
             # an old target tree, or the other Rust profile's cache.
             build_dir = Path(tempfile.mkdtemp(prefix=f"target-{profile}-", dir=w))
-            p = run(["cargo", "build", "--offline", "--locked", "--message-format=json",
-                     "--target-dir", build_dir, *opt], gen, rustenv)
-            write_proc(d, profile + "-build", p)
+            label = profile + "-build"
+            p = run_recorded(d, label,
+                             ["cargo", "build", "--offline", "--locked", "--message-format=json",
+                              "--target-dir", build_dir, *opt], gen, rustenv)
+            if p is None:
+                evidence.update(status="timeout", timed_out_stage=label)
+                continue
+            evidence["build_returncode"] = p.returncode
             if p.returncode:
-                profiles[profile] = {"status": "rust_build_failed"}
+                evidence["status"] = "rust_build_failed"
                 continue
             try:
                 exe, dep_info = freshly_compiled_rust_binary(
                     p.stdout.decode().splitlines(), build_dir, profile, gen, mapped)
             except (OSError, ValueError, KeyError) as exc:
-                profiles[profile] = {"status": "rust_compiled_source_unproven", "diagnostic": str(exc)}
+                evidence.update(status="rust_compiled_source_unproven", diagnostic=str(exc))
                 continue
             (d / (profile + ".rustc-dep-info")).write_bytes(dep_info)
-            p = run([exe], gen, rustenv, combine=True, timeout=15)
-            write_proc(d, profile + "-combined", p)
+            evidence["rustc_dep_info_sha256"] = sha(dep_info)
+            proof, proof_hash = probe_compiled_rust_source(d, profile, gen, mapped, exe, w, rustenv, opt)
+            evidence["compiled_as_rust"] = proof
+            if proof == "timeout":
+                evidence.update(status="timeout", timed_out_stage=profile + "-code-probe")
+                continue
+            if proof != "proved":
+                evidence.update(status="rust_compiled_source_unproven",
+                                diagnostic="mapped dependency did not raise the exact Rust code probe")
+                continue
+            evidence["rustc_code_probe_sha256"] = proof_hash
+            label = profile + "-combined"
+            p = run_recorded(d, label, [exe], gen, rustenv, combine=True, timeout=15)
+            if p is None:
+                evidence.update(status="timeout", timed_out_stage=label)
+                continue
+            evidence["combined_returncode"] = p.returncode
             if p.returncode:
-                profiles[profile] = {"status": "rust_execution_failed"}
+                evidence["status"] = "rust_execution_failed"
                 continue
-            if canonical(p.stdout) != reference:
-                profiles[profile] = {"status": "rust_combined_output_mismatch"}
+            evidence["combined_output_equal"] = canonical(p.stdout) == reference
+            if not evidence["combined_output_equal"]:
+                evidence["status"] = "rust_combined_output_mismatch"
                 continue
-            p = run([exe], gen, rustenv, timeout=15)
-            write_proc(d, profile + "-split", p)
+            label = profile + "-split"
+            p = run_recorded(d, label, [exe], gen, rustenv, timeout=15)
+            if p is None:
+                evidence.update(status="timeout", timed_out_stage=label)
+                continue
+            evidence["split_returncode"] = p.returncode
             same_streams = p.stdout == gp.stdout and p.stderr == gp.stderr
             status = ("rust_split_execution_failed" if p.returncode else
                       "pass" if same_streams else "rust_split_output_mismatch")
-            profiles[profile] = {"status": status, "streams_also_equal": same_streams,
-                                 "rustc_dep_info_sha256": sha(dep_info)}
+            evidence.update(status=status, streams_also_equal=same_streams)
         ok = all(p["status"] == "pass" for p in profiles.values())
         return result | {"profiles": profiles, "status": "pass" if ok else "rust_profile_failed"}
 
