@@ -21,6 +21,10 @@ import (
 // These are bytes from Go 1.26.3 test/typeparam, not ordinary module source.
 // The rundir harness gives each non-command archive the path test/<first-file-stem>.
 var officialRundirCases = map[string][][]rundirFile{
+	"issue49524": {
+		{{"a.go", "a", "test/a", "29e60fbe7a8a3af562e3fa73820c0a1b10e640f8984afb150cdac69a52c8fa05"}},
+		{{"main.go", "main", "main", "dae8eeee330285dc8d5adb114758cf11b8ff08a0a7bbcbe61c2670e740dffb44"}},
+	},
 	"minimp": {
 		{{"a.go", "a", "test/a", "fc647360c3a9cdef19a450e3eea38c1c207f7710b8925abf8f9bb1ffb389a8a3"}},
 		{{"main.go", "main", "main", "5b4e81937a100b95562e4c2fc98df267f583d9a4d52e24332a76bec328b7d0a0"}},
@@ -64,7 +68,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select minimp, valimp, or structinit")
+		fail("official-rundir", "select issue49524, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {

@@ -5,6 +5,13 @@
   "testdir_git_blob": "c7060898778c8875fff13401873fdaa64e4c078e",
   "directive": "rundir",
   "cases": {
+    "issue49524": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "f40075e953ee6ae0b15f7f2492169ec43c1996b8",
+        "main.go": "8787e7ea69b365137ef2964dd460333eb208ec0c"
+      }
+    },
     "valimp": {
       "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
       "files": {
