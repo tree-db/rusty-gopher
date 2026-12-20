@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "sqdone2.go",
+      "rust": "src/ported/sqdone2.rs",
+      "package": "command-line-arguments",
+      "role": "production",
+      "sha256": "37bccfe2e35252e10b529ee3156ea03bef8fe152e0e6fa083e91894b8ef8d745"
+    }
+  ],
+  "not_selected": null
+}

@@ -10,10 +10,10 @@ import (
 	"strings"
 )
 
-// A closed integer pipeline: one finite source, one or more identical
-// pure mapper workers sharing its receiver, a WaitGroup-closing fan-in,
-// and a fully draining sink. Match Go objects and capabilities, not
-// particular function/variable names or traces.
+// Closed integer pipelines: one finite source, pure shared-input
+// mappers, a WaitGroup-closing fan-in, and either a full drain or the
+// separately proved cancelling sink. Match Go objects and capabilities,
+// not particular function/variable names or traces.
 type boundedIntPipeline struct {
 	code    map[*ast.FuncDecl]string
 	imports map[*ast.ImportSpec]bool
@@ -75,7 +75,11 @@ func (c *Compiler) collectBoundedIntPipeline() {
 		if main == nil || len(a.funcs) != 4 || len(imports) == 0 {
 			return
 		}
-		if code := a.bindIntPipeline(main); code != nil {
+		code := a.bindIntPipeline(main)
+		if code == nil {
+			code = a.bindIntCancelledPipeline(main)
+		}
+		if code != nil {
 			c.intPipeline = &boundedIntPipeline{code: code, imports: imports}
 		}
 	}
@@ -299,6 +303,10 @@ func (a *boundedChannels) pipeGenerator(f *types.Func) (string, bool) {
 }
 
 func (a *boundedChannels) pipeMapper(f *types.Func) (string, bool) {
+	return a.pipeMapperSchedule(f, false)
+}
+
+func (a *boundedChannels) pipeMapperSchedule(f *types.Func, detached bool) (string, bool) {
 	sig := a.pipeResult(f, false)
 	st := a.funcs[f].Body.List
 	if sig == nil || len(st) != 3 || !pipeIntChan(sig.Params().At(0).Type(), true) {
@@ -316,6 +324,10 @@ func (a *boundedChannels) pipeMapper(f *types.Func) (string, bool) {
 	v, ok := a.closeProducerExpr(payload, map[*types.Var]string{item: "value"}, 16)
 	if !ok {
 		return "", false
+	}
+	if detached {
+		return fmt.Sprintf("pub fn %s(input: crate::go_int_pipeline::Input) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\ndrop(std::thread::spawn(move || {\nwhile let Ok(value) = input.receive() { tx.send(%s).expect(\"proved mapper receiver\"); }\ndrop(tx);\n}));\nrx\n}\n",
+			a.pipeName(f), pipeRustReceiver, capacity, v), true
 	}
 	return fmt.Sprintf("pub fn %s<'s, 'e>(%s, input: crate::go_int_pipeline::Input) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\nscope.spawn(move || {\nwhile let Ok(value) = input.receive() { tx.send(%s).expect(\"proved mapper receiver\"); }\ndrop(tx);\n});\nrx\n}\n",
 		a.pipeName(f), pipeScopeParam, pipeRustReceiver, capacity, v), true
@@ -363,19 +375,38 @@ func (a *boundedChannels) pipeWGMethod(call *ast.CallExpr, wg *types.Var, method
 }
 
 func (a *boundedChannels) pipeMerge(f *types.Func) (string, bool) {
-	sig := a.pipeResult(f, true)
+	return a.pipeMergeSchedule(f, false)
+}
+
+func (a *boundedChannels) pipeMergeSchedule(f *types.Func, cancelled bool) (string, bool) {
+	var sig *types.Signature
+	var signal *types.Var
+	var input *types.Var
+	if cancelled {
+		sig = f.Type().(*types.Signature)
+		if !sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 1 ||
+			!pipeIntChan(sig.Results().At(0).Type(), true) || !pipeSignalType(sig.Params().At(0).Type(), types.RecvOnly) {
+			return "", false
+		}
+		signal, input = sig.Params().At(0), sig.Params().At(1)
+	} else {
+		sig = a.pipeResult(f, true)
+		if sig == nil {
+			return "", false
+		}
+		input = sig.Params().At(0)
+	}
 	st := a.funcs[f].Body.List
-	if sig == nil || len(st) != 7 {
+	if len(st) != 7 {
 		return "", false
 	}
-	input := sig.Params().At(0)
 	slice, ok := types.Unalias(input.Type()).(*types.Slice)
 	if !ok || !pipeIntChan(slice.Elem(), true) {
 		return "", false
 	}
 	wg := a.pipeWaitGroup(st[0])
 	out, capacity := a.workerQueue(st[1], types.Typ[types.Int])
-	if wg == nil || out == nil || !a.pipeReturned(st[6], out) {
+	if wg == nil || out == nil || (cancelled && capacity != 0) || !a.pipeReturned(st[6], out) {
 		return "", false
 	}
 	def, ok := closeWorkerShort(st[2])
@@ -396,9 +427,19 @@ func (a *boundedChannels) pipeMerge(f *types.Func) (string, bool) {
 	if d, ok := fun.Body.List[0].(*ast.DeferStmt); ok {
 		body, done = fun.Body.List[1], d.Call
 	}
-	item, payload := a.pipeRangeSend(body, forwardSig.Params().At(0), out, false)
-	if item == nil || a.v(payload, false) != item || !a.pipeWGMethod(done, wg, "Done", 0) {
+	if !a.pipeWGMethod(done, wg, "Done", 0) {
 		return "", false
+	}
+	param := forwardSig.Params().At(0)
+	if cancelled {
+		if !a.pipeDroppingForward(body, param, out, signal) {
+			return "", false
+		}
+	} else {
+		item, payload := a.pipeRangeSend(body, param, out, false)
+		if item == nil || a.v(payload, false) != item {
+			return "", false
+		}
 	}
 	add := closeWorkerCall(st[3])
 	if !a.pipeWGMethod(add, wg, "Add", 1) {
@@ -413,15 +454,22 @@ func (a *boundedChannels) pipeMerge(f *types.Func) (string, bool) {
 		return "", false
 	}
 	blank, ok := ast.Unparen(loop.Key).(*ast.Ident)
-	param := a.v(loop.Value, true)
+	source := a.v(loop.Value, true)
 	spawn, okSpawn := loop.Body.List[0].(*ast.GoStmt)
-	if !ok || blank.Name != "_" || param == nil || !okSpawn || spawn.Call.Ellipsis.IsValid() ||
-		a.v(spawn.Call.Fun, false) != forward || len(spawn.Call.Args) != 1 || a.v(spawn.Call.Args[0], false) != param {
+	if !ok || blank.Name != "_" || source == nil || !okSpawn || spawn.Call.Ellipsis.IsValid() ||
+		a.v(spawn.Call.Fun, false) != forward || len(spawn.Call.Args) != 1 || a.v(spawn.Call.Args[0], false) != source {
 		return "", false
 	}
 	closer := a.pipeGoBody(st[5])
 	if len(closer) != 2 || !a.pipeWGMethod(closeWorkerCall(closer[0]), wg, "Wait", 0) || !a.pipeClosed(closer[1], out) {
 		return "", false
+	}
+	if cancelled {
+		// Only the final sink owns a receiver. Its retirement at the
+		// source close(done) wakes all sends. Discard the value, not
+		// the worker: this source's empty cancellation arm drains on.
+		return fmt.Sprintf("pub fn %s(inputs: Vec<crate::go_int_pipeline::Input>) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\nfor input in inputs {\nlet forwarding = tx.clone();\ndrop(std::thread::spawn(move || {\nwhile let Ok(value) = input.receive() { let _ = forwarding.send(value); }\ndrop(forwarding);\n}));\n}\ndrop(tx);\nrx\n}\n",
+			a.pipeName(f), pipeRustReceiver, capacity), true
 	}
 	// Non-escaping send capabilities stand for the WaitGroup: an
 	// initial owner survives all launches, and each forwarder's
