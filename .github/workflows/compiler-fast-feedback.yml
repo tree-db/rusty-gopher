@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       test-regex:
-        description: Go -run expression for internal/compiler; empty runs the package
+        description: Regex for top-level internal/compiler tests (no /); empty runs the package
         type: string
         default: ''
   push:

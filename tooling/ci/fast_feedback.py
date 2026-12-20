@@ -19,6 +19,8 @@ PROFILE = {
 
 
 def command(pattern):
+    if pattern and "/" in pattern:
+        raise SystemExit("select top-level compiler tests; slash-qualified subtest selectors are not supported")
     return ["go", "test", "-buildvcs=false", "-count=1", "-json", "-run", pattern or ".", "./internal/compiler"]
 
 
@@ -31,11 +33,12 @@ def passed_roots(log):
 
 def main():
     env = {**os.environ, **PROFILE}
+    args = command(env.get("TEST_REGEX"))
     version = subprocess.check_output(["go", "version"], cwd=ROOT, env=env, text=True).strip()
     if version != "go version go1.26.3 linux/amd64":
         raise SystemExit(f"wrong fast-feedback Go toolchain: {version}")
     start = time.monotonic()
-    result = subprocess.run(command(env.get("TEST_REGEX")), cwd=ROOT, env=env, text=True, capture_output=True)
+    result = subprocess.run(args, cwd=ROOT, env=env, text=True, capture_output=True)
     if result.returncode != 0:
         print(result.stdout, end="")
         print(result.stderr, end="")
