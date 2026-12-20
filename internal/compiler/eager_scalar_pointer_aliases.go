@@ -122,6 +122,7 @@ func (c *Compiler) planEagerScalarPointerAliases() {
 		}
 
 		ok, panicText := true, false
+		printlnSites := make(map[*ast.CallExpr]bool)
 		ast.Inspect(entry.Body, func(node ast.Node) bool {
 			if !ok {
 				return false
@@ -149,6 +150,9 @@ func (c *Compiler) planEagerScalarPointerAliases() {
 						t, _ := types.Default(info.TypeOf(x)).(*types.Basic)
 						ok = ok && t != nil && genericScalar(t)
 					}
+					if ok {
+						printlnSites[n] = true
+					}
 				case builtin(n.Fun, "panic") && ordinaryPackageInitStringPanic(info, n):
 					v := info.Types[ast.Unparen(n.Args[0])].Value
 					ok = v != nil && v.Kind() == constant.String && !n.Ellipsis.IsValid()
@@ -167,6 +171,7 @@ func (c *Compiler) planEagerScalarPointerAliases() {
 		if !ok {
 			return
 		}
+		c.eagerScalarPrintlnSites = printlnSites
 		c.closedPackageInit = &closedPackageInitPlan{
 			terminalStringPanic: panicText,
 			units:               []closedPackageInitUnit{{pkg: p, initializers: rows}},
