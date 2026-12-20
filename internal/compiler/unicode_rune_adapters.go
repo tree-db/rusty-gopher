@@ -20,6 +20,9 @@ const (
 	unicodeRuneIsLetter unicodeRuneOperation = 1 << iota
 	unicodeRuneIsNumber
 	unicodeRuneToLower
+	unicodeRuneIsLower
+	unicodeRuneIsUpper
+	unicodeRuneIsDigit
 )
 
 // The host Rust Unicode version is not a Go compatibility profile. For the
@@ -82,7 +85,7 @@ func (c *Compiler) checkRuneUnicodeTarget() {
 						continue
 					}
 					parts := strings.Fields(comment.Text)
-					if len(parts) == 3 && (parts[2] == "unicode.Letter" || parts[2] == "unicode.Number" || parts[2] == "unicode.CaseRanges") {
+					if len(parts) == 3 && strings.HasPrefix(parts[2], "unicode.") {
 						c.bad(comment.Pos(), "go-unicode-rune", "linker alias could change pinned Go Unicode data")
 					}
 				}
@@ -113,6 +116,18 @@ func (c *Compiler) exactRuneUnicode(p *Package, call *ast.CallExpr) unicodeRuneO
 	case "IsNumber":
 		if types.Identical(result, types.Typ[types.Bool]) {
 			return unicodeRuneIsNumber
+		}
+	case "IsLower":
+		if types.Identical(result, types.Typ[types.Bool]) {
+			return unicodeRuneIsLower
+		}
+	case "IsUpper":
+		if types.Identical(result, types.Typ[types.Bool]) {
+			return unicodeRuneIsUpper
+		}
+	case "IsDigit":
+		if types.Identical(result, types.Typ[types.Bool]) {
+			return unicodeRuneIsDigit
 		}
 	case "ToLower":
 		if types.Identical(result, types.Typ[types.Rune]) {
@@ -161,6 +176,12 @@ func (e Emitter) runeUnicodeCall(n *ast.CallExpr) string {
 		fn = "is_number"
 	} else if kind == unicodeRuneToLower {
 		fn = "to_lower"
+	} else if kind == unicodeRuneIsLower {
+		fn = "is_lower"
+	} else if kind == unicodeRuneIsUpper {
+		fn = "is_upper"
+	} else if kind == unicodeRuneIsDigit {
+		fn = "is_digit"
 	}
 	return "crate::go_unicode_rune::" + fn + "(" + e.lowerUnicodeCallOperand(n, kind) + e.eval(n.Args[0], types.Typ[types.Rune]) + ")"
 }
@@ -209,7 +230,7 @@ func (c *Compiler) emitRuneUnicode(top *strings.Builder) {
 		receipt.Sources[f.path] = f.hash
 	}
 	var b strings.Builder
-	if c.runeUnicodeOps&(unicodeRuneIsLetter|unicodeRuneIsNumber) != 0 {
+	if c.runeUnicodeOps&(unicodeRuneIsLetter|unicodeRuneIsNumber|unicodeRuneIsLower|unicodeRuneIsUpper|unicodeRuneIsDigit) != 0 {
 		b.WriteString(unicodeMembershipRuntime)
 	}
 	for _, item := range []struct {
@@ -224,6 +245,15 @@ func (c *Compiler) emitRuneUnicode(top *strings.Builder) {
 		{unicodeRuneIsNumber, "unicode.IsNumber", "e38f21eb6da4a9ec3704271527fd25c43ad1dd5d53090a5f3cc3d41dc9095461",
 			func() (string, int) { return runeMembershipTable("GO_NUMBER_RANGES", unicode.Number) },
 			unicodeIsNumberRuntime},
+		{unicodeRuneIsLower, "unicode.IsLower", "e859c66bd513e695d170ced6e09cb7909f1732893856d6315e9d284dcf94b8a7",
+			func() (string, int) { return runeMembershipTable("GO_LOWER_RANGES", unicode.Lower) },
+			unicodeIsLowerRuntime},
+		{unicodeRuneIsUpper, "unicode.IsUpper", "b4485c216b90e5ed8019ffa15808da1c3a90069d86781b8bf05c9107f695f769",
+			func() (string, int) { return runeMembershipTable("GO_UPPER_RANGES", unicode.Upper) },
+			unicodeIsUpperRuntime},
+		{unicodeRuneIsDigit, "unicode.IsDigit", "07a1543c8033be20634b4ba2a044e0eb28f4596b2f425d81f2c65949e405b423",
+			func() (string, int) { return runeMembershipTable("GO_DIGIT_RANGES", unicode.Digit) },
+			unicodeIsDigitRuntime},
 		{unicodeRuneToLower, "unicode.ToLower", "5ba30fc08480548bb3dd42925e82702dc62bc0a215ef949d7054687ddb57026c",
 			goSimpleLowerTable, simpleGoLowerRuntime + unicodeToLowerRuntime},
 	} {
@@ -273,4 +303,25 @@ pub(crate) fn is_number(r: i32) -> bool {
 `
 const unicodeToLowerRuntime = `
 pub(crate) fn to_lower(r: i32) -> i32 { simple_go_lower(r) }
+`
+
+const unicodeIsLowerRuntime = `
+pub(crate) fn is_lower(r: i32) -> bool {
+    if (0..128).contains(&r) { return (r as u8).is_ascii_lowercase(); }
+    go_rune_member(r, GO_LOWER_RANGES)
+}
+`
+
+const unicodeIsUpperRuntime = `
+pub(crate) fn is_upper(r: i32) -> bool {
+    if (0..128).contains(&r) { return (r as u8).is_ascii_uppercase(); }
+    go_rune_member(r, GO_UPPER_RANGES)
+}
+`
+
+const unicodeIsDigitRuntime = `
+pub(crate) fn is_digit(r: i32) -> bool {
+    if (0..128).contains(&r) { return (r as u8).is_ascii_digit(); }
+    go_rune_member(r, GO_DIGIT_RANGES)
+}
 `
