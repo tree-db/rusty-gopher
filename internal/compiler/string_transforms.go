@@ -21,6 +21,7 @@ const (
 )
 
 const stringTransformFeature = "stock string Replace or ToUpper"
+const stringTransformsSourceSHA = "ba9478be775d11b6956c828ebf870a8f8e7b7318ee382834f1e741f02d1336ef"
 
 func (c *Compiler) stringTransformCall(p *Package, n *ast.CallExpr) stringTransform {
 	if !c.stockStringByte || n.Ellipsis.IsValid() {
@@ -164,7 +165,7 @@ func (c *Compiler) emitStringTransforms(features []string) []string {
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" || env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOAMD64"] != "v1" || env["GOEXPERIMENT"] != "" || env["GOFLAGS"] != "" || runtime.Version() != "go1.26.3" {
 		fail("string-transform-profile", "requires stock Go 1.26.3 linux/amd64 v1 for translation and compiler construction")
 	}
-	paths := []struct{ name, sha string }{{"strings/strings.go", "ba9478be775d11b6956c828ebf870a8f8e7b7318ee382834f1e741f02d1336ef"}}
+	paths := []struct{ name, sha string }{{"strings/strings.go", stringTransformsSourceSHA}}
 	if c.stringTransforms&stringUpper != 0 {
 		paths = append(paths, struct{ name, sha string }{"unicode/letter.go", "b35a6d259313cef88d07e9e4027b8bd72c60ae140418f5be2c41a2ecea6074fe"},
 			struct{ name, sha string }{"unicode/tables.go", "6a88d48746c4b2c471cc04ae40559694b734770212e6f5ea5f1962adb0c0bdb1"})
