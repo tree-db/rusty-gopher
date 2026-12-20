@@ -46,7 +46,7 @@ func (e *Emitter) collectValueArrayNewHandles(body *ast.BlockStmt, sig *types.Si
 		return
 	}
 	if !fits {
-		e.reject(body, "array new(value) function exceeds the bounded array value budget")
+		e.reject(body, "array new(value) function cannot prove the bounded array value budget")
 	}
 	e.valueArrayNewSites = sites
 	type binding struct {
@@ -137,6 +137,33 @@ func (e Emitter) snapshotValueArrayNew(x ast.Expr) string {
 // Over-budget functions remain unsupported before any code is published.
 const valueArrayNewFrameWords int64 = 8192
 
+// Count inline cells, not a claimed Rust frame size. Check each nested
+// product against a reduced budget before multiplying. A leaf outside the
+// known fixed-width scalar layouts does not silently contribute zero.
+func valueArrayNewBoundedWords(a *types.Array, ceiling int64) (int64, bool) {
+	if ceiling < 0 || a.Len() < 0 {
+		return 0, false
+	}
+	if a.Len() == 0 {
+		return 0, true
+	}
+	switch elem := types.Unalias(a.Elem()).Underlying().(type) {
+	case *types.Array:
+		words, ok := valueArrayNewBoundedWords(elem, ceiling/a.Len())
+		if !ok {
+			return 0, false
+		}
+		return words * a.Len(), true
+	case *types.Basic:
+		const fixed = types.IsBoolean | types.IsInteger | types.IsFloat
+		if elem.Info()&fixed == 0 || elem.Info()&types.IsUntyped != 0 || a.Len() > ceiling {
+			return 0, false
+		}
+		return a.Len(), true
+	}
+	return 0, false
+}
+
 func valueArrayNewFrame(body *ast.BlockStmt, info *types.Info, sig *types.Signature, remaining int64) (map[*ast.CallExpr]bool, bool) {
 	sites := make(map[*ast.CallExpr]bool)
 	fits := true
@@ -145,14 +172,15 @@ func valueArrayNewFrame(body *ast.BlockStmt, info *types.Info, sig *types.Signat
 			return
 		}
 		a, ok := types.Unalias(t).Underlying().(*types.Array)
-		if !ok || !types.Identical(a.Elem(), types.Typ[types.Int]) {
+		if !ok {
 			return
 		}
-		if a.Len() > remaining/copies {
+		words, bounded := valueArrayNewBoundedWords(a, remaining/copies)
+		if !bounded {
 			fits = false
 			return
 		}
-		remaining -= a.Len() * copies
+		remaining -= words * copies
 	}
 	// These bindings are declared outside body. Named results (including
 	// blank ones) are real initialized locals in the emitted function.

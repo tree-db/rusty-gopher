@@ -90,3 +90,49 @@ func namedResult() (out [2]int) {
 		}
 	}
 }
+
+func TestValueArrayNewBoundedWords(t *testing.T) {
+	matrix := types.NewArray(types.NewArray(types.Typ[types.Int], 2), 2)
+	_, fitsThree := valueArrayNewBoundedWords(matrix, 3)
+	four, fitsFour := valueArrayNewBoundedWords(matrix, 4)
+	flags := types.NewArray(types.NewArray(types.Typ[types.Bool], 2), 2)
+	boolWords, flagsFit := valueArrayNewBoundedWords(flags, 4)
+	unknown := types.NewArray(types.Typ[types.String], 2)
+	_, unknownFits := valueArrayNewBoundedWords(unknown, 4)
+	if fitsThree || !fitsFour || four != 4 || !flagsFit || boolWords != 4 || unknownFits {
+		t.Fatalf("matrix fits3=%t fits4=%t cells=%d; bool=%d/%t; unknown=%t",
+			fitsThree, fitsFour, four, boolWords, flagsFit, unknownFits)
+	}
+}
+
+func TestValueArrayNewFrameCountsNestedRow(t *testing.T) {
+	// Small typed AST only; no native or generated frame executes.
+	const source = `package test
+func row() int {
+	var matrix [2][2]int
+	p := new(matrix[0])
+	return p[0]
+}
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "row.go", source, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: make(map[ast.Expr]types.TypeAndValue),
+		Defs:  make(map[*ast.Ident]types.Object),
+		Uses:  make(map[*ast.Ident]types.Object),
+	}
+	conf := types.Config{GoVersion: "go1.26"}
+	if _, err := conf.Check("test", fset, []*ast.File{f}, info); err != nil {
+		t.Fatal(err)
+	}
+	d := f.Decls[0].(*ast.FuncDecl)
+	sig := info.Defs[d.Name].Type().(*types.Signature)
+	sites, tooSmall := valueArrayNewFrame(d.Body, info, sig, 12)
+	_, fits := valueArrayNewFrame(d.Body, info, sig, 24)
+	if len(sites) != 1 || tooSmall || !fits {
+		t.Fatalf("row: sites=%d fits12=%t fits24=%t", len(sites), tooSmall, fits)
+	}
+}
