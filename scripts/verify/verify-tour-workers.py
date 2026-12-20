@@ -63,7 +63,7 @@ def main():
     compiler=Path(sys.argv[1]).resolve(strict=True); src=Path(sys.argv[2]).read_bytes()
     assert hashlib.sha256(src).hexdigest()==PIN
     out=Path(sys.argv[3]).absolute(); assert not os.path.lexists(out); out.mkdir(parents=True)
-    env={k:os.environ[k] for k in ("PATH","HOME","LD_LIBRARY_PATH","GOCACHE","GOMODCACHE","GOCACHEPROG") if k in os.environ}
+    env={k:os.environ[k] for k in ("PATH","HOME","LD_LIBRARY_PATH","GOCACHE","GOMODCACHE","GOCACHEPROG","RUSTUP_TOOLCHAIN","RUSTUP_HOME") if k in os.environ}
     env.update(GOENV="off",GOWORK="off",GOFLAGS="",GOEXPERIMENT="",GOTOOLCHAIN="local",GOPROXY="off",
         GOSUMDB="off",GOOS="linux",GOARCH="amd64",GOAMD64="v1",CGO_ENABLED="0",GOMAXPROCS="1",GOTELEMETRY="off")
     wd=Path.cwd()
