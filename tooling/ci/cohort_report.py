@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 import re
+import subprocess
 from collections import Counter
 from pathlib import Path
 
@@ -119,10 +120,86 @@ def fixed(out):
     return {"emitted": len(passed), "paired_original_roots": len(paired), **counts}
 
 
+
+# Reviewed against the pinned Go source inventory. Deliberately omit runtime
+# allocation assertions and Go tests with worker goroutines: this sidecar is
+# a small observable-behavior baseline, not the full original suite.
+STOCK_CODEC_ROOTS = {
+    "encoding/base32": ("TestEncode", "TestDecode", "TestDecodeCorrupt", "TestNewLineCharacters"),
+    "encoding/base64": ("TestEncode", "TestDecode", "TestDecodeCorrupt", "TestNewLineCharacters"),
+    "unicode/utf16": ("TestEncode", "TestDecode", "TestAppendRune", "TestDecodeRune"),
+}
+
+
+def run_stock_codec_reference(package, roots, log):
+    pattern = "^(" + "|".join(roots) + ")$"
+    result = subprocess.run(
+        ["go", "test", "-json", "-p", "1", "-count=1", "-timeout=45s",
+         "-gcflags=all=-d=variablemakethreshold=0", "-run", pattern, package],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180, check=False,
+    )
+    log.write_bytes(result.stdout)
+    require(result.returncode == 0, f"{package}: failed native Go reference, see {log.name}")
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    return Counter(event["Test"] for event in events
+                   if event.get("Package") == package and event.get("Action") == "pass"
+                   and "Test" in event and "/" not in event["Test"])
+
+
+def stock_codec_focus(out, reference=run_stock_codec_reference):
+    """Read validated same-compiler fixed-cohort rows; add reviewed Go outcomes."""
+    metadata = json.loads((out/"metadata.json").read_text())
+    ref = (out/"compiler-commit").read_text().strip()
+    digest = (out/"compiler-sha256").read_text().strip()
+    require(ref == metadata["compiler_ref_supplied"] and digest == metadata["compiler_sha256"],
+            "fixed stock focus does not identify the fixed replay compiler")
+    a, n, paired = (tsv(out/name) for name in ("admission.tsv", "native.tsv", "original-roots.tsv"))
+    focus = out/"stock-codecs"
+    focus.mkdir()
+    reports = []
+    for package, roots in STOCK_CODEC_ROOTS.items():
+        observed = reference(package, roots, focus/(package.replace("/", "-") + ".go.jsonl"))
+        require(observed == Counter(roots), f"{package}: missing or duplicate native Go reference root")
+        rows = {row["mode"]: row for row in a if row["cohort"] == "stock" and row["package"] == package}
+        require(set(rows) == {"omit", "unit-examples"} and
+                all(row["profile"] == "default" for row in rows.values()),
+                f"{package}: unexpected fixed profile or mode")
+        result = {"package": package, "reviewed_go_pass_roots": list(roots)}
+        for mode, row in rows.items():
+            profiles = {r["rust_profile"]: r["status"] for r in n
+                        if r["cohort"] == "stock" and r["package"] == package and r["mode"] == mode}
+            mode_data = {"admission": row["admission"], "native_profiles": profiles}
+            if row["admission"] == "compiler-refusal":
+                mode_data["first_blocker"] = {name: row[name] for name in
+                    ("code", "first_path", "first_line", "first_detail")}
+            result[mode] = mode_data
+        result["reviewed_roots_matched_in_go_and_both_rust_profiles"] = sorted(
+            row["root"] for row in paired if row["cohort"] == "stock" and row["package"] == package
+            and row["root"] in roots and row["go"] == row["rust_debug"] == row["rust_release"] == "pass"
+        )
+        reports.append(result)
+    (focus/"summary.json").write_text(json.dumps({
+        "compiler_ref": ref, "compiler_sha256": digest,
+        "toolchain": {"go": metadata["stock_go"], "rust": metadata["rustc"]},
+        "append_profile": "go1.26.3-linux-amd64-v1-heap",
+        "scope": "Supplemental named Go reference roots and already-validated fixed replay outcomes; no new score or Rust parity claims.",
+        "packages": reports,
+    }, indent=2, sort_keys=True) + "\n")
+    for row in reports:
+        print(f"{row['package']}: {len(row['reviewed_go_pass_roots'])} named Go references passed; "
+              f"production {row['omit']['admission']}, original suite {row['unit-examples']['admission']}; "
+              f"{len(row['reviewed_roots_matched_in_go_and_both_rust_profiles'])} focused roots matched by both Rust profiles.")
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("lane", choices=["tutorial","fixed-27"])
     p.add_argument("reports", type=Path)
+    p.add_argument("--stock-codec-focus", action="store_true", help="add the reviewed stock codec Go-reference sidecar")
     a = p.parse_args()
+    if a.stock_codec_focus and a.lane != "fixed-27":
+        p.error("--stock-codec-focus requires fixed-27")
     counts = (tutorial if a.lane == "tutorial" else fixed)(a.reports)
     (a.reports/"counts.json").write_text(json.dumps(counts, indent=2, sort_keys=True)+"\n")
+    if a.stock_codec_focus:
+        stock_codec_focus(a.reports)

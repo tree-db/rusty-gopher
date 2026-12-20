@@ -39,6 +39,39 @@ class Reports(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "lost matched"):
                 m.fixed(out)
 
+
+    def test_fixed_codec_focus_does_not_call_a_build_behavioral_parity(self):
+        base = m.ROOT/"audits/fixed-27/coverage-48c836e"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for name in ("admission.tsv", "native.tsv", "original-roots.tsv"):
+                shutil.copyfile(base/name, out/name)
+            meta = {"compiler_ref_supplied": "commit", "compiler_sha256": "digest",
+                    "stock_go": "go version go1.26.3 linux/amd64", "rustc": "rustc 1.93.1 test"}
+            (out/"metadata.json").write_text(json.dumps(meta))
+            (out/"compiler-commit").write_text("commit\n")
+            (out/"compiler-sha256").write_text("wrong\n")
+            with self.assertRaisesRegex(ValueError, "identify the fixed replay compiler"):
+                m.stock_codec_focus(out)
+            (out/"compiler-sha256").write_text("digest\n")
+            with self.assertRaisesRegex(ValueError, "missing or duplicate native Go reference root"):
+                m.stock_codec_focus(out, lambda package, roots, log: m.Counter(roots[1:]))
+            (out/"stock-codecs").rmdir()
+            m.stock_codec_focus(out, lambda package, roots, log: m.Counter(roots))
+            summary = json.loads((out/"stock-codecs/summary.json").read_text())
+            self.assertEqual(summary["append_profile"], "go1.26.3-linux-amd64-v1-heap")
+            rows = {row["package"]: row for row in summary["packages"]}
+            self.assertEqual(set(rows), set(m.STOCK_CODEC_ROOTS))
+            for name in ("encoding/base32", "encoding/base64"):
+                self.assertEqual(rows[name]["omit"]["admission"], "compiler-refusal")
+                self.assertIn("Encoding", rows[name]["omit"]["first_blocker"]["first_detail"])
+            utf16 = rows["unicode/utf16"]
+            self.assertEqual(utf16["omit"]["native_profiles"], {"debug": "build-pass", "release": "build-pass"})
+            self.assertEqual(utf16["unit-examples"]["admission"], "compiler-refusal")
+            for row in rows.values():
+                self.assertEqual(len(row["reviewed_go_pass_roots"]), 4)
+                self.assertEqual(row["reviewed_roots_matched_in_go_and_both_rust_profiles"], [])
+
     def test_tutorial_census_and_dropped_or_failed_program(self):
         # Exercise the live reader using actual historical source IDs and
         # dispositions, not a fabricated number of examples.
