@@ -49,7 +49,13 @@ impl AnyValue {
     pub(crate) fn index(&self, idx: i64) -> Self {
         if let AnyNode::List(nodes) = &self.arena.0[self.at] {
             if let Some(&v) = usize::try_from(idx).ok().and_then(|i| nodes.get(i)) { return self.child(v); }
-            terminal_any_panic(&format!("runtime error: index out of range [{idx}] with length {}", nodes.len()).into_bytes());
+            // Go's negative-index form omits the length.
+            let detail = if idx < 0 {
+                format!("runtime error: index out of range [{idx}]")
+            } else {
+                format!("runtime error: index out of range [{idx}] with length {}", nodes.len())
+            };
+            terminal_any_panic(detail.as_bytes());
         }
         unreachable!("only a previously checked JSON list reaches this operation")
     }
@@ -308,26 +314,34 @@ fn truncate_pointer(path:&[u8]) -> Vec<u8> {
     [&path[..lo],dots.as_bytes(),&path[hi..]].concat()
 }
 
-fn with_key(path: &[u8], key: &[u8]) -> Vec<u8> {
-    let mut p=path.to_vec();
-    p.push(b'/');
+fn push_pointer_token(path: &mut Vec<u8>, key: &[u8]) {
+    path.push(b'/');
     for &b in key {
-        match b { b'/' => p.extend_from_slice(b"~1"), b'~' => p.extend_from_slice(b"~0"), _ => p.push(b), }
+        match b {
+            b'/' => path.extend_from_slice(b"~1"),
+            b'~' => path.extend_from_slice(b"~0"),
+            _ => path.push(b),
+        }
     }
-    p
 }
 
 fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
     enum Frame {
-        Array { path: Vec<u8>, values: Vec<usize> },
-        Object { path: Vec<u8>, key: Vec<u8>, values: BTreeMap<Vec<u8>,usize> },
+        Array { path_len: usize, values: Vec<usize> },
+        Object { path_len: usize, key: Vec<u8>, values: BTreeMap<Vec<u8>,usize> },
     }
     let mut d=Reader { input:bytes, i:0 };
     let mut arena=AnyArena(vec![AnyNode::Nil]);
     let mut stack=Vec::new();
-    let mut path=Vec::new();
+    // Each frame stores only the length of its container pointer. The live
+    // pointer is extended on descent and truncated before processing siblings.
+    let mut path = Vec::new();
     'element: loop {
         let mut node = match d.peek() {
+            // The destination is a map: Go refuses at the opening bracket,
+            // without inspecting malformed, duplicate, or overflow children.
+            Some(b'[') if stack.is_empty() =>
+                return Err(b"json: cannot unmarshal JSON array into Go map[string]interface {}".to_vec()),
             Some(b'[') => {
                 if stack.len() >= 10000 { return Err(d.syntax("exceeded max depth", &path, d.i)); }
                 d.i+=1;
@@ -335,8 +349,9 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                     if matches!(d.peek(),None|Some(b':'|b',')) {
                         return Err(d.bad("at start of value",&path,d.i));
                     }
-                    stack.push(Frame::Array { path:path.clone(), values:Vec::new() });
-                    path=with_key(&path, b"0"); continue 'element;
+                    stack.push(Frame::Array { path_len: path.len(), values: Vec::new() });
+                    push_pointer_token(&mut path, b"0");
+                    continue 'element;
                 }
                 AnyNode::List(Vec::new())
             },
@@ -346,10 +361,11 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                 let values=BTreeMap::new();
                 if !d.eat(b'}') {
                     let key=d.strict_name(&path,&values)?;
-                    let next=with_key(&path,&key);
-                    if !d.eat(b':') { return Err(d.bad("after object name (expecting ':')", &next, d.i)); }
-                    stack.push(Frame::Object { path, key, values });
-                    path=next;continue 'element;
+                    let path_len = path.len();
+                    push_pointer_token(&mut path, &key);
+                    if !d.eat(b':') { return Err(d.bad("after object name (expecting ':')", &path, d.i)); }
+                    stack.push(Frame::Object { path_len, key, values });
+                    continue 'element;
                 }
                 AnyNode::Map(values)
             },
@@ -382,7 +398,8 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
         loop {
             let Some(frame)=stack.pop() else {
                 let wrong=match &node {
-                    AnyNode::List(_) => "array", AnyNode::Bool(_) => "boolean",
+                    AnyNode::List(_) => unreachable!("root array is refused before parsing its contents"),
+                    AnyNode::Bool(_) => "boolean",
                     AnyNode::Text(_) => "string", AnyNode::Float(_) => "number",
                     AnyNode::Nil | AnyNode::Map(_) => "",
                 };
@@ -393,32 +410,36 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
             };
             let child=arena.push(node);
             match frame {
-                Frame::Array {path:parent,mut values} => {
+                Frame::Array { path_len, mut values } => {
+                    path.truncate(path_len);
                     values.push(child);
                     if d.eat(b']') { node=AnyNode::List(values); continue; }
                     let comma=d.i;
-                    if !d.eat(b',') { return Err(d.bad("after array element (expecting ',' or ']')",&parent,d.i)); }
+                    if !d.eat(b',') { return Err(d.bad("after array element (expecting ',' or ']')",&path,d.i)); }
                     match d.peek() {
-                        Some(b']' | b'}') => return Err(d.bad("at start of value",&parent,comma)),
-                        None => return Err(d.bad("at start of value",&parent,d.i)),
+                        Some(b']' | b'}') => return Err(d.bad("at start of value",&path,comma)),
+                        None => return Err(d.bad("at start of value",&path,d.i)),
                         _ => {},
                     }
-                    path=with_key(&parent,values.len().to_string().as_bytes());
-                    stack.push(Frame::Array {path:parent,values});
+                    push_pointer_token(&mut path, values.len().to_string().as_bytes());
+                    stack.push(Frame::Array { path_len, values });
                 },
-                Frame::Object {path:parent,key,mut values} => {
+                Frame::Object { path_len, key, mut values } => {
+                    path.truncate(path_len);
                     values.insert(key,child);
                     if d.eat(b'}') { node=AnyNode::Map(values);continue; }
                     let comma=d.i;
                     if !d.eat(b',') {
-                        let ptr=if d.peek()==Some(b']') { parent.rsplitn(2,|&c|c==b'/').nth(1).unwrap_or(&[]) } else { &parent };
+                        let ptr = if d.peek() == Some(b']') {
+                            path.rsplitn(2, |&c| c == b'/').nth(1).unwrap_or(&[])
+                        } else { &path };
                         return Err(d.bad("after object value (expecting ',' or '}')",ptr,d.i));
                     }
-                    if matches!(d.peek(), Some(b'}' | b']')) { return Err(d.bad("at start of value",&parent,comma)); }
-                    let key=d.strict_name(&parent,&values)?;
-                    path=with_key(&parent,&key);
+                    if matches!(d.peek(), Some(b'}' | b']')) { return Err(d.bad("at start of value",&path,comma)); }
+                    let key=d.strict_name(&path,&values)?;
+                    push_pointer_token(&mut path, &key);
                     if !d.eat(b':') { return Err(d.bad("after object name (expecting ':')",&path,d.i)); }
-                    stack.push(Frame::Object {path:parent,key,values});
+                    stack.push(Frame::Object { path_len, key, values });
                 },
             }
             continue 'element;

@@ -601,7 +601,7 @@ jobs:
           scratch="$(mktemp -d "$RUNNER_TEMP/rg-json-v2-full.XXXXXXXX")"
           bash scripts/verify/verify-json-v2-full-lesson.sh "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial "$scratch/proof"
           mkdir "$scratch/evidence"
-          cp -R -- "$scratch/proof/"{full,witness,full.generated,witness.generated,results} "$scratch/evidence/"
+          cp -R -- "$scratch/proof/"{full,witness,bounds,full.generated,witness.generated,bounds.generated,results} "$scratch/evidence/"
           cp -- .ci-inputs/json-record-tutorial/README.md "$scratch/evidence/Go-by-Example-license-and-source.md"
           printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
           (cd "$scratch/evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"

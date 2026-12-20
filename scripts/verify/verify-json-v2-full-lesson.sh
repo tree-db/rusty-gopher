@@ -3,7 +3,7 @@
 set -eu -o pipefail
 [[ $# == 3 ]] || { echo "usage: $0 GO2RUST PINNED_GOBYEXAMPLE_CHECKOUT NEW_OUTDIR" >&2; exit 2; }
 cli=$(realpath "$1"); upstream=$(realpath "$2"); mkdir "$3"; w=$(realpath "$3")
-mkdir "$w"/{full,witness,results,tools,tmp}
+mkdir "$w"/{full,witness,bounds,results,tools,tmp}
 [[ "$(go version)" == 'go version go1.26.3 linux/amd64' && "$(rustc --version)" == 'rustc 1.93.1 '* ]]
 go=$(command -v go); rust="$(rustc --print sysroot)/bin/rustc"
 for tool in cc gcc as ld; do ln -s "$(command -v "$tool")" "$w/tools/$tool"; done
@@ -16,7 +16,7 @@ git --no-replace-objects -C "$upstream" show 0383d41ee84bd75e07cd5603944af161347
 sha256sum "$cli" >"$w/results/compiler.sha256"
 "$go" version >"$w/results/go.version"
 "$rust" --version >"$w/results/rust.version"
-for sample in full witness; do
+for sample in full witness bounds; do
   printf 'module example.invalid/recorddecode\n\ngo 1.26.3\n' > "$w/$sample/go.mod"
 done
 python3 - "$w" <<'PY'
@@ -31,8 +31,14 @@ literal='[]byte(`{"num":6.13,"strs":["a","b"]}`)'
 assert s.count(literal)==1
 s=s.replace("\tbyt := "+literal+"\n","").replace("json.Unmarshal(byt, &dat)","json.Unmarshal([]byte(os.Args[1]), &dat)")
 (w/"witness/main.go").write_text(s)
+# The unchanged lesson still uses index zero. Use a separate compiled source
+# projection to exercise both signs without annotating or changing the lesson.
+index="str1 := strs[0].(string)"
+assert s.count(index)==1
+(w/"bounds/main.go").write_text(s.replace(
+ index, "i := len(os.Args) - 3\n\tstr1 := strs[i].(string)"))
 PY
-for sample in full witness; do
+for sample in full witness bounds; do
   (cd "$w/$sample" && "$go" build -p 2 -trimpath -buildvcs=false -o "$w/$sample.go-bin" .)
   "$cli" translate --source "$w/$sample" --package . --tests omit --postprocess none --out "$w/$sample.generated"
   for profile in debug release; do
@@ -76,6 +82,23 @@ for _ in range(360):
  if mode==0: cases.append(base[:k])
  if mode==1: cases.append(base[:k]+r.choice([b'}',b':',b' ',b',',b'x',b'\xff'])+base[k+1:])
  if mode==2: cases.append(base[:k]+base[k+1:])
+# Destination type takes precedence over errors inside an incompatible root.
+# The two long-key cases force real 2,000-level parsing and replay both a
+# truncated diagnostic pointer and the success path after unwinding frames.
+deep=b'{"'+b'k'*32000+b'":'+b'['*2000
+unwind=b']'*2000
+cases.extend([
+ b'[1e999]',b'[{"a":1,"a":2}]',b'[',b'["\\uD800"]',
+ deep+b'x'+unwind+b'}',
+ deep+b'0'+unwind+b',"num":1,"strs":["ok"]}',
+ b'{"x":[{"nest":[0,1]},{"a/b~":"\\z"}]}',
+])
+payload=b'{"num":3,"strs":["ok"]}'
+matrix=[("witness",(s,)) for s in cases]+[
+ ("bounds", (payload,)),             # len(os.Args)-3 == -1
+ ("bounds", (payload,b"unused")),    # in bounds: 0
+ ("bounds", (payload,b"_",b"_")),    # nonnegative out of bounds: 1
+]
 env={"PATH":"","GOTRACEBACK":"none","LC_ALL":"C.UTF-8"}
 phrase=b"panic: json: unable to unmarshal "
 chosen=b"panic: json: cannot unmarshal "
@@ -88,16 +111,16 @@ def agree(got,want):
 def enc(buf): return base64.b64encode(buf).decode('ascii')
 fail=[]
 with (p/"matrix.raw.jsonl").open("w") as f:
- for i,s in enumerate(cases):
+ for i,(fixture,argv) in enumerate(matrix):
   obs=[]
   for m in modes:
-   q=subprocess.run([str(w/f"witness.{m}-bin"),s],env=env,capture_output=True)
+   q=subprocess.run([str(w/f"{fixture}.{m}-bin"),*argv],env=env,capture_output=True)
    obs.append((q.returncode,q.stdout,q.stderr))
-  f.write(json.dumps({"case":i,"argv_b64":enc(s),"profiles":{m:{"exit":z[0],"stdout_b64":enc(z[1]),"stderr_b64":enc(z[2])} for m,z in zip(modes,obs)}},sort_keys=True)+"\n")
+  f.write(json.dumps({"case":i,"fixture":fixture,"argv_b64":enc(argv[0]),"argvs_b64":[enc(s) for s in argv],"profiles":{m:{"exit":z[0],"stdout_b64":enc(z[1]),"stderr_b64":enc(z[2])} for m,z in zip(modes,obs)}},sort_keys=True)+"\n")
   if not (agree(obs[1],obs[0]) and agree(obs[2],obs[0]) and obs[1]==obs[2]):
-   fail.append((i,s,obs))
+   fail.append((i,fixture,tuple(s[:200] for s in argv),obs))
 if fail:
  for entry in fail[:12]: print(repr(entry))
  raise SystemExit(f"{len(fail)} raw mismatches")
-print(f"PASS: all 15 unchanged JSON rows; {len(cases)} dynamic cases with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary.")
+print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} dynamic cases with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary.")
 PY

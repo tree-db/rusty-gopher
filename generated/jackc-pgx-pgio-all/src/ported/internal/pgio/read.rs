@@ -62,6 +62,7 @@ return g_b;
 }
 }
 impl crate::p_7d8624ac3f376487::g_Reader {
+#[inline]
 pub fn g_Uint16(mut g_r: crate::go_ptr::Ptr<Self>) -> u16 {
 {
 if (!{ let _g_receiver = (g_r).clone(); crate::p_7d8624ac3f376487::g_Reader::g_need(_g_receiver, (2i64)) }) {
@@ -79,6 +80,7 @@ return ({ let _g_receiver = (g_r).clone(); crate::p_7d8624ac3f376487::g_Reader::
 }
 }
 impl crate::p_7d8624ac3f376487::g_Reader {
+#[inline]
 pub fn g_Uint32(mut g_r: crate::go_ptr::Ptr<Self>) -> u32 {
 {
 if (!{ let _g_receiver = (g_r).clone(); crate::p_7d8624ac3f376487::g_Reader::g_need(_g_receiver, (4i64)) }) {
@@ -96,6 +98,7 @@ return ({ let _g_receiver = (g_r).clone(); crate::p_7d8624ac3f376487::g_Reader::
 }
 }
 impl crate::p_7d8624ac3f376487::g_Reader {
+#[inline]
 pub fn g_Uint64(mut g_r: crate::go_ptr::Ptr<Self>) -> u64 {
 {
 if (!{ let _g_receiver = (g_r).clone(); crate::p_7d8624ac3f376487::g_Reader::g_need(_g_receiver, (8i64)) }) {
