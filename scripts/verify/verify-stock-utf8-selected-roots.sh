@@ -19,7 +19,8 @@ HASH
 )
 omits=(TestSequencing TestRuneCountNonASCIIAllocation)
 expected_count=29
-if [[ $# == 2 ]]; then omits=(TestDecodeRune "${omits[@]}"); expected_count=28; fi
+cap_args=(--test-byte-capacity)
+if [[ $# == 2 ]]; then omits=(TestDecodeRune "${omits[@]}"); expected_count=28; cap_args=(); fi
 args=(); for name in "${omits[@]}"; do args+=(--omit-unit-root "$name"); done
 skip="^($(IFS='|'; echo "${omits[*]}"))$"
 GOFLAGS=-gcflags=all=-d=variablemakethreshold=0 go test -p 1 -v -count=1 -skip "$skip" unicode/utf8 >"$out/original-go.log" 2>&1
@@ -31,7 +32,7 @@ if (( expected_count == 29 )); then
     grep -E '(^|/)utf8_test\.go:134:[0-9]+:' "$out/native-escape.log" | tee "$out/escape-site.log" || true
 fi
 for d in "$out/native" "$w/repeat"; do
-    "$compiler" translate --source "$s" --stock-stdlib --package ./unicode/utf8 --append-profile go1.26.3-linux-amd64-v1-heap --tests unit-examples "${args[@]}" --postprocess none --out "$d" >"$out/translate.log" 2>&1 || { cat "$out/translate.log" >&2; exit 2; }
+    "$compiler" translate --source "$s" --stock-stdlib --package ./unicode/utf8 --append-profile go1.26.3-linux-amd64-v1-heap --tests unit-examples "${args[@]}" "${cap_args[@]}" --postprocess none --out "$d" >"$out/translate.log" 2>&1 || { cat "$out/translate.log" >&2; exit 2; }
 done
 diff -rq "$out/native" "$w/repeat"
 python3 -I -B - "$s" "$out" "$expected_count" "${omits[@]}" <<'PY'
@@ -48,6 +49,11 @@ for path,r in files.items():
     assert (native/r["rust"]).is_file()
 selection=json.loads((native/"go2rust-test-selection.json").read_bytes())
 assert selection["mode"]=="unit-examples" and selection["package"]=="unicode/utf8"
+if expected_count==29:
+    proof=json.loads((native/"go2rust-test-byte-capacity.json").read_bytes())
+    assert proof["go_version"]=="go1.26.3" and proof["stock_package"]=="unicode/utf8"
+    assert proof["stock_sources_sha256"]=={Path(path).name:r["sha256"] for path,r in files.items()}
+    assert [(site["file"],site["line"],site["cap_rule"]) for site in proof["sites"]]==[("unicode/utf8/utf8_test.go",134,"escaping-rounded-heap-copy")]
 roots=selection["roots"]
 original={m for path in want if want[path]=="test" for m in re.findall(r"^func ((?:Test|Example)\w+)\(",(root/path).read_text(),re.M)}
 assert len(original)==31
