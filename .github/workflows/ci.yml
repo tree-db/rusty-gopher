@@ -799,6 +799,9 @@ jobs:
       - name: Verify official Go rundir issue48094 layout in native Rust
         timeout-minutes: 6
         run: bash audits/official-go/rundir/verify_issue48094.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-issue48094"
+      - name: Verify official Go rundir dedup pointer identities in native Rust
+        timeout-minutes: 6
+        run: bash audits/official-go/rundir/verify_dedup.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-dedup"
       - name: Verify official Go rundir minimp in native Rust
         id: verify-official-rundir
         timeout-minutes: 8

@@ -35,6 +35,7 @@ type genericSpec struct {
 	totalByteIndexPrefix int64
 }
 type genericDecl struct {
+	closedScalarPointerIdentity bool
 	boundedSelf *ast.CallExpr
 	open          *openScalarGeneric
 	mutable       *mutableRecordPlan
@@ -239,6 +240,26 @@ func boundedScalarEntry(p *Package, call *ast.CallExpr, inst types.Instance) boo
 	return ok && 1 <= i && i <= 64
 }
 
+// closedScalarPointerIdentity proves the whole Go body is a comparison
+// of its two immutable formal identities, and not a payload read.
+func closedScalarPointerIdentity(p *Package, f *ast.FuncDecl, sig *types.Signature) bool {
+	if sig.TypeParams().Len() != 1 || sig.Variadic() || sig.Params().Len() != 2 ||
+		sig.Results().Len() != 1 || !types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool]) ||
+		f.Body == nil || len(f.Body.List) != 1 {
+		return false
+	}
+	t := sig.TypeParams().At(0)
+	if !types.Identical(t.Constraint(), types.Universe.Lookup("comparable").Type()) {
+		return false
+	}
+	x, y := sig.Params().At(0), sig.Params().At(1)
+	if !types.Identical(x.Type(), t) || !types.Identical(y.Type(), t) {
+		return false
+	}
+	b, ok := pointerHelperReturn(f.Body.List[0]).(*ast.BinaryExpr)
+	return ok && b.Op == token.EQL && pointerHelperObject(p, b.X, x) && pointerHelperObject(p, b.Y, y)
+}
+
 func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	fn, ok := p.Info.Defs[f.Name].(*types.Func)
 	if !ok || f.Recv != nil || f.Body == nil || f.Name.Name == "_" {
@@ -285,8 +306,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		c.usesGenericScalarAddress = true
 		return &genericDecl{node: f, pkg: p, origin: sig, scalarAddress: true}
 	}
+	closedIdentity := c.officialRundir && closedScalarPointerIdentity(p, f, sig)
 	layout := c.planABISize(p, f, sig)
-	if ast.IsExported(f.Name.Name) && layout == nil && !c.officialClosedScalar(sig) && !c.officialEmptyGeneric(f, sig) {
+	if ast.IsExported(f.Name.Name) && layout == nil && !closedIdentity && !c.officialClosedScalar(sig) && !c.officialEmptyGeneric(f, sig) {
 		c.bad(f.Pos(), "unsupported", "generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body")
 	}
 	if c.testHelpers[fn] != nil {
@@ -432,7 +454,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		}
 		return true
 	})
-	decl := &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, boundedSelf: boundedSelf, layout: layout, byteIndexed: seq != nil}
+	decl := &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, boundedSelf: boundedSelf, closedScalarPointerIdentity: closedIdentity, layout: layout, byteIndexed: seq != nil}
 	if decl.byteIndexed {
 		decl.totalByteIndexPrefix = totalByteIndexPrefix(p, f.Body, seq)
 	}
@@ -538,7 +560,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
+								if gd := decls[fn]; gd != nil && (gd.closedScalarPointerIdentity || c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
 									id = q
 								}
 							}
@@ -595,7 +617,7 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
-						if gd == nil || (gd.pkg != p && !(c.officialRundir && gd.layout != nil && gd.layout.direct) && !c.officialClosedScalar(gd.origin) && !c.officialEmptyGeneric(gd.node, gd.origin)) {
+						if gd == nil || (gd.pkg != p && !gd.closedScalarPointerIdentity && !(c.officialRundir && gd.layout != nil && gd.layout.direct) && !c.officialClosedScalar(gd.origin) && !c.officialEmptyGeneric(gd.node, gd.origin)) {
 							c.bad(id.Pos(), "unsupported", "generic calls require a selected private function in the same Go package")
 						}
 						direct[id] = true
@@ -638,6 +660,14 @@ func (c *Compiler) collectGenericCalls() {
 									abiSizes = append(abiSizes, size)
 								}
 								actual[gd.origin.TypeParams().At(i)] = t
+								continue
+							}
+							if gd.closedScalarPointerIdentity {
+								if scalarPointerElem(t) == nil {
+									c.bad(id.Pos(), "unsupported", "closed scalar pointer identity requires an exact builtin scalar pointee")
+								}
+								actual[gd.origin.TypeParams().At(i)] = t
+								args[i] = types.TypeString(t, nil)
 								continue
 							}
 							if gd.byteIndexed {
