@@ -12,6 +12,8 @@
       "compos.go",
       "func8.go"
     ],
-    "supplement": []
+    "supplement": [
+      "newexpr.go"
+    ]
   }
 }
