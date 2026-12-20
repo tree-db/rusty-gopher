@@ -20,6 +20,7 @@ type scalarInterfacePlan struct {
 	used         bool
 	variants     map[*types.Named]string
 	recordValues *valueInterfacePlan
+	sliceValues  map[*types.Named]string
 }
 
 func scalarInterfacePrimitive(t types.Type) bool {
@@ -103,6 +104,9 @@ func (e Emitter) scalarInterfaceCoercion(x ast.Expr, want types.Type) (string, b
 		return ty + "::Nil", true
 	}
 	if code, ok := e.boxClosedRecord(x, got, p); ok {
+		return code, true
+	}
+	if code, ok := e.boxNamedSliceHeader(x, got, p); ok {
 		return code, true
 	}
 	n := e.ptrElem(got)
@@ -189,6 +193,7 @@ func (c *Compiler) emitScalarInterfaces(top *strings.Builder) {
 		Methods         []string `json:"methods"`
 		Implementations []string `json:"pointer_variants"`
 		RecordValues    []string `json:"record_value_variants,omitempty"`
+		SliceValues     []string `json:"slice_value_variants,omitempty"`
 	}
 	var list []receipt
 	var out strings.Builder
@@ -215,6 +220,11 @@ func (c *Compiler) emitScalarInterfaces(top *strings.Builder) {
 				r.RecordValues = append(r.RecordValues, v.Obj().Pkg().Path()+"."+v.Obj().Name())
 				fmt.Fprintf(&out, "    %s(%s),\n", p.recordValues.variants[v], e.object(v.Obj(), v.Obj().Name()))
 			}
+		}
+		sliceValues := closedValueNames(p.sliceValues)
+		for _, v := range sliceValues {
+			r.SliceValues = append(r.SliceValues, v.Obj().Pkg().Path()+"."+v.Obj().Name())
+			fmt.Fprintf(&out, "    %s(%s),\n", p.sliceValues[v], e.object(v.Obj(), v.Obj().Name()))
 		}
 		fmt.Fprintf(&out, "}\nimpl %s {\n    pub fn is_nil(&self) -> bool { matches!(self, Self::Nil) }\n", p.symbol)
 		for j := 0; j < p.set.NumMethods(); j++ {
@@ -246,6 +256,14 @@ func (c *Compiler) emitScalarInterfaces(top *strings.Builder) {
 					call = "crate::" + packageName(host.Obj().Pkg().Path()) + "::" + flatMethodName(host, selected.f.Name())
 				}
 				fmt.Fprintf(&out, "            Self::%s(v) => %s(v%s.clone()%s),\n", p.recordValues.variants[v], call, selected.path, joinArgs(args))
+			}
+			for _, v := range sliceValues {
+				_, f := e.admitNamedSliceLengthMethod(v, p)
+				if f == nil || j != 0 {
+					fail("scalar-interface", "slice value dispatch proof changed")
+				}
+				call := "crate::" + packageName(v.Obj().Pkg().Path()) + "::" + flatMethodName(v, f.Name())
+				fmt.Fprintf(&out, "            Self::%s(v) => %s(v.clone()),\n", p.sliceValues[v], call)
 			}
 			out.WriteString("        }\n    }\n")
 		}
