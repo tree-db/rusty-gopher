@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "example.invalid/utf-diagnostics",
+  "roots": [
+    {
+      "name": "TestSignedAndRawDiagnostics",
+      "kind": "unit",
+      "line": 5,
+      "go": "diagnostics_test.go",
+      "package": "example.invalid/utf-diagnostics",
+      "selected": true
+    }
+  ]
+}
