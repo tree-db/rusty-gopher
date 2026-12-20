@@ -466,8 +466,7 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		case 'd':
 			// Go writes mismatch diagnostics for exact built-in float64
 			// and strings. Preserve the value's original bytes.
-			if !stdout && !diagnostics && !wrapping && d.decimalPadding == 0 && !d.sharp &&
-				i > 0 && f[i-1] == '%' && workerStockCall(e.c, e.p, n, "fmt", "Sprintf") {
+			if kind == decimalMismatchFormat && !stdout && !wrapping && workerStockCall(e.c, e.p, n, "fmt", "Sprintf") {
 				switch ty.Kind() {
 				case types.Float64:
 					e.c.usesGoShortestFloat = true

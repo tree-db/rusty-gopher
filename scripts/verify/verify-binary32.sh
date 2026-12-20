@@ -63,7 +63,7 @@ reject() {
 }
 reject arithmetic 'binary32 arithmetic not lowered' 'func F(x, y float32) float32 { return x + y }'
 reject formatting 'Go binary32 formatting not lowered' 'import "fmt"; func F(x float32) string { return fmt.Sprintf("%v", x) }'
-reject float_to_int 'binary32 dynamic conversion requires exact floating-point operands' 'func F(x float32) int { return int(x) }'
+reject float_to_int 'binary32 dynamic conversion requires exact floating-point operands' 'func F(x float32) int64 { return int64(x) }'
 reject int_to_float 'binary32 dynamic conversion requires exact floating-point operands' 'func F(x int) float32 { return float32(x) }'
 reject map_key 'binary32 map keys are not lowered' 'func F(m map[float32]int) int { return m[0] }'
 reject map_value 'binary32 map values are not lowered' 'func F(m map[int]float32) float32 { return m[0] }'

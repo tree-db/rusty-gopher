@@ -514,6 +514,12 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "static defer graph mixes calls with potentially trapping operands")
 			case e.c.builtinPrintlnOrder:
 				e.checkSiblingTrapOrder(group, "builtin println graph mixes calls with potentially trapping operands")
+			case e.c.localEmptyRecordArrayOrder:
+				e.checkSiblingTrapOrder(group, "local empty-record array graph mixes calls with potentially trapping operands")
+			case len(e.c.terminalIntegerPanicSites) != 0:
+				e.checkSiblingTrapOrder(group, "terminal integer panic graph mixes calls with potentially trapping operands")
+			case e.c.decimalMismatchOrder:
+				e.checkSiblingTrapOrder(group, decimalMismatchFormat.diagnostic())
 			case e.c.stringCursorOrder:
 				// An ordinary helper/callback can reach an adapter even when
 				// this operand contains no imported call at all.
@@ -567,7 +573,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "local string-to-rune graph mixes calls with potentially trapping operands")
 			case e.c.orderedSliceReadOrder && e.orderedSliceOrderOperands(group):
 				e.checkSiblingTrapOrder(group, "ordered slice graph mixes calls with potentially trapping operands")
-			case e.c.typedNilByteAppendOrder:
+			case e.c.typedNilByteAppendOrder || e.c.defaultFreshByteSpreadOrder:
 				e.checkSiblingTrapOrder(group, "typed nil byte append graph mixes calls with potentially trapping operands")
 			case len(e.c.privateByteAppends) != 0:
 				e.checkSiblingTrapOrder(group, "private byte append graph mixes calls with potentially trapping operands")

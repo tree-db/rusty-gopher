@@ -161,6 +161,7 @@ func (c *Compiler) collectDefaultByteSpreads() {
 		return
 	}
 	sites := map[*ast.CallExpr]bool{}
+	freshOrder := false
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		for _, f := range p.Files {
@@ -172,6 +173,7 @@ func (c *Compiler) collectDefaultByteSpreads() {
 				}
 				for _, call := range collectDefaultByteSpreadBody(p, fn.Body) {
 					sites[call] = true
+					freshOrder = freshOrder || typedNilByteAppend(p, call)
 				}
 			}
 		}
@@ -193,6 +195,10 @@ func (c *Compiler) collectDefaultByteSpreads() {
 		}
 		digests[file] = hash
 	}
+	// A helper containing a newly admitted fresh spread can have effects
+	// before an unordered sibling trap. Share the order-only fence, not
+	// the heap profile's emitter or capacity restrictions.
+	c.defaultFreshByteSpreadOrder = freshOrder
 	c.defaultByteSpread = sites
 	c.defaultByteSpreadClasses = classes
 	var positions []defaultByteSpreadSite

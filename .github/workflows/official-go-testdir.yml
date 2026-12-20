@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'audits/go-testdir-run/**'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-official-go-three-followups.sh'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
 permissions:
@@ -28,10 +30,13 @@ jobs:
           go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
           mkdir -p "$RUNNER_TEMP/official-go-reports"
           RG_TEST_NATIVE_DEP_INFO=1 python3 -IB audits/go-testdir-run/test_run.py
+          python3 -IB audits/go-testdir-run/test_expect.py
           failed=0
+          bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
           for name in cohort supplement; do
             python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/$name.json" \
               --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/go-testdir-$name" --jobs 2 || failed=1
+            python3 -IB audits/go-testdir-run/expect.py audits/go-testdir-run/required-passes.json "$name" "$RUNNER_TEMP/go-testdir-$name/summary.json" || failed=1
             mkdir -p "$RUNNER_TEMP/official-go-reports/$name"
             cp -- "$RUNNER_TEMP/go-testdir-$name/"{cohort.json,summary.json,official.jsonl} "$RUNNER_TEMP/official-go-reports/$name/" || failed=1
             # Copy only regular per-case receipts; never scratch Cargo targets or executables.

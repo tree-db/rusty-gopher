@@ -32,6 +32,7 @@ func fixedBinary64Verb(f string, at int) (end, precision int, issue string) {
 
 type formatDirective struct {
 	plainUnicode bool
+	plainDecimal bool
 	spacedHex bool
 	end, precision         int
 	verb                   byte
@@ -146,7 +147,7 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	if !strings.ContainsRune("%cdsqvtf", rune(f[end])) {
 		return formatDirective{}, "unsupported format verb (supported: %c, %d, %s, %q, %v in scoped uses, %t, %f/%.Nf, bare %#U and %%)"
 	}
-	return formatDirective{end: end, precision: precision, verb: f[end]}, ""
+	return formatDirective{end: end, precision: precision, verb: f[end], plainDecimal: end == at && f[end] == 'd'}, ""
 }
 
 type formatOrder uint8
@@ -159,10 +160,13 @@ const (
 	sharpUnicodeFormat
 	sharpDiagnosticFormat
 	paddedDecimalFormat
+	decimalMismatchFormat
 )
 
 func (k formatOrder) diagnostic() string {
 	switch k {
+	case decimalMismatchFormat:
+		return "decimal format mismatch sibling expressions mix calls with potentially trapping operands"
 	case paddedDecimalFormat:
 		return "zero-padded decimal format sibling expressions mix calls with potentially trapping operands"
 	case sharpUnicodeFormat:
@@ -193,6 +197,11 @@ func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bo
 	}
 	switch d.verb {
 	case 'd':
+		if d.plainDecimal && !diagnostics {
+			if t, ok := t.(*types.Basic); ok && (t.Kind() == types.Float64 || t.Kind() == types.String) {
+				return decimalMismatchFormat, nil
+			}
+		}
 		t, ok := types.Unalias(t).(*types.Basic)
 		if d.decimalPadding != 0 && ok && t.Info()&types.IsInteger != 0 && t.Kind() != types.Uintptr {
 			return paddedDecimalFormat, nil
@@ -246,6 +255,26 @@ func (e Emitter) directPaddedHexErrorf(n *ast.CallExpr) bool {
 	}
 	f := e.c.standardImportedFunc(e.p, n)
 	return f != nil && f.Pkg().Path() == "fmt" && f.Pkg().Scope().Lookup("Errorf") == f
+}
+
+// A caller can reach an exact stock Sprintf mismatch through an ordinary
+// helper in another file. Select the same order proof before emitting it.
+func (c *Compiler) collectDecimalMismatchOrder() {
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		e := Emitter{c: c, p: p}
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok && e.formatOrderCall(call) == decimalMismatchFormat {
+					c.decimalMismatchOrder = true
+				}
+				return !c.decimalMismatchOrder
+			})
+			if c.decimalMismatchOrder {
+				return
+			}
+		}
+	}
 }
 
 func (c *Compiler) collectPaddedDecimalOrder() {
@@ -395,6 +424,9 @@ func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
 			return legacyFormat
 		}
 		kind, _ := e.formatExtension(d, e.p.Info.TypeOf(call.Args[arg]), diagnostics)
+		if kind == decimalMismatchFormat && (fn.Pkg().Path() != "fmt" || fn.Name() != "Sprintf") {
+			return legacyFormat
+		}
 		if (d.verb == 'f' || d.verb == 't' || d.verb == 'U' || d.decimalPadding != 0) && kind == legacyFormat {
 			return legacyFormat
 		}
