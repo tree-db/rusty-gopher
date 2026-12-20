@@ -1,0 +1,36 @@
+name: Varint byte-leaf exact replay
+on:
+  pull_request:
+    paths:
+      - 'internal/compiler/borrowed_byte_leaf_range.go'
+      - 'benchmarks/varint-byte-leaf/**'
+      - '.github/workflows/varint-byte-leaf.yml'
+permissions:
+  contents: read
+concurrency:
+  group: varint-byte-leaf-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  replay:
+    name: Exact compiler and paired native replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Replay original tests and compare fresh native Go and generated Rust
+        env:
+          VARINT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          VARINT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash benchmarks/varint-byte-leaf/qualify.sh "$RUNNER_TEMP/varint-byte-leaf"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: varint-byte-leaf-${{ github.run_id }}
+          path: ${{ runner.temp }}/varint-byte-leaf
+          retention-days: 14
+          if-no-files-found: warn
