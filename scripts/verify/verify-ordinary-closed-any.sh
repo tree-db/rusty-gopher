@@ -42,7 +42,10 @@ GO
 printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\ntrue false false\n' | cmp - "$report/go.stdout"
 "$cli" translate --source "$source" --package . --out "$scratch/generated"
 grep -F 'pub mod go_closed_any;' "$scratch/generated/src/main.rs"
-! grep -F 'pub mod go_recursive_any;' "$scratch/generated/src/main.rs"
+if grep -F 'pub mod go_recursive_any;' "$scratch/generated/src/main.rs"; then
+  echo "ordinary any unexpectedly emitted the recursive payload module" >&2
+  exit 1
+fi
 tools="$scratch/tools"; home="$scratch/home"; mkdir "$tools" "$home"
 sys="$(rustc --print sysroot)/bin"
 [[ "$("$sys/rustc" --version)" == 'rustc 1.93.1 '* ]]
@@ -55,7 +58,7 @@ for profile in debug release; do
   cmp -- "$report/go.stdout" "$report/rust-$profile.stdout"
   cmp -- "$report/go.stderr" "$report/rust-$profile.stderr"
 done
-for case in different-local changed-witness grouped sibling-call typed-nil; do
+for case in different-local changed-witness grouped sibling-call typed-nil record-field; do
   cp "$source/main.go" "$scratch/positive.go"
   python3 -IB - "$case" "$source/main.go" "$scratch/positive.go" <<'PY'
 import sys
@@ -69,6 +72,9 @@ replacements = {
  "grouped": 'case int64, int8: return fmt.Sprint("wide=", x.(int64))',
  "sibling-call": 'case int64: return fmt.Sprint(prefix(), x.(int64))',
 }
+if case == 'record-field':
+    Path(output).write_text(text + '\ntype LabelState struct { Current any }\n')
+    raise SystemExit(0)
 if case == 'typed-nil':
     assert text.count('v == (nil)') == 1
     Path(output).write_text(text.replace('v == (nil)', 'v == any(nil)'))
@@ -89,6 +95,8 @@ PY
   wanted='ordinary closed any assertion requires an unchanged singleton type-switch witness'
   if [[ "$case" == sibling-call ]]; then
     wanted='ordinary closed any formatting mixes calls with potentially trapping operands'
+  elif [[ "$case" == record-field ]]; then
+    wanted='retaining ordinary closed any in a record field is not lowered'
   elif [[ "$case" == typed-nil ]]; then
     wanted='ordinary closed any comparison supports only == nil or != nil'
   fi

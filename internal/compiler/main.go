@@ -1860,6 +1860,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 			e.reject(f.Type, "pointer fields are not lowered")
 		}
 		ft := e.p.Info.TypeOf(f.Type)
+		if e.ordinaryAnyType(ft) {
+			e.reject(f.Type, "retaining ordinary closed any in a record field is not lowered")
+		}
 		if e.scalarIface(ft) != nil {
 			e.reject(f.Type, "retaining a scalar interface in a record field is not lowered")
 		}
