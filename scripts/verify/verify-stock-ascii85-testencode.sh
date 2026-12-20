@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Replay exactly one untouched stock Ascii85 encoding test.
+# Replay one named untouched stock Ascii85 test (default: TestEncode).
 set -euo pipefail
-[[ $# == 2 ]] || { echo "usage: $0 BUILT_GO2RUST FRESH_EVIDENCE_DIR" >&2; exit 2; }
+[[ $# == 2 || $# == 3 ]] || { echo "usage: $0 BUILT_GO2RUST FRESH_EVIDENCE_DIR [TestEncode|TestDecode]" >&2; exit 2; }
+root=${3-TestEncode}
+case "$root" in
+    TestEncode|TestDecode) ;;
+    *) echo "unsupported stock Ascii85 root: $root" >&2; exit 2 ;;
+esac
 compiler=$(realpath -e -- "$1")
 mkdir -- "$2"
 out=$(realpath -e -- "$2")
@@ -22,7 +27,6 @@ tests="$stock/encoding/ascii85/ascii85_test.go"
 fc95f73a46b89b1131d490b035c2320d3b79c50063b0e49303850756b5c8b282  encoding/ascii85/ascii85_test.go
 HASH
 )
-root=TestEncode
 goflag=-gcflags=all=-d=variablemakethreshold=0
 go test -p 1 -count=1 "$goflag" -run "^$root$" -v encoding/ascii85 >"$out/canonical-go.log" 2>&1
 go test -p 1 -count=1 "$goflag" -run "^$root$" -v "$prod" "$tests" >"$out/named-go.log" 2>&1

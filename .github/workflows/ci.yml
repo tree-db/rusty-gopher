@@ -404,6 +404,31 @@ jobs:
           path: ${{ steps.verify-ascii85-original-encode.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify original Ascii85 decoding
+        id: verify-ascii85-original-decode
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-ascii85-decode.XXXXXXXX")"
+          mkdir -- "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          if ! bash scripts/verify/verify-stock-ascii85-testencode.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence" TestDecode; then
+            for log in "$scratch"/evidence/*.log; do [[ ! -f "$log" ]] || tail -n 60 -- "$log"; done
+            exit 1
+          fi
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
+          (cd "$scratch/evidence"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
+          (cd "$scratch/evidence"; sha256sum --check --strict SHA256SUMS)
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >> "$GITHUB_OUTPUT"
+      - name: Archive original Ascii85 decoding Rust and receipts
+        if: steps.verify-ascii85-original-decode.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-ascii85-original-decode-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify-ascii85-original-decode.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go Tour channel fan-in on scoped OS threads
         id: verify-tour-fan-in
         timeout-minutes: 5
