@@ -163,42 +163,126 @@ func (e Emitter) defaultIntPackageAssignment(n *ast.AssignStmt) string {
 	return out.String()
 }
 
-// This new whole-command admission cannot inherit Rust's process status
-// for a possible zero integer divisor. Accept only an exact typed Go
-// constant known to be nonzero; ordinary signed overflow behavior remains
-// handled by wrapping_div/wrapping_rem. Keep the guard local to this lane.
-func (e Emitter) checkDefaultIntPackageDivisors(body *ast.BlockStmt) {
+// The private slots admit commands that formerly could not emit any Rust.
+// Do not inherit unchecked Rust runtime traps from unrelated lowerings.
+func (e Emitter) checkDefaultIntPackageOperands(body *ast.BlockStmt) {
 	if len(e.c.defaultIntPackageSlots) == 0 {
 		return
 	}
 	info := e.p.Info
+	const prefix = "plain int package slots require "
 	ast.Inspect(body, func(n ast.Node) bool {
-		var target, divisor ast.Expr
 		switch x := n.(type) {
 		case *ast.BinaryExpr:
-			if x.Op == token.QUO || x.Op == token.REM {
-				target, divisor = x, x.Y
+			switch x.Op {
+			case token.QUO, token.REM:
+				e.checkDefaultIntPackageDivisor(x, x.Y)
+			case token.SHL, token.SHR:
+				e.checkDefaultIntPackageShift(x.Y)
 			}
 		case *ast.AssignStmt:
-			if x.Tok == token.QUO_ASSIGN || x.Tok == token.REM_ASSIGN {
-				target, divisor = x.Lhs[0], x.Rhs[0]
+			switch x.Tok {
+			case token.QUO_ASSIGN, token.REM_ASSIGN:
+				e.checkDefaultIntPackageDivisor(x.Lhs[0], x.Rhs[0])
+			case token.SHL_ASSIGN, token.SHR_ASSIGN:
+				e.checkDefaultIntPackageShift(x.Rhs[0])
 			}
-		}
-		if divisor == nil {
-			return true
-		}
-		t := info.TypeOf(target)
-		if t == nil {
-			e.reject(divisor, "plain int package slots require typed arithmetic")
-		}
-		b, ok := types.Unalias(t).Underlying().(*types.Basic)
-		if !ok || b.Info()&types.IsInteger == 0 {
-			return true
-		}
-		v := info.Types[ast.Unparen(divisor)].Value
-		if v == nil || constant.ToInt(v).Kind() != constant.Int || constant.Sign(v) == 0 {
-			e.reject(divisor, "plain int package slots require a proved nonzero integer divisor")
+		case *ast.IndexExpr:
+			if !defaultIntPackageStaticIndex(info, x) {
+				e.reject(x, prefix+"a statically bounded array or constant-string index")
+			}
+		case *ast.SliceExpr:
+			e.reject(x, prefix+"no slicing")
+		case *ast.TypeAssertExpr:
+			e.reject(x, prefix+"no type assertions")
+		case *ast.StarExpr:
+			if !info.Types[x].IsType() {
+				e.reject(x, prefix+"no pointer dereference")
+			}
+		case *ast.SelectorExpr:
+			if sel := info.Selections[x]; sel != nil && sel.Indirect() {
+				e.reject(x, prefix+"no implicit pointer dereference")
+			}
+		case *ast.CallExpr:
+			f := ast.Unparen(x.Fun)
+			if info.Types[f].IsType() {
+				// Do not inherit length-dependent slice-to-array or
+				// slice-to-array-pointer conversions.
+				if _, ok := types.Unalias(info.TypeOf(x)).Underlying().(*types.Basic); !ok {
+					e.reject(x, prefix+"scalar conversions")
+				}
+				break
+			}
+			id, ok := f.(*ast.Ident)
+			if !ok {
+				e.reject(x, prefix+"direct function calls")
+				break
+			}
+			switch obj := info.Uses[id].(type) {
+			case *types.Func:
+				// Includes a local package function named len; never
+				// recognize a builtin by spelling.
+			case *types.Builtin:
+				if x.Fun != f && obj.Name() != "print" {
+					e.reject(x, prefix+"unparenthesized builtin calls")
+				}
+				switch obj.Name() {
+				case "print", "println", "panic", "cap", "len":
+				default:
+					e.reject(x, prefix+"supported scalar builtins")
+				}
+			default:
+				e.reject(x, prefix+"direct function calls")
+			}
 		}
 		return true
 	})
+}
+
+func defaultIntPackageStaticIndex(info *types.Info, x *ast.IndexExpr) bool {
+	v := info.Types[ast.Unparen(x.Index)].Value
+	if v == nil {
+		return false
+	}
+	i, exact := constant.Int64Val(constant.ToInt(v))
+	if !exact || i < 0 {
+		return false
+	}
+	if t := info.TypeOf(x.X); t != nil {
+		if a, ok := types.Unalias(t).Underlying().(*types.Array); ok {
+			return i < a.Len()
+		}
+	}
+	s := info.Types[ast.Unparen(x.X)].Value
+	return s != nil && s.Kind() == constant.String && i < int64(len(constant.StringVal(s)))
+}
+
+func (e Emitter) checkDefaultIntPackageDivisor(target, divisor ast.Expr) {
+	t := e.p.Info.TypeOf(target)
+	if t == nil {
+		e.reject(divisor, "plain int package slots require typed arithmetic")
+	}
+	b, ok := types.Unalias(t).Underlying().(*types.Basic)
+	if !ok || b.Info()&types.IsInteger == 0 {
+		return
+	}
+	v := e.p.Info.Types[ast.Unparen(divisor)].Value
+	if v == nil || constant.ToInt(v).Kind() != constant.Int || constant.Sign(v) == 0 {
+		e.reject(divisor, "plain int package slots require a proved nonzero integer divisor")
+	}
+}
+
+func (e Emitter) checkDefaultIntPackageShift(count ast.Expr) {
+	tv := e.p.Info.Types[ast.Unparen(count)]
+	if tv.Value != nil {
+		if v := constant.ToInt(tv.Value); v.Kind() == constant.Int && constant.Sign(v) >= 0 {
+			return
+		}
+	}
+	if tv.Type != nil {
+		if b, ok := types.Unalias(tv.Type).Underlying().(*types.Basic); ok && b.Info()&types.IsUnsigned != 0 {
+			return
+		}
+	}
+	e.reject(count, "plain int package slots require a proved nonnegative shift count")
 }

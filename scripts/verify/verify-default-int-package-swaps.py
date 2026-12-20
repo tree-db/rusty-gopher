@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -98,6 +99,60 @@ terminal = '''package main
 var a,b int
 func main(){ a,b=2,3; panic("line\\nnext\\n") }
 '''
+
+def specimen(body):
+    return 'package main\nvar a,b int\nfunc main(){'+body+'}\n'
+
+bounded_hazards = {
+    'negative-shift': (specimen('a,b=1,-1; a,b=a<<b,0'),
+                       b'panic: runtime error: negative shift amount\n', 'a proved nonnegative shift count'),
+    'negative-compound-shift': (specimen('a,b=1,2; n,k:=3,-1; n>>=k; println(n)'),
+                                b'panic: runtime error: negative shift amount\n', 'a proved nonnegative shift count'),
+    'array-index': (specimen('a,b=1,2; x:=[2]int{1,2}; a,b=x[b],0'),
+                    b'panic: runtime error: index out of range [2] with length 2\n', 'a statically bounded array or constant-string index'),
+    'slice-index': (specimen('a,b=1,2; x:=[]int{1,2}; a,b=x[b],0'),
+                    b'panic: runtime error: index out of range [2] with length 2\n', 'a statically bounded array or constant-string index'),
+    'string-index': (specimen('a,b=1,2; x:="ab"; a,b=int(x[b]),0'),
+                     b'panic: runtime error: index out of range [2] with length 2\n', 'a statically bounded array or constant-string index'),
+    'slice-bound': (specimen('a,b=1,3; x:=[]int{1,2}; a,b=len(x[:b]),0'),
+                    b'panic: runtime error: slice bounds out of range [:3] with capacity 2\n', 'no slicing'),
+    'nil-pointer': (specimen('a,b=1,2; var p *int; a,b=*p,0'),
+                    b'panic: runtime error: invalid memory address or nil pointer dereference\n', 'no pointer dereference'),
+    'negative-make': (specimen('a,b=1,-1; a,b=len(make([]int,b)),0'),
+                      b'panic: runtime error: makeslice: len out of range\n', 'supported scalar builtins'),
+    'parenthesized-len': (specimen('a,b=1,2; s:="ab"; a,b=(len)(s),0; println(a,b)'),
+                          b'2 0\n', 'unparenthesized builtin calls'),
+}
+shift_bounds = specimen("""
+ const count int = 2
+ a,b=3,-9
+ n:=uint(1)
+ a,b=a<<count,b>>n
+ println(a,b)
+ n=uint(100)
+ a,b=a<<n,b>>n
+ println(a,b)
+ k:=7
+ n=uint(3)
+ k<<=n
+ println(k)
+""")
+static_access = specimen(r"""
+ a,b=1,2
+ x:=[2]int{17,21}
+ x[0] = b
+ a,b=x[0]+x[1],int("\xffa"[0])
+ println(a,b)
+ s:="é"
+ a,b=len(s),0
+ println(a,b)
+""")
+shadow_len = """package main
+var a,b int
+func len(v int)int{return v+5}
+func main(){ a,b=1,2; a,b=(len)(b),0; println(a,b) }
+"""
+
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     tools, home, empty = (work / x for x in ('tools', 'home', 'empty'))
@@ -124,6 +179,11 @@ with tempfile.TemporaryDirectory() as tmp:
         ('zero-rem', zero_rem, False, (2, b'', b'panic: runtime error: integer divide by zero\n')),
         ('zero-compound', zero_compound, False, (2, b'', b'panic: runtime error: integer divide by zero\n')),
         ('known-nonzero', nonzero, True, (0, b'', b'4 1\n-9223372036854775808 0\n')),
+        ('known-shifts', shift_bounds, True, (0, b'', b'12 -5\n0 -1\n56\n')),
+        ('static-access', static_access, True, (0, b'', b'23 255\n2 0\n')),
+        ('shadowed-len', shadow_len, True, (0, b'', b'7 0\n')),
+        *((name, src, False, (0 if name == 'parenthesized-len' else 2, b'', err))
+          for name, (src, err, _) in bounded_hazards.items()),
     ):
         source, crate = (work / (name + suffix) for suffix in ('-go', '-rust'))
         source.mkdir()
@@ -137,7 +197,12 @@ with tempfile.TemporaryDirectory() as tmp:
         run(['go','build','-p','1','-o',exe,'.'],cwd=source)
         native = run([exe], status=None)
         exe.unlink()
-        if expected:
+        if name == 'nil-pointer':
+            assert native.returncode == 2 and not native.stdout
+            assert re.fullmatch(re.escape(expected[2]) +
+                                rb'\[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x[0-9a-f]+\]\n',
+                                native.stderr), native
+        elif expected:
             assert (native.returncode,native.stdout,native.stderr)==expected,(name,native)
         else:
             assert native.returncode == 0 and not native.stdout
@@ -153,6 +218,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert 'plain int package slots mix calls with potentially trapping operands' in diag['detail']
             if name.startswith('zero-'):
                 assert diag['detail']=='plain int package slots require a proved nonzero integer divisor'
+            if name in bounded_hazards:
+                assert diag['detail']=='plain int package slots require '+bounded_hazards[name][2],(name,diag)
             print(name,'native accepted, translation refused atomically:',diag['detail'])
             continue
         assert result.returncode == 0,(name,result.stderr)
