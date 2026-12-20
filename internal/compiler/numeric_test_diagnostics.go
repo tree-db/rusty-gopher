@@ -7,6 +7,18 @@ import (
 	"go/types"
 )
 
+// A nominal integer's String and Error hooks are not used by Go fmt's
+// bare decimal %d. An actual Format method may override even this verb.
+func (e Emitter) plainNominalDecimal(t types.Type) bool {
+	t = types.Unalias(t)
+	if n := e.nominalScalar(t); n != nil {
+		b := n.Underlying().(*types.Basic)
+		return b.Info()&types.IsInteger != 0 && b.Kind() != types.Uintptr &&
+			types.NewMethodSet(t).Lookup(nil, "Format") == nil
+	}
+	return false
+}
+
 // Go's bare %#v presents unsigned integers as prefixed hexadecimal,
 // even when a named value implements String (but not GoString or
 // Formatter). Decimal deliberately does not use String methods.

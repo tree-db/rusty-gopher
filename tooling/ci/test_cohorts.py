@@ -350,6 +350,29 @@ print("done", flush=True)
             with self.assertRaisesRegex(ValueError, "opening prefix completed too soon"):
                 replay["validate_causal_timing"]("channel-synchronization", out, events, elapsed)
 
+    def test_channel_late_newline_cannot_hide_visible_completion_bytes(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        timed = runpy.run_path(str(m.ROOT/"scripts/verify/verify-timed-workers.py"))
+        cases = (
+            ('print("working...done", end="", flush=True)\ntime.sleep(1.06)\nprint(flush=True)', True),
+            ('print("working...", end="", flush=True)\ntime.sleep(0.25)\n'
+             'print("d", end="", flush=True)\ntime.sleep(1.06)\nprint("one", flush=True)', False),
+        )
+        with tempfile.TemporaryDirectory() as d:
+            for source, same_read in cases:
+                with self.subTest(same_read=same_read):
+                    status, out, err, elapsed, events = replay["capture_timed_output"](
+                        (sys.executable, "-c", "import time\n"+source), Path(d), {}, "channel-synchronization")
+                    timed["observe"]("channel-synchronization", (status, out, err), elapsed/1e9)
+                    prefix = events["stdout_prefix_observation_ns"]
+                    suffix = events["stdout_first_suffix_observation_ns"]
+                    # The superseded complete-line delay would pass both cases.
+                    replay["require_delay"]("channel-synchronization", "line control", prefix[0],
+                                            events["stdout_line_observations_ns"][0])
+                    self.assertEqual(suffix[0] == prefix[0], same_read)
+                    with self.assertRaisesRegex(ValueError, "opening prefix completed too soon"):
+                        replay["validate_causal_timing"]("channel-synchronization", out, events, elapsed)
+
     def test_causal_rows_require_each_profile_and_preserve_order_checks(self):
         # Drive the current report reader with a real frozen identity set.
         # Outputs here are schema/edge controls, not qualifications of a compiler.
@@ -403,6 +426,7 @@ print("done", flush=True)
                     row["stdout_line_observations_ns"] = good_times
                 elif row["id"] == "channel-synchronization":
                     row["stdout_prefix_observation_ns"] = [1_000_000, 0]
+                    row["stdout_first_suffix_observation_ns"] = [1_004_000_000, 998_000_000]
                     row["stdout_line_observations_ns"] = [[1_004_000_000, 998_000_000]]
                 else:
                     row["stdout_line_observations_ns"] = [
@@ -447,6 +471,15 @@ print("done", flush=True)
             with self.assertRaisesRegex(ValueError, "missing opening prefix timing"):
                 m.tutorial_behavior(out, admitted, {"hello-world"})
             channel["stdout_prefix_observation_ns"] = prior
+            suffix = channel.pop("stdout_first_suffix_observation_ns")
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "missing first suffix byte timing"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            channel["stdout_first_suffix_observation_ns"] = [2_000_000, 1_500_000]
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "opening prefix completed too soon"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            channel["stdout_first_suffix_observation_ns"] = suffix
             pool = next(r for r in behavior_rows if r["id"] == "worker-pools")
             prior = pool["stdout_line_observations_ns"]
             pool["stdout_line_observations_ns"] = [prior[0], [45_000_000, 30_000_000], *prior[2:]]

@@ -98,8 +98,13 @@ def capture_timed_output(command, cwd, env, slug):
                         if len(buffer) > STREAM_CAP:
                             raise ValueError(f"{slug}: bounded transcript exceeded")
                         if pipe is child.stdout:
-                            if prefix and before < len(prefix) <= len(buffer) and buffer.startswith(prefix):
-                                timing["stdout_prefix_observation_ns"] = [observed, last_quiet]
+                            if prefix and buffer.startswith(prefix):
+                                boundary = len(prefix)
+                                if before < boundary <= len(buffer):
+                                    timing["stdout_prefix_observation_ns"] = [observed, last_quiet]
+                                if before <= boundary < len(buffer):
+                                    # Completion starts at the first suffix byte, not LF.
+                                    timing["stdout_first_suffix_observation_ns"] = [observed, last_quiet]
                             observations.extend([[observed, last_quiet] for _ in range(part.count(b"\n"))])
             remaining = deadline - time.monotonic_ns()
             if remaining <= 0:
@@ -142,10 +147,13 @@ def validate_causal_timing(slug, stdout, timing, elapsed):
         raise ValueError(f"{slug}: missing or incomplete per-line timing evidence")
     if slug == "channel-synchronization":
         prefix = timing.get("stdout_prefix_observation_ns")
+        suffix = timing.get("stdout_first_suffix_observation_ns")
         if prefix is None or stdout != CHANNEL_PREFIX + b"done\n":
             raise ValueError(f"{slug}: missing opening prefix timing evidence")
-        validate_observations(slug, [prefix, samples[0]], elapsed)
-        require_delay(slug, "opening prefix", prefix[0], samples[0])
+        if suffix is None:
+            raise ValueError(f"{slug}: missing first suffix byte timing evidence")
+        validate_observations(slug, [prefix, suffix, samples[0]], elapsed)
+        require_delay(slug, "opening prefix", prefix[0], suffix)
         return
     validate_observations(slug, samples, elapsed)
     starts, completed = {}, set()
