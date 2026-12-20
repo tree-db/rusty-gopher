@@ -1325,6 +1325,7 @@ type Emitter struct {
 	checkedPointerValueMethods bool
 	mutableRecordEmission bool
 	pureCursor *pureByteCursor
+	borrowedByteLeaf *borrowedByteLeafRange
 
 	byteFillLoop *ast.RangeStmt
 	byteRangeCounts map[*ast.RangeStmt]byteRangeCount
@@ -4191,6 +4192,10 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		}
 		bind(n.Key, m.Key(), "_gri")
 		bind(n.Value, m.Elem(), "_grvalue")
+	} else if plan := e.borrowedByteLeaf; plan != nil && plan.loop == n {
+		fmt.Fprintf(&b, "%s: for (_g_offset, _grvalue) in _g_leaf_bytes.iter().copied().enumerate() {\nlet _gri = _g_offset as i64;\n", label)
+		bind(n.Key, types.Typ[types.Int], "_gri")
+		bind(n.Value, types.Typ[types.Byte], "_grvalue")
 	} else if source := e.immutableByteRangeSource(n.X); source != nil {
 		// Preserve normal conversion validation and adapter accounting.
 		_ = e.eval(n.X, nil)
@@ -5079,6 +5084,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.byteRangeCounts = e.planByteRangeCounts(f, sig)
 	e.stringMismatchRanges = e.planStringMismatchRanges(f, sig)
 	e.pureCursor = e.planPureByteCursor(f, sig)
+	e.borrowedByteLeaf = e.planBorrowedByteLeafRange(f, sig)
 	e.byteLoopMoves = e.planByteLoopMoves(f, sig)
 	e.terminalByteAppend, e.terminalWordAppend = nil, nil
 	e.terminalByteForward = e.planTerminalByteForward(f, sig)
@@ -5312,6 +5318,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	code = receiverSlot + scalarParamSlots.String() + resultDecls.String() + code
 	if e.pureCursor != nil {
 		code = name(e.pureCursor.v.Name()) + ".with_values(|mut _g_byte_cursor| {\n" + code + "})\n"
+	} else if e.borrowedByteLeaf != nil {
+		v := e.borrowedByteLeaf.source
+		code = e.object(v, v.Name()) + ".with_values(|_g_leaf_bytes| {\n" + code + "})\n"
 	}
 	if hasExample {
 		if e.exampleStreamClosePlan != nil {

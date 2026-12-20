@@ -1,0 +1,34 @@
+use go2rust_output::{go_io,MODULE as v,go_slice::Slice};
+use std::{hint::black_box, time::Instant};
+fn inputs(k:&str,j:usize)->Slice<u8> {
+ let n=match k {"one"=>1,"two"=>2,"five"|"offset"=>5,"nine"|"overflow"=>9,"short"=>7,"nonminimal"=>4,_=>unreachable!()};
+ let mut b:Vec<_>=(0..n).map(|i|(((i*17+j*11)&127)|128) as u8).collect();
+ b[n-1]=((j*11)%127+1) as u8;
+ if k=="short"||k=="overflow" {b[n-1]|=128;}
+ if k=="nonminimal" {b[n-1]=0;}
+ if k=="offset" { let mut c=vec![0u8;n+12];c[4..4+n].copy_from_slice(&b);Slice::literal(c).view(Some(4),Some(4+n),Some(4+n+3)) } else { Slice::literal(b) }
+}
+fn main(){
+ let a:Vec<_>=std::env::args().collect();
+ let n=a[2].parse::<usize>().unwrap();if a[1]=="stream1"||a[1]=="stream5" {
+  let k=if a[1]=="stream1"{"one"}else{"five"};
+  let input:Vec<_>=(0..64).map(|i|inputs(k,i).to_vec()).collect();
+  let mut raw=Vec::new();for i in 0..n {raw.extend_from_slice(&input[i&63]);}
+  let rd=go_io::new_bytes_reader(Slice::literal(raw)).as_byte_reader();
+  let mut sum=0u64;let t=Instant::now();
+  for _ in 0..n {let (x,e)=v::g_ReadUvarint(black_box(rd.clone())); assert!(e.is_none());sum=sum.wrapping_add(x);}
+  println!("{} {}",t.elapsed().as_nanos(),black_box(sum));return;
+ }
+ let inputs:Vec<_>=(0..64).map(|i|inputs(&a[1],i)).collect();
+ let mut sum=0u64;let t=Instant::now();
+ for i in 0..n {
+  let (x,m,e)=v::g_FromUvarint(black_box(inputs[i&63].clone()));
+  let code=if let Some(e)=e {
+     if v::g_ErrUnderflow.with(|p|std::rc::Rc::ptr_eq(p.as_ref().unwrap(),&e)){1}
+     else if v::g_ErrNotMinimal.with(|p|std::rc::Rc::ptr_eq(p.as_ref().unwrap(),&e)){2}
+     else if v::g_ErrOverflow.with(|p|std::rc::Rc::ptr_eq(p.as_ref().unwrap(),&e)){3}else{panic!("unexpected error")}
+  } else {0};
+  sum=sum.wrapping_add(x^(m as u64)^code);
+ }
+ println!("{} {}",t.elapsed().as_nanos(),black_box(sum));
+}
