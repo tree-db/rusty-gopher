@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "diagnostics.go",
+      "rust": "src/ported/diagnostics.rs",
+      "package": "example.invalid/utf-diagnostics",
+      "role": "production",
+      "sha256": "60f9b5761d7dbcc4d1375876636d6661fa7715fdc7c8a0f05bf2217b78527733"
+    },
+    {
+      "go": "diagnostics_test.go",
+      "rust": "src/ported/diagnostics_test.rs",
+      "package": "example.invalid/utf-diagnostics",
+      "role": "test",
+      "sha256": "7f0dbd54d29b9845876119dff33f8fb75e294284904e293e92bb3d09fde435b6"
+    }
+  ],
+  "not_selected": null
+}
