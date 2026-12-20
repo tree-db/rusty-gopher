@@ -8,6 +8,7 @@ on:
       - 'scripts/verify/verify-lexical-integer-ranges.sh'
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
       - 'scripts/verify/verify-official-func7.sh'
+      - 'scripts/verify/verify-ordered-scalar-command.sh'
       - 'scripts/verify/verify-official-compos-controls.sh'
       - 'scripts/verify/verify-default-int-package-swaps.py'
       - '.github/workflows/official-go-testdir.yml'
@@ -41,6 +42,7 @@ jobs:
           bash scripts/verify/verify-lexical-integer-ranges.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-immediate-scalar-closure.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-official-func7.sh "$RUNNER_TEMP/go2rust" || failed=1
+          bash scripts/verify/verify-ordered-scalar-command.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-official-compos-controls.sh "$RUNNER_TEMP/go2rust" || failed=1
           python3 -IB scripts/verify/verify-default-int-package-swaps.py "$RUNNER_TEMP/go2rust" || failed=1
           for name in cohort supplement; do
