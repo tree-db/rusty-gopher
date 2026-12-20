@@ -61,6 +61,7 @@ type Compiler struct {
 	officialRundirCase string
 	officialRundirInputs map[string][]byte
 	closedPackageInit *closedPackageInitPlan
+	eagerScalarPrintlnSites map[*ast.CallExpr]bool
 	defaultIntPackageSlots map[*types.Var]bool
 	defaultIntPackagePanics map[*ast.CallExpr]string
 	orderedScalarCommand *orderedScalarCommand
@@ -1362,6 +1363,7 @@ type Emitter struct {
 	recursiveAnyClosureBody bool
 	closedScalarSwitches *closedScalarSwitchPlan
 	ordinaryAnyGuardedAssertion *ast.TypeAssertExpr
+	namedSliceLengthBuiltin *ast.CallExpr
 	pathDotReturn *ast.ReturnStmt
 	pathDotParam *types.Var
 	checkedPointerValueMethods bool
@@ -1863,6 +1865,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 			e.reject(f.Type, "pointer fields are not lowered")
 		}
 		ft := e.p.Info.TypeOf(f.Type)
+		if e.ordinaryAnyType(ft) {
+			e.reject(f.Type, "retaining ordinary closed any in a record field is not lowered")
+		}
 		if e.scalarIface(ft) != nil {
 			e.reject(f.Type, "retaining a scalar interface in a record field is not lowered")
 		}
@@ -2482,6 +2487,21 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if mixedRecordTypes(lt, rt) {
 			e.reject(n, "mixed named and anonymous record comparison is not lowered")
+		}
+		if e.ordinaryAnyType(lt) || e.ordinaryAnyType(rt) {
+			side, nilSide := n.X, n.Y
+			if e.nilLiteral(side) {
+				side, nilSide = nilSide, side
+			}
+			if !e.ordinaryAnyType(info.TypeOf(side)) || !e.nilLiteral(nilSide) ||
+				(n.Op != token.EQL && n.Op != token.NEQ) {
+				e.reject(n, "ordinary closed any comparison supports only == nil or != nil")
+			}
+			code := "(" + e.eval(side, nil) + ").is_nil()"
+			if n.Op == token.NEQ {
+				return "!" + code
+			}
+			return code
 		}
 		if e.recursiveAnyType(lt) || e.recursiveAnyType(rt) {
 			return e.recursiveAnyNilComparison(n)
@@ -3659,13 +3679,19 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && info.Uses[id] == types.Universe.Lookup("print") {
 			return e.builtinDebugPrint(n, false)
 		}
-		// Normalize only the builtin value form of new, as recognized by
-		// the array and eager-scalar planners. Keep original AST nodes for
-		// all typed lookups and leave unrelated builtin dispatch unchanged.
+		// Accept a parenthesized spelling only where the typed planning and
+		// normal builtin emitter agree. Preserve original typed AST nodes.
 		builtinFun := n.Fun
-		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && info.Uses[id] == types.Universe.Lookup("new") &&
-			len(n.Args) == 1 && info.Types[ast.Unparen(n.Args[0])].IsValue() {
-			builtinFun = id
+		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
+			obj := info.Uses[id]
+			switch {
+			case obj == types.Universe.Lookup("new") && len(n.Args) == 1 && info.Types[ast.Unparen(n.Args[0])].IsValue():
+				builtinFun = id
+			case obj == types.Universe.Lookup("len") && e.namedSliceLengthBuiltin == n:
+				builtinFun = id
+			case obj == types.Universe.Lookup("println") && e.c.eagerScalarPrintlnSites[n]:
+				builtinFun = id
+			}
 		}
 		if id, ok := builtinFun.(*ast.Ident); ok {
 			if b, ok := info.Uses[id].(*types.Builtin); ok {
@@ -5242,6 +5268,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	fn := e.p.Info.Defs[f.Name].(*types.Func)
 	sig := fn.Type().(*types.Signature)
+	if e.production() && e.genericName == "" && sig.Recv() != nil {
+		if n := e.nominalSlice(types.Unalias(sig.Recv().Type())); n != nil &&
+			types.Identical(n.Underlying().(*types.Slice).Elem(), types.Typ[types.Int]) {
+			e.namedSliceLengthBuiltin = typedNamedSliceLengthCall(e.p.Info, f, n, sig)
+		}
+	}
 	helper := e.c.testHelpers[fn]
 	if helper != nil {
 		e.testContext = "_g_test_ctx"

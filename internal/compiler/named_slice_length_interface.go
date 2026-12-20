@@ -33,11 +33,6 @@ func (e Emitter) admitNamedSliceLengthMethod(t types.Type, plan *scalarInterface
 
 func (e Emitter) provedNamedSliceLengthBody(n *types.Named, f *types.Func) bool {
 	sig := f.Type().(*types.Signature)
-	if sig.Recv() == nil || !types.Identical(sig.Recv().Type(), n) ||
-		sig.Params().Len() != 0 || sig.Results().Len() != 1 ||
-		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) {
-		return false
-	}
 	p := e.c.pkgs[n.Obj().Pkg().Path()]
 	if p == nil || e.c.testOnly[p.ImportPath] {
 		return false
@@ -49,27 +44,36 @@ func (e Emitter) provedNamedSliceLengthBody(n *types.Named, f *types.Func) bool 
 		}
 		for _, raw := range file.Decls {
 			decl, _ := raw.(*ast.FuncDecl)
-			if decl == nil || p.Info.Defs[decl.Name] != f || decl.Body == nil || len(decl.Body.List) != 1 {
-				continue
+			if decl != nil && p.Info.Defs[decl.Name] == f {
+				return typedNamedSliceLengthCall(p.Info, decl, n, sig) != nil
 			}
-			ret, _ := decl.Body.List[0].(*ast.ReturnStmt)
-			if ret == nil || len(ret.Results) != 1 {
-				return false
-			}
-			call, _ := ast.Unparen(ret.Results[0]).(*ast.CallExpr)
-			if call == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
-				return false
-			}
-			builtin, _ := ast.Unparen(call.Fun).(*ast.Ident)
-			recv, _ := ast.Unparen(call.Args[0]).(*ast.Ident)
-			if builtin != nil && recv != nil && p.Info.Uses[builtin] == types.Universe.Lookup("len") &&
-				p.Info.Uses[recv] == sig.Recv() {
-				return true
-			}
-			return false
 		}
 	}
 	return false
+}
+
+func typedNamedSliceLengthCall(info *types.Info, decl *ast.FuncDecl, n *types.Named, sig *types.Signature) *ast.CallExpr {
+	if sig.Recv() == nil || !types.Identical(sig.Recv().Type(), n) ||
+		sig.Params().Len() != 0 || sig.Results().Len() != 1 ||
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) ||
+		decl.Body == nil || len(decl.Body.List) != 1 {
+		return nil
+	}
+	ret, _ := decl.Body.List[0].(*ast.ReturnStmt)
+	if ret == nil || len(ret.Results) != 1 {
+		return nil
+	}
+	call, _ := ast.Unparen(ret.Results[0]).(*ast.CallExpr)
+	if call == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+		return nil
+	}
+	builtin, _ := ast.Unparen(call.Fun).(*ast.Ident)
+	recv, _ := ast.Unparen(call.Args[0]).(*ast.Ident)
+	if builtin == nil || recv == nil || info.Uses[builtin] != types.Universe.Lookup("len") ||
+		info.Uses[recv] != sig.Recv() {
+		return nil
+	}
+	return call
 }
 
 func (e Emitter) boxNamedSliceHeader(x ast.Expr, got types.Type, p *scalarInterfacePlan) (string, bool) {
