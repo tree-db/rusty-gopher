@@ -584,6 +584,7 @@ type Compiler struct {
 	nominalStringerPrints map[*ast.CallExpr]*nominalStringerPrintSite
 	nominalTextErrors map[*ast.CallExpr]*types.Func
 	terminalTextPanicSites map[*ast.CallExpr]*ast.CallExpr
+	terminalIntegerPanicSites map[*ast.CallExpr]string
 	unprovedTextPanicSites map[*ast.CallExpr]bool
 	usesTerminalTextPanic bool
 
@@ -3542,6 +3543,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + initializer + ")"
 					}
 				case "panic":
+					if out := e.terminalIntegerPanic(n); out != "" {
+						return out
+					}
 					if out := e.terminalTextPanic(n); out != "" {
 						return out
 					}
@@ -5462,6 +5466,7 @@ func (c *Compiler) emit() {
 	c.collectStaticNominalStringMaps()
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
+	c.collectTerminalIntegerPanics()
 	c.collectHexDecodeStrings()
 	c.qualifyHexDecodeString()
 	c.collectTaggedErrors()

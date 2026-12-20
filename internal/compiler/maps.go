@@ -514,6 +514,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "static defer graph mixes calls with potentially trapping operands")
 			case e.c.builtinPrintlnOrder:
 				e.checkSiblingTrapOrder(group, "builtin println graph mixes calls with potentially trapping operands")
+			case len(e.c.terminalIntegerPanicSites) != 0:
+				e.checkSiblingTrapOrder(group, "terminal integer panic graph mixes calls with potentially trapping operands")
 			case e.c.stringCursorOrder:
 				// An ordinary helper/callback can reach an adapter even when
 				// this operand contains no imported call at all.
