@@ -83,6 +83,40 @@ fn dense_decoys_and_first_match_order() {
     check(&high_byte, &[0, 0xff, 0x81]);
 }
 #[test]
+fn sparse_prefix_ends_at_the_first_candidate_block() {
+    for lead in [0, 1, 0x7f, 0x80, 0xff] {
+        let needle = [lead, b'q', lead, b'r', b's'];
+        for count in [512, 513, 527, 528, 529, 543, 544, 545, 1024, 8193] {
+            let len = count + needle.len() - 1;
+            let no_lead = lead ^ 1;
+            let mut hay = vec![no_lead; len];
+            check(&hay, &needle);
+            let last = count - 1;
+            for at in [16, 46, 47, 48, 49, 79, 80, 81, last - 1, last] {
+                hay.fill(no_lead);
+                hay[at..at + needle.len()].copy_from_slice(&needle);
+                check(&hay, &needle);
+
+                // This prior lead is not a match; the wider skip must still
+                // hand the entire block back to the ordinary exact scanner.
+                hay[at.saturating_sub(17)] = lead;
+                check(&hay, &needle);
+            }
+
+            // Unlike check(&backing[1..]), the view keeps the odd base
+            // offset when the actual translated runtime searches it.
+            let backing = [no_lead]
+                .into_iter()
+                .chain(hay)
+                .chain([no_lead])
+                .collect::<Vec<_>>();
+            let view = Str::new(&backing).view(Some(1), Some(backing.len() - 1));
+            assert_eq!(strings_index(view, Str::new(&needle)), last as i64);
+        }
+    }
+}
+
+#[test]
 fn randomized_byte_exact_reference() {
     let mut seed = 0x61dda1b5d901387du64;
     let mut next = || {
