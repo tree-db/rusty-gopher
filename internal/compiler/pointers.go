@@ -39,6 +39,27 @@ func (e Emitter) ptrElem(t types.Type) *types.Named {
 	return v
 }
 
+// Only compiler-owned plain records with known positive Go size may use
+// shared Ptr<T> slot identity here. In particular zero-size allocations
+// may legally compare equal in Go and remain outside this path.
+func (e Emitter) nonzeroPlainRecordPointer(t types.Type) bool {
+	n := e.ptrElem(t)
+	if n == nil || n.TypeParams().Len() != 0 {
+		return false
+	}
+	st, ok := n.Underlying().(*types.Struct)
+	if !ok || st.NumFields() == 0 {
+		return false
+	}
+	for i := 0; i < st.NumFields(); i++ {
+		f := st.Field(i)
+		if f.Name() == "_" || st.Tag(i) != "" || !genericScalar(types.Unalias(f.Type())) {
+			return false
+		}
+	}
+	return true
+}
+
 // Builtin scalar objects have a nonzero Go size, including empty string
 // values. Their identity can be represented by a shared owned slot. Do not
 // widen the existing named receiver, pointer-field or I/O method paths.
