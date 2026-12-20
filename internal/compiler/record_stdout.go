@@ -25,6 +25,19 @@ func recordStdoutScalar(t types.Type) bool {
 // Only types expressed by the ordinary scalar record and named-record
 // pointer ABIs. Format, String, Error and promoted dispatch are not modeled.
 func recordStdoutType(p *Package, t types.Type) recordStdoutShape {
+	// Other formatting adapters still consume the scalar-only proof.
+	return recordStdoutTypeWith(p, t, false, false)
+}
+
+func (c *Compiler) recordStdoutType(p *Package, t types.Type) recordStdoutShape {
+	row := t
+	if ptr, ok := t.(*types.Pointer); ok {
+		row = ptr.Elem()
+	}
+	return recordStdoutTypeWith(p, t, c.jsonV2CertifiedRecord(row), true)
+}
+
+func recordStdoutTypeWith(p *Package, t types.Type, tagged, slices bool) recordStdoutShape {
 	if t == nil {
 		return recordStdoutShape{}
 	}
@@ -33,6 +46,8 @@ func recordStdoutType(p *Package, t types.Type) recordStdoutShape {
 		pointer = true
 		t = ptr.Elem()
 	}
+	// JSON tags do not affect default fmt formatting. Admit tagged rows
+	// only when an independent JSON codec proof already allows the row.
 	// Existing pointer lowering requires a direct named package record.
 	if n, ok := t.(*types.Named); ok {
 		obj := n.Obj()
@@ -51,18 +66,19 @@ func recordStdoutType(p *Package, t types.Type) recordStdoutShape {
 	}
 	for i := 0; i < row.NumFields(); i++ {
 		f := row.Field(i)
-		if f.Name() == "_" || f.Embedded() || row.Tag(i) != "" || !recordStdoutScalar(f.Type()) {
+		if f.Name() == "_" || f.Embedded() || (row.Tag(i) != "" && !tagged) ||
+			(!recordStdoutScalar(f.Type()) && (!slices || plainSlicePrintElem(f.Type()) == types.Invalid)) {
 			return recordStdoutShape{}
 		}
 	}
 	return recordStdoutShape{row, pointer}
 }
 
-func recordPrintlnArgs(p *Package, n *ast.CallExpr) bool {
+func (c *Compiler) recordPrintlnArgs(p *Package, n *ast.CallExpr) bool {
 	hasRecord := false
 	for _, a := range n.Args {
 		t := p.Info.TypeOf(a)
-		if recordStdoutType(p, t).row != nil {
+		if c.recordStdoutType(p, t).row != nil {
 			hasRecord = true
 		} else if !recordStdoutScalar(t) {
 			return false
@@ -98,7 +114,7 @@ func (c *Compiler) collectRecordPrints() {
 					}
 					if stmt, ok := node.(*ast.ExprStmt); ok {
 						if n, ok := ast.Unparen(stmt.X).(*ast.CallExpr); ok && !n.Ellipsis.IsValid() &&
-							plainPrintlnIdentity(c.standardImportedFunc(p, n)) && recordPrintlnArgs(p, n) {
+							plainPrintlnIdentity(c.standardImportedFunc(p, n)) && c.recordPrintlnArgs(p, n) {
 							c.recordPrints[n] = scope
 						}
 					}
@@ -110,6 +126,17 @@ func (c *Compiler) collectRecordPrints() {
 }
 
 func recordStdoutRow(b *strings.Builder, st *types.Struct) {
+	emitRecordStdoutRow(b, st)
+}
+
+func (e Emitter) recordStdoutRow(b *strings.Builder, st *types.Struct) {
+	if emitRecordStdoutRow(b, st) {
+		e.c.usesSlice, e.c.usesPlainSlicePrint = true, true
+	}
+}
+
+func emitRecordStdoutRow(b *strings.Builder, st *types.Struct) bool {
+	usesSlices := false
 	b.WriteString("_g_record_out.push(b'{'); ")
 	for i := 0; i < st.NumFields(); i++ {
 		if i != 0 {
@@ -117,13 +144,23 @@ func recordStdoutRow(b *strings.Builder, st *types.Struct) {
 		}
 		f := st.Field(i)
 		field := "_g_record." + name(f.Name())
-		if goStr(f.Type()) {
-			fmt.Fprintf(b, "_g_record_out.extend_from_slice(%s.bytes()); ", field)
-		} else {
-			fmt.Fprintf(b, "_g_record_out.extend_from_slice(%s.to_string().as_bytes()); ", field)
+		switch plainSlicePrintElem(f.Type()) {
+		case types.Int:
+			usesSlices = true
+			fmt.Fprintf(b, "crate::go_slice::append_print_ints(&mut _g_record_out, &%s); ", field)
+		case types.String:
+			usesSlices = true
+			fmt.Fprintf(b, "crate::go_slice::append_print_strings(&mut _g_record_out, &%s); ", field)
+		default:
+			if goStr(f.Type()) {
+				fmt.Fprintf(b, "_g_record_out.extend_from_slice(%s.bytes()); ", field)
+			} else {
+				fmt.Fprintf(b, "_g_record_out.extend_from_slice(%s.to_string().as_bytes()); ", field)
+			}
 		}
 	}
 	b.WriteString("_g_record_out.push(b'}'); ")
+	return usesSlices
 }
 
 func (e Emitter) emitRecordPrintln(s *ast.ExprStmt) string {
@@ -165,15 +202,15 @@ func (e Emitter) emitRecordPrintln(s *ast.ExprStmt) string {
 		}
 		t := e.p.Info.TypeOf(a)
 		arg := fmt.Sprintf("_g_record_arg%d", i)
-		shape := recordStdoutType(e.p, t)
+		shape := e.c.recordStdoutType(e.p, t)
 		switch {
 		case shape.pointer:
 			fmt.Fprintf(&out, "if %s.is_nil() { _g_record_out.extend_from_slice(b\"<nil>\"); } else { _g_record_out.push(b'&'); %s.with(|_g_record| { ", arg, arg)
-			recordStdoutRow(&out, shape.row)
+			e.recordStdoutRow(&out, shape.row)
 			out.WriteString("}); } ")
 		case shape.row != nil:
 			fmt.Fprintf(&out, "{ let _g_record = &%s; ", arg)
-			recordStdoutRow(&out, shape.row)
+			e.recordStdoutRow(&out, shape.row)
 			out.WriteString("} ")
 		case goStr(t):
 			fmt.Fprintf(&out, "_g_record_out.extend_from_slice(%s.bytes()); ", arg)

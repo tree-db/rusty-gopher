@@ -2052,6 +2052,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if code := e.emitJSONV2DecodeIndex(n); code != "" {
+			return code
+		}
 		if b := e.borrowedByteRead; b != nil && b.index == n {
 			return "(" + e.object(b.view, b.view.Name()) + ").get(" + e.index(n.Index) + ")"
 		}
@@ -4297,6 +4300,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if code, ok := e.emitJSONV2Any(s); ok { return code }
 	if code := e.emitClosedScalarSwitch(s); code != "" {
 		return code
 	}
@@ -5557,7 +5561,7 @@ func (c *Compiler) emit() {
 		top.WriteString("#![cfg(test)]\n")
 	}
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
-	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
+	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable(c.jsonV2Buffer != nil && len(c.jsonV2Buffer.anyStmts) != 0))
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
 	if c.pushSeqGraph() {
@@ -6534,8 +6538,11 @@ func (c *Compiler) publish(out, mode string) error {
 	return os.Rename(tmp, dst)
 }
 
-func printTable() string {
+func printTable(shared bool) string {
 	var b strings.Builder
+	if shared {
+		b.WriteString("pub(crate) ")
+	}
 	b.WriteString("fn is_go_print(r: u32) -> bool { matches!(r, ")
 	sep := ""
 	for low := rune(0); low <= 0x10ffff; low++ {

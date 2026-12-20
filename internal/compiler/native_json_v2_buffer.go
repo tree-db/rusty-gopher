@@ -36,7 +36,10 @@ const (
 )
 
 type jsonV2BufferSite struct {
+	decodeIndexes map[*ast.IndexExpr]jsonV2DecodeIndex
 	dest   *types.Var // MarshalWrite buffer
+	decode ast.Expr  // directly addressed zero record for Unmarshal
+	decodeReader bool // exact strings.NewReader of site.arg
 	result *types.Var // Marshal byte slice, observed only by string conversions
 	mapv   *types.Var
 	arg    ast.Expr
@@ -48,6 +51,12 @@ type jsonV2BufferPlan struct {
 	imports      map[*ast.ImportSpec]bool
 	sites        map[*ast.AssignStmt]jsonV2BufferSite
 	wrote        bool
+	read         bool
+	readReader   bool
+	readBytes    bool
+	decodeIndexes map[*ast.IndexExpr]jsonV2DecodeIndex
+	anyEmitted   bool
+	anyStmts     map[ast.Stmt]jsonV2AnyOp
 	marshalKinds jsonV2MarshalKind
 	records      map[*types.Named]bool
 }
@@ -372,7 +381,7 @@ func (c *Compiler) collectJSONV2Buffers() {
 	if c.pkgs[jsonV2BufferPath] != nil || c.pkgs["bytes"] != nil || c.heapProfileName != "" || len(c.jsonV2BufferPackages) == 0 {
 		return
 	}
-	plan := &jsonV2BufferPlan{imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{}, records: map[*types.Named]bool{}}
+	plan := &jsonV2BufferPlan{imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{}, records: map[*types.Named]bool{}, anyStmts: map[ast.Stmt]jsonV2AnyOp{}, decodeIndexes: map[*ast.IndexExpr]jsonV2DecodeIndex{}}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p.ForTest != "" || c.testOnly[key] {
@@ -397,6 +406,7 @@ func (c *Compiler) collectJSONV2Buffers() {
 				parent := parentNodes(file)
 				ok := true
 				local := map[*ast.AssignStmt]jsonV2BufferSite{}
+				localAny := map[ast.Stmt]jsonV2AnyOp{}
 				ast.Inspect(file, func(n ast.Node) bool {
 					if !ok {
 						return false
@@ -422,15 +432,25 @@ func (c *Compiler) collectJSONV2Buffers() {
 					if !ok {
 						stmt, site, ok = c.jsonV2MarshalSite(p, call, parent)
 					}
+					if !ok {
+						stmt, site, ok = c.jsonV2DecodeSite(p, call, parent)
+					}
 					if ok {
 						local[stmt] = site
+					} else if ops := c.jsonV2AnySite(p, call, parent); len(ops) != 0 {
+						ok = true
+						for n, op := range ops { localAny[n] = op }
 					}
 					return ok
 				})
-				if ok && len(local) != 0 {
+				if ok && (len(local) != 0 || len(localAny) != 0) {
 					plan.imports[im] = true
+					for n, op := range localAny { plan.anyStmts[n] = op }
 					for stmt, site := range local {
 						plan.sites[stmt] = site
+						for idx, proof := range site.decodeIndexes {
+							plan.decodeIndexes[idx] = proof
+						}
 						if site.record != nil {
 							plan.records[site.record.typ] = true
 						}
@@ -439,7 +459,7 @@ func (c *Compiler) collectJSONV2Buffers() {
 			}
 		}
 	}
-	if len(plan.sites) != 0 {
+	if len(plan.sites) != 0 || len(plan.anyStmts) != 0 {
 		c.jsonV2Buffer = plan
 	}
 }
@@ -553,6 +573,22 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 		}
 		digests[p.ImportPath] = files
 	}
+	if c.jsonV2Buffer.anyEmitted {
+		// The long-decimal path preserves the pinned parser's fast-path
+		// acceptance and its bounded fallback, not merely Go's float format.
+		strconv := map[string]string{
+			"atof.go":      "2c2205ccab8626b623a188144a7dcaf202ece77002a27a2cd6b0aaf5a61669a5",
+			"atofeisel.go": "af5b2e23d8ab9624febb8751364b3c48388e02712817db527dd4abfb89ed7bce",
+			"decimal.go":   "23bd45989d0b5a7b441c45873bf43f210fdf8381132fc74424d381216ac3a8b4",
+		}
+		for file, hash := range strconv {
+			contents, err := os.ReadFile(filepath.Join(env["GOROOT"], "src", "internal", "strconv", file))
+			if err != nil || fmt.Sprintf("%x", sha256.Sum256(contents)) != hash {
+				fail("json-v2-buffer-profile", "source differs from pinned Go 1.26.3: internal/strconv/"+file)
+			}
+		}
+		digests["internal/strconv"] = strconv
+	}
 	adapter := jsonV2BufferFeature
 	scope := "private bytes.Buffer, immutable finite literal map[string]int, printable ASCII keys, discarded error, no options"
 	kinds := c.jsonV2Buffer.marshalKinds
@@ -570,6 +606,33 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 		} else {
 			adapter, scope = jsonV2MapMarshalFeature, marshalScope
 		}
+	}
+	if c.jsonV2Buffer.read {
+		read := ""
+		detail := "fresh named record, int/bool/string/[]string members, rename-only tags, nil/len/index/print-only observation, discard error, no options"
+		if c.jsonV2Buffer.readBytes {
+			read = "encoding/json/v2.Unmarshal"
+		}
+		if c.jsonV2Buffer.readReader {
+			if read != "" {
+				read += " + "
+			}
+			read += "encoding/json/v2.UnmarshalRead (direct strings.NewReader)"
+		}
+		if c.jsonV2Buffer.wrote || kinds != 0 {
+			adapter += " + " + read
+			scope += "; Unmarshal: " + detail
+		} else {
+			adapter, scope = read, detail
+		}
+	}
+	if c.jsonV2Buffer.anyEmitted {
+		const any = "encoding/json/v2.Unmarshal (dynamic object)"
+		const detail = "runtime JSON object; observed only by typed local lookups, assertions and Println; terminal panic with traceback suppressed"
+		if c.jsonV2Buffer.wrote || c.jsonV2Buffer.read || kinds != 0 {
+			adapter += " + " + any
+			scope += "; " + detail
+		} else { adapter, scope = any, detail }
 	}
 	stamp, err := json.MarshalIndent(map[string]any{
 		"adapter": adapter, "go_version": env["GOVERSION"], "go_experiment": "jsonv2",
@@ -633,6 +696,9 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 		return ""
 	}
 	e.c.usesSlice = true
+	if site.decode != nil {
+		return e.emitJSONV2Decode(stmt, site)
+	}
 	if site.result != nil {
 		if !e.production() || e.genericName != "" {
 			e.reject(stmt, "JSON v2 Marshal requires the proved ordinary local byte result")
@@ -677,7 +743,7 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 
 func (c *Compiler) emitJSONV2Buffer(top *strings.Builder) {
 	p := c.jsonV2Buffer
-	if p == nil || (!p.wrote && p.marshalKinds == 0) {
+	if p == nil || (!p.wrote && !p.read && !p.anyEmitted && p.marshalKinds == 0) {
 		return
 	}
 	c.qualifyJSONV2Buffer()
@@ -717,6 +783,14 @@ func (c *Compiler) emitJSONV2Buffer(top *strings.Builder) {
 		code.WriteString(jsonV2RecordRuntime)
 	}
 	c.files["src/go_json_v2_buffer.rs"] = []byte(code.String())
+	if p.read || p.anyEmitted {
+		top.WriteString("mod go_json_v2_record_decode;\n")
+		code := jsonV2RecordDecodeRuntime
+		if p.anyEmitted {
+			code += jsonV2AnyRuntime
+		}
+		c.files["src/go_json_v2_record_decode.rs"] = []byte(code)
+	}
 }
 
 const jsonV2BufferRuntime = `

@@ -78,6 +78,10 @@ func (c *Compiler) literalNumericBuildProfile() bool {
 // host libm, another Go toolchain, or a different amd64 instruction profile.
 // No metadata driver invocation compiles or executes the source package.
 func (c *Compiler) literalNumericProfile() bool {
+	return c.literalNumericProfileExperiment("")
+}
+
+func (c *Compiler) literalNumericProfileExperiment(experiment string) bool {
 	if runtime.Version() != "go1.26.3" || runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || strconv.IntSize != 64 {
 		return false
 	}
@@ -89,7 +93,7 @@ func (c *Compiler) literalNumericProfile() bool {
 	}
 	for k, expect := range map[string]string{
 		"GOVERSION": "go1.26.3", "GOOS": "linux", "GOARCH": "amd64",
-		"GOAMD64": "v1", "GOEXPERIMENT": "", "GOFLAGS": "",
+		"GOAMD64": "v1", "GOEXPERIMENT": experiment, "GOFLAGS": "",
 	} {
 		if got, present := target[k]; !present || got != expect {
 			return false

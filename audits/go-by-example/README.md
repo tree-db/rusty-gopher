@@ -28,10 +28,10 @@ Upstream Testing and Benchmarking is already an original test file,
 with no command main. Both original Go tests pass (five subtests).
 Rusty Gopher's unit-examples scope refuses the missing command main;
 explicit file selection separately refuses the mixed BenchmarkIntMin
-root. No benchmark was run. The default Go 1.26.3 toolchain filters
-encoding/json/v2; enabling GOEXPERIMENT=jsonv2 resolves that preflight
-and reveals a separate compiler refusal for the v2 import. Neither is
-claimed as native coverage.
+root. No benchmark was run in that audit. The default Go 1.26.3 toolchain
+filters `encoding/json/v2`. The experimental JSON lesson has separate
+[whole-lesson qualification](../../docs/qualification/JSON-V2-FULL-LESSON.md)
+with `GOEXPERIMENT=jsonv2`; it is not counted as a default pass.
 
 ## Replay
 

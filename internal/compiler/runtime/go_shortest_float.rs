@@ -16,6 +16,16 @@ fn go_short_dbox_power(k: i32, e: i32) -> ((u64, u64), u32) {
     (GO_SHORTEST_FLOAT_DBOX_TABLE[(k + 348) as usize], (e + ((k * 108853) >> 15)) as u32)
 }
 
+// The JSON decoder shares the same pinned table for Go's
+// decimal-to-binary64 fast path; general formatting remains unchanged.
+pub(crate) fn go_json_decimal_power(k: i64) -> Option<((u64, u64), i32)> {
+    if !(-348..=347).contains(&k) {
+        return None;
+    }
+    let (mantissa, exp2) = go_short_dbox_power(k as i32, 1);
+    Some((mantissa, exp2 as i32))
+}
+
 fn go_short_dbox_power32(k: i32, e: i32) -> (u64, u32) {
     let ((hi, _), beta) = go_short_dbox_power(k, e);
     (hi.wrapping_add(u64::from(!(0..=27).contains(&k))), beta)

@@ -155,7 +155,7 @@ for sample in private-self-edge private-self-edge-alias; do
   printf '{"Value":1}\n' | cmp - "$w/results/$sample.go.stdout"
   test ! -s "$w/results/$sample.go.stderr"
 done
-for sample in tag-option tag-duplicate custom-method use-byte-result observable-error private-self-edge private-self-edge-alias upstream default-go; do
+for sample in tag-option tag-duplicate custom-method use-byte-result observable-error private-self-edge private-self-edge-alias default-go; do
   exp=jsonv2
   src="$w/$sample"
   if [[ $sample == default-go ]]; then exp=; src="$w/projection"; fi
@@ -171,5 +171,5 @@ for sample in tag-option tag-duplicate custom-method use-byte-result observable-
   fi
 done
 sha256sum "$w"/results/{projection,witness}.*.stdout
-printf '11 exact record oracle rows (9 live, 2 projected); 9 atomic refusals (7 controls, profile off, untouched tutorial).\n'
+printf '11 exact record oracle rows (9 live, 2 projected); 8 atomic refusals (7 controls and profile off).\n'
 
