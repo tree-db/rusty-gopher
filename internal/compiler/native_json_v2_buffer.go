@@ -563,6 +563,46 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 	c.files["go2rust-json-v2-buffer-profile.json"] = append(stamp, '\n')
 }
 
+// These private package constants need no Rust declaration: every use
+// is consumed by the exact binary64 lowering of an admitted JSON argument.
+func (c *Compiler) jsonV2OnlyPackageFloatConstants(p *Package) map[*types.Const]bool {
+	if c.jsonV2Buffer == nil {
+		return nil
+	}
+	certified := map[*ast.Ident]bool{}
+	for _, site := range c.jsonV2Buffer.sites {
+		if site.kind != jsonV2MarshalFloat {
+			continue
+		}
+		ast.Inspect(site.arg, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				certified[id] = true
+			}
+			return true
+		})
+	}
+	only, other := map[*types.Const]bool{}, map[*types.Const]bool{}
+	for id, obj := range p.Info.Uses {
+		k, ok := obj.(*types.Const)
+		if !ok || k.Exported() || k.Pkg() != p.Type || k.Parent() != p.Type.Scope() {
+			continue
+		}
+		b, ok := types.Unalias(k.Type()).(*types.Basic)
+		if !ok || (b.Kind() != types.Float64 && b.Kind() != types.UntypedFloat) {
+			continue
+		}
+		if certified[id] {
+			only[k] = true
+		} else {
+			other[k] = true
+		}
+	}
+	for k := range other {
+		delete(only, k)
+	}
+	return only
+}
+
 func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 	p := e.c.jsonV2Buffer
 	if p == nil {

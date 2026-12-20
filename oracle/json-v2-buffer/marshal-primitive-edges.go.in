@@ -5,6 +5,9 @@ import (
 	"fmt"
 )
 
+const afterCut float64 = 1.0000000000000002e-6
+const minTiny = 5e-324
+
 func main() {
 	logic, _ := json.Marshal(false)
 	fmt.Println(string(logic))
@@ -20,7 +23,7 @@ func main() {
 	fmt.Println(string(beforeLowCut))
 	lowCut, _ := json.Marshal(1e-6)
 	fmt.Println(string(lowCut))
-	afterLowCut, _ := json.Marshal(1.0000000000000002e-6)
+	afterLowCut, _ := json.Marshal(afterCut)
 	fmt.Println(string(afterLowCut))
 	medium, _ := json.Marshal(1e20)
 	fmt.Println(string(medium))
@@ -30,7 +33,7 @@ func main() {
 	fmt.Println(string(highCut))
 	afterHighCut, _ := json.Marshal(1.0000000000000001e21)
 	fmt.Println(string(afterHighCut))
-	smallest, _ := json.Marshal(5e-324)
+	smallest, _ := json.Marshal(minTiny)
 	fmt.Println(string(smallest))
 	largest, _ := json.Marshal(-1.7976931348623157e308)
 	fmt.Println(string(largest))
