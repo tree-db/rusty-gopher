@@ -21,7 +21,7 @@ func TestTypedHTTP1Shape(t *testing.T) {
   if _,e=conf.Check("example.invalid/local",fset,[]*ast.File{f},info);e!=nil{t.Fatal(e)}
   return bindHTTP1Static([]*ast.File{f},info)
  }
- original,e:=os.ReadFile("pinned-http-server.go.txt");if e!=nil{t.Fatal(e)}
+ original,e:=os.ReadFile("testdata/http1_shape/pinned-http-server.go.txt");if e!=nil{t.Fatal(e)}
  base:=string(original)
  plan,e:=read(base);if e!=nil||len(plan.routes)!=2||plan.port!=8090||plan.host!="" {t.Fatalf("%+v: %v",plan,e)}
  html:=strings.Replace(base,"fmt.Fprintf(w, \"hello\\n\")","fmt.Fprintf(w, \"<html>hello\\n\")",1)
