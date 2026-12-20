@@ -5479,6 +5479,7 @@ func (c *Compiler) emit() {
 		groupPath, leafPrefix := c.layoutModuleFile(pn)
 		fmt.Fprintf(&top, "%s#[path=%s] pub mod %s;\n", attr, quote(groupPath), pn)
 		var group strings.Builder
+		jsonOnlyFloats := c.jsonV2OnlyPackageFloatConstants(p)
 		for _, f := range p.Files {
 			physical := c.fs.File(f.Pos())
 			if physical == nil {
@@ -5737,6 +5738,9 @@ func (c *Compiler) emit() {
 								e.reject(id, "blank constant")
 							}
 							o := p.Info.Defs[id].(*types.Const)
+							if jsonOnlyFloats[o] {
+								continue
+							}
 							if untypedIntegerOutsideDefault(o.Type(), o.Val()) {
 								if o.Exported() {
 									e.reject(id, "exported untyped integer constant exceeds its Go default width; no Rust scalar export")

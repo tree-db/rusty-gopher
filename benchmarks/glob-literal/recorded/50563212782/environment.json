@@ -1,0 +1,15 @@
+{
+  "cpu": 0,
+  "model": "Intel(R) Xeon(R) 6975P-C",
+  "go": "go version go1.26.3 linux/amd64",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "rounds": 18,
+  "scale": 2.0,
+  "manifests": {
+    "glob": "481d5f02e5dc6a58565e3f32478b03e8ab079eccd6f2d64d3a9157f25342e83b"
+  },
+  "compiler_sha256": {
+    "before": "53d47aa8e6ab087e63254c98a1a9d0712d065c48b349da9e660c94a994509d66",
+    "after": "34e75f39a1215427b5809dc6c13464e7d1b3001a7fedb4540cb18934fcb132a1"
+  }
+}
