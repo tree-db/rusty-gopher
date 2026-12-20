@@ -9,7 +9,9 @@ import json
 import math
 from pathlib import Path
 
-CASES = {"idle", "fine", "coarse"}
+CASES = {"idle": (0, 0), "fine": (64, 7), "coarse": (8, 900)}
+EPOCHS, WORKERS = 8, 4
+PROTOCOLS = ("fresh", "reused")
 VARIANTS = {("go", "fresh"), ("go", "reused"), ("rust", "fresh"), ("rust", "reused")}
 ROUND_COUNT, WARMUP_COUNT, SAMPLE_COUNT = 4, 1, 3
 IDENTITY = ["case", "cores", "round", "order", "language", "protocol"]
@@ -53,6 +55,50 @@ def verify_quota(quota):
         else:
             need(state == "verified-unlimited" and reported is None, "all visible quotas should be unlimited")
     return state, reported
+
+
+def index_digest(words):
+    return hashlib.sha256(json.dumps(words, separators=(",", ":")).encode()).hexdigest()
+
+
+def verify_workloads(data):
+    need((data["epochs_per_sample"], data["workers_per_pool"]) == (EPOCHS, WORKERS),
+         "wrong hosted epochs or workers")
+    declared = data["cases_jobs_per_epoch_and_recurrence_steps"]
+    need(set(declared) == set(CASES) and all(
+        declared[case] == list(dimensions) and all(type(n) is int for n in declared[case])
+        for case, dimensions in CASES.items()), "wrong hosted workload dimensions")
+    indexed = data["expected_indexed_values"]
+    builds = data["builds"]
+    need(set(indexed) == set(CASES), "missing expected indexed values")
+    need(set(builds) == {f"{case}-{mode}" for case in CASES for mode in PROTOCOLS},
+         "missing fresh/reused build evidence")
+    hashes = {}
+    for case, (jobs, steps) in CASES.items():
+        values = indexed[case]
+        total = EPOCHS * jobs
+        need(isinstance(values, list) and len(values) == total,
+             ("unexpected indexed workload length", case, total))
+        # Independently derive the fixed repeated batch, not a digest
+        # merely accepted from a potentially mislabeled build record.
+        batch = []
+        for seed in range(jobs):
+            state = seed+1
+            for step in range(steps):
+                state = ((5*state+step+1) % (1<<64)) ^ (state//2)
+            batch.append(state | 1)
+        hashes[case] = index_digest(values)
+        need(hashes[case] == index_digest(batch*EPOCHS), ("unexpected indexed workload digest", case))
+
+        for mode in PROTOCOLS:
+            build = builds[f"{case}-{mode}"]
+            calls, words = (EPOCHS, jobs) if mode == "fresh" else (1, total)
+            shape = dict(logical_jobs_per_sample=total, returned_words_per_call=words,
+                         worker_pool_starts_per_sample=calls, workers_per_pool=WORKERS)
+            need(all(type(build.get(field)) is int and build[field] == n for field,n in shape.items())
+                 and build.get("indexed_values_sha256") == hashes[case],
+                 ("bad build lifetime dimensions or indexed workload digest", case, mode))
+    return hashes
 
 
 def middle(values):
@@ -114,7 +160,7 @@ def check(data, raw_rows, equality_rows, summary):
         need(len({row["socket"] for row in topo}) == 1 and len({row["core_id"] for row in topo}) == 4 and
              all(type(row[k]) is int and row[k] >= 0 for row in topo for k in ("socket", "core_id")),
              "the four-core result does not identify four physical cores on one socket")
-    need(set(data["expected_indexed_values"]) == CASES, "missing expected indexed values")
+    hashes = verify_workloads(data)
     need(set(summary) == {f"{case}/{mode}" for case, mode in itertools.product(CASES, masks)},
          "missing matched summary")
     for row in summary.values():
@@ -142,10 +188,12 @@ def check(data, raw_rows, equality_rows, summary):
     for case, mask, r in itertools.product(CASES, masks, range(ROUND_COUNT)):
         need({orders[case,mask,r,e,f] for e,f in VARIANTS} == set(range(len(VARIANTS))),
              "incomplete counterbalance order")
+    for case, mask, (language, protocol) in itertools.product(CASES, masks, VARIANTS):
+        need(sorted(orders[case,mask,r,language,protocol] for r in range(ROUND_COUNT))
+             == list(range(len(VARIANTS))),
+             ("arm is not counterbalanced across rounds", case, mask, language, protocol))
     verify_timing_summary(samples, masks, summary)
 
-    hashes = {case: hashlib.sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest()
-              for case, values in data["expected_indexed_values"].items()}
     checked = set()
     for row in equality_rows:
         key = row["case"], row["cores"], int(row["round"]), row["language"], row["protocol"]

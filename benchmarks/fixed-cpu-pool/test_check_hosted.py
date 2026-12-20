@@ -45,6 +45,41 @@ class TimingSummary(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "summary does not match raw timings"):
             self.verify()
 
+    def test_complete_rounds_can_still_lack_cross_round_counterbalance(self):
+        first = { (row["language"], row["protocol"]): row["order"] for row in self.raw
+                  if row["case"] == "fine" and row["round"] == "0" }
+        self.assertEqual(len(set(first.values())), 4)
+        # Keep the exact round/arm/sample matrix and equality receipts, but
+        # repeat the complete first-round permutation every time.
+        for row in self.raw+self.equality:
+            if row["case"] == "fine":
+                row["order"] = first[row["language"],row["protocol"]]
+        with self.assertRaisesRegex(RuntimeError, "not counterbalanced across rounds"):
+            self.verify()
+
+    def test_idle_workload_cannot_claim_the_fine_label(self):
+        self.data["expected_indexed_values"]["fine"] = []
+        for mode in ("fresh", "reused"):
+            self.data["builds"][f"fine-{mode}"] = self.data["builds"][f"idle-{mode}"].copy()
+        zero_digest = self.data["builds"]["idle-fresh"]["indexed_values_sha256"]
+        for row in self.equality:
+            if row["case"] == "fine":
+                row["observed_indexed_values_sha256"] = zero_digest
+        with self.assertRaisesRegex(RuntimeError, "unexpected indexed workload length"):
+            self.verify()
+        self.data["cases_jobs_per_epoch_and_recurrence_steps"]["fine"] = [0,0]
+        with self.assertRaisesRegex(RuntimeError, "wrong hosted workload dimensions"):
+            self.verify()
+
+    def test_both_lifetime_builds_require_the_correct_dimensions_and_digest(self):
+        self.data["builds"]["fine-reused"]["indexed_values_sha256"] = self.data["builds"]["idle-reused"]["indexed_values_sha256"]
+        with self.assertRaisesRegex(RuntimeError, "bad build lifetime dimensions or indexed workload digest"):
+            self.verify()
+        self.data["builds"]["fine-reused"]["indexed_values_sha256"] = self.data["builds"]["fine-fresh"]["indexed_values_sha256"]
+        self.data["builds"]["fine-fresh"]["worker_pool_starts_per_sample"] = 1
+        with self.assertRaisesRegex(RuntimeError, "bad build lifetime dimensions or indexed workload digest"):
+            self.verify()
+
     def test_four_core_results_are_recomputed_separately(self):
         self.data["cpu_masks"] = {"one":"1", "four":"1,2,3,4"}
         self.data["four_core_skip_reason"] = None
