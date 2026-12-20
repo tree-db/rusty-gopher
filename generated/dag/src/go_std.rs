@@ -347,16 +347,18 @@ fn strings_index_sparse_then_long(bytes: &[u8], pattern: &[u8]) -> Option<usize>
     let lead = pattern[0];
     let count = bytes.len().checked_sub(pattern.len())? + 1;
     if count <= 512 || bytes[0] == lead {
-        return strings_index_long(bytes, pattern);
+        return strings_index_long::<true>(bytes, pattern);
     }
     let skipped = strings_index_skip_no_lead(&bytes[..count], lead);
     if skipped < 128 {
-        return strings_index_long(bytes, pattern);
+        return strings_index_long::<true>(bytes, pattern);
     }
     if skipped == count {
         return None;
     }
-    strings_index_long(&bytes[skipped..], pattern).map(|found| skipped + found)
+    // A rebased tail is not early in the original search. Keep its
+    // word filter active even if the first probes collide.
+    strings_index_long::<false>(&bytes[skipped..], pattern).map(|found| skipped + found)
 }
 
 // Skip only whole blocks that cannot contain the first byte. A nonzero
@@ -386,7 +388,10 @@ fn strings_index_skip_no_lead(bytes: &[u8], lead: u8) -> usize {
 }
 
 #[inline(never)]
-fn strings_index_long(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
+fn strings_index_long<const ALLOW_EARLY_DENSE: bool>(
+    bytes: &[u8],
+    pattern: &[u8],
+) -> Option<usize> {
     const PREFIX: usize = 16;
     let count = bytes.len().checked_sub(pattern.len())? + 1;
     let mut windows = bytes.windows(pattern.len());
@@ -426,12 +431,14 @@ fn strings_index_long(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
                 if bytes[pos..].starts_with(pattern) {
                     return Some(pos);
                 }
-                false_hits += 1;
-                if false_hits == 8 && pos < PREFIX + 64 {
-                    return bytes[pos + 1..]
-                        .windows(pattern.len())
-                        .position(|w| w == pattern)
-                        .map(|k| pos + 1 + k);
+                if ALLOW_EARLY_DENSE {
+                    false_hits += 1;
+                    if false_hits == 8 && pos < PREFIX + 64 {
+                        return bytes[pos + 1..]
+                            .windows(pattern.len())
+                            .position(|w| w == pattern)
+                            .map(|k| pos + 1 + k);
+                    }
                 }
                 mask &= mask - 1;
             }

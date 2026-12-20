@@ -1,0 +1,5 @@
+# Keep the word filter active on a shifted tail
+
+[Hosted run 50559740392](https://github.com/tree-db/rusty-gopher/actions/runs/50559740392) compiled and compared revision a03eb9cc. Shape and unchanged Go-Glob, DAG, and word-oracle checks passed. The last workflow step correctly marked an expected archive refresh (captured alongside this artifact); the fresh generated Rust files were independently hashed and published separately as the actual committed goldens. This historical evidence keeps that distinction.
+
+Same pinned runner, native Go / previous generated Rust / candidate generated Rust medians: late sparse match 0.218 / 1.013 / 0.290 µs (3.49x median paired Rust speedup, 18/18); absent sparse 0.201 / 1.010 / 0.324 µs (3.12x, 18/18); sparse prefix with eight false probe collisions 0.382 / 1.100 / 0.987 µs (1.11x, 18/18); dense-interior 11.490 / 18.085 / 17.919 µs (paired ratio within 0.2% of 1.0, no notable change). Allocations unchanged. Independently recalculated 648 timing and 108 allocation observations. Do not compare across runners or generalize to all string searches.
