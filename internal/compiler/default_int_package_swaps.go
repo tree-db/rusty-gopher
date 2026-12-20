@@ -248,12 +248,15 @@ func defaultIntPackageStaticIndex(info *types.Info, x *ast.IndexExpr) bool {
 // Rust traps on Go integer divisors and shift counts. The profile supplies its
 // own lifetime and decides independently which non-arithmetic traps to admit.
 func (e Emitter) checkScopedArithmetic(body ast.Node, prefix string) {
-	skip := map[ast.Expr]bool{}
+	skip := map[ast.Node]bool{}
 	ast.Inspect(body, func(n ast.Node) bool {
-		if r, ok := n.(*ast.RangeStmt); ok && e.unevaluatedIndexArrayRange(r) {
-			skip[r.X] = true
+		if skip[n] {
+			return false
 		}
-		if x, ok := n.(ast.Expr); ok && (skip[x] || e.unevaluatedOrderExpr(x)) {
+		if child := e.scopedRuntimeSkippedChild(n, true); child != nil {
+			skip[child] = true
+		}
+		if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 			return false
 		}
 		e.checkScopedArithmeticOperand(n, prefix)

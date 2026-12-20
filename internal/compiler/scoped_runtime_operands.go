@@ -190,6 +190,27 @@ func scopedArrayStackCells(t types.Type) (int64, bool) {
 	return n, scalar
 }
 
+// scopedRuntimeSkippedChild marks only a child that Go does not evaluate.
+// The statement's evaluated initializer and condition remain in the walk.
+func (e Emitter) scopedRuntimeSkippedChild(n ast.Node, skipDeadIf bool) ast.Node {
+	switch x := n.(type) {
+	case *ast.RangeStmt:
+		if e.unevaluatedIndexArrayRange(x) {
+			return x.X
+		}
+	case *ast.IfStmt:
+		if skipDeadIf {
+			if v := e.p.Info.Types[ast.Unparen(x.Cond)].Value; v != nil && v.Kind() == constant.Bool {
+				if !constant.BoolVal(v) {
+					return x.Body
+				}
+				return x.Else
+			}
+		}
+	}
+	return nil
+}
+
 func (p *scopedRuntimeProof) inspect(root ast.Node, helper bool) {
 	info := p.e.p.Info
 	facts := scopedSliceExtents(info, root)
@@ -219,24 +240,11 @@ func (p *scopedRuntimeProof) inspect(root ast.Node, helper bool) {
 				}
 			}
 		}
+		if child := p.e.scopedRuntimeSkippedChild(n, !p.follow); child != nil {
+			skip[child] = true
+		}
 		p.e.checkScopedArithmeticOperand(n, p.prefix)
 		switch x := n.(type) {
-		case *ast.RangeStmt:
-			if p.e.unevaluatedIndexArrayRange(x) {
-				skip[x.X] = true
-			}
-		case *ast.IfStmt:
-			if !p.follow {
-				if v := info.Types[ast.Unparen(x.Cond)].Value; v != nil && v.Kind() == constant.Bool {
-					if constant.BoolVal(v) {
-						if x.Else != nil {
-							skip[x.Else] = true
-						}
-					} else {
-						skip[x.Body] = true
-					}
-				}
-			}
 		case *ast.IndexExpr:
 			if defaultIntPackageStaticIndex(info, x) {
 				break

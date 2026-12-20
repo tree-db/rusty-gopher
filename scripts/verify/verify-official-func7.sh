@@ -14,7 +14,7 @@ sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
 arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
-arithmetic_order=(arith-constant-len arith-constant-short arith-evaluated-sibling arith-dynamic-short)
+arithmetic_order=(arith-constant-len arith-constant-short arith-evaluated-sibling arith-dynamic-short arith-dead-if arith-if-initializer)
 scoped_control=(bool-live-panic bool-dynamic-panic bool-dead-panic bool-numeric-panic range-index-only range-evaluated range-body)
 for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents bounds-array bounds-slice bounds-string bounds-fixed bounds-rebound "${arithmetic[@]}" "${arithmetic_order[@]}" "${scoped_control[@]}"; do
   mkdir "$w/$c"
@@ -178,6 +178,16 @@ package main
 var flag bool
 func main() { flag = true; i := 0; println(flag && 7/i > 0) }
 EOF
+cat >"$w/arith-dead-if/main.go" <<'EOF'
+package main
+var flag bool
+func main(){ flag=true; i:=0; if false {println(7/i)}; if true {println(flag)} else {println(7/i)} }
+EOF
+cat >"$w/arith-if-initializer/main.go" <<'EOF'
+package main
+var flag bool
+func main(){ flag=true; i:=0; if x:=7/i; false {println(x)}; println(flag) }
+EOF
 cat >"$w/bool-live-panic/main.go" <<'EOF'
 package main
 var flag bool
@@ -243,7 +253,7 @@ for c in original before-after declaration-safe address concurrent sibling-read 
   go_status=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || go_status=$?
   case $c in
-    arith-*-div|arith-*-rem|arith-evaluated-sibling|arith-dynamic-short|range-evaluated|range-body)
+    arith-*-div|arith-*-rem|arith-evaluated-sibling|arith-dynamic-short|arith-if-initializer|range-evaluated|range-body)
       test "$go_status" = 2; test ! -s "$w/$c.go.stdout"
       printf 'panic: runtime error: integer divide by zero\n' | cmp - "$w/$c.go.stderr"
       ;;
@@ -291,7 +301,7 @@ for c in original before-after declaration-safe address concurrent sibling-read 
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
   if [[ $c != original && $c != before-after && $c != declaration-safe && $c != len-plain && $c != len-shadow &&
         $c != bool-explicit && $c != bool-contents && $c != arith-safe && $c != arith-ordinary &&
-        $c != bounds-fixed && $c != arith-constant-len && $c != arith-constant-short &&
+        $c != bounds-fixed && $c != arith-constant-len && $c != arith-constant-short && $c != arith-dead-if &&
         $c != bool-live-panic && $c != bool-dead-panic && $c != bool-numeric-panic && $c != range-index-only ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
@@ -378,7 +388,7 @@ identifier = "j" if case == "arith-evaluated-sibling" else "i"
 _, operand = list(re.finditer(rf"\b{identifier}\b", source))
 pos = operand.start()
 reason = ("a proved nonzero integer divisor"
-          if case.endswith(("-div", "-rem", "-sibling", "-short"))
+          if case.endswith(("-div", "-rem", "-sibling", "-short", "-initializer"))
           else "a proved nonnegative shift count")
 with open(sys.argv[1], encoding="utf-8") as data:
     assert json.load(data) == {
@@ -466,3 +476,5 @@ test ! -s "$w/bool-dead-panic.go.stdout"
 printf 'true\n' | cmp - "$w/bool-dead-panic.go.stderr"
 test ! -s "$w/range-index-only.go.stdout"
 printf '0 true\n' | cmp - "$w/range-index-only.go.stderr"
+test ! -s "$w/arith-dead-if.go.stdout"
+printf 'true\n' | cmp - "$w/arith-dead-if.go.stderr"

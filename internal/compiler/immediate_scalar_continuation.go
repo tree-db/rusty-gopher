@@ -56,6 +56,7 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 	}
 	var root *ast.BlockStmt
 	var signature *ast.FuncType
+	var ownerLiteral *ast.FuncLit
 	var parents map[ast.Node]ast.Node
 	inLoop := false
 	for _, file := range e.p.Files {
@@ -68,7 +69,7 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 			case *ast.FuncDecl:
 				root, signature = x.Body, x.Type
 			case *ast.FuncLit:
-				root, signature = x.Body, x.Type
+				root, signature, ownerLiteral = x.Body, x.Type, x
 			case *ast.ForStmt, *ast.RangeStmt:
 				inLoop = true // earlier statements can see a prior iteration's write
 			}
@@ -106,13 +107,11 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 			if n == nil || skip[n] {
 				return false
 			}
-			switch x := n.(type) {
-			case *ast.FuncLit:
+			if _, ok := n.(*ast.FuncLit); ok {
 				return false
-			case *ast.RangeStmt:
-				if e.unevaluatedIndexArrayRange(x) {
-					skip[x.X] = true
-				}
+			}
+			if child := e.scopedRuntimeSkippedChild(n, true); child != nil {
+				skip[child] = true
 			}
 			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 				return false
@@ -199,17 +198,18 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 	p := scopedRuntimeProof{e: e, prefix: prefix, follow: true, functions: make(map[*types.Func]bool)}
 	facts := scopedSliceExtents(info, root)
 	walk(func(n ast.Node) bool {
+		controlled := affectedControl(n)
 		switch x := n.(type) {
 		case *ast.BinaryExpr:
-			if depends(x.Y) {
+			if controlled || depends(x.Y) {
 				e.checkScopedArithmeticOperand(n, prefix)
 			}
 		case *ast.AssignStmt:
-			if len(x.Rhs) == 1 && depends(x.Rhs[0]) {
+			if controlled || len(x.Rhs) == 1 && depends(x.Rhs[0]) {
 				e.checkScopedArithmeticOperand(n, prefix)
 			}
 		case *ast.IndexExpr:
-			if (depends(x.X) || depends(x.Index)) && !defaultIntPackageStaticIndex(info, x) {
+			if (controlled || depends(x.X) || depends(x.Index)) && !defaultIntPackageStaticIndex(info, x) {
 				b, found := scopedExtentOf(info, x.X, facts)
 				i, constant := scopedBound(info, x.Index)
 				if !found || !constant || i >= b.length {
@@ -217,15 +217,27 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 				}
 			}
 		case *ast.SliceExpr:
-			if (depends(x.X) || depends(x.Low) || depends(x.High) || depends(x.Max)) && !scopedSliceInBounds(info, x, facts) {
+			if (controlled || depends(x.X) || depends(x.Low) || depends(x.High) || depends(x.Max)) && !scopedSliceInBounds(info, x, facts) {
 				e.reject(x, prefix+"proved slice bounds")
 			}
 		case *ast.TypeAssertExpr:
-			if depends(x.X) {
+			if controlled || depends(x.X) {
 				e.reject(x, prefix+"no type assertions")
 			}
+		case *ast.StarExpr:
+			if !info.Types[x].IsType() && (controlled || depends(x.X)) {
+				e.reject(x, prefix+"no pointer dereference")
+			}
+		case *ast.SelectorExpr:
+			if sel := info.Selections[x]; sel != nil && sel.Indirect() && (controlled || depends(x.X)) {
+				e.reject(x, prefix+"no implicit pointer dereference")
+			}
+		case *ast.BranchStmt:
+			if controlled {
+				e.reject(x, prefix+"control flow independent of the captured write")
+			}
 		case *ast.ReturnStmt:
-			relevant := affectedControl(x)
+			relevant := controlled
 			for _, result := range x.Results {
 				relevant = relevant || depends(result)
 			}
@@ -237,11 +249,11 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 					}
 				}
 			}
-			if relevant {
+			if relevant && !e.searchResultOnlyPrinted(ownerLiteral, parents) {
 				e.reject(x, prefix+"results independent of the captured write")
 			}
 		case *ast.CallExpr:
-			relevant := depends(x.Fun)
+			relevant := controlled || depends(x.Fun)
 			for _, arg := range x.Args {
 				relevant = relevant || depends(arg)
 			}
@@ -251,4 +263,75 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 		}
 		return true
 	})
+}
+
+// A stock inline Search predicate may return a bool computed from its own
+// locals when the resulting integer is discarded or only displayed. Admit the
+// identifier form only: any arithmetic, index, alias, escape or overwrite of
+// that result requires a caller analysis this continuation pass does not have.
+func (e Emitter) searchResultOnlyPrinted(lit *ast.FuncLit, parents map[ast.Node]ast.Node) bool {
+	if lit == nil {
+		return false
+	}
+	search, _ := parents[lit].(*ast.CallExpr)
+	if search == nil || len(search.Args) != 2 || search.Args[1] != lit {
+		return false
+	}
+	f := e.c.standardImportedFunc(e.p, search)
+	if f == nil || f.Pkg().Path() != "sort" || f.Pkg().Scope().Lookup("Search") != f {
+		return false
+	}
+	if stmt, ok := parents[search].(*ast.ExprStmt); ok && stmt.X == search {
+		return true
+	}
+	assign, _ := parents[search].(*ast.AssignStmt)
+	if assign == nil || assign.Tok != token.DEFINE || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 || assign.Rhs[0] != search {
+		return false
+	}
+	id, _ := assign.Lhs[0].(*ast.Ident)
+	if id == nil || id.Name == "_" {
+		return false
+	}
+	info := e.p.Info
+	result, _ := info.Defs[id].(*types.Var)
+	if result == nil {
+		return false
+	}
+	for use, obj := range info.Uses {
+		if obj != result {
+			continue
+		}
+		call, _ := parents[use].(*ast.CallExpr)
+		if call == nil || call.Ellipsis.IsValid() {
+			return false
+		}
+		if stmt, ok := parents[call].(*ast.ExprStmt); !ok || stmt.X != call {
+			return false
+		}
+		direct := false
+		for _, arg := range call.Args {
+			direct = direct || arg == use
+		}
+		if !direct {
+			return false
+		}
+		if f := e.c.standardImportedFunc(e.p, call); f != nil && f.Pkg().Path() == "fmt" &&
+			f.Pkg().Scope().Lookup("Println") == f {
+			for _, arg := range call.Args {
+				t := info.TypeOf(arg)
+				if t == nil {
+					return false
+				}
+				if _, ok := types.Unalias(t).(*types.Basic); !ok {
+					return false
+				}
+			}
+			continue
+		}
+		callee, _ := ast.Unparen(call.Fun).(*ast.Ident)
+		if builtin, ok := info.Uses[callee].(*types.Builtin); !ok || (builtin.Name() != "print" && builtin.Name() != "println") {
+			return false
+		}
+	}
+	return true
 }
