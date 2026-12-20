@@ -102,6 +102,10 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 		}
 		plan.units = append(plan.units, closedPackageInitUnit{p, initializers})
 		e := Emitter{c: c, p: p}
+		var fixtureRows map[*ast.Ident]bool
+		if stockUnit {
+			fixtureRows = e.closedStockLiteralFixtureRows()
+		}
 		for _, f := range p.Files {
 			posFile := c.fs.File(f.Pos())
 			testFile := strings.HasSuffix(posFile.Name(), "_test.go")
@@ -154,7 +158,7 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 						if !stockUnit {
 							c.bad(g.Pos(), closedPackageInitFeature, "test-only package globals are not yet modeled")
 						}
-						v := e.closedInitReadOnlyTestFixture(spec)
+						v := e.closedInitReadOnlyTestFixture(spec, fixtureRows)
 						if v == nil {
 							c.bad(spec.Pos(), closedPackageInitFeature, "test package fixtures require total read-only literal values")
 						}
@@ -224,7 +228,9 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 	if unitRoots > 1 || (tests == unitExamplesMode || stockUnit) && unitRoots != 1 || tests == "omit" && unitRoots != 0 {
 		fail(closedPackageInitFeature, "requires omitted tests or exactly one original same-package unit root")
 	}
-	if pointerGlobals == 0 {
+	// A fixture-only named stock unit has no mutable package state to
+	// seal; retain the pointer requirement for every other profile.
+	if pointerGlobals == 0 && !(stockUnit && len(plan.globals) == 0 && len(plan.testFixtures) > 0) {
 		fail(closedPackageInitFeature, "requires an actual pointer-valued package variable")
 	}
 	if panicSite != nil && !stockUnit {
@@ -245,7 +251,7 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 // A pinned original test's constant fixture does not affect eager ordering:
 // the literal has no calls, panics or aliases, and only value-range uses
 // may observe the private table. Keep the established read-only table ABI.
-func (e Emitter) closedInitReadOnlyTestFixture(spec *ast.ValueSpec) *types.Var {
+func (e Emitter) closedInitReadOnlyTestFixture(spec *ast.ValueSpec, fixtureRows map[*ast.Ident]bool) *types.Var {
 	if len(spec.Names) != 1 || len(spec.Values) != 1 || ast.IsExported(spec.Names[0].Name) {
 		return nil
 	}
@@ -260,7 +266,7 @@ func (e Emitter) closedInitReadOnlyTestFixture(spec *ast.ValueSpec) *types.Var {
 			return nil
 		}
 		for _, row := range lit.Elts {
-			if !e.literalRecordRow(row) {
+			if id, _ := ast.Unparen(row).(*ast.Ident); !e.literalRecordRow(row) && !fixtureRows[id] {
 				return nil
 			}
 		}
@@ -281,11 +287,59 @@ func (e Emitter) closedInitReadOnlyTestFixture(spec *ast.ValueSpec) *types.Var {
 		}
 	}
 	for id, obj := range e.p.Info.Uses {
-		if obj == v && !allowed[id] {
+		if obj == v && !allowed[id] && (table != nil || !fixtureRows[id]) {
 			return nil
 		}
 	}
 	return v
+}
+
+// Locate exact value copies of private literal test records into private
+// test table literals. This is not an allowance for general global reads:
+// the existing all-use checks must still qualify both declarations.
+func (e Emitter) closedStockLiteralFixtureRows() map[*ast.Ident]bool {
+	literals := map[*types.Var]bool{}
+	tables := map[*types.Var]*ast.CompositeLit{}
+	for _, f := range e.p.Files {
+		if !strings.HasSuffix(e.c.fs.PositionFor(f.Pos(), false).Filename, "_test.go") {
+			continue
+		}
+		for _, raw := range f.Decls {
+			d, _ := raw.(*ast.GenDecl)
+			if d == nil || d.Tok != token.VAR {
+				continue
+			}
+			for _, item := range d.Specs {
+				s := item.(*ast.ValueSpec)
+				if len(s.Names) != 1 || len(s.Values) != 1 || ast.IsExported(s.Names[0].Name) {
+					continue
+				}
+				v, _ := e.p.Info.Defs[s.Names[0]].(*types.Var)
+				lit, _ := ast.Unparen(s.Values[0]).(*ast.CompositeLit)
+				if v == nil || lit == nil || v.Parent() != e.p.Type.Scope() ||
+					!types.Identical(v.Type(), e.p.Info.TypeOf(lit)) {
+					continue
+				}
+				if _, ok := v.Type().(*types.Slice); ok && e.privateRecordTable(v.Type(), s) {
+					tables[v] = lit
+				} else if e.plainNamedValueRecord(v.Type()) && e.literalRecordRow(lit) {
+					literals[v] = true
+				}
+			}
+		}
+	}
+	rows := map[*ast.Ident]bool{}
+	for table, lit := range tables {
+		rowType := table.Type().(*types.Slice).Elem()
+		for _, row := range lit.Elts {
+			id, _ := ast.Unparen(row).(*ast.Ident)
+			v, _ := e.p.Info.Uses[id].(*types.Var)
+			if literals[v] && types.Identical(v.Type(), rowType) && e.staticRecordRowReference(id, rowType) {
+				rows[id] = true
+			}
+		}
+	}
+	return rows
 }
 
 func ordinaryPackageInitStringPanic(info *types.Info, call *ast.CallExpr) bool {
