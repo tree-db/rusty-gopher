@@ -1,0 +1,17 @@
+package a_writer
+
+import (
+	"example.invalid/rginit/y_state"
+	"example.invalid/rginit/z_trace"
+)
+
+var Before = y_state.Published
+var started = z_trace.Mark("writer;")
+
+func Replace(value int) {
+	y_state.Published = &y_state.Entry{Code: value}
+}
+
+func Update(value int) {
+	Before.Code = value
+}

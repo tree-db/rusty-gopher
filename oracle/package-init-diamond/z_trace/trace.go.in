@@ -1,0 +1,10 @@
+package z_trace
+
+var Log string
+var Calls int
+
+func Mark(part string) int {
+	Log = Log + part
+	Calls = Calls + 1
+	return Calls
+}

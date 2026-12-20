@@ -1,0 +1,13 @@
+package c_reader
+
+import (
+	"example.invalid/rginit/y_state"
+	"example.invalid/rginit/z_trace"
+)
+
+var Before = y_state.Published
+var started = z_trace.Mark("reader;")
+
+func Read() *y_state.Entry {
+	return y_state.Published
+}

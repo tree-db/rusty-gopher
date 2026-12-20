@@ -1,0 +1,5 @@
+package b_ready
+
+import "example.invalid/rginit/z_trace"
+
+var Tick = z_trace.Mark("ready;")
