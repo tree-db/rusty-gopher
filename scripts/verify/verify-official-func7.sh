@@ -13,7 +13,7 @@ mkdir "$w/tools" "$w/home"
 sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
-for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap; do
+for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents; do
   mkdir "$w/$c"
   printf 'module example.invalid/func7\n\ngo 1.26.3\n' >"$w/$c/go.mod"
 done
@@ -82,7 +82,65 @@ func main() {
  use(a[i], set())
 }
 EOF
-for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap; do
+cat >"$w/len-parens/main.go" <<'EOF'
+package main
+var ok bool
+func main() {
+    ok = true
+    x := "abc"
+    println((len)(x), ok)
+}
+EOF
+cat >"$w/len-plain/main.go" <<'EOF'
+package main
+var ok bool
+func main() {
+    ok = true
+    x := "abc"
+    println(len(x), ok)
+}
+EOF
+cat >"$w/len-shadow/main.go" <<'EOF'
+package main
+var ok bool
+func len(s string) int { return 7 }
+func main() {
+    ok = true
+    x := "abc"
+    got := (len)(x)
+    println(got, ok)
+}
+EOF
+cat >"$w/bool-capacity/main.go" <<'EOF'
+package main
+var flag bool
+func sample(s string, n int) {
+    a := []byte(s)
+    a[0] = 42
+    flag = len(a[:n]) == n
+}
+func main() { sample("abc", 4) }
+EOF
+cat >"$w/bool-explicit/main.go" <<'EOF'
+package main
+var flag bool
+func sample(s string, n int) {
+    a := make([]byte, len(s), 8)
+    copy(a, []byte(s))
+    a[0] = 42
+    flag = len(a[:n]) == n
+}
+func main() { sample("abc", 4) }
+EOF
+cat >"$w/bool-contents/main.go" <<'EOF'
+package main
+var flag bool
+func sample(s string, n int) {
+    flag = len([]byte(s)) == n
+}
+func main() { sample("abc", 3) }
+EOF
+for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents; do
   (cd "$w/$c" && go build -p 1 -o "$w/$c.go-bin" .)
   go_status=0
   "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || go_status=$?
@@ -100,10 +158,37 @@ for c in original before-after declaration-safe address concurrent sibling-read 
   rm -- "$w/$c.go-bin"
   status=0
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
-  if [[ $c != original && $c != before-after && $c != declaration-safe ]]; then
+  if [[ $c != original && $c != before-after && $c != declaration-safe && $c != len-plain && $c != len-shadow &&
+        $c != bool-explicit && $c != bool-contents ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case $c in
+      len-parens)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go", "line": 6, "column": 13,
+        "detail": "parenthesized builtin is not lowered with mutable bool command: len",
+    }
+PY
+        ;;
+      bool-capacity)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go", "line": 4, "column": 10,
+        "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity "
+                  "in a graph using mutable bool command; use make([]byte, len(s)) and "
+                  "copy(dst, []byte(s)) for explicit capacity",
+    }
+PY
+        ;;
       declaration-read) grep -Fq 'separate mutable package or pointer reads from sibling calls' "$w/$c.translate.err" ;;
       sibling-trap) grep -Fq 'mutable bool command mixes calls with potentially trapping operands' "$w/$c.translate.err" ;;
     esac
@@ -159,3 +244,10 @@ PY
     printf 'right-before-left generated mutant caught in %s\n' "$profile"
   done
 )
+printf '3 true\n' | cmp - "$w/len-parens.go.stderr"
+printf '3 true\n' | cmp - "$w/len-plain.go.stderr"
+printf '7 true\n' | cmp - "$w/len-shadow.go.stderr"
+for c in len-parens len-plain len-shadow; do test ! -s "$w/$c.go.stdout"; done
+for c in bool-capacity bool-explicit bool-contents; do
+  test ! -s "$w/$c.go.stdout" && test ! -s "$w/$c.go.stderr"
+done

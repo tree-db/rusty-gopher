@@ -13,7 +13,7 @@ mkdir -- "$w/tools" "$w/home"
 sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic; do
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal; do
   mkdir -- "$w/$c"
   printf 'module example.invalid/immediate-closure\n\ngo 1.26.3\n' >"$w/$c/go.mod"
 done
@@ -92,7 +92,143 @@ package main
 func fail() { panic("bad") }
 func main(){ fail(); func(){ panic("ok") }() }
 EOF
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic; do
+cat >"$w/capacity-slice/main.go" <<'EOF'
+package main
+import "fmt"
+func sample(s string, n int) {
+    func() {
+        a := []byte(s)
+        a[0] = 42
+        fmt.Println(len(a[:n]))
+    }()
+}
+func main() { sample("abc", 4) }
+EOF
+cat >"$w/capacity-explicit/main.go" <<'EOF'
+package main
+import "fmt"
+func sample(s string, n int) {
+    func() {
+        a := make([]byte, len(s), 8)
+        copy(a, []byte(s))
+        a[0] = 42
+        fmt.Println(len(a[:n]))
+    }()
+}
+func main() { sample("abc", 4) }
+EOF
+cat >"$w/capacity-hidden/main.go" <<'EOF'
+package main
+import "fmt"
+func sample(s string) {
+    func() {
+        n := len([]byte(s))
+        text := string([]byte(s))
+        fmt.Println(n, text)
+    }()
+}
+func main() { sample("abc") }
+EOF
+cat >"$w/len-parens/main.go" <<'EOF'
+package main
+func main() {
+    x := "abc"
+    func() {
+        println((len)(x))
+    }()
+}
+EOF
+cat >"$w/len-plain/main.go" <<'EOF'
+package main
+func main() {
+    x := "abc"
+    func() {
+        println(len(x))
+    }()
+}
+EOF
+cat >"$w/len-shadow/main.go" <<'EOF'
+package main
+func len(x string) int { return 9 }
+func main() {
+    x := "abc"
+    func() {
+        println((len)(x))
+    }()
+}
+EOF
+cat >"$w/search-captured-write/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    x := 0
+    y := x + sort.Search(1, func(i int) bool {
+        func() { x++ }()
+        return true
+    })
+    fmt.Println(x, y)
+}
+EOF
+cat >"$w/search-captured-direct/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    x := 0
+    y := x + sort.Search(1, func(i int) bool {
+        x++
+        return true
+    })
+    fmt.Println(x, y)
+}
+EOF
+cat >"$w/search-predicate-param/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    threshold := 3
+    found := sort.Search(4, func(i int) bool {
+        (func() { i += threshold - 2 })()
+        return i >= threshold
+    })
+    fmt.Println(threshold, found)
+}
+EOF
+cat >"$w/search-predicate-local/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    found := sort.Search(4, func(i int) bool {
+        local := i
+        func() { local += 1 }()
+        return local >= 3
+    })
+    fmt.Println(found)
+}
+EOF
+cat >"$w/search-nested-literal/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    found := sort.Search(4, func(i int) bool {
+        func() { func() { i++ }() }()
+        return i >= 3
+    })
+    fmt.Println(found)
+}
+EOF
+cat >"$w/search-stored-literal/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    found := sort.Search(4, func(i int) bool {
+        inc := func() { i++ }
+        inc()
+        return i >= 3
+    })
+    fmt.Println(found)
+}
+EOF
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal; do
   (cd "$w/$c" && go build -p 1 -o "$w/$c.go-bin" .)
   gs=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || gs=$?
@@ -112,10 +248,54 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
   rm -- "$w/$c.go-bin"
   status=0
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
-  if [[ $c != original && $c != live && $c != shadow-panic && $c != sequenced && $c != terminal-panic && $c != sequenced-predicate ]]; then
+  if [[ $c != original && $c != live && $c != shadow-panic && $c != sequenced && $c != terminal-panic && $c != sequenced-predicate &&
+        $c != capacity-explicit && $c != capacity-hidden && $c != len-plain && $c != len-shadow &&
+        $c != search-predicate-param && $c != search-predicate-local ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case "$c" in
+      capacity-slice)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go", "line": 5, "column": 14,
+        "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using immediate scalar closure; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity",
+    }
+PY
+        ;;
+      len-parens)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go", "line": 5, "column": 17,
+        "detail": "parenthesized builtin is not lowered with immediate scalar closure: len",
+    }
+PY
+        ;;
+      search-captured-write|search-captured-direct|search-nested-literal|search-stored-literal)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" "$c" <<'PY'
+import json
+import sys
+captured = "inline Search cannot rebind a captured variable"
+line, column, detail = {
+    "search-captured-write": (6, 18, captured),
+    "search-captured-direct": (6, 9, captured),
+    "search-nested-literal": (5, 18, "immediate scalar closure requires a simple local body"),
+    "search-stored-literal": (5, 25, captured),
+}[sys.argv[2]]
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go", "line": line, "column": column, "detail": detail,
+    }
+PY
+        ;;
       trap-helper|trap-predicate) grep -Fq 'immediate scalar closure graph mixes calls with potentially trapping operands' "$w/$c.translate.err";;
       dynamic-panic|mixed-panic) grep -Fq 'immediate scalar closure panic requires a proved terminal lowering' "$w/$c.translate.err";;
     esac
@@ -146,3 +326,20 @@ printf '7 1\n45\n16 9\n16 9\n' | cmp - "$w/live.go.stderr"
 printf 'not builtin\n' | cmp - "$w/shadow-panic.go.stdout"
 printf '123\n98\n' | cmp - "$w/sequenced.go.stdout"
 printf '1\n2\n99\n' | cmp - "$w/sequenced-predicate.go.stdout"
+printf '4\n' | cmp - "$w/capacity-slice.go.stdout"
+printf '4\n' | cmp - "$w/capacity-explicit.go.stdout"
+printf '3 abc\n' | cmp - "$w/capacity-hidden.go.stdout"
+printf '3\n' | cmp - "$w/len-parens.go.stderr"
+printf '3\n' | cmp - "$w/len-plain.go.stderr"
+printf '9\n' | cmp - "$w/len-shadow.go.stderr"
+for c in capacity-slice capacity-explicit capacity-hidden; do test ! -s "$w/$c.go.stderr"; done
+for c in len-parens len-plain len-shadow; do test ! -s "$w/$c.go.stdout"; done
+printf '1 1\n' | cmp - "$w/search-captured-write.go.stdout"
+printf '1 1\n' | cmp - "$w/search-captured-direct.go.stdout"
+printf '3 2\n' | cmp - "$w/search-predicate-param.go.stdout"
+for c in search-predicate-local search-nested-literal search-stored-literal; do
+  printf '2\n' | cmp - "$w/$c.go.stdout"
+done
+for c in search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal; do
+  test ! -s "$w/$c.go.stderr"
+done

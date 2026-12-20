@@ -309,6 +309,37 @@ def fresh_spread_order_controls():
             assert (run.returncode,run.stdout,run.stderr)==(native.returncode,native.stdout,native.stderr)
             commitrows(q,status='native-matched',go_in_runtime_path=False)
 
+
+def fresh_spread_compatibility_controls():
+    # These ordinary programs succeed in stock Go. The default-spread
+    # qualifier must not silently accept a Rust bounds or compile failure.
+    source_group=w/'fresh-compat-sources'
+    diagnostics={
+        'prefix-capacity': (4,10,'dynamic string-to-byte conversion may expose unmodeled slice capacity '
+            'in a graph using typed nil byte append; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity'),
+        'parens-len': (6,12,'parenthesized builtin is not lowered with typed nil byte append: len'),
+    }
+    samples={
+        'prefix-capacity': ('package main\nimport "fmt"\nfunc sample(s string, n int) int {\n    a := []byte(s)\n    a[0] = 42\n    b := append([]byte(nil), a[:n]...)\n    return len(b)\n}\nfunc main() { fmt.Println(sample("abc", 4)) }\n',b'4\n'),
+        'parens-len': ('package main\nimport "fmt"\nfunc sample() int {\n    a := []byte{1,2,3}\n    b := append([]byte(nil), a...)\n    return (len)(b)\n}\nfunc main() { fmt.Println(sample()) }\n',b'3\n'),
+    }
+    for name,(code,out) in samples.items():
+        src=source_group/name
+        new_module(src,'example.org/freshguards')
+        (src/'main.go').write_text(code)
+        tag='fresh-compat-'+name
+        go=command(tag+'-go',['go','run','.'],cwd=src)
+        assert (go.returncode,go.stdout,go.stderr)==(0,out,b''),name
+        dest=w/(tag+'-crate')
+        tr=command(tag+'-translate',[a.binary,'translate','--source',src,'--package','.',
+                                    '--tests','omit','--postprocess','none','--out',dest],allow=True)
+        line,col,detail=diagnostics[name]
+        want=dict(code='unsupported',path='main.go',line=line,column=col,detail=detail)
+        assert tr.returncode==2 and not tr.stdout and not os.path.lexists(dest),name
+        assert json.loads(tr.stderr)==want,(name,tr.stderr,want)
+        commitrows(tag,status='native-go-pass-and-exact-atomic-refusal',go_stdout=go.stdout.decode(),
+                   diagnostic=want,source_sha256=digest(src/'main.go'))
+
 ver=command('go-version',['go','version']).stdout.decode().strip()
 if 'go1.26.3 linux/amd64' not in ver: raise SystemExit('expected Go 1.26.3 linux/amd64: '+ver)
 commitrows('provenance',compiler_head=a.compiler_head,binary_sha256=digest(a.binary),treedb=td,go=ver,
@@ -320,4 +351,5 @@ commitrows('provenance',compiler_head=a.compiler_head,binary_sha256=digest(a.bin
 if a.mode=='all': main_inputs()
 controls()
 fresh_spread_order_controls()
+fresh_spread_compatibility_controls()
 print(json.dumps(rows,indent=2))
