@@ -16,7 +16,7 @@ package main
 
 type tape []int
 
-func (a tape) Length() int { return len(a) }
+func (a tape) Length() int { return (len)((a)) }
 
 type lengthView interface{ Length() int }
 
