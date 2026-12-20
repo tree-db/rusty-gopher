@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Validate same-run byte-exact receipts. Does not execute Go or Rust."""
+"""Validate same-run, zero-exit default command receipts with byte-exact output.
+
+Expected nonzero exits, legal output reordering, and tests are separate proof classes.
+"""
 
 import argparse
 import hashlib
@@ -10,6 +13,7 @@ import re
 PIN = "0383d41ee84bd75e07cd5603944af1613477f421"
 PROFILES = frozenset(("go", "debug", "release"))
 SCHEMA = "rg-gbe-exact-receipts-v1"
+SCOPE = "default-zero-exit-byte-exact-command"
 INDEX = Path(__file__).resolve().parents[2] / "audits/go-by-example/source-index.json"
 INDEX_BLOB = "1985af0274b2354e143737d695f3ae17cb6a57a2"
 MAX_STREAM_BYTES = 1 << 20
@@ -102,6 +106,7 @@ def union(rows, bundles, *, commit, tree, compiler_sha256):
             require(matched[0] == matched[1] == matched[2], f"{lesson}/{workload}: raw streams differ")
             lessons.add(lesson)
     return {"schema": "rg-gbe-exact-union-v1", "provenance": provenance,
+            "scope": SCOPE,
             "cohort": len(pinned), "matched_default_exact_lessons": sorted(lessons),
             "distinct_matched_default_exact_lessons": len(lessons), "matched_workloads": len(seen)}
 

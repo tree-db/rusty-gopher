@@ -1,6 +1,15 @@
 import copy
 import hashlib
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import sys
 import unittest
+
+_sibling_spec = spec_from_file_location("tutorial_receipt_union", Path(__file__).with_name("tutorial_receipt_union.py"))
+assert _sibling_spec is not None and _sibling_spec.loader is not None
+_sibling = module_from_spec(_sibling_spec)
+_sibling_spec.loader.exec_module(_sibling)
+sys.modules[_sibling_spec.name] = _sibling
 
 from tutorial_receipt_union import PIN, SCHEMA, no_duplicate_json_keys, source_index, union
 
@@ -40,6 +49,7 @@ class SyntheticReceipts(unittest.TestCase):
         out = self.qualify(self.bundle(self.r), self.bundle(self.record("mock-0","second"),
                             self.record("mock-1","first")))
         self.assertEqual(out["cohort"], 85)
+        self.assertEqual(out["scope"], "default-zero-exit-byte-exact-command")
         self.assertEqual(out["distinct_matched_default_exact_lessons"], 2)
         self.assertEqual(out["matched_workloads"], 3)
         self.assertEqual(out["matched_default_exact_lessons"], ["mock-0","mock-1"])

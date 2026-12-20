@@ -1,6 +1,15 @@
 import copy
 import hashlib
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import sys
 import unittest
+
+_sibling_spec = spec_from_file_location("tutorial_pure_batch_receipts", Path(__file__).with_name("tutorial_pure_batch_receipts.py"))
+assert _sibling_spec is not None and _sibling_spec.loader is not None
+_sibling = module_from_spec(_sibling_spec)
+_sibling_spec.loader.exec_module(_sibling)
+sys.modules[_sibling_spec.name] = _sibling
 
 from tutorial_pure_batch_receipts import BATCH_SCHEMA, UPSTREAM_TREE, inspect_batch
 from tutorial_receipt_union import PIN, git_blob_id
@@ -39,6 +48,7 @@ class PureBatch(unittest.TestCase):
         result, bundle = self.inspect(self.link)
         self.assertEqual(result["inspected_exact_source_and_streams"], ["mock-0"])
         self.assertEqual(result["count_blockers"], [])
+        self.assertEqual(result["scope"], "default-zero-exit-byte-exact-command")
         self.assertEqual(result["same_run_union"]["distinct_matched_default_exact_lessons"], 1)
         self.assertEqual(bundle["records"][0]["workload"], "pure-batch-no-input")
 

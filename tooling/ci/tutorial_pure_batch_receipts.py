@@ -1,13 +1,22 @@
-"""Read the existing pure-batch v1 GBE format; count only machine-linked runs."""
+"""Validate default zero-exit byte-exact GBE pure-batch receipts."""
 
 import argparse
 import hashlib
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
 import re
+import sys
+
+# Keep -I; load the named repository sibling without widening sys.path.
+_sibling_spec = spec_from_file_location("tutorial_receipt_union", Path(__file__).with_name("tutorial_receipt_union.py"))
+assert _sibling_spec is not None and _sibling_spec.loader is not None
+_sibling = module_from_spec(_sibling_spec)
+_sibling_spec.loader.exec_module(_sibling)
+sys.modules[_sibling_spec.name] = _sibling
 
 from tutorial_receipt_union import (
-    INDEX, MAX_STREAM_BYTES, PIN, PROFILES, SCHEMA, git_blob_id, hex_identity,
+    INDEX, MAX_STREAM_BYTES, PIN, PROFILES, SCHEMA, SCOPE, git_blob_id, hex_identity,
     no_duplicate_json_keys, read_frozen_index, require, source_index, union,
 )
 
@@ -93,7 +102,7 @@ def inspect_batch(index, summary, rows, load_source, load_stream, linkage, *, ex
     require(seen == set(selected), "pure-batch result IDs differ from selection")
     missing = [f"missing producer field: {k}" for k in LINK_FIELDS if k not in linkage]
     missing += [f"missing trusted expected {k}" for k in LINK_FIELDS.values() if expected.get(k) is None]
-    validation = {"schema": "rg-gbe-pure-batch-inspection-v1", "cohort": len(pinned),
+    validation = {"schema": "rg-gbe-pure-batch-inspection-v1", "scope": SCOPE, "cohort": len(pinned),
                   "inspected_exact_source_and_streams": sorted(seen), "count_blockers": missing}
     if missing:
         return validation, None
