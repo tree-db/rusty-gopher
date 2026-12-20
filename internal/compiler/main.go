@@ -561,7 +561,7 @@ type Compiler struct {
 	addressedArrayMethods map[*types.Func]bool
 	testByteCapFacts      map[*ast.CallExpr]testByteCapMode
 	parsedByteCapInputs   map[string][]byte
-	usesTestByteCapTmp    bool
+	usesTestByteCapTmp, usesTestByteCapHeap bool
 
 	benchmarkN             int64
 	benchmarkHandles       map[*types.Func]*types.Var
@@ -783,7 +783,8 @@ func Run() (exit int) {
 	if !*stockStdlib && len(stockDependencies) != 0 {
 		fail("stdlib-graph", "--stdlib-dependency requires --stock-stdlib")
 	}
-	if *testByteCap && (*selector == "" || *stockStdlib ||
+	stockCapacity := *stockStdlib && *tests == unitExamplesMode && *appendProfile == heapMode && len(stockDependencies) == 0
+	if *testByteCap && !stockCapacity && (*selector == "" || *stockStdlib ||
 		!(*tests == "include" && *appendProfile == heapMode ||
 			*tests == unitExamplesMode && len(omittedUnits) == 0 && *appendProfile == heapPureGoMode)) {
 		fail("test-byte-capacity", "requires an explicit module package and either the pinned included-test heap profile or all original purego semantic tests")
@@ -805,7 +806,11 @@ func Run() (exit int) {
 	c.allowHostTrig = *hostTrig
 	c.utcClock = *utcClock
 	if *testByteCap {
-		c.collectTestByteCapacity(*selector)
+		if stockCapacity {
+			c.collectStockTestByteCapacity(*selector)
+		} else {
+			c.collectTestByteCapacity(*selector)
+		}
 	}
 	if *stdlibCalls {
 		c.stdlibCallAudit = &stdlibCallSiteAudit{candidates: map[token.Pos]stdlibCallSite{}}
@@ -3181,6 +3186,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				if e.c.testByteCapFacts[n] == testByteStackTemp {
 					e.c.usesTestByteCapTmp = true
 					return "crate::go_slice::Slice::from_go_test_tmp32(&(" + e.eval(n.Args[0], nil) + "))"
+				}
+				if e.c.testByteCapFacts[n] == testByteHeapCopy {
+					e.c.usesTestByteCapHeap = true
+					return "crate::go_slice::stored_string_bytes(" + e.eval(n.Args[0], nil) + ")"
 				}
 				if e.c.storedStringBytes[n] {
 					return "crate::go_slice::stored_string_bytes(" + e.eval(n.Args[0], nil) + ")"
@@ -6639,6 +6648,8 @@ func (c *Compiler) emit() {
 		}
 		if len(c.storedStringBytes) > 0 {
 			c.emitStoredStringByteProof()
+		}
+		if len(c.storedStringBytes) > 0 || c.usesTestByteCapHeap {
 			ts += storedStringByteRuntime
 		}
 		if c.usesOwnedBuffers {

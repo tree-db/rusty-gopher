@@ -24,6 +24,7 @@ type testByteCapMode string
 const (
 	testByteCopiesLength testByteCapMode = "zero-copy-classified-length"
 	testByteStackTemp    testByteCapMode = "nonescaping-temp32-or-heap"
+	testByteHeapCopy     testByteCapMode = "escaping-rounded-heap-copy"
 )
 
 var testByteCapSources = map[string]string{
@@ -44,11 +45,11 @@ type testByteCapPosition struct {
 }
 
 type testByteCapFact struct {
-	local, zero, conflicting int
+	local, zero, conflicting, heap int
 }
 
 func (f testByteCapFact) capMode() testByteCapMode {
-	if f.local != 1 || f.zero > 1 || f.conflicting != 0 {
+	if f.local != 1 || f.zero > 1 || f.conflicting != 0 || f.heap != 0 {
 		return ""
 	}
 	if f.zero == 1 {
@@ -270,7 +271,7 @@ func parseTestByteCapacityFacts(root string, output []byte, sites []testByteCapS
 			if strings.HasSuffix(msg, " does not escape") {
 				fact.local++
 			} else if strings.HasSuffix(msg, " escapes to heap") {
-				fact.conflicting++
+				fact.heap++
 			}
 		case strings.HasPrefix(msg, "inlining call to "):
 			fact.conflicting++
