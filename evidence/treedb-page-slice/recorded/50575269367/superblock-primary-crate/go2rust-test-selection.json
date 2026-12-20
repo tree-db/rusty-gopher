@@ -1,0 +1,42 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "treedb.dev/engine/page",
+  "roots": [
+    {
+      "name": "TestMetaPageBodyAppliedCommandLSNRoundTrip",
+      "kind": "unit",
+      "line": 5,
+      "go": "engine/page/meta_command_wal_test.go",
+      "package": "treedb.dev/engine/page",
+      "selected": true
+    },
+    {
+      "name": "TestMetaPageBodyFullLegacyDecodeIgnoresReservedAppliedCommandLSNBytes",
+      "kind": "unit",
+      "line": 24,
+      "go": "engine/page/meta_command_wal_test.go",
+      "package": "treedb.dev/engine/page",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestMetaPageBodyLegacyDecodeDefaultsAppliedCommandLSN",
+      "kind": "unit",
+      "line": 57,
+      "go": "engine/page/meta_command_wal_test.go",
+      "package": "treedb.dev/engine/page",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    },
+    {
+      "name": "TestMetaPageBodyCommandWALV1DecodeDefaultsMaxEntryRevision",
+      "kind": "unit",
+      "line": 74,
+      "go": "engine/page/meta_command_wal_test.go",
+      "package": "treedb.dev/engine/page",
+      "selected": false,
+      "reason": "original unit explicitly omitted by --omit-unit-root"
+    }
+  ]
+}
