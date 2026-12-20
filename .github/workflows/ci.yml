@@ -650,6 +650,18 @@ jobs:
           path: ${{ runner.temp }}/gbe-channel-closure.json
           retention-days: 14
           if-no-files-found: error
+      - name: Verify unchanged Go by Example Goroutines with a causal oracle
+        id: verify-gbe-goroutines
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/verify-gbe-original-goroutines.py "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial "$RUNNER_TEMP/gbe-original-goroutines.json"
+      - name: Archive the unchanged Goroutines execution receipt
+        if: steps.verify-gbe-goroutines.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-original-goroutines-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gbe-original-goroutines.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go by Example B.Loop at fixed iterations
         timeout-minutes: 8
         run: bash scripts/verify/verify-gbe-benchmark-loop.sh "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial/examples/testing-and-benchmarking/main_test.go
