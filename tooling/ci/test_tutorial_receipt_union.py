@@ -50,6 +50,7 @@ class SyntheticReceipts(unittest.TestCase):
                             self.record("mock-1","first")))
         self.assertEqual(out["cohort"], 85)
         self.assertEqual(out["scope"], "default-zero-exit-byte-exact-command")
+        self.assertEqual(out["execution_scope"], "may-span-executions")
         self.assertEqual(out["distinct_matched_default_exact_lessons"], 2)
         self.assertEqual(out["matched_workloads"], 3)
         self.assertEqual(out["matched_default_exact_lessons"], ["mock-0","mock-1"])

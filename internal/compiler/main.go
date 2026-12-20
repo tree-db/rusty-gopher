@@ -54,6 +54,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	concreteIntDeepEqual *concreteIntDeepEqual
 	zeroFieldWordMethods map[*types.Func]*zeroFieldWordMethod
 	zeroFieldWordGlobals map[*types.Var]*ast.CompositeLit
 	officialRundir bool
@@ -193,6 +194,7 @@ type Compiler struct {
 	testAggregateSliceOrder                   bool
 	usesFlatRecordSliceDeepEqual              bool
 	usesByteSliceDeepEqual                    bool
+	usesConcreteIntDeepEqual                 bool
 	usesIntSliceTestEqual                     bool
 	usesIntSliceTestDisplay                   bool
 	projectedPointerTables                    map[*types.Var]*projectedPointerTable
@@ -3293,6 +3295,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					case "strconv.FormatFloat":
 						return e.emitFixedFloatString(n)
 					case "reflect.DeepEqual":
+						if out := e.emitConcreteIntDeepEqual(n); out != "" {
+							return out
+						}
 						return e.equalTestValues(n)
 					case "fmt.Sprintf":
 						return "crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")"
@@ -5714,6 +5719,7 @@ func (c *Compiler) emit() {
 	c.collectZeroFieldWordGlobals()
 	c.collectPointerValueMethodOrder()
 	c.collectTestAggregateSliceOrder()
+	c.collectConcreteIntDeepEqual()
 	c.collectTestRecordVectors()
 	c.collectPlainAliasOrder()
 	c.collectSortInterfaceOrder()
@@ -6016,7 +6022,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(c.concreteIntDeepEqual != nil && c.concreteIntDeepEqual.imports[im]) && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
