@@ -344,6 +344,9 @@ func (e Emitter) orderEffects(x ast.Expr) (hasCall bool, trap ast.Node) {
 // Immediate groups are enough for callers that already walk the expression
 // tree. A caller may share summaries while its typed emitter context is fixed.
 func (e Emitter) checkImmediateSiblingTrapOrder(group []ast.Expr, detail string, memo map[ast.Expr]operandOrder) {
+	if e.closedScalarStringerMapOperands(group) {
+		return
+	}
 	var earlierCall bool
 	var earlierTrap, earlierFreeTrap ast.Node
 	for _, expr := range group {

@@ -249,6 +249,10 @@ impl<'a> Reader<'a> {
 // Only a proved closed command may observe decoded indexes. Use Go's
 // traceback-suppressed terminal panic, not a Rust bounds assertion.
 pub(crate) fn record_strings_index(value: Slice<Str>, idx: i64) -> Str {
+    checked_strings_index(value, i128::from(idx))
+}
+
+pub(crate) fn checked_strings_index(value: Slice<Str>, idx: i128) -> Str {
     value.with_values(|items| {
         usize::try_from(idx).ok().and_then(|i| items.get(i)).cloned()
     }).unwrap_or_else(|| terminal_json_index_panic(idx, value.len() as usize))
@@ -260,7 +264,8 @@ pub(crate) fn record_string_byte(value: Str, idx: i64) -> u8 {
         .unwrap_or_else(|| terminal_json_index_panic(idx, bytes.len()))
 }
 
-fn terminal_json_index_panic(idx: i64, length: usize) -> ! {
+fn terminal_json_index_panic(idx: impl Into<i128>, length: usize) -> ! {
+    let idx = idx.into();
     let detail = if idx < 0 {
         format!("runtime error: index out of range [{idx}]")
     } else {

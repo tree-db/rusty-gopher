@@ -133,6 +133,16 @@ fn print_json_line(mut out: Vec<u8>) {
 type AnyResult<T> = Result<T, Vec<u8>>;
 
 impl<'a> Reader<'a> {
+    // Go's token lookahead consumes a separator and JSON whitespace before
+    // deciding whether a comma was needed. Either closing kind suppresses
+    // that comma; still report the original colon and container pointer.
+    fn colon_before_close(&self) -> bool {
+        if self.input.get(self.i) != Some(&b':') { return false; }
+        matches!(self.input[self.i+1..].iter().copied()
+            .find(|c| !matches!(c, b' ' | b'\r' | b'\n' | b'\t')),
+            Some(b'}' | b']'))
+    }
+
     fn syntax(&self, msg: &str, pointer: &[u8], offset: usize) -> Vec<u8> {
         let mut out = format!("jsontext: {msg}").into_bytes();
         if !pointer.is_empty() {
@@ -659,7 +669,11 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                     values.push(child);
                     if d.eat(b']') { node=AnyNode::List(values); continue; }
                     let comma=d.i;
-                    if !d.eat(b',') { return Err(d.bad("after array element (expecting ',' or ']')",&path,d.i)); }
+                    if !d.eat(b',') {
+                        let what = if d.colon_before_close() { "at start of value" }
+                                   else { "after array element (expecting ',' or ']')" };
+                        return Err(d.bad(what,&path,d.i));
+                    }
                     match d.peek() {
                         Some(b']' | b'}') => return Err(d.bad("at start of value",&path,comma)),
                         None => return Err(d.bad("at start of value",&path,d.i)),
@@ -674,6 +688,9 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                     if d.eat(b'}') { node=AnyNode::Map(values);continue; }
                     let comma=d.i;
                     if !d.eat(b',') {
+                        if d.colon_before_close() {
+                            return Err(d.bad("at start of value",&path,d.i));
+                        }
                         let ptr = if d.peek() == Some(b']') {
                             path.rsplitn(2, |&c| c == b'/').nth(1).unwrap_or(&[])
                         } else { &path };

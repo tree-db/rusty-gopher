@@ -226,6 +226,26 @@ for raw in (
  b'{"x":1,'+b'{"a/b~":'*1200+b'[0,]'+b'}'*1200+b':1}',
 ):
  matrix.append(("witness",(raw,)))
+# A missing argv element is a Go bounds panic, not an empty argument and
+# not a JSON parser error. Keep prior rows, including empty/invalid strings.
+for fixture in ("witness","bounds","record-index","record-string-index"):
+ matrix.append((fixture,()))
+for fixture in ("record-index","record-string-index"):
+ for arg in (b"",b"not JSON"):
+  matrix.append((fixture,(arg,)))
+# The colon's offset and container pointer survive PeekKind lookahead.
+# Both closers suppress the implicit comma, regardless of matching kind;
+# EOF and non-closers must keep the existing separator requirement.
+for raw in (
+ b'{"x":0:}', b'{"x":0:]}', b'{"x":[0:]}', b'{"x":[0:}}',
+ b'{"x":0:\r\n\t }', b'{"x":[0:\r\n\t ]}',
+ b'{"a/b~":{"v":true: }}', b'{"a/b~":{"v":[{},[]: ]}}',
+ b'{"a/b~":[{"v":{}: ]}]}', b'{"a/b~":{"v":[0: }]}',
+ b'{"x":0:', b'{"x":0: ', b'{"x":[0:', b'{"x":[0: ',
+ b'{"x":0: x}', b'{"x":[0: null]}', b'{"x":0:\v}', b'{"x":[0:\xc2\xa0]}',
+ b'{"x":0,}', b'{"x":[0,]}',
+):
+ matrix.append(("witness",(raw,)))
 env={"PATH":"","GOTRACEBACK":"none","LC_ALL":"C.UTF-8"}
 phrase=b"panic: json: unable to unmarshal "
 chosen=b"panic: json: cannot unmarshal "
@@ -243,11 +263,13 @@ with (p/"matrix.raw.jsonl").open("w") as f:
   for m in modes:
    q=subprocess.run([str(w/f"{fixture}.{m}-bin"),*argv],env=env,capture_output=True)
    obs.append((q.returncode,q.stdout,q.stderr))
-  f.write(json.dumps({"case":i,"fixture":fixture,"argv_b64":enc(argv[0]),"argvs_b64":[enc(s) for s in argv],"profiles":{m:{"exit":z[0],"stdout_b64":enc(z[1]),"stderr_b64":enc(z[2])} for m,z in zip(modes,obs)}},sort_keys=True)+"\n")
+  if not argv:
+   assert obs[0]==(2,b"",b"panic: runtime error: index out of range [1] with length 1\n"),obs[0]
+  f.write(json.dumps({"case":i,"fixture":fixture,"argv_b64":enc(argv[0]) if argv else None,"argvs_b64":[enc(s) for s in argv],"profiles":{m:{"exit":z[0],"stdout_b64":enc(z[1]),"stderr_b64":enc(z[2])} for m,z in zip(modes,obs)}},sort_keys=True)+"\n")
   if not (agree(obs[1],obs[0]) and agree(obs[2],obs[0]) and obs[1]==obs[2]):
    fail.append((i,fixture,tuple(s[:200] for s in argv),obs))
 if fail:
  for entry in fail[:12]: print(repr(entry))
  raise SystemExit(f"{len(fail)} raw mismatches")
-print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} runtime cases (630 prior and {len(matrix)-630} new) with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary. Two terminal-scope refusals passed.")
+print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} runtime cases (686 prior and {len(matrix)-686} new) with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary. Two terminal-scope refusals passed.")
 PY

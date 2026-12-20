@@ -3516,6 +3516,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 
+		// Go permits parentheses around builtin print. Resolve the underlying
+		// name by object identity without changing other callee dispatch.
+		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && info.Uses[id] == types.Universe.Lookup("print") {
+			return e.builtinDebugPrint(n, false)
+		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
 			if b, ok := info.Uses[id].(*types.Builtin); ok {
 				switch b.Name() {

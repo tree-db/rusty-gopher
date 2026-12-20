@@ -10,8 +10,9 @@ import (
 const processInputFeature = "closed Unix process input"
 
 type processInputPlan struct {
-	args    map[*ast.SelectorExpr]bool
-	imports map[*ast.ImportSpec]bool
+	args             map[*ast.SelectorExpr]bool
+	imports          map[*ast.ImportSpec]bool
+	jsonCheckedIndex bool
 }
 
 func (c *Compiler) processInputGraph() bool { return c.processInput != nil }
@@ -142,6 +143,15 @@ func (c *Compiler) collectProcessInput() {
 	if !c.literalNumericProfileExperiment(experiment) {
 		c.bad(first, "unsupported", processInputFeature+" requires pinned Go1.26.3 Linux amd64-v1")
 	}
+	// A direct argv read can share the decoder's checked string-slice
+	// load only in a closed command that emits the decode runtime.
+	// Legacy process adapters and recoverable source retain their path.
+	if experiment == "jsonv2" && c.jsonV2TerminalPanicSafe() {
+		plan.jsonCheckedIndex = len(c.jsonV2Buffer.anyStmts) != 0
+		for _, site := range c.jsonV2Buffer.sites {
+			plan.jsonCheckedIndex = plan.jsonCheckedIndex || site.decode != nil
+		}
+	}
 	c.processInput = plan
 }
 
@@ -184,6 +194,15 @@ func (e Emitter) processInputExpr(x ast.Expr) string {
 		if p.args[n] {
 			e.c.usesSlice = true
 			return "crate::go_process_input::args()"
+		}
+	case *ast.IndexExpr:
+		sel, _ := ast.Unparen(n.X).(*ast.SelectorExpr)
+		if p.jsonCheckedIndex && p.args[sel] {
+			e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
+			// The Go frontend already proved this is a slice index. i128
+			// preserves its sign and every pinned 64-bit unsigned value.
+			e.c.usesSlice = true
+			return "crate::go_json_v2_record_decode::checked_strings_index(crate::go_process_input::args(), (" + e.eval(n.Index, nil) + ") as i128)"
 		}
 	}
 	return ""
