@@ -1344,6 +1344,7 @@ func quote(s string) string {
 
 type Emitter struct {
 	valueArrayNewHandles map[*types.Var]bool
+	valueArrayNewSites map[*ast.CallExpr]bool
 	boundedSelfCall *ast.CallExpr
 	boundedSelfSpec *genericSpec
 	rustSource *token.File
@@ -3645,6 +3646,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					}
 				case "new":
 					if a := valueArrayNew(info, n); a != nil && e.production() && e.genericName == "" {
+						if !e.valueArrayNewSites[n] {
+							e.reject(n, "array new(value) requires a checked function array value budget")
+						}
 						e.arrayPointerType(a, n)
 						return "crate::go_slice::ArrayField::from_array(" + e.eval(n.Args[0], a) + ").address()"
 					}

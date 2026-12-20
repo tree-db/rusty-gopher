@@ -36,10 +36,19 @@ func valueArrayNew(info *types.Info, x ast.Expr) *types.Array {
 // assigned, or address-exposed bindings, even when a read happens to precede
 // a later rebind. The typed object's identity disambiguates shadowing.
 func (e *Emitter) collectValueArrayNewHandles(body *ast.BlockStmt) {
+	e.valueArrayNewSites, e.valueArrayNewHandles = nil, nil
 	if body == nil || !e.production() || e.genericName != "" {
 		return
 	}
 	info := e.p.Info
+	sites, fits := valueArrayNewFrame(body, info, valueArrayNewFrameWords)
+	if len(sites) == 0 {
+		return
+	}
+	if !fits {
+		e.reject(body, "array new(value) function exceeds the bounded array value budget")
+	}
+	e.valueArrayNewSites = sites
 	type binding struct {
 		v    *types.Var
 		init ast.Expr
@@ -110,8 +119,55 @@ func (e Emitter) snapshotValueArrayNew(x ast.Expr) string {
 		v, _ := e.p.Info.Uses[id].(*types.Var)
 		proved = e.valueArrayNewHandles[v]
 	}
-	if !proved && valueArrayNew(e.p.Info, star.X) == nil {
+	direct, _ := ast.Unparen(star.X).(*ast.CallExpr)
+	if !proved && !e.valueArrayNewSites[direct] {
 		e.reject(star, "whole array value read requires a proved non-nil new(value) handle")
 	}
 	return "(" + e.eval(star.X, nil) + ").snapshot_value()"
+}
+
+// This compiler-side bound is in int-sized words, not a claim about a
+// platform's exact Rust stack frame. Account conservatively for live array
+// bindings, expression values, and additional by-value lowering transfers.
+// Over-budget functions remain unsupported before any code is published.
+const valueArrayNewFrameWords int64 = 8192
+
+func valueArrayNewFrame(body *ast.BlockStmt, info *types.Info, remaining int64) (map[*ast.CallExpr]bool, bool) {
+	sites := make(map[*ast.CallExpr]bool)
+	fits := true
+	charge := func(t types.Type, copies int64) {
+		a, ok := t.(*types.Array)
+		if !fits || !ok || !types.Identical(a.Elem(), types.Typ[types.Int]) {
+			return
+		}
+		if a.Len() > remaining/copies {
+			fits = false
+			return
+		}
+		remaining -= a.Len() * copies
+	}
+	ast.Inspect(body, func(node ast.Node) bool {
+		if x, ok := node.(ast.Expr); ok {
+			tv := info.Types[x]
+			if tv.IsValue() {
+				charge(tv.Type, 1)
+				if _, snapshot := x.(*ast.StarExpr); snapshot {
+					charge(tv.Type, 3)
+				}
+			}
+		}
+		switch n := node.(type) {
+		case *ast.Ident:
+			if v, ok := info.Defs[n].(*types.Var); ok {
+				charge(v.Type(), 1)
+			}
+		case *ast.CallExpr:
+			if a := valueArrayNew(info, n); a != nil {
+				sites[n] = true
+				charge(a, 3)
+			}
+		}
+		return true
+	})
+	return sites, fits
 }
