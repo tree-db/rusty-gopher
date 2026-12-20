@@ -445,6 +445,20 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			// integer to u32 could incorrectly turn it into valid UTF-8.
 			fmt.Fprintf(&b, "_g_error_line.extend_from_slice(u32::try_from(%s).ok().and_then(char::from_u32).unwrap_or(char::REPLACEMENT_CHARACTER).encode_utf8(&mut [0u8;4]).as_bytes()); ", y)
 		case 'd':
+			// Go writes mismatch diagnostics for exact built-in float64
+			// and strings. Preserve the value's original bytes.
+			if !stdout && !diagnostics && !wrapping && d.decimalPadding == 0 && !d.sharp &&
+				i > 0 && f[i-1] == '%' && workerStockCall(e.c, e.p, n, "fmt", "Sprintf") {
+				switch ty.Kind() {
+				case types.Float64:
+					e.c.usesGoShortestFloat = true
+					fmt.Fprintf(&b, `_g_error_line.extend_from_slice(b"%%!d(float64="); crate::go_string::append_go_shortest_f64(&mut _g_error_line, %s); _g_error_line.push(b')'); `, y)
+					continue
+				case types.String:
+					fmt.Fprintf(&b, `_g_error_line.extend_from_slice(b"%%!d(string="); _g_error_line.extend_from_slice(%s.bytes()); _g_error_line.push(b')'); `, y)
+					continue
+				}
+			}
 			if ty.Info()&types.IsInteger == 0 {
 				e.reject(x, "format %d requires integer")
 			}

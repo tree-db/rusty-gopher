@@ -593,6 +593,18 @@ jobs:
           path: ${{ steps.verify-json-v2-record.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify official Go rundir minimp in native Rust
+        id: verify-official-rundir
+        timeout-minutes: 8
+        run: bash audits/official-go/rundir/verify_minimp.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-rundir"
+      - name: Archive minimp original Go, raw receipts and generated Rust
+        if: steps.verify-official-rundir.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-rundir-minimp-${{ github.run_id }}
+          path: ${{ runner.temp }}/official-rundir
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:

@@ -1,0 +1,198 @@
+package compiler
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// These are bytes from Go 1.26.3 test/typeparam, not ordinary module source.
+// The rundir harness gives each non-command archive the path test/<first-file-stem>.
+var officialRundirCases = map[string][][]rundirFile{
+	"minimp": {
+		{{"a.go", "a", "test/a", "fc647360c3a9cdef19a450e3eea38c1c207f7710b8925abf8f9bb1ffb389a8a3"}},
+		{{"main.go", "main", "main", "5b4e81937a100b95562e4c2fc98df267f583d9a4d52e24332a76bec328b7d0a0"}},
+	},
+	"valimp": {
+		{{"a.go", "a", "test/a", "1576a65c8cb7bb053f74a5780f71040163633fb274033e052834434bc3f4c7a2"}},
+		{{"main.go", "main", "main", "63e5320b249424bcb4bb35829be4efd469b63b36cc17a5ab0067929c8f4eda8e"}},
+	},
+	"structinit": {
+		{{"a.go", "a", "test/a", "ef7ce1e599173bcf5e160482605acb1bb28049fde3e956ce6cc128ffacb33817"}},
+		{{"b.go", "b", "test/b", "a02fd9a4ae7f79c1c7be0c2ade15858abeb479f43813cdd37250608166c46c44"}},
+		{{"main.go", "main", "main", "c097c0177d5f55c438de07da7adf337d7f41b2f7ebed83e5b6365ec7c09e4175"}},
+	},
+}
+
+type rundirFile struct{ name, pkg, id, digest string }
+
+func rundirRead(path, digest string) []byte {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 {
+		fail("official-rundir", "missing or non-regular pinned file: "+filepath.Base(path))
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(raw)) != digest {
+		fail("official-rundir", "pinned source differs: "+filepath.Base(path))
+	}
+	return raw
+}
+
+func loadOfficialRundir(src, name string) *Compiler {
+	groups, ok := officialRundirCases[name]
+	if !ok {
+		fail("official-rundir", "select minimp, valimp, or structinit")
+	}
+	root, err := filepath.Abs(src)
+	if err != nil {
+		fail("official-rundir", err.Error())
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		fail("official-rundir", err.Error())
+	}
+	goCmd := func(args ...string) []byte {
+		command := exec.Command("go", args...)
+		command.Dir = root
+		command.Env = append(os.Environ(), "GOENV=off", "GOWORK=off", "GO111MODULE=off", "GOFLAGS=", "GOEXPERIMENT=", "GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0", "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")
+		data, err := command.Output()
+		if err != nil {
+			fail("official-rundir", "Go "+args[0]+": "+err.Error())
+		}
+		return data
+	}
+	if strings.TrimSpace(string(goCmd("version"))) != "go version go1.26.3 linux/amd64" {
+		fail("official-rundir", "requires Go 1.26.3 linux/amd64")
+	}
+	goRoot := strings.TrimSpace(string(goCmd("env", "GOROOT")))
+	original, err := filepath.EvalSymlinks(filepath.Join(goRoot, "test", "typeparam"))
+	if err != nil || original != root {
+		fail("official-rundir", "source must identify the current Go toolchain test/typeparam")
+	}
+	rundirRead(filepath.Join(root, name+".go"), "a9479d7c22dbe82085d58f275f1d94aa1b9caab62b8d5507762a10a3696a4e4b")
+	dir := filepath.Join(root, name+".dir")
+	actual, err := filepath.EvalSymlinks(dir)
+	if err != nil || actual != dir {
+		fail("official-rundir", "input directory missing or symlinked")
+	}
+	entries, err := os.ReadDir(dir)
+	expected := 0
+	for _, group := range groups {
+		expected += len(group)
+	}
+	if err != nil || len(entries) != expected {
+		fail("official-rundir", "unexpected active source inventory")
+	}
+	c := &Compiler{root: root, workspaceOff: true, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, officialRundir: true, officialRundirInputs: map[string][]byte{}}
+	externalFmt := false
+	for _, group := range groups {
+		q := &Package{GoPackage: GoPackage{ImportPath: group[0].id, Name: group[0].pkg, Dir: dir, ImportMap: map[string]string{}, DepOnly: group[0].id != "main"}}
+		for _, file := range group {
+			path := filepath.Join(dir, file.name)
+			raw := rundirRead(path, file.digest)
+			c.officialRundirInputs[path] = raw
+			a, err := parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
+			if err != nil || a.Name.Name != q.Name {
+				fail("official-rundir", "unexpected Go package: "+file.name)
+			}
+			q.GoFiles = append(q.GoFiles, file.name)
+			q.Files = append(q.Files, a)
+			for _, spec := range a.Imports {
+				request, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					fail("official-rundir", "invalid import")
+				}
+				if request == "fmt" {
+					externalFmt = true
+					q.Imports = append(q.Imports, request)
+					continue
+				}
+				id := "test/" + strings.TrimPrefix(request, "./")
+				if !strings.HasPrefix(request, "./") || c.pkgs[id] == nil {
+					fail("official-rundir", "unexpected import: "+request)
+				}
+				q.ImportMap[request] = id
+				q.Imports = append(q.Imports, id)
+			}
+		}
+		c.pkgs[q.ImportPath] = q
+	}
+	exports := make(map[string]string)
+	if externalFmt {
+		dec := json.NewDecoder(bytes.NewReader(goCmd("list", "-buildvcs=false", "-deps", "-export", "-json", "fmt")))
+		for {
+			var row GoPackage
+			err := dec.Decode(&row)
+			if err == io.EOF {
+				break
+			}
+			if err != nil || !row.Standard || !row.Goroot {
+				fail("official-rundir", "invalid standard export metadata")
+			}
+			if row.Export == "" && row.ImportPath == "unsafe" {
+				// The gc importer knows this built-in type package without an
+				// export artifact; the original source cannot import it.
+				continue
+			}
+			if !filepath.IsAbs(row.Export) {
+				fail("official-rundir", "missing standard export: "+row.ImportPath)
+			}
+			exports[row.ImportPath] = row.Export
+			c.noteAuditedStdlibOrigin(&row)
+		}
+		c.standardFmtErrors = exports["fmt"] != ""
+	}
+	c.ext = importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
+		if export := exports[path]; export != "" {
+			return os.Open(export)
+		}
+		return nil, fmt.Errorf("missing compiler export for %s", path)
+	})
+	for _, key := range c.keys() {
+		if _, err := c.Import(key); err != nil {
+			fail("official-rundir-types", err.Error())
+		}
+	}
+	if _, ok := c.pkgs["main"].Type.Scope().Lookup("main").(*types.Func); !ok {
+		fail("official-rundir", "original main missing")
+	}
+	return c
+}
+
+// Closed-world only: a byte-pinned testdir command links the entire graph.
+// Exported scalar functions do not need an external Rust public ABI.
+func (c *Compiler) officialClosedScalar(sig *types.Signature) bool {
+	return c.officialRundir && sig != nil && sig.TypeParams().Len() == 1 && officialOrderedSubset(sig.TypeParams().At(0).Constraint())
+}
+func officialOrderedSubset(t types.Type) bool {
+	iface, ok := types.Unalias(t).Underlying().(*types.Interface)
+	if !ok || iface.NumMethods() != 0 || iface.NumEmbeddeds() != 1 {
+		return false
+	}
+	u, ok := iface.EmbeddedType(0).(*types.Union)
+	if !ok {
+		return false
+	}
+	for i := 0; i < u.Len(); i++ {
+		b, ok := types.Unalias(u.Term(i).Type()).(*types.Basic)
+		if !ok || !genericScalar(b) || !openOrderKind[b.Kind()] {
+			return false
+		}
+	}
+	return true
+}
+func (c *Compiler) officialScalarConstraintDecl(o types.Object) bool {
+	t, ok := o.(*types.TypeName)
+	return c.officialRundir && ok && !t.IsAlias() && officialOrderedSubset(t.Type())
+}
