@@ -597,6 +597,9 @@ jobs:
           ref: 0383d41ee84bd75e07cd5603944af1613477f421
           path: .ci-inputs/json-record-tutorial
           persist-credentials: false
+      - name: Verify unchanged Go by Example B.Loop at fixed iterations
+        timeout-minutes: 8
+        run: bash scripts/verify/verify-gbe-benchmark-loop.sh "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial/examples/testing-and-benchmarking/main_test.go
       - name: Verify live typed records on the explicit JSON v2 profile
         id: verify-json-v2-record
         timeout-minutes: 7
