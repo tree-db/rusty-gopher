@@ -79,7 +79,8 @@ def main():
                GOPROXY="off", GOSUMDB="off", GOOS="linux", GOARCH="amd64", GOAMD64="v1",
                CGO_ENABLED="0", GOMAXPROCS="1", GOTELEMETRY="off")
     assert run(("go", "version"), env, Path.cwd()).stdout.strip() == b"go version go1.26.3 linux/amd64"
-    rust = Path(os.fsdecode(run(("rustc", "--print", "sysroot"), env, Path.cwd()).stdout.strip())) / "bin"
+    # Resolve the pinned rustup selection before using the isolated runtime environment.
+    rust = Path(os.fsdecode(run(("rustc", "--print", "sysroot"), os.environ.copy(), Path.cwd()).stdout.strip())) / "bin"
     assert run((rust / "rustc", "--version"), env, Path.cwd()).stdout.split()[1] == b"1.93.1"
     out.mkdir()
     ledger = {"compiler_sha256": hashlib.sha256(compiler.read_bytes()).hexdigest(), "refusals": {}}
