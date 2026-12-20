@@ -395,6 +395,30 @@ jobs:
         run: |
           bash scripts/verify/verify-stock-path.sh "$RUNNER_TEMP/go2rust"
           bash scripts/verify/verify-stock-path-examples.sh "$RUNNER_TEMP/go2rust"
+      - name: Verify explicit source-file selection and pinned Go pipeline boundary
+        id: verify-entry-file
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-entry-file.XXXXXXXX")"
+          mkdir -- "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          python3 -IB scripts/verify/verify-entry-file.py "$RUNNER_TEMP/go2rust" \
+              oracle/entry-file/tour-hello.go.in oracle/entry-file/go-blog-sqfan.go.in "$scratch/evidence"
+          cp -- oracle/go-tour-workers/LICENSE "$scratch/evidence/LICENSE-Go-Tour"
+          cp -- oracle/entry-file/LICENSE-Go-Website "$scratch/evidence/"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
+          (cd "$scratch/evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >> "$GITHUB_OUTPUT"
+      - name: Archive verified named-file generated Rust and refusal
+        if: steps.verify-entry-file.outcome == 'success' && steps.verify-entry-file.outputs.evidence-directory != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: entry-file-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify-entry-file.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
