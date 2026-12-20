@@ -318,6 +318,12 @@ jobs:
         shell: bash
         run: |
           bash scripts/verify/verify-stock-utf8.sh "$RUNNER_TEMP/go2rust"
+      - name: Verify read-only string indexing on unchanged stock Path
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          bash scripts/verify/verify-stock-path.sh "$RUNNER_TEMP/go2rust"
+          bash scripts/verify/verify-stock-path-examples.sh "$RUNNER_TEMP/go2rust"
       - name: Summarize
         if: always()
         env:
