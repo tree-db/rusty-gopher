@@ -35,6 +35,7 @@ func (c *Compiler) collectProcessInput() {
 	}
 	bindings := map[*types.PkgName]*ast.ImportSpec{}
 	approved := map[*ast.Ident]bool{}
+	experiment := ""
 	for _, f := range p.Files {
 		if phys := c.fs.File(f.Pos()); phys == nil || strings.HasSuffix(phys.Name(), "_test.go") {
 			return
@@ -55,6 +56,12 @@ func (c *Compiler) collectProcessInput() {
 			case "os":
 				bindings[binding] = im
 			case "fmt", "strings":
+			case jsonV2BufferPath:
+				// Admit process arguments only with the already fenced, stock JSON v2 import.
+				if c.jsonV2Buffer == nil || !c.jsonV2Buffer.imports[im] {
+					return
+				}
+				experiment = "jsonv2"
 			default:
 				return
 			}
@@ -132,7 +139,7 @@ func (c *Compiler) collectProcessInput() {
 	if c.heapProfileName != "" {
 		c.bad(first, "unsupported", processInputFeature+" argv requires the default append profile")
 	}
-	if !c.literalNumericProfile() {
+	if !c.literalNumericProfileExperiment(experiment) {
 		c.bad(first, "unsupported", processInputFeature+" requires pinned Go1.26.3 Linux amd64-v1")
 	}
 	c.processInput = plan

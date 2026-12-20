@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# verify-json-v2-full-lesson.sh GO2RUST PINNED_GOBYEXAMPLE_CHECKOUT NEW_OUTDIR
+set -eu -o pipefail
+[[ $# == 3 ]] || { echo "usage: $0 GO2RUST PINNED_GOBYEXAMPLE_CHECKOUT NEW_OUTDIR" >&2; exit 2; }
+cli=$(realpath "$1"); upstream=$(realpath "$2"); mkdir "$3"; w=$(realpath "$3")
+mkdir "$w"/{full,witness,results,tools,tmp}
+[[ "$(go version)" == 'go version go1.26.3 linux/amd64' && "$(rustc --version)" == 'rustc 1.93.1 '* ]]
+go=$(command -v go); rust="$(rustc --print sysroot)/bin/rustc"
+for tool in cc gcc as ld; do ln -s "$(command -v "$tool")" "$w/tools/$tool"; done
+native=(env -i "PATH=$w/tools" "HOME=$w" "TMPDIR=$w/tmp" "LC_ALL=C.UTF-8" "GOTRACEBACK=none")
+export GOENV=off GOFLAGS= GOWORK=off GOEXPERIMENT=jsonv2 GOTOOLCHAIN=local
+export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOTELEMETRY=off GOMAXPROCS=2 TMPDIR="$w/tmp"
+unset GOCACHEPROG GOCOMPILEDEBUG GODEBUG
+git --no-replace-objects -C "$upstream" show 0383d41ee84bd75e07cd5603944af1613477f421:examples/json/json.go >"$w/full/main.go"
+[[ $(sha256sum "$w/full/main.go" | cut -d' ' -f1) == 2fc7c85f636a5f22d5480a7bc36262db6891d56890ea257470a8789afdb460a7 ]]
+sha256sum "$cli" >"$w/results/compiler.sha256"
+"$go" version >"$w/results/go.version"
+"$rust" --version >"$w/results/rust.version"
+for sample in full witness; do
+  printf 'module example.invalid/recorddecode\n\ngo 1.26.3\n' > "$w/$sample/go.mod"
+done
+python3 - "$w" <<'PY'
+from pathlib import Path
+import sys
+w=Path(sys.argv[1])
+o=(w/"full/main.go").read_text()
+a=o.index("\t// Now let's look at decoding JSON data")
+b=o.index("\t// We can also decode JSON into custom data types.")
+s='package main\nimport ("encoding/json/v2"; "fmt"; "os")\n\nfunc main() {\n'+o[a:b]+'}\n'
+literal='[]byte(`{"num":6.13,"strs":["a","b"]}`)'
+assert s.count(literal)==1
+s=s.replace("\tbyt := "+literal+"\n","").replace("json.Unmarshal(byt, &dat)","json.Unmarshal([]byte(os.Args[1]), &dat)")
+(w/"witness/main.go").write_text(s)
+PY
+for sample in full witness; do
+  (cd "$w/$sample" && "$go" build -p 2 -trimpath -buildvcs=false -o "$w/$sample.go-bin" .)
+  "$cli" translate --source "$w/$sample" --package . --tests omit --postprocess none --out "$w/$sample.generated"
+  for profile in debug release; do
+    opt=(-C opt-level=0 -C debug-assertions=yes -C overflow-checks=yes)
+    [[ $profile == debug ]] || opt=(-C opt-level=3 -C debug-assertions=no -C overflow-checks=no)
+    "${native[@]}" "$rust" --edition 2021 -Awarnings "${opt[@]}" "$w/$sample.generated/src/main.rs" -o "$w/$sample.$profile-bin"
+  done
+done
+for mode in go debug release; do
+  "${native[@]}" "$w/full.$mode-bin" >"$w/results/full.$mode.stdout" 2>"$w/results/full.$mode.stderr"
+  [[ ! -s "$w/results/full.$mode.stderr" ]]
+done
+rc=0
+GOEXPERIMENT= "$cli" translate --source "$w/full" --package . --tests omit --postprocess none --out "$w/default.refused" >"$w/results/default.refusal.stdout" 2>"$w/results/default.refusal.stderr" || rc=$?
+[[ $rc == 2 && ! -e "$w/default.refused" ]]
+grep -Fq 'build constraints exclude all Go files' "$w/results/default.refusal.stderr"
+python3 - "$w" <<'PY'
+from pathlib import Path
+import base64,json,random,subprocess,sys
+w=Path(sys.argv[1]); p=w/"results"
+modes=("go","debug","release")
+rows=[(p/f"full.{m}.stdout").read_bytes().splitlines() for m in modes]
+assert all(len(x)==15 for x in rows), rows
+order={b'{"apple":5,"lettuce":7}',b'{"lettuce":7,"apple":5}'}
+for i,vals in enumerate(zip(*rows)):
+ assert set(vals) <= order if i in (5,13) else len(set(vals))==1,(i,vals)
+# One wholly generated witness takes raw bytes from argv and executes the
+# three original dynamic output statements and original panic-on-error branch.
+cases=[
+ b'{"num":6.13,"strs":["a","b"]}',b'{"num":9007199254740993,"strs":["a"]}',b'{"num":-0,"strs":["wow",null]}',
+ b'{"num":4e-324,"strs":["a"]}',b'{"num":1e999,"tail":true}',b'null',b'{}',b'[]',b'1',b'true',b'"hello"',b'',b' ',b'{',
+ b'{"num":',b'{"num":0',b'{"num":0,',b'{"num":1,"num":2}',b'{"num":1,"\\u006eum":2}',b'{"A/B~":{"X":1,"X":2}}',
+ b'{"strs":[{"name":"a","name":"b"}]}',b'{"num":1,"strs":["ok",]}',b'{"num":01}',b'{"num":1e}',b'{"num":-}',b'{"num":+1}',b'{"num":1}true',
+ b'{"strs":["\\uD800"]}',b'{"a":"\\z"}',b'{"a":"\xff"}',b'{["a"]:2}',b'{"x" 1}',b'{"x":true "z":9}',b'{"x":nulx}',b'{"x":trux}',b'{"x":falsx}',b'{"x":false,"y":[012]}',
+ b'{"num":"x","strs":["x"]}',b'{"num":3}',b'{"num":3,"strs":[null]}',b'{"num":3,"strs":[]}',
+]
+r=random.Random(42)
+base=b'{"num":6.13,"strs":["alpha","b"],"foo":[0,{"u":true}]}'
+for _ in range(360):
+ k=r.randrange(len(base)); mode=r.randrange(3)
+ if mode==0: cases.append(base[:k])
+ if mode==1: cases.append(base[:k]+r.choice([b'}',b':',b' ',b',',b'x',b'\xff'])+base[k+1:])
+ if mode==2: cases.append(base[:k]+base[k+1:])
+env={"PATH":"","GOTRACEBACK":"none","LC_ALL":"C.UTF-8"}
+phrase=b"panic: json: unable to unmarshal "
+chosen=b"panic: json: cannot unmarshal "
+def agree(got,want):
+ if got[:2]!=want[:2]:
+  return False
+ def stable(b):
+  return chosen+b[len(phrase):] if b.startswith(phrase) else b
+ return stable(got[2]) == stable(want[2])
+def enc(buf): return base64.b64encode(buf).decode('ascii')
+fail=[]
+with (p/"matrix.raw.jsonl").open("w") as f:
+ for i,s in enumerate(cases):
+  obs=[]
+  for m in modes:
+   q=subprocess.run([str(w/f"witness.{m}-bin"),s],env=env,capture_output=True)
+   obs.append((q.returncode,q.stdout,q.stderr))
+  f.write(json.dumps({"case":i,"argv_b64":enc(s),"profiles":{m:{"exit":z[0],"stdout_b64":enc(z[1]),"stderr_b64":enc(z[2])} for m,z in zip(modes,obs)}},sort_keys=True)+"\n")
+  if not (agree(obs[1],obs[0]) and agree(obs[2],obs[0]) and obs[1]==obs[2]):
+   fail.append((i,s,obs))
+if fail:
+ for entry in fail[:12]: print(repr(entry))
+ raise SystemExit(f"{len(fail)} raw mismatches")
+print(f"PASS: all 15 unchanged JSON rows; {len(cases)} dynamic cases with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary.")
+PY

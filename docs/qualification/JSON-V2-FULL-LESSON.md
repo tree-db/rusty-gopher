@@ -1,0 +1,5 @@
+# Unchanged Go by Example JSON lesson
+
+Pinned upstream: [`0383d41` JSON lesson](https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/examples/json/main.go). Under Go 1.26.3 `GOEXPERIMENT=jsonv2`, the generated Rust runs the full unchanged example. It matches all 15 output lines, with only the two native alternatives permitted on unordered map encodes. The default, experiment-off translator still refuses the lesson without output; this does not change the default audit count.
+
+The profile supports bounded typed records, direct finite `strings.NewReader`, a terminal local `map[string]any` decode with immediate panic on error, and the corresponding supported output, assertions and indexing. This is not general JSON, general Go panic recovery, arbitrary Go readers, or a promise about all malformed input. The witness replays 401 runtime values through actual generated Rust debug and release, matching Go byte output and exit status, apart from Go’s two allowed semantic error wordings. The hosted proof archives actual source, generated Rust and full raw comparisons separately.

@@ -4244,6 +4244,7 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if code, ok := e.emitJSONV2Any(s); ok { return code }
 	if code := e.emitClosedScalarSwitch(s); code != "" {
 		return code
 	}
