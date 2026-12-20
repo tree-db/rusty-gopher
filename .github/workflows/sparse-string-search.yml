@@ -29,7 +29,7 @@ jobs:
           unset GOEXPERIMENT GOCOMPILEDEBUG
           scratch="$(mktemp -d "$RUNNER_TEMP/sparse-search.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
-          mkdir -- "$scratch/tmp" "$scratch/base" "$scratch/current" "$scratch/glob-input" "$scratch/dag-input/internal/dag" "$RUNNER_TEMP/sparse-search-evidence"
+          mkdir -p -- "$scratch/tmp" "$scratch/base" "$scratch/current" "$scratch/glob-input" "$scratch/dag-input/internal/dag" "$RUNNER_TEMP/sparse-search-evidence"
           export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
           evidence="$RUNNER_TEMP/sparse-search-evidence"
           base="$(git rev-parse HEAD^1)"
