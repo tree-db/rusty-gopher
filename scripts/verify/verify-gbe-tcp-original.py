@@ -120,6 +120,11 @@ def shape(r):
             "only the incomplete request may half-close before server EOF")
     require(rows["split"]["before_second_chunk"] == "independent-while-split-held",
             "missing concurrent receive before later delimiter")
+    require(r["eof_diagnostic_checkpoint"] == {
+        "case": "partial-eof", "empty_before_half_close": True,
+        "present_when_server_eof_observed": True,
+        "unchanged_after": ["independent-while-split-held", "split", "SIGTERM"],
+    }, "missing causal partial-EOF diagnostic checkpoint")
 
 
 def archive_inputs(res, source, license_go):
@@ -208,6 +213,7 @@ def main():
     shutil.rmtree(src)
     probe = runpy.run_path(str(PROBE))
     controls = probe["test_delimiter_oracle"]()
+    eof_controls = probe["test_eof_diagnostic_oracle"]()
     child = probe["child"]
     # A nonexistent executable means even a regressed guard cannot launch a host listener.
     refused = res/"outer-refusal"; refused.mkdir()
@@ -234,6 +240,7 @@ def main():
         "verifier_checkout_commit": revision[0], "verifier_checkout_tree": revision[1],
         **compiler_provenance, "generated_file_inventory": inventory,
         "archived_input_sha256": input_inventory, "delimiter_oracle_controls": controls,
+        "eof_diagnostic_oracle_controls": eof_controls,
         "binary_sha256": binary_shas, "original_wildcard_main_executed": True,
         "go_free_rust_runtime": True, "completed_cases_per_profile": len(CASES), "profiles": receipts,
     }, indent=2, sort_keys=True)+"\n")

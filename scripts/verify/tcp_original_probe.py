@@ -112,11 +112,103 @@ def test_delimiter_oracle():
     return rows
 
 
+def stderr_snapshot(path):
+    # Only one short timestamped line is expected in all nine cases.
+    with path.open("rb") as file:
+        data = file.read(257)
+    require(len(data) <= 256, "unbounded TCP stderr")
+    return data
+
+
+def parse_eof_diagnostic(raw):
+    stamp = re.fullmatch(rb"[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} (.*)\n", raw)
+    require(stamp is not None and stamp[1] == b"Read error: EOF",
+            "expected exactly the one actual incomplete request EOF diagnostic")
+    return stamp[1].decode("ascii")
+
+
+def capture_eof_diagnostic(read_stderr, close_incomplete_request):
+    require(read_stderr() == b"", "TCP stderr is not empty immediately before partial EOF")
+    close_incomplete_request()
+    # The original logs synchronously before closing this connection. The
+    # client has already observed server EOF, so no eventual polling is valid.
+    raw = read_stderr()
+    parse_eof_diagnostic(raw)
+    return raw
+
+
+def require_same_diagnostic(read_stderr, captured, stage):
+    require(read_stderr() == captured, f"TCP stderr changed after partial EOF: {stage}")
+
+
+def test_eof_diagnostic_oracle():
+    diagnostic = b"2026/01/01 00:00:00 Read error: EOF\n"
+    stderr = bytearray()
+
+    def read_stderr():
+        return bytes(stderr)
+
+    def write_diagnostic():
+        stderr.extend(diagnostic)
+
+    def rejects(check, expected):
+        try:
+            check()
+        except ValueError as err:
+            require(str(err) == expected, f"wrong synthetic TCP diagnostic refusal: {err}")
+        else:
+            raise ValueError("TCP diagnostic oracle accepted the synthetic wrong stage")
+
+    captured = capture_eof_diagnostic(read_stderr, write_diagnostic)
+    require_same_diagnostic(read_stderr, captured, "ordinary response")
+    # If the ordinary request logged the same line and the incomplete
+    # request did nothing, the retired final-only regex would accept it.
+    require(parse_eof_diagnostic(read_stderr()) == "Read error: EOF", "old final check control")
+    rejects(lambda: capture_eof_diagnostic(read_stderr, lambda: None),
+            "TCP stderr is not empty immediately before partial EOF")
+    stderr.clear()
+    rejects(lambda: capture_eof_diagnostic(read_stderr, lambda: None),
+            "expected exactly the one actual incomplete request EOF diagnostic")
+    write_diagnostic()
+    require(parse_eof_diagnostic(read_stderr()) == "Read error: EOF", "late final check control")
+    write_diagnostic()
+    rejects(lambda: require_same_diagnostic(read_stderr, captured, "ordinary response"),
+            "TCP stderr changed after partial EOF: ordinary response")
+    return {"at_partial_eof_accepted": True, "ordinary_early_refused": True,
+            "ordinary_late_refused": True, "later_duplicate_refused": True}
+
+
+def trial_partial_eof(p, rows, read_stderr):
+    name = "partial-eof"
+    request = b"partial EOF"
+    require(read_stderr() == b"", "TCP stderr is not empty before the partial request")
+    with open_connection(p) as c:
+        c.sendall(request)
+        c.settimeout(0.08)
+        try:
+            raise ValueError(f"TCP sent or closed before partial EOF: {c.recv(1)!r}")
+        except TimeoutError:
+            pass
+
+        def close_incomplete_request():
+            c.shutdown(socket.SHUT_WR)
+            require(read_reply(c) == b"", f"{name}: unexpectedly sent a reply")
+
+        captured = capture_eof_diagnostic(read_stderr, close_incomplete_request)
+    rows[name] = {"sent": [b64(request)], "recv": b64(b""), "server_eof": True,
+                  "client_half_closed": True}
+    return captured
+
+
 def child(program, outer_namespace, out):
     inner = ISO["activate_private_loopback"](outer_namespace, ADDR)
     env = {"PATH": "", "HOME": str(out), "TMPDIR": str(out), "LANG": "C", "TZ": "UTC"}
     rows = {}
     op, ep = out/"original.stdout", out/"original.stderr"
+
+    def read_stderr():
+        return stderr_snapshot(ep)
+
     with op.open("wb") as stdout, ep.open("wb") as stderr:
         p = subprocess.Popen([program], cwd=out, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr)
         try:
@@ -128,13 +220,14 @@ def child(program, outer_namespace, out):
             trial(p, rows, "large-line", b"a"*16000+b"\n", b"ACK: "+b"A"*16000+b"\n")
             trial(p, rows, "first-line-only", b"first\nsecond\n", b"ACK: FIRST\n")
             trial(p, rows, "empty-line", b" \t\r\n", b"ACK: \n")
-            trial(p, rows, "partial-eof", b"partial EOF", b"", half_close=True)
+            captured = trial_partial_eof(p, rows, read_stderr)
             with open_connection(p) as first:
                 first.settimeout(2)
                 first.sendall(b"split")
                 # This independent client must succeed while first has no delimiter.
                 # A serial implementation would block on the outstanding first connection.
                 trial(p, rows, "independent-while-split-held", b"second client\n", b"ACK: SECOND CLIENT\n")
+                require_same_diagnostic(read_stderr, captured, "independent-while-split-held")
                 first.settimeout(0.08)
                 try:
                     raise ValueError(f"TCP sent or closed before delimiter: {first.recv(1)!r}")
@@ -145,9 +238,7 @@ def child(program, outer_namespace, out):
                 rows["split"] = {"sent": [b64(b"split"), b64(b" packets\n")], "recv": b64(got),
                                  "server_eof": True, "client_half_closed": False,
                                  "before_second_chunk": "independent-while-split-held"}
-            stop = time.monotonic() + 2
-            while not ep.stat().st_size and time.monotonic() < stop:
-                time.sleep(0.02)
+            require_same_diagnostic(read_stderr, captured, "split")
             require(ISO["loopback_only"]() and p.poll() is None, "TCP listener/isolation lost before controlled shutdown")
         finally:
             if p.poll() is None:
@@ -159,12 +250,14 @@ def child(program, outer_namespace, out):
                     p.wait(timeout=2)
     require(p.returncode == -signal.SIGTERM, f"wrong TCP exit status: {p.returncode}")
     require(op.read_bytes() == b"", "TCP listener unexpectedly wrote stdout")
-    raw = ep.read_bytes()
-    stamp = re.fullmatch(rb"[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} (.*)\n", raw)
-    require(stamp is not None and stamp[1] == b"Read error: EOF",
-            "expected exactly the one actual incomplete request EOF diagnostic")
+    require_same_diagnostic(read_stderr, captured, "controlled shutdown")
     return {"loopback_only": True, "address": list(ADDR), "completed_rows": rows,
-            "shutdown_signal": "SIGTERM", "log_without_timestamp": stamp[1].decode("ascii")}
+            "shutdown_signal": "SIGTERM", "log_without_timestamp": parse_eof_diagnostic(captured),
+            "eof_diagnostic_checkpoint": {
+                "case": "partial-eof", "empty_before_half_close": True,
+                "present_when_server_eof_observed": True,
+                "unchanged_after": ["independent-while-split-held", "split", "SIGTERM"],
+            }}
 
 
 if __name__ == "__main__":

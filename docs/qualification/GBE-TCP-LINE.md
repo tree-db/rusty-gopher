@@ -61,7 +61,11 @@ delimiter-terminated request must receive its reply and server EOF before
 the harness closes the client write side. Only the incomplete EOF control
 half-closes. A local synthetic EOF-dependent server confirms that the old
 half-close could mask a missing delimiter-triggered reply. Exact reply
-bytes, EOF/log message and clean SIGTERM are matched. Only the real EOF log
+bytes, EOF/log message and clean SIGTERM are matched. Stderr must be empty
+before the partial request half-closes, already contain its lone timestamped
+EOF line when the client observes server EOF, and remain byte-identical
+through the later responses and shutdown. An offline synthetic control
+rejects the right text logged at the wrong stage. Only the real EOF log
 timestamp differs; the complete raw streams and input/response receipts,
 exact original Go source, attribution, and separate Go BSD license are
 archived with hashes. This is not an IPv6/scoped-address, resource-pressure
