@@ -1,0 +1,83 @@
+{
+  "schema": "go2rust-stdlib-call-sites/v1",
+  "covered_symbols": [
+    "math/bits.Len64",
+    "unicode/utf8.RuneCountInString",
+    "unicode.IsLetter",
+    "unicode.IsNumber",
+    "unicode.ToLower",
+    "math/bits.RotateLeft64",
+    "encoding/binary.LittleEndian.Uint16",
+    "encoding/binary.LittleEndian.Uint32",
+    "encoding/binary.LittleEndian.Uint64",
+    "math/bits.TrailingZeros8",
+    "math/bits.OnesCount8",
+    "math/bits.Len",
+    "math/bits.RotateLeft32",
+    "slices.Backward",
+    "slices.All",
+    "slices.Values",
+    "unicode.IsLower",
+    "unicode.IsUpper",
+    "unicode.IsDigit"
+  ],
+  "sites": [
+    {
+      "package": "github.com/fatih/camelcase",
+      "go": "camelcase.go",
+      "line": 59,
+      "column": 8,
+      "symbol": "unicode.IsLower",
+      "kind": "compatibility-shim"
+    },
+    {
+      "package": "github.com/fatih/camelcase",
+      "go": "camelcase.go",
+      "line": 61,
+      "column": 8,
+      "symbol": "unicode.IsUpper",
+      "kind": "compatibility-shim"
+    },
+    {
+      "package": "github.com/fatih/camelcase",
+      "go": "camelcase.go",
+      "line": 63,
+      "column": 8,
+      "symbol": "unicode.IsDigit",
+      "kind": "compatibility-shim"
+    },
+    {
+      "package": "github.com/fatih/camelcase",
+      "go": "camelcase.go",
+      "line": 78,
+      "column": 6,
+      "symbol": "unicode.IsUpper",
+      "kind": "compatibility-shim"
+    },
+    {
+      "package": "github.com/fatih/camelcase",
+      "go": "camelcase.go",
+      "line": 78,
+      "column": 38,
+      "symbol": "unicode.IsLower",
+      "kind": "compatibility-shim"
+    }
+  ],
+  "counts": [
+    {
+      "symbol": "unicode.IsLower",
+      "kind": "compatibility-shim",
+      "count": 2
+    },
+    {
+      "symbol": "unicode.IsUpper",
+      "kind": "compatibility-shim",
+      "count": 2
+    },
+    {
+      "symbol": "unicode.IsDigit",
+      "kind": "compatibility-shim",
+      "count": 1
+    }
+  ]
+}
