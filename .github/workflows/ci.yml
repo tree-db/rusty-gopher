@@ -343,6 +343,29 @@ jobs:
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify unchanged Go Tour channel fan-in on scoped OS threads
+        id: verify-tour-fan-in
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-tour-fan-in.XXXXXXXX")"
+          mkdir -- "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          python3 -IB scripts/verify/verify-tour-fan-in.py "$RUNNER_TEMP/go2rust" \
+              oracle/go-tour-fan-in/original.go.in "$scratch/evidence"
+          cp -- oracle/go-tour-workers/LICENSE "$scratch/evidence/"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
+          (cd "$scratch/evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >> "$GITHUB_OUTPUT"
+      - name: Archive verified Go Tour channel fan-in Rust
+        if: steps.verify-tour-fan-in.outcome == 'success' && steps.verify-tour-fan-in.outputs.evidence-directory != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: go-tour-fan-in-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify-tour-fan-in.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:

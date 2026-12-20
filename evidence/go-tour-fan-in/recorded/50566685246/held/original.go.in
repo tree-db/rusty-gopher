@@ -1,0 +1,19 @@
+package main
+import f "fmt"
+func fold(items []int, finished chan<- int) {
+    acc := 2
+    for _, value := range items {
+        acc = acc*3 + value
+    }
+    finished <- acc
+}
+func main() {
+    vals := []int{9223372036854775807, 8, -29, 16, 2}
+    finished := make(chan int, 1)
+    go fold(vals[:2], finished)
+    go fold(vals[1:len(vals)], finished)
+    go fold(vals[2:2], finished)
+    first := <-finished
+    second, third := <-finished, <-finished
+    f.Println(first, second, third, first+second+third)
+}
