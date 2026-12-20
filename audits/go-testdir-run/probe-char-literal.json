@@ -1,0 +1,18 @@
+{
+  "schema": "rusty-gopher-go-testdir-cohort/v1",
+  "version": "go1.26.3",
+  "target": "linux/amd64",
+  "standard_go_recipe": "cmd/internal/testdir Test/<filename> plain // run (no directive flags, args, subdir cases, or build constraints)",
+  "goroot_license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_harness_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "cases": [
+    {
+      "name": "char_lit.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "a564a0a6031ae143fafa3b03b85214d69354cc5b7bb63baff20335a981dde053",
+      "output_sha256": null
+    }
+  ],
+  "cohort": "Optional guarded process exit original; outside fixed cohorts"
+}
