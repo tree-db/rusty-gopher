@@ -37,6 +37,20 @@ func (e Emitter) constantArrayRangeLength(x ast.Expr) bool {
 	return inert
 }
 
+// Only the value-free array form covered by the checked lowering may
+// suppress operand evaluation. An explicit second blank remains distinct.
+func (e Emitter) unevaluatedIndexArrayRange(n *ast.RangeStmt) bool {
+	if n.Value != nil {
+		return false
+	}
+	t := e.p.Info.TypeOf(n.X)
+	if t == nil {
+		return false
+	}
+	_, array := types.Unalias(t).Underlying().(*types.Array)
+	return array && e.constantArrayRangeLength(n.X)
+}
+
 func (e Emitter) arrayRangeInput(x ast.Expr, arr *types.Array) string {
 	// Only evaluated array ranges reach here. An index-only range of a
 	// constant length need not evaluate its operand at all.
