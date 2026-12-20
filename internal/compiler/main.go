@@ -2840,7 +2840,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				}
 				w := int64(0)
 				scan := false
-				if e.test && testRuneSlice(q.Elem()) {
+				if testRuneSlice(q.Elem()) {
 					e.c.usesRuneTestValues = true
 					// A copied []rune element is a three-word, scanning Go
 					// header. The shared Rust handle keeps its live backing.
