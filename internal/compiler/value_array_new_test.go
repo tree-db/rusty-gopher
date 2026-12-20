@@ -136,3 +136,45 @@ func row() int {
 		t.Fatalf("row: sites=%d fits12=%t fits24=%t", len(sites), tooSmall, fits)
 	}
 }
+
+func TestValueArrayNewFrameCountsArrayTupleTemporaries(t *testing.T) {
+	// A multi-result call used directly as the complete argument list
+	// still produces a typed tuple. Tiny arrays and abstract budgets only.
+	const source = `package test
+func pair() ([2]int, [1]int) { return [2]int{1, 2}, [1]int{3} }
+func consume([2]int, [1]int) {}
+func f() {
+	seed := [1]int{7}
+	p := new(seed)
+	consume(pair())
+	_ = p
+}
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "tuple.go", source, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: make(map[ast.Expr]types.TypeAndValue),
+		Defs:  make(map[*ast.Ident]types.Object),
+		Uses:  make(map[*ast.Ident]types.Object),
+	}
+	conf := types.Config{GoVersion: "go1.26"}
+	if _, err := conf.Check("test", fset, []*ast.File{f}, info); err != nil {
+		t.Fatal(err)
+	}
+	d := f.Decls[2].(*ast.FuncDecl)
+	sig := info.Defs[d.Name].Type().(*types.Signature)
+	call := d.Body.List[2].(*ast.ExprStmt).X.(*ast.CallExpr).Args[0]
+	tv := info.Types[call]
+	tuple, ok := tv.Type.(*types.Tuple)
+	if !ok || !tv.IsValue() || tuple.Len() != 2 {
+		t.Fatal("expected an evaluated two-result argument tuple")
+	}
+	sites, tooSmall := valueArrayNewFrame(d.Body, info, sig, 7)
+	_, fits := valueArrayNewFrame(d.Body, info, sig, 12)
+	if len(sites) != 1 || tooSmall || !fits {
+		t.Fatalf("tuple: sites=%d fits7=%t fits12=%t", len(sites), tooSmall, fits)
+	}
+}

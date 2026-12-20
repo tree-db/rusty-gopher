@@ -167,20 +167,26 @@ func valueArrayNewBoundedWords(a *types.Array, ceiling int64) (int64, bool) {
 func valueArrayNewFrame(body *ast.BlockStmt, info *types.Info, sig *types.Signature, remaining int64) (map[*ast.CallExpr]bool, bool) {
 	sites := make(map[*ast.CallExpr]bool)
 	fits := true
-	charge := func(t types.Type, copies int64) {
+	var charge func(types.Type, int64)
+	charge = func(t types.Type, copies int64) {
 		if !fits || t == nil {
 			return
 		}
-		a, ok := types.Unalias(t).Underlying().(*types.Array)
-		if !ok {
-			return
+		switch v := types.Unalias(t).Underlying().(type) {
+		case *types.Tuple:
+			// A Go multi-result call has one tuple type even when none
+			// of its components becomes a named caller binding.
+			for i := 0; i < v.Len() && fits; i++ {
+				charge(v.At(i).Type(), copies)
+			}
+		case *types.Array:
+			words, bounded := valueArrayNewBoundedWords(v, remaining/copies)
+			if !bounded {
+				fits = false
+				return
+			}
+			remaining -= words * copies
 		}
-		words, bounded := valueArrayNewBoundedWords(a, remaining/copies)
-		if !bounded {
-			fits = false
-			return
-		}
-		remaining -= words * copies
 	}
 	// These bindings are declared outside body. Named results (including
 	// blank ones) are real initialized locals in the emitted function.
