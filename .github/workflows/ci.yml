@@ -163,6 +163,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
       - name: Verify unchanged generic pointer package and original examples
+        id: verify-go-exp-ptr
         timeout-minutes: 5
         shell: bash
         run: |
@@ -173,6 +174,24 @@ jobs:
           if timeout --signal=TERM --kill-after=10s 240s bash scripts/verify/verify-go-exp-ptr.sh \
               "$RUNNER_TEMP/go2rust" .ci-inputs/iterx "$scratch/results"; then
             echo "Verified the whole pinned pointer package and four unchanged examples."
+            evidence="$RUNNER_TEMP/go-exp-ptr-native-evidence"
+            mkdir -- "$evidence"
+            for flavor in native production; do
+              test -f "$scratch/results/$flavor/Cargo.toml"
+              if find "$scratch/results/$flavor" -type l -print -quit | grep -q .; then
+                echo "Unexpected symlink in generated package"; exit 1
+              fi
+              cp -a -- "$scratch/results/$flavor" "$evidence/"
+            done
+            git -C .ci-inputs/iterx show 6f3686660aeea92f6340fbebc4c99578334fa568:LICENSE >"$evidence/LICENSE"
+            {
+              printf 'Go source: %s\nTest source: %s\n' eca073577151cc31e689d1f3f44cfb0103a29ecb b0454acf476ee01668ccc871b541565732c85d2e
+              printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"
+              printf '%s\n' 'Production profile: debug and release' 'Original examples: 4/4 in Go and Go-free Rust debug/release' 'Negative controls: fallback calls and aliased clones refused'
+            } >"$evidence/PROVENANCE.txt"
+            (cd "$evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+            cp -- "$scratch/SHA256SUMS" "$evidence/"
+            printf 'evidence-directory=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
           else
             rc=$?
             for log in "$scratch"/results/*.log "$scratch"/results/*.stderr; do
@@ -180,6 +199,14 @@ jobs:
             done
             exit "$rc"
           fi
+      - name: Archive verified pointer package Rust and provenance
+        if: steps.verify-go-exp-ptr.outcome == 'success' && steps.verify-go-exp-ptr.outputs.evidence-directory != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: go-exp-ptr-native-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify-go-exp-ptr.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
