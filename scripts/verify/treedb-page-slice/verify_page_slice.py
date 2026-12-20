@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Mode 'all': pinned unchanged source -> Go / generated Rust or exact atomic refusal.
+Mode 'controls': six generated, upstream-independent Go differential controls.
+Writes only to caller-specified, previously nonexistent, private run directory.
+Requires pinned Go 1.26.3 linux/amd64, Git, Cargo/rustc/cc available at build time.
+"""
+import argparse, hashlib, json, os, pathlib, re, shutil, subprocess
+P=pathlib.Path
+ap=argparse.ArgumentParser()
+ap.add_argument('--binary',required=True,type=P)
+ap.add_argument('--compiler-head',required=True)
+ap.add_argument('--treedb',type=P)
+ap.add_argument('--out',required=True,type=P)
+ap.add_argument('--mode',choices=['all','controls'],default='all')
+ap.add_argument('--heap',action='store_true',help='Additionally run full original suite in pinned heap mode; any non-success is an error, not a pass.')
+a=ap.parse_args()
+a.binary=a.binary.resolve(); w=a.out.resolve(); w.mkdir(mode=0o700,parents=False,exist_ok=False)
+td='22da88099fea4148bbf2580222b52508132bce8b'
+ev=w/'evidence'; ev.mkdir(); rows=[]
+names=['TestMetaPageBodyAppliedCommandLSNRoundTrip','TestMetaPageBodyFullLegacyDecodeIgnoresReservedAppliedCommandLSNBytes','TestMetaPageBodyLegacyDecodeDefaultsAppliedCommandLSN','TestMetaPageBodyCommandWALV1DecodeDefaultsMaxEntryRevision']
+hashes={'freelist.go':'12261534a504caff795eb36ae9e2e117250ee41d','meta.go':'223268e9b3f0fc4a05efdb1152504c077996d31b','meta_command_wal_test.go':'d2efcb41728301c90c3bdb03a4a10fc96735f704'}
+def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+env=os.environ.copy()
+env.update(GOTOOLCHAIN='local',GOPROXY='off',CARGO_INCREMENTAL='0',GOMAXPROCS='1')
+# Keep compiler arguments (e.g. append-profile GOGCFLAGS) owned by the public CLI.
+env.pop('GOFLAGS',None)
+def command(tag,cmd,*,cwd=None,allow=False,e=None):
+    r=subprocess.run(list(map(str,cmd)),cwd=cwd,env=(env if e is None else e),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+    (ev/(tag+'.stdout')).write_bytes(r.stdout); (ev/(tag+'.stderr')).write_bytes(r.stderr)
+    if not allow and r.returncode: raise SystemExit(f'{tag} failed ({r.returncode}): {r.stderr[-600:]!r}')
+    return r
+def commitrows(label,**kw):
+    rows.append(dict(label=label,**kw))
+    (ev/'results.json').write_text(json.dumps(rows,indent=2)+'\n')
+def run_native(tag,crate,roots):
+    for profile in ['debug','release']:
+        q=f'{tag}-{profile}'
+        args=['cargo','test','--no-run','--lib','--offline','--locked','--message-format=json']
+        if profile=='release': args+=['--release']
+        out=command(q+'-build',args,cwd=crate)
+        events=[json.loads(x) for x in out.stdout.splitlines() if x]
+        bins=[j['executable'] for j in events if j.get('reason')=='compiler-artifact' and j.get('executable') and j.get('profile',{}).get('test')]
+        assert len(bins)==1,(q,bins)
+        nop=w/'empty-path'; nop.mkdir(exist_ok=True)
+        ee=dict(env,PATH=str(nop)); ee.pop('GOROOT',None); ee.pop('GOPATH',None)
+        assert not shutil.which('go',path=ee['PATH'])
+        listing=command(q+'-list',[bins[0],'--list','--format','terse'],cwd=crate,e=ee)
+        actual=[x.split(': test')[0].rsplit('::',1)[-1] for x in listing.stdout.decode().splitlines() if x.endswith(': test')]
+        assert set(actual)=={'g_'+s for s in roots} and len(actual)==len(roots),(q,actual,roots)
+        result=command(q+'-run',[bins[0],'--test-threads','1'],cwd=crate,e=ee)
+        assert f'test result: ok. {len(roots)} passed; 0 failed; 0 ignored;' in result.stdout.decode(),q
+        commitrows(q,status='native-tests-pass',roots=roots,go_in_runtime_path=False)
+def new_module(path,module='treedb.dev'):
+    path.mkdir(parents=True); (path/'go.mod').write_text('module '+module+'\n\ngo 1.26\n')
+def translate(tag,src,pkg,roots,*,omit=(),heap=False,refusal=None):
+    dest=w/(tag+'-crate')
+    args=[a.binary,'translate','--source',src,'--package',pkg,'--out',dest,'--rust-layout','legacy','--tests','unit-examples','--postprocess','none']
+    for x in omit: args+=['--omit-unit-root',x]
+    if heap: args+=['--append-profile','go1.26.3-linux-amd64-v1-heap']
+    r=command(tag+'-translate',args,allow=True)
+    if r.returncode!=0:
+        if r.returncode!=2 or refusal is None or dest.exists(): raise SystemExit(f'{tag}: atomic typed refusal required, exit={r.returncode}, output={dest.exists()}: {r.stderr[-700:]!r}')
+        ds=[]
+        for line in (r.stderr+b'\n'+r.stdout).splitlines():
+            try: d=json.loads(line)
+            except (ValueError,TypeError): continue
+            if isinstance(d,dict) and 'code' in d: ds.append(d)
+        if len(ds)!=1 or not refusal(ds[0]): raise SystemExit(f'{tag}: unrecognized diagnostic: {ds}')
+        commitrows(tag,status='explicit-refusal-no-output',diagnostic=ds[0]);return
+    run_native(tag,dest,roots)
+def append_refused(at):
+    return lambda d: d.get('code')=='unsupported' and d.get('path')=='engine/page/meta_command_wal_test.go' and d.get('line')==at and d.get('detail')=='variadic spread requires a translated direct function or method'
+def fixture_refused(d):
+    # Only a modeled restriction at a real production input is evidence; never
+    # accept environment failures, bad tests, invalid source or unrelated imports.
+    return d.get('code')=='unsupported' and d.get('path') in ['source.go','other.go'] and isinstance(d.get('line'),int) and d['line']>0 and d.get('detail') in [
+        'reslicing requires supported slice',
+        'package global is not an admitted scalar, constant array or ordered read-only table',
+        'cannot take address of this expression',
+        'index assignment requires supported slice']
+def main_inputs():
+    if a.treedb is None: raise SystemExit('--treedb required for all')
+    source=w/'positive'; new_module(source); folder=source/'engine/page'; folder.mkdir(parents=True)
+    for name,blob in hashes.items():
+        content=command('fetch-'+name,['git','-C',a.treedb,'show',f'{td}:engine/page/{name}']).stdout
+        assert hashlib.sha1(f'blob {len(content)}\0'.encode()+content).hexdigest()==blob,name
+        (folder/name).write_bytes(content)
+    shutil.copyfile(P(__file__).with_name('freelist_port_test.go.in'),folder/'freelist_port_test.go')
+    g=command('positive-go',['go','test','-count=1','-v','./engine/page'],cwd=source)
+    for n in names+['TestFreelistDurableBytes']: assert ('--- PASS: '+n+' ') in g.stdout.decode()
+    translate('positive-primary',source,'./engine/page',[names[0],'TestFreelistDurableBytes'],omit=names[1:])
+    # Full default may either gain all original roots or hit exactly the
+    # earliest legacy append. Verify each remaining root independently too.
+    translate('positive-full',source,'./engine/page',names+['TestFreelistDurableBytes'],refusal=append_refused(40))
+    for n,line in zip(names[1:],[40,61,79]):
+        skipped=[o for o in names if o!=n]+['TestFreelistDurableBytes']
+        translate('legacy-'+str(line),source,'./engine/page',[n],omit=skipped,refusal=append_refused(line))
+    if a.heap: translate('full-pinned-heap',source,'./engine/page',names+['TestFreelistDurableBytes'],heap=True)
+base='''package controls
+import "bytes"
+var marker=[4]byte{0,1,0xff,3}
+func Is(s []byte) bool { return bytes.Equal(s,marker[:]) }
+'''
+cases={
+'cross-file':('''package controls
+func Touch(){marker[0]=71}''','Touch(); if !Is([]byte{71,1,255,3}) {t.Fatal("write lost across files")}'),
+'escaped-view':('''package controls
+func View() []byte {return marker[:]}''','s:=View(); s[0]=8; if !Is([]byte{8,1,255,3}) {t.Fatal("escaped alias lost")}'),
+'copy-destination':('''package controls
+func Touch(s []byte) {copy(marker[:],s)}''','Touch([]byte{7,6});if !Is([]byte{7,6,255,3}) {t.Fatal("copy did not mutate backing")}'),
+'shadow-copy':('''package controls
+func copy(dst,src []byte) int {src[0]=91;return 1}
+func Touch() {copy(nil,marker[:])}''','Touch();if !Is([]byte{91,1,255,3}) {t.Fatal("shadowed copy did not retain mutation")}'),
+'nonstandard-equal':('''package controls
+type Checker struct{}
+func (c Checker) Equal(a,b []byte) bool {b[1]=72;return true}
+func Touch(){var c Checker; c.Equal(nil,marker[:])}''','Touch();if !Is([]byte{0,72,255,3}) {t.Fatal("wrong Equal identity")}'),
+'bounded-view':('''package controls
+func Middle() []byte {return marker[1:3]}''','s:=Middle();s[0]=55;if !Is([]byte{0,55,255,3}) {t.Fatal("bounded alias lost")}')}
+def controls():
+    for name,(other,body) in cases.items():
+        src=w/('negative-'+name);new_module(src,'example.org/arrayguard')
+        (src/'source.go').write_text(base);(src/'other.go').write_text(other+'\n')
+        (src/'guard_test.go').write_text('package controls\nimport "testing"\nfunc TestGuard(t *testing.T){'+body+'}\n')
+        r=command(name+'-go',['go','test','-count=1','-v','.'],cwd=src)
+        assert '--- PASS: TestGuard ' in r.stdout.decode()
+        translate(name,src,'.',['TestGuard'],refusal=fixture_refused)
+ver=command('go-version',['go','version']).stdout.decode().strip()
+if 'go1.26.3 linux/amd64' not in ver: raise SystemExit('expected Go 1.26.3 linux/amd64: '+ver)
+commitrows('provenance',compiler_head=a.compiler_head,binary_sha256=digest(a.binary),treedb=td,go=ver,
+           verifier_sha256=digest(P(__file__)),rustc=command('rustc-version',['rustc','-Vv']).stdout.decode().strip(), cargo=command('cargo-version',['cargo','-V']).stdout.decode().strip(),source_blobs=hashes)
+if a.mode=='all': main_inputs()
+controls()
+print(json.dumps(rows,indent=2))
