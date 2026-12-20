@@ -12,9 +12,10 @@ import (
 const terminalExitFeature = "closed terminal os.Exit"
 
 type terminalExitPlan struct {
-	main    *ast.FuncDecl
-	body    string
-	imports map[*ast.ImportSpec]bool
+	main        *ast.FuncDecl
+	body        string
+	imports     map[*ast.ImportSpec]bool
+	directCalls map[*ast.CallExpr]int
 }
 
 func terminalStockFunction(p *Package, call *ast.CallExpr, pkg, name string) bool {

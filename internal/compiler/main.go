@@ -2759,6 +2759,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.emitGuardedProcessExit(n); code != "" {
+			return code
+		}
 		if code := e.ordinaryAnyFmt(n, "Sprint"); code != "" {
 			return code
 		}
@@ -5623,6 +5626,7 @@ func (c *Compiler) emit() {
 	c.collectSpawnProcesses()
 	c.collectNativeMutexCounters()
 	c.collectTerminalExit()
+	c.collectGuardedProcessExit()
 	c.collectTerminalStringPanic()
 	c.collectNativeFlagCommand()
 	c.collectStockLocalSwitchClock()
