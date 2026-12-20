@@ -373,6 +373,76 @@ print("done", flush=True)
                     with self.assertRaisesRegex(ValueError, "opening prefix completed too soon"):
                         replay["validate_causal_timing"]("channel-synchronization", out, events, elapsed)
 
+    def test_workers_late_newline_cannot_hide_already_visible_completion(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        timed = runpy.run_path(str(m.ROOT/"scripts/verify/verify-timed-workers.py"))
+        pools = runpy.run_path(str(m.ROOT/"scripts/verify/verify-native-worker-pool.py"))
+        children = {
+            "waitgroups": """import time
+for i in range(1, 6):
+    print(f"Worker {i} starting", flush=True)
+print("Worker 1 done", end="", flush=True)
+time.sleep(1.06)
+print(flush=True)
+for i in range(2, 6):
+    print(f"Worker {i} done", flush=True)
+""",
+            "worker-pools": """import time
+for i in range(1, 4):
+    print(f"worker {i} started  job {i}", flush=True)
+print("worker 1 finished job 1", end="", flush=True)
+time.sleep(1.06)
+print(flush=True)
+print("worker 2 finished job 2", flush=True)
+print("worker 3 finished job 3", flush=True)
+print("worker 1 started  job 4", flush=True)
+print("worker 2 started  job 5", flush=True)
+time.sleep(1.06)
+print("worker 1 finished job 4", flush=True)
+print("worker 2 finished job 5", flush=True)
+""",
+        }
+        with tempfile.TemporaryDirectory() as d:
+            for slug, child in children.items():
+                with self.subTest(slug=slug):
+                    status, out, err, elapsed, events = replay["capture_timed_output"](
+                        (sys.executable, "-c", child), Path(d), {}, slug)
+                    self.assertEqual((status, err), (0, b""))
+                    if slug == "worker-pools":
+                        pools["trace"](out, False, elapsed)
+                    else:
+                        timed["observe"](slug, (status, out, err), elapsed/1e9)
+                    # The same receipt with its old complete-line boundaries
+                    # satisfies all the timing and order checks.
+                    newline_only = dict(events, stdout_line_first_byte_observations_ns=events["stdout_line_observations_ns"])
+                    replay["validate_causal_timing"](slug, out, newline_only, elapsed)
+                    with self.assertRaisesRegex(ValueError, "completed too soon"):
+                        replay["validate_causal_timing"](slug, out, events, elapsed)
+
+    def test_worker_pool_fifo_capacity_allows_reordering_but_not_job_five_first(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        pools = runpy.run_path(str(m.ROOT/"scripts/verify/verify-native-worker-pool.py"))
+
+        def observe(rows):
+            raw = b"".join(f"worker {worker} {event} {job}\n".encode() for _, worker, event, job in rows)
+            timing = [[ms*1_000_000, (ms-10)*1_000_000] for ms, *_ in rows]
+            pools["trace"](raw, False, 6_000_000_000)
+            replay["validate_causal_timing"]("worker-pools", raw, {
+                "stdout_line_observations_ns": timing, "stdout_line_first_byte_observations_ns": timing,
+            }, 6_000_000_000)
+
+        start, end = "started  job", "finished job"
+        impossible = [(20+t*1100+offset, worker, event, job)
+                      for t, (job, worker) in enumerate(((5, 1), (1, 2), (2, 3), (3, 2), (4, 3)))
+                      for offset, event in ((0, start), (1030, end))]
+        with self.assertRaisesRegex(ValueError, "job 5 on worker 1 exceeds shared FIFO capacity"):
+            observe(impossible)
+        observe([
+            (20, 3, start, 3), (21, 1, start, 1), (22, 2, start, 2),
+            (1040, 1, end, 1), (1041, 1, start, 4), (1042, 2, end, 2),
+            (1043, 2, start, 5), (1044, 3, end, 3), (2080, 1, end, 4), (2081, 2, end, 5),
+        ])
+
     def test_causal_rows_require_each_profile_and_preserve_order_checks(self):
         # Drive the current report reader with a real frozen identity set.
         # Outputs here are schema/edge controls, not qualifications of a compiler.
@@ -433,6 +503,8 @@ print("done", flush=True)
                         [i*1_100_000_000+seen, i*1_100_000_000+quiet]
                         for i in range(5)
                         for seen, quiet in ((1_000_000, 0), (1_004_000_000, 998_000_000))]
+                if row["id"] != "channel-synchronization":
+                    row["stdout_line_first_byte_observations_ns"] = row["stdout_line_observations_ns"]
 
             def write_rows(rows):
                 (out/"behavior/behavior.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
@@ -461,10 +533,16 @@ print("done", flush=True)
             altered = ([45_000_000, 30_000_000], [1_004_000_000, 30_000_000])
             for sample in altered:
                 changed["stdout_line_observations_ns"] = [*good_times[:5], sample, *good_times[6:]]
+                changed["stdout_line_first_byte_observations_ns"] = changed["stdout_line_observations_ns"]
                 write_rows(behavior_rows)
                 with self.assertRaisesRegex(ValueError, "worker 1 completed too soon"):
                     m.tutorial_behavior(out, admitted, {"hello-world"})
             changed["stdout_line_observations_ns"] = good_times
+            del changed["stdout_line_first_byte_observations_ns"]
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "missing or incomplete first-byte line timing"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            changed["stdout_line_first_byte_observations_ns"] = good_times
             channel = next(r for r in behavior_rows if r["id"] == "channel-synchronization")
             prior = channel.pop("stdout_prefix_observation_ns")
             write_rows(behavior_rows)
@@ -481,12 +559,12 @@ print("done", flush=True)
                 m.tutorial_behavior(out, admitted, {"hello-world"})
             channel["stdout_first_suffix_observation_ns"] = suffix
             pool = next(r for r in behavior_rows if r["id"] == "worker-pools")
-            prior = pool["stdout_line_observations_ns"]
-            pool["stdout_line_observations_ns"] = [prior[0], [45_000_000, 30_000_000], *prior[2:]]
+            prior = pool["stdout_line_first_byte_observations_ns"]
+            pool["stdout_line_first_byte_observations_ns"] = [prior[0], [45_000_000, 30_000_000], *prior[2:]]
             write_rows(behavior_rows)
             with self.assertRaisesRegex(ValueError, "job 1 on worker 1 completed too soon"):
                 m.tutorial_behavior(out, admitted, {"hello-world"})
-            pool["stdout_line_observations_ns"] = prior
+            pool["stdout_line_first_byte_observations_ns"] = prior
             stdout = native["waitgroups"].splitlines(keepends=True)
             stdout[0], stdout[5] = stdout[5], stdout[0]
             changed.update(write_streams("behavior", "waitgroups", f"{changed['profile']}.{changed['trial']}",

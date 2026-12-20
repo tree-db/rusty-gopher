@@ -66,6 +66,9 @@ def capture_timed_output(command, cwd, env, slug):
     deadline = begin + (CHANNEL_DEADLINE_NS if prefix else PROCESS_DEADLINE_NS)
     observations = []
     timing = {"stdout_line_observations_ns": observations}
+    first_bytes = []
+    if not prefix:
+        timing["stdout_line_first_byte_observations_ns"] = first_bytes
     last_quiet = 0
     with subprocess.Popen(list(map(str, command)), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
@@ -105,6 +108,11 @@ def capture_timed_output(command, cwd, env, slug):
                                 if before <= boundary < len(buffer):
                                     # Completion starts at the first suffix byte, not LF.
                                     timing["stdout_first_suffix_observation_ns"] = [observed, last_quiet]
+                            if not prefix:
+                                # Count the beginning of a line when its first
+                                # byte arrives, even before its final LF.
+                                beginnings = int(before == 0 or buffer[before-1] == 10) + part[:-1].count(b"\n")
+                                first_bytes.extend([[observed, last_quiet] for _ in range(beginnings)])
                             observations.extend([[observed, last_quiet] for _ in range(part.count(b"\n"))])
             remaining = deadline - time.monotonic_ns()
             if remaining <= 0:
@@ -155,9 +163,12 @@ def validate_causal_timing(slug, stdout, timing, elapsed):
         validate_observations(slug, [prefix, suffix, samples[0]], elapsed)
         require_delay(slug, "opening prefix", prefix[0], suffix)
         return
-    validate_observations(slug, samples, elapsed)
+    first_bytes = timing.get("stdout_line_first_byte_observations_ns")
+    if not isinstance(first_bytes, list) or len(first_bytes) != len(lines):
+        raise ValueError(f"{slug}: missing or incomplete first-byte line timing evidence")
+    validate_observations(slug, [pair for line in zip(first_bytes, samples) for pair in line], elapsed)
     starts, completed = {}, set()
-    for line, pair in zip(lines, samples):
+    for line, first, complete in zip(lines, first_bytes, samples):
         if slug == "waitgroups":
             match = re.fullmatch(rb"Worker ([1-5]) (starting|done)\n", line)
             if not match:
@@ -175,11 +186,17 @@ def validate_causal_timing(slug, stdout, timing, elapsed):
         if starting:
             if job in starts:
                 raise ValueError(f"{slug}: duplicate start for {label}")
-            starts[job] = (worker, pair[0])
+            # The original producer enqueues 1..5 on one FIFO. To receive
+            # job j, j-1 older jobs were received; all but up to two can
+            # only have finished before this worker received j. This is a
+            # necessary capacity bound, not a global print-order rule.
+            if slug == "worker-pools" and job > len(completed) + 3:
+                raise ValueError(f"{slug}: {label} exceeds shared FIFO capacity after {len(completed)} completions")
+            starts[job] = (worker, complete[0])
         else:
             if job not in starts or job in completed or starts[job][0] != worker:
                 raise ValueError(f"{slug}: completion not causal for {label}")
-            require_delay(slug, label, starts[job][1], pair)
+            require_delay(slug, label, starts[job][1], first)
             completed.add(job)
     if completed != set(range(1, 6)):
         raise ValueError(f"{slug}: incomplete worker/job timing evidence")
