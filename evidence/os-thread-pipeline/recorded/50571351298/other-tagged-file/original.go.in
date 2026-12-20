@@ -1,0 +1,8 @@
+//go:build user_selected_gopher_tag
+
+package main
+import "fmt"
+func main() {
+    n := 12
+    fmt.Println("selected", n*n)
+}
