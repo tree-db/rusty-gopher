@@ -14,6 +14,7 @@ type plannedFrontendFeature struct {
 	label         string
 	capacityLabel string // Optional diagnostic distinct from the builtin label.
 	checks        plannedFrontendCheck
+	capacityRank  uint8 // Lower ranks win among byte-capacity fallback rows.
 	// Callers pass the package for local builtin dispatch. Graph-wide
 	// checks pass nil. Predicates for checks that run before emission must
 	// consult typed plans, not flags set by encountering a Rust path.
@@ -21,28 +22,62 @@ type plannedFrontendFeature struct {
 	allowLocalByteLengthOnly bool
 }
 
-// Rows are in diagnostic precedence order among migrated features.
+// Rows are in diagnostic precedence order for builtin fallback. Byte
+// capacity uses its own ranks because its existing precedence differs.
 // Callers keep their existing legacy checks ahead of this table until
 // those features migrate together with their compatibility controls.
 var plannedFrontendFeatures = [...]plannedFrontendFeature{
 	{
-		label:  privatePackageStringFeature,
-		checks: plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		label:        privatePackageStringFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 1,
 		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
 			return len(c.privatePackageStrings) != 0
 		},
 		allowLocalByteLengthOnly: true,
 	},
+	{
+		label: "concrete integer slice DeepEqual",
+		// Its emission-time capacity check retains its earlier legacy
+		// precedence. These two guards use the collected typed plan.
+		checks: plannedBuiltinFallback | plannedNativeOrder,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return c.concreteIntDeepEqual != nil
+		},
+	},
+	{
+		label:         "ordinary closed any",
+		capacityLabel: "ordinary closed any nil comparisons",
+		checks:        plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			switch check {
+			case plannedBuiltinFallback:
+				return !c.recursiveScalarAny && len(c.ordinaryAnyPackages) != 0
+			case plannedNativeOrder:
+				return len(c.ordinaryAnyPackages) != 0
+			case plannedByteCapacity:
+				return c.usesOrdinaryAnyNilComparison
+			}
+			return false
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {
+	var capacity *plannedFrontendFeature
 	for i := range plannedFrontendFeatures {
 		f := &plannedFrontendFeatures[i]
-		if f.checks&check != 0 && f.active(c, check, p) {
+		if f.checks&check == 0 || !f.active(c, check, p) {
+			continue
+		}
+		if check != plannedByteCapacity {
 			return f
 		}
+		if capacity == nil || f.capacityRank < capacity.capacityRank {
+			capacity = f
+		}
 	}
-	return nil
+	return capacity
 }
 
 func (f *plannedFrontendFeature) diagnostic(check plannedFrontendCheck) string {
