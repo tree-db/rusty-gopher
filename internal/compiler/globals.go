@@ -32,6 +32,9 @@ func globalTableType(t types.Type) bool {
 	return false
 }
 func (e Emitter) globalRead(v *types.Var) string {
+	if e.c.closedCommandBool(v) {
+		return e.object(v, v.Name()) + ".with(|_rg_slot| _rg_slot.get())"
+	}
 	if e.c.closedInitGlobal(v) {
 		return e.object(v, v.Name()) + ".with(|_rg_pkg_slot| _rg_pkg_slot.borrow().clone())"
 	}
@@ -233,6 +236,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if e.c.closedCommandBool(v) {
+		decl, symbol := e.closedCommandBoolDecl(v)
+		return decl, symbol, true
+	}
 	if e.c.closedInitGlobal(v) {
 		leaf := "_rg_init_global_" + name(v.Name())
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: std::cell::RefCell<%s> = std::cell::RefCell::new(%s); }\n",

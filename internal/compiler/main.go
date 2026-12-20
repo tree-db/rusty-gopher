@@ -57,6 +57,7 @@ type Compiler struct {
 	officialRundir bool
 	officialRundirInputs map[string][]byte
 	closedPackageInit *closedPackageInitPlan
+	closedCommandBools map[*types.Var]bool
 	entryFile *entryFileSelection
 	borrowedByteLeaves *borrowedByteLeaves
 	defaultByteSpread map[*ast.CallExpr]bool
@@ -809,6 +810,8 @@ func Run() (exit int) {
 			fail(closedPackageInitFeature, "requires an explicit local legacy-layout command or one original named stock unit")
 		}
 		c.planClosedPackageInitialization(*tests)
+	} else if *layout == "legacy" && !*stockStdlib {
+		c.planClosedCommandBools(*tests)
 	}
 	c.emit()
 	c.checkWrappedErrorGraph()
@@ -4500,6 +4503,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
 		if out := e.closedInitAssignment(n); out != "" { return out }
+		if out := e.closedCommandBoolAssignment(n); out != "" {
+			return out
+		}
 		if out := e.emitPushBinding(n); out != "" {
 			return out
 		}

@@ -12,7 +12,8 @@ expected = json.loads((here / "required-passes.json").read_bytes())
 
 class ContractTest(unittest.TestCase):
     def setUp(self):
-        names = ["for.go", "if.go", "func.go", "range3.go"]
+        names = expected["cohorts"]["cohort"]
+        self.assertTrue(names, "official contract must require at least one case")
         proof = {"status": "pass", "compiled_as_rust": "proved"}
         self.report = {"selected": len(names), "results": [
             {"name": name, "role": "selected", "status": "pass",
