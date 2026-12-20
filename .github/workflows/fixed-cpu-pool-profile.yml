@@ -1,0 +1,56 @@
+name: Informational fixed CPU pool profile
+on:
+  pull_request:
+    paths:
+      - benchmarks/fixed-cpu-pool/profile.py
+      - .github/workflows/fixed-cpu-pool-profile.yml
+permissions:
+  contents: read
+concurrency:
+  group: fixed-cpu-pool-profile-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Verify exact fixed worker builds and record regular process counters
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOAMD64=v1
+          unset GOEXPERIMENT GOCOMPILEDEBUG
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-worker-profile.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          compiler="$scratch/go2rust"
+          go build -p 1 -trimpath -buildvcs=false -o "$compiler" .
+          sha="$(sha256sum -- "$compiler" | cut -d ' ' -f1)"
+          cpu="$(python3 -IB -c 'import os; print(min(os.sched_getaffinity(0)))')"
+          python3 -IB benchmarks/fixed-cpu-pool/profile.py --self-test
+          python3 -IB benchmarks/fixed-cpu-pool/profile.py --compiler "$compiler" --compiler-sha256 "$sha" \
+            --compiler-commit "$(git rev-parse HEAD)" --cpu "$cpu" --perf --out "$scratch/profile"
+          python3 -IB - "$scratch/profile/profile.json" <<'PY'
+          import json
+          import sys
+          r = json.load(open(sys.argv[1]))
+          expected = {(c,m,l,n) for c in ("idle","fine") for m in ("fresh","reused") for l in ("go","rust") for n in range(4)}
+          got = r["observations"]
+          assert len(got) == len(expected) and {(x["case"],x["mode"],x["language"],x["repeat"]) for x in got} == expected
+          assert all(x["checked_invocations"] == 33 for x in got)
+          print("Verified 32 pinned regular process observations for matched Go/Rust workload identity.")
+          PY
+          evidence="$RUNNER_TEMP/fixed-pool-profile-evidence"
+          mkdir -- "$evidence"
+          cp -- "$scratch/profile/profile.json" "$evidence/"
+          (cd "$evidence"; sha256sum profile.json >SHA256SUMS)
+      - name: Archive numeric profile evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: fixed-pool-profile-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fixed-pool-profile-evidence
+          retention-days: 14
+          if-no-files-found: error
