@@ -1,0 +1,20 @@
+
+#[cfg(test)]
+mod __rg_http_wire_fixture {
+    use std::io::Write;
+    use std::net::{Ipv4Addr, TcpListener};
+
+    #[test]
+    fn serve_local_only() {
+        if std::env::var("RG_HTTP_PROOF_CHILD").as_deref() != Ok("1") {
+            return;
+        }
+        let count: usize = std::env::var("RG_HTTP_PROOF_COUNT").unwrap().parse().unwrap();
+        let routes = crate::go_http1::Routes::checked(super::__rg_http_static_routes()).unwrap();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        // Separate the announcement from libtest's own status output.
+        println!("\nADDR={}", listener.local_addr().unwrap());
+        std::io::stdout().flush().unwrap();
+        crate::go_http1::__rg_http_serve_loopback(listener, &routes, count).unwrap();
+    }
+}

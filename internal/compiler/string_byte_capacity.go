@@ -396,6 +396,8 @@ func (c *Compiler) noteByteContentsArgument(x ast.Expr) {
 func (c *Compiler) byteCapacityHidden(p *Package, conversion *ast.CallExpr, parents []ast.Node) bool {
 	return c.usesRangeSafeScalarCalls && c.indexedByteReads[conversion] ||
 		c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true) ||
+		c.byteCapacityReadOnlyConversion(p, conversion, parents) ||
+		c.byteCapacityClampedAtEntry(p, conversion, parents) ||
 		c.namedUnitHiddenByteCapacity(p, conversion, parents)
 }
 

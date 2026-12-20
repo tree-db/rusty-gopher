@@ -1,0 +1,30 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "unicode/utf8/example_test.go",
+      "rust": "src/ported/unicode/utf8/example_test.rs",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "role": "test",
+      "sha256": "853d04a131f6593798000093de676637d6a14d01bb514761556d3442f36cd822"
+    },
+    {
+      "go": "unicode/utf8/utf8.go",
+      "rust": "src/ported/unicode/utf8/utf8.rs",
+      "package": "unicode/utf8",
+      "role": "production",
+      "sha256": "3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54"
+    },
+    {
+      "go": "unicode/utf8/utf8_test.go",
+      "rust": "src/ported/unicode/utf8/utf8_test.rs",
+      "package": "unicode/utf8_test [unicode/utf8.test]",
+      "role": "test",
+      "sha256": "e2ead5deda366af6a63227244f4a5f17a4dc7b25d6fc67a6f296809be19225d6"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "unicode/utf8_test [unicode/utf8.test]"
+  ]
+}
