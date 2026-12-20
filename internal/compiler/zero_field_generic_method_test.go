@@ -107,7 +107,7 @@ func TestZeroFieldWordMethodControls(t *testing.T) {
 	}{
 		{"accepted", "struct{}", "B[T]", "return T(42)", "B[int8]{}.M()", true, true},
 		{"zero", "struct{}", "B[T]", "var zero T; return zero", "B[int8]{}.M()", true, true},
-		{"different", "struct{}", "B[T]", "var zero T; return T(1)", "B[int8]{}.M()", false, false},
+		{"different", "struct{}", "B[T]", "var zero T; return zero + 1", "B[int8]{}.M()", false, false},
 		{"pointer", "struct{}", "*B[T]", "return T(42)", "(&B[int8]{}).M()", false, false},
 		{"state", "struct{ x int }", "B[T]", "return T(42)", "B[int8]{}.M()", false, false},
 		{"effect", "struct{}", "B[T]", "println(1); return T(42)", "B[int8]{}.M()", false, false},
