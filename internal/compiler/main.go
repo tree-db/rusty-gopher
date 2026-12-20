@@ -579,6 +579,9 @@ type Compiler struct {
 	advancedFloatFormats uint8
 	usesFixedFloatString bool
 	usesShortFloatDiag   bool
+
+	usesSprintfFloat64DecimalMismatch bool
+
 	allowHostTrig        bool
 
 	defaultFloatPrintSites  map[*ast.CallExpr]bool
