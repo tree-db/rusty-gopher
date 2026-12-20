@@ -830,6 +830,7 @@ func Run() (exit int) {
 		if *tests == "omit" && *selector != "" && entryFile == "" && len(c.closedCommandBools) == 0 {
 			c.planDefaultIntPackageSwaps()
 			c.planOrderedScalarCommand()
+			c.planEagerScalarPointerAliases()
 		}
 	}
 	c.emit()
@@ -1344,6 +1345,8 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	valueArrayNewHandles map[*types.Var]bool
+	valueArrayNewSites map[*ast.CallExpr]bool
 	boundedSelfCall *ast.CallExpr
 	boundedSelfSpec *genericSpec
 	rustSource *token.File
@@ -2054,6 +2057,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	}
 	if base, f := e.recursiveEdgeSelector(x); f != nil { return "(" + e.eval(base, nil) + ").load_edge(|p| &p." + name(f.Name()) + ")" }
 	if s,ok:=ast.Unparen(x).(*ast.StarExpr);ok&&e.recursivePointer(info.TypeOf(s.X))!=nil{e.reject(s,"recursive pointee cannot be copied by value")}
+	if out := e.snapshotValueArrayNew(x); out != "" {
+		return out
+	}
 	if p, path, ok := e.pointerPlace(x); ok {
 		return "(" + e.borrowPrivateRecordField(x, p) + ").with(|_g_ptr| _g_ptr" + path + ".clone())"
 	}
@@ -2146,6 +2152,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if fixedArrayPointer(info.TypeOf(n.X)) != nil {
 			return e.arrayPointerIndex(n, nil)
+		}
+		if star, ok := ast.Unparen(n.X).(*ast.StarExpr); ok && e.provedValueArrayNewHandle(star.X) {
+			return e.arrayPointerIndexFrom(n, star.X, nil)
 		}
 		e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
 		if v := e.arraySlotVar(n.X); v != nil {
@@ -3619,7 +3628,15 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && info.Uses[id] == types.Universe.Lookup("print") {
 			return e.builtinDebugPrint(n, false)
 		}
-		if id, ok := n.Fun.(*ast.Ident); ok {
+		// Normalize only the builtin value form of new, as recognized by
+		// the array and eager-scalar planners. Keep original AST nodes for
+		// all typed lookups and leave unrelated builtin dispatch unchanged.
+		builtinFun := n.Fun
+		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && info.Uses[id] == types.Universe.Lookup("new") &&
+			len(n.Args) == 1 && info.Types[ast.Unparen(n.Args[0])].IsValue() {
+			builtinFun = id
+		}
+		if id, ok := builtinFun.(*ast.Ident); ok {
 			if b, ok := info.Uses[id].(*types.Builtin); ok {
 				switch b.Name() {
 				case "make":
@@ -3644,6 +3661,13 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return target + "::make(" + e.index(n.Args[1]) + ", None)"
 					}
 				case "new":
+					if a := valueArrayNew(info, n); a != nil && e.production() && e.genericName == "" {
+						if !e.valueArrayNewSites[n] {
+							e.reject(n, "array new(value) requires a checked function array value budget")
+						}
+						e.arrayPointerType(a, n)
+						return "crate::go_slice::ArrayField::from_array(" + e.eval(n.Args[0], a) + ").address()"
+					}
                     if r:=e.recursivePointer(info.TypeOf(n));r!=nil&&len(n.Args)==1{
                         if !info.Types[n.Args[0]].IsType(){e.reject(n,"recursive new requires a zero record constructor")}
                         return "<"+e.valueType(info.TypeOf(n),n)+">::new_with(Default::default)"
@@ -5405,6 +5429,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkNamedArrayReturns(f.Body, sig.Results())
 	e.checkIOOwnershipStores(f.Body)
 	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && (!e.test || e.c.closedStockTestOnly()) && e.genericName == ""
+	e.collectValueArrayNewHandles(f.Body, sig)
 	e.checkMapOrder(f.Body)
 	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)

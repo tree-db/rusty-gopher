@@ -13,6 +13,8 @@
       "func8.go",
       "method3.go"
     ],
-    "supplement": []
+    "supplement": [
+      "newexpr.go"
+    ]
   }
 }

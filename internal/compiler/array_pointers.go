@@ -47,8 +47,14 @@ func (e Emitter) addressArrayField(at *ast.UnaryExpr, a *types.Array) string {
 }
 
 func (e Emitter) arrayPointerIndex(n *ast.IndexExpr, rhs ast.Expr) string {
+	return e.arrayPointerIndexFrom(n, n.X, rhs)
+}
+
+func (e Emitter) arrayPointerIndexFrom(n *ast.IndexExpr, host, rhs ast.Expr) string {
+	// Use the source operand for the evaluation-order proof even when an
+	// explicit dereference has already been proved non-nil.
 	e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Index, rhs}, "array pointer index mixes calls with potentially trapping operands")
-	body := "{ let _g_aptr = " + e.eval(n.X, nil) + "; let _g_apix = " + e.eval(n.Index, nil) + "; "
+	body := "{ let _g_aptr = " + e.eval(host, nil) + "; let _g_apix = " + e.eval(n.Index, nil) + "; "
 	if rhs != nil {
 		body += "let _g_apval = " + e.eval(rhs, e.p.Info.TypeOf(n)) + "; "
 	}
@@ -124,6 +130,7 @@ impl<T:Clone+Default,const N:usize> ArrayPtr<T,N> {
   &self.0
  }
  pub fn get(&self,i:usize)->T {self.checked().get(i)}
+ pub(crate) fn snapshot_value(&self)->[T;N] {std::array::from_fn(|i|self.get(i))}
  pub fn set(&self,i:usize,v:T) {self.checked().set(i,v)}
  pub fn view(&self,lo:Option<usize>,hi:Option<usize>,max:Option<usize>)->Slice<T> {
   self.checked().view(lo,hi,max)
