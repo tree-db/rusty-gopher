@@ -38,10 +38,76 @@ def write_proc(d, label, p):
         (d / (label + ".stderr")).write_bytes(p.stderr)
     (d / (label + ".status")).write_text(str(p.returncode) + "\n")
 
+COHORT_SIZES = {"cohort.json": (26, 5), "supplement.json": (6, 0)}
+TESTDIR_PACKAGE = "cmd/internal/testdir"
+
+def partition_manifest(manifest, filename):
+    if (not isinstance(manifest, dict) or manifest.get("schema") != "rusty-gopher-go-testdir-cohort/v1"
+            or not isinstance(manifest.get("cases"), list)):
+        raise ValueError("malformed cohort manifest")
+    groups = {"selected": [], "holdout": []}
+    seen = set()
+    for row in manifest["cases"]:
+        if not isinstance(row, dict):
+            raise ValueError("malformed cohort row")
+        name, role = row.get("name"), row.get("role")
+        if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_]+\.go", name):
+            raise ValueError(f"not a top-level Go source: {name}")
+        if role not in ("selected", "holdout"):
+            raise ValueError(f"unknown cohort role: {name}: {role}")
+        if name in seen:
+            raise ValueError(f"duplicate cohort source: {name}")
+        if row.get("directive") != "run":
+            raise ValueError(f"non-plain-run cohort row: {name}")
+        seen.add(name)
+        groups[role].append(row)
+    selected, holdout = groups["selected"], groups["holdout"]
+    expected_sizes = COHORT_SIZES.get(filename)
+    if not selected or expected_sizes is not None and (len(selected), len(holdout)) != expected_sizes:
+        raise ValueError(f"unexpected cohort sizes: {len(selected)} selected, {len(holdout)} holdout")
+    return selected, holdout
+
+def assert_official_admission(logs, names):
+    """Admit exactly one successful pinned testdir invocation, not a union of passes."""
+    expected = {"Test", *("Test/" + name for name in names)}
+    active, passed = set(), set()
+    package_started = package_passed = False
+    for line in logs.splitlines():
+        event = json.loads(line)
+        if not isinstance(event, dict) or event.get("Package") != TESTDIR_PACKAGE or package_passed:
+            raise ValueError("unexpected testdir event or event after package pass")
+        action, test = event.get("Action"), event.get("Test")
+        if not isinstance(action, str) or test is not None and not isinstance(test, str):
+            raise ValueError("malformed testdir event")
+        if test is None and action == "start" and not package_started:
+            package_started = True
+            continue
+        if not package_started:
+            raise ValueError("missing testdir package start")
+        if test is None and action == "pass":
+            if active or passed != expected:
+                raise ValueError("testdir package passed without exactly the selected successful tests")
+            package_passed = True
+        elif action == "output" and (test is None or test in active):
+            continue
+        elif action == "run" and test in expected and test not in active and test not in passed:
+            if test != "Test" and "Test" not in active:
+                raise ValueError("testdir subtest started outside the parent test")
+            active.add(test)
+        elif action in ("pause", "cont") and test in active:
+            continue
+        elif action == "pass" and test in active:
+            if test == "Test" and (active != {"Test"} or passed != expected - {"Test"}):
+                raise ValueError("testdir parent passed before all selected subtests")
+            active.remove(test)
+            passed.add(test)
+        else:
+            raise ValueError(f"unexpected or conflicting testdir event: {action!r}, {test!r}")
+    if not package_passed:
+        raise ValueError("missing terminal testdir package success")
+
 def verify_source(root, row):
     name = row["name"]
-    if not re.fullmatch(r"[a-zA-Z0-9_]+\.go", name):
-        raise SystemExit(f"not a top-level Go source: {name}")
     p = root / "test" / name
     q = p.with_suffix(".out")
     s = p.read_bytes()
@@ -82,6 +148,27 @@ def clean_refusal(proc, generated, name):
 def qualification_failed(results):
     return not results or any(row["status"] not in {"pass", "translator_refused"} for row in results)
 
+def mapped_rust_source(generated, manifest, name, input_sha):
+    if not isinstance(manifest, dict) or manifest.get("schema") != "go2rust-manifest/v1":
+        return None
+    rows = manifest.get("files")
+    if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
+            or rows[0].get("go") != name or rows[0].get("sha256") != input_sha
+            or rows[0].get("package") != "example.invalid/official-go-run-case"
+            or rows[0].get("role") != "production"):
+        return None
+    mapped = rows[0].get("rust")
+    # The default layout emits the production counterpart under src/ported.
+    # A different in-tree Rust file (e.g. the Cargo entrypoint) is not evidence.
+    if mapped != (Path("src/ported") / Path(name).with_suffix(".rs")).as_posix():
+        return None
+    # Classification happens before Cargo: a symlink in any generated path
+    # must not reintroduce the original source, oracle, or another tree.
+    if generated.is_symlink() or any(p.is_symlink() or p.suffix == ".go" for p in generated.rglob("*")):
+        return None
+    source = generated / mapped
+    return source if source.is_file() else None
+
 def replay_case(row, source, reference, root, compiler, go, rustenv, out):
     name = row["name"]
     d = out / name.removesuffix(".go")
@@ -109,6 +196,7 @@ def replay_case(row, source, reference, root, compiler, go, rustenv, out):
         write_proc(d, "go-split", gp)
         if gp.returncode:
             return result | {"status": "native_go_split_execution_failed"}
+        g.unlink()  # PATH isolation does not prevent relative-path execution.
         gen = w / "rust"
         p = run([compiler, "translate", "--source", src, "--package", ".", "--tests",
                  "omit", "--postprocess", "none", "--out", gen], src, go)
@@ -119,14 +207,15 @@ def replay_case(row, source, reference, root, compiler, go, rustenv, out):
                 return result | {"status": "translator_refused", "first_diagnostic": diagnostic}
             return result | {"status": "translator_failure",
                              "first_diagnostic": p.stderr.decode(errors="replace").strip()}
-        manifest_bytes = (gen / "go2rust-manifest.json").read_bytes()
-        (d / "go2rust-manifest.json").write_bytes(manifest_bytes)
-        rows = json.loads(manifest_bytes)["files"]
-        if len(rows) != 1 or rows[0]["go"] != name or rows[0]["sha256"] != row["sha256"] or (
-                sha(original.read_bytes()) != row["sha256"]) or list(gen.rglob("*.go")) or not (
-                gen / rows[0]["rust"]).is_file():
+        receipt = gen / "go2rust-manifest.json"
+        if gen.is_symlink() or receipt.is_symlink() or not receipt.is_file():
             return result | {"status": "source_mapping_or_purity_failed"}
-        result["rust_source_sha256"] = sha((gen / rows[0]["rust"]).read_bytes())
+        manifest_bytes = receipt.read_bytes()
+        (d / "go2rust-manifest.json").write_bytes(manifest_bytes)
+        mapped = mapped_rust_source(gen, json.loads(manifest_bytes), name, row["sha256"])
+        if mapped is None or sha(original.read_bytes()) != row["sha256"]:
+            return result | {"status": "source_mapping_or_purity_failed"}
+        result["rust_source_sha256"] = sha(mapped.read_bytes())
         # The generated executable is not allowed access to the original source.
         shutil.rmtree(src)
         profiles = {}
@@ -165,8 +254,6 @@ def main():
     p.add_argument("--compiler-revision", required=True, help="exact externally verified compiler source revision")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--jobs", type=int, choices=range(1, 5), default=2)
-    p.add_argument("--official-log", type=Path,
-                   help="reuse exact stock testdir JSON from the same pinned manifest and toolchain")
     a = p.parse_args()
     out = a.out.resolve()
     out.mkdir()
@@ -183,30 +270,28 @@ def main():
     if v[2:] != ["go1.26.3", "linux/amd64"] or r[1] != "1.93.1":
         raise SystemExit("expected Go1.26.3 Linux amd64 and Rust1.93.1")
     goroot = Path(checked(["go", "env", "GOROOT"], here, env).decode().strip()).resolve()
-    m = json.loads(a.manifest.read_text())
+    manifest_bytes = a.manifest.read_bytes()
+    m = json.loads(manifest_bytes)
+    try:
+        selected, holdout = partition_manifest(m, a.manifest.name)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     assert m["version"] == v[2] and m["target"] == v[3]
     assert sha((goroot / "LICENSE").read_bytes()) == m["goroot_license_sha256"]
     assert sha((goroot / "src/cmd/internal/testdir/testdir_test.go").read_bytes()) == m["testdir_harness_sha256"]
-    selected = [row for row in m["cases"] if row["role"] == "selected"]
-    holdout = [row for row in m["cases"] if row["role"] == "holdout"]
     cases = [(row, *verify_source(goroot, row)) for row in selected]
     for row in holdout:
         verify_source(goroot, row)
-    (out / "cohort.json").write_bytes(a.manifest.read_bytes())
+    (out / "cohort.json").write_bytes(manifest_bytes)
     regex = "^Test$/^(" + "|".join(re.escape(row["name"]) for row in selected) + ")$"
-    if a.official_log:
-        logs = a.official_log.read_bytes()
-    else:
-        logs = checked(["go", "test", "-p", "1", "-parallel", str(a.jobs), "-count=1",
-                        "-json", "-run", regex, "cmd/internal/testdir"],
-                       goroot / "src", env, timeout=300)
+    logs = checked(["go", "test", "-p", "1", "-parallel", str(a.jobs), "-count=1",
+                    "-json", "-run", regex, TESTDIR_PACKAGE],
+                   goroot / "src", env, timeout=300)
     (out / "official.jsonl").write_bytes(logs)
-    records = [json.loads(line) for line in logs.splitlines()]
-    actual = {ev["Test"] for ev in records if ev["Action"] == "pass" and ev.get("Test", "").startswith("Test/")}
-    expected = {"Test/" + row["name"] for row in selected}
-    if actual != expected or not any(ev["Action"] == "pass" and ev.get("Package") == "cmd/internal/testdir"
-                                      and not ev.get("Test") for ev in records):
-        raise SystemExit(f"missing or unexpected official admission: {actual ^ expected}")
+    try:
+        assert_official_admission(logs, [row["name"] for row in selected])
+    except ValueError as exc:
+        raise SystemExit(f"invalid official Go admission: {exc}") from exc
     sysroot = Path(checked(["rustc", "--print", "sysroot"], here, env).decode().strip()) / "bin"
     with tempfile.TemporaryDirectory(prefix="testdir-", dir=env.get("TMPDIR")) as temp:
         temp = Path(temp)
@@ -235,7 +320,7 @@ def main():
     counts = dict(sorted(collections.Counter(row["status"] for row in results).items()))
     summary = {"go": " ".join(v), "rustc": " ".join(r), "compiler_source_revision": a.compiler_revision,
                "compiler_sha256": sha(compiler.read_bytes()), "official_regex": regex,
-               "manifest_sha256": sha(a.manifest.read_bytes()), "official_log_sha256": sha(logs),
+               "manifest_sha256": sha(manifest_bytes), "official_log_sha256": sha(logs),
                "top_level_go_files": len(list((goroot / "test").glob("*.go"))),
                "top_level_plain_run": sum(p.read_bytes().startswith(b"// run\n") for p in (goroot / "test").glob("*.go")),
                "selected": len(cases), "unexecuted_holdout": [row["name"] for row in holdout],

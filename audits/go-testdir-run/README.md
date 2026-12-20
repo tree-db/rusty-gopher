@@ -10,4 +10,4 @@ Locally use Go 1.26.3 Linux/amd64/v1 and Rust 1.93.1 after building the exact co
 python3 -IB audits/go-testdir-run/run.py --manifest audits/go-testdir-run/cohort.json --compiler /path/to/go2rust --compiler-revision "$(git rev-parse HEAD)" --out /tmp/official-go-replay --jobs 2
 ```
 
-Omit `--official-log` for a new official qualification; it is for replaying existing authenticated logs only. Tracks #391 under #390.
+Each qualification runs stock Go testdir fresh and checks its uniquely successful package and selected subtest events. Saved JSON logs are audit artifacts, not inputs to a qualification. Tracks #391 under #390.
