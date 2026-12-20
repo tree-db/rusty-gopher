@@ -85,3 +85,57 @@ PY
   fi
 done
 
+# Keep this probe free of print/println and formatting imports: those
+# activate older whole-graph checks and would mask the private-string gate.
+guards="$w/guards"; mkdir "$guards"
+cp "$w/go/go.mod" "$guards/go.mod"
+cat >"$guards/main.go" <<'GO'
+package main
+var label string
+func count(raw string) int { return len([]byte(raw)) }
+func storedCount(raw string) int { local := []byte(raw); return len(local) }
+func main() {
+	label = "a\xff\x00"
+	if count(label) != 3 || storedCount(label) != 3 { panic("string guard control mismatch") }
+}
+GO
+(cd "$guards"; go build -o "$w/guards-go" .)
+"$w/guards-go" >"$report/guards-go.stdout" 2>"$report/guards-go.stderr"
+"$cli" translate --source "$guards" --package . --tests omit --out "$w/guards-rust"
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$w/guards-rust"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/guards-$profile.stdout" 2>"$report/guards-$profile.stderr"
+  cmp -- "$report/guards-go.stdout" "$report/guards-$profile.stdout"
+  cmp -- "$report/guards-go.stderr" "$report/guards-$profile.stderr"
+done
+cp "$guards/main.go" "$w/guards-positive.go"
+for probe in capacity-escape stored-alias parenthesized-builtin; do
+  python3 -IB - "$w/guards-positive.go" "$guards/main.go" "$probe" <<'PY'
+import sys
+from pathlib import Path
+source, path, probe = sys.argv[1:]
+text = Path(source).read_text()
+old = 'len([]byte(raw))'
+assert text.count(old) == 1
+if probe == 'capacity-escape':
+    text = text.replace(old, 'len(detach(raw))') + '\nfunc detach(raw string) []byte { return []byte(raw) }\n'
+elif probe == 'stored-alias':
+    assert text.count('return len(local)') == 1
+    text = text.replace('return len(local)', 'alias := local; return len(alias)')
+else:
+    text = text.replace(old, '(len)(raw)')
+Path(path).write_text(text)
+PY
+  (cd "$guards"; go build -o "$w/guards-probe-go" .)
+  "$w/guards-probe-go" >"$report/$probe.go.stdout" 2>"$report/$probe.go.stderr"
+  cmp -- "$report/guards-go.stdout" "$report/$probe.go.stdout"
+  cmp -- "$report/guards-go.stderr" "$report/$probe.go.stderr"
+  status=0
+  "$cli" translate --source "$guards" --package . --tests omit --out "$w/rejected-$probe" >"$report/$probe.stdout" 2>"$report/$probe.stderr" || status=$?
+  [[ "$status" == 2 && ! -e "$w/rejected-$probe" ]]
+  if [[ "$probe" == capacity-escape || "$probe" == stored-alias ]]; then
+    grep -F 'dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using private package string slots' "$report/$probe.stderr"
+  else
+    grep -F 'parenthesized builtin is not lowered with private package string slots: len' "$report/$probe.stderr"
+  fi
+done

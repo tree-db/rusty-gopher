@@ -4004,6 +4004,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = nominalStringerStdoutFeature
 		case len(e.c.nominalTextErrors) != 0:
 			guardedBuiltinGraph = nominalTextErrorFeature
+		case len(e.c.privatePackageStrings) != 0:
+			guardedBuiltinGraph = privatePackageStringFeature
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {

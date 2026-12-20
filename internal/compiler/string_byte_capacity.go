@@ -336,6 +336,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = literalRegexpFeature
 	case len(c.literalNumericCalls) != 0:
 		feature = literalNumericFeature
+	case len(c.privatePackageStrings) != 0:
+		feature = privatePackageStringFeature
 	default:
 		c.checkExplicitByteCapacity()
 		return
@@ -351,7 +353,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
 					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents) &&
-					!(c.callbackLiteralRangeOrder && localStringByteLengthOnly(p, call, parents)) {
+					!((c.callbackLiteralRangeOrder || feature == privatePackageStringFeature) && localStringByteLengthOnly(p, call, parents)) {
 					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
 				parents = append(parents, n)
@@ -672,8 +674,8 @@ func (c *Compiler) byteFormalContentsOnly(p *Package, fn *types.Func, pos int, o
 	return valid
 }
 
-// A callback roster can activate the existing whole-graph capacity fence
-// in an otherwise unrelated function. Prove this exact short declaration
+// Whole-graph capacity fencing can reach an otherwise unrelated function.
+// Prove this exact short declaration
 // cannot expose its capacity: every reference to the new typed binding is
 // the sole operand of builtin len. No aliasing, reassignment, callback
 // arguments, reslicing, or uses through an opaque call are admitted.
