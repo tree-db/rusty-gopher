@@ -6,6 +6,7 @@ scratch=$(mktemp -d "${RUNNER_TEMP:-/tmp}/rg-test-tempdir.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/source" "$scratch/go-tmp" "$scratch/tools" "$scratch/empty" "$scratch/cargo-home"
 mkdir -m700 "$scratch/rust-tmp"
+mkdir -m750 "$scratch/invalid-rust-tmp"
 printf '%s\n' 'module tempcontrol' 'go 1.26.3' >"$scratch/source/go.mod"
 printf '%s\n' 'package tempcontrol' >"$scratch/source/control.go"
 cat >"$scratch/source/control_test.go" <<'GO'
@@ -29,7 +30,7 @@ test -z "$(find "$scratch/go-tmp" -mindepth 1 -maxdepth 1 -print -quit)"
 "$compiler" translate --source "$scratch/source" --package . --tests unit-examples --out "$scratch/rust"
 python3 -IB - "$scratch/source" "$scratch/rust" <<'PY'
 from pathlib import Path
-import hashlib,json,sys
+import hashlib,json,re,sys
 source,rust = map(Path,sys.argv[1:])
 post=json.loads((rust/"go2rust-postprocess.json").read_text())
 assert post["schema"]=="go2rust-postprocess/v1" and post["mode"]=="fix"
@@ -41,7 +42,46 @@ for e in entries:
     assert e["role"]==("test" if e["go"].endswith("_test.go") else "production")
     assert (rust/e["rust"]).resolve().is_relative_to(rust) and (rust/e["rust"]).is_file()
 assert (rust/"src/go_test_temp.rs").is_file()
+[unit]=[e for e in entries if e["role"]=="test"]
+text=(rust/unit["rust"]).read_text()
+ops=list(re.finditer(r'\b(?:TestOwnedTemp\s*::\s*(new)|scope\s*\.\s*(create|write|sync|close|finish))\s*\(',text))
+assert [m.group(1) or m.group(2) for m in ops]==["new","create","write","sync","close","finish"],text
+for method,want in (("create",b"part*.leaf"),("write",b"kept")):
+    m=re.search(r"\bscope\s*\.\s*"+method+r"\s*\(\s*(b\"[^\"]*\"|&\s*\[[0-9,\s]+\])\s*\)",text)
+    assert m,(method,text)
+    operand=m.group(1)
+    actual=operand[2:-1].encode() if operand.startswith('b"') else bytes(map(int,re.findall(r"[0-9]+",operand)))
+    assert actual==want,(method,actual,want)
 PY
+# Compile valid Go mutants without running them; Rust must refuse atomically.
+python3 -IB - "$scratch" <<'PY_NEGATIVE'
+from pathlib import Path
+import sys
+scratch=Path(sys.argv[1]); source=scratch/"source"
+original=(source/"control_test.go").read_text()
+variants={
+    "uncovered-os": original+'\nfunc UncoveredTempDir() string { return os.TempDir() }\n',
+    "different-directory": original.replace('os.CreateTemp(d,','os.CreateTemp(d+"",'),
+    "unchecked-close": original.replace('if err:=f.Close();err!=nil { t.Fatal(err) }','f.Close()'),
+    "extra-failure-behavior": original.replace('if err!=nil { t.Fatal(err) }','if err!=nil { t.Log("create failed"); t.Fatal(err) }'),
+}
+for name,mutant in variants.items():
+    assert mutant!=original,name
+    dest=scratch/f"negative-{name}";dest.mkdir()
+    for filename in ("go.mod","control.go"):
+        (dest/filename).write_bytes((source/filename).read_bytes())
+    (dest/"control_test.go").write_text(mutant)
+PY_NEGATIVE
+for case in uncovered-os different-directory unchecked-close extra-failure-behavior; do
+    input="$scratch/negative-$case"
+    (cd "$input"; TMPDIR="$scratch/go-tmp" go test -run '^$' .) >"$scratch/$case.go.log"
+    status=0
+    "$compiler" translate --source "$input" --package . --tests unit-examples \
+      --out "$scratch/deny-$case" >"$scratch/$case.stdout" 2>"$scratch/$case.stderr" || status=$?
+    [[ "$status" -eq 2 && ! -e "$scratch/deny-$case" ]]
+    grep -F 'unsupported import os' "$scratch/$case.stderr" "$scratch/$case.stdout"
+    rm -rf -- "$input"
+done
 rm -rf -- "$scratch/source"
 [[ ! -e "$scratch/source" ]]
 for tool in cargo rustc rustdoc cc gcc as ld ar; do
@@ -59,6 +99,13 @@ for profile in debug release; do
     [[ $(grep -c ': test$' "$scratch/$profile.list") -eq 1 ]]
     TMPDIR="$scratch/rust-tmp" PATH="$scratch/empty" "$exe" --test-threads 1 >"$scratch/$profile.log"
     grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$scratch/$profile.log"
+    status=0
+    TMPDIR="$scratch/invalid-rust-tmp" PATH="$scratch/empty" "$exe" --test-threads 1 \
+      >"$scratch/$profile.invalid.log" 2>&1 || status=$?
+    [[ "$status" -eq 101 ]]
+    grep -F 'temporary-file profile: explicit stable canonical mode-0700 TMPDIR is required' "$scratch/$profile.invalid.log"
+    grep -F 'test result: FAILED. 0 passed; 1 failed;' "$scratch/$profile.invalid.log"
+    test -z "$(find "$scratch/invalid-rust-tmp" -mindepth 1 -maxdepth 1 -print -quit)"
     test -z "$(find "$scratch/rust-tmp" -mindepth 1 -maxdepth 1 -print -quit)"
 done
 printf '%s\n' "Verified one synthetic TempDir/Write/Sync/Close control: Go 1.26.3 and native Go-free Rust debug and release; no retained directory contents."
