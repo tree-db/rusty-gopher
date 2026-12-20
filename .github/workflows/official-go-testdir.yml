@@ -1,0 +1,49 @@
+name: Official Go testdir coverage
+on:
+  pull_request:
+    paths:
+      - 'audits/go-testdir-run/**'
+      - '.github/workflows/official-go-testdir.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: official-go-testdir-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    name: Official Go originals and generated Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Replay the fixed Go source manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+          go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
+          mkdir -p "$RUNNER_TEMP/official-go-reports"
+          for name in cohort supplement; do
+            python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/$name.json" \
+              --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/go-testdir-$name" --jobs 2
+            mkdir -p "$RUNNER_TEMP/official-go-reports/$name"
+            cp -- "$RUNNER_TEMP/go-testdir-$name/"{cohort.json,summary.json,official.jsonl} "$RUNNER_TEMP/official-go-reports/$name/"
+            python3 -IB - "$RUNNER_TEMP/go-testdir-$name/summary.json" <<'PY'
+          import json,sys
+          from pathlib import Path
+          x=json.loads(Path(sys.argv[1]).read_text())
+          assert len(x["results"])==x["selected"] and x["selected"]>0
+          assert not any(e["status"] in ("runner_failure","timeout","source_mapping_or_purity_failed") for e in x["results"])
+          PY
+          done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: official-go-testdir-${{ github.run_id }}
+          path: ${{ runner.temp }}/official-go-reports
+          retention-days: 14
+          if-no-files-found: warn
