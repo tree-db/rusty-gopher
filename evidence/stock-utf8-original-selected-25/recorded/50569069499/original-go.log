@@ -1,0 +1,52 @@
+=== RUN   TestConstants
+--- PASS: TestConstants (0.00s)
+=== RUN   TestAppendRune
+--- PASS: TestAppendRune (0.00s)
+=== RUN   TestRuntimeConversion
+--- PASS: TestRuntimeConversion (0.00s)
+=== RUN   TestDecodeInvalidSequence
+--- PASS: TestDecodeInvalidSequence (0.00s)
+=== RUN   TestNegativeRune
+--- PASS: TestNegativeRune (0.00s)
+=== RUN   TestRuneCount
+--- PASS: TestRuneCount (0.00s)
+=== RUN   TestRuneLen
+--- PASS: TestRuneLen (0.00s)
+=== RUN   TestValid
+--- PASS: TestValid (0.00s)
+=== RUN   TestValidRune
+--- PASS: TestValidRune (0.00s)
+=== RUN   ExampleDecodeLastRune
+--- PASS: ExampleDecodeLastRune (0.00s)
+=== RUN   ExampleDecodeLastRuneInString
+--- PASS: ExampleDecodeLastRuneInString (0.00s)
+=== RUN   ExampleDecodeRune
+--- PASS: ExampleDecodeRune (0.00s)
+=== RUN   ExampleDecodeRuneInString
+--- PASS: ExampleDecodeRuneInString (0.00s)
+=== RUN   ExampleEncodeRune
+--- PASS: ExampleEncodeRune (0.00s)
+=== RUN   ExampleEncodeRune_outOfRange
+--- PASS: ExampleEncodeRune_outOfRange (0.00s)
+=== RUN   ExampleFullRune
+--- PASS: ExampleFullRune (0.00s)
+=== RUN   ExampleFullRuneInString
+--- PASS: ExampleFullRuneInString (0.00s)
+=== RUN   ExampleRuneCount
+--- PASS: ExampleRuneCount (0.00s)
+=== RUN   ExampleRuneCountInString
+--- PASS: ExampleRuneCountInString (0.00s)
+=== RUN   ExampleRuneLen
+--- PASS: ExampleRuneLen (0.00s)
+=== RUN   ExampleRuneStart
+--- PASS: ExampleRuneStart (0.00s)
+=== RUN   ExampleValid
+--- PASS: ExampleValid (0.00s)
+=== RUN   ExampleValidRune
+--- PASS: ExampleValidRune (0.00s)
+=== RUN   ExampleValidString
+--- PASS: ExampleValidString (0.00s)
+=== RUN   ExampleAppendRune
+--- PASS: ExampleAppendRune (0.00s)
+PASS
+ok  	unicode/utf8	0.003s
