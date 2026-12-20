@@ -11,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 
 COHORTS = Path(__file__).resolve().parent
 SOURCE_PIN = "22da88099fea4148bbf2580222b52508132bce8b"
@@ -124,6 +125,26 @@ def original_roots(crate, source):
         selected.append(entry["name"])
     return selected, omitted
 
+def warm_engine_db_test_exports(source, env, out):
+    # Mirror compiler load()'s exact Go query for this pinned untagged case.
+    # This builds/cache-primes export data only; it does not run any Go tests.
+    duration = 300
+    cmd = ["go", "list", "-buildvcs=false", "-deps", "-export", "-json",
+           "-gcflags=all=-d=variablemakethreshold=0", "-test", "./engine/db"]
+    started = time.monotonic()
+    try:
+        result = subprocess.run(
+            ["timeout", "--signal=TERM", "--kill-after=10s", f"{duration}s", *cmd],
+            cwd=source, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False,
+        )
+        rc, stderr = result.returncode, result.stderr
+    except OSError as exc:
+        rc, stderr = 125, str(exc).encode()
+    (out/"engine-db-go-export.stderr").write_bytes(stderr[:16384])
+    return {"argv": cmd, "timeout_seconds": duration, "exit": rc,
+            "seconds": round(time.monotonic()-started, 3), "stderr_truncated": len(stderr)>16384}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--compiler", type=Path, required=True)
@@ -135,6 +156,8 @@ def main():
     p.add_argument("--go-cache", type=Path, required=True, help="existing writable prewarmed Go cache")
     p.add_argument("--translate-timeout", type=int, default=35)
     p.add_argument("--native-timeout", type=int, default=180)
+    p.add_argument("--warm-engine-db-test-exports", action="store_true",
+                   help="time and prime the exact pinned engine/db test-export query; keep the translator timeout unchanged")
     args = p.parse_args()
     if min(args.translate_timeout, args.native_timeout) < 1:
         p.error("timeouts must be positive")
@@ -239,7 +262,26 @@ def main():
                             profile += "-purego"
                         argv = [str(compiler),"translate",*opts,"--package","./"+pkg,"--tests",mode,
                                 "--append-profile",profile,"--postprocess","none","--out",str(crate)]
+                        focus = args.warm_engine_db_test_exports and (
+                            tier, pkg, mode) == ("treedb", "engine/db", "unit-examples")
+                        if focus:
+                            warm = warm_engine_db_test_exports(source, run_env, out)
+                            if warm["exit"] != 0:
+                                problem = True
+                            print(f"Go engine/db test exports: exit {warm['exit']} after {warm['seconds']}s", flush=True)
+                            started = time.monotonic()
                         rc, data = process(argv, env=run_env, timeout=args.translate_timeout)
+                        if focus:
+                            observation = {
+                                "compiler_sha256": compiler_sha, "compiler_ref": args.compiler_ref,
+                                "treedb_source_pin": SOURCE_PIN, "append_profile": profile,
+                                "go_export_prewarm": warm,
+                                "translation_after_prewarm": {
+                                    "exit": rc, "timeout_seconds": args.translate_timeout,
+                                    "seconds": round(time.monotonic()-started, 3),
+                                },
+                            }
+                            (out/"engine-db-timings.json").write_text(json.dumps(observation, indent=2)+"\n")
                         log.write_bytes(data)
                         first = next(iter(data.decode(errors="replace").splitlines()),"")
                         status, info = diagnose(rc,first,(crate/"Cargo.toml").is_file(),os.path.lexists(crate))
