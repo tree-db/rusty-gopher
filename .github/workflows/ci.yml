@@ -843,6 +843,9 @@ jobs:
       - name: Verify official imported generic receiver and storage
         timeout-minutes: 6
         run: bash audits/official-go/rundir/verify_issue50121b.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-issue50121b"
+      - name: Verify stock reflect.DeepEqual on concrete integer slices
+        timeout-minutes: 6
+        run: bash scripts/verify/verify-concrete-int-deep-equal.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/int-deep-equal"
       - name: Verify official Go rundir minimp in native Rust
         id: verify-official-rundir
         timeout-minutes: 8
