@@ -174,15 +174,22 @@ def read_protocol_eof(sock):
     raise ValueError("ordinary protocol response exceeded proof bound")
 
 
-def capture_protocol(addr,case):
+def capture_protocol(addr,case,*,request_close=True,raw_dir=None):
     label,version,headers,expected_status,expected_type,expected_body,expected_len,*target_override=case
     method,target=target_override or (b"GET",b"/hello")
-    fields=[*headers,(b"Connection",b"close")]
+    fields=list(headers)
+    if request_close:
+        fields.append((b"Connection",b"close"))
+    else:
+        require(all(k.lower()!=b"connection" for k,_ in fields), f"{label}: client would force closure")
     data=method+b" "+target+b" "+version+b"\r\n"+b"".join(k+b": "+v+b"\r\n" for k,v in fields)+b"\r\n"
     with socket.create_connection(addr,timeout=2) as s:
         s.settimeout(2)
         s.sendall(data)
         received=read_protocol_eof(s)
+    if raw_dir is not None:
+        (raw_dir/(label+".request.bin")).write_bytes(data)
+        (raw_dir/(label+".response.bin")).write_bytes(received)
     first_line=received.partition(b"\r\n")[0]
     # HTTPResponse.begin would quietly skip a 100. Check the first *actual*
     # response line before using it to decode the body.
@@ -204,6 +211,25 @@ def capture_protocol(addr,case):
             require(p.getheader("Connection")=="close",f"{label}: reject did not advertise close")
     return {"case":label,"status":expected_status,"content_type":expected_type,"raw_body_hex":body.hex(),
             "header_rows":None,"first_response_is_final":True}
+
+def capture_original_rejections(addr,raw_dir):
+    # Deliberate API-level validation controls, sent to the actual ordinary
+    # listener, without client close, half-close, or a disabled keep-alive.
+    names=("http11-missing-host","http11-malformed-host-byte","body-free-expect-unsupported")
+    by_name={c[0]:c for c in PROTOCOL_CASES}
+    raw_dir.mkdir(mode=0o700)
+    results=[]
+    for name in names:
+        case=by_name[name]
+        require(case[1]==b"HTTP/1.1" and case[3] in {400,417}, "not a persistent rejection control")
+        reject=capture_protocol(addr,case,request_close=False,raw_dir=raw_dir)
+        followup=capture(addr,("separate-after-"+name,b"GET",b"/hello",(),False,
+                               200,TEXT,b"hello\n",6))
+        results.append({"rejection":reject, "advertised_connection_close":True,
+                        "bounded_socket_eof":True,"client_sent_connection_close":False,
+                        "separate_connection":followup})
+    return results
+
 
 def capture(addr,case):
     label,method,target,headers,close,expected_status,expected_type,expected_body,expected_len=case

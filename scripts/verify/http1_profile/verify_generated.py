@@ -72,6 +72,28 @@ def cargo_executable(output,expected_test):
         require(f.read(4)==b"\x7fELF",f"native fixture is not an ELF executable: {binary.name}")
     return binary
 
+def assert_emitted_listener(leaf, host, port):
+    expected=(f"let _ = crate::go_http1::listen_and_serve({json.dumps(host)}, {port}u16, "
+              "__rg_http_static_routes());").encode("ascii")
+    calls=[line.strip() for line in leaf.splitlines() if b"crate::go_http1::listen_and_serve(" in line]
+    require(calls==[expected], f"wrong emitted listener host, port, or route table: {calls!r}")
+
+
+def check_listener_controls(leaf):
+    assert_emitted_listener(leaf,"",8090)
+    args=b'"", 8090u16, __rg_http_static_routes()'
+    require(leaf.count(args)==1,"pinned entry point missing")
+    for wrong in (b'"127.0.0.1", 8090u16, __rg_http_static_routes()',
+                  b'"", 8091u16, __rg_http_static_routes()',
+                  b'"", 8090u16, &[]'):
+        try:
+            assert_emitted_listener(leaf.replace(args,wrong,1),"",8090)
+        except ValueError:
+            pass
+        else:
+            raise ValueError(f"listener proof accepted mutated emitter arguments: {wrong!r}")
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("compiler",type=Path)
@@ -169,7 +191,7 @@ def main():
     require(row["sha256"]==hashlib.sha256(original).hexdigest(),"manifest lost source identity")
     require((generated/"Cargo.toml").read_bytes()==want_m and (generated/"Cargo.lock").read_bytes()==want_l,
             "emitted unsigned profile manifest/lock drift")
-    require(b"__rg_http_static_routes()" in leaf.read_bytes(),"actual generated registration missing")
+    check_listener_controls(leaf.read_bytes())
     require(not any(p.is_symlink() for p in generated.rglob("*")),"generated proof contains a symlink")
     inventory={p.relative_to(generated).as_posix():sha(p) for p in sorted(generated.rglob("*")) if p.is_file()}
 
@@ -180,6 +202,19 @@ def main():
     native={}
     original_binaries={}
     cargo_env={**env,"CARGO_TARGET_DIR":str(out/"target")}
+    control_source=out/"compile-only-loopback-input"
+    control_source.mkdir()
+    (control_source/"go.mod").write_bytes(module)
+    require(original.count(b'":8090"')==1,"expected one wildcard address in the original")
+    variant=original.replace(b'":8090"',b'"127.0.0.1:18081"',1)
+    (control_source/source).write_bytes(variant)
+    control=res/"compile-only-loopback-generated"
+    translate("distinct-loopback-emission",control_source,control,check=True)
+    control_row,control_leaf=manifest_leaf(control,source)
+    require(control_row["sha256"]==hashlib.sha256(variant).hexdigest(),"variant manifest mismatch")
+    assert_emitted_listener(control_leaf.read_bytes(),"127.0.0.1",18081)
+    cmd("distinct-loopback-compile-only",[cargo,"check","--locked","--offline",
+        "--manifest-path",control/"Cargo.toml"],env=cargo_env)
     meta=cmd("cargo-metadata",[cargo,"metadata","--locked","--offline","--filter-platform",TARGET,
                                "--manifest-path",*manifest],env=cargo_env)[0]
     (res/"cargo-metadata.json").write_bytes(meta)
@@ -282,10 +317,12 @@ def main():
              "production_loopback_responses":production_rows,
              "original_wildcard_main_executed":True,"default_http_admitted":False,
              "ordinary_go_binary_sha256":ordinary_go_sha,"original_wildcard_responses":original_rows,
+             "wildcard_entry":{"host":"","port":8090,"route_table":"__rg_http_static_routes"},
+             "loopback_variant_compile_only":{"host":"127.0.0.1","port":18081,"executed":False},
              "verified":"unchanged original Go and emitted Rust programs in an isolated loopback-only network, plus bounded wire and production fixtures",
              "attribution":"Go by Example, Mark McGranaghan, CC BY 3.0 Unported, https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/README.md#license"}
     (res/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
-    print(f"Paired {wire['CASE_COUNT']} cases and 3 production-loopback responses in Go and Go-free Rust debug/release; the unchanged wildcard mains also matched 7 responses on isolated :8090.")
+    print(f"Paired {wire['CASE_COUNT']} cases and 3 production-loopback responses in Go and Go-free Rust debug/release; the unchanged wildcard mains matched 7 ordinary responses, 3 server-driven rejections, and 3 separate follow-ups on isolated :8090.")
 
 if __name__=="__main__":
     main()

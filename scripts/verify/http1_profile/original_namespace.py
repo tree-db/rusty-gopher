@@ -52,6 +52,7 @@ def child(program, outer_namespace, out):
             ready(p)
             rows = wire["comparable"]([wire["capture"](ADDR, c) for c in selected])
             concurrent = wire["capture_production_smoke"](ADDR)
+            rejections = wire["capture_original_rejections"](ADDR, out/"persistent-rejections")
             require(p.poll() is None and loopback_only(), "ordinary listener or private isolation was lost")
         finally:
             if p.poll() is None:
@@ -65,7 +66,8 @@ def child(program, outer_namespace, out):
     require(not (out/"original.stdout").stat().st_size and not (out/"original.stderr").stat().st_size,
             "ordinary HTTP command wrote unexpected diagnostics")
     return {"loopback_only": True, "port": ADDR[1], "argv": [],
-            "shutdown_signal": "SIGTERM", "rows": rows, "concurrent_responses": concurrent}
+            "shutdown_signal": "SIGTERM", "rows": rows, "concurrent_responses": concurrent,
+            "persistent_rejection_responses": rejections}
 
 
 def execute(program, out, env):
