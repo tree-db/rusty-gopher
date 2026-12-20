@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the unchanged Context command in a verified private loopback."""
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,9 @@ import selectors
 import shutil
 import signal
 import socket
+import struct
 import subprocess
+import termios
 import time
 
 SCRIPT = Path(__file__).resolve()
@@ -22,6 +25,11 @@ CANCEL = b"server: context canceled\n"
 END = b"server: hello handler ended\n"
 CASE_NAMES = ("full-close", "half-close", "concurrent-uncanceled")
 LOG_CAP = 8192
+MISSING = REQUEST.replace(b"/hello", b"/not-registered", 1)
+MISSING_REPLY = (404, {"content-length": "19", "content-type": "text/plain; charset=utf-8",
+                       "x-content-type-options": "nosniff"}, b"404 page not found\n")
+CANCEL_REPLY = (500, {"content-length": "17", "content-type": "text/plain; charset=utf-8",
+                      "x-content-type-options": "nosniff"}, b"context canceled\n")
 
 
 class Process:
@@ -55,6 +63,35 @@ class Process:
         line, _, tail = self.pending.partition(b"\n")
         self.pending[:] = tail
         require(line + b"\n" == expected, f"unexpected Context log {line!r}, expected {expected!r}")
+
+    def stdout_queued(self):
+        return struct.unpack("=i", fcntl.ioctl(self.p.stdout.fileno(), termios.FIONREAD,
+                                               struct.pack("=i", 0)))[0]
+
+    def fill_stdout(self):
+        reader = self.p.stdout.fileno()
+        capacity = fcntl.fcntl(reader, fcntl.F_GETPIPE_SZ)
+        require(not self.pending and self.stdout_queued() == 0 and 0 < capacity <= 1024*1024,
+                "stdout is not an empty, bounded pipe")
+        marker = b"#" * capacity
+        # Open a distinct nonblocking writer for the test. Never change the
+        # original command's stdout descriptor or its blocking mode.
+        writer = os.open(f"/proc/self/fd/{reader}", os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            sent = 0
+            while sent < capacity:
+                sent += os.write(writer, marker[sent:])
+        finally:
+            os.close(writer)
+        require(self.stdout_queued() == capacity, "failed to saturate stdout")
+        return marker
+
+    def drain_marker(self, marker):
+        remaining = len(marker)
+        while remaining:
+            part = os.read(self.p.stdout.fileno(), min(remaining, 4096))
+            require(part and part == marker[:len(part)], "unexpected stdout pressure-marker bytes")
+            remaining -= len(part)
 
     def close(self):
         try:
@@ -99,6 +136,37 @@ def response(sock):
     return int(status.split()[1]), {k.decode(): fields[k].decode() for k in keys if k in fields}, body
 
 
+def backpressured_stdout(process):
+    marker = process.fill_stdout()
+    with socket.create_connection(ADDR, timeout=3) as blocked:
+        try:
+            blocked.sendall(REQUEST)
+            # Give an already-ready server a chance to dispatch this request
+            # before the independent one. No stdout is drained in this window.
+            time.sleep(0.25)
+            require(process.p.poll() is None and process.stdout_queued() == len(marker),
+                    "stdout pressure was lost before the independent request")
+            with socket.create_connection(ADDR, timeout=3) as independent:
+                independent.sendall(MISSING)
+                try:
+                    status, headers, body = response(independent)
+                except TimeoutError as err:
+                    raise ValueError("independent no-log request blocked behind full stdout") from err
+            require((status, headers, body) == MISSING_REPLY, "wrong independent no-log 404")
+            require(process.stdout_queued() == len(marker), "drained stdout before independent response")
+        finally:
+            process.drain_marker(marker)
+        process.line(START)
+        blocked.shutdown(socket.SHUT_WR)
+        canceled = response(blocked)
+        process.line(CANCEL)
+        process.line(END)
+        require(canceled == CANCEL_REPLY, f"wrong cancellation after draining stdout: {canceled!r}")
+    return dict(pipe_capacity_bytes=len(marker), stayed_full_until_independent_response=True,
+                independent_status=status, independent_headers=headers, independent_body=body.decode(),
+                resumed_cancellation_status=canceled[0], resumed_causal_logs=["start", "canceled", "ended"])
+
+
 def child(program, outer_namespace, out):
     inner = ISO["activate_private_loopback"](outer_namespace, ADDR)
     home = out/"home"
@@ -129,9 +197,8 @@ def child(program, outer_namespace, out):
                 status, headers, body = response(half)
             process.line(CANCEL)
             process.line(END)
-            require((status, headers, body) == (500, {"content-length": "17",
-                    "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff"},
-                    b"context canceled\n"), f"wrong Context half-close result: {(status, headers, body)!r}")
+            require((status, headers, body) == CANCEL_REPLY,
+                    f"wrong Context half-close result: {(status, headers, body)!r}")
             rows.append(dict(case="half-close", status=status, headers=headers, body=body.decode(),
                              causal_logs=["start", "canceled", "ended"]))
 
@@ -143,14 +210,16 @@ def child(program, outer_namespace, out):
                     f"wrong concurrent Context timer result: {(elapsed, status, headers, body)!r}")
             rows.append(dict(case="concurrent-uncanceled", status=status, headers=headers,
                              body=body.decode(), elapsed_seconds=elapsed, causal_logs=["start", "ended"]))
+        pressured = backpressured_stdout(process)
         require(process.p.poll() is None and ISO["loopback_only"](), "Context lost guarded private isolation")
     finally:
         process.close()
     require(process.p.returncode == -signal.SIGTERM, "Context did not stop on the expected signal")
     require(not process.raw["stderr"] and process.raw["stdout"] ==
-            START + START + CANCEL + END + START + CANCEL + END + END, "unexpected full Context transcript")
+            START + START + CANCEL + END + START + CANCEL + END + END + START + CANCEL + END,
+            "unexpected full Context transcript")
     return dict(loopback_only=True, port=ADDR[1], argv=[], shutdown_signal="SIGTERM",
-                go_on_path=False, rows=rows)
+                go_on_path=False, rows=rows, stdout_backpressure=pressured)
 
 
 def execute(program, out, env):
@@ -162,7 +231,12 @@ def comparable(receipt):
             and receipt.get("port") == 8090 and receipt.get("argv") == []
             and receipt.get("shutdown_signal") == "SIGTERM", "invalid Context execution provenance")
     require(tuple(r.get("case") for r in receipt["rows"]) == CASE_NAMES, "incomplete Context case inventory")
-    return [{k: v for k, v in r.items() if k != "elapsed_seconds"} for r in receipt["rows"]]
+    pressure = receipt["stdout_backpressure"]
+    require(0 < pressure["pipe_capacity_bytes"] <= 1024*1024
+            and pressure["stayed_full_until_independent_response"] is True,
+            "missing full stdout observation")
+    return dict(rows=[{k: v for k, v in r.items() if k != "elapsed_seconds"} for r in receipt["rows"]],
+                stdout_backpressure={k: v for k, v in pressure.items() if k != "pipe_capacity_bytes"})
 
 
 def main():

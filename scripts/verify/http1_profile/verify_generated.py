@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -360,11 +361,15 @@ def main():
     context_generated=out/"context-generated"
     translate("context-opt-in",context_input,context_generated,check=True)
     context_row,context_leaf=manifest_leaf(context_generated,"context.go")
+    ctx_leaf_bytes=context_leaf.read_bytes()
+    check_listener_controls(ctx_leaf_bytes)
+    require(re.findall(rb'\bpath:\s*([^,\n]+),\s*handler:\s*crate::go_http1::Handler::(\w+)\(',
+                       ctx_leaf_bytes)==[(b'"/hello"',b"Context")],
+            "Context lost the single original /hello registration")
     require(context_row["sha256"]==CONTEXT_SHA and context_row["role"]=="production"
-            and b"Handler::Context" in context_leaf.read_bytes()
             and (context_generated/"Cargo.lock").read_bytes()==want_l
             and (context_generated/"Cargo.toml").read_bytes()==want_m,
-            "Context lost source identity, exact Cargo profile or typed registration")
+            "Context lost source identity or exact Cargo profile")
     require(not any(p.is_symlink() for p in context_generated.rglob("*")),"generated Context contains a symlink")
 
     def context_inventory():
@@ -408,16 +413,19 @@ def main():
             and sha(cli)==expected_compiler,"Context proof changed original source, Rust output or compiler")
     shutil.copytree(context_generated,res/"generated-context")
     (res/"context.json").write_text(json.dumps(dict(
-        schema="rg-http1-context-original-v1",compiler_commit=repo_head,compiler_tree=repo_tree,
+        schema="rg-http1-context-original-v2",compiler_commit=repo_head,compiler_tree=repo_tree,
         compiler_sha256=expected_compiler,upstream_commit=GO_REF,upstream_blob=CONTEXT_BLOB,
         original_source_sha256=CONTEXT_SHA,source_and_generated_unchanged=True,go_free_native=True,
         original_wildcard_main_executed=True,default_http_admitted=False,native_binary_sha256=ctx_native,
+        wildcard_entry={"host":"","port":8090,"route_table":"__rg_http_static_routes","context_route":"/hello"},
+        listener_mutations_refused=3,paired_stdout_backpressure=True,
         rust_version=rust_version,go_version=go_version,cargo_version=cargo_version,
         cargo_lock_sha256=hashlib.sha256(want_l).hexdigest(),generated_file_inventory=context_files,
         go_and_rust_matched_cases=len(context_wire["CASE_NAMES"]),rows=ctx_results,
         attribution=receipt["attribution"],
     ),indent=2,sort_keys=True)+"\n")
-    print("Paired 3 original Context cases in Go and Go-free Rust debug/release: full-close, half-close, concurrent timer.")
+    print("Paired 3 original Context cases in Go and Go-free Rust debug/release: full-close, half-close, concurrent timer. "
+          "A separate full-stdout control kept an independent request responsive in all three profiles.")
 
 
 if __name__=="__main__":

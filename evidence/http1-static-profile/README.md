@@ -22,6 +22,13 @@ A successful extended run writes a distinct `context.json` receipt,
 raw transcripts. The receipt requires unchanged original and generated
 sources and matching full-close cancellation, write-half-close 500
 cancellation, and concurrent uncanceled timer 200 in all three profiles.
+The emitted wildcard host, port 8090, route-table call, and sole `/hello`
+Context registration are checked before compilation. Separate host, port,
+and route-table mutants must fail that check. A separate regression fills
+the original command's stdout pipe, requires an independent no-log 404
+while the pipe remains full, then drains the marker and checks the blocked
+handler's start, cancellation, deferred end, and 500 response. The three
+original cases and the pressure receipt remain distinct.
 It does not establish general Context, select, HTTP request-body, or
 pipelined cancellation support. The independent static receipt and its
 existing rows are retained even if the Context proof fails. This opt-in

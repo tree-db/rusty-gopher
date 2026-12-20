@@ -2,6 +2,7 @@ use super::{ContextPlan, Reply, Request, Route, Routes};
 use std::cell::RefCell;
 use std::io::Write as _;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::header::{CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, HOST, X_CONTENT_TYPE_OPTIONS};
 use hyper::server::conn::http1;
@@ -227,24 +228,73 @@ impl AsyncWrite for SharedTcp {
     }
 }
 
-fn stdout_line(parts: &[&[u8]]) {
-    let mut out = io::stdout().lock();
-    for part in parts {
-        let _ = out.write_all(part);
+struct ContextIo {
+    stream: SharedTcp,
+    stdout: Arc<Semaphore>,
+    // Deferred cleanup can outlive the connection future; retain admission
+    // until it finishes rather than building an unbounded cleanup queue.
+    connection: Arc<OwnedSemaphorePermit>,
+    runtime: tokio::runtime::Handle,
+}
+
+fn dispatch_stdout<const N: usize>(
+    permit: OwnedSemaphorePermit, parts: [&'static [u8]; N],
+) -> tokio::task::JoinHandle<()> {
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let mut line = Vec::with_capacity(parts.iter().map(|part| part.len()).sum::<usize>() + 1);
+        for part in parts {
+            line.extend_from_slice(part);
+        }
+        line.push(b'\n');
+        // The Go shape discards fmt.Println's returned count and error.
+        let _ = io::stdout().lock().write_all(&line);
+    })
+}
+
+async fn stdout_line<const N: usize>(stdout: &Arc<Semaphore>, parts: [&'static [u8]; N]) {
+    // Only one blocking stdout job may be active. Go's fmt calls complete
+    // before the handler selects or returns its buffered response.
+    let permit = stdout.clone().acquire_owned().await.expect("stdout semaphore is never closed");
+    dispatch_stdout(permit, parts).await.expect("stdout job did not complete");
+}
+
+struct EndLog<'a> {
+    transport: &'a ContextIo,
+    line: Option<&'static [u8]>,
+}
+
+impl EndLog<'_> {
+    async fn finish(mut self) {
+        let permit = self.transport.stdout.clone().acquire_owned().await
+            .expect("stdout semaphore is never closed");
+        // Disarm only when the non-cancelable write can be dispatched. If
+        // dropped while awaiting its join, the worker still writes once.
+        let line = self.line.take().expect("deferred log is armed");
+        dispatch_stdout(permit, [line]).await.expect("stdout job did not complete");
     }
-    let _ = out.write_all(b"\n");
 }
 
-struct EndLog(&'static [u8]);
-impl Drop for EndLog {
-    fn drop(&mut self) { stdout_line(&[self.0]); }
+impl Drop for EndLog<'_> {
+    fn drop(&mut self) {
+        if let Some(line) = self.line.take() {
+            let stdout = self.transport.stdout.clone();
+            let connection = self.transport.connection.clone();
+            // No socket access and no synchronous write in Drop. The handle
+            // also works if the LocalSet itself is being torn down.
+            self.transport.runtime.spawn(async move {
+                let _connection = connection;
+                stdout_line(&stdout, [line]).await;
+            });
+        }
+    }
 }
 
-async fn run_context(plan: &ContextPlan, stream: &SharedTcp) -> Reply {
-    stdout_line(&[plan.start]);
-    let _end = EndLog(plan.end);
+async fn run_context(plan: &ContextPlan, transport: &ContextIo) -> Reply {
+    stdout_line(&transport.stdout, [plan.start]).await;
+    let end = EndLog { transport, line: Some(plan.end) };
     let deadline = tokio::time::Instant::now() + Duration::from_nanos(plan.delay_ns);
-    let canceled = match tokio::time::timeout_at(deadline, stream.peek()).await {
+    let canceled = match tokio::time::timeout_at(deadline, transport.stream.peek()).await {
         Ok(Ok(0)) | Ok(Err(_)) => true,
         Ok(Ok(_)) => {
             // A visible next byte is not a cancellation. Do not eat it,
@@ -254,21 +304,24 @@ async fn run_context(plan: &ContextPlan, stream: &SharedTcp) -> Reply {
         }
         Err(_) => false,
     };
-    if canceled {
-        stdout_line(&[plan.cancel_prefix, b" ", b"context canceled"]);
+    let reply = if canceled {
+        stdout_line(&transport.stdout, [plan.cancel_prefix, b" ", b"context canceled"]).await;
         Reply::error(plan.cancel_status, b"context canceled\n")
     } else {
         Reply { status: 200, nosniff: false, body: plan.success.to_vec(), mime: plan.success_mime }
-    }
+    };
+    // This is the closed handler's deferred log, on both select branches.
+    end.finish().await;
+    reply
 }
 
-async fn handle_context(request: HttpRequest<Incoming>, routes: &Routes<'_>, stream: &SharedTcp)
+async fn handle_context(request: HttpRequest<Incoming>, routes: &Routes<'_>, transport: &ContextIo)
     -> HttpResponse<ReplyBody>
 {
     if let Some(plan) = routes.context_plan(request.uri().path()) {
         if let Some(reply) = reject_request(&request) { return reply; }
         let head = request.method() == Method::HEAD;
-        http_reply(run_context(plan, stream).await, head)
+        http_reply(run_context(plan, transport).await, head)
     } else {
         handle(request, routes)
     }
@@ -512,10 +565,11 @@ fn serve_production(
     listener.set_nonblocking(true)?;
     let runtime = tokio::runtime::Builder::new_current_thread().enable_io().enable_time().build()?;
     let local = tokio::task::LocalSet::new();
-    local.block_on(&runtime, async move {
+    let result = local.block_on(&runtime, async move {
         let routes = Rc::new(routes);
         let listener = tokio::net::TcpListener::from_std(listener)?;
-        let permits = Arc::new(tokio::sync::Semaphore::new(128));
+        let permits = Arc::new(Semaphore::new(128));
+        let context_stdout = routes.uses_context().then(|| Arc::new(Semaphore::new(1)));
         let mut accept_backoff = AcceptBackoff::default();
         let mut test_tasks = Vec::new();
         loop {
@@ -526,8 +580,8 @@ fn serve_production(
                 tokio::time::sleep,
             ).await?;
             let routes = routes.clone();
+            let stdout = context_stdout.clone();
             let task = tokio::task::spawn_local(async move {
-                let _permit = permit;
                 let mut h1 = http1::Builder::new();
                 h1.timer(TokioTimer::new())
                     .header_read_timeout(Duration::from_secs(5))
@@ -535,17 +589,23 @@ fn serve_production(
                     .max_buf_size(64 * 1024);
                 // Static route packages keep the original ready-response
                 // path, without the socket split/peek or async handler state.
-                if routes.uses_context() {
+                if let Some(stdout) = stdout {
                     h1.half_close(true);
-                    let io = SharedTcp::new(stream);
+                    let transport = ContextIo {
+                        stream: SharedTcp::new(stream),
+                        stdout,
+                        connection: Arc::new(permit),
+                        runtime: tokio::runtime::Handle::current(),
+                    };
                     let server = h1.serve_connection(
-                        TokioIo::new(io.clone()),
+                        TokioIo::new(transport.stream.clone()),
                         service_fn(|r| async {
-                            Ok::<_, Infallible>(handle_context(r, &routes, &io).await)
+                            Ok::<_, Infallible>(handle_context(r, &routes, &transport).await)
                         }),
                     );
                     let _ = tokio::time::timeout(Duration::from_secs(60), server).await;
                 } else {
+                    let _permit = permit;
                     let server = h1.serve_connection(
                         TokioIo::new(stream),
                         service_fn(|r| std::future::ready(Ok::<_, Infallible>(handle(r, &routes)))),
@@ -564,5 +624,10 @@ fn serve_production(
                 }
             }
         }
-    })
+    });
+    drop(local);
+    // A fatal listener error still returns even if a stdout worker is
+    // blocked in the operating system and cannot be canceled by Tokio.
+    runtime.shutdown_background();
+    result
 }
