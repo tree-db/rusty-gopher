@@ -632,6 +632,8 @@ func (c *Compiler) collectGenericCalls() {
 								!plan.bound(p, caller, call.Args[0]) {
 								c.bad(call.Pos(), "unsupported", "bounded stable slice scan requires exact []int and a proved initial capacity covering input")
 							}
+							// The caller's module may emit before the specialization.
+							c.usesFixedStableUnique = true
 						}
 						if gd.boundedSelf != nil && !boundedScalarEntry(p, call, instance) {
 							c.bad(call.Pos(), "unsupported", "bounded scalar recursion requires an exact builtin integer-valued starting constant from 1 through 64")
@@ -811,7 +813,6 @@ func (e Emitter) actualType(t types.Type) types.Type {
 func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) {
 	if plan := d.fixedStableUnique; plan != nil {
 		e.c.usesSlice = true
-		e.c.usesFixedStableUnique = true
 		return "pub(crate) fn " + s.Symbol + "(input: crate::go_slice::Slice<i64>) -> crate::go_slice::Slice<i64> {\n" + plan.rustBody() + "}\n", true
 	}
 	q := *e.p

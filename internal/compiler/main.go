@@ -3874,6 +3874,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = fixedIntArrayFeature
 		case e.c.closedSliceIndexOrder:
 			guardedBuiltinGraph = closedSliceIndexFeature
+		case e.c.usesFixedStableUnique:
+			guardedBuiltinGraph = "bounded fixed-capacity stable slice scan"
 		case e.c.openLiveSliceOrder:
 			guardedBuiltinGraph = openLiveSliceFeature
 		case e.c.scalarPointerHelperOrder:

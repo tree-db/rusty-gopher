@@ -56,5 +56,27 @@ mv "$scratch/large.go" "$scratch/source/main.go"
 status=0
 "$cli" translate --source "$scratch/source" --package . --tests omit --postprocess none --out "$scratch/refuse" \
     >"$report/refuse.stdout" 2>"$report/refuse.stderr" || status=$?
-test "$status" -eq 2 && test ! -e "$scratch/refuse"
+test "$status" -eq 2
+test ! -e "$scratch/refuse"
 grep -F 'proved initial capacity covering input' "$report/refuse.stderr"
+
+# These are ordinary valid Go callers of the unchanged implementation. The
+# existing typed guard rejects currently unsupported parenthesized builtins
+# instead of publishing Rust with an unresolved function reference.
+for builtin in len cap; do
+  cat >"$scratch/source/main.go" <<GO
+package main
+import a "example.invalid/bounded-unique/owner"
+func main() {
+    got := a.Unique([]int{1})
+    println(($builtin)(got))
+}
+GO
+  (cd "$scratch/source"; go build -o "$scratch/native-$builtin" .)
+  status=0
+  "$cli" translate --source "$scratch/source" --package . --tests omit --postprocess none --out "$scratch/refuse-$builtin" \
+      >"$report/refuse-$builtin.stdout" 2>"$report/refuse-$builtin.stderr" || status=$?
+  test "$status" -eq 2
+  test ! -e "$scratch/refuse-$builtin"
+  grep -F "parenthesized builtin is not lowered with bounded fixed-capacity stable slice scan: $builtin" "$report/refuse-$builtin.stderr"
+done
