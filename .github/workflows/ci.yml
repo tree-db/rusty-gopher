@@ -349,7 +349,7 @@ jobs:
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
-      - name: Verify the original stock base32 TestEncode
+      - name: Verify the original stock base32 TestEncode and TestWithoutPadding
         id: verify-base32-original-testencode
         timeout-minutes: 5
         shell: bash
@@ -357,20 +357,23 @@ jobs:
           scratch="$(mktemp -d "$RUNNER_TEMP/rusty-base32-original.XXXXXXXX")"
           mkdir -- "$scratch/tmp"
           export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
-          if ! bash scripts/verify/verify-stock-base32-testencode.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence"; then
-            for log in "$scratch"/evidence/*.log; do [[ ! -f "$log" ]] || tail -n 60 -- "$log"; done
-            exit 1
-          fi
+          mkdir -- "$scratch/evidence"
+          for root in TestEncode TestWithoutPadding; do
+            if ! bash scripts/verify/verify-stock-base32-testencode.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence/$root" "$root"; then
+              for log in "$scratch/evidence/$root/"*.log; do [[ ! -f "$log" ]] || tail -n 60 -- "$log"; done
+              exit 1
+            fi
+          done
           printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
           (cd "$scratch/evidence"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
           mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
           (cd "$scratch/evidence"; sha256sum --check --strict SHA256SUMS)
           printf 'evidence-directory=%s\n' "$scratch/evidence" >> "$GITHUB_OUTPUT"
-      - name: Archive the original base32 root, generated Rust, omission manifest and receipts
+      - name: Archive both original base32 roots, generated Rust, omission manifests and receipts
         if: steps.verify-base32-original-testencode.outcome == 'success' && steps.verify-base32-original-testencode.outputs.evidence-directory != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: stock-base32-original-testencode-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: stock-base32-original-named-roots-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ steps.verify-base32-original-testencode.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
