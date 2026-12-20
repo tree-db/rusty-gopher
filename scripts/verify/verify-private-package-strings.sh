@@ -28,7 +28,7 @@ GO
 "$w/native" >"$report/go.stdout" 2>"$report/go.stderr"
 test ! -s "$report/go.stdout"
 printf 'true true\nraw\377\000end\ninside shadow!\n' | cmp - "$report/go.stderr"
-"$cli" translate --source "$w/go" --package . --out "$w/rust"
+"$cli" translate --source "$w/go" --package . --tests omit --out "$w/rust"
 grep -F 'static _rg_init_global_g_got:' "$w/rust/src/ported/main.rs"
 grep -F 'static _rg_init_global_g_want:' "$w/rust/src/ported/main.rs"
 tools="$w/tools"; home="$w/home"; mkdir "$tools" "$home"
@@ -64,7 +64,7 @@ PY
   cmp -- "$report/go.stdout" "$report/$probe.go.stdout"
   cmp -- "$report/go.stderr" "$report/$probe.go.stderr"
   status=0
-  "$cli" translate --source "$w/go" --package . --out "$w/fail-$probe" >"$report/$probe.stdout" 2>"$report/$probe.stderr" || status=$?
+  "$cli" translate --source "$w/go" --package . --tests omit --out "$w/fail-$probe" >"$report/$probe.stdout" 2>"$report/$probe.stderr" || status=$?
   [[ "$status" == 2 && ! -e "$w/fail-$probe" ]]
 done
 
