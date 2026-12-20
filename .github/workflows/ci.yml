@@ -597,6 +597,18 @@ jobs:
           ref: 0383d41ee84bd75e07cd5603944af1613477f421
           path: .ci-inputs/json-record-tutorial
           persist-credentials: false
+      - name: Verify unchanged Go by Example process and synchronization commands
+        id: verify-gbe-practical
+        timeout-minutes: 6
+        run: python3 -IB scripts/verify/verify-gbe-original-practical.py "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial "$RUNNER_TEMP/gbe-original-practical.json"
+      - name: Archive unchanged Go by Example process and synchronization receipts
+        if: steps.verify-gbe-practical.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-original-practical-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gbe-original-practical.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go by Example B.Loop at fixed iterations
         timeout-minutes: 8
         run: bash scripts/verify/verify-gbe-benchmark-loop.sh "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial/examples/testing-and-benchmarking/main_test.go
