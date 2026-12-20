@@ -175,6 +175,29 @@ fn sparse_prefix_word_filter_boundary() {
 }
 
 #[test]
+fn isolated_early_lead_can_reenter_bulk_skip() {
+    for pattern in [
+        b"needle".as_slice(),
+        b"\xff\x00",
+        b"\xff0123456789abcdefghijklmnopqrstuvwxyz",
+    ] {
+        for first in [1, 17, 31, 32, 63, 64, 95, 96, 127] {
+            let resume = (first / 32 + 1) * 32;
+            for gap in [0, 31, 32, 127, 128, 129, 255, 4096] {
+                let later = resume + gap;
+                let mut hay = vec![b'_'; later.max(513) + pattern.len()];
+                hay[first] = pattern[0];
+                check(&hay, pattern); // False lead, no match.
+                hay[later..later + pattern.len()].copy_from_slice(pattern);
+                check(&hay, pattern); // False lead, then recovery.
+                hay[first..first + pattern.len()].copy_from_slice(pattern);
+                check(&hay, pattern); // An early match must beat any later one.
+            }
+        }
+    }
+}
+
+#[test]
 fn randomized_byte_exact_reference() {
     let mut seed = 0x61dda1b5d901387du64;
     let mut next = || {
