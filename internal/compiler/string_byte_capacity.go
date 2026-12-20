@@ -14,6 +14,7 @@ import (
 // the allocation.
 func (c *Compiler) checkDynamicByteCapacity() {
 	var feature string
+	var planned *plannedFrontendFeature
 	switch {
 	case c.localSwitchClock != nil:
 		feature = localSwitchClockFeature
@@ -336,12 +337,15 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = literalRegexpFeature
 	case len(c.literalNumericCalls) != 0:
 		feature = literalNumericFeature
-	case len(c.privatePackageStrings) != 0:
-		feature = privatePackageStringFeature
 	default:
-		c.checkExplicitByteCapacity()
-		return
+		planned = c.plannedFrontendFeatureFor(plannedByteCapacity, nil)
+		if planned == nil {
+			c.checkExplicitByteCapacity()
+			return
+		}
+		feature = planned.diagnostic(plannedByteCapacity)
 	}
+	lengthOnlyProof := c.callbackLiteralRangeOrder || planned != nil && planned.allowLocalByteLengthOnly
 	for _, path := range c.keys() {
 		p := c.pkgs[path]
 		for _, f := range p.Files {
@@ -353,7 +357,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 				}
 				if call, ok := n.(*ast.CallExpr); ok &&
 					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents) &&
-					!((c.callbackLiteralRangeOrder || feature == privatePackageStringFeature) && localStringByteLengthOnly(p, call, parents)) {
+					!(lengthOnlyProof && localStringByteLengthOnly(p, call, parents)) {
 					c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+feature+"; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 				}
 				parents = append(parents, n)
