@@ -27,19 +27,21 @@ func label(x any) string {
 	default: return fmt.Sprint("other=", x)
 	}
 }
-func nilProbe(v any) bool { return v == (nil) && (nil) == v && !(v != nil) && !(nil != v) }
+func nilProbe(v any) { fmt.Println(v == (nil), (nil) == v, v != nil, nil != v) }
 func report(x any) { fmt.Println("raw", x, 8) }
 func main() {
 	fmt.Println(label(int64(5)), label(uint64(6)), label(uint(1)), label(nil), label(1.5), label("a"))
 	report(nil)
 	report("")
 	fmt.Println(packageFirst(), local(11))
-	fmt.Println(nilProbe(nil), nilProbe(0), nilProbe(""))
+	nilProbe(nil)
+	nilProbe(0)
+	nilProbe("")
 }
 GO
 (cd "$source"; go build -o "$scratch/native" .)
 "$scratch/native" >"$report/go.stdout" 2>"$report/go.stderr"
-printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\ntrue false false\n' | cmp - "$report/go.stdout"
+printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\ntrue true false false\nfalse false true true\nfalse false true true\n' | cmp - "$report/go.stdout"
 "$cli" translate --source "$source" --package . --out "$scratch/generated"
 grep -F 'pub mod go_closed_any;' "$scratch/generated/src/main.rs"
 if grep -F 'pub mod go_recursive_any;' "$scratch/generated/src/main.rs"; then
@@ -149,3 +151,47 @@ status=0
 [[ "$status" == 2 && ! -e "$scratch/rejected-fence" ]]
 # The pre-existing storage-order check runs before the native operand fence.
 grep -F 'separate a map, pointer or slice read from sibling calls into separate statements' "$report/fence-packed.stderr"
+# Signed scalar shifts with the observed positive count are safe. A signed
+# runtime count still needs the native operand fence, not storage ordering.
+scalar_fence="$scratch/order-scalar-fence"; mkdir "$scalar_fence"
+cp "$source/go.mod" "$scalar_fence/go.mod"
+cat >"$scalar_fence/main.go" <<'GO'
+package main
+func isInt(v any) bool { switch v.(type) { case int: return true }; return false }
+func finished() any { println("checked"); return nil }
+func send(n int, ok bool) { println(n, ok) }
+func main() {
+	distance := 2
+	value := 1 << distance
+	ok := finished() == nil
+	if isInt(1) { send(value, ok) }
+}
+GO
+(cd "$scalar_fence"; go build -o "$scratch/scalar-fence-go" .)
+"$scratch/scalar-fence-go" >"$report/scalar-fence-go.stdout" 2>"$report/scalar-fence-go.stderr"
+printf 'checked\n4 true\n' | cmp - "$report/scalar-fence-go.stderr"
+"$cli" translate --source "$scalar_fence" --package . --out "$scratch/scalar-fence-rust"
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$scratch/scalar-fence-rust"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/scalar-fence-$profile.stdout" 2>"$report/scalar-fence-$profile.stderr"
+  cmp -- "$report/scalar-fence-go.stdout" "$report/scalar-fence-$profile.stdout"
+  cmp -- "$report/scalar-fence-go.stderr" "$report/scalar-fence-$profile.stderr"
+done
+python3 -IB - "$scalar_fence/main.go" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text()
+split = "value := 1 << distance\n\tok := finished() == nil\n\tif isInt(1) { send(value, ok) }"
+assert text.count(split) == 1
+path.write_text(text.replace(split, "if isInt(1) { send(1 << distance, finished() == nil) }"))
+PY
+(cd "$scalar_fence"; go build -o "$scratch/scalar-fence-packed-go" .)
+"$scratch/scalar-fence-packed-go" >"$report/scalar-fence-packed-go.stdout" 2>"$report/scalar-fence-packed-go.stderr"
+cmp -- "$report/scalar-fence-go.stdout" "$report/scalar-fence-packed-go.stdout"
+cmp -- "$report/scalar-fence-go.stderr" "$report/scalar-fence-packed-go.stderr"
+status=0
+"$cli" translate --source "$scalar_fence" --package . --out "$scratch/rejected-scalar-fence" >"$report/scalar-fence-packed.stdout" 2>"$report/scalar-fence-packed.stderr" || status=$?
+[[ "$status" == 2 && ! -e "$scratch/rejected-scalar-fence" ]]
+grep -F 'ordinary call mixes calls with potentially trapping operands' "$report/scalar-fence-packed.stderr"
+
