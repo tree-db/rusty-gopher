@@ -93,7 +93,10 @@ def report_counts(root, causal_counts=None):
         cautious = set(validated["default_three_way_causal"])
         require(cautious == {"channel-synchronization","waitgroups","worker-pools"},
                 "wrong distinct causal bucket")
-        raw = records(root/"behavior/behavior.jsonl")
+        causal = (root/"behavior/behavior.jsonl").read_bytes()
+        require(validated.get("causal_receipts_sha256") == proof["sha"](causal),
+                "causal timing receipts changed after validation")
+        raw = [json.loads(line) for line in causal.splitlines()]
         keys = [(r["id"],r["profile"],r["trial"]) for r in raw]
         exp = {(id_,p,i) for id_ in cautious for p in profiles for i in (0,1)}
         require(set(keys) == exp and len(keys) == len(exp) and all(

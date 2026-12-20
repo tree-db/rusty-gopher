@@ -140,7 +140,12 @@ input variants as five different originals.
 Extended qualification also runs the unchanged Channel Synchronization, WaitGroups,
 and Worker Pools lessons two times each in Go and Go-free Rust debug and release,
 using the exact same default compiler as the broad and pure batches. The verifier
-checks causal edges, complete worker/job identities and real waits; it does not
+checks causal edges, complete worker/job identities and real waits. WaitGroups
+records each complete stdout line's monotonic read time and the preceding
+observed-empty pipe bound, relative to launch. Each worker's own start must
+precede its completion by about one second; the bounded observer allows
+20 ms of read tolerance and 50 ms on the independent empty-pipe lower bound.
+A long exit time or a fixed order of workers is not sufficient. The oracle does not
 require Go and Rust to choose the same interleaving. Archive files are under
 `behavior/`, with raw streams and per-trial input, compiler and oracle receipts.
 

@@ -110,7 +110,8 @@ def tutorial_behavior(out, admitted, broad_exact):
     expected = {(slug, p, i) for slug in cases for p in profiles for i in range(trials)}
     timed = runpy.run_path(str(ROOT/"scripts/verify/verify-timed-workers.py"))
     pools = runpy.run_path(str(ROOT/"scripts/verify/verify-native-worker-pool.py"))
-    for line in (out/"behavior/behavior.jsonl").read_text().splitlines():
+    behavior_data = (out/"behavior/behavior.jsonl").read_bytes()
+    for line in behavior_data.splitlines():
         row = json.loads(line)
         slug, profile, trial = key = (row["id"], row["profile"], row["trial"])
         require(key in expected and key not in seen, f"unexpected or duplicate causal replay {key}")
@@ -130,12 +131,15 @@ def tutorial_behavior(out, admitted, broad_exact):
             # The live replay also verifies the separately observable prefix for
             # Channel Synchronization; a post-run transcript cannot prove that edge.
             timed["observe"](slug, (row["exit"], raw, err), row["elapsed_ns"]/1e9)
+            if slug == "waitgroups":
+                replay["validate_waitgroup_timing"](raw, row.get("stdout_line_observations_ns"), row["elapsed_ns"])
     require(seen == expected, f"missing causal Rust or Go trials: {sorted(expected-seen)}")
     runtime = allowed | set(cases)
     report = {"cohort": 85, "scope": "no-input exact and causal; input-aware union is runtime-union.json",
               "default_three_way_exact": sorted(allowed),
               "default_three_way_exact_count": len(allowed), "default_three_way_causal": sorted(cases),
               "default_three_way_causal_count": len(cases), "default_three_way_verified": len(runtime),
+              "causal_receipts_sha256": hashlib.sha256(behavior_data).hexdigest(),
               "broad_default_debug_exact_only_rows": sorted(broad_exact - runtime),
               "default_admitted_without_no_input_or_causal_proof": sorted(set(admitted)-runtime)}
     print(f"Default no-input or causal scope on this compiler: {len(runtime)}/85 "

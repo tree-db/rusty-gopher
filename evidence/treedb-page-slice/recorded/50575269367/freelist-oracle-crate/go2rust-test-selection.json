@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "unit-examples",
+  "package": "treedb.dev/engine/page",
+  "roots": [
+    {
+      "name": "TestFreelistDurableBytes",
+      "kind": "unit",
+      "line": 5,
+      "go": "engine/page/freelist_port_test.go",
+      "package": "treedb.dev/engine/page",
+      "selected": true
+    }
+  ]
+}

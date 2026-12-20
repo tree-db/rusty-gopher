@@ -6,6 +6,7 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -279,6 +280,31 @@ fi
             with self.assertRaisesRegex(ValueError, "manifest does not match"):
                 check()
 
+    def test_waitgroups_live_capture_refuses_one_late_immediate_worker(self):
+        # A legal total delay and start/done ordering are both present.
+        # Worker 2 starts *after* the other workers waited, then finishes at once.
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        timed = runpy.run_path(str(m.ROOT/"scripts/verify/verify-timed-workers.py"))
+        child = """import time
+for i in (1, 3, 4, 5):
+    print(f"Worker {i} starting", flush=True)
+time.sleep(1.04)
+for i in (1, 3, 4, 5):
+    print(f"Worker {i} done", flush=True)
+print("Worker 2 starting", flush=True)
+print("Worker 2 done", flush=True)
+"""
+        with tempfile.TemporaryDirectory() as d:
+            run = replay["capture_waitgroups"]
+            status, out, err, elapsed, events = run((sys.executable, "-c", child), Path(d), {})
+            timed["observe"]("waitgroups", (status, out, err), elapsed/1e9)
+            late = out.splitlines().index(b"Worker 2 starting")
+            self.assertGreater(events[late][0], 980_000_000)
+            with self.assertRaisesRegex(ValueError, "worker 2 completed too soon"):
+                replay["validate_waitgroup_timing"](out, events, elapsed)
+            with self.assertRaisesRegex(ValueError, "bounded transcript exceeded"):
+                run((sys.executable, "-c", "print('x'*5000)"), Path(d), {})
+
     def test_causal_rows_require_each_profile_and_preserve_order_checks(self):
         # Drive the current report reader with a real frozen identity set.
         # Outputs here are schema/edge controls, not qualifications of a compiler.
@@ -314,7 +340,8 @@ fi
                                 for p in behavior["PROFILES"]})) for k in sorted(allowed)]
             (out/"default/results.jsonl").write_text("".join(json.dumps(r)+"\n" for r in results))
             native = {
-                "waitgroups": b"".join(f"Worker {i} starting\nWorker {i} done\n".encode() for i in range(1,6)),
+                "waitgroups": b"".join(f"Worker {i} {event}\n".encode()
+                                       for event in ("starting", "done") for i in range(1,6)),
                 "worker-pools": b"".join(f"worker 1 started  job {i}\nworker 1 finished job {i}\n".encode()
                                          for i in range(1,6)),
                 "channel-synchronization": b"working...done\n",
@@ -325,6 +352,10 @@ fi
                                   **write_streams("behavior", k, f"{p}.{i}", native[k]))
                              for k, oracle in behavior["CASES"].items() for p in behavior["PROFILES"]
                              for i in range(behavior["TRIALS"])]
+            good_times = [[1_000_000, 0]]*5 + [[1_004_000_000, 998_000_000]]*5
+            for row in behavior_rows:
+                if row["id"] == "waitgroups":
+                    row["stdout_line_observations_ns"] = good_times
 
             def write_rows(rows):
                 (out/"behavior/behavior.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
@@ -346,8 +377,19 @@ fi
             with self.assertRaisesRegex(ValueError, "did not verify at this compiler"):
                 m.tutorial_behavior(out, admitted, {"hello-world"})
             changed["compiler_sha256"] = compiler
+            del changed["stdout_line_observations_ns"]
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "missing or incomplete per-line timing"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            altered = ([45_000_000, 30_000_000], [1_004_000_000, 30_000_000])
+            for sample in altered:
+                changed["stdout_line_observations_ns"] = [*good_times[:5], sample, *good_times[6:]]
+                write_rows(behavior_rows)
+                with self.assertRaisesRegex(ValueError, "worker 1 completed too soon"):
+                    m.tutorial_behavior(out, admitted, {"hello-world"})
+            changed["stdout_line_observations_ns"] = good_times
             stdout = native["waitgroups"].splitlines(keepends=True)
-            stdout[0], stdout[1] = stdout[1], stdout[0]
+            stdout[0], stdout[5] = stdout[5], stdout[0]
             changed.update(write_streams("behavior", "waitgroups", f"{changed['profile']}.{changed['trial']}",
                                          b"".join(stdout)))
             write_rows(behavior_rows)
