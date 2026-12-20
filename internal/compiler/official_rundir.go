@@ -25,6 +25,10 @@ var officialRundirCases = map[string][][]rundirFile{
 		{{"a.go", "a", "test/a", "fe03f6da7cd40c0fe74cd2a24926539e09e37d6cef8ff3730a36a78bbdc2b898"}},
 		{{"main.go", "main", "main", "0956fe27434e3e606985b0b074e6b67f7a398bc82b3f9eb655383844702aebaa"}},
 	},
+	"issue48094": {
+		{{"a.go", "a", "test/a", "e03b6b9cc1a50d917e660cb17e2a118405d2294b7149d813777edf0675f73457"}},
+		{{"main.go", "main", "main", "f25b74bf7769696889244162a567ceefaa7c44e5dcaf9e2d908844b7ca0e3185"}},
+	},
 	"issue49524": {
 		{{"a.go", "a", "test/a", "29e60fbe7a8a3af562e3fa73820c0a1b10e640f8984afb150cdac69a52c8fa05"}},
 		{{"main.go", "main", "main", "dae8eeee330285dc8d5adb114758cf11b8ff08a0a7bbcbe61c2670e740dffb44"}},
@@ -72,7 +76,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select factimp, issue49524, minimp, valimp, or structinit")
+		fail("official-rundir", "select factimp, issue48094, issue49524, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -134,6 +138,10 @@ func loadOfficialRundir(src, name string) *Compiler {
 				if err != nil {
 					fail("official-rundir", "invalid import")
 				}
+				if name == "issue48094" && request == "unsafe" {
+					q.Imports = append(q.Imports, request)
+					continue
+				}
 				if request == "fmt" {
 					externalFmt = true
 					q.Imports = append(q.Imports, request)
@@ -163,7 +171,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 			}
 			if row.Export == "" && row.ImportPath == "unsafe" {
 				// The gc importer knows this built-in type package without an
-				// export artifact; the original source cannot import it.
+				// export artifact.
 				continue
 			}
 			if !filepath.IsAbs(row.Export) {

@@ -27,6 +27,7 @@ type genericSpec struct {
 	Symbol     string   `json:"rust_symbol"`
 	TestOnly   bool     `json:"test_only,omitempty"`
 	GoABISizes []int64  `json:"go_abi_sizes_bytes,omitempty"`
+	GoABIAlignments []int64 `json:"go_abi_alignments_bytes,omitempty"`
 	actual     map[*types.TypeParam]types.Type
 	signature  *types.Signature
 	helper     *testHelper
@@ -307,6 +308,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		scalar = genericByteIndexScalar
 	}
 	check := func(t types.Type) {
+		if layout != nil && layout.direct && types.Identical(t, types.Typ[types.Uintptr]) {
+			return
+		}
 		if layout != nil && !genericScalar(t) {
 			c.bad(f.Pos(), "unsupported", "Go ABI Sizeof runtime signature must use exact scalars")
 		}
@@ -534,7 +538,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
+								if gd := decls[fn]; gd != nil && (c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
 									id = q
 								}
 							}
@@ -591,7 +595,7 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
-						if gd == nil || (gd.pkg != p && !c.officialClosedScalar(gd.origin) && !c.officialEmptyGeneric(gd.node, gd.origin)) {
+						if gd == nil || (gd.pkg != p && !(c.officialRundir && gd.layout != nil && gd.layout.direct) && !c.officialClosedScalar(gd.origin) && !c.officialEmptyGeneric(gd.node, gd.origin)) {
 							c.bad(id.Pos(), "unsupported", "generic calls require a selected private function in the same Go package")
 						}
 						direct[id] = true
@@ -611,7 +615,7 @@ func (c *Compiler) collectGenericCalls() {
 							}
 							c.closedSliceIndexOrder = true
 						}
-						var abiSizes []int64
+						var abiSizes, abiAlignments []int64
 						for i := range args {
 							t := instance.TypeArgs.At(i)
 							if gd.sliceIndex {
@@ -620,15 +624,19 @@ func (c *Compiler) collectGenericCalls() {
 							}
 							if gd.layout != nil {
 								key, ok := abiSizeKey(t)
-								if !ok {
+								if !ok || gd.layout.direct && !genericScalar(t) {
 									c.bad(id.Pos(), "unsupported", "Go ABI Sizeof type argument lacks a supported concrete identity")
 								}
-								size := types.SizesFor("gc", "amd64").Sizeof(t)
+								size := gd.layout.value(t)
 								if size < 0 {
 									c.bad(id.Pos(), "unsupported", "Go ABI Sizeof overflows the selected layout")
 								}
 								args[i] = key
-								abiSizes = append(abiSizes, size)
+								if gd.layout.align {
+									abiAlignments = append(abiAlignments, size)
+								} else {
+									abiSizes = append(abiSizes, size)
+								}
 								actual[gd.origin.TypeParams().At(i)] = t
 								continue
 							}
@@ -657,7 +665,7 @@ func (c *Compiler) collectGenericCalls() {
 						key := string(encoded)
 						spec := gd.specs[key]
 						if spec == nil {
-							spec = &genericSpec{Package: gd.pkg.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, GoABISizes: abiSizes, actual: actual, signature: s, helper: c.testHelpers[fn], sliceIndex: gd.sliceIndex}
+							spec = &genericSpec{Package: gd.pkg.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, GoABISizes: abiSizes, GoABIAlignments: abiAlignments, actual: actual, signature: s, helper: c.testHelpers[fn], sliceIndex: gd.sliceIndex}
 							spec.totalByteIndexPrefix = gd.totalByteIndexPrefix
 							gd.specs[key] = spec
 						}
