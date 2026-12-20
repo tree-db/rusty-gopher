@@ -52,6 +52,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = fixedIntArrayFeature
 	case c.closedSliceIndexOrder:
 		feature = closedSliceIndexFeature
+	case c.usesFixedStableUnique:
+		feature = "bounded fixed-capacity stable slice scan"
 	case c.openLiveSliceOrder:
 		feature = openLiveSliceFeature
 	case c.sliceEndpointOrder:
