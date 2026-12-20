@@ -157,9 +157,9 @@ def main():
     policy["lock"](PROFILE/"Cargo.lock")
     want_m=(PROFILE/"Cargo.toml").read_bytes()
     want_l=(PROFILE/"Cargo.lock").read_bytes()
-    module=b"module example.invalid/http1proof\n\ngo 1.26\n"
+    go_module_bytes=b"module example.invalid/http1proof\n\ngo 1.26\n"
     for d in ("input","scalar","negative","go-oracle"):
-        (out/d/"go.mod").write_bytes(module)
+        (out/d/"go.mod").write_bytes(go_module_bytes)
     for d in ("input","go-oracle"):
         (out/d/source).write_bytes(original)
     (out/"scalar/main.go").write_text('package main\nimport "fmt"\nfunc main() { fmt.Println(3) }\n')
@@ -206,7 +206,7 @@ def main():
     cargo_env={**env,"CARGO_TARGET_DIR":str(out/"target")}
     control_source=out/"compile-only-loopback-input"
     control_source.mkdir()
-    (control_source/"go.mod").write_bytes(module)
+    (control_source/"go.mod").write_bytes(go_module_bytes)
     require(original.count(b'":8090"')==1,"expected one wildcard address in the original")
     variant=original.replace(b'":8090"',b'"127.0.0.1:18081"',1)
     (control_source/source).write_bytes(variant)
@@ -340,7 +340,7 @@ def main():
     context_negative=out/"context-negative"
     for folder in (context_input,context_negative):
         folder.mkdir()
-        (folder/"go.mod").write_bytes(module)
+        (folder/"go.mod").write_bytes(go_module_bytes)
     (context_input/"context.go").write_bytes(context_source)
     dynamic=context_source.replace(b"time.After(10 * time.Second)",b"time.After(time.Until(time.Now()))",1)
     require(dynamic!=context_source,"missing dynamic Context timer control anchor")
