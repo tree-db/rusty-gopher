@@ -20,14 +20,20 @@ on:
       - 'scripts/verify/verify-default-int-package-swaps.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
+    inputs:
+      escape3_probe:
+        description: Run only the optional, unchanged official escape3.go probe
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: official-go-testdir-${{ github.ref }}
+  group: official-go-testdir-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.escape3_probe && 'escape3' || 'fixed' }}
   cancel-in-progress: true
 jobs:
   compare:
     name: Official Go originals and generated Rust
+    if: github.event_name != 'workflow_dispatch' || !inputs.escape3_probe
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -83,5 +89,38 @@ jobs:
         with:
           name: official-go-testdir-${{ github.run_id }}
           path: ${{ runner.temp }}/official-go-reports
+          retention-days: 14
+          if-no-files-found: warn
+
+  escape3-probe:
+    name: Informational / original escape3.go
+    if: (github.event_name == 'workflow_dispatch' && inputs.escape3_probe) || (github.event_name == 'pull_request' && github.head_ref == 'coverage/verify-original-escape3' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Replay untouched official escape3.go
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+          go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
+          out="$RUNNER_TEMP/official-escape3-probe"
+          rc=0
+          python3 -IB audits/go-testdir-run/run.py --manifest audits/go-testdir-run/probe-escape3.json \
+            --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" --out "$out" --jobs 1 || rc=$?
+          mkdir -p "$out"
+          printf 'Tested commit: %s\nTested tree: %s\nRunner exit: %d\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" "$rc" >"$out/PROVENANCE.txt"
+          (cd "$out"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) >"$out-sums"
+          mv -- "$out-sums" "$out/SHA256SUMS"
+          exit "$rc"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: official-escape3-probe-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-escape3-probe
           retention-days: 14
           if-no-files-found: warn
