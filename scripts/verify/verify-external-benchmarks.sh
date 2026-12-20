@@ -107,7 +107,7 @@ cp "$g/core/public_test.go" "$w/clean.go"
 # A valid Go benchmark outside the supported B API must refuse atomically.
 printf '\nfunc Benchmark_Other(b *testing.B){b.SetBytes(1)}\n' >>"$g/core/public_test.go"
 go_test -run '^$' >/dev/null
-refuse more 'benchmark replay supports only direct read-only B.N' --bench-replay 7
+refuse more 'or direct read-only B.N, ResetTimer(), and Fatal(string)' --bench-replay 7
 cp "$w/clean.go" "$g/core/public_test.go"
 # The real separate-package Go visibility boundary remains unchanged.
 sed -i 's/core.Public(17)/core.private()/' "$g/core/public_test.go"

@@ -162,13 +162,13 @@ valid_go_tests
 refuse none 'no original benchmark roots' --source "$w/scope" --package . --bench-replay 7
 fixture 'func BenchmarkOther(b *testing.B){b.SetBytes(int64(b.N))}'
 valid_go_tests
-refuse timer 'only direct read-only B.N, ResetTimer(), and Fatal(string)' --source "$w/scope" --package . --bench-replay 7
-fixture 'func BenchmarkOther(b *testing.B){for b.Loop(){}}'
+refuse timer 'or direct read-only B.N, ResetTimer(), and Fatal(string)' --source "$w/scope" --package . --bench-replay 7
+fixture 'func BenchmarkOther(b *testing.B){for b.Loop(){break}}'
 valid_go_tests
-refuse loop 'only direct read-only B.N, ResetTimer(), and Fatal(string)' --source "$w/scope" --package . --bench-replay 7
+refuse loop 'B.Loop replay requires a completed fixed loop' --source "$w/scope" --package . --bench-replay 7
 fixture 'func BenchmarkOther(b *testing.B){b.Run("inner",func(_ *testing.B){})}'
 valid_go_tests
-refuse subbench 'only direct read-only B.N, ResetTimer(), and Fatal(string)' --source "$w/scope" --package . --bench-replay 7
+refuse subbench 'or direct read-only B.N, ResetTimer(), and Fatal(string)' --source "$w/scope" --package . --bench-replay 7
 fixture 'func BenchmarkOther(b *testing.B){b.N++}'
 valid_go_tests
 refuse mutation 'treats B.N as read-only' --source "$w/scope" --package . --bench-replay 7
