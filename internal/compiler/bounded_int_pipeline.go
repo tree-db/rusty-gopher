@@ -252,7 +252,10 @@ func (a *boundedChannels) pipeReturned(st ast.Stmt, channel *types.Var) bool {
 }
 
 func (a *boundedChannels) pipeClosed(st ast.Stmt, channel *types.Var) bool {
-	q := closeWorkerCall(st)
+	return a.pipeCloseCall(closeWorkerCall(st), channel)
+}
+
+func (a *boundedChannels) pipeCloseCall(q *ast.CallExpr, channel *types.Var) bool {
 	return q != nil && !q.Ellipsis.IsValid() && len(q.Args) == 1 && a.isBuiltin(q.Fun, "close") && a.v(q.Args[0], false) == channel
 }
 
@@ -375,10 +378,10 @@ func (a *boundedChannels) pipeWGMethod(call *ast.CallExpr, wg *types.Var, method
 }
 
 func (a *boundedChannels) pipeMerge(f *types.Func) (string, bool) {
-	return a.pipeMergeSchedule(f, false)
+	return a.pipeMergeSchedule(f, false, false)
 }
 
-func (a *boundedChannels) pipeMergeSchedule(f *types.Func, cancelled bool) (string, bool) {
+func (a *boundedChannels) pipeMergeSchedule(f *types.Func, cancelled, stop bool) (string, bool) {
 	var sig *types.Signature
 	var signal *types.Var
 	var input *types.Var
@@ -424,15 +427,17 @@ func (a *boundedChannels) pipeMergeSchedule(f *types.Func, cancelled bool) (stri
 		return "", false
 	}
 	body, done := fun.Body.List[0], closeWorkerCall(fun.Body.List[1])
-	if d, ok := fun.Body.List[0].(*ast.DeferStmt); ok {
+	d, deferred := fun.Body.List[0].(*ast.DeferStmt)
+	if deferred {
 		body, done = fun.Body.List[1], d.Call
 	}
-	if !a.pipeWGMethod(done, wg, "Done", 0) {
+	if !a.pipeWGMethod(done, wg, "Done", 0) || stop && !deferred {
 		return "", false
 	}
 	param := forwardSig.Params().At(0)
 	if cancelled {
-		if !a.pipeDroppingForward(body, param, out, signal) {
+		item, payload := a.pipeCancellationSend(body, param, out, signal, stop)
+		if item == nil || a.v(payload, false) != item {
 			return "", false
 		}
 	} else {
@@ -465,11 +470,15 @@ func (a *boundedChannels) pipeMergeSchedule(f *types.Func, cancelled bool) (stri
 		return "", false
 	}
 	if cancelled {
-		// Only the final sink owns a receiver. Its retirement at the
-		// source close(done) wakes all sends. Discard the value, not
-		// the worker: this source's empty cancellation arm drains on.
-		return fmt.Sprintf("pub fn %s(inputs: Vec<crate::go_int_pipeline::Input>) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\nfor input in inputs {\nlet forwarding = tx.clone();\ndrop(std::thread::spawn(move || {\nwhile let Ok(value) = input.receive() { let _ = forwarding.send(value); }\ndrop(forwarding);\n}));\n}\ndrop(tx);\nrx\n}\n",
-			a.pipeName(f), pipeRustReceiver, capacity), true
+		// Only the final sink owns this receiver. Retirement wakes
+		// every blocked forwarder. A returning forwarder also drops
+		// its sole mapper receiver; a draining one keeps it alive.
+		forward := "let _ = forwarding.send(value);"
+		if stop {
+			forward = "if forwarding.send(value).is_err() { break; }"
+		}
+		return fmt.Sprintf("pub fn %s(inputs: Vec<crate::go_int_pipeline::Input>) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\nfor input in inputs {\nlet forwarding = tx.clone();\ndrop(std::thread::spawn(move || {\nwhile let Ok(value) = input.receive() { %s }\ndrop(forwarding);\n}));\n}\ndrop(tx);\nrx\n}\n",
+			a.pipeName(f), pipeRustReceiver, capacity, forward), true
 	}
 	// Non-escaping send capabilities stand for the WaitGroup: an
 	// initial owner survives all launches, and each forwarder's
