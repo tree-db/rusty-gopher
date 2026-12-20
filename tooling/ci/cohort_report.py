@@ -2,7 +2,9 @@
 import argparse
 import csv
 import json
+import os
 import re
+import shutil
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -131,12 +133,54 @@ STOCK_CODEC_ROOTS = {
 }
 
 
-def run_stock_codec_reference(package, roots, log):
+STOCK_CODEC_GO_VERSION = "go version go1.26.3 linux/amd64"
+STOCK_CODEC_GO_ENV = {
+    "GOENV": "off", "GOWORK": "off", "GOTOOLCHAIN": "local",
+    "GOFLAGS": "", "GOEXPERIMENT": "", "GOMAXPROCS": "1", "CGO_ENABLED": "0",
+    "GOPROXY": "off", "GOSUMDB": "off", "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1",
+}
+STOCK_CODEC_REPLAY_ENV = (
+    "GOENV", "GOWORK", "GOMAXPROCS", "CGO_ENABLED", "GOPROXY", "GOOS", "GOARCH", "GOAMD64",
+)
+STOCK_CODEC_EFFECTIVE_GO = {
+    "GOVERSION": "go1.26.3", "GOHOSTOS": "linux", "GOHOSTARCH": "amd64",
+    **{key: STOCK_CODEC_GO_ENV[key] for key in (
+        "GOWORK", "GOTOOLCHAIN", "GOFLAGS", "GOEXPERIMENT", "CGO_ENABLED",
+        "GOPROXY", "GOOS", "GOARCH", "GOAMD64",
+    )},
+}
+
+
+def stock_codec_go(metadata):
+    """Bind fresh reference results to the pinned cohort's Go executable/profile."""
+    require(metadata.get("stock_go") == STOCK_CODEC_GO_VERSION,
+            "fixed stock focus requires pinned Go 1.26.3 Linux/amd64 replay metadata")
+    saved = metadata.get("go_env", {})
+    require(isinstance(saved, dict)
+            and all(saved.get(key) == STOCK_CODEC_GO_ENV[key] for key in STOCK_CODEC_REPLAY_ENV),
+            "fixed stock focus replay Go environment is not the pinned profile")
+    go = shutil.which("go")
+    require(go is not None, "fixed stock focus could not find the active Go executable")
+    go = str(Path(go).resolve())
+    env = os.environ.copy()
+    for key in ("GOROOT", "GODEBUG", "GOCOMPILEDEBUG", "GOCACHEPROG"):
+        env.pop(key, None)
+    env.update(STOCK_CODEC_GO_ENV)
+    result = subprocess.run([go, "env", "-json", *STOCK_CODEC_EFFECTIVE_GO],
+                            env=env, capture_output=True, text=True, timeout=15, check=False)
+    require(result.returncode == 0, f"fixed stock focus could not inspect active Go: {result.stderr.strip()}")
+    active = json.loads(result.stdout)
+    require(active == STOCK_CODEC_EFFECTIVE_GO,
+            f"fixed stock focus active Go toolchain or environment does not match the pinned replay: {active}")
+    return go, env
+
+
+def run_stock_codec_reference(package, roots, log, *, go, env):
     pattern = "^(" + "|".join(roots) + ")$"
     result = subprocess.run(
-        ["go", "test", "-json", "-p", "1", "-count=1", "-timeout=45s",
+        [go, "test", "-json", "-p", "1", "-count=1", "-timeout=45s",
          "-gcflags=all=-d=variablemakethreshold=0", "-run", pattern, package],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180, check=False,
+        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180, check=False,
     )
     log.write_bytes(result.stdout)
     require(result.returncode == 0, f"{package}: failed native Go reference, see {log.name}")
@@ -146,13 +190,17 @@ def run_stock_codec_reference(package, roots, log):
                    and "Test" in event and "/" not in event["Test"])
 
 
-def stock_codec_focus(out, reference=run_stock_codec_reference):
+def stock_codec_focus(out, reference=None):
     """Read validated same-compiler fixed-cohort rows; add reviewed Go outcomes."""
     metadata = json.loads((out/"metadata.json").read_text())
     ref = (out/"compiler-commit").read_text().strip()
     digest = (out/"compiler-sha256").read_text().strip()
     require(ref == metadata["compiler_ref_supplied"] and digest == metadata["compiler_sha256"],
             "fixed stock focus does not identify the fixed replay compiler")
+    go, env = stock_codec_go(metadata)
+    if reference is None:
+        def reference(package, roots, log):
+            return run_stock_codec_reference(package, roots, log, go=go, env=env)
     a, n, paired = (tsv(out/name) for name in ("admission.tsv", "native.tsv", "original-roots.tsv"))
     focus = out/"stock-codecs"
     focus.mkdir()
