@@ -205,14 +205,26 @@ func (c *Compiler) checkExternalTests(q *Package, benchmarkReplay, allowNoRoots 
 		for _, d := range f.Decls {
 			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "init" {
 				table, plan, reason := c.planExternalTableInit(q, f, fn)
-				if plan == nil {
-					c.bad(fn.Pos(), "external-test-root", "external test init is not lowered: "+reason)
-				}
-				if q.externalTables == nil {
-					q.externalTables = map[*types.Var]*externalTableInit{}
+				if q.externalInitDecls == nil {
 					q.externalInitDecls = map[*ast.FuncDecl]bool{}
 				}
-				q.externalTables[table], q.externalInitDecls[fn] = plan, true
+				if plan != nil {
+					if q.externalTables == nil { q.externalTables = map[*types.Var]*externalTableInit{} }
+					q.externalTables[table], q.externalInitDecls[fn] = plan, true
+					continue
+				}
+				if data := c.planExternalStringInit(q, f, fn); data != nil {
+					if !c.externalStringInitStock() {
+						c.bad(fn.Pos(), "external-test-root", "closed external string init requires the pinned heap profile and stock strings implementation")
+					}
+					if q.externalStringInits == nil { q.externalStringInits = map[*types.Var][]byte{} }
+					for v, payload := range data {
+						q.externalStringInits[v] = payload
+					}
+					q.externalInitDecls[fn] = true
+					continue
+				}
+				c.bad(fn.Pos(), "external-test-root", "external test init is not lowered: "+reason)
 			}
 		}
 	}

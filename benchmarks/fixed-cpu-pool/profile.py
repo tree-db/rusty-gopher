@@ -8,7 +8,7 @@ On a quiet Linux/amd64 runner with the existing benchmark's pinned tools:
         --compiler-commit "$(git rev-parse HEAD)" --cpu 4 --out /new/evidence --perf
 
 Optional --go-pprof records separate 3-second native Go fine-work profiles.
---self-test checks parsers and counters without using any native tools.
+--self-test checks parsers, counters and launcher isolation without running a native workload.
 
 The published matched timing reference is independent of these observations.
 Idle executes zero jobs and exposes queue creation/worker launch/close/join.
@@ -69,37 +69,41 @@ def perf_values(report):
     return values
 
 
-def perf_command(cpu, taskset, perf, events, target):
+def perf_launcher_env():
+    # perf can be a vendor shell wrapper that locates its own system helpers.
+    # Do not give it the target's intentionally lean runtime PATH.
+    return {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+
+
+def perf_command(cpu, taskset, perf, events, env_tool, target, target_env):
     return [taskset, "-c", str(cpu), perf, "stat", "--no-big-num", "-x", "\t",
-            "-e", ",".join(events), "--", *target]
+            "-e", ",".join(events), "--", env_tool, "-i", "--",
+            *(f"{k}={v}" for k,v in target_env.items()), *target]
 
 
-def perf_preflight(cpu, taskset, go_env):
-    binary = shutil.which("perf", path=go_env["PATH"])
-    true = shutil.which("true", path=go_env["PATH"])
-    if not (binary and true):
-        return None, {e: "perf or its local preflight command unavailable" for e in EVENTS}
-    state = {}
-    for event in EVENTS:
-        try:
-            p = subprocess.run(perf_command(cpu, taskset, binary, [event], [true]),
-                               env=dict(go_env, LC_ALL="C"), stdin=subprocess.DEVNULL,
-                               capture_output=True, timeout=5)
-            state[event] = ("available" if p.returncode == 0 and event in
-                            perf_values(p.stderr.decode(errors="replace")) else
-                            "permission, event, or counter format unavailable")
-        except (OSError, subprocess.TimeoutExpired):
-            state[event] = "perf preflight could not complete"
-    return binary, state
-
-
-def perf_replay(command, env, invoke=subprocess.run):
+def perf_replay(command, launcher_env, invoke=subprocess.run, timeout=15):
     try:
-        result = invoke(command,env=dict(env,LC_ALL="C"),stdin=subprocess.DEVNULL,
-                        capture_output=True,timeout=15)
+        result = invoke(command,env=launcher_env,stdin=subprocess.DEVNULL,
+                        capture_output=True,timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return result if result.returncode == 0 else None
+
+
+def perf_preflight(cpu, taskset, launcher_env):
+    binary = shutil.which("perf", path=launcher_env["PATH"])
+    true = shutil.which("true", path=launcher_env["PATH"])
+    env_tool = shutil.which("env", path=launcher_env["PATH"])
+    if not (binary and true and env_tool):
+        return None, None, {e: "perf, true, or target environment wrapper unavailable" for e in EVENTS}
+    state = {}
+    for event in EVENTS:
+        command = perf_command(cpu, taskset, binary, [event], env_tool, [true], {})
+        p = perf_replay(command, launcher_env, timeout=5)
+        state[event] = ("available" if p is not None and event in
+                        perf_values(p.stderr.decode(errors="replace")) else
+                        "permission, event, or counter format unavailable")
+    return binary, env_tool, state
 
 
 def matched_output(b, proc, case, mode, samples, golden):
@@ -139,7 +143,33 @@ def self_test():
         raise subprocess.TimeoutExpired("mock perf",kw["timeout"])
     need(perf_replay(["unavailable"],{},unavailable) is None,
          "failed optional replay must leave the unwrapped counters usable")
-    print("Profile parser, per-process counters, exact build identity and optional timeout fallback passed; no native work.")
+    # A shell launcher like /usr/bin/perf on Ubuntu. Its helper commands must
+    # succeed, but the monitored child must see only its own environment.
+    launcher_env = perf_launcher_env()
+    env_tool = shutil.which("env", path=launcher_env["PATH"])
+    need(env_tool, "self-test requires the Linux system env utility")
+    with tempfile.TemporaryDirectory(prefix="fixed-pool-perf-env-test-") as temp:
+        root = Path(temp)
+        taskset = root/"taskset"
+        taskset.write_text('#!/bin/sh\n[ "$1" = -c ] || exit 1\nshift 2\nexec "$@"\n')
+        wrapper = root/"perf"
+        wrapper.write_text(
+            '#!/bin/sh\nset -eu\n'
+            'uname -s >/dev/null\n[ "$(basename /usr/lib/linux-tools/perf)" = perf ]\n'
+            'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n')
+        for command in (taskset, wrapper):
+            command.chmod(0o700)
+        target_env = {"PATH": str(root/"missing-tools"), "ONLY_TARGET": "space = value", "LC_ALL": "C.UTF-8"}
+        command = perf_command(0, taskset, wrapper, EVENTS[:1], env_tool, [env_tool, "-0"], target_env)
+        need(perf_replay(command, target_env) is None, "wrapper unexpectedly runs in the lean target environment")
+        proc = perf_replay(command, launcher_env)
+        expected = {f"{k}={v}".encode() for k,v in target_env.items()}
+        need(proc is not None and not proc.stderr and set(proc.stdout.rstrip(b"\0").split(b"\0")) == expected,
+             "optional perf launcher or exact target environment broken")
+        _, _, missing = perf_preflight(0, taskset, {"PATH": str(root)})
+        need(all(status == "perf, true, or target environment wrapper unavailable" for status in missing.values()),
+             "missing target-environment wrapper did not disable optional perf")
+    print("Profile parser, counters, exact build identity, optional fallback and shell launcher isolation passed; no native workload.")
 
 
 def main():
@@ -176,7 +206,9 @@ def main():
     args.out.mkdir(exist_ok=False)
     out = args.out.resolve(strict=True)
     runtime_sha = b["sha"](HERE.parents[1]/"internal/compiler/runtime/native_worker_queue.rs")
-    perf, pre = perf_preflight(args.cpu, taskset, go) if args.perf else (None,{e:"not requested" for e in EVENTS})
+    launcher_env = perf_launcher_env()
+    perf, env_tool, pre = (perf_preflight(args.cpu, taskset, launcher_env) if args.perf else
+                           (None,None,{e:"not requested" for e in EVENTS}))
     events = [e for e in EVENTS if pre[e] == "available"]
     profile = dict(scope="isolated one-core process counters; not measured latency or a startup subtraction",
                    compiler_commit_reported_by_operator=args.compiler_commit,
@@ -219,7 +251,8 @@ def main():
                     argv = [exe,str(warmups),str(samples)]
                     env = go if language == "go" else rust
                     row = dict(case=case,mode=mode,language=language)
-                    result = perf_replay(perf_command(args.cpu,taskset,perf,events,argv),env)
+                    command = perf_command(args.cpu,taskset,perf,events,env_tool,argv,env)
+                    result = perf_replay(command,launcher_env)
                     if result is not None:
                         row["indexed_values_sha256"] = matched_output(b,result,case,mode,samples,golden)
                         row["counters"] = perf_values(result.stderr.decode(errors="replace"))
