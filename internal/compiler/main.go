@@ -1981,7 +1981,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	if e.abiPlan != nil {
 		if call, ok := ast.Unparen(x).(*ast.CallExpr); ok {
 			if tp := e.abiPlan.casts[call]; tp != nil {
-				return fmt.Sprintf("%du64", types.SizesFor("gc", "amd64").Sizeof(e.genericActual[tp]))
+				return fmt.Sprintf("%du64", e.abiPlan.value(e.genericActual[tp]))
 			}
 		}
 	}

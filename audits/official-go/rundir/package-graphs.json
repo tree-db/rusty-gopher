@@ -12,6 +12,13 @@
         "main.go": "75e08da01acd81220c0108aa0815243eb3bd5711"
       }
     },
+    "issue48094": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "dd8c16f3ae24f9c32e39a12119c32a2b459379fe",
+        "main.go": "78337da9ef27fa1c3636ec5462bb1127c83e0386"
+      }
+    },
     "issue49524": {
       "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
       "files": {

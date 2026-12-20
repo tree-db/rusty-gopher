@@ -23,9 +23,31 @@ func TestOfficialRundirCanonicalImports(t *testing.T) {
 	if _, err := os.Stat(root); os.IsNotExist(err) {
 		t.Skip("requires the pinned Go source/test tree")
 	}
-	for _, caseName := range []string{"minimp", "valimp", "structinit", "issue49524", "factimp"} {
+	for _, caseName := range []string{"minimp", "valimp", "structinit", "issue49524", "factimp", "issue48094"} {
 		t.Run(caseName, func(t *testing.T) {
 			c := loadOfficialRundir(root, caseName)
+			if caseName == "issue48094" {
+				p := c.pkgs["test/a"]
+				for _, file := range p.Files {
+					for _, raw := range file.Decls {
+						f, ok := raw.(*ast.FuncDecl)
+						if !ok {
+							continue
+						}
+						fn := p.Info.Defs[f.Name].(*types.Func)
+						plan := c.planABISize(p, f, fn.Type().(*types.Signature))
+						// Unlike int64 and int8, an admitted Go string
+						// distinguishes size (two words) from alignment.
+						want := int64(16)
+						if f.Name.Name == "G" {
+							want = 8
+						}
+						if plan == nil || !plan.direct || plan.value(types.Typ[types.String]) != want {
+							t.Fatalf("wrong checked layout operation for %s: want %d", f.Name, want)
+						}
+					}
+				}
+			}
 			if len(c.pkgs) != len(officialRundirCases[caseName]) {
 				t.Fatalf("package identities: %v", c.keys())
 			}
@@ -72,7 +94,7 @@ func TestOfficialRundirRejectsModifiedBytesAndExtraCase(t *testing.T) {
 		diagnostic string
 	}{
 		{func() { rundirRead(path, officialRundirCases["valimp"][0][0].digest) }, "pinned source differs: a.go"},
-		{func() { loadOfficialRundir(".", "listimp") }, "select factimp, issue49524, minimp, valimp, or structinit"},
+		{func() { loadOfficialRundir(".", "listimp") }, "select factimp, issue48094, issue49524, minimp, valimp, or structinit"},
 	} {
 		func() {
 			defer func() {

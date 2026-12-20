@@ -10,6 +10,8 @@ import (
 )
 
 type abiSizePlan struct {
+	direct bool
+	align  bool
 	skip    map[ast.Stmt]bool
 	casts   map[*ast.CallExpr]*types.TypeParam
 	imports map[*ast.Ident]bool
@@ -18,6 +20,11 @@ type abiSizePlan struct {
 // A type-only witness may be used only as the unevaluated operand of a
 // checked uint64(unsafe.Sizeof(witness)). The witness has no Rust value.
 func (c *Compiler) planABISize(p *Package, f *ast.FuncDecl, sig *types.Signature) *abiSizePlan {
+	if c.officialRundir {
+		if p := officialDirectABILayout(p, f, sig); p != nil {
+			return p
+		}
+	}
 	type witness struct {
 		stmt  ast.Stmt
 		param *types.TypeParam
@@ -49,7 +56,7 @@ func (c *Compiler) planABISize(p *Package, f *ast.FuncDecl, sig *types.Signature
 	if len(w) == 0 {
 		return nil
 	}
-	a := &abiSizePlan{map[ast.Stmt]bool{}, map[*ast.CallExpr]*types.TypeParam{}, map[*ast.Ident]bool{}}
+	a := &abiSizePlan{skip: map[ast.Stmt]bool{}, casts: map[*ast.CallExpr]*types.TypeParam{}, imports: map[*ast.Ident]bool{}}
 	used := map[*ast.Ident]bool{}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		cast, ok := n.(*ast.CallExpr)
@@ -95,6 +102,70 @@ func (c *Compiler) planABISize(p *Package, f *ast.FuncDecl, sig *types.Signature
 		return true
 	})
 	return a
+}
+
+// Official testdir admits a direct builtin uintptr result with exactly one
+// unevaluated operand. It creates neither a Rust value nor a pointer.
+func officialDirectABILayout(p *Package, f *ast.FuncDecl, sig *types.Signature) *abiSizePlan {
+	if sig.TypeParams().Len() != 1 || sig.Params().Len() != 0 || sig.Results().Len() != 1 ||
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Uintptr]) ||
+		f.Body == nil || len(f.Body.List) != 2 {
+		return nil
+	}
+	ds, ok := f.Body.List[0].(*ast.DeclStmt)
+	if !ok {
+		return nil
+	}
+	decl, ok := ds.Decl.(*ast.GenDecl)
+	if !ok || decl.Tok != token.VAR || len(decl.Specs) != 1 {
+		return nil
+	}
+	v, ok := decl.Specs[0].(*ast.ValueSpec)
+	if !ok || len(v.Names) != 1 || len(v.Values) != 0 {
+		return nil
+	}
+	obj, ok := p.Info.Defs[v.Names[0]].(*types.Var)
+	t := sig.TypeParams().At(0)
+	if !ok || obj.Name() == "_" || !types.Identical(obj.Type(), t) {
+		return nil
+	}
+	ret, ok := f.Body.List[1].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 {
+		return nil
+	}
+	call, ok := ast.Unparen(ret.Results[0]).(*ast.CallExpr)
+	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 {
+		return nil
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	builtin := p.Info.Uses[sel.Sel]
+	align := builtin == types.Unsafe.Scope().Lookup("Alignof")
+	if !align && builtin != types.Unsafe.Scope().Lookup("Sizeof") {
+		return nil
+	}
+	pkg, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	name, ok := p.Info.Uses[pkg].(*types.PkgName)
+	id, argOK := ast.Unparen(call.Args[0]).(*ast.Ident)
+	if !ok || name.Imported() != types.Unsafe || !argOK || p.Info.Uses[id] != obj {
+		return nil
+	}
+	return &abiSizePlan{direct: true, align: align,
+		skip: map[ast.Stmt]bool{ds: true}, casts: map[*ast.CallExpr]*types.TypeParam{call: t},
+		imports: map[*ast.Ident]bool{pkg: true}}
+}
+
+func (a *abiSizePlan) value(t types.Type) int64 {
+	sizes := types.SizesFor("gc", "amd64")
+	if a.align {
+		return sizes.Alignof(t)
+	}
+	return sizes.Sizeof(t)
 }
 
 func (c *Compiler) allowCertifiedUnsafe(p *Package, f *ast.File) bool {
