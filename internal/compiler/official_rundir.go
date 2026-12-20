@@ -21,6 +21,10 @@ import (
 // These are bytes from Go 1.26.3 test/typeparam, not ordinary module source.
 // The rundir harness gives each non-command archive the path test/<first-file-stem>.
 var officialRundirCases = map[string][][]rundirFile{
+	"factimp": {
+		{{"a.go", "a", "test/a", "fe03f6da7cd40c0fe74cd2a24926539e09e37d6cef8ff3730a36a78bbdc2b898"}},
+		{{"main.go", "main", "main", "0956fe27434e3e606985b0b074e6b67f7a398bc82b3f9eb655383844702aebaa"}},
+	},
 	"issue49524": {
 		{{"a.go", "a", "test/a", "29e60fbe7a8a3af562e3fa73820c0a1b10e640f8984afb150cdac69a52c8fa05"}},
 		{{"main.go", "main", "main", "dae8eeee330285dc8d5adb114758cf11b8ff08a0a7bbcbe61c2670e740dffb44"}},
@@ -68,7 +72,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select issue49524, minimp, valimp, or structinit")
+		fail("official-rundir", "select factimp, issue49524, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -111,7 +115,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 	if err != nil || len(entries) != expected {
 		fail("official-rundir", "unexpected active source inventory")
 	}
-	c := &Compiler{root: root, workspaceOff: true, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, officialRundir: true, officialRundirInputs: map[string][]byte{}}
+	c := &Compiler{root: root, workspaceOff: true, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, officialRundir: true, officialRundirCase: name, officialRundirInputs: map[string][]byte{}}
 	externalFmt := false
 	for _, group := range groups {
 		q := &Package{GoPackage: GoPackage{ImportPath: group[0].id, Name: group[0].pkg, Dir: dir, ImportMap: map[string]string{}, DepOnly: group[0].id != "main"}}

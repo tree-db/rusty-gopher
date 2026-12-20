@@ -34,6 +34,16 @@ CAPABILITY_FILES = {
     "capability_test.go": "c23a59c8b8c69761bf1d728cf3d1ca3c53041583",
 }
 CAPABILITY_ROOTS = {"TestDurableAckCapabilityNames", "TestDurableAckCapabilityEnabled"}
+LIFECYCLE_FILES = {
+    "errors.go": FILES["errors.go"],
+    "refclass.go": FILES["refclass.go"],
+    "lifecycle.go": "886c04eba69028907034d7e2739d7449a73fe52e",
+    "lifecycle_test.go": "a71786d014c31fb1271a487dd83fb3b6a119e591",
+}
+LIFECYCLE_ROOTS = {
+    "TestSideRefLifecycleStateNames", "TestProtectionReasonNames",
+    "TestBackupModeNames", "TestMaintenanceBarrierSnapshotCanMutate",
+}
 TRAPPING_CONTROL = "package diagnostic\nimport \"testing\"\ntype Code uint8\nfunc (c Code) String() string {\n if c==0 { panic(\"zero has no name\") }\n return \"known\"\n}\nfunc TestPotentialTrapIsNotProvedPure(t *testing.T) {\n c:=Code(1); m:=map[Code]string{1:\"known\"}\n if c.String()!=m[c] { t.Fatal(\"unexpected comparison\") }\n}\n"
 TRAPPING_DIAGNOSTIC = {
     "code": "unsupported",
@@ -64,11 +74,15 @@ def main():
     parser.add_argument("--compiler-tree", required=True)
     parser.add_argument("--treedb", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--suite", choices=("v1", "capability"), default="v1")
+    parser.add_argument("--suite", choices=("v1", "capability", "lifecycle"), default="v1")
     args = parser.parse_args()
-    capability = args.suite == "capability"
-    files = CAPABILITY_FILES if capability else FILES
-    roots = CAPABILITY_ROOTS if capability else ROOTS
+    lifecycle = args.suite == "lifecycle"
+    v1 = args.suite == "v1"
+    files, roots = {
+        "v1": (FILES, ROOTS),
+        "capability": (CAPABILITY_FILES, CAPABILITY_ROOTS),
+        "lifecycle": (LIFECYCLE_FILES, LIFECYCLE_ROOTS),
+    }[args.suite]
     args.binary = args.binary.resolve()
     repo = args.treedb.resolve()
     out = args.out.resolve()
@@ -88,7 +102,7 @@ def main():
         (folder / name).write_bytes(from_pinned(repo, f"{PACKAGE}/{name}", blob))
 
     control = out / "trapping-control"
-    if not capability:
+    if v1:
         control.mkdir()
         (control / "go.mod").write_text("module example.org/chkfmt\n\ngo 1.26\n")
         (control / "check_test.go").write_text(TRAPPING_CONTROL)
@@ -122,7 +136,7 @@ def main():
     def translate(tag, src, pkg, target, *, returncode=0):
         cmd = [args.binary, "translate", "--source", src, "--package", pkg,
                "--out", target, "--rust-layout", "legacy", "--tests", "unit-examples"]
-        if not capability:
+        if v1:
             cmd += ["--postprocess", "none"]
         return run(f"{tag}-translate", cmd, returncode=returncode)
 
@@ -134,7 +148,7 @@ def main():
     passed_go = go_roots(raw_go, roots)
 
     translate("original", source, f"./{PACKAGE}", generated)
-    if capability:
+    if not v1:
         postprocess = json.loads((generated / "go2rust-postprocess.json").read_text())
         assert postprocess["schema"] == "go2rust-postprocess/v1", postprocess
         assert postprocess["mode"] == "fix", postprocess
@@ -154,6 +168,12 @@ def main():
         assert x["role"] == ("test" if x["go"].endswith("_test.go") else "production"), x
         assert x["sha256"] == sha256(source / x["go"]), x
 
+    if lifecycle:
+        # Remove the only Go source used by translation from the build.
+        # Reconstruct the archived original from pinned Git bytes afterward.
+        shutil.rmtree(source)
+        assert not source.exists()
+
     rust_records = {}
     with tempfile.TemporaryDirectory(prefix="collectionwal-build-", dir=out.parent) as tmp:
         tmp = Path(tmp)
@@ -164,7 +184,7 @@ def main():
             no_go.pop(key, None)
         assert shutil.which("go", path=no_go["PATH"]) is None
         build_env = dict(env, CARGO_TARGET_DIR=str(tmp / "cargo-target"))
-        if capability:
+        if not v1:
             rust_tools = tmp / "rust-tools"
             rust_tools.mkdir()
             for name in ("cargo", "rustc", "rustdoc", "cc", "gcc", "as", "ld", "ar"):
@@ -175,6 +195,14 @@ def main():
             for key in ("GOROOT", "GOPATH"):
                 build_env.pop(key, None)
             assert shutil.which("go", path=build_env["PATH"]) is None
+        if lifecycle:
+            cargo_home = tmp / "cargo-home"
+            cargo_home.mkdir()
+            build_env["CARGO_HOME"] = str(cargo_home)
+            for isolated_env in (build_env, no_go):
+                for key in ("GOMODCACHE", "GOCACHE", "GOENV"):
+                    isolated_env.pop(key, None)
+            assert not source.exists()
         for profile in ("debug", "release"):
             cmd = ["cargo", "test", "--no-run", "--lib", "--locked", "--offline",
                    "--message-format=json", "--manifest-path", generated / "Cargo.toml"]
@@ -193,8 +221,14 @@ def main():
             assert passed == passed_go
             assert f"test result: ok. {len(roots)} passed; 0 failed; 0 ignored;" in raw_rust
             rust_records[profile] = {"original_roots": passed, "go_on_runtime_path": False}
+            if lifecycle:
+                assert not source.exists()
+                rust_records[profile].update(
+                    original_root_count=len(passed), go_on_build_path=False,
+                    original_source_absent=True,
+                )
 
-        if not capability:
+        if v1:
             negative_go, _ = run("trapping-control-go", ["go", "test", "-count=1", "-v", "."], cwd=control)
             go_roots(negative_go, {"TestPotentialTrapIsNotProvedPure"})
             negative_out = tmp / "must-not-exist"
@@ -212,6 +246,12 @@ def main():
                     diagnostics.append(row)
             assert diagnostics == [TRAPPING_DIAGNOSTIC], diagnostics
 
+    if lifecycle:
+        folder.mkdir(parents=True)
+        (source / "go.mod").write_text("module treedb.dev\n\ngo 1.26\n")
+        for name, blob in files.items():
+            (folder / name).write_bytes(from_pinned(repo, f"{PACKAGE}/{name}", blob))
+
     results = {
         "compiler_head": args.compiler_head,
         "compiler_tree": args.compiler_tree,
@@ -226,14 +266,16 @@ def main():
         "stock_go_original_roots": passed_go,
         "generated_rust": rust_records,
     }
-    if capability:
-        results["suite"] = "capability-file-slice"
+    if not v1:
+        results["suite"] = f"{args.suite}-file-slice"
         results["default_postprocess"] = postprocess
     else:
         results["trapping_control"] = {
             "native_go": "passed", "rust_translation": "exact atomic refusal",
             "diagnostic": TRAPPING_DIAGNOSTIC,
         }
+    if lifecycle:
+        results["stock_go_original_root_count"] = len(passed_go)
     data = json.dumps(results, indent=2, sort_keys=True) + "\n"
     (out / "results.json").write_text(data)
     assert not (generated / "target").exists()

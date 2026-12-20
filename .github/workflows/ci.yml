@@ -557,6 +557,23 @@ jobs:
           cp .ci-inputs/camelcase/{camelcase.go,camelcase_test.go,go.mod,LICENSE.md} "$RUNNER_TEMP/camelcase-evidence/original/"
           printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$RUNNER_TEMP/camelcase-evidence/PROVENANCE.txt"
           (cd "$RUNNER_TEMP/camelcase-evidence"; sha256sum categories-*.bin > unicode-tape-digests.txt; rm -- categories-*.bin; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+      - name: Check out the pinned Adler-32 caller source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ikari-pl/gada
+          ref: 970b9239771a8b1e3eb5cdaa05eebca6993f0ad8
+          path: .ci-inputs/gada-adler32
+          persist-credentials: false
+          sparse-checkout: tests/conformance/std_adler32_Checksum/main.go
+          sparse-checkout-cone-mode: false
+      - name: Verify Adler-32 calls from unchanged Go and Go-free Rust
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          source=.ci-inputs/gada-adler32/tests/conformance/std_adler32_Checksum/main.go
+          test "$(git -C .ci-inputs/gada-adler32 rev-parse HEAD)" = 970b9239771a8b1e3eb5cdaa05eebca6993f0ad8
+          test -f "$source" && test ! -L "$source"
+          bash scripts/verify/verify-adler32-checksum-call.sh "$RUNNER_TEMP/go2rust" "$source"
       - name: Verify standard-library call-site ledger compatibility
         timeout-minutes: 5
         shell: bash
@@ -597,6 +614,18 @@ jobs:
           ref: 0383d41ee84bd75e07cd5603944af1613477f421
           path: .ci-inputs/json-record-tutorial
           persist-credentials: false
+      - name: Verify unchanged Go by Example process and synchronization commands
+        id: verify-gbe-practical
+        timeout-minutes: 6
+        run: python3 -IB scripts/verify/verify-gbe-original-practical.py "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial "$RUNNER_TEMP/gbe-original-practical.json"
+      - name: Archive unchanged Go by Example process and synchronization receipts
+        if: steps.verify-gbe-practical.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-original-practical-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gbe-original-practical.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go by Example B.Loop at fixed iterations
         timeout-minutes: 8
         run: bash scripts/verify/verify-gbe-benchmark-loop.sh "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial/examples/testing-and-benchmarking/main_test.go
@@ -634,6 +663,18 @@ jobs:
         with:
           name: gbe-original-embed-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gbe-original-embed.json
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify unchanged Go by Example Constants and Range over Built-in Types
+        id: verify-gbe-builtins
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/verify-gbe-original-builtins.py "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial "$RUNNER_TEMP/gbe-original-builtins.json"
+      - name: Archive unchanged Go by Example built-ins receipts
+        if: steps.verify-gbe-builtins.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-original-builtins-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gbe-original-builtins.json
           retention-days: 14
           if-no-files-found: error
       - name: Check out exact TreeDB page sources
@@ -713,6 +754,25 @@ jobs:
           path: ${{ steps.verify-treedb-collectionwal-capability.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify four original TreeDB WAL lifecycle tests
+        id: verify-treedb-collectionwal-lifecycle
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-treedb-wal-lifecycle.XXXXXXXX")"
+          python3 -IB scripts/verify/treedb-collectionwal-v1/verify_v1.py \
+            --suite lifecycle --binary "$RUNNER_TEMP/go2rust" \
+            --compiler-head "$(git rev-parse HEAD)" --compiler-tree "$(git rev-parse HEAD^{tree})" \
+            --treedb .ci-inputs/treedb-page-slice --out "$scratch/evidence"
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >>"$GITHUB_OUTPUT"
+      - name: Archive original TreeDB WAL lifecycle tests and generated Rust
+        if: steps.verify-treedb-collectionwal-lifecycle.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: treedb-collectionwal-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.verify-treedb-collectionwal-lifecycle.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify Go-compatible fresh byte-prefix bounds
         timeout-minutes: 6
         run: python3 -IB scripts/verify/verify-fresh-byte-prefix-bounds.py "$RUNNER_TEMP/go2rust"
@@ -722,6 +782,8 @@ jobs:
       - name: Verify official Go rundir issue49524 in native Rust
         timeout-minutes: 6
         run: bash audits/official-go/rundir/verify_issue49524.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-issue49524"
+      - name: Verify official Go rundir factimp in native Rust
+        run: bash audits/official-go/rundir/verify_factimp.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-factimp"
       - name: Verify official Go rundir minimp in native Rust
         id: verify-official-rundir
         timeout-minutes: 8
