@@ -1,0 +1,23 @@
+package main
+import ("fmt"; "os"; "strconv"; "testing"; "time"; "unicode/utf8")
+var sink int
+//go:noinline
+func count(p []byte) int { return utf8.RuneCount(p) }
+var seeds=[][]byte{[]byte("abcdefg"),[]byte("abc日本語"),{0xe2,0x82,0xff,0x61,0xf0,0x9f,0x92}}
+func payload(seed []byte, size int) []byte { p:=make([]byte,size+5); for i:=range p { p[i]=seed[i%len(seed)] }; return p[5:]; }
+func main() {
+  rounds,_:=strconv.Atoi(os.Args[1])
+  for k,seed:=range seeds { for _,size:=range []int{30,8192} {
+    p:=payload(seed,size); n:=count(p); want:=0
+    for range string(p) { want++ }; if want!=n {panic("parity")}
+    start:=time.Now(); sum:=0
+    for j:=0;j<rounds;j++ {sum+=count(p)}
+    ns:=float64(time.Since(start).Nanoseconds())/float64(rounds)
+    if sum!=rounds*n {panic("checksum")}
+    pre:=testing.AllocsPerRun(10,func(){sink=count(p)})
+    fmt.Printf("%d %d %d %.3f %.0f\n",k,size,sum,ns,pre)
+  }}
+  full:=testing.AllocsPerRun(10,func(){sink=count([]byte("日本語日本語日本語日"))})
+  if sink!=10 {panic("literal checksum")}
+  fmt.Printf("callback %d %.0f\n",sink,full)
+}

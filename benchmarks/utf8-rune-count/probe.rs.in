@@ -1,0 +1,42 @@
+use go2rust_output::{p_b80db920fbbb25c9::g_RuneCount, go_slice::Slice};
+use std::{alloc::{GlobalAlloc,Layout,System},cell::Cell,hint::black_box,time::Instant};
+struct Tracking;
+thread_local! { static COUNT: Cell<Option<usize>> = const { Cell::new(None) }; }
+fn touch() { let _=COUNT.try_with(|x| { if let Some(n)=x.get(){ x.set(Some(n+1)); } }); }
+unsafe impl GlobalAlloc for Tracking {
+  unsafe fn alloc(&self,l:Layout)->*mut u8 { let p=unsafe {System.alloc(l)}; if !p.is_null(){touch()} p }
+  unsafe fn alloc_zeroed(&self,l:Layout)->*mut u8 { let p=unsafe{System.alloc_zeroed(l)}; if !p.is_null(){touch()} p }
+  unsafe fn realloc(&self,p:*mut u8,l:Layout,n:usize)->*mut u8 { let p=unsafe{System.realloc(p,l,n)}; if !p.is_null(){touch()} p }
+  unsafe fn dealloc(&self,p:*mut u8,l:Layout) { unsafe{System.dealloc(p,l)} }
+}
+#[global_allocator] static ALLOC:Tracking=Tracking;
+fn measured(f:impl FnOnce()->i64)->(i64,usize) {
+  COUNT.with(|x|{assert!(x.replace(Some(0)).is_none());});
+  let result=black_box(f());
+  (result, COUNT.with(|x|x.replace(None).unwrap()))
+}
+#[inline(never)] fn count(p:Slice<u8>)->i64 { black_box(g_RuneCount(black_box(p))) }
+fn main() {
+ let rounds:usize=std::env::args().nth(1).unwrap().parse().unwrap();
+ let seeds:&[&[u8]]=&[b"abcdefg","abc日本語".as_bytes(),&[0xe2,0x82,0xff,0x61,0xf0,0x9f,0x92]];
+ assert_eq!(measured(|| 1),(1,0));
+ let (_, positive)=measured(||{let mut p=Vec::with_capacity(black_box(1));p.push(1u8);p.reserve_exact(black_box(4096));black_box(&p);i64::from(p[0])});assert!(positive>=2);
+ for (k,seed) in seeds.iter().enumerate() {for size in [30,8192] {
+   let p=Slice::literal((0..size+5).map(|i|seed[i%seed.len()]).collect::<Vec<_>>()).view(Some(5),None,None);
+   let mut sum=0i64;
+   let t=Instant::now();
+   for _ in 0..rounds {sum+=count(p.clone());}
+   let ns=t.elapsed().as_nanos() as f64/rounds as f64;
+   let (n,pre)=measured(||count(p));
+   assert_eq!(sum,n*rounds as i64);
+   println!("{k} {size} {sum} {ns:.3} {pre}");
+ }}
+ // A diagnostic control for ordinary Rust-owned literal conversion; it is
+ // not the unsupported translated stock original allocation-test body.
+ let (n,full)=measured(||{
+   let s=go2rust_output::go_string::Str::new(black_box("日本語日本語日本語日".as_bytes()));
+   count(Slice::literal(s.bytes().to_vec()))
+ });
+ assert_eq!(n,10);
+ println!("callback {n} {full}");
+}

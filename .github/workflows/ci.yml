@@ -313,6 +313,11 @@ jobs:
           path: ${{ steps.verify-tour-workers.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify borrowed UTF-8 rune count against stock Go
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          bash scripts/verify/verify-stock-utf8.sh "$RUNNER_TEMP/go2rust"
       - name: Summarize
         if: always()
         env:

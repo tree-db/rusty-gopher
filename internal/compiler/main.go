@@ -454,6 +454,7 @@ type Compiler struct {
 	usesSearch, usesJoin            bool
 	usesContains                    bool
 	stringScans                     stringScans
+	usesBorrowedRuneCount           bool
 	stringCursors                   stringCursorKind
 	stringCursorOrder               bool
 	rawTextPrimitiveOrder           bool
@@ -2544,6 +2545,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.emitBorrowedRuneCount(n); code != "" {
+			return code
+		}
 		if p := e.c.plainStringRecover; p != nil && p.panics[n] {
 			return "crate::go_typed_panic::panic_builtin_str(" + e.eval(n.Args[0], nil) + ")"
 		}
@@ -5929,7 +5933,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix || c.stringTransforms != 0 {
+	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.usesBorrowedRuneCount || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix || c.stringTransforms != 0 {
 		var features []string
 		if c.usesStable {
 			c.sortCallbackProfile("sort.Stable")
@@ -5961,6 +5965,10 @@ func (c *Compiler) emit() {
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(joinRuntime)...)
 		}
 		features = c.addStringScans(features)
+		if c.usesBorrowedRuneCount {
+			features = append(features, quote("borrowed byte rune count"))
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(borrowedRuneCountRuntime)...)
+		}
 		if c.searchPrimitives&(byteIndex|stringSplitAfter|stringSplit) != 0 {
 			c.appendByteWindowIndex()
 		}
