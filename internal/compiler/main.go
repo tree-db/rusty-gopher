@@ -332,6 +332,8 @@ type Compiler struct {
 	staticDeferFrames     map[*ast.FuncDecl]staticDeferFrame
 	builtinPrintlnOrder   bool
 	localEmptyRecordArrayOrder bool
+	immediateScalarVoidOrder bool
+	immediateScalarStringPanics map[*ast.CallExpr]string
 
 	usesIntSliceHeaderPointer   bool
 	usesScalarPointers          bool
@@ -3602,6 +3604,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + initializer + ")"
 					}
 				case "panic":
+					if out := e.immediateScalarStringPanic(n); out != "" {
+						return out
+					}
 					if out := e.terminalIntegerPanic(n); out != "" {
 						return out
 					}
@@ -4407,6 +4412,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if code := e.immediateScalarVoidStatement(n); code != "" {
+			return code
+		}
 		if out := e.emitPushPrint(n); out != "" {
 			return out
 		}
@@ -5536,6 +5544,8 @@ func (c *Compiler) emit() {
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
 	c.collectTerminalIntegerPanics()
+	c.collectImmediateScalarStringPanics()
+	c.collectImmediateScalarVoidOrder()
 	c.collectLocalEmptyRecordArrayOrder()
 	c.collectHexDecodeStrings()
 	c.qualifyHexDecodeString()
