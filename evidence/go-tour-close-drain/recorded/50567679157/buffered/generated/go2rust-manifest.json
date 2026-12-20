@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "range-and-close.go",
+      "rust": "src/ported/range-and-close.rs",
+      "package": "example.invalid/tourclosedrain",
+      "role": "production",
+      "sha256": "92594d19f4912a1ad7329cd37ddf7d55edb3916269eed5b080bd5b8ae982927c"
+    }
+  ],
+  "not_selected": null
+}
