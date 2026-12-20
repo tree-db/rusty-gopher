@@ -69,6 +69,31 @@ var a,b int
 func f()int { panic("function first") }
 func main(){ a,b=1,2; var d int; a,b=1/d+f(),0 }
 '''
+zero_div = '''package main
+var a,b int
+func main(){ a,b=1/b,2 }
+'''
+zero_rem = '''package main
+var a,b int
+func main(){ a,b=1%b,2 }
+'''
+zero_compound = '''package main
+var a,b int
+func main(){ a,b=1,2; n,d:=3,0; n%=d; println(n) }
+'''
+nonzero = '''package main
+var a,b int
+const two int = 2
+func main(){
+ a,b=9,1
+ n:=a
+ a,b=n/two,n%two
+ println(a,b)
+ n=-9223372036854775808
+ a,b=n / -1,n % -1
+ println(a,b)
+}
+'''
 terminal = '''package main
 var a,b int
 func main(){ a,b=2,3; panic("line\\nnext\\n") }
@@ -95,6 +120,10 @@ with tempfile.TemporaryDirectory() as tmp:
         ('mixed', mixed, False, (0, b'', b'1 0 0\n')),
         ('readcall', readcall, False, None),
         ('trapcall', trapcall, False, (2, b'', b'panic: function first\n')),
+        ('zero-div', zero_div, False, (2, b'', b'panic: runtime error: integer divide by zero\n')),
+        ('zero-rem', zero_rem, False, (2, b'', b'panic: runtime error: integer divide by zero\n')),
+        ('zero-compound', zero_compound, False, (2, b'', b'panic: runtime error: integer divide by zero\n')),
+        ('known-nonzero', nonzero, True, (0, b'', b'4 1\n-9223372036854775808 0\n')),
     ):
         source, crate = (work / (name + suffix) for suffix in ('-go', '-rust'))
         source.mkdir()
@@ -122,6 +151,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert 'separate mutable package or pointer reads from sibling calls' in diag['detail']
             if name == 'trapcall':
                 assert 'plain int package slots mix calls with potentially trapping operands' in diag['detail']
+            if name.startswith('zero-'):
+                assert diag['detail']=='plain int package slots require a proved nonzero integer divisor'
             print(name,'native accepted, translation refused atomically:',diag['detail'])
             continue
         assert result.returncode == 0,(name,result.stderr)

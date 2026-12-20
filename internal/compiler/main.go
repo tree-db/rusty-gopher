@@ -5359,6 +5359,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkIOOwnershipStores(f.Body)
 	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && (!e.test || e.c.closedStockTestOnly()) && e.genericName == ""
 	e.checkMapOrder(f.Body)
+	e.checkDefaultIntPackageDivisors(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
 	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if p := e.c.plainStringRecover; p != nil && p.main == f {

@@ -162,3 +162,43 @@ func (e Emitter) defaultIntPackageAssignment(n *ast.AssignStmt) string {
 	out.WriteString("}\n")
 	return out.String()
 }
+
+// This new whole-command admission cannot inherit Rust's process status
+// for a possible zero integer divisor. Accept only an exact typed Go
+// constant known to be nonzero; ordinary signed overflow behavior remains
+// handled by wrapping_div/wrapping_rem. Keep the guard local to this lane.
+func (e Emitter) checkDefaultIntPackageDivisors(body *ast.BlockStmt) {
+	if len(e.c.defaultIntPackageSlots) == 0 {
+		return
+	}
+	info := e.p.Info
+	ast.Inspect(body, func(n ast.Node) bool {
+		var target, divisor ast.Expr
+		switch x := n.(type) {
+		case *ast.BinaryExpr:
+			if x.Op == token.QUO || x.Op == token.REM {
+				target, divisor = x, x.Y
+			}
+		case *ast.AssignStmt:
+			if x.Tok == token.QUO_ASSIGN || x.Tok == token.REM_ASSIGN {
+				target, divisor = x.Lhs[0], x.Rhs[0]
+			}
+		}
+		if divisor == nil {
+			return true
+		}
+		t := info.TypeOf(target)
+		if t == nil {
+			e.reject(divisor, "plain int package slots require typed arithmetic")
+		}
+		b, ok := types.Unalias(t).Underlying().(*types.Basic)
+		if !ok || b.Info()&types.IsInteger == 0 {
+			return true
+		}
+		v := info.Types[ast.Unparen(divisor)].Value
+		if v == nil || constant.ToInt(v).Kind() != constant.Int || constant.Sign(v) == 0 {
+			e.reject(divisor, "plain int package slots require a proved nonzero integer divisor")
+		}
+		return true
+	})
+}
