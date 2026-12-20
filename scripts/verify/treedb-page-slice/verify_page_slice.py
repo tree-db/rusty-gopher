@@ -4,7 +4,7 @@ Mode 'controls': six generated, upstream-independent Go differential controls.
 Writes only to caller-specified, previously nonexistent, private run directory.
 Requires pinned Go 1.26.3 linux/amd64, Git, Cargo/rustc/cc available at build time.
 """
-import argparse, hashlib, json, os, pathlib, shutil, subprocess
+import argparse, hashlib, json, os, pathlib, re, shutil, subprocess
 if not __debug__:
     raise SystemExit('qualification requires Python assertions enabled')
 P=pathlib.Path
@@ -34,12 +34,15 @@ def command(tag,cmd,*,cwd=None,allow=False,e=None):
 def commitrows(label,**kw):
     rows.append(dict(label=label,**kw))
     (ev/'results.json').write_text(json.dumps(rows,indent=2)+'\n')
-def run_native(tag,crate,roots):
-    for profile in ['debug','release']:
+def run_native(tag,crate,roots,*,profiles=('debug','release'),mutation=None):
+    for profile in profiles:
         q=f'{tag}-{profile}'
         args=['cargo','test','--no-run','--lib','--offline','--locked','--message-format=json']
         if profile=='release': args+=['--release']
-        out=command(q+'-build',args,cwd=crate)
+        # Keep a deliberately mutated crate from sharing any Cargo build
+        # products with the successful replay or the other mutant.
+        build_env=env if mutation is None else dict(env,CARGO_TARGET_DIR=str(w/(tag+'-cargo')))
+        out=command(q+'-build',args,cwd=crate,e=build_env)
         events=[json.loads(x) for x in out.stdout.splitlines() if x]
         bins=[j['executable'] for j in events if j.get('reason')=='compiler-artifact' and j.get('executable') and j.get('profile',{}).get('test')]
         assert len(bins)==1,(q,bins)
@@ -49,9 +52,20 @@ def run_native(tag,crate,roots):
         listing=command(q+'-list',[bins[0],'--list','--format','terse'],cwd=crate,e=ee)
         actual=[x.split(': test')[0].rsplit('::',1)[-1] for x in listing.stdout.decode().splitlines() if x.endswith(': test')]
         assert set(actual)=={'g_'+s for s in roots} and len(actual)==len(roots),(q,actual,roots)
-        result=command(q+'-run',[bins[0],'--test-threads','1'],cwd=crate,e=ee)
-        assert f'test result: ok. {len(roots)} passed; 0 failed; 0 ignored;' in result.stdout.decode(),q
-        commitrows(q,status='native-tests-pass',roots=roots,go_in_runtime_path=False)
+        result=command(q+'-run',[bins[0],'--test-threads','1'],cwd=crate,e=ee,allow=mutation is not None)
+        co=result.stdout.decode()
+        if mutation is None:
+            assert f'test result: ok. {len(roots)} passed; 0 failed; 0 ignored;' in co,q
+            commitrows(q,status='native-tests-pass',roots=roots,go_in_runtime_path=False)
+            continue
+        observed=[(symbol.rsplit('::',1)[-1],status)
+                  for symbol,status in re.findall(r'^test (\S+) \.\.\. (ok|FAILED)$',co,re.M)]
+        expected={'g_'+name:('FAILED' if name in wire_roots else 'ok') for name in roots}
+        assert result.returncode==101 and len(observed)==len(roots) and dict(observed)==expected,(q,result.returncode,observed)
+        assert 'test result: FAILED. 1 passed; 2 failed; 0 ignored;' in co,q
+        assert mutation['encoded_failure'] in co and 'literal dual-marker record did not decode' in co,q
+        commitrows(q,status='wrong-marker-detected',
+                   passed=[names[0]],failed=wire_roots,go_in_runtime_path=False,**mutation)
 def new_module(path,module='treedb.dev'):
     path.mkdir(parents=True); (path/'go.mod').write_text('module '+module+'\n\ngo 1.26\n')
 def verify_manifest(tag, dest, src, files):
@@ -88,6 +102,7 @@ def translate(tag,src,pkg,roots,*,omit=(),heap=False,refusal=None,files=()):
         commitrows(tag,status='explicit-refusal-no-output',diagnostic=ds[0]);return
     if files: verify_manifest(tag,dest,src,files)
     run_native(tag,dest,roots)
+    return dest
 def append_refused(at):
     return lambda d: d.get('code')=='unsupported' and d.get('path')=='engine/page/meta_command_wal_test.go' and d.get('line')==at and d.get('detail')=='variadic spread requires a translated direct function or method'
 def fixture_refused(name, d):
@@ -118,6 +133,50 @@ def verify_go(tag, source, roots):
     actual=[x.split()[2] for x in result.stdout.decode().splitlines() if x.startswith('--- PASS: ')]
     assert sorted(actual)==sorted(roots), (tag,actual,roots)
     commitrows(tag+'-go',status='native-go-tests-pass',roots=roots)
+wire_roots=['TestMetaPageBodyWireMarkerBytes','TestMetaPageBodyDecodeLiteralWireMarkers']
+def marker_wire_oracle(meta_files):
+    source,folder=page_source('superblock-marker',meta_files)
+    fixture='meta_marker_wire_test.go'
+    shutil.copyfile(P(__file__).with_name(fixture+'.in'),folder/fixture)
+    # Preserve all original Go roots, plus the two independent wire tests.
+    # Rust runs the same original round-trip alongside the new wire oracle.
+    verify_go('superblock-marker',source,names+wire_roots)
+    rust_roots=names[:1]+wire_roots
+    crate=translate('superblock-marker',source,'./engine/page',rust_roots,
+                    omit=names[1:],files=['engine/page/'+x for x in meta_files+[fixture]])
+    manifest=json.loads((crate/'go2rust-manifest.json').read_text())
+    [rust]=[entry['rust'] for entry in manifest['files'] if entry['go']=='engine/page/meta.go']
+    assert (crate/rust).resolve().is_relative_to(crate)
+    clean=digest(crate/rust)
+    # Each mutant alters precisely one byte in one shared generated marker.
+    # Each mutant makes the two markers identical, as in the review witness.
+    # The production encoder and decoder still agree with each other.
+    # The legacy round-trip must pass; both independent wire tests must fail.
+    mutants=[
+        ('command-wal','g_metaCommandWALV1Magic',87,82,'encoded command-WAL wire marker differs'),
+        ('revision','g_metaRevisionV1Magic',82,87,'encoded revision wire marker differs'),
+    ]
+    for key,symbol,good,bad,diagnostic in mutants:
+        tag='marker-mutation-'+key
+        candidate=w/(tag+'-crate')
+        shutil.copytree(crate,candidate,ignore=shutil.ignore_patterns('target'))
+        prod=candidate/rust
+        assert digest(prod)==clean
+        payload=prod.read_text()
+        lines=payload.splitlines(keepends=True)
+        [i]=[j for j,line in enumerate(lines) if 'pub static '+symbol+':' in line]
+        before=f'_ga[5]=({good}u8);'
+        after=f'_ga[5]=({bad}u8);'
+        assert lines[i].count(before)==1 and after not in lines[i],(symbol,lines[i])
+        lines[i]=lines[i].replace(before,after)
+        changed=''.join(lines)
+        assert len(changed)==len(payload) and sum(a!=b for a,b in zip(changed,payload))==1,key
+        prod.write_text(changed)
+        run_native(tag,candidate,rust_roots,profiles=('debug',),mutation={
+            'rust_file':rust,'symbol':symbol,'marker_byte_index':5,'from_byte':good,'to_byte':bad,
+            'original_sha256':clean,'mutated_sha256':digest(prod),'encoded_failure':diagnostic,
+        })
+        assert digest(crate/rust)==clean
 def main_inputs():
     if a.treedb is None: raise SystemExit('--treedb required for all')
     meta_files=['meta.go','meta_command_wal_test.go']
@@ -127,6 +186,7 @@ def main_inputs():
     # Keep the whole original test source. Select roots in the compiler,
     # never by editing the input or supplying a Rust substitute.
     translate('superblock-primary',source,'./engine/page',names[:1],omit=names[1:],files=files)
+    marker_wire_oracle(meta_files)
     translate('superblock-default-all',source,'./engine/page',names,refusal=append_refused(40),files=files)
     for n,line in zip(names[1:],[40,61,79]):
         translate('superblock-legacy-'+str(line),source,'./engine/page',[n],
@@ -175,6 +235,7 @@ if 'go1.26.3 linux/amd64' not in ver: raise SystemExit('expected Go 1.26.3 linux
 commitrows('provenance',compiler_head=a.compiler_head,binary_sha256=digest(a.binary),treedb=td,go=ver,
            verifier_sha256=digest(P(__file__)),rustc=command('rustc-version',['rustc','-Vv']).stdout.decode().strip(), cargo=command('cargo-version',['cargo','-V']).stdout.decode().strip(),source_blobs=hashes,
            source_groups={'superblock':['meta.go','meta_command_wal_test.go'],
+                          'superblock-marker':['meta.go','meta_command_wal_test.go','meta_marker_wire_test.go (custom oracle)'],
                           'freelist':['freelist.go','freelist_port_test.go (custom oracle)']})
 if a.mode=='all': main_inputs()
 controls()

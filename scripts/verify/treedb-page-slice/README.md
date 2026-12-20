@@ -4,4 +4,6 @@ Pinned TreeDB `22da88099fea4148bbf2580222b52508132bce8b`, unchanged `engine/page
 
 The native replays use separate source modules. Combining the superblock clear with the freelist code activates a conservative evaluation-order rejection at `freelist.go:43:42` in the observed compiler. Neither that rejection nor the named legacy append refusals count as native coverage. The meta-only fixture retains the complete original test file; root selection is explicit, and the independently compiled freelist oracle is still mandatory.
 
+The mandatory superblock wire oracle checks all bytes in the command-WAL (60–67) and revision (76–83) markers against independent literal values, including their zero terminators. It also decodes separately constructed fixtures with valid, unmarked, swapped, or damaged markers and 60-/76-/92-byte bodies. Both native Rust profiles retain the original round-trip alongside these checks. Two disposable, successfully compiled Rust mutants each change one shared marker byte: the original round-trip must still pass and the independent encoder and decoder tests must both fail. The generated evidence archive includes the unmodified oracle crate and mutation verdicts, not the mutant crates.
+
 [Recorded Go sources, full generated Rust and results from qualification 50575269367](../../../evidence/treedb-page-slice/recorded/50575269367/).
