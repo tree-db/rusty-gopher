@@ -18,6 +18,13 @@ func makeValue() [2]int {
     return [2]int{31, 37}
 }
 
+func observe(a [2]int, n int) int { return a[0] + n }
+
+func touch(p *[2]int) int {
+    p[0] = 17
+    return 6
+}
+
 func main() {
     a := [2]int{4, 5}
     p := new(a)
@@ -29,6 +36,7 @@ func main() {
     println(snapshot[0], snapshot[1], q[0], q[1], a[0], a[1])
     i := 1
     println(q[i], (*q)[i])
+    println(observe(snapshot, touch(q)))
     fromCall := new(makeValue())
     println(fromCall[0], fromCall[1])
 }
@@ -36,7 +44,7 @@ GO
 (cd "$w/positive"; go build -p 1 -trimpath -buildvcs=false -o "$w/native" .)
 "$w/native" >"$w/go.stdout" 2>"$w/go.stderr"
 test ! -s "$w/go.stdout"
-printf '4 9 12 9 7 5\n9 9\nevaluate once\n31 37\n' | cmp - "$w/go.stderr"
+printf '4 9 12 9 7 5\n9 9\n10\nevaluate once\n31 37\n' | cmp - "$w/go.stderr"
 "$cli" translate --source "$w/positive" --package . --tests omit --out "$w/rust"
 # The plain whole-array copy is the only operation that may snapshot.
 [[ $(grep -oF 'snapshot_value()' "$w/rust/src/ported/main.rs" | wc -l) == 1 ]]
@@ -61,6 +69,7 @@ done
 
 refuse() {
   local mode=$1 src="$w/$1" status=0
+  local detail=${2:-'whole array value read requires a proved non-nil new(value) handle'}
   mkdir "$src"
   mod "$src"
   cat >"$src/main.go"
@@ -70,7 +79,7 @@ refuse() {
     >"$w/$mode.stdout" 2>"$w/$mode.stderr" || status=$?
   [[ "$status" == 2 && ! -e "$w/rust-$mode" ]]
   grep -Fq '"code":"unsupported"' "$w/$mode.stderr"
-  grep -Fq 'whole array value read requires a proved non-nil new(value) handle' "$w/$mode.stderr"
+  grep -Fq -- "$detail" "$w/$mode.stderr"
   printf 'refused array snapshot %s without output\n' "$mode"
 }
 refuse rebound <<'GO'
@@ -99,5 +108,21 @@ func main() {
     v := *p
     println(v[0])
     _ = &p
+}
+GO
+
+refuse sibling 'array new(value) snapshot mixes with a sibling call' <<'GO'
+package main
+
+func observe(a [2]int, n int) int { return a[0] + n }
+
+func touch(p *[2]int) int {
+    p[0] = 17
+    return 6
+}
+
+func main() {
+    p := new([2]int{4, 5})
+    println(observe(*p, touch(p)))
 }
 GO

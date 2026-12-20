@@ -95,9 +95,6 @@ func (e *Emitter) collectValueArrayNewHandles(body *ast.BlockStmt) {
 		}
 		return true
 	})
-	if len(candidates) == 0 {
-		return
-	}
 	proved := make(map[*types.Var]bool)
 	for _, row := range candidates {
 		if !bad[row.v] && (valueArrayNew(info, row.init) != nil || proved[varOf(row.init)]) {
@@ -105,6 +102,7 @@ func (e *Emitter) collectValueArrayNewHandles(body *ast.BlockStmt) {
 		}
 	}
 	e.valueArrayNewHandles = proved
+	e.checkValueArraySnapshotOrder(body)
 }
 
 func (e Emitter) provedValueArrayNewHandle(x ast.Expr) bool {
@@ -177,4 +175,104 @@ func valueArrayNewFrame(body *ast.BlockStmt, info *types.Info, remaining int64) 
 		return true
 	})
 	return sites, fits
+}
+
+// A non-nil handle proves the copy is valid, not that copying before
+// a sibling call is observationally harmless. Refuse these unqualified
+// operand groups without enabling the fence for unrelated operations.
+func (e Emitter) checkValueArraySnapshotOrder(body *ast.BlockStmt) {
+	indexed := make(map[*ast.StarExpr]bool)
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.IndexExpr:
+			if star, ok := ast.Unparen(n.X).(*ast.StarExpr); ok {
+				indexed[star] = true // the index emitter does not take a snapshot
+			}
+		case *ast.AssignStmt:
+			for _, x := range n.Lhs {
+				if star, ok := ast.Unparen(x).(*ast.StarExpr); ok {
+					indexed[star] = true // an assignment destination is not a read
+				}
+			}
+		}
+		return true
+	})
+	known := make(map[ast.Expr]bool)
+	snapshots := make(map[ast.Expr]*ast.StarExpr)
+	calls := make(map[ast.Expr]bool)
+	scan := func(expr ast.Expr) {
+		if known[expr] {
+			return
+		}
+		known[expr] = true
+		calls[expr], _ = e.orderEffects(expr)
+		ast.Inspect(expr, func(n ast.Node) bool {
+			if snapshots[expr] != nil {
+				return false
+			}
+			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+				return false
+			}
+			switch n := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.StarExpr:
+				if !indexed[n] && e.provedValueArrayNewHandle(n.X) {
+					snapshots[expr] = n
+					return false
+				}
+			}
+			return true
+		})
+	}
+	check := func(group []ast.Expr) {
+		if len(group) < 2 {
+			return
+		}
+		const diagnostic = "array new(value) snapshot mixes with a sibling call; evaluate it in a separate statement"
+		var earlierSnapshot *ast.StarExpr
+		earlierCall := false
+		for _, expr := range group {
+			if expr == nil {
+				continue
+			}
+			scan(expr)
+			if calls[expr] && earlierSnapshot != nil {
+				e.reject(earlierSnapshot, diagnostic)
+			}
+			if snap := snapshots[expr]; snap != nil {
+				if earlierCall {
+					e.reject(snap, diagnostic)
+				}
+				earlierSnapshot = snap
+			}
+			earlierCall = earlierCall || calls[expr]
+		}
+	}
+	visited := make(map[ast.Expr]bool)
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case ast.Expr:
+			e.walkSiblingTrapGroups([]ast.Expr{n}, func(x ast.Expr) bool {
+				if visited[x] {
+					return false
+				}
+				visited[x] = true
+				return true
+			}, check)
+		case *ast.AssignStmt:
+			group := append([]ast.Expr(nil), n.Rhs...)
+			for _, x := range n.Lhs {
+				if _, bare := ast.Unparen(x).(*ast.Ident); !bare {
+					group = append(group, x)
+				}
+			}
+			check(group)
+		case *ast.ValueSpec:
+			check(n.Values)
+		case *ast.ReturnStmt:
+			check(n.Results)
+		}
+		return true
+	})
 }
