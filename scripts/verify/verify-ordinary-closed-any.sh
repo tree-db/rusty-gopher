@@ -28,6 +28,7 @@ func label(x any) string {
 	}
 }
 func nilProbe(v any) { fmt.Println(v == (nil), (nil) == v, v != nil, nil != v) }
+func countBytes(raw string) int { return len(raw) }
 func report(x any) { fmt.Println("raw", x, 8) }
 func main() {
 	fmt.Println(label(int64(5)), label(uint64(6)), label(uint(1)), label(nil), label(1.5), label("a"))
@@ -37,11 +38,12 @@ func main() {
 	nilProbe(nil)
 	nilProbe(0)
 	nilProbe("")
+	fmt.Println(countBytes("a\x00b"))
 }
 GO
 (cd "$source"; go build -o "$scratch/native" .)
 "$scratch/native" >"$report/go.stdout" 2>"$report/go.stderr"
-printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\ntrue true false false\nfalse false true true\nfalse false true true\n' | cmp - "$report/go.stdout"
+printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\ntrue true false false\nfalse false true true\nfalse false true true\n3\n' | cmp - "$report/go.stdout"
 "$cli" translate --source "$source" --package . --out "$scratch/generated"
 grep -F 'pub mod go_closed_any;' "$scratch/generated/src/main.rs"
 if grep -F 'pub mod go_recursive_any;' "$scratch/generated/src/main.rs"; then
@@ -60,7 +62,7 @@ for profile in debug release; do
   cmp -- "$report/go.stdout" "$report/rust-$profile.stdout"
   cmp -- "$report/go.stderr" "$report/rust-$profile.stderr"
 done
-for case in different-local changed-witness grouped sibling-call typed-nil record-field; do
+for case in different-local changed-witness grouped sibling-call typed-nil record-field parenthesized-scalar; do
   cp "$source/main.go" "$scratch/positive.go"
   python3 -IB - "$case" "$source/main.go" "$scratch/positive.go" <<'PY'
 import sys
@@ -74,6 +76,10 @@ replacements = {
  "grouped": 'case int64, int8: return fmt.Sprint("wide=", x.(int64))',
  "sibling-call": 'case int64: return fmt.Sprint(prefix(), x.(int64))',
 }
+if case == 'parenthesized-scalar':
+    assert text.count('return len(raw)') == 1
+    Path(output).write_text(text.replace('return len(raw)', 'return (len)(raw)'))
+    raise SystemExit(0)
 if case == 'record-field':
     Path(output).write_text(text + '\ntype LabelState struct { Current any }\n')
     raise SystemExit(0)
@@ -97,6 +103,8 @@ PY
   wanted='ordinary closed any assertion requires an unchanged singleton type-switch witness'
   if [[ "$case" == sibling-call ]]; then
     wanted='ordinary closed any formatting mixes calls with potentially trapping operands'
+  elif [[ "$case" == parenthesized-scalar ]]; then
+    wanted='parenthesized builtin is not lowered with ordinary closed any: len'
   elif [[ "$case" == record-field ]]; then
     wanted='retaining ordinary closed any in a record field is not lowered'
   elif [[ "$case" == typed-nil ]]; then
@@ -240,3 +248,23 @@ status=0
 [[ "$status" == 2 && ! -e "$scratch/rejected-scalar-fence" ]]
 grep -F 'ordinary call mixes calls with potentially trapping operands' "$report/scalar-fence-packed.stderr"
 
+# Same spelling is not a builtin when the Go object is a package function.
+# Keep the ordinary-any planner active so this tests the typed gate itself.
+shadow="$scratch/shadow"; mkdir "$shadow"
+cp "$source/go.mod" "$shadow/go.mod"
+cat >"$shadow/main.go" <<'GO'
+package main
+func len(raw string) int { if raw == "ab" { return 9 }; return 0 }
+func isInt(v any) bool { switch v.(type) { case int: return true }; return false }
+func main() { println((len)("ab"), isInt(1)) }
+GO
+(cd "$shadow"; go build -o "$scratch/shadow-go" .)
+"$scratch/shadow-go" >"$report/shadow-go.stdout" 2>"$report/shadow-go.stderr"
+printf '9 true\n' | cmp - "$report/shadow-go.stderr"
+"$cli" translate --source "$shadow" --package . --out "$scratch/shadow-rust"
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$scratch/shadow-rust"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/shadow-$profile.stdout" 2>"$report/shadow-$profile.stderr"
+  cmp -- "$report/shadow-go.stdout" "$report/shadow-$profile.stdout"
+  cmp -- "$report/shadow-go.stderr" "$report/shadow-$profile.stderr"
+done

@@ -4036,6 +4036,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = privatePackageStringFeature
 		case e.c.concreteIntDeepEqual != nil:
 			guardedBuiltinGraph = "concrete integer slice DeepEqual"
+		case !e.c.recursiveScalarAny && e.c.ordinaryAnyPackages[e.p.Type]:
+			guardedBuiltinGraph = "ordinary closed any"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
