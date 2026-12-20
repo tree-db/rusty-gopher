@@ -1,0 +1,39 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "examples",
+  "package": "github.com/min0625/go-exp/ptr",
+  "roots": [
+    {
+      "name": "ExampleNew",
+      "kind": "example",
+      "line": 9,
+      "go": "ptr/example_ptr_test.go",
+      "package": "github.com/min0625/go-exp/ptr_test [github.com/min0625/go-exp/ptr.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleValue",
+      "kind": "example",
+      "line": 17,
+      "go": "ptr/example_ptr_test.go",
+      "package": "github.com/min0625/go-exp/ptr_test [github.com/min0625/go-exp/ptr.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleValueOr",
+      "kind": "example",
+      "line": 27,
+      "go": "ptr/example_ptr_test.go",
+      "package": "github.com/min0625/go-exp/ptr_test [github.com/min0625/go-exp/ptr.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleClone",
+      "kind": "example",
+      "line": 37,
+      "go": "ptr/example_ptr_test.go",
+      "package": "github.com/min0625/go-exp/ptr_test [github.com/min0625/go-exp/ptr.test]",
+      "selected": true
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "ptr/ptr.go",
+      "rust": "src/ported/ptr/ptr.rs",
+      "package": "github.com/min0625/go-exp/ptr",
+      "role": "production",
+      "sha256": "7b18f050b39d4663960d290b9702bd9cb930cd7ceda3fb49b7fe7c0b926cd636"
+    }
+  ],
+  "not_selected": [
+    "ptr/example_ptr_test.go"
+  ]
+}
