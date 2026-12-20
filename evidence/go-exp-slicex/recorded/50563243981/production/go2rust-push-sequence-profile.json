@@ -1,0 +1,12 @@
+{
+  "go_version": "go1.26.3",
+  "append_profile": "go1.26.3-linux-amd64-v1-heap",
+  "active_go_source_sha256": {
+    "src/iter/iter.go": "ae73fb7933353c001ce3f85095ce248848a724e24490444918b467f725082019",
+    "src/slices/iter.go": "986cce7d58c65e6f87987544908ec138ae664c4bf5c8868d2177a425f6fa2bbc",
+    "src/slices/slices.go": "8f2f5990f2189d57e530ddb8bf8224bab3e28e12d5da9f44e6d082c94228adcf",
+    "src/slices/sort.go": "e6cd273b637e7dd2f547596c22e6236b92ae9b376f31ceb7b3c3269dd60a38df",
+    "src/slices/zsortanyfunc.go": "50398783e085ac9cc1d7c6249ebe75a5cc4425dcdc6a4cc448ea6e7179126492",
+    "src/slices/zsortordered.go": "f6d8d5df558075ca8299a89f9b5beda3ca7d1ddc7858dc2e52eee44e4dfdd7a9"
+  }
+}

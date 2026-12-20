@@ -1,0 +1,46 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "iterx/iterx.go",
+      "rust": "src/ported/iterx/iterx.rs",
+      "package": "github.com/min0625/go-exp/iterx",
+      "role": "production",
+      "sha256": "3be9ddd1681f725059707d79480c49a2666de310e9530b9ad3d0cc8552a91ef6"
+    },
+    {
+      "go": "slicex/example_index_test.go",
+      "rust": "src/ported/slicex/example_index_test.rs",
+      "package": "github.com/min0625/go-exp/slicex_test [github.com/min0625/go-exp/slicex.test]",
+      "role": "test",
+      "sha256": "84bb68a6cb660c7a3eeb95b25cbb4df4568690a31462b70e27c198998b0d2c53"
+    },
+    {
+      "go": "slicex/example_iter_test.go",
+      "rust": "src/ported/slicex/example_iter_test.rs",
+      "package": "github.com/min0625/go-exp/slicex_test [github.com/min0625/go-exp/slicex.test]",
+      "role": "test",
+      "sha256": "e14033744cb94b44059e3893229b06076837d98d4e20aefa28c280057d0cff6b"
+    },
+    {
+      "go": "slicex/index.go",
+      "rust": "src/ported/slicex/index.rs",
+      "package": "github.com/min0625/go-exp/slicex",
+      "role": "production",
+      "sha256": "1761e3f7f27513779e31c12fa73c8eece1f36b65fa42c6fb57a6159aa63c9a01"
+    },
+    {
+      "go": "slicex/iter.go",
+      "rust": "src/ported/slicex/iter.rs",
+      "package": "github.com/min0625/go-exp/slicex",
+      "role": "production",
+      "sha256": "c4f4974363293cf2b4aa56e07011ce1b33428695c2aab308beda11eb109005ef"
+    }
+  ],
+  "not_selected": [
+    "iterx/example_iterx_test.go"
+  ],
+  "test_only_packages": [
+    "github.com/min0625/go-exp/slicex_test [github.com/min0625/go-exp/slicex.test]"
+  ]
+}

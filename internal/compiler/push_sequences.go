@@ -46,6 +46,8 @@ type pushPrint struct {
 
 type pushSeqPlan struct {
 	itoa    bool
+	runeFormat bool
+	eager map[*types.Func]pushOp
 	decls   map[*types.Func]pushOp
 	imports map[*ast.Ident]bool
 	ids     map[*ast.CallExpr]*ast.Ident
@@ -186,7 +188,11 @@ func pushTransformDecl(p *Package, d *ast.FuncDecl, fn *types.Func) pushOp {
 
 func (c *Compiler) pushSeqGraph() bool { return c.pushSequences != nil }
 func (c *Compiler) pushSeqCollects() bool {
-	return c.pushSeqGraph() && len(c.pushSequences.prints) != 0
+	return c.pushSeqGraph() && (len(c.pushSequences.prints) != 0 || c.eagerPushGraph())
+}
+
+func (c *Compiler) eagerPushGraph() bool {
+	return c.pushSeqGraph() && len(c.pushSequences.eager) != 0
 }
 
 func (c *Compiler) pushTransform(fn *types.Func) pushOp {
@@ -225,6 +231,7 @@ func (c *Compiler) collectPushSequences() {
 	}
 	q := &pushSeqPlan{
 		decls: map[*types.Func]pushOp{}, imports: map[*ast.Ident]bool{},
+		eager: map[*types.Func]pushOp{},
 		ids: map[*ast.CallExpr]*ast.Ident{}, binds: map[*ast.AssignStmt]pushBinding{},
 		prints: map[*ast.ExprStmt]pushPrint{},
 	}
@@ -264,6 +271,9 @@ func (c *Compiler) collectPushSequences() {
 		return
 	}
 	c.pushSequences = q
+	if c.standardOrderedSlices {
+		c.collectEagerPushDecls()
+	}
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		for _, f := range p.Files {
