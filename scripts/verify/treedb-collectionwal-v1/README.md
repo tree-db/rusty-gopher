@@ -1,0 +1,5 @@
+# TreeDB collection-WAL V1 reference classes and resource limits
+
+The native compiler replay pins TreeDB `22da88099fea4148bbf2580222b52508132bce8b`. The five original files in `internal/collectionwal` and the license are verified against Git blob hashes, and all four original unit tests run without editing or replacing either original test file. Native Go uses the stock profile. Generated Rust runs all four in debug and release with an empty PATH. A separate authored check passes in Go but must receive the exact atomic map/call refusal for a potentially trapping Stringer.
+
+The existing compiler workflow reuses its pinned TreeDB page-source checkout. Its collection-WAL artifact contains the actual generated crate, the unmodified source slice, original license, trapping control, raw outputs, matching test-root lists, pinned compiler and toolchain receipts, and checksums. No compiler cache or Rust build directory is archived. This qualifies only the named V1 resource-limit and reference-class behavior, not the entire package, WAL I/O, or crash recovery.

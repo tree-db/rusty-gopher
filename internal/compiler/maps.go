@@ -392,7 +392,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				continue
 			}
 			f := get(a)
-			if !readerAtPair && ((old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot)) {
+			if !readerAtPair && ((old.lookup || old.freeSnapshot) && f.call || old.call && (f.lookup || f.snapshot)) && !e.closedScalarStringerMapGroup(n, group) {
 				e.reject(n, "separate a map, pointer or slice read from sibling calls into separate statements")
 			}
 			// Only record a new byte proof when it was needed to avoid
