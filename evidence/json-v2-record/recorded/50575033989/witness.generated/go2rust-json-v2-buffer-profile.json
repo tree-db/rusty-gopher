@@ -1,0 +1,52 @@
+{
+  "adapter": "encoding/json/v2.Marshal",
+  "dependency_scope": "active encoding/json/v2, encoding/json/jsontext and their internal JSON implementation dependencies",
+  "go_experiment": "jsonv2",
+  "go_target": "linux/amd64/v1",
+  "go_version": "go1.26.3",
+  "scope": "fresh byte result observed only by direct string conversions; typed bool/int, finite binary64 constants, valid UTF-8 constants or finite literal string slices, and/or proved int maps; discarded error; no options; transparent pointer to same-package record with built-in scalar/string slice fields and optional rename-only JSON tags",
+  "selected_source_sha256": {
+    "encoding/json/internal": {
+      "internal.go": "7b92a622402fc1e1baf0bda40444cceef422e3ec9ffcafb3b5b2da8c6c219684"
+    },
+    "encoding/json/internal/jsonflags": {
+      "flags.go": "61dbd2cf9c3cf2fd69d2f6d167631e120108eef4eb87bf004dd2c359e66cf64b"
+    },
+    "encoding/json/internal/jsonopts": {
+      "options.go": "9b1144a3749f9ee605dd9e39d43edf692fee565c64c0bc30bc7df5fb05c39fa4"
+    },
+    "encoding/json/internal/jsonwire": {
+      "decode.go": "6cd3dc8e878f9ae8ef8e2ca4addea6018a5f09fe668e18ccf30295aafd366587",
+      "encode.go": "67de11725e401d0c6ca19f998746727423fd284bd33df6c017ebc695aa10d1ec",
+      "wire.go": "d61b4479191768a2b8203f247d8e6de79de84fc3f08b49a22ab1a965c89ce291"
+    },
+    "encoding/json/jsontext": {
+      "decode.go": "a6d5d4277f7ea5658640eb31c5a2029dbeef5375109b9612ef23f640987039f3",
+      "doc.go": "5fa65cf7f06ba1248d1b596eca023a846e1f95a2e42efb505ae94310c75df8dc",
+      "encode.go": "1eaa2be882bce88100bc5554ad46c13496fb2d32be60daa611464333821826c6",
+      "errors.go": "a99f14377e9caaea30ae36230c75da4a3b1fce8c6b00e3149f87441d7283c9e6",
+      "export.go": "a589e63dde54c62af8cfba6d9876ee6ef009601149acdbce34837fc65ae1d5fd",
+      "options.go": "73cf04cd4ba79211118565f8d33dce7565cc0b45ec7aa7001b0a64a1990056c2",
+      "pools.go": "d4469d019ee19bde54d2c3b2e1bbceea831acc91290ad82938c62a98b9db3ec2",
+      "quote.go": "56814c266cac014632398e9dc830b646c3a950c1c9f96e402e9ed1e5c5469d2a",
+      "state.go": "154086654d79325d60e20de479dbad8b279191577623da02348c79c956d88a2d",
+      "token.go": "4e8544673b17211204c4f8079da48e16a820fe3a7a29f7484fe004ca6e1d9cb6",
+      "value.go": "0ba3744dec6dd8c607a3a7f9505388d6528802946e51aaf83234f5dd85d89cb8"
+    },
+    "encoding/json/v2": {
+      "arshal.go": "695fae87e5942e40d874fc55f24ce71a8d82262779ff476cfedd894f10d62acd",
+      "arshal_any.go": "c2f9f55bf1fbcff3588c516010cd7524bc45db0f76c848af20693fa328c9b04b",
+      "arshal_default.go": "2dade51942262cb4fb0b08d4622425f9479b63121123e96d5522667643ee4dc6",
+      "arshal_funcs.go": "059e29279a8315d3fd4e38c2cc0fa8d419d50ea389435a8afa4841c6d623db55",
+      "arshal_inlined.go": "e17ca50b77ccbad0f1b07fa8f41558d0880bc73323f225cd8f25107d446de085",
+      "arshal_methods.go": "5bbe73d4d4413be8677102e8555c9de8b57a08255d0d2adb74871453ae90fb97",
+      "arshal_time.go": "9c78640d090a2b76f9492c926848a6a2c1070f64e7815cc7ec27e86328efbb2e",
+      "doc.go": "92532407d418e29ab1bd4787a4fe72757ebe791bc866bf7724a49c03253be3bf",
+      "errors.go": "eb9f3a7e1288d213ab9b306c8dadd4a1d4538c5dec727b3ca207b71e57adf737",
+      "fields.go": "c45640e4e5747e8fd407108d22753e53051fa5ca1abd312fc678032957144f0a",
+      "fold.go": "eb417126dce6f144bc45ebe5aa36b520242d4f111c9bbfca2c4e3d2a327fc2a0",
+      "intern.go": "b0d72362c859c2674c49332e410fc79be939312ebc1f760488b46ea10d143000",
+      "options.go": "37732eec3af299a4f49a78322c6ef9af7dab13eaa5d881624bc23b8cc5f27314"
+    }
+  }
+}

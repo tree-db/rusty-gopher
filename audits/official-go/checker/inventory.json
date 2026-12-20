@@ -1,0 +1,239 @@
+{
+  "schema": "rusty-gopher-official-go-checker-v1",
+  "upstream_commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "go_version": "go1.26.3",
+  "target": {
+    "goos": "linux",
+    "goarch": "amd64",
+    "goamd64": "v1",
+    "cgo_enabled": "0"
+  },
+  "checker": {
+    "path": "src/go/types/check_test.go",
+    "sha256": "2ac56820fe6f7d83a7a865897a1967260729b58af64ceb41bafb71c7ba6da554",
+    "package": "go/types",
+    "suites": {
+      "check": "TestCheck",
+      "spec": "TestSpec"
+    }
+  },
+  "spec": {
+    "path": "doc/go_spec.html",
+    "sha256": "e5806989624c1e9dd32bddaedd2f70a1dd208295cb6d0ff72b02625b2cd6f592"
+  },
+  "cases": [
+    {
+      "path": "src/internal/types/testdata/check/doubled_labels.go",
+      "git_blob": "f3de27020ba35b2288dba76ffcd7e1ff3f830658",
+      "sha256": "b4dfe05464a30d4bc2e349f4fc14073a448b5f6ffbf00f167e293e8968a49eb4",
+      "spec_sections": [
+        "Declarations_and_scope",
+        "Break_statements",
+        "Continue_statements"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "reject-original",
+        "required_diagnostic_spans": [
+          {
+            "line": 22,
+            "column": 12,
+            "contains": "invalid continue label outer"
+          },
+          {
+            "line": 23,
+            "column": 9,
+            "contains": "invalid break label outer"
+          }
+        ]
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/check/errors.go",
+      "git_blob": "615cf862d1b89d9e9acd0ef8acd610dc3cba3c9e",
+      "sha256": "613d35bb69f26e2588d4280b6f5ac62532ced17d5551db85d7e637a1f78cc633",
+      "spec_sections": [
+        "Expressions",
+        "Constant_expressions",
+        "Declarations_and_scope"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "reject-original",
+        "required_diagnostic_spans": [
+          {
+            "line": 11,
+            "column": 6,
+            "contains": "f(0, m) (no value) used as value"
+          },
+          {
+            "line": 14,
+            "column": 6,
+            "contains": "println (built-in) must be called"
+          }
+        ]
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/check/decls0.go",
+      "git_blob": "f5345135db4193ea7369d4da9e77479008e9733d",
+      "sha256": "4a139853f5ebfa152567f412b338f86b9e00da622063c47b91ad970568fac817",
+      "spec_sections": [
+        "Declarations_and_scope",
+        "Type_declarations",
+        "Interface_types"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [
+        "-lang=go1.17"
+      ],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "checker-only",
+        "reason": "checker forces go1.17; no direct CLI source-version substitution"
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/check/go1_25.go",
+      "git_blob": "3799bc02b46466a1ffd6dc162a8db4a329a83d5c",
+      "sha256": "c9844df8b225da63451fdfc263d0ddaeab543d449f131311b89c9673092df254",
+      "spec_sections": [
+        "Allocation"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [
+        "-lang=go1.25"
+      ],
+      "go_build_directives": [
+        "//go:build go1.25"
+      ],
+      "cli": {
+        "mode": "checker-only",
+        "reason": "checker forces go1.25 for Go 1.26 allocation forms"
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/check/go1_19_20.go",
+      "git_blob": "52e5dfdc4a7786399a30ac299cb4f5f6171c1855",
+      "sha256": "1b78590c99ec00a450c199581bb3db3e78ef20f626fb852be2de2af1fd021302",
+      "spec_sections": [
+        "Conversions_from_slice_to_array_or_array_pointer"
+      ],
+      "go_checker_expect": "accepted",
+      "checker_flags": [
+        "-lang=go1.19"
+      ],
+      "go_build_directives": [
+        "//go:build go1.20"
+      ],
+      "cli": {
+        "mode": "checker-only",
+        "reason": "checker config and per-file build language version interact"
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/spec/comparisons.go",
+      "git_blob": "9f2b247b8089c32fd6c52e58ec632d1ce0eac36f",
+      "sha256": "571253bd858459d4bd36298b8ffdde31f3ba0e8a5ce662ccb9518ef51478d4ec",
+      "spec_sections": [
+        "Comparison_operators"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "reject-original",
+        "required_diagnostic_spans": [
+          {
+            "line": 32,
+            "column": 13,
+            "contains": "operator == not defined on untyped nil"
+          },
+          {
+            "line": 34,
+            "column": 6,
+            "contains": "A cannot be compared"
+          }
+        ]
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/spec/conversions.go",
+      "git_blob": "081439e3f200f051ef545f7cf888ebfa5373270a",
+      "sha256": "2249fc91b2ed6dbfd63d86a4e365a300162acb2b3db6e927d6f8d7c8d61712a4",
+      "spec_sections": [
+        "Conversions",
+        "Type_parameter_declarations"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "reject-original",
+        "required_diagnostic_spans": [
+          {
+            "line": 12,
+            "column": 30,
+            "contains": "cannot use 256 (untyped int constant) as T value"
+          },
+          {
+            "line": 15,
+            "column": 12,
+            "contains": "T(0) (value of type T constrained by ~byte) is not constant"
+          }
+        ]
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/spec/assignability.go",
+      "git_blob": "2ce9a4a150134f03556d9ebca7f98c7d69cee795",
+      "sha256": "2ee31c77b61bb6f27bd417dc7dc051a216973e5de3152ab77347725c1338b0c1",
+      "spec_sections": [
+        "Assignability",
+        "Method_sets",
+        "Interface_types"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "reject-original",
+        "required_diagnostic_spans": [
+          {
+            "line": 40,
+            "column": 6,
+            "contains": "cannot use B (variable of int type Basic)"
+          },
+          {
+            "line": 67,
+            "column": 6,
+            "contains": "missing method m"
+          }
+        ]
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/spec/typeAliases1.23a.go",
+      "git_blob": "0ea21a4e32784ef8ff42bbbf477366879bd35eb1",
+      "sha256": "8959ac04cc1984c4aa6759856ebc35c1532fce4ae454a4306b5ab183c6d24592",
+      "spec_sections": [
+        "Alias_declarations",
+        "Type_parameter_declarations"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [
+        "-lang=go1.23",
+        "-gotypesalias=0"
+      ],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "checker-only",
+        "reason": "checker requires go1.23 plus gotypesalias=0; not the translator default profile"
+      }
+    }
+  ]
+}

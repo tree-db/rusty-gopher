@@ -3,6 +3,8 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
+	"go/token"
 	"go/types"
 )
 
@@ -115,4 +117,78 @@ func (e Emitter) emitReceiverEndianRead(n *ast.CallExpr, endian string) string {
 		"_g_word_src.with_values(|_g_word_bytes| { "+
 		"u%d::from_%s_bytes(_g_word_bytes[_g_word_lo.._g_word_lo+%d].try_into().expect(\"checked endian width\")) }) })",
 		receiver, name(w.buffer.Name()), name(w.offset.Name()), w.width, w.width, 8*w.width, endian, w.width)
+}
+// Keep tiny guarded loads visible across the generated library boundary.
+// The existing window proof validates the byte read itself; this checks the
+// surrounding code stays a single guard, load, cursor advance, and return.
+// This is an inline hint, not a new lowering of any effect or error path.
+func (e Emitter) isSmallReceiverEndianLeaf(f *ast.FuncDecl, sig *types.Signature) bool {
+	if len(e.receiverEndianReads) != 1 || sig.Params().Len() != 0 ||
+		sig.Results().Len() != 1 || f.Body == nil || len(f.Body.List) != 4 {
+		return false
+	}
+	guard, ok := f.Body.List[0].(*ast.IfStmt)
+	if !ok || guard.Init != nil || guard.Else != nil || len(guard.Body.List) != 1 {
+		return false
+	}
+	retZero, ok := guard.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(retZero.Results) != 1 {
+		return false
+	}
+	neg, ok := ast.Unparen(guard.Cond).(*ast.UnaryExpr)
+	if !ok || neg.Op != token.NOT {
+		return false
+	}
+	guardCall, ok := ast.Unparen(neg.X).(*ast.CallExpr)
+	if !ok || guardCall.Ellipsis.IsValid() || len(guardCall.Args) != 1 {
+		return false
+	}
+	sel, ok := ast.Unparen(guardCall.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	info := e.p.Info
+	recv, ok := ast.Unparen(sel.X).(*ast.Ident)
+	method := info.Selections[sel]
+	if !ok || info.ObjectOf(recv) != sig.Recv() || method == nil ||
+		method.Kind() != types.MethodVal || len(method.Index()) != 1 ||
+		!types.Identical(method.Recv(), sig.Recv().Type()) {
+		return false
+	}
+	load, ok := f.Body.List[1].(*ast.AssignStmt)
+	if !ok || load.Tok != token.DEFINE || len(load.Lhs) != 1 || len(load.Rhs) != 1 {
+		return false
+	}
+	dst, ok := ast.Unparen(load.Lhs[0]).(*ast.Ident)
+	read, direct := ast.Unparen(load.Rhs[0]).(*ast.CallExpr)
+	if !ok || !direct || info.Defs[dst] == nil {
+		return false
+	}
+	window, ok := e.receiverEndianReads[read]
+	if !ok || window.width <= 0 {
+		return false
+	}
+	inc, ok := f.Body.List[2].(*ast.AssignStmt)
+	if !ok || inc.Tok != token.ADD_ASSIGN || len(inc.Lhs) != 1 || len(inc.Rhs) != 1 {
+		return false
+	}
+	_, field := e.receiverWindowFields(f, sig)
+	if field == nil || field(inc.Lhs[0], types.Typ[types.Int]) != window.offset {
+		return false
+	}
+	constIs := func(x ast.Expr, want int64) bool {
+		v := info.Types[x].Value
+		if v == nil || v.Kind() != constant.Int {
+			return false
+		}
+		n, valid := constant.Int64Val(v)
+		return valid && n == want
+	}
+	last, ok := f.Body.List[3].(*ast.ReturnStmt)
+	if !ok || len(last.Results) != 1 || !constIs(retZero.Results[0], 0) ||
+		!constIs(guardCall.Args[0], window.width) || !constIs(inc.Rhs[0], window.width) {
+		return false
+	}
+	value, ok := ast.Unparen(last.Results[0]).(*ast.Ident)
+	return ok && info.Uses[value] == info.Defs[dst]
 }
