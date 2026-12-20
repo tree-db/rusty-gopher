@@ -349,9 +349,21 @@ fn strings_index_sparse_then_long(bytes: &[u8], pattern: &[u8]) -> Option<usize>
     if count <= 512 || bytes[0] == lead {
         return strings_index_long::<true>(bytes, pattern);
     }
-    let skipped = strings_index_skip_no_lead(&bytes[..count], lead);
+    let mut skipped = strings_index_skip_no_lead(&bytes[..count], lead);
     if skipped < 128 {
-        return strings_index_long::<true>(bytes, pattern);
+        // An isolated early lead can stop the bulk scan even when most of
+        // the remaining subject is lead-free. Certify its whole candidate
+        // block first, then try the fast skip once more after that block.
+        let next = skipped + 32;
+        let rest = &bytes[next..count]; // count > 512, skipped < 128
+        if rest[..128].contains(&lead) {
+            return strings_index_long::<true>(bytes, pattern);
+        }
+        let tail = pattern.len() - 1;
+        if let Some(found) = strings_index_long::<false>(&bytes[skipped..next + tail], pattern) {
+            return Some(skipped + found);
+        }
+        skipped = next + 128 + strings_index_skip_no_lead(&rest[128..], lead);
     }
     if skipped == count {
         return None;
