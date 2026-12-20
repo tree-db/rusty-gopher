@@ -1,0 +1,248 @@
+=== environment ===
+Linux 6.18.64 #1 SMP Fri Nov 20 00:21:14 UTC 2026 x86_64 GNU/Linux
+AMD EPYC 9V74 80-Core Processor
+CPU selected by replay driver: 0 ; affinity set: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+go version go1.26.3 linux/amd64
+rustc 1.93.1 (01f6ddf75 2026-02-11)
+binary: rustc
+commit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf
+commit-date: 2026-02-11
+host: x86_64-unknown-linux-gnu
+release: 1.93.1
+LLVM version: 21.1.8
+cargo 1.93.1 (083ac5135 2025-12-15)
+ddc234a8395c5af626cb7ccab93e661f30004507
+7f395035114d8c541529cd0e8aada3fb55e1c5fcb266eab2a5444fdc4842d79b  borrowed-rune-count.patch
+=== generated sha256 ===
+e377f0045a4ea4d9ad8695ffb76be4c100a31e995fa271dbaeab67da6fba8284  prod-base/src/ported/unicode/utf8/utf8.rs
+3540d083e2d7152f5f4dcd2dbb2df1ac0ab5d4b5e62e2e2bddc5c41b96268507  prod-base/go2rust-manifest.json
+d064cf7104a7305411f9106f0e3f9020cd009fa5e6abf757531d970c7d1716e2  prod-base/go2rust-stock-stdlib.json
+1bd2617759eeb5f16f645f3404a813860e07313580867b7f3a990defa4aa8978  prod/src/ported/unicode/utf8/utf8.rs
+3540d083e2d7152f5f4dcd2dbb2df1ac0ab5d4b5e62e2e2bddc5c41b96268507  prod/go2rust-manifest.json
+d064cf7104a7305411f9106f0e3f9020cd009fa5e6abf757531d970c7d1716e2  prod/go2rust-stock-stdlib.json
+2528eb41f545e13114c046f3fac5abcc289f57c6069f8af134ac3419b66cebe8  prod/src/go_std.rs
+1d43328e9c423ebd1c2264d1e0fc8b0bbee9d136634e644a176cfc82075c989b  go-perf
+89fe684a9d54cec4e428e1f800509bdbe3e4955f5393bd3503ab83aec72ac265  prod-base-target/release/probe
+10dac32ca254d4d1db7bd2e386133b9fbce0dc8e1fcd3d506c7c986c9a7f0aa3  prod-target/release/probe
+7aa7727c4f0c78108084d43ed532b04f06bea16ffaf20159ea90feffa1bddf6d  perf-distinct-targets.txt
+=== generated RuneCount (old) ===
+pub fn g_RuneCount(mut g_p: crate::go_slice::Slice<u8>) -> i64 {
+let mut g_np: i64 = ((g_p).clone()).len();
+let mut g_n: i64 = Default::default();
+{
+'go_loop_13377: while (g_n < g_np) {
+'go_body_13377: {
+{
+let mut g_c: u8 = ((g_p).clone()).get(usize::try_from(g_n).expect("slice bound out of range"));
+if (g_c >= (128u8)) {
+return (g_n).wrapping_add(crate::p_b80db920fbbb25c9::g_RuneCountInString(({let _g_view_host = &((g_p).clone()); let _g_view_bound0 = g_n; _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)}).with_values(crate::go_string::Str::new)));
+}
+}
+}
+g_n = g_n.wrapping_add(1i64);
+}
+}
+return g_n;
+}
+pub fn g_RuneCountInString(mut g_s: crate::go_string::Str) -> i64 {
+=== generated RuneCount (new) ===
+pub fn g_RuneCount(mut g_p: crate::go_slice::Slice<u8>) -> i64 {
+let mut g_np: i64 = ((g_p).clone()).len();
+let mut g_n: i64 = Default::default();
+{
+'go_loop_13377: while (g_n < g_np) {
+'go_body_13377: {
+{
+let mut g_c: u8 = ((g_p).clone()).get(usize::try_from(g_n).expect("slice bound out of range"));
+if (g_c >= (128u8)) {
+return (g_n).wrapping_add(({let _g_view_host = &((g_p).clone()); let _g_view_bound0 = g_n; _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)}).with_values(crate::go_std::bytes_rune_count));
+}
+}
+}
+g_n = g_n.wrapping_add(1i64);
+}
+}
+return g_n;
+}
+pub fn g_RuneCountInString(mut g_s: crate::go_string::Str) -> i64 {
+pub(crate) fn bytes_rune_count(bytes: &[u8]) -> i64 {
+    let mut count = 0i64;
+    let mut i = 0;
+    while i < bytes.len() {
+        i += crate::go_string::raw_rune(&bytes[i..]).1;
+        count += 1;
+    }
+    count
+}
+=== stock source sha256 ===
+3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54  <GOROOT>/src/unicode/utf8/utf8.go
+e2ead5deda366af6a63227244f4a5f17a4dc7b25d6fc67a6f296809be19225d6  <GOROOT>/src/unicode/utf8/utf8_test.go
+=== seven raw rounds ===
+PASS 1 go
+0 30 600000 13.678 0
+0 8192 163840000 2591.458 0
+1 30 320000 42.663 0
+1 8192 81920000 9171.657 1
+2 30 600000 79.801 0
+2 8192 163840000 20911.621 1
+callback 10 0
+PASS 1 prod-base
+0 30 600000 211.817 0
+0 8192 163840000 16172.869 0
+1 30 320000 82.882 2
+1 8192 81920000 13027.409 2
+2 30 600000 126.378 2
+2 8192 163840000 25394.481 2
+callback 10 6
+PASS 1 prod
+0 30 600000 72.729 0
+0 8192 163840000 18065.017 0
+1 30 320000 70.698 0
+1 8192 81920000 10917.001 0
+2 30 600000 97.897 0
+2 8192 163840000 26775.827 0
+callback 10 4
+PASS 2 prod
+0 30 600000 63.570 0
+0 8192 163840000 15775.044 0
+1 30 320000 73.187 0
+1 8192 81920000 11294.065 0
+2 30 600000 121.570 0
+2 8192 163840000 26044.358 0
+callback 10 4
+PASS 2 prod-base
+0 30 600000 64.965 0
+0 8192 163840000 15971.961 0
+1 30 320000 84.506 2
+1 8192 81920000 12282.995 2
+2 30 600000 228.493 2
+2 8192 163840000 26572.760 2
+callback 10 6
+PASS 2 go
+0 30 600000 14.443 0
+0 8192 163840000 2629.282 0
+1 30 320000 42.358 0
+1 8192 81920000 8577.495 1
+2 30 600000 87.170 0
+2 8192 163840000 21815.901 1
+callback 10 0
+PASS 3 go
+0 30 600000 22.378 0
+0 8192 163840000 2541.422 0
+1 30 320000 35.947 0
+1 8192 81920000 8631.691 1
+2 30 600000 85.398 0
+2 8192 163840000 22982.592 1
+callback 10 0
+PASS 3 prod-base
+0 30 600000 74.217 0
+0 8192 163840000 15830.738 0
+1 30 320000 89.969 2
+1 8192 81920000 12186.360 2
+2 30 600000 264.438 2
+2 8192 163840000 25304.437 2
+callback 10 6
+PASS 3 prod
+0 30 600000 92.574 0
+0 8192 163840000 20174.964 0
+1 30 320000 62.080 0
+1 8192 81920000 13340.401 0
+2 30 600000 103.157 0
+2 8192 163840000 24907.910 0
+callback 10 4
+PASS 4 prod
+0 30 600000 63.650 0
+0 8192 163840000 16214.252 0
+1 30 320000 72.569 0
+1 8192 81920000 13083.627 0
+2 30 600000 165.601 0
+2 8192 163840000 26621.838 0
+callback 10 4
+PASS 4 prod-base
+0 30 600000 115.724 0
+0 8192 163840000 14719.284 0
+1 30 320000 92.768 2
+1 8192 81920000 15450.892 2
+2 30 600000 127.362 2
+2 8192 163840000 25072.048 2
+callback 10 6
+PASS 4 go
+0 30 600000 13.153 0
+0 8192 163840000 2421.242 0
+1 30 320000 40.386 0
+1 8192 81920000 8593.537 1
+2 30 600000 73.883 0
+2 8192 163840000 22105.891 1
+callback 10 0
+PASS 5 go
+0 30 600000 13.357 0
+0 8192 163840000 2551.730 0
+1 30 320000 37.738 0
+1 8192 81920000 9449.653 1
+2 30 600000 86.693 0
+2 8192 163840000 26881.142 1
+callback 10 0
+PASS 5 prod-base
+0 30 600000 78.356 0
+0 8192 163840000 16996.045 0
+1 30 320000 152.007 2
+1 8192 81920000 13627.622 2
+2 30 600000 128.395 2
+2 8192 163840000 24887.092 2
+callback 10 6
+PASS 5 prod
+0 30 600000 69.354 0
+0 8192 163840000 16068.825 0
+1 30 320000 57.409 0
+1 8192 81920000 12182.484 0
+2 30 600000 98.365 0
+2 8192 163840000 25413.158 0
+callback 10 4
+PASS 6 prod
+0 30 600000 64.203 0
+0 8192 163840000 15783.685 0
+1 30 320000 64.642 0
+1 8192 81920000 11750.948 0
+2 30 600000 147.243 0
+2 8192 163840000 29979.872 0
+callback 10 4
+PASS 6 prod-base
+0 30 600000 74.133 0
+0 8192 163840000 17670.196 0
+1 30 320000 82.360 2
+1 8192 81920000 12260.900 2
+2 30 600000 125.005 2
+2 8192 163840000 26584.092 2
+callback 10 6
+PASS 6 go
+0 30 600000 14.125 0
+0 8192 163840000 2490.486 0
+1 30 320000 36.776 0
+1 8192 81920000 9131.961 1
+2 30 600000 70.879 0
+2 8192 163840000 20802.290 1
+callback 10 0
+PASS 7 go
+0 30 600000 21.419 0
+0 8192 163840000 2608.136 0
+1 30 320000 48.928 0
+1 8192 81920000 10717.170 1
+2 30 600000 70.276 0
+2 8192 163840000 21507.965 1
+callback 10 0
+PASS 7 prod-base
+0 30 600000 65.704 0
+0 8192 163840000 17448.612 0
+1 30 320000 87.756 2
+1 8192 81920000 14193.737 2
+2 30 600000 151.525 2
+2 8192 163840000 24065.800 2
+callback 10 6
+PASS 7 prod
+0 30 600000 70.599 0
+0 8192 163840000 17715.130 0
+1 30 320000 65.095 0
+1 8192 81920000 12580.217 0
+2 30 600000 116.124 0
+2 8192 163840000 25231.393 0
+callback 10 4

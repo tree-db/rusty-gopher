@@ -442,7 +442,7 @@ let mut g_n: i64 = Default::default();
 {
 let mut g_c: u8 = ((g_p).clone()).get(usize::try_from(g_n).expect("slice bound out of range"));
 if (g_c >= (128u8)) {
-return (g_n).wrapping_add(crate::p_b80db920fbbb25c9::g_RuneCountInString(({let _g_view_host = &((g_p).clone()); let _g_view_bound0 = g_n; _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)}).with_values(crate::go_string::Str::new)));
+return (g_n).wrapping_add(({let _g_view_host = &((g_p).clone()); let _g_view_bound0 = g_n; _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect("slice bound out of range")), None, None)}).with_values(crate::go_std::bytes_rune_count));
 }
 }
 }

@@ -2543,6 +2543,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.emitBorrowedRuneCount(n); code != "" {
+			return code
+		}
 		if p := e.c.plainStringRecover; p != nil && p.panics[n] {
 			return "crate::go_typed_panic::panic_builtin_str(" + e.eval(n.Args[0], nil) + ")"
 		}
