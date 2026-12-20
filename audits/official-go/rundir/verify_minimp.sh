@@ -225,6 +225,61 @@ for profile in debug release; do
   cmp -- "$format/go.stdout" "$format/$profile.stdout"
   cmp -- "$format/go.stderr" "$format/$profile.stderr"
 done
+# A mismatch is valid fmt behavior, but it must not admit a graph that
+# changes whether a Go call's effect occurs before an unordered trap.
+for kind in string float64; do
+  if [[ $kind == string ]]; then result='"abc"'; else result='-1.5'; fi
+  for shape in direct helper; do
+    name="order-$kind-$shape"
+    src="$scratch/$name"; own="$report/$name"
+    mkdir -- "$src" "$own"
+    cp -- "$module/go.mod" "$src/go.mod"
+    {
+      printf 'package main\nimport "fmt"\nfunc f() %s { fmt.Println("called"); return %s }\n' "$kind" "$result"
+      if [[ $shape == helper ]]; then
+        printf 'func formatted() string { return fmt.Sprintf("%%d", f()) }\nfunc main(){ var d int; _ = 1/d + len(formatted()) }\n'
+      else
+        printf 'func main(){ var d int; _ = 1/d + len(fmt.Sprintf("%%d", f())) }\n'
+      fi
+    } >"$src/main.go"
+    (cd "$src"; go build -p 1 -o "$scratch/go-$name" .)
+    go_status=0; GOTRACEBACK=none "$scratch/go-$name" >"$own/go.stdout" 2>"$own/go.stderr" || go_status=$?
+    printf '%s\n' "$go_status" >"$own/go.status"
+    printf 'called\n' | cmp - "$own/go.stdout"
+    printf 'panic: runtime error: integer divide by zero\n' | cmp - "$own/go.stderr"
+    test "$go_status" = 2
+    status=0
+    rejected="$scratch/rust-$name"
+    "$cli" translate --source "$src" --package . --tests omit --postprocess none --out "$rejected" >"$own/translate.stdout" 2>"$own/translate.stderr" || status=$?
+    printf '%s\n' "$status" >"$own/translate.status"
+    test "$status" = 2; test ! -s "$own/translate.stdout"
+    [[ ! -e "$rejected" && ! -L "$rejected" ]]
+    grep -Fq 'decimal format mismatch sibling expressions mix calls with potentially trapping operands' "$own/translate.stderr"
+  done
+done
+src="$scratch/sequenced-format"
+own="$report/sequenced-format"
+mkdir -- "$src" "$own"
+cp -- "$module/go.mod" "$src/go.mod"
+cat >"$src/main.go" <<'GO'
+package main
+import "fmt"
+func text() string { fmt.Println("string called"); return "abc" }
+func number() float64 { fmt.Println("float called"); return -1.5 }
+func formatted() string { return fmt.Sprintf("%d %d", text(), number()) }
+func main(){ x := formatted(); var d = 2; fmt.Println(6/d); fmt.Println(x) }
+GO
+(cd "$src"; go build -p 1 -o "$scratch/go-sequenced-format" .)
+"$scratch/go-sequenced-format" >"$own/go.stdout" 2>"$own/go.stderr"
+printf 'string called\nfloat called\n3\n%%!d(string=abc) %%!d(float64=-1.5)\n' | cmp - "$own/go.stdout"
+"$cli" translate --source "$src" --package . --tests omit --postprocess none --out "$scratch/rust-sequenced-format"
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$scratch/rust-sequenced-format"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$own/$profile.stdout" 2>"$own/$profile.stderr"
+  cmp -- "$own/go.stdout" "$own/$profile.stdout"
+  cmp -- "$own/go.stderr" "$own/$profile.stderr"
+done
+
 printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$report/PROVENANCE.txt"
 (cd "$report"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
 mv -- "$scratch/SHA256SUMS" "$report/"

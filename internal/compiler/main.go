@@ -330,6 +330,7 @@ type Compiler struct {
 	staticDeferProduction bool
 	staticDeferFrames     map[*ast.FuncDecl]staticDeferFrame
 	builtinPrintlnOrder   bool
+	localEmptyRecordArrayOrder bool
 
 	usesIntSliceHeaderPointer   bool
 	usesScalarPointers          bool
@@ -472,6 +473,7 @@ type Compiler struct {
 	utf8RuneOps                     utf8RuneOperation
 	utf8RuneCodecOrder              bool
 	paddedDecimalOrder              bool
+	decimalMismatchOrder            bool
 	paddedHexErrorOrder             bool
 	fnv64Order                      bool
 	usesPaddedDecimal               bool
@@ -591,6 +593,7 @@ type Compiler struct {
 	nominalStringerPrints map[*ast.CallExpr]*nominalStringerPrintSite
 	nominalTextErrors map[*ast.CallExpr]*types.Func
 	terminalTextPanicSites map[*ast.CallExpr]*ast.CallExpr
+	terminalIntegerPanicSites map[*ast.CallExpr]string
 	unprovedTextPanicSites map[*ast.CallExpr]bool
 	usesTerminalTextPanic bool
 
@@ -1364,6 +1367,7 @@ type Emitter struct {
 	ownedBuffers     map[*types.Var]bool
 	ownedBufferCalls map[*ast.CallExpr]ownedBufferCall
 	arraySlots       map[*types.Var]bool
+	localEmptyRecords *localEmptyRecordArrays
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
 	formatReporters  map[*types.Var]formatReporter
@@ -1544,6 +1548,9 @@ func (e Emitter) bound(x ast.Expr) string {
 }
 func (e Emitter) arrayType(t types.Type, n ast.Node) *types.Array {
 	if a, ok := t.(*types.Array); ok {
+		if e.localEmptyRecords != nil && e.localEmptyRecords.shape[n] && emptyRecordArray(t) != nil {
+			return a
+		}
 		if fixedIntArrayRank(a) > 1 {
 			return a
 		}
@@ -1561,6 +1568,9 @@ func (e Emitter) zero(t types.Type, n ast.Node) string {
 		return linkedIntListRustType + "::default()"
 	}
 	if a := e.arrayType(t, n); a != nil {
+		if e.localEmptyRecords != nil && e.localEmptyRecords.shape[n] && emptyRecordArray(t) != nil {
+			return fmt.Sprintf("[(); %d]", a.Len())
+		}
 		if fixedIntArrayRank(a) > 1 {
 			return "std::array::from_fn(|_| " + e.zero(a.Elem(), n) + ")"
 		}
@@ -1666,6 +1676,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return e.errorType()
 	}
 	if a := e.arrayType(t, n); a != nil {
+		if e.localEmptyRecords != nil && e.localEmptyRecords.shape[n] && emptyRecordArray(t) != nil {
+			return fmt.Sprintf("[(); %d]", a.Len())
+		}
 		return fmt.Sprintf("[%s; %d]", e.valueType(a.Elem(), n), a.Len())
 	}
 	if r, ok := t.(*types.Struct); ok {
@@ -2173,6 +2186,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.viewWithBounds(e.eval(n.X, nil), n, false)
 	case *ast.CompositeLit:
+		if e.localEmptyRecords != nil && e.localEmptyRecords.units[n] {
+			return "()"
+		}
 		if e.linkedIntListType(info.TypeOf(n)) {
 			return linkedIntListRustType + "::default()"
 		}
@@ -3580,6 +3596,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + initializer + ")"
 					}
 				case "panic":
+					if out := e.terminalIntegerPanic(n); out != "" {
+						return out
+					}
 					if out := e.terminalTextPanic(n); out != "" {
 						return out
 					}
@@ -5103,6 +5122,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.privateAdjacentRows = e.planPrivateAdjacentRows(f)
 	e.arraySlots = e.findArraySlots(f, sig)
+	e.localEmptyRecords = e.planLocalEmptyRecordArrays(f.Body)
 	e.stableStringIndexes = e.planStableLocalStringIndexes(f.Body)
 	e.endianTemps = nil
 	if len(e.arraySlots) != 0 && e.c.pkgs["encoding/binary"] == nil {
@@ -5481,6 +5501,7 @@ func (c *Compiler) emit() {
 	c.collectUTF8RuneCodecOrder()
 	c.collectNativeByteTrimOrder()
 	c.collectPaddedDecimalOrder()
+	c.collectDecimalMismatchOrder()
 	c.collectSharpDiagnosticOrder()
 	c.collectSharpStringSliceOrder()
 	c.collectFNV64Order()
@@ -5508,6 +5529,8 @@ func (c *Compiler) emit() {
 	c.collectStaticNominalStringMaps()
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
+	c.collectTerminalIntegerPanics()
+	c.collectLocalEmptyRecordArrayOrder()
 	c.collectHexDecodeStrings()
 	c.qualifyHexDecodeString()
 	c.collectTaggedErrors()

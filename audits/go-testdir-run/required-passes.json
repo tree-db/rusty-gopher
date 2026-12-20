@@ -1,0 +1,11 @@
+{
+  "schema": "rusty-gopher-go-testdir-required-passes/v1",
+  "cohorts": {
+    "cohort": [
+      "for.go",
+      "if.go",
+      "func.go"
+    ],
+    "supplement": []
+  }
+}
