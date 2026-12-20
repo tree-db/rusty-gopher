@@ -232,6 +232,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	}
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
+	if q := e.c.stockCallableTable; q != nil && q.variable == v {
+		return e.closedStockCallableGlobal(v, s)
+	}
 	t := v.Type()
 	if e.c.closedInitGlobal(v) {
 		leaf := "_rg_init_global_" + name(v.Name())
