@@ -14,6 +14,8 @@ func (e Emitter) markStreamIO(kind readerKind) {
 	switch kind {
 	case bufferedReader, bufferedWriter:
 		e.c.usesNativeBufio,e.c.usesShortWrite,e.c.usesWriterIO=true,true,true
+	case bufferedScanner:
+		e.c.usesBufferedScanner = true
 	case streamByteReader:
 		e.c.usesByteReader = true
 	case byteBuffer:
@@ -98,6 +100,8 @@ func (e Emitter) stdStreamCoercion(from, to readerKind) string {
 func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types.Func, receiver ast.Expr) (string, bool) {
 	var pkg, method string
 	switch kind {
+	case bufferedScanner:
+		return e.emitBufferedScannerMethod(call, sig, receiver), true
 	case bufferedReader:
 		pkg="bufio"
 		method=map[string]string{"Read":"read","ReadByte":"read_byte","ReadSlice":"read_slice","Buffered":"buffered","Size":"size"}[sig.Name()]

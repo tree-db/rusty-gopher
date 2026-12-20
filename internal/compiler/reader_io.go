@@ -26,6 +26,7 @@ const (
 	stringReader      readerKind = "StringReader"
 	bufferedReader readerKind = "BufferedReader"
 	bufferedWriter readerKind = "BufferedWriter"
+	bufferedScanner readerKind = "Scanner"
 )
 
 func (e Emitter) readerKind(t types.Type) readerKind {
@@ -79,6 +80,8 @@ func (e Emitter) readerKind(t types.Type) readerKind {
 		if isPtr {return bufferedReader}
 	case "bufio.Writer":
 		if isPtr {return bufferedWriter}
+	case "bufio.Scanner":
+		if isPtr { return bufferedScanner }
 	case "bytes.Reader":
 		if isPtr {
 			return bytesReader
@@ -180,14 +183,30 @@ func (e Emitter) ioSentinel(n *ast.SelectorExpr) string {
 		return ""
 	}
 	pkg, ok := e.p.Info.Uses[id].(*types.PkgName)
-	if !ok || pkg.Imported().Path() != "io" || e.c.pkgs["io"] != nil {
+	if !ok || e.c.pkgs[pkg.Imported().Path()] != nil ||
+		(pkg.Imported().Path() != "io" && pkg.Imported().Path() != "bufio") {
 		return ""
 	}
 	v, ok := e.p.Info.Uses[n.Sel].(*types.Var)
-	if !ok || v.Pkg() != pkg.Imported() || !goError(v.Type()) {
+	if !ok || v.Pkg() != pkg.Imported() || pkg.Imported().Scope().Lookup(v.Name()) != v || !goError(v.Type()) {
 		return ""
 	}
+	if pkg.Imported().Path() == "bufio" {
+		switch v.Name() {
+		case "ErrTooLong":
+			e.markStreamIO(bufferedScanner)
+			return "crate::go_io::scanner_err_too_long()"
+		case "ErrBadReadCount":
+			e.markStreamIO(bufferedScanner)
+			return "crate::go_io::scanner_err_bad_read_count()"
+		default:
+			return ""
+		}
+	}
 	switch v.Name() {
+	case "ErrNoProgress":
+		e.markStreamIO(bufferedScanner)
+		return "crate::go_io::scanner_err_no_progress()"
 	case "EOF":
 		e.c.usesReaderIO = true
 		return "crate::go_io::eof()"
@@ -300,6 +319,8 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 	}
 	var adapter string
 	switch p.Imported().Path() + "." + f.Name() {
+	case "bufio.NewScanner":
+		return e.emitScannerConstructor(n, f), true
  case "bufio.NewReader", "bufio.NewReaderSize", "bufio.NewWriter", "bufio.NewWriterSize":
   return e.emitBufioConstructor(n,f),true
 	case "bytes.NewReader":
@@ -461,7 +482,12 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			c.checkReadAllSource()
 		}
 		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)
-		c.files["src/go_io.rs"] = c.taggedIORuntime(c.emitNativeBufio(rt,top))
+		rt = c.emitNativeBufio(rt, top)
+		if c.usesBufferedScanner {
+			rt = c.emitBufferedScanner(rt)
+			stamp.Provided = append(stamp.Provided, bufferedScannerFeature)
+		}
+		c.files["src/go_io.rs"] = c.taggedIORuntime(rt)
  if c.usesNativeBufio {stamp.Provided=append(stamp.Provided,"bufio.Reader/Writer (typed buffered byte subset)")}
 	}
 	if c.usesStringRepeat {
