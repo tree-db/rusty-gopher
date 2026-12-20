@@ -57,24 +57,28 @@ class EvidenceControls(unittest.TestCase):
     def test_compile_rust_selects_installed_nondefault_pin(self):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d)
-            rust = out/"pinned/bin/rustc"
+            home = out/"custom-rustup-home"
+            rust = home/"toolchains/pinned/bin/rustc"
             rust.parent.mkdir(parents=True)
-            rust.write_text("#!/bin/sh\nprintf '%s\\n' 'rustc 1.93.1 (test)' 'host: x86_64-unknown-linux-gnu'\n")
+            rust.write_text("#!/bin/sh\n[ -z \"${RUSTUP_HOME+x}\" ] || exit 11\nprintf '%s\\n' 'rustc 1.93.1 (test)' 'host: x86_64-unknown-linux-gnu'\n")
             rust.chmod(0o755)
             proxy = out/"rustup"
             proxy.write_text("""#!/bin/sh
 [ "${0##*/}" = rustc ] && [ "$*" = "--print sysroot" ] || exit 7
 [ "$RUSTUP_TOOLCHAIN" = 1.93.1 ] && [ "$RUSTUP_AUTO_INSTALL" = 0 ] || exit 8
-printf '%s\\n' "${0%/*}/pinned"
+[ "$RUSTUP_HOME" = "${0%/*}/custom-rustup-home" ] || exit 9
+printf '%s\\n' "$RUSTUP_HOME/toolchains/pinned"
 """)
             proxy.chmod(0o755)
             wrapper = out/"rustc"
             wrapper.symlink_to(proxy)
             select = m["rust_toolchain"]
-            with mock.patch.object(m["shutil"], "which", return_value=str(wrapper)), \
+            with mock.patch.dict(select.__globals__["os"].environ, {"RUSTUP_HOME": str(home)}), \
+                 mock.patch.object(m["shutil"], "which", return_value=str(wrapper)), \
                  mock.patch.dict(select.__globals__, {"RUSTC_SHA": m["sha"](rust.read_bytes())}):
                 self.assertEqual(select(out, {"PATH": str(out), "RUSTUP_TOOLCHAIN": "other"}), rust)
-            with mock.patch.object(m["shutil"], "which", return_value=str(wrapper)):
+            with mock.patch.dict(select.__globals__["os"].environ, {"RUSTUP_HOME": str(home)}), \
+                 mock.patch.object(m["shutil"], "which", return_value=str(wrapper)):
                 with self.assertRaisesRegex(ValueError, "unexpected Rust compiler"):
                     select(out, {"PATH": str(out)})
 

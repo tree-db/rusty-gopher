@@ -200,6 +200,9 @@ def rust_toolchain(out, env):
     wrapper = shutil.which("rustc")
     require(wrapper, "stock Rust 1.93.1 is required for compile-only cases")
     probe = dict(env, RUSTUP_TOOLCHAIN="1.93.1", RUSTUP_AUTO_INSTALL="0")
+    # This locator may be a rustup proxy. Only the probe needs its configured home.
+    if "RUSTUP_HOME" in os.environ:
+        probe["RUSTUP_HOME"] = os.environ["RUSTUP_HOME"]
     q = subprocess.run([wrapper,"--print","sysroot"],env=probe,
                        check=True,capture_output=True,timeout=12)
     rust = Path(q.stdout.decode().strip())/"bin/rustc"
