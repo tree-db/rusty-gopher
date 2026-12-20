@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "goroutines.go",
+      "rust": "src/ported/goroutines.rs",
+      "package": "example.invalid/tourworkers",
+      "role": "production",
+      "sha256": "fc14efdc2346767fca0e6686c83b7a8eed175b9147661619c6281543cc3a174b"
+    }
+  ],
+  "not_selected": null
+}
