@@ -1,0 +1,10 @@
+package page
+
+func Clone(raw []byte) []byte {
+	c := append([]byte(nil), raw...)
+	return c
+}
+func Prefix(raw []byte, n int) []byte {
+	c := append([]byte(nil), raw[:n]...)
+	return c
+}

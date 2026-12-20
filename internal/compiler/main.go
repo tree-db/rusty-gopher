@@ -2873,7 +2873,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if e.c.defaultByteSpread[n] {
 			e.checkNamedPanicOperands(n.Args, "default byte spread operands mix calls with potentially trapping operands")
-			host := e.eval(n.Args[0], info.TypeOf(n))
+			var host string
+			if typedNilByteAppend(e.p, n) {
+				host = "crate::go_slice::Slice::<u8>::default()"
+			} else {
+				host = e.eval(n.Args[0], info.TypeOf(n))
+			}
 			tail := e.evalReadOnlySlice(n.Args[1], info.TypeOf(n))
 			return "(" + host + ").append_slice(" + tail + ", 1, false)"
 		}

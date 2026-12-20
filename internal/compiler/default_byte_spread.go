@@ -38,7 +38,24 @@ func collectDefaultByteSpreadBody(p *Package, body *ast.BlockStmt) []*ast.CallEx
 		}
 		return id, v
 	}
+	// This returns an observed local/parameter, not merely a variable
+	// with a matching name; the bound has no calls or nested reads.
+	prefixSource := func(x ast.Expr) *types.Var {
+		view, _ := ast.Unparen(x).(*ast.SliceExpr)
+		if view == nil || view.Slice3 || view.Low != nil || view.Max != nil || view.High == nil ||
+			!exactFixtureBytes(info.TypeOf(view)) {
+			return nil
+		}
+		_, tail := local(view.X)
+		_, bound := local(view.High)
+		if tail == nil || !exactFixtureBytes(tail.Type()) ||
+			bound == nil && info.Types[view.High].Value == nil {
+			return nil
+		}
+		return tail
+	}
 	seeds := map[*types.Var]bool{}
+	var fresh []*ast.CallExpr
 	uses := map[*ast.Ident]bool{}
 	calls := map[*ast.CallExpr]*types.Var{}
 	supported := true
@@ -58,7 +75,8 @@ func collectDefaultByteSpreadBody(p *Package, body *ast.BlockStmt) []*ast.CallEx
 				}
 			}
 		case *ast.AssignStmt:
-			if q.Tok != token.ASSIGN || len(q.Lhs) != 1 || len(q.Rhs) != 1 {
+			if q.Tok != token.ASSIGN && q.Tok != token.DEFINE ||
+				len(q.Lhs) != 1 || len(q.Rhs) != 1 {
 				break
 			}
 			id, dst := local(q.Lhs[0])
@@ -66,22 +84,28 @@ func collectDefaultByteSpreadBody(p *Package, body *ast.BlockStmt) []*ast.CallEx
 			if dst == nil || !exactFixtureBytes(dst.Type()) || call == nil || len(call.Args) != 2 || !call.Ellipsis.IsValid() {
 				break
 			}
+			if q.Tok == token.DEFINE {
+				if typedNilByteAppend(p, call) && exactFixtureBytes(info.TypeOf(call.Args[1])) {
+					_, whole := local(call.Args[1])
+					if whole != nil || prefixSource(call.Args[1]) != nil {
+						// Nil is evaluated without effects. An empty tail
+						// preserves nil. A nonempty tail cannot share
+						// backing with this new result: pinned Go walk
+						// emits growslice followed by the source copy.
+						// The same verified allocator policy preserves
+						// cap, so later views and escapes are allowed.
+						fresh = append(fresh, call)
+					}
+				}
+				break
+			}
 			fun, _ := call.Fun.(*ast.Ident)
 			if fun == nil || info.Uses[fun] != types.Universe.Lookup("append") || !exactFixtureBytes(info.TypeOf(call)) {
 				break
 			}
 			first, receiver := local(call.Args[0])
-			view, _ := ast.Unparen(call.Args[1]).(*ast.SliceExpr)
-			if receiver != dst || view == nil || view.Slice3 || view.Low != nil || view.Max != nil || view.High == nil ||
-				!exactFixtureBytes(info.TypeOf(view)) {
-				break
-			}
-			_, tail := local(view.X)
-			_, bound := local(view.High)
-			// Only a distinct byte-slice local/parameter and a pure
-			// integer bound; no dynamic construction, adapters or calls.
-			if tail == nil || tail == dst || !exactFixtureBytes(tail.Type()) ||
-				bound == nil && info.Types[view.High].Value == nil {
+			tail := prefixSource(call.Args[1])
+			if receiver != dst || tail == nil || tail == dst {
 				break
 			}
 			uses[id], uses[first] = true, true
@@ -89,8 +113,11 @@ func collectDefaultByteSpreadBody(p *Package, body *ast.BlockStmt) []*ast.CallEx
 		}
 		return supported
 	})
-	if !supported || len(calls) == 0 || len(seeds) == 0 {
+	if !supported {
 		return nil
+	}
+	if len(calls) == 0 || len(seeds) == 0 {
+		return fresh
 	}
 	up := parentNodes(body)
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -120,7 +147,7 @@ func collectDefaultByteSpreadBody(p *Package, body *ast.BlockStmt) []*ast.CallEx
 		delete(seeds, v) // aliases, other writes, capacity/views and mixed appends
 		return true
 	})
-	var qualified []*ast.CallExpr
+	qualified := fresh
 	for call, dst := range calls {
 		if seeds[dst] {
 			qualified = append(qualified, call)
