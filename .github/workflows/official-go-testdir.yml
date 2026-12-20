@@ -9,6 +9,8 @@ on:
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
       - 'scripts/verify/verify-official-func7.sh'
       - 'scripts/verify/verify-official-compos-controls.sh'
+      - 'scripts/verify/verify-readable-private-bridge.sh'
+      - 'oracle/readable-private-bridge/**'
       - 'scripts/verify/verify-default-int-package-swaps.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
