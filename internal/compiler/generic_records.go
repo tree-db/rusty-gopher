@@ -147,7 +147,7 @@ func (c *Compiler) collectRecords() {
 				case *types.Named:
 					if template := c.recordByOrigin[t.Origin()]; template != nil && t.TypeArgs().Len() > 0 {
 						for i := 0; i < t.TypeArgs().Len(); i++ {
-							if plan := c.zeroFieldWordOwner(t.Origin()); plan != nil && !plan.supportsWord(t.TypeArgs().At(i)) {
+							if plan := c.zeroFieldWordOwner(t.Origin()); plan != nil && !c.zeroFieldWordOwnerType(t.Origin(), t.TypeArgs().At(i)) {
 								c.bad(pos.Pos(), "unsupported", "zero-field generic method requires an exact representable builtin integer")
 							}
 							if !c.checkPlainRecord(t.TypeArgs().At(i), false) {

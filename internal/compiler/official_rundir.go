@@ -46,6 +46,12 @@ var officialRundirCases = map[string][][]rundirFile{
 		{{"d.go", "d", "test/d", "fc3b28fbc6b5238e5c786310953652c19bd1c6c12b1ec04099314d583313471f"}},
 		{{"main.go", "main", "main", "30488a7810417dc0b992507695501174565950a1ee8787b5817a56529b300669"}},
 	},
+	"issue50598": {
+		{{"a0.go", "a0", "test/a0", "05311580fda408b1b6de769bd9518d28a45c8063883e9475be8b1b7cd3aa914d"}},
+		{{"a1.go", "a1", "test/a1", "d0b5120b25325aaf12e7a512d45a163b15898bc1e5454b2c4c7d9fabd167f86d"}},
+		{{"a2.go", "a2", "test/a2", "2044913b6638837c393c5e9ae903ebe816b5eaf6b22ac06e29470c6d17d22a70"}},
+		{{"main.go", "main", "main", "eb17d828f82ee10b501329c741b2b8842390bbca732055e764c71541841d7bb9"}},
+	},
 	"minimp": {
 		{{"a.go", "a", "test/a", "fc647360c3a9cdef19a450e3eea38c1c207f7710b8925abf8f9bb1ffb389a8a3"}},
 		{{"main.go", "main", "main", "5b4e81937a100b95562e4c2fc98df267f583d9a4d52e24332a76bec328b7d0a0"}},
@@ -89,7 +95,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select dedup, factimp, issue48094, issue49524, issue50121b, minimp, valimp, or structinit")
+		fail("official-rundir", "select dedup, factimp, issue48094, issue49524, issue50121b, issue50598, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -118,6 +124,9 @@ func loadOfficialRundir(src, name string) *Compiler {
 		fail("official-rundir", "source must identify the current Go toolchain test/typeparam")
 	}
 	driver := "a9479d7c22dbe82085d58f275f1d94aa1b9caab62b8d5507762a10a3696a4e4b"
+	if name == "issue50598" {
+		driver = "c367e24723070d9d4b38599e0b89ab697cd10cc4f07b3d5afacc0c182e789a89"
+	}
 	if name == "dedup" {
 		driver = "26238b8e57489ab613d5053aa9435948813268e8f018e38b3f07487f284f082c"
 		rundirRead(filepath.Join(root, name+".out"), "a8c8704687490f20e1992b9d6a9578237617ebd0894ee14f5682acea27e3845a")
