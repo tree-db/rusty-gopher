@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "pipeline/sqfan.go",
+      "rust": "src/ported/pipeline/sqfan.rs",
+      "package": "command-line-arguments",
+      "role": "production",
+      "sha256": "f7265dafcddc7484b66998c1257820fd69f270a0e34bd4dfcd1a754fd60dd41a"
+    }
+  ],
+  "not_selected": null
+}

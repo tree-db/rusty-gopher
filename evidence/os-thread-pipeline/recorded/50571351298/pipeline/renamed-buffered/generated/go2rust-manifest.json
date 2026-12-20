@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "pipeline/buffered.go",
+      "rust": "src/ported/pipeline/buffered.rs",
+      "package": "command-line-arguments",
+      "role": "production",
+      "sha256": "15a8b77f9cb9ff9345a613e0b98f13b9280bce2d82824941f3b6f6023ef03418"
+    }
+  ],
+  "not_selected": null
+}
