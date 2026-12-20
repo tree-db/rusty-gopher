@@ -17,7 +17,7 @@ type staticDeferFrame struct {
 // supported adapter, so operand ordering must not depend on declaration
 // order or on having a defer statement in the caller itself.
 func (c *Compiler) collectStaticDeferOrder() {
-	println := types.Universe.Lookup("println")
+	print, println := types.Universe.Lookup("print"), types.Universe.Lookup("println")
 	for _, path := range c.keys() {
 		p := c.pkgs[path]
 		for _, file := range p.Files {
@@ -28,8 +28,11 @@ func (c *Compiler) collectStaticDeferOrder() {
 				ast.Inspect(file, func(n ast.Node) bool {
 					if call, ok := n.(*ast.CallExpr); ok {
 						id, _ := ast.Unparen(call.Fun).(*ast.Ident)
-						if id != nil && p.Info.ObjectOf(id) == println {
-							c.builtinPrintlnOrder = true
+						if id != nil {
+							obj := p.Info.ObjectOf(id)
+							if obj == print || obj == println {
+								c.builtinPrintlnOrder = true
+							}
 						}
 					}
 					return !c.builtinPrintlnOrder

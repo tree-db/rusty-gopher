@@ -3551,6 +3551,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					}
 				case "println":
 					return e.builtinPrintln(n)
+				case "print":
+					return e.builtinDebugPrint(n, false)
 				case "delete", "clear":
 					if len(n.Args) > 0 {
 						if m := e.mapType(info.TypeOf(n.Args[0]), n); m != nil {
