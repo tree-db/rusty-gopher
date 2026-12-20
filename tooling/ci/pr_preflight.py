@@ -17,11 +17,16 @@ def check(ok, detail):
         raise ValueError(detail)
 
 
-def git(repo, *args, accepted=(0,)):
+def candidate_env():
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return env
+
+
+def git(repo, *args, accepted=(0,)):
     result = subprocess.run(
         ["git", "--no-replace-objects", "-C", str(repo), *args],
-        env=env, capture_output=True, text=True, check=False,
+        env=candidate_env(), capture_output=True, text=True, errors="surrogateescape", check=False,
     )
     check(result.returncode in accepted,
           f"git {' '.join(args)} returned {result.returncode}: {result.stderr.strip()}")
@@ -34,7 +39,16 @@ def identity(repo, candidate, base, batch_head, members):
     check(len(set(members)) == len(members), "duplicate member SHA")
     check(Path(git(repo, "rev-parse", "--show-toplevel").stdout.strip()).resolve() == repo,
           "candidate directory must be the checkout root")
-    check(not git(repo, "status", "--porcelain=v1", "--untracked-files=all",
+    check(git(repo, "rev-parse", "--is-shallow-repository").stdout.strip() == "false",
+          "candidate requires complete Git history")
+    # In -v output an ordinary cached path has tag H; lowercase denotes
+    # assume-unchanged, S denotes skip-worktree, and other tags are unexpected.
+    entries = git(repo, "ls-files", "-v", "-z").stdout.split("\0")
+    check(entries[-1] == "" and len(entries) > 1 and
+          all(entry.startswith("H ") and len(entry) > 2 for entry in entries[:-1]),
+          "candidate index contains nonordinary path flags")
+    check(not git(repo, "-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false",
+                  "status", "--porcelain=v1", "--untracked-files=all",
                   "--ignored=matching").stdout, "candidate checkout is not pristine")
     fields = git(repo, "show", "-s", "--format=%H %T %P", "HEAD").stdout.split()
     check(len(fields) == 4 and fields[0] == candidate and fields[2:] == [base, batch_head],
@@ -66,7 +80,7 @@ def run(repo, output, candidate, base, batch_head, members):
             with (output / (key + ".log")).open("wb") as log:
                 completed = subprocess.run(
                     [sys.executable, "-IB", str(repo / "tooling/ci/check.py"), key, str(cli)],
-                    cwd=repo, stdout=log, stderr=subprocess.STDOUT, check=False,
+                    cwd=repo, env=candidate_env(), stdout=log, stderr=subprocess.STDOUT, check=False,
                 )
             states[key] = completed.returncode
             check(completed.returncode == 0, f"{key} failed; see {log.name}")

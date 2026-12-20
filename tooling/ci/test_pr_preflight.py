@@ -1,10 +1,12 @@
 """Policy and receipt tests using disposable Git graphs and a command double."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 module = Path(__file__).with_name("pr_preflight.py")
 spec = importlib.util.spec_from_file_location("pr_preflight", module)
@@ -93,8 +95,41 @@ class Tests(unittest.TestCase):
         self.assertTrue((self.report / "go.log").is_file())
         self.assertTrue((self.report / "parity.log").is_file())
 
+    def test_untrusted_inventory_observations_refuse_before_execution(self):
+        ordinary = preflight.git
+        cases = (
+            (("rev-parse", "--is-shallow-repository"), "true\n", "complete Git history"),
+            (("ls-files", "-v", "-z"), "h tooling/ci/check.py\0", "nonordinary path flags"),
+            (("ls-files", "-v", "-z"), "S tooling/ci/check.py\0", "nonordinary path flags"),
+            (("ls-files", "-v", "-z"), "H tooling/ci/check.py", "nonordinary path flags"),
+        )
+        for observation, data, diagnostic in cases:
+            with self.subTest(observation=observation, data=data):
+                def observed(repo, *args, **kwargs):
+                    if args == observation:
+                        return subprocess.CompletedProcess(args, 0, data, "")
+                    return ordinary(repo, *args, **kwargs)
+                with patch.object(preflight, "git", side_effect=observed):
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        self.run_preflight()
+                self.assertFalse(self.report.exists())
+
+    def test_scrubbed_git_environment_for_every_command(self):
+        original = subprocess.run
+        commands = []
+        def observe(cmd, *args, **kwargs):
+            env = kwargs["env"]
+            self.assertEqual({k: v for k, v in env.items() if k.startswith("GIT_")},
+                             {"GIT_NO_REPLACE_OBJECTS": "1"})
+            if cmd[0] != "git":
+                commands.append(cmd[-2])
+            return original(cmd, *args, **kwargs)
+        with patch.dict(os.environ, {"GIT_TRACE": "0"}):
+            with patch.object(preflight.subprocess, "run", side_effect=observe):
+                self.assertEqual(self.run_preflight()["result"], "passed-local-only")
+        self.assertEqual(commands, ["go", "parity"])
+
     def test_failure_cannot_pass_or_skip_into_parity(self):
-        from unittest.mock import patch
         original = subprocess.run
         def fail_go(cmd, *args, **kwargs):
             if cmd[0] != "git":
