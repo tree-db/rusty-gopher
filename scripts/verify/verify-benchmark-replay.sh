@@ -121,12 +121,18 @@ p.write_text(s)
 PY
 for profile in debug release; do
  flags=(); if [[ "$profile" == release ]]; then flags+=(--release); fi
- native rust test --offline --locked --lib "${flags[@]}" -- --ignored --nocapture >"$w/$profile.visits" 2>&1
- python3 - "$w/$profile.visits" <<'PY'
+ # Keep libtest's stdout progress out of the Rust stderr evidence.
+ # Across workers it can bisect a formatted eprintln between its label
+ # and number. This is an iteration receipt, not a timing test.
+ native rust test --offline --locked --lib "${flags[@]}" -- --ignored --nocapture --test-threads=1 \
+   >"$w/$profile.visits.stdout" 2>"$w/$profile.visits.stderr"
+ python3 - "$w/$profile.visits.stderr" "$profile" <<'PY'
 import re, sys
-s=open(sys.argv[1]).read()
-for label in ("Read","From"):
-    assert [int(x) for x in re.findall("RG_VISIT_"+label+r"=(\d+)",s)]==list(range(7))
+from pathlib import Path
+s = Path(sys.argv[1]).read_bytes()
+for label in (b"Read", b"From"):
+    actual = [int(x) for x in re.findall(rb"(?m)^RG_VISIT_"+label+rb"=(\d+)$", s)]
+    assert actual == list(range(7)), (sys.argv[2], label, actual)
 PY
 done
 python3 - "$w/rust/src/ported/varint_test.rs" <<'PY'

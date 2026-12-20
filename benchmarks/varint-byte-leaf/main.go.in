@@ -1,0 +1,31 @@
+package main
+import ("bytes";"fmt";"os";"strconv";"time"; v "github.com/multiformats/go-varint")
+func allocInput(k string,j int) []byte {
+ n:=map[string]int{"one":1,"two":2,"five":5,"nine":9,"short":7,"nonminimal":4,"overflow":9,"offset":5}[k]
+ b:=make([]byte,n)
+ for i:=0;i<n;i++ { b[i]=byte((i*17+j*11)&127)|128 }
+ b[n-1]=byte((j*11)%127+1)
+ if k=="short"||k=="overflow" { b[n-1]|=128 }
+ if k=="nonminimal" { b[n-1]=0 }
+ if k=="offset" { c:=make([]byte,n+12); copy(c[4:],b); b=c[4:4+n:4+n+3] }
+ return b
+}
+func main(){
+ k:=os.Args[1]; n,_:=strconv.Atoi(os.Args[2]); var a [64][]byte
+ if k=="stream1"||k=="stream5"{
+  step:="one";if k=="stream5"{step="five"}
+  var a [64][]byte;for i:=range a {a[i]=allocInput(step,i)}
+  var raw []byte;for i:=0;i<n;i++{raw=append(raw,a[i&63]...)}
+  rd:=bytes.NewReader(raw);var sum uint64;t:=time.Now()
+  for i:=0;i<n;i++{v,e:=v.ReadUvarint(rd);if e!=nil{panic(e)};sum+=v}
+  fmt.Println(time.Since(t).Nanoseconds(),sum);return
+ }
+ for i:=range a {a[i]=allocInput(k,i)}
+ var sum uint64; start:=time.Now()
+ for i:=0;i<n;i++ {
+  x,m,e:=v.FromUvarint(a[i&63]); var code uint64
+  switch e {case nil: case v.ErrUnderflow:code=1;case v.ErrNotMinimal:code=2;case v.ErrOverflow:code=3;default:panic(e)}
+  sum+=x^uint64(m)^code
+ }
+ fmt.Println(time.Since(start).Nanoseconds(),sum)
+}

@@ -23,12 +23,12 @@ let mut g_n: i64 = crate::go_std::put_uvarint((g_buf).clone(), (g_num as u64));
 return {let _g_view_host = &((g_buf).clone()); let _g_view_bound1 = g_n; _g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)};
 }
 pub fn g_FromUvarint(mut g_buf: crate::go_slice::Slice<u8>) -> (u64, i64, Option<std::rc::Rc<crate::go_string::Str>>) {
+g_buf.with_values(|_g_leaf_bytes| {
 let mut g_x: u64 = Default::default();
 let mut g_s: u64 = Default::default();
 {
-let _grange = (g_buf).clone();
-'go_loop_1461: for _gri in 0.._grange.len() {
-let _grvalue = _grange.get(_gri as usize);
+'go_loop_1461: for (_g_offset, _grvalue) in _g_leaf_bytes.iter().copied().enumerate() {
+let _gri = _g_offset as i64;
 let mut g_i = _gri;
 let mut g_b = _grvalue;
 {
@@ -51,6 +51,7 @@ g_s = g_s.wrapping_add((7u64));
 }
 }
 return ((0u64), (0i64), crate::p_487ce9926e325353::g_ErrUnderflow.with(|_g_global| _g_global.clone()));
+})
 }
 pub fn g_ReadUvarint(mut g_r: crate::go_io::ByteReader) -> (u64, Option<std::rc::Rc<crate::go_string::Str>>) {
 let mut g_x: u64 = Default::default();
