@@ -1,0 +1,31 @@
+package page
+
+import "testing"
+
+func TestFreshNilAppendByteViews(t *testing.T) {
+	raw := make([]byte, 9)
+	raw[0] = 0xf0
+	raw[8] = 0x88
+	q := Clone(raw)
+	if q == nil || len(q) != 9 || cap(q) != 16 {
+		t.Fatal("wrong stock nonempty header")
+	}
+	wide := q[:16]
+	if wide[9] != 0 || wide[15] != 0 {
+		t.Fatal("rounded capacity must be backed and zeroed")
+	}
+	q[0] = 7
+	raw[8] = 0x99
+	if raw[0] != 0xf0 || q[8] != 0x88 {
+		t.Fatal("clone and source aliased")
+	}
+	c := Prefix(raw[:1], 9)
+	if len(c) != 9 || cap(c) != 16 || c[8] != 0x99 {
+		t.Fatal("prefix must read up to source capacity, not source length")
+	}
+	empty := Clone(make([]byte, 0))
+	zero := Prefix(raw, 0)
+	if empty != nil || zero != nil || cap(empty) != 0 || cap(zero) != 0 {
+		t.Fatal("zero-length append must preserve nil")
+	}
+}
