@@ -5243,6 +5243,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	} else if e.staticDefers {
 		code = "let mut _g_defers = crate::go_defer::Defers::default();\n" + code
 	}
+	if !isHarness && e.isSmallReceiverEndianLeaf(f, sig) {
+		prefix = "#[inline]\n" + prefix
+	}
 	// Permit cross-crate inlining of a thin fixed-width serializer, without
 	// marking enclosing loops or unrelated functions for inline expansion.
 	if !isHarness && len(f.Body.List) == 1 {
