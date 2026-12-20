@@ -224,6 +224,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	if out, leaf, ok := e.unusedZeroTestBytes(v, s); ok {
 		return out, leaf, true
 	}
+	if data, ok := e.p.externalStringInits[v]; ok {
+		return e.emitExternalStringInit(v, data)
+	}
 	if plan := e.p.externalTables[v]; plan != nil {
 		return e.externalTableDecl(v, plan)
 	}
