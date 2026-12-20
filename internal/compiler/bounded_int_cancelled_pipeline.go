@@ -8,27 +8,54 @@ import (
 	"strings"
 )
 
-// sqdone2-style cancellation retires one unique output receiver. The
-// finished sink is the only consumer, so an output send and a receive
-// from closed(done) cannot both be ready. Disconnection wakes existing
-// blocked sends and also makes future sends discard their value.
+// These closed graphs retire one unique output receiver on close(done).
+// With draining forwarders (sqdone2), retirement discards the sends.
+// With returning workers (sqdone3), retirement cascades upstream:
+// each forwarder drops its sole mapper receiver, waking that mapper.
+// There can be simultaneous readiness on an internal Go select in the
+// latter case; it occurs only after the last observed output, and all
+// remaining work and channels are finite, private and effect-free.
 func (a *boundedChannels) bindIntCancelledPipeline(main *ast.FuncDecl) map[*ast.FuncDecl]string {
 	st := main.Body.List
 	if len(st) < 6 || len(st) > 13 {
 		return nil
 	}
-	end := len(st) - 4
-	source, genCall := a.pipeBinding(st[0])
+	signal := a.pipeSignalMake(st[0])
+	cascade := signal != nil
+	genIndex, mapStart, mapEnd, mergeIndex, printIndex := 0, 1, len(st)-4, len(st)-3, len(st)-2
+	if cascade {
+		d, ok := st[1].(*ast.DeferStmt)
+		if !ok || !a.pipeCloseCall(d.Call, signal) {
+			return nil
+		}
+		genIndex, mapStart, mapEnd, mergeIndex, printIndex = 2, 3, len(st)-2, len(st)-2, len(st)-1
+	} else {
+		signal = a.pipeSignalMake(st[mapEnd])
+		if signal == nil || !a.pipeClosed(st[len(st)-1], signal) {
+			return nil
+		}
+	}
+	source, genCall := a.pipeBinding(st[genIndex])
 	gen := a.pipeCall(genCall)
-	if gen == nil || a.funcs[gen] == main || len(genCall.Args) > 4096 {
+	if gen == nil || a.funcs[gen] == main {
 		return nil
 	}
-	genCode, ok := a.pipeInlineBufferedSource(gen)
+	args := genCall.Args
+	if cascade {
+		if len(args) == 0 || a.v(args[0], false) != signal {
+			return nil
+		}
+		args = args[1:]
+	}
+	if len(args) > 4096 {
+		return nil
+	}
+	genCode, ok := a.pipeInlineBufferedSource(gen, cascade)
 	if !ok {
 		return nil
 	}
 	var numbers []string
-	for _, x := range genCall.Args {
+	for _, x := range args {
 		n, ok := workerConstInt(a.e.p, x)
 		if !ok {
 			return nil
@@ -36,15 +63,13 @@ func (a *boundedChannels) bindIntCancelledPipeline(main *ast.FuncDecl) map[*ast.
 		numbers = append(numbers, fmt.Sprintf("%di64", n))
 	}
 
-	signal := a.pipeSignalMake(st[end])
-	output, mergeCall := a.pipeBinding(st[end+1])
+	output, mergeCall := a.pipeBinding(st[mergeIndex])
 	merge := a.pipeCall(mergeCall)
-	if signal == nil || merge == nil || merge == gen || a.funcs[merge] == main ||
-		len(mergeCall.Args) != end || a.v(mergeCall.Args[0], false) != signal ||
-		!a.pipeClosed(st[end+3], signal) {
+	if merge == nil || merge == gen || a.funcs[merge] == main ||
+		len(mergeCall.Args) != 1+mapEnd-mapStart || a.v(mergeCall.Args[0], false) != signal {
 		return nil
 	}
-	print := closeWorkerCall(st[end+2])
+	print := closeWorkerCall(st[printIndex])
 	if print == nil || print.Ellipsis.IsValid() || len(print.Args) != 1 ||
 		!plainPrintlnIdentity(a.e.c.standardImportedFunc(a.e.p, print)) {
 		return nil
@@ -53,7 +78,7 @@ func (a *boundedChannels) bindIntCancelledPipeline(main *ast.FuncDecl) map[*ast.
 	if r == nil || a.v(r.X, false) != output {
 		return nil
 	}
-	mergeCode, ok := a.pipeMergeSchedule(merge, true)
+	mergeCode, ok := a.pipeMergeSchedule(merge, true, cascade)
 	if !ok {
 		return nil
 	}
@@ -61,18 +86,35 @@ func (a *boundedChannels) bindIntCancelledPipeline(main *ast.FuncDecl) map[*ast.
 	var mapper *types.Func
 	maps := map[*types.Var]bool{}
 	var order []*types.Var
-	for _, stmt := range st[1:end] {
+	for _, stmt := range st[mapStart:mapEnd] {
 		v, call := a.pipeBinding(stmt)
 		fn := a.pipeCall(call)
-		if v == nil || fn == nil || fn == gen || fn == merge || a.funcs[fn] == main ||
-			len(call.Args) != 1 || a.v(call.Args[0], false) != source || mapper != nil && fn != mapper {
+		if v == nil || fn == nil || fn == gen || fn == merge || a.funcs[fn] == main || mapper != nil && fn != mapper {
+			return nil
+		}
+		callArgs := call.Args
+		if cascade {
+			if len(callArgs) != 2 || a.v(callArgs[0], false) != signal {
+				return nil
+			}
+			callArgs = callArgs[1:]
+		}
+		if len(callArgs) != 1 || a.v(callArgs[0], false) != source {
 			return nil
 		}
 		mapper = fn
 		order = append(order, v)
 		maps[v] = true
 	}
-	mapCode, ok := a.pipeMapperSchedule(mapper, true)
+	if mapper == nil {
+		return nil
+	}
+	var mapCode string
+	if cascade {
+		mapCode, ok = a.pipeStoppingMapper(mapper)
+	} else {
+		mapCode, ok = a.pipeMapperSchedule(mapper, true)
+	}
 	if !ok {
 		return nil
 	}
@@ -139,13 +181,27 @@ func (a *boundedChannels) pipeSignalMake(st ast.Stmt) *types.Var {
 	return v
 }
 
-func (a *boundedChannels) pipeInlineBufferedSource(f *types.Func) (string, bool) {
-	sig := a.pipeResult(f, true)
+func (a *boundedChannels) pipeInlineBufferedSource(f *types.Func, cascade bool) (string, bool) {
+	var input *types.Var
+	if cascade {
+		sig := f.Type().(*types.Signature)
+		if !sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 1 ||
+			!pipeSignalType(sig.Params().At(0).Type(), types.RecvOnly) || !pipeIntChan(sig.Results().At(0).Type(), true) {
+			return "", false
+		}
+		// The body proof below never observes the signal parameter.
+		input = sig.Params().At(1)
+	} else {
+		sig := a.pipeResult(f, true)
+		if sig == nil {
+			return "", false
+		}
+		input = sig.Params().At(0)
+	}
 	st := a.funcs[f].Body.List
-	if sig == nil || len(st) != 4 {
+	if len(st) != 4 {
 		return "", false
 	}
-	input := sig.Params().At(0)
 	s, ok := types.Unalias(input.Type()).(*types.Slice)
 	if !ok || !types.Identical(s.Elem(), types.Typ[types.Int]) {
 		return "", false
@@ -176,37 +232,78 @@ func (a *boundedChannels) pipeInlineBufferedSource(f *types.Func) (string, bool)
 		a.pipeName(f), pipeRustReceiver), true
 }
 
-func (a *boundedChannels) pipeDroppingForward(st ast.Stmt, input, out, signal *types.Var) bool {
+func (a *boundedChannels) pipeCancellationSend(st ast.Stmt, input, out, signal *types.Var, stop bool) (*types.Var, ast.Expr) {
 	r, ok := st.(*ast.RangeStmt)
 	if !ok || r.Tok != token.DEFINE || r.Value != nil || a.v(r.X, false) != input || len(r.Body.List) != 1 {
-		return false
+		return nil, nil
 	}
 	item := a.v(r.Key, true)
 	sel, ok := r.Body.List[0].(*ast.SelectStmt)
 	if item == nil || !ok || len(sel.Body.List) != 2 {
-		return false
+		return nil, nil
 	}
-	send, cancel := false, false
+	var payload ast.Expr
+	cancel := false
 	for _, stmt := range sel.Body.List {
 		arm := stmt.(*ast.CommClause)
-		if len(arm.Body) != 0 {
-			return false
-		}
 		switch comm := arm.Comm.(type) {
 		case *ast.SendStmt:
-			if send || a.v(comm.Chan, false) != out || a.v(comm.Value, false) != item {
-				return false
+			if payload != nil || a.v(comm.Chan, false) != out || len(arm.Body) != 0 {
+				return nil, nil
 			}
-			send = true
+			payload = comm.Value
 		case *ast.ExprStmt:
 			r := closeWorkerRecv(comm.X)
 			if cancel || r == nil || a.v(r.X, false) != signal {
-				return false
+				return nil, nil
+			}
+			if stop {
+				if len(arm.Body) != 1 {
+					return nil, nil
+				}
+				ret, ok := arm.Body[0].(*ast.ReturnStmt)
+				if !ok || len(ret.Results) != 0 {
+					return nil, nil
+				}
+			} else if len(arm.Body) != 0 {
+				return nil, nil
 			}
 			cancel = true
 		default:
-			return false
+			return nil, nil
 		}
 	}
-	return send && cancel
+	if payload == nil || !cancel {
+		return nil, nil
+	}
+	return item, payload
+}
+
+func (a *boundedChannels) pipeStoppingMapper(f *types.Func) (string, bool) {
+	sig := f.Type().(*types.Signature)
+	st := a.funcs[f].Body.List
+	if sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 1 ||
+		!pipeSignalType(sig.Params().At(0).Type(), types.RecvOnly) || !pipeIntChan(sig.Params().At(1).Type(), true) ||
+		!pipeIntChan(sig.Results().At(0).Type(), true) || len(st) != 3 {
+		return "", false
+	}
+	out, cap := a.workerQueue(st[0], types.Typ[types.Int])
+	worker := a.pipeGoBody(st[1])
+	if out == nil || cap != 0 || len(worker) != 2 || !a.pipeReturned(st[2], out) {
+		return "", false
+	}
+	d, ok := worker[0].(*ast.DeferStmt)
+	if !ok || !a.pipeCloseCall(d.Call, out) {
+		return "", false
+	}
+	item, payload := a.pipeCancellationSend(worker[1], sig.Params().At(1), out, sig.Params().At(0), true)
+	if item == nil {
+		return "", false
+	}
+	v, ok := a.closeProducerExpr(payload, map[*types.Var]string{item: "value"}, 16)
+	if !ok {
+		return "", false
+	}
+	return fmt.Sprintf("pub fn %s(input: crate::go_int_pipeline::Input) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(0);\ndrop(std::thread::spawn(move || {\nwhile let Ok(value) = input.receive() { if tx.send(%s).is_err() { break; } }\ndrop(tx);\n}));\nrx\n}\n",
+		a.pipeName(f), pipeRustReceiver, v), true
 }
