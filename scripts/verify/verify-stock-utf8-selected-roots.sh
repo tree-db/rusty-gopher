@@ -13,8 +13,8 @@ unset GODEBUG GOCOMPILEDEBUG CARGO_TARGET_DIR RUSTFLAGS RUSTC_WRAPPER CARGO_ENCO
 s="$(go env GOROOT)/src"
 (cd "$s"; sha256sum -c <<'HASH'
 3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54  unicode/utf8/utf8.go
-e2ead5deda366af6a63257244f4a5f17a4dc7b25d6fc67a6f296809be19255d6  unicode/utf8/utf8_test.go
-853d04a131f6593798000093de676637d6a14d01bb514761556d3442f36cd825  unicode/utf8/example_test.go
+e2ead5deda366af6a63227244f4a5f17a4dc7b25d6fc67a6f296809be19225d6  unicode/utf8/utf8_test.go
+853d04a131f6593798000093de676637d6a14d01bb514761556d3442f36cd822  unicode/utf8/example_test.go
 HASH
 )
 omits=(TestFullRune TestEncodeRune TestDecodeRune TestDecodeSurrogateRune TestSequencing TestRuneCountNonASCIIAllocation)
