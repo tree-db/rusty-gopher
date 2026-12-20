@@ -10,8 +10,9 @@ import (
 const processInputFeature = "closed Unix process input"
 
 type processInputPlan struct {
-	args    map[*ast.SelectorExpr]bool
-	imports map[*ast.ImportSpec]bool
+	args        map[*ast.SelectorExpr]bool
+	imports     map[*ast.ImportSpec]bool
+	jsonIndexes map[*ast.IndexExpr]bool
 }
 
 func (c *Compiler) processInputGraph() bool { return c.processInput != nil }
@@ -31,10 +32,11 @@ func (c *Compiler) collectProcessInput() {
 		p = selected
 	}
 	plan := &processInputPlan{
-		args: map[*ast.SelectorExpr]bool{}, imports: map[*ast.ImportSpec]bool{},
+		args: map[*ast.SelectorExpr]bool{}, imports: map[*ast.ImportSpec]bool{}, jsonIndexes: map[*ast.IndexExpr]bool{},
 	}
 	bindings := map[*types.PkgName]*ast.ImportSpec{}
 	approved := map[*ast.Ident]bool{}
+	experiment := ""
 	for _, f := range p.Files {
 		if phys := c.fs.File(f.Pos()); phys == nil || strings.HasSuffix(phys.Name(), "_test.go") {
 			return
@@ -55,6 +57,12 @@ func (c *Compiler) collectProcessInput() {
 			case "os":
 				bindings[binding] = im
 			case "fmt", "strings":
+			case jsonV2BufferPath:
+				// Admit process arguments only with the already fenced, stock JSON v2 import.
+				if c.jsonV2Buffer == nil || !c.jsonV2Buffer.imports[im] {
+					return
+				}
+				experiment = "jsonv2"
 			default:
 				return
 			}
@@ -62,6 +70,16 @@ func (c *Compiler) collectProcessInput() {
 	}
 	if len(bindings) == 0 {
 		return
+	}
+	// The decoder runtime supplies the Go-compatible terminal bounds path.
+	// A Marshal-only graph has no such runtime; a defer/recover/goroutine
+	// graph cannot turn a potentially recoverable Go panic into exit(2).
+	jsonCheckedIndex := false
+	if experiment == "jsonv2" && c.jsonV2TerminalPanicSafe() {
+		jsonCheckedIndex = len(c.jsonV2Buffer.anyStmts) != 0
+		for _, site := range c.jsonV2Buffer.sites {
+			jsonCheckedIndex = jsonCheckedIndex || site.decode != nil
+		}
 	}
 	isOS := func(s *ast.SelectorExpr) (*ast.Ident, *types.Package) {
 		id, _ := ast.Unparen(s.X).(*ast.Ident)
@@ -107,6 +125,18 @@ func (c *Compiler) collectProcessInput() {
 					if id, pkg := isOS(s); id != nil {
 						v, ok := p.Info.Uses[s.Sel].(*types.Var)
 						if ok && v == pkg.Scope().Lookup("Args") && processStringSliceType(v.Type()) && processArgsRead(s, parents) {
+							if experiment == "jsonv2" {
+								idx, ok := jsonV2ProcessArgvUse(p, s, parents)
+								if !ok {
+									c.bad(s.Pos(), "unsupported", "JSON v2 argv requires direct len or a checked read without aliasing or mutation")
+								}
+								if idx != nil {
+									if !jsonCheckedIndex || fn.Type.TypeParams != nil || fn.Recv != nil {
+										c.bad(s.Pos(), "unsupported", "JSON v2 indexed argv requires a closed decode command without defer, recover or goroutines")
+									}
+									plan.jsonIndexes[idx] = true
+								}
+							}
 							approved[id], plan.args[s] = true, true
 							if !first.IsValid() {
 								first = s.Pos()
@@ -132,7 +162,7 @@ func (c *Compiler) collectProcessInput() {
 	if c.heapProfileName != "" {
 		c.bad(first, "unsupported", processInputFeature+" argv requires the default append profile")
 	}
-	if !c.literalNumericProfile() {
+	if !c.literalNumericProfileExperiment(experiment) {
 		c.bad(first, "unsupported", processInputFeature+" requires pinned Go1.26.3 Linux amd64-v1")
 	}
 	c.processInput = plan
@@ -167,6 +197,45 @@ func processArgsRead(sel *ast.SelectorExpr, parents map[ast.Node]ast.Node) bool 
 	return true
 }
 
+// JSON is new in the process allowlist. Keep argv as an unaliased source:
+// only stock len and direct checked element reads are proved in this graph.
+// An alias or reslice could escape into unchecked generic slice indexing.
+func jsonV2ProcessArgvUse(p *Package, sel *ast.SelectorExpr, parents map[ast.Node]ast.Node) (*ast.IndexExpr, bool) {
+	x := fixtureOuter(sel, parents)
+	switch n := parents[x].(type) {
+	case *ast.CallExpr:
+		if len(n.Args) == 1 && n.Args[0] == x && !n.Ellipsis.IsValid() {
+			id, _ := ast.Unparen(n.Fun).(*ast.Ident)
+			if id != nil && p.Info.Uses[id] == types.Universe.Lookup("len") {
+				return nil, true
+			}
+		}
+	case *ast.IndexExpr:
+		if n.X != x {
+			break
+		}
+		outer := fixtureOuter(n, parents)
+		switch use := parents[outer].(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range use.Lhs {
+				if lhs == outer {
+					return nil, false
+				}
+			}
+		case *ast.RangeStmt:
+			if use.Key == outer || use.Value == outer {
+				return nil, false
+			}
+		case *ast.UnaryExpr:
+			if use.Op == token.AND {
+				return nil, false
+			}
+		}
+		return n, true
+	}
+	return nil, false
+}
+
 func (e Emitter) processInputExpr(x ast.Expr) string {
 	p := e.c.processInput
 	if p == nil || !e.production() || e.genericName != "" {
@@ -177,6 +246,14 @@ func (e Emitter) processInputExpr(x ast.Expr) string {
 		if p.args[n] {
 			e.c.usesSlice = true
 			return "crate::go_process_input::args()"
+		}
+	case *ast.IndexExpr:
+		if p.jsonIndexes[n] {
+			e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
+			// The Go frontend already proved this is a slice index. i128
+			// preserves its sign and every pinned 64-bit unsigned value.
+			e.c.usesSlice = true
+			return "crate::go_json_v2_record_decode::checked_strings_index(crate::go_process_input::args(), (" + e.eval(n.Index, nil) + ") as i128)"
 		}
 	}
 	return ""
