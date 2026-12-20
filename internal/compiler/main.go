@@ -50,6 +50,7 @@ type Package struct {
 	rebuiltFmt        *rebuiltFmtEdge
 	externalOwner     *Package
 	externalTables    map[*types.Var]*externalTableInit
+	externalStringInits map[*types.Var][]byte
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
@@ -147,6 +148,7 @@ type Compiler struct {
 	branchGenericOrder bool
 	openScalarAPI map[*types.Func]*openScalarGeneric
 	openLiveSliceOrder bool
+	externalStringInitRows []GoPackage
 	pushSequences *pushSeqPlan
 	pushSeqListedPackages map[string][]GoPackage
 	openScalarUnstable map[*types.Var]bool
@@ -894,6 +896,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		if isJSONV2BufferListRow(p) {
 			c.jsonV2BufferPackages = append(c.jsonV2BufferPackages, p)
+		}
+		if p.ImportPath == "strings" || strings.HasPrefix(p.ImportPath, "strings [") || p.ForTest == "strings" {
+			c.externalStringInitRows = append(c.externalStringInitRows, p)
 		}
 		inside := p.Dir != "" && in(root, p.Dir)
 		if standard != nil && p.ForTest == "" {

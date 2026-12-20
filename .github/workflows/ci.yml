@@ -208,6 +208,24 @@ jobs:
           path: ${{ steps.verify-go-exp-ptr.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify bounded external string initializer fragments
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-external-strings.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -- "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          if timeout --signal=TERM --kill-after=10s 240s bash scripts/verify/verify-external-string-init.sh \
+              "$RUNNER_TEMP/go2rust" "$scratch/results"; then
+            echo "Scoped raw strings and UTF-8 overshoot matched in Go and generated Rust."
+          else
+            rc=$?
+            for log in "$scratch"/results/*.log "$scratch"/results/*.stderr; do
+              [[ ! -f "$log" ]] || { printf '\n--- %s ---\n' "${log##*/}"; tail -n 100 -- "$log"; }
+            done
+            exit "$rc"
+          fi
       - name: Summarize
         if: always()
         env:
