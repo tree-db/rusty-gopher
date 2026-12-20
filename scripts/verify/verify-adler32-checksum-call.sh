@@ -81,17 +81,17 @@ for source in upstream in; do
   printf 'matched %s (%s) with Go-free Rust\n' "$source" "$profile"
  done
 done
-# An actually in-bounds Go run still needs an atomic translation refusal:
-# the mixed expression has a dynamically indexed earlier sibling.
+# A safe Go run still needs an atomic translation refusal: the signed
+# runtime shift is a free earlier sibling and its sign is not proved.
 mkdir "$work/order-control"
 printf 'module exercise.invalid/adler-order-control\ngo 1.26.0\n' >"$work/order-control/go.mod"
 cat >"$work/order-control/main.go" <<'EOF'
 package main
 import checksum "hash/adler32"
-func mixed(i int, x []uint32, data []byte) uint32 {
- return x[i] + checksum.Checksum(data)
+func mixed(shift int, data []byte) uint32 {
+ return (uint32(9) << shift) + checksum.Checksum(data)
 }
-func main() { println(mixed(0, []uint32{9}, []byte("gada"))) }
+func main() { println(mixed(0, []byte("gada"))) }
 EOF
 (cd "$work/order-control"; go build -p 1 -o "$work/order.go-bin" .)
 "$work/order.go-bin" >"$work/order.go.out" 2>"$work/order.go.err"
@@ -99,7 +99,10 @@ test ! -s "$work/order.go.out"
 printf '65798551\n' | cmp - "$work/order.go.err"
 status=0
 "$compiler" translate --source "$work/order-control" --package . --tests omit --postprocess none --out "$work/order.rust" >"$work/order.translate.out" 2>"$work/order.translate.err" || status=$?
-test "$status" = 2
-test ! -e "$work/order.rust"
-grep -Fq 'scoped checksum sibling expressions mix calls with potentially trapping operands' "$work/order.translate.err"
+if [[ $status != 2 || -e "$work/order.rust" || -L "$work/order.rust" ]] ||
+   ! grep -Fq 'scoped checksum sibling expressions mix calls with potentially trapping operands' "$work/order.translate.err"; then
+  printf 'unexpected Adler-32 order translation status %s\n' "$status" >&2
+  cat -- "$work/order.translate.out" "$work/order.translate.err" >&2
+  exit 1
+fi
 printf 'refused unsequenced Adler-32 sibling operands without a crate\n'
