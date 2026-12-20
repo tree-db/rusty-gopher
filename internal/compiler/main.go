@@ -555,6 +555,7 @@ type Compiler struct {
 	mixedLocalByteOrder    bool
 	mixedTestByteAppends   map[*ast.CallExpr]bool
 	immutableTestByteViews map[*ast.SliceExpr]bool
+	readonlyPackageBytes   map[*types.Var]bool
 	floatTestRows          bool
 
 	exactFloatMath       map[string]bool
@@ -2123,7 +2124,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return "(" + host + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
-		if e.test && e.c.immutableTestByteViews[n] {
+		if (e.test && e.c.immutableTestByteViews[n]) || e.provedReadonlyArrayView(n) {
 			return e.immutableFixtureSnapshot(n)
 		}
 		if s := e.arrayFieldSelector(n.X); s != nil {
@@ -3505,6 +3506,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 
+		// Go permits parentheses around builtin print. Resolve the underlying
+		// name by object identity without changing other callee dispatch.
+		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && info.Uses[id] == types.Universe.Lookup("print") {
+			return e.builtinDebugPrint(n, false)
+		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
 			if b, ok := info.Uses[id].(*types.Builtin); ok {
 				switch b.Name() {
@@ -3567,8 +3573,6 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					}
 				case "println":
 					return e.builtinPrintln(n)
-				case "print":
-					return e.builtinDebugPrint(n, false)
 				case "delete", "clear":
 					if len(n.Args) > 0 {
 						if m := e.mapType(info.TypeOf(n.Args[0]), n); m != nil {

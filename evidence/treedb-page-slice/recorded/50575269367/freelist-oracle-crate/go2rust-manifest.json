@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "engine/page/freelist.go",
+      "rust": "src/ported/engine/page/freelist.rs",
+      "package": "treedb.dev/engine/page",
+      "role": "production",
+      "sha256": "88555adf4846d0d41c53d7e52e1da06e2fa9ea4ca85b2c062617b3c7234a5173"
+    },
+    {
+      "go": "engine/page/freelist_port_test.go",
+      "rust": "src/ported/engine/page/freelist_port_test.rs",
+      "package": "treedb.dev/engine/page",
+      "role": "test",
+      "sha256": "320ad95c5c6b61d04453abf6433b175e835df0b087ed3cb9639f758957bac0e6"
+    }
+  ],
+  "not_selected": null
+}
