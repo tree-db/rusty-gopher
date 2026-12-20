@@ -78,6 +78,7 @@ type Compiler struct {
 	stockSignalContext, stockSignalOS, stockSignalSyscall bool
 	stockClassicLog, stockJSONLog bool
 	nativeRegularRead *nativeRegularReadPlan
+	nativeTestTemp *nativeTestTempPlan
 	stockRegularReadIO bool
 	stockDirectoryFS bool
 	utcClock bool
@@ -561,7 +562,7 @@ type Compiler struct {
 	addressedArrayMethods map[*types.Func]bool
 	testByteCapFacts      map[*ast.CallExpr]testByteCapMode
 	parsedByteCapInputs   map[string][]byte
-	usesTestByteCapTmp    bool
+	usesTestByteCapTmp, usesTestByteCapHeap bool
 
 	benchmarkN             int64
 	benchmarkHandles       map[*types.Func]*types.Var
@@ -783,7 +784,8 @@ func Run() (exit int) {
 	if !*stockStdlib && len(stockDependencies) != 0 {
 		fail("stdlib-graph", "--stdlib-dependency requires --stock-stdlib")
 	}
-	if *testByteCap && (*selector == "" || *stockStdlib ||
+	stockCapacity := *stockStdlib && *tests == unitExamplesMode && *appendProfile == heapMode && len(stockDependencies) == 0
+	if *testByteCap && !stockCapacity && (*selector == "" || *stockStdlib ||
 		!(*tests == "include" && *appendProfile == heapMode ||
 			*tests == unitExamplesMode && len(omittedUnits) == 0 && *appendProfile == heapPureGoMode)) {
 		fail("test-byte-capacity", "requires an explicit module package and either the pinned included-test heap profile or all original purego semantic tests")
@@ -805,7 +807,11 @@ func Run() (exit int) {
 	c.allowHostTrig = *hostTrig
 	c.utcClock = *utcClock
 	if *testByteCap {
-		c.collectTestByteCapacity(*selector)
+		if stockCapacity {
+			c.collectStockTestByteCapacity(*selector)
+		} else {
+			c.collectTestByteCapacity(*selector)
+		}
 	}
 	if *stdlibCalls {
 		c.stdlibCallAudit = &stdlibCallSiteAudit{candidates: map[token.Pos]stdlibCallSite{}}
@@ -3182,6 +3188,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					e.c.usesTestByteCapTmp = true
 					return "crate::go_slice::Slice::from_go_test_tmp32(&(" + e.eval(n.Args[0], nil) + "))"
 				}
+				if e.c.testByteCapFacts[n] == testByteHeapCopy {
+					e.c.usesTestByteCapHeap = true
+					return "crate::go_slice::stored_string_bytes(" + e.eval(n.Args[0], nil) + ")"
+				}
 				if e.c.storedStringBytes[n] {
 					return "crate::go_slice::stored_string_bytes(" + e.eval(n.Args[0], nil) + ")"
 				}
@@ -5466,7 +5476,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkMapOrder(f.Body)
 	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
-	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
+	var code string
+	if p := e.c.nativeTestTemp; isTest && p != nil && p.bodies[f] != "" {
+		code = p.bodies[f]
+	} else {
+		code = e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
+	}
 	if p := e.c.plainStringRecover; p != nil && p.main == f {
 		code = e.plainStringRecoverBody(code, p)
 	} else if e.typedRecover != nil {
@@ -5569,6 +5584,7 @@ func (c *Compiler) emit() {
 	c.collectNativeLogging()
 	c.collectNativeSignalContext()
 	c.collectNativeRegularRead()
+	c.collectNativeTestTemp()
 	c.collectNativeRandom()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
@@ -5788,6 +5804,7 @@ func (c *Compiler) emit() {
 	c.emitHTTP1Static(&top)
 	c.emitNativeSignalContext(&top)
 	c.emitNativeRegularRead(&top)
+	c.emitNativeTestTemp(&top)
 	c.emitNativeRandom(&top)
 	if c.usesModernTimerDemo || c.nativeTicker {
 		top.WriteString("mod go_modern_timer;\n")
@@ -5987,6 +6004,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeLogging; p != nil && p.imports[im] { continue }
 							if p := c.nativeSignalContext; p != nil && p.imports[im] { continue }
 							if p := c.nativeRegularRead; p != nil && p.imports[im] { continue }
+						if p := c.nativeTestTemp; p != nil && p.imports[im] { continue }
 							if p := c.nativeRandom; p != nil && p.imports[im] { continue }
 							if p := c.nativeStdinLines; p != nil && p.imports[im] { continue }
 							if p := c.nativeTextTemplates; p != nil && p.imports[im] { continue }
@@ -6639,6 +6657,8 @@ func (c *Compiler) emit() {
 		}
 		if len(c.storedStringBytes) > 0 {
 			c.emitStoredStringByteProof()
+		}
+		if len(c.storedStringBytes) > 0 || c.usesTestByteCapHeap {
 			ts += storedStringByteRuntime
 		}
 		if c.usesOwnedBuffers {

@@ -26,6 +26,9 @@ jobs:
         run: python3 -IB tooling/ci/check.py go "$RUNNER_TEMP/go2rust"
       - name: Execute Go and the actual default-postprocessed Rust (both layouts, debug and release)
         run: python3 -IB tooling/ci/check.py parity "$RUNNER_TEMP/go2rust"
+      - name: Verify the typed test-owned temporary file lifecycle control
+        timeout-minutes: 4
+        run: bash scripts/verify/verify-test-tempdir.sh "$RUNNER_TEMP/go2rust"
       - name: Verify pinned hex caller parity and source-provenance refusals
         timeout-minutes: 5
         shell: bash
@@ -327,7 +330,7 @@ jobs:
         run: |
           scratch="$(mktemp -d "$RUNNER_TEMP/rusty-byte-entry-clamp.XXXXXXXX")"
           bash scripts/verify/verify-byte-capacity-entry-clamp.sh - "$RUNNER_TEMP/go2rust" "$scratch/results"
-      - name: Verify selected original stock UTF-8 roots
+      - name: Verify selected original stock UTF-8 roots including TestDecodeRune
         id: verify-utf8-original-subset
         timeout-minutes: 5
         shell: bash
@@ -335,7 +338,7 @@ jobs:
           scratch="$(mktemp -d "$RUNNER_TEMP/rusty-utf8-original.XXXXXXXX")"
           mkdir -- "$scratch/tmp"
           export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
-          if ! bash scripts/verify/verify-stock-utf8-selected-roots.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence"; then
+          if ! bash scripts/verify/verify-stock-utf8-selected-roots.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence" TestDecodeRune; then
             for log in "$scratch"/evidence/*.log; do [[ ! -f "$log" ]] || tail -n 60 -- "$log"; done
             exit 1
           fi
@@ -348,7 +351,7 @@ jobs:
         if: steps.verify-utf8-original-subset.outcome == 'success' && steps.verify-utf8-original-subset.outputs.evidence-directory != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: stock-utf8-original-selected-28-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: stock-utf8-original-selected-29-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
