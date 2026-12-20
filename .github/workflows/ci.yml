@@ -626,6 +626,18 @@ jobs:
           path: ${{ runner.temp }}/gbe-original-practical.json
           retention-days: 14
           if-no-files-found: error
+      - name: Verify unchanged Go by Example channel closure and inactive select
+        id: verify-gbe-channel-closure
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/verify-gbe-channel-closure.py "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial "$RUNNER_TEMP/gbe-channel-closure.json"
+      - name: Archive unchanged Go by Example channel closure receipts
+        if: steps.verify-gbe-channel-closure.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-channel-closure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gbe-channel-closure.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go by Example B.Loop at fixed iterations
         timeout-minutes: 8
         run: bash scripts/verify/verify-gbe-benchmark-loop.sh "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial/examples/testing-and-benchmarking/main_test.go
