@@ -2013,6 +2013,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if code := e.emitJSONV2DecodeIndex(n); code != "" {
+			return code
+		}
 		if b := e.borrowedByteRead; b != nil && b.index == n {
 			return "(" + e.object(b.view, b.view.Name()) + ").get(" + e.index(n.Index) + ")"
 		}

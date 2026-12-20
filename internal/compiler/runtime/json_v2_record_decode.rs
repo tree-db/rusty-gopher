@@ -245,3 +245,40 @@ impl<'a> Reader<'a> {
         }
     }
 }
+
+// Only a proved closed command may observe decoded indexes. Use Go's
+// traceback-suppressed terminal panic, not a Rust bounds assertion.
+pub(crate) fn record_strings_index(value: Slice<Str>, idx: i64) -> Str {
+    value.with_values(|items| {
+        usize::try_from(idx).ok().and_then(|i| items.get(i)).cloned()
+    }).unwrap_or_else(|| terminal_json_index_panic(idx, value.len() as usize))
+}
+
+pub(crate) fn record_string_byte(value: Str, idx: i64) -> u8 {
+    let bytes = value.bytes();
+    usize::try_from(idx).ok().and_then(|i| bytes.get(i)).copied()
+        .unwrap_or_else(|| terminal_json_index_panic(idx, bytes.len()))
+}
+
+fn terminal_json_index_panic(idx: i64, length: usize) -> ! {
+    let detail = if idx < 0 {
+        format!("runtime error: index out of range [{idx}]")
+    } else {
+        format!("runtime error: index out of range [{idx}] with length {length}")
+    };
+    terminal_json_panic(detail.as_bytes());
+}
+
+fn terminal_json_panic(err: &[u8]) -> ! {
+    use std::io::Write as _;
+    let _ = std::io::stdout().lock().flush();
+    let mut stderr = std::io::stderr().lock();
+    let _ = stderr.write_all(b"panic: ");
+    for (i, part) in err.split(|&c| c == b'\n').enumerate() {
+        if i != 0 { let _ = stderr.write_all(b"\n\t"); }
+        let _ = stderr.write_all(part);
+    }
+    let _ = stderr.write_all(b"\n");
+    let _ = stderr.flush();
+    std::process::exit(2)
+}

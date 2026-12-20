@@ -46,6 +46,28 @@ func jsonAnyVar(p *Package, x ast.Expr) (*ast.Ident, *types.Var) {
 	return id, v
 }
 
+func (c *Compiler) jsonV2TerminalPanicSafe() bool {
+	for _, key := range c.keys() {
+		pp := c.pkgs[key]
+		for _, file := range pp.Files {
+			safe := true
+			ast.Inspect(file, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.GoStmt, *ast.DeferStmt:
+					safe = false
+				case *ast.Ident:
+					safe = safe && pp.Info.Uses[x] != types.Universe.Lookup("recover")
+				}
+				return safe
+			})
+			if !safe {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (c *Compiler) jsonV2AnySite(p *Package, call *ast.CallExpr, parent map[ast.Node]ast.Node) map[ast.Stmt]jsonV2AnyOp {
 	if p.Name != "main" || call == nil || len(call.Args) != 2 || call.Ellipsis.IsValid() || !goBytes(p.Info.TypeOf(call.Args[0])) {
 		return nil
@@ -106,26 +128,11 @@ func (c *Compiler) jsonV2AnySite(p *Package, call *ast.CallExpr, parent map[ast.
 	if object == nil || !types.Identical(object.Type(), types.NewMap(types.Typ[types.String], any)) {
 		return nil
 	}
-	// Terminal Go panic replay cannot skip Go deferred effects or recover.
-	// Confine it to an ordinary command graph without those effects.
-	for _, key := range c.keys() {
-		pp := c.pkgs[key]
-		for _, file := range pp.Files {
-			safe := true
-			ast.Inspect(file, func(n ast.Node) bool {
-				switch x := n.(type) {
-				case *ast.GoStmt, *ast.DeferStmt:
-					safe = false
-				case *ast.Ident:
-					safe = safe && pp.Info.Uses[x] != types.Universe.Lookup("recover")
-				}
-				return safe
-			})
-			if !safe {
-				return nil
-			}
-		}
+	// Terminal panic replay cannot skip deferred effects or recover.
+	if !c.jsonV2TerminalPanicSafe() {
+		return nil
 	}
+
 	ops := map[ast.Stmt]jsonV2AnyOp{}
 	seen := map[*ast.Ident]bool{id: true}
 	dynamic := map[*types.Var]jsonV2AnyKind{object: anyReadObject}

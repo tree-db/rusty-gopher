@@ -41,7 +41,7 @@ impl AnyValue {
 
     pub(crate) fn want_list(self) -> Self {
         if !matches!(&self.arena.0[self.at], AnyNode::List(_)) {
-            terminal_any_panic(&self.assertion_error("[]interface {}"));
+            terminal_json_panic(&self.assertion_error("[]interface {}"));
         }
         self
     }
@@ -49,25 +49,19 @@ impl AnyValue {
     pub(crate) fn index(&self, idx: i64) -> Self {
         if let AnyNode::List(nodes) = &self.arena.0[self.at] {
             if let Some(&v) = usize::try_from(idx).ok().and_then(|i| nodes.get(i)) { return self.child(v); }
-            // Go's negative-index form omits the length.
-            let detail = if idx < 0 {
-                format!("runtime error: index out of range [{idx}]")
-            } else {
-                format!("runtime error: index out of range [{idx}] with length {}", nodes.len())
-            };
-            terminal_any_panic(detail.as_bytes());
+            terminal_json_index_panic(idx, nodes.len());
         }
         unreachable!("only a previously checked JSON list reaches this operation")
     }
 
     pub(crate) fn want_float(self) -> f64 {
         if let AnyNode::Float(f) = self.arena.0[self.at] { return f; }
-        terminal_any_panic(&self.assertion_error("float64"))
+        terminal_json_panic(&self.assertion_error("float64"))
     }
 
     pub(crate) fn want_string(self) -> Str {
         if let AnyNode::Text(s) = &self.arena.0[self.at] { return s.clone(); }
-        terminal_any_panic(&self.assertion_error("string"))
+        terminal_json_panic(&self.assertion_error("string"))
     }
 
     fn assertion_error(&self, want: &str) -> Vec<u8> {
@@ -135,19 +129,6 @@ fn print_json_line(mut out: Vec<u8>) {
     let _ = std::io::stdout().lock().write_all(&out);
 }
 
-fn terminal_any_panic(err: &[u8]) -> ! {
-    use std::io::Write as _;
-    let _ = std::io::stdout().lock().flush();
-    let mut stderr = std::io::stderr().lock();
-    let _ = stderr.write_all(b"panic: ");
-    for (i, part) in err.split(|&c| c == b'\n').enumerate() {
-        if i != 0 { let _ = stderr.write_all(b"\n\t"); }
-        let _ = stderr.write_all(part);
-    }
-    let _ = stderr.write_all(b"\n");
-    let _ = stderr.flush();
-    std::process::exit(2)
-}
 
 type AnyResult<T> = Result<T, Vec<u8>>;
 
@@ -383,7 +364,13 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                 let token=std::str::from_utf8(buf).expect("ASCII numeric token");
                 let n=token.parse::<f64>().expect("lexically valid JSON number");
                 if n.is_infinite() && !stack.is_empty() {
-                    let mut err=format!("json: cannot unmarshal JSON number {token} into Go float64").into_bytes();
+                    let mut err = b"json: cannot unmarshal JSON number".to_vec();
+                    // Go 1.26.3 SemanticError omits JSONValue at 100 wire bytes.
+                    if buf.len() < 100 {
+                        err.push(b' ');
+                        err.extend_from_slice(buf);
+                    }
+                    err.extend_from_slice(b" into Go float64");
                     if !path.is_empty() {
                         err.extend_from_slice(b" within ");
                         err.extend(crate::go_string::go_quote(&Str::new(&truncate_pointer(&path))));
@@ -448,5 +435,5 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
 }
 
 pub(crate) fn object_or_panic(data: Slice<u8>) -> AnyValue {
-    data.with_values(|input| parse_any(input).unwrap_or_else(|err| terminal_any_panic(&err)))
+    data.with_values(|input| parse_any(input).unwrap_or_else(|err| terminal_json_panic(&err)))
 }

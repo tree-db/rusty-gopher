@@ -3,7 +3,7 @@
 set -eu -o pipefail
 [[ $# == 3 ]] || { echo "usage: $0 GO2RUST PINNED_GOBYEXAMPLE_CHECKOUT NEW_OUTDIR" >&2; exit 2; }
 cli=$(realpath "$1"); upstream=$(realpath "$2"); mkdir "$3"; w=$(realpath "$3")
-mkdir "$w"/{full,witness,bounds,results,tools,tmp}
+mkdir "$w"/{full,witness,bounds,record-index,record-string-index,typed-defer,typed-recover,results,tools,tmp}
 [[ "$(go version)" == 'go version go1.26.3 linux/amd64' && "$(rustc --version)" == 'rustc 1.93.1 '* ]]
 go=$(command -v go); rust="$(rustc --print sysroot)/bin/rustc"
 for tool in cc gcc as ld; do ln -s "$(command -v "$tool")" "$w/tools/$tool"; done
@@ -16,7 +16,7 @@ git --no-replace-objects -C "$upstream" show 0383d41ee84bd75e07cd5603944af161347
 sha256sum "$cli" >"$w/results/compiler.sha256"
 "$go" version >"$w/results/go.version"
 "$rust" --version >"$w/results/rust.version"
-for sample in full witness bounds; do
+for sample in full witness bounds record-index record-string-index; do
   printf 'module example.invalid/recorddecode\n\ngo 1.26.3\n' > "$w/$sample/go.mod"
 done
 python3 - "$w" <<'PY'
@@ -37,8 +37,34 @@ index="str1 := strs[0].(string)"
 assert s.count(index)==1
 (w/"bounds/main.go").write_text(s.replace(
  index, "i := len(os.Args) - 3\n\tstr1 := strs[i].(string)"))
+# Exercise actual typed decode observations separately from the map adapter.
+typed='''package main
+import ( "encoding/json/v2"; "fmt"; "os" )
+type record struct { Fruits []string; Text string }
+func main() {
+    r := record{}
+    _ = json.Unmarshal([]byte(os.Args[1]), &r)
+    fmt.Println("before")
+    fmt.Println(r.Fruits[1])
+    fmt.Println("after")
+}
+'''
+(w/"record-index/main.go").write_text(typed)
+(w/"record-string-index/main.go").write_text(
+ typed.replace('"os"','"os"; "strings"')
+      .replace('Unmarshal([]byte(os.Args[1]), &r)',
+               'UnmarshalRead(strings.NewReader(os.Args[1]), &r)')
+      .replace("r.Fruits[1]","r.Text[1]"))
+entry="func main() {"
+assert typed.count(entry)==1
+(w/"typed-defer/main.go").write_text(
+ typed.replace(entry,entry+'\n    defer fmt.Println("deferred")'))
+(w/"typed-recover/main.go").write_text(
+ typed.replace(entry,entry+'\n    defer func(){ fmt.Println(recover()) }()'))
+for control in ("typed-defer","typed-recover"):
+ (w/control/"go.mod").write_bytes((w/"record-index/go.mod").read_bytes())
 PY
-for sample in full witness bounds; do
+for sample in full witness bounds record-index record-string-index; do
   (cd "$w/$sample" && "$go" build -p 2 -trimpath -buildvcs=false -o "$w/$sample.go-bin" .)
   "$cli" translate --source "$w/$sample" --package . --tests omit --postprocess none --out "$w/$sample.generated"
   for profile in debug release; do
@@ -46,6 +72,14 @@ for sample in full witness bounds; do
     [[ $profile == debug ]] || opt=(-C opt-level=3 -C debug-assertions=no -C overflow-checks=no)
     "${native[@]}" "$rust" --edition 2021 -Awarnings "${opt[@]}" "$w/$sample.generated/src/main.rs" -o "$w/$sample.$profile-bin"
   done
+done
+# Terminal failure is not admissible in the presence of source defer/recover.
+for control in typed-defer typed-recover; do
+  (cd "$w/$control" && "$go" build -p 2 -trimpath -buildvcs=false -o "$w/$control.go-bin" .)
+  rc=0
+  "$cli" translate --source "$w/$control" --package . --tests omit --postprocess none --out "$w/$control.generated" >"$w/results/$control.refusal.stdout" 2>"$w/results/$control.refusal.stderr" || rc=$?
+  [[ $rc == 2 && ! -e "$w/$control.generated" ]]
+  grep -Fq 'unsupported import encoding/json/v2' "$w/results/$control.refusal.stderr"
 done
 for mode in go debug release; do
   "${native[@]}" "$w/full.$mode-bin" >"$w/results/full.$mode.stdout" 2>"$w/results/full.$mode.stderr"
@@ -99,6 +133,20 @@ matrix=[("witness",(s,)) for s in cases]+[
  ("bounds", (payload,b"unused")),    # in bounds: 0
  ("bounds", (payload,b"_",b"_")),    # nonnegative out of bounds: 1
 ]
+# Preserve those 411 cases verbatim, then append raw wire-length boundaries
+# and the independently translated record-field bounds observations.
+def overflow(n):
+ token=b"1"+b"0"*(n-5)+b"e999"
+ assert len(token)==n
+ return token
+matrix.extend(("witness",(b'{"num":'+token+b'}',)) for token in
+              (overflow(99),overflow(100),overflow(101),b"9"*310))
+matrix.extend(("record-index",(s,)) for s in
+              (b'{}',b'{"Fruits":null}',b'{"Fruits":[]}',b'{"Fruits":["one"]}',
+               b'{"Fruits":["one","two"]}',b'{"Fruits":["one",null]}'))
+matrix.extend(("record-string-index",(s,)) for s in
+              (b'{}',b'{"Text":null}',b'{"Text":""}',b'{"Text":"x"}',
+               b'{"Text":"xy"}',b'{"Text":"\xc3\xa9"}'))
 env={"PATH":"","GOTRACEBACK":"none","LC_ALL":"C.UTF-8"}
 phrase=b"panic: json: unable to unmarshal "
 chosen=b"panic: json: cannot unmarshal "
@@ -122,5 +170,5 @@ with (p/"matrix.raw.jsonl").open("w") as f:
 if fail:
  for entry in fail[:12]: print(repr(entry))
  raise SystemExit(f"{len(fail)} raw mismatches")
-print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} dynamic cases with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary.")
+print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} runtime cases (411 prior and {len(matrix)-411} new) with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary. Two terminal-scope refusals passed.")
 PY

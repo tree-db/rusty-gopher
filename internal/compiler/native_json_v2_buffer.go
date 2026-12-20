@@ -36,6 +36,7 @@ const (
 )
 
 type jsonV2BufferSite struct {
+	decodeIndexes map[*ast.IndexExpr]jsonV2DecodeIndex
 	dest   *types.Var // MarshalWrite buffer
 	decode ast.Expr  // directly addressed zero record for Unmarshal
 	decodeReader bool // exact strings.NewReader of site.arg
@@ -53,6 +54,7 @@ type jsonV2BufferPlan struct {
 	read         bool
 	readReader   bool
 	readBytes    bool
+	decodeIndexes map[*ast.IndexExpr]jsonV2DecodeIndex
 	anyEmitted   bool
 	anyStmts     map[ast.Stmt]jsonV2AnyOp
 	marshalKinds jsonV2MarshalKind
@@ -379,7 +381,7 @@ func (c *Compiler) collectJSONV2Buffers() {
 	if c.pkgs[jsonV2BufferPath] != nil || c.pkgs["bytes"] != nil || c.heapProfileName != "" || len(c.jsonV2BufferPackages) == 0 {
 		return
 	}
-	plan := &jsonV2BufferPlan{imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{}, records: map[*types.Named]bool{}, anyStmts: map[ast.Stmt]jsonV2AnyOp{}}
+	plan := &jsonV2BufferPlan{imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{}, records: map[*types.Named]bool{}, anyStmts: map[ast.Stmt]jsonV2AnyOp{}, decodeIndexes: map[*ast.IndexExpr]jsonV2DecodeIndex{}}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p.ForTest != "" || c.testOnly[key] {
@@ -446,6 +448,9 @@ func (c *Compiler) collectJSONV2Buffers() {
 					for n, op := range localAny { plan.anyStmts[n] = op }
 					for stmt, site := range local {
 						plan.sites[stmt] = site
+						for idx, proof := range site.decodeIndexes {
+							plan.decodeIndexes[idx] = proof
+						}
 						if site.record != nil {
 							plan.records[site.record.typ] = true
 						}
