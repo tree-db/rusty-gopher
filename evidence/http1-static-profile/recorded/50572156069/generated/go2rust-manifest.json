@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "http-server.go",
+      "rust": "src/ported/http-server.rs",
+      "package": "example.invalid/http1proof",
+      "role": "production",
+      "sha256": "836772974848e6e2e156599b41dfb4bdf6106a88ed8c3b57629ba67950a94d00"
+    }
+  ],
+  "not_selected": null
+}

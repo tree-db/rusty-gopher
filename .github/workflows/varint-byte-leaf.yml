@@ -5,27 +5,33 @@ on:
       - 'internal/compiler/borrowed_byte_leaf_range.go'
       - 'benchmarks/varint-byte-leaf/**'
       - '.github/workflows/varint-byte-leaf.yml'
+  workflow_dispatch:
+    inputs:
+      historical_paired:
+        description: Also compare against the pinned historical unoptimized Varint compiler
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: varint-byte-leaf-${{ github.event.pull_request.number }}
+  group: varint-byte-leaf-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   replay:
-    name: Exact compiler and paired native replay
+    name: Exact compiler correctness and optional historical replay
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - name: Replay original tests and compare fresh native Go and generated Rust
+      - name: Replay original tests and optionally run the historical paired benchmark
         env:
-          VARINT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          VARINT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          VARINT_HISTORICAL_PAIRED: ${{ github.event_name == 'workflow_dispatch' && inputs.historical_paired && 'true' || 'false' }}
+          VARINT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash benchmarks/varint-byte-leaf/qualify.sh "$RUNNER_TEMP/varint-byte-leaf"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()

@@ -1,0 +1,313 @@
+{
+  "attribution": "Go by Example, Mark McGranaghan, CC BY 3.0 Unported, https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/README.md#license",
+  "cargo_lock_sha256": "a90dc2fe59111e90eb4281db095bf89c694d57c2a2c92216866a20650b630d29",
+  "cargo_version": "cargo 1.93.1 (083ac5135 2025-12-15)",
+  "compiler_commit": "202ded0ebefa338a50b93e5a30676f8aa23a1b94",
+  "compiler_sha256": "8cfebc74f9d688a8eb1c8ce7b112c75ad10009ef99db379af50a0e37c69b26cd",
+  "compiler_tree": "c6cecc1602e139f56c61f2bbf0aa45c4063f4e1f",
+  "default_http_admitted": false,
+  "generated_file_inventory": {
+    "Cargo.lock": "a90dc2fe59111e90eb4281db095bf89c694d57c2a2c92216866a20650b630d29",
+    "Cargo.toml": "8d33f8e6d79cde9936438d9dfebd0636c6d8c7a3e913c5f330ea7181bc3b8690",
+    "go2rust-manifest.json": "90e29707ae88701a59c690342c155f827e4eae5ea2e5ce219a039ea80c28c15f",
+    "go2rust-postprocess.json": "b45f6a4b665a7f2793f668e43c00208b4a2a763649e845065766893edbd6cd3a",
+    "rustfmt.toml": "16f3fe0c2495436dc250fbf179847e23da042827766996449930262a943eec83",
+    "src/go_http1.rs": "dbe3223d0cdc07a74bbc5e278dc4171686082c903cd070309399c8ec87471c1f",
+    "src/go_http1/backend.rs": "d4942d65e5e414ed9d0686b3bb015d3cb780f80bb6e71e43872a93ea969e4f56",
+    "src/go_string.rs": "207363bb803cfdac0a6a55b20d97d8c9eb1abf29c1a1704ea9f41bf9ecc3739b",
+    "src/groups/p_5671d606de74fdea/mod.rs": "015fbc03d08c19e5a459dab10859886684b2860efdf01d690a565694ac2f9e47",
+    "src/main.rs": "b943d4811eccb013533136ea4d9e6e6a20ebb6200c53535b2a9a072f266babc0",
+    "src/ported/http-server.rs": "81e898cb82813b1c8f6744fff09ee73be3cfe11f45d1d4fe3c1664f6c139ba40"
+  },
+  "go_and_rust_matched_cases": 8,
+  "go_free_native": true,
+  "go_version": "go version go1.26.3 linux/amd64",
+  "native": {
+    "debug": {
+      "ordinary_binary_sha256": "00a2e3840e0993a9cff30baf76aa6379df999165721aa3aa0dc219ecc28bd119",
+      "wire_binary_sha256": "14a6306d3b6ca411f50d7f5d56534cd633d0ec456a872aa066abc3aa2483ba2c"
+    },
+    "release": {
+      "ordinary_binary_sha256": "899b9c6d6fb984c07296c39032dc5476e0a31d40f2ccac9c54b47cfb133f355c",
+      "wire_binary_sha256": "a7b848028a0596f6f2e1429d13cb61b71cfc0a59a5e9d49519599d698d91b9df"
+    }
+  },
+  "original_wildcard_main_executed": false,
+  "rows": {
+    "debug": [
+      {
+        "case": "query-route",
+        "content_length": 6,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "68656c6c6f0a",
+        "status": 200
+      },
+      {
+        "case": "methodless-post",
+        "content_length": 6,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "68656c6c6f0a",
+        "status": 200
+      },
+      {
+        "case": "head",
+        "content_length": 6,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "",
+        "status": 200
+      },
+      {
+        "case": "not-found",
+        "content_length": 19,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": "nosniff",
+        "raw_body_hex": "3430342070616765206e6f7420666f756e640a",
+        "status": 404
+      },
+      {
+        "case": "repeated-raw-headers",
+        "content_length": 98,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": {
+          "Connection": [
+            "636c6f7365"
+          ],
+          "X-Other": [
+            "72656d61696e696e67"
+          ],
+          "X-Rg-Opaque": [
+            "666972737420ff",
+            "7365636f6e6420fe",
+            "6c617374"
+          ]
+        },
+        "nosniff": null,
+        "raw_body_hex": "582d52672d4f70617175653a20666972737420ff0a582d52672d4f70617175653a207365636f6e6420fe0a582d52672d4f70617175653a206c6173740a582d4f746865723a2072656d61696e696e670a436f6e6e656374696f6e3a20636c6f73650a",
+        "status": 200
+      },
+      {
+        "case": "connection-only-headers",
+        "content_length": 18,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": {
+          "Connection": [
+            "636c6f7365"
+          ]
+        },
+        "nosniff": null,
+        "raw_body_hex": "436f6e6e656374696f6e3a20636c6f73650a",
+        "status": 200
+      },
+      {
+        "case": "host-only-empty-headers",
+        "content_length": 0,
+        "content_type": null,
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "",
+        "status": 200
+      },
+      {
+        "case": "masked-font-sniff",
+        "content_length": 37,
+        "content_type": "application/vnd.ms-fontobject",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "582d4d696d653a2061616161616161616161616161616161616161616161616161614c500a",
+        "status": 200
+      }
+    ],
+    "go": [
+      {
+        "case": "query-route",
+        "content_length": 6,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "68656c6c6f0a",
+        "status": 200
+      },
+      {
+        "case": "methodless-post",
+        "content_length": 6,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "68656c6c6f0a",
+        "status": 200
+      },
+      {
+        "case": "head",
+        "content_length": 6,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "",
+        "status": 200
+      },
+      {
+        "case": "not-found",
+        "content_length": 19,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": "nosniff",
+        "raw_body_hex": "3430342070616765206e6f7420666f756e640a",
+        "status": 404
+      },
+      {
+        "case": "repeated-raw-headers",
+        "content_length": 98,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": {
+          "Connection": [
+            "636c6f7365"
+          ],
+          "X-Other": [
+            "72656d61696e696e67"
+          ],
+          "X-Rg-Opaque": [
+            "666972737420ff",
+            "7365636f6e6420fe",
+            "6c617374"
+          ]
+        },
+        "nosniff": null,
+        "raw_body_hex": "582d52672d4f70617175653a20666972737420ff0a582d52672d4f70617175653a207365636f6e6420fe0a582d52672d4f70617175653a206c6173740a582d4f746865723a2072656d61696e696e670a436f6e6e656374696f6e3a20636c6f73650a",
+        "status": 200
+      },
+      {
+        "case": "connection-only-headers",
+        "content_length": 18,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": {
+          "Connection": [
+            "636c6f7365"
+          ]
+        },
+        "nosniff": null,
+        "raw_body_hex": "436f6e6e656374696f6e3a20636c6f73650a",
+        "status": 200
+      },
+      {
+        "case": "host-only-empty-headers",
+        "content_length": 0,
+        "content_type": null,
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "",
+        "status": 200
+      },
+      {
+        "case": "masked-font-sniff",
+        "content_length": 37,
+        "content_type": "application/vnd.ms-fontobject",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "582d4d696d653a2061616161616161616161616161616161616161616161616161614c500a",
+        "status": 200
+      }
+    ],
+    "release": [
+      {
+        "case": "query-route",
+        "content_length": 6,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "68656c6c6f0a",
+        "status": 200
+      },
+      {
+        "case": "methodless-post",
+        "content_length": 6,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "68656c6c6f0a",
+        "status": 200
+      },
+      {
+        "case": "head",
+        "content_length": 6,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "",
+        "status": 200
+      },
+      {
+        "case": "not-found",
+        "content_length": 19,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": null,
+        "nosniff": "nosniff",
+        "raw_body_hex": "3430342070616765206e6f7420666f756e640a",
+        "status": 404
+      },
+      {
+        "case": "repeated-raw-headers",
+        "content_length": 98,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": {
+          "Connection": [
+            "636c6f7365"
+          ],
+          "X-Other": [
+            "72656d61696e696e67"
+          ],
+          "X-Rg-Opaque": [
+            "666972737420ff",
+            "7365636f6e6420fe",
+            "6c617374"
+          ]
+        },
+        "nosniff": null,
+        "raw_body_hex": "582d52672d4f70617175653a20666972737420ff0a582d52672d4f70617175653a207365636f6e6420fe0a582d52672d4f70617175653a206c6173740a582d4f746865723a2072656d61696e696e670a436f6e6e656374696f6e3a20636c6f73650a",
+        "status": 200
+      },
+      {
+        "case": "connection-only-headers",
+        "content_length": 18,
+        "content_type": "text/plain; charset=utf-8",
+        "header_rows": {
+          "Connection": [
+            "636c6f7365"
+          ]
+        },
+        "nosniff": null,
+        "raw_body_hex": "436f6e6e656374696f6e3a20636c6f73650a",
+        "status": 200
+      },
+      {
+        "case": "host-only-empty-headers",
+        "content_length": 0,
+        "content_type": null,
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "",
+        "status": 200
+      },
+      {
+        "case": "masked-font-sniff",
+        "content_length": 37,
+        "content_type": "application/vnd.ms-fontobject",
+        "header_rows": null,
+        "nosniff": null,
+        "raw_body_hex": "582d4d696d653a2061616161616161616161616161616161616161616161616161614c500a",
+        "status": 200
+      }
+    ]
+  },
+  "rust_version": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8",
+  "schema": "rusty-gopher-generated-http1-static-v1",
+  "upstream_blob": "42a83b3b928203dc04203922604ab5faebab706e",
+  "upstream_commit": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "verified": "actual emitted static registration and handlers through local transport only"
+}

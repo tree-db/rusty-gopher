@@ -2,41 +2,51 @@
 set -euo pipefail
 ROOT=$(git rev-parse --show-toplevel)
 cd "$ROOT"
-BASE=$(git rev-parse "${VARINT_BASE_SHA:?Set to current base SHA}^{commit}")
 HEAD_SHA=$(git rev-parse HEAD)
-[[ "$HEAD_SHA" == "${VARINT_HEAD_SHA:?Set to exact PR head SHA}" ]]
-git merge-base --is-ancestor "$BASE" "$HEAD_SHA"
+[[ "$HEAD_SHA" == "${VARINT_HEAD_SHA:?Set to exact checkout SHA}" ]]
+PAIRED=${VARINT_HISTORICAL_PAIRED:-false}
+case "$PAIRED" in true|false) ;; *) echo "VARINT_HISTORICAL_PAIRED must be true or false" >&2; exit 2 ;; esac
 OUT=${1:?Provide a new evidence path}
 mkdir "$OUT"; OUT=$(realpath "$OUT")
 E=$(mktemp -d)
-mkdir "$E/bin"
-trap 'git -C "$ROOT" worktree remove --force "$E/base" >/dev/null 2>&1 || true; rm -rf "$E"' EXIT
-git worktree add --detach "$E/base" "$BASE"
+trap 'if [[ -d "$E/base" ]]; then
+  git -C "$ROOT" worktree remove --force "$E/base" >/dev/null 2>&1 || true
+fi; rm -rf "$E"' EXIT
 export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOMAXPROCS=1 GOTOOLCHAIN=local
 export CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0
 unset GODEBUG GOCOMPILEDEBUG GOGC GOMEMLIMIT CARGO_TARGET_DIR RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 [[ "$(go version | awk '{print $3,$4}')" == 'go1.26.3 linux/amd64' ]]
 [[ "$(rustc --version | awk '{print $2}')" == 1.93.1 ]]
 build(){ GOGC=15 GOMEMLIMIT=320MiB go build -p 1 -trimpath -buildvcs=false '-gcflags=example.invalid/go2rust/internal/compiler=-N -l -dwarf=false' -o "$1" .; }
-(cd "$E/base"; build "$E/before")
 build "$E/after"
-printf 'base=%s\nhead=%s\n' "$BASE" "$HEAD_SHA" > "$OUT/commits.txt"
+printf 'head=%s\nhistorical_paired_requested=%s\n' "$HEAD_SHA" "$PAIRED" > "$OUT/commits.txt"
 { go version; rustc --version; cargo --version; grep -m1 'model name' /proc/cpuinfo; } > "$OUT/environment.txt"
-(cd "$E"; sha256sum before after) > "$OUT/compilers.sha256"
+(cd "$E"; sha256sum after) > "$OUT/compilers.sha256"
 profile=go1.26.3-linux-amd64-v1-heap
-for lane in before after; do
- root="$ROOT"; [[ "$lane" != before ]] || root="$E/base"
- tr(){ "$E/$lane" translate --source "$root/upstream/$1" --package . --append-profile "$profile" --postprocess none --out "$E/$2-$lane" "${@:3}"; }
- tr go-varint legacy --tests include
- tr go-varint-v007 replay --tests include --bench-replay 7
- tr go-varint-v007 examples --tests unit-examples
- diff -rq -x target "$root/generated/go-varint" "$E/legacy-$lane"
- diff -rq -x target "$root/generated/go-varint-v007" "$E/replay-$lane"
- diff -rq -x target "$root/generated/go-varint-v007-unit-examples" "$E/examples-$lane"
-done
+tr(){ "$E/after" translate --source "$ROOT/upstream/$1" --package . --append-profile "$profile" --postprocess none --out "$E/$2-after" "${@:3}"; }
+tr go-varint legacy --tests include
+tr go-varint-v007 replay --tests include --bench-replay 7
+tr go-varint-v007 examples --tests unit-examples
+diff -rq -x target "$ROOT/generated/go-varint" "$E/legacy-after"
+diff -rq -x target "$ROOT/generated/go-varint-v007" "$E/replay-after"
+diff -rq -x target "$ROOT/generated/go-varint-v007-unit-examples" "$E/examples-after"
 VARINT_BENCH_COMPILER="$E/after" bash scripts/verify/verify-benchmark-replay.sh 2>&1 | tee "$OUT/stock-replay.log"
 H="$ROOT/benchmarks/varint-byte-leaf"
+if [[ "$PAIRED" == false ]]; then
+  bash "$H/verify-scope.sh" --current "$E/after" "$OUT/scope" 2>&1 | tee "$OUT/scope.log"
+  # A future PR whose base already contains this lowering should still run
+  # this correctness/eligibility job with no historical compiler or timer.
+  exit 0
+fi
+# This immutable reference produced the unoptimized leaf in the recorded
+# local evidence; the moving PR base is deliberately not a comparator.
+BASE=27a4758ba9c03c88b5a1d36f09f1d9926679fe37
+git worktree add --detach "$E/base" "$BASE"
+(cd "$E/base"; build "$E/before")
+printf 'historical_base=%s\n' "$BASE" >> "$OUT/commits.txt"
+(cd "$E"; sha256sum before) >> "$OUT/compilers.sha256"
 bash "$H/verify-scope.sh" "$E/before" "$E/after" "$OUT/scope" 2>&1 | tee "$OUT/scope.log"
+mkdir "$E/bin"
 cp -a "$ROOT/upstream/go-varint-v007" "$E/go-src"
 (cd "$E/go-src"; sha256sum -c SHA256SUMS)
 mkdir -p "$E/go-src/cmd/probe"

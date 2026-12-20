@@ -1,0 +1,414 @@
+{
+  "go": "go version go1.26.3 linux/amd64",
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "compiler_source_revision": "1a45fcf099eefdb9bc0333cdf3e93a79262ca375",
+  "compiler_sha256": "7ffd007ed09a6b6e91a1f6f239e185cb9be192a8bb4e020d96b83a7c25a42a70",
+  "official_regex": "^Test$/^(for\\.go|if\\.go|switch\\.go|simassign\\.go|reorder\\.go|reorder2\\.go|closure1\\.go|closure2\\.go|func\\.go|func5\\.go|func7\\.go|func8\\.go|range\\.go|range3\\.go|range4\\.go|copy\\.go|clear\\.go|complit\\.go|compos\\.go|method3\\.go|method5\\.go|method7\\.go|convert4\\.go|ddd\\.go|typeswitch\\.go|typeswitch1\\.go)$",
+  "manifest_sha256": "2c3baa70616fb80fe7b3726b7c59986449bf4dbde0af55c5952d71090d195573",
+  "official_log_sha256": "b04d290b4af0e9ab6fb2e6f6d7a1a6ae18fcafd0f182b2a7ef2cdbb5d36475e0",
+  "top_level_go_files": 351,
+  "top_level_plain_run": 141,
+  "selected": 26,
+  "unexecuted_holdout": [
+    "initcomma.go",
+    "literal.go",
+    "method.go",
+    "named.go",
+    "struct0.go"
+  ],
+  "counts": {
+    "translator_refused": 26
+  },
+  "results": [
+    {
+      "name": "for.go",
+      "role": "selected",
+      "source_sha256": "b9c8667cb22e953ed274890c25075435a031bd61ec1883efc2decb3a8b98633d",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "for.go",
+        "line": 13,
+        "column": 3,
+        "detail": "unsupported builtin print"
+      }
+    },
+    {
+      "name": "if.go",
+      "role": "selected",
+      "source_sha256": "4f0432541f84b9da481f7ddef108edea8704468cb45cead41f80a76a14c0b7d8",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "if.go",
+        "line": 13,
+        "column": 3,
+        "detail": "unsupported builtin print"
+      }
+    },
+    {
+      "name": "switch.go",
+      "role": "selected",
+      "source_sha256": "a904fb0959071ac2355cda990956d3f149bb1321d8316ead08b00093605f0e72",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "switch.go",
+        "line": 11,
+        "column": 8,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "name": "simassign.go",
+      "role": "selected",
+      "source_sha256": "8fab62919c08e3d5b51ff8cc8c0c57207253982201dae98672cb6345d4c0392d",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "simassign.go",
+        "line": 19,
+        "column": 3,
+        "detail": "unsupported builtin print"
+      }
+    },
+    {
+      "name": "reorder.go",
+      "role": "selected",
+      "source_sha256": "144282276d7efd1ff22c8da361fbfb5dc375472f69340099a890bd72546fd627",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "reorder.go",
+        "line": 9,
+        "column": 1,
+        "detail": "bounded channel proof: Go directives are outside the closed command"
+      }
+    },
+    {
+      "name": "reorder2.go",
+      "role": "selected",
+      "source_sha256": "a282197a4ed2b783bc07c53b6037f50a19c9c5761892d1f58d566f697962b91c",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "reorder2.go",
+        "line": 9,
+        "column": 1,
+        "detail": "bounded channel proof: Go directives are outside the closed command"
+      }
+    },
+    {
+      "name": "closure1.go",
+      "role": "selected",
+      "source_sha256": "708393f8219fe46d577a9dee9bfe48f323205c03fad7e4405f0bd27dffc419cb",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "closure1.go",
+        "line": 11,
+        "column": 2,
+        "detail": "expression *ast.FuncLit"
+      }
+    },
+    {
+      "name": "closure2.go",
+      "role": "selected",
+      "source_sha256": "1d2ecdbb24c896cebf3e066c3fec79bc8cd84b3d44a6ef5636b8e18ba52f89bb",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "closure2.go",
+        "line": 67,
+        "column": 6,
+        "detail": "local inline closure captures a reassigned binding"
+      }
+    },
+    {
+      "name": "func.go",
+      "role": "selected",
+      "source_sha256": "45a83f008b504f44ff5fff29e50f30d25666d3368071b029b88069e586049bf5",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "func.go",
+        "line": 13,
+        "column": 3,
+        "detail": "unsupported builtin print"
+      }
+    },
+    {
+      "name": "func5.go",
+      "role": "selected",
+      "source_sha256": "704d721f8c593445d80aac62807bf7cd14ca50e2649873eb2449307394a892b8",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "func5.go",
+        "line": 15,
+        "column": 1,
+        "detail": "bounded channel proof: helpers may not return or accept variadic arguments"
+      }
+    },
+    {
+      "name": "func7.go",
+      "role": "selected",
+      "source_sha256": "a55b08d1bda943fb7a199dcb29e10835d7d987652627cb4df8c2ed8f0bda0dbb",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "func7.go",
+        "line": 14,
+        "column": 2,
+        "detail": "global writes are not lowered"
+      }
+    },
+    {
+      "name": "func8.go",
+      "role": "selected",
+      "source_sha256": "44da69f2f955afa8f20d0c1d072b90f9b7c617c9bf4b3c3936cd6d46663c533a",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "func8.go",
+        "line": 14,
+        "column": 2,
+        "detail": "global writes are not lowered"
+      }
+    },
+    {
+      "name": "range.go",
+      "role": "selected",
+      "source_sha256": "ab3d1479aa0d07a3ed28c10642a172820ed2be4a008df547af215867bd772c25",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "range.go",
+        "line": 20,
+        "column": 1,
+        "detail": "bounded channel proof: helpers may not return or accept variadic arguments"
+      }
+    },
+    {
+      "name": "range3.go",
+      "role": "selected",
+      "source_sha256": "50d9d5df8e63fa83b0e6273b41d6e623cfb81a8a28225d90ec9baaa1073fa00b",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "range3.go",
+        "line": 51,
+        "column": 2,
+        "detail": "only local var declarations"
+      }
+    },
+    {
+      "name": "range4.go",
+      "role": "selected",
+      "source_sha256": "756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "range4.go",
+        "line": 13,
+        "column": 1,
+        "detail": "non-scalar or named type: func() bool"
+      }
+    },
+    {
+      "name": "copy.go",
+      "role": "selected",
+      "source_sha256": "e6ec5740b54c62d21e244e9a85b69e76b7e873c5e6c75d3ab630f05f43a5d1a6",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "copy.go",
+        "line": 13,
+        "column": 2,
+        "detail": "unsupported import os"
+      }
+    },
+    {
+      "name": "clear.go",
+      "role": "selected",
+      "source_sha256": "06213c5b19720ad376715f3626eb05e49eff900850274ddf6828feac91e8aab6",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "clear.go",
+        "line": 33,
+        "column": 8,
+        "detail": "binary64 map keys are not lowered"
+      }
+    },
+    {
+      "name": "complit.go",
+      "role": "selected",
+      "source_sha256": "390abf72453736faac2f583050eda51d1db88a2584b149d1a17646a51ebe1c78",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "complit.go",
+        "line": 11,
+        "column": 1,
+        "detail": "bounded channel proof: package globals are outside the closed command"
+      }
+    },
+    {
+      "name": "compos.go",
+      "role": "selected",
+      "source_sha256": "1d73eaeae64a78f706e1c53615913f8a4cd70f5bc297a0d4aca1cd6edc921924",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "compos.go",
+        "line": 12,
+        "column": 2,
+        "detail": "embedded or tagged field"
+      }
+    },
+    {
+      "name": "method3.go",
+      "role": "selected",
+      "source_sha256": "83b57262901d266aa8abc11b74d49c950d916caa471771e4be09d571d9100408",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "method3.go",
+        "line": 22,
+        "column": 6,
+        "detail": "scalar interface boxing requires an exact supported struct pointer"
+      }
+    },
+    {
+      "name": "method5.go",
+      "role": "selected",
+      "source_sha256": "9702441249b98045a8c1fe8fa3c0100fe4cb9a55bdcd17c0c1a413733273d0b1",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "method5.go",
+        "line": 13,
+        "column": 6,
+        "detail": "type declaration is not a struct"
+      }
+    },
+    {
+      "name": "method7.go",
+      "role": "selected",
+      "source_sha256": "ccec532166719041bca198ac80914fa266646e72b2c1e466234e44d23ebc621d",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "method7.go",
+        "line": 21,
+        "column": 25,
+        "detail": "global writes are not lowered"
+      }
+    },
+    {
+      "name": "convert4.go",
+      "role": "selected",
+      "source_sha256": "871947ee51379039a38ae8df5393140428627cfc4cc991d89fd92cd8019c5fa2",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "convert4.go",
+        "line": 12,
+        "column": 2,
+        "detail": "defer/recover requires one leading typed string-error recovery into a named result"
+      }
+    },
+    {
+      "name": "ddd.go",
+      "role": "selected",
+      "source_sha256": "0e9c86c4eadea76c23722194f33e91e2a1b80795fa175883dc1ee8d7003dfebb",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "ddd.go",
+        "line": 19,
+        "column": 37,
+        "detail": "expression *ast.FuncLit"
+      }
+    },
+    {
+      "name": "typeswitch.go",
+      "role": "selected",
+      "source_sha256": "27b45ba56d00afabbfd938c89bc2dd59ecb271b0f2fb9233dfc5ce1c8ab170f4",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "typeswitch.go",
+        "line": 11,
+        "column": 8,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    {
+      "name": "typeswitch1.go",
+      "role": "selected",
+      "source_sha256": "4fa17f737ff8fdce273a33be7514bf3b8f2f051b05bc8d96180491c0c44634a8",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "typeswitch1.go",
+        "line": 27,
+        "column": 1,
+        "detail": "non-scalar or named type: interface{}"
+      }
+    }
+  ]
+}

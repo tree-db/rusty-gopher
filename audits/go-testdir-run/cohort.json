@@ -1,0 +1,227 @@
+{
+  "schema": "rusty-gopher-go-testdir-cohort/v1",
+  "version": "go1.26.3",
+  "target": "linux/amd64",
+  "standard_go_recipe": "cmd/internal/testdir Test/<filename> plain // run (no directive flags, args, subdir cases, or build constraints)",
+  "goroot_license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_harness_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "cases": [
+    {
+      "name": "for.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "b9c8667cb22e953ed274890c25075435a031bd61ec1883efc2decb3a8b98633d",
+      "output_sha256": null
+    },
+    {
+      "name": "if.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "4f0432541f84b9da481f7ddef108edea8704468cb45cead41f80a76a14c0b7d8",
+      "output_sha256": null
+    },
+    {
+      "name": "switch.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "a904fb0959071ac2355cda990956d3f149bb1321d8316ead08b00093605f0e72",
+      "output_sha256": null
+    },
+    {
+      "name": "simassign.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "8fab62919c08e3d5b51ff8cc8c0c57207253982201dae98672cb6345d4c0392d",
+      "output_sha256": null
+    },
+    {
+      "name": "reorder.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "144282276d7efd1ff22c8da361fbfb5dc375472f69340099a890bd72546fd627",
+      "output_sha256": null
+    },
+    {
+      "name": "reorder2.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "a282197a4ed2b783bc07c53b6037f50a19c9c5761892d1f58d566f697962b91c",
+      "output_sha256": null
+    },
+    {
+      "name": "closure1.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "708393f8219fe46d577a9dee9bfe48f323205c03fad7e4405f0bd27dffc419cb",
+      "output_sha256": null
+    },
+    {
+      "name": "closure2.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "1d2ecdbb24c896cebf3e066c3fec79bc8cd84b3d44a6ef5636b8e18ba52f89bb",
+      "output_sha256": null
+    },
+    {
+      "name": "func.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "45a83f008b504f44ff5fff29e50f30d25666d3368071b029b88069e586049bf5",
+      "output_sha256": null
+    },
+    {
+      "name": "func5.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "704d721f8c593445d80aac62807bf7cd14ca50e2649873eb2449307394a892b8",
+      "output_sha256": null
+    },
+    {
+      "name": "func7.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "a55b08d1bda943fb7a199dcb29e10835d7d987652627cb4df8c2ed8f0bda0dbb",
+      "output_sha256": null
+    },
+    {
+      "name": "func8.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "44da69f2f955afa8f20d0c1d072b90f9b7c617c9bf4b3c3936cd6d46663c533a",
+      "output_sha256": null
+    },
+    {
+      "name": "range.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "ab3d1479aa0d07a3ed28c10642a172820ed2be4a008df547af215867bd772c25",
+      "output_sha256": null
+    },
+    {
+      "name": "range3.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "50d9d5df8e63fa83b0e6273b41d6e623cfb81a8a28225d90ec9baaa1073fa00b",
+      "output_sha256": null
+    },
+    {
+      "name": "range4.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a",
+      "output_sha256": null
+    },
+    {
+      "name": "copy.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "e6ec5740b54c62d21e244e9a85b69e76b7e873c5e6c75d3ab630f05f43a5d1a6",
+      "output_sha256": null
+    },
+    {
+      "name": "clear.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "06213c5b19720ad376715f3626eb05e49eff900850274ddf6828feac91e8aab6",
+      "output_sha256": null
+    },
+    {
+      "name": "complit.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "390abf72453736faac2f583050eda51d1db88a2584b149d1a17646a51ebe1c78",
+      "output_sha256": null
+    },
+    {
+      "name": "compos.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "1d73eaeae64a78f706e1c53615913f8a4cd70f5bc297a0d4aca1cd6edc921924",
+      "output_sha256": null
+    },
+    {
+      "name": "method3.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "83b57262901d266aa8abc11b74d49c950d916caa471771e4be09d571d9100408",
+      "output_sha256": null
+    },
+    {
+      "name": "method5.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "9702441249b98045a8c1fe8fa3c0100fe4cb9a55bdcd17c0c1a413733273d0b1",
+      "output_sha256": null
+    },
+    {
+      "name": "method7.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "ccec532166719041bca198ac80914fa266646e72b2c1e466234e44d23ebc621d",
+      "output_sha256": null
+    },
+    {
+      "name": "convert4.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "871947ee51379039a38ae8df5393140428627cfc4cc991d89fd92cd8019c5fa2",
+      "output_sha256": null
+    },
+    {
+      "name": "ddd.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "0e9c86c4eadea76c23722194f33e91e2a1b80795fa175883dc1ee8d7003dfebb",
+      "output_sha256": null
+    },
+    {
+      "name": "typeswitch.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "27b45ba56d00afabbfd938c89bc2dd59ecb271b0f2fb9233dfc5ce1c8ab170f4",
+      "output_sha256": null
+    },
+    {
+      "name": "typeswitch1.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "4fa17f737ff8fdce273a33be7514bf3b8f2f051b05bc8d96180491c0c44634a8",
+      "output_sha256": null
+    },
+    {
+      "name": "initcomma.go",
+      "role": "holdout",
+      "directive": "run",
+      "sha256": "7084820d0c34d5327d6758c39a60912bef17b3a1532e9087d2c9918a39e99896",
+      "output_sha256": null
+    },
+    {
+      "name": "literal.go",
+      "role": "holdout",
+      "directive": "run",
+      "sha256": "346b43e66ab7a0e9ab6550e13a577e31109e9d8f626ee86ea88ac72d4187b957",
+      "output_sha256": null
+    },
+    {
+      "name": "method.go",
+      "role": "holdout",
+      "directive": "run",
+      "sha256": "a61e85d056b3880ac3a35d51996deea8de96289629c8c5386530fa869643decd",
+      "output_sha256": null
+    },
+    {
+      "name": "named.go",
+      "role": "holdout",
+      "directive": "run",
+      "sha256": "8798591126c4ea8b21c65eca24f6aafca213c54390018bdf927e1a6eb1c9ccfa",
+      "output_sha256": null
+    },
+    {
+      "name": "struct0.go",
+      "role": "holdout",
+      "directive": "run",
+      "sha256": "0470694406c771f2b6bad43f64a26b198a379fae9d94612c1aa94a34c8633b54",
+      "output_sha256": null
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+package main
+
+var late = makeLate()
+var events string
+
+func makeLate() int {
+	events = events + "late;"
+	return 9
+}
+
+func makePair() (int, int) {
+	events = events + "pair;"
+	return 3, 7
+}
+
+// Go derives the dependency on late through this callee. It is not visible
+// by inspecting only Published's initializer expression.
+func makeRecord() *Entry {
+	events = events + "build;"
+	return &Entry{Value: late}
+}

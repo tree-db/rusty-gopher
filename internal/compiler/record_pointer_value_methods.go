@@ -38,12 +38,14 @@ func directPointerValueRecordSelection(s *types.Selection) *types.Named {
 
 func (e Emitter) pointerValueMethodRecord(s *types.Selection) *types.Named {
 	// Package initializers and generated generic/test helper modes have
-	// other operand and capture paths; first admit checked plain bodies.
-	if !e.checkedPointerValueMethods || e.test || e.genericName != "" {
+	// different operand and capture paths. A closed stock named test has a
+	// checked static body and is scanned by the same order preflight.
+	if !e.checkedPointerValueMethods || e.test && !e.c.closedStockTestOnly() || e.genericName != "" {
 		return nil
 	}
 	r := directPointerValueRecordSelection(s)
-	if r == nil || !e.plainNamedValueRecord(r) || e.ptrElem(s.Recv()) != r {
+	if r == nil || e.ptrElem(s.Recv()) != r ||
+		!e.plainNamedValueRecord(r) && (e.c.closedPackageInit == nil || !e.closedInitFixedByteRecord(r)) {
 		return nil
 	}
 	return r
@@ -84,7 +86,7 @@ func (c *Compiler) collectPointerValueMethodOrder() {
 		e := Emitter{c: c, p: p, checkedPointerValueMethods: true}
 		for _, file := range p.Files {
 			physical := c.fs.File(file.Pos())
-			if physical == nil || strings.HasSuffix(physical.Name(), "_test.go") {
+			if physical == nil || strings.HasSuffix(physical.Name(), "_test.go") && !c.closedStockTestOnly() {
 				continue
 			}
 			for _, d := range file.Decls {

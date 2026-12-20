@@ -1,0 +1,44 @@
+# Official Go checker/spec diagnostic boundary
+
+Work item: [#394](https://github.com/tree-db/rusty-gopher/issues/394)
+under [official-corpus tracker #390](https://github.com/tree-db/rusty-gopher/issues/390).
+This is not [the 85 Go by Example lessons](https://github.com/tree-db/rusty-gopher/issues/189),
+nor the official `testdir` runtime runner, stock stdlib runtime suites, or a claim
+that Rust independently implements any of these type-checking decisions.
+
+`inventory.json` freezes nine originals under the Go 1.26.3 source commit
+`2dc996f71b0ebafb77e64433e58333e049488a3c` and verifies their raw bytes,
+Git blobs, harness and specification bytes. It maps each original to the
+relevant original spec section. The official `go/types` `TestCheck` and
+`TestSpec` enter their own fixture code with the original source directives.
+They check diagnostic positions, substring and regular-expression expectations,
+and unexpected/omitted errors themselves. No `types2` tolerance substitution.
+
+Five unchanged negative programs are also sent through the actual Rusty Gopher
+CLI. Each must refuse before output creation with an anchored stock Go loader
+diagnostic (source basename, position and message). The boundary verifier
+checks selected meaningful diagnostics, not exact reproduction of every
+secondary diagnostic; the command's compiler error limit is not the complete
+`go/types` checker. It rejects wrong-file output, missing expected positions,
+unrelated loader failures, or a published destination. Four originals keep
+their language/alias/build directives in the native checker only, since
+standard translation today does not replicate those exact harness controls.
+A fixture the official checker accepts is not a Go→Rust compile-only pass.
+
+Use an **already built compiler**, with stock Go 1.26.3 (Linux amd64-v1) and
+its full source distribution in `GOROOT`. Both referee and CLI run offline,
+with isolated temporary modules and safe pinned selections:
+
+```sh
+go2rust=$(realpath /path/to/go2rust)
+digest=$(sha256sum "$go2rust" | cut -d' ' -f1)
+python3 -IB audits/official-go/checker/replay.py "$go2rust" "$digest" /new/scratch/report
+python3 -IB audits/official-go/checker/test_replay.py
+```
+
+Report artifacts: exact compiler and inventory digests, stock `go test -json`
+events, raw CLI streams, source-tagged outcomes and separate counts. Temporary
+source/build directories are removed. No Go benchmark or emitted Rust code
+runs in this lane. Inputs are read from installed pinned upstream sources;
+nothing is copied into the repository. Go sources are BSD-licensed by
+[The Go Authors](https://github.com/golang/go/blob/2dc996f71b0ebafb77e64433e58333e049488a3c/LICENSE).

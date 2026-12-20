@@ -54,6 +54,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	closedPackageInit *closedPackageInitPlan
 	entryFile *entryFileSelection
 	borrowedByteLeaves *borrowedByteLeaves
 	defaultByteSpread map[*ast.CallExpr]bool
@@ -94,6 +95,9 @@ type Compiler struct {
 	nativeXML *closedXMLPlan
 	nativeEnv *closedEnvPlan
 	nativeTCPLine *tcpLinePlan
+	http1Profile, http1Package string
+	stockHTTP1 bool
+	http1Static *http1StaticPlan
 	nativeExecReplace *execReplacePlan
 	nativeSpawn *spawnPlan
 	stockExecPath bool
@@ -490,6 +494,7 @@ type Compiler struct {
 	nativeByteTrimOrder            bool
 	nativeByteTrimCutsets    map[*types.Var]bool
 	namedStockTestMode bool
+	stockTestingImportsSlices bool
 	byteCountOrder                  bool
 	usesByteCountOne                bool
 	usesByteFill                    bool
@@ -554,6 +559,7 @@ type Compiler struct {
 	mixedLocalByteOrder    bool
 	mixedTestByteAppends   map[*ast.CallExpr]bool
 	immutableTestByteViews map[*ast.SliceExpr]bool
+	readonlyPackageBytes   map[*types.Var]bool
 	floatTestRows          bool
 
 	exactFloatMath       map[string]bool
@@ -656,6 +662,7 @@ func Run() (exit int) {
 		return nil
 	})
 	testByteCap := f.Bool("test-byte-capacity", false, "qualify direct original test byte conversions with exact pinned Go compiler facts")
+	closedInit := f.Bool("closed-package-init", false, "eager globals in a selected single-thread command graph; one original unit only in a single package")
 	closedWindows := f.Bool("prove-closed-byte-windows", false, "prove scoped fixed-length byte windows across checked local loops and closed direct calls")
 	bench := f.Int64("bench-replay", 0, "explicit fixed positive B.N for original benchmark workload replays")
 	stockStdlib := f.Bool("stock-stdlib", false, "translate an explicit package graph from the current Go toolchain")
@@ -671,6 +678,7 @@ func Run() (exit int) {
 	hostTrig := f.Bool("allow-host-trig", false, "opt into Rust host transcendental math (not Go bit-identical)")
 	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
 	layout := f.String("rust-layout", "legacy", "legacy (default), or readable for ordinary builtin scalar packages")
+	http1Profile := f.String("http1-profile", "", "opt into http1-static-hyper-v1 for bounded static net/http commands (pinned native Rust crates)")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
@@ -689,6 +697,9 @@ func Run() (exit int) {
 		}
 	}
 	if *layout != "legacy" && *layout != "readable" { fail("rust-layout","expected legacy or readable") }
+	if *http1Profile != "" && (*http1Profile != staticHTTP1Profile || *selector == "" || *tests != "omit" || *layout != "legacy" || *appendProfile != "" || *stockStdlib) {
+		fail("http1-profile", "http1-static-hyper-v1 requires an explicit command package, --tests omit, legacy layout and no append or stock-stdlib profile")
+	}
 	switch *mode {
 	case "fix", "check", "fmt", "none":
 	default:
@@ -753,6 +764,7 @@ func Run() (exit int) {
 		fail("closed-byte-windows", "requires an explicit module package and the pinned purego heap profile")
 	}
 	c := load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, testFiles)
+	c.http1Profile = *http1Profile
 	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
 	c.utcClock = *utcClock
@@ -772,6 +784,14 @@ func Run() (exit int) {
 	if *layout == "readable" {
 		c.checkReadableSurface()
 		c.planReadableLayout()
+	}
+	if *closedInit {
+		stockUnit := *stockStdlib && *tests == namedStockUnitMode
+		if *selector == "" || *layout != "legacy" ||
+			!stockUnit && (*stockStdlib || (*tests != "omit" && *tests != unitExamplesMode) || len(omittedUnits) != 0) {
+			fail(closedPackageInitFeature, "requires an explicit local legacy-layout command or one original named stock unit")
+		}
+		c.planClosedPackageInitialization(*tests)
 	}
 	c.emit()
 	c.checkWrappedErrorGraph()
@@ -993,6 +1013,12 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		}
 		ordinary[p.ImportPath] = true
 		c.noteAuditedStdlibOrigin(&p)
+		if named != nil && p.ForTest == "" && p.Standard && p.Goroot &&
+			p.ImportPath == "testing" && p.Dir == filepath.Join(root, "testing") {
+			for _, dependency := range p.Imports {
+				c.stockTestingImportsSlices = c.stockTestingImportsSlices || dependency == "slices"
+			}
+		}
 		if p.ImportPath == "slices" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.standardOrderedSlices = true
 		}
@@ -1042,6 +1068,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 				c.stockDirectoryFS = true
 			case "text/template":
 				c.stockTextTemplate = true
+			case "net/http":
+				c.stockHTTP1 = true
 			case "net":
 				c.stockURLNet = true
 			case "net/url":
@@ -2114,7 +2142,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return "(" + host + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
-		if e.test && e.c.immutableTestByteViews[n] {
+		if (e.test && e.c.immutableTestByteViews[n]) || e.provedReadonlyArrayView(n) {
 			return e.immutableFixtureSnapshot(n)
 		}
 		if s := e.arrayFieldSelector(n.X); s != nil {
@@ -2415,6 +2443,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 			return out
 		}
+		if identity := e.closedInitPointerIdentity(n, lt, rt); identity != "" { return identity }
 		if scalarPointerElem(lt) != nil && scalarPointerElem(rt) != nil && types.Identical(lt, rt) {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported scalar pointer comparison")
@@ -2707,6 +2736,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if op := e.c.stringTransformCalls[n]; op != 0 {
 			return e.emitStringTransform(n, op)
+		}
+		if s := e.emitClosedStockReplaceAll(n); s != "" {
+			return s
 		}
 		if code := e.stringPartitionCall(n); code != "" {
 			return code
@@ -3495,6 +3527,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 
+		// Go permits parentheses around builtin print. Resolve the underlying
+		// name by object identity without changing other callee dispatch.
+		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && info.Uses[id] == types.Universe.Lookup("print") {
+			return e.builtinDebugPrint(n, false)
+		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
 			if b, ok := info.Uses[id].(*types.Builtin); ok {
 				switch b.Name() {
@@ -3534,6 +3571,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				case "panic":
 					if out := e.terminalTextPanic(n); out != "" {
 						return out
+					}
+					if e.c.closedPackageInit != nil && e.c.closedPackageInit.terminalStringPanic &&
+						ordinaryPackageInitStringPanic(info, n) {
+						e.c.usesTerminalTextPanic = true
+						return "crate::go_terminal_text_panic::raise((" + e.eval(n.Args[0], nil) + ").bytes())"
 					}
 					if len(n.Args) == 1 {
 						if kind := e.runtimeArithmeticArgument(n.Args[0]); kind != "" {
@@ -4412,6 +4454,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.closedInitAssignment(n); out != "" { return out }
 		if out := e.emitPushBinding(n); out != "" {
 			return out
 		}
@@ -4964,6 +5007,7 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if code,ok:=e.renderHTTP1Function(f);ok { return code,true }
 	if p := e.c.fixedCPUPool; p != nil {
 		if f == p.runDecl { return p.render(e.c), true }
 		if f == p.workerDecl { return "", false }
@@ -5237,7 +5281,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	e.checkNamedArrayReturns(f.Body, sig.Results())
 	e.checkIOOwnershipStores(f.Body)
-	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && !e.test && e.genericName == ""
+	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && (!e.test || e.c.closedStockTestOnly()) && e.genericName == ""
 	e.checkMapOrder(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
 	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
@@ -5292,6 +5336,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 		code = state + "\n" + run + "\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
 	}
+	if isTest && e.c.closedPackageInit != nil {
+		code = "crate::__rg_init_closed_package();\n" + code
+	}
 	body := prefix + emittedName + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
 	if receiverType != "" {
 		if scopedReceiver != "" {
@@ -5327,6 +5374,7 @@ func (c *Compiler) emit() {
 	c.collectNativeXML()
 	c.collectNativeEnvCommand()
 	c.collectTCPLine()
+	c.collectHTTP1Static()
 	c.collectExecReplacement()
 	c.collectSpawnProcesses()
 	c.collectNativeMutexCounters()
@@ -5503,6 +5551,9 @@ func (c *Compiler) emit() {
 	var recordLedger []*recordInstance
 	var commandEntry string
 	var top strings.Builder
+	if c.closedPackageInit != nil && c.closedPackageInit.stockTestOnly {
+		top.WriteString("#![cfg(test)]\n")
+	}
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	c.emitStaticEmbed(&top)
@@ -5538,6 +5589,7 @@ func (c *Compiler) emit() {
 	c.emitLocalSwitchClock(&top)
 	c.emitNativeLogging(&top)
 	c.emitTCPLine(&top)
+	c.emitHTTP1Static(&top)
 	c.emitNativeSignalContext(&top)
 	c.emitNativeRegularRead(&top)
 	c.emitNativeRandom(&top)
@@ -5742,6 +5794,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeSpawn; p != nil && p.imports[im] { continue }
 							if p := c.nativeEnv; p != nil && p.imports[im] { continue }
 							if p := c.nativeTCPLine; p != nil && p.imports[im] { continue }
+							if p := c.http1Static; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
@@ -5754,6 +5807,13 @@ func (c *Compiler) emit() {
 							}
 							v := strings.Trim(im.Path.Value, "\"")
 							if c.rustLayout != nil { v = c.readableImportPath(im) }
+							// No Rust import statement is needed, but this
+							// exact typed blank-import edge has eager work
+							// in the checked command's package order.
+							if c.closedPackageInit != nil && im.Name != nil && im.Name.Name == "_" &&
+							    c.closedInitLocalImport(p, im) {
+							    continue
+							}
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								if test && p.externalSelfDotImport(im) {
 									continue
@@ -5976,13 +6036,25 @@ func (c *Compiler) emit() {
 		c.files["go2rust-generic-records.json"] = append(data, '\n')
 	}
 	file := "src/lib.rs"
+	if c.closedPackageInit != nil && c.closedPackageInit.stockTestOnly {
+		c.emitClosedPackageInitialization(&top)
+	}
 	if commandEntry != "" {
 		file = "src/main.rs"
+		if c.closedPackageInit != nil {
+			c.emitClosedPackageInitialization(&top)
+			if c.usesTerminalTextPanic {
+				commandEntry = "|| { __rg_init_closed_package(); " + commandEntry + "(); }"
+			} else {
+				fmt.Fprintf(&top, "fn main() { __rg_init_closed_package(); %s(); }\n", commandEntry)
+				commandEntry = ""
+			}
+		}
 		if c.usesTerminalTextPanic {
 			top.WriteString("mod go_terminal_text_panic;\n")
 			fmt.Fprintf(&top, "fn main() { crate::go_terminal_text_panic::run(%s); }\n", commandEntry)
 			c.files["src/go_terminal_text_panic.rs"] = []byte(terminalTextPanicRuntime)
-		} else {
+		} else if commandEntry != "" {
 			fmt.Fprintf(&top, "fn main() { %s(); }\n", commandEntry)
 		}
 	}
@@ -6392,6 +6464,9 @@ func (c *Compiler) emit() {
 	c.files[file] = []byte(top.String())
 	c.files["Cargo.toml"] = []byte("[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n")
 	c.files["Cargo.lock"] = []byte("# Generated by go2rust.\nversion = 4\n\n[[package]]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\n")
+	if c.http1Static != nil {
+		c.files["Cargo.toml"],c.files["Cargo.lock"]=http1StaticCargo,http1StaticLock
+	}
 	sort.Slice(c.manifest, func(i, j int) bool { return c.manifest[i].Go < c.manifest[j].Go })
 	var ignored, testOnly []string
 	for _, k := range c.keys() {
