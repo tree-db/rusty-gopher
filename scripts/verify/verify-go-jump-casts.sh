@@ -211,7 +211,7 @@ for key in unsigned narrow named f32 hidden capacity short-live-and short-live-o
  unsigned) srcbody='func main(){x:=2.5;fmt.Println(uint64(x))}'; detail='unsupported conversion';;
  narrow) srcbody='func main(){x:=2.5;fmt.Println(int8(x))}'; detail='unsupported conversion';;
  named) srcbody='type Radius float64;func main(){x:=Radius(3.5);fmt.Println(int64(x))}'; detail='unsupported conversion';;
- f32) srcbody='func main(){x:=float32(3.5);fmt.Println(int64(x))}'; detail='unsupported scalar type: float32';;
+ f32) srcbody='func main(){x:=float32(3.5);fmt.Println(int64(x))}'; detail='binary32 dynamic conversion requires exact floating-point operands';;
  hidden)
   srcbody='func main(){var d int;fmt.Println(1/d+reached())}'
   printf 'package main\nimport "fmt"\nfunc reached()int{fmt.Println("called");x:=3.5;return int(x)}\n' >"$w/$key/zz_reached.go"
@@ -253,6 +253,6 @@ for key in unsigned narrow named f32 hidden capacity short-live-and short-live-o
  if [[ $key == private-capacity ]]; then printf '2 2 32\n' | cmp - <("$w/canary"); fi
  refuse "$bin" "$w/$key" omit "$key-refusal" "$detail"
 done
-GOCOMPILEDEBUG=converthash=y refuse "$bin" "$w/once" omit custom-float-mode 'stock dynamic binary64 casts require empty GOCOMPILEDEBUG'
+GOCOMPILEDEBUG=converthash=y refuse "$bin" "$w/once" omit custom-float-mode 'stock dynamic integer casts require empty GOCOMPILEDEBUG'
 (cd "$w/results"; wc -l casts-{nominal,heldout}.go jump-{nominal,heldout}.go; sha256sum casts-{nominal,heldout}.go jump-{nominal,heldout}.go)
 echo 'PASS: whole unchanged go-jump production and two original tests, exact Go and Go-free Rust debug+release differential, independent bit-cast oracle, once-only calls, short-circuit parity, private append composition and twelve atomic refusals'
