@@ -87,6 +87,8 @@ func (e Emitter) immutableFixtureArray(v *types.Var, target *ast.SliceExpr) bool
 				view := outerRuneRowExpr(s, parents)
 				call, ok := parents[view].(*ast.CallExpr)
 				valid = ok && (pinnedBytePredicate(e.c, e.p, view, call) ||
+					(target == nil && !call.Ellipsis.IsValid() && len(call.Args) == 2 && call.Args[1] == view &&
+						fixtureBuiltin(e.p, call, "copy") && exactFixtureBytes(e.p.Info.TypeOf(call.Args[0]))) ||
 					(call.Ellipsis.IsValid() && len(call.Args) == 2 && call.Args[1] == view &&
 						fixtureBuiltin(e.p, call, "append") && exactFixtureBytes(e.p.Info.TypeOf(call))))
 			default:
@@ -153,4 +155,24 @@ func (e Emitter) immutableFixtureSnapshot(s *ast.SliceExpr) string {
 	// Slice::literal retains exact logical length and capacity, including
 	// raw zero/non-UTF-8 bytes. The proof excludes observable identity.
 	return "crate::go_slice::Slice::literal((" + e.globalRead(v) + ").to_vec())"
+}
+
+// provedReadonlyArrayView allows a snapshot only if every use of the private
+// package array in the typed package is read-only. In particular the builtin
+// copy destination, mutation via an alias, and escaping a view invalidate it.
+func (e Emitter) provedReadonlyArrayView(s *ast.SliceExpr) bool {
+	_, v := e.wholeFixtureArray(s)
+	if v == nil {
+		return false
+	}
+	if ok, seen := e.c.readonlyPackageBytes[v]; seen {
+		return ok
+	}
+	if e.c.readonlyPackageBytes == nil {
+		e.c.readonlyPackageBytes = make(map[*types.Var]bool)
+	}
+	// No exempt target: every use, including this one, must be proved.
+	ok := e.immutableFixtureArray(v, nil)
+	e.c.readonlyPackageBytes[v] = ok
+	return ok
 }
