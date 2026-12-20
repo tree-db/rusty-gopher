@@ -320,7 +320,13 @@ func (c *Compiler) collectOpenScalarCandidates() {
 				if !ok || c.testHelpers[fn] != nil {
 					continue
 				}
-				if q := openGenericHeader(p, d, fn.Type().(*types.Signature)); q != nil {
+				sig := fn.Type().(*types.Signature)
+				// The authenticated closed graph specializes pointer identity;
+				// the ordinary open scalar API does not accept pointers.
+				if c.officialRundir && closedScalarPointerIdentity(p, d, sig) {
+					continue
+				}
+				if q := openGenericHeader(p, d, sig); q != nil {
 					c.openScalarAPI[fn] = q
 				}
 			}
