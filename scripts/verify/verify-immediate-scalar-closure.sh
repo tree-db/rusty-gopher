@@ -14,7 +14,7 @@ sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
 arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
-continuation=(continue-div continue-index continue-shift continue-helper continue-safe continue-before bounds-stack)
+continuation=(continue-div continue-index continue-shift continue-helper continue-range continue-switch continue-return continue-return-independent continue-safe continue-before bounds-stack)
 for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal bounds-array bounds-helper-div bounds-helper-transitive bounds-helper-safe bounds-ordinary bounds-indirect bounds-fixed bounds-rebound "${arithmetic[@]}" "${continuation[@]}"; do
   mkdir -- "$w/$c"
   printf 'module example.invalid/immediate-closure\n\ngo 1.26.3\n' >"$w/$c/go.mod"
@@ -262,6 +262,24 @@ package main
 func div(d int) int {return 7/d}
 func main(){ d:=1; func(){d--}(); println(div(d)) }
 EOF
+cat >"$w/continue-range/main.go" <<'EOF'
+package main
+func main(){ n:=0; d:=1; func(){n=1}(); for range n {d--}; println(7/d) }
+EOF
+cat >"$w/continue-switch/main.go" <<'EOF'
+package main
+func main(){ n:=0; d:=1; func(){n=1}(); switch {case n==0: println(3); default: d--}; println(7/d) }
+EOF
+cat >"$w/continue-return/main.go" <<'EOF'
+package main
+func zero() int { d:=1; func(){d=0}(); return d }
+func main(){ d:=zero(); println(7/d) }
+EOF
+cat >"$w/continue-return-independent/main.go" <<'EOF'
+package main
+func independent() int { d:=1; func(){d=0}(); println(d); return 2 }
+func main(){ println(7/independent()) }
+EOF
 cat >"$w/continue-safe/main.go" <<'EOF'
 package main
 func main(){ d:=1; func(){d=4}(); q:=2; println(d/2, 8/q) }
@@ -318,7 +336,7 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
   gs=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || gs=$?
   case "$c" in
-    arith-*-div|arith-*-rem|continue-div|continue-helper)
+    arith-*-div|arith-*-rem|continue-div|continue-helper|continue-range|continue-switch|continue-return)
       test "$gs" = 2; test ! -s "$w/$c.go.stdout"
       printf 'panic: runtime error: integer divide by zero\n' | cmp - "$w/$c.go.stderr"
       ;;
@@ -369,7 +387,7 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
         $c != capacity-explicit && $c != capacity-hidden && $c != len-plain && $c != len-shadow &&
         $c != search-predicate-param && $c != search-predicate-local && $c != arith-safe && $c != arith-ordinary &&
         $c != bounds-fixed && $c != bounds-ordinary && $c != bounds-helper-safe &&
-        $c != continue-safe && $c != continue-before ]]; then
+        $c != continue-safe && $c != continue-before && $c != continue-return-independent ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case "$c" in
@@ -426,6 +444,9 @@ needle, reason = {
     "continue-index": ("a[i]", "a proved in-bounds index"),
     "continue-shift": ("j)", "a proved nonnegative shift count"),
     "continue-helper": ("d}", "a proved nonzero integer divisor"),
+    "continue-range": ("d)", "a proved nonzero integer divisor"),
+    "continue-switch": ("d)", "a proved nonzero integer divisor"),
+    "continue-return": ("return d", "results independent of the captured write"),
 }[sys.argv[3]]
 source = Path(sys.argv[2]).read_text()
 assert source.count(needle) == 1
@@ -543,3 +564,5 @@ test ! -s "$w/continue-safe.go.stdout"
 printf '2 4\n' | cmp - "$w/continue-safe.go.stderr"
 test ! -s "$w/continue-before.go.stdout"
 printf '4\n0\n' | cmp - "$w/continue-before.go.stderr"
+test ! -s "$w/continue-return-independent.go.stdout"
+printf '0\n3\n' | cmp - "$w/continue-return-independent.go.stderr"

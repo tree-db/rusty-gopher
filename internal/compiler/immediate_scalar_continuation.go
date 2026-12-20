@@ -55,6 +55,7 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 		return
 	}
 	var root *ast.BlockStmt
+	var signature *ast.FuncType
 	var parents map[ast.Node]ast.Node
 	inLoop := false
 	for _, file := range e.p.Files {
@@ -65,9 +66,9 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 		for n := parents[stmt]; n != nil && root == nil; n = parents[n] {
 			switch x := n.(type) {
 			case *ast.FuncDecl:
-				root = x.Body
+				root, signature = x.Body, x.Type
 			case *ast.FuncLit:
-				root = x.Body
+				root, signature = x.Body, x.Type
 			case *ast.ForStmt, *ast.RangeStmt:
 				inLoop = true // earlier statements can see a prior iteration's write
 			}
@@ -130,9 +131,28 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 				if (child == x.Body || child == x.Post) && depends(x.Cond) {
 					return true
 				}
-			case *ast.SwitchStmt:
-				if child == x.Body && depends(x.Tag) {
+			case *ast.RangeStmt:
+				if child == x.Body && !e.unevaluatedIndexArrayRange(x) && depends(x.X) {
 					return true
+				}
+			case *ast.SwitchStmt:
+				if child == x.Body {
+					if depends(x.Tag) {
+						return true
+					}
+					// An earlier matching case can prevent any later case
+					// (including default) from executing. Conservatively
+					// treat a write in any alternative as control-dependent
+					// on all of the selection expressions.
+					for _, alt := range x.Body.List {
+						if c, ok := alt.(*ast.CaseClause); ok {
+							for _, label := range c.List {
+								if depends(label) {
+									return true
+								}
+							}
+						}
+					}
 				}
 			case *ast.CaseClause:
 				for _, label := range x.List {
@@ -203,6 +223,22 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 		case *ast.TypeAssertExpr:
 			if depends(x.X) {
 				e.reject(x, prefix+"no type assertions")
+			}
+		case *ast.ReturnStmt:
+			relevant := affectedControl(x)
+			for _, result := range x.Results {
+				relevant = relevant || depends(result)
+			}
+			if len(x.Results) == 0 && signature != nil && signature.Results != nil {
+				for _, field := range signature.Results.List {
+					for _, id := range field.Names {
+						v, _ := info.Defs[id].(*types.Var)
+						relevant = relevant || affected[v]
+					}
+				}
+			}
+			if relevant {
+				e.reject(x, prefix+"results independent of the captured write")
 			}
 		case *ast.CallExpr:
 			relevant := depends(x.Fun)
