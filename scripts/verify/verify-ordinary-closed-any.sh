@@ -15,6 +15,9 @@ GO
 cat >"$source/main.go" <<'GO'
 package main
 import "fmt"
+var x = []int{9, 10}
+func packageFirst() int { return x[0] }
+func local(x int) int { return x+1 }
 func label(x any) string {
 	switch x.(type) {
 	case int64: return fmt.Sprint("wide=", x.(int64))
@@ -29,11 +32,12 @@ func main() {
 	fmt.Println(label(int64(5)), label(uint64(6)), label(uint(1)), label(nil), label(1.5), label("a"))
 	report(nil)
 	report("")
+	fmt.Println(packageFirst(), local(11))
 }
 GO
 (cd "$source"; go build -o "$scratch/native" .)
 "$scratch/native" >"$report/go.stdout" 2>"$report/go.stderr"
-printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n' | cmp - "$report/go.stdout"
+printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\n' | cmp - "$report/go.stdout"
 "$cli" translate --source "$source" --package . --out "$scratch/generated"
 grep -F 'pub mod go_closed_any;' "$scratch/generated/src/main.rs"
 ! grep -F 'pub mod go_recursive_any;' "$scratch/generated/src/main.rs"
@@ -72,7 +76,11 @@ PY
   status=0
   "$cli" translate --source "$source" --package . --out "$scratch/rejected-$case" >"$report/$case.stdout" 2>"$report/$case.stderr" || status=$?
   [[ "$status" == 2 && ! -e "$scratch/rejected-$case" ]]
-  grep -F 'ordinary closed any assertion requires an unchanged singleton type-switch witness' "$report/$case.stderr"
+  wanted='ordinary closed any assertion requires an unchanged singleton type-switch witness'
+  if [[ "$case" == sibling-call ]]; then
+    wanted='ordinary closed any formatting mixes calls with potentially trapping operands'
+  fi
+  grep -F "$wanted" "$report/$case.stderr"
   mv "$scratch/positive.go" "$source/main.go"
 done
 
