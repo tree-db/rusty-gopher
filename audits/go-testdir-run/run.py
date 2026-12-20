@@ -120,14 +120,49 @@ def verify_source(root, row):
         raise SystemExit(f"output pin mismatch: {name}")
     return s, b or b""
 
-def rust_binary(log):
+def freshly_compiled_rust_binary(log, build_dir, profile, generated, mapped):
+    """Tie a mapped source to the exact fresh Cargo binary's rustc dependency rule."""
     binaries = []
     for line in log:
         row = json.loads(line)
         if row.get("reason") == "compiler-artifact" and row.get("executable") and "bin" in row["target"]["kind"]:
-            binaries.append(Path(row["executable"]))
-    binary, = binaries
-    return binary
+            binaries.append(row)
+    artifact, = binaries
+    binary = Path(artifact["executable"])
+    target = artifact["target"]
+    if (artifact.get("fresh") is not False or binary.parent != build_dir / profile
+            or binary.name != target["name"] or binary.is_symlink() or not binary.is_file()
+            or artifact.get("manifest_path") != str(generated / "Cargo.toml")):
+        raise ValueError("expected one fresh executable from this generated Cargo crate and profile")
+
+    # Pinned Linux Cargo hardlinks the exact rustc executable from deps/ to
+    # the top-level binary reported above. Use its inode, not a glob-selected
+    # .d from a different Cargo target or old fingerprint.
+    crate = target["name"].replace("-", "_")
+    deps = binary.parent / "deps"
+    if deps.is_symlink():
+        raise ValueError("Rust dependency directory is a symlink")
+    linked, = [p for p in deps.iterdir()
+               if re.fullmatch(re.escape(crate) + r"-[0-9a-f]+", p.name)
+               and not p.is_symlink() and p.is_file() and p.samefile(binary)]
+    dep_info = linked.with_suffix(".d")
+    if dep_info.is_symlink() or not dep_info.is_file():
+        raise ValueError("missing rustc dep-info for the exact executable")
+    raw = dep_info.read_bytes()
+    target_rule = str(linked).replace("\\", "\\\\").replace(" ", "\\ ") + ": "
+    sources = [line[len(target_rule):] for line in raw.decode().splitlines() if line.startswith(target_rule)]
+    if len(sources) != 1:
+        raise ValueError("missing unique rustc executable rule")
+    # rustc emits make-escaped paths, typically relative to the Cargo root.
+    # Resolve them before comparison: module paths often include ../..
+    # because of the compiler's nested #[path] file layout.
+    dependencies = set()
+    for token in re.findall(r"(?:\\[^\r\n]|[^\\\s])+", sources[0]):
+        path = Path(re.sub(r"\\(.)", r"\1", token))
+        dependencies.add((generated / path).resolve())
+    if mapped.resolve() not in dependencies:
+        raise ValueError("mapped Rust source is absent from the exact executable's rustc dep-info")
+    return binary, raw
 
 def clean_refusal(proc, generated, name):
     """Only one complete CLI unsupported-language diagnostic is an audit refusal."""
@@ -177,7 +212,7 @@ def replay_case(row, source, reference, root, compiler, go, rustenv, out):
     result = {"name": name, "role": row["role"], "source_sha256": row["sha256"],
               "official_output_sha256": sha(reference), "official": "pass"}
     with tempfile.TemporaryDirectory(prefix="case-", dir=root) as temp:
-        w = Path(temp)
+        w = Path(temp).resolve()
         src = w / "source"
         src.mkdir()
         original = src / name
@@ -221,13 +256,22 @@ def replay_case(row, source, reference, root, compiler, go, rustenv, out):
         profiles = {}
         for profile in ("debug", "release"):
             opt = ["--release"] if profile == "release" else []
-            p = run(["cargo", "build", "--offline", "--locked", "--message-format=json", *opt],
-                    gen, rustenv)
+            # Never read dependency evidence copied into the generated crate,
+            # an old target tree, or the other Rust profile's cache.
+            build_dir = Path(tempfile.mkdtemp(prefix=f"target-{profile}-", dir=w))
+            p = run(["cargo", "build", "--offline", "--locked", "--message-format=json",
+                     "--target-dir", build_dir, *opt], gen, rustenv)
             write_proc(d, profile + "-build", p)
             if p.returncode:
                 profiles[profile] = {"status": "rust_build_failed"}
                 continue
-            exe = rust_binary(p.stdout.decode().splitlines())
+            try:
+                exe, dep_info = freshly_compiled_rust_binary(
+                    p.stdout.decode().splitlines(), build_dir, profile, gen, mapped)
+            except (OSError, ValueError, KeyError) as exc:
+                profiles[profile] = {"status": "rust_compiled_source_unproven", "diagnostic": str(exc)}
+                continue
+            (d / (profile + ".rustc-dep-info")).write_bytes(dep_info)
             p = run([exe], gen, rustenv, combine=True, timeout=15)
             write_proc(d, profile + "-combined", p)
             if p.returncode:
@@ -241,7 +285,8 @@ def replay_case(row, source, reference, root, compiler, go, rustenv, out):
             same_streams = p.stdout == gp.stdout and p.stderr == gp.stderr
             status = ("rust_split_execution_failed" if p.returncode else
                       "pass" if same_streams else "rust_split_output_mismatch")
-            profiles[profile] = {"status": status, "streams_also_equal": same_streams}
+            profiles[profile] = {"status": status, "streams_also_equal": same_streams,
+                                 "rustc_dep_info_sha256": sha(dep_info)}
         ok = all(p["status"] == "pass" for p in profiles.values())
         return result | {"profiles": profiles, "status": "pass" if ok else "rust_profile_failed"}
 

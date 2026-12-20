@@ -27,7 +27,7 @@ jobs:
           export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
           go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
           mkdir -p "$RUNNER_TEMP/official-go-reports"
-          python3 -IB audits/go-testdir-run/test_run.py
+          RG_TEST_NATIVE_DEP_INFO=1 python3 -IB audits/go-testdir-run/test_run.py
           failed=0
           for name in cohort supplement; do
             python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/$name.json" \

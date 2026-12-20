@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "engine/page/meta.go",
+      "rust": "src/ported/engine/page/meta.rs",
+      "package": "treedb.dev/engine/page",
+      "role": "production",
+      "sha256": "29b8a1cc7b27d17253561a62af43cebcb2c8a75177f804fa2894cd2b814fc799"
+    },
+    {
+      "go": "engine/page/meta_command_wal_test.go",
+      "rust": "src/ported/engine/page/meta_command_wal_test.rs",
+      "package": "treedb.dev/engine/page",
+      "role": "test",
+      "sha256": "83b5b234cbc7869e1969d4b51a445ba45969953cd900c8595cb3e4697cedba7f"
+    }
+  ],
+  "not_selected": null
+}

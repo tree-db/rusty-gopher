@@ -555,6 +555,7 @@ type Compiler struct {
 	mixedLocalByteOrder    bool
 	mixedTestByteAppends   map[*ast.CallExpr]bool
 	immutableTestByteViews map[*ast.SliceExpr]bool
+	readonlyPackageBytes   map[*types.Var]bool
 	floatTestRows          bool
 
 	exactFloatMath       map[string]bool
@@ -2123,7 +2124,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return "(" + host + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
-		if e.test && e.c.immutableTestByteViews[n] {
+		if (e.test && e.c.immutableTestByteViews[n]) || e.provedReadonlyArrayView(n) {
 			return e.immutableFixtureSnapshot(n)
 		}
 		if s := e.arrayFieldSelector(n.X); s != nil {
