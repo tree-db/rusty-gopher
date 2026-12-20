@@ -1,0 +1,93 @@
+go2rust-output v0.0.0 (/home/runner/work/_temp/http1-proof/generated-original)
+├── socket2 v0.6.3
+│   └── libc feature "default"
+│       ├── libc v0.2.192
+│       └── libc feature "std"
+│           └── libc v0.2.192
+├── hyper feature "http1"
+│   └── hyper v1.12.0
+│       ├── atomic-waker feature "default"
+│       │   └── atomic-waker v1.1.2
+│       ├── bytes feature "default"
+│       │   ├── bytes v1.12.2
+│       │   └── bytes feature "std"
+│       │       └── bytes v1.12.2
+│       ├── futures-core feature "default"
+│       │   ├── futures-core v0.3.34
+│       │   └── futures-core feature "std"
+│       │       ├── futures-core v0.3.34
+│       │       └── futures-core feature "alloc"
+│       │           └── futures-core v0.3.34
+│       ├── http feature "default"
+│       │   ├── http v1.6.0
+│       │   │   ├── bytes feature "default" (*)
+│       │   │   └── itoa feature "default"
+│       │   │       └── itoa v1.0.19
+│       │   └── http feature "std"
+│       │       └── http v1.6.0 (*)
+│       ├── itoa feature "default" (*)
+│       ├── http-body feature "default"
+│       │   └── http-body v1.1.0
+│       │       ├── bytes feature "default" (*)
+│       │       └── http feature "default" (*)
+│       ├── httparse feature "default"
+│       │   ├── httparse v1.10.1
+│       │   └── httparse feature "std"
+│       │       └── httparse v1.10.1
+│       ├── httpdate feature "default"
+│       │   └── httpdate v1.0.4
+│       ├── pin-project-lite feature "default"
+│       │   └── pin-project-lite v0.2.19
+│       ├── smallvec feature "const_generics"
+│       │   └── smallvec v1.16.7
+│       ├── smallvec feature "const_new"
+│       │   ├── smallvec v1.16.7
+│       │   └── smallvec feature "const_generics" (*)
+│       ├── smallvec feature "default"
+│       │   └── smallvec v1.16.7
+│       ├── tokio feature "default"
+│       │   └── tokio v1.53.1
+│       │       ├── mio v1.2.6
+│       │       │   └── libc feature "default" (*)
+│       │       ├── pin-project-lite feature "default" (*)
+│       │       ├── libc feature "default" (*)
+│       │       ├── socket2 feature "all"
+│       │       │   └── socket2 v0.6.3 (*)
+│       │       └── socket2 feature "default"
+│       │           └── socket2 v0.6.3 (*)
+│       └── tokio feature "sync"
+│           └── tokio v1.53.1 (*)
+├── hyper feature "server"
+│   └── hyper v1.12.0 (*)
+├── tokio feature "net"
+│   ├── tokio v1.53.1 (*)
+│   ├── tokio feature "libc"
+│   │   └── tokio v1.53.1 (*)
+│   ├── tokio feature "mio"
+│   │   └── tokio v1.53.1 (*)
+│   ├── tokio feature "socket2"
+│   │   └── tokio v1.53.1 (*)
+│   ├── mio feature "net"
+│   │   └── mio v1.2.6 (*)
+│   ├── mio feature "os-ext"
+│   │   ├── mio v1.2.6 (*)
+│   │   └── mio feature "os-poll"
+│   │       └── mio v1.2.6 (*)
+│   └── mio feature "os-poll" (*)
+├── tokio feature "rt"
+│   └── tokio v1.53.1 (*)
+├── tokio feature "sync" (*)
+├── tokio feature "time"
+│   └── tokio v1.53.1 (*)
+└── hyper-util feature "tokio"
+    ├── hyper-util v0.1.21
+    │   ├── tokio v1.53.1 (*)
+    │   ├── hyper feature "default"
+    │   │   └── hyper v1.12.0 (*)
+    │   ├── bytes feature "default" (*)
+    │   ├── http feature "default" (*)
+    │   ├── http-body feature "default" (*)
+    │   └── pin-project-lite feature "default" (*)
+    ├── tokio feature "rt" (*)
+    ├── tokio feature "time" (*)
+    └── hyper-util feature "tokio" (*)
