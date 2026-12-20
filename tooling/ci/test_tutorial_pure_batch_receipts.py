@@ -114,6 +114,8 @@ class PureBatch(unittest.TestCase):
         self.assertEqual(result["inspected_exact_source_and_streams"], ["mock-0"])
         self.assertEqual(result["count_blockers"], [])
         self.assertEqual(result["scope"], "default-zero-exit-byte-exact-command")
+        # Preserve the legacy key while describing what provenance it actually verifies.
+        self.assertEqual(result["same_run_union"]["execution_scope"], "may-span-executions")
         self.assertEqual(result["same_run_union"]["distinct_matched_default_exact_lessons"], 1)
         self.assertEqual(bundle["records"][0]["workload"], "pure-batch-no-input")
 

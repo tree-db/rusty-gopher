@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Validate same-run, zero-exit default command receipts with byte-exact output.
+"""Validate zero-exit default command receipts for one exact compiler identity.
 
+Receipts can come from separate executions; this tool does not attest one run.
 Expected nonzero exits, legal output reordering, and tests are separate proof classes.
 """
 
@@ -72,7 +73,7 @@ def union(rows, bundles, *, commit, tree, compiler_sha256):
                   "rust": "1.93.1 x86_64-unknown-linux-gnu"}
     lessons = set()
     seen = set()
-    require(bundles, "no same-run receipts")
+    require(bundles, "no receipts for the expected compiler")
     for bundle in bundles:
         require(isinstance(bundle, dict) and bundle.get("schema") == SCHEMA
                 and bundle.get("provenance") == provenance, "stale or mismatched receipt provenance")
@@ -109,7 +110,7 @@ def union(rows, bundles, *, commit, tree, compiler_sha256):
             require(matched[0] == matched[1] == matched[2], f"{lesson}/{workload}: raw streams differ")
             lessons.add(lesson)
     return {"schema": "rg-gbe-exact-union-v1", "provenance": provenance,
-            "scope": SCOPE,
+            "scope": SCOPE, "execution_scope": "may-span-executions",
             "cohort": len(pinned), "matched_default_exact_lessons": sorted(lessons),
             "distinct_matched_default_exact_lessons": len(lessons), "matched_workloads": len(seen)}
 
