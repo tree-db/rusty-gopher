@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Replay one original named Go stock unit per invocation, not the full codec suite.
-# Usage: bash scripts/verify/verify-stock-base32-testencode.sh BUILT_GO2RUST [NEW_EVIDENCE_DIR] [TestEncode|TestWithoutPadding|TestWithCustomPadding]
+# Usage: bash scripts/verify/verify-stock-base32-testencode.sh BUILT_GO2RUST [NEW_EVIDENCE_DIR] [TestEncode|TestEncoder|TestWithoutPadding|TestWithCustomPadding]
 set -euo pipefail
 [[ $# -ge 1 && $# -le 3 ]] || exit 2
 root=${3:-TestEncode}
-case $root in TestEncode|TestWithoutPadding|TestWithCustomPadding) ;; *) exit 2 ;; esac
+case $root in TestEncode|TestEncoder|TestWithoutPadding|TestWithCustomPadding) ;; *) exit 2 ;; esac
 cli=$(realpath -e -- "$1")
 [[ $(go version) == 'go version go1.26.3 linux/amd64' ]]
 [[ $(rustc --version) == 'rustc 1.93.1 '* ]]
@@ -90,6 +90,10 @@ grow = crate/"go2rust-slices-grow-profile.json"
 if root == "TestEncode":
     keep.add("AppendEncode")
     assert "slices.Grow" == read(grow.name)["implementation"]
+elif root == "TestEncoder":
+    keep.remove("EncodeToString")
+    keep.update({"encoder", "Write", "Close", "NewEncoder"})
+    assert not grow.exists()
 else:
     keep.add("WithPadding")
     assert not grow.exists()
@@ -108,17 +112,17 @@ assert {r["line"] for r in omitted} == {n for n, (_, name) in decls.items() if n
 assert (crate/"src/lib.rs").read_text().startswith("#![cfg(test)]")
 PYTHON
 
-# A real other original root invokes the dynamically chosen writer.
-# Verify that Go runs it and our test-only graph refuses rather than hiding it.
-go test -p 1 -count=1 -gcflags=all=-d=variablemakethreshold=0 -run '^TestEncoder$' -v \
+# A real original decoder must not enter through the new writer proof.
+# Verify that Go runs it and our test-only graph still refuses it atomically.
+go test -p 1 -count=1 -gcflags=all=-d=variablemakethreshold=0 -run '^TestDecoder$' -v \
   "$prod" "$tests" >"$w/writer.go"
-grep -q '^--- PASS: TestEncoder ' "$w/writer.go"
+grep -q '^--- PASS: TestDecoder ' "$w/writer.go"
 status=0
-named TestEncoder "$w/refused" >"$w/refused.out" 2>"$w/refused.err" || status=$?
+named TestDecoder "$w/refused" >"$w/refused.out" 2>"$w/refused.err" || status=$?
 test "$status" -eq 2
 test ! -e "$w/refused"
 grep -Fq '"code":"closed-package-init"' "$w/refused.err"
-grep -Fq 'interface method dispatch is outside the closed stock test graph' "$w/refused.err"
+grep -Eq 'interface method dispatch is outside|opaque call is outside' "$w/refused.err"
 
 sys=$(rustc --print sysroot)/bin
 for cmd in rustc rustdoc cargo; do ln -s -- "$sys/$cmd" "$w/tools/$cmd"; done
@@ -147,4 +151,4 @@ if [[ -n $evidence ]]; then
     sha256sum "$cli"
   } >"$evidence/toolchains.txt"
 fi
-echo "Actual unchanged stock base32 $root passed in Go and Go-free Rust debug/release; TestEncoder dynamic dispatch refused; only the named test graph qualified."
+echo "Actual unchanged stock base32 $root passed in Go and Go-free Rust debug/release; unproved decoder graph refused; only the named test graph qualified."
