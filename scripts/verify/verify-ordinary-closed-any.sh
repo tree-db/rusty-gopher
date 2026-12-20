@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+cli=$(realpath "${1:?compiled go2rust}")
+report=${2:?new report directory}; mkdir -- "$report"; report=$(realpath "$report")
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+[[ "$(go version)" == 'go version go1.26.3 linux/amd64' ]]
+[[ "$(sha256sum "$(go env GOROOT)/test/typeswitch1.go" | cut -d' ' -f1)" == 4fa17f737ff8fdce273a33be7514bf3b8f2f051b05bc8d96180491c0c44634a8 ]]
+source="$scratch/source"; mkdir "$source"
+cat >"$source/go.mod" <<'GO'
+module example.com/switchcontrol
+go 1.26.3
+GO
+cat >"$source/main.go" <<'GO'
+package main
+import "fmt"
+var x = []int{9, 10}
+func packageFirst() int { for _, v := range x { return v }; return 0 }
+func local(x int) int { return x+1 }
+func label(x any) string {
+	switch x.(type) {
+	case int64: return fmt.Sprint("wide=", x.(int64))
+	case uint64: return fmt.Sprint("u=", x.(uint64))
+	case int, uint: return fmt.Sprint("small=", x, 7)
+	case nil: return fmt.Sprint("nil=", x)
+	default: return fmt.Sprint("other=", x)
+	}
+}
+func report(x any) { fmt.Println("raw", x, 8) }
+func main() {
+	fmt.Println(label(int64(5)), label(uint64(6)), label(uint(1)), label(nil), label(1.5), label("a"))
+	report(nil)
+	report("")
+	fmt.Println(packageFirst(), local(11))
+}
+GO
+(cd "$source"; go build -o "$scratch/native" .)
+"$scratch/native" >"$report/go.stdout" 2>"$report/go.stderr"
+printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\n' | cmp - "$report/go.stdout"
+"$cli" translate --source "$source" --package . --out "$scratch/generated"
+grep -F 'pub mod go_closed_any;' "$scratch/generated/src/main.rs"
+! grep -F 'pub mod go_recursive_any;' "$scratch/generated/src/main.rs"
+tools="$scratch/tools"; home="$scratch/home"; mkdir "$tools" "$home"
+sys="$(rustc --print sysroot)/bin"
+[[ "$("$sys/rustc" --version)" == 'rustc 1.93.1 '* ]]
+for tool in cargo rustc rustdoc; do ln -s "$sys/$tool" "$tools/$tool"; done
+for tool in cc gcc as ar ld; do ln -s "$(command -v "$tool")" "$tools/$tool"; done
+if PATH="$tools" command -v go >/dev/null; then exit 2; fi
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$scratch/generated"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/rust-$profile.stdout" 2>"$report/rust-$profile.stderr"
+  cmp -- "$report/go.stdout" "$report/rust-$profile.stdout"
+  cmp -- "$report/go.stderr" "$report/rust-$profile.stderr"
+done
+for case in different-local changed-witness grouped sibling-call; do
+  cp "$source/main.go" "$scratch/positive.go"
+  python3 -IB - "$case" "$source/main.go" "$scratch/positive.go" <<'PY'
+import sys
+from pathlib import Path
+case, output, base = sys.argv[1:]
+text = Path(base).read_text()
+first = 'case int64: return fmt.Sprint("wide=", x.(int64))'
+replacements = {
+ "different-local": 'case int64: y := x; return fmt.Sprint("wide=", y.(int64))',
+ "changed-witness": 'case int64: x = uint64(5); return fmt.Sprint("wide=", x.(uint64))',
+ "grouped": 'case int64, int8: return fmt.Sprint("wide=", x.(int64))',
+ "sibling-call": 'case int64: return fmt.Sprint(prefix(), x.(int64))',
+}
+assert text.count(first) == 1
+Path(output).write_text(text.replace(first, replacements[case]) + '\nfunc prefix() string { return "wide=" }\n')
+PY
+  (cd "$source"; go build -o "$scratch/native" .)
+  "$scratch/native" >"$report/$case.go.stdout" 2>"$report/$case.go.stderr"
+  cmp -- "$report/go.stdout" "$report/$case.go.stdout"
+  status=0
+  "$cli" translate --source "$source" --package . --out "$scratch/rejected-$case" >"$report/$case.stdout" 2>"$report/$case.stderr" || status=$?
+  [[ "$status" == 2 && ! -e "$scratch/rejected-$case" ]]
+  wanted='ordinary closed any assertion requires an unchanged singleton type-switch witness'
+  if [[ "$case" == sibling-call ]]; then
+    wanted='ordinary closed any formatting mixes calls with potentially trapping operands'
+  fi
+  grep -F "$wanted" "$report/$case.stderr"
+  mv "$scratch/positive.go" "$source/main.go"
+done
+
