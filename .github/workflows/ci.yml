@@ -227,6 +227,7 @@ jobs:
             exit "$rc"
           fi
       - name: Verify unchanged generic slice helpers and original examples
+        id: verify-go-exp-slicex
         timeout-minutes: 5
         shell: bash
         run: |
@@ -237,6 +238,18 @@ jobs:
           if timeout --signal=TERM --kill-after=10s 240s bash scripts/verify/verify-go-exp-slicex.sh \
               "$RUNNER_TEMP/go2rust" .ci-inputs/iterx "$scratch/results"; then
             echo "Verified the whole pinned slicex library and original examples."
+            evidence="$RUNNER_TEMP/go-exp-slicex-native-evidence"
+            mkdir -- "$evidence"
+            for flavor in native production; do
+              test -f "$scratch/results/$flavor/Cargo.toml"
+              if find "$scratch/results/$flavor" -type l -print -quit | grep -q .; then exit 1; fi
+              cp -a -- "$scratch/results/$flavor" "$evidence/"
+            done
+            git -C .ci-inputs/iterx show 6f3686660aeea92f6340fbebc4c99578334fa568:LICENSE >"$evidence/LICENSE"
+            printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$evidence/PROVENANCE.txt"
+            (cd "$evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+            cp -- "$scratch/SHA256SUMS" "$evidence/"
+            printf 'evidence-directory=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
           else
             rc=$?
             for log in "$scratch"/results/*.log "$scratch"/results/*.stderr; do
@@ -244,6 +257,14 @@ jobs:
             done
             exit "$rc"
           fi
+      - name: Archive verified slice helper Rust and provenance
+        if: steps.verify-go-exp-slicex.outcome == 'success' && steps.verify-go-exp-slicex.outputs.evidence-directory != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: go-exp-slicex-native-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify-go-exp-slicex.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
