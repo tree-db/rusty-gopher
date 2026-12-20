@@ -1,0 +1,12 @@
+pgio-reads u16-1 time 3.467 30.63 30.408
+pgio-reads u16-1 alloc 0.0 1.0 1.0
+pgio-reads u32-1 time 3.404 31.281 30.562
+pgio-reads u32-1 alloc 0.0 1.0 1.0
+pgio-reads u64-1 time 3.773 30.879 30.679
+pgio-reads u64-1 alloc 0.0 1.0 1.0
+pgio-reads u64-16 time 35.226 119.239 105.344
+pgio-reads u64-16 alloc 0.0 1.0 1.0
+pgio-reads u64-128 time 281.12 680.075 549.945
+pgio-reads u64-128 alloc 0.0 1.0 1.0
+pgio-reads short time 167.677 132.566 130.389
+pgio-reads short alloc 2.002 7.001 7.001
