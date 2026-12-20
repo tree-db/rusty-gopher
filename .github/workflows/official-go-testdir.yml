@@ -1,0 +1,58 @@
+name: Official Go testdir coverage
+on:
+  pull_request:
+    paths:
+      - 'audits/go-testdir-run/**'
+      - '.github/workflows/official-go-testdir.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: official-go-testdir-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    name: Official Go originals and generated Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Replay the fixed Go source manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+          go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
+          mkdir -p "$RUNNER_TEMP/official-go-reports"
+          RG_TEST_NATIVE_DEP_INFO=1 python3 -IB audits/go-testdir-run/test_run.py
+          failed=0
+          for name in cohort supplement; do
+            python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/$name.json" \
+              --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/go-testdir-$name" --jobs 2 || failed=1
+            mkdir -p "$RUNNER_TEMP/official-go-reports/$name"
+            cp -- "$RUNNER_TEMP/go-testdir-$name/"{cohort.json,summary.json,official.jsonl} "$RUNNER_TEMP/official-go-reports/$name/" || failed=1
+            # Copy only regular per-case receipts; never scratch Cargo targets or executables.
+            (
+              cd "$RUNNER_TEMP/go-testdir-$name" || exit 1
+              find . -mindepth 2 -maxdepth 2 -type f \
+                \( -name '*.stdout' -o -name '*.stderr' -o -name '*.status' -o -name '*.rustc-dep-info' \
+                   -o -name 'official.out' -o -name 'go2rust-manifest.json' \) \
+                -exec cp --parents --target-directory="$RUNNER_TEMP/official-go-reports/$name" -- '{}' +
+            ) || failed=1
+            (
+              cd "$RUNNER_TEMP/official-go-reports/$name" || exit 1
+              find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum
+            ) >"$RUNNER_TEMP/official-go-reports/$name/SHA256SUMS" || failed=1
+            (cd "$RUNNER_TEMP/official-go-reports/$name" && sha256sum --check --strict SHA256SUMS) || failed=1
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: official-go-testdir-${{ github.run_id }}
+          path: ${{ runner.temp }}/official-go-reports
+          retention-days: 14
+          if-no-files-found: warn
