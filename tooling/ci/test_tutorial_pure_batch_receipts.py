@@ -26,7 +26,8 @@ class PureBatch(unittest.TestCase):
         self.expected = {"commit":"1"*40, "tree":"2"*40, "compiler_sha256":"3"*64}
         self.link = {"compiler-commit":"1"*40, "compiler-tree":"2"*40, "compiler-sha256":"3"*64}
         self.summary = {"schema":BATCH_SCHEMA, "upstream_commit":PIN, "upstream_tree":UPSTREAM_TREE,
-                        "compiler_sha256":"3"*64, "compiler_unchanged":True, "profile":"default",
+                        "compiler_sha256":"3"*64, "compiler_commit":"1"*40, "compiler_tree":"2"*40,
+                        "compiler_unchanged":True, "profile":"default",
                         "go":"go version go1.26.3 linux/amd64",
                         "rust":"rustc 1.93.1 (mock)\nhost: x86_64-unknown-linux-gnu",
                         "counts":{"verified":1}, "selected":["mock-0"]}
@@ -37,6 +38,7 @@ class PureBatch(unittest.TestCase):
         outcomes = {p: {"exit":0, **{s+"_sha256":hashlib.sha256(self.streams[("mock-0",p,s)]).hexdigest()
                                     for s in ("stdout","stderr")}} for p in ("go","debug","release")}
         self.rows = [{**common, "status":"verified", "compiler_sha256":"3"*64,
+                      "compiler_commit":"1"*40, "compiler_tree":"2"*40,
                       "admission":{**common,"status":"admitted","exit":0},
                       "native":{**common,"stage":"runtime","status":"verified","outcomes":outcomes}}]
 
@@ -91,6 +93,27 @@ class PureBatch(unittest.TestCase):
             with self.subTest(slug=slug), self.assertRaisesRegex(ValueError, "outside default"):
                 self.summary["selected"] = [slug]
                 self.inspect(self.link)
+
+    def test_identical_compiler_binary_from_other_checkout_does_not_count(self):
+        for field in ("compiler_commit", "compiler_tree"):
+            with self.subTest(field=field):
+                original = self.summary[field]
+                self.summary[field] = self.rows[0][field] = "e"*40
+                with self.assertRaisesRegex(ValueError, "batch receipt disagrees"):
+                    self.inspect(self.link)
+                self.summary[field] = original
+                with self.assertRaisesRegex(ValueError, "stale ledger checkout"):
+                    self.inspect(self.link)
+                self.rows[0][field] = original
+
+    def test_batch_without_checkout_binding_is_inspection_only(self):
+        for field in ("compiler_commit", "compiler_tree"):
+            del self.summary[field]
+            del self.rows[0][field]
+        result, bundle = self.inspect(self.link)
+        self.assertEqual(result["count_blockers"], [
+            "missing batch checkout field: compiler-commit", "missing batch checkout field: compiler-tree"])
+        self.assertIsNone(bundle)
 
     def test_missing_trusted_expected_identity_blocks_count(self):
         result, bundle = self.inspect(self.link, {})

@@ -81,6 +81,15 @@ class SyntheticReceipts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"test-only"):
             self.qualify(self.bundle(self.record("testing-and-benchmarking","first")))
 
+    def test_embed_cannot_count_without_pinned_assets_even_when_go_and_streams_match(self):
+        self.index[2]["path"] = "examples/embed-directive/embed-directive.go"
+        r = self.record("embed-directive", "first")
+        altered = self.stream(b"same altered asset reported by all three processes\n")
+        for outcome in r["outcomes"].values():
+            outcome["stdout"] = altered
+        with self.assertRaisesRegex(ValueError, "pinned auxiliary assets"):
+            self.qualify(self.bundle(r))
+
     def test_rejects_bad_digest_and_even_valid_unequal_output(self):
         r = copy.deepcopy(self.r)
         r["outcomes"]["debug"]["stderr"]["sha256"] = "a"*64

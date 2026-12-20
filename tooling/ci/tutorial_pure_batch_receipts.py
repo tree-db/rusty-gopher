@@ -27,6 +27,9 @@ LINK_FIELDS = {"compiler-commit": "commit", "compiler-tree": "tree",
                "compiler-sha256": "compiler_sha256"}
 
 
+CHECKOUT_FIELDS = {"compiler-commit": "compiler_commit", "compiler-tree": "compiler_tree"}
+
+
 def default_batch_ids(raw):
     rows = [tuple(line.split()) for line in raw.splitlines()
             if line.strip() and not line.lstrip().startswith("#")]
@@ -69,6 +72,15 @@ def inspect_batch(index, summary, ledger, load_source, load_stream, linkage, *, 
                     f"malformed producer field: {field}")
             if expected.get(key) is not None:
                 require(linkage[field] == expected[key], f"mismatched producer field: {field}")
+    checkout = {field: summary[key] for field, key in CHECKOUT_FIELDS.items() if key in summary}
+    require(not checkout or (checkout.keys() == CHECKOUT_FIELDS.keys()
+            and all(hex_identity(value, 40) for value in checkout.values())),
+            "incomplete or malformed batch compiler checkout")
+    for field, value in checkout.items():
+        if field in linkage:
+            require(value == linkage[field], f"batch receipt disagrees with {field}")
+        if expected.get(LINK_FIELDS[field]) is not None:
+            require(value == expected[LINK_FIELDS[field]], f"stale batch checkout: {field}")
     if "compiler-sha256" in linkage:
         require(linkage["compiler-sha256"] == actual_sha, "producer binary SHA disagrees with batch")
 
@@ -80,6 +92,8 @@ def inspect_batch(index, summary, ledger, load_source, load_stream, linkage, *, 
                 and row.get("status") == "verified", "missing or duplicate verified lesson")
         if bound:
             require(row.get("compiler_sha256") == actual_sha, f"{name}: stale ledger compiler SHA256")
+        for field, value in checkout.items():
+            require(row.get(CHECKOUT_FIELDS[field]) == value, f"{name}: stale ledger checkout: {field}")
         seen.add(name)
         path, blob, size = pinned[name]
         require(not path.endswith("_test.go"), "test-only source is not a default command")
@@ -121,6 +135,7 @@ def inspect_batch(index, summary, ledger, load_source, load_stream, linkage, *, 
     require(seen == set(selected), "pure-batch result IDs differ from selection")
     missing = [f"missing producer field: {k}" for k in LINK_FIELDS if k not in linkage]
     missing += [f"missing trusted expected {k}" for k in LINK_FIELDS.values() if expected.get(k) is None]
+    missing += [f"missing batch checkout field: {field}" for field in CHECKOUT_FIELDS if field not in checkout]
     if not bound:
         missing.append("missing producer field: results_sha256")
     validation = {"schema": "rg-gbe-pure-batch-inspection-v1", "scope": SCOPE, "cohort": len(pinned),

@@ -73,10 +73,14 @@ case "$lane" in
     fi
     # Each pure batch is independent: preserve both reports and the first
     # real failing status instead of losing evidence when a replay fails.
+    compiler_checkout=()
+    if [[ -n $tested_tree ]]; then
+      compiler_checkout=(--compiler-commit "$sha" --compiler-tree "$tested_tree")
+    fi
     for profile in default heap; do
       batch_rc=0
       python3 -IB audits/go-by-example/replay.py "$upstream" "$work/go2rust" "$work/batch-$profile" \
-        --profile "$profile" --batch all --expect-compiler-sha "$digest" || batch_rc=$?
+        --profile "$profile" --batch all --expect-compiler-sha "$digest" "${compiler_checkout[@]}" || batch_rc=$?
       collect_rc=0
       python3 -IB tooling/ci/collect_tutorial.py "$profile" "$work/batch-$profile" "$work/reports/$profile" || collect_rc=$?
       (( batch_rc == 0 )) && batch_rc=$collect_rc

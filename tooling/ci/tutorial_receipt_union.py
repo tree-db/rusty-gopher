@@ -88,6 +88,8 @@ def union(rows, bundles, *, commit, tree, compiler_sha256):
             require(key not in seen, f"{lesson}/{workload}: duplicate workload receipt")
             seen.add(key)
             path, blob, size = pinned[lesson]
+            # This schema attests only the original Go blob, not embedded files.
+            require(lesson != "embed-directive", "embed-directive requires pinned auxiliary assets")
             require(not path.endswith("_test.go"), f"{lesson}: test-only source is not a default command")
             require(record.get("source_path") == path and record.get("source_blob") == blob,
                     f"{lesson}: mismatched pinned source identity")

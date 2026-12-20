@@ -12,6 +12,8 @@ p.add_argument("--batch", metavar="ID,ID|all", help="replay checked-in pure exac
 p.add_argument("--profile", choices=("default","heap"), default="default")
 p.add_argument("--shard", default="1/1", metavar="I/N", help="divide sorted batch cases into stable one-based shards")
 p.add_argument("--expect-compiler-sha", help="require this already-qualified executable digest in batch")
+p.add_argument("--compiler-commit", help="confirmed compiler checkout commit (batch receipt)")
+p.add_argument("--compiler-tree", help="confirmed compiler checkout tree (batch receipt)")
 p.add_argument("--retain-generated", action="store_true", help="preserve full emitted Rust for batch admissions")
 p.add_argument("--pinned-snapshot", action="store_true",
     help="batch only: first input is a pre-materialized 85-lesson indexed snapshot, not a Git checkout")
@@ -20,9 +22,15 @@ a = p.parse_args()
 if not __debug__:
     p.error("run without optimization: replay checks require Python assertions")
 if not a.batch and (a.profile != "default" or a.shard != "1/1" or a.expect_compiler_sha or
-                    a.retain_generated or a.batch_plan or a.pinned_snapshot):
+                    a.retain_generated or a.batch_plan or a.pinned_snapshot or
+                    a.compiler_commit is not None or a.compiler_tree is not None):
     p.error("batch options require --batch")
+compiler_checkout = {}
 if a.batch:
+    if a.compiler_commit is not None or a.compiler_tree is not None:
+        if not all(re.fullmatch(r"[0-9a-f]{40}", x or "") for x in (a.compiler_commit, a.compiler_tree)):
+            p.error("compiler commit and tree require two full Git object IDs")
+        compiler_checkout = {"compiler_commit":a.compiler_commit,"compiler_tree":a.compiler_tree}
     safe = [tuple(line.split()) for line in (HERE / "batch-safe-run.txt").read_text().splitlines()
             if line.strip() and not line.lstrip().startswith("#")]
     assert len(safe) == len(set(safe))
@@ -126,7 +134,7 @@ def batch():
         env["GOCACHEPROG"]=bridge
     outcomes=[]
     for slug in picked:
-        receipt={"id":slug,"profile":a.profile,"compiler_sha256":actual}
+        receipt={"id":slug,"profile":a.profile,"compiler_sha256":actual,**compiler_checkout}
         if shutil.disk_usage(out).free<96*1024**2:
             receipt.update(status="scratch-floor",stage="before-case")
         else:
@@ -165,7 +173,7 @@ def batch():
     summary={"schema":"rusty-gopher-gbe-pure-batch-v1","upstream_commit":s,
              "upstream_tree":P["input"]["tree"],
              "source_receipt":"indexed-blobs" if a.pinned_snapshot else "git-commit-and-indexed-blobs",
-             "compiler_sha256":actual,"compiler_unchanged":unchanged,
+             "compiler_sha256":actual,"compiler_unchanged":unchanged,**compiler_checkout,
              "results_sha256":hashlib.sha256((out/"results.jsonl").read_bytes()).hexdigest(),
              "go":P["go"],"rust":rust_host,"profile":a.profile,"shard":a.shard,
              "selected":picked,"counts":dict(Counter(row["status"] for row in outcomes))}
