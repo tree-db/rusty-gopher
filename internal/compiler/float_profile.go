@@ -99,7 +99,7 @@ func (c *Compiler) recordFloatProfile() {
 		// The Debug.Converthash setting can opt into different overflow
 		// behavior in the pinned gc AMD64 rules.
 		if os.Getenv("GOCOMPILEDEBUG") != "" {
-			fail("float-profile", "stock dynamic binary64 casts require empty GOCOMPILEDEBUG")
+			fail("float-profile", "stock dynamic integer casts require empty GOCOMPILEDEBUG")
 		}
 		castExclusion = "unlisted dynamic integer casts"
 	}
@@ -153,9 +153,14 @@ func (c *Compiler) recordFloatProfile() {
 	if c.usesFloat32 {
 		adapters = append(adapters, "binary32 storage, comparison and explicit binary32/binary64 conversion")
 		if c.usesDefaultFloatPrint32 || c.usesWrappedFloat32 {
-			excludes += "; binary32 arithmetic, other formats and dynamic integer conversion"
+			excludes += "; binary32 arithmetic, other formats"
 		} else {
-			excludes += "; binary32 arithmetic, formatting and dynamic integer conversion"
+			excludes += "; binary32 arithmetic, formatting"
+		}
+		if c.usedStockFloatCasts&float32ToInt == 0 {
+			excludes += " and dynamic integer conversion"
+		} else {
+			excludes += " and unlisted dynamic integer conversions"
 		}
 	}
 	receipt, err := json.MarshalIndent(struct {
