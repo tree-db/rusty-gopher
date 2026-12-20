@@ -41,6 +41,17 @@ func TestConcreteIntDeepEqualPlan(t *testing.T) {
 			if (plan != nil && len(plan.calls) == 1 && plan.imports[f.Imports[0]]) != test.want {
 				t.Fatalf("unexpected plan: %#v", plan)
 			}
+			if c.usesConcreteIntDeepEqual {
+				t.Fatal("planning alone must not activate the emission guard")
+			}
+			if test.want {
+				e := Emitter{c: c, p: p}
+				for call := range plan.calls {
+					if got := e.emitConcreteIntDeepEqual(call); got == "" || !c.usesConcreteIntDeepEqual {
+						t.Fatalf("emitted equality must activate the capacity guard: %q", got)
+					}
+				}
+			}
 		})
 	}
 }

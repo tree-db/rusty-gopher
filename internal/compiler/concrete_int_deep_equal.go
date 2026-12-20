@@ -92,6 +92,7 @@ func (e Emitter) emitConcreteIntDeepEqual(n *ast.CallExpr) string {
 	t := e.p.Info.TypeOf(n.Args[0])
 	a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
 	e.c.usesSlice = true
+	e.c.usesConcreteIntDeepEqual = true
 	// With integer elements, the same-backing shortcut is observationally
 	// equivalent to structural comparison and needs no identity operation.
 	return "{ let _g_deq_a = " + a + "; let _g_deq_b = " + b +

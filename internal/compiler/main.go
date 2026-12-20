@@ -193,6 +193,7 @@ type Compiler struct {
 	testAggregateSliceOrder                   bool
 	usesFlatRecordSliceDeepEqual              bool
 	usesByteSliceDeepEqual                    bool
+	usesConcreteIntDeepEqual                 bool
 	usesIntSliceTestEqual                     bool
 	usesIntSliceTestDisplay                   bool
 	projectedPointerTables                    map[*types.Var]*projectedPointerTable
