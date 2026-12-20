@@ -22,9 +22,14 @@ on:
   workflow_dispatch:
     inputs:
       escape3_probe:
-        description: Run only the optional, unchanged official escape3.go probe
+        description: Run only the selected optional official Go probe
         type: boolean
         default: false
+      probe_case:
+        description: Original Go source to replay
+        type: choice
+        options: [escape3, scalar]
+        default: escape3
 permissions:
   contents: read
 concurrency:
@@ -93,8 +98,8 @@ jobs:
           if-no-files-found: warn
 
   escape3-probe:
-    name: Informational / original escape3.go
-    if: (github.event_name == 'workflow_dispatch' && inputs.escape3_probe) || (github.event_name == 'pull_request' && github.head_ref == 'coverage/verify-original-escape3' && github.event.pull_request.head.repo.full_name == github.repository)
+    name: Informational / unchanged Go probe
+    if: (github.event_name == 'workflow_dispatch' && inputs.escape3_probe) || (github.event_name == 'pull_request' && (github.head_ref == 'coverage/verify-original-escape3' || github.head_ref == 'coverage/verify-original-scalar-probes') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -102,21 +107,24 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - name: Replay untouched official escape3.go
+      - name: Replay the selected untouched official Go source
+        env:
+          PROBE_CASE: ${{ inputs.probe_case || (github.head_ref == 'coverage/verify-original-scalar-probes' && 'scalar') || 'escape3' }}
         shell: bash
         run: |
           set -euo pipefail
           export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+          case "$PROBE_CASE" in escape3|scalar) ;; *) exit 2 ;; esac
           go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
-          out="$RUNNER_TEMP/official-escape3-probe"
+          out="$RUNNER_TEMP/official-selected-probe"
           rc=0
-          python3 -IB audits/go-testdir-run/run.py --manifest audits/go-testdir-run/probe-escape3.json \
+          python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/probe-$PROBE_CASE.json" \
             --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" --out "$out" --jobs 1 || rc=$?
           mkdir -p "$out"
           if (( rc == 0 )); then
-            python3 -IB -c 'import json,sys; r, = json.load(open(sys.argv[1]))["results"]; assert r["name"] == "escape3.go" and r["status"] == "pass" and set(r["profiles"]) == {"debug","release"} and all(p["status"] == "pass" for p in r["profiles"].values()), r' "$out/summary.json" || rc=$?
+            python3 -IB -c 'import json,sys; rows = json.load(open(sys.argv[1]))["results"]; expected = {"escape3": ["escape3.go"], "scalar": ["alias1.go", "printbig.go"]}[sys.argv[2]]; assert sorted(r["name"] for r in rows) == expected and all(r["status"] == "pass" and set(r["profiles"]) == {"debug","release"} and all(p["status"] == "pass" for p in r["profiles"].values()) for r in rows), rows' "$out/summary.json" "$PROBE_CASE" || rc=$?
           fi
-          if (( rc == 0 )); then
+          if (( rc == 0 )) && [[ "$PROBE_CASE" == escape3 ]]; then
             python3 -IB scripts/verify/verify-indexed-record-slice-field.py "$RUNNER_TEMP/go2rust" "$out/scalar-heldout" --scalar-only || rc=$?
           fi
           printf 'Tested commit: %s\nTested tree: %s\nRunner exit: %d\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" "$rc" >"$out/PROVENANCE.txt"
@@ -126,7 +134,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: official-escape3-probe-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
-          path: ${{ runner.temp }}/official-escape3-probe
+          name: official-${{ inputs.probe_case || (github.head_ref == 'coverage/verify-original-scalar-probes' && 'scalar') || 'escape3' }}-probe-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-selected-probe
           retention-days: 14
           if-no-files-found: warn

@@ -1,0 +1,25 @@
+{
+  "schema": "rusty-gopher-go-testdir-cohort/v1",
+  "version": "go1.26.3",
+  "target": "linux/amd64",
+  "standard_go_recipe": "cmd/internal/testdir Test/<filename> plain // run (no directive flags, args, subdir cases, or build constraints)",
+  "goroot_license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_harness_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "cases": [
+    {
+      "name": "printbig.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "2dbd556cb54d0c9811d93d22178e076f21821d2c452a428ea0a29c0f4e42e9d9",
+      "output_sha256": "c69ea108c3e11cbde083193ed6088d4cbb72ee46f5818e245e7e2f3e9f56d2f1"
+    },
+    {
+      "name": "alias1.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "7fc2f1b41dd7a992c992218351b1c9711a8971487ce7a83baed89b57bd7f9cf3",
+      "output_sha256": null
+    }
+  ],
+  "cohort": "Optional official Go scalar probes: signed print boundary and builtin alias identity; outside frozen cohorts"
+}
