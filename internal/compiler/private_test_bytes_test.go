@@ -10,31 +10,43 @@ import (
 
 func TestPrivateTestByteDiagnosticTracksOperand(t *testing.T) {
 	fs := token.NewFileSet()
-	testingFile, err := parser.ParseFile(fs, "testing.go", `package testing
-type T struct{}
-func (*T) Errorf(format string, args ...any) {}
-`, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	testingPkg, err := (&types.Config{}).Check("testing", fs, []*ast.File{testingFile}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	const stockTesting = `type common struct{}
+type T struct{ common }
+func (*common) Errorf(format string, args ...any) {}
+func (*common) Fatalf(format string, args ...any) {}
+`
 	for _, tc := range []struct {
 		name string
 		use  string
 		want bool
+		mock string
 	}{
-		{"quoted after padded hex", `t.Errorf("code=%#04x, bytes=%q", rune(65), b)`, true},
-		{"escaped percent and UTF-8", `t.Errorf("%% code=%#04x, bytes=%s", rune(65), b)`, true},
-		{"quoted another operand", `t.Errorf("code=%q, bytes=%#04x", rune(65), b)`, false},
-		{"malformed count", `t.Errorf("code=%#04x, bytes=%q/%q", rune(65), b)`, false},
-		{"capacity observed", `_ = cap(b); t.Errorf("code=%#04x, bytes=%q", rune(65), b)`, false},
-		{"backing mutation", `b[0] = 'x'; t.Errorf("code=%#04x, bytes=%q", rune(65), b)`, false},
-		{"wrong test object", `other := new(testing.T); other.Errorf("%q", b)`, false},
+		{"quoted after padded hex", `t.Errorf("code=%#04x, bytes=%q", rune(65), b)`, true, ""},
+		{"escaped percent and UTF-8", `t.Errorf("%% code=%#04x, bytes=%s", rune(65), b)`, true, ""},
+		{"quoted another operand", `t.Errorf("code=%q, bytes=%#04x", rune(65), b)`, false, ""},
+		{"malformed count", `t.Errorf("code=%#04x, bytes=%q/%q", rune(65), b)`, false, ""},
+		{"capacity observed", `_ = cap(b); t.Errorf("code=%#04x, bytes=%q", rune(65), b)`, false, ""},
+		{"backing mutation", `b[0] = 'x'; t.Errorf("code=%#04x, bytes=%q", rune(65), b)`, false, ""},
+		{"wrong test object", `other := new(testing.T); other.Errorf("%q", b)`, false, ""},
+		{"stock Fatalf promotion", `t.Fatalf("%q", b)`, true, ""},
+		{"direct lookalike", `t.Errorf("%q", b)`, false, `type T struct{}; func (*T) Errorf(format string, args ...any) {}`},
+		{"wrong embedding", `t.Errorf("%q", b)`, false, `type other struct{}; type T struct{ other }; func (*other) Errorf(format string, args ...any) {}`},
+		{"embedded pointer", `t.Errorf("%q", b)`, false, `type common struct{}; type T struct{ *common }; func (*common) Errorf(format string, args ...any) {}`},
+		{"extra promotion hop", `t.Errorf("%q", b)`, false, `type common struct{}; type middle struct{common}; type T struct{middle}; func (*common) Errorf(format string, args ...any) {}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			mock := tc.mock
+			if mock == "" {
+				mock = stockTesting
+			}
+			testingFile, err := parser.ParseFile(fs, "testing.go", "package testing\n"+mock, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testingPkg, err := (&types.Config{}).Check("testing", fs, []*ast.File{testingFile}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			src := "package fixture\nimport \"testing\"\nfunc source() string { return \"abc\" }\n" +
 				"func TestFixture(t *testing.T) { b := []byte(source()); " + tc.use + " }"
 			file, err := parser.ParseFile(fs, "fixture_test.go", src, 0)
