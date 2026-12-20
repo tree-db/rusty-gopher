@@ -5,6 +5,7 @@ on:
       - 'audits/go-testdir-run/**'
       - 'internal/compiler/**'
       - 'scripts/verify/verify-official-go-three-followups.sh'
+      - 'scripts/verify/verify-official-func7.sh'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
 permissions:
@@ -33,6 +34,7 @@ jobs:
           python3 -IB audits/go-testdir-run/test_expect.py
           failed=0
           bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
+          bash scripts/verify/verify-official-func7.sh "$RUNNER_TEMP/go2rust" || failed=1
           for name in cohort supplement; do
             python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/$name.json" \
               --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/go-testdir-$name" --jobs 2 || failed=1
