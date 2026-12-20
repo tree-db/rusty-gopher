@@ -1077,6 +1077,9 @@ const (
 // Read-only calls permit sibling storage reads when the callee cannot
 // change their backing. Continue visiting the arguments independently.
 func (e Emitter) readOnlyCallEffect(call *ast.CallExpr) readOnlyEffect {
+	if q := e.c.stockCallableTable; q != nil && q.pureCallbacks && q.calls[call] != nil {
+		return provedLegacyRead
+	}
 	// Continue traversing operands, but the real native intrinsic cannot
 	// change storage or trap when its scalar input has this scoped proof.
 	if e.guardedEndianCalls[call] {
