@@ -57,4 +57,22 @@ rc=0
 "$cli" translate --source "$scratch/unsupported" --package . --tests omit --postprocess none --out "$scratch/unsupported-rust" >"$scratch/unsupported.log" 2>&1 || rc=$?
 [[ "$rc" == 2 && ! -e "$scratch/unsupported-rust" ]]
 grep -Fq 'builtin print supports exact integer, boolean and string values' "$scratch/unsupported.log"
+# Only print enables the graph-wide order guard in this original side-effect shape.
+mkdir -- "$scratch/order"
+printf 'module example.invalid/scalar-print-order\n\ngo 1.26.3\n' >"$scratch/order/go.mod"
+cat > "$scratch/order/main.go" <<'GO'
+package main
+func mark() int { print("7\n"); return 3 }
+func bad(d int) int { return 10/d + mark() }
+func main() { _ = bad(0) }
+GO
+(cd "$scratch/order"; go build -p 1 -trimpath -buildvcs=false -o "$scratch/go-order" .)
+rc=0
+GOTRACEBACK=none "$scratch/go-order" >"$scratch/order.stdout" 2>"$scratch/order.stderr" || rc=$?
+[[ "$rc" == 2 && ! -s "$scratch/order.stdout" ]]
+printf '7\npanic: runtime error: integer divide by zero\n' | cmp - "$scratch/order.stderr"
+rc=0
+"$cli" translate --source "$scratch/order" --package . --tests omit --postprocess none --out "$scratch/order-rust" >"$scratch/order.log" 2>&1 || rc=$?
+[[ "$rc" == 2 && ! -e "$scratch/order-rust" ]]
+grep -Fq 'operands' "$scratch/order.log"
 printf 'PASS: unchanged Go testdir hello and scalar print controls matched native Go and both Rust profiles.\n'
