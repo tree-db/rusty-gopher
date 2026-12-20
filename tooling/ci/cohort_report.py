@@ -57,6 +57,43 @@ def tutorial(out):
             "native":dict(Counter(x["status"] for x in n))}
 
 
+def native_coverage(passed, native, paired):
+    """Count matched native profiles, not merely compiler emissions."""
+    groups = {}
+    for row in native:
+        key = row["cohort"], row["package"], row["mode"]
+        profile = row["rust_profile"]
+        by_profile = groups.setdefault(key, {})
+        require(profile not in by_profile, f"{key}: duplicate native profile {profile}")
+        by_profile[profile] = row
+    require(set(groups) == passed, "native rows do not cover exactly the emitted package/mode rows")
+    counts = Counter()
+    confirmed = set()
+    root_counts = Counter((cohort, package) for cohort, package, _ in paired)
+    for (cohort, package, mode), rows in groups.items():
+        if mode == "unit-examples" and set(rows) == {"none"}:
+            require(rows["none"]["status"] == "new-suite-awaiting-source-inspection",
+                    f"{package}: unknown untested suite status")
+            counts["unreviewed_emitted_suites"] += 1
+            continue
+        production = mode == "omit"
+        profiles = {"debug", "release"} if production else {"go", "debug", "release"}
+        status = "build-pass" if production else "original-roots-pass"
+        require(set(rows) == profiles and all(row["exit"] == "0" and row["status"] == status
+                                               for row in rows.values()),
+                f"{package}: incomplete native {mode}")
+        if not production:
+            nroots = root_counts[cohort, package]
+            require(nroots > 0 and all(row["original_roots_selected"] == str(nroots)
+                                       and not row["original_roots_omitted"] for row in rows.values()),
+                    f"{package}: original-root coverage disagrees with native suite")
+            confirmed.add((cohort, package))
+        counts["production_builds" if production else "complete_original_suites"] += 1
+    require(set(root_counts) == confirmed, "orphan paired original roots")
+    return {key: counts[key] for key in ("production_builds", "complete_original_suites",
+                                           "unreviewed_emitted_suites")}
+
+
 def fixed(out):
     old = ROOT/"audits/fixed-27/coverage-48c836e"
     def key(row):
@@ -73,8 +110,13 @@ def fixed(out):
                 if r["go"] == r["rust_debug"] == r["rust_release"] == "pass"}
     missing = roots(old) - roots(out)
     require(not missing, f"lost matched original test roots: {sorted(missing)}")
-    print(f"54 fixed package/mode results; {len(passed)} emissions, {len(roots(out))} matched original test roots")
-    return {"emitted":len(passed),"paired_original_roots":len(roots(out))}
+    paired = roots(out)
+    counts = native_coverage(passed, tsv(out/"native.tsv"), paired)
+    print(f"27 fixed packages: {counts['production_builds']} Go-free debug+release production builds; "
+          f"{counts['complete_original_suites']} complete original unit/example suites across Go, "
+          f"Rust debug and release ({len(paired)} original roots). "
+          f"{counts['unreviewed_emitted_suites']} emitted suites not run.")
+    return {"emitted": len(passed), "paired_original_roots": len(paired), **counts}
 
 
 if __name__ == "__main__":

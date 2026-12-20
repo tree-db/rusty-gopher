@@ -19,9 +19,21 @@ class Reports(unittest.TestCase):
         base = m.ROOT/"audits/fixed-27/coverage-48c836e"
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            for n in ("admission.tsv", "original-roots.tsv"):
+            for n in ("admission.tsv", "original-roots.tsv", "native.tsv"):
                 shutil.copyfile(base/n, out/n)
-            self.assertEqual(m.fixed(out)["paired_original_roots"], 34)
+            self.assertEqual(m.fixed(out), {
+                "emitted": 15,
+                "paired_original_roots": 34,
+                "production_builds": 10,
+                "complete_original_suites": 5,
+                "unreviewed_emitted_suites": 0,
+            })
+            native = out/"native.tsv"
+            good = native.read_text()
+            native.write_text("\n".join(good.splitlines()[:-1]) + "\n")
+            with self.assertRaisesRegex(ValueError, "incomplete native"):
+                m.fixed(out)
+            native.write_text(good)
             roots = out/"original-roots.tsv"
             roots.write_text("\n".join(roots.read_text().splitlines()[:-1]) + "\n")
             with self.assertRaisesRegex(ValueError, "lost matched"):
