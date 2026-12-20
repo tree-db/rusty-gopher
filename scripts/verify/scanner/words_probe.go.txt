@@ -1,0 +1,24 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"strings"
+)
+
+func words(input string) {
+	s := bufio.NewScanner(strings.NewReader(input))
+	s.Split(bufio.ScanWords)
+	for s.Scan() {
+		fmt.Println(s.Text())
+	}
+	err := s.Err()
+	fmt.Println(err == bufio.ErrTooLong)
+}
+
+func main() {
+	words("\t\u0085alpha\u00a0beta\u1680\xff\u2003last\u202f\u205f\u3000")
+	words("\u200bword\ufefftail\xe2\x80")
+	words(strings.Repeat(" ", 70000) + "after whitespace")
+	words(strings.Repeat("z", 65536))
+}

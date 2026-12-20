@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const bufferedScannerFeature = "bufio.Scanner (typed Reader and stock ScanLines/ScanBytes)"
+const bufferedScannerFeature = "bufio.Scanner (typed Reader and stock ScanLines/ScanBytes/ScanWords)"
 
 //go:embed runtime/native_scanner.rs
 var nativeScannerRuntime []byte
@@ -37,29 +37,31 @@ func (e Emitter) emitBufferedScannerMethod(call *ast.CallExpr, fn *types.Func, r
 		// Function values, custom callbacks, and even effectful
 		// expressions returning a built-in split are excluded.
 		if len(call.Args) != 1 || call.Ellipsis.IsValid() {
-			e.reject(call, "requires direct stock bufio.ScanLines or bufio.ScanBytes")
+			e.reject(call, "requires direct stock bufio.ScanLines, bufio.ScanBytes or bufio.ScanWords")
 		}
 		s, _ := ast.Unparen(call.Args[0]).(*ast.SelectorExpr)
 		if s == nil || e.p.Info.Selections[s] != nil {
-			e.reject(call, "requires direct stock bufio.ScanLines or bufio.ScanBytes")
+			e.reject(call, "requires direct stock bufio.ScanLines, bufio.ScanBytes or bufio.ScanWords")
 		}
 		p, _ := ast.Unparen(s.X).(*ast.Ident)
 		pkg, _ := e.p.Info.Uses[p].(*types.PkgName)
 		split, _ := e.p.Info.Uses[s.Sel].(*types.Func)
 		if pkg == nil || pkg.Imported() != fn.Pkg() || split == nil ||
 			split.Pkg() != fn.Pkg() || split.Parent() != fn.Pkg().Scope() {
-			e.reject(call, "requires direct stock bufio.ScanLines or bufio.ScanBytes")
+			e.reject(call, "requires direct stock bufio.ScanLines, bufio.ScanBytes or bufio.ScanWords")
 		}
 		var mode string
 		switch split.Name() {
 		case "ScanLines":
-			mode = "false"
+			mode = "Lines"
 		case "ScanBytes":
-			mode = "true"
+			mode = "Bytes"
+		case "ScanWords":
+			mode = "Words"
 		default:
-			e.reject(call.Args[0], "only stock ScanLines and ScanBytes split modes are lowered")
+			e.reject(call.Args[0], "only stock ScanLines, ScanBytes and ScanWords split modes are lowered")
 		}
-		return "(" + e.eval(receiver, nil) + ").set_byte_split(" + mode + ")"
+		return "(" + e.eval(receiver, nil) + ").set_split(crate::go_io::ScannerSplit::" + mode + ")"
 	}
 	method := map[string]string{
 		"Scan": "scan", "Bytes": "bytes", "Text": "text", "Err": "err", "Buffer": "buffer",
@@ -129,7 +131,20 @@ func (c *Compiler) collectScannerExampleStderr() {
 					s, ok := n.(*ast.ExprStmt)
 					if !ok { return true }
 					call, ok := ast.Unparen(s.X).(*ast.CallExpr)
-					if !ok || len(call.Args) != 2 || call.Ellipsis.IsValid() { return true }
+					if !ok || (len(call.Args) != 2 && len(call.Args) != 3) || call.Ellipsis.IsValid() {
+						return true
+					}
+					if len(call.Args) == 3 {
+						// Only a constant label plus a direct local plain error
+						// read. No custom fmt dispatch or argument effects.
+						id, _ := ast.Unparen(call.Args[2]).(*ast.Ident)
+						v, _ := p.Info.Uses[id].(*types.Var)
+						if p.Info.Types[call.Args[1]].Value == nil || v == nil ||
+							v.Pkg() != p.Type || v.Parent() == p.Type.Scope() ||
+							!goError(v.Type()) || c.usesErrorValues() {
+							return true
+						}
+					}
 					fn := c.standardImportedFunc(p, call)
 					if fn == nil || fn.Pkg().Path() != "fmt" || fn.Pkg().Scope().Lookup("Fprintln") != fn ||
 						!types.Identical(types.Default(p.Info.TypeOf(call.Args[1])), types.Typ[types.String]) {
@@ -153,7 +168,16 @@ func (e Emitter) emitScannerExampleStderr(n *ast.ExprStmt) string {
 	if !ok || !e.example || !e.c.scannerExampleStderr[call] {
 		return ""
 	}
-	return "{ use std::io::Write as _; let _rg_line = " + e.eval(call.Args[1], types.Typ[types.String]) +
-		"; let mut _rg_frame = _rg_line.bytes().to_vec(); _rg_frame.push(b'\\n'); " +
-		"let _ = std::io::stderr().lock().write_all(&_rg_frame); }\n"
+	emit := "{ use std::io::Write as _; let _rg_line = " + e.eval(call.Args[1], types.Typ[types.String]) +
+		"; let mut _rg_frame = _rg_line.bytes().to_vec(); "
+	if len(call.Args) == 3 {
+		if e.c.usesErrorValues() {
+			e.reject(call, "selected Example Scanner stderr requires plain-text errors")
+		}
+		emit += "let _rg_diagnostic = " + e.eval(call.Args[2], nil) +
+			"; _rg_frame.push(b' '); if let Some(err) = &_rg_diagnostic { " +
+			"_rg_frame.extend_from_slice(" + e.errorByteView("err") + "); } else { " +
+			"_rg_frame.extend_from_slice(b\"<nil>\"); } "
+	}
+	return emit + "_rg_frame.push(b'\\n'); let _ = std::io::stderr().lock().write_all(&_rg_frame); }\n"
 }

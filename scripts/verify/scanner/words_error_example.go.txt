@@ -1,0 +1,19 @@
+package wordsproof
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func Example_errorOutput() {
+	s := bufio.NewScanner(strings.NewReader(strings.Repeat("z", 65536)))
+	s.Split(bufio.ScanWords)
+	s.Scan()
+	if err := s.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, "reading input:", err)
+	}
+	fmt.Println("finished")
+	// Output: finished
+}

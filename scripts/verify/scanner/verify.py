@@ -13,7 +13,7 @@ EXAMPLE = "ExampleScanner_Bytes"
 GO_SCAN = "67ad04ac41a859798cb26e112d52ac15ec2fb11b4948293e20c0f7983d029c0b"
 GO_EXAMPLE = "6be5652e8a8b3e5de234a078f82aec40a6d992249b143331f071396995dfa163"
 GO_SOURCE = "7d4f0c1c28dce2d27f7d74b974e5f4746818d716"
-STDLIB_FEATURE = "bufio.Scanner (typed Reader and stock ScanLines/ScanBytes)"
+STDLIB_FEATURE = "bufio.Scanner (typed Reader and stock ScanLines/ScanBytes/ScanWords)"
 EXPECT = b"true\nxy\nzy\n122\nlast\n\ntrue\nA\n\xff\ntrue 4096 false\ntrue 65535 false\ntrue 65535 false\nfalse 0 true\nfalse 0 true\n"
 CONTROL_NAMES = {
     "scanner_control_shared_bytes_and_stable_text",
@@ -169,7 +169,7 @@ func main() {
     diagnostic = translate(cli, refused, denied, env, "omit", status=2)
     expect_line = negative_source.splitlines().index(custom_split) + 1
     expected = ("unsupported", "main.go", expect_line,
-                "requires direct stock bufio.ScanLines or bufio.ScanBytes")
+                "requires direct stock bufio.ScanLines, bufio.ScanBytes or bufio.ScanWords")
     try:
         detail = json.loads(diagnostic.stderr)
         actual = tuple(detail.get(k) for k in ("code", "path", "line", "detail"))

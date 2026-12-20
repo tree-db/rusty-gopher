@@ -593,6 +593,28 @@ jobs:
           path: ${{ steps.verify-json-v2-record.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify stock Scanner Words and native stderr
+        id: verify-scanner-words
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-scanner-words.XXXXXXXX")"
+          python3 -IB scripts/verify/scanner/verify_words.py "$RUNNER_TEMP/go2rust" "$scratch/proof"
+          mkdir "$scratch/evidence"
+          cp -R -- "$scratch/proof/"{words-input,stock-generated,words-probe-input,words-probe-generated,stderr-source,stderr-generated} "$scratch/evidence/"
+          cp -- "$scratch/proof/words-receipt.json" "$(go env GOROOT)/LICENSE" "$scratch/evidence/"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
+          (cd "$scratch/evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >>"$GITHUB_OUTPUT"
+      - name: Archive Scanner Words generated Rust and sources
+        if: steps.verify-scanner-words.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scanner-words-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.verify-scanner-words.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
