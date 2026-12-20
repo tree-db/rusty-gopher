@@ -18,7 +18,7 @@ type zeroFieldWordMethod struct {
 }
 
 func planZeroFieldWordMethod(p *Package, f *ast.FuncDecl) *zeroFieldWordMethod {
-	if f == nil || f.Recv == nil || f.Body == nil || len(f.Body.List) != 1 {
+	if f == nil || f.Recv == nil || f.Body == nil || len(f.Body.List) < 1 || len(f.Body.List) > 2 {
 		return nil
 	}
 	m, ok := p.Info.Defs[f.Name].(*types.Func)
@@ -42,6 +42,18 @@ func planZeroFieldWordMethod(p *Package, f *ast.FuncDecl) *zeroFieldWordMethod {
 	t := sig.RecvTypeParams().At(0)
 	if !types.Identical(r.TypeArgs().At(0), t) || !types.Identical(sig.Results().At(0).Type(), t) {
 		return nil
+	}
+	if len(f.Body.List) == 2 {
+		d, ok := f.Body.List[0].(*ast.DeclStmt)
+		if !ok { return nil }
+		g, ok := d.Decl.(*ast.GenDecl)
+		if !ok || g.Tok != token.VAR || len(g.Specs) != 1 { return nil }
+		v, ok := g.Specs[0].(*ast.ValueSpec)
+		if !ok || len(v.Names) != 1 || len(v.Values) != 0 || v.Type == nil ||
+			!types.Identical(p.Info.TypeOf(v.Type), t) { return nil }
+		obj, _ := p.Info.Defs[v.Names[0]].(*types.Var)
+		if obj == nil || !pointerHelperObject(p, pointerHelperReturn(f.Body.List[1]), obj) { return nil }
+		return &zeroFieldWordMethod{owner: owner, method: m.Origin(), value: constant.MakeInt64(0)}
 	}
 	ret, ok := f.Body.List[0].(*ast.ReturnStmt)
 	if !ok || len(ret.Results) != 1 {
@@ -122,19 +134,36 @@ func (c *Compiler) collectZeroFieldWordMethods() {
 				if !ok {
 					continue
 				}
-				if plan := planZeroFieldWordMethod(p, f); plan != nil && plan.owner.NumMethods() == 1 {
+				if plan := planZeroFieldWordMethod(p, f); plan != nil {
 					c.zeroFieldWordMethods[plan.method] = plan
 				}
 			}
 		}
 	}
+	// The Go owner is represented only if its entire method set qualifies.
+	for method, plan := range c.zeroFieldWordMethods {
+		if c.zeroFieldWordOwner(plan.owner) == nil {
+			delete(c.zeroFieldWordMethods, method)
+		}
+	}
 }
 
 func (c *Compiler) zeroFieldWordOwner(n *types.Named) *zeroFieldWordMethod {
-	if n == nil || n.NumMethods() != 1 {
+	if n == nil || n.NumMethods() == 0 {
 		return nil
 	}
+	for i := 0; i < n.NumMethods(); i++ {
+		if c.zeroFieldWordMethods[n.Method(i).Origin()] == nil { return nil }
+	}
 	return c.zeroFieldWordMethods[n.Method(0).Origin()]
+}
+
+func (c *Compiler) zeroFieldWordOwnerType(n *types.Named, arg types.Type) bool {
+	if c.zeroFieldWordOwner(n) == nil { return false }
+	for i := 0; i < n.NumMethods(); i++ {
+		if !c.zeroFieldWordMethods[n.Method(i).Origin()].supportsWord(arg) { return false }
+	}
+	return true
 }
 
 func (c *Compiler) zeroFieldWordConstraint(obj types.Object) bool {
@@ -229,7 +258,7 @@ func (c *Compiler) collectZeroFieldWordGlobals() {
 					plan := c.zeroFieldWordOwner(n.Origin())
 					lit, ok := ast.Unparen(vs.Values[0]).(*ast.CompositeLit)
 					if plan != nil && ok && len(lit.Elts) == 0 &&
-						types.Identical(p.Info.TypeOf(lit), v.Type()) && plan.supportsWord(n.TypeArgs().At(0)) {
+						types.Identical(p.Info.TypeOf(lit), v.Type()) && c.zeroFieldWordOwnerType(n.Origin(), n.TypeArgs().At(0)) {
 						c.zeroFieldWordGlobals[v] = lit
 					}
 				}
