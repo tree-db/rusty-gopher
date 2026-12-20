@@ -35,6 +35,7 @@ type genericSpec struct {
 	totalByteIndexPrefix int64
 }
 type genericDecl struct {
+	fixedStableUnique *fixedStableUnique
 	closedScalarPointerIdentity bool
 	boundedSelf *ast.CallExpr
 	open          *openScalarGeneric
@@ -279,6 +280,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	}
 	if op := c.pushTransform(fn); op != 0 {
 		return &genericDecl{node: f, pkg: p, origin: sig, push: op}
+	}
+	if q := proveFixedStableUnique(p, f); q != nil {
+		return &genericDecl{node: f, pkg: p, origin: sig, fixedStableUnique: q, specs: map[string]*genericSpec{}}
 	}
 	if q := c.openScalarAPI[fn]; q != nil {
 		return &genericDecl{open: q, node: f, pkg: p, origin: sig}
@@ -560,7 +564,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.closedScalarPointerIdentity || c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
+								if gd := decls[fn]; gd != nil && (gd.fixedStableUnique != nil || gd.closedScalarPointerIdentity || c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
 									id = q
 								}
 							}
@@ -617,10 +621,18 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
-						if gd == nil || (gd.pkg != p && !gd.closedScalarPointerIdentity && !(c.officialRundir && gd.layout != nil && gd.layout.direct) && !c.officialClosedScalar(gd.origin) && !c.officialEmptyGeneric(gd.node, gd.origin)) {
+						if gd == nil || (gd.pkg != p && gd.fixedStableUnique == nil && !gd.closedScalarPointerIdentity && !(c.officialRundir && gd.layout != nil && gd.layout.direct) && !c.officialClosedScalar(gd.origin) && !c.officialEmptyGeneric(gd.node, gd.origin)) {
 							c.bad(id.Pos(), "unsupported", "generic calls require a selected private function in the same Go package")
 						}
 						direct[id] = true
+						if plan := gd.fixedStableUnique; plan != nil {
+							caller, ok := d.(*ast.FuncDecl)
+							if !ok || len(call.Args) != 1 || instance.TypeArgs.Len() != 1 ||
+								!types.Identical(instance.TypeArgs.At(0), types.Typ[types.Int]) ||
+								!plan.bound(p, caller, call.Args[0]) {
+								c.bad(call.Pos(), "unsupported", "bounded stable slice scan requires exact []int and a proved initial capacity covering input")
+							}
+						}
 						if gd.boundedSelf != nil && !boundedScalarEntry(p, call, instance) {
 							c.bad(call.Pos(), "unsupported", "bounded scalar recursion requires an exact builtin integer-valued starting constant from 1 through 64")
 						}
@@ -724,6 +736,9 @@ func (c *Compiler) collectGenericCalls() {
 		for _, file := range c.pkgs[key].Files {
 			for _, d := range file.Decls {
 				if f, ok := d.(*ast.FuncDecl); ok {
+					if gd := c.genericDecls[f]; gd != nil && gd.fixedStableUnique != nil && len(gd.specs) == 0 {
+						c.bad(f.Pos(), "unsupported", "bounded stable slice scan requires at least one proved concrete call")
+					}
 					if gd := c.genericDecls[f]; gd != nil && gd.sliceIndex && len(gd.specs) == 0 {
 						c.bad(f.Pos(), "unsupported", "closed generic slice index requires at least one selected concrete direct call")
 					}
@@ -794,6 +809,11 @@ func (e Emitter) actualType(t types.Type) types.Type {
 }
 
 func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) {
+	if plan := d.fixedStableUnique; plan != nil {
+		e.c.usesSlice = true
+		e.c.usesFixedStableUnique = true
+		return "pub(crate) fn " + s.Symbol + "(input: crate::go_slice::Slice<i64>) -> crate::go_slice::Slice<i64> {\n" + plan.rustBody() + "}\n", true
+	}
 	q := *e.p
 	info := *q.Info
 	info.Types = make(map[ast.Expr]types.TypeAndValue)
