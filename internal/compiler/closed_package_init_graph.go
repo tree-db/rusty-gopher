@@ -69,6 +69,26 @@ func (c *Compiler) closedInitByteGrowImport(p *Package, file *ast.File, spec *as
 	return len(allowed) != 0
 }
 
+// A checked original T root already loads the real standard testing package.
+// When Go's selected testing metadata directly imports slices, a second
+// ordinary slices import with no retained uses adds no initializer to the
+// original Go dependency graph. Do not generalize this to arbitrary inactive,
+// blank, or dot imports.
+func (c *Compiler) closedInitUnusedSlicesImport(p *Package, spec *ast.ImportSpec) bool {
+	binding := checkedInitImport(p, spec)
+	if !c.stockTestingImportsSlices || !c.standardOrderedSlices || c.heapGoRoot == "" ||
+		binding == nil || binding.Imported().Path() != "slices" ||
+		spec.Name != nil && (spec.Name.Name == "_" || spec.Name.Name == ".") {
+		return false
+	}
+	for _, obj := range p.Info.Uses {
+		if obj == binding {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Compiler) closedInitPackageOrder(command *Package) []*Package {
 	keys := c.keys()
 	reachable := map[*Package]bool{}

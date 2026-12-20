@@ -9,10 +9,14 @@ import (
 // Go TrimRight treats an all-ASCII cutset as a byte set, even when the
 // input contains malformed UTF-8. Preserve arbitrary source bytes and
 // do not claim the Unicode cutset path.
+func isASCIITrimRightTarget(fn *types.Func) bool {
+	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "strings" && fn.Name() == "TrimRight" &&
+		fn.Pkg().Scope().Lookup("TrimRight") == fn
+}
+
 func (e Emitter) asciiTrimRightCall(n *ast.CallExpr) string {
 	fn := e.c.standardImportedFunc(e.p, n)
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "strings" || fn.Name() != "TrimRight" ||
-		fn.Pkg().Scope().Lookup("TrimRight") != fn {
+	if !isASCIITrimRightTarget(fn) {
 		return ""
 	}
 	st := types.Typ[types.String]
