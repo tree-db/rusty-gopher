@@ -78,7 +78,7 @@ PY
   [[ "$status" == 2 && ! -e "$scratch/rejected-$case" ]]
   wanted='ordinary closed any assertion requires an unchanged singleton type-switch witness'
   if [[ "$case" == sibling-call ]]; then
-    wanted='ordinary closed any formatting mixes calls with potentially trapping operands'
+    wanted='global scalar slice range graph mixes calls with potentially trapping operands'
   fi
   grep -F "$wanted" "$report/$case.stderr"
   mv "$scratch/positive.go" "$source/main.go"
