@@ -26,6 +26,7 @@ digest=$(sha256sum "$work/go2rust" | cut -d' ' -f1)
 printf '%s\n' "$digest" >"$work/reports/compiler-sha256"
 case "$lane" in
   tutorial)
+    (cd "$root/audits/go-by-example" && sha256sum --check --strict SHA256SUMS)
     upstream=${RG_CI_TUTORIAL:-"$root/.ci-inputs/tutorial"}
     # The original audit has short per-case deadlines; pay startup once, not
     # in the first case's time budget. The verified sources are still unchanged.
@@ -52,6 +53,25 @@ case "$lane" in
       (( batch_rc == 0 )) && batch_rc=$collect_rc
       if (( tutorial_rc == 0 && batch_rc != 0 )); then tutorial_rc=$batch_rc; fi
     done
+    # Independently preserve both runtime contracts and first failed stage.
+    inputs_rc=0
+    python3 -IB audits/go-by-example/replay-inputs.py "$upstream" "$work/go2rust" "$digest" \
+      "$work/reports/input-exact" || inputs_rc=$?
+    if (( tutorial_rc == 0 && inputs_rc != 0 )); then tutorial_rc=$inputs_rc; fi
+    behavior_rc=0
+    python3 -IB tooling/ci/tutorial_behavior.py "$upstream" "$work/go2rust" "$digest" \
+      "$work/behavior" || behavior_rc=$?
+    collect_rc=0
+    python3 -IB tooling/ci/collect_tutorial.py behavior "$work/behavior" "$work/reports/behavior" || collect_rc=$?
+    (( behavior_rc == 0 )) && behavior_rc=$collect_rc
+    if (( tutorial_rc == 0 && behavior_rc != 0 )); then tutorial_rc=$behavior_rc; fi
+    if (( tutorial_rc == 0 )); then
+      python3 -IB tooling/ci/cohort_report.py tutorial "$work/reports" --with-behavior || tutorial_rc=$?
+    fi
+    if (( tutorial_rc == 0 )); then
+      python3 -IB audits/go-by-example/runtime-union.py "$work/reports" \
+        --causal-counts "$work/reports/counts.json" || tutorial_rc=$?
+    fi
     exit "$tutorial_rc"
     ;;
   fixed-27)
