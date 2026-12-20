@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 p = Path(__file__).with_name("cohort_report.py")
 s = importlib.util.spec_from_file_location("cohort_report", p)
@@ -38,6 +39,113 @@ class Reports(unittest.TestCase):
             roots.write_text("\n".join(roots.read_text().splitlines()[:-1]) + "\n")
             with self.assertRaisesRegex(ValueError, "lost matched"):
                 m.fixed(out)
+
+
+    @mock.patch.object(m, "stock_codec_go", return_value=("go", {}))
+    def test_fixed_codec_focus_does_not_call_a_build_behavioral_parity(self, pinned_go):
+        base = m.ROOT/"audits/fixed-27/coverage-48c836e"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for name in ("admission.tsv", "native.tsv", "original-roots.tsv"):
+                shutil.copyfile(base/name, out/name)
+            meta = {"compiler_ref_supplied": "commit", "compiler_sha256": "digest",
+                    "stock_go": "go version go1.26.3 linux/amd64", "rustc": "rustc 1.93.1 test"}
+            (out/"metadata.json").write_text(json.dumps(meta))
+            (out/"compiler-commit").write_text("commit\n")
+            (out/"compiler-sha256").write_text("wrong\n")
+            with self.assertRaisesRegex(ValueError, "identify the fixed replay compiler"):
+                m.stock_codec_focus(out)
+            pinned_go.assert_not_called()
+            (out/"compiler-sha256").write_text("digest\n")
+            with self.assertRaisesRegex(ValueError, "missing or duplicate native Go reference root"):
+                m.stock_codec_focus(out, lambda package, roots, log: m.Counter(roots[1:]))
+            (out/"stock-codecs").rmdir()
+            m.stock_codec_focus(out, lambda package, roots, log: m.Counter(roots))
+            summary = json.loads((out/"stock-codecs/summary.json").read_text())
+            self.assertEqual(summary["append_profile"], "go1.26.3-linux-amd64-v1-heap")
+            rows = {row["package"]: row for row in summary["packages"]}
+            self.assertEqual(set(rows), set(m.STOCK_CODEC_ROOTS))
+            for name in ("encoding/base32", "encoding/base64"):
+                self.assertEqual(rows[name]["omit"]["admission"], "compiler-refusal")
+                self.assertIn("Encoding", rows[name]["omit"]["first_blocker"]["first_detail"])
+            utf16 = rows["unicode/utf16"]
+            self.assertEqual(utf16["omit"]["native_profiles"], {"debug": "build-pass", "release": "build-pass"})
+            self.assertEqual(utf16["unit-examples"]["admission"], "compiler-refusal")
+            for row in rows.values():
+                self.assertEqual(len(row["reviewed_go_pass_roots"]), 4)
+                self.assertEqual(row["reviewed_roots_matched_in_go_and_both_rust_profiles"], [])
+
+    def test_stock_focus_refuses_wrong_active_go_before_sidecar(self):
+        metadata = {"compiler_ref_supplied": "commit", "compiler_sha256": "digest",
+                    "stock_go": m.STOCK_CODEC_GO_VERSION, "rustc": "rustc 1.93.1 test",
+                    "go_env": {key: m.STOCK_CODEC_GO_ENV[key] for key in m.STOCK_CODEC_REPLAY_ENV}}
+        for override in ({"GOVERSION": "go1.25.0"}, {"GOAMD64": "v3"}):
+            with self.subTest(override=override), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                (out/"metadata.json").write_text(json.dumps(metadata))
+                (out/"compiler-commit").write_text("commit\n")
+                (out/"compiler-sha256").write_text("digest\n")
+                active = {**m.STOCK_CODEC_EFFECTIVE_GO, **override}
+                result = m.subprocess.CompletedProcess([], 0, stdout=json.dumps(active), stderr="")
+                with mock.patch.object(m.shutil, "which", return_value="/fake/go"), \
+                     mock.patch.object(m.subprocess, "run", return_value=result) as run:
+                    with self.assertRaisesRegex(ValueError, "active Go toolchain or environment"):
+                        m.stock_codec_focus(out)
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[0][:3], ["/fake/go", "env", "-json"])
+                self.assertEqual(run.call_args.kwargs["env"]["GOTOOLCHAIN"], "local")
+                self.assertFalse((out/"stock-codecs").exists())
+
+    def test_stock_focus_refuses_same_version_source_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            out = work/"reports"
+            go_root = work/"go"
+            inventory = work/"inventory"
+            out.mkdir()
+            inventory.mkdir()
+            source = go_root/"src/encoding/base32/base32_test.go"
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b"original test bytes\n")
+            replay = m.load_fixed_stock_replay()
+            source_sha = replay["sha"](source)
+            table = inventory/"stock-files.tsv"
+            table.write_text(f"go_relative_path\tsha256\nencoding/base32/base32_test.go\t{source_sha}\n")
+            packages = inventory/"stock.tsv"
+            packages.write_text("encoding/base32\tgo1.26.3\tdefault\n")
+            pins = {
+                "COHORTS": inventory,
+                "PIN": {"stock": (1, replay["sha"](packages))},
+                "STOCK_FILES_SHA": replay["sha"](table),
+                "STOCK_DEPENDENCIES": {},
+            }
+            # Use the same verifier as the real full fixed replay. Substitute
+            # only a small frozen inventory so this unit needs no installed Go.
+            replay.update(pins)
+            replay["verify_stock"].__globals__.update(pins)
+            metadata = {
+                "compiler_ref_supplied": "commit", "compiler_sha256": "digest",
+                "stock_go": m.STOCK_CODEC_GO_VERSION, "rustc": "rustc 1.93.1 test",
+                "go_env": {key: m.STOCK_CODEC_GO_ENV[key] for key in m.STOCK_CODEC_REPLAY_ENV},
+                "stock_files_sha256": pins["STOCK_FILES_SHA"], "stock_files_verified": 1,
+                "stock_manifest_sha256": pins["PIN"]["stock"][1],
+            }
+            (out/"metadata.json").write_text(json.dumps(metadata))
+            (out/"compiler-commit").write_text("commit\n")
+            (out/"compiler-sha256").write_text("digest\n")
+            active = {"GOROOT": str(go_root), **m.STOCK_CODEC_EFFECTIVE_GO}
+            result = m.subprocess.CompletedProcess([], 0, stdout=json.dumps(active), stderr="")
+            with mock.patch.object(m, "load_fixed_stock_replay", return_value=replay), \
+                 mock.patch.object(m.shutil, "which", return_value="/fake/go"), \
+                 mock.patch.object(m.subprocess, "run", return_value=result) as run:
+                binary, env = m.stock_codec_go(metadata)
+                self.assertEqual((binary, env["GOROOT"]), ("/fake/go", str(go_root)))
+                run.reset_mock()
+                source.write_bytes(b"modified test bytes\n")
+                with self.assertRaisesRegex(ValueError, "frozen stock source digest mismatch: encoding/base32/base32_test.go"):
+                    m.stock_codec_focus(out)
+                run.assert_called_once()
+            self.assertFalse((out/"stock-codecs").exists())
 
     def test_tutorial_census_and_dropped_or_failed_program(self):
         # Exercise the live reader using actual historical source IDs and
