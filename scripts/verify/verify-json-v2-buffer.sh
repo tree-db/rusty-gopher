@@ -35,7 +35,7 @@ rust_cargo() {
     "$w/tools/cargo" "$@"
 }
 snapshot() { (cd "$1"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
-for name in prefilled escaped marshal-map mixed-int-maps legacy-v1; do
+for name in prefilled escaped marshal-map mixed-int-maps marshal-primitives marshal-primitive-edges legacy-v1; do
   caseout="$out/$name"
   mkdir "$caseout"
   cp -- "$fixtures/$name.go.in" "$w/src/main.go"
@@ -66,6 +66,7 @@ allowed = {
     "escaped": {("wire|" + json.dumps({'id"\\<>&': 0}, separators=(",", ":")) + "|end\n").encode("ascii")},
     "marshal-map": {b'map|{"a":-34,"z":12}|tail\n{}\n', b'map|{"z":12,"a":-34}|tail\n{}\n'},
     "mixed-int-maps": {(json.dumps({'quoted"': 0}, separators=(",", ":")) + '\nold|{"next":-3}\n').encode("ascii")},
+    "marshal-primitives": {b'true\n1\n2.34\n"gopher"\n["apple","peach","pear"]\n'},
     "legacy-v1": {b"true false\n"},
 }
 pins = {
@@ -73,6 +74,25 @@ pins = {
     "encoding/json/internal": 1, "encoding/json/internal/jsonflags": 1,
     "encoding/json/internal/jsonopts": 1, "encoding/json/internal/jsonwire": 3,
 }
+# Native Go is the byte oracle for adjacent binary64 values. Fixed
+# anchors also contrast JSON-specific layout with ordinary Go fmt.
+edge = "marshal-primitive-edges"
+go_edge = (out / edge / "go.stdout").read_bytes()
+edge_lines = go_edge.split(b"\n")
+assert len(edge_lines) == 21 and edge_lines[-1] == b""
+for idx, want in {
+    0: b"false", 1: b"9223372036854775807", 2: b"-9223372036854775808",
+    3: b"0", 4: b"1e-7", 6: b"0.000001",
+    8: b"100000000000000000000", 10: b"1e+21",
+    12: b"5e-324", 13: b"-1.7976931348623157e+308",
+    15: b'""', 17: b"[]", 18: b"true", 19: b"9",
+}.items():
+    assert edge_lines[idx] == want, (idx, edge_lines[idx])
+assert b"e-7" in edge_lines[5] and b"e" not in edge_lines[7]
+assert b"e" not in edge_lines[9] and b"e+21" in edge_lines[11]
+assert edge_lines[14] == json.dumps('\x00\b\t\n\f\r\x1f"\\<>&/é🙂\u2028\u2029\x7f', ensure_ascii=False).encode()
+assert edge_lines[16] == json.dumps(["", "nul\x00", "漢🙂", 'both"\\'], ensure_ascii=False, separators=(",", ":")).encode()
+allowed[edge] = {go_edge}
 for name, choices in allowed.items():
     for mode in ("go", "rust-debug", "rust-release"):
         result = (out / name / f"{mode}.stdout").read_bytes()
@@ -90,10 +110,19 @@ for name, choices in allowed.items():
         assert {p: len(v) for p, v in profile["selected_source_sha256"].items()} == pins
         assert profile["adapter"] == {
             "marshal-map": "encoding/json/v2.Marshal",
+            "marshal-primitives": "encoding/json/v2.Marshal",
+            "marshal-primitive-edges": "encoding/json/v2.Marshal",
             "mixed-int-maps": "encoding/json/v2.MarshalWrite + encoding/json/v2.Marshal",
         }.get(name, "encoding/json/v2.MarshalWrite")
         if name == "marshal-map":
             assert "go_io" not in runtime_path.read_text()
+        if name in ("marshal-primitives", edge):
+            runtime = runtime_path.read_text()
+            assert "go_io" not in runtime and "go_map" not in runtime
+            assert "append_go_json_v2_f64" in runtime
+            assert (native / "go2rust-go-shortest-float-profile.json").is_file()
+            assert not (native / "go2rust-float-profile.json").exists()
+            assert "JSON v2 finite float profile requires x86_64 Linux" in runtime
 PY
 
 assert_refusal() {
@@ -113,9 +142,14 @@ cp -- "$fixtures/prefilled.go.in" "$w/src/main.go"
 GOEXPERIMENT= assert_refusal experiment-off '"code":"go-build"'
 cp -- "$fixtures/legacy-v1.go.in" "$w/src/main.go"
 GOEXPERIMENT=jsonv2 assert_refusal v1-under-v2 'encoding/json.Valid requires stock Go JSON v1'
-for name in marshal-capacity marshal-alias; do
+for name in marshal-capacity marshal-alias primitive-dynamic-float primitive-invalid-text primitive-invalid-list primitive-list-alias; do
   cp -- "$fixtures/$name.refused.go.in" "$w/src/main.go"
   GOEXPERIMENT=jsonv2 go_run >"$out/$name.go.stdout"
   GOEXPERIMENT=jsonv2 assert_refusal "$name" 'unsupported import encoding/json/v2'
 done
-printf '%s\n' 'PASS: 4 finite v2 int-map witnesses and legacy v1 control in native Go and both Go-free Rust profiles; 6 atomic refusals; full lesson not qualified.'
+cp -- "$fixtures/primitive-mixed-general-float.refused.go.in" "$w/src/main.go"
+GOEXPERIMENT=jsonv2 go_run >"$out/mixed-general-float.go.stdout"
+GOEXPERIMENT=jsonv2 assert_refusal mixed-general-float '"code":"float-profile"'
+cp -- "$fixtures/marshal-primitives.go.in" "$w/src/main.go"
+GOEXPERIMENT=jsonv2,nofieldtrack assert_refusal extra-goexperiment '"code":"json-v2-buffer-profile"'
+printf '%s\n' 'PASS: 6 admitted v2 witnesses and legacy v1 control in native Go and both Go-free Rust profiles; 12 atomic refusals; full lesson not qualified.'

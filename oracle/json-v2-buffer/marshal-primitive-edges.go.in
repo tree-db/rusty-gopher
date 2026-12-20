@@ -1,0 +1,56 @@
+package main
+
+import (
+	"encoding/json/v2"
+	"fmt"
+)
+
+const afterCut float64 = 1.0000000000000002e-6
+const minTiny = 5e-324
+
+func main() {
+	logic, _ := json.Marshal(false)
+	fmt.Println(string(logic))
+	maxInt, _ := json.Marshal(9223372036854775807)
+	fmt.Println(string(maxInt))
+	minInt, _ := json.Marshal(-9223372036854775808)
+	fmt.Println(string(minInt))
+	positiveZero, _ := json.Marshal(0.0)
+	fmt.Println(string(positiveZero))
+	lowExponent, _ := json.Marshal(1e-7)
+	fmt.Println(string(lowExponent))
+	beforeLowCut, _ := json.Marshal(9.999999999999997e-7)
+	fmt.Println(string(beforeLowCut))
+	lowCut, _ := json.Marshal(1e-6)
+	fmt.Println(string(lowCut))
+	afterLowCut, _ := json.Marshal(afterCut)
+	fmt.Println(string(afterLowCut))
+	medium, _ := json.Marshal(1e20)
+	fmt.Println(string(medium))
+	beforeHighCut, _ := json.Marshal(999999999999999900000.0)
+	fmt.Println(string(beforeHighCut))
+	highCut, _ := json.Marshal(1e21)
+	fmt.Println(string(highCut))
+	afterHighCut, _ := json.Marshal(1.0000000000000001e21)
+	fmt.Println(string(afterHighCut))
+	smallest, _ := json.Marshal(minTiny)
+	fmt.Println(string(smallest))
+	largest, _ := json.Marshal(-1.7976931348623157e308)
+	fmt.Println(string(largest))
+	escaped, _ := json.Marshal("\x00\b\t\n\f\r\x1f\"\\<>&/é🙂\u2028\u2029\x7f")
+	fmt.Println(string(escaped))
+	emptyText, _ := json.Marshal("")
+	fmt.Println(string(emptyText))
+	freshList, _ := json.Marshal([]string{"", "nul\x00", "漢🙂", "both\"\\"})
+	fmt.Println(string(freshList))
+	freshEmptyList, _ := json.Marshal([]string{})
+	fmt.Println(string(freshEmptyList))
+	enabled := false
+	enabled = true
+	dynamicBool, _ := json.Marshal(enabled)
+	fmt.Println(string(dynamicBool))
+	total := 7
+	total += 2
+	dynamicInt, _ := json.Marshal(total)
+	fmt.Println(string(dynamicInt))
+}
