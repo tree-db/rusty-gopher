@@ -1,0 +1,14 @@
+package main
+import (f "fmt"; tm "time")
+func emit(label string) {
+    for n := -2; n < 3; n++ {
+        tm.Sleep(10 * tm.Millisecond)
+        f.Println(label, n)
+    }
+}
+func main() {
+    go emit("left\xff")
+    emit("first")
+    go emit("right\x00")
+    emit("last")
+}
