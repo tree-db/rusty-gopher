@@ -557,6 +557,7 @@ type Compiler struct {
 
 	benchmarkN             int64
 	benchmarkHandles       map[*types.Func]*types.Var
+	benchmarkLoops         map[*ast.CallExpr]*types.Var
 	usesExternalBenchmarks bool
 	testExamples           map[*types.Func]testExample
 	stdoutExampleSelection bool
@@ -1222,11 +1223,11 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		c.checkExternalTests(external, externalBenchmarks, rootSelectionMode(tests))
 		c.checkRebuiltFmtCalls(external)
 	}
-	if external != nil || rootSelectionMode(tests) {
-		if tests == unitExamplesMode && external == nil && primary != nil && primary.Name == "main" &&
+	if external != nil || rootSelectionMode(tests) || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {
+		if (tests == unitExamplesMode || externalBenchmarks) && external == nil && primary != nil && primary.Name == "main" &&
 			len(primary.GoFiles) == 0 && len(primary.TestGoFiles) > 0 && primary.Type.Scope().Lookup("main") == nil {
-			// Root selection already retained a real same-package Go test
-			// graph. This package has no ordinary command source, so emit
+			// Root selection or explicit fixed-count replay retained the
+			// real tests. This package has no ordinary command source, so emit
 			// only Rust's library test harness, not a fabricated entry point.
 			c.testOnlyCommand = primary
 			c.markTestOnly(nil)

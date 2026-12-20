@@ -21,6 +21,7 @@ type benchmarkRoot struct {
 
 func (c *Compiler) collectBenchmarks() {
 	c.benchmarkHandles = map[*types.Func]*types.Var{}
+	c.benchmarkLoops = map[*ast.CallExpr]*types.Var{}
 	type found struct {
 		e Emitter
 		f *ast.FuncDecl
@@ -126,9 +127,47 @@ func (e Emitter) benchmarkMember(x ast.Expr) (*ast.Ident, *types.Selection) {
 }
 
 func (e Emitter) checkBenchmarkBody(f *ast.FuncDecl) int {
-	const unsupported = "benchmark replay supports only direct read-only B.N, ResetTimer(), and Fatal(string)"
+	const unsupported = "benchmark replay supports one top-level for b.Loop(), or direct read-only B.N, ResetTimer(), and Fatal(string)"
 	allowed := map[*ast.Ident]bool{}
 	markers := 0
+	var loopCall *ast.CallExpr
+	for _, statement := range f.Body.List {
+		loop, ok := statement.(*ast.ForStmt)
+		if !ok || loop.Init != nil || loop.Post != nil {
+			continue
+		}
+		call, ok := ast.Unparen(loop.Cond).(*ast.CallExpr)
+		if !ok || len(call.Args) != 0 {
+			continue
+		}
+		id, member := e.benchmarkMember(call.Fun)
+		if member == nil || member.Kind() != types.MethodVal || member.Obj().Name() != "Loop" {
+			continue
+		}
+		if loopCall != nil {
+			e.c.bad(call.Pos(), "benchmark-replay", "B.Loop replay supports only one top-level condition")
+		}
+		loopCall = call
+		allowed[id] = true
+		e.c.benchmarkLoops[call] = e.benchmark
+	}
+	if loopCall != nil {
+		ast.Inspect(f.Body, func(n ast.Node) bool {
+			switch v := n.(type) {
+			case *ast.ReturnStmt, *ast.DeferStmt, *ast.GoStmt, *ast.LabeledStmt:
+				e.c.bad(v.Pos(), "benchmark-replay", "B.Loop replay requires a completed fixed loop")
+			case *ast.BranchStmt:
+				if v.Tok != token.CONTINUE {
+					e.c.bad(v.Pos(), "benchmark-replay", "B.Loop replay requires a completed fixed loop")
+				}
+			case *ast.SelectorExpr:
+				if _, member := e.benchmarkMember(v); member != nil && member.Obj().Name() != "Loop" {
+					e.c.bad(v.Pos(), "benchmark-replay", "B.Loop replay does not mix benchmark control methods or B.N")
+				}
+			}
+			return true
+		})
+	}
 	denyPlace := func(x ast.Expr) {
 		if x == nil {
 			return
@@ -207,6 +246,9 @@ func (e Emitter) benchmarkExpr(x ast.Expr) string {
 			return "_g_bench_n"
 		}
 	case *ast.CallExpr:
+		if owner := e.c.benchmarkLoops[n]; owner != nil && owner == e.benchmark {
+			return "if _g_bench_loop_count < _g_bench_n { _g_bench_loop_count += 1; true } else { false }"
+		}
 		if _, s := e.benchmarkMember(n.Fun); s != nil {
 			switch s.Obj().Name() {
 			case "ResetTimer":
@@ -222,5 +264,11 @@ func (e Emitter) benchmarkExpr(x ast.Expr) string {
 }
 
 func (e Emitter) benchmarkPrelude() string {
-	return fmt.Sprintf("let _g_bench_n: i64 = %di64;\n", e.c.benchmarkN)
+	prelude := fmt.Sprintf("let _g_bench_n: i64 = %di64;\n", e.c.benchmarkN)
+	for _, owner := range e.c.benchmarkLoops {
+		if owner == e.benchmark {
+			return prelude + "let mut _g_bench_loop_count: i64 = 0i64;\n"
+		}
+	}
+	return prelude
 }
