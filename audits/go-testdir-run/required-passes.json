@@ -6,7 +6,8 @@
       "if.go",
       "func.go",
       "range3.go",
-      "closure1.go"
+      "closure1.go",
+      "func7.go"
     ],
     "supplement": []
   }

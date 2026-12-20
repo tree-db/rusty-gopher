@@ -516,6 +516,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "builtin println graph mixes calls with potentially trapping operands")
 			case e.c.immediateScalarVoidOrder:
 				e.checkSiblingTrapOrder(group, "immediate scalar closure graph mixes calls with potentially trapping operands")
+			case len(e.c.closedCommandBools) != 0:
+				e.checkSiblingTrapOrder(group, "mutable bool command mixes calls with potentially trapping operands")
 			case e.c.localEmptyRecordArrayOrder:
 				e.checkSiblingTrapOrder(group, "local empty-record array graph mixes calls with potentially trapping operands")
 			case len(e.c.terminalIntegerPanicSites) != 0:
