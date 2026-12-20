@@ -1,0 +1,10 @@
+package y_state
+
+import "example.invalid/rginit/z_trace"
+
+type Entry struct {
+	Code int
+}
+var Started = z_trace.Mark("state;")
+var Published = &Entry{Code: Started}
+var Alias = Published

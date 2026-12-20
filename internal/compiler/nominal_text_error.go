@@ -180,9 +180,9 @@ compile_error!("Go terminal text-error panic requires Rust panic=unwind");
 
 use std::io::Write as _;
 
-// Represents the exact stock *errors.errorString kind at the executable
-// boundary, not a Go string panic. It never participates in a Go
-// recover, or crosses an exported Rust library entry point.
+// Transports the terminal text of a stock *errors.errorString or of a
+// builtin string panic admitted by the closed command profile. Neither
+// path exposes this payload to Go recover or a Rust library caller.
 struct TerminalTextError {
     bytes: Vec<u8>,
 }
