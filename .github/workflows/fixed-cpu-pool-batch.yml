@@ -1,0 +1,60 @@
+name: Informational fixed CPU pool batching comparison
+on:
+  pull_request:
+    paths:
+      - internal/compiler/fixed_cpu_pool_emit.go
+      - internal/compiler/runtime/fixed_cpu_range_enqueue.rs
+      - benchmarks/fixed-cpu-pool/compare_batch.py
+      - .github/workflows/fixed-cpu-pool-batch.yml
+permissions:
+  contents: read
+concurrency:
+  group: fixed-cpu-pool-batch-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  batch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Measure pinned native Go and both generated Rust versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOAMD64=v1
+          unset GOEXPERIMENT GOCOMPILEDEBUG
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-worker-batch.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -- "$scratch/base" "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          base="$(git rev-parse HEAD^1)"
+          git archive "$base" | tar -x -C "$scratch/base"
+          (cd "$scratch/base"; go build -p 1 -trimpath -buildvcs=false -o "$scratch/before" .)
+          go build -p 1 -trimpath -buildvcs=false -o "$scratch/after" .
+          before_hash="$(sha256sum -- "$scratch/before" | cut -d ' ' -f1)"
+          after_hash="$(sha256sum -- "$scratch/after" | cut -d ' ' -f1)"
+          cpu="$(python3 -IB -c 'import os; print(min(os.sched_getaffinity(0)))')"
+          python3 -IB benchmarks/fixed-cpu-pool/compare_batch.py --self-test
+          python3 -IB benchmarks/fixed-cpu-pool/compare_batch.py \
+            --before "$scratch/before" --after "$scratch/after" --before-sha256 "$before_hash" --after-sha256 "$after_hash" \
+            --rounds 12 --cpu "$cpu" --out "$scratch/paired"
+          dest="$RUNNER_TEMP/fixed-pool-batch-evidence"
+          mkdir -- "$dest"
+          cp -- "$scratch/paired/raw.tsv" "$scratch/paired/inputs.json" "$scratch/paired/summary.json" "$dest/"
+          {
+            printf 'base: %s\nhead: %s\ntree: %s\n' "$base" "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"
+            go version
+            rustc --version
+          } > "$dest/provenance.txt"
+          (cd "$dest"; sha256sum inputs.json provenance.txt raw.tsv summary.json >SHA256SUMS)
+      - name: Archive numeric comparison evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: fixed-pool-batch-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fixed-pool-batch-evidence
+          retention-days: 14
+          if-no-files-found: error
