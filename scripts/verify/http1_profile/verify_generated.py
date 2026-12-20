@@ -214,6 +214,13 @@ def main():
         binary=cargo_executable(data,True)
         native[profile]["wire_binary_sha256"]=sha(binary)
         listing=cmd("harness-list-"+profile,[binary,"--list","--format","terse"],env=fixture_env,timeout=5)[0]
+        for case in ("linux_accept_classifier","retry_caps_resets_and_stops"):
+            ending=b"::accept_tests::"+case.encode("ascii")+b": test"
+            selected=[line[:-len(b": test")].decode("ascii") for line in listing.splitlines() if line.endswith(ending)]
+            require(len(selected)==1,f"accept unit test {case} not found uniquely in {profile}")
+            stdout,_=cmd("accept-"+profile+"-"+case,[binary,"--exact",selected[0],"--test-threads=1"],
+                         env=fixture_env,timeout=5)
+            require(b"1 passed; 0 failed" in stdout,f"accept unit test {case} did not execute")
         suffix=b"::__rg_http_wire_fixture::serve_local_only: test"
         matches=[line[:-len(b": test")].decode("ascii") for line in listing.splitlines() if line.endswith(suffix)]
         require(len(matches)==1,f"generated network harness not found uniquely: {listing!r}")
@@ -233,7 +240,7 @@ def main():
              "verified":"actual emitted static registration and handlers through local transport only",
              "attribution":"Go by Example, Mark McGranaghan, CC BY 3.0 Unported, https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/README.md#license"}
     (res/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
-    print("Paired 8 cases in Go and Go-free generated Rust debug/release; production wildcard main not run.")
+    print(f"Paired {len(wire['CASES'])} cases in Go and Go-free generated Rust debug/release; production wildcard main not run.")
 
 if __name__=="__main__":
     main()

@@ -28,6 +28,18 @@ impl Request {
                 groups.push((Str::new(&title), vec![val]));
             }
         }
+        // The pinned Go request parser applies fixPragmaCacheControl after
+        // grouping. Only the first exact value counts; an explicitly present
+        // Cache-Control key (even one with an empty value) wins.
+        let first_pragma_is_no_cache = groups.iter()
+            .find(|(key, _)| key.bytes() == b"Pragma")
+            .and_then(|(_, values)| values.first())
+            .is_some_and(|value| value.bytes() == b"no-cache");
+        if first_pragma_is_no_cache
+            && !groups.iter().any(|(key, _)| key.bytes() == b"Cache-Control")
+        {
+            groups.push((Str::new(b"Cache-Control"), vec![Str::new(b"no-cache")]));
+        }
         Self { headers: groups }
     }
 
