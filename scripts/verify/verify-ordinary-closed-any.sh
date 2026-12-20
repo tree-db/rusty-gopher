@@ -268,3 +268,60 @@ for profile in debug release; do
   cmp -- "$report/shadow-go.stdout" "$report/shadow-$profile.stdout"
   cmp -- "$report/shadow-go.stderr" "$report/shadow-$profile.stderr"
 done
+
+# The selected command owns the typed switch, while the builtin comes
+# from a normal separately translated package without a type switch.
+deps="$scratch/ordinary-deps"; mkdir -p "$deps/width"
+cat >"$deps/go.mod" <<'GO'
+module example.com/ordinary-dependency
+go 1.26.3
+GO
+cat >"$deps/main.go" <<'GO'
+package main
+import "example.com/ordinary-dependency/width"
+func class(box any) int {
+	switch box.(type) {
+	case int: return 1
+	default: return 0
+	}
+}
+func main() {
+	items := []int{3, 5, 7}
+	size := width.Width(items)
+	println(size, class(1))
+}
+GO
+cat >"$deps/width/width.go" <<'GO'
+package width
+func Width(items []int) int { return cap(items) }
+GO
+(cd "$deps"; go build -o "$scratch/deps-ordinary-go" .)
+"$scratch/deps-ordinary-go" >"$report/deps-ordinary-go.stdout" 2>"$report/deps-ordinary-go.stderr"
+printf '3 1\n' | cmp - "$report/deps-ordinary-go.stderr"
+"$cli" translate --source "$deps" --package . --out "$scratch/deps-ordinary-rust"
+sed -i 's/return cap(items)/return (cap)(items)/' "$deps/width/width.go"
+(cd "$deps"; go build -o "$scratch/deps-packed-go" .)
+"$scratch/deps-packed-go" >"$report/deps-packed-go.stdout" 2>"$report/deps-packed-go.stderr"
+cmp -- "$report/deps-ordinary-go.stdout" "$report/deps-packed-go.stdout"
+cmp -- "$report/deps-ordinary-go.stderr" "$report/deps-packed-go.stderr"
+status=0
+"$cli" translate --source "$deps" --package . --postprocess none --out "$scratch/rejected-deps" >"$report/deps-packed.stdout" 2>"$report/deps-packed.stderr" || status=$?
+[[ "$status" == 2 && ! -e "$scratch/rejected-deps" ]]
+grep -F 'parenthesized builtin is not lowered with ordinary closed any: cap' "$report/deps-packed.stderr"
+cat >>"$deps/width/width.go" <<'GO'
+func cap(items []int) int { return len(items) }
+GO
+(cd "$deps"; go build -o "$scratch/deps-shadow-go" .)
+"$scratch/deps-shadow-go" >"$report/deps-shadow-go.stdout" 2>"$report/deps-shadow-go.stderr"
+cmp -- "$report/deps-ordinary-go.stdout" "$report/deps-shadow-go.stdout"
+cmp -- "$report/deps-ordinary-go.stderr" "$report/deps-shadow-go.stderr"
+"$cli" translate --source "$deps" --package . --out "$scratch/deps-shadow-rust"
+for fixture in ordinary shadow; do
+  for profile in debug release; do
+    opt=(); [[ "$profile" != release ]] || opt=(--release)
+    (cd "$scratch/deps-$fixture-rust"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/deps-$fixture-$profile.stdout" 2>"$report/deps-$fixture-$profile.stderr"
+    cmp -- "$report/deps-$fixture-go.stdout" "$report/deps-$fixture-$profile.stdout"
+    cmp -- "$report/deps-$fixture-go.stderr" "$report/deps-$fixture-$profile.stderr"
+  done
+done
+
