@@ -1,0 +1,115 @@
+{
+  "refusals": {
+    "missing": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "selected file must exist inside the module without symlinks"
+    },
+    "outside": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "expected one clean module-relative production .go path"
+    },
+    "absolute": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "expected one clean module-relative production .go path"
+    },
+    "symlink-outside": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "selected file must exist inside the module without symlinks"
+    },
+    "test-suffix": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "expected one clean module-relative production .go path"
+    },
+    "non-go": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "expected one clean module-relative production .go path"
+    },
+    "lib-root": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "only one selected main file and standard-library dependencies are supported: command-line-arguments"
+    },
+    "explicit-empty": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "select exactly one nonempty command file"
+    },
+    "two-named-files": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "select exactly one nonempty command file"
+    },
+    "package-plus-file": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "requires one local production command without package, tests, stock-stdlib, or heap-profile selection"
+    },
+    "include-tests": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "requires one local production command without package, tests, stock-stdlib, or heap-profile selection"
+    },
+    "unselected-local-import": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "only one selected main file and standard-library dependencies are supported: example.invalid/namedfiles/local"
+    },
+    "first-sqfan-semantic-refusal": {
+      "code": "unsupported",
+      "path": "pipeline/sqfan.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    }
+  },
+  "positive": {
+    "tagged-tour": {
+      "source": "lesson/hello.go",
+      "source_sha256": "a36f346ef75814cc23bb1282171b3543dee0a02dd375e8f2a7da4994d3b02e35",
+      "stdout_sha256": "97f85927fd8458345bb313c85320770ceed20bf8dd2d0fd8ec84f08422b335a4"
+    },
+    "other-tagged-file": {
+      "source": "lesson/data.go",
+      "source_sha256": "81506623a2a243bcdf195c0cbb2bf3664d864aa884372dda9e32f502450f5b15",
+      "stdout_sha256": "f80a9f8d3454d715dab0a1e0db9f3cba88f9a60b821b82625278273e48691dbd"
+    },
+    "ordinary-package": {
+      "source": "lesson/decoy.go",
+      "source_sha256": "bad96634e92e57140e0d95ec91cdc3608f779b67b8821ab380f1206f5883daa8",
+      "stdout_sha256": "d8c945fa627c37aa9cb34e8791c6a010c53178656852fb536ac37cf0d9b6bc2b"
+    }
+  },
+  "pipeline_go_orders": [
+    "4\n9\n"
+  ]
+}

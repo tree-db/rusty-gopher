@@ -1,0 +1,40 @@
+{
+  "schema": "go2rust-rust-layout/v1",
+  "layout": "readable",
+  "packages": [
+    {
+      "go_package": "command-line-arguments",
+      "rust_module": "command_line_arguments"
+    }
+  ],
+  "files": [
+    {
+      "go": "lesson/data.go",
+      "rust": "src/ported/lesson/data.rs",
+      "rust_module": "command_line_arguments::data",
+      "go_package": "command-line-arguments"
+    }
+  ],
+  "symbols": [
+    {
+      "id": "5fb8f910b4a43aa7",
+      "go_package": "command-line-arguments",
+      "go": "lesson/data.go",
+      "go_name": "main",
+      "line": 5,
+      "column": 6,
+      "rust_name": "main",
+      "kind": "function"
+    },
+    {
+      "id": "961afb3f071934cf",
+      "go_package": "command-line-arguments",
+      "go": "lesson/data.go",
+      "go_name": "n",
+      "line": 6,
+      "column": 5,
+      "rust_name": "n",
+      "kind": "binding"
+    }
+  ]
+}

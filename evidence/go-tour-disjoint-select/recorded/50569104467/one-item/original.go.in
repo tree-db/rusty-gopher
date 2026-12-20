@@ -1,0 +1,26 @@
+package main
+import f "fmt"
+func produce(feed chan<- int, stop <-chan int) {
+    left, right := 4, -3
+    for {
+        select {
+        case <-stop:
+            f.Println("halt", left, right)
+            return
+        case feed <- left+right:
+            left, right = right, left*3-right
+        }
+    }
+}
+func main() {
+    stop := make(chan int, 0)
+    feed := make(chan int)
+    go func() {
+        for step := -3; step < -2; step++ {
+            f.Println(<-feed)
+        }
+        stop <- 7
+    }()
+    produce(feed, stop)
+    f.Println("after")
+}
