@@ -1,0 +1,465 @@
+package compiler
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strconv"
+	"strings"
+)
+
+// checkedPackageInitializer is one typed initializer expression and all its
+// destinations, in Go's initialization order. In particular, neither a blank
+// destination nor one component of a tuple can be dropped before evaluation.
+// Declarations without an initializer are not included: they start at zero.
+type checkedPackageInitializer struct {
+	destinations []*types.Var
+	expression   ast.Expr
+}
+
+func checkedPackageInitialization(pkg *types.Package, info *types.Info) ([]checkedPackageInitializer, error) {
+	if pkg == nil || info == nil {
+		return nil, fmt.Errorf("missing checked package initialization")
+	}
+	out := make([]checkedPackageInitializer, 0, len(info.InitOrder))
+	seen := make(map[*types.Var]bool)
+	for _, element := range info.InitOrder {
+		if element == nil || element.Rhs == nil || len(element.Lhs) == 0 {
+			return nil, fmt.Errorf("incomplete checked package initializer")
+		}
+		for _, dst := range element.Lhs {
+			if dst == nil {
+				return nil, fmt.Errorf("missing checked package initializer destination")
+			}
+			if dst.Name() == "_" {
+				continue // preserve an effectful blank destination in the expression
+			}
+			if dst.Pkg() != pkg || dst.Parent() != pkg.Scope() || seen[dst] {
+				return nil, fmt.Errorf("unexpected checked package initializer destination: %s", dst.Name())
+			}
+			seen[dst] = true
+		}
+		out = append(out, checkedPackageInitializer{
+			destinations: append([]*types.Var(nil), element.Lhs...),
+			expression:   element.Rhs,
+		})
+	}
+	return out, nil
+}
+
+type closedPackageInitUnit struct {
+	pkg          *Package
+	initializers []checkedPackageInitializer
+}
+
+type closedPackageInitPlan struct {
+	terminalStringPanic bool
+	units               []closedPackageInitUnit
+	globals             map[*types.Var]bool
+}
+
+const closedPackageInitFeature = "closed-package-init"
+
+// This first executable slice deliberately keeps Go's mutable variables on the
+// command/test thread. It cannot become the ABI of a library or of a program
+// that may move the same Go variable to a different OS thread.
+func (c *Compiler) planClosedPackageInitialization(tests string) {
+	var command *Package
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		if p.Name != "main" {
+			continue
+		}
+		if command != nil {
+			fail(closedPackageInitFeature, "requires exactly one selected command entry")
+		}
+		command = p
+	}
+	if command == nil || command.Type.Scope().Lookup("main") == nil {
+		fail(closedPackageInitFeature, "requires a runnable command; library globals are not admitted")
+	}
+	multi := len(c.pkgs) > 1
+	if multi && tests != "omit" {
+		fail(closedPackageInitFeature, "the closed dependency profile requires omitted tests")
+	}
+	order := c.closedInitPackageOrder(command)
+	plan := &closedPackageInitPlan{globals: map[*types.Var]bool{}}
+	var unitRoots, pointerGlobals int
+	var panicSite ast.Node
+	var mayCatchPanic bool
+	for _, p := range order {
+		initializers, err := checkedPackageInitialization(p.Type, p.Info)
+		if err != nil {
+			fail(closedPackageInitFeature, err.Error())
+		}
+		plan.units = append(plan.units, closedPackageInitUnit{p, initializers})
+		e := Emitter{c: c, p: p}
+		for _, f := range p.Files {
+			posFile := c.fs.File(f.Pos())
+			testFile := strings.HasSuffix(posFile.Name(), "_test.go")
+			for _, im := range f.Imports {
+				if c.closedInitLocalImport(p, im) {
+					continue // the entire imported callback graph is checked here
+				}
+				if c.closedInitByteGrowImport(p, f, im) {
+					continue // the emitter checks the pinned source and capacity profile
+				}
+				mayCatchPanic = true // an opaque imported callback may recover
+				imp, err := strconv.Unquote(im.Path.Value)
+				switch {
+				case err != nil:
+					c.bad(im.Pos(), closedPackageInitFeature, "unreadable import")
+				case imp == "testing" && testFile:
+				case imp == "fmt" || imp == "strings" || imp == "strconv" || imp == "errors":
+				default:
+					c.bad(im.Pos(), closedPackageInitFeature, "import is outside the closed single-thread profile")
+				}
+			}
+			for _, group := range f.Comments {
+				for _, comment := range group.List {
+					if strings.HasPrefix(comment.Text, "//go:") &&
+						!strings.HasPrefix(comment.Text, "//go:build ") {
+						c.bad(comment.Pos(), closedPackageInitFeature, "Go directives outside build constraints are not supported")
+					}
+				}
+			}
+			if testFile {
+				for _, row := range c.testFileRoots(p, f) {
+					if row.Kind != "unit" {
+						c.bad(row.decl.Pos(), closedPackageInitFeature, "only one ordinary original test root is supported")
+					}
+					unitRoots++
+				}
+			}
+			for _, d := range f.Decls {
+				if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "init" {
+					c.bad(fn.Pos(), closedPackageInitFeature, "explicit init functions are not yet modeled")
+				}
+				g, ok := d.(*ast.GenDecl)
+				if !ok || g.Tok != token.VAR {
+					continue
+				}
+				if testFile {
+					c.bad(g.Pos(), closedPackageInitFeature, "test-only package globals are not yet modeled")
+				}
+				for _, spec := range g.Specs {
+					for _, id := range spec.(*ast.ValueSpec).Names {
+						if id.Name == "_" {
+							continue
+						}
+						v, ok := p.Info.Defs[id].(*types.Var)
+						if !ok || v.Parent() != p.Type.Scope() {
+							c.bad(id.Pos(), closedPackageInitFeature, "unexpected package binding")
+						}
+						t := types.Unalias(v.Type())
+						if _, scalar := t.(*types.Basic); scalar && genericScalar(t) {
+							plan.globals[v] = true
+							continue
+						}
+						if e.closedInitRecordPointer(t) != nil {
+							plan.globals[v] = true
+							pointerGlobals++
+							continue
+						}
+						c.bad(id.Pos(), closedPackageInitFeature, "global requires a builtin scalar or pointer to a nonempty plain or fixed-byte local record")
+					}
+				}
+			}
+			ast.Inspect(f, func(node ast.Node) bool {
+				switch n := node.(type) {
+				case *ast.DeferStmt:
+					mayCatchPanic = true
+					if multi {
+						c.bad(n.Pos(), closedPackageInitFeature, "defer and recover are outside the closed dependency profile")
+					}
+				case *ast.CallExpr:
+					if ordinaryPackageInitStringPanic(p.Info, n) && panicSite == nil {
+						panicSite = n
+					}
+					if id, _ := ast.Unparen(n.Fun).(*ast.Ident); id != nil &&
+						p.Info.ObjectOf(id) == types.Universe.Lookup("recover") {
+						mayCatchPanic = true
+						if multi {
+							c.bad(n.Pos(), closedPackageInitFeature, "defer and recover are outside the closed dependency profile")
+						}
+					}
+				case *ast.GoStmt, *ast.SendStmt, *ast.SelectStmt, *ast.ChanType:
+					c.bad(n.Pos(), closedPackageInitFeature, "goroutines and channel operations cannot use thread-local package state")
+				case *ast.UnaryExpr:
+					if n.Op == token.ARROW {
+						c.bad(n.Pos(), closedPackageInitFeature, "channel receive cannot use thread-local package state")
+					}
+				case *ast.SelectorExpr:
+					if fn, _ := p.Info.ObjectOf(n.Sel).(*types.Func); fn != nil &&
+						fn.Pkg() != nil && fn.Pkg().Path() == "testing" {
+						switch fn.Name() {
+						case "Fatal", "Fatalf", "Error", "Errorf", "Helper":
+						default:
+							c.bad(n.Pos(), closedPackageInitFeature, "test API may leave the single-root command scope")
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	if unitRoots > 1 || tests == unitExamplesMode && unitRoots != 1 || tests == "omit" && unitRoots != 0 {
+		fail(closedPackageInitFeature, "requires omitted tests or exactly one original same-package unit root")
+	}
+	if pointerGlobals == 0 {
+		fail(closedPackageInitFeature, "requires an actual pointer-valued package variable")
+	}
+	if panicSite != nil {
+		if mayCatchPanic || tests != "omit" {
+			c.bad(panicSite.Pos(), closedPackageInitFeature, "terminal string panic requires an import-free command without defer, recover, or included tests")
+		}
+		plan.terminalStringPanic = true
+	}
+	c.closedPackageInit = plan
+	for _, unit := range plan.units {
+		e := Emitter{c: c, p: unit.pkg}
+		for _, f := range unit.pkg.Files {
+			e.checkClosedInitSiblingOrder(f)
+		}
+	}
+}
+
+func ordinaryPackageInitStringPanic(info *types.Info, call *ast.CallExpr) bool {
+	id, _ := ast.Unparen(call.Fun).(*ast.Ident)
+	if id == nil || info.ObjectOf(id) != types.Universe.Lookup("panic") || len(call.Args) != 1 {
+		return false
+	}
+	t := info.TypeOf(call.Args[0])
+	if t == nil {
+		return false
+	}
+	b, _ := types.Unalias(t).(*types.Basic)
+	return b != nil && b.Info()&types.IsString != 0
+}
+
+// A read of a rebindable package slot is not a lexical Go effect. A
+// neighboring call may run before it, including on the pinned Go backend.
+// Refuse mixed siblings rather than choosing the Rust evaluation order.
+func (e Emitter) checkClosedInitSiblingOrder(f *ast.File) {
+	reads := map[ast.Expr]ast.Node{}
+	cached := map[ast.Expr]bool{}
+	mutatingRead := func(input ast.Expr) ast.Node {
+		if cached[input] {
+			return reads[input]
+		}
+		cached[input] = true
+		ast.Inspect(input, func(node ast.Node) bool {
+			if node == nil || reads[input] != nil {
+				return false
+			}
+			if x, ok := node.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+				return false
+			}
+			switch x := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.Ident:
+				if v, _ := e.p.Info.ObjectOf(x).(*types.Var); e.c.closedInitGlobal(v) {
+					reads[input] = x
+				}
+			case *ast.StarExpr:
+				if e.p.Info.Types[x].IsValue() {
+					reads[input] = x
+				}
+			case *ast.SelectorExpr:
+				if sel := e.p.Info.Selections[x]; sel != nil && sel.Indirect() && sel.Kind() == types.FieldVal {
+					reads[input] = x
+				}
+			}
+			return reads[input] == nil
+		})
+		return reads[input]
+	}
+	calls := map[ast.Expr]bool{}
+	seenCall := map[ast.Expr]bool{}
+	check := func(group []ast.Expr) {
+		if len(group) < 2 {
+			return
+		}
+		var earlierRead ast.Node
+		priorCall := false
+		for _, expr := range group {
+			if expr == nil {
+				continue
+			}
+			if !seenCall[expr] {
+				calls[expr], _ = e.orderEffects(expr)
+				seenCall[expr] = true
+			}
+			read := mutatingRead(expr)
+			if priorCall && read != nil {
+				e.c.bad(read.Pos(), closedPackageInitFeature, "separate mutable package or pointer reads from sibling calls")
+			}
+			if calls[expr] && earlierRead != nil {
+				e.c.bad(earlierRead.Pos(), closedPackageInitFeature, "separate mutable package or pointer reads from sibling calls")
+			}
+			priorCall = priorCall || calls[expr]
+			if earlierRead == nil {
+				earlierRead = read
+			}
+		}
+	}
+	visited := map[ast.Expr]bool{}
+	ast.Inspect(f, func(node ast.Node) bool {
+		switch x := node.(type) {
+		case ast.Expr:
+			e.walkSiblingTrapGroups([]ast.Expr{x}, func(sub ast.Expr) bool {
+				if visited[sub] {
+					return false
+				}
+				visited[sub] = true
+				return true
+			}, check)
+		case *ast.ReturnStmt:
+			check(x.Results)
+		case *ast.AssignStmt:
+			group := append([]ast.Expr(nil), x.Rhs...)
+			for _, lhs := range x.Lhs {
+				if _, bare := ast.Unparen(lhs).(*ast.Ident); !bare {
+					group = append(group, lhs)
+				}
+			}
+			check(group)
+		}
+		return true
+	})
+}
+
+func (e Emitter) closedInitRecordPointer(t types.Type) *types.Named {
+	if t == nil {
+		return nil
+	}
+	p, _ := types.Unalias(t).(*types.Pointer)
+	if p == nil {
+		return nil
+	}
+	named, _ := types.Unalias(p.Elem()).(*types.Named)
+	if named == nil || e.c.selectedInitPackage(named.Obj().Pkg()) == nil || !e.plainNamedValueRecord(named) && !e.closedInitFixedByteRecord(named) ||
+		types.SizesFor("gc", "amd64").Sizeof(named) == 0 {
+		return nil
+	}
+	return named
+}
+
+// Reuse existing ArrayField deep-copy and shared-view behavior: a pointer
+// aliases the record, but a Go record value copies the bytes. Bound this to
+// direct fixed byte arrays; borrowed slices, nested arrays and tags stay out.
+func (e Emitter) closedInitFixedByteRecord(named *types.Named) bool {
+	if named == nil || e.c.selectedInitPackage(named.Obj().Pkg()) == nil || named.TypeParams().Len() != 0 ||
+		named.TypeArgs().Len() != 0 || named.Obj().Parent() != named.Obj().Pkg().Scope() {
+		return false
+	}
+	record, _ := named.Underlying().(*types.Struct)
+	if record == nil {
+		return false
+	}
+	arrays := 0
+	for i := 0; i < record.NumFields(); i++ {
+		field := record.Field(i)
+		if field.Embedded() || field.Name() == "_" || record.Tag(i) != "" {
+			return false
+		}
+		if a, _ := field.Type().(*types.Array); a != nil {
+			if !types.Identical(a.Elem(), types.Typ[types.Byte]) || a.Len() == 0 || a.Len() > 4096 {
+				return false
+			}
+			arrays++
+		} else if !genericScalar(types.Unalias(field.Type())) &&
+			!e.plainNamedValueRecord(field.Type()) {
+			return false
+		}
+	}
+	return arrays > 0
+}
+
+// Existing Ptr<T> uses shared addressable backing. Preserve identity of
+// nonzero local records as slots are read, rebound and copied. Go need not
+// promise distinct addresses for separate zero-sized values.
+func (e Emitter) closedInitPointerIdentity(n *ast.BinaryExpr, left, right types.Type) string {
+	if e.c.closedPackageInit == nil || n.Op != token.EQL && n.Op != token.NEQ ||
+		e.closedInitRecordPointer(left) == nil || !types.Identical(left, right) {
+		return ""
+	}
+	e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "package-init pointer comparison mixes calls with potentially trapping operands")
+	e.checkStableScalarSnapshots([]ast.Expr{n.X, n.Y}, "package-init pointer comparison requires separate statements for calls and pointer snapshots")
+	e.c.usesPtr, e.c.usesScalarPointerIdentity = true, true
+	result := "_rg_init_ptr_a.same_scalar_slot(&_rg_init_ptr_b)"
+	if n.Op == token.NEQ {
+		result = "!" + result
+	}
+	return "{ let _rg_init_ptr_a = " + e.eval(n.X, left) + "; let _rg_init_ptr_b = " +
+		e.eval(n.Y, right) + "; " + result + " }"
+}
+
+func (c *Compiler) closedInitGlobal(v *types.Var) bool {
+	return v != nil && c.closedPackageInit != nil && c.closedPackageInit.globals[v]
+}
+
+func (e Emitter) closedInitStore(v *types.Var, value string) string {
+	return e.object(v, v.Name()) + ".with(|_rg_pkg_slot| *_rg_pkg_slot.borrow_mut() = " + value + ");\n"
+}
+
+func (e Emitter) closedInitAssignment(n *ast.AssignStmt) string {
+	if e.c.closedPackageInit == nil {
+		return ""
+	}
+	for _, lhs := range n.Lhs {
+		if v := e.globalVar(lhs); e.c.closedInitGlobal(v) {
+			if n.Tok != token.ASSIGN || len(n.Lhs) != 1 || len(n.Rhs) != 1 {
+				e.reject(n, closedPackageInitFeature+" requires one ordinary package variable assignment")
+			}
+			// Evaluate the RHS before borrowing the package slot. It may read
+			// or update the same global; do not hoist the borrow across a call.
+			return "{ let _rg_pkg_rhs = " + e.eval(n.Rhs[0], v.Type()) + ";\n" +
+				e.closedInitStore(v, "_rg_pkg_rhs") + "}\n"
+		}
+	}
+	return ""
+}
+
+func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
+	top.WriteString("fn __rg_init_closed_package() {\n")
+	for _, unit := range c.closedPackageInit.units {
+		e := Emitter{c: c, p: unit.pkg, checkedPointerValueMethods: true}
+		for _, row := range unit.initializers {
+			e.emitClosedPackageInitializer(top, row)
+		}
+	}
+	top.WriteString("}\n")
+}
+
+func (e Emitter) emitClosedPackageInitializer(top *strings.Builder, row checkedPackageInitializer) {
+	top.WriteString("{\n")
+	names := make([]string, len(row.destinations))
+	for i, dst := range row.destinations {
+		names[i] = "_"
+		if dst.Name() != "_" {
+			if !e.c.closedInitGlobal(dst) {
+				e.reject(row.expression, closedPackageInitFeature+" initializer writes an unproved slot")
+			}
+			names[i] = fmt.Sprintf("_rg_pkg_init_%d", i)
+		}
+	}
+	if len(names) == 1 {
+		want := row.destinations[0].Type()
+		// An untyped blank discards context but still evaluates the RHS.
+		if names[0] == "_" {
+			want = nil
+		}
+		fmt.Fprintf(top, "let %s = %s;\n", names[0], e.eval(row.expression, want))
+	} else {
+		fmt.Fprintf(top, "let (%s) = %s;\n", strings.Join(names, ", "), e.eval(row.expression, nil))
+	}
+	for i, dst := range row.destinations {
+		if names[i] != "_" {
+			top.WriteString(e.closedInitStore(dst, names[i]))
+		}
+	}
+	top.WriteString("}\n")
+}

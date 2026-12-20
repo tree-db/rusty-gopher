@@ -54,6 +54,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	closedPackageInit *closedPackageInitPlan
 	entryFile *entryFileSelection
 	borrowedByteLeaves *borrowedByteLeaves
 	defaultByteSpread map[*ast.CallExpr]bool
@@ -656,6 +657,7 @@ func Run() (exit int) {
 		return nil
 	})
 	testByteCap := f.Bool("test-byte-capacity", false, "qualify direct original test byte conversions with exact pinned Go compiler facts")
+	closedInit := f.Bool("closed-package-init", false, "eager globals in a selected single-thread command graph; one original unit only in a single package")
 	closedWindows := f.Bool("prove-closed-byte-windows", false, "prove scoped fixed-length byte windows across checked local loops and closed direct calls")
 	bench := f.Int64("bench-replay", 0, "explicit fixed positive B.N for original benchmark workload replays")
 	stockStdlib := f.Bool("stock-stdlib", false, "translate an explicit package graph from the current Go toolchain")
@@ -772,6 +774,12 @@ func Run() (exit int) {
 	if *layout == "readable" {
 		c.checkReadableSurface()
 		c.planReadableLayout()
+	}
+	if *closedInit {
+		if *selector == "" || *stockStdlib || *layout != "legacy" || (*tests != "omit" && *tests != unitExamplesMode) || len(omittedUnits) != 0 {
+			fail(closedPackageInitFeature, "requires an explicit local legacy-layout command, with omitted tests or an unfiltered original unit")
+		}
+		c.planClosedPackageInitialization(*tests)
 	}
 	c.emit()
 	c.checkWrappedErrorGraph()
@@ -2414,6 +2422,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 			return out
 		}
+		if identity := e.closedInitPointerIdentity(n, lt, rt); identity != "" { return identity }
 		if scalarPointerElem(lt) != nil && scalarPointerElem(rt) != nil && types.Identical(lt, rt) {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported scalar pointer comparison")
@@ -3534,6 +3543,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					if out := e.terminalTextPanic(n); out != "" {
 						return out
 					}
+					if e.c.closedPackageInit != nil && e.c.closedPackageInit.terminalStringPanic &&
+						ordinaryPackageInitStringPanic(info, n) {
+						e.c.usesTerminalTextPanic = true
+						return "crate::go_terminal_text_panic::raise((" + e.eval(n.Args[0], nil) + ").bytes())"
+					}
 					if len(n.Args) == 1 {
 						if kind := e.runtimeArithmeticArgument(n.Args[0]); kind != "" {
 							return "crate::go_arithmetic::raise(crate::go_arithmetic::ArithmeticPanic::" + kind + ")"
@@ -4407,6 +4421,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.closedInitAssignment(n); out != "" { return out }
 		if out := e.emitPushBinding(n); out != "" {
 			return out
 		}
@@ -5283,6 +5298,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 		code = state + "\n" + run + "\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
 	}
+	if isTest && e.c.closedPackageInit != nil {
+		code = "crate::__rg_init_closed_package();\n" + code
+	}
 	body := prefix + emittedName + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
 	if receiverType != "" {
 		if scopedReceiver != "" {
@@ -5745,6 +5763,13 @@ func (c *Compiler) emit() {
 							}
 							v := strings.Trim(im.Path.Value, "\"")
 							if c.rustLayout != nil { v = c.readableImportPath(im) }
+							// No Rust import statement is needed, but this
+							// exact typed blank-import edge has eager work
+							// in the checked command's package order.
+							if c.closedPackageInit != nil && im.Name != nil && im.Name.Name == "_" &&
+							    c.closedInitLocalImport(p, im) {
+							    continue
+							}
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 								if test && p.externalSelfDotImport(im) {
 									continue
@@ -5969,11 +5994,20 @@ func (c *Compiler) emit() {
 	file := "src/lib.rs"
 	if commandEntry != "" {
 		file = "src/main.rs"
+		if c.closedPackageInit != nil {
+			c.emitClosedPackageInitialization(&top)
+			if c.usesTerminalTextPanic {
+				commandEntry = "|| { __rg_init_closed_package(); " + commandEntry + "(); }"
+			} else {
+				fmt.Fprintf(&top, "fn main() { __rg_init_closed_package(); %s(); }\n", commandEntry)
+				commandEntry = ""
+			}
+		}
 		if c.usesTerminalTextPanic {
 			top.WriteString("mod go_terminal_text_panic;\n")
 			fmt.Fprintf(&top, "fn main() { crate::go_terminal_text_panic::run(%s); }\n", commandEntry)
 			c.files["src/go_terminal_text_panic.rs"] = []byte(terminalTextPanicRuntime)
-		} else {
+		} else if commandEntry != "" {
 			fmt.Fprintf(&top, "fn main() { %s(); }\n", commandEntry)
 		}
 	}

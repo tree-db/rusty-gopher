@@ -1,0 +1,64 @@
+package main
+
+import (
+    b32 "example.invalid/rgpubcodec/base32"
+    b64 "example.invalid/rgpubcodec/base64"
+)
+
+func sample32(codec *b32.Encoding, source []byte) {
+    for n := 0; n <= len(source); n++ {
+        word := codec.EncodeToString(source[:n])
+        println(word)
+    }
+}
+
+func sample64(codec *b64.Encoding, source []byte) {
+    for n := 0; n <= len(source); n++ {
+        word := codec.EncodeToString(source[:n])
+        println(word)
+    }
+}
+
+func append32(codec *b32.Encoding, source []byte, capacity int) {
+    dst := make([]byte, 4, capacity)
+    copy(dst, []byte("lead"))
+    result := codec.AppendEncode(dst, source)
+    println(len(result), cap(result), string(result))
+    result[0] = '!'
+    println(dst[0], result[0])
+}
+
+func main() {
+    input := []byte("foobar")
+    s32 := b32.StdEncoding
+    s64 := b64.StdEncoding
+    r32 := s32.WithPadding(b32.NoPadding)
+    r64 := b64.RawStdEncoding
+    g32 := s32.EncodeToString(input)
+    g64 := s64.EncodeToString(input)
+    println("rfc", g32, g64)
+
+    b32.StdEncoding = b32.HexEncoding
+    b64.StdEncoding = b64.URLEncoding
+    println("rebind", s32 == b32.StdEncoding, s64 == b64.StdEncoding)
+    raw32 := r32.EncodeToString(input[:1])
+    raw64 := r64.EncodeToString(input[:1])
+    println("raw", raw32, raw64)
+
+    data := make([]byte, 64)
+    for i := 0; i < len(data); i++ {
+        data[i] = byte(i*91 + 17)
+    }
+    sample32(s32, data)
+    sample32(r32, data)
+    sample32(b32.StdEncoding, data)
+    sample64(s64, data)
+    sample64(r64, data)
+    sample64(b64.StdEncoding, data)
+    sample64(b64.RawURLEncoding, data)
+    appendInput := []byte("foobarbazQUX")
+    for n := 0; n <= len(appendInput); n++ {
+        append32(s32, appendInput[:n], 4)
+        append32(s32, appendInput[:n], 96)
+    }
+}
