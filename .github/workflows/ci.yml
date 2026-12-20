@@ -557,6 +557,23 @@ jobs:
           cp .ci-inputs/camelcase/{camelcase.go,camelcase_test.go,go.mod,LICENSE.md} "$RUNNER_TEMP/camelcase-evidence/original/"
           printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$RUNNER_TEMP/camelcase-evidence/PROVENANCE.txt"
           (cd "$RUNNER_TEMP/camelcase-evidence"; sha256sum categories-*.bin > unicode-tape-digests.txt; rm -- categories-*.bin; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+      - name: Check out the pinned Adler-32 caller source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ikari-pl/gada
+          ref: 970b9239771a8b1e3eb5cdaa05eebca6993f0ad8
+          path: .ci-inputs/gada-adler32
+          persist-credentials: false
+          sparse-checkout: tests/conformance/std_adler32_Checksum/main.go
+          sparse-checkout-cone-mode: false
+      - name: Verify Adler-32 calls from unchanged Go and Go-free Rust
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          source=.ci-inputs/gada-adler32/tests/conformance/std_adler32_Checksum/main.go
+          test "$(git -C .ci-inputs/gada-adler32 rev-parse HEAD)" = 970b9239771a8b1e3eb5cdaa05eebca6993f0ad8
+          test -f "$source" && test ! -L "$source"
+          bash scripts/verify/verify-adler32-checksum-call.sh "$RUNNER_TEMP/go2rust" "$source"
       - name: Verify standard-library call-site ledger compatibility
         timeout-minutes: 5
         shell: bash
