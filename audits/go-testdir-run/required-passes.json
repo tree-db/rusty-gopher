@@ -8,7 +8,8 @@
       "range3.go",
       "closure1.go",
       "func7.go",
-      "simassign.go"
+      "simassign.go",
+      "compos.go"
     ],
     "supplement": []
   }

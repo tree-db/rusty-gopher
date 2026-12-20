@@ -1810,6 +1810,14 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 				}
 			}
 		}
+		if len(f.Names) == 0 && f.Tag == nil {
+			if id, ok := f.Type.(*ast.Ident); ok {
+				if builtin := types.Universe.Lookup(id.Name); builtin != nil && e.p.Info.Uses[id] == builtin && genericScalar(types.Unalias(builtin.Type())) {
+					fmt.Fprintf(&b, "pub %s: %s,\n", name(id.Name), e.valueType(builtin.Type(), f))
+					continue
+				}
+			}
+		}
 		if len(f.Names) == 0 || f.Tag != nil && !e.c.jsonV2CertifiedRecord(record) {
 			e.reject(f, "embedded or tagged field")
 		}
@@ -2494,13 +2502,14 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return out
 		}
 		if identity := e.closedInitPointerIdentity(n, lt, rt); identity != "" { return identity }
-		if scalarPointerElem(lt) != nil && scalarPointerElem(rt) != nil && types.Identical(lt, rt) {
+		scalarIdentity := scalarPointerElem(lt) != nil && scalarPointerElem(rt) != nil
+		if types.Identical(lt, rt) && (scalarIdentity || e.recursivePointer(lt) == nil && e.nonzeroPlainRecordPointer(lt)) {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported scalar pointer comparison")
 			}
 			e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "scalar pointer comparison mixes calls with potentially trapping operands")
 			e.c.usesScalarPointerIdentity = true
-			e.c.usesScalarPointers = true
+			e.c.usesScalarPointers = e.c.usesScalarPointers || scalarIdentity
 			e.c.usesPtr = true
 			test := "_g_ptr_a.same_scalar_slot(&_g_ptr_b)"
 			if n.Op == token.NEQ {
@@ -6396,7 +6405,11 @@ func (c *Compiler) emit() {
 			rt += scalarPointerStdoutRuntime
 		}
 		if c.usesScalarPointerIdentity {
-			rt += scalarPointerIdentity
+			if c.usesRecordTableAddress {
+				rt += liveRecordTablePointerIdentity
+			} else {
+				rt += scalarPointerIdentity
+			}
 		}
 		if c.bufferMutation&bufferTransfer != 0 && !c.usesByteBufferViews {
 			rt += goPtrBufferIdentity
