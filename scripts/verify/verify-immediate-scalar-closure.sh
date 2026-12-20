@@ -475,7 +475,7 @@ needle, reason = {
     "continue-return": ("return d", "results independent of the captured write"),
     "continue-search-div": ("return i", "results independent of the captured write"),
     "continue-guard-trap": ("d)", "a proved nonzero integer divisor"),
-    "continue-guard-helper": ("d}", "a proved nonzero integer divisor"),
+    "continue-guard-helper": ("d)", "a proved nonzero integer divisor"),
     "continue-affected-copy": ("copy(b,s)", "copy independent of the captured write"),
     "continue-guard-break": ("break", "control flow independent of the captured write"),
     "continue-guard-continue": ("continue", "control flow independent of the captured write"),
