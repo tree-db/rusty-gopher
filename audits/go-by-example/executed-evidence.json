@@ -1,0 +1,142 @@
+{
+  "schema": "rg-gbe-executed-evidence-references-v1",
+  "upstream": "0383d41ee84bd75e07cd5603944af1613477f421",
+  "references": [
+    {
+      "lesson": "exit",
+      "scope": "expected-nonzero",
+      "path": "examples/exit/exit.go",
+      "blob": "578e553e709c28aaafd13ca2295d2afb410dfae2",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/256",
+      "detail": "Unchanged original: native Go and Go-free Rust debug/release exited 3, with both streams empty."
+    },
+    {
+      "lesson": "http-server",
+      "scope": "opt-in",
+      "path": "examples/http-server/http-server.go",
+      "blob": "42a83b3b928203dc04203922604ab5faebab706e",
+      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50642977295/artifacts/17373047988",
+      "detail": "Static HTTP1 profile; unchanged listener exercised on actual private loopback against native Go and both Rust profiles."
+    },
+    {
+      "lesson": "context",
+      "scope": "opt-in",
+      "path": "examples/context/context.go",
+      "blob": "dc2957a64ce8b7c4062025b0b8c9e0db7d1721c4",
+      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50642977295/artifacts/17373047988",
+      "detail": "Static HTTP1 profile; unchanged Context executed in Go and both Rust profiles within a private namespace."
+    },
+    {
+      "lesson": "testing-and-benchmarking",
+      "scope": "original-tests",
+      "path": "examples/testing-and-benchmarking/main_test.go",
+      "blob": "334ec5ba2824c4a1a2fb43da28669d94ac9f8e4a",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/423",
+      "detail": "Unchanged original unit roots and fixed-count benchmark B.Loop, not a timing measurement."
+    },
+    {
+      "lesson": "closing-channels",
+      "scope": "causal",
+      "path": "examples/closing-channels/closing-channels.go",
+      "blob": "9abc84373f8b950363269ffd9051a13ede8ff844",
+      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50660974045/artifacts/17380211990",
+      "detail": "Both sender/receiver local orders and cross-edges checked; legal interleaving allowed."
+    },
+    {
+      "lesson": "range-over-channels",
+      "scope": "zero-exit-byte-exact",
+      "path": "examples/range-over-channels/range-over-channels.go",
+      "blob": "356c1289c85440255c6af3d98a0318ddb0af4b10",
+      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50660974045/artifacts/17380211990",
+      "detail": "Unchanged closed channel drained FIFO in Go/debug/release."
+    },
+    {
+      "lesson": "non-blocking-channel-operations",
+      "scope": "zero-exit-byte-exact",
+      "path": "examples/non-blocking-channel-operations/non-blocking-channel-operations.go",
+      "blob": "2429da187ad280483e4875fe138e84ad358df514",
+      "reference": "https://github.com/tree-db/rusty-gopher/actions/runs/50660974045/artifacts/17380211990",
+      "detail": "Unchanged inactive select operations defaulted three times."
+    },
+    {
+      "lesson": "goroutines",
+      "scope": "causal",
+      "path": "examples/goroutines/goroutines.go",
+      "blob": "2b9e26c1e48258a45c45e6002591d674796d23e0",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/443",
+      "detail": "Verified unchanged direct and background output using a causal oracle, not one selected scheduling order."
+    },
+    {
+      "lesson": "constants",
+      "scope": "zero-exit-byte-exact",
+      "path": "examples/constants/constants.go",
+      "blob": "99370e564cecfa790211ff6c9d2bb1bbf461995d",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/436",
+      "detail": "Unchanged tutorial, exact Go/debug/release output."
+    },
+    {
+      "lesson": "range-over-built-in-types",
+      "scope": "normalized",
+      "path": "examples/range-over-built-in-types/range-over-built-in-types.go",
+      "blob": "6a55eb1488e53e8151c193f1cc57e02766ac91ff",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/436",
+      "detail": "Exact except independent legal map block permutations."
+    },
+    {
+      "lesson": "atomic-counters",
+      "scope": "zero-exit-byte-exact",
+      "path": "examples/atomic-counters/atomic-counters.go",
+      "blob": "be80aca62ec0f393e1a38779ae958a2813a859fe",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/436",
+      "detail": "Unchanged concurrent lesson, exact joined count 50000."
+    },
+    {
+      "lesson": "mutexes",
+      "scope": "zero-exit-byte-exact",
+      "path": "examples/mutexes/mutexes.go",
+      "blob": "b6e5a14d4947cefe4cb438c7bdbbf0bdcc5e9780",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/436",
+      "detail": "Unchanged joined count under mutex, exact maps rendered in Go/Rust."
+    },
+    {
+      "lesson": "command-line-subcommands",
+      "scope": "zero-exit-byte-exact",
+      "path": "examples/command-line-subcommands/command-line-subcommands.go",
+      "blob": "e2d41edc6ada1263f05342f9b3449f60c61ee516",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/436",
+      "detail": "Untouched source; exact zero-exit foo/bar workloads, with expected exit-1 cases separately observable in the same receipt."
+    },
+    {
+      "lesson": "environment-variables",
+      "scope": "normalized",
+      "path": "examples/environment-variables/environment-variables.go",
+      "blob": "f1d3dc1639120f2e68a8c3f095ebf3d4c09f3eed",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/436",
+      "detail": "Controlled environment workloads, exact except unspecified key iteration order."
+    },
+    {
+      "lesson": "embed-directive",
+      "scope": "zero-exit-byte-exact",
+      "path": "examples/embed-directive/embed-directive.go",
+      "blob": "2350138f244f2ba79c88aa5ef492611449805be6",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/424",
+      "detail": "Unchanged source + pinned assets, outputs match after removal of original source and assets."
+    },
+    {
+      "lesson": "command-line-subcommands",
+      "scope": "expected-nonzero",
+      "path": "examples/command-line-subcommands/command-line-subcommands.go",
+      "blob": "e2d41edc6ada1263f05342f9b3449f60c61ee516",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/436",
+      "detail": "Untouched source; missing/unknown subcommand exits 1 with the expected message, separate from foo/bar exit 0."
+    },
+    {
+      "lesson": "pointers",
+      "scope": "normalized",
+      "path": "examples/pointers/pointers.go",
+      "blob": "82f22e636367a166a45155c7629de04d74f32b77",
+      "reference": "https://github.com/tree-db/rusty-gopher/pull/446",
+      "detail": "Unchanged Go/debug/release, mask only valid nonzero process address."
+    }
+  ]
+}
