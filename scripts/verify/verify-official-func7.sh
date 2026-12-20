@@ -15,7 +15,7 @@ for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
 arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
 arithmetic_order=(arith-constant-len arith-constant-short arith-evaluated-sibling arith-dynamic-short arith-dead-if arith-if-initializer)
-scoped_control=(bool-live-panic bool-dynamic-panic bool-dead-panic bool-numeric-panic range-index-only range-evaluated range-body)
+scoped_control=(bool-live-panic bool-dynamic-panic bool-dead-panic bool-numeric-panic range-index-only range-evaluated range-body bool-dead-for bool-live-for-init stack-small-bool stack-small-int stack-wide-bool stack-wide-int)
 for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents bounds-array bounds-slice bounds-string bounds-fixed bounds-rebound "${arithmetic[@]}" "${arithmetic_order[@]}" "${scoped_control[@]}"; do
   mkdir "$w/$c"
   printf 'module example.invalid/func7\n\ngo 1.26.3\n' >"$w/$c/go.mod"
@@ -223,6 +223,31 @@ package main
 var flag bool
 func main(){flag=true; i:=0; j:=0; for k := range [1]int{7/i} {println(k,7/j,flag)}}
 EOF
+cat >"$w/bool-dead-for/main.go" <<'EOF'
+package main
+var flag bool
+func main(){ flag=true; i:=0; j:=7; for j=9; false; j/=i {println(7/i)}; println(j,flag) }
+EOF
+cat >"$w/bool-live-for-init/main.go" <<'EOF'
+package main
+var flag bool
+func main(){ flag=true; i:=0; for j:=7/i; false; {println(j)}; println(flag) }
+EOF
+for profile in bool int; do
+  for spec in small:3 wide:257; do
+    name=${spec%:*}
+    length=${spec#*:}
+    if [[ $profile == bool ]]; then
+      declaration='var flag bool'
+      setup='flag=true'
+    else
+      declaration='var x,y int'
+      setup='x,y=1,2'
+    fi
+    printf 'package main\n%s\nfunc main(){%s; var a [%s]int; println(a[0])}\n' \
+      "$declaration" "$setup" "$length" >"$w/stack-$name-$profile/main.go"
+  done
+done
 cat >"$w/bounds-array/main.go" <<'EOF'
 package main
 var flag bool
@@ -253,7 +278,7 @@ for c in original before-after declaration-safe address concurrent sibling-read 
   go_status=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || go_status=$?
   case $c in
-    arith-*-div|arith-*-rem|arith-evaluated-sibling|arith-dynamic-short|arith-if-initializer|range-evaluated|range-body)
+    arith-*-div|arith-*-rem|arith-evaluated-sibling|arith-dynamic-short|arith-if-initializer|range-evaluated|range-body|bool-live-for-init)
       test "$go_status" = 2; test ! -s "$w/$c.go.stdout"
       printf 'panic: runtime error: integer divide by zero\n' | cmp - "$w/$c.go.stderr"
       ;;
@@ -302,7 +327,8 @@ for c in original before-after declaration-safe address concurrent sibling-read 
   if [[ $c != original && $c != before-after && $c != declaration-safe && $c != len-plain && $c != len-shadow &&
         $c != bool-explicit && $c != bool-contents && $c != arith-safe && $c != arith-ordinary &&
         $c != bounds-fixed && $c != arith-constant-len && $c != arith-constant-short && $c != arith-dead-if &&
-        $c != bool-live-panic && $c != bool-dead-panic && $c != bool-numeric-panic && $c != range-index-only ]]; then
+        $c != bool-live-panic && $c != bool-dead-panic && $c != bool-numeric-panic && $c != range-index-only &&
+        $c != bool-dead-for && $c != stack-small-bool && $c != stack-small-int ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case $c in
@@ -352,6 +378,15 @@ with open(sys.argv[1], encoding="utf-8") as data:
         "detail": "mutable bool commands require " + reason,
     }
 PY
+        ;;
+      bool-live-for-init)
+        grep -Fq 'mutable bool commands require a proved nonzero integer divisor' "$w/$c.translate.err"
+        ;;
+      stack-wide-bool)
+        grep -Fq 'mutable bool commands require bounded fixed scalar array storage' "$w/$c.translate.err"
+        ;;
+      stack-wide-int)
+        grep -Fq 'plain int package slots require bounded fixed scalar array storage' "$w/$c.translate.err"
         ;;
       bool-dynamic-panic|range-evaluated|range-body)
         [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
@@ -478,3 +513,9 @@ test ! -s "$w/range-index-only.go.stdout"
 printf '0 true\n' | cmp - "$w/range-index-only.go.stderr"
 test ! -s "$w/arith-dead-if.go.stdout"
 printf 'true\n' | cmp - "$w/arith-dead-if.go.stderr"
+test ! -s "$w/bool-dead-for.go.stdout"
+printf '9 true\n' | cmp - "$w/bool-dead-for.go.stderr"
+for c in stack-small-bool stack-small-int stack-wide-bool stack-wide-int; do
+  test ! -s "$w/$c.go.stdout"
+  printf '0\n' | cmp - "$w/$c.go.stderr"
+done

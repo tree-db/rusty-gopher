@@ -16,6 +16,7 @@ type scopedRuntimeProof struct {
 	e         Emitter
 	prefix    string
 	follow    bool
+	noCopy    bool                 // reachable through a captured-write continuation; aliasing is unproved
 	functions map[*types.Func]bool // present=false means the proof is in progress
 }
 
@@ -190,25 +191,51 @@ func scopedArrayStackCells(t types.Type) (int64, bool) {
 	return n, scalar
 }
 
-// scopedRuntimeSkippedChild marks only a child that Go does not evaluate.
+func (e Emitter) checkScopedArrayStackCells(x ast.Expr, prefix string, stackCells *int64) {
+	info := e.p.Info
+	t := info.TypeOf(x)
+	if id, ok := x.(*ast.Ident); ok && t == nil {
+		if v, ok := info.Defs[id].(*types.Var); ok {
+			t = v.Type()
+		}
+	}
+	if t != nil {
+		cells, valid := scopedArrayStackCells(t)
+		*stackCells += cells
+		if !valid || *stackCells > 8192 {
+			e.reject(x, prefix+"bounded fixed scalar array storage")
+		}
+	}
+}
+
+// markScopedRuntimeSkippedChildren marks only children Go does not evaluate.
 // The statement's evaluated initializer and condition remain in the walk.
-func (e Emitter) scopedRuntimeSkippedChild(n ast.Node, skipDeadIf bool) ast.Node {
+func (e Emitter) markScopedRuntimeSkippedChildren(skip map[ast.Node]bool, n ast.Node, skipDeadIf bool) {
 	switch x := n.(type) {
 	case *ast.RangeStmt:
 		if e.unevaluatedIndexArrayRange(x) {
-			return x.X
+			skip[x.X] = true
+		}
+	case *ast.ForStmt:
+		if x.Cond != nil {
+			if v := e.p.Info.Types[ast.Unparen(x.Cond)].Value; v != nil && v.Kind() == constant.Bool && !constant.BoolVal(v) {
+				skip[x.Body] = true
+				if x.Post != nil {
+					skip[x.Post] = true
+				}
+			}
 		}
 	case *ast.IfStmt:
 		if skipDeadIf {
 			if v := e.p.Info.Types[ast.Unparen(x.Cond)].Value; v != nil && v.Kind() == constant.Bool {
 				if !constant.BoolVal(v) {
-					return x.Body
+					skip[x.Body] = true
+				} else if x.Else != nil {
+					skip[x.Else] = true
 				}
-				return x.Else
 			}
 		}
 	}
-	return nil
 }
 
 func (p *scopedRuntimeProof) inspect(root ast.Node, helper bool) {
@@ -224,25 +251,9 @@ func (p *scopedRuntimeProof) inspect(root ast.Node, helper bool) {
 			if p.e.unevaluatedOrderExpr(x) {
 				return false
 			}
-			if p.follow {
-				t := info.TypeOf(x)
-				if id, ok := x.(*ast.Ident); ok && t == nil {
-					if v, ok := info.Defs[id].(*types.Var); ok {
-						t = v.Type()
-					}
-				}
-				if t != nil {
-					cells, valid := scopedArrayStackCells(t)
-					stackCells += cells
-					if !valid || stackCells > 8192 {
-						p.e.reject(x, p.prefix+"bounded fixed scalar array storage")
-					}
-				}
-			}
+			p.e.checkScopedArrayStackCells(x, p.prefix, &stackCells)
 		}
-		if child := p.e.scopedRuntimeSkippedChild(n, !p.follow); child != nil {
-			skip[child] = true
-		}
+		p.e.markScopedRuntimeSkippedChildren(skip, n, !p.follow)
 		p.e.checkScopedArithmeticOperand(n, p.prefix)
 		switch x := n.(type) {
 		case *ast.IndexExpr:
@@ -308,7 +319,12 @@ func (p *scopedRuntimeProof) call(call *ast.CallExpr, helper bool) {
 		switch f := info.Uses[id].(type) {
 		case *types.Builtin:
 			switch f.Name() {
-			case "print", "println", "cap", "len", "copy", "min", "max":
+			case "copy":
+				if p.noCopy {
+					p.e.reject(call, p.prefix+"copy independent of the captured write")
+				}
+				return
+			case "print", "println", "cap", "len", "min", "max":
 				return
 			case "panic":
 				if !helper && p.follow {

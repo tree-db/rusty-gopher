@@ -110,9 +110,7 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 			if _, ok := n.(*ast.FuncLit); ok {
 				return false
 			}
-			if child := e.scopedRuntimeSkippedChild(n, true); child != nil {
-				skip[child] = true
-			}
+			e.markScopedRuntimeSkippedChildren(skip, n, true)
 			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 				return false
 			}
@@ -195,7 +193,7 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 		})
 	}
 	const prefix = "immediate scalar closure continuation requires "
-	p := scopedRuntimeProof{e: e, prefix: prefix, follow: true, functions: make(map[*types.Func]bool)}
+	p := scopedRuntimeProof{e: e, prefix: prefix, follow: true, noCopy: true, functions: make(map[*types.Func]bool)}
 	facts := scopedSliceExtents(info, root)
 	walk(func(n ast.Node) bool {
 		controlled := affectedControl(n)

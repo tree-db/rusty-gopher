@@ -171,7 +171,11 @@ func (e Emitter) checkDefaultIntPackageOperands(body *ast.BlockStmt) {
 	}
 	info := e.p.Info
 	const prefix = "plain int package slots require "
+	var stackCells int64
 	ast.Inspect(body, func(n ast.Node) bool {
+		if x, ok := n.(ast.Expr); ok {
+			e.checkScopedArrayStackCells(x, prefix, &stackCells)
+		}
 		e.checkScopedArithmeticOperand(n, prefix)
 		switch x := n.(type) {
 		case *ast.IndexExpr:
@@ -253,9 +257,7 @@ func (e Emitter) checkScopedArithmetic(body ast.Node, prefix string) {
 		if skip[n] {
 			return false
 		}
-		if child := e.scopedRuntimeSkippedChild(n, true); child != nil {
-			skip[child] = true
-		}
+		e.markScopedRuntimeSkippedChildren(skip, n, true)
 		if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 			return false
 		}

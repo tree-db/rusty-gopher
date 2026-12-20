@@ -14,7 +14,7 @@ sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
 arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
-continuation=(continue-div continue-index continue-shift continue-helper continue-range continue-switch continue-return continue-return-independent continue-search-div continue-guard-trap continue-guard-break continue-guard-continue continue-safe continue-before bounds-stack)
+continuation=(continue-div continue-index continue-shift continue-helper continue-range continue-switch continue-return continue-return-independent continue-search-div continue-guard-trap continue-guard-break continue-guard-continue continue-guard-helper continue-affected-copy continue-safe continue-before bounds-stack)
 for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal bounds-array bounds-helper-div bounds-helper-transitive bounds-helper-safe bounds-ordinary bounds-indirect bounds-fixed bounds-rebound "${arithmetic[@]}" "${continuation[@]}"; do
   mkdir -- "$w/$c"
   printf 'module example.invalid/immediate-closure\n\ngo 1.26.3\n' >"$w/$c/go.mod"
@@ -289,6 +289,15 @@ cat >"$w/continue-guard-trap/main.go" <<'EOF'
 package main
 func main(){ n:=0; d:=0;func(){n=1}();if n!=0{println(7/d)} }
 EOF
+cat >"$w/continue-guard-helper/main.go" <<'EOF'
+package main
+func div(d int){println(9/d)}
+func main(){x:=false; func(){x=true}(); if x {div(0)}}
+EOF
+cat >"$w/continue-affected-copy/main.go" <<'EOF'
+package main
+func main(){s:="a"; b:=make([]byte,1); b[0]=1; c:=b; func(){s="\x00"}(); copy(b,s); println(9/c[0])}
+EOF
 cat >"$w/continue-guard-break/main.go" <<'EOF'
 package main
 func main(){ n:=0; d:=0;func(){n=1}();for i:=0;i<1;i++{if n!=0{break};d=1};println(7/d) }
@@ -353,7 +362,7 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
   gs=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || gs=$?
   case "$c" in
-    arith-*-div|arith-*-rem|continue-div|continue-helper|continue-range|continue-switch|continue-return|continue-search-div|continue-guard-trap|continue-guard-break|continue-guard-continue)
+    arith-*-div|arith-*-rem|continue-div|continue-helper|continue-range|continue-switch|continue-return|continue-search-div|continue-guard-trap|continue-guard-break|continue-guard-continue|continue-guard-helper|continue-affected-copy)
       test "$gs" = 2; test ! -s "$w/$c.go.stdout"
       printf 'panic: runtime error: integer divide by zero\n' | cmp - "$w/$c.go.stderr"
       ;;
@@ -466,6 +475,8 @@ needle, reason = {
     "continue-return": ("return d", "results independent of the captured write"),
     "continue-search-div": ("return i", "results independent of the captured write"),
     "continue-guard-trap": ("d)", "a proved nonzero integer divisor"),
+    "continue-guard-helper": ("d}", "a proved nonzero integer divisor"),
+    "continue-affected-copy": ("copy(b,s)", "copy independent of the captured write"),
     "continue-guard-break": ("break", "control flow independent of the captured write"),
     "continue-guard-continue": ("continue", "control flow independent of the captured write"),
 }[sys.argv[3]]
