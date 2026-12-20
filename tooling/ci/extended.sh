@@ -27,6 +27,7 @@ printf '%s\n' "$digest" >"$work/reports/compiler-sha256"
 case "$lane" in
   tutorial)
     upstream=${RG_CI_TUTORIAL:-"$root/.ci-inputs/tutorial"}
+    bash scripts/verify/verify-benchmark-loop.sh "$work/go2rust" "$upstream" "$work/reports/benchmark-loop"
     # The original audit has short per-case deadlines; pay startup once, not
     # in the first case's time budget. The verified sources are still unchanged.
     # Oracle preflight requires *only* main to compile. Go cache entries for
