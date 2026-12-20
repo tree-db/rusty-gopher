@@ -92,7 +92,8 @@ def docker_command(docker, image, name, program, driver, inputs, out, outer):
     ]
 
 
-def execute(program, driver, out, env, *, inputs=()):
+def execute(program, driver, out, env, *, inputs=(), timeout=26):
+    require(type(timeout) is int and 1 <= timeout <= 100, "invalid private-loopback process timeout")
     program = program.resolve(strict=True)
     driver = driver.resolve(strict=True)
     out.mkdir(mode=0o700)
@@ -119,7 +120,7 @@ def execute(program, driver, out, env, *, inputs=()):
     p = subprocess.Popen(cmd, cwd=out, env=launch_env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     try:
-        stdout, stderr = p.communicate(timeout=26)
+        stdout, stderr = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         if local_name:
             try:
