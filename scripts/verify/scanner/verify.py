@@ -141,17 +141,44 @@ def main():
     translate(cli, control, probe, env, "omit")
     counterpart(probe, "main.go", sha(source_bytes))
 
-    refused = module(dst / "refused-input", "rg-scanner-custom-split")
-    (refused / "main.go").write_text("""package main
+    # Hold every other source byte fixed across this typed boundary.
+    # Putting a separate helper calling ScanLines ahead of main would
+    # first exercise unsupported standalone ScanLines, not Scanner.Split.
+    direct_source = b"""package main
 import ("bufio"; "strings")
-func split(b []byte, end bool) (int, []byte, error) { return bufio.ScanLines(b, end) }
-func main() { s := bufio.NewScanner(strings.NewReader("x")); s.Split(split); s.Scan() }
-""")
+func main() {
+    s := bufio.NewScanner(strings.NewReader("x"))
+    s.Split(bufio.ScanLines)
+    s.Scan()
+}
+"""
+    stock_split = b"    s.Split(bufio.ScanLines)"
+    custom_split = b"    s.Split(func(data []byte, atEOF bool) (int, []byte, error) { return len(data), nil, nil })"
+    require(direct_source.count(stock_split) == 1, "ambiguous Scanner.Split control")
+    direct = module(dst / "direct-split-input", "rg-scanner-direct-split")
+    (direct / "main.go").write_bytes(direct_source)
+    direct_output = dst / "direct-split-generated"
+    translate(cli, direct, direct_output, env, "omit")
+    counterpart(direct_output, "main.go", sha(direct_source))
+
+    refused = module(dst / "refused-input", "rg-scanner-custom-split")
+    negative_source = direct_source.replace(stock_split, custom_split, 1)
+    (refused / "main.go").write_bytes(negative_source)
     run([go, "build", "-p", "2", "-o", dst / "go-valid-refusal", "."], refused, env)
     denied = dst / "must-not-exist"
     diagnostic = translate(cli, refused, denied, env, "omit", status=2)
-    require(not denied.exists() and b"requires direct stock bufio.ScanLines or bufio.ScanBytes" in diagnostic.stderr,
-            "Go-valid custom split was not refused at the exact typed boundary")
+    expect_line = negative_source.splitlines().index(custom_split) + 1
+    expected = ("unsupported", "main.go", expect_line,
+                "requires direct stock bufio.ScanLines or bufio.ScanBytes")
+    try:
+        detail = json.loads(diagnostic.stderr)
+        actual = tuple(detail.get(k) for k in ("code", "path", "line", "detail"))
+    except (ValueError, AttributeError):
+        actual = None
+    require(not denied.exists() and actual == expected,
+            f"wrong custom-split refusal: wanted {expected!r}; got {actual!r}; "
+            f"output_exists={denied.exists()}; stdout={diagnostic.stdout[-4000:]!r}; "
+            f"stderr={diagnostic.stderr[-4000:]!r}")
 
     native = {}
     for profile in ("debug", "release"):
