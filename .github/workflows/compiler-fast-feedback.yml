@@ -1,0 +1,50 @@
+name: Compiler fast feedback
+on:
+  workflow_dispatch:
+    inputs:
+      test-regex:
+        description: Regex for top-level internal/compiler tests (no /); empty runs the package
+        type: string
+        default: ''
+  push:
+    branches: ['ci/fast/**']
+permissions:
+  contents: read
+concurrency:
+  group: compiler-fast-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  focused:
+    name: Optional / focused compiler Go tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      TEST_REGEX: ${{ inputs['test-regex'] }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - id: cache-week
+        run: |
+          printf 'GOCACHE=%s\n' "$RUNNER_TEMP/rg-compiler-fast-gocache" >> "$GITHUB_ENV"
+          printf 'week=%s\n' "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: go-cache
+        with:
+          path: ${{ env.GOCACHE }}
+          key: rg-compiler-fast-v1-ubuntu2404-${{ runner.arch }}-go1.26.3-${{ hashFiles('go.mod', 'go.sum') }}-${{ steps.cache-week.outputs.week }}
+          restore-keys: |
+            rg-compiler-fast-v1-ubuntu2404-${{ runner.arch }}-go1.26.3-${{ hashFiles('go.mod', 'go.sum') }}-
+      - name: Run focused Go tests without cached results
+        run: python3 -IB tooling/ci/fast_feedback.py
+      - name: Record cache mode
+        if: always()
+        env:
+          EXACT_CACHE_HIT: ${{ steps.go-cache.outputs.cache-hit }}
+        run: |
+          printf 'Exact weekly Go build-cache hit: %s\n' "$EXACT_CACHE_HIT" >> "$GITHUB_STEP_SUMMARY"

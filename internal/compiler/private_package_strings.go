@@ -121,7 +121,7 @@ func (c *Compiler) collectPrivatePackageStrings() {
 		}
 		c.privatePackageStrings = globals
 		for _, f := range p.Files {
-			e.checkPackageStateSiblingOrder(f, func(v *types.Var) bool { return globals[v] }, privatePackageStringFeature)
+			e.checkPackageStateSiblingOrder(f, func(v *types.Var) bool { return globals[v] }, "unsupported")
 		}
 	}
 }
