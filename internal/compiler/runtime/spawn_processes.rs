@@ -18,6 +18,7 @@ fn unsupported_profile(why: &[u8]) -> ! {
 }
 
 // rustygopher:stdout-sigpipe-action
+
 pub(crate) enum Failure {
     Lookup(Vec<u8>),
     Exit(ExitStatus),
