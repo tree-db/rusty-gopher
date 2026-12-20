@@ -306,12 +306,158 @@ fn push_pointer_token(path: &mut Vec<u8>, key: &[u8]) {
     }
 }
 
+fn incompatible_root(kind: &str, offset: usize) -> Vec<u8> {
+    let mut err = format!("json: cannot unmarshal JSON {kind} into Go map[string]interface {{}}").into_bytes();
+    if offset != 0 {
+        err.extend_from_slice(format!(" after offset {offset}").as_bytes());
+    }
+    err
+}
+
+// Go 1.26.3's binary64 fast-path decision (internal/strconv/atofeisel.go),
+// using its existing pinned table. An uncertain product, subnormal result,
+// or overflow falls back rather than inventing an approximate answer.
+fn go_json_eisel64(mantissa: u64, exp10: i64) -> Option<f64> {
+    let ((power_hi, power_lo), exp2) = crate::go_string::go_json_decimal_power(exp10)?;
+    let shift = mantissa.leading_zeros();
+    let m = mantissa << shift;
+    let full = u128::from(m) * u128::from(power_hi);
+    let mut hi = (full >> 64) as u64;
+    let mut lo = full as u64;
+
+    if hi & 0x1ff == 0x1ff && lo.wrapping_add(m) < m {
+        let low_product = u128::from(m) * u128::from(power_lo);
+        let (merged_lo, carry) = lo.overflowing_add((low_product >> 64) as u64);
+        hi = hi.wrapping_add(u64::from(carry));
+        lo = merged_lo;
+        if hi & 0x1ff == 0x1ff && lo == u64::MAX && (low_product as u64).wrapping_add(m) < m {
+            return None;
+        }
+    }
+
+    let msb = hi >> 63;
+    let mut exp = exp2 + 63 + 1023 - shift as i32 - (1 ^ msb) as i32;
+    let proof = hi >> (msb + 9);
+    if lo == 0 && hi & 0x1ff == 0 && proof & 3 == 1 {
+        return None;
+    }
+    let mut rounded = (proof + (proof & 1)) >> 1;
+    if rounded >> 53 != 0 {
+        rounded >>= 1;
+        exp += 1;
+    }
+    if !(1..0x7ff).contains(&exp) {
+        return None;
+    }
+    Some(f64::from_bits((exp as u64) << 52 | rounded & ((1 << 52) - 1)))
+}
+
+// Parse only a lexically checked JSON number. For an ordinary token the
+// native parser already does binary64 nearest-even. On longer inputs,
+// preserve Go's exponent parser and its two different decimal positions:
+// readFloat counts all significant digits; the fallback decimal.set stores
+// at most 800, and records the point using only the digits it kept.
+fn go_json_f64(buf: &[u8]) -> f64 {
+    const KEEP: usize = 800;
+    if buf.len() <= KEEP {
+        return std::str::from_utf8(buf).expect("ASCII numeric token")
+            .parse().expect("lexically valid JSON number");
+    }
+
+    let neg = buf[0] == b'-';
+    let mut end = usize::from(neg);
+    let mut digits = [0; KEEP];
+    let (mut total, mut full_point, mut kept_point) = (0i64, 0i64, 0i64);
+    let (mut short, mut dot, mut sticky, mut short_sticky) = (0u64, false, false, false);
+    while let Some(&b) = buf.get(end) {
+        end += 1;
+        match b {
+            b'.' => {
+                dot = true;
+                full_point = total;
+                kept_point = total.min(KEEP as i64);
+            }
+            b'0' if total == 0 => {
+                full_point -= 1;
+                kept_point -= 1;
+            }
+            b'0'..=b'9' => {
+                if total < 19 {
+                    short = short * 10 + u64::from(b - b'0');
+                } else {
+                    short_sticky |= b != b'0';
+                }
+                if total < KEEP as i64 {
+                    digits[total as usize] = b;
+                } else {
+                    sticky |= b != b'0';
+                }
+                total += 1;
+            }
+            b'e' | b'E' => {
+                end -= 1;
+                break;
+            }
+            _ => unreachable!("only lexically validated JSON reaches float conversion"),
+        }
+    }
+    if total == 0 {
+        return if neg { -0.0 } else { 0.0 };
+    }
+    if !dot {
+        full_point = total;
+        kept_point = total.min(KEEP as i64);
+    }
+
+    let mut exponent = 0i64;
+    if let Some(raw) = buf.get(end + 1..) {
+        let prefix = raw.first().copied();
+        let digits = if matches!(prefix, Some(b'+' | b'-')) { &raw[1..] } else { raw };
+        for &b in digits {
+            // Go keeps the first value reaching at least 10000, and ignores
+            // remaining exponent digits. This differs from clamping to 10000.
+            if exponent >= 10000 { break; }
+            exponent = 10 * exponent + i64::from(b - b'0');
+        }
+        if prefix == Some(b'-') { exponent = -exponent; }
+    }
+
+    if full_point != kept_point {
+        // There are over 800 significant integer digits here, hence 19
+        // short digits and a mantissa above 2^52 (no Go exact-arithmetic path).
+        let exp10 = full_point.saturating_add(exponent).saturating_sub(19);
+        if let Some(lower) = go_json_eisel64(short, exp10) {
+            if !short_sticky || go_json_eisel64(short + 1, exp10) == Some(lower) {
+                return if neg { -lower } else { lower };
+            }
+        }
+    }
+
+    let point = kept_point.saturating_add(exponent);
+    if point > 310 { return if neg { f64::NEG_INFINITY } else { f64::INFINITY }; }
+    if point < -330 { return if neg { -0.0 } else { 0.0 }; }
+    // Binary64 rounding boundaries have fewer than 800 significant
+    // decimal digits: even a subnormal midpoint is m*2^-1075 with at
+    // most 54 bits in m. Appending one sticky digit keeps the same side
+    // of every midpoint, including exact ties and the overflow boundary.
+    let retained = total.min(KEEP as i64) as usize;
+    let mut normalized = String::with_capacity(KEEP + 12);
+    if neg { normalized.push('-'); }
+    normalized.push_str(std::str::from_utf8(&digits[..retained]).expect("ASCII digits"));
+    if sticky { normalized.push('1'); }
+    normalized.push('e');
+    normalized.push_str(&(point - retained as i64 - i64::from(sticky)).to_string());
+    normalized.parse().expect("conditioned decimal")
+}
+
 fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
     enum Frame {
         Array { path_len: usize, values: Vec<usize> },
         Object { path_len: usize, key: Vec<u8>, values: BTreeMap<Vec<u8>,usize> },
     }
     let mut d=Reader { input:bytes, i:0 };
+    d.space();
+    let root_offset = d.i;
     let mut arena=AnyArena(vec![AnyNode::Nil]);
     let mut stack=Vec::new();
     // Each frame stores only the length of its container pointer. The live
@@ -322,7 +468,7 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
             // The destination is a map: Go refuses at the opening bracket,
             // without inspecting malformed, duplicate, or overflow children.
             Some(b'[') if stack.is_empty() =>
-                return Err(b"json: cannot unmarshal JSON array into Go map[string]interface {}".to_vec()),
+                return Err(incompatible_root("array", root_offset)),
             Some(b'[') => {
                 if stack.len() >= 10000 { return Err(d.syntax("exceeded max depth", &path, d.i)); }
                 d.i+=1;
@@ -361,8 +507,7 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                     Err(()) if d.i==d.input.len() => return Err(d.syntax("unexpected EOF",&path,start)),
                     Err(()) => return Err(d.bad("in number (expecting digit)", &path, d.i)),
                 };
-                let token=std::str::from_utf8(buf).expect("ASCII numeric token");
-                let n=token.parse::<f64>().expect("lexically valid JSON number");
+                let n = go_json_f64(buf);
                 if n.is_infinite() && !stack.is_empty() {
                     let mut err = b"json: cannot unmarshal JSON number".to_vec();
                     // Go 1.26.3 SemanticError omits JSONValue at 100 wire bytes.
@@ -390,7 +535,7 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                     AnyNode::Text(_) => "string", AnyNode::Float(_) => "number",
                     AnyNode::Nil | AnyNode::Map(_) => "",
                 };
-                if !wrong.is_empty() { return Err(format!("json: cannot unmarshal JSON {wrong} into Go map[string]interface {{}}").into_bytes()); }
+                if !wrong.is_empty() { return Err(incompatible_root(wrong, root_offset)); }
                 if d.peek().is_some() { return Err(d.bad("after top-level value",&[],d.i)); }
                 let at = if matches!(&node, AnyNode::Nil) { 0 } else { arena.push(node) };
                 return Ok(AnyValue { arena:Rc::new(arena), at });

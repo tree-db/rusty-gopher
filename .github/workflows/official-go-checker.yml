@@ -1,0 +1,38 @@
+name: Official Go checker coverage
+on:
+  pull_request:
+    paths:
+      - 'audits/official-go/checker/**'
+      - '.github/workflows/official-go-checker.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: official-go-checker-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    name: Original checker cases and CLI refusal boundary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Replay pinned native checker and CLI negative cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0
+          python3 -IB audits/official-go/checker/test_replay.py
+          go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
+          digest="$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d' ' -f1)"
+          python3 -IB audits/official-go/checker/replay.py "$RUNNER_TEMP/go2rust" "$digest" "$RUNNER_TEMP/official-go-checker"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: success()
+        with:
+          name: official-go-checker-${{ github.run_id }}
+          path: ${{ runner.temp }}/official-go-checker
+          retention-days: 14
+          if-no-files-found: error

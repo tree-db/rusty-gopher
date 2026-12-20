@@ -147,6 +147,58 @@ matrix.extend(("record-index",(s,)) for s in
 matrix.extend(("record-string-index",(s,)) for s in
               (b'{}',b'{"Text":null}',b'{"Text":""}',b'{"Text":"x"}',
                b'{"Text":"xy"}',b'{"Text":"\xc3\xa9"}'))
+# Keep all 427 earlier cases verbatim. Exercise the two Go conversion
+# routes around its 800-digit workspace rather than treating every long
+# mantissa as a fallback. Use printable byte payloads, not cooked floats.
+def obj(number):
+ return b'{"num":'+number+b',"strs":["ok"]}'
+def sci(digits, exponent):
+ return digits+b"e"+str(exponent).encode("ascii")
+for count in (799,800,801):
+ for digits in (b"1"+b"0"*(count-1),b"1"+b"0"*(count-2)+b"1",
+                (b"314159265358979323846264338327950288419716939937510"*17)[:count]):
+  for magnitude in (0,308,309,-323):
+   matrix.append(("witness",(obj(sci(digits,magnitude-(count-1))),)))
+# The exponent stops accumulating after the first value at least 10000,
+# while long leading fractional zeros still change the decimal point.
+for number in (
+ b"0."+b"0"*10000+b"1e100010",
+ b"0."+b"0"*12344+b"1E+00012345999",
+ b"1"+b"0"*10000+b"e-1000099",
+ b"-1"+b"0"*12344+b"e-0001234599",
+):
+ matrix.append(("witness",(obj(number),)))
+# Exact halfway-to-the-first-subnormal, with one opposite ulp of input
+# decimal resolution on either side, padded to the workspace boundary.
+midpoint=5**1075
+for count in (799,800,801):
+ tail=count-len(str(midpoint))
+ for delta in (-1,0,1):
+  digits=str(midpoint*10**tail+delta).encode("ascii")
+  matrix.append(("witness",(obj(sci(digits,-1075-tail)),)))
+long_rng=random.Random(6731)
+for i in range(144):
+ count=long_rng.randrange(777,825)
+ digits=bytes([long_rng.randrange(49,58)])+bytes(long_rng.randrange(48,58) for _ in range(count-1))
+ if i%3==0:
+  digits=digits[:1]+b"0"*(count-20)+digits[-19:]
+ if i%7==0:
+  before=long_rng.randrange(1,17)
+  mant=b"0."+b"0"*before+digits
+  point=-before
+ elif i%5==0:
+  point=long_rng.randrange(1,count)
+  mant=digits[:point]+b"."+digits[point:]
+ else:
+  point=count
+  mant=digits
+ magnitude=long_rng.choice((-326,-324,-322,-308,-20,-1,0,1,19,306,308,309))
+ if i&1: mant=b"-"+mant
+ matrix.append(("witness",(obj(sci(mant,magnitude-point+1)),)))
+for root in (b' []',b'\t[1e999]',b' \r\n true',b'  false ',b'\t"str"',
+             b'\r\n  1e999',b'  "bad\\z"',b' \t null',
+             b' \n'+obj(b'123.5'),b' \r '+obj(b'1e999')):
+ matrix.append(("witness",(root,)))
 env={"PATH":"","GOTRACEBACK":"none","LC_ALL":"C.UTF-8"}
 phrase=b"panic: json: unable to unmarshal "
 chosen=b"panic: json: cannot unmarshal "
@@ -170,5 +222,5 @@ with (p/"matrix.raw.jsonl").open("w") as f:
 if fail:
  for entry in fail[:12]: print(repr(entry))
  raise SystemExit(f"{len(fail)} raw mismatches")
-print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} runtime cases (411 prior and {len(matrix)-411} new) with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary. Two terminal-scope refusals passed.")
+print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} runtime cases (427 prior and {len(matrix)-427} new) with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary. Two terminal-scope refusals passed.")
 PY

@@ -573,6 +573,22 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 		}
 		digests[p.ImportPath] = files
 	}
+	if c.jsonV2Buffer.anyEmitted {
+		// The long-decimal path preserves the pinned parser's fast-path
+		// acceptance and its bounded fallback, not merely Go's float format.
+		strconv := map[string]string{
+			"atof.go":      "2c2205ccab8626b623a188144a7dcaf202ece77002a27a2cd6b0aaf5a61669a5",
+			"atofeisel.go": "af5b2e23d8ab9624febb8751364b3c48388e02712817db527dd4abfb89ed7bce",
+			"decimal.go":   "23bd45989d0b5a7b441c45873bf43f210fdf8381132fc74424d381216ac3a8b4",
+		}
+		for file, hash := range strconv {
+			contents, err := os.ReadFile(filepath.Join(env["GOROOT"], "src", "internal", "strconv", file))
+			if err != nil || fmt.Sprintf("%x", sha256.Sum256(contents)) != hash {
+				fail("json-v2-buffer-profile", "source differs from pinned Go 1.26.3: internal/strconv/"+file)
+			}
+		}
+		digests["internal/strconv"] = strconv
+	}
 	adapter := jsonV2BufferFeature
 	scope := "private bytes.Buffer, immutable finite literal map[string]int, printable ASCII keys, discarded error, no options"
 	kinds := c.jsonV2Buffer.marshalKinds
