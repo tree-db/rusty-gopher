@@ -3900,6 +3900,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = nominalStringerStdoutFeature
 		case len(e.c.nominalTextErrors) != 0:
 			guardedBuiltinGraph = nominalTextErrorFeature
+		case e.c.immediateScalarVoidOrder:
+			guardedBuiltinGraph = "immediate scalar closure"
+		case len(e.c.closedCommandBools) != 0:
+			guardedBuiltinGraph = "mutable bool command"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
