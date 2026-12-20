@@ -96,3 +96,47 @@ PY
   mv "$scratch/positive.go" "$source/main.go"
 done
 
+# The in-bounds read makes both native controls ordinary successful runs.
+# Only the packed spelling exposes a call and a potentially trapping sibling.
+fence="$scratch/order-fence"; mkdir "$fence"
+cp "$source/go.mod" "$fence/go.mod"
+cat >"$fence/main.go" <<'GO'
+package main
+func isInt(v any) bool { switch v.(type) { case int: return true }; return false }
+func finished() any { println("checked"); return nil }
+func send(n int, ok bool) { println(n, ok) }
+func main() {
+	values := []int{9, 4}
+	idx := 1
+	value := values[idx]
+	ok := finished() == nil
+	if isInt(1) { send(value, ok) }
+}
+GO
+(cd "$fence"; go build -o "$scratch/fence-go" .)
+"$scratch/fence-go" >"$report/fence-go.stdout" 2>"$report/fence-go.stderr"
+printf 'checked\n4 true\n' | cmp - "$report/fence-go.stderr"
+"$cli" translate --source "$fence" --package . --out "$scratch/fence-rust"
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$scratch/fence-rust"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/fence-$profile.stdout" 2>"$report/fence-$profile.stderr"
+  cmp -- "$report/fence-go.stdout" "$report/fence-$profile.stdout"
+  cmp -- "$report/fence-go.stderr" "$report/fence-$profile.stderr"
+done
+python3 -IB - "$fence/main.go" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text()
+split = "value := values[idx]\n\tok := finished() == nil\n\tif isInt(1) { send(value, ok) }"
+assert text.count(split) == 1
+path.write_text(text.replace(split, "if isInt(1) { send(values[idx], finished() == nil) }"))
+PY
+(cd "$fence"; go build -o "$scratch/fence-packed-go" .)
+"$scratch/fence-packed-go" >"$report/fence-packed-go.stdout" 2>"$report/fence-packed-go.stderr"
+cmp -- "$report/fence-go.stdout" "$report/fence-packed-go.stdout"
+cmp -- "$report/fence-go.stderr" "$report/fence-packed-go.stderr"
+status=0
+"$cli" translate --source "$fence" --package . --out "$scratch/rejected-fence" >"$report/fence-packed.stdout" 2>"$report/fence-packed.stderr" || status=$?
+[[ "$status" == 2 && ! -e "$scratch/rejected-fence" ]]
+grep -F 'ordinary call mixes calls with potentially trapping operands' "$report/fence-packed.stderr"
