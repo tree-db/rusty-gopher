@@ -1,5 +1,6 @@
 """Validate real source cohorts and negative controls without executing the weekly workloads."""
 import csv
+import hashlib
 import runpy
 import importlib.util
 import json
@@ -189,6 +190,78 @@ class Reports(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "non-compiler"):
                 m.tutorial(out)
 
+    def test_causal_rows_require_each_profile_and_preserve_order_checks(self):
+        # Drive the current report reader with a real frozen identity set.
+        # Outputs here are schema/edge controls, not qualifications of a compiler.
+        behavior = runpy.run_path(str(m.ROOT/"tooling/ci/tutorial_behavior.py"))
+        allowed = {line.split()[1] for line in
+                   (m.ROOT/"audits/go-by-example/batch-safe-run.txt").read_text().splitlines()
+                   if line.startswith("default ")}
+        ids = allowed | set(behavior["CASES"])
+        pinned = {r["id"]: r for r in m.tsv(m.ROOT/"audits/go-by-example/coverage-0821554/ledger.tsv")}
+        h = lambda b: hashlib.sha256(b).hexdigest()
+        compiler = h(b"test compiler")
+        admitted = {k: dict(git_blob=pinned[k]["upstream_blob"], go_sha256=pinned[k]["go_source_sha256"])
+                    for k in ids}
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t)
+            (out/"compiler-sha256").write_text(compiler+"\n")
+            (out/"default").mkdir()
+            (out/"default/summary.json").write_text(json.dumps(dict(
+                compiler_sha256=compiler, compiler_unchanged=True, profile="default",
+                upstream_commit=behavior["PIN"], selected=sorted(allowed))))
+
+            def write_streams(bucket, slug, stem, stdout):
+                fold = out/bucket/"transcripts"/slug
+                fold.mkdir(parents=True, exist_ok=True)
+                (fold/f"{stem}.stdout").write_bytes(stdout)
+                (fold/f"{stem}.stderr").write_bytes(b"")
+                return dict(exit=0, stdout_sha256=h(stdout), stderr_sha256=h(b""))
+
+            results = [dict(id=k, status="verified", profile="default",
+                            admission=dict(**admitted[k], status="admitted"),
+                            native=dict(**admitted[k], status="verified", outcomes={
+                                p:write_streams("default", k, p, b"exact\n")
+                                for p in behavior["PROFILES"]})) for k in sorted(allowed)]
+            (out/"default/results.jsonl").write_text("".join(json.dumps(r)+"\n" for r in results))
+            native = {
+                "waitgroups": b"".join(f"Worker {i} starting\nWorker {i} done\n".encode() for i in range(1,6)),
+                "worker-pools": b"".join(f"worker 1 started  job {i}\nworker 1 finished job {i}\n".encode()
+                                         for i in range(1,6)),
+                "channel-synchronization": b"working...done\n",
+            }
+            behavior_rows = [dict(id=k, oracle=oracle, profile=p, trial=i, upstream=behavior["PIN"],
+                                  source_sha256=admitted[k]["go_sha256"], git_blob=admitted[k]["git_blob"],
+                                  elapsed_ns=6_000_000_000, compiler_sha256=compiler, outcome="verified",
+                                  **write_streams("behavior", k, f"{p}.{i}", native[k]))
+                             for k, oracle in behavior["CASES"].items() for p in behavior["PROFILES"]
+                             for i in range(behavior["TRIALS"])]
+
+            def write_rows(rows):
+                (out/"behavior/behavior.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
+
+            write_rows(behavior_rows)
+            result = m.tutorial_behavior(out, admitted, {"hello-world"})
+            self.assertEqual(result["default_three_way_verified"], len(allowed)+3)
+            self.assertEqual(set(result["default_three_way_causal"]), set(behavior["CASES"]))
+            self.assertEqual(set(result["default_three_way_exact"]), allowed)
+            write_rows(behavior_rows[:-1])
+            with self.assertRaisesRegex(ValueError, "missing causal"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            changed = next(r for r in behavior_rows if r["id"] == "waitgroups")
+            changed["compiler_sha256"] = h(b"stale compiler")
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "did not verify at this compiler"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            changed["compiler_sha256"] = compiler
+            stdout = native["waitgroups"].splitlines(keepends=True)
+            stdout[0], stdout[1] = stdout[1], stdout[0]
+            changed.update(write_streams("behavior", "waitgroups", f"{changed['profile']}.{changed['trial']}",
+                                         b"".join(stdout)))
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "completion not causal"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+
     def test_partial_failure_artifacts_and_cache_exclusion(self):
         collect = runpy.run_path(str(p.with_name("collect_tutorial.py")))["collect"]
         with tempfile.TemporaryDirectory() as t:
@@ -211,6 +284,32 @@ class Reports(unittest.TestCase):
             files = {f.relative_to(dest/"heap").as_posix() for f in (dest/"heap").rglob("*") if f.is_file()}
             self.assertEqual(files, {"results.jsonl","summary.json","transcripts/generics/go.stdout"})
             self.assertEqual((dest/"heap/transcripts/generics/go.stdout").read_bytes(), b"raw\x00\xff")
+
+
+    def test_causal_collector_preserves_partial_receipts_without_runtime_artifacts(self):
+        collect = runpy.run_path(str(p.with_name("collect_tutorial.py")))["collect"]
+        with tempfile.TemporaryDirectory() as t:
+            source, dest = Path(t)/"work", Path(t)/"reports"
+            for name,value in (
+                ("transcripts/waitgroups/go.0.stdout",b"raw\xff"),
+                ("transcripts/waitgroups/release.1.stderr",b""),
+                ("transcripts/waitgroups/go.2.stdout",b"unexpected trial"),
+                ("transcripts/waitgroups/target",b"never archive"),
+                ("native-tools/go",b"unwanted"),
+            ):
+                f = source/name
+                f.parent.mkdir(parents=True,exist_ok=True)
+                f.write_bytes(value)
+            (source/"transcripts/waitgroups/debug.0.stdout").symlink_to(source/"native-tools/go")
+            with self.assertRaisesRegex(ValueError,"incomplete"):
+                collect("behavior",source,dest)
+            good = {"transcripts/waitgroups/go.0.stdout","transcripts/waitgroups/release.1.stderr"}
+            self.assertEqual({f.relative_to(dest).as_posix() for f in dest.rglob("*") if f.is_file()},good)
+            (source/"behavior.jsonl").write_bytes(b"row\n")
+            collect("behavior",source,dest)
+            self.assertEqual({f.relative_to(dest).as_posix() for f in dest.rglob("*") if f.is_file()},
+                             good|{"behavior.jsonl"})
+            self.assertEqual((dest/"transcripts/waitgroups/go.0.stdout").read_bytes(),b"raw\xff")
 
 
 if __name__ == "__main__":
