@@ -99,6 +99,72 @@ for case, file, line, col, detail in (
     row = json.loads((report / (case + "-refusal.stderr")).read_bytes())
     assert row == dict(code="unsupported", path=f"{case}.dir/{file}", line=line, column=col, detail=detail), row
 PY
+# Each result must feed the corresponding original assertion, not merely
+# invoke the right specialization. Change one value at a time in a disposable
+# generated copy. The original binary and archived source remain untouched.
+python3 -IB - "$report/generated" "$scratch/assertion-mutant" "$report/assertion-cases.json" <<'PY'
+import json, re, shutil, sys
+from pathlib import Path
+
+original, mutant, receipt = map(Path, sys.argv[1:])
+shutil.copytree(original, mutant)
+main = mutant / "src/ported/minimp.dir/main.rs"
+lines = main.read_text().splitlines(keepends=True)
+sites = [(i, m) for i, line in enumerate(lines) if (m := re.fullmatch(
+    r"(let mut g_got: (i64|f64|crate::go_string::Str) = )"
+    r"(crate::p_[0-9a-f]+::_g_spec_[0-9a-f]{64}\(.+\));\n", line))]
+assert [site[1][2] for site in sites] == ["i64", "i64", "f64", "f64", "crate::go_string::Str", "crate::go_string::Str"]
+bad = ["101i64", "102i64", "103.25f64", "104.25f64",
+       'crate::go_string::Str::new(b"wrong5")', 'crate::go_string::Str::new(b"wrong6")']
+payloads = ["got 101, want 2", "want 2, got 102",
+            "got %!d(float64=103.25), want 2", "got %!d(float64=104.25), want 2",
+            "got %!d(string=wrong5), want %!d(string=ay)", "got %!d(string=wrong6), want %!d(string=ay)"]
+cases = []
+for n, ((i, site), value, payload) in enumerate(zip(sites, bad, payloads), 1):
+    assert lines[i+1].startswith("if ") and lines[i+2].startswith("panic!(")
+    cases.append({"position": n, "rust_panic_line": i+3, "payload": payload})
+    # Preserve line numbers and evaluate the actual generated Min once even
+    # for the bad value. Never replace the branch, panic, or expected operand.
+    lines[i] = (site[1] + "{ let _min_original = " + site[3]
+                + f'; eprintln!("min-check:{n}"); if std::env::var("RG_MINIMPCHECK").as_deref() == Ok("{n}") '
+                + "{ " + value + " } else { _min_original } };\n")
+main.write_text("".join(lines))
+receipt.write_text(json.dumps(cases, indent=2) + "\n")
+PY
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$scratch/assertion-mutant"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo build --offline --locked --quiet "${opt[@]}")
+  exe="$scratch/assertion-mutant/target/$profile/go2rust-output"
+  for pos in 0 1 2 3 4 5 6; do
+    base="$report/assertions-$profile-$pos"
+    status=0
+    timeout 15s env -i "PATH=$tools" "HOME=$home" "RG_MINIMPCHECK=$pos" "$exe" >"$base.stdout" 2>"$base.stderr" || status=$?
+    printf '%s\n' "$status" >"$base.status"
+  done
+done
+python3 -IB - "$report" <<'PY'
+import json, re, sys
+from pathlib import Path
+
+report = Path(sys.argv[1])
+cases = json.loads((report / "assertion-cases.json").read_bytes())
+for profile in ("debug", "release"):
+    for case in [{"position": 0}] + cases:
+        pos = case["position"]
+        base = report / f"assertions-{profile}-{pos}"
+        stdout, stderr, status = (Path(str(base) + "." + ext).read_bytes()
+                                  for ext in ("stdout", "stderr", "status"))
+        assert not stdout, (base, stdout)
+        marks = re.findall(rb"(?m)^min-check:([1-6])$", stderr)
+        assert marks == [str(i).encode() for i in range(1, (pos or 6)+1)], (base, stderr)
+        if pos == 0:
+            assert status == b"0\n" and len(stderr.splitlines()) == 6, (base, status, stderr)
+            continue
+        assert status == b"101\n", (base, status, stderr)
+        location = rb"panicked at [^\n]*minimp\.dir/main\.rs:" + str(case["rust_panic_line"]).encode() + rb":[0-9]+:"
+        assert len(re.findall(location, stderr)) == 1, (base, stderr)
+        assert case["payload"].encode() in stderr.splitlines(), (base, stderr)
+PY
 # The original success path does not execute its intentional bad-format error
 # branches. Execute those reachable runtime diagnostics in a normal module.
 module="$scratch/format-control"
