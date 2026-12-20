@@ -426,6 +426,9 @@ func (e Emitter) emitClosedRecordAssertions(b *strings.Builder, p *scalarInterfa
 	if len(p.variants) != 0 {
 		e.reject(plan.printed, "record-value interface stdout does not dispatch pointer variants")
 	}
+	if len(p.sliceValues) != 0 {
+		e.reject(plan.printed, "record-value interface stdout does not dispatch named slice value variants")
+	}
 	b.WriteString("    pub fn append_record_fmt(&self, out: &mut Vec<u8>) { match self {\n")
 	b.WriteString("        Self::Nil => out.extend_from_slice(b\"<nil>\"),\n")
 	for _, t := range closedValueNames(plan.variants) {

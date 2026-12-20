@@ -102,3 +102,40 @@ func TestClosedStockGraphRefusesInitAndIndirectWriters(t *testing.T) {
 		})
 	}
 }
+
+func TestClosedStockFixturePrivateRecordRows(t *testing.T) {
+	for _, tc := range []struct {
+		name, fixtures, use string
+		wantRow, wantTable  bool
+	}{
+		{"literal row copy", `var one = row{"a"+"b"}; var rows = []row{one,{ "z" }}`, "", true, true},
+		{"later row mutation", `var one = row{"a"}; var rows = []row{one}`, `one.text = "z";`, false, true},
+		{"row address escape", `var one = row{"a"}; var rows = []row{one}`, `_ = &one;`, false, true},
+		{"literal table escape", `var one = row{"a"}; var rows = []row{one}`, `_ = &rows;`, true, false},
+		{"nonliteral row", `var one = row{"a"}; var rows = []row{fromCall()}`, "", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, p := closedStockWitness(t, `
+type row struct { text string }
+func fromCall() row { return row{"call"} }
+`, tc.fixtures+"; func TestNamed(t *testing.T) { "+tc.use+" for _, r := range rows { _ = r } }")
+			c.pkgs = map[string]*Package{p.Type.Path(): p}
+			e := Emitter{c: c, p: p}
+			rows := e.closedStockLiteralFixtureRows()
+			got := map[string]bool{}
+			for _, raw := range p.Files[1].Decls {
+				d, _ := raw.(*ast.GenDecl)
+				if d == nil || d.Tok != token.VAR {
+					continue
+				}
+				for _, item := range d.Specs {
+					s := item.(*ast.ValueSpec)
+					got[s.Names[0].Name] = e.closedInitReadOnlyTestFixture(s, rows) != nil
+				}
+			}
+			if len(got) != 2 || got["one"] != tc.wantRow || got["rows"] != tc.wantTable {
+				t.Fatalf("fixture authorization = %v; want one=%v rows=%v", got, tc.wantRow, tc.wantTable)
+			}
+		})
+	}
+}
