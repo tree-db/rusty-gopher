@@ -3,6 +3,7 @@
 // src/bufio/scan.go (Go Authors, BSD; see LICENSE-Go).
 mod scanner {
     use super::{is_eof, GError, Reader, Slice, Str};
+    use crate::go_string::raw_rune;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -29,8 +30,61 @@ mod scanner {
         end: usize,
         max: i64,
         scan_called: bool,
-        byte_split: bool,
+        split: ScannerSplit,
         error: GError,
+    }
+
+    #[derive(Clone, Copy)]
+    pub enum ScannerSplit { Lines, Bytes, Words }
+
+    // A stock split can consume bytes without returning a token, and a
+    // returned word can start after leading whitespace. Offsets retain
+    // Scanner.Bytes backing, not merely the same bytes.
+    struct Step { advance: usize, token: Option<(usize, usize)> }
+
+    fn space(r: i32) -> bool {
+        matches!(r, 0x09..=0x0d | 0x20 | 0x85 | 0xa0 | 0x1680 | 0x2000..=0x200a |
+                    0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000)
+    }
+
+    fn split_words(data: &[u8], at_end: bool) -> Step {
+        let mut start = 0;
+        while start < data.len() {
+            let (r, width) = raw_rune(&data[start..]);
+            if !space(r) { break; }
+            start += width;
+        }
+        let mut end = start;
+        while end < data.len() {
+            let (r, width) = raw_rune(&data[end..]);
+            if space(r) {
+                return Step { advance: end + width, token: Some((start, end - start)) };
+            }
+            end += width;
+        }
+        if at_end && start < data.len() {
+            return Step { advance: data.len(), token: Some((start, data.len() - start)) };
+        }
+        Step { advance: start, token: None }
+    }
+
+    impl ScannerSplit {
+        fn step(self, data: &[u8], at_end: bool) -> Step {
+            match self {
+                Self::Words => split_words(data, at_end),
+                Self::Bytes if !data.is_empty() => Step { advance: 1, token: Some((0, 1)) },
+                Self::Bytes => Step { advance: 0, token: None },
+                Self::Lines => {
+                    let nl = data.iter().position(|&b| b == b'\n');
+                    if let Some(end) = nl.or_else(|| (at_end && !data.is_empty()).then_some(data.len())) {
+                        let n = end - usize::from(end != 0 && data[end - 1] == b'\r');
+                        Step { advance: end + usize::from(nl.is_some()), token: Some((0, n)) }
+                    } else {
+                        Step { advance: 0, token: None }
+                    }
+                }
+            }
+        }
     }
 
     #[derive(Clone, Default)]
@@ -46,7 +100,7 @@ mod scanner {
                 end: 0,
                 max: MAX_TOKEN_SIZE,
                 scan_called: false,
-                byte_split: false,
+                split: ScannerSplit::Lines,
                 error: None,
             }))))
         }
@@ -64,10 +118,10 @@ mod scanner {
             q.max = max;
         }
 
-        pub fn set_byte_split(&self, byte_split: bool) {
+        pub fn set_split(&self, split: ScannerSplit) {
             let mut q = self.state().borrow_mut();
             assert!(!q.scan_called, "Split called after Scan");
-            q.byte_split = byte_split;
+            q.split = split;
         }
 
         pub fn bytes(&self) -> Slice<u8> { self.state().borrow().token.clone() }
@@ -89,25 +143,11 @@ mod scanner {
                     let final_input = q.error.is_some();
                     if n != 0 || final_input {
                         let data = q.scratch.view(Some(q.start), Some(q.end), None);
-                        // Return offsets, not borrowed bytes; Scanner.Bytes
-                        // must expose a shared sub-view of the original backing.
-                        let selected = if q.byte_split {
-                            (n != 0).then_some((1, 1))
-                        } else {
-                            data.with_values(|v| {
-                                let nl = v.iter().position(|&b| b == b'\n');
-                                if let Some(end) = nl.or_else(|| (final_input && n != 0).then_some(n)) {
-                                    let len = end - usize::from(end != 0 && v[end - 1] == b'\r');
-                                    Some((end + usize::from(nl.is_some()), len))
-                                } else {
-                                    None
-                                }
-                            })
-                        };
+                        let step = data.with_values(|v| q.split.step(v, final_input));
+                        q.start += step.advance;
                         q.token = Slice::default();
-                        if let Some((advance, size)) = selected {
-                            q.token = data.view(Some(0), Some(size), None);
-                            q.start += advance;
+                        if let Some((offset, size)) = step.token {
+                            q.token = data.view(Some(offset), Some(offset + size), None);
                             return true;
                         }
                     }
@@ -167,13 +207,13 @@ mod scanner {
     }
 }
 
-pub use scanner::{scanner_err_bad_read_count, scanner_err_no_progress, scanner_err_too_long, Scanner};
+pub use scanner::{scanner_err_bad_read_count, scanner_err_no_progress, scanner_err_too_long, Scanner, ScannerSplit};
 
 // Native-only state controls. The hosted driver runs these separately from
 // the one unchanged stock Example; they do not count as upstream roots.
 #[cfg(test)]
 mod scanner_controls {
-    use super::{eof, scanner_err_bad_read_count, Reader, Scanner, Slice};
+    use super::{eof, scanner_err_bad_read_count, Reader, Scanner, ScannerSplit, Slice};
     use std::cell::Cell;
 
     fn reader_with_chunks(data: Vec<u8>, max: usize) -> Reader {
@@ -229,7 +269,7 @@ mod scanner_controls {
             assert_eq!(s.err().is_none(), ok);
         }
         let s = Scanner::new(reader_with_chunks(vec![b'A', 255], 1));
-        s.set_byte_split(true);
+        s.set_split(ScannerSplit::Bytes);
         assert!(s.scan());
         assert_eq!(s.text().bytes(), b"A");
         assert!(s.scan());
@@ -240,8 +280,40 @@ mod scanner_controls {
             s.buffer(Slice::default(), 32);
         })).is_err());
         assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            s.set_byte_split(false);
+            s.set_split(ScannerSplit::Lines);
         })).is_err());
+    }
+
+    #[test]
+    fn scanner_words_offsets_and_fragmented_delimiters() {
+        let bytes = b" \t\xc2\xa0alpha\xe2\x80\x83\xffbeta\xe2\x80\x8bgamma\xe2".to_vec();
+        for chunk in 1..=4 {
+            let s = Scanner::new(reader_with_chunks(bytes.clone(), chunk));
+            let raw = Slice::make(0, Some(64));
+            s.buffer(raw.clone(), 64);
+            s.set_split(ScannerSplit::Words);
+            assert!(s.scan());
+            let word = s.bytes();
+            assert_eq!(word.to_vec(), b"alpha");
+            // With one-byte reads, Scanner can compact early while
+            // skipping space. In either layout the little slice is live.
+            word.set(0, b'A');
+            assert_eq!(s.text().bytes(), b"Alpha");
+            assert!(s.scan());
+            assert_eq!(s.text().bytes(), b"\xffbeta\xe2\x80\x8bgamma\xe2");
+            assert!(!s.scan());
+            assert!(s.err().is_none());
+        }
+        let mut blanks = vec![b' '; 70_000];
+        blanks.extend_from_slice(b"one two ");
+        let s = Scanner::new(reader_with_chunks(blanks, 251));
+        s.set_split(ScannerSplit::Words);
+        assert!(s.scan());
+        assert_eq!(s.text().bytes(), b"one");
+        assert!(s.scan());
+        assert_eq!(s.text().bytes(), b"two");
+        assert!(!s.scan());
+        assert!(s.err().is_none());
     }
 
     #[test]
