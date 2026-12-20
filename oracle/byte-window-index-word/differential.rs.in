@@ -155,6 +155,26 @@ fn sparse_prefix_does_not_rebase_into_small_window_fallback() {
 }
 
 #[test]
+fn sparse_prefix_word_filter_boundary() {
+    let prefix = 640;
+    let mut needle = vec![b'a'; 64];
+    needle[63] = b'b';
+    for count in [15, 16, 17, 512, 513] {
+        let mut hay = vec![b'a'; prefix + count + needle.len() - 1];
+        hay[..prefix].fill(b'z');
+        check(&hay, &needle);
+        let mut first = hay.clone();
+        first[prefix + 63] = b'b';
+        assert_eq!(first.windows(needle.len()).position(|w| w == needle), Some(prefix));
+        check(&first, &needle);
+        let end = hay.len() - 1;
+        hay[end] = b'b';
+        assert_eq!(hay.windows(needle.len()).position(|w| w == needle), Some(prefix + count - 1));
+        check(&hay, &needle);
+    }
+}
+
+#[test]
 fn randomized_byte_exact_reference() {
     let mut seed = 0x61dda1b5d901387du64;
     let mut next = || {

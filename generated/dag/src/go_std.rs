@@ -356,10 +356,6 @@ fn strings_index_sparse_then_long(bytes: &[u8], pattern: &[u8]) -> Option<usize>
     if skipped == count {
         return None;
     }
-    // Don't let the shorter slice activate the small-window linear scan.
-    if count - skipped <= 512 {
-        return strings_index_long::<true>(bytes, pattern);
-    }
     // A rebased tail is not early in the original search. Keep its
     // word filter active even if the first probes collide.
     strings_index_long::<false>(&bytes[skipped..], pattern).map(|found| skipped + found)
@@ -399,7 +395,7 @@ fn strings_index_long<const ALLOW_EARLY_DENSE: bool>(
     const PREFIX: usize = 16;
     let count = bytes.len().checked_sub(pattern.len())? + 1;
     let mut windows = bytes.windows(pattern.len());
-    if count <= 512 {
+    if count <= PREFIX || (ALLOW_EARLY_DENSE && count <= 512) {
         return windows.position(|w| w == pattern);
     }
     if let Some(found) = windows.take(PREFIX).position(|w| w == pattern) {
