@@ -81,6 +81,7 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 	}
 	if stockUnit && command == nil {
 		command = c.pkgs[c.keys()[0]]
+		c.stockCallableTable = c.planClosedStockCallableTable(command)
 		c.retainClosedStockTestGraph(command)
 	}
 	if command == nil || !stockUnit && command.Type.Scope().Lookup("main") == nil {
@@ -111,6 +112,9 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 				}
 				if c.closedInitByteGrowImport(p, f, im) {
 					continue // the emitter checks the pinned source and capacity profile
+				}
+				if stockUnit && e.closedStockRedundantImport(im) {
+					continue
 				}
 				mayCatchPanic = true // an opaque imported callback may recover
 				imp, err := strconv.Unquote(im.Path.Value)
@@ -153,6 +157,13 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 					if testFile {
 						if !stockUnit {
 							c.bad(g.Pos(), closedPackageInitFeature, "test-only package globals are not yet modeled")
+						}
+						if q := c.stockCallableTable; q != nil && len(spec.Names) == 1 {
+							v, _ := p.Info.Defs[spec.Names[0]].(*types.Var)
+							if v != nil && (v == q.variable || !v.Exported() && e.closedInitRecordPointer(v.Type()) != nil && q.usesSlot(p.Info, v)) {
+								plan.globals[v] = true
+								continue
+							}
 						}
 						v := e.closedInitReadOnlyTestFixture(spec)
 						if v == nil {
@@ -370,6 +381,9 @@ func (e Emitter) checkClosedInitSiblingOrder(f *ast.File) {
 	}
 	visited := map[ast.Expr]bool{}
 	ast.Inspect(f, func(node ast.Node) bool {
+		if q := e.c.stockCallableTable; q != nil && node == q.literal && q.separatedReads {
+			return false
+		}
 		switch x := node.(type) {
 		case ast.Expr:
 			e.walkSiblingTrapGroups([]ast.Expr{x}, func(sub ast.Expr) bool {
@@ -505,6 +519,11 @@ func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
 
 func (e Emitter) emitClosedPackageInitializer(top *strings.Builder, row checkedPackageInitializer) {
 	top.WriteString("{\n")
+	if q := e.c.stockCallableTable; q != nil && len(row.destinations) == 1 && row.destinations[0] == q.variable {
+		top.WriteString(e.closedInitStore(q.variable, e.closedStockCallableInitializer(q)))
+		top.WriteString("}\n")
+		return
+	}
 	names := make([]string, len(row.destinations))
 	for i, dst := range row.destinations {
 		names[i] = "_"

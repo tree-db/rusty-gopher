@@ -129,12 +129,19 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 						c.bad(x.Pos(), closedPackageInitFeature, "opaque call is outside the modeled closed stock test operations")
 					}
 				default:
+					if q := c.stockCallableTable; q != nil && q.calls[x] != nil {
+						return true
+					}
 					c.bad(x.Pos(), closedPackageInitFeature, "indirect calls are outside the closed stock test graph")
 				}
 			case *ast.FuncLit:
 				c.bad(x.Pos(), closedPackageInitFeature, "function literals are outside the closed stock test graph")
 			case *ast.Ident:
 				if _, function := p.Info.Uses[x].(*types.Func); function && !directFunctions[x] {
+					if q := c.stockCallableTable; q != nil && q.references[x] != nil {
+						add(decls[q.references[x]])
+						return true
+					}
 					c.bad(x.Pos(), closedPackageInitFeature, "function values and method escapes are outside the closed stock test graph")
 				}
 				add(decls[p.Info.ObjectOf(x)])
@@ -193,6 +200,7 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 		fail(closedPackageInitFeature, err.Error())
 	}
 	c.files["go2rust-closed-stock-test-graph.json"] = append(receipt, '\n')
+	c.finishClosedStockCallableTable(p)
 }
 
 func closedStockAnyPacket(sig *types.Signature) *types.Var {
