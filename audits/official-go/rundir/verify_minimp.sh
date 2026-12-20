@@ -176,6 +176,27 @@ cp -R -- "$root/test/typeparam/minimp.dir" "$shadow_src/"
 for kind in empty dangling; do
   file="$shadow_src/minimp.out"
   if [[ "$kind" == empty ]]; then : >"$file"; else ln -s absent.out "$file"; fi
+  # The native verifier must reject the same inventory before copying sources.
+  python3 -IB - "$shadow" "$scratch/native-rejected-$kind" >"$report/native-unexpected-out-$kind.log" <<'PY'
+import json
+from pathlib import Path
+import runpy
+import sys
+
+root, dest = map(Path, sys.argv[1:])
+rundir = Path("audits/official-go/rundir")
+stage = runpy.run_path(str(rundir / "verify_rundir.py"))["stage"]
+frozen = json.loads((rundir / "package-graphs.json").read_text())
+dest.mkdir()
+try:
+    stage(root, dest, ["minimp"], frozen)
+except ValueError as exc:
+    assert str(exc) == "minimp: this cohort requires the expected-output sibling to be absent"
+    assert not list(dest.iterdir()), list(dest.iterdir())
+    print(exc)
+else:
+    raise AssertionError("native verifier admitted an unexpected minimp.out")
+PY
   rejected="$scratch/rejected-output-$kind"
   status=0
   GOROOT="$shadow" "$cli" translate --source "$shadow_src" --official-rundir minimp --postprocess none --out "$rejected" >"$report/unexpected-out-$kind.stdout" 2>"$report/unexpected-out-$kind.stderr" || status=$?
