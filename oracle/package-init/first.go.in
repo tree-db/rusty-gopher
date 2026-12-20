@@ -1,0 +1,23 @@
+package main
+
+type Entry struct {
+	Value int
+}
+
+var Published = makeRecord()
+var _, Observed = makePair()
+
+// Read the order before consulting any pointer or tuple destination. A lazy
+// per-variable initializer cannot pass by happening to run when first read.
+func main() {
+	println(events, Published.Value, Observed)
+	old := Published
+	Published = &Entry{Value: 4}
+	old.Value++
+	println(old.Value, Published.Value, old == Published)
+	alias := Published
+	alias.Value++
+	println(Published.Value, alias == Published)
+	Published = nil
+	println(Published == nil, alias.Value)
+}

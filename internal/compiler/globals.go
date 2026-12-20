@@ -32,6 +32,9 @@ func globalTableType(t types.Type) bool {
 	return false
 }
 func (e Emitter) globalRead(v *types.Var) string {
+	if e.c.closedInitGlobal(v) {
+		return e.object(v, v.Name()) + ".with(|_rg_pkg_slot| _rg_pkg_slot.borrow().clone())"
+	}
 	return e.object(v, v.Name()) + ".with(|_g_global| _g_global.clone())"
 }
 func (e Emitter) evalTableRead(x ast.Expr) string {
@@ -134,6 +137,23 @@ func (c *Compiler) groupedZeroScalarGlobals(s *ast.ValueSpec, info *types.Info) 
 }
 
 func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
+	if e.c.closedPackageInit != nil {
+		if len(s.Names) == 1 {
+			if v, _ := e.p.Info.Defs[s.Names[0]].(*types.Var); e.c.closedPackageInit.testFixtures[v] {
+				return []*ast.ValueSpec{s}
+			}
+		}
+		var out []*ast.ValueSpec
+		for _, id := range s.Names {
+			if id.Name == "_" {
+				continue // RHS remains in typed startup order.
+			}
+			item := *s
+			item.Names, item.Values = []*ast.Ident{id}, nil
+			out = append(out, &item)
+		}
+		return out
+	}
 	if !e.c.groupedZeroScalarGlobals(s, e.p.Info) {
 		return []*ast.ValueSpec{s}
 	}
@@ -213,6 +233,11 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if e.c.closedInitGlobal(v) {
+		leaf := "_rg_init_global_" + name(v.Name())
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: std::cell::RefCell<%s> = std::cell::RefCell::new(%s); }\n",
+			leaf, e.valueType(t, s), e.zero(t, s)), leaf + " as " + name(v.Name()), true
+	}
 	if q := e.c.projectedPointerTables[v]; q != nil {
 		return e.projectedPointerTableDecl(v, q)
 	}
