@@ -56,6 +56,35 @@ func (c *Compiler) planPrivateReadOnlyTestBytes(p *Package, body *ast.BlockStmt,
 		return
 	}
 	parents := parentNodes(body)
+	// Track one fresh, length-bounded view layer. A bad use of either
+	// header removes authorization for their original conversion.
+	viewOrigin := map[*types.Var]*types.Var{}
+	viewSource := map[*ast.Ident]bool{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, nested := n.(*ast.FuncLit); nested {
+			return false
+		}
+		a, ok := n.(*ast.AssignStmt)
+		if !ok || a.Tok != token.DEFINE || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
+			return true
+		}
+		id, ok := a.Lhs[0].(*ast.Ident)
+		slice, isSlice := ast.Unparen(a.Rhs[0]).(*ast.SliceExpr)
+		if !ok || !isSlice || id.Name == "_" {
+			return true
+		}
+		view, _ := p.Info.Defs[id].(*types.Var)
+		host := testByteLengthBoundedPrefix(p, slice)
+		if view == nil || !exactFixtureBytes(view.Type()) || host == nil {
+			return true
+		}
+		root, _ := p.Info.Uses[host].(*types.Var)
+		if converts[root] != nil {
+			viewOrigin[view] = root
+			viewSource[host] = true
+		}
+		return true
+	})
 	observable := map[*types.Var]bool{}
 	equal := map[*types.Var][]*ast.CallExpr{}
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -63,7 +92,13 @@ func (c *Compiler) planPrivateReadOnlyTestBytes(p *Package, body *ast.BlockStmt,
 		if !ok {
 			return true
 		}
+		if viewSource[id] {
+			return true
+		}
 		v, _ := p.Info.Uses[id].(*types.Var)
+		if root := viewOrigin[v]; root != nil {
+			v = root
+		}
 		if converts[v] == nil {
 			return true
 		}
@@ -121,6 +156,10 @@ func (c *Compiler) readOnlyTestByteConsumer(p *Package, id *ast.Ident, parents m
 	}
 	if f := c.standardBytesFunc(p, call); f != nil && f.Name() == "Equal" && f.Pkg().Scope().Lookup("Equal") == f {
 		return len(call.Args) == 2, true, call
+	}
+	if pos == 0 && len(call.Args) == 1 && p.Info.Types[call.Fun].IsType() &&
+		exactFixtureBytes(p.Info.TypeOf(x)) && goStr(p.Info.TypeOf(call)) {
+		return true, true, nil
 	}
 	if c.compiledPrivateTestByteConsumer(p, call, pos) {
 		return true, true, nil
@@ -224,4 +263,48 @@ func (c *Compiler) compiledPrivateTestByteConsumer(p *Package, call *ast.CallExp
 	return !call.Ellipsis.IsValid() && sig.Recv() == nil && !sig.Variadic() &&
 		sig.TypeParams().Len() == 0 && sig.Params().Len() == len(call.Args) &&
 		pos >= 0 && pos < sig.Params().Len() && c.guardedByteFormal(target, fn, pos)
+}
+
+// In b[:len(b)-k], for a nonnegative integer constant k, the high bound
+// cannot exceed the same header's len. If it is negative, the ordinary
+// slice bounds check still traps. This does not inspect or estimate cap.
+func testByteLengthBoundedPrefix(p *Package, s *ast.SliceExpr) *ast.Ident {
+	if s.Slice3 || s.High == nil {
+		return nil
+	}
+	if s.Low != nil {
+		low := integerConstant(p, s.Low)
+		if low == nil || constant.Sign(low) != 0 {
+			return nil
+		}
+	}
+	host, ok := ast.Unparen(s.X).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, _ := p.Info.Uses[host].(*types.Var)
+	if v == nil || !exactFixtureBytes(v.Type()) {
+		return nil
+	}
+	sub, ok := ast.Unparen(s.High).(*ast.BinaryExpr)
+	if !ok || sub.Op != token.SUB || !types.Identical(p.Info.TypeOf(sub), types.Typ[types.Int]) {
+		return nil
+	}
+	size, ok := ast.Unparen(sub.X).(*ast.CallExpr)
+	if !ok || size.Ellipsis.IsValid() || len(size.Args) != 1 || !sameByteHeader(p, size.Args[0], v) {
+		return nil
+	}
+	callee, ok := ast.Unparen(size.Fun).(*ast.Ident)
+	if !ok || p.Info.Uses[callee] != types.Universe.Lookup("len") {
+		return nil
+	}
+	k := integerConstant(p, sub.Y)
+	if k == nil {
+		return nil
+	}
+	n, ok := constant.Int64Val(k)
+	if !ok || n < 0 {
+		return nil
+	}
+	return host
 }
