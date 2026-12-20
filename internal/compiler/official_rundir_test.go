@@ -85,3 +85,38 @@ func TestOfficialRundirRejectsModifiedBytesAndExtraCase(t *testing.T) {
 		}()
 	}
 }
+
+func TestOfficialRundirRequiresAbsentOutput(t *testing.T) {
+	root := t.TempDir()
+	requireAbsentRundirOutput(root, "minimp")
+	for _, trial := range []struct {
+		name   string
+		make   func(string) error
+		detail string
+	}{
+		{"empty-file", func(path string) error { return os.WriteFile(path, nil, 0600) }, "unexpected expected-output sibling: minimp.out"},
+		{"dangling-link", func(path string) error { return os.Symlink("missing.out", path) }, "unexpected expected-output sibling: minimp.out"},
+		{"inspecting-error", func(path string) error { return os.Symlink(filepath.Base(path), path) }, "could not inspect expected-output sibling: minimp.out"},
+	} {
+		t.Run(trial.name, func(t *testing.T) {
+			d := t.TempDir()
+			path := filepath.Join(d, "minimp.out")
+			if trial.name == "inspecting-error" {
+				path = filepath.Join(d, "loop")
+			}
+			if err := trial.make(path); err != nil {
+				t.Fatal(err)
+			}
+			if trial.name == "inspecting-error" {
+				d = path
+			}
+			defer func() {
+				r, ok := recover().(Reject)
+				if !ok || r.Code != "official-rundir" || r.Detail != trial.detail {
+					t.Fatalf("unexpected rejection: %#v", r)
+				}
+			}()
+			requireAbsentRundirOutput(d, "minimp")
+		})
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/importer"
 	"go/parser"
@@ -49,6 +50,17 @@ func rundirRead(path, digest string) []byte {
 	return raw
 }
 
+func requireAbsentRundirOutput(root, name string) {
+	output := name + ".out"
+	_, err := os.Lstat(filepath.Join(root, output))
+	switch {
+	case err == nil:
+		fail("official-rundir", "unexpected expected-output sibling: "+output)
+	case !errors.Is(err, os.ErrNotExist):
+		fail("official-rundir", "could not inspect expected-output sibling: "+output)
+	}
+}
+
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
@@ -81,6 +93,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 		fail("official-rundir", "source must identify the current Go toolchain test/typeparam")
 	}
 	rundirRead(filepath.Join(root, name+".go"), "a9479d7c22dbe82085d58f275f1d94aa1b9caab62b8d5507762a10a3696a4e4b")
+	requireAbsentRundirOutput(root, name)
 	dir := filepath.Join(root, name+".dir")
 	actual, err := filepath.EvalSymlinks(dir)
 	if err != nil || actual != dir {

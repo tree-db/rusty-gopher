@@ -165,6 +165,27 @@ for profile in ("debug", "release"):
         assert len(re.findall(location, stderr)) == 1, (base, stderr)
         assert case["payload"].encode() in stderr.splitlines(), (base, stderr)
 PY
+# The compiler's source pin includes the absence of a sibling .out.
+# Check a scratch GOROOT so the installed originals are never altered.
+shadow="$scratch/shadow-goroot"
+shadow_src="$shadow/test/typeparam"
+mkdir -p -- "$shadow_src"
+for part in bin lib pkg src; do ln -s "$root/$part" "$shadow/$part"; done
+cp -- "$root/test/typeparam/minimp.go" "$shadow_src/"
+cp -R -- "$root/test/typeparam/minimp.dir" "$shadow_src/"
+for kind in empty dangling; do
+  file="$shadow_src/minimp.out"
+  if [[ "$kind" == empty ]]; then : >"$file"; else ln -s absent.out "$file"; fi
+  rejected="$scratch/rejected-output-$kind"
+  status=0
+  GOROOT="$shadow" "$cli" translate --source "$shadow_src" --official-rundir minimp --postprocess none --out "$rejected" >"$report/unexpected-out-$kind.stdout" 2>"$report/unexpected-out-$kind.stderr" || status=$?
+  printf '%s\n' "$status" >"$report/unexpected-out-$kind.status"
+  test "$status" -eq 2
+  [[ ! -e "$rejected" && ! -L "$rejected" ]]
+  test ! -s "$report/unexpected-out-$kind.stdout"
+  printf '%s\n' '{"code":"official-rundir","path":"","line":0,"column":0,"detail":"unexpected expected-output sibling: minimp.out"}' | cmp -- - "$report/unexpected-out-$kind.stderr"
+  rm -- "$file"
+done
 # The original success path does not execute its intentional bad-format error
 # branches. Execute those reachable runtime diagnostics in a normal module.
 module="$scratch/format-control"

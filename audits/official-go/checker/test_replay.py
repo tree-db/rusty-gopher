@@ -2,7 +2,9 @@
 import json
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
+from unittest import mock
 
 m = runpy.run_path(str(Path(__file__).with_name("replay.py")))
 
@@ -12,16 +14,73 @@ class EvidenceControls(unittest.TestCase):
         return b"".join(json.dumps(dict(Action=a,Package="go/types",**({"Test":t} if t else {}))).encode()+b"\n"
                         for a,t in actions)
 
-    def test_manifest_has_only_the_frozen_diagnostic_scope(self):
+    def test_manifest_keeps_diagnostics_separate_from_compile_only(self):
         inventory = json.loads(m["MANIFEST"].read_text())
-        self.assertEqual(inventory["schema"], "rusty-gopher-official-go-checker-v1")
-        self.assertEqual(len({r["path"] for r in inventory["cases"]}),9)
+        self.assertEqual(inventory["schema"], "rusty-gopher-official-go-checker-v2")
+        self.assertEqual(len({r["path"] for r in inventory["cases"]}),11)
+        self.assertEqual({Path(r["path"]).name for r in inventory["cases"]
+                          if r["cli"]["mode"] == "compile-original"}, {"issue26390.go", "issue61486.go"})
         bounded = [r for r in inventory["cases"] if r["cli"]["mode"]=="reject-original"]
         self.assertEqual(len(bounded),5)
         for row in bounded:
             self.assertEqual(row["checker_flags"],[])
             self.assertEqual(row["go_build_directives"],[])
             self.assertEqual(row["go_checker_expect"],"diagnostics")
+
+    def test_compile_only_requires_live_library_and_unedited_file_mapping(self):
+        fixture = b"package p\n"
+        gh = m["sha"](fixture)
+        package, leaf = "example.invalid/probe", "alias.go"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ported = root/"src/ported/alias.rs"
+            ported.parent.mkdir(parents=True)
+            lib = root/"src/lib.rs"
+            lib.write_text("pub mod native;")
+            ported.write_text("pub type g_A = g_T;\npub struct g_T;")
+            manifest = root/"go2rust-manifest.json"
+            info = dict(go=leaf,rust="src/ported/alias.rs",package=package,role="production",sha256=gh)
+            def select(candidate):
+                manifest.write_text(json.dumps({"files":[candidate]}))
+                return m["compiled_leaf"](root,leaf,package,fixture,["pub type g_A"])
+            self.assertEqual(select(info),(lib,ported))
+            with self.assertRaisesRegex(ValueError,"original mapping"):
+                select({**info,"sha256":"wrong"})
+            (root/"src/main.rs").touch()
+            with self.assertRaisesRegex(ValueError,"command entry point"):
+                select(info)
+            (root/"src/main.rs").unlink()
+            ported.write_text("pub struct g_T;")
+            with self.assertRaisesRegex(ValueError,"required declarations"):
+                select(info)
+
+    def test_compile_rust_selects_installed_nondefault_pin(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            home = out/"custom-rustup-home"
+            rust = home/"toolchains/pinned/bin/rustc"
+            rust.parent.mkdir(parents=True)
+            rust.write_text("#!/bin/sh\n[ -z \"${RUSTUP_HOME+x}\" ] || exit 11\nprintf '%s\\n' 'rustc 1.93.1 (test)' 'host: x86_64-unknown-linux-gnu'\n")
+            rust.chmod(0o755)
+            proxy = out/"rustup"
+            proxy.write_text("""#!/bin/sh
+[ "${0##*/}" = rustc ] && [ "$*" = "--print sysroot" ] || exit 7
+[ "$RUSTUP_TOOLCHAIN" = 1.93.1 ] && [ "$RUSTUP_AUTO_INSTALL" = 0 ] || exit 8
+[ "$RUSTUP_HOME" = "${0%/*}/custom-rustup-home" ] || exit 9
+printf '%s\\n' "$RUSTUP_HOME/toolchains/pinned"
+""")
+            proxy.chmod(0o755)
+            wrapper = out/"rustc"
+            wrapper.symlink_to(proxy)
+            select = m["rust_toolchain"]
+            with mock.patch.dict(select.__globals__["os"].environ, {"RUSTUP_HOME": str(home)}), \
+                 mock.patch.object(m["shutil"], "which", return_value=str(wrapper)), \
+                 mock.patch.dict(select.__globals__, {"RUSTC_SHA": m["sha"](rust.read_bytes())}):
+                self.assertEqual(select(out, {"PATH": str(out), "RUSTUP_TOOLCHAIN": "other"}), rust)
+            with mock.patch.dict(select.__globals__["os"].environ, {"RUSTUP_HOME": str(home)}), \
+                 mock.patch.object(m["shutil"], "which", return_value=str(wrapper)):
+                with self.assertRaisesRegex(ValueError, "unexpected Rust compiler"):
+                    select(out, {"PATH": str(out)})
 
     def test_native_requires_real_selected_subtest_events(self):
         leaf="doubled_labels.go"
