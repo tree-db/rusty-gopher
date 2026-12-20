@@ -1732,7 +1732,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 				}
 			}
 		}
-		if len(f.Names) == 0 || f.Tag != nil {
+		if len(f.Names) == 0 || f.Tag != nil && !e.c.jsonV2CertifiedRecord(record) {
 			e.reject(f, "embedded or tagged field")
 		}
 		allBlank := true
