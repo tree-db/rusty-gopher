@@ -47,6 +47,13 @@
       "directive": "run",
       "sha256": "ed3bed5b3a17841303f98a552fc2871b433ddc775ddf4e6527570e7e0c94bf89",
       "output_sha256": null
+    },
+    {
+      "name": "escape3.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "9b508df443ceaa82b998e2f70427f34e891cc8617a3654d8c25103137400571a",
+      "output_sha256": null
     }
   ],
   "cohort": "targeted scalar print witness and independent language-smoke tranche; not part of fixed 26 or held-out five"
