@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "lesson/hello.go",
+      "rust": "src/ported/lesson/hello.rs",
+      "package": "command-line-arguments",
+      "role": "production",
+      "sha256": "a36f346ef75814cc23bb1282171b3543dee0a02dd375e8f2a7da4994d3b02e35"
+    }
+  ],
+  "not_selected": null
+}
