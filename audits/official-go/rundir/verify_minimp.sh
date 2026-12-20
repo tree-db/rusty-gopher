@@ -79,7 +79,7 @@ for variant in trace empty-main; do
     fi
   done
 done
-for candidate in valimp structinit; do
+for candidate in structinit; do
   rejected="$scratch/rejected-$candidate"
   status=0
   "$cli" translate --source "$root/test/typeparam" --official-rundir "$candidate" --postprocess none --out "$rejected" >"$report/$candidate-refusal.stdout" 2>"$report/$candidate-refusal.stderr" || status=$?
@@ -93,7 +93,6 @@ from pathlib import Path
 
 report = Path(sys.argv[1])
 for case, file, line, col, detail in (
-    ("valimp", "a.go", 15, 1, "generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body"),
     ("structinit", "a.go", 7, 6, "generic record must be a private named type, not an alias"),
 ):
     row = json.loads((report / (case + "-refusal.stderr")).read_bytes())

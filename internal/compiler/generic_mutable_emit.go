@@ -17,9 +17,6 @@ func (c *Compiler) collectMutableRecords() {
 	c.mutableRecordNames = map[*types.Named]*mutableRecordPlan{}
 	c.mutableRecordMethods = map[*ast.FuncDecl]*mutableRecordPlan{}
 	c.mutableRecordCtors = map[*types.Func]*mutableRecordPlan{}
-	if c.heapClasses == "" {
-		return // Preserve existing default slice capacity behavior.
-	}
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		if c.testOnly[k] {
@@ -40,7 +37,7 @@ func (c *Compiler) collectMutableRecords() {
 						continue
 					}
 					m := discoverMutableRecord(p, spec)
-					if m == nil || !closeMutableRecord(p, m) {
+					if m == nil || (!m.scalarField && c.heapClasses == "") || !closeMutableRecord(p, m) {
 						continue
 					}
 					// This first ABI is production-only: neither a
@@ -117,7 +114,16 @@ func (e Emitter) mutableRecordRust(m *mutableRecordPlan, arg *types.Basic) (stri
 	}
 	s := e.concreteMutableRecord(t, m.node)
 	var b strings.Builder
-	fmt.Fprintf(&b, "#[allow(non_camel_case_types)]\n#[derive(Clone, Debug, Default)]\npub struct %s {\n", s.Symbol)
+	traits := "Clone, Debug, Default"
+	// Value equality belongs to comparable scalar records, not the
+	// separately admitted slice-backed owners.
+	if m.scalarField && types.Comparable(s.record) {
+		traits += ", PartialEq"
+		if !hasFloatField(s.record) {
+			traits += ", Eq"
+		}
+	}
+	fmt.Fprintf(&b, "#[allow(non_camel_case_types)]\n#[derive(%s)]\npub struct %s {\n", traits, s.Symbol)
 	for i := range s.record.NumFields() {
 		f := s.record.Field(i)
 		fmt.Fprintf(&b, "pub(crate) %s: %s,\n", name(f.Name()), e.valueType(f.Type(), m.node))
@@ -153,6 +159,7 @@ func (e Emitter) mutableFunctionRust(f *ast.FuncDecl, m *mutableRecordPlan, arg 
 	})
 	q.Info = &info
 	e.p = &q
+	e.mutableScalarFieldEmission = m.scalarField
 	code, _ := e.fun(f)
 	return code, public
 }
