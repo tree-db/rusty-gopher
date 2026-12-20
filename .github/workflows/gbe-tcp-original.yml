@@ -11,6 +11,7 @@ on:
       - 'scripts/verify/loopback_netns.py'
       - 'scripts/verify/tcp_original_probe.py'
       - 'scripts/verify/verify-gbe-tcp-original.py'
+      - 'scripts/verify/test-gbe-tcp-rustc.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -60,6 +61,7 @@ jobs:
           GOSUMDB: 'off'
         run: |
           set -euo pipefail
+          python3 -IB scripts/verify/test-gbe-tcp-rustc.py
           compiler="$RUNNER_TEMP/go2rust-tcp-original"
           go build -trimpath -buildvcs=false -o "$compiler" .
           sha=$(sha256sum "$compiler" | cut -d' ' -f1)

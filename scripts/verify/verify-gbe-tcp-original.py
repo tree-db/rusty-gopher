@@ -38,6 +38,19 @@ def git(root, *args):
     return run("git", "--no-replace-objects", "-C", root, *args).decode("ascii").strip()
 
 
+def selected_rustc(*, env=None, cwd=None):
+    launcher = shutil.which("rustc", path=None if env is None else env.get("PATH",""))
+    require(launcher, "rustc is unavailable")
+    # Query the selected rustc in the caller's normal environment and cwd.
+    # This honors rustup's default and directory override, not just
+    # RUSTUP_TOOLCHAIN. Resolve the real binary before removing HOME/PATH.
+    sysroot = Path(os.fsdecode(run(launcher,"--print","sysroot",env=env,cwd=cwd).rstrip(b"\r\n")))
+    require(sysroot.is_absolute(), "rustc returned a nonabsolute sysroot")
+    executable = (sysroot/"bin/rustc").resolve(strict=True)
+    require(executable.is_file() and os.access(executable,os.X_OK), "unsupported installed rustc layout")
+    return executable
+
+
 def shape(r):
     require(r["loopback_only"] is True and r["address"] == ["127.0.0.1", 8090] and
             r["shutdown_signal"] == "SIGTERM" and r["log_without_timestamp"] == "Read error: EOF",
@@ -89,13 +102,7 @@ def main():
     require(not any(x.is_symlink() for x in dest.rglob("*")), "generated tree contains a symlink")
     inventory = {str(x.relative_to(dest)): sha(x) for x in sorted(dest.rglob("*")) if x.is_file()}
     bindir = build/"rust-only"; bindir.mkdir()
-    # Hosted PATH contains rustup's shim; resolve its installed rustc before
-    # replacing HOME/PATH so the native proof cannot redownload tools.
-    rustup = shutil.which("rustup")
-    real_rustc = (Path(run(rustup, "which", "rustc").decode().strip())
-                  if rustup and os.environ.get("RUSTUP_TOOLCHAIN") else
-                  Path(shutil.which("rustc")))
-    (bindir/"rustc").symlink_to(real_rustc.resolve(strict=True))
+    (bindir/"rustc").symlink_to(selected_rustc())
     for name in ("cc", "gcc", "as", "ld", "ar"):
         which = shutil.which(name)
         if which:

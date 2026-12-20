@@ -151,6 +151,7 @@ def main():
     original=(up/"examples/http-server"/source).read_bytes()
     require(hashlib.sha1(b"blob "+str(len(original)).encode()+b"\0"+original).hexdigest()==GO_BLOB,
             "wrong upstream file bytes")
+    wire["test_complete_protocol_detector"]()
     policy["manifest"](PROFILE/"Cargo.toml")
     policy["lock"](PROFILE/"Cargo.lock")
     want_m=(PROFILE/"Cargo.toml").read_bytes()
@@ -316,6 +317,7 @@ def main():
              "go_and_rust_matched_cases":wire["CASE_COUNT"],"native":native,"rows":all_rows,
              "production_loopback_responses":production_rows,
              "original_wildcard_main_executed":True,"default_http_admitted":False,
+             "complete_response_stream_framing":True,
              "ordinary_go_binary_sha256":ordinary_go_sha,"original_wildcard_responses":original_rows,
              "wildcard_entry":{"host":"","port":8090,"route_table":"__rg_http_static_routes"},
              "loopback_variant_compile_only":{"host":"127.0.0.1","port":18081,"executed":False},
