@@ -201,16 +201,19 @@ func (c *Compiler) readOnlyTestByteConsumer(p *Package, id *ast.Ident, parents m
 	return arg == len(call.Args) && matched, true, nil
 }
 
-// Errorf and Fatalf on *testing.T are promoted from its single direct
-// embedded testing.common value. Prove that exact Go method-selection
-// path; an arbitrary promoted method is not a byte-contents sink.
 func privateTestByteDiagnosticMethod(sel *types.Selection) bool {
+	return stockTestingCommonMethod(sel, "Errorf") || stockTestingCommonMethod(sel, "Fatalf")
+}
+
+// Stock testing diagnostics on *testing.T are promoted from its single
+// direct embedded testing.common value. Prove that exact selection path.
+func stockTestingCommonMethod(sel *types.Selection, name string) bool {
 	if sel == nil || sel.Kind() != types.MethodVal || !standardTestT(sel.Recv()) {
 		return false
 	}
 	fn, ok := sel.Obj().(*types.Func)
 	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "testing" ||
-		(fn.Name() != "Errorf" && fn.Name() != "Fatalf") {
+		fn.Name() != name {
 		return false
 	}
 	pkg := fn.Pkg()

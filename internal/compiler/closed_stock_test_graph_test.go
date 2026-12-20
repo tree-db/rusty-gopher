@@ -102,3 +102,31 @@ func TestClosedStockGraphRefusesInitAndIndirectWriters(t *testing.T) {
 		})
 	}
 }
+
+func TestClosedStockRetainsOnlyTotalTaggedIntError(t *testing.T) {
+	c, p := closedStockWitness(t, `
+type active int64
+type idle int64
+type effectful int64
+var counter int
+func (active) Error() string { return "active renderer" }
+func (idle) Error() string { return "unused renderer" }
+func (effectful) Error() string { counter++; return "effectful renderer" }
+func first() (int, error) { return 1, active(7) }
+func second() error { return effectful(9) }
+`, "func TestNamed(t *testing.T) { _, _ = first(); _ = second() }")
+	c.retainClosedStockTestGraph(p)
+	got := map[string]bool{}
+	for _, raw := range p.Files[0].Decls {
+		d, ok := raw.(*ast.FuncDecl)
+		if !ok || d.Recv == nil {
+			continue
+		}
+		fn := p.Info.Defs[d.Name].(*types.Func)
+		named := fn.Type().(*types.Signature).Recv().Type().(*types.Named)
+		got[named.Obj().Name()] = true
+	}
+	if !got["active"] || got["idle"] || got["effectful"] {
+		t.Fatalf("wrong implicit error renderers retained: %v", got)
+	}
+}

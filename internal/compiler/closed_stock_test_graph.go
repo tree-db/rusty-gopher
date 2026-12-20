@@ -62,10 +62,31 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 		fail(closedPackageInitFeature, "closed stock test requires exactly one original named unit")
 	}
 	directFunctions := map[*ast.Ident]bool{}
+	retainedIntErrorMethods := map[*ast.FuncDecl]bool{}
 	for i := 0; i < len(queue); i++ {
 		owner, _ := queue[i].(*ast.FuncDecl)
 		ast.Inspect(queue[i], func(node ast.Node) bool {
 			switch x := node.(type) {
+			case *ast.ReturnStmt:
+				if owner == nil {
+					return true
+				}
+				fn, _ := p.Info.Defs[owner.Name].(*types.Func)
+				if fn == nil {
+					return true
+				}
+				results := fn.Type().(*types.Signature).Results()
+				if len(x.Results) == results.Len() {
+					for i, value := range x.Results {
+						if !goError(results.At(i).Type()) {
+							continue
+						}
+						if method := c.closedStockIntErrorMethod(p, p.Info.TypeOf(value), decls); method != nil {
+							retainedIntErrorMethods[method] = true
+							add(method)
+						}
+					}
+				}
 			case *ast.TypeAssertExpr, *ast.TypeSwitchStmt:
 				c.bad(x.Pos(), closedPackageInitFeature, "dynamic type dispatch is outside the closed stock test graph")
 			case *ast.CallExpr:
@@ -112,6 +133,13 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 						// Direct stock scalar bytes; the emitter checks the ASCII cutset.
 					case c.closedStockReplaceAllCall(p, x):
 						// Direct stock string ReplaceAll is Replace with limit -1.
+					case retainedIntErrorMethods[owner] && fn.Pkg() != nil && fn.Pkg().Path() == "strconv" &&
+						fn.Pkg().Scope().Lookup("FormatInt") == fn:
+						// The exact retained Error body passed totalErrorText:
+						// its only eligible calls are direct decimal FormatInt.
+					case c.closedStockPlainTestError(p, owner, x):
+						// The existing plain, non-fatal diagnostic lowers this
+						// without interface dispatch or generic formatting.
 					case fn.Pkg() != nil && fn.Pkg().Path() == "testing" &&
 						(fn.Name() == "Helper" || fn.Name() == "Errorf" || fn.Name() == "Fatal" || fn.Name() == "Fatalf"):
 						// Test diagnostics may otherwise dispatch a missing
@@ -233,4 +261,65 @@ func (c *Compiler) checkClosedStockPacketForward(p *Package, owner *ast.FuncDecl
 		}
 	}
 	c.bad(call.Pos(), closedPackageInitFeature, "test packet must come from a checked local helper")
+}
+
+// Only a plain builtin string on the owning stock testing.T uses the
+// non-fatal direct diagnostic. Do not allow arbitrary Testing.Error args.
+func (c *Compiler) closedStockPlainTestError(p *Package, owner *ast.FuncDecl, call *ast.CallExpr) bool {
+	if owner == nil || c.pkgs["testing"] != nil || call.Ellipsis.IsValid() || len(call.Args) != 1 {
+		return false
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || !stockTestingCommonMethod(p.Info.Selections[sel], "Error") {
+		return false
+	}
+	arg, _ := types.Unalias(p.Info.TypeOf(call.Args[0])).(*types.Basic)
+	if arg == nil || arg.Kind() != types.String && arg.Kind() != types.UntypedString {
+		return false
+	}
+	recv, ok := ast.Unparen(sel.X).(*ast.Ident)
+	fn, declared := p.Info.Defs[owner.Name].(*types.Func)
+	if !ok || !declared {
+		return false
+	}
+	params := fn.Type().(*types.Signature).Params()
+	for i := 0; i < params.Len(); i++ {
+		if v := params.At(i); p.Info.Uses[recv] == v && standardTestT(v.Type()) {
+			return true
+		}
+	}
+	return false
+}
+
+// An explicit return can introduce a builtin error interface value
+// without a method call in the AST. Keep the exact renderer needed by
+// the existing tagged-error ABI, but no opaque or effectful method.
+func (c *Compiler) closedStockIntErrorMethod(p *Package, t types.Type, decls map[types.Object]ast.Decl) *ast.FuncDecl {
+	n, _ := types.Unalias(t).(*types.Named)
+	if n == nil || n.Obj().Pkg() != p.Type || !types.Identical(n.Underlying(), types.Typ[types.Int64]) {
+		return nil
+	}
+	iface := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+	if !types.Implements(n, iface) {
+		return nil
+	}
+	sel := types.NewMethodSet(n).Lookup(nil, "Error")
+	if sel == nil || len(sel.Index()) != 1 {
+		return nil
+	}
+	fn, _ := sel.Obj().(*types.Func)
+	if fn == nil || fn.Pkg() != p.Type {
+		return nil
+	}
+	recv := fn.Type().(*types.Signature).Recv()
+	d, _ := decls[fn].(*ast.FuncDecl)
+	if recv == nil || !types.Identical(recv.Type(), n) ||
+		d == nil || d.Body == nil || len(d.Body.List) != 1 {
+		return nil
+	}
+	r, _ := d.Body.List[0].(*ast.ReturnStmt)
+	if r == nil || len(r.Results) != 1 || !totalErrorText(c, p, r.Results[0], recv) {
+		return nil
+	}
+	return d
 }
