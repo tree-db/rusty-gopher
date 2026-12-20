@@ -107,7 +107,16 @@ for profile in ("debug", "release"):
             assert case["payload"].encode() in err.splitlines(), (base, err)
 PY
 fixtures=audits/official-go/rundir/scalar-owner-holdout
-cp -R "$fixtures" "$scratch/holdout"
+materialize_holdout() {
+  local dir=$1 relative
+  mkdir -p -- "$dir/slot"
+  # Templates are not first-party Go packages. Restore file names only in
+  # this disposable module, leaving every admitted source byte unchanged.
+  for relative in go.mod main.go slot/holder.go slot/methods.go; do
+    cp -- "$fixtures/$relative.in" "$dir/$relative"
+  done
+}
+materialize_holdout "$scratch/holdout"
 (cd "$scratch/holdout"; GOWORK=off go run .) >"$report/holdout-go.stdout"
 "$cli" translate --source "$scratch/holdout" --postprocess none --out "$scratch/holdout-generated"
 cp -R "$scratch/holdout-generated" "$report/holdout-generated"
@@ -118,7 +127,7 @@ for profile in debug release; do
   test ! -s "$report/holdout-$profile.stderr"
 done
 for bad in Hide Sneak; do
-  cp -R "$fixtures" "$scratch/$bad"
+  materialize_holdout "$scratch/$bad"
   sed -i "s/slot.Move(ptr, -42)/slot.$bad(ptr, -42)/" "$scratch/$bad/main.go"
   cat "$fixtures/$bad.go.in" >>"$scratch/$bad/slot/holder.go"
   (cd "$scratch/$bad"; GOWORK=off go run .) >"$report/control-$bad-go.stdout"
