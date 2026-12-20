@@ -27,6 +27,25 @@ printf '%s\n' "$digest" >"$work/reports/compiler-sha256"
 case "$lane" in
   tutorial)
     upstream=${RG_CI_TUTORIAL:-"$root/.ci-inputs/tutorial"}
+    benchmark_loop_rc=0
+    bash scripts/verify/verify-benchmark-loop.sh "$work/go2rust" "$upstream" "$work/benchmark-loop" || benchmark_loop_rc=$?
+    mkdir -- "$work/reports/benchmark-loop"
+    if (( benchmark_loop_rc == 0 )); then
+      # Retain only text results, original source, and the emitted source crate.
+      src="$work/benchmark-loop"
+      dest="$work/reports/benchmark-loop"
+      mkdir -- "$dest/original-input" "$dest/original-rust"
+      cp -- "$src/original/"{go.mod,main_test.go} "$dest/original-input/"
+      cp -R -- "$src/original.rust/src" "$dest/original-rust/"
+      cp -- "$src/original.rust/"{Cargo.toml,go2rust-benchmark-replay.json} "$dest/original-rust/"
+      for logs in "$src/results/"*; do
+        [[ -f "$logs" && ! -L "$logs" ]] || continue
+        case "$logs" in
+          *.go|*.debug|*.release|*.target|*.refusal) cp -- "$logs" "$dest/";;
+        esac
+      done
+      printf 'Compiler commit: %s\nCompiler SHA-256: %s\n' "$sha" "$digest" >"$dest/PROVENANCE.txt"
+    fi
     # The original audit has short per-case deadlines; pay startup once, not
     # in the first case's time budget. The verified sources are still unchanged.
     # Oracle preflight requires *only* main to compile. Go cache entries for
@@ -52,6 +71,7 @@ case "$lane" in
       (( batch_rc == 0 )) && batch_rc=$collect_rc
       if (( tutorial_rc == 0 && batch_rc != 0 )); then tutorial_rc=$batch_rc; fi
     done
+    (( tutorial_rc != 0 )) || tutorial_rc=$benchmark_loop_rc
     exit "$tutorial_rc"
     ;;
   fixed-27)

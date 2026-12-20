@@ -157,7 +157,7 @@ refuse none 'no original benchmark roots' --source "$w/scope" --package . --benc
 fixture 'func BenchmarkOther(b *testing.B){b.SetBytes(int64(b.N))}'
 valid_go_tests
 refuse timer 'only direct read-only B.N, ResetTimer(), and Fatal(string)' --source "$w/scope" --package . --bench-replay 7
-fixture 'func BenchmarkOther(b *testing.B){for b.Loop(){}}'
+fixture 'func BenchmarkOther(b *testing.B){if b.Loop(){}}'
 valid_go_tests
 refuse loop 'only direct read-only B.N, ResetTimer(), and Fatal(string)' --source "$w/scope" --package . --bench-replay 7
 fixture 'func BenchmarkOther(b *testing.B){b.Run("inner",func(_ *testing.B){})}'

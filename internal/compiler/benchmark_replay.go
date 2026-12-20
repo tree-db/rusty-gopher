@@ -21,6 +21,7 @@ type benchmarkRoot struct {
 
 func (c *Compiler) collectBenchmarks() {
 	c.benchmarkHandles = map[*types.Func]*types.Var{}
+	c.benchmarkLoopHandles = map[*types.Var]bool{}
 	type found struct {
 		e Emitter
 		f *ast.FuncDecl
@@ -126,8 +127,36 @@ func (e Emitter) benchmarkMember(x ast.Expr) (*ast.Ident, *types.Selection) {
 }
 
 func (e Emitter) checkBenchmarkBody(f *ast.FuncDecl) int {
-	const unsupported = "benchmark replay supports only direct read-only B.N, ResetTimer(), and Fatal(string)"
+	const unsupported = "benchmark replay supports only direct read-only B.N, ResetTimer(), and Fatal(string), or one direct outer for B.Loop()"
 	allowed := map[*ast.Ident]bool{}
+	// Replay the body and its surrounding setup/teardown exactly once.
+	// Go's adaptive benchmark scheduling, internal timer and no-inline
+	// treatment of functions are intentionally not timing promises here.
+	for _, stmt := range f.Body.List {
+		loop, ok := stmt.(*ast.ForStmt)
+		if !ok || loop.Init != nil || loop.Post != nil || loop.Cond == nil {
+			continue
+		}
+		call, ok := ast.Unparen(loop.Cond).(*ast.CallExpr)
+		if !ok || len(call.Args) != 0 || call.Ellipsis.IsValid() {
+			continue
+		}
+		id, method := e.benchmarkMember(call.Fun)
+		if method == nil || method.Kind() != types.MethodVal || method.Obj().Name() != "Loop" {
+			continue
+		}
+		sig, ok := method.Obj().Type().(*types.Signature)
+		if !ok || sig.Variadic() || sig.Params().Len() != 0 || sig.Results().Len() != 1 ||
+			!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool]) {
+			continue
+		}
+		if e.c.benchmarkLoopHandles[e.benchmark] {
+			e.c.bad(id.Pos(), "benchmark-replay", "fixed-count replay permits exactly one B.Loop() per root")
+		}
+		e.c.benchmarkLoopHandles[e.benchmark] = true
+		allowed[id] = true
+	}
+	usingLoop := e.c.benchmarkLoopHandles[e.benchmark]
 	markers := 0
 	denyPlace := func(x ast.Expr) {
 		if x == nil {
@@ -142,6 +171,9 @@ func (e Emitter) checkBenchmarkBody(f *ast.FuncDecl) int {
 		case *ast.SelectorExpr:
 			if id, s := e.benchmarkMember(n); s != nil && s.Kind() == types.FieldVal &&
 				s.Obj().Name() == "N" && types.Identical(s.Obj().Type(), types.Typ[types.Int]) {
+				if usingLoop {
+					e.c.bad(n.Pos(), "benchmark-replay", "fixed-count B.Loop replay cannot also observe B.N")
+				}
 				allowed[id] = true
 			}
 		case *ast.ExprStmt:
@@ -173,6 +205,14 @@ func (e Emitter) checkBenchmarkBody(f *ast.FuncDecl) int {
 			}
 		case *ast.IncDecStmt:
 			denyPlace(n.X)
+		case *ast.ReturnStmt:
+			if usingLoop {
+				e.c.bad(n.Pos(), "benchmark-replay", "fixed-count B.Loop replay must exhaust the loop without explicit return")
+			}
+		case *ast.BranchStmt:
+			if usingLoop && (n.Tok == token.BREAK || n.Tok == token.GOTO) {
+				e.c.bad(n.Pos(), "benchmark-replay", "fixed-count B.Loop replay does not model break or goto")
+			}
 		case *ast.RangeStmt:
 			denyPlace(n.Key)
 			denyPlace(n.Value)
@@ -209,6 +249,10 @@ func (e Emitter) benchmarkExpr(x ast.Expr) string {
 	case *ast.CallExpr:
 		if _, s := e.benchmarkMember(n.Fun); s != nil {
 			switch s.Obj().Name() {
+			case "Loop":
+				if e.c.benchmarkLoopHandles[e.benchmark] {
+					return "if _g_bench_left == 0 { false } else { _g_bench_left -= 1; true }"
+				}
 			case "ResetTimer":
 				// This is a certified metric-only marker in workload replay.
 				return "()"
@@ -222,5 +266,9 @@ func (e Emitter) benchmarkExpr(x ast.Expr) string {
 }
 
 func (e Emitter) benchmarkPrelude() string {
+	if e.c.benchmarkLoopHandles[e.benchmark] {
+		return fmt.Sprintf("let mut _g_bench_left: i64 = %di64;\n", e.c.benchmarkN)
+	}
 	return fmt.Sprintf("let _g_bench_n: i64 = %di64;\n", e.c.benchmarkN)
 }
+
