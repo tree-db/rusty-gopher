@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -16,6 +17,8 @@ PROFILE=ROOT/"internal/compiler/runtime/profiles/http1-static-hyper-v1"
 TARGET="x86_64-unknown-linux-gnu"
 GO_REF="0383d41ee84bd75e07cd5603944af1613477f421"
 GO_BLOB="42a83b3b928203dc04203922604ab5faebab706e"
+CONTEXT_BLOB="dc2957a64ce8b7c4062025b0b8c9e0db7d1721c4"
+CONTEXT_SHA="7767ac607b8d097a1eff611b26968820b1d15bf243a39a1bd8ef8baa91d44182"
 SNIF_SHA="3cf7e02214e5c8eeca9f5b12940c17723f4cd7a243c33b98386849c918644667"
 SERVER_SHA="b66f8add8275858ca5bfca1c985374ebff0d31f72970920525913cfcc8effcba"
 IPSOCK_POSIX_SHA="9d2b4164bff19dcf053ccf2298790b9d96c604c4c374bdb965f367c3d3aa82f0"
@@ -156,9 +159,9 @@ def main():
     policy["lock"](PROFILE/"Cargo.lock")
     want_m=(PROFILE/"Cargo.toml").read_bytes()
     want_l=(PROFILE/"Cargo.lock").read_bytes()
-    module=b"module example.invalid/http1proof\n\ngo 1.26\n"
+    go_module_bytes=b"module example.invalid/http1proof\n\ngo 1.26\n"
     for d in ("input","scalar","negative","go-oracle"):
-        (out/d/"go.mod").write_bytes(module)
+        (out/d/"go.mod").write_bytes(go_module_bytes)
     for d in ("input","go-oracle"):
         (out/d/source).write_bytes(original)
     (out/"scalar/main.go").write_text('package main\nimport "fmt"\nfunc main() { fmt.Println(3) }\n')
@@ -205,7 +208,7 @@ def main():
     cargo_env={**env,"CARGO_TARGET_DIR":str(out/"target")}
     control_source=out/"compile-only-loopback-input"
     control_source.mkdir()
-    (control_source/"go.mod").write_bytes(module)
+    (control_source/"go.mod").write_bytes(go_module_bytes)
     require(original.count(b'":8090"')==1,"expected one wildcard address in the original")
     variant=original.replace(b'":8090"',b'"127.0.0.1:18081"',1)
     (control_source/source).write_bytes(variant)
@@ -286,7 +289,8 @@ def main():
         for module,case in (("bind_tests","go_wildcard_chooses_a_family_before_binding"),
                             ("accept_tests","linux_accept_classifier"),
                             ("accept_tests","retry_caps_resets_and_stops"),
-                            ("protocol_tests","stock_body_free_header_checks")):
+                            ("protocol_tests","stock_body_free_header_checks"),
+                            ("context_transport_tests","context_transport_stall_resets_on_progress")):
             ending=b"::"+module.encode("ascii")+b"::"+case.encode("ascii")+b": test"
             selected=[line[:-len(b": test")].decode("ascii") for line in listing.splitlines() if line.endswith(ending)]
             require(len(selected)==1,f"accept unit test {case} not found uniquely in {profile}")
@@ -325,6 +329,108 @@ def main():
              "attribution":"Go by Example, Mark McGranaghan, CC BY 3.0 Unported, https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/README.md#license"}
     (res/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
     print(f"Paired {wire['CASE_COUNT']} cases and 3 production-loopback responses in Go and Go-free Rust debug/release; the unchanged wildcard mains matched 7 ordinary responses, 3 server-driven rejections, and 3 separate follow-ups on isolated :8090.")
+
+    # The static profile above keeps its independent evidence even if this
+    # extra Context proof fails. No source or test adapter is added to either
+    # ordinary command before compilation or execution.
+    context_wire=runpy.run_path(str(HERE/"context_wire.py"))
+    context_wire["check_response_parser"]()
+    context_wire["check_end_log_observer"]()
+    context_src="examples/context/context.go"
+    context_source=(up/context_src).read_bytes()
+    context_blob=cmd("context-original-blob",["git","--no-replace-objects","-C",up,
+                                             "rev-parse",f"{GO_REF}:{context_src}"])[0].decode().strip()
+    require(context_blob==CONTEXT_BLOB and hashlib.sha256(context_source).hexdigest()==CONTEXT_SHA,
+            "wrong Context original source or Git object")
+    context_input=out/"context-input"
+    context_negative=out/"context-negative"
+    for folder in (context_input,context_negative):
+        folder.mkdir()
+        (folder/"go.mod").write_bytes(go_module_bytes)
+    (context_input/"context.go").write_bytes(context_source)
+    dynamic=context_source.replace(b"time.After(10 * time.Second)",b"time.After(time.Until(time.Now()))",1)
+    require(dynamic!=context_source,"missing dynamic Context timer control anchor")
+    (context_negative/"context.go").write_bytes(dynamic)
+    cmd("context-dynamic-go-valid",[go,"build","-p","2","-trimpath","-buildvcs=false",
+                                     "-o",out/"context-negative-never-run","."],cwd=context_negative)
+    noflag=out/"context-default-refusal"
+    _,err=translate("context-default-refusal",context_input,noflag,flag=False,status=2)
+    require(b"unsupported import net/http" in err and not noflag.exists(),"Context default gate was bypassed")
+    rejected=out/"context-rejected"
+    _,err=translate("context-dynamic-timer-refusal",context_negative,rejected,status=2)
+    require(b'"code":"http1-profile"' in err and b"unsupported handler hello" in err and not rejected.exists(),
+            "Context control did not reach the typed timer boundary")
+
+    context_generated=out/"context-generated"
+    translate("context-opt-in",context_input,context_generated,check=True)
+    context_row,context_leaf=manifest_leaf(context_generated,"context.go")
+    ctx_leaf_bytes=context_leaf.read_bytes()
+    check_listener_controls(ctx_leaf_bytes)
+    require(re.findall(rb'\bpath:\s*([^,\n]+),\s*handler:\s*crate::go_http1::Handler::(\w+)\(',
+                       ctx_leaf_bytes)==[(b'"/hello"',b"Context")],
+            "Context lost the single original /hello registration")
+    require(context_row["sha256"]==CONTEXT_SHA and context_row["role"]=="production"
+            and (context_generated/"Cargo.lock").read_bytes()==want_l
+            and (context_generated/"Cargo.toml").read_bytes()==want_m,
+            "Context lost source identity or exact Cargo profile")
+    require(not any(p.is_symlink() for p in context_generated.rglob("*")),"generated Context contains a symlink")
+
+    def context_inventory():
+        return {p.relative_to(context_generated).as_posix():sha(p) for p in sorted(context_generated.rglob("*"))
+                if p.is_file()}
+
+    context_files=context_inventory()
+    go_context=out/"context-original-go"
+    cmd("context-go-original-build",[go,"build","-p","2","-trimpath","-buildvcs=false","-o",go_context,"."],
+        cwd=context_input)
+    context_binaries={"go":go_context}
+    context_cargo={**cargo_env,"CARGO_TARGET_DIR":str(out/"context-target")}
+    for profile in ("debug","release"):
+        opt=["--release"] if profile=="release" else []
+        data=cmd("context-original-cargo-"+profile,[cargo,"build","--locked","--offline","--target",TARGET,
+                  "--message-format=json","--manifest-path",context_generated/"Cargo.toml","--bin",
+                  "go2rust-output",*opt],env=context_cargo)[0]
+        context_binaries[profile]=cargo_executable(data,False)
+    ctx_native={profile:sha(binary) for profile,binary in context_binaries.items()}
+    ctx_original=res/"context-original-wildcard"
+    ctx_original.mkdir(mode=0o700)
+    context_refusal=out/"unsafe-context-netns-control"
+    context_refusal.mkdir(mode=0o700)
+    try:
+        context_wire["child"](context_refusal/"not-a-command",
+                              context_wire["ISO"]["network_identity"](),context_refusal)
+    except ValueError as err:
+        require("caller's network namespace" in str(err) and not any(context_refusal.iterdir()),
+                "Context isolation control did not refuse before launch")
+    else:
+        raise ValueError("Context wildcard isolation gate did not refuse")
+    ctx_results={}
+    for profile,binary in context_binaries.items():
+        ctx_results[profile]=context_wire["execute"](binary,ctx_original/profile,env)
+        actual=context_wire["comparable"](ctx_results[profile])
+        require(actual==context_wire["comparable"](ctx_results["go"]),f"{profile}: Context behavior mismatch")
+        require(sha(binary)==ctx_native[profile],f"{profile}: Context executable changed during proof")
+    require(context_inventory()==context_files
+            and (context_input/"context.go").read_bytes()==context_source
+            and (up/context_src).read_bytes()==context_source
+            and sha(cli)==expected_compiler,"Context proof changed original source, Rust output or compiler")
+    shutil.copytree(context_generated,res/"generated-context")
+    (res/"context.json").write_text(json.dumps(dict(
+        schema="rg-http1-context-original-v3",compiler_commit=repo_head,compiler_tree=repo_tree,
+        compiler_sha256=expected_compiler,upstream_commit=GO_REF,upstream_blob=CONTEXT_BLOB,
+        original_source_sha256=CONTEXT_SHA,source_and_generated_unchanged=True,go_free_native=True,
+        original_wildcard_main_executed=True,default_http_admitted=False,native_binary_sha256=ctx_native,
+        wildcard_entry={"host":"","port":8090,"route_table":"__rg_http_static_routes","context_route":"/hello"},
+        listener_mutations_refused=3,paired_stdout_backpressure=True,paired_deferred_end_ordering=True,
+        paired_keepalive_responses=context_wire["KEEPALIVE_COUNT"],
+        rust_version=rust_version,go_version=go_version,cargo_version=cargo_version,
+        cargo_lock_sha256=hashlib.sha256(want_l).hexdigest(),generated_file_inventory=context_files,
+        go_and_rust_matched_cases=len(context_wire["CASE_NAMES"]),rows=ctx_results,
+        attribution=receipt["attribution"],
+    ),indent=2,sort_keys=True)+"\n")
+    print("Paired 3 original Context cases in Go and Go-free Rust debug/release: full-close, half-close, concurrent timer. "
+          "Separate full-stdout and 6-response, >60s single-connection controls matched in all three profiles.")
+
 
 if __name__=="__main__":
     main()
