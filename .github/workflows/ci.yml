@@ -162,6 +162,24 @@ jobs:
           path: ${{ steps.verify-iterx.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify unchanged generic pointer package and original examples
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-ptr.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -- "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          if timeout --signal=TERM --kill-after=10s 240s bash scripts/verify/verify-go-exp-ptr.sh \
+              "$RUNNER_TEMP/go2rust" .ci-inputs/iterx "$scratch/results"; then
+            echo "Verified the whole pinned pointer package and four unchanged examples."
+          else
+            rc=$?
+            for log in "$scratch"/results/*.log "$scratch"/results/*.stderr; do
+              [[ ! -f "$log" ]] || { printf '\n--- %s ---\n' "${log##*/}"; tail -n 100 -- "$log"; }
+            done
+            exit "$rc"
+          fi
       - name: Summarize
         if: always()
         env:
