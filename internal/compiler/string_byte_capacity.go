@@ -83,8 +83,12 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "slice-valued maps"
 	case c.namedMapOrder:
 		feature = "plain named maps"
-	case c.typedNilByteAppendOrder:
+	case c.typedNilByteAppendOrder || c.defaultFreshByteSpreadOrder:
 		feature = "typed nil byte append"
+	case c.immediateScalarVoidOrder:
+		feature = "immediate scalar closure"
+	case len(c.closedCommandBools) != 0:
+		feature = "mutable bool command"
 	case c.benchmarkFixtureSelection:
 		feature = "benchmark fixture selection"
 	case c.firstOrderFunctionValues:
