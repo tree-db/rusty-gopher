@@ -10,6 +10,7 @@ import runpy
 import signal
 import socket
 import subprocess
+import threading
 import time
 
 ISO = runpy.run_path(str(Path(__file__).with_name("loopback_netns.py")))
@@ -33,8 +34,8 @@ def open_connection(p):
     raise ValueError("unchanged lesson did not accept on isolated :8090")
 
 
-def read_reply(c):
-    c.settimeout(2)
+def read_reply(c,timeout=2):
+    c.settimeout(timeout)
     data = bytearray()
     while True:
         batch = c.recv(8192)
@@ -44,14 +45,71 @@ def read_reply(c):
         require(len(data) <= 32768, "unbounded TCP reply")
 
 
-def trial(p, rows, name, request, expected):
-    with open_connection(p) as c:
-        c.settimeout(2)
-        c.sendall(request)
+def exchange(c,request,*,half_close=False,timeout=2):
+    c.settimeout(timeout)
+    c.sendall(request)
+    if half_close:
         c.shutdown(socket.SHUT_WR)
-        got = read_reply(c)
+    return read_reply(c,timeout)
+
+
+def trial(p, rows, name, request, expected, *, half_close=False):
+    require(request.endswith(b"\n") != half_close, f"{name}: wrong client close policy")
+    with open_connection(p) as c:
+        got = exchange(c,request,half_close=half_close)
     require(got == expected, f"{name}: response differs at isolated port")
-    rows[name] = {"sent": [b64(request)], "recv": b64(got), "server_eof": True}
+    rows[name] = {"sent": [b64(request)], "recv": b64(got), "server_eof": True,
+                  "client_half_closed": half_close}
+
+
+def test_delimiter_oracle():
+    # A socketpair mutates the peer to wait for client EOF, not newline.
+    # No listener, external endpoint, or actual program is involved.
+    rows=[]
+    for name, request in (("single-line",b"first\n"),("two-lines",b"first\nsecond\n")):
+        client, peer = socket.socketpair()
+        received = threading.Event()
+        replied = threading.Event()
+        errors=[]
+        def waits_for_eof():
+            try:
+                with peer:
+                    peer.settimeout(3)
+                    data=bytearray()
+                    while True:
+                        chunk=peer.recv(64)
+                        if not chunk:
+                            break
+                        data.extend(chunk)
+                        require(len(data)<=len(request),"synthetic peer received unexpected bytes")
+                        if data==request:
+                            received.set()
+                    require(data==request,"synthetic peer did not receive the complete request")
+                    peer.sendall(b"ACK: "+data.split(b"\n",1)[0].upper()+b"\n")
+                    replied.set()
+            except (OSError,ValueError) as err:
+                errors.append(err)
+        worker=threading.Thread(target=waits_for_eof,daemon=True)
+        worker.start()
+        try:
+            with client:
+                try:
+                    exchange(client,request,timeout=0.15)
+                except TimeoutError:
+                    require(received.wait(1) and not replied.is_set(),
+                            "timeout did not isolate the deliberate wait-for-EOF behavior")
+                else:
+                    raise ValueError("delimiter check accepted an EOF-dependent peer")
+                # The *old* probe's half-close would make the same wrong
+                # implementation send the expected ACK and server EOF.
+                client.shutdown(socket.SHUT_WR)
+                require(read_reply(client)==b"ACK: FIRST\n" and replied.wait(1),
+                        "synthetic half-close control did not exhibit the old false pass")
+        finally:
+            worker.join(timeout=3)
+        require(not worker.is_alive() and not errors,f"EOF oracle control failed: {errors!r}")
+        rows.append({"request":name,"write_open_timeout":True,"old_half_close_ack_and_eof":True})
+    return rows
 
 
 def child(program, outer_namespace, out):
@@ -70,7 +128,7 @@ def child(program, outer_namespace, out):
             trial(p, rows, "large-line", b"a"*16000+b"\n", b"ACK: "+b"A"*16000+b"\n")
             trial(p, rows, "first-line-only", b"first\nsecond\n", b"ACK: FIRST\n")
             trial(p, rows, "empty-line", b" \t\r\n", b"ACK: \n")
-            trial(p, rows, "partial-eof", b"partial EOF", b"")
+            trial(p, rows, "partial-eof", b"partial EOF", b"", half_close=True)
             with open_connection(p) as first:
                 first.settimeout(2)
                 first.sendall(b"split")
@@ -82,13 +140,11 @@ def child(program, outer_namespace, out):
                     raise ValueError(f"TCP sent or closed before delimiter: {first.recv(1)!r}")
                 except TimeoutError:
                     pass
-                first.settimeout(2)
-                first.sendall(b" packets\n")
-                first.shutdown(socket.SHUT_WR)
-                got = read_reply(first)
+                got = exchange(first,b" packets\n")
                 require(got == b"ACK: SPLIT PACKETS\n", "continuation of parked TCP request differs")
                 rows["split"] = {"sent": [b64(b"split"), b64(b" packets\n")], "recv": b64(got),
-                                 "server_eof": True, "before_second_chunk": "independent-while-split-held"}
+                                 "server_eof": True, "client_half_closed": False,
+                                 "before_second_chunk": "independent-while-split-held"}
             stop = time.monotonic() + 2
             while not ep.stat().st_size and time.monotonic() < stop:
                 time.sleep(0.02)

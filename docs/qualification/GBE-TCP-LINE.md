@@ -45,8 +45,13 @@ The nine observations cover ASCII and Unicode trimming/uppercase, malformed
 UTF-8/NUL, a line larger than the 4 KiB read buffer, close after the first of
 two lines, empty text, EOF without a response, and a second connection
 finishing while the first waits for its delimiter. The first resumes only
-after that, proving the server did not serialize the two clients. Exact
-reply bytes, EOF/log message and clean SIGTERM are matched. Only the real
-EOF log timestamp differs; the complete raw streams and input/response
-receipts are archived. This is not an IPv6/scoped-address, resource-pressure
+after that, proving the server did not serialize the two clients. Every
+delimiter-terminated request must receive its reply and server EOF before
+the harness closes the client write side. Only the incomplete EOF control
+half-closes. A local synthetic EOF-dependent server confirms that the old
+half-close could mask a missing delimiter-triggered reply. Exact reply
+bytes, EOF/log message and clean SIGTERM are matched. Only the real EOF log
+timestamp differs; the complete raw streams and input/response receipts,
+exact original Go source, attribution, and separate Go BSD license are
+archived with hashes. This is not an IPv6/scoped-address, resource-pressure
 or scheduler-performance claim.

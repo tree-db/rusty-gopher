@@ -16,6 +16,16 @@ UPSTREAM = "0383d41ee84bd75e07cd5603944af1613477f421"
 SOURCE = "examples/tcp-server/tcp-server.go"
 BLOB = "486394ac76b897f292df0b5dd88929dfd77eeae8"
 SOURCE_SHA = "07d7f4491bd29ae68fa991da93a406d9746cc3dbd91afb97c36b8aa8b6cfec6c"
+GO_LICENSE_SHA = "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+ATTRIBUTION = (
+    "Unchanged Go by Example: TCP Server (Mark McGranaghan), CC BY 3.0 Unported.\n"
+    "Original source: https://github.com/mmcgrana/gobyexample/blob/"
+    + UPSTREAM + "/" + SOURCE + "\n"
+    "Source licensing: https://github.com/mmcgrana/gobyexample/blob/"
+    + UPSTREAM + "/README.md#license\n"
+    "CC BY 3.0 Unported: https://creativecommons.org/licenses/by/3.0/\n"
+    "LICENSE-Go is the separate Go toolchain/runtime BSD license, not this lesson's license.\n"
+)
 ISO = runpy.run_path(str(HERE/"loopback_netns.py"))
 PROBE = HERE/"tcp_original_probe.py"
 require = ISO["require"]
@@ -57,8 +67,28 @@ def shape(r):
             "wrong TCP scope/exit/diagnostic")
     rows = r["completed_rows"]
     require(set(rows) == CASES and all(x["server_eof"] for x in rows.values()), "incomplete TCP response ledger")
+    require(all(row["client_half_closed"] is (name=="partial-eof") for name,row in rows.items()),
+            "only the incomplete request may half-close before server EOF")
     require(rows["split"]["before_second_chunk"] == "independent-while-split-held",
             "missing concurrent receive before later delimiter")
+
+
+def archive_inputs(res, source, license_go):
+    require(hashlib.sha256(source).hexdigest() == SOURCE_SHA, "wrong input to source archive")
+    require(hashlib.sha256(license_go).hexdigest() == GO_LICENSE_SHA, "unpinned Go BSD license")
+    archive = res/"source"
+    archive.mkdir()
+    (archive/"tcp-server.go").write_bytes(source)
+    (archive/"LICENSE-Go").write_bytes(license_go)
+    (archive/"GO-BY-EXAMPLE-ATTRIBUTION.txt").write_bytes(ATTRIBUTION.encode("utf-8"))
+    inventory = source_inventory(res)
+    require(inventory["source/tcp-server.go"] == SOURCE_SHA, "archived Go source drift")
+    require(inventory["source/LICENSE-Go"] == GO_LICENSE_SHA, "archived Go BSD license drift")
+    return inventory
+
+
+def source_inventory(res):
+    return {str(x.relative_to(res)):sha(x) for x in sorted((res/"source").iterdir())}
 
 
 def main():
@@ -118,8 +148,12 @@ def main():
             dest/"src/main.rs", "-o", binary, env=native)
         bins[profile] = binary
     require((src/"tcp-server.go").read_bytes() == source, "original source changed")
+    go_root = Path(os.fsdecode(run("go","env","GOROOT",env=env).strip()))
+    input_inventory = archive_inputs(res,source,(go_root/"LICENSE").read_bytes())
     shutil.rmtree(src)
-    child = runpy.run_path(str(PROBE))["child"]
+    probe = runpy.run_path(str(PROBE))
+    controls = probe["test_delimiter_oracle"]()
+    child = probe["child"]
     # A nonexistent executable means even a regressed guard cannot launch a host listener.
     refused = res/"outer-refusal"; refused.mkdir()
     try:
@@ -137,10 +171,13 @@ def main():
     require(receipts["go"] == receipts["debug"] == receipts["release"], "native TCP behavior differs")
     require(inventory == {str(x.relative_to(dest)): sha(x) for x in sorted(dest.rglob("*")) if x.is_file()},
             "generated source changed during verification")
+    require(input_inventory == source_inventory(res),
+            "archived input/license bytes changed during verification")
     (res/"receipt.json").write_text(json.dumps({
         "source": SOURCE, "upstream": UPSTREAM, "blob": BLOB, "source_sha256": SOURCE_SHA,
         "compiler_commit": git(REPO, "rev-parse", "HEAD"), "compiler_tree": git(REPO, "rev-parse", "HEAD^{tree}"),
         "compiler_sha256": args.expect_compiler_sha, "generated_file_inventory": inventory,
+        "archived_input_sha256": input_inventory, "delimiter_oracle_controls": controls,
         "binary_sha256": binary_shas, "original_wildcard_main_executed": True,
         "go_free_rust_runtime": True, "completed_cases_per_profile": len(CASES), "profiles": receipts,
     }, indent=2, sort_keys=True)+"\n")
