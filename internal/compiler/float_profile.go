@@ -150,6 +150,10 @@ func (c *Compiler) recordFloatProfile() {
 			}
 		}
 	}
+	if c.usesSprintfFloat64DecimalMismatch {
+		adapters = append(adapters, "stock fmt.Sprintf bare %d mismatch for exact builtin binary64")
+		excludes = "NaN payloads, " + castExclusion + ", production float formatting outside the explicitly listed adapters"
+	}
 	if c.usesFloat32 {
 		adapters = append(adapters, "binary32 storage, comparison and explicit binary32/binary64 conversion")
 		if c.usesDefaultFloatPrint32 || c.usesWrappedFloat32 {

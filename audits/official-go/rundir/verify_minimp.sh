@@ -240,6 +240,17 @@ cmp -- "$format/expected.stdout" "$format/go.stdout"
 "$cli" translate --source "$module" --package . --tests omit --postprocess none --out "$scratch/format-generated"
 cp -R -- "$module" "$format/original"
 cp -R -- "$scratch/format-generated" "$format/generated"
+python3 -IB - "$format/generated/go2rust-float-profile.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+profile = json.loads(Path(sys.argv[1]).read_text())
+assert profile["go_profile"] == "go1.26.3-linux-amd64-v1", profile
+assert not profile.get("test_only", False), profile
+assert profile["adapters"].count("stock fmt.Sprintf bare %d mismatch for exact builtin binary64") == 1, profile
+assert "production float formatting outside the explicitly listed adapters" in profile["exclusions"], profile
+PY
 for profile in debug release; do
   opt=(); [[ "$profile" != release ]] || opt=(--release)
   (cd "$scratch/format-generated"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$format/$profile.stdout" 2>"$format/$profile.stderr"

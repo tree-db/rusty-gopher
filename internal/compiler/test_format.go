@@ -470,6 +470,10 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				switch ty.Kind() {
 				case types.Float64:
 					e.c.usesGoShortestFloat = true
+					e.markFloat()
+					if e.production() {
+						e.c.usesSprintfFloat64DecimalMismatch = true
+					}
 					fmt.Fprintf(&b, `_g_error_line.extend_from_slice(b"%%!d(float64="); crate::go_string::append_go_shortest_f64(&mut _g_error_line, %s); _g_error_line.push(b')'); `, y)
 					continue
 				case types.String:
