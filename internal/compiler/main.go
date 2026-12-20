@@ -120,6 +120,7 @@ type Compiler struct {
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
+	intPipeline *boundedIntPipeline
 	usesScalarPointerStdout bool
 	scalarPointerPrintSites map[*ast.CallExpr]bool
 	recursiveIntRecurrences map[*ast.FuncLit]*recursiveIntRecurrence
@@ -4991,6 +4992,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	if code:=e.c.boundedAtomicGroupCode[f]; code!="" {return code,true}
 	if code := e.c.boundedChannelCode[f]; code != "" { return code, true }
+	if p := e.c.intPipeline; p != nil { if code := p.code[f]; code != "" { return code, true } }
 	if e.c.counterFactories != nil {
 		if factory := e.c.counterFactories.factories[f]; factory != nil {
 			return factory.emit(f), true
@@ -5330,7 +5332,10 @@ func (c *Compiler) emit() {
 	c.collectNativeStatefulOwner()
 	c.collectBoundedAtomicGroup()
 	c.collectPlainStringRecover()
-	if c.timedWorker == nil { c.collectBoundedChannels() }
+	if c.timedWorker == nil {
+		c.collectBoundedIntPipeline()
+		if c.intPipeline == nil { c.collectBoundedChannels() }
+	}
 	c.collectRecursiveIntRecurrences()
 	c.collectIntYieldRecurrences()
 	c.collectLinkedIntList()
@@ -5537,6 +5542,10 @@ func (c *Compiler) emit() {
 		top.WriteString("mod go_env_command;\n")
 		c.files["src/go_env_command.rs"] = []byte(nativeEnvRuntime)
 	}
+	if c.intPipeline != nil {
+		top.WriteString("pub mod go_int_pipeline;\n")
+		c.files["src/go_int_pipeline.rs"] = []byte(boundedIntPipelineRuntime)
+	}
 	if len(c.boundedChannelCode) != 0 || c.usesSleepingSelect {
 		top.WriteString("pub mod go_channel;\n")
 		c.files["src/go_channel.rs"] = []byte(boundedChannelRuntime)
@@ -5698,6 +5707,7 @@ func (c *Compiler) emit() {
 						for _, a := range d.Specs {
 							im := a.(*ast.ImportSpec)
 							if p := c.fixedCPUPool; p != nil && im == p.importSpec { continue }
+							if p := c.intPipeline; p != nil && p.imports[im] { continue }
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }

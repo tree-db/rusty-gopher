@@ -1,0 +1,318 @@
+{
+  "refusals": {
+    "missing": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "selected file must exist inside the module without symlinks"
+    },
+    "outside": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "expected one clean module-relative production .go path"
+    },
+    "absolute": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "expected one clean module-relative production .go path"
+    },
+    "symlink-outside": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "selected file must exist inside the module without symlinks"
+    },
+    "test-suffix": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "expected one clean module-relative production .go path"
+    },
+    "non-go": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "expected one clean module-relative production .go path"
+    },
+    "lib-root": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "only one selected main file and standard-library dependencies are supported: command-line-arguments"
+    },
+    "explicit-empty": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "select exactly one nonempty command file"
+    },
+    "two-named-files": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "select exactly one nonempty command file"
+    },
+    "package-plus-file": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "requires one local production command without package, tests, stock-stdlib, or heap-profile selection"
+    },
+    "include-tests": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "requires one local production command without package, tests, stock-stdlib, or heap-profile selection"
+    },
+    "unselected-local-import": {
+      "code": "entry-file",
+      "path": "",
+      "line": 0,
+      "column": 0,
+      "detail": "only one selected main file and standard-library dependencies are supported: example.invalid/namedfiles/local"
+    }
+  },
+  "positive": {
+    "tagged-tour": {
+      "source": "lesson/hello.go",
+      "source_sha256": "a36f346ef75814cc23bb1282171b3543dee0a02dd375e8f2a7da4994d3b02e35",
+      "stdout_sha256": "97f85927fd8458345bb313c85320770ceed20bf8dd2d0fd8ec84f08422b335a4"
+    },
+    "other-tagged-file": {
+      "source": "lesson/data.go",
+      "source_sha256": "81506623a2a243bcdf195c0cbb2bf3664d864aa884372dda9e32f502450f5b15",
+      "stdout_sha256": "f80a9f8d3454d715dab0a1e0db9f3cba88f9a60b821b82625278273e48691dbd"
+    },
+    "ordinary-package": {
+      "source": "lesson/decoy.go",
+      "source_sha256": "bad96634e92e57140e0d95ec91cdc3608f779b67b8821ab380f1206f5883daa8",
+      "stdout_sha256": "d8c945fa627c37aa9cb34e8791c6a010c53178656852fb536ac37cf0d9b6bc2b"
+    }
+  },
+  "pipeline": {
+    "cases": {
+      "original": {
+        "go": {
+          "runs": 16,
+          "rows": 2,
+          "transcript_sha256": [
+            "f1d690251fe71fbff0eadc1d4290044d0236b079aa78d5c68ef090a77aeb6c10"
+          ]
+        },
+        "debug": {
+          "runs": 16,
+          "rows": 2,
+          "transcript_sha256": [
+            "878cbee8e4be9baeae84b0de738919adec9ad78b08fb986e553891734d93f4bd",
+            "f1d690251fe71fbff0eadc1d4290044d0236b079aa78d5c68ef090a77aeb6c10"
+          ]
+        },
+        "release": {
+          "runs": 16,
+          "rows": 2,
+          "transcript_sha256": [
+            "878cbee8e4be9baeae84b0de738919adec9ad78b08fb986e553891734d93f4bd",
+            "f1d690251fe71fbff0eadc1d4290044d0236b079aa78d5c68ef090a77aeb6c10"
+          ]
+        }
+      },
+      "empty": {
+        "go": {
+          "runs": 4,
+          "rows": 0,
+          "transcript_sha256": [
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ]
+        },
+        "debug": {
+          "runs": 4,
+          "rows": 0,
+          "transcript_sha256": [
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ]
+        },
+        "release": {
+          "runs": 4,
+          "rows": 0,
+          "transcript_sha256": [
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          ]
+        }
+      },
+      "renamed-buffered": {
+        "go": {
+          "runs": 8,
+          "rows": 8,
+          "transcript_sha256": [
+            "13cee04361c1681c113e65b1c56225b45999cd0a3d500f14f8b8f688a5fd1adf",
+            "18b12b25ede675340dce82fe97f731ef8eb3be731a934f9af56475587f38f961",
+            "d1f79fa303aa7f24fb0b57e86804a7b6754675cde43f502e10347c81fab1822d",
+            "fff0edbb48933b00ea26d1f96d5a52357f4fc39c3aea9df3481c170c9c9f925e"
+          ]
+        },
+        "debug": {
+          "runs": 8,
+          "rows": 8,
+          "transcript_sha256": [
+            "885624469a8594c34bf50704aac7a4d99a8216032eb7c07c0ac5e54e0501ed85",
+            "8996cdd80d0d339440e271729a88f9cfaa161560515ee39d4a3cb83531d770d8",
+            "9a037b63e8ab4262e8031e8530b30115957e5398c3401b2c9a3d2979075e42b4",
+            "9e8495b132be77c3798008959a94d5dce8b88e68a1b9e9af5b9f4e9f640a961d",
+            "b39a70d6000aa121c46cc1005fe62930415a05e41401f2b21fd4c75bed69fa36",
+            "d1d226321eb9e6bad59dfa7ce4ce227acb9981fd89037e880ab117f9524ece89"
+          ]
+        },
+        "release": {
+          "runs": 8,
+          "rows": 8,
+          "transcript_sha256": [
+            "0b17f24d2ef91147fed03dd91398d61ac56cccfbf084eb13c87a9d5869fdaedd",
+            "3e30e9fe497f08cef90e5dd24584f868521634231eec2bb230bc591e2936da91",
+            "7d06f94b41add837e58f3f1323ff89d0b5535aff7ac57505f8c3d661469bb469",
+            "8996cdd80d0d339440e271729a88f9cfaa161560515ee39d4a3cb83531d770d8",
+            "9a037b63e8ab4262e8031e8530b30115957e5398c3401b2c9a3d2979075e42b4",
+            "b39a70d6000aa121c46cc1005fe62930415a05e41401f2b21fd4c75bed69fa36"
+          ]
+        }
+      },
+      "one-lane-fifo": {
+        "go": {
+          "runs": 6,
+          "rows": 8,
+          "transcript_sha256": [
+            "40966c5840199815177aac2ef02f561a0748bf0e6ecc88af1254c48a0f0dddc3"
+          ]
+        },
+        "debug": {
+          "runs": 6,
+          "rows": 8,
+          "transcript_sha256": [
+            "40966c5840199815177aac2ef02f561a0748bf0e6ecc88af1254c48a0f0dddc3"
+          ]
+        },
+        "release": {
+          "runs": 6,
+          "rows": 8,
+          "transcript_sha256": [
+            "40966c5840199815177aac2ef02f561a0748bf0e6ecc88af1254c48a0f0dddc3"
+          ]
+        }
+      },
+      "count-and-duplicates": {
+        "go": {
+          "runs": 2,
+          "rows": 521,
+          "transcript_sha256": [
+            "6bd2eb960c2583c2cf8df6f83e955abebd4692d5374de22721e63ec34c7842bf",
+            "e6d86a157b6dec4b24851de5b2ff2fa911ecc8124c0092a36a2a24788146cd22"
+          ]
+        },
+        "debug": {
+          "runs": 2,
+          "rows": 521,
+          "transcript_sha256": [
+            "2c2c77fc8831fdbf064f3da4ca8738fd959a1b1563adf1907b84b5ad579fd0a6",
+            "de487d44c0ecde3849bf918618fc5b9bd5271d48ce0b75b2c9ec2929273e647e"
+          ]
+        },
+        "release": {
+          "runs": 2,
+          "rows": 521,
+          "transcript_sha256": [
+            "51519264c57b83362b252f8f75fe64987b258a3f29d59463e560ecc3beb078fe",
+            "9587867e1464047b574e2fa60ce672f8ba05d7cfb88f85336b4de060c39b6f39"
+          ]
+        }
+      }
+    },
+    "kill_controls": {
+      "add-wrong-count": {
+        "code": "unsupported",
+        "path": "pipeline/kill-add-wrong-count.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      },
+      "done-before-last-send": {
+        "code": "unsupported",
+        "path": "pipeline/kill-done-before-last-send.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      },
+      "close-before-wait": {
+        "code": "unsupported",
+        "path": "pipeline/kill-close-before-wait.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      },
+      "extra-close": {
+        "code": "unsupported",
+        "path": "pipeline/kill-extra-close.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      },
+      "wrong-forwarder-expression": {
+        "code": "unsupported",
+        "path": "pipeline/kill-wrong-forwarder-expression.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      },
+      "early-sink-return": {
+        "code": "unsupported",
+        "path": "pipeline/kill-early-sink-return.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      },
+      "extra-merge-alias": {
+        "code": "unsupported",
+        "path": "pipeline/kill-extra-merge-alias.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      },
+      "mapper-has-extra-effects": {
+        "code": "unsupported",
+        "path": "pipeline/kill-mapper-has-extra-effects.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      },
+      "orphaned-worker": {
+        "code": "unsupported",
+        "path": "pipeline/kill-orphaned-worker.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      },
+      "unproved-shared-input": {
+        "code": "unsupported",
+        "path": "pipeline/kill-unproved-shared-input.go",
+        "line": 7,
+        "column": 2,
+        "detail": "bounded channel proof: only stock fmt is admitted"
+      }
+    },
+    "emitted_receiver_barrier": {
+      "actual_emitted_receiver": "passed independent upstream progress",
+      "retain_lock_through_send_mutant": "timed out at expected barrier"
+    }
+  }
+}

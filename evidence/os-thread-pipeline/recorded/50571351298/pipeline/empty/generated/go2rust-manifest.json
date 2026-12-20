@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "pipeline/empty.go",
+      "rust": "src/ported/pipeline/empty.rs",
+      "package": "command-line-arguments",
+      "role": "production",
+      "sha256": "c16b702c881fa172dde3b71338a83c0884d3b430c28952b24f5720b05570a88b"
+    }
+  ],
+  "not_selected": null
+}

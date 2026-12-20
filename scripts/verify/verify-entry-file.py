@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify exact named-file semantics, source identity, and bounded refusals."""
+"""Verify named-file source identity and the pinned bounded Go pipeline."""
 import argparse
 import hashlib
 import json
@@ -45,6 +45,169 @@ def refusal(compiler, source, dst, flags, env, expected):
     assert diag["code"] == expected, (flags,diag)
     return diag
 
+
+def i64(value):
+    return (value + 2**63) % 2**64 - 2**63
+
+def pipeline_observe(exe, root, env, values, ordered, runs):
+    seen = set()
+    for _ in range(runs):
+        proc = run([exe],root,env,8)
+        rows = [int(line) for line in proc.stdout.splitlines()]
+        assert not proc.stderr and len(rows) == len(values), (proc.stderr, len(rows), len(values))
+        assert (rows == values if ordered else sorted(rows) == sorted(values)), (rows[:32], values[:32])
+        assert proc.stdout == b"".join(f"{v}\n".encode() for v in rows)
+        seen.add(sha(proc.stdout))
+    return {"runs":runs,"rows":len(values),"transcript_sha256":sorted(seen)}
+
+def replace_once(body, old, new):
+    assert body.count(old) == 1, old
+    return body.replace(old,new,1)
+
+def source_values(body, nums):
+    packed = b", ".join(str(n).encode() for n in nums)
+    return replace_once(body,b"gen(2, 3)",b"gen("+packed+b")")
+
+PROBE = r'''#[path = "go_int_pipeline.rs"]
+mod go_int_pipeline;
+use go_int_pipeline::Input;
+use std::{io::Write as _, sync::{Arc,Mutex,mpsc::sync_channel},thread};
+fn main() {
+    let mutant = std::env::args().any(|a| a == "--hold-lock");
+    thread::scope(|scope| {
+        let (src, rx) = sync_channel(0);
+        let shared = Arc::new(Mutex::new(rx));
+        let a = Arc::clone(&shared);
+        let (first_tx, first_rx) = sync_channel(0);
+        let (entered, announced) = sync_channel(0);
+        scope.spawn(move || {
+            if mutant {
+                let guard = a.lock().unwrap();
+                let value = guard.recv().unwrap();
+                entered.send(()).unwrap();
+                first_tx.send(value).unwrap();
+                drop(guard);
+            } else {
+                let value = Input::Shared(a).receive().unwrap();
+                entered.send(()).unwrap();
+                first_tx.send(value).unwrap();
+            }
+        });
+        src.send(1).unwrap();
+        announced.recv().unwrap();
+        println!("A read; its downstream is waiting for B");
+        std::io::stdout().flush().unwrap();
+        let (second_tx, second_rx) = sync_channel(0);
+        scope.spawn(move || second_tx.send(Input::Shared(shared).receive().unwrap()).unwrap());
+        src.send(2).unwrap();
+        assert_eq!(second_rx.recv().unwrap(), 2);
+        assert_eq!(first_rx.recv().unwrap(), 1);
+    });
+}
+'''
+PROBE_READY = b"A read; its downstream is waiting for B\n"
+
+def probe_emitted_receiver(output, probe, nat):
+    probe.mkdir()
+    (probe/"probe.rs").write_text(PROBE)
+    shutil.copyfile(output/"src/go_int_pipeline.rs",probe/"go_int_pipeline.rs")
+    exe = probe/"probe"
+    run(["rustc","--edition","2021","-Awarnings","-O","probe.rs","-o",exe],probe,nat,40)
+    p = run([exe],probe,nat,8)
+    assert p.stdout == PROBE_READY and not p.stderr
+    try:
+        run([exe,"--hold-lock"],probe,nat,2)
+    except subprocess.TimeoutExpired as ex:
+        assert ex.stdout == PROBE_READY, ex.stdout
+    else:
+        raise AssertionError("receive-lock guard mutant did not deadlock at the barrier")
+    return {"actual_emitted_receiver":"passed independent upstream progress",
+            "retain_lock_through_send_mutant":"timed out at expected barrier"}
+
+def verify_pipeline(compiler, pipe, source, scratch, evidence, env, nat):
+    data = [5, -5, -2**63, 4, 4294967297, 0, -7, 22]
+    buffered = source_values(pipe,data)
+    values = buffered.split(b"out := make(chan int)")
+    assert len(values) == 4
+    buffered = values[0]+b"out := make(chan int, 2)"+values[1]+b"out := make(chan int, 1)"+values[2]+b"out := make(chan int, 3)"+values[3]
+    buffered = replace_once(buffered,b'\t"sync"',b'\tst "sync"')
+    buffered = replace_once(buffered,b"var wg sync.WaitGroup",b"var wg st.WaitGroup")
+    buffered = replace_once(buffered,b"\t\twg.Done() // HL\n",b"")
+    buffered = replace_once(buffered,b"output := func(c <-chan int) {\n",b"output := func(c <-chan int) {\n\t\tdefer wg.Done()\n")
+    buffered = replace_once(buffered,b"\tfor n := range merge(c1, c2) {",b"\tjoined := merge(c2, c1)\n\tfor n := range joined {")
+    buffered = replace_once(buffered,b"out <- n * n",b"out <- n*n + 3*n - 4")
+    for old,new in ((b"gen(",b"produce("),(b"sq(",b"mapValue("),(b"merge(",b"collectAll(")):
+        buffered = buffered.replace(old,new)
+    one = source_values(pipe,data)
+    one = replace_once(one,b"\tc2 := sq(in)\n",b"")
+    one = replace_once(one,b"merge(c1, c2)",b"merge(c1)")
+    stress = [((i*1229)%617)-308 for i in range(521)]
+    configs = {
+        "original": ("pipeline/sqfan.go",pipe,[4,9],False,16),
+        "empty": ("pipeline/empty.go",source_values(pipe,[]),[],False,4),
+        "renamed-buffered": ("pipeline/buffered.go",buffered,[i64(n*n+3*n-4) for n in data],False,8),
+        "one-lane-fifo": ("pipeline/one.go",one,[i64(n*n) for n in data],True,6),
+        "count-and-duplicates": ("pipeline/many.go",source_values(pipe,stress),[i64(n*n) for n in stress],False,2),
+    }
+    # These are syntactically valid source variants, but not a proved
+    # channel graph. Some block or panic; compile Go, never run them.
+    killed = {
+        "add-wrong-count": replace_once(pipe,b"wg.Add(len(cs))",b"wg.Add(len(cs)+1)"),
+        "done-before-last-send": replace_once(pipe,
+            b"\t\tfor n := range c {\n\t\t\tout <- n\n\t\t}\n\t\twg.Done() // HL",
+            b"\t\twg.Done() // HL\n\t\tfor n := range c {\n\t\t\tout <- n\n\t\t}"),
+        "close-before-wait": replace_once(pipe,b"\t\twg.Wait() // HL\n\t\tclose(out)",b"\t\tclose(out)\n\t\twg.Wait() // HL"),
+        "extra-close": replace_once(pipe,b"\t\twg.Wait() // HL\n\t\tclose(out)",b"\t\twg.Wait() // HL\n\t\tclose(out)\n\t\tclose(out)"),
+        "wrong-forwarder-expression": replace_once(pipe,
+            b"\t\tfor n := range c {\n\t\t\tout <- n\n\t\t}", b"\t\tfor n := range c {\n\t\t\tout <- n+1\n\t\t}"),
+        "early-sink-return": replace_once(pipe,b"fmt.Println(n) // 4 then 9, or 9 then 4",b"fmt.Println(n)\n\t\treturn"),
+        "extra-merge-alias": replace_once(pipe,b"merge(c1, c2)",b"merge(c1, c2, c1)"),
+        "mapper-has-extra-effects": replace_once(pipe,b"out <- n * n",b"out <- n * n\n\t\t\tfmt.Println(n)"),
+        "orphaned-worker": replace_once(pipe,b"for n := range merge(c1, c2) {",b"_ = c2\n\tfor n := range merge(c1) {"),
+        "unproved-shared-input": replace_once(pipe,b"c1 := sq(in)",b"c1 := sq(gen(2, 3))"),
+    }
+    result = {"cases":{},"kill_controls":{}}
+    for name, body in killed.items():
+        path = source/"pipeline"/("kill-"+name+".go")
+        path.write_bytes(body)
+        run(["go","build","-p","1","-buildvcs=false","-o",scratch/("go-kill-"+name),"./"+str(path.relative_to(source))],source,env,90)
+        result["kill_controls"][name] = refusal(compiler,source,scratch/("rust-kill-"+name),
+             ["--entry-file",str(path.relative_to(source))],env,"unsupported")
+        assert path.read_bytes() == body
+        path.unlink()
+    for name,(rel,body,values,ordered,runs) in configs.items():
+        original, dst, stock = source/rel,scratch/("pipeline-"+name),scratch/("go-"+name)
+        original.write_bytes(body)
+        run(["go","build","-p","1","-buildvcs=false","-o",stock,"./"+rel],source,env,90)
+        translate(compiler,source,dst,["--entry-file",rel],env)
+        rows = json.loads((dst/"go2rust-manifest.json").read_bytes())["files"]
+        assert len(rows) == 1 and rows[0]["go"] == rel and rows[0]["sha256"] == sha(body)
+        leaf = (dst/rows[0]["rust"]).read_bytes()
+        assert leaf.count(b"scope.spawn(") == 3 and leaf.count(b"std::sync::mpsc::sync_channel(") == 3
+        assert b"while let Ok(value) = input.receive()" in leaf and b"drop(forwarding)" in leaf and b"for value in output" in leaf
+        if name == "one-lane-fifo":
+            assert b"Input::Owned(source)" in leaf and b"Input::Shared(source.clone())" not in leaf
+        else:
+            assert b"Input::Shared(source.clone())" in leaf
+        if name == "renamed-buffered":
+            for capacity in (1,2,3):
+                assert f"sync_channel({capacity})".encode() in leaf
+        assert original.read_bytes() == body
+        result["cases"][name] = {"go":pipeline_observe(stock,source,env,values,ordered,runs)}
+        original.unlink()
+        for profile in ("debug","release"):
+            run(["cargo","build","--offline","--locked","--quiet",*(["--release"] if profile=="release" else [])],dst,nat,120)
+            result["cases"][name][profile] = pipeline_observe(dst/"target"/profile/"go2rust-output",dst,nat,values,ordered,runs)
+        if name == "original":
+            result["emitted_receiver_barrier"] = probe_emitted_receiver(dst,scratch/"receiver-probe",nat)
+        shutil.rmtree(dst/"target")
+        archive = evidence/"pipeline"/name
+        shutil.copytree(dst,archive/"generated")
+        (archive/"original.go.in").write_bytes(body)
+    (evidence/"pipeline"/"emitted-receiver-probe.rs").write_text(PROBE)
+    (source/"pipeline"/"sqfan.go").write_bytes(pipe)  # standard entry-file source identity check still runs
+    return result
+
 def main():
     assert __debug__
     parser = argparse.ArgumentParser(description=__doc__)
@@ -66,7 +229,7 @@ def main():
     assert run(["go","version"],cwd,env,8).stdout.strip() == b"go version go1.26.3 linux/amd64"
     rust = Path(os.fsdecode(run(["rustc","--print","sysroot"],cwd,env,8).stdout.strip()))/"bin"
     assert run([rust/"rustc","--version"],cwd,env,8).stdout.split()[1] == b"1.93.1"
-    receipts = {"refusals":{},"positive":{},"pipeline_go_orders":[]}
+    receipts = {"refusals":{},"positive":{},"pipeline":{}}
     with tempfile.TemporaryDirectory(prefix="explicit-entry-file-") as raw:
         t = Path(raw); tools = t/"tools"; tools.mkdir()
         for n in ("cargo","rustc","rustdoc"):
@@ -132,21 +295,10 @@ func main() { fmt.Println(local.Value()) }
             "package-plus-file":(["--entry-file","lesson/hello.go","--package","./lesson"],"entry-file"),
             "include-tests":(["--entry-file","lesson/hello.go","--tests","include"],"entry-file"),
             "unselected-local-import":(["--entry-file","useslocal.go"],"entry-file"),
-            "first-sqfan-semantic-refusal":(["--entry-file","./pipeline/sqfan.go"],"unsupported"),
         }
         for key,(flags,expected) in denies.items():
             receipts["refusals"][key] = refusal(compiler,s,t/("deny-"+key),flags,env,expected)
-        edge = receipts["refusals"]["first-sqfan-semantic-refusal"]
-        assert edge["path"] == "pipeline/sqfan.go" and edge["line"] == 7 and edge["column"] == 2, edge
-        assert edge["detail"] == "bounded channel proof: only stock fmt is admitted", edge
-        ref = t/"sqfan-reference"
-        run(["go","build","-p","1","-buildvcs=false","-o",ref,"./pipeline/sqfan.go"],s,env,90)
-        observed = set()
-        for _ in range(12):
-            p = run([ref],s,env,6)
-            assert p.stdout in (b"4\n9\n",b"9\n4\n") and not p.stderr
-            observed.add(p.stdout.decode())
-        receipts["pipeline_go_orders"] = sorted(observed)
+        receipts["pipeline"] = verify_pipeline(compiler,pipe,s,t,out,env,nat)
         for path,data in sources.items():
             assert (s/path).read_bytes() == data
         shutil.rmtree(s)
