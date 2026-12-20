@@ -1,10 +1,12 @@
 """Validate real source cohorts and negative controls without executing the weekly workloads."""
 import csv
+import hashlib
 import runpy
 import importlib.util
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -189,6 +191,404 @@ class Reports(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "non-compiler"):
                 m.tutorial(out)
 
+    def test_rustup_shim_selects_nondefault_pin_and_checks_real_compiler(self):
+        select_input = runpy.run_path(str(m.ROOT/"audits/go-by-example/replay-inputs.py"))["pinned_rustc"]
+        select_behavior = runpy.run_path(str(p.with_name("tutorial_behavior.py")))["pinned_rustc"]
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            pinned, default = tmp/"pinned", tmp/"default"
+            for sysroot in (pinned, default):
+                (sysroot/"bin").mkdir(parents=True)
+
+            def executable(path, source):
+                path.write_text("#!/bin/sh\n"+source)
+                path.chmod(0o755)
+
+            def compiler(sysroot, release, host):
+                path = sysroot/"bin/rustc"
+                executable(path, f"printf '%s\\n' 'rustc {release} (test)' 'host: {host}'\n")
+                return path
+
+            good = compiler(pinned, "1.93.1", "x86_64-unknown-linux-gnu")
+            other = compiler(default, "1.98.0", "x86_64-unknown-linux-gnu")
+            shim = tmp/"rustup"
+            executable(shim, """[ "${0##*/}" = rustc ] && [ "$*" = "--print sysroot" ] || exit 7
+if [ "$RUSTUP_TOOLCHAIN" = 1.93.1 ] && [ "$RUSTUP_AUTO_INSTALL" = 0 ]; then
+    printf '%s\\n' "${0%/*}/pinned"
+else
+    printf '%s\\n' "${0%/*}/default"
+fi
+""")
+            wrapper = tmp/"rustc"
+            wrapper.symlink_to(shim)
+            env = {"PATH": str(tmp), "RUSTUP_TOOLCHAIN": "other"}
+            version = b"rustc 1.93.1 (test)\nhost: x86_64-unknown-linux-gnu\n"
+            binary_sha = hashlib.sha256(good.read_bytes()).hexdigest()
+            self.assertEqual(m.subprocess.check_output([wrapper, "--print", "sysroot"], env=env),
+                             (str(other.parent.parent)+"\n").encode())
+            self.assertEqual(select_input(wrapper, tmp, env), (good, version.decode()))
+            self.assertEqual(select_behavior(wrapper, tmp, env, version, binary_sha), good)
+            with self.assertRaisesRegex(ValueError, "Rust toolchain mismatch"):
+                select_behavior(wrapper, tmp, env, version, "0"*64)
+            compiler(pinned, "1.98.0", "x86_64-unknown-linux-gnu")
+            with self.assertRaisesRegex(ValueError, "wrong Rust 1.93.1 Linux GNU"):
+                select_input(wrapper, tmp, env)
+            compiler(pinned, "1.93.1", "aarch64-unknown-linux-gnu")
+            with self.assertRaisesRegex(ValueError, "wrong Rust 1.93.1 Linux GNU"):
+                select_input(wrapper, tmp, env)
+            with self.assertRaisesRegex(ValueError, "Rust toolchain mismatch"):
+                select_behavior(wrapper, tmp, env, version, binary_sha)
+
+    def test_input_archive_preserves_raw_bytes_and_fails_closed_on_mismatch(self):
+        audit = m.ROOT/"audits/go-by-example"
+        proof = runpy.run_path(str(audit/"replay-inputs.py"))
+        validate = runpy.run_path(str(audit/"runtime-union.py"))["validate_stdin_archive"]
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            manifest = proof["archive_stdin"](out)
+            rows = list(proof["stdin_workloads"]())
+
+            def check():
+                validate(out, manifest, rows)
+
+            self.assertEqual(len(rows), 5)
+            self.assertEqual(len(list(out.rglob("stdin.bin"))), 5)
+            check()
+            embed = manifest["embed-directive"]["pinned-assets"]
+            self.assertEqual((out/embed["stdin_file"]).read_bytes(), b"")
+            streaming = manifest["line-filters"]["stdout-before-eof"]
+            streamed = out/streaming["stdin_file"]
+            self.assertEqual(streaming["stdin_chunk_lengths"], [7, 4])
+            self.assertEqual(streamed.read_bytes(), b"first\r\ntail")
+            invalid = manifest["line-filters"]["unicode-invalid-empty"]
+            path = out/invalid["stdin_file"]
+            raw = path.read_bytes()
+            self.assertIn(b"\xff", raw)
+            path.write_bytes(raw.replace(b"\xff", b"\xfe"))
+            with self.assertRaisesRegex(ValueError, "missing or changed archived stdin"):
+                check()
+            path.write_bytes(raw)
+            (out/embed["stdin_file"]).unlink()
+            with self.assertRaisesRegex(ValueError, "missing or changed archived stdin"):
+                check()
+            (out/embed["stdin_file"]).write_bytes(b"")
+            streaming["stdin_file"] = invalid["stdin_file"]
+            with self.assertRaisesRegex(ValueError, "manifest does not match"):
+                check()
+            streaming["stdin_file"] = streamed.relative_to(out).as_posix()
+            streaming["stdin_chunk_lengths"] = [4, 7]
+            with self.assertRaisesRegex(ValueError, "manifest does not match"):
+                check()
+
+    def test_waitgroups_live_capture_refuses_one_late_immediate_worker(self):
+        # A legal total delay and start/done ordering are both present.
+        # Worker 2 starts *after* the other workers waited, then finishes at once.
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        timed = runpy.run_path(str(m.ROOT/"scripts/verify/verify-timed-workers.py"))
+        child = """import time
+for i in (1, 3, 4, 5):
+    print(f"Worker {i} starting", flush=True)
+time.sleep(1.04)
+for i in (1, 3, 4, 5):
+    print(f"Worker {i} done", flush=True)
+print("Worker 2 starting", flush=True)
+print("Worker 2 done", flush=True)
+"""
+        with tempfile.TemporaryDirectory() as d:
+            run = replay["capture_timed_output"]
+            status, out, err, elapsed, events = run((sys.executable, "-c", child), Path(d), {}, "waitgroups")
+            timed["observe"]("waitgroups", (status, out, err), elapsed/1e9)
+            late = out.splitlines().index(b"Worker 2 starting")
+            self.assertGreater(events["stdout_line_observations_ns"][late][0], 980_000_000)
+            with self.assertRaisesRegex(ValueError, "worker 2 completed too soon"):
+                replay["validate_causal_timing"]("waitgroups", out, events, elapsed)
+            with self.assertRaisesRegex(ValueError, "bounded transcript exceeded"):
+                run((sys.executable, "-c", "print('x'*5000)"), Path(d), {}, "waitgroups")
+
+    def test_worker_pool_delayed_launch_cannot_replace_five_job_delays(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        pools = runpy.run_path(str(m.ROOT/"scripts/verify/verify-native-worker-pool.py"))
+        child = """import time
+time.sleep(2.04)
+for job, worker in enumerate((1, 2, 3, 1, 2), 1):
+    print(f"worker {worker} started  job {job}", flush=True)
+    print(f"worker {worker} finished job {job}", flush=True)
+"""
+        with tempfile.TemporaryDirectory() as d:
+            status, out, err, elapsed, events = replay["capture_timed_output"](
+                (sys.executable, "-c", child), Path(d), {}, "worker-pools")
+            self.assertEqual((status, err), (0, b""))
+            pools["trace"](out, False, elapsed)
+            self.assertGreater(events["stdout_line_observations_ns"][0][0], 1_980_000_000)
+            with self.assertRaisesRegex(ValueError, "job 1 on worker 1 completed too soon"):
+                replay["validate_causal_timing"]("worker-pools", out, events, elapsed)
+
+    def test_channel_delayed_prefix_cannot_replace_the_following_wait(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        timed = runpy.run_path(str(m.ROOT/"scripts/verify/verify-timed-workers.py"))
+        child = """import time
+time.sleep(1.04)
+print("working...", end="", flush=True)
+time.sleep(0.25)
+print("done", flush=True)
+"""
+        with tempfile.TemporaryDirectory() as d:
+            # Old live prefix proof accepts that it was visible, even though
+            # nearly all elapsed time happened before the opening text.
+            path = Path(d)/"child.py"
+            path.write_text(f"#!{sys.executable}\n"+child)
+            path.chmod(0o755)
+            start = replay["time"].monotonic_ns()
+            result = timed["observe_open_prefix"](path, Path(d), {})
+            timed["observe"]("channel-synchronization", result, (replay["time"].monotonic_ns()-start)/1e9)
+            status, out, err, elapsed, events = replay["capture_timed_output"](
+                (path,), Path(d), {}, "channel-synchronization")
+            self.assertEqual((status, out, err), result)
+            prefix = events["stdout_prefix_observation_ns"][0]
+            self.assertGreater(prefix, 980_000_000)
+            self.assertGreater(events["stdout_line_observations_ns"][0][0], prefix)
+            with self.assertRaisesRegex(ValueError, "opening prefix completed too soon"):
+                replay["validate_causal_timing"]("channel-synchronization", out, events, elapsed)
+
+    def test_channel_late_newline_cannot_hide_visible_completion_bytes(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        timed = runpy.run_path(str(m.ROOT/"scripts/verify/verify-timed-workers.py"))
+        cases = (
+            ('print("working...done", end="", flush=True)\ntime.sleep(1.06)\nprint(flush=True)', True),
+            ('print("working...", end="", flush=True)\ntime.sleep(0.25)\n'
+             'print("d", end="", flush=True)\ntime.sleep(1.06)\nprint("one", flush=True)', False),
+        )
+        with tempfile.TemporaryDirectory() as d:
+            for source, same_read in cases:
+                with self.subTest(same_read=same_read):
+                    status, out, err, elapsed, events = replay["capture_timed_output"](
+                        (sys.executable, "-c", "import time\n"+source), Path(d), {}, "channel-synchronization")
+                    timed["observe"]("channel-synchronization", (status, out, err), elapsed/1e9)
+                    prefix = events["stdout_prefix_observation_ns"]
+                    suffix = events["stdout_first_suffix_observation_ns"]
+                    # The superseded complete-line delay would pass both cases.
+                    replay["require_delay"]("channel-synchronization", "line control", prefix[0],
+                                            events["stdout_line_observations_ns"][0])
+                    self.assertEqual(suffix[0] == prefix[0], same_read)
+                    with self.assertRaisesRegex(ValueError, "opening prefix completed too soon"):
+                        replay["validate_causal_timing"]("channel-synchronization", out, events, elapsed)
+
+    def test_workers_late_newline_cannot_hide_already_visible_completion(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        timed = runpy.run_path(str(m.ROOT/"scripts/verify/verify-timed-workers.py"))
+        pools = runpy.run_path(str(m.ROOT/"scripts/verify/verify-native-worker-pool.py"))
+        children = {
+            "waitgroups": """import time
+for i in range(1, 6):
+    print(f"Worker {i} starting", flush=True)
+print("Worker 1 done", end="", flush=True)
+time.sleep(1.06)
+print(flush=True)
+for i in range(2, 6):
+    print(f"Worker {i} done", flush=True)
+""",
+            "worker-pools": """import time
+for i in range(1, 4):
+    print(f"worker {i} started  job {i}", flush=True)
+print("worker 1 finished job 1", end="", flush=True)
+time.sleep(1.06)
+print(flush=True)
+print("worker 2 finished job 2", flush=True)
+print("worker 3 finished job 3", flush=True)
+print("worker 1 started  job 4", flush=True)
+print("worker 2 started  job 5", flush=True)
+time.sleep(1.06)
+print("worker 1 finished job 4", flush=True)
+print("worker 2 finished job 5", flush=True)
+""",
+        }
+        with tempfile.TemporaryDirectory() as d:
+            for slug, child in children.items():
+                with self.subTest(slug=slug):
+                    status, out, err, elapsed, events = replay["capture_timed_output"](
+                        (sys.executable, "-c", child), Path(d), {}, slug)
+                    self.assertEqual((status, err), (0, b""))
+                    if slug == "worker-pools":
+                        pools["trace"](out, False, elapsed)
+                    else:
+                        timed["observe"](slug, (status, out, err), elapsed/1e9)
+                    # The same receipt with its old complete-line boundaries
+                    # satisfies all the timing and order checks.
+                    newline_only = dict(events, stdout_line_first_byte_observations_ns=events["stdout_line_observations_ns"])
+                    replay["validate_causal_timing"](slug, out, newline_only, elapsed)
+                    with self.assertRaisesRegex(ValueError, "completed too soon"):
+                        replay["validate_causal_timing"](slug, out, events, elapsed)
+
+    def test_worker_pool_fifo_rejects_infeasible_assignment_and_allows_reordered_prints(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        pools = runpy.run_path(str(m.ROOT/"scripts/verify/verify-native-worker-pool.py"))
+
+        def observe(rows):
+            raw = b"".join(f"worker {worker} {event} {job}\n".encode() for _, worker, event, job in rows)
+            timing = [[ms*1_000_000, (ms-10)*1_000_000] for ms, *_ in rows]
+            pools["trace"](raw, False, 6_000_000_000)
+            replay["validate_causal_timing"]("worker-pools", raw, {
+                "stdout_line_observations_ns": timing, "stdout_line_first_byte_observations_ns": timing,
+            }, 6_000_000_000)
+
+        start, end = "started  job", "finished job"
+        impossible = [(20+t*1100+offset, worker, event, job)
+                      for t, (job, worker) in enumerate(((5, 1), (1, 2), (2, 3), (3, 2), (4, 3)))
+                      for offset, event in ((0, start), (1030, end))]
+        with self.assertRaisesRegex(ValueError, "job 5 on worker 1 exceeds shared FIFO capacity"):
+            observe(impossible)
+        # Total capacity passes every start, but worker 2 would have to
+        # receive both jobs 1 and 2 before job 3, despite not yet finishing 1.
+        impossible_assignment = [(20+t*1100+offset, worker, event, job)
+                                 for t, (job, worker) in enumerate(((3, 1), (1, 2), (2, 2), (4, 1), (5, 3)))
+                                 for offset, event in ((0, start), (1030, end))]
+        with self.assertRaisesRegex(ValueError, "no shared FIFO receive schedule for job 3 on worker 1"):
+            observe(impossible_assignment)
+        observe([
+            (20, 3, start, 3), (21, 1, start, 1), (22, 2, start, 2),
+            (1040, 1, end, 1), (1041, 1, start, 4), (1042, 2, end, 2),
+            (1043, 2, start, 5), (1044, 3, end, 3), (2080, 1, end, 4), (2081, 2, end, 5),
+        ])
+
+    def test_causal_rows_require_each_profile_and_preserve_order_checks(self):
+        # Drive the current report reader with a real frozen identity set.
+        # Outputs here are schema/edge controls, not qualifications of a compiler.
+        behavior = runpy.run_path(str(m.ROOT/"tooling/ci/tutorial_behavior.py"))
+        allowed = {line.split()[1] for line in
+                   (m.ROOT/"audits/go-by-example/batch-safe-run.txt").read_text().splitlines()
+                   if line.startswith("default ")}
+        ids = allowed | set(behavior["CASES"])
+        pinned = {r["id"]: r for r in m.tsv(m.ROOT/"audits/go-by-example/coverage-0821554/ledger.tsv")}
+        h = lambda b: hashlib.sha256(b).hexdigest()
+        compiler = h(b"test compiler")
+        admitted = {k: dict(git_blob=pinned[k]["upstream_blob"], go_sha256=pinned[k]["go_source_sha256"])
+                    for k in ids}
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t)
+            (out/"compiler-sha256").write_text(compiler+"\n")
+            (out/"default").mkdir()
+            (out/"default/summary.json").write_text(json.dumps(dict(
+                compiler_sha256=compiler, compiler_unchanged=True, profile="default",
+                upstream_commit=behavior["PIN"], selected=sorted(allowed))))
+
+            def write_streams(bucket, slug, stem, stdout):
+                fold = out/bucket/"transcripts"/slug
+                fold.mkdir(parents=True, exist_ok=True)
+                (fold/f"{stem}.stdout").write_bytes(stdout)
+                (fold/f"{stem}.stderr").write_bytes(b"")
+                return dict(exit=0, stdout_sha256=h(stdout), stderr_sha256=h(b""))
+
+            results = [dict(id=k, status="verified", profile="default",
+                            admission=dict(**admitted[k], status="admitted"),
+                            native=dict(**admitted[k], status="verified", outcomes={
+                                p:write_streams("default", k, p, b"exact\n")
+                                for p in behavior["PROFILES"]})) for k in sorted(allowed)]
+            (out/"default/results.jsonl").write_text("".join(json.dumps(r)+"\n" for r in results))
+            native = {
+                "waitgroups": b"".join(f"Worker {i} {event}\n".encode()
+                                       for event in ("starting", "done") for i in range(1,6)),
+                "worker-pools": b"".join(f"worker 1 started  job {i}\nworker 1 finished job {i}\n".encode()
+                                         for i in range(1,6)),
+                "channel-synchronization": b"working...done\n",
+            }
+            behavior_rows = [dict(id=k, oracle=oracle, profile=p, trial=i, upstream=behavior["PIN"],
+                                  source_sha256=admitted[k]["go_sha256"], git_blob=admitted[k]["git_blob"],
+                                  elapsed_ns=6_000_000_000, compiler_sha256=compiler, outcome="verified",
+                                  **write_streams("behavior", k, f"{p}.{i}", native[k]))
+                             for k, oracle in behavior["CASES"].items() for p in behavior["PROFILES"]
+                             for i in range(behavior["TRIALS"])]
+            good_times = [[1_000_000, 0]]*5 + [[1_004_000_000, 998_000_000]]*5
+            for row in behavior_rows:
+                if row["id"] == "waitgroups":
+                    row["stdout_line_observations_ns"] = good_times
+                elif row["id"] == "channel-synchronization":
+                    row["stdout_prefix_observation_ns"] = [1_000_000, 0]
+                    row["stdout_first_suffix_observation_ns"] = [1_004_000_000, 998_000_000]
+                    row["stdout_line_observations_ns"] = [[1_004_000_000, 998_000_000]]
+                else:
+                    row["stdout_line_observations_ns"] = [
+                        [i*1_100_000_000+seen, i*1_100_000_000+quiet]
+                        for i in range(5)
+                        for seen, quiet in ((1_000_000, 0), (1_004_000_000, 998_000_000))]
+                if row["id"] != "channel-synchronization":
+                    row["stdout_line_first_byte_observations_ns"] = row["stdout_line_observations_ns"]
+
+            def write_rows(rows):
+                (out/"behavior/behavior.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
+
+            write_rows(behavior_rows)
+            admitted["line-filters"] = dict(git_blob=pinned["line-filters"]["upstream_blob"],
+                                            go_sha256=pinned["line-filters"]["go_source_sha256"])
+            result = m.tutorial_behavior(out, admitted, {"hello-world"})
+            self.assertEqual(result["default_admitted_without_no_input_or_causal_proof"], ["line-filters"])
+            self.assertEqual(result["default_three_way_verified"], len(allowed)+3)
+            self.assertEqual(set(result["default_three_way_causal"]), set(behavior["CASES"]))
+            self.assertEqual(set(result["default_three_way_exact"]), allowed)
+            pool_row = next(r for r in behavior_rows if r["id"] == "worker-pools")
+            stem = f"{pool_row['profile']}.{pool_row['trial']}"
+            infeasible = b"".join(f"worker {w} started  job {j}\nworker {w} finished job {j}\n".encode()
+                                  for j, w in ((3, 1), (1, 2), (2, 2), (4, 1), (5, 3)))
+            pool_row.update(write_streams("behavior", "worker-pools", stem, infeasible))
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "no shared FIFO receive schedule for job 3 on worker 1"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            pool_row.update(write_streams("behavior", "worker-pools", stem, native["worker-pools"]))
+            write_rows(behavior_rows[:-1])
+            with self.assertRaisesRegex(ValueError, "missing causal"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            changed = next(r for r in behavior_rows if r["id"] == "waitgroups")
+            changed["compiler_sha256"] = h(b"stale compiler")
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "did not verify at this compiler"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            changed["compiler_sha256"] = compiler
+            del changed["stdout_line_observations_ns"]
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "missing or incomplete per-line timing"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            altered = ([45_000_000, 30_000_000], [1_004_000_000, 30_000_000])
+            for sample in altered:
+                changed["stdout_line_observations_ns"] = [*good_times[:5], sample, *good_times[6:]]
+                changed["stdout_line_first_byte_observations_ns"] = changed["stdout_line_observations_ns"]
+                write_rows(behavior_rows)
+                with self.assertRaisesRegex(ValueError, "worker 1 completed too soon"):
+                    m.tutorial_behavior(out, admitted, {"hello-world"})
+            changed["stdout_line_observations_ns"] = good_times
+            del changed["stdout_line_first_byte_observations_ns"]
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "missing or incomplete first-byte line timing"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            changed["stdout_line_first_byte_observations_ns"] = good_times
+            channel = next(r for r in behavior_rows if r["id"] == "channel-synchronization")
+            prior = channel.pop("stdout_prefix_observation_ns")
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "missing opening prefix timing"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            channel["stdout_prefix_observation_ns"] = prior
+            suffix = channel.pop("stdout_first_suffix_observation_ns")
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "missing first suffix byte timing"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            channel["stdout_first_suffix_observation_ns"] = [2_000_000, 1_500_000]
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "opening prefix completed too soon"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            channel["stdout_first_suffix_observation_ns"] = suffix
+            pool = next(r for r in behavior_rows if r["id"] == "worker-pools")
+            prior = pool["stdout_line_first_byte_observations_ns"]
+            pool["stdout_line_first_byte_observations_ns"] = [prior[0], [45_000_000, 30_000_000], *prior[2:]]
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "job 1 on worker 1 completed too soon"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            pool["stdout_line_first_byte_observations_ns"] = prior
+            stdout = native["waitgroups"].splitlines(keepends=True)
+            stdout[0], stdout[5] = stdout[5], stdout[0]
+            changed.update(write_streams("behavior", "waitgroups", f"{changed['profile']}.{changed['trial']}",
+                                         b"".join(stdout)))
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "completion not causal"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+
     def test_partial_failure_artifacts_and_cache_exclusion(self):
         collect = runpy.run_path(str(p.with_name("collect_tutorial.py")))["collect"]
         with tempfile.TemporaryDirectory() as t:
@@ -211,6 +611,32 @@ class Reports(unittest.TestCase):
             files = {f.relative_to(dest/"heap").as_posix() for f in (dest/"heap").rglob("*") if f.is_file()}
             self.assertEqual(files, {"results.jsonl","summary.json","transcripts/generics/go.stdout"})
             self.assertEqual((dest/"heap/transcripts/generics/go.stdout").read_bytes(), b"raw\x00\xff")
+
+
+    def test_causal_collector_preserves_partial_receipts_without_runtime_artifacts(self):
+        collect = runpy.run_path(str(p.with_name("collect_tutorial.py")))["collect"]
+        with tempfile.TemporaryDirectory() as t:
+            source, dest = Path(t)/"work", Path(t)/"reports"
+            for name,value in (
+                ("transcripts/waitgroups/go.0.stdout",b"raw\xff"),
+                ("transcripts/waitgroups/release.1.stderr",b""),
+                ("transcripts/waitgroups/go.2.stdout",b"unexpected trial"),
+                ("transcripts/waitgroups/target",b"never archive"),
+                ("native-tools/go",b"unwanted"),
+            ):
+                f = source/name
+                f.parent.mkdir(parents=True,exist_ok=True)
+                f.write_bytes(value)
+            (source/"transcripts/waitgroups/debug.0.stdout").symlink_to(source/"native-tools/go")
+            with self.assertRaisesRegex(ValueError,"incomplete"):
+                collect("behavior",source,dest)
+            good = {"transcripts/waitgroups/go.0.stdout","transcripts/waitgroups/release.1.stderr"}
+            self.assertEqual({f.relative_to(dest).as_posix() for f in dest.rglob("*") if f.is_file()},good)
+            (source/"behavior.jsonl").write_bytes(b"row\n")
+            collect("behavior",source,dest)
+            self.assertEqual({f.relative_to(dest).as_posix() for f in dest.rglob("*") if f.is_file()},
+                             good|{"behavior.jsonl"})
+            self.assertEqual((dest/"transcripts/waitgroups/go.0.stdout").read_bytes(),b"raw\xff")
 
 
 if __name__ == "__main__":

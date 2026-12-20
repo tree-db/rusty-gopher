@@ -23,6 +23,12 @@ def collect(profile, source, dest):
     if profile == "all":
         source = source/"replay-default"
         expected = ("admission.jsonl", "native.jsonl")
+    elif profile == "behavior":
+        expected = ("behavior.jsonl",)
+        for p in sorted((source/"transcripts").glob("*/*")):
+            slug = p.parent.name
+            if re.fullmatch(r"[a-z0-9-]+", slug) and re.fullmatch(r"(go|debug|release)\.[01]\.(stdout|stderr)", p.name):
+                copy(p, dest/"transcripts"/slug/p.name)
     else:
         expected = ("results.jsonl", "summary.json")
         for p in sorted((source/"transcripts").glob("*/*")):
@@ -36,7 +42,7 @@ def collect(profile, source, dest):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=("all", "default", "heap"))
+    parser.add_argument("profile", choices=("all", "default", "heap", "behavior"))
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()

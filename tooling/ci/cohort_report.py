@@ -1,6 +1,7 @@
 """Count the expected rows, distinguish refusals from failures, preserve previous wins."""
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
@@ -38,7 +39,7 @@ def allowed_go_load(row):
         for line in lines)
 
 
-def tutorial(out):
+def tutorial(out, with_behavior=False):
     baseline = tsv(ROOT/"audits/go-by-example/coverage-b728bb0/ledger.tsv")
     read = lambda name: [json.loads(l) for l in (out/name).read_text().splitlines()]
     a, n = read("admission.jsonl"), read("native.jsonl")
@@ -57,8 +58,90 @@ def tutorial(out):
     require(len(n) == len(admitted) and {x["id"] for x in n} == admitted, "missing native results")
     require(all(x["status"] in {"verified","both-build-not-run"} for x in n), "native build or runtime failure")
     print(f"85 unchanged programs: {len(admitted)} admitted; native {dict(Counter(x['status'] for x in n))}")
-    return {"admission":dict(Counter(x["status"] for x in a)),
-            "native":dict(Counter(x["status"] for x in n))}
+    report = {"admission":dict(Counter(x["status"] for x in a)),
+              "native":dict(Counter(x["status"] for x in n))}
+    if with_behavior:
+        report["runtime"] = tutorial_behavior(out, {r["id"]: r for r in a if r["id"] in admitted},
+                                              {r["id"] for r in n if r["status"] == "verified"})
+    return report
+
+
+def tutorial_behavior(out, admitted, broad_exact):
+    replay = runpy.run_path(str(ROOT/"tooling/ci/tutorial_behavior.py"))
+    cases, profiles, trials = (replay[k] for k in ("CASES", "PROFILES", "TRIALS"))
+    digest = (out/"compiler-sha256").read_text().strip()
+    require(re.fullmatch("[0-9a-f]{64}", digest), "missing compiler identity")
+    paths = ROOT/"audits/go-by-example/batch-safe-run.txt"
+    allowed = {line.split()[1] for line in paths.read_text().splitlines() if line.startswith("default ")}
+    summary = json.loads((out/"default/summary.json").read_text())
+    require(summary["compiler_sha256"] == digest and summary["compiler_unchanged"]
+            and summary["upstream_commit"] == replay["PIN"] and summary["profile"] == "default"
+            and len(summary["selected"]) == len(allowed) and set(summary["selected"]) == allowed,
+            "exact tutorial batch provenance mismatch")
+    exact = [json.loads(l) for l in (out/"default/results.jsonl").read_text().splitlines()]
+    require(len(exact) == len(allowed) and {r["id"] for r in exact} == allowed,
+            "incomplete exact tutorial batch")
+
+    def source_matches(row, expected):
+        return row.get("git_blob") == expected["git_blob"] and row.get("go_sha256") == expected["go_sha256"]
+
+    def stream(stem, suffix, receipt):
+        path = Path(str(stem) + "." + suffix)
+        raw = path.read_bytes()
+        require(hashlib.sha256(raw).hexdigest() == receipt[suffix+"_sha256"],
+                f"{path}: transcript digest mismatch")
+        return raw
+
+    for row in exact:
+        slug = row["id"]
+        outcomes = row["native"]["outcomes"]
+        require(slug in admitted and row["profile"] == "default" and row["status"] == "verified"
+                and row["native"]["status"] == "verified" and row["admission"]["status"] == "admitted"
+                and source_matches(row["admission"], admitted[slug])
+                and source_matches(row["native"], admitted[slug])
+                and set(outcomes) == set(profiles) and outcomes["go"]["exit"] == 0
+                and all(outcomes[p] == outcomes["go"] for p in profiles),
+                f"{slug}: exact replay did not match paired default profiles")
+        for profile, receipt in outcomes.items():
+            for suffix in ("stdout", "stderr"):
+                stream(out/"default/transcripts"/slug/profile, suffix, receipt)
+
+    seen = set()
+    expected = {(slug, p, i) for slug in cases for p in profiles for i in range(trials)}
+    timed = runpy.run_path(str(ROOT/"scripts/verify/verify-timed-workers.py"))
+    pools = runpy.run_path(str(ROOT/"scripts/verify/verify-native-worker-pool.py"))
+    behavior_data = (out/"behavior/behavior.jsonl").read_bytes()
+    for line in behavior_data.splitlines():
+        row = json.loads(line)
+        slug, profile, trial = key = (row["id"], row["profile"], row["trial"])
+        require(key in expected and key not in seen, f"unexpected or duplicate causal replay {key}")
+        require(slug in admitted and row["oracle"] == cases[slug] and row["outcome"] == "verified"
+                and row["compiler_sha256"] == digest and row["upstream"] == replay["PIN"]
+                and source_matches({**row, "go_sha256": row["source_sha256"]}, admitted[slug])
+                and row["exit"] == 0 and type(row["elapsed_ns"]) is int,
+                f"{key}: causal replay did not verify at this compiler and source")
+        seen.add(key)
+        stem = out/"behavior/transcripts"/slug/f"{profile}.{trial}"
+        raw = stream(stem, "stdout", row)
+        err = stream(stem, "stderr", row)
+        if slug == "worker-pools":
+            require(not err, f"{key}: unexpected stderr")
+            pools["trace"](raw, False, row["elapsed_ns"])
+        else:
+            timed["observe"](slug, (row["exit"], raw, err), row["elapsed_ns"]/1e9)
+        replay["validate_causal_timing"](slug, raw, row, row["elapsed_ns"])
+    require(seen == expected, f"missing causal Rust or Go trials: {sorted(expected-seen)}")
+    runtime = allowed | set(cases)
+    report = {"cohort": 85, "scope": "no-input exact and causal; input-aware union is runtime-union.json",
+              "default_three_way_exact": sorted(allowed),
+              "default_three_way_exact_count": len(allowed), "default_three_way_causal": sorted(cases),
+              "default_three_way_causal_count": len(cases), "default_three_way_verified": len(runtime),
+              "causal_receipts_sha256": hashlib.sha256(behavior_data).hexdigest(),
+              "broad_default_debug_exact_only_rows": sorted(broad_exact - runtime),
+              "default_admitted_without_no_input_or_causal_proof": sorted(set(admitted)-runtime)}
+    print(f"Default no-input or causal scope on this compiler: {len(runtime)}/85 "
+          f"({len(allowed)}/85 exact three-way, {len(cases)}/85 causal three-way).")
+    return report
 
 
 def native_coverage(passed, native, paired):
@@ -273,10 +356,13 @@ if __name__ == "__main__":
     p.add_argument("lane", choices=["tutorial","fixed-27"])
     p.add_argument("reports", type=Path)
     p.add_argument("--stock-codec-focus", action="store_true", help="add the reviewed stock codec Go-reference sidecar")
+    p.add_argument("--with-behavior", action="store_true", help="also require current three-way tutorial archives")
     a = p.parse_args()
     if a.stock_codec_focus and a.lane != "fixed-27":
         p.error("--stock-codec-focus requires fixed-27")
-    counts = (tutorial if a.lane == "tutorial" else fixed)(a.reports)
+    if a.with_behavior and a.lane != "tutorial":
+        p.error("--with-behavior only applies to tutorial reports")
+    counts = tutorial(a.reports, a.with_behavior) if a.lane == "tutorial" else fixed(a.reports)
     (a.reports/"counts.json").write_text(json.dumps(counts, indent=2, sort_keys=True)+"\n")
     if a.stock_codec_focus:
         stock_codec_focus(a.reports)
