@@ -12,7 +12,6 @@ const (
 	stringIndexAny
 	stringUnicodeIsSpace
 	stringRuneCount
-	stringBorrowedRuneCount
 )
 
 func (c *Compiler) addStringScans(features []string) []string {
@@ -26,7 +25,6 @@ func (c *Compiler) addStringScans(features []string) []string {
 		{stringIndexAny, "strings.IndexAny", stringIndexAnyRuntime},
 		{stringUnicodeIsSpace, "unicode.IsSpace", unicodeIsSpaceRuntime},
 		{stringRuneCount, "unicode/utf8.RuneCountInString", stringRuneCountRuntime},
-		{stringBorrowedRuneCount, "borrowed byte rune count", borrowedRuneCountRuntime},
 	} {
 		if c.stringScans&a.use != 0 {
 			features = append(features, strconv.Quote(a.name))

@@ -59,7 +59,7 @@ func (e Emitter) emitBorrowedRuneCount(n *ast.CallExpr) string {
 				return ""
 			}
 			e.c.usesStd, e.c.usesSlice = true, true
-			e.c.stringScans |= stringBorrowedRuneCount
+			e.c.usesBorrowedRuneCount = true
 			// eval computes the original view (including bounds) once, before
 			// acquiring a borrow. The borrow ends with this scalar result.
 			return "(" + e.eval(b, nil) + ").with_values(crate::go_std::bytes_rune_count)"
