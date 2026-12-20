@@ -1,0 +1,53 @@
+{
+  "schema": "rusty-gopher-go-testdir-cohort/v1",
+  "version": "go1.26.3",
+  "target": "linux/amd64",
+  "standard_go_recipe": "cmd/internal/testdir Test/<filename> plain // run (no directive flags, args, subdir cases, or build constraints)",
+  "goroot_license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_harness_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "cases": [
+    {
+      "name": "helloworld.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "c60aab2915331f83129dd28ae3bfe9f960054120b11acdf0e235a481a6141051",
+      "output_sha256": "853ff93762a06ddbf722c4ebe9ddd66d8f63ddaea97f521c3ecc20da7c976020"
+    },
+    {
+      "name": "varinit.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "1e88a94b9b4f430aa2c3160b9d700a88c0ef75f3095c9199e5085b6ebf051f9d",
+      "output_sha256": null
+    },
+    {
+      "name": "const8.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "32ea05656bb15925ac2aa6387de7c7bc6039c87a712a339b1f8f77ed25b8a032",
+      "output_sha256": null
+    },
+    {
+      "name": "decl.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "60713e67455409d54890c5a463b8775eade1b037ea6d9fed0a495cc7913f09dd",
+      "output_sha256": null
+    },
+    {
+      "name": "newexpr.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "da01bc091127e1a8d8dcd4447830fa99409e3f1ce8e1dfdefcbbda5c3bfbceda",
+      "output_sha256": null
+    },
+    {
+      "name": "intcvt.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "ed3bed5b3a17841303f98a552fc2871b433ddc775ddf4e6527570e7e0c94bf89",
+      "output_sha256": null
+    }
+  ],
+  "cohort": "targeted scalar print witness and independent language-smoke tranche; not part of fixed 26 or held-out five"
+}

@@ -12,6 +12,22 @@ import (
 // exact string element of a checked slice. The fallback handles raw bytes.
 const sharpQuoteOperand = "{ let raw = (%[1]s).bytes(); if std::str::from_utf8(raw).is_ok_and(|v| !v.contains(char::from_u32(0xfeff).unwrap())) && raw.iter().all(|&b| (b >= 32 || b == 9) && b != 0x60 && b != 0x7f) { _g_error_line.push(0x60); _g_error_line.extend_from_slice(raw); _g_error_line.push(0x60); } else { _g_error_line.extend(crate::go_string::go_quote(&(%[1]s))); } } "
 
+func (e Emitter) appendNominalDecimal(pre, out *strings.Builder, call *ast.CallExpr, x ast.Expr, slot string, d formatDirective) bool {
+	if !e.production() || e.example || e.genericName != "" || d.verb != 'd' || d.decimalPadding != 0 ||
+		!e.plainNominalDecimal(e.p.Info.TypeOf(x)) {
+		return false
+	}
+	f := e.c.standardImportedFunc(e.p, call)
+	if f == nil || f.Pkg().Path() != "fmt" || f.Pkg().Scope().Lookup(f.Name()) != f ||
+		f.Name() != "Sprintf" && e.exactWrappedErrorOp(call) != wrapFormat {
+		return false
+	}
+	e.checkStableScalarSnapshots(call.Args[1:], "nominal decimal formatting requires stable eager operands across sibling calls")
+	fmt.Fprintf(pre, "let %s = %s; ", slot, e.eval(x, nil))
+	fmt.Fprintf(out, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{}\", %s).unwrap(); } ", slot)
+	return true
+}
+
 func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 	return e.formatOutput(n, diagnostics, false)
 }
@@ -98,6 +114,9 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			cause = y
 			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
 			fmt.Fprintf(&b, "match &%s { Some(e)=>_g_error_line.extend_from_slice(%s), None=>_g_error_line.extend_from_slice(b\"%%!w(<nil>)\") }; ", y, e.errorByteView("e"))
+			continue
+		}
+		if !diagnostics && !stdout && e.appendNominalDecimal(&pre, &b, n, x, y, d) {
 			continue
 		}
 		if wrapping {
