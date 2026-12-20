@@ -204,6 +204,24 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 	const prefix = "immediate scalar closure continuation requires "
 	p := scopedRuntimeProof{e: e, prefix: prefix, follow: true, noCopy: true, functions: make(map[*types.Func]bool)}
 	facts := scopedSliceExtents(info, root)
+	rejectAffectedSliceStore := func(dst ast.Expr, affectedValue bool) {
+		for dst != nil {
+			switch x := ast.Unparen(dst).(type) {
+			case *ast.IndexExpr:
+				if t := info.TypeOf(x.X); t != nil {
+					if _, slice := types.Unalias(t).Underlying().(*types.Slice); slice && (affectedValue || depends(x)) {
+						// Extent proofs say nothing about shared backing storage.
+						e.reject(x, prefix+"slice stores independent of the captured write")
+					}
+				}
+				dst = x.X
+			case *ast.SelectorExpr:
+				dst = x.X
+			default:
+				return
+			}
+		}
+	}
 	walk(func(n ast.Node) bool {
 		controlled := affectedControl(n)
 		switch x := n.(type) {
@@ -216,8 +234,23 @@ func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.F
 				e.checkScopedArithmeticOperand(n, prefix)
 			}
 		case *ast.AssignStmt:
+			stored := controlled
+			for _, rhs := range x.Rhs {
+				stored = stored || depends(rhs)
+			}
+			for _, dst := range x.Lhs {
+				rejectAffectedSliceStore(dst, stored)
+			}
 			if controlled || len(x.Rhs) == 1 && depends(x.Rhs[0]) {
 				e.checkScopedArithmeticOperand(n, prefix)
+			}
+		case *ast.IncDecStmt:
+			rejectAffectedSliceStore(x.X, controlled)
+		case *ast.RangeStmt:
+			if x.Tok == token.ASSIGN {
+				stored := controlled || !e.unevaluatedIndexArrayRange(x) && depends(x.X)
+				rejectAffectedSliceStore(x.Key, stored)
+				rejectAffectedSliceStore(x.Value, stored)
 			}
 		case *ast.IndexExpr:
 			if (controlled || depends(x.X) || depends(x.Index)) && !defaultIntPackageStaticIndex(info, x) {

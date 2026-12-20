@@ -253,7 +253,7 @@ func (p *scopedRuntimeProof) inspect(root ast.Node, helper bool) {
 			}
 			p.e.checkScopedArrayStackCells(x, p.prefix, &stackCells)
 		}
-		p.e.markScopedRuntimeSkippedChildren(skip, n, !p.follow)
+		p.e.markScopedRuntimeSkippedChildren(skip, n, true)
 		p.e.checkScopedArithmeticOperand(n, p.prefix)
 		switch x := n.(type) {
 		case *ast.IndexExpr:

@@ -14,7 +14,7 @@ sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
 arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
-continuation=(continue-div continue-index continue-shift continue-helper continue-range continue-switch continue-return continue-return-independent continue-search-div continue-guard-trap continue-guard-break continue-guard-continue continue-guard-helper continue-affected-copy continue-guard-and continue-guard-or continue-later-search continue-paren-search continue-safe continue-before bounds-stack)
+continuation=(continue-div continue-index continue-shift continue-helper continue-range continue-switch continue-return continue-return-independent continue-search-div continue-guard-trap continue-guard-break continue-guard-continue continue-guard-helper continue-affected-copy continue-guard-and continue-guard-or continue-later-search continue-paren-search continue-alias-store closure-dead-if closure-live-if-init continue-safe continue-before bounds-stack)
 for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal bounds-array bounds-helper-div bounds-helper-transitive bounds-helper-safe bounds-ordinary bounds-indirect bounds-fixed bounds-rebound "${arithmetic[@]}" "${continuation[@]}"; do
   mkdir -- "$w/$c"
   printf 'module example.invalid/immediate-closure\n\ngo 1.26.3\n' >"$w/$c/go.mod"
@@ -312,6 +312,18 @@ package main
 import "sort"
 func main(){d:=1; func(){d=0}(); found:=sort.Search(1,(func(i int)bool{return 1/d>0})); println(found)}
 EOF
+cat >"$w/continue-alias-store/main.go" <<'EOF'
+package main
+func main(){x:=1; a:=make([]int,1); a[0]=1; b:=a; func(){x=0}(); a[0]=x; println(1/b[0])}
+EOF
+cat >"$w/closure-dead-if/main.go" <<'EOF'
+package main
+func main(){i:=0;func(){if false {println(7/i)}; if true {println(1)} else {println(7/i)}}()}
+EOF
+cat >"$w/closure-live-if-init/main.go" <<'EOF'
+package main
+func main(){i:=0;func(){if j:=7/i; false {println(j)}; println(1)}()}
+EOF
 cat >"$w/continue-affected-copy/main.go" <<'EOF'
 package main
 func main(){s:="a"; b:=make([]byte,1); b[0]=1; c:=b; func(){s="\x00"}(); copy(b,s); println(9/c[0])}
@@ -380,7 +392,7 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
   gs=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || gs=$?
   case "$c" in
-    arith-*-div|arith-*-rem|continue-div|continue-helper|continue-range|continue-switch|continue-return|continue-search-div|continue-guard-trap|continue-guard-break|continue-guard-continue|continue-guard-helper|continue-affected-copy|continue-guard-and|continue-guard-or|continue-later-search|continue-paren-search)
+    arith-*-div|arith-*-rem|continue-div|continue-helper|continue-range|continue-switch|continue-return|continue-search-div|continue-guard-trap|continue-guard-break|continue-guard-continue|continue-guard-helper|continue-affected-copy|continue-guard-and|continue-guard-or|continue-later-search|continue-paren-search|continue-alias-store|closure-live-if-init)
       test "$gs" = 2; test ! -s "$w/$c.go.stdout"
       printf 'panic: runtime error: integer divide by zero\n' | cmp - "$w/$c.go.stderr"
       ;;
@@ -431,7 +443,7 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
         $c != capacity-explicit && $c != capacity-hidden && $c != len-plain && $c != len-shadow &&
         $c != search-predicate-param && $c != search-predicate-local && $c != arith-safe && $c != arith-ordinary &&
         $c != bounds-fixed && $c != bounds-ordinary && $c != bounds-helper-safe &&
-        $c != continue-safe && $c != continue-before && $c != continue-return-independent ]]; then
+        $c != continue-safe && $c != continue-before && $c != continue-return-independent && $c != closure-dead-if ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case "$c" in
@@ -477,6 +489,9 @@ with open(sys.argv[1], encoding="utf-8") as data:
     }
 PY
         ;;
+      closure-live-if-init)
+        grep -Fq 'immediate scalar closures require a proved nonzero integer divisor' "$w/$c.translate.err"
+        ;;
       continue-*)
         [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
         python3 -IB - "$w/$c.translate.err" "$w/$c/main.go" "$c" <<'PYREG'
@@ -499,6 +514,7 @@ needle, reason = {
     "continue-guard-or": ("z>", "a proved nonzero integer divisor"),
     "continue-later-search": ("func(i", "Search predicates independent of the captured write"),
     "continue-paren-search": ("func(i", "Search predicates independent of the captured write"),
+    "continue-alias-store": ("a[0]=x", "slice stores independent of the captured write"),
     "continue-guard-break": ("break", "control flow independent of the captured write"),
     "continue-guard-continue": ("continue", "control flow independent of the captured write"),
 }[sys.argv[3]]
@@ -620,3 +636,5 @@ test ! -s "$w/continue-before.go.stdout"
 printf '4\n0\n' | cmp - "$w/continue-before.go.stderr"
 test ! -s "$w/continue-return-independent.go.stdout"
 printf '0\n3\n' | cmp - "$w/continue-return-independent.go.stderr"
+test ! -s "$w/closure-dead-if.go.stdout"
+printf '1\n' | cmp - "$w/closure-dead-if.go.stderr"
