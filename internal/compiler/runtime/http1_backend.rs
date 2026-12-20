@@ -1,4 +1,7 @@
-use super::{Reply, Request, Route, Routes};
+use super::{ContextPlan, Reply, Request, Route, Routes};
+use std::cell::RefCell;
+use std::io::Write as _;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::header::{CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, HOST, X_CONTENT_TYPE_OPTIONS};
 use hyper::server::conn::http1;
@@ -138,7 +141,7 @@ mod protocol_tests {
     }
 }
 
-fn handle(request: HttpRequest<Incoming>, routes: &Routes<'_>) -> HttpResponse<ReplyBody> {
+fn reject_request(request: &HttpRequest<Incoming>) -> Option<HttpResponse<ReplyBody>> {
     let head = request.method() == Method::HEAD;
     // Ordinary HTTP/1.x profile. CONNECT, upgrades and malformed request
     // lines aren't supported application forms. Hyper retains parser duties.
@@ -147,25 +150,128 @@ fn handle(request: HttpRequest<Incoming>, routes: &Routes<'_>) -> HttpResponse<R
         request.headers().get_all(HOST).iter().map(|v| v.as_bytes()),
         require_host,
     ) {
-        return closed_protocol_reply(400, Some("text/plain; charset=utf-8"), body, head);
+        return Some(closed_protocol_reply(400, Some("text/plain; charset=utf-8"), body, head));
     }
     // The rolling proof accepts body-free requests. Hyper's Incoming knows
     // whether framing promised bytes; unknown-length bodies are not read.
     if request.body().size_hint().exact() != Some(0) {
-        return http_reply(Reply::error(501, b"request bodies are outside the HTTP/1 probe profile\n"), head);
+        return Some(http_reply(Reply::error(501, b"request bodies are outside the HTTP/1 probe profile\n"), head));
     }
     if unsupported_stock_expect(request.headers().get(EXPECT).map(|v| v.as_bytes())) {
-        return closed_protocol_reply(417, None, b"", head);
+        return Some(closed_protocol_reply(417, None, b"", head));
     }
     // The default Go http.Server answers general OPTIONS before calling
     // ServeMux. This is only the body-free asterisk form, not OPTIONS /path.
     if request.method() == Method::OPTIONS && request.uri().path() == "*" {
-        return http_reply(Reply { status: 200, body: Vec::new(), mime: None, nosniff: false }, false);
+        return Some(http_reply(Reply { status: 200, body: Vec::new(), mime: None, nosniff: false }, false));
     }
+    None
+}
+
+fn handle(request: HttpRequest<Incoming>, routes: &Routes<'_>) -> HttpResponse<ReplyBody> {
+    if let Some(reply) = reject_request(&request) { return reply; }
+    let head = request.method() == Method::HEAD;
     let decoded = Request::from_headers(
         request.headers().iter().map(|(key, value)| (key.as_str(), value.as_bytes())),
     );
     http_reply(routes.dispatch(request.uri().path(), &decoded), head)
+}
+
+// A Context handler needs to see EOF without stopping Hyper's in-flight
+// response future. With half_close(true), Hyper itself intentionally leaves
+// the read side alone mid-request. Poll socket peek from that same task so a
+// body-free request remains the sole reader and no bytes are consumed.
+#[derive(Clone)]
+struct SharedTcp(Rc<RefCell<tokio::net::TcpStream>>);
+
+impl SharedTcp {
+    fn new(stream: tokio::net::TcpStream) -> Self {
+        Self(Rc::new(RefCell::new(stream)))
+    }
+
+    async fn peek(&self) -> io::Result<usize> {
+        let mut one = [0; 1];
+        std::future::poll_fn(|cx| {
+            self.0.borrow().poll_peek(cx, &mut ReadBuf::new(&mut one))
+        }).await
+    }
+}
+
+impl AsyncRead for SharedTcp {
+    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut *self.0.borrow_mut()).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for SharedTcp {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, src: &[u8]) -> Poll<io::Result<usize>> {
+        Pin::new(&mut *self.0.borrow_mut()).poll_write(cx, src)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut *self.0.borrow_mut()).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut *self.0.borrow_mut()).poll_shutdown(cx)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.0.borrow().is_write_vectored()
+    }
+
+    fn poll_write_vectored(self: Pin<&mut Self>, cx: &mut Context<'_>, src: &[io::IoSlice<'_>])
+        -> Poll<io::Result<usize>>
+    {
+        Pin::new(&mut *self.0.borrow_mut()).poll_write_vectored(cx, src)
+    }
+}
+
+fn stdout_line(parts: &[&[u8]]) {
+    let mut out = io::stdout().lock();
+    for part in parts {
+        let _ = out.write_all(part);
+    }
+    let _ = out.write_all(b"\n");
+}
+
+struct EndLog(&'static [u8]);
+impl Drop for EndLog {
+    fn drop(&mut self) { stdout_line(&[self.0]); }
+}
+
+async fn run_context(plan: &ContextPlan, stream: &SharedTcp) -> Reply {
+    stdout_line(&[plan.start]);
+    let _end = EndLog(plan.end);
+    let deadline = tokio::time::Instant::now() + Duration::from_nanos(plan.delay_ns);
+    let canceled = match tokio::time::timeout_at(deadline, stream.peek()).await {
+        Ok(Ok(0)) | Ok(Err(_)) => true,
+        Ok(Ok(_)) => {
+            // A visible next byte is not a cancellation. Do not eat it,
+            // monitor it repeatedly or change Hyper's request parsing.
+            tokio::time::sleep_until(deadline).await;
+            false
+        }
+        Err(_) => false,
+    };
+    if canceled {
+        stdout_line(&[plan.cancel_prefix, b" ", b"context canceled"]);
+        Reply::error(plan.cancel_status, b"context canceled\n")
+    } else {
+        Reply { status: 200, nosniff: false, body: plan.success.to_vec(), mime: plan.success_mime }
+    }
+}
+
+async fn handle_context(request: HttpRequest<Incoming>, routes: &Routes<'_>, stream: &SharedTcp)
+    -> HttpResponse<ReplyBody>
+{
+    if let Some(plan) = routes.context_plan(request.uri().path()) {
+        if let Some(reply) = reject_request(&request) { return reply; }
+        let head = request.method() == Method::HEAD;
+        http_reply(run_context(plan, stream).await, head)
+    } else {
+        handle(request, routes)
+    }
 }
 
 // Fixture transport, not a production listener API. Exactly one request per
@@ -427,12 +533,26 @@ fn serve_production(
                     .header_read_timeout(Duration::from_secs(5))
                     .max_headers(128)
                     .max_buf_size(64 * 1024);
-                let server = h1.serve_connection(
-                    TokioIo::new(stream),
-                    service_fn(|r| std::future::ready(Ok::<_, Infallible>(handle(r, &routes)))),
-                );
-                // Profile bound includes idle keep-alive and slow writers.
-                let _ = tokio::time::timeout(Duration::from_secs(60), server).await;
+                // Static route packages keep the original ready-response
+                // path, without the socket split/peek or async handler state.
+                if routes.uses_context() {
+                    h1.half_close(true);
+                    let io = SharedTcp::new(stream);
+                    let server = h1.serve_connection(
+                        TokioIo::new(io.clone()),
+                        service_fn(|r| async {
+                            Ok::<_, Infallible>(handle_context(r, &routes, &io).await)
+                        }),
+                    );
+                    let _ = tokio::time::timeout(Duration::from_secs(60), server).await;
+                } else {
+                    let server = h1.serve_connection(
+                        TokioIo::new(stream),
+                        service_fn(|r| std::future::ready(Ok::<_, Infallible>(handle(r, &routes)))),
+                    );
+                    // Profile bound includes idle keep-alive and slow writers.
+                    let _ = tokio::time::timeout(Duration::from_secs(60), server).await;
+                }
             });
             if let Some(max) = connection_budget {
                 test_tasks.push(task);

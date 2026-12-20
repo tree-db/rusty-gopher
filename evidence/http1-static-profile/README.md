@@ -7,3 +7,22 @@ On hosted Ubuntu the job uses the preinstalled Docker service in `--network none
 For the prior wrapped-fixture checkpoint, see the [37-case generated crate and provenance](recorded/50573672308/), including raw HEAD suffix, body-free Expect and Host, OPTIONS *, and transfer framing. Three more responses exercise the real production loop over concurrent and reused loopback connections. The [32-case archive](recorded/50572156069/) and [eight-case archive](recorded/50570580864/) are earlier checkpoints.
 
 Scope is the bounded body-free profile, not general parser equivalence. For malformed Host on a HEAD request, the adapter rejects and closes without emitting a body; it deliberately does not reproduce Go's raw pre-handler parser diagnostic bytes. Valid handler HEAD responses are separately verified to emit no payload. No claim for arbitrary parser reason phrases/framing, bodyful Expect, HTTP/2, CONNECT, or upgrade.
+
+## Independent Context extension
+
+With the Context extension present, the same hosted verifier also builds
+the unchanged Go by Example Context command and its exact emitted Rust
+counterpart in both native Rust profiles. It does not append a test shim
+to any Context binary. Once isolated, the ordinary wildcard listener is
+reachable only inside its own verified private loopback namespace. A
+caller-namespace negative control refuses before launching the command.
+
+A successful extended run writes a distinct `context.json` receipt,
+`generated-context/` output and `context-original-wildcard/{go,debug,release}/`
+raw transcripts. The receipt requires unchanged original and generated
+sources and matching full-close cancellation, write-half-close 500
+cancellation, and concurrent uncanceled timer 200 in all three profiles.
+It does not establish general Context, select, HTTP request-body, or
+pipelined cancellation support. The independent static receipt and its
+existing rows are retained even if the Context proof fails. This opt-in
+proof is not part of default Go by Example coverage.

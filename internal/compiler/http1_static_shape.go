@@ -26,6 +26,7 @@ type http1Handler struct {
 	body []http1Operation
 	bodyType string
 	headerEcho bool
+	context *http1ContextPlan
 }
 type http1Operation struct {
 	kind int // 0 static, 1 outer range, 2 values range, 3 formatted
@@ -34,7 +35,7 @@ type http1Operation struct {
 	fragments []http1Fragment
 }
 type http1Fragment struct { text string; variable int } // 1=name; 2=value
-type http1Matcher struct { info *types.Info; http, fmt *types.Package }
+type http1Matcher struct { info *types.Info; http, fmt, time *types.Package }
 
 func (m http1Matcher) obj(x ast.Expr) types.Object {
 	id, _ := ast.Unparen(x).(*ast.Ident)
@@ -139,6 +140,7 @@ func (m http1Matcher) handler(d *ast.FuncDecl, fn *types.Func) (http1Handler,boo
 		return http1Handler{},false
 	}
 	writer,request:=sig.Params().At(0),sig.Params().At(1)
+	if p,ok:=m.contextHandler(d,writer,request);ok { return http1Handler{context:p},true }
 	if len(d.Body.List)==1 {
 		if op,ok:=m.headerRange(d.Body.List[0],writer,request);ok {
 			return http1Handler{body:[]http1Operation{op},headerEcho:true},true
@@ -171,6 +173,7 @@ func bindHTTP1Static(files []*ast.File, info *types.Info) (*http1StaticPlan,erro
 			switch p.Imported().Path() {
 			case "net/http": m.http=p.Imported()
 			case "fmt": m.fmt=p.Imported()
+			case "time": m.time=p.Imported()
 			default: return nil,fmt.Errorf("other import %q",p.Imported().Path())
 			}
 			plan.imports[im]=true
@@ -212,6 +215,11 @@ func bindHTTP1Static(files []*ast.File, info *types.Info) (*http1StaticPlan,erro
 		plan.routes=append(plan.routes,http1Route{path,fn})
 	}
 	if len(plan.handlers)!=len(defs){return nil,fmt.Errorf("unregistered helper outside HTTP profile")}
+	if m.time!=nil {
+		var sawContext bool
+		for _,h:=range plan.handlers { sawContext = sawContext || h.context!=nil }
+		if !sawContext {return nil,fmt.Errorf("time only supported for a proved request-context handler")}
+	}
 	plan.declByFn=defs
 	return plan,nil
 }
