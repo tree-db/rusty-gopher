@@ -336,6 +336,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = literalRegexpFeature
 	case len(c.literalNumericCalls) != 0:
 		feature = literalNumericFeature
+	case len(c.privatePackageStrings) != 0:
+		feature = privatePackageStringFeature
 	default:
 		c.checkExplicitByteCapacity()
 		return
