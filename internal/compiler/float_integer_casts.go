@@ -15,6 +15,7 @@ const (
 	floatToSigned32
 	testSigned32ToFloat
 	floatToUnsigned32
+	float32ToInt
 )
 
 // This is an exact, intentionally closed profile. No dynamic float-to-
@@ -39,6 +40,9 @@ func typedStockFloatCast(p *Package, call *ast.CallExpr) stockFloatCast {
 			return unsigned64ToFloat
 		}
 	case types.Int, types.Int64:
+		if to.Kind() == types.Int && from.Kind() == types.Float32 {
+			return float32ToInt
+		}
 		if from.Kind() == types.Float64 {
 			return floatToSigned64
 		}
@@ -165,6 +169,13 @@ func (e Emitter) emitStockFloatCast(call *ast.CallExpr) string {
 		return "{ let _g_cast_f64: f64 = " + arg +
 			"; if _g_cast_f64 >= -9223372036854775808.0f64 && _g_cast_f64 < 9223372036854775808.0f64" +
 			" { _g_cast_f64 as i64 } else { i64::MIN } }"
+	case float32ToInt:
+		// Stock gc linux/amd64 v1 lowers int(float32) with CVTTSS2SQ.
+		// NaN and out-of-range operands yield signed integer indefinite,
+		// not Rust's saturating cast. A typed temporary evaluates once.
+		return "{ let _g_cast_f32: f32 = " + arg +
+			"; if _g_cast_f32 >= -9223372036854775808.0f32 && _g_cast_f32 < 9223372036854775808.0f32" +
+			" { _g_cast_f32 as i64 } else { i64::MIN } }"
 	case floatToUnsigned32:
 		// Pinned Go amd64 lowers uint32(f64) via CVTTSD2SIQ and
 		// consumes the low 32 bits. On invalid input the 64-bit
@@ -191,6 +202,7 @@ func (c *Compiler) stockFloatCastReceipt() []string {
 		{signed64ToFloat, "int/int64 to float64"},
 		{unsigned64ToFloat, "uint/uint64 to float64"},
 		{floatToSigned64, "float64 to int/int64"},
+		{float32ToInt, "float32 to int"},
 		{floatToSigned32, "float64 to int32"},
 		{floatToUnsigned32, "float64 to uint32"},
 		{testSigned32ToFloat, "locally declared int32 to float64 in tests"},
