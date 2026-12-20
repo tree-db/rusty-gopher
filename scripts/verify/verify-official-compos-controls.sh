@@ -138,5 +138,18 @@ func main() {
 }
 GO
 
+# The stock execution uses a nonzero input. Translation must still refuse
+# to move an evaluated comparison call past an unchecked sibling operation.
+refuse enclosing-order 'record pointer identity in enclosing operands mixes calls with potentially trapping operands' <<'GO'
+package main
+type item struct{ number int }
+func fresh() *item { println("fresh"); return &item{number: 4} }
+func check(d int) bool {
+    old := &item{number: 4}
+    return (8/d > 2) == (old != fresh())
+}
+func main() { println(check(2)) }
+GO
+
 # The scalar-only readable layout must still support private same-package calls.
 bash "$(dirname -- "${BASH_SOURCE[0]}")/verify-readable-private-bridge.sh" "$cli"

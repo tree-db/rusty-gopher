@@ -2506,7 +2506,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if identity := e.closedInitPointerIdentity(n, lt, rt); identity != "" { return identity }
 		scalarIdentity := scalarPointerElem(lt) != nil && scalarPointerElem(rt) != nil
-		if types.Identical(lt, rt) && (scalarIdentity || e.recursivePointer(lt) == nil && e.nonzeroPlainRecordPointer(lt)) {
+		if (scalarIdentity && types.Identical(lt, rt)) || e.plainRecordPointerIdentity(lt, rt) {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported scalar pointer comparison")
 			}
