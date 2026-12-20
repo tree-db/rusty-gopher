@@ -1,0 +1,218 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+)
+
+// The new lexical block can change an old value before an existing Rust
+// trapping operation. Follow only values known to depend on captured writes;
+// do not turn unrelated enclosing code into a closed command profile.
+func (e Emitter) checkImmediateScalarContinuation(stmt *ast.ExprStmt, lit *ast.FuncLit) {
+	info := e.p.Info
+	affected := map[*types.Var]bool{}
+	add := func(x ast.Expr, captured bool) bool {
+		for {
+			switch dst := ast.Unparen(x).(type) {
+			case *ast.IndexExpr:
+				x = dst.X
+			case *ast.SelectorExpr:
+				x = dst.X
+			default:
+				goto target
+			}
+		}
+	target:
+		id, _ := ast.Unparen(x).(*ast.Ident)
+		if id == nil {
+			return false
+		}
+		v, _ := info.ObjectOf(id).(*types.Var)
+		if v == nil || affected[v] || captured && v.Pos() >= lit.Pos() && v.Pos() < lit.End() {
+			return false
+		}
+		affected[v] = true
+		return true
+	}
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			for _, dst := range x.Lhs {
+				add(dst, true)
+			}
+		case *ast.IncDecStmt:
+			add(x.X, true)
+		case *ast.RangeStmt:
+			if x.Tok == token.ASSIGN {
+				add(x.Key, true)
+				add(x.Value, true)
+			}
+		}
+		return true
+	})
+	if len(affected) == 0 {
+		return
+	}
+	var root *ast.BlockStmt
+	var parents map[ast.Node]ast.Node
+	inLoop := false
+	for _, file := range e.p.Files {
+		if stmt.Pos() < file.Pos() || stmt.End() > file.End() {
+			continue
+		}
+		parents = parentNodes(file)
+		for n := parents[stmt]; n != nil && root == nil; n = parents[n] {
+			switch x := n.(type) {
+			case *ast.FuncDecl:
+				root = x.Body
+			case *ast.FuncLit:
+				root = x.Body
+			case *ast.ForStmt, *ast.RangeStmt:
+				inLoop = true // earlier statements can see a prior iteration's write
+			}
+		}
+		break
+	}
+	if root == nil {
+		e.reject(stmt, "immediate scalar closures require an audited lexical continuation")
+	}
+	depends := func(x ast.Expr) bool {
+		if x == nil {
+			return false
+		}
+		found := false
+		ast.Inspect(x, func(n ast.Node) bool {
+			if y, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(y) {
+				return false
+			}
+			switch y := n.(type) {
+			case *ast.Ident:
+				v, _ := info.Uses[y].(*types.Var)
+				found = found || affected[v]
+			case *ast.FuncLit:
+				return false
+			}
+			return !found
+		})
+		return found
+	}
+	// Follow straightforward value copies and assignments, including those
+	// whose condition is affected. Fixed point is conservative across joins.
+	walk := func(visit func(ast.Node) bool) {
+		skip := map[ast.Node]bool{stmt: true}
+		ast.Inspect(root, func(n ast.Node) bool {
+			if n == nil || skip[n] {
+				return false
+			}
+			switch x := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.RangeStmt:
+				if e.unevaluatedIndexArrayRange(x) {
+					skip[x.X] = true
+				}
+			}
+			if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+				return false
+			}
+			return (!inLoop && n.Pos() < stmt.End()) || visit(n)
+		})
+	}
+	affectedControl := func(n ast.Node) bool {
+		for child := n; parents[child] != nil && parents[child] != root; child = parents[child] {
+			switch x := parents[child].(type) {
+			case *ast.IfStmt:
+				if (child == x.Body || child == x.Else) && depends(x.Cond) {
+					return true
+				}
+			case *ast.ForStmt:
+				if (child == x.Body || child == x.Post) && depends(x.Cond) {
+					return true
+				}
+			case *ast.SwitchStmt:
+				if child == x.Body && depends(x.Tag) {
+					return true
+				}
+			case *ast.CaseClause:
+				for _, label := range x.List {
+					if depends(label) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	for changed := true; changed; {
+		changed = false
+		walk(func(n ast.Node) bool {
+			set := func(dst []ast.Expr, src []ast.Expr) {
+				dynamic := affectedControl(n)
+				for _, x := range src {
+					dynamic = dynamic || depends(x)
+				}
+				if dynamic {
+					for _, x := range dst {
+						changed = add(x, false) || changed
+					}
+				}
+			}
+			switch x := n.(type) {
+			case *ast.AssignStmt:
+				set(x.Lhs, x.Rhs)
+			case *ast.ValueSpec:
+				for _, id := range x.Names {
+					set([]ast.Expr{id}, x.Values)
+				}
+			case *ast.RangeStmt:
+				if !e.unevaluatedIndexArrayRange(x) {
+					set([]ast.Expr{x.Key, x.Value}, []ast.Expr{x.X})
+				}
+			case *ast.IncDecStmt:
+				set([]ast.Expr{x.X}, nil)
+			}
+			return true
+		})
+	}
+	const prefix = "immediate scalar closure continuation requires "
+	p := scopedRuntimeProof{e: e, prefix: prefix, follow: true, functions: make(map[*types.Func]bool)}
+	facts := scopedSliceExtents(info, root)
+	walk(func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.BinaryExpr:
+			if depends(x.Y) {
+				e.checkScopedArithmeticOperand(n, prefix)
+			}
+		case *ast.AssignStmt:
+			if len(x.Rhs) == 1 && depends(x.Rhs[0]) {
+				e.checkScopedArithmeticOperand(n, prefix)
+			}
+		case *ast.IndexExpr:
+			if (depends(x.X) || depends(x.Index)) && !defaultIntPackageStaticIndex(info, x) {
+				b, found := scopedExtentOf(info, x.X, facts)
+				i, constant := scopedBound(info, x.Index)
+				if !found || !constant || i >= b.length {
+					e.reject(x, prefix+"a proved in-bounds index")
+				}
+			}
+		case *ast.SliceExpr:
+			if (depends(x.X) || depends(x.Low) || depends(x.High) || depends(x.Max)) && !scopedSliceInBounds(info, x, facts) {
+				e.reject(x, prefix+"proved slice bounds")
+			}
+		case *ast.TypeAssertExpr:
+			if depends(x.X) {
+				e.reject(x, prefix+"no type assertions")
+			}
+		case *ast.CallExpr:
+			relevant := depends(x.Fun)
+			for _, arg := range x.Args {
+				relevant = relevant || depends(arg)
+			}
+			if relevant {
+				p.call(x, true)
+			}
+		}
+		return true
+	})
+}

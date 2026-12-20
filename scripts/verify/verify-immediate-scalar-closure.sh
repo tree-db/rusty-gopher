@@ -13,7 +13,9 @@ mkdir -- "$w/tools" "$w/home"
 sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic; do
+arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
+continuation=(continue-div continue-index continue-shift continue-helper continue-safe continue-before bounds-stack)
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal bounds-array bounds-helper-div bounds-helper-transitive bounds-helper-safe bounds-ordinary bounds-indirect bounds-fixed bounds-rebound "${arithmetic[@]}" "${continuation[@]}"; do
   mkdir -- "$w/$c"
   printf 'module example.invalid/immediate-closure\n\ngo 1.26.3\n' >"$w/$c/go.mod"
 done
@@ -92,11 +94,262 @@ package main
 func fail() { panic("bad") }
 func main(){ fail(); func(){ panic("ok") }() }
 EOF
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic; do
+cat >"$w/capacity-slice/main.go" <<'EOF'
+package main
+import "fmt"
+func sample(s string, n int) {
+    func() {
+        a := []byte(s)
+        a[0] = 42
+        fmt.Println(len(a[:n]))
+    }()
+}
+func main() { sample("abc", 4) }
+EOF
+cat >"$w/capacity-explicit/main.go" <<'EOF'
+package main
+import "fmt"
+func sample(s string, n int) {
+    func() {
+        a := make([]byte, 3, 8)
+        copy(a, []byte(s))
+        a[0] = 42
+        fmt.Println(len(a[:4]))
+    }()
+}
+func main() { sample("abc", 4) }
+EOF
+cat >"$w/capacity-hidden/main.go" <<'EOF'
+package main
+import "fmt"
+func sample(s string) {
+    func() {
+        n := len([]byte(s))
+        text := string([]byte(s))
+        fmt.Println(n, text)
+    }()
+}
+func main() { sample("abc") }
+EOF
+cat >"$w/len-parens/main.go" <<'EOF'
+package main
+func main() {
+    x := "abc"
+    func() {
+        println((len)(x))
+    }()
+}
+EOF
+cat >"$w/len-plain/main.go" <<'EOF'
+package main
+func main() {
+    x := "abc"
+    func() {
+        println(len(x))
+    }()
+}
+EOF
+cat >"$w/len-shadow/main.go" <<'EOF'
+package main
+func len(x string) int { return 9 }
+func main() {
+    x := "abc"
+    func() {
+        println((len)(x))
+    }()
+}
+EOF
+cat >"$w/search-captured-write/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    x := 0
+    y := x + sort.Search(1, func(i int) bool {
+        func() { x++ }()
+        return true
+    })
+    fmt.Println(x, y)
+}
+EOF
+cat >"$w/search-captured-direct/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    x := 0
+    y := x + sort.Search(1, func(i int) bool {
+        x++
+        return true
+    })
+    fmt.Println(x, y)
+}
+EOF
+cat >"$w/search-predicate-param/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    threshold := 3
+    found := sort.Search(4, func(i int) bool {
+        (func() { i += threshold - 2 })()
+        return i >= threshold
+    })
+    fmt.Println(threshold, found)
+}
+EOF
+cat >"$w/search-predicate-local/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    found := sort.Search(4, func(i int) bool {
+        local := i
+        func() { local += 1 }()
+        return local >= 3
+    })
+    fmt.Println(found)
+}
+EOF
+cat >"$w/search-nested-literal/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    found := sort.Search(4, func(i int) bool {
+        func() { func() { i++ }() }()
+        return i >= 3
+    })
+    fmt.Println(found)
+}
+EOF
+cat >"$w/search-stored-literal/main.go" <<'EOF'
+package main
+import ("fmt"; "sort")
+func main() {
+    found := sort.Search(4, func(i int) bool {
+        inc := func() { i++ }
+        inc()
+        return i >= 3
+    })
+    fmt.Println(found)
+}
+EOF
+for c in "${arithmetic[@]}"; do
+  if [[ $c == arith-ordinary ]]; then printf 'package main\nfunc main() { i := 2; println(8 / i); func() { println(7) }() }\n' >"$w/$c/main.go"; continue; fi
+  case "$c" in
+    arith-binary-div) body='i := 0; println(7 / i)';;
+    arith-binary-rem) body='i := 0; println(7 % i)';;
+    arith-assign-div) body='i := 0; v := 7; v /= i; println(v)';;
+    arith-assign-rem) body='i := 0; v := 7; v %= i; println(v)';;
+    arith-binary-left) body='i := -1; println(1 << i)';;
+    arith-binary-right) body='i := -1; println(1 >> i)';;
+    arith-assign-left) body='i := -1; v := 7; v <<= i; println(v)';;
+    arith-assign-right) body='i := -1; v := 7; v >>= i; println(v)';;
+    arith-safe) body='i := uint64(65); v := -9223372036854775808; b := 3; b <<= i; c := -4; c >>= i; println(v / -1, v % -1, b, c)';;
+  esac
+  printf 'package main\nfunc main() { func() { %s }() }\n' "$body" >"$w/$c/main.go"
+done
+cat >"$w/continue-div/main.go" <<'EOF'
+package main
+func main(){ d:=1; func(){d=0}(); println(7/d) }
+EOF
+cat >"$w/continue-index/main.go" <<'EOF'
+package main
+func main(){ i:=0; func(){i++}(); a:=[1]int{7}; println(a[i]) }
+EOF
+cat >"$w/continue-shift/main.go" <<'EOF'
+package main
+func main(){ n:=0; func(){n=-1}(); j:=n; println(7<<j) }
+EOF
+cat >"$w/continue-helper/main.go" <<'EOF'
+package main
+func div(d int) int {return 7/d}
+func main(){ d:=1; func(){d--}(); println(div(d)) }
+EOF
+cat >"$w/continue-safe/main.go" <<'EOF'
+package main
+func main(){ d:=1; func(){d=4}(); q:=2; println(d/2, 8/q) }
+EOF
+cat >"$w/continue-before/main.go" <<'EOF'
+package main
+func main(){ d:=2; println(8/d); func(){d=0}(); println(d) }
+EOF
+cat >"$w/bounds-stack/main.go" <<'EOF'
+package main
+func main(){func(){var x [2000000]int;println(x[0])}()}
+EOF
+cat >"$w/bounds-array/main.go" <<'EOF'
+package main
+func main() { func() { i := 2; x := [1]int{1}; println(x[i]) }() }
+EOF
+cat >"$w/bounds-helper-div/main.go" <<'EOF'
+package main
+func div(d int) int { return 7 / d }
+func main() { func() { println(div(0)) }() }
+EOF
+cat >"$w/bounds-helper-transitive/main.go" <<'EOF'
+package main
+func div(d int) int { return 7 / d }
+func call() int { return div(0) }
+func main() { func() { println(call()) }() }
+EOF
+cat >"$w/bounds-helper-safe/main.go" <<'EOF'
+package main
+func add(d int) int { return d + 1 }
+func half(d int) int { return add(d) / 2 }
+func main() { func() { println(half(7)) }() }
+EOF
+cat >"$w/bounds-ordinary/main.go" <<'EOF'
+package main
+func div(d int) int { return 7 / d }
+func main() { println(div(2)); func() { println(9) }() }
+EOF
+cat >"$w/bounds-indirect/main.go" <<'EOF'
+package main
+func add(d int) int { return d + 1 }
+func main() { func() { f := add; println(f(4)) }() }
+EOF
+cat >"$w/bounds-fixed/main.go" <<'EOF'
+package main
+func main() { func() { a := make([]byte, 2, 4); a[1] = 9; b := a[:4]; println(a[1], len(b), "ok"[1]) }() }
+EOF
+cat >"$w/bounds-rebound/main.go" <<'EOF'
+package main
+func main() { func() { a := make([]byte, 1, 4); a = nil; println(a[0]) }() }
+EOF
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal bounds-array bounds-helper-div bounds-helper-transitive bounds-helper-safe bounds-ordinary bounds-indirect bounds-fixed bounds-rebound "${arithmetic[@]}" "${continuation[@]}"; do
   (cd "$w/$c" && go build -p 1 -o "$w/$c.go-bin" .)
   gs=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || gs=$?
   case "$c" in
+    arith-*-div|arith-*-rem|continue-div|continue-helper)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf 'panic: runtime error: integer divide by zero\n' | cmp - "$w/$c.go.stderr"
+      ;;
+    arith-*-left|arith-*-right|continue-shift)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf 'panic: runtime error: negative shift amount\n' | cmp - "$w/$c.go.stderr"
+      ;;
+    continue-index)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: index out of range [1] with length 1' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-stack)
+      test "$gs" = 0; test ! -s "$w/$c.go.stdout"
+      printf '0\n' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-array)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: index out of range [2] with length 1' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-helper-div)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: integer divide by zero' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-helper-transitive)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: integer divide by zero' | cmp - "$w/$c.go.stderr"
+      ;;
+    bounds-rebound)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf '%s\n' 'panic: runtime error: index out of range [0] with length 0' | cmp - "$w/$c.go.stderr"
+      ;;
     trap-helper) test "$gs" = 2
                  printf '123\n' | cmp - "$w/$c.go.stdout"
                  printf 'panic: runtime error: index out of range [2] with length 1\n' | cmp - "$w/$c.go.stderr";;
@@ -112,10 +365,124 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
   rm -- "$w/$c.go-bin"
   status=0
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
-  if [[ $c != original && $c != live && $c != shadow-panic && $c != sequenced && $c != terminal-panic && $c != sequenced-predicate ]]; then
+  if [[ $c != original && $c != live && $c != shadow-panic && $c != sequenced && $c != terminal-panic && $c != sequenced-predicate &&
+        $c != capacity-explicit && $c != capacity-hidden && $c != len-plain && $c != len-shadow &&
+        $c != search-predicate-param && $c != search-predicate-local && $c != arith-safe && $c != arith-ordinary &&
+        $c != bounds-fixed && $c != bounds-ordinary && $c != bounds-helper-safe &&
+        $c != continue-safe && $c != continue-before ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case "$c" in
+      capacity-slice)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go", "line": 6, "column": 9,
+        "detail": "immediate scalar closures require a proved in-bounds index",
+    }
+PY
+        ;;
+      len-parens)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go", "line": 5, "column": 17,
+        "detail": "parenthesized builtin is not lowered with immediate scalar closure: len",
+    }
+PY
+        ;;
+      search-captured-write|search-captured-direct|search-nested-literal|search-stored-literal)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" "$c" <<'PY'
+import json
+import sys
+captured = "inline Search cannot rebind a captured variable"
+line, column, detail = {
+    "search-captured-write": (6, 18, captured),
+    "search-captured-direct": (6, 9, captured),
+    "search-nested-literal": (5, 18, "immediate scalar closure requires a simple local body"),
+    "search-stored-literal": (5, 25, captured),
+}[sys.argv[2]]
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go", "line": line, "column": column, "detail": detail,
+    }
+PY
+        ;;
+      continue-*)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" "$w/$c/main.go" "$c" <<'PYREG'
+import json
+import sys
+from pathlib import Path
+needle, reason = {
+    "continue-div": ("d)", "a proved nonzero integer divisor"),
+    "continue-index": ("a[i]", "a proved in-bounds index"),
+    "continue-shift": ("j)", "a proved nonnegative shift count"),
+    "continue-helper": ("d}", "a proved nonzero integer divisor"),
+}[sys.argv[3]]
+source = Path(sys.argv[2]).read_text()
+assert source.count(needle) == 1
+pos = source.index(needle)
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go",
+        "line": source.count("\n", 0, pos) + 1, "column": pos - source.rfind("\n", 0, pos),
+        "detail": "immediate scalar closure continuation requires " + reason,
+    }
+PYREG
+        ;;
+      bounds-*)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" "$w/$c/main.go" "$c" <<'PY'
+import json
+import sys
+from pathlib import Path
+needle, reason = {
+    "bounds-array": ("x[i]", "a proved in-bounds index"),
+    "bounds-helper-div": ("d }", "a proved nonzero integer divisor"),
+    "bounds-helper-transitive": ("d }", "a proved nonzero integer divisor"),
+    "bounds-indirect": ("f(4)", "an audited direct call"),
+    "bounds-rebound": ("a[0]", "a proved in-bounds index"),
+    "bounds-stack": ("x [2000000]", "bounded fixed scalar array storage"),
+}[sys.argv[3]]
+source = Path(sys.argv[2]).read_text()
+assert source.count(needle) == 1
+pos = source.index(needle)
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go",
+        "line": source.count("\n", 0, pos) + 1, "column": pos - source.rfind("\n", 0, pos),
+        "detail": "immediate scalar closures require " + reason,
+    }
+PY
+        ;;
+      arith-*)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" "$w/$c/main.go" "$c" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+source = Path(sys.argv[2]).read_text()
+_, operand = list(re.finditer(r"\bi\b", source))
+pos = operand.start()
+reason = ("a proved nonzero integer divisor" if sys.argv[3].endswith(("-div", "-rem"))
+          else "a proved nonnegative shift count")
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go",
+        "line": source.count("\n", 0, pos) + 1, "column": pos - source.rfind("\n", 0, pos),
+        "detail": "immediate scalar closures require " + reason,
+    }
+PY
+        ;;
       trap-helper|trap-predicate) grep -Fq 'immediate scalar closure graph mixes calls with potentially trapping operands' "$w/$c.translate.err";;
       dynamic-panic|mixed-panic) grep -Fq 'immediate scalar closure panic requires a proved terminal lowering' "$w/$c.translate.err";;
     esac
@@ -146,3 +513,33 @@ printf '7 1\n45\n16 9\n16 9\n' | cmp - "$w/live.go.stderr"
 printf 'not builtin\n' | cmp - "$w/shadow-panic.go.stdout"
 printf '123\n98\n' | cmp - "$w/sequenced.go.stdout"
 printf '1\n2\n99\n' | cmp - "$w/sequenced-predicate.go.stdout"
+printf '4\n' | cmp - "$w/capacity-slice.go.stdout"
+printf '4\n' | cmp - "$w/capacity-explicit.go.stdout"
+printf '3 abc\n' | cmp - "$w/capacity-hidden.go.stdout"
+printf '3\n' | cmp - "$w/len-parens.go.stderr"
+printf '3\n' | cmp - "$w/len-plain.go.stderr"
+printf '9\n' | cmp - "$w/len-shadow.go.stderr"
+for c in capacity-slice capacity-explicit capacity-hidden; do test ! -s "$w/$c.go.stderr"; done
+for c in len-parens len-plain len-shadow; do test ! -s "$w/$c.go.stdout"; done
+printf '1 1\n' | cmp - "$w/search-captured-write.go.stdout"
+printf '1 1\n' | cmp - "$w/search-captured-direct.go.stdout"
+printf '3 2\n' | cmp - "$w/search-predicate-param.go.stdout"
+for c in search-predicate-local search-nested-literal search-stored-literal; do
+  printf '2\n' | cmp - "$w/$c.go.stdout"
+done
+for c in search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal; do
+  test ! -s "$w/$c.go.stderr"
+done
+test ! -s "$w/arith-safe.go.stdout"
+printf '%s\n' '-9223372036854775808 0 0 -1' | cmp - "$w/arith-safe.go.stderr"
+test ! -s "$w/arith-ordinary.go.stdout"
+printf '%b\n' '4\n7' | cmp - "$w/arith-ordinary.go.stderr"
+printf '%s\n' '9 4 107' | cmp - "$w/bounds-fixed.go.stderr"
+test ! -s "$w/bounds-fixed.go.stdout"
+printf '4\n' | cmp - "$w/bounds-helper-safe.go.stderr"
+printf '3\n9\n' | cmp - "$w/bounds-ordinary.go.stderr"
+printf '5\n' | cmp - "$w/bounds-indirect.go.stderr"
+test ! -s "$w/continue-safe.go.stdout"
+printf '2 4\n' | cmp - "$w/continue-safe.go.stderr"
+test ! -s "$w/continue-before.go.stdout"
+printf '4\n0\n' | cmp - "$w/continue-before.go.stderr"
