@@ -172,21 +172,8 @@ func (e Emitter) checkDefaultIntPackageOperands(body *ast.BlockStmt) {
 	info := e.p.Info
 	const prefix = "plain int package slots require "
 	ast.Inspect(body, func(n ast.Node) bool {
+		e.checkScopedArithmeticOperand(n, prefix)
 		switch x := n.(type) {
-		case *ast.BinaryExpr:
-			switch x.Op {
-			case token.QUO, token.REM:
-				e.checkDefaultIntPackageDivisor(x, x.Y)
-			case token.SHL, token.SHR:
-				e.checkDefaultIntPackageShift(x.Y)
-			}
-		case *ast.AssignStmt:
-			switch x.Tok {
-			case token.QUO_ASSIGN, token.REM_ASSIGN:
-				e.checkDefaultIntPackageDivisor(x.Lhs[0], x.Rhs[0])
-			case token.SHL_ASSIGN, token.SHR_ASSIGN:
-				e.checkDefaultIntPackageShift(x.Rhs[0])
-			}
 		case *ast.IndexExpr:
 			if !defaultIntPackageStaticIndex(info, x) {
 				e.reject(x, prefix+"a statically bounded array or constant-string index")
@@ -257,10 +244,39 @@ func defaultIntPackageStaticIndex(info *types.Info, x *ast.IndexExpr) bool {
 	return s != nil && s.Kind() == constant.String && i < int64(len(constant.StringVal(s)))
 }
 
-func (e Emitter) checkDefaultIntPackageDivisor(target, divisor ast.Expr) {
+// Admission profiles that unlock executable code must not expose unchecked
+// Rust traps on Go integer divisors and shift counts. The profile supplies its
+// own lifetime and decides independently which non-arithmetic traps to admit.
+func (e Emitter) checkScopedArithmetic(body ast.Node, prefix string) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		e.checkScopedArithmeticOperand(n, prefix)
+		return true
+	})
+}
+
+func (e Emitter) checkScopedArithmeticOperand(n ast.Node, prefix string) {
+	switch x := n.(type) {
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case token.QUO, token.REM:
+			e.checkScopedIntegerDivisor(x, x.Y, prefix)
+		case token.SHL, token.SHR:
+			e.checkScopedShiftCount(x.Y, prefix)
+		}
+	case *ast.AssignStmt:
+		switch x.Tok {
+		case token.QUO_ASSIGN, token.REM_ASSIGN:
+			e.checkScopedIntegerDivisor(x.Lhs[0], x.Rhs[0], prefix)
+		case token.SHL_ASSIGN, token.SHR_ASSIGN:
+			e.checkScopedShiftCount(x.Rhs[0], prefix)
+		}
+	}
+}
+
+func (e Emitter) checkScopedIntegerDivisor(target, divisor ast.Expr, prefix string) {
 	t := e.p.Info.TypeOf(target)
 	if t == nil {
-		e.reject(divisor, "plain int package slots require typed arithmetic")
+		e.reject(divisor, prefix+"typed arithmetic")
 	}
 	b, ok := types.Unalias(t).Underlying().(*types.Basic)
 	if !ok || b.Info()&types.IsInteger == 0 {
@@ -268,11 +284,11 @@ func (e Emitter) checkDefaultIntPackageDivisor(target, divisor ast.Expr) {
 	}
 	v := e.p.Info.Types[ast.Unparen(divisor)].Value
 	if v == nil || constant.ToInt(v).Kind() != constant.Int || constant.Sign(v) == 0 {
-		e.reject(divisor, "plain int package slots require a proved nonzero integer divisor")
+		e.reject(divisor, prefix+"a proved nonzero integer divisor")
 	}
 }
 
-func (e Emitter) checkDefaultIntPackageShift(count ast.Expr) {
+func (e Emitter) checkScopedShiftCount(count ast.Expr, prefix string) {
 	tv := e.p.Info.Types[ast.Unparen(count)]
 	if tv.Value != nil {
 		if v := constant.ToInt(tv.Value); v.Kind() == constant.Int && constant.Sign(v) >= 0 {
@@ -284,5 +300,5 @@ func (e Emitter) checkDefaultIntPackageShift(count ast.Expr) {
 			return
 		}
 	}
-	e.reject(count, "plain int package slots require a proved nonnegative shift count")
+	e.reject(count, prefix+"a proved nonnegative shift count")
 }

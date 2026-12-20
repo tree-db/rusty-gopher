@@ -88,6 +88,7 @@ func (c *Compiler) planClosedCommandBools(tests string) {
 			c.closedCommandBools = initial
 			for _, f := range p.Files {
 				e.checkPackageStateSiblingOrder(f, known, "unsupported")
+				e.checkScopedArithmetic(f, "mutable bool commands require ")
 			}
 		}
 	}

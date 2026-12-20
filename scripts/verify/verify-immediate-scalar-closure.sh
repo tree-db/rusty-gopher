@@ -13,7 +13,8 @@ mkdir -- "$w/tools" "$w/home"
 sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal; do
+arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal "${arithmetic[@]}"; do
   mkdir -- "$w/$c"
   printf 'module example.invalid/immediate-closure\n\ngo 1.26.3\n' >"$w/$c/go.mod"
 done
@@ -228,11 +229,34 @@ func main() {
     fmt.Println(found)
 }
 EOF
-for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal; do
+for c in "${arithmetic[@]}"; do
+  if [[ $c == arith-ordinary ]]; then printf 'package main\nfunc main() { i := 2; println(8 / i); func() { println(7) }() }\n' >"$w/$c/main.go"; continue; fi
+  case "$c" in
+    arith-binary-div) body='i := 0; println(7 / i)';;
+    arith-binary-rem) body='i := 0; println(7 % i)';;
+    arith-assign-div) body='i := 0; v := 7; v /= i; println(v)';;
+    arith-assign-rem) body='i := 0; v := 7; v %= i; println(v)';;
+    arith-binary-left) body='i := -1; println(1 << i)';;
+    arith-binary-right) body='i := -1; println(1 >> i)';;
+    arith-assign-left) body='i := -1; v := 7; v <<= i; println(v)';;
+    arith-assign-right) body='i := -1; v := 7; v >>= i; println(v)';;
+    arith-safe) body='i := uint64(65); v := -9223372036854775808; b := 3; b <<= i; c := -4; c >>= i; println(v / -1, v % -1, b, c)';;
+  esac
+  printf 'package main\nfunc main() { func() { %s }() }\n' "$body" >"$w/$c/main.go"
+done
+for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal "${arithmetic[@]}"; do
   (cd "$w/$c" && go build -p 1 -o "$w/$c.go-bin" .)
   gs=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || gs=$?
   case "$c" in
+    arith-*-div|arith-*-rem)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf 'panic: runtime error: integer divide by zero\n' | cmp - "$w/$c.go.stderr"
+      ;;
+    arith-*-left|arith-*-right)
+      test "$gs" = 2; test ! -s "$w/$c.go.stdout"
+      printf 'panic: runtime error: negative shift amount\n' | cmp - "$w/$c.go.stderr"
+      ;;
     trap-helper) test "$gs" = 2
                  printf '123\n' | cmp - "$w/$c.go.stdout"
                  printf 'panic: runtime error: index out of range [2] with length 1\n' | cmp - "$w/$c.go.stderr";;
@@ -250,7 +274,7 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
   if [[ $c != original && $c != live && $c != shadow-panic && $c != sequenced && $c != terminal-panic && $c != sequenced-predicate &&
         $c != capacity-explicit && $c != capacity-hidden && $c != len-plain && $c != len-shadow &&
-        $c != search-predicate-param && $c != search-predicate-local ]]; then
+        $c != search-predicate-param && $c != search-predicate-local && $c != arith-safe && $c != arith-ordinary ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case "$c" in
@@ -293,6 +317,26 @@ line, column, detail = {
 with open(sys.argv[1], encoding="utf-8") as data:
     assert json.load(data) == {
         "code": "unsupported", "path": "main.go", "line": line, "column": column, "detail": detail,
+    }
+PY
+        ;;
+      arith-*)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" "$w/$c/main.go" "$c" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+source = Path(sys.argv[2]).read_text()
+_, operand = list(re.finditer(r"\bi\b", source))
+pos = operand.start()
+reason = ("a proved nonzero integer divisor" if sys.argv[3].endswith(("-div", "-rem"))
+          else "a proved nonnegative shift count")
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go",
+        "line": source.count("\n", 0, pos) + 1, "column": pos - source.rfind("\n", 0, pos),
+        "detail": "immediate scalar closures require " + reason,
     }
 PY
         ;;
@@ -343,3 +387,7 @@ done
 for c in search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal; do
   test ! -s "$w/$c.go.stderr"
 done
+test ! -s "$w/arith-safe.go.stdout"
+printf '%s\n' '-9223372036854775808 0 0 -1' | cmp - "$w/arith-safe.go.stderr"
+test ! -s "$w/arith-ordinary.go.stdout"
+printf '%b\n' '4\n7' | cmp - "$w/arith-ordinary.go.stderr"
