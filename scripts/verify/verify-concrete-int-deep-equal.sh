@@ -16,6 +16,9 @@ package main
 
 import r "reflect"
 
+func mark(n int) int { println(n); return n }
+func take(a, b int, equal bool) { println(a, b, equal) }
+
 func main() {
 	var n, n2 []int
 	empty := []int{}
@@ -38,11 +41,12 @@ func main() {
 	a[1] = 7
 	println(r.DeepEqual(a, alias))
 	println(r.DeepEqual(a, equal))
+	take(mark(1), mark(2), r.DeepEqual(a, alias))
 }
 GO
 (cd "$scratch/source" && go build -o "$scratch/native" .)
 "$scratch/native" >"$out/go.stdout" 2>"$out/go.stderr"
-printf '%s\n' true false true true true false false true false true false | cmp - "$out/go.stderr"
+printf '%s\n' true false true true true false false true false true false 1 2 '1 2 true' | cmp - "$out/go.stderr"
 test ! -s "$out/go.stdout"
 "$cli" translate --source "$scratch/source" --package . --tests omit --postprocess none --out "$scratch/generated"
 cp -R "$scratch/source" "$out/source"

@@ -44,8 +44,11 @@ func TestConcreteIntDeepEqualPlan(t *testing.T) {
 			if c.usesConcreteIntDeepEqual {
 				t.Fatal("planning alone must not activate the emission guard")
 			}
+			e := Emitter{c: c, p: p}
+			if e.needsNativeOrderFence() != test.want {
+				t.Fatal("whole-call order preflight must follow the typed plan before emission")
+			}
 			if test.want {
-				e := Emitter{c: c, p: p}
 				for call := range plan.calls {
 					if got := e.emitConcreteIntDeepEqual(call); got == "" || !c.usesConcreteIntDeepEqual {
 						t.Fatalf("emitted equality must activate the capacity guard: %q", got)
