@@ -265,6 +265,7 @@ type Compiler struct {
 	benchmarkFixtureSelection      bool
 	testByteTableAppends            map[*ast.CallExpr]*types.Var
 	typedNilByteAppendOrder          bool
+	defaultFreshByteSpreadOrder     bool
 	sharpStringSliceOrder           bool
 	bytesLexCompareOrder     bool
 	wholeStaticByteAppends map[*ast.SliceExpr]bool

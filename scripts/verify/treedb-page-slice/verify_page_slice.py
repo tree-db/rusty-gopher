@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mode 'all': four unchanged TreeDB superblock roots plus independent wire, append, and freelist checks.
-Mode 'controls': six generated, upstream-independent Go differential controls.
+Mode 'controls': upstream-independent Go differential and fresh-spread order controls.
 Writes only to caller-specified, previously nonexistent, private run directory.
 Requires pinned Go 1.26.3 linux/amd64, Git, Cargo/rustc/cc available at build time.
 """
@@ -262,6 +262,53 @@ def controls():
         r=command(name+'-go',['go','test','-count=1','-v','.'],cwd=src)
         assert '--- PASS: TestGuard ' in r.stdout.decode()
         translate(name,src,'.',['TestGuard'],refusal=lambda d: fixture_refused(name,d))
+def fresh_spread_order_controls():
+    header = 'package main\nimport "fmt"\n'
+    fresh = 'func f(s []byte) int { x := append([]byte(nil), s...); fmt.Println("called"); return len(x) }\n'
+    samples = {
+        'direct': header + 'func called(n int) int {fmt.Println("called"); return n}\n'
+                  + 'func main(){ var s []byte; x:=append([]byte(nil),s...); var d int; _=1/d+called(len(x)) }\n',
+        'helper': header + fresh + 'func main(){ var d int; _=1/d+f(nil) }\n',
+        'sequenced': header + fresh
+                    + 'func main(){ n:=f([]byte{0,255}); d:=2; fmt.Println(6/d+n) }\n',
+    }
+    for kind, go_source in samples.items():
+        tag = 'fresh-order-' + kind
+        src=w/(tag+'-source'); new_module(src,'example.org/freshorder')
+        (src/'main.go').write_text(go_source)
+        go_bin=w/(tag+'-go')
+        command(tag+'-go-build',['go','build','-p','1','-o',go_bin,'.'],cwd=src)
+        native=command(tag+'-go',[go_bin],cwd=src,allow=True,e=dict(env,GOTRACEBACK='none'))
+        go_bin.unlink()
+        dest=w/(tag+'-crate')
+        tr=command(tag+'-translate',[a.binary,'translate','--source',src,'--package','.',
+                                    '--tests','omit','--postprocess','none','--out',dest],allow=True)
+        if kind != 'sequenced':
+            assert (native.returncode,native.stdout,native.stderr)==(
+                2,b'called\n',b'panic: runtime error: integer divide by zero\n'),kind
+            diag=json.loads(tr.stderr)
+            assert tr.returncode==2 and not tr.stdout and not os.path.lexists(dest),kind
+            assert diag['code']=='unsupported' and diag['detail']==(
+                'typed nil byte append graph mixes calls with potentially trapping operands'),diag
+            commitrows(tag,status='native-side-effect-before-trap-and-atomic-refusal',diagnostic=diag)
+            continue
+        assert (native.returncode,native.stdout,native.stderr)==(0,b'called\n5\n',b''),kind
+        assert tr.returncode==0 and not (dest/'go2rust-append-profile.json').exists(),tr.stderr
+        verify_stock_spread(tag,dest,[('main.go',3,29)])
+        for profile in ('debug','release'):
+            q=tag+'-'+profile
+            cmd=['cargo','build','--offline','--locked','--message-format=json']
+            if profile=='release': cmd+=['--release']
+            built=command(q+'-build',cmd,cwd=dest)
+            files=[j['executable'] for j in map(json.loads,built.stdout.splitlines()) if j.get('executable')]
+            assert len(files)==1,files
+            nop=w/'empty-path';nop.mkdir(exist_ok=True)
+            isolated=dict(env,PATH=str(nop));isolated.pop('GOROOT',None);isolated.pop('GOPATH',None)
+            assert not shutil.which('go',path=isolated['PATH'])
+            run=command(q+'-run',[files[0]],cwd=dest,e=isolated)
+            assert (run.returncode,run.stdout,run.stderr)==(native.returncode,native.stdout,native.stderr)
+            commitrows(q,status='native-matched',go_in_runtime_path=False)
+
 ver=command('go-version',['go','version']).stdout.decode().strip()
 if 'go1.26.3 linux/amd64' not in ver: raise SystemExit('expected Go 1.26.3 linux/amd64: '+ver)
 commitrows('provenance',compiler_head=a.compiler_head,binary_sha256=digest(a.binary),treedb=td,go=ver,
@@ -272,4 +319,5 @@ commitrows('provenance',compiler_head=a.compiler_head,binary_sha256=digest(a.bin
                           'append-witness':['fresh_nil_append.go','fresh_nil_append_test.go (custom oracle)']})
 if a.mode=='all': main_inputs()
 controls()
+fresh_spread_order_controls()
 print(json.dumps(rows,indent=2))
