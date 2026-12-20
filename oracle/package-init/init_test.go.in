@@ -1,0 +1,9 @@
+package main
+
+import "testing"
+
+func TestPublishedInitialization(t *testing.T) {
+	if events != "pair;late;build;" || Published.Value != 9 || Observed != 7 {
+		t.Fatal("package initialization did not run once before the original Go test")
+	}
+}
