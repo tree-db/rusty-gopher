@@ -147,4 +147,5 @@ cmp -- "$report/fence-go.stderr" "$report/fence-packed-go.stderr"
 status=0
 "$cli" translate --source "$fence" --package . --out "$scratch/rejected-fence" >"$report/fence-packed.stdout" 2>"$report/fence-packed.stderr" || status=$?
 [[ "$status" == 2 && ! -e "$scratch/rejected-fence" ]]
-grep -F 'ordinary call mixes calls with potentially trapping operands' "$report/fence-packed.stderr"
+# The pre-existing storage-order check runs before the native operand fence.
+grep -F 'separate a map, pointer or slice read from sibling calls into separate statements' "$report/fence-packed.stderr"
