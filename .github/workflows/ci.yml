@@ -666,6 +666,18 @@ jobs:
           path: ${{ runner.temp }}/gbe-original-pointers.json
           retention-days: 14
           if-no-files-found: error
+      - name: Verify unchanged Go by Example Command-Line Arguments
+        id: verify-gbe-argv
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/verify-gbe-argv.py --current "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial "$RUNNER_TEMP/gbe-original-argv"
+      - name: Archive unchanged Command-Line Arguments execution receipts and generated Rust
+        if: steps.verify-gbe-argv.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-original-argv-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gbe-original-argv
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go by Example process and synchronization commands
         id: verify-gbe-practical
         timeout-minutes: 6
