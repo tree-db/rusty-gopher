@@ -81,6 +81,12 @@ class SyntheticReceipts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"test-only"):
             self.qualify(self.bundle(self.record("testing-and-benchmarking","first")))
 
+    def test_stock_profile_cannot_count_opt_in_json_even_when_streams_match(self):
+        self.index[2]["path"] = "examples/json/json.go"
+        r = self.record("json", "first")
+        with self.assertRaisesRegex(ValueError, "opt-in Go experiment"):
+            self.qualify(self.bundle(r))
+
     def test_embed_cannot_count_without_pinned_assets_even_when_go_and_streams_match(self):
         self.index[2]["path"] = "examples/embed-directive/embed-directive.go"
         r = self.record("embed-directive", "first")
