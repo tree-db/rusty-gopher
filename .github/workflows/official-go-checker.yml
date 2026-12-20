@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    name: Original checker cases and CLI refusal boundary
+    name: Original checker cases, refusal boundary, and compile-only Rust
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - name: Replay pinned native checker and CLI negative cases
+      - name: Replay pinned checker, CLI negative cases, and positive build
         shell: bash
         run: |
           set -euo pipefail
