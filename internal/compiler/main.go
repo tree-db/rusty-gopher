@@ -77,6 +77,7 @@ type Compiler struct {
 	stockSignalContext, stockSignalOS, stockSignalSyscall bool
 	stockClassicLog, stockJSONLog bool
 	nativeRegularRead *nativeRegularReadPlan
+	nativeTestTemp *nativeTestTempPlan
 	stockRegularReadIO bool
 	stockDirectoryFS bool
 	utcClock bool
@@ -5461,7 +5462,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkMapOrder(f.Body)
 	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
-	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
+	var code string
+	if p := e.c.nativeTestTemp; isTest && p != nil && p.bodies[f] != "" {
+		code = p.bodies[f]
+	} else {
+		code = e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
+	}
 	if p := e.c.plainStringRecover; p != nil && p.main == f {
 		code = e.plainStringRecoverBody(code, p)
 	} else if e.typedRecover != nil {
@@ -5564,6 +5570,7 @@ func (c *Compiler) emit() {
 	c.collectNativeLogging()
 	c.collectNativeSignalContext()
 	c.collectNativeRegularRead()
+	c.collectNativeTestTemp()
 	c.collectNativeRandom()
 	c.collectStaticEmbedCommand()
 	c.collectTimedWorker()
@@ -5782,6 +5789,7 @@ func (c *Compiler) emit() {
 	c.emitHTTP1Static(&top)
 	c.emitNativeSignalContext(&top)
 	c.emitNativeRegularRead(&top)
+	c.emitNativeTestTemp(&top)
 	c.emitNativeRandom(&top)
 	if c.usesModernTimerDemo || c.nativeTicker {
 		top.WriteString("mod go_modern_timer;\n")
@@ -5981,6 +5989,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeLogging; p != nil && p.imports[im] { continue }
 							if p := c.nativeSignalContext; p != nil && p.imports[im] { continue }
 							if p := c.nativeRegularRead; p != nil && p.imports[im] { continue }
+						if p := c.nativeTestTemp; p != nil && p.imports[im] { continue }
 							if p := c.nativeRandom; p != nil && p.imports[im] { continue }
 							if p := c.nativeStdinLines; p != nil && p.imports[im] { continue }
 							if p := c.nativeTextTemplates; p != nil && p.imports[im] { continue }
