@@ -483,6 +483,10 @@ jobs:
           cp .ci-inputs/camelcase/{camelcase.go,camelcase_test.go,go.mod,LICENSE.md} "$RUNNER_TEMP/camelcase-evidence/original/"
           printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$RUNNER_TEMP/camelcase-evidence/PROVENANCE.txt"
           (cd "$RUNNER_TEMP/camelcase-evidence"; sha256sum categories-*.bin > unicode-tape-digests.txt; rm -- categories-*.bin; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+      - name: Verify standard-library call-site ledger compatibility
+        timeout-minutes: 5
+        shell: bash
+        run: bash scripts/verify/verify-stdlib-call-sites.sh "$RUNNER_TEMP/go2rust"
       - name: Archive full generated CamelCase Rust and parity results
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
