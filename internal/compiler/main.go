@@ -6405,7 +6405,11 @@ func (c *Compiler) emit() {
 			rt += scalarPointerStdoutRuntime
 		}
 		if c.usesScalarPointerIdentity {
-			rt += scalarPointerIdentity
+			if c.usesRecordTableAddress {
+				rt += liveRecordTablePointerIdentity
+			} else {
+				rt += scalarPointerIdentity
+			}
 		}
 		if c.bufferMutation&bufferTransfer != 0 && !c.usesByteBufferViews {
 			rt += goPtrBufferIdentity

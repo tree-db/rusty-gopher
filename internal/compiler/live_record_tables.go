@@ -108,3 +108,20 @@ impl<T> Slice<T> {
     }
 }
 `
+
+// Record row pointers use their allocation and physical row, not record values.
+const liveRecordTablePointerIdentity = `
+impl<T> Ptr<T> {
+    pub(crate) fn same_scalar_slot(&self, other: &Self) -> bool {
+        match (&self.1, &other.1) {
+            (Some((left, i)), Some((right, j))) => i == j && Rc::ptr_eq(left, right),
+            (None, None) => match (&self.0, &other.0) {
+                (Some(left), Some(right)) => Rc::ptr_eq(left, right),
+                (None, None) => true,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+}
+`

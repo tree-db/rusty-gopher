@@ -44,31 +44,62 @@ grep -Fq -- '--- PASS: TestPrivateRecordIdentity ' "$w/go-test.log"
 test ! -s "$w/go.stdout"
 printf '7 false true true true false\n' | cmp - "$w/go.stderr"
 rm -- "$w/go-native"
-for layout in default readable; do
-  opts=()
-  if [[ "$layout" == readable ]]; then opts+=(--rust-layout readable); fi
-  "$cli" translate --source "$w/source" --package . --tests include "${opts[@]}" --out "$w/rust-$layout"
-done
-rm -rf -- "$w/source"
+# This record is admitted through the default layout, not the scalar-only readable gate.
+"$cli" translate --source "$w/source" --package . --tests include --out "$w/rust-default"
+status=0
+"$cli" translate --source "$w/source" --package . --tests include --rust-layout readable \
+  --out "$w/rust-readable" >"$w/readable.stdout" 2>"$w/readable.stderr" || status=$?
+[[ "$status" == 2 && ! -e "$w/rust-readable" ]]
+grep -Fxq -- '{"code":"rust-layout","path":"main.go","line":3,"column":6,"detail":"readable layout currently supports ordinary builtin scalar statements"}' "$w/readable.stderr"
+
+# Identical Row values distinguish address comparison from value comparison.
+mkdir "$w/table"
+printf 'module example.invalid/tablerowidentity\n\ngo 1.26.3\n' >"$w/table/go.mod"
+cat >"$w/table/main.go" <<'GO'
+package main
+type Row struct{ Value int }
+var Table = []Row{{11}, {11}}
+var Other = []Row{{11}}
+func row(i int) *Row { return &Table[i] }
+func other(i int) *Row { return &Other[i] }
+func main() {
+    a := row(0)
+    b := row(1)
+    again := row(0)
+    c := other(0)
+    heap := &Row{11}
+    var n, m *Row
+    println(a == b, a == again, a == c, a == heap, a == n, n == m)
+}
+GO
+(cd "$w/table"; go build -o "$w/table-go" .)
+"$w/table-go" >"$w/table.stdout" 2>"$w/table.stderr"
+test ! -s "$w/table.stdout"
+printf 'false true false false false true\n' | cmp - "$w/table.stderr"
+"$cli" translate --source "$w/table" --package . --tests omit --out "$w/rust-table"
+rm -rf -- "$w/source" "$w/table"
+rm -- "$w/table-go"
 sys=$(rustc --print sysroot)/bin
 for t in cargo rustc rustdoc; do ln -s "$sys/$t" "$w/tools/$t"; done
 for t in cc gcc as ar ld; do ln -s "$(command -v "$t")" "$w/tools/$t"; done
 if PATH="$w/tools" command -v go >/dev/null; then exit 1; fi
 native=(env -i PATH="$w/tools" HOME="$w/home" CARGO_HOME="$w/home/cargo" CARGO_INCREMENTAL=0 RUSTFLAGS=-Awarnings "$w/tools/cargo")
-for layout in default readable; do
+for mode in default table; do
   for profile in debug release; do
     opts=()
     if [[ "$profile" == release ]]; then opts+=(--release); fi
-    tag="$w/$layout-$profile"
+    tag="$w/$mode-$profile"
+    golden="$w/go"
+    if [[ "$mode" == table ]]; then golden="$w/table"; fi
     (
-      cd "$w/rust-$layout"
+      cd "$w/rust-$mode"
       "${native[@]}" run --offline --locked --quiet "${opts[@]}" >"$tag.stdout" 2>"$tag.stderr"
-      "${native[@]}" test --offline --locked --quiet "${opts[@]}" >"$tag.test"
+      if [[ "$mode" == default ]]; then "${native[@]}" test --offline --locked --quiet "${opts[@]}" >"$tag.test"; fi
     )
-    cmp "$w/go.stdout" "$tag.stdout"
-    cmp "$w/go.stderr" "$tag.stderr"
-    grep -Fq -- '1 passed; 0 failed' "$tag.test"
-    printf 'matched %s %s: native stdout/stderr and private same-package test\n' "$layout" "$profile"
+    cmp "$golden.stdout" "$tag.stdout"
+    cmp "$golden.stderr" "$tag.stderr"
+    if [[ "$mode" == default ]]; then grep -Fq -- '1 passed; 0 failed' "$tag.test"; fi
+    printf 'matched %s %s: native stdout/stderr\n' "$mode" "$profile"
   done
 done
 
@@ -106,3 +137,6 @@ func main() {
     println(a == b)
 }
 GO
+
+# The scalar-only readable layout must still support private same-package calls.
+bash "$(dirname -- "${BASH_SOURCE[0]}")/verify-readable-private-bridge.sh" "$cli"
