@@ -1,0 +1,32 @@
+{
+  "coarse/one": {
+    "fresh_rust_over_go_paired": 14.617976624531012,
+    "go_fresh_ns": 88301.0,
+    "go_fresh_over_reused_paired": 1.1010651019541853,
+    "go_reused_ns": 80139.0,
+    "reused_rust_over_go_paired": 5.675127135995661,
+    "rust_fresh_ns": 1284731.0,
+    "rust_fresh_over_reused_paired": 2.808427022304211,
+    "rust_reused_ns": 455721.0
+  },
+  "fine/one": {
+    "fresh_rust_over_go_paired": 26.47794282027735,
+    "go_fresh_ns": 60499.5,
+    "go_fresh_over_reused_paired": 1.3831432818193714,
+    "go_reused_ns": 44451.0,
+    "reused_rust_over_go_paired": 37.00452450077501,
+    "rust_fresh_ns": 1571155.0,
+    "rust_fresh_over_reused_paired": 0.9641896622209842,
+    "rust_reused_ns": 1621595.5
+  },
+  "idle/one": {
+    "fresh_rust_over_go_paired": 121.02782794404641,
+    "go_fresh_ns": 8378.0,
+    "go_fresh_over_reused_paired": 7.71117442138255,
+    "go_reused_ns": 1086.5,
+    "reused_rust_over_go_paired": 134.28470865707573,
+    "rust_fresh_ns": 1028149.5,
+    "rust_fresh_over_reused_paired": 7.155181615047946,
+    "rust_reused_ns": 146147.0
+  }
+}
