@@ -330,12 +330,59 @@ pub fn strings_index(src: Str, needle: Str) -> i64 {
     match pattern {
         [] => 0,
         [b] => bytes.iter().position(|x| x == b).map_or(-1, |i| i as i64),
-        _ if bytes.len() >= 514 => strings_index_long(bytes, pattern).map_or(-1, |i| i as i64),
+        _ if bytes.len() >= 514 => {
+            strings_index_sparse_then_long(bytes, pattern).map_or(-1, |i| i as i64)
+        }
         _ => bytes
             .windows(pattern.len())
             .position(|window| window == pattern)
             .map_or(-1, |i| i as i64),
     }
+}
+
+// Keep the general long matcher as a separate, unchanged hot loop.
+// The sparse prefix pays for itself only after four full lead-free blocks.
+#[inline(always)]
+fn strings_index_sparse_then_long(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
+    let lead = pattern[0];
+    let count = bytes.len().checked_sub(pattern.len())? + 1;
+    if count <= 512 || bytes[0] == lead {
+        return strings_index_long(bytes, pattern);
+    }
+    let skipped = strings_index_skip_no_lead(&bytes[..count], lead);
+    if skipped < 128 {
+        return strings_index_long(bytes, pattern);
+    }
+    if skipped == count {
+        return None;
+    }
+    strings_index_long(&bytes[skipped..], pattern).map(|found| skipped + found)
+}
+
+// Skip only whole blocks that cannot contain the first byte. A nonzero
+// mask is never interpreted as a byte index: subtraction can borrow a
+// bit into a neighboring lane, but cannot hide the first zero lane.
+#[inline(never)]
+fn strings_index_skip_no_lead(bytes: &[u8], lead: u8) -> usize {
+    #[inline(always)]
+    fn hit(word: &[u8], repeated: u64) -> u64 {
+        let x = u64::from_le_bytes(word.try_into().expect("eight scan bytes")) ^ repeated;
+        x.wrapping_sub(0x0101010101010101) & !x & 0x8080808080808080
+    }
+
+    let repeated = u64::from_le_bytes([lead; 8]);
+    let mut skipped = 0;
+    for block in bytes.chunks_exact(32) {
+        let any = hit(&block[..8], repeated)
+            | hit(&block[8..16], repeated)
+            | hit(&block[16..24], repeated)
+            | hit(&block[24..], repeated);
+        if any != 0 {
+            break;
+        }
+        skipped += 32;
+    }
+    skipped
 }
 
 #[inline(never)]

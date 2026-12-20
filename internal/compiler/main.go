@@ -325,6 +325,7 @@ type Compiler struct {
 	usesScalarPointers          bool
 	usesScalarPointerIdentity   bool
 	usesScalarPointerDiagnostic bool
+	scalarPointerHelperOrder    bool
 	usesGenericScalarAddress    bool
 	scalarPointerOrder          bool
 
@@ -3609,6 +3610,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = closedSliceIndexFeature
 		case e.c.openLiveSliceOrder:
 			guardedBuiltinGraph = openLiveSliceFeature
+		case e.c.scalarPointerHelperOrder:
+			guardedBuiltinGraph = scalarPointerHelperFeature
 		case e.c.pushSeqGraph():
 			guardedBuiltinGraph = pushSeqFeature
 		case e.c.sliceMapValueOrder:
@@ -5542,6 +5545,12 @@ func (c *Compiler) emit() {
 						}
 						if gd.branch != nil {
 							body.WriteString(gd.branch.rust(d))
+							names = append(names, name(d.Name.Name))
+							continue
+						}
+						if gd.scalarPointer != 0 {
+							c.usesPtr = true
+							body.WriteString(scalarPointerHelperRust(d, gd.scalarPointer))
 							names = append(names, name(d.Name.Name))
 							continue
 						}

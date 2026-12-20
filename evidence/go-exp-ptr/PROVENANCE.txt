@@ -1,0 +1,7 @@
+Go source: eca073577151cc31e689d1f3f44cfb0103a29ecb
+Test source: b0454acf476ee01668ccc871b541565732c85d2e
+Tested commit: 52d7e69d0476b13905365bfccea384fceb21cf6d
+Tested tree: 031f27106931110ca6428fd267373c0d3d8d612d
+Production profile: debug and release
+Original examples: 4/4 in Go and Go-free Rust debug/release
+Negative controls: fallback calls and aliased clones refused
