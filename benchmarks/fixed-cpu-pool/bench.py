@@ -167,8 +167,10 @@ def is_unified_cgroup_root(node, read):
     # A private cgroup namespace can also spell its delegated mount root "/".
     # The cgroup core interface identifies the genuine hierarchy root:
     # controllers exists on all cgroups, but type only on non-root cgroups.
+    # The root exception says nothing about quotas when CPU is not in v2.
     try:
-        read(node/"cgroup.controllers")
+        if "cpu" not in read(node/"cgroup.controllers").split():
+            return False
     except (OSError, ValueError):
         return False
     try:
@@ -185,8 +187,26 @@ def mounted_cpu_quota(cgroups, mountinfo, read):
         return {"status": status, "cpu_max_levels": list(levels), "visible_levels_expected": visible,
                 "effective_visible_cores": effective, "root_cpu_max_not_applicable": root_na}
 
-    paths = [line[3:] for line in cgroups.splitlines() if line.startswith("0::")]
-    process = absolute_proc_path(paths[0]) if len(paths) == 1 else None
+    process = None
+    hierarchies = set()
+    for line in cgroups.splitlines():
+        fields = line.split(":", 2)
+        if len(fields) != 3:
+            return result("unresolved")
+        hierarchy, controllers, path = fields
+        if not re.fullmatch(r"0|[1-9][0-9]*", hierarchy) or hierarchy in hierarchies:
+            return result("unresolved")
+        hierarchies.add(hierarchy)
+        if hierarchy == "0":
+            if controllers:
+                return result("unresolved")
+            process = absolute_proc_path(path)
+        else:
+            names = controllers.split(",")
+            # A hybrid hierarchy can place CPU bandwidth in v1 even if the
+            # v2 mount is genuine. Do not infer or probe any v1 quota here.
+            if "cpu" in names or any(not name or name != name.strip() for name in names):
+                return result("unresolved")
     if process is None:
         return result("unresolved")
     mounts = []
@@ -502,18 +522,41 @@ def self_test():
     delegated = mounted_cpu_quota("0::/tenant/job\n", delegated_mount, fake(core))
     need(delegated["status"] == "unresolved" and not delegated["root_cpu_max_not_applicable"],
          "accepted missing quota at a delegated root with a genuine-root-like core fixture")
+    def must_not_probe(path):
+        raise RuntimeError(f"ambiguous or v1 CPU membership must not read {path}")
+    malformed = ("0::/\n0::/job\n", "0:cpu:/\n0::/\n",
+                 "3:cpuset:/one\n3:cpuacct:/two\n0::/\n", "3::/limited\n0::/\n",
+                 "broken-v1-record\n0::/\n", "3: cpu,cpuacct:/limited\n0::/\n",
+                 "3:cpu,cpuacct:/limited\n")
+    # Exercise the exact hybrid witness and the v1 CPU arm independently:
+    # even a readable finite v2 leaf in the mocked view must not mask v1 CPU.
+    hybrid = mounted_cpu_quota("3:cpu,cpuacct:/limited\n0::/\n", root_mount, must_not_probe)
+    hybrid_leaf = mounted_cpu_quota("0::/job\n3:cpu:/limited\n", root_mount, must_not_probe)
+    for groups in malformed:
+        need(mounted_cpu_quota(groups, root_mount, must_not_probe)["status"] == "unresolved",
+             "ambiguous membership was accepted")
+    no_v2_cpu = mounted_cpu_quota("0::/\n", root_mount,
+                                  fake(core | {root_dir/"cgroup.controllers": "cpuacct cpuset io"}))
+    for unsupported in (hybrid, hybrid_leaf, no_v2_cpu):
+        need(unsupported["status"] == "unresolved" and not unsupported["root_cpu_max_not_applicable"],
+             "wrong-hierarchy or unavailable CPU controller accepted")
+    unrelated_v1 = "3:cpuacct:/name:with:colons\n4:cpuset:/team\n0::/job\n"
+    need(mounted_cpu_quota(unrelated_v1, root_mount, fake(core)) == real,
+         "unrelated v1 controllers interfered with a valid v2 CPU quota")
     topo = {0:(0,0), 1:(0,1), 2:(0,2), 3:(0,3), 4:(0,0)}
     full = choose_affinity(None, range(5), topo, unlimited)
     need(full[0] == {"one":"0", "four":"0,1,2,3"} and full[2] is None, "four distinct cores")
     for allowed, loc, quota in (([0,4], topo, unlimited), (range(5), topo, two),
                                (range(5), topo, unknown), (range(5), topo, partial),
+                               (range(5), topo, hybrid), (range(5), topo, no_v2_cpu),
                                (range(4), {i:(i//2,i%2) for i in range(4)}, unlimited),
                                ([3], {}, unlimited)):
         limited = choose_affinity(None, allowed, loc, quota)
         need(set(limited[0]) == {"one"} and limited[2], "four-core skip must not be mislabeled")
         if quota["status"] == "unresolved":
             need(limited[2] == UNKNOWN_QUOTA, "unresolved case lost explicit skip reason")
-    for request, quota in (("0,1,2,4",unlimited), ("0,1,2,3",unknown), ("0,1,2,3",two)):
+    for request, quota in (("0,1,2,4",unlimited), ("0,1,2,3",unknown), ("0,1,2,3",two),
+                           ("0,1,2,3",hybrid), ("0,1,2,3",no_v2_cpu)):
         try:
             choose_affinity(request, range(5), topo, quota)
         except RuntimeError:

@@ -90,9 +90,10 @@ The runner resolves the process's cgroup against /proc/self/mountinfo and
 reads cpu.max up to the widest matching visible mount root. The [kernel
 documentation](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu-interface-files)
 defines cpu.max only on non-root cgroups. At mount root /, ENOENT is recorded
-as not applicable only when readable cgroup.controllers and absent
-cgroup.type identify the genuine unified root; a delegated or namespace root
-does not qualify. A missing non-root file keeps the quota unresolved. The
+as not applicable only at a genuine unified root with an available v2 CPU
+controller and absent cgroup.type. A delegated or namespace root does not
+qualify. CPU membership in v1, unavailable v2 CPU or a missing non-root
+quota file keeps the quota unresolved; this benchmark does not infer v1 limits. The
 receipt does not invent a max/period value for the genuine root. Hardware or
 quota constraints outside the visible hierarchy are not inferred.
 
