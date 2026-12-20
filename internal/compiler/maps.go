@@ -997,14 +997,22 @@ func (e Emitter) checkSearchCaptures(fn *ast.FuncLit) {
 			check(a.X, contentsOK)
 		}
 	}
+	immediate := make(map[*ast.FuncLit]bool)
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch a := n.(type) {
 		case *ast.Ident:
 			if v := e.arraySlotVar(a); v != nil && (v.Pos() < fn.Pos() || v.Pos() >= fn.End()) {
 				e.reject(a, "inline Search cannot capture a sliced array slot")
 			}
+		case *ast.ExprStmt:
+			call, _ := ast.Unparen(a.X).(*ast.CallExpr)
+			if lit := directVoidFunctionLiteral(call); lit != nil {
+				// This lexical block executes in the predicate. Apply its
+				// capture boundary without admitting stored literals.
+				immediate[lit] = true
+			}
 		case *ast.FuncLit:
-			return false
+			return immediate[a]
 		case *ast.AssignStmt:
 			for _, x := range a.Lhs {
 				check(x, true)

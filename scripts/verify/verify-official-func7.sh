@@ -13,7 +13,7 @@ mkdir "$w/tools" "$w/home"
 sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
-for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow; do
+for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents; do
   mkdir "$w/$c"
   printf 'module example.invalid/func7\n\ngo 1.26.3\n' >"$w/$c/go.mod"
 done
@@ -111,7 +111,36 @@ func main() {
     println(got, ok)
 }
 EOF
-for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow; do
+cat >"$w/bool-capacity/main.go" <<'EOF'
+package main
+var flag bool
+func sample(s string, n int) {
+    a := []byte(s)
+    a[0] = 42
+    flag = len(a[:n]) == n
+}
+func main() { sample("abc", 4) }
+EOF
+cat >"$w/bool-explicit/main.go" <<'EOF'
+package main
+var flag bool
+func sample(s string, n int) {
+    a := make([]byte, len(s), 8)
+    copy(a, []byte(s))
+    a[0] = 42
+    flag = len(a[:n]) == n
+}
+func main() { sample("abc", 4) }
+EOF
+cat >"$w/bool-contents/main.go" <<'EOF'
+package main
+var flag bool
+func sample(s string, n int) {
+    flag = len([]byte(s)) == n
+}
+func main() { sample("abc", 3) }
+EOF
+for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents; do
   (cd "$w/$c" && go build -p 1 -o "$w/$c.go-bin" .)
   go_status=0
   "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || go_status=$?
@@ -129,7 +158,8 @@ for c in original before-after declaration-safe address concurrent sibling-read 
   rm -- "$w/$c.go-bin"
   status=0
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
-  if [[ $c != original && $c != before-after && $c != declaration-safe && $c != len-plain && $c != len-shadow ]]; then
+  if [[ $c != original && $c != before-after && $c != declaration-safe && $c != len-plain && $c != len-shadow &&
+        $c != bool-explicit && $c != bool-contents ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case $c in
@@ -142,6 +172,20 @@ with open(sys.argv[1], encoding="utf-8") as data:
     assert json.load(data) == {
         "code": "unsupported", "path": "main.go", "line": 6, "column": 13,
         "detail": "parenthesized builtin is not lowered with mutable bool command: len",
+    }
+PY
+        ;;
+      bool-capacity)
+        [[ ! -s "$w/$c.translate.out" && ! -L $w/$c.rust ]]
+        python3 -IB - "$w/$c.translate.err" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as data:
+    assert json.load(data) == {
+        "code": "unsupported", "path": "main.go", "line": 4, "column": 10,
+        "detail": "dynamic string-to-byte conversion may expose unmodeled slice capacity "
+                  "in a graph using mutable bool command; use make([]byte, len(s)) and "
+                  "copy(dst, []byte(s)) for explicit capacity",
     }
 PY
         ;;
@@ -204,3 +248,6 @@ printf '3 true\n' | cmp - "$w/len-parens.go.stderr"
 printf '3 true\n' | cmp - "$w/len-plain.go.stderr"
 printf '7 true\n' | cmp - "$w/len-shadow.go.stderr"
 for c in len-parens len-plain len-shadow; do test ! -s "$w/$c.go.stdout"; done
+for c in bool-capacity bool-explicit bool-contents; do
+  test ! -s "$w/$c.go.stdout" && test ! -s "$w/$c.go.stderr"
+done

@@ -87,6 +87,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "typed nil byte append"
 	case c.immediateScalarVoidOrder:
 		feature = "immediate scalar closure"
+	case len(c.closedCommandBools) != 0:
+		feature = "mutable bool command"
 	case c.benchmarkFixtureSelection:
 		feature = "benchmark fixture selection"
 	case c.firstOrderFunctionValues:
