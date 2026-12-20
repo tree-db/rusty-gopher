@@ -491,6 +491,7 @@ type Compiler struct {
 	nativeByteTrimOrder            bool
 	nativeByteTrimCutsets    map[*types.Var]bool
 	namedStockTestMode bool
+	stockTestingImportsSlices bool
 	byteCountOrder                  bool
 	usesByteCountOne                bool
 	usesByteFill                    bool
@@ -555,6 +556,7 @@ type Compiler struct {
 	mixedLocalByteOrder    bool
 	mixedTestByteAppends   map[*ast.CallExpr]bool
 	immutableTestByteViews map[*ast.SliceExpr]bool
+	readonlyPackageBytes   map[*types.Var]bool
 	floatTestRows          bool
 
 	exactFloatMath       map[string]bool
@@ -1003,6 +1005,12 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		}
 		ordinary[p.ImportPath] = true
 		c.noteAuditedStdlibOrigin(&p)
+		if named != nil && p.ForTest == "" && p.Standard && p.Goroot &&
+			p.ImportPath == "testing" && p.Dir == filepath.Join(root, "testing") {
+			for _, dependency := range p.Imports {
+				c.stockTestingImportsSlices = c.stockTestingImportsSlices || dependency == "slices"
+			}
+		}
 		if p.ImportPath == "slices" && p.ForTest == "" && p.Standard && p.Goroot {
 			c.standardOrderedSlices = true
 		}
@@ -2126,7 +2134,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return "(" + host + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
-		if e.test && e.c.immutableTestByteViews[n] {
+		if (e.test && e.c.immutableTestByteViews[n]) || e.provedReadonlyArrayView(n) {
 			return e.immutableFixtureSnapshot(n)
 		}
 		if s := e.arrayFieldSelector(n.X); s != nil {
@@ -5252,7 +5260,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	e.checkNamedArrayReturns(f.Body, sig.Results())
 	e.checkIOOwnershipStores(f.Body)
-	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && !e.test && e.genericName == ""
+	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && (!e.test || e.c.closedStockTestOnly()) && e.genericName == ""
 	e.checkMapOrder(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
 	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)

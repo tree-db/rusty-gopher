@@ -118,7 +118,7 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 				case err != nil:
 					c.bad(im.Pos(), closedPackageInitFeature, "unreadable import")
 				case imp == "testing" && testFile:
-				case stockUnit && (imp == "io" || imp == "bytes" || imp == "math" || c.omittedBenchmarkImports[im]):
+				case stockUnit && (imp == "io" || imp == "bytes" || imp == "math" || c.omittedBenchmarkImports[im] || c.closedInitUnusedSlicesImport(p, im)):
 				case imp == "fmt" || imp == "strings" || imp == "strconv" || imp == "errors":
 				default:
 					c.bad(im.Pos(), closedPackageInitFeature, "import is outside the closed single-thread profile")
@@ -458,6 +458,10 @@ func (e Emitter) closedInitPointerIdentity(n *ast.BinaryExpr, left, right types.
 	}
 	return "{ let _rg_init_ptr_a = " + e.eval(n.X, left) + "; let _rg_init_ptr_b = " +
 		e.eval(n.Y, right) + "; " + result + " }"
+}
+
+func (c *Compiler) closedStockTestOnly() bool {
+	return c.closedPackageInit != nil && c.closedPackageInit.stockTestOnly
 }
 
 func (c *Compiler) closedInitGlobal(v *types.Var) bool {

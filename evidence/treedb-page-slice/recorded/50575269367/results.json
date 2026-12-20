@@ -1,0 +1,226 @@
+[
+  {
+    "label": "provenance",
+    "compiler_head": "90435a995c40b3784c9ad40857c55e16276a979a",
+    "binary_sha256": "41bb386cdd08320bca7d0a7c80aebfc9ace531adad39bf82fbd22fc73a698aaf",
+    "treedb": "22da88099fea4148bbf2580222b52508132bce8b",
+    "go": "go version go1.26.3 linux/amd64",
+    "verifier_sha256": "36437a784fe86650f04928641fe5d5193ddb938cc34c74f2987e575fb9943246",
+    "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8",
+    "cargo": "cargo 1.93.1 (083ac5135 2025-12-15)",
+    "source_blobs": {
+      "freelist.go": "12261534a504caff795eb36ae9e2e117250ee41d",
+      "meta.go": "223268e9b3f0fc4a05efdb1152504c077996d31b",
+      "meta_command_wal_test.go": "d2efcb41728301c90c3bdb03a4a10fc96735f704"
+    },
+    "source_groups": {
+      "superblock": [
+        "meta.go",
+        "meta_command_wal_test.go"
+      ],
+      "freelist": [
+        "freelist.go",
+        "freelist_port_test.go (custom oracle)"
+      ]
+    }
+  },
+  {
+    "label": "superblock-go",
+    "status": "native-go-tests-pass",
+    "roots": [
+      "TestMetaPageBodyAppliedCommandLSNRoundTrip",
+      "TestMetaPageBodyFullLegacyDecodeIgnoresReservedAppliedCommandLSNBytes",
+      "TestMetaPageBodyLegacyDecodeDefaultsAppliedCommandLSN",
+      "TestMetaPageBodyCommandWALV1DecodeDefaultsMaxEntryRevision"
+    ]
+  },
+  {
+    "label": "superblock-primary-mapping",
+    "status": "exact-file-counterparts",
+    "files": [
+      {
+        "go": "engine/page/meta.go",
+        "rust": "src/ported/engine/page/meta.rs",
+        "package": "treedb.dev/engine/page",
+        "role": "production",
+        "sha256": "29b8a1cc7b27d17253561a62af43cebcb2c8a75177f804fa2894cd2b814fc799"
+      },
+      {
+        "go": "engine/page/meta_command_wal_test.go",
+        "rust": "src/ported/engine/page/meta_command_wal_test.rs",
+        "package": "treedb.dev/engine/page",
+        "role": "test",
+        "sha256": "83b5b234cbc7869e1969d4b51a445ba45969953cd900c8595cb3e4697cedba7f"
+      }
+    ]
+  },
+  {
+    "label": "superblock-primary-debug",
+    "status": "native-tests-pass",
+    "roots": [
+      "TestMetaPageBodyAppliedCommandLSNRoundTrip"
+    ],
+    "go_in_runtime_path": false
+  },
+  {
+    "label": "superblock-primary-release",
+    "status": "native-tests-pass",
+    "roots": [
+      "TestMetaPageBodyAppliedCommandLSNRoundTrip"
+    ],
+    "go_in_runtime_path": false
+  },
+  {
+    "label": "superblock-default-all",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "engine/page/meta_command_wal_test.go",
+      "line": 40,
+      "column": 14,
+      "detail": "variadic spread requires a translated direct function or method"
+    }
+  },
+  {
+    "label": "superblock-legacy-40",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "engine/page/meta_command_wal_test.go",
+      "line": 40,
+      "column": 14,
+      "detail": "variadic spread requires a translated direct function or method"
+    }
+  },
+  {
+    "label": "superblock-legacy-61",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "engine/page/meta_command_wal_test.go",
+      "line": 61,
+      "column": 9,
+      "detail": "variadic spread requires a translated direct function or method"
+    }
+  },
+  {
+    "label": "superblock-legacy-79",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "engine/page/meta_command_wal_test.go",
+      "line": 79,
+      "column": 14,
+      "detail": "variadic spread requires a translated direct function or method"
+    }
+  },
+  {
+    "label": "freelist-go",
+    "status": "native-go-tests-pass",
+    "roots": [
+      "TestFreelistDurableBytes"
+    ]
+  },
+  {
+    "label": "freelist-oracle-mapping",
+    "status": "exact-file-counterparts",
+    "files": [
+      {
+        "go": "engine/page/freelist.go",
+        "rust": "src/ported/engine/page/freelist.rs",
+        "package": "treedb.dev/engine/page",
+        "role": "production",
+        "sha256": "88555adf4846d0d41c53d7e52e1da06e2fa9ea4ca85b2c062617b3c7234a5173"
+      },
+      {
+        "go": "engine/page/freelist_port_test.go",
+        "rust": "src/ported/engine/page/freelist_port_test.rs",
+        "package": "treedb.dev/engine/page",
+        "role": "test",
+        "sha256": "320ad95c5c6b61d04453abf6433b175e835df0b087ed3cb9639f758957bac0e6"
+      }
+    ]
+  },
+  {
+    "label": "freelist-oracle-debug",
+    "status": "native-tests-pass",
+    "roots": [
+      "TestFreelistDurableBytes"
+    ],
+    "go_in_runtime_path": false
+  },
+  {
+    "label": "freelist-oracle-release",
+    "status": "native-tests-pass",
+    "roots": [
+      "TestFreelistDurableBytes"
+    ],
+    "go_in_runtime_path": false
+  },
+  {
+    "label": "cross-file",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "other.go",
+      "line": 2,
+      "column": 14,
+      "detail": "global writes are not lowered"
+    }
+  },
+  {
+    "label": "escaped-view",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "other.go",
+      "line": 2,
+      "column": 28,
+      "detail": "reslicing requires supported slice"
+    }
+  },
+  {
+    "label": "copy-destination",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "other.go",
+      "line": 2,
+      "column": 28,
+      "detail": "reslicing requires supported slice"
+    }
+  },
+  {
+    "label": "shadow-copy",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "other.go",
+      "line": 3,
+      "column": 24,
+      "detail": "reslicing requires supported slice"
+    }
+  },
+  {
+    "label": "nonstandard-equal",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "other.go",
+      "line": 4,
+      "column": 41,
+      "detail": "reslicing requires supported slice"
+    }
+  },
+  {
+    "label": "bounded-view",
+    "status": "explicit-refusal-no-output",
+    "diagnostic": {
+      "code": "unsupported",
+      "path": "other.go",
+      "line": 2,
+      "column": 30,
+      "detail": "reslicing requires supported slice"
+    }
+  }
+]

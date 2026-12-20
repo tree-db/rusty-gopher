@@ -132,7 +132,7 @@ fn print_json_line(mut out: Vec<u8>) {
 
 type AnyResult<T> = Result<T, Vec<u8>>;
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
     fn syntax(&self, msg: &str, pointer: &[u8], offset: usize) -> Vec<u8> {
         let mut out = format!("jsontext: {msg}").into_bytes();
         if !pointer.is_empty() {
@@ -250,23 +250,41 @@ impl Reader<'_> {
         self.syntax(&format!("invalid {label} {escaped} in string"), ptr, at)
     }
 
-    fn strict_name(&mut self, ptr: &[u8], names: &BTreeMap<Vec<u8>,usize>) -> AnyResult<Vec<u8>> {
+    fn number_diagnostic(&mut self, ptr: &[u8]) -> AnyResult<&'a [u8]> {
+        let start = self.i;
+        match self.number() {
+            Ok(token) => Ok(token),
+            Err(()) if self.i == self.input.len() => Err(self.syntax("unexpected EOF", ptr, start)),
+            Err(()) => Err(self.bad("in number (expecting digit)", ptr, self.i)),
+        }
+    }
+
+    fn strict_name(
+        &mut self, ptr: &[u8], names: &BTreeMap<Vec<u8>,usize>, read_value: bool,
+    ) -> AnyResult<Vec<u8>> {
         self.space();
         let Some(b) = self.peek() else { return Err(self.syntax("unexpected EOF", ptr, self.i)); };
         if b != b'"' {
-            let start=self.i;
+            let start = self.i;
             match b {
-                b'n' => self.strict_literal(b"null",ptr)?,
-                b't' => self.strict_literal(b"true",ptr)?,
-                b'f' => self.strict_literal(b"false",ptr)?,
-                b'-' | b'0'..=b'9' => { if self.number().is_err() { return Err(self.bad("in number (expecting digit)",ptr,self.i)); } },
+                b'n' => self.strict_literal(b"null", ptr)?,
+                b't' => self.strict_literal(b"true", ptr)?,
+                b'f' => self.strict_literal(b"false", ptr)?,
+                b'-' | b'0'..=b'9' => { self.number_diagnostic(ptr)?; },
+                b'[' | b'{' if read_value => self.validate_compound_name(ptr, !names.is_empty())?,
                 b'[' | b'{' => {},
-                _ => return Err(self.bad("at start of value",ptr,self.i)),
+                _ => return Err(self.bad("at start of value", ptr, self.i)),
             }
-            return Err(self.syntax("object member name must be a string",ptr,start));
+            return Err(self.syntax("object member name must be a string", ptr, start));
         }
+        self.unique_quoted_name(ptr, |key| names.contains_key(key))
+    }
+
+    fn unique_quoted_name(
+        &mut self, ptr: &[u8], contains: impl FnOnce(&[u8]) -> bool,
+    ) -> AnyResult<Vec<u8>> {
         let key = self.text_diagnostic(ptr)?;
-        if names.contains_key(&key) {
+        if contains(&key) {
             let mut err=self.syntax("duplicate object member name", &[], 0);
             err.push(b' ');
             err.extend(crate::go_string::go_quote(&Str::new(&key)));
@@ -277,6 +295,99 @@ impl Reader<'_> {
             return Err(err);
         }
         Ok(key)
+    }
+
+    // The typed map key uses Go jsontext.ReadValue, so an illegal compound
+    // key's syntax is checked before its kind is rejected. Dynamic nested
+    // objects use ReadToken instead and reject the opening delimiter. This
+    // validator never constructs a value or converts numbers to floats.
+    fn validate_compound_name(&mut self, ptr: &[u8], outer_has_members: bool) -> AnyResult<()> {
+        use std::collections::BTreeSet;
+        enum Frame {
+            Array { path_len: usize, index: usize },
+            Object { path_len: usize, names: BTreeSet<Vec<u8>> },
+        }
+
+        let mut path = ptr.to_vec();
+        let mut stack = Vec::new();
+        'value: loop {
+            match self.peek() {
+                Some(b'[' | b'{') => {
+                    // The surrounding typed map itself occupies one frame.
+                    if stack.len() + 1 >= 10000 {
+                        return Err(self.syntax("exceeded max depth", &path, self.i));
+                    }
+                    let kind = self.input[self.i];
+                    self.i += 1;
+                    let path_len = path.len();
+                    if kind == b'[' {
+                        if !self.eat(b']') {
+                            if self.peek().is_none() { return Err(self.bad("at start of value", &path, self.i)); }
+                            stack.push(Frame::Array { path_len, index: 0 });
+                            push_pointer_token(&mut path, b"0");
+                            continue 'value;
+                        }
+                    } else if !self.eat(b'}') {
+                        let mut names = BTreeSet::new();
+                        self.compound_member(&mut path, &mut names)?;
+                        stack.push(Frame::Object { path_len, names });
+                        continue 'value;
+                    }
+                }
+                Some(b'n') => self.strict_literal(b"null", &path)?,
+                Some(b't') => self.strict_literal(b"true", &path)?,
+                Some(b'f') => self.strict_literal(b"false", &path)?,
+                Some(b'"') => { self.text_diagnostic(&path)?; },
+                Some(b'-' | b'0'..=b'9') => { self.number_diagnostic(&path)?; },
+                // The streaming decoder still sees the outer object.
+                Some(b']') if outer_has_members => {
+                    let parent = path.rsplitn(2, |&c| c == b'/').nth(1).unwrap_or(&[]);
+                    return Err(self.bad("after object value (expecting ',' or '}')", parent, self.i));
+                }
+                _ => return Err(self.bad("at start of value", &path, self.i)),
+            }
+            while let Some(frame) = stack.pop() {
+                match frame {
+                    Frame::Array { path_len, index } => {
+                        path.truncate(path_len);
+                        if self.eat(b']') { continue; }
+                        if !self.eat(b',') {
+                            return Err(self.bad("after array element (expecting ',' or ']')", &path, self.i));
+                        }
+                        if self.peek().is_none() { return Err(self.bad("at start of value", &path, self.i)); }
+                        let index = index + 1;
+                        push_pointer_token(&mut path, index.to_string().as_bytes());
+                        stack.push(Frame::Array { path_len, index });
+                    }
+                    Frame::Object { path_len, mut names } => {
+                        path.truncate(path_len);
+                        if self.eat(b'}') { continue; }
+                        if !self.eat(b',') {
+                            return Err(self.bad("after object value (expecting ',' or '}')", &path, self.i));
+                        }
+                        self.compound_member(&mut path, &mut names)?;
+                        stack.push(Frame::Object { path_len, names });
+                    }
+                }
+                continue 'value;
+            }
+            return Ok(());
+        }
+    }
+
+    fn compound_member(
+        &mut self, path: &mut Vec<u8>, names: &mut std::collections::BTreeSet<Vec<u8>>,
+    ) -> AnyResult<()> {
+        if self.peek() != Some(b'"') {
+            return Err(self.bad("at start of string (expecting '\"')", path, self.i));
+        }
+        let key = self.unique_quoted_name(path, |key| names.contains(key))?;
+        push_pointer_token(path, &key);
+        names.insert(key);
+        if !self.eat(b':') {
+            return Err(self.bad("after object name (expecting ':')", path, self.i));
+        }
+        Ok(())
     }
 }
 
@@ -487,7 +598,7 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                 d.i+=1;
                 let values=BTreeMap::new();
                 if !d.eat(b'}') {
-                    let key=d.strict_name(&path,&values)?;
+                    let key=d.strict_name(&path, &values, stack.is_empty())?;
                     let path_len = path.len();
                     push_pointer_token(&mut path, &key);
                     if !d.eat(b':') { return Err(d.bad("after object name (expecting ':')", &path, d.i)); }
@@ -501,12 +612,7 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
             Some(b'f') => {d.strict_literal(b"false",&path)?; AnyNode::Bool(false)},
             Some(b'"') => AnyNode::Text(Str::new(&d.text_diagnostic(&path)?)),
             Some(b'-' | b'0'..=b'9') => {
-                let start=d.i;
-                let buf = match d.number() {
-                    Ok(b) => b,
-                    Err(()) if d.i==d.input.len() => return Err(d.syntax("unexpected EOF",&path,start)),
-                    Err(()) => return Err(d.bad("in number (expecting digit)", &path, d.i)),
-                };
+                let buf = d.number_diagnostic(&path)?;
                 let n = go_json_f64(buf);
                 if n.is_infinite() && !stack.is_empty() {
                     let mut err = b"json: cannot unmarshal JSON number".to_vec();
@@ -525,6 +631,12 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                 }
                 AnyNode::Float(n)
             },
+            Some(b']') => {
+                if let Some(Frame::Object { path_len, .. }) = stack.last() {
+                    return Err(d.bad("after object value (expecting ',' or '}')", &path[..*path_len], d.i));
+                }
+                return Err(d.bad("at start of value", &path, d.i));
+            }
             _ => return Err(d.bad("at start of value", &path, d.i)),
         };
         loop {
@@ -568,7 +680,7 @@ fn parse_any(bytes: &[u8]) -> AnyResult<AnyValue> {
                         return Err(d.bad("after object value (expecting ',' or '}')",ptr,d.i));
                     }
                     if matches!(d.peek(), Some(b'}' | b']')) { return Err(d.bad("at start of value",&path,comma)); }
-                    let key=d.strict_name(&path,&values)?;
+                    let key=d.strict_name(&path, &values, stack.is_empty())?;
                     push_pointer_token(&mut path, &key);
                     if !d.eat(b':') { return Err(d.bad("after object name (expecting ':')",&path,d.i)); }
                     stack.push(Frame::Object { path_len, key, values });

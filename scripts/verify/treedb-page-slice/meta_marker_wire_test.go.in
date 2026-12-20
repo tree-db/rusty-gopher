@@ -1,0 +1,96 @@
+package page
+
+import "testing"
+
+// The wire literals describe the pinned Go format, not the production marker
+// variables. A shared encoder/decoder marker change can still round-trip.
+func TestMetaPageBodyWireMarkerBytes(t *testing.T) {
+	buf := make([]byte, 92)
+	for i := 0; i < 8; i++ {
+		buf[60+i] = 0xa5
+		buf[76+i] = 0xa5
+	}
+	meta := MetaPageBody{AppliedCommandLSN: 0x0123456789abcdef, MaxEntryRevision: 0x1122334455667788}
+	meta.Encode(buf)
+
+	wantWAL := []byte{0x54, 0x4d, 0x45, 0x54, 0x41, 0x57, 0x31, 0x00}      // TMETAW1\0
+	wantRevision := []byte{0x54, 0x4d, 0x45, 0x54, 0x41, 0x52, 0x31, 0x00} // TMETAR1\0
+	for i := 0; i < 8; i++ {
+		if buf[60+i] != wantWAL[i] {
+			t.Fatal("encoded command-WAL wire marker differs")
+		}
+		if buf[76+i] != wantRevision[i] {
+			t.Fatal("encoded revision wire marker differs")
+		}
+	}
+}
+
+func TestMetaPageBodyDecodeLiteralWireMarkers(t *testing.T) {
+	// This fixture is not produced by Encode, by the marker globals, or by
+	// endian/copy helpers. It includes nonzero little-endian field bytes.
+	wire := []byte{
+		0x15, 0, 0, 0, 0, 0, 0, 0, // 0..7: commit sequence
+		0, 0, 0, 0, 0, 0, 0, 0, // user root
+		0, 0, 0, 0, 0, 0, 0, 0, // system root
+		0, 0, 0, 0, 0, 0, 0, 0, // freelist head
+		0, 0, 0, 0, 0, 0, 0, 0, // total pages
+		0, 0, 0, 0, 0, 0, 0, 0, // reserved
+		0, 0, 0, 0, // reserved
+		0x17, 0, 0, 0, 0, 0, 0, 0, // 52..59: last commit height
+		0x54, 0x4d, 0x45, 0x54, 0x41, 0x57, 0x31, 0x00, // 60..67: TMETAW1\0
+		0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01, // 68..75: applied command LSN
+		0x54, 0x4d, 0x45, 0x54, 0x41, 0x52, 0x31, 0x00, // 76..83: TMETAR1\0
+		0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, // 84..91: max entry revision
+	}
+	got := DecodeMetaBodyCommandWALV1(wire)
+	if got.CommitSeq != 0x15 || got.LastCommitHeight != 0x17 ||
+		got.AppliedCommandLSN != 0x0123456789abcdef || got.MaxEntryRevision != 0x1122334455667788 {
+		t.Fatal("literal dual-marker record did not decode")
+	}
+	got = DecodeMetaBodyCommandWALV1(wire[:76])
+	if got.AppliedCommandLSN != 0x0123456789abcdef || got.MaxEntryRevision != 0 {
+		t.Fatal("literal command-WAL-only record did not decode")
+	}
+	got = DecodeMetaBodyCommandWALV1(wire[:60])
+	if got.CommitSeq != 0x15 || got.LastCommitHeight != 0x17 ||
+		got.AppliedCommandLSN != 0 || got.MaxEntryRevision != 0 {
+		t.Fatal("literal legacy record did not keep extensions zero")
+	}
+
+	wire[81] = 0x57 // command-WAL marker in the revision slot must not match
+	got = DecodeMetaBodyCommandWALV1(wire)
+	if got.AppliedCommandLSN != 0x0123456789abcdef || got.MaxEntryRevision != 0 {
+		t.Fatal("command-WAL marker accepted in revision slot")
+	}
+	wire[81] = 0x52
+	wire[83] = 1 // revision terminator is also a checked byte
+	got = DecodeMetaBodyCommandWALV1(wire)
+	if got.AppliedCommandLSN != 0x0123456789abcdef || got.MaxEntryRevision != 0 {
+		t.Fatal("corrupt revision terminator accepted")
+	}
+	wire[83] = 0
+
+	wire[65] = 0x52 // revision marker in the command-WAL slot
+	got = DecodeMetaBodyCommandWALV1(wire)
+	if got.AppliedCommandLSN != 0 || got.MaxEntryRevision != 0 {
+		t.Fatal("revision marker accepted in command-WAL slot")
+	}
+	wire[65] = 0x57
+	wire[67] = 1 // even with valid revision marker, WAL terminator gates both
+	got = DecodeMetaBodyCommandWALV1(wire)
+	if got.AppliedCommandLSN != 0 || got.MaxEntryRevision != 0 {
+		t.Fatal("corrupt command-WAL terminator accepted")
+	}
+
+	// Full-size unmarked legacy bodies can carry arbitrary extension-slot
+	// payload bytes, but neither extension may be exposed without a marker.
+	for i := 0; i < 8; i++ {
+		wire[60+i] = 0
+		wire[76+i] = 0
+	}
+	got = DecodeMetaBodyCommandWALV1(wire)
+	if got.CommitSeq != 0x15 || got.LastCommitHeight != 0x17 ||
+		got.AppliedCommandLSN != 0 || got.MaxEntryRevision != 0 {
+		t.Fatal("literal full-size unmarked record exposed extension fields")
+	}
+}

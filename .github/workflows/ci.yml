@@ -349,7 +349,7 @@ jobs:
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
-      - name: Verify the original stock base32 TestEncode
+      - name: Verify the original stock base32 TestEncode and TestWithoutPadding
         id: verify-base32-original-testencode
         timeout-minutes: 5
         shell: bash
@@ -357,20 +357,23 @@ jobs:
           scratch="$(mktemp -d "$RUNNER_TEMP/rusty-base32-original.XXXXXXXX")"
           mkdir -- "$scratch/tmp"
           export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
-          if ! bash scripts/verify/verify-stock-base32-testencode.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence"; then
-            for log in "$scratch"/evidence/*.log; do [[ ! -f "$log" ]] || tail -n 60 -- "$log"; done
-            exit 1
-          fi
+          mkdir -- "$scratch/evidence"
+          for root in TestEncode TestWithoutPadding; do
+            if ! bash scripts/verify/verify-stock-base32-testencode.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence/$root" "$root"; then
+              for log in "$scratch/evidence/$root/"*.log; do [[ ! -f "$log" ]] || tail -n 60 -- "$log"; done
+              exit 1
+            fi
+          done
           printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
           (cd "$scratch/evidence"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
           mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
           (cd "$scratch/evidence"; sha256sum --check --strict SHA256SUMS)
           printf 'evidence-directory=%s\n' "$scratch/evidence" >> "$GITHUB_OUTPUT"
-      - name: Archive the original base32 root, generated Rust, omission manifest and receipts
+      - name: Archive both original base32 roots, generated Rust, omission manifests and receipts
         if: steps.verify-base32-original-testencode.outcome == 'success' && steps.verify-base32-original-testencode.outputs.evidence-directory != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: stock-base32-original-testencode-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: stock-base32-original-named-roots-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ steps.verify-base32-original-testencode.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
@@ -616,6 +619,45 @@ jobs:
         with:
           name: json-v2-record-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.verify-json-v2-record.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check out exact TreeDB page sources
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: tree-db/treedb
+          ref: 22da88099fea4148bbf2580222b52508132bce8b
+          path: .ci-inputs/treedb-page-slice
+          persist-credentials: false
+      - name: Verify native TreeDB superblock and freelist page slices
+        id: verify-treedb-page-slice
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-treedb-page.XXXXXXXX")"
+          export CARGO_TARGET_DIR="$scratch/cargo-target"
+          python3 -IB scripts/verify/treedb-page-slice/verify_page_slice.py \
+            --binary "$RUNNER_TEMP/go2rust" --compiler-head "$(git rev-parse HEAD)" \
+            --treedb .ci-inputs/treedb-page-slice --out "$scratch/proof"
+          mkdir "$scratch/evidence"
+          cp -- "$scratch/proof/evidence/results.json" .ci-inputs/treedb-page-slice/LICENSE "$scratch/evidence/"
+          cp -R -- "$scratch/proof/original-slices" "$scratch/evidence/"
+          find "$scratch/proof/evidence" -maxdepth 1 -type f -name "*.stdout" ! -name "*-build.stdout" -exec cp -- {} "$scratch/evidence/" \;
+          for crate in "$scratch/proof/"superblock-*-crate "$scratch/proof/"freelist-*-crate; do
+            if [[ -d "$crate" ]]; then
+              test ! -e "$crate/target"
+              cp -R -- "$crate" "$scratch/evidence/"
+            fi
+          done
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
+          (cd "$scratch/evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >>"$GITHUB_OUTPUT"
+      - name: Archive TreeDB page-slice Rust and test receipts
+        if: steps.verify-treedb-page-slice.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: treedb-page-slice-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.verify-treedb-page-slice.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
       - name: Verify unchanged JSON v2 tutorial and live map failures

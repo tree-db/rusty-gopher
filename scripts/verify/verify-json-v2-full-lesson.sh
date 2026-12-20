@@ -199,6 +199,33 @@ for root in (b' []',b'\t[1e999]',b' \r\n true',b'  false ',b'\t"str"',
              b'\r\n  1e999',b'  "bad\\z"',b' \t null',
              b' \n'+obj(b'123.5'),b' \r '+obj(b'1e999')):
  matrix.append(("witness",(root,)))
+# Go's typed outer map uses ReadValue for its key. Delimiter-looking keys
+# must surface their inner syntax errors before the illegal key type. The
+# dynamic nested map only uses ReadToken, intentionally rejecting sooner.
+for raw in (
+ b'{"x":]}', b'{"x": ]}', b'{"outer":{"x":]}}', b'{"outer":[{"x":]}]}',
+ b'{"a/b~":{"p~q":]}}', b'{"x":}', b'{"x":[}}', b'{"x":[0}}',
+ b'{"x":0]}', b' \n{"outer": {"a": 1,"x": ]}}',
+ b'{[x]:2}', b'{"x":1,[x]:2}', b'{"outer":{"x":1,[x]:2}}',
+ b'{"outer":[{"x":1,[x]:2}]}', b'{"outer":{[x]:2}}',
+ b'{[0,]:2}', b'{"x":1,[0,]:2}', b'{"x":1,[0,}]:2}', b'{"x":1,[0,',
+ b'{"x":1,[', b'{"x":1,{', b'{"x":1,[x', b'{"x":1,[0 x]:2}',
+ b'{"x":1,[{"k":x}]:2}', b'{"x":1,{"k":x}:2}', b'{"x":1,{"k":]}:2}',
+ b'{"x":1,{"k":1,"\\u006b":2}:2}', b'{"x":1,{x:1}:2}',
+ b'{"x":1,{[0]:1}:2}', b'{"x":1,{]}:2}', b'{"x":1,[}]:2}',
+ b'{"x":1,{"k":', b'{"x":1,{"k"', b'{"x":1,{"k":1,}', b'{"x":1,{"k":1',
+ b'{"x":1,[{"k":1}x]:2}', b'{"x":1,[{"k":"\\z"}]:2}',
+ b'{"x":1,{"a/b~":{"k":3,"k":4}}:2}',
+ b'{"x":1,-', b'{"x":1,1e', b'{"x":1,1.', b'{"x":1,1e-', b'{"x":1,-x:2}',
+ b'{"outer":{"x":1, -', b'{"outer":{"x":1, 1e',
+ b'{"x":1,1e999:2}', b'{"x":1,[1e999]:2}', b'{"x":1,[1e]:2}',
+ b'{"x":1,nu', b'{"x":1,[nu', b'{"x":1,[]:2}', b'{"x":1,[1]:2}', b'{"x":1,{}:2}',
+ # Root map key consumes and validates huge nesting without recursion in Rust.
+ b'{'+b'['*9999+b'0'+b']'*9999+b':1}',
+ b'{'+b'['*10000+b'0'+b']'*10000+b':1}',
+ b'{"x":1,'+b'{"a/b~":'*1200+b'[0,]'+b'}'*1200+b':1}',
+):
+ matrix.append(("witness",(raw,)))
 env={"PATH":"","GOTRACEBACK":"none","LC_ALL":"C.UTF-8"}
 phrase=b"panic: json: unable to unmarshal "
 chosen=b"panic: json: cannot unmarshal "
@@ -222,5 +249,5 @@ with (p/"matrix.raw.jsonl").open("w") as f:
 if fail:
  for entry in fail[:12]: print(repr(entry))
  raise SystemExit(f"{len(fail)} raw mismatches")
-print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} runtime cases (427 prior and {len(matrix)-427} new) with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary. Two terminal-scope refusals passed.")
+print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} runtime cases (630 prior and {len(matrix)-630} new) with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary. Two terminal-scope refusals passed.")
 PY
