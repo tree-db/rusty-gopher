@@ -1,0 +1,15 @@
+[package]
+name = "go2rust-output"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.93"
+publish = false
+
+# This is a standalone opt-in profile probe, not the manifest for normal
+# translator output. The generated-and-reviewed Cargo.lock must be included
+# with the profile. Do not add these dependencies to dependency-free crates.
+[dependencies]
+hyper = { version = "=1.12.0", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+tokio = { version = "=1.53.1", default-features = false, features = ["rt", "net", "time", "sync"] }
+socket2 = { version = "=0.6.3", default-features = false }

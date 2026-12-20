@@ -3,7 +3,7 @@
 set -eu -o pipefail
 [[ $# == 3 ]] || { echo "usage: $0 GO2RUST PINNED_GOBYEXAMPLE_CHECKOUT NEW_OUTDIR" >&2; exit 2; }
 cli=$(realpath "$1"); upstream=$(realpath "$2"); mkdir "$3"; w=$(realpath "$3")
-mkdir "$w"/{full,witness,bounds,record-index,record-string-index,typed-defer,typed-recover,results,tools,tmp}
+mkdir "$w"/{full,witness,bounds,record-index,record-string-index,partial-unmarshal,partial-reader,typed-defer,typed-recover,argv-defer,argv-marshal,argv-alias,argv-reslice,argv-mutation,results,tools,tmp}
 [[ "$(go version)" == 'go version go1.26.3 linux/amd64' && "$(rustc --version)" == 'rustc 1.93.1 '* ]]
 go=$(command -v go); rust="$(rustc --print sysroot)/bin/rustc"
 for tool in cc gcc as ld; do ln -s "$(command -v "$tool")" "$w/tools/$tool"; done
@@ -16,7 +16,7 @@ git --no-replace-objects -C "$upstream" show 0383d41ee84bd75e07cd5603944af161347
 sha256sum "$cli" >"$w/results/compiler.sha256"
 "$go" version >"$w/results/go.version"
 "$rust" --version >"$w/results/rust.version"
-for sample in full witness bounds record-index record-string-index; do
+for sample in full witness bounds record-index record-string-index partial-unmarshal partial-reader argv-defer argv-marshal argv-alias argv-reslice argv-mutation; do
   printf 'module example.invalid/recorddecode\n\ngo 1.26.3\n' > "$w/$sample/go.mod"
 done
 python3 - "$w" <<'PY'
@@ -61,10 +61,51 @@ assert typed.count(entry)==1
  typed.replace(entry,entry+'\n    defer fmt.Println("deferred")'))
 (w/"typed-recover/main.go").write_text(
  typed.replace(entry,entry+'\n    defer func(){ fmt.Println(recover()) }()'))
+
+# Observe the deliberately ignored decode error's destination state. Use the
+# two admitted entry points, not a manual Rust call or an original-source edit.
+partial='''package main
+import ("encoding/json/v2"; "fmt"; "os")
+type record struct {
+    Count int `json:"count"`
+    Ready bool
+    Fruits []string
+    Text string
+}
+func main() {
+    r := record{}
+    _ = json.Unmarshal([]byte(os.Args[1]), &r)
+    fmt.Println(r)
+    fmt.Println(len(r.Fruits))
+    fmt.Println(r.Fruits == nil)
+    fmt.Println(len(r.Text))
+}
+'''
+(w/"partial-unmarshal/main.go").write_text(partial)
+(w/"partial-reader/main.go").write_text(partial.replace('"os"','"os";"strings"').replace(
+  'Unmarshal([]byte(os.Args[1]), &r)','UnmarshalRead(strings.NewReader(os.Args[1]), &r)'))
+# Unlike typed-defer, this source has no decoded-field index. The only
+# potential bounds failure is os.Args, and the defer is in an unused function.
+unchecked=partial[:partial.index("    fmt.Println(len(r.Fruits))")]+"}\n"
+(w/"argv-defer/main.go").write_text(unchecked+"\nfunc unused() { defer cleanup() }\nfunc cleanup() {}\n")
+(w/"argv-marshal/main.go").write_text('''package main
+import ("encoding/json/v2"; "fmt"; "os")
+type record struct { Text string }
+func main() {
+    r := record{Text: os.Args[1]}
+    b, _ := json.Marshal(&r)
+    fmt.Println(string(b))
+}
+''')
+(w/"argv-alias/main.go").write_text(partial.replace('    _ = json.Unmarshal([]byte(os.Args[1]), &r)',
+  '    argv := os.Args\n    _ = json.Unmarshal([]byte(argv[1]), &r)'))
+(w/"argv-reslice/main.go").write_text(partial.replace('[]byte(os.Args[1])','[]byte(os.Args[1:][0])'))
+(w/"argv-mutation/main.go").write_text(partial.replace('    r := record{}',
+  '    os.Args[1] = "changed"\n    r := record{}'))
 for control in ("typed-defer","typed-recover"):
  (w/control/"go.mod").write_bytes((w/"record-index/go.mod").read_bytes())
 PY
-for sample in full witness bounds record-index record-string-index; do
+for sample in full witness bounds record-index record-string-index partial-unmarshal partial-reader; do
   (cd "$w/$sample" && "$go" build -p 2 -trimpath -buildvcs=false -o "$w/$sample.go-bin" .)
   "$cli" translate --source "$w/$sample" --package . --tests omit --postprocess none --out "$w/$sample.generated"
   for profile in debug release; do
@@ -81,6 +122,37 @@ for control in typed-defer typed-recover; do
   [[ $rc == 2 && ! -e "$w/$control.generated" ]]
   grep -Fq 'unsupported import encoding/json/v2' "$w/results/$control.refusal.stderr"
 done
+
+# Do not silently route newly admitted JSON argv into unchecked Slice::get.
+for control in argv-defer argv-marshal argv-alias argv-reslice argv-mutation; do
+  (cd "$w/$control" && "$go" build -p 2 -trimpath -buildvcs=false -o "$w/$control.go-bin" .)
+  "${native[@]}" "$w/$control.go-bin" '{}' >"$w/results/$control.go.valid.stdout" 2>"$w/results/$control.go.valid.stderr"
+  [[ ! -s "$w/results/$control.go.valid.stderr" ]]
+  rc=0
+  "${native[@]}" "$w/$control.go-bin" >"$w/results/$control.go.missing.stdout" 2>"$w/results/$control.go.missing.stderr" || rc=$?
+  [[ $rc == 2 && ! -s "$w/results/$control.go.missing.stdout" ]]
+  rc=0
+  "$cli" translate --source "$w/$control" --package . --tests omit --postprocess none --out "$w/$control.generated" >"$w/results/$control.refusal.stdout" 2>"$w/results/$control.refusal.stderr" || rc=$?
+  [[ $rc == 2 && ! -e "$w/$control.generated" && ! -s "$w/results/$control.refusal.stdout" ]]
+done
+python3 - "$w" <<'PYARGV'
+from pathlib import Path
+import json,sys
+w=Path(sys.argv[1])
+for name in ("argv-defer","argv-marshal","argv-alias","argv-reslice","argv-mutation"):
+ source=(w/name/"main.go").read_text().splitlines()
+ at=next(i for i,line in enumerate(source,1) if "os.Args" in line)
+ column=source[at-1].index("os.Args")+1
+ if name in ("argv-defer","argv-marshal"):
+  detail="JSON v2 indexed argv requires a closed decode command without defer, recover or goroutines"
+ else:
+  detail="JSON v2 argv requires direct len or a checked read without aliasing or mutation"
+ expected={"code":"unsupported","path":"main.go","line":at,"column":column,"detail":detail}
+ text=(w/"results"/f"{name}.refusal.stderr").read_text()
+ assert json.loads(text)==expected,(name,text,expected)
+ bounds="[0] with length 0" if name=="argv-reslice" else "[1] with length 1"
+ assert (w/"results"/f"{name}.go.missing.stderr").read_text()==f"panic: runtime error: index out of range {bounds}\n"
+PYARGV
 for mode in go debug release; do
   "${native[@]}" "$w/full.$mode-bin" >"$w/results/full.$mode.stdout" 2>"$w/results/full.$mode.stderr"
   [[ ! -s "$w/results/full.$mode.stderr" ]]
@@ -246,6 +318,49 @@ for raw in (
  b'{"x":0,}', b'{"x":[0,]}',
 ):
  matrix.append(("witness",(raw,)))
+
+# Hold the original 714 rows fixed. In both typed entry points, compare the
+# actual partially decoded destination, its slice length and its nil state.
+partial=(
+ b'{"count":9,"Ready":true,"Fruits":["one",3],"Text":"never"}',
+ b'{"count":9,"Ready":true,"Fruits":["one",false],"Text":"never"}',
+ b'{"count":9,"Ready":true,"Fruits":["one","\\z"],"Text":"never"}',
+ b'{"count":9,"Ready":true,"Fruits":["one",],"Text":"never"}',
+ b'{"count":9,"Ready":true,"Fruits":["one" 2],"Text":"never"}',
+ b'{"count":9,"Ready":true,"Fruits":["one"',
+ b'{"count":9,"Ready":true,"Fruits":[',
+ b'{"count":9,"Ready":true,"Fruits":[3],"Text":"never"}',
+ b'{"count":9,"Ready":true,"Fruits":"bad","Text":"never"}',
+ b'{"count":9,"Ready":true,"Fruits":null,"Text":3}',
+ b'{"count":9,"Ready":true,"Fruits":[],"Text":3}',
+ b'{"count":9,"Ready":true,"Fruits":["one",null],"Text":3}',
+ b'{"count":9,"Ready":true,"Fruits":["one","two"],"Text":"kept","unknown":[3,]}',
+ b'{"count":9,"Ready":true,"Fruits":["one","two"],"Text":"kept"} garbage',
+ b'{"count":9,"Ready":true,"Fruits":["one","two"],"Text":"kept","\\u0054ext":"duplicate"}',
+ b'{"Text":"kept","Fruits":["one"],"count":9223372036854775808,"Ready":true}',
+ b'{"Text":"kept","Fruits":["one"],"count":01,"Ready":true}',
+ b'{"Text":"kept","Fruits":["one"],"count":1.0,"Ready":true}',
+ b'{"Text":"kept","Fruits":["one"],"Ready":3,"count":9}',
+ b'{"Text":"kept","Fruits":["one"],"Ready":truex,"count":9}',
+ b'{"Text":"kept","Fruits":["one"],"Ready":trux,"count":9}',
+ b'{"Text":"kept","Fruits":["one"],"Ready":false,"count":-9}',
+ b'{"count":-9,"Ready":false,"Fruits":[],"Text":"\xc3\xa9"}',
+ b'{"count":9,"Fruits":["one","\xff"],"Ready":true}',
+ b'{"count":9,"Fruits":["one","\\ud800"],"Ready":true}',
+ b'{"count":9,"Fruits":["one",{"nested":true}],"Ready":true}',
+ b'{"count":9,"Fruits":["one","two"],"Fruits":[],"Ready":true}',
+ b'{"count":9,"Fruits":["one"],"Unknown":"\\z","Ready":true}',
+ b'{"count":9,"Fruits":["one"],"Unknown":[{"x":0,"x":1}],"Ready":true}',
+ b'{"count":9,"Fruits":["one"],"Unknown":[{"x":0,"X":1}],"Ready":true}',
+ b'{"count":9,"Unknown":[{"x":0,"X":1}],"Fruits":null,"Ready":true,"Text":"\x01"}',
+ b'{"count":9,"Ready":true,"Fruits":["one","two"],"Text":"kept"}',
+ b'{}',
+ b'null',
+ b'[{"Fruits":["x"]}]',
+)
+for kind in ("partial-unmarshal","partial-reader"):
+ for raw in partial:
+  matrix.append((kind,(raw,)))
 env={"PATH":"","GOTRACEBACK":"none","LC_ALL":"C.UTF-8"}
 phrase=b"panic: json: unable to unmarshal "
 chosen=b"panic: json: cannot unmarshal "
@@ -271,5 +386,5 @@ with (p/"matrix.raw.jsonl").open("w") as f:
 if fail:
  for entry in fail[:12]: print(repr(entry))
  raise SystemExit(f"{len(fail)} raw mismatches")
-print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} runtime cases (686 prior and {len(matrix)-686} new) with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary. Two terminal-scope refusals passed.")
+print(f"PASS: all 15 unchanged JSON rows; {len(matrix)} runtime cases (714 prior and {len(matrix)-714} new) with native Go/Rust raw output and exit parity. Only stock map order and Go v2 two-verb wording may vary. Two terminal-scope and five unchecked argv refusals passed.")
 PY

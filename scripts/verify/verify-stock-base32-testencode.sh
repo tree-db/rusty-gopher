@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Replay one original named Go stock unit per invocation, not the full codec suite.
-# Usage: bash scripts/verify/verify-stock-base32-testencode.sh BUILT_GO2RUST [NEW_EVIDENCE_DIR] [TestEncode|TestWithoutPadding]
+# Usage: bash scripts/verify/verify-stock-base32-testencode.sh BUILT_GO2RUST [NEW_EVIDENCE_DIR] [TestEncode|TestWithoutPadding|TestWithCustomPadding]
 set -euo pipefail
 [[ $# -ge 1 && $# -le 3 ]] || exit 2
 root=${3:-TestEncode}
-case $root in TestEncode|TestWithoutPadding) ;; *) exit 2 ;; esac
+case $root in TestEncode|TestWithoutPadding|TestWithCustomPadding) ;; *) exit 2 ;; esac
 cli=$(realpath -e -- "$1")
 [[ $(go version) == 'go version go1.26.3 linux/amd64' ]]
 [[ $(rustc --version) == 'rustc 1.93.1 '* ]]
@@ -95,8 +95,15 @@ else:
     assert not grow.exists()
     test_rust = crate / next(row["rust"] for row in rows if row["go"].endswith("_test.go"))
     code = test_rust.read_text()
-    assert "g_WithPadding" in code and "_g_trim_host" in code
+    assert "g_WithPadding" in code
     assert ".with(|_g_record_value| _g_record_value.clone())" in code
+    if root == "TestWithoutPadding":
+        assert "_g_trim_host" in code
+    else:
+        assert "crate::go_std::strings_replace(_g_sr_source, _g_sr_old, _g_sr_new, -1i64)" in code
+        sources = read("go2rust-string-transforms.json")
+        assert sources["go_profile"] == "go1.26.3-linux-amd64-v1"
+        assert hashlib.sha256((source/"strings/strings.go").read_bytes()).hexdigest() == sources["strings/strings.go"]
 assert {r["line"] for r in omitted} == {n for n, (_, name) in decls.items() if name not in keep}
 assert (crate/"src/lib.rs").read_text().startswith("#![cfg(test)]")
 PYTHON

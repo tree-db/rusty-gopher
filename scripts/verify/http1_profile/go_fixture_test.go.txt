@@ -1,0 +1,48 @@
+package main
+
+import (
+    "context"
+    "fmt"
+    "io"
+    "net"
+    "net/http"
+    "os"
+    "testing"
+    "time"
+)
+
+// Compiled beside the untouched Go by Example source. The real hello and
+// headers functions are exercised; the original all-interface main is not.
+func TestFixtureChild(t *testing.T) {
+    if os.Getenv("RG_HTTP_PROOF_CHILD") != "1" {
+        t.Skip("fixture protocol only")
+    }
+    m := http.NewServeMux()
+    m.HandleFunc("/hello", hello)
+    m.HandleFunc("/headers", headers)
+    l, err := net.Listen("tcp4", "127.0.0.1:0")
+    if err != nil {
+        t.Fatal(err)
+    }
+    defer l.Close()
+    server := &http.Server{
+        Handler: m, ReadHeaderTimeout: 2 * time.Second,
+        IdleTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second,
+    }
+    done := make(chan error, 1)
+    go func(){ done <- server.Serve(l) }()
+    fmt.Printf("ADDR=%s\n", l.Addr())
+    // The harness writes one byte after the last reply. Terminal inactivity
+    // also dies via go test's subprocess deadline.
+    if _,err = io.ReadFull(os.Stdin,make([]byte,1)); err != nil {
+        t.Fatal(err)
+    }
+    ctx,cancel := context.WithTimeout(context.Background(),2*time.Second)
+    defer cancel()
+    if err = server.Shutdown(ctx); err != nil {
+        t.Fatal(err)
+    }
+    if err = <-done; err != http.ErrServerClosed {
+        t.Fatal(err)
+    }
+}
