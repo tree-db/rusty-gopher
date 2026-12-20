@@ -55,6 +55,7 @@ type Package struct {
 }
 type Compiler struct {
 	officialRundir bool
+	officialRundirCase string
 	officialRundirInputs map[string][]byte
 	closedPackageInit *closedPackageInitPlan
 	defaultIntPackageSlots map[*types.Var]bool
@@ -503,6 +504,7 @@ type Compiler struct {
 	usesBytesCompare                bool
 	usesBytesLexCompare             bool
 	usesChecksumIEEE                bool
+	usesAdler32Checksum             bool
 	scopedChecksum                  scopedHash
 	usesBytesRepeat                 bool
 	byteEdits                       byteEdits
@@ -1340,6 +1342,8 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	boundedSelfCall *ast.CallExpr
+	boundedSelfSpec *genericSpec
 	rustSource *token.File
 	shortCalls *readableShortCalls
 	recursiveAnyClosureBody bool
@@ -2505,7 +2509,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if identity := e.closedInitPointerIdentity(n, lt, rt); identity != "" { return identity }
 		scalarIdentity := scalarPointerElem(lt) != nil && scalarPointerElem(rt) != nil
-		if types.Identical(lt, rt) && (scalarIdentity || e.recursivePointer(lt) == nil && e.nonzeroPlainRecordPointer(lt)) {
+		if (scalarIdentity && types.Identical(lt, rt)) || e.plainRecordPointerIdentity(lt, rt) {
 			if n.Op != token.EQL && n.Op != token.NEQ {
 				e.reject(n, "unsupported scalar pointer comparison")
 			}
@@ -2866,6 +2870,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if cmp := standardCompare(e.p, n); cmp != nil && e.c.pkgs["cmp"] == nil {
 			return e.compareExactOrdered(n, cmp)
+		}
+		if n == e.boundedSelfCall && e.boundedSelfSpec != nil {
+			return e.emitGenericCall(n, e.boundedSelfSpec)
 		}
 		if g := e.c.genericCalls[n]; g != nil {
 			return e.emitGenericCall(n, g)
@@ -3305,6 +3312,14 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					case "math/bits.Len64":
 						adapter = "bits_len64"
 						e.c.usesBitsLen64 = true
+					case "hash/adler32.Checksum":
+						fn, ok := info.Uses[sel.Sel].(*types.Func)
+						if !ok || fn.Pkg() != pkg.Imported() || pkg.Imported().Scope().Lookup("Checksum") != fn ||
+							len(n.Args) != 1 || n.Ellipsis.IsValid() {
+							e.reject(n, "wrong typed origin or call form for Adler-32 checksum adapter")
+						}
+						adapter = "adler32_checksum"
+						e.c.usesAdler32Checksum = true
 					case "hash/crc32.ChecksumIEEE":
 						fn, ok := info.Uses[sel.Sel].(*types.Func)
 						if !ok || fn.Pkg() != pkg.Imported() {
@@ -5456,7 +5471,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 }
 func allowedImport(v string) bool {
 	switch v {
-	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "hash/crc32", "hash/fnv", "math", "math/bits", "sort", "slices", "maps", "strings", "io", "cmp", "flag", "unicode", "path/filepath", "bufio":
+	case "fmt", "testing", "errors", "bytes", "unicode/utf8", "encoding/json", "strconv", "encoding/binary", "hash/crc32", "hash/adler32", "hash/fnv", "math", "math/bits", "sort", "slices", "maps", "strings", "io", "cmp", "flag", "unicode", "path/filepath", "bufio":
 		return true
 	}
 	return false
@@ -6318,6 +6333,7 @@ func (c *Compiler) emit() {
 	}
 	c.emitVarintAndBits()
 	c.emitChecksumIEEE()
+	c.emitAdler32Checksum()
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
 	sharedStringStorage := c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 || c.stringTransforms != 0
