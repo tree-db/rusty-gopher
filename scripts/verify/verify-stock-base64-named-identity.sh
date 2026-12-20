@@ -61,10 +61,15 @@ status=0
   --tests named-unit --test-file base64_test.go "${omissions[@]}" \
   --closed-package-init --append-profile go1.26.3-linux-amd64-v1-heap --postprocess none --out "$w/rust" \
   >"$w/translate.out" 2>"$w/translate.err" || status=$?
-# Snapshot the current next real blocker. This is a development replay, not
-# a standing requirement for base64 to stay unsupported.
-test "$status" -eq 2
-test ! -e "$w/rust"
-grep -Fq '"code":"closed-package-init","path":"encoding/base64/base64_test.go","line":118,' "$w/translate.err"
-grep -Fq 'indirect calls are outside the closed stock test graph' "$w/translate.err"
-echo 'Original TestEncode passed Go, passed named package identity, and stopped atomically at the genuine converter call; no Rust runtime result.'
+# This verifies the original named-loader graph only. The separate TestEncode
+# verifier compares original Go and executed native Rust.
+if [[ $status -eq 0 ]]; then
+  test -s "$w/rust/go2rust-named-stock-tests.json"
+  echo 'Original TestEncode passed Go and the authenticated named loader generated Rust.'
+else
+  test "$status" -eq 2
+  test ! -e "$w/rust"
+  grep -Fq '"code":"closed-package-init","path":"encoding/base64/base64_test.go","line":118,' "$w/translate.err"
+  grep -Fq 'indirect calls are outside the closed stock test graph' "$w/translate.err"
+  echo 'Original TestEncode passed Go and named package identity, then refused the converter call.'
+fi

@@ -496,6 +496,7 @@ type Compiler struct {
 	nativeByteTrimOrder            bool
 	nativeByteTrimCutsets    map[*types.Var]bool
 	namedStockTestMode bool
+	stockCallableTable *closedStockCallableTable
 	stockTestingImportsSlices bool
 	byteCountOrder                  bool
 	usesByteCountOne                bool
@@ -1718,6 +1719,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 	}
 	if r:=e.recursiveRecord(e.p.Info.Defs[a.Name].Type());r!=nil{return e.recursiveRecordRust(a,r)}
+	if s:=e.closedStockCallableRow(e.p.Info.Defs[a.Name].Type(),a); s!="" { return s }
 	if f, sig := e.functionHandle(e.p.Info.Defs[a.Name].Type()); f != nil {
 		return fmt.Sprintf("#[allow(non_camel_case_types)]\npub type %s = Option<fn(%s) -> %s>;\n", name(a.Name.Name), e.valueType(sig.Params().At(0).Type(), a), e.valueType(sig.Results().At(0).Type(), a))
 	}
@@ -2678,6 +2680,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.recursiveAnyCallbackCall(n); code != "" {
 			return code
 		}
+		if out:=e.closedStockCallableCall(n);out!="" { return out }
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
 		}
@@ -4126,6 +4129,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		fmt.Fprintf(&b, "%s: for (_gri,_grvalue) in _g_callback_rows {\n", label)
 		bind(n.Key, types.Typ[types.String], "_gri")
 		bind(n.Value, cb.sig, "_grvalue")
+    } else if q:=e.c.stockCallableTable; q!=nil && q.ranges[n] {
+        table:=e.object(q.variable,q.variable.Name())
+        fmt.Fprintf(&b,"let _g_table_len = %s.with(|slot| slot.borrow().len()) as i64;\n%s: for _gri in 0i64.._g_table_len {\nlet _grvalue = %s.with(|slot| slot.borrow()[_gri as usize].clone());\n",table,label,table)
+        bind(n.Key,types.Typ[types.Int],"_gri")
+        bind(n.Value,q.row,"_grvalue")
 	} else if q := e.c.projectedPointerTables[e.globalVar(n.X)]; q != nil {
 		v := e.globalVar(n.X)
 		table := e.object(v, v.Name())
@@ -5838,7 +5846,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !(c.closedStockTestOnly() && e.closedStockRedundantImport(im)) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
