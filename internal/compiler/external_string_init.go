@@ -288,3 +288,22 @@ func (e Emitter) emitExternalStringInit(v *types.Var, data []byte) (string, stri
 	leaf, exposed := "_g_external_string_"+name(v.Name()), name(v.Name())
 	return fmt.Sprintf("std::thread_local! { pub(crate) static %s: crate::go_string::Str = crate::go_string::Str::new(include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/%s\"))); }\n", leaf, file), leaf + " as " + exposed, true
 }
+
+// A bounded, typed strings.Repeat of compile-time data is a total initializer.
+// The output is exactly the same binary string, including malformed UTF-8.
+func (e Emitter) constantExternalRepeat(v *types.Var, s *ast.ValueSpec) ([]byte, bool) {
+	if !e.test || e.p.externalOwner == nil || v.Exported() || !types.Identical(v.Type(), types.Typ[types.String]) || len(s.Values) != 1 {
+		return nil, false
+	}
+	n, _ := ast.Unparen(s.Values[0]).(*ast.CallExpr)
+	if n == nil || n.Ellipsis.IsValid() || len(n.Args) != 2 || !workerStockCall(e.c, e.p, n, "strings", "Repeat") || !e.c.externalStringInitStock() {
+		return nil, false
+	}
+	word, ok := workerConstString(e.p, n.Args[0])
+	count, good := externalInitCount(e.p, n.Args[1])
+	if !ok || !good || count < 0 || count > externalStringInitMax ||
+		count != 0 && int64(len(word)) > externalStringInitMax/count {
+		return nil, false
+	}
+	return bytes.Repeat([]byte(word), int(count)), true
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "package": "unicode/utf8",
+    "function": "word",
+    "go_type_args": [
+      "[]uint8"
+    ],
+    "rust_symbol": "_g_spec_a9e77a307acbbe6fdf919ac003a10e8933ae2e1fc9ef42eec5f4b56ff31d6603"
+  },
+  {
+    "package": "unicode/utf8",
+    "function": "word",
+    "go_type_args": [
+      "string"
+    ],
+    "rust_symbol": "_g_spec_3692d0b4471ca553eeca35c0c71f9f3ffa0a4103e0401bdf46ad4910ab1fc41d"
+  }
+]
