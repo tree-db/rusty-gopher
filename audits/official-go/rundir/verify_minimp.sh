@@ -33,6 +33,72 @@ for profile in debug release; do
   cmp -- "$report/original/minimp.stdout" "$report/$profile.stdout"
   cmp -- "$report/original/minimp.stderr" "$report/$profile.stderr"
 done
+# Empty byte streams alone cannot prove the six checked calls were retained.
+# Instrument only a scratch copy of generated implementations, plus a compiled
+# empty-entry negative. Neither original Go nor archived Rust is modified.
+python3 -IB - "$report/generated" "$scratch/trace" "$scratch/empty-main" "$report/specializations.expected" <<'PY'
+import json, re, shutil, sys
+from pathlib import Path
+
+generated, trace, empty, expected = map(Path, sys.argv[1:])
+rows = json.loads((generated / "go2rust-specializations.json").read_bytes())
+types = {"int", "float64", "string"}
+assert len(rows) == 3 and {tuple(row["go_type_args"]) for row in rows} == {(t,) for t in types}, rows
+assert all(row["package"] == "test/a" and row["function"] == "Min" and not row.get("test_only") for row in rows), rows
+symbols = {row["rust_symbol"]: row["go_type_args"][0] for row in rows}
+assert len(symbols) == 3 and all(re.fullmatch(r"_g_spec_[0-9a-f]{64}", s) for s in symbols), symbols
+name = r"src/ported/minimp.dir/main.rs"
+impl = r"src/ported/minimp.dir/a.rs"
+calls = re.findall(r"crate::p_[0-9a-f]+::(_g_spec_[0-9a-f]{64})\(", (generated / name).read_text())
+sequence = ["int", "int", "float64", "float64", "string", "string"]
+assert [symbols.get(s) for s in calls] == sequence, calls
+expected.write_bytes(b"".join(("rundir-min:" + t + "\n").encode() for t in sequence))
+
+shutil.copytree(generated, trace)
+real = (trace / impl).read_text()
+for symbol, typ in symbols.items():
+    real, count = re.subn(r"(fn " + symbol + r"\([^\n]+\) -> [^\n]+ \{)\n",
+                         lambda match: match[0] + 'eprintln!("rundir-min:' + typ + '");\n', real)
+    assert count == 1, symbol
+(trace / impl).write_text(real)
+shutil.copytree(trace, empty)
+(empty / name).write_text("pub fn g_main() {}\n")
+PY
+for variant in trace empty-main; do
+  for profile in debug release; do
+    opt=(); [[ "$profile" != release ]] || opt=(--release)
+    (cd "$scratch/$variant"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/$variant-$profile.stdout" 2>"$report/$variant-$profile.stderr"
+    test ! -s "$report/$variant-$profile.stdout"
+    if [[ "$variant" == trace ]]; then
+      cmp -- "$report/specializations.expected" "$report/$variant-$profile.stderr"
+    else
+      test ! -s "$report/$variant-$profile.stderr"
+      if cmp --silent -- "$report/specializations.expected" "$report/$variant-$profile.stderr"; then
+        echo "empty entry point passed the specialization execution gate" >&2; exit 2
+      fi
+    fi
+  done
+done
+for candidate in valimp structinit; do
+  rejected="$scratch/rejected-$candidate"
+  status=0
+  "$cli" translate --source "$root/test/typeparam" --official-rundir "$candidate" --postprocess none --out "$rejected" >"$report/$candidate-refusal.stdout" 2>"$report/$candidate-refusal.stderr" || status=$?
+  test "$status" -eq 2
+  test ! -e "$rejected"
+  test ! -s "$report/$candidate-refusal.stdout"
+done
+python3 -IB - "$report" <<'PY'
+import json, sys
+from pathlib import Path
+
+report = Path(sys.argv[1])
+for case, file, line, col, detail in (
+    ("valimp", "a.go", 15, 1, "generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body"),
+    ("structinit", "a.go", 7, 6, "generic record must be a private named type, not an alias"),
+):
+    row = json.loads((report / (case + "-refusal.stderr")).read_bytes())
+    assert row == dict(code="unsupported", path=f"{case}.dir/{file}", line=line, column=col, detail=detail), row
+PY
 # The original success path does not execute its intentional bad-format error
 # branches. Execute those reachable runtime diagnostics in a normal module.
 module="$scratch/format-control"
