@@ -12,9 +12,9 @@ expected = json.loads((here / "required-passes.json").read_bytes())
 
 class ContractTest(unittest.TestCase):
     def setUp(self):
-        names = ["for.go", "if.go", "func.go"]
+        names = ["for.go", "if.go", "func.go", "range3.go"]
         proof = {"status": "pass", "compiled_as_rust": "proved"}
-        self.report = {"selected": 3, "results": [
+        self.report = {"selected": len(names), "results": [
             {"name": name, "role": "selected", "status": "pass",
              "profiles": {"debug": dict(proof), "release": dict(proof)}} for name in names]}
 
@@ -28,11 +28,12 @@ class ContractTest(unittest.TestCase):
             lambda row: row["profiles"]["release"].update(compiled_as_rust="unproven"),
             lambda row: row.update(name="other.go"),
         ]
-        for change in changes:
-            with self.subTest(change=change):
-                altered = copy.deepcopy(self.report)
-                change(altered["results"][0])
-                self.assertEqual(unmet(expected, "cohort", altered), ["for.go"])
+        for i, row in enumerate(self.report["results"]):
+            for change in changes:
+                with self.subTest(case=row["name"], change=change):
+                    altered = copy.deepcopy(self.report)
+                    change(altered["results"][i])
+                    self.assertEqual(unmet(expected, "cohort", altered), [row["name"]])
 
     def test_malformed_report_or_expectation_refuses(self):
         self.report["selected"] += 1

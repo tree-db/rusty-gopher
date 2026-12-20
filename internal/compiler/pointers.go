@@ -156,6 +156,9 @@ func (e Emitter) findSlots(f *ast.FuncDecl, sig *types.Signature) map[*types.Var
 		}
 	}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
+		if v, ok := n.(*ast.ValueSpec); ok && e.discardedIntegerAddress(v) {
+			return false
+		}
 		if operand := e.slotAddressOperand(n); operand != nil {
 			add(operand)
 		}
