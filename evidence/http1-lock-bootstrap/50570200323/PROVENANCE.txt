@@ -1,0 +1,16 @@
+pr-head 7b3cb4acedd4775658fbf00857c3d0abf5584305
+pr-base 2a53f1423c909bb9706968ca3d26d9077053c4a1
+checkout-commit 5d4b7f25db82f2a48b6fcbf02e0c3eacd896baa9
+checkout-tree 77c154e23b6b4596e7de0962cd12944a998d007b
+registry sparse+https://index.crates.io/
+cargo 1.93.1 (083ac5135 2025-12-15)
+rustc 1.93.1 (01f6ddf75 2026-02-11)
+binary: rustc
+commit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf
+commit-date: 2026-02-11
+host: x86_64-unknown-linux-gnu
+release: 1.93.1
+LLVM version: 21.1.8
+
+artifact-id 17342539289
+archive-sha256 929cc26a3f3afe644832453a9b268a4c46da36de5e7d0f60c2c8cc3d30e4448d
