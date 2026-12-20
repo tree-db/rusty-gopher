@@ -14,7 +14,7 @@ sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
 arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
-continuation=(continue-div continue-index continue-shift continue-helper continue-range continue-switch continue-return continue-return-independent continue-search-div continue-guard-trap continue-guard-break continue-guard-continue continue-guard-helper continue-affected-copy continue-guard-and continue-guard-or continue-later-search continue-paren-search continue-alias-store closure-dead-if closure-live-if-init continue-dead-seed closure-dead-rebind bounds-var bounds-var-rebound continue-safe continue-before bounds-stack)
+continuation=(continue-div continue-index continue-shift continue-helper continue-range continue-switch continue-return continue-return-independent continue-search-div continue-guard-trap continue-guard-break continue-guard-continue continue-guard-helper continue-affected-copy continue-guard-and continue-guard-or continue-later-search continue-paren-search continue-alias-store continue-array-backing continue-addressed-store continue-unrelated-address closure-dead-if closure-live-if-init continue-dead-seed closure-dead-rebind bounds-var bounds-var-rebound continue-safe continue-before bounds-stack)
 for c in original live early-return addressed aggregate nested deferred trap-helper terminal-panic shadow-panic sequenced dynamic-panic trap-predicate sequenced-predicate mixed-panic capacity-slice capacity-explicit capacity-hidden len-parens len-plain len-shadow search-captured-write search-captured-direct search-predicate-param search-predicate-local search-nested-literal search-stored-literal bounds-array bounds-helper-div bounds-helper-transitive bounds-helper-safe bounds-ordinary bounds-indirect bounds-fixed bounds-rebound "${arithmetic[@]}" "${continuation[@]}"; do
   mkdir -- "$w/$c"
   printf 'module example.invalid/immediate-closure\n\ngo 1.26.3\n' >"$w/$c/go.mod"
@@ -312,6 +312,18 @@ package main
 import "sort"
 func main(){d:=1; func(){d=0}(); found:=sort.Search(1,(func(i int)bool{return 1/d>0})); println(found)}
 EOF
+cat >"$w/continue-array-backing/main.go" <<'EOF'
+package main
+func main(){a:=[1]int{1}; s:=a[:]; x:=1; func(){x=0}(); a[0]=x; println(3/s[0])}
+EOF
+cat >"$w/continue-addressed-store/main.go" <<'EOF'
+package main
+func main(){y:=1; p:=&y; x:=1; func(){x=0}(); y=x; println(3/ *p)}
+EOF
+cat >"$w/continue-unrelated-address/main.go" <<'EOF'
+package main
+func main(){y:=1; p:=&y; x:=1; func(){x=0}(); y=2; println(*p,x)}
+EOF
 cat >"$w/continue-alias-store/main.go" <<'EOF'
 package main
 func main(){x:=1; a:=make([]int,1); a[0]=1; b:=a; func(){x=0}(); a[0]=x; println(1/b[0])}
@@ -408,7 +420,7 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
   gs=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || gs=$?
   case "$c" in
-    arith-*-div|arith-*-rem|continue-div|continue-helper|continue-range|continue-switch|continue-return|continue-search-div|continue-guard-trap|continue-guard-break|continue-guard-continue|continue-guard-helper|continue-affected-copy|continue-guard-and|continue-guard-or|continue-later-search|continue-paren-search|continue-alias-store|closure-live-if-init)
+    arith-*-div|arith-*-rem|continue-div|continue-helper|continue-range|continue-switch|continue-return|continue-search-div|continue-guard-trap|continue-guard-break|continue-guard-continue|continue-guard-helper|continue-affected-copy|continue-guard-and|continue-guard-or|continue-later-search|continue-paren-search|continue-alias-store|continue-array-backing|continue-addressed-store|closure-live-if-init)
       test "$gs" = 2; test ! -s "$w/$c.go.stdout"
       printf 'panic: runtime error: integer divide by zero\n' | cmp - "$w/$c.go.stderr"
       ;;
@@ -459,7 +471,7 @@ for c in original live early-return addressed aggregate nested deferred trap-hel
         $c != capacity-explicit && $c != capacity-hidden && $c != len-plain && $c != len-shadow &&
         $c != search-predicate-param && $c != search-predicate-local && $c != arith-safe && $c != arith-ordinary &&
         $c != bounds-fixed && $c != bounds-ordinary && $c != bounds-helper-safe &&
-        $c != continue-safe && $c != continue-before && $c != continue-return-independent && $c != closure-dead-if && $c != continue-dead-seed && $c != closure-dead-rebind && $c != bounds-var ]]; then
+        $c != continue-safe && $c != continue-before && $c != continue-return-independent && $c != closure-dead-if && $c != continue-dead-seed && $c != closure-dead-rebind && $c != bounds-var && $c != continue-unrelated-address ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case "$c" in
@@ -531,6 +543,8 @@ needle, reason = {
     "continue-later-search": ("func(i", "Search predicates independent of the captured write"),
     "continue-paren-search": ("func(i", "Search predicates independent of the captured write"),
     "continue-alias-store": ("a[0]=x", "slice stores independent of the captured write"),
+    "continue-array-backing": ("a[0]=x", "addressed or array-backed stores independent of the captured write"),
+    "continue-addressed-store": ("y=x", "addressed or array-backed stores independent of the captured write"),
     "continue-guard-break": ("break", "control flow independent of the captured write"),
     "continue-guard-continue": ("continue", "control flow independent of the captured write"),
 }[sys.argv[3]]
@@ -661,3 +675,5 @@ test ! -s "$w/closure-dead-rebind.go.stdout"
 printf '0\n' | cmp - "$w/closure-dead-rebind.go.stderr"
 test ! -s "$w/bounds-var.go.stdout"
 printf '0 1\n' | cmp - "$w/bounds-var.go.stderr"
+test ! -s "$w/continue-unrelated-address.go.stdout"
+printf '2 0\n' | cmp - "$w/continue-unrelated-address.go.stderr"
