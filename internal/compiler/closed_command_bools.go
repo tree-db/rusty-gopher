@@ -86,10 +86,44 @@ func (c *Compiler) planClosedCommandBools(tests string) {
 		}
 		if safe && writes != 0 {
 			c.closedCommandBools = initial
+			// The whole-command proof above forbids any defer or recover.
+			// Permit exact printable constant strings through the existing
+			// terminal transport, without admitting arbitrary Rust panics.
+			c.collectClosedBoolStringPanics(p)
 			for _, f := range p.Files {
 				e.checkPackageStateSiblingOrder(f, known, "unsupported")
+				e.checkScopedArithmetic(f, "mutable bool commands require ")
 			}
 		}
+	}
+}
+
+func (c *Compiler) collectClosedBoolStringPanics(p *Package) {
+	for _, file := range p.Files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || !ordinaryPackageInitStringPanic(p.Info, call) {
+				return true
+			}
+			v := p.Info.Types[ast.Unparen(call.Args[0])].Value
+			if v == nil || v.Kind() != constant.String {
+				return true
+			}
+			payload := constant.StringVal(v)
+			for _, b := range []byte(payload) {
+				if b != '\n' && (b < 0x20 || b > 0x7e) {
+					return true
+				}
+			}
+			if c.closedBoolStringPanics == nil {
+				if c.heapProfileName != "" || !c.literalNumericProfile() {
+					return false
+				}
+				c.closedBoolStringPanics = make(map[*ast.CallExpr]string)
+			}
+			c.closedBoolStringPanics[call] = payload
+			return true
+		})
 	}
 }
 

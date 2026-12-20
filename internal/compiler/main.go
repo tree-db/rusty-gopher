@@ -60,6 +60,7 @@ type Compiler struct {
 	defaultIntPackageSlots map[*types.Var]bool
 	defaultIntPackagePanics map[*ast.CallExpr]string
 	closedCommandBools map[*types.Var]bool
+	closedBoolStringPanics map[*ast.CallExpr]string
 	entryFile *entryFileSelection
 	borrowedByteLeaves *borrowedByteLeaves
 	defaultByteSpread map[*ast.CallExpr]bool
@@ -826,6 +827,7 @@ func Run() (exit int) {
 		}
 	}
 	c.emit()
+	c.checkClosedBoolRuntimeOperands()
 	c.checkWrappedErrorGraph()
 	c.checkClosedRecordErrorGraph()
 	c.checkSeededBufferWrites()
@@ -3635,6 +3637,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					if out := e.terminalTextPanic(n); out != "" {
 						return out
 					}
+					if payload, ok := e.c.closedBoolStringPanics[n]; ok {
+						e.c.usesTerminalTextPanic = true
+						return "crate::go_terminal_text_panic::raise(" + rustByteLiteral(payload) + ")"
+					}
 					if payload, ok := e.c.defaultIntPackagePanics[n]; ok {
 						e.c.usesTerminalTextPanic = true
 						return "crate::go_terminal_text_panic::raise(" + rustByteLiteral(payload) + ")"
@@ -3813,7 +3819,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "sharp string-slice diagnostics"
 		case e.c.mixedLocalByteOrder:
 			guardedBuiltinGraph = mixedLocalByteBuiltinGraph
-		case e.c.typedNilByteAppendOrder:
+		case e.c.typedNilByteAppendOrder || e.c.defaultFreshByteSpreadOrder:
 			guardedBuiltinGraph = "typed nil byte append"
 		case len(e.c.testByteTableAppends) != 0:
 			guardedBuiltinGraph = "extended byte test fixtures"
@@ -3917,6 +3923,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = nominalStringerStdoutFeature
 		case len(e.c.nominalTextErrors) != 0:
 			guardedBuiltinGraph = nominalTextErrorFeature
+		case e.c.immediateScalarVoidOrder:
+			guardedBuiltinGraph = "immediate scalar closure"
+		case len(e.c.closedCommandBools) != 0:
+			guardedBuiltinGraph = "mutable bool command"
 		}
 		if guardedBuiltinGraph != "" {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
