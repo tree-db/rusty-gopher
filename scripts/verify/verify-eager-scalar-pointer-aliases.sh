@@ -21,7 +21,7 @@ func main() {
     if secondAlias != root || *alias != 9 || *other != 4 {
         panic("scalar package aliases lost")
     }
-    println(root == alias, root == other, *secondAlias, *other)
+    (println)(root == alias, root == other, *secondAlias, *other)
 }
 GO
 cat >"$w/positive/z.go" <<'GO'

@@ -27,17 +27,19 @@ func label(x any) string {
 	default: return fmt.Sprint("other=", x)
 	}
 }
+func nilProbe(v any) bool { return v == (nil) && (nil) == v && !(v != nil) && !(nil != v) }
 func report(x any) { fmt.Println("raw", x, 8) }
 func main() {
 	fmt.Println(label(int64(5)), label(uint64(6)), label(uint(1)), label(nil), label(1.5), label("a"))
 	report(nil)
 	report("")
 	fmt.Println(packageFirst(), local(11))
+	fmt.Println(nilProbe(nil), nilProbe(0), nilProbe(""))
 }
 GO
 (cd "$source"; go build -o "$scratch/native" .)
 "$scratch/native" >"$report/go.stdout" 2>"$report/go.stderr"
-printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\n' | cmp - "$report/go.stdout"
+printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\ntrue false false\n' | cmp - "$report/go.stdout"
 "$cli" translate --source "$source" --package . --out "$scratch/generated"
 grep -F 'pub mod go_closed_any;' "$scratch/generated/src/main.rs"
 ! grep -F 'pub mod go_recursive_any;' "$scratch/generated/src/main.rs"
@@ -53,7 +55,7 @@ for profile in debug release; do
   cmp -- "$report/go.stdout" "$report/rust-$profile.stdout"
   cmp -- "$report/go.stderr" "$report/rust-$profile.stderr"
 done
-for case in different-local changed-witness grouped sibling-call; do
+for case in different-local changed-witness grouped sibling-call typed-nil; do
   cp "$source/main.go" "$scratch/positive.go"
   python3 -IB - "$case" "$source/main.go" "$scratch/positive.go" <<'PY'
 import sys
@@ -67,6 +69,10 @@ replacements = {
  "grouped": 'case int64, int8: return fmt.Sprint("wide=", x.(int64))',
  "sibling-call": 'case int64: return fmt.Sprint(prefix(), x.(int64))',
 }
+if case == 'typed-nil':
+    assert text.count('v == (nil)') == 1
+    Path(output).write_text(text.replace('v == (nil)', 'v == any(nil)'))
+    raise SystemExit(0)
 assert text.count(first) == 1
 if case == 'sibling-call':
     unrelated_range = 'func packageFirst() int { for _, v := range x { return v }; return 0 }'
@@ -83,6 +89,8 @@ PY
   wanted='ordinary closed any assertion requires an unchanged singleton type-switch witness'
   if [[ "$case" == sibling-call ]]; then
     wanted='ordinary closed any formatting mixes calls with potentially trapping operands'
+  elif [[ "$case" == typed-nil ]]; then
+    wanted='ordinary closed any comparison supports only == nil or != nil'
   fi
   grep -F "$wanted" "$report/$case.stderr"
   mv "$scratch/positive.go" "$source/main.go"
