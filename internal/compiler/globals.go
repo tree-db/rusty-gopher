@@ -140,8 +140,8 @@ func (c *Compiler) groupedZeroScalarGlobals(s *ast.ValueSpec, info *types.Info) 
 }
 
 func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
-	if e.c.closedPackageInit != nil {
-		if len(s.Names) == 1 {
+	if e.c.closedPackageInit != nil || len(e.c.privatePackageStrings) != 0 {
+		if e.c.closedPackageInit != nil && len(s.Names) == 1 {
 			if v, _ := e.p.Info.Defs[s.Names[0]].(*types.Var); e.c.closedPackageInit.testFixtures[v] {
 				return []*ast.ValueSpec{s}
 			}
