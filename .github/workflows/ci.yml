@@ -121,6 +121,8 @@ jobs:
           python3 -IB tooling/ci/test_check.py
           bash -n tooling/ci/extended.sh
           python3 -IB tooling/ci/test_cohorts.py
+          python3 -IB tooling/ci/test_tutorial_receipt_union.py
+          python3 -IB tooling/ci/test_tutorial_pure_batch_receipts.py
           python3 -IB benchmarks/tools/test_check_paired.py
           python3 -IB benchmarks/tools/test_sweep.py
           python3 -IB audits/fixed-27/test_replay.py --stock-root "$(go env GOROOT)/src"
