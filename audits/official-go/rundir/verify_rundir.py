@@ -30,8 +30,12 @@ def stage(root, output, selection, frozen):
         if CASE.fullmatch(name) is None or name not in frozen["cases"]:
             raise ValueError(f"case not in pinned cohort: {name}")
         cfg = frozen["cases"][name]
-        if (src / f"{name}.out").exists():
-            raise ValueError(f"{name}: this cohort admits only empty expected output")
+        try:
+            (src / f"{name}.out").lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise ValueError(f"{name}: this cohort requires the expected-output sibling to be absent")
         driver = inspect(src / f"{name}.go", cfg["driver"])
         if not driver.startswith(b"// rundir\n\n"):
             raise ValueError(f"{name}: only exact unflagged rundir is implemented")
