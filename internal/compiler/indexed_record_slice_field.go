@@ -14,7 +14,7 @@ const indexedRecordSliceFieldFeature = "staged plain slice-record field write"
 type indexedRecordSliceField struct {
 	target *ast.IndexExpr
 	field  *ast.SelectorExpr
-	source *ast.SliceExpr
+	source ast.Expr
 }
 
 func indexedRecordLocal(p *Package, x ast.Expr, t types.Type) bool {
@@ -40,9 +40,8 @@ func indexedRecordSliceFieldTarget(p *Package, s *ast.AssignStmt) *indexedRecord
 		return nil
 	}
 	f, _ := ast.Unparen(s.Lhs[0]).(*ast.SelectorExpr)
-	src, _ := ast.Unparen(s.Rhs[0]).(*ast.SliceExpr)
-	if f == nil || src == nil || src.Slice3 || src.Max != nil ||
-		!indexedRecordBound(p, src.Low) || !indexedRecordBound(p, src.High) {
+	src := ast.Unparen(s.Rhs[0])
+	if f == nil {
 		return nil
 	}
 	x, _ := ast.Unparen(f.X).(*ast.IndexExpr)
@@ -74,10 +73,27 @@ func indexedRecordSliceFieldTarget(p *Package, s *ast.AssignStmt) *indexedRecord
 			return nil
 		}
 	}
-	field, _ := types.Unalias(sel.Obj().Type()).(*types.Slice)
-	if field == nil || !genericScalar(types.Unalias(field.Elem())) ||
-		!types.Identical(p.Info.TypeOf(src), field) || !indexedRecordLocal(p, src.X, field) {
-		return nil
+	fieldType := types.Unalias(sel.Obj().Type())
+	if field, ok := fieldType.(*types.Slice); ok {
+		view, _ := src.(*ast.SliceExpr)
+		if view == nil || view.Slice3 || view.Max != nil ||
+			!indexedRecordBound(p, view.Low) || !indexedRecordBound(p, view.High) ||
+			!genericScalar(types.Unalias(field.Elem())) ||
+			!types.Identical(p.Info.TypeOf(view), field) || !indexedRecordLocal(p, view.X, field) {
+			return nil
+		}
+	} else {
+		if !genericScalar(fieldType) {
+			return nil
+		}
+		// A scalar RHS is only an ordinary local/parameter read or a
+		// Go-typed constant. No calls, projections, or other evaluation
+		// can mutate the staged slice header before this assignment commits.
+		value := p.Info.Types[src]
+		if !indexedRecordLocal(p, src, fieldType) &&
+			(value.Value == nil || value.Type == nil || !types.AssignableTo(value.Type, fieldType)) {
+			return nil
+		}
 	}
 	return &indexedRecordSliceField{x, f, src}
 }
@@ -125,7 +141,13 @@ func (e Emitter) emitIndexedRecordSliceField(s *ast.AssignStmt) string {
 	if e.genericName != "" || e.test || e.c.stdlibCallAudit != nil {
 		e.reject(s, indexedRecordSliceFieldFeature+" needs a plain production function outside stdlib audit")
 	}
-	for _, x := range []ast.Expr{p.target.X, p.target.Index, p.source.X, p.source.Low, p.source.High} {
+	operands := []ast.Expr{p.target.X, p.target.Index}
+	if view, ok := p.source.(*ast.SliceExpr); ok {
+		operands = append(operands, view.X, view.Low, view.High)
+	} else {
+		operands = append(operands, p.source)
+	}
+	for _, x := range operands {
 		if x != nil && e.slotVar(x) != nil {
 			e.reject(x, indexedRecordSliceFieldFeature+" does not admit address-taken operands")
 		}
@@ -133,7 +155,7 @@ func (e Emitter) emitIndexedRecordSliceField(s *ast.AssignStmt) string {
 	e.c.usesSlice = true
 	e.c.usesOrderedSliceFieldStore = true
 	// Snapshot only the ordinary slice header/index before evaluating the
-	// complete RHS view. In the assignment commit the row bounds check
+	// complete RHS value. In the assignment commit the row bounds check
 	// and access are late, with no copy/replace of an unrelated field.
 	return fmt.Sprintf("{ let _g_rows = %s; let _g_raw_index = %s; let _g_row_value = %s; _g_rows.update_direct_field(usize::try_from(_g_raw_index).expect(\"slice index out of range\"), |row| row.%s = _g_row_value); }\n",
 		e.eval(p.target.X, nil), e.eval(p.target.Index, nil), e.eval(p.source, e.p.Info.TypeOf(p.field)), name(p.field.Sel.Name))
