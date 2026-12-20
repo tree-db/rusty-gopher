@@ -12,9 +12,10 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 MANIFEST = HERE/"inventory.json"
-SCHEMA = "rusty-gopher-official-go-checker-v1"
+SCHEMA = "rusty-gopher-official-go-checker-v2"
 PIN = "2dc996f71b0ebafb77e64433e58333e049488a3c"
-ROOTS = {"check": "TestCheck", "spec": "TestSpec"}
+ROOTS = {"check": "TestCheck", "spec": "TestSpec", "fixedbugs": "TestFixedbugs"}
+RUSTC_SHA = "bd1875234c27f9f0c9f9c700ade69f7e83d25e368f38407d32b4b0e2cbc2426d"
 SOURCE_PREFIX = "src/internal/types/testdata/"
 PROFILES = {"goos": "linux", "goarch": "amd64", "goamd64": "v1", "cgo_enabled": "0"}
 
@@ -59,7 +60,7 @@ def read_inventory(goroot, inv):
     rows = {}
     for case in inv["cases"]:
         name = case["path"]
-        match = re.fullmatch(re.escape(SOURCE_PREFIX) + r"(check|spec)/([A-Za-z0-9][A-Za-z0-9_.]*[.]go)", name)
+        match = re.fullmatch(re.escape(SOURCE_PREFIX) + r"(check|spec|fixedbugs)/([A-Za-z0-9][A-Za-z0-9_.]*[.]go)", name)
         require(match is not None and name not in rows, f"unsafe, duplicate or unknown fixture {name}")
         suite, leaf = match.groups()
         source = literal_file(goroot, name)
@@ -85,6 +86,10 @@ def read_inventory(goroot, inv):
             require(not flags and not build and expects == "diagnostics" and
                     len(boundary["required_diagnostic_spans"]) > 0,
                     f"directive-sensitive input cannot run with the default translator: {name}")
+        elif boundary["mode"] == "compile-original":
+            require(not flags and not build and expects == "accepted" and
+                    boundary["program_kind"] == "library" and boundary["required_leaf_text"],
+                    f"compile-only case must be an unmodified valid library fixture: {name}")
         else:
             require(boundary["mode"] == "checker-only" and boundary["reason"],
                     f"missing checker-only boundary: {name}")
@@ -126,6 +131,87 @@ def validate_boundary(leaf, package, expected, rc, stdout, stderr, output_exists
     return [dict(line=a,column=b,detail=c) for a,b,c in observed]
 
 
+def compiled_leaf(generated, leaf, package, source, markers):
+    path = generated/"go2rust-manifest.json"
+    require(path.is_file() and path.resolve() == path, f"{leaf}: missing emitted manifest")
+    record = json.loads(path.read_text())["files"]
+    rel = Path("src/ported")/Path(leaf).with_suffix(".rs")
+    require(record == [dict(go=leaf, rust=rel.as_posix(), package=package, role="production",
+                            sha256=sha(source))], f"{leaf}: original mapping not retained: {record!r}")
+    root = generated/"src/lib.rs"
+    require(root.is_file() and root.resolve() == root and not (generated/"src/main.rs").exists(),
+            f"{leaf}: library root not retained, or command entry point invented")
+    source_leaf = generated/rel
+    require(source_leaf.is_file() and source_leaf.resolve() == source_leaf
+            and all(m.encode() in source_leaf.read_bytes() for m in markers),
+            f"{leaf}: required declarations/method were not generated")
+    return root, source_leaf
+
+
+def compile_case(go, rust, leaf, package, row, inp, generated, scratch, out, env, index):
+    # The stock checker fixture is also a real Go-buildable input; we do not
+    # promote every successful checker test to equivalence with a Rust build.
+    archive = scratch/f"go-{index}.a"
+    p = subprocess.run([str(go),"build","-p","1","-trimpath","-buildvcs=false","-o",str(archive),"."],
+                       cwd=inp,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=45)
+    (out/f"go-build-{index}-{leaf}.stderr").write_bytes(p.stderr)
+    require(p.returncode == 0 and archive.is_file() and archive.read_bytes().startswith(b"!<arch>\n"),
+            f"{leaf}: stock Go did not build an actual library archive: {p.stderr!r}")
+    root, text = compiled_leaf(generated,leaf,package,row["source"],row["cli"]["required_leaf_text"])
+    cfg = scratch/f"no-go-{index}"
+    cfg.mkdir()
+    shutil.rmtree(inp)
+    native = dict(PATH=str(cfg),HOME=str(cfg),LANG="C.UTF-8",TZ="UTC",TMPDIR=env["TMPDIR"])
+    if "LD_LIBRARY_PATH" in env:
+        native["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH"]
+    require(not shutil.which("go", path=native["PATH"]) and not inp.exists(),
+            "compile-only Rust proof accidentally sees Go or the original source")
+    leaf_hash = sha(text.read_bytes())
+    outcomes = {}
+    for profile, opt, checks in (("debug","0","yes"), ("release","3","no")):
+        rust_archive = scratch/f"rust-{index}-{profile}.rlib"
+        args = [str(rust),"--edition=2021","--crate-type=rlib","--crate-name=go2rust_output",
+                "-Awarnings","-C",f"opt-level={opt}","-C",f"debug-assertions={checks}",
+                "-C",f"overflow-checks={checks}","--remap-path-prefix",str(scratch)+"=/rg-checker",
+                str(root),"-o",str(rust_archive)]
+        q = subprocess.run(args,cwd=generated,env=native,stdin=subprocess.DEVNULL,
+                           capture_output=True,timeout=45)
+        (out/f"rust-{index}-{profile}-{leaf}.stderr").write_bytes(q.stderr)
+        require(q.returncode == 0 and rust_archive.is_file()
+                and rust_archive.read_bytes().startswith(b"!<arch>\n"), f"{profile}: Rust archive missing: {q.stderr!r}")
+        outcomes[profile] = dict(exited=0, archive_sha256=sha(rust_archive.read_bytes()))
+        mutant = scratch/f"mutated-{index}-{profile}"
+        shutil.copytree(generated,mutant)
+        with (mutant/text.relative_to(generated)).open("ab") as fd:
+            fd.write(b'\ncompile_error!("rg_checker_original_leaf_link_guard");\n')
+        bad = subprocess.run([*args[:-3],str(mutant/root.relative_to(generated)),"-o",
+                              str(scratch/f"must-not-compile-{profile}.rlib")],cwd=mutant,env=native,
+                             stdin=subprocess.DEVNULL,capture_output=True,timeout=45)
+        (out/f"leaf-control-{index}-{profile}-{leaf}.stderr").write_bytes(bad.stderr)
+        require(bad.returncode != 0 and b"rg_checker_original_leaf_link_guard" in bad.stderr
+                and not (scratch/f"must-not-compile-{profile}.rlib").exists(),
+                f"{profile}: actual compiler skipped the generated mapped leaf: {bad.stderr!r}")
+    require(sha(text.read_bytes()) == leaf_hash, "reviewed output mutated by the negative control")
+    return dict(go_library_sha256=sha(archive.read_bytes()), rust_profiles=outcomes,
+                emitted_leaf_sha256=leaf_hash, native_go_on_path=False, execution="not run")
+
+
+def rust_toolchain(out, env):
+    wrapper = shutil.which("rustc")
+    require(wrapper, "stock Rust 1.93.1 is required for compile-only cases")
+    probe = dict(env, RUSTUP_TOOLCHAIN="1.93.1", RUSTUP_AUTO_INSTALL="0")
+    q = subprocess.run([wrapper,"--print","sysroot"],env=probe,
+                       check=True,capture_output=True,timeout=12)
+    rust = Path(q.stdout.decode().strip())/"bin/rustc"
+    p = subprocess.run([str(rust),"-Vv"],env=env,check=True,capture_output=True,timeout=12)
+    require(sha(rust.read_bytes()) == RUSTC_SHA and
+            p.stdout.startswith(b"rustc 1.93.1 ") and
+            b"host: x86_64-unknown-linux-gnu" in p.stdout.splitlines(),
+            f"unexpected Rust compiler at {rust}: {p.stdout!r}")
+    (out/"rustc-vv.txt").write_bytes(p.stdout)
+    return rust
+
+
 def replay(go, compiler, compiler_sha, out):
     inv_data = MANIFEST.read_bytes()
     inv = json.loads(inv_data)
@@ -142,6 +228,7 @@ def replay(go, compiler, compiler_sha, out):
                CGO_ENABLED="0", GOPROXY="off", GOSUMDB="off", GOMAXPROCS="2")
     goroot = checker_profile(go, env)
     inventory = read_inventory(goroot, inv)
+    rust = rust_toolchain(out,env)
     native = set()
     boundaries = []
     with tempfile.TemporaryDirectory(prefix=".work-", dir=out) as t:
@@ -181,6 +268,12 @@ def replay(go, compiler, compiler_sha, out):
             p = subprocess.run(cmd, cwd=inp, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=35)
             (out/f"cli-{n}-{leaf}.stdout").write_bytes(p.stdout)
             (out/f"cli-{n}-{leaf}.stderr").write_bytes(p.stderr)
+            if boundary["mode"] == "compile-original":
+                require(p.returncode == 0 and p.stderr == b"" and (inp/leaf).read_bytes() == row["source"],
+                        f"{leaf}: not unchanged CLI acceptance: exit {p.returncode}, {p.stdout!r}, {p.stderr!r}")
+                result = compile_case(go,rust,leaf,pkg,row,inp,dst,scratch,out,env,n)
+                boundaries.append(dict(case, cli="compile-only-go-and-go-free-rust", **result))
+                continue
             diagnostics = validate_boundary(leaf, pkg, boundary["required_diagnostic_spans"],
                                             p.returncode, p.stdout, p.stderr, os.path.lexists(dst))
             require((inp/leaf).read_bytes() == row["source"], f"{leaf}: fixture altered")
@@ -195,9 +288,12 @@ def replay(go, compiler, compiler_sha, out):
                   cli_go_loader_negative_matches=sum(r["cli"]=="atomic-go-loader-rejection"
                                                      for r in boundaries),
                   checker_only_not_sent_to_cli=sum(r["cli"]=="not-run" for r in boundaries),
+                  cli_go_valid_go_free_rust_builds=sum(r["cli"]=="compile-only-go-and-go-free-rust"
+                                                      for r in boundaries),
                   native_rust_equivalence_cases=0)
     receipt = dict(schema=SCHEMA, upstream_commit=PIN, inventory_sha256=sha(inv_data),
-                   compiler_sha256=compiler_sha, go_version=inv["go_version"], target=PROFILES,
+                   compiler_sha256=compiler_sha, rustc_sha256=RUSTC_SHA,
+                   go_version=inv["go_version"], target=PROFILES,
                    counts=counts, rows=boundaries)
     (out/"receipt.json").write_text(json.dumps(receipt,indent=2,sort_keys=True)+"\n")
     print(json.dumps(counts,sort_keys=True), flush=True)

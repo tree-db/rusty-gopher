@@ -1,5 +1,5 @@
 {
-  "schema": "rusty-gopher-official-go-checker-v1",
+  "schema": "rusty-gopher-official-go-checker-v2",
   "upstream_commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
   "go_version": "go1.26.3",
   "target": {
@@ -14,7 +14,8 @@
     "package": "go/types",
     "suites": {
       "check": "TestCheck",
-      "spec": "TestSpec"
+      "spec": "TestSpec",
+      "fixedbugs": "TestFixedbugs"
     }
   },
   "spec": {
@@ -233,6 +234,52 @@
       "cli": {
         "mode": "checker-only",
         "reason": "checker requires go1.23 plus gotypesalias=0; not the translator default profile"
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/fixedbugs/issue26390.go",
+      "git_blob": "9e0101f5819b9c4fbbee387d56408a7a8f51e073",
+      "sha256": "58c0661000672adf090b44f1b109c1dd7b6d02f2ea24c11c9e2535b7b37396f5",
+      "spec_sections": [
+        "Alias_declarations",
+        "Method_sets",
+        "Method_declarations"
+      ],
+      "go_checker_expect": "accepted",
+      "checker_flags": [],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "compile-original",
+        "program_kind": "library",
+        "required_leaf_text": [
+          "pub type g_A",
+          "pub struct g_T",
+          "pub fn g_m",
+          "crate::go_ptr::Ptr"
+        ]
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/fixedbugs/issue61486.go",
+      "git_blob": "b12a800f0d9e84003e265fb158a432c08646d8e9",
+      "sha256": "a4397b17537cbf3d95d6d969a23b09db90992e6f1faf95fab754010adf45f242",
+      "spec_sections": [
+        "Arithmetic_operators",
+        "Min_and_max"
+      ],
+      "go_checker_expect": "accepted",
+      "checker_flags": [],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "compile-original",
+        "program_kind": "library",
+        "required_leaf_text": [
+          "pub fn g__",
+          "g_s: u64",
+          "let _gsval: i64",
+          "i64::BITS",
+          "wrapping_shl"
+        ]
       }
     }
   ]
