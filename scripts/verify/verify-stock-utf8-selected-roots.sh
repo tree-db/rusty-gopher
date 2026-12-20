@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Go 1.26.3: exactly 25 independent original roots, excluding six named originals.
+# Go 1.26.3: exactly 26 independent original roots, excluding five named originals.
 set -euo pipefail
 [[ $# == 2 ]] || { echo "usage: $0 GO2RUST FRESH_OUTPUT" >&2; exit 2; }
 compiler=$(realpath -e "$1")
@@ -17,7 +17,7 @@ e2ead5deda366af6a63227244f4a5f17a4dc7b25d6fc67a6f296809be19225d6  unicode/utf8/u
 853d04a131f6593798000093de676637d6a14d01bb514761556d3442f36cd822  unicode/utf8/example_test.go
 HASH
 )
-omits=(TestFullRune TestEncodeRune TestDecodeRune TestDecodeSurrogateRune TestSequencing TestRuneCountNonASCIIAllocation)
+omits=(TestFullRune TestDecodeRune TestDecodeSurrogateRune TestSequencing TestRuneCountNonASCIIAllocation)
 args=(); for name in "${omits[@]}"; do args+=(--omit-unit-root "$name"); done
 skip="^($(IFS='|'; echo "${omits[*]}"))$"
 GOFLAGS=-gcflags=all=-d=variablemakethreshold=0 go test -p 1 -v -count=1 -skip "$skip" unicode/utf8 >"$out/original-go.log" 2>&1
@@ -40,11 +40,13 @@ selection=json.loads((native/"go2rust-test-selection.json").read_bytes())
 assert selection["mode"]=="unit-examples" and selection["package"]=="unicode/utf8"
 roots=selection["roots"]
 original={m for path in want if want[path]=="test" for m in re.findall(r"^func ((?:Test|Example)\w+)\(",(root/path).read_text(),re.M)}
-omitted=set("TestFullRune TestEncodeRune TestDecodeRune TestDecodeSurrogateRune TestSequencing TestRuneCountNonASCIIAllocation".split())
+omitted=set("TestFullRune TestDecodeRune TestDecodeSurrogateRune TestSequencing TestRuneCountNonASCIIAllocation".split())
 assert len(original)==31
+assert len(original-omitted)==26 and "TestEncodeRune" in original-omitted
 assert {r["name"] for r in roots if r["selected"]}==original-omitted
 assert {r["name"] for r in roots if not r["selected"] and r["name"] in original}==omitted
 passed=set(re.findall(r"^--- PASS: (\w+)",(out/"original-go.log").read_text(),re.M))
+assert len(passed)==26 and "TestEncodeRune" in passed
 assert passed==original-omitted
 (out/"roots.txt").write_text("".join(r+"\n" for r in sorted(passed)))
 PY
@@ -56,13 +58,14 @@ for mode in debug release; do
     opts=(); if [[ $mode == release ]]; then opts+=(--release); fi
     env -i PATH="$w/only-rust" HOME="$w/home" TMPDIR="$w/tmp" CARGO_HOME="$w/home/.cargo" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings CARGO_TARGET_DIR="$w/target" \
         "$w/only-rust/cargo" test --offline --locked --manifest-path "$out/native/Cargo.toml" --lib "${opts[@]}" >"$out/rust-$mode.log" 2>&1
-    grep -F '25 passed; 0 failed; 0 ignored' "$out/rust-$mode.log"
+    grep -F '26 passed; 0 failed; 0 ignored' "$out/rust-$mode.log"
     python3 -I -B - "$out/roots.txt" "$out/rust-$mode.log" <<'PY'
 import re,sys
 from pathlib import Path
 w, r = map(Path, sys.argv[1:])
 expected=set(w.read_text().splitlines())
 found=set(re.findall(r"^test (?:\w+::)*g_((?:Test|Example)\w+) \.\.\. ok$",r.read_text(),re.M))
+assert len(found)==26 and "TestEncodeRune" in found
 assert found==expected,(found-expected,expected-found)
 PY
 done
@@ -112,4 +115,4 @@ assert len(go)==4 and rust==go,(go,rust)
 PY
 done
 
-echo 'PASS: 25 selected original UTF-8 functional roots, native Go and Go-free Rust debug/release; six allocation/byte-capacity-sensitive roots explicitly outside scope'
+echo 'PASS: 26 selected original UTF-8 functional roots, native Go and Go-free Rust debug/release; five allocation/byte-capacity-sensitive roots explicitly outside scope'
