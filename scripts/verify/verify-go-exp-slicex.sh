@@ -100,6 +100,12 @@ VARIANT
         go_original "$mod" '^ExampleMap_runes$' >"$out/runes-go.log" 2>&1
         grep -E '^--- PASS: ExampleMap_runes' "$out/runes-go.log"
         "$cli" translate --source "$mod" "${args[@]}" --tests examples --example-root ExampleMap_runes --out "$w/runes-rust"
+        python3 -I - "$w/runes-rust/go2rust-test-selection.json" <<'RUNE_SELECTION'
+import json,pathlib,sys
+roots=json.loads(pathlib.Path(sys.argv[1]).read_text())["roots"]
+selected=[(r["go"],r["name"],r["kind"]) for r in roots if r["selected"]]
+assert selected==[("slicex/example_iter_test.go","ExampleMap_runes","example")], roots
+RUNE_SELECTION
     else
         go_original "$mod" '^ExampleMap$' >"$out/$mode-go.log" 2>&1
         grep -E '^--- PASS: ExampleMap ' "$out/$mode-go.log"
@@ -161,9 +167,12 @@ for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$w/bin/$x"; done
 for x in cc gcc ld as ar; do ln -s "$(command -v "$x")" "$w/bin/$x"; done
 ! PATH="$w/bin" command -v go
 native() {
-    local op=$1 manifest=$2
+    local op=$1 manifest=$2 target="$w/target"
     shift 2
-    env -i HOME="$w/home" PATH="$w/bin" CARGO_HOME="$w/home" CARGO_TARGET_DIR="$w/target" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/bin/cargo" "$op" --offline --locked --manifest-path "$manifest" "$@"
+    # The two generated library roots have the same Cargo identity. Never
+    # let the isolated example reuse the original suite's test executable.
+    if [[ $manifest == "$w/runes-rust/Cargo.toml" ]]; then target="$w/target-runes"; fi
+    env -i HOME="$w/home" PATH="$w/bin" CARGO_HOME="$w/home" CARGO_TARGET_DIR="$target" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS=-Awarnings "$w/bin/cargo" "$op" --offline --locked --manifest-path "$manifest" "$@"
 }
 for mode in debug release; do
     flags=(); opt=()
@@ -180,8 +189,9 @@ for mode in debug release; do
     grep -F '5 passed; 0 failed' "$out/rust-$mode.log"
     native test "$w/runes-rust/Cargo.toml" "${flags[@]}" --lib -- --list >"$out/runes-$mode-list.log" 2>&1
     [[ $(grep -Ec ': test$' "$out/runes-$mode-list.log") == 1 ]]
-    grep -E '(^|::)g_ExampleMap_runes: test$' "$out/runes-$mode-list.log"
-    native test "$w/runes-rust/Cargo.toml" "${flags[@]}" --lib >"$out/runes-$mode.log" 2>&1
+    rune_test=$(sed -nE 's/^((.*::)?g_ExampleMap_runes): test$/\1/p' "$out/runes-$mode-list.log")
+    [[ -n $rune_test ]]
+    native test "$w/runes-rust/Cargo.toml" "${flags[@]}" --lib -- --exact "$rune_test" >"$out/runes-$mode.log" 2>&1
     grep -F '1 passed; 0 failed' "$out/runes-$mode.log"
 done
 printf '%s\n' 'PASS: entire pinned slicex production graph and all 5 unchanged examples, plus live-slice ABI and codepoint controls'
