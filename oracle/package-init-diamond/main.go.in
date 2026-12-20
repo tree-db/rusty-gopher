@@ -1,0 +1,24 @@
+package main
+
+import (
+	"example.invalid/rginit/z_trace"
+	"example.invalid/rginit/y_state"
+	"example.invalid/rginit/c_reader"
+	_ "example.invalid/rginit/b_ready"
+	"example.invalid/rginit/a_writer"
+)
+
+var observed = z_trace.Log
+
+func main() {
+	println(observed, z_trace.Calls)
+	raw := c_reader.Read()
+	println(raw.Code, raw == a_writer.Before, raw == c_reader.Before, raw == y_state.Alias)
+	a_writer.Replace(7)
+	fresh := c_reader.Read()
+	println(fresh.Code, raw.Code, fresh == y_state.Published, fresh == a_writer.Before)
+	a_writer.Update(19)
+	println(raw.Code, c_reader.Before.Code, fresh.Code)
+	y_state.Published = nil
+	println(c_reader.Read() == nil)
+}

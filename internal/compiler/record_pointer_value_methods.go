@@ -43,7 +43,8 @@ func (e Emitter) pointerValueMethodRecord(s *types.Selection) *types.Named {
 		return nil
 	}
 	r := directPointerValueRecordSelection(s)
-	if r == nil || !e.plainNamedValueRecord(r) || e.ptrElem(s.Recv()) != r {
+	if r == nil || e.ptrElem(s.Recv()) != r ||
+		!e.plainNamedValueRecord(r) && (e.c.closedPackageInit == nil || !e.closedInitFixedByteRecord(r)) {
 		return nil
 	}
 	return r
