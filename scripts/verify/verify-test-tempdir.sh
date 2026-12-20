@@ -182,7 +182,11 @@ fn owned_scope_exit_cleans_live_descriptor() {
         t.write(b"owned").unwrap_or_else(|e|e.test_failure());
         dir=t.scope.dir.as_ref().unwrap().path.clone();
         child=t.display_path();
-        assert!(t.file.is_some());
+        let writer=t.file.as_ref().expect("owned live file");
+        let ordinary=writer.metadata().unwrap();
+        let fallback=temp_descriptor_path_metadata(writer).unwrap();
+        assert!(TempIdentity::of(&ordinary)==TempIdentity::of(&fallback));
+        assert!(fallback.is_file());
         assert!(child.is_file());
         assert!(dir.is_dir());
         // Ordinary lexical scope exit with an open writer exercises the

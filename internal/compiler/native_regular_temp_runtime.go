@@ -59,6 +59,15 @@ fn unlink_created(path: &Path, id: TempIdentity, directory: bool) {
     }
 }
 
+fn temp_descriptor_path(f:&File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}",f.as_raw_fd()))
+}
+
+fn temp_descriptor_path_metadata(f:&File) -> io::Result<std::fs::Metadata> {
+    // Resolve the owned live descriptor, never the candidate removal path.
+    std::fs::metadata(temp_descriptor_path(f))
+}
+
 struct TrackedTempFile { file: OwnedFile, leaf: Vec<u8>, identity: TempIdentity }
 struct TrackedTempDir {
     fd: File, path: PathBuf, leaf: Vec<u8>, identity: TempIdentity, child: Option<(Vec<u8>,TempIdentity)>,
@@ -279,10 +288,23 @@ impl TestOwnedTemp {
             match OpenOptions::new().read(true).write(true).create_new(true).mode(0o600)
                 .custom_flags(LINUX_NOFOLLOW|LINUX_NONBLOCK).open(d.anchor().join(name)) {
                 Ok(f) => {
-                    let id = TempIdentity::of(&f.metadata().map_err(|e| TempFailure::os(b"stat",&path,&e))?);
+                    let id = match f.metadata() {
+                        Ok(meta) => TempIdentity::of(&meta),
+                        Err(e) => {
+                            // Keep f alive while recovering identity by its
+                            // descriptor, without trusting the removal path.
+                            if let Ok(meta) = temp_descriptor_path_metadata(&f) {
+                                if meta.is_file() && meta.nlink() == 1 {
+                                    unlink_created(&d.anchor().join(name),TempIdentity::of(&meta),false);
+                                }
+                            }
+                            // If neither observation succeeded, fail closed.
+                            return Err(TempFailure::os(b"stat",&path,&e));
+                        }
+                    };
                     // Bind the non-I/O handle from our live descriptor, not a
                     // second name lookup that could acquire a replacement.
-                    let fd_path=PathBuf::from(format!("/proc/self/fd/{}",f.as_raw_fd()));
+                    let fd_path=temp_descriptor_path(&f);
                     match OpenOptions::new().read(true).custom_flags(LINUX_O_PATH).open(fd_path) {
                         Ok(pin) => self.identity_pin=Some(pin),
                         Err(e) => {
