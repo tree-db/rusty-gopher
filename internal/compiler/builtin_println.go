@@ -36,6 +36,9 @@ func (e Emitter) builtinDebugPrint(c *ast.CallExpr, newline bool) string {
 	var binds, out strings.Builder
 	for i, a := range c.Args {
 		t := builtinPrintType(e.p.Info.TypeOf(a))
+		if v, ok := e.p.Info.TypeOf(a).(*types.Named); ok && e.lexicalIntegerTypes[v] {
+			t = lexicalBuiltinInteger(v.Underlying())
+		}
 		if t == nil {
 			e.reject(a, op+" supports exact integer, boolean and string values")
 		}
