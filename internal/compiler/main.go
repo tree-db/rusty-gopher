@@ -4359,6 +4359,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if code := e.immediateScalarVoidStatement(n); code != "" {
+			return code
+		}
 		if out := e.emitPushPrint(n); out != "" {
 			return out
 		}
