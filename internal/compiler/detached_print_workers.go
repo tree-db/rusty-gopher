@@ -223,6 +223,9 @@ func (c *Compiler) collectDetachedPrintWorkers() {
 			return
 		}
 		code := c.lowerDetachedPrint(p, main, helper)
+		if code == "" {
+			code = c.lowerDetachedCallSequence(p, main, helper)
+		}
 		if code != "" {
 			c.workerStockProfile(main, detachedPrintProfileReason)
 			c.timedWorker = &timedWorkerPlan{main: main, worker: helper, code: code, imports: imports}
