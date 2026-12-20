@@ -7,8 +7,8 @@ export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOOS=linux GOARCH=amd64 GOAMD
 [[ "$(go version)" == "go version go1.26.3 linux/amd64" ]]
 [[ "$(rustc --version)" == 'rustc 1.93.1 '* ]]
 root=$(go env GOROOT)
-mkdir -p "$scratch"/{tools,home,hello,raw,shadow,unsupported}
-for f in hello raw shadow unsupported; do printf 'module example.invalid/scalar-print-%s\n\ngo 1.26.3\n' "$f" > "$scratch/$f/go.mod"; done
+mkdir -p "$scratch"/{tools,home,hello,raw,parens,shadow,unsupported}
+for f in hello raw parens shadow unsupported; do printf 'module example.invalid/scalar-print-%s\n\ngo 1.26.3\n' "$f" > "$scratch/$f/go.mod"; done
 cp -- "$root/test/helloworld.go" "$scratch/hello/main.go"
 printf 'c60aab2915331f83129dd28ae3bfe9f960054120b11acdf0e235a481a6141051  %s\n853ff93762a06ddbf722c4ebe9ddd66d8f63ddaea97f521c3ecc20da7c976020  %s\n' "$scratch/hello/main.go" "$root/test/helloworld.out" | sha256sum -c
 (cd "$root/src"; go test -p 1 -count=1 -v -run '^Test$/^helloworld\.go$' cmd/internal/testdir) >"$scratch/official.log"
@@ -23,10 +23,20 @@ func main(){
  print()
 }
 GO
+cat > "$scratch/parens/main.go" <<'GO'
+package main
+func note(n int) int { (print)("<",n,">"); return n+10 }
+func relay(s string) string { return s+"!" }
+func main() {
+ print("direct/")
+ (print)("single-",note(3),"/")
+ ((print))((relay)("double"),note(4))
+}
+GO
 cat > "$scratch/shadow/main.go" <<'GO'
 package main
 func print(n int) { println(n+11) }
-func main(){ print(2) }
+func main(){ print(2); (print)(5); ((print))(6) }
 GO
 cat > "$scratch/unsupported/main.go" <<'GO'
 package main
@@ -36,7 +46,7 @@ sys="$(rustc --print sysroot)/bin"
 for x in cargo rustc rustdoc; do ln -s "$sys/$x" "$scratch/tools/$x"; done
 for x in cc gcc as ar ld; do ln -s "$(command -v "$x")" "$scratch/tools/$x"; done
 if PATH="$scratch/tools" command -v go >/dev/null; then exit 2; fi
-for m in hello raw shadow; do
+for m in hello raw parens shadow; do
   (cd "$scratch/$m"; go build -p 1 -trimpath -buildvcs=false -o "$scratch/go-$m" .)
   "$scratch/go-$m" >"$scratch/$m.go.stdout" 2>"$scratch/$m.go.stderr"
   "$cli" translate --source "$scratch/$m" --package . --tests omit --postprocess none --out "$scratch/rust-$m"
@@ -52,7 +62,8 @@ for m in hello raw shadow; do
   done
 done
 printf 'f1f2A23\377\000true-799line 5 end\n' | cmp - "$scratch/raw.go.stderr"
-printf '13\n' | cmp - "$scratch/shadow.go.stderr"
+printf 'direct/<3>single-13/<4>double!14' | cmp - "$scratch/parens.go.stderr"
+printf '13\n16\n17\n' | cmp - "$scratch/shadow.go.stderr"
 rc=0
 "$cli" translate --source "$scratch/unsupported" --package . --tests omit --postprocess none --out "$scratch/unsupported-rust" >"$scratch/unsupported.log" 2>&1 || rc=$?
 [[ "$rc" == 2 && ! -e "$scratch/unsupported-rust" ]]
