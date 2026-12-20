@@ -108,6 +108,8 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 					case fn.Pkg() != nil && fn.Pkg().Path() == "slices" && fn.Name() == "Grow":
 						// The typed import and pinned heap/source checks below
 						// still restrict this to the ordinary []byte case.
+					case isASCIITrimRightTarget(c.standardImportedFunc(p, x)):
+						// Direct stock scalar bytes; the emitter checks the ASCII cutset.
 					case fn.Pkg() != nil && fn.Pkg().Path() == "testing" &&
 						(fn.Name() == "Helper" || fn.Name() == "Errorf" || fn.Name() == "Fatal" || fn.Name() == "Fatalf"):
 						// Test diagnostics may otherwise dispatch a missing
@@ -122,7 +124,7 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 							}
 						}
 					default:
-						c.bad(x.Pos(), closedPackageInitFeature, "opaque calls outside slices.Grow and testing are not modeled in the closed stock test graph")
+						c.bad(x.Pos(), closedPackageInitFeature, "opaque call is outside the modeled closed stock test operations")
 					}
 				default:
 					c.bad(x.Pos(), closedPackageInitFeature, "indirect calls are outside the closed stock test graph")
