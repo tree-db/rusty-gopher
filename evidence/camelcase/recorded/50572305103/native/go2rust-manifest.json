@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "camelcase.go",
+      "rust": "src/ported/camelcase.rs",
+      "package": "github.com/fatih/camelcase",
+      "role": "production",
+      "sha256": "49df7b16fb1e527c04770249d5f9533ce8edb715e2766da32b1ec16b0d5e1de9"
+    },
+    {
+      "go": "camelcase_test.go",
+      "rust": "src/ported/camelcase_test.rs",
+      "package": "github.com/fatih/camelcase",
+      "role": "test",
+      "sha256": "2176a5b40d3fc58c7397c5d1382c0ff9bd4d03bad36831cf38be79abbeb48d1f"
+    }
+  ],
+  "not_selected": null
+}

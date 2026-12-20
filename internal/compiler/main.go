@@ -402,6 +402,8 @@ type Compiler struct {
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
 	usesNativeBufio      bool
+	usesBufferedScanner  bool
+	scannerExampleStderr map[*ast.CallExpr]bool
 	nativeBufioGraph     bool
 	byteReaderCapability bool
 	unsignedPointerCompoundOrder bool
@@ -1732,7 +1734,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 				}
 			}
 		}
-		if len(f.Names) == 0 || f.Tag != nil {
+		if len(f.Names) == 0 || f.Tag != nil && !e.c.jsonV2CertifiedRecord(record) {
 			e.reject(f, "embedded or tagged field")
 		}
 		allBlank := true
@@ -2839,7 +2841,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				}
 				w := int64(0)
 				scan := false
-				if e.test && testRuneSlice(q.Elem()) {
+				if testRuneSlice(q.Elem()) {
 					e.c.usesRuneTestValues = true
 					// A copied []rune element is a three-word, scanning Go
 					// header. The shared Rust handle keeps its live backing.
@@ -4352,6 +4354,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitPlainSlicePrint(n); out != "" {
 			return out
 		}
+		if out := e.emitScannerExampleStderr(n); out != "" {
+			return out
+		}
 		if out := e.emitAdvancedStdout(n); out != "" {
 			return out
 		}
@@ -5298,11 +5303,12 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
+	c.collectRecursiveRecords()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectByteReaderCapability()
 	c.collectUnsignedPointerCompounds()
-	c.collectRecursiveRecords()
 	c.collectRecursiveZeroLocals()
 	c.checkRecursiveRecordCaptures()
 	c.collectRecursiveAnyCallbacks()
@@ -5451,6 +5457,7 @@ func (c *Compiler) emit() {
 	c.collectExampleStreamCloses()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
+	c.collectScannerExampleStderr()
 	c.collectTestRuneRows()
 	c.collectRuneConstructorTables()
 	c.collectProjectedTestBytes()
