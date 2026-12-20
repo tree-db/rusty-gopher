@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/ported/main.rs",
+      "package": "example.invalid/slice-predicate-oracle",
+      "role": "production",
+      "sha256": "420b6eb4daa42ec2a50f8a5accfb59815a7874b52f07efa2597a7b14d90d78e5"
+    }
+  ],
+  "not_selected": null
+}

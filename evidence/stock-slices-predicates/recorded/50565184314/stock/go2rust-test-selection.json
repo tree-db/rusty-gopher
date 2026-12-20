@@ -1,0 +1,374 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "examples",
+  "package": "example.invalid/stock-slices-probe",
+  "roots": [
+    {
+      "name": "ExampleBinarySearch",
+      "kind": "example",
+      "line": 15,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleBinarySearchFunc",
+      "kind": "example",
+      "line": 26,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleCompact",
+      "kind": "example",
+      "line": 44,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleCompactFunc",
+      "kind": "example",
+      "line": 52,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleCompare",
+      "kind": "example",
+      "line": 60,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleCompareFunc",
+      "kind": "example",
+      "line": 73,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleContainsFunc",
+      "kind": "example",
+      "line": 88,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleDelete",
+      "kind": "example",
+      "line": 103,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleDeleteFunc",
+      "kind": "example",
+      "line": 111,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleEqual",
+      "kind": "example",
+      "line": 121,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleEqualFunc",
+      "kind": "example",
+      "line": 130,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleIndex",
+      "kind": "example",
+      "line": 145,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleIndexFunc",
+      "kind": "example",
+      "line": 154,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleInsert",
+      "kind": "example",
+      "line": 164,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleIsSorted",
+      "kind": "example",
+      "line": 173,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleIsSortedFunc",
+      "kind": "example",
+      "line": 181,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleMax",
+      "kind": "example",
+      "line": 193,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleMaxFunc",
+      "kind": "example",
+      "line": 200,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleMin",
+      "kind": "example",
+      "line": 219,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleMinFunc",
+      "kind": "example",
+      "line": 226,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleReplace",
+      "kind": "example",
+      "line": 245,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleReverse",
+      "kind": "example",
+      "line": 253,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleSort",
+      "kind": "example",
+      "line": 261,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleSortFunc_caseInsensitive",
+      "kind": "example",
+      "line": 269,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleSortFunc_multiField",
+      "kind": "example",
+      "line": 279,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleSortStableFunc",
+      "kind": "example",
+      "line": 302,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleClone",
+      "kind": "example",
+      "line": 322,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleGrow",
+      "kind": "example",
+      "line": 335,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleClip",
+      "kind": "example",
+      "line": 349,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleConcat",
+      "kind": "example",
+      "line": 364,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleContains",
+      "kind": "example",
+      "line": 373,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleRepeat",
+      "kind": "example",
+      "line": 382,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleAll",
+      "kind": "example",
+      "line": 390,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleBackward",
+      "kind": "example",
+      "line": 401,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleValues",
+      "kind": "example",
+      "line": 412,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleAppendSeq",
+      "kind": "example",
+      "line": 423,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleCollect",
+      "kind": "example",
+      "line": 438,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleSorted",
+      "kind": "example",
+      "line": 453,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleSortedFunc",
+      "kind": "example",
+      "line": 472,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleSortedStableFunc",
+      "kind": "example",
+      "line": 493,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    },
+    {
+      "name": "ExampleChunk",
+      "kind": "example",
+      "line": 517,
+      "go": "example_test.go",
+      "package": "example.invalid/stock-slices-probe_test [example.invalid/stock-slices-probe.test]",
+      "selected": false,
+      "reason": "stdout example not selected by --example-root"
+    }
+  ]
+}

@@ -265,6 +265,31 @@ jobs:
           path: ${{ steps.verify-go-exp-slicex.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify stock IndexFunc and ContainsFunc examples
+        id: verify-slices-predicates
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-slices-predicates.XXXXXXXX")"
+          mkdir -- "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          if ! bash scripts/verify/verify-stock-slices-predicates.sh - "$RUNNER_TEMP/go2rust" "$scratch/evidence"; then
+            for log in "$scratch"/evidence/*.log; do [[ ! -f "$log" ]] || tail -n 60 -- "$log"; done
+            exit 1
+          fi
+          cp -- "$(go env GOROOT)/LICENSE" "$scratch/evidence/LICENSE"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
+          (cd "$scratch/evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >> "$GITHUB_OUTPUT"
+      - name: Archive stock predicate output
+        if: steps.verify-slices-predicates.outcome == 'success' && steps.verify-slices-predicates.outputs.evidence-directory != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-slices-predicates-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify-slices-predicates.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go Tour detached OS threads
         id: verify-tour-workers
         timeout-minutes: 5
