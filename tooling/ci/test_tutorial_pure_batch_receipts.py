@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import json
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
@@ -35,14 +36,18 @@ class PureBatch(unittest.TestCase):
                   "go_sha256":sh, "profile":"default"}
         outcomes = {p: {"exit":0, **{s+"_sha256":hashlib.sha256(self.streams[("mock-0",p,s)]).hexdigest()
                                     for s in ("stdout","stderr")}} for p in ("go","debug","release")}
-        self.rows = [{**common, "status":"verified",
+        self.rows = [{**common, "status":"verified", "compiler_sha256":"3"*64,
                       "admission":{**common,"status":"admitted","exit":0},
                       "native":{**common,"stage":"runtime","status":"verified","outcomes":outcomes}}]
 
-    def inspect(self, linkage, expected=None):
-        return inspect_batch(self.index, self.summary, self.rows, lambda _: self.source,
-                             lambda n,p,s:self.streams.get((n,p,s)), linkage,
-                             expected=self.expected if expected is None else expected)
+    def inspect(self, linkage, expected=None, *, bind=True, ledger=None):
+        encoded = b"".join((json.dumps(row, sort_keys=True) + "\n").encode() for row in self.rows)
+        if bind:
+            self.summary["results_sha256"] = hashlib.sha256(encoded).hexdigest()
+        return inspect_batch(self.index, self.summary, encoded if ledger is None else ledger,
+                             lambda _: self.source, lambda n,p,s:self.streams.get((n,p,s)), linkage,
+                             expected=self.expected if expected is None else expected,
+                             allowlist="default mock-0\nheap mock-1\n")
 
     def test_accepts_current_pure_batch_with_machine_linkage(self):
         result, bundle = self.inspect(self.link)
@@ -60,6 +65,32 @@ class PureBatch(unittest.TestCase):
         self.assertEqual(result["inspected_exact_source_and_streams"], ["mock-0"])
         self.assertNotIn("same_run_union", result)
         self.assertIsNone(bundle)
+
+    def test_legacy_receipt_without_bound_ledger_is_inspection_only(self):
+        del self.rows[0]["compiler_sha256"]
+        result, bundle = self.inspect(self.link, bind=False)
+        self.assertEqual(result["count_blockers"], ["missing producer field: results_sha256"])
+        self.assertEqual(result["inspected_exact_source_and_streams"], ["mock-0"])
+        self.assertIsNone(bundle)
+
+    def test_stale_ledger_and_transcripts_fail_under_current_summary(self):
+        self.inspect(self.link)
+        self.rows[0]["compiler_sha256"] = "e"*64
+        for key in list(self.streams):
+            if key[-1] == "stdout":
+                self.streams[key] = b"older compiler output\n"
+                self.rows[0]["native"]["outcomes"][key[1]]["stdout_sha256"] = hashlib.sha256(
+                    self.streams[key]).hexdigest()
+        with self.assertRaisesRegex(ValueError, "results ledger digest mismatch"):
+            self.inspect(self.link, bind=False)
+        with self.assertRaisesRegex(ValueError, "stale ledger compiler SHA256"):
+            self.inspect(self.link)
+
+    def test_indexed_heap_and_unlisted_commands_are_not_default(self):
+        for slug in ("mock-1", "mock-2"):
+            with self.subTest(slug=slug), self.assertRaisesRegex(ValueError, "outside default"):
+                self.summary["selected"] = [slug]
+                self.inspect(self.link)
 
     def test_missing_trusted_expected_identity_blocks_count(self):
         result, bundle = self.inspect(self.link, {})

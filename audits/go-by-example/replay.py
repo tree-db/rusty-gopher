@@ -126,7 +126,7 @@ def batch():
         env["GOCACHEPROG"]=bridge
     outcomes=[]
     for slug in picked:
-        receipt={"id":slug,"profile":a.profile}
+        receipt={"id":slug,"profile":a.profile,"compiler_sha256":actual}
         if shutil.disk_usage(out).free<96*1024**2:
             receipt.update(status="scratch-floor",stage="before-case")
         else:
@@ -166,6 +166,7 @@ def batch():
              "upstream_tree":P["input"]["tree"],
              "source_receipt":"indexed-blobs" if a.pinned_snapshot else "git-commit-and-indexed-blobs",
              "compiler_sha256":actual,"compiler_unchanged":unchanged,
+             "results_sha256":hashlib.sha256((out/"results.jsonl").read_bytes()).hexdigest(),
              "go":P["go"],"rust":rust_host,"profile":a.profile,"shard":a.shard,
              "selected":picked,"counts":dict(Counter(row["status"] for row in outcomes))}
     (out/"summary.json").write_text(json.dumps(summary,sort_keys=True,indent=2)+"\n")

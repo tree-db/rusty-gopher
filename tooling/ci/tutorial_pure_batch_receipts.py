@@ -21,12 +21,23 @@ from tutorial_receipt_union import (
 )
 
 UPSTREAM_TREE = "b2e29374077e9a7dd44729af89f35cfa415b945f"
+ALLOWLIST = INDEX.with_name("batch-safe-run.txt")
 BATCH_SCHEMA = "rusty-gopher-gbe-pure-batch-v1"
 LINK_FIELDS = {"compiler-commit": "commit", "compiler-tree": "tree",
                "compiler-sha256": "compiler_sha256"}
 
 
-def inspect_batch(index, summary, rows, load_source, load_stream, linkage, *, expected):
+def default_batch_ids(raw):
+    rows = [tuple(line.split()) for line in raw.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")]
+    require(all(len(row) == 2 and row[0] in ("default", "heap") for row in rows)
+            and len(rows) == len(set(rows)), "invalid checked-in pure-batch allowlist")
+    return {name for profile, name in rows if profile == "default"}
+
+
+def inspect_batch(index, summary, ledger, load_source, load_stream, linkage, *, expected, allowlist):
+    require(isinstance(ledger, bytes), "expected exact pure-batch ledger bytes")
+    rows = [json.loads(line, object_pairs_hook=no_duplicate_json_keys) for line in ledger.splitlines()]
     pinned = source_index(index)
     require(isinstance(summary, dict) and summary.get("schema") == BATCH_SCHEMA,
             "unsupported pure-batch receipt format")
@@ -37,6 +48,11 @@ def inspect_batch(index, summary, rows, load_source, load_stream, linkage, *, ex
             "invalid or changed pure-batch compiler")
     if expected.get("compiler_sha256") is not None:
         require(actual_sha == expected["compiler_sha256"], "stale pure-batch compiler SHA256")
+    bound = "results_sha256" in summary
+    if bound:
+        digest = summary["results_sha256"]
+        require(hex_identity(digest, 64) and hashlib.sha256(ledger).hexdigest() == digest,
+                "pure-batch results ledger digest mismatch")
     rust = summary.get("rust")
     require(summary.get("profile") == "default" and summary.get("go") == "go version go1.26.3 linux/amd64"
             and isinstance(rust, str) and re.match(r"rustc 1\.93\.1 \(", rust)
@@ -46,6 +62,7 @@ def inspect_batch(index, summary, rows, load_source, load_stream, linkage, *, ex
     require(isinstance(selected, list) and selected and all(isinstance(x, str) and x in pinned for x in selected)
             and len(set(selected)) == len(selected) and len(rows) == len(selected)
             and summary.get("counts") == {"verified": len(selected)}, "incomplete pure-batch inventory")
+    require(set(selected) <= default_batch_ids(allowlist), "selection outside default pure-batch allowlist")
     for field, key in LINK_FIELDS.items():
         if field in linkage:
             require(hex_identity(linkage[field], 64 if key == "compiler_sha256" else 40),
@@ -61,6 +78,8 @@ def inspect_batch(index, summary, rows, load_source, load_stream, linkage, *, ex
         name = row.get("id") if isinstance(row, dict) else None
         require(name in selected and name not in seen and row.get("profile") == "default"
                 and row.get("status") == "verified", "missing or duplicate verified lesson")
+        if bound:
+            require(row.get("compiler_sha256") == actual_sha, f"{name}: stale ledger compiler SHA256")
         seen.add(name)
         path, blob, size = pinned[name]
         require(not path.endswith("_test.go"), "test-only source is not a default command")
@@ -102,6 +121,8 @@ def inspect_batch(index, summary, rows, load_source, load_stream, linkage, *, ex
     require(seen == set(selected), "pure-batch result IDs differ from selection")
     missing = [f"missing producer field: {k}" for k in LINK_FIELDS if k not in linkage]
     missing += [f"missing trusted expected {k}" for k in LINK_FIELDS.values() if expected.get(k) is None]
+    if not bound:
+        missing.append("missing producer field: results_sha256")
     validation = {"schema": "rg-gbe-pure-batch-inspection-v1", "scope": SCOPE, "cohort": len(pinned),
                   "inspected_exact_source_and_streams": sorted(seen), "count_blockers": missing}
     if missing:
@@ -136,13 +157,12 @@ def main():
         batch = root / "default" if (root / "default").is_dir() else root
         index = read_frozen_index(INDEX.read_bytes())
         summary = json.loads(contained_bytes(batch, "summary.json"), object_pairs_hook=no_duplicate_json_keys)
-        rows = [json.loads(line, object_pairs_hook=no_duplicate_json_keys) for line in
-                contained_bytes(batch, "results.jsonl", 8 * MAX_STREAM_BYTES).splitlines()]
+        ledger = contained_bytes(batch, "results.jsonl", 8 * MAX_STREAM_BYTES)
         linkage = {k: contained_bytes(root, k, 200).decode("ascii").strip()
                    for k in LINK_FIELDS if (root / k).exists() or (root / k).is_symlink()}
-        result, _ = inspect_batch(index, summary, rows, lambda p: contained_bytes(source, p),
+        result, _ = inspect_batch(index, summary, ledger, lambda p: contained_bytes(source, p),
                                   lambda n, p, s: contained_bytes(batch, f"transcripts/{n}/{p}.{s}"),
-                                  linkage, expected=expected)
+                                  linkage, expected=expected, allowlist=ALLOWLIST.read_text())
     except (OSError, ValueError) as exc:
         parser.exit(2, f"{exc}\n")
     print(json.dumps(result, indent=2, sort_keys=True))
