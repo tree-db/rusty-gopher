@@ -982,9 +982,6 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 			if named == nil {
 				inside = standard.includes(p)
 			} else {
-				if p.ImportPath == named.canonical.ImportPath {
-					fail("named-test-build", "named files cannot resolve themselves through the ordinary stock package import path")
-				}
 				inside = named.match(p)
 				if inside { named.check(p, false) }
 			}
@@ -1154,6 +1151,11 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	if len(c.pkgs) == 0 {
 		fail("module", "no Go packages selected")
+	}
+	if named != nil {
+		if err := named.checkSourceImportIdentity(listed); err != nil {
+			fail("named-test-build", err.Error())
+		}
 	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
 	c.requireMaterializedAliases()

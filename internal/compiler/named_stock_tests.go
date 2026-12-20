@@ -113,6 +113,48 @@ func (n *namedStockTests) check(p GoPackage, augmented bool) {
 	}
 }
 
+// The generated .test executable can import the ordinary canonical package
+// through testdeps even when neither selected Go source variant imports it.
+// Keep those export objects independent; never alias the named-file identity.
+func (n *namedStockTests) checkSourceImportIdentity(listed map[string]GoPackage) error {
+	canonical := n.canonical.ImportPath
+	same := func(path string) bool { return path == canonical || strings.HasPrefix(path, canonical+" [") }
+	seen := map[string]bool{}
+	var walk func(string) error
+	walk = func(key string) error {
+		if same(key) {
+			return fmt.Errorf("named files cannot resolve themselves through the ordinary stock package import path: %s", key)
+		}
+		if seen[key] {
+			return nil
+		}
+		seen[key] = true
+		row, ok := listed[key]
+		if !ok || row.ImportPath != key {
+			return fmt.Errorf("missing authenticated named-file source dependency: %s", key)
+		}
+		for _, raw := range row.Imports {
+			if same(raw) {
+				return fmt.Errorf("named files cannot resolve themselves through the ordinary stock package import path: %s", raw)
+			}
+			path := raw
+			if mapped := row.ImportMap[raw]; mapped != "" {
+				path = mapped
+			}
+			if err := walk(path); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, key := range []string{namedGoPackage, namedGoPackage + " [" + namedGoPackage + ".test]"} {
+		if err := walk(key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (n *namedStockTests) finish(c *Compiler, p *Package, variants map[string][]GoPackage) {
 	if p == nil || len(variants[namedGoPackage]) != 1 {
 		fail("named-test-build", "expected one exact same-package Go named-file test variant")
