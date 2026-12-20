@@ -57,6 +57,8 @@ type Compiler struct {
 	officialRundir bool
 	officialRundirInputs map[string][]byte
 	closedPackageInit *closedPackageInitPlan
+	defaultIntPackageSlots map[*types.Var]bool
+	defaultIntPackagePanics map[*ast.CallExpr]string
 	closedCommandBools map[*types.Var]bool
 	entryFile *entryFileSelection
 	borrowedByteLeaves *borrowedByteLeaves
@@ -814,6 +816,9 @@ func Run() (exit int) {
 		c.planClosedPackageInitialization(*tests)
 	} else if *layout == "legacy" && !*stockStdlib {
 		c.planClosedCommandBools(*tests)
+		if *tests == "omit" && *selector != "" && entryFile == "" && len(c.closedCommandBools) == 0 {
+			c.planDefaultIntPackageSwaps()
+		}
 	}
 	c.emit()
 	c.checkWrappedErrorGraph()
@@ -3622,6 +3627,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					if out := e.terminalTextPanic(n); out != "" {
 						return out
 					}
+					if payload, ok := e.c.defaultIntPackagePanics[n]; ok {
+						e.c.usesTerminalTextPanic = true
+						return "crate::go_terminal_text_panic::raise(" + rustByteLiteral(payload) + ")"
+					}
 					if e.c.closedPackageInit != nil && e.c.closedPackageInit.terminalStringPanic &&
 						ordinaryPackageInitStringPanic(info, n) {
 						e.c.usesTerminalTextPanic = true
@@ -4510,6 +4519,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.defaultIntPackageAssignment(n); out != "" { return out }
 		if out := e.closedInitAssignment(n); out != "" { return out }
 		if out := e.closedCommandBoolAssignment(n); out != "" {
 			return out
@@ -5349,6 +5359,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkIOOwnershipStores(f.Body)
 	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && (!e.test || e.c.closedStockTestOnly()) && e.genericName == ""
 	e.checkMapOrder(f.Body)
+	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
 	code := e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
 	if p := e.c.plainStringRecover; p != nil && p.main == f {
