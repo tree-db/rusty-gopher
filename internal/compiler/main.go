@@ -1250,6 +1250,7 @@ type Emitter struct {
 	localStringSplits *privateStringSplits
 	borrowedByteRead *borrowedByteLeaf
 	stringRangeIndex *types.Var
+	stableStringIndexes map[*ast.IndexExpr]*types.Var
 	shadowedWordGlobals  map[*types.Var]bool
 	externalFixtureIndex *types.Var
 	externalFixtureEmpty map[ast.Expr]bool
@@ -2021,6 +2022,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				}
 			}
 			if borrowed, ok := e.borrowStringAtRangeIndex(n, host); ok {
+				return borrowed + ".get(" + e.index(n.Index) + ")"
+			}
+			if borrowed, ok := e.borrowStableLocalStringIndex(n, host); ok {
 				return borrowed + ".get(" + e.index(n.Index) + ")"
 			}
 			return "(" + host + ").get(" + e.index(n.Index) + ")"
@@ -4977,6 +4981,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.privateAdjacentRows = e.planPrivateAdjacentRows(f)
 	e.arraySlots = e.findArraySlots(f, sig)
+	e.stableStringIndexes = e.planStableLocalStringIndexes(f.Body)
 	e.endianTemps = nil
 	if len(e.arraySlots) != 0 && e.c.pkgs["encoding/binary"] == nil {
 		e.endianTemps = planEndianTemps(f, e.p.Info)

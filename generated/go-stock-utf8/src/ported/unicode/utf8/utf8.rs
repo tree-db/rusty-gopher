@@ -306,7 +306,7 @@ g_start = g_start.wrapping_sub(1i64);
 'go_loop_10417: while (g_start >= g_lim) {
 'go_body_10417: {
 {
-if crate::p_b80db920fbbb25c9::g_RuneStart(((g_s).clone()).get(usize::try_from(g_start).expect("slice bound out of range"))) {
+if crate::p_b80db920fbbb25c9::g_RuneStart(g_s.get(usize::try_from(g_start).expect("slice bound out of range"))) {
 break 'go_loop_10417;
 }
 }
