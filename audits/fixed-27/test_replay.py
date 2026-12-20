@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Fail-closed controls using the frozen replay verifier and real stock sources."""
 import argparse
+import csv
+import json
+import os
+import sys
+from unittest import mock
 from pathlib import Path
 import runpy
 import shutil
@@ -23,6 +28,76 @@ class ReplayControls(unittest.TestCase):
             2, '{"code":"unsupported","detail":"synthetic unsupported source"}', False, False
         )
         self.assertEqual(status, "compiler-refusal")
+
+
+    def test_engine_db_prewarm_does_not_excuse_unhealthy_rows_or_intermediate_errors(self):
+        main = runner["main"]
+        with tempfile.TemporaryDirectory() as temp:
+            w = Path(temp)
+            compiler = w/"go2rust"
+            compiler.write_bytes(b"stand-in for the tested compiler; never executed\n")
+            compiler.chmod(0o700)
+            expected_sha = runner["sha"](compiler)
+            cached_go, source = w/"cache", w/"treedb"
+            cached_go.mkdir()
+            source.mkdir()
+            # Both pinned lists remain real. Fake only subprocesses and the
+            # existing source-inventory verifier; no Go/Rust compiler runs.
+            def checked(argv, *, env):
+                if argv[0] == "git":
+                    return runner["SOURCE_PIN"] if "rev-parse" in argv else ""
+                answers = {
+                    ("go", "version"): "go version go1.26.3 linux/amd64",
+                    ("rustc", "--version"): "rustc 1.93.1 test",
+                    ("go", "env", "GOROOT"): str(w),
+                }
+                return answers[tuple(argv)]
+            for warm_exit, translated_exit, expected_result, expected_row in (
+                (0, 124, 2, "runner-timeout"),
+                (125, 2, 2, "compiler-refusal"),
+                (0, 2, 0, "compiler-refusal"),
+            ):
+                with self.subTest(warm_exit=warm_exit, translated_exit=translated_exit):
+                    out = w/f"run-{warm_exit}-{translated_exit}"
+                    seen = []
+                    def warmed(root, env, report):
+                        self.assertEqual(root, source)
+                        self.assertEqual(env["GOMAXPROCS"], "1")
+                        self.assertEqual(env["GOPROXY"], "off")
+                        self.assertEqual(Path(env["GOCACHE"]), cached_go)
+                        seen.append(("warm",))
+                        return {"exit": warm_exit, "seconds": 7, "timeout_seconds": 300}
+                    def process(argv, *, env, timeout):
+                        pkg = argv[argv.index("--package") + 1]
+                        mode = argv[argv.index("--tests") + 1]
+                        seen.append((pkg, mode))
+                        self.assertEqual(timeout, 140)
+                        is_focus = (pkg, mode) == ("./engine/db", "unit-examples")
+                        if is_focus and translated_exit == 124:
+                            return 124, b"\n[runner timeout]\n"
+                        return 2, b'{"code":"package-surface","detail":"bounded fixture"}\n'
+                    argv = ["replay.py", "--compiler", str(compiler), "--compiler-ref", "fixture",
+                            "--expected-compiler-sha", expected_sha, "--treedb", str(source),
+                            "--go-cache", str(cached_go), "--translate-timeout", "140",
+                            "--warm-engine-db-test-exports", "--out", str(out)]
+                    with mock.patch.object(sys, "argv", argv), mock.patch.dict(
+                        os.environ, {"GOMODCACHE": str(cached_go)}
+                    ), mock.patch.dict(main.__globals__, {
+                        "checked": checked, "verify_stock": lambda *_: 135, "process": process,
+                        "warm_engine_db_test_exports": warmed,
+                    }):
+                        self.assertEqual(main(), expected_result)
+                    self.assertEqual(len(seen), 55)
+                    self.assertEqual(seen[-2:], [("warm",), ("./engine/db", "unit-examples")])
+                    with (out/"admission.tsv").open() as f:
+                        rows = list(csv.DictReader(f, delimiter="\t"))
+                    self.assertEqual(len(rows), 54)
+                    self.assertEqual(len({(r["cohort"], r["package"], r["mode"]) for r in rows}), 54)
+                    self.assertEqual((rows[-1]["admission"], rows[-1]["exit"]),
+                                     (expected_row, str(translated_exit)))
+                    timings = json.loads((out/"engine-db-timings.json").read_text())
+                    self.assertEqual(timings["go_export_prewarm"]["exit"], warm_exit)
+                    self.assertEqual(timings["translation_after_prewarm"]["timeout_seconds"], 140)
 
     def test_reject_modified_go_test_inventory(self):
         verify = runner["verify_stock"]

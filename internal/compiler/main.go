@@ -1737,7 +1737,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 				}
 			}
 		}
-		if len(f.Names) == 0 || f.Tag != nil {
+		if len(f.Names) == 0 || f.Tag != nil && !e.c.jsonV2CertifiedRecord(record) {
 			e.reject(f, "embedded or tagged field")
 		}
 		allBlank := true
@@ -5245,6 +5245,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	} else if e.staticDefers {
 		code = "let mut _g_defers = crate::go_defer::Defers::default();\n" + code
 	}
+	if !isHarness && e.isSmallReceiverEndianLeaf(f, sig) {
+		prefix = "#[inline]\n" + prefix
+	}
 	// Permit cross-crate inlining of a thin fixed-width serializer, without
 	// marking enclosing loops or unrelated functions for inline expansion.
 	if !isHarness && len(f.Body.List) == 1 {
@@ -5303,11 +5306,12 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
+	c.collectRecursiveRecords()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectByteReaderCapability()
 	c.collectUnsignedPointerCompounds()
-	c.collectRecursiveRecords()
 	c.collectRecursiveZeroLocals()
 	c.checkRecursiveRecordCaptures()
 	c.collectRecursiveAnyCallbacks()
