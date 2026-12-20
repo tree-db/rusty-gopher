@@ -318,6 +318,12 @@ jobs:
         shell: bash
         run: |
           bash scripts/verify/verify-stock-utf8.sh "$RUNNER_TEMP/go2rust"
+      - name: Verify byte-capacity entry clamps and refusal controls
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-byte-entry-clamp.XXXXXXXX")"
+          bash scripts/verify/verify-byte-capacity-entry-clamp.sh - "$RUNNER_TEMP/go2rust" "$scratch/results"
       - name: Verify selected original stock UTF-8 roots
         id: verify-utf8-original-subset
         timeout-minutes: 5
@@ -339,7 +345,7 @@ jobs:
         if: steps.verify-utf8-original-subset.outcome == 'success' && steps.verify-utf8-original-subset.outputs.evidence-directory != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: stock-utf8-original-subset-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: stock-utf8-original-selected-25-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
