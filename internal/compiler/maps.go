@@ -161,6 +161,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		recordVararg       bool            // a typed variadic call with plain record elements
 		nestedAnon         bool            // an anonymous test row in the extended nested-record subset
 		pointerValueMethod bool            // a checked implicit record dereference
+		recordPtrIdentity  bool            // an evaluated comparison of plain record pointer identities
 	}
 	memo := map[ast.Expr]flags{}
 	var readerAtOrder *readerAtSiblingOrder
@@ -218,6 +219,10 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			switch p := n.(type) {
 			case *ast.FuncLit:
 				return false
+			case *ast.BinaryExpr:
+				if (p.Op == token.EQL || p.Op == token.NEQ) && e.plainRecordPointerIdentity(e.p.Info.TypeOf(p.X), e.p.Info.TypeOf(p.Y)) {
+					f.recordPtrIdentity = true
+				}
 			case *ast.UnaryExpr:
 				if p.Op == token.AND && e.slotVar(p.X) != nil {
 					return false
@@ -414,6 +419,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.recordVararg = old.recordVararg || f.recordVararg
 			old.nestedAnon = old.nestedAnon || f.nestedAnon
 			old.pointerValueMethod = old.pointerValueMethod || f.pointerValueMethod
+			old.recordPtrIdentity = old.recordPtrIdentity || f.recordPtrIdentity
 			if old.adapter == "" {
 				old.adapter = f.adapter
 			}
@@ -422,6 +428,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 			old.format = max(old.format, f.format)
 			old.paddedFormat = old.paddedFormat || f.paddedFormat
 			old.featureGraphEffect = old.featureGraphEffect || f.featureGraphEffect
+		}
+		if len(group) > 1 && old.recordPtrIdentity {
+			checkFeatureOrder(group, "record pointer identity in enclosing operands mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && (old.pointerValueMethod || e.c.pointerValueMethodOrderGraph) {
 			checkFeatureOrder(group, pointerValueMethodOrder)

@@ -217,9 +217,15 @@ func (e Emitter) scopedHashDecl(d *ast.AssignStmt) string {
 	return "let mut " + name + " = crate::go_std::FnvOne32::new();\n"
 }
 
+func (e Emitter) stockAdler32ChecksumCall(call *ast.CallExpr) bool {
+	f := e.c.standardImportedFunc(e.p, call)
+	return f != nil && f.Pkg().Path() == "hash/adler32" && f.Name() == "Checksum" &&
+		f.Pkg().Scope().Lookup("Checksum") == f && len(call.Args) == 1 && !call.Ellipsis.IsValid()
+}
+
 func (e Emitter) scopedChecksumOrder(call *ast.CallExpr) bool {
 	_, v, _ := e.fnvLocalMethod(call)
-	return v != nil || e.hashImport(call, "hash/crc32", "Checksum")
+	return v != nil || e.hashImport(call, "hash/crc32", "Checksum") || e.stockAdler32ChecksumCall(call)
 }
 
 func (e Emitter) scopedChecksumCall(call *ast.CallExpr) string {

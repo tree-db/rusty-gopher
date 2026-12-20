@@ -39,6 +39,11 @@ func (e Emitter) ptrElem(t types.Type) *types.Named {
 	return v
 }
 
+func (e Emitter) plainRecordPointerIdentity(left, right types.Type) bool {
+	return left != nil && right != nil && types.Identical(left, right) &&
+		e.recursivePointer(left) == nil && e.nonzeroPlainRecordPointer(left)
+}
+
 // Only compiler-owned plain records with known positive Go size may use
 // shared Ptr<T> slot identity here. In particular zero-size allocations
 // may legally compare equal in Go and remain outside this path.
