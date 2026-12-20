@@ -54,6 +54,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	entryFile *entryFileSelection
 	borrowedByteLeaves *borrowedByteLeaves
 	defaultByteSpread map[*ast.CallExpr]bool
 	defaultByteSpreadClasses string
@@ -626,7 +627,7 @@ func Run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package] [--tests include|omit|unit|named-unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--omit-unit-root TestName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--omit-unit-root TestName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
@@ -643,6 +644,14 @@ func Run() (exit int) {
 	})
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit or named-unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
+	var entryFile string
+	f.Func("entry-file", "one explicit command Go file relative to the module root; tests omitted", func(path string) error {
+		if path == "" || entryFile != "" {
+			fail("entry-file", "select exactly one nonempty command file")
+		}
+		entryFile = path
+		return nil
+	})
 	testByteCap := f.Bool("test-byte-capacity", false, "qualify direct original test byte conversions with exact pinned Go compiler facts")
 	closedWindows := f.Bool("prove-closed-byte-windows", false, "prove scoped fixed-length byte windows across checked local loops and closed direct calls")
 	bench := f.Int64("bench-replay", 0, "explicit fixed positive B.N for original benchmark workload replays")
@@ -662,6 +671,19 @@ func Run() (exit int) {
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
+	}
+	if entryFile != "" {
+		testsSpecified, packageSpecified := false, false
+		f.Visit(func(option *flag.Flag) {
+			testsSpecified = testsSpecified || option.Name == "tests"
+			packageSpecified = packageSpecified || option.Name == "package"
+		})
+		if !testsSpecified {
+			*tests = "omit"
+		}
+		if packageSpecified || *tests != "omit" || *stockStdlib || len(stockDependencies) != 0 || *appendProfile != "" || *bench != 0 {
+			fail("entry-file", "requires one local production command without package, tests, stock-stdlib, or heap-profile selection")
+		}
 	}
 	if *layout != "legacy" && *layout != "readable" { fail("rust-layout","expected legacy or readable") }
 	switch *mode {
@@ -684,8 +706,8 @@ func Run() (exit int) {
 			fail("tests-mode", "--test-file requires --tests unit")
 		}
 	case "omit":
-		if *selector == "" || len(testFiles) > 0 {
-			fail("tests-mode", "omit requires --package and no --test-file")
+		if (*selector == "" && entryFile == "") || len(testFiles) > 0 {
+			fail("tests-mode", "omit requires --package or --entry-file and no --test-file")
 		}
 	case namedStockUnitMode:
 		if !*stockStdlib || *selector == "" || len(testFiles) == 0 || len(stockDependencies) != 0 {
@@ -727,7 +749,7 @@ func Run() (exit int) {
 	if *closedWindows && (*selector == "" || *stockStdlib || *appendProfile != heapPureGoMode) {
 		fail("closed-byte-windows", "requires an explicit module package and the pinned purego heap profile")
 	}
-	c := load(*src, *appendProfile, *selector, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, testFiles)
+	c := load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, testFiles)
 	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
 	c.utcClock = *utcClock
@@ -759,6 +781,9 @@ func Run() (exit int) {
 	c.checkDynamicByteCapacity()
 	c.checkProjectedTestBytes()
 	c.finishStdlibCallSites()
+	if c.entryFile != nil {
+		c.entryFile.checkUnchanged()
+	}
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		return 2
@@ -779,7 +804,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, testFiles []string) *Compiler {
+func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, testFiles []string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -805,11 +830,22 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		}
 		pattern = selector
 	}
+	var entry *entryFileSelection
+	if namedEntry != "" {
+		var err error
+		root, err = filepath.EvalSymlinks(root)
+		if err != nil {
+			fail("entry-file", err.Error())
+		}
+		entry = newEntryFileSelection(root, namedEntry)
+		pattern, selectedDir = entry.arg, filepath.Dir(entry.path)
+	}
+	explicit := selector != "" || entry != nil
 	var standard *stockSelection
 	if stockStdlib {
 		standard = newStockSelection(root, selector, stockDependencies)
 	}
-	c := &Compiler{root: root, workspaceOff: selector != "", fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
 	if standard != nil {
 		c.stockArithmetic = standard.arithmetic()
 		c.stockPathReturnReuse = standard.want["path"]
@@ -856,7 +892,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	} else {
 		args = append(args, pattern)
 	}
-	if selector == "" {
+	if !explicit {
 		// Whole-module mode still loads its own test files but does
 		// not ask go list for the test dependency graph. Preserve its
 		// existing fallback exports. With an explicit selection, the
@@ -904,6 +940,10 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 			c.externalStringInitRows = append(c.externalStringInitRows, p)
 		}
 		inside := p.Dir != "" && in(root, p.Dir)
+		matchesEntry := entry != nil && entry.matches(p)
+		if entry != nil && !matchesEntry && (!p.DepOnly || !p.Standard || !p.Goroot || inside) {
+			fail("entry-file", "only one selected main file and standard-library dependencies are supported: "+p.ImportPath)
+		}
 		if standard != nil && p.ForTest == "" {
 			if named == nil {
 				inside = standard.includes(p)
@@ -915,7 +955,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				if inside { named.check(p, false) }
 			}
 		}
-		if selector != "" {
+		if explicit {
 			if includeTests {
 				if _, duplicate := listed[p.ImportPath]; duplicate {
 					fail("go-list", "duplicate package id: "+p.ImportPath)
@@ -930,8 +970,8 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				continue
 			}
 			primaryModule := p.Module != nil && p.Module.Main && p.Module.Dir == root
-			if (primaryModule || standard != nil && inside) && p.Dir == selectedDir && !p.DepOnly {
-				if named != nil {
+			if (primaryModule || standard != nil && inside || matchesEntry) && p.Dir == selectedDir && !p.DepOnly {
+				if named != nil || matchesEntry {
 					matches++
 				} else {
 					for _, m := range p.Match {
@@ -941,7 +981,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 					}
 				}
 			}
-			if standard == nil && inside && !primaryModule {
+			if standard == nil && inside && !primaryModule && !matchesEntry {
 				fail("package-selector", "not in source module: "+p.ImportPath)
 			}
 		}
@@ -1035,7 +1075,7 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 		if inside {
 			// In selected-package mode Go loads only the selected package's
 			// tests. A dependency's own test imports aren't in that graph.
-			if selector != "" && (p.Dir != selectedDir || !includeTests) {
+			if explicit && (p.Dir != selectedDir || !includeTests) {
 				p.IgnoredGoFiles = append(p.IgnoredGoFiles, p.TestGoFiles...)
 				p.IgnoredGoFiles = append(p.IgnoredGoFiles, p.XTestGoFiles...)
 				p.TestGoFiles, p.XTestGoFiles = nil, nil
@@ -1056,10 +1096,16 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 				q.Files = append(q.Files, a)
 			}
 			c.pkgs[p.ImportPath] = q
-			if selector != "" && p.Dir == selectedDir && !p.DepOnly {
+			if explicit && p.Dir == selectedDir && !p.DepOnly {
 				primary = q
 			}
 		}
+	}
+	if entry != nil {
+		if matches != 1 || len(c.pkgs) != 1 || primary == nil {
+			fail("entry-file", "Go metadata does not match the selected command file")
+		}
+		entry.checkUnchanged()
 	}
 	if selector != "" && matches != 1 {
 		fail("package-selector", "expected exactly one package in source module")
@@ -1078,6 +1124,11 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	for _, k := range c.keys() {
 		if _, e := c.Import(k); e != nil {
 			fail("go-types", e.Error())
+		}
+	}
+	if entry != nil {
+		if _, ok := primary.Type.Scope().Lookup("main").(*types.Func); !ok {
+			fail("entry-file", "selected command must define func main")
 		}
 	}
 	if named != nil {
@@ -1123,6 +1174,9 @@ func load(src, appendProfile, selector, tests string, stockStdlib bool, stockDep
 	return c
 }
 func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
+	if e := c.entryFile; e != nil && path == e.path {
+		return parser.ParseFile(c.fs, path, e.raw, parser.ParseComments|parser.SkipObjectResolution)
+	}
 	if raw := c.stockStringliteSource(path); raw != nil {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
@@ -5855,6 +5909,9 @@ func (c *Compiler) emit() {
 			}
 			c.files[dst] = []byte("// Generated by go2rust. Do not edit.\n" + e.shortCalls.rust() + body.String())
 			raw, captured := c.parsedByteCapInputs[abs]
+			if e := c.entryFile; e != nil && abs == e.path {
+				raw, captured = e.raw, true
+			}
 			if st := c.stockStringliteSource(abs); st != nil {
 				raw, captured = st, true
 			}
