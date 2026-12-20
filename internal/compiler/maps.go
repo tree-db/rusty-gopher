@@ -466,6 +466,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		if len(group)>1 && len(e.c.recursiveRecords)!=0 && old.featureGraphEffect {
             e.checkSiblingTrapOrder(group,"recursive record graph mixes calls with potentially trapping operands")
         }
+		if len(group) > 1 && e.c.usesFixedStableUnique {
+			checkFeatureOrder(group, "bounded stable slice scan graph mixes calls with potentially trapping operands")
+		}
 		if len(group) > 1 && e.c.branchGenericOrder {
 			e.checkSiblingTrapOrder(group, "generic selector graph mixes calls with potentially trapping operands")
 		}
