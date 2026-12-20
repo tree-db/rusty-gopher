@@ -1,0 +1,26 @@
+{
+  "fine/fresh": {
+    "go_ns": 56394.0,
+    "paired_new_over_old": 0.9210344510232451,
+    "rust-new_ns": 1110528.0,
+    "rust-old_ns": 1202174.5
+  },
+  "fine/reused": {
+    "go_ns": 42663.5,
+    "paired_new_over_old": 0.2336755105049258,
+    "rust-new_ns": 284900.5,
+    "rust-old_ns": 1209666.0
+  },
+  "idle/fresh": {
+    "go_ns": 8272.0,
+    "paired_new_over_old": 1.012776516447605,
+    "rust-new_ns": 843379.5,
+    "rust-old_ns": 838962.5
+  },
+  "idle/reused": {
+    "go_ns": 996.0,
+    "paired_new_over_old": 0.9579193586936899,
+    "rust-new_ns": 105898.0,
+    "rust-old_ns": 109303.0
+  }
+}

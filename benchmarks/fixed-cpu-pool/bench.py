@@ -127,6 +127,11 @@ def check_translation(crate, src, mode, canonical_runtime):
          and leaf.index("spawn_scoped(") < leaf.index("for _g_batch")
          and "g_work(_g_id as u64)" in leaf and "pub fn g_work(" in leaf,
          "compiler output is not the checked reused OS-thread pool")
+    if "_g_jobs.enqueue_fixed_cpu_range(" in leaf:
+        runtime = HERE.parents[1] / "internal/compiler/runtime"
+        base = (runtime / "native_worker_queue.rs").read_bytes()
+        need(digest(base) == canonical_runtime, "wrong base checked Queue")
+        canonical_runtime = digest(base + (runtime / "fixed_cpu_range_enqueue.rs").read_bytes())
     need(sha(crate / RUNTIME) == canonical_runtime, "not the expected shared checked Queue")
 
 

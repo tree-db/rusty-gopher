@@ -17,6 +17,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Check out the exact pre-batch compiler baseline
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 2497273a9a50156fe4038ac9575272d80ffa1c05
+          path: .ci-inputs/pre-batch-profile-compiler
+          persist-credentials: false
       - uses: ./.github/actions/toolchain
       - name: Verify exact fixed worker builds and record regular process counters
         shell: bash
@@ -27,12 +33,12 @@ jobs:
           scratch="$(mktemp -d "$RUNNER_TEMP/rg-worker-profile.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
           compiler="$scratch/go2rust"
-          go build -p 1 -trimpath -buildvcs=false -o "$compiler" .
+          (cd .ci-inputs/pre-batch-profile-compiler; GOWORK=off go build -p 1 -trimpath -buildvcs=false -o "$compiler" .)
           sha="$(sha256sum -- "$compiler" | cut -d ' ' -f1)"
           cpu="$(python3 -IB -c 'import os; print(min(os.sched_getaffinity(0)))')"
           python3 -IB benchmarks/fixed-cpu-pool/profile.py --self-test
           python3 -IB benchmarks/fixed-cpu-pool/profile.py --compiler "$compiler" --compiler-sha256 "$sha" \
-            --compiler-commit "$(git rev-parse HEAD)" --cpu "$cpu" --perf --out "$scratch/profile"
+            --compiler-commit "$(git -C .ci-inputs/pre-batch-profile-compiler rev-parse HEAD)" --cpu "$cpu" --perf --out "$scratch/profile"
           python3 -IB - "$scratch/profile/profile.json" <<'PY'
           import json
           import sys
