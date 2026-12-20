@@ -132,7 +132,11 @@ fn test_owned_temp_control() {
  t.write(b"kept").unwrap_or_else(|e| panic!("{}",String::from_utf8_lossy(&e.0)));
  t.sync().unwrap_or_else(|e| panic!("{}",String::from_utf8_lossy(&e.0)));
  t.close().unwrap_or_else(|e| panic!("{}",String::from_utf8_lossy(&e.0)));
+ assert!(t.file.is_none());
+ let pin = t.identity_pin.as_ref().expect("independent identity must outlive checked close");
  let d=t.scope.dir.as_ref().unwrap();
+ assert!(TempIdentity::of(&pin.metadata().unwrap())==d.child.as_ref().unwrap().1);
+ assert!(pin.metadata().unwrap().is_file());
  let (leaf,id)=d.child.as_ref().unwrap();
  let mut f=OpenOptions::new().read(true).custom_flags(LINUX_NOFOLLOW|LINUX_NONBLOCK)
    .open(d.anchor().join(std::ffi::OsStr::from_bytes(leaf))).unwrap();

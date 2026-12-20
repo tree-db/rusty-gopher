@@ -250,6 +250,9 @@ impl TempScope {
 pub(crate) struct TestOwnedTemp {
     scope: TempScope,
     file: Option<File>,
+    // Retained independently of the checked writable descriptor. O_PATH
+    // pins the inode through normal and unwind cleanup without another writer.
+    identity_pin: Option<File>,
     finished: bool,
 }
 
@@ -260,7 +263,7 @@ impl TestOwnedTemp {
 
     fn from_scope(mut scope:TempScope) -> Result<Self,TempFailure> {
         scope.create_owned_dir(b"rg-test-*")?;
-        Ok(Self{scope,file:None,finished:false})
+        Ok(Self{scope,file:None,identity_pin:None,finished:false})
     }
 
     pub(crate) fn create(&mut self, pattern: &[u8]) -> Result<(),TempFailure> {
@@ -276,8 +279,18 @@ impl TestOwnedTemp {
             match OpenOptions::new().read(true).write(true).create_new(true).mode(0o600)
                 .custom_flags(LINUX_NOFOLLOW|LINUX_NONBLOCK).open(d.anchor().join(name)) {
                 Ok(f) => {
-                    let id = f.metadata().map_err(|e| TempFailure::os(b"stat",&path,&e))?;
-                    d.child=Some((leaf,TempIdentity::of(&id)));
+                    let id = TempIdentity::of(&f.metadata().map_err(|e| TempFailure::os(b"stat",&path,&e))?);
+                    // Bind the non-I/O handle from our live descriptor, not a
+                    // second name lookup that could acquire a replacement.
+                    let fd_path=PathBuf::from(format!("/proc/self/fd/{}",f.as_raw_fd()));
+                    match OpenOptions::new().read(true).custom_flags(LINUX_O_PATH).open(fd_path) {
+                        Ok(pin) => self.identity_pin=Some(pin),
+                        Err(e) => {
+                            unlink_created(&d.anchor().join(name),id,false);
+                            return Err(TempFailure::os(b"open",&path,&e));
+                        }
+                    }
+                    d.child=Some((leaf,id));
                     self.file=Some(f);
                     return Ok(());
                 }
@@ -320,6 +333,9 @@ impl TestOwnedTemp {
         if !dir_meta.is_dir() || TempIdentity::of(&dir_meta)!=d.identity {return Err(owned());}
         let anchor=d.anchor();
         let Some((leaf,id))=&d.child else {return Err(owned());};
+        let pin=self.identity_pin.as_ref().ok_or_else(owned)?;
+        let pin_meta=pin.metadata().map_err(|e|TempFailure::os(b"stat",shown,&e))?;
+        if !pin_meta.is_file() || TempIdentity::of(&pin_meta)!=*id {return Err(owned());}
         let mut entries=std::fs::read_dir(&anchor).map_err(|e|TempFailure::os(b"readdir",shown,&e))?;
         let entry=entries.next().ok_or_else(owned)?.map_err(|e|TempFailure::os(b"readdir",shown,&e))?;
         if entries.next().is_some() || entry.file_name().as_bytes()!=leaf { return Err(owned()); }
