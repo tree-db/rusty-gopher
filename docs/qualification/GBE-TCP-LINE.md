@@ -25,10 +25,21 @@ The pure tests check error labels with injected outcomes rather than forcing res
 
 ## Unchanged wildcard runtime qualification
 
+    python3 -IB scripts/verify/verify-gbe-tcp-original.py --build-compiler \
+      PINNED_GOBYEXAMPLE NEW_OUTPUT
+
+This is also the hosted invocation. It builds the transpiler inside the
+verifier from a fresh archive of the committed checkout tree and records
+that commit, tree, build command, Go version and the exact executable
+SHA-256. Worktree changes do not affect that build. To test an independently
+built executable instead:
+
     python3 -IB scripts/verify/verify-gbe-tcp-original.py \
       EXACT_GO2RUST PINNED_GOBYEXAMPLE NEW_OUTPUT --expect-compiler-sha SHA256
 
-Builds the original Go byte-for-byte, translates with the default compiler,
+That form binds the executable by digest but does not attribute it to a
+source revision. Both forms separately record the verifier checkout commit
+and tree. The verifier builds the original Go byte-for-byte, translates with the default compiler,
 and runs the actual Rust debug and release executables without Go on PATH.
 The source is pinned to Go by Example commit 0383d41e (Mark McGranaghan,
 CC BY 3.0 Unported). The default 85-example build census is unchanged.

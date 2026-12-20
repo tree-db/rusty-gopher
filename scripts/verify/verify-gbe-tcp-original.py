@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import tarfile
 import tomllib
 
 HERE = Path(__file__).resolve().parent
@@ -37,15 +38,63 @@ def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def run(*argv, cwd=None, env=None):
+def run(*argv, cwd=None, env=None, timeout=60):
     p = subprocess.run([os.fspath(x) for x in argv], cwd=cwd, env=env,
-                       capture_output=True, timeout=60)
+                       capture_output=True, timeout=timeout)
     require(p.returncode == 0, f"{argv[:2]} failed: {p.stderr[-1500:]!r}")
     return p.stdout
 
 
 def git(root, *args):
     return run("git", "--no-replace-objects", "-C", root, *args).decode("ascii").strip()
+
+
+def go_profile():
+    return {**os.environ, "GOENV": "off", "GOWORK": "off", "GOFLAGS": "", "GOTOOLCHAIN": "local",
+            "GOTELEMETRY": "off", "GOPROXY": "off", "GOSUMDB": "off", "GOEXPERIMENT": "",
+            "GOCOMPILEDEBUG": "", "CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": "amd64",
+            "GOAMD64": "v1"}
+
+
+def checkout_revision(repo):
+    commit = git(repo, "rev-parse", "HEAD")
+    return commit, git(repo, "rev-parse", f"{commit}^{{tree}}")
+
+
+def prepare_compiler(repo, revision, external, expected_sha, build, env):
+    compiler = build/"go2rust"
+    if external is not None:
+        external = external.resolve(strict=True)
+        require(external.is_file() and os.access(external, os.X_OK), "not a compiler executable")
+        # Run the private copy whose bytes we check, not the caller's mutable path.
+        shutil.copy2(external, compiler)
+        digest = sha(compiler)
+        require(digest == expected_sha, "wrong exact compiler binary")
+        return compiler, {"compiler_origin": "external-digest-only", "compiler_sha256": digest}
+
+    commit, tree = revision
+    require(git(repo, "rev-parse", f"{commit}^{{tree}}") == tree, "mismatched compiler commit/tree")
+    archive = build/"compiler-source.tar"
+    snapshot = build/"compiler-source"
+    snapshot.mkdir()
+    # Export by immutable object, not the surrounding worktree (even ignored local Go files).
+    run("git", "--no-replace-objects", "-C", repo, "archive", "--format=tar",
+        "--output", archive, tree, timeout=120)
+    with tarfile.open(archive) as files:
+        files.extractall(snapshot, filter="data")
+    command = ["go", "build", "-p", "2", "-trimpath", "-buildvcs=false"]
+    run(*command, "-o", compiler, ".", cwd=snapshot, env=env, timeout=300)
+    digest = sha(compiler)
+    shutil.rmtree(snapshot)
+    archive.unlink()
+    return compiler, {
+        "compiler_origin": "built-from-git-snapshot",
+        "compiler_commit": commit,
+        "compiler_tree": tree,
+        "compiler_sha256": digest,
+        "compiler_build": {"command": command + ["-o", "go2rust", "."],
+                           "go_version": run("go", "version", env=env).decode("ascii").strip()},
+    }
 
 
 def selected_rustc(*, env=None, cwd=None):
@@ -93,13 +142,19 @@ def source_inventory(res):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__)
-    for name in ("compiler", "upstream", "out"):
-        a.add_argument(name, type=Path)
-    a.add_argument("--expect-compiler-sha", required=True)
+    a.add_argument("compiler", nargs="?", type=Path, help="external compiler executable (digest identity only)")
+    a.add_argument("upstream", type=Path)
+    a.add_argument("out", type=Path)
+    a.add_argument("--expect-compiler-sha", help="required digest for an external compiler")
+    a.add_argument("--build-compiler", action="store_true", help="build the committed verifier checkout")
     args = a.parse_args()
-    compiler = args.compiler.resolve(strict=True)
+    if args.build_compiler:
+        if args.compiler is not None or args.expect_compiler_sha is not None:
+            a.error("--build-compiler cannot be combined with an external compiler or digest")
+    elif args.compiler is None or args.expect_compiler_sha is None:
+        a.error("supply an external compiler and --expect-compiler-sha, or use --build-compiler")
+    revision = checkout_revision(REPO)
     up = args.upstream.resolve(strict=True)
-    require(sha(compiler) == args.expect_compiler_sha, "wrong exact compiler binary")
     require(git(up, "rev-parse", "HEAD") == UPSTREAM and
             git(up, "rev-parse", f"{UPSTREAM}:{SOURCE}") == BLOB, "wrong original TCP source pin")
     source = run("git", "--no-replace-objects", "-C", up, "show", f"{UPSTREAM}:{SOURCE}")
@@ -113,9 +168,9 @@ def main():
     src = build/"source"; src.mkdir()
     (src/"tcp-server.go").write_bytes(source)
     (src/"go.mod").write_text("module example.invalid/gbe-tcp-line\n\ngo 1.26.3\n")
-    env = {**os.environ, "GOENV": "off", "GOWORK": "off", "GOFLAGS": "", "GOTOOLCHAIN": "local",
-           "GOPROXY": "off", "GOSUMDB": "off", "GOEXPERIMENT": "", "GOCOMPILEDEBUG": "",
-           "CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1"}
+    env = go_profile()
+    compiler, compiler_provenance = prepare_compiler(REPO, revision, args.compiler,
+                                                     args.expect_compiler_sha, build, env)
     go = build/"go-original"
     run("go", "build", "-p", "2", "-trimpath", "-buildvcs=false", "-o", go, ".", cwd=src, env=env)
     dest = res/"generated"
@@ -173,10 +228,11 @@ def main():
             "generated source changed during verification")
     require(input_inventory == source_inventory(res),
             "archived input/license bytes changed during verification")
+    require(sha(compiler) == compiler_provenance["compiler_sha256"], "compiler binary changed")
     (res/"receipt.json").write_text(json.dumps({
         "source": SOURCE, "upstream": UPSTREAM, "blob": BLOB, "source_sha256": SOURCE_SHA,
-        "compiler_commit": git(REPO, "rev-parse", "HEAD"), "compiler_tree": git(REPO, "rev-parse", "HEAD^{tree}"),
-        "compiler_sha256": args.expect_compiler_sha, "generated_file_inventory": inventory,
+        "verifier_checkout_commit": revision[0], "verifier_checkout_tree": revision[1],
+        **compiler_provenance, "generated_file_inventory": inventory,
         "archived_input_sha256": input_inventory, "delimiter_oracle_controls": controls,
         "binary_sha256": binary_shas, "original_wildcard_main_executed": True,
         "go_free_rust_runtime": True, "completed_cases_per_profile": len(CASES), "profiles": receipts,
