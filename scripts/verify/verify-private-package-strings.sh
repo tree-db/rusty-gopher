@@ -93,9 +93,10 @@ cat >"$guards/main.go" <<'GO'
 package main
 var label string
 func count(raw string) int { return len([]byte(raw)) }
+func storedCount(raw string) int { local := []byte(raw); return len(local) }
 func main() {
-	label = "abc"
-	if count(label) != 3 { panic("string guard control mismatch") }
+	label = "a\xff\x00"
+	if count(label) != 3 || storedCount(label) != 3 { panic("string guard control mismatch") }
 }
 GO
 (cd "$guards"; go build -o "$w/guards-go" .)
@@ -108,7 +109,7 @@ for profile in debug release; do
   cmp -- "$report/guards-go.stderr" "$report/guards-$profile.stderr"
 done
 cp "$guards/main.go" "$w/guards-positive.go"
-for probe in capacity-escape parenthesized-builtin; do
+for probe in capacity-escape stored-alias parenthesized-builtin; do
   python3 -IB - "$w/guards-positive.go" "$guards/main.go" "$probe" <<'PY'
 import sys
 from pathlib import Path
@@ -118,6 +119,9 @@ old = 'len([]byte(raw))'
 assert text.count(old) == 1
 if probe == 'capacity-escape':
     text = text.replace(old, 'len(detach(raw))') + '\nfunc detach(raw string) []byte { return []byte(raw) }\n'
+elif probe == 'stored-alias':
+    assert text.count('return len(local)') == 1
+    text = text.replace('return len(local)', 'alias := local; return len(alias)')
 else:
     text = text.replace(old, '(len)(raw)')
 Path(path).write_text(text)
@@ -129,7 +133,7 @@ PY
   status=0
   "$cli" translate --source "$guards" --package . --tests omit --out "$w/rejected-$probe" >"$report/$probe.stdout" 2>"$report/$probe.stderr" || status=$?
   [[ "$status" == 2 && ! -e "$w/rejected-$probe" ]]
-  if [[ "$probe" == capacity-escape ]]; then
+  if [[ "$probe" == capacity-escape || "$probe" == stored-alias ]]; then
     grep -F 'dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using private package string slots' "$report/$probe.stderr"
   else
     grep -F 'parenthesized builtin is not lowered with private package string slots: len' "$report/$probe.stderr"
