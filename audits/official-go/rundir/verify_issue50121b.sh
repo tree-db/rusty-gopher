@@ -51,7 +51,8 @@ for profile in debug release; do
       test "$status" -eq 0
       cmp -- "$report/original/issue50121b.stderr" "$report/$tree-$profile.stderr"
     else
-      test "$status" -ne 0 && test "$status" -ne 124
+      test "$status" -ne 0
+      test "$status" -ne 124
       grep -F 'got 43, want 42' "$report/$tree-$profile.stderr"
     fi
   done
