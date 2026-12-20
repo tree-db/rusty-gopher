@@ -124,6 +124,7 @@ impl<T:Clone+Default,const N:usize> ArrayPtr<T,N> {
   &self.0
  }
  pub fn get(&self,i:usize)->T {self.checked().get(i)}
+ pub(crate) fn snapshot_value(&self)->[T;N] {std::array::from_fn(|i|self.get(i))}
  pub fn set(&self,i:usize,v:T) {self.checked().set(i,v)}
  pub fn view(&self,lo:Option<usize>,hi:Option<usize>,max:Option<usize>)->Slice<T> {
   self.checked().view(lo,hi,max)
