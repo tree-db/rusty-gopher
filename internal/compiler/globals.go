@@ -236,6 +236,11 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if lit := e.c.zeroFieldWordGlobals[v]; lit != nil {
+		leaf := "_g_zero_word_global_" + name(v.Name())
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n",
+			leaf, e.valueType(t, s), e.eval(lit, t)), leaf + " as " + name(v.Name()), true
+	}
 	if e.c.closedCommandBool(v) {
 		decl, symbol := e.closedCommandBoolDecl(v)
 		return decl, symbol, true

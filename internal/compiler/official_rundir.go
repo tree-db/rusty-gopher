@@ -39,6 +39,13 @@ var officialRundirCases = map[string][][]rundirFile{
 		{{"a.go", "a", "test/a", "29e60fbe7a8a3af562e3fa73820c0a1b10e640f8984afb150cdac69a52c8fa05"}},
 		{{"main.go", "main", "main", "dae8eeee330285dc8d5adb114758cf11b8ff08a0a7bbcbe61c2670e740dffb44"}},
 	},
+	"issue50121b": {
+		{{"a.go", "a", "test/a", "3935b6ae0c9dddd161b780e2eeb44ae7e75d1f66f01ebe19e97927d14b1ec888"}},
+		{{"b.go", "b", "test/b", "a2a8e0bd08dbc2c713379a306366facf77c3d9ce7a885df06a989796536f1ded"}},
+		{{"c.go", "c", "test/c", "f1eae332d6c97122996e3e53cb0fda165a0bab98362764d7de8347cbb4cf4657"}},
+		{{"d.go", "d", "test/d", "fc3b28fbc6b5238e5c786310953652c19bd1c6c12b1ec04099314d583313471f"}},
+		{{"main.go", "main", "main", "30488a7810417dc0b992507695501174565950a1ee8787b5817a56529b300669"}},
+	},
 	"minimp": {
 		{{"a.go", "a", "test/a", "fc647360c3a9cdef19a450e3eea38c1c207f7710b8925abf8f9bb1ffb389a8a3"}},
 		{{"main.go", "main", "main", "5b4e81937a100b95562e4c2fc98df267f583d9a4d52e24332a76bec328b7d0a0"}},
@@ -82,7 +89,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select dedup, factimp, issue48094, issue49524, minimp, valimp, or structinit")
+		fail("official-rundir", "select dedup, factimp, issue48094, issue49524, issue50121b, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {

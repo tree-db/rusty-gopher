@@ -104,15 +104,16 @@ func (c *Compiler) collectRecords() {
 					if c.mutableRecordNodes[t] != nil || c.linkedIntList != nil && c.linkedIntList.decls[t] {
 						continue
 					}
-					if t.Assign.IsValid() || ast.IsExported(t.Name.Name) {
+					n, ok := p.Info.Defs[t.Name].Type().(*types.Named)
+					if !ok || t.Assign.IsValid() {
 						c.bad(t.Pos(), "unsupported", "generic record must be a private named type, not an alias")
 					}
-					n, ok := p.Info.Defs[t.Name].Type().(*types.Named)
-					if !ok {
-						c.bad(t.Pos(), "unsupported", "generic record needs a named Go type")
+					wordMethod := c.zeroFieldWordOwner(n)
+					if ast.IsExported(t.Name.Name) && wordMethod == nil {
+						c.bad(t.Pos(), "unsupported", "generic record must be a private named type, not an alias")
 					}
 					r, ok := n.Underlying().(*types.Struct)
-					if !ok || n.NumMethods() != 0 {
+					if !ok || n.NumMethods() != 0 && wordMethod == nil {
 						c.bad(t.Pos(), "unsupported", "generic type must be a method-free struct")
 					}
 					for i := 0; i < r.NumFields(); i++ {
@@ -146,6 +147,9 @@ func (c *Compiler) collectRecords() {
 				case *types.Named:
 					if template := c.recordByOrigin[t.Origin()]; template != nil && t.TypeArgs().Len() > 0 {
 						for i := 0; i < t.TypeArgs().Len(); i++ {
+							if plan := c.zeroFieldWordOwner(t.Origin()); plan != nil && !plan.supportsWord(t.TypeArgs().At(i)) {
+								c.bad(pos.Pos(), "unsupported", "zero-field generic method requires an exact representable builtin integer")
+							}
 							if !c.checkPlainRecord(t.TypeArgs().At(i), false) {
 								c.bad(pos.Pos(), "unsupported", "generic record type arguments require concrete exact scalars or flat named records")
 							}
@@ -191,6 +195,9 @@ func (c *Compiler) collectRecords() {
 						return false
 					}
 				case *ast.FuncDecl:
+					if fn, ok := p.Info.Defs[n.Name].(*types.Func); ok && c.zeroFieldWordMethods[fn.Origin()] != nil {
+						return false
+					}
 					if n.Type.TypeParams != nil {
 						if gd := c.genericDecls[n]; gd != nil && gd.layout == nil {
 							for _, spec := range sortedSpecs(gd) {

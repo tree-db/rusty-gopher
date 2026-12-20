@@ -54,6 +54,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	zeroFieldWordMethods map[*types.Func]*zeroFieldWordMethod
+	zeroFieldWordGlobals map[*types.Var]*ast.CompositeLit
 	officialRundir bool
 	officialRundirCase string
 	officialRundirInputs map[string][]byte
@@ -3605,6 +3607,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
 			if m := info.Selections[sel]; m != nil && m.Kind() != types.FieldVal {
+				if out := e.zeroFieldWordCall(n, sel, m); out != "" {
+					return out
+				}
 				return e.methodCall(n, sel, m)
 			}
 		}
@@ -5647,7 +5652,9 @@ func (c *Compiler) emit() {
 	c.collectBorrowedByteLeaves()
 	c.collectPushSequences()
 	c.collectGenericCalls()
+	c.collectZeroFieldWordMethods()
 	c.collectRecords()
+	c.collectZeroFieldWordGlobals()
 	c.collectPointerValueMethodOrder()
 	c.collectTestAggregateSliceOrder()
 	c.collectTestRecordVectors()
@@ -5785,6 +5792,12 @@ func (c *Compiler) emit() {
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
+					if fn, ok := p.Info.Defs[d.Name].(*types.Func); ok {
+						if plan := c.zeroFieldWordMethods[fn.Origin()]; plan != nil {
+							body.WriteString(e.emitZeroFieldWordMethod(d, plan))
+							continue
+						}
+					}
 					if c.scopedIntYield != nil && c.scopedIntYield.declarations[d] != nil {
 						continue
 					}
@@ -5983,7 +5996,7 @@ func (c *Compiler) emit() {
 								continue
 							}
 
-							if c.officialScalarConstraintDecl(p.Info.Defs[a.Name]) {
+							if c.officialScalarConstraintDecl(p.Info.Defs[a.Name]) || c.zeroFieldWordConstraint(p.Info.Defs[a.Name]) {
 								// The original typing checked every constraint; there is no runtime value.
 								continue
 							}
