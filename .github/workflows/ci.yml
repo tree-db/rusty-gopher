@@ -652,7 +652,7 @@ jobs:
             --treedb .ci-inputs/treedb-page-slice --out "$scratch/proof"
           mkdir "$scratch/evidence"
           cp -- "$scratch/proof/evidence/results.json" .ci-inputs/treedb-page-slice/LICENSE "$scratch/evidence/"
-          cp -R -- "$scratch/proof/original-slices" "$scratch/proof/witness-slice" "$scratch/evidence/"
+          cp -R -- "$scratch/proof/original-slices" "$scratch/proof/witness-slice" "$scratch/proof/fresh-compat-sources" "$scratch/evidence/"
           find "$scratch/proof/evidence" -maxdepth 1 -type f -name "*.stdout" ! -name "*-build.stdout" -exec cp -- {} "$scratch/evidence/" \;
           for crate in "$scratch/proof/"superblock-*-crate "$scratch/proof/"freelist-*-crate "$scratch/proof/fresh-nil-append-crate"; do
             if [[ -d "$crate" ]]; then
