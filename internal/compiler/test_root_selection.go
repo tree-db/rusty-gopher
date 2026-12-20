@@ -177,9 +177,9 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		}
 	}
 	if mode == stdoutExamplesMode {
-		droppedExampleHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets)
+		droppedExampleHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets, len(exampleNames) != 0)
 	} else if mode == unitExamplesMode || mode == namedStockUnitMode && len(omitUnits) != 0 {
-		droppedUnitHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets)
+		droppedUnitHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets, false)
 		for i := range droppedUnitHelpers {
 			droppedUnitHelpers[i].Kind = "unit-helper"
 			if mode == unitExamplesMode {
