@@ -142,6 +142,19 @@ fn sparse_prefix_then_probe_collisions_preserve_overlap() {
 }
 
 #[test]
+fn sparse_prefix_does_not_rebase_into_small_window_fallback() {
+    let mut pattern = vec![b'a'; 8192];
+    pattern[4096] = b'b';
+    let mut hay = vec![b'_'; 160];
+    hay.resize(160 + pattern.len() + 439, b'a');
+    check(&hay, &pattern);
+    let found = hay.len() - pattern.len();
+    hay[found..].copy_from_slice(&pattern);
+    assert_eq!(hay.windows(pattern.len()).position(|w| w == pattern), Some(found));
+    check(&hay, &pattern);
+}
+
+#[test]
 fn randomized_byte_exact_reference() {
     let mut seed = 0x61dda1b5d901387du64;
     let mut next = || {
