@@ -64,6 +64,7 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 		fail(closedPackageInitFeature, "closed stock test requires exactly one original named unit")
 	}
 	stream := planClosedStockWriter(p, rootDecl, decls)
+	p.closedStockWriter = stream
 	var streamSites map[*ast.CallExpr]*types.Func
 	if stream != nil {
 		streamSites = stream.calls

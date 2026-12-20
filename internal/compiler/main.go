@@ -52,6 +52,7 @@ type Package struct {
 	externalTables    map[*types.Var]*externalTableInit
 	externalStringInits map[*types.Var][]byte
 	externalInitDecls map[*ast.FuncDecl]bool
+	closedStockWriter *closedStockWriterPlan
 }
 type Compiler struct {
 	officialRundir bool

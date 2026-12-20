@@ -391,6 +391,17 @@ func (e Emitter) checkPackageStateSiblingOrder(f *ast.File, mutable func(*types.
 			group := append([]ast.Expr(nil), x.Rhs...)
 			for _, lhs := range x.Lhs {
 				if _, bare := ast.Unparen(lhs).(*ast.Ident); !bare {
+					// Certified direct stream writes stage the receiver, not the field value.
+					if q := e.p.closedStockWriter; q != nil && feature == closedPackageInitFeature && x.Tok == token.ASSIGN {
+						if s, ok := ast.Unparen(lhs).(*ast.SelectorExpr); ok {
+							if sel := e.p.Info.Selections[s]; sel != nil && sel.Kind() == types.FieldVal && len(sel.Index()) == 1 && sel.Indirect() {
+								if id, ok := ast.Unparen(s.X).(*ast.Ident); ok && q.allowedReceiver[id] && types.Identical(e.p.Info.TypeOf(id), q.pointer) {
+									group = append(group, s.X)
+									continue
+								}
+							}
+						}
+					}
 					group = append(group, lhs)
 				}
 			}
