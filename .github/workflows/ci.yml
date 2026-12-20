@@ -88,7 +88,7 @@ jobs:
           positive = {
               "recurrence": 6, "parity": 6, "renamed-parity": 6,
               "idle-close-and-join": 0, "one-worker-one-phase-one-job": 1,
-              "four-workers-eight-phases": 24,
+              "one-worker-two-batched-phases": 6, "four-workers-eight-phases": 24,
           }
           assert len(negative) == 18 and set(report["refusals"]) == negative
           assert all(row["status"] == 2 for row in report["refusals"].values())
@@ -98,6 +98,7 @@ jobs:
           for name, n in positive.items():
               row = report["positives"][name]
               assert row["jobs_per_call"] == n
+              assert row["batched_input"] is (name not in {"idle-close-and-join", "one-worker-one-phase-one-job"})
               assert row["native_status"] == {"go": 0, "debug": 0, "release": 0}
               assert set(row["rust"]) == {"debug", "release"}
           PYTHON

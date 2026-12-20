@@ -161,6 +161,7 @@ def main():
     one = replace(replace(parity, "workers      = 2", "workers      = 1"),
                   "batches      = 2", "batches      = 1")
     one = replace(one, "jobsPerBatch = 3", "jobsPerBatch = 1")
+    one_worker_batches = replace(parity, "workers      = 2", "workers      = 1")
     multi = replace(recurrence, "workers      = 2", "workers      = 4")
     multi = replace(multi, "batches      = 2", "batches      = 8")
     multi = replace(multi, "make(chan int, jobsPerBatch)", "make(chan int, jobsPerBatch+1)")
@@ -171,6 +172,7 @@ def main():
         "renamed-parity": (renamed, "parity", "Gather", 6),
         "idle-close-and-join": (idle, "recurrence", "Run", 0),
         "one-worker-one-phase-one-job": (one, "parity", "Run", 1),
+        "one-worker-two-batched-phases": (one_worker_batches, "parity", "Run", 6),
         "four-workers-eight-phases": (multi, "recurrence", "Run", 24),
     }
     # Cross-check independent model against the precomputed proof witnesses.
@@ -251,9 +253,22 @@ def main():
             assert leaf.count("_g_jobs.close()") == 2
             assert "g_work(_g_id as u64)" in leaf and "pub fn g_work(" in leaf
             assert "fn g_worker(" not in leaf and f"pub fn g_{entry}() -> [u64; {n}]" in leaf
-            assert (crate / "src/go_worker_queue.rs").read_bytes() == (
-                ROOT / "internal/compiler/runtime/native_worker_queue.rs"
-            ).read_bytes(), "worker queue is not the existing checked runtime"
+            runtime = ROOT / "internal/compiler/runtime"
+            base = (runtime / "native_worker_queue.rs").read_bytes()
+            batch = key not in {"idle-close-and-join", "one-worker-one-phase-one-job"}
+            if key.startswith("one-worker-"):
+                assert "for _ in 0usize..1 {" in leaf
+            if key == "four-workers-eight-phases":
+                assert "for _ in 0usize..4 {" in leaf
+            if batch:
+                assert leaf.count("_g_jobs.enqueue_fixed_cpu_range(") == 1
+                assert leaf.index("for _g_batch") < leaf.index("_g_jobs.enqueue_fixed_cpu_range(") < leaf.index("_g_results.recv()")
+                assert "_g_jobs.send_with_proved_room(" not in leaf
+                base += (runtime / "fixed_cpu_range_enqueue.rs").read_bytes()
+            else:
+                assert "_g_jobs.enqueue_fixed_cpu_range(" not in leaf
+                assert "_g_jobs.send_with_proved_room(" in leaf
+            assert (crate / "src/go_worker_queue.rs").read_bytes() == base, "unexpected checked queue runtime"
 
             if key in ORIGINAL:
                 repeat = folder / "repeat"
@@ -278,7 +293,7 @@ def main():
             (rust_main / "probe.rs").write_text(rust_driver(entry))
             row = {"manifest_source_sha256": sha(text.encode()), "generated_sha256": first,
                    "output_sha256": sha(expected), "go_binary_sha256": sha(go_bin.read_bytes()),
-                   "jobs_per_call": n, "native_status": {"go": go_result.returncode}, "rust": {}}
+                   "jobs_per_call": n, "batched_input": batch, "native_status": {"go": go_result.returncode}, "rust": {}}
             for profile in ("debug", "release"):
                 extra = ["--release"] if profile == "release" else []
                 run([tools / "cargo", "build", "--offline", "--locked", "--quiet",

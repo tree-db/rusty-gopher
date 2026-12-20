@@ -1,0 +1,222 @@
+{
+  "affinity_cpu": 0,
+  "after_compiler_sha256": "0a8429c595f93dc46317f6b42213027d3a63db79fe4845362a1290fd4ed69bbd",
+  "before_compiler_sha256": "2059ccd6e34953b5e79849c6c77a390ec7455c9f06c6a34db988e3a011d29d04",
+  "builds": {
+    "fine/fresh": {
+      "new": {
+        "emitted": {
+          "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+          "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+          "go2rust-manifest.json": "2d4b171aee643bad98c57d84e06257964b07a0ba732885c9bbc67303bf16ea7f",
+          "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+          "src/go_worker_queue.rs": "4b87ed526cad9dd9ab6597eea26e8b21d90962b91d11d23b31c47360322bfade",
+          "src/groups/p_95cfa8c65b875acc/mod.rs": "28a81ba792ab0bd34eb153821d292fe6443bea63e8adf09579890ed52abb7694",
+          "src/lib.rs": "64399e5af0bd9d32edc80c593fa6763fe2f56edc20574972eb0081062a90aec0",
+          "src/ported/fresh/worker.rs": "cb76306747a008a6b669435987b8650c3fdc735962777ae4609c0306c47181d4"
+        },
+        "executables": {
+          "go": "5119ab6fa4a0bebbc8520981ca70beadf54bc55081ab17621881f17bb8820bd2",
+          "rust": "7a7993ed8600523ebd98b00535af31ff1b9a24366c050fcd65fc827d93e89120"
+        },
+        "go_driver": "c65c1be6f8d92f0e771abe83c64669dc75d1bfc67147075e061dba6c4af54799",
+        "indexed_values_sha256": "158fcd2368058521340ec2cd2d7609fc536068d71476e385fc7b6521372fc381",
+        "logical_jobs_per_sample": 512,
+        "returned_words_per_call": 64,
+        "rust_driver": "f87cede36c3ea3cadc420eb1c7e61a9113b5f33b394c312375b25781e9193309",
+        "worker_go": "46237dffcf6fada3ea0ac23e0304b28a6e741250c4b3d003e19737ce036d3f1a",
+        "worker_pool_starts_per_sample": 8,
+        "workers_per_pool": 4
+      },
+      "old": {
+        "emitted": {
+          "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+          "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+          "go2rust-manifest.json": "2d4b171aee643bad98c57d84e06257964b07a0ba732885c9bbc67303bf16ea7f",
+          "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+          "src/go_worker_queue.rs": "23fc50d1e0c8a05fb602536b7dd5c6e3b6103463b35288ef3afb2d6a34ef93f5",
+          "src/groups/p_95cfa8c65b875acc/mod.rs": "28a81ba792ab0bd34eb153821d292fe6443bea63e8adf09579890ed52abb7694",
+          "src/lib.rs": "64399e5af0bd9d32edc80c593fa6763fe2f56edc20574972eb0081062a90aec0",
+          "src/ported/fresh/worker.rs": "5aa28228f824263fa7aebbd9cb77664cb1d243c02a3cbaf7ab72aabfaefceb49"
+        },
+        "executables": {
+          "go": "7c72ff10d56d88a1f12ab2cb7011fc3b511d79443c253efc8e45e5a3b7445ab8",
+          "rust": "250c40700977d3db6d18c7c20a3853ea28ab8a3bac7a3bf7e2ecb26e967e33d3"
+        },
+        "go_driver": "c65c1be6f8d92f0e771abe83c64669dc75d1bfc67147075e061dba6c4af54799",
+        "indexed_values_sha256": "158fcd2368058521340ec2cd2d7609fc536068d71476e385fc7b6521372fc381",
+        "logical_jobs_per_sample": 512,
+        "returned_words_per_call": 64,
+        "rust_driver": "f87cede36c3ea3cadc420eb1c7e61a9113b5f33b394c312375b25781e9193309",
+        "worker_go": "46237dffcf6fada3ea0ac23e0304b28a6e741250c4b3d003e19737ce036d3f1a",
+        "worker_pool_starts_per_sample": 8,
+        "workers_per_pool": 4
+      }
+    },
+    "fine/reused": {
+      "new": {
+        "emitted": {
+          "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+          "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+          "go2rust-manifest.json": "d03bcdaa2bc34adf983f57a6a879047dcff96d8988a8d4b68258ecd7afaf23a6",
+          "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+          "src/go_worker_queue.rs": "4b87ed526cad9dd9ab6597eea26e8b21d90962b91d11d23b31c47360322bfade",
+          "src/groups/p_adea617e0ff78fbf/mod.rs": "6ef9783c42ae9bb3b85b965896328361efc5de4b97e58c1f9150bfde4bd2d6a2",
+          "src/lib.rs": "463b9cfe1aec2e566570a2fc571cb67bbb0e6eca11b46c60a5f5c61c62cab7aa",
+          "src/ported/reused/worker.rs": "cd5c18d34bfe5f0d76f406e4e27587c306ee7d757df197d1be4645491d22370d"
+        },
+        "executables": {
+          "go": "d9a026e16de5515003c340fe9725df9a3661f15b12cfaa8cde7049ce3b8df1b2",
+          "rust": "18e4d21e17b68216f5667c61e39fa383a0fd5981f72c2746315bc867adc7b150"
+        },
+        "go_driver": "6e4c233b02bfa95e543462465e671a8407f8ec4d31f5687fb7e0e8dd3a479a05",
+        "indexed_values_sha256": "158fcd2368058521340ec2cd2d7609fc536068d71476e385fc7b6521372fc381",
+        "logical_jobs_per_sample": 512,
+        "returned_words_per_call": 512,
+        "rust_driver": "6b0506c81d1aa3a660b4ad9ec154b33c6bae4ff9a5021f8ede6b98dccd3c842c",
+        "worker_go": "0d2fa5150bf8e0db174c73241940efdf370c7871bc73366cdb97e282ba6f066e",
+        "worker_pool_starts_per_sample": 1,
+        "workers_per_pool": 4
+      },
+      "old": {
+        "emitted": {
+          "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+          "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+          "go2rust-manifest.json": "d03bcdaa2bc34adf983f57a6a879047dcff96d8988a8d4b68258ecd7afaf23a6",
+          "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+          "src/go_worker_queue.rs": "23fc50d1e0c8a05fb602536b7dd5c6e3b6103463b35288ef3afb2d6a34ef93f5",
+          "src/groups/p_adea617e0ff78fbf/mod.rs": "6ef9783c42ae9bb3b85b965896328361efc5de4b97e58c1f9150bfde4bd2d6a2",
+          "src/lib.rs": "463b9cfe1aec2e566570a2fc571cb67bbb0e6eca11b46c60a5f5c61c62cab7aa",
+          "src/ported/reused/worker.rs": "26695c0913e90d8638db8c01b48b9b79b18aef387d242cdbd0bba22d79d00903"
+        },
+        "executables": {
+          "go": "3cfd634c75dc48d5af76d7538130a48fc668c9d61df73c75cfea195f7a3eb4de",
+          "rust": "514d090b320afdcd8d86df38050c591fd4701d6dfb76f0c64762b46a903911a5"
+        },
+        "go_driver": "6e4c233b02bfa95e543462465e671a8407f8ec4d31f5687fb7e0e8dd3a479a05",
+        "indexed_values_sha256": "158fcd2368058521340ec2cd2d7609fc536068d71476e385fc7b6521372fc381",
+        "logical_jobs_per_sample": 512,
+        "returned_words_per_call": 512,
+        "rust_driver": "6b0506c81d1aa3a660b4ad9ec154b33c6bae4ff9a5021f8ede6b98dccd3c842c",
+        "worker_go": "0d2fa5150bf8e0db174c73241940efdf370c7871bc73366cdb97e282ba6f066e",
+        "worker_pool_starts_per_sample": 1,
+        "workers_per_pool": 4
+      }
+    },
+    "idle/fresh": {
+      "new": {
+        "emitted": {
+          "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+          "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+          "go2rust-manifest.json": "4037fa789c2f04e5ea2907adc1788f04b9c3ff55b8f909742e3cc19263cd73a6",
+          "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+          "src/go_worker_queue.rs": "23fc50d1e0c8a05fb602536b7dd5c6e3b6103463b35288ef3afb2d6a34ef93f5",
+          "src/groups/p_95cfa8c65b875acc/mod.rs": "28a81ba792ab0bd34eb153821d292fe6443bea63e8adf09579890ed52abb7694",
+          "src/lib.rs": "64399e5af0bd9d32edc80c593fa6763fe2f56edc20574972eb0081062a90aec0",
+          "src/ported/fresh/worker.rs": "0bf76494ce2091e266668f94d18c5ac7e643c9e49b2ac4a451738750c84a7e36"
+        },
+        "executables": {
+          "go": "f6abdea16f125de1036983737a119b66f303df7e5701022918a0ed2992deb1a7",
+          "rust": "6534d778fc92b4c8b81bf1ee9e59e0e4969779cb7833560e0d70d4646b120b4c"
+        },
+        "go_driver": "4332042e439a2e39b013aa34182fc050d243a2173a9830207ebb163d0319ea18",
+        "indexed_values_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "logical_jobs_per_sample": 0,
+        "returned_words_per_call": 0,
+        "rust_driver": "84f81c021f2e6135a5ec93c4b28836b72f3ce137722a2f3d18970bca3bb7d4ca",
+        "worker_go": "8a21adf35c6754a80420ea82b56a453bdec8362248ec9fe75ef82eb435d641d8",
+        "worker_pool_starts_per_sample": 8,
+        "workers_per_pool": 4
+      },
+      "old": {
+        "emitted": {
+          "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+          "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+          "go2rust-manifest.json": "4037fa789c2f04e5ea2907adc1788f04b9c3ff55b8f909742e3cc19263cd73a6",
+          "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+          "src/go_worker_queue.rs": "23fc50d1e0c8a05fb602536b7dd5c6e3b6103463b35288ef3afb2d6a34ef93f5",
+          "src/groups/p_95cfa8c65b875acc/mod.rs": "28a81ba792ab0bd34eb153821d292fe6443bea63e8adf09579890ed52abb7694",
+          "src/lib.rs": "64399e5af0bd9d32edc80c593fa6763fe2f56edc20574972eb0081062a90aec0",
+          "src/ported/fresh/worker.rs": "0bf76494ce2091e266668f94d18c5ac7e643c9e49b2ac4a451738750c84a7e36"
+        },
+        "executables": {
+          "go": "5ff963aa06646dfb1917966b8f5bbae442ffd3063d0ca4d3f02bfc362c5dbfc0",
+          "rust": "51442756361fdb31ab71023347ef221eb23364520949e896330f9525e32e997e"
+        },
+        "go_driver": "4332042e439a2e39b013aa34182fc050d243a2173a9830207ebb163d0319ea18",
+        "indexed_values_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "logical_jobs_per_sample": 0,
+        "returned_words_per_call": 0,
+        "rust_driver": "84f81c021f2e6135a5ec93c4b28836b72f3ce137722a2f3d18970bca3bb7d4ca",
+        "worker_go": "8a21adf35c6754a80420ea82b56a453bdec8362248ec9fe75ef82eb435d641d8",
+        "worker_pool_starts_per_sample": 8,
+        "workers_per_pool": 4
+      }
+    },
+    "idle/reused": {
+      "new": {
+        "emitted": {
+          "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+          "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+          "go2rust-manifest.json": "bbae2e04662eed7c9d09aa65ae3dcc474b4d65ae53e6d3948317cadc83cc0ce6",
+          "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+          "src/go_worker_queue.rs": "23fc50d1e0c8a05fb602536b7dd5c6e3b6103463b35288ef3afb2d6a34ef93f5",
+          "src/groups/p_adea617e0ff78fbf/mod.rs": "6ef9783c42ae9bb3b85b965896328361efc5de4b97e58c1f9150bfde4bd2d6a2",
+          "src/lib.rs": "463b9cfe1aec2e566570a2fc571cb67bbb0e6eca11b46c60a5f5c61c62cab7aa",
+          "src/ported/reused/worker.rs": "648b0de635738d592da7bbe3b60621a958f06fc667f5cee66795a7dd8873741a"
+        },
+        "executables": {
+          "go": "1cb86fc690d64235c8af203ebf689fde6966abe802c849e87e1b7ae4a7f64917",
+          "rust": "97037746810016d362430bbd31298bfa866c83c1f2db0c64a68570ff7b0e4f9d"
+        },
+        "go_driver": "2e71549852123fe451fac424e08d557d788ad286c61e81d9839ef4d30f091c7a",
+        "indexed_values_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "logical_jobs_per_sample": 0,
+        "returned_words_per_call": 0,
+        "rust_driver": "5981dcdd026bb2343d4773e670850616897d5829ead887613c7930b72261db89",
+        "worker_go": "159c00fa77ec201c7e4cf806cba7603e41c0d3d0cec9c3eb0d58ce7deb12bcbd",
+        "worker_pool_starts_per_sample": 1,
+        "workers_per_pool": 4
+      },
+      "old": {
+        "emitted": {
+          "Cargo.lock": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771",
+          "Cargo.toml": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7",
+          "go2rust-manifest.json": "bbae2e04662eed7c9d09aa65ae3dcc474b4d65ae53e6d3948317cadc83cc0ce6",
+          "src/go_string.rs": "a8b1195a24b0d19bb78f5f691deb6c1d048f24f08b9ed1e5fbefc8646d444904",
+          "src/go_worker_queue.rs": "23fc50d1e0c8a05fb602536b7dd5c6e3b6103463b35288ef3afb2d6a34ef93f5",
+          "src/groups/p_adea617e0ff78fbf/mod.rs": "6ef9783c42ae9bb3b85b965896328361efc5de4b97e58c1f9150bfde4bd2d6a2",
+          "src/lib.rs": "463b9cfe1aec2e566570a2fc571cb67bbb0e6eca11b46c60a5f5c61c62cab7aa",
+          "src/ported/reused/worker.rs": "648b0de635738d592da7bbe3b60621a958f06fc667f5cee66795a7dd8873741a"
+        },
+        "executables": {
+          "go": "a151177d6941988ac68ff76896236275de4885f83170a3cedf744c15f0e6bfed",
+          "rust": "58f7ed56411f2b1e909fdaa85cb2fafa2bbbc781d851a40611f249866a1c636b"
+        },
+        "go_driver": "2e71549852123fe451fac424e08d557d788ad286c61e81d9839ef4d30f091c7a",
+        "indexed_values_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "logical_jobs_per_sample": 0,
+        "returned_words_per_call": 0,
+        "rust_driver": "5981dcdd026bb2343d4773e670850616897d5829ead887613c7930b72261db89",
+        "worker_go": "159c00fa77ec201c7e4cf806cba7603e41c0d3d0cec9c3eb0d58ce7deb12bcbd",
+        "worker_pool_starts_per_sample": 1,
+        "workers_per_pool": 4
+      }
+    }
+  },
+  "cargo_version": "cargo 1.93.1 (083ac5135 2025-12-15)",
+  "cpu_quota": {
+    "cpu_max_levels": [
+      "max 100000",
+      "max 100000"
+    ],
+    "effective_visible_cores": null,
+    "root_cpu_max_not_applicable": true,
+    "status": "verified-unlimited",
+    "visible_levels_expected": 3
+  },
+  "go_version": "go version go1.26.3 linux/amd64",
+  "ordinary_samples_per_arm": 5,
+  "rounds": 12,
+  "rust_version": "rustc 1.93.1 (01f6ddf75 2026-02-11)"
+}

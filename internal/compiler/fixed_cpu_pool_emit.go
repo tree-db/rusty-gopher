@@ -1,11 +1,17 @@
 package compiler
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 )
 
 const fixedCPUPoolProfileReason = "fixed CPU worker pool requires stock Go 1.26.3 and empty GOFLAGS, GOEXPERIMENT and GOCOMPILEDEBUG"
+
+// Only the proved reusable pool adds this method to the checked queue.
+//
+//go:embed runtime/fixed_cpu_range_enqueue.rs
+var fixedCPURangeEnqueue []byte
 
 type fixedCPUPoolEmission struct {
 	fixedCPUPool
@@ -35,9 +41,30 @@ func (c *Compiler) collectFixedCPUPool() {
 	}
 }
 
+func (q *fixedCPUPoolEmission) batchesInput() bool {
+	return q != nil && q.jobs > 1
+}
+
+func (c *Compiler) selectedWorkerPoolQueueRuntime() []byte {
+	if !c.fixedCPUPool.batchesInput() {
+		return nativeWorkerQueueRuntime // Keep original Worker Pools emission byte-identical.
+	}
+	code := make([]byte, 0, len(nativeWorkerQueueRuntime)+len(fixedCPURangeEnqueue))
+	code = append(code, nativeWorkerQueueRuntime...)
+	return append(code, fixedCPURangeEnqueue...)
+}
+
 func (q fixedCPUPoolEmission) render(c *Compiler) string {
 	run := c.readableName(q.run, q.run.Name())
 	work := c.readableName(q.work.function, q.work.function.Name())
+	submit := fmt.Sprintf("for _g_slot in 0usize..%d {\n                _g_jobs.send_with_proved_room(_g_batch * %d + _g_slot);\n            }", q.jobs, q.jobs)
+	if q.batchesInput() {
+		// The binder proves the input is private with one sender, the
+		// previous epoch fully drained, and exactly K contiguous IDs.
+		// Workers can observe enqueue order but not this publication
+		// boundary; their pure result is only returned via its index.
+		submit = fmt.Sprintf("_g_jobs.enqueue_fixed_cpu_range(_g_batch * %d, %d);", q.jobs, q.jobs)
+	}
 	// Every phase drains K unique results before it submits another job.
 	// The same existing checked queue therefore has room on every send.
 	// There is no observable work after a worker's send, except the next
@@ -64,9 +91,7 @@ func (q fixedCPUPoolEmission) render(c *Compiler) string {
             }
         }
         for _g_batch in 0usize..%d {
-            for _g_slot in 0usize..%d {
-                _g_jobs.send_with_proved_room(_g_batch * %d + _g_slot);
-            }
+            %s
             for _ in 0usize..%d {
                 let (_g_id, _g_value) = _g_results.recv().expect("one result per proved job");
                 _g_results_by_id[_g_id] = _g_value;
@@ -77,5 +102,5 @@ func (q fixedCPUPoolEmission) render(c *Compiler) string {
     _g_results_by_id
 }
 `, run, q.batches*q.jobs, q.batches*q.jobs, q.capIn, q.capOut, q.workers, work,
-		q.batches, q.jobs, q.jobs, q.jobs)
+		q.batches, submit, q.jobs)
 }
