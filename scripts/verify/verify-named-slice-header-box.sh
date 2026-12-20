@@ -105,3 +105,38 @@ status=0
 grep -Fq '"code":"unsupported"' "$w/unknown.stderr"
 grep -Fq 'named slice pointer method expression requires the address of a local slice slot' "$w/unknown.stderr"
 printf 'refused pointer method expression without a proved addressable header\n'
+
+mkdir "$w/mixed-format"
+printf 'module example.invalid/mixed-slice-format\n\ngo 1.26.3\n' >"$w/mixed-format/go.mod"
+cat >"$w/mixed-format/main.go" <<'GO'
+package main
+
+import "fmt"
+
+type lens interface{ Length() int }
+
+type row struct{ N int }
+func (r row) Length() int { return r.N }
+
+type tape []int
+func (t tape) Length() int { return len(t) }
+
+func main() {
+    var x lens = row{3}
+    fmt.Println(x)
+    x = tape{5}
+    println(x.Length())
+}
+GO
+(cd "$w/mixed-format"; go build -p 1 -o "$w/mixed-format-go" .)
+status=0
+"$cli" translate --source "$w/mixed-format" --package . --tests omit --out "$w/rust-mixed-format" \
+  >"$w/mixed-format.stdout" 2>"$w/mixed-format.stderr" || status=$?
+if [[ "$status" != 2 || -e "$w/rust-mixed-format" ]] ||
+    ! grep -Fq '"code":"unsupported"' "$w/mixed-format.stderr" ||
+    ! grep -Fq 'record-value interface stdout does not dispatch named slice value variants' "$w/mixed-format.stderr"; then
+  printf 'unexpected mixed record/slice formatting status %s\n' "$status" >&2
+  cat "$w/mixed-format.stderr" >&2
+  exit 1
+fi
+printf 'refused mixed record/slice interface formatting without output\n'
