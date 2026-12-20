@@ -172,6 +172,17 @@ def run_profiles(go, rust, compiler, env, native, rust_env, slug, files, out, wo
              "emitted_file_sha256":generated_hashes }
 
 
+def pinned_rustc(wrapper, cwd, env):
+    # Keep the shim basename, but do not let its default select a different
+    # installed toolchain when the replay deliberately filters the environment.
+    probe = dict(env, RUSTUP_TOOLCHAIN="1.93.1", RUSTUP_AUTO_INSTALL="0")
+    rust = Path(checked((wrapper, "--print", "sysroot"), cwd, probe).decode().strip())/"bin/rustc"
+    version = checked((rust, "-Vv"), cwd, env).decode()
+    require(version.startswith("rustc 1.93.1 ") and "host: "+RUST_TARGET in version.splitlines(),
+            f"wrong Rust 1.93.1 Linux GNU toolchain at {rust}: {version!r}")
+    return rust, version
+
+
 def replay(upstream, compiler, digest, out):
     require(len(digest) == 64 and sha(compiler.read_bytes()) == digest,
             "incorrect previously built compiler SHA-256")
@@ -185,11 +196,7 @@ def replay(upstream, compiler, digest, out):
     require(go and wrapper,"pinned Go and Rust must already be installed")
     require(checked((go,"version"), upstream, env).strip() == b"go version go1.26.3 linux/amd64",
             "wrong stock Go 1.26.3 toolchain")
-    rust = Path(checked((wrapper,"--print","sysroot"),upstream,dict(env,RUSTUP_AUTO_INSTALL="0"))
-                .decode().strip())/"bin/rustc"
-    version = checked((rust,"-Vv"),upstream,env).decode()
-    require(version.splitlines()[0].startswith("rustc 1.93.1 ") and "host: "+RUST_TARGET in version.splitlines(),
-            "wrong Rust 1.93.1 Linux GNU toolchain")
+    rust, version = pinned_rustc(wrapper, upstream, env)
     files = locked_inputs(upstream,env)
     out.mkdir()
     results = {}

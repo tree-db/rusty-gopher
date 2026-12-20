@@ -137,8 +137,8 @@ def tutorial_behavior(out, admitted, broad_exact):
               "default_three_way_exact_count": len(allowed), "default_three_way_causal": sorted(cases),
               "default_three_way_causal_count": len(cases), "default_three_way_verified": len(runtime),
               "broad_default_debug_exact_only_rows": sorted(broad_exact - runtime),
-              "default_admitted_without_runtime_in_this_workflow": sorted(set(admitted)-runtime)}
-    print(f"Default behavior on this compiler: {len(runtime)}/85 "
+              "default_admitted_without_no_input_or_causal_proof": sorted(set(admitted)-runtime)}
+    print(f"Default no-input or causal scope on this compiler: {len(runtime)}/85 "
           f"({len(allowed)}/85 exact three-way, {len(cases)}/85 causal three-way).")
     return report
 

@@ -190,6 +190,54 @@ class Reports(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "non-compiler"):
                 m.tutorial(out)
 
+    def test_rustup_shim_selects_nondefault_pin_and_checks_real_compiler(self):
+        select_input = runpy.run_path(str(m.ROOT/"audits/go-by-example/replay-inputs.py"))["pinned_rustc"]
+        select_behavior = runpy.run_path(str(p.with_name("tutorial_behavior.py")))["pinned_rustc"]
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            pinned, default = tmp/"pinned", tmp/"default"
+            for sysroot in (pinned, default):
+                (sysroot/"bin").mkdir(parents=True)
+
+            def executable(path, source):
+                path.write_text("#!/bin/sh\n"+source)
+                path.chmod(0o755)
+
+            def compiler(sysroot, release, host):
+                path = sysroot/"bin/rustc"
+                executable(path, f"printf '%s\\n' 'rustc {release} (test)' 'host: {host}'\n")
+                return path
+
+            good = compiler(pinned, "1.93.1", "x86_64-unknown-linux-gnu")
+            other = compiler(default, "1.98.0", "x86_64-unknown-linux-gnu")
+            shim = tmp/"rustup"
+            executable(shim, """[ "${0##*/}" = rustc ] && [ "$*" = "--print sysroot" ] || exit 7
+if [ "$RUSTUP_TOOLCHAIN" = 1.93.1 ] && [ "$RUSTUP_AUTO_INSTALL" = 0 ]; then
+    printf '%s\\n' "${0%/*}/pinned"
+else
+    printf '%s\\n' "${0%/*}/default"
+fi
+""")
+            wrapper = tmp/"rustc"
+            wrapper.symlink_to(shim)
+            env = {"PATH": str(tmp), "RUSTUP_TOOLCHAIN": "other"}
+            version = b"rustc 1.93.1 (test)\nhost: x86_64-unknown-linux-gnu\n"
+            binary_sha = hashlib.sha256(good.read_bytes()).hexdigest()
+            self.assertEqual(m.subprocess.check_output([wrapper, "--print", "sysroot"], env=env),
+                             (str(other.parent.parent)+"\n").encode())
+            self.assertEqual(select_input(wrapper, tmp, env), (good, version.decode()))
+            self.assertEqual(select_behavior(wrapper, tmp, env, version, binary_sha), good)
+            with self.assertRaisesRegex(ValueError, "Rust toolchain mismatch"):
+                select_behavior(wrapper, tmp, env, version, "0"*64)
+            compiler(pinned, "1.98.0", "x86_64-unknown-linux-gnu")
+            with self.assertRaisesRegex(ValueError, "wrong Rust 1.93.1 Linux GNU"):
+                select_input(wrapper, tmp, env)
+            compiler(pinned, "1.93.1", "aarch64-unknown-linux-gnu")
+            with self.assertRaisesRegex(ValueError, "wrong Rust 1.93.1 Linux GNU"):
+                select_input(wrapper, tmp, env)
+            with self.assertRaisesRegex(ValueError, "Rust toolchain mismatch"):
+                select_behavior(wrapper, tmp, env, version, binary_sha)
+
     def test_causal_rows_require_each_profile_and_preserve_order_checks(self):
         # Drive the current report reader with a real frozen identity set.
         # Outputs here are schema/edge controls, not qualifications of a compiler.
@@ -241,7 +289,10 @@ class Reports(unittest.TestCase):
                 (out/"behavior/behavior.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
 
             write_rows(behavior_rows)
+            admitted["line-filters"] = dict(git_blob=pinned["line-filters"]["upstream_blob"],
+                                            go_sha256=pinned["line-filters"]["go_source_sha256"])
             result = m.tutorial_behavior(out, admitted, {"hello-world"})
+            self.assertEqual(result["default_admitted_without_no_input_or_causal_proof"], ["line-filters"])
             self.assertEqual(result["default_three_way_verified"], len(allowed)+3)
             self.assertEqual(set(result["default_three_way_causal"]), set(behavior["CASES"]))
             self.assertEqual(set(result["default_three_way_exact"]), allowed)

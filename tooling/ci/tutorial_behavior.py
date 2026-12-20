@@ -35,6 +35,18 @@ def checked_run(cmd, cwd, env):
     return result.stdout
 
 
+def pinned_rustc(wrapper, cwd, env, expected_version, expected_sha):
+    # The hosted runner installs this rustup toolchain as a nondefault. Keep the
+    # shim basename and use its sysroot only after explicitly selecting the pin.
+    probe = dict(env, RUSTUP_TOOLCHAIN="1.93.1", RUSTUP_AUTO_INSTALL="0")
+    rust = Path(checked_run((wrapper, "--print", "sysroot"), cwd, probe).decode().strip())/"bin/rustc"
+    version = checked_run((rust, "-Vv"), cwd, env)
+    binary_sha = digest(rust.read_bytes())
+    if version != expected_version or binary_sha != expected_sha:
+        raise ValueError(f"Rust toolchain mismatch at {rust}: version={version!r}, sha256={binary_sha}")
+    return rust
+
+
 def replay(upstream, compiler, expected, output):
     timed = runpy.run_path(str(ROOT/"scripts/verify/verify-timed-workers.py"))
     pools = runpy.run_path(str(ROOT/"scripts/verify/verify-native-worker-pool.py"))
@@ -56,11 +68,7 @@ def replay(upstream, compiler, expected, output):
     git = ("git", "--no-replace-objects", "-C", upstream)
     if checked_run((*git, "rev-parse", "HEAD"), upstream, ge).decode().strip() != PIN:
         raise ValueError("Go by Example checkout is not at the frozen pin")
-    rust = Path(checked_run((rust_wrapper, "--print", "sysroot"), upstream,
-                            dict(ge, RUSTUP_AUTO_INSTALL="0")).decode().strip())/"bin/rustc"
-    if (checked_run((rust, "-Vv"), upstream, ge) != timed["RUSTC_VV"]
-            or digest(rust.read_bytes()) != timed["RUSTC_SHA"]):
-        raise ValueError("Rust toolchain mismatch")
+    rust = pinned_rustc(rust_wrapper, upstream, ge, timed["RUSTC_VV"], timed["RUSTC_SHA"])
     output.mkdir(exist_ok=False)
     tools = output/"native-tools"
     tools.mkdir()
