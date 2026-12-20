@@ -336,6 +336,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = literalRegexpFeature
 	case len(c.literalNumericCalls) != 0:
 		feature = literalNumericFeature
+	case c.usesOrdinaryAnyNilComparison:
+		feature = "ordinary closed any nil comparisons"
 	default:
 		c.checkExplicitByteCapacity()
 		return

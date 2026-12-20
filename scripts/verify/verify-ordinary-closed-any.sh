@@ -27,20 +27,27 @@ func label(x any) string {
 	default: return fmt.Sprint("other=", x)
 	}
 }
+func nilProbe(v any) { fmt.Println(v == (nil), (nil) == v, v != nil, nil != v) }
 func report(x any) { fmt.Println("raw", x, 8) }
 func main() {
 	fmt.Println(label(int64(5)), label(uint64(6)), label(uint(1)), label(nil), label(1.5), label("a"))
 	report(nil)
 	report("")
 	fmt.Println(packageFirst(), local(11))
+	nilProbe(nil)
+	nilProbe(0)
+	nilProbe("")
 }
 GO
 (cd "$source"; go build -o "$scratch/native" .)
 "$scratch/native" >"$report/go.stdout" 2>"$report/go.stderr"
-printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\n' | cmp - "$report/go.stdout"
+printf 'wide=5 u=6 small=1 7 nil=<nil> other=1.5 other=a\nraw <nil> 8\nraw  8\n9 12\ntrue true false false\nfalse false true true\nfalse false true true\n' | cmp - "$report/go.stdout"
 "$cli" translate --source "$source" --package . --out "$scratch/generated"
 grep -F 'pub mod go_closed_any;' "$scratch/generated/src/main.rs"
-! grep -F 'pub mod go_recursive_any;' "$scratch/generated/src/main.rs"
+if grep -F 'pub mod go_recursive_any;' "$scratch/generated/src/main.rs"; then
+  echo "ordinary any unexpectedly emitted the recursive payload module" >&2
+  exit 1
+fi
 tools="$scratch/tools"; home="$scratch/home"; mkdir "$tools" "$home"
 sys="$(rustc --print sysroot)/bin"
 [[ "$("$sys/rustc" --version)" == 'rustc 1.93.1 '* ]]
@@ -53,7 +60,7 @@ for profile in debug release; do
   cmp -- "$report/go.stdout" "$report/rust-$profile.stdout"
   cmp -- "$report/go.stderr" "$report/rust-$profile.stderr"
 done
-for case in different-local changed-witness grouped sibling-call; do
+for case in different-local changed-witness grouped sibling-call typed-nil record-field; do
   cp "$source/main.go" "$scratch/positive.go"
   python3 -IB - "$case" "$source/main.go" "$scratch/positive.go" <<'PY'
 import sys
@@ -67,6 +74,13 @@ replacements = {
  "grouped": 'case int64, int8: return fmt.Sprint("wide=", x.(int64))',
  "sibling-call": 'case int64: return fmt.Sprint(prefix(), x.(int64))',
 }
+if case == 'record-field':
+    Path(output).write_text(text + '\ntype LabelState struct { Current any }\n')
+    raise SystemExit(0)
+if case == 'typed-nil':
+    assert text.count('v == (nil)') == 1
+    Path(output).write_text(text.replace('v == (nil)', 'v == any(nil)'))
+    raise SystemExit(0)
 assert text.count(first) == 1
 if case == 'sibling-call':
     unrelated_range = 'func packageFirst() int { for _, v := range x { return v }; return 0 }'
@@ -83,8 +97,146 @@ PY
   wanted='ordinary closed any assertion requires an unchanged singleton type-switch witness'
   if [[ "$case" == sibling-call ]]; then
     wanted='ordinary closed any formatting mixes calls with potentially trapping operands'
+  elif [[ "$case" == record-field ]]; then
+    wanted='retaining ordinary closed any in a record field is not lowered'
+  elif [[ "$case" == typed-nil ]]; then
+    wanted='ordinary closed any comparison supports only == nil or != nil'
   fi
   grep -F "$wanted" "$report/$case.stderr"
   mv "$scratch/positive.go" "$source/main.go"
 done
+
+# A read-only dynamic byte conversion is compatible with nil comparisons.
+# A direct returned conversion is not proven contents-only, even when this
+# particular Go caller checks only length. No input extends the byte slice.
+capacity="$scratch/capacity"; mkdir "$capacity"
+cp "$source/go.mod" "$capacity/go.mod"
+cat >"$capacity/main.go" <<'GO'
+package main
+func isInt(v any) bool { switch v.(type) { case int: return true }; return false }
+func size(v any, raw string) int {
+	if v == nil { return len([]byte(raw)) }
+	return -1
+}
+func main() {
+	if !isInt(1) || size(nil, "abc") != 3 { panic("unexpected capacity control result") }
+}
+GO
+(cd "$capacity"; go build -o "$scratch/capacity-go" .)
+"$scratch/capacity-go" >"$report/capacity-go.stdout" 2>"$report/capacity-go.stderr"
+"$cli" translate --source "$capacity" --package . --out "$scratch/capacity-rust"
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$scratch/capacity-rust"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/capacity-$profile.stdout" 2>"$report/capacity-$profile.stderr"
+  cmp -- "$report/capacity-go.stdout" "$report/capacity-$profile.stdout"
+  cmp -- "$report/capacity-go.stderr" "$report/capacity-$profile.stderr"
+done
+python3 -IB - "$capacity/main.go" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text()
+assert text.count('len([]byte(raw))') == 1
+path.write_text(text.replace('len([]byte(raw))', 'len(unproved(raw))') +
+                '\nfunc unproved(raw string) []byte { return []byte(raw) }\n')
+PY
+(cd "$capacity"; go build -o "$scratch/capacity-escape-go" .)
+"$scratch/capacity-escape-go" >"$report/capacity-escape-go.stdout" 2>"$report/capacity-escape-go.stderr"
+cmp -- "$report/capacity-go.stdout" "$report/capacity-escape-go.stdout"
+cmp -- "$report/capacity-go.stderr" "$report/capacity-escape-go.stderr"
+status=0
+"$cli" translate --source "$capacity" --package . --out "$scratch/rejected-capacity" >"$report/capacity-escape.stdout" 2>"$report/capacity-escape.stderr" || status=$?
+[[ "$status" == 2 && ! -e "$scratch/rejected-capacity" ]]
+grep -F 'dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using ordinary closed any nil comparisons' "$report/capacity-escape.stderr"
+
+# The in-bounds read makes both native controls ordinary successful runs.
+# Only the packed spelling exposes a call and a potentially trapping sibling.
+fence="$scratch/order-fence"; mkdir "$fence"
+cp "$source/go.mod" "$fence/go.mod"
+cat >"$fence/main.go" <<'GO'
+package main
+func isInt(v any) bool { switch v.(type) { case int: return true }; return false }
+func finished() any { println("checked"); return nil }
+func send(n int, ok bool) { println(n, ok) }
+func main() {
+	values := []int{9, 4}
+	idx := 1
+	value := values[idx]
+	ok := finished() == nil
+	if isInt(1) { send(value, ok) }
+}
+GO
+(cd "$fence"; go build -o "$scratch/fence-go" .)
+"$scratch/fence-go" >"$report/fence-go.stdout" 2>"$report/fence-go.stderr"
+printf 'checked\n4 true\n' | cmp - "$report/fence-go.stderr"
+"$cli" translate --source "$fence" --package . --out "$scratch/fence-rust"
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$scratch/fence-rust"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/fence-$profile.stdout" 2>"$report/fence-$profile.stderr"
+  cmp -- "$report/fence-go.stdout" "$report/fence-$profile.stdout"
+  cmp -- "$report/fence-go.stderr" "$report/fence-$profile.stderr"
+done
+python3 -IB - "$fence/main.go" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text()
+split = "value := values[idx]\n\tok := finished() == nil\n\tif isInt(1) { send(value, ok) }"
+assert text.count(split) == 1
+path.write_text(text.replace(split, "if isInt(1) { send(values[idx], finished() == nil) }"))
+PY
+(cd "$fence"; go build -o "$scratch/fence-packed-go" .)
+"$scratch/fence-packed-go" >"$report/fence-packed-go.stdout" 2>"$report/fence-packed-go.stderr"
+cmp -- "$report/fence-go.stdout" "$report/fence-packed-go.stdout"
+cmp -- "$report/fence-go.stderr" "$report/fence-packed-go.stderr"
+status=0
+"$cli" translate --source "$fence" --package . --out "$scratch/rejected-fence" >"$report/fence-packed.stdout" 2>"$report/fence-packed.stderr" || status=$?
+[[ "$status" == 2 && ! -e "$scratch/rejected-fence" ]]
+# The pre-existing storage-order check runs before the native operand fence.
+grep -F 'separate a map, pointer or slice read from sibling calls into separate statements' "$report/fence-packed.stderr"
+# Signed scalar shifts with the observed positive count are safe. A signed
+# runtime count still needs the native operand fence, not storage ordering.
+scalar_fence="$scratch/order-scalar-fence"; mkdir "$scalar_fence"
+cp "$source/go.mod" "$scalar_fence/go.mod"
+cat >"$scalar_fence/main.go" <<'GO'
+package main
+import "fmt"
+func isInt(v any) bool { switch v.(type) { case int: return true }; return false }
+func finished() any { fmt.Println("checked"); return nil }
+func send(n int, ok bool) { fmt.Println(n, ok) }
+func main() {
+	distance := 2
+	value := 1 << distance
+	ok := finished() == nil
+	if isInt(1) { send(value, ok) }
+}
+GO
+(cd "$scalar_fence"; go build -o "$scratch/scalar-fence-go" .)
+"$scratch/scalar-fence-go" >"$report/scalar-fence-go.stdout" 2>"$report/scalar-fence-go.stderr"
+printf 'checked\n4 true\n' | cmp - "$report/scalar-fence-go.stdout"
+test ! -s "$report/scalar-fence-go.stderr"
+"$cli" translate --source "$scalar_fence" --package . --out "$scratch/scalar-fence-rust"
+for profile in debug release; do
+  opt=(); [[ "$profile" != release ]] || opt=(--release)
+  (cd "$scratch/scalar-fence-rust"; timeout 90s env -i "PATH=$tools" "HOME=$home" "CARGO_HOME=$home/cargo" CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true RUSTFLAGS=-Awarnings cargo run --offline --locked --quiet "${opt[@]}") >"$report/scalar-fence-$profile.stdout" 2>"$report/scalar-fence-$profile.stderr"
+  cmp -- "$report/scalar-fence-go.stdout" "$report/scalar-fence-$profile.stdout"
+  cmp -- "$report/scalar-fence-go.stderr" "$report/scalar-fence-$profile.stderr"
+done
+python3 -IB - "$scalar_fence/main.go" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text()
+split = "value := 1 << distance\n\tok := finished() == nil\n\tif isInt(1) { send(value, ok) }"
+assert text.count(split) == 1
+path.write_text(text.replace(split, "if isInt(1) { send(1 << distance, finished() == nil) }"))
+PY
+(cd "$scalar_fence"; go build -o "$scratch/scalar-fence-packed-go" .)
+"$scratch/scalar-fence-packed-go" >"$report/scalar-fence-packed-go.stdout" 2>"$report/scalar-fence-packed-go.stderr"
+cmp -- "$report/scalar-fence-go.stdout" "$report/scalar-fence-packed-go.stdout"
+cmp -- "$report/scalar-fence-go.stderr" "$report/scalar-fence-packed-go.stderr"
+status=0
+"$cli" translate --source "$scalar_fence" --package . --out "$scratch/rejected-scalar-fence" >"$report/scalar-fence-packed.stdout" 2>"$report/scalar-fence-packed.stderr" || status=$?
+[[ "$status" == 2 && ! -e "$scratch/rejected-scalar-fence" ]]
+grep -F 'ordinary call mixes calls with potentially trapping operands' "$report/scalar-fence-packed.stderr"
 

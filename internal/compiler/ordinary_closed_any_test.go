@@ -29,8 +29,19 @@ func outside(x any) int {
 		t.Fatal(err)
 	}
 	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Implicits: map[ast.Node]types.Object{}}
-	if _, err := (&types.Config{}).Check("p", fs, []*ast.File{file}, info); err != nil {
+	pkg, err := (&types.Config{}).Check("p", fs, []*ast.File{file}, info)
+	if err != nil {
 		t.Fatal(err)
+	}
+	p := &Package{Type: pkg, Info: info, Files: []*ast.File{file}}
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{pkg.Path(): p}}
+	e := Emitter{c: c, p: p}
+	if e.needsNativeOrderFence() {
+		t.Fatal("empty compiler must not activate the native operand-order fence")
+	}
+	c.collectOrdinaryAnyPackages()
+	if !e.ordinaryAnyType(types.Universe.Lookup("any").Type()) || !e.needsNativeOrderFence() {
+		t.Fatal("typed ordinary any must activate the native operand-order fence before emission")
 	}
 	plan := planOrdinaryAnySwitch(info, file.Decls[1].(*ast.FuncDecl).Body.List[0].(*ast.TypeSwitchStmt))
 	if plan == nil || len(plan.arms) != 4 {
