@@ -1,0 +1,13 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "channels.go",
+      "rust": "src/ported/channels.rs",
+      "package": "example.invalid/tourfanin",
+      "role": "production",
+      "sha256": "199608bc3c14e06a109a03aaafbd8a3e3c14b79ef8e0887523c906d1b269e1c9"
+    }
+  ],
+  "not_selected": null
+}
