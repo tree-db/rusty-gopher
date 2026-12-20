@@ -18,6 +18,8 @@ type genericSpec struct {
 	branch     *branchGeneric
 	sliceIndex bool
 	liveSlice  bool
+	sliceEndpoint bool
+	eagerPush *eagerPushCall
 	scalarPointer bool
 	Package    string   `json:"package"`
 	Function   string   `json:"function"`
@@ -44,6 +46,8 @@ type genericDecl struct {
 	specs         map[string]*genericSpec
 	layout        *abiSizePlan
 	scalarAddress bool
+	sliceEndpoint *openSliceEndpoint
+	eagerPush pushOp
 	scalarPointer scalarPointerHelper
 	byteIndexed   bool
 
@@ -145,6 +149,17 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		c.bad(f.Pos(), "unsupported", "generic function must be a local function with a body")
 	}
 	sig := fn.Type().(*types.Signature)
+	if c.rustLayout == nil {
+		if plan := sliceEndpointDecl(p, f, sig); plan != nil {
+			c.sliceEndpointOrder = true
+			return &genericDecl{node: f, pkg: p, origin: sig, sliceEndpoint: plan}
+		}
+	}
+	if c.eagerPushGraph() {
+		if op := c.pushSequences.eager[fn.Origin()]; op != 0 {
+			return &genericDecl{node: f, pkg: p, origin: sig, eagerPush: op}
+		}
+	}
 	if op := c.pushTransform(fn); op != 0 {
 		return &genericDecl{node: f, pkg: p, origin: sig, push: op}
 	}
@@ -415,7 +430,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil) {
+								if gd := decls[fn]; gd != nil && (gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil) {
 									id = q
 								}
 							}
@@ -431,6 +446,16 @@ func (c *Compiler) collectGenericCalls() {
 						gd := decls[fn]
 						if gd != nil && gd.push != 0 {
 							c.bad(id.Pos(), "unsupported", pushSeqFeature+" requires a certified example pipeline")
+						}
+						if gd != nil && gd.sliceEndpoint != nil {
+							c.bindSliceEndpoint(p, call, id, gd, instance)
+							direct[id] = true
+							return true
+						}
+						if gd != nil && gd.eagerPush != 0 {
+							c.bindEagerPush(p, call, id, gd, instance)
+							direct[id] = true
+							return true
 						}
 						if gd != nil && gd.open != nil {
 							c.bindOpenScalar(p, call, id, gd, instance)
@@ -647,6 +672,12 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	return e.fun(d.node)
 }
 func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
+	if s.sliceEndpoint {
+		return e.emitSliceEndpoint(n, s)
+	}
+	if s.eagerPush != nil {
+		return e.emitEagerPush(n, s)
+	}
 	if s.liveSlice {
 		return e.emitOpenLiveSliceCall(n, s)
 	}

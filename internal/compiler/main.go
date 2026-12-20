@@ -325,6 +325,7 @@ type Compiler struct {
 	usesScalarPointers          bool
 	usesScalarPointerIdentity   bool
 	usesScalarPointerDiagnostic bool
+	sliceEndpointOrder         bool
 	scalarPointerHelperOrder    bool
 	usesGenericScalarAddress    bool
 	scalarPointerOrder          bool
@@ -3612,6 +3613,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = openLiveSliceFeature
 		case e.c.scalarPointerHelperOrder:
 			guardedBuiltinGraph = scalarPointerHelperFeature
+		case e.c.sliceEndpointOrder:
+			guardedBuiltinGraph = openSliceEndpointFeature
 		case e.c.pushSeqGraph():
 			guardedBuiltinGraph = pushSeqFeature
 		case e.c.sliceMapValueOrder:
@@ -4243,6 +4246,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.emitEagerPushExampleStrings(n); out != "" {
+			return out
+		}
 		if out := e.emitPushPrint(n); out != "" {
 			return out
 		}
@@ -5408,6 +5414,12 @@ func (c *Compiler) emit() {
 		if c.pushSeqCollects() {
 			runtime += pushSequenceCollectRust
 		}
+		if c.eagerPushGraph() {
+			runtime += eagerPushMapRust
+		}
+		if c.pushSequences.runeFormat {
+			runtime += eagerRuneFormatRust
+		}
 		c.files["src/go_push_seq.rs"] = []byte(runtime)
 	}
 	if len(c.openScalarAPI) > 0 {
@@ -5514,6 +5526,18 @@ func (c *Compiler) emit() {
 					if gd := c.genericDecls[d]; gd != nil {
 						if gd.push != 0 {
 							body.WriteString(openPushRust(d, gd.push))
+							names = append(names, name(d.Name.Name))
+							continue
+						}
+						if gd.sliceEndpoint != nil {
+							c.usesSlice = true
+							body.WriteString(sliceEndpointRust(d, gd.sliceEndpoint))
+							names = append(names, name(d.Name.Name))
+							continue
+						}
+						if gd.eagerPush != 0 {
+							c.usesSlice = true
+							body.WriteString(eagerPushRust(d, gd.eagerPush))
 							names = append(names, name(d.Name.Name))
 							continue
 						}
