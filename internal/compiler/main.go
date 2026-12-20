@@ -5044,6 +5044,9 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 			e.reject(n, "only the direct stock Duration.String method is lowered")
 		}
 	}
+	if out := e.namedSliceLengthMethodExpr(n, m); out != "" {
+		return out
+	}
 	if m.Kind() != types.MethodVal {
 		e.reject(n, "method expressions are not lowered")
 	}
