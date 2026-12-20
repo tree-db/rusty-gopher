@@ -113,6 +113,9 @@ jobs:
           python3 -IB audits/go-testdir-run/run.py --manifest audits/go-testdir-run/probe-escape3.json \
             --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" --out "$out" --jobs 1 || rc=$?
           mkdir -p "$out"
+          if (( rc == 0 )); then
+            python3 -IB scripts/verify/verify-indexed-record-slice-field.py "$RUNNER_TEMP/go2rust" "$out/scalar-heldout" --scalar-only || rc=$?
+          fi
           printf 'Tested commit: %s\nTested tree: %s\nRunner exit: %d\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" "$rc" >"$out/PROVENANCE.txt"
           (cd "$out"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) >"$out-sums"
           mv -- "$out-sums" "$out/SHA256SUMS"
