@@ -1,0 +1,47 @@
+{
+  "schema": "go2rust-test-selection/v1",
+  "mode": "examples",
+  "package": "github.com/min0625/go-exp/slicex",
+  "roots": [
+    {
+      "name": "ExampleFirstOr",
+      "kind": "example",
+      "line": 9,
+      "go": "slicex/example_index_test.go",
+      "package": "github.com/min0625/go-exp/slicex_test [github.com/min0625/go-exp/slicex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleLast",
+      "kind": "example",
+      "line": 21,
+      "go": "slicex/example_index_test.go",
+      "package": "github.com/min0625/go-exp/slicex_test [github.com/min0625/go-exp/slicex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleLastOr",
+      "kind": "example",
+      "line": 29,
+      "go": "slicex/example_index_test.go",
+      "package": "github.com/min0625/go-exp/slicex_test [github.com/min0625/go-exp/slicex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleMap",
+      "kind": "example",
+      "line": 9,
+      "go": "slicex/example_iter_test.go",
+      "package": "github.com/min0625/go-exp/slicex_test [github.com/min0625/go-exp/slicex.test]",
+      "selected": true
+    },
+    {
+      "name": "ExampleFilter",
+      "kind": "example",
+      "line": 18,
+      "go": "slicex/example_iter_test.go",
+      "package": "github.com/min0625/go-exp/slicex_test [github.com/min0625/go-exp/slicex.test]",
+      "selected": true
+    }
+  ]
+}

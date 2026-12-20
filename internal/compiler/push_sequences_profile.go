@@ -16,6 +16,16 @@ import (
 // digest alone does not detect a modified implementation or a newly selected
 // file/init in the same package. Inactive Go and test files are immaterial.
 var pushSeqStockSources = map[string]map[string]string{
+	"fmt": {
+		"doc.go":    "400732eb804a960f2c1bdfbd88a5cb183e11e7a46bbb44f2b0784d0b1b171a05",
+		"errors.go": "01fd304868493a3aa1198cc79a56274930f687353e9405211ca063c1b8195ea6",
+		"format.go": "a668c0d6bb23f6ac929b73ef661a65be2225a9f665052a2ce02c4c58339c3335",
+		"print.go":  "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
+		"scan.go":   "ac416ad4fba7f9901c737a203950d5d57220d1401e4bc7f0a2420389b88a86cd",
+	},
+	"unicode/utf8": {
+		"utf8.go": "3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54",
+	},
 	"iter": {
 		"iter.go": "ae73fb7933353c001ce3f85095ce248848a724e24490444918b467f725082019",
 	},
@@ -106,6 +116,14 @@ func (c *Compiler) qualifyPushSeqStockSources() {
 		// FormatInt, small, and formatBase10 helpers all live in itoa.go.
 		paths = append(paths, "strconv", "internal/strconv")
 	}
+	c.writePushStockSources("go2rust-push-sequence-profile.json", paths)
+}
+
+func (c *Compiler) qualifyEagerRuneFormatSources() {
+	c.writePushStockSources("go2rust-eager-rune-profile.json", []string{"fmt", "unicode/utf8"})
+}
+
+func (c *Compiler) writePushStockSources(receiptPath string, paths []string) {
 	sources := map[string]string{}
 	for _, path := range paths {
 		want := pushSeqStockSources[path]
@@ -130,5 +148,5 @@ func (c *Compiler) qualifyPushSeqStockSources() {
 	if err != nil {
 		fail("push-seq-profile", err.Error())
 	}
-	c.files["go2rust-push-sequence-profile.json"] = append(receipt, '\n')
+	c.files[receiptPath] = append(receipt, '\n')
 }
