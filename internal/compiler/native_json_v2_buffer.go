@@ -157,6 +157,23 @@ func jsonV2StringListLiteral(p *Package, arg ast.Expr) bool {
 	return true
 }
 
+// Match the ordinary constant emitter's nearest binary64 conversion and
+// positive constant zero, without opting this JSON-only value into the
+// independent runtime-float profile.
+func jsonV2FiniteFloatBits(v constant.Value) (uint64, bool) {
+	if v == nil || (v.Kind() != constant.Int && v.Kind() != constant.Float) {
+		return 0, false
+	}
+	f, _ := constant.Float64Val(v)
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return 0, false
+	}
+	if f == 0 {
+		return 0, true // Go has no negative constant zero.
+	}
+	return math.Float64bits(f), true
+}
+
 func jsonV2MarshalArgument(p *Package, arg ast.Expr, body *ast.BlockStmt, stop *ast.AssignStmt) (jsonV2MarshalKind, *types.Var) {
 	t := types.Default(p.Info.TypeOf(arg))
 	switch {
@@ -165,12 +182,8 @@ func jsonV2MarshalArgument(p *Package, arg ast.Expr, body *ast.BlockStmt, stop *
 	case types.Identical(t, types.Typ[types.Int]):
 		return jsonV2MarshalInt, nil
 	case types.Identical(t, types.Typ[types.Float64]):
-		v := p.Info.Types[arg].Value
-		if v != nil && (v.Kind() == constant.Int || v.Kind() == constant.Float) {
-			f, _ := constant.Float64Val(v)
-			if !math.IsInf(f, 0) && !math.IsNaN(f) {
-				return jsonV2MarshalFloat, nil
-			}
+		if _, ok := jsonV2FiniteFloatBits(p.Info.Types[arg].Value); ok {
+			return jsonV2MarshalFloat, nil
 		}
 	case types.Identical(t, types.Typ[types.String]):
 		if jsonV2ValidTextConstant(p, arg) {
@@ -575,8 +588,14 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 		case jsonV2MarshalInt:
 			callee, arg = "marshal_int", e.eval(site.arg, types.Typ[types.Int])
 		case jsonV2MarshalFloat:
+			bits, ok := jsonV2FiniteFloatBits(e.p.Info.Types[site.arg].Value)
+			if !ok {
+				e.reject(stmt, "JSON v2 Marshal requires the proved finite binary64 constant")
+			}
 			e.c.usesGoShortestFloat = true
-			callee, arg = "marshal_float64", e.eval(site.arg, types.Typ[types.Float64])
+			// e.eval would activate the independent stock runtime-float
+			// profile. This argument has no runtime Go expression.
+			callee, arg = "marshal_float64", fmt.Sprintf("f64::from_bits(0x%016x_u64)", bits)
 		case jsonV2MarshalString:
 			callee, arg = "marshal_string", e.eval(site.arg, types.Typ[types.String])
 		case jsonV2MarshalStrings:
@@ -690,6 +709,9 @@ pub(crate) fn marshal_int(x: i64) -> crate::go_slice::Slice<u8> {
 `
 
 const jsonV2FloatRuntime = `
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+compile_error!("JSON v2 finite float profile requires x86_64 Linux");
+
 pub(crate) fn marshal_float64(x: f64) -> crate::go_slice::Slice<u8> {
     let mut out = Vec::new();
     crate::go_string::append_go_json_v2_f64(&mut out, x);

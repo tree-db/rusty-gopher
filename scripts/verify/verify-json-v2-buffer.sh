@@ -121,6 +121,8 @@ for name, choices in allowed.items():
             assert "go_io" not in runtime and "go_map" not in runtime
             assert "append_go_json_v2_f64" in runtime
             assert (native / "go2rust-go-shortest-float-profile.json").is_file()
+            assert not (native / "go2rust-float-profile.json").exists()
+            assert "JSON v2 finite float profile requires x86_64 Linux" in runtime
 PY
 
 assert_refusal() {
@@ -145,4 +147,9 @@ for name in marshal-capacity marshal-alias primitive-dynamic-float primitive-inv
   GOEXPERIMENT=jsonv2 go_run >"$out/$name.go.stdout"
   GOEXPERIMENT=jsonv2 assert_refusal "$name" 'unsupported import encoding/json/v2'
 done
-printf '%s\n' 'PASS: 6 admitted v2 witnesses and legacy v1 control in native Go and both Go-free Rust profiles; 10 atomic refusals; full lesson not qualified.'
+cp -- "$fixtures/primitive-mixed-general-float.refused.go.in" "$w/src/main.go"
+GOEXPERIMENT=jsonv2 go_run >"$out/mixed-general-float.go.stdout"
+GOEXPERIMENT=jsonv2 assert_refusal mixed-general-float '"code":"float-profile"'
+cp -- "$fixtures/marshal-primitives.go.in" "$w/src/main.go"
+GOEXPERIMENT=jsonv2,nofieldtrack assert_refusal extra-goexperiment '"code":"json-v2-buffer-profile"'
+printf '%s\n' 'PASS: 6 admitted v2 witnesses and legacy v1 control in native Go and both Go-free Rust profiles; 12 atomic refusals; full lesson not qualified.'

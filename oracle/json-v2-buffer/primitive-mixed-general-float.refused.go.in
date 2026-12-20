@@ -1,0 +1,14 @@
+package main
+
+import (
+	"encoding/json/v2"
+	"fmt"
+)
+
+func ordinary(x float64) bool { return x+1 > 2 }
+
+func main() {
+	wire, _ := json.Marshal(2.34)
+	fmt.Println(string(wire))
+	fmt.Println(ordinary(1.25))
+}
