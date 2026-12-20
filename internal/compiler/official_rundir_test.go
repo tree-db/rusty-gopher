@@ -1,0 +1,122 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/types"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestOfficialRundirCanonicalImports(t *testing.T) {
+	goVersion, err := exec.Command("go", "version").Output()
+	if err != nil || strings.TrimSpace(string(goVersion)) != "go version go1.26.3 linux/amd64" {
+		t.Skip("requires the pinned Go 1.26.3 linux/amd64 toolchain")
+	}
+	goRoot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(strings.TrimSpace(string(goRoot)), "test", "typeparam")
+	if _, err := os.Stat(root); os.IsNotExist(err) {
+		t.Skip("requires the pinned Go source/test tree")
+	}
+	for _, caseName := range []string{"minimp", "valimp", "structinit"} {
+		t.Run(caseName, func(t *testing.T) {
+			c := loadOfficialRundir(root, caseName)
+			if len(c.pkgs) != len(officialRundirCases[caseName]) {
+				t.Fatalf("package identities: %v", c.keys())
+			}
+			for id, p := range c.pkgs {
+				if p.Type.Path() != id {
+					t.Fatalf("package %s typed as %s", id, p.Type.Path())
+				}
+				for _, file := range p.Files {
+					for _, spec := range file.Imports {
+						switch spec.Path.Value {
+						case `"./a"`, `"./b"`:
+							id := p.ImportMap[spec.Path.Value[1:len(spec.Path.Value)-1]]
+							want := c.pkgs[id]
+							name, ok := p.Info.Implicits[spec].(*types.PkgName)
+							if !ok || want == nil || name.Imported() != want.Type {
+								t.Fatalf("%s did not resolve to the canonical typed package", spec.Path.Value)
+							}
+							called := false
+							ast.Inspect(file, func(n ast.Node) bool {
+								sel, ok := n.(*ast.SelectorExpr)
+								if ok && p.Info.Uses[sel.Sel] != nil && p.Info.Uses[sel.Sel].Pkg() == want.Type {
+									called = true
+								}
+								return true
+							})
+							if !called {
+								t.Fatalf("no typed selector in %s referred to %s", p.ImportPath, id)
+							}
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestOfficialRundirRejectsModifiedBytesAndExtraCase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.go")
+	if err := os.WriteFile(path, []byte("package a\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, trial := range []struct {
+		run        func()
+		diagnostic string
+	}{
+		{func() { rundirRead(path, officialRundirCases["valimp"][0][0].digest) }, "pinned source differs: a.go"},
+		{func() { loadOfficialRundir(".", "listimp") }, "select minimp, valimp, or structinit"},
+	} {
+		func() {
+			defer func() {
+				r, ok := recover().(Reject)
+				if !ok || r.Code != "official-rundir" || r.Detail != trial.diagnostic {
+					t.Fatalf("unexpected rejection: %#v", r)
+				}
+			}()
+			trial.run()
+		}()
+	}
+}
+
+func TestOfficialRundirRequiresAbsentOutput(t *testing.T) {
+	root := t.TempDir()
+	requireAbsentRundirOutput(root, "minimp")
+	for _, trial := range []struct {
+		name   string
+		make   func(string) error
+		detail string
+	}{
+		{"empty-file", func(path string) error { return os.WriteFile(path, nil, 0600) }, "unexpected expected-output sibling: minimp.out"},
+		{"dangling-link", func(path string) error { return os.Symlink("missing.out", path) }, "unexpected expected-output sibling: minimp.out"},
+		{"inspecting-error", func(path string) error { return os.Symlink(filepath.Base(path), path) }, "could not inspect expected-output sibling: minimp.out"},
+	} {
+		t.Run(trial.name, func(t *testing.T) {
+			d := t.TempDir()
+			path := filepath.Join(d, "minimp.out")
+			if trial.name == "inspecting-error" {
+				path = filepath.Join(d, "loop")
+			}
+			if err := trial.make(path); err != nil {
+				t.Fatal(err)
+			}
+			if trial.name == "inspecting-error" {
+				d = path
+			}
+			defer func() {
+				r, ok := recover().(Reject)
+				if !ok || r.Code != "official-rundir" || r.Detail != trial.detail {
+					t.Fatalf("unexpected rejection: %#v", r)
+				}
+			}()
+			requireAbsentRundirOutput(d, "minimp")
+		})
+	}
+}

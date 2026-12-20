@@ -237,6 +237,15 @@ type sourceOwnerImporter func(string) (*types.Package, error)
 func (f sourceOwnerImporter) Import(path string) (*types.Package, error) { return f(path) }
 
 func (c *Compiler) sourceImporter(p *Package) types.Importer {
+	if c.officialRundir {
+		return sourceOwnerImporter(func(path string) (*types.Package, error) {
+			if id := p.ImportMap[path]; id != "" {
+				path = id
+			}
+			return c.Import(path)
+		})
+	}
+
 	edge := p.rebuiltFmt
 	if edge == nil {
 		return c

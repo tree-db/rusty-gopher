@@ -1,0 +1,52 @@
+{
+  "schema": "rusty-gopher.fixture.rundir/v1",
+  "go_ref": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "go_version": "go version go1.26.3 linux/amd64",
+  "testdir_git_blob": "c7060898778c8875fff13401873fdaa64e4c078e",
+  "directive": "rundir",
+  "cases": {
+    "valimp": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "2ed0063cfd6473855a71a27e3327130ae6c553a2",
+        "main.go": "e357af4615f1ab74c623d640bb236fddc5723f79"
+      }
+    },
+    "listimp": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "e9c46d6f325b8f7ab4358752faeb327a7ae9bbee",
+        "main.go": "652a34a0828846ef93dc4475f30e5e6b62b7a11f"
+      }
+    },
+    "listimp2": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "3a7dfc3999a0db856c877a5cc2c4f21c899e801c",
+        "main.go": "c3b936eada0033ffaecd6c832658f069d8d21357"
+      }
+    },
+    "structinit": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "c76d1551adbeea9b19e3f500deac9405f0c64fc4",
+        "b.go": "40a929bcaede4af5d4a496b07de5c78565934b12",
+        "main.go": "c564171879578c48318ee7284953e5f363fa8131"
+      }
+    },
+    "absdiffimp": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "60822fdb8bd8691d92e5124df61b207686f386ca",
+        "main.go": "c648013327d345d59c343db64b1f337860a81384"
+      }
+    },
+    "minimp": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "fabde62c5d7218c987cbd64793586c941456451c",
+        "main.go": "36bec0f600de2dea6b1ab763b56a9e758c9b7405"
+      }
+    }
+  }
+}

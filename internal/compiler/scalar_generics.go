@@ -190,7 +190,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		return &genericDecl{node: f, pkg: p, origin: sig, scalarAddress: true}
 	}
 	layout := c.planABISize(p, f, sig)
-	if ast.IsExported(f.Name.Name) && layout == nil {
+	if ast.IsExported(f.Name.Name) && layout == nil && !c.officialClosedScalar(sig) {
 		c.bad(f.Pos(), "unsupported", "generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body")
 	}
 	if c.testHelpers[fn] != nil {
@@ -430,7 +430,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil) {
+								if gd := decls[fn]; gd != nil && (gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin)) {
 									id = q
 								}
 							}
@@ -487,7 +487,7 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
-						if gd == nil || gd.pkg != p {
+						if gd == nil || (gd.pkg != p && !c.officialClosedScalar(gd.origin)) {
 							c.bad(id.Pos(), "unsupported", "generic calls require a selected private function in the same Go package")
 						}
 						direct[id] = true
@@ -546,11 +546,11 @@ func (c *Compiler) collectGenericCalls() {
 								args[i] = types.TypeString(t, func(p *types.Package) string { return p.Path() })
 							}
 						}
-						encoded, _ := json.Marshal([]any{p.ImportPath, fn.Name(), args})
+						encoded, _ := json.Marshal([]any{gd.pkg.ImportPath, fn.Name(), args})
 						key := string(encoded)
 						spec := gd.specs[key]
 						if spec == nil {
-							spec = &genericSpec{Package: p.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, GoABISizes: abiSizes, actual: actual, signature: s, helper: c.testHelpers[fn], sliceIndex: gd.sliceIndex}
+							spec = &genericSpec{Package: gd.pkg.ImportPath, Function: fn.Name(), TypeArgs: args, Symbol: fmt.Sprintf("_g_spec_%x", sha256.Sum256(encoded)), TestOnly: testFile, GoABISizes: abiSizes, actual: actual, signature: s, helper: c.testHelpers[fn], sliceIndex: gd.sliceIndex}
 							spec.totalByteIndexPrefix = gd.totalByteIndexPrefix
 							gd.specs[key] = spec
 						}
