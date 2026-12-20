@@ -40,8 +40,7 @@ line is outside the diff.
 
 Suggested thread reply:
 
-> Inherited (tracked in [#ISSUE](ISSUE_URL)). On main `BASE_SHA`, [the
-> relevant code](BASE_PINNED_URL) already does ____. Comparing exact PR head
+> Inherited (tracked in `ISSUE_URL`). On main `BASE_SHA`, `BASE_PINNED_URL` already does ____. Comparing exact PR head
 > `HEAD_SHA` and its proposed result against that base: ____ changes, while
 > ____ remains reachable in the same way and the PR does not rely on it.
 > Qualification: CHECK_OR_RUN_URL.
