@@ -64,6 +64,7 @@ type Compiler struct {
 	defaultIntPackageSlots map[*types.Var]bool
 	defaultIntPackagePanics map[*ast.CallExpr]string
 	orderedScalarCommand *orderedScalarCommand
+	privatePackageStrings map[*types.Var]bool
 	closedCommandBools map[*types.Var]bool
 	entryFile *entryFileSelection
 	borrowedByteLeaves *borrowedByteLeaves
@@ -833,6 +834,7 @@ func Run() (exit int) {
 		if *tests == "omit" && *selector != "" && entryFile == "" && len(c.closedCommandBools) == 0 {
 			c.planDefaultIntPackageSwaps()
 			c.planOrderedScalarCommand()
+			c.planPrivatePackageStrings()
 			c.planEagerScalarPointerAliases()
 		}
 	}
@@ -4611,6 +4613,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.privatePackageStringAssignment(n); out != "" {
+			return out
+		}
 		if out := e.orderedScalarAppend(n); out != "" {
 			return out
 		}
