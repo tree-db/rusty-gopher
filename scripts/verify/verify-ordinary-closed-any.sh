@@ -16,7 +16,7 @@ cat >"$source/main.go" <<'GO'
 package main
 import "fmt"
 var x = []int{9, 10}
-func packageFirst() int { return x[0] }
+func packageFirst() int { for _, v := range x { return v }; return 0 }
 func local(x int) int { return x+1 }
 func label(x any) string {
 	switch x.(type) {
