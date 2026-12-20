@@ -12,6 +12,7 @@ on:
       - 'internal/compiler/runtime/http1_*.rs'
       - 'internal/compiler/runtime/profiles/http1-static-hyper-v1/**'
       - 'scripts/verify/http1_profile/**'
+      - 'scripts/verify/loopback_netns.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,6 +54,15 @@ jobs:
           cmp -- "$template/Cargo.lock" "$work/source/Cargo.lock"
           test -s "$work/offline/config.toml"
           printf 'RG_HTTP_CARGO_HOME=%s\n' "$work/offline" >>"$GITHUB_ENV"
+      - name: Prepare a local filesystem-only container for private loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="rg-loopback-test:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tar -cf - --files-from /dev/null |
+            docker --host unix:///var/run/docker.sock image import - "$image"
+          docker --host unix:///var/run/docker.sock image inspect "$image" --format '{{.Id}}'
+          printf 'RG_ORIGINAL_NETNS_IMAGE=%s\n' "$image" >>"$GITHUB_ENV"
       - name: Translate, compile, and run emitted handlers offline
         shell: bash
         env:
