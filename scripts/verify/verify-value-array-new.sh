@@ -77,9 +77,13 @@ refuse() {
   # These valid native programs are build controls, not executed panic probes.
   "$cli" translate --source "$src" --package . --tests omit --out "$w/rust-$mode" \
     >"$w/$mode.stdout" 2>"$w/$mode.stderr" || status=$?
-  [[ "$status" == 2 && ! -e "$w/rust-$mode" ]]
-  grep -Fq '"code":"unsupported"' "$w/$mode.stderr"
-  grep -Fq -- "$detail" "$w/$mode.stderr"
+  if [[ "$status" != 2 || -e "$w/rust-$mode" ]] ||
+      ! grep -Fq '"code":"unsupported"' "$w/$mode.stderr" ||
+      ! grep -Fq -- "$detail" "$w/$mode.stderr"; then
+    printf 'unexpected array refusal for %s: translator status %s\n' "$mode" "$status" >&2
+    cat "$w/$mode.stderr" >&2
+    return 1
+  fi
   printf 'refused array snapshot %s without output\n' "$mode"
 }
 refuse rebound <<'GO'
