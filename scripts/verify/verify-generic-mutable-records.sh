@@ -81,6 +81,10 @@ files=json.loads(mf.read_text())['files']
 assert len(files)==1 and files[0]['go']=='stack/stack.go' and files[0]['role']=='production', files
 assert files[0]['sha256']==hashlib.sha256((upstream/files[0]['go']).read_bytes()).hexdigest()
 assert (mf.parent/files[0]['rust']).is_file(),files
+source = (mf.parent/files[0]['rust']).read_text()
+for kind in ("int", "string"):
+    declaration = f"#[derive(Clone, Debug, Default)]\npub struct __rg_record_g_Stack_{kind} {{"
+    assert source.count(declaration) == 1, (kind, files)
 PY
 cp "$p/rust_consumer.rs.in" "$w/consumer/src/main.rs"
 cat > "$w/consumer/Cargo.toml" <<'CARGO'

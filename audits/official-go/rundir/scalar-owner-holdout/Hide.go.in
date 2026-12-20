@@ -1,0 +1,6 @@
+var kept *Parcel[int]
+func Hide[T any](ptr *Parcel[T], data T) {
+ p := new(Parcel[int])
+ kept=p
+ ptr.datum=data
+}
