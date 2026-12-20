@@ -1,0 +1,6 @@
+=== RUN   ExampleContainsFunc
+--- PASS: ExampleContainsFunc (0.00s)
+=== RUN   ExampleIndexFunc
+--- PASS: ExampleIndexFunc (0.00s)
+PASS
+ok  	slices	0.001s

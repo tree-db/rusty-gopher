@@ -24,7 +24,8 @@ func standardExactSlices(p *Package, n *ast.CallExpr) *ast.Ident {
 	if !ok {
 		return nil
 	}
-	if sel.Sel.Name != "Sort" && sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" && sel.Sel.Name != "Grow" {
+	if sel.Sel.Name != "Sort" && sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" && sel.Sel.Name != "Grow" &&
+		sel.Sel.Name != "IndexFunc" && sel.Sel.Name != "ContainsFunc" {
 		return nil
 	}
 	id, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -65,6 +66,9 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 		e.reject(n, "slices."+f.Name()+" requires an exact two-argument instantiation")
 	}
 	st, elem := inst.TypeArgs.At(0), inst.TypeArgs.At(1)
+	if f.Name() == "IndexFunc" || f.Name() == "ContainsFunc" {
+		return e.emitSlicesPredicate(n, st, elem, f.Name() == "ContainsFunc"), true
+	}
 	if f.Name() == "Grow" {
 		return e.slicesGrowCall(n, st, elem), true
 	}
@@ -158,11 +162,11 @@ func (c *Compiler) slicesSortProfile() {
 
 func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads {
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate {
 		return
 	}
 	rt := ""
-	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads {
+	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate {
 		top.WriteString("pub mod go_slices;\n")
 		c.usesSlice = true
 		rt = "use crate::go_slice::Slice;\n"
@@ -208,6 +212,10 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	if c.usesOrderedSliceSearch {
 		rt += orderedSliceSearchRuntime
 		stamp.Provided = append(stamp.Provided, "slices.BinarySearch (borrowed scalar lower bound)")
+	}
+	if c.usesSlicesPredicate {
+		rt += slicesPredicateRuntime
+		stamp.Provided = append(stamp.Provided, "slices.IndexFunc/ContainsFunc (live builtin scalar slices; inline or nil predicate)")
 	}
 	data, err := json.Marshal(stamp)
 	if err != nil {
