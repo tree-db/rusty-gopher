@@ -6127,7 +6127,8 @@ func (c *Compiler) emit() {
 								continue
 							}
 
-							if c.officialScalarConstraintDecl(p.Info.Defs[a.Name]) || c.zeroFieldWordConstraint(p.Info.Defs[a.Name]) {
+							if c.officialScalarConstraintDecl(p.Info.Defs[a.Name]) || c.zeroFieldWordConstraint(p.Info.Defs[a.Name]) ||
+								c.closedEntryAddConstraintDecl(p.Info.Defs[a.Name]) {
 								// The original typing checked every constraint; there is no runtime value.
 								continue
 							}

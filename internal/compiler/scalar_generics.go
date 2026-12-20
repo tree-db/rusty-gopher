@@ -261,6 +261,109 @@ func closedScalarPointerIdentity(p *Package, f *ast.FuncDecl, sig *types.Signatu
 	return ok && b.Op == token.EQL && pointerHelperObject(p, b.X, x) && pointerHelperObject(p, b.Y, y)
 }
 
+// closedEntryAddConstraint recognizes a directly selected command's closed
+// scalar addition, not an externally callable generic Rust ABI. The original
+// Go checker proves the named type set and call-site instantiations.
+func (c *Compiler) closedEntryAddConstraint(p *Package, f *ast.FuncDecl, sig *types.Signature) *types.TypeName {
+	if c.entryFile == nil || p.Name != "main" || f.Body == nil || len(f.Body.List) != 1 ||
+		sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 1 ||
+		sig.Params().Len() != 2 || sig.Results().Len() != 1 {
+		return nil
+	}
+	t := sig.TypeParams().At(0)
+	n, ok := t.Constraint().(*types.Named)
+	if !ok || n.Obj().Pkg() != p.Type || n.Obj().Parent() != p.Type.Scope() {
+		return nil
+	}
+	constraint, ok := n.Underlying().(*types.Interface)
+	if !ok || constraint.NumMethods() != 0 || constraint.NumEmbeddeds() != 1 {
+		return nil
+	}
+	union, ok := constraint.EmbeddedType(0).(*types.Union)
+	if !ok || union.Len() < 2 {
+		return nil
+	}
+	for i := 0; i < union.Len(); i++ {
+		term := union.Term(i)
+		basic, ok := term.Type().(*types.Basic)
+		if !ok || term.Tilde() {
+			return nil
+		}
+		switch basic.Kind() {
+		case types.Int, types.Int64, types.String:
+		default:
+			return nil
+		}
+	}
+	x, y := sig.Params().At(0), sig.Params().At(1)
+	result := sig.Results().At(0)
+	if !types.Identical(x.Type(), t) || !types.Identical(y.Type(), t) ||
+		result.Name() != "" || !types.Identical(result.Type(), t) {
+		return nil
+	}
+	ret, ok := f.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 {
+		return nil
+	}
+	add, ok := ast.Unparen(ret.Results[0]).(*ast.BinaryExpr)
+	if !ok || add.Op != token.ADD || !types.Identical(p.Info.TypeOf(add), t) {
+		return nil
+	}
+	lhs, lok := ast.Unparen(add.X).(*ast.Ident)
+	rhs, rok := ast.Unparen(add.Y).(*ast.Ident)
+	if !lok || !rok || p.Info.Uses[lhs] != x || p.Info.Uses[rhs] != y {
+		return nil
+	}
+	return n.Obj()
+}
+
+// All uses must be bounds of certified functions in the selected command.
+// A second use (embedding, alias, or different generic form) fails closed.
+func (c *Compiler) closedEntryAddOnlyBounds(p *Package, obj *types.TypeName) bool {
+	if obj == nil {
+		return false
+	}
+	approved := map[*ast.Ident]bool{}
+	for _, file := range p.Files {
+		for _, decl := range file.Decls {
+			f, ok := decl.(*ast.FuncDecl)
+			if !ok || f.Type.TypeParams == nil || len(f.Type.TypeParams.List) != 1 {
+				continue
+			}
+			fn, ok := p.Info.Defs[f.Name].(*types.Func)
+			if !ok || c.closedEntryAddConstraint(p, f, fn.Type().(*types.Signature)) != obj {
+				continue
+			}
+			id, ok := ast.Unparen(f.Type.TypeParams.List[0].Type).(*ast.Ident)
+			if ok && p.Info.Uses[id] == obj {
+				approved[id] = true
+			}
+		}
+	}
+	if len(approved) == 0 {
+		return false
+	}
+	for id, use := range p.Info.Uses {
+		if use == obj && !approved[id] {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Compiler) closedEntryAddConstraintDecl(obj types.Object) bool {
+	if c.entryFile == nil || obj == nil {
+		return false
+	}
+	for _, d := range c.genericDecls {
+		constraint := c.closedEntryAddConstraint(d.pkg, d.node, d.origin)
+		if constraint == obj && c.closedEntryAddOnlyBounds(d.pkg, constraint) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	fn, ok := p.Info.Defs[f.Name].(*types.Func)
 	if !ok || f.Recv != nil || f.Body == nil || f.Name.Name == "_" {
@@ -312,7 +415,8 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	}
 	closedIdentity := c.officialRundir && closedScalarPointerIdentity(p, f, sig)
 	layout := c.planABISize(p, f, sig)
-	if ast.IsExported(f.Name.Name) && layout == nil && !closedIdentity && !c.officialClosedScalar(sig) && !c.officialEmptyGeneric(f, sig) {
+	if ast.IsExported(f.Name.Name) && layout == nil && !closedIdentity && !c.officialClosedScalar(sig) &&
+		!c.officialEmptyGeneric(f, sig) && !c.closedEntryAddOnlyBounds(p, c.closedEntryAddConstraint(p, f, sig)) {
 		c.bad(f.Pos(), "unsupported", "generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body")
 	}
 	if c.testHelpers[fn] != nil {
