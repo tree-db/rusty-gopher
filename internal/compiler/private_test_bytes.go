@@ -128,7 +128,7 @@ func (c *Compiler) readOnlyTestByteConsumer(p *Package, id *ast.Ident, parents m
 	}
 	host, ok := ast.Unparen(sel.X).(*ast.Ident)
 	selection := p.Info.Selections[sel]
-	if !ok || p.Info.Uses[host] != test || selection == nil || selection.Kind() != types.MethodVal || !standardTestT(selection.Recv()) ||
+	if !ok || p.Info.Uses[host] != test || selection == nil || selection.Kind() != types.MethodVal || len(selection.Index()) != 1 || !standardTestT(selection.Recv()) ||
 		selection.Obj().Pkg() == nil || selection.Obj().Pkg().Path() != "testing" ||
 		(selection.Obj().Name() != "Errorf" && selection.Obj().Name() != "Fatalf") {
 		return false, false, nil
@@ -137,22 +137,26 @@ func (c *Compiler) readOnlyTestByteConsumer(p *Package, id *ast.Ident, parents m
 	if f == nil || f.Kind() != constant.String {
 		return false, false, nil
 	}
-	format, count := constant.StringVal(f), 0
+	// Use the renderer's positional directive grammar, not a second
+	// approximation that mistakes a neighboring numeric flag for a byte use.
+	format, arg := constant.StringVal(f), 1
+	matched := false
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
 			continue
 		}
-		i++
-		if i == len(format) {
+		directive, issue := readFormatDirective(format, i+1, true)
+		if issue != "" {
 			return false, false, nil
 		}
-		switch format[i] {
-		case '%':
-		case 's':
-			count++
-		default:
-			return false, false, nil
+		i = directive.end
+		if directive.verb == '%' {
+			continue
 		}
+		if arg == pos {
+			matched = directive.verb == 's' || directive.verb == 'q' && !directive.sharp
+		}
+		arg++
 	}
-	return count == len(call.Args)-1, true, nil
+	return arg == len(call.Args) && matched, true, nil
 }
