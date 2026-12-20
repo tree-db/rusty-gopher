@@ -394,17 +394,20 @@ fn strings_index_long<const ALLOW_EARLY_DENSE: bool>(
 ) -> Option<usize> {
     const PREFIX: usize = 16;
     let count = bytes.len().checked_sub(pattern.len())? + 1;
-    let mut windows = bytes.windows(pattern.len());
-    if count <= PREFIX || (ALLOW_EARLY_DENSE && count <= 512) {
-        return windows.position(|w| w == pattern);
-    }
-    if let Some(found) = windows.take(PREFIX).position(|w| w == pattern) {
-        return Some(found);
+    let prefix = if ALLOW_EARLY_DENSE { PREFIX } else { 0 };
+    if ALLOW_EARLY_DENSE {
+        let mut windows = bytes.windows(pattern.len());
+        if count <= 512 {
+            return windows.position(|w| w == pattern);
+        }
+        if let Some(found) = windows.take(PREFIX).position(|w| w == pattern) {
+            return Some(found);
+        }
     }
     let tail = pattern.len() - 1;
     let center = pattern.len() / 2;
     let mut false_hits = 0;
-    let mut i = PREFIX;
+    let mut i = prefix;
     let words = u64::from_le_bytes([pattern[0]; 8]);
     let centers = u64::from_le_bytes([pattern[center]; 8]);
     let ends = u64::from_le_bytes([pattern[tail]; 8]);
@@ -419,9 +422,9 @@ fn strings_index_long<const ALLOW_EARLY_DENSE: bool>(
     fn word(chunk: &[u8]) -> u64 {
         u64::from_le_bytes(chunk.try_into().expect("eight scan bytes"))
     }
-    let first_blocks = bytes[PREFIX..count].chunks_exact(8);
-    let mid_blocks = bytes[PREFIX + center..count + center].chunks_exact(8);
-    let last_blocks = bytes[PREFIX + tail..].chunks_exact(8);
+    let first_blocks = bytes[prefix..count].chunks_exact(8);
+    let mid_blocks = bytes[prefix + center..count + center].chunks_exact(8);
+    let last_blocks = bytes[prefix + tail..].chunks_exact(8);
     for ((first, mid), last) in first_blocks.zip(mid_blocks).zip(last_blocks) {
         let mut mask = zero_lanes(word(first) ^ words);
         if mask != 0 {
