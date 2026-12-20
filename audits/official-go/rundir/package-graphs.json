@@ -5,6 +5,16 @@
   "testdir_git_blob": "c7060898778c8875fff13401873fdaa64e4c078e",
   "directive": "rundir",
   "cases": {
+    "issue50121b": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "4ddbb6ea847765f0b8d3dd1a990a1dff3f950280",
+        "b.go": "efa6cbbc307e378bc66d8a6dc6b3c70aa22d12ac",
+        "c.go": "169135678dad1ec1600523268d5337fd7798019e",
+        "d.go": "93b40c921e04a77240a8a8cc07518c4a46edc623",
+        "main.go": "33986018506d5964c51617bbe142051daf21e90f"
+      }
+    },
     "dedup": {
       "driver": "3b98e03d9d439aa03859fdf3d33b41c18893806d",
       "stderr": "1140ff52e2ba1f46b1315269500c551a9bd48768",
