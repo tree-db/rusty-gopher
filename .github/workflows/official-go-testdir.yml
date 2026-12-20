@@ -34,6 +34,19 @@ jobs:
               --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/go-testdir-$name" --jobs 2 || failed=1
             mkdir -p "$RUNNER_TEMP/official-go-reports/$name"
             cp -- "$RUNNER_TEMP/go-testdir-$name/"{cohort.json,summary.json,official.jsonl} "$RUNNER_TEMP/official-go-reports/$name/" || failed=1
+            # Copy only regular per-case receipts; never scratch Cargo targets or executables.
+            (
+              cd "$RUNNER_TEMP/go-testdir-$name" || exit 1
+              find . -mindepth 2 -maxdepth 2 -type f \
+                \( -name '*.stdout' -o -name '*.stderr' -o -name '*.status' -o -name '*.rustc-dep-info' \
+                   -o -name 'official.out' -o -name 'go2rust-manifest.json' \) \
+                -exec cp --parents --target-directory="$RUNNER_TEMP/official-go-reports/$name" -- '{}' +
+            ) || failed=1
+            (
+              cd "$RUNNER_TEMP/official-go-reports/$name" || exit 1
+              find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum
+            ) >"$RUNNER_TEMP/official-go-reports/$name/SHA256SUMS" || failed=1
+            (cd "$RUNNER_TEMP/official-go-reports/$name" && sha256sum --check --strict SHA256SUMS) || failed=1
           done
           exit "$failed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
