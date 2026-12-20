@@ -123,12 +123,30 @@ def listener(stdout):
             return ("127.0.0.1",port)
     raise ValueError(f"missing loopback announcement: {bytes(seen)!r}")
 
+class ObservedBytesIO(io.BytesIO):
+    def close(self):
+        # HTTPResponse may close its file immediately after the declared body.
+        if not self.closed:
+            self.position_at_close=self.tell()
+        super().close()
+
+    def consumed(self):
+        return self.position_at_close if self.closed else self.tell()
+
+
 class BytesSocket:
     def __init__(self, data):
-        self.data=data
+        self.size=len(data)
+        self.stream=ObservedBytesIO(data)
 
     def makefile(self, *args, **kwargs):
-        return io.BytesIO(self.data)
+        # BytesIO has no upstream buffered read-ahead: its position counts
+        # exactly the actual HTTP parser reads, including framing bytes.
+        return self.stream
+
+    def require_consumed(self,label):
+        leftover=self.size-self.stream.consumed()
+        require(leftover==0,f"{label}: {leftover} unconsumed byte(s) after one HTTP response")
 
 
 def capped_recv(sock, deadline, limit):
@@ -190,14 +208,22 @@ def capture_protocol(addr,case,*,request_close=True,raw_dir=None):
     if raw_dir is not None:
         (raw_dir/(label+".request.bin")).write_bytes(data)
         (raw_dir/(label+".response.bin")).write_bytes(received)
+    return decode_protocol_response(case,received)
+
+
+def decode_protocol_response(case,received):
+    label,version,_,expected_status,expected_type,expected_body,expected_len,*target_override=case
+    method=target_override[0] if target_override else b"GET"
     first_line=received.partition(b"\r\n")[0]
     # HTTPResponse.begin would quietly skip a 100. Check the first *actual*
     # response line before using it to decode the body.
     require(first_line.split(b" ",2)[1:2]==[str(expected_status).encode()],
             f"{label}: unexpected initial status line {first_line!r}")
-    with http.client.HTTPResponse(BytesSocket(received),method=method.decode("ascii")) as p:
+    source=BytesSocket(received)
+    with http.client.HTTPResponse(source,method=method.decode("ascii")) as p:
         p.begin()
         body=p.read(64*1024+1)
+        source.require_consumed(label)
         require((p.status,p.getheader("Content-Type"),body)==(expected_status,expected_type,expected_body),
                 f"{label}: response {p.status}, {p.getheader('Content-Type')!r}, {body[:200]!r}")
         require(p.getheader("X-Content-Type-Options") is None,f"{label}: unexpected nosniff")
@@ -211,6 +237,39 @@ def capture_protocol(addr,case,*,request_close=True,raw_dir=None):
             require(p.getheader("Connection")=="close",f"{label}: reject did not advertise close")
     return {"case":label,"status":expected_status,"content_type":expected_type,"raw_body_hex":body.hex(),
             "header_rows":None,"first_response_is_final":True}
+
+def test_complete_protocol_detector():
+    good=(
+        (("empty-417",b"HTTP/1.1",(),417,None,b"",0),
+         b"HTTP/1.1 417 Expectation Failed\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"),
+        (("fixed-body",b"HTTP/1.1",(),200,TEXT,b"ok",2),
+         b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 2\r\n\r\nok"),
+        (("head-no-body",b"HTTP/1.1",(),200,TEXT,b"",2,b"HEAD",b"/hello"),
+         b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 2\r\n\r\n"),
+    )
+    for case, raw in good:
+        decode_protocol_response(case,raw)
+        # EOF and correct application bytes must not hide an illegal suffix.
+        try:
+            decode_protocol_response(case,raw+b"extra")
+        except ValueError as err:
+            require("5 unconsumed byte(s)" in str(err),f"wrong framing rejection: {err}")
+        else:
+            raise ValueError(f"{case[0]} ignored bytes after the complete response")
+    # Go parser-originating 400 can use an EOF-delimited body.
+    decode_protocol_response(("eof-400",b"HTTP/1.1",(),400,TEXT,b"bad",None),
+        b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n"
+        b"Content-Type: text/plain; charset=utf-8\r\n\r\nbad")
+    # Only the finite ordinary close fixture uses chunked framing here.
+    # Confirm chunk headers/terminator count as consumed, but surplus does not.
+    chunked=b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n"
+    for raw,extra in ((chunked,0),(chunked+b"extra",5)):
+        source=BytesSocket(raw)
+        with http.client.HTTPResponse(source,method="GET") as p:
+            p.begin()
+            require(p.read()==b"ok","bad chunk decoder control")
+            require(source.size-source.stream.consumed()==extra,"bad chunked framing detector")
+
 
 def capture_original_rejections(addr,raw_dir):
     # Deliberate API-level validation controls, sent to the actual ordinary
@@ -241,24 +300,27 @@ def capture(addr,case):
         s.settimeout(2)
         s.sendall(data)
         source=s
-        if method==b"HEAD":
+        if close:
+            source=BytesSocket(read_protocol_eof(s))
+        elif method==b"HEAD":
             deadline=time.monotonic()+2
             header,suffix=split_wire_head(s,deadline)
-            if not close:
-                # Don't add a Connection field to /headers: that would
-                # change the very GET-equivalent entity length being tested.
-                # Ask for EOF only after the original headers were received.
-                try:
-                    s.shutdown(socket.SHUT_WR)
-                except OSError as err:
-                    if err.errno not in {errno.ENOTCONN,errno.EPIPE}:
-                        raise
+            # Don't add a Connection field to /headers: that would
+            # change the very GET-equivalent entity length being tested.
+            # Ask for EOF only after the original headers were received.
+            try:
+                s.shutdown(socket.SHUT_WR)
+            except OSError as err:
+                if err.errno not in {errno.ENOTCONN,errno.EPIPE}:
+                    raise
             require(head_has_no_body(suffix,lambda n: capped_recv(s,deadline,n)),
                     f"{label}: illegal bytes after HEAD response headers")
             source=BytesSocket(header)
         with http.client.HTTPResponse(source,method=method.decode("ascii")) as p:
             p.begin()
             raw=p.read(128*1024+1)
+            if close:
+                source.require_consumed(label)
             status=p.status
             content=p.getheader("Content-Type")
             length=p.getheader("Content-Length")
