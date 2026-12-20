@@ -1,0 +1,161 @@
+{
+  "sha256": "f79731981836428f98de4a398605254ef99fbb7c89188bb36ef3bb1f0ec0906e",
+  "compiler_sha256": "05cd656b93c47213e8c59b45db58846cce569b4b0a9c5432fc36a6069bb33552",
+  "cases": {
+    "original": {
+      "go": {
+        "runs": 16,
+        "outcomes": [
+          "4\n"
+        ]
+      },
+      "debug": {
+        "runs": 16,
+        "outcomes": [
+          "4\n"
+        ]
+      },
+      "release": {
+        "runs": 16,
+        "outcomes": [
+          "4\n"
+        ]
+      }
+    },
+    "empty": {
+      "go": {
+        "runs": 4,
+        "outcomes": [
+          "0\n"
+        ]
+      },
+      "debug": {
+        "runs": 4,
+        "outcomes": [
+          "0\n"
+        ]
+      },
+      "release": {
+        "runs": 4,
+        "outcomes": [
+          "0\n"
+        ]
+      }
+    },
+    "single-fifo": {
+      "go": {
+        "runs": 6,
+        "outcomes": [
+          "25\n"
+        ]
+      },
+      "debug": {
+        "runs": 6,
+        "outcomes": [
+          "25\n"
+        ]
+      },
+      "release": {
+        "runs": 6,
+        "outcomes": [
+          "25\n"
+        ]
+      }
+    },
+    "three-mappers": {
+      "go": {
+        "runs": 12,
+        "outcomes": [
+          "25\n"
+        ]
+      },
+      "debug": {
+        "runs": 12,
+        "outcomes": [
+          "25\n",
+          "4\n"
+        ]
+      },
+      "release": {
+        "runs": 12,
+        "outcomes": [
+          "25\n",
+          "4\n",
+          "9\n"
+        ]
+      }
+    }
+  },
+  "refusals": {
+    "buffered-merge": {
+      "code": "unsupported",
+      "path": "sqdone3.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "buffered-mapper": {
+      "code": "unsupported",
+      "path": "sqdone3.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "mapper-drains": {
+      "code": "unsupported",
+      "path": "sqdone3.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "forwarder-drains": {
+      "code": "unsupported",
+      "path": "sqdone3.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "no-deferred-mapper-close": {
+      "code": "unsupported",
+      "path": "sqdone3.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "nondeferred-wg-done": {
+      "code": "unsupported",
+      "path": "sqdone3.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "early-done": {
+      "code": "unsupported",
+      "path": "sqdone3.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "extra-cancel-effect": {
+      "code": "unsupported",
+      "path": "sqdone3.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "another-observer-after-sink": {
+      "code": "unsupported",
+      "path": "sqdone3.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    }
+  },
+  "actual_generated_runtime_probe": {
+    "actual_two_levels": "passed pending-send cascade",
+    "mutants": {
+      "forwarder_drains_instead_of_returning": "lost cancellation caught",
+      "mapper_drains_instead_of_returning": "lost cancellation caught"
+    }
+  }
+}
