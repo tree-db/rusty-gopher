@@ -157,9 +157,10 @@ scalar_fence="$scratch/order-scalar-fence"; mkdir "$scalar_fence"
 cp "$source/go.mod" "$scalar_fence/go.mod"
 cat >"$scalar_fence/main.go" <<'GO'
 package main
+import "fmt"
 func isInt(v any) bool { switch v.(type) { case int: return true }; return false }
-func finished() any { println("checked"); return nil }
-func send(n int, ok bool) { println(n, ok) }
+func finished() any { fmt.Println("checked"); return nil }
+func send(n int, ok bool) { fmt.Println(n, ok) }
 func main() {
 	distance := 2
 	value := 1 << distance
@@ -169,7 +170,8 @@ func main() {
 GO
 (cd "$scalar_fence"; go build -o "$scratch/scalar-fence-go" .)
 "$scratch/scalar-fence-go" >"$report/scalar-fence-go.stdout" 2>"$report/scalar-fence-go.stderr"
-printf 'checked\n4 true\n' | cmp - "$report/scalar-fence-go.stderr"
+printf 'checked\n4 true\n' | cmp - "$report/scalar-fence-go.stdout"
+test ! -s "$report/scalar-fence-go.stderr"
 "$cli" translate --source "$scalar_fence" --package . --out "$scratch/scalar-fence-rust"
 for profile in debug release; do
   opt=(); [[ "$profile" != release ]] || opt=(--release)
