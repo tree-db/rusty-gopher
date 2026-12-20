@@ -1,5 +1,7 @@
 """Bounded exact fixture wire comparison. No registry or external network."""
+import errno
 import http.client
+import io
 import os
 import re
 import select
@@ -68,6 +70,25 @@ CASES=CASES+(
     ("head-2049",b"HEAD",b"/headers",((b"X-Size",BOUNDARY_2049),),False,200,TEXT,b"",None),
 )
 
+# All these ordinary protocol controls use a single request on the loopback
+# fixture followed by EOF. For parser-originating 400s compare application
+# status/body/type/connection, not codec reason phrase or 400 wire delimiting.
+HOST=((b"Host",b"local.fixture"),)
+PROTOCOL_CASES=(
+    ("http11-missing-host",b"HTTP/1.1",(),400,TEXT,b"400 Bad Request: missing required Host header",None),
+    ("http11-duplicate-same-host",b"HTTP/1.1",HOST+HOST,400,TEXT,b"400 Bad Request",None),
+    ("http11-malformed-host-byte",b"HTTP/1.1",((b"Host",b"local fixture"),),400,TEXT,b"400 Bad Request: malformed Host header",None),
+    ("http11-present-empty-host",b"HTTP/1.1",((b"Host",b""),),200,TEXT,b"hello\n",6),
+    ("http10-no-host",b"HTTP/1.0",(),200,TEXT,b"hello\n",6),
+    ("http10-duplicate-same-host",b"HTTP/1.0",HOST+HOST,400,TEXT,b"400 Bad Request",None),
+    ("body-free-expect-unsupported",b"HTTP/1.1",HOST+((b"Expect",b"ordinary-other"),),417,None,b"",0),
+    ("body-free-expect-continue",b"HTTP/1.1",HOST+((b"Expect",b"100-continue"),),200,TEXT,b"hello\n",6),
+    ("body-free-expect-token",b"HTTP/1.1",HOST+((b"Expect",b"other, 100-ConTinue"),),200,TEXT,b"hello\n",6),
+    ("body-free-expect-empty",b"HTTP/1.1",HOST+((b"Expect",b""),),200,TEXT,b"hello\n",6),
+    ("body-free-expect-first-value",b"HTTP/1.1",HOST+((b"Expect",b"ordinary-other"),(b"Expect",b"100-continue")),417,None,b"",0),
+)
+CASE_COUNT=len(CASES)+len(PROTOCOL_CASES)
+
 def require(ok,message):
     if not ok:
         raise ValueError(message)
@@ -97,6 +118,87 @@ def listener(stdout):
             return ("127.0.0.1",port)
     raise ValueError(f"missing loopback announcement: {bytes(seen)!r}")
 
+class BytesSocket:
+    def __init__(self, data):
+        self.data=data
+
+    def makefile(self, *args, **kwargs):
+        return io.BytesIO(self.data)
+
+
+def capped_recv(sock, deadline, limit):
+    remaining=deadline-time.monotonic()
+    require(remaining>0,"wire read exceeded proof deadline")
+    sock.settimeout(remaining)
+    return sock.recv(limit)
+
+
+def split_wire_head(sock, deadline):
+    data=bytearray()
+    while len(data)<=64*1024:
+        fragment=capped_recv(sock,deadline,4096)
+        require(fragment,"EOF before headers")
+        data+=fragment
+        sep=data.find(b"\r\n\r\n")
+        if sep>=0:
+            boundary=sep+4
+            return bytes(data[:boundary]),bytes(data[boundary:])
+    raise ValueError("response headers exceeded proof bound")
+
+
+def head_has_no_body(suffix, recv_to_eof):
+    # We only need one unexpected octet to fail, but lack of buffered
+    # octets is insufficient; also require actual EOF on the live socket.
+    return not suffix and recv_to_eof(1)==b""
+
+
+def test_head_suffix_detector():
+    require(head_has_no_body(b"",lambda n: b""),"HEAD detector refused empty stream")
+    require(not head_has_no_body(b"x",lambda n: b""),"HEAD detector ignored buffered data")
+    require(not head_has_no_body(b"",lambda n: b"x"),"HEAD detector ignored a later byte")
+
+
+def read_protocol_eof(sock):
+    deadline=time.monotonic()+2
+    data=bytearray()
+    while len(data)<=64*1024:
+        fragment=capped_recv(sock,deadline,4096)
+        if not fragment:
+            return bytes(data)
+        data+=fragment
+    raise ValueError("ordinary protocol response exceeded proof bound")
+
+
+def capture_protocol(addr,case):
+    label,version,headers,expected_status,expected_type,expected_body,expected_len=case
+    fields=[*headers,(b"Connection",b"close")]
+    data=b"GET /hello "+version+b"\r\n"+b"".join(k+b": "+v+b"\r\n" for k,v in fields)+b"\r\n"
+    with socket.create_connection(addr,timeout=2) as s:
+        s.settimeout(2)
+        s.sendall(data)
+        received=read_protocol_eof(s)
+    first_line=received.partition(b"\r\n")[0]
+    # HTTPResponse.begin would quietly skip a 100. Check the first *actual*
+    # response line before using it to decode the body.
+    require(first_line.split(b" ",2)[1:2]==[str(expected_status).encode()],
+            f"{label}: unexpected initial status line {first_line!r}")
+    with http.client.HTTPResponse(BytesSocket(received),method="GET") as p:
+        p.begin()
+        body=p.read(64*1024+1)
+        require((p.status,p.getheader("Content-Type"),body)==(expected_status,expected_type,expected_body),
+                f"{label}: response {p.status}, {p.getheader('Content-Type')!r}, {body[:200]!r}")
+        require(p.getheader("X-Content-Type-Options") is None,f"{label}: unexpected nosniff")
+        if expected_status!=400:
+            require(p.getheader("Content-Length")==str(expected_len) and p.getheader("Transfer-Encoding") is None,
+                    f"{label}: unexpected successful/expectation framing")
+            require(p.version==(10 if version==b"HTTP/1.0" else 11),
+                    f"{label}: unexpected response version {p.version}")
+        # HTTP/1.0 can signal close by EOF alone for a successful response.
+        if expected_status in {400,417}:
+            require(p.getheader("Connection")=="close",f"{label}: reject did not advertise close")
+    return {"case":label,"status":expected_status,"content_type":expected_type,"raw_body_hex":body.hex(),
+            "header_rows":None,"first_response_is_final":True}
+
 def capture(addr,case):
     label,method,target,headers,close,expected_status,expected_type,expected_body,expected_len=case
     headers=[(b"Host",b"local.fixture"),*headers]
@@ -106,7 +208,23 @@ def capture(addr,case):
     with socket.create_connection(addr,timeout=2) as s:
         s.settimeout(2)
         s.sendall(data)
-        with http.client.HTTPResponse(s,method=method.decode("ascii")) as p:
+        source=s
+        if method==b"HEAD":
+            deadline=time.monotonic()+2
+            header,suffix=split_wire_head(s,deadline)
+            if not close:
+                # Don't add a Connection field to /headers: that would
+                # change the very GET-equivalent entity length being tested.
+                # Ask for EOF only after the original headers were received.
+                try:
+                    s.shutdown(socket.SHUT_WR)
+                except OSError as err:
+                    if err.errno not in {errno.ENOTCONN,errno.EPIPE}:
+                        raise
+            require(head_has_no_body(suffix,lambda n: capped_recv(s,deadline,n)),
+                    f"{label}: illegal bytes after HEAD response headers")
+            source=BytesSocket(header)
+        with http.client.HTTPResponse(source,method=method.decode("ascii")) as p:
             p.begin()
             raw=p.read(128*1024+1)
             status=p.status
@@ -153,7 +271,9 @@ def execute(args,env,cwd,log,go_child=False):
         p=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=stderr,env=env,cwd=cwd)
         try:
             addr=listener(p.stdout)
+            test_head_suffix_detector()
             rows=[capture(addr,case) for case in CASES]
+            rows.extend(capture_protocol(addr,case) for case in PROTOCOL_CASES)
             if go_child:
                 p.stdin.write(b"x")
                 p.stdin.flush()

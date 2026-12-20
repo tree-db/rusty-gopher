@@ -1,9 +1,9 @@
 use super::{Reply, Request, Route, Routes};
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
-use hyper::header::{CONTENT_LENGTH, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use hyper::header::{CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, HOST, X_CONTENT_TYPE_OPTIONS};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper::{Method, Request as HttpRequest, Response as HttpResponse};
+use hyper::{Method, Request as HttpRequest, Response as HttpResponse, Version};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use std::convert::Infallible;
 use std::future::Future;
@@ -70,12 +70,92 @@ fn http_reply(reply: Reply, is_head: bool) -> HttpResponse<ReplyBody> {
     response.body(body).expect("closed HTTP reply fields")
 }
 
+// net/http request.go and server.go apply occurrence counting separately
+// from the intentionally loose byte allowlist in stock httpguts.
+// A present empty field is not the same as a missing field.
+fn stock_host_failure<'a>(
+    mut hosts: impl Iterator<Item = &'a [u8]>,
+    require_host: bool,
+) -> Option<&'static [u8]> {
+    let Some(host) = hosts.next() else {
+        return require_host.then_some(&b"400 Bad Request: missing required Host header"[..]);
+    };
+    if hosts.next().is_some() {
+        return Some(b"400 Bad Request");
+    }
+    if !host.iter().all(|&b| b.is_ascii_alphanumeric() || b"!$%&'()*+,-.:;=[]_~".contains(&b)) {
+        return Some(b"400 Bad Request: malformed Host header");
+    }
+    None
+}
+
+// Go's Header.get uses the first stored value. Its hasToken treats commas,
+// spaces, and tabs as token boundaries and compares ASCII case-insensitively.
+fn unsupported_stock_expect(first: Option<&[u8]>) -> bool {
+    first.is_some_and(|value| {
+        !value.is_empty()
+            && !value.split(|&b| matches!(b, b' ' | b',' | b'\t'))
+                .any(|token| token.eq_ignore_ascii_case(b"100-continue"))
+    })
+}
+
+fn closed_protocol_reply(
+    status: u16,
+    mime: Option<&'static str>,
+    body: &[u8],
+    head: bool,
+) -> HttpResponse<ReplyBody> {
+    let mut out = http_reply(Reply {
+        status,
+        body: body.to_vec(),
+        mime,
+        nosniff: false,
+    }, head);
+    out.headers_mut().insert(CONNECTION, hyper::header::HeaderValue::from_static("close"));
+    out
+}
+
+#[cfg(test)]
+mod protocol_tests {
+    use super::*;
+
+    #[test]
+    fn stock_body_free_header_checks() {
+        assert_eq!(stock_host_failure([&b"valid.example:80"[..]].into_iter(), true), None);
+        assert_eq!(stock_host_failure([&b""[..]].into_iter(), true), None);
+        assert_eq!(stock_host_failure(std::iter::empty(), false), None);
+        assert_eq!(stock_host_failure(std::iter::empty(), true),
+                   Some(&b"400 Bad Request: missing required Host header"[..]));
+        assert_eq!(stock_host_failure([&b"same.example"[..]; 2].into_iter(), false),
+                   Some(&b"400 Bad Request"[..]));
+        assert_eq!(stock_host_failure([&b"local fixture"[..]].into_iter(), true),
+                   Some(&b"400 Bad Request: malformed Host header"[..]));
+        assert!(!unsupported_stock_expect(None));
+        assert!(!unsupported_stock_expect(Some(b"")));
+        assert!(!unsupported_stock_expect(Some(b"draft,\t100-ConTinue")));
+        assert!(unsupported_stock_expect(Some(b"draft")));
+        assert!(unsupported_stock_expect(Some(b"not-100-continue")));
+    }
+}
+
 fn handle(request: HttpRequest<Incoming>, routes: &Routes<'_>) -> HttpResponse<ReplyBody> {
     let head = request.method() == Method::HEAD;
+    // Ordinary HTTP/1.x profile. CONNECT, upgrades and malformed request
+    // lines aren't supported application forms. Hyper retains parser duties.
+    let require_host = request.version() == Version::HTTP_11 && request.method() != Method::CONNECT;
+    if let Some(body) = stock_host_failure(
+        request.headers().get_all(HOST).iter().map(|v| v.as_bytes()),
+        require_host,
+    ) {
+        return closed_protocol_reply(400, Some("text/plain; charset=utf-8"), body, head);
+    }
     // The rolling proof accepts body-free requests. Hyper's Incoming knows
     // whether framing promised bytes; unknown-length bodies are not read.
     if request.body().size_hint().exact() != Some(0) {
         return http_reply(Reply::error(501, b"request bodies are outside the HTTP/1 probe profile\n"), head);
+    }
+    if unsupported_stock_expect(request.headers().get(EXPECT).map(|v| v.as_bytes())) {
+        return closed_protocol_reply(417, None, b"", head);
     }
     let decoded = Request::from_headers(
         request.headers().iter().map(|(key, value)| (key.as_str(), value.as_bytes())),

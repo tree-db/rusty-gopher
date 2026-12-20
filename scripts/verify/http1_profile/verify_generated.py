@@ -201,7 +201,7 @@ def main():
     oracle=out/"go-oracle.bin"
     cmd("original-go-compile",[go,"test","-p","4","-c","-o",oracle,"."],cwd=out/"go-oracle")
     fixture_env={"PATH":str(out/"deny-go"),"HOME":str(out/"go-runtime-home"),"LANG":"C",
-                 "RG_HTTP_PROOF_CHILD":"1","RG_HTTP_PROOF_COUNT":str(len(wire["CASES"]))}
+                 "RG_HTTP_PROOF_CHILD":"1","RG_HTTP_PROOF_COUNT":str(wire["CASE_COUNT"])}
     require(shutil.which("go",path=fixture_env["PATH"]) is None,"unexpected Go on runtime PATH")
     go_env={**env,"RG_HTTP_PROOF_CHILD":"1"}
     all_rows={"go":wire["execute"]([str(oracle),"-test.run=^TestFixtureChild$","-test.timeout=24s"],go_env,
@@ -214,8 +214,10 @@ def main():
         binary=cargo_executable(data,True)
         native[profile]["wire_binary_sha256"]=sha(binary)
         listing=cmd("harness-list-"+profile,[binary,"--list","--format","terse"],env=fixture_env,timeout=5)[0]
-        for case in ("linux_accept_classifier","retry_caps_resets_and_stops"):
-            ending=b"::accept_tests::"+case.encode("ascii")+b": test"
+        for module,case in (("accept_tests","linux_accept_classifier"),
+                            ("accept_tests","retry_caps_resets_and_stops"),
+                            ("protocol_tests","stock_body_free_header_checks")):
+            ending=b"::"+module.encode("ascii")+b"::"+case.encode("ascii")+b": test"
             selected=[line[:-len(b": test")].decode("ascii") for line in listing.splitlines() if line.endswith(ending)]
             require(len(selected)==1,f"accept unit test {case} not found uniquely in {profile}")
             stdout,_=cmd("accept-"+profile+"-"+case,[binary,"--exact",selected[0],"--test-threads=1"],
@@ -235,12 +237,12 @@ def main():
              "rust_version":rust_version,"cargo_version":cargo_version,"go_version":go_version,
              "upstream_commit":GO_REF,"upstream_blob":GO_BLOB,"generated_file_inventory":inventory,
              "cargo_lock_sha256":hashlib.sha256(want_l).hexdigest(),"go_free_native":True,
-             "go_and_rust_matched_cases":len(wire["CASES"]),"native":native,"rows":all_rows,
+             "go_and_rust_matched_cases":wire["CASE_COUNT"],"native":native,"rows":all_rows,
              "original_wildcard_main_executed":False,"default_http_admitted":False,
              "verified":"actual emitted static registration and handlers through local transport only",
              "attribution":"Go by Example, Mark McGranaghan, CC BY 3.0 Unported, https://github.com/mmcgrana/gobyexample/blob/0383d41ee84bd75e07cd5603944af1613477f421/README.md#license"}
     (res/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
-    print(f"Paired {len(wire['CASES'])} cases in Go and Go-free generated Rust debug/release; production wildcard main not run.")
+    print(f"Paired {wire['CASE_COUNT']} cases in Go and Go-free generated Rust debug/release; production wildcard main not run.")
 
 if __name__=="__main__":
     main()
