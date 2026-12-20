@@ -1,0 +1,23 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "files": [
+    {
+      "go": "ptr/example_ptr_test.go",
+      "rust": "src/ported/ptr/example_ptr_test.rs",
+      "package": "github.com/min0625/go-exp/ptr_test [github.com/min0625/go-exp/ptr.test]",
+      "role": "test",
+      "sha256": "bbafef0aac00a60b6194bf1c711c3f8e5d0277ef78990adc2ca02ae680954fea"
+    },
+    {
+      "go": "ptr/ptr.go",
+      "rust": "src/ported/ptr/ptr.rs",
+      "package": "github.com/min0625/go-exp/ptr",
+      "role": "production",
+      "sha256": "7b18f050b39d4663960d290b9702bd9cb930cd7ceda3fb49b7fe7c0b926cd636"
+    }
+  ],
+  "not_selected": null,
+  "test_only_packages": [
+    "github.com/min0625/go-exp/ptr_test [github.com/min0625/go-exp/ptr.test]"
+  ]
+}

@@ -18,6 +18,7 @@ type genericSpec struct {
 	branch     *branchGeneric
 	sliceIndex bool
 	liveSlice  bool
+	scalarPointer bool
 	Package    string   `json:"package"`
 	Function   string   `json:"function"`
 	TypeArgs   []string `json:"go_type_args"`
@@ -43,6 +44,7 @@ type genericDecl struct {
 	specs         map[string]*genericSpec
 	layout        *abiSizePlan
 	scalarAddress bool
+	scalarPointer scalarPointerHelper
 	byteIndexed   bool
 
 	totalByteIndexPrefix int64
@@ -162,6 +164,11 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	}
 	if closedSliceIndexDecl(p, f, sig) {
 		return &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, sliceIndex: true}
+	}
+	if op := scalarPointerHelperDecl(p, f, sig); op != 0 {
+		c.usesGenericScalarAddress = true
+		c.scalarPointerHelperOrder = true
+		return &genericDecl{node: f, pkg: p, origin: sig, scalarPointer: op}
 	}
 	if scalarAddressGeneric(p, f, sig) {
 		c.usesGenericScalarAddress = true
@@ -408,7 +415,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil) {
+								if gd := decls[fn]; gd != nil && (gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil) {
 									id = q
 								}
 							}
@@ -442,6 +449,11 @@ func (c *Compiler) collectGenericCalls() {
 						}
 						if gd != nil && gd.branch != nil {
 							c.bindBranch(call, id, gd, instance)
+							direct[id] = true
+							return true
+						}
+						if gd != nil && gd.scalarPointer != 0 {
+							c.bindScalarPointerHelper(p, call, id, gd, instance)
 							direct[id] = true
 							return true
 						}
@@ -654,7 +666,11 @@ func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
 	for i, a := range n.Args {
 		args[i] = e.eval(a, s.signature.Params().At(i).Type())
 	}
-	return "crate::" + packageName(s.Package) + "::" + s.Symbol + "(" + strings.Join(args, ", ") + ")"
+	symbol := s.Symbol
+	if s.scalarPointer {
+		symbol += "::<" + e.valueType(s.openType, n) + ">"
+	}
+	return "crate::" + packageName(s.Package) + "::" + symbol + "(" + strings.Join(args, ", ") + ")"
 }
 func sortedSpecs(d *genericDecl) []*genericSpec {
 	keys := make([]string, 0, len(d.specs))
