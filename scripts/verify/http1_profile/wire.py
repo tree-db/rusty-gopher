@@ -86,6 +86,11 @@ PROTOCOL_CASES=(
     ("body-free-expect-token",b"HTTP/1.1",HOST+((b"Expect",b"other, 100-ConTinue"),),200,TEXT,b"hello\n",6),
     ("body-free-expect-empty",b"HTTP/1.1",HOST+((b"Expect",b""),),200,TEXT,b"hello\n",6),
     ("body-free-expect-first-value",b"HTTP/1.1",HOST+((b"Expect",b"ordinary-other"),(b"Expect",b"100-continue")),417,None,b"",0),
+    ("options-star-http11",b"HTTP/1.1",HOST,200,None,b"",0,b"OPTIONS",b"*"),
+    ("options-star-http10",b"HTTP/1.0",(),200,None,b"",0,b"OPTIONS",b"*"),
+    ("options-star-requires-host",b"HTTP/1.1",(),400,TEXT,b"400 Bad Request: missing required Host header",None,b"OPTIONS",b"*"),
+    ("options-star-expect",b"HTTP/1.1",HOST+((b"Expect",b"ordinary-other"),),417,None,b"",0,b"OPTIONS",b"*"),
+    ("options-path-uses-route",b"HTTP/1.1",HOST,200,TEXT,b"hello\n",6,b"OPTIONS",b"/hello"),
 )
 CASE_COUNT=len(CASES)+len(PROTOCOL_CASES)
 
@@ -170,9 +175,10 @@ def read_protocol_eof(sock):
 
 
 def capture_protocol(addr,case):
-    label,version,headers,expected_status,expected_type,expected_body,expected_len=case
+    label,version,headers,expected_status,expected_type,expected_body,expected_len,*target_override=case
+    method,target=target_override or (b"GET",b"/hello")
     fields=[*headers,(b"Connection",b"close")]
-    data=b"GET /hello "+version+b"\r\n"+b"".join(k+b": "+v+b"\r\n" for k,v in fields)+b"\r\n"
+    data=method+b" "+target+b" "+version+b"\r\n"+b"".join(k+b": "+v+b"\r\n" for k,v in fields)+b"\r\n"
     with socket.create_connection(addr,timeout=2) as s:
         s.settimeout(2)
         s.sendall(data)
@@ -182,7 +188,7 @@ def capture_protocol(addr,case):
     # response line before using it to decode the body.
     require(first_line.split(b" ",2)[1:2]==[str(expected_status).encode()],
             f"{label}: unexpected initial status line {first_line!r}")
-    with http.client.HTTPResponse(BytesSocket(received),method="GET") as p:
+    with http.client.HTTPResponse(BytesSocket(received),method=method.decode("ascii")) as p:
         p.begin()
         body=p.read(64*1024+1)
         require((p.status,p.getheader("Content-Type"),body)==(expected_status,expected_type,expected_body),
@@ -264,16 +270,40 @@ def capture(addr,case):
 def comparable(rows):
     return [{**r,"raw_body_hex":None} if r["header_rows"] is not None else r for r in rows]
 
-def execute(args,env,cwd,log,go_child=False):
+def capture_production_smoke(addr):
+    # Validate three distinct real handler responses. Keep the first TCP
+    # socket open while the second gets a reply, and only then reuse the
+    # *same* first socket. A sequential accept-and-serve loop cannot pass.
+    def request(s,label,target,status,expected,headers=b""):
+        s.sendall(b"GET "+target+b" HTTP/1.1\r\nHost: local.fixture\r\n"+headers+b"\r\n")
+        with http.client.HTTPResponse(s,method="GET") as p:
+            p.begin()
+            require(not p.will_close and p.getheader("Content-Length")==str(len(expected)),
+                    f"{label}: response did not preserve the keep-alive stream")
+            body=p.read(len(expected)+1)
+            require((p.status,body)==(status,expected),f"{label}: {p.status}, {body!r}")
+            return {"case":label,"status":p.status,"raw_body_hex":body.hex()}
+    with socket.create_connection(addr,timeout=2) as first:
+        one=request(first,"first-connection-first-request",b"/hello",200,b"hello\n")
+        with socket.create_connection(addr,timeout=2) as second:
+            two=request(second,"other-connection-while-first-open",b"/headers",200,b"X-Smoke: active\n",b"X-Smoke: active\r\n")
+            three=request(first,"first-connection-second-request",b"/not-found",404,b"404 page not found\n")
+    return [one,two,three]
+
+
+def execute(args,env,cwd,log,go_child=False,production=False):
     # The only sockets are the fixture listener plus bounded loopback
     # requests; readiness uses the child's output rather than consuming one.
     with log.open("wb") as stderr:
         p=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=stderr,env=env,cwd=cwd)
         try:
             addr=listener(p.stdout)
-            test_head_suffix_detector()
-            rows=[capture(addr,case) for case in CASES]
-            rows.extend(capture_protocol(addr,case) for case in PROTOCOL_CASES)
+            if production:
+                rows=capture_production_smoke(addr)
+            else:
+                test_head_suffix_detector()
+                rows=[capture(addr,case) for case in CASES]
+                rows.extend(capture_protocol(addr,case) for case in PROTOCOL_CASES)
             if go_child:
                 p.stdin.write(b"x")
                 p.stdin.flush()

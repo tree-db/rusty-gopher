@@ -1,0 +1,164 @@
+{
+  "sha256": "8dc4238a6ad8eeac985efec7463f9eb679aa2dcf5b49334a44912aa81ad6dcca",
+  "compiler_sha256": "f1151c214bcf0a4dd6edfe78f71237e7bb2f8b681acdfdb64a36274e6f582153",
+  "cases": {
+    "original": {
+      "go": {
+        "runs": 16,
+        "outcomes": [
+          "4\n",
+          "9\n"
+        ]
+      },
+      "debug": {
+        "runs": 16,
+        "outcomes": [
+          "4\n",
+          "9\n"
+        ]
+      },
+      "release": {
+        "runs": 16,
+        "outcomes": [
+          "4\n",
+          "9\n"
+        ]
+      }
+    },
+    "empty": {
+      "go": {
+        "runs": 4,
+        "outcomes": [
+          "0\n"
+        ]
+      },
+      "debug": {
+        "runs": 4,
+        "outcomes": [
+          "0\n"
+        ]
+      },
+      "release": {
+        "runs": 4,
+        "outcomes": [
+          "0\n"
+        ]
+      }
+    },
+    "single-fifo": {
+      "go": {
+        "runs": 6,
+        "outcomes": [
+          "25\n"
+        ]
+      },
+      "debug": {
+        "runs": 6,
+        "outcomes": [
+          "25\n"
+        ]
+      },
+      "release": {
+        "runs": 6,
+        "outcomes": [
+          "25\n"
+        ]
+      }
+    },
+    "three-buffered-mappers": {
+      "go": {
+        "runs": 10,
+        "outcomes": [
+          "25\n",
+          "4\n"
+        ]
+      },
+      "debug": {
+        "runs": 10,
+        "outcomes": [
+          "25\n",
+          "4\n",
+          "9\n"
+        ]
+      },
+      "release": {
+        "runs": 10,
+        "outcomes": [
+          "25\n",
+          "4\n"
+        ]
+      }
+    }
+  },
+  "refusals": {
+    "buffered-merge": {
+      "code": "unsupported",
+      "path": "sqdone2.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "buffered-done": {
+      "code": "unsupported",
+      "path": "sqdone2.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "not-closed": {
+      "code": "unsupported",
+      "path": "sqdone2.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "second-read-after-close": {
+      "code": "unsupported",
+      "path": "sqdone2.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "cancel-before-read": {
+      "code": "unsupported",
+      "path": "sqdone2.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "cancel-exits-forwarder": {
+      "code": "unsupported",
+      "path": "sqdone2.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "another-done-observer": {
+      "code": "unsupported",
+      "path": "sqdone2.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "source-can-block": {
+      "code": "unsupported",
+      "path": "sqdone2.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    },
+    "wrong-waitgroup-count": {
+      "code": "unsupported",
+      "path": "sqdone2.go",
+      "line": 7,
+      "column": 2,
+      "detail": "bounded channel proof: only stock fmt is admitted"
+    }
+  },
+  "actual_generated_runtime_probe": {
+    "actual_disconnection_drains_both": "passed",
+    "actual_process_exits_with_parked_workers": "passed",
+    "exit_forwarder_on_disconnect_mutant": "caught lost drain",
+    "hidden_join_mutant": "timed out"
+  }
+}

@@ -11,7 +11,7 @@ use std::io;
 use socket2::{Domain, Protocol, Socket, Type};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -157,6 +157,11 @@ fn handle(request: HttpRequest<Incoming>, routes: &Routes<'_>) -> HttpResponse<R
     if unsupported_stock_expect(request.headers().get(EXPECT).map(|v| v.as_bytes())) {
         return closed_protocol_reply(417, None, b"", head);
     }
+    // The default Go http.Server answers general OPTIONS before calling
+    // ServeMux. This is only the body-free asterisk form, not OPTIONS /path.
+    if request.method() == Method::OPTIONS && request.uri().path() == "*" {
+        return http_reply(Reply { status: 200, body: Vec::new(), mime: None, nosniff: false }, false);
+    }
     let decoded = Request::from_headers(
         request.headers().iter().map(|(key, value)| (key.as_str(), value.as_bytes())),
     );
@@ -171,7 +176,7 @@ pub fn serve_loopback(
     routes: &Routes<'_>,
     count: usize,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if !listener.local_addr()?.ip().is_loopback() || !(1..=32).contains(&count) {
+    if !listener.local_addr()?.ip().is_loopback() || !(1..=40).contains(&count) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsafe fixture listener or budget").into());
     }
     listener.set_nonblocking(true)?;
@@ -199,24 +204,84 @@ fn bind_addr(addr: SocketAddr, dual: bool) -> io::Result<TcpListener> {
     let domain = if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 };
     let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
     socket.set_reuse_address(true)?;
-    if addr.is_ipv6() { socket.set_only_v6(!dual)?; }
+    // As in Go's sockopt_linux.go, this setting is best effort. The
+    // selected socket/bind/listen errors themselves are returned unchanged.
+    if addr.is_ipv6() { let _ = socket.set_only_v6(!dual); }
     socket.bind(&addr.into())?;
     socket.listen(4096)?;
     Ok(socket.into())
+}
+
+fn stock_ip_capabilities() -> (bool, bool) {
+    static CAPS: OnceLock<(bool, bool)> = OnceLock::new();
+    *CAPS.get_or_init(|| {
+        // The Go probe asks if an IPv4 TCP socket can be created. Its
+        // mapping check binds an IPv6 socket to mapped IPv4 loopback at
+        // an ephemeral port; it never listens or connects.
+        let ipv4 = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).is_ok();
+        let mapped = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))
+            .and_then(|socket| {
+                let _ = socket.set_only_v6(false);
+                let addr: SocketAddr = (Ipv4Addr::LOCALHOST.to_ipv6_mapped(), 0).into();
+                socket.bind(&addr.into())
+            }).is_ok();
+        (ipv4, mapped)
+    })
+}
+
+fn bind_wildcard_with<T>(
+    port: u16,
+    (ipv4, mapped): (bool, bool),
+    bind: impl FnOnce(SocketAddr, bool) -> io::Result<T>,
+) -> io::Result<T> {
+    // net.favoriteAddrFamily for the address spelled ":port": choose
+    // default dual-mode IPv6 when mapping works OR IPv4 is unavailable,
+    // else IPv4. Crucially, do not switch families after an actual bind
+    // failure: EADDRINUSE (or a permission error) is the observable result.
+    if mapped || !ipv4 {
+        bind((Ipv6Addr::UNSPECIFIED, port).into(), true)
+    } else {
+        bind((Ipv4Addr::UNSPECIFIED, port).into(), false)
+    }
 }
 
 fn bind_stock_profile(host: &str, port: u16) -> io::Result<TcpListener> {
     match host {
         "127.0.0.1" => bind_addr((Ipv4Addr::LOCALHOST, port).into(), false),
         "::1" => bind_addr((Ipv6Addr::LOCALHOST, port).into(), false),
-        "" => match bind_addr((Ipv6Addr::UNSPECIFIED, port).into(), true) {
-            // Only fall back when IPv6 cannot be used, not when the address was
-            // occupied or denied. Pinned Linux EPROTONOSUPPORT/EAFNOSUPPORT.
-            Err(e) if matches!(e.raw_os_error(), Some(93 | 97)) =>
-                bind_addr((Ipv4Addr::UNSPECIFIED, port).into(), false),
-            result => result,
-        },
+        "" => bind_wildcard_with(port, stock_ip_capabilities(), bind_addr),
         _ => Err(io::Error::new(io::ErrorKind::InvalidInput, "unrecognized closed HTTP profile bind")),
+    }
+}
+
+#[cfg(test)]
+mod bind_tests {
+    use super::*;
+
+    #[test]
+    fn go_wildcard_chooses_a_family_before_binding() {
+        for ((v4, mapped), want_v4) in [
+            ((true, true), false), ((true, false), true),
+            ((false, false), false), ((false, true), false),
+        ] {
+            let expected: SocketAddr = if want_v4 {
+                (Ipv4Addr::UNSPECIFIED, 1234).into()
+            } else {
+                (Ipv6Addr::UNSPECIFIED, 1234).into()
+            };
+            let good = bind_wildcard_with(1234, (v4, mapped), |addr, dual| Ok((addr, dual)));
+            assert_eq!(good.unwrap(), (expected, !want_v4));
+            for errno in [98, 13, 97] { // Occupied, denied, chosen family unavailable.
+                let mut calls = 0;
+                let result = bind_wildcard_with(1234, (v4, mapped), |addr, dual| {
+                    calls += 1;
+                    assert_eq!((addr, dual), (expected, !want_v4));
+                    Err::<(), _>(io::Error::from_raw_os_error(errno))
+                });
+                assert_eq!(calls, 1);
+                assert_eq!(result.unwrap_err().raw_os_error(), Some(errno));
+            }
+        }
     }
 }
 
@@ -319,6 +384,25 @@ mod accept_tests {
 pub fn listen_and_serve(host: &str, port: u16, routes: &'static [Route]) -> io::Result<()> {
     let routes = Routes::checked(routes).map_err(io::Error::other)?;
     let listener = bind_stock_profile(host, port)?;
+    serve_production(listener, routes, None)
+}
+
+#[cfg(test)]
+pub fn serve_production_loopback(listener: TcpListener, routes: &'static [Route]) -> io::Result<()> {
+    if !listener.local_addr()?.ip().is_loopback() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsafe production fixture listener"));
+    }
+    // Exactly two prebound loopback connections. Production main is not
+    // executed. The fixture shares startup after bind, accept retry + permit
+    // acquisition, the spawned tasks, live dispatch, and the H1 builder.
+    serve_production(listener, Routes::checked(routes).map_err(io::Error::other)?, Some(2))
+}
+
+fn serve_production(
+    listener: TcpListener,
+    routes: Routes<'static>,
+    connection_budget: Option<usize>,
+) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let runtime = tokio::runtime::Builder::new_current_thread().enable_io().enable_time().build()?;
     let local = tokio::task::LocalSet::new();
@@ -327,6 +411,7 @@ pub fn listen_and_serve(host: &str, port: u16, routes: &'static [Route]) -> io::
         let listener = tokio::net::TcpListener::from_std(listener)?;
         let permits = Arc::new(tokio::sync::Semaphore::new(128));
         let mut accept_backoff = AcceptBackoff::default();
+        let mut test_tasks = Vec::new();
         loop {
             let permit = permits.clone().acquire_owned().await.map_err(io::Error::other)?;
             let (stream, _) = accept_with_retry(
@@ -335,7 +420,7 @@ pub fn listen_and_serve(host: &str, port: u16, routes: &'static [Route]) -> io::
                 tokio::time::sleep,
             ).await?;
             let routes = routes.clone();
-            tokio::task::spawn_local(async move {
+            let task = tokio::task::spawn_local(async move {
                 let _permit = permit;
                 let mut h1 = http1::Builder::new();
                 h1.timer(TokioTimer::new())
@@ -349,6 +434,15 @@ pub fn listen_and_serve(host: &str, port: u16, routes: &'static [Route]) -> io::
                 // Profile bound includes idle keep-alive and slow writers.
                 let _ = tokio::time::timeout(Duration::from_secs(60), server).await;
             });
+            if let Some(max) = connection_budget {
+                test_tasks.push(task);
+                if test_tasks.len() == max {
+                    for task in test_tasks {
+                        task.await.map_err(io::Error::other)?;
+                    }
+                    return Ok(());
+                }
+            }
         }
     })
 }
