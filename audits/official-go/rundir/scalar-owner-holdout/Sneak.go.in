@@ -1,0 +1,5 @@
+var keep func()
+func Sneak[T any](ptr *Parcel[T], data T) {
+ ptr.datum=data
+ keep=func(){ _=ptr.datum }
+}
