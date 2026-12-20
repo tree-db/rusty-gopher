@@ -331,6 +331,8 @@ type Compiler struct {
 	staticDeferProduction bool
 	staticDeferFrames     map[*ast.FuncDecl]staticDeferFrame
 	builtinPrintlnOrder   bool
+	lexicalIntegerOrder bool
+	lexicalIntegerPlans map[*ast.FuncDecl]map[*types.Named]bool
 	localEmptyRecordArrayOrder bool
 
 	usesIntSliceHeaderPointer   bool
@@ -1369,6 +1371,7 @@ type Emitter struct {
 	ownedBufferCalls map[*ast.CallExpr]ownedBufferCall
 	arraySlots       map[*types.Var]bool
 	localEmptyRecords *localEmptyRecordArrays
+	lexicalIntegerTypes map[*types.Named]bool
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
 	formatReporters  map[*types.Var]formatReporter
@@ -1415,6 +1418,9 @@ func (e Emitter) nominalScalar(t types.Type) *types.Named {
 	v, ok := t.(*types.Named)
 	if !ok || v.TypeParams().Len() != 0 {
 		return nil
+	}
+	if e.lexicalIntegerTypes[v] {
+		return v
 	}
 	o := v.Obj()
 	if o.Pkg() == nil || o.Parent() != o.Pkg().Scope() || e.c.pkgs[o.Pkg().Path()] == nil {
@@ -4274,6 +4280,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		bind(n.Value, arr.Elem(), "_grvalue")
 	} else {
 		x, ok := t.(*types.Basic)
+		if v, named := t.(*types.Named); named && e.lexicalIntegerTypes[v] {
+			x, ok = lexicalBuiltinInteger(v.Underlying()), true
+		}
 		if !ok {
 			e.reject(n.X, "range supports fixed scalar arrays, slices, strings and integer scalars")
 		}
@@ -4727,7 +4736,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if ok && g.Tok == token.CONST {
 			return ""
 		}
-		if ok && g.Tok == token.TYPE && e.closedLocalTypeDefs(g) {
+		if ok && g.Tok == token.TYPE && (e.closedLocalTypeDefs(g) || e.lexicalIntegerTypeDecl(g)) {
 			return ""
 		}
 		if ok && g.Tok == token.TYPE && (e.test || e.sortLocalTypeDecl(g)) {
@@ -4742,6 +4751,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var b strings.Builder
 		for _, raw := range g.Specs {
 			v := raw.(*ast.ValueSpec)
+			if e.discardedIntegerAddress(v) {
+				continue
+			}
 			if code := e.recursiveZeroLocalDecl(v); code != "" {
 				b.WriteString(code)
 				continue
@@ -5127,6 +5139,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.localStringSplits = e.planPrivateStringSplits(f)
 	e.countedIntScalarCalls = e.planCountedIntScalarCalls(f.Body)
 	e.privateAdjacentRows = e.planPrivateAdjacentRows(f)
+	if e.production() && e.genericName == "" {
+		e.lexicalIntegerTypes = e.c.lexicalIntegerPlans[f]
+	}
 	e.arraySlots = e.findArraySlots(f, sig)
 	e.localEmptyRecords = e.planLocalEmptyRecordArrays(f.Body)
 	e.stableStringIndexes = e.planStableLocalStringIndexes(f.Body)
@@ -5514,6 +5529,7 @@ func (c *Compiler) emit() {
 	c.collectSortedMapOrder()
 	c.collectRuneUnicodeOrder()
 	c.collectStaticDeferOrder()
+	c.collectLexicalIntegerTypes()
 	c.collectReturnedRuneBytes()
 	c.collectAddressedArrayReceivers()
 	c.collectScalarInterfaces()

@@ -520,6 +520,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "terminal integer panic graph mixes calls with potentially trapping operands")
 			case e.c.decimalMismatchOrder:
 				e.checkSiblingTrapOrder(group, decimalMismatchFormat.diagnostic())
+			case e.c.lexicalIntegerOrder:
+				e.checkSiblingTrapOrder(group, "lexical integer graph mixes calls with potentially trapping operands")
 			case e.c.stringCursorOrder:
 				// An ordinary helper/callback can reach an adapter even when
 				// this operand contains no imported call at all.

@@ -4,7 +4,8 @@
     "cohort": [
       "for.go",
       "if.go",
-      "func.go"
+      "func.go",
+      "range3.go"
     ],
     "supplement": []
   }
