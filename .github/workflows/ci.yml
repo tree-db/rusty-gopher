@@ -679,6 +679,25 @@ jobs:
           path: ${{ steps.verify-treedb-collectionwal-v1.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify two original TreeDB WAL capability tests
+        id: verify-treedb-collectionwal-capability
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-treedb-wal-capability.XXXXXXXX")"
+          python3 -IB scripts/verify/treedb-collectionwal-v1/verify_v1.py \
+            --suite capability --binary "$RUNNER_TEMP/go2rust" \
+            --compiler-head "$(git rev-parse HEAD)" --compiler-tree "$(git rev-parse HEAD^{tree})" \
+            --treedb .ci-inputs/treedb-page-slice --out "$scratch/evidence"
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >>"$GITHUB_OUTPUT"
+      - name: Archive original TreeDB WAL capability tests and generated Rust
+        if: steps.verify-treedb-collectionwal-capability.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: treedb-collectionwal-capability-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.verify-treedb-collectionwal-capability.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify Go-compatible fresh byte-prefix bounds
         timeout-minutes: 6
         run: python3 -IB scripts/verify/verify-fresh-byte-prefix-bounds.py "$RUNNER_TEMP/go2rust"
