@@ -2747,6 +2747,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if op := e.c.stringTransformCalls[n]; op != 0 {
 			return e.emitStringTransform(n, op)
 		}
+		if s := e.emitClosedStockReplaceAll(n); s != "" {
+			return s
+		}
 		if code := e.stringPartitionCall(n); code != "" {
 			return code
 		}

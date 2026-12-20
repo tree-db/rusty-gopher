@@ -110,6 +110,8 @@ func (c *Compiler) retainClosedStockTestGraph(p *Package) {
 						// still restrict this to the ordinary []byte case.
 					case isASCIITrimRightTarget(c.standardImportedFunc(p, x)):
 						// Direct stock scalar bytes; the emitter checks the ASCII cutset.
+					case c.closedStockReplaceAllCall(p, x):
+						// Direct stock string ReplaceAll is Replace with limit -1.
 					case fn.Pkg() != nil && fn.Pkg().Path() == "testing" &&
 						(fn.Name() == "Helper" || fn.Name() == "Errorf" || fn.Name() == "Fatal" || fn.Name() == "Fatalf"):
 						// Test diagnostics may otherwise dispatch a missing

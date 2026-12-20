@@ -349,7 +349,7 @@ jobs:
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
-      - name: Verify the original stock base32 TestEncode and TestWithoutPadding
+      - name: Verify the three original stock base32 named unit graphs
         id: verify-base32-original-testencode
         timeout-minutes: 5
         shell: bash
@@ -358,7 +358,7 @@ jobs:
           mkdir -- "$scratch/tmp"
           export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
           mkdir -- "$scratch/evidence"
-          for root in TestEncode TestWithoutPadding; do
+          for root in TestEncode TestWithoutPadding TestWithCustomPadding; do
             if ! bash scripts/verify/verify-stock-base32-testencode.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence/$root" "$root"; then
               for log in "$scratch/evidence/$root/"*.log; do [[ ! -f "$log" ]] || tail -n 60 -- "$log"; done
               exit 1
@@ -369,7 +369,7 @@ jobs:
           mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
           (cd "$scratch/evidence"; sha256sum --check --strict SHA256SUMS)
           printf 'evidence-directory=%s\n' "$scratch/evidence" >> "$GITHUB_OUTPUT"
-      - name: Archive both original base32 roots, generated Rust, omission manifests and receipts
+      - name: Archive the original base32 roots, generated Rust, omission manifests and receipts
         if: steps.verify-base32-original-testencode.outcome == 'success' && steps.verify-base32-original-testencode.outputs.evidence-directory != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
