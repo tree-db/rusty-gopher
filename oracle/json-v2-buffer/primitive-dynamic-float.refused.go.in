@@ -1,0 +1,12 @@
+package main
+
+import (
+	"encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	value := 1.0
+	out, _ := json.Marshal(value)
+	fmt.Println(string(out))
+}
