@@ -4,6 +4,7 @@ import csv
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 from collections import Counter
@@ -151,6 +152,27 @@ STOCK_CODEC_EFFECTIVE_GO = {
 }
 
 
+def load_fixed_stock_replay():
+    return runpy.run_path(str(ROOT/"audits/fixed-27/replay.py"))
+
+
+def verify_codec_reference_source(source, metadata):
+    # Reuse the full frozen cohort verifier, including stock dependencies.
+    # The source is from the running Go, not the historical absolute path.
+    replay = load_fixed_stock_replay()
+    require(metadata.get("stock_files_sha256") == replay["STOCK_FILES_SHA"],
+            "fixed stock focus replay source inventory differs from the frozen inventory")
+    rows = replay["COHORTS"]/"stock.tsv"
+    size, expected = replay["PIN"]["stock"]
+    require(replay["sha"](rows) == expected == metadata.get("stock_manifest_sha256"),
+            "fixed stock focus replay stock manifest differs from the frozen manifest")
+    packages = [row.split("\t", 1)[0] for row in rows.read_text().splitlines()]
+    require(len(packages) == len(set(packages)) == size, "invalid frozen stock package list")
+    verified = replay["verify_stock"](source, packages)
+    require(verified == metadata.get("stock_files_verified"),
+            "fixed stock focus replay source count disagrees with the active verification")
+
+
 def stock_codec_go(metadata):
     """Bind fresh reference results to the pinned cohort's Go executable/profile."""
     require(metadata.get("stock_go") == STOCK_CODEC_GO_VERSION,
@@ -166,12 +188,19 @@ def stock_codec_go(metadata):
     for key in ("GOROOT", "GODEBUG", "GOCOMPILEDEBUG", "GOCACHEPROG"):
         env.pop(key, None)
     env.update(STOCK_CODEC_GO_ENV)
-    result = subprocess.run([go, "env", "-json", *STOCK_CODEC_EFFECTIVE_GO],
+    result = subprocess.run([go, "env", "-json", "GOROOT", *STOCK_CODEC_EFFECTIVE_GO],
                             env=env, capture_output=True, text=True, timeout=15, check=False)
     require(result.returncode == 0, f"fixed stock focus could not inspect active Go: {result.stderr.strip()}")
     active = json.loads(result.stdout)
+    require(isinstance(active, dict), "fixed stock focus could not read the active Go settings")
+    goroot = active.pop("GOROOT", None)
     require(active == STOCK_CODEC_EFFECTIVE_GO,
             f"fixed stock focus active Go toolchain or environment does not match the pinned replay: {active}")
+    require(isinstance(goroot, str) and Path(goroot).is_absolute(),
+            "fixed stock focus requires the active absolute GOROOT")
+    go_root = Path(goroot).resolve(strict=True)
+    verify_codec_reference_source(go_root/"src", metadata)
+    env["GOROOT"] = str(go_root)
     return go, env
 
 
