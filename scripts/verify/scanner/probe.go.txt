@@ -1,0 +1,52 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"strings"
+)
+
+func boundary(n int, terminated bool) {
+	input := strings.Repeat("x", n)
+	if terminated {
+		input += "\n"
+	}
+	s := bufio.NewScanner(strings.NewReader(input))
+	ok := s.Scan()
+	b := s.Bytes()
+	err := s.Err()
+	fmt.Println(ok, len(b), err == bufio.ErrTooLong)
+}
+
+func main() {
+	s := bufio.NewScanner(strings.NewReader("xy\r\nlast\r\n\r"))
+	initial := make([]byte, 0, 16)
+	s.Buffer(initial, 5)
+	provided := initial[:16]
+	alias := s
+	fmt.Println(alias.Scan())
+	raw := s.Bytes()
+	old := s.Text()
+	raw[0] = 'z'
+	fmt.Println(old)
+	fmt.Println(s.Text())
+	b := provided[0]
+	fmt.Println(b)
+	for alias.Scan() {
+		fmt.Println(s.Text())
+	}
+	err := s.Err()
+	fmt.Println(err == nil)
+
+	t := bufio.NewScanner(strings.NewReader("A\xff"))
+	t.Split(bufio.ScanBytes)
+	for t.Scan() {
+		fmt.Println(t.Text())
+	}
+
+	boundary(4096, true)
+	boundary(65535, true)
+	boundary(65535, false)
+	boundary(65536, true)
+	boundary(65536, false)
+}

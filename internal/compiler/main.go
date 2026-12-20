@@ -405,6 +405,8 @@ type Compiler struct {
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
 	usesNativeBufio      bool
+	usesBufferedScanner  bool
+	scannerExampleStderr map[*ast.CallExpr]bool
 	nativeBufioGraph     bool
 	byteReaderCapability bool
 	unsignedPointerCompoundOrder bool
@@ -2849,7 +2851,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				}
 				w := int64(0)
 				scan := false
-				if e.test && testRuneSlice(q.Elem()) {
+				if testRuneSlice(q.Elem()) {
 					e.c.usesRuneTestValues = true
 					// A copied []rune element is a three-word, scanning Go
 					// header. The shared Rust handle keeps its live backing.
@@ -4362,6 +4364,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitPlainSlicePrint(n); out != "" {
 			return out
 		}
+		if out := e.emitScannerExampleStderr(n); out != "" {
+			return out
+		}
 		if out := e.emitAdvancedStdout(n); out != "" {
 			return out
 		}
@@ -5460,6 +5465,7 @@ func (c *Compiler) emit() {
 	c.collectExampleStreamCloses()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
+	c.collectScannerExampleStderr()
 	c.collectTestRuneRows()
 	c.collectRuneConstructorTables()
 	c.collectProjectedTestBytes()

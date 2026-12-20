@@ -494,6 +494,74 @@ jobs:
           path: ${{ steps.verify-sqdone-cascade.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Check out original CamelCase
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: fatih/camelcase
+          ref: 556ff7492a5951b9959f0b2bec76cfbd62d0f176
+          path: .ci-inputs/camelcase
+          persist-credentials: false
+      - name: Check out frozen pre-feature compiler
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 4d319d3d288eeeb956089de5e7310ba4db0ab0c3
+          path: .ci-inputs/camelcase-base
+          persist-credentials: false
+      - name: Qualify the unchanged CamelCase Example and Unicode output
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOMAXPROCS=1 GOTOOLCHAIN=local GOTELEMETRY=off
+          (cd .ci-inputs/camelcase-base; go build -p 1 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust-camelcase-base" .)
+          test -x "$RUNNER_TEMP/go2rust"
+          if ! bash scripts/verify/verify-camelcase.sh "$RUNNER_TEMP/go2rust-camelcase-base" "$RUNNER_TEMP/go2rust" .ci-inputs/camelcase "$RUNNER_TEMP/camelcase-evidence"; then
+            for log in "$RUNNER_TEMP"/camelcase-evidence/*.log; do
+              [[ ! -f "$log" ]] || { printf '\n--- %s ---\n' "${log##*/}"; tail -n 80 -- "$log"; }
+            done
+            exit 1
+          fi
+          git rev-parse HEAD >"$RUNNER_TEMP/camelcase-evidence/candidate-commit"
+          git -C .ci-inputs/camelcase-base rev-parse HEAD >"$RUNNER_TEMP/camelcase-evidence/baseline-commit"
+          git -C .ci-inputs/camelcase rev-parse HEAD >"$RUNNER_TEMP/camelcase-evidence/upstream-commit"
+          go version >"$RUNNER_TEMP/camelcase-evidence/go-version"
+          rustc --version >"$RUNNER_TEMP/camelcase-evidence/rustc-version"
+          mkdir "$RUNNER_TEMP/camelcase-evidence/original"
+          cp .ci-inputs/camelcase/{camelcase.go,camelcase_test.go,go.mod,LICENSE.md} "$RUNNER_TEMP/camelcase-evidence/original/"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$RUNNER_TEMP/camelcase-evidence/PROVENANCE.txt"
+          (cd "$RUNNER_TEMP/camelcase-evidence"; sha256sum categories-*.bin > unicode-tape-digests.txt; rm -- categories-*.bin; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+      - name: Verify standard-library call-site ledger compatibility
+        timeout-minutes: 5
+        shell: bash
+        run: bash scripts/verify/verify-stdlib-call-sites.sh "$RUNNER_TEMP/go2rust"
+      - name: Archive full generated CamelCase Rust and parity results
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: camelcase-native-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/camelcase-evidence
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify typed Scanner on an unchanged stock bufio Example
+        id: verify-typed-scanner
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-scanner.XXXXXXXX")"
+          python3 -IB scripts/verify/scanner/verify.py "$RUNNER_TEMP/go2rust" "$scratch/proof"
+          mkdir "$scratch/evidence"
+          cp -R -- "$scratch/proof/"{example-input,example-generated,probe-input,probe-generated} "$scratch/evidence/"
+          cp -- "$scratch/proof/receipt.json" "$(go env GOROOT)/LICENSE" "$scratch/evidence/"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
+          (cd "$scratch/evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >>"$GITHUB_OUTPUT"
+      - name: Archive full Scanner native Rust and original source
+        if: steps.verify-typed-scanner.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scanner-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.verify-typed-scanner.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
