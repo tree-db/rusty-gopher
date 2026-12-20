@@ -50,7 +50,21 @@ impl Request {
     }
 }
 
-pub type Handler = fn(&mut TextResponseWriter, &Request);
+#[derive(Clone, Copy)]
+pub enum Handler {
+    Text(fn(&mut TextResponseWriter, &Request)),
+    Context(fn() -> &'static ContextPlan),
+}
+
+pub struct ContextPlan {
+    pub start: &'static [u8],
+    pub end: &'static [u8],
+    pub cancel_prefix: &'static [u8],
+    pub success: &'static [u8],
+    pub success_mime: Option<&'static str>,
+    pub delay_ns: u64,
+    pub cancel_status: u16,
+}
 
 pub struct Route {
     pub path: &'static str,
@@ -87,6 +101,18 @@ impl<'a> Routes<'a> {
         Ok(Self(routes))
     }
 
+    fn uses_context(&self) -> bool {
+        self.0.iter().any(|route| matches!(route.handler, Handler::Context(_)))
+    }
+
+    fn context_plan(&self, path: &str) -> Option<&'static ContextPlan> {
+        if !clean_ascii_path(path) { return None; }
+        self.0.iter().find_map(|route| match route.handler {
+            Handler::Context(plan) if route.path == path => Some(plan()),
+            _ => None,
+        })
+    }
+
     pub fn dispatch(&self, path: &str, request: &Request) -> Reply {
         if !clean_ascii_path(path) {
             // Explicit scope boundary: not Go's full cleaning/escaped routing.
@@ -94,7 +120,10 @@ impl<'a> Routes<'a> {
         }
         if let Some(route) = self.0.iter().find(|r| r.path == path) {
             let mut writer = TextResponseWriter { bytes: Vec::new(), overflow: false };
-            (route.handler)(&mut writer, request);
+            match route.handler {
+                Handler::Text(handler) => handler(&mut writer, request),
+                Handler::Context(_) => return Reply::error(500, b"request context transport absent\n"),
+            }
             if writer.overflow {
                 Reply::error(500, b"response exceeds the HTTP/1 probe profile bound\n")
             } else {

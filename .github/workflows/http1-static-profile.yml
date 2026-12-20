@@ -6,6 +6,7 @@ on:
       - '.github/actions/toolchain/**'
       - 'internal/compiler/main.go'
       - 'internal/compiler/http1_static_*.go'
+      - 'internal/compiler/http1_context_shape.go'
       - 'internal/compiler/testdata/http1_shape/**'
       - 'internal/compiler/advanced_stdout_format.go'
       - 'internal/compiler/string_runtime.go'

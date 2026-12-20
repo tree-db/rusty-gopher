@@ -1,4 +1,8 @@
-use super::{Reply, Request, Route, Routes};
+use super::{ContextPlan, Reply, Request, Route, Routes};
+use std::cell::RefCell;
+use std::io::Write as _;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::header::{CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, HOST, X_CONTENT_TYPE_OPTIONS};
 use hyper::server::conn::http1;
@@ -138,7 +142,7 @@ mod protocol_tests {
     }
 }
 
-fn handle(request: HttpRequest<Incoming>, routes: &Routes<'_>) -> HttpResponse<ReplyBody> {
+fn reject_request(request: &HttpRequest<Incoming>) -> Option<HttpResponse<ReplyBody>> {
     let head = request.method() == Method::HEAD;
     // Ordinary HTTP/1.x profile. CONNECT, upgrades and malformed request
     // lines aren't supported application forms. Hyper retains parser duties.
@@ -147,25 +151,252 @@ fn handle(request: HttpRequest<Incoming>, routes: &Routes<'_>) -> HttpResponse<R
         request.headers().get_all(HOST).iter().map(|v| v.as_bytes()),
         require_host,
     ) {
-        return closed_protocol_reply(400, Some("text/plain; charset=utf-8"), body, head);
+        return Some(closed_protocol_reply(400, Some("text/plain; charset=utf-8"), body, head));
     }
     // The rolling proof accepts body-free requests. Hyper's Incoming knows
     // whether framing promised bytes; unknown-length bodies are not read.
     if request.body().size_hint().exact() != Some(0) {
-        return http_reply(Reply::error(501, b"request bodies are outside the HTTP/1 probe profile\n"), head);
+        return Some(http_reply(Reply::error(501, b"request bodies are outside the HTTP/1 probe profile\n"), head));
     }
     if unsupported_stock_expect(request.headers().get(EXPECT).map(|v| v.as_bytes())) {
-        return closed_protocol_reply(417, None, b"", head);
+        return Some(closed_protocol_reply(417, None, b"", head));
     }
     // The default Go http.Server answers general OPTIONS before calling
     // ServeMux. This is only the body-free asterisk form, not OPTIONS /path.
     if request.method() == Method::OPTIONS && request.uri().path() == "*" {
-        return http_reply(Reply { status: 200, body: Vec::new(), mime: None, nosniff: false }, false);
+        return Some(http_reply(Reply { status: 200, body: Vec::new(), mime: None, nosniff: false }, false));
     }
+    None
+}
+
+fn handle(request: HttpRequest<Incoming>, routes: &Routes<'_>) -> HttpResponse<ReplyBody> {
+    if let Some(reply) = reject_request(&request) { return reply; }
+    let head = request.method() == Method::HEAD;
     let decoded = Request::from_headers(
         request.headers().iter().map(|(key, value)| (key.as_str(), value.as_bytes())),
     );
     http_reply(routes.dispatch(request.uri().path(), &decoded), head)
+}
+
+// Independent raw read and write deadlines are armed only when the socket
+// makes no progress. An admitted handler is not a stalled transport.
+struct StallDeadline {
+    window: Duration,
+    sleep: Option<Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl StallDeadline {
+    fn new(window: Duration) -> Self {
+        Self { window, sleep: None }
+    }
+
+    fn after_poll<T>(&mut self, cx: &mut Context<'_>, result: Poll<io::Result<T>>) -> Poll<io::Result<T>> {
+        if result.is_ready() {
+            self.sleep = None;
+            return result;
+        }
+        let window = self.window;
+        let sleep = self.sleep.get_or_insert_with(|| Box::pin(tokio::time::sleep(window)));
+        if sleep.as_mut().poll(cx).is_ready() {
+            Poll::Ready(Err(io::Error::new(io::ErrorKind::TimedOut, "HTTP transport stalled")))
+        } else {
+            Poll::Pending
+        }
+    }
+}
+
+#[cfg(test)]
+mod context_transport_tests {
+    use super::*;
+
+    #[test]
+    fn context_transport_stall_resets_on_progress() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        runtime.block_on(async {
+            let mut stall = StallDeadline::new(Duration::from_millis(20));
+            std::future::poll_fn(|cx| {
+                let _ = stall.after_poll(cx, Poll::<io::Result<usize>>::Pending);
+                assert!(stall.sleep.is_some());
+                assert!(matches!(stall.after_poll(cx, Poll::Ready(Ok(1))), Poll::Ready(Ok(1))));
+                assert!(stall.sleep.is_none());
+                Poll::Ready(())
+            }).await;
+            let err = std::future::poll_fn(|cx| stall.after_poll(cx, Poll::<io::Result<usize>>::Pending))
+                .await.unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        });
+    }
+}
+
+struct Transport {
+    stream: tokio::net::TcpStream,
+    read_stall: StallDeadline,
+    write_stall: StallDeadline,
+}
+
+// A Context handler needs to see EOF without stopping Hyper's in-flight
+// response future. With half_close(true), Hyper itself intentionally leaves
+// the read side alone mid-request. Poll socket peek from that same task so a
+// body-free request remains the sole reader and no bytes are consumed.
+#[derive(Clone)]
+struct SharedTcp(Rc<RefCell<Transport>>);
+
+impl SharedTcp {
+    fn new(stream: tokio::net::TcpStream) -> Self {
+        Self(Rc::new(RefCell::new(Transport {
+            stream,
+            read_stall: StallDeadline::new(Duration::from_secs(60)),
+            write_stall: StallDeadline::new(Duration::from_secs(60)),
+        })))
+    }
+
+    fn start_request(&self) {
+        self.0.borrow_mut().read_stall.sleep = None;
+    }
+
+    async fn peek(&self) -> io::Result<usize> {
+        let mut one = [0; 1];
+        std::future::poll_fn(|cx| {
+            self.0.borrow().stream.poll_peek(cx, &mut ReadBuf::new(&mut one))
+        }).await
+    }
+}
+
+impl AsyncRead for SharedTcp {
+    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        let mut transport = self.0.borrow_mut();
+        let result = Pin::new(&mut transport.stream).poll_read(cx, buf);
+        transport.read_stall.after_poll(cx, result)
+    }
+}
+
+impl AsyncWrite for SharedTcp {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, src: &[u8]) -> Poll<io::Result<usize>> {
+        let mut transport = self.0.borrow_mut();
+        let result = Pin::new(&mut transport.stream).poll_write(cx, src);
+        transport.write_stall.after_poll(cx, result)
+    }
+
+    // Raw Tokio TCP flush/shutdown do not represent a pending write making progress.
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0.borrow_mut().stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0.borrow_mut().stream).poll_shutdown(cx)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.0.borrow().stream.is_write_vectored()
+    }
+
+    fn poll_write_vectored(self: Pin<&mut Self>, cx: &mut Context<'_>, src: &[io::IoSlice<'_>])
+        -> Poll<io::Result<usize>>
+    {
+        let mut transport = self.0.borrow_mut();
+        let result = Pin::new(&mut transport.stream).poll_write_vectored(cx, src);
+        transport.write_stall.after_poll(cx, result)
+    }
+}
+
+struct ContextIo {
+    stream: SharedTcp,
+    stdout: Arc<Semaphore>,
+    // Deferred cleanup can outlive the connection future; retain admission
+    // until it finishes rather than building an unbounded cleanup queue.
+    connection: Arc<OwnedSemaphorePermit>,
+    runtime: tokio::runtime::Handle,
+}
+
+fn dispatch_stdout<const N: usize>(
+    permit: OwnedSemaphorePermit, parts: [&'static [u8]; N],
+) -> tokio::task::JoinHandle<()> {
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let mut line = Vec::with_capacity(parts.iter().map(|part| part.len()).sum::<usize>() + 1);
+        for part in parts {
+            line.extend_from_slice(part);
+        }
+        line.push(b'\n');
+        // The Go shape discards fmt.Println's returned count and error.
+        let _ = io::stdout().lock().write_all(&line);
+    })
+}
+
+async fn stdout_line<const N: usize>(stdout: &Arc<Semaphore>, parts: [&'static [u8]; N]) {
+    // Only one blocking stdout job may be active. Go's fmt calls complete
+    // before the handler selects or returns its buffered response.
+    let permit = stdout.clone().acquire_owned().await.expect("stdout semaphore is never closed");
+    dispatch_stdout(permit, parts).await.expect("stdout job did not complete");
+}
+
+struct EndLog<'a> {
+    transport: &'a ContextIo,
+    line: Option<&'static [u8]>,
+}
+
+impl EndLog<'_> {
+    async fn finish(mut self) {
+        let permit = self.transport.stdout.clone().acquire_owned().await
+            .expect("stdout semaphore is never closed");
+        // Disarm only when the non-cancelable write can be dispatched. If
+        // dropped while awaiting its join, the worker still writes once.
+        let line = self.line.take().expect("deferred log is armed");
+        dispatch_stdout(permit, [line]).await.expect("stdout job did not complete");
+    }
+}
+
+impl Drop for EndLog<'_> {
+    fn drop(&mut self) {
+        if let Some(line) = self.line.take() {
+            let stdout = self.transport.stdout.clone();
+            let connection = self.transport.connection.clone();
+            // No socket access and no synchronous write in Drop. The handle
+            // also works if the LocalSet itself is being torn down.
+            self.transport.runtime.spawn(async move {
+                let _connection = connection;
+                stdout_line(&stdout, [line]).await;
+            });
+        }
+    }
+}
+
+async fn run_context(plan: &ContextPlan, transport: &ContextIo) -> Reply {
+    stdout_line(&transport.stdout, [plan.start]).await;
+    let end = EndLog { transport, line: Some(plan.end) };
+    let deadline = tokio::time::Instant::now() + Duration::from_nanos(plan.delay_ns);
+    let canceled = match tokio::time::timeout_at(deadline, transport.stream.peek()).await {
+        Ok(Ok(0)) | Ok(Err(_)) => true,
+        Ok(Ok(_)) => {
+            // A visible next byte is not a cancellation. Do not eat it,
+            // monitor it repeatedly or change Hyper's request parsing.
+            tokio::time::sleep_until(deadline).await;
+            false
+        }
+        Err(_) => false,
+    };
+    let reply = if canceled {
+        stdout_line(&transport.stdout, [plan.cancel_prefix, b" ", b"context canceled"]).await;
+        Reply::error(plan.cancel_status, b"context canceled\n")
+    } else {
+        Reply { status: 200, nosniff: false, body: plan.success.to_vec(), mime: plan.success_mime }
+    };
+    // This is the closed handler's deferred log, on both select branches.
+    end.finish().await;
+    reply
+}
+
+async fn handle_context(request: HttpRequest<Incoming>, routes: &Routes<'_>, transport: &ContextIo)
+    -> HttpResponse<ReplyBody>
+{
+    transport.stream.start_request();
+    if let Some(plan) = routes.context_plan(request.uri().path()) {
+        if let Some(reply) = reject_request(&request) { return reply; }
+        let head = request.method() == Method::HEAD;
+        http_reply(run_context(plan, transport).await, head)
+    } else {
+        handle(request, routes)
+    }
 }
 
 // Fixture transport, not a production listener API. Exactly one request per
@@ -406,10 +637,11 @@ fn serve_production(
     listener.set_nonblocking(true)?;
     let runtime = tokio::runtime::Builder::new_current_thread().enable_io().enable_time().build()?;
     let local = tokio::task::LocalSet::new();
-    local.block_on(&runtime, async move {
+    let result = local.block_on(&runtime, async move {
         let routes = Rc::new(routes);
         let listener = tokio::net::TcpListener::from_std(listener)?;
-        let permits = Arc::new(tokio::sync::Semaphore::new(128));
+        let permits = Arc::new(Semaphore::new(128));
+        let context_stdout = routes.uses_context().then(|| Arc::new(Semaphore::new(1)));
         let mut accept_backoff = AcceptBackoff::default();
         let mut test_tasks = Vec::new();
         loop {
@@ -420,19 +652,41 @@ fn serve_production(
                 tokio::time::sleep,
             ).await?;
             let routes = routes.clone();
+            let stdout = context_stdout.clone();
             let task = tokio::task::spawn_local(async move {
-                let _permit = permit;
                 let mut h1 = http1::Builder::new();
                 h1.timer(TokioTimer::new())
                     .header_read_timeout(Duration::from_secs(5))
                     .max_headers(128)
                     .max_buf_size(64 * 1024);
-                let server = h1.serve_connection(
-                    TokioIo::new(stream),
-                    service_fn(|r| std::future::ready(Ok::<_, Infallible>(handle(r, &routes)))),
-                );
-                // Profile bound includes idle keep-alive and slow writers.
-                let _ = tokio::time::timeout(Duration::from_secs(60), server).await;
+                // Static route packages keep the original ready-response
+                // path, without the socket split/peek or async handler state.
+                if let Some(stdout) = stdout {
+                    h1.half_close(true);
+                    let transport = ContextIo {
+                        stream: SharedTcp::new(stream),
+                        stdout,
+                        connection: Arc::new(permit),
+                        runtime: tokio::runtime::Handle::current(),
+                    };
+                    let server = h1.serve_connection(
+                        TokioIo::new(transport.stream.clone()),
+                        service_fn(|r| async {
+                            Ok::<_, Infallible>(handle_context(r, &routes, &transport).await)
+                        }),
+                    );
+                    // Bound headers and inactive I/O, not the elapsed life
+                    // of a connection serving valid sequential handlers.
+                    let _ = server.await;
+                } else {
+                    let _permit = permit;
+                    let server = h1.serve_connection(
+                        TokioIo::new(stream),
+                        service_fn(|r| std::future::ready(Ok::<_, Infallible>(handle(r, &routes)))),
+                    );
+                    // Profile bound includes idle keep-alive and slow writers.
+                    let _ = tokio::time::timeout(Duration::from_secs(60), server).await;
+                }
             });
             if let Some(max) = connection_budget {
                 test_tasks.push(task);
@@ -444,5 +698,10 @@ fn serve_production(
                 }
             }
         }
-    })
+    });
+    drop(local);
+    // A fatal listener error still returns even if a stdout worker is
+    // blocked in the operating system and cannot be canceled by Tokio.
+    runtime.shutdown_background();
+    result
 }

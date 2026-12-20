@@ -53,3 +53,70 @@ func TestTypedHTTP1Shape(t *testing.T) {
   })
  }
 }
+
+func TestTypedHTTP1ContextBufferedBodyBoundary(t *testing.T) {
+	const source = `package main
+import ("fmt"; "net/http"; "time")
+func hello(w http.ResponseWriter, req *http.Request) {
+	ctx := req.Context()
+	fmt.Println("start")
+	defer fmt.Println("end")
+	select {
+	case <-time.After(10 * time.Millisecond):
+		fmt.Fprintf(w, "%s%s", FIRST, SECOND)
+	case <-ctx.Done():
+		err := ctx.Err()
+		fmt.Println("canceled", err)
+		status := http.StatusInternalServerError
+		http.Error(w, err.Error(), status)
+	}
+}
+func main() {
+	http.HandleFunc("/hello", hello)
+	http.ListenAndServe(":8090", nil)
+}
+`
+	fset := token.NewFileSet()
+	conf := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
+	for _, tc := range []struct {
+		name, first, second string
+		want                bool
+	}{
+		{"hello", "he", "llo\n", true},
+		{"2048-composed", strings.Repeat("é", 512), strings.Repeat("x", 1024), true},
+		{"2049-composed", strings.Repeat("é", 512), strings.Repeat("x", 1025), false},
+		{"8192-through-percent-s", strings.Repeat("x", 8192), "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.NewReplacer("FIRST", strconv.Quote(tc.first), "SECOND", strconv.Quote(tc.second)).Replace(source)
+			f, err := parser.ParseFile(fset, "context.go", src, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := &types.Info{
+				Types:      map[ast.Expr]types.TypeAndValue{},
+				Defs:       map[*ast.Ident]types.Object{},
+				Uses:       map[*ast.Ident]types.Object{},
+				Implicits:  map[ast.Node]types.Object{},
+				Selections: map[*ast.SelectorExpr]*types.Selection{},
+			}
+			if _, err := conf.Check("example.invalid/context", fset, []*ast.File{f}, info); err != nil {
+				t.Fatalf("control is not valid Go: %v", err)
+			}
+			plan, err := bindHTTP1Static([]*ast.File{f}, info)
+			if !tc.want {
+				if err == nil || err.Error() != "unsupported handler hello" {
+					t.Fatalf("expected refusal at Context handler, got plan=%+v err=%v", plan, err)
+				}
+				return
+			}
+			if err != nil || len(plan.routes) != 1 {
+				t.Fatalf("expected one admitted route, got plan=%+v err=%v", plan, err)
+			}
+			handler := plan.handlers[plan.declByFn[plan.routes[0].fn]].context
+			if handler == nil || handler.successBody != tc.first+tc.second {
+				t.Fatal("admitted Context body differs from exact formatted bytes")
+			}
+		})
+	}
+}
