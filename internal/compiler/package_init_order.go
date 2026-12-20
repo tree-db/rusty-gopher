@@ -305,6 +305,10 @@ func ordinaryPackageInitStringPanic(info *types.Info, call *ast.CallExpr) bool {
 // neighboring call may run before it, including on the pinned Go backend.
 // Refuse mixed siblings rather than choosing the Rust evaluation order.
 func (e Emitter) checkClosedInitSiblingOrder(f *ast.File) {
+	e.checkPackageStateSiblingOrder(f, e.c.closedInitGlobal, closedPackageInitFeature)
+}
+
+func (e Emitter) checkPackageStateSiblingOrder(f *ast.File, mutable func(*types.Var) bool, feature string) {
 	reads := map[ast.Expr]ast.Node{}
 	cached := map[ast.Expr]bool{}
 	mutatingRead := func(input ast.Expr) ast.Node {
@@ -323,7 +327,7 @@ func (e Emitter) checkClosedInitSiblingOrder(f *ast.File) {
 			case *ast.FuncLit:
 				return false
 			case *ast.Ident:
-				if v, _ := e.p.Info.ObjectOf(x).(*types.Var); e.c.closedInitGlobal(v) {
+				if v, _ := e.p.Info.ObjectOf(x).(*types.Var); mutable(v) {
 					reads[input] = x
 				}
 			case *ast.StarExpr:
@@ -357,10 +361,10 @@ func (e Emitter) checkClosedInitSiblingOrder(f *ast.File) {
 			}
 			read := mutatingRead(expr)
 			if priorCall && read != nil {
-				e.c.bad(read.Pos(), closedPackageInitFeature, "separate mutable package or pointer reads from sibling calls")
+				e.c.bad(read.Pos(), feature, "separate mutable package or pointer reads from sibling calls")
 			}
 			if calls[expr] && earlierRead != nil {
-				e.c.bad(earlierRead.Pos(), closedPackageInitFeature, "separate mutable package or pointer reads from sibling calls")
+				e.c.bad(earlierRead.Pos(), feature, "separate mutable package or pointer reads from sibling calls")
 			}
 			priorCall = priorCall || calls[expr]
 			if earlierRead == nil {
@@ -381,6 +385,8 @@ func (e Emitter) checkClosedInitSiblingOrder(f *ast.File) {
 			}, check)
 		case *ast.ReturnStmt:
 			check(x.Results)
+		case *ast.ValueSpec:
+			check(x.Values)
 		case *ast.AssignStmt:
 			group := append([]ast.Expr(nil), x.Rhs...)
 			for _, lhs := range x.Lhs {
