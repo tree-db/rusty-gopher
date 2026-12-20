@@ -138,9 +138,16 @@ func (c *Compiler) groupedZeroScalarGlobals(s *ast.ValueSpec, info *types.Info) 
 
 func (e Emitter) globalVarSpecs(s *ast.ValueSpec) []*ast.ValueSpec {
 	if e.c.closedPackageInit != nil {
+		if len(s.Names) == 1 {
+			if v, _ := e.p.Info.Defs[s.Names[0]].(*types.Var); e.c.closedPackageInit.testFixtures[v] {
+				return []*ast.ValueSpec{s}
+			}
+		}
 		var out []*ast.ValueSpec
 		for _, id := range s.Names {
-			if id.Name == "_" { continue } // RHS remains in typed startup order.
+			if id.Name == "_" {
+				continue // RHS remains in typed startup order.
+			}
 			item := *s
 			item.Names, item.Values = []*ast.Ident{id}, nil
 			out = append(out, &item)

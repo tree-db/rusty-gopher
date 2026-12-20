@@ -55,6 +55,8 @@ type closedPackageInitUnit struct {
 
 type closedPackageInitPlan struct {
 	terminalStringPanic bool
+	stockTestOnly       bool
+	testFixtures        map[*types.Var]bool
 	units               []closedPackageInitUnit
 	globals             map[*types.Var]bool
 }
@@ -65,6 +67,7 @@ const closedPackageInitFeature = "closed-package-init"
 // command/test thread. It cannot become the ABI of a library or of a program
 // that may move the same Go variable to a different OS thread.
 func (c *Compiler) planClosedPackageInitialization(tests string) {
+	stockUnit := tests == namedStockUnitMode && c.namedStockTestMode && len(c.pkgs) == 1
 	var command *Package
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
@@ -76,7 +79,11 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 		}
 		command = p
 	}
-	if command == nil || command.Type.Scope().Lookup("main") == nil {
+	if stockUnit && command == nil {
+		command = c.pkgs[c.keys()[0]]
+		c.retainClosedStockTestGraph(command)
+	}
+	if command == nil || !stockUnit && command.Type.Scope().Lookup("main") == nil {
 		fail(closedPackageInitFeature, "requires a runnable command; library globals are not admitted")
 	}
 	multi := len(c.pkgs) > 1
@@ -84,7 +91,7 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 		fail(closedPackageInitFeature, "the closed dependency profile requires omitted tests")
 	}
 	order := c.closedInitPackageOrder(command)
-	plan := &closedPackageInitPlan{globals: map[*types.Var]bool{}}
+	plan := &closedPackageInitPlan{stockTestOnly: stockUnit, globals: map[*types.Var]bool{}, testFixtures: map[*types.Var]bool{}}
 	var unitRoots, pointerGlobals int
 	var panicSite ast.Node
 	var mayCatchPanic bool
@@ -111,6 +118,7 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 				case err != nil:
 					c.bad(im.Pos(), closedPackageInitFeature, "unreadable import")
 				case imp == "testing" && testFile:
+				case stockUnit && (imp == "io" || imp == "bytes" || imp == "math" || c.omittedBenchmarkImports[im]):
 				case imp == "fmt" || imp == "strings" || imp == "strconv" || imp == "errors":
 				default:
 					c.bad(im.Pos(), closedPackageInitFeature, "import is outside the closed single-thread profile")
@@ -140,11 +148,20 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 				if !ok || g.Tok != token.VAR {
 					continue
 				}
-				if testFile {
-					c.bad(g.Pos(), closedPackageInitFeature, "test-only package globals are not yet modeled")
-				}
-				for _, spec := range g.Specs {
-					for _, id := range spec.(*ast.ValueSpec).Names {
+				for _, raw := range g.Specs {
+					spec := raw.(*ast.ValueSpec)
+					if testFile {
+						if !stockUnit {
+							c.bad(g.Pos(), closedPackageInitFeature, "test-only package globals are not yet modeled")
+						}
+						v := e.closedInitReadOnlyTestFixture(spec)
+						if v == nil {
+							c.bad(spec.Pos(), closedPackageInitFeature, "test package fixtures require total read-only literal values")
+						}
+						plan.testFixtures[v] = true
+						continue
+					}
+					for _, id := range spec.Names {
 						if id.Name == "_" {
 							continue
 						}
@@ -170,7 +187,7 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 				switch n := node.(type) {
 				case *ast.DeferStmt:
 					mayCatchPanic = true
-					if multi {
+					if multi || stockUnit {
 						c.bad(n.Pos(), closedPackageInitFeature, "defer and recover are outside the closed dependency profile")
 					}
 				case *ast.CallExpr:
@@ -180,7 +197,7 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 					if id, _ := ast.Unparen(n.Fun).(*ast.Ident); id != nil &&
 						p.Info.ObjectOf(id) == types.Universe.Lookup("recover") {
 						mayCatchPanic = true
-						if multi {
+						if multi || stockUnit {
 							c.bad(n.Pos(), closedPackageInitFeature, "defer and recover are outside the closed dependency profile")
 						}
 					}
@@ -204,13 +221,13 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 			})
 		}
 	}
-	if unitRoots > 1 || tests == unitExamplesMode && unitRoots != 1 || tests == "omit" && unitRoots != 0 {
+	if unitRoots > 1 || (tests == unitExamplesMode || stockUnit) && unitRoots != 1 || tests == "omit" && unitRoots != 0 {
 		fail(closedPackageInitFeature, "requires omitted tests or exactly one original same-package unit root")
 	}
 	if pointerGlobals == 0 {
 		fail(closedPackageInitFeature, "requires an actual pointer-valued package variable")
 	}
-	if panicSite != nil {
+	if panicSite != nil && !stockUnit {
 		if mayCatchPanic || tests != "omit" {
 			c.bad(panicSite.Pos(), closedPackageInitFeature, "terminal string panic requires an import-free command without defer, recover, or included tests")
 		}
@@ -223,6 +240,52 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 			e.checkClosedInitSiblingOrder(f)
 		}
 	}
+}
+
+// A pinned original test's constant fixture does not affect eager ordering:
+// the literal has no calls, panics or aliases, and only value-range uses
+// may observe the private table. Keep the established read-only table ABI.
+func (e Emitter) closedInitReadOnlyTestFixture(spec *ast.ValueSpec) *types.Var {
+	if len(spec.Names) != 1 || len(spec.Values) != 1 || ast.IsExported(spec.Names[0].Name) {
+		return nil
+	}
+	v, _ := e.p.Info.Defs[spec.Names[0]].(*types.Var)
+	lit, _ := ast.Unparen(spec.Values[0]).(*ast.CompositeLit)
+	if v == nil || lit == nil {
+		return nil
+	}
+	table, _ := types.Unalias(v.Type()).(*types.Slice)
+	if table != nil {
+		if !e.privateRecordTable(v.Type(), spec) {
+			return nil
+		}
+		for _, row := range lit.Elts {
+			if !e.literalRecordRow(row) {
+				return nil
+			}
+		}
+	} else if !e.plainNamedValueRecord(v.Type()) || !e.literalRecordRow(lit) {
+		return nil
+	}
+	allowed := map[*ast.Ident]bool{}
+	if table != nil {
+		for _, file := range e.p.Files {
+			ast.Inspect(file, func(node ast.Node) bool {
+				if r, _ := node.(*ast.RangeStmt); r != nil {
+					if id, _ := ast.Unparen(r.X).(*ast.Ident); id != nil && e.p.Info.ObjectOf(id) == v {
+						allowed[id] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	for id, obj := range e.p.Info.Uses {
+		if obj == v && !allowed[id] {
+			return nil
+		}
+	}
+	return v
 }
 
 func ordinaryPackageInitStringPanic(info *types.Info, call *ast.CallExpr) bool {
@@ -428,7 +491,9 @@ func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
 	for _, unit := range c.closedPackageInit.units {
 		e := Emitter{c: c, p: unit.pkg, checkedPointerValueMethods: true}
 		for _, row := range unit.initializers {
-			e.emitClosedPackageInitializer(top, row)
+			if len(row.destinations) != 1 || !c.closedPackageInit.testFixtures[row.destinations[0]] {
+				e.emitClosedPackageInitializer(top, row)
+			}
 		}
 	}
 	top.WriteString("}\n")

@@ -776,8 +776,10 @@ func Run() (exit int) {
 		c.planReadableLayout()
 	}
 	if *closedInit {
-		if *selector == "" || *stockStdlib || *layout != "legacy" || (*tests != "omit" && *tests != unitExamplesMode) || len(omittedUnits) != 0 {
-			fail(closedPackageInitFeature, "requires an explicit local legacy-layout command, with omitted tests or an unfiltered original unit")
+		stockUnit := *stockStdlib && *tests == namedStockUnitMode
+		if *selector == "" || *layout != "legacy" ||
+			!stockUnit && (*stockStdlib || (*tests != "omit" && *tests != unitExamplesMode) || len(omittedUnits) != 0) {
+			fail(closedPackageInitFeature, "requires an explicit local legacy-layout command or one original named stock unit")
 		}
 		c.planClosedPackageInitialization(*tests)
 	}
@@ -5512,6 +5514,9 @@ func (c *Compiler) emit() {
 	var recordLedger []*recordInstance
 	var commandEntry string
 	var top strings.Builder
+	if c.closedPackageInit != nil && c.closedPackageInit.stockTestOnly {
+		top.WriteString("#![cfg(test)]\n")
+	}
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	c.emitStaticEmbed(&top)
@@ -5992,6 +5997,9 @@ func (c *Compiler) emit() {
 		c.files["go2rust-generic-records.json"] = append(data, '\n')
 	}
 	file := "src/lib.rs"
+	if c.closedPackageInit != nil && c.closedPackageInit.stockTestOnly {
+		c.emitClosedPackageInitialization(&top)
+	}
 	if commandEntry != "" {
 		file = "src/main.rs"
 		if c.closedPackageInit != nil {
