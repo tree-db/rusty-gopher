@@ -52,3 +52,25 @@ for profile in debug release; do
     test "$status" -eq 0
   done
 done
+
+# Outside the authenticated official case, a builtin int with bare %f stays
+# unsupported. A simple pure Go call documents the boundary without testing
+# panic framing or arbitrary format dispatch.
+mkdir "$scratch/general"
+printf 'module example.invalid/general-float-mismatch\n\ngo 1.26.3\n' >"$scratch/general/go.mod"
+cat >"$scratch/general/main.go" <<'GO'
+package main
+import "fmt"
+func main() {
+    n := -7
+    println(fmt.Sprintf("number=%f", n))
+}
+GO
+(cd "$scratch/general"; go build -o "$scratch/ordinary-go" .)
+"$scratch/ordinary-go" >"$report/ordinary-go.stdout" 2>"$report/ordinary-go.stderr"
+printf 'number=%%!f(int=-7)\n' | cmp - "$report/ordinary-go.stderr"
+status=0
+"$cli" translate --source "$scratch/general" --tests omit --out "$scratch/general-rust" \
+  >"$report/ordinary-translator.stdout" 2>"$report/ordinary-translator.stderr" || status=$?
+[[ "$status" == 2 && ! -e "$scratch/general-rust" ]]
+grep -Fq 'format %f requires builtin binary64' "$report/ordinary-translator.stderr"

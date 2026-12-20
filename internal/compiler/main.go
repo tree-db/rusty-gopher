@@ -55,6 +55,7 @@ type Package struct {
 }
 type Compiler struct {
 	officialRundir bool
+	officialRundirCase string
 	officialRundirInputs map[string][]byte
 	closedPackageInit *closedPackageInitPlan
 	defaultIntPackageSlots map[*types.Var]bool

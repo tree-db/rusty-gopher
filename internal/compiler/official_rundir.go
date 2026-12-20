@@ -115,7 +115,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 	if err != nil || len(entries) != expected {
 		fail("official-rundir", "unexpected active source inventory")
 	}
-	c := &Compiler{root: root, workspaceOff: true, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, officialRundir: true, officialRundirInputs: map[string][]byte{}}
+	c := &Compiler{root: root, workspaceOff: true, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, officialRundir: true, officialRundirCase: name, officialRundirInputs: map[string][]byte{}}
 	externalFmt := false
 	for _, group := range groups {
 		q := &Package{GoPackage: GoPackage{ImportPath: group[0].id, Name: group[0].pkg, Dir: dir, ImportMap: map[string]string{}, DepOnly: group[0].id != "main"}}
