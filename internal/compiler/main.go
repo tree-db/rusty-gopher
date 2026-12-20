@@ -3793,7 +3793,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "sharp string-slice diagnostics"
 		case e.c.mixedLocalByteOrder:
 			guardedBuiltinGraph = mixedLocalByteBuiltinGraph
-		case e.c.typedNilByteAppendOrder:
+		case e.c.typedNilByteAppendOrder || e.c.defaultFreshByteSpreadOrder:
 			guardedBuiltinGraph = "typed nil byte append"
 		case len(e.c.testByteTableAppends) != 0:
 			guardedBuiltinGraph = "extended byte test fixtures"
