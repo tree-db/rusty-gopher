@@ -249,6 +249,9 @@ func defaultIntPackageStaticIndex(info *types.Info, x *ast.IndexExpr) bool {
 // own lifetime and decides independently which non-arithmetic traps to admit.
 func (e Emitter) checkScopedArithmetic(body ast.Node, prefix string) {
 	ast.Inspect(body, func(n ast.Node) bool {
+		if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+			return false
+		}
 		e.checkScopedArithmeticOperand(n, prefix)
 		return true
 	})

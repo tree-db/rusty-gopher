@@ -14,7 +14,8 @@ sys=$(rustc --print sysroot)/bin
 for tool in cargo rustc rustdoc; do ln -s -- "$sys/$tool" "$w/tools/$tool"; done
 for tool in cc gcc as ar ld; do ln -s -- "$(command -v "$tool")" "$w/tools/$tool"; done
 arithmetic=(arith-binary-div arith-binary-rem arith-assign-div arith-assign-rem arith-binary-left arith-binary-right arith-assign-left arith-assign-right arith-safe arith-ordinary)
-for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents bounds-array bounds-slice bounds-string bounds-fixed bounds-rebound "${arithmetic[@]}"; do
+arithmetic_order=(arith-constant-len arith-constant-short arith-evaluated-sibling arith-dynamic-short)
+for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents bounds-array bounds-slice bounds-string bounds-fixed bounds-rebound "${arithmetic[@]}" "${arithmetic_order[@]}"; do
   mkdir "$w/$c"
   printf 'module example.invalid/func7\n\ngo 1.26.3\n' >"$w/$c/go.mod"
 done
@@ -156,6 +157,26 @@ for c in "${arithmetic[@]}"; do
   esac
   printf 'package main\nvar ok bool\nfunc main() { ok = true; %s }\n' "$body" >"$w/$c/main.go"
 done
+cat >"$w/arith-constant-len/main.go" <<'EOF'
+package main
+var flag bool
+func main() { flag = true; i := 0; println(len([1]int{7 / i}), flag) }
+EOF
+cat >"$w/arith-constant-short/main.go" <<'EOF'
+package main
+var flag bool
+func main() { flag = true; i := 0; j := -1; println(false && 7/i > 0, true || 1<<j > 0, flag) }
+EOF
+cat >"$w/arith-evaluated-sibling/main.go" <<'EOF'
+package main
+var flag bool
+func main() { flag = true; i := 0; j := 0; println(len([1]int{7 / i}), 7 / j, flag) }
+EOF
+cat >"$w/arith-dynamic-short/main.go" <<'EOF'
+package main
+var flag bool
+func main() { flag = true; i := 0; println(flag && 7/i > 0) }
+EOF
 cat >"$w/bounds-array/main.go" <<'EOF'
 package main
 var flag bool
@@ -181,12 +202,12 @@ package main
 var flag bool
 func main() { flag = true; a := make([]byte, 1, 4); a = nil; println(a[0]) }
 EOF
-for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents bounds-array bounds-slice bounds-string bounds-fixed bounds-rebound "${arithmetic[@]}"; do
+for c in original before-after declaration-safe address concurrent sibling-read declaration-read sibling-trap len-parens len-plain len-shadow bool-capacity bool-explicit bool-contents bounds-array bounds-slice bounds-string bounds-fixed bounds-rebound "${arithmetic[@]}" "${arithmetic_order[@]}"; do
   (cd "$w/$c" && go build -p 1 -o "$w/$c.go-bin" .)
   go_status=0
   GOTRACEBACK=none "$w/$c.go-bin" >"$w/$c.go.stdout" 2>"$w/$c.go.stderr" || go_status=$?
   case $c in
-    arith-*-div|arith-*-rem)
+    arith-*-div|arith-*-rem|arith-evaluated-sibling|arith-dynamic-short)
       test "$go_status" = 2; test ! -s "$w/$c.go.stdout"
       printf 'panic: runtime error: integer divide by zero\n' | cmp - "$w/$c.go.stderr"
       ;;
@@ -225,7 +246,7 @@ for c in original before-after declaration-safe address concurrent sibling-read 
   "$cli" translate --source "$w/$c" --package . --tests omit --postprocess none --out "$w/$c.rust" >"$w/$c.translate.out" 2>"$w/$c.translate.err" || status=$?
   if [[ $c != original && $c != before-after && $c != declaration-safe && $c != len-plain && $c != len-shadow &&
         $c != bool-explicit && $c != bool-contents && $c != arith-safe && $c != arith-ordinary &&
-        $c != bounds-fixed ]]; then
+        $c != bounds-fixed && $c != arith-constant-len && $c != arith-constant-short ]]; then
     [[ $status == 2 && ! -e $w/$c.rust ]]
     grep -q '"code":"unsupported"' "$w/$c.translate.err"
     case $c in
@@ -284,9 +305,12 @@ import re
 import sys
 from pathlib import Path
 source = Path(sys.argv[2]).read_text()
-_, operand = list(re.finditer(r"\bi\b", source))
+case = sys.argv[3]
+identifier = "j" if case == "arith-evaluated-sibling" else "i"
+_, operand = list(re.finditer(rf"\b{identifier}\b", source))
 pos = operand.start()
-reason = ("a proved nonzero integer divisor" if sys.argv[3].endswith(("-div", "-rem"))
+reason = ("a proved nonzero integer divisor"
+          if case.endswith(("-div", "-rem", "-sibling", "-short"))
           else "a proved nonnegative shift count")
 with open(sys.argv[1], encoding="utf-8") as data:
     assert json.load(data) == {
@@ -364,3 +388,7 @@ test ! -s "$w/arith-ordinary.go.stdout"
 printf '%b\n' '4' | cmp - "$w/arith-ordinary.go.stderr"
 printf '%s\n' '9 4 107' | cmp - "$w/bounds-fixed.go.stderr"
 test ! -s "$w/bounds-fixed.go.stdout"
+test ! -s "$w/arith-constant-len.go.stdout"
+printf '%s\n' '1 true' | cmp - "$w/arith-constant-len.go.stderr"
+test ! -s "$w/arith-constant-short.go.stdout"
+printf '%s\n' 'false true true' | cmp - "$w/arith-constant-short.go.stderr"
