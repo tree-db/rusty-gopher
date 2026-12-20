@@ -13,4 +13,4 @@ Same-run Go 1.26.3, before and after generated Rust 1.93.1 release, 11 rotated t
 
 The targeted false-lead case won 11/11 times, with median within-round Rust speedup of 4.43×. Allocation counts and checksums were unchanged. Near-retry and long-absent shifts are visible, noisy controls, not wins; native Go was still faster on the target in this run. No general search-throughput claim.
 
-The generated Rust scans the entire first candidate block before skipping a separately verified lead-free gap. Correctness tests compare against native Rust outputs from the pinned unchanged Go source and exercise byte order, malformed bytes, false leads, and first-match boundaries.
+The generated Rust scans the entire first candidate block before skipping a separately verified lead-free gap. A direct byte reference checks order, malformed bytes, false leads, and first-match boundaries. The unchanged Go-Glob tests and differential runner also qualify the generated crate. The updated benchmark cases are under `benchmarks/glob-literal/`. Raw CSV SHA-256: `5b41d96a3addc28d180db115ee6b5fcdeae72f8dbda2256b8a984d8d8e0341db`.
