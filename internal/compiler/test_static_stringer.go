@@ -354,8 +354,10 @@ func (e Emitter) closedScalarStringer(typ types.Type) *types.Func {
 			if op.verb != 'd' || arg >= len(call.Args) || !scalar(call.Args[arg]) {
 				return false
 			}
-			b, ok := types.Unalias(info.TypeOf(call.Args[arg])).(*types.Basic)
-			if !ok || b.Info()&types.IsInteger == 0 || b.Kind() == types.Uintptr {
+			t := info.TypeOf(call.Args[arg])
+			b, ok := types.Unalias(t).(*types.Basic)
+			if (!ok || b.Info()&types.IsInteger == 0 || b.Kind() == types.Uintptr) &&
+				!(op.decimalPadding == 0 && e.plainNominalDecimal(t)) {
 				return false
 			}
 			arg++
@@ -380,6 +382,28 @@ func (e Emitter) closedScalarStringer(typ types.Type) *types.Func {
 				}
 			}
 			return true
+		case *ast.SwitchStmt:
+			if n.Init != nil || !isReceiver(n.Tag) {
+				return false
+			}
+			for _, raw := range n.Body.List {
+				c, ok := raw.(*ast.CaseClause)
+				if !ok {
+					return false
+				}
+				for _, label := range c.List {
+					v := info.Types[label].Value
+					if v == nil || v.Kind() != constant.Int {
+						return false
+					}
+				}
+				for _, item := range c.Body {
+					if !check(item) {
+						return false
+					}
+				}
+			}
+			return true
 		case *ast.ReturnStmt:
 			return len(n.Results) == 1 && result(n.Results[0])
 		}
@@ -390,8 +414,122 @@ func (e Emitter) closedScalarStringer(typ types.Type) *types.Func {
 			return nil
 		}
 	}
-	if _, ok := d.Body.List[len(d.Body.List)-1].(*ast.ReturnStmt); !ok {
-		return nil
+	switch end := d.Body.List[len(d.Body.List)-1].(type) {
+	case *ast.ReturnStmt:
+		return f
+	case *ast.SwitchStmt:
+		// The purity walk above has already checked this is an integer
+		// receiver switch with constant labels and no control transfers.
+		// A terminal switch also needs a returning default and case arms.
+		hasDefault := false
+		for _, raw := range end.Body.List {
+			c := raw.(*ast.CaseClause)
+			hasDefault = hasDefault || len(c.List) == 0
+			if len(c.Body) == 0 {
+				return nil
+			}
+			if _, ok := c.Body[len(c.Body)-1].(*ast.ReturnStmt); !ok {
+				return nil
+			}
+		}
+		if hasDefault {
+			return f
+		}
 	}
-	return f
+	return nil
+}
+// A checked integer Stringer on a copied local receiver has no user-visible
+// effects. A direct local map lookup returning a string for the same scalar
+// key has no call, pointer dereference, or dynamic hash trap. A harness
+// diagnostic may additionally pass that copied scalar and constants.
+func (e Emitter) closedScalarStringerMapGroup(node ast.Node, group []ast.Expr) bool {
+	switch n := node.(type) {
+	case *ast.BinaryExpr:
+		if n.Op != token.EQL && n.Op != token.NEQ || len(group) != 2 ||
+			group[0] != n.X || group[1] != n.Y {
+			return false
+		}
+	case *ast.CallExpr:
+		if !e.typedTestNumericDiagnostic(n) || len(group) != len(n.Args) {
+			return false
+		}
+		for i, arg := range n.Args {
+			if group[i] != arg {
+				return false
+			}
+		}
+	default:
+		return false
+	}
+	return e.closedScalarStringerMapOperands(group)
+}
+
+func (e Emitter) closedScalarStringerMapOperands(group []ast.Expr) bool {
+	if !e.test || len(group) < 2 {
+		return false
+	}
+	local := func(x ast.Expr) *types.Var {
+		id, _ := ast.Unparen(x).(*ast.Ident)
+		if id == nil {
+			return nil
+		}
+		v, _ := e.p.Info.Uses[id].(*types.Var)
+		if v == nil || v.Pkg() != e.p.Type || v.Parent() == e.p.Type.Scope() {
+			return nil
+		}
+		return v
+	}
+	var call *ast.CallExpr
+	var index *ast.IndexExpr
+	var copies []*types.Var
+	for _, arg := range group {
+		switch a := ast.Unparen(arg).(type) {
+		case *ast.CallExpr:
+			if call != nil {
+				return false
+			}
+			call = a
+		case *ast.IndexExpr:
+			if index != nil {
+				return false
+			}
+			index = a
+		default:
+			if e.p.Info.Types[arg].Value != nil {
+				continue
+			}
+			v := local(arg)
+			if v == nil {
+				return false
+			}
+			copies = append(copies, v)
+		}
+	}
+	if call == nil || index == nil || len(call.Args) != 0 || call.Ellipsis.IsValid() {
+		return false
+	}
+	sel, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if sel == nil {
+		return false
+	}
+	recv, table := local(sel.X), local(index.X)
+	if recv == nil || table == nil || local(index.Index) != recv {
+		return false
+	}
+	for _, copy := range copies {
+		if copy != recv {
+			return false
+		}
+	}
+	m, _ := types.Unalias(table.Type()).(*types.Map)
+	if m == nil || !types.Identical(m.Key(), recv.Type()) || !types.Identical(m.Elem(), types.Typ[types.String]) {
+		return false
+	}
+	method := e.p.Info.Selections[sel]
+	if method == nil || method.Kind() != types.MethodVal || method.Indirect() ||
+		!types.Identical(method.Recv(), recv.Type()) {
+		return false
+	}
+	fn := e.closedScalarStringer(recv.Type())
+	return fn != nil && method.Obj() == fn
 }
