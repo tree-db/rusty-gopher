@@ -32,6 +32,7 @@ const (
 	jsonV2MarshalFloat
 	jsonV2MarshalString
 	jsonV2MarshalStrings
+	jsonV2MarshalRecord
 )
 
 type jsonV2BufferSite struct {
@@ -40,6 +41,7 @@ type jsonV2BufferSite struct {
 	mapv   *types.Var
 	arg    ast.Expr
 	kind   jsonV2MarshalKind
+	record *jsonV2RecordPlan
 }
 
 type jsonV2BufferPlan struct {
@@ -47,6 +49,7 @@ type jsonV2BufferPlan struct {
 	sites        map[*ast.AssignStmt]jsonV2BufferSite
 	wrote        bool
 	marshalKinds jsonV2MarshalKind
+	records      map[*types.Named]bool
 }
 
 // Record ordinary rows and alternates from the loader before it skips variants.
@@ -234,6 +237,17 @@ func (c *Compiler) jsonV2MarshalSite(p *Package, call *ast.CallExpr, parent map[
 	site.result, _ = p.Info.Defs[out].(*types.Var)
 	site.arg = call.Args[0]
 	site.kind, site.mapv = jsonV2MarshalArgument(p, site.arg, body, stmt)
+	if site.kind == 0 {
+		site.record = jsonV2LocalRecord(p, p.Info.TypeOf(site.arg))
+		if site.record != nil {
+			// Even a JSON-invisible private edge can change the pointer ABI.
+			// The record runtime takes go_ptr::Ptr, not RecursivePtr.
+			if c.recursiveRecords[site.record.typ] != nil {
+				return nil, site, false
+			}
+			site.kind = jsonV2MarshalRecord
+		}
+	}
 	if site.result == nil || !types.Identical(site.result.Type(), byteSlice) || site.kind == 0 {
 		return nil, site, false
 	}
@@ -358,7 +372,7 @@ func (c *Compiler) collectJSONV2Buffers() {
 	if c.pkgs[jsonV2BufferPath] != nil || c.pkgs["bytes"] != nil || c.heapProfileName != "" || len(c.jsonV2BufferPackages) == 0 {
 		return
 	}
-	plan := &jsonV2BufferPlan{imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{}}
+	plan := &jsonV2BufferPlan{imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{}, records: map[*types.Named]bool{}}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p.ForTest != "" || c.testOnly[key] {
@@ -417,6 +431,9 @@ func (c *Compiler) collectJSONV2Buffers() {
 					plan.imports[im] = true
 					for stmt, site := range local {
 						plan.sites[stmt] = site
+						if site.record != nil {
+							plan.records[site.record.typ] = true
+						}
 					}
 				}
 			}
@@ -544,6 +561,9 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 		if kinds&^jsonV2MarshalMap != 0 {
 			marshalScope = "fresh byte result observed only by direct string conversions; typed bool/int, finite binary64 constants, valid UTF-8 constants or finite literal string slices, and/or proved int maps; discarded error; no options"
 		}
+		if kinds&jsonV2MarshalRecord != 0 {
+			marshalScope += "; transparent pointer to same-package record with built-in scalar/string slice fields and optional rename-only JSON tags"
+		}
 		if c.jsonV2Buffer.wrote {
 			adapter += " + " + jsonV2MapMarshalFeature
 			scope += "; Marshal: " + marshalScope
@@ -640,6 +660,8 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 			callee, arg = "marshal_string", e.eval(site.arg, types.Typ[types.String])
 		case jsonV2MarshalStrings:
 			callee, arg = "marshal_strings", e.eval(site.arg, types.NewSlice(types.Typ[types.String]))
+		case jsonV2MarshalRecord:
+			return e.emitJSONV2Record(site)
 		}
 		return "let " + e.object(site.result, site.result.Name()) + " = crate::go_json_v2_buffer::" + callee + "(" + arg + ");\n"
 	}
@@ -682,7 +704,7 @@ func (c *Compiler) emitJSONV2Buffer(top *strings.Builder) {
 		// The JSON layout does not change unrelated fmt adapters.
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], jsonV2FloatLayoutRuntime...)
 	}
-	if kinds&(jsonV2MarshalString|jsonV2MarshalStrings) != 0 {
+	if kinds&(jsonV2MarshalString|jsonV2MarshalStrings|jsonV2MarshalRecord) != 0 {
 		code.WriteString(jsonV2QuoteRuntime)
 	}
 	if kinds&jsonV2MarshalString != 0 {
@@ -690,6 +712,9 @@ func (c *Compiler) emitJSONV2Buffer(top *strings.Builder) {
 	}
 	if kinds&jsonV2MarshalStrings != 0 {
 		code.WriteString(jsonV2StringsRuntime)
+	}
+	if kinds&jsonV2MarshalRecord != 0 {
+		code.WriteString(jsonV2RecordRuntime)
 	}
 	c.files["src/go_json_v2_buffer.rs"] = []byte(code.String())
 }

@@ -562,6 +562,37 @@ jobs:
           path: ${{ steps.verify-typed-scanner.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Check out original JSON tutorial for record projection
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mmcgrana/gobyexample
+          ref: 0383d41ee84bd75e07cd5603944af1613477f421
+          path: .ci-inputs/json-record-tutorial
+          persist-credentials: false
+      - name: Verify live typed records on the explicit JSON v2 profile
+        id: verify-json-v2-record
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-json-record.XXXXXXXX")"
+          bash scripts/verify/verify-json-v2-record.sh "$RUNNER_TEMP/go2rust" \
+            .ci-inputs/json-record-tutorial "$scratch/proof"
+          mkdir "$scratch/evidence"
+          cp -R -- "$scratch/proof/"{witness,projection,upstream,witness.generated,projection.generated} "$scratch/evidence/"
+          cp -- "$scratch/proof/results/"{witness,projection}.{go,debug,release}.stdout "$scratch/evidence/"
+          cp -- .ci-inputs/json-record-tutorial/README.md "$scratch/evidence/Go-by-Example-license-and-source.md"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
+          (cd "$scratch/evidence"; find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >>"$GITHUB_OUTPUT"
+      - name: Archive exact JSON record source, generated Rust and transcripts
+        if: steps.verify-json-v2-record.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: json-v2-record-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.verify-json-v2-record.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
