@@ -112,6 +112,44 @@ func (e Emitter) emitStringTransform(n *ast.CallExpr, op stringTransform) string
 		"; let _g_sr_limit = " + e.eval(n.Args[3], types.Typ[types.Int]) + "; crate::go_std::strings_replace(_g_sr_source, _g_sr_old, _g_sr_new, _g_sr_limit) }"
 }
 
+// Admit only the imported, typed standard primitive without a callback.
+// This helper is also called by the named reachability preflight, before
+// closedPackageInit is published.
+func (c *Compiler) closedStockReplaceAllCall(p *Package, n *ast.CallExpr) bool {
+	if !c.namedStockTestMode || !c.stockStringByte || len(n.Args) != 3 || n.Ellipsis.IsValid() {
+		return false
+	}
+	fn := c.standardImportedFunc(p, n)
+	if fn == nil || fn.Pkg().Path() != "strings" || fn.Name() != "ReplaceAll" ||
+		fn.Pkg().Scope().Lookup(fn.Name()) != fn {
+		return false
+	}
+	sig := fn.Type().(*types.Signature)
+	str := types.Typ[types.String]
+	if sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
+		sig.Params().Len() != 3 || sig.Results().Len() != 1 || !types.Identical(sig.Results().At(0).Type(), str) {
+		return false
+	}
+	for i := 0; i < 3; i++ {
+		if !types.Identical(sig.Params().At(i).Type(), str) {
+			return false
+		}
+	}
+	return true
+}
+
+func (e Emitter) emitClosedStockReplaceAll(n *ast.CallExpr) string {
+	if !e.c.closedStockTestOnly() || !e.c.closedStockReplaceAllCall(e.p, n) {
+		return ""
+	}
+	e.checkSiblingTrapOrder(n.Args, "stock strings.ReplaceAll operands mix calls with potentially trapping operands")
+	e.c.stringTransforms |= stringReplace
+	e.c.usesStd, e.c.usesSlice = true, true
+	str := types.Typ[types.String]
+	return "{ let _g_sr_source = " + e.eval(n.Args[0], str) + "; let _g_sr_old = " + e.eval(n.Args[1], str) +
+		"; let _g_sr_new = " + e.eval(n.Args[2], str) + "; crate::go_std::strings_replace(_g_sr_source, _g_sr_old, _g_sr_new, -1i64) }"
+}
+
 func (c *Compiler) emitStringTransforms(features []string) []string {
 	if c.stringTransforms == 0 {
 		return features
