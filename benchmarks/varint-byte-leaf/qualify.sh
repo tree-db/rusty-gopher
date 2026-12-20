@@ -36,6 +36,7 @@ for lane in before after; do
 done
 VARINT_BENCH_COMPILER="$E/after" bash scripts/verify/verify-benchmark-replay.sh 2>&1 | tee "$OUT/stock-replay.log"
 H="$ROOT/benchmarks/varint-byte-leaf"
+bash "$H/verify-scope.sh" "$E/before" "$E/after" "$OUT/scope" 2>&1 | tee "$OUT/scope.log"
 cp -a "$ROOT/upstream/go-varint-v007" "$E/go-src"
 (cd "$E/go-src"; sha256sum -c SHA256SUMS)
 mkdir -p "$E/go-src/cmd/probe"
@@ -47,7 +48,7 @@ for lane in before after; do
  if [[ "$lane" == after ]]; then
    grep -qF 'with_values(|_g_leaf_bytes|' "$E/timed-$lane/src/ported/varint.rs"
  else
-   ! grep -qF 'with_values(|_g_leaf_bytes|' "$E/timed-$lane/src/ported/varint.rs"
+   bash "$H/require-baseline.sh" "$E/timed-$lane/src/ported/varint.rs"
  fi
  mkdir -p "$E/timed-$lane/src/bin"
  mod=$(sed -n 's|^.*groups/\(p_[a-f0-9]*\)/mod.rs.*$|\1|p' "$E/timed-$lane/src/lib.rs" | tail -1)
@@ -55,6 +56,12 @@ for lane in before after; do
  sed "s/MODULE/$mod/" "$H/main.rs.in" > "$E/timed-$lane/src/bin/probe.rs"
  (cd "$E/timed-$lane"; RUSTFLAGS=-Awarnings cargo build --quiet --offline --locked --release --bin probe; cp target/release/probe "$E/bin/actual-$lane")
 done
+# Seed the regression with actual optimized emitted source. The same check
+# must fail before any benchmark can report a comparison against it.
+rc=0
+bash "$H/require-baseline.sh" "$E/timed-after/src/ported/varint.rs" > "$OUT/optimized-baseline-rejection.log" 2>&1 || rc=$?
+[[ "$rc" == 1 ]]
+grep -Fxq 'Baseline already uses the optimized leaf-byte borrow' "$OUT/optimized-baseline-rejection.log"
 cp "$E/timed-before/src/ported/varint.rs" "$OUT/generated-varint-before.rs"
 cp "$E/timed-after/src/ported/varint.rs" "$OUT/generated-varint-after.rs"
 python3 -IB "$H/measure.py" "$OUT" "$E/bin" | tee "$OUT/paired-summary.txt"

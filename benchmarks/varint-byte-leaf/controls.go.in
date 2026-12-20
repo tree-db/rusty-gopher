@@ -1,0 +1,48 @@
+package main
+
+func Leaf(buf []byte) int {
+	total := 0
+	for i, b := range buf { total += i + int(b) }
+	return total
+}
+func observe(v int) int { println(123 + v); return v + 1 }
+func Callback(buf []byte) int {
+	total := 0
+	for i, b := range buf { total += i + observe(int(b)) }
+	return total
+}
+func Write(buf []byte) int {
+	total := 0
+	for i, b := range buf {
+		if i < 2 { buf[i+1] = buf[i+1] + 9 }
+		total += i + int(b)
+	}
+	return total
+}
+func Alias(buf []byte) int {
+	alias := buf
+	total := 0
+	for i, b := range buf {
+		if i < 2 { alias[i+1] = alias[i+1] + 9 }
+		total += i + int(b)
+	}
+	return total
+}
+func ExtraUse(buf []byte) int {
+	total := len(buf)
+	for i, b := range buf { total += i + int(b) }
+	return total
+}
+func main() {
+	backing := []byte{77, 1, 2, 3, 90}
+	window := backing[1:4:4]
+	n := Leaf(nil)
+	l := Leaf(window)
+	c := Callback(window)
+	e := ExtraUse(window)
+	println(n, l, c, e)
+	w := Write(window)
+	println(w, backing[0], backing[1], backing[2], backing[3], backing[4])
+	a := Alias(window)
+	println(a, backing[0], backing[1], backing[2], backing[3], backing[4])
+}
