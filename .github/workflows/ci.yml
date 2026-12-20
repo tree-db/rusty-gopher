@@ -626,6 +626,18 @@ jobs:
           ref: 0383d41ee84bd75e07cd5603944af1613477f421
           path: .ci-inputs/json-record-tutorial
           persist-credentials: false
+      - name: Verify unchanged Go by Example Pointers
+        id: verify-gbe-pointers
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/verify-gbe-original-pointers.py "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial "$RUNNER_TEMP/gbe-original-pointers.json"
+      - name: Archive the unchanged Pointers execution receipt
+        if: steps.verify-gbe-pointers.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-original-pointers-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gbe-original-pointers.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go by Example process and synchronization commands
         id: verify-gbe-practical
         timeout-minutes: 6
