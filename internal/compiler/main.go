@@ -417,6 +417,7 @@ type Compiler struct {
 	stringsCompareOrder bool
 	usesOrderedSort      bool
 	usesSlicesEqual      bool
+	usesSlicesPredicate  bool
 	usesSlicesGrow       bool
 	usesStringCopy       bool
 	usesUnsignedNegation bool
