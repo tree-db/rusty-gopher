@@ -190,11 +190,13 @@ func (c *Compiler) leafShadowedWordGlobals(p *Package, f *ast.File) map[*types.V
 					continue
 				}
 				t := v.Type()
-				if s, ok := t.(*types.Slice); ok {
-					t = s.Elem()
+				slice, hasSlice := t.(*types.Slice)
+				if hasSlice {
+					t = slice.Elem()
 				}
 				m, _ := v.Type().(*types.Map)
-				if (c.numericWordRecordOrder && c.numericWordRecord(t)) || ((c.testFixtureReadOrder || c.mixedLocalByteOrder) && goError(v.Type())) ||
+				// Ordinary slices also emit a same-leaf static, even if dead.
+				if hasSlice || (c.numericWordRecordOrder && c.numericWordRecord(t)) || ((c.testFixtureReadOrder || c.mixedLocalByteOrder) && goError(v.Type())) ||
 					e.privateStaticStringMap(v, m) || c.staticNominalStringTables[v] || c.staticStringInt64Maps[v] || c.nativeByteTrimCutsets[v] {
 					globals[id.Name] = v
 				}
