@@ -330,7 +330,9 @@ pub fn strings_index(src: Str, needle: Str) -> i64 {
     match pattern {
         [] => 0,
         [b] => bytes.iter().position(|x| x == b).map_or(-1, |i| i as i64),
-        _ if bytes.len() >= 514 => strings_index_long(bytes, pattern).map_or(-1, |i| i as i64),
+        _ if bytes.len() >= 514 => {
+            strings_index_sparse_then_long(bytes, pattern).map_or(-1, |i| i as i64)
+        }
         _ => bytes
             .windows(pattern.len())
             .position(|window| window == pattern)
@@ -338,21 +340,74 @@ pub fn strings_index(src: Str, needle: Str) -> i64 {
     }
 }
 
+// Keep the general long matcher as a separate, unchanged hot loop.
+// The sparse prefix pays for itself only after four full lead-free blocks.
+#[inline(always)]
+fn strings_index_sparse_then_long(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
+    let lead = pattern[0];
+    let count = bytes.len().checked_sub(pattern.len())? + 1;
+    if count <= 512 || bytes[0] == lead {
+        return strings_index_long::<true>(bytes, pattern);
+    }
+    let skipped = strings_index_skip_no_lead(&bytes[..count], lead);
+    if skipped < 128 {
+        return strings_index_long::<true>(bytes, pattern);
+    }
+    if skipped == count {
+        return None;
+    }
+    // A rebased tail is not early in the original search. Keep its
+    // word filter active even if the first probes collide.
+    strings_index_long::<false>(&bytes[skipped..], pattern).map(|found| skipped + found)
+}
+
+// Skip only whole blocks that cannot contain the first byte. A nonzero
+// mask is never interpreted as a byte index: subtraction can borrow a
+// bit into a neighboring lane, but cannot hide the first zero lane.
 #[inline(never)]
-fn strings_index_long(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
+fn strings_index_skip_no_lead(bytes: &[u8], lead: u8) -> usize {
+    #[inline(always)]
+    fn hit(word: &[u8], repeated: u64) -> u64 {
+        let x = u64::from_le_bytes(word.try_into().expect("eight scan bytes")) ^ repeated;
+        x.wrapping_sub(0x0101010101010101) & !x & 0x8080808080808080
+    }
+
+    let repeated = u64::from_le_bytes([lead; 8]);
+    let mut skipped = 0;
+    for block in bytes.chunks_exact(32) {
+        let any = hit(&block[..8], repeated)
+            | hit(&block[8..16], repeated)
+            | hit(&block[16..24], repeated)
+            | hit(&block[24..], repeated);
+        if any != 0 {
+            break;
+        }
+        skipped += 32;
+    }
+    skipped
+}
+
+#[inline(never)]
+fn strings_index_long<const ALLOW_EARLY_DENSE: bool>(
+    bytes: &[u8],
+    pattern: &[u8],
+) -> Option<usize> {
     const PREFIX: usize = 16;
     let count = bytes.len().checked_sub(pattern.len())? + 1;
-    let mut windows = bytes.windows(pattern.len());
-    if count <= 512 {
-        return windows.position(|w| w == pattern);
-    }
-    if let Some(found) = windows.take(PREFIX).position(|w| w == pattern) {
-        return Some(found);
+    let prefix = if ALLOW_EARLY_DENSE { PREFIX } else { 0 };
+    if ALLOW_EARLY_DENSE {
+        let mut windows = bytes.windows(pattern.len());
+        if count <= 512 {
+            return windows.position(|w| w == pattern);
+        }
+        if let Some(found) = windows.take(PREFIX).position(|w| w == pattern) {
+            return Some(found);
+        }
     }
     let tail = pattern.len() - 1;
     let center = pattern.len() / 2;
     let mut false_hits = 0;
-    let mut i = PREFIX;
+    let mut i = prefix;
     let words = u64::from_le_bytes([pattern[0]; 8]);
     let centers = u64::from_le_bytes([pattern[center]; 8]);
     let ends = u64::from_le_bytes([pattern[tail]; 8]);
@@ -367,9 +422,9 @@ fn strings_index_long(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
     fn word(chunk: &[u8]) -> u64 {
         u64::from_le_bytes(chunk.try_into().expect("eight scan bytes"))
     }
-    let first_blocks = bytes[PREFIX..count].chunks_exact(8);
-    let mid_blocks = bytes[PREFIX + center..count + center].chunks_exact(8);
-    let last_blocks = bytes[PREFIX + tail..].chunks_exact(8);
+    let first_blocks = bytes[prefix..count].chunks_exact(8);
+    let mid_blocks = bytes[prefix + center..count + center].chunks_exact(8);
+    let last_blocks = bytes[prefix + tail..].chunks_exact(8);
     for ((first, mid), last) in first_blocks.zip(mid_blocks).zip(last_blocks) {
         let mut mask = zero_lanes(word(first) ^ words);
         if mask != 0 {
@@ -379,12 +434,14 @@ fn strings_index_long(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
                 if bytes[pos..].starts_with(pattern) {
                     return Some(pos);
                 }
-                false_hits += 1;
-                if false_hits == 8 && pos < PREFIX + 64 {
-                    return bytes[pos + 1..]
-                        .windows(pattern.len())
-                        .position(|w| w == pattern)
-                        .map(|k| pos + 1 + k);
+                if ALLOW_EARLY_DENSE {
+                    false_hits += 1;
+                    if false_hits == 8 && pos < PREFIX + 64 {
+                        return bytes[pos + 1..]
+                            .windows(pattern.len())
+                            .position(|w| w == pattern)
+                            .map(|k| pos + 1 + k);
+                    }
                 }
                 mask &= mask - 1;
             }

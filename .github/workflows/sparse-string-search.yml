@@ -1,0 +1,97 @@
+name: Informational sparse string search replay
+on:
+  pull_request:
+    paths:
+      - internal/compiler/string_scan.go
+      - oracle/byte-window-index-word/**
+      - benchmarks/glob-literal/**
+      - .github/workflows/sparse-string-search.yml
+permissions:
+  contents: read
+concurrency:
+  group: sparse-string-search-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Qualify unchanged consumers and record paired timings
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOAMD64=v1
+          unset GOEXPERIMENT GOCOMPILEDEBUG
+          scratch="$(mktemp -d "$RUNNER_TEMP/sparse-search.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -p -- "$scratch/tmp" "$scratch/base" "$scratch/current" "$scratch/glob-input" "$scratch/dag-input/internal/dag" "$RUNNER_TEMP/sparse-search-evidence"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          evidence="$RUNNER_TEMP/sparse-search-evidence"
+          base="$(git rev-parse HEAD^1)"
+          git archive "$base" | tar -x -C "$scratch/base"
+          git archive HEAD | tar -x -C "$scratch/current"
+          (cd "$scratch/base"; go build -p 1 -trimpath -buildvcs=false -o "$scratch/before" .)
+          (cd "$scratch/current"; go build -p 1 -trimpath -buildvcs=false -o "$scratch/after" .)
+          cp -R upstream/go-glob-51a8f68/. "$scratch/glob-input/"
+          (cd "$scratch/glob-input"; sha256sum -c "$GITHUB_WORKSPACE/oracle/go-glob/sources.sha256")
+          printf 'module example.org/dag-replay\ngo 1.26.0\n' >"$scratch/dag-input/go.mod"
+          cp upstream/go-dag/*.go "$scratch/dag-input/internal/dag/"
+          for label in before after; do
+            "$scratch/$label" translate --source "$scratch/glob-input" --package . --tests unit-examples --postprocess none --out "$scratch/$label-glob"
+            "$scratch/$label" translate --source "$scratch/dag-input" --package ./internal/dag --tests include \
+              --append-profile go1.26.3-linux-amd64-v1-heap --out "$scratch/$label-dag"
+          done
+          source oracle/dag-corpus/archive-tree.sh
+          copy_dag_archive_tree "$scratch/base/generated/dag" "$scratch/dag-archive"
+          diff -ru -- "$scratch/base/generated/go-glob" "$scratch/before-glob"
+          diff -ru -- "$scratch/dag-archive" "$scratch/before-dag"
+          for pair in 'glob go-glob' 'dag dag'; do
+            read -r name archive <<<"$pair"
+            # Prove this is the only emitted change, then require the committed generated runtime to match fresh emission.
+            install -m0644 "$scratch/after-$name/src/go_std.rs" "$evidence/$name-go_std.rs"
+            install -m0644 "$scratch/before-$name/src/go_std.rs" "$scratch/after-$name/src/go_std.rs"
+            diff -ru -- "$scratch/before-$name" "$scratch/after-$name"
+            cmp -- "$evidence/$name-go_std.rs" "$scratch/current/generated/$archive/src/go_std.rs"
+          done
+          (
+            cd "$scratch/current"
+            bash scripts/verify/verify-go-glob.sh "$scratch/after"
+            bash scripts/verify/verify-word-index.sh "$scratch/after"
+            GO_DAG_TEST_MODE=include bash scripts/verify/verify-dag-corpus.sh "$scratch/current"
+          )
+          python3 -IB benchmarks/glob-literal/run.py --before "$scratch/before" --after "$scratch/after" --out "$scratch/paired" --extended --rounds 18 --scale 2
+          python3 -IB - "$scratch/paired" "$evidence" <<'PY'
+          from pathlib import Path
+          import re
+          import shutil
+          import sys
+
+          source, dest = map(Path, sys.argv[1:])
+          for path in source.iterdir():
+              if path.is_file() and not path.is_symlink() and path.suffix in {".tsv", ".json", ".csv"} and re.fullmatch(r"[A-Za-z0-9_.-]+", path.name):
+                  if path.stat().st_size > 4_000_000:
+                      raise ValueError(path.name)
+                  shutil.copyfile(path, dest / path.name)
+          if not (dest / "environment.json").is_file():
+              raise ValueError("Missing paired run environment")
+          PY
+          {
+            printf 'base: %s\nhead: %s\ntree: %s\n' "$base" "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"
+            go version
+            rustc --version
+            rustfmt --version
+          } >"$evidence/provenance.txt"
+          (cd "$evidence"; sha256sum -- * >"$scratch/SHA256SUMS")
+          install -m0644 "$scratch/SHA256SUMS" "$evidence/SHA256SUMS"
+      - name: Archive verified source and paired observations
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: sparse-string-search-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sparse-search-evidence
+          retention-days: 14
+          if-no-files-found: error

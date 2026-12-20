@@ -1,0 +1,6 @@
+base: 28cf829669b1e209d7902ee5c920e6944b010e25
+head: 664bd823f1a8d3563cdd197d5cfd54cdd3a95684
+tree: a632fc6bd7c39f024ff9ebfa191e95cc17a0a308
+go version go1.26.3 linux/amd64
+rustc 1.93.1 (01f6ddf75 2026-02-11)
+rustfmt 1.8.0-stable (01f6ddf758 2026-02-11)

@@ -1,0 +1,5 @@
+# Sparse-prefix experiment 1 (not selected)
+
+[Hosted run 50558117036](https://github.com/tree-db/rusty-gopher/actions/runs/50558117036), first candidate f242a514. Pinned Toolchains and exact synthetic commit/tree are recorded in provenance.txt. Both real unchanged consumers and the new boundary tests passed. Raw and summary files were independently checked: 594 timing observations across 18 matched rounds, 99 allocation observations, identical workload checksums. The two go_std.rs files are the candidate output, not current production goldens.
+
+Late and absent sparse inputs improved by 3.95x and 3.97x, respectively, by median within-round old/new ratios. The overlap and dense-interior cases regressed in all 18 paired rounds; the early-decoy and ordinary workloads stayed roughly flat. Allocation counts did not change. Do not promote this version. A follow-up should leave the existing general matcher untouched and run an outer prefix probe only where it can skip enough bytes to justify itself.
