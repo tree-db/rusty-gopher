@@ -41,6 +41,18 @@ DENY = {
     "lhs-call": b"target[chosen()+i].Right = source[low:high]",
     "three-index": b"target[i].Right = source[low:high:high]",
 }
+SCALAR_GOOD = b'''package main
+import "fmt"
+type Row struct{ Mark, Value int }
+func main() {
+    rows := []Row{{Mark:1, Value:3}, {Mark:9, Value:5}}
+    alias := rows[1:]
+    before := rows[1]
+    i, replacement := 0, 17
+    alias[i].Value = replacement
+    fmt.Println(rows[0].Value, rows[1].Value, alias[0].Value, alias[0].Mark, before.Value)
+}
+'''
 RUN = {
     "live-offset": (GOOD, WANT, None),
     "two-invalid-bounds": (FAULT.replace(b"ARGUMENTS", b"0, 2"), b"", b"slice bounds out of range"),
@@ -56,8 +68,9 @@ def run(args, env, cwd, check=True):
 
 
 def main():
-    if not __debug__ or len(sys.argv) != 3:
-        raise SystemExit("run without -O: verify-indexed-record-slice-field.py COMPILER NEW_EVIDENCE")
+    if not __debug__ or (len(sys.argv) != 3 and (len(sys.argv) != 4 or sys.argv[3] != "--scalar-only")):
+        raise SystemExit("run without -O: verify-indexed-record-slice-field.py COMPILER NEW_EVIDENCE [--scalar-only]")
+    scalar_only = len(sys.argv) == 4
     compiler = Path(sys.argv[1]).resolve(strict=True)
     out = Path(sys.argv[2]).absolute()
     assert not os.path.lexists(out)
@@ -66,7 +79,8 @@ def main():
                GOPROXY="off", GOSUMDB="off", GOOS="linux", GOARCH="amd64", GOAMD64="v1",
                CGO_ENABLED="0", GOMAXPROCS="1", GOTELEMETRY="off")
     assert run(("go", "version"), env, Path.cwd()).stdout.strip() == b"go version go1.26.3 linux/amd64"
-    rust = Path(os.fsdecode(run(("rustc", "--print", "sysroot"), env, Path.cwd()).stdout.strip())) / "bin"
+    # Resolve the pinned rustup selection before using the isolated runtime environment.
+    rust = Path(os.fsdecode(run(("rustc", "--print", "sysroot"), os.environ.copy(), Path.cwd()).stdout.strip())) / "bin"
     assert run((rust / "rustc", "--version"), env, Path.cwd()).stdout.split()[1] == b"1.93.1"
     out.mkdir()
     ledger = {"compiler_sha256": hashlib.sha256(compiler.read_bytes()).hexdigest(), "refusals": {}}
@@ -83,11 +97,14 @@ def main():
                    CARGO_BUILD_JOBS="1", CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0",
                    RUSTFLAGS="-Awarnings")
         assert GOOD.count(ASSIGN) == 1
-        cases = dict(RUN)
-        for name, replacement in DENY.items():
-            # All unused local constraints remain satisfied in this Go-valid near miss.
-            code = GOOD.replace(ASSIGN, b"_ = i; _ = high; " + replacement)
-            cases[name] = (code, None, None)
+        if scalar_only:
+            cases = {"scalar-live-offset": (SCALAR_GOOD, b"3 17 17 9 5\n", None)}
+        else:
+            cases = dict(RUN)
+            for name, replacement in DENY.items():
+                # All unused local constraints remain satisfied in this Go-valid near miss.
+                code = GOOD.replace(ASSIGN, b"_ = i; _ = high; " + replacement)
+                cases[name] = (code, None, None)
         for name, (source, stdout, trap) in cases.items():
             d = root / name
             src, gen, reference = d / "go", d / "rust", d / "reference"
@@ -136,7 +153,10 @@ def main():
             shutil.copytree(gen, dest / "rust")
             (dest / "original.go.in").write_bytes(source)
     (out / "receipt.json").write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n")
-    print("PASS: live offset backing, independent record header, distinct fault order, three atomic refusals")
+    if scalar_only:
+        print("PASS: scalar field write aliases existing offset backing and preserves copied row and neighbors")
+    else:
+        print("PASS: live offset backing, independent record header, distinct fault order, three atomic refusals")
 
 if __name__ == "__main__":
     main()
