@@ -204,7 +204,8 @@ func (c *Compiler) collectStockTestByteCapacity(selector string) {
 	cmd.Dir = c.root
 	cmd.Env = append(os.Environ(), "GOENV=off", "GOWORK=off", "GOTOOLCHAIN=local", "GOROOT="+c.heapGoRoot,
 		"GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0", "GOEXPERIMENT=", "GOCOMPILEDEBUG=",
-		"GOFLAGS=", "GOPROXY=off", "GOSUMDB=off", "GOMODCACHE="+filepath.Join(dir, "module-cache"))
+		"GOFLAGS=", "GOPROXY=off", "GOSUMDB=off", "GOMODCACHE="+filepath.Join(dir, "module-cache"),
+		"GOCACHE="+filepath.Join(dir, "build-cache"), "GOCACHEPROG=")
 	raw, err := cmd.CombinedOutput()
 	if err != nil {
 		fail("test-byte-capacity", "could not compile sealed full stock test input: "+err.Error())
