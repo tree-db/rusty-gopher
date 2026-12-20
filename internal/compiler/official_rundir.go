@@ -21,6 +21,12 @@ import (
 // These are bytes from Go 1.26.3 test/typeparam, not ordinary module source.
 // The rundir harness gives each non-command archive the path test/<first-file-stem>.
 var officialRundirCases = map[string][][]rundirFile{
+	"dedup": {
+		{{"a.go", "a", "test/a", "e0bcb2bb375c61c0d851249500f5b651fa6dde55bdab212feb28f800e1d25e8d"}},
+		{{"b.go", "b", "test/b", "026ee63018dde8f24115a839334be35ca79f71045c92e20b827db13c063a8086"}},
+		{{"c.go", "c", "test/c", "7eb14acc6947e1279ee19be1bfa8c17a30d334c23ab4ec0fe857f4ce3a2a6cab"}},
+		{{"main.go", "main", "main", "2bf03fd2bfbeaabf66f57bc097a10aaeac76f7d8cbf33273ab6de7f8c58a214b"}},
+	},
 	"factimp": {
 		{{"a.go", "a", "test/a", "fe03f6da7cd40c0fe74cd2a24926539e09e37d6cef8ff3730a36a78bbdc2b898"}},
 		{{"main.go", "main", "main", "0956fe27434e3e606985b0b074e6b67f7a398bc82b3f9eb655383844702aebaa"}},
@@ -76,7 +82,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select factimp, issue48094, issue49524, minimp, valimp, or structinit")
+		fail("official-rundir", "select dedup, factimp, issue48094, issue49524, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -104,8 +110,14 @@ func loadOfficialRundir(src, name string) *Compiler {
 	if err != nil || original != root {
 		fail("official-rundir", "source must identify the current Go toolchain test/typeparam")
 	}
-	rundirRead(filepath.Join(root, name+".go"), "a9479d7c22dbe82085d58f275f1d94aa1b9caab62b8d5507762a10a3696a4e4b")
-	requireAbsentRundirOutput(root, name)
+	driver := "a9479d7c22dbe82085d58f275f1d94aa1b9caab62b8d5507762a10a3696a4e4b"
+	if name == "dedup" {
+		driver = "26238b8e57489ab613d5053aa9435948813268e8f018e38b3f07487f284f082c"
+		rundirRead(filepath.Join(root, name+".out"), "a8c8704687490f20e1992b9d6a9578237617ebd0894ee14f5682acea27e3845a")
+	} else {
+		requireAbsentRundirOutput(root, name)
+	}
+	rundirRead(filepath.Join(root, name+".go"), driver)
 	dir := filepath.Join(root, name+".dir")
 	actual, err := filepath.EvalSymlinks(dir)
 	if err != nil || actual != dir {

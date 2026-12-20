@@ -30,12 +30,17 @@ def stage(root, output, selection, frozen):
         if CASE.fullmatch(name) is None or name not in frozen["cases"]:
             raise ValueError(f"case not in pinned cohort: {name}")
         cfg = frozen["cases"][name]
-        try:
-            (src / f"{name}.out").lstat()
-        except FileNotFoundError:
-            pass
+        expected_out = src / f"{name}.out"
+        expected_stderr = None
+        if "stderr" in cfg:
+            expected_stderr = inspect(expected_out, cfg["stderr"])
         else:
-            raise ValueError(f"{name}: this cohort requires the expected-output sibling to be absent")
+            try:
+                expected_out.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise ValueError(f"{name}: this cohort requires the expected-output sibling to be absent")
         driver = inspect(src / f"{name}.go", cfg["driver"])
         if not driver.startswith(b"// rundir\n\n"):
             raise ValueError(f"{name}: only exact unflagged rundir is implemented")
@@ -75,6 +80,8 @@ def stage(root, output, selection, frozen):
         dest = output / f"{name}.dir"
         dest.mkdir()
         (output / f"{name}.go").write_bytes(driver)
+        if expected_stderr is not None:
+            (output / f"{name}.out").write_bytes(expected_stderr)
         for f, data in payloads.items():
             (dest / f).write_bytes(data)
         plans[name] = {
@@ -83,6 +90,7 @@ def stage(root, output, selection, frozen):
             "flags": [],
             "single_file_packages": False,
             "driver_git_blob": cfg["driver"],
+            **({"expected_stderr_git_blob": cfg["stderr"]} if expected_stderr is not None else {}),
             "packages": packages,
         }
     return plans
@@ -143,8 +151,9 @@ def verify_native_bytes(go, output, plans, env, temp):
         result = subprocess.run([str(stage/"a.exe")], cwd=stage, env=env, capture_output=True, timeout=90)
         (output/f"{name}.stdout").write_bytes(result.stdout)
         (output/f"{name}.stderr").write_bytes(result.stderr)
-        if result.returncode != 0 or result.stdout or result.stderr:
-            raise RuntimeError(f"{name}: unexpected native status or nonempty output")
+        expected_stderr = (output / f"{name}.out").read_bytes() if "expected_stderr_git_blob" in plan else b""
+        if result.returncode != 0 or result.stdout or result.stderr != expected_stderr:
+            raise RuntimeError(f"{name}: unexpected native status or output")
 
 def main():
     ap = argparse.ArgumentParser()
