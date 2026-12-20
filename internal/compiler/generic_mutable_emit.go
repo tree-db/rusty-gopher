@@ -17,9 +17,6 @@ func (c *Compiler) collectMutableRecords() {
 	c.mutableRecordNames = map[*types.Named]*mutableRecordPlan{}
 	c.mutableRecordMethods = map[*ast.FuncDecl]*mutableRecordPlan{}
 	c.mutableRecordCtors = map[*types.Func]*mutableRecordPlan{}
-	if c.heapClasses == "" {
-		return // Preserve existing default slice capacity behavior.
-	}
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		if c.testOnly[k] {
@@ -40,7 +37,7 @@ func (c *Compiler) collectMutableRecords() {
 						continue
 					}
 					m := discoverMutableRecord(p, spec)
-					if m == nil || !closeMutableRecord(p, m) {
+					if m == nil || (!m.scalarField && c.heapClasses == "") || !closeMutableRecord(p, m) {
 						continue
 					}
 					// This first ABI is production-only: neither a
@@ -153,6 +150,7 @@ func (e Emitter) mutableFunctionRust(f *ast.FuncDecl, m *mutableRecordPlan, arg 
 	})
 	q.Info = &info
 	e.p = &q
+	e.mutableScalarFieldEmission = m.scalarField
 	code, _ := e.fun(f)
 	return code, public
 }
