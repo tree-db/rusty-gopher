@@ -171,6 +171,7 @@ type Compiler struct {
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
 	recursiveScalarAny bool
+	ordinaryAnyPackages map[*types.Package]bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
 	recursiveAnyCallbackParams map[*types.Var]bool
 	usesBorrowedParseHex bool
@@ -1350,6 +1351,7 @@ type Emitter struct {
 	shortCalls *readableShortCalls
 	recursiveAnyClosureBody bool
 	closedScalarSwitches *closedScalarSwitchPlan
+	ordinaryAnyGuardedAssertion *ast.TypeAssertExpr
 	pathDotReturn *ast.ReturnStmt
 	pathDotParam *types.Var
 	checkedPointerValueMethods bool
@@ -1666,6 +1668,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
 	if e.recursiveAnyType(t) {
 		return recursiveScalarAnyRustType
+	}
+	if e.ordinaryAnyType(t) {
+		return ordinaryAnyRustType
 	}
 	if e.linkedIntListType(t) {
 		return linkedIntListRustType
@@ -1988,6 +1993,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 	}
 	want = e.actualType(want)
+	if code := e.ordinaryAnyBox(x, want); code != "" {
+		return code
+	}
 	if code := e.recursiveAnyBox(x, want); code != "" {
 		return code
 	}
@@ -2094,6 +2102,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.TypeAssertExpr:
+		if e.ordinaryAnyType(e.p.Info.TypeOf(n.X)) {
+			if e.ordinaryAnyGuardedAssertion != n {
+				e.reject(n, "ordinary closed any assertion requires an unchanged singleton type-switch witness")
+			}
+			return "(*_g_case_value).clone()"
+		}
 		if code := e.readerByteAssertion(n); code != "" {
 			return code
 		}
@@ -2703,6 +2717,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.ordinaryAnyFmt(n, "Sprint"); code != "" {
+			return code
+		}
 		if code := e.emitBorrowedRuneCount(n); code != "" {
 			return code
 		}
@@ -3098,7 +3115,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				return code
 			}
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
-			if e.recursiveAnyType(dst) {
+			if e.recursiveAnyType(dst) || e.ordinaryAnyType(dst) {
 				return e.eval(n.Args[0], dst)
 			}
 			if e.plainAliasConversion(n, dst, src) {
@@ -4063,6 +4080,9 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 			if e.recursiveAnyType(target) && !e.recursiveAnyType(t.At(i).Type()) {
 				e.reject(n, "tuple conversion to a scalar recursive payload requires separate assignments")
 			}
+			if e.ordinaryAnyType(target) && !e.ordinaryAnyType(t.At(i).Type()) {
+				e.reject(n, "tuple conversion to ordinary closed any requires separate assignments")
+			}
 			if goError(target) && !goError(t.At(i).Type()) {
 				e.reject(n, "tuple conversion to Go error is not lowered")
 			}
@@ -4479,6 +4499,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		if out := e.emitEagerPushExampleStrings(n); out != "" {
 			return out
+		}
+		if call, ok := ast.Unparen(n.X).(*ast.CallExpr); ok {
+			if out := e.ordinaryAnyFmt(call, "Println"); out != "" {
+				return out
+			}
 		}
 		if out := e.recursiveAnyAssertPrintln(n); out != "" {
 			return out
@@ -4922,6 +4947,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		b.WriteString("}\n")
 		return b.String()
 	case *ast.TypeSwitchStmt:
+		if code := e.ordinaryAnyTypeSwitch(n, ret); code != "" {
+			return code
+		}
 		return e.errorTypeSwitch(n, ret)
 	case *ast.LabeledStmt:
 		return e.labeledLoop(n, ret)
@@ -5482,6 +5510,7 @@ func allowedImport(v string) bool {
 func (c *Compiler) emit() {
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
+	c.collectOrdinaryAnyPackages()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectByteReaderCapability()
@@ -5713,6 +5742,10 @@ func (c *Compiler) emit() {
 			top.WriteString("pub mod go_recursive_any;\n")
 			c.files["src/go_recursive_any.rs"] = recursiveScalarAnyRuntime()
 		}
+	}
+	if len(c.ordinaryAnyPackages) > 0 && !c.recursiveScalarAny {
+		top.WriteString("pub mod go_closed_any;\n")
+		c.files["src/go_closed_any.rs"] = recursiveScalarAnyRuntime()
 	}
 	c.emitNativeEpoch(&top)
 	c.emitLocalSwitchClock(&top)
