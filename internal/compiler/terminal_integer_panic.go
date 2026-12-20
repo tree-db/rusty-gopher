@@ -72,6 +72,23 @@ func (c *Compiler) collectTerminalIntegerPanics() {
 		if len(sites) == 0 {
 			return
 		}
+		// Every builtin panic in this command must have the same proved
+		// terminal boundary. Otherwise a mixed graph can reach the ordinary
+		// Rust fallback (different exit status and panic formatting).
+		for _, file := range p.Files {
+			mixed := false
+			ast.Inspect(file, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok && e.recoverBuiltin(call, "panic", 1) {
+					if _, proved := sites[call]; !proved {
+						mixed = true
+					}
+				}
+				return !mixed
+			})
+			if mixed {
+				return
+			}
+		}
 		if c.heapProfileName != "" || !c.literalNumericProfile() {
 			// Leave the sites on the existing unsupported builtin path
 			// outside the exact pinned terminal-format profile.

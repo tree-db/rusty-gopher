@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'audits/go-testdir-run/**'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-official-go-three-followups.sh'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
 permissions:

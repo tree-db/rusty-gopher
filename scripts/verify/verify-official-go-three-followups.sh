@@ -185,6 +185,31 @@ accept(){
 }
 accept "$d/panic/live" int-live 2
 accept "$d/panic/shadow" int-shadow 0
+# Both branches of a mixed payload graph are valid native Go, but the
+# integer-only terminal lowering must not admit either generated crate.
+for kind in int text; do
+  mkdir "$d/panic/mixed-$kind"
+  cp "$d/panic/live/go.mod" "$d/panic/mixed-$kind/go.mod"
+  if [[ $kind == int ]]; then choose=true; else choose=false; fi
+  cat >"$d/panic/mixed-$kind/main.go" <<GO
+package main
+func terminal(integer bool) {
+    if integer { panic(7) }
+    panic("text")
+}
+func main() { terminal($choose) }
+GO
+  refuse "$d/panic/mixed-$kind" "int-mixed-$kind"
+  grep -q 'unsupported builtin panic' "$dstdir/translate.stderr"
+  set +e
+  "$dstdir/go" >"$dstdir/go.stdout" 2>"$dstdir/go.stderr"; gs=$?
+  set -e
+  test "$gs" = 2
+  test ! -s "$dstdir/go.stdout"
+  if [[ $kind == int ]]; then msg=7; else msg=text; fi
+  printf 'panic: %s\n' "$msg" | cmp - "$dstdir/go.stderr"
+  printf 'matched native mixed-%s exit %s; translation atomically refused\n' "$kind" "$gs"
+done
 for k in defer dynamic imported recover unsigned; do refuse "$d/panic/$k" "int-$k"; done
 accept "$d/array/success" array-success 0
 for k in bounds reassign cross pointer slice value; do refuse "$d/array/$k" "array-$k"; done
