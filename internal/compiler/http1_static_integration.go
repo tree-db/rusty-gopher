@@ -13,7 +13,7 @@ const staticHTTP1Profile = "http1-static-hyper-v1"
 var http1StaticRuntime []byte
 
 //go:embed runtime/http1_backend.rs
-var http1StaticBackend []byte
+var http1StaticBackend string
 
 //go:embed runtime/profiles/http1-static-hyper-v1/Cargo.toml
 var http1StaticCargo []byte
@@ -56,5 +56,5 @@ func (c *Compiler) emitHTTP1Static(top *strings.Builder) {
 	top.WriteString("#[cfg(not(all(target_arch=\"x86_64\",target_os=\"linux\",target_env=\"gnu\")))] compile_error!(\"HTTP1 static profile requires Linux x86-64 GNU\");\n")
 	top.WriteString("pub mod go_http1;\n")
 	c.files["src/go_http1.rs"]=http1StaticRuntime
-	c.files["src/go_http1/backend.rs"]=http1StaticBackend
+	c.files["src/go_http1/backend.rs"]=[]byte(withStdoutSigpipe(http1StaticBackend))
 }
