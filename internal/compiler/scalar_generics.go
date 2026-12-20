@@ -143,6 +143,15 @@ func genericByteIndexParameter(p *Package, f *ast.FuncDecl, sig *types.Signature
 // Keep first-order bodies. Only the certified byte-indexed formal may have
 // compound value types after specialization. No generic call graph is inferred
 // inside a body and no escaping reference may cross a specialization.
+func (c *Compiler) officialEmptyGeneric(f *ast.FuncDecl, sig *types.Signature) bool {
+	if !c.officialRundir || f == nil || f.Body == nil || len(f.Body.List) != 0 ||
+		sig.Recv() != nil || sig.Params().Len() != 0 || sig.Results().Len() != 0 || sig.TypeParams().Len() != 1 {
+		return false
+	}
+	any, _ := types.Universe.Lookup("any").(*types.TypeName)
+	return any != nil && types.Identical(sig.TypeParams().At(0).Constraint(), any.Type())
+}
+
 func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	fn, ok := p.Info.Defs[f.Name].(*types.Func)
 	if !ok || f.Recv != nil || f.Body == nil || f.Name.Name == "_" {
@@ -190,7 +199,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 		return &genericDecl{node: f, pkg: p, origin: sig, scalarAddress: true}
 	}
 	layout := c.planABISize(p, f, sig)
-	if ast.IsExported(f.Name.Name) && layout == nil && !c.officialClosedScalar(sig) {
+	if ast.IsExported(f.Name.Name) && layout == nil && !c.officialClosedScalar(sig) && !c.officialEmptyGeneric(f, sig) {
 		c.bad(f.Pos(), "unsupported", "generic function must be a private local function with a body unless it has a certified Go ABI Sizeof body")
 	}
 	if c.testHelpers[fn] != nil {
@@ -430,7 +439,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin)) {
+								if gd := decls[fn]; gd != nil && (gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
 									id = q
 								}
 							}
@@ -487,7 +496,7 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
-						if gd == nil || (gd.pkg != p && !c.officialClosedScalar(gd.origin)) {
+						if gd == nil || (gd.pkg != p && !c.officialClosedScalar(gd.origin) && !c.officialEmptyGeneric(gd.node, gd.origin)) {
 							c.bad(id.Pos(), "unsupported", "generic calls require a selected private function in the same Go package")
 						}
 						direct[id] = true
