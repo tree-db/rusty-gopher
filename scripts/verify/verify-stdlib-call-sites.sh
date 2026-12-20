@@ -68,7 +68,7 @@ sortorder="$d/upstream/sortorder-edc3fa9"
 (cd "$sortorder"; sha256sum -c SHA256SUMS) >"$w/proof/sortorder-sources.log"
 translate "$compiler" "$sortorder" omit "$w/sortorder-off"
 translate "$compiler" "$sortorder" omit "$w/sortorder-on" --stdlib-calls
-diff -rq "$d/generated/sortorder" "$w/sortorder-off"
+diff -ru "$d/generated/sortorder" "$w/sortorder-off"
 diff -rq --exclude "$ledger" "$w/sortorder-off" "$w/sortorder-on"
 if [[ -n "$old" ]]; then
  translate "$old" "$sortorder" omit "$w/sortorder-before"
