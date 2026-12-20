@@ -1,0 +1,144 @@
+{
+  "source_sha256": "81bfd2af3e87cb6e301da147c2e6c70d3ef5e451ccc1085b345117df4eb05add",
+  "compiler_sha256": "c2d58110080bc054ac6d05dbd28341676319f7c4de89085cf82bbaec8ffa1ffd",
+  "baseline_sha256": null,
+  "observations": {
+    "tour": {
+      "go": {
+        "runs": 6,
+        "stdout_sha256": "2ba9eb3e2b89c6cdaa43e92ccf8d6fcbc64edeea4d52a32cc55eef3af51c142a"
+      },
+      "debug": {
+        "runs": 6,
+        "stdout_sha256": "2ba9eb3e2b89c6cdaa43e92ccf8d6fcbc64edeea4d52a32cc55eef3af51c142a"
+      },
+      "release": {
+        "runs": 6,
+        "stdout_sha256": "2ba9eb3e2b89c6cdaa43e92ccf8d6fcbc64edeea4d52a32cc55eef3af51c142a"
+      }
+    },
+    "held": {
+      "go": {
+        "runs": 6,
+        "stdout_sha256": "783cbb2072be11596725878622d0240ba0ee10c1bf71e64e049779e29bb498d6"
+      },
+      "debug": {
+        "runs": 6,
+        "stdout_sha256": "783cbb2072be11596725878622d0240ba0ee10c1bf71e64e049779e29bb498d6"
+      },
+      "release": {
+        "runs": 6,
+        "stdout_sha256": "783cbb2072be11596725878622d0240ba0ee10c1bf71e64e049779e29bb498d6"
+      }
+    },
+    "cancel-first": {
+      "go": {
+        "runs": 6,
+        "stdout_sha256": "f4b98e10f9573fe48a6ba10a6a18f00f89f00dd5c4a8b744e0dccfe333b2ce88"
+      },
+      "debug": {
+        "runs": 6,
+        "stdout_sha256": "f4b98e10f9573fe48a6ba10a6a18f00f89f00dd5c4a8b744e0dccfe333b2ce88"
+      },
+      "release": {
+        "runs": 6,
+        "stdout_sha256": "f4b98e10f9573fe48a6ba10a6a18f00f89f00dd5c4a8b744e0dccfe333b2ce88"
+      }
+    },
+    "one-item": {
+      "go": {
+        "runs": 6,
+        "stdout_sha256": "eca785c6c397fe3ddbc025edf6c480486a3d2a29ae4782fb9319f554c7f49928"
+      },
+      "debug": {
+        "runs": 6,
+        "stdout_sha256": "eca785c6c397fe3ddbc025edf6c480486a3d2a29ae4782fb9319f554c7f49928"
+      },
+      "release": {
+        "runs": 6,
+        "stdout_sha256": "eca785c6c397fe3ddbc025edf6c480486a3d2a29ae4782fb9319f554c7f49928"
+      }
+    },
+    "wrap": {
+      "go": {
+        "runs": 6,
+        "stdout_sha256": "b4b1fb09c8042a92e2f7bb95382ed0c0e25f20ab4ac00fa28fc0f0e7f862f915"
+      },
+      "debug": {
+        "runs": 6,
+        "stdout_sha256": "b4b1fb09c8042a92e2f7bb95382ed0c0e25f20ab4ac00fa28fc0f0e7f862f915"
+      },
+      "release": {
+        "runs": 6,
+        "stdout_sha256": "b4b1fb09c8042a92e2f7bb95382ed0c0e25f20ab4ac00fa28fc0f0e7f862f915"
+      }
+    }
+  },
+  "refusals": {
+    "buffered-both-ready": {
+      "code": "unsupported",
+      "path": "select.go",
+      "line": 4,
+      "column": 5,
+      "detail": "bounded channel proof: only fresh single local bindings are admitted"
+    },
+    "unbuffered-independent-readiness": {
+      "code": "unsupported",
+      "path": "select.go",
+      "line": 18,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "buffered-data": {
+      "code": "unsupported",
+      "path": "select.go",
+      "line": 18,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "buffered-cancel": {
+      "code": "unsupported",
+      "path": "select.go",
+      "line": 18,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "opposite-arm-extra-effect": {
+      "code": "unsupported",
+      "path": "select.go",
+      "line": 19,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "alternate-worker-side-effect": {
+      "code": "unsupported",
+      "path": "select.go",
+      "line": 18,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "effect-after-cancel": {
+      "code": "unsupported",
+      "path": "select.go",
+      "line": 18,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "select-default": {
+      "code": "unsupported",
+      "path": "select.go",
+      "line": 19,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    }
+  },
+  "competing_go_observations": {
+    "buffered-both-ready": [
+      "halt -3 15\n",
+      "halt 4 -3\n"
+    ],
+    "unbuffered-independent-readiness": [
+      "halt 4 -3\n"
+    ]
+  }
+}
