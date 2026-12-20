@@ -1,0 +1,23 @@
+package main
+import f "fmt"
+func emit(n int, out chan<- int) {
+    x, y := -9223372036854775807, 7
+    for i := -2; i < n; i++ {
+        out <- x+i
+        x, y = y, x*3-y
+    }
+    close(out)
+}
+func main() {
+    stream := make(chan int, 2)
+    go emit(9, stream)
+    for value := range stream { f.Println(value) }
+    value, valid := <-stream
+    f.Println("closed", value, valid)
+    zero := <-stream
+    f.Println("again", zero)
+    _, stillValid := <-stream
+    f.Println("blank", stillValid)
+    <-stream
+    for range stream { f.Println("unreachable") }
+}

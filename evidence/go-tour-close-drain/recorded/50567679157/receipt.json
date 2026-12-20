@@ -1,0 +1,114 @@
+{
+  "source_sha256": "13834e5cad745ad3128ab52d317cf0080ac6a4c22edbb8252dc8b442c32ae722",
+  "compiler_sha256": "3729a8b6c63798e8a3b845c08583dc1b34fbae4c1d0eebd2f49650d95aec04bb",
+  "baseline_sha256": null,
+  "observations": {
+    "tour": {
+      "go": {
+        "runs": 6,
+        "stdout_sha256": "356f8e5349048d902084bc657340d5c36c8f8bfdd82d587fad79c7933f602ad5"
+      },
+      "debug": {
+        "runs": 6,
+        "stdout_sha256": "356f8e5349048d902084bc657340d5c36c8f8bfdd82d587fad79c7933f602ad5"
+      },
+      "release": {
+        "runs": 6,
+        "stdout_sha256": "356f8e5349048d902084bc657340d5c36c8f8bfdd82d587fad79c7933f602ad5"
+      }
+    },
+    "buffered": {
+      "go": {
+        "runs": 6,
+        "stdout_sha256": "5c534b48cb7fa627933139f6c2d9604a4e25035733e4288686a7663b51f93f06"
+      },
+      "debug": {
+        "runs": 6,
+        "stdout_sha256": "5c534b48cb7fa627933139f6c2d9604a4e25035733e4288686a7663b51f93f06"
+      },
+      "release": {
+        "runs": 6,
+        "stdout_sha256": "5c534b48cb7fa627933139f6c2d9604a4e25035733e4288686a7663b51f93f06"
+      }
+    },
+    "rendezvous": {
+      "go": {
+        "runs": 6,
+        "stdout_sha256": "5c534b48cb7fa627933139f6c2d9604a4e25035733e4288686a7663b51f93f06"
+      },
+      "debug": {
+        "runs": 6,
+        "stdout_sha256": "5c534b48cb7fa627933139f6c2d9604a4e25035733e4288686a7663b51f93f06"
+      },
+      "release": {
+        "runs": 6,
+        "stdout_sha256": "5c534b48cb7fa627933139f6c2d9604a4e25035733e4288686a7663b51f93f06"
+      }
+    },
+    "empty": {
+      "go": {
+        "runs": 6,
+        "stdout_sha256": "91ae2ab4dd42ce0b0965c29a8fe996c38e27bcfa8587798a2080771a9c49119a"
+      },
+      "debug": {
+        "runs": 6,
+        "stdout_sha256": "91ae2ab4dd42ce0b0965c29a8fe996c38e27bcfa8587798a2080771a9c49119a"
+      },
+      "release": {
+        "runs": 6,
+        "stdout_sha256": "91ae2ab4dd42ce0b0965c29a8fe996c38e27bcfa8587798a2080771a9c49119a"
+      }
+    }
+  },
+  "refusals": {
+    "missing-close": {
+      "code": "unsupported",
+      "path": "range-and-close.go",
+      "line": 13,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "double-close": {
+      "code": "unsupported",
+      "path": "range-and-close.go",
+      "line": 13,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "extra-send": {
+      "code": "unsupported",
+      "path": "range-and-close.go",
+      "line": 13,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "write-bound": {
+      "code": "unsupported",
+      "path": "range-and-close.go",
+      "line": 13,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "receiver-may-leave": {
+      "code": "unsupported",
+      "path": "range-and-close.go",
+      "line": 13,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "dynamic-count": {
+      "code": "unsupported",
+      "path": "range-and-close.go",
+      "line": 13,
+      "column": 5,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    },
+    "unproved-alias": {
+      "code": "unsupported",
+      "path": "range-and-close.go",
+      "line": 13,
+      "column": 22,
+      "detail": "bounded channel proof: unsupported control flow or potential channel escape"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+   Compiling go2rust-output v0.0.0 (/home/runner/work/_temp/rusty-utf8-original.u9zuY1Ou/evidence/native)
+    Finished `test` profile [unoptimized] target(s) in 0.53s
+     Running unittests src/lib.rs (/home/runner/work/_temp/rusty-utf8-original.u9zuY1Ou/tmp/tmp.w1gWTv4v5G/target/debug/deps/go2rust_output-2db6d503d66a0d56)
+
+running 22 tests
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleAppendRune ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleDecodeLastRune ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleDecodeLastRuneInString ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleDecodeRuneInString ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleEncodeRune ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleEncodeRune_outOfRange ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleDecodeRune ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleFullRune ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleFullRuneInString ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleRuneCount ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleRuneCountInString ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleRuneLen ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleRuneStart ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleValid ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleValidRune ... ok
+test p_fe923f78972e0e76::f_88143e94a1b2ea9d::g_ExampleValidString ... ok
+test p_fe923f78972e0e76::f_fa34cb4bc9d73087::g_TestConstants ... ok
+test p_fe923f78972e0e76::f_fa34cb4bc9d73087::g_TestNegativeRune ... ok
+test p_fe923f78972e0e76::f_fa34cb4bc9d73087::g_TestRuneLen ... ok
+test p_fe923f78972e0e76::f_fa34cb4bc9d73087::g_TestAppendRune ... ok
+test p_fe923f78972e0e76::f_fa34cb4bc9d73087::g_TestValidRune ... ok
+test p_fe923f78972e0e76::f_fa34cb4bc9d73087::g_TestRuntimeConversion ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -176,6 +176,21 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		if d.diagnosticDecimalWidth != 0 || d.diagnosticHexPrecision != 0 {
 			e.reject(x, "scoped decimal width or hex precision needs an exact builtin integer; hex requires unsigned")
 		}
+		if diagnostics && d.verb == 'x' && d.sharp && types.Identical(typ, types.Typ[types.Int32]) {
+			e.c.usesRuneTestDiagnostics = true
+			fmt.Fprintf(&b, "{ use std::io::Write as _; let v:i32=%s; let mut width=%dusize; if v<0 { _g_error_line.push(b'-'); width=width.saturating_sub(1); } _g_error_line.extend_from_slice(b\"0x\"); write!(&mut _g_error_line,\"{:0width$x}\",v.unsigned_abs()).unwrap(); } ", y, d.sharpZeroPadding)
+			continue
+		}
+		if diagnostics && d.verb == 'x' && d.sharp && d.sharpZeroPadding == 0 && types.Identical(typ, types.Typ[types.String]) {
+			fmt.Fprintf(&b, "{ let raw=%s.bytes(); if !raw.is_empty() { _g_error_line.extend_from_slice(b\"0x\"); } let hex=b\"0123456789abcdef\"; for &v in raw { _g_error_line.push(hex[(v >> 4) as usize]); _g_error_line.push(hex[(v & 15) as usize]); } } ", y)
+			continue
+		}
+		if diagnostics && d.spacedHex {
+			if !goBytes(typ) { e.reject(x, "test % x requires exact byte slice") }
+			e.c.usesByteStringDiagnostics = true
+			fmt.Fprintf(&b, "%s.with_values(|bytes| { let hex=b\"0123456789abcdef\"; for (i, &v) in bytes.iter().enumerate() { if i != 0 { _g_error_line.push(b' '); } _g_error_line.push(hex[(v >> 4) as usize]); _g_error_line.push(hex[(v & 15) as usize]); } }); ", y)
+			continue
+		}
 		if diagnostics && d.sharpZeroPadding != 0 {
 			e.reject(x, "test prefixed padded hex requires an exact builtin unsigned integer other than uintptr")
 		}
@@ -276,6 +291,10 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				e.reject(x, "format %#U requires a builtin integer other than uintptr")
 			}
 			e.basic(typ, x)
+			if d.plainUnicode {
+				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line,\"U+{:04X}\",%s as u64).unwrap(); } ", y)
+				continue
+			}
 			e.c.usesSharpUnicode = true
 			fmt.Fprintf(&b, "crate::go_string::append_sharp_unicode(&mut _g_error_line, %s as u64); ", y)
 			continue

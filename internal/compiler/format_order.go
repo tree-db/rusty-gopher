@@ -31,6 +31,8 @@ func fixedBinary64Verb(f string, at int) (end, precision int, issue string) {
 }
 
 type formatDirective struct {
+	plainUnicode bool
+	spacedHex bool
 	end, precision         int
 	verb                   byte
 	binaryWidth            int
@@ -50,6 +52,12 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	}
 	if f[at] == '#' && at+1 < len(f) && f[at+1] == 'U' {
 		return formatDirective{end: at + 1, verb: 'U'}, ""
+	}
+	if diagnostics && f[at] == 'U' {
+		return formatDirective{end: at, verb: 'U', plainUnicode: true}, ""
+	}
+	if diagnostics && f[at] == ' ' && at+1 < len(f) && f[at+1] == 'x' {
+		return formatDirective{end: at + 1, verb: 'x', spacedHex: true}, ""
 	}
 	if diagnostics && f[at] == '#' && at+1 < len(f) && (f[at+1] == 'x' || f[at+1] == 'v' || f[at+1] == 'q') {
 		return formatDirective{end: at + 1, verb: f[at+1], sharp: true}, ""

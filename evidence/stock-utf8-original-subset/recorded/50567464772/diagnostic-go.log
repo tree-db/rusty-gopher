@@ -1,0 +1,9 @@
+=== RUN   TestSignedAndRawDiagnostics
+    diagnostics_test.go:8: DIAG: sharp=-0x7/-0x80000000/0x7fffffff/0x0/0x10ffff
+    diagnostics_test.go:9: DIAG: padded=-0x007/-0x80000000/0x7fffffff/0x0000/0x10ffff
+    diagnostics_test.go:10: DIAG: unicode=U+FFFFFFFFFFFFFFF9/U+FFFFFFFF80000000/U+7FFFFFFF/U+0000/U+10FFFF
+    diagnostics_test.go:12: DIAG: raw=0x00ff41//00 ff 41/
+--- FAIL: TestSignedAndRawDiagnostics (0.00s)
+FAIL
+FAIL	example.invalid/utf-diagnostics	0.002s
+FAIL
