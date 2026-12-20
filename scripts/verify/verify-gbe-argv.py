@@ -41,8 +41,11 @@ def main():
                GOOS="linux",GOARCH="amd64",GOAMD64="v1",CGO_ENABLED="0",GOMAXPROCS="1",GOTELEMETRY="off")
     if h:=os.environ.get("RG_PROCESS_INPUT_GOCACHEPROG"):env["GOCACHEPROG"]=h
     assert run(("go","version"),env).stdout.strip()==b"go version go1.26.3 linux/amd64"
-    rust=Path(run(("rustc","--print","sysroot"),env).stdout.decode().strip())/"bin"
-    assert run((rust/"rustc","--version"),env).stdout.split()[1]==b"1.93.1"
+    # Keep the runner's rustup selection for discovery, then use real binaries
+    # inside the Go-free runtime PATH below.
+    rust=Path(run(("rustc","--print","sysroot"),os.environ).stdout.decode().strip())/"bin"
+    rust_version=run((rust/"rustc","--version"),env).stdout.strip()
+    assert rust_version.split()[1:2]==[b"1.93.1"],(rust,rust_version)
     leaf=up/"examples"/"command-line-arguments"/FILE
     raw=leaf.read_bytes()
     assert sha(raw)==SHA and run(("git","hash-object","--no-filters",leaf),env).stdout.strip().decode()==BLOB
