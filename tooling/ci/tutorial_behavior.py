@@ -23,11 +23,13 @@ CASES = {
 }
 PROFILES = ("go", "debug", "release")
 TRIALS = 2
-WAITGROUP_OBSERVED_MIN_NS = 980_000_000
-WAITGROUP_QUIET_MIN_NS = 950_000_000
-WAITGROUP_POLL_NS = 5_000_000
-WAITGROUP_DEADLINE_NS = 12_000_000_000
-WAITGROUP_STREAM_CAP = 4096
+OBSERVED_MIN_NS = 980_000_000
+QUIET_MIN_NS = 950_000_000
+POLL_NS = 5_000_000
+PROCESS_DEADLINE_NS = 12_000_000_000
+STREAM_CAP = 4096
+CHANNEL_PREFIX = b"working..."
+CHANNEL_DEADLINE_NS = 5_000_000_000
 
 
 def digest(data):
@@ -55,11 +57,15 @@ def pinned_rustc(wrapper, cwd, env, expected_version, expected_sha):
     return rust
 
 
-def capture_waitgroups(command, cwd, env):
-    """Read small pipes live and time each complete stdout line with one monotonic clock."""
+def capture_timed_output(command, cwd, env, slug):
+    """Read small pipes live and time the expected stdout boundaries."""
+    if slug not in CASES:
+        raise ValueError(f"{slug}: not a timed tutorial")
     begin = time.monotonic_ns()
-    deadline = begin + WAITGROUP_DEADLINE_NS
+    prefix = CHANNEL_PREFIX if slug == "channel-synchronization" else b""
+    deadline = begin + (CHANNEL_DEADLINE_NS if prefix else PROCESS_DEADLINE_NS)
     observations = []
+    timing = {"stdout_line_observations_ns": observations}
     last_quiet = 0
     with subprocess.Popen(list(map(str, command)), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
@@ -73,8 +79,8 @@ def capture_waitgroups(command, cwd, env):
                     probe = time.monotonic_ns()
                     remaining = deadline - probe
                     if remaining <= 0:
-                        raise ValueError("waitgroups: stream deadline exceeded")
-                    poll = watch.select(min(remaining, WAITGROUP_POLL_NS)/1e9)
+                        raise ValueError(f"{slug}: stream deadline exceeded")
+                    poll = watch.select(min(remaining, POLL_NS)/1e9)
                     if not poll and child.stdout.fileno() in watch.get_map():
                         # A silent select interval is a lower bound only at
                         # its entry, not after the parent may have been descheduled.
@@ -82,19 +88,22 @@ def capture_waitgroups(command, cwd, env):
                     for key, _ in poll:
                         pipe = key.fileobj
                         buffer = outputs[pipe]
-                        part = os.read(key.fd, WAITGROUP_STREAM_CAP + 1 - len(buffer))
+                        part = os.read(key.fd, STREAM_CAP + 1 - len(buffer))
                         observed = time.monotonic_ns() - begin
                         if not part:
                             watch.unregister(pipe)
                             continue
+                        before = len(buffer)
                         buffer.extend(part)
-                        if len(buffer) > WAITGROUP_STREAM_CAP:
-                            raise ValueError("waitgroups: bounded transcript exceeded")
+                        if len(buffer) > STREAM_CAP:
+                            raise ValueError(f"{slug}: bounded transcript exceeded")
                         if pipe is child.stdout:
+                            if prefix and before < len(prefix) <= len(buffer) and buffer.startswith(prefix):
+                                timing["stdout_prefix_observation_ns"] = [observed, last_quiet]
                             observations.extend([[observed, last_quiet] for _ in range(part.count(b"\n"))])
             remaining = deadline - time.monotonic_ns()
             if remaining <= 0:
-                raise ValueError("waitgroups: process deadline exceeded")
+                raise ValueError(f"{slug}: process deadline exceeded")
             status = child.wait(timeout=remaining/1e9)
         except BaseException:
             try:
@@ -103,41 +112,69 @@ def capture_waitgroups(command, cwd, env):
                 pass
             raise
         elapsed = time.monotonic_ns() - begin
-        return status, bytes(outputs[child.stdout]), bytes(outputs[child.stderr]), elapsed, observations
+        return status, bytes(outputs[child.stdout]), bytes(outputs[child.stderr]), elapsed, timing
 
 
-def validate_waitgroup_timing(stdout, observations, elapsed):
-    """Bind a receipt to all five per-worker delays in its raw transcript order."""
-    lines = stdout.splitlines(keepends=True)
-    if not isinstance(observations, list) or len(observations) != len(lines) or len(lines) != 10:
-        raise ValueError("waitgroups: missing or incomplete per-line timing evidence")
-    starts, completed = {}, set()
+def validate_observations(slug, samples, elapsed):
     observed_before = quiet_before = 0
-    for line, pair in zip(lines, observations):
-        if (not isinstance(pair, list) or len(pair) != 2 or any(type(x) is not int for x in pair)):
-            raise ValueError("waitgroups: invalid per-line timing evidence")
+    for pair in samples:
+        if not isinstance(pair, list) or len(pair) != 2 or any(type(x) is not int for x in pair):
+            raise ValueError(f"{slug}: invalid per-output timing evidence")
         observed, quiet = pair
         if not (0 <= quiet_before <= quiet <= observed <= elapsed and observed_before <= observed):
-            raise ValueError("waitgroups: invalid monotonic observation bounds")
+            raise ValueError(f"{slug}: invalid monotonic observation bounds")
         observed_before, quiet_before = observed, quiet
-        match = re.fullmatch(rb"Worker ([1-5]) (starting|done)\n", line)
-        if not match:
-            raise ValueError(f"waitgroups: unexpected timing line {line!r}")
-        worker, event = int(match[1]), match[2]
-        if event == b"starting":
-            if worker in starts:
-                raise ValueError(f"waitgroups: duplicate start for worker {worker}")
-            starts[worker] = observed
+
+
+def require_delay(slug, label, start, finish):
+    observed_delay, quiet_delay = finish[0] - start, finish[1] - start
+    if observed_delay < OBSERVED_MIN_NS or quiet_delay < QUIET_MIN_NS:
+        raise ValueError(f"{slug}: {label} completed too soon or without a timely quiet observation "
+                         f"(observed {observed_delay} ns, quiet {quiet_delay} ns)")
+
+
+def validate_causal_timing(slug, stdout, timing, elapsed):
+    """Revalidate monotonic receipt boundaries against the raw original transcript."""
+    lines = stdout.splitlines(keepends=True)
+    samples = timing.get("stdout_line_observations_ns")
+    expected_lines = 1 if slug == "channel-synchronization" else 10
+    if not isinstance(samples, list) or len(samples) != len(lines) or len(lines) != expected_lines:
+        raise ValueError(f"{slug}: missing or incomplete per-line timing evidence")
+    if slug == "channel-synchronization":
+        prefix = timing.get("stdout_prefix_observation_ns")
+        if prefix is None or stdout != CHANNEL_PREFIX + b"done\n":
+            raise ValueError(f"{slug}: missing opening prefix timing evidence")
+        validate_observations(slug, [prefix, samples[0]], elapsed)
+        require_delay(slug, "opening prefix", prefix[0], samples[0])
+        return
+    validate_observations(slug, samples, elapsed)
+    starts, completed = {}, set()
+    for line, pair in zip(lines, samples):
+        if slug == "waitgroups":
+            match = re.fullmatch(rb"Worker ([1-5]) (starting|done)\n", line)
+            if not match:
+                raise ValueError(f"{slug}: unexpected timing line {line!r}")
+            worker = job = int(match[1])
+            starting, label = (match[2] == b"starting"), f"worker {worker}"
+        elif slug == "worker-pools":
+            match = re.fullmatch(rb"worker ([1-3]) (started  job|finished job) ([1-5])\n", line)
+            if not match:
+                raise ValueError(f"{slug}: unexpected timing line {line!r}")
+            worker, job = int(match[1]), int(match[3])
+            starting, label = (match[2] == b"started  job"), f"job {job} on worker {worker}"
         else:
-            if worker not in starts or worker in completed:
-                raise ValueError(f"waitgroups: completion not causal for worker {worker}")
-            observed_delay, quiet_delay = observed - starts[worker], quiet - starts[worker]
-            if observed_delay < WAITGROUP_OBSERVED_MIN_NS or quiet_delay < WAITGROUP_QUIET_MIN_NS:
-                raise ValueError(f"waitgroups: worker {worker} completed too soon or without a timely "
-                                 f"quiet observation (observed {observed_delay} ns, quiet {quiet_delay} ns)")
-            completed.add(worker)
+            raise ValueError(f"{slug}: not a timed tutorial")
+        if starting:
+            if job in starts:
+                raise ValueError(f"{slug}: duplicate start for {label}")
+            starts[job] = (worker, pair[0])
+        else:
+            if job not in starts or job in completed or starts[job][0] != worker:
+                raise ValueError(f"{slug}: completion not causal for {label}")
+            require_delay(slug, label, starts[job][1], pair)
+            completed.add(job)
     if completed != set(range(1, 6)):
-        raise ValueError("waitgroups: incomplete worker timing evidence")
+        raise ValueError(f"{slug}: incomplete worker/job timing evidence")
 
 
 def replay(upstream, compiler, expected, output):
@@ -218,17 +255,7 @@ def replay(upstream, compiler, expected, output):
                             link = ("--extern", f"go2rust_output={lib}")
                         checked_run((*args, *link, gen/"src/main.rs", "-o", exe), scratch, rust_env)
                     for trial in range(TRIALS):
-                        timing = {}
-                        if slug == "waitgroups":
-                            status, stdout, stderr, elapsed, observations = capture_waitgroups((exe,), scratch, native)
-                            timing["stdout_line_observations_ns"] = observations
-                        else:
-                            begin = time.monotonic_ns()
-                            status, stdout, stderr = (
-                                timed["observe_open_prefix"](exe, scratch, native)
-                                if slug == "channel-synchronization" else
-                                timed["run"]((exe,), scratch, native, sec=12, expect=False))
-                            elapsed = time.monotonic_ns() - begin
+                        status, stdout, stderr, elapsed, timing = capture_timed_output((exe,), scratch, native, slug)
                         stem = f"{profile}.{trial}"
                         (transcript/f"{stem}.stdout").write_bytes(stdout)
                         (transcript/f"{stem}.stderr").write_bytes(stderr)
@@ -238,8 +265,7 @@ def replay(upstream, compiler, expected, output):
                             pools["trace"](stdout, False, elapsed)
                         else:
                             timed["observe"](slug, (status, stdout, stderr), elapsed/1e9)
-                            if slug == "waitgroups":
-                                validate_waitgroup_timing(stdout, timing["stdout_line_observations_ns"], elapsed)
+                        validate_causal_timing(slug, stdout, timing, elapsed)
                         row = dict(id=slug, oracle=oracle, profile=profile, trial=trial,
                                    source_sha256=source_sha, git_blob=blob, upstream=PIN,
                                    compiler_sha256=expected, exit=status, elapsed_ns=elapsed,

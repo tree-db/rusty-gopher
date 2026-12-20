@@ -128,11 +128,8 @@ def tutorial_behavior(out, admitted, broad_exact):
             require(not err, f"{key}: unexpected stderr")
             pools["trace"](raw, False, row["elapsed_ns"])
         else:
-            # The live replay also verifies the separately observable prefix for
-            # Channel Synchronization; a post-run transcript cannot prove that edge.
             timed["observe"](slug, (row["exit"], raw, err), row["elapsed_ns"]/1e9)
-            if slug == "waitgroups":
-                replay["validate_waitgroup_timing"](raw, row.get("stdout_line_observations_ns"), row["elapsed_ns"])
+        replay["validate_causal_timing"](slug, raw, row, row["elapsed_ns"])
     require(seen == expected, f"missing causal Rust or Go trials: {sorted(expected-seen)}")
     runtime = allowed | set(cases)
     report = {"cohort": 85, "scope": "no-input exact and causal; input-aware union is runtime-union.json",

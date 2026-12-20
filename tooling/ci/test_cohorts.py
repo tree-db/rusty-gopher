@@ -295,15 +295,60 @@ print("Worker 2 starting", flush=True)
 print("Worker 2 done", flush=True)
 """
         with tempfile.TemporaryDirectory() as d:
-            run = replay["capture_waitgroups"]
-            status, out, err, elapsed, events = run((sys.executable, "-c", child), Path(d), {})
+            run = replay["capture_timed_output"]
+            status, out, err, elapsed, events = run((sys.executable, "-c", child), Path(d), {}, "waitgroups")
             timed["observe"]("waitgroups", (status, out, err), elapsed/1e9)
             late = out.splitlines().index(b"Worker 2 starting")
-            self.assertGreater(events[late][0], 980_000_000)
+            self.assertGreater(events["stdout_line_observations_ns"][late][0], 980_000_000)
             with self.assertRaisesRegex(ValueError, "worker 2 completed too soon"):
-                replay["validate_waitgroup_timing"](out, events, elapsed)
+                replay["validate_causal_timing"]("waitgroups", out, events, elapsed)
             with self.assertRaisesRegex(ValueError, "bounded transcript exceeded"):
-                run((sys.executable, "-c", "print('x'*5000)"), Path(d), {})
+                run((sys.executable, "-c", "print('x'*5000)"), Path(d), {}, "waitgroups")
+
+    def test_worker_pool_delayed_launch_cannot_replace_five_job_delays(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        pools = runpy.run_path(str(m.ROOT/"scripts/verify/verify-native-worker-pool.py"))
+        child = """import time
+time.sleep(2.04)
+for job, worker in enumerate((1, 2, 3, 1, 2), 1):
+    print(f"worker {worker} started  job {job}", flush=True)
+    print(f"worker {worker} finished job {job}", flush=True)
+"""
+        with tempfile.TemporaryDirectory() as d:
+            status, out, err, elapsed, events = replay["capture_timed_output"](
+                (sys.executable, "-c", child), Path(d), {}, "worker-pools")
+            self.assertEqual((status, err), (0, b""))
+            pools["trace"](out, False, elapsed)
+            self.assertGreater(events["stdout_line_observations_ns"][0][0], 1_980_000_000)
+            with self.assertRaisesRegex(ValueError, "job 1 on worker 1 completed too soon"):
+                replay["validate_causal_timing"]("worker-pools", out, events, elapsed)
+
+    def test_channel_delayed_prefix_cannot_replace_the_following_wait(self):
+        replay = runpy.run_path(str(p.with_name("tutorial_behavior.py")))
+        timed = runpy.run_path(str(m.ROOT/"scripts/verify/verify-timed-workers.py"))
+        child = """import time
+time.sleep(1.04)
+print("working...", end="", flush=True)
+time.sleep(0.25)
+print("done", flush=True)
+"""
+        with tempfile.TemporaryDirectory() as d:
+            # Old live prefix proof accepts that it was visible, even though
+            # nearly all elapsed time happened before the opening text.
+            path = Path(d)/"child.py"
+            path.write_text(f"#!{sys.executable}\n"+child)
+            path.chmod(0o755)
+            start = replay["time"].monotonic_ns()
+            result = timed["observe_open_prefix"](path, Path(d), {})
+            timed["observe"]("channel-synchronization", result, (replay["time"].monotonic_ns()-start)/1e9)
+            status, out, err, elapsed, events = replay["capture_timed_output"](
+                (path,), Path(d), {}, "channel-synchronization")
+            self.assertEqual((status, out, err), result)
+            prefix = events["stdout_prefix_observation_ns"][0]
+            self.assertGreater(prefix, 980_000_000)
+            self.assertGreater(events["stdout_line_observations_ns"][0][0], prefix)
+            with self.assertRaisesRegex(ValueError, "opening prefix completed too soon"):
+                replay["validate_causal_timing"]("channel-synchronization", out, events, elapsed)
 
     def test_causal_rows_require_each_profile_and_preserve_order_checks(self):
         # Drive the current report reader with a real frozen identity set.
@@ -356,6 +401,14 @@ print("Worker 2 done", flush=True)
             for row in behavior_rows:
                 if row["id"] == "waitgroups":
                     row["stdout_line_observations_ns"] = good_times
+                elif row["id"] == "channel-synchronization":
+                    row["stdout_prefix_observation_ns"] = [1_000_000, 0]
+                    row["stdout_line_observations_ns"] = [[1_004_000_000, 998_000_000]]
+                else:
+                    row["stdout_line_observations_ns"] = [
+                        [i*1_100_000_000+seen, i*1_100_000_000+quiet]
+                        for i in range(5)
+                        for seen, quiet in ((1_000_000, 0), (1_004_000_000, 998_000_000))]
 
             def write_rows(rows):
                 (out/"behavior/behavior.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
@@ -388,6 +441,19 @@ print("Worker 2 done", flush=True)
                 with self.assertRaisesRegex(ValueError, "worker 1 completed too soon"):
                     m.tutorial_behavior(out, admitted, {"hello-world"})
             changed["stdout_line_observations_ns"] = good_times
+            channel = next(r for r in behavior_rows if r["id"] == "channel-synchronization")
+            prior = channel.pop("stdout_prefix_observation_ns")
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "missing opening prefix timing"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            channel["stdout_prefix_observation_ns"] = prior
+            pool = next(r for r in behavior_rows if r["id"] == "worker-pools")
+            prior = pool["stdout_line_observations_ns"]
+            pool["stdout_line_observations_ns"] = [prior[0], [45_000_000, 30_000_000], *prior[2:]]
+            write_rows(behavior_rows)
+            with self.assertRaisesRegex(ValueError, "job 1 on worker 1 completed too soon"):
+                m.tutorial_behavior(out, admitted, {"hello-world"})
+            pool["stdout_line_observations_ns"] = prior
             stdout = native["waitgroups"].splitlines(keepends=True)
             stdout[0], stdout[5] = stdout[5], stdout[0]
             changed.update(write_streams("behavior", "waitgroups", f"{changed['profile']}.{changed['trial']}",
