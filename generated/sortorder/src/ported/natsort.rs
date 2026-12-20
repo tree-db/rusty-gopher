@@ -30,7 +30,7 @@ let mut g_idx2: i64 = _gr1;
 {
 'go_loop_1879: while ((g_idx1 < ((g_str1).clone()).len() as i64) && (g_idx2 < ((g_str2).clone()).len() as i64)) {
 'go_body_1879: {
-let (_gr0, _gr1) = (((g_str1).clone()).get(usize::try_from(g_idx1).expect("slice bound out of range")), ((g_str2).clone()).get(usize::try_from(g_idx2).expect("slice bound out of range")));
+let (_gr0, _gr1) = (g_str1.get(usize::try_from(g_idx1).expect("slice bound out of range")), g_str2.get(usize::try_from(g_idx2).expect("slice bound out of range")));
 let mut g_c1: u8 = _gr0;
 let mut g_c2: u8 = _gr1;
 let (_gr0, _gr1) = (crate::p_6595d9225263b85c::g_isDigit(g_c1), crate::p_6595d9225263b85c::g_isDigit(g_c2));
@@ -58,14 +58,14 @@ break 'go_switch_2000;
 }
 {
 {
-'go_loop_2707: while ((g_idx1 < ((g_str1).clone()).len() as i64) && (((g_str1).clone()).get(usize::try_from(g_idx1).expect("slice bound out of range")) == (48u8))) {
+'go_loop_2707: while ((g_idx1 < ((g_str1).clone()).len() as i64) && (g_str1.get(usize::try_from(g_idx1).expect("slice bound out of range")) == (48u8))) {
 'go_body_2707: {
 }
 g_idx1 = g_idx1.wrapping_add(1i64);
 }
 }
 {
-'go_loop_2769: while ((g_idx2 < ((g_str2).clone()).len() as i64) && (((g_str2).clone()).get(usize::try_from(g_idx2).expect("slice bound out of range")) == (48u8))) {
+'go_loop_2769: while ((g_idx2 < ((g_str2).clone()).len() as i64) && (g_str2.get(usize::try_from(g_idx2).expect("slice bound out of range")) == (48u8))) {
 'go_body_2769: {
 }
 g_idx2 = g_idx2.wrapping_add(1i64);
@@ -75,14 +75,14 @@ let (_gr0, _gr1) = (g_idx1, g_idx2);
 let mut g_nonZero1: i64 = _gr0;
 let mut g_nonZero2: i64 = _gr1;
 {
-'go_loop_2889: while ((g_idx1 < ((g_str1).clone()).len() as i64) && crate::p_6595d9225263b85c::g_isDigit(((g_str1).clone()).get(usize::try_from(g_idx1).expect("slice bound out of range")))) {
+'go_loop_2889: while ((g_idx1 < ((g_str1).clone()).len() as i64) && crate::p_6595d9225263b85c::g_isDigit(g_str1.get(usize::try_from(g_idx1).expect("slice bound out of range")))) {
 'go_body_2889: {
 }
 g_idx1 = g_idx1.wrapping_add(1i64);
 }
 }
 {
-'go_loop_2953: while ((g_idx2 < ((g_str2).clone()).len() as i64) && crate::p_6595d9225263b85c::g_isDigit(((g_str2).clone()).get(usize::try_from(g_idx2).expect("slice bound out of range")))) {
+'go_loop_2953: while ((g_idx2 < ((g_str2).clone()).len() as i64) && crate::p_6595d9225263b85c::g_isDigit(g_str2.get(usize::try_from(g_idx2).expect("slice bound out of range")))) {
 'go_body_2953: {
 }
 g_idx2 = g_idx2.wrapping_add(1i64);
