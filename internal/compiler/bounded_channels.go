@@ -126,6 +126,8 @@ func (c *Compiler) collectBoundedChannels() {
 		}
 		if code := a.oneShotWorker(main); code != "" {
 			a.code[main] = code
+		} else if code, helper, worker := a.intProducerCloseDrain(main); code != "" {
+			a.code[main], a.code[helper] = code, worker
 		} else if code := a.closeAckWorker(main); code != "" {
 			a.code[main] = code
 		} else {
