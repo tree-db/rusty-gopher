@@ -59,6 +59,7 @@ type Compiler struct {
 	closedPackageInit *closedPackageInitPlan
 	defaultIntPackageSlots map[*types.Var]bool
 	defaultIntPackagePanics map[*ast.CallExpr]string
+	orderedScalarCommand *orderedScalarCommand
 	closedCommandBools map[*types.Var]bool
 	entryFile *entryFileSelection
 	borrowedByteLeaves *borrowedByteLeaves
@@ -824,6 +825,7 @@ func Run() (exit int) {
 		c.planClosedCommandBools(*tests)
 		if *tests == "omit" && *selector != "" && entryFile == "" && len(c.closedCommandBools) == 0 {
 			c.planDefaultIntPackageSwaps()
+			c.planOrderedScalarCommand()
 		}
 	}
 	c.emit()
@@ -4537,6 +4539,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.orderedScalarAppend(n); out != "" {
+			return out
+		}
 		if out := e.defaultIntPackageAssignment(n); out != "" { return out }
 		if out := e.closedInitAssignment(n); out != "" { return out }
 		if out := e.closedCommandBoolAssignment(n); out != "" {
@@ -4907,6 +4912,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.ForStmt:
 		return e.forStmt(n, ret, nil)
 	case *ast.IncDecStmt:
+		if out := e.orderedScalarInc(n); out != "" {
+			return out
+		}
 		t := e.basic(e.p.Info.TypeOf(n.X), n)
 		if t == "f64" {
 			// A specialized body can present already-substituted float64

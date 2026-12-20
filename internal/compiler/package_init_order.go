@@ -471,7 +471,9 @@ func (c *Compiler) closedStockTestOnly() bool {
 }
 
 func (c *Compiler) closedInitGlobal(v *types.Var) bool {
-	return v != nil && (c.defaultIntPackageSlots[v] || c.closedPackageInit != nil && c.closedPackageInit.globals[v])
+	return v != nil && (c.defaultIntPackageSlots[v] ||
+		c.orderedScalarCommand != nil && c.orderedScalarCommand.slots[v] ||
+		c.closedPackageInit != nil && c.closedPackageInit.globals[v])
 }
 
 func (e Emitter) closedInitStore(v *types.Var, value string) string {
