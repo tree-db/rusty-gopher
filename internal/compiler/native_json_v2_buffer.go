@@ -240,6 +240,11 @@ func (c *Compiler) jsonV2MarshalSite(p *Package, call *ast.CallExpr, parent map[
 	if site.kind == 0 {
 		site.record = jsonV2LocalRecord(p, p.Info.TypeOf(site.arg))
 		if site.record != nil {
+			// Even a JSON-invisible private edge can change the pointer ABI.
+			// The record runtime takes go_ptr::Ptr, not RecursivePtr.
+			if c.recursiveRecords[site.record.typ] != nil {
+				return nil, site, false
+			}
 			site.kind = jsonV2MarshalRecord
 		}
 	}

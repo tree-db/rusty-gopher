@@ -121,11 +121,41 @@ for key,(a,b) in changes.items():
  d.mkdir()
  (d/"go.mod").write_bytes(mod)
  (d/"main.go").write_text(orig.replace(a,b))
+recursive = '''package main
+
+import (
+    "fmt"
+    "encoding/json/v2"
+)
+
+type node struct {
+    Value int
+    next *node
+}
+
+func main() {
+    value := &node{Value: 1}
+    out, _ := json.Marshal(value)
+    fmt.Println(string(out))
+}
+'''
+for key,body in (
+    ("private-self-edge", recursive),
+    ("private-self-edge-alias", recursive.replace("type node struct", "type link = *node\n\ntype node struct").replace("next *node", "next link")),
+):
+ d=p/key
+ d.mkdir()
+ (d/"go.mod").write_bytes(mod)
+ (d/"main.go").write_text(body)
 PY
-for sample in tag-option tag-duplicate custom-method use-byte-result observable-error; do
+for sample in tag-option tag-duplicate custom-method use-byte-result observable-error private-self-edge private-self-edge-alias; do
   native_go "$sample"
 done
-for sample in tag-option tag-duplicate custom-method use-byte-result observable-error upstream default-go; do
+for sample in private-self-edge private-self-edge-alias; do
+  printf '{"Value":1}\n' | cmp - "$w/results/$sample.go.stdout"
+  test ! -s "$w/results/$sample.go.stderr"
+done
+for sample in tag-option tag-duplicate custom-method use-byte-result observable-error private-self-edge private-self-edge-alias upstream default-go; do
   exp=jsonv2
   src="$w/$sample"
   if [[ $sample == default-go ]]; then exp=; src="$w/projection"; fi
@@ -141,5 +171,5 @@ for sample in tag-option tag-duplicate custom-method use-byte-result observable-
   fi
 done
 sha256sum "$w"/results/{projection,witness}.*.stdout
-printf '11 exact record oracle rows (9 live, 2 projected); 7 atomic refusals (5 controls, profile off, untouched tutorial).\n'
+printf '11 exact record oracle rows (9 live, 2 projected); 9 atomic refusals (7 controls, profile off, untouched tutorial).\n'
 

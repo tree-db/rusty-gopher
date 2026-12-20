@@ -5295,11 +5295,12 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
+	c.collectRecursiveRecords()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectByteReaderCapability()
 	c.collectUnsignedPointerCompounds()
-	c.collectRecursiveRecords()
 	c.collectRecursiveZeroLocals()
 	c.checkRecursiveRecordCaptures()
 	c.collectRecursiveAnyCallbacks()
