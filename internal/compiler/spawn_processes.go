@@ -23,7 +23,7 @@ var spawnProcessesRuntime string
 func (c *Compiler) emitSpawnProcesses(top *strings.Builder) {
 	if c.nativeSpawn != nil {
 		top.WriteString("mod go_spawn_processes;\n")
-		c.files["src/go_spawn_processes.rs"] = []byte(spawnProcessesRuntime + c.spawnSignalText())
+		c.files["src/go_spawn_processes.rs"] = []byte(withStdoutSigpipe(spawnProcessesRuntime) + c.spawnSignalText())
 	}
 }
 
