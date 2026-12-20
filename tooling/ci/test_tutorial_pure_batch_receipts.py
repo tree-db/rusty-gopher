@@ -1,0 +1,93 @@
+import copy
+import hashlib
+import unittest
+
+from tutorial_pure_batch_receipts import BATCH_SCHEMA, UPSTREAM_TREE, inspect_batch
+from tutorial_receipt_union import PIN, git_blob_id
+
+
+class PureBatch(unittest.TestCase):
+    def setUp(self):
+        self.source = b"metadata only"
+        blob = git_blob_id(self.source)
+        sh = hashlib.sha256(self.source).hexdigest()
+        self.index = [{"path":f"examples/mock-{n}/mock-{n}.go", "sha":blob, "size":len(self.source)}
+                      for n in range(85)]
+        self.expected = {"commit":"1"*40, "tree":"2"*40, "compiler_sha256":"3"*64}
+        self.link = {"compiler-commit":"1"*40, "compiler-tree":"2"*40, "compiler-sha256":"3"*64}
+        self.summary = {"schema":BATCH_SCHEMA, "upstream_commit":PIN, "upstream_tree":UPSTREAM_TREE,
+                        "compiler_sha256":"3"*64, "compiler_unchanged":True, "profile":"default",
+                        "go":"go version go1.26.3 linux/amd64",
+                        "rust":"rustc 1.93.1 (mock)\nhost: x86_64-unknown-linux-gnu",
+                        "counts":{"verified":1}, "selected":["mock-0"]}
+        self.streams = {("mock-0",p,s): b"mock output\n" if s=="stdout" else b""
+                        for p in ("go","debug","release") for s in ("stdout","stderr")}
+        common = {"id":"mock-0", "go_path":self.index[0]["path"], "git_blob":blob,
+                  "go_sha256":sh, "profile":"default"}
+        outcomes = {p: {"exit":0, **{s+"_sha256":hashlib.sha256(self.streams[("mock-0",p,s)]).hexdigest()
+                                    for s in ("stdout","stderr")}} for p in ("go","debug","release")}
+        self.rows = [{**common, "status":"verified",
+                      "admission":{**common,"status":"admitted","exit":0},
+                      "native":{**common,"stage":"runtime","status":"verified","outcomes":outcomes}}]
+
+    def inspect(self, linkage, expected=None):
+        return inspect_batch(self.index, self.summary, self.rows, lambda _: self.source,
+                             lambda n,p,s:self.streams.get((n,p,s)), linkage,
+                             expected=self.expected if expected is None else expected)
+
+    def test_accepts_current_pure_batch_with_machine_linkage(self):
+        result, bundle = self.inspect(self.link)
+        self.assertEqual(result["inspected_exact_source_and_streams"], ["mock-0"])
+        self.assertEqual(result["count_blockers"], [])
+        self.assertEqual(result["same_run_union"]["distinct_matched_default_exact_lessons"], 1)
+        self.assertEqual(bundle["records"][0]["workload"], "pure-batch-no-input")
+
+    def test_legacy_bytes_are_read_but_missing_tree_blocks_count(self):
+        partial = dict(self.link)
+        del partial["compiler-tree"]
+        result, bundle = self.inspect(partial)
+        self.assertEqual(result["count_blockers"], ["missing producer field: compiler-tree"])
+        self.assertEqual(result["inspected_exact_source_and_streams"], ["mock-0"])
+        self.assertNotIn("same_run_union", result)
+        self.assertIsNone(bundle)
+
+    def test_missing_trusted_expected_identity_blocks_count(self):
+        result, bundle = self.inspect(self.link, {})
+        self.assertEqual(set(result["count_blockers"]),
+                         {"missing trusted expected "+x for x in ("commit","tree","compiler_sha256")})
+        self.assertIsNone(bundle)
+
+    def test_cross_run_machine_linkage_and_compiler_mismatch_rejected(self):
+        for field in ("compiler-commit", "compiler-tree", "compiler-sha256"):
+            old = dict(self.link)
+            old[field] = "e" * (64 if field == "compiler-sha256" else 40)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "mismatched producer"):
+                self.inspect(old)
+        self.summary["compiler_sha256"] = "e"*64
+        with self.assertRaisesRegex(ValueError,"stale pure-batch compiler"):
+            self.inspect(self.link)
+
+    def test_missing_stream_or_receipt_digest_mismatch_rejected_even_without_linkage(self):
+        key = ("mock-0","debug","stdout")
+        del self.streams[key]
+        with self.assertRaisesRegex(ValueError,"missing or oversized raw"):
+            self.inspect({})
+        self.streams[key] = b"changed"
+        with self.assertRaisesRegex(ValueError,"differs from emitted digest"):
+            self.inspect({})
+
+    def test_duplicate_lesson_missing_profile_and_source_changes_rejected(self):
+        self.rows += copy.deepcopy(self.rows)
+        with self.assertRaisesRegex(ValueError,"incomplete pure-batch inventory"):
+            self.inspect({})
+        self.rows.pop()
+        del self.rows[0]["native"]["outcomes"]["release"]
+        with self.assertRaisesRegex(ValueError,"missing Go"):
+            self.inspect({})
+        self.source = b"same length!!"
+        with self.assertRaisesRegex(ValueError,"changed original source"):
+            self.inspect({})
+
+
+if __name__ == "__main__":
+    unittest.main()

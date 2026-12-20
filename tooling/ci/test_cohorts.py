@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -16,6 +17,111 @@ s.loader.exec_module(m)
 
 
 class Reports(unittest.TestCase):
+    def test_tutorial_compiler_tree_sidecar_requires_same_tracked_checkout(self):
+        producer = p.with_name("extended.sh").read_text()
+        functions = producer[producer.index("compiler_tree_candidate() {"):producer.index("\nsha=$(git rev-parse HEAD)")]
+        # Run only the production helpers. The mocked Git calls never touch a
+        # checkout; no toolchain, lesson, benchmark, output or compiler executes.
+        probe = """\
+set -euo pipefail
+expected=1111111111111111111111111111111111111111
+current=$expected
+tree=2222222222222222222222222222222222222222
+clean=1
+inputs_clean=1
+python3() {
+  [[ "$*" == "-IB tooling/ci/compiler_tree_inputs.py $expected" && $inputs_clean == 1 ]]
+}
+git() {
+  case "$*" in
+    "rev-parse --verify HEAD^{commit}") printf '%s\\n' "$current" ;;
+    "diff --quiet $expected --") [[ $clean == 1 ]] ;;
+    "rev-parse --verify $expected^{tree}") printf '%s\\n' "$tree" ;;
+    *) return 2 ;;
+  esac
+}
+before=$(compiler_tree_candidate "$expected")
+[[ $(confirmed_compiler_tree "$expected" "$before") == "$tree" ]]
+clean=0
+[[ -z $(confirmed_compiler_tree "$expected" "$before") ]]
+! compiler_tree_candidate "$expected"
+clean=1
+inputs_clean=0
+[[ -z $(confirmed_compiler_tree "$expected" "$before") ]]
+! compiler_tree_candidate "$expected"
+inputs_clean=1
+[[ -z $(confirmed_compiler_tree "$expected" "") ]]
+current=3333333333333333333333333333333333333333
+[[ -z $(confirmed_compiler_tree "$expected" "$before") ]]
+current=$expected
+tree=4444444444444444444444444444444444444444
+[[ -z $(confirmed_compiler_tree "$expected" "$before") ]]
+"""
+        run = subprocess.run(["bash", "-c", functions + "\n" + probe], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout, "")
+        self.assertLess(producer.index('compiler_tree_before=$(compiler_tree_candidate "$sha")'),
+                        producer.index('go build -p 2 -trimpath -buildvcs=false'))
+        self.assertLess(producer.index('go build -p 2 -trimpath -buildvcs=false'),
+                        producer.index('>"$work/reports/compiler-tree"'))
+
+    def test_tutorial_compiler_tree_inputs_are_exact_and_scoped(self):
+        support = runpy.run_path(str(p.with_name("compiler_tree_inputs.py")))
+        verify, blob = support["verify_inputs"], support["git_blob"]
+        root, goroot = Path("/mock/repo"), Path("/mock/toolchain")
+        env = support["BUILD_ENV"].copy()
+        mod = {"Path": "example.invalid/go2rust", "Main": True, "Dir": str(root)}
+        stock = {"Standard": True, "Goroot": True, "Dir": str(goroot/"src/strings")}
+        main = {"Module": mod.copy(), "ImportPath": "example.invalid/go2rust", "Name": "main",
+                "Dir": str(root), "GoFiles": ["main.go"], "IgnoredGoFiles": ["debug.go"]}
+        dep = {"Module": mod.copy(), "ImportPath": "example.invalid/go2rust/internal/compiler",
+               "Dir": str(root/"internal/compiler"), "DepOnly": True, "GoFiles": ["emit.go"],
+               "EmbedFiles": ["runtime/emit.rs"]}
+        files = {"go.mod": b"module descriptor", "main.go": b"main",
+                 "internal/compiler/emit.go": b"emit", "internal/compiler/runtime/emit.rs": b"embed",
+                 "go.work": b"ambient but disabled", "debug.go": b"not selected",
+                 ".ci-inputs/fixture/main.go": b"independent checkout"}
+        tracked = {n: blob(files[n]) for n in
+                   ("go.mod", "main.go", "internal/compiler/emit.go", "internal/compiler/runtime/emit.rs")}
+
+        def check():
+            return verify(root, goroot, str(root/"go.mod"), env, [stock, dep, main],
+                          tracked, files.__getitem__, files.__contains__)
+
+        self.assertEqual(check(), tracked.keys())
+        for name, field in (("generated.go", "GoFiles"), ("ignored-but-selected.go", "GoFiles"),
+                            ("more.rs", "EmbedFiles"), ("wrapper.syso", "SysoFiles")):
+            with self.subTest(name=name):
+                main.setdefault(field, []).append(name)
+                with self.assertRaisesRegex(ValueError, "not tracked"):
+                    check()
+                main[field].pop()
+        files["default.pgo"] = b"auto-selected PGO"
+        with self.assertRaisesRegex(ValueError, "default.pgo"):
+            check()
+        del files["default.pgo"]
+        files["internal/compiler/runtime/emit.rs"] = b"changed"
+        with self.assertRaisesRegex(ValueError, "bytes differ"):
+            check()
+        files["internal/compiler/runtime/emit.rs"] = b"embed"
+        for key, value in (("GOFLAGS", "-overlay=elsewhere"), ("GOENV", "/mock/user-env"),
+                           ("GOWORK", "/mock/go.work")):
+            with self.subTest(key=key):
+                old = env[key]
+                env[key] = value
+                try:
+                    with self.assertRaisesRegex(ValueError, key):
+                        check()
+                finally:
+                    env[key] = old
+        dep["Module"]["Main"] = False
+        with self.assertRaisesRegex(ValueError, "outside the compiler main module"):
+            check()
+        dep["Module"]["Main"] = True
+        with self.assertRaisesRegex(ValueError, "unexpected active Go module"):
+            verify(root, goroot, "/mock/other/go.mod", env, [stock, dep, main],
+                   tracked, files.__getitem__, files.__contains__)
+
     def test_fixed_frozen_rows_and_missing_root(self):
         base = m.ROOT/"audits/fixed-27/coverage-48c836e"
         with tempfile.TemporaryDirectory() as tmp:

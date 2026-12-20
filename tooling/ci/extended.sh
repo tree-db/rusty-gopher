@@ -14,8 +14,32 @@ GOMODCACHE=$(go env GOMODCACHE)
 export GOMODCACHE
 go version
 rustc --version
+# For tutorial receipts, bind the compiler to the observed tracked checkout.
+# Local dirty or changing checkouts still execute, but are not countable.
+compiler_tree_candidate() {
+  local expected=$1 actual
+  actual=$(git rev-parse --verify 'HEAD^{commit}') || return
+  [[ $actual == "$expected" ]] || return 1
+  git diff --quiet "$expected" -- || return
+  python3 -IB tooling/ci/compiler_tree_inputs.py "$expected" || return
+  git rev-parse --verify "$expected^{tree}"
+}
+
+confirmed_compiler_tree() {
+  local expected=$1 before=$2 after
+  [[ -n $before ]] || return 0
+  after=$(compiler_tree_candidate "$expected") || return 0
+  if [[ $before == "$after" ]]; then
+    printf '%s\n' "$after"
+  fi
+}
+
 sha=$(git rev-parse HEAD)
 printf '%s\n' "$sha" >"$work/reports/compiler-commit"
+compiler_tree_before=
+if [[ $lane == tutorial ]]; then
+  compiler_tree_before=$(compiler_tree_candidate "$sha") || compiler_tree_before=
+fi
 if [[ $lane == race ]]; then
   python3 -IB tooling/ci/check.py race "$work/go2rust"
   python3 -IB tooling/parallel/test_qualify_lane.py
@@ -24,6 +48,12 @@ fi
 go build -p 2 -trimpath -buildvcs=false -o "$work/go2rust" .
 digest=$(sha256sum "$work/go2rust" | cut -d' ' -f1)
 printf '%s\n' "$digest" >"$work/reports/compiler-sha256"
+if [[ $lane == tutorial ]]; then
+  tested_tree=$(confirmed_compiler_tree "$sha" "$compiler_tree_before")
+  if [[ -n $tested_tree ]]; then
+    printf '%s\n' "$tested_tree" >"$work/reports/compiler-tree"
+  fi
+fi
 case "$lane" in
   tutorial)
     upstream=${RG_CI_TUTORIAL:-"$root/.ci-inputs/tutorial"}
