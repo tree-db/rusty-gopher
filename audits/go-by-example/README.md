@@ -98,3 +98,64 @@ native validation is reached; use `--retain-generated` to keep the complete
 emitted Rust crates too. Temporary builds are removed before the next
 lesson. This command checks whole-lesson behavior, not every variant of
 each Go feature, and does not modify the frozen 85-lesson audit above.
+
+## Exact input-aware replay
+
+The default exact-output batch can run the unchanged Channels, Channel
+Buffering and Channel Directions commands. Each has a unique output even
+when its implementation uses a real worker, so no schedule normalization is
+applied. This is not a claim about all channel schedules or APIs.
+
+The input-aware check runs the unchanged Embed Directive and Line Filters
+commands, separately from the fixed 85-example census, pure batch and any
+causal-concurrency audit:
+
+    python3 -IB audits/go-by-example/replay-inputs.py \
+      /path/to/gobyexample /path/to/go2rust COMPILER_SHA256 /new/scratch/report
+
+Embed Directive uses the three exact auxiliary Git blobs and verifies the
+real stderr transcript. Line Filters has four external inputs, including
+CRLF, an unterminated final line, Unicode and invalid bytes, and the real
+token-size failure after an already emitted line. A streaming case observes
+the first output line before sending the rest of stdin and EOF.
+
+The same authenticated compiler emits both programs. Original source and
+assets are removed before the Go and Go-free Rust binaries run. The
+`input-exact/` qualification artifact records raw stdout, stderr and one
+verbatim `stdin.bin` per lesson/case, including the empty Embed input. The
+case-to-file manifest binds each input to its byte length, SHA-256 and chunk
+lengths. The two chunks of the streaming case straddle its observed first
+stdout line. The union verifies the archived bytes against the fixed workloads
+and all three profiles' receipts, not merely the receipt digests. Five input
+cases do not mean five new lessons; this check does not change the cohort.
+
+The derived `runtime-union.json` counts unique original lesson IDs across
+the exact no-input and exact input-aware buckets. It accepts a separate,
+validated same-run causal report via `--causal-counts` when present. It does
+not count build-only rows, heap-opt-in cases, historical runs or five
+input variants as five different originals.
+
+## Separate schedule-aware replay
+
+Extended qualification also runs the unchanged Channel Synchronization, WaitGroups,
+and Worker Pools lessons two times each in Go and Go-free Rust debug and release,
+using the exact same default compiler as the broad and pure batches. The verifier
+checks causal edges, complete worker/job identities and real waits. The
+receipt times the first byte and newline of each worker line; Channel
+Synchronization separately records its complete opening prefix, first
+following byte and newline. Each observation has a monotonic read time and
+preceding observed-empty pipe bound. The delay is measured to the first
+visible completion byte, not its newline. Worker Pools also checks the
+necessary shared FIFO condition: a job number cannot exceed the number
+already completed plus the three workers. This does not require concurrent
+workers to print their starts in numerical order. It allows 20 ms of read tolerance and 50 ms on the independent
+empty-pipe lower bound. Process duration alone is not sufficient. The oracle does not
+require Go and Rust to choose the same interleaving. Archive files are under
+`behavior/`, with raw streams and per-trial input, compiler and oracle receipts.
+
+The report retains the fixed 85-original build census. The independently
+validated causal bucket is included in the final `runtime-union.json` beside
+the two exact-output buckets, counted by set union with the same compiler.
+`counts.json` also preserves the causal provenance and the partial no-input
+exact + causal view. Neither chart claims new compiler capabilities. Opt-in,
+build-only and historical runs are excluded from the runtime union.

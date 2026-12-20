@@ -3,6 +3,9 @@
 # pointers/addresses, clock and RNG, filesystem/OS/network, and all test roots.
 default arrays
 default base64-encoding
+default channel-buffering
+default channel-directions
+default channels
 default closures
 default custom-errors
 default enums
