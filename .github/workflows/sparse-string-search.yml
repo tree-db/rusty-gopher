@@ -56,7 +56,10 @@ jobs:
             install -m0644 "$scratch/after-$name/src/go_std.rs" "$evidence/$name-go_std.rs"
             install -m0644 "$scratch/before-$name/src/go_std.rs" "$scratch/after-$name/src/go_std.rs"
             diff -ru -- "$scratch/before-$name" "$scratch/after-$name"
-            cmp -- "$evidence/$name-go_std.rs" "$scratch/current/generated/$archive/src/go_std.rs"
+            if ! cmp -s -- "$evidence/$name-go_std.rs" "$scratch/current/generated/$archive/src/go_std.rs"; then
+              printf '%s\n' "$archive" >>"$evidence/ARCHIVE_REFRESH_NEEDED"
+              install -m0644 "$evidence/$name-go_std.rs" "$scratch/current/generated/$archive/src/go_std.rs"
+            fi
           done
           (
             cd "$scratch/current"
@@ -95,3 +98,12 @@ jobs:
           path: ${{ runner.temp }}/sparse-search-evidence
           retention-days: 14
           if-no-files-found: error
+      - name: Require committed generated archives to match
+        shell: bash
+        run: |
+          marker="$RUNNER_TEMP/sparse-search-evidence/ARCHIVE_REFRESH_NEEDED"
+          if [[ -f "$marker" ]]; then
+            cat -- "$marker"
+            echo "Generated outputs were qualified and captured for refresh, but differ from the committed archives."
+            exit 1
+          fi

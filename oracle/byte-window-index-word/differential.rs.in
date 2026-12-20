@@ -117,13 +117,20 @@ fn sparse_prefix_ends_at_the_first_candidate_block() {
 }
 
 #[test]
-fn sparse_prefix_then_dense_fallback_preserves_overlap() {
+fn sparse_prefix_then_probe_collisions_preserve_overlap() {
     let prefix = 160;
     let pattern = b"abbaa";
     let mut hay = vec![b'_'; 8192];
     for pos in (prefix + 16..=prefix + 58).step_by(6) {
         hay[pos..pos + 5].copy_from_slice(b"aabba");
     }
+    // This absent subject is also used by the paired Go/Rust benchmark.
+    let decoys = hay.windows(pattern.len()).filter(|w| {
+        w[0] == pattern[0] && w[pattern.len() / 2] == pattern[pattern.len() / 2]
+            && w[w.len() - 1] == pattern[pattern.len() - 1]
+    }).count();
+    assert_eq!(decoys, 8);
+    assert!(!hay.windows(pattern.len()).any(|w| w == pattern));
     check(&hay, pattern);
     let found = prefix + 59;
     hay[found..found + pattern.len()].copy_from_slice(pattern);
