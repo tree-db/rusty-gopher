@@ -68,6 +68,10 @@ replacements = {
  "sibling-call": 'case int64: return fmt.Sprint(prefix(), x.(int64))',
 }
 assert text.count(first) == 1
+if case == 'sibling-call':
+    unrelated_range = 'func packageFirst() int { for _, v := range x { return v }; return 0 }'
+    assert text.count(unrelated_range) == 1
+    text = text.replace(unrelated_range, 'func packageFirst() int { return 9 }')
 Path(output).write_text(text.replace(first, replacements[case]) + '\nfunc prefix() string { return "wide=" }\n')
 PY
   (cd "$source"; go build -o "$scratch/native" .)
@@ -78,7 +82,7 @@ PY
   [[ "$status" == 2 && ! -e "$scratch/rejected-$case" ]]
   wanted='ordinary closed any assertion requires an unchanged singleton type-switch witness'
   if [[ "$case" == sibling-call ]]; then
-    wanted='global scalar slice range graph mixes calls with potentially trapping operands'
+    wanted='ordinary closed any formatting mixes calls with potentially trapping operands'
   fi
   grep -F "$wanted" "$report/$case.stderr"
   mv "$scratch/positive.go" "$source/main.go"
