@@ -64,6 +64,8 @@ type Compiler struct {
 	borrowedByteLeaves *borrowedByteLeaves
 	defaultByteSpread map[*ast.CallExpr]bool
 	defaultByteSpreadClasses string
+	defaultBytePrefixHasRecover bool
+	usesCheckedDefaultBytePrefix bool
 	rustLayout *rustLayout
 	recursiveZeroLocals map[*types.Var]*recursiveRecordShape
 	nativeLogging *nativeLoggingPlan
@@ -2915,7 +2917,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			} else {
 				host = e.eval(n.Args[0], info.TypeOf(n))
 			}
-			tail := e.evalReadOnlySlice(n.Args[1], info.TypeOf(n))
+			tail := e.checkedDefaultBytePrefix(n)
+			if tail == "" {
+				tail = e.evalReadOnlySlice(n.Args[1], info.TypeOf(n))
+			}
 			return "(" + host + ").append_slice(" + tail + ", 1, false)"
 		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
@@ -6129,6 +6134,15 @@ func (c *Compiler) emit() {
 		c.files["go2rust-generic-records.json"] = append(data, '\n')
 	}
 	file := "src/lib.rs"
+	if c.usesCheckedDefaultBytePrefix {
+		top.WriteString("pub mod go_byte_prefix_bounds;\n")
+		runtime := defaultBytePrefixRuntime
+		if commandEntry != "" {
+			runtime += defaultBytePrefixCommandRuntime
+			c.usesTerminalTextPanic = true
+		}
+		c.files["src/go_byte_prefix_bounds.rs"] = []byte(runtime)
+	}
 	if c.closedPackageInit != nil && c.closedPackageInit.stockTestOnly {
 		c.emitClosedPackageInitialization(&top)
 	}
@@ -6142,6 +6156,9 @@ func (c *Compiler) emit() {
 				fmt.Fprintf(&top, "fn main() { __rg_init_closed_package(); %s(); }\n", commandEntry)
 				commandEntry = ""
 			}
+		}
+		if c.usesCheckedDefaultBytePrefix {
+			commandEntry = "|| crate::go_byte_prefix_bounds::run(" + commandEntry + ")"
 		}
 		if c.usesTerminalTextPanic {
 			top.WriteString("mod go_terminal_text_panic;\n")

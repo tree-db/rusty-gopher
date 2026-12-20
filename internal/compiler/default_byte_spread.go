@@ -165,6 +165,14 @@ func (c *Compiler) collectDefaultByteSpreads() {
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		for _, f := range p.Files {
+			if !c.defaultBytePrefixHasRecover {
+				ast.Inspect(f, func(n ast.Node) bool {
+					if id, ok := n.(*ast.Ident); ok && p.Info.Uses[id] == types.Universe.Lookup("recover") {
+						c.defaultBytePrefixHasRecover = true
+					}
+					return !c.defaultBytePrefixHasRecover
+				})
+			}
 			for _, raw := range f.Decls {
 				fn, ok := raw.(*ast.FuncDecl)
 				if !ok || fn.Body == nil || fn.Recv != nil || fn.Type.TypeParams != nil || fn.Name.Name == "init" ||
@@ -230,3 +238,72 @@ func (c *Compiler) collectDefaultByteSpreads() {
 	}
 	c.files["go2rust-default-byte-spread.json"] = append(receipt, '\n')
 }
+
+// The collector proved that this is a fresh typed-nil append and that the
+// source of a prefix is an ordinary local/parameter and its high bound is a
+// local or typed constant. Keep the check in the source-view evaluation,
+// before allocation or copying, and leave the other slice views unchanged.
+func (e Emitter) checkedDefaultBytePrefix(n *ast.CallExpr) string {
+	if !typedNilByteAppend(e.p, n) {
+		return ""
+	}
+	view, ok := ast.Unparen(n.Args[1]).(*ast.SliceExpr)
+	if !ok {
+		return ""
+	}
+	if e.c.defaultBytePrefixHasRecover {
+		e.reject(view, "fresh byte prefix bounds with Go recover are not lowered")
+	}
+	e.c.usesSlice = true
+	e.c.usesCheckedDefaultBytePrefix = true
+	// i128 preserves all signed and unsigned bounds of the qualified Go
+	// amd64 profile. In particular, reject negatives before any usize cast.
+	x := e.evalReadOnlySlice(view.X, e.p.Info.TypeOf(view))
+	h := e.eval(view.High, nil)
+	return "crate::go_byte_prefix_bounds::view(&(" + x + "), (" + h + ") as i128)"
+}
+
+const defaultBytePrefixRuntime = `#[cfg(not(panic = "unwind"))]
+compile_error!("Go fresh byte prefix bounds require Rust panic=unwind");
+
+// A runtime.boundsError for the specific two-index source prefix s[:high].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BytePrefixBounds {
+    pub high: i128,
+    pub capacity: i64,
+}
+
+impl std::fmt::Display for BytePrefixBounds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.high < 0 {
+            write!(f, "runtime error: slice bounds out of range [:{}]", self.high)
+        } else {
+            write!(f, "runtime error: slice bounds out of range [:{}] with capacity {}", self.high, self.capacity)
+        }
+    }
+}
+impl std::error::Error for BytePrefixBounds {}
+
+pub(crate) fn view(raw: &crate::go_slice::Slice<u8>, high: i128) -> crate::go_slice::Slice<u8> {
+    let capacity = raw.cap();
+    if high < 0 || high > i128::from(capacity) {
+        // Suppress the Rust panic hook. A library caller can identify the
+        // precise payload; a generated command handles its terminal status.
+        std::panic::resume_unwind(Box::new(BytePrefixBounds { high, capacity }));
+    }
+    raw.view(None, Some(high as usize), None)
+}
+`
+
+// Only a generated command boundary converts this payload into a process
+// exit. Leave library callers and unrelated Rust panic payloads alone.
+const defaultBytePrefixCommandRuntime = `
+pub(crate) fn run(main: fn()) {
+    if let Err(payload) = std::panic::catch_unwind(main) {
+        match payload.downcast::<BytePrefixBounds>() {
+            Ok(value) => crate::go_terminal_text_panic::raise(value.to_string().as_bytes()),
+            Err(other) => std::panic::resume_unwind(other),
+        }
+    }
+}
+`

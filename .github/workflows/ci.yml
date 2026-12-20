@@ -679,6 +679,9 @@ jobs:
           path: ${{ steps.verify-treedb-collectionwal-v1.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify Go-compatible fresh byte-prefix bounds
+        timeout-minutes: 6
+        run: python3 -IB scripts/verify/verify-fresh-byte-prefix-bounds.py "$RUNNER_TEMP/go2rust"
       - name: Verify official Go hello and scalar builtin print behavior
         timeout-minutes: 6
         run: bash scripts/verify/verify-scalar-builtin-print.sh "$RUNNER_TEMP/go2rust"
