@@ -1338,6 +1338,8 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	boundedSelfCall *ast.CallExpr
+	boundedSelfSpec *genericSpec
 	rustSource *token.File
 	shortCalls *readableShortCalls
 	recursiveAnyClosureBody bool
@@ -2855,6 +2857,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if cmp := standardCompare(e.p, n); cmp != nil && e.c.pkgs["cmp"] == nil {
 			return e.compareExactOrdered(n, cmp)
+		}
+		if n == e.boundedSelfCall && e.boundedSelfSpec != nil {
+			return e.emitGenericCall(n, e.boundedSelfSpec)
 		}
 		if g := e.c.genericCalls[n]; g != nil {
 			return e.emitGenericCall(n, g)

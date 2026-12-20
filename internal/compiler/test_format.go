@@ -325,6 +325,12 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			continue
 		}
 		if d.verb == 'f' {
+			if !stdout && !wrapping && !diagnostics && i > 0 && f[i-1] == '%' &&
+				types.Identical(types.Unalias(types.Default(typ)), types.Typ[types.Int]) &&
+				workerStockCall(e.c, e.p, n, "fmt", "Sprintf") {
+				fmt.Fprintf(&b, `{ use std::io::Write as _; write!(&mut _g_error_line, "%%!f(int={})", %s).unwrap(); } `, y)
+				continue
+			}
 			if kind != fixedBinary64Format {
 				e.reject(x, "format %f requires builtin binary64")
 			}
