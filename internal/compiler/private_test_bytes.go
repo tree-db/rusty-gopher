@@ -122,6 +122,9 @@ func (c *Compiler) readOnlyTestByteConsumer(p *Package, id *ast.Ident, parents m
 	if f := c.standardBytesFunc(p, call); f != nil && f.Name() == "Equal" && f.Pkg().Scope().Lookup("Equal") == f {
 		return len(call.Args) == 2, true, call
 	}
+	if c.compiledPrivateTestByteConsumer(p, call, pos) {
+		return true, true, nil
+	}
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok || pos == 0 || c.pkgs["testing"] != nil {
 		return false, false, nil
@@ -191,4 +194,34 @@ func privateTestByteDiagnosticMethod(sel *types.Selection) bool {
 		types.Identical(field.Type(), commonNamed) && recv != nil &&
 		types.Identical(recv.Type(), types.NewPointer(commonNamed)) &&
 		commonNamed.Method(index[1]) == fn
+}
+
+// Extend the test-local proof through a direct compiled function only
+// when its exact formal and every transitive use are contents-only.
+func (c *Compiler) compiledPrivateTestByteConsumer(p *Package, call *ast.CallExpr, pos int) bool {
+	var fn *types.Func
+	switch f := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		fn, _ = p.Info.Uses[f].(*types.Func)
+	case *ast.SelectorExpr:
+		if pkg, ok := ast.Unparen(f.X).(*ast.Ident); ok && p.Info.Selections[f] == nil {
+			if name, ok := p.Info.Uses[pkg].(*types.PkgName); ok {
+				fn, _ = p.Info.Uses[f.Sel].(*types.Func)
+				if fn == nil || fn.Pkg() != name.Imported() {
+					return false
+				}
+			}
+		}
+	}
+	if fn == nil || fn.Pkg() == nil || fn.Pkg().Scope().Lookup(fn.Name()) != fn {
+		return false
+	}
+	target := c.pkgs[fn.Pkg().Path()]
+	if target == nil || target.Type != fn.Pkg() {
+		return false
+	}
+	sig := fn.Type().(*types.Signature)
+	return !call.Ellipsis.IsValid() && sig.Recv() == nil && !sig.Variadic() &&
+		sig.TypeParams().Len() == 0 && sig.Params().Len() == len(call.Args) &&
+		pos >= 0 && pos < sig.Params().Len() && c.guardedByteFormal(target, fn, pos)
 }
