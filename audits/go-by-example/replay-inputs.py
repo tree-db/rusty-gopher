@@ -16,7 +16,8 @@ HERE = Path(__file__).resolve().parent
 PIN = "0383d41ee84bd75e07cd5603944af1613477f421"
 PROFILES = ("go", "debug", "release")
 RUST_TARGET = "x86_64-unknown-linux-gnu"
-SCHEMA = "rusty-gopher-gbe-input-transcripts-v1"
+SCHEMA = "rusty-gopher-gbe-input-transcripts-v2"
+STREAM_CHUNKS = (b"first\r\n", b"tail")
 SOURCE = {k: f"examples/{k}/{k}.go" for k in ("embed-directive", "line-filters")}
 
 # Original programs and assets are not modified. These are finite external
@@ -80,6 +81,30 @@ def locked_inputs(upstream, env):
     return files
 
 
+def stdin_workloads():
+    """Archive only the bytes of finite, checked-in workload definitions."""
+    for lesson, cases in CASES.items():
+        for case, stdin, _ in cases:
+            chunks = STREAM_CHUNKS if stdin is None else (stdin,)
+            raw = b"".join(chunks)
+            yield lesson, case, raw, dict(
+                stdin_file=f"transcripts/{lesson}/{case}/stdin.bin",
+                stdin_len=len(raw), stdin_sha256=sha(raw),
+                stdin_chunk_lengths=[len(chunk) for chunk in chunks],
+            )
+
+
+def archive_stdin(out):
+    manifest = {}
+    for lesson, case, raw, record in stdin_workloads():
+        path = out/record["stdin_file"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(raw)
+        manifest.setdefault(lesson, {})[case] = record
+    return manifest
+
+
 def collect_process(binary, cwd, env, stdin):
     p = subprocess.Popen([str(binary)], cwd=cwd, env=env, start_new_session=True,
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -88,7 +113,8 @@ def collect_process(binary, cwd, env, stdin):
             out,err = p.communicate(stdin, timeout=10)
             return p.returncode,out,err,False
         assert p.stdin is not None and p.stdout is not None
-        p.stdin.write(b"first\r\n")
+        first, tail = STREAM_CHUNKS
+        p.stdin.write(first)
         p.stdin.flush()
         prefix = bytearray()
         deadline = time.monotonic() + 5
@@ -103,7 +129,7 @@ def collect_process(binary, cwd, env, stdin):
                 prefix += line
             require(not ready.select(0), "received an extra line or EOF before the last input was sent")
         require(prefix == b"FIRST\n" and p.poll() is None, f"bad streamed first line {prefix!r}")
-        out,err = p.communicate(b"tail", timeout=5)
+        out,err = p.communicate(tail, timeout=5)
         return p.returncode,bytes(prefix)+out,err,True
     finally:
         if p.poll() is None:
@@ -114,7 +140,7 @@ def collect_process(binary, cwd, env, stdin):
             p.communicate()
 
 
-def run_profiles(go, rust, compiler, env, native, rust_env, slug, files, out, work, digest, log):
+def run_profiles(go, rust, compiler, env, native, rust_env, slug, files, out, work, digest, stdin_cases, log):
     src, generated = work/"go",work/"generated"
     src.mkdir(parents=True)
     name = Path(SOURCE[slug]).name
@@ -155,15 +181,13 @@ def run_profiles(go, rust, compiler, env, native, rust_env, slug, files, out, wo
             checked((*args, *link, generated/"src/main.rs", "-o", exe), work, rust_env)
         for case, stdin, wanted in CASES[slug]:
             rc, stdout, stderr, live = collect_process(exe, work, native, stdin)
-            case_out = out/"transcripts"/slug/case
-            case_out.mkdir(parents=True,exist_ok=True)
+            case_out = (out/stdin_cases[case]["stdin_file"]).parent
             (case_out/f"{profile}.stdout").write_bytes(stdout)
             (case_out/f"{profile}.stderr").write_bytes(stderr)
             require((rc,stdout,stderr) == wanted and live == (stdin is None),
                     f"{slug}/{profile}/{case}: mismatch ({rc}, {stdout!r}, {stderr!r}, {live})")
-            bytes_in = stdin if stdin is not None else b"first\r\ntail"
             row = dict(lesson=slug,case=case,profile=profile,source_sha256=expected_source,
-                       compiler_sha256=digest,stdin_sha256=sha(bytes_in),stdin_len=len(bytes_in),
+                       compiler_sha256=digest,**stdin_cases[case],
                        exit=rc,stdout_sha256=sha(stdout),stderr_sha256=sha(stderr),
                        stdout_observed_before_stdin_eof=live,status="verified")
             log.write(json.dumps(row,sort_keys=True)+"\n")
@@ -199,6 +223,7 @@ def replay(upstream, compiler, digest, out):
     rust, version = pinned_rustc(wrapper, upstream, env)
     files = locked_inputs(upstream,env)
     out.mkdir()
+    stdin_manifest = archive_stdin(out)
     results = {}
     # Scratch is outside the deliverable folder, so even an interrupted job
     # cannot accidentally archive original fixtures, binaries or linker paths.
@@ -221,11 +246,12 @@ def replay(upstream, compiler, digest, out):
                 per_lesson = work/slug
                 per_lesson.mkdir()
                 results[slug] = run_profiles(go,rust,compiler,env,native,rust_env,slug,files,out,
-                                             per_lesson,digest,log)
+                                             per_lesson,digest,stdin_manifest[slug],log)
     require(sha(compiler.read_bytes()) == digest, "compiler changed during replay")
     (out/"summary.json").write_text(json.dumps(dict(
         schema=SCHEMA, upstream_commit=PIN, compiler_sha256=digest, rust_version=version,
         profile="default", runtime_profiles=list(PROFILES), lessons=results,
+        stdin_workloads=stdin_manifest,
         input_cases=sum(map(len,CASES.values())), verified_original_lessons=len(results),
     ),indent=2,sort_keys=True)+"\n")
     print("2 unchanged lessons; 5 input cases in each of Go and both Go-free Rust profiles.",flush=True)

@@ -17,6 +17,18 @@ def records(path):
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
+def validate_stdin_archive(root, manifest, workloads):
+    expected = {}
+    for lesson, case, raw, record in workloads:
+        expected.setdefault(lesson, {})[case] = record
+        # Build paths from known cases, never from archive metadata.
+        path = root/record["stdin_file"]
+        require(path.resolve() == path.absolute() and path.is_file()
+                and path.stat().st_size == len(raw) and path.read_bytes() == raw,
+                f"{lesson}/{case}: missing or changed archived stdin")
+    require(manifest == expected, "archived stdin workload manifest does not match the fixed cases")
+
+
 def report_counts(root, causal_counts=None):
     proof = runpy.run_path(str(HERE/"replay-inputs.py"))
     pin, profiles, input_cases = [proof[k] for k in ("PIN","PROFILES","CASES")]
@@ -50,6 +62,8 @@ def report_counts(root, causal_counts=None):
             and inputs["compiler_sha256"] == compiler and inputs["profile"] == "default"
             and inputs["runtime_profiles"] == list(profiles) and set(inputs["lessons"]) == set(input_cases),
             "input-aware report is not the current complete pinned batch")
+    workloads = inputs.get("stdin_workloads")
+    validate_stdin_archive(input_exact, workloads, proof["stdin_workloads"]())
     expected = {(lesson,case,profile):(stdin,outputs) for lesson,cases in input_cases.items()
                 for (case,stdin,outputs) in cases for profile in profiles}
     seen = set()
@@ -59,12 +73,9 @@ def report_counts(root, causal_counts=None):
                 f"invalid or duplicate input-aware receipt {key}")
         seen.add(key)
         stdin, (exit_status, stdout, stderr) = expected[key]
-        streamed = stdin is None
-        if streamed:
-            stdin = b"first\r\ntail"
         source = inputs["lessons"][lesson]["inputs"][proof["SOURCE"][lesson]]
-        compare = dict(exit=exit_status,stdin_sha256=proof["sha"](stdin),stdout_sha256=proof["sha"](stdout),
-                       stderr_sha256=proof["sha"](stderr),stdout_observed_before_stdin_eof=streamed,
+        compare = dict(exit=exit_status,**workloads[lesson][case],stdout_sha256=proof["sha"](stdout),
+                       stderr_sha256=proof["sha"](stderr),stdout_observed_before_stdin_eof=stdin is None,
                        source_sha256=source["sha256"])
         require(source["git_blob"] == originals[lesson] and all(r[k] == v for k,v in compare.items()),
                 f"{key}: wrong source, bytes, status or streaming edge")

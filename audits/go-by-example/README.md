@@ -121,8 +121,12 @@ the first output line before sending the rest of stdin and EOF.
 
 The same authenticated compiler emits both programs. Original source and
 assets are removed before the Go and Go-free Rust binaries run. The
-`input-exact/` qualification artifact records raw outputs, exits, input and
-generated-file digests, and names the two verified originals. Five input
+`input-exact/` qualification artifact records raw stdout, stderr and one
+verbatim `stdin.bin` per lesson/case, including the empty Embed input. The
+case-to-file manifest binds each input to its byte length, SHA-256 and chunk
+lengths. The two chunks of the streaming case straddle its observed first
+stdout line. The union verifies the archived bytes against the fixed workloads
+and all three profiles' receipts, not merely the receipt digests. Five input
 cases do not mean five new lessons; this check does not change the cohort.
 
 The derived `runtime-union.json` counts unique original lesson IDs across

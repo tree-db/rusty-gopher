@@ -238,6 +238,47 @@ fi
             with self.assertRaisesRegex(ValueError, "Rust toolchain mismatch"):
                 select_behavior(wrapper, tmp, env, version, binary_sha)
 
+    def test_input_archive_preserves_raw_bytes_and_fails_closed_on_mismatch(self):
+        audit = m.ROOT/"audits/go-by-example"
+        proof = runpy.run_path(str(audit/"replay-inputs.py"))
+        validate = runpy.run_path(str(audit/"runtime-union.py"))["validate_stdin_archive"]
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            manifest = proof["archive_stdin"](out)
+            rows = list(proof["stdin_workloads"]())
+
+            def check():
+                validate(out, manifest, rows)
+
+            self.assertEqual(len(rows), 5)
+            self.assertEqual(len(list(out.rglob("stdin.bin"))), 5)
+            check()
+            embed = manifest["embed-directive"]["pinned-assets"]
+            self.assertEqual((out/embed["stdin_file"]).read_bytes(), b"")
+            streaming = manifest["line-filters"]["stdout-before-eof"]
+            streamed = out/streaming["stdin_file"]
+            self.assertEqual(streaming["stdin_chunk_lengths"], [7, 4])
+            self.assertEqual(streamed.read_bytes(), b"first\r\ntail")
+            invalid = manifest["line-filters"]["unicode-invalid-empty"]
+            path = out/invalid["stdin_file"]
+            raw = path.read_bytes()
+            self.assertIn(b"\xff", raw)
+            path.write_bytes(raw.replace(b"\xff", b"\xfe"))
+            with self.assertRaisesRegex(ValueError, "missing or changed archived stdin"):
+                check()
+            path.write_bytes(raw)
+            (out/embed["stdin_file"]).unlink()
+            with self.assertRaisesRegex(ValueError, "missing or changed archived stdin"):
+                check()
+            (out/embed["stdin_file"]).write_bytes(b"")
+            streaming["stdin_file"] = invalid["stdin_file"]
+            with self.assertRaisesRegex(ValueError, "manifest does not match"):
+                check()
+            streaming["stdin_file"] = streamed.relative_to(out).as_posix()
+            streaming["stdin_chunk_lengths"] = [4, 7]
+            with self.assertRaisesRegex(ValueError, "manifest does not match"):
+                check()
+
     def test_causal_rows_require_each_profile_and_preserve_order_checks(self):
         # Drive the current report reader with a real frozen identity set.
         # Outputs here are schema/edge controls, not qualifications of a compiler.
