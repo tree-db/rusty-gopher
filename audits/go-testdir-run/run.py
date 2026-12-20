@@ -63,6 +63,25 @@ def rust_binary(log):
     binary, = binaries
     return binary
 
+def clean_refusal(proc, generated, name):
+    """Only one complete CLI unsupported-language diagnostic is an audit refusal."""
+    if proc.returncode != 2 or generated.exists() or generated.is_symlink() or proc.stdout:
+        return None
+    try:
+        diagnostic = json.loads(proc.stderr)
+    except (ValueError, TypeError):
+        return None
+    if (not isinstance(diagnostic, dict) or diagnostic.get("code") != "unsupported"
+            or diagnostic.get("path") != name
+            or not all(type(diagnostic.get(key)) is int and diagnostic[key] > 0
+                       for key in ("line", "column"))
+            or not isinstance(diagnostic.get("detail"), str) or not diagnostic["detail"].strip()):
+        return None
+    return diagnostic
+
+def qualification_failed(results):
+    return not results or any(row["status"] not in {"pass", "translator_refused"} for row in results)
+
 def replay_case(row, source, reference, root, compiler, go, rustenv, out):
     name = row["name"]
     d = out / name.removesuffix(".go")
@@ -95,14 +114,11 @@ def replay_case(row, source, reference, root, compiler, go, rustenv, out):
                  "omit", "--postprocess", "none", "--out", gen], src, go)
         write_proc(d, "translate", p)
         if p.returncode:
-            diagnostics = p.stderr.decode(errors="replace").splitlines()
-            diagnostic = next((line for line in diagnostics if line.strip()), "")
-            try:
-                diagnostic = json.loads(diagnostic)
-            except json.JSONDecodeError:
-                pass
-            return result | {"status": "translator_refused" if p.returncode == 2 and not gen.exists()
-                             else "translator_failure", "first_diagnostic": diagnostic}
+            diagnostic = clean_refusal(p, gen, name)
+            if diagnostic is not None:
+                return result | {"status": "translator_refused", "first_diagnostic": diagnostic}
+            return result | {"status": "translator_failure",
+                             "first_diagnostic": p.stderr.decode(errors="replace").strip()}
         manifest_bytes = (gen / "go2rust-manifest.json").read_bytes()
         (d / "go2rust-manifest.json").write_bytes(manifest_bytes)
         rows = json.loads(manifest_bytes)["files"]
@@ -133,8 +149,10 @@ def replay_case(row, source, reference, root, compiler, go, rustenv, out):
                 continue
             p = run([exe], gen, rustenv, timeout=15)
             write_proc(d, profile + "-split", p)
-            profiles[profile] = {"status": "pass" if p.returncode == 0 else "rust_split_execution_failed",
-                                 "streams_also_equal": p.stdout == gp.stdout and p.stderr == gp.stderr}
+            same_streams = p.stdout == gp.stdout and p.stderr == gp.stderr
+            status = ("rust_split_execution_failed" if p.returncode else
+                      "pass" if same_streams else "rust_split_output_mismatch")
+            profiles[profile] = {"status": status, "streams_also_equal": same_streams}
         ok = all(p["status"] == "pass" for p in profiles.values())
         return result | {"profiles": profiles, "status": "pass" if ok else "rust_profile_failed"}
 
@@ -227,5 +245,7 @@ def main():
     for row in results:
         print(row["name"], row["status"], row.get("first_diagnostic", ""))
 
+    return 1 if qualification_failed(results) else 0
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
