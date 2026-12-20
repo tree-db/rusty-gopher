@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/doc"
 	"go/types"
 	"path/filepath"
 	"sort"
@@ -9,13 +10,14 @@ import (
 )
 
 type privateExampleHelper struct {
-	p    *Package
-	decl *ast.FuncDecl
-	file string
+	p       *Package
+	decl    *ast.FuncDecl
+	file    string
+	docOnly bool
 }
 
-func plainPrivateExampleHelper(n *ast.FuncDecl) bool {
-	if n.Recv != nil || n.Body == nil || n.Type.TypeParams != nil || ast.IsExported(n.Name.Name) ||
+func plainExampleHelper(n *ast.FuncDecl, docOnly bool) bool {
+	if n.Recv != nil || n.Body == nil || n.Type.TypeParams != nil || (ast.IsExported(n.Name.Name) && !docOnly) ||
 		n.Name.Name == "init" || n.Name.Name == "_" {
 		return false
 	}
@@ -31,16 +33,16 @@ func plainPrivateExampleHelper(n *ast.FuncDecl) bool {
 }
 
 // The original Go compiler has already built and typechecked all test files.
-// For selected stdout examples or explicitly narrowed named units, model the
-// unreachable private test-only
-// function bodies as omitted as well. Use objects, not text names or only
-// direct calls: references through a value, closure, or initializer retain
-// the helper. Every retained noncandidate declaration is a root. Imports,
-// initializers, methods, ordinary .go files and exported functions stay
-// intact. The caller rechecks linker directives and retained references
-// before rewriting the selected AST and deleting typed facts.
+// For selected stdout examples or explicitly narrowed named units, omit
+// unreachable private test-only functions. Only an explicit --example-root
+// can also omit unreachable documented examples without runnable output.
+// Use objects, not text names or only direct calls: references through a
+// value, closure, or initializer retain the function. Every retained
+// noncandidate declaration is a root. Imports, initializers, methods,
+// ordinary .go files and other exported functions stay intact. The caller
+// rechecks linker directives and retained references before AST pruning.
 func (c *Compiler) omitUnreachableExampleHelpers(packages []*Package, omittedDecls map[*ast.FuncDecl]bool,
-	omittedFuncs map[*types.Func]bool, linkTargets map[string]*types.Func) []testRootSelection {
+	omittedFuncs map[*types.Func]bool, linkTargets map[string]*types.Func, explicitExampleRoot bool) []testRootSelection {
 	// Native object files can refer to a Go symbol without a types.Info
 	// use. They are normally outside this compiler's package surface;
 	// conservatively skip this pruning if any such input is present.
@@ -66,16 +68,35 @@ func (c *Compiler) omitUnreachableExampleHelpers(packages []*Package, omittedDec
 			if err != nil || !in(c.root, path) {
 				continue
 			}
+			var docOnly map[string]bool
+			if explicitExampleRoot {
+				docOnly = map[string]bool{}
+				for _, ex := range doc.Examples(file) {
+					if ex.Output == "" && !ex.EmptyOutput {
+						docOnly["Example"+ex.Name] = true
+					}
+				}
+			}
 			for _, d := range file.Decls {
 				n, ok := d.(*ast.FuncDecl)
-				if !ok || omittedDecls[n] || !plainPrivateExampleHelper(n) {
+				if !ok || omittedDecls[n] {
+					continue
+				}
+				docExample := docOnly[n.Name.Name]
+				if !plainExampleHelper(n, docExample) {
 					continue
 				}
 				fn, ok := p.Info.Defs[n.Name].(*types.Func)
 				if !ok || fn.Pkg() != p.Type || fn.Parent() != p.Type.Scope() {
 					continue
 				}
-				candidates[fn] = &privateExampleHelper{p: p, decl: n, file: filepath.ToSlash(rel)}
+				if docExample {
+					sig := fn.Type().(*types.Signature)
+					if sig.Params().Len() != 0 || sig.Results().Len() != 0 || sig.Variadic() {
+						continue
+					}
+				}
+				candidates[fn] = &privateExampleHelper{p: p, decl: n, file: filepath.ToSlash(rel), docOnly: docExample}
 				candidateDecls[n] = true
 			}
 		}
@@ -121,9 +142,13 @@ func (c *Compiler) omitUnreachableExampleHelpers(packages []*Package, omittedDec
 		}
 		omittedDecls[x.decl], omittedFuncs[fn] = true, true
 		linkTargets[testLinknameSymbol(fn.Pkg().Path(), fn.Name())] = fn
+		kind, why := "example-helper", "unreachable from retained declarations after stdout example selection"
+		if x.docOnly {
+			kind, why = "example-doc-only", "no runnable output and unreachable from retained declarations after explicit example-root selection"
+		}
 		receipts = append(receipts, testRootSelection{
-			testFileRoot: testFileRoot{Kind: "example-helper", Name: fn.Name(), Line: c.fs.PositionFor(x.decl.Pos(), false).Line, decl: x.decl},
-			Go:           x.file, Package: x.p.ImportPath, Reason: "unreachable from retained declarations after stdout example selection",
+			testFileRoot: testFileRoot{Kind: kind, Name: fn.Name(), Line: c.fs.PositionFor(x.decl.Pos(), false).Line, decl: x.decl},
+			Go:           x.file, Package: x.p.ImportPath, Reason: why,
 		})
 	}
 	sort.Slice(receipts, func(i, j int) bool {

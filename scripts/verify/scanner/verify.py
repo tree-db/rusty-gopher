@@ -104,8 +104,31 @@ def main():
     selection = json.loads((example / "go2rust-test-selection.json").read_text())
     admitted = [row["name"] for row in selection["roots"] if row["selected"]]
     require(admitted == [EXAMPLE], f"unexpected stock roots: {admitted}")
+    doc_only = [r for r in selection.get("omitted_example_helpers", [])
+                if r["name"] == "ExampleScanner_lines" and r["kind"] == "example-doc-only"]
+    require(len(doc_only) == 1 and not doc_only[0]["selected"] and doc_only[0]["go"] == "example_test.go",
+            "unchanged docs-only scanner sibling was not accounted for")
+    require(b"func ExampleScanner_lines()" in (source / "example_test.go").read_bytes(),
+            "original docs-only sibling was removed before translation")
+    require(all(b"examplescanner_lines" not in b.lower() and b"example_scanner_lines" not in b.lower()
+                for b in (r.read_bytes() for r in (example / "src").rglob("*.rs"))),
+            "docs-only scanner sibling still emitted Rust")
     require(STDLIB_FEATURE in json.loads((example / "go2rust-stdlib-adapters.json").read_text())["provided"],
             "could not verify stock root used general Scanner backend")
+
+    # A genuine reference retains the documented sibling and every live
+    # use of its os alias. Compile the altered Go package but never execute
+    # its deliberate os.Stdin-reading example.
+    live_source = module(dst / "example-live-doc-input", "rg-scanner-live-doc-example", "bufio")
+    stem = b"func ExampleScanner_Bytes() {"
+    require(original.count(stem) == 1, "unchanged selected Example marker drifted")
+    (live_source / "example_test.go").write_bytes(
+        original.replace(stem, stem + b"\n\tExampleScanner_lines()", 1))
+    run([go, "test", "-p", "2", "-run", "^$", "."], live_source, env)
+    live_denied = dst / "live-doc-must-not-exist"
+    live_err = translate(cli, live_source, live_denied, env, "examples", "--example-root", EXAMPLE, status=2)
+    require(not live_denied.exists() and b"unsupported import os" in live_err.stderr,
+            "live unproved OS use was pruned or admitted")
 
     control = module(dst / "probe-input", "rg-scanner-controlled")
     source_bytes = (HERE / "probe.go.txt").read_bytes()
@@ -150,7 +173,8 @@ func main() { s := bufio.NewScanner(strings.NewReader("x")); s.Split(split); s.S
                            "controlled_rows":len(tested.stdout.splitlines()), "stdout_sha256":sha(tested.stdout)}
     receipt = {"scope":"One unchanged stock Example on general typed Scanner; not full bufio package",
                "go_example":EXAMPLE, "source_sha256":GO_EXAMPLE, "source_blob":GO_SOURCE,
-               "native":native, "compiler_sha256":sha(cli.read_bytes()), "custom_split_refused":True}
+               "native":native, "compiler_sha256":sha(cli.read_bytes()), "custom_split_refused":True,
+               "unreferenced_doc_example_omitted":True, "referenced_doc_example_os_refused":True}
     (dst / "receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2)+"\n")
     print(json.dumps(receipt, sort_keys=True))
 
