@@ -368,6 +368,9 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			if out := e.emitBuilderFanoutCopy(n); out != "" {
 				return out, true
 			}
+			if out := e.exampleSectionReaderCopy(n); out != "" {
+				return out, true
+			}
 		}
 		return e.emitCopyBuffer(n, f), true
 	case "io.ReadFull":
