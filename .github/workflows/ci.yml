@@ -1481,6 +1481,35 @@ jobs:
             ${{ runner.temp }}/pascal-original-unit/replay/pascal-upstream-LICENSE
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged stock bufio Writer.ReadFrom example
+        id: verify_original_bufio_read_from
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -o pipefail
+          proof="$RUNNER_TEMP/original-bufio-read-from"
+          metadata="$RUNNER_TEMP/original-bufio-read-from-metadata"
+          mkdir -- "$metadata"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" >"$metadata/PROVENANCE.txt"
+          python3 -IB scripts/verify/bufio-read-from/verify-example.py "$RUNNER_TEMP/go2rust" "$proof" 2>&1 | tee "$metadata/replay.log"
+      - name: Archive original bufio ReadFrom example and captured value receipts
+        if: ${{ !cancelled() && (steps.verify_original_bufio_read_from.outcome == 'success' || steps.verify_original_bufio_read_from.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-bufio-read-from-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/original-bufio-read-from-metadata/
+            ${{ runner.temp }}/original-bufio-read-from/receipt.json
+            ${{ runner.temp }}/original-bufio-read-from/*.stdout
+            ${{ runner.temp }}/original-bufio-read-from/*.stderr
+            ${{ runner.temp }}/original-bufio-read-from/stock-generated/go2rust-manifest.json
+            ${{ runner.temp }}/original-bufio-read-from/stock-generated/go2rust-stdlib-adapters.json
+            ${{ runner.temp }}/original-bufio-read-from/stock-generated/go2rust-test-selection.json
+            ${{ runner.temp }}/original-bufio-read-from/values-generated/go2rust-manifest.json
+            ${{ runner.temp }}/original-bufio-read-from/values-generated/go2rust-test-selection.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
