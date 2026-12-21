@@ -118,6 +118,8 @@ for suite in original witness; do
         --append-profile go1.26.3-linux-amd64-v1-heap --rust-layout legacy --postprocess none \
         --out "$rust" >"$evidence/translate.stdout" 2>"$evidence/translate.stderr"
     cp -- "$rust"/go2rust-*.json "$evidence/"
+    mkdir -- "$evidence/generated"
+    cp -a -- "$rust"/{Cargo.toml,Cargo.lock,src} "$evidence/generated/"
     phase="$suite-originals-and-mapping"
     python3 -IB - "$suite" "$input" "$rust" "$evidence" <<'PY'
 import hashlib
@@ -162,8 +164,6 @@ assert body.count("_g_map_step_host.put(_g_map_step_key, _g_map_step_value)") ==
 (evidence / "original-roots.json").write_text(json.dumps(sorted(roots)) + "\n")
 PY
     if [[ $suite == original ]]; then check_donor; fi
-    mkdir -- "$evidence/generated"
-    cp -a -- "$rust"/{Cargo.toml,Cargo.lock,src} "$evidence/generated/"
     rm -r -- "$input"
 
     for profile in debug release; do
