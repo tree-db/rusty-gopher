@@ -338,7 +338,7 @@ func (c *Compiler) checkRebuiltFmtCalls(p *Package) {
 		}
 	}
 	if rejectAt != nil {
-		c.bad(rejectAt.Pos(), "external-rebuilt-fmt", "only direct Example fmt.Println (one built-in scalar) or fmt.Printf (scoped %b/%d integers) statements are supported")
+		c.bad(rejectAt.Pos(), "external-rebuilt-fmt", "only direct Example fmt.Println (one built-in scalar) or fmt.Printf (scoped %b/%d integers) statements are supported; also bare %v for builtin uint32, uint64 and their ordinary slices")
 	}
 	if len(approved) == 0 {
 		fail("external-rebuilt-fmt", "the rebuilt fmt edge has no native stdout adapter call")
@@ -390,6 +390,19 @@ func rebuiltFmtBinaryArgument(info *types.Info, expr ast.Expr) bool {
 	return v != nil && v.Kind() == constant.Int && constant.Sign(v) >= 0
 }
 
+// Bare %v at an authenticated rebuilt-fmt Example call may see unsigned
+// words and ordinary slices of those exact builtin words. Defined types
+// are not interchangeable here: fmt may invoke their methods.
+func rebuiltFmtUnsignedWord(t types.Type) bool {
+	return t != nil && (types.Identical(t, types.Typ[types.Uint32]) ||
+		types.Identical(t, types.Typ[types.Uint64]))
+}
+
+func rebuiltFmtUnsignedSlice(t types.Type) bool {
+	s, ok := types.Unalias(t).(*types.Slice)
+	return ok && rebuiltFmtUnsignedWord(s.Elem())
+}
+
 func rebuiltFmtPrintfArguments(info *types.Info, n *ast.CallExpr) bool {
 	if n.Ellipsis.IsValid() || len(n.Args) == 0 {
 		return false
@@ -403,7 +416,8 @@ func rebuiltFmtPrintfArguments(info *types.Info, n *ast.CallExpr) bool {
 		if f[i] != '%' {
 			continue
 		}
-		d, issue := readFormatDirective(f, i+1, true)
+		at := i + 1
+		d, issue := readFormatDirective(f, at, true)
 		if issue != "" || d.decimalPadding != 0 {
 			return false
 		}
@@ -424,6 +438,11 @@ func rebuiltFmtPrintfArguments(info *types.Info, n *ast.CallExpr) bool {
 		case 'd':
 			t, ok := info.TypeOf(a).(*types.Basic)
 			if !ok || t.Kind() == types.Uintptr || t.Info()&types.IsInteger == 0 {
+				return false
+			}
+		case 'v':
+			t := info.TypeOf(a)
+			if d.end != at || t == nil || !rebuiltFmtUnsignedWord(t) && !rebuiltFmtUnsignedSlice(t) {
 				return false
 			}
 		default:
