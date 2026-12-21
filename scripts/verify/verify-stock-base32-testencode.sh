@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Replay one original named Go stock unit per invocation, not the full codec suite.
-# Usage: bash scripts/verify/verify-stock-base32-testencode.sh BUILT_GO2RUST [NEW_EVIDENCE_DIR] [TestEncode|TestWithoutPadding|TestWithCustomPadding]
+# Usage: bash scripts/verify/verify-stock-base32-testencode.sh BUILT_GO2RUST [NEW_EVIDENCE_DIR] [TestEncode|TestWithoutPadding|TestWithCustomPadding|TestEncodedLen|TestDecodedLen]
 set -euo pipefail
 [[ $# -ge 1 && $# -le 3 ]] || exit 2
 root=${3:-TestEncode}
-case $root in TestEncode|TestWithoutPadding|TestWithCustomPadding) ;; *) exit 2 ;; esac
+case $root in TestEncode|TestWithoutPadding|TestWithCustomPadding|TestEncodedLen|TestDecodedLen) ;; *) exit 2 ;; esac
 cli=$(realpath -e -- "$1")
 [[ $(go version) == 'go version go1.26.3 linux/amd64' ]]
 [[ $(rustc --version) == 'rustc 1.93.1 '* ]]
@@ -87,7 +87,16 @@ assert all(row["go"] == production and row["line"] in decls and
            row["names"][0].endswith(decls[row["line"]][1]) for row in omitted)
 keep = {"Encoding", "NewEncoding", "Encode", "EncodedLen", "EncodeToString"}
 grow = crate/"go2rust-slices-grow-profile.json"
-if root == "TestEncode":
+if root in {"TestEncodedLen", "TestDecodedLen"}:
+    keep = {"Encoding", "NewEncoding", "WithPadding", root.removeprefix("Test")}
+    if root == "TestDecodedLen":
+        keep.add("decodedLen")
+    assert not grow.exists()
+    test_rust = crate / next(row["rust"] for row in rows if row["go"].endswith("_test.go"))
+    code = test_rust.read_text()
+    assert "crate::go_ptr::Ptr<" in code and "g_WithPadding" in code
+    assert "g_" + root.removeprefix("Test") in code
+elif root == "TestEncode":
     keep.add("AppendEncode")
     assert "slices.Grow" == read(grow.name)["implementation"]
 else:
@@ -108,6 +117,7 @@ assert {r["line"] for r in omitted} == {n for n, (_, name) in decls.items() if n
 assert (crate/"src/lib.rs").read_text().startswith("#![cfg(test)]")
 PYTHON
 
+if [[ $root != TestEncodedLen && $root != TestDecodedLen ]]; then
 # A real other original root invokes the dynamically chosen writer.
 # Verify that Go runs it and our test-only graph refuses rather than hiding it.
 go test -p 1 -count=1 -gcflags=all=-d=variablemakethreshold=0 -run '^TestEncoder$' -v \
@@ -119,6 +129,7 @@ test "$status" -eq 2
 test ! -e "$w/refused"
 grep -Fq '"code":"closed-package-init"' "$w/refused.err"
 grep -Fq 'interface method dispatch is outside the closed stock test graph' "$w/refused.err"
+fi
 
 sys=$(rustc --print sysroot)/bin
 for cmd in rustc rustdoc cargo; do ln -s -- "$sys/$cmd" "$w/tools/$cmd"; done
@@ -147,4 +158,4 @@ if [[ -n $evidence ]]; then
     sha256sum "$cli"
   } >"$evidence/toolchains.txt"
 fi
-echo "Actual unchanged stock base32 $root passed in Go and Go-free Rust debug/release; TestEncoder dynamic dispatch refused; only the named test graph qualified."
+echo "Actual unchanged stock base32 $root passed in Go and Go-free Rust debug/release; only the named test graph qualified."

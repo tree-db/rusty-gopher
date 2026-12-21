@@ -355,7 +355,7 @@ jobs:
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
-      - name: Verify the three original stock base32 named unit graphs
+      - name: Verify the original stock base32 named unit graphs
         id: verify-base32-original-testencode
         timeout-minutes: 5
         shell: bash
@@ -364,7 +364,7 @@ jobs:
           mkdir -- "$scratch/tmp"
           export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
           mkdir -- "$scratch/evidence"
-          for root in TestEncode TestWithoutPadding TestWithCustomPadding; do
+          for root in TestEncode TestWithoutPadding TestWithCustomPadding TestEncodedLen TestDecodedLen; do
             if ! bash scripts/verify/verify-stock-base32-testencode.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence/$root" "$root"; then
               for log in "$scratch/evidence/$root/"*.log; do [[ ! -f "$log" ]] || tail -n 60 -- "$log"; done
               exit 1
