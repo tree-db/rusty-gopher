@@ -97,6 +97,13 @@
         "a.go": "fabde62c5d7218c987cbd64793586c941456451c",
         "main.go": "36bec0f600de2dea6b1ab763b56a9e758c9b7405"
       }
+    },
+    "aliasimp": {
+      "driver": "40df49f83bef07a3f4c5d8fd4000d97484c3f224",
+      "files": {
+        "a.go": "c64e87c10fa2fd4e31bb7d801094f5691fb329dc",
+        "main.go": "39c29fc74cdbe217e3afe6823c8262b82928806d"
+      }
     }
   }
 }

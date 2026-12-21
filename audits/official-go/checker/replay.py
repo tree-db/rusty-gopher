@@ -111,24 +111,36 @@ def verify_native_json(stdout, root, names):
     return sorted(expected)
 
 
-def validate_boundary(leaf, package, expected, rc, stdout, stderr, output_exists):
+def validate_boundary(leaf, package, expected, rc, stdout, stderr, output_exists, stock_stderr):
     require(rc == 2 and stdout == b"" and not output_exists,
             f"{leaf}: not an atomic CLI refusal, exit={rc}, stdout={stdout!r}, stderr={stderr!r}, output={output_exists}")
     reply = json.loads(stderr)
     require(isinstance(reply, dict) and reply.get("code") == "go-build",
             f"{leaf}: not a stock Go loader refusal: {reply!r}")
+    # The CLI wraps stock Go's error in JSON without its final newline.
+    # Keep every other byte, including order, repetitions and related spans.
+    require((reply["detail"] + "\n").encode() == stock_stderr,
+            f"{leaf}: CLI diagnostic differs from the independent stock Go build")
     lines = reply["detail"].splitlines()
     require(lines and lines[0] == "# "+package, f"{leaf}: not the selected package: {reply!r}")
     source_line = re.compile(r"(?:\./)?"+re.escape(leaf)+r":([1-9]\d*):([1-9]\d*): (.+)")
     observed = []
     for line in lines[1:]:
-        m = source_line.fullmatch(line)
+        related = line.startswith("\t")
+        m = source_line.fullmatch(line[1:] if related else line)
         require(m, f"{leaf}: unrelated loader error, path or tool failure: {line!r}")
-        observed.append((int(m[1]),int(m[2]),m[3]))
+        entry = dict(line=int(m[1]), column=int(m[2]), detail=m[3])
+        if related:
+            require(observed and any(item.get("related") is True and item["line"] == entry["line"]
+                                     and item["column"] == entry["column"] and item["contains"] == m[3]
+                                     for item in expected), f"{leaf}: unpinned related diagnostic: {line!r}")
+            entry["related"] = True
+        observed.append(entry)
     for obligation in expected:
-        require(any(a == obligation["line"] and b == obligation["column"] and obligation["contains"] in c
-                    for a,b,c in observed), f"{leaf}: missing original diagnostic obligation {obligation}, got {observed!r}")
-    return [dict(line=a,column=b,detail=c) for a,b,c in observed]
+        require(any(entry["line"] == obligation["line"] and entry["column"] == obligation["column"]
+                    and entry.get("related", False) == obligation.get("related", False)
+                    and obligation["contains"] in entry["detail"] for entry in observed), f"{leaf}: missing original diagnostic obligation {obligation}, got {observed!r}")
+    return observed
 
 
 def compiled_leaf(generated, leaf, package, source, markers):
@@ -277,11 +289,20 @@ def replay(go, compiler, compiler_sha, out):
                 result = compile_case(go,rust,leaf,pkg,row,inp,dst,scratch,out,env,n)
                 boundaries.append(dict(case, cli="compile-only-go-and-go-free-rust", **result))
                 continue
+            # Independent referee: a fresh stock build of this exact original, not
+            # the CLI's own go list output fed back into its validator.
+            invalid_archive = scratch/f"must-not-build-{n}.a"
+            stock = subprocess.run([str(go),"build","-p","1","-buildvcs=false","-o",str(invalid_archive),"."],
+                                   cwd=inp,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=45)
+            (out/f"stock-build-{n}-{leaf}.stderr").write_bytes(stock.stderr)
+            require(stock.returncode == 1 and not stock.stdout and not os.path.lexists(invalid_archive),
+                    f"{leaf}: stock Go build did not refuse cleanly: {stock.returncode}, {stock.stdout!r}")
             diagnostics = validate_boundary(leaf, pkg, boundary["required_diagnostic_spans"],
-                                            p.returncode, p.stdout, p.stderr, os.path.lexists(dst))
+                                            p.returncode, p.stdout, p.stderr, os.path.lexists(dst), stock.stderr)
             require((inp/leaf).read_bytes() == row["source"], f"{leaf}: fixture altered")
             boundaries.append(dict(case, cli="atomic-go-loader-rejection", exit=p.returncode,
-                                   output_created=False, observed_diagnostics=diagnostics))
+                                   output_created=False, stock_build_stderr_sha256=sha(stock.stderr),
+                                   observed_diagnostics=diagnostics))
     require(sha(compiler.read_bytes()) == compiler_sha, "compiler changed during replay")
     counts = dict(stock_go_checker_subtests=len(native),
                   stock_go_expected_diagnostic_subtests=sum(r["go_checker_expect"]=="diagnostics"

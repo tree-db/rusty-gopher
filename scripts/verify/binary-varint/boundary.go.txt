@@ -1,0 +1,31 @@
+package main
+
+import (
+	wire "encoding/binary"
+	"fmt"
+)
+
+func short(dst []byte) (panicked bool) {
+	defer func() { panicked = recover() != nil }()
+	wire.PutVarint(dst, -65)
+	return
+}
+
+func main() {
+	for _, x := range []int64{-1 << 63, -8193, -8192, -65, -64, -1, 0, 1, 63, 64, 8191, 8192, 1<<63 - 1} {
+		buf := [12]byte{}
+		buf[0], buf[11] = 0xaa, 0xbb
+		n := wire.PutVarint(buf[1:11], x)
+		y, m := wire.Varint(buf[1:11])
+		fmt.Printf("round %d %d %d %d %x\n", x, n, y, m, buf[:])
+	}
+	for i, b := range [][]byte{nil, {}, {0x80}, {0x80, 0x00}, {0xff, 0x01, 0x42},
+		{0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80},
+		{0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02},
+		{0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01}} {
+		y, n := wire.Varint(b)
+		fmt.Printf("decode %d %d %d\n", i, y, n)
+	}
+	b := []byte{0xaa, 0xbb, 0xcc}
+	fmt.Printf("short %t %t %x\n", short(nil), short(b[1:2]), b)
+}

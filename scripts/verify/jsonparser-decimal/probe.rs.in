@@ -1,0 +1,15 @@
+use go2rust_output::{go_slice::Slice, p_371d9ea2efdeec4e::g_parseInt};
+use std::io::{self, BufRead, Write};
+
+fn main() -> io::Result<()> {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let line = line?;
+        assert_eq!(line.len() % 2, 0);
+        let input = (0..line.len()).step_by(2)
+            .map(|i| u8::from_str_radix(&line[i..i+2], 16).unwrap()).collect();
+        let (value, ok, overflow) = g_parseInt(Slice::literal(input));
+        writeln!(out, "{value} {ok} {overflow}")?;
+    }
+    out.flush()
+}
