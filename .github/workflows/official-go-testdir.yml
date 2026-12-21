@@ -31,6 +31,7 @@ on:
       - 'scripts/verify/verify-readable-private-bridge.sh'
       - 'oracle/readable-private-bridge/**'
       - 'scripts/verify/verify-default-int-package-swaps.py'
+      - 'scripts/verify/verify-official-slice-sum.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -196,6 +197,8 @@ jobs:
             --revision "$(git --no-replace-objects rev-parse HEAD)" \
             --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-map.log" || failed=1
+          # The nested typeparam/sum.go is targeted separately; no fixed-cohort credit.
+          python3 -IB scripts/verify/verify-official-slice-sum.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/generic-slice-sum" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/generic-slice-sum.log" || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()

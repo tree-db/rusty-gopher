@@ -111,6 +111,17 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return len(c.stringSliceSprintfCalls) != 0
 		},
 	},
+	{
+		label:        closedSliceSumFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 8,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			if check == plannedByteCapacity {
+				return c.emittedClosedSliceSum
+			}
+			return c.plannedClosedSliceSum
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

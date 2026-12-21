@@ -191,6 +191,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 	var callEffects map[*ast.CallExpr]bool
 	stringSliceSprintfOrder := len(e.c.stringSliceSprintfCalls) != 0
 	featureGraphOrder := len(e.c.recursiveRecords)!=0 || e.c.nativeBufioGraph || e.c.returnedFormatBytes || e.c.unsignedPointerCompoundOrder || len(e.c.openScalarAPI) != 0 || e.c.testRecordVectorGraph || len(e.c.indexedReadonlyPointers) != 0 || len(e.c.indexedRecordSliceFields) != 0 || len(e.c.privateIntSnapshotCalls) != 0 || len(e.c.freshBufferFormats) != 0 || len(e.c.recordErrorCalls) != 0 || len(e.c.literalNumericCalls) != 0 || e.c.mapConsumerGraph() || len(e.c.scalarPointerPrintSites) != 0 || len(e.c.recordPrints) != 0 || len(e.c.errorPrints) != 0 || len(e.c.recursiveIntRecurrences) != 0 || len(e.c.closedPrintlnCalls) != 0 || len(e.c.stringTransformCalls) != 0 || len(e.c.plainSlicePrints) != 0 || len(e.c.variadicIntStdout) != 0 || len(e.c.nativePrintfs) != 0 || e.c.linkedIntList != nil || e.c.statefulCounterGraph() || e.c.lexicalPaths != nil || len(e.c.defaultFloatPrintSites) != 0 || e.c.base64Graph() || len(e.c.privateReadOnlyTestBytes) != 0 || e.c.stringsCompareOrder || e.c.namedSortFuncOrder || e.c.constStringArrayRowsOrder || e.c.decimalUint64Order || e.c.utf8RuneCodecOrder || e.c.paddedDecimalOrder || e.c.itoaOrder || e.c.fnv64Order || e.c.mapsCloneOrder || e.c.binary32Order || e.c.sortedMapOrder || e.c.bitsTrailingZeros8Order || e.c.nativeBitCountOrder || e.c.floatPredicateOrder || len(e.c.pcgLocals) != 0 || len(e.c.legacyRandLocals) != 0 || e.c.floatTestRows || e.c.sharpDiagnosticOrder || e.c.sharpStringSliceOrder || e.c.benchmarkFixtureSelection || e.c.fixedIntArrayOrder || e.c.closedSliceIndexOrder || e.c.literalTestByteOrder || e.c.wrappedErrorOrder || e.c.scalarGlobalRangeOrder || e.c.numericTestDiagOrder || e.c.sliceClearOrder || e.c.sliceCompoundOrder || e.c.groupedZeroGlobalOrder || e.c.numericWordRecordOrder || len(e.c.pointerZeroTailMakes) != 0 || len(e.c.staticNominalStringReads) != 0 || len(e.c.nominalStringerPrints) != 0 || len(e.c.nominalTextErrors) != 0 || e.c.scopedIntYieldGraph()
+	featureGraphOrder = featureGraphOrder || e.c.plannedClosedSliceSum
 	featureGraphOrder = featureGraphOrder || len(e.c.indexedSortSlices) != 0 || len(e.c.lexicalTestByteRecords) != 0 || e.c.sortFuncExtensionGraph() || e.c.nativeByteTrimOrder || e.c.namedStockTestMode
 	featureGraphOrder = featureGraphOrder || e.c.openLiveSliceOrder || e.c.pushSeqGraph() || e.c.literalRegexpGraph() || e.c.advancedStdoutGraph() || e.c.processInputGraph()
 	featureGraphOrder = featureGraphOrder || e.c.scalarPointerHelperOrder || e.c.sliceEndpointOrder || e.c.scalarCallableFactoryOrder || e.c.mappedCallbackOrder || stringSliceSprintfOrder
@@ -753,6 +754,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && e.c.closedSliceIndexOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "closed generic slice index graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && e.c.plannedClosedSliceSum && old.featureGraphEffect {
+			checkFeatureOrder(group, closedSliceSumFeature+" graph mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && (e.c.sharpDiagnosticOrder || e.c.sharpStringSliceOrder || e.c.literalTestByteOrder) && old.featureGraphEffect {
 			checkFeatureOrder(group, "native test byte fixture or sharp diagnostic graph mixes calls with potentially trapping operands")

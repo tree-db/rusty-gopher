@@ -341,6 +341,8 @@ type Compiler struct {
 	fixedIntArrayOrder                    bool
 	usesFixedIntArrayPrint                bool
 	closedSliceIndexOrder                 bool
+	plannedClosedSliceSum                bool
+	emittedClosedSliceSum                bool
 	opaqueStandardUnicode                 *GoPackage
 	runeUnicodeOrder                      bool
 	runeUnicodeOps                        unicodeRuneOperation
@@ -6140,6 +6142,9 @@ func (c *Compiler) emit() {
 								internalNames = append(internalNames, spec.Symbol)
 							}
 							body.WriteString(code)
+							if gd.closedSliceSum && code != "" {
+								c.emittedClosedSliceSum = true
+							}
 							specLedger = append(specLedger, spec)
 						}
 						continue

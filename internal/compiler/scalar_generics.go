@@ -45,6 +45,7 @@ type genericDecl struct {
 	mutable       *mutableRecordPlan
 	branch        *branchGeneric
 	sliceIndex    bool
+	closedSliceSum bool
 	liveSlice     *openLiveSliceGeneric
 	push          pushOp
 	node          *ast.FuncDecl
@@ -406,6 +407,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	if b := branchGenericDecl(p, f, sig); b != nil {
 		c.branchGenericOrder = true
 		return &genericDecl{node: f, pkg: p, origin: sig, branch: b}
+	}
+	if c.closedEntrySliceSumDecl(p, f, sig) {
+		return &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, closedSliceSum: true}
 	}
 	if closedSliceIndexDecl(p, f, sig) {
 		return &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, sliceIndex: true}
@@ -776,6 +780,9 @@ func (c *Compiler) collectGenericCalls() {
 						if !ok || call.Ellipsis.IsValid() || len(call.Args) != s.Params().Len() {
 							c.bad(call.Pos(), "unsupported", "generic calls require direct scalar arguments; variadic and tuple forwarding are not lowered")
 						}
+						if gd.closedSliceSum && !closedEntrySliceSumCall(p, call, instance, s) {
+							c.bad(call.Pos(), "unsupported", closedSliceSumFeature+" requires an exact local []int or []float64 operand")
+						}
 						actual := map[*types.TypeParam]types.Type{}
 						args := make([]string, instance.TypeArgs.Len())
 						if gd.sliceIndex {
@@ -851,6 +858,10 @@ func (c *Compiler) collectGenericCalls() {
 							spec.TestOnly = false
 						}
 						c.genericCalls[call] = spec
+						if gd.closedSliceSum {
+							// Only a concrete direct typed call installs the pre-emission plan.
+							c.plannedClosedSliceSum = true
+						}
 						if gd.callableFactory != nil {
 							// Do not turn on the order guard for an unused
 							// template, or before the direct call is proved.
@@ -880,8 +891,13 @@ func (c *Compiler) collectGenericCalls() {
 					if gd := c.genericDecls[f]; gd != nil && gd.fixedStableUnique != nil && len(gd.specs) == 0 {
 						c.bad(f.Pos(), "unsupported", "bounded stable slice scan requires at least one proved concrete call")
 					}
-					if gd := c.genericDecls[f]; gd != nil && gd.sliceIndex && len(gd.specs) == 0 {
-						c.bad(f.Pos(), "unsupported", "closed generic slice index requires at least one selected concrete direct call")
+					if gd := c.genericDecls[f]; gd != nil && len(gd.specs) == 0 {
+						if gd.sliceIndex {
+							c.bad(f.Pos(), "unsupported", "closed generic slice index requires at least one selected concrete direct call")
+						}
+						if gd.closedSliceSum {
+							c.bad(f.Pos(), "unsupported", closedSliceSumFeature+" requires at least one selected concrete direct call")
+						}
 					}
 				}
 			}
