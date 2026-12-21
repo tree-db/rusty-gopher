@@ -10,10 +10,10 @@ import (
 	"strings"
 )
 
-// Closed integer pipelines: one finite source, pure shared-input
-// mappers, a WaitGroup-closing fan-in, and either a full drain or the
-// separately proved cancelling sink. Match Go objects and capabilities,
-// not particular function/variable names or traces.
+// Closed integer pipelines match Go objects and capabilities, not
+// function names or observed traces. A separately sealed serial shape has
+// one consumer per stage. The existing sync shapes have shared-input
+// mappers, a WaitGroup-closing fan-in, and full-drain or cancelling sinks.
 type boundedIntPipeline struct {
 	code    map[*ast.FuncDecl]string
 	imports map[*ast.ImportSpec]bool
@@ -77,7 +77,9 @@ func (c *Compiler) collectBoundedIntPipeline() {
 		}
 		var code map[*ast.FuncDecl]string
 		if len(imports) == 0 {
-			code = a.bindSerialIntPipeline(main)
+			if plan := a.proveSerialIntPipeline(main); plan != nil {
+				code = a.renderSerialIntPipeline(plan)
+			}
 		} else if c.stockWorkerSync && len(a.funcs) == 4 {
 			code = a.bindIntPipeline(main)
 			if code == nil {
@@ -286,28 +288,40 @@ func (a *boundedChannels) pipeRangeSend(st ast.Stmt, input, out *types.Var, slic
 	return item, send.Value
 }
 
-func (a *boundedChannels) pipeGenerator(f *types.Func) (string, bool) {
+func (a *boundedChannels) pipeGeneratorCapacity(f *types.Func) (int64, bool) {
 	sig := a.pipeResult(f, true)
 	st := a.funcs[f].Body.List
 	if sig == nil || len(st) != 3 {
-		return "", false
+		return 0, false
 	}
 	input := sig.Params().At(0)
 	s, ok := types.Unalias(input.Type()).(*types.Slice)
 	if !ok || !types.Identical(s.Elem(), types.Typ[types.Int]) {
-		return "", false
+		return 0, false
 	}
 	out, capacity := a.workerQueue(st[0], types.Typ[types.Int])
 	worker := a.pipeGoBody(st[1])
 	if out == nil || len(worker) != 2 || !a.pipeReturned(st[2], out) || !a.pipeClosed(worker[1], out) {
-		return "", false
+		return 0, false
 	}
 	item, payload := a.pipeRangeSend(worker[0], input, out, true)
 	if item == nil || a.v(payload, false) != item {
+		return 0, false
+	}
+	return capacity, true
+}
+
+func (a *boundedChannels) pipeGenerator(f *types.Func) (string, bool) {
+	capacity, ok := a.pipeGeneratorCapacity(f)
+	if !ok {
 		return "", false
 	}
-	return fmt.Sprintf("pub fn %s<'s, 'e>(%s, values: Vec<i64>) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\nscope.spawn(move || {\nfor value in values { tx.send(value).expect(\"proved source receiver\"); }\ndrop(tx);\n});\nrx\n}\n",
-		a.pipeName(f), pipeScopeParam, pipeRustReceiver, capacity), true
+	return a.renderPipeGenerator(f, capacity, "drop"), true
+}
+
+func (a *boundedChannels) renderPipeGenerator(f *types.Func, capacity int64, dropFn string) string {
+	return fmt.Sprintf("pub fn %s<'s, 'e>(%s, values: Vec<i64>) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\nscope.spawn(move || {\nfor value in values { tx.send(value).expect(\"proved source receiver\"); }\n%s(tx);\n});\nrx\n}\n",
+		a.pipeName(f), pipeScopeParam, pipeRustReceiver, capacity, dropFn)
 }
 
 func (a *boundedChannels) pipeMapper(f *types.Func) (string, bool) {
@@ -315,30 +329,47 @@ func (a *boundedChannels) pipeMapper(f *types.Func) (string, bool) {
 }
 
 func (a *boundedChannels) pipeMapperSchedule(f *types.Func, detached bool) (string, bool) {
+	spec, ok := a.pipeMapperSpec(f)
+	if !ok {
+		return "", false
+	}
+	return a.renderPipeMapper(f, spec, detached, "drop"), true
+}
+
+type intPipeMapperSpec struct {
+	capacity int64
+	value    string
+}
+
+func (a *boundedChannels) pipeMapperSpec(f *types.Func) (intPipeMapperSpec, bool) {
 	sig := a.pipeResult(f, false)
 	st := a.funcs[f].Body.List
 	if sig == nil || len(st) != 3 || !pipeIntChan(sig.Params().At(0).Type(), true) {
-		return "", false
+		return intPipeMapperSpec{}, false
 	}
 	out, capacity := a.workerQueue(st[0], types.Typ[types.Int])
 	worker := a.pipeGoBody(st[1])
 	if out == nil || len(worker) != 2 || !a.pipeReturned(st[2], out) || !a.pipeClosed(worker[1], out) {
-		return "", false
+		return intPipeMapperSpec{}, false
 	}
 	item, payload := a.pipeRangeSend(worker[0], sig.Params().At(0), out, false)
 	if item == nil {
-		return "", false
+		return intPipeMapperSpec{}, false
 	}
 	v, ok := a.closeProducerExpr(payload, map[*types.Var]string{item: "value"}, 16)
 	if !ok {
-		return "", false
+		return intPipeMapperSpec{}, false
 	}
+	return intPipeMapperSpec{capacity: capacity, value: v}, true
+}
+
+func (a *boundedChannels) renderPipeMapper(f *types.Func, spec intPipeMapperSpec, detached bool, dropFn string) string {
 	if detached {
 		return fmt.Sprintf("pub fn %s(input: crate::go_int_pipeline::Input) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\ndrop(std::thread::spawn(move || {\nwhile let Ok(value) = input.receive() { tx.send(%s).expect(\"proved mapper receiver\"); }\ndrop(tx);\n}));\nrx\n}\n",
-			a.pipeName(f), pipeRustReceiver, capacity, v), true
+			a.pipeName(f), pipeRustReceiver, spec.capacity, spec.value)
 	}
-	return fmt.Sprintf("pub fn %s<'s, 'e>(%s, input: crate::go_int_pipeline::Input) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\nscope.spawn(move || {\nwhile let Ok(value) = input.receive() { tx.send(%s).expect(\"proved mapper receiver\"); }\ndrop(tx);\n});\nrx\n}\n",
-		a.pipeName(f), pipeScopeParam, pipeRustReceiver, capacity, v), true
+	return fmt.Sprintf("pub fn %s<'s, 'e>(%s, input: crate::go_int_pipeline::Input) -> %s {\nlet (tx, rx) = std::sync::mpsc::sync_channel(%d);\nscope.spawn(move || {\nwhile let Ok(value) = input.receive() { tx.send(%s).expect(\"proved mapper receiver\"); }\n%s(tx);\n});\nrx\n}\n",
+		a.pipeName(f), pipeScopeParam, pipeRustReceiver, spec.capacity, spec.value, dropFn)
 }
 
 func (a *boundedChannels) pipeWaitGroup(st ast.Stmt) *types.Var {

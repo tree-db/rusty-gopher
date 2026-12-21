@@ -69,6 +69,9 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 			hasSlice = true
 			rt = e.valueType(ft, n)
 			ft = types.NewSlice(types.NewSlice(types.Typ[types.Int32]))
+		} else if e.test && e.c.localIntMatrixTestRows[r] && intTestTableMatrixDepth(ft) == 2 {
+			hasSlice = true
+			rt = e.valueType(ft, n)
 		} else if normalized := testPlainScalarSlice(ft); e.test && normalized != nil {
 			hasSlice = true
 			rt = e.valueType(ft, n)

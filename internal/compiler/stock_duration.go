@@ -89,22 +89,58 @@ func (c *Compiler) collectStockDurations() {
 }
 
 func (e Emitter) stockDurationString(n *ast.CallExpr, m *types.Selection) bool {
+	return e.stockDurationMethod(n, m, "String", types.Typ[types.String])
+}
+
+func (e Emitter) stockDurationMethod(n *ast.CallExpr, m *types.Selection, name string, result types.Type) bool {
 	if !e.c.stockDurationGraph() || n.Ellipsis.IsValid() || len(n.Args) != 0 || m.Kind() != types.MethodVal ||
 		m.Indirect() || len(m.Index()) != 1 {
 		return false
 	}
 	t := stockDurationType(m.Recv())
 	f, ok := m.Obj().(*types.Func)
-	if t == nil || !ok || f.Name() != "String" || f.Pkg() != t.Obj().Pkg() {
+	if t == nil || !ok || f.Name() != name || f.Pkg() != t.Obj().Pkg() {
 		return false
 	}
-	selection := types.NewMethodSet(t).Lookup(f.Pkg(), "String")
+	selection := types.NewMethodSet(t).Lookup(f.Pkg(), name)
 	if selection == nil || selection.Obj() != f {
 		return false
 	}
 	s := f.Type().(*types.Signature)
 	return s.Recv() != nil && types.Identical(s.Recv().Type(), t) && !s.Variadic() &&
-		s.Params().Len() == 0 && s.Results().Len() == 1 && types.Identical(s.Results().At(0).Type(), types.Typ[types.String])
+		s.Params().Len() == 0 && s.Results().Len() == 1 && types.Identical(s.Results().At(0).Type(), result)
+}
+
+func (e Emitter) stockDurationUnitCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Selection) string {
+	if !e.c.stockDurationGraph() || e.genericName != "" {
+		return ""
+	}
+	f, ok := m.Obj().(*types.Func)
+	if !ok {
+		return ""
+	}
+	var unit int64
+	switch f.Name() {
+	case "Seconds":
+		unit = 1_000_000_000
+	case "Minutes":
+		unit = 60_000_000_000
+	case "Hours":
+		unit = 3_600_000_000_000
+	default:
+		return ""
+	}
+	if !e.stockDurationMethod(n, m, f.Name(), types.Typ[types.Float64]) {
+		return ""
+	}
+	e.markFloat()
+	divisor := strconv.FormatInt(unit, 10)
+	// Go splits the signed nanos first; casting the full i64 before
+	// division can round to a different binary64 even on ordinary inputs.
+	// Each quotient/remainder uses the same evaluated-once receiver.
+	return "{ let _g_duration_ns: i64 = " + e.eval(sel.X, nil) + "; " +
+		"((_g_duration_ns / " + divisor + "i64) as f64) + " +
+		"((_g_duration_ns % " + divisor + "i64) as f64) / " + divisor + ".0f64 }"
 }
 
 // An exact standard testing.T formatter may observe the same Stringer

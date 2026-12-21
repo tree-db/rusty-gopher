@@ -360,6 +360,20 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			}
 		}
 		if diagnostics && d.verb == 'v' && i > 0 && f[i-1] == '%' {
+			if e.example && e.p.rebuiltFmt != nil && rebuiltFmtUnsignedSlice(typ) {
+				// The argument above stages the Go slice header. Read the
+				// backing only after all arguments have been evaluated.
+				e.c.usesSlice = true
+				sliceDisplay = true
+				fmt.Fprintf(&b, "{ use std::io::Write as _; _g_error_line.push(b'['); %s.with_values(|data| { for (i, &v) in data.iter().enumerate() { if i != 0 { _g_error_line.push(b' '); } write!(&mut _g_error_line, \"{}\", v).unwrap(); } }); _g_error_line.push(b']'); } ", y)
+				continue
+			}
+			if e.localIntMatrixRowSink(n, true) && plainRaggedIntPrint(typ) {
+				e.c.usesSlice, e.c.usesPlainSlicePrint, e.c.usesPlainRaggedIntPrint = true, true, true
+				sliceDisplay = true
+				fmt.Fprintf(&b, "crate::go_slice::append_print_ragged_ints(&mut _g_error_line, &%s); ", y)
+				continue
+			}
 			// Bare %%v on an ordinary builtin scalar pointer in a real
 			// testing.T.Fatalf prints its process-local address, not the
 			// value under that pointer or a stable cross-process token.
