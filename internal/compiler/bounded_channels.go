@@ -136,6 +136,12 @@ func (c *Compiler) collectBoundedChannels() {
 			a.code[main] = code
 		} else if code, helper, worker := a.intSliceFanIn(main); code != "" {
 			a.code[main], a.code[helper] = code, worker
+		} else if code := a.literalIntExchange(main); code != "" {
+			a.code[main] = code
+		} else if code := a.sealedChannelHandles(main); code != nil {
+			a.code = code
+		} else if code := a.sealedReceiveStatus(main); code != nil {
+			a.code = code
 		} else {
 			a.fun(main, nil)
 		}
@@ -409,10 +415,29 @@ func (a *boundedChannels) stmt(s boundedChannelScope, st ast.Stmt) string {
 }
 
 type boundedSelectArm struct {
-	q          *boundedQueue
-	ready      bool
-	send       bool
-	head, body string
+	q            *boundedQueue
+	ready        bool
+	send         bool
+	blankDiscard bool
+	head, body   string
+}
+
+// An assertion in a proved inactive discard arm (or its untaken default)
+// is retained without admitting a new diagnostic on any executable branch.
+func (a *boundedChannels) selectBody(s boundedChannelScope, body []ast.Stmt, inactiveDiscard bool) string {
+	if inactiveDiscard && len(body) == 1 {
+		call := closeWorkerCall(body[0])
+		if call != nil && !call.Ellipsis.IsValid() && len(call.Args) == 1 && a.isBuiltin(call.Fun, "panic") {
+			tv := a.e.p.Info.Types[ast.Unparen(call.Args[0])]
+			if tv.Value != nil && tv.Value.Kind() == constant.String {
+				msg := constant.StringVal(tv.Value)
+				if len(msg) <= 100 && strings.IndexFunc(msg, func(r rune) bool { return r < ' ' || r > '~' }) == -1 {
+					return fmt.Sprintf("::std::panic!(\"{}\", %q);\n", msg)
+				}
+			}
+		}
+	}
+	return a.purePrints(s, body)
 }
 
 func (a *boundedChannels) selectStmt(s boundedChannelScope, n *ast.SelectStmt) string {
@@ -444,20 +469,29 @@ func (a *boundedChannels) selectStmt(s boundedChannelScope, n *ast.SelectStmt) s
 			f.head = h + ".can_send()"
 			f.body = h + ".send(" + value + ");\n"
 		case *ast.AssignStmt:
-			if c.Tok != token.DEFINE || len(c.Lhs) != 1 || len(c.Rhs) != 1 {
+			if len(c.Lhs) != 1 || len(c.Rhs) != 1 {
+				a.bad(c, "select receive must make one fresh local")
+			}
+			lhs, _ := c.Lhs[0].(*ast.Ident)
+			f.blankDiscard = c.Tok == token.ASSIGN && lhs != nil && lhs.Name == "_"
+			if c.Tok != token.DEFINE && !f.blankDiscard {
 				a.bad(c, "select receive must make one fresh local")
 			}
 			v := a.v(c.Lhs[0], true)
 			r, ok := ast.Unparen(c.Rhs[0]).(*ast.UnaryExpr)
-			if v == nil || !ok || r.Op != token.ARROW {
+			if !ok || r.Op != token.ARROW || (v == nil && !f.blankDiscard) {
 				a.bad(c, "unsupported receive arm")
 			}
 			q, id := a.handle(s, r.X)
 			fmt.Fprintf(&prep, "let %s = %s.clone();\n", h, id)
 			f.q, f.ready = q, q.count > 0 || q.closed
 			f.head = h + ".can_recv()"
-			f.body = "let " + boundedChannelVar(v) + " = " + h + ".recv();\n"
-			inner.live[v] = true
+			if f.blankDiscard {
+				f.body = "let _ = " + h + ".recv();\n"
+			} else {
+				f.body = "let " + boundedChannelVar(v) + " = " + h + ".recv();\n"
+				inner.live[v] = true
+			}
 		case *ast.ExprStmt:
 			r, ok := ast.Unparen(c.X).(*ast.UnaryExpr)
 			if !ok || r.Op != token.ARROW {
@@ -471,7 +505,7 @@ func (a *boundedChannels) selectStmt(s boundedChannelScope, n *ast.SelectStmt) s
 		default:
 			a.bad(cl, "unsupported select arm")
 		}
-		f.body += a.purePrints(inner, cl.Body)
+		f.body += a.selectBody(inner, cl.Body, f.blankDiscard && !f.ready)
 		arms = append(arms, f)
 	}
 	chosen := -1
@@ -506,7 +540,7 @@ func (a *boundedChannels) selectStmt(s boundedChannelScope, n *ast.SelectStmt) s
 		if len(arms) != 0 {
 			code.WriteString(" else {\n")
 		}
-		code.WriteString(a.purePrints(s, def.Body))
+		code.WriteString(a.selectBody(s, def.Body, chosen >= 0 && arms[chosen].blankDiscard))
 		if len(arms) != 0 {
 			code.WriteString("}\n")
 		}
@@ -557,6 +591,15 @@ impl<T: Default> Channel<T> {
         else {
             assert!(q.closed, "violated compiled channel receive proof");
             T::default()
+        }
+    }
+
+    pub fn recv_status(&self) -> (T, bool) {
+        let mut q = self.0.borrow_mut();
+        if let Some(value) = q.values.pop_front() { (value, true) }
+        else {
+            assert!(q.closed, "violated compiled channel receive proof");
+            (T::default(), false)
         }
     }
 

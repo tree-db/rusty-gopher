@@ -86,7 +86,13 @@ func (e Emitter) planRecursiveLocal(f *ast.FuncDecl) *recursiveLocal {
 		if plan != nil || e.test || e.example && intResult != nil || e.genericName != "" || sig.Variadic() || sig.Results().Len() != 0 && intResult == nil || !types.Identical(sig, info.TypeOf(lit)) {
 			e.reject(lit, "recursive local requires one production nonvariadic void closure with exact signature")
 		}
-		plan = &recursiveLocal{v: v, signature: info.TypeOf(lit).(*types.Signature), declaration: d, init: a, body: lit, intResult: intResult, symbol: fmt.Sprintf("_g_recursive_local_%d", lit.Pos())}
+		symbol := fmt.Sprintf("_g_recursive_local_%d", lit.Pos())
+		if intResult != nil && e.c.rustLayout != nil {
+			if name := e.c.rustLayout.objects[v]; name != "" {
+				symbol = name
+			}
+		}
+		plan = &recursiveLocal{v: v, signature: info.TypeOf(lit).(*types.Signature), declaration: d, init: a, body: lit, intResult: intResult, symbol: symbol}
 		calls := map[*ast.Ident]bool{}
 		ast.Inspect(f.Body, func(n ast.Node) bool {
 			if c, ok := n.(*ast.CallExpr); ok {

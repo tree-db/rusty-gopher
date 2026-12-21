@@ -9,8 +9,8 @@ import (
 )
 
 // namedScalarWorker admits a direct, noncapturing helper, with one send
-// to a known fresh channel. At most one send is outstanding. Go calls
-// snapshot arguments before spawning, so caller rebinding is harmless.
+// to a known fresh channel. A complete command is built from sealed
+// launch/receive phases before any scoped worker code is rendered.
 func (a *boundedChannels) namedScalarWorker(main *ast.FuncDecl) (string, *ast.FuncDecl, string) {
 	no := func() (string, *ast.FuncDecl, string) { return "", nil, "" }
 	if len(a.funcs) != 2 || len(main.Body.List) > 24 {
@@ -23,6 +23,9 @@ func (a *boundedChannels) namedScalarWorker(main *ast.FuncDecl) (string, *ast.Fu
 		if decl != main {
 			fn, worker = object, decl
 		}
+	}
+	if fn == nil || worker == nil {
+		return no()
 	}
 	sig := fn.Type().(*types.Signature)
 	params := sig.Params()
@@ -58,14 +61,10 @@ func (a *boundedChannels) namedScalarWorker(main *ast.FuncDecl) (string, *ast.Fu
 	if channelParam < 0 || !ok {
 		return no()
 	}
-	workerCode := fmt.Sprintf("pub fn %s(%s) {\n%s.send(%s).expect(\"proved receiver\");\n}\n",
-		c.readableName(fn, fn.Name()), strings.Join(declarations, ", "), boundedChannelVar(params.At(channelParam)), value)
-
-	var body strings.Builder
+	var proof namedScalarWorkerProof
 	locals := map[*types.Var]string{}
-	queues := map[*types.Var]int{}
-	allocations, launches := 0, 0
-	pending := -1
+	queues := map[*types.Var]namedScalarQueueID{}
+	allocations := 0
 	st := main.Body.List
 	at := 0
 loop:
@@ -87,9 +86,11 @@ loop:
 					if created != v || allocations == 4 {
 						return no()
 					}
-					id = allocations
+					id = namedScalarQueueID(allocations)
 					allocations++
-					fmt.Fprintf(&body, "let (_g_tx_%d, _g_rx_%d) = std::sync::mpsc::sync_channel::<i64>(%d);\n", id, id, cap)
+					if !proof.addLocal(fmt.Sprintf("let (_g_tx_%d, _g_rx_%d) = std::sync::mpsc::sync_channel::<i64>(%d);\n", id, id, cap)) {
+						return no()
+					}
 				}
 				if _, current := queues[v]; !fresh && !current {
 					return no()
@@ -103,52 +104,49 @@ loop:
 			n := boundedChannelVar(v)
 			if recv := closeWorkerRecv(x); recv != nil {
 				id, known := queues[a.v(recv.X, false)]
-				if !fresh || !known || pending != id {
+				if !fresh || !known || !proof.receive(id, v) {
 					return no()
 				}
-				fmt.Fprintf(&body, "let %s = _g_rx_%d.recv().expect(\"proved sender\");\n", n, id)
-				pending = -1
 			} else {
 				out, ok := a.closeProducerExpr(x, locals, 16)
 				if !ok {
 					return no()
 				}
-				fmt.Fprintf(&body, "let %s = %s;\n", n, out)
+				if !proof.addLocal(fmt.Sprintf("let %s = %s;\n", n, out)) {
+					return no()
+				}
 			}
 			locals[v] = n
 		case *ast.GoStmt:
 			call := node.Call
-			if pending != -1 || launches == 4 || call.Ellipsis.IsValid() ||
-				workerUse(p, call.Fun) != fn || len(call.Args) != params.Len() {
+			if call.Ellipsis.IsValid() || workerUse(p, call.Fun) != fn || len(call.Args) != params.Len() {
 				return no()
 			}
-			var arguments []string
+			launch := namedScalarLaunch{queue: -1, senderAt: channelParam, args: make([]string, len(call.Args))}
 			for i, arg := range call.Args {
-				tmp := fmt.Sprintf("_g_spawn_%d_%d", launches, i)
 				if i == channelParam {
 					id, known := queues[a.v(arg, false)]
 					if !known {
 						return no()
 					}
-					fmt.Fprintf(&body, "let %s = _g_tx_%d.clone();\n", tmp, id)
-					pending = id
-				} else {
-					out, ok := a.closeProducerExpr(arg, locals, 16)
-					if !ok {
-						return no()
-					}
-					fmt.Fprintf(&body, "let %s = %s;\n", tmp, out)
+					launch.queue = id
+					continue
 				}
-				arguments = append(arguments, tmp)
+				out, ok := a.closeProducerExpr(arg, locals, 16)
+				if !ok {
+					return no()
+				}
+				launch.args[i] = out
 			}
-			fmt.Fprintf(&body, "scope.spawn(move || crate::%s(%s));\n",
-				c.layoutPackageMember(p.ImportPath, fn, fn.Name()), strings.Join(arguments, ", "))
-			launches++
+			if !proof.launch(launch) {
+				return no()
+			}
 		default:
 			break loop
 		}
 	}
-	if pending != -1 || launches == 0 {
+	plan := proof.finish()
+	if plan == nil {
 		return no()
 	}
 
@@ -170,7 +168,41 @@ loop:
 			}
 		}
 	}
-	body.WriteString(a.purePrints(tail, st[at:]))
+	workerCode := fmt.Sprintf("pub fn %s(%s) {\n%s.send(%s).expect(\"proved receiver\");\n}\n",
+		c.readableName(fn, fn.Name()), strings.Join(declarations, ", "), boundedChannelVar(params.At(channelParam)), value)
 	entry := c.readableName(p.Info.Defs[main.Name], main.Name.Name)
-	return fmt.Sprintf("pub fn %s() {\nstd::thread::scope(|scope| {\n%s});\n}\n", entry, body.String()), worker, workerCode
+	member := c.layoutPackageMember(p.ImportPath, fn, fn.Name())
+	return renderProvedNamedScalarWorker(plan, entry, member, a.purePrints(tail, st[at:])), worker, workerCode
+}
+
+func renderProvedNamedScalarWorker(plan *provedNamedScalarWorker, entry, member, tail string) string {
+	var body strings.Builder
+	for launchIndex, phase := range plan.phases {
+		for _, line := range phase.before {
+			body.WriteString(line)
+		}
+		// Go captures the sender and scalar arguments in the source call's
+		// order, before the thread starts or a caller binding can change.
+		launch := phase.launch
+		temps := make([]string, 0, len(launch.args))
+		for slot, expr := range launch.args {
+			tmp := fmt.Sprintf("_g_spawn_%d_%d", launchIndex, slot)
+			if slot == launch.senderAt {
+				fmt.Fprintf(&body, "let %s = _g_tx_%d.clone();\n", tmp, launch.queue)
+			} else {
+				fmt.Fprintf(&body, "let %s = %s;\n", tmp, expr)
+			}
+			temps = append(temps, tmp)
+		}
+		fmt.Fprintf(&body, "scope.spawn(move || crate::%s(%s));\n", member, strings.Join(temps, ", "))
+		for _, line := range phase.between {
+			body.WriteString(line)
+		}
+		fmt.Fprintf(&body, "let %s = _g_rx_%d.recv().expect(\"proved sender\");\n", boundedChannelVar(phase.receive), launch.queue)
+	}
+	for _, line := range plan.after {
+		body.WriteString(line)
+	}
+	body.WriteString(tail)
+	return fmt.Sprintf("pub fn %s() {\nstd::thread::scope(|scope| {\n%s});\n}\n", entry, body.String())
 }
