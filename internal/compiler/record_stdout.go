@@ -24,11 +24,12 @@ func recordStdoutScalar(t types.Type) bool {
 
 // Only types expressed by the ordinary scalar record and named-record
 // pointer ABIs. Format, String, Error and promoted dispatch are not modeled.
-func recordStdoutType(p *Package, t types.Type) recordStdoutShape {
+func (c *Compiler) recordStdoutType(p *Package, t types.Type) recordStdoutShape {
 	if t == nil {
 		return recordStdoutShape{}
 	}
 	pointer := false
+	decoded := false
 	if ptr, ok := t.(*types.Pointer); ok {
 		pointer = true
 		t = ptr.Elem()
@@ -41,6 +42,7 @@ func recordStdoutType(p *Package, t types.Type) recordStdoutShape {
 			types.NewMethodSet(n).Len() != 0 || types.NewMethodSet(types.NewPointer(n)).Len() != 0 {
 			return recordStdoutShape{}
 		}
+		decoded = !pointer && c.jsonV2DecodeCertifiedRecord(n)
 		t = n.Underlying()
 	} else if pointer {
 		return recordStdoutShape{}
@@ -51,18 +53,19 @@ func recordStdoutType(p *Package, t types.Type) recordStdoutShape {
 	}
 	for i := 0; i < row.NumFields(); i++ {
 		f := row.Field(i)
-		if f.Name() == "_" || f.Embedded() || row.Tag(i) != "" || !recordStdoutScalar(f.Type()) {
+		if f.Name() == "_" || f.Embedded() || (!decoded && row.Tag(i) != "") ||
+			(!recordStdoutScalar(f.Type()) && !(decoded && jsonV2DecodeStringSlice(f.Type()))) {
 			return recordStdoutShape{}
 		}
 	}
 	return recordStdoutShape{row, pointer}
 }
 
-func recordPrintlnArgs(p *Package, n *ast.CallExpr) bool {
+func (c *Compiler) recordPrintlnArgs(p *Package, n *ast.CallExpr) bool {
 	hasRecord := false
 	for _, a := range n.Args {
 		t := p.Info.TypeOf(a)
-		if recordStdoutType(p, t).row != nil {
+		if c.recordStdoutType(p, t).row != nil {
 			hasRecord = true
 		} else if !recordStdoutScalar(t) {
 			return false
@@ -98,7 +101,7 @@ func (c *Compiler) collectRecordPrints() {
 					}
 					if stmt, ok := node.(*ast.ExprStmt); ok {
 						if n, ok := ast.Unparen(stmt.X).(*ast.CallExpr); ok && !n.Ellipsis.IsValid() &&
-							plainPrintlnIdentity(c.standardImportedFunc(p, n)) && recordPrintlnArgs(p, n) {
+							plainPrintlnIdentity(c.standardImportedFunc(p, n)) && c.recordPrintlnArgs(p, n) {
 							c.recordPrints[n] = scope
 						}
 					}
@@ -119,6 +122,10 @@ func recordStdoutRow(b *strings.Builder, st *types.Struct) {
 		field := "_g_record." + name(f.Name())
 		if goStr(f.Type()) {
 			fmt.Fprintf(b, "_g_record_out.extend_from_slice(%s.bytes()); ", field)
+		} else if jsonV2DecodeStringSlice(f.Type()) {
+			b.WriteString("_g_record_out.push(b'['); ")
+			fmt.Fprintf(b, "%s.with_values(|_g_strings| { for (i, text) in _g_strings.iter().enumerate() { ", field)
+			b.WriteString("if i != 0 { _g_record_out.push(b' '); } _g_record_out.extend_from_slice(text.bytes()); } }); _g_record_out.push(b']'); ")
 		} else {
 			fmt.Fprintf(b, "_g_record_out.extend_from_slice(%s.to_string().as_bytes()); ", field)
 		}
@@ -165,7 +172,7 @@ func (e Emitter) emitRecordPrintln(s *ast.ExprStmt) string {
 		}
 		t := e.p.Info.TypeOf(a)
 		arg := fmt.Sprintf("_g_record_arg%d", i)
-		shape := recordStdoutType(e.p, t)
+		shape := e.c.recordStdoutType(e.p, t)
 		switch {
 		case shape.pointer:
 			fmt.Fprintf(&out, "if %s.is_nil() { _g_record_out.extend_from_slice(b\"<nil>\"); } else { _g_record_out.push(b'&'); %s.with(|_g_record| { ", arg, arg)
