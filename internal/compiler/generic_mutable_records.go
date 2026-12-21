@@ -10,10 +10,11 @@ import (
 // It deliberately does not register emission or relax any existing guard.
 // Keeping discovery independent of runtime emission makes scope reviewable.
 type mutableRecordPlan struct {
-	origin  *types.Named
-	node    *ast.TypeSpec
-	methods map[*types.Func]*ast.FuncDecl
-	ctors   map[*types.Func]*ast.FuncDecl
+	origin      *types.Named
+	scalarField bool
+	node        *ast.TypeSpec
+	methods     map[*types.Func]*ast.FuncDecl
+	ctors       map[*types.Func]*ast.FuncDecl
 }
 
 func unconstrainedParam(p *types.TypeParam) bool {
@@ -31,9 +32,9 @@ func mutableNamedRecord(t types.Type) (*types.Named, bool) {
 }
 
 // Only package-scoped exported one-T structs with private ordinary fields.
-// The first profile has one []T slot and nothing else, not optional fields,
-// recursive records, nested slot values, aliases or tags.
-func discoverMutableRecord(p *Package, d *ast.TypeSpec) *mutableRecordPlan {
+// The original profile has one []T slot; the selected official graph may
+// instead use one T slot. Neither profile accepts aliases, tags or nesting.
+func discoverMutableRecord(p *Package, d *ast.TypeSpec, allowScalar bool) *mutableRecordPlan {
 	if d.Assign.IsValid() || !ast.IsExported(d.Name.Name) {
 		return nil
 	}
@@ -57,11 +58,14 @@ func discoverMutableRecord(p *Package, d *ast.TypeSpec) *mutableRecordPlan {
 	if f.Name() == "_" || f.Exported() || f.Embedded() {
 		return nil
 	}
-	slot, ok := types.Unalias(f.Type()).(*types.Slice)
-	if !ok || !types.Identical(slot.Elem(), t) {
-		return nil
+	scalar := allowScalar && types.Identical(f.Type(), t)
+	if !scalar {
+		slot, ok := types.Unalias(f.Type()).(*types.Slice)
+		if !ok || !types.Identical(slot.Elem(), t) {
+			return nil
+		}
 	}
-	return &mutableRecordPlan{origin: n, node: d, methods: map[*types.Func]*ast.FuncDecl{}, ctors: map[*types.Func]*ast.FuncDecl{}}
+	return &mutableRecordPlan{origin: n, scalarField: scalar, node: d, methods: map[*types.Func]*ast.FuncDecl{}, ctors: map[*types.Func]*ast.FuncDecl{}}
 }
 
 // Recognize the one origin and the one formal by typed identity, not names.
@@ -90,6 +94,15 @@ func (m *mutableRecordPlan) binding(f *types.Func) (formal *types.TypeParam, met
 			return nil, false
 		}
 		method = true
+	} else if m.scalarField {
+		tp := sig.TypeParams()
+		if !f.Exported() || tp.Len() != 1 || sig.Params().Len() == 0 {
+			return nil, false
+		}
+		formal = tp.At(0)
+		if same, pointer := m.isInstance(sig.Params().At(0).Type(), formal); !same || !pointer {
+			return nil, false
+		}
 	} else {
 		tp := sig.TypeParams()
 		if !f.Exported() || tp.Len() != 1 || sig.Results().Len() != 1 {
@@ -101,6 +114,20 @@ func (m *mutableRecordPlan) binding(f *types.Func) (formal *types.TypeParam, met
 		}
 	}
 	if !unconstrainedParam(formal) {
+		return nil, false
+	}
+	if m.scalarField {
+		i := 0
+		if !method {
+			i = 1 // An exact pointer owner is the first free-function argument.
+		}
+		if sig.Params().Len() == i && sig.Results().Len() == 1 && sig.Results().At(0).Name() == "" &&
+			types.Identical(sig.Results().At(0).Type(), formal) {
+			return formal, method
+		}
+		if sig.Params().Len() == i+1 && sig.Results().Len() == 0 && types.Identical(sig.Params().At(i).Type(), formal) {
+			return formal, method
+		}
 		return nil, false
 	}
 	check := func(tup *types.Tuple, result bool) bool {
@@ -184,6 +211,9 @@ func (m *mutableRecordPlan) closedBody(p *Package, fd *ast.FuncDecl) bool {
 		return false
 	}
 	sig := f.Type().(*types.Signature)
+	if m.scalarField {
+		return closedScalarFieldLeaf(p, fd, sig)
+	}
 	recv := sig.Recv()
 	good := true
 	ast.Inspect(fd.Body, func(n ast.Node) bool {
@@ -296,4 +326,38 @@ func (m *mutableRecordPlan) acyclicBodyCalls(p *Package) bool {
 		}
 	}
 	return true
+}
+
+// A scalar leaf may only load or assign the sole field of its checked owner.
+// Neither the owner nor its field address can escape through this body.
+func closedScalarFieldLeaf(p *Package, f *ast.FuncDecl, sig *types.Signature) bool {
+	if len(f.Body.List) != 1 {
+		return false
+	}
+	owner, valueIndex := sig.Recv(), 0
+	if owner == nil {
+		owner, valueIndex = sig.Params().At(0), 1
+	}
+	field := func(x ast.Expr) bool {
+		s, ok := ast.Unparen(x).(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		sel := p.Info.Selections[s]
+		if sel == nil || sel.Kind() != types.FieldVal || len(sel.Index()) != 1 || sel.Index()[0] != 0 {
+			return false
+		}
+		v, ok := ast.Unparen(s.X).(*ast.Ident)
+		return ok && p.Info.Uses[v] == owner
+	}
+	if sig.Results().Len() != 0 {
+		ret, ok := f.Body.List[0].(*ast.ReturnStmt)
+		return ok && len(ret.Results) == 1 && field(ret.Results[0])
+	}
+	a, ok := f.Body.List[0].(*ast.AssignStmt)
+	if !ok || a.Tok != token.ASSIGN || len(a.Lhs) != 1 || len(a.Rhs) != 1 || !field(a.Lhs[0]) {
+		return false
+	}
+	v, ok := ast.Unparen(a.Rhs[0]).(*ast.Ident)
+	return ok && p.Info.Uses[v] == sig.Params().At(valueIndex)
 }

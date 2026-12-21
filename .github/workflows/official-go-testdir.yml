@@ -26,11 +26,14 @@ on:
       - 'scripts/verify/verify-typed-map-callback.py'
       - 'scripts/verify/verify-stock-slices-compact.py'
       - 'scripts/verify/verify-stock-typeparam-map.py'
+      - 'scripts/verify/verify-stock-typeparam-mapimp.py'
       - 'scripts/verify/verify-method-expression-init.sh'
       - 'oracle/method-expression-init/**'
       - 'scripts/verify/verify-readable-private-bridge.sh'
       - 'oracle/readable-private-bridge/**'
       - 'scripts/verify/verify-default-int-package-swaps.py'
+      - 'audits/official-go/rundir/verify_valimp.py'
+      - 'scripts/verify/verify-stock-slices-equal.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -196,6 +199,14 @@ jobs:
             --revision "$(git --no-replace-objects rev-parse HEAD)" \
             --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-map.log" || failed=1
+          # Separate untouched relative-import original; no fixed-census changes.
+          python3 -IB scripts/verify/verify-stock-typeparam-mapimp.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/typeparam-mapimp" \
+            --revision "$(git --no-replace-objects rev-parse HEAD)" \
+            --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-mapimp.log" || failed=1
+          # Targeted two-package rundir proof, outside the fixed cohort.
+          python3 -IB audits/official-go/rundir/verify_valimp.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/valimp" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/valimp.log" || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
@@ -204,6 +215,51 @@ jobs:
           path: ${{ runner.temp }}/official-go-reports
           retention-days: 14
           if-no-files-found: warn
+      - name: Replay the unchanged stock slices.Equal stdout example
+        id: verify_stock_slices_equal
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/stock-slices-equal-example"
+          mkdir -- "$evidence"
+          printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$compiler_sha" >>"$evidence/provenance.txt"
+          rc=0
+          python3 -IB scripts/verify/verify-stock-slices-equal.py "$compiler" "$evidence/replay" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          cat -- "$evidence/verifier.stdout"
+          cat -- "$evidence/verifier.stderr" >&2
+          exit "$rc"
+      - name: Archive stock slices.Equal example and bounded generated Rust
+        if: ${{ !cancelled() && (steps.verify_stock_slices_equal.outcome == 'success' || steps.verify_stock_slices_equal.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-slices-equal-example-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/stock-slices-equal-example/provenance.txt
+            ${{ runner.temp }}/stock-slices-equal-example/verifier.*
+            ${{ runner.temp }}/stock-slices-equal-example/replay/source.json
+            ${{ runner.temp }}/stock-slices-equal-example/replay/status.json
+            ${{ runner.temp }}/stock-slices-equal-example/replay/*.stdout
+            ${{ runner.temp }}/stock-slices-equal-example/replay/*.stderr
+            ${{ runner.temp }}/stock-slices-equal-example/replay/*.exit-status
+            ${{ runner.temp }}/stock-slices-equal-example/replay/rust-*.rustc-dep-info
+            ${{ runner.temp }}/stock-slices-equal-example/replay/original/example_test.go
+            ${{ runner.temp }}/stock-slices-equal-example/replay/original/slices.go
+            ${{ runner.temp }}/stock-slices-equal-example/replay/original/LICENSE
+            ${{ runner.temp }}/stock-slices-equal-example/replay/original/PATENTS
+            ${{ runner.temp }}/stock-slices-equal-example/replay/generated/Cargo.toml
+            ${{ runner.temp }}/stock-slices-equal-example/replay/generated/Cargo.lock
+            ${{ runner.temp }}/stock-slices-equal-example/replay/generated/go2rust-*.json
+            ${{ runner.temp }}/stock-slices-equal-example/replay/generated/src/**/*.rs
+          retention-days: 14
+          if-no-files-found: error
 
   escape3-probe:
     name: Informational / unchanged Go probe
