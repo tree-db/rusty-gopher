@@ -120,7 +120,7 @@ func main() {
 MAP_NEG = 'package control\nvar table = map[string]int64{"x": 2}\nfunc Read() int64 { return table["x"] }\n'
 NEGS = {
     "clock": ('package control\nimport "time"\nfunc TestValue() int64 { _ = time.Now(); return int64(time.Second) }\n', "unsupported import time"),
-    "higher-method": ('package control\nimport "time"\nfunc Value(d time.Duration) float64 { return d.Seconds() }\n', "only the direct stock Duration.String method is lowered"),
+    # Seconds now has a positive differential in verify-apimachinery-duration-original.sh.
     "impostor": ('package control\ntype Duration int64\nfunc (d Duration) String() string { return "local" }\nfunc Value() string { return Duration(10).String() }\n', None),
     "grouped-builtin": ('package control\nimport "time"\nfunc Value(s []int) int { return int(time.Nanosecond) + (len)(s) }\n', "parenthesized builtin"),
     "map-nil-binding": (MAP_NEG.replace('map[string]int64{"x": 2}', 'map[string]int64(nil)'), "global maps require constant flat literals"),
