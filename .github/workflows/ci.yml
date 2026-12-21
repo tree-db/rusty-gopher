@@ -1115,6 +1115,9 @@ jobs:
       - name: Verify official cross-package generic record aliases
         timeout-minutes: 6
         run: python3 -IB audits/official-go/rundir/verify_aliasimp.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-aliasimp"
+      - name: Verify official cross-package nominal type switches
+        timeout-minutes: 6
+        run: python3 -IB audits/official-go/rundir/verify_issue51250a.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-issue51250a"
       - name: Verify official compiledir generic method forwarding
         id: verify-official-issue50552
         timeout-minutes: 6
