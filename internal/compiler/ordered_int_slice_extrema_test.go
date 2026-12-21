@@ -15,6 +15,7 @@ import (
 )
 
 type intSliceExtremeTestSite struct {
+	t       *testing.T
 	info    *types.Info
 	body    *ast.BlockStmt
 	literal *ast.CompositeLit
@@ -28,6 +29,42 @@ func (s intSliceExtremeTestSite) headerUse(v *types.Var) *ast.Ident {
 	s.info.Uses[ref] = v
 	s.info.Types[ref] = s.info.Types[s.operand]
 	return ref
+}
+
+func (s intSliceExtremeTestSite) namedTypeFact(name string, underlying types.Type) *types.Named {
+	return types.NewNamed(types.NewTypeName(s.operand.Pos(), s.header.Pkg(), name, nil), underlying, nil)
+}
+
+func (s intSliceExtremeTestSite) extremaTypeFact(slice, elem types.Type) {
+	s.t.Helper()
+	id := s.call.Fun.(*ast.SelectorExpr).Sel
+	goFunc := s.info.Uses[id].(*types.Func)
+	args := []types.Type{slice, elem}
+	instance, err := types.Instantiate(nil, goFunc.Type(), args, true)
+	if err != nil {
+		s.t.Fatalf("stock %s must accept these ordinary Go types: %v", id.Name, err)
+	}
+	sig := instance.(*types.Signature)
+	// A generic named carrier obtains the public TypeList for the actual
+	// argument pair; the real stock signature above validates that pair.
+	anyConstraint := types.Universe.Lookup("any").Type()
+	carrier := s.namedTypeFact("extremaTypeArguments", types.NewStruct(nil, nil))
+	carrier.SetTypeParams([]*types.TypeParam{
+		types.NewTypeParam(types.NewTypeName(token.NoPos, s.header.Pkg(), "S", nil), anyConstraint),
+		types.NewTypeParam(types.NewTypeName(token.NoPos, s.header.Pkg(), "E", nil), anyConstraint),
+	})
+	pair, err := types.Instantiate(nil, carrier, args, true)
+	if err != nil {
+		s.t.Fatalf("record stock %s type arguments: %v", id.Name, err)
+	}
+	s.info.Instances[id] = types.Instance{TypeArgs: pair.(*types.Named).TypeArgs(), Type: sig}
+	for expr, ty := range map[ast.Expr]types.Type{
+		s.operand: slice, s.call.Fun: sig, s.call: sig.Results().At(0).Type(),
+	} {
+		value := s.info.Types[expr]
+		value.Type = ty
+		s.info.Types[expr] = value
+	}
 }
 
 func (s intSliceExtremeTestSite) emptyLiteralFact() *ast.CompositeLit {
@@ -79,6 +116,14 @@ func TestOrderedIntSliceExtremaHeaderAdmission(t *testing.T) {
 		{"unknown formal operand", true, false, func(s intSliceExtremeTestSite) {
 			formal := types.NewParam(s.operand.Pos(), s.header.Pkg(), "formal", s.header.Type())
 			s.call.Args[0] = s.headerUse(formal)
+		}},
+		{"named slice rejected despite proved local", true, false, func(s intSliceExtremeTestSite) {
+			named := s.namedTypeFact("NamedSlice", s.header.Type())
+			s.extremaTypeFact(named, types.Typ[types.Int])
+		}},
+		{"named element rejected despite proved local", true, false, func(s intSliceExtremeTestSite) {
+			named := s.namedTypeFact("NamedInt", types.Typ[types.Int])
+			s.extremaTypeFact(types.NewSlice(named), named)
 		}},
 		{"header assignment", false, false, func(s intSliceExtremeTestSite) {
 			s.beforeUse(s.headerWrite(s.header))
@@ -144,6 +189,7 @@ func TestOrderedIntSliceExtremaHeaderAdmission(t *testing.T) {
 				call := print.Args[0].(*ast.CallExpr)
 				op := call.Fun.(*ast.SelectorExpr).Sel.Name
 				site := intSliceExtremeTestSite{
+					t:       t,
 					info:    info,
 					body:    fn.Body,
 					literal: init.Rhs[0].(*ast.CompositeLit),
