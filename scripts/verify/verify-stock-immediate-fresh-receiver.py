@@ -260,15 +260,24 @@ def main():
     assert go and rustc
     assert subprocess.check_output([go, "version"], env=host, timeout=10) == b"go version go1.26.3 linux/amd64\n"
     goroot = Path(subprocess.check_output([go, "env", "GOROOT"], env=host, timeout=10).decode().strip()).resolve()
-    sysroot = Path(subprocess.check_output([rustc, "--print", "sysroot"], env=host, timeout=10).decode().strip())
-    assert subprocess.check_output([sysroot / "bin/rustc", "--version"], env=host, timeout=10).startswith(b"rustc 1.93.1 ")
+    # The repository toolchain action selects rustup 1.93.1. Preserve
+    # its provider environment for discovery, not in the Go-free build.
+    provider = host | {key: os.environ[key] for key in ("RUSTUP_HOME", "RUSTUP_TOOLCHAIN") if key in os.environ}
+    provider.setdefault("RUSTUP_TOOLCHAIN", "1.93.1")
+    assert provider["RUSTUP_TOOLCHAIN"] == "1.93.1"
+    sysroot = Path(subprocess.check_output([rustc, "--print", "sysroot"], env=provider, timeout=10).decode().strip())
+    sysbin = (sysroot / "bin").resolve(strict=True)
+    rust_version = subprocess.check_output([sysbin / "rustc", "--version"], env=host, timeout=10)
+    cargo_version = subprocess.check_output([sysbin / "cargo", "--version"], env=host, timeout=10)
+    assert rust_version.startswith(b"rustc 1.93.1 ") and cargo_version.startswith(b"cargo 1.93.1 ")
     rev = subprocess.check_output(["git", "-C", HERE, "rev-parse", "HEAD"], timeout=10).decode().strip()
     tree = subprocess.check_output(["git", "-C", HERE, "rev-parse", "HEAD^{tree}"], timeout=10).decode().strip()
     assert os.environ.get("GITHUB_SHA", rev) == rev
     with cli.open("rb") as stream:
         compiler_sha = hashlib.file_digest(stream, "sha256").hexdigest()
     write_json(evidence / "provenance.json", {"commit": rev, "tree": tree, "compiler_sha256": compiler_sha,
-        "go": "go1.26.3/linux/amd64/v1", "go_source_revision": GO_REV, "rust": "1.93.1"})
+        "go": "go1.26.3/linux/amd64/v1", "go_source_revision": GO_REV, "rust": "1.93.1",
+        "rustc": rust_version.decode().strip(), "cargo": cargo_version.decode().strip()})
     for notice in ("LICENSE", "PATENTS"):
         (evidence / (notice + "-Go")).write_bytes(pin_input(goroot / notice, PINS[notice]))
     original = pin_input(goroot / SOURCE, PINS[SOURCE])
@@ -279,7 +288,7 @@ def main():
         tools.mkdir()
         home.mkdir()
         for tool in ("cargo", "rustc", "rustdoc"):
-            (tools / tool).symlink_to(sysroot / "bin" / tool)
+            (tools / tool).symlink_to((sysbin / tool).resolve(strict=True))
         for tool in ("cc", "gcc", "as", "ar", "ld"):
             location = shutil.which(tool, path=host["PATH"])
             assert location is not None
