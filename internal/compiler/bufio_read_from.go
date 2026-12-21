@@ -19,6 +19,23 @@ type bufioReadFromPlan struct {
 	sinkUsed     bool
 }
 
+// Keys are typed variable identities. A source-visible write or address use
+// invalidates the initializer proof for this function's plan.
+type bufioReadFromBindingFacts struct {
+	initializers map[*types.Var]ast.Expr
+	changed      map[*types.Var]bool
+}
+
+func (b bufioReadFromBindingFacts) resolveStableArgument(x ast.Expr, v *types.Var) ast.Expr {
+	if v == nil {
+		return x
+	}
+	if b.changed[v] {
+		return nil
+	}
+	return b.initializers[v]
+}
+
 // Only these exact concrete endpoints can use the adapter: neither exposes
 // buffer capacity, nor can delegate to a user callback or change dispatch.
 func (c *Compiler) collectNativeBufioReadFrom() {
@@ -57,9 +74,11 @@ func (e Emitter) collectFunctionBufioReadFrom(body *ast.BlockStmt) {
 		return
 	}
 
-	bindings := map[*types.Var]ast.Expr{}
+	locals := bufioReadFromBindingFacts{
+		initializers: map[*types.Var]ast.Expr{},
+		changed:      map[*types.Var]bool{},
+	}
 	zeroBuffers := map[*types.Var]bool{}
-	changed := map[*types.Var]bool{}
 	varOf := func(x ast.Expr, definition bool) *types.Var {
 		id, ok := ast.Unparen(x).(*ast.Ident)
 		if !ok {
@@ -74,7 +93,7 @@ func (e Emitter) collectFunctionBufioReadFrom(body *ast.BlockStmt) {
 	}
 	poison := func(x ast.Expr) {
 		if v := varOf(x, false); v != nil {
-			changed[v] = true
+			locals.changed[v] = true
 		}
 	}
 	// Include nested literal bodies here: a capture may assign the same
@@ -84,7 +103,7 @@ func (e Emitter) collectFunctionBufioReadFrom(body *ast.BlockStmt) {
 		case *ast.AssignStmt:
 			if a.Tok == token.DEFINE && len(a.Lhs) == 1 && len(a.Rhs) == 1 {
 				if v := varOf(a.Lhs[0], true); v != nil {
-					bindings[v] = a.Rhs[0]
+					locals.initializers[v] = a.Rhs[0]
 				}
 			}
 			for _, x := range a.Lhs {
@@ -93,7 +112,7 @@ func (e Emitter) collectFunctionBufioReadFrom(body *ast.BlockStmt) {
 		case *ast.ValueSpec:
 			if len(a.Names) == 1 && len(a.Values) == 1 {
 				if v := varOf(a.Names[0], true); v != nil {
-					bindings[v] = a.Values[0]
+					locals.initializers[v] = a.Values[0]
 				}
 			}
 			if a.Type != nil && len(a.Values) == 0 && e.byteBufferValue(info.TypeOf(a.Type)) {
@@ -114,15 +133,10 @@ func (e Emitter) collectFunctionBufioReadFrom(body *ast.BlockStmt) {
 		return true
 	})
 	ctor := func(x ast.Expr, kind readerKind, pkg string) (*ast.CallExpr, *types.Func) {
-		if e.readerKind(info.TypeOf(x)) != kind {
+		if !e.matchesBufioReadFromEndpointType(info.TypeOf(x), kind) {
 			return nil, nil
 		}
-		if v := varOf(x, false); v != nil {
-			if changed[v] {
-				return nil, nil
-			}
-			x = bindings[v]
-		}
+		x = locals.resolveStableArgument(x, varOf(x, false))
 		n, ok := ast.Unparen(x).(*ast.CallExpr)
 		if !ok || n.Ellipsis.IsValid() {
 			return nil, nil
@@ -145,12 +159,7 @@ func (e Emitter) collectFunctionBufioReadFrom(body *ast.BlockStmt) {
 		if !e.isConcreteBufioReadFromSink(info.TypeOf(sink)) {
 			continue
 		}
-		if v := varOf(sink, false); v != nil {
-			if changed[v] {
-				continue
-			}
-			sink = bindings[v]
-		}
+		sink = locals.resolveStableArgument(sink, varOf(sink, false))
 		if sink == nil || !e.directBufioReadFromBuffer(sink, func(x ast.Expr) bool { return zeroBuffers[varOf(x, false)] }) {
 			continue
 		}
@@ -169,10 +178,18 @@ func (e Emitter) collectFunctionBufioReadFrom(body *ast.BlockStmt) {
 	}
 }
 
+func (e Emitter) matchesBufioReadFromEndpointType(t types.Type, want readerKind) bool {
+	return e.readerKind(t) == want
+}
+
+func (c *Compiler) bufioReadFromCapacityPrivate() bool {
+	return !c.usesByteBufferViews && !c.usesSeededByteBuffer && !c.usesOwnedBufferSeed
+}
+
 // isConcreteBufioReadFromSink checks the argument's static type. The caller
 // must still prove the local allocation and capacity-private runtime.
 func (e Emitter) isConcreteBufioReadFromSink(t types.Type) bool {
-	return e.readerKind(t) == byteBuffer
+	return e.matchesBufioReadFromEndpointType(t, byteBuffer)
 }
 
 func (e Emitter) directBufioReadFrom(call *ast.CallExpr) *ast.SelectorExpr {

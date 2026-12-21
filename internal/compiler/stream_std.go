@@ -180,7 +180,7 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 
 func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []string) {
 	readFrom := c.bufioReadFrom
-	if readFrom != nil && readFrom.usedAt.IsValid() && (c.usesByteBufferViews || c.usesSeededByteBuffer || c.usesOwnedBufferSeed) {
+	if readFrom != nil && readFrom.usedAt.IsValid() && !c.bufioReadFromCapacityPrivate() {
 		c.bad(readFrom.usedAt, "unsupported", bufioReadFromFeature+" requires the capacity-private bytes.Buffer runtime")
 	}
 	if c.usesByteBuffer {

@@ -165,11 +165,12 @@ func (c *Compiler) slicesSortProfile() {
 
 func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesSortedSliceComparator
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !c.usesRecordBinarySearch {
+	recordReads := c.usesRecordBinarySearch || c.usesRecordSliceExtrema
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads {
 		return
 	}
 	rt := ""
-	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || c.usesRecordBinarySearch {
+	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads {
 		top.WriteString("pub mod go_slices;\n")
 		c.usesSlice = true
 		rt = "use crate::go_slice::Slice;\n"
@@ -224,13 +225,19 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 		rt += orderedSliceSearchRuntime
 		stamp.Provided = append(stamp.Provided, "slices.BinarySearch (borrowed scalar lower bound)")
 	}
-	if c.usesRecordBinarySearch {
+	if recordReads {
 		if !c.usesSlicesSort && !c.usesSortedSliceComparator {
 			c.slicesSortProfile()
 		}
 		c.emitGo1263Licenses()
+	}
+	if c.usesRecordBinarySearch {
 		rt += recordBinarySearchRuntime
 		stamp.Provided = append(stamp.Provided, "slices.BinarySearchFunc (Go 1.26.3, lexical flat test record and inline same-type comparator)")
+	}
+	if c.usesRecordSliceExtrema {
+		rt += recordSliceExtremaRuntime
+		stamp.Provided = append(stamp.Provided, "slices.MinFunc/MaxFunc (Go 1.26.3, lexical flat test record and inline comparator)")
 	}
 	if c.usesSlicesPredicate {
 		rt += slicesPredicateRuntime
