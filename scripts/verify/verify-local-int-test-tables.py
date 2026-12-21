@@ -64,6 +64,26 @@ CORPUS = {
 }
 
 
+# Semantic witness inputs from the pinned originals, independent of Rust codegen.
+ROWS = {
+    "wealth": ("g_tc", "g_accounts", "g_expect", [
+        ("-", "6", [[1,2,3],[3,2,1]]),
+        ("-", "10", [[1,5],[7,3],[3,5]]),
+        ("-", "17", [[2,8,7],[7,1,3],[1,9,5]]),
+        ("-", "42", [[42]]),
+        ("-", "10", [[5,5],[10,0],[2,8]]),
+    ]),
+    "negative-count": ("g_tt", "g_nums", "g_want", [
+        ("Case 1", "8", [[4,3,2,-1],[3,2,1,-1],[1,1,-1,-2],[-1,-1,-2,-3]]),
+        ("Case 2", "0", [[3,2],[1,0]]),
+    ]),
+    "toeplitz": ("g_tt", "g_matrix", "g_want", [
+        ("example 1", "true", [[1,2,3,4],[5,1,2,3],[9,5,1,2]]),
+        ("example 2", "false", [[1,2],[2,2]]),
+    ]),
+}
+
+
 def require(ok, why):
     if not ok:
         raise RuntimeError(why)
@@ -74,7 +94,12 @@ def sha(raw):
 
 
 def run(tag, command, cwd, env, evidence):
-    p = subprocess.run(list(map(str, command)), cwd=cwd, env=env, capture_output=True, timeout=60)
+    try:
+        p = subprocess.run(list(map(str, command)), cwd=cwd, env=env, capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired as failure:
+        (evidence / (tag + ".stdout")).write_bytes(failure.stdout or b"")
+        (evidence / (tag + ".stderr")).write_bytes(failure.stderr or b"")
+        raise
     (evidence / (tag + ".stdout")).write_bytes(p.stdout)
     (evidence / (tag + ".stderr")).write_bytes(p.stderr)
     if p.returncode:
@@ -94,6 +119,96 @@ def original(spec, path, digest, checkouts):
             data = response.read(16385)
     require(len(data) <= 16384 and sha(data) == digest, "pinned original differs: " + spec["repo"] + "/" + path)
     return data
+
+
+def test_passed(stdout, test):
+    return (re.search(rb"(?m)^test [^\r\n]*\bg_" + re.escape(test.encode()) + rb" \.\.\. ok$", stdout)
+            and b"1 passed; 0 failed; 0 ignored" in stdout)
+
+
+def tree_digests(root):
+    return {p.relative_to(root).as_posix(): sha(p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+
+
+def insertion(path, marker, offset, line):
+    raw = path.read_bytes()
+    req_marker = marker.encode()
+    require(raw.count(req_marker) == 1, "ambiguous positive witness anchor: " + path.name)
+    point = raw.index(req_marker) + offset
+    injected = line.encode()
+    changed = raw[:point] + injected + raw[point:]
+    require(changed[:point] + changed[point+len(injected):] == raw, "not an insertion-only witness")
+    path.write_bytes(changed)
+
+
+def witness_events(stderr):
+    records = []
+    for line in stderr.decode().splitlines():
+        data = line.split("\t")
+        if data[0] == "RG_CASE" and len(data) == 6:
+            records.append(["row", int(data[1]), *data[2:5], json.loads(data[5])])
+        elif data[0] == "RG_DONE" and len(data) == 2:
+            records.append(["subtest-passed", data[1]])
+        else:
+            raise RuntimeError("unexpected positive witness stderr: " + repr(line))
+    return records
+
+
+def verify_witness(label, spec, crate, test_file, out, native):
+    # Never build the witness in the original crate or replace the primary test.
+    witness = out/(label+"-row-witness")
+    originals = tree_digests(crate)
+    rel_test = test_file.relative_to(crate).as_posix()
+    shutil.copytree(crate, witness)
+    bind, matrix, want, rows = ROWS[label]
+    named = bool(spec["subtests"])
+    require(len(rows) == spec["cases"] and [n.replace(" ", "_") for n, _, _ in rows if n != "-"] == spec["subtests"],
+            "positive witness does not describe all source cases")
+    comparison = f"if (g_got != (({bind}).clone()).{want}) {{".encode()
+    require((witness/rel_test).read_bytes().count(comparison) == 1, "missing original comparison")
+    marker = "\n}\n}\n}); if !_g_ok" if named else "\n}\n}\n}\n}\n})();"
+    case_name = bind+".g_name" if named else '"-"'
+    # Still inside the actual row/callback, after the original comparison.
+    line = (f"let _rg_witness_matrix: Vec<Vec<i64>> = {bind}.{matrix}.to_vec().iter().map(|r| r.to_vec()).collect();\n"
+            f'eprintln!("RG_CASE\\t{{}}\\t{{}}\\t{{}}\\t{{}}\\t{{:?}}", _gri, {case_name}, g_got, {bind}.{want}, _rg_witness_matrix);\n')
+    insertion(witness/rel_test, marker, len("\n}\n"), line)
+    edited = {rel_test}
+    if named:
+        runtime = "src/go_subtest.rs"
+        insertion(witness/runtime, "    !failed.get()\n}", 0,
+                  '    if !failed.get() { eprintln!("RG_DONE\\t{}", name); }\n')
+        edited.add(runtime)
+    trace_sources = tree_digests(witness)
+    require(trace_sources.keys() == originals.keys() and
+            {path for path in originals if originals[path] != trace_sources[path]} == edited,
+            "positive witness changed unrelated generated source")
+    changes = {path: dict(original_sha256=originals[path], witness_sha256=trace_sources[path])
+               for path in sorted(edited)}
+    expected = []
+    for i, (name, value, cells) in enumerate(rows):
+        expected.append(["row", i, name, value, value, cells])
+        if named:
+            expected.append(["subtest-passed", name])
+    target = out/(label+"-witness-target")
+    env = native | {"CARGO_TARGET_DIR": str(target)}
+    profiles = {}
+    for mode in ("debug", "release"):
+        tag = label+"-positive-witness-"+mode
+        release = ["--release"] if mode == "release" else []
+        build = run(tag+"-build", ["cargo", "test", "--no-run", "--offline", "--locked",
+                                  "--message-format=json", *release], witness, env, out)
+        bins = [Path(row["executable"]).resolve() for line in build.splitlines() if
+                (row := json.loads(line)).get("reason") == "compiler-artifact"
+                and row.get("profile", {}).get("test") and row.get("executable")]
+        require(len(bins) == 1 and bins[0].is_relative_to(target), "wrong positive witness binary")
+        stdout = run(tag, [bins[0], "--test-threads=1", "--nocapture"], witness, native, out)
+        require(test_passed(stdout, spec["unit"]), "original root failed in positive witness")
+        trace = (out/(tag+".stderr")).read_bytes()
+        cases = witness_events(trace)
+        require(cases == expected, "missing, duplicate or misbound positive runtime events: " + label + ": " + repr(cases))
+        profiles[mode] = dict(events=cases, stderr_sha256=sha(trace), executable_sha256=sha(bins[0].read_bytes()))
+    require(tree_digests(crate) == originals, "positive witness altered original generated crate")
+    return dict(kind="separate positive instrumentation", source_edits=changes, profiles=profiles)
 
 
 def verify(label, spec, c, out, g, native, checkouts):
@@ -138,11 +253,12 @@ def verify(label, spec, c, out, g, native, checkouts):
         release = ["--release"] if mode == "release" else []
         stdout = run(label + "-" + mode, ["cargo", "test", "--offline", "--locked", *release,
                                             "--", "--test-threads=1"], crate, env, out)
-        require(re.search(rb"(?m)^test [^\r\n]*\bg_" + re.escape(test.encode()) + rb" \.\.\. ok$", stdout)
-                and b"1 passed; 0 failed; 0 ignored" in stdout, "wrong generated Rust unit verdict: " + label)
+        require(test_passed(stdout, test), "wrong original generated Rust unit verdict: " + label)
+    witness = verify_witness(label, spec, crate, mapped["test"], out, native)
     return dict(repo=spec["repo"], revision=spec["commit"], original_unit=test, original_cases=spec["cases"],
                 native_go_passes=passed, rust_debug="pass", rust_release="pass",
-                original_file_sha256=spec["files"], generated_test_sha256=sha(body), manifest=manifest)
+                original_file_sha256=spec["files"], generated_test_sha256=sha(body), manifest=manifest,
+                positive_witness=witness)
 
 
 def main():

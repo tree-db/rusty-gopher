@@ -72,6 +72,10 @@ func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
 			return slicesGrowOrder
 		case "Sort":
 			return slicesSortOrder
+		case "DeleteFunc":
+			if e.c.slicesDeleteFuncCalls[n] != nil {
+				return diffOperandKind(slicesDeleteFuncFeature)
+			}
 		}
 	}
 	if id, _, _ := e.exactBytealgCall(n); id != nil {
