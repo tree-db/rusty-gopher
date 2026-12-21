@@ -536,6 +536,7 @@ type Compiler struct {
 	usesMapClone, mapsCloneOrder    bool
 	usesMapEqual, usesMapDisplay    bool
 	mapsEqualCalls, mapPrints       map[*ast.CallExpr]*plainSlicePrintScope
+	exampleMapsEqualCalls           map[*ast.CallExpr]*plainSlicePrintScope
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
 	usesArrayPtr                    bool
@@ -5855,6 +5856,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectExampleMapsEqual()
 	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
 	c.collectExampleWriteStrings()
