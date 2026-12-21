@@ -5179,9 +5179,12 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	if e.stockDurationString(n, m) {
 		return e.durationText(e.eval(sel.X, nil))
 	}
+	if out := e.stockDurationUnitCall(n, sel, m); out != "" {
+		return out
+	}
 	if f, ok := m.Obj().(*types.Func); ok && e.c.stockDurationGraph() {
 		if sig := f.Type().(*types.Signature); sig.Recv() != nil && stockDurationType(sig.Recv().Type()) != nil {
-			e.reject(n, "only the direct stock Duration.String method is lowered")
+			e.reject(n, "only direct stock Duration.String, Seconds, Minutes and Hours methods are lowered")
 		}
 	}
 	if out := e.namedSliceLengthMethodExpr(n, m); out != "" {
