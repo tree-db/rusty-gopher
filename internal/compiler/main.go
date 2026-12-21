@@ -1811,6 +1811,9 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if decl := e.closedBoxDecl(a); decl != "" {
+		return decl
+	}
 	if a.Assign.IsValid() {
 		t := e.p.Info.Defs[a.Name].Type()
 		if e.recursiveRecord(t) != nil || e.recursivePointer(t) != nil {

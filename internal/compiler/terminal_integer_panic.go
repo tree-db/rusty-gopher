@@ -101,7 +101,7 @@ func (c *Compiler) collectTerminalIntegerPanics() {
 func (e Emitter) terminalIntegerPanic(call *ast.CallExpr) string {
 	message, ok := e.c.terminalIntegerPanicSites[call]
 	if !ok {
-		return ""
+		return e.closedBoxPanic(call)
 	}
 	if !e.production() || e.example || e.genericName != "" {
 		e.reject(call, terminalIntegerPanicFeature+" requires an ordinary production command site")
