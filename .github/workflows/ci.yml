@@ -475,6 +475,24 @@ jobs:
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Replay binary.ExampleRead and fixed-width cursor boundaries
+        id: verify_stock_binary_read
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/stock-binary-read"
+          python3 -IB scripts/verify/binary-read/verify.py "$RUNNER_TEMP/go2rust" "$proof"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" >"$proof/PROVENANCE.txt"
+      - name: Archive binary.Read original and cursor witnesses
+        if: ${{ !cancelled() && (steps.verify_stock_binary_read.outcome == 'success' || steps.verify_stock_binary_read.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-binary-read-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-binary-read/
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify the complete stock ASCII helper originals
         id: verify-stock-ascii
         timeout-minutes: 4

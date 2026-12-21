@@ -304,7 +304,8 @@ func (c *Compiler) exampleConcreteReceivers() []types.Type {
 }
 
 // A selected stdout Example compares its own capture, not the process's
-// standard output. Builtin strings print verbatim (no space or newline).
+// standard output. One builtin string prints verbatim; one typed float64
+// uses the same Go shortest renderer as Println but without a trailing newline.
 // Leave fmt.Print results, other argument lists, and ordinary calls untouched.
 func (e Emitter) examplePrintOneString(s *ast.ExprStmt) string {
 	if !e.example || !e.c.stdoutExampleSelection || !e.c.standardFmtErrors || e.c.pkgs["fmt"] != nil {
@@ -320,6 +321,11 @@ func (e Emitter) examplePrintOneString(s *ast.ExprStmt) string {
 		return ""
 	}
 	t := e.p.Info.TypeOf(n.Args[0])
+	if types.Identical(types.Unalias(t), types.Typ[types.Float64]) && e.p.rebuiltFmt == nil {
+		e.c.usesShortFloatDiag = true
+		return "{ let _g_binary64 = " + e.eval(n.Args[0], types.Typ[types.Float64]) +
+			"; let mut _g_raw = Vec::new(); crate::go_string::append_test_short_f64(&mut _g_raw, _g_binary64); crate::go_example::append(&_g_raw); }\n"
+	}
 	if !types.Identical(t, types.Typ[types.String]) && !types.Identical(t, types.Typ[types.UntypedString]) {
 		return ""
 	}
