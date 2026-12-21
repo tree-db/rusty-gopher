@@ -29,13 +29,16 @@ type sealedHandleChannel struct {
 	kind     sealedHandleKind
 	capacity int
 	items    []sealedHandleValue
+	closed   bool
 }
 
 type sealedHandleProof struct {
-	owner      *boundedChannels
-	code       map[*ast.FuncDecl]string
-	active     map[*ast.FuncDecl]bool
-	handleUses int
+	owner             *boundedChannels
+	code              map[*ast.FuncDecl]string
+	active            map[*ast.FuncDecl]bool
+	handleUses        int
+	statusMode        bool
+	closedStatusReads int
 }
 
 func sealedHandleChannelKind(t types.Type) sealedHandleKind {
@@ -73,7 +76,7 @@ func sealedHandleRustPayload(kind sealedHandleKind) string {
 }
 
 func (q *sealedHandleChannel) push(value sealedHandleValue) bool {
-	if value.kind != q.kind || len(q.items) >= q.capacity {
+	if q.closed || value.kind != q.kind || len(q.items) >= q.capacity {
 		return false
 	}
 	q.items = append(q.items, value)
@@ -166,6 +169,11 @@ func (p *sealedHandleProof) endpoint(scope sealedHandleScope, x ast.Expr) (*seal
 
 func (p *sealedHandleProof) bind(scope sealedHandleScope, st ast.Stmt) (string, bool) {
 	a := p.owner
+	if p.statusMode {
+		if pair, ok := st.(*ast.AssignStmt); ok && len(pair.Lhs) == 2 {
+			return p.bindReceiveStatus(scope, pair)
+		}
+	}
 	bind, ok := closeWorkerShort(st)
 	if !ok || len(bind.Lhs) != 1 || len(scope.queues)+len(scope.scalars) >= 8 {
 		return "", false
@@ -176,6 +184,9 @@ func (p *sealedHandleProof) bind(scope sealedHandleScope, st ast.Stmt) (string, 
 	}
 	x := ast.Unparen(bind.Rhs[0])
 	kind := sealedHandleChannelKind(v.Type())
+	if p.statusMode && kind != sealedHandleInt {
+		return "", false
+	}
 	if kind == 0 {
 		// A nested receive is evaluated here, not when the local is used.
 		outer := closeWorkerRecv(x)
@@ -232,6 +243,10 @@ func (p *sealedHandleProof) takeHandle(scope sealedHandleScope, x ast.Expr) (*se
 }
 
 func (p *sealedHandleProof) scalar(scope sealedHandleScope, x ast.Expr, depth int) (sealedHandleValue, bool) {
+	return p.scalarPlan(scope, x, depth, true)
+}
+
+func (p *sealedHandleProof) scalarPlan(scope sealedHandleScope, x ast.Expr, depth int, receive bool) (sealedHandleValue, bool) {
 	var value sealedHandleValue
 	if depth == 0 {
 		return value, false
@@ -261,6 +276,9 @@ func (p *sealedHandleProof) scalar(scope sealedHandleScope, x ast.Expr, depth in
 	case *ast.UnaryExpr:
 		switch n.Op {
 		case token.ARROW:
+			if !receive {
+				return value, false
+			}
 			if closeWorkerRecv(n.X) != nil {
 				q, rust, ok := p.takeHandle(scope, n.X)
 				if !ok {
@@ -282,18 +300,34 @@ func (p *sealedHandleProof) scalar(scope sealedHandleScope, x ast.Expr, depth in
 			item.rust = rust + ".recv()"
 			return item, ok
 		case token.NOT:
-			part, ok := p.scalar(scope, n.X, depth-1)
+			part, ok := p.scalarPlan(scope, n.X, depth-1, receive)
 			if !ok || part.kind != sealedHandleBool {
 				return value, false
 			}
 			return sealedHandleValue{kind: sealedHandleBool, number: 1 - part.number, rust: "!(" + part.rust + ")"}, true
 		}
 	case *ast.BinaryExpr:
+		// Compound checks are admitted only in the read-only proof path.
+		// Neither operand may consume a message skipped by short-circuiting.
+		if !receive && (n.Op == token.LOR || n.Op == token.LAND) {
+			left, lok := p.scalarPlan(scope, n.X, depth-1, false)
+			right, rok := p.scalarPlan(scope, n.Y, depth-1, false)
+			if !lok || !rok || left.kind != sealedHandleBool || right.kind != sealedHandleBool {
+				return value, false
+			}
+			value.kind = sealedHandleBool
+			if (n.Op == token.LOR && (left.number != 0 || right.number != 0)) ||
+				(n.Op == token.LAND && left.number != 0 && right.number != 0) {
+				value.number = 1
+			}
+			value.rust = fmt.Sprintf("(%s %s %s)", left.rust, n.Op.String(), right.rust)
+			return value, true
+		}
 		if n.Op != token.EQL && n.Op != token.NEQ {
 			return value, false
 		}
-		left, lok := p.scalar(scope, n.X, depth-1)
-		right, rok := p.scalar(scope, n.Y, depth-1)
+		left, lok := p.scalarPlan(scope, n.X, depth-1, receive)
+		right, rok := p.scalarPlan(scope, n.Y, depth-1, receive)
 		if !lok || !rok || left.kind != right.kind {
 			return value, false
 		}
@@ -358,12 +392,16 @@ func (p *sealedHandleProof) checkBody(scope sealedHandleScope, body []ast.Stmt) 
 	if code, ok := p.assertion(body); ok {
 		return code, true
 	}
+	return p.checkLine(scope, body, 4)
+}
+
+func (p *sealedHandleProof) checkLine(scope sealedHandleScope, body []ast.Stmt, maxArgs int) (string, bool) {
 	if len(body) != 1 {
 		return "", false
 	}
 	a := p.owner
 	call := closeWorkerCall(body[0])
-	if call == nil || call.Ellipsis.IsValid() || len(call.Args) < 1 || len(call.Args) > 4 || !a.isBuiltin(call.Fun, "println") {
+	if call == nil || call.Ellipsis.IsValid() || len(call.Args) < 1 || len(call.Args) > maxArgs || !a.isBuiltin(call.Fun, "println") {
 		return "", false
 	}
 	var args, fields []string
@@ -441,16 +479,24 @@ func (p *sealedHandleProof) statement(scope sealedHandleScope, st ast.Stmt) (str
 	case *ast.SendStmt:
 		return p.send(scope, n)
 	case *ast.SelectStmt:
+		if p.statusMode {
+			return "", false
+		}
 		return p.selectSend(scope, n)
 	case *ast.IfStmt:
 		if n.Init != nil || n.Else != nil {
 			return "", false
 		}
 		fail, ok := p.checkBody(scope, n.Body.List)
+		if p.statusMode && len(n.Body.List) == 2 {
+			line, lineOK := p.checkLine(scope, n.Body.List[:1], 6)
+			panicCode, panicOK := p.assertion(n.Body.List[1:])
+			fail, ok = line+panicCode, lineOK && panicOK
+		}
 		if !ok {
 			return "", false
 		}
-		value, ok := p.scalar(scope, n.Cond, 8)
+		value, ok := p.scalarPlan(scope, n.Cond, 8, !p.statusMode)
 		if !ok || value.kind != sealedHandleBool || value.number != 0 {
 			return "", false
 		}
@@ -461,6 +507,9 @@ func (p *sealedHandleProof) statement(scope sealedHandleScope, st ast.Stmt) (str
 			return "", false
 		}
 		a := p.owner
+		if p.statusMode && a.isBuiltin(call.Fun, "close") {
+			return p.closeStatusChannel(scope, call)
+		}
 		if f, ok := workerUse(a.e.p, call.Fun).(*types.Func); ok && len(call.Args) == 0 {
 			if fn := a.funcs[f]; fn != nil && f.Name() != "main" && p.function(fn) {
 				return fmt.Sprintf("crate::%s();\n", a.e.c.layoutPackageMember(a.e.p.ImportPath, f, f.Name())), true

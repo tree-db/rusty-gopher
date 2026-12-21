@@ -1390,7 +1390,7 @@ jobs:
             ${{ runner.temp }}/scanner-final-delimiter-proof/ordinary-generated/go2rust-stdlib-adapters.json
           retention-days: 14
           if-no-files-found: error
-      - name: Verify official Go select, discard and nested channel receive
+      - name: Verify official Go select and typed channel receives
         id: verify_official_channel_handle
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
         timeout-minutes: 4
@@ -1404,7 +1404,8 @@ jobs:
           python3 -IB scripts/verify/verify-official-channel-handle.py "$RUNNER_TEMP/go2rust" \
             "$goroot/test/chan/sendstmt.go" "$evidence" \
             --nested-receive "$goroot/test/fixedbugs/issue8011.go" \
-            --blank-discard "$goroot/test/fixedbugs/bug225.go"
+            --blank-discard "$goroot/test/fixedbugs/bug225.go" \
+            --receive-status "$goroot/test/fixedbugs/bug234.go"
       - name: Archive channel-handle source, raw transcripts and emitted Rust
         if: ${{ !cancelled() && (steps.verify_official_channel_handle.outcome == 'success' || steps.verify_official_channel_handle.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

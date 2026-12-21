@@ -37,6 +37,50 @@ def run_with_evidence(args, cwd, env, proof, label):
     return result
 
 
+def verify_callback_refusals(compiler, dst, env, fixture):
+    def edited(source, old, new):
+        require(source.count(old) == 1, f"ambiguous assigned-callback anchor: {old!r}")
+        return source.replace(old, new, 1)
+
+    first_use = b"\tscanner.Split(split)"
+    supplied_marker = edited(fixture, b"func scannerFor(text string)",
+                             b"func scannerFor(text, marker string)")
+    variants = {
+        "non-nil-stop-token": edited(
+            fixture, b"return pos + 1, nil, bufio.ErrFinalToken",
+            b"return pos + 1, raw[:pos], bufio.ErrFinalToken"),
+        "dynamic-marker": edited(supplied_marker, b"scannerFor(input)", b"scannerFor(input, label)"),
+        "second-callback-use": edited(
+            fixture, first_use,
+            first_use + b'\n\tother := bufio.NewScanner(strings.NewReader("halt;tail"))'
+                        b"\n\tother.Split(split)\n\tother.Scan()"),
+    }
+    receipts = {}
+    for label, source in variants.items():
+        root = module(dst / f"refusal-{label}-input", f"scanner-refusal-{label}")
+        (root / "main.go").write_bytes(source)
+        # Only compile the valid Go source; never run a refusal probe.
+        run(["go", "build", "-p", "1", "-o", dst / "run" / f"go-valid-{label}", "."], root, env)
+        rejected = dst / f"refusal-{label}-generated"
+        result = translate(compiler, root, rejected, env, "omit", status=2)
+        (dst / f"refusal-{label}.stdout").write_bytes(result.stdout)
+        (dst / f"refusal-{label}.stderr").write_bytes(result.stderr)
+        require(not os.path.lexists(rejected) and not result.stdout,
+                f"{label}: rejected translation emitted an output")
+        # Without the typed plan, a bound closure passed as a value is
+        # refused at its first use, before Scanner.Split's inline fallback.
+        expected = {
+            "code": "unsupported", "path": "main.go",
+            "line": source.splitlines().index(first_use) + 1,
+            "column": first_use.index(b"(split)") + 2,
+            "detail": "local inline closure can only be called directly",
+        }
+        actual = json.loads(result.stderr)
+        require(actual == expected, f"{label}: expected {expected!r}, got {actual!r}")
+        receipts[label] = {"source_sha256": sha(source), "diagnostic": actual}
+    return receipts
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
@@ -114,6 +158,7 @@ def main():
     ordinary.rename(dst / "ordinary-source-evidence")
     require(not stock.exists() and not ordinary.exists(), "Go source stays at its original path")
 
+    callback_refusals = verify_callback_refusals(compiler, dst, host_env, fixture)
     records = {}
     for profile in ("debug", "release"):
         flags = ["--release"] if profile == "release" else []
@@ -137,6 +182,7 @@ def main():
         "compiler_sha256": sha(compiler.read_bytes()), "original_file_sha256": ORIGINAL_SHA,
         "ordinary_fixture_sha256": sha(fixture), "go_version": go_version,
         "rust_version": rust_version, "cargo_version": cargo_version, "native": records,
+        "assigned_callback_refusals": callback_refusals,
     }
     (dst / "receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
     print(json.dumps(receipt, sort_keys=True))
