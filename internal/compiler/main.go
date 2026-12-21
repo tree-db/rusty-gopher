@@ -366,6 +366,7 @@ type Compiler struct {
 	usesScalarPointerIdentity   bool
 	usesScalarPointerDiagnostic bool
 	sliceEndpointOrder         bool
+	scalarCallableFactoryOrder bool
 	scalarPointerHelperOrder    bool
 	usesGenericScalarAddress    bool
 	scalarPointerOrder          bool
