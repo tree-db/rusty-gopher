@@ -2783,6 +2783,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.immediateScalarResult(n); code != "" {
+			return code
+		}
 		if code := e.ordinaryAnyFmt(n, "Sprint"); code != "" {
 			return code
 		}
