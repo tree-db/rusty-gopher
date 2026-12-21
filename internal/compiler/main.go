@@ -222,6 +222,7 @@ type Compiler struct {
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
 	namedSliceCastOrder      bool
+	namedTextElementSnapshots map[*ast.CallExpr]types.BasicKind
 	usesGroupedZeroGlobals   bool
 	numericWordRecordOrder   bool
 	groupedZeroGlobalOrder   bool
@@ -3248,6 +3249,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			if code, ok := e.runeTextConversion(n); ok {
 				return code
 			}
+			if code := e.emitNamedTextElementSnapshot(n); code != "" {
+				return code
+			}
 			if input := e.c.returnedRuneBytes[n]; input != nil {
 				e.c.usesSlice, e.c.usesReturnedRuneBytes = true, true
 				e.checkSiblingTrapOrder([]ast.Expr{input}, "returned rune bytes mix calls with potentially trapping operands")
@@ -5721,6 +5725,7 @@ func (c *Compiler) emit() {
 	c.collectEmptyMapValueOrder()
 	c.collectStockFloatCasts()
 	c.collectNamedSliceCastOrder()
+	c.collectNamedTextElementSnapshots()
 	c.collectItoaOrder()
 	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()
