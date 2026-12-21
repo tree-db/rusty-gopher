@@ -11,6 +11,7 @@ on:
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
       - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
       - 'scripts/verify/official-const3/**'
       - 'scripts/verify/verify-scalar-callable-factory.sh'
       - 'oracle/scalar-callable-factory/**'
@@ -479,6 +480,43 @@ jobs:
         with:
           name: official-authored-slices-int-extrema-alias-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/stock-slices-int-extrema/witness/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify the unchanged Go byte-case IIFE
+        id: qualify_effectful_byte_case_iife
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-effectful-byte-case-iife"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          if [[ -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-effectful-byte-case-iife.py \
+              --binary "$compiler" --evidence "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler was not built; no byte-case replay attempted.' > "$evidence/blocked.txt"
+            cat -- "$evidence/blocked.txt" >&2
+            rc=1
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive official byte-case IIFE and bounded Rust evidence
+        if: ${{ !cancelled() && (steps.qualify_effectful_byte_case_iife.outcome == 'success' || steps.qualify_effectful_byte_case_iife.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-effectful-byte-case-iife-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-effectful-byte-case-iife/
           retention-days: 14
           if-no-files-found: error
 
