@@ -3378,6 +3378,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
+					case "encoding/binary.Read":
+						return e.fixedScalarBinaryRead(n, sel, pkg.Imported())
 					case "encoding/binary.Write":
 						return e.fixedScalarBinaryWrite(n, sel, pkg.Imported())
 					case "math.Abs", "math.Inf", "math.Min", "math.Max", "math.Hypot", "math.Sqrt", "math.Remainder", "math.Nextafter", "math.Sin", "math.Cos", "math.Tan", "math.Asin", "math.Atan":

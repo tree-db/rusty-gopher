@@ -1,0 +1,22 @@
+package main
+import ("encoding/binary"; "fmt"; "math"; "example.invalid/binary-read-ordinary")
+func main(){
+	for _, le := range []bool{true,false} {
+		var order binary.ByteOrder = binary.BigEndian
+		if le { order=binary.LittleEndian }
+		for _, bits:=range []uint64{0,1<<63,1,0x7ff0000000000000,0xfff0000000000000,0x7ff8000000000042,0xfff0123456789abc}{
+			src:=[]byte{0xf0,0,0,0,0,0,0,0,0,0xcc,0x3b,0x98,0xf7}
+			order.PutUint64(src[1:9],bits)
+			for n:=0;n<=11;n++{
+				v,e1,s,e2,next,e3:=scalar.Read(src,n,le,math.Float64frombits(0x7ff80000feedbadc))
+				fmt.Printf("%t %x %d %016x %d %04x %d %02x %d %x\n",le,bits,n,math.Float64bits(v),e1,s,e2,next,e3,src)
+			}
+		}
+		src:=make([]byte,30)
+		for i:=range src { src[i]=byte(0xa5+i*11) }
+		for n:=0;n<=len(src);n++{
+			a,b,c,d,e,f,g,h:=scalar.Integers(src[:n],le)
+			fmt.Printf("ints %t %d %d %d %d %d %d %d %d %d\n",le,n,a,b,c,d,e,f,g,h)
+		}
+	}
+}
