@@ -566,6 +566,32 @@ jobs:
           path: ${{ steps.verify-tour-disjoint-select.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Check out the unchanged named-worker lesson
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: HuXn-WebDev/Golang-Complete-Course
+          ref: 9b50fe03ea8507d105a5a6ac46d46173da6b188c
+          path: .ci-inputs/huxn-named-worker
+          persist-credentials: false
+          sparse-checkout: /3. Advance/4. Channels/1. simple-example.go
+          sparse-checkout-cone-mode: false
+      - name: Verify ordinary named workers and unchanged HuXn channel lesson
+        id: verify-named-worker
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          original=".ci-inputs/huxn-named-worker"
+          test "$(git -C "$original" rev-parse HEAD)" = 9b50fe03ea8507d105a5a6ac46d46173da6b188c
+          python3 -IB scripts/verify/verify-named-worker.py "$RUNNER_TEMP/go2rust" \
+            "$original/3. Advance/4. Channels/1. simple-example.go" "$RUNNER_TEMP/named-worker.json"
+      - name: Archive named-worker receipts
+        if: steps.verify-named-worker.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: named-worker-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/named-worker.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify explicit source-file selection and pinned Go pipeline boundary
         id: verify-entry-file
         timeout-minutes: 5
