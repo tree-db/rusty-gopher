@@ -29,6 +29,7 @@ on:
       - 'scripts/verify/verify-stock-slices-compare.py'
       - 'scripts/verify/verify-stock-slice-iterators.py'
       - 'scripts/verify/verify-stock-typeparam-map.py'
+      - 'scripts/verify/verify-stock-sync-once.py'
       - 'scripts/verify/verify-stock-typeparam-mapimp.py'
       - 'scripts/verify/verify-method-expression-init.sh'
       - 'oracle/method-expression-init/**'
@@ -313,6 +314,66 @@ jobs:
         with:
           name: official-stock-select4-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/stock-select4-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify the unchanged stock sync.Once example
+        id: qualify_stock_sync_once
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/stock-sync-once-evidence"
+          replay="$RUNNER_TEMP/stock-sync-once-replay"
+          mkdir -- "$evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nscope=unchanged stock sync.ExampleOnce plus separate authored positive control\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$(git --no-replace-objects rev-parse HEAD)" \
+            "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" > "$evidence/provenance.txt"
+          rc=0
+          if [[ -x "$compiler" ]]; then
+            printf 'compiler_sha256=%s\n' "$(sha256sum "$compiler" | cut -d ' ' -f 1)" >> "$evidence/provenance.txt"
+            timeout --signal=TERM --kill-after=5s 330s python3 -IB \
+              scripts/verify/verify-stock-sync-once.py "$compiler" "$replay" \
+              > "$evidence/verifier.stdout" 2> "$evidence/verifier.stderr" || rc=$?
+          else
+            rc=1
+            printf 'Official compiler was not built; no replay attempted.\n' > "$evidence/verifier.stderr"
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          retention_rc=0
+          # The verifier may leave private sibling scratch on a deadline.
+          # Move only its bounded evidence, never the working directory.
+          if [[ -e "$replay" || -L "$replay" ]]; then
+            if [[ ! -d "$replay" || -L "$replay" ]] || ! mv -T -- "$replay" "$evidence/replay"; then
+              retention_rc=1
+            fi
+          elif (( rc == 0 )); then
+            retention_rc=1
+          fi
+          (
+            (( retention_rc == 0 )) || exit 1
+            cd "$evidence"
+            invalid="$(find . -xdev \( ! -type d ! -type f -o -type f -links +1 \) -print -quit)" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            if [[ -n "$invalid" || ! "$bytes" =~ ^[0-9]+$ ]] || (( bytes > 41943040 )); then
+              printf 'Unbounded or non-regular sync.Once evidence; refusing to archive it.\n' >&2
+              exit 1
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention_rc=$?
+          printf 'retention=%s\n' "$retention_rc" >> "$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive stock sync.Once proof and Go notices
+        if: ${{ !cancelled() && steps.qualify_stock_sync_once.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: official-stock-sync-once-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-sync-once-evidence/
           retention-days: 14
           if-no-files-found: error
 

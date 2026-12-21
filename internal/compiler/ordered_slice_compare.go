@@ -39,9 +39,9 @@ func orderedSliceCompareTypes(p *Package, call *ast.CallExpr, id *ast.Ident) (*t
 // accept only stable lexical snapshots or direct compiled local functions
 // with stable inputs. A function can mutate shared backing, which is why
 // the emitted comparison does not borrow until both arguments have run.
-func (e Emitter) checkOrderedSliceCompareSnapshots(call *ast.CallExpr) {
+func (e Emitter) orderedSliceCompareUnstableInput(call *ast.CallExpr) ast.Expr {
 	if !e.goOperandOrder(call.Args[0]).call && !e.goOperandOrder(call.Args[1]).call {
-		return
+		return nil
 	}
 	stable := func(x ast.Expr) bool {
 		x = ast.Unparen(x)
@@ -56,32 +56,38 @@ func (e Emitter) checkOrderedSliceCompareSnapshots(call *ast.CallExpr) {
 		return ok && v.Pkg() == e.p.Type && v.Parent() != nil &&
 			v.Parent() != e.p.Type.Scope() && !e.openScalarUnstableVar(v)
 	}
-	const diagnostic = orderedSliceCompareFeature + " effectful arguments require direct local calls with stable lexical inputs"
 	for _, arg := range call.Args {
 		if stable(arg) {
 			continue
 		}
 		invoke, ok := ast.Unparen(arg).(*ast.CallExpr)
 		if !ok || invoke.Ellipsis.IsValid() {
-			e.reject(arg, diagnostic)
+			return arg
 		}
 		id, ok := ast.Unparen(invoke.Fun).(*ast.Ident)
 		if !ok {
-			e.reject(arg, diagnostic)
+			return arg
 		}
 		fn, _ := e.p.Info.ObjectOf(id).(*types.Func)
 		if fn == nil || fn.Pkg() != e.p.Type || fn.Parent() != e.p.Type.Scope() {
-			e.reject(arg, diagnostic)
+			return arg
 		}
 		sig := fn.Type().(*types.Signature)
 		if sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 {
-			e.reject(arg, diagnostic)
+			return arg
 		}
 		for _, input := range invoke.Args {
 			if !stable(input) {
-				e.reject(input, diagnostic)
+				return input
 			}
 		}
+	}
+	return nil
+}
+
+func (e Emitter) checkOrderedSliceCompareSnapshots(call *ast.CallExpr) {
+	if input := e.orderedSliceCompareUnstableInput(call); input != nil {
+		e.reject(input, orderedSliceCompareFeature+" effectful arguments require direct local calls with stable lexical inputs")
 	}
 }
 

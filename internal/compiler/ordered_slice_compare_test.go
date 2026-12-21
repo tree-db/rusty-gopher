@@ -71,3 +71,74 @@ func run(xs, ys []int, ss []string, compare func([]int, []int) int) {
 		})
 	}
 }
+
+// The program below is the ordinary two-call alias witness, not an
+// unsupported program. Never run its Go source or the translator here;
+// the second probe only toggles the existing compiler's typed metadata.
+func TestOrderedSliceCompareChecksStableEffectfulInputs(t *testing.T) {
+	const positive = `package proof
+import stock "slices"
+func left(data, trace []int) []int {
+	trace[0] = trace[0]*10 + 1
+	return data[1:3]
+}
+func right(data, trace []int) []int {
+	trace[0] = trace[0]*10 + 2
+	data[1] = 7
+	return data[1:3]
+}
+func run() int {
+	data := []int{100, 1, 9, 777}
+	trace := []int{0}
+	return stock.Compare(left(data, trace), right(data, trace))
+}
+`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "compare-positive.go", positive, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Instances:  map[*ast.Ident]types.Instance{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	cfg := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
+	typed, err := cfg.Check("example.invalid/compare-stable-inputs", fset, []*ast.File{file}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Package{Type: typed, Files: []*ast.File{file}, Info: info}
+	c := &Compiler{fs: fset, pkgs: map[string]*Package{typed.Path(): p}, standardOrderedSlices: true}
+	c.collectOrderedSliceReadOrder()
+	c.collectOpenScalarUnstable()
+	e := Emitter{c: c, p: p}
+	fn := file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
+	ret := fn.Body.List[len(fn.Body.List)-1].(*ast.ReturnStmt)
+	call := ret.Results[0].(*ast.CallExpr)
+	if c.standardOrderedSliceRead(p, call) == nil || !c.orderedSliceReadOrder || !c.orderedSliceCompareOrder {
+		t.Fatal("positive Compare did not reach ordered-slice preflight")
+	}
+	for _, arg := range call.Args {
+		if status := e.goOperandOrder(arg); !status.call || status.unorderedEffect {
+			t.Fatal("the probe must exercise an ordinary effectful lexical argument")
+		}
+	}
+	e.checkSiblingTrapOrder(call.Args, "ordinary Compare alias test")
+	e.checkOrderedSliceCompareSnapshots(call)
+	if got := e.orderedSliceCompareUnstableInput(call); got != nil {
+		t.Fatal("stable lexical inputs should not produce a snapshot blocker")
+	}
+
+	first := call.Args[0].(*ast.CallExpr)
+	traceUse := first.Args[1].(*ast.Ident)
+	trace := p.Info.ObjectOf(traceUse).(*types.Var)
+	c.openScalarUnstable[trace] = true
+	if got := e.orderedSliceCompareUnstableInput(call); got != traceUse {
+		t.Fatalf("synthetic instability should be attributed to the earliest bound trace input, got %T", got)
+	}
+	delete(c.openScalarUnstable, trace)
+	e.checkOrderedSliceCompareSnapshots(call)
+}
