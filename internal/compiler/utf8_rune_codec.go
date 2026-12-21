@@ -13,6 +13,7 @@ const (
 	utf8DecodeLastString utf8RuneOperation = 1 << iota
 	utf8DecodeLastSlice
 	utf8EncodeRune
+	utf8DecodeFirstSlice
 	utf8SuffixDecode = utf8DecodeLastString | utf8DecodeLastSlice
 )
 
@@ -32,7 +33,7 @@ func (c *Compiler) exactUTF8RuneOperation(p *Package, n *ast.CallExpr) utf8RuneO
 		return 0
 	}
 	switch f.Name() {
-	case "DecodeLastRuneInString", "DecodeLastRune":
+	case "DecodeLastRuneInString", "DecodeLastRune", "DecodeRune":
 		if s.Params().Len() != 1 || s.Results().Len() != 2 ||
 			!types.Identical(s.Results().At(0).Type(), types.Typ[types.Rune]) ||
 			!types.Identical(s.Results().At(1).Type(), types.Typ[types.Int]) {
@@ -41,8 +42,13 @@ func (c *Compiler) exactUTF8RuneOperation(p *Package, n *ast.CallExpr) utf8RuneO
 		if f.Name() == "DecodeLastRuneInString" && types.Identical(s.Params().At(0).Type(), types.Typ[types.String]) {
 			return utf8DecodeLastString
 		}
-		if f.Name() == "DecodeLastRune" && goBytes(s.Params().At(0).Type()) {
-			return utf8DecodeLastSlice
+		if goBytes(s.Params().At(0).Type()) {
+			switch f.Name() {
+			case "DecodeLastRune":
+				return utf8DecodeLastSlice
+			case "DecodeRune":
+				return utf8DecodeFirstSlice
+			}
 		}
 	case "EncodeRune":
 		if s.Params().Len() == 2 && goBytes(s.Params().At(0).Type()) &&
@@ -105,6 +111,9 @@ func (e Emitter) utf8RuneCodecCall(call *ast.CallExpr) string {
 	// stores the header; do not register a slice expression that might
 	// have observed spare capacity already.
 	e.c.noteByteContentsArgument(data)
+	if op == utf8DecodeFirstSlice {
+		return "crate::go_utf8_rune::decode_first_slice(" + e.evalReadOnlySlice(data, byteSlice) + ")"
+	}
 	if op == utf8DecodeLastSlice {
 		return "crate::go_utf8_rune::decode_last_slice(" + e.evalReadOnlySlice(data, byteSlice) + ")"
 	}
@@ -138,6 +147,10 @@ func (c *Compiler) emitUTF8RuneCodecs(top *strings.Builder) {
 		code.WriteString(utf8SuffixSliceRuntime)
 		stamp.Provided = append(stamp.Provided, "unicode/utf8.DecodeLastRune")
 	}
+	if c.utf8RuneOps&utf8DecodeFirstSlice != 0 {
+		code.WriteString(utf8FirstSliceRuntime)
+		stamp.Provided = append(stamp.Provided, "unicode/utf8.DecodeRune")
+	}
 	if c.utf8RuneOps&utf8EncodeRune != 0 {
 		code.WriteString(utf8EncodeRuneRuntime)
 		stamp.Provided = append(stamp.Provided, "unicode/utf8.EncodeRune")
@@ -163,6 +176,16 @@ fn decode_last(raw: &[u8]) -> (i32, i64) {
         if n == tail.len() - at { return (r, n as i64); }
     }
     (0xfffd, 1)
+}
+`
+
+const utf8FirstSliceRuntime = `
+pub(crate) fn decode_first_slice(input: crate::go_slice::Slice<u8>) -> (i32, i64) {
+    input.with_values(|raw| {
+        if raw.is_empty() { return (0xfffd, 0); }
+        let (r, n) = crate::go_string::raw_rune(raw);
+        (r, n as i64)
+    })
 }
 `
 

@@ -1,0 +1,21 @@
+package main
+
+import "fmt"
+
+type Ticket int
+func (v Ticket) String() string { return fmt.Sprintf("\xffitem%%:%d", int(v)) }
+
+const (
+	Cold Ticket = -11
+	Hot Ticket = 38
+)
+func main() {
+	line := fmt.Sprintf("%v/%v/%%", Cold, Hot)
+	println(line)
+	zero := float64(0)
+	neg := -zero
+	tiny, large := float64(1.25e-300), float64(-6.75e209)
+	inf := float64(1) / zero
+	minusInf, nan := -inf, zero/zero
+	println("check",neg,zero,tiny,large,inf,minusInf,nan)
+}
