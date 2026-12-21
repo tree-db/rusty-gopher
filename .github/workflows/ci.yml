@@ -299,6 +299,21 @@ jobs:
           path: ${{ steps.verify-slices-predicates.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify unchanged Go Tour map mutations
+        id: verify-tour-map-mutations
+        timeout-minutes: 4
+        run: |
+          python3 -IB scripts/verify/verify-tour-mutating-maps.py "$RUNNER_TEMP/go2rust" \
+              oracle/go-tour-mutating-maps/original.go.in "$RUNNER_TEMP/go-tour-mutating-maps"
+          cp -- oracle/go-tour-workers/LICENSE "$RUNNER_TEMP/go-tour-mutating-maps/"
+      - name: Archive Go Tour map mutations evidence
+        if: always() && (steps.verify-tour-map-mutations.outcome == 'success' || steps.verify-tour-map-mutations.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: go-tour-mutating-maps-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/go-tour-mutating-maps
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go Tour detached OS threads
         id: verify-tour-workers
         timeout-minutes: 5
@@ -805,6 +820,30 @@ jobs:
         with:
           name: gbe-original-builtins-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gbe-original-builtins.json
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check out TreeDB's exact portable LZ4 source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: pierrec/lz4
+          ref: 8812da3e29e498be1750ed3d1f821cb6fd3aac75
+          path: .ci-inputs/lz4-checksum
+          persist-credentials: false
+      - name: Verify portable LZ4 checksum production and original Go golden
+        id: verify-lz4-checksum
+        timeout-minutes: 8
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-lz4-checksum.XXXXXXXX")"
+          python3 -IB scripts/verify/verify-lz4-checksum.py \
+            --binary "$RUNNER_TEMP/go2rust" --compiler-head "$(git rev-parse HEAD)" \
+            --lz4 .ci-inputs/lz4-checksum --out "$scratch/evidence"
+          echo "evidence-directory=$scratch/evidence" >> "$GITHUB_OUTPUT"
+      - name: Archive portable LZ4 checksum equivalence receipts
+        if: steps.verify-lz4-checksum.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: lz4-checksum-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.verify-lz4-checksum.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
       - name: Check out exact TreeDB page sources
