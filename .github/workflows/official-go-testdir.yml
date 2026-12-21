@@ -17,6 +17,8 @@ on:
       - 'oracle/binary64-map/**'
       - 'scripts/verify/verify-ordinary-closed-any.sh'
       - 'scripts/verify/verify-private-package-strings.sh'
+      - 'scripts/verify/verify-method-expression-init.sh'
+      - 'oracle/method-expression-init/**'
       - 'scripts/verify/verify-readable-private-bridge.sh'
       - 'oracle/readable-private-bridge/**'
       - 'scripts/verify/verify-default-int-package-swaps.py'
@@ -69,6 +71,7 @@ jobs:
           bash scripts/verify/verify-official-compos-controls.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-ordinary-closed-any.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/ordinary-closed-any" || failed=1
           bash scripts/verify/verify-private-package-strings.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/private-package-strings" || failed=1
+          bash scripts/verify/verify-method-expression-init.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/method-expression-init" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/method-expression-init.log" || failed=1
           python3 -IB scripts/verify/verify-default-int-package-swaps.py "$RUNNER_TEMP/go2rust" || failed=1
           for name in cohort supplement; do
             python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/$name.json" \
