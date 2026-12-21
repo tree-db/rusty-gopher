@@ -68,6 +68,9 @@ func (c *Compiler) collectBoundedChannels() {
 		if p.Name != "main" || p.ForTest != "" || c.testOnly[k] {
 			return
 		}
+		if c.collectBoundedReceiveDestinations(p) {
+			return
+		}
 		seen := false
 		for _, f := range p.Files {
 			ast.Inspect(f, func(n ast.Node) bool {
