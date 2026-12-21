@@ -6,6 +6,12 @@ import (
 	"strings"
 )
 
+const orderedIntSliceExtremaFeature = "slices.Min/Max over exact []int"
+
+func orderedIntSliceExtremaName(name string) bool {
+	return name == "Min" || name == "Max"
+}
+
 // These exact stock selectors do not lower function values or same-spelling
 // local package functions. IsSortedFunc uses a scoped synchronous literal.
 func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast.Ident {
@@ -21,7 +27,8 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 	}
 	sel, ok := fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" &&
-		sel.Sel.Name != "IsSortedFunc" && !orderedRecordComparatorName(sel.Sel.Name) {
+		sel.Sel.Name != "IsSortedFunc" && !orderedRecordComparatorName(sel.Sel.Name) &&
+		!orderedIntSliceExtremaName(sel.Sel.Name) {
 		return nil
 	}
 	pkgID, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -57,6 +64,7 @@ func orderedSliceReadTypes(p *Package, call *ast.CallExpr, id *ast.Ident) (*type
 		return sortedSliceComparatorTypes(p, call, id)
 	}
 	binary := id.Name == "BinarySearch"
+	intExtrema := orderedIntSliceExtremaName(id.Name)
 	arity := 1
 	if binary {
 		arity = 2
@@ -68,21 +76,26 @@ func orderedSliceReadTypes(p *Package, call *ast.CallExpr, id *ast.Ident) (*type
 	seq, _ := types.Unalias(inst.TypeArgs.At(0)).(*types.Slice)
 	elem, _ := types.Unalias(inst.TypeArgs.At(1)).(*types.Basic)
 	if seq == nil || !genericScalar(elem) || elem.Info()&(types.IsInteger|types.IsString|types.IsFloat) == 0 ||
-		!types.Identical(seq.Elem(), elem) {
+		!types.Identical(seq.Elem(), elem) ||
+		(intExtrema && !types.Identical(elem, types.Typ[types.Int])) {
 		return nil, nil
 	}
 	// Explicit type arguments may make the formal slice unnamed even
 	// when the Go argument itself has a defined slice type. Do not use
 	// that assignment conversion to admit an unqualified representation.
 	arg := p.Info.TypeOf(call.Args[0])
-	if arg == nil || (!types.Identical(arg, types.Typ[types.UntypedNil]) &&
+	if arg == nil || ((intExtrema || !types.Identical(arg, types.Typ[types.UntypedNil])) &&
 		!types.Identical(types.Unalias(arg), seq)) {
 		return nil, nil
 	}
 	sig, _ := inst.Type.(*types.Signature)
+	want := types.Type(types.Typ[types.Bool])
+	if intExtrema {
+		want = types.Typ[types.Int]
+	}
 	if sig == nil || sig.Recv() != nil || sig.Variadic() || sig.Params().Len() != arity ||
 		!types.Identical(sig.Params().At(0).Type(), seq) || sig.Results().Len() != arity ||
-		!types.Identical(sig.Results().At(arity-1).Type(), types.Typ[types.Bool]) {
+		!types.Identical(sig.Results().At(arity-1).Type(), want) {
 		return nil, nil
 	}
 	if binary && (!types.Identical(sig.Params().At(1).Type(), elem) || !types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int])) {
@@ -128,6 +141,53 @@ func (c *Compiler) collectOrderedSliceReadOrder() {
 			if c.orderedSliceReadOrder {
 				c.collectOrderedSliceCallees()
 				return
+			}
+		}
+	}
+}
+
+// Collect the exact ordinary call before any builtin or order fallback.
+func (c *Compiler) collectOrderedIntSliceExtremaCalls() {
+	if !c.standardOrderedSlices || c.pkgs["slices"] != nil {
+		return
+	}
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		e := Emitter{c: c, p: p}
+		for _, file := range p.Files {
+			for _, decl := range file.Decls {
+				f, ok := decl.(*ast.FuncDecl)
+				if !ok || f.Body == nil {
+					continue
+				}
+				fn, ok := p.Info.Defs[f.Name].(*types.Func)
+				if !ok {
+					continue
+				}
+				sig := fn.Type().(*types.Signature)
+				if sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 {
+					continue
+				}
+				ast.Inspect(f.Body, func(n ast.Node) bool {
+					if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+						return false
+					}
+					call, ok := n.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+					id := c.standardOrderedSliceRead(p, call)
+					if id == nil || !orderedIntSliceExtremaName(id.Name) {
+						return true
+					}
+					if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil {
+						if c.orderedIntSliceExtremaCalls == nil {
+							c.orderedIntSliceExtremaCalls = make(map[*ast.CallExpr]bool)
+						}
+						c.orderedIntSliceExtremaCalls[call] = true
+					}
+					return true
+				})
 			}
 		}
 	}
@@ -246,6 +306,10 @@ func (e Emitter) emitOrderedSliceRead(call *ast.CallExpr, id *ast.Ident) string 
 		return e.emitRecordSliceExtreme(call, id)
 	}
 	seq, elem := orderedSliceReadTypes(e.p, call, id)
+	intExtrema := orderedIntSliceExtremaName(id.Name)
+	if intExtrema && (seq == nil || e.genericName != "" || !e.c.orderedIntSliceExtremaCalls[call]) {
+		e.reject(call, orderedIntSliceExtremaFeature+" requires an ordinary direct call")
+	}
 	if seq == nil || e.sliceType(seq, call) == nil {
 		if id.Name == "IsSortedFunc" {
 			e.reject(call, sortedSliceComparatorDiagnostic)
@@ -269,6 +333,14 @@ func (e Emitter) emitOrderedSliceRead(call *ast.CallExpr, id *ast.Ident) string 
 	// Capture the header, then obtain the search target, before opening
 	// a borrow. An effectful target may mutate data sharing this header.
 	value := e.eval(call.Args[0], seq)
+	if intExtrema {
+		e.c.usesOrderedIntSliceExtrema = true
+		maximum := "false"
+		if id.Name == "Max" {
+			maximum = "true"
+		}
+		return "crate::go_slices::int_extremum(" + value + ", " + maximum + ")"
+	}
 	suffix := ""
 	if elem.Kind() == types.Float64 {
 		suffix = "_f64"
@@ -282,6 +354,20 @@ func (e Emitter) emitOrderedSliceRead(call *ast.CallExpr, id *ast.Ident) string 
 		"; let _g_ordered_target: " + e.basic(elem, call) + " = " + e.eval(call.Args[1], elem) +
 		"; crate::go_slices::binary_search" + suffix + "(_g_ordered_slice, _g_ordered_target) }"
 }
+
+const orderedIntSliceExtremaRuntime = `
+// Adapted from Go 1.26.3 slices.Min and slices.Max (src/slices/sort.go).
+// Copyright 2022 The Go Authors. All rights reserved. See LICENSE-Go.
+pub(crate) fn int_extremum(data: Slice<i64>, maximum: bool) -> i64 {
+    data.with_values(|values| {
+        if maximum {
+            values.iter().copied().max().expect("slices.Max: empty list")
+        } else {
+            values.iter().copied().min().expect("slices.Min: empty list")
+        }
+    })
+}
+`
 
 const orderedSliceSharedRuntime = `
 fn ordered_f64_less(a: &f64, b: &f64) -> bool {

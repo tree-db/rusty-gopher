@@ -26,6 +26,7 @@ on:
       - 'scripts/verify/verify-typed-map-callback.py'
       - 'scripts/verify/verify-stock-slices-compact.py'
       - 'scripts/verify/verify-stock-typeparam-map.py'
+      - 'scripts/verify/verify-stock-slices-extrema.py'
       - 'scripts/verify/verify-method-expression-init.sh'
       - 'oracle/method-expression-init/**'
       - 'scripts/verify/verify-readable-private-bridge.sh'
@@ -196,6 +197,10 @@ jobs:
             --revision "$(git --no-replace-objects rev-parse HEAD)" \
             --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-map.log" || failed=1
+          # Selected stock slices examples are library evidence, not a fixed-census row.
+          python3 -IB scripts/verify/verify-stock-slices-extrema.py "$RUNNER_TEMP/go2rust" \
+            "$RUNNER_TEMP/official-go-reports/slices-extrema" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-extrema.log" || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()

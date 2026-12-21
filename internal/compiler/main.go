@@ -315,6 +315,8 @@ type Compiler struct {
 
 	standardOrderedSlices  bool
 	orderedSliceReadOrder  bool
+	orderedIntSliceExtremaCalls map[*ast.CallExpr]bool
+	usesOrderedIntSliceExtrema  bool
 	orderedSliceCallees    map[*types.Func]bool
 	usesSortedSliceCheck   bool
 	usesSortedSliceComparator bool
@@ -5807,6 +5809,7 @@ func (c *Compiler) emit() {
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
 	c.collectLocalRuneSwapSnapshots()
+	c.collectOrderedIntSliceExtremaCalls()
 	c.collectOrderedSliceReadOrder()
 	c.collectSortFindCalls()
 	c.collectSlicesDeleteFunc()
