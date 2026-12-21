@@ -1,0 +1,45 @@
+{
+  "schema": "rusty-gopher-go-testdir-cohort/v1",
+  "version": "go1.26.3",
+  "target": "linux/amd64",
+  "standard_go_recipe": "cmd/internal/testdir Test/<filename> plain // run (no directive flags, args, subdir cases, or build constraints)",
+  "goroot_license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_harness_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "cases": [
+    {
+      "name": "append.go",
+      "sha256": "1b372f9acde600d171e9b0db13801b964f2d58be20e43238ec6ddc891f614160",
+      "role": "selected",
+      "directive": "run",
+      "output_sha256": null
+    },
+    {
+      "name": "range.go",
+      "sha256": "ab3d1479aa0d07a3ed28c10642a172820ed2be4a008df547af215867bd772c25",
+      "role": "selected",
+      "directive": "run",
+      "output_sha256": null
+    },
+    {
+      "name": "mapclear.go",
+      "sha256": "b485e9ca458c1ef046cb782e45307ea757d205fc3ac776b6c9e0e0b3c0735faf",
+      "role": "holdout",
+      "directive": "run",
+      "output_sha256": null
+    }
+  ],
+  "cohort": "#393 fixed value semantics: append plus the existing range case (not a second pass); reserved map-clear side-effect holdout",
+  "source_revision": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "excluded_candidates": [
+    {
+      "name": "closure.go",
+      "sha256": "0c216e3ca8f86e83de1a62f6ff3ade5db4f14d68c47693c6cfd4b563ec5227cf",
+      "reason": "Requires equality of runtime.MemStats.Mallocs across closure construction; tests Go runtime allocation counts, not just closure behavior."
+    },
+    {
+      "name": "nil.go",
+      "sha256": "21b21e9ea09b62089284b1ecad4c1f5730f7437b3edbe2c9caa7c3211704a8bb",
+      "reason": "Uses time.Sleep(1e7) as the observation window for determining whether a goroutine blocked on a nil channel; a scheduling-dependent oracle, not a portable value-only check."
+    }
+  ]
+}

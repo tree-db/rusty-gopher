@@ -27,6 +27,10 @@ func (c *Compiler) emitVarintAndBits() {
 		c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(binaryVarintRuntime)...)
 		features = append(features, quote("encoding/binary.PutUvarint"), quote("encoding/binary.Uvarint"))
 	}
+	if c.usesSignedBinaryVarint {
+		c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(signedBinaryVarintRuntime)...)
+		features = append(features, quote("encoding/binary.PutVarint"), quote("encoding/binary.Varint"))
+	}
 	if c.usesBitsLen64 {
 		c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(bitsLen64Runtime)...)
 		features = append(features, quote("math/bits.Len64"))
@@ -66,6 +70,21 @@ pub fn uvarint(buf: Slice<u8>) -> (u64, i64) {
         }
         (0, 0)
     })
+}
+`
+
+// Keep the sign transform in u64. In particular, no negation of i64::MIN
+// is needed, and the short-write behavior and decode count come from the
+// same live-slice implementation as the unsigned Go calls.
+const signedBinaryVarintRuntime = `
+pub fn put_varint(buf: Slice<u8>, x: i64) -> i64 {
+    let u = (x as u64) << 1;
+    put_uvarint(buf, if x < 0 { !u } else { u })
+}
+pub fn varint(buf: Slice<u8>) -> (i64, i64) {
+    let (u, n) = uvarint(buf);
+    let x = (u >> 1) as i64;
+    (if u & 1 != 0 { !x } else { x }, n)
 }
 `
 
