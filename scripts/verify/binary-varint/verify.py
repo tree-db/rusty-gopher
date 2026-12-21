@@ -79,6 +79,20 @@ def verify(cli, w, out):
     trace = run(["go", "run", oracle], w, host)
     require(not trace.stderr and sha(trace.stdout) == TRACE_SHA, "boundary oracle changed")
     (out / "go-boundary.log").write_bytes(trace.stdout)
+    # Kill a deliberately wrong expected stdout byte in a separate test-only copy.
+    # The signed code, inputs and original positive outputs above remain untouched.
+    old, wrong = b"// 8101\n", b"// 8100\n"
+    require(original.count(old) == 1, "expected one pinned signed-output line")
+    mutant_src = H["module"](w / "wrong-expectation-src", "binary-varint-oracle-mutant", "binary")
+    (mutant_src / "example_test.go").write_bytes(original.replace(old, wrong, 1))
+    negative_go = run(["go", "test", "-p", "1", "-count=1", "-run", "^ExamplePutVarint$", "-v", "."],
+                      mutant_src, host, status=1)
+    require(b"--- FAIL: ExamplePutVarint " in negative_go.stdout and b"got:\n8101" in negative_go.stdout
+            and b"want:\n8100" in negative_go.stdout, "wrong-Go-expected-output mutant was not killed")
+    (out / "go-mutant.log").write_bytes(negative_go.stdout)
+    mutant = w / "wrong-expectation"
+    H["translate"](cli, mutant_src, mutant, host, "examples", "--example-root", "ExamplePutVarint")
+    shutil.rmtree(mutant_src)
     oracle.unlink()
     shutil.rmtree(source)
     shutil.rmtree(control)
@@ -103,11 +117,19 @@ def verify(cli, w, out):
         result = run([probe], empty, runtime)
         require(not result.stderr and result.stdout == trace.stdout, "signed boundary row mismatch in " + profile)
         (out / f"{profile}-boundary.log").write_bytes(result.stdout)
+    exe = H["cargo_program"](cargo, ["test", "--no-run", "--offline", "--locked"], mutant, rust, True)
+    rows = run([exe, "--list", "--format", "terse"], empty, runtime).stdout.decode().splitlines()
+    names = [r[:-6] for r in rows if r.endswith("::g_ExamplePutVarint: test")]
+    require(len(names) == 1, "signed put mutant test absent")
+    rejected = run([exe, "--exact", names[0], "--test-threads=1"], empty, runtime, status=101)
+    require(b"Go Example stdout differs" in rejected.stdout and b"0 passed; 1 failed" in rejected.stdout,
+            "Rust test did not kill the wrong signed output")
+    (out / "debug-mutant.log").write_bytes(rejected.stdout)
     receipt = {"scope": "four selected stock Examples using adapters; not production emission or full suite",
                "upstream": "2dc996f71b0ebafb77e64433e58333e049488a3c", "go": version,
                "rust": rs, "compiler_sha256": sha(cli.read_bytes()), "stock_example_sha256": EXAMPLE_SHA,
                "varint_go_sha256": ORACLE_SHA, "go_and_rust_debug_release": sorted(ROOTS),
-               "boundary_trace_sha256": TRACE_SHA}
+               "boundary_trace_sha256": TRACE_SHA, "killed_wrong_stdout": "ExamplePutVarint: 8101 -> 8100"}
     (out / "receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
 
 

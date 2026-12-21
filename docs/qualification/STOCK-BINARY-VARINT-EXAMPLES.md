@@ -27,5 +27,7 @@ Separate Go and Rust runtime probes exercise signed extrema, one- and two-byte
 boundaries, offset slice writes with outside sentinels, trailing bytes,
 incomplete and overflowing encodings, nil inputs and mutation before a
 short-write panic. These 22 rows must match byte-for-byte; they are not counted
-as upstream tests. Temporary build products are removed; small proof receipts
+as upstream tests. In a separate copy, changing only the first signed output
+expectation from 8101 to 8100 must fail the exact named Example in Go and
+in a Go-free Rust debug test. Temporary build products are removed; small proof receipts
 are retained. No fixed-27 denominator or benchmark sample changes.
