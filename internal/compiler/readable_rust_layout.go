@@ -254,6 +254,7 @@ func (c *Compiler) writeReadableLayout() {
 // ordinary scalar lowering surface and the existing bounded fixed-array
 // value emitter. This is independent of package names.
 func (c *Compiler) checkReadableSurface() {
+	literalProfileChecked, literalProfileOK := false, false
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		checkScalar := func(t types.Type) bool {
@@ -264,9 +265,21 @@ func (c *Compiler) checkReadableSurface() {
 			return checkScalar(t) || fixedIntArrayRank(t) != 0
 		}
 		for _, f := range p.Files {
+			var folded readableLiteralMath
+			if !c.testOnly[k] {
+				folded = c.planReadableLiteralMath(p, f)
+			}
+			if len(folded.calls) != 0 {
+				if !literalProfileChecked {
+					literalProfileChecked, literalProfileOK = true, c.literalNumericProfile()
+				}
+				if !literalProfileOK {
+					folded = readableLiteralMath{}
+				}
+			}
 			for _, im := range f.Imports {
 				v := c.readableImportPath(im)
-				if c.pkgs[v] == nil && v != "fmt" && v != "testing" {
+				if c.pkgs[v] == nil && v != "fmt" && v != "testing" && !folded.imports[im] {
 					c.bad(im.Pos(), "rust-layout", "readable layout does not yet support adapter import "+v)
 				}
 			}
@@ -304,7 +317,7 @@ func (c *Compiler) checkReadableSurface() {
 					case *ast.Ident:
 						fn, _ = p.Info.ObjectOf(target).(*types.Func)
 					}
-					ok := fn != nil && fn.Pkg() != nil && (c.pkgs[fn.Pkg().Path()] != nil ||
+					ok := folded.calls[x] || fn != nil && fn.Pkg() != nil && (c.pkgs[fn.Pkg().Path()] != nil ||
 						fn.Pkg().Path() == "fmt" && fn.Name() == "Println" ||
 						fn.Pkg().Path() == "testing" && strings.Contains(" Error Errorf Fatal Fatalf ", " "+fn.Name()+" "))
 					if !ok && len(x.Args) == 1 && fixedIntArrayRank(p.Info.TypeOf(x.Args[0])) != 0 {
