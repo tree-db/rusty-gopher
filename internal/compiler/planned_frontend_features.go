@@ -100,6 +100,17 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return len(c.namedTextElementSnapshots) != 0
 		},
 	},
+	{
+		label:        stringSliceSprintfFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 7,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			if check == plannedByteCapacity {
+				return c.usesStringSliceSprintf
+			}
+			return len(c.stringSliceSprintfCalls) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {
