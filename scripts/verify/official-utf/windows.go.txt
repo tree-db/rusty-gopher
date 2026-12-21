@@ -9,7 +9,8 @@ func show(s []byte) {
 }
 
 func main() {
-	show(nil)
+	r, n := wire.DecodeRune(nil)
+	println(r, n)
 	show([]byte{})
 	show([]byte{0x00})
 	show([]byte{0xef, 0xbf, 0xbd})       // literal replacement rune
