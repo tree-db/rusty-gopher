@@ -51,3 +51,24 @@ debug/release failures. See [recorded summary](value-semantics.recorded.json).
   the variadics mentioned in the general diagnostic are not used by `seq`.
   Moving this guard without proving the producer's lifetime and channel
   identity does not establish full-program parity.
+
+## Independent function-value supplement
+
+The [supplemental manifest](value-semantics.function-values.json) was fixed
+before replay and is separate from both the four tracker candidates and
+#391's fixed cohort. Use the same command as above, substituting the
+supplemental manifest and a new output directory. At the same compiler
+revision, both passed stock Go testdir and direct native Go;
+[one of two](value-semantics.function-values.recorded.json) passed both Rust
+profiles:
+
+- `func6.go` is an unchanged Go test for three parenthesizations of immediate
+  zero-argument closure calls in `if` conditions. Go-free Rust debug and
+  release builds included the mapped original leaf, rejected independent
+  poison insertions there, and matched the native output and exit status.
+  The upstream test has empty conditional bodies: this is a bounded original
+  pass, not a proof that all condition side effects are preserved. No new
+  compiler feature is claimed.
+- `closure4.go:12:2` was a clean pre-output refusal: its zero-value function
+  invocation and deferred check for a non-nil recovered panic are outside
+  the admitted named-result typed-error recovery. Neither Rust profile ran.
