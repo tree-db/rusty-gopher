@@ -118,3 +118,55 @@ func main() {
 		t.Fatal("ordinary discard belongs to the existing bounded channel matcher")
 	}
 }
+
+func TestBoundedReceiveParenthesizedNewUsesOrdinaryTypedAllocator(t *testing.T) {
+	// Both producers are ready and both results are consumed. Exercise
+	// typed admission and normal Rust emission only; do not run a target.
+	const source = `package main
+func plain() *int { return new(int) }
+func wrapped() *int { return ((new))(int) }
+func main() {
+	first := make(chan int, 1)
+	second := make(chan int, 1)
+	first <- 7
+	second <- 9
+	select {
+	case *plain() = <-first:
+	}
+	select {
+	case *wrapped() = <-second:
+	}
+}
+`
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "parenthesized_factory.go", source, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	pkg, err := new(types.Config).Check("command-line-arguments", fs, []*ast.File{file}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Package{GoPackage: GoPackage{ImportPath: pkg.Path(), Name: pkg.Name()}, Type: pkg, Info: info}
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{pkg.Path(): p}}
+	e := Emitter{c: c, p: p}
+	check := boundedChannels{e: e}
+	plan := check.proveReceiveDestinations(file)
+	if plan == nil {
+		t.Fatal("both normal type-argument destination factories must be admitted")
+	}
+	want := "<crate::go_ptr::Ptr<i64>>::new(Default::default())"
+	for _, decl := range file.Decls[:2] {
+		f := decl.(*ast.FuncDecl)
+		ret := f.Body.List[0].(*ast.ReturnStmt)
+		if got := e.eval(ret.Results[0], types.NewPointer(types.Typ[types.Int])); got != want {
+			t.Fatalf("%s uses %q rather than ordinary typed Rust allocation %q", f.Name, got, want)
+		}
+	}
+}

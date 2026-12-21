@@ -1517,6 +1517,9 @@ func scalarMethodName(v *types.Named, s string) string {
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if b := e.directFixedIntegerAlias(t); b != nil {
+		t = b
+	}
 	if v := e.nominalScalar(t); v != nil {
 		t = v.Underlying()
 	}
@@ -3775,8 +3778,13 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
 			obj := info.Uses[id]
 			switch {
-			case obj == types.Universe.Lookup("new") && len(n.Args) == 1 && info.Types[ast.Unparen(n.Args[0])].IsValue():
-				builtinFun = id
+			case obj == types.Universe.Lookup("new") && len(n.Args) == 1 && !n.Ellipsis.IsValid():
+				// Both zero-value new(T) and value new(v) use the existing
+				// typed constructors and their own shape/budget checks.
+				arg := info.Types[ast.Unparen(n.Args[0])]
+				if arg.IsType() || arg.IsValue() {
+					builtinFun = id
+				}
 			case obj == types.Universe.Lookup("len") && e.namedSliceLengthBuiltin == n:
 				builtinFun = id
 			case obj == types.Universe.Lookup("println") && e.c.eagerScalarPrintlnSites[n]:
