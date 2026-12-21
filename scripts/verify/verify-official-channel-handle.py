@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -18,6 +19,10 @@ DISCARD_PATH = "test/fixedbugs/bug225.go"
 DISCARD_SHA = "93562cb08a728ee05cc1a0d37c95254ebd4e3afa55d5ba0de0b483c48ff530ea"
 STATUS_PATH = "test/fixedbugs/bug234.go"
 STATUS_SHA = "b9dc52ac7c405d8916e55394c0e99c56ff1075a16a363fc744c22c921a33d655"
+HEBI_REPO = "tamnd/hebi"
+HEBI_REVISION = "30455d79d47677578b444310f2ce3426d1e26353"
+HEBI_PATH = "pkg/conformance/testdata/fixtures/1080-select-recv-ok.go"
+HEBI_SHA = "0184d2c0b740740ea0462d1cf17e05de9f4dd050edfe387b354f4e91bc0685e5"
 
 FIFO_ALIAS = b"""package main
 
@@ -108,6 +113,53 @@ func main() {
 }
 """
 
+SELECT_STATUS_DEFAULT = b"""package main
+
+import "fmt"
+
+func main() {
+    ch := make(chan int, 1)
+    select {
+    case v, ok := <-ch:
+        fmt.Println(v, ok)
+    default:
+        fmt.Println(41, false)
+    }
+    close(ch)
+    select {
+    case v, ok := <-ch:
+        fmt.Println(v, ok)
+    default:
+        fmt.Println(42, true)
+    }
+}
+"""
+
+SELECT_STATUS_FIFO = b"""package main
+
+import "fmt"
+
+func main() {
+    ch := make(chan int, 2)
+    alias := ch
+    ch <- 0
+    alias <- 17
+    close(alias)
+    select {
+    case v, ok := <-alias:
+        fmt.Println(v, ok)
+    }
+    select {
+    case v, ok := <-ch:
+        fmt.Println(v, ok)
+    }
+    select {
+    case v, ok := <-alias:
+        fmt.Println(v, ok)
+    }
+}
+"""
+
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -143,7 +195,7 @@ def observe(executable, cwd, env, expected, logs):
 
 
 def verify(root, proof, compiler, go_env, rust_env, name, data, expected, handoffs, receives, *,
-           nested_receives=0, blank_discards=0, receive_pairs=False):
+           nested_receives=0, blank_discards=0, receive_pairs=False, selected_status=False):
     proof.mkdir()
     (proof / "source.go.in").write_bytes(data)
     src = root / "go"
@@ -163,7 +215,14 @@ def verify(root, proof, compiler, go_env, rust_env, name, data, expected, handof
     if len(manifest) != 1 or tuple(manifest[0][k] for k in ("go", "sha256", "rust")) != (name, digest(data), leaf):
         raise AssertionError(manifest)
     rust = (emitted / leaf).read_bytes()
-    if receive_pairs:
+    if selected_status:
+        guarded = re.findall(rb"if _g_status_sel\.can_recv\(\) \{\s*"
+                             rb"let \([^()]*\) = _g_status_sel\.recv_status\(\);", rust)
+        events = (len(guarded), rust.count(b".recv_status()"), rust.count(b".close()"))
+        if events != (receives, receives, 1):
+            raise AssertionError(("expected real two-result receives inside readiness guards", events))
+        result.update(emitted_sha256=digest(rust), emitted_receive_status_arms=receives)
+    elif receive_pairs:
         events = (rust.count(b".recv_status()"), rust.count(b".close()"), rust.count(b"let (mut "))
         if events != (receives, 1, 1):
             raise AssertionError(("expected actual paired receives, close and mutable results", events))
@@ -221,6 +280,7 @@ def main():
     parser.add_argument("--nested-receive", type=Path)
     parser.add_argument("--blank-discard", type=Path)
     parser.add_argument("--receive-status", type=Path)
+    parser.add_argument("--hebi-select-status", type=Path)
     args = parser.parse_args()
     compiler = args.compiler.resolve(strict=True)
     evidence = args.evidence.resolve(strict=True)
@@ -242,6 +302,11 @@ def main():
         status = args.receive_status.read_bytes()
         if args.receive_status.name != Path(STATUS_PATH).name or digest(status) != STATUS_SHA:
             raise AssertionError("expected exact Go 1.26.3 bug234.go")
+    hebi = None
+    if args.hebi_select_status is not None:
+        hebi = args.hebi_select_status.read_bytes()
+        if args.hebi_select_status.name != Path(HEBI_PATH).name + ".in" or digest(hebi) != HEBI_SHA:
+            raise AssertionError("expected exact pinned Hebi 1080-select-recv-ok.go")
     keep = ("PATH", "HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "GOCACHE", "GOMODCACHE", "TMPDIR", "GOTMPDIR")
     go_env = {key: os.environ[key] for key in keep if key in os.environ}
     go_env.update(GOENV="off", GOWORK="off", GOTOOLCHAIN="local", GOFLAGS="", GOEXPERIMENT="",
@@ -295,6 +360,18 @@ def main():
                 root / "status-fifo", evidence / "closed-status-fifo-control", compiler, go_env, rust_env,
                 "closed_status_fifo.go", CLOSED_STATUS_FIFO, b"0 true\n7 true\n0 false\n0 false\n",
                 0, 4, receive_pairs=True)
+        if hebi is not None:
+            rows["hebi_selected_receive_status"] = verify(
+                root / "hebi", evidence / "hebi-selected-receive-status", compiler, go_env, rust_env,
+                Path(HEBI_PATH).name, hebi, b"0 false\n", 0, 1, selected_status=True)
+            rows["select_status_default_control"] = verify(
+                root / "select-default", evidence / "select-status-default-control", compiler, go_env, rust_env,
+                "select_status_default.go", SELECT_STATUS_DEFAULT, b"41 false\n0 false\n",
+                0, 2, selected_status=True)
+            rows["select_status_fifo_alias_control"] = verify(
+                root / "select-fifo", evidence / "select-status-fifo-alias-control", compiler, go_env, rust_env,
+                "select_status_fifo.go", SELECT_STATUS_FIFO, b"0 true\n17 true\n0 false\n",
+                0, 3, selected_status=True)
     receipt = {"compiler_sha256": digest(compiler.read_bytes()), "rust_go_free": True,
                "upstream_repo": UPSTREAM, "upstream_commit": REVISION, "upstream_path": UPSTREAM_PATH,
                "observations": rows}
@@ -304,6 +381,10 @@ def main():
         receipt["upstream_blank_discard_path"] = DISCARD_PATH
     if status is not None:
         receipt["upstream_receive_status_path"] = STATUS_PATH
+    if hebi is not None:
+        receipt["external_conformance_source"] = {
+            "repository": HEBI_REPO, "commit": HEBI_REVISION, "path": HEBI_PATH, "sha256": HEBI_SHA,
+        }
     (evidence / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
