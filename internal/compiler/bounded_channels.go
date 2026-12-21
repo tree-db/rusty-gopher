@@ -134,6 +134,8 @@ func (c *Compiler) collectBoundedChannels() {
 			a.code[main] = code
 		} else if code, helper, worker := a.intSliceFanIn(main); code != "" {
 			a.code[main], a.code[helper] = code, worker
+		} else if code := a.literalIntExchange(main); code != "" {
+			a.code[main] = code
 		} else {
 			a.fun(main, nil)
 		}
