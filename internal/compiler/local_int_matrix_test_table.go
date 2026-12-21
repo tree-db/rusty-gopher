@@ -190,6 +190,10 @@ func (p localIntTableRead) slice(x ast.Expr, depth int, directCall bool) bool {
 func (e Emitter) localIntMatrixTestTables(f *ast.FuncDecl) []*types.Struct {
 	var accepted []*types.Struct
 	var proof localIntTableRead
+	var root *types.Var
+	if testingParam(e.p, f, "T") {
+		root = e.p.Info.Defs[f.Name].Type().(*types.Signature).Params().At(0)
+	}
 	for _, stmt := range f.Body.List {
 		a, ok := stmt.(*ast.AssignStmt)
 		if !ok || a.Tok != token.DEFINE || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
@@ -209,6 +213,7 @@ func (e Emitter) localIntMatrixTestTables(f *ast.FuncDecl) []*types.Struct {
 			proof = localIntTableRead{e: e, parents: parentNodes(f.Body), inTest: true}
 		}
 		matrixRead := false
+		var sinks map[*ast.CallExpr]localIntMatrixRowSink
 		if proof.uses(f.Body, table, func(x ast.Expr) bool {
 			r, ok := proof.parents[x].(*ast.RangeStmt)
 			return ok && proof.freshRange(r, x, func(y ast.Expr) bool {
@@ -222,14 +227,30 @@ func (e Emitter) localIntMatrixTestTables(f *ast.FuncDecl) []*types.Struct {
 				}
 				z := fixtureOuter(sel, proof.parents)
 				if s.Obj() == matrix {
-					ok := proof.slice(z, 2, true)
-					matrixRead = matrixRead || ok
-					return ok
+					if proof.slice(z, 2, true) {
+						matrixRead = true
+						return true
+					}
+					call, sink := e.checkLocalIntMatrixRowSink(z, proof.parents, root, row)
+					if call == nil {
+						return false
+					}
+					if sinks == nil {
+						sinks = map[*ast.CallExpr]localIntMatrixRowSink{}
+					}
+					sinks[call], matrixRead = sink, true
+					return true
 				}
 				return runeFixtureValueRead(z, proof.parents)
 			})
 		}) && matrixRead {
 			accepted = append(accepted, row)
+			for call, sink := range sinks {
+				if e.c.localIntMatrixRowSinks == nil {
+					e.c.localIntMatrixRowSinks = map[*ast.CallExpr]localIntMatrixRowSink{}
+				}
+				e.c.localIntMatrixRowSinks[call] = sink
+			}
 		}
 	}
 	return accepted

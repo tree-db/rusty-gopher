@@ -202,6 +202,8 @@ type Compiler struct {
 	usesByteSliceDeepEqual                    bool
 	usesConcreteIntDeepEqual                 bool
 	usesIntSliceTestEqual                     bool
+	localIntMatrixTestEqual                   map[*ast.CallExpr]bool
+	usesLocalIntMatrixTestEqual               bool
 	usesIntSliceTestDisplay                   bool
 	projectedPointerTables                    map[*types.Var]*projectedPointerTable
 	projectedPointerBindings                  map[*types.Var]bool
@@ -597,6 +599,7 @@ type Compiler struct {
 	testFixtureReadOrder   bool
 	testErrorRows          map[*types.Struct]bool
 	localIntMatrixTestRows map[*types.Struct]bool
+	localIntMatrixRowSinks map[*ast.CallExpr]localIntMatrixRowSink
 	mixedLocalByteOrder    bool
 	mixedTestByteAppends   map[*ast.CallExpr]bool
 	immutableTestByteViews map[*ast.SliceExpr]bool
@@ -3357,6 +3360,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						if out := e.emitConcreteIntDeepEqual(n); out != "" {
 							return out
 						}
+						if out := e.emitLocalIntMatrixTestEqual(n); out != "" {
+							return out
+						}
 						return e.equalTestValues(n)
 					case "fmt.Sprintf":
 						return "crate::go_string::Str::new(&" + e.formatBytes(n, false) + ")"
@@ -5790,6 +5796,7 @@ func (c *Compiler) emit() {
 	c.collectStockDurations()
 	c.collectTestHelpers()
 	c.collectLocalIntMatrixTestTables()
+	c.collectLocalIntMatrixTestEqual()
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
@@ -6658,6 +6665,9 @@ func (c *Compiler) emit() {
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")
 		ts := sliceRuntime
+		if c.usesLocalIntMatrixTestEqual {
+			ts += localIntMatrixTestEqualRuntime
+		}
 		if len(c.indexedRecordSliceFields) != 0 {
 			ts += indexedRecordSliceFieldRust
 		}

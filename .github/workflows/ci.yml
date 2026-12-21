@@ -1411,6 +1411,76 @@ jobs:
           path: ${{ runner.temp }}/official-channel-handle
           retention-days: 14
           if-no-files-found: error
+      - name: Verify typed local integer matrix equality in the complete pinned fixture
+        id: verify_local_int_matrix_equal
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/local-int-matrix-equal"
+          mkdir -p "$evidence"
+          {
+            printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$evidence/provenance.txt"
+            revision="$(git rev-parse HEAD)"
+            tree="$(git rev-parse 'HEAD^{tree}')"
+            compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+            printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+              "$revision" "$tree" "$compiler_sha" >> "$evidence/provenance.txt"
+            python3 -IB scripts/verify/verify-local-int-matrix-equal.py \
+              "$compiler" "$evidence/replay" --ci-checkout --compiler-sha256 "$compiler_sha"
+          } 2>&1 | tee "$evidence/driver.log"
+      - name: Archive local integer matrix equality fixture and raw replay evidence
+        if: ${{ !cancelled() && (steps.verify_local_int_matrix_equal.outcome == 'success' || steps.verify_local_int_matrix_equal.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: local-int-matrix-equal-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            fixtures/local-int-matrix-equal/
+            ${{ runner.temp }}/local-int-matrix-equal/provenance.txt
+            ${{ runner.temp }}/local-int-matrix-equal/driver.log
+            ${{ runner.temp }}/local-int-matrix-equal/replay/*.stdout
+            ${{ runner.temp }}/local-int-matrix-equal/replay/*.stderr
+            ${{ runner.temp }}/local-int-matrix-equal/replay/*.json
+            ${{ runner.temp }}/local-int-matrix-equal/replay/*.rs
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify the unchanged Pascal unit and its four actual child comparisons
+        id: verify_pascal_original_unit
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/pascal-original-unit"
+          mkdir -p "$evidence"
+          {
+            printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$evidence/provenance.txt"
+            revision="$(git rev-parse HEAD)"
+            tree="$(git rev-parse 'HEAD^{tree}')"
+            compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+            printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+              "$revision" "$tree" "$compiler_sha" >> "$evidence/provenance.txt"
+            python3 -IB scripts/verify/verify-pascal-original-unit.py \
+              "$compiler" "$evidence/replay" --ci-checkout --compiler-sha256 "$compiler_sha"
+          } 2>&1 | tee "$evidence/driver.log"
+      - name: Archive original Pascal and separate positive Rust witness evidence
+        if: ${{ !cancelled() && (steps.verify_pascal_original_unit.outcome == 'success' || steps.verify_pascal_original_unit.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: pascal-original-unit-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/pascal-original-unit/provenance.txt
+            ${{ runner.temp }}/pascal-original-unit/driver.log
+            ${{ runner.temp }}/pascal-original-unit/replay/*.stdout
+            ${{ runner.temp }}/pascal-original-unit/replay/*.stderr
+            ${{ runner.temp }}/pascal-original-unit/replay/*.json
+            ${{ runner.temp }}/pascal-original-unit/replay/*.rs
+            ${{ runner.temp }}/pascal-original-unit/replay/pascal-upstream-LICENSE
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
