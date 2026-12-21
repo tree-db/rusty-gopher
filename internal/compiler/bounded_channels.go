@@ -136,6 +136,8 @@ func (c *Compiler) collectBoundedChannels() {
 			a.code[main], a.code[helper] = code, worker
 		} else if code := a.literalIntExchange(main); code != "" {
 			a.code[main] = code
+		} else if code := a.sealedChannelHandles(main); code != nil {
+			a.code = code
 		} else {
 			a.fun(main, nil)
 		}
