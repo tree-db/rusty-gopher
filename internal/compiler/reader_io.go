@@ -369,6 +369,15 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		return e.emitCopyBuffer(n, f), true
 	case "io.ReadFull":
 		adapter = "read_full"
+	case "io.LimitReader":
+		if !e.exactStringLimitReader(n, f) {
+			e.reject(n, "io.LimitReader requires the stock constructor on a concrete *strings.Reader")
+		}
+		if !e.c.literalNumericProfile() {
+			e.reject(n, stringLimitReaderFeature+" requires stock Go 1.26.3 linux/amd64 v1")
+		}
+		e.c.usesStringLimitReader = true
+		adapter = "limit_string_reader"
 	case "io.ReadAll":
 		if e.c.heapClasses == "" {
 			e.reject(n, "io.ReadAll requires the pinned append heap profile")
@@ -494,6 +503,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			c.checkReadAllSource()
 		}
 		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)
+		rt, stamp.Provided = c.appendStringLimitReader(rt, stamp.Provided)
 		rt = c.emitNativeBufio(rt, top)
 		if p := c.bufioReadFrom; p != nil && p.usedAt.IsValid() {
 			stamp.Provided = append(stamp.Provided, bufioReadFromFeature)
