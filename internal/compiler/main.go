@@ -607,6 +607,8 @@ type Compiler struct {
 	benchmarkLoops         map[*ast.CallExpr]*types.Var
 	usesExternalBenchmarks bool
 	testExamples           map[*types.Func]testExample
+	exampleOncePlans       map[*types.Func]*exampleOncePlan
+	exampleOnceFiles       map[*ast.File]bool
 	stdoutExampleSelection bool
 	omittedUnitHarness     map[string]bool
 	exampleFatalCalls      map[*ast.CallExpr]bool
@@ -5405,6 +5407,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
 	fn := e.p.Info.Defs[f.Name].(*types.Func)
+	if q := e.c.exampleOncePlans[fn]; e.test && q != nil {
+		name := e.c.readableName(fn, f.Name.Name)
+		return "#[test]\nfn " + name + "() {\n" + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
+	}
 	sig := fn.Type().(*types.Signature)
 	if e.production() && e.genericName == "" && sig.Recv() != nil {
 		if n := e.nominalSlice(types.Unalias(sig.Recv().Type())); n != nil &&
@@ -5690,7 +5696,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if e.exampleStreamClosePlan != nil {
 			code = "crate::go_example::run_with_close(|_g_example_registered_close| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
 		} else {
-			code = "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
+			code = wrapGoExampleBody(code, ex)
 		}
 	} else if e.readableTestRoot != nil {
 		code = e.readableTestRoot.render(code)

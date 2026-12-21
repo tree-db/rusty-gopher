@@ -377,7 +377,16 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: hello-reverse-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
-          path: ${{ runner.temp }}/hello-reverse-proof
+          path: |
+            ${{ runner.temp }}/hello-reverse-proof/PROVENANCE.txt
+            ${{ runner.temp }}/hello-reverse-proof/status.tsv
+            ${{ runner.temp }}/hello-reverse-proof/compiler-build-info
+            ${{ runner.temp }}/hello-reverse-proof/*.sha256
+            ${{ runner.temp }}/hello-reverse-proof/*.log
+            ${{ runner.temp }}/hello-reverse-proof/LICENSE-upstream
+            ${{ runner.temp }}/hello-reverse-proof/PATENTS-upstream
+            ${{ runner.temp }}/hello-reverse-proof/generated-rust/
+            ${{ runner.temp }}/hello-reverse-proof/repeat/
           retention-days: 14
           if-no-files-found: error
       - name: Verify three unchanged read-only integer matrix test tables

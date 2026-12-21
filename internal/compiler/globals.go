@@ -321,6 +321,11 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 		}
 	}
 	if e.test && !ast.IsExported(v.Name()) && e.plainNamedValueRecord(t) {
+		if e.unusedZeroExampleRecord(v, s) {
+			e.c.usesValueRecordPaths = true
+			leaf, reexport := e.wordGlobalLeafSymbol(v)
+			return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.zero(t, s)), reexport, true
+		}
 		if !e.testRecordInitializer(v, s) {
 			e.reject(s, "test value record initializer requires a total, side-effect-free construction")
 		}
