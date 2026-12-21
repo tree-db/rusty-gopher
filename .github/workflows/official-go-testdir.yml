@@ -11,6 +11,7 @@ on:
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
       - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
       - 'scripts/verify/official-const3/**'
       - 'scripts/verify/verify-scalar-callable-factory.sh'
       - 'oracle/scalar-callable-factory/**'
@@ -239,6 +240,9 @@ jobs:
           # New closed fresh receiver proof; not a fixed-census row.
           python3 -IB scripts/verify/verify-stock-immediate-fresh-receiver.py --binary "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/immediate-fresh-receiver" || failed=1
+          # Selected original value semantics, not a fixed-census row.
+          python3 -IB scripts/verify/verify-stock-effectful-byte-case-iife.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/effectful-byte-case-iife" || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
