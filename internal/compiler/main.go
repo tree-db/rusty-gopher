@@ -273,6 +273,7 @@ type Compiler struct {
 	stockProcessOS bool
 	processInput *processInputPlan
 	literalRegexp *literalRegexpPlan
+	regexpQuoteMeta *regexpQuoteMetaPlan
 	standardLiteralMath     bool
 	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
 	standardErrorQueries     bool
@@ -2951,6 +2952,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return e.emitSortFindCall(n, compare)
 		}
 		if code := e.mapsCloneCall(n); code != "" {
+			return code
+		}
+		if code := e.regexpQuoteMetaCall(n); code != "" {
 			return code
 		}
 		if code := e.emitLiteralRegexCall(n); code != "" {
@@ -5735,6 +5739,7 @@ func (c *Compiler) emit() {
 	c.collectErrorPrints()
 	c.collectLiteralNumericCalls()
 	c.collectLiteralRegexpCalls()
+	c.collectRegexpQuoteMeta()
 	c.collectProcessInput()
 	c.collectRecordPrints()
 	c.collectScalarPointerStdout()
@@ -6119,6 +6124,7 @@ func (c *Compiler) emit() {
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
 							if p := c.hexDecodeString; p != nil && p.imports[im] { continue }
+							if p := c.regexpQuoteMeta; p != nil && p.imports[im] { continue }
 							if p := c.jsonV2Buffer; p != nil && p.imports[im] { continue }
 							if clock := c.localSwitchClock; clock != nil && clock.imports[im] { continue }
 							if c.stockArithmetic.aliasImport(f, im) {
@@ -6543,9 +6549,10 @@ func (c *Compiler) emit() {
 			c.preserveLegacyScannerStringDebug()
 		}
 		sharedStringStorage = true
-	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 || c.usesShortestFixedFloatString {
+	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 || c.usesShortestFixedFloatString || c.usedRegexpQuoteMeta() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)
 	}
+	c.emitRegexpQuoteMeta()
 	if c.usesPathDotReturnReuse {
 		c.emitPathDotReuseRuntime(sharedStringStorage)
 	}

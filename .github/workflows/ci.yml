@@ -1731,6 +1731,48 @@ jobs:
           path: ${{ runner.temp }}/original-stock-math-bits-examples/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged stock regexp QuoteMeta example and ordinary strings
+        id: verify_stock_regexp_quote_meta
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          proof="$RUNNER_TEMP/stock-regexp-quote-meta-proof"
+          metadata="$RUNNER_TEMP/stock-regexp-quote-meta-metadata"
+          mkdir -- "$metadata"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$metadata/PROVENANCE.txt"
+          rc=0
+          python3 -IB scripts/verify/verify-stock-regexp-quote-meta.py "$compiler" "$proof" \
+            >"$metadata/verifier.stdout" 2>"$metadata/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$metadata/verifier.exit-status"
+          cat -- "$metadata/verifier.stdout"
+          cat -- "$metadata/verifier.stderr" >&2
+          exit "$rc"
+      - name: Archive stock regexp QuoteMeta and ordinary string receipts
+        if: ${{ !cancelled() && (steps.verify_stock_regexp_quote_meta.outcome == 'success' || steps.verify_stock_regexp_quote_meta.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-regexp-quote-meta-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/stock-regexp-quote-meta-metadata/
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/receipt.json
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/*.stdout
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/*.stderr
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/stock-rust/go2rust-manifest.json
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/stock-rust/go2rust-test-selection.json
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/stock-rust/go2rust-stdlib-adapters.json
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/stock-rust/go2rust-regexp-quote-meta-profile.json
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/control-rust/go2rust-manifest.json
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/control-rust/go2rust-stdlib-adapters.json
+            ${{ runner.temp }}/stock-regexp-quote-meta-proof/control-rust/go2rust-regexp-quote-meta-profile.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:

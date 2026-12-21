@@ -42,6 +42,9 @@ const (
 // operands. Even an adapter with no side effects of its own may take a
 // side-effectful argument, or share an expression with another Go call.
 func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
+	if p := e.c.regexpQuoteMeta; p != nil && p.calls[n] {
+		return diffOperandKind(regexpQuoteMetaFeature)
+	}
 	if p := e.c.hexDecodeString; p != nil && p.calls[n] {
 		return diffOperandKind("encoding/hex.DecodeString")
 	}
