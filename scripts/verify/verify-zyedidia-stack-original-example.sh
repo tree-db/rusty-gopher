@@ -16,7 +16,7 @@ finish() {
 }
 trap finish EXIT
 
-mkdir -- "$work"/{tmp,tools,home,gomodcache}
+mkdir -- "$work"/{tmp,tools,home,gomodcache,run,empty-path}
 input="$work/input"
 export GOENV=off GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOFLAGS= GOEXPERIMENT=
 export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOTELEMETRY=off GOMAXPROCS=2
@@ -188,6 +188,15 @@ phase=go-example
 goflag=-gcflags=all=-d=variablemakethreshold=0
 (cd -- "$input"; run go-example timeout 90s go test -mod=readonly -buildvcs=false -p=1 -count=1 \
     "$goflag" -run '^Example$' -json ./stack)
+# Go's Example wrapper captures stdout, not stderr. Keep build
+# diagnostics out of the direct original Example runtime receipt.
+phase=go-example-build
+(cd -- "$input"; run go-example-build timeout 90s go test -mod=readonly -buildvcs=false -p=1 \
+    "$goflag" -c -o "$work/go-example.test" ./stack)
+phase=go-example-runtime
+(cd -- "$work/run"; run go-example-runtime timeout 60s env -i "PATH=$work/empty-path" "HOME=$work/home" \
+    "TMPDIR=$work/tmp" "$work/go-example.test" -test.run '^Example$' -test.v -test.count=1)
+rm -- "$work/go-example.test"
 snapshot input "$input"
 phase=translate
 profile=go1.26.3-linux-amd64-v1-heap
@@ -220,6 +229,10 @@ assert [(row["Action"], row["Test"]) for row in go if "Test" in row and row["Act
     ("run", "Example"), ("pass", "Example")
 ], go
 assert [row["Package"] for row in go if row["Action"] == "pass" and "Test" not in row] == [runtime], go
+native = (out / "go-example-runtime.stdout").read_text()
+assert re.findall(r"^=== RUN   (.+)$", native, re.M) == ["Example"], native
+assert re.findall(r"^--- PASS: (\S+) \(", native, re.M) == ["Example"], native
+assert (out / "go-example-runtime.stderr").read_bytes() == b"", "original Example unexpectedly wrote stderr"
 assert {str(x.relative_to(source)) for x in source.rglob("*.go")} == {"stack/stack.go", "stack/stack_test.go"}
 selection = json.loads((crate / "go2rust-test-selection.json").read_bytes())
 assert selection["mode"] == "examples" and len(selection["roots"]) == 2, selection
@@ -248,25 +261,66 @@ PY
 rm -r -- "$input"
 
 for mode in debug release; do
-    phase="rust-$mode"
+    phase="rust-$mode-build"
     args=()
     if [[ $mode == release ]]; then args=(--release); fi
-    (cd -- "$rust"; run "$mode" timeout 90s env -i "PATH=$work/tools" "HOME=$work/home" \
-        "CARGO_HOME=$work/home/cargo" "TMPDIR=$work/tmp" CARGO_NET_OFFLINE=true \
+    target="$work/target-$mode"
+    (cd -- "$rust"; run "$mode-build" timeout 90s env -i "PATH=$work/tools" "HOME=$work/home" \
+        "CARGO_HOME=$work/home/cargo" "TMPDIR=$work/tmp" "CARGO_TARGET_DIR=$target" CARGO_NET_OFFLINE=true \
         CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 "$work/tools/cargo" test --offline --locked \
-        --lib "${args[@]}" -- --test-threads=1)
-    python3 -IB - "$out/$mode.stdout" <<'PY'
+        --lib --no-run --message-format=json "${args[@]}")
+    binary=$(python3 -IB - "$out/$mode-build.stdout" "$target" "$mode" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+stream, target = map(Path, sys.argv[1:3])
+events = [json.loads(line) for line in stream.read_text().splitlines()]
+assert [row["success"] for row in events if row["reason"] == "build-finished"] == [True]
+[executable] = [Path(row["executable"]) for row in events if row["reason"] == "compiler-artifact"
+                and row.get("executable") and row["profile"]["test"] and row["target"]["kind"] == ["lib"]]
+resolved = executable.resolve(strict=True)
+assert executable.is_absolute() and not executable.is_symlink() and resolved.is_file()
+assert resolved.is_relative_to(target.resolve(strict=True) / sys.argv[3] / "deps"), resolved
+print(resolved)
+PY
+)
+    phase="rust-$mode-root"
+    (cd -- "$work/run"; run "$mode-list" timeout 30s env -i "PATH=$work/empty-path" "HOME=$work/home" \
+        "TMPDIR=$work/tmp" "$binary" --list --format terse)
+    root=$(python3 -IB - "$out/$mode-list.stdout" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+lines = [line.removesuffix(": test") for line in Path(sys.argv[1]).read_text().splitlines()
+         if line.endswith(": test")]
+[root] = lines
+assert re.fullmatch(r"(?:[A-Za-z_]\w*::)*g_Example", root), root
+print(root)
+PY
+)
+    printf '%s\n' "$root" >"$out/$mode.root"
+    phase="rust-$mode-runtime"
+    # --nocapture leaves stderr on the process stream. Go's translated
+    # Example stdout still uses the assertion in its generated wrapper.
+    (cd -- "$work/run"; run "$mode" timeout 60s env -i "PATH=$work/empty-path" "HOME=$work/home" \
+        "TMPDIR=$work/tmp" "$binary" --exact "$root" --nocapture --test-threads=1)
+    python3 -IB - "$out/$mode.stdout" "$root" <<'PY'
 from pathlib import Path
 import re
 import sys
 
 log = Path(sys.argv[1]).read_text()
-names = re.findall(r"^test ([^\n]+) \.\.\. ok$", log, re.M)
-assert len(names) == 1 and names[0].rsplit("::", 1)[-1] == "g_Example", log
+assert re.findall(r"^test ([^\n]+) \.\.\. ok$", log, re.M) == [sys.argv[2]], log
 assert "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out" in log, log
 PY
+    if ! cmp -s -- "$out/go-example-runtime.stderr" "$out/$mode.stderr"; then
+        printf '%s: Example runtime stderr differs from native Go\n' "$mode" >&2
+        exit 1
+    fi
 done
 phase=donor-final
 snapshot original "$repo"
 phase=complete
-echo 'PASS: untouched Zyedidia Stack stdout Example in Go and both Go-free Rust profiles; TestSimple not selected'
+echo 'PASS: untouched Zyedidia Stack Example stdout assertion and runtime stderr in Go and both Rust profiles; TestSimple not selected'
