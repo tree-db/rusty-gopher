@@ -682,6 +682,18 @@ jobs:
           path: ${{ runner.temp }}/camelcase-evidence
           retention-days: 14
           if-no-files-found: error
+      - name: Verify untouched SectionReader examples and declared size
+        id: verify-section-size
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/section-reader/verify.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/section-size-proof"
+      - name: Archive SectionReader size receipts
+        if: steps.verify-section-size.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: section-size-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/section-size-proof/receipt.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify typed Scanner on an unchanged stock bufio Example
         id: verify-typed-scanner
         timeout-minutes: 6
