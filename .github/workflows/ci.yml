@@ -1966,6 +1966,103 @@ jobs:
             ${{ runner.temp }}/gbe-original-readable-arrays/replay/generated/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged stock io.Copy example and captured reader cursor
+        id: verify_stock_io_copy_captured_reader
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          proof="$RUNNER_TEMP/stock-io-copy-captured-reader-proof"
+          driver="$RUNNER_TEMP/stock-io-copy-captured-reader-driver"
+          evidence="$RUNNER_TEMP/stock-io-copy-captured-reader-evidence"
+          mkdir -- "$driver" "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          rc=0
+          python3 -IB scripts/verify/verify-stock-io-copy-captured-reader.py "$compiler" "$proof" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB - "$proof" "$driver" "$evidence" >"$evidence/RETENTION.json" <<'PY' || retention_rc=$?
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          import sys
+
+          proof, driver, evidence = map(Path, sys.argv[1:])
+          max_files, max_file_bytes, max_bytes = 192, 1024 * 1024, 6 * 1024 * 1024
+          files = []
+          total = 0
+          skipped = 0
+
+          def keep(root, source, relative):
+              global total, skipped
+              if source.is_symlink() or not source.is_file():
+                  return
+              if source.resolve() != root.resolve() / source.relative_to(root):
+                  skipped += 1
+                  return
+              size = source.stat().st_size
+              if len(files) >= max_files or size > max_file_bytes or total + size > max_bytes:
+                  skipped += 1
+                  return
+              content = source.read_bytes()
+              if len(content) > max_file_bytes or total + len(content) > max_bytes:
+                  skipped += 1
+                  return
+              out = evidence / relative
+              out.parent.mkdir(parents=True, exist_ok=True)
+              out.write_bytes(content)
+              total += len(content)
+              files.append({"path": relative.as_posix(), "bytes": len(content),
+                            "sha256": sha256(content).hexdigest()})
+
+          # Preserve raw attempted-driver receipts before optional generated files.
+          for name in ("verifier.stdout", "verifier.stderr", "verifier.exit-status"):
+              keep(driver, driver / name, Path(name))
+          keep(proof, proof / "receipt.json", Path("receipt.json"))
+          for source in sorted(proof.iterdir() if proof.is_dir() else []):
+              if source.suffix in (".stdout", ".stderr"):
+                  keep(proof, source, Path("streams") / source.name)
+
+          # These two independent crates remain in the fresh proof directory
+          # even after a post-translation assertion. Never archive Cargo targets,
+          # executables, caches, symlinked tools or copied source worktrees.
+          for case in ("stock", "control"):
+              crate = proof / (case + "-rust")
+              if crate.is_symlink() or not crate.is_dir():
+                  continue
+              for name in ("Cargo.toml", "Cargo.lock", "go2rust-manifest.json",
+                           "go2rust-test-selection.json", "go2rust-stdlib-adapters.json"):
+                  keep(crate, crate / name, Path(case) / name)
+              src = crate / "src"
+              if src.is_symlink() or not src.is_dir():
+                  continue
+              for source in sorted(src.rglob("*.rs")):
+                  keep(crate, source, Path(case) / source.relative_to(crate))
+          print(json.dumps({"files": files, "total_bytes": total, "omitted": skipped,
+                            "limits": {"count": max_files, "file_bytes": max_file_bytes,
+                                       "total_bytes": max_bytes}}, indent=2, sort_keys=True))
+          PY
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive stock io.Copy and ordinary cursor replay evidence
+        if: ${{ !cancelled() && (steps.verify_stock_io_copy_captured_reader.outcome == 'success' || steps.verify_stock_io_copy_captured_reader.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-io-copy-captured-reader-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-io-copy-captured-reader-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:

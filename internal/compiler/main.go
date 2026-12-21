@@ -474,6 +474,7 @@ type Compiler struct {
 	exampleStreamCloses map[*types.Func]*exampleStreamClosePlan
 	exampleStdoutUses map[*ast.Ident]bool
 	exampleWriteStrings map[*ast.CallExpr]bool
+	exampleCopyStringReaders map[*ast.CallExpr]bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
@@ -2946,6 +2947,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 		if out := e.exampleWriteStringCall(n); out != "" {
+			return out
+		}
+		if out := e.exampleCopyStringReaderCall(n); out != "" {
 			return out
 		}
 		if out, ok := e.readerCall(n); ok {
@@ -5835,6 +5839,7 @@ func (c *Compiler) emit() {
 	c.collectTestExamples()
 	c.collectExampleStreamCloses()
 	c.collectExampleWriteStrings()
+	c.collectExampleCopyStringReaders()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
 	c.collectScannerExampleStderr()
