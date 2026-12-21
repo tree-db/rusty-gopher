@@ -25,7 +25,8 @@ func standardExactSlices(p *Package, n *ast.CallExpr) *ast.Ident {
 		return nil
 	}
 	if sel.Sel.Name != "Sort" && sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" && sel.Sel.Name != "Grow" &&
-		sel.Sel.Name != "IndexFunc" && sel.Sel.Name != "ContainsFunc" && sel.Sel.Name != "DeleteFunc" && sel.Sel.Name != "Compact" {
+		sel.Sel.Name != "IndexFunc" && sel.Sel.Name != "ContainsFunc" && sel.Sel.Name != "DeleteFunc" &&
+		sel.Sel.Name != "Compact" && sel.Sel.Name != "Clip" {
 		return nil
 	}
 	id, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -52,6 +53,9 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	inst, ok := e.p.Info.Instances[id]
 	if f.Name() == "Compact" {
 		return e.emitSlicesCompact(n), true
+	}
+	if f.Name() == "Clip" {
+		return e.emitSlicesClip(n), true
 	}
 	if f.Name() == "Sort" {
 		if !ok || inst.TypeArgs.Len() != 2 || len(n.Args) != 1 || n.Ellipsis.IsValid() {
@@ -168,9 +172,10 @@ func (c *Compiler) slicesSortProfile() {
 
 func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	compactInts := c.files[slicesCompactProfile] != nil
+	clipInts := c.files[slicesClipProfile] != nil
 	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesSortedSliceComparator
 	recordReads := c.usesRecordBinarySearch || c.usesRecordSliceExtrema
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts && !clipInts {
 		return
 	}
 	rt := ""
@@ -255,6 +260,9 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	if compactInts {
 		rt += slicesCompactRuntime
 		stamp.Provided = append(stamp.Provided, "slices.Compact (Go 1.26.3, exact []int live adjacent compaction)")
+	}
+	if clipInts {
+		stamp.Provided = append(stamp.Provided, "slices.Clip (Go 1.26.3, exact []int shared capped header)")
 	}
 	data, err := json.Marshal(stamp)
 	if err != nil {

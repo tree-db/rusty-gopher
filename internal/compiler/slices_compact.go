@@ -19,15 +19,21 @@ const slicesCompactProfile = "go2rust-slices-compact-profile.json"
 // Keep the existing shared Slice<i64> representation, including the
 // identity of a nil slice and the backing storage of an offset window.
 func (c *Compiler) stockSlicesCompactSeq(p *Package, call *ast.CallExpr) *types.Slice {
+	return c.stockIntSliceEndomorphism(p, call, "Compact")
+}
+
+// Require the same unnamed []int carrier as argument and result. The typed
+// call must be to the stock package-scope object, not a function value.
+func (c *Compiler) stockIntSliceEndomorphism(p *Package, call *ast.CallExpr, name string) *types.Slice {
 	if !c.standardOrderedSlices || c.pkgs["slices"] != nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
 		return nil
 	}
 	id := standardExactSlices(p, call)
-	if id == nil || id.Name != "Compact" {
+	if id == nil || id.Name != name {
 		return nil
 	}
 	f := p.Info.Uses[id].(*types.Func)
-	if f.Pkg().Scope().Lookup("Compact") != f {
+	if f.Pkg().Scope().Lookup(name) != f {
 		return nil
 	}
 	inst, ok := p.Info.Instances[id]
@@ -63,7 +69,12 @@ func (e Emitter) emitSlicesCompact(call *ast.CallExpr) string {
 }
 
 func (c *Compiler) recordSlicesCompactProfile() {
-	if c.files[slicesCompactProfile] != nil {
+	c.recordPinnedIntSlicesProfile(slicesCompactProfile, "slices-compact-profile")
+}
+
+// Both operations use this same pinned stock Go source and existing slice ABI.
+func (c *Compiler) recordPinnedIntSlicesProfile(profile, diagnostic string) {
+	if c.files[profile] != nil {
 		return
 	}
 	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOROOT", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS")
@@ -76,14 +87,14 @@ func (c *Compiler) recordSlicesCompactProfile() {
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" ||
 		env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOAMD64"] != "v1" ||
 		env["GOEXPERIMENT"] != "" || env["GOFLAGS"] != "" {
-		fail("slices-compact-profile", "requires pinned stock Go 1.26.3 linux/amd64 v1")
+		fail(diagnostic, "requires pinned stock Go 1.26.3 linux/amd64 v1")
 	}
 	data, err := os.ReadFile(filepath.Join(env["GOROOT"], slicesCompactSource))
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != slicesCompactSHA256 {
-		fail("slices-compact-profile", "toolchain source differs: "+slicesCompactSource)
+		fail(diagnostic, "toolchain source differs: "+slicesCompactSource)
 	}
 	c.emitGo1263Licenses()
-	c.files[slicesCompactProfile] = []byte(
+	c.files[profile] = []byte(
 		"{\"source\":\"" + slicesCompactSource + "\",\"sha256\":\"" + slicesCompactSHA256 +
 			"\",\"go_profile\":\"go1.26.3-linux-amd64-v1\"}\n")
 }

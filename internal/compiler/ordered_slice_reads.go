@@ -109,10 +109,10 @@ func (c *Compiler) collectOrderedSliceReadOrder() {
 					return false
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
-					// An in-place Compact can also be reached through a
-					// compiled helper. Its stock callee is opaque to the
-					// same backwards reachability/operand-order proof.
-					if c.stockSlicesCompactSeq(p, call) != nil {
+					// A stock slice operation can also be reached through a
+					// compiled helper. Preserve the existing backwards
+					// reachability and operand-order proof.
+					if c.stockSlicesCompactSeq(p, call) != nil || c.stockIntSliceEndomorphism(p, call, "Clip") != nil {
 						c.orderedSliceReadOrder = true
 						return false
 					}
