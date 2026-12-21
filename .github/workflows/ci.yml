@@ -1619,6 +1619,35 @@ jobs:
           path: ${{ runner.temp }}/original-reflow-dedent/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged Scanner early-stop example and ordinary stop tokens
+        id: verify_scanner_delimiter_stop
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -o pipefail
+          proof="$RUNNER_TEMP/scanner-delimiter-stop-proof"
+          metadata="$RUNNER_TEMP/scanner-delimiter-stop-metadata"
+          mkdir -- "$metadata"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" >"$metadata/PROVENANCE.txt"
+          python3 -IB scripts/verify/scanner/verify-early-stop.py "$RUNNER_TEMP/go2rust" "$proof" 2>&1 | tee "$metadata/replay.log"
+      - name: Archive typed Scanner early-stop parity
+        if: ${{ !cancelled() && (steps.verify_scanner_delimiter_stop.outcome == 'success' || steps.verify_scanner_delimiter_stop.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scanner-delimiter-stop-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scanner-delimiter-stop-metadata/
+            ${{ runner.temp }}/scanner-delimiter-stop-proof/receipt.json
+            ${{ runner.temp }}/scanner-delimiter-stop-proof/*.stdout
+            ${{ runner.temp }}/scanner-delimiter-stop-proof/*.stderr
+            ${{ runner.temp }}/scanner-delimiter-stop-proof/stock-generated/go2rust-manifest.json
+            ${{ runner.temp }}/scanner-delimiter-stop-proof/stock-generated/go2rust-test-selection.json
+            ${{ runner.temp }}/scanner-delimiter-stop-proof/stock-generated/go2rust-stdlib-adapters.json
+            ${{ runner.temp }}/scanner-delimiter-stop-proof/ordinary-generated/go2rust-manifest.json
+            ${{ runner.temp }}/scanner-delimiter-stop-proof/ordinary-generated/go2rust-stdlib-adapters.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay original apimachinery duration units and signed rounding witnesses
         id: verify_original_apimachinery_duration
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
