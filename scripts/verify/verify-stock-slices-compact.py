@@ -129,6 +129,7 @@ def preserve(crate, evidence):
                 created.add(parent)
         with evidence.joinpath(*parts).open("xb") as output:
             output.write(raw)
+    return files
 
 
 def verify(crate, source, original):

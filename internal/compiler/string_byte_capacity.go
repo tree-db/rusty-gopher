@@ -112,6 +112,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "an addressable copy of an array-bearing value receiver"
 	case c.usesConcreteIntDeepEqual:
 		feature = "concrete integer slice DeepEqual"
+	case c.concreteIntDeepEqual != nil && c.concreteIntDeepEqual.stringEmitted:
+		feature = "concrete string slice DeepEqual"
 	case c.usesIntSliceTestEqual || c.usesIntSliceTestDisplay:
 		feature = "integer slice equality or diagnostics in original tests"
 	case c.usesIntSliceHeaderPointer:
