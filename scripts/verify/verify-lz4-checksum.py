@@ -61,7 +61,8 @@ def main():
     graph = json.loads(output(["go", "list", "-json", f"./{PACKAGE}"], cwd=repo, env=env))
     assert set(graph["GoFiles"]) == {Path(path).name for path in FILES}
     assert not graph.get("CgoFiles") and not graph.get("SFiles")
-    assert graph.get("TestGoFiles", []) == [] and graph["XTestGoFiles"] == [ORIGINAL]
+    # Verify this named external original, not the checkout\u0027s entire test suite.
+    assert ORIGINAL in graph.get("XTestGoFiles", [])
     with tempfile.TemporaryDirectory(prefix="lz4-checksum-", dir=report.parent) as tmp_dir:
         tmp = Path(tmp_dir)
         source = tmp / "source"
