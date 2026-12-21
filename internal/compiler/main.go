@@ -557,6 +557,9 @@ type Compiler struct {
 	mapsDeleteFuncCalls            map[*ast.CallExpr]*mapDeleteFuncPlan
 	mapsDeleteExamplePrints        map[*ast.CallExpr]bool
 	usesMapsDeleteFunc             bool
+	mapsInsertAllCalls            map[*ast.CallExpr]*mapInsertAllPlan
+	mapsInsertAllExamplePrints    map[*ast.CallExpr]bool
+	usesMapsInsertAll             bool
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
 	usesArrayPtr                    bool
@@ -4765,6 +4768,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitMapDeleteFuncStatement(n); out != "" {
 			return out
 		}
+		if out := e.emitMapInsertAllStatement(n); out != "" {
+			return out
+		}
 		if out := e.emitMapPrintln(n); out != "" {
 			return out
 		}
@@ -5959,6 +5965,7 @@ func (c *Compiler) emit() {
 	c.collectSliceDirectRanges()
 	c.collectBorrowedByteLeaves()
 	c.collectMapsDeleteFunc()
+	c.collectMapsInsertAll()
 	c.collectPushSequences()
 	c.collectGenericCalls()
 	c.collectZeroFieldWordMethods()
@@ -6795,7 +6802,7 @@ func (c *Compiler) emit() {
 		top.WriteString("pub mod go_map;\n")
 		rt := goMapRuntime
 		if c.usesSliceLenMapHint {
-			if !c.otherReservedMapKey && !c.usesMapRange && !c.usesSortedMapKeys && !c.usesMapClone && !c.usesMapEqual && !c.usesMapDisplay && !c.usesMapsDeleteFunc {
+			if !c.otherReservedMapKey && !c.usesMapRange && !c.usesSortedMapKeys && !c.usesMapClone && !c.usesMapEqual && !c.usesMapDisplay && !c.usesMapsDeleteFunc && !c.usesMapsInsertAll {
 				rt = goHintedStringMapRuntime
 				c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], goVisibleBytesHash...)
 			} else {
@@ -6810,6 +6817,10 @@ func (c *Compiler) emit() {
 		}
 		if c.usesMapsDeleteFunc {
 			rt += mapsDeleteFuncRuntime
+		}
+		if c.usesMapsInsertAll {
+			c.recordMapsInsertAllProfile()
+			rt += mapsInsertAllRuntime
 		}
 		if c.usesMapEqual {
 			rt += mapEqualRuntime

@@ -693,6 +693,10 @@ func (c *Compiler) collectGenericCalls() {
 							direct[plan.id] = true
 							return true
 						}
+						if plan := c.mapsInsertAllCalls[call]; plan != nil {
+							direct[plan.insert], direct[plan.all] = true, true
+							return true // Keep walking the checked operands.
+						}
 						if id := c.standardMapsClone(p, call); id != nil {
 							direct[id] = true
 							c.mapsCloneOrder = true
