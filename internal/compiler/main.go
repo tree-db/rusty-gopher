@@ -56,6 +56,8 @@ type Package struct {
 type Compiler struct {
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
+	stringSliceSprintfCalls map[*ast.CallExpr]bool
+	usesStringSliceSprintf bool
 	parallelIntSliceRows map[*ast.AssignStmt]bool
 	zeroFieldWordMethods map[*types.Func]*zeroFieldWordMethod
 	zeroFieldWordGlobals map[*types.Var]*ast.CompositeLit
@@ -5818,6 +5820,7 @@ func (c *Compiler) emit() {
 	c.collectStaticNominalStringMaps()
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
+	c.collectOrdinaryStringSliceSprintf()
 	c.collectTerminalIntegerPanics()
 	c.collectImmediateScalarStringPanics()
 	c.collectImmediateScalarVoidOrder()
