@@ -3011,6 +3011,13 @@ jobs:
                   name = f"{label}.{suffix}"
                   keep(Path("streams") / name, read_named(proof, name))
 
+          dep_digests = {}
+          for profile in ("debug", "release"):
+              name = f"rust-{profile}.rustc-dep-info"
+              dep = read_named(proof, name)
+              keep(Path("streams") / name, dep)
+              if dep is not None:
+                  dep_digests[profile] = sha256(dep).hexdigest()
           index = "snapshot.json"
           contents = read_named(proof, index)
           keep(Path(index), contents)
@@ -3042,8 +3049,18 @@ jobs:
               for name in ("Cargo.toml", "Cargo.lock", "go2rust-manifest.json", "go2rust-test-selection.json",
                            "go2rust-stdlib-adapters.json", "src/go_io.rs", "src/go_example.rs"):
                   expected.add("project/" + name)
-              if (proof / "source").exists():
-                  problems.append("original source still in its translation root")
+              if (proof / "source").exists() or (proof / "generated").exists():
+                  problems.append("original Go input or the live translation tree still exists")
+              receipt = read_named(proof, "receipt.json")
+              if receipt is not None:
+                  try:
+                      rows = json.loads(receipt)["rust"]
+                      for profile in ("debug", "release"):
+                          got = dep_digests.get(profile)
+                          if got is None or got != rows[profile]["rustc_dep_info_sha256"]:
+                              problems.append(f"Fresh executable dep-info differs: {profile}")
+                  except (KeyError, TypeError, ValueError) as exc:
+                      problems.append(f"Invalid executable custody receipt: {exc}")
               for path in sorted(expected - retained):
                   problems.append("missing successful evidence: " + path)
               tools, empty = proof / "tools", proof / "empty-path"
