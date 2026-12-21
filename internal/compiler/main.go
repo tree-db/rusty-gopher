@@ -2211,6 +2211,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.TypeAssertExpr:
+		if code := e.emitJSONV2DynamicAssert(n); code != "" {
+			return code
+		}
 		if e.ordinaryAnyType(e.p.Info.TypeOf(n.X)) {
 			if e.ordinaryAnyGuardedAssertion != n {
 				e.reject(n, "ordinary closed any assertion requires an unchanged singleton type-switch witness")
@@ -4710,6 +4713,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if code := e.emitJSONV2DynamicPrint(n); code != "" {
+			return code
+		}
 		if code := e.immediateScalarVoidStatement(n); code != "" {
 			return code
 		}
@@ -4813,6 +4819,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.emitJSONV2DynamicBinding(n); out != "" {
+			return out
+		}
 		if out := e.privatePackageStringAssignment(n); out != "" {
 			return out
 		}
@@ -5062,6 +5071,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		e.reject(n, "unsupported assignment "+n.Tok.String())
 	case *ast.DeclStmt:
+		if out := e.emitJSONV2DynamicDecl(n); out != "" {
+			return out
+		}
 		g, ok := n.Decl.(*ast.GenDecl)
 		if ok && g.Tok == token.CONST {
 			return ""
@@ -5138,6 +5150,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return b.String()
 	case *ast.IfStmt:
+		if out := e.emitJSONV2DynamicIf(n); out != "" {
+			return out
+		}
 		a := ""
 		if n.Init != nil {
 			a = e.stmt(n.Init, ret)

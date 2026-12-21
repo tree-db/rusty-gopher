@@ -4304,6 +4304,50 @@ jobs:
           path: ${{ steps.verify_json_v2_record_decode_projection.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify the whole unchanged Go by Example JSON lesson
+        id: verify_json_v2_whole_original
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_json_record_tutorial.outcome == 'success' }}
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-json-v2-whole-original.XXXXXXXX")"
+          driver="$scratch/driver"
+          proof="$scratch/proof"
+          evidence="$scratch/evidence"
+          mkdir -- "$driver" "$evidence" "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp" GIT_NO_LAZY_FETCH=1
+          compiler="$RUNNER_TEMP/go2rust"
+          checkout=".ci-inputs/json-record-tutorial"
+          printf 'evidence-directory=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          printf 'Scope: whole unchanged Go by Example JSON, exact Go and Go-free Rust except encoded map order on lines 6 and 14.\n' >"$evidence/INVOCATION.txt"
+          qualify() (
+            git --no-replace-objects rev-parse HEAD >"$driver/compiler.commit" || exit 1
+            git --no-replace-objects rev-parse 'HEAD^{tree}' >"$driver/compiler.tree" || exit 1
+            sha256sum "$compiler" | cut -d' ' -f1 >"$driver/compiler.sha256" || exit 1
+            printf 'Compiler commit: %s\nCompiler tree: %s\nCompiler SHA-256: %s\n' \
+              "$(<"$driver/compiler.commit")" "$(<"$driver/compiler.tree")" "$(<"$driver/compiler.sha256")" >>"$evidence/INVOCATION.txt" || exit 1
+            exec timeout --signal=TERM --kill-after=5s 390s python3 -IB scripts/verify/verify-json-v2-whole-original.py \
+              "$compiler" "$checkout" "$proof"
+          )
+          rc=0
+          qualify >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.status"
+          tail -c 6000 -- "$driver/verifier.stdout" | sed 's/^/[whole JSON] /' || :
+          tail -c 6000 -- "$driver/verifier.stderr" | sed 's/^/[whole JSON] /' >&2 || :
+          retention_rc=0
+          python3 -IB scripts/verify/retain-json-v2-whole-original.py "$proof" "$driver" "$evidence" || retention_rc=$?
+          if (( rc != 0 )); then
+            exit "$rc"
+          fi
+          exit "$retention_rc"
+      - name: Archive bounded whole unchanged Go by Example JSON evidence
+        if: ${{ !cancelled() && steps.verify_json_v2_whole_original.outputs.evidence-directory != '' && (steps.verify_json_v2_whole_original.outcome == 'success' || steps.verify_json_v2_whole_original.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-whole-json-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify_json_v2_whole_original.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
