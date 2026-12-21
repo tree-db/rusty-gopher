@@ -117,11 +117,23 @@ type closedMethodSites struct {
 }
 
 func (c *Compiler) planClosedProjectedMethods() {
-	if len(c.pkgs) != 1 || !c.literalNumericProfile() {
+	if len(c.pkgs) != 1 {
 		return
 	}
 	for _, p := range c.pkgs {
 		if p.Name != "main" || p.ForTest != "" || len(p.Files) != 1 || len(p.Files[0].Imports) != 0 || len(p.Info.InitOrder) != 0 {
+			return
+		}
+		// Most commands have no unbound method expression. Do not invoke the
+		// host/toolchain check or walk their functions.
+		hasExpr := false
+		for _, sel := range p.Info.Selections {
+			if sel.Kind() == types.MethodExpr {
+				hasExpr = true
+				break
+			}
+		}
+		if !hasExpr {
 			return
 		}
 		e := Emitter{c: c, p: p}
@@ -172,7 +184,7 @@ func (c *Compiler) planClosedProjectedMethods() {
 				return false
 			}
 			switch node.(type) {
-			case *ast.GoStmt, *ast.SelectStmt, *ast.DeferStmt:
+			case *ast.GoStmt, *ast.SelectStmt, *ast.DeferStmt, *ast.FuncLit, *ast.MapType, *ast.ArrayType, *ast.ChanType:
 				valid = false
 				return false
 			}
@@ -227,7 +239,7 @@ func (c *Compiler) planClosedProjectedMethods() {
 				if ok {
 					outer, _ := types.Unalias(t.Elem()).(*types.Named)
 					inner, ok := types.Unalias(fi.Type()).(*types.Pointer)
-					if outer == nil || outer.Obj().Pkg() != p.Type || outer.Obj().Parent() != p.Type.Scope() || !ok ||
+					if outer == nil || outer.Obj().Pkg() != p.Type || outer.Obj().Parent() != p.Type.Scope() || outer.TypeParams().Len() != 0 || outer.TypeArgs().Len() != 0 || !ok ||
 						!types.Identical(inner.Elem(), r) || !e.nonzeroPlainRecordPointer(inner) || !pr.derefBefore[0] || !pr.derefBefore[1] {
 						valid = false
 						return false
@@ -265,7 +277,9 @@ func (c *Compiler) planClosedProjectedMethods() {
 				return
 			}
 		}
-		if len(pl.bindings) != len(slots) {
+		// The broader direct-value call paths are only composed in the new
+		// closed promoted-record profile; leave unrelated commands untouched.
+		if len(pl.bindings) != len(slots) || len(pl.layouts) == 0 || !c.literalNumericProfile() {
 			return
 		}
 		c.closedProjectedMethods = pl
@@ -284,7 +298,11 @@ func (e Emitter) closedMethodRecordDecl(a *ast.TypeSpec) string {
 		nm := name(n.Obj().Name())
 		field := name(l.field.Name())
 		pt := e.valueType(l.field.Type(), a)
-		return fmt.Sprintf("#[derive(Clone, Debug, Default)]\npub struct %s { pub %s: %s }\nimpl PartialEq for %s { fn eq(&self, other:&Self)->bool { self.%s.same_scalar_slot(&other.%s) } }\nimpl Eq for %s {}\n", nm, field, pt, nm, field, field, nm)
+		vis := "pub"
+		if e.c.privateRecordType(n) {
+			vis = "pub(crate)"
+		}
+		return fmt.Sprintf("#[derive(Clone, Debug, Default)]\n%s struct %s { pub %s: %s }\nimpl PartialEq for %s { fn eq(&self, other:&Self)->bool { self.%s.same_scalar_slot(&other.%s) } }\nimpl Eq for %s {}\n", vis, nm, field, pt, nm, field, field, nm)
 	}
 	return ""
 }
@@ -300,6 +318,24 @@ func (e Emitter) closedProjectedMethodCall(call *ast.CallExpr) string {
 	p := s.projection
 	sig := p.target.Type().(*types.Signature)
 	t := sig.Recv().Type()
+	// Go specifies the order of actual calls, not all ordinary variable
+	// reads beside calls. Only take snapshots across effects when each
+	// other operand has a stable value or is a direct ordered call itself.
+	if len(call.Args) > 1 {
+		effect := false
+		for _, x := range call.Args {
+			o := e.goOperandOrder(x)
+			effect = effect || o.call || o.unorderedEffect || o.trap != nil
+		}
+		if effect {
+			for _, x := range call.Args {
+				if !e.closedMethodOrderOperand(x) {
+					e.reject(x, "unproved method expression operand snapshot beside an effect")
+				}
+			}
+		}
+	}
+	e.checkSiblingTrapOrder(call.Args, "method expression receiver/arguments mix calls with potentially trapping operands")
 	args := []string{}
 	for i, x := range call.Args[1:] {
 		args = append(args, e.eval(x, sig.Params().At(i).Type()))
@@ -320,6 +356,51 @@ func (e Emitter) closedProjectedMethodCall(call *ast.CallExpr) string {
 	if n := e.flatReceiver(t); n != nil {
 		method = "crate::" + packageName(n.Obj().Pkg().Path()) + "::" + flatMethodName(n, p.target.Name())
 	}
-	e.checkSiblingTrapOrder(call.Args, "method expression receiver/arguments mix calls with potentially trapping operands")
 	return p.rustCall(recv, args, method)
+}
+
+// Addressing a bare local yields its stable allocation, not the value
+// stored there. No selectors/indices (which could evaluate or panic).
+func (e Emitter) closedMethodOrderAtom(x ast.Expr) bool {
+	x = ast.Unparen(x)
+	if e.p.Info.Types[x].Value != nil {
+		return true
+	}
+	if id, ok := x.(*ast.Ident); ok {
+		return e.p.Info.ObjectOf(id) == types.Universe.Lookup("nil")
+	}
+	u, ok := x.(*ast.UnaryExpr)
+	if !ok || u.Op != token.AND {
+		return false
+	}
+	id, ok := ast.Unparen(u.X).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := e.p.Info.ObjectOf(id).(*types.Var)
+	return ok && v.Pkg() == e.p.Type && v.Parent() != e.p.Type.Scope()
+}
+
+func (e Emitter) closedMethodOrderOperand(x ast.Expr) bool {
+	if e.closedMethodOrderAtom(x) {
+		return true
+	}
+	call, ok := ast.Unparen(x).(*ast.CallExpr)
+	if !ok || call.Ellipsis.IsValid() {
+		return false
+	}
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	fn, ok := e.p.Info.ObjectOf(id).(*types.Func)
+	if !ok || fn.Pkg() != e.p.Type || fn.Parent() != e.p.Type.Scope() {
+		return false
+	}
+	for _, a := range call.Args {
+		if !e.closedMethodOrderAtom(a) {
+			return false
+		}
+	}
+	return true
 }
