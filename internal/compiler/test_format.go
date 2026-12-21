@@ -46,6 +46,10 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 	e.checkSiblingTrapOrder(n.Args[1:], "formatted arguments mix calls with potentially trapping operands")
 	f := constant.StringVal(tv.Value)
 	stdout := e.c.nativePrintfs[n] != nil
+	var decimalStringers []*types.Func
+	if !diagnostics && !wrapping && !stdout {
+		decimalStringers = e.constDecimalStringers(n, f)
+	}
 	var b, pre strings.Builder
 	var cause string
 	b.WriteString("let mut _g_error_line = Vec::<u8>::new(); ")
@@ -171,6 +175,9 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			continue
 		}
 		kind, stringer := e.formatExtension(d, typ, diagnostics)
+		if decimalStringers != nil {
+			kind, stringer = stringerFormat, decimalStringers[arg-2]
+		}
 		if m := e.c.nominalTextErrors[n]; m != nil && d.verb == 's' {
 			if diagnostics || wrapping || !e.production() || e.example || e.genericName != "" {
 				e.reject(n, nominalTextErrorFeature+" requires an ordinary production site")
