@@ -111,6 +111,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return len(c.stringSliceSprintfCalls) != 0
 		},
 	},
+	{
+		label:        stringExtremumFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 6,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.stringExtrema) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

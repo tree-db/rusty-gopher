@@ -28,6 +28,7 @@ on:
       - 'scripts/verify/verify-readable-private-bridge.sh'
       - 'oracle/readable-private-bridge/**'
       - 'scripts/verify/verify-default-int-package-swaps.py'
+      - 'scripts/verify/verify-official-string-extrema.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -82,6 +83,7 @@ jobs:
           python3 -IB scripts/verify/verify-stock-slices-compact.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slices-compact" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-compact.log" || failed=1
           bash scripts/verify/verify-method-expression-init.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/method-expression-init" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/method-expression-init.log" || failed=1
           python3 -IB scripts/verify/verify-default-int-package-swaps.py "$RUNNER_TEMP/go2rust" || failed=1
+          python3 -IB scripts/verify/verify-official-string-extrema.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/issue64565" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/issue64565.log" || failed=1
           for name in cohort supplement; do
             python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/$name.json" \
               --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/go-testdir-$name" --jobs 2 || failed=1

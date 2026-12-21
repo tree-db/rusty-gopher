@@ -229,6 +229,7 @@ type Compiler struct {
 	numericWordRecordOrder   bool
 	groupedZeroGlobalOrder   bool
 	integerExtremumOrder     bool
+	stringExtrema           map[*ast.CallExpr]string
 	bitsRotateOrder          bool
 	hasNativeRotate32Graph   bool
 	proveClosedByteWindows   bool
@@ -2892,6 +2893,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return e.emitSliceClear(n)
 		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
+			if stringExtremumBuiltin(e.p, n) != "" && e.production() && e.genericName == "" {
+				return e.builtinStringExtremum(n, builtin)
+			}
 			return e.integerExtremum(n, builtin)
 		}
 		if code := e.emitBytealgCall(n); code != "" {
@@ -5749,6 +5753,7 @@ func (c *Compiler) emit() {
 	c.collectItoaOrder()
 	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()
+	c.collectBuiltinStringExtrema()
 	c.collectBitsRotateOrder()
 	c.collectNativeRotate32Source()
 	c.collectFixedFieldBitwiseOrder()

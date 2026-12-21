@@ -877,6 +877,11 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		if len(group) > 1 && len(e.c.namedTextElementSnapshots) != 0 {
 			checkFeatureOrder(group, namedTextElementSnapshotFeature+" graph mixes calls with potentially trapping operands")
 		}
+		// The string extremum can be in an ordinary helper, not in
+		// either operand. Preserve all existing diagnostic priorities.
+		if len(group) > 1 && len(e.c.stringExtrema) != 0 {
+			checkFeatureOrder(group, stringExtremumOrderDiagnostic)
+		}
 	}
 	// A fixed array field's address uses the owner expression. The
 	// actual nil/bounds checks and storage access are staged after the
