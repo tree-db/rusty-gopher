@@ -1,0 +1,52 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"strings"
+)
+
+func transfer(label string, prefix []byte, first, second string) {
+	var destination bytes.Buffer
+	writer := bufio.NewWriterSize(&destination, 8)
+	if len(prefix) != 0 {
+		n, err := writer.Write(prefix)
+		fmt.Println(label, "prefix", n, err == nil)
+	}
+	reader := strings.NewReader(first)
+	n, err := writer.ReadFrom(reader)
+	buffered, contents := writer.Buffered(), destination.String()
+	fmt.Println(label, "first", n, err == nil, buffered, "["+contents+"]")
+	if len(second) != 0 {
+		n, err = writer.ReadFrom(strings.NewReader(second))
+		buffered, contents = writer.Buffered(), destination.String()
+		fmt.Println(label, "second", n, err == nil, buffered, "["+contents+"]")
+	}
+	err = writer.Flush()
+	buffered, contents = writer.Buffered(), destination.String()
+	fmt.Println(label, "flush", err == nil, buffered, "["+contents+"]")
+}
+
+func retained() {
+	destination := new(bytes.Buffer)
+	destination.Write([]byte("head"))
+	out := make([]byte, 2)
+	destination.Read(out)
+	writer := bufio.NewWriter(destination)
+	reader := strings.NewReader("XYZ")
+	reader.Read(out)
+	n, err := writer.ReadFrom(reader)
+	again, moreErr := writer.ReadFrom(reader)
+	buffered, contents := writer.Buffered(), destination.String()
+	fmt.Println("retained", n, err == nil, again, moreErr == nil, buffered, "["+contents+"]")
+}
+
+func main() {
+	transfer("empty", nil, "abc", "")
+	transfer("short", []byte("ab"), "cd", "")
+	transfer("cross", []byte("abc"), "defghijklm", "")
+	transfer("exact", []byte("ab"), "cdefgh", "")
+	transfer("repeat", []byte("ab"), "cd", "é漢ψ")
+	retained()
+}
