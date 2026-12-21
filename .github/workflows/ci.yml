@@ -1390,7 +1390,7 @@ jobs:
             ${{ runner.temp }}/scanner-final-delimiter-proof/ordinary-generated/go2rust-stdlib-adapters.json
           retention-days: 14
           if-no-files-found: error
-      - name: Verify official Go select and nested receive on channel handles
+      - name: Verify official Go select, discard and nested channel receive
         id: verify_official_channel_handle
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
         timeout-minutes: 4
@@ -1403,7 +1403,8 @@ jobs:
           cp -- "$goroot/LICENSE" "$evidence/"
           python3 -IB scripts/verify/verify-official-channel-handle.py "$RUNNER_TEMP/go2rust" \
             "$goroot/test/chan/sendstmt.go" "$evidence" \
-            --nested-receive "$goroot/test/fixedbugs/issue8011.go"
+            --nested-receive "$goroot/test/fixedbugs/issue8011.go" \
+            --blank-discard "$goroot/test/fixedbugs/bug225.go"
       - name: Archive channel-handle source, raw transcripts and emitted Rust
         if: ${{ !cancelled() && (steps.verify_official_channel_handle.outcome == 'success' || steps.verify_official_channel_handle.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -1541,6 +1542,34 @@ jobs:
         with:
           name: immediate-scalar-result-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ steps.verify_immediate_scalar_result.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay unchanged io.ReadAll Example with the pinned heap profile
+        id: verify_original_io_readall
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -o pipefail
+          proof="$RUNNER_TEMP/original-io-readall"
+          metadata="$RUNNER_TEMP/original-io-readall-metadata"
+          mkdir -- "$metadata"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" >"$metadata/PROVENANCE.txt"
+          python3 -IB scripts/verify/read-all/verify-original-example.py "$RUNNER_TEMP/go2rust" "$proof" 2>&1 | tee "$metadata/replay.log"
+      - name: Archive pinned heap io.ReadAll original parity
+        if: ${{ !cancelled() && (steps.verify_original_io_readall.outcome == 'success' || steps.verify_original_io_readall.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-io-readall-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/original-io-readall-metadata/
+            ${{ runner.temp }}/original-io-readall/receipt.json
+            ${{ runner.temp }}/original-io-readall/*.stdout
+            ${{ runner.temp }}/original-io-readall/*.stderr
+            ${{ runner.temp }}/original-io-readall/generated/go2rust-manifest.json
+            ${{ runner.temp }}/original-io-readall/generated/go2rust-test-selection.json
+            ${{ runner.temp }}/original-io-readall/generated/go2rust-stdlib-adapters.json
+            ${{ runner.temp }}/original-io-readall/generated/go2rust-readall-profile.json
           retention-days: 14
           if-no-files-found: error
       - name: Check out pinned reflow dedent

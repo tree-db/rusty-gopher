@@ -65,7 +65,7 @@ cp -- "$original/LICENSE" "$report/LICENSE.upstream"
 if [[ ${RG_PREFETCH_REFLOW_MODULES:-0} == 1 ]]; then
     phase=upstream-module-cache
     (cd "$original"; timeout 40s env GOFLAGS= GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
-        go mod download -json) >"$report/module-prefetch.json" 2>"$report/module-prefetch.stderr"
+        go mod download -modcacherw -json) >"$report/module-prefetch.json" 2>"$report/module-prefetch.stderr"
     check_upstream
 fi
 
