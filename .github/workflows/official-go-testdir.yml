@@ -30,6 +30,8 @@ on:
       - 'scripts/verify/verify-stock-slices-compare.py'
       - 'scripts/verify/verify-stock-slice-iterators.py'
       - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-stock-slices-int-extrema.py'
+      - 'scripts/verify/verify-stock-slices-int-extrema-witness.py'
       - 'scripts/verify/verify-stock-typeparam-map.py'
       - 'scripts/verify/verify-stock-sync-once.py'
       - 'scripts/verify/verify-stock-typeparam-mapimp.py'
@@ -384,6 +386,88 @@ jobs:
         with:
           name: official-stock-sync-once-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/stock-sync-once-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify two stock scalar slices extrema Examples and a separate alias witness
+        id: qualify_stock_int_slice_extrema
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stock-slices-int-extrema"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -- "$root"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          if [[ -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          fi
+          failed=0
+          for scope in stock witness; do
+            case "$scope" in
+              stock)
+                verifier=scripts/verify/verify-stock-slices-int-extrema.py
+                description='two unchanged stock Examples: ExampleMax and ExampleMin; no fixed-census changes'
+                deadline=210s
+                ;;
+              witness)
+                verifier=scripts/verify/verify-stock-slices-int-extrema-witness.py
+                description='separate authored live alias-write control; not stock or census credit'
+                deadline=120s
+                ;;
+            esac
+            evidence="$root/$scope"
+            mkdir -- "$evidence"
+            printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\nscope=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" "$description" \
+              > "$evidence/provenance.txt"
+            rc=0
+            if [[ -x "$compiler" ]]; then
+              timeout --signal=TERM --kill-after=5s "$deadline" python3 -IB "$verifier" \
+                --binary "$compiler" --evidence "$evidence/replay" \
+                > "$evidence/verifier.stdout" 2> "$evidence/verifier.stderr" || rc=$?
+            else
+              rc=1
+              : > "$evidence/verifier.stdout"
+              printf 'Official compiler was not built; no replay attempted.\n' > "$evidence/verifier.stderr"
+            fi
+            printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+            cat -- "$evidence/verifier.stdout"
+            cat -- "$evidence/verifier.stderr" >&2
+            retention=0
+            (
+              cd "$evidence" || exit 1
+              invalid="$(find . -xdev \( ! -type d ! -type f -o -type f -links +1 \) -print -quit)" || exit 1
+              count="$(find . -xdev -type f -printf . | wc -c)" || exit 1
+              bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+              if [[ -n "$invalid" || ! "$count" =~ ^[0-9]+$ || ! "$bytes" =~ ^[0-9]+$ ]] ||
+                 (( count > 96 || bytes > 8388608 )); then
+                printf 'Unbounded or non-regular scalar extrema %s evidence; refusing to archive it.\n' "$scope" >&2
+                exit 1
+              fi
+              find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+              sha256sum --strict --check SHA256SUMS
+            ) || retention=$?
+            printf '%s=%s\n' "$scope" "$retention" >> "$GITHUB_OUTPUT"
+            (( rc == 0 && retention == 0 )) || failed=1
+          done
+          exit "$failed"
+      - name: Archive two stock scalar slices extrema Examples and bounded Rust evidence
+        if: ${{ !cancelled() && steps.qualify_stock_int_slice_extrema.outputs.stock == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-slices-int-extrema-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-slices-int-extrema/stock/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Archive authored scalar slices extrema alias witness separately
+        if: ${{ !cancelled() && steps.qualify_stock_int_slice_extrema.outputs.witness == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-authored-slices-int-extrema-alias-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-slices-int-extrema/witness/
           retention-days: 14
           if-no-files-found: error
 

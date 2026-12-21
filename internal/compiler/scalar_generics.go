@@ -663,6 +663,10 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true // Continue through the call's arguments.
 						}
+						if plan := c.orderedIntSliceExtremeCalls[call]; plan != nil {
+							direct[plan.selector] = true
+							return true
+						}
 						if c.nativeSpawn != nil {
 							if id := c.nativeSpawn.asType[call]; id != nil {
 								direct[id] = true

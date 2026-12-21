@@ -328,6 +328,9 @@ type Compiler struct {
 	orderedIntSliceIndexCalls map[*ast.CallExpr]*types.Slice
 	usesOrderedIntSliceIndex  bool
 
+	orderedIntSliceExtremeCalls map[*ast.CallExpr]*orderedIntSliceExtremePlan
+	usesOrderedIntSliceExtreme  bool
+
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
 	heapNoInline                          bool
@@ -3005,6 +3008,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if indexed := e.orderedIntSliceIndexCall(n); indexed != "" {
 			return indexed
+		}
+		if extreme := e.orderedIntSliceExtremeCall(n); extreme != "" {
+			return extreme
 		}
 		if compare := e.c.sortFindCalls[n]; compare != nil {
 			return e.emitSortFindCall(n, compare)
@@ -5930,6 +5936,7 @@ func (c *Compiler) emit() {
 	c.collectBenchmarks()
 	c.collectTestExamples()
 	c.collectOrderedIntSliceIndexCalls()
+	c.collectOrderedIntSliceExtremeCalls()
 	c.collectExampleMultiReaders()
 	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
