@@ -54,6 +54,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	closedProjectedMethods *closedMethodSites
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
 	stringSliceSprintfCalls map[*ast.CallExpr]bool
@@ -879,6 +880,7 @@ func Run() (exit int) {
 			c.planDefaultIntPackageSwaps()
 			c.planOrderedScalarCommand()
 			c.planPrivatePackageStrings()
+			c.planClosedProjectedMethods()
 			c.planEagerScalarPointerAliases()
 		}
 	}
@@ -1819,6 +1821,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	if decl := e.closedBoxDecl(a); decl != "" {
 		return decl
 	}
+	if body := e.closedMethodRecordDecl(a); body!="" {return body}
 	if a.Assign.IsValid() {
 		t := e.p.Info.Defs[a.Name].Type()
 		if e.recursiveRecord(t) != nil || e.recursivePointer(t) != nil {
@@ -2806,6 +2809,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if out:=e.closedProjectedMethodCall(n);out!="" {return out}
 		if code := e.immediateScalarResult(n); code != "" {
 			return code
 		}
@@ -4748,6 +4752,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if p:=e.c.closedProjectedMethods;p!=nil&&p.bindings[n]&&e.production()&&e.genericName=="" {return "// checked unbound method expression\n"}
 		if out := e.privatePackageStringAssignment(n); out != "" {
 			return out
 		}
