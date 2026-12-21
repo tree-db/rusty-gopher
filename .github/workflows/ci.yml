@@ -315,6 +315,7 @@ jobs:
           TMPDIR="$RUNNER_TEMP/tour-board-proof" python3 -IB scripts/verify/verify-tour-slice-board.py \
             --tour-file ".ci-inputs/go-tour-board/_content/tour/moretypes/slices-of-slice.go" \
             --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" \
+            --ci-checkout-tree "$(git rev-parse HEAD^{tree})" \
             --compiler-sha256 "$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)" \
             --go "$(command -v go)" --rust-bin "$(rustc --print sysroot)/bin" --go-cache "$(go env GOCACHE)"
       - name: Archive original nested-slice board receipts

@@ -12,6 +12,7 @@ def run(name, args, env, cwd, logs):
     return p
 ap=argparse.ArgumentParser(description=__doc__)
 for k in ("tour-file","compiler","compiler-revision","compiler-sha256","go","rust-bin","go-cache"): ap.add_argument("--"+k,required=True)
+ap.add_argument("--ci-checkout-tree")
 a=ap.parse_args(); w=P(tempfile.mkdtemp(prefix="rg-tour-board-proof-")); print("evidence",w,flush=True)
 src=w/"input"; src.mkdir(); crate=w/"crate"; logs=w/"logs"; logs.mkdir(); user=w/"home"; user.mkdir(); tmp=w/"tmp"; tmp.mkdir()
 s=P(a.tour_file).read_bytes(); sh="545cde9f9bc3ec940adbdcac0a801f5e834b6ee3cd5bf1b780f6f81d556562b3"
@@ -26,7 +27,15 @@ env=dict(PATH=f"{go.parent}:/usr/bin:/bin",HOME=str(user),TMPDIR=str(tmp),LC_ALL
 g=run("go-version",[go,"version"],env,w,logs); require(g.stdout==b"go version go1.26.3 linux/amd64\n","unexpected oracle")
 v=run("compiler-version",[go,"version","-m",c],env,w,logs)
 settings=dict(t.split("=",1) for line in v.stdout.decode().splitlines() if (t:=line.strip().removeprefix("build\t"))!=line.strip() and "=" in t)
-require(v.stdout.splitlines()[0].endswith(b": go1.26.3") and all(settings.get(k)==v for k,v in dict(GOOS="linux",GOARCH="amd64",GOAMD64="v1",CGO_ENABLED="0",vcs="git",**{"vcs.revision":a.compiler_revision,"vcs.modified":"false"}).items()),"incorrect compiler metadata")
+require(v.stdout.splitlines()[0].endswith(b": go1.26.3") and all(settings.get(k)==v for k,v in dict(GOOS="linux",GOARCH="amd64",GOAMD64="v1",CGO_ENABLED="0").items()),"incorrect compiler metadata")
+if a.ci_checkout_tree:
+    require(re.fullmatch("[0-9a-f]{40}",a.ci_checkout_tree) and not any(k.startswith("vcs") for k in settings),"expected the CI -buildvcs=false artifact")
+    git = shutil.which("git")
+    require(git is not None,"git is required for the CI provenance mode")
+    revtree = run("ci-checkout",[git,"show","-s","--format=%H%n%T","HEAD"],env,P.cwd(),logs).stdout.decode().splitlines()
+    require(revtree==[a.compiler_revision,a.ci_checkout_tree],"incorrect exact CI checkout commit or tree")
+else:
+    require(settings.get("vcs")=="git" and settings.get("vcs.revision")==a.compiler_revision and settings.get("vcs.modified")=="false","incorrect compiler VCS metadata")
 run("go-build",[go,"build","-p=1","-o",w/"original",f.name],env,src,logs)
 native=run("go-run",[w/"original"],env,src,logs); require((native.stdout,native.stderr)==(want,b""),"unexpected native output")
 run("translate",[c,"translate","--source",src,"--entry-file",f.name,"--tests","omit","--postprocess","none","--out",crate],env,src,logs)
@@ -49,7 +58,7 @@ for mode in ("debug","release"):
     q=run(mode+"-run",[w/"target"/mode/bins[0]],renv,w,logs); require((q.stdout,q.stderr)==(native.stdout,native.stderr),"Rust output differs: "+mode)
 require(digest(c.read_bytes())==a.compiler_sha256,"compiler changed during test")
 rec=dict(tour="golang/website@97c56edbf39ac4976aad3862fbd48c2aaa989a9a:_content/tour/moretypes/slices-of-slice.go",
-         upstream_git_blob="2dba854be3ff7bfb623199df8fae85d3b62f5d2f",upstream_sha256=sh,compiler_rev=a.compiler_revision,compiler_sha256=a.compiler_sha256,
+         upstream_git_blob="2dba854be3ff7bfb623199df8fae85d3b62f5d2f",upstream_sha256=sh,compiler_rev=a.compiler_revision,compiler_sha256=a.compiler_sha256,ci_checkout_tree=a.ci_checkout_tree,
          rust_sha256=digest(rs.read_bytes()),manifest_sha256=digest((crate/"go2rust-manifest.json").read_bytes()),append_profile="stock/default",
          stdout=native.stdout.decode(),stdout_sha256=digest(native.stdout),stderr_sha256=digest(native.stderr),zero_exits=["native Go 1.26.3","Go-free Rust 1.93.1 debug","Go-free Rust 1.93.1 release"])
 (w/"receipt.json").write_text(json.dumps(rec,sort_keys=True,indent=2)+"\n"); print(json.dumps(rec,sort_keys=True))
