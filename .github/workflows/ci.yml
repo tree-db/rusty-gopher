@@ -299,6 +299,35 @@ jobs:
           path: ${{ steps.verify-slices-predicates.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Check out the pinned official nested-slice Tour example
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: golang/website
+          ref: 97c56edbf39ac4976aad3862fbd48c2aaa989a9a
+          path: .ci-inputs/go-tour-board
+          persist-credentials: false
+          sparse-checkout: _content/tour/moretypes
+      - name: Verify original nested-slice Tour board in stock mode
+        id: verify-tour-slice-board
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$RUNNER_TEMP/tour-board-proof"
+          TMPDIR="$RUNNER_TEMP/tour-board-proof" python3 -IB scripts/verify/verify-tour-slice-board.py \
+            --tour-file ".ci-inputs/go-tour-board/_content/tour/moretypes/slices-of-slice.go" \
+            --compiler "$RUNNER_TEMP/go2rust" --compiler-revision "$(git rev-parse HEAD)" \
+            --ci-checkout-tree "$(git rev-parse HEAD^{tree})" \
+            --compiler-sha256 "$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)" \
+            --go "$(command -v go)" --rust-bin "$(rustc --print sysroot)/bin" --go-cache "$(go env GOCACHE)"
+      - name: Archive original nested-slice board receipts
+        if: steps.verify-tour-slice-board.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: tour-slice-board-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/tour-board-proof/*/receipt.json
+            ${{ runner.temp }}/tour-board-proof/*/crate
+          retention-days: 14
+          if-no-files-found: error
       - name: Check out the unchanged official hello/reverse package
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -702,6 +731,32 @@ jobs:
           path: ${{ runner.temp }}/camelcase-evidence
           retention-days: 14
           if-no-files-found: error
+      - name: Verify stock Scanner word-count example and ordinary Unicode inputs
+        id: verify-scanner-words
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/scanner/verify-words.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/scanner-words-proof"
+      - name: Archive Scanner word-count receipts
+        if: steps.verify-scanner-words.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scanner-words-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scanner-words-proof/receipt.json
+            ${{ runner.temp }}/scanner-words-proof/*.stdout
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify untouched SectionReader examples and declared size
+        id: verify-section-size
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/section-reader/verify.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/section-size-proof"
+      - name: Archive SectionReader size receipts
+        if: steps.verify-section-size.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: section-size-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/section-size-proof/receipt.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify typed Scanner on an unchanged stock bufio Example
         id: verify-typed-scanner
         timeout-minutes: 6
@@ -1019,6 +1074,9 @@ jobs:
       - name: Verify standard StringBuilder byte counts and snapshots
         timeout-minutes: 5
         run: bash scripts/verify/verify-builder-text.sh "$RUNNER_TEMP/go2rust"
+      - name: Verify typed shortest fixed decimal against native Go
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/verify-strconv-shortest-fixed.py "$RUNNER_TEMP/go2rust"
       - name: Verify stock reflect.DeepEqual on concrete integer slices
         timeout-minutes: 6
         run: bash scripts/verify/verify-concrete-int-deep-equal.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/int-deep-equal"

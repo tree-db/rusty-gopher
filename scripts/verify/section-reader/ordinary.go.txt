@@ -1,0 +1,29 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+func main() {
+	parent := io.NewSectionReader(strings.NewReader("abcdefgh"), 2, 4)
+	fmt.Println(parent.Size())
+	buf := make([]byte, 1)
+	n, err := parent.Read(buf)
+	text := string(buf)
+	fmt.Println(n, text, err == nil, parent.Size())
+	n, err = parent.ReadAt(buf, 1)
+	text = string(buf)
+	fmt.Println(n, text, err == nil, parent.Size())
+	n, err = parent.Read(buf)
+	text = string(buf)
+	fmt.Println(n, text, err == nil, parent.Size())
+	child := io.NewSectionReader(parent, 1, 2)
+	fmt.Println(child.Size(), parent.Size())
+	empty := io.NewSectionReader(strings.NewReader("abcdef"), 1, 0)
+	fmt.Println(empty.Size())
+	declared := io.NewSectionReader(strings.NewReader("xy"), 1, 5)
+	fmt.Println(declared.Size())
+}
+

@@ -44,6 +44,9 @@ func (c *Compiler) emitGoShortestFloatRuntime() {
 		"internal/strconv/math.go":     "88db7fb281cdfab21f657eab8b37af131f23d822977c7e71bc753ffc5aec0145",
 		"internal/strconv/pow10tab.go": "1c4356efc589a293b12b6af86f0fca7a88d139d01876ba98306cc1aae2e19ab4",
 	}
+	if c.usesShortestFixedFloatString {
+		sources["strconv/number.go"] = "dda43e8c91d95f9dea0c46b2fec6637e5520cae099e40c5965dca0e41bbaab9e"
+	}
 	const tab = "internal/strconv/pow10tab.go"
 	var tableSource []byte
 	for rel, sum := range sources {
@@ -70,10 +73,14 @@ func (c *Compiler) emitGoShortestFloatRuntime() {
 	rust.WriteString("];\n")
 	c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], rust.String()...)
 	c.emitGo1263Licenses()
+	scope := "pinned Go Dragonbox shortest decimal for builtin binary32/binary64, with Go default %v layout"
+	if c.usesShortestFixedFloatString {
+		scope += "; fixed shortest binary64 layout for direct strconv.FormatFloat"
+	}
 	data, err := json.MarshalIndent(struct {
 		Scope   string            `json:"scope"`
 		Sources map[string]string `json:"compiler_source_sha256"`
-	}{"pinned Go Dragonbox shortest decimal for builtin binary32/binary64, with Go default %v layout", sources}, "", "  ")
+	}{scope, sources}, "", "  ")
 	if err != nil {
 		fail("go-shortest-float-profile", err.Error())
 	}

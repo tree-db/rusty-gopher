@@ -597,6 +597,8 @@ type Compiler struct {
 	usesFixedFloatString bool
 	usesShortFloatDiag   bool
 
+	usesShortestFixedFloatString bool
+
 	usesSprintfFloat64DecimalMismatch bool
 
 	allowHostTrig        bool
@@ -6495,7 +6497,7 @@ func (c *Compiler) emit() {
 			c.preserveLegacyScannerStringDebug()
 		}
 		sharedStringStorage = true
-	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 {
+	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 || c.usesShortestFixedFloatString {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)
 	}
 	if c.usesPathDotReturnReuse {
