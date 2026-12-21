@@ -312,6 +312,7 @@ type Compiler struct {
 	usesSortedSliceCheck   bool
 	usesSortedSliceComparator bool
 	usesRecordBinarySearch bool
+	usesRecordSliceExtrema bool
 	usesOrderedSliceSearch bool
 
 	usesRuneScalarText, usesRuneSliceText bool
