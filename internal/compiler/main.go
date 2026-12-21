@@ -2845,6 +2845,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if sliceClearCall(e.p, n) {
 			return e.emitSliceClear(n)
 		}
+		if code := e.builtinStringExtremum(n); code != "" {
+			return code
+		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
 			return e.integerExtremum(n, builtin)
 		}
