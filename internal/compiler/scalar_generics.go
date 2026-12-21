@@ -467,11 +467,20 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	if c.officialClosedScalar(sig) {
 		boundedSelf = boundedScalarRecurrence(p, f, fn, sig)
 	}
+	var fixedArray *closedGenericArrayRead
+	if layout == nil && seq == nil && boundedSelf == nil {
+		fixedArray = planClosedGenericArrayRead(p, f, sig)
+	}
 	ordinaryCalls := map[*ast.Ident]bool{}
 	checkedSeq := map[*ast.Ident]bool{}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		if n == nil {
 			return true
+		}
+		if fixedArray != nil && (n == fixedArray.declaration || n == fixedArray.read) {
+			// The proof owns these exact typed subtrees, not all
+			// array values or general indexing in generic bodies.
+			return false
 		}
 		if layout != nil {
 			if s, ok := n.(ast.Stmt); ok && layout.skip[s] {
