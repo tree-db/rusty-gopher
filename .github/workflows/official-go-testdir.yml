@@ -19,6 +19,7 @@ on:
       - 'scripts/verify/verify-ordered-scalar-command.sh'
       - 'scripts/verify/verify-official-compos-controls.sh'
       - 'scripts/verify/verify-official-named-element-text.py'
+      - 'scripts/verify/verify-official-select-destination.py'
       - 'scripts/verify/verify-official-binary64-map.sh'
       - 'oracle/binary64-map/**'
       - 'scripts/verify/verify-ordinary-closed-any.sh'
@@ -258,6 +259,53 @@ jobs:
             ${{ runner.temp }}/stock-slices-equal-example/replay/generated/Cargo.lock
             ${{ runner.temp }}/stock-slices-equal-example/replay/generated/go2rust-*.json
             ${{ runner.temp }}/stock-slices-equal-example/replay/generated/src/**/*.rs
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify the unchanged Go select receive destination
+        id: verify_stock_select_destination
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/stock-select4-evidence"
+          mkdir -- "$evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nscope=standalone Go chan/select4.go plus separate positive witness\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$(git --no-replace-objects rev-parse HEAD)" \
+            "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" > "$evidence/provenance.txt"
+          rc=0
+          if [[ -x "$compiler" ]]; then
+            printf 'compiler_sha256=%s\n' "$(sha256sum "$compiler" | cut -d ' ' -f 1)" >> "$evidence/provenance.txt"
+            python3 -IB scripts/verify/verify-official-select-destination.py "$compiler" "$evidence/replay" \
+              > "$evidence/verifier.stdout" 2> "$evidence/verifier.stderr" || rc=$?
+          else
+            rc=1
+            printf 'Official compiler was not built; no replay attempted.\n' > "$evidence/verifier.stderr"
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          retention_rc=0
+          (
+            cd "$evidence"
+            links="$(find . -type l -print -quit)" || exit 1
+            if [[ -n "$links" ]]; then
+              printf 'Unexpected link in select4 evidence; refusing to archive it.\n' >&2
+              exit 1
+            fi
+            find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention_rc=$?
+          printf 'retention=%s\n' "$retention_rc" >> "$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive standalone select4 proof and Go notices
+        if: ${{ !cancelled() && steps.verify_stock_select_destination.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: official-stock-select4-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-select4-evidence/
           retention-days: 14
           if-no-files-found: error
 
