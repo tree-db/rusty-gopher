@@ -2238,6 +2238,45 @@ jobs:
           path: ${{ runner.temp }}/stock-io-copy-captured-reader-evidence/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged Go by Example Multiple Return Values in readable mode
+        id: verify_readable_original_multiple_returns
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/gbe-readable-multiple-returns"
+          mkdir -p "$evidence"
+          revision="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+          rc=0
+          python3 -IB scripts/verify/verify-gbe-original-readable-multiple-returns.py "$compiler" \
+            .ci-inputs/json-record-tutorial "$evidence/proof" --compiler-sha256 "$compiler_sha" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          cat "$evidence/verifier.stdout"
+          cat "$evidence/verifier.stderr" >&2
+          exit "$rc"
+      - name: Archive unchanged readable Multiple Return Values
+        if: ${{ !cancelled() && (steps.verify_readable_original_multiple_returns.outcome == 'success' || steps.verify_readable_original_multiple_returns.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-readable-multiple-returns-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/gbe-readable-multiple-returns/provenance.txt
+            ${{ runner.temp }}/gbe-readable-multiple-returns/verifier.*
+            ${{ runner.temp }}/gbe-readable-multiple-returns/proof/original.go.source
+            ${{ runner.temp }}/gbe-readable-multiple-returns/proof/upstream-README.md
+            ${{ runner.temp }}/gbe-readable-multiple-returns/proof/receipt.json
+            ${{ runner.temp }}/gbe-readable-multiple-returns/proof/*.stdout
+            ${{ runner.temp }}/gbe-readable-multiple-returns/proof/*.stderr
+            ${{ runner.temp }}/gbe-readable-multiple-returns/proof/generated/
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay unchanged Go by Example If/Else in readable mode
         id: verify_readable_original_if_else
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
