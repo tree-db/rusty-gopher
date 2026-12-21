@@ -30,3 +30,5 @@ exits, normalized/causal comparisons, opt-in and isolated services, and
 original test roots are shown under separate scopes. If the optional Exit
 receipt verifier is present, --expected-exit validates a separate current
 receipt without affecting the zero-exit total.
+
+The [durable historical receipt for 34 exact default-command matches](archived-exact/50670251895/README.md) preserves the verified original Actions evidence without depending on artifact retention. It is not a current-main result.

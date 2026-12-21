@@ -137,3 +137,55 @@ func TestLexicalByteRecordOriginalTreeDBShape(t *testing.T) {
 	}
 	t.Fatal("unchanged TestEncodedOrdering... item at codec_test.go:62 failed the lexical storage-use proof")
 }
+
+func TestLexicalPointerRecordUses(t *testing.T) {
+	const code = `package probe
+import "testing"
+type Carrier struct { n int }
+func (c *Carrier) Add(n int) int { return c.n + n }
+func TestLive(t *testing.T) {
+	p := &Carrier{n: 6}
+	type Row struct { owner *Carrier; operand int }
+	rows := []Row{{p, 2}}
+	rows = append(rows, Row{p, 3})
+	for _, r := range rows {
+		if got := r.owner.Add(r.operand); got == 0 { t.Error(got) }
+	}
+}
+func TestExtract(t *testing.T) {
+	type Extracted struct { owner *Carrier }
+	r := Extracted{&Carrier{}}
+	p := r.owner
+	_ = p
+}
+func TestMethodValue(t *testing.T) {
+	type SavedMethod struct { owner *Carrier }
+	r := SavedMethod{&Carrier{}}
+	f := r.owner.Add
+	_ = f
+}
+func TestFormat(t *testing.T) {
+	type Formatted struct { owner *Carrier }
+	r := Formatted{&Carrier{}}
+	t.Log(r)
+}
+func TestAddressPointerField(t *testing.T) {
+	type AddressedPointer struct { owner *Carrier }
+	r := AddressedPointer{&Carrier{}}
+	p := &r.owner
+	_ = p
+}
+`
+	c, _ := lexicalTestRecordProbe(t, map[string][]byte{"scope_test.go": []byte(code)})
+	c.collectLexicalTestByteRecords()
+	got := map[string]bool{}
+	for n := range c.lexicalTestByteRecords {
+		got[n.Obj().Name()] = true
+		if testPrintRecord(n) != nil {
+			t.Errorf("%s accidentally admitted pointer-row fmt", n.Obj())
+		}
+	}
+	if len(got) != 1 || !got["Row"] {
+		t.Fatalf("admitted %v; want only Row", got)
+	}
+}

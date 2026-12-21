@@ -166,11 +166,34 @@ func (e Emitter) taggedErrorPlan(t types.Type) *taggedErrorPlan {
 	return e.c.taggedErrors[n]
 }
 
-// A range assignment consumes an already-staged iteration value, which
-// still has the source's concrete representation until assigned to error.
+// A range assignment consumes an already-staged iteration value. Keep its
+// source representation until the original ordered assignment to each target.
 func (e Emitter) rangeAssignmentRHS(dest ast.Expr, from types.Type, rhs string) string {
 	from = e.actualType(from)
-	if !goError(e.actualType(e.p.Info.TypeOf(dest))) || goError(from) {
+	want := e.actualType(e.p.Info.TypeOf(dest))
+	if e.ordinaryAnyType(want) {
+		id, ok := dest.(*ast.Ident)
+		if !ok {
+			e.reject(dest, "ordinary closed any range assignment requires a predeclared local identifier")
+			return ""
+		}
+		v, _ := e.p.Info.Uses[id].(*types.Var)
+		if v == nil || v.Pkg() != e.p.Type || v.Parent() == e.p.Type.Scope() || e.slotVar(id) != nil {
+			e.reject(dest, "ordinary closed any range assignment requires a predeclared local identifier")
+			return ""
+		}
+		if e.ordinaryAnyType(from) {
+			return rhs
+		}
+		if from != nil {
+			if tag := recursiveAnyScalarTag(types.Default(from)); tag != "" {
+				return ordinaryAnyRustType + "::" + tag + "(" + rhs + ")"
+			}
+		}
+		e.reject(dest, "ordinary closed any range assignment requires an exact supported builtin scalar")
+		return ""
+	}
+	if !goError(want) || goError(from) {
 		return rhs
 	}
 	if plan := e.taggedErrorPlan(from); plan != nil {

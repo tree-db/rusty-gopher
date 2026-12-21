@@ -65,3 +65,76 @@ func outside(x any) int {
 	}
 }
 
+
+// Reach the dedicated destination check without the earlier package-variable
+// or global-write guards of full command emission. Only the Go type checker
+// and the Rust RHS planner run; no fixture program is executed.
+func TestOrdinaryAnyRangeRejectsUnsupportedAssignment(t *testing.T) {
+	const prefix = `package control
+func inspect(v any) int {
+	switch v.(type) { case int: return 1; default: return 0 }
+}
+`
+	cases := []struct {
+		name   string
+		source string
+		want   string
+	}{
+		{"unnamed unsupported scalar", `func witness() {
+	var value any
+	for _, value = range []float32{1} { _ = inspect(value) }
+}`, "ordinary closed any range assignment requires an exact supported builtin scalar"},
+		{"package destination", `var value any
+func witness() {
+	for _, value = range []int{1} { _ = inspect(value) }
+}`, "ordinary closed any range assignment requires a predeclared local identifier"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := token.NewFileSet()
+			file, err := parser.ParseFile(fs, "range-control.go", prefix+tc.source, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := &types.Info{
+				Types:      make(map[ast.Expr]types.TypeAndValue),
+				Defs:       make(map[*ast.Ident]types.Object),
+				Uses:       make(map[*ast.Ident]types.Object),
+				Implicits:  make(map[ast.Node]types.Object),
+				Selections: make(map[*ast.SelectorExpr]*types.Selection),
+			}
+			cfg := types.Config{GoVersion: "go1.26"}
+			pkg, err := cfg.Check("example.org/range-control", fs, []*ast.File{file}, info)
+			if err != nil {
+				t.Fatalf("control must type-check: %v", err)
+			}
+			p := &Package{Type: pkg, Info: info, Files: []*ast.File{file}}
+			c := &Compiler{fs: fs, pkgs: map[string]*Package{pkg.Path(): p}}
+			c.collectOrdinaryAnyPackages()
+			var loop *ast.RangeStmt
+			ast.Inspect(file, func(n ast.Node) bool {
+				if candidate, ok := n.(*ast.RangeStmt); ok {
+					loop = candidate
+				}
+				return true
+			})
+			e := Emitter{c: c, p: p}
+			if loop == nil || loop.Tok != token.ASSIGN || !e.ordinaryAnyType(info.TypeOf(loop.Value)) {
+				t.Fatal("control must reach typed ordinary-any assignment")
+			}
+			source, ok := info.TypeOf(loop.X).Underlying().(*types.Slice)
+			if !ok {
+				t.Fatal("control must range a real typed slice")
+			}
+			pos := fs.Position(loop.Value.Pos())
+			defer func() {
+				got, ok := recover().(Reject)
+				if !ok || got.Code != "unsupported" || got.Detail != tc.want ||
+					got.Path != "range-control.go" || got.Line != pos.Line || got.Column != pos.Column {
+					t.Fatalf("range assignment rejection = %#v; want unsupported at %s: %s", got, pos, tc.want)
+				}
+			}()
+			e.rangeAssignmentRHS(loop.Value, source.Elem(), "_grvalue")
+		})
+	}
+}

@@ -12,7 +12,7 @@ const lexicalTestByteRecordFeature = "lexical test byte-slice record"
 // This is an ordinary value representation for private test-local rows,
 // not Go fmt, interface dispatch, or address/escape support. Slice::Clone
 // copies its header while retaining the shared backing and bounds.
-func lexicalTestByteRecordShape(p *Package, s *ast.TypeSpec) (*types.Named, *types.Struct) {
+func lexicalTestRecordHead(p *Package, s *ast.TypeSpec) (*types.Named, *types.Struct) {
 	if s.Assign.IsValid() || s.TypeParams != nil {
 		return nil, nil
 	}
@@ -31,6 +31,14 @@ func lexicalTestByteRecordShape(p *Package, s *ast.TypeSpec) (*types.Named, *typ
 	if r == nil || r.NumFields() == 0 || r.NumFields() > 16 {
 		return nil, nil
 	}
+	return n, r
+}
+
+func lexicalTestByteRecordShape(p *Package, s *ast.TypeSpec) (*types.Named, *types.Struct) {
+	n, r := lexicalTestRecordHead(p, s)
+	if n == nil {
+		return nil, nil
+	}
 	hasSlice := false
 	for i := 0; i < r.NumFields(); i++ {
 		f := r.Field(i)
@@ -44,6 +52,39 @@ func lexicalTestByteRecordShape(p *Package, s *ast.TypeSpec) (*types.Named, *typ
 		}
 	}
 	if !hasSlice {
+		return nil, nil
+	}
+	return n, r
+}
+
+// An exact ordinary pointer handle can be copied in a private row without
+// copying its pointee. Unlike the byte-row path, only an immediate scalar
+// receiver call can project that handle back out of the test-local row.
+func (c *Compiler) lexicalTestPointerRecordShape(p *Package, s *ast.TypeSpec) (*types.Named, *types.Struct) {
+	n, r := lexicalTestRecordHead(p, s)
+	if n == nil {
+		return nil, nil
+	}
+	e := Emitter{c: c, p: p}
+	pointers := 0
+	for i := 0; i < r.NumFields(); i++ {
+		f := r.Field(i)
+		if f.Name() == "_" || f.Embedded() || r.Tag(i) != "" {
+			return nil, nil
+		}
+		if testPrintScalar(f.Type()) != nil {
+			continue
+		}
+		decl := e.ptrElem(f.Type())
+		if decl == nil || decl.Obj().Pkg() != p.Type || e.recursivePointer(f.Type()) != nil {
+			return nil, nil
+		}
+		if _, ok := decl.Underlying().(*types.Struct); !ok {
+			return nil, nil
+		}
+		pointers++
+	}
+	if pointers != 1 {
 		return nil, nil
 	}
 	return n, r
@@ -76,8 +117,14 @@ func (c *Compiler) collectLexicalTestByteRecords() {
 					if g == nil || g.Tok != token.TYPE || len(g.Specs) != 1 {
 						continue
 					}
-					n, r := lexicalTestByteRecordShape(p, g.Specs[0].(*ast.TypeSpec))
-					if n == nil || !(testByteRecordUse{c, p, n, up}).closed(root.Body) {
+					spec := g.Specs[0].(*ast.TypeSpec)
+					n, r := lexicalTestByteRecordShape(p, spec)
+					pointerRow := false
+					if n == nil {
+						n, r = c.lexicalTestPointerRecordShape(p, spec)
+						pointerRow = n != nil
+					}
+					if n == nil || !(testByteRecordUse{c, p, n, up, pointerRow}).closed(root.Body) {
 						continue
 					}
 					if c.lexicalTestByteRecords == nil {
@@ -91,10 +138,11 @@ func (c *Compiler) collectLexicalTestByteRecords() {
 }
 
 type testByteRecordUse struct {
-	c   *Compiler
-	p   *Package
-	row *types.Named
-	up  map[ast.Node]ast.Node
+	c          *Compiler
+	p          *Package
+	row        *types.Named
+	up         map[ast.Node]ast.Node
+	pointerRow bool
 }
 
 func (b testByteRecordUse) rowType(t types.Type) bool {
@@ -139,6 +187,9 @@ func (b testByteRecordUse) stockSort(n *ast.CallExpr) bool {
 func (b testByteRecordUse) captureOK(x ast.Expr) bool {
 	for p := b.up[x]; p != nil; p = b.up[p] {
 		if f, ok := p.(*ast.FuncLit); ok {
+			if b.pointerRow {
+				return false
+			}
 			// A separate adapter must still prove/emit this exact
 			// call. Here we only reserve its storage shape.
 			outer := fixtureOuter(f, b.up)
@@ -257,6 +308,39 @@ func (b testByteRecordUse) rootedInStorage(x ast.Expr) bool {
 	return false
 }
 
+func (b testByteRecordUse) pointerProjection(s *ast.SelectorExpr) bool {
+	ptr, ok := b.p.Info.TypeOf(s).(*types.Pointer)
+	if !ok || !b.rowType(b.p.Info.TypeOf(s.X)) {
+		return true
+	}
+	access := fixtureOuter(s, b.up)
+	method, ok := b.up[access].(*ast.SelectorExpr)
+	if !ok || method.X != access || !b.captureOK(access) {
+		return false
+	}
+	sel := b.p.Info.Selections[method]
+	if sel == nil || sel.Kind() != types.MethodVal || len(sel.Index()) != 1 || !types.Identical(sel.Recv(), ptr) {
+		return false
+	}
+	fn, _ := sel.Obj().(*types.Func)
+	if fn == nil || fn.Pkg() != b.p.Type {
+		return false
+	}
+	sig := fn.Type().(*types.Signature)
+	if !types.Identical(sig.Recv().Type(), ptr) || sig.Variadic() ||
+		sig.Results().Len() != 1 || testPrintScalar(sig.Results().At(0).Type()) == nil {
+		return false
+	}
+	for i := 0; i < sig.Params().Len(); i++ {
+		if testPrintScalar(sig.Params().At(i).Type()) == nil {
+			return false
+		}
+	}
+	slot := fixtureOuter(method, b.up)
+	call, ok := b.up[slot].(*ast.CallExpr)
+	return ok && call.Fun == slot && !call.Ellipsis.IsValid()
+}
+
 func (b testByteRecordUse) closed(root *ast.BlockStmt) bool {
 	valid := true
 	ast.Inspect(root, func(n ast.Node) bool {
@@ -270,6 +354,10 @@ func (b testByteRecordUse) closed(root *ast.BlockStmt) bool {
 		if id, ok := x.(*ast.Ident); ok && b.p.Info.ObjectOf(id) == b.row.Obj() {
 			valid = b.p.Info.Defs[id] == b.row.Obj() || b.typeUse(id)
 			return valid
+		}
+		if sel, ok := x.(*ast.SelectorExpr); ok && b.pointerRow && !b.pointerProjection(sel) {
+			valid = false
+			return false
 		}
 		if addr, ok := x.(*ast.UnaryExpr); ok && addr.Op == token.AND && b.rootedInStorage(addr.X) {
 			valid = false
