@@ -378,6 +378,8 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			}
 		}
 		return e.emitCopyBuffer(n, f), true
+	case "io.TeeReader":
+		return e.emitExampleTeeReader(n), true
 	case "io.ReadFull":
 		adapter = "read_full"
 	case "io.LimitReader":
@@ -515,6 +517,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 		}
 		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)
 		rt, stamp.Provided = c.appendExampleSectionReaderSeek(rt, stamp.Provided)
+		rt, stamp.Provided = c.appendExampleTeeReader(rt, stamp.Provided)
 		rt, stamp.Provided = c.appendStringLimitReader(rt, stamp.Provided)
 		rt = c.emitNativeBufio(rt, top)
 		if p := c.bufioReadFrom; p != nil && p.usedAt.IsValid() {

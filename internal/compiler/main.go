@@ -495,6 +495,8 @@ type Compiler struct {
 	exampleWriteStrings map[*ast.CallExpr]bool
 	exampleCopyStringReaders map[*ast.CallExpr]bool
 	exampleLimitedReaderCopies map[*ast.CallExpr]bool
+	exampleTeeReaders map[*ast.CallExpr]bool
+	usesExampleTeeReader bool
 	exampleSectionReaderCopies map[*ast.CallExpr]bool
 	exampleSectionReaderSeeks map[*ast.CallExpr]int64
 	usesExampleSectionReaderCopy bool
@@ -5944,6 +5946,7 @@ func (c *Compiler) emit() {
 	c.collectExampleSectionReaderCopies()
 	c.collectExampleCopyStringReaders()
 	c.collectExampleLimitedReaderCopies()
+	c.collectExampleTeeReaders()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
 	c.collectScannerExampleStderr()
