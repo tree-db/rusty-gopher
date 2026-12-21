@@ -277,6 +277,10 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			if kind != streamReader && !kind.isWriter() {
 				method = "read_at"
 			}
+		case "Size":
+			if kind == sectionReader {
+				method = "size"
+			}
 		case "Seek":
 			if kind == bytesReader {
 				method = "seek"
@@ -645,6 +649,12 @@ pub fn new_section_reader(inner: ReaderAt, off: i64, n: i64) -> SectionReader {
 }
 
 impl SectionReader {
+    pub fn size(&self) -> i64 {
+        // Go's declared size uses the original bounds, not the live cursor
+        // or how many bytes the underlying ReaderAt can currently supply.
+        self.0.with(|s| s.limit.wrapping_sub(s.base))
+    }
+
     pub fn is_nil(&self) -> bool {
         self.0.is_nil()
     }
