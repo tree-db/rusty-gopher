@@ -10,10 +10,10 @@ printf 'phase\tstatus\n' >"$out/status.tsv"
 finish() {
     local rc=$?
     if [[ -n $work ]] && ! rm -rf -- "$work"; then
-        printf 'cleanup\t1\n' >>"$out/status.tsv"
+        printf 'cleanup\t1\n' >>"$out/status.tsv" || :
         if [[ $rc == 0 ]]; then rc=1; fi
     fi
-    printf 'exit:%s\t%d\n' "$phase" "$rc" >>"$out/status.tsv"
+    printf 'exit:%s\t%d\n' "$phase" "$rc" >>"$out/status.tsv" || :
     if [[ -s "$out/driver.stderr.log" ]]; then cat -- "$out/driver.stderr.log" || :; fi
     exit "$rc"
 }
