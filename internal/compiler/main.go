@@ -437,6 +437,7 @@ type Compiler struct {
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
 	nativeBufioGraph     bool
+	bufioReadFrom        *bufioReadFromPlan
 	byteReaderCapability bool
 	unsignedPointerCompoundOrder bool
 	readerAtRecords      map[*types.Named]bool
@@ -5618,6 +5619,7 @@ func (c *Compiler) emit() {
 	c.collectOrdinaryAnyPackages()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
+	c.collectNativeBufioReadFrom()
 	c.collectByteReaderCapability()
 	c.collectUnsignedPointerCompounds()
 	c.collectRecursiveZeroLocals()

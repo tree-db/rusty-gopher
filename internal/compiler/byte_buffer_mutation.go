@@ -11,7 +11,8 @@ const (
 func (c *Compiler) emitBufferMutation() (string, []string) {
 	var rt string
 	var methods []string
-	if !c.usesByteBufferViews && c.bufferMutation&(bufferRune|bufferTransfer) != 0 {
+	readFrom := c.bufioReadFrom != nil && c.bufioReadFrom.usedAt.IsValid()
+	if !c.usesByteBufferViews && (c.bufferMutation&(bufferRune|bufferTransfer) != 0 || readFrom) {
 		rt += bufferAppendBorrowed
 	}
 	if c.bufferMutation&bufferRune != 0 {
