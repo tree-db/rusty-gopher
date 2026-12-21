@@ -1240,6 +1240,7 @@ jobs:
             ${{ runner.temp }}/bufio-read-from-metadata/
             ${{ runner.temp }}/bufio-read-from-proof/receipt.json
             ${{ runner.temp }}/bufio-read-from-proof/*.stdout
+            ${{ runner.temp }}/bufio-read-from-proof/*.stderr
             ${{ runner.temp }}/bufio-read-from-proof/generated/go2rust-manifest.json
             ${{ runner.temp }}/bufio-read-from-proof/generated/go2rust-stdlib-adapters.json
           retention-days: 14

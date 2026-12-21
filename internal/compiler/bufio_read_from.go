@@ -140,6 +140,11 @@ func (e Emitter) collectFunctionBufioReadFrom(body *ast.BlockStmt) {
 			continue
 		}
 		sink := dest.Args[0]
+		// Only this constructor argument can carry the buffer identity.
+		// An interface local may already have erased it before this call.
+		if !e.isConcreteBufioReadFromSink(info.TypeOf(sink)) {
+			continue
+		}
 		if v := varOf(sink, false); v != nil {
 			if changed[v] {
 				continue
@@ -164,6 +169,12 @@ func (e Emitter) collectFunctionBufioReadFrom(body *ast.BlockStmt) {
 	}
 }
 
+// isConcreteBufioReadFromSink checks the argument's static type. The caller
+// must still prove the local allocation and capacity-private runtime.
+func (e Emitter) isConcreteBufioReadFromSink(t types.Type) bool {
+	return e.readerKind(t) == byteBuffer
+}
+
 func (e Emitter) directBufioReadFrom(call *ast.CallExpr) *ast.SelectorExpr {
 	if call.Ellipsis.IsValid() || len(call.Args) != 1 {
 		return nil
@@ -182,7 +193,7 @@ func (e Emitter) directBufioReadFrom(call *ast.CallExpr) *ast.SelectorExpr {
 
 func (e Emitter) directBufioReadFromBuffer(x ast.Expr, localZero func(ast.Expr) bool) bool {
 	info := e.p.Info
-	if e.readerKind(info.TypeOf(x)) != byteBuffer {
+	if !e.isConcreteBufioReadFromSink(info.TypeOf(x)) {
 		return false
 	}
 	switch x := ast.Unparen(x).(type) {

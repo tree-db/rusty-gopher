@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import subprocess
 
 HERE = Path(__file__).resolve().parent
 BASE = runpy.run_path(str(HERE.parent / "scanner" / "verify.py"))
@@ -16,6 +17,15 @@ module, translate, counterpart, cargo_program = (
 )
 NATIVE_FEATURE = "bufio.Writer.ReadFrom (local bytes.Buffer and strings.Reader)"
 TRACE = "5596d88099fae5d201eb171fb380863350904b370ebe12af2eacbc97c67f8c4e"
+
+
+def run_with_evidence(args, cwd, env, evidence, label):
+    result = subprocess.run([str(arg) for arg in args], cwd=cwd, env=env,
+                            capture_output=True, timeout=125)
+    (evidence / f"{label}.stdout").write_bytes(result.stdout)
+    (evidence / f"{label}.stderr").write_bytes(result.stderr)
+    require(result.returncode == 0, f"{label}: expected exit 0, got {result.returncode}")
+    return result
 
 
 def main():
@@ -63,10 +73,9 @@ def main():
     (source / "main.go").write_bytes(fixture)
     native = out / "go-ordinary"
     run(["go", "build", "-p", "1", "-o", native, "."], source, go_env)
-    oracle = run([native], out / "run", run_env)
+    oracle = run_with_evidence([native], out / "run", run_env, out, "go")
     require(not oracle.stderr and len(oracle.stdout.splitlines()) == 24 and
             sha(oracle.stdout) == TRACE, "ordinary stock Go trace differs")
-    (out / "go.stdout").write_bytes(oracle.stdout)
     generated = out / "generated"
     translate(compiler, source, generated, go_env, "omit")
     counterpart(generated, "main.go", sha(fixture))
@@ -79,17 +88,16 @@ def main():
     for profile in ("debug", "release"):
         flags = ["--release"] if profile == "release" else []
         executable = cargo_program(cargo, ["build", "--offline", "--locked", *flags], generated, rust_env, False)
-        actual = run([executable], out / "run", run_env)
+        actual = run_with_evidence([executable], out / "run", run_env, out, f"rust-{profile}")
         require((actual.stdout, actual.stderr) == (oracle.stdout, oracle.stderr),
                 f"{profile}: translated in-memory transfer differs")
-        (out / f"rust-{profile}.stdout").write_bytes(actual.stdout)
         receipts[profile] = {"rows": len(actual.stdout.splitlines()), "stdout_sha256": sha(actual.stdout)}
     test_name = "go_io::read_from_buffer_controls::readfrom_reuses_consumed_prefix"
     tests = cargo_program(cargo, ["test", "--no-run", "--offline", "--locked"], generated, rust_env, True)
-    compact = run([tests, "--exact", test_name, "--test-threads=1"], out / "run", run_env)
+    compact = run_with_evidence([tests, "--exact", test_name, "--test-threads=1"],
+                                out / "run", run_env, out, "rust-backing-control")
     require(not compact.stderr and b"1 passed; 0 failed" in compact.stdout,
             "ordinary ReadFrom backing-reuse control did not pass")
-    (out / "rust-backing-control.stdout").write_bytes(compact.stdout)
     report = {
         "scope": "authored ordinary in-memory holdout; not original stock example coverage",
         "cases": 7, "compiler_sha256": sha(compiler.read_bytes()), "source_sha256": sha(fixture),
