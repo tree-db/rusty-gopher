@@ -310,6 +310,7 @@ type Compiler struct {
 	orderedSliceReadOrder  bool
 	orderedSliceCallees    map[*types.Func]bool
 	usesSortedSliceCheck   bool
+	usesSortedSliceComparator bool
 	usesOrderedSliceSearch bool
 
 	usesRuneScalarText, usesRuneSliceText bool
@@ -452,6 +453,8 @@ type Compiler struct {
 	usesOrderedSort      bool
 	usesSlicesEqual      bool
 	usesSlicesPredicate  bool
+	slicesDeleteFuncCalls map[*ast.CallExpr]*types.Slice
+	usesSlicesDeleteFunc bool
 	usesSlicesGrow       bool
 	usesStringCopy       bool
 	usesUnsignedNegation bool
@@ -5710,6 +5713,7 @@ func (c *Compiler) emit() {
 	c.collectLocalRuneSlices()
 	c.collectLocalRuneSwapSnapshots()
 	c.collectOrderedSliceReadOrder()
+	c.collectSlicesDeleteFunc()
 	c.collectByteCountOrder()
 	c.collectLocalUnsignedArrays()
 	c.collectNumericUintptrOrder()
