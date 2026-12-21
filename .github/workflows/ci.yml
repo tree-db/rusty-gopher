@@ -682,6 +682,20 @@ jobs:
           path: ${{ runner.temp }}/camelcase-evidence
           retention-days: 14
           if-no-files-found: error
+      - name: Verify stock Scanner word-count example and ordinary Unicode inputs
+        id: verify-scanner-words
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/scanner/verify-words.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/scanner-words-proof"
+      - name: Archive Scanner word-count receipts
+        if: steps.verify-scanner-words.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scanner-words-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scanner-words-proof/receipt.json
+            ${{ runner.temp }}/scanner-words-proof/*.stdout
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify typed Scanner on an unchanged stock bufio Example
         id: verify-typed-scanner
         timeout-minutes: 6
