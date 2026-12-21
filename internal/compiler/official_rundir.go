@@ -57,6 +57,10 @@ var officialRundirCases = map[string][][]rundirFile{
 		{{"a2.go", "a2", "test/a2", "2044913b6638837c393c5e9ae903ebe816b5eaf6b22ac06e29470c6d17d22a70"}},
 		{{"main.go", "main", "main", "eb17d828f82ee10b501329c741b2b8842390bbca732055e764c71541841d7bb9"}},
 	},
+	"mapimp": {
+		{{"a.go", "a", "test/a", "d9dfe22b24f37f9c13deba535fbf9d8678d90c19a8f3badb6ffdf599eedfa38c"}},
+		{{"main.go", "main", "main", "5374640d71e85320865712051c73795a107d26b07d580f74b9d2541b8088c95a"}},
+	},
 	"minimp": {
 		{{"a.go", "a", "test/a", "fc647360c3a9cdef19a450e3eea38c1c207f7710b8925abf8f9bb1ffb389a8a3"}},
 		{{"main.go", "main", "main", "5b4e81937a100b95562e4c2fc98df267f583d9a4d52e24332a76bec328b7d0a0"}},
@@ -73,6 +77,12 @@ var officialRundirCases = map[string][][]rundirFile{
 }
 
 type rundirFile struct{ name, pkg, id, digest string }
+
+func officialRundirStockImport(caseName, request string) bool {
+	// Only the byte-pinned mapper assertions need these two additional
+	// direct stock imports. Other source inventories keep the same roots.
+	return request == "fmt" || caseName == "mapimp" && (request == "reflect" || request == "strconv")
+}
 
 func rundirRead(path, digest string) []byte {
 	info, err := os.Lstat(path)
@@ -100,7 +110,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select dedup, factimp, issue48094, issue49524, issue50121b, issue50552, issue50598, minimp, valimp, or structinit")
+		fail("official-rundir", "select dedup, factimp, issue48094, issue49524, issue50121b, issue50552, issue50598, mapimp, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -156,7 +166,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 		fail("official-rundir", "unexpected active source inventory")
 	}
 	c := &Compiler{root: root, workspaceOff: true, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, officialRundir: true, officialRundirCase: name, officialRundirInputs: map[string][]byte{}}
-	externalFmt := false
+	stockImports := map[string]bool{}
 	for _, group := range groups {
 		q := &Package{GoPackage: GoPackage{ImportPath: group[0].id, Name: group[0].pkg, Dir: dir, ImportMap: map[string]string{}, DepOnly: group[0].id != "main"}}
 		for _, file := range group {
@@ -178,8 +188,8 @@ func loadOfficialRundir(src, name string) *Compiler {
 					q.Imports = append(q.Imports, request)
 					continue
 				}
-				if request == "fmt" {
-					externalFmt = true
+				if officialRundirStockImport(name, request) {
+					stockImports[request] = true
 					q.Imports = append(q.Imports, request)
 					continue
 				}
@@ -194,8 +204,15 @@ func loadOfficialRundir(src, name string) *Compiler {
 		c.pkgs[q.ImportPath] = q
 	}
 	exports := make(map[string]string)
-	if externalFmt {
-		dec := json.NewDecoder(bytes.NewReader(goCmd("list", "-buildvcs=false", "-deps", "-export", "-json", "fmt")))
+	if len(stockImports) != 0 {
+		var stockRoots []string
+		for _, path := range []string{"fmt", "reflect", "strconv"} {
+			if stockImports[path] {
+				stockRoots = append(stockRoots, path)
+			}
+		}
+		args := append([]string{"list", "-buildvcs=false", "-deps", "-export", "-json"}, stockRoots...)
+		dec := json.NewDecoder(bytes.NewReader(goCmd(args...)))
 		for {
 			var row GoPackage
 			err := dec.Decode(&row)
@@ -215,6 +232,11 @@ func loadOfficialRundir(src, name string) *Compiler {
 			}
 			exports[row.ImportPath] = row.Export
 			c.noteAuditedStdlibOrigin(&row)
+		}
+		for _, path := range stockRoots {
+			if exports[path] == "" {
+				fail("official-rundir", "missing requested standard export: "+path)
+			}
 		}
 		c.standardFmtErrors = exports["fmt"] != ""
 	}

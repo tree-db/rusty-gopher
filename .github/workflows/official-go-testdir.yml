@@ -23,6 +23,7 @@ on:
       - 'scripts/verify/verify-typed-map-callback.py'
       - 'scripts/verify/verify-stock-slices-compact.py'
       - 'scripts/verify/verify-stock-typeparam-map.py'
+      - 'scripts/verify/verify-stock-typeparam-mapimp.py'
       - 'scripts/verify/verify-method-expression-init.sh'
       - 'oracle/method-expression-init/**'
       - 'scripts/verify/verify-readable-private-bridge.sh'
@@ -190,6 +191,12 @@ jobs:
             --revision "$(git --no-replace-objects rev-parse HEAD)" \
             --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-map.log" || failed=1
+          # Separate untouched relative-import original; no fixed-census changes.
+          python3 -IB scripts/verify/verify-stock-typeparam-mapimp.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/typeparam-mapimp" \
+            --revision "$(git --no-replace-objects rev-parse HEAD)" \
+            --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-mapimp.log" || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
