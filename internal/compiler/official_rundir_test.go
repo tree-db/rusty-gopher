@@ -23,7 +23,7 @@ func TestOfficialRundirCanonicalImports(t *testing.T) {
 	if _, err := os.Stat(root); os.IsNotExist(err) {
 		t.Skip("requires the pinned Go source/test tree")
 	}
-	for _, caseName := range []string{"aliasimp", "minimp", "valimp", "structinit", "issue49524", "factimp", "issue48094", "dedup", "issue50121b", "issue50552", "issue50598"} {
+	for _, caseName := range []string{"aliasimp", "minimp", "valimp", "structinit", "issue49524", "factimp", "issue48094", "dedup", "issue50121b", "issue50552", "issue50598", "issue51250a", "mapimp"} {
 		t.Run(caseName, func(t *testing.T) {
 			c := loadOfficialRundir(root, caseName)
 			if caseName == "issue48094" {
@@ -46,6 +46,24 @@ func TestOfficialRundirCanonicalImports(t *testing.T) {
 							t.Fatalf("wrong checked layout operation for %s: want %d", f.Name, want)
 						}
 					}
+				}
+			}
+			if caseName == "mapimp" {
+				p := c.pkgs["main"]
+				want := map[string]bool{"fmt": true, "reflect": true, "strconv": true}
+				for _, spec := range p.Files[0].Imports {
+					path := strings.Trim(spec.Path.Value, "\"")
+					if path == "./a" {
+						continue // The relative binding is checked below.
+					}
+					imported, ok := p.Info.Implicits[spec].(*types.PkgName)
+					if !want[path] || !ok || imported.Imported().Path() != path || c.pkgs[path] != nil {
+						t.Fatalf("wrong stock export binding for %s", path)
+					}
+					delete(want, path)
+				}
+				if len(want) != 0 || !c.standardFmtErrors {
+					t.Fatalf("missing checked stock export roots: %v", want)
 				}
 			}
 			if len(c.pkgs) != len(officialRundirCases[caseName]) {
@@ -94,7 +112,7 @@ func TestOfficialRundirRejectsModifiedBytesAndExtraCase(t *testing.T) {
 		diagnostic string
 	}{
 		{func() { rundirRead(path, officialRundirCases["valimp"][0][0].digest) }, "pinned source differs: a.go"},
-		{func() { loadOfficialRundir(".", "listimp") }, "select aliasimp, dedup, factimp, issue48094, issue49524, issue50121b, issue50552, issue50598, minimp, valimp, or structinit"},
+		{func() { loadOfficialRundir(".", "listimp") }, "select aliasimp, dedup, factimp, issue48094, issue49524, issue50121b, issue50552, issue50598, issue51250a, mapimp, minimp, valimp, or structinit"},
 	} {
 		func() {
 			defer func() {

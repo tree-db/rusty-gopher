@@ -180,6 +180,7 @@ type Compiler struct {
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
 	recursiveScalarAny bool
+	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
 	usesOrdinaryAnyNilComparison bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
@@ -1413,6 +1414,7 @@ type Emitter struct {
 	pathDotParam *types.Var
 	checkedPointerValueMethods bool
 	mutableRecordEmission bool
+	mutableScalarFieldEmission bool
 	pureCursor *pureByteCursor
 	borrowedByteLeaf *borrowedByteLeafRange
 
@@ -5619,6 +5621,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		prefix = "pub(crate) fn "
 	}
 	if e.c.rustLayout != nil && !fn.Exported() && !(e.p.Name == "main" && f.Name.Name == "main") { prefix = "pub(super) fn " }
+	if e.mutableScalarFieldEmission && f.Doc != nil {
+		for _, comment := range f.Doc.List {
+			if comment.Text == "//go:noinline" {
+				prefix = "#[inline(never)]\n" + prefix
+				break
+			}
+		}
+	}
 	if isHarness {
 		prefix = "#[test]\nfn "
 		if e.benchmark != nil {
@@ -5717,6 +5727,7 @@ func allowedImport(v string) bool {
 func (c *Compiler) emit() {
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
+	c.sealedNominal = c.planSealedNominalSwitches()
 	c.collectOrdinaryAnyPackages()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
@@ -5968,7 +5979,7 @@ func (c *Compiler) emit() {
 	}
 	if len(c.ordinaryAnyPackages) > 0 && !c.recursiveScalarAny {
 		top.WriteString("pub mod go_closed_any;\n")
-		c.files["src/go_closed_any.rs"] = recursiveScalarAnyRuntime()
+		c.files["src/go_closed_any.rs"] = c.ordinaryAnyRuntime()
 	}
 	c.emitNativeEpoch(&top)
 	c.emitLocalSwitchClock(&top)
