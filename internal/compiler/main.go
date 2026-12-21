@@ -56,6 +56,8 @@ type Package struct {
 type Compiler struct {
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
+	stringSliceSprintfCalls map[*ast.CallExpr]bool
+	usesStringSliceSprintf bool
 	parallelIntSliceRows map[*ast.AssignStmt]bool
 	zeroFieldWordMethods map[*types.Func]*zeroFieldWordMethod
 	zeroFieldWordGlobals map[*types.Var]*ast.CompositeLit
@@ -571,6 +573,7 @@ type Compiler struct {
 
 	usesByteReader, usesSeededByteBuffer    bool
 	usesBinaryReadUvarint, usesBinaryVarint bool
+	usesSignedBinaryVarint bool
 	usesBitsLen64                           bool
 	usesRotate64                            bool
 	usesRotate32                            bool
@@ -1816,6 +1819,9 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if decl := e.closedBoxDecl(a); decl != "" {
+		return decl
+	}
 	if a.Assign.IsValid() {
 		t := e.p.Info.Defs[a.Name].Type()
 		if e.recursiveRecord(t) != nil || e.recursivePointer(t) != nil {
@@ -3375,6 +3381,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
+					case "encoding/binary.Write":
+						return e.fixedScalarBinaryWrite(n, sel, pkg.Imported())
 					case "math.Abs", "math.Inf", "math.Min", "math.Max", "math.Hypot", "math.Sqrt", "math.Remainder", "math.Nextafter", "math.Sin", "math.Cos", "math.Tan", "math.Asin", "math.Atan":
 						fn, ok := info.Uses[sel.Sel].(*types.Func)
 						if !ok || fn.Pkg() != pkg.Imported() {
@@ -3462,6 +3470,17 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						e.checkSiblingTrapOrder(n.Args, "ChecksumIEEE argument mixes calls with potentially trapping operands")
 						adapter = "checksum_ieee"
 						e.c.usesChecksumIEEE = true
+					case "encoding/binary.PutVarint", "encoding/binary.Varint":
+						fn, ok := info.Uses[sel.Sel].(*types.Func)
+						if !ok || fn.Pkg() != pkg.Imported() || pkg.Imported().Scope().Lookup(fn.Name()) != fn {
+							e.reject(n, "wrong typed origin for signed binary varint adapter")
+						}
+						adapter = "varint"
+						if fn.Name() == "PutVarint" {
+							e.checkSiblingTrapOrder(n.Args, "PutVarint arguments mix calls with potentially trapping operands")
+							adapter = "put_varint"
+						}
+						e.c.usesBinaryVarint, e.c.usesSignedBinaryVarint = true, true
 					case "encoding/binary.PutUvarint":
 						adapter = "put_uvarint"
 						e.c.usesBinaryVarint = true
@@ -5835,6 +5854,7 @@ func (c *Compiler) emit() {
 	c.collectStaticNominalStringMaps()
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
+	c.collectOrdinaryStringSliceSprintf()
 	c.collectTerminalIntegerPanics()
 	c.collectImmediateScalarStringPanics()
 	c.collectImmediateScalarVoidOrder()
