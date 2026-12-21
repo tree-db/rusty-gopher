@@ -2277,6 +2277,81 @@ jobs:
             ${{ runner.temp }}/gbe-readable-multiple-returns/proof/generated/
           retention-days: 14
           if-no-files-found: error
+      - name: Prepare named-worker proof provenance
+        id: prepare_named_scalar_worker
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$(mktemp -d "$RUNNER_TEMP/named-scalar-worker-proof.XXXXXXXX")"
+          printf 'evidence=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          commit="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$commit" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+      - name: Check out the unchanged named-worker lesson
+        id: checkout_named_scalar_worker
+        if: ${{ !cancelled() && steps.prepare_named_scalar_worker.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: HuXn-WebDev/Golang-Complete-Course
+          ref: 9b50fe03ea8507d105a5a6ac46d46173da6b188c
+          path: .ci-inputs/huxn-named-worker
+          persist-credentials: false
+          sparse-checkout: /3. Advance/4. Channels/1. simple-example.go
+          sparse-checkout-cone-mode: false
+      - name: Replay the unchanged HuXn named worker and independent snapshot control
+        id: verify_named_scalar_worker
+        if: ${{ !cancelled() && steps.prepare_named_scalar_worker.outcome == 'success' && steps.checkout_named_scalar_worker.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: bash
+        env:
+          EVIDENCE: ${{ steps.prepare_named_scalar_worker.outputs.evidence }}
+        run: |
+          set -euo pipefail
+          checkout=".ci-inputs/huxn-named-worker"
+          source="3. Advance/4. Channels/1. simple-example.go"
+          revision="$(git -C "$checkout" rev-parse HEAD)"
+          test "$revision" = 9b50fe03ea8507d105a5a6ac46d46173da6b188c
+          blob="$(git -C "$checkout" rev-parse "$revision:$source")"
+          test "$blob" = 03b821dfe95161508b529eaba4857e166b4c43f9
+          printf 'repository=HuXn-WebDev/Golang-Complete-Course\nrevision=%s\nsource=%s\nsource_git_blob=%s\n' \
+            "$revision" "$source" "$blob" >"$EVIDENCE/NAMED-SOURCE.txt"
+          scratch="$(mktemp -d "$RUNNER_TEMP/named-scalar-worker-run.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          rc=0
+          # Keep source and generated code, including raw compiler diagnostics, out of public logs and artifacts.
+          TMPDIR="$scratch" GOTMPDIR="$scratch" python3 -IB scripts/verify/verify-named-worker.py \
+            "$RUNNER_TEMP/go2rust" "$checkout/$source" "$EVIDENCE/named-worker.json" \
+            >"$scratch/verifier.stdout" 2>"$scratch/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$EVIDENCE/verifier.status"
+          printf 'Named-worker evidence verifier exit: %s\n' "$rc"
+          exit "$rc"
+      - name: Record named-worker proof step outcomes
+        if: ${{ !cancelled() && steps.prepare_named_scalar_worker.outputs.evidence != '' }}
+        shell: bash
+        env:
+          EVIDENCE: ${{ steps.prepare_named_scalar_worker.outputs.evidence }}
+          PREPARE_OUTCOME: ${{ steps.prepare_named_scalar_worker.outcome }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout_named_scalar_worker.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify_named_scalar_worker.outcome }}
+        run: |
+          printf 'prepare=%s\ncheckout=%s\nreplay=%s\n' \
+            "$PREPARE_OUTCOME" "$CHECKOUT_OUTCOME" "$VERIFY_OUTCOME" >"$EVIDENCE/steps.txt"
+      - name: Archive only named-worker proof receipts
+        if: ${{ !cancelled() && steps.prepare_named_scalar_worker.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: named-worker-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.prepare_named_scalar_worker.outputs.evidence }}/PROVENANCE.txt
+            ${{ steps.prepare_named_scalar_worker.outputs.evidence }}/NAMED-SOURCE.txt
+            ${{ steps.prepare_named_scalar_worker.outputs.evidence }}/verifier.status
+            ${{ steps.prepare_named_scalar_worker.outputs.evidence }}/steps.txt
+            ${{ steps.prepare_named_scalar_worker.outputs.evidence }}/named-worker.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Qualify original zero-sized channels and compile-only admission
         id: verify_zero_channel
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
