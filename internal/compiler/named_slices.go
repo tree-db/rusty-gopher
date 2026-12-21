@@ -52,6 +52,7 @@ func (e Emitter) namedByteSnapshot(src, dst types.Type) bool {
 }
 
 func (c *Compiler) collectNamedSliceCastOrder() {
+	c.collectNamedTextElementSnapshots()
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		e := Emitter{c: c, p: p}

@@ -358,6 +358,18 @@ jobs:
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Replay official named byte and rune slice text conversions
+        id: verify-named-element-text
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/verify-official-named-element-text.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-named-element-text"
+      - name: Archive named element text original and replay
+        if: always() && (steps.verify-named-element-text.outcome == 'success' || steps.verify-named-element-text.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-named-element-text-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-named-element-text
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify the complete stock ASCII helper originals
         id: verify-stock-ascii
         timeout-minutes: 4

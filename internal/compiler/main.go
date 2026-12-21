@@ -219,6 +219,7 @@ type Compiler struct {
 	usesNumericWordRecord    bool
 	usesSliceHeaderCast      bool
 	namedSliceCastOrder      bool
+	namedTextElementSnapshots map[*ast.CallExpr]bool
 	usesGroupedZeroGlobals   bool
 	numericWordRecordOrder   bool
 	groupedZeroGlobalOrder   bool
@@ -3200,6 +3201,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				return "crate::go_string::local_runes_from_string(" + e.eval(input, types.Typ[types.String]) + ")"
 			}
 			if code, ok := e.runeTextConversion(n); ok {
+				return code
+			}
+			if code := e.emitNamedTextElementSnapshot(n); code != "" {
 				return code
 			}
 			if input := e.c.returnedRuneBytes[n]; input != nil {
