@@ -421,6 +421,7 @@ type Compiler struct {
 	taggedByteErrorOrder bool
 	indexedByteReads     map[*ast.CallExpr]bool
 	usesReadAll          bool
+	usesStringLimitReader bool
 	usesDirectBufferedReadAll bool
 	usesStringRepeat     bool
 	usesUnicodeLower     bool
@@ -481,6 +482,7 @@ type Compiler struct {
 	exampleStdoutUses map[*ast.Ident]bool
 	exampleWriteStrings map[*ast.CallExpr]bool
 	exampleCopyStringReaders map[*ast.CallExpr]bool
+	exampleLimitedReaderCopies map[*ast.CallExpr]bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
@@ -2956,6 +2958,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return out
 		}
 		if out := e.exampleCopyStringReaderCall(n); out != "" {
+			return out
+		}
+		if out := e.exampleLimitedReaderCopyCall(n); out != "" {
 			return out
 		}
 		if out, ok := e.readerCall(n); ok {
@@ -5853,6 +5858,7 @@ func (c *Compiler) emit() {
 	c.collectExampleStreamCloses()
 	c.collectExampleWriteStrings()
 	c.collectExampleCopyStringReaders()
+	c.collectExampleLimitedReaderCopies()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
 	c.collectScannerExampleStderr()

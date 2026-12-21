@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"strings"
 	"testing"
 )
 
@@ -87,4 +88,104 @@ func TestClosedEntrySliceSumGuardPhases(t *testing.T) {
 	if f == nil || f.label != closedSliceSumFeature {
 		t.Fatal("emitted specialization did not activate the byte capacity guard")
 	}
+}
+
+
+// Check the compiler's admission passes on typed ordinary source without
+// invoking the translator, emitting code, or executing any input function.
+func closedSliceSumGateFixture(t *testing.T, extra string) (*Compiler, *Package, *ast.File) {
+	t.Helper()
+	const fold = `package main
+
+func Fold[T interface{ int | float64 }](values []T) T {
+	var total T
+	for _, item := range values {
+		total = total + item
+	}
+	return total
+}
+
+func through(values []int) int { return Fold(values) }
+func main() {}
+`
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "slice_sum_gates.go", fold+extra, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types:      make(map[ast.Expr]types.TypeAndValue),
+		Defs:       make(map[*ast.Ident]types.Object),
+		Uses:       make(map[*ast.Ident]types.Object),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+		Instances:  make(map[*ast.Ident]types.Instance),
+	}
+	files := []*ast.File{file}
+	typ, err := new(types.Config).Check("command-line-arguments", fs, files, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Package{GoPackage: GoPackage{ImportPath: typ.Path(), Name: typ.Name()}, Type: typ, Info: info, Files: files}
+	c := &Compiler{root: ".", fs: fs, pkgs: map[string]*Package{typ.Path(): p},
+		entryFile: &entryFileSelection{}, genericContext: types.NewContext()}
+	return c, p, file
+}
+
+func requireClosedSliceSumGuardRejection(t *testing.T, detail string, check func()) {
+	t.Helper()
+	defer func() {
+		got, ok := recover().(Reject)
+		if !ok || got.Code != "unsupported" || got.Line <= 0 || !strings.Contains(got.Detail, detail) {
+			t.Fatalf("expected compiler-owned guard %q, got %#v", detail, got)
+		}
+	}()
+	check()
+}
+
+func TestClosedEntrySliceSumChecksEnclosingOrder(t *testing.T) {
+	// The index is in range: only the conservative enclosing sibling
+	// checker is exercised. The helper hides the selected fold call.
+	c, p, file := closedSliceSumGateFixture(t, `
+func receive(b byte, total int) {}
+func inRange() {
+	text := "sample"
+	index := 0
+	values := []int{4, 9}
+	receive(text[index], through(values))
+}
+`)
+	caller := file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
+	check := func() { (Emitter{c: c, p: p}).checkMapOrder(caller.Body) }
+	check()
+	c.collectGenericCalls()
+	if !c.plannedClosedSliceSum || len(c.genericCalls) != 1 {
+		t.Fatalf("expected one installed fold site; got %d", len(c.genericCalls))
+	}
+	requireClosedSliceSumGuardRejection(t, closedSliceSumFeature+" graph mixes calls with potentially trapping operands", check)
+}
+
+func TestClosedEntrySliceSumChecksEmittedCapacity(t *testing.T) {
+	// A local copy whose length is read has valid Go behavior. No
+	// capacity observation, output, or Go/Rust program execution occurs.
+	c, _, _ := closedSliceSumGateFixture(t, `
+func bytesLength(s string) int {
+	copyOfText := []byte(s)
+	return len(copyOfText)
+}
+`)
+	c.collectGenericCalls()
+	c.checkDynamicByteCapacity()
+	// Stand in for the post-emission marker without generating Rust.
+	c.emittedClosedSliceSum = true
+	requireClosedSliceSumGuardRejection(t,
+		"dynamic string-to-byte conversion may expose unmodeled slice capacity in a graph using "+closedSliceSumFeature,
+		c.checkDynamicByteCapacity)
+
+	// Existing contents-only direct length remains admitted by the same gate.
+	c, _, _ = closedSliceSumGateFixture(t, `
+func bytesLength(s string) int { return len([]byte(s)) }
+`)
+	c.collectGenericCalls()
+	c.emittedClosedSliceSum = true
+	c.checkDynamicByteCapacity()
 }
