@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'audits/go-testdir-run/**'
+      - 'scripts/verify/verify-stock-slices-clip.py'
       - 'internal/compiler/**'
       - 'scripts/verify/verify-official-go-three-followups.sh'
       - 'scripts/verify/verify-lexical-integer-ranges.sh'
@@ -74,6 +75,7 @@ jobs:
           bash scripts/verify/verify-eager-scalar-pointer-aliases.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-named-slice-header-box.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-ordered-scalar-command.sh "$RUNNER_TEMP/go2rust" || failed=1
+          python3 -IB scripts/verify/verify-stock-slices-clip.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slices-clip" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-clip.log" || failed=1
           bash scripts/verify/verify-official-compos-controls.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-ordinary-closed-any.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/ordinary-closed-any" || failed=1
           bash scripts/verify/verify-private-package-strings.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/private-package-strings" || failed=1
