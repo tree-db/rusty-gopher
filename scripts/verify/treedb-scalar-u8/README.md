@@ -26,8 +26,8 @@ python3 -IB scripts/verify/treedb-scalar-u8/verify.py \
 The command runs offline. The output directory must not exist. It contains
 the source slice, generated crate, original-unit diagnostic, mutation, and
 per-input expected/Go/debug/release scores. The three-file result uses the
-explicit Go 1.26.3 Linux/amd64 v1 heap/purego profile. Rust runs with an empty
-PATH. The external Rust consumer names the generated alias itself.
+explicit Go 1.26.3 Linux/amd64 v1 heap/purego profile. Cargo builds offline with only pinned Rust tools and linker tools on PATH, a
+fresh home, and no Go. Rust executables run with an empty PATH. The external Rust consumer names the generated alias itself.
 
 The deterministic 742-record tape covers every single-byte query code,
 extreme vectors, repeated rows, and dimensions up to 257. The independent

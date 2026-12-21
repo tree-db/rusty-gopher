@@ -104,9 +104,29 @@ def main():
     empty = work / "empty-path"
     empty.mkdir()
 
+    # Build as well as execute without Go. Do not pass the stock-Go caller's
+    # PATH, environment wrappers, Cargo configuration or shared target cache.
+    tool_dir = work / "rust-tools"
+    tool_dir.mkdir()
+    home = work / "native-home"
+    home.mkdir()
+    sysroot = Path(run("rust-sysroot", ["rustc", "--print", "sysroot"]).stdout.decode().strip())
+    for name in ("cargo", "rustc", "rustdoc"):
+        (tool_dir / name).symlink_to((sysroot / "bin" / name).resolve(strict=True))
+    for name in ("cc", "gcc", "ld", "as", "ar"):
+        host_tool = shutil.which(name, path=env["PATH"])
+        require(host_tool, f"missing linker tool {name}")
+        (tool_dir / name).symlink_to(Path(host_tool).resolve(strict=True))
+    build_env = {"PATH": str(tool_dir), "HOME": str(home), "CARGO_HOME": str(home / "cargo"),
+                 "CARGO_BUILD_JOBS": "1", "CARGO_INCREMENTAL": "0"}
+    require(shutil.which("go", path=build_env["PATH"]) is None, "Go on native build PATH")
+    require(run("isolated-rust-version", ["rustc", "--version"], environ=build_env).stdout.decode().strip()
+            == rust, "isolated compiler differs from pinned Rust")
+    run("isolated-cargo-version", ["cargo", "--version"], environ=build_env)
+
     def probe(tag, directory, release):
         run(tag+"-build", ["cargo", "build", "--example", "probe", "--locked", "--offline",
-                           *(["--release"] if release else [])], directory)
+                           *(["--release"] if release else [])], directory, environ=build_env)
         path = directory / "target" / ("release" if release else "debug") / "examples/probe"
         return run(tag, [path], data=tape, environ={"PATH": str(empty)}).stdout
 
@@ -127,6 +147,7 @@ def main():
     require(len(different.splitlines()) == 742 and changed == 742, "center mutation escaped")
     report = {"upstream": PIN, "go": gov, "rust": rust, "stock_tests_passed": sorted(ROOTS),
               "original_rust_unit_status": diagnosis, "profile": "purego heap", "native_profiles": ["debug", "release"],
+              "build_tools": sorted(p.name for p in tool_dir.iterdir()), "runtime_path_empty": True,
               "corpus": 742, "result_sha256": sha(expected), "mutant_mismatches": changed}
     (work / "result.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report))

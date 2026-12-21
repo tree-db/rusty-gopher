@@ -21,6 +21,17 @@
     "debug",
     "release"
   ],
+  "build_tools": [
+    "ar",
+    "as",
+    "cargo",
+    "cc",
+    "gcc",
+    "ld",
+    "rustc",
+    "rustdoc"
+  ],
+  "runtime_path_empty": true,
   "corpus": 742,
   "result_sha256": "48fb000c03d0293eb0e36286a7e35ac0fafb646250ca0b4c0ebe80535f1d10c7",
   "mutant_mismatches": 742
