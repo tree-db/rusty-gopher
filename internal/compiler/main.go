@@ -494,6 +494,9 @@ type Compiler struct {
 	anonProduction                  map[string]bool
 	usesJSON                        bool
 	usesSearch, usesJoin            bool
+	standardSortFind                bool
+	sortFindCalls                   map[*ast.CallExpr]*ast.FuncLit
+	usesSortFind                    bool
 	usesContains                    bool
 	stringScans                     stringScans
 	usesBorrowedRuneCount           bool
@@ -1124,6 +1127,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 				c.stockNativeFlag = true
 			case "bytes":
 				c.stockFreshFormatBytes = true
+			case "sort":
+				c.standardSortFind = true
 			case "fmt":
 				c.standardFmtErrors = true
 			case "bufio":
@@ -2929,6 +2934,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if id := e.c.standardOrderedSliceRead(e.p, n); id != nil {
 			return e.emitOrderedSliceRead(n, id)
+		}
+		if compare := e.c.sortFindCalls[n]; compare != nil {
+			return e.emitSortFindCall(n, compare)
 		}
 		if code := e.mapsCloneCall(n); code != "" {
 			return code
@@ -5723,6 +5731,7 @@ func (c *Compiler) emit() {
 	c.collectLocalRuneSlices()
 	c.collectLocalRuneSwapSnapshots()
 	c.collectOrderedSliceReadOrder()
+	c.collectSortFindCalls()
 	c.collectSlicesDeleteFunc()
 	c.collectByteCountOrder()
 	c.collectLocalUnsignedArrays()
@@ -6543,6 +6552,7 @@ func (c *Compiler) emit() {
 	}
 	c.emitExactSlices(&top)
 	c.emitSortInterface(&top)
+	c.emitSortFind(&top)
 	c.emitStringCursors(&top)
 	c.emitBytealg(&top)
 	c.emitUTF8RuneCodecs(&top)
