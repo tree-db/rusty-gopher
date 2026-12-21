@@ -846,6 +846,25 @@ jobs:
           path: ${{ steps.verify-lz4-checksum.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Check out the pinned original xstrings package
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: huandu/xstrings
+          ref: 1040c040a86302c5a4de066f5653bccdff2ecd2f
+          path: .ci-inputs/xstrings
+          persist-credentials: false
+      - name: Replay the unchanged xstrings TestLeftJustify
+        id: verify-xstrings-positive
+        timeout-minutes: 6
+        run: bash scripts/verify/verify-xstrings-left-justify.sh "$RUNNER_TEMP/go2rust" ".ci-inputs/xstrings" "$RUNNER_TEMP/xstrings-left-justify"
+      - name: Archive the xstrings original and Go-free test proof
+        if: always() && (steps.verify-xstrings-positive.outcome == 'success' || steps.verify-xstrings-positive.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: xstrings-left-justify-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/xstrings-left-justify
+          retention-days: 14
+          if-no-files-found: error
       - name: Check out exact TreeDB page sources
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
