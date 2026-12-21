@@ -2520,6 +2520,214 @@ jobs:
           path: ${{ runner.temp }}/stock-io-multiwriter-builder-fanout-evidence/
           retention-days: 14
           if-no-files-found: error
+      - name: Qualify original zero-sized channels and compile-only admission
+        id: verify_zero_channel
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/zero-channel-evidence"
+          stock_evidence="$RUNNER_TEMP/zero-channel-stock-evidence"
+          mkdir -m 700 -- "$evidence" "$stock_evidence"
+          work="$(mktemp -d "$RUNNER_TEMP/zero-channel.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -- "$work/driver" "$work/tmp"
+          export TMPDIR="$work/tmp"
+          go="$(realpath -- "$(command -v go)")"
+          rust="$(rustc --print sysroot)/bin"
+          positive=scripts/verify/verify-zero-channel.py
+          admission=scripts/verify/verify-zero-channel-admission.py
+          stock="$(dirname -- "$(dirname -- "$go")")/test/chan/zerosize.go"
+          stock_blob="$(git hash-object --no-filters -- "$stock")"
+          stock_sha="$(sha256sum -- "$stock" | cut -d ' ' -f 1)"
+          positive_blob="$(git hash-object --no-filters -- "$positive")"
+          admission_blob="$(git hash-object --no-filters -- "$admission")"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$(git --no-replace-objects rev-parse HEAD)" "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
+            "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+          printf 'stock=golang/go@2dc996f71b0ebafb77e64433e58333e049488a3c:test/chan/zerosize.go\nstock_blob=%s\nstock_sha256=%s\npositive_verifier_blob=%s\nadmission_verifier_blob=%s\n' \
+            "$stock_blob" "$stock_sha" "$positive_blob" "$admission_blob" >>"$evidence/provenance.txt"
+          test "$stock_blob" = 50aca857cbed5f049c6ea6176d691da8caaae7ce
+          test "$stock_sha" = 690f0d35dac9b6643165724c29f0b2176a4dae8977f30ce73c2457588d265a51
+          test "$positive_blob" = 313a62923e139693c0339ecd770487eef3e064e8
+          test "$admission_blob" = 6eb4473dd1797e2956e17badfe6865fdd674d7f7
+          bsd_blob="$(git --no-replace-objects rev-parse 'HEAD:oracle/entry-file/LICENSE-Go-Website')"
+          test "$bsd_blob" = 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4
+          git --no-replace-objects cat-file blob "$bsd_blob" >"$stock_evidence/LICENSE"
+          test "$(sha256sum -- "$stock_evidence/LICENSE" | cut -d ' ' -f 1)" = 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad
+          cp -- "$stock" "$stock_evidence/zerosize.go.source"
+          test "$(sha256sum -- "$stock_evidence/zerosize.go.source" | cut -d ' ' -f 1)" = "$stock_sha"
+          printf 'source=golang/go@2dc996f71b0ebafb77e64433e58333e049488a3c:test/chan/zerosize.go\nsource_blob=%s\nsource_sha256=%s\nbsd_notice_blob=%s\nstaged_name=main.go\n' \
+            "$stock_blob" "$stock_sha" "$bsd_blob" >"$stock_evidence/source-provenance.txt"
+          phase() {
+            local name="$1" rc=0
+            shift
+            timeout --kill-after=5s 105s "$@" \
+              >"$work/driver/$name.stdout" 2>"$work/driver/$name.stderr" || rc=$?
+            printf '%s\n' "$rc" >"$work/driver/$name.exit-status" || return 125
+            printf 'zero-channel %s: exit %s\n' "$name" "$rc"
+            return "$rc"
+          }
+          native_rc=0 candidate_rc=0 admission_rc=0 custody_rc=0
+          for mode in native candidate; do
+            rc=0
+            phase "$mode" python3 -IB "$positive" --go "$go" --rust-bin "$rust" \
+              --compiler "$compiler" --tmp "$work/positive-$mode" --mode "$mode" \
+              --stock-evidence "$stock_evidence/$mode" || rc=$?
+            if [[ "$mode" = native ]]; then native_rc="$rc"; else candidate_rc="$rc"; fi
+          done
+          # This verifier builds the Go fixtures only; it never executes a
+          # fixture and never builds or launches generated Rust.
+          phase admission python3 -IB "$admission" --go "$go" --compiler "$compiler" \
+            --evidence "$work/admission" || admission_rc=$?
+          python3 -IB - "$work" >"$evidence/receipt.json" <<'PYTHON' || custody_rc=$?
+          from base64 import b64encode
+          from contextlib import ExitStack
+          from hashlib import sha256
+          import json
+          import os
+          import stat
+          import sys
+
+          dirs = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+          files = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+          errors, digests = [], {}
+          used = 0
+
+          def read(*parts, retain_digest=True):
+              global used
+              key = "/".join(parts)
+              try:
+                  with ExitStack() as stack:
+                      root = os.open(sys.argv[1], dirs)
+                      stack.callback(os.close, root)
+                      for name in parts[:-1]:
+                          root = os.open(name, dirs, dir_fd=root)
+                          stack.callback(os.close, root)
+                      fd = os.open(parts[-1], files, dir_fd=root)
+                      with os.fdopen(fd, "rb") as src:
+                          info = os.fstat(src.fileno())
+                          if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                              raise ValueError("not an owned regular receipt")
+                          cap = min(64 * 1024, 1024 * 1024 - used)
+                          data = src.read(cap + 1)
+                          if len(data) > cap or len(data) != info.st_size:
+                              raise ValueError("receipt exceeded its budget or changed")
+                      used += len(data)
+                      if retain_digest:
+                          digests[key] = {"bytes": len(data), "sha256": sha256(data).hexdigest()}
+                      return data
+              except FileNotFoundError:
+                  return None
+              except (OSError, ValueError) as error:
+                  errors.append({"path": key, "error": type(error).__name__})
+                  return None
+
+          def decoded(data):
+              try:
+                  return json.loads(data)
+              except (ValueError, TypeError):
+                  return None
+
+          def exit_status(*parts):
+              data = read(*parts)
+              if data is None:
+                  return None
+              if len(data) <= 5:
+                  try:
+                      rc = int(data)
+                      if -128 <= rc <= 255 and data == f"{rc}\n".encode("ascii"):
+                          return rc
+                  except ValueError:
+                      pass
+              errors.append({"path": "/".join(parts), "error": "invalid exit status"})
+              return None
+
+          positives = ["go-testdir-chan-zerosize"] + [
+              f"{kind}-{cap}-{op}" for kind in ("struct", "array")
+              for cap in (0, 1) for op in ("send", "close")]
+          phases = {}
+          for phase, profiles in (("native", ("native Go",)), ("candidate", ("debug", "release")),
+                                  ("admission", ())):
+              row = {"exit": exit_status("driver", phase + ".exit-status")}
+              if row["exit"] is None:
+                  errors.append({"path": phase, "error": "missing verifier exit status"})
+              if profiles:
+                  stdout = read("driver", phase + ".stdout")
+                  stderr = read("driver", phase + ".stderr")
+                  for stream, data in (("stdout", stdout), ("stderr", stderr)):
+                      if data is not None:
+                          row[stream + "_base64"] = b64encode(data).decode("ascii")
+                  expected = [[label, profile, 0 if i == 0 else len(b"published\nobserved\n")]
+                              for i, label in enumerate(positives) for profile in profiles]
+                  if row["exit"] == 0 and (decoded(stdout) != expected or stderr != b""):
+                      errors.append({"path": phase, "error": "incomplete positive receipts"})
+              phases[phase] = row
+
+          controls = ("extra-buffered-signal", "signal-before-final-worker-observation",
+                      "receive-on-distinct-ready-channel", "discarded-capacity-evaluates-ready-receive",
+                      "fresh-capacity-evaluates-ordinary-call", "discarded-capacity-exceeds-proof-bound")
+          attempts = {name: {
+              "go_build_exit": exit_status("admission", name, "go-build.exit-status"),
+              "translate_exit": exit_status("admission", name, "translate.exit-status"),
+              "typed_receipt": read("admission", name, "receipt.json", retain_digest=False) is not None,
+          } for name in controls}
+          final = decoded(read("admission", "status.json"))
+          expected = {"go_build_exit": 0, "translate_exit": 2, "typed_receipt": True}
+          complete = (final == {"status": "pass", "refused": list(controls), "executed_fixtures": 0}
+                      and all(row == expected for row in attempts.values()))
+          if phases["admission"]["exit"] == 0 and not complete:
+              errors.append({"path": "admission", "error": "incomplete compiler-only receipts"})
+          # No refusal source, diagnostics, or emitted output is archived.
+          print(json.dumps({"phases": phases, "admission_attempts": attempts,
+                            "admission_complete": complete, "digests": digests, "errors": errors},
+                           indent=2, sort_keys=True))
+          if errors:
+              sys.exit(1)
+          PYTHON
+          for rc in "$native_rc" "$candidate_rc" "$admission_rc" "$custody_rc"; do
+            if (( rc != 0 )); then exit "$rc"; fi
+          done
+      - name: Archive bounded zero-channel qualification receipts
+        if: ${{ !cancelled() && (steps.verify_zero_channel.outcome == 'success' || steps.verify_zero_channel.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: zero-channel-qualification-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/zero-channel-evidence/provenance.txt
+            ${{ runner.temp }}/zero-channel-evidence/receipt.json
+          retention-days: 14
+          if-no-files-found: error
+      - name: Archive exact stock zero-channel source, direct outputs and mapped Rust
+        if: ${{ !cancelled() && (steps.verify_zero_channel.outcome == 'success' || steps.verify_zero_channel.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: zero-channel-stock-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/zero-channel-stock-evidence/LICENSE
+            ${{ runner.temp }}/zero-channel-stock-evidence/zerosize.go.source
+            ${{ runner.temp }}/zero-channel-stock-evidence/source-provenance.txt
+            ${{ runner.temp }}/zero-channel-stock-evidence/native/go-run.stdout
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/debug-run.stdout
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/release-run.stdout
+            ${{ runner.temp }}/zero-channel-stock-evidence/native/go-run.stderr
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/debug-run.stderr
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/release-run.stderr
+            ${{ runner.temp }}/zero-channel-stock-evidence/native/go-run.exit-status
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/debug-run.exit-status
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/release-run.exit-status
+            ${{ runner.temp }}/zero-channel-stock-evidence/native/go-run.omitted.json
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/debug-run.omitted.json
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/release-run.omitted.json
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/project-files.json
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/project/Cargo.toml
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/project/Cargo.lock
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/project/go2rust-manifest.json
+            ${{ runner.temp }}/zero-channel-stock-evidence/candidate/project/src/**/*.rs
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
