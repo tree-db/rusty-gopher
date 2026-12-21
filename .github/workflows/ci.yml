@@ -309,6 +309,28 @@ jobs:
           export TMPDIR="$scratch" GOTMPDIR="$scratch"
           python3 -IB scripts/verify/verify-stock-slices-delete-func.py "$RUNNER_TEMP/go2rust"
           bash scripts/verify/verify-stock-slices-is-sorted-func.sh "$RUNNER_TEMP/go2rust"
+      - name: Verify stock BinarySearchFunc and independent comparator witness
+        id: verify-slices-record-binary-search
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-slices-record-binary-search.XXXXXXXX")"
+          mkdir -- "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          bash scripts/verify/verify-stock-slices-record-binary-search.sh "$RUNNER_TEMP/go2rust" "$scratch/evidence"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$scratch/evidence/PROVENANCE.txt"
+          (cd "$scratch/evidence"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$scratch/evidence/"
+          (cd "$scratch/evidence"; sha256sum --check --strict SHA256SUMS)
+          printf 'evidence-directory=%s\n' "$scratch/evidence" >> "$GITHUB_OUTPUT"
+      - name: Archive original BinarySearchFunc and separate comparator evidence
+        if: steps.verify-slices-record-binary-search.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-slices-record-binary-search-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify-slices-record-binary-search.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Check out the pinned official nested-slice Tour example
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
