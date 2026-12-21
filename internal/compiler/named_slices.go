@@ -477,6 +477,13 @@ func (e Emitter) parallelSliceStores(n *ast.AssignStmt) string {
 		e.reject(n, "parallel slice stores require =")
 	}
 	e.checkSliceTrapOrder(n)
+	nested := e.c.parallelIntSliceRows[n] && e.production() && e.genericName == "" && e.typedRecover == nil
+	hostName := func(i int) string {
+		if nested {
+			return fmt.Sprintf("_g_pshost%d", i)
+		}
+		return "_g_pshost"
+	}
 	info := e.p.Info
 	var b strings.Builder
 	b.WriteString("{\n")
@@ -488,28 +495,34 @@ func (e Emitter) parallelSliceStores(n *ast.AssignStmt) string {
 		if !ok {
 			e.reject(x, "parallel slice stores require all indexed targets")
 		}
-		id, ok := ast.Unparen(ix.X).(*ast.Ident)
-		if !ok {
-			e.reject(ix, "parallel slice stores require one local slice base")
-		}
-		v, ok := info.ObjectOf(id).(*types.Var)
-		if !ok || e.globalVar(id) != nil {
-			e.reject(ix, "parallel slice stores require one local slice base")
-		}
-		if fixedArrayPointer(v.Type()) != nil {
-			// No index call can change which pointer value a later
-			// destination names. Preserve all RHS/commit sequencing.
-			if info.Types[ix.Index].Value == nil {
-				e.reject(ix, "parallel array pointer stores require constant indices")
+		if nested {
+			// Load each row header in phase 1. Use the ordinary slice
+			// read and preserve its check, even if both rows are the same.
+			fmt.Fprintf(&b, "let %s = %s;\n", hostName(i), e.eval(ix.X, nil))
+		} else {
+			id, ok := ast.Unparen(ix.X).(*ast.Ident)
+			if !ok {
+				e.reject(ix, "parallel slice stores require one local slice base")
 			}
-		} else if e.sliceType(v.Type(), ix) == nil {
-			e.reject(ix, "parallel slice stores require one local slice base")
-		}
-		if i == 0 {
-			host = v
-			fmt.Fprintf(&b, "let _g_pshost = %s;\n", e.eval(id, nil))
-		} else if v != host {
-			e.reject(ix, "parallel slice stores require the same local slice base")
+			v, ok := info.ObjectOf(id).(*types.Var)
+			if !ok || e.globalVar(id) != nil {
+				e.reject(ix, "parallel slice stores require one local slice base")
+			}
+			if fixedArrayPointer(v.Type()) != nil {
+				// No index call can change which pointer value a later
+				// destination names. Preserve all RHS/commit sequencing.
+				if info.Types[ix.Index].Value == nil {
+					e.reject(ix, "parallel array pointer stores require constant indices")
+				}
+			} else if e.sliceType(v.Type(), ix) == nil {
+				e.reject(ix, "parallel slice stores require one local slice base")
+			}
+			if i == 0 {
+				host = v
+				fmt.Fprintf(&b, "let _g_pshost = %s;\n", e.eval(id, nil))
+			} else if v != host {
+				e.reject(ix, "parallel slice stores require the same local slice base")
+			}
 		}
 		t := e.basic(info.TypeOf(ix.Index), ix.Index)
 		if t[0] != 'i' && t[0] != 'u' {
@@ -521,7 +534,7 @@ func (e Emitter) parallelSliceStores(n *ast.AssignStmt) string {
 	}
 	fmt.Fprintf(&b, "let (%s) = %s;\n", strings.Join(temps, ", "), e.tupleValues(n.Rhs, targets, n))
 	for i, v := range temps {
-		fmt.Fprintf(&b, "_g_pshost.set(usize::try_from(_g_psix%d).expect(\"slice index out of range\"),%s);\n", i, v)
+		fmt.Fprintf(&b, "%s.set(usize::try_from(_g_psix%d).expect(\"slice index out of range\"),%s);\n", hostName(i), i, v)
 	}
 	b.WriteString("}\n")
 	return b.String()

@@ -92,85 +92,133 @@ func mappedCallbackScalar(t types.Type) bool {
 		types.Identical(t, types.Typ[types.String]) || types.Identical(t, types.Typ[types.Bool])
 }
 
-// A direct package function (including a different compiled package) or a
-// noncapturing scalar literal. No nil, dynamic function values or captures yet.
-func (e Emitter) mappedCallbackValue(x ast.Expr, sig *types.Signature) (string, bool) {
-	if !types.Identical(e.p.Info.TypeOf(x), sig) {
-		return "", false
+type mappedCallbackCall struct {
+	input   *types.Slice
+	result  types.Type
+	formal  *types.Var
+	body    ast.Expr
+	target  *types.Func
+	itoa    bool
+}
+
+// Noncapturing is not by itself enough: a plain Rust scalar parameter
+// is not a Go addressable storage slot. This subset never takes addresses.
+func mappedCallbackLiteral(p *Package, lit *ast.FuncLit) (*types.Var, ast.Expr) {
+	body := pushOneReturn(lit.Body)
+	sig, _ := p.Info.TypeOf(lit).(*types.Signature)
+	if sig == nil || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 || body == nil {
+		return nil, nil
+	}
+	arg := sig.Params().At(0)
+	if arg.Name() == "" || arg.Name() == "_" {
+		return nil, nil
+	}
+	good := true
+	ast.Inspect(body, func(n ast.Node) bool {
+		if !good {
+			return false
+		}
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			good = false
+		case *ast.UnaryExpr:
+			good = x.Op != token.AND
+		case *ast.Ident:
+			if v, ok := p.Info.Uses[x].(*types.Var); ok && v != arg {
+				good = false
+			}
+		}
+		return good
+	})
+	if !good {
+		return nil, nil
+	}
+	return arg, body
+}
+
+func (c *Compiler) planMappedCallback(p *Package, x ast.Expr, sig *types.Signature, plan *mappedCallbackCall) bool {
+	if !types.Identical(p.Info.TypeOf(x), sig) {
+		return false
 	}
 	if lit, ok := ast.Unparen(x).(*ast.FuncLit); ok {
-		body := pushOneReturn(lit.Body)
-		lsig, ok := e.p.Info.TypeOf(lit).(*types.Signature)
-		if !ok || body == nil || lsig.Params().At(0).Name() == "" || lsig.Params().At(0).Name() == "_" {
-			return "", false
-		}
-		arg := lsig.Params().At(0)
-		good := true
-		ast.Inspect(body, func(n ast.Node) bool {
-			if _, nested := n.(*ast.FuncLit); nested {
-				good = false
-				return false
-			}
-			if id, ok := n.(*ast.Ident); ok {
-				if v, ok := e.p.Info.Uses[id].(*types.Var); ok && v != arg {
-					good = false
-				}
-			}
-			return good
-		})
-		if !good {
-			return "", false
-		}
-		return "|" + e.object(arg, arg.Name()) + ": " + e.valueType(arg.Type(), lit) + "| " + e.eval(body, sig.Results().At(0).Type()), true
+		plan.formal, plan.body = mappedCallbackLiteral(p, lit)
+		return plan.formal != nil
 	}
-	var f *types.Func
+	var fn *types.Func
 	switch ref := ast.Unparen(x).(type) {
 	case *ast.Ident:
-		f, _ = e.p.Info.ObjectOf(ref).(*types.Func)
+		fn, _ = p.Info.ObjectOf(ref).(*types.Func)
 	case *ast.SelectorExpr:
 		id, ok := ast.Unparen(ref.X).(*ast.Ident)
-		if !ok {
-			return "", false
+		if !ok || p.Info.Selections[ref] != nil {
+			return false
 		}
-		pkg, ok := e.p.Info.ObjectOf(id).(*types.PkgName)
-		if !ok || e.p.Info.Selections[ref] != nil {
-			return "", false
+		pkg, _ := p.Info.ObjectOf(id).(*types.PkgName)
+		fn, _ = p.Info.ObjectOf(ref.Sel).(*types.Func)
+		if pkg == nil || fn == nil || fn.Pkg() != pkg.Imported() {
+			return false
 		}
-		f, _ = e.p.Info.ObjectOf(ref.Sel).(*types.Func)
-		if f == nil || f.Pkg() != pkg.Imported() {
-			return "", false
-		}
-		if f.Pkg().Path() == "strconv" && e.c.pkgs["strconv"] == nil && f == f.Pkg().Scope().Lookup("Itoa") &&
-			types.Identical(sig.Params().At(0).Type(), types.Typ[types.Int]) && types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
-			e.c.usesItoa = true
-			return "crate::go_string::format_i64_decimal", true
+		if fn.Pkg().Path() == "strconv" && c.pkgs["strconv"] == nil &&
+			fn == fn.Pkg().Scope().Lookup("Itoa") &&
+			types.Identical(sig.Params().At(0).Type(), types.Typ[types.Int]) &&
+			types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
+			plan.itoa = true
+			return true
 		}
 	}
-	if f == nil || f.Pkg() == nil || e.c.pkgs[f.Pkg().Path()] == nil || f.Parent() != f.Pkg().Scope() || !types.Identical(f.Type(), sig) {
-		return "", false
+	if fn == nil || fn.Pkg() == nil || c.pkgs[fn.Pkg().Path()] == nil ||
+		fn.Parent() != fn.Pkg().Scope() || !types.Identical(fn.Type(), sig) {
+		return false
 	}
-	return e.object(f, f.Name()), true
+	plan.target = fn
+	return true
+}
+
+func (c *Compiler) bindMappedCallback(p *Package, call *ast.CallExpr, id *ast.Ident, d *genericDecl, ins types.Instance) {
+	sig, ok := ins.Type.(*types.Signature)
+	if !ok || sig.Params().Len() != 2 || sig.Results().Len() != 1 ||
+		len(call.Args) != 2 || call.Ellipsis.IsValid() {
+		c.bad(id.Pos(), "unsupported", "typed slice transform requires two direct operands")
+	}
+	input, i := sig.Params().At(0).Type().(*types.Slice)
+	output, o := sig.Results().At(0).Type().(*types.Slice)
+	cb, f := sig.Params().At(1).Type().(*types.Signature)
+	if !i || !o || !f || !mappedCallbackScalar(input.Elem()) || !mappedCallbackScalar(output.Elem()) ||
+		cb.Variadic() || cb.Params().Len() != 1 || cb.Results().Len() != 1 ||
+		!types.Identical(p.Info.TypeOf(call.Args[0]), input) ||
+		!types.Identical(cb.Params().At(0).Type(), input.Elem()) ||
+		!types.Identical(cb.Results().At(0).Type(), output.Elem()) {
+		c.bad(call.Pos(), "unsupported", "typed slice transform requires unnamed slices of supported scalar types")
+	}
+	plan := &mappedCallbackCall{input: input, result: output.Elem()}
+	if !c.planMappedCallback(p, call.Args[1], cb, plan) {
+		c.bad(call.Args[1].Pos(), "unsupported", "typed slice transform requires a direct function or an address-free noncapturing scalar callback")
+	}
+	c.genericCalls[call] = &genericSpec{
+		Package: d.pkg.ImportPath, Symbol: name(d.node.Name.Name),
+		signature: sig, mappedCallback: plan,
+	}
+	// A caller may encounter the mapper indirectly through an ordinary
+	// helper, so activate the existing order fence on the selected graph.
+	c.mappedCallbackOrder = true
 }
 
 func (e Emitter) emitMappedCallback(n *ast.CallExpr, s *genericSpec) string {
-	sig := s.signature
-	if sig == nil || len(n.Args) != 2 || n.Ellipsis.IsValid() {
-		e.reject(n, "typed slice transform requires two direct operands")
+	p := s.mappedCallback
+	var ref string
+	switch {
+	case p.formal != nil:
+		e.checkSiblingTrapOrder([]ast.Expr{p.body}, "typed slice transform callback mixes calls with potentially trapping operands")
+		ref = "|" + e.object(p.formal, p.formal.Name()) + ": " + e.valueType(p.formal.Type(), n) + "| " + e.eval(p.body, p.result)
+	case p.itoa:
+		e.c.usesItoa = true
+		ref = "crate::go_string::format_i64_decimal"
+	default:
+		ref = e.object(p.target, p.target.Name())
 	}
-	in, ok1 := sig.Params().At(0).Type().(*types.Slice)
-	out, ok2 := sig.Results().At(0).Type().(*types.Slice)
-	cb, ok3 := sig.Params().At(1).Type().(*types.Signature)
-	if !ok1 || !ok2 || !ok3 || !mappedCallbackScalar(in.Elem()) || !mappedCallbackScalar(out.Elem()) ||
-		!types.Identical(e.p.Info.TypeOf(n.Args[0]), in) || !types.Identical(cb.Params().At(0).Type(), in.Elem()) || !types.Identical(cb.Results().At(0).Type(), out.Elem()) {
-		e.reject(n, "typed slice transform requires an unnamed slice of supported scalars")
-	}
-	ref, ok := e.mappedCallbackValue(n.Args[1], cb)
-	if !ok {
-		e.reject(n.Args[1], "typed slice transform requires a direct package function or a noncapturing scalar callback")
-	}
-	// A static function or a noncapturing literal cannot run user work on
-	// creation. The input evaluates exactly once, before any callback runs.
-	return "crate::" + packageName(s.Package) + "::" + s.Symbol + "(" + e.eval(n.Args[0], in) + ", " + ref + ")"
+	// Binding a static function or noncapturing literal does not execute
+	// it. Read the input once; the output is a distinct slice of this length.
+	return "crate::" + packageName(s.Package) + "::" + s.Symbol + "(" + e.eval(n.Args[0], p.input) + ", " + ref + ")"
 }
 
 func mappedCallbackRust(symbol string) string {

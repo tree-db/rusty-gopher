@@ -12,14 +12,24 @@ func (e Emitter) emitSlicesPredicate(n *ast.CallExpr, st, elem types.Type, conta
 		!types.Identical(e.p.Info.TypeOf(n.Args[0]), st) {
 		e.reject(n, "slices predicate requires an unnamed supported scalar slice")
 	}
-	argType := e.valueType(elem, n)
+	pred := e.slicesPredicateValue(n.Args[1], elem, n)
+	e.c.usesSlicesPredicate = true
+	result := "crate::go_slices::index_func(_g_predicate_slice, " + pred + ")"
+	if contains {
+		result += " >= 0"
+	}
+	return "{ let _g_predicate_slice = " + e.eval(n.Args[0], st) + "; " + result + " }"
+}
+
+func (e Emitter) slicesPredicateValue(x ast.Expr, elem types.Type, at ast.Node) string {
+	argType := e.valueType(elem, at)
 	var pred string
-	if e.nilLiteral(n.Args[1]) {
+	if e.nilLiteral(x) {
 		pred = "None::<fn(" + argType + ")->bool>"
 	} else {
-		lit, ok := ast.Unparen(n.Args[1]).(*ast.FuncLit)
+		lit, ok := ast.Unparen(x).(*ast.FuncLit)
 		if !ok {
-			e.reject(n.Args[1], "slices predicate requires an inline function or nil")
+			e.reject(x, "slices predicate requires an inline function or nil")
 		}
 		sig := e.p.Info.TypeOf(lit).(*types.Signature)
 		if sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
@@ -39,12 +49,7 @@ func (e Emitter) emitSlicesPredicate(n *ast.CallExpr, st, elem types.Type, conta
 		pred = "Some(|mut " + name(arg.Name()) + ": " + argType + "| -> bool {\n" +
 			child.seq(lit.Body.List, types.Typ[types.Bool]) + terminalSwitchTail(lit.Body, true) + "})"
 	}
-	e.c.usesSlicesPredicate = true
-	result := "crate::go_slices::index_func(_g_predicate_slice, " + pred + ")"
-	if contains {
-		result += " >= 0"
-	}
-	return "{ let _g_predicate_slice = " + e.eval(n.Args[0], st) + "; " + result + " }"
+	return pred
 }
 
 const slicesPredicateRuntime = `

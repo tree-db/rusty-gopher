@@ -138,6 +138,9 @@ func (e Emitter) readerConversion(x ast.Expr, want types.Type) (string, bool) {
 	if method := e.stdStreamCoercion(from, to); method != "" {
 		if from == byteBuffer && to == streamWriter {
 			e.noteBufferWrite(x)
+			if p := e.c.bufioReadFrom; p != nil && p.destinations[x] {
+				p.sinkUsed, method = true, "as_read_from_writer"
+			}
 		}
 		e.markStreamIO(from)
 		return "(" + e.eval(x, nil) + ")." + method + "()", true
@@ -277,6 +280,10 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			if kind != streamReader && !kind.isWriter() {
 				method = "read_at"
 			}
+		case "Size":
+			if kind == sectionReader {
+				method = "size"
+			}
 		case "Seek":
 			if kind == bytesReader {
 				method = "seek"
@@ -413,9 +420,9 @@ func (e Emitter) emitStreamMethodCall(call *ast.CallExpr, receiver ast.Expr, sig
 	}
 	e.checkSiblingTrapOrder([]ast.Expr{receiver}, "stream receiver mixes calls with potentially trapping operands")
 	var args string
-	if method == "write_to_buffer" {
-		// The argument was proved a concrete standard buffer by
-		// stdStreamMethod; keep its handle rather than boxing a Writer.
+	if method == "write_to_buffer" || method == "read_from_string" {
+		// The argument was proved an exact concrete endpoint by
+		// stdStreamMethod. Retain it instead of boxing an I/O interface.
 		e.checkSiblingTrapOrder(call.Args, "stream arguments mix calls with potentially trapping operands")
 		args = e.eval(call.Args[0], nil)
 	} else {
@@ -483,9 +490,18 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 		}
 		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)
 		rt = c.emitNativeBufio(rt, top)
+		if p := c.bufioReadFrom; p != nil && p.usedAt.IsValid() {
+			stamp.Provided = append(stamp.Provided, bufioReadFromFeature)
+		}
 		if c.usesBufferedScanner {
 			rt = c.emitBufferedScanner(rt)
 			stamp.Provided = append(stamp.Provided, bufferedScannerFeature)
+			if c.usesScannerFinalDelimiter {
+				stamp.Provided = append(stamp.Provided, scannerFinalDelimiterFeature)
+			}
+			if c.usesScannerDelimiterStop {
+				stamp.Provided = append(stamp.Provided, scannerDelimiterStopFeature)
+			}
 		}
 		c.files["src/go_io.rs"] = c.taggedIORuntime(rt)
  if c.usesNativeBufio {stamp.Provided=append(stamp.Provided,"bufio.Reader/Writer (typed buffered byte subset)")}
@@ -645,6 +661,12 @@ pub fn new_section_reader(inner: ReaderAt, off: i64, n: i64) -> SectionReader {
 }
 
 impl SectionReader {
+    pub fn size(&self) -> i64 {
+        // Go's declared size uses the original bounds, not the live cursor
+        // or how many bytes the underlying ReaderAt can currently supply.
+        self.0.with(|s| s.limit.wrapping_sub(s.base))
+    }
+
     pub fn is_nil(&self) -> bool {
         self.0.is_nil()
     }

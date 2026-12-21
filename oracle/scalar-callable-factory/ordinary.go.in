@@ -1,0 +1,36 @@
+package main
+
+import "fmt"
+
+func step() int {
+	fmt.Println("called step")
+	return 41
+}
+
+func scalarStage[Tag any]() func() func() int {
+	return func() func() int {
+		return func() int { return step() }
+	}
+}
+
+func textStage[Tag any]() func() string {
+	return func() string { return "雨" }
+}
+
+func truthStage[Tag any]() func() func() func() bool {
+	return func() func() func() bool {
+		return func() func() bool { return func() bool { return true } }
+	}
+}
+
+func main() {
+	fmt.Println("before")
+	result := (scalarStage[int]())()()
+	fmt.Println("first", result)
+	result = scalarStage[string]()()()
+	fmt.Println("second", result)
+	message := textStage[bool]()()
+	fmt.Println("text", message)
+	outcome := truthStage[uint32]()()()()
+	fmt.Println("deep", outcome)
+}
