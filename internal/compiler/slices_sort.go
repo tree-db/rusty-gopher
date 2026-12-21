@@ -170,11 +170,12 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	compactInts := c.files[slicesCompactProfile] != nil
 	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesSortedSliceComparator
 	recordReads := c.usesRecordBinarySearch || c.usesRecordSliceExtrema
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
+	intExtrema := c.usesOrderedIntSliceExtrema
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts && !intExtrema {
 		return
 	}
 	rt := ""
-	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads || compactInts {
+	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads || compactInts || intExtrema {
 		top.WriteString("pub mod go_slices;\n")
 		c.usesSlice = true
 		rt = "use crate::go_slice::Slice;\n"
@@ -228,6 +229,14 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	if c.usesOrderedSliceSearch {
 		rt += orderedSliceSearchRuntime
 		stamp.Provided = append(stamp.Provided, "slices.BinarySearch (borrowed scalar lower bound)")
+	}
+	if intExtrema {
+		if c.files["go2rust-slices-sort-profile.json"] == nil {
+			c.slicesSortProfile()
+		}
+		c.emitGo1263Licenses()
+		rt += orderedIntSliceExtremaRuntime
+		stamp.Provided = append(stamp.Provided, "slices.Min/Max (Go 1.26.3, exact []int live window)")
 	}
 	if recordReads {
 		if !c.usesSlicesSort && !c.usesSortedSliceComparator {
