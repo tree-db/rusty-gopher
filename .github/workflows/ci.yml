@@ -314,6 +314,33 @@ jobs:
           path: ${{ runner.temp }}/go-tour-mutating-maps
           retention-days: 14
           if-no-files-found: error
+      - name: Check out the pinned official Go pipeline examples
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: golang/website
+          ref: eaf4e1aa02a736d035f64e9a0449cace03bc407f
+          path: .ci-inputs/go-pipeline
+          persist-credentials: false
+          sparse-checkout: _content/blog/pipelines
+      - name: Replay unchanged serial Go pipelines and fan-in regression
+        id: verify-serial-pipeline
+        timeout-minutes: 6
+        run: |
+          mkdir -p "$RUNNER_TEMP/serial-pipeline-proof"
+          python3 -IB scripts/verify/verify-serial-int-pipeline.py \
+            --compiler "$RUNNER_TEMP/go2rust" --go "$(command -v go)" \
+            --rust-bin "$(rustc --print sysroot)/bin" \
+            --upstream ".ci-inputs/go-pipeline/_content/blog/pipelines" \
+            --tmp "$RUNNER_TEMP/serial-pipeline" >"$RUNNER_TEMP/serial-pipeline-proof/receipt.json"
+          sha256sum "$RUNNER_TEMP/go2rust" >"$RUNNER_TEMP/serial-pipeline-proof/compiler.sha256"
+      - name: Archive serial pipeline differential receipts
+        if: steps.verify-serial-pipeline.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: serial-pipeline-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/serial-pipeline-proof
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go Tour detached OS threads
         id: verify-tour-workers
         timeout-minutes: 5

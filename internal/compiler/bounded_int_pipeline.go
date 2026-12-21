@@ -20,7 +20,7 @@ type boundedIntPipeline struct {
 }
 
 func (c *Compiler) collectBoundedIntPipeline() {
-	if len(c.pkgs) != 1 || !c.stockWorkerSync || c.pkgs["sync"] != nil || c.pkgs["fmt"] != nil {
+	if len(c.pkgs) != 1 || c.pkgs["sync"] != nil || c.pkgs["fmt"] != nil {
 		return
 	}
 	for k, p := range c.pkgs {
@@ -72,12 +72,17 @@ func (c *Compiler) collectBoundedIntPipeline() {
 				}
 			}
 		}
-		if main == nil || len(a.funcs) != 4 || len(imports) == 0 {
+		if main == nil {
 			return
 		}
-		code := a.bindIntPipeline(main)
-		if code == nil {
-			code = a.bindIntCancelledPipeline(main)
+		var code map[*ast.FuncDecl]string
+		if len(imports) == 0 {
+			code = a.bindSerialIntPipeline(main)
+		} else if c.stockWorkerSync && len(a.funcs) == 4 {
+			code = a.bindIntPipeline(main)
+			if code == nil {
+				code = a.bindIntCancelledPipeline(main)
+			}
 		}
 		if code != nil {
 			c.intPipeline = &boundedIntPipeline{code: code, imports: imports}
