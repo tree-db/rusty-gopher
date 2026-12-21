@@ -101,6 +101,7 @@ type Compiler struct {
 	privateIntSnapshotCalls map[*ast.ExprStmt]privateIntSnapshot
 	stockFreshFormatBytes bool
 	freshBufferFormats map[*ast.ExprStmt]freshBufferFormat
+	localBuilderFormats map[*ast.ExprStmt]localBuilderFormat
 	stockPathReturnReuse bool
 	usesPathDotReturnReuse bool
 	usesModernTimerDemo bool
@@ -4736,6 +4737,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitFreshBufferFormat(n); out != "" {
 			return out
 		}
+		if out := e.emitLocalBuilderFormat(n); out != "" {
+			return out
+		}
 		if out := e.emitPlainSlicePrint(n); out != "" {
 			return out
 		}
@@ -5914,6 +5918,7 @@ func (c *Compiler) emit() {
 	c.collectNewBufferHandleOrder()
 	c.collectLocalPrivateRecordTypes()
 	c.collectStringBuilderOrder()
+	c.collectLocalBuilderFormats()
 	c.collectStaticStringLookupOrder()
 	c.collectStaticStringInt64Maps()
 	c.collectClosedSuffixScanner()
