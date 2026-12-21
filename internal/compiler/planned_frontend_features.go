@@ -84,6 +84,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return len(c.slicesDeleteFuncCalls) != 0
 		},
 	},
+	{
+		label:        localIntMatrixTestEqualFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 4,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.localIntMatrixTestEqual) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {
