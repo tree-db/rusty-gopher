@@ -47,44 +47,57 @@ func intTestTableMatrixLiteral(info *types.Info, x ast.Expr, depth int) bool {
 	return true
 }
 
-func intTestTableLiteral(info *types.Info, lit *ast.CompositeLit) (*types.Struct, *types.Var) {
+func (e Emitter) intTestTableLiteral(root *ast.FuncDecl, lit *ast.CompositeLit) (*types.Struct, *types.Var, *localIntMatrixInput) {
+	info := e.p.Info
 	table, ok := info.TypeOf(lit).(*types.Slice)
 	if !ok || len(lit.Elts) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	row, ok := table.Elem().(*types.Struct)
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var matrix *types.Var
+	var input *localIntMatrixInput
 	for i := 0; i < row.NumFields(); i++ {
 		f := row.Field(i)
 		if f.Embedded() || f.Name() == "_" || row.Tag(i) != "" {
-			return nil, nil
+			return nil, nil, nil
 		}
 		switch f.Type() {
 		case types.Typ[types.Bool], types.Typ[types.Int], types.Typ[types.String]:
 		default:
-			if matrix != nil || intTestTableMatrixDepth(f.Type()) != 2 {
-				return nil, nil
+			if intTestTableMatrixDepth(f.Type()) == 2 {
+				if matrix != nil {
+					return nil, nil, nil
+				}
+				matrix = f
+			} else {
+				if input != nil {
+					return nil, nil, nil
+				}
+				input = e.localIntMatrixInput(root, lit, f)
+				if input == nil {
+					return nil, nil, nil
+				}
 			}
-			matrix = f
 		}
 	}
 	if matrix == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	for _, item := range lit.Elts {
 		entry, ok := ast.Unparen(item).(*ast.CompositeLit)
 		if !ok || !types.Identical(info.TypeOf(entry), row) {
-			return nil, nil
+			return nil, nil, nil
 		}
+		inputFound := false
 		for i, x := range entry.Elts {
 			var field *types.Var
 			if kv, keyed := x.(*ast.KeyValueExpr); keyed {
 				id, ok := kv.Key.(*ast.Ident)
 				if !ok {
-					return nil, nil
+					return nil, nil, nil
 				}
 				field, _ = info.Uses[id].(*types.Var)
 				x = kv.Value
@@ -93,14 +106,22 @@ func intTestTableLiteral(info *types.Info, lit *ast.CompositeLit) (*types.Struct
 			}
 			if field == matrix {
 				if !intTestTableMatrixLiteral(info, x, 2) {
-					return nil, nil
+					return nil, nil, nil
 				}
+			} else if input != nil && field == input.outer {
+				if inputFound || !input.literal(info, x) {
+					return nil, nil, nil
+				}
+				inputFound = true
 			} else if field == nil || info.Types[x].Value == nil {
-				return nil, nil
+				return nil, nil, nil
 			}
 		}
+		if input != nil && !inputFound {
+			return nil, nil, nil
+		}
 	}
-	return row, matrix
+	return row, matrix, input
 }
 
 type localIntTableRead struct {
@@ -205,14 +226,14 @@ func (e Emitter) localIntMatrixTestTables(f *ast.FuncDecl) []*types.Struct {
 			continue
 		}
 		table, _ := e.p.Info.Defs[id].(*types.Var)
-		row, matrix := intTestTableLiteral(e.p.Info, lit)
+		row, matrix, input := e.intTestTableLiteral(f, lit)
 		if table == nil || row == nil {
 			continue
 		}
 		if proof.parents == nil {
 			proof = localIntTableRead{e: e, parents: parentNodes(f.Body), inTest: true}
 		}
-		matrixRead := false
+		matrixRead, inputRead := false, false
 		var sinks map[*ast.CallExpr]localIntMatrixRowSink
 		if proof.uses(f.Body, table, func(x ast.Expr) bool {
 			r, ok := proof.parents[x].(*ast.RangeStmt)
@@ -241,10 +262,23 @@ func (e Emitter) localIntMatrixTestTables(f *ast.FuncDecl) []*types.Struct {
 					sinks[call], matrixRead = sink, true
 					return true
 				}
+				if input != nil && s.Obj() == input.outer {
+					if !input.read(proof, z, root) {
+						return false
+					}
+					inputRead = true
+					return true
+				}
 				return runeFixtureValueRead(z, proof.parents)
 			})
-		}) && matrixRead {
+		}) && matrixRead && (input == nil || inputRead && input.closed(e.p.Info, f.Body)) {
 			accepted = append(accepted, row)
+			if input != nil {
+				if e.c.localIntMatrixInputRecords == nil {
+					e.c.localIntMatrixInputRecords = map[*types.Named]*types.Struct{}
+				}
+				e.c.localIntMatrixInputRecords[input.named] = input.record
+			}
 			for call, sink := range sinks {
 				if e.c.localIntMatrixRowSinks == nil {
 					e.c.localIntMatrixRowSinks = map[*ast.CallExpr]localIntMatrixRowSink{}

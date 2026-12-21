@@ -603,8 +603,9 @@ type Compiler struct {
 	usesRuneCtorQuote      bool
 	testFixtureReadOrder   bool
 	testErrorRows          map[*types.Struct]bool
-	localIntMatrixTestRows map[*types.Struct]bool
-	localIntMatrixRowSinks map[*ast.CallExpr]localIntMatrixRowSink
+	localIntMatrixTestRows     map[*types.Struct]bool
+	localIntMatrixRowSinks     map[*ast.CallExpr]localIntMatrixRowSink
+	localIntMatrixInputRecords map[*types.Named]*types.Struct
 	mixedLocalByteOrder    bool
 	mixedTestByteAppends   map[*ast.CallExpr]bool
 	immutableTestByteViews map[*ast.SliceExpr]bool
