@@ -1701,6 +1701,36 @@ jobs:
           path: ${{ runner.temp }}/original-apimachinery-duration/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay all original stock math bits stdout Examples
+        id: verify_stock_math_bits_original_examples
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/original-stock-math-bits-examples"
+          mkdir -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+          rc=0
+          bash scripts/verify/verify-stock-math-bits-original-examples.sh "$compiler" "$evidence/replay" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          cat -- "$evidence/verifier.stdout"
+          cat -- "$evidence/verifier.stderr" >&2
+          exit "$rc"
+      - name: Archive original stock math bits Example Go and Rust receipts
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && (steps.verify_stock_math_bits_original_examples.outcome == 'success' || steps.verify_stock_math_bits_original_examples.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-stock-math-bits-examples-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-stock-math-bits-examples/
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
