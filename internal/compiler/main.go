@@ -496,6 +496,8 @@ type Compiler struct {
 	exampleWriteStrings map[*ast.CallExpr]bool
 	exampleCopyStringReaders map[*ast.CallExpr]bool
 	exampleLimitedReaderCopies map[*ast.CallExpr]bool
+	exampleTeeReaders map[*ast.CallExpr]bool
+	usesExampleTeeReader bool
 	exampleSectionReaderCopies map[*ast.CallExpr]bool
 	exampleSectionReaderSeeks map[*ast.CallExpr]int64
 	usesExampleSectionReaderCopy bool
@@ -518,6 +520,8 @@ type Compiler struct {
 	floatProduction      bool
 
 	liveRecordTables       map[*types.Var]bool
+	closedRecordFieldTables map[*types.Var]bool
+	closedRecordFieldReads  map[*ast.SelectorExpr]closedRecordFieldRead
 	usesRecordTableAddress bool
 
 	stockFloatCastSites             map[*ast.CallExpr]stockFloatCast
@@ -2452,6 +2456,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
+		if out := e.emitClosedRecordFieldRead(n); out != "" {
+			return out
+		}
 		if e.stockStringliteMaxLen(n) {
 			return "31i64"
 		}
@@ -5955,6 +5962,7 @@ func (c *Compiler) emit() {
 	c.collectExampleSectionReaderCopies()
 	c.collectExampleCopyStringReaders()
 	c.collectExampleLimitedReaderCopies()
+	c.collectExampleTeeReaders()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
 	c.collectScannerExampleStderr()
@@ -5982,6 +5990,7 @@ func (c *Compiler) emit() {
 	c.collectIndexedSortSlices()
 	c.collectFixedRecordTables()
 	c.collectLiveRecordTables()
+	c.collectClosedRecordFieldReads()
 	c.collectProjectedPointerTables()
 	c.collectFloatScalarSteps()
 	c.collectFixedByteArrayStores()
