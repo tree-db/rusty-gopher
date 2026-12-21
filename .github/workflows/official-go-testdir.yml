@@ -9,6 +9,8 @@ on:
       - 'scripts/verify/official-utf/**'
       - 'scripts/verify/verify-lexical-integer-ranges.sh'
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
+      - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
+      - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
       - 'scripts/verify/official-const3/**'
       - 'scripts/verify/verify-scalar-callable-factory.sh'
       - 'oracle/scalar-callable-factory/**'
@@ -84,7 +86,8 @@ jobs:
           bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
           python3 -IB scripts/verify/official-utf/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/utf-first" || failed=1
           bash scripts/verify/verify-lexical-integer-ranges.sh "$RUNNER_TEMP/go2rust" || failed=1
-          bash scripts/verify/verify-immediate-scalar-closure.sh "$RUNNER_TEMP/go2rust" || failed=1
+          bash scripts/verify/verify-immediate-scalar-closure.sh "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/nested-immediate-closure" || failed=1
           python3 -IB scripts/verify/official-const3/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/const3" || failed=1
           bash scripts/verify/verify-scalar-callable-factory.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/scalar-callable-factory" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/scalar-callable-factory.log" || failed=1
           bash scripts/verify/verify-official-func7.sh "$RUNNER_TEMP/go2rust" || failed=1
@@ -233,6 +236,9 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-mapimp.log" || failed=1
           # Targeted two-package rundir proof, outside the fixed cohort.
           python3 -IB audits/official-go/rundir/verify_valimp.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/valimp" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/valimp.log" || failed=1
+          # New closed fresh receiver proof; not a fixed-census row.
+          python3 -IB scripts/verify/verify-stock-immediate-fresh-receiver.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/immediate-fresh-receiver" || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()

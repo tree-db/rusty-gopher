@@ -20,8 +20,9 @@ const jsonV2RecordDecodeFeature = jsonV2BufferPath + ".Unmarshal/UnmarshalRead"
 var jsonV2RecordDecodeRuntime string
 
 type jsonV2DecodeSite struct {
-	input ast.Expr // original string operand; never decoded into compiler constants
-	dest  ast.Expr // original address of the same Go record slot
+	input          ast.Expr      // original string operand; never decoded into compiler constants
+	dest           ast.Expr      // original address of the same Go record slot
+	byteConversion *ast.CallExpr // exact temporary []byte operand of Unmarshal, nil for UnmarshalRead
 }
 
 func jsonV2InputConstant(p *Package, x ast.Expr) (string, bool) {
@@ -340,6 +341,7 @@ func (c *Compiler) jsonV2RecordDecodeSite(p *Package, call *ast.CallExpr, parent
 		return nil, site, false
 	}
 	var input ast.Expr
+	var byteConversion *ast.CallExpr
 	if f.Name() == "Unmarshal" {
 		byteSlice := types.NewSlice(types.Typ[types.Byte])
 		cast, _ := ast.Unparen(call.Args[0]).(*ast.CallExpr)
@@ -347,7 +349,7 @@ func (c *Compiler) jsonV2RecordDecodeSite(p *Package, call *ast.CallExpr, parent
 			types.Identical(p.Info.TypeOf(cast), byteSlice) &&
 			types.Identical(types.Default(p.Info.TypeOf(cast.Args[0])), types.Typ[types.String]) &&
 			types.Identical(sig.Params().At(0).Type(), byteSlice) {
-			input = cast.Args[0] // The ephemeral copy cannot escape.
+			input, byteConversion = cast.Args[0], cast // The ephemeral copy cannot escape.
 		}
 	} else {
 		param, _ := types.Unalias(sig.Params().At(0).Type()).(*types.Named)
@@ -364,7 +366,7 @@ func (c *Compiler) jsonV2RecordDecodeSite(p *Package, call *ast.CallExpr, parent
 		return nil, site, false
 	}
 	site.record = record
-	site.decode = &jsonV2DecodeSite{input: input, dest: call.Args[1]}
+	site.decode = &jsonV2DecodeSite{input: input, dest: call.Args[1], byteConversion: byteConversion}
 	return stmt, site, true
 }
 
@@ -388,5 +390,10 @@ func (e Emitter) emitJSONV2RecordDecode(stmt *ast.AssignStmt, site jsonV2BufferS
 	}
 	out.WriteString("_ => Err(crate::go_json_v2_decode::DecodeError),\n")
 	out.WriteString("} }).expect(\"certified JSON v2 input must parse\"); }\n")
+	if cast := site.decode.byteConversion; cast != nil {
+		// This emitted site consumes only the original string's bytes.
+		// Its temporary Go []byte header has no runtime observer.
+		e.c.noteByteContentsArgument(cast)
+	}
 	return out.String()
 }
