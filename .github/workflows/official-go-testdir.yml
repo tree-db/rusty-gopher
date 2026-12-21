@@ -14,6 +14,7 @@ on:
       - 'oracle/scalar-callable-factory/**'
       - 'scripts/verify/verify-official-func7.sh'
       - 'scripts/verify/verify-stock-maps-delete-func.py'
+      - 'scripts/verify/verify-stock-maps-insert-all.py'
       - 'scripts/verify/verify-value-array-new.sh'
       - 'scripts/verify/verify-eager-scalar-pointer-aliases.sh'
       - 'scripts/verify/verify-named-slice-header-box.sh'
@@ -92,6 +93,10 @@ jobs:
           python3 -IB scripts/verify/verify-stock-maps-delete-func.py --binary "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/stock-maps-delete-func" \
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/stock-maps-delete-func.log" || failed=1
+          # Separate unchanged maps.All Example and ordinary copy witness; not a fixed-census row.
+          python3 -IB scripts/verify/verify-stock-maps-insert-all.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/stock-maps-insert-all" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/stock-maps-insert-all.log" || failed=1
           bash scripts/verify/verify-eager-scalar-pointer-aliases.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-named-slice-header-box.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-ordered-scalar-command.sh "$RUNNER_TEMP/go2rust" || failed=1

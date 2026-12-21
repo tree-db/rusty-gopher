@@ -83,7 +83,7 @@ func (c *Compiler) collectMapValueConsumers() {
 }
 
 func (c *Compiler) mapConsumerGraph() bool {
-	return len(c.mapPrints) != 0 || len(c.mapsEqualCalls) != 0 || len(c.mapsDeleteFuncCalls) != 0
+	return len(c.mapPrints) != 0 || len(c.mapsEqualCalls) != 0 || len(c.mapsDeleteFuncCalls) != 0 || len(c.mapsInsertAllCalls) != 0
 }
 
 func (e Emitter) checkMapConsumerOperands(args []ast.Expr, scope *plainSlicePrintScope) {
