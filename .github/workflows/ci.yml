@@ -1303,6 +1303,32 @@ jobs:
           path: ${{ runner.temp }}/literal-int-exchange
           retention-days: 14
           if-no-files-found: error
+      - name: Verify ordinary typed bufio Writer.ReadFrom transfers
+        id: verify_bufio_read_from
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -o pipefail
+          proof="$RUNNER_TEMP/bufio-read-from-proof"
+          metadata="$RUNNER_TEMP/bufio-read-from-metadata"
+          mkdir -- "$metadata"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" >"$metadata/PROVENANCE.txt"
+          python3 -IB scripts/verify/bufio-read-from/verify.py "$RUNNER_TEMP/go2rust" "$proof" 2>&1 | tee "$metadata/replay.log"
+      - name: Archive ordinary in-memory ReadFrom parity
+        if: ${{ !cancelled() && (steps.verify_bufio_read_from.outcome == 'success' || steps.verify_bufio_read_from.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: bufio-read-from-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/bufio-read-from-metadata/
+            ${{ runner.temp }}/bufio-read-from-proof/receipt.json
+            ${{ runner.temp }}/bufio-read-from-proof/*.stdout
+            ${{ runner.temp }}/bufio-read-from-proof/*.stderr
+            ${{ runner.temp }}/bufio-read-from-proof/generated/go2rust-manifest.json
+            ${{ runner.temp }}/bufio-read-from-proof/generated/go2rust-stdlib-adapters.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:

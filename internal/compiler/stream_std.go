@@ -108,6 +108,13 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	case bufferedWriter:
 		pkg="bufio"
 		method=map[string]string{"Write":"write","WriteByte":"write_byte","Flush":"flush","Buffered":"buffered","Available":"available","Size":"size"}[sig.Name()]
+		if p := e.c.bufioReadFrom; sig.Name() == "ReadFrom" && p != nil && p.calls[call] {
+			method = "read_from_string"
+			if !p.usedAt.IsValid() || call.Pos() < p.usedAt {
+				p.usedAt = call.Pos()
+			}
+			e.markStreamIO(stringReader)
+		}
 	case byteBuffer:
 		pkg = "bytes"
 		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string", "Len": "len",
@@ -172,6 +179,10 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 }
 
 func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []string) {
+	readFrom := c.bufioReadFrom
+	if readFrom != nil && readFrom.usedAt.IsValid() && !c.bufioReadFromCapacityPrivate() {
+		c.bad(readFrom.usedAt, "unsupported", bufioReadFromFeature+" requires the capacity-private bytes.Buffer runtime")
+	}
 	if c.usesByteBuffer {
 		buffer := byteBufferRuntime
 		if c.usesByteBufferViews {
@@ -212,6 +223,12 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 		}
 		extra, methods := c.emitBufferMutation()
 		provided = append(provided, methods...)
+		if readFrom != nil && readFrom.sinkUsed {
+			buffer += bufioReadFromSinkRuntime
+		}
+		if readFrom != nil && readFrom.usedAt.IsValid() {
+			buffer += bufioReadFromAppendRuntime
+		}
 		rt = append(rt, []byte(buffer+extra)...)
 	}
 	if c.usesStringBuilder {
