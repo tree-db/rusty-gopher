@@ -101,6 +101,7 @@ type Compiler struct {
 	privateIntSnapshotCalls map[*ast.ExprStmt]privateIntSnapshot
 	stockFreshFormatBytes bool
 	freshBufferFormats map[*ast.ExprStmt]freshBufferFormat
+	localBuilderFormats map[*ast.ExprStmt]localBuilderFormat
 	stockPathReturnReuse bool
 	usesPathDotReturnReuse bool
 	usesModernTimerDemo bool
@@ -519,6 +520,8 @@ type Compiler struct {
 	floatProduction      bool
 
 	liveRecordTables       map[*types.Var]bool
+	closedRecordFieldTables map[*types.Var]bool
+	closedRecordFieldReads  map[*ast.SelectorExpr]closedRecordFieldRead
 	usesRecordTableAddress bool
 
 	stockFloatCastSites             map[*ast.CallExpr]stockFloatCast
@@ -2453,6 +2456,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
+		if out := e.emitClosedRecordFieldRead(n); out != "" {
+			return out
+		}
 		if e.stockStringliteMaxLen(n) {
 			return "31i64"
 		}
@@ -4738,6 +4744,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitFreshBufferFormat(n); out != "" {
 			return out
 		}
+		if out := e.emitLocalBuilderFormat(n); out != "" {
+			return out
+		}
 		if out := e.emitPlainSlicePrint(n); out != "" {
 			return out
 		}
@@ -5916,6 +5925,7 @@ func (c *Compiler) emit() {
 	c.collectNewBufferHandleOrder()
 	c.collectLocalPrivateRecordTypes()
 	c.collectStringBuilderOrder()
+	c.collectLocalBuilderFormats()
 	c.collectStaticStringLookupOrder()
 	c.collectStaticStringInt64Maps()
 	c.collectClosedSuffixScanner()
@@ -5980,6 +5990,7 @@ func (c *Compiler) emit() {
 	c.collectIndexedSortSlices()
 	c.collectFixedRecordTables()
 	c.collectLiveRecordTables()
+	c.collectClosedRecordFieldReads()
 	c.collectProjectedPointerTables()
 	c.collectFloatScalarSteps()
 	c.collectFixedByteArrayStores()
