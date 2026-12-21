@@ -4148,6 +4148,119 @@ jobs:
           path: ${{ runner.temp }}/stock-io-tee-reader-evidence/
           retention-days: 14
           if-no-files-found: error
+      - name: Qualify unchanged gopls version-message unit
+        id: qualify_original_gopls_goversion
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/original-gopls-goversion-evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          scratch="$(mktemp -d "$RUNNER_TEMP/gopls-goversion-work.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch" || :' EXIT
+          mkdir -m 700 -- "$scratch/donor" "$scratch/tmp"
+          verifier=scripts/verify/verify-gopls-goversion-original.py
+          donor_commit=cae49bd6b795c7f7520d3f26e8a02d502d0e190c
+          donor_tree=be4f75acc5375c0e11570a2cf40255bd253bf2bf
+          cat >"$evidence/replay-helpers.sha256" <<'PINS'
+          454a52e9a64ad717fe6e55d7fed6a237f3a5908c1e696252669b1e164010633b  scripts/verify/verify-stock-slices-index.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          e614d8029f635a7b6af565e0befd1ed91d79048274efef44a636fe2ef4d2209d  scripts/verify/verify-gopls-goversion-original.py
+          PINS
+
+          qualify() (
+            [[ -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]] || exit 2
+            revision="$(git --no-replace-objects rev-parse HEAD)" || exit 1
+            tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')" || exit 1
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" || exit 1
+            test "$revision" = "$GITHUB_SHA" || exit 1
+            printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\ndonor_expected=%s\ndonor_tree_expected=%s\nscope=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" "$donor_commit" "$donor_tree" \
+              'unchanged gopls internal/goversion TestMessage only; eight original table cases' \
+              >"$evidence/provenance.txt" || exit 1
+            [[ -d scripts/verify && ! -L scripts && ! -L scripts/verify ]] || exit 1
+            while read -r want replay_file; do
+              [[ "$want" =~ ^[0-9a-f]{64}$ && -f "$replay_file" && ! -L "$replay_file" ]] || exit 1
+              test "$(stat -c '%h' -- "$replay_file")" = 1 || exit 1
+            done <"$evidence/replay-helpers.sha256"
+            sha256sum --strict --check "$evidence/replay-helpers.sha256" || exit 1
+
+            # Static upstream snapshot only: depth one, no checkout of a
+            # Git worktree, no submodules, tags, or promisor/blob filtering.
+            donor="$scratch/donor"
+            (
+              unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT
+              export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https
+              git -C "$donor" init --quiet --template='' &&
+                timeout --signal=TERM --kill-after=5s 35s git -C "$donor" fetch --quiet --depth=1 --no-tags --no-recurse-submodules \
+                  https://github.com/golang/tools.git "$donor_commit" &&
+                [[ $(git --no-replace-objects -C "$donor" rev-parse 'FETCH_HEAD^{commit}') == "$donor_commit" ]] &&
+                git --no-replace-objects -C "$donor" update-ref --no-deref HEAD "$donor_commit" &&
+                [[ $(git --no-replace-objects -C "$donor" rev-parse 'HEAD^{tree}') == "$donor_tree" ]]
+            ) || exit $?
+            printf 'donor_commit=%s\ndonor_tree=%s\n' "$donor_commit" "$donor_tree" >>"$evidence/provenance.txt" || exit 1
+
+            # The exact verifier validates the eight upstream Git blobs,
+            # stock Go source/notices, and all linked physical Rust paths.
+            GIT_NO_LAZY_FETCH=1 GOPROXY=off GOSUMDB=off TMPDIR="$scratch/tmp" \
+              timeout --signal=TERM --kill-after=5s 255s python3 -IB "$verifier" \
+              --binary "$compiler" --donor "$donor" --evidence "$evidence/replay"
+          )
+          rc=0
+          qualify >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          tail -c 12000 -- "$evidence/verifier.stdout" | sed 's/^/[goversion] /' || :
+          tail -c 12000 -- "$evidence/verifier.stderr" | sed 's/^/[goversion] /' >&2 || :
+          retention=0
+          (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -type f -links +1 -o -type f -size +1048576c -o -name '.*' \) -print -quit)" || exit 1
+            count="$(find . -xdev -type f -printf . | wc -c)" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            if [[ -n "$bad" || ! "$count" =~ ^[0-9]+$ || ! "$bytes" =~ ^[0-9]+$ ]] ||
+               (( count > 128 || bytes > 6291456 )); then
+              printf 'Unbounded, hidden, or non-regular gopls evidence; refusing to archive it.\n' >&2
+              exit 1
+            fi
+            if (( rc == 0 )); then
+              for required in provenance.txt replay/provenance.json replay/generated.sha256.json \
+                replay/original/LICENSE replay/original/PATENTS replay/go-reference/LICENSE replay/go-reference/PATENTS \
+                replay/original/gopls/internal/goversion/goversion.go replay/original/gopls/internal/goversion/goversion_test.go \
+                replay/go-deps.stdout replay/go-package.stdout \
+                replay/generated/Cargo.toml replay/generated/Cargo.lock \
+                replay/generated/go2rust-manifest.json replay/generated/go2rust-test-selection.json \
+                replay/generated/src/ported/internal/goversion/goversion.rs \
+                replay/generated/src/ported/internal/goversion/goversion_test.rs \
+                replay/generated/src/go_io.rs \
+                replay/rust-debug-receipt.json replay/rust-release-receipt.json \
+                replay/rust-debug.rustc-dep-info replay/rust-release.rustc-dep-info; do
+                if [[ ! -s "$required" ]]; then
+                  printf 'Missing required successful evidence: %s\n' "$required" >&2
+                  exit 1
+                fi
+              done
+              for label in go-runtime rust-debug-runtime rust-release-runtime; do
+                test "$(cat -- "replay/$label.exit-status")" = 0 || exit 1
+                [[ -s "replay/$label.stdout" && -f "replay/$label.stderr" && ! -s "replay/$label.stderr" ]] || exit 1
+              done
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention=$?
+          printf 'retention=%s\n' "$retention" >>"$GITHUB_OUTPUT"
+          if (( rc != 0 )); then exit "$rc"; fi
+          exit "$retention"
+      - name: Archive bounded gopls TestMessage original evidence
+        if: ${{ !cancelled() && steps.qualify_original_gopls_goversion.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-gopls-goversion-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-gopls-goversion-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay unchanged stock bytes.Reader.Len and separate live-cursor witness
         id: verify_stock_bytes_reader_len
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}

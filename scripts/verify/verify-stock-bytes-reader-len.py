@@ -206,6 +206,23 @@ def prove(label, pkg, root, source, expected, compiler, host, cargo, rust, runne
     selection = json.loads(frozen[("go2rust-test-selection.json",)])
     require([(r["kind"], r["name"], r["go"]) for r in selection["roots"] if r["selected"]]
             == [("example", root, leaf_name)], f"{label}: narrowed proof lost the exact selected original")
+    dormant = selection.get("dormant_example_imports", [])
+    require(("src", "go_base64.rs") not in frozen and ("go2rust-base64-profile.json",) not in frozen,
+            f"{label}: dormant Base64 import incorrectly enabled a runtime adapter")
+    if label == "stock":
+        require(len(dormant) == 1 and dormant[0]["go"] == leaf_name
+                and dormant[0]["package"] == row["package"]
+                and dormant[0]["import_path"] == "encoding/base64"
+                and dormant[0]["go_version"] == "go1.26.3"
+                and dormant[0]["omitted_bodies"] == ["ExampleBuffer_reader"]
+                and dormant[0]["native_test_chain"] == [selection["package"] + ".test",
+                    "testing/internal/testdeps", "internal/fuzz", "encoding/json", "encoding/base64"]
+                and dormant[0]["stock_source_sha256"] ==
+                    "e6437c7716ecd1ae91c9d10037362cab186e5873a6365b713e2d8c57d8fc32fc"
+                and [r["selected"] for r in selection["roots"] if r["name"] == "ExampleBuffer_reader"] == [False],
+                "the excluded original Base64 Example lost its exact dormant native-import certificate")
+    else:
+        require(not dormant, "the independent cursor witness should need no omitted imports")
     provided = json.loads(frozen[("go2rust-stdlib-adapters.json",)])["provided"]
     runtime = frozen[("src", "go_io.rs")]
     want_len, want_new = (2, 2) if label == "stock" else (7, 1)
