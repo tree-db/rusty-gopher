@@ -569,6 +569,7 @@ type Compiler struct {
 
 	usesByteReader, usesSeededByteBuffer    bool
 	usesBinaryReadUvarint, usesBinaryVarint bool
+	usesSignedBinaryVarint bool
 	usesBitsLen64                           bool
 	usesRotate64                            bool
 	usesRotate32                            bool
@@ -3454,6 +3455,17 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						e.checkSiblingTrapOrder(n.Args, "ChecksumIEEE argument mixes calls with potentially trapping operands")
 						adapter = "checksum_ieee"
 						e.c.usesChecksumIEEE = true
+					case "encoding/binary.PutVarint", "encoding/binary.Varint":
+						fn, ok := info.Uses[sel.Sel].(*types.Func)
+						if !ok || fn.Pkg() != pkg.Imported() || pkg.Imported().Scope().Lookup(fn.Name()) != fn {
+							e.reject(n, "wrong typed origin for signed binary varint adapter")
+						}
+						adapter = "varint"
+						if fn.Name() == "PutVarint" {
+							e.checkSiblingTrapOrder(n.Args, "PutVarint arguments mix calls with potentially trapping operands")
+							adapter = "put_varint"
+						}
+						e.c.usesBinaryVarint, e.c.usesSignedBinaryVarint = true, true
 					case "encoding/binary.PutUvarint":
 						adapter = "put_uvarint"
 						e.c.usesBinaryVarint = true
