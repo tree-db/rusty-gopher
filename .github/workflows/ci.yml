@@ -1219,6 +1219,38 @@ jobs:
           path: ${{ runner.temp }}/charmbracelet-original-strings
           retention-days: 14
           if-no-files-found: error
+      - name: Verify unchanged paired integer row stores in Pascal and arithmetic subsequence
+        id: verify_paired_int_slice_rows
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/paired-int-slice-rows"
+          mkdir -p "$evidence"
+          revision="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$evidence/provenance.txt"
+          python3 -IB scripts/verify/verify-paired-int-slice-rows.py \
+            "$compiler" "$evidence/replay" \
+            --ci-checkout --compiler-sha256 "$compiler_sha" 2>&1 | tee "$evidence/driver.log"
+      - name: Archive paired row original Go and generated Rust transcripts
+        if: ${{ !cancelled() && (steps.verify_paired_int_slice_rows.outcome == 'success' || steps.verify_paired_int_slice_rows.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: paired-int-slice-rows-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/paired-int-slice-rows/provenance.txt
+            ${{ runner.temp }}/paired-int-slice-rows/driver.log
+            ${{ runner.temp }}/paired-int-slice-rows/replay/*.stdout
+            ${{ runner.temp }}/paired-int-slice-rows/replay/*.stderr
+            ${{ runner.temp }}/paired-int-slice-rows/replay/receipt.json
+            ${{ runner.temp }}/paired-int-slice-rows/replay/*-rust/go2rust-manifest.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
