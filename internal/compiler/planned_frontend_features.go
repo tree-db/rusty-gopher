@@ -111,6 +111,13 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return len(c.stringSliceSprintfCalls) != 0
 		},
 	},
+	{
+		label:  orderedSliceCompareFeature,
+		checks: plannedBuiltinFallback | plannedNativeOrder,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return c.orderedSliceCompareOrder
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

@@ -25,6 +25,7 @@ on:
       - 'scripts/verify/verify-private-package-strings.sh'
       - 'scripts/verify/verify-typed-map-callback.py'
       - 'scripts/verify/verify-stock-slices-compact.py'
+      - 'scripts/verify/verify-stock-slices-compare.py'
       - 'scripts/verify/verify-stock-typeparam-map.py'
       - 'scripts/verify/verify-stock-typeparam-mapimp.py'
       - 'scripts/verify/verify-method-expression-init.sh'
@@ -193,6 +194,10 @@ jobs:
           ) >"$named_proof/SHA256SUMS" || failed=1
           (cd "$named_proof" && sha256sum --check --strict SHA256SUMS) || failed=1
           (( named_rc == 0 )) || failed=1
+          # Selected ExampleCompare and its separate witness are outside the fixed census.
+          python3 -IB scripts/verify/verify-stock-slices-compare.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/stock-slices-compare" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/stock-slices-compare.log" || failed=1
           # Standalone typeparam/map.go is a separate unchanged original, not a fixed-census row.
           python3 -IB scripts/verify/verify-stock-typeparam-map.py --binary "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/typeparam-map" \
