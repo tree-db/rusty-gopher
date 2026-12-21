@@ -81,6 +81,25 @@ func (c *Compiler) collectBoundedChannels() {
 			return
 		}
 		a := &boundedChannels{e: Emitter{c: c, p: p}, funcs: map[*types.Func]*ast.FuncDecl{}, code: map[*ast.FuncDecl]string{}, stack: map[*ast.FuncDecl]bool{}}
+	// Try the sealed record endpoint before the identifier-only command
+	// collector rejects type declarations. A failed proof changes nothing.
+	if len(p.Files) == 1 && c.rustLayout == nil {
+		f := p.Files[0]
+		physical := c.fs.File(f.Pos())
+		ordinary := physical != nil && !strings.HasSuffix(physical.Name(), "_test.go")
+		for _, g := range f.Comments {
+			for _, comment := range g.List {
+				ordinary = ordinary && !strings.HasPrefix(comment.Text, "//go:")
+			}
+		}
+		if ordinary {
+			if plan := a.proveBoundedSignalField(f); plan != nil {
+				c.boundedSignalFieldPlan = plan
+				c.boundedChannelCode = map[*ast.FuncDecl]string{plan.main: plan.mainRust(a.e)}
+				return
+			}
+		}
+	}
 		var main *ast.FuncDecl
 		for _, f := range p.Files {
 			file := c.fs.File(f.Pos())
