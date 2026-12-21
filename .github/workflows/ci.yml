@@ -1251,6 +1251,38 @@ jobs:
             ${{ runner.temp }}/paired-int-slice-rows/replay/*-rust/go2rust-manifest.json
           retention-days: 14
           if-no-files-found: error
+      - name: Replay stock MinFunc and MaxFunc and the separate alias witness
+        id: verify_stock_record_extrema
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/stock-record-extrema.XXXXXXXX")"
+          evidence="$scratch/evidence"
+          mkdir -- "$scratch/tmp" "$evidence"
+          printf 'evidence-directory=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          compiler="$RUNNER_TEMP/go2rust"
+          printf 'Tested commit: %s\nTested tree: %s\nCompiler SHA-256: %s\n' \
+            "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" "$(sha256sum "$compiler" | cut -d ' ' -f 1)" >"$evidence/PROVENANCE.txt"
+          rc=0
+          bash scripts/verify/verify-stock-slices-record-extrema.sh "$compiler" "$evidence/raw" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          cat -- "$evidence/verifier.stdout"
+          cat -- "$evidence/verifier.stderr" >&2
+          (cd "$evidence"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) >"$scratch/SHA256SUMS"
+          mv -- "$scratch/SHA256SUMS" "$evidence/"
+          (cd "$evidence"; sha256sum --check --strict SHA256SUMS)
+          exit "$rc"
+      - name: Archive stock extrema and independent alias witness receipts
+        if: ${{ !cancelled() && (steps.verify_stock_record_extrema.outcome == 'success' || steps.verify_stock_record_extrema.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-record-extrema-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify_stock_record_extrema.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
