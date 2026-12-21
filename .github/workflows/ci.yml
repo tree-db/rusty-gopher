@@ -1329,6 +1329,27 @@ jobs:
             ${{ runner.temp }}/bufio-read-from-proof/generated/go2rust-stdlib-adapters.json
           retention-days: 14
           if-no-files-found: error
+      - name: Verify official Go select on a received channel handle
+        id: verify_official_channel_handle
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/official-channel-handle"
+          mkdir -- "$evidence"
+          goroot="$(go env GOROOT)"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$evidence/PROVENANCE.txt"
+          cp -- "$goroot/LICENSE" "$evidence/"
+          python3 -IB scripts/verify/verify-official-channel-handle.py "$RUNNER_TEMP/go2rust" \
+            "$goroot/test/chan/sendstmt.go" "$evidence"
+      - name: Archive channel-handle source, raw transcripts and emitted Rust
+        if: ${{ !cancelled() && (steps.verify_official_channel_handle.outcome == 'success' || steps.verify_official_channel_handle.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-channel-handle-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-channel-handle
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
