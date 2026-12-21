@@ -22,9 +22,20 @@ func recordStdoutScalar(t types.Type) bool {
 	return ok && b.Kind() != types.Uintptr && b.Info()&(types.IsInteger|types.IsBoolean|types.IsString) != 0
 }
 
-// Only types expressed by the ordinary scalar record and named-record
-// pointer ABIs. Format, String, Error and promoted dispatch are not modeled.
+// The advanced formatter still models only flat scalar records; it must
+// not inherit the native JSON additions made specifically to Println.
+func recordStdoutType(p *Package, t types.Type) recordStdoutShape {
+	return recordStdoutTypeWithJSONDecode(p, t, nil)
+}
+
 func (c *Compiler) recordStdoutType(p *Package, t types.Type) recordStdoutShape {
+	return recordStdoutTypeWithJSONDecode(p, t, c.jsonV2DecodeCertifiedRecord)
+}
+
+// Only ordinary scalar records and named-record pointers, plus explicitly
+// certified decoded record values when a caller opts in. Format, String,
+// Error and promoted dispatch are not modeled.
+func recordStdoutTypeWithJSONDecode(p *Package, t types.Type, certified func(*types.Named) bool) recordStdoutShape {
 	if t == nil {
 		return recordStdoutShape{}
 	}
@@ -42,7 +53,7 @@ func (c *Compiler) recordStdoutType(p *Package, t types.Type) recordStdoutShape 
 			types.NewMethodSet(n).Len() != 0 || types.NewMethodSet(types.NewPointer(n)).Len() != 0 {
 			return recordStdoutShape{}
 		}
-		decoded = !pointer && c.jsonV2DecodeCertifiedRecord(n)
+		decoded = !pointer && certified != nil && certified(n)
 		t = n.Underlying()
 	} else if pointer {
 		return recordStdoutShape{}

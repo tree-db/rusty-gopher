@@ -81,3 +81,36 @@ func TestJSONV2RecordDecodeSliceObservationBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestJSONV2RecordStdoutLegacyScope(t *testing.T) {
+	pkg := types.NewPackage("example.invalid/jsonstdout", "jsonstdout")
+	p := &Package{Type: pkg}
+	named := func(name string, fields []*types.Var, tags []string) *types.Named {
+		obj := types.NewTypeName(token.NoPos, pkg, name, nil)
+		n := types.NewNamed(obj, types.NewStruct(fields, tags), nil)
+		pkg.Scope().Insert(obj)
+		return n
+	}
+	plain := named("Plain", []*types.Var{types.NewField(token.NoPos, pkg, "Page", types.Typ[types.Int], false)}, nil)
+	decoded := named("Decoded", []*types.Var{
+		types.NewField(token.NoPos, pkg, "Page", types.Typ[types.Int], false),
+		types.NewField(token.NoPos, pkg, "Items", types.NewSlice(types.Typ[types.String]), false),
+	}, []string{"json:\"page\"", "json:\"items\""})
+	c := &Compiler{jsonV2Buffer: &jsonV2BufferPlan{decodedRecords: map[*types.Named]bool{decoded: true}}}
+
+	if row, label := advancedFormatRecord(p, plain); row == nil || label != "jsonstdout.Plain" {
+		t.Fatalf("advanced scalar-record path changed: row=%v label=%q", row, label)
+	}
+	if shape := recordStdoutType(p, decoded); shape.row != nil {
+		t.Fatal("legacy scalar classifier admitted the tagged string-slice record")
+	}
+	if row, label := advancedFormatRecord(p, decoded); row != nil || label != "" {
+		t.Fatalf("advanced formatter admitted fields it cannot format: row=%v label=%q", row, label)
+	}
+	if shape := c.recordStdoutType(p, decoded); shape.row == nil || shape.pointer {
+		t.Fatal("ordinary Println lost the certified decoded value record")
+	}
+	if shape := c.recordStdoutType(p, types.NewPointer(decoded)); shape.row != nil {
+		t.Fatal("decoded-record exception leaked to pointer formatting")
+	}
+}
