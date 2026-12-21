@@ -3795,39 +3795,17 @@ jobs:
           path: ${{ runner.temp }}/stock-io-section-reader-copy-evidence/
           retention-days: 14
           if-no-files-found: error
-      - name: Check out the pinned Context-aware Reader course files
-        id: checkout_context_aware_reader_course
-        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
-        timeout-minutes: 2
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          repository: quii/learn-go-with-tests
-          ref: 592e9f747e9e851af40eb0a5cb0ac4fe86ef18a6
-          path: .ci-inputs/context-aware-reader-course
-          persist-credentials: false
-          fetch-depth: 1
-          lfs: false
-          submodules: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /go.mod
-            /go.sum
-            /LICENSE.md
-            /q-and-a/context-aware-reader/context_aware_reader.go
-            /q-and-a/context-aware-reader/context_aware_reader_test.go
       - name: Replay the unchanged Context-aware Reader course test
         id: replay_context_aware_reader_course
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
         timeout-minutes: 7
         shell: bash
-        env:
-          COURSE_CHECKOUT: ${{ steps.checkout_context_aware_reader_course.outcome }}
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/context-aware-reader-course-evidence"
           proof="$RUNNER_TEMP/context-aware-reader-course-replay"
           compiler="$RUNNER_TEMP/go2rust"
-          checkout=".ci-inputs/context-aware-reader-course"
+          fixture_manifest="upstream/learn-go-with-tests-context-aware-reader-592e9f7/PROVENANCE.json"
           verifier="scripts/verify/verify-local-context-aware-reader.py"
           mkdir -m 700 -- "$evidence"
           revision="$(git --no-replace-objects rev-parse HEAD)"
@@ -3835,20 +3813,23 @@ jobs:
           printf 'commit=%s\ntree=%s\nrun_id=%s\nrun_attempt=%s\nscope=one original course package, not Go by Example\nprimary=unmodified generated Rust\nobserver=separate generic subtest event logging only\n' \
             "$revision" "$tree" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
           rc=0
-          if [[ "$COURSE_CHECKOUT" == success && "$revision" == "$GITHUB_SHA" && -x "$compiler" ]] &&
+          if [[ "$revision" == "$GITHUB_SHA" && -x "$compiler" ]] &&
              verifier_blob="$(git --no-replace-objects rev-parse "$revision:$verifier")" &&
              actual_verifier="$(git hash-object --no-filters -- "$verifier")" &&
-             [[ "$actual_verifier" == "$verifier_blob" ]]; then
-            printf 'verifier_blob=%s\ncompiler_sha256=%s\n' "$verifier_blob" \
-              "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" >>"$evidence/PROVENANCE.txt"
-            # The one course checkout is source data only. The verifier
-            # builds the pinned two-file package without fetching modules.
+             fixture_manifest_blob="$(git --no-replace-objects rev-parse "$revision:$fixture_manifest")" &&
+             actual_fixture_manifest="$(git hash-object --no-filters -- "$fixture_manifest")" &&
+             [[ "$actual_verifier" == "$verifier_blob" && "$actual_fixture_manifest" == "$fixture_manifest_blob" ]]; then
+            printf 'verifier_blob=%s\nfixture_manifest_blob=%s\ncompiler_sha256=%s\n' \
+              "$verifier_blob" "$fixture_manifest_blob" "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" \
+              >>"$evidence/PROVENANCE.txt"
+            # Read only the five authenticated original files from this
+            # checkout; the verifier does not fetch course code or modules.
             timeout --signal=TERM --kill-after=5s 330s python3 -IB \
-              "$verifier" "$compiler" "$checkout" "$proof" \
+              "$verifier" "$compiler" "$proof" \
               >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
           else
             rc=1
-            printf 'No replay: course checkout, exact Core tree, required compiler or pinned verifier missing.\n' >"$evidence/verifier.stderr"
+            printf 'No replay: exact Core tree, compiler, verifier or tracked course fixture manifest missing or changed.\n' >"$evidence/verifier.stderr"
           fi
           printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
           retention_rc=0
@@ -3873,6 +3854,8 @@ jobs:
             if [[ -d replay/upstream-inputs || -d replay/generated || -f replay/observer-go_subtest.rs ]]; then
               printf '%s  %s\n' db4086c304e08604aa6d981050ba312a9ed6a5e8d927eb3a8b4bd56ed1d8697b \
                 replay/upstream-inputs/LICENSE.md | sha256sum --strict --check - || exit 1
+              printf '%s  %s\n' 522ef6cde5f8a781bb594cd1b0a4336472fffc24efeaababc5828144fc5c5b87 \
+                replay/upstream-fixture-provenance.json | sha256sum --strict --check - || exit 1
             fi
             find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
             sha256sum --strict --check SHA256SUMS

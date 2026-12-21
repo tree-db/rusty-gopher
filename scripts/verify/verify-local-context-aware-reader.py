@@ -13,6 +13,7 @@ import stat
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
 EXISTING = runpy.run_path(str(HERE / "verify-stock-io-limit-reader.py"))
 capture, require, sha = EXISTING["capture"], EXISTING["require"], EXISTING["sha"]
 read_project, archive_project = EXISTING["read_project"], EXISTING["archive_project"]
@@ -25,6 +26,14 @@ PACKAGE = "q-and-a/context-aware-reader"
 IMPORT_PATH = MODULE + "/" + PACKAGE
 SOURCE = PACKAGE + "/context_aware_reader.go"
 TEST = PACKAGE + "/context_aware_reader_test.go"
+FIXTURE = ("upstream", "learn-go-with-tests-context-aware-reader-592e9f7")
+MANIFEST_NAME = "PROVENANCE.json"
+MANIFEST_SHA256 = "522ef6cde5f8a781bb594cd1b0a4336472fffc24efeaababc5828144fc5c5b87"
+MANIFEST_BYTES = 1682
+UPSTREAM_PATH_TREES = {
+    "q-and-a": "14d45938f23d19a8b6a0a195e6978d94906db926",
+    PACKAGE: "a54a4c608f943a61b78952653d061c67f6760b25",
+}
 PARENT = "TestContextAwareReader"
 CHILDREN = ("behaves like a normal reader", "stops reading when cancelled")
 PINS = {
@@ -114,23 +123,35 @@ def prepare_tools(work, artifacts):
     return host, env, direct, cargo, tool_versions
 
 
-def prepare_inputs(checkout, src, artifacts, host):
-    observed = capture(["git", "--no-replace-objects", "rev-parse", "HEAD", "HEAD^{tree}"],
-                       checkout, host, artifacts, "upstream-checkout").decode().splitlines()
-    require(observed == [COMMIT, TREE], "unverified original course commit or tree")
+def prepare_inputs(src, artifacts):
+    # The scoped snapshot cannot supply its own pin. The manifest digest,
+    # upstream revision/tree and all five file pins are independent constants.
+    identity = anchored_bytes(REPO, (*FIXTURE, MANIFEST_NAME), MANIFEST_BYTES)
+    require(len(identity) == MANIFEST_BYTES and sha(identity) == MANIFEST_SHA256,
+            "unverified vendored course origin manifest")
+    expected = {
+        "schema": "rusty-gopher-upstream-snapshot/v1", "repository": UPSTREAM,
+        "commit": COMMIT, "tree": TREE, "path_trees": UPSTREAM_PATH_TREES,
+        "module": MODULE, "package": PACKAGE, "license": "MIT",
+        "files": {path: {"git_blob": pin[0], "sha256": pin[1], "bytes": pin[2], "mode": "100644"}
+                  for path, pin in PINS.items()},
+    }
+    require(json.loads(identity) == expected, "vendored course manifest does not match the known upstream pins")
     files = {}
     for path, pin in PINS.items():
         parts = PurePosixPath(path).parts
-        contents = anchored_bytes(checkout, parts, pin[2])
+        contents = anchored_bytes(REPO, (*FIXTURE, *parts), pin[2])
         require((git_blob(contents), sha(contents), len(contents)) == pin, f"unverified original input: {path}")
         files[parts] = contents
     archive_project(artifacts / "upstream-inputs", files)
     archive_project(src, files)
+    written_manifest = "upstream-fixture-provenance.json"
+    (artifacts / written_manifest).write_bytes(identity)
+    require(anchored_bytes(artifacts, (written_manifest,), len(identity)) == identity, "origin manifest custody mismatch")
     for parts, data in files.items():
         require(anchored_bytes(artifacts, ("upstream-inputs", *parts), len(data)) == data
                 and anchored_bytes(src, parts, len(data)) == data, f"input custody mismatch: {parts}")
     return files
-
 
 def distinct_json(data):
     inp = data.decode()
@@ -304,15 +325,15 @@ def rust_replay(work, artifacts, original_snapshot, original, observed, mapped, 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("compiler", type=Path)
-    ap.add_argument("upstream_checkout", type=Path)
     ap.add_argument("fresh_evidence", type=Path)
     args = ap.parse_args()
     compiler = args.compiler.resolve(strict=True)
-    checkout = args.upstream_checkout.resolve(strict=True)
     artifacts = args.fresh_evidence.absolute()
     artifacts.mkdir(mode=0o700)
     provenance = {"repo": UPSTREAM, "commit": COMMIT, "tree": TREE, "module": MODULE, "package": PACKAGE,
                   "selected_parent": PARENT, "original_child_names": CHILDREN,
+                  "input_origin": "repository-controlled unchanged upstream snapshot",
+                  "upstream_manifest_sha256": MANIFEST_SHA256,
                   "unchanged_source_and_mit_license": PINS, "rusty_gopher_sha256": sha(compiler.read_bytes())}
     (artifacts / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     # Use a separate sibling lease; never archive either Go or Rust build trees.
@@ -320,7 +341,7 @@ def main():
         work = Path(private)
         go_env, rust_env, runner, cargo, tools = prepare_tools(work, artifacts)
         src = work / "original-module"
-        authentic = prepare_inputs(checkout, src, artifacts, go_env)
+        authentic = prepare_inputs(src, artifacts)
         go_children = go_replay(src, work, artifacts, go_env)
         emitted = work / "live-generated"
         capture([compiler, "translate", "--source", src, "--package", "./" + PACKAGE, "--tests", "unit",

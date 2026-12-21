@@ -316,12 +316,14 @@ type Compiler struct {
 
 	standardOrderedSlices  bool
 	orderedSliceReadOrder  bool
+	orderedSliceCompareOrder bool
 	orderedSliceCallees    map[*types.Func]bool
 	usesSortedSliceCheck   bool
 	usesSortedSliceComparator bool
 	usesRecordBinarySearch bool
 	usesRecordSliceExtrema bool
 	usesOrderedSliceSearch bool
+	usesOrderedSliceCompare bool
 
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool

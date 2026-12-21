@@ -49,3 +49,6 @@ generated/treedb-mvcc-selected/** text eol=lf
 generated/mixed-byte-error-leaf-shadow/** text eol=lf
 oracle/mixed-byte-error-rows/leaf-shadow/** -text
 oracle/mvcc-units/CHECKED-IN-EVIDENCE.sha256 text eol=lf
+
+# Keep the pinned Context-aware Reader course snapshot byte-exact.
+upstream/learn-go-with-tests-context-aware-reader-592e9f7/** -text
