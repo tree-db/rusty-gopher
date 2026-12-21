@@ -617,6 +617,7 @@ type Compiler struct {
 	usesBitsTrailingZeros8                  bool
 	usesNativeBitCounts                     nativeBitCount
 	usesBytesReaderSeek                     bool
+	usesBytesReaderLen                      bool
 	bufferWritePos                          token.Pos
 
 	scalarIfaces         map[*types.Named]*scalarInterfacePlan
@@ -640,6 +641,7 @@ type Compiler struct {
 	exampleOnceFiles       map[*ast.File]bool
 	stdoutExampleSelection bool
 	omittedUnitHarness     map[string]bool
+	dormantExampleBase64Imports map[*ast.ImportSpec]bool
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
 	testRuneTables         map[*types.Var]bool
