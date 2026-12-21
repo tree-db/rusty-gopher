@@ -149,6 +149,16 @@ func (a *boundedChannels) destinationFactory(decl *ast.FuncDecl, fn *types.Func)
 	}
 	b := decl.Body.List
 	for _, preceding := range b[:len(b)-1] {
+		// Unlike select-arm effects, this factory is emitted as an
+		// ordinary function. Match the direct builtin spelling its
+		// existing println dispatch accepts for these proved effects.
+		call := closeWorkerCall(preceding)
+		if call == nil {
+			return false
+		}
+		if _, direct := call.Fun.(*ast.Ident); !direct {
+			return false
+		}
 		if _, ok := a.destinationPrint(&boundedDestinationState{}, preceding); !ok {
 			return false
 		}

@@ -170,3 +170,29 @@ func main() {
 		}
 	}
 }
+
+func TestBoundedReceiveDestinationFactoryPrintSpelling(t *testing.T) {
+	// Both inputs are valid Go with one ready receive. Inspect only typed
+	// admission: the ordinary factory path does not lower a parenthesized
+	// builtin println, even though the select-arm emitter can.
+	const direct = `package main
+func target() *int {
+	println("target")
+	return new(int)
+}
+func main() {
+	ready := make(chan int, 1)
+	ready <- 7
+	select {
+	case *target() = <-ready:
+	}
+}
+`
+	parenthesized := strings.Replace(direct, "println(", "(println)(", 1)
+	if plan := boundedDestinationTestPlan(t, direct); plan == nil {
+		t.Fatal("ordinary direct factory output must remain eligible")
+	}
+	if plan := boundedDestinationTestPlan(t, parenthesized); plan != nil {
+		t.Fatal("factory print spelling not supported by ordinary emission must stay outside this plan")
+	}
+}
