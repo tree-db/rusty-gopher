@@ -23,7 +23,7 @@ func TestOfficialRundirCanonicalImports(t *testing.T) {
 	if _, err := os.Stat(root); os.IsNotExist(err) {
 		t.Skip("requires the pinned Go source/test tree")
 	}
-	for _, caseName := range []string{"minimp", "valimp", "structinit", "issue49524", "factimp", "issue48094", "dedup", "issue50121b", "issue50598"} {
+	for _, caseName := range []string{"minimp", "valimp", "structinit", "issue49524", "factimp", "issue48094", "dedup", "issue50121b", "issue50552", "issue50598"} {
 		t.Run(caseName, func(t *testing.T) {
 			c := loadOfficialRundir(root, caseName)
 			if caseName == "issue48094" {
@@ -94,7 +94,7 @@ func TestOfficialRundirRejectsModifiedBytesAndExtraCase(t *testing.T) {
 		diagnostic string
 	}{
 		{func() { rundirRead(path, officialRundirCases["valimp"][0][0].digest) }, "pinned source differs: a.go"},
-		{func() { loadOfficialRundir(".", "listimp") }, "select dedup, factimp, issue48094, issue49524, issue50121b, issue50598, minimp, valimp, or structinit"},
+		{func() { loadOfficialRundir(".", "listimp") }, "select dedup, factimp, issue48094, issue49524, issue50121b, issue50552, issue50598, minimp, valimp, or structinit"},
 	} {
 		func() {
 			defer func() {
