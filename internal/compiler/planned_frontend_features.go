@@ -61,6 +61,13 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return false
 		},
 	},
+	{
+		label: slicesDeleteFuncFeature,
+		checks: plannedBuiltinFallback | plannedNativeOrder,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.slicesDeleteFuncCalls) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

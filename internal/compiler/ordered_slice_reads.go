@@ -5,8 +5,8 @@ import (
 	"go/types"
 )
 
-// This is an opaque standard adapter, not a route for function values,
-// callbacks, same-spelling local package functions or a port of slices.
+// These exact stock selectors do not lower function values or same-spelling
+// local package functions. IsSortedFunc uses a scoped synchronous literal.
 func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast.Ident {
 	if !c.standardOrderedSlices || c.pkgs["slices"] != nil {
 		return nil
@@ -19,7 +19,7 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 		fun = ast.Unparen(x.X)
 	}
 	sel, ok := fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" {
+	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" && sel.Sel.Name != "IsSortedFunc" {
 		return nil
 	}
 	pkgID, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -40,6 +40,9 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 // The existing unnamed slice runtime supports these exact ordered
 // Rust scalar representations. No user method can run while borrowed.
 func orderedSliceReadTypes(p *Package, call *ast.CallExpr, id *ast.Ident) (*types.Slice, *types.Basic) {
+	if id.Name == "IsSortedFunc" {
+		return sortedSliceComparatorTypes(p, call, id)
+	}
 	binary := id.Name == "BinarySearch"
 	arity := 1
 	if binary {
@@ -218,12 +221,18 @@ func (e Emitter) orderedSliceOrderOperands(group []ast.Expr) bool {
 func (e Emitter) emitOrderedSliceRead(call *ast.CallExpr, id *ast.Ident) string {
 	seq, elem := orderedSliceReadTypes(e.p, call, id)
 	if seq == nil || e.sliceType(seq, call) == nil {
+		if id.Name == "IsSortedFunc" {
+			e.reject(call, sortedSliceComparatorDiagnostic)
+		}
 		e.reject(call, "slices."+id.Name+" requires a direct builtin integer, byte-string or float64 slice")
 	}
 	if !e.c.orderedSliceReadOrder {
 		e.reject(call, "ordered slice read requires prechecked operand order")
 	}
 	e.checkSiblingTrapOrder(call.Args, "ordered slice read arguments mix calls with potentially trapping operands")
+	if id.Name == "IsSortedFunc" {
+		return e.emitSortedSliceComparator(call, seq, elem)
+	}
 	if elem.Kind() == types.Uint8 {
 		// Only this exact new, nonescaping conversion feeds the read.
 		// A reslice or an alias can observe capacity before our call.

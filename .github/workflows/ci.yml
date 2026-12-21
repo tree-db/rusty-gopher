@@ -299,6 +299,15 @@ jobs:
           path: ${{ steps.verify-slices-predicates.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify stock DeleteFunc and IsSortedFunc examples
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-slices-callbacks.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          export TMPDIR="$scratch" GOTMPDIR="$scratch"
+          python3 -IB scripts/verify/verify-stock-slices-delete-func.py "$RUNNER_TEMP/go2rust"
+          bash scripts/verify/verify-stock-slices-is-sorted-func.sh "$RUNNER_TEMP/go2rust"
       - name: Check out the pinned official nested-slice Tour example
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
