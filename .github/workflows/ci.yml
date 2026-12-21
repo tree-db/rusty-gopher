@@ -4304,6 +4304,68 @@ jobs:
           path: ${{ steps.verify_json_v2_record_decode_projection.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged stock bytes.Reader.Len and separate live-cursor witness
+        id: verify_stock_bytes_reader_len
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-stock-bytes-reader-len.py
+          keeper=scripts/verify/retain-stock-bytes-reader-len.py
+          proof="$RUNNER_TEMP/stock-bytes-reader-len-proof"
+          work="$RUNNER_TEMP/stock-bytes-reader-len-work"
+          driver="$RUNNER_TEMP/stock-bytes-reader-len-driver"
+          evidence="$RUNNER_TEMP/stock-bytes-reader-len-evidence"
+          umask 077
+          mkdir -- "$evidence" "$driver"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged bytes.ExampleReader_Len plus separate alias and cursor witness; default append mode\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          for checked in "$verifier" "$keeper" \
+            scripts/verify/verify-stock-io-section-reader-copy.py scripts/verify/verify-stock-slices-index.py \
+            scripts/verify/verify-gbe-original-builtins.py scripts/verify/scanner/verify.py; do
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$evidence/PROVENANCE.txt"
+          done
+          license=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse --verify "$revision:$license")"
+          [[ "$license_blob" == 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]]
+          git --no-replace-objects cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          [[ "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" == "$license_blob" &&
+             "$(wc -c <"$evidence/LICENSE-Go-Website")" -eq 1453 ]]
+          notice_sha="$(sha256sum -- "$evidence/LICENSE-Go-Website" | cut -d ' ' -f 1)"
+          [[ "$notice_sha" == 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad ]]
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_tree_path=%s\nlicense_git_blob=%s\nlicense_sha256=%s\n' \
+            "$license" "$license_blob" "$notice_sha" >>"$evidence/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB "$verifier" "$compiler" "$proof" "$work" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB "$keeper" "$proof" "$driver" "$evidence" "$compiler_sha" \
+            >"$evidence/RETENTION.json" || retention_rc=$?
+          printf 'retention=%s\n' "$retention_rc" >>"$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive bounded stock bytes.Reader.Len and separately labeled cursor witness
+        if: ${{ !cancelled() && steps.verify_stock_bytes_reader_len.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-bytes-reader-len-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-bytes-reader-len-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
