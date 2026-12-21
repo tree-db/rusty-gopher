@@ -72,3 +72,10 @@ profiles:
 - `closure4.go:12:2` was a clean pre-output refusal: its zero-value function
   invocation and deferred check for a non-nil recovered panic are outside
   the admitted named-result typed-error recovery. Neither Rust profile ran.
+
+For the CI gate, run `bash audits/official-go/cohorts/value-semantics.sh
+"$scratch/go2rust" "$(git rev-parse HEAD)" "$scratch/value-reports"` on the
+same checkout and toolchains. It requires a native `func6.go` pass in both
+profiles, validates the two disjoint result lists and keeps their receipts
+separate. A current refusal can improve to a verified pass; an infrastructure
+failure cannot be relabeled a refusal.
