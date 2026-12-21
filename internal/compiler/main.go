@@ -1412,6 +1412,7 @@ type Emitter struct {
 	pathDotParam *types.Var
 	checkedPointerValueMethods bool
 	mutableRecordEmission bool
+	mutableScalarFieldEmission bool
 	pureCursor *pureByteCursor
 	borrowedByteLeaf *borrowedByteLeafRange
 
@@ -5618,6 +5619,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		prefix = "pub(crate) fn "
 	}
 	if e.c.rustLayout != nil && !fn.Exported() && !(e.p.Name == "main" && f.Name.Name == "main") { prefix = "pub(super) fn " }
+	if e.mutableScalarFieldEmission && f.Doc != nil {
+		for _, comment := range f.Doc.List {
+			if comment.Text == "//go:noinline" {
+				prefix = "#[inline(never)]\n" + prefix
+				break
+			}
+		}
+	}
 	if isHarness {
 		prefix = "#[test]\nfn "
 		if e.benchmark != nil {
