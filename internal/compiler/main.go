@@ -56,6 +56,7 @@ type Package struct {
 type Compiler struct {
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
+	parallelIntSliceRows map[*ast.AssignStmt]bool
 	zeroFieldWordMethods map[*types.Func]*zeroFieldWordMethod
 	zeroFieldWordGlobals map[*types.Var]*ast.CompositeLit
 	officialRundir bool
@@ -5707,6 +5708,7 @@ func (c *Compiler) emit() {
 	c.collectGlobalScalarRangeOrder()
 	c.collectNumericTestDiagnosticOrder()
 	c.collectSliceCompoundOrder()
+	c.collectParallelIntSliceRows()
 	c.collectByteCompareOrder()
 	c.collectWholeStaticByteAppends()
 	c.collectFreshLiteralTestAppends()

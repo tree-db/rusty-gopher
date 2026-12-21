@@ -62,6 +62,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 		},
 	},
 	{
+		label:        parallelIntSliceRowFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 2,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.parallelIntSliceRows) != 0
+		},
+	},
+	{
 		label:        localIntMatrixTestTableFeature,
 		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
 		capacityRank: 3,
