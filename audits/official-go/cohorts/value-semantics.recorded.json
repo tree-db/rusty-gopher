@@ -1,0 +1,50 @@
+{
+  "go": "go version go1.26.3 linux/amd64",
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "compiler_source_revision": "9f23037cfc32e6037b3c858117eae898f25a2e8b",
+  "compiler_sha256": "e22fed3dbf35d2fa7334d8bd73c7c14248153a8ac2524a38499574d643a7421f",
+  "official_regex": "^Test$/^(append\\.go|range\\.go)$",
+  "manifest_sha256": "79ef93d564c69715fd1d63ad3b5cedc7b1d12223e45e891857d9aba89adb7921",
+  "official_log_sha256": "ee3fbae0866afcdc78a22e6e685282b996923c0e9a1315e686bc78d6a82ab3ae",
+  "top_level_go_files": 351,
+  "top_level_plain_run": 141,
+  "selected": 2,
+  "unexecuted_holdout": [
+    "mapclear.go"
+  ],
+  "counts": {
+    "translator_refused": 2
+  },
+  "results": [
+    {
+      "name": "append.go",
+      "role": "selected",
+      "source_sha256": "1b372f9acde600d171e9b0db13801b964f2d58be20e43238ec6ddc891f614160",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "append.go",
+        "line": 13,
+        "column": 2,
+        "detail": "unsupported import reflect"
+      }
+    },
+    {
+      "name": "range.go",
+      "role": "selected",
+      "source_sha256": "ab3d1479aa0d07a3ed28c10642a172820ed2be4a008df547af215867bd772c25",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "range.go",
+        "line": 20,
+        "column": 1,
+        "detail": "bounded channel proof: helpers may not return or accept variadic arguments"
+      }
+    }
+  ]
+}

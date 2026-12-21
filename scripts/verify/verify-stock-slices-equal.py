@@ -65,7 +65,7 @@ def regular(meta):
 
 
 def ident(meta):
-    return meta.st_dev, meta.st_ino, meta.st_size, meta.st_ctime_ns, meta.st_mtime_ns
+    return meta.st_dev, meta.st_ino, meta.st_mode, meta.st_nlink, meta.st_size, meta.st_ctime_ns, meta.st_mtime_ns
 
 
 def leaf(parent, name, cap):
@@ -78,12 +78,14 @@ def leaf(parent, name, cap):
             raise ValueError(f"file changed before archive read: {name!r}")
         data = source.read(before.st_size + 1)
         after = os.fstat(source.fileno())
-        if not regular(after) or ident(after) != ident(before) or len(data) != before.st_size:
+        current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if (not regular(after) or ident(after) != ident(before) or ident(current) != ident(before)
+                or len(data) != before.st_size):
             raise ValueError(f"file changed during archive read: {name!r}")
     return data
 
 
-def snapshot(work, dest):
+def read_project(root):
     visited = used = 0
     selected = {}
 
@@ -117,13 +119,16 @@ def snapshot(work, dest):
             elif name.endswith(".rs"):
                 add(fd, name, (*parts, name))
 
-    with directory(work) as parent, directory("rust", parent) as crate:
+    with directory(root.parent) as parent, directory(root.name, parent) as crate:
         for name in names(crate):
             if name in {"Cargo.toml", "Cargo.lock"} or (name.startswith("go2rust-") and name.endswith(".json")):
                 add(crate, name, (name,))
         with directory("src", crate) as rust:
             rust_tree(rust, ("src",))
+    return selected
 
+
+def write_project(dest, selected):
     dest.mkdir(mode=0o700)
     made = {()}
     for parts, data in selected.items():
@@ -133,7 +138,7 @@ def snapshot(work, dest):
                 dest.joinpath(*directory_parts).mkdir(mode=0o700)
                 made.add(directory_parts)
         with dest.joinpath(*parts).open("xb") as target:
-            target.write(data)
+            assert target.write(data) == len(data)
 
 
 def runtime_env(work):
@@ -149,15 +154,37 @@ def runtime_env(work):
     return cwd, env
 
 
-def cargo_test_executable(build_stdout, target, mode):
+def cargo_test_executable(build_stdout, target, mode, proved, mapped, frozen, out):
     events = [json.loads(line) for line in build_stdout.splitlines() if line]
     assert [row["success"] for row in events if row["reason"] == "build-finished"] == [True]
-    [exe] = [Path(row["executable"]) for row in events if row["reason"] == "compiler-artifact"
-             and row.get("executable") and row["profile"]["test"] and row["target"]["kind"] == ["lib"]]
-    actual = exe.resolve(strict=True)
-    assert exe.is_absolute() and not exe.is_symlink() and actual.is_file()
-    assert actual.is_relative_to(target.resolve(strict=True) / mode / "deps")
-    return actual
+    [row] = [row for row in events if row["reason"] == "compiler-artifact"
+             and row.get("executable") and row["profile"]["test"] is True and row["target"]["kind"] == ["lib"]]
+    exe = Path(row["executable"])
+    crate = row["target"]["name"].replace("-", "_")
+    assert row["fresh"] is False and row["manifest_path"] == str(proved / "Cargo.toml")
+    assert exe.parent == target / mode / "deps" and exe.parent.resolve(strict=True) == exe.parent
+    assert re.fullmatch(re.escape(crate) + r"-[0-9a-f]+", exe.name)
+    assert exe.is_file() and not exe.is_symlink()
+
+    entry = Path(row["target"]["src_path"])
+    assert entry.is_relative_to(proved / "src") and entry.is_file() and not entry.is_symlink()
+    dep = exe.with_suffix(".d")
+    with directory(dep.parent) as parent:
+        raw = leaf(parent, dep.name, 256 * 1024)
+    saved = out / f"rust-{mode}.rustc-dep-info"
+    with saved.open("xb") as f:
+        assert f.write(raw) == len(raw)
+    with directory(out) as parent:
+        assert leaf(parent, saved.name, 256 * 1024) == raw
+
+    rule = str(exe).replace("\\", "\\\\").replace(" ", "\\ ") + ": "
+    [inputs] = [line[len(rule):] for line in raw.decode().splitlines() if line.startswith(rule)]
+    deps = {(proved / re.sub(r"\\(.)", r"\1", token)).resolve()
+            for token in re.findall(r"(?:\\[^\r\n]|[^\\\s])+", inputs)}
+    known_rust = {proved.joinpath(*parts).resolve(strict=True) for parts in frozen if parts[-1].endswith(".rs")}
+    assert {entry.resolve(strict=True), (proved / mapped).resolve(strict=True)} <= deps
+    assert {path for path in deps if path.suffix == ".rs"} <= known_rust
+    return exe, saved, raw
 
 
 def verify(out, binary):
@@ -209,7 +236,7 @@ def verify(out, binary):
     assert b"release: 1.93.1\n" in version and b"host: x86_64-unknown-linux-gnu\n" in version
 
     with tempfile.TemporaryDirectory(prefix="go2rust-stock-slices-equal-") as tmp:
-        work = Path(tmp)
+        work = Path(tmp).resolve(strict=True)
         bridge = work / "bridge"
         bridge.mkdir()
         (bridge / "example_test.go").write_bytes(example)
@@ -220,27 +247,39 @@ def verify(out, binary):
                                 "--tests", "examples", "--example-root", ROOT, "--postprocess", "none",
                                 "--out", crate], work, goenv, timeout=80)
         evidence = out / "generated"
-        snapshot(work, evidence)
+        emitted = read_project(crate)
+        write_project(evidence, emitted)
+        frozen = read_project(evidence)
+        assert frozen == emitted
         assert (bridge / "example_test.go").read_bytes() == example
         shutil.rmtree(bridge)
-        selection = json.loads((evidence / "go2rust-test-selection.json").read_bytes())
+        shutil.rmtree(crate)
+        assert not bridge.exists() and not crate.exists()
+        selection = json.loads(frozen[("go2rust-test-selection.json",)])
         rows = selection["roots"]
         assert selection["mode"] == "examples" and len(rows) == 41
         assert {row["name"] for row in rows} == expected_roots
         assert all(row["go"] == "example_test.go" and row["kind"] == "example" for row in rows)
         assert [row["name"] for row in rows if row["selected"]] == [ROOT]
         assert all(row["reason"] == "stdout example not selected by --example-root" for row in rows if not row["selected"])
-        pairs = json.loads((evidence / "go2rust-manifest.json").read_bytes())["files"]
+        pairs = json.loads(frozen[("go2rust-manifest.json",)])["files"]
         assert len(pairs) == 2 and {p["go"] for p in pairs} == {"stock.go", "example_test.go"}
         original_row = next(p for p in pairs if p["go"] == "example_test.go")
         anchor_row = next(p for p in pairs if p["go"] == "stock.go")
         assert original_row["role"] == "test" and original_row["sha256"] == digest(example)
         assert anchor_row["role"] == "production" and anchor_row["sha256"] == digest(ANCHOR)
-        test_file = (evidence / original_row["rust"]).resolve(strict=True)
-        assert test_file.is_relative_to((evidence / "src").resolve(strict=True))
-        code = test_file.read_bytes()
+        mapped = Path(original_row["rust"])
+        assert not mapped.is_absolute() and ".." not in mapped.parts and mapped.parts[:1] == ("src",)
+        assert mapped.as_posix() == original_row["rust"] and mapped.suffix == ".rs" and mapped.parts in frozen
+        code = frozen[mapped.parts]
         assert code.count(b"crate::go_slices::equal(") == 2 and b"fn g_ExampleEqual" in code
-        adapter = json.loads((evidence / "go2rust-stdlib-adapters.json").read_bytes())
+        body = example.split(b"func ExampleEqual() {\n", 1)[1].split(b"\n}\n", 1)[0]
+        expected = body.split(b"\t// Output:\n", 1)[1].splitlines()
+        assert all(line.startswith(b"\t// ") for line in expected)
+        expected_bytes = b"\n".join(line[4:] for line in expected)
+        [digits] = re.findall(rb"(?m)^[ \t]*\},[ \t]*&\[([0-9,\s]+)\]\);[ \t]*$", code)
+        assert bytes(int(item) for item in digits.split(b",") if item.strip()) == expected_bytes
+        adapter = json.loads(frozen[("go2rust-stdlib-adapters.json",)])
         assert "slices.Equal (string/int)" in adapter["provided"]
 
         tools = work / "tools"
@@ -251,15 +290,25 @@ def verify(out, binary):
             (tools / name).symlink_to(Path(shutil.which(name)).resolve(strict=True))
         assert shutil.which("go", path=str(tools)) is None
         cwd, empty = runtime_env(work)
+        profiles = {}
         for mode in ("debug", "release"):
+            proved = work / f"verified-rust-{mode}"
             target = work / f"target-{mode}"
+            assert not target.exists() and not target.is_symlink()
+            write_project(proved, frozen)
+
+            def check_proved_bytes():
+                assert read_project(evidence) == frozen and read_project(proved) == frozen
+
+            check_proved_bytes()
             build_env = dict(empty, PATH=str(tools), CARGO_HOME=str(Path(empty["HOME"]) / "cargo"),
                              CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="1", CARGO_INCREMENTAL="0",
                              CARGO_TARGET_DIR=str(target))
             flags = ["--release"] if mode == "release" else []
             build = run(out, f"rust-{mode}-build", [tools / "cargo", "test", "--offline", "--locked",
-                        "--lib", "--no-run", "--message-format=json", *flags], crate, build_env, timeout=60)
-            exe = cargo_test_executable(build, target, mode)
+                        "--lib", "--no-run", "--message-format=json", *flags], proved, build_env, timeout=60)
+            check_proved_bytes()
+            exe, saved, dep_raw = cargo_test_executable(build, target, mode, proved, mapped, frozen, out)
             listing = run(out, f"rust-{mode}-list", [exe, "--list", "--format", "terse"],
                           cwd, empty, timeout=8).decode()
             [root] = [line.removesuffix(": test") for line in listing.splitlines() if line.endswith(": test")]
@@ -272,6 +321,13 @@ def verify(out, binary):
             assert re.findall(r"^test ([^\n]+) \.\.\. ok$", result, re.M) == [root], result
             assert "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out" in result
             assert (out / f"rust-{mode}-runtime.stderr").read_bytes() == b""
+            check_proved_bytes()
+            with directory(out) as parent:
+                assert leaf(parent, saved.name, 256 * 1024) == dep_raw
+            profiles[mode] = {"authenticated_archive_and_build_clone": True, "root": root,
+                              "rustc_dep_info": saved.name, "rustc_dep_info_sha256": digest(dep_raw),
+                              "physical_test_sha256": digest(code), "runtime_stderr_bytes": 0}
+        return profiles
 
 
 def main():
@@ -281,11 +337,12 @@ def main():
     out = Path(sys.argv[2]).absolute()
     out.mkdir(mode=0o700)
     try:
-        verify(out, compiler)
+        profiles = verify(out, compiler)
     except Exception:
         write_json(out / "status.json", {"status": "failed", "scope": ROOT})
         raise
-    write_json(out / "status.json", {"status": "pass", "scope": ROOT, "profiles": ["Go", "Rust debug", "Rust release"]})
+    write_json(out / "status.json", {"status": "pass", "scope": ROOT, "profiles": ["Go", "Rust debug", "Rust release"],
+                                     "rust_build_custody": profiles})
     print("PASS: authentic slices.ExampleEqual stdout assertions and empty runtime stderr, Go and Go-free Rust debug/release")
 
 
