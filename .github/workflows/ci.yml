@@ -358,6 +358,18 @@ jobs:
           path: ${{ steps.verify-utf8-original-subset.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify the complete stock ASCII helper originals
+        id: verify-stock-ascii
+        timeout-minutes: 4
+        run: bash scripts/verify/verify-stock-ascii-originals.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/stock-ascii-originals"
+      - name: Archive the stock ASCII source mapping and test results
+        if: always() && (steps.verify-stock-ascii.outcome == 'success' || steps.verify-stock-ascii.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-ascii-originals-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-ascii-originals
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify the original stock base32 named unit graphs
         id: verify-base32-original-testencode
         timeout-minutes: 5
