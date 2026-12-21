@@ -15,6 +15,7 @@ type zeroFieldWordMethod struct {
 	owner  *types.Named
 	method *types.Func
 	value  constant.Value
+	forward *types.Func
 }
 
 func planZeroFieldWordMethod(p *Package, f *ast.FuncDecl) *zeroFieldWordMethod {
@@ -60,7 +61,26 @@ func planZeroFieldWordMethod(p *Package, f *ast.FuncDecl) *zeroFieldWordMethod {
 		return nil
 	}
 	call, ok := ast.Unparen(ret.Results[0]).(*ast.CallExpr)
-	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 || !p.Info.Types[call.Fun].IsType() ||
+	if !ok || call.Ellipsis.IsValid() {
+		return nil
+	}
+	if len(call.Args) == 0 {
+		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if !ok || !pointerHelperObject(p, sel.X, sig.Recv()) {
+			return nil
+		}
+		pick := p.Info.Selections[sel]
+		if pick == nil || pick.Kind() != types.MethodVal || pick.Indirect() || len(pick.Index()) != 1 ||
+			!types.Identical(pick.Recv(), r) || !types.Identical(p.Info.TypeOf(call), t) {
+			return nil
+		}
+		target, ok := pick.Obj().(*types.Func)
+		if !ok || target.Origin() == m.Origin() {
+			return nil
+		}
+		return &zeroFieldWordMethod{owner: owner, method: m.Origin(), forward: target.Origin()}
+	}
+	if len(call.Args) != 1 || !p.Info.Types[call.Fun].IsType() ||
 		!types.Identical(p.Info.TypeOf(call.Fun), t) || !types.Identical(p.Info.TypeOf(call), t) {
 		return nil
 	}
@@ -140,6 +160,19 @@ func (c *Compiler) collectZeroFieldWordMethods() {
 			}
 		}
 	}
+	// A forwarder may dispatch only to a proved non-forwarding method on the
+	// same owner. The leaf witnesses representability; Rust still calls it.
+	for fn, plan := range c.zeroFieldWordMethods {
+		if plan.forward == nil {
+			continue
+		}
+		target := c.zeroFieldWordMethods[plan.forward]
+		if target == nil || target.owner != plan.owner || target.forward != nil {
+			delete(c.zeroFieldWordMethods, fn)
+			continue
+		}
+		plan.value = target.value
+	}
 	// The Go owner is represented only if its entire method set qualifies.
 	for method, plan := range c.zeroFieldWordMethods {
 		if c.zeroFieldWordOwner(plan.owner) == nil {
@@ -200,9 +233,14 @@ func (e Emitter) emitZeroFieldWordMethod(f *ast.FuncDecl, plan *zeroFieldWordMet
 		if spec.TestOnly && !e.test {
 			b.WriteString("#[cfg(test)]\n")
 		}
+		body := ""
+		if plan.forward != nil {
+			body = "self." + name(plan.forward.Name()) + "()"
+		} else {
+			body = e.constant(types.TypeAndValue{Type: t, Value: plan.value}, f, t)
+		}
 		fmt.Fprintf(&b, "impl crate::%s::%s { pub(crate) fn %s(self) -> %s { %s } }\n",
-			packageName(spec.Package), spec.Symbol, name(f.Name.Name), e.basic(t, f),
-			e.constant(types.TypeAndValue{Type: t, Value: plan.value}, f, t))
+			packageName(spec.Package), spec.Symbol, name(f.Name.Name), e.basic(t, f), body)
 	}
 	return b.String()
 }

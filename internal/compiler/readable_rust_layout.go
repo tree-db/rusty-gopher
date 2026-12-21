@@ -251,7 +251,8 @@ func (c *Compiler) writeReadableLayout() {
 
 // Some existing specialized lowerings still spell their legacy local names
 // inside prebuilt templates. Until those are object-keyed too, admit only the
-// ordinary scalar lowering surface. This is independent of package names.
+// ordinary scalar lowering surface and the existing bounded fixed-array
+// value emitter. This is independent of package names.
 func (c *Compiler) checkReadableSurface() {
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
@@ -307,7 +308,7 @@ func (c *Compiler) checkReadableSurface() {
 						fn.Pkg().Path() == "fmt" && fn.Name() == "Println" ||
 						fn.Pkg().Path() == "testing" && strings.Contains(" Error Errorf Fatal Fatalf ", " "+fn.Name()+" "))
 					if !ok && len(x.Args) == 1 && fixedIntArrayRank(p.Info.TypeOf(x.Args[0])) != 0 {
-						id, direct := ast.Unparen(x.Fun).(*ast.Ident)
+						id, direct := x.Fun.(*ast.Ident)
 						ok = direct && p.Info.Uses[id] == types.Universe.Lookup("len")
 					}
 					if !ok && p.Info.Types[x.Fun].IsType() {
@@ -335,11 +336,11 @@ func (c *Compiler) checkReadableSurface() {
 					}
 				case *ast.CompositeLit:
 					if fixedIntArrayRank(p.Info.TypeOf(x)) == 0 {
-						c.bad(x.Pos(), "rust-layout", "readable layout only accepts fixed int array literals")
+						c.bad(x.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
 					}
 				case *ast.IndexExpr:
 					if fixedIntArrayRank(p.Info.TypeOf(x.X)) == 0 {
-						c.bad(x.Pos(), "rust-layout", "readable layout only accepts fixed int array indexing")
+						c.bad(x.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
 					}
 				case *ast.FuncLit, *ast.TypeSpec, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.SliceExpr, *ast.IndexListExpr, *ast.TypeAssertExpr:
 					c.bad(n.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")

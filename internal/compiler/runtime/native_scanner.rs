@@ -2,7 +2,8 @@
 // The observable state transitions and sentinel text follow Go 1.26.3
 // src/bufio/scan.go (Go Authors, BSD; see LICENSE-Go).
 mod scanner {
-    use super::{is_eof, GError, Reader, Slice, Str};
+    use super::{is_eof, scanner_word_space, GError, Reader, Slice, Str};
+    use crate::go_string::raw_rune;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -21,6 +22,33 @@ mod scanner {
     pub fn scanner_err_bad_read_count() -> GError { BAD_READ_COUNT.with(|e| Some(e.clone())) }
     pub fn scanner_err_no_progress() -> GError { NO_PROGRESS.with(|e| Some(e.clone())) }
 
+    #[derive(Clone, Copy)]
+    enum SplitMode { Lines, Bytes, Words }
+
+    // Match Go's pinned ScanWords on the visible buffered bytes. The consumed
+    // prefix is independent of the token: a buffer with only whitespace can
+    // advance without emitting, and leading whitespace is not part of Bytes.
+    fn scan_words(data: &[u8], at_eof: bool) -> (usize, Option<(usize, usize)>) {
+        let mut start = None;
+        let mut at = 0;
+        while at < data.len() {
+            let (rune, width) = raw_rune(&data[at..]);
+            if scanner_word_space(rune) {
+                if let Some(lo) = start {
+                    return (at + width, Some((lo, at)));
+                }
+            } else if start.is_none() {
+                start = Some(at);
+            }
+            at += width;
+        }
+        match start {
+            Some(lo) if at_eof => (at, Some((lo, at))),
+            Some(lo) => (lo, None),
+            None => (at, None),
+        }
+    }
+
     struct State {
         reader: Reader,
         scratch: Slice<u8>,
@@ -29,7 +57,7 @@ mod scanner {
         end: usize,
         max: i64,
         scan_called: bool,
-        byte_split: bool,
+        split: SplitMode,
         error: GError,
     }
 
@@ -46,7 +74,7 @@ mod scanner {
                 end: 0,
                 max: MAX_TOKEN_SIZE,
                 scan_called: false,
-                byte_split: false,
+                split: SplitMode::Lines,
                 error: None,
             }))))
         }
@@ -64,11 +92,17 @@ mod scanner {
             q.max = max;
         }
 
-        pub fn set_byte_split(&self, byte_split: bool) {
+        fn set_split(&self, split: SplitMode) {
             let mut q = self.state().borrow_mut();
             assert!(!q.scan_called, "Split called after Scan");
-            q.byte_split = byte_split;
+            q.split = split;
         }
+
+        pub fn set_byte_split(&self, byte_split: bool) {
+            self.set_split(if byte_split { SplitMode::Bytes } else { SplitMode::Lines });
+        }
+
+        pub fn set_word_split(&self) { self.set_split(SplitMode::Words); }
 
         pub fn bytes(&self) -> Slice<u8> { self.state().borrow().token.clone() }
 
@@ -91,23 +125,23 @@ mod scanner {
                         let data = q.scratch.view(Some(q.start), Some(q.end), None);
                         // Return offsets, not borrowed bytes; Scanner.Bytes
                         // must expose a shared sub-view of the original backing.
-                        let selected = if q.byte_split {
-                            (n != 0).then_some((1, 1))
-                        } else {
-                            data.with_values(|v| {
+                        let (advance, selected) = match q.split {
+                            SplitMode::Bytes => if n == 0 { (0, None) } else { (1, Some((0, 1))) },
+                            SplitMode::Lines => data.with_values(|v| {
                                 let nl = v.iter().position(|&b| b == b'\n');
                                 if let Some(end) = nl.or_else(|| (final_input && n != 0).then_some(n)) {
                                     let len = end - usize::from(end != 0 && v[end - 1] == b'\r');
-                                    Some((end + usize::from(nl.is_some()), len))
+                                    (end + usize::from(nl.is_some()), Some((0, len)))
                                 } else {
-                                    None
+                                    (0, None)
                                 }
-                            })
+                            }),
+                            SplitMode::Words => data.with_values(|v| scan_words(v, final_input)),
                         };
                         q.token = Slice::default();
-                        if let Some((advance, size)) = selected {
-                            q.token = data.view(Some(0), Some(size), None);
-                            q.start += advance;
+                        q.start += advance;
+                        if let Some((lo, hi)) = selected {
+                            q.token = data.view(Some(lo), Some(hi), None);
                             return true;
                         }
                     }

@@ -3,10 +3,11 @@ package compiler
 import (
 	"go/ast"
 	"go/types"
+	"strings"
 )
 
-// This is an opaque standard adapter, not a route for function values,
-// callbacks, same-spelling local package functions or a port of slices.
+// These exact stock selectors do not lower function values or same-spelling
+// local package functions. IsSortedFunc uses a scoped synchronous literal.
 func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast.Ident {
 	if !c.standardOrderedSlices || c.pkgs["slices"] != nil {
 		return nil
@@ -19,7 +20,8 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 		fun = ast.Unparen(x.X)
 	}
 	sel, ok := fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" {
+	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" &&
+		sel.Sel.Name != "IsSortedFunc" && !orderedRecordComparatorName(sel.Sel.Name) {
 		return nil
 	}
 	pkgID, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -34,12 +36,26 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 	if !ok || fn.Pkg() != pkg.Imported() || fn != pkg.Imported().Scope().Lookup(sel.Sel.Name) {
 		return nil
 	}
+	if orderedRecordComparatorName(sel.Sel.Name) {
+		file := c.fs.File(call.Pos())
+		// Keep the existing lexical flat test-record ABI; this does not
+		// admit new production records, named slices, or function values.
+		if file == nil || !strings.HasSuffix(file.Name(), "_test.go") {
+			return nil
+		}
+		if seq, _, _ := orderedRecordComparatorTypes(p, call, sel.Sel); seq == nil {
+			return nil
+		}
+	}
 	return sel.Sel
 }
 
 // The existing unnamed slice runtime supports these exact ordered
 // Rust scalar representations. No user method can run while borrowed.
 func orderedSliceReadTypes(p *Package, call *ast.CallExpr, id *ast.Ident) (*types.Slice, *types.Basic) {
+	if id.Name == "IsSortedFunc" {
+		return sortedSliceComparatorTypes(p, call, id)
+	}
 	binary := id.Name == "BinarySearch"
 	arity := 1
 	if binary {
@@ -94,7 +110,7 @@ func (c *Compiler) collectOrderedSliceReadOrder() {
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
 					if id := c.standardOrderedSliceRead(p, call); id != nil {
-						if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil {
+						if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil || orderedRecordComparatorName(id.Name) {
 							c.orderedSliceReadOrder = true
 							return false
 						}
@@ -216,14 +232,26 @@ func (e Emitter) orderedSliceOrderOperands(group []ast.Expr) bool {
 }
 
 func (e Emitter) emitOrderedSliceRead(call *ast.CallExpr, id *ast.Ident) string {
+	switch id.Name {
+	case "BinarySearchFunc":
+		return e.emitRecordBinarySearch(call, id)
+	case "MinFunc", "MaxFunc":
+		return e.emitRecordSliceExtreme(call, id)
+	}
 	seq, elem := orderedSliceReadTypes(e.p, call, id)
 	if seq == nil || e.sliceType(seq, call) == nil {
+		if id.Name == "IsSortedFunc" {
+			e.reject(call, sortedSliceComparatorDiagnostic)
+		}
 		e.reject(call, "slices."+id.Name+" requires a direct builtin integer, byte-string or float64 slice")
 	}
 	if !e.c.orderedSliceReadOrder {
 		e.reject(call, "ordered slice read requires prechecked operand order")
 	}
 	e.checkSiblingTrapOrder(call.Args, "ordered slice read arguments mix calls with potentially trapping operands")
+	if id.Name == "IsSortedFunc" {
+		return e.emitSortedSliceComparator(call, seq, elem)
+	}
 	if elem.Kind() == types.Uint8 {
 		// Only this exact new, nonescaping conversion feeds the read.
 		// A reslice or an alias can observe capacity before our call.

@@ -114,6 +114,10 @@ func (c *Compiler) recordFloatProfile() {
 		}
 		adapters = append(adapters, "strconv.FormatFloat fixed binary64 (constant precision 0..32)")
 	}
+	if c.usesShortestFixedFloatString {
+		adapters = append(adapters, "strconv.FormatFloat fixed binary64 (constant precision -1, shortest decimal digits)")
+		excludes = "NaN payloads, " + castExclusion + ", production float formatting outside the explicitly listed adapters"
+	}
 	if c.usesShortFloatDiag {
 		adapters = append(adapters, "shortest binary64 diagnostics for selected tests")
 	}

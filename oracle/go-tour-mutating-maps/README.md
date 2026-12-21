@@ -1,0 +1,1 @@
+Unchanged Go Tour `content/prog/tour/mutating-maps.go`, revision `32dc98293039864d9aa3abaee017588d00a77a05`, Git blob `8147ab4171753672264614416224b5dc3c4d7639`. The upstream BSD license at that revision is byte-identical to [the license for the existing Go Tour fixture](../go-tour-workers/LICENSE).

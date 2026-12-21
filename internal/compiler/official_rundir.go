@@ -46,6 +46,11 @@ var officialRundirCases = map[string][][]rundirFile{
 		{{"d.go", "d", "test/d", "fc3b28fbc6b5238e5c786310953652c19bd1c6c12b1ec04099314d583313471f"}},
 		{{"main.go", "main", "main", "30488a7810417dc0b992507695501174565950a1ee8787b5817a56529b300669"}},
 	},
+	// A byte-pinned compiledir graph; the CLI name is retained for compatibility.
+	"issue50552": {
+		{{"a.go", "a", "test/a", "41d3dcec22d1cea319a01acd6800375b897996287809de8b5f198b75f7a17859"}},
+		{{"main.go", "main", "main", "ec5654261d11d3d26cc074be324619fe7334212de9b31a450b76c0bfb92f8f88"}},
+	},
 	"issue50598": {
 		{{"a0.go", "a0", "test/a0", "05311580fda408b1b6de769bd9518d28a45c8063883e9475be8b1b7cd3aa914d"}},
 		{{"a1.go", "a1", "test/a1", "d0b5120b25325aaf12e7a512d45a163b15898bc1e5454b2c4c7d9fabd167f86d"}},
@@ -95,7 +100,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select dedup, factimp, issue48094, issue49524, issue50121b, issue50598, minimp, valimp, or structinit")
+		fail("official-rundir", "select dedup, factimp, issue48094, issue49524, issue50121b, issue50552, issue50598, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -124,6 +129,9 @@ func loadOfficialRundir(src, name string) *Compiler {
 		fail("official-rundir", "source must identify the current Go toolchain test/typeparam")
 	}
 	driver := "a9479d7c22dbe82085d58f275f1d94aa1b9caab62b8d5507762a10a3696a4e4b"
+	if name == "issue50552" {
+		driver = "47539505b1fa7ea4cfd08d3f136b171789b21b05948e41bb74f8184ce84a6219"
+	}
 	if name == "issue50598" {
 		driver = "c367e24723070d9d4b38599e0b89ab697cd10cc4f07b3d5afacc0c182e789a89"
 	}
