@@ -46,6 +46,45 @@ func Example_copyRemaining() {
 }
 """.encode()
 
+REFUSAL_ROOT = "Example_copyScope"
+REFUSAL_IMPORTS = """package copies_test
+
+import (
+	stream "io"
+	system "os"
+	texts "strings"
+)
+
+"""
+# These are ordinary, Go-valid Examples. Only compile their Go tests; do
+# not execute their bodies or any unexpected translated output.
+REFUSALS = (
+    ("rebound", "", """	r := texts.NewReader("first")
+	r = texts.NewReader("second")
+	_, _ = stream.Copy(system.Stdout, r)
+	// Output: second
+"""),
+    ("escaped", """func observe(r *texts.Reader) {
+	_ = r
+}
+
+""", """	r := texts.NewReader("reader")
+	observe(r)
+	_, _ = stream.Copy(system.Stdout, r)
+	// Output: reader
+"""),
+    ("deferred", "", """	r := texts.NewReader("later")
+	defer stream.Copy(system.Stdout, r)
+	// Output: later
+"""),
+    ("nested", "", """	r := texts.NewReader("inner")
+	func() {
+		_, _ = stream.Copy(system.Stdout, r)
+	}()
+	// Output: inner
+"""),
+)
+
 
 def capture(cmd, cwd, env, dest, label):
     result = subprocess.run([str(a) for a in cmd], cwd=cwd, env=env,
@@ -55,6 +94,39 @@ def capture(cmd, cwd, env, dest, label):
     require(result.returncode == 0, f"{label}: wanted exit 0, got {result.returncode}")
     require(not result.stderr, f"{label}: unexpected stderr: {result.stderr!r}")
     return result.stdout
+
+
+def verify_refusals(compiler, dest, host):
+    rows = {}
+    for name, declaration, body in REFUSALS:
+        label = "refusal-" + name
+        cwd = module(dest / (label + "-input"), label, "copies")
+        source = (REFUSAL_IMPORTS + declaration + f"func {REFUSAL_ROOT}() {{\n" + body + "}\n").encode()
+        path = cwd / "example_test.go"
+        path.write_bytes(source)
+        binary = dest / (label + "-go-compile-only")
+        capture(["go", "test", "-p", "1", "-c", "-o", binary, "."], cwd, host, dest,
+                label + "-go-compile")
+        require(binary.is_file() and not binary.is_symlink(), f"{label}: expected compiled Go fixture")
+        binary.unlink()
+
+        output = dest / (label + "-rust")
+        result = subprocess.run(
+            [str(compiler), "translate", "--source", str(cwd), "--package", ".", "--out", str(output),
+             "--tests", "examples", "--example-root", REFUSAL_ROOT, "--postprocess", "none"],
+            cwd=cwd, env=host, capture_output=True, timeout=110)
+        (dest / f"{label}.stdout").write_bytes(result.stdout)
+        (dest / f"{label}.stderr").write_bytes(result.stderr)
+        require(result.returncode == 2, f"{label}: expected unsupported exit 2, got {result.returncode}")
+        require(any(b"example_test.go:5:" in line and b"unsupported import os" in line
+                    for line in result.stderr.splitlines()),
+                f"{label}: wanted refusal of the unproved stdout alias, got {result.stderr!r}")
+        require(not os.path.lexists(output), f"{label}: refusal published a Rust output path")
+        require(path.read_bytes() == source, f"{label}: fixture bytes changed")
+        rows[name] = {"root": REFUSAL_ROOT, "source_sha256": sha(source), "go": "compiled-not-run",
+                      "translation_exit": result.returncode, "stdout_sha256": sha(result.stdout),
+                      "stderr_sha256": sha(result.stderr), "output_absent": True}
+    return rows
 
 
 def main():
@@ -151,8 +223,10 @@ def main():
         evidence[label] = {"original": label == "stock", "root": root, "source_sha256": sha(source),
                            "go_selected": "pass", "native": outcomes}
 
+    refusals = verify_refusals(compiler, dest, host)
     receipt = {"compiler_sha256": sha(compiler.read_bytes()), "stock_sources": PINNED,
-               "tools": versions, "canonical_go_original": "pass", "examples": evidence}
+               "tools": versions, "canonical_go_original": "pass", "examples": evidence,
+               "admission_refusals": refusals}
     (dest / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
     print(json.dumps(receipt, sort_keys=True))
 
