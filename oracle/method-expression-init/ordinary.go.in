@@ -1,0 +1,31 @@
+package main
+
+type marker interface {
+	record() int
+}
+
+type amber struct{}
+type cobalt struct{}
+
+var trace int
+var firstCarrier amber
+var secondCarrier cobalt
+
+func (amber) record() int {
+	trace = trace*10 + 1
+	return trace
+}
+
+func (cobalt) record() int {
+	trace = trace*10 + 2
+	return trace
+}
+
+// This declaration has to wait until both dependent methods have run.
+var total = first + second
+var first = marker.record(firstCarrier)
+var second = cobalt.record(secondCarrier)
+
+func main() {
+	println(first, second, total, trace)
+}

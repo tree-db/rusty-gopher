@@ -80,17 +80,43 @@ func (e Emitter) checkErrorStdout(x ast.Expr) {
 	}
 }
 
+// Captured stdout uses the existing plain error ABI. Limit the selected
+// Example subset to constants and direct local loads; production retains
+// its independently planned argument-order and callback checks below.
+func (e Emitter) examplePlainErrorPrintln(n *ast.CallExpr) bool {
+	if !e.c.stdoutExampleSelection || !e.c.standardFmtErrors || e.c.pkgs["fmt"] != nil ||
+		e.p.rebuiltFmt != nil || e.c.usesErrorValues() || n.Ellipsis.IsValid() ||
+		!plainPrintlnIdentity(e.c.standardImportedFunc(e.p, n)) || !errorPrintlnArgs(e.p, n) {
+		return false
+	}
+	for _, arg := range n.Args {
+		if e.p.Info.Types[arg].Value != nil {
+			continue
+		}
+		id, _ := ast.Unparen(arg).(*ast.Ident)
+		local, _ := e.p.Info.Uses[id].(*types.Var)
+		if local == nil || local.Pkg() != e.p.Type || local.Parent() == e.p.Type.Scope() {
+			return false
+		}
+	}
+	return true
+}
+
 func (e Emitter) emitErrorPrintln(s *ast.ExprStmt) string {
 	n, ok := ast.Unparen(s.X).(*ast.CallExpr)
-	if !ok || !e.production() || e.example || e.genericName != "" {
+	if !ok || e.genericName != "" {
 		return ""
 	}
 	scope := e.c.errorPrints[n]
-	if scope == nil {
+	if e.example {
+		if !e.examplePlainErrorPrintln(n) {
+			return ""
+		}
+	} else if !e.production() || scope == nil {
 		return ""
 	}
 	e.checkSiblingTrapOrder(n.Args, errorStdoutFeature+" mixes calls with potentially trapping operands")
-	if len(n.Args) > 1 {
+	if !e.example && len(n.Args) > 1 {
 		for _, a := range n.Args {
 			if arrayPrintEvaluatesCall(e.p, a) {
 				scope.prepare(e)

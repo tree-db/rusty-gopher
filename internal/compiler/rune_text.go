@@ -2,7 +2,6 @@ package compiler
 
 import (
 	"go/ast"
-	"go/token"
 	"go/types"
 )
 
@@ -97,89 +96,3 @@ pub(crate) fn append_rune_bytes(runes: &[i32], bytes: &mut Vec<u8>) {
     }
 }
 `
-
-// The slice header type and the element's defined name are separate Go
-// concepts. A []LocalByte or []LocalRune has the emitted u8 or i32
-// representation, but is not Identical to []byte or []rune.
-func (e Emitter) namedTextElementSnapshot(n *ast.CallExpr) (ast.Expr, types.BasicKind) {
-	info := e.p.Info
-	if len(n.Args) != 1 || n.Ellipsis.IsValid() || !info.Types[n.Fun].IsType() ||
-		!types.Identical(info.TypeOf(n), types.Typ[types.String]) {
-		return nil, types.Invalid
-	}
-	arg := n.Args[0]
-	id, _ := ast.Unparen(arg).(*ast.Ident)
-	if id == nil {
-		return nil, types.Invalid
-	}
-	if _, ok := info.Uses[id].(*types.Var); !ok {
-		return nil, types.Invalid
-	}
-	t := info.TypeOf(arg)
-	if t == nil {
-		return nil, types.Invalid
-	}
-	s, ok := types.Unalias(t).(*types.Slice)
-	if !ok {
-		return nil, types.Invalid
-	}
-	named := e.nominalScalar(types.Unalias(s.Elem()))
-	if named == nil || named.Obj().Pkg() != e.p.Type || named.Obj().Parent() != e.p.Type.Scope() {
-		return nil, types.Invalid
-	}
-	if b, ok := named.Underlying().(*types.Basic); ok &&
-		(b.Kind() == types.Uint8 || b.Kind() == types.Int32) {
-		return arg, b.Kind()
-	}
-	return nil, types.Invalid
-}
-
-func (e Emitter) emitNamedTextElementSnapshot(n *ast.CallExpr) string {
-	if !e.production() || e.genericName != "" {
-		return ""
-	}
-	arg, elem := e.namedTextElementSnapshot(n)
-	if arg == nil {
-		return ""
-	}
-	if !e.c.namedTextElementSnapshots[n] {
-		e.reject(n, "named slice element snapshot requires a separate simple assignment")
-	}
-	e.c.usesSlice = true
-	if elem == types.Uint8 {
-		return "(" + e.eval(arg, nil) + ").with_values(crate::go_string::Str::new)"
-	}
-	e.c.usesRuneSliceText = true
-	return "crate::go_string::rune_slice_text(" + e.eval(arg, nil) + ")"
-}
-
-func (c *Compiler) collectNamedTextElementSnapshots() {
-	for _, key := range c.keys() {
-		p := c.pkgs[key]
-		e := Emitter{c: c, p: p}
-		for _, f := range p.Files {
-			ast.Inspect(f, func(n ast.Node) bool {
-				s, ok := n.(*ast.AssignStmt)
-				if !ok || len(s.Rhs) != 1 || len(s.Lhs) != 1 || (s.Tok != token.ASSIGN && s.Tok != token.DEFINE) {
-					return true
-				}
-				if _, ok := ast.Unparen(s.Lhs[0]).(*ast.Ident); !ok {
-					return true
-				}
-				call, ok := ast.Unparen(s.Rhs[0]).(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				arg, _ := e.namedTextElementSnapshot(call)
-				if arg != nil {
-					if c.namedTextElementSnapshots == nil {
-						c.namedTextElementSnapshots = make(map[*ast.CallExpr]bool)
-					}
-					c.namedTextElementSnapshots[call] = true
-					c.namedSliceCastOrder = true
-				}
-				return true
-			})
-		}
-	}
-}

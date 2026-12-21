@@ -61,6 +61,45 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return false
 		},
 	},
+	{
+		label:        parallelIntSliceRowFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 2,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.parallelIntSliceRows) != 0
+		},
+	},
+	{
+		label:        localIntMatrixTestTableFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 3,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.localIntMatrixTestRows) != 0
+		},
+	},
+	{
+		label: slicesDeleteFuncFeature,
+		checks: plannedBuiltinFallback | plannedNativeOrder,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.slicesDeleteFuncCalls) != 0
+		},
+	},
+	{
+		label:        localIntMatrixTestEqualFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 4,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.localIntMatrixTestEqual) != 0
+		},
+	},
+	{
+		label:        namedTextElementSnapshotFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 5,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.namedTextElementSnapshots) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {
