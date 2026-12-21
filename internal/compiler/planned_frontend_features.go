@@ -92,6 +92,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return len(c.localIntMatrixTestEqual) != 0
 		},
 	},
+	{
+		label:        namedTextElementSnapshotFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 5,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.namedTextElementSnapshots) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

@@ -347,8 +347,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				f.arrayPtr = f.arrayPtr || e.addressedArrayReceiverCall(p)
 				f.scalarIface = f.scalarIface || e.exactScalarInterfaceCall(p)
 				runeSnapshot := runeSnapshotInput(e.p, p) != nil
-				f.runeText = f.runeText || runeSnapshot || runeScalarTextInput(e.p, p) != nil
-				if e.ownedByteSnapshotInput(p) != nil || runeSnapshot {
+				namedTextSnapshot := e.c.namedTextElementSnapshots[p]
+				f.runeText = f.runeText || runeSnapshot || namedTextSnapshot == types.Int32 || runeScalarTextInput(e.p, p) != nil
+				if e.ownedByteSnapshotInput(p) != nil || runeSnapshot || namedTextSnapshot != types.Invalid {
 					f.snapshot = true
 					f.freeSnapshot = f.freeSnapshot || callDepth == 0
 				}
@@ -865,6 +866,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && len(e.c.nominalTextErrors) != 0 && old.featureGraphEffect {
 			checkFeatureOrder(group, nominalTextErrorFeature+" graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && len(e.c.namedTextElementSnapshots) != 0 {
+			checkFeatureOrder(group, namedTextElementSnapshotFeature+" graph mixes calls with potentially trapping operands")
 		}
 	}
 	// A fixed array field's address uses the owner expression. The
