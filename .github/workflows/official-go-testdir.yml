@@ -7,6 +7,7 @@ on:
       - 'internal/compiler/**'
       - 'scripts/verify/verify-official-go-three-followups.sh'
       - 'scripts/verify/official-utf/**'
+      - 'scripts/verify/official-map-range/**'
       - 'scripts/verify/verify-lexical-integer-ranges.sh'
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
       - 'scripts/verify/official-const3/**'
@@ -71,6 +72,7 @@ jobs:
           failed=0
           bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
           python3 -IB scripts/verify/official-utf/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/utf-first" || failed=1
+          python3 -IB scripts/verify/official-map-range/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/map-range" || failed=1
           bash scripts/verify/verify-lexical-integer-ranges.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-immediate-scalar-closure.sh "$RUNNER_TEMP/go2rust" || failed=1
           python3 -IB scripts/verify/official-const3/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/const3" || failed=1
