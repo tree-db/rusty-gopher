@@ -42,10 +42,15 @@ func (e Emitter) emitBufferedScannerMethod(call *ast.CallExpr, fn *types.Func, r
 	e.markStreamIO(bufferedScanner)
 	if fn.Name() == "Split" {
 		if plan := e.scannerDelimiters; plan != nil {
-			if delimiter, ok := plan.splits[call]; ok {
+			if spec, ok := plan.splits[call]; ok {
 				e.checkSiblingTrapOrder([]ast.Expr{receiver}, "Scanner.Split receiver mixes calls with potentially trapping operands")
+				owner := e.eval(receiver, nil)
+				if spec.stopAtMatch {
+					e.c.usesScannerDelimiterStop = true
+					return fmt.Sprintf("(%s).set_delimiter_stop(%du8, %s)", owner, spec.delimiter, rustLiteralByteString(spec.stop))
+				}
 				e.c.usesScannerFinalDelimiter = true
-				return fmt.Sprintf("(%s).set_final_delimiter(%du8)", e.eval(receiver, nil), delimiter)
+				return fmt.Sprintf("(%s).set_final_delimiter(%du8)", owner, spec.delimiter)
 			}
 		}
 		// Function values, custom callbacks, and even effectful
@@ -118,8 +123,11 @@ func (c *Compiler) emitBufferedScanner(rt []byte) []byte {
 	// Inline a child module so scanner EOF uses the existing I/O
 	// sentinel identity. The normal tagged-I/O pass runs afterward.
 	scanner := nativeScannerRuntime
-	if c.usesScannerFinalDelimiter {
+	if c.usesScannerFinalDelimiter || c.usesScannerDelimiterStop {
 		scanner = scannerWithFinalDelimiter(scanner)
+	}
+	if c.usesScannerDelimiterStop {
+		scanner = scannerWithDelimiterStop(scanner)
 	}
 	return append(append(rt, scannerWordSpaceRuntime...), scanner...)
 }

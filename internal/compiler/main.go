@@ -441,6 +441,7 @@ type Compiler struct {
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
 	usesScannerFinalDelimiter bool
+	usesScannerDelimiterStop bool
 	nativeBufioGraph     bool
 	bufioReadFrom        *bufioReadFromPlan
 	byteReaderCapability bool
