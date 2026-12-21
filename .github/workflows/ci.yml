@@ -1486,6 +1486,24 @@ jobs:
             ${{ runner.temp }}/pascal-original-unit/replay/pascal-upstream-LICENSE
           retention-days: 14
           if-no-files-found: error
+      - name: Replay four stock encoding/binary varint examples and signed boundaries
+        id: verify_original_binary_varints
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/original-binary-varints"
+          python3 -IB scripts/verify/binary-varint/verify.py "$RUNNER_TEMP/go2rust" "$proof"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" >"$proof/PROVENANCE.txt"
+      - name: Archive selected binary varint receipts
+        if: ${{ !cancelled() && (steps.verify_original_binary_varints.outcome == 'success' || steps.verify_original_binary_varints.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-binary-varints-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-binary-varints/
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay unchanged stock bufio Writer.ReadFrom example
         id: verify_original_bufio_read_from
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
