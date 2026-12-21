@@ -59,6 +59,7 @@ type closedPackageInitPlan struct {
 	testFixtures        map[*types.Var]bool
 	units               []closedPackageInitUnit
 	globals             map[*types.Var]bool
+	methodInitializers  map[*ast.CallExpr]*directScalarMethodExpression
 }
 
 const closedPackageInitFeature = "closed-package-init"
@@ -101,6 +102,10 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 			fail(closedPackageInitFeature, err.Error())
 		}
 		plan.units = append(plan.units, closedPackageInitUnit{p, initializers})
+		var methodReceivers map[*types.Var]bool
+		if !multi && !stockUnit && tests == "omit" {
+			plan.methodInitializers, methodReceivers = checkedMethodInitializers(p, initializers)
+		}
 		e := Emitter{c: c, p: p}
 		var fixtureRows map[*ast.Ident]bool
 		if stockUnit {
@@ -178,7 +183,11 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 							plan.globals[v] = true
 							continue
 						}
-						if e.closedInitRecordPointer(t) != nil {
+						if methodReceivers[v] {
+						plan.globals[v] = true
+						continue
+					}
+					if e.closedInitRecordPointer(t) != nil {
 							plan.globals[v] = true
 							pointerGlobals++
 							continue
@@ -228,9 +237,10 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 	if unitRoots > 1 || (tests == unitExamplesMode || stockUnit) && unitRoots != 1 || tests == "omit" && unitRoots != 0 {
 		fail(closedPackageInitFeature, "requires omitted tests or exactly one original same-package unit root")
 	}
-	// A fixture-only named stock unit has no mutable package state to
-	// seal; retain the pointer requirement for every other profile.
-	if pointerGlobals == 0 && !(stockUnit && len(plan.globals) == 0 && len(plan.testFixtures) > 0) {
+	// Preserve the original pointer or fixture boundary unless an exact
+	// method initializer exercised the closed, single-command value slice.
+	if pointerGlobals == 0 && len(plan.methodInitializers) == 0 &&
+		!(stockUnit && len(plan.globals) == 0 && len(plan.testFixtures) > 0) {
 		fail(closedPackageInitFeature, "requires an actual pointer-valued package variable")
 	}
 	if panicSite != nil && !stockUnit {
@@ -583,7 +593,14 @@ func (e Emitter) emitClosedPackageInitializer(top *strings.Builder, row checkedP
 		if names[0] == "_" {
 			want = nil
 		}
-		fmt.Fprintf(top, "let %s = %s;\n", names[0], e.eval(row.expression, want))
+		call, _ := ast.Unparen(row.expression).(*ast.CallExpr)
+		var value string
+		if method := e.c.closedPackageInit.methodInitializers[call]; method != nil {
+			value = e.emitDirectScalarMethodExpression(method)
+		} else {
+			value = e.eval(row.expression, want)
+		}
+		fmt.Fprintf(top, "let %s = %s;\n", names[0], value)
 	} else {
 		fmt.Fprintf(top, "let (%s) = %s;\n", strings.Join(names, ", "), e.eval(row.expression, nil))
 	}

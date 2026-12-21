@@ -48,6 +48,9 @@ func (e Emitter) mapsCloneCall(call *ast.CallExpr) string {
 	if !ok || !types.Identical(t, e.p.Info.TypeOf(call)) {
 		e.reject(call, "maps.Clone requires an unnamed map in the lowered subset")
 	}
+	if plainBinary64Map(m) != nil {
+		e.reject(call, "binary64 map keys are not lowered for maps.Clone")
+	}
 	e.mapType(m, call)
 	e.c.usesMapClone = true
 	return "(" + e.eval(call.Args[0], m) + ").clone_shallow()"

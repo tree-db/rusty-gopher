@@ -7,14 +7,23 @@ on:
       - 'scripts/verify/verify-official-go-three-followups.sh'
       - 'scripts/verify/verify-lexical-integer-ranges.sh'
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
+      - 'scripts/verify/verify-scalar-callable-factory.sh'
+      - 'oracle/scalar-callable-factory/**'
       - 'scripts/verify/verify-official-func7.sh'
       - 'scripts/verify/verify-value-array-new.sh'
       - 'scripts/verify/verify-eager-scalar-pointer-aliases.sh'
       - 'scripts/verify/verify-named-slice-header-box.sh'
       - 'scripts/verify/verify-ordered-scalar-command.sh'
       - 'scripts/verify/verify-official-compos-controls.sh'
+      - 'scripts/verify/verify-official-named-element-text.py'
+      - 'scripts/verify/verify-official-binary64-map.sh'
+      - 'oracle/binary64-map/**'
       - 'scripts/verify/verify-ordinary-closed-any.sh'
       - 'scripts/verify/verify-private-package-strings.sh'
+      - 'scripts/verify/verify-typed-map-callback.py'
+      - 'scripts/verify/verify-stock-slices-compact.py'
+      - 'scripts/verify/verify-method-expression-init.sh'
+      - 'oracle/method-expression-init/**'
       - 'scripts/verify/verify-readable-private-bridge.sh'
       - 'oracle/readable-private-bridge/**'
       - 'scripts/verify/verify-default-int-package-swaps.py'
@@ -59,6 +68,7 @@ jobs:
           bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-lexical-integer-ranges.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-immediate-scalar-closure.sh "$RUNNER_TEMP/go2rust" || failed=1
+          bash scripts/verify/verify-scalar-callable-factory.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/scalar-callable-factory" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/scalar-callable-factory.log" || failed=1
           bash scripts/verify/verify-official-func7.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-value-array-new.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-eager-scalar-pointer-aliases.sh "$RUNNER_TEMP/go2rust" || failed=1
@@ -67,6 +77,9 @@ jobs:
           bash scripts/verify/verify-official-compos-controls.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-ordinary-closed-any.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/ordinary-closed-any" || failed=1
           bash scripts/verify/verify-private-package-strings.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/private-package-strings" || failed=1
+          python3 -IB scripts/verify/verify-typed-map-callback.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/typed-mapper" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/typed-mapper.log" || failed=1
+          python3 -IB scripts/verify/verify-stock-slices-compact.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slices-compact" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-compact.log" || failed=1
+          bash scripts/verify/verify-method-expression-init.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/method-expression-init" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/method-expression-init.log" || failed=1
           python3 -IB scripts/verify/verify-default-int-package-swaps.py "$RUNNER_TEMP/go2rust" || failed=1
           for name in cohort supplement; do
             python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/$name.json" \
@@ -88,6 +101,88 @@ jobs:
             ) >"$RUNNER_TEMP/official-go-reports/$name/SHA256SUMS" || failed=1
             (cd "$RUNNER_TEMP/official-go-reports/$name" && sha256sum --check --strict SHA256SUMS) || failed=1
           done
+          # The fixed cohort above already replays untouched clear.go on this compiler.
+          binary64="$RUNNER_TEMP/official-go-reports/binary64-map"
+          mkdir -p "$binary64"
+          original_rc=0
+          python3 -IB - "$RUNNER_TEMP/go-testdir-cohort/summary.json" "$(git rev-parse HEAD)" "$RUNNER_TEMP/go2rust" \
+            >"$binary64/original-gate.log" 2>&1 <<'PY' || original_rc=$?
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          import sys
+
+          def require(ok, reason):
+              if not ok:
+                  raise SystemExit("required original clear.go proof missing: " + reason)
+
+          summary_path, revision, compiler_path = sys.argv[1:]
+          report = json.loads(Path(summary_path).read_bytes())
+          require(report.get("compiler_source_revision") == revision, "compiler revision")
+          require(report.get("compiler_sha256") == sha256(Path(compiler_path).read_bytes()).hexdigest(), "binary identity")
+          rows = [row for row in report.get("results", []) if row.get("name") == "clear.go"]
+          require(len(rows) == 1, "expected exactly one result row")
+          (row,) = rows
+          require(row.get("role") == "selected" and row.get("status") == "pass", "whole original did not pass")
+          require(row.get("source_sha256") == "06213c5b19720ad376715f3626eb05e49eff900850274ddf6828feac91e8aab6", "original source identity")
+          require(row.get("official") == "pass" and row.get("official_output_sha256") == sha256(b"").hexdigest(), "canonical Go testdir receipt")
+          require(row.get("source_mapping") == "pass", "unchanged Go to Rust source mapping")
+          profiles = row.get("profiles", {})
+          require(set(profiles) == {"debug", "release"}, "expected both Rust profiles")
+          for profile, receipt in sorted(profiles.items()):
+              require(receipt.get("status") == "pass" and receipt.get("compiled_as_rust") == "proved", profile + " compiled Go-free Rust behavior")
+              require(receipt.get("streams_also_equal") is True and receipt.get("combined_output_equal") is True, profile + " byte-identical output")
+              require(all(receipt.get(key) == 0 for key in ("build_returncode", "combined_returncode", "split_returncode")), profile + " zero exits")
+          print("PASS: canonical unchanged clear.go and proved Go-free Rust debug/release")
+          PY
+          cat -- "$binary64/original-gate.log"
+          binary64_rc=0
+          bash scripts/verify/verify-official-binary64-map.sh "$RUNNER_TEMP/go2rust" "$binary64/witness" --witness-only \
+            >"$binary64/replay.log" 2>&1 || binary64_rc=$?
+          cat -- "$binary64/replay.log"
+          printf 'Tested commit: %s\nTested tree: %s\nOriginal gate exit: %d\nWitness exit: %d\n' \
+            "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" "$original_rc" "$binary64_rc" >"$binary64/PROVENANCE.txt"
+          (
+            cd "$binary64" || exit 1
+            find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum
+          ) >"$binary64/SHA256SUMS" || failed=1
+          (cd "$binary64" && sha256sum --check --strict SHA256SUMS) || failed=1
+          (( original_rc == 0 && binary64_rc == 0 )) || failed=1
+          # issue23536.go is a separate targeted original, not a fixed-census row.
+          named_proof="$RUNNER_TEMP/official-go-reports/named-element-text"
+          named_work="$RUNNER_TEMP/official-named-element-text-work"
+          mkdir -- "$named_proof"
+          named_compiler_sha="$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)"
+          printf 'Tested commit: %s\nTested tree: %s\nCompiler SHA-256: %s\n' \
+            "$(git --no-replace-objects rev-parse HEAD)" "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" "$named_compiler_sha" \
+            >"$named_proof/PROVENANCE.txt"
+          named_rc=0
+          python3 -IB scripts/verify/verify-official-named-element-text.py "$RUNNER_TEMP/go2rust" "$named_work" \
+            >"$named_proof/verifier.stdout" 2>"$named_proof/verifier.stderr" || named_rc=$?
+          printf '%s\n' "$named_rc" >"$named_proof/verifier.exit-status"
+          cat -- "$named_proof/verifier.stdout"
+          cat -- "$named_proof/verifier.stderr" >&2
+          if [[ -d "$named_work" ]]; then
+            (
+              cd "$named_work" || exit 1
+              # Copy only raw observations and metadata into the existing artifact.
+              find . -mindepth 1 -maxdepth 1 -type f \
+                \( -name '*.stdout' -o -name '*.stderr' -o -name '*.exit-status' -o -name receipt.json \) \
+                -exec cp --target-directory="$named_proof" -- '{}' + || exit 1
+              for target in stock byte-only rune-only shadow; do
+                m="$target-rust/go2rust-manifest.json"
+                if [[ -f "$m" ]]; then
+                  mkdir -- "$named_proof/$target" && cp -- "$m" "$named_proof/$target/" || exit 1
+                fi
+              done
+            ) || failed=1
+          fi
+          (
+            cd "$named_proof" || exit 1
+            find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum
+          ) >"$named_proof/SHA256SUMS" || failed=1
+          (cd "$named_proof" && sha256sum --check --strict SHA256SUMS) || failed=1
+          (( named_rc == 0 )) || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
