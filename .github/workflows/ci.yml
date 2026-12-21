@@ -2902,6 +2902,189 @@ jobs:
           path: ${{ runner.temp }}/stock-io-limit-reader-evidence/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay all four unchanged Trackarr textutil unit roots
+        id: verify_trackarr_cjk_original
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-trackarr-cjk-original.py
+          scratch="$(mktemp -d "$RUNNER_TEMP/trackarr-cjk.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          proof="$scratch/proof"
+          driver="$scratch/driver"
+          evidence="$RUNNER_TEMP/trackarr-cjk-original-evidence"
+          mkdir -m 700 -- "$driver" "$evidence" "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          test -x "$compiler"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          test "$revision" = "$GITHUB_SHA"
+          verifier_blob="$(git --no-replace-objects rev-parse "$revision:$verifier")"
+          test "$(git hash-object --no-filters -- "$verifier")" = "$verifier_blob"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nverifier_blob=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$verifier_blob" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 240s python3 -IB "$verifier" "$compiler" "$proof" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          custody_rc=0
+          python3 -IB - "$verifier" "$proof" "$driver" "$evidence" "$rc" >"$evidence/RETENTION.json" <<'PY' || custody_rc=$?
+          from contextlib import ExitStack
+          from hashlib import sha1, sha256
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+          import stat
+          import sys
+
+          verifier, proof, driver, evidence = map(Path, sys.argv[1:5])
+          passed = sys.argv[5] == "0"
+          scope = runpy.run_path(str(verifier))
+          common = runpy.run_path("scripts/verify/verify-gbe-original-builtins.py")
+          files, errors, total = {}, [], 0
+          max_file, max_total, max_files = 1024 * 1024, 8 * 1024 * 1024, 96
+          dflags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
+
+          def read(root, parts):
+              try:
+                  with ExitStack() as stack:
+                      parent = os.open(root, dflags)
+                      stack.callback(os.close, parent)
+                      for name in parts[:-1]:
+                          parent = os.open(name, dflags, dir_fd=parent)
+                          stack.callback(os.close, parent)
+                      fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                      with os.fdopen(fd, "rb") as f:
+                          before = os.fstat(f.fileno())
+                          if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or not 0 <= before.st_size <= max_file:
+                              raise ValueError("not a bounded single-link regular file")
+                          data = f.read(before.st_size + 1)
+                          after = os.fstat(f.fileno())
+                          stamp = lambda s: (s.st_dev, s.st_ino, s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+                          if len(data) != before.st_size or stamp(before) != stamp(after):
+                              raise ValueError("file changed during read")
+                          return data
+              except FileNotFoundError:
+                  return None
+              except (OSError, ValueError) as err:
+                  errors.append(f"{'/'.join(parts)}: {err}")
+                  return None
+
+          def stage(group, label):
+              global total
+              size = sum(map(len, group.values()))
+              if (len(files) + len(group) > max_files or total + size > max_total
+                      or any(len(data) > max_file for data in group.values()) or files.keys() & group.keys()):
+                  errors.append("retention limit or repeated path: " + label)
+                  return
+              files.update(group)
+              total += size
+
+          def keep(parts, data):
+              path = "/".join(parts)
+              if data is not None:
+                  stage({parts: data}, path)
+              elif passed:
+                  errors.append("missing successful evidence: " + path)
+
+          for suffix in ("stdout", "stderr", "exit-status"):
+              key = ("verifier." + suffix,)
+              keep(key, read(driver, key))
+          labels = ("git-identity", "go-version", "rust-sysroot", "cargo-version", "rustc-version",
+                    "go-list", "go-tests", "translate", "debug-build", "debug-list", "debug-run",
+                    "release-build", "release-list", "release-run")
+          for label in labels:
+              for suffix in ("stdout", "stderr", "exit-status"):
+                  key = (label + "." + suffix,)
+                  keep(("streams", *key), read(proof, key))
+          for name in ("provenance.json", "receipt.json"):
+              keep((name,), read(proof, (name,)))
+          for mode in ("debug", "release"):
+              for suffix in ("rustc-dep-info", "build-provenance.json"):
+                  name = mode + "." + suffix
+                  keep(("profiles", name), read(proof, (name,)))
+
+          original = {}
+          for name, (git_blob, digest) in scope["FILES"].items():
+              key = tuple(name.split("/"))
+              data = read(proof / "original", key)
+              if data is not None:
+                  if (sha1(f"blob {len(data)}\0".encode() + data).hexdigest(), sha256(data).hexdigest()) == (git_blob, digest):
+                      original[key] = data
+                  else:
+                      errors.append("changed original donor file: " + name)
+          if len(original) == len(scope["FILES"]):
+              stage({("original", *key): data for key, data in original.items()}, "complete original donor")
+          elif original or passed:
+              errors.append("incomplete authenticated original donor")
+
+          try:
+              generated = common["readable_project_files"](proof / "generated")
+              mit = read(proof / "generated", ("LICENSE-Trackarr",))
+              if mit is None or mit != original.get(("LICENSE",)):
+                  raise ValueError("generated Trackarr MIT notice missing or does not equal original")
+              if any(sha256(generated.get((name,), b"")).hexdigest() != digest
+                     for name, digest in scope["GO_NOTICE_SHA256"].items()):
+                  raise ValueError("generated Go BSD or PATENTS notice is missing or has changed")
+              for key in (("Cargo.toml",), ("Cargo.lock",), ("go2rust-manifest.json",),
+                          ("go2rust-test-selection.json",), ("go2rust-stdlib-call-sites.json",),
+                          ("go2rust-stdlib-adapters.json",), ("go2rust-unicode-rune.json",),
+                          ("src", "go_unicode_rune.rs")):
+                  if key not in generated:
+                      raise ValueError("generated snapshot misses " + "/".join(key))
+              licensed = generated | {("LICENSE-Trackarr",): mit}
+              if passed:
+                  receipt = json.loads(files.get(("receipt.json",), b"{}"))
+                  measured = {"/".join(key): sha256(data).hexdigest() for key, data in generated.items()}
+                  if not isinstance(receipt, dict) or measured != receipt.get("generated_file_sha256"):
+                      raise ValueError("generated snapshot differs from actual emitted-file receipt")
+                  licensed_rows = measured | {"LICENSE-Trackarr": sha256(mit).hexdigest()}
+                  frozen_sha = sha256(json.dumps(licensed_rows, sort_keys=True,
+                                                separators=(",", ":")).encode("ascii")).hexdigest()
+                  profiles = receipt.get("generated_rust_builds", {})
+                  if not isinstance(profiles, dict) or set(profiles) != {"debug", "release"}:
+                      raise ValueError("missing proof for both fresh Cargo test builds")
+                  for mode, build in profiles.items():
+                      saved = json.loads(files.get(("profiles", mode + ".build-provenance.json"), b"{}"))
+                      dep_info = files.get(("profiles", mode + ".rustc-dep-info"))
+                      if (not isinstance(build, dict) or build != saved or dep_info is None
+                              or build.get("rustc_dep_info_sha256") != sha256(dep_info).hexdigest()
+                              or any(build.get(k) != frozen_sha for k in
+                                     ("frozen_snapshot_sha256", "before_sha256", "after_sha256"))):
+                          raise ValueError("retained build provenance differs from frozen archive: " + mode)
+              # Do not publish a partial crate or its derived source without all notices.
+              stage({("generated", *key): data for key, data in licensed.items()}, "licensed generated crate")
+          except FileNotFoundError:
+              if passed:
+                  errors.append("missing successful generated snapshot")
+          except (OSError, ValueError) as err:
+              errors.append(f"generated snapshot: {err}")
+
+          common["archive_readable_project"](evidence / "files", files)
+          print(json.dumps({"files": {"/".join(key): {"bytes": len(data), "sha256": sha256(data).hexdigest()}
+                                      for key, data in files.items()},
+                            "native_go_streams": "go test -json driver",
+                            "rust_runtime_streams": ["debug-run", "release-run"],
+                            "total_bytes": total, "problems": errors}, indent=2, sort_keys=True))
+          if errors:
+              raise SystemExit(1)
+          PY
+          if (( rc != 0 )); then exit "$rc"; fi
+          if (( custody_rc != 0 )); then exit "$custody_rc"; fi
+          echo "All four unchanged Trackarr unit roots passed with native Go and Go-free Rust debug/release."
+      - name: Archive bounded original Trackarr scope, notices, generated Rust, and direct statuses
+        if: ${{ !cancelled() && (steps.verify_trackarr_cjk_original.outcome == 'success' || steps.verify_trackarr_cjk_original.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: trackarr-cjk-original-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/trackarr-cjk-original-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
