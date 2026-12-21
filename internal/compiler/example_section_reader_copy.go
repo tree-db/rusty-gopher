@@ -12,6 +12,18 @@ import (
 
 const exampleSectionCopyFeature = "io.Copy (closed strings-backed SectionReader to captured Example stdout)"
 
+type exampleSectionReaderPlan struct {
+	copies map[*ast.CallExpr]*ast.SelectorExpr
+	seeks  map[*ast.CallExpr]int64
+}
+
+func newExampleSectionReaderPlan() exampleSectionReaderPlan {
+	return exampleSectionReaderPlan{
+		copies: map[*ast.CallExpr]*ast.SelectorExpr{},
+		seeks:  map[*ast.CallExpr]int64{},
+	}
+}
+
 func (c *Compiler) collectExampleSectionReaderCopies() {
 	if !c.stdoutExampleSelection || !c.stockProcessOS || !c.stockRegularReadIO || !c.stockStringByte ||
 		c.pkgs["io"] != nil || c.pkgs["os"] != nil || c.pkgs["strings"] != nil {
@@ -30,7 +42,14 @@ func (c *Compiler) collectExampleSectionReaderCopies() {
 				if _, ok := c.testExamples[f]; !ok {
 					continue
 				}
-				for call, sink := range e.planExampleSectionReaderCopies(d.Body) {
+				plan := e.planExampleSectionReaders(d.Body)
+				for call, relative := range plan.seeks {
+					if c.exampleSectionReaderSeeks == nil {
+						c.exampleSectionReaderSeeks = map[*ast.CallExpr]int64{}
+					}
+					c.exampleSectionReaderSeeks[call] = relative
+				}
+				for call, sink := range plan.copies {
 					if c.exampleSectionReaderCopies == nil {
 						c.exampleSectionReaderCopies = map[*ast.CallExpr]bool{}
 					}
@@ -60,10 +79,10 @@ func (e Emitter) exactExampleSectionReaderInit(call *ast.CallExpr, result types.
 		types.Identical(s.Results().At(0).Type(), result)
 }
 
-func (e Emitter) planExampleSectionReaderCopies(body *ast.BlockStmt) map[*ast.CallExpr]*ast.SelectorExpr {
+func (e Emitter) planExampleSectionReaders(body *ast.BlockStmt) exampleSectionReaderPlan {
 	parents := parentNodes(body)
 	lengths := map[*types.Var]int64{}
-	out := map[*ast.CallExpr]*ast.SelectorExpr{}
+	out := newExampleSectionReaderPlan()
 	for _, stmt := range body.List {
 		bind, ok := stmt.(*ast.AssignStmt)
 		if !ok || bind.Tok != token.DEFINE || len(bind.Lhs) != 1 || len(bind.Rhs) != 1 {
@@ -97,18 +116,22 @@ func (e Emitter) planExampleSectionReaderCopies(body *ast.BlockStmt) map[*ast.Ca
 		if !rooted || !knownOff || !knownSize || off < 0 || size < 0 || off > knownLength || size > knownLength-off {
 			continue
 		}
-		for call, sink := range e.closedExampleSectionReaderUses(body, parents, init, source, owner) {
-			out[call] = sink
+		plan := e.closedExampleSectionReaderUses(body, parents, init, source, owner, size)
+		for call, sink := range plan.copies {
+			out.copies[call] = sink
+		}
+		for call, relative := range plan.seeks {
+			out.seeks[call] = relative
 		}
 	}
 	return out
 }
 
 func (e Emitter) closedExampleSectionReaderUses(
-	body *ast.BlockStmt, parents map[ast.Node]ast.Node, init *ast.CallExpr, source, section *types.Var,
-) map[*ast.CallExpr]*ast.SelectorExpr {
+	body *ast.BlockStmt, parents map[ast.Node]ast.Node, init *ast.CallExpr, source, section *types.Var, size int64,
+) exampleSectionReaderPlan {
 	valid := true
-	copies := map[*ast.CallExpr]*ast.SelectorExpr{}
+	plan := newExampleSectionReaderPlan()
 	ast.Inspect(body, func(n ast.Node) bool {
 		if !valid {
 			return false
@@ -137,7 +160,7 @@ func (e Emitter) closedExampleSectionReaderUses(
 			if v == section {
 				sink := e.exactExampleCopyStringReader(parent, host)
 				if sink != nil && exampleCopyStringResultSite(parent, parents) {
-					copies[parent] = sink
+					plan.copies[parent] = sink
 					return true
 				}
 			}
@@ -155,15 +178,21 @@ func (e Emitter) closedExampleSectionReaderUses(
 							(f.Name() == "Read" || f.Name() == "ReadAt" || f.Name() == "Size")) {
 					return true
 				}
+				if v == section {
+					if relative, ok := e.closedExampleSectionSeekOffset(call, f, size); ok {
+						plan.seeks[call] = relative
+						return true
+					}
+				}
 			}
 		}
 		valid = false
 		return false
 	})
 	if !valid {
-		return nil
+		return exampleSectionReaderPlan{}
 	}
-	return copies
+	return plan
 }
 
 func (e Emitter) exampleSectionReaderCopy(n *ast.CallExpr) string {

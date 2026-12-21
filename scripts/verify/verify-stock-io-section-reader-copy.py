@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay unchanged stock io.SectionReader and a separate independent-cursor observation."""
+"""Replay an unchanged stock io.SectionReader Example and a separate cursor observation."""
 
 import argparse
 import hashlib
@@ -81,6 +81,62 @@ func Example_closedSectionReaderWindow() {
 EXPECTED = {
     "stock": b"io.Reader stream",
     "control": "A 1 true\n6\né 2 true\n猫z\n4 true\né 2 true\nz 1 true\n0 true\n6".encode(),
+}
+
+
+SEEK_STOCK_ROOT = "ExampleSectionReader_Seek"
+SEEK_CONTROL_ROOT = "Example_closedSectionReaderSeek"
+SEEK_CONTROL = r"""package bounded_test
+
+import (
+    "fmt"
+    stream "io"
+    console "os"
+    "strings"
+)
+
+func Example_closedSectionReaderSeek() {
+    source := strings.NewReader("Aé猫zTAIL")
+    const width int64 = 6
+    section := stream.NewSectionReader(source, 1, width)
+    got, err := section.Seek(2, stream.SeekStart)
+    fmt.Println(got, err == nil)
+    piece := make([]byte, 3)
+    n, readErr := section.Read(piece)
+    fmt.Println(string(piece), n, readErr == nil)
+
+    rewind, rewindErr := section.Seek(-width, stream.SeekEnd)
+    fmt.Println(rewind, rewindErr == nil)
+    count, copyErr := stream.Copy(console.Stdout, section)
+    fmt.Print("\n")
+    fmt.Println(count, copyErr == nil)
+
+    lead := make([]byte, 1)
+    leadN, leadErr := source.Read(lead)
+    fmt.Println(string(lead), leadN, leadErr == nil)
+
+    tail, tailErr := section.Seek(-1, stream.SeekEnd)
+    fmt.Println(tail, tailErr == nil)
+    last, lastErr := stream.Copy(console.Stdout, section)
+    fmt.Print("\n")
+    fmt.Println(last, lastErr == nil)
+
+    // Output:
+    // 2 true
+    // 猫 3 true
+    // 0 true
+    // é猫z
+    // 6 true
+    // A 1 true
+    // 5 true
+    // z
+    // 1 true
+}
+""".encode()
+
+SEEK_EXPECTED = {
+    "stock": b"stream",
+    "control": "2 true\n猫 3 true\n0 true\né猫z\n6 true\nA 1 true\n5 true\nz\n1 true".encode(),
 }
 
 
@@ -169,7 +225,12 @@ def main():
     arg = argparse.ArgumentParser(description=__doc__)
     arg.add_argument("compiler", type=Path)
     arg.add_argument("fresh_output", type=Path)
+    arg.add_argument("--seek", action="store_true", help="select the stock Seek Example and independent rewind control")
     options = arg.parse_args()
+    if options.seek:
+        stock_root, control_root, control, expected_outputs = SEEK_STOCK_ROOT, SEEK_CONTROL_ROOT, SEEK_CONTROL, SEEK_EXPECTED
+    else:
+        stock_root, control_root, control, expected_outputs = STOCK_ROOT, CONTROL_ROOT, CONTROL, EXPECTED
     compiler = options.compiler.resolve(strict=True)
     dest = options.fresh_output.absolute()
     dest.mkdir()
@@ -218,12 +279,12 @@ def main():
     notice = (goroot.parent / "LICENSE").read_bytes()
     require(sha(notice) == LICENSE_SHA256, "stock Go BSD notice changed")
     (dest / "LICENSE-Go-Website").write_bytes(notice)
-    go_example(dest, host, dest, "go-stock-canonical", "io", STOCK_ROOT, "go-stock-canonical")
+    go_example(dest, host, dest, "go-stock-canonical", "io", stock_root, "go-stock-canonical")
 
     evidence = {}
     for label, pkg, name, root, source in (
-        ("stock", "io", "example_test.go", STOCK_ROOT, raw["io/example_test.go"]),
-        ("control", "bounded", "example_test.go", CONTROL_ROOT, CONTROL)
+        ("stock", "io", "example_test.go", stock_root, raw["io/example_test.go"]),
+        ("control", "bounded", "example_test.go", control_root, control)
     ):
         (dest / f"{label}-example_test.go.source").write_bytes(source)
         cwd = module(dest / f"{label}-input", f"closed-section-reader-{label}", pkg)
@@ -255,7 +316,7 @@ def main():
                 and mapped.as_posix() == row["rust"] and mapped.suffix == ".rs" and mapped.parts in emitted,
                 f"{label}: invalid physical counterpart in bounded snapshot")
         leaf = emitted[mapped.parts]
-        expected = EXPECTED[label]
+        expected = expected_outputs[label]
         expected_arrays = re.findall(rb"(?m)^[ \t]*\},[ \t]*&\[([0-9,\s]+)\]\);[ \t]*$", leaf)
         require(len(expected_arrays) == 1 and
                 bytes(int(part) for part in expected_arrays[0].split(b",") if part.strip()) == expected,
@@ -272,7 +333,17 @@ def main():
                 b"copy_buffer(output, source.as_reader(), Slice::<u8>::default())" in runtime and
                 b"bytes.with_bytes(crate::go_example::append)" in runtime,
                 f"{label}: archived code lost SectionReader, existing copy loop or local capture")
-        if label == "control":
+        if options.seek:
+            seek_positions = [b"10"] if label == "stock" else [b"2", b"0", b"5"]
+            require("io.SectionReader.Seek (proved constant in-window start or end position)" in adapters and
+                    re.findall(rb"\.seek_within_window\(([0-9]+)i64\)", leaf) == seek_positions and
+                    b"s.pos = s.base + relative;" in runtime and
+                    b"(relative, None)" in runtime,
+                    f"{label}: archived concrete cursor mutation or typed return is missing")
+            if label == "control":
+                require(leaf.count(b".read(") == 2,
+                        "independent section and underlying-source cursor observations omitted")
+        elif label == "control":
             require(leaf.count(b".read(") == 3 and leaf.count(b".read_at(") == 1 and leaf.count(b".size()") == 2,
                     "independent source/section cursor or declared size observation omitted")
         require(file.read_bytes() == source, f"{label}: translator changed the original input")
@@ -321,7 +392,7 @@ def main():
 
     receipt = {"compiler_sha256": sha(compiler.read_bytes()), "stock_sources": PINNED, "tools": versions,
                "stock_donor_commit": STOCK_DONOR, "stock_original_blob": STOCK_BLOB,
-               "control_sha256": sha(CONTROL),
+               "control_sha256": sha(control),
                "canonical_go_original": {"exit_status": 0, "stderr_bytes": 0,
                                          "run_stream_prefix": "go-stock-canonical",
                                          "compile_stream_prefix": "go-stock-canonical-compile"},
