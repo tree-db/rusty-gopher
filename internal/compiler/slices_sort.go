@@ -25,7 +25,7 @@ func standardExactSlices(p *Package, n *ast.CallExpr) *ast.Ident {
 		return nil
 	}
 	if sel.Sel.Name != "Sort" && sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" && sel.Sel.Name != "Grow" &&
-		sel.Sel.Name != "IndexFunc" && sel.Sel.Name != "ContainsFunc" && sel.Sel.Name != "DeleteFunc" {
+		sel.Sel.Name != "IndexFunc" && sel.Sel.Name != "ContainsFunc" && sel.Sel.Name != "DeleteFunc" && sel.Sel.Name != "Compact" {
 		return nil
 	}
 	id, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -50,6 +50,9 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	}
 	f := e.p.Info.Uses[id].(*types.Func)
 	inst, ok := e.p.Info.Instances[id]
+	if f.Name() == "Compact" {
+		return e.emitSlicesCompact(n), true
+	}
 	if f.Name() == "Sort" {
 		if !ok || inst.TypeArgs.Len() != 2 || len(n.Args) != 1 || n.Ellipsis.IsValid() {
 			e.reject(n, "slices.Sort requires an exact one-argument instantiation")
@@ -164,13 +167,14 @@ func (c *Compiler) slicesSortProfile() {
 }
 
 func (c *Compiler) emitExactSlices(top *strings.Builder) {
+	compactInts := c.files[slicesCompactProfile] != nil
 	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesSortedSliceComparator
 	recordReads := c.usesRecordBinarySearch || c.usesRecordSliceExtrema
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads {
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
 		return
 	}
 	rt := ""
-	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads {
+	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads || compactInts {
 		top.WriteString("pub mod go_slices;\n")
 		c.usesSlice = true
 		rt = "use crate::go_slice::Slice;\n"
@@ -247,6 +251,10 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 		c.recordSlicesDeleteFuncProfile()
 		rt += slicesDeleteFuncRuntime
 		stamp.Provided = append(stamp.Provided, "slices.DeleteFunc (Go 1.26.3, exact []int and inline predicate)")
+	}
+	if compactInts {
+		rt += slicesCompactRuntime
+		stamp.Provided = append(stamp.Provided, "slices.Compact (Go 1.26.3, exact []int live adjacent compaction)")
 	}
 	data, err := json.Marshal(stamp)
 	if err != nil {
