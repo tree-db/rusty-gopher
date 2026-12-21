@@ -32,10 +32,10 @@ type sealedHandleChannel struct {
 }
 
 type sealedHandleProof struct {
-	owner         *boundedChannels
-	code          map[*ast.FuncDecl]string
-	active        map[*ast.FuncDecl]bool
-	handleSelects int
+	owner      *boundedChannels
+	code       map[*ast.FuncDecl]string
+	active     map[*ast.FuncDecl]bool
+	handleUses int
 }
 
 func sealedHandleChannelKind(t types.Type) sealedHandleKind {
@@ -111,13 +111,16 @@ func (a *boundedChannels) sealedChannelHandles(main *ast.FuncDecl) map[*ast.Func
 		return nil
 	}
 	p := &sealedHandleProof{owner: a, code: map[*ast.FuncDecl]string{}, active: map[*ast.FuncDecl]bool{}}
-	if !p.function(main) || p.handleSelects == 0 || len(p.code) != len(a.funcs) {
+	if !p.function(main) || p.handleUses == 0 || len(p.code) != len(a.funcs) {
 		return nil
 	}
 	return p.code
 }
 
-type sealedHandleScope map[*types.Var]*sealedHandleChannel
+type sealedHandleScope struct {
+	queues  map[*types.Var]*sealedHandleChannel
+	scalars map[*types.Var]sealedHandleValue
+}
 
 func (p *sealedHandleProof) function(fn *ast.FuncDecl) bool {
 	if p.active[fn] || len(fn.Body.List) > 22 {
@@ -130,7 +133,10 @@ func (p *sealedHandleProof) function(fn *ast.FuncDecl) bool {
 	p.active[fn] = true
 	defer delete(p.active, fn)
 	var body strings.Builder
-	scope := sealedHandleScope{}
+	scope := sealedHandleScope{
+		queues:  map[*types.Var]*sealedHandleChannel{},
+		scalars: map[*types.Var]sealedHandleValue{},
+	}
 	for _, st := range fn.Body.List {
 		part, ok := p.statement(scope, st)
 		if !ok {
@@ -138,7 +144,7 @@ func (p *sealedHandleProof) function(fn *ast.FuncDecl) bool {
 		}
 		body.WriteString(part)
 	}
-	for _, q := range scope {
+	for _, q := range scope.queues {
 		if len(q.items) != 0 {
 			return false
 		}
@@ -151,7 +157,7 @@ func (p *sealedHandleProof) function(fn *ast.FuncDecl) bool {
 
 func (p *sealedHandleProof) endpoint(scope sealedHandleScope, x ast.Expr) (*sealedHandleChannel, string, bool) {
 	if v := p.owner.v(x, false); v != nil {
-		if q := scope[v]; q != nil && q.kind == sealedHandleChannelKind(v.Type()) {
+		if q := scope.queues[v]; q != nil && q.kind == sealedHandleChannelKind(v.Type()) {
 			return q, boundedChannelVar(v), true
 		}
 	}
@@ -161,23 +167,36 @@ func (p *sealedHandleProof) endpoint(scope sealedHandleScope, x ast.Expr) (*seal
 func (p *sealedHandleProof) bind(scope sealedHandleScope, st ast.Stmt) (string, bool) {
 	a := p.owner
 	bind, ok := closeWorkerShort(st)
-	if !ok || len(bind.Lhs) != 1 || len(scope) == 8 {
+	if !ok || len(bind.Lhs) != 1 || len(scope.queues)+len(scope.scalars) >= 8 {
 		return "", false
 	}
 	v := a.v(bind.Lhs[0], true)
 	if v == nil {
 		return "", false
 	}
+	x := ast.Unparen(bind.Rhs[0])
 	kind := sealedHandleChannelKind(v.Type())
 	if kind == 0 {
-		return "", false
+		// A nested receive is evaluated here, not when the local is used.
+		outer := closeWorkerRecv(x)
+		if outer == nil || closeWorkerRecv(outer.X) == nil || boundedChannelScalar(v.Type()) != types.Typ[types.Int] {
+			return "", false
+		}
+		value, ok := p.scalar(scope, x, 8)
+		if !ok || value.kind != sealedHandleInt {
+			return "", false
+		}
+		name := boundedChannelVar(v)
+		rhs := value.rust
+		value.rust = name
+		scope.scalars[v] = value
+		return fmt.Sprintf("let %s: i64 = %s;\n", name, rhs), true
 	}
-	x := ast.Unparen(bind.Rhs[0])
 	if q, rust, ok := p.endpoint(scope, x); ok {
 		if !types.Identical(v.Type(), a.tv(x)) {
 			return "", false
 		}
-		scope[v] = q
+		scope.queues[v] = q
 		return fmt.Sprintf("let %s = %s.clone();\n", boundedChannelVar(v), rust), true
 	}
 	call, ok := x.(*ast.CallExpr)
@@ -189,9 +208,27 @@ func (p *sealedHandleProof) bind(scope sealedHandleScope, st ast.Stmt) (string, 
 	if n < 1 || n > 4 {
 		return "", false
 	}
-	scope[v] = &sealedHandleChannel{kind: kind, capacity: int(n)}
+	scope.queues[v] = &sealedHandleChannel{kind: kind, capacity: int(n)}
 	return fmt.Sprintf("let %s: crate::go_channel::Channel<%s> = crate::go_channel::Channel::new(%d);\n",
 		boundedChannelVar(v), sealedHandleRustPayload(kind), n), true
+}
+
+// takeHandle proves and consumes the carrier receive exactly once. Both a
+// selected send operand and a nested receive use the same queue identity.
+func (p *sealedHandleProof) takeHandle(scope sealedHandleScope, x ast.Expr) (*sealedHandleChannel, string, bool) {
+	rx := closeWorkerRecv(x)
+	if rx == nil {
+		return nil, "", false
+	}
+	carrier, rust, ok := p.endpoint(scope, rx.X)
+	if !ok || carrier.kind != sealedHandleQueue {
+		return nil, "", false
+	}
+	held, ok := carrier.pop()
+	if !ok || held.handle == nil || held.handle.kind != sealedHandleInt {
+		return nil, "", false
+	}
+	return held.handle, rust + `.recv().expect("proved queued channel")`, true
 }
 
 func (p *sealedHandleProof) scalar(scope sealedHandleScope, x ast.Expr, depth int) (sealedHandleValue, bool) {
@@ -201,6 +238,9 @@ func (p *sealedHandleProof) scalar(scope sealedHandleScope, x ast.Expr, depth in
 	}
 	a := p.owner
 	x = ast.Unparen(x)
+	if local, ok := scope.scalars[a.v(x, false)]; ok {
+		return local, true
+	}
 	tv := a.e.p.Info.Types[x]
 	if tv.Value != nil {
 		switch boundedChannelScalar(tv.Type) {
@@ -221,6 +261,19 @@ func (p *sealedHandleProof) scalar(scope sealedHandleScope, x ast.Expr, depth in
 	case *ast.UnaryExpr:
 		switch n.Op {
 		case token.ARROW:
+			if closeWorkerRecv(n.X) != nil {
+				q, rust, ok := p.takeHandle(scope, n.X)
+				if !ok {
+					return value, false
+				}
+				item, ok := q.pop()
+				if !ok {
+					return value, false
+				}
+				p.handleUses++
+				item.rust = rust + ".recv()"
+				return item, true
+			}
 			q, rust, ok := p.endpoint(scope, n.X)
 			if !ok || q.kind == sealedHandleQueue {
 				return value, false
@@ -299,6 +352,41 @@ func (p *sealedHandleProof) assertion(body []ast.Stmt) (string, bool) {
 	return fmt.Sprintf("panic!(\"{}\", %q);\n", msg), true
 }
 
+// A check may also have a diagnostic-only body. Looking up constants and
+// immutable scalar snapshots here must never advance the channel proof.
+func (p *sealedHandleProof) checkBody(scope sealedHandleScope, body []ast.Stmt) (string, bool) {
+	if code, ok := p.assertion(body); ok {
+		return code, true
+	}
+	if len(body) != 1 {
+		return "", false
+	}
+	a := p.owner
+	call := closeWorkerCall(body[0])
+	if call == nil || call.Ellipsis.IsValid() || len(call.Args) < 1 || len(call.Args) > 4 || !a.isBuiltin(call.Fun, "println") {
+		return "", false
+	}
+	var args, fields []string
+	for _, raw := range call.Args {
+		x := ast.Unparen(raw)
+		if v, ok := scope.scalars[a.v(x, false)]; ok {
+			args = append(args, v.rust)
+		} else {
+			tv := a.e.p.Info.Types[x]
+			if tv.Value == nil || tv.Value.Kind() != constant.String {
+				return "", false
+			}
+			msg := constant.StringVal(tv.Value)
+			if len(msg) > 100 || strings.IndexFunc(msg, func(r rune) bool { return r < ' ' || r > '~' }) >= 0 {
+				return "", false
+			}
+			args = append(args, strconv.Quote(msg))
+		}
+		fields = append(fields, "{}")
+	}
+	return fmt.Sprintf("::std::eprintln!(%q, %s);\n", strings.Join(fields, " "), strings.Join(args, ", ")), true
+}
+
 func (p *sealedHandleProof) selectSend(scope sealedHandleScope, st *ast.SelectStmt) (string, bool) {
 	if len(st.Body.List) != 2 {
 		return "", false
@@ -332,24 +420,17 @@ func (p *sealedHandleProof) selectSend(scope sealedHandleScope, st *ast.SelectSt
 	if send == nil || !foundDefault {
 		return "", false
 	}
-	rx := closeWorkerRecv(send.Chan)
-	if rx == nil {
-		return "", false
-	}
-	carrier, rust, ok := p.endpoint(scope, rx.X)
-	if !ok || carrier.kind != sealedHandleQueue {
-		return "", false
-	}
-	held, ok := carrier.pop() // Go evaluates this receive before choosing the arm.
-	if !ok || held.handle == nil || held.handle.kind != sealedHandleInt {
+	// Go evaluates the receive on the channel operand before choosing the arm.
+	target, rust, ok := p.takeHandle(scope, send.Chan)
+	if !ok {
 		return "", false
 	}
 	value, ok := p.scalar(scope, send.Value, 8)
-	if !ok || !held.handle.push(value) {
+	if !ok || !target.push(value) {
 		return "", false
 	}
-	p.handleSelects++
-	return fmt.Sprintf("{\nlet target = %s.recv().expect(\"proved queued channel\");\nlet value = %s;\nif target.can_send() {\ntarget.send(value);\n} else {\n%s}\n}\n",
+	p.handleUses++
+	return fmt.Sprintf("{\nlet target = %s;\nlet value = %s;\nif target.can_send() {\ntarget.send(value);\n} else {\n%s}\n}\n",
 		rust, value.rust, defaultBody), true
 }
 
@@ -365,7 +446,7 @@ func (p *sealedHandleProof) statement(scope sealedHandleScope, st ast.Stmt) (str
 		if n.Init != nil || n.Else != nil {
 			return "", false
 		}
-		fail, ok := p.assertion(n.Body.List)
+		fail, ok := p.checkBody(scope, n.Body.List)
 		if !ok {
 			return "", false
 		}
