@@ -101,6 +101,8 @@ func (e Emitter) switchCaseCondition(c *ast.CaseClause, tag types.Type) string {
 	for i, x := range c.List {
 		if tag == nil {
 			predicates[i] = "(" + e.eval(x, types.Typ[types.Bool]) + ")"
+		} else if code := e.emitEffectfulByteCase(c, x, tag); code != "" {
+			predicates[i] = "(_g_switch_tag == (" + code + "))"
 		} else {
 			predicates[i] = "(_g_switch_tag == (" + e.eval(x, tag) + "))"
 		}
