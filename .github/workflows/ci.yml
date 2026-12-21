@@ -1218,6 +1218,7 @@ jobs:
           sparse-checkout: |
             /LICENSE
             /exp/strings/
+            /exp/maps/
           sparse-checkout-cone-mode: false
       - name: Replay original Charmbracelet strings tests
         id: verify_original_charmbracelet_strings
@@ -1230,6 +1231,19 @@ jobs:
         with:
           name: charmbracelet-original-strings-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/charmbracelet-original-strings
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay the complete unchanged Charmbracelet maps module
+        id: verify_original_charmbracelet_maps
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_proof_charmbracelet_strings.outcome == 'success' }}
+        timeout-minutes: 6
+        run: python3 -IB scripts/verify/verify-charmbracelet-original-maps.py "$RUNNER_TEMP/go2rust" ".ci-inputs/charmbracelet-x" "$RUNNER_TEMP/charmbracelet-original-maps"
+      - name: Archive original Charmbracelet maps and separate consumer receipts
+        if: ${{ !cancelled() && (steps.verify_original_charmbracelet_maps.outcome == 'success' || steps.verify_original_charmbracelet_maps.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: charmbracelet-original-maps-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/charmbracelet-original-maps
           retention-days: 14
           if-no-files-found: error
       - name: Verify unchanged paired integer row stores in Pascal and arithmetic subsequence
@@ -4166,7 +4180,7 @@ jobs:
           donor_commit=cae49bd6b795c7f7520d3f26e8a02d502d0e190c
           donor_tree=be4f75acc5375c0e11570a2cf40255bd253bf2bf
           cat >"$evidence/replay-helpers.sha256" <<'PINS'
-          454a52e9a64ad717fe6e55d7fed6a237f3a5908c1e696252669b1e164010633b  scripts/verify/verify-stock-slices-index.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           e614d8029f635a7b6af565e0befd1ed91d79048274efef44a636fe2ef4d2209d  scripts/verify/verify-gopls-goversion-original.py

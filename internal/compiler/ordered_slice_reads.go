@@ -21,7 +21,8 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 	}
 	sel, ok := fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" &&
-		sel.Sel.Name != "IsSortedFunc" && sel.Sel.Name != "Compare" && !orderedRecordComparatorName(sel.Sel.Name) {
+		sel.Sel.Name != "IsSortedFunc" && sel.Sel.Name != "Compare" && sel.Sel.Name != "Contains" &&
+		!orderedRecordComparatorName(sel.Sel.Name) {
 		return nil
 	}
 	pkgID, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -38,6 +39,11 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 	}
 	if sel.Sel.Name == "Compare" {
 		if seq, _ := orderedSliceCompareTypes(p, call, sel.Sel); seq == nil {
+			return nil
+		}
+	}
+	if sel.Sel.Name == "Contains" {
+		if seq, _ := orderedSliceContainsTypes(p, call, sel.Sel); seq == nil {
 			return nil
 		}
 	}
@@ -111,7 +117,7 @@ scan:
 		e := Emitter{c: c, p: p}
 		for _, file := range p.Files {
 			ast.Inspect(file, func(n ast.Node) bool {
-				if c.orderedSliceCompareOrder {
+				if c.orderedSliceCompareOrder && c.orderedSliceContainsOrder {
 					return false
 				}
 				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
@@ -123,7 +129,12 @@ scan:
 							// Do not stop at an earlier IsSorted, BinarySearch,
 							// or Compact: Compare has its own early fences.
 							c.orderedSliceReadOrder, c.orderedSliceCompareOrder = true, true
-							return false
+							return true
+						}
+						if id.Name == "Contains" {
+							// Contains has its own fallback/capacity guard.
+							c.orderedSliceReadOrder, c.orderedSliceContainsOrder = true, true
+							return true
 						}
 						if !c.orderedSliceReadOrder {
 							if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil || orderedRecordComparatorName(id.Name) {
@@ -139,7 +150,7 @@ scan:
 				}
 				return true
 			})
-			if c.orderedSliceCompareOrder {
+			if c.orderedSliceCompareOrder && c.orderedSliceContainsOrder {
 				break scan
 			}
 		}
@@ -262,6 +273,8 @@ func (e Emitter) emitOrderedSliceRead(call *ast.CallExpr, id *ast.Ident) string 
 		return e.emitRecordSliceExtreme(call, id)
 	case "Compare":
 		return e.emitOrderedSliceCompare(call, id)
+	case "Contains":
+		return e.emitOrderedSliceContains(call, id)
 	}
 	seq, elem := orderedSliceReadTypes(e.p, call, id)
 	if seq == nil || e.sliceType(seq, call) == nil {
