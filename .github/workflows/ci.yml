@@ -23,6 +23,7 @@ jobs:
         run: python3 -IB tooling/ci/test_layout.py
       - uses: ./.github/actions/toolchain
       - name: Build, vet and test first-party Go packages
+        id: build_go_compiler
         run: python3 -IB tooling/ci/check.py go "$RUNNER_TEMP/go2rust"
       - name: Execute Go and the actual default-postprocessed Rust (both layouts, debug and release)
         run: python3 -IB tooling/ci/check.py parity "$RUNNER_TEMP/go2rust"
@@ -1145,6 +1146,77 @@ jobs:
         with:
           name: official-rundir-minimp-${{ github.run_id }}
           path: ${{ runner.temp }}/official-rundir
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check out pinned Geo r1
+        id: checkout_proof_geo_r1
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: golang/geo
+          ref: 70ef4d6e12e6a77c408690240f6883eba715ea42
+          path: .ci-inputs/exact-geo-r1
+          persist-credentials: false
+          sparse-checkout: r1
+      - name: Replay original Geo r1 tests
+        id: verify_original_geo_r1
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_proof_geo_r1.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash scripts/verify/verify-r1-wordwrap-original.sh --suite r1 "$RUNNER_TEMP/go2rust" ".ci-inputs/exact-geo-r1" "$RUNNER_TEMP/original-geo-r1"
+      - name: Archive original Geo r1 Go/Rust receipts
+        if: ${{ !cancelled() && (steps.verify_original_geo_r1.outcome == 'success' || steps.verify_original_geo_r1.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-geo-r1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-geo-r1
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check out pinned Wordwrap
+        id: checkout_proof_go_wordwrap
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mitchellh/go-wordwrap
+          ref: ecf0936a077a4bd73a1cc2ac5c370f2b55618d62
+          path: .ci-inputs/exact-go-wordwrap
+          persist-credentials: false
+      - name: Replay original Wordwrap tests
+        id: verify_original_go_wordwrap
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_proof_go_wordwrap.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash scripts/verify/verify-r1-wordwrap-original.sh --suite wordwrap "$RUNNER_TEMP/go2rust" ".ci-inputs/exact-go-wordwrap" "$RUNNER_TEMP/original-go-wordwrap"
+      - name: Archive original Wordwrap Go/Rust receipts
+        if: ${{ !cancelled() && (steps.verify_original_go_wordwrap.outcome == 'success' || steps.verify_original_go_wordwrap.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-go-wordwrap-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-go-wordwrap
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check out pinned Charmbracelet strings
+        id: checkout_proof_charmbracelet_strings
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: charmbracelet/x
+          ref: 33beb0ebb156ea96a16ed48066198205fb5100a1
+          path: .ci-inputs/charmbracelet-x
+          persist-credentials: false
+          sparse-checkout: |
+            /LICENSE
+            /exp/strings/
+          sparse-checkout-cone-mode: false
+      - name: Replay original Charmbracelet strings tests
+        id: verify_original_charmbracelet_strings
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_proof_charmbracelet_strings.outcome == 'success' }}
+        timeout-minutes: 6
+        run: bash scripts/verify/verify-charmbracelet-original-strings.sh "$RUNNER_TEMP/go2rust" ".ci-inputs/charmbracelet-x" "$RUNNER_TEMP/charmbracelet-original-strings"
+      - name: Archive original Charmbracelet strings Go/Rust receipts
+        if: ${{ !cancelled() && (steps.verify_original_charmbracelet_strings.outcome == 'success' || steps.verify_original_charmbracelet_strings.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: charmbracelet-original-strings-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/charmbracelet-original-strings
           retention-days: 14
           if-no-files-found: error
       - name: Summarize
