@@ -1650,6 +1650,24 @@ jobs:
             ${{ runner.temp }}/scanner-delimiter-stop-proof/ordinary-generated/go2rust-stdlib-adapters.json
           retention-days: 14
           if-no-files-found: error
+      - name: Replay stock encoding/binary ExampleWrite and fixed-width scalar controls
+        id: verify_fixed_binary_write
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/stock-scalar-binary-write"
+          python3 -IB scripts/verify/binary-write/verify.py "$RUNNER_TEMP/go2rust" "$evidence"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" >"$evidence/PROVENANCE.txt"
+      - name: Archive stock binary scalar writer receipts
+        if: ${{ !cancelled() && (steps.verify_fixed_binary_write.outcome == 'success' || steps.verify_fixed_binary_write.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-scalar-binary-write-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-scalar-binary-write/
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay original apimachinery duration units and signed rounding witnesses
         id: verify_original_apimachinery_duration
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
