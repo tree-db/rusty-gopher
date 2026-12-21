@@ -5963,6 +5963,17 @@ func (c *Compiler) emit() {
 							names = append(names, name(d.Name.Name))
 							continue
 						}
+						if gd.mappedCallback {
+							c.usesSlice = true
+							symbol := name(d.Name.Name)
+							body.WriteString(mappedCallbackRust(symbol))
+							if d.Name.IsExported() {
+								names = append(names, symbol)
+							} else {
+								internalNames = append(internalNames, symbol)
+							}
+							continue
+						}
 						if gd.liveSlice != nil {
 							c.usesSlice = true
 							body.WriteString(openLiveSliceRust(d))
