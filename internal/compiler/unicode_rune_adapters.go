@@ -14,7 +14,7 @@ import (
 	"unicode"
 )
 
-type unicodeRuneOperation uint8
+type unicodeRuneOperation uint16
 
 const (
 	unicodeRuneIsLetter unicodeRuneOperation = 1 << iota
@@ -23,7 +23,14 @@ const (
 	unicodeRuneIsLower
 	unicodeRuneIsUpper
 	unicodeRuneIsDigit
+	unicodeRuneIsPunct
+	unicodeRuneIsSymbol
+	unicodeRuneIsHan
+	unicodeRuneIsHiragana
+	unicodeRuneIsKatakana
 )
+
+const unicodeRuneScriptOps = unicodeRuneIsHan | unicodeRuneIsHiragana | unicodeRuneIsKatakana
 
 // The host Rust Unicode version is not a Go compatibility profile. For the
 // supported Go toolchain the emitted deterministic data is fingerprinted,
@@ -95,7 +102,7 @@ func (c *Compiler) checkRuneUnicodeTarget() {
 }
 
 func (c *Compiler) exactRuneUnicode(p *Package, call *ast.CallExpr) unicodeRuneOperation {
-	if c.opaqueStandardUnicode == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+	if c.opaqueStandardUnicode == nil || call.Ellipsis.IsValid() {
 		return 0
 	}
 	f := c.standardImportedFunc(p, call)
@@ -103,11 +110,22 @@ func (c *Compiler) exactRuneUnicode(p *Package, call *ast.CallExpr) unicodeRuneO
 		return 0
 	}
 	sig := f.Type().(*types.Signature)
-	if sig.Recv() != nil || sig.TypeParams().Len() != 0 || sig.Variadic() || sig.Params().Len() != 1 ||
-		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.Rune]) || sig.Results().Len() != 1 {
+	if sig.Recv() != nil || sig.TypeParams().Len() != 0 || sig.Variadic() || sig.Results().Len() != 1 {
 		return 0
 	}
 	result := sig.Results().At(0).Type()
+	if f.Name() == "Is" {
+		if len(call.Args) != 2 || sig.Params().Len() != 2 ||
+			!types.Identical(sig.Params().At(1).Type(), types.Typ[types.Rune]) ||
+			!types.Identical(result, types.Typ[types.Bool]) {
+			return 0
+		}
+		return exactUnicodeScriptTable(p, f.Pkg(), sig.Params().At(0).Type(), call.Args[0])
+	}
+	if len(call.Args) != 1 || sig.Params().Len() != 1 ||
+		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.Rune]) {
+		return 0
+	}
 	switch f.Name() {
 	case "IsLetter":
 		if types.Identical(result, types.Typ[types.Bool]) {
@@ -129,12 +147,103 @@ func (c *Compiler) exactRuneUnicode(p *Package, call *ast.CallExpr) unicodeRuneO
 		if types.Identical(result, types.Typ[types.Bool]) {
 			return unicodeRuneIsDigit
 		}
+	case "IsPunct":
+		if types.Identical(result, types.Typ[types.Bool]) {
+			return unicodeRuneIsPunct
+		}
+	case "IsSymbol":
+		if types.Identical(result, types.Typ[types.Bool]) {
+			return unicodeRuneIsSymbol
+		}
 	case "ToLower":
 		if types.Identical(result, types.Typ[types.Rune]) {
 			return unicodeRuneToLower
 		}
 	}
 	return 0
+}
+
+// Accept exactly a qualified read of one pinned script table. A table value
+// stored in a local, selected through a map, or returned by a call is not a
+// compile-time argument to this specialization.
+func exactUnicodeScriptTable(p *Package, stock *types.Package, argument types.Type, expr ast.Expr) unicodeRuneOperation {
+	sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
+	if !ok {
+		return 0
+	}
+	qualifier, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return 0
+	}
+	name, ok := p.Info.Uses[qualifier].(*types.PkgName)
+	if !ok || name.Imported() != stock {
+		return 0
+	}
+	table, ok := stock.Scope().Lookup("RangeTable").(*types.TypeName)
+	if !ok || !types.Identical(argument, types.NewPointer(table.Type())) {
+		return 0
+	}
+	value, ok := p.Info.Uses[sel.Sel].(*types.Var)
+	if !ok || stock.Scope().Lookup(sel.Sel.Name) != value || !types.Identical(value.Type(), argument) {
+		return 0
+	}
+	switch value.Name() {
+	case "Han":
+		return unicodeRuneIsHan
+	case "Hiragana":
+		return unicodeRuneIsHiragana
+	case "Katakana":
+		return unicodeRuneIsKatakana
+	}
+	return 0
+}
+
+func (c *Compiler) checkUnicodeScriptUses() {
+	// The Go package exports variables, not immutable table values. When a
+	// static script test is used, allow only the proven direct reads of these
+	// stock variables within the selected source graph. Never expose a
+	// material table pointer or another alias to the same mutable stock data.
+	allowed := map[*ast.Ident]bool{}
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		usesIs := false
+		for _, obj := range p.Info.Uses {
+			f, ok := obj.(*types.Func)
+			if ok && f.Pkg() != nil && f.Pkg().Path() == "unicode" && f.Name() == "Is" {
+				usesIs = true
+				break
+			}
+		}
+		if !usesIs {
+			continue
+		}
+		for _, file := range p.Files {
+			ast.Inspect(file, func(node ast.Node) bool {
+				if call, ok := node.(*ast.CallExpr); ok && c.exactRuneUnicode(p, call)&unicodeRuneScriptOps != 0 {
+					allowed[ast.Unparen(call.Args[0]).(*ast.SelectorExpr).Sel] = true
+				}
+				return true
+			})
+		}
+	}
+	if len(allowed) == 0 {
+		return
+	}
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		var first *ast.Ident
+		for id, obj := range p.Info.Uses {
+			v, ok := obj.(*types.Var)
+			if ok && v.Pkg() != nil && v.Pkg().Path() == "unicode" &&
+				v.Pkg().Scope().Lookup(v.Name()) == v && !allowed[id] &&
+				(first == nil || id.Pos() < first.Pos()) {
+				first = id
+			}
+		}
+		if first != nil {
+			c.bad(first.Pos(), "go-unicode-rune", "pinned script checks require direct stock table reads only")
+		}
+	}
 }
 
 func (c *Compiler) collectRuneUnicodeOrder() {
@@ -156,6 +265,7 @@ func (c *Compiler) collectRuneUnicodeOrder() {
 			})
 			if c.runeUnicodeOrder {
 				c.checkRuneUnicodeTarget()
+				c.checkUnicodeScriptUses()
 				return
 			}
 		}
@@ -172,6 +282,7 @@ func (e Emitter) runeUnicodeCall(n *ast.CallExpr) string {
 	}
 	e.c.runeUnicodeOps |= kind
 	fn := "is_letter"
+	arg := 0
 	if kind == unicodeRuneIsNumber {
 		fn = "is_number"
 	} else if kind == unicodeRuneToLower {
@@ -182,8 +293,22 @@ func (e Emitter) runeUnicodeCall(n *ast.CallExpr) string {
 		fn = "is_upper"
 	} else if kind == unicodeRuneIsDigit {
 		fn = "is_digit"
+	} else if kind == unicodeRuneIsPunct {
+		fn = "is_punct"
+	} else if kind == unicodeRuneIsSymbol {
+		fn = "is_symbol"
+	} else if kind&unicodeRuneScriptOps != 0 {
+		arg = 1 // Argument zero is a proven direct, fixed table read.
+		switch kind {
+		case unicodeRuneIsHan:
+			fn = "is_han"
+		case unicodeRuneIsHiragana:
+			fn = "is_hiragana"
+		case unicodeRuneIsKatakana:
+			fn = "is_katakana"
+		}
 	}
-	return "crate::go_unicode_rune::" + fn + "(" + e.lowerUnicodeCallOperand(n, kind) + e.eval(n.Args[0], types.Typ[types.Rune]) + ")"
+	return "crate::go_unicode_rune::" + fn + "(" + e.lowerUnicodeCallOperand(n, kind) + e.eval(n.Args[arg], types.Typ[types.Rune]) + ")"
 }
 
 func runeMembershipTable(name string, set *unicode.RangeTable) (string, int) {
@@ -230,7 +355,8 @@ func (c *Compiler) emitRuneUnicode(top *strings.Builder) {
 		receipt.Sources[f.path] = f.hash
 	}
 	var b strings.Builder
-	if c.runeUnicodeOps&(unicodeRuneIsLetter|unicodeRuneIsNumber|unicodeRuneIsLower|unicodeRuneIsUpper|unicodeRuneIsDigit) != 0 {
+	b.WriteString("// Go 1.26.3 Unicode table data; see LICENSE-Go and PATENTS-Go.\n")
+	if c.runeUnicodeOps&(unicodeRuneIsLetter|unicodeRuneIsNumber|unicodeRuneIsLower|unicodeRuneIsUpper|unicodeRuneIsDigit|unicodeRuneIsPunct|unicodeRuneIsSymbol|unicodeRuneScriptOps) != 0 {
 		b.WriteString(unicodeMembershipRuntime)
 	}
 	for _, item := range []struct {
@@ -254,6 +380,21 @@ func (c *Compiler) emitRuneUnicode(top *strings.Builder) {
 		{unicodeRuneIsDigit, "unicode.IsDigit", "07a1543c8033be20634b4ba2a044e0eb28f4596b2f425d81f2c65949e405b423",
 			func() (string, int) { return runeMembershipTable("GO_DIGIT_RANGES", unicode.Digit) },
 			unicodeIsDigitRuntime},
+		{unicodeRuneIsPunct, "unicode.IsPunct", "466b743b58447bd3205094f6bceebe8e5079d8b255096b7f735189240dbd4e99",
+			func() (string, int) { return runeMembershipTable("GO_PUNCT_RANGES", unicode.Punct) },
+			unicodeIsPunctRuntime},
+		{unicodeRuneIsSymbol, "unicode.IsSymbol", "ae932f5ff707fa4fbf987e442afded2508bb8653e453a904843db551a29e6711",
+			func() (string, int) { return runeMembershipTable("GO_SYMBOL_RANGES", unicode.Symbol) },
+			unicodeIsSymbolRuntime},
+		{unicodeRuneIsHan, "unicode.Is(unicode.Han)", "0f3ea24e23d1f35f71f0813218bd6a991f8c5242c7548771c866ba7c1dc24c61",
+			func() (string, int) { return runeMembershipTable("GO_HAN_RANGES", unicode.Han) },
+			unicodeIsHanRuntime},
+		{unicodeRuneIsHiragana, "unicode.Is(unicode.Hiragana)", "2a16177e145b9f027d16fa03ce472425f3fd3708516dba690b2029e3cf6f6dbc",
+			func() (string, int) { return runeMembershipTable("GO_HIRAGANA_RANGES", unicode.Hiragana) },
+			unicodeIsHiraganaRuntime},
+		{unicodeRuneIsKatakana, "unicode.Is(unicode.Katakana)", "f1ac1cc494e5a6417a66646b5cf6ead843719336c711674f20342f9b8e6a3f80",
+			func() (string, int) { return runeMembershipTable("GO_KATAKANA_RANGES", unicode.Katakana) },
+			unicodeIsKatakanaRuntime},
 		{unicodeRuneToLower, "unicode.ToLower", "5ba30fc08480548bb3dd42925e82702dc62bc0a215ef949d7054687ddb57026c",
 			goSimpleLowerTable, simpleGoLowerRuntime + unicodeToLowerRuntime},
 	} {
@@ -271,6 +412,7 @@ func (c *Compiler) emitRuneUnicode(top *strings.Builder) {
 	}
 	top.WriteString("mod go_unicode_rune;\n")
 	c.files["src/go_unicode_rune.rs"] = []byte(b.String())
+	c.emitGo1263Licenses()
 	stamp, err := json.Marshal(adapters)
 	if err != nil {
 		fail("stdlib-manifest", err.Error())
@@ -324,4 +466,24 @@ pub(crate) fn is_digit(r: i32) -> bool {
     if (0..128).contains(&r) { return (r as u8).is_ascii_digit(); }
     go_rune_member(r, GO_DIGIT_RANGES)
 }
+`
+
+const unicodeIsPunctRuntime = `
+pub(crate) fn is_punct(r: i32) -> bool { go_rune_member(r, GO_PUNCT_RANGES) }
+`
+
+const unicodeIsSymbolRuntime = `
+pub(crate) fn is_symbol(r: i32) -> bool { go_rune_member(r, GO_SYMBOL_RANGES) }
+`
+
+const unicodeIsHanRuntime = `
+pub(crate) fn is_han(r: i32) -> bool { go_rune_member(r, GO_HAN_RANGES) }
+`
+
+const unicodeIsHiraganaRuntime = `
+pub(crate) fn is_hiragana(r: i32) -> bool { go_rune_member(r, GO_HIRAGANA_RANGES) }
+`
+
+const unicodeIsKatakanaRuntime = `
+pub(crate) fn is_katakana(r: i32) -> bool { go_rune_member(r, GO_KATAKANA_RANGES) }
 `

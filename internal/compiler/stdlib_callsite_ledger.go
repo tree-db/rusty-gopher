@@ -41,6 +41,9 @@ const (
 	stdlibUnicodeIsLower
 	stdlibUnicodeIsUpper
 	stdlibUnicodeIsDigit
+	stdlibUnicodeIsPunct
+	stdlibUnicodeIsSymbol
+	stdlibUnicodeIsScript
 )
 
 var auditedStdlibCalls = [...]struct {
@@ -54,6 +57,9 @@ var auditedStdlibCalls = [...]struct {
 	stdlibUnicodeIsLower:     {"unicode.IsLower", "compatibility-shim", "is_lower"},
 	stdlibUnicodeIsUpper:     {"unicode.IsUpper", "compatibility-shim", "is_upper"},
 	stdlibUnicodeIsDigit:     {"unicode.IsDigit", "compatibility-shim", "is_digit"},
+	stdlibUnicodeIsPunct:     {"unicode.IsPunct", "compatibility-shim", "is_punct"},
+	stdlibUnicodeIsSymbol:    {"unicode.IsSymbol", "compatibility-shim", "is_symbol"},
+	stdlibUnicodeIsScript:    {"unicode.Is", "compatibility-shim", ""},
 	stdlibBitsRotateLeft64:   {"math/bits.RotateLeft64", "rust-primitive", ""},
 	stdlibLittleEndianUint16: {"encoding/binary.LittleEndian.Uint16", "compatibility-shim", "read_le16"},
 	stdlibLittleEndianUint32: {"encoding/binary.LittleEndian.Uint32", "compatibility-shim", "read_le32"},
@@ -155,6 +161,12 @@ func (e Emitter) lowerUnicodeCallOperand(n *ast.CallExpr, kind unicodeRuneOperat
 		return e.markStdlibCallSite(n, stdlibUnicodeIsUpper)
 	case unicodeRuneIsDigit:
 		return e.markStdlibCallSite(n, stdlibUnicodeIsDigit)
+	case unicodeRuneIsPunct:
+		return e.markStdlibCallSite(n, stdlibUnicodeIsPunct)
+	case unicodeRuneIsSymbol:
+		return e.markStdlibCallSite(n, stdlibUnicodeIsSymbol)
+	case unicodeRuneIsHan, unicodeRuneIsHiragana, unicodeRuneIsKatakana:
+		return e.markStdlibCallSite(n, stdlibUnicodeIsScript)
 	}
 	return ""
 }
