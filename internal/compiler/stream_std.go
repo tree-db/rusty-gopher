@@ -274,6 +274,11 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 			provided = append(provided, exampleCopyStringReaderFeature)
 		}
 	}
+	if c.usesBuilderFanout {
+		c.checkBuilderFanoutSources()
+		rt = append(rt, []byte(builderFanoutRuntime)...)
+		provided = append(provided, "io.MultiWriter and io.Copy (closed local strings.Builder fan-out)")
+	}
 	return rt, provided
 }
 

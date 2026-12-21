@@ -303,6 +303,30 @@ func (c *Compiler) exampleConcreteReceivers() []types.Type {
 	return out
 }
 
+// A selected stdout Example compares its own capture, not the process's
+// standard output. Builtin strings print verbatim (no space or newline).
+// Leave fmt.Print results, other argument lists, and ordinary calls untouched.
+func (e Emitter) examplePrintOneString(s *ast.ExprStmt) string {
+	if !e.example || !e.c.stdoutExampleSelection || !e.c.standardFmtErrors || e.c.pkgs["fmt"] != nil {
+		return ""
+	}
+	n, ok := ast.Unparen(s.X).(*ast.CallExpr)
+	if !ok || n.Ellipsis.IsValid() || len(n.Args) != 1 {
+		return ""
+	}
+	f := e.c.standardImportedFunc(e.p, n)
+	if f == nil || f.Pkg() == nil || f.Pkg().Path() != "fmt" ||
+		f.Name() != "Print" || f.Pkg().Scope().Lookup("Print") != f {
+		return ""
+	}
+	t := e.p.Info.TypeOf(n.Args[0])
+	if !types.Identical(t, types.Typ[types.String]) && !types.Identical(t, types.Typ[types.UntypedString]) {
+		return ""
+	}
+	return "{ let _g_example_print_string = " + e.eval(n.Args[0], types.Typ[types.String]) +
+		"; crate::go_example::append(_g_example_print_string.bytes()); }\n"
+}
+
 func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 	if !e.example {
 		return ""
