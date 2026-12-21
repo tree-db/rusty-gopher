@@ -730,6 +730,9 @@ func (c *Compiler) emitJSONV2Buffer(top *strings.Builder) {
 	}
 	c.qualifyJSONV2Buffer()
 	if p.decoded || dynamic {
+		// The shared decoder includes the pointer-backed record ABI even
+		// when the selected program only decodes a dynamic map.
+		c.usesPtr = true
 		top.WriteString("mod go_json_v2_decode;\n")
 		runtime := jsonV2RecordDecodeRuntime
 		if dynamic {

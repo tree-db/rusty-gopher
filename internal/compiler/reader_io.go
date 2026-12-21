@@ -280,6 +280,10 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			if kind != streamReader && !kind.isWriter() {
 				method = "read_at"
 			}
+		case "Len":
+			if kind == bytesReader {
+				return e.emitBytesReaderLen(n, sel.X, f), true
+			}
 		case "Size":
 			if kind == sectionReader {
 				method = "size"
@@ -505,6 +509,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			rt = append(rt, []byte(bytesReaderSeekRuntime)...)
 			stamp.Provided = append(stamp.Provided, "bytes.Reader.Seek (direct)")
 		}
+		rt, stamp.Provided = c.appendBytesReaderLen(rt, stamp.Provided)
 		if c.usesReadAll {
 			readAll := readAllRuntime
 			stamp.Provided = append(stamp.Provided, "io.ReadAll (pinned Go 1.26.3 heap profile)")

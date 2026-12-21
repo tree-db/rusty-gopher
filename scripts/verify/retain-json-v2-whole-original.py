@@ -8,7 +8,7 @@ import runpy
 import sys
 
 
-def main(proof, driver, target):
+def main(proof, driver, target, dynamic_only=False):
     here = Path(__file__).resolve().parent
     bounded = runpy.run_path(str(here / "retain-json-v2-record-decode.py"))
     replay = runpy.run_path(str(here / "verify-json-v2-whole-original.py"))
@@ -59,18 +59,26 @@ def main(proof, driver, target):
         if raw is not None and not re.fullmatch(rb"[a-f0-9]{" + str(width).encode("ascii") + rb"}\n", raw):
             problems.append("invalid " + name)
 
-    source = take(proof, "json.go.source", required=success, pin=replay["ORIGINAL_SHA256"])
-    take(proof, "gobyexample-upstream-README.md", required=success, pin=replay["NOTICE_SHA256"])
-    take(proof, "ATTRIBUTION.txt", required=success)
+    if dynamic_only:
+        source = take(proof, "dynamic.go.source", required=success, pin=replay["DYNAMIC_SHA256"])
+    else:
+        source = take(proof, "json.go.source", required=success, pin=replay["ORIGINAL_SHA256"])
+        take(proof, "gobyexample-upstream-README.md", required=success, pin=replay["NOTICE_SHA256"])
+        take(proof, "ATTRIBUTION.txt", required=success)
     provenance = take(proof, "provenance.json", required=success)
     if provenance is not None:
         try:
             pin = json.loads(provenance)
-            expected = (replay["PIN"], replay["ORIGINAL"], replay["ORIGINAL_BLOB"], replay["ORIGINAL_SHA256"],
-                        replay["NOTICE_SHA256"])
-            if tuple(pin[key] for key in ("original_commit", "original_path", "original_git_blob",
-                                          "original_sha256", "notice_sha256")) != expected:
-                raise ValueError("unmodified upstream identity differs")
+            if dynamic_only:
+                if (pin["scope"], pin["authored_source_path"], pin["authored_source_sha256"]) != (
+                        replay["DYNAMIC_SCOPE"], "dynamic.go", replay["DYNAMIC_SHA256"]):
+                    raise ValueError("authored dynamic-only identity differs")
+            else:
+                expected = (replay["PIN"], replay["ORIGINAL"], replay["ORIGINAL_BLOB"], replay["ORIGINAL_SHA256"],
+                            replay["NOTICE_SHA256"])
+                if tuple(pin[key] for key in ("original_commit", "original_path", "original_git_blob",
+                                              "original_sha256", "notice_sha256")) != expected:
+                    raise ValueError("unmodified upstream identity differs")
             for key, filename in (("compiler_commit", "compiler.commit"), ("compiler_tree", "compiler.tree"),
                                   ("compiler_sha256", "compiler.sha256")):
                 if top[filename] is None or pin[key].encode("ascii") + b"\n" != top[filename]:
@@ -93,13 +101,14 @@ def main(proof, driver, target):
                 raw = logs[mode, "stdout"]
                 if raw is None or logs[mode, "stderr"] != b"":
                     raise ValueError("missing direct output or nonempty actual runtime stderr")
-                normal[mode] = sha(replay["normalized"](raw, mode))
+                normal[mode] = sha(replay["normalized"](raw, mode, dynamic_only))
             if len(set(normal.values())) != 1 or accepted is None:
                 raise ValueError("direct traces disagree beyond allowed map ordering")
             result = json.loads(accepted)
             if result != {
-                "scope": "whole unchanged original", "exit_status": 0, "runtime_stderr_bytes": 0,
-                "raw_stdout_compared": True, "legal_compact_map_permutation_lines": [6, 14],
+                "scope": replay["DYNAMIC_SCOPE"] if dynamic_only else "whole unchanged original",
+                "exit_status": 0, "runtime_stderr_bytes": 0, "raw_stdout_compared": True,
+                "legal_compact_map_permutation_lines": [] if dynamic_only else [6, 14],
                 "normalized_stdout_sha256": normal,
             }:
                 raise ValueError("acceptance summary differs from direct runtime streams")
@@ -123,14 +132,15 @@ def main(proof, driver, target):
             # entry acceptance has no chain receipt, but keeps its bytes.
             if entry is not None:
                 try:
-                    chain = replay["entry_chain"](snapshot)
+                    chain = replay["entry_chain"](snapshot, dynamic_only)
                     if json.loads(entry) != {"chain": [p.as_posix() for p in chain]}:
                         raise ValueError("entry receipt differs from the active chain")
                 except (KeyError, TypeError, OSError, ValueError, SystemExit) as exc:
                     problems.append(f"invalid frozen entry chain: {exc}")
 
     (target / "RETENTION.json").write_text(json.dumps({
-        "scope": "complete unchanged Go by Example JSON lesson; no projection or corpus-count claim",
+        "scope": replay["DYNAMIC_SCOPE"] if dynamic_only else
+        "complete unchanged Go by Example JSON lesson; no projection or corpus-count claim",
         "files": files, "bytes": total, "problems": problems,
         "limits": {"count": max_count, "file_bytes": max_file, "total_bytes": max_total},
     }, sort_keys=True, indent=2) + "\n", encoding="ascii")
@@ -138,6 +148,7 @@ def main(proof, driver, target):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: retain-json-v2-whole-original.py PROOF DRIVER FRESH_EVIDENCE")
-    raise SystemExit(main(*(Path(p) for p in sys.argv[1:])))
+    dynamic_only = len(sys.argv) == 5 and sys.argv[4] == "--authored-dynamic-only"
+    if len(sys.argv) != 4 and not dynamic_only:
+        raise SystemExit("usage: retain-json-v2-whole-original.py PROOF DRIVER FRESH_EVIDENCE [--authored-dynamic-only]")
+    raise SystemExit(main(*(Path(p) for p in sys.argv[1:4]), dynamic_only=dynamic_only))

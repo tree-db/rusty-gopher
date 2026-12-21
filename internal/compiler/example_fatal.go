@@ -81,6 +81,8 @@ func (e Emitter) stdoutExampleImport(file *ast.File, im *ast.ImportSpec, path st
 		return false
 	}
 	switch path {
+	case base64Path:
+		return e.c.dormantExampleBase64Imports[im]
 	case "sync":
 		return e.exampleOnceSyncImport(file, im)
 	case "log":

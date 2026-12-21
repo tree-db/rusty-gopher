@@ -198,6 +198,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		}
 	}
 	var droppedImports []omittedBenchmarkImport
+	var dormantExampleImports []dormantExampleImport
 	if len(omittedDecls) != 0 {
 		for _, k := range c.keys() {
 			p := c.pkgs[k]
@@ -240,6 +241,9 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 				}
 			}
 		}
+		if mode == stdoutExamplesMode && len(exampleNames) != 0 {
+			dormantExampleImports = c.planDormantExampleBase64(primary, external, listed, omittedDecls)
+		}
 		if mode == unitExamplesMode || mode == namedStockUnitMode {
 			droppedImports = c.planOmittedBenchmarkImports(packages, listed, benchmarkDecls)
 			droppedImports = append(droppedImports, c.planOmittedBenchmarkHarnessImports(packages, listed, benchmarkDecls, droppedGraph)...)
@@ -277,9 +281,10 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		OmittedExampleHelpers []testRootSelection      `json:"omitted_example_helpers,omitempty"`
 		OmittedUnitHelpers    []testRootSelection      `json:"omitted_unit_helpers,omitempty"`
 		OmittedImports        []omittedBenchmarkImport `json:"omitted_benchmark_imports,omitempty"`
+		DormantExampleImports []dormantExampleImport   `json:"dormant_example_imports,omitempty"`
 		OmittedFixtureGraph   []benchmarkFixtureDecl   `json:"omitted_benchmark_fixture_graph,omitempty"`
 		ClosedExampleFixtures []benchmarkFixtureDecl   `json:"omitted_closed_example_fixtures,omitempty"`
-	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedExampleHelpers, droppedUnitHelpers, droppedImports, graphReceipt, exampleFixtures}, "", "  ")
+	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedExampleHelpers, droppedUnitHelpers, droppedImports, dormantExampleImports, graphReceipt, exampleFixtures}, "", "  ")
 	if err != nil {
 		fail("test-selection", err.Error())
 	}
