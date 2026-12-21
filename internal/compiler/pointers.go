@@ -52,6 +52,10 @@ func (e Emitter) nonzeroPlainRecordPointer(t types.Type) bool {
 	if n == nil || n.TypeParams().Len() != 0 {
 		return false
 	}
+	if e.recursiveRootHolder(n) {
+		// The checked holder contains at least one real Go pointer.
+		return true
+	}
 	st, ok := n.Underlying().(*types.Struct)
 	if !ok || st.NumFields() == 0 {
 		return false

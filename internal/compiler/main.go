@@ -175,6 +175,7 @@ type Compiler struct {
 	pushSeqListedPackages map[string][]GoPackage
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
+	recursiveRootHolders map[*types.Named]map[*types.Var]bool
 	recursiveScalarAny bool
 	ordinaryAnyPackages map[*types.Package]bool
 	usesOrdinaryAnyNilComparison bool
@@ -436,6 +437,7 @@ type Compiler struct {
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
 	nativeBufioGraph     bool
+	bufioReadFrom        *bufioReadFromPlan
 	byteReaderCapability bool
 	unsignedPointerCompoundOrder bool
 	readerAtRecords      map[*types.Named]bool
@@ -1824,6 +1826,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	var b strings.Builder
 	de := "Clone, Debug, Default"
 	record := e.p.Info.Defs[a.Name].Type()
+	holderEq := false
 	if e.c.numericWordRecord(record) {
 		// Only declarations actually emitted tighten the capacity guard.
 		e.c.usesNumericWordRecord = true
@@ -1834,8 +1837,15 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	}
 	if types.Comparable(record) && !containsErrorField(record) && !hasIO {
 		de += ", PartialEq"
-		if !hasFloatField(e.p.Info.Defs[a.Name].Type()) {
-			de += ", Eq"
+		if !hasFloatField(record) {
+			// Holder comparisons use arena-and-slot identity for the
+			// pointer fields. RecursivePtr already has PartialEq, but
+			// does not need to expose Eq for unrelated generated crates.
+			if e.recursiveRootHolder(record) {
+				holderEq = true
+			} else {
+				de += ", Eq"
+			}
 		}
 	}
 	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", de, vis, name(a.Name.Name))
@@ -1875,7 +1885,8 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		if !buffered && !(e.c.byteReaderCapability && kind == streamByteReader) && kind != noReader && kind != streamReader && kind != offsetReader && kind != streamWriter && kind != streamWriteCloser {
 			e.reject(f, "only exact Stream Reader, ReaderAt, Writer and WriteCloser fields are lowered")
 		}
-		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok && !buffered {
+		root := e.recursiveRootHolderField(record, f)
+		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok && !buffered && !root {
 			e.reject(f.Type, "pointer fields are not lowered")
 		}
 		ft := e.p.Info.TypeOf(f.Type)
@@ -1902,10 +1913,17 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 				}
 				continue
 			}
-			fmt.Fprintf(&b, "pub %s: %s,\n", name(id.Name), t)
+			visibility := "pub"
+			if root {
+				visibility = "pub(crate)"
+			}
+			fmt.Fprintf(&b, "%s %s: %s,\n", visibility, name(id.Name), t)
 		}
 	}
 	b.WriteString("}\n")
+	if holderEq {
+		fmt.Fprintf(&b, "impl Eq for %s {}\n", name(a.Name.Name))
+	}
 	return b.String()
 }
 func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) string {
@@ -2406,6 +2424,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		e.reject(n, "nonlocal selector or field/method")
 	case *ast.UnaryExpr:
 		if n.Op == token.AND {
+			if s, ok := ast.Unparen(n.X).(*ast.SelectorExpr); ok && e.recursiveRootHolder(info.TypeOf(s.X)) {
+				if selected := info.Selections[s]; selected != nil && selected.Kind() == types.FieldVal {
+					e.reject(n, "address of a recursive root holder field is not lowered")
+				}
+			}
 			if ix, ok := ast.Unparen(n.X).(*ast.IndexExpr); ok {
 				if code, ok := e.liveRecordTableIndex(ix, true); ok {
 					return code
@@ -5613,9 +5636,11 @@ func allowedImport(v string) bool {
 func (c *Compiler) emit() {
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
+	c.collectRecursiveRootHolders()
 	c.collectOrdinaryAnyPackages()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
+	c.collectNativeBufioReadFrom()
 	c.collectByteReaderCapability()
 	c.collectUnsignedPointerCompounds()
 	c.collectRecursiveZeroLocals()

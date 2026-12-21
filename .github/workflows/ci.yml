@@ -357,6 +357,26 @@ jobs:
           path: ${{ runner.temp }}/hello-reverse-proof
           retention-days: 14
           if-no-files-found: error
+      - name: Check out unchanged rooted FIFO queue production
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: R1NC/Go-Algorithm
+          ref: 5f1db25d065fd47fa90a90f18c05b6a6e418c830
+          path: .ci-inputs/rooted-fifo-queue
+          persist-credentials: false
+          sparse-checkout: data-structures/queue
+      - name: Verify unchanged queue production and rooted holder alias identity
+        id: verify-recursive-root-holder
+        timeout-minutes: 5
+        run: bash scripts/verify/verify-recursive-root-holder.sh "$RUNNER_TEMP/go2rust" ".ci-inputs/rooted-fifo-queue" "$RUNNER_TEMP/rooted-holder-proof"
+      - name: Archive rooted holder parity receipts
+        if: always() && (steps.verify-recursive-root-holder.outcome == 'success' || steps.verify-recursive-root-holder.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: recursive-root-holder-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/rooted-holder-proof
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go Tour map mutations
         id: verify-tour-map-mutations
         timeout-minutes: 4
@@ -766,6 +786,20 @@ jobs:
           path: ${{ runner.temp }}/section-size-proof/receipt.json
           retention-days: 14
           if-no-files-found: error
+      - name: Verify ordinary typed bufio Writer.ReadFrom transfers
+        id: verify-bufio-read-from
+        timeout-minutes: 5
+        run: python3 -IB scripts/verify/bufio-read-from/verify.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/bufio-read-from-proof"
+      - name: Archive ordinary in-memory ReadFrom parity
+        if: steps.verify-bufio-read-from.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: bufio-read-from-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/bufio-read-from-proof/receipt.json
+            ${{ runner.temp }}/bufio-read-from-proof/*.stdout
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify typed Scanner on an unchanged stock bufio Example
         id: verify-typed-scanner
         timeout-minutes: 6
@@ -1083,6 +1117,29 @@ jobs:
       - name: Verify standard StringBuilder byte counts and snapshots
         timeout-minutes: 5
         run: bash scripts/verify/verify-builder-text.sh "$RUNNER_TEMP/go2rust"
+      - name: Check out the pinned Charmbracelet strings module
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: charmbracelet/x
+          ref: 33beb0ebb156ea96a16ed48066198205fb5100a1
+          path: .ci-inputs/charmbracelet-x
+          sparse-checkout: |
+            /LICENSE
+            /exp/strings/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Replay every original Charmbracelet strings test
+        id: verify-charmbracelet-original-strings
+        timeout-minutes: 6
+        run: bash scripts/verify/verify-charmbracelet-original-strings.sh "$RUNNER_TEMP/go2rust" ".ci-inputs/charmbracelet-x" "$RUNNER_TEMP/charmbracelet-original-strings"
+      - name: Archive the Charmbracelet strings suite proof
+        if: always() && (steps.verify-charmbracelet-original-strings.outcome == 'success' || steps.verify-charmbracelet-original-strings.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: charmbracelet-original-strings-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/charmbracelet-original-strings
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify typed shortest fixed decimal against native Go
         timeout-minutes: 5
         run: python3 -IB scripts/verify/verify-strconv-shortest-fixed.py "$RUNNER_TEMP/go2rust"

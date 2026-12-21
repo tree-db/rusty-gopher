@@ -104,6 +104,9 @@ func (c *Compiler) checkRecursiveRecordCaptures() {
 					if e.recursiveRecord(v.Type()) != nil || e.recursivePointer(v.Type()) != nil {
 						e.reject(id, "closure capture of same-type recursive record graph values is not lowered")
 					}
+					if e.recursiveRootHolder(v.Type()) {
+						e.reject(id, "closure capture of a recursive root holder is not lowered")
+					}
 					return true
 				})
 				return true
