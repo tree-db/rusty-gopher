@@ -314,6 +314,26 @@ jobs:
           path: ${{ runner.temp }}/go-tour-mutating-maps
           retention-days: 14
           if-no-files-found: error
+      - name: Verify official zero-sized channels and finite worker signals
+        id: verify-zero-channel
+        timeout-minutes: 7
+        run: |
+          mkdir -p "$RUNNER_TEMP/zero-channel-proof"
+          tool="$(rustc --print sysroot)/bin"
+          for mode in native candidate; do
+            python3 -IB scripts/verify/verify-zero-channel.py --go "$(command -v go)" --rust-bin "$tool" \
+              --compiler "$RUNNER_TEMP/go2rust" --tmp "$RUNNER_TEMP/zero-channel-$mode" --mode "$mode" \
+              >"$RUNNER_TEMP/zero-channel-proof/$mode.json"
+          done
+          sha256sum "$RUNNER_TEMP/go2rust" >"$RUNNER_TEMP/zero-channel-proof/compiler.sha256"
+      - name: Archive zero-sized channel runtime receipts
+        if: always() && (steps.verify-zero-channel.outcome == 'success' || steps.verify-zero-channel.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: zero-channel-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/zero-channel-proof
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go Tour detached OS threads
         id: verify-tour-workers
         timeout-minutes: 5
