@@ -16,7 +16,7 @@ read_project = SHARED["readable_project_files"]
 CASES = {"stock": "ExampleReader_Len", "control": "Example_remainingByteReaderCursor"}
 SOURCE_PINS = {
     "stock": (16932, "5423424678a6c51d355f97cb9089e6c571f034cd8e6021f408818f0b4277a60f"),
-    "control": (932, "2f0d4c40e9253973708374de33db5edaa16bc618e5f8e3e51237fc39882866fc"),
+    "control": (1122, "b0c67caea53bb4413a82afec9405aba0f0db11d9e336e21511e1e5cd153198e0"),
 }
 NOTICE = "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
 MAX_FILES, MAX_ONE, MAX_TOTAL = 160, 1024 * 1024, 6 * 1024 * 1024

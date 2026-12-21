@@ -26,6 +26,7 @@ STOCK_ROOT = "ExampleReader_Len"
 CONTROL_ROOT = "Example_remainingByteReaderCursor"
 STOCK_CAPTURE = b"3\n16"
 CONTROL_CAPTURE = "6\né 2 true 4\n猫 3 true 4\n5 true 1\n9 true 0\n0 true 0\n4".encode()
+CONTROL_SHA256 = "b0c67caea53bb4413a82afec9405aba0f0db11d9e336e21511e1e5cd153198e0"
 CONTROL = r"""package bounded_test
 
 import (
@@ -41,11 +42,17 @@ func Example_remainingByteReaderCursor() {
 
     prefix := make([]byte, 2)
     n, readErr := alias.Read(prefix)
-    fmt.Println(string(prefix), n, readErr == nil, r.Len())
+    prefixText := string(prefix)
+    readOK := readErr == nil
+    remainingAfterRead := r.Len()
+    fmt.Println(prefixText, n, readOK, remainingAfterRead)
 
     peek := make([]byte, 3)
     seen, peekErr := r.ReadAt(peek, 2)
-    fmt.Println(string(peek), seen, peekErr == nil, alias.Len())
+    peekText := string(peek)
+    peekOK := peekErr == nil
+    remainingAfterReadAt := alias.Len()
+    fmt.Println(peekText, seen, peekOK, remainingAfterReadAt)
 
     tail, tailErr := alias.Seek(-1, stream.SeekEnd)
     fmt.Println(tail, tailErr == nil, r.Len())
@@ -332,6 +339,7 @@ def main():
 
     go_selected(work, host, work, dest, "go-stock-canonical", "bytes",
                 STOCK_ROOT, "go-stock-canonical")
+    require(sha(CONTROL) == CONTROL_SHA256, "authored cursor witness does not match its fixed source pin")
     examples = {}
     for label, pkg, root, source, expected in (
         ("stock", "bytes", STOCK_ROOT, original, STOCK_CAPTURE),
@@ -341,7 +349,7 @@ def main():
     suite = {
         "compiler_sha256": sha(compiler.read_bytes()), "stock_original_blob": blob,
         "stock_donor_commit": SHARED["STOCK_DONOR"], "stock_sources": PINS, "tools": versions,
-        "control_sha256": sha(CONTROL), "go_bsd_notice_sha256": SHARED["LICENSE_SHA256"],
+        "control_sha256": CONTROL_SHA256, "go_bsd_notice_sha256": SHARED["LICENSE_SHA256"],
         "profile": "selected original stdout Example, default append mode",
         "canonical_go_original": {"run_stream_prefix": "go-stock-canonical",
                                   "compile_stream_prefix": "go-stock-canonical-compile",
