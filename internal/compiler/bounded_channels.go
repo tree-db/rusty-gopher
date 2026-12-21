@@ -313,6 +313,9 @@ func (a *boundedChannels) stmt(s boundedChannelScope, st ast.Stmt) string {
 	case *ast.EmptyStmt:
 		return ""
 	case *ast.AssignStmt:
+		if discarded := a.discardZeroChannel(n); discarded != "" {
+			return discarded
+		}
 		if n.Tok != token.DEFINE || len(n.Lhs) != 1 || len(n.Rhs) != 1 {
 			a.bad(n, "only fresh single local bindings are admitted")
 		}
