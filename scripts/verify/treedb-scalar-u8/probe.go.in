@@ -1,0 +1,72 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strings"
+	v "treedb.dev/internal/vectorops"
+)
+
+func main() {
+	s := bufio.NewScanner(os.Stdin)
+	w := bufio.NewWriter(os.Stdout)
+	for s.Scan() {
+		a := strings.Split(s.Text(), ":")
+		q, err := hex.DecodeString(a[0])
+		if err != nil {
+			panic(err)
+		}
+		rs, err := hex.DecodeString(a[1])
+		if err != nil {
+			panic(err)
+		}
+		n := len(q)
+		storage := make([]v.ScalarU8CenteredCode, n+1)
+		storage[n] = 1234
+		h, back, ok := v.PrepareScalarU8CenteredQuery(storage[:0:n], q, n)
+		if !ok || len(back) != n || storage[n] != 1234 || &back[0] != &storage[0] {
+			panic("scratch/cap")
+		}
+		first, ok := h.Value(0)
+		if !ok {
+			panic("first")
+		}
+		last, ok := h.Value(n - 1)
+		if !ok {
+			panic("last")
+		}
+		if first != storage[0] || last != storage[n-1] {
+			panic("view")
+		}
+		dot, ok := v.ScalarU8CenteredDot(h, rs[:n])
+		if !ok {
+			panic("dot")
+		}
+		dst := []int64{-7, -8, -9, -10}
+		st := v.DotScalarU8CenteredIndexed(dst, rs, h, []uint32{2, 0, 2}, n)
+		if st.Rows != 3 || st.Optimized || !st.Fallback || st.Invalid || dst[3] != -10 {
+			panic("status")
+		}
+		before := append([]int64(nil), dst...)
+		bad := v.DotScalarU8CenteredIndexed(dst, rs, h, []uint32{0, 3}, n)
+		if !bad.Invalid || bad.Rows != 0 || bad.Optimized || bad.Fallback || dst[0] != before[0] || dst[1] != before[1] {
+			panic("invalid row")
+		}
+		short, sk, ok := v.PrepareScalarU8CenteredQuery(storage[:0:n-1], q, n)
+		if ok || short.Valid() || len(sk) != 0 {
+			panic("short cap")
+		}
+		if _, ok := v.ScalarU8CenteredDot(h, rs[:n-1]); ok {
+			panic("invalid dot")
+		}
+		fmt.Fprintf(w, "%d %d %d %d %d %d %d\n", first, last, h.CenteredSum(), dot, dst[0], dst[1], dst[2])
+	}
+	if s.Err() != nil {
+		panic(s.Err())
+	}
+	if err := w.Flush(); err != nil {
+		panic(err)
+	}
+}
