@@ -29,7 +29,7 @@ type sectionReaderAdmissionFacts struct {
 // The sole input is the unchanged stock Go example file. None of its
 // functions or the metadata variations below are compiled as a program,
 // transpiled, or executed.
-func newSectionReaderAdmissionFacts(t *testing.T, raw []byte, stock types.Importer) sectionReaderAdmissionFacts {
+func newSectionReaderAdmissionFacts(t *testing.T, raw []byte, stock types.Importer, root string) sectionReaderAdmissionFacts {
 	t.Helper()
 	fs := token.NewFileSet()
 	file, err := parser.ParseFile(fs, "example_test.go", raw, parser.SkipObjectResolution)
@@ -50,18 +50,18 @@ func newSectionReaderAdmissionFacts(t *testing.T, raw []byte, stock types.Import
 	}
 	var fn *ast.FuncDecl
 	for _, d := range file.Decls {
-		if f, ok := d.(*ast.FuncDecl); ok && f.Name.Name == "ExampleSectionReader" {
+		if f, ok := d.(*ast.FuncDecl); ok && f.Name.Name == root {
 			fn = f
 			break
 		}
 	}
 	if fn == nil {
-		t.Fatal("exact stock ExampleSectionReader missing")
+		t.Fatalf("exact stock %s missing", root)
 	}
 	body := fn.Body
 	src := body.List[0].(*ast.AssignStmt)
 	section := body.List[1].(*ast.AssignStmt)
-	copy := body.List[2].(*ast.IfStmt).Init.(*ast.AssignStmt).Rhs[0].(*ast.CallExpr)
+	copy := body.List[len(body.List)-1].(*ast.IfStmt).Init.(*ast.AssignStmt).Rhs[0].(*ast.CallExpr)
 	p := &Package{
 		GoPackage: GoPackage{ImportPath: typ.Path(), Name: typ.Name()},
 		Type:      typ, Info: info, Files: files,
@@ -99,7 +99,8 @@ func (f *sectionReaderAdmissionFacts) localWrite(dst, src *types.Var) {
 	})
 }
 
-func TestExampleSectionReaderCopyTypedAdmission(t *testing.T) {
+func sectionReaderAdmissionSource(t *testing.T) []byte {
+	t.Helper()
 	if runtime.Version() != "go1.26.3" {
 		t.Skip("the stock source for this planner test is pinned to Go 1.26.3")
 	}
@@ -110,6 +111,11 @@ func TestExampleSectionReaderCopyTypedAdmission(t *testing.T) {
 	if fmt.Sprintf("%x", sha256.Sum256(raw)) != "9699c87bc2a292f5fe70a3e864a769846d686a1a11dfb7adf7f6a9d726e551bf" {
 		t.Fatal("the bundled io example file differs from the pinned source")
 	}
+	return raw
+}
+
+func TestExampleSectionReaderCopyTypedAdmission(t *testing.T) {
+	raw := sectionReaderAdmissionSource(t)
 	stock := importer.Default()
 	for _, tc := range []struct {
 		name string
@@ -164,10 +170,10 @@ func TestExampleSectionReaderCopyTypedAdmission(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newSectionReaderAdmissionFacts(t, raw, stock)
+			f := newSectionReaderAdmissionFacts(t, raw, stock, "ExampleSectionReader")
 			e := Emitter{c: f.compiler, p: f.p}
 			sink := f.copy.Args[0].(*ast.SelectorExpr)
-			plan := e.planExampleSectionReaderCopies(f.body)
+			plan := e.planExampleSectionReaders(f.body).copies
 			if len(plan) != 1 || plan[f.copy] != sink {
 				t.Fatal("the exact original must have a direct Copy plan before varying any guard")
 			}
@@ -184,6 +190,51 @@ func TestExampleSectionReaderCopyTypedAdmission(t *testing.T) {
 			if len(f.compiler.exampleSectionReaderCopies) != 1 || !f.compiler.exampleSectionReaderCopies[f.copy] ||
 				len(f.compiler.exampleStdoutUses) != 1 || !f.compiler.exampleStdoutUses[sink.X.(*ast.Ident)] {
 				t.Fatal("the unchanged example's exact Copy and captured sink were not registered together")
+			}
+		})
+	}
+}
+
+func TestExampleSectionReaderSeekTypedAdmission(t *testing.T) {
+	raw := sectionReaderAdmissionSource(t)
+	stock := importer.Default()
+	for _, tc := range []struct {
+		name        string
+		change      bool
+		off, origin constant.Value
+		want        int64
+		admitted    bool
+	}{
+		{name: "unchanged stock relative start", want: 10, admitted: true},
+		{"constant end-relative rewind", true, constant.MakeInt64(-4), constant.MakeInt64(2), 13, true},
+		{"constant end reached exactly", true, constant.MakeInt64(0), constant.MakeInt64(2), 17, true},
+		{"ordinary go current-relative origin is not admitted", true, constant.MakeInt64(0), constant.MakeInt64(1), 0, false},
+		{"ordinary go position beyond the section is not proved", true, constant.MakeInt64(18), constant.MakeInt64(0), 0, false},
+		{"nonconstant offset metadata", true, nil, constant.MakeInt64(0), 0, false},
+		{"nonconstant origin metadata", true, constant.MakeInt64(0), nil, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSectionReaderAdmissionFacts(t, raw, stock, "ExampleSectionReader_Seek")
+			seek := f.body.List[2].(*ast.IfStmt).Init.(*ast.AssignStmt).Rhs[0].(*ast.CallExpr)
+			if tc.change {
+				for i, value := range []constant.Value{tc.off, tc.origin} {
+					arg := ast.Unparen(seek.Args[i])
+					fact := f.p.Info.Types[arg]
+					fact.Value = value
+					f.p.Info.Types[arg] = fact
+				}
+			}
+			// Exercise the real collector only. No modified Go or Rust program
+			// is compiled or run, including for naturally unsupported origins.
+			f.compiler.collectExampleSectionReaderCopies()
+			relative, registered := f.compiler.exampleSectionReaderSeeks[seek]
+			if registered != tc.admitted || registered && relative != tc.want {
+				t.Fatalf("typed Seek offset = %d, registered = %t; want %d, %t", relative, registered, tc.want, tc.admitted)
+			}
+			sink := f.copy.Args[0].(*ast.SelectorExpr)
+			if f.compiler.exampleSectionReaderCopies[f.copy] != tc.admitted ||
+				f.compiler.exampleStdoutUses[sink.X.(*ast.Ident)] != tc.admitted {
+				t.Fatal("ordinary closed Copy/Stdout must follow the same proof as the Seek receiver")
 			}
 		})
 	}

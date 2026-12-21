@@ -285,6 +285,11 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 				method = "size"
 			}
 		case "Seek":
+			if kind == sectionReader {
+				if out, ok := e.exampleSectionReaderSeek(n, sel.X); ok {
+					return out, true
+				}
+			}
 			if kind == bytesReader {
 				method = "seek"
 				e.c.usesBytesReaderSeek = true
@@ -509,6 +514,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			c.checkReadAllSource()
 		}
 		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)
+		rt, stamp.Provided = c.appendExampleSectionReaderSeek(rt, stamp.Provided)
 		rt, stamp.Provided = c.appendStringLimitReader(rt, stamp.Provided)
 		rt = c.emitNativeBufio(rt, top)
 		if p := c.bufioReadFrom; p != nil && p.usedAt.IsValid() {

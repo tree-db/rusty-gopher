@@ -493,7 +493,9 @@ type Compiler struct {
 	exampleCopyStringReaders map[*ast.CallExpr]bool
 	exampleLimitedReaderCopies map[*ast.CallExpr]bool
 	exampleSectionReaderCopies map[*ast.CallExpr]bool
+	exampleSectionReaderSeeks map[*ast.CallExpr]int64
 	usesExampleSectionReaderCopy bool
+	usesExampleSectionReaderSeek bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
