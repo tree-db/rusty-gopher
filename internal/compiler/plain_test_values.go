@@ -45,8 +45,13 @@ func (e Emitter) localTestRecord(t types.Type) (*types.Named, *types.Struct) {
 	if r := testPrintRecord(t); r != nil {
 		return typ, r
 	}
-	if r := e.c.lexicalTestByteRecords[typ]; e.test && !e.example && e.genericName == "" && r != nil {
-		return typ, r
+	if e.test && !e.example && e.genericName == "" {
+		if r := e.c.lexicalTestByteRecords[typ]; r != nil {
+			return typ, r
+		}
+		if r := e.c.localIntMatrixInputRecords[typ]; r != nil {
+			return typ, r
+		}
 	}
 	return nil, nil
 }
@@ -66,7 +71,7 @@ func (e Emitter) localTestRecords(g *ast.GenDecl) string {
 		if t == nil || !direct || d.Assign.IsValid() || d.TypeParams != nil {
 			e.reject(d, "local test types require a method-free flat scalar struct")
 		}
-		if e.c.lexicalTestByteRecords[t] != nil {
+		if e.c.lexicalTestByteRecords[t] != nil || e.c.localIntMatrixInputRecords[t] != nil {
 			fmt.Fprintf(&out, "#[allow(non_camel_case_types)]\n#[derive(Clone, Debug, Default)]\nstruct %s {\n", localTestRecordName(t))
 			for i := 0; i < r.NumFields(); i++ {
 				f := r.Field(i)

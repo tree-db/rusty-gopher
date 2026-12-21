@@ -62,6 +62,33 @@ func twoBareMatrixTestVerbs(text string) bool {
 	return verbs == 2
 }
 
+// Establish the same synchronous child boundary for expected sinks and
+// proved ordinary producer inputs; any enclosing callback is not enough.
+func (e Emitter) localIntMatrixTestChild(call *ast.CallExpr, up map[ast.Node]ast.Node, root *types.Var) (*ast.FuncLit, *types.Var) {
+	var child *ast.FuncLit
+	for at := up[call]; at != nil; at = up[at] {
+		if f, ok := at.(*ast.FuncLit); ok {
+			child = f
+			break
+		}
+	}
+	if child == nil {
+		return nil, nil
+	}
+	arg := fixtureOuter(child, up)
+	run, ok := up[arg].(*ast.CallExpr)
+	if !ok || len(run.Args) != 2 || run.Args[1] != arg || !exactMatrixTestMethod(e.p, run, "Run", root) {
+		return nil, nil
+	}
+	expr := fixtureOuter(run, up)
+	stmt, ok := up[expr].(*ast.ExprStmt)
+	sig := e.subtestCallbackSignature(child)
+	if !ok || stmt.X != expr || sig == nil {
+		return nil, nil
+	}
+	return child, sig.Params().At(0)
+}
+
 // Called only for a direct, nonindirect matrix field selector of a fresh
 // ranged row, after the existing readonly fixture closure checks. A proof
 // is retained only if every use of that table and all its rows passes.
@@ -71,28 +98,10 @@ func (e Emitter) checkLocalIntMatrixRowSink(x ast.Expr, up map[ast.Node]ast.Node
 	if !ok || root == nil || call.Ellipsis.IsValid() {
 		return nil, none
 	}
-	var child *ast.FuncLit
-	for at := up[call]; at != nil; at = up[at] {
-		if f, ok := at.(*ast.FuncLit); ok {
-			child = f
-			break
-		}
-	}
+	child, handle := e.localIntMatrixTestChild(call, up, root)
 	if child == nil {
 		return nil, none
 	}
-	arg := fixtureOuter(child, up)
-	run, ok := up[arg].(*ast.CallExpr)
-	if !ok || len(run.Args) != 2 || run.Args[1] != arg || !exactMatrixTestMethod(e.p, run, "Run", root) {
-		return nil, none
-	}
-	expr := fixtureOuter(run, up)
-	stmt, ok := up[expr].(*ast.ExprStmt)
-	sig := e.subtestCallbackSignature(child)
-	if !ok || stmt.X != expr || sig == nil {
-		return nil, none
-	}
-	handle := sig.Params().At(0)
 	info := e.p.Info
 	switch len(call.Args) {
 	case 2:

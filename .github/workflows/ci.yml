@@ -1773,6 +1773,47 @@ jobs:
             ${{ runner.temp }}/stock-regexp-quote-meta-proof/control-rust/go2rust-regexp-quote-meta-profile.json
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged matrix-input wrapper unit tests
+        id: verify_original_matrix_input_wrappers
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/original-matrix-input-wrappers"
+          mkdir -p "$evidence"
+          printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$compiler_sha" >>"$evidence/provenance.txt"
+          rc=0
+          python3 -IB scripts/verify/verify-original-matrix-input-wrappers.py \
+            "$compiler" "$evidence/replay" --ci-checkout --compiler-sha256 "$compiler_sha" \
+            >"$evidence/driver.stdout" 2>"$evidence/driver.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/driver.exit-status"
+          cat "$evidence/driver.stdout"
+          cat "$evidence/driver.stderr" >&2
+          exit "$rc"
+      - name: Archive matrix-input wrapper originals and separate positive witnesses
+        if: ${{ !cancelled() && (steps.verify_original_matrix_input_wrappers.outcome == 'success' || steps.verify_original_matrix_input_wrappers.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-matrix-input-wrappers-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/original-matrix-input-wrappers/provenance.txt
+            ${{ runner.temp }}/original-matrix-input-wrappers/driver.*
+            ${{ runner.temp }}/original-matrix-input-wrappers/replay/*.stdout
+            ${{ runner.temp }}/original-matrix-input-wrappers/replay/*.stderr
+            ${{ runner.temp }}/original-matrix-input-wrappers/replay/receipt.json
+            ${{ runner.temp }}/original-matrix-input-wrappers/replay/*/*.stdout
+            ${{ runner.temp }}/original-matrix-input-wrappers/replay/*/*.stderr
+            ${{ runner.temp }}/original-matrix-input-wrappers/replay/*/*.json
+            ${{ runner.temp }}/original-matrix-input-wrappers/replay/*/*.rs
+            ${{ runner.temp }}/original-matrix-input-wrappers/replay/*/upstream-LICENSE
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
