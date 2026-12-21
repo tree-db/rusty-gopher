@@ -365,6 +365,7 @@ type Compiler struct {
 
 	usesStringBuilderGrow    bool
 	usesStringBuilderByte    bool
+	usesStringBuilderText    bool
 	localStringBuilders      map[*types.Var]bool
 	stringBuilderOrder       bool
 	usesRangeSafeScalarCalls bool

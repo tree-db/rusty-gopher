@@ -111,7 +111,7 @@ func (c *Compiler) collectStringBuilderOrder() {
 				case *ast.CallExpr:
 					if s, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
 						m := p.Info.Selections[s]
-						if m != nil && m.Kind() == types.MethodVal && len(m.Index()) == 1 && (m.Obj().Name() == "Grow" || m.Obj().Name() == "WriteByte") {
+						if m != nil && m.Kind() == types.MethodVal && len(m.Index()) == 1 && isBuilderOrderMethod(m.Obj().Name()) {
 							f := m.Obj().(*types.Func)
 							c.stringBuilderOrder = e.readerKind(f.Type().(*types.Signature).Recv().Type()) == stringBuilder
 						}
@@ -125,6 +125,37 @@ func (c *Compiler) collectStringBuilderOrder() {
 		}
 	}
 }
+
+func isBuilderOrderMethod(name string) bool {
+	switch name {
+	case "Grow", "WriteByte", "WriteString", "WriteRune", "Len":
+		return true
+	}
+	return false
+}
+
+// Go counts bytes, not runes. Str holds the original bytes and append_raw
+// preserves earlier String snapshots, including when one is the operand.
+const stringBuilderTextRuntime = `
+impl StringBuilder {
+    pub fn write_string(&self, src: Str) -> WriteResult {
+        self.0.with_mut(|s| s.append_raw(src.bytes()));
+        (src.len() as i64, None)
+    }
+
+    pub fn write_rune(&self, rune: i32) -> WriteResult {
+        let scalar = char::from_u32(rune as u32).unwrap_or(char::REPLACEMENT_CHARACTER);
+        let mut scratch = [0u8; 4];
+        let bytes = scalar.encode_utf8(&mut scratch).as_bytes();
+        self.0.with_mut(|s| s.append_raw(bytes));
+        (bytes.len() as i64, None)
+    }
+
+    pub fn len(&self) -> i64 {
+        self.0.with(|s| s.len() as i64)
+    }
+}
+`
 
 const stringBuilderGrowRuntime = `
 impl StringBuilder {
