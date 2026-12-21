@@ -42,14 +42,17 @@ type jsonV2BufferSite struct {
 	arg    ast.Expr
 	kind   jsonV2MarshalKind
 	record *jsonV2RecordPlan
+	decode *jsonV2DecodeSite
 }
 
 type jsonV2BufferPlan struct {
-	imports      map[*ast.ImportSpec]bool
-	sites        map[*ast.AssignStmt]jsonV2BufferSite
-	wrote        bool
-	marshalKinds jsonV2MarshalKind
-	records      map[*types.Named]bool
+	imports        map[*ast.ImportSpec]bool
+	sites          map[*ast.AssignStmt]jsonV2BufferSite
+	wrote          bool
+	marshalKinds   jsonV2MarshalKind
+	records        map[*types.Named]bool
+	decoded        bool
+	decodedRecords map[*types.Named]bool
 }
 
 // Record ordinary rows and alternates from the loader before it skips variants.
@@ -372,7 +375,10 @@ func (c *Compiler) collectJSONV2Buffers() {
 	if c.pkgs[jsonV2BufferPath] != nil || c.pkgs["bytes"] != nil || c.heapProfileName != "" || len(c.jsonV2BufferPackages) == 0 {
 		return
 	}
-	plan := &jsonV2BufferPlan{imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{}, records: map[*types.Named]bool{}}
+	plan := &jsonV2BufferPlan{
+		imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{},
+		records: map[*types.Named]bool{}, decodedRecords: map[*types.Named]bool{},
+	}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p.ForTest != "" || c.testOnly[key] {
@@ -422,6 +428,9 @@ func (c *Compiler) collectJSONV2Buffers() {
 					if !ok {
 						stmt, site, ok = c.jsonV2MarshalSite(p, call, parent)
 					}
+					if !ok {
+						stmt, site, ok = c.jsonV2RecordDecodeSite(p, call, parent)
+					}
 					if ok {
 						local[stmt] = site
 					}
@@ -433,6 +442,9 @@ func (c *Compiler) collectJSONV2Buffers() {
 						plan.sites[stmt] = site
 						if site.record != nil {
 							plan.records[site.record.typ] = true
+							if site.decode != nil {
+								plan.decodedRecords[site.record.typ] = true
+							}
 						}
 					}
 				}
@@ -571,6 +583,15 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 			adapter, scope = jsonV2MapMarshalFeature, marshalScope
 		}
 	}
+	if c.jsonV2Buffer.decoded {
+		decodeScope := "default v2 only; certified bounded ordinary UTF-8 object or null over exact built-in int/bool/string/[]string; actual byte input from a string conversion or immediately consumed standard strings.Reader; fresh uncaptured local record slot; error discarded after static success proof; no slice capacity or header observation"
+		if !c.jsonV2Buffer.wrote && kinds == 0 {
+			adapter, scope = jsonV2RecordDecodeFeature, decodeScope
+		} else {
+			adapter += " + " + jsonV2RecordDecodeFeature
+			scope += "; Decode: " + decodeScope
+		}
+	}
 	stamp, err := json.MarshalIndent(map[string]any{
 		"adapter": adapter, "go_version": env["GOVERSION"], "go_experiment": "jsonv2",
 		"go_target": "linux/amd64/v1", "scope": scope,
@@ -632,6 +653,9 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 	if !ok {
 		return ""
 	}
+	if site.decode != nil {
+		return e.emitJSONV2RecordDecode(stmt, site)
+	}
 	e.c.usesSlice = true
 	if site.result != nil {
 		if !e.production() || e.genericName != "" {
@@ -677,10 +701,17 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 
 func (c *Compiler) emitJSONV2Buffer(top *strings.Builder) {
 	p := c.jsonV2Buffer
-	if p == nil || (!p.wrote && p.marshalKinds == 0) {
+	if p == nil || (!p.wrote && p.marshalKinds == 0 && !p.decoded) {
 		return
 	}
 	c.qualifyJSONV2Buffer()
+	if p.decoded {
+		top.WriteString("mod go_json_v2_decode;\n")
+		c.files["src/go_json_v2_decode.rs"] = []byte(jsonV2RecordDecodeRuntime)
+	}
+	if !p.wrote && p.marshalKinds == 0 {
+		return
+	}
 	top.WriteString("mod go_json_v2_buffer;\n")
 	kinds := p.marshalKinds
 	var code strings.Builder
