@@ -269,10 +269,17 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 	if c.usesStringReader {
 		rt = append(rt, []byte(stringReaderRuntime)...)
 		provided = append(provided, "strings.NewReader (Read, ReadAt)")
-		if len(c.exampleCopyStringReaders) != 0 {
+		if len(c.exampleCopyStringReaders) != 0 || c.usesExampleMultiReader {
 			rt = append(rt, exampleCopyStringReaderRuntime...)
+		}
+		if len(c.exampleCopyStringReaders) != 0 {
 			provided = append(provided, exampleCopyStringReaderFeature)
 		}
+	}
+	if c.usesExampleMultiReader {
+		c.checkExampleMultiReaderSources()
+		rt = append(rt, exampleMultiReaderRuntime...)
+		provided = append(provided, exampleMultiReaderFeature)
 	}
 	if c.usesBuilderFanout {
 		c.checkBuilderFanoutSources()

@@ -381,6 +381,9 @@ type Compiler struct {
 	localStringBuilders      map[*types.Var]bool
 	builderFanoutDecls       map[*ast.AssignStmt]*builderFanoutPlan
 	builderFanoutCopies      map[*ast.CallExpr]*builderFanoutPlan
+	exampleMultiReaderDecls  map[*ast.AssignStmt]*exampleMultiReaderPlan
+	exampleMultiReaderCopies map[*ast.CallExpr]bool
+	usesExampleMultiReader  bool
 	usesBuilderFanout       bool
 	stringBuilderOrder       bool
 	usesRangeSafeScalarCalls bool
@@ -4827,6 +4830,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if code, ok := e.defineLocalStringBuilder(n); ok {
 			return code
 		}
+		if code := e.defineExampleMultiReader(n); code != "" {
+			return code
+		}
 		if code := e.defineBuilderFanout(n); code != "" {
 			return code
 		}
@@ -5889,6 +5895,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectExampleMultiReaders()
 	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
 	c.collectExampleWriteStrings()
