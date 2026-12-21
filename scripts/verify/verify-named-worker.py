@@ -63,7 +63,46 @@ def observe(executable, cwd, env, expected):
     return {"status": completed.returncode, "stdout": completed.stdout.decode("ascii"), "stderr": ""}
 
 
-def verify_case(root, compiler, tools, goenv, name, data, *, expected, workers, capacities, entry_file=False):
+def verify_serial_route(emitted, expected):
+    """Check queue identity and one receive per spawn in the emitted positive controls."""
+    sender_params = re.findall(rb"(_g_ch_var_\d+): std::sync::mpsc::SyncSender<i64>", emitted)
+    sends = re.findall(rb'(?m)^(_g_ch_var_\d+)\.send\(.*\)\.expect\("proved receiver"\);$', emitted)
+    if len(sender_params) != 1 or sends != sender_params or emitted.count(b".send(") != 1:
+        raise AssertionError("expected one pure send to the helper's sender parameter")
+    snapshots = {}
+    route = []
+    pending = None
+    for line in emitted.splitlines():
+        line = line.strip()
+        clone = re.fullmatch(rb"let (_g_spawn_(\d+)_(\d+)) = _g_tx_(\d+)\.clone\(\);", line)
+        if clone:
+            if clone[1] in snapshots or pending is not None:
+                raise AssertionError("unexpected sender snapshot")
+            snapshots[clone[1]] = tuple(map(int, clone.groups()[1:]))
+            continue
+        spawn = re.fullmatch(rb"scope\.spawn\(move \|\| crate::[^(]+\(([^()]*)\)\);", line)
+        if spawn:
+            args = spawn[1].split(b", ")
+            bound = [(i, snapshots.pop(arg)) for i, arg in enumerate(args) if arg in snapshots]
+            if pending is not None or len(bound) != 1:
+                raise AssertionError("expected exactly one new pending send")
+            position, pending = bound[0]
+            launch, channel_arg, _ = pending
+            if launch != len(route) or channel_arg != position:
+                raise AssertionError((launch, channel_arg, position))
+            continue
+        receive = re.fullmatch(rb'let _g_ch_var_\d+ = _g_rx_(\d+)\.recv\(\)\.expect\("proved sender"\);', line)
+        if receive:
+            if pending is None or int(receive[1]) != pending[2]:
+                raise AssertionError("expected the receive to drain the allocation used by its spawn")
+            route.append((pending[1], pending[2]))
+            pending = None
+    if pending is not None or snapshots or emitted.count(b".recv()") != len(expected) or route != expected:
+        raise AssertionError((route, expected))
+    return [{"channel_arg": arg, "allocation": allocation} for arg, allocation in route]
+
+
+def verify_case(root, compiler, tools, goenv, name, data, *, expected, route, capacities, entry_file=False):
     root.mkdir()
     source = root / "source"
     source.mkdir()
@@ -87,8 +126,9 @@ def verify_case(root, compiler, tools, goenv, name, data, *, expected, workers, 
     emitted = (target / wanted[2]).read_bytes()
     launch_count = emitted.count(b"scope.spawn(")
     actual_capacities = [int(n) for n in re.findall(rb"sync_channel::<i64>\((\d+)\)", emitted)]
-    if launch_count != workers or actual_capacities != capacities:
+    if launch_count != len(route) or actual_capacities != capacities:
         raise AssertionError((launch_count, actual_capacities))
+    verified_route = verify_serial_route(emitted, route)
     if original.read_bytes() != data:
         raise AssertionError("translation modified its temporary original source")
     shutil.rmtree(source)
@@ -109,7 +149,7 @@ def verify_case(root, compiler, tools, goenv, name, data, *, expected, workers, 
         result[profile] = observe(executables[0], target, rustenv, expected)
     return {"source_sha256": wanted[1], "emitted_path": wanted[2],
             "emitted_sha256": digest(emitted), "worker_count": launch_count,
-            "channel_capacities": actual_capacities, **result}
+            "channel_capacities": actual_capacities, "proven_channel_route": verified_route, **result}
 
 
 def main():
@@ -146,9 +186,9 @@ def main():
                 (tools / cmd).symlink_to(path)
 
         snapshot = verify_case(root / "snapshot", compiler, tools, goenv, "main.go", SNAPSHOT,
-                               expected=b"314 905 4 1\n", workers=2, capacities=[0, 1])
+                               expected=b"314 905 4 1\n", route=[(1, 0), (1, 1)], capacities=[0, 1])
         original = verify_case(root / "original", compiler, tools, goenv, basename, data,
-                               expected=b"Received: 42\n", workers=1, capacities=[0], entry_file=True)
+                               expected=b"Received: 42\n", route=[(0, 0)], capacities=[0], entry_file=True)
     receipt = {"compiler_sha256": digest(compiler.read_bytes()), "rust_go_free": True,
                "snapshot_control": snapshot, "unchanged_original": {
                    "repository": UPSTREAM, "commit": REVISION, "path": UPSTREAM_PATH, **original,
