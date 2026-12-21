@@ -1648,6 +1648,57 @@ jobs:
             ${{ runner.temp }}/scanner-delimiter-stop-proof/ordinary-generated/go2rust-stdlib-adapters.json
           retention-days: 14
           if-no-files-found: error
+      - name: Replay original apimachinery duration units and signed rounding witnesses
+        id: verify_original_apimachinery_duration
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/original-apimachinery-duration"
+          mkdir -- "$evidence"
+          donor_commit=7164e39885ced1e843757da6423a337f6eae75f7
+          donor_tree=97c38618c899c1a5657e567e7bf1067052e59ee8
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\ndonor_commit_expected=%s\ndonor_tree_expected=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$donor_commit" "$donor_tree" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+          upstream="$(mktemp -d "$RUNNER_TEMP/apimachinery-duration.XXXXXXXX")"
+          trap 'rm -rf -- "$upstream"' EXIT
+          checkout_donor() {
+            git -C "$upstream" init --quiet &&
+              GIT_TERMINAL_PROMPT=0 git -C "$upstream" fetch --quiet --depth=1 --no-tags --no-recurse-submodules \
+                https://github.com/kubernetes/apimachinery.git "$donor_commit" &&
+              git -C "$upstream" checkout --quiet --detach "$donor_commit" &&
+              [[ $(git --no-replace-objects -C "$upstream" rev-parse 'HEAD^{tree}') == "$donor_tree" ]]
+          }
+          rc=0
+          checkout_donor >"$evidence/checkout.stdout" 2>"$evidence/checkout.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/checkout.exit-status"
+          cat -- "$evidence/checkout.stdout"
+          cat -- "$evidence/checkout.stderr" >&2
+          (( rc == 0 )) || exit "$rc"
+          printf 'donor_commit=%s\ndonor_tree=%s\n' \
+            "$(git --no-replace-objects -C "$upstream" rev-parse HEAD)" \
+            "$(git --no-replace-objects -C "$upstream" rev-parse 'HEAD^{tree}')" >>"$evidence/provenance.txt"
+          rc=0
+          bash scripts/verify/verify-apimachinery-duration-original.sh "$compiler" "$upstream" "$evidence/replay" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          cat -- "$evidence/verifier.stdout"
+          cat -- "$evidence/verifier.stderr" >&2
+          exit "$rc"
+      - name: Archive apimachinery duration original and witness raw Go/Rust receipts
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && (steps.verify_original_apimachinery_duration.outcome == 'success' || steps.verify_original_apimachinery_duration.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-apimachinery-duration-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-apimachinery-duration/
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay all original stock math bits stdout Examples
         id: verify_stock_math_bits_original_examples
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
