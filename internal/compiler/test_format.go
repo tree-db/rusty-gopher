@@ -114,6 +114,13 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			continue
 		}
 		if d.verb == 'p' && diagnostics {
+			if e.test && !e.example && scalarPointerElem(typ) == types.Typ[types.String] && e.typedTestNumericDiagnostic(n) {
+				e.c.usesPtr, e.c.usesScalarPointerDiagnostic = true, true
+				fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+				// Unlike %%v, bare %%p renders a typed nil as 0x0.
+				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:#x}\", %s.scalar_diagnostic_address().unwrap_or(0)).unwrap(); } ", y)
+				continue
+			}
 			if e.recursivePointer(typ) == nil {
 				e.reject(x, "bare %p test diagnostic requires a proved recursive record pointer")
 			}

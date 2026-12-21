@@ -4304,6 +4304,77 @@ jobs:
           path: ${{ steps.verify_json_v2_record_decode_projection.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Check out the exact historical mds value package
+        id: checkout_original_mds_value
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: creachadair/mds
+          ref: 1d83d909339c1df5f0f9ca04b276fa7b64c9327b
+          path: .ci-inputs/mds-original-value
+          persist-credentials: false
+          sparse-checkout: |
+            /LICENSE
+            /go.mod
+            /go.sum
+            /value/
+          sparse-checkout-cone-mode: false
+      - name: Verify all three unchanged historical mds value tests
+        id: verify_original_mds_value
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_original_mds_value.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/mds-original-value-evidence"
+          mkdir -m 700 -- "$evidence"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 255s python3 -IB scripts/verify/verify-mds-original-value.py \
+            "$RUNNER_TEMP/go2rust" ".ci-inputs/mds-original-value" "$evidence/replay" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          retention=0
+          (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -type f -links +1 -o -type f -size +1048576c -o -name '.*' \) -print -quit)" || exit 1
+            count="$(find . -xdev -type f -printf . | wc -c | tr -d '[:space:]')" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            if [[ -n "$bad" || ! "$count" =~ ^[0-9]+$ || ! "$bytes" =~ ^[0-9]+$ ]] ||
+               (( count > 100 || bytes > 5242880 )); then
+              exit 1
+            fi
+            if (( rc == 0 )); then
+              for required in replay/provenance.json replay/original/LICENSE replay/original/go.mod replay/original/go.sum \
+                replay/original/value/value.go replay/original/value/value_test.go replay/go-json.stdout \
+                replay/generated.sha256.json replay/generated/Cargo.toml replay/generated/Cargo.lock \
+                replay/generated/go2rust-manifest.json replay/generated/go2rust-test-selection.json \
+                replay/generated/src/lib.rs replay/generated/src/ported/value/value.rs \
+                replay/generated/src/ported/value/value_test.rs replay/generated/src/go_ptr.rs \
+                replay/rust-debug-receipt.json replay/rust-release-receipt.json \
+                replay/rust-debug.rustc-dep-info replay/rust-release.rustc-dep-info; do
+                [[ -s "$required" ]] || exit 1
+              done
+              for label in go-runtime rust-debug-runtime rust-release-runtime; do
+                test "$(cat -- "replay/$label.exit-status")" = 0 || exit 1
+                [[ -s "replay/$label.stdout" && -f "replay/$label.stderr" && ! -s "replay/$label.stderr" ]] || exit 1
+              done
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention=$?
+          printf 'retention=%s\n' "$retention" >>"$GITHUB_OUTPUT"
+          tail -c 12000 -- "$evidence/verifier.stdout" || :
+          tail -c 12000 -- "$evidence/verifier.stderr" >&2 || :
+          if (( rc != 0 )); then exit "$rc"; fi
+          exit "$retention"
+      - name: Archive bounded original mds value evidence
+        if: ${{ !cancelled() && steps.verify_original_mds_value.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-mds-value-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/mds-original-value-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:

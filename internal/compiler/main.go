@@ -382,6 +382,8 @@ type Compiler struct {
 	scalarCallableFactoryOrder bool
 	mappedCallbackOrder        bool
 	scalarPointerHelperOrder    bool
+	scalarPointerTestRows       map[*types.Struct]bool
+	scalarPointerTestRowFields  map[*ast.SelectorExpr]*types.Var
 	usesGenericScalarAddress    bool
 	scalarPointerOrder          bool
 
@@ -5954,6 +5956,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectScalarPointerTestRows()
 	c.collectOrderedIntSliceIndexCalls()
 	c.collectOrderedIntSliceExtremeCalls()
 	c.collectExampleMultiReaders()
