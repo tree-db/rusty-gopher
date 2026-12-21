@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'audits/go-testdir-run/**'
+      - 'audits/official-go/cohorts/value-semantics.*'
       - 'internal/compiler/**'
       - 'scripts/verify/verify-official-go-three-followups.sh'
       - 'scripts/verify/verify-lexical-integer-ranges.sh'
@@ -101,6 +102,7 @@ jobs:
             ) >"$RUNNER_TEMP/official-go-reports/$name/SHA256SUMS" || failed=1
             (cd "$RUNNER_TEMP/official-go-reports/$name" && sha256sum --check --strict SHA256SUMS) || failed=1
           done
+          bash audits/official-go/cohorts/value-semantics.sh "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/value-semantics" || failed=1
           # The fixed cohort above already replays untouched clear.go on this compiler.
           binary64="$RUNNER_TEMP/official-go-reports/binary64-map"
           mkdir -p "$binary64"

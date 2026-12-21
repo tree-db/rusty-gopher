@@ -1,0 +1,68 @@
+{
+  "go": "go version go1.26.3 linux/amd64",
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "compiler_source_revision": "9f23037cfc32e6037b3c858117eae898f25a2e8b",
+  "compiler_sha256": "e22fed3dbf35d2fa7334d8bd73c7c14248153a8ac2524a38499574d643a7421f",
+  "official_regex": "^Test$/^(closure4\\.go|func6\\.go)$",
+  "manifest_sha256": "431a6945d1932bc1e20b3f02a5650f30e05beb3fa1a4e6368ade4ebce8d5fd12",
+  "official_log_sha256": "f2ebd69e2a5397c38633f29ed6357c79a8ec345f62dfc74cdba308cdac445fd7",
+  "top_level_go_files": 351,
+  "top_level_plain_run": 141,
+  "selected": 2,
+  "unexecuted_holdout": [],
+  "counts": {
+    "pass": 1,
+    "translator_refused": 1
+  },
+  "results": [
+    {
+      "name": "closure4.go",
+      "role": "selected",
+      "source_sha256": "f36b1a13e0d534e5acd4a7c2a47d6c9b90ea99d9854538fcab24008adc98a087",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "status": "translator_refused",
+      "first_diagnostic": {
+        "code": "unsupported",
+        "path": "closure4.go",
+        "line": 12,
+        "column": 2,
+        "detail": "defer/recover requires one leading typed string-error recovery into a named result"
+      }
+    },
+    {
+      "name": "func6.go",
+      "role": "selected",
+      "source_sha256": "ab6026a80756e98af00a408663819874c4b1e67b3631a0969e470ebadbda7fea",
+      "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "official": "pass",
+      "rust_source_sha256": "962627b41956aa647df90a2e80a2fb0774feca1b82bb792e146e3eac215784b0",
+      "source_mapping": "pass",
+      "profiles": {
+        "debug": {
+          "build_returncode": 0,
+          "rustc_dep_info_sha256": "c66557fc93a469b956e34209ae6b766ce77e43bc1c8fdbb206d4f9b0c5af04e9",
+          "compiled_as_rust": "proved",
+          "rustc_code_probe_sha256": "6e1a2db596c697fb7a45dad78a042f096a7d8d4912e5d82dba2bbe7d2a8dd7b3",
+          "combined_returncode": 0,
+          "combined_output_equal": true,
+          "split_returncode": 0,
+          "status": "pass",
+          "streams_also_equal": true
+        },
+        "release": {
+          "build_returncode": 0,
+          "rustc_dep_info_sha256": "b6284237eb0b32ced2d8afe6791bc181e28eed1121f9fa944c9426cfac6e038a",
+          "compiled_as_rust": "proved",
+          "rustc_code_probe_sha256": "93c972cb2c56a422e6c6be14df45d2f81e42bac4bb2895c6703e09b805362654",
+          "combined_returncode": 0,
+          "combined_output_equal": true,
+          "split_returncode": 0,
+          "status": "pass",
+          "streams_also_equal": true
+        }
+      },
+      "status": "pass"
+    }
+  ]
+}
