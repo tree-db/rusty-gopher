@@ -330,10 +330,10 @@ def main():
         linker, empty, before, native_cwd = (base / n for n in ("tools", "empty", "original", "go-runtime"))
         for d in (linker, empty, before, native_cwd):
             d.mkdir(mode=0o700)
-        for name in ("cc", "gcc", "as", "ld"):
-            tool = shutil.which(name)
-            check(tool is not None, "missing pinned job linker tool " + name)
-            (linker / name).symlink_to(tool)
+        for tool_name in ("cc", "gcc", "as", "ld"):
+            tool = shutil.which(tool_name)
+            check(tool is not None, "missing pinned job linker tool " + tool_name)
+            (linker / tool_name).symlink_to(tool)
         sandbox = {"PATH": str(linker), "HOME": str(base), "TMPDIR": str(base), "LC_ALL": "C.UTF-8"}
         check(shutil.which("go", path=str(linker)) is None and shutil.which("go", path=str(empty)) is None,
               "Go would be visible to the Rust build or direct runtime")
