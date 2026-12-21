@@ -12,6 +12,10 @@ import stat
 import subprocess
 import tempfile
 
+if not __debug__:
+    raise SystemExit("qualification assertions must be enabled; do not use Python -O")
+
+
 HERE = Path(__file__).resolve().parent
 shared = runpy.run_path(str(HERE / "verify-gbe-original-builtins.py"))
 read_project, archive_project = shared["readable_project_files"], shared["archive_readable_project"]
@@ -83,7 +87,9 @@ class Capture:
         receipt = destination.open("xb")
         try:
             with receipt:
-                assert receipt.write(data) == len(data)
+                written = receipt.write(data)
+                if written != len(data):
+                    raise OSError("short write to bounded qualification receipt")
         except (OSError, AssertionError):
             destination.unlink(missing_ok=True)
             raise
@@ -243,7 +249,6 @@ def replay(work, evidence, capture, label, name, source, expected, method, expec
 
 
 def main():
-    assert __debug__, "qualification assertions must be enabled"
     argp = argparse.ArgumentParser(description=__doc__)
     argp.add_argument("--binary", type=Path, required=True)
     argp.add_argument("--evidence", type=Path, required=True)

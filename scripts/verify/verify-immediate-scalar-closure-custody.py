@@ -10,6 +10,10 @@ import runpy
 import stat
 import sys
 
+if not __debug__:
+    raise SystemExit("qualification assertions must be enabled; do not use Python -O")
+
+
 HERE = Path(__file__).resolve().parent
 snap = runpy.run_path(str(HERE / "verify-gbe-original-builtins.py"))
 read_project = snap["readable_project_files"]
@@ -71,7 +75,9 @@ def put(path, data):
     handle = path.open("xb")
     try:
         with handle:
-            assert handle.write(data) == len(data)
+            written = handle.write(data)
+            if written != len(data):
+                raise OSError("short write to bounded custody receipt")
     except (OSError, AssertionError):
         path.unlink(missing_ok=True)
         raise
@@ -185,7 +191,6 @@ def frozen_inventory(frozen):
 
 
 def main():
-    assert __debug__
     action, *args = sys.argv[1:]
     if action == "notices":
         evidence, goroot = map(Path, args)
