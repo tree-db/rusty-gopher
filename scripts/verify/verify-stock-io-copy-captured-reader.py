@@ -96,6 +96,15 @@ def capture(cmd, cwd, env, dest, label):
     return result.stdout
 
 
+def unproved_stdout_refusal(stderr):
+    try:
+        diagnostic = json.loads(stderr)
+    except (UnicodeError, json.JSONDecodeError):
+        return False
+    return diagnostic == {"code": "unsupported", "path": "example_test.go",
+                          "line": 5, "column": 2, "detail": "unsupported import os"}
+
+
 def verify_refusals(compiler, dest, host):
     rows = {}
     for name, declaration, body in REFUSALS:
@@ -118,8 +127,7 @@ def verify_refusals(compiler, dest, host):
         (dest / f"{label}.stdout").write_bytes(result.stdout)
         (dest / f"{label}.stderr").write_bytes(result.stderr)
         require(result.returncode == 2, f"{label}: expected unsupported exit 2, got {result.returncode}")
-        require(any(b"example_test.go:5:" in line and b"unsupported import os" in line
-                    for line in result.stderr.splitlines()),
+        require(unproved_stdout_refusal(result.stderr),
                 f"{label}: wanted refusal of the unproved stdout alias, got {result.stderr!r}")
         require(not os.path.lexists(output), f"{label}: refusal published a Rust output path")
         require(path.read_bytes() == source, f"{label}: fixture bytes changed")
