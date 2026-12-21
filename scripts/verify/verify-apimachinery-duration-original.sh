@@ -154,7 +154,9 @@ assert [e["Package"] for e in events if e["Action"] == "pass" and "Test" not in 
 PY
 
     phase="$suite-translate"
-    if timeout 60s "$compiler" translate --source "$input" --package "$package" --tests unit-examples \
+    # Translation certifies the stock blank-GOFLAGS binary64 profile.
+    # The Go reference above still runs with GOFLAGS=-mod=readonly.
+    if GOFLAGS= timeout 60s "$compiler" translate --source "$input" --package "$package" --tests unit-examples \
         --rust-layout legacy --postprocess none --out "$rust" >"$replay/translate.stdout" 2>"$replay/translate.stderr"; then
         cp -- "$rust"/go2rust-*.json "$replay/"
     else

@@ -138,6 +138,8 @@ func (c *Compiler) collectBoundedChannels() {
 			a.code[main] = code
 		} else if code := a.sealedChannelHandles(main); code != nil {
 			a.code = code
+		} else if code := a.sealedReceiveStatus(main); code != nil {
+			a.code = code
 		} else {
 			a.fun(main, nil)
 		}
@@ -587,6 +589,15 @@ impl<T: Default> Channel<T> {
         else {
             assert!(q.closed, "violated compiled channel receive proof");
             T::default()
+        }
+    }
+
+    pub fn recv_status(&self) -> (T, bool) {
+        let mut q = self.0.borrow_mut();
+        if let Some(value) = q.values.pop_front() { (value, true) }
+        else {
+            assert!(q.closed, "violated compiled channel receive proof");
+            (T::default(), false)
         }
     }
 
