@@ -1,0 +1,31 @@
+// Synthetic boundary control, not an upstream coverage root.
+package main
+
+import wire "unicode/utf8"
+
+func show(s []byte) {
+	r, n := wire.DecodeRune(s)
+	println(r, n)
+}
+
+func main() {
+	r, n := wire.DecodeRune(nil)
+	println(r, n)
+	show([]byte{})
+	show([]byte{0x00})
+	show([]byte{0xef, 0xbf, 0xbd})       // literal replacement rune
+	show([]byte{0xf0, 0x9f, 0x99, 0x82}) // four-byte rune
+	show([]byte{0xff})
+	show([]byte{0xc0, 0x80})             // overlong prefix
+	show([]byte{0xed, 0xa0, 0x80})       // surrogate
+	show([]byte{0xf4, 0x90, 0x80, 0x80}) // beyond MaxRune
+
+	raw := []byte{9, 0xe6, 0x97, 0xa5, 7}
+	view := raw[1:4]
+	show(view[:2]) // backing capacity contains the continuation; len does not
+	show(view)
+	println(raw[0], raw[1], raw[2], raw[3], raw[4])
+	raw[1] = 65
+	show(view) // existing alias observes the write
+	println(raw[0], raw[1], raw[2], raw[3], raw[4])
+}

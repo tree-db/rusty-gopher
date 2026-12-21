@@ -1,0 +1,25 @@
+{
+  "schema": "rusty-gopher-go-testdir-cohort/v1",
+  "version": "go1.26.3",
+  "target": "linux/amd64",
+  "standard_go_recipe": "cmd/internal/testdir Test/<filename> plain // run (no directive flags, args, subdir cases, or build constraints)",
+  "goroot_license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_harness_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "cases": [
+    {
+      "name": "const3.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "e9ee68c5a8cb25a6edfa6ed6680dffde884c41f2affebbb42b853504c9e0dfd1",
+      "output_sha256": null
+    },
+    {
+      "name": "iota.go",
+      "role": "holdout",
+      "directive": "run",
+      "sha256": "67e14d71f171d968e2a068a68312ad0d99a1aa9a3b605d3ddd5a9b60b21bd22e",
+      "output_sha256": null
+    }
+  ],
+  "cohort": "Independent original typed constant/Stringer replay. Do not add to the fixed 26 or supplement. iota.go is pinned, never executed."
+}

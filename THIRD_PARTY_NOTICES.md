@@ -5,6 +5,7 @@ generated Rust. The notices also cover the corresponding derived source.
 
 | Material | Source and notice |
 | --- | --- |
+| `upstream/jsonparser-v112-decimal` and its generated Rust | [buger/jsonparser v1.1.2](https://github.com/buger/jsonparser/tree/a69e7e01cd4ad67bdfd3ac2c080b9212af16f4b0), [MIT license](upstream/jsonparser-v112-decimal/LICENSE). |
 | `upstream/figure1-go-intervals-01097515` and its generated Rust | [Figure1/go-intervals](https://github.com/Figure1/go-intervals/tree/0109751545d5e1e2b2a1d7eced892b2c7632b8c1), [MIT license](upstream/figure1-go-intervals-01097515/LICENSE). |
 | `upstream/goutil-ptr-571c72f`, `generated/goutil-ptr` | [gookit/goutil x/ptr](https://github.com/gookit/goutil/tree/571c72f9d53c355762a11b764d3a9befbca8fe9b/x/ptr), [MIT license](upstream/goutil-ptr-571c72f/LICENSE). |
 | `upstream/strictjson`, `generated/strictjson` | TreeDB, commit `ef5b689e700fb691bec07e7f472feca7be443453`; [MIT notice](upstream/strictjson/UPSTREAM-LICENSE). |
