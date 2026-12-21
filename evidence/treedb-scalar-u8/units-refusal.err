@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"internal/vectorops/scalar_u8_test.go","line":6,"column":2,"detail":"non-scalar or named type: treedb.dev/internal/vectorops.ScalarU8CenteredQuery"}

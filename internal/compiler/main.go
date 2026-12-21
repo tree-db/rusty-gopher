@@ -1520,6 +1520,9 @@ func scalarMethodName(v *types.Named, s string) string {
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if b := e.directFixedIntegerAlias(t); b != nil {
+		t = b
+	}
 	if v := e.nominalScalar(t); v != nil {
 		t = v.Underlying()
 	}

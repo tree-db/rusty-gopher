@@ -1,0 +1,12 @@
+5ea5dfe97a08a8c228cb336dd975b017636e7547cdc1d132591072023642041f  inputs.txt
+48fb000c03d0293eb0e36286a7e35ac0fafb646250ca0b4c0ebe80535f1d10c7  reference.txt
+48fb000c03d0293eb0e36286a7e35ac0fafb646250ca0b4c0ebe80535f1d10c7  stock.out
+48fb000c03d0293eb0e36286a7e35ac0fafb646250ca0b4c0ebe80535f1d10c7  debug.out
+48fb000c03d0293eb0e36286a7e35ac0fafb646250ca0b4c0ebe80535f1d10c7  release.out
+b15a8bc3180a4c9461332873c20eb79f51349739226611e264a7008f3102b0cd  mutated-center.out
+   742 reference.txt
+   742 stock.out
+   742 debug.out
+   742 release.out
+   742 mutated-center.out
+  3710 total
