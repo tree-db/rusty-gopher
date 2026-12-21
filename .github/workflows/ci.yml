@@ -1283,6 +1283,26 @@ jobs:
           path: ${{ steps.verify_stock_record_extrema.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify fully drained direct-literal worker calls
+        id: verify-literal-int-exchange
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/literal-int-exchange"
+          mkdir -- "$evidence"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$evidence/PROVENANCE.txt"
+          cp -- oracle/literal-int-exchange/LICENSE "$evidence/"
+          python3 -IB scripts/verify/verify-literal-int-exchange.py "$RUNNER_TEMP/go2rust" \
+            oracle/literal-int-exchange/original.go.in "$evidence"
+      - name: Archive literal worker source, raw transcripts and emitted Rust
+        if: ${{ !cancelled() && (steps.verify-literal-int-exchange.outcome == 'success' || steps.verify-literal-int-exchange.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: literal-int-exchange-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/literal-int-exchange
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
