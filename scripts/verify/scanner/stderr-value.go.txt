@@ -1,0 +1,23 @@
+package stderrprobe_test
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+func Example_stderrValue() {
+	s := bufio.NewScanner(strings.NewReader("ready "))
+	s.Split(bufio.ScanWords)
+	s.Scan()
+	// Observe the supplied marker as a value; do not trigger a read error.
+	var marker error
+	fmt.Fprintln(os.Stderr, "marker:", marker)
+	marker = io.EOF
+	fmt.Fprintln(os.Stderr, "marker:", marker)
+	fmt.Println(s.Text())
+	// Output: ready
+}
+

@@ -15,6 +15,7 @@ module, translate, counterpart = BASE["module"], BASE["translate"], BASE["counte
 cargo_program = BASE["cargo_program"]
 ROOTS = ("ExampleScanner_Bytes", "ExampleScanner_words")
 WORD = ROOTS[1]
+STDERR_EXAMPLE = "Example_stderrValue"
 PROFILE = "go1.26.3-linux-amd64-v1-heap"
 
 
@@ -93,6 +94,20 @@ def main():
     package.rename(out / "example-source-evidence")
     source.rename(out / "control-source-evidence")
 
+    stderr_src = module(out / "stderr-input", "rg-scanner-stderr-value", "stderrprobe")
+    stderr_fixture = (HERE / "stderr-value.go.txt").read_bytes()
+    (stderr_src / "stderr_test.go").write_bytes(stderr_fixture)
+    go_stderr = out / "go-stderr-example"
+    run(["go", "test", "-p", "1", "-c", "-o", go_stderr, "."], stderr_src, env)
+    reference_stderr = run([go_stderr, "-test.run", f"^{STDERR_EXAMPLE}$", "-test.v"], out / "run", no_go)
+    require(f"--- PASS: {STDERR_EXAMPLE} ".encode() in reference_stderr.stdout and
+            reference_stderr.stderr == b"marker: <nil>\nmarker: EOF\n", "Go stderr value example differed")
+    (out / "go-stderr-example.stderr").write_bytes(reference_stderr.stderr)
+    stderr_rust = out / "stderr-generated"
+    translate(cli, stderr_src, stderr_rust, env, "examples", "--example-root", STDERR_EXAMPLE)
+    counterpart(stderr_rust, "stderr_test.go", sha(stderr_fixture))
+    stderr_src.rename(out / "stderr-source-evidence")
+
     results = {}
     for mode in ("debug", "release"):
         flags = ["--release"] if mode == "release" else []
@@ -113,6 +128,18 @@ def main():
         results[mode] = {"examples_passed": passed, "normal_rows": len(checked.stdout.splitlines()),
                          "normal_stdout_sha256": sha(checked.stdout)}
         (out / f"rust-{mode}-control.stdout").write_bytes(checked.stdout)
+
+        stderr_exe = cargo_program(cargo, ["test", "--no-run", "--offline", "--locked", *flags], stderr_rust, no_go, True)
+        stderr_tests = run([stderr_exe, "--list", "--format", "terse"], out / "run", no_go).stdout.decode().splitlines()
+        wanted_name = STDERR_EXAMPLE.replace("_", "").lower()
+        stderr_names = [row[:-6] for row in stderr_tests if row.endswith(": test") and
+                        wanted_name in row[:-6].rsplit("::", 1)[-1].replace("_", "").lower()]
+        require(len(stderr_names) == 1, f"{mode}: can't locate {STDERR_EXAMPLE}: {stderr_tests}")
+        stderr_run = run([stderr_exe, "--exact", stderr_names[0], "--test-threads=1", "--nocapture"], out / "run", no_go)
+        require(b"1 passed; 0 failed" in stderr_run.stdout and stderr_run.stderr == reference_stderr.stderr,
+                f"{mode}: stderr value example mismatch: {stderr_run.stderr!r}")
+        (out / f"rust-{mode}-stderr-example.stderr").write_bytes(stderr_run.stderr)
+        results[mode]["stderr_example_sha256"] = sha(stderr_run.stderr)
 
     receipt = {"new_original_example": WORD, "unchanged_original_sha256": BASE["GO_EXAMPLE"],
                "compiler_sha256": sha(cli.read_bytes()), "scope": "One added stock bufio example, not the full bufio package",
