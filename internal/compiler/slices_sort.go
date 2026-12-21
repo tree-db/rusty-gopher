@@ -25,7 +25,7 @@ func standardExactSlices(p *Package, n *ast.CallExpr) *ast.Ident {
 		return nil
 	}
 	if sel.Sel.Name != "Sort" && sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" && sel.Sel.Name != "Grow" &&
-		sel.Sel.Name != "IndexFunc" && sel.Sel.Name != "ContainsFunc" {
+		sel.Sel.Name != "IndexFunc" && sel.Sel.Name != "ContainsFunc" && sel.Sel.Name != "DeleteFunc" && sel.Sel.Name != "Compact" {
 		return nil
 	}
 	id, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -50,6 +50,9 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	}
 	f := e.p.Info.Uses[id].(*types.Func)
 	inst, ok := e.p.Info.Instances[id]
+	if f.Name() == "Compact" {
+		return e.emitSlicesCompact(n), true
+	}
 	if f.Name() == "Sort" {
 		if !ok || inst.TypeArgs.Len() != 2 || len(n.Args) != 1 || n.Ellipsis.IsValid() {
 			e.reject(n, "slices.Sort requires an exact one-argument instantiation")
@@ -64,6 +67,9 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	}
 	if !ok || inst.TypeArgs.Len() != 2 || len(n.Args) != 2 || n.Ellipsis.IsValid() {
 		e.reject(n, "slices."+f.Name()+" requires an exact two-argument instantiation")
+	}
+	if f.Name() == "DeleteFunc" {
+		return e.emitSlicesDeleteFunc(n), true
 	}
 	st, elem := inst.TypeArgs.At(0), inst.TypeArgs.At(1)
 	if f.Name() == "IndexFunc" || f.Name() == "ContainsFunc" {
@@ -161,12 +167,14 @@ func (c *Compiler) slicesSortProfile() {
 }
 
 func (c *Compiler) emitExactSlices(top *strings.Builder) {
-	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate {
+	compactInts := c.files[slicesCompactProfile] != nil
+	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesSortedSliceComparator
+	recordReads := c.usesRecordBinarySearch || c.usesRecordSliceExtrema
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
 		return
 	}
 	rt := ""
-	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate {
+	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads || compactInts {
 		top.WriteString("pub mod go_slices;\n")
 		c.usesSlice = true
 		rt = "use crate::go_slice::Slice;\n"
@@ -209,13 +217,44 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 		rt += sortedSliceCheckRuntime
 		stamp.Provided = append(stamp.Provided, "slices.IsSorted (borrowed scalar order)")
 	}
+	if c.usesSortedSliceComparator {
+		if !c.usesSlicesSort {
+			c.slicesSortProfile()
+		}
+		c.emitGo1263Licenses()
+		rt += sortedSliceComparatorRuntime
+		stamp.Provided = append(stamp.Provided, "slices.IsSortedFunc (Go 1.26.3, exact []string and inline comparator)")
+	}
 	if c.usesOrderedSliceSearch {
 		rt += orderedSliceSearchRuntime
 		stamp.Provided = append(stamp.Provided, "slices.BinarySearch (borrowed scalar lower bound)")
 	}
+	if recordReads {
+		if !c.usesSlicesSort && !c.usesSortedSliceComparator {
+			c.slicesSortProfile()
+		}
+		c.emitGo1263Licenses()
+	}
+	if c.usesRecordBinarySearch {
+		rt += recordBinarySearchRuntime
+		stamp.Provided = append(stamp.Provided, "slices.BinarySearchFunc (Go 1.26.3, lexical flat test record and inline same-type comparator)")
+	}
+	if c.usesRecordSliceExtrema {
+		rt += recordSliceExtremaRuntime
+		stamp.Provided = append(stamp.Provided, "slices.MinFunc/MaxFunc (Go 1.26.3, lexical flat test record and inline comparator)")
+	}
 	if c.usesSlicesPredicate {
 		rt += slicesPredicateRuntime
 		stamp.Provided = append(stamp.Provided, "slices.IndexFunc/ContainsFunc (live builtin scalar slices; inline or nil predicate)")
+	}
+	if c.usesSlicesDeleteFunc {
+		c.recordSlicesDeleteFuncProfile()
+		rt += slicesDeleteFuncRuntime
+		stamp.Provided = append(stamp.Provided, "slices.DeleteFunc (Go 1.26.3, exact []int and inline predicate)")
+	}
+	if compactInts {
+		rt += slicesCompactRuntime
+		stamp.Provided = append(stamp.Provided, "slices.Compact (Go 1.26.3, exact []int live adjacent compaction)")
 	}
 	data, err := json.Marshal(stamp)
 	if err != nil {

@@ -1,0 +1,54 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"strings"
+)
+
+const separator byte = ';'
+const marker = "halt"
+
+func scannerFor(text string) *bufio.Scanner {
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	split := func(raw []byte, atEnd bool) (int, []byte, error) {
+		pos := bytes.IndexByte(raw, separator)
+		if -1 == pos {
+			if !atEnd {
+				return 0, nil, nil
+			}
+			return 0, raw, bufio.ErrFinalToken
+		}
+		if marker == string(raw[:pos]) {
+			return pos + 1, nil, bufio.ErrFinalToken
+		}
+		return pos + 1, raw[:pos], nil
+	}
+	scanner.Split(split)
+	scanner.Buffer(make([]byte, 0, 4), 32)
+	return scanner
+}
+
+func report(label, input string) {
+	scanner := scannerFor(input)
+	tokens := ""
+	for scanner.Scan() {
+		text := scanner.Text()
+		tokens += "[" + text + "]"
+	}
+	nilToken := scanner.Bytes() == nil
+	again := scanner.Scan()
+	stillNil := scanner.Bytes() == nil
+	ok := scanner.Err() == nil
+	fmt.Println(label, "<"+tokens+">", nilToken, again, stillNil, ok)
+}
+
+func main() {
+	report("first", "halt;later")
+	report("middle", "alpha;halt;tail")
+	report("at-eof", "alpha;halt")
+	report("prefix", "halting;good")
+	report("empty-token", ";halt;ignored")
+	report("trailing", "β;")
+}

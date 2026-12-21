@@ -43,7 +43,7 @@ func main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Package{GoPackage: GoPackage{Name: "main"}, Type: pkg, Info: info}
+	p := &Package{GoPackage: GoPackage{Name: "main", ImportPath: "command-line-arguments"}, Type: pkg, Info: info}
 	c := &Compiler{entryFile: &entryFileSelection{}}
 	f := file.Decls[0].(*ast.FuncDecl)
 	fn := info.Defs[f.Name].(*types.Func)
@@ -62,5 +62,29 @@ func main() {
 	}
 	if len(counts) != 2 || counts[types.Typ[types.Int]] != 2 || counts[types.Typ[types.Float64]] != 2 {
 		t.Fatalf("unexpected inferred/explicit specialization census: %v", counts)
+	}
+}
+
+func TestClosedEntrySliceSumGuardPhases(t *testing.T) {
+	c := &Compiler{}
+	for _, check := range []plannedFrontendCheck{plannedBuiltinFallback, plannedNativeOrder, plannedByteCapacity} {
+		if c.plannedFrontendFeatureFor(check, nil) != nil {
+			t.Fatalf("empty graph activated guard %v", check)
+		}
+	}
+	c.plannedClosedSliceSum = true
+	for _, check := range []plannedFrontendCheck{plannedBuiltinFallback, plannedNativeOrder} {
+		f := c.plannedFrontendFeatureFor(check, nil)
+		if f == nil || f.label != closedSliceSumFeature {
+			t.Fatalf("planned typed call lacks front-end guard %v", check)
+		}
+	}
+	if c.plannedFrontendFeatureFor(plannedByteCapacity, nil) != nil {
+		t.Fatal("preflight activated the byte capacity guard before specialization emission")
+	}
+	c.emittedClosedSliceSum = true
+	f := c.plannedFrontendFeatureFor(plannedByteCapacity, nil)
+	if f == nil || f.label != closedSliceSumFeature {
+		t.Fatal("emitted specialization did not activate the byte capacity guard")
 	}
 }

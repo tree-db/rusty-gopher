@@ -131,14 +131,19 @@ fn go_short_dbox_short64(m: u64, e: i32, denorm: bool) -> (u64, i32) {
     (rounded, -k)
 }
 
-fn go_short_dbox_write(out: &mut Vec<u8>, neg: bool, mantissa: u64, power: i32) {
+#[derive(Clone, Copy)]
+enum GoShortestLayout { General, Fixed }
+
+fn go_short_dbox_write(out: &mut Vec<u8>, neg: bool, mantissa: u64, power: i32, layout: GoShortestLayout) {
     use std::io::Write as _;
     if neg { out.push(b'-'); }
     let digits = mantissa.to_string();
     let ds = digits.as_bytes();
     let place = ds.len() as i32 + power;
     let exp = place - 1;
-    if (-4..6).contains(&exp) {
+    // The shortest digits and decimal point are identical in both layouts.
+    // Only general notation switches to an exponent; fixed always pads with zeros.
+    if matches!(layout, GoShortestLayout::Fixed) || (-4..6).contains(&exp) {
         if place <= 0 {
             out.extend_from_slice(b"0.");
             out.extend(std::iter::repeat_n(b'0', (-place) as usize));
@@ -172,10 +177,18 @@ pub(crate) fn append_go_shortest_f32(out: &mut Vec<u8>, x: f32) {
     }
     let (mantissa, power) = if biased == 0 && frac == 0 { (0, 0) }
         else { go_short_dbox_short32(frac | if biased == 0 {0} else {1 << 23}, biased.max(1) - 127 - 23, biased == 0) };
-    go_short_dbox_write(out, neg, mantissa, power);
+    go_short_dbox_write(out, neg, mantissa, power, GoShortestLayout::General);
 }
 
 pub(crate) fn append_go_shortest_f64(out: &mut Vec<u8>, x: f64) {
+    append_go_shortest_f64_layout(out, x, GoShortestLayout::General);
+}
+
+pub(crate) fn append_go_shortest_fixed_f64(out: &mut Vec<u8>, x: f64) {
+    append_go_shortest_f64_layout(out, x, GoShortestLayout::Fixed);
+}
+
+fn append_go_shortest_f64_layout(out: &mut Vec<u8>, x: f64, layout: GoShortestLayout) {
     let bits = x.to_bits();
     let neg = bits >> 63 != 0;
     let biased = ((bits >> 52) & 0x7ff) as i32;
@@ -186,5 +199,5 @@ pub(crate) fn append_go_shortest_f64(out: &mut Vec<u8>, x: f64) {
     }
     let (mantissa, power) = if biased == 0 && frac == 0 { (0, 0) }
         else { go_short_dbox_short64(frac | if biased == 0 {0} else {1 << 52}, biased.max(1) - 1023 - 52, biased == 0) };
-    go_short_dbox_write(out, neg, mantissa, power);
+    go_short_dbox_write(out, neg, mantissa, power, layout);
 }

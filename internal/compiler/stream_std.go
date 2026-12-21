@@ -108,10 +108,29 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	case bufferedWriter:
 		pkg="bufio"
 		method=map[string]string{"Write":"write","WriteByte":"write_byte","Flush":"flush","Buffered":"buffered","Available":"available","Size":"size"}[sig.Name()]
+		if p := e.c.bufioReadFrom; sig.Name() == "ReadFrom" && p != nil && p.calls[call] {
+			method = "read_from_string"
+			if !p.usedAt.IsValid() || call.Pos() < p.usedAt {
+				p.usedAt = call.Pos()
+			}
+			e.markStreamIO(stringReader)
+		}
 	case byteBuffer:
 		pkg = "bytes"
 		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string", "Len": "len",
-			"WriteTo": "write_to_buffer", "Reset": "reset", "WriteRune": "write_rune", "Bytes": "bytes"}[sig.Name()]
+			"WriteTo": "write_to_buffer", "Reset": "reset", "WriteRune": "write_rune", "Bytes": "bytes", "WriteByte": "write_byte"}[sig.Name()]
+		if method == "write_byte" {
+			// The concrete local is already an addressable buffer handle.
+			// Do not admit writes through arbitrary pointers or aliased
+			// byte views, where the allocation and growth are observable.
+			t := sig.Type().(*types.Signature)
+			if e.localByteBuffer(receiver) == nil || e.c.usesByteBufferViews ||
+				t.Recv() == nil || e.readerKind(t.Recv().Type()) != byteBuffer || t.Variadic() ||
+				t.Params().Len() != 1 || !types.Identical(t.Params().At(0).Type(), types.Typ[types.Byte]) ||
+				t.Results().Len() != 1 || !goError(t.Results().At(0).Type()) {
+				e.reject(call, "bytes.Buffer.WriteByte requires an addressable zero local without aliased byte views")
+			}
+		}
 		// An implicit value-local Bytes call otherwise needs the
 		// exclusive terminal-return proof. The exact test consumers of
 		// an immediate live view are separately qualified; typed pointers
@@ -123,9 +142,11 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 			e.c.usesByteBufferLen = true
 		}
 		switch method {
-		case "write", "write_rune", "reset", "write_to_buffer":
+		case "write", "write_byte", "write_rune", "reset", "write_to_buffer":
 			e.noteBufferWrite(call)
 			switch method {
+			case "write_byte":
+				e.c.bufferMutation |= bufferByte
 			case "write_rune":
 				e.c.bufferMutation |= bufferRune
 			case "reset":
@@ -141,7 +162,8 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 		}
 	case stringBuilder:
 		pkg = "strings"
-		method = map[string]string{"Write": "write", "WriteByte": "write_byte", "String": "string", "Grow": "grow"}[sig.Name()]
+		method = map[string]string{"Write": "write", "WriteByte": "write_byte", "String": "string", "Grow": "grow",
+			"WriteString": "write_string", "WriteRune": "write_rune", "Len": "len"}[sig.Name()]
 	case stringReader:
 		pkg = "strings"
 		method = map[string]string{"Read": "read", "ReadAt": "read_at"}[sig.Name()]
@@ -150,6 +172,9 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	}
 	if sig.Pkg() == nil || sig.Pkg().Path() != pkg || method == "" {
 		e.reject(call, "unsupported method on exact standard buffer, builder or string reader")
+	}
+	if kind == stringBuilder && (method == "write_string" || method == "write_rune" || method == "len") {
+		e.c.usesStringBuilderText = true
 	}
 	if kind == stringBuilder && method == "grow" {
 		e.c.usesStringBuilderGrow = true
@@ -168,6 +193,10 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 }
 
 func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []string) {
+	readFrom := c.bufioReadFrom
+	if readFrom != nil && readFrom.usedAt.IsValid() && !c.bufioReadFromCapacityPrivate() {
+		c.bad(readFrom.usedAt, "unsupported", bufioReadFromFeature+" requires the capacity-private bytes.Buffer runtime")
+	}
 	if c.usesByteBuffer {
 		buffer := byteBufferRuntime
 		if c.usesByteBufferViews {
@@ -208,6 +237,12 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 		}
 		extra, methods := c.emitBufferMutation()
 		provided = append(provided, methods...)
+		if readFrom != nil && readFrom.sinkUsed {
+			buffer += bufioReadFromSinkRuntime
+		}
+		if readFrom != nil && readFrom.usedAt.IsValid() {
+			buffer += bufioReadFromAppendRuntime
+		}
 		rt = append(rt, []byte(buffer+extra)...)
 	}
 	if c.usesStringBuilder {
@@ -222,6 +257,10 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 			provided = append(provided, "strings.Builder.Grow (reserved bytes, not exact allocator capacity)")
 			c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], []byte(stringBuilderReserveRuntime)...)
 		}
+		if c.usesStringBuilderText {
+			rt = append(rt, []byte(stringBuilderTextRuntime)...)
+			provided = append(provided, "strings.Builder.WriteString, WriteRune, Len")
+		}
 		if c.usesStringBuilderByte {
 			rt = append(rt, []byte(stringBuilderByteRuntime)...)
 			provided = append(provided, "strings.Builder.WriteByte")
@@ -230,6 +269,15 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 	if c.usesStringReader {
 		rt = append(rt, []byte(stringReaderRuntime)...)
 		provided = append(provided, "strings.NewReader (Read, ReadAt)")
+		if len(c.exampleCopyStringReaders) != 0 {
+			rt = append(rt, exampleCopyStringReaderRuntime...)
+			provided = append(provided, exampleCopyStringReaderFeature)
+		}
+	}
+	if c.usesBuilderFanout {
+		c.checkBuilderFanoutSources()
+		rt = append(rt, []byte(builderFanoutRuntime)...)
+		provided = append(provided, "io.MultiWriter and io.Copy (closed local strings.Builder fan-out)")
 	}
 	return rt, provided
 }

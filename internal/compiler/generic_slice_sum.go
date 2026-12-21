@@ -6,11 +6,14 @@ import (
 	"go/types"
 )
 
+const closedSliceSumFeature = "closed generic numeric slice sum"
+
 // closedEntrySliceSumDecl proves a scalar, read-only range fold, not an
 // externally callable generic ABI. The original emitter retains normal range
 // evaluation, sequential assignment and the concrete Go arithmetic operator.
 func (c *Compiler) closedEntrySliceSumDecl(p *Package, f *ast.FuncDecl, sig *types.Signature) bool {
-	if c.entryFile == nil || p.Name != "main" || f.Recv != nil || f.Body == nil || len(f.Body.List) != 3 ||
+	if c.entryFile == nil || c.rustLayout != nil || p.ImportPath != "command-line-arguments" || p.Name != "main" ||
+		f.Recv != nil || f.Body == nil || len(f.Body.List) != 3 ||
 		sig.Variadic() || sig.TypeParams().Len() != 1 || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
 		f.Type.TypeParams == nil || len(f.Type.TypeParams.List) != 1 {
 		return false

@@ -24,3 +24,17 @@ Scanner state transitions and the unchanged upstream Example are based on the
 [Go 1.26.3 standard library](https://github.com/golang/go/tree/go1.26.3/src/bufio),
 copyright the Go Authors, under the
 [Go BSD license](https://github.com/golang/go/blob/go1.26.3/LICENSE).
+
+## Native ScanWords and the original word counter
+
+```sh
+python3 -I scripts/verify/scanner/verify-words.py /tmp/rusty-gopher /tmp/rg-scanner-words-new
+```
+
+This separately replays the untouched stock `ExampleScanner_words`, including
+the original exact stderr statement, plus the previously supported
+`ExampleScanner_Bytes` as a control. In both Go-free Rust profiles a successful
+in-memory reader exercises the same words and byte-slice capacities as Go with
+12 small initial buffers, all Unicode whitespace classes, ordinary codepoints
+which must not split a word, and the shared token view vs copied text.
+It adds one original output-example result, not full bufio package coverage.

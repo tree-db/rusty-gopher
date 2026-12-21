@@ -102,7 +102,7 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 				direct[id] = true
 			}
 		case *ast.AssignStmt:
-			if e.c.privateIntSnapshotDecls[x] {
+			if e.c.privateIntSnapshotDecls[x] || e.scannerDelimiters != nil && e.scannerDelimiters.declarations[x] {
 				return false
 			}
 			if x.Tok == token.DEFINE && len(x.Lhs) == 1 && len(x.Rhs) == 1 {

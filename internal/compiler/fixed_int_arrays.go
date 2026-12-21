@@ -65,8 +65,14 @@ func (c *Compiler) collectFixedIntArrayOrder() {
 				if c.fixedIntArrayOrder {
 					return false
 				}
-				if x, ok := n.(ast.Expr); ok && fixedIntArrayRank(p.Info.TypeOf(x)) > 1 {
-					c.fixedIntArrayOrder = true
+				if x, ok := n.(ast.Expr); ok {
+					rank := fixedIntArrayRank(p.Info.TypeOf(x))
+					// Readable admission also adds standalone rank-one
+					// locals. Pair that mode with the existing order checks
+					// even when no array is printed; keep legacy unchanged.
+					if rank > 1 || rank == 1 && c.rustLayout != nil {
+						c.fixedIntArrayOrder = true
+					}
 				}
 				if s, ok := n.(*ast.ExprStmt); ok && !test && c.fixedIntArrayPrintStmt(p, s) != nil {
 					c.fixedIntArrayOrder = true
