@@ -281,6 +281,83 @@
           "wrapping_shl"
         ]
       }
+    },
+    {
+      "path": "src/internal/types/testdata/check/methodsets.go",
+      "git_blob": "5b3e4a296ca8c3b93f29bd80b205b4447babae1b",
+      "sha256": "b874f4e9a343dbc14216c4ef7ec35dfdd769ab2cf028e723de74bb5c7d0ddc2e",
+      "spec_sections": [
+        "Method_sets",
+        "Method_expressions",
+        "Calls"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "reject-original",
+        "required_diagnostic_spans": [
+          {
+            "line": 32,
+            "column": 10,
+            "contains": "invalid method expression T0.p0 (needs pointer receiver (*T0).p0)"
+          },
+          {
+            "line": 43,
+            "column": 19,
+            "contains": "invalid method expression T3.p0 (needs pointer receiver (*T3).p0)"
+          },
+          {
+            "line": 138,
+            "column": 19,
+            "contains": "cannot call pointer method p0 on T0"
+          },
+          {
+            "line": 199,
+            "column": 12,
+            "contains": "type *error is pointer to interface, not interface"
+          }
+        ]
+      }
+    },
+    {
+      "path": "src/internal/types/testdata/fixedbugs/issue51503.go",
+      "git_blob": "90a4256229a3b81d1bb1114601ce2f1567ba69d7",
+      "sha256": "b13eb6a97ac12d15eb966e4a0f3c35b4b3b946016a3d9ab788f03d4c747bce38",
+      "spec_sections": [
+        "Declarations_and_scope",
+        "Method_declarations",
+        "Type_parameter_declarations"
+      ],
+      "go_checker_expect": "diagnostics",
+      "checker_flags": [],
+      "go_build_directives": [],
+      "cli": {
+        "mode": "reject-original",
+        "required_diagnostic_spans": [
+          {
+            "line": 14,
+            "column": 7,
+            "contains": "r redeclared in this block"
+          },
+          {
+            "line": 14,
+            "column": 38,
+            "contains": "other declaration of r",
+            "related": true
+          },
+          {
+            "line": 23,
+            "column": 10,
+            "contains": "cannot use a type parameter as constraint"
+          },
+          {
+            "line": 26,
+            "column": 10,
+            "contains": "cannot use a type parameter as constraint"
+          }
+        ]
+      }
     }
   ]
 }

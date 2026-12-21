@@ -1,0 +1,18 @@
+{
+  "schema": "rusty-gopher-go-testdir-cohort/v1",
+  "version": "go1.26.3",
+  "target": "linux/amd64",
+  "standard_go_recipe": "cmd/internal/testdir Test/<filename> plain // run (no directive flags, args, subdir cases, or build constraints)",
+  "goroot_license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_harness_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "cases": [
+    {
+      "name": "utf.go",
+      "role": "selected",
+      "directive": "run",
+      "sha256": "9195b0299fbe5c193c2c03c536dff233d33e4e6b675b9f3d2bde4f2e3a35627c",
+      "output_sha256": null
+    }
+  ],
+  "cohort": "Independent predeclared utf.go feasibility probe (not #393 or #391 numerator)"
+}

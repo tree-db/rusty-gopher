@@ -373,6 +373,11 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 		i++
 		if i < len(f) && arg < len(n.Args) {
 			t := e.p.Info.TypeOf(n.Args[arg])
+			if f[i] == ' ' && i+1 < len(f) && f[i+1] == 'x' && goBytes(t) {
+				i++
+				arg++
+				continue
+			}
 			if f[i] == '#' && i+1 < len(f) && f[i+1] == 'v' &&
 				(types.Identical(t, types.Typ[types.String]) || testStringSlice(t)) {
 				i++

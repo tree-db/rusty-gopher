@@ -1,0 +1,43 @@
+package jsonparser
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"testing"
+)
+
+// Separate observer; never included in the translator's package.
+func TestProbe(t *testing.T) {
+	in, err := os.Open(os.Getenv("DECIMAL_TAPE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	out, err := os.Create(os.Getenv("DECIMAL_OBSERVED"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := bufio.NewWriter(out)
+	s := bufio.NewScanner(in)
+	for s.Scan() {
+		b, err := hex.DecodeString(s.Text())
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, ok, overflow := parseInt(b)
+		if _, err := fmt.Fprintf(w, "%d %t %t\n", v, ok, overflow); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
