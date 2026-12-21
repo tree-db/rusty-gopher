@@ -1,0 +1,24 @@
+package main
+
+import "fmt"
+
+func scale[T any](n int) int {
+	return func() int { return func() int { return n + 1 }() * 3 }()
+}
+
+func main() {
+	n := 6
+	first := scale[bool](n)
+	lower := func() bool { return func() int { return n + 1 }() < 8 }()
+	part := "rain"
+	firstText := func() string { return "weather: " + part }()
+	n += 2
+	second := scale[string](n)
+	upper := func() bool { return func() int { return n + 1 }() < 8 }()
+	part = "雪"
+	text := func() string { return "weather: " + part }()
+	fmt.Println(first, lower)
+	fmt.Println(second, upper)
+	fmt.Println(firstText)
+	fmt.Println(text)
+}

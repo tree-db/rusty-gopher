@@ -485,6 +485,10 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 					break
 				}
 			}
+			if value, _ := immediateScalarValue(p, q, nil, immediateScalarResultDepth); value != nil {
+				// The nested body has the same read-only proof as the emitter.
+				return false
+			}
 			if !p.Info.Types[q.Fun].IsType() {
 				c.bad(q.Pos(), "unsupported", "calls inside generic function bodies are not lowered")
 			}
