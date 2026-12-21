@@ -1966,6 +1966,89 @@ jobs:
             ${{ runner.temp }}/gbe-original-readable-arrays/replay/generated/
           retention-days: 14
           if-no-files-found: error
+      - name: Prepare scoped serial Go pipeline provenance
+        id: prepare_serial_pipeline
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$(mktemp -d "$RUNNER_TEMP/serial-pipeline-proof.XXXXXXXX")"
+          printf 'evidence=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          revision="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          sha256sum "$RUNNER_TEMP/go2rust" >"$evidence/compiler.sha256"
+          read -r compiler_sha _ <"$evidence/compiler.sha256"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          printf 'repository=golang/website\nexpected_revision=eaf4e1aa02a736d035f64e9a0449cace03bc407f\n' >>"$evidence/PROVENANCE.txt"
+          license_blob="$(git rev-parse "$revision:oracle/entry-file/LICENSE-Go-Website")"
+          test "$license_blob" = 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4
+          git cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          test "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" = "$license_blob"
+          printf 'license_git_blob=%s\n' "$license_blob" >>"$evidence/PROVENANCE.txt"
+      - name: Check out the pinned serial Go pipeline examples
+        id: checkout_serial_pipeline
+        if: ${{ !cancelled() && steps.prepare_serial_pipeline.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: golang/website
+          ref: eaf4e1aa02a736d035f64e9a0449cace03bc407f
+          path: .ci-inputs/go-serial-pipeline-positive
+          persist-credentials: false
+          sparse-checkout: _content/blog/pipelines
+      - name: Replay unchanged scoped serial pipelines and existing fan-in
+        id: verify_serial_pipeline
+        if: ${{ !cancelled() && steps.prepare_serial_pipeline.outcome == 'success' && steps.checkout_serial_pipeline.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        env:
+          SERIAL_EVIDENCE: ${{ steps.prepare_serial_pipeline.outputs.evidence }}
+        run: |
+          set -euo pipefail
+          set +e
+          (
+            set -euo pipefail
+            scratch="$(mktemp -d "$RUNNER_TEMP/serial-pipeline-work.XXXXXXXX")"
+            trap 'rm -rf -- "$scratch"' EXIT
+            mkdir -- "$scratch/tmp"
+            export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+            checkout=".ci-inputs/go-serial-pipeline-positive"
+            revision="$(git -C "$checkout" rev-parse HEAD)"
+            printf 'actual_revision=%s\n' "$revision" >"$SERIAL_EVIDENCE/upstream.txt"
+            test "$revision" = eaf4e1aa02a736d035f64e9a0449cace03bc407f
+            go_bin="$(command -v go)"
+            rust_root="$(rustc --print sysroot)"
+            python3 -IB scripts/verify/verify-serial-int-pipeline.py \
+              --compiler "$RUNNER_TEMP/go2rust" --go "$go_bin" --rust-bin "$rust_root/bin" \
+              --upstream "$checkout/_content/blog/pipelines" --tmp "$scratch/work" \
+              --evidence "$SERIAL_EVIDENCE/replay"
+          ) >"$SERIAL_EVIDENCE/verifier.stdout" 2>"$SERIAL_EVIDENCE/verifier.stderr"
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" >"$SERIAL_EVIDENCE/verifier.status"
+          cat -- "$SERIAL_EVIDENCE/verifier.stdout"
+          cat -- "$SERIAL_EVIDENCE/verifier.stderr" >&2
+          exit "$rc"
+      - name: Record scoped serial pipeline step outcomes
+        if: ${{ !cancelled() && steps.prepare_serial_pipeline.outputs.evidence != '' }}
+        shell: bash
+        env:
+          SERIAL_EVIDENCE: ${{ steps.prepare_serial_pipeline.outputs.evidence }}
+          BUILD_OUTCOME: ${{ steps.build_go_compiler.outcome }}
+          PREPARE_OUTCOME: ${{ steps.prepare_serial_pipeline.outcome }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout_serial_pipeline.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify_serial_pipeline.outcome }}
+        run: |
+          printf 'compiler=%s\nprepare=%s\ncheckout=%s\nreplay=%s\n' \
+            "$BUILD_OUTCOME" "$PREPARE_OUTCOME" "$CHECKOUT_OUTCOME" "$VERIFY_OUTCOME" >"$SERIAL_EVIDENCE/steps.txt"
+      - name: Archive scoped serial pipeline receipts and safe generated Rust
+        if: ${{ !cancelled() && steps.prepare_serial_pipeline.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: serial-pipeline-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.prepare_serial_pipeline.outputs.evidence }}
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay the unchanged Zyedidia Stack stdout Example
         id: verify_zyedidia_stack_original_example
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
