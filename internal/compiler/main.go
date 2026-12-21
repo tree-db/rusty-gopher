@@ -378,6 +378,9 @@ type Compiler struct {
 	usesStringBuilderByte    bool
 	usesStringBuilderText    bool
 	localStringBuilders      map[*types.Var]bool
+	builderFanoutDecls       map[*ast.AssignStmt]*builderFanoutPlan
+	builderFanoutCopies      map[*ast.CallExpr]*builderFanoutPlan
+	usesBuilderFanout       bool
 	stringBuilderOrder       bool
 	usesRangeSafeScalarCalls bool
 
@@ -4717,6 +4720,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.recursiveAnyPrintln(n); out != "" {
 			return out
 		}
+		if out := e.examplePrintOneString(n); out != "" {
+			return out
+		}
 		if out := e.examplePrintf(n); out != "" {
 			return out
 		}
@@ -4790,6 +4796,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return ""
 		}
 		if code, ok := e.defineLocalStringBuilder(n); ok {
+			return code
+		}
+		if code := e.defineBuilderFanout(n); code != "" {
 			return code
 		}
 		if len(n.Lhs) == 1 && len(n.Rhs) == 1 && n.Tok == token.DEFINE {
@@ -5843,6 +5852,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
 	c.collectExampleWriteStrings()
 	c.collectExampleCopyStringReaders()
