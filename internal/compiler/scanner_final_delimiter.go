@@ -10,9 +10,15 @@ import (
 
 const scannerFinalDelimiterFeature = "bufio.Scanner.Split (proved byte delimiter and final token)"
 
+type scannerDelimiterSpec struct {
+	delimiter   byte
+	stop        string
+	stopAtMatch bool
+}
+
 type scannerDelimiterPlan struct {
 	declarations map[*ast.AssignStmt]bool
-	splits       map[*ast.CallExpr]byte
+	splits       map[*ast.CallExpr]scannerDelimiterSpec
 }
 
 // A split literal may be replaced by its delimiter descriptor only when
@@ -25,8 +31,8 @@ func (e Emitter) planScannerDelimiters(body *ast.BlockStmt) *scannerDelimiterPla
 	}
 	info := e.p.Info
 	type declaration struct {
-		stmt      *ast.AssignStmt
-		delimiter byte
+		stmt *ast.AssignStmt
+		spec scannerDelimiterSpec
 	}
 	candidates := map[*types.Var]declaration{}
 	for _, stmt := range body.List {
@@ -41,7 +47,9 @@ func (e Emitter) planScannerDelimiters(body *ast.BlockStmt) *scannerDelimiterPla
 			continue
 		}
 		if delimiter, known := e.scannerFinalDelimiter(f); known {
-			candidates[v] = declaration{a, delimiter}
+			candidates[v] = declaration{a, scannerDelimiterSpec{delimiter: delimiter}}
+		} else if spec, known := e.scannerDelimiterStop(f); known {
+			candidates[v] = declaration{a, spec}
 		}
 	}
 	if len(candidates) == 0 {
@@ -92,11 +100,11 @@ func (e Emitter) planScannerDelimiters(body *ast.BlockStmt) *scannerDelimiterPla
 		if plan == nil {
 			plan = &scannerDelimiterPlan{
 				declarations: make(map[*ast.AssignStmt]bool),
-				splits:       make(map[*ast.CallExpr]byte),
+				splits:       make(map[*ast.CallExpr]scannerDelimiterSpec),
 			}
 		}
 		plan.declarations[d.stmt] = true
-		plan.splits[n] = d.delimiter
+		plan.splits[n] = d.spec
 	}
 	return plan
 }
@@ -117,6 +125,33 @@ func scannerSplitIf(stmt ast.Stmt) *ast.IfStmt {
 	return nil
 }
 
+func (e Emitter) scannerDelimiterInputs(f *ast.FuncLit) (*types.Var, *types.Var) {
+	sig, _ := e.p.Info.TypeOf(f).(*types.Signature)
+	bytes := types.NewSlice(types.Typ[types.Uint8])
+	if sig == nil || sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 3 ||
+		!types.Identical(sig.Params().At(0).Type(), bytes) || !types.Identical(sig.Params().At(1).Type(), types.Typ[types.Bool]) ||
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) ||
+		!types.Identical(sig.Results().At(1).Type(), bytes) || !goError(sig.Results().At(2).Type()) {
+		return nil, nil
+	}
+	return sig.Params().At(0), sig.Params().At(1)
+}
+
+func (e Emitter) scannerStockFinalToken(x ast.Expr) bool {
+	info := e.p.Info
+	sel, ok := ast.Unparen(x).(*ast.SelectorExpr)
+	if !ok || info.Selections[sel] != nil {
+		return false
+	}
+	id, _ := ast.Unparen(sel.X).(*ast.Ident)
+	pkg, _ := info.Uses[id].(*types.PkgName)
+	if pkg == nil || pkg.Imported().Path() != "bufio" || e.c.pkgs["bufio"] != nil {
+		return false
+	}
+	final := pkg.Imported().Scope().Lookup("ErrFinalToken")
+	return final != nil && info.Uses[sel.Sel] == final
+}
+
 // Recognize the finite read-only protocol, not a function name or a sample
 // input: scan [0,len(data)); consume the first separator while returning the
 // exact live prefix; otherwise wait, or publish the exact final slice once
@@ -124,16 +159,10 @@ func scannerSplitIf(stmt ast.Stmt) *ast.IfStmt {
 // unknown function call, write to the window, or observable capacity use.
 func (e Emitter) scannerFinalDelimiter(f *ast.FuncLit) (byte, bool) {
 	info := e.p.Info
-	sig, _ := info.TypeOf(f).(*types.Signature)
-	bytes := types.NewSlice(types.Typ[types.Uint8])
-	if sig == nil || sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 3 ||
-		!types.Identical(sig.Params().At(0).Type(), bytes) || !types.Identical(sig.Params().At(1).Type(), types.Typ[types.Bool]) ||
-		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) ||
-		!types.Identical(sig.Results().At(1).Type(), bytes) || !goError(sig.Results().At(2).Type()) ||
-		len(f.Body.List) != 3 {
+	data, eof := e.scannerDelimiterInputs(f)
+	if data == nil || len(f.Body.List) != 3 {
 		return 0, false
 	}
-	data, eof := sig.Params().At(0), sig.Params().At(1)
 	use := func(x ast.Expr) types.Object {
 		id, _ := ast.Unparen(x).(*ast.Ident)
 		return info.Uses[id]
@@ -220,16 +249,7 @@ func (e Emitter) scannerFinalDelimiter(f *ast.FuncLit) (byte, bool) {
 	if r == nil || !integer(r[0], 0) || use(r[1]) != data {
 		return 0, false
 	}
-	sel, ok := ast.Unparen(r[2]).(*ast.SelectorExpr)
-	if !ok || info.Selections[sel] != nil {
-		return 0, false
-	}
-	pkg, _ := use(sel.X).(*types.PkgName)
-	if pkg == nil || pkg.Imported().Path() != "bufio" || e.c.pkgs["bufio"] != nil {
-		return 0, false
-	}
-	final := pkg.Imported().Scope().Lookup("ErrFinalToken")
-	return delimiter, final != nil && info.Uses[sel.Sel] == final
+	return delimiter, e.scannerStockFinalToken(r[2])
 }
 
 // Only graphs that actually emit the proved mode change their scanner

@@ -841,6 +841,11 @@ func (c *Compiler) collectGenericCalls() {
 							spec.TestOnly = false
 						}
 						c.genericCalls[call] = spec
+						if gd.callableFactory != nil {
+							// Do not turn on the order guard for an unused
+							// template, or before the direct call is proved.
+							c.scalarCallableFactoryOrder = true
+						}
 					}
 					if id, ok := n.(*ast.Ident); ok {
 						if _, ok := p.Info.Instances[id]; ok && !direct[id] {

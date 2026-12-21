@@ -365,6 +365,7 @@ type Compiler struct {
 	usesScalarPointerIdentity   bool
 	usesScalarPointerDiagnostic bool
 	sliceEndpointOrder         bool
+	scalarCallableFactoryOrder bool
 	scalarPointerHelperOrder    bool
 	usesGenericScalarAddress    bool
 	scalarPointerOrder          bool
@@ -441,6 +442,7 @@ type Compiler struct {
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
 	usesScannerFinalDelimiter bool
+	usesScannerDelimiterStop bool
 	nativeBufioGraph     bool
 	bufioReadFrom        *bufioReadFromPlan
 	byteReaderCapability bool
@@ -515,6 +517,7 @@ type Compiler struct {
 	usesPaddedDecimal               bool
 	usesPaddedHex                   bool
 	usesMap                         bool
+	usesBinary64Map bool
 	usesMapRange, usesSortedMapKeys bool
 	usesSliceLenMapHint, otherReservedMapKey bool
 	sortedMapOrder                  bool
@@ -1744,6 +1747,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return "crate::go_ptr::Ptr<" + e.valueType(el, n) + ">"
 	}
 	if m := e.mapType(t, n); m != nil {
+		if plainBinary64Map(m) != nil {
+			return "crate::go_map::Binary64Map<" + e.valueType(m.Elem(), n) + ">"
+		}
 		return "crate::go_map::Map<" + e.basic(m.Key(), n) + ", " + e.valueType(m.Elem(), n) + ">"
 	}
 	if goError(t) {
@@ -4397,6 +4403,9 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		bind(n.Key, types.Typ[types.Int], "_gri")
 		bind(n.Value, m.Key(), "_grvalue")
 	} else if m := e.loweredMapShape(t); m != nil {
+		if plainBinary64Map(m) != nil {
+			e.reject(n.X, "binary64 map keys are not lowered for range")
+		}
 		if e.globalVar(n.X) != nil {
 			fmt.Fprintf(&b, "let _grange = %s;\n%s: for (_gri,_grvalue) in _grange {\n", e.evalTableRead(n.X), label)
 		} else {
@@ -6642,6 +6651,9 @@ func (c *Compiler) emit() {
 			} else {
 				rt += goMapIgnoredHint
 			}
+		}
+		if c.usesBinary64Map {
+			rt += goBinary64MapRuntime
 		}
 		if c.usesMapClone {
 			rt += goMapCloneRuntime
