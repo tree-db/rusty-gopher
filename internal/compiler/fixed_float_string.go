@@ -8,7 +8,7 @@ import (
 	"go/types"
 )
 
-func fixedFloatArguments(p *Package, n *ast.CallExpr) (int64, bool) {
+func directFixedFloatArguments(p *Package, n *ast.CallExpr) (int64, bool) {
 	if len(n.Args) != 4 || n.Ellipsis.IsValid() {
 		return 0, false
 	}
@@ -19,17 +19,21 @@ func fixedFloatArguments(p *Package, n *ast.CallExpr) (int64, bool) {
 	form, fok := constant.Int64Val(f)
 	nprec, pok := constant.Int64Val(prec)
 	width, bok := constant.Int64Val(bits)
-	return nprec, fok && pok && bok && form == 'f' && width == 64 && nprec >= 0 && nprec <= 32
+	return nprec, fok && pok && bok && form == 'f' && width == 64 && nprec >= -1 && nprec <= 32
 }
 
 func (e Emitter) emitFixedFloatString(n *ast.CallExpr) string {
 	f := e.c.standardImportedFunc(e.p, n)
-	precision, good := fixedFloatArguments(e.p, n)
+	precision, good := directFixedFloatArguments(e.p, n)
 	if f == nil || f.Pkg().Path() != "strconv" || f.Name() != "FormatFloat" ||
 		f.Pkg().Scope().Lookup(f.Name()) != f || !good {
-		e.reject(n, "strconv.FormatFloat requires direct binary64 fixed formatting, constant precision 0..32")
+		e.reject(n, "strconv.FormatFloat requires direct binary64 fixed formatting, constant precision 0..32 or -1 for shortest fixed")
 	}
 	e.markFloat()
+	if precision == -1 {
+		e.c.usesGoShortestFloat, e.c.usesShortestFixedFloatString = true, true
+		return fmt.Sprintf("{ let v:f64=%s; let mut out=Vec::new(); crate::go_string::append_go_shortest_fixed_f64(&mut out, v); crate::go_string::Str::from_vec(out) }", e.eval(n.Args[0], types.Typ[types.Float64]))
+	}
 	e.c.usesFixedFloatString = true
 	return fmt.Sprintf("{ let v:f64=%s; if v.is_nan() { crate::go_string::Str::new(b\"NaN\") } else if v==f64::INFINITY { crate::go_string::Str::new(b\"+Inf\") } else if v==f64::NEG_INFINITY { crate::go_string::Str::new(b\"-Inf\") } else { crate::go_string::Str::new(format!(\"{:.%d}\",v).as_bytes()) } }", e.eval(n.Args[0], types.Typ[types.Float64]), precision)
 }
@@ -101,8 +105,9 @@ func (e Emitter) fixedFloatPureString(x ast.Expr, receiver *types.Var, budget *i
 		if f == nil || f.Pkg().Path() != "strconv" || f.Name() != "FormatFloat" || f.Pkg().Scope().Lookup(f.Name()) != f {
 			return false
 		}
-		_, good := fixedFloatArguments(e.p, v)
-		return good && e.fixedFloatPureNumber(v.Args[0], receiver, budget)
+		precision, good := directFixedFloatArguments(e.p, v)
+		// This is a separate admission surface from a direct FormatFloat call.
+		return good && precision >= 0 && e.fixedFloatPureNumber(v.Args[0], receiver, budget)
 	}
 	return false
 }

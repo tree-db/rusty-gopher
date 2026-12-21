@@ -15,6 +15,7 @@ import (
 type genericSpec struct {
 	open       *openScalarGeneric
 	openType   types.Type
+	mappedCallback *mappedCallbackCall
 	branch     *branchGeneric
 	sliceIndex bool
 	liveSlice  bool
@@ -35,6 +36,8 @@ type genericSpec struct {
 	totalByteIndexPrefix int64
 }
 type genericDecl struct {
+	mappedCallback bool
+	callableFactory *scalarCallableFactory
 	fixedStableUnique *fixedStableUnique
 	closedScalarPointerIdentity bool
 	boundedSelf *ast.CallExpr
@@ -390,6 +393,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	if q := c.openScalarAPI[fn]; q != nil {
 		return &genericDecl{open: q, node: f, pkg: p, origin: sig}
 	}
+	if c.rustLayout == nil && mappedCallbackDecl(p, f, sig) {
+		return &genericDecl{node: f, pkg: p, origin: sig, mappedCallback: true}
+	}
 	if q := openLiveSliceDecl(p, f, sig); q != nil {
 		c.openLiveSliceOrder = true
 		return &genericDecl{node: f, pkg: p, origin: sig, liveSlice: q}
@@ -403,6 +409,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	}
 	if closedSliceIndexDecl(p, f, sig) {
 		return &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, sliceIndex: true}
+	}
+	if factory := scalarCallableFactoryDecl(p, f, sig); factory != nil {
+		return &genericDecl{node: f, pkg: p, origin: sig, specs: map[string]*genericSpec{}, callableFactory: factory}
 	}
 	if op := scalarPointerHelperDecl(p, f, sig); op != 0 {
 		c.usesGenericScalarAddress = true
@@ -484,6 +493,10 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 					ordinaryCalls[id] = true
 					break
 				}
+			}
+			if value, _ := immediateScalarValue(p, q, nil, immediateScalarResultDepth); value != nil {
+				// The nested body has the same read-only proof as the emitter.
+				return false
 			}
 			if !p.Info.Types[q.Fun].IsType() {
 				c.bad(q.Pos(), "unsupported", "calls inside generic function bodies are not lowered")
@@ -577,6 +590,7 @@ func (c *Compiler) collectGenericCalls() {
 	c.genericDecls = map[*ast.FuncDecl]*genericDecl{}
 	decls := map[*types.Func]*genericDecl{}
 	c.genericCalls = map[*ast.CallExpr]*genericSpec{}
+	hasCallableFactory := false
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		for _, file := range p.Files {
@@ -586,6 +600,7 @@ func (c *Compiler) collectGenericCalls() {
 					continue
 				}
 				def := c.initGenericDecl(p, f)
+				hasCallableFactory = hasCallableFactory || def.callableFactory != nil
 				c.genericDecls[f] = def
 				decls[p.Info.Defs[f.Name].(*types.Func)] = def
 			}
@@ -600,7 +615,14 @@ func (c *Compiler) collectGenericCalls() {
 					continue
 				}
 				direct := map[*ast.Ident]bool{}
+				var callableUses *scalarCallableUses
+				if hasCallableFactory {
+					callableUses = &scalarCallableUses{next: map[*ast.CallExpr]*ast.CallExpr{}, scheduled: map[*ast.CallExpr]bool{}}
+				}
 				ast.Inspect(d, func(n ast.Node) bool {
+					if callableUses != nil {
+						callableUses.observe(n)
+					}
 					if r, ok := n.(*ast.RangeStmt); ok {
 						if slice := c.sliceDirectRanges[r]; slice != nil {
 							direct[slice.ident] = true
@@ -668,7 +690,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.fixedStableUnique != nil || gd.closedScalarPointerIdentity || c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
+								if gd := decls[fn]; gd != nil && (gd.fixedStableUnique != nil || gd.closedScalarPointerIdentity || c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.mappedCallback || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
 									id = q
 								}
 							}
@@ -697,6 +719,11 @@ func (c *Compiler) collectGenericCalls() {
 						}
 						if gd != nil && gd.open != nil {
 							c.bindOpenScalar(p, call, id, gd, instance)
+							direct[id] = true
+							return true
+						}
+						if gd != nil && gd.mappedCallback {
+							c.bindMappedCallback(p, call, id, gd, instance)
 							direct[id] = true
 							return true
 						}
@@ -729,6 +756,9 @@ func (c *Compiler) collectGenericCalls() {
 							c.bad(id.Pos(), "unsupported", "generic calls require a selected private function in the same Go package")
 						}
 						direct[id] = true
+						if g := gd.callableFactory; g != nil && !callableUses.complete(p.Info, call, g) {
+							c.bad(call.Pos(), "unsupported", "private scalar callable factory requires a complete immediate zero-argument call chain")
+						}
 						if plan := gd.fixedStableUnique; plan != nil {
 							caller, ok := d.(*ast.FuncDecl)
 							if !ok || len(call.Args) != 1 || instance.TypeArgs.Len() != 1 ||
@@ -821,6 +851,11 @@ func (c *Compiler) collectGenericCalls() {
 							spec.TestOnly = false
 						}
 						c.genericCalls[call] = spec
+						if gd.callableFactory != nil {
+							// Do not turn on the order guard for an unused
+							// template, or before the direct call is proved.
+							c.scalarCallableFactoryOrder = true
+						}
 					}
 					if id, ok := n.(*ast.Ident); ok {
 						if _, ok := p.Info.Instances[id]; ok && !direct[id] {
@@ -942,6 +977,9 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	})
 	q.Info = &info
 	e.p = &q
+	if plan := d.callableFactory; plan != nil {
+		return e.emitScalarCallableFactory(plan, s.Symbol), true
+	}
 	return e.fun(d.node)
 }
 func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
@@ -950,6 +988,9 @@ func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
 	}
 	if s.eagerPush != nil {
 		return e.emitEagerPush(n, s)
+	}
+	if s.mappedCallback != nil {
+		return e.emitMappedCallback(n, s)
 	}
 	if s.liveSlice {
 		return e.emitOpenLiveSliceCall(n, s)

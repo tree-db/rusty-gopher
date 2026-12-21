@@ -6,13 +6,19 @@ const (
 	bufferRune bufferMutation = 1 << iota
 	bufferReset
 	bufferTransfer
+	bufferByte
 )
 
 func (c *Compiler) emitBufferMutation() (string, []string) {
 	var rt string
 	var methods []string
-	if !c.usesByteBufferViews && c.bufferMutation&(bufferRune|bufferTransfer) != 0 {
+	readFrom := c.bufioReadFrom != nil && c.bufioReadFrom.usedAt.IsValid()
+	if !c.usesByteBufferViews && (c.bufferMutation&(bufferRune|bufferTransfer|bufferByte) != 0 || readFrom) {
 		rt += bufferAppendBorrowed
+	}
+	if c.bufferMutation&bufferByte != 0 {
+		rt += bufferWriteByteRuntime
+		methods = append(methods, "bytes.Buffer.WriteByte (capacity-private zero local)")
 	}
 	if c.bufferMutation&bufferRune != 0 {
 		if c.usesByteBufferViews {
@@ -54,6 +60,15 @@ fn append_buffer_bytes(b: &mut BufferState, bytes: &[u8]) {
         b.off = 0;
     }
     b.data.extend_from_slice(bytes);
+}
+`
+
+const bufferWriteByteRuntime = `
+impl BytesBuffer {
+    pub fn write_byte(&self, value: u8) -> GError {
+        self.0.with_mut(|b| append_buffer_bytes(b, &[value]));
+        None
+    }
 }
 `
 

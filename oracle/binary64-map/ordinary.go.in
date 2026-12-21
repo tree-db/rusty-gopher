@@ -1,0 +1,57 @@
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func main() {
+	m := make(map[float64]int)
+	alias := m
+	pos := 0.0
+	neg := -pos
+	positive := math.IsInf(1.0/pos, 1)
+	negative := math.IsInf(1.0/neg, -1)
+	fmt.Println("signed-zero inputs", positive, negative)
+	m[pos] = 11
+	alias[neg] = 22
+	nzeros := len(m)
+	z1, ok := m[pos]
+	z2 := m[neg]
+	fmt.Println("zero key", nzeros, z1, z2, ok)
+
+	nan := math.NaN()
+	m[nan] = 31
+	alias[nan] = 32
+	before := len(m)
+	value, found := alias[nan]
+	delete(alias, nan)
+	after := len(m)
+	fmt.Println("nan", before, value, found, after)
+
+	delete(alias, neg)
+	numericRemoved := len(m)
+	m[1.5] = 44
+	alias[-1.5] = 55
+	left := m[1.5]
+	right := m[-1.5]
+	n := len(m)
+	clear(alias)
+	allCleared := len(m)
+	throughAlias := len(alias)
+	remainsAllocated := m != nil
+	fmt.Println("clear", numericRemoved, left, right, n, allCleared, throughAlias, remainsAllocated)
+
+	m[neg] = 13
+	again := alias[pos]
+	nagain := len(m)
+	var uninitialized map[float64]int
+	clear(uninitialized)
+	nnil := len(uninitialized)
+	shouldBeNil := uninitialized == nil
+	fmt.Println("reuse and nil", again, nagain, nnil, shouldBeNil)
+
+	text := map[float64]string{-2.0: "two"}
+	word := text[-2.0]
+	fmt.Println("scalar value", word)
+}

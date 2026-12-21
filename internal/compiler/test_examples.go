@@ -333,7 +333,7 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 	}
 	if e.p.rebuiltFmt != nil {
 		if !rebuiltFmtPrintfArguments(e.p.Info, n) {
-			e.reject(n, "rebuilt fmt Example supports only scoped %b/%d integer arguments")
+			e.reject(n, "rebuilt fmt Example supports scoped %b/%d integers and bare %v on builtin uint32, uint64 and their ordinary slices")
 		}
 		return "crate::go_example::append(&" + e.formatBytes(n, true) + ");\n"
 	}
