@@ -195,7 +195,7 @@ func (c *Compiler) bindScalarPointerHelper(p *Package, call *ast.CallExpr, id *a
 	// non-indirect fields on the same read-only test row are admitted.
 	if decl.scalarPointer == scalarPointerFallback && p.Info.Types[call.Args[1]].Value == nil &&
 		!c.stableScalarPointerTestFallback(p, call) {
-		c.bad(call.Args[1].Pos(), "unsupported", scalarPointerHelperFeature+" require a constant or checked same-row scalar fallback")
+		c.bad(call.Args[1].Pos(), "unsupported", scalarPointerHelperFeature+" require a constant scalar fallback")
 	}
 	c.genericCalls[call] = &genericSpec{
 		Package: decl.pkg.ImportPath, Symbol: name(decl.node.Name.Name),
