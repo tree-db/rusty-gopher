@@ -361,6 +361,11 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 	case "io.NewSectionReader":
 		adapter = "new_section_reader"
 	case "io.Copy", "io.CopyBuffer":
+		if f.Name() == "Copy" {
+			if out := e.emitBuilderFanoutCopy(n); out != "" {
+				return out, true
+			}
+		}
 		return e.emitCopyBuffer(n, f), true
 	case "io.ReadFull":
 		adapter = "read_full"

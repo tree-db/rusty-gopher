@@ -2352,6 +2352,174 @@ jobs:
             ${{ steps.prepare_named_scalar_worker.outputs.evidence }}/named-worker.json
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged stock io.MultiWriter and typed local Builder fan-out
+        id: verify_stock_io_multiwriter_builder_fanout
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          proof="$RUNNER_TEMP/stock-io-multiwriter-builder-fanout-proof"
+          driver="$RUNNER_TEMP/stock-io-multiwriter-builder-fanout-driver"
+          evidence="$RUNNER_TEMP/stock-io-multiwriter-builder-fanout-evidence"
+          mkdir -- "$driver" "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          test "$revision" = "$GITHUB_SHA"
+          compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          license_path=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse "$revision:$license_path")"
+          test "$license_blob" = 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4
+          git --no-replace-objects cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          test "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" = "$license_blob"
+          test "$(wc -c <"$evidence/LICENSE-Go-Website")" -eq 1453
+          license_sha="$(sha256sum "$evidence/LICENSE-Go-Website" | cut -d ' ' -f 1)"
+          test "$license_sha" = 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_tree_path=%s\nlicense_git_blob=%s\nlicense_sha256=%s\n' \
+            "$license_path" "$license_blob" "$license_sha" >>"$evidence/PROVENANCE.txt"
+          rc=0
+          python3 -IB scripts/verify/verify-stock-io-multiwriter.py "$compiler" "$proof" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB - "$proof" "$driver" "$evidence" >"$evidence/RETENTION.json" <<'PY' || retention_rc=$?
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          import sys
+
+          proof, driver, evidence = map(Path, sys.argv[1:])
+          max_files, max_file_bytes, max_bytes = 160, 1024 * 1024, 6 * 1024 * 1024
+          files, problems = [], []
+          total, omitted = 0, 0
+
+          def keep(root, source, relative, identity=None):
+              global total, omitted
+              if source.is_symlink() or not source.is_file():
+                  return
+              if source.resolve() != root.resolve() / source.relative_to(root):
+                  omitted += 1
+                  return
+              size = source.stat().st_size
+              if len(files) >= max_files or size > max_file_bytes or total + size > max_bytes:
+                  omitted += 1
+                  return
+              content = source.read_bytes()
+              if len(content) > max_file_bytes or total + len(content) > max_bytes:
+                  omitted += 1
+                  return
+              digest = sha256(content).hexdigest()
+              if identity is not None and (len(content), digest) != identity:
+                  problems.append("snapshot bytes changed: " + relative.as_posix())
+                  return
+              target = evidence / relative
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(content)
+              total += len(content)
+              files.append({"path": relative.as_posix(), "bytes": len(content), "sha256": digest})
+
+          for name in ("verifier.stdout", "verifier.stderr", "verifier.exit-status"):
+              keep(driver, driver / name, Path(name))
+          keep(proof, proof / "receipt.json", Path("receipt.json"))
+          expected = {"receipt.json", "verifier.stdout", "verifier.stderr", "verifier.exit-status"}
+          labels = ["go-stock-canonical"]
+          metadata = ("Cargo.toml", "Cargo.lock", "go2rust-manifest.json",
+                      "go2rust-test-selection.json", "go2rust-stdlib-adapters.json")
+          cases = ("stock", "control")
+          for case in cases:
+              labels.append(f"go-{case}-selected")
+              for profile in ("debug", "release"):
+                  labels.extend((f"rust-{case}-{profile}-listing", f"rust-{case}-{profile}"))
+          for label in labels:
+              for suffix in ("stdout", "stderr"):
+                  name = f"{label}.{suffix}"
+                  keep(proof, proof / name, Path("streams") / name)
+                  expected.add("streams/" + name)
+
+          for case in cases:
+              index = f"{case}-generated.json"
+              expected.update((index, *(f"{case}/{name}" for name in metadata)))
+              keep(proof, proof / index, Path(index))
+              record = evidence / index
+              if not record.is_file():
+                  continue
+              rows = json.loads(record.read_bytes())
+              if not isinstance(rows, list) or len(rows) > 128:
+                  problems.append("unexpected snapshot inventory size: " + case)
+                  continue
+              checked = set()
+              snapshot = proof / (case + "-generated")
+              if snapshot.is_symlink() or not snapshot.is_dir():
+                  problems.append("not a regular named snapshot: " + case)
+                  continue
+              for row in rows:
+                  if not isinstance(row, dict) or set(row) != {"path", "bytes", "sha256"}:
+                      problems.append("unexpected snapshot inventory row: " + case)
+                      continue
+                  if (not isinstance(row["path"], str) or not isinstance(row["bytes"], int) or
+                          not isinstance(row["sha256"], str) or not 0 <= row["bytes"] <= max_file_bytes or
+                          len(row["sha256"]) != 64 or any(x not in "0123456789abcdef" for x in row["sha256"])):
+                      problems.append("invalid snapshot metadata: " + case)
+                      continue
+                  rel = Path(row["path"])
+                  if (rel.is_absolute() or not rel.parts or ".." in rel.parts or
+                          rel.as_posix() != row["path"] or rel in checked):
+                      problems.append("invalid snapshot path: " + case)
+                      continue
+                  checked.add(rel)
+                  if len(rel.parts) == 1:
+                      allowed = (rel.name in (*metadata, "rustfmt.toml", "LICENSE-Go", "PATENTS-Go") or
+                                 rel.name.startswith("go2rust-") and rel.suffix == ".json")
+                  else:
+                      allowed = rel.parts[0] == "src" and rel.suffix == ".rs"
+                  if not allowed:
+                      problems.append("unexpected snapshot member: " + rel.as_posix())
+                      continue
+                  expected.add((Path(case) / rel).as_posix())
+                  keep(snapshot, snapshot / rel, Path(case) / rel, (row["bytes"], row["sha256"]))
+
+          if (driver / "verifier.exit-status").read_text().strip() == "0":
+              retained = {row["path"] for row in files}
+              for path in sorted(expected - retained):
+                  problems.append("missing successful evidence: " + path)
+              for case in cases:
+                  if not any(p.startswith(f"{case}/src/") and p.endswith(".rs") for p in retained):
+                      problems.append("missing generated Rust: " + case)
+                  if (proof / (case + "-input")).exists():
+                      problems.append("original input still in its translation root: " + case)
+              tool_path, runtime_path = proof / "tools", proof / "empty-path"
+              expected_tools = {"cargo", "rustc", "rustdoc", "cc", "gcc", "as", "ar", "ld"}
+              if not tool_path.is_dir() or {p.name for p in tool_path.iterdir()} != expected_tools:
+                  problems.append("unexpected tool in isolated Rust build PATH")
+              if not runtime_path.is_dir() or any(runtime_path.iterdir()):
+                  problems.append("Rust executable PATH is not empty")
+              if omitted:
+                  problems.append("one or more proof members failed bounded retention")
+
+          print(json.dumps({"files": files, "total_bytes": total, "omitted": omitted,
+                            "limits": {"count": max_files, "file_bytes": max_file_bytes,
+                                       "total_bytes": max_bytes}, "problems": problems},
+                           indent=2, sort_keys=True))
+          if problems:
+              raise SystemExit(1)
+          PY
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive stock io.MultiWriter and separate local fan-out witness
+        if: ${{ !cancelled() && (steps.verify_stock_io_multiwriter_builder_fanout.outcome == 'success' || steps.verify_stock_io_multiwriter_builder_fanout.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-io-multiwriter-builder-fanout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-io-multiwriter-builder-fanout-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay the unchanged Zyedidia Stack stdout Example
         id: verify_zyedidia_stack_original_example
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
