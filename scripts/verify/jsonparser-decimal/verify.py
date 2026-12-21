@@ -78,12 +78,12 @@ def main():
     for k in ("GOOS", "GOARCH", "RUSTFLAGS", "RUSTC_WRAPPER", "GOCOMPILEDEBUG", "GODEBUG"):
         env.pop(k, None)
 
-    def run(tag, cmd, *, cwd=work, e=env, stdin=None):
+    def run(tag, cmd, *, cwd=work, e=env, stdin=None, expected_status=0):
         proc = subprocess.run([str(x) for x in cmd], cwd=cwd, env=e, input=stdin,
                               capture_output=True, timeout=240)
         (work / (tag + ".out")).write_bytes(proc.stdout)
         (work / (tag + ".err")).write_bytes(proc.stderr)
-        require(proc.returncode == 0, f"{tag} returned {proc.returncode}; see {work}")
+        require(proc.returncode == expected_status, f"{tag} returned {proc.returncode}; see {work}")
         return proc.stdout
 
     go_version = run("go-version", ["go", "version"]).decode().strip()
@@ -116,6 +116,9 @@ def main():
 
     inputs = records()
     tape = b"".join(raw.hex().encode() + b"\n" for raw in inputs)
+    require(len(inputs) == 6325 and sha(tape) ==
+            "56faf26c5b330467d3fafd12d2749eb31f2a43311434c554939291694ba3bd6a",
+            "review the changed input corpus, then update its receipt")
     expected = "".join(reference(raw) + "\n" for raw in inputs).encode()
     (work / "inputs.hex").write_bytes(tape)
     (work / "expected.txt").write_bytes(expected)
@@ -150,6 +153,26 @@ def main():
     for release in (False, True):
         name = "release" if release else "debug"
         require(replay(name, crate, release) == expected, f"{name} disagrees with reference and Go")
+    # Independent anti-vacuity sentinel for the translated original test.
+    # In a separate copy change exactly one expected result, not parseInt.
+    unit_mutant = work / "wrong-expected"
+    shutil.copytree(crate, unit_mutant)
+    unit_body = unit_mutant / "src/ported/bytes_test.rs"
+    row = "g_in: crate::go_string::Str::new(&[49,]), g_out: (1i64)"
+    data = unit_body.read_text()
+    require(data.count(row) == 1, "expected exactly one upstream input=1 output=1 row")
+    unit_body.write_text(data.replace(row, row.replace("(1i64)", "(2i64)")))
+    env["CARGO_TARGET_DIR"] = str(work / "wrong-expected-target")
+    for release in (False, True):
+        tag = "wrong-expected-" + ("release" if release else "debug")
+        tests = cargo_bin(tag + "-build", unit_mutant, ["test", "--no-run", "--lib"], release)
+        stdout = run(tag, [tests, "--test-threads=1"], e=native, expected_status=101)
+        log = stdout + (work / (tag + ".err")).read_bytes()
+        require(b"::g_TestBytesParseInt ... FAILED" in log and
+                b"0 passed; 1 failed; 0 ignored" in log and
+                b"Test '1' did not return the expected value (obtained 1, expected 2)" in log,
+                "wrong failure for original-unit expectation sentinel")
+
     mutant = work / "mutant"
     shutil.copytree(crate, mutant)
     body = mutant / "src/ported/bytes.rs"
@@ -168,7 +191,8 @@ def main():
                   original_test=hashes["bytes_test.go"], compiler_sha256=sha(binary.read_bytes()),
                   inputs=len(inputs), tape_sha256=sha(tape), result_sha256=sha(expected),
                   changed_by_mutant=sum(a != b for a, b in zip(changed, desired)),
-                  original_unit=ROOT, profiles=["debug", "release"], native_PATH_empty=True)
+                  original_unit=ROOT, original_expectation_mutation="failed in both profiles",
+                  profiles=["debug", "release"], native_PATH_empty=True)
     (work / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
 

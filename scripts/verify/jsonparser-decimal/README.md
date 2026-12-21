@@ -33,7 +33,11 @@ observation, not a claim about what JSON text a caller accepts.
 
 Changing the generated unsigned multiply guard from `>` to `>=` leaves the
 original unit test green. The independent comparison catches the distinct
-results, including the first example above.
+results, including the first example above. In a separate control, changing
+only the original test's expected value for input `1` to `2` must fail the
+named translated test in both profiles and print the expected/observed
+disagreement. This guards against reporting a passing but empty test body.
+The 6,325-record corpus count and tape digest are pinned before replay.
 
 ## Replay
 
