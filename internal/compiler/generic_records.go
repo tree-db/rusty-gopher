@@ -109,7 +109,7 @@ func (c *Compiler) collectRecords() {
 						c.bad(t.Pos(), "unsupported", "generic record must be a private named type, not an alias")
 					}
 					wordMethod := c.zeroFieldWordOwner(n)
-					if ast.IsExported(t.Name.Name) && wordMethod == nil {
+					if ast.IsExported(t.Name.Name) && wordMethod == nil && !c.closedScalarBox(n) {
 						c.bad(t.Pos(), "unsupported", "generic record must be a private named type, not an alias")
 					}
 					r, ok := n.Underlying().(*types.Struct)
@@ -149,6 +149,9 @@ func (c *Compiler) collectRecords() {
 						for i := 0; i < t.TypeArgs().Len(); i++ {
 							if plan := c.zeroFieldWordOwner(t.Origin()); plan != nil && !c.zeroFieldWordOwnerType(t.Origin(), t.TypeArgs().At(i)) {
 								c.bad(pos.Pos(), "unsupported", "zero-field generic method requires an exact representable builtin integer")
+							}
+							if c.closedScalarBox(t.Origin()) && !genericScalar(t.TypeArgs().At(i)) {
+								c.bad(pos.Pos(), "unsupported", "closed exported generic record requires an exact scalar type argument")
 							}
 							if !c.checkPlainRecord(t.TypeArgs().At(i), false) {
 								c.bad(pos.Pos(), "unsupported", "generic record type arguments require concrete exact scalars or flat named records")
@@ -222,6 +225,11 @@ func (c *Compiler) collectRecords() {
 	}
 }
 func (e Emitter) concreteRecord(t types.Type, n ast.Node) *recordInstance {
+	if a, ok := t.(*types.Alias); ok && a.TypeParams().Len() == 0 && a.TypeArgs().Len() == 0 {
+		if target := e.c.closedBoxTarget(a); target != nil {
+			t = target
+		}
+	}
 	v, ok := t.(*types.Named)
 	if !ok || v.TypeArgs().Len() == 0 {
 		return nil
@@ -329,6 +337,8 @@ func (c *Compiler) privateRecordType(t types.Type) bool {
 		}
 		seen[t] = true
 		switch v := t.(type) {
+		case *types.Alias:
+			return c.closedBoxTarget(v) != nil
 		case *types.Named:
 			return c.recordByOrigin[v.Origin()] != nil || has(v.Underlying())
 		case *types.Slice:
