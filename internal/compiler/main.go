@@ -438,6 +438,7 @@ type Compiler struct {
 	usesNativeBufio      bool
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
+	usesScannerFinalDelimiter bool
 	nativeBufioGraph     bool
 	bufioReadFrom        *bufioReadFromPlan
 	byteReaderCapability bool
@@ -1370,6 +1371,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	scannerDelimiters *scannerDelimiterPlan
 	valueArrayNewHandles map[*types.Var]bool
 	valueArrayNewSites map[*ast.CallExpr]bool
 	boundedSelfCall *ast.CallExpr
@@ -4736,7 +4738,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				}
 			}
 		}
-		if e.c.privateIntSnapshotDecls[n] {
+		if e.c.privateIntSnapshotDecls[n] || e.scannerDelimiters != nil && e.scannerDelimiters.declarations[n] {
 			return ""
 		}
 		if code, ok := e.defineLocalStringBuilder(n); ok {
@@ -5375,6 +5377,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.planEndianPrefixProof(f.Body)
 	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
+	e.scannerDelimiters = e.planScannerDelimiters(f.Body)
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && (e.rootUsesHelper(f) || e.c.branchGenericOrder)
 	if isTest {

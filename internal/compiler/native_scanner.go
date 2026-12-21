@@ -2,6 +2,7 @@ package compiler
 
 import (
 	_ "embed"
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -40,6 +41,13 @@ func (e Emitter) emitBufferedScannerMethod(call *ast.CallExpr, fn *types.Func, r
 	}
 	e.markStreamIO(bufferedScanner)
 	if fn.Name() == "Split" {
+		if plan := e.scannerDelimiters; plan != nil {
+			if delimiter, ok := plan.splits[call]; ok {
+				e.checkSiblingTrapOrder([]ast.Expr{receiver}, "Scanner.Split receiver mixes calls with potentially trapping operands")
+				e.c.usesScannerFinalDelimiter = true
+				return fmt.Sprintf("(%s).set_final_delimiter(%du8)", e.eval(receiver, nil), delimiter)
+			}
+		}
 		// Function values, custom callbacks, and even effectful
 		// expressions returning a built-in split are excluded.
 		if len(call.Args) != 1 || call.Ellipsis.IsValid() {
@@ -109,7 +117,11 @@ func (c *Compiler) emitBufferedScanner(rt []byte) []byte {
 	}
 	// Inline a child module so scanner EOF uses the existing I/O
 	// sentinel identity. The normal tagged-I/O pass runs afterward.
-	return append(append(rt, scannerWordSpaceRuntime...), nativeScannerRuntime...)
+	scanner := nativeScannerRuntime
+	if c.usesScannerFinalDelimiter {
+		scanner = scannerWithFinalDelimiter(scanner)
+	}
+	return append(append(rt, scannerWordSpaceRuntime...), scanner...)
 }
 
 // Admit only the exact process stderr output statement in selected stdout

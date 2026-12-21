@@ -1,0 +1,55 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"strings"
+)
+
+const separator byte = ';'
+
+func scannerFor(text string) *bufio.Scanner {
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	splitOnSeparator := func(raw []byte, atEnd bool) (int, []byte, error) {
+		for pos := 0; pos < len(raw); pos++ {
+			if separator == raw[pos] {
+				return pos + 1, raw[:pos], nil
+			}
+		}
+		if !atEnd {
+			return 0, nil, nil
+		}
+		return 0, raw, bufio.ErrFinalToken
+	}
+	scanner.Split(splitOnSeparator)
+	scanner.Buffer(make([]byte, 0, 4), 32)
+	return scanner
+}
+
+func report(label, input string) {
+	r := scannerFor(input)
+	tokens := ""
+	for r.Scan() {
+		text := r.Text()
+		tokens += "[" + text + "]"
+	}
+	ok := r.Err() == nil
+	next := r.Scan()
+	again := r.Scan()
+	fmt.Println(label, tokens, ok, next, again)
+}
+
+func main() {
+	report("empty", "")
+	report("separator-only", ";")
+	report("no-separator", "alfa")
+	report("consecutive", "α;β;;")
+	report("window-boundary", "long;short;")
+	r := scannerFor("abc;")
+	r.Scan()
+	original := r.Text()
+	shared := r.Bytes()
+	shared[0] = 'X'
+	current := r.Text()
+	fmt.Println("live-view", original, current)
+}
