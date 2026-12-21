@@ -1,0 +1,48 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"strings"
+)
+
+func scan(input string, initial int) {
+	s := bufio.NewScanner(strings.NewReader(input))
+	s.Split(bufio.ScanWords)
+	s.Buffer(make([]byte, 0, initial), 64)
+	for s.Scan() {
+		word := s.Text()
+		raw := s.Bytes()
+		fmt.Println(word, len(raw), cap(raw))
+	}
+	token := s.Bytes()
+	err := s.Err()
+	fmt.Println(token == nil, err == nil)
+}
+
+func alias() {
+	backing := make([]byte, 16)
+	s := bufio.NewScanner(strings.NewReader("  red blue"))
+	s.Buffer(backing[:0], 32)
+	s.Split(bufio.ScanWords)
+	s.Scan()
+	tok := s.Bytes()
+	before := s.Text()
+	tok[0] = 'R'
+	updated := s.Text()
+	shared := string(backing[:5])
+	fmt.Println(before, updated, shared, cap(tok))
+}
+
+func main() {
+	scan("", 4)
+	scan(" \t\r\n\u00a0 \u202f\u3000", 5)
+	for size := 1; size <= 12; size++ {
+		fmt.Println(size)
+		scan(" \u00a0alpha\u202fβ\u3000水\u2003γδ \t tail", size)
+	}
+	scan("a\tb\nc\vd\fe\rf g\u0085h\u00a0i\u1680j\u2000k\u2001l\u2002m\u2003n\u2004o\u2005p\u2006q\u2007r\u2008s\u2009t\u200au\u2028v\u2029w\u202fx\u205fy\u3000z", 8)
+	scan("x\u180ey x\u200by \ufeffx 🧪 e\u0301", 6)
+	alias()
+}
+
