@@ -17,11 +17,11 @@ class EvidenceControls(unittest.TestCase):
     def test_manifest_keeps_diagnostics_separate_from_compile_only(self):
         inventory = json.loads(m["MANIFEST"].read_text())
         self.assertEqual(inventory["schema"], "rusty-gopher-official-go-checker-v2")
-        self.assertEqual(len({r["path"] for r in inventory["cases"]}),11)
+        self.assertEqual(len({r["path"] for r in inventory["cases"]}),13)
         self.assertEqual({Path(r["path"]).name for r in inventory["cases"]
                           if r["cli"]["mode"] == "compile-original"}, {"issue26390.go", "issue61486.go"})
         bounded = [r for r in inventory["cases"] if r["cli"]["mode"]=="reject-original"]
-        self.assertEqual(len(bounded),5)
+        self.assertEqual(len(bounded),7)
         for row in bounded:
             self.assertEqual(row["checker_flags"],[])
             self.assertEqual(row["go_build_directives"],[])
@@ -103,7 +103,9 @@ printf '%s\\n' "$RUSTUP_HOME/toolchains/pinned"
         inner=f"./{file}:22:12: {span['contains']}"
         def reply(detail=inner,code="go-build"):
             return json.dumps(dict(code=code,detail=f"# {package}\n"+detail)).encode()
-        verify=m["validate_boundary"]
+        def verify(file,package,spans,rc,stdout,stderr,exists):
+            stock=(json.loads(stderr)["detail"]+"\n").encode()
+            return m["validate_boundary"](file,package,spans,rc,stdout,stderr,exists,stock)
         self.assertEqual(verify(file,package,[span],2,b"",reply(),False),
                          [dict(line=22,column=12,detail=span["contains"])])
         for stderr in (reply(code="unsupported"),reply("permission denied"),
@@ -116,6 +118,30 @@ printf '%s\\n' "$RUSTUP_HOME/toolchains/pinned"
         for rc,stdout,exists in ((0,b"",False),(2,b"x",False),(2,b"",True)):
             with self.assertRaisesRegex(ValueError,"not an atomic CLI refusal"):
                 verify(file,package,[span],rc,stdout,reply(),exists)
+
+
+    def test_related_position_and_entire_stock_stream_must_survive(self):
+        leaf, package = "issue51503.go", "example.invalid/test"
+        first = "./issue51503.go:14:7: r redeclared in this block"
+        second = "\t./issue51503.go:14:38: other declaration of r"
+        header = "# " + package + "\n"
+        stock = (header + first + "\n" + second + "\n").encode()
+        spans = [dict(line=14,column=7,contains="r redeclared"),
+                 dict(line=14,column=38,contains="other declaration of r",related=True)]
+        def verify(lines, oracle=stock):
+            envelope=json.dumps(dict(code="go-build",detail=header+"\n".join(lines))).encode()
+            return m["validate_boundary"](leaf,package,spans,2,b"",envelope,False,oracle)
+        self.assertTrue(verify([first,second])[1]["related"])
+        for lines in ([second,first], [first], [first,second,second], [first,second.lstrip()],
+                      [first+" extra",second], [first,second.replace(":38:",":39:")]):
+            with self.subTest(lines=lines), self.assertRaisesRegex(ValueError,"independent stock Go"):
+                verify(lines)
+        # Even an identical pair of wrong/orphan secondary lines has no
+        # authority unless explicitly anchored to this original fixture.
+        for lines in ([second,first], [first,second.replace(":38:",":39:")],
+                      [first,second.replace(leaf,"other.go")]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                verify(lines,(header+"\n".join(lines)+"\n").encode())
 
 
 if __name__ == "__main__":

@@ -3,11 +3,14 @@ on:
   pull_request:
     paths:
       - 'audits/go-testdir-run/**'
+      - 'audits/official-go/cohorts/value-semantics.*'
       - 'internal/compiler/**'
       - 'scripts/verify/verify-official-go-three-followups.sh'
+      - 'scripts/verify/official-utf/**'
       - 'scripts/verify/verify-lexical-integer-ranges.sh'
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
       - 'scripts/verify/verify-stock-maps-equal.py'
+      - 'scripts/verify/official-const3/**'
       - 'scripts/verify/verify-scalar-callable-factory.sh'
       - 'oracle/scalar-callable-factory/**'
       - 'scripts/verify/verify-official-func7.sh'
@@ -68,9 +71,11 @@ jobs:
           python3 -IB audits/go-testdir-run/test_expect.py
           failed=0
           bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
+          python3 -IB scripts/verify/official-utf/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/utf-first" || failed=1
           bash scripts/verify/verify-lexical-integer-ranges.sh "$RUNNER_TEMP/go2rust" || failed=1
           python3 -IB scripts/verify/verify-stock-maps-equal.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/maps-equal" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/maps-equal.log" || failed=1
           bash scripts/verify/verify-immediate-scalar-closure.sh "$RUNNER_TEMP/go2rust" || failed=1
+          python3 -IB scripts/verify/official-const3/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/const3" || failed=1
           bash scripts/verify/verify-scalar-callable-factory.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/scalar-callable-factory" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/scalar-callable-factory.log" || failed=1
           bash scripts/verify/verify-official-func7.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-value-array-new.sh "$RUNNER_TEMP/go2rust" || failed=1
@@ -104,6 +109,7 @@ jobs:
             ) >"$RUNNER_TEMP/official-go-reports/$name/SHA256SUMS" || failed=1
             (cd "$RUNNER_TEMP/official-go-reports/$name" && sha256sum --check --strict SHA256SUMS) || failed=1
           done
+          bash audits/official-go/cohorts/value-semantics.sh "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/value-semantics" || failed=1
           # The fixed cohort above already replays untouched clear.go on this compiler.
           binary64="$RUNNER_TEMP/official-go-reports/binary64-map"
           mkdir -p "$binary64"

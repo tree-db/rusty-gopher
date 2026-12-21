@@ -6,20 +6,23 @@ This is not [the 85 Go by Example lessons](https://github.com/tree-db/rusty-goph
 nor the official `testdir` runtime runner, stock stdlib runtime suites, or a claim
 that Rust independently implements any of these type-checking decisions.
 
-`inventory.json` freezes nine originals under the Go 1.26.3 source commit
+`inventory.json` freezes thirteen originals under the Go 1.26.3 source commit
 `2dc996f71b0ebafb77e64433e58333e049488a3c` and verifies their raw bytes,
 Git blobs, harness and specification bytes. It maps each original to the
-relevant original spec section. The official `go/types` `TestCheck` and
-`TestSpec` enter their own fixture code with the original source directives.
+relevant original spec section. The official `go/types` `TestCheck`, `TestSpec` and
+`TestFixedbugs` enter their own fixture code with the original source directives.
 They check diagnostic positions, substring and regular-expression expectations,
 and unexpected/omitted errors themselves. No `types2` tolerance substitution.
 
-Five unchanged negative programs are also sent through the actual Rusty Gopher
+Seven unchanged negative programs are also sent through the actual Rusty Gopher
 CLI. Each must refuse before output creation with an anchored stock Go loader
 diagnostic (source basename, position and message). The boundary verifier
-checks selected meaningful diagnostics, not exact reproduction of every
-secondary diagnostic; the command's compiler error limit is not the complete
-`go/types` checker. It rejects wrong-file output, missing expected positions,
+compares the complete CLI detail to an independent stock Go build, ignoring
+only its single trailing newline. It also pins meaningful source positions,
+including direct vs. promoted pointer-receiver expressions in
+`check/methodsets.go` and **both** positions in the receiver redeclaration
+in `fixedbugs/issue51503.go`. The stock build's diagnostic count limit is
+not the complete `go/types` checker. It rejects wrong-file output, missing expected positions,
 unrelated loader failures, or a published destination. Four originals keep
 their language/alias/build directives in the native checker only, since
 standard translation today does not replicate those exact harness controls.
