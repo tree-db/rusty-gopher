@@ -28,6 +28,10 @@ type closedLiteralExchange struct {
 
 func literalExchangeArg(i int) string { return fmt.Sprintf("_g_lit_arg_%d", i) }
 
+func checkClosedLiteralTransferCount(sends, receives int) bool {
+	return sends >= 1 && sends <= 3 && sends == receives
+}
+
 // The caller has one unbuffered int allocation, optional immutable scalar
 // inputs, one literal worker call, and a fixed, fully paired receive sequence.
 // The only callable value admitted is the same noncapturing literal, written
@@ -127,7 +131,7 @@ func (a *boundedChannels) proveClosedLiteralExchange(main *ast.FuncDecl) (*close
 		return nil, false
 	}
 	sends, receives := literal.Body.List, st[at+1:]
-	if len(sends) < 1 || len(sends) > 3 || len(sends) != len(receives) {
+	if !checkClosedLiteralTransferCount(len(sends), len(receives)) {
 		return nil, false
 	}
 	for i, statement := range sends {
