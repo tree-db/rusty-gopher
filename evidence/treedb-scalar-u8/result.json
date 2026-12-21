@@ -1,0 +1,38 @@
+{
+  "upstream": "22da88099fea4148bbf2580222b52508132bce8b",
+  "go": "go version go1.26.3 linux/amd64",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "stock_tests_passed": [
+    "TestScalarU8CenteredQueryFromCentered2258",
+    "TestScalarU8CenteredQueryFromCenteredWithHalf",
+    "TestScalarU8CenteredQueryParity2258",
+    "TestScalarU8CenteredQueryRejectsInvalidShapes2258",
+    "TestScalarU8CenteredQueryZeroAllocs2258"
+  ],
+  "original_rust_unit_status": {
+    "code": "unsupported",
+    "path": "internal/vectorops/scalar_u8_test.go",
+    "line": 6,
+    "column": 2,
+    "detail": "non-scalar or named type: treedb.dev/internal/vectorops.ScalarU8CenteredQuery"
+  },
+  "profile": "purego heap",
+  "native_profiles": [
+    "debug",
+    "release"
+  ],
+  "build_tools": [
+    "ar",
+    "as",
+    "cargo",
+    "cc",
+    "gcc",
+    "ld",
+    "rustc",
+    "rustdoc"
+  ],
+  "runtime_path_empty": true,
+  "corpus": 742,
+  "result_sha256": "48fb000c03d0293eb0e36286a7e35ac0fafb646250ca0b4c0ebe80535f1d10c7",
+  "mutant_mismatches": 742
+}

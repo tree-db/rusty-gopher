@@ -1,0 +1,32 @@
+=== RUN   TestScalarU8CenteredQueryParity2258
+--- PASS: TestScalarU8CenteredQueryParity2258 (0.00s)
+=== RUN   TestScalarU8CenteredQueryFromCentered2258
+--- PASS: TestScalarU8CenteredQueryFromCentered2258 (0.00s)
+=== RUN   TestScalarU8CenteredQueryFromCenteredWithHalf
+--- PASS: TestScalarU8CenteredQueryFromCenteredWithHalf (0.00s)
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/zero_dims
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/negative_dims
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/short_codes
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/long_codes
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/nil_scratch
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/short_scratch
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/from_centered/zero_dims
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/from_centered/negative_dims
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/from_centered/short_values
+=== RUN   TestScalarU8CenteredQueryRejectsInvalidShapes2258/from_centered/long_values
+--- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258 (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/zero_dims (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/negative_dims (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/short_codes (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/long_codes (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/nil_scratch (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/short_scratch (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/from_centered/zero_dims (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/from_centered/negative_dims (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/from_centered/short_values (0.00s)
+    --- PASS: TestScalarU8CenteredQueryRejectsInvalidShapes2258/from_centered/long_values (0.00s)
+=== RUN   TestScalarU8CenteredQueryZeroAllocs2258
+--- PASS: TestScalarU8CenteredQueryZeroAllocs2258 (0.00s)
+PASS
+ok  	treedb.dev/internal/vectorops	0.001s
