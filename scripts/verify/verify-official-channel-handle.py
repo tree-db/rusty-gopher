@@ -16,6 +16,8 @@ NESTED_PATH = "test/fixedbugs/issue8011.go"
 NESTED_SHA = "1815dd513197d28d60aa6e369c15ee467b0f914330e53457985f603d7133e8c0"
 DISCARD_PATH = "test/fixedbugs/bug225.go"
 DISCARD_SHA = "93562cb08a728ee05cc1a0d37c95254ebd4e3afa55d5ba0de0b483c48ff530ea"
+STATUS_PATH = "test/fixedbugs/bug234.go"
+STATUS_SHA = "b9dc52ac7c405d8916e55394c0e99c56ff1075a16a363fc744c22c921a33d655"
 
 FIFO_ALIAS = b"""package main
 
@@ -85,6 +87,27 @@ func main() {
 }
 """
 
+CLOSED_STATUS_FIFO = b"""package main
+
+import "fmt"
+
+func main() {
+    c := make(chan int, 2)
+    alias := c
+    c <- 0
+    alias <- 7
+    close(alias)
+    x, ok := <-c
+    fmt.Println(x, ok)
+    x, ok = <-alias
+    fmt.Println(x, ok)
+    x, ok = <-c
+    fmt.Println(x, ok)
+    x, ok = <-alias
+    fmt.Println(x, ok)
+}
+"""
+
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -120,7 +143,7 @@ def observe(executable, cwd, env, expected, logs):
 
 
 def verify(root, proof, compiler, go_env, rust_env, name, data, expected, handoffs, receives, *,
-           nested_receives=0, blank_discards=0):
+           nested_receives=0, blank_discards=0, receive_pairs=False):
     proof.mkdir()
     (proof / "source.go.in").write_bytes(data)
     src = root / "go"
@@ -140,7 +163,16 @@ def verify(root, proof, compiler, go_env, rust_env, name, data, expected, handof
     if len(manifest) != 1 or tuple(manifest[0][k] for k in ("go", "sha256", "rust")) != (name, digest(data), leaf):
         raise AssertionError(manifest)
     rust = (emitted / leaf).read_bytes()
-    if blank_discards:
+    if receive_pairs:
+        events = (rust.count(b".recv_status()"), rust.count(b".close()"), rust.count(b"let (mut "))
+        if events != (receives, 1, 1):
+            raise AssertionError(("expected actual paired receives, close and mutable results", events))
+        if name == Path(STATUS_PATH).name and (
+                rust.count(b'::std::eprintln!(') != 2 or rust.count(b'panic!("{}", "fail");') != 2):
+            raise AssertionError("the two original scalar checks were not retained")
+        result.update(emitted_sha256=digest(rust), receive_status_calls=receives,
+                      total_receives=receives)
+    elif blank_discards:
         events = (rust.count(b"if _g_ch_sel_0.can_recv()"),
                   rust.count(b"let _ = _g_ch_sel_0.recv();"), rust.count(b".recv()"))
         if events != (blank_discards, blank_discards, receives):
@@ -188,6 +220,7 @@ def main():
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--nested-receive", type=Path)
     parser.add_argument("--blank-discard", type=Path)
+    parser.add_argument("--receive-status", type=Path)
     args = parser.parse_args()
     compiler = args.compiler.resolve(strict=True)
     evidence = args.evidence.resolve(strict=True)
@@ -204,6 +237,11 @@ def main():
         discard = args.blank_discard.read_bytes()
         if args.blank_discard.name != Path(DISCARD_PATH).name or digest(discard) != DISCARD_SHA:
             raise AssertionError("expected exact Go 1.26.3 bug225.go")
+    status = None
+    if args.receive_status is not None:
+        status = args.receive_status.read_bytes()
+        if args.receive_status.name != Path(STATUS_PATH).name or digest(status) != STATUS_SHA:
+            raise AssertionError("expected exact Go 1.26.3 bug234.go")
     keep = ("PATH", "HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "GOCACHE", "GOMODCACHE", "TMPDIR", "GOTMPDIR")
     go_env = {key: os.environ[key] for key in keep if key in os.environ}
     go_env.update(GOENV="off", GOWORK="off", GOTOOLCHAIN="local", GOFLAGS="", GOEXPERIMENT="",
@@ -249,6 +287,14 @@ def main():
             rows["blank_discard_fifo_control"] = verify(
                 root / "discard-fifo", evidence / "blank-discard-fifo-control", compiler, go_env, rust_env,
                 "discard_fifo.go", BLANK_DISCARD_FIFO, b"empty\ndiscarded\n29\n", 0, 3, blank_discards=2)
+        if status is not None:
+            rows["official_receive_status"] = verify(
+                root / "status", evidence / "official-receive-status", compiler, go_env, rust_env,
+                Path(STATUS_PATH).name, status, b"", 0, 2, receive_pairs=True)
+            rows["closed_status_fifo_control"] = verify(
+                root / "status-fifo", evidence / "closed-status-fifo-control", compiler, go_env, rust_env,
+                "closed_status_fifo.go", CLOSED_STATUS_FIFO, b"0 true\n7 true\n0 false\n0 false\n",
+                0, 4, receive_pairs=True)
     receipt = {"compiler_sha256": digest(compiler.read_bytes()), "rust_go_free": True,
                "upstream_repo": UPSTREAM, "upstream_commit": REVISION, "upstream_path": UPSTREAM_PATH,
                "observations": rows}
@@ -256,6 +302,8 @@ def main():
         receipt["upstream_nested_receive_path"] = NESTED_PATH
     if discard is not None:
         receipt["upstream_blank_discard_path"] = DISCARD_PATH
+    if status is not None:
+        receipt["upstream_receive_status_path"] = STATUS_PATH
     (evidence / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
