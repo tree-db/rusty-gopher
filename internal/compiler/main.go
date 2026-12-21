@@ -608,6 +608,7 @@ type Compiler struct {
 	usesBitsTrailingZeros8                  bool
 	usesNativeBitCounts                     nativeBitCount
 	usesBytesReaderSeek                     bool
+	usesBytesReaderLen                      bool
 	bufferWritePos                          token.Pos
 
 	scalarIfaces         map[*types.Named]*scalarInterfacePlan
