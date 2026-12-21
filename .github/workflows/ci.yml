@@ -1773,6 +1773,79 @@ jobs:
             ${{ runner.temp }}/stock-regexp-quote-meta-proof/control-rust/go2rust-regexp-quote-meta-profile.json
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged Go topological-sort tests and ordinary integer-map updates
+        id: verify_original_go_toposort
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/original-go-toposort"
+          mkdir -- "$evidence"
+          donor_commit=9be86dbd762f98b5b9a4eca110a3f40ef31d0375
+          donor_tree=2973fb81d73d020f7db4648762d3527ceca4c61a
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\ndonor_commit_expected=%s\ndonor_tree_expected=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$donor_commit" "$donor_tree" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+
+          upstream="$(mktemp -d "$RUNNER_TEMP/go-toposort.XXXXXXXX")"
+          trap 'rm -rf -- "$upstream"' EXIT
+          checkout_donor() {
+            git -C "$upstream" init --quiet &&
+              GIT_TERMINAL_PROMPT=0 timeout --kill-after=5s 30s git -C "$upstream" fetch --quiet --depth=1 --no-tags --no-recurse-submodules \
+                https://github.com/philopon/go-toposort.git "$donor_commit" &&
+              git -C "$upstream" checkout --quiet --detach "$donor_commit" &&
+              [[ $(git --no-replace-objects -C "$upstream" rev-parse HEAD) == "$donor_commit" ]] &&
+              [[ $(git --no-replace-objects -C "$upstream" rev-parse 'HEAD^{tree}') == "$donor_tree" ]]
+          }
+          rc=0
+          checkout_donor >"$evidence/checkout.stdout" 2>"$evidence/checkout.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/checkout.exit-status"
+          cat -- "$evidence/checkout.stdout"
+          cat -- "$evidence/checkout.stderr" >&2
+          (( rc == 0 )) || exit "$rc"
+          printf 'donor_commit=%s\ndonor_tree=%s\n' "$donor_commit" "$donor_tree" >>"$evidence/provenance.txt"
+
+          verify_replay() {
+            # Readonly is a Go-test command flag inside the verifier, not
+            # ambient GOFLAGS. The pinned heap profile requires blank GOFLAGS.
+            GOFLAGS= GOEXPERIMENT= timeout --kill-after=10s 4m \
+              bash scripts/verify/verify-go-toposort-original.sh "$compiler" "$upstream" "$evidence/replay" &&
+              [[ $(<"$evidence/replay/status.tsv") == $'complete\t0' ]] &&
+              python3 -IB - "$evidence/replay" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          report = Path(sys.argv[1])
+          receipts = [
+              json.loads((report / suite / "go2rust-append-profile.json").read_bytes())
+              for suite in ("original", "witness")
+          ]
+          assert receipts[0] == receipts[1], receipts
+          assert receipts[0]["profile"] == "go1.26.3-linux-amd64-v1-heap", receipts
+          assert receipts[0]["oracle_go_flag"] == "-gcflags=all=-d=variablemakethreshold=0", receipts
+          PY
+          }
+
+          rc=0
+          verify_replay >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          cat -- "$evidence/verifier.stdout"
+          cat -- "$evidence/verifier.stderr" >&2
+          exit "$rc"
+      - name: Archive original topological-sort tests and separate integer-map raw receipts
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && (steps.verify_original_go_toposort.outcome == 'success' || steps.verify_original_go_toposort.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-go-toposort-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-go-toposort/
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay unchanged stock io.WriteString example and successful capture
         id: verify_stock_io_write_string
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
