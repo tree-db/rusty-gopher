@@ -176,6 +176,7 @@ type Compiler struct {
 	openScalarAPI map[*types.Func]*openScalarGeneric
 	openLiveSliceOrder bool
 	externalStringInitRows []GoPackage
+	dormantSamePackageRepeats map[*types.Var][]byte
 	pushSequences *pushSeqPlan
 	pushSeqListedPackages map[string][]GoPackage
 	openScalarUnstable map[*types.Var]bool
@@ -461,6 +462,7 @@ type Compiler struct {
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
 	usesNativeBufio      bool
+	usesBufferedReadRune bool
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
 	usesScannerFinalDelimiter bool
@@ -643,6 +645,7 @@ type Compiler struct {
 	runeCtorCallbackSigs   map[*types.Signature]bool
 	runeCtorDiagnostics    map[ast.Expr]bool
 	usesRuneCtorQuote      bool
+	usesScalarRuneQuote    bool
 	testFixtureReadOrder   bool
 	testErrorRows          map[*types.Struct]bool
 	localIntMatrixTestRows     map[*types.Struct]bool
@@ -6729,6 +6732,9 @@ func (c *Compiler) emit() {
 	}
 	if c.usesRuneCtorQuote {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], runeCtorQuoteRuntime...)
+	}
+	if c.usesScalarRuneQuote {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], scalarRuneQuoteRuntime()...)
 	}
 	if c.usesOwnedRuneVectors {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedLocalRuneRuntime()...)

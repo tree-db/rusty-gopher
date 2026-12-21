@@ -591,7 +591,15 @@ pub(crate) fn append_rune_fixture_quote(out: &mut Vec<u8>, runes: &crate::go_sli
     runes.with_values(|slice| {
         for (i, &word) in slice.iter().enumerate() {
             if i != 0 { out.push(b' '); }
-            out.push(b'\'');
+` + runeQuoteWordRuntime + `        }
+    });
+    out.push(b']');
+}
+`
+
+// Shared with the bare scalar diagnostic. Keep the older slice-emission
+// bytes unchanged, including indentation.
+const runeQuoteWordRuntime = `            out.push(b'\'');
             let ch = u32::try_from(word).ok().and_then(char::from_u32).unwrap_or(char::REPLACEMENT_CHARACTER);
             match ch {
                 '\'' => out.extend_from_slice(b"\\'"),
@@ -606,8 +614,4 @@ pub(crate) fn append_rune_fixture_quote(out: &mut Vec<u8>, runes: &crate::go_sli
                 ch => write!(out, "\\U{:08x}", ch as u32).unwrap(),
             }
             out.push(b'\'');
-        }
-    });
-    out.push(b']');
-}
 `

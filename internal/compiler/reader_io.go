@@ -528,6 +528,9 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 		if p := c.bufioReadFrom; p != nil && p.usedAt.IsValid() {
 			stamp.Provided = append(stamp.Provided, bufioReadFromFeature)
 		}
+		if c.usesBufferedReadRune {
+			stamp.Provided = append(stamp.Provided, bufferedReadRuneFeature)
+		}
 		if c.usesBufferedScanner {
 			rt = c.emitBufferedScanner(rt)
 			stamp.Provided = append(stamp.Provided, bufferedScannerFeature)
