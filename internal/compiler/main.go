@@ -324,6 +324,9 @@ type Compiler struct {
 	usesOrderedSliceSearch bool
 	usesOrderedSliceCompare bool
 
+	orderedIntSliceIndexCalls map[*ast.CallExpr]*types.Slice
+	usesOrderedIntSliceIndex  bool
+
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
 	heapNoInline                          bool
@@ -543,6 +546,9 @@ type Compiler struct {
 	usesMapClone, mapsCloneOrder    bool
 	usesMapEqual, usesMapDisplay    bool
 	mapsEqualCalls, mapPrints       map[*ast.CallExpr]*plainSlicePrintScope
+	mapsDeleteFuncCalls            map[*ast.CallExpr]*mapDeleteFuncPlan
+	mapsDeleteExamplePrints        map[*ast.CallExpr]bool
+	usesMapsDeleteFunc             bool
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
 	usesArrayPtr                    bool
@@ -2986,6 +2992,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if id := e.c.standardOrderedSliceRead(e.p, n); id != nil {
 			return e.emitOrderedSliceRead(n, id)
 		}
+		if indexed := e.orderedIntSliceIndexCall(n); indexed != "" {
+			return indexed
+		}
 		if compare := e.c.sortFindCalls[n]; compare != nil {
 			return e.emitSortFindCall(n, compare)
 		}
@@ -4734,6 +4743,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitRecordPrintln(n); out != "" {
 			return out
 		}
+		if out := e.emitMapDeleteFuncStatement(n); out != "" {
+			return out
+		}
 		if out := e.emitMapPrintln(n); out != "" {
 			return out
 		}
@@ -5905,6 +5917,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectOrderedIntSliceIndexCalls()
 	c.collectExampleMultiReaders()
 	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
@@ -5923,6 +5936,7 @@ func (c *Compiler) emit() {
 	c.collectInlineTestBoolCallbacks()
 	c.collectSliceDirectRanges()
 	c.collectBorrowedByteLeaves()
+	c.collectMapsDeleteFunc()
 	c.collectPushSequences()
 	c.collectGenericCalls()
 	c.collectZeroFieldWordMethods()
@@ -6757,7 +6771,7 @@ func (c *Compiler) emit() {
 		top.WriteString("pub mod go_map;\n")
 		rt := goMapRuntime
 		if c.usesSliceLenMapHint {
-			if !c.otherReservedMapKey && !c.usesMapRange && !c.usesSortedMapKeys && !c.usesMapClone && !c.usesMapEqual && !c.usesMapDisplay {
+			if !c.otherReservedMapKey && !c.usesMapRange && !c.usesSortedMapKeys && !c.usesMapClone && !c.usesMapEqual && !c.usesMapDisplay && !c.usesMapsDeleteFunc {
 				rt = goHintedStringMapRuntime
 				c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], goVisibleBytesHash...)
 			} else {
@@ -6769,6 +6783,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesMapClone {
 			rt += goMapCloneRuntime
+		}
+		if c.usesMapsDeleteFunc {
+			rt += mapsDeleteFuncRuntime
 		}
 		if c.usesMapEqual {
 			rt += mapEqualRuntime
