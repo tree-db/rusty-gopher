@@ -917,6 +917,18 @@ jobs:
           path: ${{ runner.temp }}/official-rundir
           retention-days: 14
           if-no-files-found: error
+      - name: Verify official Go rundir valimp in native Rust
+        id: verify-official-valimp
+        timeout-minutes: 8
+        run: bash audits/official-go/rundir/verify_valimp.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-valimp"
+      - name: Archive valimp original Go, raw receipts and generated Rust
+        if: steps.verify-official-valimp.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-rundir-valimp-${{ github.run_id }}
+          path: ${{ runner.temp }}/official-valimp
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
