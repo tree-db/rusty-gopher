@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The pinned, complete Go by Example arrays command runs unchanged.
 set -euo pipefail
-(( $# == 2 || $# == 3 )) || { echo 'usage: verify-go-by-example-arrays.sh /path/to/existing-compiler /path/to/pinned/examples/arrays/arrays.go [new-evidence-dir]' >&2; exit 2; }
+readable_only=false
+if [[ ${1:-} == --readable-only ]]; then readable_only=true; shift; fi
+(( $# == 2 || $# == 3 )) || { echo 'usage: verify-go-by-example-arrays.sh [--readable-only] /path/to/existing-compiler /path/to/pinned/examples/arrays/arrays.go [new-evidence-dir]' >&2; exit 2; }
 c=$(realpath -e -- "$1")
 upstream=$(realpath -e -- "$2")
 evidence=${3:-}
@@ -31,6 +33,43 @@ for n in upstream control bounds readindex index sibling count cap order wrapped
 done
 cp -- "$upstream" "$w/upstream/arrays.go"
 cmp -- "$upstream" "$w/upstream/arrays.go"
+if $readable_only; then
+ (cd "$w/upstream"; go build -p 1 -buildvcs=false -o "$w/go.bin" .)
+ "$w/go.bin" >"$w/go.stdout" 2>"$w/go.stderr"
+ test ! -s "$w/go.stderr"
+ for pass in first repeat; do
+  "$c" translate --source "$w/upstream" --package . --tests omit --postprocess check --rust-layout readable --out "$w/$pass"
+ done
+ diff -rq -- "$w/first" "$w/repeat"
+ python3 -IB - "$w/first" "$src_sha" <<'PYARR'
+import json, sys
+from pathlib import Path
+root, sha = Path(sys.argv[1]), sys.argv[2]
+rows = json.loads((root/"go2rust-manifest.json").read_text())["files"]
+assert len(rows) == 1 and rows[0]["go"] == "arrays.go" and rows[0]["sha256"] == sha
+layout = json.loads((root/"go2rust-rust-layout.json").read_text())
+assert layout["layout"] == "readable"
+assert any(row["go"] == "arrays.go" and row["rust"] == rows[0]["rust"] for row in layout["files"])
+assert {("a","a"),("b","b"),("twoD","two_d")} <= {(row["go_name"],row["rust_name"]) for row in layout["symbols"]}
+assert (root/rows[0]["rust"]).is_file()
+PYARR
+ rm -r -- "$w/upstream"
+ for profile in debug release; do
+  opt=(); [[ $profile != release ]] || opt=(--release)
+  native_build --manifest-path "$w/first/Cargo.toml" "${opt[@]}"
+  env -i PATH="$w/tools" HOME="$w/home" "$w/first/target/$profile/go2rust-output" >"$w/$profile.stdout" 2>"$w/$profile.stderr"
+  cmp "$w/go.stdout" "$w/$profile.stdout"
+  cmp "$w/go.stderr" "$w/$profile.stderr"
+ done
+ if [[ -n $evidence ]]; then
+  mkdir -- "$evidence"
+  mv -- "$w/first/target" "$w/discarded-target"
+  cp -a -- "$w/first" "$evidence/generated"
+  cp -- "$w/"{go,debug,release}.{stdout,stderr} "$evidence/"
+ fi
+ printf 'PASS unchanged readable Arrays, exact stdout/stderr and zero exits in Go and Go-free Rust debug/release\n'
+ exit 0
+fi
 cat > "$w/control/control.go" <<'GO'
 package main
 import "fmt"

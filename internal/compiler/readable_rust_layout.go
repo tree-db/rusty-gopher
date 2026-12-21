@@ -259,6 +259,9 @@ func (c *Compiler) checkReadableSurface() {
 			b, ok := types.Unalias(t).(*types.Basic)
 			return ok && b.Kind() != types.Uintptr && b.Info()&(types.IsInteger|types.IsString|types.IsBoolean) != 0
 		}
+		checkLocal := func(t types.Type) bool {
+			return checkScalar(t) || fixedIntArrayRank(t) != 0
+		}
 		for _, f := range p.Files {
 			for _, im := range f.Imports {
 				v := c.readableImportPath(im)
@@ -284,12 +287,12 @@ func (c *Compiler) checkReadableSurface() {
 					}
 				case *ast.ValueSpec:
 					for _, id := range x.Names {
-						if o, ok := p.Info.Defs[id].(*types.Var); ok && (!checkScalar(o.Type()) || o.Parent() == p.Type.Scope()) {
+						if o, ok := p.Info.Defs[id].(*types.Var); ok && (!checkLocal(o.Type()) || o.Parent() == p.Type.Scope()) {
 							c.bad(id.Pos(), "rust-layout", "readable layout currently requires lexical builtin scalar variables")
 						}
 					}
 				case *ast.Ident:
-					if v, ok := p.Info.Defs[x].(*types.Var); ok && !checkScalar(v.Type()) && !standardTestT(v.Type()) {
+					if v, ok := p.Info.Defs[x].(*types.Var); ok && !checkLocal(v.Type()) && !standardTestT(v.Type()) {
 						c.bad(x.Pos(), "rust-layout", "readable layout currently requires builtin scalar bindings")
 					}
 				case *ast.CallExpr:
@@ -303,6 +306,10 @@ func (c *Compiler) checkReadableSurface() {
 					ok := fn != nil && fn.Pkg() != nil && (c.pkgs[fn.Pkg().Path()] != nil ||
 						fn.Pkg().Path() == "fmt" && fn.Name() == "Println" ||
 						fn.Pkg().Path() == "testing" && strings.Contains(" Error Errorf Fatal Fatalf ", " "+fn.Name()+" "))
+					if !ok && len(x.Args) == 1 && fixedIntArrayRank(p.Info.TypeOf(x.Args[0])) != 0 {
+						id, direct := ast.Unparen(x.Fun).(*ast.Ident)
+						ok = direct && p.Info.Uses[id] == types.Universe.Lookup("len")
+					}
 					if !ok && p.Info.Types[x.Fun].IsType() {
 						ok = checkScalar(p.Info.TypeOf(x))
 						// Reuse the pinned stock lowering for dynamic integer-to-
@@ -326,7 +333,15 @@ func (c *Compiler) checkReadableSurface() {
 							c.bad(x.Key.Pos(), "rust-layout", "readable integer range requires a lexical binding")
 						}
 					}
-				case *ast.FuncLit, *ast.TypeSpec, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.CompositeLit, *ast.SliceExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.TypeAssertExpr:
+				case *ast.CompositeLit:
+					if fixedIntArrayRank(p.Info.TypeOf(x)) == 0 {
+						c.bad(x.Pos(), "rust-layout", "readable layout only accepts fixed int array literals")
+					}
+				case *ast.IndexExpr:
+					if fixedIntArrayRank(p.Info.TypeOf(x.X)) == 0 {
+						c.bad(x.Pos(), "rust-layout", "readable layout only accepts fixed int array indexing")
+					}
+				case *ast.FuncLit, *ast.TypeSpec, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.SliceExpr, *ast.IndexListExpr, *ast.TypeAssertExpr:
 					c.bad(n.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
 				case *ast.UnaryExpr:
 					if x.Op == token.AND || x.Op == token.ARROW {

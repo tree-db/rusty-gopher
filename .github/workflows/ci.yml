@@ -696,6 +696,18 @@ jobs:
           path: ${{ runner.temp }}/gbe-original-argv
           retention-days: 14
           if-no-files-found: error
+      - name: Verify unchanged Go by Example Arrays in readable Rust
+        id: verify-gbe-readable-arrays
+        timeout-minutes: 4
+        run: bash scripts/verify/verify-go-by-example-arrays.sh --readable-only "$RUNNER_TEMP/go2rust" .ci-inputs/json-record-tutorial/examples/arrays/arrays.go "$RUNNER_TEMP/gbe-readable-arrays"
+      - name: Archive unchanged readable Arrays receipts and generated Rust
+        if: steps.verify-gbe-readable-arrays.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-readable-arrays-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gbe-readable-arrays
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go by Example process and synchronization commands
         id: verify-gbe-practical
         timeout-minutes: 6
