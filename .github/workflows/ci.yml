@@ -2728,6 +2728,180 @@ jobs:
             ${{ runner.temp }}/zero-channel-stock-evidence/candidate/project/src/**/*.rs
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged stock io.LimitReader and separate bounded Reader witness
+        id: verify_stock_io_limit_reader
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-stock-io-limit-reader.py
+          proof="$RUNNER_TEMP/stock-io-limit-reader-proof"
+          driver="$RUNNER_TEMP/stock-io-limit-reader-driver"
+          evidence="$RUNNER_TEMP/stock-io-limit-reader-evidence"
+          mkdir -- "$driver" "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          test "$revision" = "$GITHUB_SHA"
+          compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
+          verifier_blob="$(git --no-replace-objects rev-parse "$revision:$verifier")"
+          test "$(git hash-object --no-filters -- "$verifier")" = "$verifier_blob"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nverifier_blob=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$verifier_blob" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          license_path=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse "$revision:$license_path")"
+          test "$license_blob" = 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4
+          git --no-replace-objects cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          test "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" = "$license_blob"
+          test "$(wc -c <"$evidence/LICENSE-Go-Website")" -eq 1453
+          license_sha="$(sha256sum "$evidence/LICENSE-Go-Website" | cut -d ' ' -f 1)"
+          test "$license_sha" = 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_tree_path=%s\nlicense_git_blob=%s\nlicense_sha256=%s\n' \
+            "$license_path" "$license_blob" "$license_sha" >>"$evidence/PROVENANCE.txt"
+          rc=0
+          python3 -IB "$verifier" "$compiler" "$proof" >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB - "$proof" "$driver" "$evidence" >"$evidence/RETENTION.json" <<'PY' || retention_rc=$?
+          from hashlib import sha256
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+          import stat
+          import sys
+
+          proof, driver, evidence = map(Path, sys.argv[1:])
+          reader = runpy.run_path("scripts/verify/verify-gbe-original-builtins.py")["readable_project_files"]
+          max_files, max_file_bytes, max_bytes = 160, 1024 * 1024, 6 * 1024 * 1024
+          files, problems, expected = [], [], set()
+          total, omitted = 0, 0
+
+          def identity(info):
+              return info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+          def read_named(root, name):
+              global omitted
+              try:
+                  parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                  try:
+                      before = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                      if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > max_file_bytes:
+                          omitted += 1
+                          return None
+                      fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                      with os.fdopen(fd, "rb") as data:
+                          opened = os.fstat(data.fileno())
+                          if identity(opened) != identity(before):
+                              raise ValueError("named evidence changed before read")
+                          content = data.read(opened.st_size + 1)
+                          if len(content) != opened.st_size or identity(os.fstat(data.fileno())) != identity(opened):
+                              raise ValueError("named evidence changed during read")
+                      return content
+                  finally:
+                      os.close(parent)
+              except FileNotFoundError:
+                  return None
+              except (OSError, ValueError) as exc:
+                  problems.append(f"{name}: {exc}")
+                  return None
+
+          def keep(relative, content):
+              global total, omitted
+              expected.add(relative.as_posix())
+              if content is None:
+                  return
+              if len(files) >= max_files or len(content) > max_file_bytes or total + len(content) > max_bytes:
+                  omitted += 1
+                  return
+              target = evidence / relative
+              target.parent.mkdir(parents=True, exist_ok=True)
+              with target.open("xb") as out:
+                  out.write(content)
+              total += len(content)
+              files.append({"path": relative.as_posix(), "bytes": len(content),
+                            "sha256": sha256(content).hexdigest()})
+
+          for name in ("verifier.stdout", "verifier.stderr", "verifier.exit-status"):
+              keep(Path(name), read_named(driver, name))
+          keep(Path("receipt.json"), read_named(proof, "receipt.json"))
+          cases = ("stock", "control")
+          labels = ["go-stock-canonical-compile", "go-stock-canonical"]
+          for case in cases:
+              labels.extend((f"go-{case}-compile", f"go-{case}-selected", f"translate-{case}"))
+              for profile in ("debug", "release"):
+                  p = f"rust-{case}-{profile}"
+                  labels.extend((p + "-compile", p + "-listing", p))
+          for label in labels:
+              for suffix in ("stdout", "stderr", "exit-status"):
+                  name = f"{label}.{suffix}"
+                  keep(Path("streams") / name, read_named(proof, name))
+
+          for case in cases:
+              index = f"{case}-generated.json"
+              contents = read_named(proof, index)
+              keep(Path(index), contents)
+              if contents is None:
+                  continue
+              try:
+                  rows = json.loads(contents)
+                  if not isinstance(rows, list) or len(rows) > 128:
+                      raise ValueError("unexpected named snapshot inventory size")
+                  frozen = reader(proof / f"{case}-generated")
+                  checked = set()
+                  for row in rows:
+                      if not isinstance(row, dict) or set(row) != {"path", "bytes", "sha256"} or not isinstance(row["path"], str):
+                          raise ValueError("invalid named snapshot row")
+                      rel = Path(row["path"])
+                      if rel.is_absolute() or not rel.parts or ".." in rel.parts or rel.as_posix() != row["path"] or rel.parts in checked:
+                          raise ValueError("invalid or duplicate named snapshot path")
+                      checked.add(rel.parts)
+                      data = frozen.get(rel.parts)
+                      if data is None or type(row["bytes"]) is not int or (len(data), sha256(data).hexdigest()) != (row["bytes"], row["sha256"]):
+                          raise ValueError("named snapshot data differs: " + row["path"])
+                      keep(Path(case) / rel, data)
+                  if checked != set(frozen):
+                      raise ValueError("unexpected files in bounded named snapshot")
+              except (OSError, ValueError) as exc:
+                  problems.append(f"{case}: {exc}")
+
+          if read_named(driver, "verifier.exit-status") == b"0\n":
+              retained = {row["path"] for row in files}
+              for case in cases:
+                  for name in ("Cargo.toml", "Cargo.lock", "go2rust-manifest.json", "go2rust-test-selection.json",
+                               "go2rust-stdlib-adapters.json", "src/go_io.rs", "src/go_example.rs"):
+                      expected.add(f"{case}/{name}")
+                  if (proof / (case + "-input")).exists():
+                      problems.append("original source still in the translation root: " + case)
+              for path in sorted(expected - retained):
+                  problems.append("missing successful evidence: " + path)
+              tools, empty = proof / "tools", proof / "empty-path"
+              if (not tools.is_dir() or {p.name for p in tools.iterdir()} != {"cargo", "rustc", "rustdoc", "cc", "gcc", "as", "ar", "ld"}
+                  or not empty.is_dir() or any(empty.iterdir())):
+                  problems.append("unexpected isolated Rust build or execution PATH")
+              if omitted:
+                  problems.append("one or more successful proof members exceeded retention bounds")
+          print(json.dumps({"files": files, "total_bytes": total, "omitted": omitted, "problems": problems,
+                            "limits": {"count": max_files, "file_bytes": max_file_bytes, "total_bytes": max_bytes}},
+                           indent=2, sort_keys=True))
+          if problems:
+              raise SystemExit(1)
+          PY
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive bounded io.LimitReader proof and separate witness
+        if: ${{ !cancelled() && (steps.verify_stock_io_limit_reader.outcome == 'success' || steps.verify_stock_io_limit_reader.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-io-limit-reader-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-io-limit-reader-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Replay unchanged stock io.ReadFull and documented EOF capture
         id: verify_stock_io_read_full
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
