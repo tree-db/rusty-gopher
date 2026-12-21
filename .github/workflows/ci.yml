@@ -3795,6 +3795,84 @@ jobs:
           path: ${{ runner.temp }}/stock-io-section-reader-copy-evidence/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay the unchanged Context-aware Reader course test
+        id: replay_context_aware_reader_course
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/context-aware-reader-course-evidence"
+          proof="$RUNNER_TEMP/context-aware-reader-course-replay"
+          compiler="$RUNNER_TEMP/go2rust"
+          fixture_manifest="upstream/learn-go-with-tests-context-aware-reader-592e9f7/PROVENANCE.json"
+          verifier="scripts/verify/verify-local-context-aware-reader.py"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          printf 'commit=%s\ntree=%s\nrun_id=%s\nrun_attempt=%s\nscope=one original course package, not Go by Example\nprimary=unmodified generated Rust\nobserver=separate generic subtest event logging only\n' \
+            "$revision" "$tree" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          rc=0
+          if [[ "$revision" == "$GITHUB_SHA" && -x "$compiler" ]] &&
+             verifier_blob="$(git --no-replace-objects rev-parse "$revision:$verifier")" &&
+             actual_verifier="$(git hash-object --no-filters -- "$verifier")" &&
+             fixture_manifest_blob="$(git --no-replace-objects rev-parse "$revision:$fixture_manifest")" &&
+             actual_fixture_manifest="$(git hash-object --no-filters -- "$fixture_manifest")" &&
+             [[ "$actual_verifier" == "$verifier_blob" && "$actual_fixture_manifest" == "$fixture_manifest_blob" ]]; then
+            printf 'verifier_blob=%s\nfixture_manifest_blob=%s\ncompiler_sha256=%s\n' \
+              "$verifier_blob" "$fixture_manifest_blob" "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" \
+              >>"$evidence/PROVENANCE.txt"
+            # Read only the five authenticated original files from this
+            # checkout; the verifier does not fetch course code or modules.
+            timeout --signal=TERM --kill-after=5s 330s python3 -IB \
+              "$verifier" "$compiler" "$proof" \
+              >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          else
+            rc=1
+            printf 'No replay: exact Core tree, compiler, verifier or tracked course fixture manifest missing or changed.\n' >"$evidence/verifier.stderr"
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          retention_rc=0
+          # The verifier's private work is a separate sibling lease.
+          # Keep only the named proof output, even if a timeout leaves work behind.
+          if [[ -e "$proof" || -L "$proof" ]]; then
+            if [[ ! -d "$proof" || -L "$proof" ]] || ! mv -T -- "$proof" "$evidence/replay"; then
+              retention_rc=1
+            fi
+          elif (( rc == 0 )); then
+            retention_rc=1
+          fi
+          (
+            (( retention_rc == 0 )) || exit 1
+            cd "$evidence"
+            invalid="$(find . -xdev \( ! -type d ! -type f -o -type f -links +1 \) -print -quit)" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            if [[ -n "$invalid" || ! "$bytes" =~ ^[0-9]+$ ]] || (( bytes > 41943040 )); then
+              printf 'Unbounded or non-regular Context evidence; refusing to archive it.\n' >&2
+              exit 1
+            fi
+            if [[ -d replay/upstream-inputs || -d replay/generated || -f replay/observer-go_subtest.rs ]]; then
+              printf '%s  %s\n' db4086c304e08604aa6d981050ba312a9ed6a5e8d927eb3a8b4bd56ed1d8697b \
+                replay/upstream-inputs/LICENSE.md | sha256sum --strict --check - || exit 1
+              printf '%s  %s\n' 522ef6cde5f8a781bb594cd1b0a4336472fffc24efeaababc5828144fc5c5b87 \
+                replay/upstream-fixture-provenance.json | sha256sum --strict --check - || exit 1
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention_rc=$?
+          printf 'retention=%s\n' "$retention_rc" >>"$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive original course inputs, primary runs and separate child observations
+        if: ${{ !cancelled() && steps.replay_context_aware_reader_course.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-context-aware-reader-course-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/context-aware-reader-course-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:

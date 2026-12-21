@@ -82,6 +82,7 @@ type Compiler struct {
 	nativeLogging *nativeLoggingPlan
 	nativeSignalContext *nativeSignalContextPlan
 	stockSignalContext, stockSignalOS, stockSignalSyscall bool
+	localContext                                           *localContextPlan
 	stockClassicLog, stockJSONLog bool
 	nativeRegularRead *nativeRegularReadPlan
 	nativeTestTemp *nativeTestTempPlan
@@ -1734,6 +1735,11 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if e.c != nil {
+		if k := e.c.localContext.kind(t); k != "" {
+			return "crate::go_context::" + k
+		}
+	}
 	if e.recursiveAnyType(t) {
 		return recursiveScalarAnyRustType
 	}
@@ -2819,6 +2825,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.localContextCall(n); code != "" {
+			return code
+		}
 		if code := e.immediateScalarResult(n); code != "" {
 			return code
 		}
@@ -5735,6 +5744,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectLocalContext()
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
 	c.collectOrdinaryAnyPackages()
@@ -5959,6 +5969,7 @@ func (c *Compiler) emit() {
 	}
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
+	top.WriteString(c.emitLocalContext())
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
 	if c.pushSeqGraph() {
@@ -6209,6 +6220,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
 							if p := c.nativeLogging; p != nil && p.imports[im] { continue }
 							if p := c.nativeSignalContext; p != nil && p.imports[im] { continue }
+							if p := c.localContext; p != nil && p.imports[im] { continue }
 							if p := c.nativeRegularRead; p != nil && p.imports[im] { continue }
 						if p := c.nativeTestTemp; p != nil && p.imports[im] { continue }
 							if p := c.nativeRandom; p != nil && p.imports[im] { continue }
