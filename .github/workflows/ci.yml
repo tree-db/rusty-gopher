@@ -4366,7 +4366,7 @@ jobs:
           path: ${{ runner.temp }}/stock-bytes-reader-len-evidence/
           retention-days: 14
           if-no-files-found: error
-      - name: Replay six unchanged buffruneio units and separate rune-quote control
+      - name: Replay six unchanged buffruneio units plus separate rune controls
         id: replay_original_buffruneio_six
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
         timeout-minutes: 9
@@ -4385,9 +4385,11 @@ jobs:
           donor_commit=25c428535bd3f55a16f149a9daebd3fa4c5a562b
           donor_tree=98c274917c5838f5f64b52305e8f5f46460629cb
           notice=oracle/entry-file/LICENSE-Go-Website
+          boundary_source_sha=0c60b428290dc412cb2c04b8683a1f1fb01c0855ea37b546bfe4ba5c5c894c50
+          boundary_output_sha=7e42d5d7980a0d4f3595e808d3a136f73c5aefd67fca79b9645b79b4973b718e
           cat >"$evidence/replay-helpers.sha256" <<'PINS'
           b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
-          c7a31e77af9fc81811baefcec1f5f5d7b0db5e70a49ca03651a7304229125039  scripts/verify/verify-buffruneio-original.py
+          7de2aa6d8302776bcc707857faa807779c6194442189e6af51e17ac6ddba0a68  scripts/verify/verify-buffruneio-original.py
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
           d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
@@ -4396,8 +4398,10 @@ jobs:
           PINS
           printf 'run=%s\nattempt=%s\nscope=%s\nupstream_commit=%s\nupstream_tree=%s\n' \
             "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
-            'Six of twelve original buffruneio unit tests; six original units and three benchmarks excluded. Separate rune-quote control.' \
+            'Six of twelve original buffruneio unit tests; six original units and three benchmarks excluded. Separate rune-quote observer and authored buffered-rune control.' \
             "$donor_commit" "$donor_tree" >"$evidence/PROVENANCE.txt"
+          printf 'authored_rune_control_source_sha256=%s\nauthored_rune_control_stdout_sha256=%s\n' \
+            "$boundary_source_sha" "$boundary_output_sha" >>"$evidence/PROVENANCE.txt"
 
           qualify() (
             [[ -f "$compiler" && ! -L "$compiler" && -x "$compiler" ]] || exit 1
@@ -4459,13 +4463,19 @@ jobs:
                 ./quote-oracle.go.source|./quote-observer-lib.rs|\
                 ./rust-primary-debug.rustc-dep-info|./rust-primary-release.rustc-dep-info|\
                 ./quote-rust-observer.rustc-dep-info|\
+                ./rune-boundary-main.go.source|./rune-boundary-scaffold.go.mod|\
+                ./rune-boundary-frozen.json|./rune-boundary-receipt.json|\
+                ./rune-boundary-rust-debug.rustc-dep-info|./rune-boundary-rust-release.rustc-dep-info|\
+                ./rust-rune-boundary/Cargo.toml|./rust-rune-boundary/Cargo.lock|./rust-rune-boundary/rustfmt.toml|\
+                ./rust-rune-boundary/LICENSE-Go|./rust-rune-boundary/PATENTS-Go|./rust-rune-boundary/go2rust-*.json|\
+                ./rust-rune-boundary/src/*.rs|\
                 ./rust-original/Cargo.toml|./rust-original/Cargo.lock|./rust-original/rustfmt.toml|\
                 ./rust-original/LICENSE-Go|./rust-original/PATENTS-Go|./rust-original/go2rust-*.json|\
                 ./rust-original/src/*.rs) ;;
                 *)
                   if [[ "$rel" =~ ^\./rust-original/go2rust-external-init-data/[0-9a-f]{64}\.bin$ ]]; then
                     [[ "$(stat -c '%s' -- "$rel")" -le 262144 ]] || exit 1
-                  elif [[ ! "$rel" =~ ^\./(go-upstream(-build)?|translate|rust-primary-(debug|release)(-build|-list|-Test(Forget|ForgetEmpty|MultipleEOF|Peek|PeekEmpty|ReadString))|quote-(go|rust)-observer(-build)?)\.(stdout|stderr|exit-status)$ ]]; then
+                  elif [[ ! "$rel" =~ ^\./(go-upstream(-build)?|translate|rust-primary-(debug|release)(-build|-list|-Test(Forget|ForgetEmpty|MultipleEOF|Peek|PeekEmpty|ReadString))|quote-(go|rust)-observer(-build)?|rune-boundary-(go(-build)?|translate|rust-(debug|release)(-build)?))\.(stdout|stderr|exit-status)$ ]]; then
                     exit 1
                   fi
                   ;;
@@ -4491,11 +4501,22 @@ jobs:
               replay/rust-original/go2rust-manifest.json replay/rust-original/go2rust-test-selection.json \
               replay/rust-original/src/ported/buffruneio.rs replay/rust-original/src/ported/buffruneio_test.rs \
               replay/rust-primary-debug.rustc-dep-info replay/rust-primary-release.rustc-dep-info \
-              replay/quote-rust-observer.rustc-dep-info; do
+              replay/quote-rust-observer.rustc-dep-info \
+              replay/rune-boundary-main.go.source replay/rune-boundary-scaffold.go.mod \
+              replay/rune-boundary-frozen.json replay/rune-boundary-receipt.json \
+              replay/rust-rune-boundary/Cargo.toml replay/rust-rune-boundary/Cargo.lock \
+              replay/rust-rune-boundary/go2rust-manifest.json replay/rust-rune-boundary/src/ported/main.rs \
+              replay/rune-boundary-rust-debug.rustc-dep-info replay/rune-boundary-rust-release.rustc-dep-info; do
               [[ -s "$evidence/$file" ]] || keeper_rc=1
             done
-            labels=(go-upstream quote-go-observer quote-rust-observer)
+            printf '%s  %s\n%s  %s\n' "$boundary_source_sha" "$evidence/replay/rune-boundary-main.go.source" \
+              "$boundary_output_sha" "$evidence/replay/rune-boundary-go.stdout" | \
+              sha256sum --strict --check - || keeper_rc=1
+            labels=(go-upstream quote-go-observer quote-rust-observer \
+                    rune-boundary-go rune-boundary-rust-debug rune-boundary-rust-release)
             for profile in debug release; do
+              cmp -s -- "$evidence/replay/rune-boundary-go.stdout" \
+                "$evidence/replay/rune-boundary-rust-$profile.stdout" || keeper_rc=1
               for name in TestForget TestForgetEmpty TestMultipleEOF TestPeek TestPeekEmpty TestReadString; do
                 labels+=("rust-primary-$profile-$name")
               done

@@ -54,6 +54,90 @@ REPEAT_SHA = "8414f4a6ad22f93eb803223f2dbcb5f357975aa760bc870dcf9014b5fdc834c2"
 REPEAT_FILE = ("go2rust-external-init-data", REPEAT_SHA + ".bin")
 REPEAT_BYTES = 16_384
 
+RUNE_BOUNDARY_MODULE = "example.invalid/buffered-rune-boundary"
+RUNE_BOUNDARY_STD = {
+    "io/io.go": "3945d328a9072e4f5970b7d4bc0eb834eec29fd22889a1ed9f3fb76ad41c3274",
+    "strings/reader.go": "cceec92b1c65a8b3b2b5fc2991ea0a54b1bf6c5fb75981de5fa91c7b2dadbb6d",
+}
+RUNE_BOUNDARY_GO = r"""package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strings"
+)
+
+func runeRow(label string, r *bufio.Reader) {
+	value, width, err := r.ReadRune()
+	ok := err == nil
+	end := err == io.EOF
+	fmt.Println(label, int(value), width, ok, end)
+}
+
+func main() {
+	// The 16-byte fill ends two bytes into the four-byte rune.
+	input := strings.NewReader("abcdefghijklmn🙂Z\xff\xe2\x82")
+	split := bufio.NewReaderSize(input, 16)
+	for i := 0; i < 14; i++ {
+		runeRow("warm", split)
+	}
+	buffered := split.Buffered()
+	fmt.Println("unread-before-refill", buffered)
+	runeRow("split", split)
+	for i := 0; i < 6; i++ {
+		runeRow("suffix", split)
+	}
+
+	// A short ReaderAt result naturally returns data and EOF together.
+	// The probe and buffered reader have independent section cursors.
+	at := strings.NewReader("éQ\xe2\x82")
+	probe := io.NewSectionReader(at, 0, 16)
+	sample := make([]byte, 16)
+	n, err := probe.Read(sample)
+	ok := err == nil
+	end := err == io.EOF
+	fmt.Println("section-fill", n, ok, end)
+
+	section := io.NewSectionReader(at, 0, 16)
+	pending := bufio.NewReaderSize(section, 16)
+	for i := 0; i < 6; i++ {
+		runeRow("pending", pending)
+	}
+}
+""".encode()
+RUNE_BOUNDARY_GO_SHA = "0c60b428290dc412cb2c04b8683a1f1fb01c0855ea37b546bfe4ba5c5c894c50"
+RUNE_BOUNDARY_STDOUT = b"""warm 97 1 true false
+warm 98 1 true false
+warm 99 1 true false
+warm 100 1 true false
+warm 101 1 true false
+warm 102 1 true false
+warm 103 1 true false
+warm 104 1 true false
+warm 105 1 true false
+warm 106 1 true false
+warm 107 1 true false
+warm 108 1 true false
+warm 109 1 true false
+warm 110 1 true false
+unread-before-refill 2
+split 128578 4 true false
+suffix 90 1 true false
+suffix 65533 1 true false
+suffix 65533 1 true false
+suffix 65533 1 true false
+suffix 0 0 false true
+suffix 0 0 false true
+section-fill 5 false true
+pending 233 2 true false
+pending 81 1 true false
+pending 65533 1 true false
+pending 65533 1 true false
+pending 0 0 false true
+pending 0 0 false true
+"""
+
 
 def sha(raw):
     return hashlib.sha256(raw).hexdigest()
@@ -228,22 +312,21 @@ def make_word(path):
     return path.replace("\\", "\\\\").replace(" ", "\\ ")
 
 
-def linked_frozen_inputs(dep, exe, crate, files, chain, active_aliases):
+def lexical_linked_inputs(dep, exe, files, active_aliases, required, include=None):
     # Never resolve, stat, open, or normalize a pathname from .d.
     # Rust paths are exact frozen-relative spellings, including only the
-    # verified #[path] aliases from the actual active group. include_bytes!
-    # instead emits an absolute spelling rooted in this clone's manifest dir.
+    # verified #[path] aliases from the actual active group. An explicitly
+    # authenticated include can add only one exact spelling.
     rust_sources = {p for p in files if p[-1].endswith(".rs")}
     allowed = {make_word("/".join(p)): p for p in rust_sources}
     for alias, parts in active_aliases.items():
         word = make_word(alias)
         require(parts in rust_sources and word not in allowed, "unbound active Rust source alias")
         allowed[word] = parts
-    require(crate.is_absolute() and REPEAT_FILE in files,
-            "Repeat fixture needs an exact absolute private clone and frozen data")
-    data_word = make_word(crate.joinpath(*REPEAT_FILE).as_posix())
-    require(data_word not in allowed, "Repeat payload overlaps another build input spelling")
-    allowed[data_word] = REPEAT_FILE
+    if include is not None:
+        word, parts = include
+        require(parts in files and word not in allowed, "unbound frozen binary include")
+        allowed[word] = parts
 
     text = dep.decode("utf-8")
     require("\r" not in text and "\0" not in text, "unexpected dep-info control bytes")
@@ -266,8 +349,17 @@ def linked_frozen_inputs(dep, exe, crate, files, chain, active_aliases):
         require(pieces is not None, "linked dependency is not an authenticated frozen input")
         consumed.add(pieces)
         offset = match.end()
-    require(({p.parts for p in chain} | {REPEAT_FILE}) <= consumed,
-            "missing physically linked frozen Rust or exact Repeat payload")
+    require(required <= consumed, "missing physically linked frozen input")
+
+
+def linked_frozen_inputs(dep, exe, crate, files, chain, active_aliases):
+    # The upstream test and quote observer retain exactly the old stock
+    # Rust chain and the absolute include_bytes! path within their clone.
+    require(crate.is_absolute() and REPEAT_FILE in files,
+            "Repeat fixture needs an exact absolute private clone and frozen data")
+    word = make_word(crate.joinpath(*REPEAT_FILE).as_posix())
+    lexical_linked_inputs(dep, exe, files, active_aliases,
+                          {p.parts for p in chain} | {REPEAT_FILE}, (word, REPEAT_FILE))
 
 
 def native_test_binary(log, target, profile, crate, files, chain, active_aliases):
@@ -378,6 +470,144 @@ def not_original_quote_observer(files, archive, chain, active_aliases, cargo, en
             "formatted_builtin_scalar_observations": len(seen)}
 
 
+def rune_boundary_chain(files):
+    manifest = json.loads(files[("go2rust-manifest.json",)])
+    require(manifest["schema"] == "go2rust-manifest/v1" and not manifest.get("test_only_packages"),
+            "rune boundary control must be a standalone binary")
+    rows = manifest["files"]
+    require(len(rows) == 1, "unexpected rune boundary source map")
+    row = rows[0]
+    entry = Path("src/main.rs")
+    leaf = Path("src/ported/main.rs")
+    package = "p_" + sha(RUNE_BOUNDARY_MODULE.encode())[:16]
+    group = Path("src/groups", package, "mod.rs")
+    file = "f_" + sha(b"main.go")[:16]
+    require((row["go"], row["package"], row["role"], row["rust"], row["sha256"]) ==
+            ("main.go", RUNE_BOUNDARY_MODULE, "production", leaf.as_posix(), RUNE_BOUNDARY_GO_SHA),
+            "rune boundary translation did not map the exact authored input")
+    require(files[("Cargo.toml",)] ==
+            b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n'
+            and ("src", "lib.rs") not in files and not any(p[0] == REPEAT_FILE[0] for p in files),
+            "unexpected alternate Cargo target or sidecar")
+    relative = "../../ported/main.rs"
+    require(files[group.parts] ==
+            (f'#[path="{relative}"] mod {file};\npub use {file}::{{g_runeRow,g_main}};\n').encode(),
+            "wrong physical rune boundary source link")
+    header, *declarations = [line for line in files[entry.parts].splitlines() if line]
+    active = f'#[path="groups/{package}/mod.rs"] pub mod {package};'.encode()
+    dispatch = f"fn main() {{ crate::{package}::g_main(); }}".encode()
+    runtimes = {"go_io", "go_native_bufio", "go_string", "go_slice"}
+    require(header == (b"#![allow(dead_code, unused_parens, unused_labels, non_snake_case, "
+                       b"non_upper_case_globals, unreachable_code)]")
+            and len(set(declarations)) == len(declarations)
+            and {active, dispatch} | {f"pub mod {p};".encode() for p in runtimes} <= set(declarations),
+            "rune boundary main does not select the authenticated Rust source")
+    for line in set(declarations) - {active, dispatch}:
+        match = re.fullmatch(rb"(?:pub(?:\(crate\))? )?mod (go_[a-z0-9_]+);", line)
+        require(match and ("src", match[1].decode() + ".rs") in files, "unexpected control runtime link")
+    body = files[leaf.parts]
+    require(body.count(b".read_rune(") == 1 and b".buffered(" in body and
+            body.count(b"::new_section_reader(") == 2 and body.count(b"::BufferedReader::new_size(") == 2,
+            "control did not link the intended typed reads, live buffer, and independent cursors")
+    profile = json.loads(files[("go2rust-buffered-read-rune-profile.json",)])
+    require(profile == {"go_version": "go1.26.3", "sources": STD},
+            "control did not emit the pinned buffered rune adapter")
+    chain = {entry.parts, group.parts, leaf.parts} | {("src", p + ".rs") for p in runtimes}
+    return chain, {group.parent.as_posix() + "/" + relative: leaf.parts}
+
+
+def rune_boundary_binary(log, target, profile, crate, files, chain, aliases):
+    records = [json.loads(line) for line in log.splitlines() if line]
+    require([r["success"] for r in records if r["reason"] == "build-finished"] == [True],
+            "rune boundary build was not successful")
+    matches = [r for r in records if r["reason"] == "compiler-artifact" and r.get("executable")]
+    require(len(matches) == 1, "rune boundary build must produce only one executable")
+    row = matches[0]
+    exe = target / profile / "go2rust-output"
+    deps = exe.parent / "deps"
+    require(row["fresh"] is False and row["profile"]["test"] is False and
+            row["target"]["kind"] == ["bin"] and row["target"]["name"] == "go2rust-output" and
+            row["target"]["src_path"] == str(crate / "src" / "main.rs") and
+            row["manifest_path"] == str(crate / "Cargo.toml") and row["executable"] == str(exe) and
+            exe.is_file() and not exe.is_symlink() and exe.resolve(strict=True) == exe and
+            deps.resolve(strict=True) == deps, "unbound rune boundary executable")
+    hits = []
+    with os.scandir(deps) as scan:
+        for index, item in enumerate(scan):
+            require(index < 64, "rune boundary target dep inventory is too large")
+            if re.fullmatch(r"go2rust_output-[0-9a-f]+", item.name) and item.is_file(follow_symlinks=False):
+                linked = deps / item.name
+                if linked.samefile(exe):
+                    hits.append(linked)
+    require(len(hits) == 1, "missing sole dependency record for the linked rune boundary binary")
+    dep = DEP_INFO(hits[0].with_suffix(".d"))
+    lexical_linked_inputs(dep, hits[0], files, aliases, chain)
+    return exe, dep
+
+
+def not_original_rune_boundary(compiler, cargo, env, runner, host, goroot, work, dest):
+    """Go-vs-translated proof only; no upstream root added or changed."""
+    require({p: sha((goroot / "src" / p).read_bytes()) for p in RUNE_BOUNDARY_STD} == RUNE_BOUNDARY_STD,
+            "wrong stock SectionReader or strings.Reader sources for the boundary control")
+    require(sha(RUNE_BOUNDARY_GO) == RUNE_BOUNDARY_GO_SHA, "wrong authored rune-boundary input")
+    source = work / "rune-boundary-input"
+    emitted = work / "rune-boundary-emitted"
+    source.mkdir()
+    scaffold = f"module {RUNE_BOUNDARY_MODULE}\n\ngo 1.26.3\n".encode()
+    (source / "go.mod").write_bytes(scaffold)
+    (source / "main.go").write_bytes(RUNE_BOUNDARY_GO)
+    (dest / "rune-boundary-main.go.source").write_bytes(RUNE_BOUNDARY_GO)
+    (dest / "rune-boundary-scaffold.go.mod").write_bytes(scaffold)
+    go_binary = work / "rune-boundary-go-binary"
+    capture(["go", "build", "-p", "1", "-trimpath", "-buildvcs=false", "-o", go_binary, "."],
+            source, host | {"GOFLAGS": HEAP_GO}, dest, "rune-boundary-go-build")
+    try:
+        baseline = capture([go_binary], work / "run", runner, dest, "rune-boundary-go", direct=True)
+    finally:
+        go_binary.unlink()
+    require(baseline == RUNE_BOUNDARY_STDOUT, "stock Go boundary observations differ from the fixed oracle")
+    capture([compiler, "translate", "--source", source, "--package", ".", "--out", emitted,
+             "--tests", "omit", "--rust-layout", "legacy", "--postprocess", "none", "--append-profile", HEAP],
+            source, host, dest, "rune-boundary-translate")
+    archive = dest / "rust-rune-boundary"
+    files = bounded_source_project(emitted)
+    archive_project(archive, files)
+    write_json(dest / "rune-boundary-frozen.json", [
+        {"path": "/".join(p), "bytes": len(raw), "sha256": sha(raw)} for p, raw in sorted(files.items())])
+    require(not repeat_payload(emitted) and read_project(archive) == files and
+            (source / "main.go").read_bytes() == RUNE_BOUNDARY_GO and
+            (source / "go.mod").read_bytes() == scaffold, "rune boundary source or snapshot changed")
+    chain, aliases = rune_boundary_chain(files)
+    shutil.rmtree(source)
+    shutil.rmtree(emitted)
+    require(not source.exists() and not emitted.exists(), "rune boundary build may only see frozen Rust")
+    results = {}
+    for profile in ("debug", "release"):
+        label = "rune-boundary-rust-" + profile
+        crate, target = work / (label + "-clone"), work / (label + "-target")
+        archive_project(crate, files)
+        require(read_project(crate) == files == read_project(archive) and not os.path.lexists(target),
+                "rune boundary clone or fresh target changed")
+        flags = ["--release"] if profile == "release" else []
+        try:
+            log = capture([cargo, "build", "--bin", "go2rust-output", "--offline", "--locked",
+                           "--message-format=json", *flags], crate, env | {"CARGO_TARGET_DIR": str(target)},
+                          dest, label + "-build")
+        finally:
+            require(read_project(crate) == files == read_project(archive), "rune boundary clone changed in build")
+        exe, dep = rune_boundary_binary(log, target, profile, crate, files, chain, aliases)
+        (dest / (label + ".rustc-dep-info")).write_bytes(dep)
+        result = capture([exe], work / "run", runner, dest, label, direct=True)
+        require(result == baseline and read_project(crate) == files == read_project(archive),
+                "rune boundary result or evidence differs from verified Go")
+        results[profile] = {"stdout_sha256": sha(result), "exit_status": 0, "actual_stderr_bytes": 0,
+                            "rustc_dep_info_sha256": sha(dep)}
+    return {"not_upstream_coverage": True, "source_sha256": RUNE_BOUNDARY_GO_SHA,
+            "working_module_scaffold": sha(scaffold), "stdlib_sources": STD | RUNE_BOUNDARY_STD,
+            "stdout_sha256": sha(baseline), "stdout_lines": len(baseline.splitlines()),
+            "go_exit_status": 0, "go_actual_stderr_bytes": 0, "rust": results}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
@@ -467,6 +697,9 @@ def main():
     })
     print("Verified six unchanged ordinary buffruneio units in Go and Go-free Rust debug/release; "
           "separate ordinary scalar-rune quote control matched Go.")
+    boundary = not_original_rune_boundary(compiler, cargo, rust, runner, host, goroot, work, dest)
+    write_json(dest / "rune-boundary-receipt.json", boundary)
+    print("Separate authored buffered-rune boundary program matched Go in native Rust debug/release.")
 
 
 if __name__ == "__main__":
