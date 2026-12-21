@@ -1,0 +1,14 @@
+package main
+import (
+	"example.invalid/binary-write-ordinary"
+	"fmt"
+	"math"
+)
+func main() {
+	for i, x := range []uint64{0, 1<<63, 1, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff8000000000042, 0xfff0123456789abc} {
+		y := []uint32{0, 1<<31, 1, 0x7f800000, 0xff800000, 0x7fc00042, 0xff812345}[i]
+		for _, little := range []bool{true, false} {
+			fmt.Printf("%d %t %x\n", i, little, scalar.Encode(little, math.Float64frombits(x), math.Float32frombits(y)))
+		}
+	}
+}
