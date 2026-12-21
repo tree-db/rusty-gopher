@@ -3,7 +3,6 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
 )
@@ -25,31 +24,26 @@ func (a *boundedChannels) oneShotWorker(main *ast.FuncDecl) string {
 	if channel == nil {
 		return ""
 	}
-	ct := boundedChannelType(channel.Type())
-	if ct == nil || ct.Dir() != types.SendRecv {
+	ct, cap := a.freshSignalChannel(define.Rhs[0])
+	if ct == nil {
 		return ""
 	}
-	makeCall, ok := ast.Unparen(define.Rhs[0]).(*ast.CallExpr)
-	if !ok || !a.isBuiltin(makeCall.Fun, "make") || len(makeCall.Args) < 1 || len(makeCall.Args) > 2 {
+	tokenType, tokenValue := zeroChannelToken(ct.Elem())
+	if tokenType == "" && boundedChannelScalar(ct.Elem()) == nil {
 		return ""
-	}
-	var cap int64
-	if len(makeCall.Args) == 2 {
-		v := a.e.p.Info.Types[makeCall.Args[1]].Value
-		if v == nil || v.Kind() != constant.Int {
-			return ""
-		}
-		cap, ok = constant.Int64Val(v)
-		if !ok || cap < 0 || cap > 64 {
-			return ""
-		}
 	}
 	worker, ok := st[pos].(*ast.GoStmt)
 	if !ok || len(worker.Call.Args) != 0 || worker.Call.Ellipsis.IsValid() {
 		return ""
 	}
 	fn, ok := ast.Unparen(worker.Call.Fun).(*ast.FuncLit)
-	if !ok || fn.Type.Params.NumFields() != 0 || fn.Type.Results.NumFields() != 0 || len(fn.Body.List) != 1 {
+	if !ok || fn.Type.Params.NumFields() != 0 || fn.Type.Results.NumFields() != 0 {
+		return ""
+	}
+	if tokenType != "" {
+		return a.emitZeroSignal(st[pos+1:], fn.Body.List, channel, ct, cap, tokenType, tokenValue)
+	}
+	if len(fn.Body.List) != 1 {
 		return ""
 	}
 	send, ok := fn.Body.List[0].(*ast.SendStmt)
