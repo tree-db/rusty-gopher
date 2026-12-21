@@ -480,7 +480,7 @@ func (p *sealedHandleProof) statement(scope sealedHandleScope, st ast.Stmt) (str
 		return p.send(scope, n)
 	case *ast.SelectStmt:
 		if p.statusMode {
-			return "", false
+			return p.selectReceiveStatus(scope, n)
 		}
 		return p.selectSend(scope, n)
 	case *ast.IfStmt:
