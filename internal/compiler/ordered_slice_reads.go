@@ -21,7 +21,7 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 	}
 	sel, ok := fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" &&
-		sel.Sel.Name != "IsSortedFunc" && !orderedRecordComparatorName(sel.Sel.Name) {
+		sel.Sel.Name != "IsSortedFunc" && sel.Sel.Name != "Compare" && !orderedRecordComparatorName(sel.Sel.Name) {
 		return nil
 	}
 	pkgID, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -35,6 +35,11 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 	fn, ok := p.Info.ObjectOf(sel.Sel).(*types.Func)
 	if !ok || fn.Pkg() != pkg.Imported() || fn != pkg.Imported().Scope().Lookup(sel.Sel.Name) {
 		return nil
+	}
+	if sel.Sel.Name == "Compare" {
+		if seq, _ := orderedSliceCompareTypes(p, call, sel.Sel); seq == nil {
+			return nil
+		}
 	}
 	if orderedRecordComparatorName(sel.Sel.Name) {
 		file := c.fs.File(call.Pos())
@@ -53,8 +58,11 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 // The existing unnamed slice runtime supports these exact ordered
 // Rust scalar representations. No user method can run while borrowed.
 func orderedSliceReadTypes(p *Package, call *ast.CallExpr, id *ast.Ident) (*types.Slice, *types.Basic) {
-	if id.Name == "IsSortedFunc" {
+	switch id.Name {
+	case "IsSortedFunc":
 		return sortedSliceComparatorTypes(p, call, id)
+	case "Compare":
+		return orderedSliceCompareTypes(p, call, id)
 	}
 	binary := id.Name == "BinarySearch"
 	arity := 1
@@ -97,39 +105,47 @@ func (c *Compiler) collectOrderedSliceReadOrder() {
 	}
 	// A caller can hide the newly admitted call in a later-file or
 	// cross-package helper. Apply the existing sibling proof before output.
+scan:
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		e := Emitter{c: c, p: p}
 		for _, file := range p.Files {
 			ast.Inspect(file, func(n ast.Node) bool {
-				if c.orderedSliceReadOrder {
+				if c.orderedSliceCompareOrder {
 					return false
 				}
 				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 					return false
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
-					// An in-place Compact can also be reached through a
-					// compiled helper. Its stock callee is opaque to the
-					// same backwards reachability/operand-order proof.
-					if c.stockSlicesCompactSeq(p, call) != nil {
-						c.orderedSliceReadOrder = true
-						return false
-					}
 					if id := c.standardOrderedSliceRead(p, call); id != nil {
-						if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil || orderedRecordComparatorName(id.Name) {
-							c.orderedSliceReadOrder = true
+						if id.Name == "Compare" {
+							// Do not stop at an earlier IsSorted, BinarySearch,
+							// or Compact: Compare has its own early fences.
+							c.orderedSliceReadOrder, c.orderedSliceCompareOrder = true, true
 							return false
 						}
+						if !c.orderedSliceReadOrder {
+							if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil || orderedRecordComparatorName(id.Name) {
+								c.orderedSliceReadOrder = true
+							}
+						}
+					}
+					// Compact's stock callee is opaque to the same
+					// backwards reachability and operand-order proof.
+					if !c.orderedSliceReadOrder && c.stockSlicesCompactSeq(p, call) != nil {
+						c.orderedSliceReadOrder = true
 					}
 				}
 				return true
 			})
-			if c.orderedSliceReadOrder {
-				c.collectOrderedSliceCallees()
-				return
+			if c.orderedSliceCompareOrder {
+				break scan
 			}
 		}
+	}
+	if c.orderedSliceReadOrder {
+		c.collectOrderedSliceCallees()
 	}
 }
 
@@ -244,6 +260,8 @@ func (e Emitter) emitOrderedSliceRead(call *ast.CallExpr, id *ast.Ident) string 
 		return e.emitRecordBinarySearch(call, id)
 	case "MinFunc", "MaxFunc":
 		return e.emitRecordSliceExtreme(call, id)
+	case "Compare":
+		return e.emitOrderedSliceCompare(call, id)
 	}
 	seq, elem := orderedSliceReadTypes(e.p, call, id)
 	if seq == nil || e.sliceType(seq, call) == nil {

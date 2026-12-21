@@ -170,11 +170,11 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	compactInts := c.files[slicesCompactProfile] != nil
 	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesSortedSliceComparator
 	recordReads := c.usesRecordBinarySearch || c.usesRecordSliceExtrema
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesOrderedSliceCompare && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
 		return
 	}
 	rt := ""
-	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads || compactInts {
+	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesOrderedSliceCompare || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads || compactInts {
 		top.WriteString("pub mod go_slices;\n")
 		c.usesSlice = true
 		rt = "use crate::go_slice::Slice;\n"
@@ -228,6 +228,10 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	if c.usesOrderedSliceSearch {
 		rt += orderedSliceSearchRuntime
 		stamp.Provided = append(stamp.Provided, "slices.BinarySearch (borrowed scalar lower bound)")
+	}
+	if c.usesOrderedSliceCompare {
+		rt += orderedSliceCompareRuntime
+		stamp.Provided = append(stamp.Provided, orderedSliceCompareAdapter)
 	}
 	if recordReads {
 		if !c.usesSlicesSort && !c.usesSortedSliceComparator {

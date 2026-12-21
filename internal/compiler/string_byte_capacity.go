@@ -104,7 +104,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "sort.Sort and sort.IsSorted concrete callbacks"
 	case c.usesOrderedSort:
 		feature = "slices.Sort"
-	case c.usesSortedSliceCheck || c.usesOrderedSliceSearch:
+	case c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesOrderedSliceCompare:
 		feature = "ordered slice reads"
 	case c.usesArrayPtr:
 		feature = "an addressable array pointer"

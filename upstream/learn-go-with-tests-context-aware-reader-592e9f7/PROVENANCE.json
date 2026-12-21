@@ -1,0 +1,45 @@
+{
+  "schema": "rusty-gopher-upstream-snapshot/v1",
+  "repository": "https://github.com/quii/learn-go-with-tests",
+  "commit": "592e9f747e9e851af40eb0a5cb0ac4fe86ef18a6",
+  "tree": "273fa68dd39c6718527f5ce9039163ae68066e10",
+  "path_trees": {
+    "q-and-a": "14d45938f23d19a8b6a0a195e6978d94906db926",
+    "q-and-a/context-aware-reader": "a54a4c608f943a61b78952653d061c67f6760b25"
+  },
+  "module": "github.com/quii/learn-go-with-tests",
+  "package": "q-and-a/context-aware-reader",
+  "license": "MIT",
+  "files": {
+    "go.mod": {
+      "git_blob": "e7b4d714e2cfa25ff35a799c06cc2cbfd8ed341f",
+      "sha256": "32716043b06e2a096044da0e12a51c009347cd10fcc2a5382a4246be8be4584c",
+      "bytes": 244,
+      "mode": "100644"
+    },
+    "go.sum": {
+      "git_blob": "dc32d24eb9a580b222c70104979bc23ba45c449b",
+      "sha256": "0e9ff9e74b7cebc92f6ff014a0c8f8e5bc0202329d8d7fbadf48bc5d4c13e23f",
+      "bytes": 661,
+      "mode": "100644"
+    },
+    "LICENSE.md": {
+      "git_blob": "94f47b228e8f1d668e3fe795b55bcb80a38862cf",
+      "sha256": "db4086c304e08604aa6d981050ba312a9ed6a5e8d927eb3a8b4bd56ed1d8697b",
+      "bytes": 1078,
+      "mode": "100644"
+    },
+    "q-and-a/context-aware-reader/context_aware_reader.go": {
+      "git_blob": "9f9c02837822c2c15b4f4b9410052d80a9e302ed",
+      "sha256": "87f055e23d6e6b00375f53a2ecb2a44d1c60d08ee98577d5b9fbb12c456969cb",
+      "bytes": 469,
+      "mode": "100644"
+    },
+    "q-and-a/context-aware-reader/context_aware_reader_test.go": {
+      "git_blob": "874c8906d8ea850f2688c211458c0098ec5698f9",
+      "sha256": "166a9a4ca1d7ee3503f28f26784a332b3d9c7063095cf7699bfb482f36200aeb",
+      "bytes": 1183,
+      "mode": "100644"
+    }
+  }
+}

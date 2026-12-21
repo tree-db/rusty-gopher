@@ -83,6 +83,7 @@ type Compiler struct {
 	nativeLogging *nativeLoggingPlan
 	nativeSignalContext *nativeSignalContextPlan
 	stockSignalContext, stockSignalOS, stockSignalSyscall bool
+	localContext                                           *localContextPlan
 	stockClassicLog, stockJSONLog bool
 	nativeRegularRead *nativeRegularReadPlan
 	nativeTestTemp *nativeTestTempPlan
@@ -317,12 +318,20 @@ type Compiler struct {
 
 	standardOrderedSlices  bool
 	orderedSliceReadOrder  bool
+	orderedSliceCompareOrder bool
 	orderedSliceCallees    map[*types.Func]bool
 	usesSortedSliceCheck   bool
 	usesSortedSliceComparator bool
 	usesRecordBinarySearch bool
 	usesRecordSliceExtrema bool
 	usesOrderedSliceSearch bool
+	usesOrderedSliceCompare bool
+
+	orderedIntSliceIndexCalls map[*ast.CallExpr]*types.Slice
+	usesOrderedIntSliceIndex  bool
+
+	orderedIntSliceExtremeCalls map[*ast.CallExpr]*orderedIntSliceExtremePlan
+	usesOrderedIntSliceExtreme  bool
 
 	usesRuneScalarText, usesRuneSliceText bool
 	usesReturnedRuneBytes                 bool
@@ -383,6 +392,9 @@ type Compiler struct {
 	localStringBuilders      map[*types.Var]bool
 	builderFanoutDecls       map[*ast.AssignStmt]*builderFanoutPlan
 	builderFanoutCopies      map[*ast.CallExpr]*builderFanoutPlan
+	exampleMultiReaderDecls  map[*ast.AssignStmt]*exampleMultiReaderPlan
+	exampleMultiReaderCopies map[*ast.CallExpr]bool
+	usesExampleMultiReader  bool
 	usesBuilderFanout       bool
 	stringBuilderOrder       bool
 	usesRangeSafeScalarCalls bool
@@ -485,6 +497,12 @@ type Compiler struct {
 	exampleWriteStrings map[*ast.CallExpr]bool
 	exampleCopyStringReaders map[*ast.CallExpr]bool
 	exampleLimitedReaderCopies map[*ast.CallExpr]bool
+	exampleTeeReaders map[*ast.CallExpr]bool
+	usesExampleTeeReader bool
+	exampleSectionReaderCopies map[*ast.CallExpr]bool
+	exampleSectionReaderSeeks map[*ast.CallExpr]int64
+	usesExampleSectionReaderCopy bool
+	usesExampleSectionReaderSeek bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
@@ -538,6 +556,12 @@ type Compiler struct {
 	usesMapClone, mapsCloneOrder    bool
 	usesMapEqual, usesMapDisplay    bool
 	mapsEqualCalls, mapPrints       map[*ast.CallExpr]*plainSlicePrintScope
+	mapsDeleteFuncCalls            map[*ast.CallExpr]*mapDeleteFuncPlan
+	mapsDeleteExamplePrints        map[*ast.CallExpr]bool
+	usesMapsDeleteFunc             bool
+	mapsInsertAllCalls            map[*ast.CallExpr]*mapInsertAllPlan
+	mapsInsertAllExamplePrints    map[*ast.CallExpr]bool
+	usesMapsInsertAll             bool
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
 	usesArrayPtr                    bool
@@ -605,6 +629,8 @@ type Compiler struct {
 	benchmarkLoops         map[*ast.CallExpr]*types.Var
 	usesExternalBenchmarks bool
 	testExamples           map[*types.Func]testExample
+	exampleOncePlans       map[*types.Func]*exampleOncePlan
+	exampleOnceFiles       map[*ast.File]bool
 	stdoutExampleSelection bool
 	omittedUnitHarness     map[string]bool
 	exampleFatalCalls      map[*ast.CallExpr]bool
@@ -1728,6 +1754,11 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if e.c != nil {
+		if k := e.c.localContext.kind(t); k != "" {
+			return "crate::go_context::" + k
+		}
+	}
 	if e.recursiveAnyType(t) {
 		return recursiveScalarAnyRustType
 	}
@@ -2814,6 +2845,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.localContextCall(n); code != "" {
+			return code
+		}
 		if out:=e.closedProjectedMethodCall(n);out!="" {return out}
 		if code := e.immediateScalarResult(n); code != "" {
 			return code
@@ -2981,6 +3015,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if id := e.c.standardOrderedSliceRead(e.p, n); id != nil {
 			return e.emitOrderedSliceRead(n, id)
+		}
+		if indexed := e.orderedIntSliceIndexCall(n); indexed != "" {
+			return indexed
+		}
+		if extreme := e.orderedIntSliceExtremeCall(n); extreme != "" {
+			return extreme
 		}
 		if compare := e.c.sortFindCalls[n]; compare != nil {
 			return e.emitSortFindCall(n, compare)
@@ -3786,8 +3826,13 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
 			obj := info.Uses[id]
 			switch {
-			case obj == types.Universe.Lookup("new") && len(n.Args) == 1 && info.Types[ast.Unparen(n.Args[0])].IsValue():
-				builtinFun = id
+			case obj == types.Universe.Lookup("new") && len(n.Args) == 1 && !n.Ellipsis.IsValid():
+				// Both zero-value new(T) and value new(v) use the existing
+				// typed constructors and their own shape/budget checks.
+				arg := info.Types[ast.Unparen(n.Args[0])]
+				if arg.IsType() || arg.IsValue() {
+					builtinFun = id
+				}
 			case obj == types.Universe.Lookup("len") && e.namedSliceLengthBuiltin == n:
 				builtinFun = id
 			case obj == types.Universe.Lookup("println") && e.c.eagerScalarPrintlnSites[n]:
@@ -4730,6 +4775,12 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitRecordPrintln(n); out != "" {
 			return out
 		}
+		if out := e.emitMapDeleteFuncStatement(n); out != "" {
+			return out
+		}
+		if out := e.emitMapInsertAllStatement(n); out != "" {
+			return out
+		}
 		if out := e.emitMapPrintln(n); out != "" {
 			return out
 		}
@@ -4831,6 +4882,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return ""
 		}
 		if code, ok := e.defineLocalStringBuilder(n); ok {
+			return code
+		}
+		if code := e.defineExampleMultiReader(n); code != "" {
 			return code
 		}
 		if code := e.defineBuilderFanout(n); code != "" {
@@ -5396,6 +5450,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
 	fn := e.p.Info.Defs[f.Name].(*types.Func)
+	if q := e.c.exampleOncePlans[fn]; e.test && q != nil {
+		name := e.c.readableName(fn, f.Name.Name)
+		return "#[test]\nfn " + name + "() {\n" + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
+	}
 	sig := fn.Type().(*types.Signature)
 	if e.production() && e.genericName == "" && sig.Recv() != nil {
 		if n := e.nominalSlice(types.Unalias(sig.Recv().Type())); n != nil &&
@@ -5681,7 +5739,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if e.exampleStreamClosePlan != nil {
 			code = "crate::go_example::run_with_close(|_g_example_registered_close| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
 		} else {
-			code = "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
+			code = wrapGoExampleBody(code, ex)
 		}
 	} else if e.readableTestRoot != nil {
 		code = e.readableTestRoot.render(code)
@@ -5725,6 +5783,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectLocalContext()
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
 	c.sealedNominal = c.planSealedNominalSwitches()
@@ -5896,11 +5955,16 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectOrderedIntSliceIndexCalls()
+	c.collectOrderedIntSliceExtremeCalls()
+	c.collectExampleMultiReaders()
 	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
 	c.collectExampleWriteStrings()
+	c.collectExampleSectionReaderCopies()
 	c.collectExampleCopyStringReaders()
 	c.collectExampleLimitedReaderCopies()
+	c.collectExampleTeeReaders()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
 	c.collectScannerExampleStderr()
@@ -5912,6 +5976,8 @@ func (c *Compiler) emit() {
 	c.collectInlineTestBoolCallbacks()
 	c.collectSliceDirectRanges()
 	c.collectBorrowedByteLeaves()
+	c.collectMapsDeleteFunc()
+	c.collectMapsInsertAll()
 	c.collectPushSequences()
 	c.collectGenericCalls()
 	c.collectZeroFieldWordMethods()
@@ -5948,6 +6014,7 @@ func (c *Compiler) emit() {
 	}
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
+	top.WriteString(c.emitLocalContext())
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
 	if c.pushSeqGraph() {
@@ -6198,6 +6265,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
 							if p := c.nativeLogging; p != nil && p.imports[im] { continue }
 							if p := c.nativeSignalContext; p != nil && p.imports[im] { continue }
+							if p := c.localContext; p != nil && p.imports[im] { continue }
 							if p := c.nativeRegularRead; p != nil && p.imports[im] { continue }
 						if p := c.nativeTestTemp; p != nil && p.imports[im] { continue }
 							if p := c.nativeRandom; p != nil && p.imports[im] { continue }
@@ -6746,7 +6814,7 @@ func (c *Compiler) emit() {
 		top.WriteString("pub mod go_map;\n")
 		rt := goMapRuntime
 		if c.usesSliceLenMapHint {
-			if !c.otherReservedMapKey && !c.usesMapRange && !c.usesSortedMapKeys && !c.usesMapClone && !c.usesMapEqual && !c.usesMapDisplay {
+			if !c.otherReservedMapKey && !c.usesMapRange && !c.usesSortedMapKeys && !c.usesMapClone && !c.usesMapEqual && !c.usesMapDisplay && !c.usesMapsDeleteFunc && !c.usesMapsInsertAll {
 				rt = goHintedStringMapRuntime
 				c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], goVisibleBytesHash...)
 			} else {
@@ -6758,6 +6826,13 @@ func (c *Compiler) emit() {
 		}
 		if c.usesMapClone {
 			rt += goMapCloneRuntime
+		}
+		if c.usesMapsDeleteFunc {
+			rt += mapsDeleteFuncRuntime
+		}
+		if c.usesMapsInsertAll {
+			c.recordMapsInsertAllProfile()
+			rt += mapsInsertAllRuntime
 		}
 		if c.usesMapEqual {
 			rt += mapEqualRuntime

@@ -81,6 +81,8 @@ func (e Emitter) stdoutExampleImport(file *ast.File, im *ast.ImportSpec, path st
 		return false
 	}
 	switch path {
+	case "sync":
+		return e.exampleOnceSyncImport(file, im)
 	case "log":
 		for call := range e.c.exampleFatalCalls {
 			if file.Pos() <= call.Pos() && call.End() <= file.End() {

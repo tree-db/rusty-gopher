@@ -12,6 +12,10 @@ import (
 
 type testExample struct{ wanted string }
 
+func wrapGoExampleBody(code string, ex testExample) string {
+	return "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
+}
+
 // Apply the same runnable-output discovery as cmd/go; not every function
 // whose name starts with Example is an executable documentation test.
 func (c *Compiler) collectTestExamples() {
@@ -74,6 +78,7 @@ func (c *Compiler) collectTestExamples() {
 		}
 	}
 	if len(external) != 0 {
+		c.collectExampleOncePlans()
 		c.checkExternalExampleExecution(external)
 	}
 }
@@ -165,7 +170,9 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 					}
 				}
 			case *ast.GoStmt:
-				c.bad(x.Pos(), "example", "external Example cannot launch a goroutine")
+				if !c.exampleOncePlans[fn].containsLaunch(x) {
+					c.bad(x.Pos(), "example", "external Example cannot launch a goroutine")
+				}
 			case *ast.Ident:
 				if g, ok := b.p.Info.ObjectOf(x).(*types.Func); ok {
 					visit(g)

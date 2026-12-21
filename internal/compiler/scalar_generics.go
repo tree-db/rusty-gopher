@@ -584,7 +584,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 
 func (c *Compiler) collectGenericCalls() {
 	c.collectOpenScalarCandidates()
-	if len(c.openScalarAPI) != 0 || c.paddedHexErrorOrder || c.recursiveScalarAny {
+	if len(c.openScalarAPI) != 0 || c.paddedHexErrorOrder || c.recursiveScalarAny || c.orderedSliceCompareOrder {
 		c.collectOpenScalarUnstable()
 	}
 	c.genericDecls = map[*ast.FuncDecl]*genericDecl{}
@@ -654,6 +654,19 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
+						if c.orderedIntSliceIndexCalls[call] != nil {
+							// Exempt only the selector backed by the typed direct call plan.
+							id := c.exactImportedGenericArity(p, call, "slices", "Index", 2)
+							if id == nil {
+								c.bad(call.Pos(), "unsupported", "missing authenticated direct slices.Index selector")
+							}
+							direct[id] = true
+							return true // Continue through the call's arguments.
+						}
+						if plan := c.orderedIntSliceExtremeCalls[call]; plan != nil {
+							direct[plan.selector] = true
+							return true
+						}
 						if c.nativeSpawn != nil {
 							if id := c.nativeSpawn.asType[call]; id != nil {
 								direct[id] = true
@@ -675,6 +688,14 @@ func (c *Compiler) collectGenericCalls() {
 							id := c.exactImportedGenericArity(p, call, "maps", "Equal", 2)
 							direct[id] = true
 							return true
+						}
+						if plan := c.mapsDeleteFuncCalls[call]; plan != nil {
+							direct[plan.id] = true
+							return true
+						}
+						if plan := c.mapsInsertAllCalls[call]; plan != nil {
+							direct[plan.insert], direct[plan.all] = true, true
+							return true // Keep walking the checked operands.
 						}
 						if id := c.standardMapsClone(p, call); id != nil {
 							direct[id] = true
