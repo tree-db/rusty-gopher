@@ -546,6 +546,18 @@ jobs:
           path: ${{ runner.temp }}/official-adder
           retention-days: 14
           if-no-files-found: error
+      - name: Verify original Go sum explicit-entry slice specializations
+        id: verify-official-slice-sum
+        timeout-minutes: 6
+        run: python3 -IB scripts/verify/verify-official-slice-sum.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-slice-sum"
+      - name: Archive original Go sum and generated results
+        if: always() && (steps.verify-official-slice-sum.outcome == 'success' || steps.verify-official-slice-sum.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-slice-sum-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-slice-sum
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify unchanged Go pipeline cancellation and detached exit
         id: verify-sqdone-cancel
         timeout-minutes: 5
