@@ -1494,6 +1494,7 @@ type Emitter struct {
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
 	immediateFreshInterfaceCalls map[*ast.CallExpr]*freshInterfaceIIFECall
+	effectfulByteCase *effectfulByteCaseIIFE
 	formatReporters  map[*types.Var]formatReporter
 	scopedHashes     *scopedHashPlan
 	slots            map[*types.Var]bool
@@ -5288,7 +5289,15 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 }
 func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 	var b strings.Builder
-	for _, s := range stmts {
+	for i, s := range stmts {
+		if branch, ok := s.(*ast.SwitchStmt); ok && i != 0 {
+			if plan := e.planEffectfulByteCase(stmts[i-1], branch); plan != nil {
+				child := e
+				child.effectfulByteCase = plan
+				b.WriteString(child.stmt(s, ret))
+				continue
+			}
+		}
 		b.WriteString(e.stmt(s, ret))
 	}
 	return b.String()
