@@ -585,6 +585,7 @@ type Compiler struct {
 	usesRuneCtorQuote      bool
 	testFixtureReadOrder   bool
 	testErrorRows          map[*types.Struct]bool
+	localIntMatrixTestRows map[*types.Struct]bool
 	mixedLocalByteOrder    bool
 	mixedTestByteAppends   map[*ast.CallExpr]bool
 	immutableTestByteViews map[*ast.SliceExpr]bool
@@ -5765,6 +5766,7 @@ func (c *Compiler) emit() {
 	c.genericContext = types.NewContext()
 	c.collectStockDurations()
 	c.collectTestHelpers()
+	c.collectLocalIntMatrixTestTables()
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()

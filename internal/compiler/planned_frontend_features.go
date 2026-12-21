@@ -61,6 +61,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return false
 		},
 	},
+	{
+		label:        localIntMatrixTestTableFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 3,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.localIntMatrixTestRows) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

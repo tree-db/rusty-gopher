@@ -328,6 +328,12 @@ jobs:
             ${{ runner.temp }}/tour-board-proof/*/crate
           retention-days: 14
           if-no-files-found: error
+      - name: Verify three unchanged read-only integer matrix test tables
+        timeout-minutes: 5
+        run: |
+          python3 -IB scripts/verify/verify-local-int-test-tables.py \
+            "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/local-int-matrix-test-tables" \
+            --ci-checkout --compiler-sha256 "$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)"
       - name: Verify unchanged Go Tour map mutations
         id: verify-tour-map-mutations
         timeout-minutes: 4
