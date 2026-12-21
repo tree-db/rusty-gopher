@@ -1112,6 +1112,9 @@ jobs:
       - name: Verify official Go two imported generic default methods
         timeout-minutes: 6
         run: bash audits/official-go/rundir/verify_issue50598.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-issue50598"
+      - name: Verify official cross-package generic record aliases
+        timeout-minutes: 6
+        run: python3 -IB audits/official-go/rundir/verify_aliasimp.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-aliasimp"
       - name: Verify official compiledir generic method forwarding
         id: verify-official-issue50552
         timeout-minutes: 6
