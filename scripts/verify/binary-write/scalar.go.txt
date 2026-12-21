@@ -1,0 +1,46 @@
+package scalar
+
+import (
+	"bytes"
+	b "encoding/binary"
+)
+
+// A payload expression with an observable effect on the destination must run
+// once and before the scalar bytes are appended.
+func marked(dst *bytes.Buffer, v int8) int8 {
+	dst.Write([]byte{0x71})
+	return v
+}
+
+// Encode writes to a nonempty aliased buffer and returns the actual bytes.
+func Encode(little bool, f float64, g float32) []byte {
+	dst := new(bytes.Buffer)
+	dst.Write([]byte{0xab, 0xbc})
+	prefix := dst.Bytes()
+	if little {
+		b.Write(dst, b.LittleEndian, marked(dst, -2))
+		b.Write(dst, b.LittleEndian, uint8(250))
+		b.Write(dst, b.LittleEndian, int16(-23001))
+		b.Write(dst, b.LittleEndian, uint16(60001))
+		b.Write(dst, b.LittleEndian, int32(-1939537))
+		b.Write(dst, b.LittleEndian, uint32(3199993377))
+		b.Write(dst, b.LittleEndian, int64(-918889997733))
+		b.Write(dst, b.LittleEndian, uint64(1<<63+57))
+		b.Write(dst, b.LittleEndian, f)
+		b.Write(dst, b.LittleEndian, g)
+	} else {
+		b.Write(dst, b.BigEndian, marked(dst, -2))
+		b.Write(dst, b.BigEndian, uint8(250))
+		b.Write(dst, b.BigEndian, int16(-23001))
+		b.Write(dst, b.BigEndian, uint16(60001))
+		b.Write(dst, b.BigEndian, int32(-1939537))
+		b.Write(dst, b.BigEndian, uint32(3199993377))
+		b.Write(dst, b.BigEndian, int64(-918889997733))
+		b.Write(dst, b.BigEndian, uint64(1<<63+57))
+		b.Write(dst, b.BigEndian, f)
+		b.Write(dst, b.BigEndian, g)
+	}
+	// The initial 64-byte buffer still holds the 45-byte result.
+	prefix[0] = 0xdc
+	return dst.Bytes()
+}

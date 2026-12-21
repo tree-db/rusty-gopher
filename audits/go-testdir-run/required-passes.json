@@ -15,6 +15,7 @@
       "typeswitch1.go"
     ],
     "supplement": [
+      "helloworld.go",
       "newexpr.go"
     ]
   }
