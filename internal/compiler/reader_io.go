@@ -496,6 +496,9 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 		if c.usesBufferedScanner {
 			rt = c.emitBufferedScanner(rt)
 			stamp.Provided = append(stamp.Provided, bufferedScannerFeature)
+			if c.usesScannerFinalDelimiter {
+				stamp.Provided = append(stamp.Provided, scannerFinalDelimiterFeature)
+			}
 		}
 		c.files["src/go_io.rs"] = c.taggedIORuntime(rt)
  if c.usesNativeBufio {stamp.Provided=append(stamp.Provided,"bufio.Reader/Writer (typed buffered byte subset)")}

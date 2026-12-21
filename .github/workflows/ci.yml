@@ -1361,6 +1361,35 @@ jobs:
           path: ${{ steps.verify_stock_sort_find.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify the stock Scanner final-token example and ordinary delimiter parity
+        id: verify_scanner_final_delimiter
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -o pipefail
+          proof="$RUNNER_TEMP/scanner-final-delimiter-proof"
+          metadata="$RUNNER_TEMP/scanner-final-delimiter-metadata"
+          mkdir -- "$metadata"
+          printf 'Tested commit: %s\nTested tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" >"$metadata/PROVENANCE.txt"
+          python3 -IB scripts/verify/scanner/verify-final-delimiter.py "$RUNNER_TEMP/go2rust" "$proof" 2>&1 | tee "$metadata/replay.log"
+      - name: Archive typed Scanner final-delimiter parity
+        if: ${{ !cancelled() && (steps.verify_scanner_final_delimiter.outcome == 'success' || steps.verify_scanner_final_delimiter.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scanner-final-delimiter-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scanner-final-delimiter-metadata/
+            ${{ runner.temp }}/scanner-final-delimiter-proof/receipt.json
+            ${{ runner.temp }}/scanner-final-delimiter-proof/*.stdout
+            ${{ runner.temp }}/scanner-final-delimiter-proof/*.stderr
+            ${{ runner.temp }}/scanner-final-delimiter-proof/stock-generated/go2rust-manifest.json
+            ${{ runner.temp }}/scanner-final-delimiter-proof/stock-generated/go2rust-stdlib-adapters.json
+            ${{ runner.temp }}/scanner-final-delimiter-proof/stock-generated/go2rust-test-selection.json
+            ${{ runner.temp }}/scanner-final-delimiter-proof/ordinary-generated/go2rust-manifest.json
+            ${{ runner.temp }}/scanner-final-delimiter-proof/ordinary-generated/go2rust-stdlib-adapters.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
