@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Verify unchanged Constants and Range over Built-in Types without claiming map order."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -44,6 +46,90 @@ def run(args, env=None, cwd=None, evidence=None):
     assert p.returncode == 0, (args, p.returncode, p.stdout, p.stderr)
     return p
 
+def readable_project_files(crate):
+    """Read the bounded generated project subset without following file links."""
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    max_file, max_bytes = 4 * 1024 * 1024, 16 * 1024 * 1024
+    kept = visited = 0
+    files = {}
+
+    @contextmanager
+    def directory(path, parent=None):
+        fd = os.open(path, dir_flags, dir_fd=parent)
+        try:
+            yield fd
+        finally:
+            os.close(fd)
+
+    def entries(fd):
+        nonlocal visited
+        names = []
+        with os.scandir(fd) as listing:
+            for entry in listing:
+                visited += 1
+                if visited > 256:
+                    raise ValueError("readable project snapshot exceeds 256 entries")
+                names.append(entry.name)
+        return sorted(names)
+
+    def single_regular(info):
+        return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+
+    def identity(info):
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    def read_regular(parent, name):
+        nonlocal kept
+        before = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if not single_regular(before) or not 0 <= before.st_size <= min(max_file, max_bytes - kept):
+            raise ValueError(f"readable project input is not a bounded single-link regular file: {name!r}")
+        with os.fdopen(os.open(name, file_flags, dir_fd=parent), "rb") as source:
+            opened = os.fstat(source.fileno())
+            if not single_regular(opened) or identity(opened) != identity(before):
+                raise ValueError(f"readable project input changed before read: {name!r}")
+            data = source.read(opened.st_size + 1)
+            after = os.fstat(source.fileno())
+            if not single_regular(after) or identity(after) != identity(opened) or len(data) != opened.st_size:
+                raise ValueError(f"readable project input changed during read: {name!r}")
+        kept += len(data)
+        return data
+
+    def rs_sources(parent, prefix):
+        if len(prefix) > 12:
+            raise ValueError("readable project source paths exceed 12 directory levels")
+        for name in entries(parent):
+            meta = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if stat.S_ISDIR(meta.st_mode):
+                with directory(name, parent) as child:
+                    rs_sources(child, (*prefix, name))
+            elif not single_regular(meta):
+                raise ValueError(f"non-regular readable project source entry: {name!r}")
+            elif name.endswith(".rs"):
+                files[(*prefix, name)] = read_regular(parent, name)
+
+    # The parent is verifier-owned scratch. Each child open is anchored to
+    # its directory descriptor, including the project and source directories.
+    with directory(crate.parent) as base, directory(crate.name, base) as root:
+        for name in entries(root):
+            if name in {"Cargo.toml", "Cargo.lock", "rustfmt.toml", "LICENSE-Go", "PATENTS-Go"} or (
+                name.startswith("go2rust-") and name.endswith(".json")
+            ):
+                files[(name,)] = read_regular(root, name)
+        with directory("src", root) as rust_sources:
+            rs_sources(rust_sources, ("src",))
+    return files
+
+
+def archive_readable_project(destination, files):
+    destination.mkdir(mode=0o700)
+    for parts, data in files.items():
+        target = destination.joinpath(*parts)
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with target.open("xb") as copied:
+            copied.write(data)
+
+
 def run_case(name, pin, compiler, work, tools, env, clean, postprocess, repeat, readable_evidence=None):
     rel = f"examples/{name}/{name}.go"
     original = pin / rel
@@ -66,24 +152,27 @@ def run_case(name, pin, compiler, work, tools, env, clean, postprocess, repeat, 
     argv = [compiler, "translate", "--source", src, "--package", ".", "--postprocess", postprocess, *layout]
     run([*argv, "--out", out], env, evidence=proof("translate"))
     if readable_evidence is not None:
-        shutil.copytree(out, readable_evidence / "generated")
+        first_project = readable_project_files(out)
+        archive_readable_project(readable_evidence / "generated", first_project)
         repeat_dir = scratch / "readable-repeat"
         run([*argv, "--out", repeat_dir], env, evidence=proof("translate-repeat"))
-        def tree_bytes(path):
-            return {x.relative_to(path).as_posix(): digest(x.read_bytes()) for x in path.rglob("*") if x.is_file()}
-        assert tree_bytes(out) == tree_bytes(repeat_dir), "nondeterministic readable translation"
-    manifest = json.loads((out / "go2rust-manifest.json").read_text())
+        assert first_project == readable_project_files(repeat_dir), "nondeterministic readable project files"
+    manifest = json.loads(first_project[("go2rust-manifest.json",)] if readable_evidence is not None
+                          else (out / "go2rust-manifest.json").read_text())
     rows = [r for r in manifest["files"] if r["go"] == name + ".go"]
     assert len(rows) == 1 and rows[0]["sha256"] == expected_hash and rows[0]["role"] == "production"
     assert (out / rows[0]["rust"]).is_file()
     if readable_evidence is not None:
-        sidecar = json.loads((out / "go2rust-rust-layout.json").read_bytes())
+        sidecar = json.loads(first_project[("go2rust-rust-layout.json",)])
         assert sidecar["layout"] == "readable"
         assert any(x["go"] == name + ".go" and x["rust"] == rows[0]["rust"] for x in sidecar["files"])
         names = {(x["go_name"], x["rust_name"]) for x in sidecar["symbols"]}
-        # The two local constants are folded, not emitted bindings.
-        assert {("main", "main"), ("s", "S")} <= names
-        float_profile = json.loads((out / "go2rust-float-profile.json").read_bytes())
+        # All three constants are folded, including the unexported string.
+        # The readable sidecar maps actual emitted Go bindings, not literals.
+        assert names == {("main", "main")}, names
+        leaf = first_project[Path(rows[0]["rust"]).parts]
+        assert b'b"constant"' in leaf and b"f64::from_bits(0xbfd238976ee5f7a7u64)" in leaf, leaf
+        float_profile = json.loads(first_project[("go2rust-float-profile.json",)])
         assert not float_profile.get("host_trig_not_go_bit_identical"), float_profile
         assert not any(out.rglob("*.go"))
     assert (src / (name + ".go")).read_bytes() == original.read_bytes()
