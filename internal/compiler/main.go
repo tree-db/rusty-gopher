@@ -5084,6 +5084,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.ForStmt:
 		return e.forStmt(n, ret, nil)
 	case *ast.IncDecStmt:
+		if out := e.emitIntegerMapStep(n); out != "" {
+			return out
+		}
 		if out := e.orderedScalarInc(n); out != "" {
 			return out
 		}
