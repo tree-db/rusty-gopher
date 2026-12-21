@@ -60,6 +60,7 @@ snapshot() {
     python3 -IB - "$out/input-git-blobs.txt" "$@" <<'SNAPSHOT'
 from contextlib import contextmanager
 import hashlib
+import json
 import os
 from pathlib import Path
 import stat
@@ -156,12 +157,11 @@ with directory(root) as top:
     elif kind == "input":
         original_sources(top)
     elif kind == "generated":
-        with directory("generated", top) as crate:
-            for name in entries(crate):
-                if name in {"Cargo.toml", "Cargo.lock"} or (name.startswith("go2rust-") and name.endswith(".json")):
-                    files[(name,)] = read_regular(crate, name)
-            with directory("src", crate) as rust_sources:
-                rs_sources(rust_sources, ("src",))
+        for name in entries(top):
+            if name in {"Cargo.toml", "Cargo.lock"} or (name.startswith("go2rust-") and name.endswith(".json")):
+                files[(name,)] = read_regular(top, name)
+        with directory("src", top) as rust_sources:
+            rs_sources(rust_sources, ("src",))
     else:
         raise ValueError(f"unexpected Stack archive mode: {kind}")
 
@@ -176,6 +176,10 @@ for dest in map(Path, destinations):
                 created.add(parent)
         with dest.joinpath(*parts).open("xb") as copied:
             copied.write(data)
+
+if kind == "generated":
+    print(json.dumps({"/".join(parts): hashlib.sha256(data).hexdigest()
+                      for parts, data in sorted(files.items())}, indent=2))
 SNAPSHOT
 }
 
@@ -204,11 +208,13 @@ rust="$work/generated"
 run translate timeout 90s "$compiler" translate --source "$input" --package ./stack \
     --tests examples --example-root Example --append-profile "$profile" --postprocess none --out "$rust"
 phase=archive-generated
-snapshot generated "$work" "$out/generated"
+frozen="$out/generated"
+snapshot generated "$rust" "$frozen" >"$out/generated-files.json"
+snapshot generated "$frozen" | cmp -s -- "$out/generated-files.json" -
 snapshot input "$input"
 
 phase=selection-and-mapping
-python3 -IB - "$out" "$input" "$rust" "$profile" "$goflag" <<'PY'
+python3 -IB - "$out" "$input" "$frozen" "$profile" "$goflag" "$rust" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -216,7 +222,8 @@ import re
 import sys
 
 out, source, crate = map(Path, sys.argv[1:4])
-profile, goflag = sys.argv[4:]
+profile, goflag = sys.argv[4:6]
+live_translation = Path(sys.argv[6])
 runtime = "github.com/zyedidia/generic/stack"
 active = json.loads((out / "go-list.stdout").read_bytes())
 assert active["ImportPath"] == runtime and active["GoFiles"] == ["stack.go"], active
@@ -249,42 +256,85 @@ pairs = json.loads((crate / "go2rust-manifest.json").read_bytes())["files"]
 scopes = {"stack/stack.go": "production", "stack/stack_test.go": "test"}
 assert len(pairs) == len(scopes) and {row["go"] for row in pairs} == set(scopes), pairs
 assert len({row["rust"] for row in pairs}) == len(scopes)
+mapped = {}
 for row in pairs:
-    gofile = row["go"]
-    leaf = (crate / row["rust"]).resolve(strict=True)
+    gofile, rel = row["go"], Path(row["rust"])
+    assert rel.as_posix() == row["rust"] and rel.parts[:1] == ("src",) and ".." not in rel.parts and rel.suffix == ".rs", row
+    leaf = (crate / rel).resolve(strict=True)
     assert leaf.is_file() and leaf.is_relative_to((crate / "src").resolve(strict=True)), row
     assert row["role"] == scopes[gofile] and row["sha256"] == hashlib.sha256((source / gofile).read_bytes()).hexdigest(), row
-assert not list(crate.rglob("*.go"))
+    mapped[gofile] = {"rust": rel.as_posix(), "sha256": hashlib.sha256(leaf.read_bytes()).hexdigest()}
+(out / "mapped-rust.json").write_text(json.dumps(mapped, indent=2, sort_keys=True) + "\n")
+assert not list(live_translation.rglob("*.go")) and not list(crate.rglob("*.go"))
 test = (crate / next(row["rust"] for row in pairs if row["role"] == "test")).read_text()
 assert re.search(r"\bfn g_Example\b", test) and not re.search(r"\bfn g_TestSimple\b", test), test
 PY
-rm -r -- "$input"
+rm -r -- "$input" "$rust"
+[[ ! -e "$input" && ! -e "$rust" ]]
 
 for mode in debug release; do
     phase="rust-$mode-build"
     args=()
     if [[ $mode == release ]]; then args=(--release); fi
     target="$work/target-$mode"
-    (cd -- "$rust"; run "$mode-build" timeout 90s env -i "PATH=$work/tools" "HOME=$work/home" \
+    clone="$work/stack-$mode"
+    [[ ! -e "$target" ]]
+    snapshot generated "$frozen" "$clone" | cmp -s -- "$out/generated-files.json" -
+    snapshot generated "$clone" >"$out/$mode-pre-files.json"
+    cmp -s -- "$out/generated-files.json" "$out/$mode-pre-files.json"
+    (cd -- "$clone"; run "$mode-build" timeout 90s env -i "PATH=$work/tools" "HOME=$work/home" \
         "CARGO_HOME=$work/home/cargo" "TMPDIR=$work/tmp" "CARGO_TARGET_DIR=$target" CARGO_NET_OFFLINE=true \
         CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 "$work/tools/cargo" test --offline --locked \
         --lib --no-run --message-format=json "${args[@]}")
-    binary=$(python3 -IB - "$out/$mode-build.stdout" "$target" "$mode" <<'PY'
+    binary=$(python3 -IB - "$out" "$target" "$mode" "$clone" <<'PY'
+import hashlib
 import json
+import os
 from pathlib import Path
+import re
+import stat
 import sys
 
-stream, target = map(Path, sys.argv[1:3])
-events = [json.loads(line) for line in stream.read_text().splitlines()]
+out, target = map(Path, sys.argv[1:3])
+mode, clone = sys.argv[3], Path(sys.argv[4]).resolve(strict=True)
+events = [json.loads(line) for line in (out / (mode + "-build.stdout")).read_text().splitlines()]
 assert [row["success"] for row in events if row["reason"] == "build-finished"] == [True]
-[executable] = [Path(row["executable"]) for row in events if row["reason"] == "compiler-artifact"
-                and row.get("executable") and row["profile"]["test"] and row["target"]["kind"] == ["lib"]]
-resolved = executable.resolve(strict=True)
-assert executable.is_absolute() and not executable.is_symlink() and resolved.is_file()
-assert resolved.is_relative_to(target.resolve(strict=True) / sys.argv[3] / "deps"), resolved
-print(resolved)
+[artifact] = [row for row in events if row["reason"] == "compiler-artifact"
+              and row.get("executable") and row["profile"]["test"] and row["target"]["kind"] == ["lib"]]
+binary = Path(artifact["executable"])
+deps = target.resolve(strict=True) / mode / "deps"
+name = artifact["target"]["name"].replace("-", "_")
+assert artifact["fresh"] is False and artifact["manifest_path"] == str(clone / "Cargo.toml")
+assert deps.resolve(strict=True) == deps and binary.parent == deps and binary.is_file()
+assert not binary.is_symlink() and re.fullmatch(re.escape(name) + r"-[0-9a-f]+", binary.name)
+parent = os.open(deps, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    fd = os.open(binary.with_suffix(".d").name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    with os.fdopen(fd, "rb") as dep:
+        before = os.fstat(dep.fileno())
+        assert stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and 0 < before.st_size <= 256 * 1024
+        raw = dep.read(before.st_size + 1)
+        after = os.fstat(dep.fileno())
+        assert len(raw) == before.st_size and before.st_size == after.st_size and before.st_nlink == after.st_nlink
+        assert (before.st_ino, before.st_mtime_ns, before.st_ctime_ns) == (after.st_ino, after.st_mtime_ns, after.st_ctime_ns)
+finally:
+    os.close(parent)
+rule = str(binary).replace("\\", "\\\\").replace(" ", "\\ ") + ": "
+[inputs] = [line[len(rule):] for line in raw.decode().splitlines() if line.startswith(rule)]
+dependencies = {(clone / re.sub(r"\\(.)", r"\1", token)).resolve()
+                for token in re.findall(r"(?:\\[^\r\n]|[^\\\s])+", inputs)}
+mapped = json.loads((out / "mapped-rust.json").read_bytes())
+assert set(mapped) == {"stack/stack.go", "stack/stack_test.go"}
+for row in mapped.values():
+    leaf = (clone / row["rust"]).resolve(strict=True)
+    assert leaf in dependencies and hashlib.sha256(leaf.read_bytes()).hexdigest() == row["sha256"]
+(out / (mode + ".rustc-dep-info")).write_bytes(raw)
+print(binary)
 PY
 )
+    snapshot generated "$clone" >"$out/$mode-post-files.json"
+    cmp -s -- "$out/$mode-pre-files.json" "$out/$mode-post-files.json"
+    snapshot generated "$frozen" | cmp -s -- "$out/generated-files.json" -
     phase="rust-$mode-root"
     (cd -- "$work/run"; run "$mode-list" timeout 30s env -i "PATH=$work/empty-path" "HOME=$work/home" \
         "TMPDIR=$work/tmp" "$binary" --list --format terse)
@@ -319,6 +369,8 @@ PY
         printf '%s: Example runtime stderr differs from native Go\n' "$mode" >&2
         exit 1
     fi
+    snapshot generated "$clone" | cmp -s -- "$out/$mode-pre-files.json" -
+    snapshot generated "$frozen" | cmp -s -- "$out/generated-files.json" -
 done
 phase=donor-final
 snapshot original "$repo"

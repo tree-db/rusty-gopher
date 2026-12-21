@@ -2941,6 +2941,14 @@ jobs:
             ${{ runner.temp }}/original-zyedidia-stack-example/replay/compiler-build-info.txt
             ${{ runner.temp }}/original-zyedidia-stack-example/replay/input-git-blobs.txt
             ${{ runner.temp }}/original-zyedidia-stack-example/replay/provenance.txt
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/generated-files.json
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/mapped-rust.json
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/debug-pre-files.json
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/debug-post-files.json
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/release-pre-files.json
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/release-post-files.json
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/debug.rustc-dep-info
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/release.rustc-dep-info
             ${{ runner.temp }}/original-zyedidia-stack-example/replay/*.stdout
             ${{ runner.temp }}/original-zyedidia-stack-example/replay/*.stderr
             ${{ runner.temp }}/original-zyedidia-stack-example/replay/*.status
