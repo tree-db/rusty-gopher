@@ -141,7 +141,8 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 		}
 	case stringBuilder:
 		pkg = "strings"
-		method = map[string]string{"Write": "write", "WriteByte": "write_byte", "String": "string", "Grow": "grow"}[sig.Name()]
+		method = map[string]string{"Write": "write", "WriteByte": "write_byte", "String": "string", "Grow": "grow",
+			"WriteString": "write_string", "WriteRune": "write_rune", "Len": "len"}[sig.Name()]
 	case stringReader:
 		pkg = "strings"
 		method = map[string]string{"Read": "read", "ReadAt": "read_at"}[sig.Name()]
@@ -150,6 +151,9 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	}
 	if sig.Pkg() == nil || sig.Pkg().Path() != pkg || method == "" {
 		e.reject(call, "unsupported method on exact standard buffer, builder or string reader")
+	}
+	if kind == stringBuilder && (method == "write_string" || method == "write_rune" || method == "len") {
+		e.c.usesStringBuilderText = true
 	}
 	if kind == stringBuilder && method == "grow" {
 		e.c.usesStringBuilderGrow = true
@@ -221,6 +225,10 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 			rt = append(rt, []byte(stringBuilderGrowRuntime)...)
 			provided = append(provided, "strings.Builder.Grow (reserved bytes, not exact allocator capacity)")
 			c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], []byte(stringBuilderReserveRuntime)...)
+		}
+		if c.usesStringBuilderText {
+			rt = append(rt, []byte(stringBuilderTextRuntime)...)
+			provided = append(provided, "strings.Builder.WriteString, WriteRune, Len")
 		}
 		if c.usesStringBuilderByte {
 			rt = append(rt, []byte(stringBuilderByteRuntime)...)

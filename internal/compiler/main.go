@@ -365,6 +365,7 @@ type Compiler struct {
 
 	usesStringBuilderGrow    bool
 	usesStringBuilderByte    bool
+	usesStringBuilderText    bool
 	localStringBuilders      map[*types.Var]bool
 	stringBuilderOrder       bool
 	usesRangeSafeScalarCalls bool
@@ -1790,6 +1791,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		e.reject(a, "type alias or generic type")
 	}
 	if a.Assign.IsValid() {
+		if e.stringBuilderAlias(e.p.Info.Defs[a.Name].Type()) {
+			return e.stringBuilderAliasDecl(a)
+		}
 		return e.plainRecordAliasDecl(a)
 	}
 	if v := e.nominalMap(e.p.Info.Defs[a.Name].Type()); v != nil {
@@ -6143,9 +6147,13 @@ func (c *Compiler) emit() {
 								continue
 							}
 							body.WriteString(e.structDecl(a))
-							if c.privateRecordType(p.Info.Defs[a.Name].Type()) {
+							t := p.Info.Defs[a.Name].Type()
+							switch {
+							case !a.Name.IsExported() && e.stringBuilderAlias(t):
+								privateNames = append(privateNames, name(a.Name.Name))
+							case c.privateRecordType(t):
 								internalNames = append(internalNames, name(a.Name.Name))
-							} else {
+							default:
 								names = append(names, name(a.Name.Name))
 							}
 						}
