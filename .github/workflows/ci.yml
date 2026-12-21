@@ -328,6 +328,26 @@ jobs:
             ${{ runner.temp }}/tour-board-proof/*/crate
           retention-days: 14
           if-no-files-found: error
+      - name: Check out the unchanged official hello/reverse package
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: golang/example
+          ref: 7f05d217867b2af52b0a28c6d1c91df97e1b5b39
+          path: .ci-inputs/go-hello-reverse
+          persist-credentials: false
+          sparse-checkout: hello
+      - name: Replay all original hello/reverse tests
+        id: verify-hello-reverse-original
+        timeout-minutes: 6
+        run: bash scripts/verify/verify-hello-reverse-original.sh "$RUNNER_TEMP/go2rust" ".ci-inputs/go-hello-reverse/hello" "$RUNNER_TEMP/hello-reverse-proof"
+      - name: Archive original hello/reverse and generated receipts
+        if: always() && (steps.verify-hello-reverse-original.outcome == 'success' || steps.verify-hello-reverse-original.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: hello-reverse-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/hello-reverse-proof
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify three unchanged read-only integer matrix test tables
         timeout-minutes: 5
         run: |

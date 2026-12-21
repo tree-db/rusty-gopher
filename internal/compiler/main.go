@@ -5709,6 +5709,7 @@ func (c *Compiler) emit() {
 	c.collectMixedLocalByteErrorRows()
 	c.collectCountedIntSliceReads()
 	c.collectLocalRuneSlices()
+	c.collectLocalRuneSwapSnapshots()
 	c.collectOrderedSliceReadOrder()
 	c.collectByteCountOrder()
 	c.collectLocalUnsignedArrays()
