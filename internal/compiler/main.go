@@ -1482,6 +1482,7 @@ type Emitter struct {
 	lexicalIntegerTypes map[*types.Named]bool
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
+	immediateFreshInterfaceCalls map[*ast.CallExpr]*freshInterfaceIIFECall
 	formatReporters  map[*types.Var]formatReporter
 	scopedHashes     *scopedHashPlan
 	slots            map[*types.Var]bool
