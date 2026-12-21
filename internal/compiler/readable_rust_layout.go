@@ -216,6 +216,7 @@ func (c *Compiler) planReadableLayout() {
 			l.Files = append(l.Files, rustLayoutFile{g, "src/ported/" + strings.TrimSuffix(g, ".go") + ".rs", pm + "::" + leaf, k})
 		}
 		for _, f := range files {
+			recurrences := c.readableRecurrencesFor(k, p, f)
 			for _, raw := range f.Decls {
 				fn, ok := raw.(*ast.FuncDecl)
 				if !ok {
@@ -226,6 +227,18 @@ func (c *Compiler) planReadableLayout() {
 					used[name] = true
 				}
 				ast.Inspect(fn, func(node ast.Node) bool {
+					// The continuation machine has no Rust parameters for
+					// the discarded declaration and literal signatures.
+					switch x := node.(type) {
+					case *ast.FuncType:
+						if recurrences.signatures[x] {
+							return false
+						}
+					case *ast.FuncLit:
+						if recurrences.literals[x] {
+							return false
+						}
+					}
 					if id, ok := node.(*ast.Ident); ok {
 						if o, ok := p.Info.Defs[id].(*types.Var); ok {
 							add(k, o, used)
@@ -251,8 +264,8 @@ func (c *Compiler) writeReadableLayout() {
 
 // Some existing specialized lowerings still spell their legacy local names
 // inside prebuilt templates. Until those are object-keyed too, admit only the
-// ordinary scalar lowering surface and the existing bounded fixed-array
-// value emitter. This is independent of package names.
+// ordinary scalar lowering surface and the existing proved fixed-array
+// and closed scalar recurrence emitters. This is independent of package names.
 func (c *Compiler) checkReadableSurface() {
 	literalProfileChecked, literalProfileOK := false, false
 	for _, k := range c.keys() {
@@ -265,6 +278,7 @@ func (c *Compiler) checkReadableSurface() {
 			return checkScalar(t) || fixedIntArrayRank(t) != 0
 		}
 		for _, f := range p.Files {
+			recurrences := c.readableRecurrencesFor(k, p, f)
 			var folded readableLiteralMath
 			if !c.testOnly[k] {
 				folded = c.planReadableLiteralMath(p, f)
@@ -301,12 +315,12 @@ func (c *Compiler) checkReadableSurface() {
 					}
 				case *ast.ValueSpec:
 					for _, id := range x.Names {
-						if o, ok := p.Info.Defs[id].(*types.Var); ok && (!checkLocal(o.Type()) || o.Parent() == p.Type.Scope()) {
+						if o, ok := p.Info.Defs[id].(*types.Var); ok && (o.Parent() == p.Type.Scope() || !checkLocal(o.Type()) && !recurrences.bindings[o]) {
 							c.bad(id.Pos(), "rust-layout", "readable layout currently requires lexical builtin scalar variables")
 						}
 					}
 				case *ast.Ident:
-					if v, ok := p.Info.Defs[x].(*types.Var); ok && !checkLocal(v.Type()) && !standardTestT(v.Type()) {
+					if v, ok := p.Info.Defs[x].(*types.Var); ok && !checkLocal(v.Type()) && !standardTestT(v.Type()) && !recurrences.bindings[v] {
 						c.bad(x.Pos(), "rust-layout", "readable layout currently requires builtin scalar bindings")
 					}
 				case *ast.CallExpr:
@@ -317,7 +331,7 @@ func (c *Compiler) checkReadableSurface() {
 					case *ast.Ident:
 						fn, _ = p.Info.ObjectOf(target).(*types.Func)
 					}
-					ok := folded.calls[x] || fn != nil && fn.Pkg() != nil && (c.pkgs[fn.Pkg().Path()] != nil ||
+					ok := recurrences.calls[x] || folded.calls[x] || fn != nil && fn.Pkg() != nil && (c.pkgs[fn.Pkg().Path()] != nil ||
 						fn.Pkg().Path() == "fmt" && fn.Name() == "Println" ||
 						fn.Pkg().Path() == "testing" && strings.Contains(" Error Errorf Fatal Fatalf ", " "+fn.Name()+" "))
 					if !ok && len(x.Args) == 1 && fixedIntArrayRank(p.Info.TypeOf(x.Args[0])) != 0 {
@@ -355,7 +369,14 @@ func (c *Compiler) checkReadableSurface() {
 					if fixedIntArrayRank(p.Info.TypeOf(x.X)) == 0 {
 						c.bad(x.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
 					}
-				case *ast.FuncLit, *ast.TypeSpec, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.SliceExpr, *ast.IndexListExpr, *ast.TypeAssertExpr:
+				case *ast.FuncLit:
+					if !recurrences.literals[x] {
+						c.bad(x.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
+					}
+					// The existing recurrence matcher proved every expression
+					// inside this literal; its native emitter only uses that plan.
+					return false
+				case *ast.TypeSpec, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.SliceExpr, *ast.IndexListExpr, *ast.TypeAssertExpr:
 					c.bad(n.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
 				case *ast.UnaryExpr:
 					if x.Op == token.AND || x.Op == token.ARROW {
