@@ -46,6 +46,10 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 	e.checkSiblingTrapOrder(n.Args[1:], "formatted arguments mix calls with potentially trapping operands")
 	f := constant.StringVal(tv.Value)
 	stdout := e.c.nativePrintfs[n] != nil
+	var decimalStringers []*types.Func
+	if !diagnostics && !wrapping && !stdout {
+		decimalStringers = e.constDecimalStringers(n, f)
+	}
 	var b, pre strings.Builder
 	var cause string
 	b.WriteString("let mut _g_error_line = Vec::<u8>::new(); ")
@@ -179,6 +183,11 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			kind, stringer = stringerFormat, m
 		}
 		fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+		if decimalStringers != nil {
+			method := e.emitStaticTestStringer(x, typ, decimalStringers[arg-2], y)
+			fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", method)
+			continue
+		}
 		if goBytes(typ) && (d.verb == 'q' || diagnostics && (d.verb == 'v' || d.verb == 's' || d.verb == 'x')) {
 			e.c.noteByteContentsArgument(x)
 			e.noteTestFixtureReadArg(n, arg-1)
