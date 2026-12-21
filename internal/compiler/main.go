@@ -4346,6 +4346,9 @@ func (e Emitter) borrowStringAtRangeIndex(n *ast.IndexExpr, emittedHost string) 
 
 // Go ranges over a copy of a slice header, not a copy of its elements.
 func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Label) string {
+	if code := e.stringMapRangeDestination(n, ret, binding); code != "" {
+		return code
+	}
 	var b strings.Builder
 	var indexOnly *types.Var
 	for _, x := range []ast.Expr{n.Key, n.Value} {
