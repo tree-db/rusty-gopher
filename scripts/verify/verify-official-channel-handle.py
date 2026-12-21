@@ -12,6 +12,8 @@ UPSTREAM = "golang/go"
 REVISION = "2dc996f71b0ebafb77e64433e58333e049488a3c"
 UPSTREAM_PATH = "test/chan/sendstmt.go"
 ORIGINAL_SHA = "095b96535f6cdd6f82cef9031764d0634e2b446863df37fc38d95773613f1a35"
+NESTED_PATH = "test/fixedbugs/issue8011.go"
+NESTED_SHA = "1815dd513197d28d60aa6e369c15ee467b0f914330e53457985f603d7133e8c0"
 
 FIFO_ALIAS = b"""package main
 
@@ -33,6 +35,26 @@ func main() {
     default:
     }
     fmt.Println(<-right, <-left)
+}
+"""
+
+NESTED_SNAPSHOT = b"""package main
+
+import "fmt"
+
+func main() {
+    first := make(chan int, 2)
+    second := make(chan int, 1)
+    carrier := make(chan chan int, 2)
+    alias := first
+    first <- 11
+    alias <- 21
+    second <- 13
+    carrier <- second
+    carrier <- alias
+    x := <-<-carrier
+    y := <-<-carrier
+    fmt.Println(x, y, <-first, y)
 }
 """
 
@@ -70,7 +92,7 @@ def observe(executable, cwd, env, expected, logs):
     return {"status": 0, "stdout": stdout.decode(), "stderr": ""}
 
 
-def verify(root, proof, compiler, go_env, rust_env, name, data, expected, handoffs, receives):
+def verify(root, proof, compiler, go_env, rust_env, name, data, expected, handoffs, receives, *, nested_receives=0):
     proof.mkdir()
     (proof / "source.go.in").write_bytes(data)
     src = root / "go"
@@ -93,10 +115,17 @@ def verify(root, proof, compiler, go_env, rust_env, name, data, expected, handof
     events = (rust.count(b".send(Some("), rust.count(b'.recv().expect("proved queued channel")'),
               rust.count(b"if target.can_send()"), rust.count(b"target.send(value)"),
               rust.count(b".recv()"), rust.count(b"Option<crate::go_channel::Channel<i64>>"))
-    if events != (handoffs, handoffs, handoffs, handoffs, receives, 1):
+    selected_sends = handoffs - nested_receives
+    if events != (handoffs, handoffs, selected_sends, selected_sends, receives, 1):
         raise AssertionError(("expected real typed handle transfers and receives", events))
+    if rust.count(b'.recv().expect("proved queued channel").recv()') != nested_receives:
+        raise AssertionError("expected exactly one chained receive per consumed nested handle")
+    if name == Path(NESTED_PATH).name and b'::std::eprintln!("{} {} {}", "BUG:", ' not in rust:
+        raise AssertionError("original nested read check was not emitted")
     result.update(emitted_sha256=digest(rust), channel_handle_handoffs=handoffs,
                   total_receives=receives)
+    if nested_receives:
+        result["nested_receives"] = nested_receives
     if source.read_bytes() != data:
         raise AssertionError("translation modified its source copy")
     shutil.rmtree(src)
@@ -116,12 +145,18 @@ def main():
     parser.add_argument("compiler", type=Path)
     parser.add_argument("official", type=Path)
     parser.add_argument("evidence", type=Path)
+    parser.add_argument("--nested-receive", type=Path)
     args = parser.parse_args()
     compiler = args.compiler.resolve(strict=True)
     evidence = args.evidence.resolve(strict=True)
     original = args.official.read_bytes()
     if args.official.name != "sendstmt.go" or digest(original) != ORIGINAL_SHA:
         raise AssertionError("expected exact Go 1.26.3 sendstmt.go")
+    nested = None
+    if args.nested_receive is not None:
+        nested = args.nested_receive.read_bytes()
+        if args.nested_receive.name != Path(NESTED_PATH).name or digest(nested) != NESTED_SHA:
+            raise AssertionError("expected exact Go 1.26.3 issue8011.go")
     keep = ("PATH", "HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "GOCACHE", "GOMODCACHE", "TMPDIR", "GOTMPDIR")
     go_env = {key: os.environ[key] for key in keep if key in os.environ}
     go_env.update(GOENV="off", GOWORK="off", GOTOOLCHAIN="local", GOFLAGS="", GOEXPERIMENT="",
@@ -153,9 +188,18 @@ def main():
             "fifo_alias_control": verify(root / "control", evidence / "fifo-alias-control", compiler, go_env,
                                          rust_env, "handle_fifo.go", FIFO_ALIAS, b"70 90\n", 2, 4),
         }
+        if nested is not None:
+            rows["official_nested_receive"] = verify(
+                root / "nested", evidence / "official-nested-receive", compiler, go_env, rust_env,
+                Path(NESTED_PATH).name, nested, b"", 1, 2, nested_receives=1)
+            rows["nested_snapshot_control"] = verify(
+                root / "snapshot", evidence / "nested-snapshot-control", compiler, go_env, rust_env,
+                "nested_snapshot.go", NESTED_SNAPSHOT, b"13 11 21 11\n", 2, 5, nested_receives=2)
     receipt = {"compiler_sha256": digest(compiler.read_bytes()), "rust_go_free": True,
                "upstream_repo": UPSTREAM, "upstream_commit": REVISION, "upstream_path": UPSTREAM_PATH,
                "observations": rows}
+    if nested is not None:
+        receipt["upstream_nested_receive_path"] = NESTED_PATH
     (evidence / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
