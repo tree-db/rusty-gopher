@@ -842,6 +842,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
       - name: Check out original JSON tutorial for record projection
+        id: checkout_json_record_tutorial
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: mmcgrana/gobyexample
@@ -4259,6 +4260,48 @@ jobs:
         with:
           name: original-gopls-goversion-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/original-gopls-goversion-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify two Go by Example JSON v2 record decode projections and a separate authored control
+        id: verify_json_v2_record_decode_projection
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_json_record_tutorial.outcome == 'success' }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-json-decode-projection.XXXXXXXX")"
+          driver="$scratch/driver"
+          proof="$scratch/proof"
+          evidence="$scratch/evidence"
+          mkdir -- "$driver" "$evidence" "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          compiler="$RUNNER_TEMP/go2rust"
+          checkout=".ci-inputs/json-record-tutorial"
+          printf 'evidence-directory=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          git --no-replace-objects rev-parse HEAD >"$driver/compiler.commit"
+          git --no-replace-objects rev-parse HEAD^{tree} >"$driver/compiler.tree"
+          sha256sum "$compiler" | cut -d' ' -f1 >"$driver/compiler.sha256"
+          {
+            printf 'Scope: two authentic JSON record-decode projections plus a separate authored control; not the whole lesson.\n'
+            printf 'Compiler commit: %s\nCompiler tree: %s\nCompiler SHA-256: %s\n' \
+              "$(<"$driver/compiler.commit")" "$(<"$driver/compiler.tree")" "$(<"$driver/compiler.sha256")"
+          } >"$evidence/INVOCATION.txt"
+          test "$(git --no-replace-objects -C "$checkout" rev-parse HEAD)" = 0383d41ee84bd75e07cd5603944af1613477f421
+          rc=0
+          python3 -IB scripts/verify/verify-json-v2-record-decode.py "$compiler" "$checkout" "$proof" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.status"
+          retention_rc=0
+          python3 -IB scripts/verify/retain-json-v2-record-decode.py "$proof" "$driver" "$evidence" || retention_rc=$?
+          if (( rc != 0 )); then
+            exit "$rc"
+          fi
+          exit "$retention_rc"
+      - name: Archive bounded JSON v2 record decode projections and authored control
+        if: ${{ !cancelled() && (steps.verify_json_v2_record_decode_projection.outcome == 'success' || steps.verify_json_v2_record_decode_projection.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: json-v2-record-decode-projection-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify_json_v2_record_decode_projection.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
       - name: Replay unchanged stock bytes.Reader.Len and separate live-cursor witness
