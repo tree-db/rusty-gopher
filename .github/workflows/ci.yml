@@ -1966,6 +1966,59 @@ jobs:
             ${{ runner.temp }}/gbe-original-readable-arrays/replay/generated/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay the unchanged Zyedidia Stack stdout Example
+        id: verify_zyedidia_stack_original_example
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 9
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/original-zyedidia-stack-example"
+          mkdir -- "$evidence"
+          printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$compiler_sha" >>"$evidence/provenance.txt"
+          git --no-replace-objects ls-tree -r "$tree" -- upstream/zyedidia-stack-fa8e326 >"$evidence/donor-checkout.txt"
+          rc=0
+          bash scripts/verify/verify-zyedidia-stack-original-example.sh "$compiler" "$evidence/replay" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          cat -- "$evidence/verifier.stdout"
+          cat -- "$evidence/verifier.stderr" >&2
+          exit "$rc"
+      - name: Archive the unchanged Stack Example receipts and emitted Rust
+        if: ${{ !cancelled() && (steps.verify_zyedidia_stack_original_example.outcome == 'success' || steps.verify_zyedidia_stack_original_example.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-zyedidia-stack-example-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/original-zyedidia-stack-example/provenance.txt
+            ${{ runner.temp }}/original-zyedidia-stack-example/donor-checkout.txt
+            ${{ runner.temp }}/original-zyedidia-stack-example/verifier.*
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/status.tsv
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/go-version.txt
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/rustc-version.txt
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/compiler.sha256
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/compiler-build-info.txt
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/input-git-blobs.txt
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/provenance.txt
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/*.stdout
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/*.stderr
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/*.status
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/original/LICENSE
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/original/go.mod
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/original/go.sum
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/original/stack/stack.go
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/original/stack/stack_test.go
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/generated/Cargo.toml
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/generated/Cargo.lock
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/generated/go2rust-*.json
+            ${{ runner.temp }}/original-zyedidia-stack-example/replay/generated/src/**/*.rs
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
