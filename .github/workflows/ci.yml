@@ -370,6 +370,18 @@ jobs:
           path: ${{ runner.temp }}/stock-ascii-originals
           retention-days: 14
           if-no-files-found: error
+      - name: Replay the complete stock Go toolchain-version suite
+        id: verify-stock-gover
+        timeout-minutes: 4
+        run: bash scripts/verify/verify-stock-gover-originals.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/stock-gover-originals"
+      - name: Archive the stock Go toolchain-version replay
+        if: always() && (steps.verify-stock-gover.outcome == 'success' || steps.verify-stock-gover.outcome == 'failure')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-gover-originals-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-gover-originals
+          retention-days: 14
+          if-no-files-found: error
       - name: Verify the original stock base32 named unit graphs
         id: verify-base32-original-testencode
         timeout-minutes: 5
