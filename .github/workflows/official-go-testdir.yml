@@ -222,6 +222,10 @@ jobs:
           python3 -IB scripts/verify/verify-stock-slices-index.py --binary "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/slices-index" \
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-index.log" || failed=1
+          # Exact stock ExampleContains, with a separate string-key consumer witness.
+          python3 -IB scripts/verify/verify-stock-slices-index.py --case contains --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/slices-contains" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-contains.log" || failed=1
           # Standalone typeparam/map.go is a separate unchanged original, not a fixed-census row.
           python3 -IB scripts/verify/verify-stock-typeparam-map.py --binary "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/typeparam-map" \

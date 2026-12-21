@@ -1217,6 +1217,7 @@ jobs:
           sparse-checkout: |
             /LICENSE
             /exp/strings/
+            /exp/maps/
           sparse-checkout-cone-mode: false
       - name: Replay original Charmbracelet strings tests
         id: verify_original_charmbracelet_strings
@@ -1229,6 +1230,19 @@ jobs:
         with:
           name: charmbracelet-original-strings-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/charmbracelet-original-strings
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay the complete unchanged Charmbracelet maps module
+        id: verify_original_charmbracelet_maps
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_proof_charmbracelet_strings.outcome == 'success' }}
+        timeout-minutes: 6
+        run: python3 -IB scripts/verify/verify-charmbracelet-original-maps.py "$RUNNER_TEMP/go2rust" ".ci-inputs/charmbracelet-x" "$RUNNER_TEMP/charmbracelet-original-maps"
+      - name: Archive original Charmbracelet maps and separate consumer receipts
+        if: ${{ !cancelled() && (steps.verify_original_charmbracelet_maps.outcome == 'success' || steps.verify_original_charmbracelet_maps.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: charmbracelet-original-maps-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/charmbracelet-original-maps
           retention-days: 14
           if-no-files-found: error
       - name: Verify unchanged paired integer row stores in Pascal and arithmetic subsequence

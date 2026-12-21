@@ -58,12 +58,7 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 			e.reject(n, "slices.Sort requires an exact one-argument instantiation")
 		}
 		st, elem := types.Unalias(inst.TypeArgs.At(0)), types.Unalias(inst.TypeArgs.At(1))
-		b, builtin := elem.(*types.Basic)
-		if !builtin || !genericScalar(b) || b.Info()&(types.IsInteger|types.IsString) == 0 || e.sliceType(st, n) == nil {
-			e.reject(n, "slices.Sort requires a supported slice of builtin integers or strings")
-		}
-		e.c.usesOrderedSort = true
-		return "(" + e.eval(n.Args[0], st) + ").sort_ordered()", true
+		return e.emitExactOrderedSliceSort(n, st, elem), true
 	}
 	if !ok || inst.TypeArgs.Len() != 2 || len(n.Args) != 2 || n.Ellipsis.IsValid() {
 		e.reject(n, "slices."+f.Name()+" requires an exact two-argument instantiation")
@@ -131,6 +126,15 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) + "; crate::go_slices::sort_func(_g_sort_slice, |" +
 		strings.Join(args, ", ") + "| -> i64 {\n" + child.seq(literal.Body.List, ret) +
 		terminalSwitchTail(literal.Body, true) + "}); }", true
+}
+
+func (e Emitter) emitExactOrderedSliceSort(n *ast.CallExpr, st, elem types.Type) string {
+	b, builtin := elem.(*types.Basic)
+	if !builtin || !genericScalar(b) || b.Info()&(types.IsInteger|types.IsString) == 0 || e.sliceType(st, n) == nil {
+		e.reject(n, "slices.Sort requires a supported slice of builtin integers or strings")
+	}
+	e.c.usesOrderedSort = true
+	return "(" + e.eval(n.Args[0], st) + ").sort_ordered()"
 }
 
 var slicesSortFiles = map[string]string{
