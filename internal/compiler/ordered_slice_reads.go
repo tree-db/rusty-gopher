@@ -3,6 +3,7 @@ package compiler
 import (
 	"go/ast"
 	"go/types"
+	"strings"
 )
 
 // These exact stock selectors do not lower function values or same-spelling
@@ -19,7 +20,8 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 		fun = ast.Unparen(x.X)
 	}
 	sel, ok := fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" && sel.Sel.Name != "IsSortedFunc" {
+	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" &&
+		sel.Sel.Name != "IsSortedFunc" && sel.Sel.Name != "BinarySearchFunc" {
 		return nil
 	}
 	pkgID, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -33,6 +35,17 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 	fn, ok := p.Info.ObjectOf(sel.Sel).(*types.Func)
 	if !ok || fn.Pkg() != pkg.Imported() || fn != pkg.Imported().Scope().Lookup(sel.Sel.Name) {
 		return nil
+	}
+	if sel.Sel.Name == "BinarySearchFunc" {
+		file := c.fs.File(call.Pos())
+		// Keep the existing lexical flat test-record ABI; this does not
+		// admit new production records, named slices, or function values.
+		if file == nil || !strings.HasSuffix(file.Name(), "_test.go") {
+			return nil
+		}
+		if seq, _, _ := recordBinarySearchTypes(p, call, sel.Sel); seq == nil {
+			return nil
+		}
 	}
 	return sel.Sel
 }
@@ -97,7 +110,7 @@ func (c *Compiler) collectOrderedSliceReadOrder() {
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
 					if id := c.standardOrderedSliceRead(p, call); id != nil {
-						if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil {
+						if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil || id.Name == "BinarySearchFunc" {
 							c.orderedSliceReadOrder = true
 							return false
 						}
@@ -219,6 +232,9 @@ func (e Emitter) orderedSliceOrderOperands(group []ast.Expr) bool {
 }
 
 func (e Emitter) emitOrderedSliceRead(call *ast.CallExpr, id *ast.Ident) string {
+	if id.Name == "BinarySearchFunc" {
+		return e.emitRecordBinarySearch(call, id)
+	}
 	seq, elem := orderedSliceReadTypes(e.p, call, id)
 	if seq == nil || e.sliceType(seq, call) == nil {
 		if id.Name == "IsSortedFunc" {

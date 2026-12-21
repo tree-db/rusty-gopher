@@ -311,6 +311,7 @@ type Compiler struct {
 	orderedSliceCallees    map[*types.Func]bool
 	usesSortedSliceCheck   bool
 	usesSortedSliceComparator bool
+	usesRecordBinarySearch bool
 	usesOrderedSliceSearch bool
 
 	usesRuneScalarText, usesRuneSliceText bool
