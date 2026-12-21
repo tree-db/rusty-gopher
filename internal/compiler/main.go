@@ -368,6 +368,7 @@ type Compiler struct {
 	usesScalarPointerDiagnostic bool
 	sliceEndpointOrder         bool
 	scalarCallableFactoryOrder bool
+	mappedCallbackOrder        bool
 	scalarPointerHelperOrder    bool
 	usesGenericScalarAddress    bool
 	scalarPointerOrder          bool
@@ -6038,6 +6039,17 @@ func (c *Compiler) emit() {
 							c.usesSlice = true
 							body.WriteString(eagerPushRust(d, gd.eagerPush))
 							names = append(names, name(d.Name.Name))
+							continue
+						}
+						if gd.mappedCallback {
+							c.usesSlice = true
+							symbol := name(d.Name.Name)
+							body.WriteString(mappedCallbackRust(symbol))
+							if d.Name.IsExported() {
+								names = append(names, symbol)
+							} else {
+								internalNames = append(internalNames, symbol)
+							}
 							continue
 						}
 						if gd.liveSlice != nil {
