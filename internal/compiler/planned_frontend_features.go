@@ -118,6 +118,17 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return c.orderedSliceCompareOrder
 		},
 	},
+	{
+		label:        orderedIntSliceIndexFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 10,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			if check == plannedByteCapacity {
+				return c.usesOrderedIntSliceIndex
+			}
+			return len(c.orderedIntSliceIndexCalls) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

@@ -13,6 +13,7 @@ on:
       - 'scripts/verify/verify-scalar-callable-factory.sh'
       - 'oracle/scalar-callable-factory/**'
       - 'scripts/verify/verify-official-func7.sh'
+      - 'scripts/verify/verify-stock-maps-delete-func.py'
       - 'scripts/verify/verify-value-array-new.sh'
       - 'scripts/verify/verify-eager-scalar-pointer-aliases.sh'
       - 'scripts/verify/verify-named-slice-header-box.sh'
@@ -28,6 +29,7 @@ on:
       - 'scripts/verify/verify-stock-slices-compact.py'
       - 'scripts/verify/verify-stock-slices-compare.py'
       - 'scripts/verify/verify-stock-slice-iterators.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
       - 'scripts/verify/verify-stock-typeparam-map.py'
       - 'scripts/verify/verify-stock-sync-once.py'
       - 'scripts/verify/verify-stock-typeparam-mapimp.py'
@@ -84,6 +86,10 @@ jobs:
           bash scripts/verify/verify-scalar-callable-factory.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/scalar-callable-factory" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/scalar-callable-factory.log" || failed=1
           bash scripts/verify/verify-official-func7.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-value-array-new.sh "$RUNNER_TEMP/go2rust" || failed=1
+          # Separate original maps.DeleteFunc Example and an ordinary alias witness; not a fixed-census row.
+          python3 -IB scripts/verify/verify-stock-maps-delete-func.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/stock-maps-delete-func" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/stock-maps-delete-func.log" || failed=1
           bash scripts/verify/verify-eager-scalar-pointer-aliases.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-named-slice-header-box.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-ordered-scalar-command.sh "$RUNNER_TEMP/go2rust" || failed=1
@@ -202,6 +208,10 @@ jobs:
           python3 -IB scripts/verify/verify-stock-slices-compare.py --binary "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/stock-slices-compare" \
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/stock-slices-compare.log" || failed=1
+          # Separate unchanged stock example, not a fixed-census case.
+          python3 -IB scripts/verify/verify-stock-slices-index.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/slices-index" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-index.log" || failed=1
           # Standalone typeparam/map.go is a separate unchanged original, not a fixed-census row.
           python3 -IB scripts/verify/verify-stock-typeparam-map.py --binary "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/typeparam-map" \

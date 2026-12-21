@@ -654,6 +654,15 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
+						if c.orderedIntSliceIndexCalls[call] != nil {
+							// Exempt only the selector backed by the typed direct call plan.
+							id := c.exactImportedGenericArity(p, call, "slices", "Index", 2)
+							if id == nil {
+								c.bad(call.Pos(), "unsupported", "missing authenticated direct slices.Index selector")
+							}
+							direct[id] = true
+							return true // Continue through the call's arguments.
+						}
 						if c.nativeSpawn != nil {
 							if id := c.nativeSpawn.asType[call]; id != nil {
 								direct[id] = true
@@ -674,6 +683,10 @@ func (c *Compiler) collectGenericCalls() {
 						if c.mapsEqualCalls[call] != nil {
 							id := c.exactImportedGenericArity(p, call, "maps", "Equal", 2)
 							direct[id] = true
+							return true
+						}
+						if plan := c.mapsDeleteFuncCalls[call]; plan != nil {
+							direct[plan.id] = true
 							return true
 						}
 						if id := c.standardMapsClone(p, call); id != nil {
