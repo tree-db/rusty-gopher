@@ -16,18 +16,19 @@ on:
       - 'scripts/verify/verify-ordered-scalar-command.sh'
       - 'scripts/verify/verify-official-compos-controls.sh'
       - 'scripts/verify/verify-official-named-element-text.py'
-      - 'scripts/verify/verify-official-slice-sum.py'
       - 'scripts/verify/verify-official-binary64-map.sh'
       - 'oracle/binary64-map/**'
       - 'scripts/verify/verify-ordinary-closed-any.sh'
       - 'scripts/verify/verify-private-package-strings.sh'
       - 'scripts/verify/verify-typed-map-callback.py'
       - 'scripts/verify/verify-stock-slices-compact.py'
+      - 'scripts/verify/verify-stock-typeparam-map.py'
       - 'scripts/verify/verify-method-expression-init.sh'
       - 'oracle/method-expression-init/**'
       - 'scripts/verify/verify-readable-private-bridge.sh'
       - 'oracle/readable-private-bridge/**'
       - 'scripts/verify/verify-default-int-package-swaps.py'
+      - 'scripts/verify/verify-official-slice-sum.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -184,6 +185,12 @@ jobs:
           ) >"$named_proof/SHA256SUMS" || failed=1
           (cd "$named_proof" && sha256sum --check --strict SHA256SUMS) || failed=1
           (( named_rc == 0 )) || failed=1
+          # Standalone typeparam/map.go is a separate unchanged original, not a fixed-census row.
+          python3 -IB scripts/verify/verify-stock-typeparam-map.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/typeparam-map" \
+            --revision "$(git --no-replace-objects rev-parse HEAD)" \
+            --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-map.log" || failed=1
           # The nested typeparam/sum.go is targeted separately; no fixed-cohort credit.
           python3 -IB scripts/verify/verify-official-slice-sum.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/generic-slice-sum" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/generic-slice-sum.log" || failed=1
           exit "$failed"
