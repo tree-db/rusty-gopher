@@ -68,10 +68,16 @@ func main() {
 	}
 	fmt.Println(bound, seen, total)
 	fmt.Println(sentinel)
+	assigned := 8
+	order := 0
+	for assigned = range steps(3) {
+		order = order*10 + assigned + 1
+	}
+	fmt.Println(order, assigned)
 }
 """
 WITNESS_MOD = f"module {WITNESS_MODULE}\n\ngo 1.26.3\n".encode()
-WITNESS_EXPECTED = b"1 1234 2\n9\n"
+WITNESS_EXPECTED = b"1 1234 2\n9\n123 2\n"
 
 
 def mapped_chain(frozen, witness):
@@ -105,7 +111,7 @@ def mapped_chain(frozen, witness):
     assert group_lines.count(f"pub use {unit}::{{g_main}};") == 1
     text = frozen[leaf.parts]
     assert text.count(b"pub fn g_main()") == 1
-    assert text.count(b"for _grvalue in 0i64..(") == (2 if witness else 1)
+    assert text.count(b"for _grvalue in 0i64..(") == (3 if witness else 1)
     assert (b"g_steps(" if witness else b"g_count(") not in text
     string_runtime = Path("src/go_string.rs")
     assert entry.count("pub mod go_string;") == 1 and frozen.get(string_runtime.parts)
@@ -179,7 +185,7 @@ def verify_behavior_witness(capture, compiler, work, evidence, go, rust, direct)
     shutil.rmtree(source)
     assert not source.exists() and not native.exists()
     write_json(evidence / "provenance.json", {
-        "scope": "separately authored break, continue, snapshot and negative-bound witness",
+        "scope": "separately authored break, continue, snapshot, negative-bound and nonempty assignment witness",
         "go_pins": {name: sha(data) for name, data in inputs.items()},
     })
     verified_rust(capture, work, evidence, emitted, rust, direct, reference, witness=True)
