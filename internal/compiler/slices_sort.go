@@ -205,7 +205,7 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	compactInts := c.files[slicesCompactProfile] != nil
 	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesSortedSliceComparator
 	recordReads := c.usesRecordBinarySearch || c.usesRecordSliceExtrema
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesSlicesRepeat && !c.usesOrderedSort && !orderedReads && !c.usesOrderedSliceCompare && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
+	if !c.usesSliceReverse && !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesSlicesRepeat && !c.usesOrderedSort && !orderedReads && !c.usesOrderedSliceCompare && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
 		return
 	}
 	rt := ""
@@ -233,6 +233,9 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 		if c.usesLocalSortExtension {
 			stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, checked lexical comparator or flat scalar record)")
 		}
+	}
+	if c.usesSliceReverse {
+		stamp.Provided = append(stamp.Provided, sliceReverseAdapter)
 	}
 	if c.usesOrderedSort {
 		stamp.Provided = append(stamp.Provided, "slices.Sort (in-place builtin integer and raw byte-string order)")

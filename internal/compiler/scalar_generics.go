@@ -630,6 +630,7 @@ func (c *Compiler) collectGenericCalls() {
 					continue
 				}
 				direct := map[*ast.Ident]bool{}
+				c.planStockReverse(p, d, direct)
 				var callableUses *scalarCallableUses
 				if hasCallableFactory {
 					callableUses = &scalarCallableUses{next: map[*ast.CallExpr]*ast.CallExpr{}, scheduled: map[*ast.CallExpr]bool{}}
