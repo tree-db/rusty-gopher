@@ -49,6 +49,7 @@ on:
       - 'audits/official-go/rundir/verify_valimp.py'
       - 'scripts/verify/verify-stock-slices-equal.py'
       - 'scripts/verify/verify-stock-typeparam-issue47723.py'
+      - 'scripts/verify/verify-stock-sort-search.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -621,6 +622,43 @@ jobs:
         with:
           name: official-stock-sort-ints-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/stock-sort-ints-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify two unchanged stock sort.Search examples
+        id: qualify_stock_sort_search
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-sort-search"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          if [[ -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-sort-search.py \
+              --binary "$compiler" --evidence "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler was not built; no sort.Search replay attempted.' > "$evidence/blocked.txt"
+            cat -- "$evidence/blocked.txt" >&2
+            rc=1
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive stock sort.Search examples and bounded Rust evidence
+        if: ${{ !cancelled() && (steps.qualify_stock_sort_search.outcome == 'success' || steps.qualify_stock_sort_search.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-sort-search-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-sort-search/
           retention-days: 14
           if-no-files-found: error
 

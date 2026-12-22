@@ -120,12 +120,27 @@ func (e Emitter) stockChecksumIEEEValue(x ast.Expr, fn *types.Func, want *types.
 }
 
 func (e Emitter) callFunctionHandle(call *ast.CallExpr) (string, bool) {
-	_, sig := e.functionHandle(e.p.Info.TypeOf(call.Fun))
+	named, sig := e.functionHandle(e.p.Info.TypeOf(call.Fun))
 	if sig == nil {
 		return "", false
 	}
 	if len(call.Args) != 1 || call.Ellipsis.IsValid() {
 		e.reject(call, "unsupported function handle call")
+	}
+	if ordinaryByteWindowSignature(sig) && e.p.Info.Types[call.Fun].IsType() {
+		// This checked syntax is a conversion, not a call of the type alias.
+		// All admitted byte-window types share the same nullable Rust ABI.
+		arg := call.Args[0]
+		if fn, ok := e.staticFunctionHandle(arg, named); ok {
+			return fn, true
+		}
+		if e.nilLiteral(arg) {
+			return "None", true
+		}
+		if _, src := e.functionHandle(e.p.Info.TypeOf(arg)); ordinaryByteWindowSignature(src) {
+			return e.eval(arg, nil), true
+		}
+		e.reject(arg, "byte-window function conversion requires a compiled direct function, nil, or an admitted named byte window")
 	}
 	f := e.goOperandOrder(call.Args[0])
 	if f.call {

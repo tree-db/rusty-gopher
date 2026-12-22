@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"strings"
 	"testing"
 )
 
@@ -50,6 +51,83 @@ type PriorScalar func(string) uint32
 		if (sig != nil) != tc.handle || ordinaryByteWindowSignature(sig) != tc.window {
 			t.Errorf("%s: handle %v, byte window %v, want %v/%v", tc.name,
 				sig != nil, ordinaryByteWindowSignature(sig), tc.handle, tc.window)
+		}
+	}
+}
+
+func TestOrdinaryByteWindowConversionDoesNotInvokeAType(t *testing.T) {
+	const code = `package windows
+type Hash func([]byte) uint32
+type Alias func([]byte) uint32
+func take(data []byte) uint32 { return uint32(len(data)) }
+func run(data []byte, old Alias) uint32 {
+	f := Hash(take)
+	var nilHandle = Hash(nil)
+	g := Hash(old)
+	if nilHandle != nil {
+		return 0
+	}
+	return f(data) + g(data)
+}
+`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "convert.go", code, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types:      make(map[ast.Expr]types.TypeAndValue),
+		Defs:       make(map[*ast.Ident]types.Object),
+		Uses:       make(map[*ast.Ident]types.Object),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+	}
+	pkg, err := (&types.Config{}).Check("example.invalid/byte-window-conversion", fset, []*ast.File{file}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Package{Type: pkg, Info: info}
+	c := &Compiler{fs: fset, pkgs: map[string]*Package{pkg.Path(): p}}
+	e := Emitter{c: c, p: p}
+	var calls []*ast.CallExpr
+	for _, d := range file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == "run" {
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					calls = append(calls, call)
+				}
+				return true
+			})
+		}
+	}
+	wantTypes := []bool{true, true, true, false, false}
+	if len(calls) != len(wantTypes) {
+		t.Fatalf("got %d call expressions, want %d", len(calls), len(wantTypes))
+	}
+	for i, call := range calls {
+		if isType := info.Types[call.Fun].IsType(); isType != wantTypes[i] {
+			t.Fatalf("call %d: IsType = %v, want %v", i, isType, wantTypes[i])
+		}
+		got, ok := e.callFunctionHandle(call)
+		if !ok {
+			t.Fatalf("call %d: exact byte-window syntax wasn't emitted", i)
+		}
+		switch i {
+		case 0:
+			if want := "Some(" + e.object(pkg.Scope().Lookup("take"), "take") + ")"; got != want {
+				t.Errorf("direct conversion: got %q, want %q", got, want)
+			}
+		case 1:
+			if got != "None" {
+				t.Errorf("nil conversion: got %q, want None", got)
+			}
+		case 2:
+			if want := e.eval(call.Args[0], nil); got != want {
+				t.Errorf("named handle conversion: got %q, want %q", got, want)
+			}
+		default:
+			if !strings.Contains(got, "_g_func_value.expect(\"call of nil Go function\")(_g_func_arg)") {
+				t.Errorf("runtime invocation %d used the conversion path: %q", i, got)
+			}
 		}
 	}
 }

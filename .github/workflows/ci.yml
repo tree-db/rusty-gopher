@@ -4725,7 +4725,7 @@ jobs:
           path: ${{ runner.temp }}/original-buffruneio-evidence/
           retention-days: 14
           if-no-files-found: error
-      - name: Qualify original Groupcache TestConsistency and separate native byte-window observations
+      - name: Qualify original Groupcache TestConsistency and separate Go/Rust byte-window observations
         id: replay_original_groupcache_consistency
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
         timeout-minutes: 7
@@ -4751,7 +4751,7 @@ jobs:
             [[ "$revision" = "$GITHUB_SHA" && -f "$compiler" && ! -L "$compiler" && -x "$compiler" ]] || exit 1
             printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nupstream=%s\nscope=%s\n' \
               "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$donor_commit" \
-              'one unchanged original TestConsistency; native-only authored capacity observer separate' \
+              'one unchanged original TestConsistency; authored Go/Rust capacity and copy observers separate' \
               >"$evidence/PROVENANCE.txt" || exit 1
             source_blob="$(git --no-replace-objects rev-parse "HEAD:$verifier")" || exit 1
             [[ -f "$verifier" && ! -L "$verifier" && "$(stat -c '%h' -- "$verifier")" = 1 ]] || exit 1
@@ -4779,13 +4779,13 @@ jobs:
             count="$(find . -xdev -type f -printf . | wc -c)" || exit 1
             bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
             [[ -z "$invalid" && "$count" =~ ^[0-9]+$ && "$bytes" =~ ^[0-9]+$ ]] || exit 1
-            (( count <= 96 && bytes <= 3145728 )) || exit 1
+            (( count <= 128 && bytes <= 3145728 )) || exit 1
             checked=0
             while IFS= read -r -d '' path; do
               [[ "$path" =~ ^[./A-Za-z0-9_-]+$ ]] || exit 1
               case "$path" in
                 ./provenance.json|./native-graph.json|./native-escape.json|./native-observer.json|\
-                ./authored-native-observer.go.source|./generated.sha256.json|\
+                ./authored-native-observer.go.source|./authored-rust-observer.rs.source|./generated.sha256.json|\
                 ./original/LICENSE|./original/go.mod|./original/go.sum|\
                 ./original/consistenthash/consistenthash.go|./original/consistenthash/consistenthash_test.go|\
                 ./generated/Cargo.toml|./generated/Cargo.lock|./generated/LICENSE-Go|./generated/PATENTS-Go|\
@@ -4793,7 +4793,9 @@ jobs:
                 ./rust-debug-receipt.json|./rust-release-receipt.json|\
                 ./rust-debug.rustc-dep-info|./rust-release.rustc-dep-info) ;;
                 *)
-                  [[ "$path" =~ ^\./(go-version|rust-version|cargo-version|go-(package|metadata|build|list|runtime)|native-observer-(build|runtime)|translate|rust-(debug|release)-(build|list|runtime))\.(stdout|stderr|exit-status|omitted\.json)$ ]] ||
+                  [[ "$path" =~ ^\./(go-version|rust-version|cargo-version|go-(package|metadata|build|list|runtime)|native-observer-(build|runtime)|translate|rust-(debug|release)-(build|list|runtime)|rust-observer-(debug|release)-(library|build|runtime))\.(stdout|stderr|exit-status|omitted\.json)$ ||
+                     "$path" =~ ^\./rust-observer-(debug|release)(-library)?\.rustc-dep-info$ ||
+                     "$path" =~ ^\./rust-observer-(debug|release)-(link|receipt)\.json$ ]] ||
                     exit 1
                   ;;
               esac
@@ -4820,13 +4822,26 @@ jobs:
               generated/go2rust-test-selection.json generated/go2rust-byte-window-field-heap.json \
               generated/src/ported/consistenthash/consistenthash.rs \
               generated/src/ported/consistenthash/consistenthash_test.rs \
-              rust-debug.rustc-dep-info rust-release.rustc-dep-info rust-debug-receipt.json rust-release-receipt.json; do
+              rust-debug.rustc-dep-info rust-release.rustc-dep-info rust-debug-receipt.json rust-release-receipt.json \
+              authored-native-observer.go.source authored-rust-observer.rs.source \
+              rust-observer-debug-library.rustc-dep-info rust-observer-release-library.rustc-dep-info \
+              rust-observer-debug.rustc-dep-info rust-observer-release.rustc-dep-info \
+              rust-observer-debug-link.json rust-observer-release-link.json \
+              rust-observer-debug-receipt.json rust-observer-release-receipt.json; do
               [[ -s "$evidence/replay/$name" ]] || keeper=1
             done
-            for label in go-package go-metadata go-runtime native-observer-runtime rust-debug-runtime rust-release-runtime; do
+            for label in go-package go-metadata go-runtime native-observer-runtime rust-debug-runtime rust-release-runtime \
+              rust-observer-debug-runtime rust-observer-release-runtime; do
               item="$evidence/replay/$label"
               [[ -s "$item.stdout" && -f "$item.stderr" && ! -s "$item.stderr" && \
                 -f "$item.exit-status" && "$(<"$item.exit-status")" = 0 ]] || keeper=1
+            done
+            for mode in debug release; do
+              native="$evidence/replay/native-observer-runtime"
+              observed="$evidence/replay/rust-observer-$mode-runtime"
+              for component in stdout stderr exit-status; do
+                cmp -s -- "$native.$component" "$observed.$component" || keeper=1
+              done
             done
           fi
           printf 'verifier=%s\nkeeper=%s\n' "$rc" "$keeper" >"$evidence/STATUS.txt"

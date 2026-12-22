@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay only original Groupcache TestConsistency, with separate native window evidence."""
+"""Replay only original Groupcache TestConsistency, plus separate native and Rust window observers."""
 
 import argparse
 import hashlib
@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import stat
 import sys
 import tempfile
 
@@ -25,8 +26,8 @@ HELPER_PINS = {
 for filename, digest in HELPER_PINS.items():
     assert hashlib.sha256((HERE / filename).read_bytes()).hexdigest() == digest, filename
 shared = runpy.run_path(str(HERE / "verify-mds-original-value.py"))
-run, read_project, archive_project, linked_test = (
-    shared[key] for key in ("run", "read_project", "archive_project", "linked_test")
+run, read_project, archive_project, linked_test, regular_dep_info = (
+    shared[key] for key in ("run", "read_project", "archive_project", "linked_test", "regular_dep_info")
 )
 
 COMMIT = "2c02b8208cf8c02a3e358cb1d9b60950647543fc"
@@ -58,11 +59,12 @@ GO_NOTICES = {
     "PATENTS": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
 }
 
-# This native-only consumer is distinct from both unchanged test roots. It calls
-# the original library and inspects its real byte windows, never a copy of Add/Get.
-OBSERVER = '''package main
+# These authored consumers are separate from both unchanged test roots. They
+# observe the real original Go and translated Rust Add/Get, not replicas.
+GO_OBSERVER = '''package main
 
 import (
+	"bytes"
 	"fmt"
 	"github.com/golang/groupcache/consistenthash"
 )
@@ -70,19 +72,24 @@ import (
 func main() {
 	for _, key := range []string{"", "abcdefg", "abcdefgh", "123456789012345", "1234567890123456", "12345678901234567890123", "123456789012345678901234", "éabcdef"} {
 		phase := "add"
+		var previous, previousWant []byte
 		m := consistenthash.New(1, func(b []byte) uint32 {
 			whole := b[:cap(b)]
 			zero := true
 			for _, x := range whole[len(b):] {
 				zero = zero && x == 0
 			}
-			fmt.Printf("%d %s %d %d %t %t %x\\n", len(key), phase, len(b), cap(b), b == nil, zero, b)
+			before := bytes.Equal(previous, previousWant)
+			payload := fmt.Sprintf("%x", b)
 			if len(b) != 0 {
 				b[0] ^= 0x5a
 			}
 			if len(b) < cap(b) {
 				whole[len(b)] ^= 0x5a
 			}
+			independent := before && bytes.Equal(previous, previousWant)
+			previous, previousWant = whole, append([]byte(nil), whole...)
+			fmt.Printf("%d %s %d %d %t %t %t %s\\n", len(key), phase, len(b), cap(b), b == nil, zero, independent, payload)
 			return 1
 		})
 		m.Add(key)
@@ -92,6 +99,62 @@ func main() {
 		second := m.Get(key)
 		fmt.Printf("%d returns %t %t\\n", len(key), first == key, second == key)
 	}
+}
+'''.encode("utf-8")
+RUST_OBSERVER = '''use go2rust_output::go_slice::Slice;
+use go2rust_output::go_string::Str;
+use go2rust_output::p_f6572d13c58c6deb::{g_Map, g_New};
+use std::cell::{Cell, RefCell};
+use std::fmt::Write;
+
+thread_local! {
+    static CONTEXT: Cell<(usize, &'static str)> = const { Cell::new((0, "unset")) };
+    static PREVIOUS: RefCell<Option<(Slice<u8>, Vec<u8>)>> = const { RefCell::new(None) };
+}
+
+fn observe(window: Slice<u8>) -> u32 {
+    let (key_len, phase) = CONTEXT.with(Cell::get);
+    let len = usize::try_from(window.len()).expect("nonnegative window length");
+    let cap = usize::try_from(window.cap()).expect("nonnegative window capacity");
+    assert!(len <= cap && cap <= 32);
+    let complete = window.view(None, Some(cap), None);
+    let zero_spare = (len..cap).all(|i| complete.get(i) == 0);
+    let is_nil = window.is_nil();
+    let mut payload = String::new();
+    for i in 0..len {
+        write!(payload, "{:02x}", window.get(i)).expect("format byte into String");
+    }
+    let old_matches = || PREVIOUS.with(|cell| {
+        cell.borrow().as_ref().is_none_or(|(old, want)| old.to_vec().as_slice() == want.as_slice())
+    });
+    let before = old_matches();
+    if len != 0 {
+        window.set(0, window.get(0) ^ 0x5a);
+    }
+    if len < cap {
+        complete.set(len, complete.get(len) ^ 0x5a);
+    }
+    let independent = before && old_matches();
+    let keep = complete.to_vec();
+    PREVIOUS.with(|cell| *cell.borrow_mut() = Some((complete, keep)));
+    println!("{key_len} {phase} {len} {cap} {is_nil} {zero_spare} {independent} {payload}");
+    1
+}
+
+fn main() {
+    for key in ["", "abcdefg", "abcdefgh", "123456789012345", "1234567890123456",
+                "12345678901234567890123", "123456789012345678901234", "éabcdef"] {
+        PREVIOUS.with(|cell| *cell.borrow_mut() = None);
+        let data = Str::new(key.as_bytes());
+        let map = g_New(1, Some(observe));
+        CONTEXT.with(|cell| cell.set((key.len(), "add")));
+        g_Map::g_Add(map.clone(), Slice::literal(vec![data.clone()]));
+        CONTEXT.with(|cell| cell.set((key.len(), "get1")));
+        let first = g_Map::g_Get(map.clone(), data.clone());
+        CONTEXT.with(|cell| cell.set((key.len(), "get2")));
+        let second = g_Map::g_Get(map, data.clone());
+        println!("{} returns {} {}", key.len(), first == data, second == data);
+    }
 }
 '''.encode("utf-8")
 WINDOWS = (
@@ -254,7 +317,7 @@ def expected_observation():
         this = key.encode("utf-8")
         for phase, raw, capacity in (("add", b"0" + this, concat_cap),
                                      ("get1", this, plain_cap), ("get2", this, plain_cap)):
-            lines.append(f"{len(this)} {phase} {len(raw)} {capacity} false true {raw.hex()}\n")
+            lines.append(f"{len(this)} {phase} {len(raw)} {capacity} false true true {raw.hex()}\n")
         lines.append(f"{len(this)} returns true true\n")
     return "".join(lines).encode("ascii")
 
@@ -265,8 +328,8 @@ def native_observer(original, work, go, direct, evidence):
     source = work / "observer-source"
     for path, raw in original.items():
         put(source, path, raw)
-    put(source, "heap_observer/main.go", OBSERVER)
-    put(evidence, "authored-native-observer.go.source", OBSERVER)
+    put(source, "heap_observer/main.go", GO_OBSERVER)
+    put(evidence, "authored-native-observer.go.source", GO_OBSERVER)
     exe = work / "native-observer"
     run(["go", "build", "-p", "1", "-mod=readonly", "-buildvcs=false", "-trimpath", "-pgo=off",
          "-gcflags=all=" + GCFLAGS, "-o", exe, "./heap_observer"],
@@ -278,10 +341,12 @@ def native_observer(original, work, go, direct, evidence):
     exe.unlink()
     shutil.rmtree(source)
     record(evidence, "native-observer.json", {
-        "scope": "authored Go API observer, no upstream unit test credit and no Rust run",
-        "authored_source_sha256": sha(OBSERVER), "observations_sha256": sha(stdout),
-        "cases": len(WINDOWS), "callbacks_each": 3, "checks": ["nil", "length", "capacity", "bytes", "zero_spare", "fresh_copy"],
+        "scope": "native Go side of the separately authored capacity comparison; no original test credit",
+        "authored_source_sha256": sha(GO_OBSERVER), "observations_sha256": sha(stdout),
+        "cases": len(WINDOWS), "callbacks_each": 3,
+        "checks": ["nil", "length", "capacity", "bytes", "zero_spare", "retained_previous_copy"],
     })
+    return rc, stdout, stderr
 
 
 def project_chain(frozen, notices):
@@ -376,6 +441,116 @@ def rust_original(work, evidence, archive, frozen, chain, aliases, name, profile
     })
 
 
+def link_words(raw, target):
+    escape = str(target).replace("\\", "\\\\").replace(" ", "\\ ")
+    rule = escape + ": "
+    [words] = [line[len(rule):] for line in raw.decode("utf-8").splitlines() if line.startswith(rule)]
+    values, end = [], 0
+    for match in re.finditer(r"(?:\\[ \\]|[^\\\s])+", words):
+        gap = words[end:match.start()]
+        assert not gap.strip(" \t") and (end == 0 or gap)
+        end = match.end()
+        values.append(re.sub(r"\\([ \\])", r"\1", match.group()))
+    assert values and not words[end:].strip(" \t")
+    return values
+
+
+def file_hash(path):
+    meta = path.lstat()
+    assert stat.S_ISREG(meta.st_mode) and path.resolve(strict=True) == path
+    assert 0 < meta.st_size <= 16 * 1024 * 1024
+    with path.open("rb") as data:
+        return hashlib.file_digest(data, "sha256").hexdigest()
+
+
+def frozen_library(log, target, crate, profile, frozen, chain, aliases):
+    rows = [json.loads(line) for line in log.splitlines() if line]
+    assert [r["success"] for r in rows if r["reason"] == "build-finished"] == [True]
+    [item] = [r for r in rows if r["reason"] == "compiler-artifact" and r["target"]["kind"] == ["lib"]]
+    assert not item["fresh"] and not item["profile"]["test"]
+    assert Path(item["manifest_path"]) == crate / "Cargo.toml"
+    assert Path(item["target"]["src_path"]) == crate / chain[0]
+    mode = target / profile
+    [listed] = [Path(p) for p in item["filenames"] if p.endswith(".rlib")]
+    [rlib] = sorted((mode / "deps").glob("libgo2rust_output-*.rlib"))
+    assert re.fullmatch(r"libgo2rust_output-[0-9a-f]+\.rlib", rlib.name)
+    assert listed == rlib or listed == mode / "libgo2rust_output.rlib"
+    library_sha = file_hash(rlib)
+    assert file_hash(listed) == library_sha
+    dep = regular_dep_info(rlib.with_name(rlib.stem.removeprefix("lib") + ".d"))
+
+    # A normal (non-test) library includes the original production module, not
+    # the cfg(test) original test leaf. Admit only the frozen Rust source names
+    # or the one previously verified production #[path] spelling.
+    test_leaf = Path("src/ported", TEST.removesuffix(".go") + ".rs")
+    production_leaf = Path("src/ported", SOURCE.removesuffix(".go") + ".rs")
+    active = {k: v for k, v in aliases.items() if v == production_leaf}
+    assert len(active) == 1 and test_leaf in chain
+    spellings = {"/".join(parts): Path(*parts) for parts in frozen
+                 if parts[0] == "src" and parts[-1].endswith(".rs")}
+    assert not (spellings.keys() & active.keys())
+    spellings.update(active)
+    inputs = set()
+    for word in link_words(dep, rlib):
+        relative = word.removeprefix(crate.as_posix() + "/")
+        assert relative in spellings, word
+        inputs.add(spellings[relative])
+    assert set(chain) - {test_leaf} <= inputs and test_leaf not in inputs
+    return rlib, library_sha, dep
+
+
+def rust_observer(work, evidence, archive, frozen, chain, aliases, profile, rust, direct, native):
+    crate, target = work / f"observer-library-{profile}", work / f"observer-target-{profile}"
+    assert not os.path.lexists(target)
+    archive_project(crate, frozen)
+
+    def stable():
+        assert read_project(archive) == frozen == read_project(crate)
+
+    stable()
+    flags = ["--release"] if profile == "release" else []
+    try:
+        _, log, _ = run(["cargo", "build", "--lib", "--locked", "--offline",
+                         "--message-format=json", *flags], crate, rust | {"CARGO_TARGET_DIR": str(target)},
+                        timeout=85, proof=evidence / f"rust-observer-{profile}-library")
+    finally:
+        stable()
+    library, library_sha, lib_dep = frozen_library(log, target, crate, profile, frozen, chain, aliases)
+    put(evidence, f"rust-observer-{profile}-library.rustc-dep-info", lib_dep)
+
+    # Compile a distinct authored program with this explicit --extern, not a
+    # modified generated leaf or a reimplementation of Groupcache.
+    host = work / f"observer-host-{profile}"
+    put(host, "observer.rs", RUST_OBSERVER)
+    src, exe, own_dep = host / "observer.rs", host / "observer", host / "observer.d"
+    opt = "3" if profile == "release" else "0"
+    argv = ["rustc", "--edition=2021", "--crate-name=rg_groupcache_observer", "-C", "opt-level=" + opt,
+            "--extern", f"go2rust_output={library}", "-L", f"dependency={library.parent}",
+            "--emit=link,dep-info=" + str(own_dep), "-o", exe, src]
+    record(evidence, f"rust-observer-{profile}-link.json", {
+        "scope": "authored observer explicitly linked to byte-identical generated Groupcache",
+        "command": [str(arg) for arg in argv], "linked_rlib_sha256": library_sha,
+        "authored_source_sha256": sha(RUST_OBSERVER), "rustc_library_dep_info_sha256": sha(lib_dep),
+        "production_leaf_sha256": sha(frozen[Path("src/ported/consistenthash/consistenthash.rs").parts]),
+    })
+    run(argv, host, rust, timeout=65, proof=evidence / f"rust-observer-{profile}-build")
+    dep = regular_dep_info(own_dep)
+    assert link_words(dep, exe) in ([str(src)], [src.name])
+    put(evidence, f"rust-observer-{profile}.rustc-dep-info", dep)
+    assert exe.is_file() and not exe.is_symlink()
+    status, stdout, stderr = run([exe], host, direct, proof=evidence / f"rust-observer-{profile}-runtime")
+    assert (status, stdout, stderr) == native
+    assert sha(src.read_bytes()) == sha(RUST_OBSERVER) and file_hash(library) == library_sha
+    stable()
+    record(evidence, f"rust-observer-{profile}-receipt.json", {
+        "scope": "authored direct Rust observer (not an original Groupcache root)",
+        "exit_status": status, "raw_stdout_sha256": sha(stdout), "raw_stderr_sha256": sha(stderr),
+        "both_streams_and_status_equal_native": True,
+        "rustc_authored_dep_info_sha256": sha(dep), "linked_rlib_sha256": library_sha,
+        "retained_previous_windows_checked": True,
+    })
+
+
 def main():
     arg = argparse.ArgumentParser(description=__doc__)
     arg.add_argument("compiler", type=Path)
@@ -408,6 +583,8 @@ def main():
         "upstream_pins": PINS, "helpers_sha256": HELPER_PINS, "go_supplied_notices": GO_NOTICES,
         "native_profile": PROFILE, "native_pgo": "off", "native_gcflags": GCFLAGS,
         "selected_original_root": SELECTED, "untested_original_unit": OMITTED,
+        "separate_authored_native_observer_sha256": sha(GO_OBSERVER),
+        "separate_authored_rust_observer_sha256": sha(RUST_OBSERVER),
         "excluded_original_benchmarks": [n for n in ROOTS if n.startswith("Benchmark")],
         "run_id": os.environ.get("GITHUB_RUN_ID"), "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
     })
@@ -438,7 +615,8 @@ def main():
         verify_source_copy(source, original)
         metadata(source, goroot, go, out)
         native_original(source, work, go, direct, out)
-        native_observer(original, work, go, direct, out)
+        observer_native = native_observer(original, work, go, direct, out)
+        put(out, "authored-rust-observer.rs.source", RUST_OBSERVER)
         run([compiler, "translate", "--source", source, "--package", "./consistenthash",
              "--tests", "unit-examples", "--omit-unit-root", OMITTED, "--append-profile", PROFILE,
              "--rust-layout", "legacy", "--postprocess", "none", "--out", generated],
@@ -455,7 +633,9 @@ def main():
         assert not source.exists() and not generated.exists()
         for profile in ("debug", "release"):
             rust_original(work, out, archive, frozen, chain, aliases, selected, profile, rust, direct)
-    print("PASS: original Groupcache TestConsistency (one of two units) and separate native-only window observer")
+        for profile in ("debug", "release"):
+            rust_observer(work, out, archive, frozen, chain, aliases, profile, rust, direct, observer_native)
+    print("PASS: original Groupcache TestConsistency (one of two units) and separate Go/Rust window observers")
 
 
 if __name__ == "__main__":
