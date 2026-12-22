@@ -103,10 +103,7 @@ func (e Emitter) emitSortFindCall(call *ast.CallExpr, lit *ast.FuncLit) string {
 		child.seq(lit.Body.List, integer) + terminalSwitchTail(lit.Body, true) + "}) }"
 }
 
-func (c *Compiler) emitSortFind(top *strings.Builder) {
-	if !c.usesSortFind {
-		return
-	}
+func (c *Compiler) requireStockSortSearchSource(feature, profile string) {
 	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOROOT", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS")
 	cmd.Dir = c.root
 	if c.workspaceOff {
@@ -117,13 +114,20 @@ func (c *Compiler) emitSortFind(top *strings.Builder) {
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" ||
 		env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOAMD64"] != "v1" ||
 		env["GOEXPERIMENT"] != "" || env["GOFLAGS"] != "" {
-		fail("sort-find-profile", sortFindFeature+" requires pinned stock Go 1.26.3 linux/amd64 v1")
+		fail(profile, feature+" requires pinned stock Go 1.26.3 linux/amd64 v1")
 	}
 	input, err := os.ReadFile(filepath.Join(env["GOROOT"], sortFindSource))
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(input)) != sortFindSourceSHA256 {
-		fail("sort-find-profile", "toolchain source differs: "+sortFindSource)
+		fail(profile, "toolchain source differs: "+sortFindSource)
 	}
 	c.emitGo1263Licenses()
+}
+
+func (c *Compiler) emitSortFind(top *strings.Builder) {
+	if !c.usesSortFind {
+		return
+	}
+	c.requireStockSortSearchSource(sortFindFeature, "sort-find-profile")
 	c.files["go2rust-sort-find-profile.json"] = []byte(
 		"{\"source\":\"" + sortFindSource + "\",\"sha256\":\"" + sortFindSourceSHA256 +
 			"\",\"go_profile\":\"go1.26.3-linux-amd64-v1\"}\n")

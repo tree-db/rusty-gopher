@@ -544,6 +544,8 @@ type Compiler struct {
 	standardSortFind                bool
 	sortFindCalls                   map[*ast.CallExpr]*ast.FuncLit
 	usesSortFind                    bool
+	sortSearchCalls                 map[*ast.CallExpr]*ast.FuncLit
+	usesSortSearch                  bool
 	usesContains                    bool
 	stringScans                     stringScans
 	usesBorrowedRuneCount           bool
@@ -3045,6 +3047,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if compare := e.c.sortFindCalls[n]; compare != nil {
 			return e.emitSortFindCall(n, compare)
+		}
+		if predicate := e.c.sortSearchCalls[n]; predicate != nil {
+			return e.emitSortSearchCall(n, predicate)
 		}
 		if code := e.mapsCloneCall(n); code != "" {
 			return code
@@ -5932,6 +5937,7 @@ func (c *Compiler) emit() {
 	c.collectLocalRuneSwapSnapshots()
 	c.collectOrderedSliceReadOrder()
 	c.collectSortFindCalls()
+	c.collectSortSearchCalls()
 	c.collectSlicesDeleteFunc()
 	c.collectByteCountOrder()
 	c.collectLocalUnsignedArrays()
@@ -6787,6 +6793,7 @@ func (c *Compiler) emit() {
 	c.emitExactSlices(&top)
 	c.emitSortInterface(&top)
 	c.emitSortFind(&top)
+	c.emitSortSearch(&top)
 	c.emitStringCursors(&top)
 	c.emitBytealg(&top)
 	c.emitUTF8RuneCodecs(&top)
