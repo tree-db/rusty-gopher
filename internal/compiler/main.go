@@ -318,6 +318,7 @@ type Compiler struct {
 	standardOrderedSlices  bool
 	orderedSliceReadOrder  bool
 	orderedSliceCompareOrder bool
+	orderedSliceContainsOrder bool
 	orderedSliceCallees    map[*types.Func]bool
 	usesSortedSliceCheck   bool
 	usesSortedSliceComparator bool
@@ -325,6 +326,11 @@ type Compiler struct {
 	usesRecordSliceExtrema bool
 	usesOrderedSliceSearch bool
 	usesOrderedSliceCompare bool
+	usesOrderedSliceContains bool
+
+	closedGenericMapKeys      map[*types.Func]*closedGenericMapKeysDecl
+	closedGenericMapKeysOrder bool
+	usesClosedGenericMapKeys  bool
 
 	orderedIntSliceIndexCalls map[*ast.CallExpr]*types.Slice
 	usesOrderedIntSliceIndex  bool
@@ -1513,6 +1519,8 @@ type Emitter struct {
 	naked            string
 	genericActual    map[*types.TypeParam]types.Type
 	genericName      string
+	mapKeysDecl      *closedGenericMapKeysDecl
+	mapKeysChild     *genericSpec
 	abiPlan          *abiSizePlan
 
 	safeByteRangeReads    map[*ast.IndexExpr]bool
@@ -3045,6 +3053,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.mapsEqualCall(n); code != "" {
+			return code
+		}
+		if code, ok := e.emitClosedGenericMapKeysCall(n); ok {
 			return code
 		}
 		if code, ok := e.exactSlicesCall(n); ok {
