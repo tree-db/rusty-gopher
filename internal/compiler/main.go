@@ -595,6 +595,9 @@ type Compiler struct {
 	mapsInsertAllExamplePrints    map[*ast.CallExpr]bool
 	exampleIntCollectBindings     map[*ast.AssignStmt]*exampleIntCollectPlan
 	exampleIntCollectCalls        map[*ast.CallExpr]*ast.Ident
+	exampleIntAppendSeqBindings   map[*ast.AssignStmt]*exampleIntAppendSeqPlan
+	exampleIntAppendSeqCalls      map[*ast.CallExpr]*ast.Ident
+	usesExampleIntAppendSeq       bool
 	usesMapsInsertAll             bool
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
@@ -4908,6 +4911,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitExampleIntCollect(n); out != "" {
 			return out
 		}
+		if out := e.emitExampleIntAppendSeq(n); out != "" {
+			return out
+		}
 		if out := e.emitPushBinding(n); out != "" {
 			return out
 		}
@@ -6103,6 +6109,7 @@ func (c *Compiler) emit() {
 	c.collectMapsInsertAll()
 	c.collectPushSequences()
 	c.collectExampleIntCollect()
+	c.collectExampleIntAppendSeq()
 	c.collectGenericCalls()
 	c.collectZeroFieldWordMethods()
 	c.collectRecords()
@@ -7058,7 +7065,7 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			legacyBorrowed := c.usesLegacyStackAppend || c.usesBoundedByteArrayAppend || c.usesStringAppend
-			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend || c.pushSeqCollects()
+			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend || c.pushSeqCollects() || c.usesExampleIntAppendSeq
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(borrowed, !legacyBorrowed)
 		} else if c.defaultByteSpreadClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.defaultByteSpreadClasses + "];\n" + appendRuntimePrefix + appendRuntimeHeapCap
