@@ -161,6 +161,7 @@ type Compiler struct {
 	counterFactories *counterPlans
 	stockBase64 bool
 	base64Calls map[*ast.CallExpr]base64Site
+	base64StdPadding bool
 	base64Error *taggedErrorPlan
 	scopedRecordSlots *scopedRecordSlots
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
@@ -375,6 +376,7 @@ type Compiler struct {
 	runeUnicodeOps                        unicodeRuneOperation
 
 	searchPrimitives       searchPrimitives
+	asciiIndexRuneGraph    bool
 	emittedByteWindowIndex bool
 	stringPartitionOrder   bool
 	usesTypedPanic         bool
@@ -1717,6 +1719,9 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 	}
 	if _, nested := q.Elem().(*types.Slice); nested {
 		e.sliceType(q.Elem(), n)
+	} else if e.eagerStartupSlice(q) {
+		// Each element is an existing Ptr handle of a checked startup
+		// record. The ordinary Slice header still owns the visible view.
 	} else if e.localConstStringRows && constStringArrayRows(q) != nil {
 		// Preflight restricts these value arrays to unaliased literal test tables.
 	} else if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(q) == "Array" {
@@ -1938,6 +1943,12 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if n := e.c.eagerStartupRecordDecl(e.p.Info.Defs[a.Name]); n != nil {
+		if e.recursiveRecord(n) != nil {
+			e.reject(a, "checked eager record conflicts with an existing recursive representation")
+		}
+		return e.emitEagerLiteralRecordType(n, a)
+	}
 	if decl := e.closedBinaryNamedDecl(a); decl != "" {
 		return decl
 	}
@@ -2324,6 +2335,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if p := e.c.checkedEagerRegistryStartup(); p != nil {
+			if code := e.emitEagerRegistryLookup(p.lookups[n], n); code != "" {
+				return code
+			}
+		}
 		if b := e.borrowedByteRead; b != nil && b.index == n {
 			return "(" + e.object(b.view, b.view.Name()) + ").get(" + e.index(n.Index) + ")"
 		}
@@ -3677,6 +3693,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					case "strings.Index":
 						adapter = "strings_index"
 						e.c.stringScans |= stringIndex
+					case "strings.IndexRune":
+						return e.emitASCIIIndexRune(n, sel, pkg.Imported())
 					case "strings.IndexAny":
 						adapter = "strings_index_any"
 						e.c.stringScans |= stringIndexAny
@@ -4152,6 +4170,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		// binding. Keep newly admitted graphs fail-closed without rejecting
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
+		stockByteBuiltinGraph := e.c.stockByteBuiltinGraph()
 		switch {
 		case e.c.canonicalNaNOrder:
 			guardedBuiltinGraph = "canonical math.NaN"
@@ -4249,8 +4268,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "native default floating stdout formatting"
 		case e.c.testOnlyCommand != nil:
 			guardedBuiltinGraph = "test-only Go commands"
-		case e.c.base64Graph():
-			guardedBuiltinGraph = base64Feature
+		case stockByteBuiltinGraph != "":
+			guardedBuiltinGraph = stockByteBuiltinGraph
 		case len(e.c.plainSlicePrints) != 0:
 			guardedBuiltinGraph = plainSlicePrintGraph
 		case len(e.c.closedPrintlnCalls) != 0:
@@ -4634,6 +4653,12 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 			bind(n.Key, types.Typ[types.Int], "_gri")
 		}
 		bind(at, direct.slice.Elem(), "_grvalue")
+	} else if p := e.c.checkedEagerRegistryStartup(); p != nil && p.ranges[n] != nil {
+		r := p.ranges[n]
+		m := types.Unalias(r.binding.Type()).(*types.Map)
+		b.WriteString(e.emitEagerRegistryRangeHead(r, n, label))
+		bind(n.Key, m.Key(), "_gri")
+		bind(n.Value, m.Elem(), "_grvalue")
 	} else if m, ordered := e.c.sortedMapKeyRange(e.p, n.X); ordered {
 		key, builtin := m.Key().(*types.Basic)
 		if !builtin || !genericScalar(key) || key.Info()&(types.IsInteger|types.IsString) == 0 {
@@ -5998,6 +6023,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectASCIIIndexRuneGraph()
 	c.collectLocalContext()
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
@@ -6361,6 +6387,11 @@ func (c *Compiler) emit() {
 						internalNames = append(internalNames, "__rg_literal_init")
 						continue
 					}
+					if code, symbol := e.explicitScalarInitBody(d); code != "" {
+						body.WriteString(code)
+						internalNames = append(internalNames, symbol)
+						continue
+					}
 					if plan := c.boundedSignalFieldPlan; plan != nil && d == plan.method {
 						body.WriteString(plan.methodRust(e))
 						continue
@@ -6540,6 +6571,9 @@ func (c *Compiler) emit() {
 							    continue
 							}
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
+								if init := c.closedPackageInit; init != nil && init.scalarInitTasks != nil && init.scalarInitTasks.dotImports[im] {
+									continue
+								}
 								if test && p.externalSelfDotImport(im) {
 									continue
 								}
@@ -6610,7 +6644,7 @@ func (c *Compiler) emit() {
 							switch {
 							case !a.Name.IsExported() && e.stringBuilderAlias(t):
 								privateNames = append(privateNames, name(a.Name.Name))
-							case c.privateRecordType(t):
+							case c.privateRecordType(t) || !a.Name.IsExported() && c.eagerStartupRecordDecl(p.Info.Defs[a.Name]) != nil:
 								internalNames = append(internalNames, name(a.Name.Name))
 							default:
 								names = append(names, name(a.Name.Name))
