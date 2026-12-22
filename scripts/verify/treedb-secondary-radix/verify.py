@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Replay the pinned TreeDB radix sorter with stock Go and Go-free Rust."""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from corpus import corpus
+
+HERE = Path(__file__).resolve().parent
+PIN = "3e2e07c9f90c9d5b360c0f7ece75107b1ec13171"
+FILE = "collections/planner_radix_sort.go"
+BLOBS = {FILE: "0e93d47b4e097de2831f4f6cd812c0867cbdbc54",
+         "go.mod": "640dbb401acefd1b2e25eeb6eabc5b65999ee06d",
+         "LICENSE": "07cffb13c363a57d469614df63f9550342380416"}
+SORT_DETAIL = "slices.SortFunc supports only builtin string or int elements or a checked lexical flat record"
+EXPECTED = "416bd751b38fbe162e7271abe29e475ca1192526830300651dfb79f1bf5acddf"
+
+
+def require(cond, msg):
+    if not cond:
+        raise SystemExit(msg)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    for name in ("binary", "treedb", "out"):
+        ap.add_argument("--" + name, type=Path, required=True)
+    ap.add_argument("--base-binary", type=Path)
+    a = ap.parse_args()
+    work, compiler = a.out.resolve(), a.binary.resolve(strict=True)
+    work.mkdir(mode=0o700, exist_ok=False)
+    goenv = {"PATH": os.environ["PATH"], "HOME": str(work/"go-home"), "GOFLAGS": "-tags=purego",
+             "GOWORK": "off", "GOENV": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off",
+             "GOAMD64": "v1", "CGO_ENABLED": "0", "GOMAXPROCS": "2"}
+    if "GOROOT" in os.environ:
+        goenv["GOROOT"] = os.environ["GOROOT"]
+
+    def run(tag, cmd, *, cwd=work, env=goenv, stdin=None, code=0):
+        p = subprocess.run(cmd, cwd=cwd, env=env, input=stdin, capture_output=True, timeout=300)
+        for suffix, data in (("out", p.stdout), ("err", p.stderr)):
+            (work/(tag+"."+suffix)).write_bytes(data)
+        require(p.returncode == code, f"{tag}: exit {p.returncode} wanted {code}; see {work}")
+        return p
+
+    require(run("go-version", ["go", "version"]).stdout.strip() == b"go version go1.26.3 linux/amd64",
+            "wrong Go")
+    run("compiler-build-info", ["go", "version", "-m", compiler])
+    src, generated = work/"source", work/"generated"
+    for rel, oid in BLOBS.items():
+        blob = (a.treedb/rel).read_bytes()
+        actual = hashlib.sha1(f"blob {len(blob)}\0".encode()+blob).hexdigest()
+        require(actual == oid, f"{rel}: wrong Git blob at {PIN}")
+        (src/rel).parent.mkdir(parents=True, exist_ok=True)
+        (src/rel).write_bytes(blob)
+    args = ["translate", "--package", "./collections", "--append-profile",
+            "go1.26.3-linux-amd64-v1-heap-purego", "--tests", "omit", "--postprocess", "none"]
+
+    def refuse(tag, binary, source, path, line, column, detail):
+        dest = work/(tag+"-output")
+        p = run(tag, [binary, *args, "--source", source, "--out", dest], code=2)
+        expected = {"code":"unsupported", "path":path, "line":line, "column":column, "detail":detail}
+        require(json.loads(p.stderr) == expected and not os.path.lexists(dest), f"{tag}: changed refusal")
+        return expected
+
+    if a.base_binary is not None:
+        refuse("base", a.base_binary.resolve(strict=True), src, FILE, 45, 3, SORT_DETAIL)
+    run("translate", [compiler, *args, "--source", src, "--out", generated])
+    manifest = json.loads((generated/"go2rust-manifest.json").read_bytes())["files"]
+    require(len(manifest) == 1 and all(row["go"] == FILE and row["package"] == "treedb.dev/collections"
+            and row["role"] == "production" and row["sha256"] == sha((src/FILE).read_bytes())
+            for row in manifest) and not list(generated.rglob("*.go")), "wrong production counterpart")
+    profile = json.loads((generated/"go2rust-slices-sort-profile.json").read_bytes())
+    require(profile["go_version"] == "go1.26.3" and len(profile["go_source_sha256"]) == 2,
+            "wrong pdqSort profile")
+
+    refusals = {}
+    for tag, line, column, detail in (("local",4,27,SORT_DETAIL), ("named",4,23,SORT_DETAIL),
+                                     ("bound",3,34,"nonlocal selector or field/method")):
+        guard = work/(tag+"-source")
+        (guard/"collections").mkdir(parents=True)
+        shutil.copyfile(src/"go.mod", guard/"go.mod")
+        shutil.copyfile(HERE/"guards"/(tag+".go.in"), guard/"collections/control.go")
+        run(tag+"-go-valid", ["go", "build", "-p", "1", "./collections"], cwd=guard)
+        refusals[tag] = refuse(tag, compiler, guard, "collections/control.go", line, column, detail)
+
+    tape, expected = corpus()
+    require(tape.count(b"\n") == 124 and sha(expected) == EXPECTED and
+            sha(tape) == "6030de7cbe5aa4deee74c03ce6494a4de0bbb67e21c419dc285f743891f07b4d",
+            "frozen corpus changed")
+    (work/"inputs").write_bytes(tape)
+    (work/"oracle").write_bytes(expected)
+    go = work/"go-observer"
+    shutil.copytree(src, go)
+    shutil.copyfile(HERE/"probe_test.go.in", go/"collections/probe_test.go")
+    out = run("stock-go", ["go", "test", "-p", "1", "-run", "^TestRadixObserver$", "-count=1", "-v", "./collections"],
+              cwd=go, env={**goenv, "TAPE": str(work/"inputs")}).stdout
+    stock = b"".join(row[4:] for row in out.splitlines(keepends=True) if row.startswith(b"OBS "))
+    (work/"go-results").write_bytes(stock)
+    require(stock == expected, "stock Go differs from oracle")
+
+    nativebin, home, empty = (work/name for name in ("native-bin", "native-home", "empty-path"))
+    for d in (nativebin, home, empty):
+        d.mkdir()
+    sysroot = Path(run("rust-sysroot", ["rustc", "--print", "sysroot"], env=os.environ).stdout.decode().strip())
+    for name in ("cargo", "rustc", "rustdoc"):
+        (nativebin/name).symlink_to((sysroot/"bin"/name).resolve(strict=True))
+    for name in ("cc", "gcc", "ld", "as", "ar"):
+        path = shutil.which(name)
+        require(path, f"missing linker tool: {name}")
+        (nativebin/name).symlink_to(Path(path).resolve(strict=True))
+    native = {"PATH": str(nativebin), "HOME": str(home), "CARGO_HOME": str(home/"cargo"),
+              "CARGO_BUILD_JOBS": "1", "CARGO_INCREMENTAL": "0"}
+    require(shutil.which("go", path=native["PATH"]) is None, "Go on native build PATH")
+    version = run("rust-version", ["rustc", "-vV"], env=native).stdout.decode()
+    require("release: 1.93.1\n" in version and "host: x86_64-unknown-linux-gnu\n" in version, "wrong Rust")
+
+    (generated/"examples").mkdir()
+    shutil.copyfile(HERE/"probe.rs.in", generated/"examples/probe.rs")
+    fallback, scratch = work/"fallback-mutant", work/"scratch-mutant"
+    for where, old, new in (
+        (fallback, "crate::go_slices::sort_func(_g_sort_slice, crate::go_std::compare_bytes);", "let _ = _g_sort_slice;"),
+        (scratch, "((g_scratch).clone()).clear_elements();",
+         "((g_scratch).clone()).view(None,Some((g_n-1) as usize),None).clear_elements();"),
+    ):
+        shutil.copytree(generated, where)
+        path = where/"src/ported/collections/planner_radix_sort.rs"
+        text = path.read_text()
+        require(text.count(old) == 1, f"{where.name}: mutation site changed")
+        path.write_text(text.replace(old, new))
+
+    def probe(tag, crate, release, code=0):
+        run(tag+"-build", ["cargo", "build", "--offline", "--locked", "--example", "probe",
+                         *(["--release"] if release else [])], cwd=crate, env=native)
+        binpath = crate/"target"/("release" if release else "debug")/"examples/probe"
+        p = run(tag, [binpath], env={"PATH": str(empty)}, stdin=tape, code=code)
+        require(code != 0 or not p.stderr, f"{tag}: unexpected stderr")
+        return p
+
+    require(probe("debug", generated, False).stdout == expected, "debug differs")
+    require(probe("release", generated, True).stdout == expected, "release differs")
+    wrong = probe("fallback-mutant", fallback, True).stdout
+    rows = [i for i, (a,b) in enumerate(zip(wrong.splitlines(), expected.splitlines()), 1) if a != b]
+    require(len(wrong.splitlines()) == 124 and rows == [122], "wrong fallback witness")
+    p = probe("scratch-mutant", scratch, True, code=101)
+    require(b"assertion `left == right` failed" in p.stderr and b"left: [24]" in p.stderr
+            and b"right: [99]" in p.stderr, "expected retained scratch poison witness")
+    result = {"upstream": PIN, "compiler_sha256": sha(compiler.read_bytes()), "files": BLOBS,
+              "toolchains": {"go": "1.26.3 linux/amd64", "rust": "1.93.1 x86_64-unknown-linux-gnu"},
+              "native_profiles": ["debug", "release"], "cases": 124, "inputs_sha256": sha(tape),
+              "outputs_sha256": sha(expected), "fallback_mutation_rows": rows,
+              "fallback_mutated_sha256": sha(wrong), "scratch_mutation": "retained [24] in live scratch",
+              "original_package_tests": "not run", "refusals": refusals}
+    (work/"result.json").write_text(json.dumps(result, indent=2)+"\n")
+    print(json.dumps(result))
+
+if __name__ == "__main__":
+    main()

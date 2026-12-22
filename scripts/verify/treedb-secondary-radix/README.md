@@ -1,0 +1,15 @@
+# TreeDB secondary-index byte-key radix sorter
+
+TreeDB's [insert planner](https://github.com/tree-db/treedb/blob/3e2e07c9f90c9d5b360c0f7ece75107b1ec13171/collections/planner.go#L2589-L2604) calls this sorter before building a secondary index run. The verifier translates the entire original [sorter file](https://github.com/tree-db/treedb/blob/3e2e07c9f90c9d5b360c0f7ece75107b1ec13171/collections/planner_radix_sort.go) unchanged, not the planner or write path. The only newly accepted `SortFunc` shape is an exact `[][]byte` with direct stock `bytes.Compare`. It uses Go's pinned pdqSort control flow and the existing byte comparator without a new general callback ABI.
+
+With Linux/amd64, Go 1.26.3 and Rust 1.93.1:
+
+```sh
+go build -o /tmp/go2rust .
+python3 scripts/verify/treedb-secondary-radix/verify.py \
+  --binary /tmp/go2rust --treedb /path/to/treedb --out /tmp/new-radix-replay
+```
+
+The verifier checks the donor Git blobs and production manifest. It adds a separate observer for stock Go and another for generated Rust. Original package-level units and integration tests in `planner_radix_sort_test.go` are outside this isolated source slice and aren't counted as run. No engine dependencies or fixtures are fetched. Optionally pass `--base-binary` built at `46c3faf6add5b43d740f07d2e4fb3ef163a0a885` to reproduce the atomic refusal at the `SortFunc` line.
+
+An independent byte-sort and scratch-window oracle checks 124 lists, including every byte bucket, embedded NULs, empty keys, the 24/25 boundary, duplicated/prefix keys, and a recursive bucket that enters the depth-64 fallback. The observers verify original backing identities and tiny stable ties; they do not demand stable ties from the Go fallback. Scratch capacity, reuse, growth, cleared live prefix, and surrounding poison entries are tested. Skipping the fallback changes exactly the designated deep-prefix case. Leaving the last live scratch entry uncleared trips the expected poison check. Three stock-Go-valid comparator or layout variants still refuse atomically. Builds are Cargo-offline on a Rust/linker-only PATH, runs use an empty PATH.
