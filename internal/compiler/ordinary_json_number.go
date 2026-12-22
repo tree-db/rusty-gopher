@@ -66,9 +66,15 @@ func (e Emitter) ordinaryJSONNumberMethod(n *ast.CallExpr, sel *ast.SelectorExpr
 	}
 	f, ok := m.Obj().(*types.Func)
 	if !ok || m.Kind() != types.MethodVal || m.Indirect() || len(m.Index()) != 1 ||
-		f.Pkg() == nil || f.Pkg().Path() != "encoding/json" || f.Name() != "String" ||
+		f.Pkg() == nil || f.Pkg().Path() != "encoding/json" ||
 		len(n.Args) != 0 || n.Ellipsis.IsValid() {
-		e.reject(n, "only exact json.Number.String is lowered for recursive data")
+		e.reject(n, "only exact json.Number.String and checked Int64 are lowered for recursive data")
+	}
+	if f.Name() == "Int64" {
+		return e.emitOrdinaryJSONInt64(n, sel)
+	}
+	if f.Name() != "String" {
+		e.reject(n, "only exact json.Number.String and checked Int64 are lowered for recursive data")
 	}
 	s := f.Type().(*types.Signature)
 	if s.Params().Len() != 0 || s.Results().Len() != 1 ||

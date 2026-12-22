@@ -1,0 +1,45 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+const input = "[{\"count\":9007199254740993},{\"count\":-9007199254740984}]\n-0"
+
+func normalizedSum(x any) (int64, int) {
+	switch v := x.(type) {
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return i, 1
+		}
+	case []any:
+		var sum int64
+		var count int
+		for _, entry := range v {
+			i, n := normalizedSum(entry)
+			sum += i
+			count += n
+		}
+		return sum, count
+	case map[string]any:
+		child := v["count"]
+		return normalizedSum(child)
+	}
+	return 0, 0
+}
+
+func main() {
+	d := json.NewDecoder(strings.NewReader(input))
+	d.UseNumber()
+	var raw any
+	err := d.Decode(&raw)
+	sum, count := normalizedSum(raw)
+	fmt.Println(err == nil)
+	fmt.Println(sum, count)
+	err = d.Decode(&raw)
+	sum, count = normalizedSum(raw)
+	fmt.Println(err == nil)
+	fmt.Println(sum, count)
+}

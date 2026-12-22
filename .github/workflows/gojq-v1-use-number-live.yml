@@ -5,6 +5,9 @@ on:
     paths:
       - 'internal/compiler/**'
       - 'scripts/verify/verify-gojq-v1-use-number-live.py'
+      - 'scripts/verify/verify-gojq-numbered-int64.py'
+      - 'scripts/verify/gojq-numbered-int64-witness.go.txt'
+      - 'scripts/verify/gojq-numbered-int64-type-probe.go.txt'
       - '.github/workflows/gojq-v1-use-number-live.yml'
 
 permissions:
@@ -12,15 +15,16 @@ permissions:
 
 jobs:
   authored:
-    if: ${{ github.head_ref == 'coverage/gojq-v1-use-number-live' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ (github.head_ref == 'coverage/gojq-v1-use-number-live' || github.head_ref == 'coverage/gojq-v1-use-number-int64') && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
       - name: Build the selected compiler once
+        id: selected_compiler
         shell: bash
         run: |
           set -euo pipefail
@@ -92,5 +96,86 @@ jobs:
         with:
           name: gojq-v1-use-number-authored-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/gojq-v1-use-number-evidence/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Check out original GoJQ numeric source for the untouched typed probe
+        id: normalize_shape
+        if: ${{ !cancelled() && github.head_ref == 'coverage/gojq-v1-use-number-int64' && steps.selected_compiler.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: itchyny/gojq
+          ref: f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b
+          path: .gojq-numbered-int64-original
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /normalize.go
+      - name: Type-check original number shape and replay separate Int64 witness
+        id: qualify_numbered_int64
+        if: ${{ !cancelled() && steps.selected_compiler.outcome == 'success' && steps.normalize_shape.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          driver="$RUNNER_TEMP/gojq-numbered-int64-driver"
+          evidence="$RUNNER_TEMP/gojq-numbered-int64-evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -- "$driver" "$evidence"
+          rev="$(git --no-replace-objects rev-parse HEAD)"
+          [[ "$rev" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
+          cat >"$evidence/HELPERS.sha256" <<'PINS'
+          42a38584187c5fe09c59a9a2839fc3c7bc1c499a31dad99dc675b11d1432c2db  scripts/verify/verify-gojq-numbered-int64.py
+          a39f9b6402250444e656a33ca0a53dd8e7f60605d59e3bdc607df73babf198db  scripts/verify/gojq-numbered-int64-witness.go.txt
+          4434c0bc999c585d6131e4a40d271c63238c78533535f7e810ba99a1501edba5  scripts/verify/gojq-numbered-int64-type-probe.go.txt
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          PINS
+          while read -r expected checked; do
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" = 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$rev:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+          done <"$evidence/HELPERS.sha256"
+          sha256sum --strict --check "$evidence/HELPERS.sha256"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 260s python3 -IB scripts/verify/verify-gojq-numbered-int64.py \
+            "$compiler" "$GITHUB_WORKSPACE/.gojq-numbered-int64-original" "$evidence/proof" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          for stream in stdout stderr; do
+            src="$driver/verifier.$stream"
+            if [[ -f "$src" && ! -L "$src" && "$(stat -c '%h' -- "$src")" = 1 && "$(stat -c '%s' -- "$src")" -le 65536 ]]; then
+              cp -- "$src" "$evidence/verifier.$stream"
+              if [[ "$stream" == stdout ]]; then
+                tail -c 12000 -- "$evidence/verifier.$stream"
+              else
+                tail -c 12000 -- "$evidence/verifier.$stream" >&2
+              fi
+            else
+              printf '%s\n' "Verifier $stream excluded by bounded stream custody." >>"$evidence/verifier.omitted"
+              if (( rc == 0 )); then rc=1; fi
+            fi
+          done
+          [[ -z "$(find "$evidence" -xdev ! -type f ! -type d -print -quit)" &&
+             -z "$(find "$evidence" -xdev -type f ! -links 1 -print -quit)" &&
+             -z "$(find "$evidence" -xdev -type f -size +1M -print -quit)" &&
+             "$(du -sb -- "$evidence" | cut -f1)" -le 8388608 &&
+             "$(find "$evidence" -xdev -type f | wc -l)" -le 150 ]]
+          (cd -- "$evidence"; find . -xdev -type f ! -name SHA256SUMS -print0 |
+            LC_ALL=C sort -z | xargs -0r sha256sum >SHA256SUMS; sha256sum --strict --check SHA256SUMS)
+          printf 'retained=1\n' >>"$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Archive original type-check and separate numbered Int64 evidence
+        if: ${{ !cancelled() && (steps.qualify_numbered_int64.outcome == 'success' || steps.qualify_numbered_int64.outcome == 'failure') && format('{0}', steps.qualify_numbered_int64.outputs.retained) == '1' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: gojq-numbered-int64-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gojq-numbered-int64-evidence/
           retention-days: 14
           if-no-files-found: error

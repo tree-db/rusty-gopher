@@ -190,6 +190,7 @@ type Compiler struct {
 	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
 	ordinaryAnyCollectionPackages map[*types.Package]bool
+	ordinaryJSONInt64Calls map[*ast.CallExpr]bool
 	usesOrdinaryAnyNilComparison bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
 	recursiveAnyCallbackParams map[*types.Var]bool
@@ -5997,6 +5998,7 @@ func (c *Compiler) emit() {
 	c.sealedNominal = c.planSealedNominalSwitches()
 	c.collectOrdinaryAnyPackages()
 	c.collectJSONV1NumberedClosedSources()
+	c.collectOrdinaryJSONInt64Calls()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectNativeBufioReadFrom()
