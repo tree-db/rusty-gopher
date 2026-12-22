@@ -18,6 +18,7 @@ on:
       - 'scripts/verify/verify-scalar-callable-factory.sh'
       - 'oracle/scalar-callable-factory/**'
       - 'scripts/verify/verify-official-func7.sh'
+      - 'scripts/verify/byteorder-put/**'
       - 'scripts/verify/verify-stock-maps-delete-func.py'
       - 'scripts/verify/verify-stock-maps-insert-all.py'
       - 'scripts/verify/verify-value-array-new.sh'
@@ -32,6 +33,7 @@ on:
       - 'scripts/verify/verify-ordinary-closed-any.sh'
       - 'scripts/verify/verify-private-package-strings.sh'
       - 'scripts/verify/verify-typed-map-callback.py'
+      - 'scripts/verify/verify-stock-maps-clone.py'
       - 'scripts/verify/verify-stock-slices-compact.py'
       - 'scripts/verify/verify-stock-slices-compare.py'
       - 'scripts/verify/verify-stock-slice-iterators.py'
@@ -108,6 +110,7 @@ jobs:
           bash scripts/verify/verify-scalar-callable-factory.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/scalar-callable-factory" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/scalar-callable-factory.log" || failed=1
           bash scripts/verify/verify-official-func7.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-value-array-new.sh "$RUNNER_TEMP/go2rust" || failed=1
+          python3 -IB scripts/verify/byteorder-put/verify.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/byteorder-put" || failed=1
           # Separate original maps.DeleteFunc Example and an ordinary alias witness; not a fixed-census row.
           python3 -IB scripts/verify/verify-stock-maps-delete-func.py --binary "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/stock-maps-delete-func" \
@@ -123,6 +126,7 @@ jobs:
           bash scripts/verify/verify-ordinary-closed-any.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/ordinary-closed-any" || failed=1
           bash scripts/verify/verify-private-package-strings.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/private-package-strings" || failed=1
           python3 -IB scripts/verify/verify-typed-map-callback.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/typed-mapper" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/typed-mapper.log" || failed=1
+          python3 -IB scripts/verify/verify-stock-maps-clone.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/maps-clone" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/maps-clone.log" || failed=1
           python3 -IB scripts/verify/verify-stock-slices-compact.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slices-compact" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-compact.log" || failed=1
           python3 -IB scripts/verify/verify-stock-slice-iterators.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slice-iterators" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/slice-iterators.log" || failed=1
           bash scripts/verify/verify-method-expression-init.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/method-expression-init" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/method-expression-init.log" || failed=1
