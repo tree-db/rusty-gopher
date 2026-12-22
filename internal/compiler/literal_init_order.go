@@ -89,7 +89,14 @@ func (e Emitter) literalInitBody(d *ast.FuncDecl) string {
 	var out strings.Builder
 	out.WriteString("pub(crate) fn __rg_literal_init() {\n")
 	for _, s := range d.Body.List {
-		out.WriteString(e.stmt(s, nil))
+		// The plan checked the underlying builtin identifier. Emit that same
+		// callee; general call emission distinguishes parenthesized syntax.
+		// Keep all source AST nodes and typed arguments unchanged.
+		st := *s.(*ast.ExprStmt)
+		call := *ast.Unparen(st.X).(*ast.CallExpr)
+		call.Fun = ast.Unparen(call.Fun)
+		st.X = &call
+		out.WriteString(e.stmt(&st, nil))
 	}
 	out.WriteString("}\n")
 	return out.String()
