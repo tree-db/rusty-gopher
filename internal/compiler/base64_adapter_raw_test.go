@@ -153,3 +153,67 @@ func inspect(text string, variable rune) {
 		t.Fatalf("unexpected IndexRune call inventory: %d", pos)
 	}
 }
+
+func TestStockByteGraphGuardsPinnedParenthesizedBuiltinTypes(t *testing.T) {
+	tests := []struct {
+		name, feature, declaration string
+		base64, ascii               bool
+	}{
+		{"padding only", base64Feature, `import "encoding/base64"
+const padding = base64.StdPadding
+`, true, false},
+		{"ASCII only", asciiIndexRuneFeature, `import scan "strings"
+func search(s string) int { return scan.IndexRune(s, 'x') }
+`, false, true},
+		{"dynamic rune", "", `import "strings"
+func search(s string, r rune) int { return strings.IndexRune(s, r) }
+`, false, true},
+		{"ordinary graph", "", "", false, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Type inspection only: do not translate or execute guard controls.
+			fs, p := typedRawBase64Sample(t, "package sample\n"+tc.declaration+`
+func width(s string) int { return (len)(s) }
+func shadow(s string) int {
+	len := func(string) int { return 7 }
+	return (len)(s)
+}
+`)
+			c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p},
+				stockBase64: tc.base64, stockStringByte: tc.ascii}
+			c.collectBase64Calls()
+			c.collectASCIIIndexRuneGraph()
+			if c.searchPrimitives != 0 || len(c.base64Calls) != 0 || c.stockByteBuiltinGraph() != tc.feature {
+				t.Fatalf("wrong guard before emission: %q", c.stockByteBuiltinGraph())
+			}
+			var builtin, shadow int
+			ast.Inspect(p.Files[0], func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if _, ok := call.Fun.(*ast.ParenExpr); !ok {
+					return true
+				}
+				id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+				if !ok || id.Name != "len" {
+					return true
+				}
+				if _, ok := p.Info.TypeOf(call.Fun).(*types.Signature); !ok {
+					t.Fatalf("missing pinned Go signature for parenthesized %s", id)
+				}
+				switch p.Info.Uses[id].(type) {
+				case *types.Builtin:
+					builtin++
+				case *types.Var:
+					shadow++
+				}
+				return true
+			})
+			if builtin != 1 || shadow != 1 {
+				t.Fatalf("expected distinct typed builtin and local callable: %d/%d", builtin, shadow)
+			}
+		})
+	}
+}

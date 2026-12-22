@@ -374,6 +374,7 @@ type Compiler struct {
 	runeUnicodeOps                        unicodeRuneOperation
 
 	searchPrimitives       searchPrimitives
+	asciiIndexRuneGraph    bool
 	emittedByteWindowIndex bool
 	stringPartitionOrder   bool
 	usesTypedPanic         bool
@@ -4120,6 +4121,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		// binding. Keep newly admitted graphs fail-closed without rejecting
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
+		stockByteBuiltinGraph := e.c.stockByteBuiltinGraph()
 		switch {
 		case e.c.canonicalNaNOrder:
 			guardedBuiltinGraph = "canonical math.NaN"
@@ -4217,8 +4219,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "native default floating stdout formatting"
 		case e.c.testOnlyCommand != nil:
 			guardedBuiltinGraph = "test-only Go commands"
-		case len(e.c.base64Calls) != 0:
-			guardedBuiltinGraph = base64Feature
+		case stockByteBuiltinGraph != "":
+			guardedBuiltinGraph = stockByteBuiltinGraph
 		case len(e.c.plainSlicePrints) != 0:
 			guardedBuiltinGraph = plainSlicePrintGraph
 		case len(e.c.closedPrintlnCalls) != 0:
@@ -5955,6 +5957,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectASCIIIndexRuneGraph()
 	c.collectLocalContext()
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()

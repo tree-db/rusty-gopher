@@ -37,7 +37,7 @@ func (c *Compiler) addSearchPrimitives(features []string) []string {
 		{stringTrimSpace, "strings.TrimSpace", stringTrimSpaceRuntime},
 		{stringSplit, "strings.Split", partition},
 		{stringHasSuffix, "strings.HasSuffix", stringHasSuffixRuntime},
-		{stringASCIIIndexRune, "strings.IndexRune (constant ASCII)", stringASCIIIndexRuneRuntime},
+		{stringASCIIIndexRune, asciiIndexRuneFeature, stringASCIIIndexRuneRuntime},
 	} {
 		if c.searchPrimitives&op.use != 0 {
 			features = append(features, quote(op.name))
@@ -80,6 +80,58 @@ func stockASCIIIndexRune(p *Package, call *ast.CallExpr, sel *ast.SelectorExpr, 
 	}
 	r, ok := constant.Int64Val(val)
 	return byte(r), ok && r >= 0 && r < 128
+}
+
+const asciiIndexRuneFeature = "strings.IndexRune (constant ASCII)"
+
+// Builtin guards depend on the typed graph, not on the order in which
+// individual function bodies are emitted and select runtime helpers.
+func (c *Compiler) collectASCIIIndexRuneGraph() {
+	c.asciiIndexRuneGraph = false
+	if !c.stockStringByte || c.pkgs["strings"] != nil {
+		return
+	}
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if c.asciiIndexRuneGraph {
+					return false
+				}
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "IndexRune" {
+					return true
+				}
+				id, ok := ast.Unparen(sel.X).(*ast.Ident)
+				if !ok {
+					return true
+				}
+				pkg, ok := p.Info.Uses[id].(*types.PkgName)
+				if !ok {
+					return true
+				}
+				_, c.asciiIndexRuneGraph = stockASCIIIndexRune(p, call, sel, pkg.Imported())
+				return !c.asciiIndexRuneGraph
+			})
+			if c.asciiIndexRuneGraph {
+				return
+			}
+		}
+	}
+}
+
+func (c *Compiler) stockByteBuiltinGraph() string {
+	if c.base64Graph() {
+		return base64Feature
+	}
+	if c.asciiIndexRuneGraph {
+		return asciiIndexRuneFeature
+	}
+	return ""
 }
 
 func (e Emitter) emitASCIIIndexRune(n *ast.CallExpr, sel *ast.SelectorExpr, pkg *types.Package) string {
