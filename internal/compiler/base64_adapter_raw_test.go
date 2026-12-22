@@ -1,0 +1,114 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"testing"
+)
+
+func typedRawBase64Sample(t *testing.T, src string) (*token.FileSet, *Package) {
+	t.Helper()
+	fs := token.NewFileSet()
+	f, err := parser.ParseFile(fs, "sample.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "example.test/sample"
+	info := &types.Info{
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Implicits:  map[ast.Node]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	cfg := types.Config{Importer: importer.Default()}
+	pkg, err := cfg.Check(path, fs, []*ast.File{f}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fs, &Package{
+		GoPackage: GoPackage{ImportPath: path, Name: f.Name.Name},
+		Type:      pkg,
+		Info:      info,
+		Files:     []*ast.File{f},
+	}
+}
+
+func TestStockRawBase64AndTypedPadding(t *testing.T) {
+	fs, p := typedRawBase64Sample(t, `package sample
+import data "encoding/base64"
+const pad = data.StdPadding
+func parse(s string, b []byte) {
+	_ = data.StdEncoding.EncodeToString(b)
+	_, _ = data.URLEncoding.DecodeString(s)
+	_, _ = data.RawStdEncoding.DecodeString(s)
+}
+`)
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}, stockBase64: true}
+	c.collectBase64Calls()
+	if len(c.base64Calls) != 3 || !c.usesBase64RawStandard() || !c.base64StdPadding ||
+		!c.base64Graph() || c.base64Error == nil || c.base64Error.name != "encoding/base64.CorruptInputError" {
+		t.Fatalf("ordinary typed stock graph not recognized: calls=%d pad=%v error=%v",
+			len(c.base64Calls), c.base64StdPadding, c.base64Error)
+	}
+	want := map[base64Site]bool{{}: true, {decode: true, url: true}: true, {decode: true, rawStandard: true}: true}
+	for _, site := range c.base64Calls {
+		if !want[site] {
+			t.Fatalf("unexpected Base64 call kind: %+v", site)
+		}
+		delete(want, site)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing Base64 call kinds: %v", want)
+	}
+
+	// The immutable constant alone needs no runtime decoder or error type.
+	fs, p = typedRawBase64Sample(t, `package sample
+import "encoding/base64"
+const pad = base64.StdPadding
+`)
+	c = &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}, stockBase64: true}
+	c.collectBase64Calls()
+	if !c.base64Graph() || !c.base64StdPadding || len(c.base64Calls) != 0 || c.base64Error != nil {
+		t.Fatal("immutable StdPadding did not register separately from method calls")
+	}
+}
+
+func TestStockRawBase64KeepsTypedAdmissionBoundary(t *testing.T) {
+	_, p := typedRawBase64Sample(t, `package sample
+import data "encoding/base64"
+const noPad = data.NoPadding
+func unselected(s string, b []byte) rune {
+	_, _ = data.RawURLEncoding.DecodeString(s)
+	_ = data.RawStdEncoding.EncodeToString(b)
+	alias := data.RawStdEncoding
+	_, _ = alias.DecodeString(s)
+	data := struct{ StdPadding rune }{'!'}
+	return data.StdPadding
+}
+`)
+	checks, fields := 0, 0
+	ast.Inspect(p.Files[0], func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			if x.Sel.Name == "StdPadding" || x.Sel.Name == "NoPadding" {
+				fields++
+				if base64StdPaddingQualifier(p, x) != nil {
+					t.Error("unselected member was mistaken for the stock StdPadding constant")
+				}
+			}
+		case *ast.CallExpr:
+			checks++
+			if recv, _ := fixedBase64Site(p, x); recv != nil {
+				t.Error("unselected raw/alias method unexpectedly admitted")
+			}
+		}
+		return true
+	})
+	if checks != 3 || fields != 2 {
+		t.Fatalf("missing typed boundary controls: %d calls and %d members", checks, fields)
+	}
+}

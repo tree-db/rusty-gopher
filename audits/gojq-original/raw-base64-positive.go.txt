@@ -1,0 +1,30 @@
+package main
+
+import (
+	"encoding/base64"
+	"fmt"
+	"strings"
+)
+
+func report(text string) {
+	cut := strings.IndexRune(text, base64.StdPadding)
+	if cut >= 0 {
+		text = text[:cut]
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(text)
+	fmt.Println(cut, len(raw), cap(raw), raw == nil, err == nil)
+	for _, b := range raw[:cap(raw)] {
+		fmt.Println(int(b))
+	}
+}
+
+func main() {
+	report("")
+	report("Zg==")
+	report("Zm8")
+	report("Zm9v")
+	report("Z\r\ng")
+	report("\r\n")
+	report("Zh")
+	fmt.Println(base64.StdEncoding.EncodeToString([]byte("go")))
+}

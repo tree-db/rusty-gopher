@@ -161,6 +161,7 @@ type Compiler struct {
 	counterFactories *counterPlans
 	stockBase64 bool
 	base64Calls map[*ast.CallExpr]base64Site
+	base64StdPadding bool
 	base64Error *taggedErrorPlan
 	scopedRecordSlots *scopedRecordSlots
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
@@ -4208,7 +4209,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "native default floating stdout formatting"
 		case e.c.testOnlyCommand != nil:
 			guardedBuiltinGraph = "test-only Go commands"
-		case e.c.base64Graph():
+		case len(e.c.base64Calls) != 0:
 			guardedBuiltinGraph = base64Feature
 		case len(e.c.plainSlicePrints) != 0:
 			guardedBuiltinGraph = plainSlicePrintGraph
