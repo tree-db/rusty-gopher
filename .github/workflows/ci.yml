@@ -14,6 +14,11 @@ on:
         description: Qualify the pinned original Pangram package and generated Unicode class
         type: boolean
         default: false
+      verify_readable_gbe_flags_and_sorting:
+        description: Replay the original Go by Example flag commands, Sorting, and Strings and Runes in readable Rust
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -23,7 +28,11 @@ jobs:
   required:
     name: Compiler and generated Rust
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: >-
+      ${{ ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
+          || (github.event_name == 'pull_request'
+              && github.event.pull_request.head.repo.full_name == github.repository
+              && github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting')) && 40 || 25 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -5390,6 +5399,141 @@ jobs:
             ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/*.stderr
             ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/*.exit-status
             ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/*.rustc-dep-info
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay unchanged flag commands, Sorting, and Strings and Runes in readable Rust
+        id: verify_readable_gbe_flags_sorting
+        if: >-
+          ${{ !cancelled() && steps.build_go_compiler.outcome == 'success'
+              && steps.checkout_json_record_tutorial.outcome == 'success'
+              && ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
+                  || (github.event_name == 'pull_request'
+                      && github.event.pull_request.head.repo.full_name == github.repository
+                      && github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting')) }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$(mktemp -d "$RUNNER_TEMP/gbe-readable-flags-and-sorting.XXXXXXXX")"
+          printf 'evidence=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          compiler="$RUNNER_TEMP/go2rust"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          upstream=.ci-inputs/json-record-tutorial
+          flags="$evidence/flags"
+          sorting="$evidence/sorting"
+          strings="$evidence/strings-and-runes"
+          mkdir -m 700 -- "$flags" "$sorting" "$strings"
+          printf '%s\n' 'Two unchanged Go by Example flag commands. Readable Rust only; same original 399 argv rows per profile, no default coverage credit.' > "$flags/scope.txt"
+          printf '%s\n' 'Unchanged Go by Example Sorting and separate authored runtime control. Readable Rust only; no default coverage credit.' > "$sorting/scope.txt"
+          printf '%s\n' 'Unchanged Go by Example Strings and Runes plus separate runtime-valued Unicode control. Readable Rust only; no default coverage credit.' > "$strings/scope.txt"
+          clock_seconds() { python3 -IB -c 'import time; print(time.monotonic_ns() // 1_000_000_000)'; }
+          deadline=$(( $(clock_seconds) + 830 ))
+          run_readable_scope() {
+            local verifier="$1" work="$2" remaining duration rc=0
+            remaining=$(( deadline - $(clock_seconds) - 6 ))
+            if (( remaining < 1 )); then
+              printf '%s\n' 'shared readable proof deadline exhausted before launch' > "$work/verifier.stderr"
+              : > "$work/verifier.stdout"
+              rc=124
+            else
+              duration=$(( remaining < 270 ? remaining : 270 ))
+              timeout --signal=TERM --kill-after=5s "${duration}s" python3 -IB "$verifier" \
+                "$compiler" "$compiler_sha" "$upstream" "$work/proof" \
+                > "$work/verifier.stdout" 2> "$work/verifier.stderr" || rc=$?
+            fi
+            printf '%s\n' "$rc" > "$work/verifier.exit-status"
+          }
+          run_readable_scope scripts/verify/verify-gbe-readable-command-flags.py "$flags"
+          run_readable_scope scripts/verify/verify-gbe-original-readable-sorting.py "$sorting"
+          run_readable_scope scripts/verify/verify-gbe-original-readable-strings-and-runes.py "$strings"
+          flags_rc=$(cat "$flags/verifier.exit-status")
+          sorting_rc=$(cat "$sorting/verifier.exit-status")
+          strings_rc=$(cat "$strings/verifier.exit-status")
+          printf 'Readable flag commands exit %s; Sorting exit %s; Strings and Runes exit %s.\n' "$flags_rc" "$sorting_rc" "$strings_rc"
+          if (( flags_rc != 0 )); then
+            exit "$flags_rc"
+          fi
+          if (( sorting_rc != 0 )); then
+            exit "$sorting_rc"
+          fi
+          exit "$strings_rc"
+      - name: Archive bounded readable Flag command evidence
+        if: ${{ !cancelled() && steps.verify_readable_gbe_flags_sorting.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-readable-flags-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/scope.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/verifier.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/verifier.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/verifier.exit-status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/ATTRIBUTION.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/upstream-README.md
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/provenance.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.source
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.rustc-dep-info
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/snapshot.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/receipt.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/generated/
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.jsonl
+          retention-days: 14
+          if-no-files-found: error
+      - name: Archive bounded readable Sorting evidence
+        if: ${{ !cancelled() && steps.verify_readable_gbe_flags_sorting.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-readable-sorting-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/scope.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/verifier.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/verifier.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/verifier.exit-status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/ATTRIBUTION.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/upstream-README.md
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/provenance.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.source
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.rustc-dep-info
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/snapshot.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/receipt.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/generated/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Archive bounded readable Strings and Runes evidence
+        if: ${{ !cancelled() && steps.verify_readable_gbe_flags_sorting.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-readable-strings-and-runes-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/scope.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/verifier.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/verifier.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/verifier.exit-status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/ATTRIBUTION.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/upstream-README.md
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/provenance.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.source
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.rustc-dep-info
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/snapshot.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/receipt.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/generated/
           retention-days: 14
           if-no-files-found: error
       - name: Summarize

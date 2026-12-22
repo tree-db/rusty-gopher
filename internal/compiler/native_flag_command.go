@@ -16,11 +16,13 @@ type nativeFlagPlan struct {
 	main    *ast.FuncDecl
 	body    string
 	imports map[*ast.ImportSpec]bool
+	files   map[*ast.File]bool
 }
 
 type nativeFlagSet struct {
-	index int
-	names map[string]bool
+	index   int
+	names   map[string]bool
+	binding *types.Var
 }
 
 type nativeFlagCell struct {
@@ -33,6 +35,7 @@ type nativeFlagCell struct {
 
 type nativeFlagLowerer struct {
 	p                              *Package
+	readable                       *Compiler
 	b                              strings.Builder
 	sets                           map[*types.Var]*nativeFlagSet
 	global                         *nativeFlagSet
@@ -42,7 +45,7 @@ type nativeFlagLowerer struct {
 }
 
 func (c *Compiler) collectNativeFlagCommand() {
-	if !c.stockNativeFlag || len(c.pkgs) != 1 || c.pkgs["flag"] != nil ||
+	if c.nativeFlag != nil || !c.stockNativeFlag || len(c.pkgs) != 1 || c.pkgs["flag"] != nil ||
 		c.pkgs["os"] != nil || c.pkgs["fmt"] != nil || !c.stockProcessOS || !c.standardFmtErrors {
 		return
 	}
@@ -50,12 +53,13 @@ func (c *Compiler) collectNativeFlagCommand() {
 		if p.Name != "main" || p.ForTest != "" || c.testOnly[key] {
 			return
 		}
-		plan := &nativeFlagPlan{imports: map[*ast.ImportSpec]bool{}}
+		plan := &nativeFlagPlan{imports: map[*ast.ImportSpec]bool{}, files: map[*ast.File]bool{}}
 		hasFlag := false
 		for _, f := range p.Files {
 			if phys := c.fs.File(f.Pos()); phys == nil || strings.HasSuffix(phys.Name(), "_test.go") {
 				return
 			}
+			plan.files[f] = true
 			for _, cs := range f.Comments {
 				for _, x := range cs.List {
 					if strings.HasPrefix(x.Text, "//go:") {
@@ -96,32 +100,97 @@ func (c *Compiler) collectNativeFlagCommand() {
 		if !hasFlag || plan.main == nil {
 			return
 		}
-		l := nativeFlagLowerer{
-			p: p, sets: map[*types.Var]*nativeFlagSet{},
-			global: &nativeFlagSet{names: map[string]bool{}},
-			cells:  map[*types.Var]nativeFlagCell{}, stringVars: map[*types.Var]bool{},
-		}
-		l.b.WriteString("pub fn g_main() {\nuse crate::go_native_flag as flags;\nlet argv = flags::argv();\nlet mut f0 = flags::Set::global(&argv);\n")
-		for _, s := range plan.main.Body.List {
-			if !l.statement(s, true) {
-				return
-			}
-		}
-		if !l.parses {
+		plan.body = lowerNativeFlagCommand(p, plan.main, nil)
+		if plan.body == "" {
 			return
-		}
-		for v := range l.stringVars {
-			if _, ok := l.cells[v]; !ok {
-				return
-			}
 		}
 		if c.heapProfileName != "" || !c.literalNumericProfile() {
 			c.bad(plan.main.Pos(), "unsupported", nativeFlagFeature+" requires pinned Go1.26.3 Linux amd64-v1 with default append profile")
 		}
-		l.b.WriteString("}\n")
-		plan.body = l.b.String()
 		c.nativeFlag = plan
 	}
+}
+
+// The ordinary checker and both emitters use the same exact typed tree.
+// Readable mode changes only names, spellings and storage-slot visibility.
+func lowerNativeFlagCommand(p *Package, main *ast.FuncDecl, readable *Compiler) string {
+	l := nativeFlagLowerer{
+		p: p, readable: readable, sets: map[*types.Var]*nativeFlagSet{},
+		global: &nativeFlagSet{names: map[string]bool{}},
+		cells: map[*types.Var]nativeFlagCell{}, stringVars: map[*types.Var]bool{},
+	}
+	name := "g_main"
+	if readable != nil {
+		name = readable.readableName(p.Info.Defs[main.Name], main.Name.Name)
+	}
+	fmt.Fprintf(&l.b, "pub fn %s() {\nuse crate::go_native_flag as %s;\nlet %s = %s::argv();\nlet mut %s = %s::Set::global(&%s);\n",
+		name, l.runtimeName(), l.argvName(), l.runtimeName(), l.setName(l.global), l.runtimeName(), l.argvName())
+	for _, s := range main.Body.List {
+		if !l.statement(s, true) {
+			return ""
+		}
+	}
+	if !l.parses {
+		return ""
+	}
+	for v := range l.stringVars {
+		if _, ok := l.cells[v]; !ok {
+			return ""
+		}
+	}
+	l.b.WriteString("}\n")
+	return l.b.String()
+}
+
+func (e Emitter) renderNativeFlagCommand(plan *nativeFlagPlan) string {
+	if e.c.rustLayout == nil {
+		return plan.body
+	}
+	body := lowerNativeFlagCommand(e.p, plan.main, e.c)
+	if body == "" {
+		e.reject(plan.main, "closed flag command changed after readable admission")
+	}
+	return body
+}
+
+func (l *nativeFlagLowerer) setName(s *nativeFlagSet) string {
+	if l.readable == nil {
+		return fmt.Sprintf("f%d", s.index)
+	}
+	if s.binding == nil {
+		return "_rg_global_flags"
+	}
+	return l.readable.readableName(s.binding, s.binding.Name())
+}
+
+func (l *nativeFlagLowerer) argvName() string {
+	if l.readable == nil {
+		return "argv"
+	}
+	return "_rg_args"
+}
+
+func (l *nativeFlagLowerer) runtimeName() string {
+	if l.readable == nil {
+		return "flags"
+	}
+	// Reserved leading underscore; source-derived readable names cannot
+	// start with one. This can't shadow a normal Go flag slot.
+	return "_rg_flags"
+}
+
+func (l *nativeFlagLowerer) bytes(text string) string {
+	if l.readable != nil {
+		return l.readable.sourceByteLiteral(text)
+	}
+	return rustByteLiteral(text)
+}
+
+func (l *nativeFlagLowerer) value(o *types.Var, cell nativeFlagCell) string {
+	if l.readable == nil {
+		return fmt.Sprintf("%s.value(%d)", l.setName(cell.set), cell.index)
+	}
+	return fmt.Sprintf("%s.value(%s)", l.setName(cell.set), l.readable.readableName(o, o.Name()))
 }
 
 func exactFlagQualified(p *Package, expr ast.Expr, pkgPath string) (types.Object, string) {
@@ -240,19 +309,19 @@ func (l *nativeFlagLowerer) register(s *nativeFlagSet, v *types.Var, kind string
 		if !ok {
 			return false
 		}
-		defaultValue = "flags::Value::String((" + rustByteLiteral(x) + ").to_vec())"
+		defaultValue = l.runtimeName() + "::Value::String((" + l.bytes(x) + ").to_vec())"
 	case "Int":
 		x, ok := l.integer(args[1])
 		if !ok {
 			return false
 		}
-		defaultValue = fmt.Sprintf("flags::Value::Int(%di64)", x)
+		defaultValue = fmt.Sprintf("%s::Value::Int(%di64)", l.runtimeName(), x)
 	case "Bool":
 		x := l.constant(args[1])
 		if x == nil || x.Kind() != constant.Bool {
 			return false
 		}
-		defaultValue = fmt.Sprintf("flags::Value::Bool(%t)", constant.BoolVal(x))
+		defaultValue = fmt.Sprintf("%s::Value::Bool(%t)", l.runtimeName(), constant.BoolVal(x))
 	default:
 		return false
 	}
@@ -268,7 +337,12 @@ func (l *nativeFlagLowerer) register(s *nativeFlagSet, v *types.Var, kind string
 	slot := len(s.names)
 	s.names[name] = true
 	l.cells[v] = nativeFlagCell{set: s, index: slot, pointer: pointer}
-	fmt.Fprintf(&l.b, "f%d.add(%s, %s, %s);\n", s.index, rustByteLiteral(name), rustByteLiteral(help), defaultValue)
+	if l.readable == nil {
+		fmt.Fprintf(&l.b, "%s.add(%s, %s, %s);\n", l.setName(s), l.bytes(name), l.bytes(help), defaultValue)
+	} else {
+		fmt.Fprintf(&l.b, "let %s = %s.bind(%s, %s, %s);\n",
+			l.readable.readableName(v, v.Name()), l.setName(s), l.bytes(name), l.bytes(help), defaultValue)
+	}
 	return true
 }
 
@@ -294,9 +368,9 @@ func (l *nativeFlagLowerer) declare(n *ast.AssignStmt) bool {
 		if _, exact := obj.(*types.Const); !exact || control != "ExitOnError" {
 			return false
 		}
-		set := &nativeFlagSet{index: len(l.sets) + 1, names: map[string]bool{}}
+		set := &nativeFlagSet{index: len(l.sets) + 1, names: map[string]bool{}, binding: v}
 		l.sets[v] = set
-		fmt.Fprintf(&l.b, "let mut f%d = flags::Set::local(%s);\n", set.index, rustByteLiteral(label))
+		fmt.Fprintf(&l.b, "let mut %s = %s::Set::local(%s);\n", l.setName(set), l.runtimeName(), l.bytes(label))
 		return true
 	}
 	return l.register(s, v, kind, c.Args, true)
@@ -304,20 +378,22 @@ func (l *nativeFlagLowerer) declare(n *ast.AssignStmt) bool {
 
 func (l *nativeFlagLowerer) output(x ast.Expr) string {
 	if s, ok := l.str(x); ok {
-		return "(" + rustByteLiteral(s) + ").to_vec()"
+		return "(" + l.bytes(s) + ").to_vec()"
 	}
 	switch n := ast.Unparen(x).(type) {
 	case *ast.Ident:
-		if v, ok := l.cells[l.local(n, false)]; ok && !v.pointer {
-			return fmt.Sprintf("f%d.value(%d)", v.set.index, v.index)
+		o := l.local(n, false)
+		if cell, ok := l.cells[o]; ok && !cell.pointer {
+			return l.value(o, cell)
 		}
 	case *ast.StarExpr:
-		if v, ok := l.cells[l.local(n.X, false)]; ok && v.pointer {
-			return fmt.Sprintf("f%d.value(%d)", v.set.index, v.index)
+		o := l.local(n.X, false)
+		if cell, ok := l.cells[o]; ok && cell.pointer {
+			return l.value(o, cell)
 		}
 	case *ast.CallExpr:
 		if s, method := l.flagCall(n); s != nil && method == "Args" && len(n.Args) == 0 {
-			return fmt.Sprintf("f%d.render_tail()", s.index)
+			return fmt.Sprintf("%s.render_tail()", l.setName(s))
 		}
 	}
 	return ""
@@ -337,7 +413,7 @@ func (l *nativeFlagLowerer) call(c *ast.CallExpr, outer bool) bool {
 		return false
 	}
 	if status, ok := l.isExit(c); ok {
-		fmt.Fprintf(&l.b, "flags::exit(%d);\n", status)
+		fmt.Fprintf(&l.b, "%s::exit(%d);\n", l.runtimeName(), status)
 		return true
 	}
 	if obj, name := exactFlagQualified(l.p, c.Fun, "fmt"); name == "Println" {
@@ -352,7 +428,7 @@ func (l *nativeFlagLowerer) call(c *ast.CallExpr, outer bool) bool {
 			}
 			args = append(args, a)
 		}
-		fmt.Fprintf(&l.b, "flags::line(&[%s]);\n", strings.Join(args, ","))
+		fmt.Fprintf(&l.b, "%s::line(&[%s]);\n", l.runtimeName(), strings.Join(args, ","))
 		return true
 	}
 	s, method := l.flagCall(c)
@@ -386,7 +462,7 @@ func (l *nativeFlagLowerer) call(c *ast.CallExpr, outer bool) bool {
 			}
 			offset = 2
 		}
-		fmt.Fprintf(&l.b, "f%d.parse(&argv[%d..]);\n", s.index, offset)
+		fmt.Fprintf(&l.b, "%s.parse(&%s[%d..]);\n", l.setName(s), l.argvName(), offset)
 		l.parses = true
 		return true
 	}
@@ -448,7 +524,7 @@ func (l *nativeFlagLowerer) statement(s ast.Stmt, outer bool) bool {
 		if _, ok := l.isExit(exit); !ok {
 			return false
 		}
-		l.b.WriteString("if argv.len() < 2 {\n")
+		fmt.Fprintf(&l.b, "if %s.len() < 2 {\n", l.argvName())
 		for _, x := range n.Body.List {
 			if !l.statement(x, false) {
 				return false
@@ -468,7 +544,7 @@ func (l *nativeFlagLowerer) statement(s ast.Stmt, outer bool) bool {
 		l.dispatch = true
 		// Match byte slices against constants; Go string matching is
 		// byte-exact and there are no fallthrough/break body statements.
-		l.b.WriteString("match argv[1].as_slice() {\n")
+		fmt.Fprintf(&l.b, "match %s[1].as_slice() {\n", l.argvName())
 		defaulted := false
 		var defBody []ast.Stmt
 		for _, x := range n.Body.List {
@@ -492,7 +568,7 @@ func (l *nativeFlagLowerer) statement(s ast.Stmt, outer bool) bool {
 				if j > 0 {
 					l.b.WriteString(" | ")
 				}
-				l.b.WriteString(rustByteLiteral(value))
+				l.b.WriteString(l.bytes(value))
 			}
 			l.b.WriteString(" => {\n")
 			for _, st := range cc.Body {
@@ -522,5 +598,19 @@ func (c *Compiler) emitNativeFlagCommand(top *strings.Builder) {
 		return
 	}
 	top.WriteString("mod go_native_flag;\n")
-	c.files["src/go_native_flag.rs"] = []byte(nativeFlagRuntime)
+	runtime := nativeFlagRuntime
+	if c.rustLayout != nil {
+		runtime += readableFlagSlots
+	}
+	c.files["src/go_native_flag.rs"] = []byte(runtime)
 }
+
+const readableFlagSlots = `
+impl Set {
+    pub(crate) fn bind(&mut self, name: &'static [u8], help: &'static [u8], value: Value) -> usize {
+        let slot = self.definitions.len();
+        self.add(name, help, value);
+        slot
+    }
+}
+`

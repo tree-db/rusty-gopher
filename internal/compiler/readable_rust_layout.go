@@ -284,6 +284,14 @@ func (c *Compiler) checkReadableSurface() {
 			return checkScalar(t) || fixedIntArrayRank(t) != 0
 		}
 		for _, f := range p.Files {
+			if q := c.nativeFlag; q != nil && q.files[f] {
+				// The exact typed planner consumed every declaration and
+				// operation here; its renderer, not the ordinary adapter,
+				// emits this file. Don't exempt neighboring unplanned code.
+				continue
+			}
+			orderedLocals := c.planReadableOrderedLocals(p, f)
+			textOps := c.planReadableTextOperations(p, f)
 			recurrences := c.readableRecurrencesFor(k, p, f)
 			var folded readableLiteralMath
 			if !c.testOnly[k] {
@@ -299,7 +307,7 @@ func (c *Compiler) checkReadableSurface() {
 			}
 			for _, im := range f.Imports {
 				v := c.readableImportPath(im)
-				if c.pkgs[v] == nil && v != "fmt" && v != "testing" && !folded.imports[im] {
+				if c.pkgs[v] == nil && v != "fmt" && v != "testing" && !folded.imports[im] && !orderedLocals.imports[im] && !textOps.imports[im] {
 					c.bad(im.Pos(), "rust-layout", "readable layout does not yet support adapter import "+v)
 				}
 			}
@@ -326,7 +334,7 @@ func (c *Compiler) checkReadableSurface() {
 						}
 					}
 				case *ast.Ident:
-					if v, ok := p.Info.Defs[x].(*types.Var); ok && !checkLocal(v.Type()) && !standardTestT(v.Type()) && !recurrences.bindings[v] {
+					if v, ok := p.Info.Defs[x].(*types.Var); ok && !checkLocal(v.Type()) && !standardTestT(v.Type()) && !recurrences.bindings[v] && !orderedLocals.bindings[x] {
 						c.bad(x.Pos(), "rust-layout", "readable layout currently requires builtin scalar bindings")
 					}
 				case *ast.CallExpr:
@@ -337,10 +345,10 @@ func (c *Compiler) checkReadableSurface() {
 					case *ast.Ident:
 						fn, _ = p.Info.ObjectOf(target).(*types.Func)
 					}
-					ok := recurrences.calls[x] || folded.calls[x] || fn != nil && fn.Pkg() != nil && (c.pkgs[fn.Pkg().Path()] != nil ||
+					ok := recurrences.calls[x] || folded.calls[x] || orderedLocals.calls[x] || textOps.calls[x] || fn != nil && fn.Pkg() != nil && (c.pkgs[fn.Pkg().Path()] != nil ||
 						fn.Pkg().Path() == "fmt" && fn.Name() == "Println" ||
 						fn.Pkg().Path() == "testing" && strings.Contains(" Error Errorf Fatal Fatalf ", " "+fn.Name()+" "))
-					if !ok && len(x.Args) == 1 && fixedIntArrayRank(p.Info.TypeOf(x.Args[0])) != 0 {
+					if !ok && len(x.Args) == 1 && (fixedIntArrayRank(p.Info.TypeOf(x.Args[0])) != 0 || readableTextString(p.Info.TypeOf(x.Args[0]))) {
 						id, direct := x.Fun.(*ast.Ident)
 						ok = direct && p.Info.Uses[id] == types.Universe.Lookup("len")
 					}
@@ -358,6 +366,9 @@ func (c *Compiler) checkReadableSurface() {
 						c.bad(x.Pos(), "rust-layout", "readable layout does not yet support this callable or adapter")
 					}
 				case *ast.RangeStmt:
+					if readableTextRange(p, x) {
+						break
+					}
 					b, ok := types.Unalias(p.Info.TypeOf(x.X)).(*types.Basic)
 					if !ok || b.Info()&types.IsInteger == 0 || b.Kind() == types.Uintptr || x.Value != nil {
 						c.bad(x.Pos(), "rust-layout", "readable layout currently supports builtin integer range")
@@ -368,11 +379,11 @@ func (c *Compiler) checkReadableSurface() {
 						}
 					}
 				case *ast.CompositeLit:
-					if fixedIntArrayRank(p.Info.TypeOf(x)) == 0 {
+					if fixedIntArrayRank(p.Info.TypeOf(x)) == 0 && !orderedLocals.literals[x] {
 						c.bad(x.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
 					}
 				case *ast.IndexExpr:
-					if fixedIntArrayRank(p.Info.TypeOf(x.X)) == 0 {
+					if fixedIntArrayRank(p.Info.TypeOf(x.X)) == 0 && !readableTextIndex(p, x) {
 						c.bad(x.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
 					}
 				case *ast.FuncLit:
@@ -382,7 +393,11 @@ func (c *Compiler) checkReadableSurface() {
 					// The existing recurrence matcher proved every expression
 					// inside this literal; its native emitter only uses that plan.
 					return false
-				case *ast.TypeSpec, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.SliceExpr, *ast.IndexListExpr, *ast.TypeAssertExpr:
+				case *ast.SliceExpr:
+					if !readableTextSlice(p, x) {
+						c.bad(x.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
+					}
+				case *ast.TypeSpec, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.IndexListExpr, *ast.TypeAssertExpr:
 					c.bad(n.Pos(), "rust-layout", "readable layout currently supports ordinary builtin scalar statements")
 				case *ast.UnaryExpr:
 					if x.Op == token.AND || x.Op == token.ARROW {

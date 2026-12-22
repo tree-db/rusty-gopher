@@ -953,6 +953,9 @@ func Run() (exit int) {
 		c.loadTestFixtures(*selector, *testFixtures)
 	}
 	if *layout == "readable" {
+		// A closed flag plan certifies its complete command before any
+		// readable-only admission; ordinary layouts keep their old path.
+		c.collectNativeFlagCommand()
 		c.checkReadableSurface()
 		c.planReadableLayout()
 	}
@@ -5588,7 +5591,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if f == p.check || p.deferred[f] { return "", false }
 	}
 	if p := e.c.nativeRandom; p != nil && f == p.main { return p.body, true }
-	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeFlag; p != nil && f == p.main { return e.renderNativeFlagCommand(p), true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
 	if w := e.c.timedWorker; w != nil {
 		if f == w.main { return w.code, true }
