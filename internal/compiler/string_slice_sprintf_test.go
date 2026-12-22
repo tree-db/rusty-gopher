@@ -50,7 +50,7 @@ func viaPair(a, b []string) string { return fmtPair(a, b) }
 	}
 	p := &Package{GoPackage: GoPackage{ImportPath: pkg.Path(), Name: pkg.Name()}, Type: pkg, Info: info, Files: []*ast.File{file}}
 	c := &Compiler{fs: fs, pkgs: map[string]*Package{pkg.Path(): p}}
-	c.collectOrdinaryStringSliceSprintf()
+	c.collectOrdinarySliceSprintf()
 	if c.concreteIntDeepEqual != nil || len(c.stringSliceSprintfCalls) != 3 {
 		t.Fatal("expected three exact formatter sites without any DeepEqual graph")
 	}
