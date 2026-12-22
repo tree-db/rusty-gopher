@@ -60,6 +60,68 @@ func boundedChannelType(t types.Type) *types.Chan {
 	return q
 }
 
+// A type that occurs only in a statically deferred debug argument is not
+// evidence that this command creates, sends on, or receives from a channel.
+// Return the old syntax marker and separately report any channel surface
+// outside those precise, pure conversions.
+func (e Emitter) boundedChannelDiscovery(f *ast.File) (syntax, other bool) {
+	consumed := map[ast.Expr]bool{}
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Body == nil || fn.Type.TypeParams != nil {
+			continue
+		}
+		obj, ok := e.p.Info.Defs[fn.Name].(*types.Func)
+		if !ok {
+			continue
+		}
+		sig := obj.Type().(*types.Signature)
+		named := false
+		for i := 0; i < sig.Results().Len(); i++ {
+			named = named || sig.Results().At(i).Name() != ""
+		}
+		if named {
+			continue
+		}
+		for d := range directStaticDeferFrame(fn.Body).own {
+			call := d.Call
+			if call.Ellipsis.IsValid() ||
+				!e.staticCleanupBuiltin(call.Fun, "print") && !e.staticCleanupBuiltin(call.Fun, "println") {
+				continue
+			}
+			for _, arg := range call.Args {
+				conv, ok := ast.Unparen(arg).(*ast.CallExpr)
+				if ok && e.deferredDebugNil(arg) != "" {
+					if _, isChan := ast.Unparen(conv.Fun).(*ast.ChanType); isChan {
+						consumed[arg] = true
+					}
+				}
+			}
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if x, ok := n.(ast.Expr); ok && consumed[x] {
+			syntax = true
+			return false
+		}
+		switch x := n.(type) {
+		case *ast.ChanType:
+			syntax, other = true, true
+		case *ast.SendStmt, *ast.SelectStmt:
+			other = true
+		case *ast.UnaryExpr:
+			other = other || x.Op == token.ARROW
+		}
+		if x, ok := n.(ast.Expr); ok && !other {
+			if t := e.p.Info.TypeOf(x); t != nil {
+				_, other = t.Underlying().(*types.Chan)
+			}
+		}
+		return !syntax || !other
+	})
+	return
+}
+
 func (c *Compiler) collectBoundedChannels() {
 	if len(c.pkgs) != 1 || c.pkgs["fmt"] != nil {
 		return
@@ -71,16 +133,13 @@ func (c *Compiler) collectBoundedChannels() {
 		if c.collectBoundedReceiveDestinations(p) {
 			return
 		}
-		seen := false
+		var seen, other bool
+		e := Emitter{c: c, p: p}
 		for _, f := range p.Files {
-			ast.Inspect(f, func(n ast.Node) bool {
-				if _, ok := n.(*ast.ChanType); ok {
-					seen = true
-				}
-				return !seen
-			})
+			syntax, live := e.boundedChannelDiscovery(f)
+			seen, other = seen || syntax, other || live
 		}
-		if !seen {
+		if !seen || !other {
 			return
 		}
 		a := &boundedChannels{e: Emitter{c: c, p: p}, funcs: map[*types.Func]*ast.FuncDecl{}, code: map[*ast.FuncDecl]string{}, stack: map[*ast.FuncDecl]bool{}}
