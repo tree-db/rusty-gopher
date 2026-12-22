@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/actions/toolchain/action.yml'
       - 'go.mod'
+      - 'cli.go'
       - 'audits/go-testdir-run/**'
       - 'audits/official-go/cohorts/value-semantics.*'
       - 'internal/compiler/**'
@@ -57,6 +58,8 @@ on:
       - 'oracle/readable-private-bridge/**'
       - 'scripts/verify/verify-default-int-package-swaps.py'
       - 'audits/official-go/rundir/verify_valimp.py'
+      - 'audits/official-go/rundir/verify_rundir.py'
+      - 'audits/official-go/rundir/package-graphs.json'
       - 'scripts/verify/verify-stock-slices-equal.py'
       - 'scripts/verify/verify-stock-typeparam-issue47723.py'
       - 'scripts/verify/verify-stock-sort-search.py'
