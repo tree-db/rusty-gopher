@@ -5,6 +5,7 @@ on:
       - 'audits/go-testdir-run/**'
       - 'audits/official-go/cohorts/value-semantics.*'
       - 'internal/compiler/**'
+      - 'scripts/verify/official-zero-array-copy/**'
       - 'scripts/verify/verify-official-go-three-followups.sh'
       - 'scripts/verify/official-utf/**'
       - 'scripts/verify/official-map-range/**'
@@ -96,6 +97,7 @@ jobs:
           python3 -IB audits/go-testdir-run/test_expect.py
           failed=0
           python3 -IB scripts/verify/verify-stock-slices-reverse.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slices-reverse" || failed=1
+          python3 -IB scripts/verify/official-zero-array-copy/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/zero-array-copy" || failed=1
           bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
           python3 -IB scripts/verify/official-utf/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/utf-first" || failed=1
           python3 -IB scripts/verify/official-map-range/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/map-range" || failed=1

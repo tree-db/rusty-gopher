@@ -5156,6 +5156,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var b strings.Builder
 		for _, raw := range g.Specs {
 			v := raw.(*ast.ValueSpec)
+			if decl := e.localZeroArrayViewDecl(v); decl != "" {
+				b.WriteString(decl)
+				continue
+			}
 			if e.discardedIntegerAddress(v) {
 				continue
 			}

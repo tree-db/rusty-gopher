@@ -1,0 +1,8 @@
+package main
+func measure(dst, src []struct{}) { n := copy(dst,src); println(len(dst), cap(dst), len(src), cap(src), n) }
+func main() {
+ var slots [6]struct{}
+ measure(slots[1:3], slots[:4])
+ measure(slots[6:], slots[:])
+ measure(slots[:], slots[2:2])
+}
