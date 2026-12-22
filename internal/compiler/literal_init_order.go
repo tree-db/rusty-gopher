@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"sort"
 	"strings"
 )
 
@@ -74,10 +75,71 @@ func (c *Compiler) literalInitSequence(order []*Package, command *Package, tests
 			}
 			p.literalInits[q] = fn
 		}
-		p.units = append(p.units, closedPackageInitUnit{pkg: q})
 	}
-	if len(p.literalInits) == 0 {
+	if len(p.literalInits) == 0 || !c.literalNumericProfile() {
 		return nil
+	}
+	return c.scheduleLiteralInitTasks(p, order, command)
+}
+
+// Go 1.26.3's pkginit.MakeTask emits a task for main and for each package
+// with an init body or a direct import that has an init task. The already
+// checked all-package order supplies a dependency-first pass to discover
+// those nodes, but is not their execution order.
+func (c *Compiler) scheduleLiteralInitTasks(p *closedPackageInitPlan, order []*Package, command *Package) *closedPackageInitPlan {
+	deps := make(map[*Package][]*Package)
+	var tasks []*Package
+	for _, q := range order {
+		var imports []*Package
+		for _, imp := range q.Type.Imports() {
+			dep := c.selectedInitPackage(imp)
+			if _, ok := deps[dep]; ok {
+				imports = append(imports, dep)
+			}
+		}
+		if q == command || p.literalInits[q] != nil || len(imports) != 0 {
+			deps[q] = imports
+			tasks = append(tasks, q)
+		}
+	}
+
+	// The linker orders actual symbol names, including the escaped package
+	// prefix and suffix. Carrier tasks constrain readiness but emit no call.
+	symbols := make(map[*Package]string, len(tasks))
+	for _, q := range tasks {
+		path := q.ImportPath
+		if q == command {
+			path = "main"
+		}
+		symbols[q] = testLinknameSymbol(path, ".inittask")
+	}
+	sort.Slice(tasks, func(i, j int) bool { return symbols[tasks[i]] < symbols[tasks[j]] })
+	done := make(map[*Package]bool, len(tasks))
+	for len(done) < len(tasks) {
+		var next *Package
+		for _, q := range tasks {
+			if done[q] {
+				continue
+			}
+			ready := true
+			for _, dep := range deps[q] {
+				if !done[dep] {
+					ready = false
+					break
+				}
+			}
+			if ready {
+				next = q
+				break
+			}
+		}
+		if next == nil {
+			return nil
+		}
+		done[next] = true
+		if p.literalInits[next] != nil {
+			p.units = append(p.units, closedPackageInitUnit{pkg: next})
+		}
 	}
 	return p
 }

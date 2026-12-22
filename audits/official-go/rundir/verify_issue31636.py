@@ -74,17 +74,39 @@ def go_rust_parity(cli, dest, w):
         assert ids.pop(leaf)==row["package"] and (tree/row["rust"]).is_file()
         assert sha256((base/leaf).read_bytes()).hexdigest()==row["sha256"]
     verify("original",tree,expect)
-    for k in ("permute","renamed-payloads","diamond","parenthesized","effect","second-init","extra-source","shadowed","parenthesized-shadowed"):
+    expected_controls = {
+        "permute": b"a\nb\nc\n",
+        "renamed-payloads": b"z\nx\ny\n",
+        "diamond": b"c\nd\na\nb\n",
+        "parenthesized": b"a\nready\nagain\nc\n",
+        "inert-leaf": b"a\nb\n",
+        "carrier-task": b"d\nb\na\n",
+        "escaped-symbol-order": b"a.b\na\n",
+    }
+    for k in (*expected_controls, "effect", "second-init", "extra-source", "shadowed", "parenthesized-shadowed"):
         src = w/k; src.mkdir(); (src/"go.mod").write_text("module example.invalid/order\ngo 1.26.3\n")
         graph = {"main": ("a","b","c") if k=="permute" else ("c","b","a"),"a":(),"b":(),"c":()}
         if k=="diamond": graph.update(a=("d",), b=("d",), d=())
+        silent = set()
+        if k=="inert-leaf":
+            graph = {"main": ("b","a"), "a": ("z",), "b": (), "z": ()}
+            silent.add("z")
+        if k=="carrier-task":
+            # Skipping the bodyless z and flattening a -> d yields d,a,b
+            # instead of stock d,b,a; z must schedule after b once d is ready.
+            graph = {"main": ("a","b"), "a": ("z",), "b": ("d",), "z": ("d",), "d": ()}
+            silent.add("z")
+        if k=="escaped-symbol-order":
+            # The last path-component dot is escaped in Go linker symbols.
+            graph = {"main": ("a","a.b"), "a": (), "a.b": ()}
         payload = {n:n for n in graph}
         if k=="renamed-payloads": payload.update(a="z",b="x",c="y")
         for n,deps in graph.items():
             folder = src if n=="main" else src/n
             folder.mkdir(exist_ok=True)
-            head = "package "+n+"\n"+"".join(f'import _ "example.invalid/order/{q}"\n' for q in deps)
+            head = "package "+n.replace(".","_")+"\n"+"".join(f'import _ "example.invalid/order/{q}"\n' for q in deps)
             code = "func main(){}" if n=="main" else f'func init(){{println("{payload[n]}")}}'
+            if n in silent: code=""
             if n=="b" and k=="effect": code='var count int; func init(){count++; println("b")}'
             if n=="b" and k=="second-init": code+='\nfunc init(){println("extra")}'
             if n=="b" and k=="extra-source": (folder/"second.go").write_text('package b;func init(){println("extra")}')
@@ -96,11 +118,10 @@ def go_rust_parity(cli, dest, w):
         native_out = run([native],**check); tree = w/("generated-"+k)
         cmd = [cli,"translate","--source",src,"--package",".","--tests","omit","--closed-package-init","--postprocess","none","--out",tree]
         r = subprocess.run(cmd,timeout=180,**check)
-        if k not in ("diamond","permute","renamed-payloads","parenthesized"):
+        if k not in expected_controls:
             assert r.returncode==2 and not tree.exists() and b"closed-package-init" in r.stderr,(k,r.stderr)
             continue
-        wanted = {"permute":b"a\nb\nc\n","renamed-payloads":b"z\nx\ny\n","diamond":b"c\nd\na\nb\n",
-                  "parenthesized":b"a\nready\nagain\nc\n"}[k]
+        wanted = expected_controls[k]
         assert native_out.stdout==b"" and native_out.stderr==wanted and r.returncode==0,(k,native_out.stderr,r.stderr)
         verify(k,tree,wanted)
     (dest/"parity.json").write_text(json.dumps(receipt,indent=2)+"\n")
