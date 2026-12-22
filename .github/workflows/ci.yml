@@ -5,6 +5,15 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
+    inputs:
+      original_parenthesis:
+        description: Qualify the pinned original Parenthesis package
+        type: boolean
+        default: false
+      original_pangram:
+        description: Qualify the pinned original Pangram package and generated Unicode class
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -5101,6 +5110,118 @@ jobs:
             ${{ runner.temp }}/gbe-original-readable-if-else/proof/*/generated/
           retention-days: 14
           if-no-files-found: error
+      - name: Prepare the opt-in original Pangram proof
+        id: prepare_pangram_original
+        if: >-
+          ${{
+            !cancelled() && steps.build_go_compiler.outcome == 'success' &&
+            ((github.event_name == 'workflow_dispatch' && inputs.original_pangram) ||
+             (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+              (github.event.pull_request.head.ref == 'coverage/pangram-original-rune-class' ||
+               github.event.pull_request.head.ref == 'coverage/parenthesis-and-pangram-originals')))
+          }}
+        run: |
+          set -euo pipefail
+          umask 077
+          evidence="$(mktemp -d "$RUNNER_TEMP/pangram-original-proof.XXXXXXXX")"
+          printf 'evidence=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          commit="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)"
+          printf 'compiler_sha256=%s\n' "$compiler_sha" >> "$GITHUB_OUTPUT"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$commit" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$evidence/provenance.txt"
+      - name: Check out the pinned original Pangram sources
+        id: checkout_pangram_original
+        timeout-minutes: 2
+        if: ${{ !cancelled() && steps.prepare_pangram_original.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: TheAlgorithms/Go
+          ref: 5ba447ec5ff3d1213de65b92e726ee74c5d5cc19
+          path: .ci-inputs/pangram-original
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /go.mod
+            /go.sum
+            /strings/pangram/ispangram.go
+            /strings/pangram/ispangram_test.go
+      - name: Replay the whole unchanged Pangram package
+        id: verify_pangram_original
+        if: ${{ !cancelled() && steps.prepare_pangram_original.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 5
+        env:
+          EVIDENCE: ${{ steps.prepare_pangram_original.outputs.evidence }}
+          CORE_COMPILER_SHA256: ${{ steps.prepare_pangram_original.outputs.compiler_sha256 }}
+          DONOR_CHECKOUT: ${{ steps.checkout_pangram_original.outcome }}
+        run: |
+          set -euo pipefail
+          printf 'donor_checkout=%s\n' "$DONOR_CHECKOUT" > "$EVIDENCE/checkout.txt"
+          if [[ "$DONOR_CHECKOUT" != success ]]; then
+            printf '1\n' > "$EVIDENCE/verifier.exit-status"
+            exit 1
+          fi
+          trace=()
+          subtests="$(git --no-replace-objects show HEAD:internal/compiler/subtests.go)"
+          if [[ "$subtests" == *GO2RUST_TEST_SUBTEST_TRACE* && "$subtests" == *GO2RUST_SUBTEST_PASS_V1* ]] &&
+            git --no-replace-objects show HEAD:internal/compiler/main.go |
+              grep -F 'f.Bool("test-subtest-completion-trace", false,' >/dev/null; then
+            trace+=(--subtest-completion-trace)
+          fi
+          scratch="$(mktemp -d "$RUNNER_TEMP/pangram-command.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch" || :' EXIT
+          rc=0
+          python3 -IB scripts/verify/verify-pangram-original-unit.py \
+            "$RUNNER_TEMP/go2rust" "$EVIDENCE/proof" \
+            --donor "$GITHUB_WORKSPACE/.ci-inputs/pangram-original" \
+            --core-compiler-sha256 "$CORE_COMPILER_SHA256" \
+            "${trace[@]}" > "$scratch/stdout" 2> "$scratch/stderr" || rc=$?
+          printf '%s\n' "$rc" > "$EVIDENCE/verifier.driver-exit-status"
+          oversized=0
+          for stream in stdout stderr; do
+            bytes="$(wc -c < "$scratch/$stream")"
+            if (( bytes <= 131072 )); then
+              cp -- "$scratch/$stream" "$EVIDENCE/verifier.$stream"
+            else
+              digest="$(sha256sum "$scratch/$stream" | cut -d ' ' -f 1)"
+              printf '%s\t%s\t%s\n' "$stream" "$bytes" "$digest" >> "$EVIDENCE/verifier.oversize.tsv"
+              oversized=1
+            fi
+          done
+          if (( rc == 0 && oversized != 0 )); then
+            rc=1
+          fi
+          printf '%s\n' "$rc" > "$EVIDENCE/verifier.exit-status"
+          if (( rc != 0 )); then
+            printf 'Pangram replay failed; see the bounded original-language streams and statuses.\n' >&2
+          fi
+          exit "$rc"
+      - name: Retain pinned Pangram originals and bounded replay evidence
+        if: ${{ !cancelled() && steps.prepare_pangram_original.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-pangram-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/provenance.txt
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/checkout.txt
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/verifier.stdout
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/verifier.stderr
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/verifier.exit-status
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/verifier.driver-exit-status
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/verifier.oversize.tsv
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/proof/original/
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/proof/generated/
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/proof/*.json
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/proof/*.stdout
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/proof/*.stderr
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/proof/*.exit-status
+            ${{ steps.prepare_pangram_original.outputs.evidence }}/proof/*.rustc-dep-info
+          retention-days: 14
+          if-no-files-found: error
       - name: Prepare pinned Yaegi signal-field proof
         id: prepare_yaegi_signal_field
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
@@ -5157,6 +5278,118 @@ jobs:
         with:
           name: yaegi-buffered-signal-field-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ steps.prepare_yaegi_signal_field.outputs.evidence }}/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Prepare the opt-in original Parenthesis proof
+        id: prepare_parenthesis_original
+        if: >-
+          ${{
+            !cancelled() && steps.build_go_compiler.outcome == 'success' &&
+            ((github.event_name == 'workflow_dispatch' && inputs.original_parenthesis) ||
+             (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+              (github.event.pull_request.head.ref == 'coverage/parenthesis-original-suite' ||
+               github.event.pull_request.head.ref == 'coverage/parenthesis-and-pangram-originals')))
+          }}
+        run: |
+          set -euo pipefail
+          umask 077
+          evidence="$(mktemp -d "$RUNNER_TEMP/parenthesis-original-proof.XXXXXXXX")"
+          printf 'evidence=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          commit="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)"
+          printf 'compiler_sha256=%s\n' "$compiler_sha" >> "$GITHUB_OUTPUT"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$commit" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$evidence/provenance.txt"
+      - name: Check out the pinned original Parenthesis sources
+        id: checkout_parenthesis_original
+        timeout-minutes: 2
+        if: ${{ !cancelled() && steps.prepare_parenthesis_original.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: TheAlgorithms/Go
+          ref: 5ba447ec5ff3d1213de65b92e726ee74c5d5cc19
+          path: .ci-inputs/parenthesis-original
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /go.mod
+            /go.sum
+            /strings/parenthesis/parenthesis.go
+            /strings/parenthesis/parenthesis_test.go
+      - name: Replay the whole unchanged Parenthesis package
+        id: verify_parenthesis_original
+        if: ${{ !cancelled() && steps.prepare_parenthesis_original.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 5
+        env:
+          EVIDENCE: ${{ steps.prepare_parenthesis_original.outputs.evidence }}
+          CORE_COMPILER_SHA256: ${{ steps.prepare_parenthesis_original.outputs.compiler_sha256 }}
+          DONOR_CHECKOUT: ${{ steps.checkout_parenthesis_original.outcome }}
+        run: |
+          set -euo pipefail
+          printf 'donor_checkout=%s\n' "$DONOR_CHECKOUT" > "$EVIDENCE/checkout.txt"
+          if [[ "$DONOR_CHECKOUT" != success ]]; then
+            printf '1\n' > "$EVIDENCE/verifier.exit-status"
+            exit 1
+          fi
+          trace=()
+          subtests="$(git --no-replace-objects show HEAD:internal/compiler/subtests.go)"
+          if [[ "$subtests" == *GO2RUST_TEST_SUBTEST_TRACE* && "$subtests" == *GO2RUST_SUBTEST_PASS_V1* ]] &&
+            git --no-replace-objects show HEAD:internal/compiler/main.go |
+              grep -F 'f.Bool("test-subtest-completion-trace", false,' >/dev/null; then
+            trace+=(--subtest-completion-trace)
+          fi
+          scratch="$(mktemp -d "$RUNNER_TEMP/parenthesis-command.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch" || :' EXIT
+          rc=0
+          python3 -IB scripts/verify/verify-parenthesis-original-unit.py \
+            "$RUNNER_TEMP/go2rust" "$EVIDENCE/proof" \
+            --donor "$GITHUB_WORKSPACE/.ci-inputs/parenthesis-original" \
+            --core-compiler-sha256 "$CORE_COMPILER_SHA256" \
+            "${trace[@]}" > "$scratch/stdout" 2> "$scratch/stderr" || rc=$?
+          printf '%s\n' "$rc" > "$EVIDENCE/verifier.driver-exit-status"
+          oversized=0
+          for stream in stdout stderr; do
+            bytes="$(wc -c < "$scratch/$stream")"
+            if (( bytes <= 131072 )); then
+              cp -- "$scratch/$stream" "$EVIDENCE/verifier.$stream"
+            else
+              digest="$(sha256sum "$scratch/$stream" | cut -d ' ' -f 1)"
+              printf '%s\t%s\t%s\n' "$stream" "$bytes" "$digest" >> "$EVIDENCE/verifier.oversize.tsv"
+              oversized=1
+            fi
+          done
+          if (( rc == 0 && oversized != 0 )); then
+            rc=1
+          fi
+          printf '%s\n' "$rc" > "$EVIDENCE/verifier.exit-status"
+          if (( rc != 0 )); then
+            printf 'Parenthesis replay failed; see the bounded original-language streams and statuses.\n' >&2
+          fi
+          exit "$rc"
+      - name: Retain pinned Parenthesis originals and bounded replay evidence
+        if: ${{ !cancelled() && steps.prepare_parenthesis_original.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-parenthesis-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/provenance.txt
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/checkout.txt
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/verifier.stdout
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/verifier.stderr
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/verifier.exit-status
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/verifier.driver-exit-status
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/verifier.oversize.tsv
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/original/
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/generated/
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/*.json
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/*.stdout
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/*.stderr
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/*.exit-status
+            ${{ steps.prepare_parenthesis_original.outputs.evidence }}/proof/*.rustc-dep-info
           retention-days: 14
           if-no-files-found: error
       - name: Summarize
