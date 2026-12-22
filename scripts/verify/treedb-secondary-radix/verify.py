@@ -18,6 +18,13 @@ BLOBS = {FILE: "0e93d47b4e097de2831f4f6cd812c0867cbdbc54",
          "LICENSE": "07cffb13c363a57d469614df63f9550342380416"}
 SORT_DETAIL = "slices.SortFunc supports only builtin string or int elements or a checked lexical flat record"
 EXPECTED = "416bd751b38fbe162e7271abe29e475ca1192526830300651dfb79f1bf5acddf"
+BYTE_STAMP = "slices.SortFunc (exact Go 1.26.3, [][]byte and direct stock bytes.Compare)"
+INLINE_STAMP = "slices.SortFunc (exact Go 1.26.3, inline string/int comparator)"
+SORT_SOURCES = {
+    "src/slices/sort.go": "e6cd273b637e7dd2f547596c22e6236b92ae9b376f31ceb7b3c3269dd60a38df",
+    "src/slices/zsortanyfunc.go": "50398783e085ac9cc1d7c6249ebe75a5cc4425dcdc6a4cc448ea6e7179126492",
+}
+
 
 
 def require(cond, msg):
@@ -67,7 +74,8 @@ def main():
         dest = work/(tag+"-output")
         p = run(tag, [binary, *args, "--source", source, "--out", dest], code=2)
         expected = {"code":"unsupported", "path":path, "line":line, "column":column, "detail":detail}
-        require(json.loads(p.stderr) == expected and not os.path.lexists(dest), f"{tag}: changed refusal")
+        require(not p.stdout and json.loads(p.stderr) == expected and not os.path.lexists(dest),
+                f"{tag}: changed refusal")
         return expected
 
     if a.base_binary is not None:
@@ -76,14 +84,23 @@ def main():
     manifest = json.loads((generated/"go2rust-manifest.json").read_bytes())["files"]
     require(len(manifest) == 1 and all(row["go"] == FILE and row["package"] == "treedb.dev/collections"
             and row["role"] == "production" and row["sha256"] == sha((src/FILE).read_bytes())
+            and row["rust"] == "src/ported/collections/planner_radix_sort.rs"
             for row in manifest) and not list(generated.rglob("*.go")), "wrong production counterpart")
     profile = json.loads((generated/"go2rust-slices-sort-profile.json").read_bytes())
-    require(profile["go_version"] == "go1.26.3" and len(profile["go_source_sha256"]) == 2,
+    require(profile["go_version"] == "go1.26.3" and profile["go_source_sha256"] == SORT_SOURCES,
             "wrong pdqSort profile")
 
+    def sorter_stamps(crate, want):
+        stamps = json.loads((crate/"go2rust-stdlib-adapters.json").read_bytes())["provided"]
+        actual = [stamp for stamp in stamps if stamp.startswith("slices.SortFunc (")]
+        require(sorted(actual) == sorted(want), f"{crate.name}: incorrect SortFunc modes {actual}")
+        return actual
+
+    byte_modes = sorter_stamps(generated, [BYTE_STAMP])
     refusals = {}
     for tag, line, column, detail in (("local",4,27,SORT_DETAIL), ("named",4,23,SORT_DETAIL),
-                                     ("bound",3,34,"nonlocal selector or field/method")):
+                                     ("bound",3,34,"nonlocal selector or field/method"),
+                                     ("explicit-named",11,2,SORT_DETAIL)):
         guard = work/(tag+"-source")
         (guard/"collections").mkdir(parents=True)
         shutil.copyfile(src/"go.mod", guard/"go.mod")
@@ -122,6 +139,26 @@ def main():
     version = run("rust-version", ["rustc", "-vV"], env=native).stdout.decode()
     require("release: 1.93.1\n" in version and "host: x86_64-unknown-linux-gnu\n" in version, "wrong Rust")
 
+    # An explicit unnamed type argument is valid only when the actual slice
+    # also has that identity. The inline scalar call must keep its own marker.
+    mixed, mixed_crate = work/"mixed", work/"mixed-native"
+    mixed.mkdir()
+    shutil.copyfile(src/"go.mod", mixed/"go.mod")
+    shutil.copyfile(HERE/"guards/mixed.go.in", mixed/"main.go")
+    expected_mixed = b"a az z -2 1 7\n"
+    require(run("mixed-go", ["go","run","-p","1","."], cwd=mixed).stdout == expected_mixed,
+            "stock mixed sort differs")
+    root_args = [*args[:2], ".", *args[3:]]
+    run("mixed-translate", [compiler, *root_args, "--source", mixed, "--out", mixed_crate])
+    mixed_modes = sorter_stamps(mixed_crate, [INLINE_STAMP, BYTE_STAMP])
+    for is_release in (False, True):
+        mode = "release" if is_release else "debug"
+        run(f"mixed-{mode}-build", ["cargo","build","--offline","--locked",
+            *(["--release"] if is_release else [])], cwd=mixed_crate, env=native)
+        p = run(f"mixed-{mode}", [mixed_crate/"target"/mode/"go2rust-output"],
+                env={"PATH":str(empty)})
+        require(not p.stderr and p.stdout == expected_mixed, f"mixed {mode} differs")
+
     (generated/"examples").mkdir()
     shutil.copyfile(HERE/"probe.rs.in", generated/"examples/probe.rs")
     fallback, scratch = work/"fallback-mutant", work/"scratch-mutant"
@@ -157,6 +194,8 @@ def main():
               "native_profiles": ["debug", "release"], "cases": 124, "inputs_sha256": sha(tape),
               "outputs_sha256": sha(expected), "fallback_mutation_rows": rows,
               "fallback_mutated_sha256": sha(wrong), "scratch_mutation": "retained [24] in live scratch",
+               "sorter_manifest": {"byte_only": byte_modes, "mixed": mixed_modes},
+              "explicit_mixed_output": expected_mixed.decode().strip(),
               "original_package_tests": "not run", "refusals": refusals}
     (work/"result.json").write_text(json.dumps(result, indent=2)+"\n")
     print(json.dumps(result))

@@ -1,0 +1,1 @@
+PASS: pinned in-place SortFunc, 184 ordered/duplicate/adversarial state traces, raw bytes, alias, partial panic state, changed-threshold detection and scope refusals
