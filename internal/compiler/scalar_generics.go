@@ -626,8 +626,15 @@ func (c *Compiler) collectGenericCalls() {
 		for _, file := range p.Files {
 			testFile := strings.HasSuffix(c.fs.File(file.Pos()).Name(), "_test.go") || c.testOnly[k]
 			for _, d := range file.Decls {
-				if f, ok := d.(*ast.FuncDecl); ok && c.genericDecls[f] != nil {
-					continue
+				if f, ok := d.(*ast.FuncDecl); ok {
+					if c.genericDecls[f] != nil {
+						continue
+					}
+					if m := c.mutableRecordMethods[f]; m != nil && m.value != nil {
+						// Its complete method body was already checked, including
+						// any constructor with the receiver's still-formal T.
+						continue
+					}
 				}
 				direct := map[*ast.Ident]bool{}
 				var callableUses *scalarCallableUses

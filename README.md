@@ -73,6 +73,8 @@ The default is to include the selected package's Go tests. Use
 unit tests and runnable stdout examples without benchmark workloads or
 fuzz targets (including their seeds). All original files are still checked,
 and [the root receipt](docs/qualification/UNIT-EXAMPLES-REPLAY.md) names each omission.
+Repeat `--omit-example-root ExampleName` to exclude exact runnable examples
+in this mode without dropping files, helpers, imports, or initializers.
 For stdout examples only, use `--tests examples` with an explicit package.
 Repeat `--example-root ExampleName` to select particular registered roots.
 Other harness entries are recorded as excluded; their files, imports, helpers,

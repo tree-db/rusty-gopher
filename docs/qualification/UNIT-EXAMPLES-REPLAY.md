@@ -36,6 +36,16 @@ physical line, package, kind, selection status, and any reason for omission.
 The separate file manifest records original source hashes. Runnable examples
 still require a supported ordered `Output:` assertion; an empty one is an
 assertion, and a comment-free documentation example is not a test.
+With `--tests unit-examples`, repeat `--omit-example-root ExampleName` for
+specific runnable examples you explicitly do not want to translate. This can
+be combined with `--omit-unit-root TestName`. Both flags name exact Go roots,
+not files or regular expressions. An unknown or ambiguous Example is an
+error. The receipt marks this opt-in as `root_only: true`: only named roots
+and the mode's usual benchmark/fuzz roots can be removed. The compiler still
+checks every original file and import, and retains all helpers and
+initializers. If retained code calls an omitted function, selection fails.
+Report a selected-root pass as such, not as an all-tests package pass.
+
 `--test-file` remains for whole-file `--tests unit` selection. For supported
 fixed-count benchmark workloads keep using `--tests include --bench-replay N`.
 

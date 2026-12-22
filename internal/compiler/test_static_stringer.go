@@ -35,6 +35,58 @@ func (e Emitter) staticTestStringer(typ types.Type) *types.Func {
 	return e.staticValueStringer(typ, make(map[*types.Func]bool), e.production()).fn
 }
 
+// This is only the direct by-value String method of the closed finite
+// record plan. Its checked body formats a copied exact scalar; it never
+// receives a typed nil pointer, calls an arbitrary formatting method, or
+// needs fmt's recovery of a panicking user method. Keep it out of the
+// ordinary Stringer candidate function, whose callers also consider
+// array elements, different verbs and stdout example formatting.
+func (e Emitter) finiteValueDiagnosticStringer(t types.Type) *types.Func {
+	if !e.test || e.example || e.benchmark != nil || e.genericName != "" ||
+		e.p.rebuiltFmt != nil || e.c.pkgs["fmt"] != nil || e.c.pkgs["testing"] != nil ||
+		!e.c.finiteValueRowField(t) {
+		return nil
+	}
+	n := t.(*types.Named)
+	plan := e.c.mutableRecordNames[n.Origin()]
+	set := types.NewMethodSet(n)
+	// Go fmt tries Formatter first and error before Stringer. Refuse
+	// even a differently typed method with either competing name.
+	if set.Lookup(nil, "Format") != nil || set.Lookup(nil, "Error") != nil {
+		return nil
+	}
+	sel := set.Lookup(nil, "String")
+	if sel == nil || sel.Kind() != types.MethodVal || sel.Indirect() || len(sel.Index()) != 1 {
+		return nil
+	}
+	f, ok := sel.Obj().(*types.Func)
+	if !ok || f.Pkg() != n.Obj().Pkg() || plan.value.bodies[f.Origin()].op != fvrText {
+		return nil
+	}
+	sig := f.Type().(*types.Signature)
+	if sig.Recv() == nil || !types.Identical(sig.Recv().Type(), n) || sig.Variadic() ||
+		sig.Params().Len() != 0 || sig.Results().Len() != 1 || sig.Results().At(0).Name() != "" ||
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
+		return nil
+	}
+	decl := plan.methods[f.Origin()]
+	if decl == nil || e.c.mutableRecordMethods[decl] != plan {
+		return nil
+	}
+	file := e.c.fs.File(decl.Pos())
+	if file == nil || strings.HasSuffix(file.Name(), "_test.go") {
+		return nil
+	}
+	if decl.Doc != nil {
+		for _, comment := range decl.Doc.List {
+			if strings.HasPrefix(comment.Text, "//go:") {
+				return nil
+			}
+		}
+	}
+	return f
+}
+
 func (e Emitter) staticValueStringer(typ types.Type, active map[*types.Func]bool, callerProduction bool) staticStringerProof {
 	n, ok := types.Unalias(typ).(*types.Named)
 	if !ok || len(active) >= staticStringerMaxDepth {

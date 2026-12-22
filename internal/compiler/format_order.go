@@ -33,6 +33,7 @@ func fixedBinary64Verb(f string, at int) (end, precision int, issue string) {
 type formatDirective struct {
 	plainUnicode bool
 	plainDecimal bool
+	bareValue    bool
 	spacedHex bool
 	end, precision         int
 	verb                   byte
@@ -147,7 +148,8 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	if !strings.ContainsRune("%cdsqvtf", rune(f[end])) {
 		return formatDirective{}, "unsupported format verb (supported: %c, %d, %s, %q, %v in scoped uses, %t, %f/%.Nf, bare %#U and %%)"
 	}
-	return formatDirective{end: end, precision: precision, verb: f[end], plainDecimal: end == at && f[end] == 'd'}, ""
+	return formatDirective{end: end, precision: precision, verb: f[end],
+		plainDecimal: end == at && f[end] == 'd', bareValue: end == at && f[end] == 'v'}, ""
 }
 
 type formatOrder uint8
@@ -226,6 +228,11 @@ func (e Emitter) formatExtension(d formatDirective, t types.Type, diagnostics bo
 			return booleanFormat, nil
 		}
 	case 's', 'v':
+		if diagnostics && d.bareValue {
+			if method := e.finiteValueDiagnosticStringer(t); method != nil {
+				return stringerFormat, method
+			}
+		}
 		if d.verb == 's' || diagnostics {
 			if method := e.staticTestStringer(t); method != nil {
 				return stringerFormat, method

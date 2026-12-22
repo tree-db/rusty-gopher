@@ -19,6 +19,9 @@ func (e Emitter) nestedAnonTestRecord(t types.Type) bool {
 	if !e.test || !ok {
 		return false
 	}
+	if e.c.finiteValueTestRows[r] {
+		return true
+	}
 	for i := 0; i < r.NumFields(); i++ {
 		ft := r.Field(i).Type()
 		if e.testRecordVectorField(ft) != nil {
@@ -89,6 +92,11 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 			rt = e.valueType(ft, n)
 		} else if e.test && e.c.testErrorRows[r] && goError(ft) {
 			hasError = true
+			rt = e.valueType(ft, n)
+		} else if e.test && e.c.finiteValueTestRows[r] && e.c.finiteValueRowField(ft) {
+			// The nested value is an ordinary owned Go copy. Do not reuse
+			// the row's storage as an address of its payload.
+			e.c.usesValueRecordPaths = true
 			rt = e.valueType(ft, n)
 		} else if e.test && e.plainNamedValueRecord(ft) {
 			e.c.usesValueRecordPaths = true
