@@ -57,6 +57,7 @@ func (c *Compiler) collectExampleCopyStringReaders() {
 // any use in deferred, asynchronous or nested code.
 func (e Emitter) planExampleCopyStringReaders(body *ast.BlockStmt) map[*ast.CallExpr]*ast.SelectorExpr {
 	parents := parentNodes(body)
+	scratch := e.planExampleCopyBufferScratch(body, parents)
 	out := map[*ast.CallExpr]*ast.SelectorExpr{}
 	for _, s := range body.List {
 		bind, ok := s.(*ast.AssignStmt)
@@ -93,6 +94,15 @@ func (e Emitter) planExampleCopyStringReaders(body *ast.BlockStmt) map[*ast.Call
 			switch enclosing := parents[host].(type) {
 			case *ast.CallExpr:
 				sink := e.exactExampleCopyStringReader(enclosing, host)
+				if sink == nil && len(enclosing.Args) == 3 {
+					buf, _ := ast.Unparen(enclosing.Args[2]).(*ast.Ident)
+					if buf != nil {
+						v, _ := e.p.Info.Uses[buf].(*types.Var)
+						if scratch[v] > 0 {
+							sink = e.exactExampleCapturedCopy(enclosing, host, "CopyBuffer", 3)
+						}
+					}
+				}
 				if sink != nil && exampleCopyStringResultSite(enclosing, parents) {
 					copies[enclosing] = sink
 					return true
@@ -137,18 +147,25 @@ func (e Emitter) exactExampleStringReaderInit(n *ast.CallExpr, want types.Type) 
 }
 
 func (e Emitter) exactExampleCopyStringReader(n *ast.CallExpr, arg ast.Node) *ast.SelectorExpr {
+	return e.exactExampleCapturedCopy(n, arg, "Copy", 2)
+}
+
+func (e Emitter) exactExampleCapturedCopy(n *ast.CallExpr, arg ast.Node, name string, arity int) *ast.SelectorExpr {
 	fn := e.c.standardImportedFunc(e.p, n)
-	if fn == nil || fn.Pkg().Path() != "io" || fn.Pkg().Scope().Lookup("Copy") != fn ||
-		n.Ellipsis.IsValid() || len(n.Args) != 2 || n.Args[1] != arg {
+	if fn == nil || fn.Pkg().Path() != "io" || fn.Pkg().Scope().Lookup(name) != fn ||
+		n.Ellipsis.IsValid() || len(n.Args) != arity || n.Args[1] != arg {
 		return nil
 	}
 	sig := fn.Type().(*types.Signature)
 	if sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
-		sig.Params().Len() != 2 || sig.Results().Len() != 2 ||
+		sig.Params().Len() != arity || sig.Results().Len() != 2 ||
 		e.readerKind(sig.Params().At(0).Type()) != streamWriter ||
 		e.readerKind(sig.Params().At(1).Type()) != streamReader ||
 		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int64]) ||
 		!goError(sig.Results().At(1).Type()) {
+		return nil
+	}
+	if arity == 3 && !types.Identical(sig.Params().At(2).Type(), types.NewSlice(types.Typ[types.Byte])) {
 		return nil
 	}
 	return e.exactExampleStdout(n.Args[0])
@@ -179,13 +196,26 @@ func (e Emitter) exampleCopyStringReaderCall(n *ast.CallExpr) string {
 	if !e.c.exampleCopyStringReaders[n] {
 		return ""
 	}
+	feature := exampleCopyStringReaderFeature
+	if len(n.Args) == 3 {
+		feature = exampleCopyBufferWriterToFeature
+	}
 	if !e.example {
-		e.reject(n, exampleCopyStringReaderFeature+" requires the selected Example body")
+		e.reject(n, feature+" requires the selected Example body")
 	}
 	if !e.skipPanicOrder {
-		e.checkSiblingTrapOrder(n.Args, exampleCopyStringReaderFeature+" arguments mix calls with potentially trapping operands")
+		e.checkSiblingTrapOrder(n.Args, feature+" arguments mix calls with potentially trapping operands")
 	}
 	e.markStreamIO(stringReader)
+	if len(n.Args) == 3 {
+		// The typed scratch proof establishes the pre-dispatch nonempty
+		// check already. Evaluate the header once, but WriterTo never
+		// consumes its backing store.
+		return "{ let _g_example_copy_source = " + e.eval(n.Args[1], nil) +
+			"; let _g_example_copy_buffer = " + e.eval(n.Args[2], nil) +
+			"; let _g_copied = _g_example_copy_source.copy_to_captured_example_stdout(); " +
+			"let _g_example_copy_error: " + e.errorType() + " = None; (_g_copied, _g_example_copy_error) }"
+	}
 	return "{ let _g_copied = (" + e.eval(n.Args[1], nil) + ").copy_to_captured_example_stdout(); " +
 		"let _g_example_copy_error: " + e.errorType() + " = None; (_g_copied, _g_example_copy_error) }"
 }
