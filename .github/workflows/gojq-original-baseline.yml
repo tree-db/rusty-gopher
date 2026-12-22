@@ -80,12 +80,12 @@ jobs:
         with:
           name: original-gojq-baseline-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: |
-            ${{ runner.temp }/gojq-original-baseline/compiler-build.timing
-            ${{ runner.temp }/gojq-original-baseline/proof/*.json
-            ${{ runner.temp }/gojq-original-baseline/proof/*.stdout
-            ${{ runner.temp }/gojq-original-baseline/proof/*.stderr
-            ${{ runner.temp }/gojq-original-baseline/proof/upstream-LICENSE
-            ${{ runner.temp }/gojq-original-baseline/proof/upstream.go.mod
-            ${{ runner.temp }/gojq-original-baseline/proof/upstream.go.sum
+            ${{ runner.temp }}/gojq-original-baseline/compiler-build.timing
+            ${{ runner.temp }}/gojq-original-baseline/proof/*.json
+            ${{ runner.temp }}/gojq-original-baseline/proof/*.stdout
+            ${{ runner.temp }}/gojq-original-baseline/proof/*.stderr
+            ${{ runner.temp }}/gojq-original-baseline/proof/upstream-LICENSE
+            ${{ runner.temp }}/gojq-original-baseline/proof/upstream.go.mod
+            ${{ runner.temp }}/gojq-original-baseline/proof/upstream.go.sum
           if-no-files-found: error
           retention-days: 10
