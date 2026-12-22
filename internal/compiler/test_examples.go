@@ -542,6 +542,9 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	if c.usesExampleByteSlice {
 		runtime += exampleByteSliceRuntime
 	}
+	if c.usesExampleSignedWidthSlice {
+		runtime += exampleSignedWidthSliceRuntime
+	}
 	c.files["src/go_example.rs"] = []byte(runtime)
 	top.WriteString("#[cfg(test)] mod go_example;\n")
 }
