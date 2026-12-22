@@ -6211,6 +6211,11 @@ func (c *Compiler) emit() {
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
+					if code := e.literalInitBody(d); code != "" {
+						body.WriteString(code)
+						internalNames = append(internalNames, "__rg_literal_init")
+						continue
+					}
 					if fn, ok := p.Info.Defs[d.Name].(*types.Func); ok {
 						if plan := c.zeroFieldWordMethods[fn.Origin()]; plan != nil {
 							body.WriteString(e.emitZeroFieldWordMethod(d, plan))
