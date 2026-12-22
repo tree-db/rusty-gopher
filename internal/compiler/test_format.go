@@ -379,7 +379,11 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			fmt.Fprintf(&b, "crate::go_string::append_test_scalar_rune_quote(&mut _g_error_line, %s); ", y)
 			continue
 		}
-		if diagnostics && d.verb == 'q' && !d.sharp && e.c.runeCtorDiagnostics[x] && testRuneSlice(typ) {
+		if diagnostics && d.verb == 'q' && !d.sharp && testRuneSlice(typ) &&
+			(e.c.runeCtorDiagnostics[x] || (e.localTestRuneSliceRead(x) && e.runeFixtureDiagnostic(n, x))) {
+			if !e.c.runeCtorDiagnostics[x] {
+				e.c.usesSlice = true
+			}
 			e.c.usesRuneCtorQuote = true
 			sliceDisplay = true
 			fmt.Fprintf(&b, "crate::go_string::append_rune_fixture_quote(&mut _g_error_line, &%s); ", y)
