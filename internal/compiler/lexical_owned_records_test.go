@@ -70,6 +70,20 @@ func main() {
 	}
 }
 
+func TestLexicalOwnedByteFieldsUseGoTypeIdentity(t *testing.T) {
+	byteType := types.Universe.Lookup("byte").Type()
+	uint8Type := types.Typ[types.Uint8]
+	for _, scalar := range []types.Type{byteType, uint8Type} {
+		if !lexicalOwnedScalar(scalar) || lexicalOwnedByteArray(types.NewArray(scalar, 3)) == nil {
+			t.Fatalf("exact Go byte type was not admitted: %v", scalar)
+		}
+	}
+	distinct := types.NewNamed(types.NewTypeName(token.NoPos, nil, "DistinctByte", nil), uint8Type, nil)
+	if lexicalOwnedScalar(distinct) || lexicalOwnedByteArray(types.NewArray(distinct, 3)) != nil {
+		t.Fatal("a distinct defined byte-shaped type changed admission")
+	}
+}
+
 func TestLexicalOwnedRecordPreservesUnrelatedRefusals(t *testing.T) {
 	const head = "package main\nfunc main(){ type T struct { v int }; var x T; "
 	for n, tail := range map[string]string{

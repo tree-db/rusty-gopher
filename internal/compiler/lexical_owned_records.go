@@ -51,12 +51,13 @@ func lexicalOwnedOuter(parents map[ast.Node]ast.Node, n ast.Node) ast.Node {
 
 func lexicalOwnedScalar(t types.Type) bool {
 	v, _ := t.(*types.Basic)
-	return v == types.Typ[types.Int] || v == types.Typ[types.Uint8] || v == types.Typ[types.Bool]
+	return v != nil && (v.Kind() == types.Int || v.Kind() == types.Uint8 || v.Kind() == types.Bool)
 }
 
 func lexicalOwnedByteArray(t types.Type) *types.Array {
 	a, _ := t.(*types.Array)
-	if a != nil && a.Elem() == types.Typ[types.Uint8] && a.Len() > 0 && a.Len() <= 32 {
+	// The predeclared byte alias has a distinct types.Basic object.
+	if a != nil && types.Identical(a.Elem(), types.Typ[types.Uint8]) && a.Len() > 0 && a.Len() <= 32 {
 		return a
 	}
 	return nil
