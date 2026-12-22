@@ -2,6 +2,7 @@
 """Run the exact typed startup probe over the unmodified GoJQ command graph."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -144,7 +145,26 @@ def main():
             assert "Error" not in m and m["Sum"] == sums[n, version]
             assert m["GoModSum"] == sums[n, version + "/go.mod"]
             assert Path(m["Dir"]).resolve(strict=True).is_relative_to(work / "modcache")
-        run("module-verify", ["go", "mod", "verify"], donor)
+        # Go's module graph inspects two older transitive go.mod files,
+        # even though those versions are not selected as package code.
+        mod_only = sorted((name, version.removesuffix("/go.mod")) for name, version in sums
+                          if version.endswith("/go.mod") and (name, version.removesuffix("/go.mod")) not in modules)
+        assert len(mod_only) == 2
+        raw, err = run("module-only-metadata", ["go", "list", "-m", "-json", "-mod=readonly",
+                       *(name + "@" + version for name, version in mod_only)], donor, acquisition)
+        meta = list(json_values(raw))
+        assert not err and sorted((m["Path"], m["Version"]) for m in meta) == mod_only
+        for m in meta:
+            name, version = m["Path"], m["Version"]
+            assert "Error" not in m and not m.get("Dir")
+            path = work / "modcache" / "cache" / "download" / name / "@v" / (version + ".mod")
+            assert path.resolve(strict=True) == path and Path(m["GoMod"]) == path
+            body = pin(path)
+            # Go's documented h1 of a lone go.mod (not a module ZIP).
+            digest_line = (sha(body) + "  go.mod\n").encode()
+            checksum = "h1:" + base64.b64encode(hashlib.sha256(digest_line).digest()).decode()
+            assert checksum == sums[name, version + "/go.mod"]
+        assert run("module-verify", ["go", "mod", "verify"], donor) == (b"all modules verified\n", b"")
         assert active_source(donor, listing) == source
         dep_graph, err = run("typed-original-dependencies",
                              ["go", "list", "-deps", "-mod=readonly", "-f",
@@ -161,7 +181,8 @@ def main():
                "command_packages": command_packages})
 
         exe = work / "exact-compiler-test"
-        run("compiler-test-build", ["go", "test", "-c", "-p", "2", "-trimpath", "-o", exe, "./internal/compiler"])
+        run("compiler-test-build", ["go", "test", "-c", "-p", "2", "-trimpath",
+                                     "-tags=gojq_original_registry_qualification", "-o", exe, "./internal/compiler"])
         assert exe.is_file() and not exe.is_symlink() and exe.resolve(strict=True) == exe
         exe_sha = executable_digest(exe)
         runner = env | {"RUSTY_GOPHER_EAGER_GOJQ_SOURCE": str(donor), "GOFLAGS": "-mod=readonly"}

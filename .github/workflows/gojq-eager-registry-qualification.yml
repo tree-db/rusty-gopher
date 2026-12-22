@@ -49,7 +49,7 @@ jobs:
           install -d -m 0700 "$proof"
           printf 'compiler_commit=%s\n' "$GITHUB_SHA" > "$proof/workflow-provenance.txt"
           printf '%s\n' "prepared=yes" >> "$GITHUB_OUTPUT"
-          printf '%s\n' 'b60a39d24cec6d079d039609af6e403ed841915576e010a3d16b361a34f2a6f0  scripts/verify/verify-gojq-eager-registry.py' \
+          printf '%s\n' 'a9a4f23e30f8b7313234412f9995b991243b3795f0d761a1e7ff0d6a16308532  scripts/verify/verify-gojq-eager-registry.py' \
             '9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py' | sha256sum -c -
           timeout --kill-after=15s 540s python3 -IB scripts/verify/verify-gojq-eager-registry.py \
             "$GITHUB_WORKSPACE/.ci-inputs/gojq-v0.12.17" "$proof/probe"
