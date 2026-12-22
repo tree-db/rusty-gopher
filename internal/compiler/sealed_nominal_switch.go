@@ -298,7 +298,11 @@ func (c *Compiler) ordinaryAnyRuntime() []byte {
 	if c.sealedNominal == nil {
 		if len(c.ordinaryAnyCollectionPackages) != 0 {
 			c.usesSlice, c.usesMap = true, true
-			return append(scalarAnyRuntime("Array(crate::go_slice::Slice<ScalarAny>),\nObject(crate::go_map::Map<crate::go_string::Str, ScalarAny>),\nJsonNumber(JsonNumber),\n"), []byte(ordinaryJSONNumberRuntime)...)
+			out := append(scalarAnyRuntime("Array(crate::go_slice::Slice<ScalarAny>),\nObject(crate::go_map::Map<crate::go_string::Str, ScalarAny>),\nJsonNumber(JsonNumber),\n"), []byte(ordinaryJSONNumberRuntime)...)
+			if len(c.ordinaryJSONInt64Calls) != 0 {
+				out = append(out, []byte(ordinaryJSONInt64Runtime)...)
+			}
+			return out
 		}
 		return recursiveScalarAnyRuntime()
 	}
