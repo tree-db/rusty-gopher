@@ -4539,8 +4539,8 @@ jobs:
           path: ${{ runner.temp }}/mds-original-value-evidence/
           retention-days: 14
           if-no-files-found: error
-      - name: Replay six unchanged buffruneio units plus separate rune controls
-        id: replay_original_buffruneio_six
+      - name: Replay seven unchanged buffruneio units plus separate rune controls
+        id: replay_original_buffruneio_seven
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
         timeout-minutes: 9
         shell: bash
@@ -4562,7 +4562,7 @@ jobs:
           boundary_output_sha=7e42d5d7980a0d4f3595e808d3a136f73c5aefd67fca79b9645b79b4973b718e
           cat >"$evidence/replay-helpers.sha256" <<'PINS'
           b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
-          7de2aa6d8302776bcc707857faa807779c6194442189e6af51e17ac6ddba0a68  scripts/verify/verify-buffruneio-original.py
+          f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
           d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
@@ -4571,7 +4571,7 @@ jobs:
           PINS
           printf 'run=%s\nattempt=%s\nscope=%s\nupstream_commit=%s\nupstream_tree=%s\n' \
             "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
-            'Six of twelve original buffruneio unit tests; six original units and three benchmarks excluded. Separate rune-quote observer and authored buffered-rune control.' \
+            'Seven of twelve original buffruneio unit tests; five original units and three benchmarks excluded. Separate rune-quote observer and authored buffered-rune control.' \
             "$donor_commit" "$donor_tree" >"$evidence/PROVENANCE.txt"
           printf 'authored_rune_control_source_sha256=%s\nauthored_rune_control_stdout_sha256=%s\n' \
             "$boundary_source_sha" "$boundary_output_sha" >>"$evidence/PROVENANCE.txt"
@@ -4648,7 +4648,7 @@ jobs:
                 *)
                   if [[ "$rel" =~ ^\./rust-original/go2rust-external-init-data/[0-9a-f]{64}\.bin$ ]]; then
                     [[ "$(stat -c '%s' -- "$rel")" -le 262144 ]] || exit 1
-                  elif [[ ! "$rel" =~ ^\./(go-upstream(-build)?|translate|rust-primary-(debug|release)(-build|-list|-Test(Forget|ForgetEmpty|MultipleEOF|Peek|PeekEmpty|ReadString))|quote-(go|rust)-observer(-build)?|rune-boundary-(go(-build)?|translate|rust-(debug|release)(-build)?))\.(stdout|stderr|exit-status)$ ]]; then
+                  elif [[ ! "$rel" =~ ^\./(go-upstream(-build)?|translate|rust-primary-(debug|release)(-build|-list|-Test(Forget|ForgetEmpty|MultipleEOF|Peek|PeekEmpty|PeekLarge|ReadString))|quote-(go|rust)-observer(-build)?|rune-boundary-(go(-build)?|translate|rust-(debug|release)(-build)?))\.(stdout|stderr|exit-status)$ ]]; then
                     exit 1
                   fi
                   ;;
@@ -4690,7 +4690,7 @@ jobs:
             for profile in debug release; do
               cmp -s -- "$evidence/replay/rune-boundary-go.stdout" \
                 "$evidence/replay/rune-boundary-rust-$profile.stdout" || keeper_rc=1
-              for name in TestForget TestForgetEmpty TestMultipleEOF TestPeek TestPeekEmpty TestReadString; do
+              for name in TestForget TestForgetEmpty TestMultipleEOF TestPeek TestPeekEmpty TestPeekLarge TestReadString; do
                 labels+=("rust-primary-$profile-$name")
               done
             done
@@ -4718,10 +4718,10 @@ jobs:
           if (( rc != 0 )); then exit "$rc"; fi
           exit "$keeper_rc"
       - name: Archive bounded buffruneio original sources and scoped direct proof streams
-        if: ${{ !cancelled() && steps.replay_original_buffruneio_six.outputs.archive == 'yes' }}
+        if: ${{ !cancelled() && steps.replay_original_buffruneio_seven.outputs.archive == 'yes' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: original-buffruneio-six-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: original-buffruneio-seven-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/original-buffruneio-evidence/
           retention-days: 14
           if-no-files-found: error
