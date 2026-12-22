@@ -26,6 +26,9 @@ var jsonV1RecordRuntime []byte
 //go:embed runtime/json_v1_numbered_stream_extension.rs
 var jsonV1NumberedRuntime []byte
 
+//go:embed runtime/json_v1_numbered_owned_pull.rs
+var jsonV1NumberedOwnedPullRuntime []byte
+
 type jsonV1RecordExample struct {
 	input string
 	names []string
@@ -432,7 +435,9 @@ func (c *Compiler) emitJSONV1RecordRuntime(top *strings.Builder) {
 	c.files["go2rust-json-v1-records-profile.json"] = append(stamp, '\n')
 	if numbered {
 		top.WriteString("mod go_json_v1_stream;\n")
-		c.files["src/go_json_v1_stream.rs"] = c.jsonV1NumberedRuntimeForSource(top, append(append([]byte(nil), jsonV1RecordRuntime...), jsonV1NumberedRuntime...))
+		runtime := c.jsonV1NumberedRuntimeForSource(top, append(append([]byte(nil), jsonV1RecordRuntime...), jsonV1NumberedRuntime...))
+		if len(c.jsonV1PullNodes) != 0 { runtime = append(runtime, jsonV1NumberedOwnedPullRuntime...) }
+		c.files["src/go_json_v1_stream.rs"] = runtime
 	} else {
 		top.WriteString("#[cfg(test)] mod go_json_v1_stream;\n")
 		c.files["src/go_json_v1_stream.rs"] = jsonV1RecordRuntime
