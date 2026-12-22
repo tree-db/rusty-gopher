@@ -11,6 +11,7 @@ default channels
 default closures
 default constants
 default custom-errors
+default embed-directive
 default enums
 default errors
 default file-paths
