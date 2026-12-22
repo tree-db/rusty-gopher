@@ -68,6 +68,7 @@ on:
       - 'scripts/verify/verify-stock-sort-search.py'
       - 'scripts/verify/verify-stock-slices-repeat.py'
       - 'scripts/verify/verify-stock-sort-search-ints.py'
+      - 'scripts/verify/verify-stock-big-int.py'
       - 'scripts/verify/verify-stock-slices-append-seq.py'
       - 'scripts/verify/verify-stock-slices-collect.py'
       - 'scripts/verify/verify-stock-slices-signed-example.py'
@@ -113,6 +114,10 @@ on:
         default: false
       stock_json_v1_record_stream:
         description: Replay unchanged encoding/json.ExampleDecoder and separate live refill/Unicode witness
+        type: boolean
+        default: false
+      stock_big_int_example:
+        description: Replay unchanged math/big.ExampleInt_SetString and a separate direct alias witness
         type: boolean
         default: false
 permissions:
@@ -1498,6 +1503,32 @@ jobs:
         with:
           name: official-stock-json-v1-record-stream-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-json-v1-record-stream-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify unchanged big.Int SetString Example and a separate signed alias witness
+        id: qualify_stock_big_int_example
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref == 'coverage/stock-big-int-example' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_big_int_example)) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/official-stock-big-int-example"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -- "$root"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$root/provenance.txt"
+          timeout --signal=TERM --kill-after=5s 330s python3 -IB scripts/verify/verify-stock-big-int.py \
+            --binary "$compiler" --evidence "$root/replay"
+      - name: Archive bounded stock big.Int Example and signed alias witness evidence
+        if: ${{ !cancelled() && (steps.qualify_stock_big_int_example.outcome == 'success' || steps.qualify_stock_big_int_example.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-big-int-example-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-big-int-example/
           retention-days: 14
           if-no-files-found: error
 
