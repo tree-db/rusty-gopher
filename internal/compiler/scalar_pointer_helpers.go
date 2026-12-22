@@ -93,6 +93,30 @@ func pointerHelperZeroCall(p *Package, x ast.Expr, elem *types.TypeParam) bool {
 	return false
 }
 
+// A zero variable can be declared in the nil branch and returned directly.
+// Reuse the same zero-value lowering as an already admitted zero helper.
+func pointerHelperZeroLocal(p *Package, body []ast.Stmt, elem *types.TypeParam) bool {
+	if len(body) != 2 {
+		return false
+	}
+	stmt, _ := body[0].(*ast.DeclStmt)
+	if stmt == nil {
+		return false
+	}
+	decl, _ := stmt.Decl.(*ast.GenDecl)
+	if decl == nil || decl.Tok != token.VAR || len(decl.Specs) != 1 {
+		return false
+	}
+	spec, _ := decl.Specs[0].(*ast.ValueSpec)
+	if spec == nil || len(spec.Names) != 1 || len(spec.Values) != 0 || spec.Type == nil ||
+		!types.Identical(p.Info.TypeOf(spec.Type), elem) {
+		return false
+	}
+	local, _ := p.Info.Defs[spec.Names[0]].(*types.Var)
+	return local != nil && local.Name() != "_" && local.Type() == elem &&
+		pointerHelperObject(p, pointerHelperReturn(body[1]), local)
+}
+
 // Match complete typed bodies, regardless of function or variable spelling.
 // Only nil/borrowed scalar reads, eager scalar fallback, and independently
 // owned copies are admitted, never interior addresses or mutable borrows.
@@ -109,7 +133,7 @@ func scalarPointerHelperDecl(p *Package, f *ast.FuncDecl, sig *types.Signature) 
 		return 0
 	}
 	check, ok := f.Body.List[0].(*ast.IfStmt)
-	if !ok || check.Init != nil || check.Else != nil || len(check.Body.List) != 1 {
+	if !ok || check.Init != nil || check.Else != nil || len(check.Body.List) < 1 || len(check.Body.List) > 2 {
 		return 0
 	}
 	isNil := types.Universe.Lookup("nil")
@@ -119,14 +143,19 @@ func scalarPointerHelperDecl(p *Package, f *ast.FuncDecl, sig *types.Signature) 
 			pointerHelperObject(p, cond.Y, owner) && pointerHelperObject(p, cond.X, isNil)) {
 		return 0
 	}
-	fallback := pointerHelperReturn(check.Body.List[0])
+	var fallback ast.Expr
+	if len(check.Body.List) == 1 {
+		fallback = pointerHelperReturn(check.Body.List[0])
+	}
 	result := sig.Results().At(0).Type()
 	if result == tp && len(f.Body.List) == 2 &&
 		pointerHelperDeref(p, pointerHelperReturn(f.Body.List[1]), owner) {
-		if sig.Params().Len() == 1 && pointerHelperZeroCall(p, fallback, tp) {
+		if sig.Params().Len() == 1 &&
+			((fallback != nil && pointerHelperZeroCall(p, fallback, tp)) ||
+				pointerHelperZeroLocal(p, check.Body.List, tp)) {
 			return scalarPointerZero
 		}
-		if sig.Params().Len() == 2 {
+		if sig.Params().Len() == 2 && fallback != nil {
 			value := sig.Params().At(1)
 			if value.Type() == tp && value.Name() != "_" && pointerHelperObject(p, fallback, value) {
 				return scalarPointerFallback
@@ -162,9 +191,10 @@ func (c *Compiler) bindScalarPointerHelper(p *Package, call *ast.CallExpr, id *a
 		scalarPointerElem(sig.Params().At(0).Type()) == nil {
 		c.bad(id.Pos(), "unsupported", scalarPointerHelperFeature+" require exact builtin scalar pointees")
 	}
-	// The first scope does not change lexical evaluation of an effectful
-	// sibling or an addressable scalar's late load in an ordinary Go call.
-	if decl.scalarPointer == scalarPointerFallback && p.Info.Types[call.Args[1]].Value == nil {
+	// Stage the fallback eagerly. Beyond a constant, only two direct
+	// non-indirect fields on the same read-only test row are admitted.
+	if decl.scalarPointer == scalarPointerFallback && p.Info.Types[call.Args[1]].Value == nil &&
+		!c.stableScalarPointerTestFallback(p, call) {
 		c.bad(call.Args[1].Pos(), "unsupported", scalarPointerHelperFeature+" require a constant scalar fallback")
 	}
 	c.genericCalls[call] = &genericSpec{

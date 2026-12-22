@@ -46,6 +46,7 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 	var locals []localParam
 	hasSlice := false
 	hasError := false
+	hasScalarPointer := false
 	for i := 0; i < r.NumFields(); i++ {
 		f := r.Field(i)
 		if f.Embedded() || f.Name() == "_" || r.Tag(i) != "" {
@@ -83,6 +84,9 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 		} else if named, ok := ft.(*types.Named); e.test && ok && e.c.checkPlainRecord(named, false) {
 			// Named flat test records keep their exact Go identity.
 			rt = e.valueType(named, n)
+		} else if e.test && e.c.scalarPointerTestRows[r] && scalarPointerElem(ft) == types.Typ[types.String] {
+			hasScalarPointer = true
+			rt = e.valueType(ft, n)
 		} else if e.test && e.c.testErrorRows[r] && goError(ft) {
 			hasError = true
 			rt = e.valueType(ft, n)
@@ -110,7 +114,8 @@ func (e Emitter) anonRecord(r *types.Struct, n ast.Node) string {
 	}
 	id := fmt.Sprintf("Anon_%x", sha256.Sum256(key))
 	traits := "Clone, Debug, Default, PartialEq"
-	if hasSlice || hasError {
+	if hasSlice || hasError || hasScalarPointer {
+		// Checked pointer rows are only read as fields, never compared as records.
 		// Slice rows are not comparable; error rows use Go identity, not Rust derive.
 		traits = "Clone, Debug, Default"
 	} else if !hasFloatField(r) {
