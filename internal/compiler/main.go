@@ -3557,6 +3557,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						adapter = "strings_has_prefix"
 						e.c.usesStringPrefix = true
 					case "math/bits.Len64":
+						fn, _ := info.Uses[sel.Sel].(*types.Func)
+						if !e.exactBitsLen64Call(n, fn) {
+							e.reject(n, "wrong typed origin or call form for bits.Len64 adapter")
+						}
 						adapter = "bits_len64"
 						e.c.usesBitsLen64 = true
 					case "hash/adler32.Checksum":

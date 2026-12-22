@@ -27,7 +27,7 @@ HELPER_ORDER_PINS = {
     "recursive": "6b754c072d11bb8c208c07fabad2de0334a27e1b0bd0acae5e3c6db9d2757170",
     "opaque": "90a0d2aed29521e4805b17c476f57841a839e56edae01451c367cd333c1775c2",
     "detached": "9f5816ebe94a5b0ab398ba9eddebd989fc13f30aade02a9a3793c16e50f60c71",
-    "unrelated-stock": "21ba97ed9b9d5a1c890729c5df98979063ed651299b703d2b8632cd600f8259c",
+    "unrelated-stock": "06bdd8258c805142ad6bebb1fff8f24e102d19a672df0ca827b2e659829dedd8",
 }
 NOTICE = "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
 MAX_FILES, MAX_ONE, MAX_TOTAL = 160, 1024 * 1024, 6 * 1024 * 1024

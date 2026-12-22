@@ -265,10 +265,25 @@ func sink(n int, r *strings.Reader) {
 	if n != 1 || count != 1 || err != nil || b[0] != 120 { panic("unexpected constructor") }
 }
 
+func readerOnly() int {
+	r := strings.NewReader("abc")
+	b := make([]byte, 1)
+	n, err := r.Read(b)
+	if n != 1 || err != nil || b[0] != 97 { panic("Read changed") }
+	n, err = r.ReadAt(b, 2)
+	if n != 1 || err != nil || b[0] != 99 { panic("ReadAt changed") }
+	n, err = r.Read(b)
+	if n != 1 || err != nil || b[0] != 98 { panic("ReadAt moved the cursor") }
+	return n
+}
+func checkCount(a, b int) {
+	if a != 1 || b != 1 { panic("unexpected count") }
+}
 func main() {
 	if detached() != 1 { panic("unexpected position") }
 	z := 1
 	sink(1/z, strings.NewReader("x"))
+	checkCount(1/z, readerOnly())
 }
 """,
 }

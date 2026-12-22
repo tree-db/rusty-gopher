@@ -75,19 +75,21 @@ func (e Emitter) stringReaderSeekOrderOperands(group []ast.Expr) bool {
 }
 
 func unknownMayReachStringReaderSeek(e Emitter, call *ast.CallExpr, f *types.Func) bool {
-	// The exact, pinned constructor has no callback or Seek. Exempt only a
-	// direct stock call; its argument subtree is still checked. A function
-	// value, method dispatcher or other unproved callee stays conservative.
-	if f == nil || f.Name() != "NewReader" || f.Pkg() == nil || f.Pkg().Path() != "strings" ||
-		e.c.standardImportedFunc(e.p, call) != f || f.Pkg().Scope().Lookup(f.Name()) != f ||
-		!e.c.stockStringByte || !e.c.stockRegularReadIO {
-		return true
+	// A proved callback-free call can still be the feature we seek.
+	return e.exactStringReaderSeek(call, f) || !e.stockCallCannotReenterGo(call, f)
+}
+
+// The emitter and reentry proof share precisely the supported method family.
+func stringReaderMethodLowering(f *types.Func) string {
+	switch f.Name() {
+	case "Read":
+		return "read"
+	case "ReadAt":
+		return "read_at"
+	case "Seek":
+		return "seek"
 	}
-	sig := f.Type().(*types.Signature)
-	return sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
-		sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
-		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.String]) ||
-		e.readerKind(sig.Results().At(0).Type()) != stringReader
+	return ""
 }
 
 func (c *Compiler) checkStringReaderSeekSources() {

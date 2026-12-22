@@ -173,13 +173,12 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 			"WriteString": "write_string", "WriteRune": "write_rune", "Len": "len"}[sig.Name()]
 	case stringReader:
 		pkg = "strings"
-		method = map[string]string{"Read": "read", "ReadAt": "read_at"}[sig.Name()]
-		if sig.Name() == "Seek" {
+		method = stringReaderMethodLowering(sig)
+		if method == "seek" {
 			if !e.exactStringReaderSeek(call, sig) || !e.c.literalNumericProfile() {
 				e.reject(call, stringReaderSeekFeature+" requires the exact stock direct method on Go 1.26.3 linux/amd64 v1")
 			}
 			e.c.usesStringReaderSeek = true
-			method = "seek"
 		}
 	default:
 		return "", false
