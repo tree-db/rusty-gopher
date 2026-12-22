@@ -408,7 +408,8 @@ func (e Emitter) emitEagerLiteralValue(v *eagerLiteralValue) string {
 // This representation is for the separately checked record group, not every
 // Go record. Clone copies Go fields (header copy for slices and handles),
 // Default produces Go zero fields. Keep ordinary Debug for containing Rust
-// value records and structural Eq only when all Go fields are scalars.
+// value records. For comparable records, pointer fields must compare
+// Go slot identity instead of Rust structural equality.
 func (e Emitter) emitEagerLiteralRecordType(n *types.Named, decl *ast.TypeSpec) string {
 	r := n.Underlying().(*types.Struct)
 	vis := "pub"
@@ -417,14 +418,31 @@ func (e Emitter) emitEagerLiteralRecordType(n *types.Named, decl *ast.TypeSpec) 
 	}
 	var b strings.Builder
 	traits := "Clone, Debug, Default"
-	scalars := true
-	for i := 0; i < r.NumFields(); i++ {
-		scalars = scalars && eagerLiteralScalar(r.Field(i).Type()) != nil
+	comparable := types.Comparable(n)
+	var equal []string
+	hasPointer := false
+	if comparable {
+		for i := 0; i < r.NumFields(); i++ {
+			f := r.Field(i)
+			owner := name(f.Name())
+			switch {
+			case eagerLiteralScalar(f.Type()) != nil:
+				equal = append(equal, "self."+owner+" == other."+owner)
+			default:
+				p, _ := types.Unalias(f.Type()).(*types.Pointer)
+				if p == nil || e.c.eagerStartupRecord(p.Elem()) == nil {
+					e.reject(decl, "comparable eager record lost its scalar or owned pointer field")
+				}
+				hasPointer = true
+				equal = append(equal, "self."+owner+".same_scalar_slot(&other."+owner+")")
+			}
+		}
+		if !hasPointer {
+			traits += ", PartialEq, Eq"
+		}
 	}
-	if scalars && types.Comparable(n) {
-		traits += ", PartialEq, Eq"
-	}
-	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", traits, vis, name(n.Obj().Name()))
+	typeName := name(n.Obj().Name())
+	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", traits, vis, typeName)
 	for i := 0; i < r.NumFields(); i++ {
 		field := r.Field(i)
 		vis := "pub(crate)"
@@ -434,6 +452,12 @@ func (e Emitter) emitEagerLiteralRecordType(n *types.Named, decl *ast.TypeSpec) 
 		fmt.Fprintf(&b, "%s %s: %s,\n", vis, name(field.Name()), e.eagerLiteralStorageType(field.Type(), decl))
 	}
 	b.WriteString("}\n")
+	if hasPointer {
+		e.c.usesPtr, e.c.usesScalarPointerIdentity = true, true
+		fmt.Fprintf(&b, "impl PartialEq for %s {\n    fn eq(&self, other: &Self) -> bool { %s }\n}\n",
+			typeName, strings.Join(equal, " && "))
+		fmt.Fprintf(&b, "impl Eq for %s {}\n", typeName)
+	}
 	return b.String()
 }
 

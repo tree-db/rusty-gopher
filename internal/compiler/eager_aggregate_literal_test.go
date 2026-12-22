@@ -169,6 +169,7 @@ type Edge struct {
 }
 
 type Holder struct { N Node }
+type Frame struct { E Edge }
 type Scalar struct { Value int }
 
 var registry map[string][]*Node
@@ -207,6 +208,12 @@ func main() {
 	first := records["first"]
 	second := records["second"]
 	println(*first == *second, first != second)
+	leftFrame := Frame{E: Edge{Next: selected}}
+	aliasFrame := Frame{E: Edge{Next: alias}}
+	distinctFrame := Frame{E: Edge{Next: distinct}}
+	var zeroFrame Frame
+	var anotherZero Frame
+	println(leftFrame == aliasFrame, leftFrame != distinctFrame, zeroFrame == anotherZero, leftFrame != zeroFrame)
 	var holder Holder
 	_ = holder
 }
@@ -248,6 +255,8 @@ func TestEagerRegistryProductionUsesCheckedSlotsAndBothReads(t *testing.T) {
 		"#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub struct g_Scalar {",
 		"#[derive(Clone, Debug, Default)]\npub struct g_Node {",
 		"#[derive(Clone, Debug, Default)]\npub struct g_Holder {",
+		"#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub struct g_Frame {",
+		"impl PartialEq for g_Edge", "self.g_Next.same_scalar_slot(&other.g_Next)",
 		".same_scalar_slot(", "pub(crate) fn __rg_scalar_init_1()",
 	} {
 		if !strings.Contains(port, required) {

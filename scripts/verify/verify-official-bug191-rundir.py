@@ -219,6 +219,7 @@ type Edge struct {
 }
 
 type Holder struct { N Node }
+type Frame struct { E Edge }
 type Scalar struct { Value int }
 
 var registry map[string][]*Node
@@ -257,11 +258,17 @@ func main() {
 	first := records["first"]
 	second := records["second"]
 	println(*first == *second, first != second)
+	leftFrame := Frame{E: Edge{Next: selected}}
+	aliasFrame := Frame{E: Edge{Next: alias}}
+	distinctFrame := Frame{E: Edge{Next: distinct}}
+	var zeroFrame Frame
+	var anotherZero Frame
+	println(leftFrame == aliasFrame, leftFrame != distinctFrame, zeroFrame == anotherZero, leftFrame != zeroFrame)
 	var holder Holder
 	_ = holder
 }
 '''
-CONTROL_WANT = b"true true true false false true true\n19\n1\ntrue true true\ntrue true\n"
+CONTROL_WANT = b"true true true false false true true\n19\n1\ntrue true true\ntrue true\ntrue true true true\n"
 CONTROL_MODULE = "example.invalid/eager-registry-witness"
 
 
@@ -303,11 +310,12 @@ def qualify_aggregate_control(cap, work, evidence, cli, go, host, rust, direct):
     assert f"fn main() {{ __rg_init_closed_package(); crate::{group_id}::g_main(); }}" in flow
     physical = frozen[group.parts].decode().splitlines()
     assert physical[0] == f'#[path="../../ported/main.rs"] mod {unit};'
-    assert physical[1] == f"pub use {unit}::{{g_Node,g_Edge,g_Holder,g_Scalar,g_main}};"
+    assert physical[1] == f"pub use {unit}::{{g_Node,g_Edge,g_Holder,g_Frame,g_Scalar,g_main}};"
     assert physical[2] == (f"pub(crate) use {unit}::{{_rg_init_global_g_registry as g_registry,"
                            "_rg_init_global_g_records as g_records,__rg_scalar_init_0,__rg_scalar_init_1};")
     assert all(rust_src.count(f"pub(crate) fn __rg_scalar_init_{i}() {{".encode()) == 1 for i in range(2))
-    assert rust_src.count(b".same_scalar_slot(") == 3
+    assert rust_src.count(b".same_scalar_slot(") == 4
+    assert b"impl PartialEq for g_Edge" in rust_src and b"self.g_Next.same_scalar_slot(&other.g_Next)" in rust_src
     assert rust_src.count(b".get_ok(&(") == 4 and rust_src.count(b".keys_at_range_start()") == 1
     assert b"crate::go_ptr::Ptr<" in rust_src and b">::literal(vec![])" in rust_src and b">::default()" in rust_src
     manifest = json.loads(frozen[("go2rust-manifest.json",)])
