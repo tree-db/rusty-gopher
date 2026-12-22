@@ -19,6 +19,7 @@ on:
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
       - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/verify-stock-gcc65755-typed-struct-metadata.py'
       - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
       - 'scripts/verify/verify-stock-deferprint.py'
       - 'scripts/verify/verify-stock-maps-equal.py'
@@ -52,6 +53,7 @@ on:
       - 'scripts/verify/verify-stock-typeparam-map.py'
       - 'scripts/verify/verify-stock-sync-once.py'
       - 'scripts/verify/verify-stock-typeparam-mapimp.py'
+      - 'scripts/verify/verify-official-ddd2-rundir.py'
       - 'scripts/verify/verify-stock-typeparam-issue48462.py'
       - 'scripts/verify/verify-official-issue51423-library.py'
       - 'scripts/verify/verify-method-expression-init.sh'
@@ -95,6 +97,10 @@ on:
         default: escape3
       stock_read_at_least:
         description: Replay the separate stock io.ExampleReadAtLeast scope
+        type: boolean
+        default: false
+      stock_gcc65755_metadata:
+        description: Replay unchanged gcc65755.go and a separate typed struct tag control
         type: boolean
         default: false
 permissions:
@@ -1229,6 +1235,105 @@ jobs:
         with:
           name: official-stock-io-read-at-least-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-io-read-at-least-evidence/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged official two-package ddd2 variadics
+        id: qualify_official_ddd2_rundir
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-ddd2-rundir"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
+              scripts/verify/verify-official-ddd2-rundir.py "$compiler" "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler unavailable; no ddd2 replay attempted.' >"$evidence/blocked.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive bounded original ddd2 package-graph receipts
+        if: ${{ !cancelled() && (steps.qualify_official_ddd2_rundir.outcome == 'success' || steps.qualify_official_ddd2_rundir.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-ddd2-rundir-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-ddd2-rundir/
+          retention-days: 14
+          if-no-files-found: error
+
+
+      - name: Qualify original gcc65755 reflection metadata and independent tag values
+        id: qualify_stock_gcc65755_metadata
+        if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.stock_gcc65755_metadata) || (github.event_name == 'pull_request' && github.head_ref == 'coverage/official-gcc65755-typed-struct-metadata' && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/official-stock-gcc65755-metadata"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$out"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          printf 'commit=%s\ntree=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged gcc65755.go and separate typed tags; no fixed cohort change\n' \
+            "$revision" "$tree" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$out/PROVENANCE.txt"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          printf 'compiler_sha256=%s\n' "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" >>"$out/PROVENANCE.txt"
+          driver="$(mktemp -d -- "$RUNNER_TEMP/gcc65755-driver.XXXXXX")"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB \
+            scripts/verify/verify-stock-gcc65755-typed-struct-metadata.py "$compiler" "$out/replay" \
+            >"$driver/stdout" 2>"$driver/stderr" || rc=$?
+          printf '%s\n' "$rc" >"$out/driver.status"
+          keeper_rc=0
+          python3 -IB - "$driver" "$out" <<'PY' || keeper_rc=$?
+          import os, stat, sys
+          from pathlib import Path
+
+          private, out = map(Path, sys.argv[1:])
+          omitted = []
+          for key in ("stdout", "stderr"):
+              source = private / key
+              flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+              with os.fdopen(os.open(source, flags), "rb") as handle:
+                  pre = os.fstat(handle.fileno())
+                  identity = lambda s: (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_mode, s.st_nlink)
+                  if not stat.S_ISREG(pre.st_mode) or pre.st_nlink != 1 or pre.st_size > 131072:
+                      omitted.append(key)
+                      continue
+                  data = handle.read(131073)
+                  if len(data) != pre.st_size or identity(pre) != identity(os.fstat(handle.fileno())):
+                      omitted.append(key)
+                      continue
+              with (out / ("driver." + key)).open("xb") as dest:
+                  if dest.write(data) != len(data):
+                      raise OSError("short driver evidence write")
+          if omitted:
+              (out / "driver.omitted").write_text("\n".join(omitted) + "\n", encoding="ascii")
+              raise SystemExit("driver retention bounds exceeded")
+          PY
+          exit "$(( rc != 0 ? rc : keeper_rc ))"
+      - name: Archive gcc65755 original and separate tag evidence
+        if: ${{ !cancelled() && (steps.qualify_stock_gcc65755_metadata.outcome == 'success' || steps.qualify_stock_gcc65755_metadata.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-gcc65755-metadata-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-gcc65755-metadata/
           retention-days: 14
           if-no-files-found: error
 
