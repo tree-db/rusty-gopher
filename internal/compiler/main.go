@@ -1712,6 +1712,9 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 	}
 	if _, nested := q.Elem().(*types.Slice); nested {
 		e.sliceType(q.Elem(), n)
+	} else if e.eagerStartupSlice(q) {
+		// Each element is an existing Ptr handle of a checked startup
+		// record. The ordinary Slice header still owns the visible view.
 	} else if e.localConstStringRows && constStringArrayRows(q) != nil {
 		// Preflight restricts these value arrays to unaliased literal test tables.
 	} else if record := e.sliceRecord(q.Elem(), n); record != nil {
@@ -1928,6 +1931,12 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if n := e.c.eagerStartupRecordDecl(e.p.Info.Defs[a.Name]); n != nil {
+		if e.recursiveRecord(n) != nil {
+			e.reject(a, "checked eager record conflicts with an existing recursive representation")
+		}
+		return e.emitEagerLiteralRecordType(n, a)
+	}
 	if decl := e.closedBinaryNamedDecl(a); decl != "" {
 		return decl
 	}
@@ -2308,6 +2317,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if p := e.c.checkedEagerRegistryStartup(); p != nil {
+			if code := e.emitEagerRegistryLookup(p.lookups[n], n); code != "" {
+				return code
+			}
+		}
 		if b := e.borrowedByteRead; b != nil && b.index == n {
 			return "(" + e.object(b.view, b.view.Name()) + ").get(" + e.index(n.Index) + ")"
 		}
@@ -4599,6 +4613,12 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 			bind(n.Key, types.Typ[types.Int], "_gri")
 		}
 		bind(at, direct.slice.Elem(), "_grvalue")
+	} else if p := e.c.checkedEagerRegistryStartup(); p != nil && p.ranges[n] != nil {
+		r := p.ranges[n]
+		m := types.Unalias(r.binding.Type()).(*types.Map)
+		b.WriteString(e.emitEagerRegistryRangeHead(r, n, label))
+		bind(n.Key, m.Key(), "_gri")
+		bind(n.Value, m.Elem(), "_grvalue")
 	} else if m, ordered := e.c.sortedMapKeyRange(e.p, n.X); ordered {
 		key, builtin := m.Key().(*types.Basic)
 		if !builtin || !genericScalar(key) || key.Info()&(types.IsInteger|types.IsString) == 0 {
@@ -6312,6 +6332,11 @@ func (c *Compiler) emit() {
 						internalNames = append(internalNames, "__rg_literal_init")
 						continue
 					}
+					if code, symbol := e.explicitScalarInitBody(d); code != "" {
+						body.WriteString(code)
+						internalNames = append(internalNames, symbol)
+						continue
+					}
 					if plan := c.boundedSignalFieldPlan; plan != nil && d == plan.method {
 						body.WriteString(plan.methodRust(e))
 						continue
@@ -6491,6 +6516,9 @@ func (c *Compiler) emit() {
 							    continue
 							}
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
+								if init := c.closedPackageInit; init != nil && init.scalarInitTasks != nil && init.scalarInitTasks.dotImports[im] {
+									continue
+								}
 								if test && p.externalSelfDotImport(im) {
 									continue
 								}
@@ -6561,7 +6589,7 @@ func (c *Compiler) emit() {
 							switch {
 							case !a.Name.IsExported() && e.stringBuilderAlias(t):
 								privateNames = append(privateNames, name(a.Name.Name))
-							case c.privateRecordType(t):
+							case c.privateRecordType(t) || !a.Name.IsExported() && c.eagerStartupRecordDecl(p.Info.Defs[a.Name]) != nil:
 								internalNames = append(internalNames, name(a.Name.Name))
 							default:
 								names = append(names, name(a.Name.Name))

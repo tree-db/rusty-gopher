@@ -1,0 +1,64 @@
+name: Original GoJQ eager registry qualification
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/gojq-eager-registry-qualification.yml
+      - internal/compiler/**
+      - scripts/verify/verify-gojq-eager-registry.py
+      - scripts/verify/verify-stock-immediate-fresh-receiver.py
+      - scripts/verify/verify-gbe-original-builtins.py
+      - scripts/verify/verify-stock-slices-index.py
+      - go.mod
+  workflow_dispatch:
+    inputs:
+      original_gojq_eager_registry:
+        description: Run the named native GoJQ registry probe on the pinned original checkout
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  original-registry:
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'coverage/official-bug191-explicit-scalar-init') || (github.event_name == 'workflow_dispatch' && inputs.original_gojq_eager_registry) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check out the complete unchanged GoJQ v0.12.17 source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: itchyny/gojq
+          ref: f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b
+          path: .ci-inputs/gojq-v0.12.17
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: 1.26.3
+          cache: false
+      - name: Build the native GoJQ command and run its named original-registry typed probe
+        id: original_probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/original-gojq-eager-registry"
+          install -d -m 0700 "$proof"
+          printf 'compiler_commit=%s\n' "$GITHUB_SHA" > "$proof/workflow-provenance.txt"
+          printf '%s\n' "prepared=yes" >> "$GITHUB_OUTPUT"
+          printf '%s\n' 'b60a39d24cec6d079d039609af6e403ed841915576e010a3d16b361a34f2a6f0  scripts/verify/verify-gojq-eager-registry.py' \
+            '9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py' | sha256sum -c -
+          timeout --kill-after=15s 540s python3 -IB scripts/verify/verify-gojq-eager-registry.py \
+            "$GITHUB_WORKSPACE/.ci-inputs/gojq-v0.12.17" "$proof/probe"
+          test -s "$proof/probe/receipt.json"
+      - name: Archive bounded original GoJQ native-registry evidence
+        if: ${{ !cancelled() && (steps.original_probe.outcome == 'success' || steps.original_probe.outcome == 'failure') && steps.original_probe.outputs.prepared == 'yes' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-gojq-eager-registry-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-gojq-eager-registry/
+          if-no-files-found: error
+          retention-days: 14

@@ -251,6 +251,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 		decl, symbol := e.closedCommandBoolDecl(v)
 		return decl, symbol, true
 	}
+	if q := e.c.checkedEagerRegistryStartup(); q != nil && q.registries[v] != nil {
+		decl, symbol := e.emitEagerLiteralSlot(q.registries[v])
+		return decl, symbol, true
+	}
 	if e.c.closedInitGlobal(v) {
 		leaf := "_rg_init_global_" + name(v.Name())
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: std::cell::RefCell<%s> = std::cell::RefCell::new(%s); }\n",

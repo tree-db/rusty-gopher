@@ -61,6 +61,7 @@ type closedPackageInitPlan struct {
 	units               []closedPackageInitUnit
 	globals             map[*types.Var]bool
 	methodInitializers  map[*ast.CallExpr]*directScalarMethodExpression
+	scalarInitTasks     *checkedScalarInitTasks
 }
 
 const closedPackageInitFeature = "closed-package-init"
@@ -99,6 +100,16 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 	order := c.closedInitPackageOrder(command)
 	if plan := c.literalInitSequence(order, command, tests, literalProfile); plan != nil {
 		c.closedPackageInit = plan
+		return
+	}
+	if plan := c.planExplicitScalarInit(order, tests, literalProfile); plan != nil {
+		c.closedPackageInit = plan
+		for _, unit := range plan.units {
+			e := Emitter{c: c, p: unit.pkg}
+			for _, f := range unit.pkg.Files {
+				e.checkClosedInitSiblingOrder(f)
+			}
+		}
 		return
 	}
 	plan := &closedPackageInitPlan{stockTestOnly: stockUnit, globals: map[*types.Var]bool{}, testFixtures: map[*types.Var]bool{}}
@@ -581,6 +592,11 @@ func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
 		for _, row := range unit.initializers {
 			if len(row.destinations) != 1 || !c.closedPackageInit.testFixtures[row.destinations[0]] {
 				e.emitClosedPackageInitializer(top, row)
+			}
+		}
+		if p := c.closedPackageInit.scalarInitTasks; p != nil {
+			for _, symbol := range p.packageFns[unit.pkg] {
+				fmt.Fprintf(top, "crate::%s::%s();\n", packageName(unit.pkg.ImportPath), symbol)
 			}
 		}
 	}
