@@ -488,6 +488,8 @@ type Compiler struct {
 	usesTestPackets      bool
 	usesSlice            bool
 	usesSlicesSort       bool
+	usesInlineScalarSortFunc bool
+	usesByteSliceSortFunc    bool
 	usesNamedSortFunc    bool
 	namedSortFuncOrder   bool
 	sortClosureRefs      map[*ast.Ident]*ast.CallExpr

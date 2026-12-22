@@ -77,8 +77,9 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	if f.Name() == "Grow" {
 		return e.slicesGrowCall(n, st, elem), true
 	}
-	if f.Name() == "SortFunc" && e.exactByteSliceSortComparator(n.Args[1], st, elem) {
-		e.c.usesSlicesSort, e.c.usesStd, e.c.usesSlice, e.c.usesBytesLexCompare = true, true, true, true
+	if f.Name() == "SortFunc" && e.exactByteSliceSortComparator(n.Args[0], n.Args[1], st, elem) {
+		e.c.usesSlicesSort, e.c.usesByteSliceSortFunc = true, true
+		e.c.usesStd, e.c.usesSlice, e.c.usesBytesLexCompare = true, true, true
 		return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) +
 			"; crate::go_slices::sort_func(_g_sort_slice, crate::go_std::compare_bytes); }", true
 	}
@@ -130,6 +131,7 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	child.naked, child.loopExit, child.loopNext = "", "", ""
 	child.loopLabels = nil
 	e.c.usesSlicesSort = true
+	e.c.usesInlineScalarSortFunc = e.c.usesInlineScalarSortFunc || !localRecord
 	e.c.usesLocalSortExtension = e.c.usesLocalSortExtension || localRecord
 	ret := types.Typ[types.Int]
 	return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) + "; crate::go_slices::sort_func(_g_sort_slice, |" +
@@ -141,10 +143,14 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 // general slice elements or first-class functions. Supply the same comparison
 // routine as ordinary bytes.Compare to the pinned Go pdqSort control flow;
 // swaps preserve the existing headers, including aliased backing storage.
-func (e Emitter) exactByteSliceSortComparator(x ast.Expr, st, elem types.Type) bool {
+func (e Emitter) exactByteSliceSortComparator(dst, x ast.Expr, st, elem types.Type) bool {
 	bytes := types.NewSlice(types.Typ[types.Uint8])
+	keys := types.NewSlice(bytes)
+	// An explicit generic S can be unnamed while its assignable actual
+	// argument has a distinct named slice type. Check both identities.
 	if e.c.stdlibCallAudit != nil || e.c.pkgs["bytes"] != nil ||
-		!types.Identical(elem, bytes) || !types.Identical(st, types.NewSlice(bytes)) {
+		!types.Identical(elem, bytes) || !types.Identical(st, keys) ||
+		!types.Identical(e.p.Info.TypeOf(dst), keys) {
 		return false
 	}
 	sel, ok := ast.Unparen(x).(*ast.SelectorExpr)
@@ -263,7 +269,12 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	if c.usesSlicesSort {
 		c.slicesSortProfile()
 		rt += slicesSortRuntime
-		stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, inline string/int comparator)")
+		if c.usesInlineScalarSortFunc {
+			stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, inline string/int comparator)")
+		}
+		if c.usesByteSliceSortFunc {
+			stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, [][]byte and direct stock bytes.Compare)")
+		}
 		if c.usesNamedSortFunc {
 			stamp.Provided = append(stamp.Provided, "slices.SortFunc (exact Go 1.26.3, named compiled string/int comparator)")
 		}
