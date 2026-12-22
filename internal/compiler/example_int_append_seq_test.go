@@ -100,14 +100,22 @@ func appendLiteralSeed() {
 			t.Fatalf("expected exactly one seed snapshot and single-value Go heap appends, got %s", got)
 		}
 
-		// An unproved seed in this same ordinary program must not
-		// let the selector or local producer bypass their old gates.
-		typed := info.Types[plan.seed]
-		delete(info.Types, plan.seed)
-		if got := c.checkedExampleIntAppendSeq(p, d); len(got) != 0 {
-			t.Fatal("an unproved seed was admitted")
+		// Removing only Types[seed] leaves go/types' identifier fallback.
+		// Remove the actual local binding used by the admissibility check.
+		seed, ok := ast.Unparen(plan.seed).(*ast.Ident)
+		if !ok {
+			t.Fatal("wanted the original local seed identifier")
 		}
-		info.Types[plan.seed] = typed
+		binding, ok := info.Uses[seed].(*types.Var)
+		if !ok {
+			t.Fatal("wanted the original typed seed binding")
+		}
+		delete(info.Uses, seed)
+		unproved := c.checkedExampleIntAppendSeq(p, d)
+		info.Uses[seed] = binding
+		if len(unproved) != 0 {
+			t.Fatal("a seed without its typed local binding was admitted")
+		}
 	}
 
 	// The stock Example passes an unnamed literal seed to the inferred
