@@ -1134,6 +1134,9 @@ jobs:
       - name: Verify official Go rundir dedup pointer identities in native Rust
         timeout-minutes: 6
         run: bash audits/official-go/rundir/verify_dedup.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-dedup"
+      - name: Verify the original independent-package initializer order
+        timeout-minutes: 6
+        run: python3 -IB audits/official-go/rundir/verify_issue31636.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-issue31636"
       - name: Verify official imported generic receiver and storage
         timeout-minutes: 6
         run: bash audits/official-go/rundir/verify_issue50121b.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-issue50121b"

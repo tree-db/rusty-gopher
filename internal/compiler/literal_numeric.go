@@ -39,14 +39,14 @@ func (c *Compiler) literalNumericDriver(args ...string) *exec.Cmd {
 // a different binary by the time the child opens it. Go's metadata reader
 // does not execute the file. Pass the open Linux /proc/self/exe handle as
 // descriptor 3 and use a fixed proc path that resolves inside the child.
-func (c *Compiler) literalNumericBuildProfile() bool {
+func literalNumericBuildProfile(driver func(...string) *exec.Cmd) bool {
 	self, err := os.Open("/proc/self/exe")
 	if err != nil {
 		return false
 	}
 	defer self.Close()
 	const path = "/proc/self/fd/3"
-	cmd := c.literalNumericDriver("version", "-m", path)
+	cmd := driver("version", "-m", path)
 	cmd.ExtraFiles = []*os.File{self}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -78,10 +78,16 @@ func (c *Compiler) literalNumericBuildProfile() bool {
 // host libm, another Go toolchain, or a different amd64 instruction profile.
 // No metadata driver invocation compiles or executes the source package.
 func (c *Compiler) literalNumericProfile() bool {
+	return literalNumericProfileWithDriver(c.literalNumericDriver)
+}
+
+// A pinned loader may supply its own environment to both probes without
+// changing the parent process or the ordinary module driver's policy.
+func literalNumericProfileWithDriver(driver func(...string) *exec.Cmd) bool {
 	if runtime.Version() != "go1.26.3" || runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || strconv.IntSize != 64 {
 		return false
 	}
-	cmd := c.literalNumericDriver("env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS")
+	cmd := driver("env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS")
 	out, err := cmd.Output()
 	var target map[string]string
 	if err != nil || json.Unmarshal(out, &target) != nil {
@@ -95,7 +101,7 @@ func (c *Compiler) literalNumericProfile() bool {
 			return false
 		}
 	}
-	return c.literalNumericBuildProfile()
+	return literalNumericBuildProfile(driver)
 }
 
 func exactLiteralNumericalSignature(f *types.Func, path, name string, params []types.BasicKind, result types.BasicKind, tuple bool) bool {
