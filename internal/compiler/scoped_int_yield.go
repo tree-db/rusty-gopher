@@ -31,9 +31,12 @@ type scopedIntYieldPlan struct {
 	iterImports  map[*ast.Ident]bool
 }
 
-func (c *Compiler) scopedIntYieldGraph() bool {
-	p := c.scopedIntYield
+func (p *scopedIntYieldPlan) active() bool {
 	return p != nil && (len(p.ranges) != 0 || len(p.collects) != 0)
+}
+
+func (c *Compiler) scopedIntYieldGraph() bool {
+	return c.countedIntYields != nil || c.scopedIntYield.active()
 }
 
 func (c *Compiler) stockIntSeq(t types.Type, element types.Type) bool {
@@ -89,7 +92,7 @@ func (c *Compiler) intSeqImportSite(p *Package, d *ast.FuncDecl) *ast.Ident {
 }
 
 func (c *Compiler) scopedIterImport(p *Package, spec *ast.ImportSpec, path string) bool {
-	if path != "iter" || !c.scopedIntYieldGraph() {
+	if path != "iter" || !c.scopedIntYield.active() {
 		return false
 	}
 	binding := testImportObject(p, spec)
@@ -396,6 +399,9 @@ func plainIntSliceType(t types.Type) bool {
 }
 
 func (e Emitter) scopedIntYieldRange(n *ast.RangeStmt) string {
+	if from := e.countedIntYieldRange(n); from != "" {
+		return from
+	}
 	q := e.c.scopedIntYield
 	if q == nil {
 		return ""

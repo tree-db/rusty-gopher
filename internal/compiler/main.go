@@ -153,6 +153,7 @@ type Compiler struct {
 	recursiveIntRecurrences map[*ast.FuncLit]*recursiveIntRecurrence
 	stockIterSeq   bool
 	scopedIntYield *scopedIntYieldPlan
+	countedIntYields *countedIntYieldPlan
 	linkedIntList *linkedIntListPlan
 	pointerValueMethodOrderGraph bool
 	counterFactories *counterPlans
@@ -5882,6 +5883,7 @@ func (c *Compiler) emit() {
 	c.collectRecursiveIntRecurrences()
 	c.collectIntYieldRecurrences()
 	c.collectLinkedIntList()
+	c.collectCountedIntYields()
 	c.collectCounterFactories()
 	c.collectLexicalPaths()
 	c.collectDecimalUint64Order()
@@ -6186,6 +6188,10 @@ func (c *Compiler) emit() {
 						}
 					}
 					if c.scopedIntYield != nil && c.scopedIntYield.declarations[d] != nil {
+						continue
+					}
+					if c.countedIntYields != nil && c.countedIntYields.decls[d] {
+						body.WriteString("// Counted Go iterator lowered at its checked range sites.\n")
 						continue
 					}
 					if c.linkedIntList != nil && c.linkedIntList.methods[d] {
