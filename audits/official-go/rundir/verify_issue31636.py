@@ -74,7 +74,7 @@ def go_rust_parity(cli, dest, w):
         assert ids.pop(leaf)==row["package"] and (tree/row["rust"]).is_file()
         assert sha256((base/leaf).read_bytes()).hexdigest()==row["sha256"]
     verify("original",tree,expect)
-    for k in ("permute","renamed-payloads","diamond","effect","second-init","extra-source","shadowed"):
+    for k in ("permute","renamed-payloads","diamond","parenthesized","effect","second-init","extra-source","shadowed","parenthesized-shadowed"):
         src = w/k; src.mkdir(); (src/"go.mod").write_text("module example.invalid/order\ngo 1.26.3\n")
         graph = {"main": ("a","b","c") if k=="permute" else ("c","b","a"),"a":(),"b":(),"c":()}
         if k=="diamond": graph.update(a=("d",), b=("d",), d=())
@@ -88,16 +88,19 @@ def go_rust_parity(cli, dest, w):
             if n=="b" and k=="effect": code='var count int; func init(){count++; println("b")}'
             if n=="b" and k=="second-init": code+='\nfunc init(){println("extra")}'
             if n=="b" and k=="extra-source": (folder/"second.go").write_text('package b;func init(){println("extra")}')
-            if n=="b" and k=="shadowed": code+='\nfunc println(s string){}'
+            if n=="b" and k in ("parenthesized","parenthesized-shadowed"):
+                code='func init(){ ((println))(("ready")); (println)("again") }'
+            if n=="b" and k in ("shadowed","parenthesized-shadowed"): code+='\nfunc println(s string){}'
             (folder/"main.go").write_text(head+code)
         native = src/"native"; run([go,"build","-o",native,"."],cwd=src,env=ge)
         native_out = run([native],**check); tree = w/("generated-"+k)
         cmd = [cli,"translate","--source",src,"--package",".","--tests","omit","--closed-package-init","--postprocess","none","--out",tree]
         r = subprocess.run(cmd,timeout=180,**check)
-        if k not in ("diamond","permute","renamed-payloads"):
+        if k not in ("diamond","permute","renamed-payloads","parenthesized"):
             assert r.returncode==2 and not tree.exists() and b"closed-package-init" in r.stderr,(k,r.stderr)
             continue
-        wanted = {"permute":b"a\nb\nc\n","renamed-payloads":b"z\nx\ny\n","diamond":b"c\nd\na\nb\n"}[k]
+        wanted = {"permute":b"a\nb\nc\n","renamed-payloads":b"z\nx\ny\n","diamond":b"c\nd\na\nb\n",
+                  "parenthesized":b"a\nready\nagain\nc\n"}[k]
         assert native_out.stdout==b"" and native_out.stderr==wanted and r.returncode==0,(k,native_out.stderr,r.stderr)
         verify(k,tree,wanted)
     (dest/"parity.json").write_text(json.dumps(receipt,indent=2)+"\n")
