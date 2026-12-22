@@ -184,6 +184,7 @@ def compiled_chain(frozen):
     assert rust_name and len(aliases) == 5 and len(groups) == 2
     chain = [entry, *sorted(groups), *sorted(leaves), Path("src/go_subtest.rs")]
     assert all(frozen.get(p.parts) for p in chain)
+    assert b"GO2RUST_SUBTEST_PASS_V1" in frozen[("src", "go_subtest.rs")]
     assert frozen.get(("Cargo.lock",)) and frozen.get(("Cargo.toml",))
     return chain, rust_name, aliases
 
@@ -503,7 +504,8 @@ def main():
         options = [arg for name in OMIT_UNITS for arg in ("--omit-unit-root", name)]
         run([compiler, "translate", "--source", source, "--package", "./value", "--tests", "unit-examples",
              "--omit-example-root", "ExampleMaybe", *options, "--rust-layout", "legacy",
-             "--postprocess", "none", "--out", generated], work, env, timeout=60, proof=evidence / "translate")
+             "--test-subtest-completion-trace", "--postprocess", "none", "--out", generated],
+            work, env, timeout=60, proof=evidence / "translate")
         archive = evidence / "generated"
         snapshot, copy = shared["read_project"], shared["archive_project"]
         frozen = snapshot(generated)

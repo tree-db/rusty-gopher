@@ -148,7 +148,7 @@ func testStringSlice(t types.Type) bool {
 
 // A panic is not a test failure signal. Only the private, typed Fatal marker
 // means "stop this child and resume the parent"; all other panics propagate.
-const subtestRuntime = `use std::cell::Cell;
+const subtestRuntimePrefix = `use std::cell::Cell;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 pub(crate) struct Fatal;
@@ -162,14 +162,20 @@ pub(crate) fn run(name: crate::go_string::Str, f: impl FnOnce(&Cell<bool>)) -> b
     }
     if failed.get() {
         eprintln!("Go subtest failed: {}", name);
-    } else if std::env::var_os("GO2RUST_TEST_SUBTEST_TRACE").as_deref()
+`
+
+const subtestRuntimeReturn = `    !failed.get()
+}
+`
+
+const subtestRuntime = subtestRuntimePrefix + "    }\n" + subtestRuntimeReturn
+
+const subtestCompletionTraceRuntime = subtestRuntimePrefix + `    } else if std::env::var_os("GO2RUST_TEST_SUBTEST_TRACE").as_deref()
         == Some(std::ffi::OsStr::new("completion-v1"))
     {
         let _ = trace_completion(&name);
     }
-    !failed.get()
-}
-
+` + subtestRuntimeReturn + `
 // An opt-in receipt of successful callback completion, not a Go test name
 // rewrite. Hex framing preserves raw names without delimiter ambiguity.
 fn trace_completion(name: &crate::go_string::Str) -> std::io::Result<()> {

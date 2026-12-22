@@ -490,6 +490,7 @@ type Compiler struct {
 	unsignedPointerCompoundOrder bool
 	readerAtRecords      map[*types.Named]bool
 	usesSubtests         bool
+	traceSubtestCompletions bool
 	usesTestPackets      bool
 	usesSlice            bool
 	usesSlicesSort       bool
@@ -778,6 +779,7 @@ func Run() (exit int) {
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, or examples (stdout examples only)")
+	traceSubtestCompletions := f.Bool("test-subtest-completion-trace", false, "enable opt-in successful-subtest receipts with --tests unit-examples")
 	var testFiles, exampleNames, omittedUnits, omittedExamples []string
 	f.Func("example-root", "select a registered stdout Example, repeat with --tests examples (default: all)", func(s string) error {
 		exampleNames = append(exampleNames, s)
@@ -879,6 +881,9 @@ func Run() (exit int) {
 	default:
 		fail("tests-mode", "expected include, omit, unit, named-unit, unit-examples, or examples")
 	}
+	if *traceSubtestCompletions && *tests != unitExamplesMode {
+		fail("test-subtest-completion-trace", "requires --tests unit-examples")
+	}
 	if len(omittedUnits) != 0 && *tests != unitExamplesMode && *tests != namedStockUnitMode {
 		fail("test-selection", "--omit-unit-root requires --tests unit-examples or named-unit")
 	}
@@ -917,6 +922,7 @@ func Run() (exit int) {
 	} else {
 		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles)
 	}
+	c.traceSubtestCompletions = *traceSubtestCompletions
 	c.http1Profile = *http1Profile
 	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
@@ -6920,7 +6926,11 @@ func (c *Compiler) emit() {
 	}
 	if c.usesSubtests {
 		top.WriteString("#[cfg(test)] mod go_subtest;\n")
-		c.files["src/go_subtest.rs"] = []byte(subtestRuntime)
+		runtime := subtestRuntime
+		if c.traceSubtestCompletions {
+			runtime = subtestCompletionTraceRuntime
+		}
+		c.files["src/go_subtest.rs"] = []byte(runtime)
 	}
 	if c.usesStringSplitSeq {
 		top.WriteString("mod go_split_seq;\n")
