@@ -85,6 +85,9 @@ instead selects whole, same-package unit-test files. `--tests omit` is a
 production-only port, not a passing Rust test claim. Unsupported constructs
 fail with diagnostics rather than a partial output directory.
 
+For the narrow offline production-only dependency mode, see the
+[authenticated zmap source replay](docs/qualification/EXTERNAL-ZMAP-KEYS-ORDERED.md).
+
 For an explicitly selected package's tests, `--test-fixtures testdata`
 captures a flat directory of regular files. The crate replays the sealed
 payloads; this is not native filesystem translation. The
