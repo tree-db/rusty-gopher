@@ -547,6 +547,7 @@ type Compiler struct {
 	anonProduction                  map[string]bool
 	usesJSON                        bool
 	usesSearch, usesJoin            bool
+	usesStockSearchInts             bool
 	standardSortFind                bool
 	sortFindCalls                   map[*ast.CallExpr]*ast.FuncLit
 	usesSortFind                    bool
@@ -3503,6 +3504,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return e.sortInterface(n, sel.Sel.Name)
 					case "sort.Ints":
 						return e.emitStockSortInts(n, pkg.Imported())
+					case "sort.SearchInts":
+						return e.emitStockSearchInts(n, pkg.Imported())
 					case "sort.Search":
 						if len(n.Args) != 2 {
 							e.reject(n, "sort.Search requires length and inline predicate")
@@ -6676,7 +6679,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.usesBorrowedRuneCount || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix || c.stringTransforms != 0 {
+	if c.usesSearch || c.usesStockSearchInts || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.usesBorrowedRuneCount || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix || c.stringTransforms != 0 {
 		var features []string
 		if c.usesStable {
 			c.sortCallbackProfile("sort.Stable")
@@ -6695,9 +6698,14 @@ func (c *Compiler) emit() {
 			features = append(features, quote("bytes.Repeat"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(bytesRepeatRuntime)...)
 		}
+		if c.usesSearch || c.usesStockSearchInts {
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(searchRuntime)...)
+		}
 		if c.usesSearch {
 			features = append(features, quote("sort.Search (inline func(int) bool)"))
-			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(searchRuntime)...)
+		}
+		if c.usesStockSearchInts {
+			features = append(features, quote(stockSearchIntsAdapter))
 		}
 		if c.usesContains {
 			features = append(features, quote("strings.Contains"))
