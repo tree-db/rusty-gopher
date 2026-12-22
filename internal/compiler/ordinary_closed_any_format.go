@@ -55,7 +55,9 @@ func (e Emitter) ordinaryAnyGuardedReturn(plan *ordinaryAnySwitch, arm *ordinary
 }
 
 func (e Emitter) ordinaryAnyFmtCall(n *ast.CallExpr, operation string) bool {
-	if e.c.recursiveScalarAny || !e.c.ordinaryAnyPackages[e.p.Type] ||
+	// The existing renderer has only scalar tags and cannot safely print
+	// recursively boxed backing (including cyclic Go values).
+	if e.c.recursiveScalarAny || len(e.c.ordinaryAnyCollectionPackages) != 0 || !e.c.ordinaryAnyPackages[e.p.Type] ||
 		n.Ellipsis.IsValid() || len(n.Args) == 0 || len(n.Args) > 32 {
 		return false
 	}
