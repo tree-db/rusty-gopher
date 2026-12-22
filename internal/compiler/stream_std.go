@@ -115,6 +115,13 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	case bufferedWriter:
 		pkg="bufio"
 		method=map[string]string{"Write":"write","WriteByte":"write_byte","Flush":"flush","Buffered":"buffered","Available":"available","Size":"size"}[sig.Name()]
+		if sig.Name() == "AvailableBuffer" {
+			if !e.exactBufferedAvailableBuffer(call, sig) || !e.c.literalNumericProfile() {
+				e.reject(call, bufferedAvailableBufferFeature+" requires the exact stock method and Go 1.26.3 linux/amd64 v1")
+			}
+			e.c.usesBufferedAvailableBuffer = true
+			method = "available_buffer"
+		}
 		if p := e.c.bufioReadFrom; sig.Name() == "ReadFrom" && p != nil && p.calls[call] {
 			method = "read_from_string"
 			if !p.usedAt.IsValid() || call.Pos() < p.usedAt {

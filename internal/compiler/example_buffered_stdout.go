@@ -41,7 +41,10 @@ func (c *Compiler) collectExampleBufferedStdout() {
 				}
 				stdout, prints := e.planExampleBufferedStdout(f.Body)
 				if stdout == nil {
-					continue
+					stdout = e.planExampleBufferedByteWrites(f.Body)
+					if stdout == nil {
+						continue
+					}
 				}
 				if !c.literalNumericProfile() {
 					c.bad(stdout.Pos(), "stdlib-profile", exampleBufferedStdoutFeature+" requires stock Go 1.26.3 linux/amd64 v1")
@@ -68,6 +71,38 @@ func exampleFprintString(t types.Type) bool {
 	return types.Identical(t, types.Typ[types.String]) || types.Identical(t, types.Typ[types.UntypedString])
 }
 
+func (e Emitter) exactExampleBufferedWriterOwner(body *ast.BlockStmt) (*types.Var, *types.Func, *ast.SelectorExpr) {
+	if body == nil || len(body.List) == 0 {
+		return nil, nil, nil
+	}
+	a, ok := body.List[0].(*ast.AssignStmt)
+	if !ok || a.Tok != token.DEFINE || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
+		return nil, nil, nil
+	}
+	id, _ := a.Lhs[0].(*ast.Ident)
+	v, _ := e.p.Info.Defs[id].(*types.Var)
+	init, _ := ast.Unparen(a.Rhs[0]).(*ast.CallExpr)
+	if v == nil || e.readerKind(v.Type()) != bufferedWriter || init == nil ||
+		len(init.Args) != 1 || init.Ellipsis.IsValid() {
+		return nil, nil, nil
+	}
+	ctor := e.c.standardImportedFunc(e.p, init)
+	if ctor == nil || ctor.Pkg().Path() != "bufio" || ctor.Name() != "NewWriter" ||
+		ctor.Pkg().Scope().Lookup("NewWriter") != ctor {
+		return nil, nil, nil
+	}
+	sig := ctor.Type().(*types.Signature)
+	if sig.Recv() != nil || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
+		e.readerKind(sig.Params().At(0).Type()) != streamWriter || !types.Identical(sig.Results().At(0).Type(), v.Type()) {
+		return nil, nil, nil
+	}
+	stdout := e.exactExampleStdout(init.Args[0])
+	if stdout == nil {
+		return nil, nil, nil
+	}
+	return v, ctor, stdout
+}
+
 // Only the owned, straight-line buffered writer is captured. The local
 // handle may be used in the checked writes, Buffered observations and
 // Flush calls, never rebound, converted, passed on, or used by cleanup.
@@ -75,28 +110,7 @@ func (e Emitter) planExampleBufferedStdout(body *ast.BlockStmt) (*ast.SelectorEx
 	if len(body.List) < 3 {
 		return nil, nil
 	}
-	a, ok := body.List[0].(*ast.AssignStmt)
-	if !ok || a.Tok != token.DEFINE || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
-		return nil, nil
-	}
-	id, _ := a.Lhs[0].(*ast.Ident)
-	v, _ := e.p.Info.Defs[id].(*types.Var)
-	init, _ := ast.Unparen(a.Rhs[0]).(*ast.CallExpr)
-	if v == nil || e.readerKind(v.Type()) != bufferedWriter || init == nil ||
-		len(init.Args) != 1 || init.Ellipsis.IsValid() {
-		return nil, nil
-	}
-	ctor := e.c.standardImportedFunc(e.p, init)
-	if ctor == nil || ctor.Pkg().Path() != "bufio" || ctor.Name() != "NewWriter" ||
-		ctor.Pkg().Scope().Lookup("NewWriter") != ctor {
-		return nil, nil
-	}
-	sig := ctor.Type().(*types.Signature)
-	if sig.Recv() != nil || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
-		e.readerKind(sig.Params().At(0).Type()) != streamWriter || !types.Identical(sig.Results().At(0).Type(), v.Type()) {
-		return nil, nil
-	}
-	stdout := e.exactExampleStdout(init.Args[0])
+	v, ctor, stdout := e.exactExampleBufferedWriterOwner(body)
 	if stdout == nil {
 		return nil, nil
 	}
@@ -191,7 +205,7 @@ func (e Emitter) planExampleBufferedStdout(body *ast.BlockStmt) (*ast.SelectorEx
 	if !flush || len(prints) == 0 {
 		return nil, nil
 	}
-	ok = true
+	ok := true
 	ast.Inspect(body, func(n ast.Node) bool {
 		if name, valid := n.(*ast.Ident); valid && e.p.Info.Uses[name] == v && !known[name] {
 			ok = false
