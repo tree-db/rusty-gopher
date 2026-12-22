@@ -2387,6 +2387,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if goStr(info.TypeOf(n.X)) {
 			host := e.eval(n.X, nil)
+			if e.ordinaryJSONNumber(info.TypeOf(n.X)) {
+				return "(" + host + ").into_text().get(" + e.index(n.Index) + ")"
+			}
 			if e.p.Info.Types[n.Index].Value != nil {
 				if borrowed, ok := e.suffixScanBorrow(n.X, host); ok {
 					return borrowed + ".get(" + e.index(n.Index) + ")"
@@ -2438,6 +2441,14 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if fixedArrayPointer(info.TypeOf(n.X)) != nil {
 			return e.arrayView(e.eval(n.X, nil), n)
+		}
+		if e.ordinaryJSONNumber(info.TypeOf(n.X)) {
+			base := "(" + e.eval(n.X, nil) + ").into_text()"
+			view := e.viewWithBounds(base, n, true)
+			if e.ordinaryJSONNumber(info.TypeOf(n)) {
+				return ordinaryJSONNumberRustType + "(" + view + ")"
+			}
+			return view
 		}
 		if goStr(info.TypeOf(n.X)) {
 			return e.viewWithBounds(e.eval(n.X, nil), n, true)
@@ -2670,6 +2681,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		// && and || explicitly sequence the first operand.
 		if n.Op != token.LAND && n.Op != token.LOR && !goError(lt) && !goError(rt) {
 			e.checkNamedPanicOperands([]ast.Expr{n.X, n.Y}, "binary operands mix calls with potentially trapping operands")
+		}
+		if code := e.ordinaryJSONNumberBinary(n); code != "" {
+			return code
 		}
 		if n.Op == token.SHL || n.Op == token.SHR {
 			typ := info.TypeOf(n)

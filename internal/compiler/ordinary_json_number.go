@@ -53,6 +53,9 @@ func (e Emitter) ordinaryJSONNumberCast(dst, src types.Type, x ast.Expr) string 
 		e.reject(x, "json.Number conversion requires an exact string or json.Number")
 	}
 	if e.ordinaryJSONNumber(src) {
+		if e.ordinaryAnyType(dst) {
+			return e.ordinaryAnyBox(x, dst)
+		}
 		if !types.Identical(dst, types.Typ[types.String]) {
 			e.reject(x, "json.Number conversion requires the exact builtin string destination")
 		}
@@ -83,6 +86,45 @@ func (e Emitter) ordinaryJSONNumberMethod(n *ast.CallExpr, sel *ast.SelectorExpr
 		e.reject(n, "json.Number.String lost its exact checked signature")
 	}
 	return "(" + e.eval(sel.X, nil) + ").into_text()"
+}
+
+// A named Number still has Go's byte-string operators, but its Rust
+// value carries the nominal dynamic tag. Preserve that tag for addition;
+// compare exact underlying bytes for equality and lexical ordering.
+func (e Emitter) ordinaryJSONNumberBinary(n *ast.BinaryExpr) string {
+	l, r := e.p.Info.TypeOf(n.X), e.p.Info.TypeOf(n.Y)
+	var number types.Type
+	switch {
+	case e.ordinaryJSONNumber(l):
+		number = l
+	case e.ordinaryJSONNumber(r):
+		number = r
+	default:
+		return ""
+	}
+	direct := func(x ast.Expr) bool {
+		t := e.p.Info.TypeOf(x)
+		if types.Identical(t, number) {
+			return true
+		}
+		v := e.p.Info.Types[x].Value
+		b, _ := types.Unalias(t).(*types.Basic)
+		return v != nil && v.Kind() == constant.String && b != nil && b.Info()&types.IsUntyped != 0
+	}
+	if !direct(n.X) || !direct(n.Y) {
+		return "" // interface comparisons retain their own checked boundary
+	}
+	switch n.Op {
+	case token.ADD, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+	default:
+		return ""
+	}
+	e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "json.Number operands mix calls with potentially trapping operands")
+	left, right := e.eval(n.X, number), e.eval(n.Y, number)
+	if n.Op == token.ADD {
+		return "(" + left + ").concat_number(" + right + ")"
+	}
+	return "((" + left + ").into_text().bytes() " + n.Op.String() + " (" + right + ").into_text().bytes())"
 }
 
 // Keep the nominal Rust value when Go uses its underlying string's +=.
