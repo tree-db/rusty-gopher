@@ -139,19 +139,24 @@ def chain(frozen):
     root = frozen[top.parts].decode("ascii").splitlines()
     demand(root[:1] == ["#![allow(dead_code, unused_parens, unused_labels, non_snake_case, "
                         "non_upper_case_globals, unreachable_code)]"], "unexpected crate header")
+    target = 'all(target_os="linux",target_arch="x86_64",target_pointer_width="64",target_env="gnu")'
+    native = f"#[cfg({target})]"
+    unsupported = f"#[cfg(not({target}))]"
+    platform_error = 'compile_error!("TCP line server requires Linux x86_64 GNU LP64");'
     guarded = {
-        '#[cfg(all(target_os="linux",target_arch="x86_64",target_pointer_width="64",target_env="gnu"))]',
-        '#[cfg(not(all(target_os="linux",target_arch="x86_64",target_pointer_width="64",target_env="gnu")))]',
-        'compile_error!("TCP line server requires Linux x86_64 GNU LP64");',
+        native, unsupported, platform_error,
         '#[path="groups/' + group_name + '/mod.rs"] pub mod ' + group_name + ";",
         "fn main() { crate::" + group_name + "::g_main(); }",
     }
     lines = [s for s in root[1:] if s]
     demand(len(set(lines)) == len(lines) and guarded <= set(lines), "wrong root entry/target guard")
+    adjacent = set(zip(root, root[1:]))
+    demand((native, "mod go_logging;") in adjacent and (unsupported, platform_error) in adjacent,
+           "TCP target cfg guards do not attach to the expected declarations")
     dependencies = set()
     for line in set(lines) - guarded:
         m = re.fullmatch(r"(?:pub(?:\(crate\))? )?mod (go_[a-z0-9_]+);", line)
-        demand(m is not None, "unexpected generated root declaration")
+        demand(m is not None and m[1] not in dependencies, "unexpected or duplicate generated root declaration")
         dependencies.add(m[1])
     demand(dependencies == REQUIRED, "unexpected generated runtime set")
     paths = (top, group, leaf, *(Path("src", name + ".rs") for name in sorted(dependencies)))

@@ -507,6 +507,7 @@ type Compiler struct {
 	usesExampleIntSlice  bool
 	usesExampleByteSlice bool
 	exampleStreamCloses map[*types.Func]*exampleStreamClosePlan
+	exampleBufferedStdout *exampleBufferedStdoutPlan
 	exampleStdoutUses map[*ast.Ident]bool
 	exampleWriteStrings map[*ast.CallExpr]bool
 	exampleCopyStringReaders map[*ast.CallExpr]bool
@@ -6009,6 +6010,7 @@ func (c *Compiler) emit() {
 	c.collectExampleMultiReaders()
 	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
+	c.collectExampleBufferedStdout()
 	c.collectExampleWriteStrings()
 	c.collectExampleSectionReaderCopies()
 	c.collectExampleCopyStringReaders()
