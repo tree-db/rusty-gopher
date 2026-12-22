@@ -119,6 +119,8 @@ type Compiler struct {
 	stockNativeXML bool
 	nativeXML *closedXMLPlan
 	nativeEnv *closedEnvPlan
+	localEnvLookup *localEnvLookupPlan
+	localEnvDormant *localEnvDormantOrigins
 	nativeTCPLine *tcpLinePlan
 	http1Profile, http1Package string
 	stockHTTP1 bool
@@ -1338,6 +1340,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	if tests == stdoutExamplesMode {
 		c.stdoutExampleSelection = true
+		c.localEnvDormant = collectLocalEnvDormantOrigins(primary, listed)
 		// Verify the actual opaque standard dependency. Keeping the
 		// original import metadata is what preserves the Go graph.
 		if f := listed["fmt"]; f.Standard && f.Goroot {
@@ -2907,6 +2910,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.localEnvLookupCall(n); code != "" {
+			return code
+		}
 		if code := e.localContextCall(n); code != "" {
 			return code
 		}
@@ -5863,6 +5869,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		v := e.borrowedByteLeaf.source
 		code = e.object(v, v.Name()) + ".with_values(|_g_leaf_bytes| {\n" + code + "})\n"
 	}
+	if q := e.c.localEnvLookup; q != nil && q.root == f {
+		code = "let _g_env_scope = crate::go_local_env_lookup::begin();\n" + code
+	}
 	if hasExample {
 		if e.exampleStreamClosePlan != nil {
 			code = "crate::go_example::run_with_close(|_g_example_registered_close| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
@@ -6086,6 +6095,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectLocalEnvLookup()
 	c.collectExampleMapsEqual()
 	c.collectScalarPointerTestRows()
 	c.collectOrderedIntSliceIndexCalls()
@@ -6209,6 +6219,7 @@ func (c *Compiler) emit() {
 	c.emitNativeXML(&top)
 	c.emitExecReplacement(&top)
 	c.emitSpawnProcesses(&top)
+	c.emitLocalEnvLookup(&top)
 	if c.nativeEnv != nil {
 		top.WriteString("mod go_env_command;\n")
 		c.files["src/go_env_command.rs"] = []byte(nativeEnvRuntime)
@@ -6421,6 +6432,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeExecReplace; p != nil && p.imports[im] { continue }
 							if p := c.nativeSpawn; p != nil && p.imports[im] { continue }
 							if p := c.nativeEnv; p != nil && p.imports[im] { continue }
+							if p := c.localEnvLookup; p != nil && p.imports[im] { continue }
 							if p := c.nativeTCPLine; p != nil && p.imports[im] { continue }
 							if p := c.http1Static; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
