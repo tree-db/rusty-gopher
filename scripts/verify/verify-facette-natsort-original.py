@@ -34,6 +34,62 @@ GO_BENCHMARK = "BenchmarkSort1"
 HEAP = "go1.26.3-linux-amd64-v1-heap"
 GO_GC = "-gcflags=all=-d=variablemakethreshold=0"
 
+# This separately authored command exercises the real production helper;
+# it is not loaded into the untouched natsort package or either original test.
+AUTHORED_MODULE = "example.invalid/regexp-ascii-runs-witness"
+AUTHORED = br'''package main
+
+import (
+	"fmt"
+	"regexp"
+)
+
+var pieces = regexp.MustCompile("([0-9]+|[^0-9]+)")
+
+func report(name string, runs []string) {
+	fmt.Println(name, runs == nil, len(runs), cap(runs))
+	for _, part := range runs {
+		fmt.Println(len(part))
+		for i := 0; i < len(part); i++ {
+			fmt.Println(int(part[i]))
+		}
+	}
+}
+
+func main() {
+	raw := "\xff\u00e912\x00\u96ea01"
+	zero := pieces.FindAllString(raw, 0)
+	two := pieces.FindAllString(raw, 2)
+	all := pieces.FindAllString(raw, -1)
+	empty := pieces.FindAllString("", -1)
+	growth := pieces.FindAllString("a1b2c3d4e5f6", -1)
+	report("limit-zero", zero)
+	report("limit-two", two)
+	report("all-runs", all)
+	report("empty", empty)
+	report("growth", growth)
+}
+'''
+AUTHORED_SHA256 = "3f29b5f47f4182b4f4186e43c158d8494dd24b8cfc3a7ca6da2e5c157a6ecfd4"
+
+
+def expected_authored():
+    ordinary = (b"\xff\xc3\xa9", b"12", b"\x00\xe9\x9b\xaa", b"01")
+    rows = (
+        ("limit-zero", 0, ()),
+        ("limit-two", 10, ordinary[:2]),
+        ("all-runs", 10, ordinary),
+        ("empty", 0, ()),
+        ("growth", 20, tuple(bytes([x]) for x in b"a1b2c3d4e5f6")),
+    )
+    stdout = []
+    for name, capacity, pieces in rows:
+        stdout.append(f"{name} {'false' if pieces else 'true'} {len(pieces)} {capacity}")
+        for piece in pieces:
+            stdout.append(str(len(piece)))
+            stdout.extend(str(x) for x in piece)
+    return ("\n".join(stdout) + "\n").encode("ascii"), b""
+
 
 def assert_stock_selection(frozen):
     data = json.loads(frozen[("go2rust-test-selection.json",)])
@@ -115,32 +171,140 @@ def source_chain(frozen, originals):
     )
 
 
-def actual_executable(log, crate, target, mode, frozen, chain, aliases, entry):
+def actual_executable(log, crate, target, mode, frozen, chain, aliases, entry, *, test=True):
     events = [json.loads(line) for line in log.splitlines()]
     assert [e["success"] for e in events if e["reason"] == "build-finished"] == [True]
     [artifact] = [e for e in events if e["reason"] == "compiler-artifact" and e.get("executable")]
+    kind, name = (["lib"], "go2rust_output") if test else (["bin"], "go2rust-output")
     assert (artifact["target"]["kind"], artifact["target"]["name"], artifact["profile"]["test"], artifact["fresh"]) == (
-        ["lib"], "go2rust_output", True, False,
+        kind, name, test, False,
     )
     assert artifact["profile"]["opt_level"] == ("3" if mode == "release" else "0")
     assert artifact["target"]["src_path"] == str(crate / entry) and artifact["manifest_path"] == str(crate / "Cargo.toml")
     executable = Path(artifact["executable"])
-    assert executable.parent == target / mode / "deps" and re.fullmatch(r"go2rust_output-[0-9a-f]+", executable.name)
     assert executable.is_file() and executable.resolve(strict=True) == executable
-    raw = read_deps(executable.with_suffix(".d"))
+    deps = target / mode / "deps"
+    assert deps.resolve(strict=True) == deps
+    if test:
+        assert executable.parent == deps and re.fullmatch(r"go2rust_output-[0-9a-f]+", executable.name)
+        dep_target = executable
+    else:
+        assert executable == target / mode / "go2rust-output"
+        candidates = []
+        for i, p in enumerate(deps.iterdir()):
+            assert i < 64
+            if (re.fullmatch(r"go2rust_output-[0-9a-f]+", p.name) and p.is_file() and not p.is_symlink()
+                    and p.samefile(executable)):
+                candidates.append(p)
+        [dep_target] = candidates
+    raw = read_deps(dep_target.with_suffix(".d"))
 
     def escape(p):
         return str(p).replace("\\", "\\\\").replace(" ", "\\ ")
 
     lexical = {Path(*p): Path(*p) for p in frozen if p[-1].endswith(".rs")} | aliases
     allowed = {escape(p): rel for name, rel in lexical.items() for p in (name, crate / name)}
-    prefix = escape(executable) + ": "
+    prefix = escape(dep_target) + ": "
     [items] = [x[len(prefix):] for x in raw.decode().splitlines() if x.startswith(prefix)]
     tokens = re.findall(r"(?:\\[^\r\n]|[^\\\s])+", items)
     assert " ".join(tokens) == items and all(t in allowed for t in tokens)
     actual = {allowed[t] for t in tokens}
     assert actual == chain and all((crate / rel).resolve(strict=True) == crate / rel for rel in actual)
     return executable, raw
+
+
+def authored_source_chain(frozen, source):
+    entry, leaf = Path("src/main.rs"), Path("src/ported/main.rs")
+    assert frozen[("Cargo.toml",)] == (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
+                                       b'edition = "2021"\npublish = false\n')
+    group, unit = "p_" + sha(AUTHORED_MODULE.encode())[:16], "f_" + sha(b"main.go")[:16]
+    group_path = Path("src/groups", group, "mod.rs")
+    manifest = json.loads(frozen[("go2rust-manifest.json",)])
+    assert manifest["schema"] == "go2rust-manifest/v1" and not manifest.get("test_only_packages")
+    [row] = manifest["files"]
+    assert (row["go"], row["rust"], row["package"], row["role"], row["sha256"]) == (
+        "main.go", leaf.as_posix(), AUTHORED_MODULE, "production", sha(source))
+    top = [x for x in frozen[entry.parts].decode().splitlines() if x]
+    assert top[0] == ("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, "
+                      "non_upper_case_globals, unreachable_code)]")
+    group_decl = f'#[path="groups/{group}/mod.rs"] pub mod {group};'
+    start = f"fn main() {{ crate::{group}::g_main(); }}"
+    assert top.count(group_decl) == top.count(start) == 1
+    runtime = set()
+    for line in top[1:]:
+        if line in (group_decl, start):
+            continue
+        m = re.fullmatch(r"(?:pub(?:\(crate\))? )?mod (go_[a-z0-9_]+);", line)
+        assert m, line
+        runtime.add(Path("src", m[1] + ".rs"))
+    assert {Path("src", n + ".rs") for n in ("go_slice", "go_string", "go_regexp_ascii_runs")} <= runtime
+    lines = frozen[group_path.parts].decode().splitlines()
+    rel = "../../ported/main.rs"
+    assert lines.count(f'#[path="{rel}"] mod {unit};') == 1
+    assert sum(x.startswith(f"pub use {unit}::") and re.search(r"\bg_main\b", x) is not None for x in lines) == 1
+    emitted = frozen[leaf.parts]
+    assert emitted.startswith(b"// Generated by go2rust. Do not edit.\n")
+    assert emitted.count(b"pub fn g_main()") == 1
+    assert emitted.count(b"crate::go_regexp_ascii_runs::find_all_string(") == 5
+    assert b"pub(crate) fn find_all_string(" in frozen[("src", "go_regexp_ascii_runs.rs")]
+    all_sources = {entry, group_path, leaf, *runtime}
+    assert all_sources == {Path(*n) for n in frozen if n[-1].endswith(".rs")}
+    return entry, all_sources, {group_path.parent / rel: leaf}
+
+
+def verify_authored(proof, cli, go, work, host, rust, direct, evidence):
+    evidence.mkdir(mode=0o700)
+    fixture, emitted = work / "authored-go", work / "authored-generated"
+    fixture.mkdir(mode=0o700)
+    mod = f"module {AUTHORED_MODULE}\n\ngo 1.26.3\n".encode()
+    assert sha(AUTHORED) == AUTHORED_SHA256
+    for name, data in (("main.go", AUTHORED), ("go.mod", mod)):
+        proof.keep(evidence / name, data)
+        (fixture / name).write_bytes(data)
+    record(evidence / "provenance.json", {
+        "source_sha256": AUTHORED_SHA256, "profile": HEAP, "scope": "separate authored direct regexp observations",
+        "original_or_fixed_cohort_credit": False, "rows": ["limit-zero", "limit-two", "all-runs", "empty", "growth"],
+    })
+    native_bin = work / "authored-go-command"
+    proof.run([go, "build", "-p", "2", GO_GC, "-buildvcs=false", "-o", native_bin, "."],
+              fixture, host, evidence / "go-build")
+    native = proof.run([native_bin], work, direct, evidence / "go-runtime")
+    assert native == expected_authored()
+    native_bin.unlink()
+    proof.run([cli, "translate", "--source", fixture, "--package", ".", "--tests", "omit",
+               "--rust-layout", "legacy", "--append-profile", HEAP, "--postprocess", "none", "--out", emitted],
+              work, host, evidence / "translate")
+    snapshot = read_project(emitted)
+    assert len(snapshot) <= 48 and sum(map(len, snapshot.values())) <= 768 * 1024
+    archive = evidence / "generated"
+    archive_project(archive, snapshot)
+    record(evidence / "snapshot.json", {"/".join(n): sha(data) for n, data in sorted(snapshot.items())})
+    assert pin_input(fixture / "main.go", AUTHORED_SHA256) == AUTHORED
+    assert pin_input(fixture / "go.mod") == mod
+    shutil.rmtree(fixture)
+    shutil.rmtree(emitted)
+    entry, sources, aliases = authored_source_chain(snapshot, AUTHORED)
+    for mode in ("debug", "release"):
+        result, crate, target = evidence / mode, work / ("authored-" + mode), work / ("authored-target-" + mode)
+        result.mkdir(mode=0o700)
+        assert not os.path.lexists(target) and not fixture.exists() and not emitted.exists() and not native_bin.exists()
+        archive_project(crate, snapshot)
+        assert read_project(archive) == read_project(crate) == snapshot
+        flags = ["--release"] if mode == "release" else []
+        try:
+            log, _ = proof.run(["cargo", "build", "--bin", "go2rust-output", "--offline", "--locked",
+                                "--message-format=json", *flags], crate, rust | {"CARGO_TARGET_DIR": str(target)},
+                               result / "cargo")
+            binary, dep = actual_executable(log, crate, target, mode, snapshot, sources, aliases, entry, test=False)
+            proof.keep(result / "rustc-dep-info.txt", dep)
+            observed = proof.run([binary], work, direct, result / "rust-runtime")
+            assert observed == native
+        finally:
+            assert read_project(archive) == read_project(crate) == snapshot
+        record(result / "receipt.json", {
+            "profile": mode, "exit_status": 0, "go_absent": True, "exact_native_streams": True,
+            "rustc_dep_info_sha256": sha(dep), "source_chain": {p.as_posix(): sha(snapshot[p.parts]) for p in sorted(sources)},
+        })
 
 
 def rust_tools(capture, work, evidence, env):
@@ -280,6 +444,9 @@ def main():
                 "exit_status": 0, "profile": mode, "go_roots": GO_ROOTS, "rust_roots": expected_tests, "stderr_bytes": 0,
                 "rustc_dep_info_sha256": sha(dep), "source_chain": {p.as_posix(): sha(snapshot[p.parts]) for p in sorted(chain)},
             })
+
+
+        verify_authored(proof, cli, go, work, host, rust, direct, evidence / "authored-regexp-runs")
 
 
 if __name__ == "__main__":
