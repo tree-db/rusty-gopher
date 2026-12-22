@@ -20,7 +20,23 @@ func (c *Compiler) processInputGraph() bool { return c.processInput != nil }
 // command with no source goroutine, foreign link or load, subprocess, file,
 // network or other os operation. Import identity is checked for every use.
 func (c *Compiler) collectProcessInput() {
-	if !c.stockProcessOS || c.pkgs["os"] != nil || len(c.pkgs) != 1 {
+	if !c.stockProcessOS || c.pkgs["os"] != nil {
+		return
+	}
+	if len(c.pkgs) != 1 {
+		plan := c.planCrossPackageArgv()
+		if plan != nil {
+			var first token.Pos
+			for call := range plan.args {
+				if !first.IsValid() || call.Pos() < first {
+					first = call.Pos()
+				}
+			}
+			if c.heapProfileName != "" || !c.literalNumericProfile() {
+				c.bad(first, "unsupported", processInputFeature+" argv requires pinned Go1.26.3 Linux amd64-v1 with default append profile")
+			}
+			c.processInput = plan
+		}
 		return
 	}
 	var p *Package
