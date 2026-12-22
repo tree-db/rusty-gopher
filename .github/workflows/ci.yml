@@ -4807,6 +4807,152 @@ jobs:
           path: ${{ runner.temp }}/stock-bufio-example-writer-evidence/
           retention-days: 14
           if-no-files-found: error
+      - name: Qualify original Groupcache TestConsistency and separate Go/Rust byte-window observations
+        id: replay_original_groupcache_consistency
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-groupcache-original-consistency.py
+          evidence="$RUNNER_TEMP/original-groupcache-consistency-evidence"
+          scratch="$(mktemp -d "$RUNNER_TEMP/groupcache.XXXXXXXX")"
+          trap 'rc=$?; rm -rf -- "$scratch" || :; exit "$rc"' EXIT
+          mkdir -- "$evidence" "$scratch/donor" "$scratch/tmp"
+          donor_commit=2c02b8208cf8c02a3e358cb1d9b60950647543fc
+          donor_tree=7c4a76f9e42be45699dac24e1d000726321687e8
+
+          qualify() (
+            unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+              GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+            export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https
+            revision="$(git --no-replace-objects rev-parse HEAD)" || exit 1
+            tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')" || exit 1
+            [[ "$revision" = "$GITHUB_SHA" && -f "$compiler" && ! -L "$compiler" && -x "$compiler" ]] || exit 1
+            printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nupstream=%s\nscope=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$donor_commit" \
+              'one unchanged original TestConsistency; authored Go/Rust capacity and copy observers separate' \
+              >"$evidence/PROVENANCE.txt" || exit 1
+            source_blob="$(git --no-replace-objects rev-parse "HEAD:$verifier")" || exit 1
+            [[ -f "$verifier" && ! -L "$verifier" && "$(stat -c '%h' -- "$verifier")" = 1 ]] || exit 1
+            [[ "$(git hash-object -- "$verifier")" = "$source_blob" ]] || exit 1
+            printf 'script_blob=%s\n' "$source_blob" >>"$evidence/PROVENANCE.txt" || exit 1
+            sha256sum -- "$compiler" >>"$evidence/PROVENANCE.txt" || exit 1
+            git -C "$scratch/donor" init --bare --quiet --template='' &&
+              timeout --signal=TERM --kill-after=5s 35s git -C "$scratch/donor" fetch \
+                --quiet --depth=1 --no-tags --no-recurse-submodules https://github.com/golang/groupcache.git "$donor_commit" &&
+              [[ "$(git --no-replace-objects -C "$scratch/donor" rev-parse 'FETCH_HEAD^{commit}')" = "$donor_commit" ]] &&
+              git --no-replace-objects -C "$scratch/donor" update-ref --no-deref HEAD "$donor_commit" &&
+              [[ "$(git --no-replace-objects -C "$scratch/donor" rev-parse 'HEAD^{tree}')" = "$donor_tree" ]] ||
+              exit $?
+            TMPDIR="$scratch/tmp" timeout --signal=TERM --kill-after=5s 315s \
+              python3 -IB "$verifier" "$compiler" "$scratch/donor" "$scratch/replay"
+          )
+          rc=0
+          qualify >"$evidence/driver.stdout" 2>"$evidence/driver.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/driver.exit-status"
+
+          keep_replay() (
+            cd -- "$scratch/replay" || exit 1
+            invalid="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o \
+              -type f -links +1 -o -type f -size +1048576c -o -name '.*' \) -print -quit)" || exit 1
+            count="$(find . -xdev -type f -printf . | wc -c)" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            [[ -z "$invalid" && "$count" =~ ^[0-9]+$ && "$bytes" =~ ^[0-9]+$ ]] || exit 1
+            (( count <= 128 && bytes <= 3145728 )) || exit 1
+            checked=0
+            while IFS= read -r -d '' path; do
+              [[ "$path" =~ ^[./A-Za-z0-9_-]+$ ]] || exit 1
+              case "$path" in
+                ./provenance.json|./native-graph.json|./native-escape.json|./native-observer.json|\
+                ./authored-native-observer.go.source|./authored-rust-observer.rs.source|./generated.sha256.json|\
+                ./original/LICENSE|./original/go.mod|./original/go.sum|\
+                ./original/consistenthash/consistenthash.go|./original/consistenthash/consistenthash_test.go|\
+                ./generated/Cargo.toml|./generated/Cargo.lock|./generated/LICENSE-Go|./generated/PATENTS-Go|\
+                ./generated/go2rust-*.json|./generated/src/*.rs|\
+                ./rust-debug-receipt.json|./rust-release-receipt.json|\
+                ./rust-debug.rustc-dep-info|./rust-release.rustc-dep-info) ;;
+                *)
+                  [[ "$path" =~ ^\./(go-version|rust-version|cargo-version|go-(package|metadata|build|list|runtime)|native-observer-(build|runtime)|translate|rust-(debug|release)-(build|list|runtime)|rust-observer-(debug|release)-(library|build|runtime))\.(stdout|stderr|exit-status|omitted\.json)$ ||
+                     "$path" =~ ^\./rust-observer-(debug|release)(-library)?\.rustc-dep-info$ ||
+                     "$path" =~ ^\./rust-observer-(debug|release)-(link|receipt)\.json$ ]] ||
+                    exit 1
+                  ;;
+              esac
+              (( checked += 1 ))
+            done < <(find . -xdev -type f -print0)
+            (( checked == count ))
+          )
+
+          keeper=0
+          if [[ -e "$scratch/replay" || -L "$scratch/replay" ]]; then
+            if [[ -d "$scratch/replay" && ! -L "$scratch/replay" ]] && keep_replay; then
+              mv -T -- "$scratch/replay" "$evidence/replay" || keeper=$?
+            else
+              printf '%s\n' 'Out-of-scope replay files were not archived; driver receipts remain.' \
+                >"$evidence/RETENTION-ISSUE.txt"
+              keeper=1
+            fi
+          fi
+          if (( rc == 0 && keeper == 0 )); then
+            for name in provenance.json native-graph.json native-escape.json native-observer.json \
+              original/LICENSE original/go.mod original/go.sum original/consistenthash/consistenthash.go \
+              original/consistenthash/consistenthash_test.go generated.sha256.json generated/Cargo.toml \
+              generated/Cargo.lock generated/LICENSE-Go generated/PATENTS-Go generated/go2rust-manifest.json \
+              generated/go2rust-test-selection.json generated/go2rust-byte-window-field-heap.json \
+              generated/src/ported/consistenthash/consistenthash.rs \
+              generated/src/ported/consistenthash/consistenthash_test.rs \
+              rust-debug.rustc-dep-info rust-release.rustc-dep-info rust-debug-receipt.json rust-release-receipt.json \
+              authored-native-observer.go.source authored-rust-observer.rs.source \
+              rust-observer-debug-library.rustc-dep-info rust-observer-release-library.rustc-dep-info \
+              rust-observer-debug.rustc-dep-info rust-observer-release.rustc-dep-info \
+              rust-observer-debug-link.json rust-observer-release-link.json \
+              rust-observer-debug-receipt.json rust-observer-release-receipt.json; do
+              [[ -s "$evidence/replay/$name" ]] || keeper=1
+            done
+            for label in go-package go-metadata go-runtime native-observer-runtime rust-debug-runtime rust-release-runtime \
+              rust-observer-debug-runtime rust-observer-release-runtime; do
+              item="$evidence/replay/$label"
+              [[ -s "$item.stdout" && -f "$item.stderr" && ! -s "$item.stderr" && \
+                -f "$item.exit-status" && "$(<"$item.exit-status")" = 0 ]] || keeper=1
+            done
+            for mode in debug release; do
+              native="$evidence/replay/native-observer-runtime"
+              observed="$evidence/replay/rust-observer-$mode-runtime"
+              for component in stdout stderr exit-status; do
+                cmp -s -- "$native.$component" "$observed.$component" || keeper=1
+              done
+            done
+          fi
+          printf 'verifier=%s\nkeeper=%s\n' "$rc" "$keeper" >"$evidence/STATUS.txt"
+          if (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o \
+              -type f -links +1 -o -type f -size +1048576c -o -name '.*' \) -print -quit)" || exit 1
+            extent="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            [[ -z "$bad" && "$extent" =~ ^[0-9]+$ ]] && (( extent <= 4194304 )) || exit 1
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+              xargs -0r sha256sum >SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ); then
+            printf 'archive=yes\n' >>"$GITHUB_OUTPUT"
+          else
+            keeper=1
+          fi
+          tail -c 12000 -- "$evidence/driver.stdout" || :
+          tail -c 12000 -- "$evidence/driver.stderr" >&2 || :
+          if (( rc != 0 )); then exit "$rc"; fi
+          exit "$keeper"
+      - name: Archive original Groupcache TestConsistency bounded linked evidence
+        if: ${{ !cancelled() && steps.replay_original_groupcache_consistency.outputs.archive == 'yes' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-groupcache-consistency-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-groupcache-consistency-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
