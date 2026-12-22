@@ -211,6 +211,27 @@ func exactByteDeepEqualSlice(t types.Type) bool {
 	return ok && types.Identical(s.Elem(), types.Typ[types.Uint8])
 }
 
+// Only an exact unnamed builtin rune slice, read through a typed local
+// binding in the current test. Named values may have formatting methods;
+// fields and calls would need stronger operand-order proofs.
+func (e Emitter) localTestRuneSliceRead(x ast.Expr) bool {
+	if !e.test || e.example || e.genericName != "" || len(e.testHandles) == 0 || e.c.pkgs["testing"] != nil {
+		return false
+	}
+	id, ok := ast.Unparen(x).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := e.p.Info.Uses[id].(*types.Var)
+	t, isSlice := e.p.Info.TypeOf(x).(*types.Slice)
+	if !ok || !isSlice || v.IsField() || v.Pkg() != e.p.Type || v.Parent() == e.p.Type.Scope() ||
+		!types.Identical(v.Type(), t) {
+		return false
+	}
+	word, ok := t.Elem().(*types.Basic)
+	return ok && word.Kind() == types.Int32
+}
+
 func (e Emitter) equalTestValues(n *ast.CallExpr) string {
 	if len(e.testHandles) == 0 || len(n.Args) != 2 || n.Ellipsis.IsValid() {
 		e.reject(n, "DeepEqual is supported only for active tests")
@@ -228,6 +249,12 @@ func (e Emitter) equalTestValues(n *ast.CallExpr) string {
 		e.requireConcreteIntSliceTest(n)
 		e.checkSiblingTrapOrder(n.Args, "integer slice DeepEqual arguments mix calls with potentially trapping operands")
 		e.c.usesIntSliceTestEqual = true
+		a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
+		return "{let _g_deq_a = " + a + "; let _g_deq_b = " + b + "; _g_deq_a.is_nil() == _g_deq_b.is_nil() && _g_deq_a.with_values(|a| _g_deq_b.with_values(|b| a == b)) }"
+	}
+	if types.Identical(t, u) && workerStockCall(e.c, e.p, n, "reflect", "DeepEqual") &&
+		e.localTestRuneSliceRead(n.Args[0]) && e.localTestRuneSliceRead(n.Args[1]) {
+		e.c.usesSlice, e.c.usesConcreteIntDeepEqual = true, true
 		a, b := e.eval(n.Args[0], t), e.eval(n.Args[1], t)
 		return "{let _g_deq_a = " + a + "; let _g_deq_b = " + b + "; _g_deq_a.is_nil() == _g_deq_b.is_nil() && _g_deq_a.with_values(|a| _g_deq_b.with_values(|b| a == b)) }"
 	}
