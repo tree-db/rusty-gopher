@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 ISO = runpy.run_path(str(HERE / "loopback_netns.py"))
 ADDR = ("127.0.0.1", 8090)
 SERVER_LOG_LIMIT = 64 * 1024
+REPLY_LIMIT = 256
 CASES = (
     ("ascii", b"  hello world\t\r\n", b"ACK: HELLO WORLD\n"),
     ("unicode", "\u3000groß σ é\u2005\n".encode("utf-8"), "ACK: GROß Σ É\n".encode("utf-8")),
@@ -45,13 +46,16 @@ def ready(process, deadline):
 
 def read_reply(stream, name, expected, out):
     actual = bytearray()
-    while True:
-        block = stream.recv(256)
-        if not block:
-            break
-        actual.extend(block)
-        demand(len(actual) <= 256, f"{name}: reply exceeded bound")
-    (out / (name + ".reply")).write_bytes(actual)
+    try:
+        while True:
+            remaining = REPLY_LIMIT - len(actual)
+            block = stream.recv(remaining + 1)
+            if not block:
+                break
+            actual.extend(block[:remaining])
+            demand(len(block) <= remaining, f"{name}: reply exceeded bound")
+    finally:
+        (out / (name + ".reply")).write_bytes(actual)
     demand(actual == expected, f"{name}: wrong reply from untouched command")
     return {"case": name, "reply_hex": actual.hex(), "server_closed": True}
 
