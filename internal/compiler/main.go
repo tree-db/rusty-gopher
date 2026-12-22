@@ -253,6 +253,7 @@ type Compiler struct {
 	pcgLocals                map[*types.Var]*pcgLocal
 	usedPCG                  bool
 	standardLegacyRand       bool
+	stockTestShuffle         *stockTestShufflePlan
 	legacyRandLocals         map[*types.Var]*legacyRandLocal
 	usedLegacyRand           bool
 	usedLegacyRandIntn       bool
@@ -1331,6 +1332,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	c.bindStockArithmetic()
 	if rootSelectionMode(tests) {
 		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits, listed)
+		c.planStockTestShuffle(primary, tests, listed)
 		if len(omittedUnits) != 0 {
 			c.omittedUnitHarness = nativeGoTestHarnessPackages(listed)
 		}
@@ -4778,6 +4780,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if code := e.emitStockTestShuffleStatement(n); code != "" {
+			return code
+		}
 		if code := e.stockReverseStatement(n); code != "" {
 			return code
 		}
@@ -6420,6 +6425,9 @@ func (c *Compiler) emit() {
 							if p := c.regexpQuoteMeta; p != nil && p.imports[im] { continue }
 							if p := c.jsonV2Buffer; p != nil && p.imports[im] { continue }
 							if clock := c.localSwitchClock; clock != nil && clock.imports[im] { continue }
+							if p := c.stockTestShuffle; p != nil && p.imports[im] {
+								continue
+							}
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
@@ -6881,6 +6889,7 @@ func (c *Compiler) emit() {
 	c.recordNativeBits()
 	c.emitNativePCG()
 	c.emitNativeLegacyRand(&top)
+	c.emitStockTestShuffle(&top)
 	if c.usedPCG {
 		top.WriteString("pub(crate) mod go_pcg;\n")
 	}
