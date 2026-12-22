@@ -1435,7 +1435,7 @@ jobs:
           fi
           printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
             "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
-          printf '%s  %s\n' 'fd3457bcd3be60f2ce92e4e1a2a1d46c7c1cb7e5900e84697c067b01dd099d7d' 'scripts/verify/verify-official-bug191-rundir.py' | sha256sum --strict --check
+          printf '%s  %s\n' '8f51b18d40aed3f9bdee5e9b9b53585715ae18b51db9590bbf5bd625a90618a2' 'scripts/verify/verify-official-bug191-rundir.py' | sha256sum --strict --check
           rc=0
           if [[ "$compiler_sha" != unavailable ]]; then
             timeout --signal=TERM --kill-after=5s 240s python3 -IB \

@@ -161,13 +161,18 @@ const eagerAggregateProductionInput = `package main
 type Node struct {
 	Value int
 	Link *Edge
+	Values []int
 }
 
 type Edge struct {
 	Next *Node
 }
 
+type Holder struct { N Node }
+type Scalar struct { Value int }
+
 var registry map[string][]*Node
+var records map[string]*Scalar
 
 func init() {
 	registry = map[string][]*Node{
@@ -175,6 +180,10 @@ func init() {
 		"empty": {},
 		"nil": nil,
 	}
+}
+
+func init() {
+	records = map[string]*Scalar{"first": {Value: 4}, "second": {Value: 4}}
 }
 
 func main() {
@@ -191,6 +200,15 @@ func main() {
 		}
 	}
 	println(total)
+	selected := one[0]
+	alias := registry["one"][0]
+	distinct := selected.Link.Next
+	println(selected == alias, selected != distinct, distinct != nil)
+	first := records["first"]
+	second := records["second"]
+	println(*first == *second, first != second)
+	var holder Holder
+	_ = holder
 }
 `
 
@@ -216,8 +234,8 @@ func TestEagerRegistryProductionUsesCheckedSlotsAndBothReads(t *testing.T) {
 	c := load(root, "", ".", "", "omit", false, nil, false, false, nil, nil, nil, nil)
 	c.planClosedPackageInitialization("omit")
 	plan := c.checkedEagerRegistryStartup()
-	if plan == nil || len(plan.registries) != 1 || len(plan.layouts) != 2 ||
-		len(plan.lookups) != 4 || len(plan.ranges) != 1 {
+	if plan == nil || len(plan.registries) != 2 || len(plan.layouts) != 3 ||
+		len(plan.lookups) != 7 || len(plan.ranges) != 1 {
 		t.Fatalf("production startup did not activate all exact typed registry consumers: %#v", plan)
 	}
 	c.emit()
@@ -227,6 +245,10 @@ func TestEagerRegistryProductionUsesCheckedSlotsAndBothReads(t *testing.T) {
 		"pub(crate) fn __rg_scalar_init_0()", "g_registry.with(|_rg_pkg_slot| *_rg_pkg_slot.borrow_mut() = ",
 		"crate::go_ptr::Ptr<", "crate::go_map::Map<", ">::literal(vec![])", ">::default()",
 		".get_ok(&(", ".keys_at_range_start()", ".with(|", "g_Next",
+		"#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub struct g_Scalar {",
+		"#[derive(Clone, Debug, Default)]\npub struct g_Node {",
+		"#[derive(Clone, Debug, Default)]\npub struct g_Holder {",
+		".same_scalar_slot(", "pub(crate) fn __rg_scalar_init_1()",
 	} {
 		if !strings.Contains(port, required) {
 			t.Fatalf("production path lost %q: %s", required, port)
@@ -272,5 +294,67 @@ func init() { registry = map[string][]*Node{"one": {{Value: 4}}} }
 				t.Fatalf("the already supported Go alias was replaced by a second nominal declaration: %s", code)
 			}
 		}
+	}
+}
+
+func TestEagerRegistryDepthTracksOwnedConstructors(t *testing.T) {
+	planAt := func(count int) *eagerLiteralAssignment {
+		t.Helper()
+		node := "Node{Value: 19}"
+		for i := 1; i < count; i++ {
+			node = "Node{Next: &" + node + "}"
+		}
+		_, p, d := checkEagerLiteralTest(t, `package registry
+type Node struct { Value int; Next *Node; Other []int }
+var registry map[string][]*Node
+func init() { registry = map[string][]*Node{"chain": {&`+node+`}} }
+`)
+		return planEagerLiteralAssignment(p, d)
+	}
+	// 38 actual record constructors are comfortably within the explicit
+	// 64-level bound. Counting the representation's pointer and its
+	// pointed-to record twice used to reject this ordinary Go source.
+	const nodes = 38
+	plan := planAt(nodes)
+	if plan == nil || len(plan.records) != 1 || len(plan.root.entries) != 1 {
+		t.Fatalf("shallow actual constructor graph was lost: %#v", plan)
+	}
+	current := plan.root.entries[0].value.elems[0]
+	for i := 0; i < nodes; i++ {
+		if current == nil || current.kind != eagerLiteralPointer || current.pointee == nil ||
+			current.pointee.kind != eagerLiteralRecord || len(current.pointee.fields) != 1 {
+			t.Fatalf("lost independently allocated constructor %d: %#v", i, current)
+		}
+		field := current.pointee.fields[0]
+		if i+1 == nodes {
+			if field.field.Name() != "Value" || field.value.kind != eagerLiteralConstant {
+				t.Fatalf("lost the last scalar field after all fresh constructors: %#v", field)
+			}
+		} else if field.field.Name() != "Next" {
+			t.Fatalf("wrong field in constructor %d: %s", i, field.field.Name())
+		}
+		current = field.value
+	}
+	// This is also valid and only type-checked, never executed. A genuinely
+	// deeper literal remains outside this bounded lowering.
+	if over := planAt(67); over != nil {
+		t.Fatal("the actual constructor depth guard was widened")
+	}
+}
+
+func TestEagerRegistryDoesNotCompeteWithExistingRecursiveRecordABI(t *testing.T) {
+	c, p, d := checkEagerLiteralTest(t, `package registry
+type Link struct { Value int; Next *Link }
+var registry map[string][]*Link
+func init() { registry = map[string][]*Link{"chain": {{Value: 9, Next: &Link{Value: 7}}}} }
+func lookup() *Link { return registry["chain"][0] }
+`)
+	link, _ := p.Type.Scope().Lookup("Link").Type().(*types.Named)
+	c.collectRecursiveRecords()
+	if link == nil || c.recursiveRecords[link] == nil {
+		t.Fatal("the existing typed recursive ABI was not actually selected")
+	}
+	if got := planEagerLiteralAssignment(p, d); got != nil {
+		t.Fatal("startup admitted a competing representation for the existing recursive ABI")
 	}
 }

@@ -536,8 +536,14 @@ func (e Emitter) closedInitFixedByteRecord(named *types.Named) bool {
 // promise distinct addresses for separate zero-sized values.
 func (e Emitter) closedInitPointerIdentity(n *ast.BinaryExpr, left, right types.Type) string {
 	if e.c.closedPackageInit == nil || n.Op != token.EQL && n.Op != token.NEQ ||
-		e.closedInitRecordPointer(left) == nil || !types.Identical(left, right) {
+		left == nil || right == nil || !types.Identical(left, right) {
 		return ""
+	}
+	if e.closedInitRecordPointer(left) == nil {
+		pointer, _ := types.Unalias(left).(*types.Pointer)
+		if pointer == nil || e.c.eagerStartupRecord(pointer.Elem()) == nil || e.slotPointerElem(left) == nil {
+			return ""
+		}
 	}
 	e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "package-init pointer comparison mixes calls with potentially trapping operands")
 	e.checkStableScalarSnapshots([]ast.Expr{n.X, n.Y}, "package-init pointer comparison requires separate statements for calls and pointer snapshots")

@@ -211,13 +211,18 @@ CONTROL = b'''package main
 type Node struct {
 	Value int
 	Link *Edge
+	Values []int
 }
 
 type Edge struct {
 	Next *Node
 }
 
+type Holder struct { N Node }
+type Scalar struct { Value int }
+
 var registry map[string][]*Node
+var records map[string]*Scalar
 
 func init() {
 	registry = map[string][]*Node{
@@ -225,6 +230,10 @@ func init() {
 		"empty": {},
 		"nil": nil,
 	}
+}
+
+func init() {
+	records = map[string]*Scalar{"first": {Value: 4}, "second": {Value: 4}}
 }
 
 func main() {
@@ -241,9 +250,18 @@ func main() {
 		}
 	}
 	println(total)
+	selected := one[0]
+	alias := registry["one"][0]
+	distinct := selected.Link.Next
+	println(selected == alias, selected != distinct, distinct != nil)
+	first := records["first"]
+	second := records["second"]
+	println(*first == *second, first != second)
+	var holder Holder
+	_ = holder
 }
 '''
-CONTROL_WANT = b"true true true false false true true\n19\n1\n"
+CONTROL_WANT = b"true true true false false true true\n19\n1\ntrue true true\ntrue true\n"
 CONTROL_MODULE = "example.invalid/eager-registry-witness"
 
 
@@ -280,13 +298,16 @@ def qualify_aggregate_control(cap, work, evidence, cli, go, host, rust, direct):
     rust_src = frozen[port.parts]
     flow = frozen[entry.parts].decode().splitlines()
     assert f'#[path="groups/{group_id}/mod.rs"] pub mod {group_id};' in flow
-    assert f"crate::{group_id}::__rg_scalar_init_0();" in flow
+    assert tuple(line for line in flow if "::__rg_scalar_init_" in line) == (
+        f"crate::{group_id}::__rg_scalar_init_0();", f"crate::{group_id}::__rg_scalar_init_1();")
     assert f"fn main() {{ __rg_init_closed_package(); crate::{group_id}::g_main(); }}" in flow
     physical = frozen[group.parts].decode().splitlines()
     assert physical[0] == f'#[path="../../ported/main.rs"] mod {unit};'
-    assert physical[1] == f"pub use {unit}::{{g_Node,g_Edge,g_main}};"
-    assert physical[2] == f"pub(crate) use {unit}::{{_rg_init_global_g_registry as g_registry,__rg_scalar_init_0}};"
-    assert rust_src.count(b"pub(crate) fn __rg_scalar_init_0() {") == 1
+    assert physical[1] == f"pub use {unit}::{{g_Node,g_Edge,g_Holder,g_Scalar,g_main}};"
+    assert physical[2] == (f"pub(crate) use {unit}::{{_rg_init_global_g_registry as g_registry,"
+                           "_rg_init_global_g_records as g_records,__rg_scalar_init_0,__rg_scalar_init_1};")
+    assert all(rust_src.count(f"pub(crate) fn __rg_scalar_init_{i}() {{".encode()) == 1 for i in range(2))
+    assert rust_src.count(b".same_scalar_slot(") == 3
     assert rust_src.count(b".get_ok(&(") == 4 and rust_src.count(b".keys_at_range_start()") == 1
     assert b"crate::go_ptr::Ptr<" in rust_src and b">::literal(vec![])" in rust_src and b">::default()" in rust_src
     manifest = json.loads(frozen[("go2rust-manifest.json",)])

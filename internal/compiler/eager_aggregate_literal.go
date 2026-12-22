@@ -144,6 +144,11 @@ func (w *eagerLiteralPlanner) layout(t types.Type, depth int) bool {
 		if len(w.order) == 64 || st.NumFields() > 128 {
 			return false
 		}
+		if shape, _ := checkedRecursiveRecordLayout(record); shape != nil {
+			// The separate RecursivePtr/Edge ABI remains authoritative
+			// for its exact existing self-recursive shape.
+			return false
+		}
 		w.record[record] = true
 		w.order = append(w.order, record)
 		for i := 0; i < st.NumFields(); i++ {
@@ -238,7 +243,10 @@ func (w *eagerLiteralPlanner) value(x ast.Expr, want types.Type, depth int) *eag
 		default:
 			return nil
 		}
-		ordinary.pointee = w.recordValue(lit, a.Elem(), depth+1)
+		// The pointer and its record are one logical constructor at this
+		// position, whether &T{...} is explicit or the element type elides
+		// it. Only the record's actual child values descend a level.
+		ordinary.pointee = w.recordValue(lit, a.Elem(), depth)
 		if ordinary.pointee == nil {
 			return nil
 		}
@@ -399,8 +407,8 @@ func (e Emitter) emitEagerLiteralValue(v *eagerLiteralValue) string {
 
 // This representation is for the separately checked record group, not every
 // Go record. Clone copies Go fields (header copy for slices and handles),
-// Default produces Go zero fields, and no Rust structural Eq is asserted
-// for Go pointer identity or noncomparable slice-containing records.
+// Default produces Go zero fields. Keep ordinary Debug for containing Rust
+// value records and structural Eq only when all Go fields are scalars.
 func (e Emitter) emitEagerLiteralRecordType(n *types.Named, decl *ast.TypeSpec) string {
 	r := n.Underlying().(*types.Struct)
 	vis := "pub"
@@ -408,7 +416,15 @@ func (e Emitter) emitEagerLiteralRecordType(n *types.Named, decl *ast.TypeSpec) 
 		vis = "pub(crate)"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "#[derive(Clone, Default)]\n%s struct %s {\n", vis, name(n.Obj().Name()))
+	traits := "Clone, Debug, Default"
+	scalars := true
+	for i := 0; i < r.NumFields(); i++ {
+		scalars = scalars && eagerLiteralScalar(r.Field(i).Type()) != nil
+	}
+	if scalars && types.Comparable(n) {
+		traits += ", PartialEq, Eq"
+	}
+	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", traits, vis, name(n.Obj().Name()))
 	for i := 0; i < r.NumFields(); i++ {
 		field := r.Field(i)
 		vis := "pub(crate)"
