@@ -5399,7 +5399,7 @@ jobs:
              github.event_name == 'pull_request' &&
              github.event.pull_request.head.repo.full_name == github.repository &&
              (github.head_ref == 'coverage/gojq-cross-package-argv-exit' ||
-              github.head_ref == 'coverage/gojq-stock-getenv')) }}
+              github.head_ref == 'coverage/gojq-stock-getenv') }}
         timeout-minutes: 4
         env:
           RG_PROCESS_PROOF: ${{ github.head_ref == 'coverage/gojq-stock-getenv' && 'getenv' || 'argv-exit' }}
