@@ -101,6 +101,9 @@ func (c *Compiler) collectRecords() {
 					if !ok || t.TypeParams == nil || t.Name.Name == "_" {
 						continue
 					}
+					if c.closedBinaryNamed != nil && c.closedBinaryNamed.decls[t] != nil {
+						continue
+					}
 					if c.mutableRecordNodes[t] != nil || c.linkedIntList != nil && c.linkedIntList.decls[t] {
 						continue
 					}

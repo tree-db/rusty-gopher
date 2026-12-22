@@ -11,6 +11,11 @@ func (e Emitter) functionHandle(t types.Type) (*types.Named, *types.Signature) {
 		return nil, nil
 	}
 	n, ok := types.Unalias(t).(*types.Named)
+	if ok && e.c.closedBinaryNamed != nil {
+		if ref := e.c.closedBinaryNamed.types[n.Obj()]; ref != nil && types.Identical(n, ref.named) {
+			return n, ref.signature
+		}
+	}
 	if !ok || n.Obj().Pkg() == nil || n.Obj().Parent() != n.Obj().Pkg().Scope() || e.c.pkgs[n.Obj().Pkg().Path()] == nil || n.TypeParams().Len() != 0 || n.NumMethods() != 0 {
 		return nil, nil
 	}
@@ -57,8 +62,11 @@ func (e Emitter) ordinaryByteWindowNilTest(n *ast.BinaryExpr) (string, bool) {
 }
 
 func (e Emitter) staticFunctionHandle(x ast.Expr, want types.Type) (string, bool) {
+	if code, ok := e.knownBinaryFunctionItem(x, want); ok {
+		return code, true
+	}
 	_, sig := e.functionHandle(want)
-	if sig == nil || e.p.Info.TypeOf(x) == nil {
+	if sig == nil || sig.Params().Len() != 1 || e.p.Info.TypeOf(x) == nil {
 		return "", false
 	}
 	var fn *types.Func
@@ -120,6 +128,9 @@ func (e Emitter) stockChecksumIEEEValue(x ast.Expr, fn *types.Func, want *types.
 }
 
 func (e Emitter) callFunctionHandle(call *ast.CallExpr) (string, bool) {
+	if code, ok := e.knownBinaryFunctionCall(call); ok {
+		return code, true
+	}
 	named, sig := e.functionHandle(e.p.Info.TypeOf(call.Fun))
 	if sig == nil {
 		return "", false

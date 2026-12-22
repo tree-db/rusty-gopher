@@ -65,6 +65,10 @@ var officialRundirCases = map[string][][]rundirFile{
 		{{"a.go", "a", "test/a", "41d3dcec22d1cea319a01acd6800375b897996287809de8b5f198b75f7a17859"}},
 		{{"main.go", "main", "main", "ec5654261d11d3d26cc074be324619fe7334212de9b31a450b76c0bfb92f8f88"}},
 	},
+	"issue51423": {
+		{{"a.go", "a", "test/a", "d6dfed32bb69746fb675381bdc7cb3040a0bb55517613e4d5eb2de012bb7908f"}},
+		{{"b.go", "b", "test/b", "94cb2392fcf0c787ca3d1fbfaf1bea55a00d26993a55fe6b679d0d5b3126c496"}},
+	},
 	"issue50598": {
 		{{"a0.go", "a0", "test/a0", "05311580fda408b1b6de769bd9518d28a45c8063883e9475be8b1b7cd3aa914d"}},
 		{{"a1.go", "a1", "test/a1", "d0b5120b25325aaf12e7a512d45a163b15898bc1e5454b2c4c7d9fabd167f86d"}},
@@ -130,7 +134,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select aliasimp, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, mapimp, minimp, valimp, or structinit")
+		fail("official-rundir", "select aliasimp, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, issue51423, mapimp, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -169,6 +173,11 @@ func loadOfficialRundir(src, name string) *Compiler {
 	if name == "issue50552" {
 		driver = "47539505b1fa7ea4cfd08d3f136b171789b21b05948e41bb74f8184ce84a6219"
 	}
+	rootPackage := "main"
+	if name == "issue51423" {
+		driver = "964e1853b653b9c6cf3f9f3cc32e98fb57066d0b1fed3e934976634aff087f2b"
+		rootPackage = "test/b"
+	}
 	if name == "issue50598" || name == "issue51250a" {
 		driver = "c367e24723070d9d4b38599e0b89ab697cd10cc4f07b3d5afacc0c182e789a89"
 	}
@@ -198,7 +207,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 	c := &Compiler{root: root, workspaceOff: true, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, officialRundir: true, officialRundirCase: name, officialRundirInputs: map[string][]byte{}}
 	stockImports := map[string]bool{}
 	for _, group := range groups {
-		q := &Package{GoPackage: GoPackage{ImportPath: group[0].id, Name: group[0].pkg, Dir: dir, ImportMap: map[string]string{}, DepOnly: group[0].id != "main"}}
+		q := &Package{GoPackage: GoPackage{ImportPath: group[0].id, Name: group[0].pkg, Dir: dir, ImportMap: map[string]string{}, DepOnly: group[0].id != rootPackage}}
 		for _, file := range group {
 			path := filepath.Join(dir, file.name)
 			raw := rundirRead(path, file.digest)
@@ -281,8 +290,16 @@ func loadOfficialRundir(src, name string) *Compiler {
 			fail("official-rundir-types", err.Error())
 		}
 	}
-	if _, ok := c.pkgs["main"].Type.Scope().Lookup("main").(*types.Func); !ok {
-		fail("official-rundir", "original main missing")
+	entry := c.pkgs[rootPackage]
+	if entry == nil {
+		fail("official-rundir", "original root package missing")
+	}
+	if rootPackage == "main" {
+		if _, ok := entry.Type.Scope().Lookup("main").(*types.Func); !ok {
+			fail("official-rundir", "original main missing")
+		}
+	} else if entry.Name == "main" {
+		fail("official-rundir", "original compiledir library changed its package kind")
 	}
 	if name == "issue31636" {
 		c.planClosedPackageInitializationWithProfile("omit", func() bool {
@@ -292,7 +309,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 	return c
 }
 
-// Closed-world only: a byte-pinned testdir command links the entire graph.
+// Closed-world only: a byte-pinned testdir operation links the entire graph.
 // Exported scalar functions do not need an external Rust public ABI.
 func (c *Compiler) officialClosedScalar(sig *types.Signature) bool {
 	return c.officialRundir && sig != nil && sig.TypeParams().Len() == 1 && officialOrderedSubset(sig.TypeParams().At(0).Constraint())
