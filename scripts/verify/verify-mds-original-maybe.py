@@ -209,18 +209,40 @@ def rust_test(work, evidence, archive, frozen, chain, name, aliases, profile, ru
     shared["put"](evidence, f"rust-{profile}.rustc-dep-info", dep)
     _, listing, err = run([exe, "--list", "--format", "terse"], work, direct, proof=evidence / f"rust-{profile}-list")
     assert not err and listing == f"{name}: test\n".encode()
+    command = [exe, "--exact", name, "--nocapture", "--test-threads", "1"]
     try:
-        rc, stdout, err = run([exe, "--exact", name, "--nocapture", "--test-threads", "1"], work, direct,
-                              proof=evidence / f"rust-{profile}-runtime")
+        rc, stdout, err = run(command, work, direct, proof=evidence / f"rust-{profile}-runtime")
     finally:
         stable()
     assert rc == 0 and err == native_err == b""
+    passed = b"1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
     assert re.findall(rb"(?m)^test (.+) \.\.\. ok$", stdout) == [name.encode()]
-    assert b"1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out" in stdout
+    assert passed in stdout
+
+    # Observe completion on the same linked binary, separately from the
+    # untraced direct runtime and without changing the original Go inputs.
+    trace_env = direct | {"GO2RUST_TEST_SUBTEST_TRACE": "completion-v1"}
+    try:
+        trace_rc, trace_stdout, trace_stderr = run(
+            command, work, trace_env, proof=evidence / f"rust-{profile}-subtest-trace")
+    finally:
+        stable()
+    assert trace_rc == 0
+    assert re.findall(rb"(?m)^test (.+) \.\.\. ok$", trace_stdout) == [name.encode()]
+    assert passed in trace_stdout
+    expected_trace = b"".join(
+        b"GO2RUST_SUBTEST_PASS_V1\t" + child.encode("ascii").hex().encode("ascii") + b"\n"
+        for child in CHILDREN
+    )
+    assert trace_stderr == expected_trace, "incomplete or unexpected Rust subtest completion trace"
     shared["record"](evidence, f"rust-{profile}-receipt.json", {
         "original_root": ROOT, "binary_root": name, "exit_status": rc, "stderr_bytes": len(err),
         "source_chain": {path.as_posix(): sha(frozen[path.parts]) for path in chain},
         "dep_info_sha256": sha(dep), "frozen_archive_matches_fresh_compiled_clone": True,
+        "subtest_completion_trace": {
+            "exit_status": trace_rc, "raw_stderr_sha256": sha(trace_stderr),
+            "children_in_completion_order": list(CHILDREN),
+        },
     })
 
 
@@ -497,7 +519,7 @@ def main():
             rust_test(work, evidence, archive, frozen, chain, test_name, aliases, profile, rust, direct, native_err, shared)
         with compiler.open("rb") as file:
             assert hashlib.file_digest(file, "sha256").hexdigest() == compiler_digest
-    print("PASS: unchanged TestMaybe only, native Go and Go-free Rust debug and release")
+    print("PASS: unchanged TestMaybe, native Go and Go-free Rust debug/release, four named child completions")
 
 
 if __name__ == "__main__":

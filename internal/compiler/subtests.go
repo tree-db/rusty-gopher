@@ -162,7 +162,24 @@ pub(crate) fn run(name: crate::go_string::Str, f: impl FnOnce(&Cell<bool>)) -> b
     }
     if failed.get() {
         eprintln!("Go subtest failed: {}", name);
+    } else if std::env::var_os("GO2RUST_TEST_SUBTEST_TRACE").as_deref()
+        == Some(std::ffi::OsStr::new("completion-v1"))
+    {
+        let _ = trace_completion(&name);
     }
     !failed.get()
+}
+
+// An opt-in receipt of successful callback completion, not a Go test name
+// rewrite. Hex framing preserves raw names without delimiter ambiguity.
+fn trace_completion(name: &crate::go_string::Str) -> std::io::Result<()> {
+    use std::io::Write;
+    let stderr = std::io::stderr();
+    let mut sink = stderr.lock();
+    sink.write_all(b"GO2RUST_SUBTEST_PASS_V1\t")?;
+    for &byte in name.bytes() {
+        write!(sink, "{byte:02x}")?;
+    }
+    sink.write_all(b"\n")
 }
 `
