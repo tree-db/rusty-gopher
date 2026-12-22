@@ -8,7 +8,9 @@
     --- PASS: TestByteSliceSortOnlyEnablesOrderFence/byte_sort_only (0.08s)
     --- PASS: TestByteSliceSortOnlyEnablesOrderFence/direct_compare (0.08s)
     --- PASS: TestByteSliceSortOnlyEnablesOrderFence/both (0.08s)
-    --- PASS: TestByteSliceSortOnlyEnablesOrderFence/wrong_actual_type (0.09s)
+    --- PASS: TestByteSliceSortOnlyEnablesOrderFence/wrong_actual_type (0.08s)
     --- PASS: TestByteSliceSortOnlyEnablesOrderFence/wrong_comparator (0.08s)
+=== RUN   TestByteSliceSortReachability
+--- PASS: TestByteSliceSortReachability (0.08s)
 PASS
-ok  	example.invalid/go2rust/internal/compiler	0.404s
+ok  	example.invalid/go2rust/internal/compiler	0.483s

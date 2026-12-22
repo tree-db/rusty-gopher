@@ -1,6 +1,6 @@
 {
   "upstream": "3e2e07c9f90c9d5b360c0f7ece75107b1ec13171",
-  "compiler_sha256": "24c8f358012891ce7ae32dd02fdfdeab24051b51adb88779fad6b4153d3de36f",
+  "compiler_sha256": "59f19e26702bc9b62740dc32b64d74bfb2e38d5bfe82431a325376f65fc90303",
   "files": {
     "collections/planner_radix_sort.go": "0e93d47b4e097de2831f4f6cd812c0867cbdbc54",
     "go.mod": "640dbb401acefd1b2e25eeb6eabc5b65999ee06d",
@@ -32,6 +32,7 @@
     ]
   },
   "explicit_mixed_output": "a az z -2 1 7",
+  "detached_stock_and_helper": "4 in Go and both Rust profiles",
   "scratch_detach_mutation": "returned scratch lost caller backing",
   "original_package_tests": "not run",
   "refusals": {
