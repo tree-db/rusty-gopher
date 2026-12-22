@@ -5236,7 +5236,23 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		s := "if " + e.evalReadableCondition(n.Cond) + " " + e.stmt(n.Body, ret)
 		if n.Else != nil {
-			s += "else {\n" + e.stmt(n.Else, ret) + "}\n"
+			arm := e.stmt(n.Else, ret)
+			direct := false
+			if e.c.rustLayout != nil {
+				// Use one real branch scope. A Go else-if initializer
+				// still needs its own block around the nested condition.
+				switch child := n.Else.(type) {
+				case *ast.BlockStmt:
+					direct = strings.HasPrefix(arm, "{\n")
+				case *ast.IfStmt:
+					direct = child.Init == nil && strings.HasPrefix(arm, "if ")
+				}
+			}
+			if direct {
+				s += "else " + arm
+			} else {
+				s += "else {\n" + arm + "}\n"
+			}
 		}
 		if e.c.rustLayout != nil && n.Init == nil {
 			// The wrapper would hold only this if statement: any
