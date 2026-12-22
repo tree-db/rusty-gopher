@@ -51,6 +51,7 @@ on:
       - 'scripts/verify/verify-stock-typeparam-issue47723.py'
       - 'scripts/verify/verify-stock-sort-search.py'
       - 'scripts/verify/verify-stock-slices-repeat.py'
+      - 'scripts/verify/verify-stock-slices-collect.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -696,6 +697,72 @@ jobs:
         with:
           name: official-stock-slices-repeat-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-slices-repeat/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Replay the unchanged stock slices.ExampleCollect
+        id: qualify_stock_slices_collect
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-slices-collect"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          rc=0
+          if [[ -x "$compiler" && -f "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+            timeout --signal=TERM --kill-after=5s 150s python3 -IB scripts/verify/verify-stock-slices-collect.py \
+              --binary "$compiler" --evidence "$evidence/replay" \
+              >"$evidence/driver.stdout" 2>"$evidence/driver.stderr" || rc=$?
+          else
+            rc=1
+            : >"$evidence/driver.stdout"
+            printf '%s\n' 'Official compiler unavailable; no Collect replay was attempted.' >"$evidence/driver.stderr"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          retention=0
+          (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -name '.*' -o \
+                    -type f -links +1 -o -type f -size +2097152c \) -print -quit)" || exit 1
+            [[ -z "$bad" ]] || exit 1
+            size="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            count="$(find . -xdev -type f -printf x | wc -c)" || exit 1
+            [[ "$size" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]] || exit 1
+            (( size <= 8388608 && count > 0 && count <= 96 )) || exit 1
+            if (( rc == 0 )); then
+              for file in replay/original/src/slices/example_test.go replay/original/LICENSE \
+                replay/snapshot.json replay/generated/src/ported/example_test.rs \
+                replay/generated/go2rust-slices-example-collect.json replay/go-runtime.exit-status \
+                replay/debug/rustc-dep-info.txt replay/debug/receipt.json \
+                replay/release/rustc-dep-info.txt replay/release/receipt.json; do
+                [[ -s "$file" ]] || exit 1
+              done
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+              xargs -0r sha256sum >SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention=$?
+          if (( retention == 0 )); then
+            printf 'archive=yes\n' >>"$GITHUB_OUTPUT"
+          fi
+          if (( rc != 0 )); then
+            exit "$rc"
+          fi
+          exit "$retention"
+      - name: Archive bounded unchanged slices.ExampleCollect evidence
+        if: ${{ !cancelled() && steps.qualify_stock_slices_collect.outputs.archive == 'yes' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-slices-collect-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-slices-collect/
           retention-days: 14
           if-no-files-found: error
 
