@@ -115,7 +115,7 @@ func TestOfficialRundirRejectsModifiedBytesAndExtraCase(t *testing.T) {
 		diagnostic string
 	}{
 		{func() { rundirRead(path, officialRundirCases["valimp"][0][0].digest) }, "pinned source differs: a.go"},
-		{func() { loadOfficialRundir(".", "listimp") }, "select aliasimp, dedup, factimp, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, mapimp, minimp, valimp, or structinit"},
+		{func() { loadOfficialRundir(".", "listimp") }, "select aliasimp, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, mapimp, minimp, valimp, or structinit"},
 	} {
 		func() {
 			defer func() {
