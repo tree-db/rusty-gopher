@@ -1,0 +1,9 @@
+package main
+
+type Item struct { number int }
+type Holder struct { *Item }
+
+func (i Item) Add(n int) int { println("body"); return i.number+n }
+func recv(p *Holder) *Holder { println("recv"); return p }
+func arg() int { println("arg"); return 2 }
+func swap(p *Holder) int { println("swap"); *p = Holder{&Item{40}}; return 2 }

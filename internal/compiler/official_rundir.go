@@ -65,6 +65,11 @@ var officialRundirCases = map[string][][]rundirFile{
 		{{"a2.go", "a2", "test/a2", "2044913b6638837c393c5e9ae903ebe816b5eaf6b22ac06e29470c6d17d22a70"}},
 		{{"main.go", "main", "main", "eb17d828f82ee10b501329c741b2b8842390bbca732055e764c71541841d7bb9"}},
 	},
+	"issue51250a": {
+		{{"a.go", "a", "test/a", "9c967007f151fb8bb0fa98745bc096de56070a7f72704bb4f7a401e1667f6647"}},
+		{{"b.go", "b", "test/b", "73c939b03b550433cac8dc4261bf498977fee7521e4ecaf43fc54299f9c31a3c"}},
+		{{"main.go", "main", "main", "8b1cb3d43baecb926b85051fe18033bdec2917f50bdc07dd64340b4eb058f533"}},
+	},
 	"mapimp": {
 		{{"a.go", "a", "test/a", "d9dfe22b24f37f9c13deba535fbf9d8678d90c19a8f3badb6ffdf599eedfa38c"}},
 		{{"main.go", "main", "main", "5374640d71e85320865712051c73795a107d26b07d580f74b9d2541b8088c95a"}},
@@ -119,7 +124,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select aliasimp, dedup, factimp, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, mapimp, minimp, valimp, or structinit")
+		fail("official-rundir", "select aliasimp, dedup, factimp, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, mapimp, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -151,7 +156,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 	if name == "issue50552" {
 		driver = "47539505b1fa7ea4cfd08d3f136b171789b21b05948e41bb74f8184ce84a6219"
 	}
-	if name == "issue50598" {
+	if name == "issue50598" || name == "issue51250a" {
 		driver = "c367e24723070d9d4b38599e0b89ab697cd10cc4f07b3d5afacc0c182e789a89"
 	}
 	if name == "dedup" {

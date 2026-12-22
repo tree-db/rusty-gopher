@@ -1,0 +1,63 @@
+package scalar
+
+import (
+	"bytes"
+	b "encoding/binary"
+	"io"
+)
+
+func status(err error) int {
+	if err == nil { return 0 }
+	if err == io.EOF { return 1 }
+	if err == io.ErrUnexpectedEOF { return 2 }
+	return 3
+}
+
+// first retains its supplied bits on error. second and next show the actual
+// shared cursor after the first read. The source includes outside sentinels.
+func Read(src []byte, n int, little bool, initial float64) (float64, int, uint16, int, byte, int) {
+	r := bytes.NewReader(src[1:1+n])
+	cursor := r
+	first := initial
+	second := uint16(0xbaad)
+	var err error
+	if little {
+		err = b.Read(r, b.LittleEndian, &first)
+	} else {
+		err = b.Read(r, b.BigEndian, &first)
+	}
+	e1 := status(err)
+	if little {
+		err = b.Read(r, b.LittleEndian, &second)
+	} else {
+		err = b.Read(r, b.BigEndian, &second)
+	}
+	e2 := status(err)
+	next, after := cursor.ReadByte()
+	e3 := status(after)
+	return first, e1, second, e2, next, e3
+}
+
+func Integers(src []byte, little bool) (int8, uint8, int16, uint16, int32, uint32, int64, uint64) {
+	r := bytes.NewReader(src)
+	i8 := int8(4)
+	u8 := uint8(5)
+	i16 := int16(6)
+	u16 := uint16(7)
+	i32 := int32(8)
+	u32 := uint32(9)
+	i64 := int64(10)
+	u64 := uint64(11)
+	if little {
+		b.Read(r,b.LittleEndian,&i8); b.Read(r,b.LittleEndian,&u8)
+		b.Read(r,b.LittleEndian,&i16); b.Read(r,b.LittleEndian,&u16)
+		b.Read(r,b.LittleEndian,&i32); b.Read(r,b.LittleEndian,&u32)
+		b.Read(r,b.LittleEndian,&i64); b.Read(r,b.LittleEndian,&u64)
+	} else {
+		b.Read(r,b.BigEndian,&i8); b.Read(r,b.BigEndian,&u8)
+		b.Read(r,b.BigEndian,&i16); b.Read(r,b.BigEndian,&u16)
+		b.Read(r,b.BigEndian,&i32); b.Read(r,b.BigEndian,&u32)
+		b.Read(r,b.BigEndian,&i64); b.Read(r,b.BigEndian,&u64)
+	}
+	return i8,u8,i16,u16,i32,u32,i64,u64
+}

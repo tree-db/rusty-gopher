@@ -57,12 +57,15 @@ func recursiveAnyScalarTag(t types.Type) string {
 	return ""
 }
 
-func recursiveScalarAnyRuntime() []byte {
+func recursiveScalarAnyRuntime() []byte { return scalarAnyRuntime("") }
+
+func scalarAnyRuntime(extra string) []byte {
 	var out strings.Builder
 	out.WriteString("#[derive(Debug, Clone, Default)]\npub enum ScalarAny {\n#[default]\nNil,\n")
 	for _, tag := range recursiveAnyTags {
 		fmt.Fprintf(&out, "%s(%s),\n", tag.name, tag.rust)
 	}
+	out.WriteString(extra)
 	out.WriteString("}\nimpl ScalarAny { pub fn is_nil(&self) -> bool { matches!(self, Self::Nil) } }\n")
 	return []byte(out.String())
 }

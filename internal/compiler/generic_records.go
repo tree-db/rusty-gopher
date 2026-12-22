@@ -109,7 +109,7 @@ func (c *Compiler) collectRecords() {
 						c.bad(t.Pos(), "unsupported", "generic record must be a private named type, not an alias")
 					}
 					wordMethod := c.zeroFieldWordOwner(n)
-					if ast.IsExported(t.Name.Name) && wordMethod == nil && !c.closedScalarBox(n) {
+					if ast.IsExported(t.Name.Name) && wordMethod == nil && !c.closedScalarBox(n) && (c.sealedNominal == nil || !c.sealedNominal.origins[n]) {
 						c.bad(t.Pos(), "unsupported", "generic record must be a private named type, not an alias")
 					}
 					r, ok := n.Underlying().(*types.Struct)
@@ -146,6 +146,10 @@ func (c *Compiler) collectRecords() {
 				switch t := t.(type) {
 				case *types.Named:
 					if template := c.recordByOrigin[t.Origin()]; template != nil && t.TypeArgs().Len() > 0 {
+						cl := c.sealedNominal.class(t)
+						if p := c.sealedNominal; p != nil && p.origins[t.Origin()] && cl == nil {
+							c.bad(pos.Pos(), "unsupported", "unregistered specialization of a sealed nominal record")
+						}
 						for i := 0; i < t.TypeArgs().Len(); i++ {
 							if plan := c.zeroFieldWordOwner(t.Origin()); plan != nil && !c.zeroFieldWordOwnerType(t.Origin(), t.TypeArgs().At(i)) {
 								c.bad(pos.Pos(), "unsupported", "zero-field generic method requires an exact representable builtin integer")
@@ -153,11 +157,15 @@ func (c *Compiler) collectRecords() {
 							if c.closedScalarBox(t.Origin()) && !genericScalar(t.TypeArgs().At(i)) {
 								c.bad(pos.Pos(), "unsupported", "closed exported generic record requires an exact scalar type argument")
 							}
-							if !c.checkPlainRecord(t.TypeArgs().At(i), false) {
+							arg := t.TypeArgs().At(i)
+							if cl != nil {
+								arg = types.Unalias(arg)
+							}
+							if !c.checkPlainRecord(arg, false) {
 								c.bad(pos.Pos(), "unsupported", "generic record type arguments require concrete exact scalars or flat named records")
 							}
 						}
-						key := recordConcreteKey(t)
+						key := c.sealedRecordKey(t)
 						instance := template.instances[key]
 						if instance == nil {
 							var args []string
@@ -238,7 +246,7 @@ func (e Emitter) concreteRecord(t types.Type, n ast.Node) *recordInstance {
 	if reg == nil {
 		return nil
 	}
-	spec := reg.instances[recordConcreteKey(v)]
+	spec := reg.instances[e.c.sealedRecordKey(v)]
 	if spec == nil {
 		e.reject(n, "generic record instance is not in the retained typed graph")
 	}

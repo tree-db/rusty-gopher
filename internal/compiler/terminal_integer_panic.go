@@ -100,6 +100,9 @@ func (c *Compiler) collectTerminalIntegerPanics() {
 
 func (e Emitter) terminalIntegerPanic(call *ast.CallExpr) string {
 	message, ok := e.c.terminalIntegerPanicSites[call]
+	if p := e.c.sealedNominal; p != nil {
+		message, ok = p.panics[call]
+	}
 	if !ok {
 		return e.closedBoxPanic(call)
 	}

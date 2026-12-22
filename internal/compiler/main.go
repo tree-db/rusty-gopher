@@ -54,6 +54,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	closedProjectedMethods *closedMethodSites
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
 	stringSliceSprintfCalls map[*ast.CallExpr]bool
@@ -184,6 +185,7 @@ type Compiler struct {
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
 	recursiveScalarAny bool
+	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
 	usesOrdinaryAnyNilComparison bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
@@ -933,6 +935,7 @@ func Run() (exit int) {
 			c.planDefaultIntPackageSwaps()
 			c.planOrderedScalarCommand()
 			c.planPrivatePackageStrings()
+			c.planClosedProjectedMethods()
 			c.planEagerScalarPointerAliases()
 		}
 	}
@@ -1888,6 +1891,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	if decl := e.closedBoxDecl(a); decl != "" {
 		return decl
 	}
+	if body := e.closedMethodRecordDecl(a); body!="" {return body}
 	if a.Assign.IsValid() {
 		t := e.p.Info.Defs[a.Name].Type()
 		if e.recursiveRecord(t) != nil || e.recursivePointer(t) != nil {
@@ -2887,6 +2891,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.localContextCall(n); code != "" {
 			return code
 		}
+		if out:=e.closedProjectedMethodCall(n);out!="" {return out}
 		if code := e.immediateScalarResult(n); code != "" {
 			return code
 		}
@@ -3468,6 +3473,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
+					case "encoding/binary.Read":
+						return e.fixedScalarBinaryRead(n, sel, pkg.Imported())
 					case "encoding/binary.Write":
 						return e.fixedScalarBinaryWrite(n, sel, pkg.Imported())
 					case "math.Abs", "math.Inf", "math.Min", "math.Max", "math.Hypot", "math.Sqrt", "math.Remainder", "math.Nextafter", "math.Sin", "math.Cos", "math.Tan", "math.Asin", "math.Atan":
@@ -4445,6 +4452,9 @@ func (e Emitter) borrowStringAtRangeIndex(n *ast.IndexExpr, emittedHost string) 
 
 // Go ranges over a copy of a slice header, not a copy of its elements.
 func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Label) string {
+	if code := e.stringMapRangeDestination(n, ret, binding); code != "" {
+		return code
+	}
 	var b strings.Builder
 	var indexOnly *types.Var
 	for _, x := range []ast.Expr{n.Key, n.Value} {
@@ -4865,6 +4875,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitJSONV2DynamicBinding(n); out != "" {
 			return out
 		}
+		if p:=e.c.closedProjectedMethods;p!=nil&&p.bindings[n]&&e.production()&&e.genericName=="" {return "// checked unbound method expression\n"}
 		if out := e.privatePackageStringAssignment(n); out != "" {
 			return out
 		}
@@ -5854,6 +5865,7 @@ func (c *Compiler) emit() {
 	c.collectLocalContext()
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
+	c.sealedNominal = c.planSealedNominalSwitches()
 	c.collectOrdinaryAnyPackages()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
@@ -6118,7 +6130,7 @@ func (c *Compiler) emit() {
 	}
 	if len(c.ordinaryAnyPackages) > 0 && !c.recursiveScalarAny {
 		top.WriteString("pub mod go_closed_any;\n")
-		c.files["src/go_closed_any.rs"] = recursiveScalarAnyRuntime()
+		c.files["src/go_closed_any.rs"] = c.ordinaryAnyRuntime()
 	}
 	c.emitNativeEpoch(&top)
 	c.emitLocalSwitchClock(&top)

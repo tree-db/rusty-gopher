@@ -1,0 +1,27 @@
+// Independent check, not an original Go test.
+package main
+
+func main() {
+	src := "βa€"
+	book := make(map[int]rune)
+	alias := book
+	i := 17
+	for i, alias[i] = range src {
+		src = "" // does not replace the range operand snapshot
+	}
+	println(i, len(book), book[17], book[0], book[2])
+
+	labels := make(map[string]int)
+	key := []byte("x")
+	for labels[string(key)] = range "aβc" {
+		key[0] = key[0] + 1
+	}
+	println(len(labels), labels["x"], labels["y"], labels["z"])
+
+	var unmade map[int]int
+	count := 7
+	for unmade[count] = range "" {
+		count = 0
+	}
+	println(count, len(unmade))
+}
