@@ -48,6 +48,8 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 	stdout := e.c.nativePrintfs[n] != nil
 	stringSliceSprintf := !diagnostics && !wrapping && !stdout && e.production() &&
 		!e.example && e.genericName == "" && e.c.stringSliceSprintfCalls[n]
+	intSliceSprintf := !diagnostics && !wrapping && !stdout && e.production() &&
+		!e.example && e.genericName == "" && e.c.intSliceSprintfCalls[n]
 	var decimalStringers []*types.Func
 	if !diagnostics && !wrapping && !stdout {
 		decimalStringers = e.constDecimalStringers(n, f)
@@ -126,6 +128,14 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			}
 			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
 			fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:p}\", %s.diagnostic_address()).unwrap(); } ", y)
+			continue
+		}
+		if intSliceSprintf {
+			// Evaluate each header once before using the live visible backing.
+			// Signed decimal needs no type dispatch for the checked []int ABI.
+			e.c.usesSlice, e.c.usesIntSliceSprintf = true, true
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, typ))
+			fmt.Fprintf(&b, "{ use std::io::Write as _; _g_error_line.push(b'['); %s.with_values(|data| { for (i, item) in data.iter().enumerate() { if i != 0 { _g_error_line.push(b' '); } write!(&mut _g_error_line, \"{}\", item).unwrap(); } }); _g_error_line.push(b']'); } ", y)
 			continue
 		}
 		if d.verb == 'w' {
