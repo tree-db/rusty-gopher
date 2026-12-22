@@ -580,6 +580,8 @@ type Compiler struct {
 	usesMapsDeleteFunc             bool
 	mapsInsertAllCalls            map[*ast.CallExpr]*mapInsertAllPlan
 	mapsInsertAllExamplePrints    map[*ast.CallExpr]bool
+	exampleIntCollectBindings     map[*ast.AssignStmt]*exampleIntCollectPlan
+	exampleIntCollectCalls        map[*ast.CallExpr]*ast.Ident
 	usesMapsInsertAll             bool
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
@@ -4874,6 +4876,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.closedCommandBoolAssignment(n); out != "" {
 			return out
 		}
+		if out := e.emitExampleIntCollect(n); out != "" {
+			return out
+		}
 		if out := e.emitPushBinding(n); out != "" {
 			return out
 		}
@@ -6044,6 +6049,7 @@ func (c *Compiler) emit() {
 	c.collectMapsDeleteFunc()
 	c.collectMapsInsertAll()
 	c.collectPushSequences()
+	c.collectExampleIntCollect()
 	c.collectGenericCalls()
 	c.collectZeroFieldWordMethods()
 	c.collectRecords()
