@@ -504,6 +504,8 @@ func (s *externalSourcePlan) retain(c *Compiler) {
 					} else if fn.Pkg() == nil || (fn.Pkg().Path() != "cmp" && fn.Pkg().Path() != "slices") ||
 						fn.Type().(*types.Signature).Recv() != nil || fn.Origin() != fn.Pkg().Scope().Lookup(fn.Name()) {
 						c.bad(x.Pos(), externalSourceFeature, "dependency call leaves checked source and stock helpers")
+					} else {
+						direct[id] = true
 					}
 				default:
 					c.bad(x.Pos(), externalSourceFeature, "dynamic dependency calls are not admitted")
@@ -516,8 +518,15 @@ func (s *externalSourcePlan) retain(c *Compiler) {
 			if !ok {
 				return true
 			}
-			if fn, ok := owner.Info.Uses[id].(*types.Func); ok && fn.Pkg() == owner.Type && !direct[id] {
-				c.bad(id.Pos(), externalSourceFeature, "dependency function values are not admitted")
+			switch value := owner.Info.Uses[id].(type) {
+			case *types.Func:
+				if !direct[id] {
+					c.bad(id.Pos(), externalSourceFeature, "dependency function values are not admitted")
+				}
+			case *types.Var:
+				if _, callable := value.Type().Underlying().(*types.Signature); callable {
+					c.bad(id.Pos(), externalSourceFeature, "dependency function values are not admitted")
+				}
 			}
 			return true
 		})

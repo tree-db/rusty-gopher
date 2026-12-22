@@ -97,19 +97,26 @@ func TestExternalSourceTypedClosure(t *testing.T) {
 		{"direct alias", `func f() string { return selected.Ordered("x") }`, ""},
 		{"generic function value", `func f() string { fun := selected.Ordered[string]; return fun("x") }`, "direct typed call"},
 		{"dynamic reached body", `func f() string { return selected.Dynamic(func(s string) string { return s }) }`, "dynamic dependency calls"},
+		{"stock function value", `func f() int { return selected.StockValue() }`, "dependency function values"},
+		{"forwarded function value", `func f() func(int,int) int { return selected.Forward(func(a,b int) int { return a }) }`, "dependency function values"},
 		{"different package object", `func f() string { return selected.Ordered("x") }`, "one canonical Go package"},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			fset := token.NewFileSet()
+			cmp := externalTestPackage(t, fset, "cmp", `package cmp; func Compare(a,b int) int { return 0 }`, nil)
 			src := `package dep
+import "cmp"
 func Leaf[T ~string](x T) T { return x }
 func Ordered[T ~string](x T) T { return Leaf(x) }
-func Other() int { return 1 }
-func Dynamic(f func(string) string) string { return f("x") }`
-			owner := externalTestPackage(t, fset, dep, src, nil)
+func Other() int { return cmp.Compare(1,2) }
+func Dynamic(f func(string) string) string { return f("x") }
+func Forward(f func(int,int) int) func(int,int) int { return f }
+func StockValue() int { _ = Forward(cmp.Compare); return 1 }`
+			deps := externalTestImporter{"cmp": cmp.Type}
+			owner := externalTestPackage(t, fset, dep, src, deps)
 			tp := owner.Type
 			if x.name == "different package object" {
-				tp = externalTestPackage(t, fset, dep, src, nil).Type
+				tp = externalTestPackage(t, fset, dep, src, deps).Type
 			}
 			caller := externalTestPackage(t, fset, app, `package app; import selected "`+dep+`"; `+x.body, externalTestImporter{dep: tp})
 			c := &Compiler{fs: fset, pkgs: map[string]*Package{dep: owner, app: caller}}
@@ -126,8 +133,8 @@ func Dynamic(f func(string) string) string { return f("x") }`
 			if err := json.Unmarshal(plan.receipt, &got); err != nil {
 				t.Fatal(err)
 			}
-			if strings.Join(got.Retained, ",") != "Leaf,Ordered" || strings.Join(got.Unavailable, ",") != "Dynamic,Other" ||
-				len(owner.Files[0].Decls) != 2 || owner.Type.Scope().Lookup("Other") == nil {
+			if strings.Join(got.Retained, ",") != "Leaf,Ordered" || strings.Join(got.Unavailable, ",") != "Dynamic,Forward,Other,StockValue" ||
+				len(owner.Files[0].Decls) != 3 || owner.Type.Scope().Lookup("Other") == nil {
 				t.Fatalf("unexpected source projection or lost original type check: %s", plan.receipt)
 			}
 		})
