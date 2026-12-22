@@ -274,6 +274,12 @@ func (e Emitter) emitStaticDefer(d *ast.DeferStmt) string {
 	if c.Ellipsis.IsValid() {
 		e.reject(d, "static defer does not support variadic spread")
 	}
+	// Debug builtins take ordinary value snapshots at registration, but
+	// their output belongs to this function's existing LIFO cleanup frame.
+	if e.staticCleanupBuiltin(c.Fun, "print") || e.staticCleanupBuiltin(c.Fun, "println") {
+		prepare, write := e.builtinDebugPrintParts(c, e.staticCleanupBuiltin(c.Fun, "println"), true)
+		return "{ " + prepare + "_g_defers.push(move || { " + write + " }); }\n"
+	}
 	if e.staticCleanupBuiltin(c.Fun, "delete") && len(c.Args) == 2 {
 		m := e.mapType(e.p.Info.TypeOf(c.Args[0]), c.Args[0])
 		if m == nil || e.globalVar(c.Args[0]) != nil {
