@@ -1,0 +1,71 @@
+// Supplemental control only. Mount as a private test module on a copy of the
+// actual generated SemVer crate; never add it to the archived original crate.
+use crate::go_slice::Slice;
+use crate::go_string::Str;
+use crate::go_test_shuffle::shuffle_with;
+use std::fmt::Debug;
+
+fn check_window<T: Clone + Default + PartialEq + Debug>(labels: [T; 7]) {
+    let whole = Slice::literal(labels.to_vec());
+    let active = whole.view(Some(1), Some(5), None);
+    let twin = active.clone();
+    let overlap = whole.view(Some(2), Some(6), None);
+    let expected: [[usize; 7]; 4] = [
+        [0, 1, 2, 3, 4, 5, 6],
+        [0, 4, 2, 3, 1, 5, 6], // swap(3, 0), with offsets applied
+        [0, 4, 2, 3, 1, 5, 6], // swap(2, 2), inclusive upper endpoint
+        [0, 2, 4, 3, 1, 5, 6], // swap(1, 0), then finish
+    ];
+    let verify = |state: &[usize; 7]| {
+        let read = |lo: usize, hi: usize| {
+            state[lo..hi].iter().map(|&i| labels[i].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(whole.to_vec(), read(0, 7));
+        assert_eq!(active.to_vec(), read(1, 5));
+        assert_eq!(twin.to_vec(), read(1, 5));
+        assert_eq!(overlap.to_vec(), read(2, 6));
+        assert_eq!(whole.get(0), labels[0]);
+        assert_eq!(whole.get(5), labels[5]);
+        assert_eq!(whole.get(6), labels[6]);
+        assert_eq!((active.len(), active.cap(), active.is_nil()), (4, 6, false));
+        assert_eq!((overlap.len(), overlap.cap(), overlap.is_nil()), (4, 5, false));
+    };
+
+    let steps = [(4, 0), (3, 2), (2, 0)];
+    let mut at = 0;
+    shuffle_with(&active, |bound| {
+        assert!(at < steps.len(), "extra draw after the original last swap");
+        let (want, draw) = steps[at];
+        assert_eq!(bound, want);
+        assert!((0..bound).contains(&draw));
+        verify(&expected[at]); // The preceding swap must already be live.
+        at += 1;
+        draw
+    });
+    assert_eq!(at, steps.len(), "no draws means no shuffle");
+    verify(&expected[at]);
+
+    let nil = Slice::<T>::default();
+    let empty = Slice::<T>::literal(Vec::new());
+    let singleton = whole.view(Some(2), Some(3), None);
+    let mut draws = 0;
+    for view in [&nil, &empty, &singleton] {
+        shuffle_with(view, |_| {
+            draws += 1;
+            0
+        });
+    }
+    assert_eq!(draws, 0);
+    assert!(nil.is_nil());
+    assert!(!empty.is_nil());
+    assert_eq!(singleton.to_vec(), vec![labels[4].clone()]);
+    verify(&expected[at]);
+}
+
+#[test]
+fn scripted_exchange_updates_original_backing() {
+    check_window([90i64, 10, 20, 30, 40, 80, 70]);
+    let names: [&[u8]; 7] = [b"left", b"one", b"two", b"three", b"four", b"after", b"end"];
+    check_window(names.map(Str::new));
+    println!("stock Shuffle exchange: descending draws, endpoints, live aliases, sentinels");
+}

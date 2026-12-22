@@ -27,7 +27,8 @@ s="$root/upstream/go-mod-semver-dc121ce"
 [[ $(grep -c '^--- PASS: Test' "$w/semver.go") = 9 ]]
 grep -F -- '--- PASS: TestSort' "$w/semver.go"
 semver() { trans "$s" ./semver unit-examples "$1" --append-profile go1.26.3-linux-amd64-v1-heap "${@:2}"; }
-rc=0; semver "$w/full" >"$w/full.log" 2>&1 || rc=$?
+# No append profile: the separately scoped full Shuffle adapter must not change this default admission.
+rc=0; trans "$s" ./semver unit-examples "$w/full" >"$w/full.log" 2>&1 || rc=$?
 [[ $rc == 2 && ! -e "$w/full" && ! -L "$w/full" ]]
 grep -F 'unsupported import math/rand' "$w/full.log"
 semver "$w/semver" --omit-unit-root TestSort
