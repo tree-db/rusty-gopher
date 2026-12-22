@@ -5701,6 +5701,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			e.typedRecover = e.planTypedRecover(f, sig)
 		}
 	}
+	if at := e.closedLiteralStringRecoveryRead(f); at != nil {
+		e.reject(at, "closed literal string table reads are not lowered in a recovering function")
+	}
 	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
 	e.safeByteRangeReads = e.planSafeByteRangeReads(f.Body, sig)
 	e.guardedByteSuffixes = e.planGuardedByteSuffixes(f.Body)

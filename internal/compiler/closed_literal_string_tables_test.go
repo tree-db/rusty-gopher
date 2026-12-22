@@ -178,3 +178,49 @@ var codes = map[byte]string{'x': "", 'y': "Y"}
 		})
 	}
 }
+
+func TestClosedLiteralStringTableRecoveryPreflightKeepsFence(t *testing.T) {
+	fs, p := checkedLiteralTablePackage(t, `package example
+var codes = map[byte]string{'x': "", 'y': "Y"}
+func single(key byte) string { return codes[key] }
+func pair(key byte) (string, bool) { value, ok := codes[key]; return value, ok }
+`)
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}}
+	c.collectClosedLiteralStringTables()
+	e := Emitter{c: c, p: p}
+	forms := map[string]bool{"single": false, "pair": true}
+	for _, decl := range p.Files[0].Decls {
+		f, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		wantPair, ok := forms[f.Name.Name]
+		if !ok || e.closedLiteralStringRecoveryRead(f) != nil {
+			t.Fatalf("ordinary typed %s must not trip the recovery fence", f.Name.Name)
+		}
+		delete(forms, f.Name.Name)
+		// Model only the established recovery metadata. No panic/recover
+		// source or workload is needed to check admission of these reads.
+		e.typedRecover = &typedRecoverPlan{}
+		index := e.closedLiteralStringRecoveryRead(f)
+		if index == nil {
+			t.Fatalf("recovery preflight missed %s", f.Name.Name)
+		}
+		typ, tuple := p.Info.TypeOf(index).(*types.Tuple)
+		if (tuple && typ.Len() == 2) != wantPair {
+			t.Fatalf("wrong typed lookup form for %s", f.Name.Name)
+		}
+		e.typedRecover = nil
+		code := e.closedLiteralStringIndex(index)
+		method := "rows.get(&_rg_table_key)"
+		if wantPair {
+			method = "rows.get_ok(&_rg_table_key)"
+		}
+		if !strings.Contains(code, method) {
+			t.Fatalf("ordinary %s changed emission: %q", f.Name.Name, code)
+		}
+	}
+	if len(forms) != 0 {
+		t.Fatalf("missing ordinary lookup shapes: %v", forms)
+	}
+}

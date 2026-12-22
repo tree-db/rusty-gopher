@@ -358,6 +358,33 @@ func (e Emitter) closedLiteralStringArgument(x ast.Expr) string {
 	return e.literalStringTableName(v) + ".with(|rows| rows.clone())"
 }
 
+// A recognized recovering body cannot fall back to the legacy global
+// map representation: the closed declaration and its readers use one
+// different ABI. Keep this combination outside the admitted graph until its
+// operand and unwind behavior is independently qualified.
+func (e Emitter) closedLiteralStringRecoveryRead(f *ast.FuncDecl) *ast.IndexExpr {
+	plain := e.c.plainStringRecover
+	if e.typedRecover == nil && (plain == nil || plain.main != f) {
+		return nil
+	}
+	plan := e.c.closedLiteralStringTables[e.p]
+	if plan == nil {
+		return nil
+	}
+	var first *ast.IndexExpr
+	ast.Inspect(f.Body, func(node ast.Node) bool {
+		if first != nil {
+			return false
+		}
+		if x, ok := node.(*ast.IndexExpr); ok && plan.reads[x] != nil {
+			first = x
+			return false
+		}
+		return true
+	})
+	return first
+}
+
 func (e Emitter) closedLiteralStringIndex(n *ast.IndexExpr) string {
 	if e.typedRecover != nil || e.c.plainStringRecover != nil {
 		return ""
