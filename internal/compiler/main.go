@@ -287,9 +287,12 @@ type Compiler struct {
 	stockProcessOS bool
 	processInput *processInputPlan
 	literalRegexp *literalRegexpPlan
+	regexpASCIIRuns *regexpASCIIRunPlan
 	regexpQuoteMeta *regexpQuoteMetaPlan
 	standardLiteralMath     bool
 	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
+	dynamicDecimalAtoiCalls  map[*ast.CallExpr]bool
+	usesDynamicDecimalAtoi   bool
 	standardErrorQueries     bool
 	usesLegacyParseError     bool
 	usesParseUintDecimal64    bool
@@ -398,6 +401,7 @@ type Compiler struct {
 	sliceEndpointOrder         bool
 	scalarCallableFactoryOrder bool
 	mappedCallbackOrder        bool
+	typedSliceReductionOrder   bool
 	scalarPointerHelperOrder    bool
 	scalarPointerTestRows       map[*types.Struct]bool
 	scalarPointerTestRowFields  map[*ast.SelectorExpr]*types.Var
@@ -441,6 +445,8 @@ type Compiler struct {
 	rangeOnly            map[*types.Func]map[int]bool
 	testHelpers          map[*types.Func]*testHelper
 	testRoots            map[*types.Func]bool
+	unitExamplesSelection bool
+	liveUnitStringFixtures *liveUnitStringFixtures
 	testOnlyCommand      *Package
 	genericContext       *types.Context
 	fs                   *token.FileSet
@@ -2407,6 +2413,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return "(" + host + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
+		if code := e.liveUnitStringFixtureRead(n); code != "" {
+			return code
+		}
 		if (e.test && e.c.immutableTestByteViews[n]) || e.provedReadonlyArrayView(n) {
 			return e.immutableFixtureSnapshot(n)
 		}
@@ -3113,6 +3122,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.regexpQuoteMetaCall(n); code != "" {
 			return code
 		}
+		if code := e.emitRegexpASCIIRunCall(n); code != "" {
+			return code
+		}
 		if code := e.emitLiteralRegexCall(n); code != "" {
 			return code
 		}
@@ -3120,6 +3132,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.mapsEqualCall(n); code != "" {
+			return code
+		}
+		if code := e.emitDynamicDecimalAtoiCall(n); code != "" {
 			return code
 		}
 		if code, ok := e.emitClosedGenericMapKeysCall(n); ok {
@@ -4156,6 +4171,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "bounded fixed-capacity stable slice scan"
 		case e.c.openLiveSliceOrder:
 			guardedBuiltinGraph = openLiveSliceFeature
+		case e.c.typedSliceReductionOrder:
+			guardedBuiltinGraph = "typed slice reductions"
 		case e.c.scalarPointerHelperOrder:
 			guardedBuiltinGraph = scalarPointerHelperFeature
 		case e.c.sliceEndpointOrder:
@@ -4260,6 +4277,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = processInputFeature
 		case e.c.literalRegexpGraph():
 			guardedBuiltinGraph = literalRegexpFeature
+		case e.c.regexpASCIIRuns != nil:
+			guardedBuiltinGraph = regexpASCIIRunFeature
 		case e.c.stockDurationGraph():
 			guardedBuiltinGraph = stockDurationFeature
 		case len(e.c.staticStringInt64Maps) != 0:
@@ -6032,8 +6051,10 @@ func (c *Compiler) emit() {
 	c.collectErrorPrints()
 	c.collectLiteralNumericCalls()
 	c.collectLiteralRegexpCalls()
+	c.collectRegexpASCIIRuns()
 	c.collectRegexpQuoteMeta()
 	c.collectProcessInput()
+	c.collectDynamicDecimalAtoi()
 	c.collectRecordPrints()
 	c.collectScalarPointerStdout()
 	c.collectMapValueConsumers()
@@ -6155,6 +6176,7 @@ func (c *Compiler) emit() {
 	c.collectPointerValueMethodOrder()
 	c.collectTestAggregateSliceOrder()
 	c.collectConcreteIntDeepEqual()
+	c.collectLiveUnitStringFixtures()
 	c.collectTestRecordVectors()
 	c.collectPlainAliasOrder()
 	c.collectSortInterfaceOrder()
@@ -6347,10 +6369,14 @@ func (c *Compiler) emit() {
 							names = append(names, name(d.Name.Name))
 							continue
 						}
-						if gd.mappedCallback {
+						if gd.mappedCallback || gd.sliceReduction != nil {
 							c.usesSlice = true
 							symbol := name(d.Name.Name)
-							body.WriteString(mappedCallbackRust(symbol))
+							if gd.sliceReduction != nil {
+								body.WriteString(typedSliceReductionRust(symbol, gd.sliceReduction))
+							} else {
+								body.WriteString(mappedCallbackRust(symbol, gd.origin))
+							}
 							if d.Name.IsExported() {
 								names = append(names, symbol)
 							} else {
@@ -6486,7 +6512,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(c.concreteIntDeepEqual != nil && c.concreteIntDeepEqual.imports[im]) && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && (c.literalRegexpGraph() || c.regexpASCIIRuns != nil && c.regexpASCIIRuns.imports[im])) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(c.concreteIntDeepEqual != nil && c.concreteIntDeepEqual.imports[im]) && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -6562,6 +6588,10 @@ func (c *Compiler) emit() {
 					if d.Tok == token.VAR {
 						for _, raw := range d.Specs {
 							vs := raw.(*ast.ValueSpec)
+							if c.regexpASCIIRuns != nil && c.regexpASCIIRuns.decls[vs] {
+								body.WriteString("// Private Go regexp consumed by its checked FindAllString uses.\n")
+								continue
+							}
 							if c.closedPrintlnDecls[vs] {
 								body.WriteString("// Closed standard Println alias lowered at every checked direct use.\n")
 								continue
@@ -6936,7 +6966,9 @@ func (c *Compiler) emit() {
 	c.emitExactSlices(&top)
 	c.emitSortInterface(&top)
 	c.emitSortFind(&top)
+	c.emitDynamicDecimalAtoi(&top)
 	c.emitStringCursors(&top)
+	c.emitRegexpASCIIRunRuntime(&top)
 	c.emitBytealg(&top)
 	c.emitUTF8RuneCodecs(&top)
 	c.emitRuneUnicode(&top)
