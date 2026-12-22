@@ -111,7 +111,7 @@ def linked_test(log, target, mode, crate, frozen, required, aliases):
     assert [r["success"] for r in rows if r["reason"] == "build-finished"] == [True]
     [result] = [r for r in rows if r["reason"] == "compiler-artifact" and r.get("executable")]
     assert (result["target"]["kind"], result["target"]["name"], result["profile"]["test"], result["fresh"]) == (
-        ["lib"], "go2rust-output", True, False)
+        ["lib"], "go2rust_output", True, False)
     assert result["manifest_path"] == str(crate / "Cargo.toml")
     assert result["target"]["src_path"] == str(crate / "src/lib.rs")
     exe = Path(result["executable"])
