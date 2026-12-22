@@ -464,14 +464,18 @@ pub(crate) fn word_float(word: u64) -> f64 {
 }
 `
 
-const nativeRandomGlobal = `
+const nativeRandomGlobal = nativeRandomGlobalPrefix + `    // Only the closed ordinary main may access the sampler. Use
+` + nativeRandomGlobalSuffix
+
+const nativeRandomGlobalPrefix = `
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::Read as _;
 
 thread_local! {
-    // Only the closed ordinary main may access the sampler. Use
-    // existing Linux entropy, never a fixed seed or a clock as entropy.
+`
+
+const nativeRandomGlobalSuffix = `    // existing Linux entropy, never a fixed seed or a clock as entropy.
     static ENTROPY: RefCell<Option<File>> = const { RefCell::new(None) };
 }
 

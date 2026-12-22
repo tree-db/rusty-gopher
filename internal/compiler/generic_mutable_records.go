@@ -15,6 +15,7 @@ type mutableRecordPlan struct {
 	node        *ast.TypeSpec
 	methods     map[*types.Func]*ast.FuncDecl
 	ctors       map[*types.Func]*ast.FuncDecl
+	value       *finiteValueRecord
 }
 
 func unconstrainedParam(p *types.TypeParam) bool {

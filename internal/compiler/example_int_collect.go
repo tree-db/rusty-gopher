@@ -235,6 +235,11 @@ func exampleIntCollectAllowsGOFLAGS(flags string) bool {
 }
 
 func (c *Compiler) recordExampleIntCollectSources() {
+	c.recordExampleIntYieldSources("slices-example-collect-source", exampleIntCollectFeature,
+		"go2rust-slices-example-collect.json", "")
+}
+
+func (c *Compiler) recordExampleIntYieldSources(profile, feature, receiptPath, heapRoot string) {
 	// Use the selected Example's go-list directory and effective driver
 	// environment, including inherited GOENV and the same workspace rule.
 	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOROOT", "GOFLAGS")
@@ -244,13 +249,15 @@ func (c *Compiler) recordExampleIntCollectSources() {
 	}
 	raw, err := cmd.Output()
 	env := map[string]string{}
-	const profile = "slices-example-collect-source"
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" ||
 		env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOROOT"] == "" {
-		fail(profile, exampleIntCollectFeature+" requires Go 1.26.3 linux/amd64")
+		fail(profile, feature+" requires Go 1.26.3 linux/amd64")
+	}
+	if heapRoot != "" && env["GOROOT"] != heapRoot {
+		fail(profile, feature+" requires the same pinned Go root as its append profile")
 	}
 	if flags, present := env["GOFLAGS"]; !present || !exampleIntCollectAllowsGOFLAGS(flags) {
-		fail(profile, exampleIntCollectFeature+" requires effective GOFLAGS without -overlay")
+		fail(profile, feature+" requires effective GOFLAGS without -overlay")
 	}
 	sources := map[string]string{}
 	for _, pin := range sliceDirectRangeSources {
@@ -267,6 +274,6 @@ func (c *Compiler) recordExampleIntCollectSources() {
 	if err != nil {
 		fail(profile, err.Error())
 	}
-	c.files["go2rust-slices-example-collect.json"] = append(receipt, '\n')
+	c.files[receiptPath] = append(receipt, '\n')
 	c.emitGo1263Licenses()
 }

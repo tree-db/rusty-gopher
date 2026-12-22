@@ -1,0 +1,68 @@
+name: Original SemVer shuffle proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/original-semver-shuffle.yml'
+      - '.github/actions/toolchain/action.yml'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'internal/compiler/**'
+      - 'oracle/stock-test-shuffle/window.rs.in'
+      - 'upstream/go-mod-semver-dc121ce/**'
+      - 'scripts/verify/verify-semver-original-shuffle.py'
+      - 'scripts/verify/verify-mds-original-value.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: original-semver-shuffle-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  semver:
+    name: Optional / original SemVer suite
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build once and qualify nine unchanged units and both shuffle observations
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+          GOMAXPROCS: '2'
+        run: |
+          set -euo pipefail
+          unset GODEBUG GOCOMPILEDEBUG GOCACHEPROG
+          proof="$RUNNER_TEMP/rg-semver-shuffle"
+          mkdir -m 700 "$proof"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD 'HEAD^{tree}' > "$proof/checkout.txt"
+          go build -p 2 -trimpath -buildvcs=true -o "$proof/go2rust" .
+          python3 -IB scripts/verify/verify-semver-original-shuffle.py "$proof/go2rust" "$proof/evidence"
+      - name: Keep bounded original and witness evidence
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-semver-shuffle-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/rg-semver-shuffle/checkout.txt
+            ${{ runner.temp }}/rg-semver-shuffle/evidence
+          if-no-files-found: warn

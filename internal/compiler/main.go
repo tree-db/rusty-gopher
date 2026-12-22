@@ -243,6 +243,7 @@ type Compiler struct {
 	proveClosedByteWindows   bool
 	fixedFieldBitwiseOrder   bool
 	anonScalarTestOrder      bool
+	anonScalarTestTableLen   map[*types.Var]bool
 	staticUnsignedTestTables map[*types.Var]bool
 	closedEndianEntryBounds  map[*ast.BlockStmt]endianPrefixesExperimental
 	bitsRotate64Order        bool
@@ -254,6 +255,7 @@ type Compiler struct {
 	pcgLocals                map[*types.Var]*pcgLocal
 	usedPCG                  bool
 	standardLegacyRand       bool
+	stockTestShuffle         *stockTestShufflePlan
 	legacyRandLocals         map[*types.Var]*legacyRandLocal
 	usedLegacyRand           bool
 	usedLegacyRandIntn       bool
@@ -479,6 +481,8 @@ type Compiler struct {
 	mutableIOField       token.Pos
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
+	usesReadAtLeast      bool
+	readAtLeastCallees   map[*types.Func]bool
 	usesNativeBufio      bool
 	usesBufferedReadRune bool
 	usesBufferedScanner  bool
@@ -491,6 +495,7 @@ type Compiler struct {
 	unsignedPointerCompoundOrder bool
 	readerAtRecords      map[*types.Named]bool
 	usesSubtests         bool
+	traceSubtestCompletions bool
 	usesTestPackets      bool
 	usesSlice            bool
 	usesSlicesSort       bool
@@ -558,6 +563,7 @@ type Compiler struct {
 	usedStockFloatCasts             stockFloatCast
 	testOnly                        map[string]bool
 	anonRecords                     map[string]string
+	finiteValueTestRows             map[*types.Struct]bool
 	anonProduction                  map[string]bool
 	usesJSON                        bool
 	usesSearch, usesJoin            bool
@@ -596,6 +602,9 @@ type Compiler struct {
 	mapsInsertAllExamplePrints    map[*ast.CallExpr]bool
 	exampleIntCollectBindings     map[*ast.AssignStmt]*exampleIntCollectPlan
 	exampleIntCollectCalls        map[*ast.CallExpr]*ast.Ident
+	exampleIntAppendSeqBindings   map[*ast.AssignStmt]*exampleIntAppendSeqPlan
+	exampleIntAppendSeqCalls      map[*ast.CallExpr]*ast.Ident
+	usesExampleIntAppendSeq       bool
 	usesMapsInsertAll             bool
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
@@ -671,6 +680,7 @@ type Compiler struct {
 	exampleOnceFiles       map[*ast.File]bool
 	stdoutExampleSelection bool
 	omittedUnitHarness     map[string]bool
+	omittedUnitHarnessBindings map[*types.PkgName]bool
 	dormantExampleBase64Imports map[*ast.ImportSpec]bool
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
@@ -771,19 +781,24 @@ func Run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--omit-unit-root TestName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, or examples (stdout examples only)")
-	var testFiles, exampleNames, omittedUnits []string
+	traceSubtestCompletions := f.Bool("test-subtest-completion-trace", false, "enable opt-in successful-subtest receipts with --tests unit-examples")
+	var testFiles, exampleNames, omittedUnits, omittedExamples []string
 	f.Func("example-root", "select a registered stdout Example, repeat with --tests examples (default: all)", func(s string) error {
 		exampleNames = append(exampleNames, s)
 		return nil
 	})
 	f.Func("omit-unit-root", "exclude a named original unit with --tests unit-examples or named-unit; repeat (default: admit all units)", func(s string) error {
 		omittedUnits = append(omittedUnits, s)
+		return nil
+	})
+	f.Func("omit-example-root", "exclude a named original runnable Example with --tests unit-examples; repeat (retains all non-root declarations)", func(s string) error {
+		omittedExamples = append(omittedExamples, s)
 		return nil
 	})
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit or named-unit", func(s string) error { testFiles = append(testFiles, s); return nil })
@@ -874,8 +889,14 @@ func Run() (exit int) {
 	default:
 		fail("tests-mode", "expected include, omit, unit, named-unit, unit-examples, or examples")
 	}
+	if *traceSubtestCompletions && *tests != unitExamplesMode {
+		fail("test-subtest-completion-trace", "requires --tests unit-examples")
+	}
 	if len(omittedUnits) != 0 && *tests != unitExamplesMode && *tests != namedStockUnitMode {
 		fail("test-selection", "--omit-unit-root requires --tests unit-examples or named-unit")
+	}
+	if len(omittedExamples) != 0 && *tests != unitExamplesMode {
+		fail("test-selection", "--omit-example-root requires --tests unit-examples")
 	}
 	if len(exampleNames) != 0 && *tests != stdoutExamplesMode {
 		fail("test-selection", "--example-root requires --tests examples")
@@ -891,10 +912,10 @@ func Run() (exit int) {
 	if !*stockStdlib && len(stockDependencies) != 0 {
 		fail("stdlib-graph", "--stdlib-dependency requires --stock-stdlib")
 	}
-	stockCapacity := *stockStdlib && *tests == unitExamplesMode && *appendProfile == heapMode && len(stockDependencies) == 0
+	stockCapacity := *stockStdlib && *tests == unitExamplesMode && *appendProfile == heapMode && len(stockDependencies) == 0 && len(omittedExamples) == 0
 	if *testByteCap && !stockCapacity && (*selector == "" || *stockStdlib ||
 		!(*tests == "include" && *appendProfile == heapMode ||
-			*tests == unitExamplesMode && len(omittedUnits) == 0 && *appendProfile == heapPureGoMode)) {
+			*tests == unitExamplesMode && len(omittedUnits)+len(omittedExamples) == 0 && *appendProfile == heapPureGoMode)) {
 		fail("test-byte-capacity", "requires an explicit module package and either the pinned included-test heap profile or all original purego semantic tests")
 	}
 	if *closedWindows && (*selector == "" || *stockStdlib || *appendProfile != heapPureGoMode) {
@@ -902,13 +923,14 @@ func Run() (exit int) {
 	}
 	var c *Compiler
 	if *officialRundir != "" {
-		if *selector != "" || entryFile != "" || *tests != "include" || len(testFiles)+len(exampleNames)+len(omittedUnits) != 0 || *stockStdlib || len(stockDependencies) != 0 || *appendProfile != "" || *bench > 0 || *testFixtures != "" || *testByteCap || *closedWindows || *layout != "legacy" || *hostTrig || *utcClock || *closedInit {
+		if *selector != "" || entryFile != "" || *tests != "include" || len(testFiles)+len(exampleNames)+len(omittedUnits)+len(omittedExamples) != 0 || *stockStdlib || len(stockDependencies) != 0 || *appendProfile != "" || *bench > 0 || *testFixtures != "" || *testByteCap || *closedWindows || *layout != "legacy" || *hostTrig || *utcClock || *closedInit {
 			fail("official-rundir", "select only the pinned source, case, output, and postprocessing")
 		}
 		c = loadOfficialRundir(*src, *officialRundir)
 	} else {
-		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, testFiles)
+		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles)
 	}
+	c.traceSubtestCompletions = *traceSubtestCompletions
 	c.http1Profile = *http1Profile
 	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
@@ -937,7 +959,7 @@ func Run() (exit int) {
 	if *closedInit {
 		stockUnit := *stockStdlib && *tests == namedStockUnitMode
 		if *selector == "" || *layout != "legacy" ||
-			!stockUnit && (*stockStdlib || (*tests != "omit" && *tests != unitExamplesMode) || len(omittedUnits) != 0) {
+			!stockUnit && (*stockStdlib || (*tests != "omit" && *tests != unitExamplesMode) || len(omittedUnits)+len(omittedExamples) != 0) {
 			fail(closedPackageInitFeature, "requires an explicit local legacy-layout command or one original named stock unit")
 		}
 		c.planClosedPackageInitialization(*tests)
@@ -985,7 +1007,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, testFiles []string) *Compiler {
+func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -1331,10 +1353,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	c.bindStockArithmetic()
 	if rootSelectionMode(tests) {
-		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits, listed)
-		if len(omittedUnits) != 0 {
-			c.omittedUnitHarness = nativeGoTestHarnessPackages(listed)
-		}
+		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits, omittedExamples, listed)
+		c.planStockTestShuffle(primary, tests, listed)
 	}
 	if tests == stdoutExamplesMode {
 		c.stdoutExampleSelection = true
@@ -4049,6 +4069,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 							return e.object(v, v.Name()) + ".len() as i64"
 						}
 					}
+					if b.Name() == "len" && len(n.Args) == 1 {
+						if out := e.anonymousScalarTestTableLength(n); out != "" {
+							return out
+						}
+					}
 					if b.Name() == "len" && len(n.Args) == 1 && e.mapType(info.TypeOf(n.Args[0]), n) != nil {
 						return "(" + e.eval(n.Args[0], nil) + ").len()"
 					}
@@ -4786,6 +4811,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if code := e.emitStockTestShuffleStatement(n); code != "" {
+			return code
+		}
 		if code := e.stockReverseStatement(n); code != "" {
 			return code
 		}
@@ -4914,6 +4942,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitExampleIntCollect(n); out != "" {
+			return out
+		}
+		if out := e.emitExampleIntAppendSeq(n); out != "" {
 			return out
 		}
 		if out := e.emitPushBinding(n); out != "" {
@@ -6054,6 +6085,7 @@ func (c *Compiler) emit() {
 	c.collectLocalTestBufferContents()
 	c.collectCopyBuffer()
 	c.collectOwnedBufferSeeds()
+	c.collectReadAtLeastOrder()
 	c.collectNewBufferHandleOrder()
 	c.collectStringReaderSeekOrder()
 	c.collectLocalPrivateRecordTypes()
@@ -6107,6 +6139,7 @@ func (c *Compiler) emit() {
 	c.collectProjectedTestBytes()
 	c.collectLiteralTestBytes()
 	c.collectMutableRecords()
+	c.collectFiniteValueTestRows()
 	c.collectInlineTestBoolCallbacks()
 	c.collectSliceDirectRanges()
 	c.collectBorrowedByteLeaves()
@@ -6114,6 +6147,7 @@ func (c *Compiler) emit() {
 	c.collectMapsInsertAll()
 	c.collectPushSequences()
 	c.collectExampleIntCollect()
+	c.collectExampleIntAppendSeq()
 	c.collectGenericCalls()
 	c.collectZeroFieldWordMethods()
 	c.collectRecords()
@@ -6431,6 +6465,9 @@ func (c *Compiler) emit() {
 							if p := c.regexpQuoteMeta; p != nil && p.imports[im] { continue }
 							if p := c.jsonV2Buffer; p != nil && p.imports[im] { continue }
 							if clock := c.localSwitchClock; clock != nil && clock.imports[im] { continue }
+							if p := c.stockTestShuffle; p != nil && p.imports[im] {
+								continue
+							}
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
@@ -6892,6 +6929,7 @@ func (c *Compiler) emit() {
 	c.recordNativeBits()
 	c.emitNativePCG()
 	c.emitNativeLegacyRand(&top)
+	c.emitStockTestShuffle(&top)
 	if c.usedPCG {
 		top.WriteString("pub(crate) mod go_pcg;\n")
 	}
@@ -6924,7 +6962,11 @@ func (c *Compiler) emit() {
 	}
 	if c.usesSubtests {
 		top.WriteString("#[cfg(test)] mod go_subtest;\n")
-		c.files["src/go_subtest.rs"] = []byte(subtestRuntime)
+		runtime := subtestRuntime
+		if c.traceSubtestCompletions {
+			runtime = subtestCompletionTraceRuntime
+		}
+		c.files["src/go_subtest.rs"] = []byte(runtime)
 	}
 	if c.usesStringSplitSeq {
 		top.WriteString("mod go_split_seq;\n")
@@ -7069,7 +7111,7 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			legacyBorrowed := c.usesLegacyStackAppend || c.usesBoundedByteArrayAppend || c.usesStringAppend
-			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend || c.pushSeqCollects()
+			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend || c.pushSeqCollects() || c.usesExampleIntAppendSeq
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(borrowed, !legacyBorrowed)
 		} else if c.defaultByteSpreadClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.defaultByteSpreadClasses + "];\n" + appendRuntimePrefix + appendRuntimeHeapCap

@@ -107,6 +107,9 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 			if plan := e.c.exampleIntCollectBindings[x]; e.example && plan != nil && plan.producer == x {
 				return false
 			}
+			if plan := e.c.exampleIntAppendSeqBindings[x]; e.example && plan != nil && plan.producer == x {
+				return false
+			}
 			if e.c.privateIntSnapshotDecls[x] || e.scannerDelimiters != nil && e.scannerDelimiters.declarations[x] {
 				return false
 			}

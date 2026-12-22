@@ -233,6 +233,60 @@ reject() {
   cat "$w/refuse-$name.log" >&2; exit 1
  fi
 }
+# Preserve the exact implicit unit fixture and its typed alias. An
+# unrelated package Example must not disable the established harness edge.
+for scope in implicitcombined implicit-example-binding; do
+ mkdir -- "$w/guards/$scope"
+ for file in p.go p_test.go; do
+  cp -- "$w/guards/implicit/$file" "$w/guards/$scope/$file"
+  cmp -- "$w/guards/implicit/$file" "$w/guards/$scope/$file"
+ done
+done
+cat >"$w/guards/implicitcombined/example_test.go" <<'GO'
+package implicit
+
+func Example() {
+	// Output:
+}
+GO
+(cd "$w/guards"; go test -p 1 -buildvcs=false -count=1 -run '^TestKept$' ./implicitcombined) >"$w/implicitcombined.go"
+"$c" translate --source "$w/guards" --package ./implicitcombined --tests unit-examples \
+ --omit-unit-root TestUnmodeled --omit-example-root Example --postprocess none --out "$w/implicitcombined"
+python3 -I - "$w/implicitcombined" <<'PY'
+import json, sys
+from pathlib import Path
+
+out = Path(sys.argv[1])
+sel = json.loads((out / "go2rust-test-selection.json").read_bytes())
+assert sel["root_only"] is True
+assert {(r["name"], r["kind"], r["selected"], r.get("reason")) for r in sel["roots"]} == {
+    ("TestKept", "unit", True, None),
+    ("TestUnmodeled", "unit", False, "original unit explicitly omitted by --omit-unit-root"),
+    ("Example", "example", False, "original stdout Example explicitly omitted by --omit-example-root"),
+}
+files = json.loads((out / "go2rust-manifest.json").read_bytes())["files"]
+assert len(files) == 3
+assert {r["go"] for r in files} == {f"implicitcombined/{n}" for n in ("p.go", "p_test.go", "example_test.go")}
+assert all((out / r["rust"]).is_file() for r in files)
+PY
+PATH="$w/tools" cargo test --quiet --lib --offline --locked --manifest-path "$w/implicitcombined/Cargo.toml" >"$w/implicitcombined.rs"
+grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$w/implicitcombined.rs"
+
+# A separate file's alias of the same stock path is not the omitted
+# unit's binding. Only inspect the compiler response; do not run the Example.
+cat >"$w/guards/implicit-example-binding/example_test.go" <<'GO'
+package implicit
+
+import fromExample "math/rand"
+
+func Example() {
+	_ = fromExample.Int
+	// Output:
+}
+GO
+reject example-only-harness-binding 'unsupported import math/rand' --package ./implicit-example-binding \
+ --tests unit-examples --omit-unit-root TestUnmodeled --omit-example-root Example
+
 reject no-omit 'unsupported import math/rand' --package ./implicit --tests unit-examples
 reject retained 'unsupported import math/rand' --package ./retained --tests unit-examples --omit-unit-root TestUnmodeled
 reject nonharness 'unsupported import crypto/rand' --package ./nonharness --tests unit-examples --omit-unit-root TestUnmodeled
