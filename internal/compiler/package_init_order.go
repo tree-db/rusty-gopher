@@ -54,6 +54,7 @@ type closedPackageInitUnit struct {
 }
 
 type closedPackageInitPlan struct {
+	literalInits        map[*Package]*ast.FuncDecl
 	terminalStringPanic bool
 	stockTestOnly       bool
 	testFixtures        map[*types.Var]bool
@@ -68,6 +69,10 @@ const closedPackageInitFeature = "closed-package-init"
 // command/test thread. It cannot become the ABI of a library or of a program
 // that may move the same Go variable to a different OS thread.
 func (c *Compiler) planClosedPackageInitialization(tests string) {
+	c.planClosedPackageInitializationWithProfile(tests, c.literalNumericProfile)
+}
+
+func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, literalProfile func() bool) {
 	stockUnit := tests == namedStockUnitMode && c.namedStockTestMode && len(c.pkgs) == 1
 	var command *Package
 	for _, key := range c.keys() {
@@ -92,6 +97,10 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 		fail(closedPackageInitFeature, "the closed dependency profile requires omitted tests")
 	}
 	order := c.closedInitPackageOrder(command)
+	if plan := c.literalInitSequence(order, command, tests, literalProfile); plan != nil {
+		c.closedPackageInit = plan
+		return
+	}
 	plan := &closedPackageInitPlan{stockTestOnly: stockUnit, globals: map[*types.Var]bool{}, testFixtures: map[*types.Var]bool{}}
 	var unitRoots, pointerGlobals int
 	var panicSite ast.Node
@@ -565,6 +574,9 @@ func (e Emitter) closedInitAssignment(n *ast.AssignStmt) string {
 func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
 	top.WriteString("fn __rg_init_closed_package() {\n")
 	for _, unit := range c.closedPackageInit.units {
+		if c.closedPackageInit.literalInits[unit.pkg] != nil {
+			fmt.Fprintf(top, "crate::%s::__rg_literal_init();\n", packageName(unit.pkg.ImportPath))
+		}
 		e := Emitter{c: c, p: unit.pkg, checkedPointerValueMethods: true}
 		for _, row := range unit.initializers {
 			if len(row.destinations) != 1 || !c.closedPackageInit.testFixtures[row.destinations[0]] {
@@ -575,7 +587,30 @@ func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
 	top.WriteString("}\n")
 }
 
+// Initializer RHS expressions do not pass through the ordinary function
+// checkMapOrder walk. Share the checked feature reachability and operand
+// walker after the selected-package prepasses, without changing legacy
+// initializer admission or its dedicated lowering.
+func (e Emitter) checkClosedInitializerFeatureOrder(expr ast.Expr) {
+	if e.c.stringReaderSeekCallees == nil && e.c.byteSliceSortCallees == nil {
+		return
+	}
+	memo := map[ast.Expr]operandOrder{}
+	e.walkSiblingTrapGroups([]ast.Expr{expr}, nil, func(group []ast.Expr) {
+		if len(group) < 2 {
+			return
+		}
+		switch {
+		case e.stringReaderSeekOrderOperands(group):
+			e.checkImmediateSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap", memo)
+		case e.byteSliceSortOrderOperands(group):
+			e.checkImmediateSiblingTrapOrder(group, "byte-slice SortFunc graph mixes calls with potentially trapping operands", memo)
+		}
+	})
+}
+
 func (e Emitter) emitClosedPackageInitializer(top *strings.Builder, row checkedPackageInitializer) {
+	e.checkClosedInitializerFeatureOrder(row.expression)
 	top.WriteString("{\n")
 	names := make([]string, len(row.destinations))
 	for i, dst := range row.destinations {

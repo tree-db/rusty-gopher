@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Exact before/after compilers with the readable naming pilot already present.
+# Compare against main 8161917b (before direct else emission).
+# The earlier wrapper-removal experiment used a different baseline and is
+# retained with its original verifier in commit 6d3770ab.
 set -euo pipefail
 [[ $# == 3 ]] || { echo "usage: $0 BASELINE CANDIDATE FRESH_OUTPUT" >&2; exit 2; }
 base=$(realpath -e "$1"); candidate=$(realpath -e "$2")
@@ -63,17 +65,28 @@ def functions(d):
             for i, m in enumerate(marks) if m[1] in ids}
 
 old, new = functions(a), functions(b)
-expected = {"prime": 1, "guard": 1, "scopeCheck": 1, "collision": 1, "loopCheck": 1, "main": 0, "mark": 0}
+expected = {"prime": 0, "guard": 1, "scopeCheck": 1, "collision": 0, "loopCheck": 0, "main": 0, "mark": 0}
 assert old.keys() == new.keys() == expected.keys()
-def wrapper_lines(lines):
-    # Condition spelling has a separate exact-output and native replay.
-    # This test still requires the same condition slots and all other text.
-    return ["if <condition> {" if l.startswith("if ") and l.endswith(" {") else l
-            for l in lines if l not in ("{", "}")]
 
 for name, count in expected.items():
-    assert wrapper_lines(old[name]) == wrapper_lines(new[name]), name
-    assert all(old[name].count(brace) - new[name].count(brace) == count for brace in ("{", "}")), name
+    if not count:
+        assert old[name] == new[name], name
+        continue
+    for brace in ("{", "}"):
+        assert old[name].count(brace) - new[name].count(brace) == count, name
+    assert [l for l in old[name] if l not in ("{", "}")] == [
+        l for l in new[name] if l not in ("{", "}")
+    ], name
+
+# The actual initializer scope must still enclose both inner branches.
+# In guard it stays inside the outer else, and in scopeCheck it closes
+# before control returns to the original parameter.
+guard, scope = ("\n".join(new[name]) for name in ("guard", "scopeCheck"))
+assert re.search(r'(?m)^else \{\n\{\nlet mut q: i64 = [^\n]*b"else-init"[^\n]*;\nif q > 4 \{$', guard)
+assert re.search(r"(?m)^else \{\nout = [^\n]*\bq\b[^\n]*;\n\}\n\}\n\}\nreturn out;$", guard)
+init = re.search(r'(?m)^\{\nlet mut (\w+): i64 = [^\n]*b"shadow-init"[^\n]*;\nif \1 > 2 \{$', scope)
+assert init
+assert f"else {{\nsum = sum.wrapping_add({init[1]});\n}}\n}}\nif sum > 0 {{" in scope
 PY
 sys=$(rustc --print sysroot)/bin
 for name in cargo rustc rustdoc; do ln -s "$sys/$name" "$w/rust-only/$name"; done
@@ -89,4 +102,4 @@ for layout in default readable-before readable; do
     cmp "$out/go.stdout" "$out/$layout-$mode.stdout"
   done
 done
-echo 'PASS: legacy byte identity; exactly five synthetic no-init if wrappers removed; pinned Go/native Rust output matches across all three builds in both profiles'
+echo 'PASS: legacy byte identity; only the two redundant else wrappers removed; initializer scopes preserved; pinned Go/native Rust output matches across all three builds in both profiles'

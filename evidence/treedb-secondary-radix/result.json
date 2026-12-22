@@ -1,0 +1,92 @@
+{
+  "upstream": "3e2e07c9f90c9d5b360c0f7ece75107b1ec13171",
+  "compiler_sha256": "59f19e26702bc9b62740dc32b64d74bfb2e38d5bfe82431a325376f65fc90303",
+  "files": {
+    "collections/planner_radix_sort.go": "0e93d47b4e097de2831f4f6cd812c0867cbdbc54",
+    "go.mod": "640dbb401acefd1b2e25eeb6eabc5b65999ee06d",
+    "LICENSE": "07cffb13c363a57d469614df63f9550342380416"
+  },
+  "toolchains": {
+    "go": "1.26.3 linux/amd64",
+    "rust": "1.93.1 x86_64-unknown-linux-gnu"
+  },
+  "native_profiles": [
+    "debug",
+    "release"
+  ],
+  "cases": 124,
+  "inputs_sha256": "6030de7cbe5aa4deee74c03ce6494a4de0bbb67e21c419dc285f743891f07b4d",
+  "outputs_sha256": "416bd751b38fbe162e7271abe29e475ca1192526830300651dfb79f1bf5acddf",
+  "fallback_mutation_rows": [
+    122
+  ],
+  "fallback_mutated_sha256": "1b70d53ad2f72939d1b8b8ef9192ca45258efd6ece9dd0ed21600c2c9bfa972d",
+  "scratch_mutation": "retained [24] in live scratch",
+  "sorter_manifest": {
+    "byte_only": [
+      "slices.SortFunc (exact Go 1.26.3, [][]byte and direct stock bytes.Compare)"
+    ],
+    "mixed": [
+      "slices.SortFunc (exact Go 1.26.3, inline string/int comparator)",
+      "slices.SortFunc (exact Go 1.26.3, [][]byte and direct stock bytes.Compare)"
+    ]
+  },
+  "explicit_mixed_output": "a az z -2 1 7",
+  "detached_stock_and_helper": "4 in Go and both Rust profiles",
+  "scratch_detach_mutation": "returned scratch lost caller backing",
+  "key_detach_mutation": "slot 123 fails to change through detached key (123 vs 132)",
+  "original_package_tests": "not run",
+  "refusals": {
+    "local": {
+      "code": "unsupported",
+      "path": "collections/control.go",
+      "line": 4,
+      "column": 27,
+      "detail": "slices.SortFunc supports only builtin string or int elements or a checked lexical flat record"
+    },
+    "named": {
+      "code": "unsupported",
+      "path": "collections/control.go",
+      "line": 4,
+      "column": 23,
+      "detail": "slices.SortFunc supports only builtin string or int elements or a checked lexical flat record"
+    },
+    "bound": {
+      "code": "unsupported",
+      "path": "collections/control.go",
+      "line": 3,
+      "column": 34,
+      "detail": "nonlocal selector or field/method"
+    },
+    "explicit-named": {
+      "code": "unsupported",
+      "path": "collections/control.go",
+      "line": 11,
+      "column": 2,
+      "detail": "slices.SortFunc supports only builtin string or int elements or a checked lexical flat record"
+    }
+  },
+  "order_refusals": {
+    "order-inline": {
+      "code": "unsupported",
+      "path": "main.go",
+      "line": 16,
+      "column": 27,
+      "detail": "byte-slice SortFunc graph mixes calls with potentially trapping operands"
+    },
+    "order-divide": {
+      "code": "unsupported",
+      "path": "main.go",
+      "line": 15,
+      "column": 39,
+      "detail": "byte-slice SortFunc graph mixes calls with potentially trapping operands"
+    },
+    "order-helper-divide": {
+      "code": "unsupported",
+      "path": "main.go",
+      "line": 13,
+      "column": 12,
+      "detail": "byte-slice SortFunc graph mixes calls with potentially trapping operands"
+    }
+  }
+}

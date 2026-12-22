@@ -1,0 +1,19 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+)
+
+func take(key byte, n int) {}
+func main() {
+	keys := [][]byte{[]byte("z")}
+	d := 0
+	take(byte(8/d), sorted(keys))
+}
+func sorted(keys [][]byte) int {
+	slices.SortFunc(keys, bytes.Compare)
+	fmt.Println("sorted")
+	return 1
+}

@@ -1,0 +1,10 @@
+package scalar_test
+import ("bytes"; "encoding/binary"; "fmt")
+func Example() {
+	r:=bytes.NewReader([]byte{
+		0x80,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,1,
+		0x7f,0xf8,0,0,0,0,0,0x42, 0x7f,0xf0,0,0,0,0,0,0,
+		0xff,0xf0,0,0,0,0,0,0, 0x3f,0xf8,0,0,0,0,0,0})
+	for i:=0;i<7;i++ { var v float64; binary.Read(r,binary.BigEndian,&v); fmt.Print(v); fmt.Print("|") }
+	// Output: -0|0|5e-324|NaN|+Inf|-Inf|1.5|
+}

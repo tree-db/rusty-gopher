@@ -49,6 +49,14 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		}
 		omitUnits[name] = true
 	}
+	if len(omitUnits) != 0 {
+		c.omittedUnitHarness = nativeGoTestHarnessPackages(listed)
+		if rootOnly {
+			// Combined selection preserves only the exact aliases originally
+			// used by an explicitly omitted unit, not an Example-only alias.
+			c.omittedUnitHarnessBindings = map[*types.PkgName]bool{}
+		}
+	}
 	omitExamples, foundExamples := map[string]bool{}, map[string]bool{}
 	for _, name := range omitExampleNames {
 		if name == "" || omitExamples[name] {
@@ -106,6 +114,16 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 							}
 							foundUnits[r.Name] = true
 							row.Reason = "original unit explicitly omitted by --omit-unit-root"
+							if c.omittedUnitHarnessBindings != nil {
+								ast.Inspect(r.decl, func(n ast.Node) bool {
+									if id, ok := n.(*ast.Ident); ok {
+										if pkg, ok := p.Info.Uses[id].(*types.PkgName); ok {
+											c.omittedUnitHarnessBindings[pkg] = true
+										}
+									}
+									return true
+								})
+							}
 						}
 					}
 				case "example":
@@ -483,14 +501,16 @@ func nativeGoTestHarnessPackages(listed map[string]GoPackage) map[string]bool {
 
 // An alias left by an explicitly omitted Go unit needs no Rust API
 // lowering when the verified opaque Go harness already initialized that
-// exact standard dependency. Retained identifiers and side-effect aliases
-// are never covered by the rule.
+// exact standard dependency. In combined selection the exact import binding
+// must previously have been used by an explicitly omitted unit. Retained
+// identifiers and side-effect aliases are never covered by the rule.
 func (e Emitter) omittedUnitHarnessImport(im *ast.ImportSpec, path string) bool {
 	if !e.test || !e.c.omittedUnitHarness[path] || e.c.pkgs[path] != nil {
 		return false
 	}
 	pkg := testImportObject(e.p, im)
-	if pkg == nil || pkg.Imported().Path() != path {
+	if pkg == nil || pkg.Imported().Path() != path ||
+		(e.c.omittedUnitHarnessBindings != nil && !e.c.omittedUnitHarnessBindings[pkg]) {
 		return false
 	}
 	for _, o := range e.p.Info.Uses {

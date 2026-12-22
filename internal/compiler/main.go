@@ -54,6 +54,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	closedProjectedMethods *closedMethodSites
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
 	stringSliceSprintfCalls map[*ast.CallExpr]bool
@@ -184,6 +185,7 @@ type Compiler struct {
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
 	recursiveScalarAny bool
+	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
 	usesOrdinaryAnyNilComparison bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
@@ -297,6 +299,8 @@ type Compiler struct {
 	defaultFreshByteSpreadOrder     bool
 	sharpStringSliceOrder           bool
 	bytesLexCompareOrder     bool
+	byteSliceSortOrder       bool
+	byteSliceSortCallees     map[*types.Func]bool
 	wholeStaticByteAppends map[*ast.SliceExpr]bool
 	freshLiteralTestAppends map[*ast.CallExpr]bool
 	plainAliasOrder          bool
@@ -467,6 +471,8 @@ type Compiler struct {
 	usesStringBuilder    bool
 	usesStringIndexRange bool
 	usesStringReader     bool
+	usesStringReaderSeek bool
+	stringReaderSeekCallees map[*types.Func]bool
 	usesWriterIO         bool
 	mutableIOField       token.Pos
 	localIOBoxes         map[*types.Named]token.Pos
@@ -486,6 +492,8 @@ type Compiler struct {
 	usesTestPackets      bool
 	usesSlice            bool
 	usesSlicesSort       bool
+	usesInlineScalarSortFunc bool
+	usesByteSliceSortFunc    bool
 	usesNamedSortFunc    bool
 	namedSortFuncOrder   bool
 	sortClosureRefs      map[*ast.Ident]*ast.CallExpr
@@ -494,6 +502,9 @@ type Compiler struct {
 	usesLocalSortExtension bool
 	stringsCompareOrder bool
 	usesOrderedSort      bool
+	usesSliceReverse     bool
+	stockReverseSites    map[*ast.ExprStmt]types.Type
+	stockStringPrints    map[*ast.ExprStmt]bool
 	usesStockSortInts bool
 	usesSlicesEqual      bool
 	usesSlicesPredicate  bool
@@ -506,6 +517,7 @@ type Compiler struct {
 	usesUnsignedNegation bool
 	usesExampleIntSlice  bool
 	usesExampleByteSlice bool
+	usesExampleSignedWidthSlice bool
 	exampleStreamCloses map[*types.Func]*exampleStreamClosePlan
 	exampleBufferedStdout *exampleBufferedStdoutPlan
 	exampleStdoutUses map[*ast.Ident]bool
@@ -575,6 +587,7 @@ type Compiler struct {
 	usesMapClone, mapsCloneOrder    bool
 	usesMapEqual, usesMapDisplay    bool
 	mapsEqualCalls, mapPrints       map[*ast.CallExpr]*plainSlicePrintScope
+	exampleMapsEqualCalls           map[*ast.CallExpr]*plainSlicePrintScope
 	mapsDeleteFuncCalls            map[*ast.CallExpr]*mapDeleteFuncPlan
 	mapsDeleteExamplePrints        map[*ast.CallExpr]bool
 	usesMapsDeleteFunc             bool
@@ -657,6 +670,7 @@ type Compiler struct {
 	exampleOnceFiles       map[*ast.File]bool
 	stdoutExampleSelection bool
 	omittedUnitHarness     map[string]bool
+	omittedUnitHarnessBindings map[*types.PkgName]bool
 	dormantExampleBase64Imports map[*ast.ImportSpec]bool
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
@@ -940,6 +954,7 @@ func Run() (exit int) {
 			c.planDefaultIntPackageSwaps()
 			c.planOrderedScalarCommand()
 			c.planPrivatePackageStrings()
+			c.planClosedProjectedMethods()
 			c.planEagerScalarPointerAliases()
 		}
 	}
@@ -1324,9 +1339,6 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	c.bindStockArithmetic()
 	if rootSelectionMode(tests) {
 		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits, omittedExamples, listed)
-		if len(omittedUnits) != 0 && len(omittedExamples) == 0 {
-			c.omittedUnitHarness = nativeGoTestHarnessPackages(listed)
-		}
 	}
 	if tests == stdoutExamplesMode {
 		c.stdoutExampleSelection = true
@@ -1895,6 +1907,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	if decl := e.closedBoxDecl(a); decl != "" {
 		return decl
 	}
+	if body := e.closedMethodRecordDecl(a); body!="" {return body}
 	if a.Assign.IsValid() {
 		t := e.p.Info.Defs[a.Name].Type()
 		if e.recursiveRecord(t) != nil || e.recursivePointer(t) != nil {
@@ -2894,6 +2907,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.localContextCall(n); code != "" {
 			return code
 		}
+		if out:=e.closedProjectedMethodCall(n);out!="" {return out}
 		if code := e.immediateScalarResult(n); code != "" {
 			return code
 		}
@@ -3475,6 +3489,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				if pkg, ok := info.Uses[id].(*types.PkgName); ok && e.c.pkgs[pkg.Imported().Path()] == nil {
 					var adapter string
 					switch pkg.Imported().Path() + "." + sel.Sel.Name {
+					case "encoding/binary.Read":
+						return e.fixedScalarBinaryRead(n, sel, pkg.Imported())
 					case "encoding/binary.Write":
 						return e.fixedScalarBinaryWrite(n, sel, pkg.Imported())
 					case "math.Abs", "math.Inf", "math.Min", "math.Max", "math.Hypot", "math.Sqrt", "math.Remainder", "math.Nextafter", "math.Sin", "math.Cos", "math.Tan", "math.Asin", "math.Atan":
@@ -3552,6 +3568,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						adapter = "strings_has_prefix"
 						e.c.usesStringPrefix = true
 					case "math/bits.Len64":
+						fn, _ := info.Uses[sel.Sel].(*types.Func)
+						if !e.exactBitsLen64Call(n, fn) {
+							e.reject(n, "wrong typed origin or call form for bits.Len64 adapter")
+						}
 						adapter = "bits_len64"
 						e.c.usesBitsLen64 = true
 					case "hash/adler32.Checksum":
@@ -4452,6 +4472,9 @@ func (e Emitter) borrowStringAtRangeIndex(n *ast.IndexExpr, emittedHost string) 
 
 // Go ranges over a copy of a slice header, not a copy of its elements.
 func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Label) string {
+	if code := e.stringMapRangeDestination(n, ret, binding); code != "" {
+		return code
+	}
 	var b strings.Builder
 	var indexOnly *types.Var
 	for _, x := range []ast.Expr{n.Key, n.Value} {
@@ -4760,6 +4783,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if code := e.stockReverseStatement(n); code != "" {
+			return code
+		}
 		if code := e.emitJSONV2DynamicPrint(n); code != "" {
 			return code
 		}
@@ -4849,6 +4875,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.exampleFatal(n); out != "" {
 			return out
 		}
+		if out := e.exampleSignedWidthSlicePrintln(n); out != "" {
+			return out
+		}
 		if out := e.exampleTuplePrintln(n); out != "" {
 			return out
 		}
@@ -4869,6 +4898,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.emitJSONV2DynamicBinding(n); out != "" {
 			return out
 		}
+		if p:=e.c.closedProjectedMethods;p!=nil&&p.bindings[n]&&e.production()&&e.genericName=="" {return "// checked unbound method expression\n"}
 		if out := e.privatePackageStringAssignment(n); out != "" {
 			return out
 		}
@@ -5143,6 +5173,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var b strings.Builder
 		for _, raw := range g.Specs {
 			v := raw.(*ast.ValueSpec)
+			if decl := e.localZeroArrayViewDecl(v); decl != "" {
+				b.WriteString(decl)
+				continue
+			}
 			if e.discardedIntegerAddress(v) {
 				continue
 			}
@@ -5209,7 +5243,23 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		s := "if " + e.evalReadableCondition(n.Cond) + " " + e.stmt(n.Body, ret)
 		if n.Else != nil {
-			s += "else {\n" + e.stmt(n.Else, ret) + "}\n"
+			arm := e.stmt(n.Else, ret)
+			direct := false
+			if e.c.rustLayout != nil {
+				// Use one real branch scope. A Go else-if initializer
+				// still needs its own block around the nested condition.
+				switch child := n.Else.(type) {
+				case *ast.BlockStmt:
+					direct = strings.HasPrefix(arm, "{\n")
+				case *ast.IfStmt:
+					direct = child.Init == nil && strings.HasPrefix(arm, "if ")
+				}
+			}
+			if direct {
+				s += "else " + arm
+			} else {
+				s += "else {\n" + arm + "}\n"
+			}
 		}
 		if e.c.rustLayout != nil && n.Init == nil {
 			// The wrapper would hold only this if statement: any
@@ -5858,6 +5908,7 @@ func (c *Compiler) emit() {
 	c.collectLocalContext()
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
+	c.sealedNominal = c.planSealedNominalSwitches()
 	c.collectOrdinaryAnyPackages()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
@@ -5955,6 +6006,7 @@ func (c *Compiler) emit() {
 	c.collectSliceCompoundOrder()
 	c.collectParallelIntSliceRows()
 	c.collectByteCompareOrder()
+	c.collectByteSliceSortCallees()
 	c.collectWholeStaticByteAppends()
 	c.collectFreshLiteralTestAppends()
 	c.collectMixedLocalByteErrorRows()
@@ -5997,6 +6049,7 @@ func (c *Compiler) emit() {
 	c.collectCopyBuffer()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
+	c.collectStringReaderSeekOrder()
 	c.collectLocalPrivateRecordTypes()
 	c.collectStringBuilderOrder()
 	c.collectLocalBuilderFormats()
@@ -6027,6 +6080,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectExampleMapsEqual()
 	c.collectScalarPointerTestRows()
 	c.collectOrderedIntSliceIndexCalls()
 	c.collectOrderedIntSliceExtremeCalls()
@@ -6123,7 +6177,7 @@ func (c *Compiler) emit() {
 	}
 	if len(c.ordinaryAnyPackages) > 0 && !c.recursiveScalarAny {
 		top.WriteString("pub mod go_closed_any;\n")
-		c.files["src/go_closed_any.rs"] = recursiveScalarAnyRuntime()
+		c.files["src/go_closed_any.rs"] = c.ordinaryAnyRuntime()
 	}
 	c.emitNativeEpoch(&top)
 	c.emitLocalSwitchClock(&top)
@@ -6204,6 +6258,11 @@ func (c *Compiler) emit() {
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
+					if code := e.literalInitBody(d); code != "" {
+						body.WriteString(code)
+						internalNames = append(internalNames, "__rg_literal_init")
+						continue
+					}
 					if fn, ok := p.Info.Defs[d.Name].(*types.Func); ok {
 						if plan := c.zeroFieldWordMethods[fn.Origin()]; plan != nil {
 							body.WriteString(e.emitZeroFieldWordMethod(d, plan))
@@ -6985,6 +7044,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesSlicesSort || c.usesIndexedSortSlices || c.openLiveSliceOrder {
 			ts += sortSwapRuntime
+		}
+		if c.usesSliceReverse {
+			ts += sliceReverseRuntime
 		}
 		if c.usesOrderedSort {
 			ts += orderedSliceSortRuntime

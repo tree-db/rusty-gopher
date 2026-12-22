@@ -21,6 +21,12 @@ import (
 // These are bytes from Go 1.26.3 test/typeparam, not ordinary module source.
 // The rundir harness gives each non-command archive the path test/<first-file-stem>.
 var officialRundirCases = map[string][][]rundirFile{
+	"issue31636": {
+		{{"a.go", "a", "test/a", "77a099a8307a81584e13f52a6c90650c8356ecfd003074e0be32bf65421917a9"}},
+		{{"b.go", "b", "test/b", "347572cb0d67215bccbbccaf6a718f50f0f7fa02a1e2daa277db5f624bc8b792"}},
+		{{"c.go", "c", "test/c", "5781560cc3f39b81486143f4959f296d65f2b2d90358fb1d9a192435a4c0d3c0"}},
+		{{"main.go", "main", "main", "d6fe1bca930258aef86108842137a3fb8aa518ec45721becb977af5cca958243"}},
+	},
 	"aliasimp": {
 		{{"a.go", "a", "test/a", "878bcdec77ad9dae724c04493a73c4b2e1a3d822629e1194be223d488e7f52f8"}},
 		{{"main.go", "main", "main", "e3739692b703baa6bdadbce1d7a7da4583de32ce633ced44a959edf9810de5b6"}},
@@ -64,6 +70,11 @@ var officialRundirCases = map[string][][]rundirFile{
 		{{"a1.go", "a1", "test/a1", "d0b5120b25325aaf12e7a512d45a163b15898bc1e5454b2c4c7d9fabd167f86d"}},
 		{{"a2.go", "a2", "test/a2", "2044913b6638837c393c5e9ae903ebe816b5eaf6b22ac06e29470c6d17d22a70"}},
 		{{"main.go", "main", "main", "eb17d828f82ee10b501329c741b2b8842390bbca732055e764c71541841d7bb9"}},
+	},
+	"issue51250a": {
+		{{"a.go", "a", "test/a", "9c967007f151fb8bb0fa98745bc096de56070a7f72704bb4f7a401e1667f6647"}},
+		{{"b.go", "b", "test/b", "73c939b03b550433cac8dc4261bf498977fee7521e4ecaf43fc54299f9c31a3c"}},
+		{{"main.go", "main", "main", "8b1cb3d43baecb926b85051fe18033bdec2917f50bdc07dd64340b4eb058f533"}},
 	},
 	"mapimp": {
 		{{"a.go", "a", "test/a", "d9dfe22b24f37f9c13deba535fbf9d8678d90c19a8f3badb6ffdf599eedfa38c"}},
@@ -119,7 +130,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select aliasimp, dedup, factimp, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, mapimp, minimp, valimp, or structinit")
+		fail("official-rundir", "select aliasimp, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, mapimp, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -129,11 +140,14 @@ func loadOfficialRundir(src, name string) *Compiler {
 	if err != nil {
 		fail("official-rundir", err.Error())
 	}
-	goCmd := func(args ...string) []byte {
+	pinnedGoCommand := func(args ...string) *exec.Cmd {
 		command := exec.Command("go", args...)
 		command.Dir = root
 		command.Env = append(os.Environ(), "GOENV=off", "GOWORK=off", "GO111MODULE=off", "GOFLAGS=", "GOEXPERIMENT=", "GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0", "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")
-		data, err := command.Output()
+		return command
+	}
+	goCmd := func(args ...string) []byte {
+		data, err := pinnedGoCommand(args...).Output()
 		if err != nil {
 			fail("official-rundir", "Go "+args[0]+": "+err.Error())
 		}
@@ -143,18 +157,25 @@ func loadOfficialRundir(src, name string) *Compiler {
 		fail("official-rundir", "requires Go 1.26.3 linux/amd64")
 	}
 	goRoot := strings.TrimSpace(string(goCmd("env", "GOROOT")))
-	original, err := filepath.EvalSymlinks(filepath.Join(goRoot, "test", "typeparam"))
+	subdir := "typeparam"
+	if name == "issue31636" {
+		subdir = "fixedbugs"
+	}
+	original, err := filepath.EvalSymlinks(filepath.Join(goRoot, "test", subdir))
 	if err != nil || original != root {
-		fail("official-rundir", "source must identify the current Go toolchain test/typeparam")
+		fail("official-rundir", "source must identify the current Go toolchain test/"+subdir)
 	}
 	driver := "a9479d7c22dbe82085d58f275f1d94aa1b9caab62b8d5507762a10a3696a4e4b"
 	if name == "issue50552" {
 		driver = "47539505b1fa7ea4cfd08d3f136b171789b21b05948e41bb74f8184ce84a6219"
 	}
-	if name == "issue50598" {
+	if name == "issue50598" || name == "issue51250a" {
 		driver = "c367e24723070d9d4b38599e0b89ab697cd10cc4f07b3d5afacc0c182e789a89"
 	}
-	if name == "dedup" {
+	if name == "issue31636" {
+		driver = "981d96ffeca48c0c85e4b8356b06256841f4ec0419c25c3c28226dd3f95742af"
+		rundirRead(filepath.Join(root, name+".out"), "880553fca8fcea94e325ee2cfb48e5a985cc797f39a14cc6d3cedecfeb2ae4d2")
+	} else if name == "dedup" {
 		driver = "26238b8e57489ab613d5053aa9435948813268e8f018e38b3f07487f284f082c"
 		rundirRead(filepath.Join(root, name+".out"), "a8c8704687490f20e1992b9d6a9578237617ebd0894ee14f5682acea27e3845a")
 	} else {
@@ -262,6 +283,11 @@ func loadOfficialRundir(src, name string) *Compiler {
 	}
 	if _, ok := c.pkgs["main"].Type.Scope().Lookup("main").(*types.Func); !ok {
 		fail("official-rundir", "original main missing")
+	}
+	if name == "issue31636" {
+		c.planClosedPackageInitializationWithProfile("omit", func() bool {
+			return literalNumericProfileWithDriver(pinnedGoCommand)
+		})
 	}
 	return c
 }

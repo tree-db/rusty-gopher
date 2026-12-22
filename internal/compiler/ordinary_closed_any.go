@@ -76,6 +76,10 @@ func planOrdinaryAnySwitch(info *types.Info, s *ast.TypeSwitchStmt) *ordinaryAny
 // Phase-one opt-in is by typed ordinary switch, not by source path,
 // function name, or a recursive-record compatibility profile.
 func (c *Compiler) collectOrdinaryAnyPackages() {
+	if p := c.sealedNominal; p != nil {
+		c.ordinaryAnyPackages = p.packages
+		return
+	}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if c.testOnly[key] {
@@ -116,6 +120,11 @@ func (e Emitter) ordinaryAnyBox(x ast.Expr, want types.Type) string {
 	if e.nilLiteral(x) {
 		return ordinaryAnyRustType + "::Nil"
 	}
+	if p := e.c.sealedNominal; p != nil {
+		if lit, ok := ast.Unparen(x).(*ast.CompositeLit); ok && p.sites[lit] != "" {
+			return ordinaryAnyRustType + "::" + p.sites[lit] + "(" + e.eval(lit, e.p.Info.TypeOf(lit)) + ")"
+		}
+	}
 	source := e.actualType(e.p.Info.TypeOf(x))
 	if e.ordinaryAnyType(source) {
 		return ""
@@ -131,7 +140,12 @@ func (e Emitter) ordinaryAnyBox(x ast.Expr, want types.Type) string {
 }
 
 func (e Emitter) ordinaryAnyTypeSwitch(s *ast.TypeSwitchStmt, ret types.Type) string {
-	plan := planOrdinaryAnySwitch(e.p.Info, s)
+	var plan *ordinaryAnySwitch
+	if p := e.c.sealedNominal; p != nil {
+		plan = p.switches[s]
+	} else {
+		plan = planOrdinaryAnySwitch(e.p.Info, s)
+	}
 	if plan == nil || !e.ordinaryAnyType(e.p.Info.TypeOf(plan.source)) {
 		return ""
 	}
@@ -186,4 +200,3 @@ func (e Emitter) ordinaryAnyTypeSwitch(s *ast.TypeSwitchStmt, ret types.Type) st
 	out.WriteString("}\n}\n")
 	return out.String()
 }
-
