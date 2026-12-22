@@ -67,6 +67,7 @@ on:
       - 'scripts/verify/verify-stock-sort-search.py'
       - 'scripts/verify/verify-stock-slices-repeat.py'
       - 'scripts/verify/verify-stock-sort-search-ints.py'
+      - 'scripts/verify/verify-stock-slices-append-seq.py'
       - 'scripts/verify/verify-stock-slices-collect.py'
       - 'scripts/verify/verify-stock-slices-signed-example.py'
       - 'scripts/verify/verify-stock-slices-reverse.py'
@@ -1020,6 +1021,103 @@ jobs:
         with:
           name: official-issue51423-library-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-issue51423-library/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged slices.ExampleAppendSeq and a separate heap alias witness
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/official-stock-slices-append-seq"
+          driver="$RUNNER_TEMP/official-stock-slices-append-seq-driver"
+          mkdir -- "$evidence" "$driver"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nscope=unchanged ExampleAppendSeq plus separate heap alias-capacity-nilness witness\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" >"$evidence/route.txt"
+          if [[ ! -f "$compiler" || ! -x "$compiler" || -L "$compiler" ]]; then
+            printf '%s\n' 'Official compiler unavailable; no AppendSeq proof ran.' >"$evidence/blocked.txt"
+            exit 1
+          fi
+          rc=0
+          timeout --signal=TERM --kill-after=5s 300s python3 -IB scripts/verify/verify-stock-slices-append-seq.py \
+            --binary "$compiler" --evidence "$evidence/replay" \
+            >"$driver/driver.stdout" 2>"$driver/driver.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/driver.exit-status"
+          retention_rc=0
+          python3 -IB - "$driver" "$evidence" <<'PY' || retention_rc=$?
+          import json
+          import os
+          from pathlib import Path
+          import stat
+          import sys
+
+          staging, out = sys.argv[1], Path(sys.argv[2])
+          maximum = 256 * 1024
+
+
+          def identity(st):
+              return (st.st_dev, st.st_ino, st.st_mode, st.st_nlink,
+                      st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+          def bounded(st):
+              return stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 <= st.st_size <= maximum
+
+
+          root = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+          omitted = {}
+          try:
+              for name in ("driver.stdout", "driver.stderr"):
+                  try:
+                      prev = os.stat(name, dir_fd=root, follow_symlinks=False)
+                      if not bounded(prev):
+                          omitted[name] = "not a bounded single-link regular file"
+                          continue
+                      fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+                      with os.fdopen(fd, "rb") as source:
+                          opened = os.fstat(source.fileno())
+                          if identity(prev) != identity(opened):
+                              omitted[name] = "stream changed before read"
+                              continue
+                          raw = source.read(opened.st_size + 1)
+                          seen = os.stat(name, dir_fd=root, follow_symlinks=False)
+                          if len(raw) != opened.st_size or identity(os.fstat(source.fileno())) != identity(opened) or identity(seen) != identity(opened):
+                              omitted[name] = "stream changed during bounded read"
+                              continue
+                  except OSError:
+                      omitted[name] = "private stream not safely readable"
+                      continue
+                  target = out / name
+                  kept = target.open("xb")
+                  try:
+                      with kept:
+                          if kept.write(raw) != len(raw):
+                              raise OSError("short write of retained driver stream")
+                  except OSError:
+                      target.unlink(missing_ok=True)
+                      raise
+          finally:
+              os.close(root)
+          if omitted:
+              (out / "driver.omitted.json").write_text(json.dumps(omitted, sort_keys=True) + "\n")
+          PY
+          if [[ -f "$evidence/driver.stdout" ]]; then tail -c 12000 -- "$evidence/driver.stdout" || true; fi
+          if [[ -f "$evidence/driver.stderr" ]]; then tail -c 12000 -- "$evidence/driver.stderr" >&2 || true; fi
+          if (( rc == 0 && retention_rc != 0 )); then exit "$retention_rc"; fi
+          exit "$rc"
+
+      - name: Archive stock slices.AppendSeq and separate heap alias evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-slices-append-seq-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-slices-append-seq/
           retention-days: 14
           if-no-files-found: error
 

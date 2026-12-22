@@ -243,6 +243,7 @@ type Compiler struct {
 	proveClosedByteWindows   bool
 	fixedFieldBitwiseOrder   bool
 	anonScalarTestOrder      bool
+	anonScalarTestTableLen   map[*types.Var]bool
 	staticUnsignedTestTables map[*types.Var]bool
 	closedEndianEntryBounds  map[*ast.BlockStmt]endianPrefixesExperimental
 	bitsRotate64Order        bool
@@ -254,6 +255,7 @@ type Compiler struct {
 	pcgLocals                map[*types.Var]*pcgLocal
 	usedPCG                  bool
 	standardLegacyRand       bool
+	stockTestShuffle         *stockTestShufflePlan
 	legacyRandLocals         map[*types.Var]*legacyRandLocal
 	usedLegacyRand           bool
 	usedLegacyRandIntn       bool
@@ -596,6 +598,9 @@ type Compiler struct {
 	mapsInsertAllExamplePrints    map[*ast.CallExpr]bool
 	exampleIntCollectBindings     map[*ast.AssignStmt]*exampleIntCollectPlan
 	exampleIntCollectCalls        map[*ast.CallExpr]*ast.Ident
+	exampleIntAppendSeqBindings   map[*ast.AssignStmt]*exampleIntAppendSeqPlan
+	exampleIntAppendSeqCalls      map[*ast.CallExpr]*ast.Ident
+	usesExampleIntAppendSeq       bool
 	usesMapsInsertAll             bool
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
@@ -1332,6 +1337,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	c.bindStockArithmetic()
 	if rootSelectionMode(tests) {
 		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits, listed)
+		c.planStockTestShuffle(primary, tests, listed)
 		if len(omittedUnits) != 0 {
 			c.omittedUnitHarness = nativeGoTestHarnessPackages(listed)
 		}
@@ -4049,6 +4055,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 							return e.object(v, v.Name()) + ".len() as i64"
 						}
 					}
+					if b.Name() == "len" && len(n.Args) == 1 {
+						if out := e.anonymousScalarTestTableLength(n); out != "" {
+							return out
+						}
+					}
 					if b.Name() == "len" && len(n.Args) == 1 && e.mapType(info.TypeOf(n.Args[0]), n) != nil {
 						return "(" + e.eval(n.Args[0], nil) + ").len()"
 					}
@@ -4786,6 +4797,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if code := e.emitStockTestShuffleStatement(n); code != "" {
+			return code
+		}
 		if code := e.stockReverseStatement(n); code != "" {
 			return code
 		}
@@ -4914,6 +4928,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitExampleIntCollect(n); out != "" {
+			return out
+		}
+		if out := e.emitExampleIntAppendSeq(n); out != "" {
 			return out
 		}
 		if out := e.emitPushBinding(n); out != "" {
@@ -6114,6 +6131,7 @@ func (c *Compiler) emit() {
 	c.collectMapsInsertAll()
 	c.collectPushSequences()
 	c.collectExampleIntCollect()
+	c.collectExampleIntAppendSeq()
 	c.collectGenericCalls()
 	c.collectZeroFieldWordMethods()
 	c.collectRecords()
@@ -6431,6 +6449,9 @@ func (c *Compiler) emit() {
 							if p := c.regexpQuoteMeta; p != nil && p.imports[im] { continue }
 							if p := c.jsonV2Buffer; p != nil && p.imports[im] { continue }
 							if clock := c.localSwitchClock; clock != nil && clock.imports[im] { continue }
+							if p := c.stockTestShuffle; p != nil && p.imports[im] {
+								continue
+							}
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
@@ -6892,6 +6913,7 @@ func (c *Compiler) emit() {
 	c.recordNativeBits()
 	c.emitNativePCG()
 	c.emitNativeLegacyRand(&top)
+	c.emitStockTestShuffle(&top)
 	if c.usedPCG {
 		top.WriteString("pub(crate) mod go_pcg;\n")
 	}
@@ -7069,7 +7091,7 @@ func (c *Compiler) emit() {
 		}
 		if c.heapClasses != "" {
 			legacyBorrowed := c.usesLegacyStackAppend || c.usesBoundedByteArrayAppend || c.usesStringAppend
-			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend || c.pushSeqCollects()
+			borrowed := len(c.stackAppendSites) != 0 || legacyBorrowed || c.usesTerminalWordAppend || c.pushSeqCollects() || c.usesExampleIntAppendSeq
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.heapClasses + "];\n" + appendRuntimeFor(borrowed, !legacyBorrowed)
 		} else if c.defaultByteSpreadClasses != "" {
 			ts += "\nconst GO_CLASSES: &[usize] = &[" + c.defaultByteSpreadClasses + "];\n" + appendRuntimePrefix + appendRuntimeHeapCap

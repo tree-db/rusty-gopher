@@ -659,6 +659,10 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
+						if id := c.exampleIntAppendSeqCalls[call]; id != nil {
+							direct[id] = true
+							return true
+						}
 						if q := c.scopedIntYield; q != nil && q.collectIDs[call] != nil {
 							direct[q.collectIDs[call]] = true
 							return true
