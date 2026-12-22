@@ -200,6 +200,7 @@ def wire(binary, tmp, dest, isolated, wire_module, read_named):
             (dest / name).write_bytes(payload)
     expected = {
         "same_private_namespace": True, "loopback_only": True, "port": 8090, "argv": [],
+        "listener_owned_before_sigterm": True,
         "go_on_path": False, "termination": "runner-SIGTERM", "server_status": -signal.SIGTERM,
         "cases": [{"case": n, "reply_hex": out.hex(), "server_closed": True} for n, _, out in wire_module["CASES"]],
     }

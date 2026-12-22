@@ -18,6 +18,10 @@ ISO = runpy.run_path(str(HERE / "loopback_netns.py"))
 ADDR = ("127.0.0.1", 8090)
 SERVER_LOG_LIMIT = 64 * 1024
 REPLY_LIMIT = 256
+REPLY_TIMEOUT = 2.0
+EXCHANGE_BUDGET = 12.0
+TCP_TABLE_LIMIT = 32 * 1024
+SOCKET_FD_LIMIT = 128
 CASES = (
     ("ascii", b"  hello world\t\r\n", b"ACK: HELLO WORLD\n"),
     ("unicode", "\u3000groß σ é\u2005\n".encode("utf-8"), "ACK: GROß Σ É\n".encode("utf-8")),
@@ -30,24 +34,31 @@ def demand(ok, detail):
         raise ValueError(detail)
 
 
+def time_left(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("private TCP exchange deadline expired")
+    return remaining
+
+
 def ready(process, deadline):
     # Do not generate a probe EOF: the first successful connection carries
     # an actual request. Refused connects are allowed only during startup.
     while time.monotonic() < deadline:
         demand(process.poll() is None, "original listener exited before readiness")
         try:
-            stream = socket.create_connection(ADDR, timeout=0.25)
-            stream.settimeout(2)
-            return stream
+            return socket.create_connection(ADDR, timeout=min(0.25, time_left(deadline)))
         except ConnectionRefusedError:
-            time.sleep(0.02)
+            time.sleep(min(0.02, time_left(deadline)))
     raise TimeoutError("native listener did not become ready on private loopback")
 
 
-def read_reply(stream, name, expected, out):
+def read_reply(stream, name, expected, out, deadline):
     actual = bytearray()
+    reply_end = min(deadline, time.monotonic() + REPLY_TIMEOUT)
     try:
         while True:
+            stream.settimeout(time_left(reply_end))
             remaining = REPLY_LIMIT - len(actual)
             block = stream.recv(remaining + 1)
             if not block:
@@ -58,6 +69,68 @@ def read_reply(stream, name, expected, out):
         (out / (name + ".reply")).write_bytes(actual)
     demand(actual == expected, f"{name}: wrong reply from untouched command")
     return {"case": name, "reply_hex": actual.hex(), "server_closed": True}
+
+
+def listening_links(table, port):
+    port_hex = f"{port:04X}".encode("ascii")
+    links = set()
+    for row in table.splitlines()[1:]:
+        fields = row.split()
+        if (len(fields) > 9 and fields[3] == b"0A" and
+                fields[1].rpartition(b":")[2] == port_hex and
+                fields[9].isdigit() and fields[9] != b"0"):
+            links.add("socket:[" + fields[9].decode("ascii") + "]")
+    return links
+
+
+def socket_link(fd):
+    try:
+        link = os.readlink(fd)
+    except FileNotFoundError:
+        # An accepted connection's descriptor may finish closing after EOF.
+        return None
+    return link if link.startswith("socket:[") and link.endswith("]") else None
+
+
+def owned_listener(process, inner, deadline):
+    proc = Path("/proc") / str(process.pid)
+
+    def still_private():
+        return (process.poll() is None and ISO["network_identity"]() == inner and
+                os.readlink(proc / "ns/net") == inner and ISO["loopback_only"]())
+
+    demand(still_private(), "listener did not remain live or isolated")
+    sockets = []
+    with os.scandir(proc / "fd") as descriptors:
+        for count, entry in enumerate(descriptors, start=1):
+            time_left(deadline)
+            demand(count <= SOCKET_FD_LIMIT, "owned listener descriptor budget exceeded")
+            link = socket_link(entry.path)
+            if link is not None:
+                sockets.append((entry.path, link))
+
+    # In the already checked private namespace, examine only the two TCP
+    # tables. No readiness connection or other probe traffic is generated.
+    listening = set()
+    for family in ("tcp", "tcp6"):
+        time_left(deadline)
+        try:
+            with (Path("/proc/self/net") / family).open("rb") as table:
+                raw = table.read(TCP_TABLE_LIMIT + 1)
+        except FileNotFoundError:
+            if family == "tcp6":
+                continue  # IPv4-only Linux may have no IPv6 table.
+            raise
+        demand(len(raw) <= TCP_TABLE_LIMIT, "private TCP table budget exceeded")
+        listening.update(listening_links(raw, ADDR[1]))
+
+    for fd, link in sockets:
+        time_left(deadline)
+        if link in listening and socket_link(fd) == link:
+            demand(still_private(), "listener did not remain live or isolated")
+            time_left(deadline)
+            return True
+    raise ValueError("owned child has no listening socket on the private TCP port")
 
 
 def capture_server_stream(process, name, results):
@@ -99,6 +172,9 @@ def retain_server_streams(out, process, readers, results):
 
 
 def child(program, outer, out):
+    # Spend at most 12s on exchanges; existing reaping and receipt waits get
+    # up to 6s more, before the outer namespace watchdog.
+    deadline = time.monotonic() + EXCHANGE_BUDGET
     inner = ISO["activate_private_loopback"](outer, ADDR)
     home = out / "home"
     home.mkdir(mode=0o700)
@@ -106,6 +182,7 @@ def child(program, outer, out):
     # This direct wildcard command is reached only after the inherited
     # private namespace has proved it contains just its own loopback.
     # Inherit the executor process group so local timeout cleanup includes this child.
+    time_left(deadline)
     p = subprocess.Popen([program], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, cwd=home, env=child_env)
     rows = []
@@ -120,21 +197,23 @@ def child(program, outer, out):
             readers[stream] = worker
         demand(os.readlink(f"/proc/{p.pid}/ns/net") == inner, "wrong program network namespace")
         name, request, expected = CASES[0]
-        with ready(p, time.monotonic() + 4) as sock:
+        with ready(p, min(deadline, time.monotonic() + 4)) as sock:
+            sock.settimeout(min(REPLY_TIMEOUT, time_left(deadline)))
             sock.sendall(request)
-            rows.append(read_reply(sock, name, expected, out))
+            rows.append(read_reply(sock, name, expected, out, deadline))
         # Two more ordinary complete requests on separate client sockets.
         # No partial EOF, oversized input, stalled peer or bind conflict.
         with ExitStack() as stack:
             clients = []
             for name, request, expected in CASES[1:]:
-                sock = stack.enter_context(socket.create_connection(ADDR, timeout=2))
-                sock.settimeout(2)
+                sock = stack.enter_context(socket.create_connection(
+                    ADDR, timeout=min(REPLY_TIMEOUT, time_left(deadline))))
+                sock.settimeout(min(REPLY_TIMEOUT, time_left(deadline)))
                 sock.sendall(request)
                 clients.append((sock, name, expected))
             for sock, name, expected in clients:
-                rows.append(read_reply(sock, name, expected, out))
-        demand(p.poll() is None and ISO["loopback_only"](), "listener did not remain live or isolated")
+                rows.append(read_reply(sock, name, expected, out, deadline))
+        listener_owned = owned_listener(p, inner, deadline)
     finally:
         try:
             if p.poll() is None:
@@ -151,7 +230,8 @@ def child(program, outer, out):
     demand(used_term and not escalated and p.returncode == -signal.SIGTERM, "expected runner SIGTERM shutdown")
     demand(not any(streams.values()), "unexpected stdout or stderr from the server")
     return {"same_private_namespace": True, "loopback_only": True, "port": ADDR[1], "argv": [],
-            "go_on_path": False, "termination": "runner-SIGTERM", "server_status": p.returncode, "cases": rows}
+            "go_on_path": False, "termination": "runner-SIGTERM", "server_status": p.returncode,
+            "listener_owned_before_sigterm": listener_owned, "cases": rows}
 
 
 if __name__ == "__main__":
