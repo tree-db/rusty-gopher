@@ -77,6 +77,7 @@ on:
       - 'scripts/verify/verify-stock-io-section-reader-copy.py'
       - 'oracle/entry-file/LICENSE-Go-Website'
       - 'scripts/verify/verify-stock-named-result-defer.py'
+      - 'scripts/verify/verify-stock-os-lookup-env.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -89,6 +90,11 @@ on:
         type: choice
         options: [escape3, scalar]
         default: escape3
+      stock_os_lookup_env:
+        description: Qualify the selected stock LookupEnv example and separate local control
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -1020,6 +1026,61 @@ jobs:
         with:
           name: official-issue51423-library-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-issue51423-library/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify the unchanged LookupEnv example and separate authored environment control
+        id: verify_stock_os_lookup_env
+        if: >-
+          ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.stock_os_lookup_env)
+              || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+                  && github.event.pull_request.head.ref == 'coverage/stock-os-lookup-env')) }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$(mktemp -d "$RUNNER_TEMP/stock-os-lookup-env.XXXXXXXX")"
+          printf 'evidence=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          compiler="$RUNNER_TEMP/go2rust"
+          revision="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+          printf '%s\n' 'Only the unchanged selected os.ExampleLookupEnv and a separate authored command. Not a Go testdir, whole-package or tutorial count.' >"$evidence/scope.txt"
+          [[ "$revision" == "$GITHUB_SHA" && "$compiler_sha" =~ ^[0-9a-f]{64}$ ]]
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB scripts/verify/verify-stock-os-lookup-env.py \
+            "$compiler" "$compiler_sha" "$evidence/proof" >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          if (( rc != 0 )); then
+            printf 'The selected LookupEnv proof failed with exit %s. Read the scoped raw evidence.\n' "$rc" >&2
+          fi
+          exit "$rc"
+      - name: Archive the bounded LookupEnv original and authored evidence
+        if: ${{ !cancelled() && steps.verify_stock_os_lookup_env.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-os-lookup-env-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/provenance.txt
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/scope.txt
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/verifier.stdout
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/verifier.stderr
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/verifier.exit-status
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/LICENSE-Go
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/provenance.json
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*.stdout
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*.stderr
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*.status
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*/*.source
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*/*.stdout
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*/*.stderr
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*/*.status
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*/*.rustc-dep-info
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*/receipt.json
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*/snapshot.json
+            ${{ steps.verify_stock_os_lookup_env.outputs.evidence }}/proof/*/generated/
           retention-days: 14
           if-no-files-found: error
 
