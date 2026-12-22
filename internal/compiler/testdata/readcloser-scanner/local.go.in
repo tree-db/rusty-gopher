@@ -1,0 +1,78 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+)
+
+type body struct {
+	text   string
+	at     int
+	closes int
+}
+
+func (r *body) Read(dst []byte) (int, error) {
+	text := r.text
+	at := r.at
+	if at == len(text) {
+		return 0, io.EOF
+	}
+	n := len(dst)
+	if remaining := len(text) - at; remaining < n {
+		n = remaining
+	}
+	for i := 0; i < n; i++ {
+		dst[i] = text[at+i]
+	}
+	r.at = at + n
+	if at+n == len(text) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (r *body) Close() error {
+	count := r.closes
+	r.closes = count + 1
+	return nil
+}
+
+func observe(pointer *body, prefetch bool) {
+	var in io.ReadCloser = pointer
+	mirror := in
+	if prefetch {
+		one := []byte{0}
+		n, err := mirror.Read(one)
+		first := one[0]
+		fmt.Println("prefetch", n, first, err == nil)
+	}
+
+	scanner := bufio.NewScanner(mirror)
+	count := 0
+	for scanner.Scan() {
+		fmt.Println("line", scanner.Text())
+		count++
+	}
+	scanErr := scanner.Err()
+	fmt.Println("scan", count, scanErr == nil)
+
+	tail := []byte{0}
+	n, eof := in.Read(tail)
+	fmt.Println("eof", n, eof == io.EOF)
+
+	err := mirror.Close()
+	closed := pointer.closes
+	fmt.Println("close", closed, err == nil)
+}
+
+func main() {
+	var empty io.ReadCloser
+	var reader io.Reader = empty
+	fmt.Println("nil", empty == nil, reader == nil)
+
+	a := &body{text: "!first\r\nmāui\x00\nlast"}
+	b := &body{}
+	observe(a, true)
+	observe(b, false)
+}

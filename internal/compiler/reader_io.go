@@ -56,6 +56,10 @@ func (e Emitter) readerKind(t types.Type) readerKind {
 		if !isPtr {
 			return offsetReader
 		}
+	case "io.ReadCloser":
+		if !isPtr && exactReadCloserType(n) != nil {
+			return streamReadCloser
+		}
 	case "io.Writer":
 		if !isPtr {
 			return streamWriter
@@ -144,6 +148,10 @@ func (e Emitter) readerConversion(x ast.Expr, want types.Type) (string, bool) {
 		}
 		e.markStreamIO(from)
 		return "(" + e.eval(x, nil) + ")." + method + "()", true
+	}
+	if from == streamReadCloser && to == streamReader {
+		e.markStreamIO(from)
+		return "(" + e.eval(x, nil) + ").as_reader()", true
 	}
 	if from == streamWriteCloser && to == streamWriter {
 		e.c.usesReaderIO, e.c.usesWriterIO = true, true
@@ -250,6 +258,9 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		}
 		if kind == noReader {
 			return "", false
+		}
+		if kind == streamReadCloser {
+			return e.emitLocalReadCloserMethod(n, sel.X, m), true
 		}
 		if m.Kind() != types.MethodVal || len(m.Index()) != 1 {
 			e.reject(n, "reader calls require a direct method")
@@ -508,6 +519,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 		stamp.Provided = append(stamp.Provided, "io.Reader and io.ReaderAt (exact interfaces)",
 			"bytes.NewReader", "io.NewSectionReader", "io.ReadFull", "io.EOF", "io.ErrUnexpectedEOF")
 		rt, stamp.Provided = c.emitWriterIO(rt, stamp.Provided)
+		rt, stamp.Provided = c.appendLocalReadCloserIO(rt, stamp.Provided)
 		rt, stamp.Provided = c.stdStreamAdapters(rt, stamp.Provided)
 		rt, stamp.Provided = c.byteReaderAdapters(rt, stamp.Provided)
 		if c.usesBytesReaderSeek {

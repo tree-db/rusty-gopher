@@ -12,6 +12,8 @@ func (e Emitter) markStreamIO(kind readerKind) {
 		e.c.usesWriterIO = true
 	}
 	switch kind {
+	case streamReadCloser:
+		e.c.usesReadCloserIO = true
 	case bufferedReader, bufferedWriter:
 		e.c.usesNativeBufio,e.c.usesShortWrite,e.c.usesWriterIO=true,true,true
 	case bufferedScanner:

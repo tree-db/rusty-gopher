@@ -1,0 +1,99 @@
+name: Local ReadCloser Scanner proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/local-readcloser-scanner.yml'
+      - '.github/actions/toolchain/action.yml'
+      - 'cli.go'
+      - 'go.mod'
+      - 'licenses/go1263.go'
+      - 'licenses/go-1.26.3/LICENSE'
+      - 'licenses/go-1.26.3/PATENTS'
+      - 'internal/compiler/native_readcloser.go'
+      - 'internal/compiler/native_readcloser_test.go'
+      - 'internal/compiler/reader_io.go'
+      - 'internal/compiler/writer_io.go'
+      - 'internal/compiler/stream_std.go'
+      - 'internal/compiler/io_field_rebinding.go'
+      - 'internal/compiler/native_scanner.go'
+      - 'internal/compiler/runtime/native_scanner.rs'
+      - 'internal/compiler/testdata/readcloser-scanner/local.go.in'
+      - 'scripts/verify/verify-local-readcloser-scanner.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-gbe-tcp-line-original.py'
+      - 'scripts/verify/verify-json-v2-record-decode.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: local-readcloser-scanner-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  local-readcloser:
+    name: Optional / authored local ReadCloser and Scanner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOCOMPILEDEBUG: ''
+      CGO_ENABLED: '0'
+      GOOS: 'linux'
+      GOARCH: 'amd64'
+      GOAMD64: 'v1'
+      GOTOOLCHAIN: 'local'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the pinned checkout's translator without downloads
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset GOCACHEPROG
+          go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust-local-readcloser" .
+      - name: Compare the authored in-memory body in Go and Go-free Rust
+        id: authored-readcloser
+        timeout-minutes: 9
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-local-readcloser.XXXXXXXX")"
+          evidence="$scratch/evidence"
+          mkdir -- "$evidence" "$scratch/tmp"
+          printf 'evidence-directory=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          printf 'commit=%s\ntree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" >"$evidence/checkout.txt"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp" GIT_NO_LAZY_FETCH=1
+          rc=0
+          python3 -IB scripts/verify/verify-local-readcloser-scanner.py \
+            "$RUNNER_TEMP/go2rust-local-readcloser" "$evidence/replay" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          if [[ "$rc" -eq 0 && ! -s "$evidence/replay/result.json" ]]; then
+            printf 'Verifier exited successfully without its final receipt.\n' >>"$evidence/verifier.stderr"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.status"
+          tail -c 8192 -- "$evidence/verifier.stdout" || :
+          tail -c 8192 -- "$evidence/verifier.stderr" >&2 || :
+          if [[ "$rc" -eq 0 ]]; then
+            printf 'Authored no-network ReadCloser: Go, Rust debug and Rust release matched.\n'
+          fi
+          exit "$rc"
+      - name: Archive the local proof or its bounded failure receipt
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() && steps.authored-readcloser.outputs.evidence-directory != '' && (steps.authored-readcloser.outcome == 'success' || steps.authored-readcloser.outcome == 'failure') }}
+        with:
+          name: local-readcloser-scanner-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.authored-readcloser.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
