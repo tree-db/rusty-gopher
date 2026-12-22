@@ -339,6 +339,8 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = processInputFeature
 	case c.literalRegexpGraph():
 		feature = literalRegexpFeature
+	case c.regexpASCIIRuns != nil:
+		feature = regexpASCIIRunFeature
 	case len(c.literalNumericCalls) != 0:
 		feature = literalNumericFeature
 	default:

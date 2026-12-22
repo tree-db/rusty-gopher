@@ -21,6 +21,7 @@ on:
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
       - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
       - 'scripts/verify/verify-stock-deferprint.py'
+      - 'scripts/verify/verify-facette-natsort-original.py'
       - 'scripts/verify/verify-stock-maps-equal.py'
       - 'scripts/verify/official-const3/**'
       - 'scripts/verify/verify-scalar-callable-factory.sh'
@@ -81,6 +82,10 @@ on:
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
+      natsort_package:
+        description: Replay both unchanged Facette natsort unit tests using the built compiler
+        type: boolean
+        default: false
       escape3_probe:
         description: Run only the selected optional official Go probe
         type: boolean
@@ -1040,6 +1045,59 @@ jobs:
         with:
           name: official-stock-deferprint-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-deferprint
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Check out the original Facette natsort source
+        id: stock_natsort_checkout
+        if: ${{ !cancelled() && (inputs.natsort_package || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'coverage/qualify-original-natsort') && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: facette/natsort
+          ref: 2cd4dd1e2dcba4d85d6d3ead4adf4cfd2b70caf2
+          path: .official-facette-natsort
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /natsort.go
+            /natsort_test.go
+      - name: Qualify both original Facette natsort unit tests
+        id: qualify_facette_natsort
+        if: ${{ !cancelled() && steps.stock_natsort_checkout.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-facette-natsort"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
+              scripts/verify/verify-facette-natsort-original.py "$compiler" \
+              "$GITHUB_WORKSPACE/.official-facette-natsort" "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler unavailable; no natsort suite attempted.' >"$evidence/blocked.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive bounded original Facette natsort receipts
+        if: ${{ !cancelled() && (steps.qualify_facette_natsort.outcome == 'success' || steps.qualify_facette_natsort.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-facette-natsort-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-facette-natsort/
           retention-days: 14
           if-no-files-found: error
 

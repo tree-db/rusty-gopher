@@ -32,6 +32,7 @@ type testRootSelection struct {
 // imported only by a skipped body still initializes in Go. A typed private
 // benchmark helper can be omitted if only omitted benchmarks reference it.
 func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames, omitUnitNames []string, listed map[string]GoPackage) {
+	c.unitExamplesSelection = mode == unitExamplesMode
 	requested := make(map[string]bool, len(exampleNames))
 	selected := map[string]bool{}
 	for _, name := range exampleNames {
