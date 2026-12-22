@@ -1,0 +1,39 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"treedb.dev/internal/vectorops"
+)
+
+func seq(n, initial, step int) []int8 {
+	if n == -1 {
+		return nil
+	}
+	v := make([]int8, n)
+	for i := range v {
+		v[i] = int8(initial + i*step)
+	}
+	return v
+}
+
+func main() {
+	if vectorops.DotInt8Implementation() != "scalar_portable" || vectorops.DotInt8OptimizedAvailable() {
+		panic("not portable dispatch")
+	}
+	in, out := bufio.NewScanner(os.Stdin), bufio.NewWriter(os.Stdout)
+	for in.Scan() {
+		var n, a, s, m, b, t int
+		if _, err := fmt.Sscan(in.Text(), &n, &a, &s, &m, &b, &t); err != nil {
+			panic(err)
+		}
+		fmt.Fprintln(out, vectorops.DotInt8(seq(n, a, s), seq(m, b, t)))
+	}
+	if err := in.Err(); err != nil {
+		panic(err)
+	}
+	if err := out.Flush(); err != nil {
+		panic(err)
+	}
+}

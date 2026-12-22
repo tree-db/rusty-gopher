@@ -1,0 +1,31 @@
+{
+  "upstream": "22da88099fea4148bbf2580222b52508132bce8b",
+  "toolchains": {
+    "go": "1.26.3 linux/amd64",
+    "rust": "1.93.1 x86_64-unknown-linux-gnu"
+  },
+  "production_files": [
+    "internal/vectorops/dot_int8.go",
+    "internal/vectorops/dot_int8_fallback.go"
+  ],
+  "go_roots": [
+    "TestDotInt8Parity",
+    "TestDotInt8ZeroAllocs"
+  ],
+  "rust_unit_cutoff": {
+    "code": "unsupported",
+    "path": "internal/vectorops/dot_int8_test.go",
+    "line": 11,
+    "column": 2,
+    "detail": "unsupported operation on forwarded testing.T"
+  },
+  "cases": 65596,
+  "inputs_sha256": "9c425f0ff6490899751a8e22ca344d0f57028853cf0b1ddd20fa9480d3ff6607",
+  "outputs_sha256": "d99c9598e3ce89c52a0868dd568e82fb38ee405247cc461a7772072a0aeb3ab0",
+  "native": [
+    "debug",
+    "release"
+  ],
+  "i32_mutation_mismatches": 9,
+  "mutated_sha256": "4307f5eb69259d3aa964d0a39800863d1b430051d018201e48fb0982f20c052a"
+}
