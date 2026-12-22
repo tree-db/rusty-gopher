@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 const exampleIntCollectFeature = "slices.Collect of a closed finite integer yield loop in a selected Example"
@@ -203,8 +204,40 @@ func (e Emitter) emitExampleIntCollect(n *ast.AssignStmt) string {
 		"else { crate::go_slice::Slice::literal(values) } };\n", e.lhs(n.Lhs[0]), plan.start, plan.stop, plan.step)
 }
 
+// Check only option names using cmd/go's effective GOFLAGS token boundaries:
+// ASCII whitespace or a single/double whole-field quote. Values are never
+// opened or interpreted here. Malformed quoting cannot support stock proof.
+func exampleIntCollectAllowsGOFLAGS(flags string) bool {
+	for {
+		flags = strings.TrimLeft(flags, " \t\n\r")
+		if flags == "" {
+			return true
+		}
+		var field string
+		if quote := flags[0]; quote == '\'' || quote == '"' {
+			end := strings.IndexByte(flags[1:], quote)
+			if end < 0 {
+				return false
+			}
+			field, flags = flags[1:end+1], flags[end+2:]
+		} else {
+			end := strings.IndexAny(flags, " \t\n\r")
+			if end < 0 {
+				end = len(flags)
+			}
+			field, flags = flags[:end], flags[end:]
+		}
+		name, _, _ := strings.Cut(field, "=")
+		if name == "-overlay" || name == "--overlay" {
+			return false
+		}
+	}
+}
+
 func (c *Compiler) recordExampleIntCollectSources() {
-	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOROOT")
+	// Use the selected Example's go-list directory and effective driver
+	// environment, including inherited GOENV and the same workspace rule.
+	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOROOT", "GOFLAGS")
 	cmd.Dir = c.root
 	if c.workspaceOff {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
@@ -215,6 +248,9 @@ func (c *Compiler) recordExampleIntCollectSources() {
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" ||
 		env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOROOT"] == "" {
 		fail(profile, exampleIntCollectFeature+" requires Go 1.26.3 linux/amd64")
+	}
+	if flags, present := env["GOFLAGS"]; !present || !exampleIntCollectAllowsGOFLAGS(flags) {
+		fail(profile, exampleIntCollectFeature+" requires effective GOFLAGS without -overlay")
 	}
 	sources := map[string]string{}
 	for _, pin := range sliceDirectRangeSources {

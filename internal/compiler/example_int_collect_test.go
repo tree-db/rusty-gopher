@@ -103,3 +103,29 @@ func ordinary() {
 		})
 	}
 }
+
+func TestExampleIntCollectEffectiveGOFLAGS(t *testing.T) {
+	// These are token-parser controls only: no files, environment
+	// configuration, Go driver invocation, or supplied overlay are used.
+	for _, tc := range []struct {
+		name, flags string
+		allow       bool
+	}{
+		{name: "empty", allow: true},
+		{name: "unrelated flags", flags: " \t-mod=readonly --trimpath\n", allow: true},
+		{name: "unrelated quoted value", flags: "'-tags=literal-overlay static'", allow: true},
+		{name: "flag name only", flags: "-overlay"},
+		{name: "empty value", flags: "-overlay="},
+		{name: "single dash", flags: "-overlay=placeholder"},
+		{name: "double dash", flags: "--overlay=placeholder"},
+		{name: "single quoted flag", flags: "  '-overlay=placeholder'  "},
+		{name: "double quoted flag", flags: "-mod=readonly\t\"--overlay=placeholder with spaces\"\n"},
+		{name: "unterminated quoted field", flags: "'-mod=readonly"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := exampleIntCollectAllowsGOFLAGS(tc.flags); got != tc.allow {
+				t.Fatalf("effective GOFLAGS stock admission = %v, want %v", got, tc.allow)
+			}
+		})
+	}
+}
