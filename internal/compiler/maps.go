@@ -643,6 +643,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				}
 			}
 		}
+		if len(group) > 1 && e.readAtLeastOrderOperands(group) {
+			checkFeatureOrder(group, readAtLeastOrderDiagnostic)
+		}
 		if readerAtOrder != nil && len(group) > 1 && !readerAtPair {
 			readerAtOrder.check(group)
 		}

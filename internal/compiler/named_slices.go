@@ -179,6 +179,11 @@ func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
 	if e.totalScalarInputs(c) && e.readOnlyCallEffect(c) == provedTotalScalar {
 		return false, false
 	}
+	if g := e.c.genericCalls[c]; g != nil && g.finiteRecordCopy {
+		// The certified constructor body cannot mutate or trap. Preserve
+		// lexical invocation order and inspect any effects of its argument.
+		return true, false
+	}
 	if e.guardedEndianCalls[c] {
 		return true, false
 	}

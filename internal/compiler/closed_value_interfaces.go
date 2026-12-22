@@ -231,6 +231,11 @@ func (e Emitter) closedValuePath(t types.Type, path []int, finalField bool) (str
 }
 
 func (e Emitter) closedPromotedField(s *ast.SelectorExpr) (string, bool) {
+	if q := e.ownedLexicalRecords; q != nil {
+		if path := q.promote[s]; path != "" {
+			return path, true
+		}
+	}
 	m := e.p.Info.Selections[s]
 	if !e.c.closedValueIfaceOrder || !e.production() || e.genericName != "" ||
 		m == nil || m.Kind() != types.FieldVal || m.Indirect() || len(m.Index()) < 2 {

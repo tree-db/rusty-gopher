@@ -222,6 +222,12 @@ func (e Emitter) ioSentinel(n *ast.SelectorExpr) string {
 	case "ErrUnexpectedEOF":
 		e.c.usesReaderIO = true
 		return "crate::go_io::unexpected_eof()"
+	case "ErrShortBuffer":
+		if !e.c.stockRegularReadIO || v.Pkg().Scope().Lookup(v.Name()) != v || !goError(v.Type()) {
+			return ""
+		}
+		e.c.usesReaderIO, e.c.usesReadAtLeast = true, true
+		return "crate::go_io::short_buffer()"
 	}
 	return ""
 }
@@ -391,6 +397,12 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		return e.emitExampleTeeReader(n), true
 	case "io.ReadFull":
 		adapter = "read_full"
+	case "io.ReadAtLeast":
+		if !e.exactReadAtLeast(n, f) {
+			e.reject(n, "io.ReadAtLeast requires the exact stock Reader, byte slice and int signature")
+		}
+		e.c.usesReadAtLeast = true
+		adapter = "read_at_least"
 	case "io.LimitReader":
 		if !e.exactStringLimitReader(n, f) {
 			e.reject(n, "io.LimitReader requires the stock constructor on a concrete *strings.Reader")
@@ -529,6 +541,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 		rt, stamp.Provided = c.appendExampleSectionReaderSeek(rt, stamp.Provided)
 		rt, stamp.Provided = c.appendExampleTeeReader(rt, stamp.Provided)
 		rt, stamp.Provided = c.appendStringLimitReader(rt, stamp.Provided)
+		rt, stamp.Provided = c.appendReadAtLeast(rt, stamp.Provided)
 		rt = c.emitNativeBufio(rt, top)
 		c.verifyExampleBufferedStdout()
 		if p := c.bufioReadFrom; p != nil && p.usedAt.IsValid() {
@@ -761,15 +774,20 @@ impl SectionReader {
 }
 
 pub fn read_full(r: Reader, buf: Slice<u8>) -> ReadResult {
+    let need = buf.len();
+    read_until_minimum(r, buf, need)
+}
+
+fn read_until_minimum(r: Reader, buf: Slice<u8>, min: i64) -> ReadResult {
     let mut n: i64 = 0;
     let mut err = None;
-    while n < buf.len() && err.is_none() {
+    while n < min && err.is_none() {
         let window = buf.view(Some(usize::try_from(n).expect("slice bound out of range")), None, None);
         let (count, failure) = r.read(window);
         n = n.wrapping_add(count);
         err = failure;
     }
-    if n >= buf.len() {
+    if n >= min {
         err = None;
     } else if n > 0 && is_eof(&err) {
         err = unexpected_eof();

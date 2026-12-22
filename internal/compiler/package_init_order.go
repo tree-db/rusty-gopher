@@ -599,7 +599,7 @@ func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
 // walker after the selected-package prepasses, without changing legacy
 // initializer admission or its dedicated lowering.
 func (e Emitter) checkClosedInitializerFeatureOrder(expr ast.Expr) {
-	if e.c.stringReaderSeekCallees == nil && e.c.byteSliceSortCallees == nil {
+	if e.c.stringReaderSeekCallees == nil && e.c.byteSliceSortCallees == nil && e.c.readAtLeastCallees == nil {
 		return
 	}
 	memo := map[ast.Expr]operandOrder{}
@@ -612,6 +612,9 @@ func (e Emitter) checkClosedInitializerFeatureOrder(expr ast.Expr) {
 			e.checkImmediateSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap", memo)
 		case e.byteSliceSortOrderOperands(group):
 			e.checkImmediateSiblingTrapOrder(group, "byte-slice SortFunc graph mixes calls with potentially trapping operands", memo)
+		}
+		if e.readAtLeastOrderOperands(group) {
+			e.checkImmediateSiblingTrapOrder(group, readAtLeastOrderDiagnostic, memo)
 		}
 	})
 }

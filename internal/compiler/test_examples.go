@@ -195,13 +195,19 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 						for _, cb := range callbacks {
 							visit(cb)
 						}
-					case "io.ReadAll", "io.ReadFull":
+					case "io.ReadAll", "io.ReadFull", "io.ReadAtLeast":
 						params := f.Type().(*types.Signature).Params()
 						if x.Ellipsis.IsValid() || len(x.Args) != params.Len() {
 							break // not admitted by the positional reader adapter
 						}
 						if f.Name() == "ReadFull" && exampleEmptyReadWindow(b.p, x.Args[1]) {
 							break // a statically empty window never enters Read
+						}
+						if f.Name() == "ReadAtLeast" {
+							e := Emitter{c: c, p: b.p}
+							if !e.exactReadAtLeast(x, f) || readAtLeastSkipsReader(b.p, x) {
+								break // no admitted Read callback edge at this call
+							}
 						}
 						read := types.NewMethodSet(params.At(0).Type()).Lookup(nil, "Read")
 						if read != nil {

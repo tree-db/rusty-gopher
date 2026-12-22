@@ -17,6 +17,7 @@ func (c *Compiler) collectMutableRecords() {
 	c.mutableRecordNames = map[*types.Named]*mutableRecordPlan{}
 	c.mutableRecordMethods = map[*ast.FuncDecl]*mutableRecordPlan{}
 	c.mutableRecordCtors = map[*types.Func]*mutableRecordPlan{}
+	c.collectFiniteValueRecords()
 	allowScalar := c.officialRundir && c.rustLayout == nil
 	if c.heapClasses == "" && !allowScalar {
 		return // Preserve existing default slice capacity behavior.
@@ -118,7 +119,11 @@ func (e Emitter) mutableRecordRust(m *mutableRecordPlan, arg *types.Basic) (stri
 	}
 	s := e.concreteMutableRecord(t, m.node)
 	var b strings.Builder
-	fmt.Fprintf(&b, "#[allow(non_camel_case_types)]\n#[derive(Clone, Debug, Default)]\npub struct %s {\n", s.Symbol)
+	traits := "Clone, Debug, Default"
+	if m.value != nil {
+		traits += ", PartialEq, Eq"
+	}
+	fmt.Fprintf(&b, "#[allow(non_camel_case_types)]\n#[derive(%s)]\npub struct %s {\n", traits, s.Symbol)
 	for i := range s.record.NumFields() {
 		f := s.record.Field(i)
 		fmt.Fprintf(&b, "pub(crate) %s: %s,\n", name(f.Name()), e.valueType(f.Type(), m.node))
@@ -128,6 +133,9 @@ func (e Emitter) mutableRecordRust(m *mutableRecordPlan, arg *types.Basic) (stri
 }
 
 func (e Emitter) mutableFunctionRust(f *ast.FuncDecl, m *mutableRecordPlan, arg *types.Basic) (string, string) {
+	if m.value != nil {
+		return e.finiteValueFunctionRust(f, m, arg)
+	}
 	// Keep Defs/Uses intact for local variables, fields, and receiver slots.
 	// Specialize only expression types in a per-instance overlay. No mutation
 	// of go/types state and no generated Go files or second type checker.
@@ -168,8 +176,16 @@ func (c *Compiler) bindMutableCtor(call *ast.CallExpr, id *ast.Ident, d *generic
 	if arg == nil {
 		c.bad(id.Pos(), "unsupported", "generic mutable constructor currently supports only builtin int or string")
 	}
+	copyOnly := false
+	if m := d.mutable; m != nil && m.value != nil && s.Params().Len() == 1 {
+		fn, _ := d.pkg.Info.Defs[d.node.Name].(*types.Func)
+		// fvrSet checked the entire body: just a returned record literal
+		// with the scalar parameter and a constant flag. The original
+		// argument evaluation is still part of this lexical Go call.
+		copyOnly = fn != nil && m.value.bodies[fn.Origin()].op == fvrSet
+	}
 	c.genericCalls[call] = &genericSpec{
 		Package: d.pkg.ImportPath, Function: d.node.Name.Name, TypeArgs: []string{arg.Name()},
-		Symbol: mutableCtorSymbol(name(d.node.Name.Name), arg), signature: s,
+		Symbol: mutableCtorSymbol(name(d.node.Name.Name), arg), signature: s, finiteRecordCopy: copyOnly,
 	}
 }

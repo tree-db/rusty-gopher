@@ -29,9 +29,11 @@ type testRootSelection struct {
 // Check the complete original test build first. A skipped test root is
 // removable only as a harness entry, never as a function retained code can
 // call. Keep files, imports, types and initializers in this build: a package
-// imported only by a skipped body still initializes in Go. A typed private
-// benchmark helper can be omitted if only omitted benchmarks reference it.
-func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames, omitUnitNames []string, listed map[string]GoPackage) {
+// imported only by a skipped body still initializes in Go. Explicit Example
+// omission uses only these root removals; existing non-root pruning remains
+// available to existing commands without --omit-example-root.
+func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames, omitUnitNames, omitExampleNames []string, listed map[string]GoPackage) {
+	rootOnly := len(omitExampleNames) != 0
 	requested := make(map[string]bool, len(exampleNames))
 	selected := map[string]bool{}
 	for _, name := range exampleNames {
@@ -46,6 +48,21 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 			fail("test-selection", "invalid or duplicate requested omitted Go unit: "+name)
 		}
 		omitUnits[name] = true
+	}
+	if len(omitUnits) != 0 {
+		c.omittedUnitHarness = nativeGoTestHarnessPackages(listed)
+		if rootOnly {
+			// Combined selection preserves only the exact aliases originally
+			// used by an explicitly omitted unit, not an Example-only alias.
+			c.omittedUnitHarnessBindings = map[*types.PkgName]bool{}
+		}
+	}
+	omitExamples, foundExamples := map[string]bool{}, map[string]bool{}
+	for _, name := range omitExampleNames {
+		if name == "" || omitExamples[name] {
+			fail("test-selection", "invalid or duplicate requested omitted Example: "+name)
+		}
+		omitExamples[name] = true
 	}
 	roots := []testRootSelection{}
 	omittedDecls := map[*ast.FuncDecl]bool{}
@@ -97,13 +114,30 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 							}
 							foundUnits[r.Name] = true
 							row.Reason = "original unit explicitly omitted by --omit-unit-root"
+							if c.omittedUnitHarnessBindings != nil {
+								ast.Inspect(r.decl, func(n ast.Node) bool {
+									if id, ok := n.(*ast.Ident); ok {
+										if pkg, ok := p.Info.Uses[id].(*types.PkgName); ok {
+											c.omittedUnitHarnessBindings[pkg] = true
+										}
+									}
+									return true
+								})
+							}
 						}
 					}
 				case "example":
 					if mode == namedStockUnitMode {
 						c.bad(r.decl.Pos(), "named-test-build", "named-unit selects original units, not runnable stdout examples")
 					}
-					if mode == stdoutExamplesMode && len(requested) != 0 {
+					if omitExamples[r.Name] {
+						if foundExamples[r.Name] {
+							c.bad(r.decl.Pos(), "test-selection", "ambiguous requested omitted Example: "+r.Name)
+						}
+						foundExamples[r.Name] = true
+						row.Selected = false
+						row.Reason = "original stdout Example explicitly omitted by --omit-example-root"
+					} else if mode == stdoutExamplesMode && len(requested) != 0 {
 						if !requested[r.Name] {
 							row.Selected = false
 							row.Reason = "stdout example not selected by --example-root"
@@ -142,6 +176,11 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 			fail("test-selection", "not a registered Go unit in selected package: "+name)
 		}
 	}
+	for _, name := range omitExampleNames {
+		if !foundExamples[name] {
+			fail("test-selection", "not a runnable stdout Example in selected package: "+name)
+		}
+	}
 	if retained == 0 {
 		if mode == stdoutExamplesMode {
 			fail("test-selection", "no runnable stdout examples in selected package")
@@ -154,7 +193,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	var droppedUnitHelpers []testRootSelection
 	var droppedGraph map[ast.Decl]bool
 	var graphReceipt []benchmarkFixtureDecl
-	if mode == unitExamplesMode || mode == namedStockUnitMode {
+	if !rootOnly && (mode == unitExamplesMode || mode == namedStockUnitMode) {
 		droppedHelpers = c.omitPrivateBenchmarkHelpers(packages, benchmarkDecls, omittedDecls, omittedFuncs, omittedLinkTargets)
 		for _, x := range droppedHelpers {
 			benchmarkDecls[x.decl] = true
@@ -178,7 +217,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	}
 	if mode == stdoutExamplesMode {
 		droppedExampleHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets, len(exampleNames) != 0)
-	} else if mode == unitExamplesMode || mode == namedStockUnitMode && len(omitUnits) != 0 {
+	} else if !rootOnly && (mode == unitExamplesMode || mode == namedStockUnitMode && len(omitUnits) != 0) {
 		droppedUnitHelpers = c.omitUnreachableExampleHelpers(packages, omittedDecls, omittedFuncs, omittedLinkTargets, false)
 		for i := range droppedUnitHelpers {
 			droppedUnitHelpers[i].Kind = "unit-helper"
@@ -244,11 +283,11 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		if mode == stdoutExamplesMode && len(exampleNames) != 0 {
 			dormantExampleImports = c.planDormantExampleBase64(primary, external, listed, omittedDecls)
 		}
-		if mode == unitExamplesMode || mode == namedStockUnitMode {
+		if !rootOnly && (mode == unitExamplesMode || mode == namedStockUnitMode) {
 			droppedImports = c.planOmittedBenchmarkImports(packages, listed, benchmarkDecls)
 			droppedImports = append(droppedImports, c.planOmittedBenchmarkHarnessImports(packages, listed, benchmarkDecls, droppedGraph)...)
 		}
-		if mode == unitExamplesMode {
+		if !rootOnly && mode == unitExamplesMode {
 			c.planDormantSamePackageBenchmarkRepeats(primary, benchmarkDecls, omittedDecls)
 		}
 		for _, p := range []*Package{primary, external} {
@@ -278,6 +317,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	data, err := json.MarshalIndent(struct {
 		Schema                string                   `json:"schema"`
 		Mode                  string                   `json:"mode"`
+		RootOnly              bool                     `json:"root_only,omitempty"`
 		Package               string                   `json:"package"`
 		Roots                 []testRootSelection      `json:"roots"`
 		OmittedHelpers        []testRootSelection      `json:"omitted_benchmark_helpers,omitempty"`
@@ -287,7 +327,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		DormantExampleImports []dormantExampleImport   `json:"dormant_example_imports,omitempty"`
 		OmittedFixtureGraph   []benchmarkFixtureDecl   `json:"omitted_benchmark_fixture_graph,omitempty"`
 		ClosedExampleFixtures []benchmarkFixtureDecl   `json:"omitted_closed_example_fixtures,omitempty"`
-	}{"go2rust-test-selection/v1", mode, primary.ImportPath, roots, droppedHelpers, droppedExampleHelpers, droppedUnitHelpers, droppedImports, dormantExampleImports, graphReceipt, exampleFixtures}, "", "  ")
+	}{"go2rust-test-selection/v1", mode, rootOnly, primary.ImportPath, roots, droppedHelpers, droppedExampleHelpers, droppedUnitHelpers, droppedImports, dormantExampleImports, graphReceipt, exampleFixtures}, "", "  ")
 	if err != nil {
 		fail("test-selection", err.Error())
 	}
@@ -461,14 +501,16 @@ func nativeGoTestHarnessPackages(listed map[string]GoPackage) map[string]bool {
 
 // An alias left by an explicitly omitted Go unit needs no Rust API
 // lowering when the verified opaque Go harness already initialized that
-// exact standard dependency. Retained identifiers and side-effect aliases
-// are never covered by the rule.
+// exact standard dependency. In combined selection the exact import binding
+// must previously have been used by an explicitly omitted unit. Retained
+// identifiers and side-effect aliases are never covered by the rule.
 func (e Emitter) omittedUnitHarnessImport(im *ast.ImportSpec, path string) bool {
 	if !e.test || !e.c.omittedUnitHarness[path] || e.c.pkgs[path] != nil {
 		return false
 	}
 	pkg := testImportObject(e.p, im)
-	if pkg == nil || pkg.Imported().Path() != path {
+	if pkg == nil || pkg.Imported().Path() != path ||
+		(e.c.omittedUnitHarnessBindings != nil && !e.c.omittedUnitHarnessBindings[pkg]) {
 		return false
 	}
 	for _, o := range e.p.Info.Uses {

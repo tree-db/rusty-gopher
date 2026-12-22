@@ -19,6 +19,7 @@ on:
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
       - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/check-official-closure2-receipt.py'
       - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
       - 'scripts/verify/verify-stock-deferprint.py'
       - 'scripts/verify/verify-stock-scalar-effect-iife.py'
@@ -70,6 +71,7 @@ on:
       - 'scripts/verify/verify-stock-sort-search.py'
       - 'scripts/verify/verify-stock-slices-repeat.py'
       - 'scripts/verify/verify-stock-sort-search-ints.py'
+      - 'scripts/verify/verify-stock-slices-append-seq.py'
       - 'scripts/verify/verify-stock-slices-collect.py'
       - 'scripts/verify/verify-stock-slices-signed-example.py'
       - 'scripts/verify/verify-stock-slices-reverse.py'
@@ -79,6 +81,8 @@ on:
       - 'scripts/verify/verify-stock-io-tee-reader.py'
       - 'scripts/verify/verify-stock-io-section-reader-copy.py'
       - 'oracle/entry-file/LICENSE-Go-Website'
+      - 'scripts/verify/verify-stock-io-read-at-least.py'
+      - 'scripts/verify/retain-stock-io-read-at-least.py'
       - 'scripts/verify/verify-stock-named-result-defer.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
@@ -92,6 +96,10 @@ on:
         type: choice
         options: [escape3, scalar]
         default: escape3
+      stock_read_at_least:
+        description: Replay the separate stock io.ExampleReadAtLeast scope
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -174,6 +182,17 @@ jobs:
             (cd "$RUNNER_TEMP/official-go-reports/$name" && sha256sum --check --strict SHA256SUMS) || failed=1
           done
           bash audits/official-go/cohorts/value-semantics.sh "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/value-semantics" || failed=1
+          # closure2 already runs in the immutable fixed cohort: bind the raw same-compiler receipt without a replay.
+          closure2="$RUNNER_TEMP/official-go-reports/closure2-proof"
+          mkdir -m 700 -- "$closure2"
+          closure2_rc=0
+          python3 -IB scripts/verify/check-official-closure2-receipt.py \
+            "$RUNNER_TEMP/go-testdir-cohort" "$RUNNER_TEMP/go2rust" \
+            "$(git --no-replace-objects rev-parse HEAD)" "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
+            >"$closure2/receipt.json" 2>"$closure2/receipt.stderr" || closure2_rc=$?
+          printf '%s\n' "$closure2_rc" >"$closure2/receipt.status"
+          cat -- "$closure2/receipt.stderr" >&2
+          (( closure2_rc == 0 )) || failed=1
           # The fixed cohort above already replays untouched clear.go on this compiler.
           binary64="$RUNNER_TEMP/official-go-reports/binary64-map"
           mkdir -p "$binary64"
@@ -1042,6 +1061,188 @@ jobs:
         with:
           name: official-stock-deferprint-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-deferprint
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged slices.ExampleAppendSeq and a separate heap alias witness
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/official-stock-slices-append-seq"
+          driver="$RUNNER_TEMP/official-stock-slices-append-seq-driver"
+          mkdir -- "$evidence" "$driver"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nscope=unchanged ExampleAppendSeq plus separate heap alias-capacity-nilness witness\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" >"$evidence/route.txt"
+          if [[ ! -f "$compiler" || ! -x "$compiler" || -L "$compiler" ]]; then
+            printf '%s\n' 'Official compiler unavailable; no AppendSeq proof ran.' >"$evidence/blocked.txt"
+            exit 1
+          fi
+          rc=0
+          timeout --signal=TERM --kill-after=5s 300s python3 -IB scripts/verify/verify-stock-slices-append-seq.py \
+            --binary "$compiler" --evidence "$evidence/replay" \
+            >"$driver/driver.stdout" 2>"$driver/driver.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/driver.exit-status"
+          retention_rc=0
+          python3 -IB - "$driver" "$evidence" <<'PY' || retention_rc=$?
+          import json
+          import os
+          from pathlib import Path
+          import stat
+          import sys
+
+          staging, out = sys.argv[1], Path(sys.argv[2])
+          maximum = 256 * 1024
+
+
+          def identity(st):
+              return (st.st_dev, st.st_ino, st.st_mode, st.st_nlink,
+                      st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+          def bounded(st):
+              return stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 <= st.st_size <= maximum
+
+
+          root = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+          omitted = {}
+          try:
+              for name in ("driver.stdout", "driver.stderr"):
+                  try:
+                      prev = os.stat(name, dir_fd=root, follow_symlinks=False)
+                      if not bounded(prev):
+                          omitted[name] = "not a bounded single-link regular file"
+                          continue
+                      fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+                      with os.fdopen(fd, "rb") as source:
+                          opened = os.fstat(source.fileno())
+                          if identity(prev) != identity(opened):
+                              omitted[name] = "stream changed before read"
+                              continue
+                          raw = source.read(opened.st_size + 1)
+                          seen = os.stat(name, dir_fd=root, follow_symlinks=False)
+                          if len(raw) != opened.st_size or identity(os.fstat(source.fileno())) != identity(opened) or identity(seen) != identity(opened):
+                              omitted[name] = "stream changed during bounded read"
+                              continue
+                  except OSError:
+                      omitted[name] = "private stream not safely readable"
+                      continue
+                  target = out / name
+                  kept = target.open("xb")
+                  try:
+                      with kept:
+                          if kept.write(raw) != len(raw):
+                              raise OSError("short write of retained driver stream")
+                  except OSError:
+                      target.unlink(missing_ok=True)
+                      raise
+          finally:
+              os.close(root)
+          if omitted:
+              (out / "driver.omitted.json").write_text(json.dumps(omitted, sort_keys=True) + "\n")
+          PY
+          if [[ -f "$evidence/driver.stdout" ]]; then tail -c 12000 -- "$evidence/driver.stdout" || true; fi
+          if [[ -f "$evidence/driver.stderr" ]]; then tail -c 12000 -- "$evidence/driver.stderr" >&2 || true; fi
+          if (( rc == 0 && retention_rc != 0 )); then exit "$retention_rc"; fi
+          exit "$rc"
+
+      - name: Archive stock slices.AppendSeq and separate heap alias evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-slices-append-seq-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-slices-append-seq/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify stock io.ExampleReadAtLeast and separate byte cursor witness
+        id: qualify_stock_io_read_at_least
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || inputs.stock_read_at_least) }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-stock-io-read-at-least.py
+          keeper=scripts/verify/retain-stock-io-read-at-least.py
+          proof="$RUNNER_TEMP/official-stock-io-read-at-least-proof"
+          work="$RUNNER_TEMP/official-stock-io-read-at-least-work"
+          driver="$RUNNER_TEMP/official-stock-io-read-at-least-driver"
+          evidence="$RUNNER_TEMP/official-stock-io-read-at-least-evidence"
+          umask 077
+          mkdir -- "$evidence" "$driver"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged io.ExampleReadAtLeast plus separate local Reader witness; no fixed census change\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
+          cat >"$evidence/HELPERS.sha256" <<'PINS'
+          f0f32f07b0a393e83d8f6667ad789942d576b13c8719b5fa3369b7519f644e0f  scripts/verify/verify-stock-io-read-at-least.py
+          66b1d5565508dfa2df0ae3791bc8196132c4d7aeceb9d0c74fc515083075fbeb  scripts/verify/retain-stock-io-read-at-least.py
+          3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
+          c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
+          f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
+          d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          while read -r expected checked; do
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" = 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$evidence/PROVENANCE.txt"
+          done <"$evidence/HELPERS.sha256"
+          sha256sum --strict --check "$evidence/HELPERS.sha256"
+          license=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse --verify "$revision:$license")"
+          [[ "$license_blob" == 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]]
+          git --no-replace-objects cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          [[ "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" == "$license_blob" &&
+             "$(wc -c <"$evidence/LICENSE-Go-Website")" -eq 1453 ]]
+          notice_sha="$(sha256sum -- "$evidence/LICENSE-Go-Website" | cut -d ' ' -f 1)"
+          [[ "$notice_sha" == 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad ]]
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_tree_path=%s\nlicense_git_blob=%s\nlicense_sha256=%s\n' \
+            "$license" "$license_blob" "$notice_sha" >>"$evidence/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB "$verifier" "$compiler" "$proof" "$work" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB "$keeper" "$proof" "$driver" "$evidence" "$compiler_sha" \
+            >"$evidence/RETENTION.json" || retention_rc=$?
+          if (( retention_rc == 0 )); then
+            (
+              cd -- "$evidence" || exit 1
+              find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+                xargs -0r sha256sum >SHA256SUMS || exit 1
+              sha256sum --strict --check SHA256SUMS
+            ) || retention_rc=$?
+          fi
+          printf 'retention=%s\n' "$retention_rc" >>"$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive bounded stock io.ExampleReadAtLeast and cursor evidence
+        if: ${{ !cancelled() && steps.qualify_stock_io_read_at_least.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-io-read-at-least-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-io-read-at-least-evidence/
           retention-days: 14
           if-no-files-found: error
 
