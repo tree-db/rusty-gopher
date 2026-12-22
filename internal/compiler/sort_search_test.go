@@ -46,7 +46,11 @@ func run() {
 		t.Fatal("stock package provenance must be enabled before matching")
 	}
 	c.standardSortFind = true
-	c.collectSortSearchCalls()
+	c.collectSortSearchCallsWhen(func() bool { return false })
+	if len(c.sortSearchCalls) != 0 || c.orderedSliceReadOrder || c.usesSortSearch {
+		t.Fatal("nonmatching profile must leave the existing Search path untouched")
+	}
+	c.collectSortSearchCallsWhen(func() bool { return true })
 	if len(c.sortSearchCalls) != 2 || c.sortSearchCalls[expr(1)] == nil || c.sortSearchCalls[expr(2)] == nil ||
 		c.sortSearchCalls[expr(4)] != nil || c.sortSearchCalls[expr(5)] != nil {
 		t.Fatal("only direct stock bool predicate calls belong to Search")

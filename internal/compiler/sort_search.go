@@ -42,9 +42,17 @@ func (c *Compiler) stockSortSearchPredicate(p *Package, call *ast.CallExpr) *ast
 }
 
 func (c *Compiler) collectSortSearchCalls() {
+	c.collectSortSearchCallsWhen(func() bool {
+		profileOK, sourceOK := c.stockSortSearchSourceStatus()
+		return profileOK && sourceOK
+	})
+}
+
+func (c *Compiler) collectSortSearchCallsWhen(qualified func() bool) {
 	if !c.standardSortFind || c.pkgs["sort"] != nil {
 		return
 	}
+	var planned map[*ast.CallExpr]*ast.FuncLit
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		e := Emitter{c: c, p: p}
@@ -55,17 +63,23 @@ func (c *Compiler) collectSortSearchCalls() {
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
 					if lit := c.stockSortSearchPredicate(p, call); lit != nil {
-						if c.sortSearchCalls == nil {
-							c.sortSearchCalls = make(map[*ast.CallExpr]*ast.FuncLit)
+						if planned == nil {
+							planned = make(map[*ast.CallExpr]*ast.FuncLit)
 						}
-						c.sortSearchCalls[call] = lit
+						planned[call] = lit
 					}
 				}
 				return true
 			})
 		}
 	}
-	if len(c.sortSearchCalls) != 0 && !c.orderedSliceReadOrder {
+	// The dedicated path must not displace the previous go_std::search
+	// lowering outside the profile, or mark an order graph for those callers.
+	if len(planned) == 0 || !qualified() {
+		return
+	}
+	c.sortSearchCalls = planned
+	if !c.orderedSliceReadOrder {
 		c.orderedSliceReadOrder = true
 		c.collectOrderedSliceCallees()
 	}

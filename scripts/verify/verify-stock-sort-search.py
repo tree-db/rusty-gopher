@@ -30,6 +30,63 @@ SOURCE_SHA = "c65e8f2f0dab440d8f27a42c27199279f37256d4ef276863a7fd556529f4274d"
 STD_SHA = "78418580ae0329bd5e5b33e91223f62c42010a3d16c17f37ff953ac094611686"
 STUB = b"package sort\n"
 
+GOLDEN_BYTES = re.compile(rb"(?m)^[ \t]*\},[ \t]*&\[([0-9,\s]+)\]\);[ \t]*$")
+TRACE_GO = b"""package main
+
+import (
+    "fmt"
+    "sort"
+)
+
+func trace(n int, answer bool) {
+    var indices []int
+    result := sort.Search(n, func(i int) bool {
+        indices = append(indices, i)
+        return answer
+    })
+    fmt.Printf("search trace %d %d:", n, result)
+    for _, i := range indices {
+        fmt.Printf(" %d", i)
+    }
+    fmt.Println()
+}
+
+func main() {
+    trace(0, false)
+    trace(-1, true)
+    trace(5, false)
+    trace(5, true)
+}
+"""
+TRACE_RUST = br"""
+
+#[test]
+fn sort_search_predicate_trace_control() {
+    for (n, answer) in [(0, false), (-1, true), (5, false), (5, true)] {
+        let mut indices = Vec::new();
+        let result = crate::go_sort_search::search(n, |i| {
+            indices.push(i);
+            answer
+        });
+        print!("\nsearch trace {n} {result}:");
+        for index in indices {
+            print!(" {index}");
+        }
+        println!();
+    }
+}
+"""
+TRACE_GOLDEN = (b"search trace 0 0:\nsearch trace -1 0:\n"
+                b"search trace 5 5: 2 4\nsearch trace 5 0: 2 1 0\n")
+LEGACY_GO = b"""package main
+
+import "sort"
+
+func main() {
+    println(sort.Search(5, func(i int) bool { return i >= 3 }))
+}
+"""
+
 
 def expected_output(source, example):
     pattern = rb"(?m)^func " + example.encode() + rb"\(\) \{\n(.*?)^\}$"
@@ -81,7 +138,7 @@ def projected_sources(frozen, expected):
         block = physical[test.start():end]
         assert block.count(b"crate::go_sort_search::search(") == 1
         assert block.count(b"crate::go_example::render_ints(") == 2
-        [digits] = re.findall(rb"(?m)^[ \t]*\},[ \t]*&\[([0-9,\s]+)\]\);[ \t]*$", block)
+        [digits] = GOLDEN_BYTES.findall(block)
         assert bytes(int(d) for d in digits.split(b",") if d.strip()) == expected[EXAMPLES[i]]
 
     entry = Path("src/lib.rs")
@@ -171,6 +228,103 @@ def replay(work, record, capture, mode, rust, archive, frozen, required, aliases
     print(mode + ": both exact stock Example captures passed", flush=True)
 
 
+def native_controls(work, record, capture, go, cli, host):
+    record.mkdir()
+    source, generated = work / "go-controls", work / "legacy"
+    source.mkdir()
+    unit = source / "main.go"
+    unit.write_bytes(TRACE_GO)
+    capture.keep(record / "predicate-trace.go.source", TRACE_GO)
+    traces, err = capture.run([go, "run", "main.go"], source, host, record / "go-trace")
+    assert not err and traces == TRACE_GOLDEN
+
+    # Profile rejection only bypasses the dedicated lowering. Exercise the
+    # real old path under a valid flag, not a mocked Go environment.
+    unit.write_bytes(LEGACY_GO)
+    (source / "go.mod").write_text("module example.invalid/sort-search-legacy\n\ngo 1.26.3\n")
+    capture.keep(record / "legacy.go.source", LEGACY_GO)
+    capture.run([cli, "translate", "--source", source, "--package", ".", "--tests", "omit",
+                 "--postprocess", "none", "--out", generated], work, host | {"GOFLAGS": "-trimpath"},
+                record / "legacy-translate")
+    files = read_project(generated)
+    [row] = json.loads(files[("go2rust-manifest.json",)])["files"]
+    assert (row["go"], row["role"], row["rust"], row["sha256"]) == (
+        "main.go", "production", "src/ported/main.rs", sha(LEGACY_GO))
+    leaf = files[("src", "ported", "main.rs")]
+    assert leaf.count(b"crate::go_std::search(") == 1 and b"go_sort_search" not in leaf
+    assert files[("src", "go_std.rs")].count(b"pub fn search(") == 1
+    assert ("src", "go_sort_search.rs") not in files and ("go2rust-sort-search-profile.json",) not in files
+    capture.keep(record / "legacy-main.rs.source", leaf)
+    write_json(record / "legacy.json", {"GOFLAGS": "-trimpath", "lowering": "go_std::search",
+                                       "go_source_sha256": sha(LEGACY_GO), "rust_leaf_sha256": sha(leaf)})
+    shutil.rmtree(source)
+    shutil.rmtree(generated)
+    return traces
+
+
+def replay_controls(work, record, capture, rust, archive, frozen, required, aliases, active, native_trace):
+    # Rebuild only a private debug clone after the verified stock replays.
+    # Both authored controls share this one fresh Cargo build.
+    crate, target = work / "controls-crate", work / "controls-target"
+    assert not target.exists() and not target.is_symlink()
+    assert not any((work / p).exists() for p in ("go-source", "generated", "go-controls", "legacy"))
+    leaf = ("src", "ported", "example_search_test.rs")
+    before = frozen[leaf]
+    start, end = (before.index(b"fn g_" + name.encode() + b"() {") for name in EXAMPLES)
+    [golden] = GOLDEN_BYTES.finditer(before, start, end)
+    first = re.match(rb"\s*(102)(?=,)", golden[1])
+    assert first  # Change only the initial 'f' of the first stock golden.
+    a, b = (golden.start(1) + n for n in first.span(1))
+    changed = before[:a] + b"120" + before[b:]  # 'x' is never trimmed.
+    control = frozen | {leaf: changed + TRACE_RUST}
+    capture.keep(record / "predicate-trace.rs.source", TRACE_RUST)
+    capture.keep(record / "control-example.rs.source", control[leaf])
+    write_json(record / "control-inputs.json", {"scope": "authored controls, not original stock evidence",
+                                               "mode": "debug", "changed_path": "/".join(leaf),
+                                               "golden_byte_offset": a, "golden_byte_before": 102,
+                                               "golden_byte_after": 120, "original_sha256": sha(before),
+                                               "control_sha256": sha(control[leaf])})
+    archive_project(crate, control)
+    assert read_project(archive) == frozen and read_project(crate) == control
+    log, _ = capture.run(["cargo", "test", "--no-run", "--lib", "--locked", "--offline", "--message-format=json"],
+                         crate, rust | {"CARGO_TARGET_DIR": str(target)}, record / "cargo-build")
+    binary, raw, actual = linked_test(log, target, "debug", crate, control, required, aliases)
+    capture.keep(record / "rustc-dep-info.txt", raw)
+    assert read_project(archive) == frozen and read_project(crate) == control
+    direct = {"PATH": "", "HOME": rust["HOME"]}
+
+    trace = active[0].rsplit("::", 1)[0] + "::sort_search_predicate_trace_control"
+    argv = [binary, "--exact", trace, "--nocapture", "--test-threads", "1"]
+    out, err = capture.run(argv, work, direct, record / "rust-trace")
+    actual_traces = b"".join(re.findall(rb"(?m)^search trace [^\r\n]+\n", out))
+    assert not err and b"1 passed; 0 failed" in out and actual_traces == native_trace
+    capture.keep(record / "rust-trace.extracted", actual_traces)
+
+    failure = record / "rust-mismatch"
+    argv[2] = active[0]
+    try:
+        capture.run(argv, work, direct, failure)
+    except SystemExit as error:
+        if error.code != 101:
+            raise
+    else:
+        raise AssertionError("incorrect Example golden should fail the actual Rust test")
+    assert not failure.with_suffix(".omitted.json").exists()
+    assert pin_input(failure.with_suffix(".exit-status")) == b"101\n"
+    out = pin_input(failure.with_suffix(".stdout"))
+    err = pin_input(failure.with_suffix(".stderr"))
+    assert re.findall(rb"(?m)^test (.+) \.\.\. FAILED$", out) == [active[0].encode()]
+    assert b"0 passed; 1 failed" in out and b"Go Example stdout differs" in err
+    assert read_project(archive) == frozen and read_project(crate) == control
+    write_json(record / "receipt.json", {
+        "profile": "debug", "trace_test": trace, "trace_exit_status": 0, "trace_sha256": sha(actual_traces),
+        "negative_test": active[0], "negative_exit_status": 101, "verified_unmodified_stock_archive": True,
+        "rustc_dep_info_sha256": sha(raw),
+        "linked_sources": {rel.as_posix(): sha(control[rel.parts]) for rel in sorted(actual)},
+    })
+    print("debug: Go/Rust predicate traces match; a separate altered golden fails the actual Example", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -255,6 +409,9 @@ def main():
                 "CARGO_PROFILE_DEV_DEBUG": "0", "RUSTFLAGS": "-Awarnings"}
         for mode in ("debug", "release"):
             replay(work, evidence / mode, capture, mode, rust, archive, frozen, required, aliases, active)
+        controls = evidence / "authored-controls"
+        traces = native_controls(work, controls, capture, go, cli, host)
+        replay_controls(work, controls, capture, rust, archive, frozen, required, aliases, active, traces)
 
 
 if __name__ == "__main__":

@@ -103,7 +103,7 @@ func (e Emitter) emitSortFindCall(call *ast.CallExpr, lit *ast.FuncLit) string {
 		child.seq(lit.Body.List, integer) + terminalSwitchTail(lit.Body, true) + "}) }"
 }
 
-func (c *Compiler) requireStockSortSearchSource(feature, profile string) {
+func (c *Compiler) stockSortSearchSourceStatus() (profileOK, sourceOK bool) {
 	cmd := exec.Command("go", "env", "-json", "GOVERSION", "GOROOT", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS")
 	cmd.Dir = c.root
 	if c.workspaceOff {
@@ -114,10 +114,18 @@ func (c *Compiler) requireStockSortSearchSource(feature, profile string) {
 	if err != nil || json.Unmarshal(raw, &env) != nil || env["GOVERSION"] != "go1.26.3" ||
 		env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOAMD64"] != "v1" ||
 		env["GOEXPERIMENT"] != "" || env["GOFLAGS"] != "" {
-		fail(profile, feature+" requires pinned stock Go 1.26.3 linux/amd64 v1")
+		return false, false
 	}
 	input, err := os.ReadFile(filepath.Join(env["GOROOT"], sortFindSource))
-	if err != nil || fmt.Sprintf("%x", sha256.Sum256(input)) != sortFindSourceSHA256 {
+	return true, err == nil && fmt.Sprintf("%x", sha256.Sum256(input)) == sortFindSourceSHA256
+}
+
+func (c *Compiler) requireStockSortSearchSource(feature, profile string) {
+	profileOK, sourceOK := c.stockSortSearchSourceStatus()
+	if !profileOK {
+		fail(profile, feature+" requires pinned stock Go 1.26.3 linux/amd64 v1")
+	}
+	if !sourceOK {
 		fail(profile, "toolchain source differs: "+sortFindSource)
 	}
 	c.emitGo1263Licenses()
