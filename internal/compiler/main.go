@@ -6940,6 +6940,7 @@ func (c *Compiler) emit() {
 	c.emitBytealg(&top)
 	c.emitUTF8RuneCodecs(&top)
 	c.emitRuneUnicode(&top)
+	c.emitRegexpRuneDelete(&top)
 	if c.usesShortFloatDiag {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], shortFloatTestRuntime...)
 	}

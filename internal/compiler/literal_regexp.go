@@ -22,9 +22,10 @@ const (
 )
 
 type regexLiteral struct {
-	value string
-	slice bool
-	tuple bool
+	value      string
+	slice      bool
+	tuple      bool
+	runeDelete []rune
 }
 type regexBinding struct {
 	pattern        string
@@ -451,7 +452,11 @@ func (e Emitter) collectRegexFunction(f *ast.FuncDecl, plan *literalRegexpPlan) 
 				v, _ = p.Info.Uses[id].(*types.Var)
 			}
 			if re := handles[v]; re != nil {
-				if result, ok := e.evaluateRegexMethod(re, n, method, knownBytes, usedRefs); ok {
+				result, ok := e.evaluateRegexMethod(re, n, method, knownBytes, usedRefs)
+				if !ok {
+					result, ok = e.planRegexpRuneClassDelete(stmt, n, re, method)
+				}
+				if ok {
 					if result.slice && !e.acceptRegexSliceUse(n, parents) {
 						owner, valid := parents[n].(*ast.AssignStmt)
 						if !valid || owner != stmt || owner.Tok != token.DEFINE ||
@@ -510,6 +515,9 @@ func (e Emitter) emitLiteralRegexCall(n *ast.CallExpr) string {
 	}
 	if !e.production() || e.genericName != "" {
 		e.reject(n, literalRegexpFeature+" requires ordinary production code")
+	}
+	if r.runeDelete != nil {
+		return e.emitRegexpRuneClassDelete(n, r.runeDelete)
 	}
 	if r.slice {
 		e.c.usesSlice = true
