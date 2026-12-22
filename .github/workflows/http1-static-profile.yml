@@ -30,7 +30,8 @@ jobs:
   profile:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Leave room for both replays and their artifact uploads within this job.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -126,7 +127,8 @@ jobs:
       - name: Replay the whole unchanged TCP Server in its private loopback
         id: verify_original_tcp_server
         if: ${{ !cancelled() && steps.build_isolated_replay_compiler.outcome == 'success' && steps.prepare_private_loopback.outcome == 'success' }}
-        timeout-minutes: 7
+        # Let build/wire deadlines save their receipts before this outer watchdog.
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail

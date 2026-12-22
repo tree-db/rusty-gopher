@@ -10,11 +10,13 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 HERE = Path(__file__).resolve().parent
 ISO = runpy.run_path(str(HERE / "loopback_netns.py"))
 ADDR = ("127.0.0.1", 8090)
+SERVER_LOG_LIMIT = 64 * 1024
 CASES = (
     ("ascii", b"  hello world\t\r\n", b"ACK: HELLO WORLD\n"),
     ("unicode", "\u3000groß σ é\u2005\n".encode("utf-8"), "ACK: GROß Σ É\n".encode("utf-8")),
@@ -54,6 +56,44 @@ def read_reply(stream, name, expected, out):
     return {"case": name, "reply_hex": actual.hex(), "server_closed": True}
 
 
+def capture_server_stream(process, name, results):
+    try:
+        with getattr(process, name) as pipe:
+            raw = pipe.read(SERVER_LOG_LIMIT + 1)
+    except OSError:
+        results[name] = b"", "read-error"
+    else:
+        results[name] = raw[:SERVER_LOG_LIMIT], "overflow" if len(raw) > SERVER_LOG_LIMIT else ""
+    if results[name][1]:
+        process.kill()
+
+
+def retain_server_streams(out, process, readers, results):
+    status = "unreaped" if process.returncode is None else str(process.returncode)
+    (out / "server.status").write_text(status + "\n", encoding="ascii")
+    streams, errors = {}, {}
+    for name in ("stdout", "stderr"):
+        reader = readers.get(name)
+        if reader is None:
+            getattr(process, name).close()
+            data, error = b"", "reader-not-started"
+        else:
+            reader.join(timeout=1)
+            if reader.is_alive():
+                data, error = b"", "reader-timeout"
+            else:
+                data, error = results.get(name, (b"", "reader-no-result"))
+        (out / ("server." + name)).write_bytes(data)
+        streams[name] = data
+        if error:
+            errors[name] = error
+    overflow = [name for name, error in errors.items() if error == "overflow"]
+    demand(not overflow, f"server {', '.join(overflow)} exceeded {SERVER_LOG_LIMIT} bytes "
+                         "(saved bounded server streams and exit status)")
+    demand(not errors, f"incomplete server output capture: {errors}")
+    return streams
+
+
 def child(program, outer, out):
     inner = ISO["activate_private_loopback"](outer, ADDR)
     home = out / "home"
@@ -67,7 +107,13 @@ def child(program, outer, out):
     rows = []
     used_term = False
     escalated = False
+    readers, captured = {}, {}
     try:
+        # Read both pipes during the exchanges; each asks for one byte past its cap.
+        for stream in ("stdout", "stderr"):
+            worker = threading.Thread(target=capture_server_stream, args=(p, stream, captured), daemon=True)
+            worker.start()
+            readers[stream] = worker
         demand(os.readlink(f"/proc/{p.pid}/ns/net") == inner, "wrong program network namespace")
         name, request, expected = CASES[0]
         with ready(p, time.monotonic() + 4) as sock:
@@ -86,20 +132,20 @@ def child(program, outer, out):
                 rows.append(read_reply(sock, name, expected, out))
         demand(p.poll() is None and ISO["loopback_only"](), "listener did not remain live or isolated")
     finally:
-        if p.poll() is None:
-            p.terminate()
-            used_term = True
         try:
-            stdout, stderr = p.communicate(timeout=2)
-        except subprocess.TimeoutExpired:
-            escalated = True
-            p.kill()
-            stdout, stderr = p.communicate(timeout=2)
-        (out / "server.stdout").write_bytes(stdout)
-        (out / "server.stderr").write_bytes(stderr)
-        (out / "server.status").write_text(f"{p.returncode}\n", encoding="ascii")
+            if p.poll() is None:
+                p.terminate()
+                used_term = True
+            try:
+                p.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                escalated = True
+                p.kill()
+                p.wait(timeout=2)
+        finally:
+            streams = retain_server_streams(out, p, readers, captured)
     demand(used_term and not escalated and p.returncode == -signal.SIGTERM, "expected runner SIGTERM shutdown")
-    demand(stdout == b"" and stderr == b"", "unexpected stdout or stderr from the server")
+    demand(not any(streams.values()), "unexpected stdout or stderr from the server")
     return {"same_private_namespace": True, "loopback_only": True, "port": ADDR[1], "argv": [],
             "go_on_path": False, "termination": "runner-SIGTERM", "server_status": p.returncode, "cases": rows}
 
