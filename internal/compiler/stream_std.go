@@ -279,9 +279,7 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 		if len(c.exampleCopyStringReaders) != 0 || c.usesExampleMultiReader {
 			rt = append(rt, exampleCopyStringReaderRuntime...)
 		}
-		if len(c.exampleCopyStringReaders) != 0 {
-			provided = append(provided, exampleCopyStringReaderFeature)
-		}
+		provided = c.exampleCapturedCopyFeatures(provided)
 	}
 	if c.usesExampleMultiReader {
 		c.checkExampleMultiReaderSources()
