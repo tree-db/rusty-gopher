@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unchanged stock Go maps.ExampleEqual and a separate selected positive Example."""
+"""Unchanged stock Go maps.ExampleEqual, selected parity, and refusal controls."""
 
 import argparse
 import hashlib
@@ -174,6 +174,54 @@ def rust_test(crate, archive, frozen, evidence, label, mode, env, direct, mapped
     }
 
 
+def translate_example(compiler, source, generated, root, work, go, *, proof, check=True):
+    return run([compiler, "translate", "--source", source, "--package", ".", "--rust-layout", "legacy",
+                "--tests", "examples", "--example-root", root, "--postprocess", "none", "--out", generated],
+               work, go, proof=proof, check=check)
+
+
+def rejected_example_calls(compiler, work, evidence, go, direct):
+    root = "Example_mapEquality"
+    local_b = '\tb := map[int]string{1: "x"}\n'
+    cases = (
+        ("assigned-result", "", local_b, "\tequal := m.Equal(a, b)\n\tfmt.Println(equal)\n", "true"),
+        ("additional-print-operand", "", local_b, "\tfmt.Println(m.Equal(a, b), 7)\n", "true 7"),
+        ("package-map-operand", "var shared map[int]string\n\n", "", "\tfmt.Println(m.Equal(a, shared))\n", "false"),
+    )
+    results = {}
+    for label, global_decl, setup, call, expected in cases:
+        raw = ('package control_test\n\nimport (\n\t"fmt"\n\tm "maps"\n)\n\n'
+               f'{global_decl}func {root}() {{\n\ta := map[int]string{{1: "x"}}\n'
+               f'{setup}{call}\t// Output:\n\t// {expected}\n}}\n').encode()
+        assert captured_expected(raw, root) == (expected + "\n").encode()
+        source, generated = (work / f"{label}-{kind}" for kind in ("source", "generated"))
+        source.mkdir()
+        (source / "go.mod").write_text("module example.invalid/maps-equal-control\n\ngo 1.26.3\n")
+        (source / "stub.go").write_text("package control\n")
+        fixture = source / "example_test.go"
+        fixture.write_bytes(raw)
+        (evidence / f"{label}-example_test.go.source").write_bytes(raw)
+        native = work / f"{label}-go-test"
+        run(["go", "test", "-p", "1", "-c", "-o", native, "."], source, go, proof=evidence / f"{label}-go-build")
+        _, stdout, stderr = run([native, "-test.run", f"^{root}$", "-test.v"], work, direct,
+                                proof=evidence / f"{label}-go-run")
+        assert re.findall(rb"(?m)^=== RUN   (\S+)$", stdout) == [root.encode()]
+        assert f"--- PASS: {root} ".encode() in stdout and not stderr
+
+        status, stdout, stderr = translate_example(
+            compiler, source, generated, root, work, go, proof=evidence / f"{label}-translate", check=False)
+        assert status == 2 and not stdout and not generated.exists() and not generated.is_symlink(), label
+        assert fixture.read_bytes() == raw
+        [(line, text)] = [(i, text) for i, text in enumerate(raw.splitlines(), 1) if b"m.Equal(" in text]
+        [diagnostic_line] = stderr.splitlines()
+        diagnostic = json.loads(diagnostic_line)
+        assert (diagnostic["code"], diagnostic["path"], diagnostic["line"], diagnostic["column"],
+                diagnostic["detail"]) == ("unsupported", "example_test.go", line, text.index(b"Equal(") + 1,
+                                           "generic function values are not lowered"), (label, diagnostic)
+        results[label] = {"source_sha256": sha(raw), "translation_status": status, "diagnostic": diagnostic}
+    (evidence / "rejected-example-calls.json").write_text(json.dumps(results, indent=2) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
@@ -245,9 +293,7 @@ def main():
             assert re.findall(rb"(?m)^=== RUN   (\S+)$", stdout) == [root.encode()]
             assert f"--- PASS: {root} ".encode() in stdout and not stderr
             native.unlink()
-            run([compiler, "translate", "--source", source, "--package", ".", "--rust-layout", "legacy",
-                 "--tests", "examples", "--example-root", root, "--postprocess", "none", "--out", generated],
-                work, go, proof=evidence / f"{label}-translate")
+            translate_example(compiler, source, generated, root, work, go, proof=evidence / f"{label}-translate")
             mapped, frozen = freeze(generated, archive, raw, root, expected, count)
             assert (source / "example_test.go").read_bytes() == raw
             shutil.rmtree(source)
@@ -259,7 +305,8 @@ def main():
                 env = base | {"CARGO_TARGET_DIR": str(work / f"{label}-{mode}-target")}
                 profiles[mode] = rust_test(replica, archive, frozen, evidence, label, mode, env, direct, mapped, root)
             (evidence / f"{label}-verified-builds.json").write_text(json.dumps(profiles, indent=2) + "\n")
-    print("PASS: unchanged stock maps.ExampleEqual and distinct selected exact-map equality witness")
+        rejected_example_calls(compiler, work, evidence, go, direct)
+    print("PASS: unchanged stock maps.ExampleEqual, distinct parity witness, and 3 selected Example refusals")
 
 
 if __name__ == "__main__":
