@@ -17,11 +17,16 @@ type ordinaryAnyArm struct {
 	unbox    bool
 }
 type ordinaryAnySwitch struct {
-	source ast.Expr
-	arms   []ordinaryAnyArm
+	source      ast.Expr
+	arms        []ordinaryAnyArm
+	collections bool
 }
 
 func planOrdinaryAnySwitch(info *types.Info, s *ast.TypeSwitchStmt) *ordinaryAnySwitch {
+	return planOrdinaryAnySwitchShape(info, s, false)
+}
+
+func planOrdinaryAnySwitchShape(info *types.Info, s *ast.TypeSwitchStmt, allowCollections bool) *ordinaryAnySwitch {
 	var expression ast.Expr
 	binds := false
 	switch a := s.Assign.(type) {
@@ -55,6 +60,10 @@ func planOrdinaryAnySwitch(info *types.Info, s *ast.TypeSwitchStmt) *ordinaryAny
 				continue
 			}
 			tag := recursiveAnyScalarTag(info.TypeOf(x))
+			if tag == "" && allowCollections {
+				tag = ordinaryAnyDataTag(info.TypeOf(x))
+				plan.collections = plan.collections || tag != ""
+			}
 			if tag == "" || !info.Types[x].IsType() {
 				return nil
 			}
@@ -96,7 +105,20 @@ func (c *Compiler) collectOrdinaryAnyPackages() {
 				}
 				for _, stmt := range f.Body.List {
 					sw, _ := stmt.(*ast.TypeSwitchStmt)
-					if sw == nil || planOrdinaryAnySwitch(p.Info, sw) == nil {
+					if sw == nil {
+						continue
+					}
+					plan := planOrdinaryAnySwitch(p.Info, sw)
+					if plan == nil && f.Type.TypeParams == nil && !c.recursiveScalarAny && c.closedPackageInit == nil && c.stdlibCallAudit == nil {
+						plan = planOrdinaryAnySwitchShape(p.Info, sw, true)
+						if plan != nil && plan.collections {
+							if c.ordinaryAnyCollectionPackages == nil {
+								c.ordinaryAnyCollectionPackages = map[*types.Package]bool{}
+							}
+							c.ordinaryAnyCollectionPackages[p.Type] = true
+						}
+					}
+					if plan == nil {
 						continue
 					}
 					if c.ordinaryAnyPackages == nil {
@@ -131,6 +153,9 @@ func (e Emitter) ordinaryAnyBox(x ast.Expr, want types.Type) string {
 	}
 	if source != nil {
 		source = types.Default(source)
+		if tag := ordinaryAnyDataTag(source); tag != "" && e.ordinaryAnyCollections() {
+			return ordinaryAnyRustType + "::" + tag + "(" + e.eval(x, source) + ")"
+		}
 		if tag := recursiveAnyScalarTag(source); tag != "" {
 			return ordinaryAnyRustType + "::" + tag + "(" + e.eval(x, types.Unalias(source)) + ")"
 		}
@@ -144,7 +169,7 @@ func (e Emitter) ordinaryAnyTypeSwitch(s *ast.TypeSwitchStmt, ret types.Type) st
 	if p := e.c.sealedNominal; p != nil {
 		plan = p.switches[s]
 	} else {
-		plan = planOrdinaryAnySwitch(e.p.Info, s)
+		plan = planOrdinaryAnySwitchShape(e.p.Info, s, e.ordinaryAnyCollections())
 	}
 	if plan == nil || !e.ordinaryAnyType(e.p.Info.TypeOf(plan.source)) {
 		return ""

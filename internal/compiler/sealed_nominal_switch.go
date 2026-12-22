@@ -296,6 +296,10 @@ func (c *Compiler) sealedRecordKey(n *types.Named) string {
 
 func (c *Compiler) ordinaryAnyRuntime() []byte {
 	if c.sealedNominal == nil {
+		if len(c.ordinaryAnyCollectionPackages) != 0 {
+			c.usesSlice, c.usesMap = true, true
+			return append(scalarAnyRuntime("Array(crate::go_slice::Slice<ScalarAny>),\nObject(crate::go_map::Map<crate::go_string::Str, ScalarAny>),\nJsonNumber(JsonNumber),\n"), []byte(ordinaryJSONNumberRuntime)...)
+		}
 		return recursiveScalarAnyRuntime()
 	}
 	var extra strings.Builder

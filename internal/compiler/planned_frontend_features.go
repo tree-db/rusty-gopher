@@ -192,6 +192,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return c.liveUnitStringFixtures != nil
 		},
 	},
+	{
+		label:        "closed recursive data collections",
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 24,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.ordinaryAnyCollectionPackages) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

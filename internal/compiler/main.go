@@ -189,6 +189,7 @@ type Compiler struct {
 	recursiveScalarAny bool
 	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
+	ordinaryAnyCollectionPackages map[*types.Package]bool
 	usesOrdinaryAnyNilComparison bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
 	recursiveAnyCallbackParams map[*types.Var]bool
@@ -578,6 +579,7 @@ type Compiler struct {
 	anonProduction                  map[string]bool
 	usesJSON                        bool
 	usesJSONV1Records               bool
+	jsonV1NumberedSites              map[*ast.CallExpr]jsonV1NumberedSite
 	jsonV1RecordExamples            map[*types.Func]*jsonV1RecordExample
 	usesSearch, usesJoin            bool
 	usesStockSearchInts             bool
@@ -1730,6 +1732,8 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 		e.sliceType(q.Elem(), n)
 	} else if e.localConstStringRows && constStringArrayRows(q) != nil {
 		// Preflight restricts these value arrays to unaliased literal test tables.
+	} else if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(q) == "Array" {
+		// The element is the checked recursive value, not a Go basic.
 	} else if record := e.sliceRecord(q.Elem(), n); record != nil {
 		for i := 0; i < record.NumFields() && !e.c.usesByteSliceRecords; i++ {
 			e.c.usesByteSliceRecords = goBytes(types.Unalias(record.Field(i).Type()))
@@ -1850,6 +1854,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	}
 	if e.ordinaryAnyType(t) {
 		return ordinaryAnyRustType
+	}
+	if e.ordinaryJSONNumber(t) {
+		return ordinaryJSONNumberRustType
 	}
 	if e.linkedIntListType(t) {
 		return linkedIntListRustType
@@ -2198,6 +2205,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	if code := e.ordinaryAnyBox(x, want); code != "" {
 		return code
 	}
+	if code := e.constantOrdinaryJSONNumber(x, want); code != "" {
+		return code
+	}
 	if code := e.recursiveAnyBox(x, want); code != "" {
 		return code
 	}
@@ -2308,6 +2318,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.TypeAssertExpr:
 		if code := e.emitJSONV2DynamicAssert(n); code != "" {
+			return code
+		}
+		if code := e.ordinaryCollectionAssertion(n); code != "" {
 			return code
 		}
 		if e.ordinaryAnyType(e.p.Info.TypeOf(n.X)) {
@@ -2684,6 +2697,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if mixedRecordTypes(lt, rt) {
 			e.reject(n, "mixed named and anonymous record comparison is not lowered")
 		}
+		if code := e.ordinaryCollectionBoolComparison(n); code != "" {
+			return code
+		}
 		if e.ordinaryAnyType(lt) || e.ordinaryAnyType(rt) {
 			side, nilSide := n.X, n.Y
 			if e.nilLiteral(side) {
@@ -2953,6 +2969,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.emitJSONV1NumberedCall(n); code != "" { return code }
 		if code := e.localContextCall(n); code != "" {
 			return code
 		}
@@ -3246,6 +3263,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return "(" + host + ").append_slice(" + tail + ", 1, false)"
 		}
 		if id, ok := n.Fun.(*ast.Ident); ok {
+			if obj, ok := info.Uses[id].(*types.Builtin); ok && obj.Name() == "append" &&
+				e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(info.TypeOf(n)) == "Array" && e.c.heapClasses == "" {
+				e.reject(n, "closed recursive data append requires "+heapMode)
+			}
 			if obj, ok := info.Uses[id].(*types.Builtin); ok && obj.Name() == "append" && e.c.heapClasses != "" {
 				q := e.sliceType(info.TypeOf(n), n)
 				if q == nil {
@@ -3253,7 +3274,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				}
 				w := int64(0)
 				scan := false
-				if testRuneSlice(q.Elem()) {
+				if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(q) == "Array" {
+					// A Go interface is a two-word pointer-scanned element.
+					w = types.SizesFor("gc", "amd64").Sizeof(q.Elem())
+					scan = true
+					e.checkSiblingTrapOrder(n.Args, "closed recursive data append operands mix calls with potentially trapping operands")
+				} else if testRuneSlice(q.Elem()) {
 					e.c.usesRuneTestValues = true
 					// A copied []rune element is a three-word, scanning Go
 					// header. The shared Rust handle keeps its live backing.
@@ -3399,6 +3425,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				return code
 			}
 			dst, src := info.TypeOf(n), info.TypeOf(n.Args[0])
+			if code := e.ordinaryJSONNumberCast(dst, src, n.Args[0]); code != "" {
+				return code
+			}
 			if e.recursiveAnyType(dst) || e.ordinaryAnyType(dst) {
 				return e.eval(n.Args[0], dst)
 			}
@@ -4981,6 +5010,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.emitJSONV1NumberedInit(n); out != "" { return out }
 		if p := e.closedLocalCallableSlots; p != nil {
 			if q := p.stores[n]; q.slot != nil {
 				return e.emitLocalCallableStore(n, q)
@@ -5533,6 +5563,9 @@ func (e Emitter) receiverType(t types.Type, where ast.Node) string {
 	return e.valueType(t, where)
 }
 func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Selection) string {
+	if code := e.ordinaryJSONNumberMethod(n, sel, m); code != "" {
+		return code
+	}
 	if e.stockDurationString(n, m) {
 		return e.durationText(e.eval(sel.X, nil))
 	}
@@ -6032,6 +6065,7 @@ func (c *Compiler) emit() {
 	c.collectRecursiveRecords()
 	c.sealedNominal = c.planSealedNominalSwitches()
 	c.collectOrdinaryAnyPackages()
+	c.collectJSONV1NumberedClosedSources()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectNativeBufioReadFrom()

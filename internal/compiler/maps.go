@@ -22,6 +22,10 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 		return m
 	}
 	e.validateMapKey(m.Key(), n)
+	if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(m) == "Object" {
+		e.c.usesMap = true
+		return m
+	}
 	if goFloat32(m.Elem()) {
 		e.reject(n, "binary32 map values are not lowered")
 	}
@@ -197,6 +201,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 	featureGraphOrder = featureGraphOrder || e.c.scalarPointerHelperOrder || e.c.sliceEndpointOrder || e.c.scalarCallableFactoryOrder || e.c.mappedCallbackOrder || stringSliceSprintfOrder || intSliceSprintfOrder
 	featureGraphOrder = featureGraphOrder || len(e.c.dynamicDecimalAtoiCalls) != 0
 	featureGraphOrder = featureGraphOrder || e.c.liveUnitStringFixtures != nil
+	featureGraphOrder = featureGraphOrder || len(e.c.ordinaryAnyCollectionPackages) != 0
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -706,6 +711,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && e.c.liveUnitStringFixtures != nil && old.featureGraphEffect {
 			checkFeatureOrder(group, liveUnitStringFixtureFeature+" mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && len(e.c.ordinaryAnyCollectionPackages) != 0 && old.featureGraphEffect {
+			checkFeatureOrder(group, "closed recursive data mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && e.c.constStringArrayRowsOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "constant string array row graph mixes calls with potentially trapping operands")
