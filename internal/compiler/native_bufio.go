@@ -86,6 +86,10 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 		c.checkBufferedReadRuneSource()
 		native = append(append([]byte(nil), native...), []byte(bufferedReadRuneRuntime)...)
 	}
+	if c.usesBufferedAvailableBuffer {
+		c.checkBufferedAvailableBufferSource()
+		native = append(append([]byte(nil), native...), []byte(bufferedAvailableBufferRuntime)...)
+	}
 	if p := c.bufioReadFrom; p != nil && p.usedAt.IsValid() {
 		native = append(append([]byte(nil), native...), nativeBufioReadFromRuntime...)
 	}

@@ -485,6 +485,7 @@ type Compiler struct {
 	readAtLeastCallees   map[*types.Func]bool
 	usesNativeBufio      bool
 	usesBufferedReadRune bool
+	usesBufferedAvailableBuffer bool
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
 	usesScannerFinalDelimiter bool
@@ -536,10 +537,12 @@ type Compiler struct {
 	exampleSectionReaderCopies map[*ast.CallExpr]bool
 	exampleSectionReaderSeeks map[*ast.CallExpr]int64
 	usesExampleSectionReaderCopy bool
+	usesExamplePipe bool
 	usesExampleSectionReaderSeek bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
+	usesDecimalAppendInt bool
 	usesItoa, itoaOrder  bool
 	usesStd              bool
 	usesByteIndexByte    bool
@@ -677,6 +680,7 @@ type Compiler struct {
 	usesExternalBenchmarks bool
 	testExamples           map[*types.Func]testExample
 	exampleOncePlans       map[*types.Func]*exampleOncePlan
+	examplePipes           map[*types.Func]*examplePipePlan
 	exampleOnceFiles       map[*ast.File]bool
 	stdoutExampleSelection bool
 	omittedUnitHarness     map[string]bool
@@ -3699,6 +3703,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					case "encoding/json.Valid":
 						adapter = "valid_json"
 						e.c.usesJSON = true
+					case "strconv.AppendInt":
+						return e.emitDecimalAppendInt(n)
 					case "strconv.FormatInt":
 						return e.formatInt10(n, sel, pkg.Imported())
 					case "strconv.Itoa":
@@ -5610,6 +5616,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		name := e.c.readableName(fn, f.Name.Name)
 		return "#[test]\nfn " + name + "() {\n" + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
 	}
+	if q := e.c.examplePipes[fn]; e.test && q != nil {
+		name := e.c.readableName(fn, f.Name.Name)
+		return "#[test]\nfn " + name + "() {\n" + e.emitExamplePipe(q, e.c.testExamples[fn]) + "}\n", false
+	}
 	sig := fn.Type().(*types.Signature)
 	if e.production() && e.genericName == "" && sig.Recv() != nil {
 		if n := e.nominalSlice(types.Unalias(sig.Recv().Type())); n != nil &&
@@ -7178,6 +7188,10 @@ func (c *Compiler) emit() {
 				ts += projectedTestBytesRuntime
 				break
 			}
+		}
+		if c.usesDecimalAppendInt {
+			c.checkDecimalAppendIntSource()
+			ts += decimalAppendIntRuntime
 		}
 		c.files["src/go_slice.rs"] = []byte(ts)
 	}
