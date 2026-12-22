@@ -299,6 +299,7 @@ type Compiler struct {
 	defaultFreshByteSpreadOrder     bool
 	sharpStringSliceOrder           bool
 	bytesLexCompareOrder     bool
+	byteSliceSortOrder       bool
 	wholeStaticByteAppends map[*ast.SliceExpr]bool
 	freshLiteralTestAppends map[*ast.CallExpr]bool
 	plainAliasOrder          bool

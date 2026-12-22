@@ -124,7 +124,7 @@ def main():
         p = run(tag+"-go", [command/"stock"], code=2)
         require(p.stdout == event+b"\n" and panic in p.stderr, f"{tag}: stock Go behavior changed")
         order_refusals[tag] = refuse(tag, compiler, command, "main.go", line, column,
-                                     "bytes.Compare graph mixes calls with potentially trapping operands",
+                                     "byte-slice SortFunc graph mixes calls with potentially trapping operands",
                                      command_args=root_args)
 
     tape, expected = corpus()

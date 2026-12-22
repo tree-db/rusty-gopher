@@ -50,18 +50,21 @@ func compareOrderedType(p *Package, call *ast.CallExpr, id *ast.Ident) types.Typ
 func (c *Compiler) collectByteCompareOrder() {
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
-		scanCmp, scanBytes := false, false
+		scanCmp, scanBytes, scanByteSort := false, false, false
 		for _, imp := range p.Type.Imports() {
 			scanCmp = scanCmp || imp.Path() == "cmp" && c.pkgs["cmp"] == nil && !c.byteCompareOrder
-			scanBytes = scanBytes || imp.Path() == "bytes" && c.pkgs["bytes"] == nil && !c.bytesLexCompareOrder
+			if imp.Path() == "bytes" && c.pkgs["bytes"] == nil {
+				scanBytes = !c.bytesLexCompareOrder
+				scanByteSort = !c.byteSliceSortOrder
+			}
 		}
-		if !scanCmp && !scanBytes {
+		if !scanCmp && !scanBytes && !scanByteSort {
 			continue
 		}
 		e := Emitter{p: p, c: c}
 		for _, f := range p.Files {
 			ast.Inspect(f, func(n ast.Node) bool {
-				if !scanCmp && !scanBytes {
+				if !scanCmp && !scanBytes && !scanByteSort {
 					return false
 				}
 				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
@@ -73,13 +76,18 @@ func (c *Compiler) collectByteCompareOrder() {
 							c.byteCompareOrder, scanCmp = true, false
 						}
 					}
-					if scanBytes && (e.exactBytesLexCompare(call) || e.exactByteSliceSortSite(call)) {
+					if scanBytes && e.exactBytesLexCompare(call) {
 						c.bytesLexCompareOrder, scanBytes = true, false
+					}
+					if scanByteSort && e.exactByteSliceSortSite(call) {
+						// Direct bytes.Compare also admits independent byte
+						// operations. The sorter grants only the order fence.
+						c.byteSliceSortOrder, scanByteSort = true, false
 					}
 				}
 				return true
 			})
-			if !scanCmp && !scanBytes {
+			if !scanCmp && !scanBytes && !scanByteSort {
 				break
 			}
 		}

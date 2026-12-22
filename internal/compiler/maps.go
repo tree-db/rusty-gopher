@@ -599,6 +599,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "byte cmp.Compare graph mixes calls with potentially trapping operands")
 			case e.c.bytesLexCompareOrder:
 				e.checkSiblingTrapOrder(group, "bytes.Compare graph mixes calls with potentially trapping operands")
+			case e.c.byteSliceSortOrder:
+				e.checkSiblingTrapOrder(group, "byte-slice SortFunc graph mixes calls with potentially trapping operands")
 			case len(e.c.countedIntSliceReads) != 0:
 				e.checkSiblingTrapOrder(group, "counted int slice read graph mixes calls with potentially trapping operands")
 			case len(e.c.localRuneSlices) != 0:
