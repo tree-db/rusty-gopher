@@ -106,8 +106,8 @@ def main():
                  row["source_sha256"] == sha and digest(row["capture"].encode()) == want == row["capture_sha256"],
                  "stock and authored expected captures are not clearly separated")
             physical = json.loads(select(label, "physical.json"))
-            need(len(physical["chain"]) == 9 and {f"src/{s}.rs" for s in ("lib", "go_io", "go_example",
-                 "go_slice", "go_string", "go_std", "go_json_v1_stream")} <= physical["chain"].keys(), "incomplete qualified native test source chain")
+            need(len(physical["chain"]) == 8 and {f"src/{s}.rs" for s in ("lib", "go_io", "go_example",
+                 "go_slice", "go_string", "go_json_v1_stream")} <= physical["chain"].keys(), "incomplete qualified native test source chain")
             for path, sha in physical["chain"].items():
                 need(digest(select(label, "generated", *path.split("/"))) == sha, "physical source link differs")
             need(select(label, "go-selected.exit-status") == b"0\n" and

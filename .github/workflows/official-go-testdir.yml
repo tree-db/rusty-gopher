@@ -1242,7 +1242,7 @@ jobs:
           fi
           exit "$rc"
       - name: Archive bounded stock io.ExampleReadAtLeast and cursor evidence
-        if: ${{ !cancelled() && steps.qualify_stock_io_read_at_least.outputs.retention == '0' }}
+        if: ${{ !cancelled() && (steps.qualify_stock_io_read_at_least.outcome == 'success' || steps.qualify_stock_io_read_at_least.outcome == 'failure') && format('{0}', steps.qualify_stock_io_read_at_least.outputs.retention) == '0' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: official-stock-io-read-at-least-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
@@ -1325,7 +1325,7 @@ jobs:
           fi
           exit "$rc"
       - name: Archive bounded stock-bufio-available-buffer evidence
-        if: ${{ !cancelled() && steps.qualify_stock_bufio_available_buffer.outputs.retention == '0' }}
+        if: ${{ !cancelled() && (steps.qualify_stock_bufio_available_buffer.outcome == 'success' || steps.qualify_stock_bufio_available_buffer.outcome == 'failure') && format('{0}', steps.qualify_stock_bufio_available_buffer.outputs.retention) == '0' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: official-stock-bufio-available-buffer-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
@@ -1409,7 +1409,7 @@ jobs:
           fi
           exit "$rc"
       - name: Archive bounded stock-io-example-pipe evidence
-        if: ${{ !cancelled() && steps.qualify_stock_io_example_pipe.outputs.retention == '0' }}
+        if: ${{ !cancelled() && (steps.qualify_stock_io_example_pipe.outcome == 'success' || steps.qualify_stock_io_example_pipe.outcome == 'failure') && format('{0}', steps.qualify_stock_io_example_pipe.outputs.retention) == '0' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: official-stock-io-example-pipe-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
@@ -1441,8 +1441,8 @@ jobs:
             "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
           [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
           cat >"$evidence/HELPERS.sha256" <<'PINS'
-          8a56089998212718bde9962493957205f1f3ed921f4658b7c2b38b88405e4d54  scripts/verify/verify-stock-json-v1-record-stream.py
-          e7c2d0ca7f1bc4f2cdd28d0f03677cee126b4ed1cd021370066f7b4b33196992  scripts/verify/retain-stock-json-v1-record-stream.py
+          63eeca518862c560069a33f47caa77d78b358aa01681c948565ffef2b043434a  scripts/verify/verify-stock-json-v1-record-stream.py
+          0959294a32654cbe802f1cde13c10dd6ac122c4d44311f7bdc67e30cb8db6777  scripts/verify/retain-stock-json-v1-record-stream.py
           3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
           c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
           8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
@@ -1493,7 +1493,7 @@ jobs:
           fi
           exit "$rc"
       - name: Archive bounded stock-json-v1-record-stream evidence
-        if: ${{ !cancelled() && steps.qualify_stock_json_v1_record_stream.outputs.retention == '0' }}
+        if: ${{ !cancelled() && (steps.qualify_stock_json_v1_record_stream.outcome == 'success' || steps.qualify_stock_json_v1_record_stream.outcome == 'failure') && format('{0}', steps.qualify_stock_json_v1_record_stream.outputs.retention) == '0' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: official-stock-json-v1-record-stream-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}

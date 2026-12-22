@@ -1,9 +1,15 @@
 # Only independently reviewed original command Git blobs in source-index.json.
 # Format: profile lesson. Exact raw transcripts, so excludes map iteration,
 # pointers/addresses, clock and RNG, filesystem/OS/network, and all test roots.
+# Schedule-independent joined/channel rows perform only finite owned work and have no outside effects.
 default arrays
+default atomic-counters
 default base64-encoding
+default channel-buffering
+default channel-directions
+default channels
 default closures
+default constants
 default custom-errors
 default enums
 default errors
@@ -17,7 +23,10 @@ default interfaces
 default maps
 default methods
 default multiple-return-values
+default mutexes
+default non-blocking-channel-operations
 default number-parsing
+default range-over-channels
 default range-over-iterators
 default recover
 default recursion

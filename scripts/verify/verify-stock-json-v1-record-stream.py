@@ -124,11 +124,12 @@ def prove_v1_chain(frozen, name, root, source, capture_want):
         other = re.fullmatch(rb"(?:pub(?:\(crate\))? )?mod (go_[a-z0-9_]+);", extra)
         require(other and ("src", other[1].decode() + ".rs") in frozen, "unrelated entry code")
     native = frozen[("src", "go_json_v1_stream.rs")]
-    grammar = frozen[("src", "go_std.rs")]
+    require(("src", "go_std.rs") not in frozen, "private v1 grammar leaked into go_std")
     require(b"self.input.read(window.clone())" in native and b"json_value_end(bytes)" in native and
             b"self.bytes.drain(..self.used);" in native and b"self.go_capacity * 2 + 512" in native and
-            b"json_value_end(b)" in grammar and b"Done => return Some(previous_end)" in grammar,
-            "missing actual refill, retained cursor, or shared v1 grammar")
+            b"fn json_value_end(b: &[u8]) -> Option<usize>" in native and
+            b"Done => return Some(previous_end)" in native,
+            "missing actual refill, retained cursor, or private v1 grammar")
     plan = json.loads(frozen[("go2rust-json-v1-records-profile.json",)])
     require(plan == {"feature": FEATURE, "go_source_sha256": {
         key: val for key, val in PINS.items() if key != "encoding/json/example_test.go"
@@ -137,7 +138,7 @@ def prove_v1_chain(frozen, name, root, source, capture_want):
     require([(r["kind"], r["name"], r["go"]) for r in selected["roots"] if r["selected"]] ==
             [("example", root, "example_test.go")], "wrong selected original scope")
     chain = (root_file, root_group, test_path, Path("src/go_io.rs"), Path("src/go_example.rs"),
-             Path("src/go_slice.rs"), Path("src/go_string.rs"), Path("src/go_std.rs"), Path("src/go_json_v1_stream.rs"))
+             Path("src/go_slice.rs"), Path("src/go_string.rs"), Path("src/go_json_v1_stream.rs"))
     return chain, test_root, aliases
 
 

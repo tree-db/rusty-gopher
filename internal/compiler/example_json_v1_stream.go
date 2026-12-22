@@ -370,7 +370,6 @@ func jsonV1ProveOrdinaryRecords(source string, names []string) bool {
 func (e Emitter) emitJSONV1RecordExample(plan *jsonV1RecordExample, ex testExample) string {
 	e.example = true
 	e.markStreamIO(stringReader)
-	e.c.usesStd = true
 	e.c.usesJSONV1Records = true
 	err := e.object(plan.err, plan.err.Name())
 	fatal := e.exampleFatal(plan.fatal)
