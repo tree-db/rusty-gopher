@@ -38,28 +38,33 @@ ROOT = "ExampleReverse"
 GOLDEN = b"[VERA Bob alice]"
 ADAPTER = "slices.Reverse (selected example, live exact []string window)"
 CONTROL = b"""package slices_test
-import ("fmt"; invert "slices")
+
+import (
+	"fmt"
+	invert "slices"
+)
+
 func Example() {
-    backing := []string{"L", "repeat", "two words", "", "repeat", "R"}
-    view := backing[1:5:5]
-    makeView := func(x []string) []string { x[0] = x[0] + "!"; return x[1:5:5] }
-    invert.Reverse(makeView(backing))
-    fmt.Println(backing)
-    fmt.Println(view)
-    invert.Reverse(view)
-    fmt.Println(backing)
-    var missing []string
-    invert.Reverse(missing)
-    fmt.Println(missing)
-    empty := backing[2:2:2]
-    invert.Reverse(empty)
-    fmt.Println(empty)
-    // Output:
-    // [L! repeat  two words repeat R]
-    // [repeat  two words repeat]
-    // [L! repeat two words  repeat R]
-    // []
-    // []
+	backing := []string{"L", "repeat", "two words", "", "repeat", "R"}
+	view := backing[1:5:5]
+	makeView := func(x []string) []string { x[0] = x[0] + "!"; return x[1:5:5] }
+	invert.Reverse(makeView(backing))
+	fmt.Println(backing)
+	fmt.Println(view)
+	invert.Reverse(view)
+	fmt.Println(backing)
+	var missing []string
+	invert.Reverse(missing)
+	fmt.Println(missing)
+	empty := backing[2:2:2]
+	invert.Reverse(empty)
+	fmt.Println(empty)
+	// Output:
+	// [L! repeat  two words repeat R]
+	// [repeat  two words repeat]
+	// [L! repeat two words  repeat R]
+	// []
+	// []
 }
 """
 CONTROL_GOLDEN = b"[L! repeat  two words repeat R]\n[repeat  two words repeat]\n[L! repeat two words  repeat R]\n[]\n[]"
@@ -164,6 +169,67 @@ def verify(work, record, capture, cli, go, host, rust, direct, label, source, ra
         run_rust(work, record / profile, capture, label, profile, rust, direct, archive, frozen, paths, aliases, name)
 
 
+def boundary_controls(work, record, cli, go, host, rust, direct):
+    record.mkdir()
+    prefix = b'package slices_test\nimport ("fmt"; "slices")\nfunc Example() {\n'
+    end = b'\n// Output:\n// placeholder\n}\n'
+    cases = {
+        "function-value": b'a:=[]string{"a"}; f:=slices.Reverse[[]string]; f(a); fmt.Println(a)',
+        "named-slice": b'type names []string; a:=names{"a"}; slices.Reverse(a); fmt.Println(a)',
+        "int-slice": b'a:=[]int{1}; slices.Reverse(a); fmt.Println(a)',
+        "multiple-print": b'a:=[]string{"a"}; slices.Reverse(a); fmt.Println(a,a)',
+        "print-expression": b'a:=[]string{"a"}; slices.Reverse(a); fmt.Println(a[:])',
+        "unrelated-print": b'_ = slices.Contains([]int{1},1); a:=[]string{"a"}; fmt.Println(a)',
+        "raw-byte-oracle": br'a:=[]string{"a b","","\xff"}; slices.Reverse(a); fmt.Println(a)',
+    }
+    for label, body in cases.items():
+        src = work / ("bounds-" + label)
+        src.mkdir()
+        (src / "go.mod").write_text("module example.invalid/reverse-boundary\n\ngo 1.26.3\n")
+        (src / "stock.go").write_bytes(STUB)
+        (src / "control_test.go").write_bytes(prefix + body + end)
+        ev = record / label
+        ev.mkdir()
+        def run(key, args, cwd, env):
+            proc = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=90)
+            (ev / (key + ".stdout")).write_bytes(proc.stdout)
+            (ev / (key + ".stderr")).write_bytes(proc.stderr)
+            (ev / (key + ".status")).write_text(str(proc.returncode) + "\n")
+            return proc
+        gobin = work / (label + "-go")
+        assert run("go-build", [go, "test", "-c", "-o", gobin, "."], src, host).returncode == 0
+        trans = work / (label + "-rs")
+        q = run("translate", [cli, "translate", "--source", src, "--package", ".", "--tests", "examples",
+                              "--example-root", "Example", "--postprocess", "none", "--out", trans], work, host)
+        if label != "raw-byte-oracle":
+            assert q.returncode == 2 and not trans.exists(), (label, q.stderr)
+            diag = json.loads(q.stderr)
+            assert diag["code"] == "unsupported" and diag["path"] == "control_test.go" and diag["line"] == 4, diag
+            assert diag["detail"] in {
+                "generic function values are not lowered", "non-scalar or named type: []string",
+                "only local var declarations",
+            }, diag
+            continue
+        assert q.returncode == 0, q.stderr
+        # An intentionally wrong, valid-UTF8 golden exposes the actual captured bytes
+        # in each harness. It is not an additional passing official test.
+        native = run("go-run", [gobin, "-test.run", "^Example$", "-test.v"], work, direct)
+        want = b"[\xff  a b]"
+        assert native.returncode == 1 and b"got:\n" + want + b"\nwant:\nplaceholder" in native.stdout
+        gobin.unlink()
+        shutil.rmtree(src)
+        for profile in ("debug", "release"):
+            target = work / ("bytes-" + profile)
+            built = run("cargo-" + profile, ["cargo", "test", "--lib", "--no-run", "--locked", "--offline",
+                        "--message-format=json", "--target-dir", target] + (["--release"] if profile == "release" else []),
+                        trans, rust)
+            assert built.returncode == 0
+            [exe] = [v["executable"] for v in map(json.loads, built.stdout.splitlines()) if v.get("executable")]
+            proc = run("rust-" + profile, [exe, "--nocapture"], work, direct)
+            assert proc.returncode != 0 and b"Go Example stdout differs" in proc.stderr
+            assert ("left: " + str(list(want))).encode() in proc.stderr, proc.stderr
+
+
 def main():
     argp = argparse.ArgumentParser(description=__doc__)
     argp.add_argument("--binary", type=Path, required=True)
@@ -218,6 +284,7 @@ def main():
                Path(SOURCE).name, stock[SOURCE], MODULE, ROOT, GOLDEN, 1)
         verify(work, out / "authored", capture, cli, go, host, rust, direct, "authored",
                "reverse_control_test.go", CONTROL, MODULE + "-control", "Example", CONTROL_GOLDEN, 5)
+        boundary_controls(work, out / "boundaries", cli, go, host, rust, direct)
 
 
 if __name__ == "__main__":

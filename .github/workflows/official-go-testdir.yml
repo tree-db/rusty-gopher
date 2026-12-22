@@ -54,6 +54,7 @@ on:
       - 'scripts/verify/verify-stock-sort-search-ints.py'
       - 'scripts/verify/verify-stock-slices-collect.py'
       - 'scripts/verify/verify-stock-slices-signed-example.py'
+      - 'scripts/verify/verify-stock-slices-reverse.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -92,6 +93,7 @@ jobs:
           RG_TEST_NATIVE_DEP_INFO=1 python3 -IB audits/go-testdir-run/test_run.py
           python3 -IB audits/go-testdir-run/test_expect.py
           failed=0
+          python3 -IB scripts/verify/verify-stock-slices-reverse.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slices-reverse" || failed=1
           bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
           python3 -IB scripts/verify/official-utf/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/utf-first" || failed=1
           bash scripts/verify/verify-lexical-integer-ranges.sh "$RUNNER_TEMP/go2rust" || failed=1
