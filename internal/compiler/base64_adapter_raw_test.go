@@ -184,6 +184,10 @@ func shadow(s string) int {
 				stockBase64: tc.base64, stockStringByte: tc.ascii}
 			c.collectBase64Calls()
 			c.collectASCIIIndexRuneGraph()
+			e := Emitter{c: c, p: p}
+			if e.needsNativeOrderFence() != (tc.feature != "") {
+				t.Fatalf("wrong native operand-order guard: %q", tc.feature)
+			}
 			if c.searchPrimitives != 0 || len(c.base64Calls) != 0 || c.stockByteBuiltinGraph() != tc.feature {
 				t.Fatalf("wrong guard before emission: %q", c.stockByteBuiltinGraph())
 			}
@@ -214,6 +218,73 @@ func shadow(s string) int {
 			if builtin != 1 || shadow != 1 {
 				t.Fatalf("expected distinct typed builtin and local callable: %d/%d", builtin, shadow)
 			}
+		})
+	}
+}
+
+func TestStockASCIIIndexRuneOrdersSiblingsBeforeEmission(t *testing.T) {
+	fs, p := typedRawBase64Sample(t, `package sample
+import scan "strings"
+
+var observations int
+
+func label() string {
+	observations++
+	return "sample x text"
+}
+
+func merge(a, b int) int { return a + b }
+
+func probe() int {
+	return merge(20/4, scan.IndexRune(label(), 'x'))
+}
+`)
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}, stockStringByte: true}
+	c.collectASCIIIndexRuneGraph()
+	e := Emitter{c: c, p: p}
+	if c.base64Graph() || c.searchPrimitives != 0 || c.stockByteBuiltinGraph() != asciiIndexRuneFeature ||
+		!e.needsNativeOrderFence() {
+		t.Fatal("standalone stock ASCII graph did not enable native ordering before emission")
+	}
+	decl := p.Files[0].Decls[len(p.Files[0].Decls)-1].(*ast.FuncDecl)
+	body := decl.Body
+	call := body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
+	ratio := call.Args[0].(*ast.BinaryExpr)
+	// The unchanged, safe folded division is not rejected by either guard.
+	e.checkMapOrder(body)
+	e.checkNamedPanicCall(call)
+
+	// Exercise the conservative case only in compiler-owned metadata. The
+	// sample divides by the literal 4 and is never translated or executed.
+	for _, expr := range []ast.Expr{ratio, ratio.Y} {
+		fact := p.Info.Types[expr]
+		if fact.Value == nil {
+			t.Fatal("expected Go to fold the paired safe operands")
+		}
+		fact.Value = nil
+		p.Info.Types[expr] = fact
+	}
+	if e.goOperandOrder(ratio).freeTrap != ratio || !e.goOperandOrder(call.Args[1]).call {
+		t.Fatal("control does not reach the ordinary sibling-order hazard check")
+	}
+	pos := fs.Position(ratio.Pos())
+	for _, check := range []struct {
+		name, detail string
+		fn           func()
+	}{
+		{"map sibling, no Base64", asciiIndexRuneFeature + " graph mixes calls with potentially trapping operands",
+			func() { e.checkMapOrder(body) }},
+		{"call fence, no Base64", "ordinary call mixes calls with potentially trapping operands",
+			func() { e.checkNamedPanicCall(call) }},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			defer func() {
+				r, ok := recover().(Reject)
+				if !ok || r.Code != "unsupported" || r.Detail != check.detail || r.Line != pos.Line || r.Column != pos.Column {
+					t.Fatalf("wanted the existing order diagnostic at the same operand, got %#v", r)
+				}
+			}()
+			check.fn()
 		})
 	}
 }
