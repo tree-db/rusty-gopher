@@ -179,6 +179,44 @@ def direct(exe, env, work, proof, role, kind):
     return {"status": 0, "stderr_bytes": 0, "stdout_sha256": sha(result.stdout), "regular_fd_end": cursor}
 
 
+def typed_status_identity(cargo, rust, runner, clone, work, proof, frozen, chain, aliases):
+    # A compiler-owned data-only Rust unit, not an adverse JSON/file run.
+    # It exercises the pointer stored by the shared status ledger directly.
+    target = work / "identity-fresh-target"
+    require(not target.exists(), "identity harness target was already used")
+    log = capture([cargo, "test", "--no-run", "--bin", "go2rust-output", "--offline", "--locked",
+                   "--message-format=json"], clone, rust | {"CARGO_TARGET_DIR": str(target)},
+                  proof, "identity-build")
+    rows = [json.loads(line) for line in log.splitlines() if line]
+    require([r["success"] for r in rows if r["reason"] == "build-finished"] == [True],
+            "identity binary did not build exactly once")
+    hit = [r for r in rows if r["reason"] == "compiler-artifact" and r.get("executable")]
+    require(len(hit) == 1, "exact identity binary missing")
+    row = hit[0]
+    exe = Path(row["executable"])
+    require(row["fresh"] is False and row["profile"]["test"] is True and
+            row["target"]["kind"] == ["bin"] and row["target"]["name"] == "go2rust-output" and
+            row["target"]["src_path"] == str(clone / "src" / "main.rs") and
+            row["manifest_path"] == str(clone / "Cargo.toml") and exe.parent == target / "debug" / "deps" and
+            re.fullmatch(r"go2rust_output-[0-9a-f]+", exe.name) and
+            exe.is_file() and not exe.is_symlink() and exe.resolve(strict=True) == exe,
+            "identity binary is not bound to frozen native source")
+    dep = BASE["regular_dep_info"](exe.with_suffix(".d"))
+    BASE["lexical_linked_inputs"](dep, exe, frozen, aliases, chain)
+    (proof / "identity.rustc-dep-info").write_bytes(dep)
+    name = "go_json_v1_stream::live_window::typed_status_tests::shared_status_identity_and_offset"
+    listing = capture([exe, "--list", "--format", "terse"], work / "run", runner, proof,
+                      "identity-list", direct=True).decode().splitlines()
+    require(listing in ([name + ": test"], [name + ": test", "", "1 test, 0 benchmarks"]),
+            "expected exactly the requested data-only unit")
+    report = capture([exe, "--exact", name, "--test-threads", "1", "--nocapture"],
+                     work / "run", runner, proof, "identity-direct", direct=True)
+    require(b"1 passed; 0 failed" in report and
+            re.findall(rb"(?m)^test (.+) \.\.\. ok$", report) == [name.encode()],
+            "typed status pointer identity/offset did not qualify exactly")
+    return {"root": name, "status": 0, "stderr_bytes": 0, "linked_dep_info_sha256": sha(dep)}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("compiler", type=Path)
@@ -238,6 +276,7 @@ def main():
     go_rows = {k: direct(exe, go, work, proof, "go-direct", k) for k in STREAMS}
     exe.unlink()
     rows = {}
+    identity = None
     for profile in ("debug", "release"):
         clone, target = work / f"{profile}-private", work / f"{profile}-fresh-target"
         archive_project(clone, frozen)
@@ -250,6 +289,8 @@ def main():
             (proof / f"{profile}.rustc-dep-info").write_bytes(dep)
             rows[profile] = {"dep_info_sha256": sha(dep), "streams": {
                 k: direct(out_exe, runner, work, proof, profile + "-direct", k) for k in STREAMS}}
+            if profile == "debug":
+                identity = typed_status_identity(cargo, rust, runner, clone, work, proof, frozen, chain, aliases)
         finally:
             require(read_project(clone) == frozen and read_project(snapshot) == frozen,
                     "linked Rust source changed")
@@ -257,7 +298,8 @@ def main():
     require(sha(cli.read_bytes()) == digest, "translator changed during qualification")
     receipt = {"scope": "authored real process stdin pipe and redirected regular fd; no Go os.Open or unchanged GoJQ",
                "compiler_sha256": digest, "source_sha256": SRC_SHA, "go_flags": GO_HEAP,
-               "go": go_rows, "rust": rows, "input_pins": STREAM_PINS}
+               "go": go_rows, "rust": rows, "input_pins": STREAM_PINS,
+               "typed_status_identity": identity}
     jwrite(proof / "receipt.json", receipt)
     print(json.dumps(receipt, sort_keys=True))
 

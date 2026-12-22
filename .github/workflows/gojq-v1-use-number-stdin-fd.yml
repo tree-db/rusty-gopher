@@ -44,7 +44,7 @@ jobs:
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=real authored protocol on stdin pipe and redirected regular-file fd; no unchanged GoJQ\n' \
             "$rev" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$root/PROVENANCE.txt"
           cat >"$root/HELPERS.sha256" <<'PINS'
-          62c6bea44833a55c16843f6731fad767685ba2b3c065da123d89921aac8a4665  scripts/verify/verify-gojq-v1-use-number-stdin-fd.py
+          b9855ea00db43c1803360a4eb42c5b91b0493f190133ad939271802af06dc2f3  scripts/verify/verify-gojq-v1-use-number-stdin-fd.py
           3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
           8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
           f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py

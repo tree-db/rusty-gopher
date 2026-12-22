@@ -10,7 +10,7 @@ pub(super) enum End {
     Eof,
     UnexpectedEof,
     Io(GError),
-    Syntax { offset: i64, byte: u8, reason: Reason },
+    Syntax(GError),
 }
 
 pub(super) struct FrameReader {
@@ -63,7 +63,8 @@ impl FrameReader {
                     Step::EndBeforeByte => return Ok(self.take(i)),
                     Step::Syntax(reason) => {
                         let offset = self.discarded + (i as i64) + 1;
-                        return self.stop(End::Syntax { offset, byte, reason });
+                        let e = SyntaxError::from_scanner(offset, byte, reason);
+                        return self.stop(End::Syntax(crate::go_error::new_json_syntax(e)));
                     }
                 }
             }
@@ -336,6 +337,44 @@ fn quote_character(out: &mut Vec<u8>, byte: u8) {
     }
 }
 
+
+#[cfg(test)]
+mod typed_status_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn shared_status_identity_and_offset() {
+        // Pure typed status ledger: create a normal named error object
+        // as metadata. No invalid JSON, process or OS failure is used.
+        let reads = Rc::new(Cell::new(0));
+        let observed = reads.clone();
+        let src = Reader::from_fn(move |_| {
+            observed.set(observed.get() + 1);
+            (0, crate::go_io::eof())
+        });
+        let syntax = SyntaxError(Rc::new(SyntaxFields {
+            offset: Ptr::new(17),
+            message: Str::new(b"ordinary named metadata"),
+        }));
+        let mut reader = FrameReader::new(src);
+        let first: Result<(), End> =
+            reader.stop(End::Syntax(crate::go_error::new_json_syntax(syntax)));
+        let Err(End::Syntax(first)) = first else { panic!("unavailable initial named status") };
+        let (first_ptr, known) = crate::go_error::as_json_v1_syntax(&first);
+        assert!(known);
+        first_ptr.expect("original status pointer").offset_slot().with_mut(|x| *x = 23);
+        for _ in 0..2 {
+            let Err(End::Syntax(next)) = reader.next(crate::go_io::is_eof) else {
+                panic!("sticky typed status was lost");
+            };
+            assert!(crate::go_error::error_eq(&first, &next));
+            let (held, known) = crate::go_error::as_json_v1_syntax(&next);
+            assert!(known && held.expect("shared status pointer").offset() == 23);
+        }
+        assert_eq!(reads.get(), 0);
+    }
+}
 }
 
 pub(crate) use live_window::SyntaxError;
@@ -354,8 +393,7 @@ impl NumberedWindow {
                 Err(live_window::End::Eof) => Ok(None),
                 Err(live_window::End::UnexpectedEof) => Err(unexpected_eof()),
                 Err(live_window::End::Io(e)) => Err(e),
-                Err(live_window::End::Syntax {offset, byte, reason}) =>
-                    Err(crate::go_error::new_json_syntax(SyntaxError::from_scanner(offset,byte,reason))),
+                Err(live_window::End::Syntax(error)) => Err(error),
             },
         }
     }
