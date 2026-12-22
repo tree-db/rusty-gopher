@@ -622,6 +622,7 @@ func (c *Compiler) collectGenericCalls() {
 			}
 		}
 	}
+	c.collectClosedBinaryNamedReturns(decls)
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		for _, file := range p.Files {
@@ -932,7 +933,8 @@ func (c *Compiler) collectGenericCalls() {
 						}
 					}
 					if id, ok := n.(*ast.Ident); ok {
-						if _, ok := p.Info.Instances[id]; ok && !direct[id] {
+						if _, ok := p.Info.Instances[id]; ok && !direct[id] &&
+							(c.closedBinaryNamed == nil || !c.closedBinaryNamed.referenceIDs[id]) {
 							if _, ok := p.Info.Uses[id].(*types.Func); ok {
 								c.bad(id.Pos(), "unsupported", "generic function values are not lowered")
 							}

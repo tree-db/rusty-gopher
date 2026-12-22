@@ -13,8 +13,10 @@ const nativeStdinLinesFeature = "closed stock stdin ScanLines"
 
 type nativeStdinLinesPlan struct {
 	main    *ast.FuncDecl
+	start   *ast.CallExpr
 	imports map[*ast.ImportSpec]bool
 	body    string
+	upper   bool
 }
 
 type nativeStdinLineEmitter struct {
@@ -24,6 +26,17 @@ type nativeStdinLineEmitter struct {
 	locals  map[*types.Var]string
 	b       strings.Builder
 	upper   bool
+}
+
+func (e *nativeStdinLineEmitter) binding(v *types.Var, legacy string) string {
+	if e.c.rustLayout != nil {
+		return e.c.readableName(v, v.Name())
+	}
+	return legacy
+}
+
+func (e *nativeStdinLineEmitter) scannerBinding() string {
+	return e.binding(e.scanner, "_g_scanner")
 }
 
 func scannerExprCall(x ast.Expr) *ast.CallExpr {
@@ -74,7 +87,7 @@ func (e *nativeStdinLineEmitter) stringValue(x ast.Expr, inLoop bool, err *types
 	}
 	v := scannerVar(e.p, x, false)
 	if err != nil && v == err {
-		return "_g_scan_err.clone()"
+		return e.binding(err, "_g_scan_err") + ".clone()"
 	}
 	if !inLoop {
 		return ""
@@ -84,7 +97,7 @@ func (e *nativeStdinLineEmitter) stringValue(x ast.Expr, inLoop bool, err *types
 	}
 	if call, ok := x.(*ast.CallExpr); ok {
 		if e.method(call, "Text") {
-			return "_g_scanner.text()"
+			return e.scannerBinding() + ".text()"
 		}
 		if e.c.stringTransformCall(e.p, call) == stringUpper {
 			src := e.stringValue(call.Args[0], true, nil)
@@ -142,7 +155,7 @@ func (e *nativeStdinLineEmitter) scanLoop(n *ast.ForStmt) bool {
 		!e.method(scannerExprCall(n.Cond), "Scan") {
 		return false
 	}
-	e.b.WriteString("while _g_scanner.scan() {\n")
+	fmt.Fprintf(&e.b, "while %s.scan() {\n", e.scannerBinding())
 	for _, st := range n.Body.List {
 		switch x := st.(type) {
 		case *ast.AssignStmt:
@@ -154,7 +167,7 @@ func (e *nativeStdinLineEmitter) scanLoop(n *ast.ForStmt) bool {
 			if render == "" {
 				return false
 			}
-			slot := fmt.Sprintf("_g_line_%d", len(e.locals))
+			slot := e.binding(v, fmt.Sprintf("_g_line_%d", len(e.locals)))
 			e.locals[v] = slot
 			fmt.Fprintf(&e.b, "let %s = %s;\n", slot, render)
 		case *ast.ExprStmt:
@@ -203,7 +216,7 @@ func (e *nativeStdinLineEmitter) scanError(n *ast.IfStmt) bool {
 	if !ok || code < 0 || code > 255 {
 		return false
 	}
-	e.b.WriteString("if let Some(_g_scan_err) = _g_scanner.error() {\n")
+	fmt.Fprintf(&e.b, "if let Some(%s) = %s.error() {\n", e.binding(v, "_g_scan_err"), e.scannerBinding())
 	if !e.output(scannerExprCall(report.X), v) {
 		return false
 	}
@@ -211,93 +224,106 @@ func (e *nativeStdinLineEmitter) scanError(n *ast.IfStmt) bool {
 	return true
 }
 
-func (c *Compiler) collectNativeStdinLines() {
+// planNativeStdinLines accounts for the entire command without changing
+// compiler state. The readable gate can reuse exactly this typed proof;
+// the actual collector still enforces the pinned native runtime profile.
+func (c *Compiler) planNativeStdinLines() *nativeStdinLinesPlan {
 	if !c.stockScannerBufio || !c.stockProcessOS || !c.standardFmtErrors || len(c.pkgs) != 1 ||
 		c.pkgs["strings"] != nil || c.pkgs["bufio"] != nil || c.pkgs["os"] != nil || c.pkgs["fmt"] != nil {
-		return
+		return nil
 	}
 	for key, p := range c.pkgs {
 		if p.Name != "main" || p.ForTest != "" || c.testOnly[key] {
-			return
+			return nil
 		}
 		plan := &nativeStdinLinesPlan{imports: map[*ast.ImportSpec]bool{}}
 		for _, f := range p.Files {
 			if phys := c.fs.File(f.Pos()); phys == nil || strings.HasSuffix(phys.Name(), "_test.go") {
-				return
+				return nil
 			}
 			for _, comments := range f.Comments {
 				for _, comment := range comments.List {
 					if strings.HasPrefix(comment.Text, "//go:") {
-						return
+						return nil
 					}
 				}
 			}
 			for _, im := range f.Imports {
 				binding := testImportObject(p, im)
 				if binding == nil || binding.Name() == "_" || binding.Name() == "." {
-					return
+					return nil
 				}
 				switch binding.Imported().Path() {
 				case "fmt", "os", "bufio", "strings":
 					plan.imports[im] = true
 				default:
-					return
+					return nil
 				}
 			}
 			for _, d := range f.Decls {
 				switch n := d.(type) {
 				case *ast.GenDecl:
 					if n.Tok != token.IMPORT {
-						return
+						return nil
 					}
 				case *ast.FuncDecl:
 					if n.Name.Name != "main" || n.Body == nil || n.Recv != nil || plan.main != nil {
-						return
+						return nil
 					}
 					plan.main = n
 				default:
-					return
+					return nil
 				}
 			}
 		}
 		if plan.main == nil || len(plan.main.Body.List) < 2 || len(plan.main.Body.List) > 3 {
-			return
+			return nil
 		}
 		st := plan.main.Body.List
 		v, x := scannerDefine(p, st[0])
 		if v == nil {
-			return
+			return nil
 		}
 		start := scannerExprCall(x)
 		if start == nil || !terminalStockFunction(p, start, "bufio", "NewScanner") || len(start.Args) != 1 {
-			return
+			return nil
 		}
 		obj, name := exactFlagQualified(p, start.Args[0], "os")
 		if _, ok := obj.(*types.Var); !ok || name != "Stdin" {
-			return
+			return nil
 		}
 		e := nativeStdinLineEmitter{c: c, p: p, scanner: v, locals: map[*types.Var]string{}}
-		e.b.WriteString("pub fn g_main() {\nlet mut _g_scanner = crate::go_stdin_lines::Scanner::new();\n")
+		fmt.Fprintf(&e.b, "pub fn %s() {\nlet mut %s = crate::go_stdin_lines::Scanner::new();\n",
+			c.readableName(p.Info.Defs[plan.main.Name], plan.main.Name.Name), e.scannerBinding())
 		loop, _ := st[1].(*ast.ForStmt)
 		if !e.scanLoop(loop) {
-			return
+			return nil
 		}
 		if len(st) == 3 {
 			check, _ := st[2].(*ast.IfStmt)
 			if !e.scanError(check) {
-				return
+				return nil
 			}
 		}
-		if c.heapProfileName != "" || !c.literalNumericProfile() {
-			c.bad(start.Pos(), "unsupported", nativeStdinLinesFeature+" requires pinned Go1.26.3 Linux amd64-v1 with default append profile")
-		}
 		e.b.WriteString("}\n")
-		plan.body = e.b.String()
-		c.nativeStdinLines = plan
-		if e.upper {
-			c.usesStd, c.usesSlice = true, true
-			c.stringTransforms |= stringUpper
-		}
+		plan.start, plan.body, plan.upper = start, e.b.String(), e.upper
+		return plan
+	}
+	return nil
+}
+
+func (c *Compiler) collectNativeStdinLines() {
+	plan := c.planNativeStdinLines()
+	if plan == nil {
+		return
+	}
+	if c.heapProfileName != "" || !c.literalNumericProfile() {
+		c.bad(plan.start.Pos(), "unsupported", nativeStdinLinesFeature+" requires pinned Go1.26.3 Linux amd64-v1 with default append profile")
+	}
+	c.nativeStdinLines = plan
+	if plan.upper {
+		c.usesStd, c.usesSlice = true, true
+		c.stringTransforms |= stringUpper
 	}
 }
 
