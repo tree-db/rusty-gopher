@@ -100,8 +100,8 @@ func boundedSearch(divisor int) int {
 }
 
 func main() {
-    println(boundedSearch(2))
-    println(sort.Search(5, func(i int) bool { return i >= 3 }))
+    boundedSearch(2)
+    sort.Search(5, func(i int) bool { return i >= 3 })
 }
 """
 
