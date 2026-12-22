@@ -33,10 +33,11 @@ PINS = {
         1073, "c93f4c5660e09c4b833557ea3a3758a61b0cf9c0",
         "e791eb357ed009edd297206d62bd82089d77c67a38a40f86af44721b6b6180ed"),
 }
-ROOTS = {"TestReadString", "TestMultipleEOF", "TestForget", "TestForgetEmpty", "TestPeekEmpty", "TestPeek"}
+ROOTS = {"TestReadString", "TestMultipleEOF", "TestForget", "TestForgetEmpty",
+         "TestPeekEmpty", "TestPeek", "TestPeekLarge"}
 OMIT = {
     "TestBadRunes", "TestUnread", "TestUnreadEOF",
-    "TestForgetAfterUnread", "TestPeekLarge", "TestReadFails",
+    "TestForgetAfterUnread", "TestReadFails",
 }
 BENCH = {"BenchmarkRead16K", "BenchmarkReadForget16K", "BenchmarkReadRewind16K"}
 STD = {
@@ -302,6 +303,13 @@ def project_chain(frozen, generated):
             b"crate::go_string::append_test_scalar_rune_quote(" in test and
             b"fn append_test_scalar_rune_quote(" in frozen[("src", "go_string.rs")],
             "typed read, width and original rune diagnostics must all be genuinely emitted")
+    marker = b"fn g_TestPeekLarge() {\n"
+    require(test.count(marker) == 1, "missing single physically mapped original TestPeekLarge")
+    peek = test.split(marker, 1)[1].split(b"\n#[test]", 1)[0]
+    require(b"_g_deq_a.is_nil() == _g_deq_b.is_nil()" in peek and
+            b"_g_deq_a.with_values(" in peek and b"_g_deq_b.with_values(" in peek and
+            peek.count(b"crate::go_string::append_rune_fixture_quote(") == 2,
+            "original local []rune comparison and both preserved %q diagnostics not emitted")
     require(("/" + "/".join(REPEAT_FILE)).encode() in test and
             b"include_bytes!" in test and b"_g_external_string_g_bigString" in test,
             "dormant fixture was not preserved in the original physical Rust test file")
@@ -695,7 +703,7 @@ def main():
         "observable_quote_helper_control": diagnostic,
         "generated": inventory,
     })
-    print("Verified six unchanged ordinary buffruneio units in Go and Go-free Rust debug/release; "
+    print("Verified seven unchanged ordinary buffruneio units in Go and Go-free Rust debug/release; "
           "separate ordinary scalar-rune quote control matched Go.")
     boundary = not_original_rune_boundary(compiler, cargo, rust, runner, host, goroot, work, dest)
     write_json(dest / "rune-boundary-receipt.json", boundary)
