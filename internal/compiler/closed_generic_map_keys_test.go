@@ -21,6 +21,9 @@ import (
 )
 
 type definedMap map[string]int
+type definedStringMap map[string]string
+type definedIntMap map[int]int
+type namedKey string
 
 func RankCollected[M ~map[K]V, K cmp.Ordered, V any](table M) []K {
 	keys := TakeVisibleKeys(table)
@@ -36,12 +39,23 @@ func TakeVisibleKeys[M ~map[K]V, K cmp.Ordered, V any](table M) []K {
 	return keys
 }
 
-func examine(exact map[string]int, otherKey map[int]int, otherValue map[string]uint64, named definedMap) {
+func examine(exact map[string]int, otherKey map[int]int, otherValue map[string]uint64, named definedMap,
+	stringPair map[string]string, namedStrings definedStringMap, namedInts definedIntMap,
+	namedKeys map[namedKey]string, wrongPair map[int]string) {
 	_ = TakeVisibleKeys(exact)
 	_ = RankCollected(exact)
 	_ = TakeVisibleKeys(otherKey)
 	_ = TakeVisibleKeys(otherValue)
 	_ = TakeVisibleKeys[map[string]int, string, int](named)
+	_ = RankCollected(stringPair)
+	_ = RankCollected(otherKey)
+	_ = RankCollected[map[string]string, string, string](nil)
+	_ = RankCollected[map[int]int, int, int](nil)
+	_ = TakeVisibleKeys(stringPair)
+	_ = RankCollected[map[string]string, string, string](namedStrings)
+	_ = RankCollected[map[int]int, int, int](namedInts)
+	_ = RankCollected(namedKeys)
+	_ = RankCollected(wrongPair)
 }
 `
 	fset := token.NewFileSet()
@@ -132,13 +146,22 @@ func examine(exact map[string]int, otherKey map[int]int, otherValue map[string]u
 	calls := roots["examine"].Body.List
 	for index, tc := range []struct {
 		name string
-		want bool
+		want string
 	}{
-		{"exact_collector", true},
-		{"exact_wrapper", true},
-		{"wrong_key_type", false},
-		{"wrong_value_type", false},
-		{"defined_map_even_with_explicit_plain_parameters", false},
+		{"exact_collector", "map[string]int"},
+		{"exact_wrapper", "map[string]int"},
+		{"direct_unsorted_int_collector_still_refuses", ""},
+		{"wrong_value_type", ""},
+		{"defined_map_even_with_explicit_plain_parameters", ""},
+		{"ordered_string_pair", "map[string]string"},
+		{"ordered_int_pair", "map[int]int"},
+		{"typed_nil_string_pair", "map[string]string"},
+		{"typed_nil_int_pair", "map[int]int"},
+		{"direct_unsorted_string_pair_refuses", ""},
+		{"defined_string_map_even_with_explicit_plain_parameters", ""},
+		{"defined_int_map_even_with_explicit_plain_parameters", ""},
+		{"defined_key", ""},
+		{"wrong_ordered_pair", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCompiler()
@@ -158,7 +181,7 @@ func examine(exact map[string]int, otherKey map[int]int, otherValue map[string]u
 				c.bindClosedGenericMapKeys(p, call, all[fn], all, ins, true)
 				return nil
 			}()
-			if !tc.want {
+			if tc.want == "" {
 				diagnostic, ok := rejected.(Reject)
 				if !ok || diagnostic.Code != "unsupported" || !strings.HasPrefix(diagnostic.Detail, closedGenericMapKeysFeature) {
 					t.Fatalf("wrong concrete type did not reach the precise admission guard: %#v", rejected)
@@ -170,11 +193,14 @@ func examine(exact map[string]int, otherKey map[int]int, otherValue map[string]u
 				return
 			}
 			spec := c.genericCalls[call]
-			if rejected != nil || spec == nil || !spec.TestOnly || !c.closedGenericMapKeysOrder {
+			if rejected != nil || spec == nil || len(spec.TypeArgs) != 3 || spec.TypeArgs[0] != tc.want ||
+				!spec.TestOnly || !c.closedGenericMapKeysOrder || !types.Identical(spec.signature, ins.Type) {
 				t.Fatalf("exact typed call did not bind: %#v", rejected)
 			}
 			if fn == rankFn && (spec.mapKeysChild == nil || len(all[collectFn].specs) != 1 ||
-				sortedSpecs(all[collectFn])[0] != spec.mapKeysChild) {
+				sortedSpecs(all[collectFn])[0] != spec.mapKeysChild ||
+				!types.Identical(spec.signature, spec.mapKeysChild.signature) ||
+				spec.mapKeysChild.TypeArgs[0] != tc.want) {
 				t.Fatal("exact wrapper did not bind its collected specialization")
 			}
 		})

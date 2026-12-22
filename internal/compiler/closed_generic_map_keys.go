@@ -204,21 +204,33 @@ func (c *Compiler) collectClosedGenericMapKeys() {
 }
 
 // A declaration can be reusable Go source without granting a generic Rust
-// ABI. This pair specializes only when directly called with one concrete map.
+// ABI. Preserve the original direct string/int collector. The other concrete
+// pairs are only admitted at the proved sorted wrapper, which specializes
+// the source collector internally without admitting new unsorted calls.
 func (c *Compiler) bindClosedGenericMapKeys(p *Package, call *ast.CallExpr, d *genericDecl, all map[*types.Func]*genericDecl, ins types.Instance, testOnly bool) {
 	word, str := types.Typ[types.Int], types.Typ[types.String]
-	actual := []types.Type{types.NewMap(str, word), str, word}
-	out := types.NewSlice(str)
-	if len(call.Args) != 1 || call.Ellipsis.IsValid() || ins.TypeArgs.Len() != len(actual) {
+	if len(call.Args) != 1 || call.Ellipsis.IsValid() || ins.TypeArgs.Len() != 3 {
 		c.bad(call.Pos(), "unsupported", closedGenericMapKeysFeature+" requires one concrete map argument")
 	}
+	key, val := str, word
+	if plan := d.mapKeys; plan.child != nil && plan.sort != nil {
+		k, v := types.Unalias(ins.TypeArgs.At(1)), types.Unalias(ins.TypeArgs.At(2))
+		switch {
+		case types.Identical(k, str) && types.Identical(v, str):
+			val = str
+		case types.Identical(k, word) && types.Identical(v, word):
+			key = word
+		}
+	}
+	actual := []types.Type{types.NewMap(key, val), key, val}
+	out := types.NewSlice(key)
 	argType := p.Info.TypeOf(call.Args[0])
 	if argType == nil || (!types.Identical(types.Unalias(argType), actual[0]) && !types.Identical(argType, types.Typ[types.UntypedNil])) {
-		c.bad(call.Pos(), "unsupported", closedGenericMapKeysFeature+" requires an exact map[string]int argument")
+		c.bad(call.Pos(), "unsupported", closedGenericMapKeysFeature+" requires an exact "+actual[0].String()+" argument")
 	}
 	for i, t := range actual {
 		if !types.Identical(types.Unalias(ins.TypeArgs.At(i)), t) {
-			c.bad(call.Pos(), "unsupported", closedGenericMapKeysFeature+" requires exact string keys and int values")
+			c.bad(call.Pos(), "unsupported", closedGenericMapKeysFeature+" requires exact "+key.String()+" keys and "+val.String()+" values")
 		}
 	}
 	sig, _ := ins.Type.(*types.Signature)
@@ -227,7 +239,7 @@ func (c *Compiler) bindClosedGenericMapKeys(p *Package, call *ast.CallExpr, d *g
 		c.bad(call.Pos(), "unsupported", closedGenericMapKeysFeature+" lost its concrete signature")
 	}
 	bind := func(decl *genericDecl, sig *types.Signature) *genericSpec {
-		names := []string{"map[string]int", "string", "int"}
+		names := []string{actual[0].String(), actual[1].String(), actual[2].String()}
 		encoded, _ := json.Marshal([]any{decl.pkg.ImportPath, decl.node.Name.Name, names})
 		key := string(encoded)
 		spec := decl.specs[key]
@@ -243,20 +255,41 @@ func (c *Compiler) bindClosedGenericMapKeys(p *Package, call *ast.CallExpr, d *g
 		spec.TestOnly = spec.TestOnly && testOnly
 		return spec
 	}
-	spec := bind(d, sig)
+	var child *genericDecl
+	var childSig *types.Signature
 	if plan := d.mapKeys; plan.child != nil {
-		child := all[plan.child]
+		child = all[plan.child]
 		if child == nil || child.mapKeys == nil || child.mapKeys.appendKey == nil {
 			c.bad(call.Pos(), "unsupported", closedGenericMapKeysFeature+" lost its proved collector")
 		}
 		chosen, err := types.Instantiate(c.genericContext, child.origin, actual, true)
-		if err != nil {
+		childSig, _ = chosen.(*types.Signature)
+		if err != nil || childSig == nil || !types.Identical(childSig, sig) {
 			c.bad(call.Pos(), "unsupported", closedGenericMapKeysFeature+" could not specialize the collector")
 		}
-		spec.mapKeysChild = bind(child, chosen.(*types.Signature))
+	}
+	spec := bind(d, sig)
+	if child != nil {
+		spec.mapKeysChild = bind(child, childSig)
 	}
 	c.genericCalls[call] = spec
 	c.closedGenericMapKeysOrder = true
+}
+
+func closedGenericKeySlice(t types.Type) *types.Basic {
+	t = types.Unalias(t)
+	s, _ := t.(*types.Slice)
+	if s == nil {
+		return nil
+	}
+	switch {
+	case types.Identical(s.Elem(), types.Typ[types.String]):
+		return types.Typ[types.String]
+	case types.Identical(s.Elem(), types.Typ[types.Int]):
+		return types.Typ[types.Int]
+	default:
+		return nil
+	}
 }
 
 // Normal function emission consumes the original typed loop, make and
@@ -273,19 +306,21 @@ func (e Emitter) emitClosedGenericMapKeysCall(n *ast.CallExpr) (string, bool) {
 			return e.emitGenericCall(n, e.mapKeysChild), true
 		case plan.sort:
 			t := e.p.Info.TypeOf(n.Args[0])
-			if !privateExactStringSlice(t) {
-				e.reject(n, closedGenericMapKeysFeature+" requires its exact fresh string slice")
+			key := closedGenericKeySlice(t)
+			if key == nil {
+				e.reject(n, closedGenericMapKeysFeature+" requires its exact fresh string or int slice")
 			}
-			return e.emitExactOrderedSliceSort(n, t, types.Typ[types.String]), true
+			return e.emitExactOrderedSliceSort(n, t, key), true
 		case plan.appendKey:
 			t := e.p.Info.TypeOf(n)
-			if !privateExactStringSlice(t) || e.sliceType(t, n) == nil {
-				e.reject(n, closedGenericMapKeysFeature+" requires its exact reserved string slice")
+			key := closedGenericKeySlice(t)
+			if key == nil || e.sliceType(t, n) == nil {
+				e.reject(n, closedGenericMapKeysFeature+" requires its exact reserved string or int slice")
 			}
 			e.checkSiblingTrapOrder(n.Args, closedGenericMapKeysFeature+" operands mix calls with potentially trapping operands")
 			e.c.usesClosedGenericMapKeys = true
 			return "{ let _g_map_key_slice = " + e.eval(n.Args[0], t) +
-				"; let _g_map_key = " + e.eval(n.Args[1], types.Typ[types.String]) +
+				"; let _g_map_key = " + e.eval(n.Args[1], key) +
 				"; let _g_map_key_pos = _g_map_key_slice.len() as usize;" +
 				" let _g_map_key_next = _g_map_key_slice.view(None, Some(_g_map_key_pos + 1), None);" +
 				" _g_map_key_next.set(_g_map_key_pos, _g_map_key); _g_map_key_next }", true
