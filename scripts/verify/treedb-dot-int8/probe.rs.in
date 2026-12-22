@@ -1,0 +1,26 @@
+use go2rust_output::{go_slice::Slice, p_e3207b5d24dfd87a::*};
+use std::io::{self, BufRead, Write};
+
+fn seq(n: i32, initial: i32, step: i32) -> Slice<i8> {
+    if n == -1 {
+        return Slice::default();
+    }
+    Slice::literal((0..n).map(|i| (initial + i * step) as i8).collect())
+}
+
+fn main() -> io::Result<()> {
+    assert_eq!(g_DotInt8Implementation().bytes(), b"scalar_portable");
+    assert!(!g_DotInt8OptimizedAvailable());
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let v: Vec<i32> = line?
+            .split_whitespace()
+            .map(|s| s.parse().unwrap())
+            .collect();
+        let [n, a, s, m, b, t] = v.as_slice() else {
+            panic!("bad case")
+        };
+        writeln!(out, "{}", g_DotInt8(seq(*n, *a, *s), seq(*m, *b, *t)))?;
+    }
+    out.flush()
+}

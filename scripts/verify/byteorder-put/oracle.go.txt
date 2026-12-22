@@ -1,0 +1,26 @@
+package main
+
+import (
+	"example.invalid/wire"
+	"fmt"
+)
+
+func panics(p []byte, little bool, word uint16) (caught bool) {
+	defer func() { caught = recover() != nil }()
+	wire.Put(p, little, word)
+	return
+}
+
+func main() {
+	for _, word := range []uint16{0, 0x1234, 0xff80, 0xffff} {
+		for _, little := range []bool{false, true} {
+			for n := 0; n <= 3; n++ {
+				b := []byte{0xa5, 0x11, 0x22, 0x33, 0x5a}
+				alias := b
+				p := b[1:1+n:4]
+				caught := panics(p, little, word)
+				fmt.Printf("%04x %t %d %t %x\n", word, little, n, caught, alias)
+			}
+		}
+	}
+}
