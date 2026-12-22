@@ -5,6 +5,7 @@ on:
       - 'audits/go-testdir-run/**'
       - 'audits/official-go/cohorts/value-semantics.*'
       - 'internal/compiler/**'
+      - 'scripts/verify/official-zero-array-copy/**'
       - 'scripts/verify/verify-official-go-three-followups.sh'
       - 'scripts/verify/official-utf/**'
       - 'scripts/verify/verify-lexical-integer-ranges.sh'
@@ -92,6 +93,7 @@ jobs:
           RG_TEST_NATIVE_DEP_INFO=1 python3 -IB audits/go-testdir-run/test_run.py
           python3 -IB audits/go-testdir-run/test_expect.py
           failed=0
+          python3 -IB scripts/verify/official-zero-array-copy/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/zero-array-copy" || failed=1
           bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
           python3 -IB scripts/verify/official-utf/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/utf-first" || failed=1
           bash scripts/verify/verify-lexical-integer-ranges.sh "$RUNNER_TEMP/go2rust" || failed=1

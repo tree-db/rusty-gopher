@@ -9,6 +9,7 @@ import (
 type localEmptyRecordArrays struct {
 	shape map[ast.Node]bool
 	units map[*ast.CompositeLit]bool
+	views map[*ast.ValueSpec]*types.Array
 }
 
 func emptyRecordArray(t types.Type) *types.Array {
@@ -53,7 +54,7 @@ func (e Emitter) planLocalEmptyRecordArrays(f *ast.BlockStmt) *localEmptyRecordA
 		unproved bool
 	}
 	owners := map[*types.Var]*owner{}
-	plan := &localEmptyRecordArrays{map[ast.Node]bool{}, map[*ast.CompositeLit]bool{}}
+	plan := &localEmptyRecordArrays{shape: map[ast.Node]bool{}, units: map[*ast.CompositeLit]bool{}, views: e.planLocalZeroArrayCopyViews(f)}
 	inspectBody := func(visit func(ast.Node)) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			if _, ok := n.(*ast.FuncLit); ok {
@@ -155,7 +156,7 @@ func (e Emitter) planLocalEmptyRecordArrays(f *ast.BlockStmt) *localEmptyRecordA
 			plan.units[lit] = true
 		}
 	}
-	if len(plan.shape) == 0 {
+	if len(plan.shape) == 0 && len(plan.views) == 0 {
 		return nil
 	}
 	return plan
