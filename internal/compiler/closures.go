@@ -102,6 +102,11 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 				direct[id] = true
 			}
 		case *ast.AssignStmt:
+			// This finite yield literal is consumed by the already checked
+			// selected Example's Collect lowering, not by a Rust closure.
+			if plan := e.c.exampleIntCollectBindings[x]; e.example && plan != nil && plan.producer == x {
+				return false
+			}
 			if e.c.privateIntSnapshotDecls[x] || e.scannerDelimiters != nil && e.scannerDelimiters.declarations[x] {
 				return false
 			}

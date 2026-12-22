@@ -23,6 +23,7 @@ type genericSpec struct {
 	sliceEndpoint bool
 	eagerPush *eagerPushCall
 	scalarPointer bool
+	finiteRecordCopy bool
 	Package    string   `json:"package"`
 	Function   string   `json:"function"`
 	TypeArgs   []string `json:"go_type_args"`
@@ -658,6 +659,10 @@ func (c *Compiler) collectGenericCalls() {
 					if call, ok := n.(*ast.CallExpr); ok {
 						if q := c.pushSequences; q != nil && q.ids[call] != nil {
 							direct[q.ids[call]] = true
+							return true
+						}
+						if id := c.exampleIntCollectCalls[call]; id != nil {
+							direct[id] = true
 							return true
 						}
 						if q := c.scopedIntYield; q != nil && q.collectIDs[call] != nil {

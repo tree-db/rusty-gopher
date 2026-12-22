@@ -260,12 +260,16 @@ func (m *mutableRecordPlan) planValueRecordMethod(p *Package, f *types.Func, fd 
 	}
 	is := func(x ast.Expr, field int) bool { return m.valueRecordField(p, x, recv, field) }
 	if len(fd.Body.List) == 1 && s.Params().Len() == 0 {
+		// An identical return expression can implicitly box a Go value
+		// into an interface. Specialize only the declared concrete ABI.
+		boolean := types.Typ[types.Bool]
 		switch ret := valueRecordReturn(fd.Body.List[0], out.Len()); {
-		case len(ret) == 2 && is(ret[0], m.value.payload) && is(ret[1], m.value.flag):
+		case len(ret) == 2 && types.Identical(out.At(0).Type(), t) &&
+			types.Identical(out.At(1).Type(), boolean) && is(ret[0], m.value.payload) && is(ret[1], m.value.flag):
 			return finiteValueBody{op: fvrPair}
-		case len(ret) == 1 && is(ret[0], m.value.payload):
+		case len(ret) == 1 && types.Identical(out.At(0).Type(), t) && is(ret[0], m.value.payload):
 			return finiteValueBody{op: fvrPayload}
-		case len(ret) == 1 && is(ret[0], m.value.flag):
+		case len(ret) == 1 && types.Identical(out.At(0).Type(), boolean) && is(ret[0], m.value.flag):
 			return finiteValueBody{op: fvrFlag}
 		}
 	}
@@ -276,7 +280,7 @@ func (m *mutableRecordPlan) planValueRecordMethod(p *Package, f *types.Func, fd 
 	switch s.Params().Len() {
 	case 1:
 		v := s.Params().At(0)
-		if types.Identical(v.Type(), t) && valueRecordVar(p, yes, recv) {
+		if types.Identical(out.At(0).Type(), recv.Type()) && types.Identical(v.Type(), t) && valueRecordVar(p, yes, recv) {
 			if factory := m.valueRecordSetCall(p, no, t, func(x ast.Expr) bool { return valueRecordVar(p, x, v) }); factory != nil {
 				return finiteValueBody{op: fvrFallback, factor: factory}
 			}

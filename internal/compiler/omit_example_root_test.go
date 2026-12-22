@@ -142,8 +142,7 @@ func TestExplicitExampleOmissionNeedsRegisteredUnreferencedRoot(t *testing.T) {
 	}{
 		{"unregistered", "", "not a runnable stdout Example", []string{"ExampleDocumentationOnly"}},
 		{"duplicate", "", "invalid or duplicate requested omitted Example", []string{"ExampleDrop", "ExampleDrop"}},
-		{"called", "func helper() { ExampleDrop() }
-", "retained code references skipped test root", []string{"ExampleDrop"}},
+		{"called", "func helper() { ExampleDrop() }", "retained code references skipped test root", []string{"ExampleDrop"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, p, _ := newExampleRootWitness(t, tc.source)

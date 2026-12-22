@@ -44,17 +44,28 @@ func (r Ticket[U]) Text() string {
 func TestFiniteValueRecordDecls(t *testing.T) {
 	const path = "example.com/finite"
 	for _, tc := range []struct {
-		label string
-		extra string
-		want bool
+		label, extra, from, to string
+		want                   bool
 	}{
-		{"by-value", "", true},
-		{"whole-method-set", "func (r Ticket[V]) Other() bool { b := r.ready; return b }", false},
-		{"pointer-receiver-not-this-plan", "func (r *Ticket[V]) Other() bool { return r.ready }", false},
-	}{
+		{label: "by-value", want: true},
+		{label: "whole-method-set", extra: "func (r Ticket[V]) Other() bool { b := r.ready; return b }"},
+		{label: "pointer-receiver-not-this-plan", extra: "func (r *Ticket[V]) Other() bool { return r.ready }"},
+		{label: "boxed-payload", from: "Data() U {", to: "Data() any {"},
+		{label: "boxed-flag", from: "Ready() bool {", to: "Ready() any {"},
+		{label: "boxed-first-pair-result", from: "Both() (U, bool) {", to: "Both() (any, bool) {"},
+		{label: "boxed-second-pair-result", from: "Both() (U, bool) {", to: "Both() (U, any) {"},
+		{label: "boxed-fallback-result", from: "Fallback(v U) Ticket[U] {", to: "Fallback(v U) any {"},
+	} {
 		t.Run(tc.label, func(t *testing.T) {
 			fset := token.NewFileSet()
-			f, err := parser.ParseFile(fset, "finite.go", finiteValueRecordExample+tc.extra, parser.SkipObjectResolution)
+			src := finiteValueRecordExample + tc.extra
+			if tc.from != "" {
+				if strings.Count(src, tc.from) != 1 {
+					t.Fatalf("missing unique result-type witness: %q", tc.from)
+				}
+				src = strings.Replace(src, tc.from, tc.to, 1)
+			}
+			f, err := parser.ParseFile(fset, "finite.go", src, parser.SkipObjectResolution)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -122,5 +133,80 @@ func TestFiniteValueRecordDecls(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFiniteValueCopyKeepsArgumentEffects(t *testing.T) {
+	const path = "example.com/finite_order"
+	const body = `
+func AtValue[T any](p *T) T {
+	if p == nil {
+		var zero T
+		return zero
+	}
+	return *p
+}
+
+var ticks int
+func nextText() string { ticks++; return "changed" }
+
+func ordinaryCompare() bool {
+	got := Filled("stored")
+	row := struct{ want string }{"expected"}
+	return got != Filled(row.want)
+}
+
+func compareWithCall() bool {
+	got := Filled("stored")
+	return got != Filled(nextText())
+}
+`
+	fs := token.NewFileSet()
+	f, err := parser.ParseFile(fs, "finite_order.go", finiteValueRecordExample+body, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{},
+		Defs: map[*ast.Ident]types.Object{}, Instances: map[*ast.Ident]types.Instance{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{}, Scopes: map[ast.Node]*types.Scope{},
+		Implicits: map[ast.Node]types.Object{},
+	}
+	cfg := types.Config{Importer: importer.ForCompiler(fs, "source", nil), Sizes: types.SizesFor("gc", "amd64")}
+	owner, err := cfg.Check(path, fs, []*ast.File{f}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Package{GoPackage: GoPackage{ImportPath: path, Name: "testpkg"}, Type: owner, Files: []*ast.File{f}, Info: info}
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{path: p}, genericContext: types.NewContext()}
+	c.collectMutableRecords()
+	c.collectGenericCalls()
+	if !c.scalarPointerHelperOrder {
+		t.Fatal("fixture did not exercise the inherited scalar-pointer sibling guard")
+	}
+	e := Emitter{c: c, p: p}
+	seen := 0
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || (fn.Name.Name != "ordinaryCompare" && fn.Name.Name != "compareWithCall") {
+			continue
+		}
+		seen++
+		ret := fn.Body.List[len(fn.Body.List)-1].(*ast.ReturnStmt)
+		comparison := ret.Results[0].(*ast.BinaryExpr)
+		call := comparison.Y.(*ast.CallExpr)
+		if lexical, effect := e.orderCallKind(call); !lexical || effect {
+			t.Fatal("copy constructor body must be a lexical, effect-free invocation")
+		}
+		withCall := fn.Name.Name == "compareWithCall"
+		if e.goOperandOrder(call).call != withCall {
+			t.Fatalf("constructor masked or fabricated its argument effect in %s", fn.Name.Name)
+		}
+		if !withCall {
+			e.checkMapOrder(fn.Body)
+		}
+	}
+	if seen != 2 {
+		t.Fatal("both ordinary comparisons must be inspected")
 	}
 }

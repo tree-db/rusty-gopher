@@ -176,8 +176,16 @@ func (c *Compiler) bindMutableCtor(call *ast.CallExpr, id *ast.Ident, d *generic
 	if arg == nil {
 		c.bad(id.Pos(), "unsupported", "generic mutable constructor currently supports only builtin int or string")
 	}
+	copyOnly := false
+	if m := d.mutable; m != nil && m.value != nil && s.Params().Len() == 1 {
+		fn, _ := d.pkg.Info.Defs[d.node.Name].(*types.Func)
+		// fvrSet checked the entire body: just a returned record literal
+		// with the scalar parameter and a constant flag. The original
+		// argument evaluation is still part of this lexical Go call.
+		copyOnly = fn != nil && m.value.bodies[fn.Origin()].op == fvrSet
+	}
 	c.genericCalls[call] = &genericSpec{
 		Package: d.pkg.ImportPath, Function: d.node.Name.Name, TypeArgs: []string{arg.Name()},
-		Symbol: mutableCtorSymbol(name(d.node.Name.Name), arg), signature: s,
+		Symbol: mutableCtorSymbol(name(d.node.Name.Name), arg), signature: s, finiteRecordCopy: copyOnly,
 	}
 }
