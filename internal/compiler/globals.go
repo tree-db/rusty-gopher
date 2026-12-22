@@ -267,6 +267,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	if out, leaf, ok := e.unusedZeroTestBytes(v, s); ok {
 		return out, leaf, true
 	}
+	if data, ok := e.c.dormantSamePackageRepeats[v]; ok {
+		return e.emitExternalStringInit(v, data)
+	}
 	if data, ok := e.constantExternalRepeat(v, s); ok {
 		return e.emitExternalStringInit(v, data)
 	}
@@ -415,6 +418,12 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 				e.reject(lit, "public record table exceeds the 64 KiB native value storage bound")
 			}
 			leaf = "_g_exported_record_table_" + name(id.Name)
+			if e.c.closedRecordFieldTables[v] {
+				// The certified last-row offset must not depend on a publicly
+				// exposed handle's future writes outside the checked Go graph.
+				return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n",
+					leaf, e.valueType(t, s), e.eval(lit, t)), leaf + " as " + name(id.Name), true
+			}
 			return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(lit, t)), leaf + " as " + name(id.Name), false
 		}
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(lit, t)), reexport, true

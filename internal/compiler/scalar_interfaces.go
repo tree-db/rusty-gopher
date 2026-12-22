@@ -164,7 +164,19 @@ func (e Emitter) scalarInterfaceCall(n *ast.CallExpr, selector *ast.SelectorExpr
 	for i, x := range n.Args {
 		args[i] = e.eval(x, sig.Params().At(i).Type())
 	}
-	return "{ let _g_iface = " + e.eval(selector.X, nil) + "; _g_iface." + name(m.Obj().Name()) + "(" + strings.Join(args, ", ") + ") }"
+	var receiver string
+	if fresh := e.immediateFreshInterfaceCalls[n]; fresh != nil {
+		if fresh.selector != selector || fresh.selection != m || fresh.iface != p ||
+			fresh.cast != ast.Unparen(selector.X) {
+			e.reject(n, "fresh interface receiver lost its exact consumed conversion")
+		}
+		// Use the same pointer-preserving box as an implicit assignment.
+		// The exceptional explicit cast belongs to this method call only.
+		receiver = e.eval(fresh.address, p.goType)
+	} else {
+		receiver = e.eval(selector.X, nil)
+	}
+	return "{ let _g_iface = " + receiver + "; _g_iface." + name(m.Obj().Name()) + "(" + strings.Join(args, ", ") + ") }"
 }
 
 func (e Emitter) exactScalarInterfaceCall(n *ast.CallExpr) bool {

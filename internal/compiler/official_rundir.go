@@ -39,6 +39,10 @@ var officialRundirCases = map[string][][]rundirFile{
 		{{"a.go", "a", "test/a", "e03b6b9cc1a50d917e660cb17e2a118405d2294b7149d813777edf0675f73457"}},
 		{{"main.go", "main", "main", "f25b74bf7769696889244162a567ceefaa7c44e5dcaf9e2d908844b7ca0e3185"}},
 	},
+	"issue48462": {
+		{{"a.go", "a", "test/a", "5795d5bab59c51db78af4d1fbffdbf8a1dc844a3bfe71e7bef5a749d7d80c255"}},
+		{{"main.go", "main", "main", "ce31ad9e2e0b622a58d59af9ba084ec005bf71a64338db278edf08e4627eae74"}},
+	},
 	"issue49524": {
 		{{"a.go", "a", "test/a", "29e60fbe7a8a3af562e3fa73820c0a1b10e640f8984afb150cdac69a52c8fa05"}},
 		{{"main.go", "main", "main", "dae8eeee330285dc8d5adb114758cf11b8ff08a0a7bbcbe61c2670e740dffb44"}},
@@ -88,9 +92,10 @@ var officialRundirCases = map[string][][]rundirFile{
 type rundirFile struct{ name, pkg, id, digest string }
 
 func officialRundirStockImport(caseName, request string) bool {
-	// Only the byte-pinned mapper assertions need these two additional
-	// direct stock imports. Other source inventories keep the same roots.
-	return request == "fmt" || caseName == "mapimp" && (request == "reflect" || request == "strconv")
+	// Only the byte-pinned mapper and stable-slice assertions need extra
+	// stock imports. The typed collectors still check every actual use.
+	return request == "fmt" || caseName == "mapimp" && (request == "reflect" || request == "strconv") ||
+		caseName == "issue48462" && request == "reflect"
 }
 
 func rundirRead(path, digest string) []byte {
@@ -119,7 +124,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select aliasimp, dedup, factimp, issue48094, issue49524, issue50121b, issue50552, issue50598, issue51250a, mapimp, minimp, valimp, or structinit")
+		fail("official-rundir", "select aliasimp, dedup, factimp, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, mapimp, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {

@@ -59,6 +59,8 @@ type Compiler struct {
 	concreteIntDeepEqual *concreteIntDeepEqual
 	stringSliceSprintfCalls map[*ast.CallExpr]bool
 	usesStringSliceSprintf bool
+	intSliceSprintfCalls map[*ast.CallExpr]bool
+	usesIntSliceSprintf bool
 	parallelIntSliceRows map[*ast.AssignStmt]bool
 	zeroFieldWordMethods map[*types.Func]*zeroFieldWordMethod
 	zeroFieldWordGlobals map[*types.Var]*ast.CompositeLit
@@ -102,6 +104,7 @@ type Compiler struct {
 	privateIntSnapshotCalls map[*ast.ExprStmt]privateIntSnapshot
 	stockFreshFormatBytes bool
 	freshBufferFormats map[*ast.ExprStmt]freshBufferFormat
+	localBuilderFormats map[*ast.ExprStmt]localBuilderFormat
 	stockPathReturnReuse bool
 	usesPathDotReturnReuse bool
 	usesModernTimerDemo bool
@@ -176,6 +179,7 @@ type Compiler struct {
 	openScalarAPI map[*types.Func]*openScalarGeneric
 	openLiveSliceOrder bool
 	externalStringInitRows []GoPackage
+	dormantSamePackageRepeats map[*types.Var][]byte
 	pushSequences *pushSeqPlan
 	pushSeqListedPackages map[string][]GoPackage
 	openScalarUnstable map[*types.Var]bool
@@ -319,6 +323,7 @@ type Compiler struct {
 	standardOrderedSlices  bool
 	orderedSliceReadOrder  bool
 	orderedSliceCompareOrder bool
+	orderedSliceContainsOrder bool
 	orderedSliceCallees    map[*types.Func]bool
 	usesSortedSliceCheck   bool
 	usesSortedSliceComparator bool
@@ -326,6 +331,11 @@ type Compiler struct {
 	usesRecordSliceExtrema bool
 	usesOrderedSliceSearch bool
 	usesOrderedSliceCompare bool
+	usesOrderedSliceContains bool
+
+	closedGenericMapKeys      map[*types.Func]*closedGenericMapKeysDecl
+	closedGenericMapKeysOrder bool
+	usesClosedGenericMapKeys  bool
 
 	orderedIntSliceIndexCalls map[*ast.CallExpr]*types.Slice
 	usesOrderedIntSliceIndex  bool
@@ -383,6 +393,8 @@ type Compiler struct {
 	scalarCallableFactoryOrder bool
 	mappedCallbackOrder        bool
 	scalarPointerHelperOrder    bool
+	scalarPointerTestRows       map[*types.Struct]bool
+	scalarPointerTestRowFields  map[*ast.SelectorExpr]*types.Var
 	usesGenericScalarAddress    bool
 	scalarPointerOrder          bool
 
@@ -462,6 +474,7 @@ type Compiler struct {
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
 	usesNativeBufio      bool
+	usesBufferedReadRune bool
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
 	usesScannerFinalDelimiter bool
@@ -483,16 +496,21 @@ type Compiler struct {
 	usesLocalSortExtension bool
 	stringsCompareOrder bool
 	usesOrderedSort      bool
+	usesStockSortInts bool
 	usesSlicesEqual      bool
 	usesSlicesPredicate  bool
 	slicesDeleteFuncCalls map[*ast.CallExpr]*types.Slice
 	usesSlicesDeleteFunc bool
 	usesSlicesGrow       bool
+	usesSlicesRepeat     bool
+	slicesRepeatSites    map[*Package]map[*ast.CallExpr]bool
 	usesStringCopy       bool
 	usesUnsignedNegation bool
 	usesExampleIntSlice  bool
 	usesExampleByteSlice bool
+	usesExampleSignedWidthSlice bool
 	exampleStreamCloses map[*types.Func]*exampleStreamClosePlan
+	exampleBufferedStdout *exampleBufferedStdoutPlan
 	exampleStdoutUses map[*ast.Ident]bool
 	exampleWriteStrings map[*ast.CallExpr]bool
 	exampleCopyStringReaders map[*ast.CallExpr]bool
@@ -521,6 +539,8 @@ type Compiler struct {
 	floatProduction      bool
 
 	liveRecordTables       map[*types.Var]bool
+	closedRecordFieldTables map[*types.Var]bool
+	closedRecordFieldReads  map[*ast.SelectorExpr]closedRecordFieldRead
 	usesRecordTableAddress bool
 
 	stockFloatCastSites             map[*ast.CallExpr]stockFloatCast
@@ -530,6 +550,7 @@ type Compiler struct {
 	anonProduction                  map[string]bool
 	usesJSON                        bool
 	usesSearch, usesJoin            bool
+	usesStockSearchInts             bool
 	standardSortFind                bool
 	sortFindCalls                   map[*ast.CallExpr]*ast.FuncLit
 	usesSortFind                    bool
@@ -561,6 +582,8 @@ type Compiler struct {
 	usesMapsDeleteFunc             bool
 	mapsInsertAllCalls            map[*ast.CallExpr]*mapInsertAllPlan
 	mapsInsertAllExamplePrints    map[*ast.CallExpr]bool
+	exampleIntCollectBindings     map[*ast.AssignStmt]*exampleIntCollectPlan
+	exampleIntCollectCalls        map[*ast.CallExpr]*ast.Ident
 	usesMapsInsertAll             bool
 	readOnlyCallMemo                map[readOnlyCallKey]readOnlyEffect
 	usesPtr                         bool
@@ -568,6 +591,7 @@ type Compiler struct {
 	usesArrayRecvSlot               bool
 	usesBytesCompare                bool
 	usesBytesLexCompare             bool
+	standardChecksumIEEE            bool
 	usesChecksumIEEE                bool
 	usesAdler32Checksum             bool
 	scopedChecksum                  scopedHash
@@ -583,6 +607,7 @@ type Compiler struct {
 	byteSliceHeaders                bool
 	usesValueRecordPaths            bool
 	storedStringBytes               map[*ast.CallExpr]bool
+	byteWindowFieldHeapArgs         map[*ast.CallExpr]string
 	usesPlainTestControl            bool
 	usesEndian                      bool
 	heapClasses                     string
@@ -610,6 +635,7 @@ type Compiler struct {
 	usesBitsTrailingZeros8                  bool
 	usesNativeBitCounts                     nativeBitCount
 	usesBytesReaderSeek                     bool
+	usesBytesReaderLen                      bool
 	bufferWritePos                          token.Pos
 
 	scalarIfaces         map[*types.Named]*scalarInterfacePlan
@@ -633,6 +659,7 @@ type Compiler struct {
 	exampleOnceFiles       map[*ast.File]bool
 	stdoutExampleSelection bool
 	omittedUnitHarness     map[string]bool
+	dormantExampleBase64Imports map[*ast.ImportSpec]bool
 	exampleFatalCalls      map[*ast.CallExpr]bool
 	exampleFmtImportsOS    bool
 	testRuneTables         map[*types.Var]bool
@@ -640,6 +667,7 @@ type Compiler struct {
 	runeCtorCallbackSigs   map[*types.Signature]bool
 	runeCtorDiagnostics    map[ast.Expr]bool
 	usesRuneCtorQuote      bool
+	usesScalarRuneQuote    bool
 	testFixtureReadOrder   bool
 	testErrorRows          map[*types.Struct]bool
 	localIntMatrixTestRows     map[*types.Struct]bool
@@ -1176,6 +1204,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 				c.stockNativeFlag = true
 			case "bytes":
 				c.stockFreshFormatBytes = true
+			case "hash/crc32":
+				c.standardChecksumIEEE = true
 			case "sort":
 				c.standardSortFind = true
 			case "fmt":
@@ -1485,6 +1515,8 @@ type Emitter struct {
 	lexicalIntegerTypes map[*types.Named]bool
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
+	immediateFreshInterfaceCalls map[*ast.CallExpr]*freshInterfaceIIFECall
+	effectfulByteCase *effectfulByteCaseIIFE
 	formatReporters  map[*types.Var]formatReporter
 	scopedHashes     *scopedHashPlan
 	slots            map[*types.Var]bool
@@ -1507,6 +1539,8 @@ type Emitter struct {
 	naked            string
 	genericActual    map[*types.TypeParam]types.Type
 	genericName      string
+	mapKeysDecl      *closedGenericMapKeysDecl
+	mapKeysChild     *genericSpec
 	abiPlan          *abiSizePlan
 
 	safeByteRangeReads    map[*ast.IndexExpr]bool
@@ -2211,6 +2245,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.TypeAssertExpr:
+		if code := e.emitJSONV2DynamicAssert(n); code != "" {
+			return code
+		}
 		if e.ordinaryAnyType(e.p.Info.TypeOf(n.X)) {
 			if e.ordinaryAnyGuardedAssertion != n {
 				e.reject(n, "ordinary closed any assertion requires an unchanged singleton type-switch witness")
@@ -2457,6 +2494,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
+		if out := e.emitClosedRecordFieldRead(n); out != "" {
+			return out
+		}
 		if e.stockStringliteMaxLen(n) {
 			return "31i64"
 		}
@@ -2631,6 +2671,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				method = "is_some"
 			}
 			return "(" + e.eval(side, nil) + ")." + method + "()"
+		}
+		if out, ok := e.ordinaryByteWindowNilTest(n); ok {
+			return out
 		}
 		if e.readerKind(lt) != noReader || e.readerKind(rt) != noReader {
 			return e.readerCompare(n)
@@ -3038,6 +3081,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.mapsEqualCall(n); code != "" {
+			return code
+		}
+		if code, ok := e.emitClosedGenericMapKeysCall(n); ok {
 			return code
 		}
 		if code, ok := e.exactSlicesCall(n); ok {
@@ -3464,6 +3510,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return e.sortStable(n)
 					case "sort.Sort", "sort.IsSorted":
 						return e.sortInterface(n, sel.Sel.Name)
+					case "sort.Ints":
+						return e.emitStockSortInts(n, pkg.Imported())
+					case "sort.SearchInts":
+						return e.emitStockSearchInts(n, pkg.Imported())
 					case "sort.Search":
 						if len(n.Args) != 2 {
 							e.reject(n, "sort.Search requires length and inline predicate")
@@ -4713,6 +4763,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if code := e.emitJSONV2DynamicPrint(n); code != "" {
+			return code
+		}
 		if code := e.immediateScalarVoidStatement(n); code != "" {
 			return code
 		}
@@ -4746,6 +4799,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.emitFreshBufferFormat(n); out != "" {
+			return out
+		}
+		if out := e.emitLocalBuilderFormat(n); out != "" {
 			return out
 		}
 		if out := e.emitPlainSlicePrint(n); out != "" {
@@ -4796,6 +4852,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.exampleFatal(n); out != "" {
 			return out
 		}
+		if out := e.exampleSignedWidthSlicePrintln(n); out != "" {
+			return out
+		}
 		if out := e.exampleTuplePrintln(n); out != "" {
 			return out
 		}
@@ -4813,6 +4872,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.emitJSONV2DynamicBinding(n); out != "" {
+			return out
+		}
 		if p:=e.c.closedProjectedMethods;p!=nil&&p.bindings[n]&&e.production()&&e.genericName=="" {return "// checked unbound method expression\n"}
 		if out := e.privatePackageStringAssignment(n); out != "" {
 			return out
@@ -4823,6 +4885,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.defaultIntPackageAssignment(n); out != "" { return out }
 		if out := e.closedInitAssignment(n); out != "" { return out }
 		if out := e.closedCommandBoolAssignment(n); out != "" {
+			return out
+		}
+		if out := e.emitExampleIntCollect(n); out != "" {
 			return out
 		}
 		if out := e.emitPushBinding(n); out != "" {
@@ -5063,6 +5128,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		e.reject(n, "unsupported assignment "+n.Tok.String())
 	case *ast.DeclStmt:
+		if out := e.emitJSONV2DynamicDecl(n); out != "" {
+			return out
+		}
 		g, ok := n.Decl.(*ast.GenDecl)
 		if ok && g.Tok == token.CONST {
 			return ""
@@ -5139,6 +5207,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return b.String()
 	case *ast.IfStmt:
+		if out := e.emitJSONV2DynamicIf(n); out != "" {
+			return out
+		}
 		a := ""
 		if n.Init != nil {
 			a = e.stmt(n.Init, ret)
@@ -5276,7 +5347,15 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 }
 func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 	var b strings.Builder
-	for _, s := range stmts {
+	for i, s := range stmts {
+		if branch, ok := s.(*ast.SwitchStmt); ok && i != 0 {
+			if plan := e.planEffectfulByteCase(stmts[i-1], branch); plan != nil {
+				child := e
+				child.effectfulByteCase = plan
+				b.WriteString(child.stmt(s, ret))
+				continue
+			}
+		}
 		b.WriteString(e.stmt(s, ret))
 	}
 	return b.String()
@@ -5928,13 +6007,14 @@ func (c *Compiler) emit() {
 	c.collectNewBufferHandleOrder()
 	c.collectLocalPrivateRecordTypes()
 	c.collectStringBuilderOrder()
+	c.collectLocalBuilderFormats()
 	c.collectStaticStringLookupOrder()
 	c.collectStaticStringInt64Maps()
 	c.collectClosedSuffixScanner()
 	c.collectStaticNominalStringMaps()
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
-	c.collectOrdinaryStringSliceSprintf()
+	c.collectOrdinarySliceSprintf()
 	c.collectTerminalIntegerPanics()
 	c.collectImmediateScalarStringPanics()
 	c.collectImmediateScalarVoidOrder()
@@ -5955,11 +6035,13 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectScalarPointerTestRows()
 	c.collectOrderedIntSliceIndexCalls()
 	c.collectOrderedIntSliceExtremeCalls()
 	c.collectExampleMultiReaders()
 	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
+	c.collectExampleBufferedStdout()
 	c.collectExampleWriteStrings()
 	c.collectExampleSectionReaderCopies()
 	c.collectExampleCopyStringReaders()
@@ -5979,6 +6061,7 @@ func (c *Compiler) emit() {
 	c.collectMapsDeleteFunc()
 	c.collectMapsInsertAll()
 	c.collectPushSequences()
+	c.collectExampleIntCollect()
 	c.collectGenericCalls()
 	c.collectZeroFieldWordMethods()
 	c.collectRecords()
@@ -5992,6 +6075,7 @@ func (c *Compiler) emit() {
 	c.collectIndexedSortSlices()
 	c.collectFixedRecordTables()
 	c.collectLiveRecordTables()
+	c.collectClosedRecordFieldReads()
 	c.collectProjectedPointerTables()
 	c.collectFloatScalarSteps()
 	c.collectFixedByteArrayStores()
@@ -6611,7 +6695,7 @@ func (c *Compiler) emit() {
 			c.files["go2rust-stdlib-adapters.json"] = append(stamp[:len(stamp)-3], []byte(",\"encoding/binary.BigEndian/LittleEndian Uint and PutUint (16/32/64)\"]}\n")...)
 		}
 	}
-	if c.usesSearch || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.usesBorrowedRuneCount || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix || c.stringTransforms != 0 {
+	if c.usesSearch || c.usesStockSearchInts || c.usesJoin || c.usesContains || c.usesBytesCompare || c.usesBytesLexCompare || c.usesBytesRepeat || c.usesStable || c.stringScans != 0 || c.usesBorrowedRuneCount || c.searchPrimitives != 0 || c.usesUnicodeLower || c.usesStringCut || c.usesStringPrefix || c.stringTransforms != 0 {
 		var features []string
 		if c.usesStable {
 			c.sortCallbackProfile("sort.Stable")
@@ -6630,9 +6714,14 @@ func (c *Compiler) emit() {
 			features = append(features, quote("bytes.Repeat"))
 			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(bytesRepeatRuntime)...)
 		}
+		if c.usesSearch || c.usesStockSearchInts {
+			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(searchRuntime)...)
+		}
 		if c.usesSearch {
 			features = append(features, quote("sort.Search (inline func(int) bool)"))
-			c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], []byte(searchRuntime)...)
+		}
+		if c.usesStockSearchInts {
+			features = append(features, quote(stockSearchIntsAdapter))
 		}
 		if c.usesContains {
 			features = append(features, quote("strings.Contains"))
@@ -6727,6 +6816,9 @@ func (c *Compiler) emit() {
 	}
 	if c.usesRuneCtorQuote {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], runeCtorQuoteRuntime...)
+	}
+	if c.usesScalarRuneQuote {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], scalarRuneQuoteRuntime()...)
 	}
 	if c.usesOwnedRuneVectors {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedLocalRuneRuntime()...)
@@ -6942,7 +7034,10 @@ func (c *Compiler) emit() {
 		if len(c.storedStringBytes) > 0 {
 			c.emitStoredStringByteProof()
 		}
-		if len(c.storedStringBytes) > 0 || c.usesTestByteCapHeap {
+		if len(c.byteWindowFieldHeapArgs) > 0 {
+			c.emitByteWindowFieldHeapProof()
+		}
+		if len(c.storedStringBytes) > 0 || c.usesTestByteCapHeap || len(c.byteWindowFieldHeapArgs) > 0 {
 			ts += storedStringByteRuntime
 		}
 		if c.usesOwnedBuffers {

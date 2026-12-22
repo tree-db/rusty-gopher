@@ -860,6 +860,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
       - name: Check out original JSON tutorial for record projection
+        id: checkout_json_record_tutorial
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: mmcgrana/gobyexample
@@ -1238,6 +1239,7 @@ jobs:
           sparse-checkout: |
             /LICENSE
             /exp/strings/
+            /exp/maps/
           sparse-checkout-cone-mode: false
       - name: Replay original Charmbracelet strings tests
         id: verify_original_charmbracelet_strings
@@ -1250,6 +1252,19 @@ jobs:
         with:
           name: charmbracelet-original-strings-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/charmbracelet-original-strings
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay the complete unchanged Charmbracelet maps module
+        id: verify_original_charmbracelet_maps
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_proof_charmbracelet_strings.outcome == 'success' }}
+        timeout-minutes: 6
+        run: python3 -IB scripts/verify/verify-charmbracelet-original-maps.py "$RUNNER_TEMP/go2rust" ".ci-inputs/charmbracelet-x" "$RUNNER_TEMP/charmbracelet-original-maps"
+      - name: Archive original Charmbracelet maps and separate consumer receipts
+        if: ${{ !cancelled() && (steps.verify_original_charmbracelet_maps.outcome == 'success' || steps.verify_original_charmbracelet_maps.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: charmbracelet-original-maps-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/charmbracelet-original-maps
           retention-days: 14
           if-no-files-found: error
       - name: Verify unchanged paired integer row stores in Pascal and arithmetic subsequence
@@ -4167,6 +4182,878 @@ jobs:
         with:
           name: stock-io-tee-reader-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/stock-io-tee-reader-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify unchanged gopls version-message unit
+        id: qualify_original_gopls_goversion
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/original-gopls-goversion-evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          scratch="$(mktemp -d "$RUNNER_TEMP/gopls-goversion-work.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch" || :' EXIT
+          mkdir -m 700 -- "$scratch/donor" "$scratch/tmp"
+          verifier=scripts/verify/verify-gopls-goversion-original.py
+          donor_commit=cae49bd6b795c7f7520d3f26e8a02d502d0e190c
+          donor_tree=be4f75acc5375c0e11570a2cf40255bd253bf2bf
+          cat >"$evidence/replay-helpers.sha256" <<'PINS'
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          e614d8029f635a7b6af565e0befd1ed91d79048274efef44a636fe2ef4d2209d  scripts/verify/verify-gopls-goversion-original.py
+          PINS
+
+          qualify() (
+            [[ -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]] || exit 2
+            revision="$(git --no-replace-objects rev-parse HEAD)" || exit 1
+            tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')" || exit 1
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" || exit 1
+            test "$revision" = "$GITHUB_SHA" || exit 1
+            printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\ndonor_expected=%s\ndonor_tree_expected=%s\nscope=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" "$donor_commit" "$donor_tree" \
+              'unchanged gopls internal/goversion TestMessage only; eight original table cases' \
+              >"$evidence/provenance.txt" || exit 1
+            [[ -d scripts/verify && ! -L scripts && ! -L scripts/verify ]] || exit 1
+            while read -r want replay_file; do
+              [[ "$want" =~ ^[0-9a-f]{64}$ && -f "$replay_file" && ! -L "$replay_file" ]] || exit 1
+              test "$(stat -c '%h' -- "$replay_file")" = 1 || exit 1
+            done <"$evidence/replay-helpers.sha256"
+            sha256sum --strict --check "$evidence/replay-helpers.sha256" || exit 1
+
+            # Static upstream snapshot only: depth one, no checkout of a
+            # Git worktree, no submodules, tags, or promisor/blob filtering.
+            donor="$scratch/donor"
+            (
+              unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT
+              export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https
+              git -C "$donor" init --quiet --template='' &&
+                timeout --signal=TERM --kill-after=5s 35s git -C "$donor" fetch --quiet --depth=1 --no-tags --no-recurse-submodules \
+                  https://github.com/golang/tools.git "$donor_commit" &&
+                [[ $(git --no-replace-objects -C "$donor" rev-parse 'FETCH_HEAD^{commit}') == "$donor_commit" ]] &&
+                git --no-replace-objects -C "$donor" update-ref --no-deref HEAD "$donor_commit" &&
+                [[ $(git --no-replace-objects -C "$donor" rev-parse 'HEAD^{tree}') == "$donor_tree" ]]
+            ) || exit $?
+            printf 'donor_commit=%s\ndonor_tree=%s\n' "$donor_commit" "$donor_tree" >>"$evidence/provenance.txt" || exit 1
+
+            # The exact verifier validates the eight upstream Git blobs,
+            # stock Go source/notices, and all linked physical Rust paths.
+            GIT_NO_LAZY_FETCH=1 GOPROXY=off GOSUMDB=off TMPDIR="$scratch/tmp" \
+              timeout --signal=TERM --kill-after=5s 255s python3 -IB "$verifier" \
+              --binary "$compiler" --donor "$donor" --evidence "$evidence/replay"
+          )
+          rc=0
+          qualify >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          tail -c 12000 -- "$evidence/verifier.stdout" | sed 's/^/[goversion] /' || :
+          tail -c 12000 -- "$evidence/verifier.stderr" | sed 's/^/[goversion] /' >&2 || :
+          retention=0
+          (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -type f -links +1 -o -type f -size +1048576c -o -name '.*' \) -print -quit)" || exit 1
+            count="$(find . -xdev -type f -printf . | wc -c)" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            if [[ -n "$bad" || ! "$count" =~ ^[0-9]+$ || ! "$bytes" =~ ^[0-9]+$ ]] ||
+               (( count > 128 || bytes > 6291456 )); then
+              printf 'Unbounded, hidden, or non-regular gopls evidence; refusing to archive it.\n' >&2
+              exit 1
+            fi
+            if (( rc == 0 )); then
+              for required in provenance.txt replay/provenance.json replay/generated.sha256.json \
+                replay/original/LICENSE replay/original/PATENTS replay/go-reference/LICENSE replay/go-reference/PATENTS \
+                replay/original/gopls/internal/goversion/goversion.go replay/original/gopls/internal/goversion/goversion_test.go \
+                replay/go-deps.stdout replay/go-package.stdout \
+                replay/generated/Cargo.toml replay/generated/Cargo.lock \
+                replay/generated/go2rust-manifest.json replay/generated/go2rust-test-selection.json \
+                replay/generated/src/ported/internal/goversion/goversion.rs \
+                replay/generated/src/ported/internal/goversion/goversion_test.rs \
+                replay/generated/src/go_io.rs \
+                replay/rust-debug-receipt.json replay/rust-release-receipt.json \
+                replay/rust-debug.rustc-dep-info replay/rust-release.rustc-dep-info; do
+                if [[ ! -s "$required" ]]; then
+                  printf 'Missing required successful evidence: %s\n' "$required" >&2
+                  exit 1
+                fi
+              done
+              for label in go-runtime rust-debug-runtime rust-release-runtime; do
+                test "$(cat -- "replay/$label.exit-status")" = 0 || exit 1
+                [[ -s "replay/$label.stdout" && -f "replay/$label.stderr" && ! -s "replay/$label.stderr" ]] || exit 1
+              done
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention=$?
+          printf 'retention=%s\n' "$retention" >>"$GITHUB_OUTPUT"
+          if (( rc != 0 )); then exit "$rc"; fi
+          exit "$retention"
+      - name: Archive bounded gopls TestMessage original evidence
+        if: ${{ !cancelled() && steps.qualify_original_gopls_goversion.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-gopls-goversion-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-gopls-goversion-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify two Go by Example JSON v2 record decode projections and a separate authored control
+        id: verify_json_v2_record_decode_projection
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_json_record_tutorial.outcome == 'success' }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-json-decode-projection.XXXXXXXX")"
+          driver="$scratch/driver"
+          proof="$scratch/proof"
+          evidence="$scratch/evidence"
+          mkdir -- "$driver" "$evidence" "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp"
+          compiler="$RUNNER_TEMP/go2rust"
+          checkout=".ci-inputs/json-record-tutorial"
+          printf 'evidence-directory=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          git --no-replace-objects rev-parse HEAD >"$driver/compiler.commit"
+          git --no-replace-objects rev-parse HEAD^{tree} >"$driver/compiler.tree"
+          sha256sum "$compiler" | cut -d' ' -f1 >"$driver/compiler.sha256"
+          {
+            printf 'Scope: two authentic JSON record-decode projections plus a separate authored control; not the whole lesson.\n'
+            printf 'Compiler commit: %s\nCompiler tree: %s\nCompiler SHA-256: %s\n' \
+              "$(<"$driver/compiler.commit")" "$(<"$driver/compiler.tree")" "$(<"$driver/compiler.sha256")"
+          } >"$evidence/INVOCATION.txt"
+          test "$(git --no-replace-objects -C "$checkout" rev-parse HEAD)" = 0383d41ee84bd75e07cd5603944af1613477f421
+          rc=0
+          python3 -IB scripts/verify/verify-json-v2-record-decode.py "$compiler" "$checkout" "$proof" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.status"
+          retention_rc=0
+          python3 -IB scripts/verify/retain-json-v2-record-decode.py "$proof" "$driver" "$evidence" || retention_rc=$?
+          if (( rc != 0 )); then
+            exit "$rc"
+          fi
+          exit "$retention_rc"
+      - name: Archive bounded JSON v2 record decode projections and authored control
+        if: ${{ !cancelled() && (steps.verify_json_v2_record_decode_projection.outcome == 'success' || steps.verify_json_v2_record_decode_projection.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: json-v2-record-decode-projection-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify_json_v2_record_decode_projection.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay unchanged stock bytes.Reader.Len and separate live-cursor witness
+        id: verify_stock_bytes_reader_len
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-stock-bytes-reader-len.py
+          keeper=scripts/verify/retain-stock-bytes-reader-len.py
+          proof="$RUNNER_TEMP/stock-bytes-reader-len-proof"
+          work="$RUNNER_TEMP/stock-bytes-reader-len-work"
+          driver="$RUNNER_TEMP/stock-bytes-reader-len-driver"
+          evidence="$RUNNER_TEMP/stock-bytes-reader-len-evidence"
+          umask 077
+          mkdir -- "$evidence" "$driver"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged bytes.ExampleReader_Len plus separate alias and cursor witness; default append mode\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          for checked in "$verifier" "$keeper" \
+            scripts/verify/verify-stock-io-section-reader-copy.py scripts/verify/verify-stock-slices-index.py \
+            scripts/verify/verify-gbe-original-builtins.py scripts/verify/scanner/verify.py; do
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$evidence/PROVENANCE.txt"
+          done
+          license=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse --verify "$revision:$license")"
+          [[ "$license_blob" == 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]]
+          git --no-replace-objects cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          [[ "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" == "$license_blob" &&
+             "$(wc -c <"$evidence/LICENSE-Go-Website")" -eq 1453 ]]
+          notice_sha="$(sha256sum -- "$evidence/LICENSE-Go-Website" | cut -d ' ' -f 1)"
+          [[ "$notice_sha" == 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad ]]
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_tree_path=%s\nlicense_git_blob=%s\nlicense_sha256=%s\n' \
+            "$license" "$license_blob" "$notice_sha" >>"$evidence/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB "$verifier" "$compiler" "$proof" "$work" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB "$keeper" "$proof" "$driver" "$evidence" "$compiler_sha" \
+            >"$evidence/RETENTION.json" || retention_rc=$?
+          printf 'retention=%s\n' "$retention_rc" >>"$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive bounded stock bytes.Reader.Len and separately labeled cursor witness
+        if: ${{ !cancelled() && steps.verify_stock_bytes_reader_len.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-bytes-reader-len-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-bytes-reader-len-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify the whole unchanged Go by Example JSON lesson
+        id: verify_json_v2_whole_original
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_json_record_tutorial.outcome == 'success' }}
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-json-v2-whole-original.XXXXXXXX")"
+          driver="$scratch/driver"
+          proof="$scratch/proof"
+          evidence="$scratch/evidence"
+          mkdir -- "$driver" "$evidence" "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp" GIT_NO_LAZY_FETCH=1
+          compiler="$RUNNER_TEMP/go2rust"
+          checkout=".ci-inputs/json-record-tutorial"
+          printf 'evidence-directory=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          printf 'Scope: whole unchanged Go by Example JSON, exact Go and Go-free Rust except encoded map order on lines 6 and 14.\n' >"$evidence/INVOCATION.txt"
+          qualify() (
+            git --no-replace-objects rev-parse HEAD >"$driver/compiler.commit" || exit 1
+            git --no-replace-objects rev-parse 'HEAD^{tree}' >"$driver/compiler.tree" || exit 1
+            sha256sum "$compiler" | cut -d' ' -f1 >"$driver/compiler.sha256" || exit 1
+            printf 'Compiler commit: %s\nCompiler tree: %s\nCompiler SHA-256: %s\n' \
+              "$(<"$driver/compiler.commit")" "$(<"$driver/compiler.tree")" "$(<"$driver/compiler.sha256")" >>"$evidence/INVOCATION.txt" || exit 1
+            exec timeout --signal=TERM --kill-after=5s 390s python3 -IB scripts/verify/verify-json-v2-whole-original.py \
+              "$compiler" "$checkout" "$proof"
+          )
+          rc=0
+          qualify >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.status"
+          tail -c 6000 -- "$driver/verifier.stdout" | sed 's/^/[whole JSON] /' || :
+          tail -c 6000 -- "$driver/verifier.stderr" | sed 's/^/[whole JSON] /' >&2 || :
+          retention_rc=0
+          python3 -IB scripts/verify/retain-json-v2-whole-original.py "$proof" "$driver" "$evidence" || retention_rc=$?
+          if (( rc != 0 )); then
+            exit "$rc"
+          fi
+          exit "$retention_rc"
+      - name: Archive bounded whole unchanged Go by Example JSON evidence
+        if: ${{ !cancelled() && steps.verify_json_v2_whole_original.outputs.evidence-directory != '' && (steps.verify_json_v2_whole_original.outcome == 'success' || steps.verify_json_v2_whole_original.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-whole-json-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify_json_v2_whole_original.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify a standalone authored dynamic JSON map without record calls
+        id: verify_json_v2_dynamic_only
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_json_record_tutorial.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-json-v2-dynamic-only.XXXXXXXX")"
+          driver="$scratch/driver"
+          proof="$scratch/proof"
+          evidence="$scratch/evidence"
+          mkdir -- "$driver" "$evidence" "$scratch/tmp"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp" GIT_NO_LAZY_FETCH=1
+          compiler="$RUNNER_TEMP/go2rust"
+          checkout=".ci-inputs/json-record-tutorial"
+          printf 'evidence-directory=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          printf 'Scope: standalone authored JSON map without record operations, raw byte-exact Go and Go-free Rust. No tutorial credit.\n' >"$evidence/INVOCATION.txt"
+          qualify() (
+            git --no-replace-objects rev-parse HEAD >"$driver/compiler.commit" || exit 1
+            git --no-replace-objects rev-parse 'HEAD^{tree}' >"$driver/compiler.tree" || exit 1
+            sha256sum "$compiler" | cut -d' ' -f1 >"$driver/compiler.sha256" || exit 1
+            printf 'Compiler commit: %s\nCompiler tree: %s\nCompiler SHA-256: %s\n' \
+              "$(<"$driver/compiler.commit")" "$(<"$driver/compiler.tree")" "$(<"$driver/compiler.sha256")" >>"$evidence/INVOCATION.txt" || exit 1
+            exec timeout --signal=TERM --kill-after=5s 230s python3 -IB scripts/verify/verify-json-v2-whole-original.py \
+              "$compiler" "$checkout" "$proof" --authored-dynamic-only
+          )
+          rc=0
+          qualify >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.status"
+          tail -c 6000 -- "$driver/verifier.stdout" | sed 's/^/[dynamic-only JSON] /' || :
+          tail -c 6000 -- "$driver/verifier.stderr" | sed 's/^/[dynamic-only JSON] /' >&2 || :
+          retention_rc=0
+          python3 -IB scripts/verify/retain-json-v2-whole-original.py "$proof" "$driver" "$evidence" --authored-dynamic-only || retention_rc=$?
+          if (( rc != 0 )); then
+            exit "$rc"
+          fi
+          exit "$retention_rc"
+      - name: Archive bounded authored dynamic-only JSON evidence
+        if: ${{ !cancelled() && steps.verify_json_v2_dynamic_only.outputs.evidence-directory != '' && (steps.verify_json_v2_dynamic_only.outcome == 'success' || steps.verify_json_v2_dynamic_only.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-authored-dynamic-json-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify_json_v2_dynamic_only.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check out the exact historical mds value package
+        id: checkout_original_mds_value
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: creachadair/mds
+          ref: 1d83d909339c1df5f0f9ca04b276fa7b64c9327b
+          path: .ci-inputs/mds-original-value
+          persist-credentials: false
+          sparse-checkout: |
+            /LICENSE
+            /go.mod
+            /go.sum
+            /value/
+          sparse-checkout-cone-mode: false
+      - name: Verify all three unchanged historical mds value tests
+        id: verify_original_mds_value
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_original_mds_value.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/mds-original-value-evidence"
+          mkdir -m 700 -- "$evidence"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 255s python3 -IB scripts/verify/verify-mds-original-value.py \
+            "$RUNNER_TEMP/go2rust" ".ci-inputs/mds-original-value" "$evidence/replay" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          retention=0
+          (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -type f -links +1 -o -type f -size +1048576c -o -name '.*' \) -print -quit)" || exit 1
+            count="$(find . -xdev -type f -printf . | wc -c | tr -d '[:space:]')" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            if [[ -n "$bad" || ! "$count" =~ ^[0-9]+$ || ! "$bytes" =~ ^[0-9]+$ ]] ||
+               (( count > 100 || bytes > 5242880 )); then
+              exit 1
+            fi
+            if (( rc == 0 )); then
+              for required in replay/provenance.json replay/original/LICENSE replay/original/go.mod replay/original/go.sum \
+                replay/original/value/value.go replay/original/value/value_test.go replay/go-json.stdout \
+                replay/generated.sha256.json replay/generated/Cargo.toml replay/generated/Cargo.lock \
+                replay/generated/go2rust-manifest.json replay/generated/go2rust-test-selection.json \
+                replay/generated/src/lib.rs replay/generated/src/ported/value/value.rs \
+                replay/generated/src/ported/value/value_test.rs replay/generated/src/go_ptr.rs \
+                replay/rust-debug-receipt.json replay/rust-release-receipt.json \
+                replay/rust-debug.rustc-dep-info replay/rust-release.rustc-dep-info; do
+                [[ -s "$required" ]] || exit 1
+              done
+              for label in go-runtime rust-debug-runtime rust-release-runtime; do
+                test "$(cat -- "replay/$label.exit-status")" = 0 || exit 1
+                [[ -s "replay/$label.stdout" && -f "replay/$label.stderr" && ! -s "replay/$label.stderr" ]] || exit 1
+              done
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention=$?
+          printf 'retention=%s\n' "$retention" >>"$GITHUB_OUTPUT"
+          tail -c 12000 -- "$evidence/verifier.stdout" || :
+          tail -c 12000 -- "$evidence/verifier.stderr" >&2 || :
+          if (( rc != 0 )); then exit "$rc"; fi
+          exit "$retention"
+      - name: Archive bounded original mds value evidence
+        if: ${{ !cancelled() && steps.verify_original_mds_value.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-mds-value-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/mds-original-value-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay seven unchanged buffruneio units plus separate rune controls
+        id: replay_original_buffruneio_seven
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 9
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          evidence="$RUNNER_TEMP/original-buffruneio-evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-buffruneio-original.py
+          mkdir -- "$evidence"
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-original-buffruneio.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch" || :' EXIT
+          mkdir -- "$scratch/donor" "$scratch/tmp"
+          donor="$scratch/donor"
+          donor_commit=25c428535bd3f55a16f149a9daebd3fa4c5a562b
+          donor_tree=98c274917c5838f5f64b52305e8f5f46460629cb
+          notice=oracle/entry-file/LICENSE-Go-Website
+          boundary_source_sha=0c60b428290dc412cb2c04b8683a1f1fb01c0855ea37b546bfe4ba5c5c894c50
+          boundary_output_sha=7e42d5d7980a0d4f3595e808d3a136f73c5aefd67fca79b9645b79b4973b718e
+          cat >"$evidence/replay-helpers.sha256" <<'PINS'
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          printf 'run=%s\nattempt=%s\nscope=%s\nupstream_commit=%s\nupstream_tree=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            'Seven of twelve original buffruneio unit tests; five original units and three benchmarks excluded. Separate rune-quote observer and authored buffered-rune control.' \
+            "$donor_commit" "$donor_tree" >"$evidence/PROVENANCE.txt"
+          printf 'authored_rune_control_source_sha256=%s\nauthored_rune_control_stdout_sha256=%s\n' \
+            "$boundary_source_sha" "$boundary_output_sha" >>"$evidence/PROVENANCE.txt"
+
+          qualify() (
+            [[ -f "$compiler" && ! -L "$compiler" && -x "$compiler" ]] || exit 1
+            revision="$(git --no-replace-objects rev-parse HEAD)" || exit 1
+            tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')" || exit 1
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" || exit 1
+            [[ "$revision" = "$GITHUB_SHA" && "$compiler_sha" =~ ^[0-9a-f]{64}$ ]] || exit 1
+            printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$compiler_sha" \
+              >>"$evidence/PROVENANCE.txt" || exit 1
+            [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]] || exit 1
+            while read -r want path; do
+              [[ "$want" =~ ^[0-9a-f]{64}$ && -f "$path" && ! -L "$path" ]] || exit 1
+              [[ "$(stat -c '%h' -- "$path")" = 1 ]] || exit 1
+              source_blob="$(git --no-replace-objects rev-parse "HEAD:$path")" || exit 1
+              [[ "$(git hash-object -- "$path")" = "$source_blob" ]] || exit 1
+              printf 'script_blob=%s %s\n' "$source_blob" "$path" >>"$evidence/PROVENANCE.txt" || exit 1
+            done <"$evidence/replay-helpers.sha256"
+            sha256sum --strict --check "$evidence/replay-helpers.sha256" || exit 1
+            [[ "$(git --no-replace-objects rev-parse "HEAD:$notice")" = 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]] || exit 1
+            git --no-replace-objects cat-file blob "HEAD:$notice" >"$evidence/LICENSE-Go-Website" || exit 1
+            printf '%s  %s\n' 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad "$evidence/LICENSE-Go-Website" | sha256sum --strict --check - || exit 1
+            printf 'go_notice_blob=%s\ngo_notice_sha256=%s\n' 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad \
+              >>"$evidence/PROVENANCE.txt" || exit 1
+            (
+              unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+                GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+              export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https
+              git -C "$donor" init --bare --quiet --template='' &&
+                timeout --signal=TERM --kill-after=5s 35s git -C "$donor" fetch \
+                  --quiet --depth=1 --no-tags --no-recurse-submodules https://github.com/pelletier/go-buffruneio.git "$donor_commit" &&
+                [[ "$(git --no-replace-objects -C "$donor" rev-parse 'FETCH_HEAD^{commit}')" = "$donor_commit" ]] &&
+                git --no-replace-objects -C "$donor" update-ref --no-deref HEAD "$donor_commit" &&
+                [[ "$(git --no-replace-objects -C "$donor" rev-parse 'HEAD^{tree}')" = "$donor_tree" ]]
+            ) || exit $?
+            printf 'authenticated_published_source=%s\n' "$donor_commit" >>"$evidence/PROVENANCE.txt" || exit 1
+            GIT_NO_LAZY_FETCH=1 GOPROXY=off GOSUMDB=off GOVCS='*:off' \
+              TMPDIR="$scratch/tmp" timeout --signal=TERM --kill-after=5s 400s \
+                python3 -IB "$verifier" "$compiler" "$donor" "$scratch/replay" "$scratch/native"
+          )
+          rc=0
+          qualify >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          tail -c 10000 -- "$evidence/verifier.stderr" >&2 || :
+
+          allow_replay() (
+            cd -- "$scratch/replay" || exit 1
+            local bad n sz rel checked=0
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o \
+              -type f -links +1 -o -type f -size +4194304c -o -name '.*' \) -print -quit)" || exit 1
+            n="$(find . -xdev -type f -printf . | wc -c)" || exit 1
+            sz="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            [[ -z "$bad" && "$n" =~ ^[0-9]+$ && "$sz" =~ ^[0-9]+$ ]] || exit 1
+            (( n <= 192 && sz <= 12582912 )) || exit 1
+            while IFS= read -r -d '' rel; do
+              [[ "$rel" =~ ^[./A-Za-z0-9_-]+$ ]] || exit 1
+              case "$rel" in
+                ./go-original/LICENSE|./go-original/buffruneio.go|./go-original/buffruneio_test.go|\
+                ./receipt.json|./frozen-generated.json|./translation-scaffold.go.mod|\
+                ./quote-oracle.go.source|./quote-observer-lib.rs|\
+                ./rust-primary-debug.rustc-dep-info|./rust-primary-release.rustc-dep-info|\
+                ./quote-rust-observer.rustc-dep-info|\
+                ./rune-boundary-main.go.source|./rune-boundary-scaffold.go.mod|\
+                ./rune-boundary-frozen.json|./rune-boundary-receipt.json|\
+                ./rune-boundary-rust-debug.rustc-dep-info|./rune-boundary-rust-release.rustc-dep-info|\
+                ./rust-rune-boundary/Cargo.toml|./rust-rune-boundary/Cargo.lock|./rust-rune-boundary/rustfmt.toml|\
+                ./rust-rune-boundary/LICENSE-Go|./rust-rune-boundary/PATENTS-Go|./rust-rune-boundary/go2rust-*.json|\
+                ./rust-rune-boundary/src/*.rs|\
+                ./rust-original/Cargo.toml|./rust-original/Cargo.lock|./rust-original/rustfmt.toml|\
+                ./rust-original/LICENSE-Go|./rust-original/PATENTS-Go|./rust-original/go2rust-*.json|\
+                ./rust-original/src/*.rs) ;;
+                *)
+                  if [[ "$rel" =~ ^\./rust-original/go2rust-external-init-data/[0-9a-f]{64}\.bin$ ]]; then
+                    [[ "$(stat -c '%s' -- "$rel")" -le 262144 ]] || exit 1
+                  elif [[ ! "$rel" =~ ^\./(go-upstream(-build)?|translate|rust-primary-(debug|release)(-build|-list|-Test(Forget|ForgetEmpty|MultipleEOF|Peek|PeekEmpty|PeekLarge|ReadString))|quote-(go|rust)-observer(-build)?|rune-boundary-(go(-build)?|translate|rust-(debug|release)(-build)?))\.(stdout|stderr|exit-status)$ ]]; then
+                    exit 1
+                  fi
+                  ;;
+              esac
+              (( checked += 1 ))
+            done < <(find . -xdev -type f -print0)
+            (( checked == n ))
+          )
+          keeper_rc=0
+          if [[ -e "$scratch/replay" || -L "$scratch/replay" ]]; then
+            if [[ -d "$scratch/replay" && ! -L "$scratch/replay" ]] && allow_replay; then
+              mv -T -- "$scratch/replay" "$evidence/replay" || keeper_rc=$?
+            else
+              keeper_rc=1
+              printf 'Rejected a non-regular or out-of-scope replay tree; retaining driver streams only.\n' \
+                >"$evidence/RETENTION-ISSUE.txt"
+            fi
+          fi
+          if (( rc == 0 && keeper_rc == 0 )); then
+            for file in LICENSE-Go-Website replay/receipt.json replay/frozen-generated.json \
+              replay/go-original/LICENSE replay/go-original/buffruneio.go replay/go-original/buffruneio_test.go \
+              replay/rust-original/Cargo.toml replay/rust-original/Cargo.lock \
+              replay/rust-original/go2rust-manifest.json replay/rust-original/go2rust-test-selection.json \
+              replay/rust-original/src/ported/buffruneio.rs replay/rust-original/src/ported/buffruneio_test.rs \
+              replay/rust-primary-debug.rustc-dep-info replay/rust-primary-release.rustc-dep-info \
+              replay/quote-rust-observer.rustc-dep-info \
+              replay/rune-boundary-main.go.source replay/rune-boundary-scaffold.go.mod \
+              replay/rune-boundary-frozen.json replay/rune-boundary-receipt.json \
+              replay/rust-rune-boundary/Cargo.toml replay/rust-rune-boundary/Cargo.lock \
+              replay/rust-rune-boundary/go2rust-manifest.json replay/rust-rune-boundary/src/ported/main.rs \
+              replay/rune-boundary-rust-debug.rustc-dep-info replay/rune-boundary-rust-release.rustc-dep-info; do
+              [[ -s "$evidence/$file" ]] || keeper_rc=1
+            done
+            printf '%s  %s\n%s  %s\n' "$boundary_source_sha" "$evidence/replay/rune-boundary-main.go.source" \
+              "$boundary_output_sha" "$evidence/replay/rune-boundary-go.stdout" | \
+              sha256sum --strict --check - || keeper_rc=1
+            labels=(go-upstream quote-go-observer quote-rust-observer \
+                    rune-boundary-go rune-boundary-rust-debug rune-boundary-rust-release)
+            for profile in debug release; do
+              cmp -s -- "$evidence/replay/rune-boundary-go.stdout" \
+                "$evidence/replay/rune-boundary-rust-$profile.stdout" || keeper_rc=1
+              for name in TestForget TestForgetEmpty TestMultipleEOF TestPeek TestPeekEmpty TestPeekLarge TestReadString; do
+                labels+=("rust-primary-$profile-$name")
+              done
+            done
+            for label in "${labels[@]}"; do
+              raw="$evidence/replay/$label"
+              [[ -s "$raw.stdout" && -f "$raw.stderr" && ! -s "$raw.stderr" && \
+                -f "$raw.exit-status" && "$(<"$raw.exit-status")" = 0 ]] || keeper_rc=1
+            done
+          fi
+          printf 'verifier=%s\nkeeper=%s\n' "$rc" "$keeper_rc" >"$evidence/STATUS.txt"
+          if (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -type f -links +1 -o \
+              -type f -size +4194304c -o -name '.*' \) -print -quit)" || exit 1
+            size="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            [[ -z "$bad" && "$size" =~ ^[0-9]+$ ]] && (( size <= 13631488 )) || exit 1
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+              xargs -0r sha256sum >SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ); then
+            printf 'archive=yes\n' >>"$GITHUB_OUTPUT"
+          else
+            keeper_rc=1
+          fi
+          if (( rc != 0 )); then exit "$rc"; fi
+          exit "$keeper_rc"
+      - name: Archive bounded buffruneio original sources and scoped direct proof streams
+        if: ${{ !cancelled() && steps.replay_original_buffruneio_seven.outputs.archive == 'yes' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-buffruneio-seven-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-buffruneio-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay unchanged stock bufio.ExampleWriter and a separate flush-order control
+        id: verify_stock_bufio_example_writer
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-stock-bufio-example-writer.py
+          keeper=scripts/verify/retain-stock-bufio-example-writer.py
+          proof="$RUNNER_TEMP/stock-bufio-example-writer-proof"
+          work="$RUNNER_TEMP/stock-bufio-example-writer-work"
+          driver="$RUNNER_TEMP/stock-bufio-example-writer-driver"
+          evidence="$RUNNER_TEMP/stock-bufio-example-writer-evidence"
+          umask 077
+          mkdir -- "$evidence" "$driver"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged bufio.ExampleWriter plus separate Unicode byte-count and manual flush-order control; selected stdout only\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
+          cat >"$evidence/HELPERS.sha256" <<'PINS'
+          3957c9beefb9ce200c3b7e737f01f64affd22b0311c8ae94324fb45677b0f5e3  scripts/verify/verify-stock-bufio-example-writer.py
+          daa65c56d2edcd515e8e9601677c9eb5cee8c5f51b47566e05e0d1eb78e5aaba  scripts/verify/retain-stock-bufio-example-writer.py
+          f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
+          d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          while read -r expected checked; do
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" = 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$evidence/PROVENANCE.txt"
+          done <"$evidence/HELPERS.sha256"
+          sha256sum --strict --check "$evidence/HELPERS.sha256"
+          license=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse --verify "$revision:$license")"
+          [[ "$license_blob" == 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]]
+          git --no-replace-objects cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          [[ "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" == "$license_blob" &&
+             "$(wc -c <"$evidence/LICENSE-Go-Website")" -eq 1453 ]]
+          notice_sha="$(sha256sum -- "$evidence/LICENSE-Go-Website" | cut -d ' ' -f 1)"
+          [[ "$notice_sha" == 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad ]]
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_tree_path=%s\nlicense_git_blob=%s\nlicense_sha256=%s\n' \
+            "$license" "$license_blob" "$notice_sha" >>"$evidence/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB "$verifier" "$compiler" "$proof" "$work" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB "$keeper" "$proof" "$driver" "$evidence" "$compiler_sha" \
+            >"$evidence/RETENTION.json" || retention_rc=$?
+          if (( retention_rc == 0 )); then
+            (
+              cd -- "$evidence" || exit 1
+              find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+                xargs -0r sha256sum >SHA256SUMS || exit 1
+              sha256sum --strict --check SHA256SUMS
+            ) || retention_rc=$?
+          fi
+          printf 'retention=%s\n' "$retention_rc" >>"$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive bounded stock bufio.ExampleWriter and separate flush-order evidence
+        if: ${{ !cancelled() && steps.verify_stock_bufio_example_writer.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-bufio-example-writer-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-bufio-example-writer-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify original Groupcache TestConsistency and separate Go/Rust byte-window observations
+        id: replay_original_groupcache_consistency
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-groupcache-original-consistency.py
+          evidence="$RUNNER_TEMP/original-groupcache-consistency-evidence"
+          scratch="$(mktemp -d "$RUNNER_TEMP/groupcache.XXXXXXXX")"
+          trap 'rc=$?; rm -rf -- "$scratch" || :; exit "$rc"' EXIT
+          mkdir -- "$evidence" "$scratch/donor" "$scratch/tmp"
+          donor_commit=2c02b8208cf8c02a3e358cb1d9b60950647543fc
+          donor_tree=7c4a76f9e42be45699dac24e1d000726321687e8
+
+          qualify() (
+            unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+              GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+            export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https
+            revision="$(git --no-replace-objects rev-parse HEAD)" || exit 1
+            tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')" || exit 1
+            [[ "$revision" = "$GITHUB_SHA" && -f "$compiler" && ! -L "$compiler" && -x "$compiler" ]] || exit 1
+            printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nupstream=%s\nscope=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$donor_commit" \
+              'one unchanged original TestConsistency; authored Go/Rust capacity and copy observers separate' \
+              >"$evidence/PROVENANCE.txt" || exit 1
+            source_blob="$(git --no-replace-objects rev-parse "HEAD:$verifier")" || exit 1
+            [[ -f "$verifier" && ! -L "$verifier" && "$(stat -c '%h' -- "$verifier")" = 1 ]] || exit 1
+            [[ "$(git hash-object -- "$verifier")" = "$source_blob" ]] || exit 1
+            printf 'script_blob=%s\n' "$source_blob" >>"$evidence/PROVENANCE.txt" || exit 1
+            sha256sum -- "$compiler" >>"$evidence/PROVENANCE.txt" || exit 1
+            git -C "$scratch/donor" init --bare --quiet --template='' &&
+              timeout --signal=TERM --kill-after=5s 35s git -C "$scratch/donor" fetch \
+                --quiet --depth=1 --no-tags --no-recurse-submodules https://github.com/golang/groupcache.git "$donor_commit" &&
+              [[ "$(git --no-replace-objects -C "$scratch/donor" rev-parse 'FETCH_HEAD^{commit}')" = "$donor_commit" ]] &&
+              git --no-replace-objects -C "$scratch/donor" update-ref --no-deref HEAD "$donor_commit" &&
+              [[ "$(git --no-replace-objects -C "$scratch/donor" rev-parse 'HEAD^{tree}')" = "$donor_tree" ]] ||
+              exit $?
+            TMPDIR="$scratch/tmp" timeout --signal=TERM --kill-after=5s 315s \
+              python3 -IB "$verifier" "$compiler" "$scratch/donor" "$scratch/replay"
+          )
+          rc=0
+          qualify >"$evidence/driver.stdout" 2>"$evidence/driver.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/driver.exit-status"
+
+          keep_replay() (
+            cd -- "$scratch/replay" || exit 1
+            invalid="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o \
+              -type f -links +1 -o -type f -size +1048576c -o -name '.*' \) -print -quit)" || exit 1
+            count="$(find . -xdev -type f -printf . | wc -c)" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            [[ -z "$invalid" && "$count" =~ ^[0-9]+$ && "$bytes" =~ ^[0-9]+$ ]] || exit 1
+            (( count <= 128 && bytes <= 3145728 )) || exit 1
+            checked=0
+            while IFS= read -r -d '' path; do
+              [[ "$path" =~ ^[./A-Za-z0-9_-]+$ ]] || exit 1
+              case "$path" in
+                ./provenance.json|./native-graph.json|./native-escape.json|./native-observer.json|\
+                ./authored-native-observer.go.source|./authored-rust-observer.rs.source|./generated.sha256.json|\
+                ./original/LICENSE|./original/go.mod|./original/go.sum|\
+                ./original/consistenthash/consistenthash.go|./original/consistenthash/consistenthash_test.go|\
+                ./generated/Cargo.toml|./generated/Cargo.lock|./generated/LICENSE-Go|./generated/PATENTS-Go|\
+                ./generated/go2rust-*.json|./generated/src/*.rs|\
+                ./rust-debug-receipt.json|./rust-release-receipt.json|\
+                ./rust-debug.rustc-dep-info|./rust-release.rustc-dep-info) ;;
+                *)
+                  [[ "$path" =~ ^\./(go-version|rust-version|cargo-version|go-(package|metadata|build|list|runtime)|native-observer-(build|runtime)|translate|rust-(debug|release)-(build|list|runtime)|rust-observer-(debug|release)-(library|build|runtime))\.(stdout|stderr|exit-status|omitted\.json)$ ||
+                     "$path" =~ ^\./rust-observer-(debug|release)(-library)?\.rustc-dep-info$ ||
+                     "$path" =~ ^\./rust-observer-(debug|release)-(link|receipt)\.json$ ]] ||
+                    exit 1
+                  ;;
+              esac
+              (( checked += 1 ))
+            done < <(find . -xdev -type f -print0)
+            (( checked == count ))
+          )
+
+          keeper=0
+          if [[ -e "$scratch/replay" || -L "$scratch/replay" ]]; then
+            if [[ -d "$scratch/replay" && ! -L "$scratch/replay" ]] && keep_replay; then
+              mv -T -- "$scratch/replay" "$evidence/replay" || keeper=$?
+            else
+              printf '%s\n' 'Out-of-scope replay files were not archived; driver receipts remain.' \
+                >"$evidence/RETENTION-ISSUE.txt"
+              keeper=1
+            fi
+          fi
+          if (( rc == 0 && keeper == 0 )); then
+            for name in provenance.json native-graph.json native-escape.json native-observer.json \
+              original/LICENSE original/go.mod original/go.sum original/consistenthash/consistenthash.go \
+              original/consistenthash/consistenthash_test.go generated.sha256.json generated/Cargo.toml \
+              generated/Cargo.lock generated/LICENSE-Go generated/PATENTS-Go generated/go2rust-manifest.json \
+              generated/go2rust-test-selection.json generated/go2rust-byte-window-field-heap.json \
+              generated/src/ported/consistenthash/consistenthash.rs \
+              generated/src/ported/consistenthash/consistenthash_test.rs \
+              rust-debug.rustc-dep-info rust-release.rustc-dep-info rust-debug-receipt.json rust-release-receipt.json \
+              authored-native-observer.go.source authored-rust-observer.rs.source \
+              rust-observer-debug-library.rustc-dep-info rust-observer-release-library.rustc-dep-info \
+              rust-observer-debug.rustc-dep-info rust-observer-release.rustc-dep-info \
+              rust-observer-debug-link.json rust-observer-release-link.json \
+              rust-observer-debug-receipt.json rust-observer-release-receipt.json; do
+              [[ -s "$evidence/replay/$name" ]] || keeper=1
+            done
+            for label in go-package go-metadata go-runtime native-observer-runtime rust-debug-runtime rust-release-runtime \
+              rust-observer-debug-runtime rust-observer-release-runtime; do
+              item="$evidence/replay/$label"
+              [[ -s "$item.stdout" && -f "$item.stderr" && ! -s "$item.stderr" && \
+                -f "$item.exit-status" && "$(<"$item.exit-status")" = 0 ]] || keeper=1
+            done
+            for mode in debug release; do
+              native="$evidence/replay/native-observer-runtime"
+              observed="$evidence/replay/rust-observer-$mode-runtime"
+              for component in stdout stderr exit-status; do
+                cmp -s -- "$native.$component" "$observed.$component" || keeper=1
+              done
+            done
+          fi
+          printf 'verifier=%s\nkeeper=%s\n' "$rc" "$keeper" >"$evidence/STATUS.txt"
+          if (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o \
+              -type f -links +1 -o -type f -size +1048576c -o -name '.*' \) -print -quit)" || exit 1
+            extent="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            [[ -z "$bad" && "$extent" =~ ^[0-9]+$ ]] && (( extent <= 4194304 )) || exit 1
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+              xargs -0r sha256sum >SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ); then
+            printf 'archive=yes\n' >>"$GITHUB_OUTPUT"
+          else
+            keeper=1
+          fi
+          tail -c 12000 -- "$evidence/driver.stdout" || :
+          tail -c 12000 -- "$evidence/driver.stderr" >&2 || :
+          if (( rc != 0 )); then exit "$rc"; fi
+          exit "$keeper"
+      - name: Archive original Groupcache TestConsistency bounded linked evidence
+        if: ${{ !cancelled() && steps.replay_original_groupcache_consistency.outputs.archive == 'yes' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-groupcache-consistency-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-groupcache-consistency-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay unchanged stock io.ExampleCopyBuffer and separate WriterTo cursor evidence
+        id: verify_stock_io_copybuffer_writerto
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-stock-io-copybuffer-writerto.py
+          keeper=scripts/verify/retain-stock-io-copybuffer-writerto.py
+          proof="$RUNNER_TEMP/stock-io-copybuffer-writerto-proof"
+          work="$RUNNER_TEMP/stock-io-copybuffer-writerto-work"
+          driver="$RUNNER_TEMP/stock-io-copybuffer-writerto-driver"
+          evidence="$RUNNER_TEMP/stock-io-copybuffer-writerto-evidence"
+          umask 077
+          mkdir -- "$evidence" "$driver"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged io.ExampleCopyBuffer with exact strings.Reader WriterTo plus separate Unicode cursor and scratch control; selected stdout only\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
+          cat >"$evidence/HELPERS.sha256" <<'PINS'
+          5f9f3b594b64bcb1ec58220904b56a9dcb44d8d68d191dc4f1c02373041040f2  scripts/verify/verify-stock-io-copybuffer-writerto.py
+          48fa6d4414d53e5bebdd30040de9183c534c0d94effcabd39b99f24610ec8040  scripts/verify/retain-stock-io-copybuffer-writerto.py
+          f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
+          d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          while read -r expected checked; do
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" = 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$evidence/PROVENANCE.txt"
+          done <"$evidence/HELPERS.sha256"
+          sha256sum --strict --check "$evidence/HELPERS.sha256"
+          license=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse --verify "$revision:$license")"
+          [[ "$license_blob" == 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]]
+          git --no-replace-objects cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          [[ "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" == "$license_blob" &&
+             "$(wc -c <"$evidence/LICENSE-Go-Website")" -eq 1453 ]]
+          notice_sha="$(sha256sum -- "$evidence/LICENSE-Go-Website" | cut -d ' ' -f 1)"
+          [[ "$notice_sha" == 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad ]]
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_tree_path=%s\nlicense_git_blob=%s\nlicense_sha256=%s\n' \
+            "$license" "$license_blob" "$notice_sha" >>"$evidence/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB "$verifier" "$compiler" "$proof" "$work" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB "$keeper" "$proof" "$driver" "$evidence" "$compiler_sha" \
+            >"$evidence/RETENTION.json" || retention_rc=$?
+          if (( retention_rc == 0 )); then
+            (
+              cd -- "$evidence" || exit 1
+              find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+                xargs -0r sha256sum >SHA256SUMS || exit 1
+              sha256sum --strict --check SHA256SUMS
+            ) || retention_rc=$?
+          fi
+          printf 'retention=%s\n' "$retention_rc" >>"$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive bounded stock io.ExampleCopyBuffer and separate cursor witness
+        if: ${{ !cancelled() && steps.verify_stock_io_copybuffer_writerto.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-io-copybuffer-writerto-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-io-copybuffer-writerto-evidence/
           retention-days: 14
           if-no-files-found: error
       - name: Summarize

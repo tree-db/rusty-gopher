@@ -295,6 +295,13 @@ func (e Emitter) constantExternalRepeat(v *types.Var, s *ast.ValueSpec) ([]byte,
 	if !e.test || e.p.externalOwner == nil || v.Exported() || !types.Identical(v.Type(), types.Typ[types.String]) || len(s.Values) != 1 {
 		return nil, false
 	}
+	return e.pinnedConstantStringRepeat(s)
+}
+
+func (e Emitter) pinnedConstantStringRepeat(s *ast.ValueSpec) ([]byte, bool) {
+	if len(s.Values) != 1 {
+		return nil, false
+	}
 	n, _ := ast.Unparen(s.Values[0]).(*ast.CallExpr)
 	if n == nil || n.Ellipsis.IsValid() || len(n.Args) != 2 || !workerStockCall(e.c, e.p, n, "strings", "Repeat") || !e.c.externalStringInitStock() {
 		return nil, false

@@ -7,13 +7,24 @@ import (
 )
 
 const stringSliceSprintfFeature = "plain string-slice fmt.Sprintf"
+const intSliceSprintfFeature = "plain int-slice decimal fmt.Sprintf"
 
 // Bare %s in stock fmt formats an unnamed []string by applying %s to each
 // element and placing the raw spellings between brackets and spaces. Admit
 // only direct Sprintf calls whose substitutions are all stable local reads.
 // Mixed arguments, width, precision, indexes and named types remain outside.
 func ordinaryStringSliceSprintf(c *Compiler, p *Package, call *ast.CallExpr) bool {
-	if len(call.Args) < 2 || !workerStockCall(c, p, call, "fmt", "Sprintf") {
+	return ordinaryLocalSliceSprintf(c, p, call, 's', types.String)
+}
+
+// Bare %d on exact []int uses decimal elements in a space-separated list.
+// As above, do not admit mixed operands or reads that can rebind a header.
+func ordinaryIntSliceSprintf(c *Compiler, p *Package, call *ast.CallExpr) bool {
+	return ordinaryLocalSliceSprintf(c, p, call, 'd', types.Int)
+}
+
+func ordinaryLocalSliceSprintf(c *Compiler, p *Package, call *ast.CallExpr, verb byte, elem types.BasicKind) bool {
+	if len(call.Args) < 2 || call.Ellipsis.IsValid() || !workerStockCall(c, p, call, "fmt", "Sprintf") {
 		return false
 	}
 	format, ok := workerConstString(p, call.Args[0])
@@ -31,8 +42,8 @@ func ordinaryStringSliceSprintf(c *Compiler, p *Package, call *ast.CallExpr) boo
 		}
 		switch format[i] {
 		case '%':
-		case 's':
-			if arg >= len(call.Args) || localBuiltinSliceReadKind(p, call.Args[arg]) != types.String {
+		case verb:
+			if arg >= len(call.Args) || localBuiltinSliceReadKind(p, call.Args[arg]) != elem {
 				return false
 			}
 			arg++
@@ -43,7 +54,7 @@ func ordinaryStringSliceSprintf(c *Compiler, p *Package, call *ast.CallExpr) boo
 	return arg > 1 && arg == len(call.Args)
 }
 
-func (c *Compiler) collectOrdinaryStringSliceSprintf() {
+func (c *Compiler) collectOrdinarySliceSprintf() {
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p.ForTest != "" || c.testOnly[key] {
@@ -63,11 +74,19 @@ func (c *Compiler) collectOrdinaryStringSliceSprintf() {
 					if _, nested := node.(*ast.FuncLit); nested {
 						return false
 					}
-					if call, ok := node.(*ast.CallExpr); ok && ordinaryStringSliceSprintf(c, p, call) {
-						if c.stringSliceSprintfCalls == nil {
-							c.stringSliceSprintfCalls = make(map[*ast.CallExpr]bool)
+					if call, ok := node.(*ast.CallExpr); ok {
+						switch {
+						case ordinaryStringSliceSprintf(c, p, call):
+							if c.stringSliceSprintfCalls == nil {
+								c.stringSliceSprintfCalls = make(map[*ast.CallExpr]bool)
+							}
+							c.stringSliceSprintfCalls[call] = true
+						case ordinaryIntSliceSprintf(c, p, call):
+							if c.intSliceSprintfCalls == nil {
+								c.intSliceSprintfCalls = make(map[*ast.CallExpr]bool)
+							}
+							c.intSliceSprintfCalls[call] = true
 						}
-						c.stringSliceSprintfCalls[call] = true
 					}
 					return true
 				})

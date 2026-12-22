@@ -140,6 +140,39 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return len(c.orderedIntSliceExtremeCalls) != 0
 		},
 	},
+	{
+		label:        orderedSliceContainsFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 12,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			if check == plannedByteCapacity {
+				return c.usesOrderedSliceContains
+			}
+			return c.orderedSliceContainsOrder
+		},
+	},
+	{
+		label:        closedGenericMapKeysFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 13,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			if check == plannedByteCapacity {
+				return c.usesClosedGenericMapKeys
+			}
+			return c.closedGenericMapKeysOrder
+		},
+	},
+	{
+		label:        intSliceSprintfFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 20,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			if check == plannedByteCapacity {
+				return c.usesIntSliceSprintf
+			}
+			return len(c.intSliceSprintfCalls) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

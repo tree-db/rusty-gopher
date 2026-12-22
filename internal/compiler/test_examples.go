@@ -401,6 +401,10 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 				arg++
 				continue
 			}
+			if f[i] == 'v' && exactIntSlice(t) {
+				arg++
+				continue
+			}
 			if b, exact := t.(*types.Basic); exact {
 				// The captured stdout must be Go-exact, unlike general test
 				// failure diagnostics. No Float or dynamic fmt dispatch.
@@ -544,6 +548,9 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	if c.usesExampleByteSlice {
 		runtime += exampleByteSliceRuntime
 	}
+	if c.usesExampleSignedWidthSlice {
+		runtime += exampleSignedWidthSliceRuntime
+	}
 	c.files["src/go_example.rs"] = []byte(runtime)
 	top.WriteString("#[cfg(test)] mod go_example;\n")
 }
@@ -611,7 +618,7 @@ pub(crate) fn run(body: impl FnOnce(), expected: &[u8]) {
 }
 `
 
-// Exact default fmt.Println formatting for []int in native examples only.
+// Exact default []int formatting for Println and bare %v in native examples.
 const exampleIntSliceRuntime = `
 pub(crate) fn render_ints(values: &crate::go_slice::Slice<i64>) -> Str {
     use std::fmt::Write as _;

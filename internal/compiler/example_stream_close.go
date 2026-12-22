@@ -351,6 +351,9 @@ func (e Emitter) exampleConcreteWriterMethod(fn *types.Func, field *types.Var, c
 }
 
 func (e Emitter) exampleStdoutValue(x ast.Expr, want types.Type) (string, bool) {
+	if out, ok := e.exampleBufferedStdoutValue(x, want); ok {
+		return out, true
+	}
 	p := e.exampleStreamClosePlan
 	if p == nil || ast.Unparen(x) != p.stdout || e.readerKind(want) != streamWriter {
 		return "", false
