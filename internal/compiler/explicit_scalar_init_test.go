@@ -158,3 +158,34 @@ func format(x int) string { return strconv.Itoa(x) }
 		t.Fatalf("the real typed first importer was lost or the graph was activated: %#v", first)
 	}
 }
+
+func TestStartupStockFloatPredicatesKeepCompleteTypedImportScope(t *testing.T) {
+	const registry = `package main
+type Row struct { N int }
+var rows map[string]*Row
+func init() { rows = map[string]*Row{"row": {N: 19}} }
+func main() { println(rows["row"].N, predicate(0)) }
+`
+	const supported = `package main
+import stock "math"
+func predicate(x float64) bool { return stock.IsNaN(x) || stock.IsInf(x, -1) || stock.IsNaN(stock.NaN()) }
+`
+	t.Run("pinned exact typed predicates", func(t *testing.T) {
+		c, p := testExplicitInitPackage(t, registry, supported)
+		c.standardMathPredicates = true // Real Go importer above; mirror the pinned loader's stock metadata.
+		var first checkedStartupImportRefusal
+		got := c.planExplicitScalarInitObserving([]*Package{p}, "omit", func() bool { return true }, &first)
+		if got == nil || len(got.scalarInitTasks.registries) != 1 || first.pos.IsValid() {
+			t.Fatalf("stateless actual stock predicates prevented ordinary initialization: %#v %#v", got, first)
+		}
+	})
+	t.Run("unproved qualifier still refuses", func(t *testing.T) {
+		c, p := testExplicitInitPackage(t, registry, supported+"func other(x float64) float64 { return stock.Abs(x) }\n")
+		c.standardMathPredicates = true
+		var first checkedStartupImportRefusal
+		got := c.planExplicitScalarInitObserving([]*Package{p}, "omit", func() bool { return true }, &first)
+		if got != nil || first.pos != p.Files[1].Imports[0].Pos() || first.path != "math" {
+			t.Fatalf("the typed import with a different operation was mislabeled: %#v %#v", got, first)
+		}
+	})
+}

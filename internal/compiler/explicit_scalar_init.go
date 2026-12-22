@@ -96,7 +96,7 @@ func (c *Compiler) planExplicitScalarInitObserving(order []*Package, tests strin
 				}
 			}
 			for _, im := range file.Imports {
-				if !c.closedInitLocalImport(pkg, im) {
+				if !c.closedInitLocalImport(pkg, im) && !c.checkedStartupFloatPredicateImport(pkg, file, im) {
 					if first != nil && len(q.registries) != 0 {
 						if binding := checkedInitImport(pkg, im); binding != nil {
 							*first = checkedStartupImportRefusal{im.Pos(), pkg.ImportPath, binding.Imported().Path()}
@@ -216,6 +216,45 @@ func (c *Compiler) planExplicitScalarInitObserving(order []*Package, tests strin
 		fail(closedPackageInitFeature, "explicit scalar init tasks require stock Go 1.26.3 Linux/amd64 v1, empty GOEXPERIMENT and GOFLAGS")
 	}
 	return p
+}
+
+// Reuse existing opaque stock binary64 predicates, whose values do not
+// read Go package state. The complete typed qualifier census is required;
+// neither an unknown call, a function value nor a dot/blank import is a
+// startup contract. Startup still requires total literal RHSs and retains
+// the exact existing order/float checks at the original production calls.
+func (c *Compiler) checkedStartupFloatPredicateImport(p *Package, file *ast.File, im *ast.ImportSpec) bool {
+	if !c.standardMathPredicates || c.pkgs["math"] != nil ||
+		im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
+		return false
+	}
+	binding := checkedInitImport(p, im)
+	if binding == nil || binding.Imported().Path() != "math" {
+		return false
+	}
+	matched := map[*ast.Ident]bool{}
+	e := Emitter{c: c, p: p}
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, _ := node.(*ast.CallExpr)
+		if call == nil {
+			return true
+		}
+		sel, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if sel == nil {
+			return true
+		}
+		base, _ := ast.Unparen(sel.X).(*ast.Ident)
+		if base != nil && p.Info.Uses[base] == binding && e.floatPredicate(call) != "" {
+			matched[base] = true
+		}
+		return true
+	})
+	for id, use := range p.Info.Uses {
+		if use == binding && !matched[id] {
+			return false
+		}
+	}
+	return len(matched) != 0
 }
 
 func explicitInitBuiltinScalar(t types.Type) bool {
