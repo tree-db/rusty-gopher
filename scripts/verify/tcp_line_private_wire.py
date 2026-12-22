@@ -71,13 +71,13 @@ def read_reply(stream, name, expected, out, deadline):
     return {"case": name, "reply_hex": actual.hex(), "server_closed": True}
 
 
-def listening_links(table, port):
-    port_hex = f"{port:04X}".encode("ascii")
+def listening_links(table, port, wildcard):
+    local = wildcard + f":{port:04X}".encode("ascii")
     links = set()
     for row in table.splitlines()[1:]:
         fields = row.split()
         if (len(fields) > 9 and fields[3] == b"0A" and
-                fields[1].rpartition(b":")[2] == port_hex and
+                fields[1] == local and
                 fields[9].isdigit() and fields[9] != b"0"):
             links.add("socket:[" + fields[9].decode("ascii") + "]")
     return links
@@ -112,7 +112,7 @@ def owned_listener(process, inner, deadline):
     # In the already checked private namespace, examine only the two TCP
     # tables. No readiness connection or other probe traffic is generated.
     listening = set()
-    for family in ("tcp", "tcp6"):
+    for family, wildcard in (("tcp", b"00000000"), ("tcp6", b"0" * 32)):
         time_left(deadline)
         try:
             with (Path("/proc/self/net") / family).open("rb") as table:
@@ -122,7 +122,7 @@ def owned_listener(process, inner, deadline):
                 continue  # IPv4-only Linux may have no IPv6 table.
             raise
         demand(len(raw) <= TCP_TABLE_LIMIT, "private TCP table budget exceeded")
-        listening.update(listening_links(raw, ADDR[1]))
+        listening.update(listening_links(raw, ADDR[1], wildcard))
 
     for fd, link in sockets:
         time_left(deadline)
@@ -130,7 +130,7 @@ def owned_listener(process, inner, deadline):
             demand(still_private(), "listener did not remain live or isolated")
             time_left(deadline)
             return True
-    raise ValueError("owned child has no listening socket on the private TCP port")
+    raise ValueError("owned child has no wildcard listening socket on the private TCP port")
 
 
 def capture_server_stream(process, name, results):

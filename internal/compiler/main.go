@@ -500,6 +500,8 @@ type Compiler struct {
 	slicesDeleteFuncCalls map[*ast.CallExpr]*types.Slice
 	usesSlicesDeleteFunc bool
 	usesSlicesGrow       bool
+	usesSlicesRepeat     bool
+	slicesRepeatSites    map[*Package]map[*ast.CallExpr]bool
 	usesStringCopy       bool
 	usesUnsignedNegation bool
 	usesExampleIntSlice  bool
