@@ -107,6 +107,14 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		arg++
 		typ := e.p.Info.TypeOf(x)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
+		if diagnostics && e.example && e.p.rebuiltFmt == nil && !d.sharp && d.verb == 'v' && exactIntSlice(typ) {
+			// Read the staged header only after every Go argument has run.
+			e.c.usesExampleIntSlice = true
+			sliceDisplay = true
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, typ))
+			fmt.Fprintf(&b, "_g_error_line.extend_from_slice(crate::go_example::render_ints(&%s).bytes()); ", y)
+			continue
+		}
 		if stringSliceSprintf {
 			// All operands are stable local header reads. Stage the headers
 			// before touching their backing, as for other fmt arguments.
