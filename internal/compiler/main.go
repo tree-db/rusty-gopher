@@ -496,6 +496,9 @@ type Compiler struct {
 	usesLocalSortExtension bool
 	stringsCompareOrder bool
 	usesOrderedSort      bool
+	usesSliceReverse     bool
+	stockReverseSites    map[*ast.ExprStmt]types.Type
+	stockStringPrints    map[*ast.ExprStmt]bool
 	usesStockSortInts bool
 	usesSlicesEqual      bool
 	usesSlicesPredicate  bool
@@ -4763,6 +4766,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if code := e.stockReverseStatement(n); code != "" {
+			return code
+		}
 		if code := e.emitJSONV2DynamicPrint(n); code != "" {
 			return code
 		}
@@ -5150,6 +5156,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var b strings.Builder
 		for _, raw := range g.Specs {
 			v := raw.(*ast.ValueSpec)
+			if decl := e.localZeroArrayViewDecl(v); decl != "" {
+				b.WriteString(decl)
+				continue
+			}
 			if e.discardedIntegerAddress(v) {
 				continue
 			}
@@ -6997,6 +7007,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesSlicesSort || c.usesIndexedSortSlices || c.openLiveSliceOrder {
 			ts += sortSwapRuntime
+		}
+		if c.usesSliceReverse {
+			ts += sliceReverseRuntime
 		}
 		if c.usesOrderedSort {
 			ts += orderedSliceSortRuntime
