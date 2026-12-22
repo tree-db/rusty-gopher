@@ -29,6 +29,12 @@ EXAMPLES = ("ExampleSearch", "ExampleSearch_descendingOrder")
 SOURCE_SHA = "c65e8f2f0dab440d8f27a42c27199279f37256d4ef276863a7fd556529f4274d"
 STD_SHA = "78418580ae0329bd5e5b33e91223f62c42010a3d16c17f37ff953ac094611686"
 STUB = b"package sort\n"
+LEGACY_SEARCH_RUNTIME = b"""pub fn search(n: i64, mut check: impl FnMut(i64) -> bool) -> i64 {
+ let (mut lo,mut hi)=(0,n);
+ while lo<hi {let mid=lo+(hi-lo)/2; if check(mid){hi=mid;} else {lo=mid+1;}}
+ lo
+}
+"""
 
 GOLDEN_BYTES = re.compile(rb"(?m)^[ \t]*\},[ \t]*&\[([0-9,\s]+)\]\);[ \t]*$")
 TRACE_GO = b"""package main
@@ -64,7 +70,7 @@ TRACE_RUST = br"""
 fn sort_search_predicate_trace_control() {
     for (n, answer) in [(0, false), (-1, true), (5, false), (5, true)] {
         let mut indices = Vec::new();
-        let result = crate::go_sort_search::search(n, |i| {
+        let result = crate::go_std::search(n, |i| {
             indices.push(i);
             answer
         });
@@ -99,9 +105,36 @@ func boundedSearch(divisor int) int {
     return sort.Search(size()+10/divisor, func(i int) bool { return i >= 3 })
 }
 
+func enclosingSearch(divisor int) int {
+    if divisor < 1 {
+        return 0
+    }
+    return sort.Search(5, func(i int) bool { return i >= 3 }) + 10/divisor
+}
+
+func plainSearch() int {
+    return sort.Search(5, func(i int) bool { return i >= 3 })
+}
+
+func enclosingHelper(divisor int) int {
+    if divisor < 1 {
+        return 0
+    }
+    return plainSearch() + 10/divisor
+}
+
+func enclosingBlank(divisor int) int {
+    if divisor < 1 {
+        return 0
+    }
+    return 10/divisor + sort.Search(5, func(_ int) bool { return true })
+}
+
 func main() {
     boundedSearch(2)
-    sort.Search(5, func(i int) bool { return i >= 3 })
+    enclosingSearch(2)
+    enclosingHelper(2)
+    enclosingBlank(2)
 }
 """
 
@@ -154,7 +187,7 @@ def projected_sources(frozen, expected):
     for i, test in enumerate(tests):
         end = tests[i + 1].start() if i + 1 < len(tests) else len(physical)
         block = physical[test.start():end]
-        assert block.count(b"crate::go_sort_search::search(") == 1
+        assert block.count(b"crate::go_std::search(") == 1 and b"go_sort_search" not in block
         assert block.count(b"crate::go_example::render_ints(") == 2
         [digits] = GOLDEN_BYTES.findall(block)
         assert bytes(int(d) for d in digits.split(b",") if d.strip()) == expected[EXAMPLES[i]]
@@ -163,22 +196,25 @@ def projected_sources(frozen, expected):
     [header, *declarations] = frozen[entry.parts].decode().splitlines()
     assert header == ("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, "
                       "non_upper_case_globals, unreachable_code)]")
-    runtime = {"pub mod go_string;", "pub mod go_slice;", "#[cfg(test)] mod go_example;", "mod go_sort_search;"}
+    runtime = {"pub mod go_string;", "pub mod go_slice;", "#[cfg(test)] mod go_example;", "pub mod go_std;"}
     assert len(declarations) == len(set(declarations)) and group_declarations | runtime <= set(declarations)
     for line in set(declarations) - group_declarations - runtime:
         extra = re.fullmatch(r"(?:pub(?:\(crate\))? )?mod (go_[a-z0-9_]+);", line)
         assert extra and ("src", extra[1] + ".rs") in frozen
-    # Search calls once per loop iteration and does not run a final equality comparator.
-    body = frozen[("src", "go_sort_search.rs")]
-    assert body.count(b"predicate(") == 1
-    assert b"if predicate(mid) {" in body and body.endswith(b"    left\n}\n")
-    assert not any("go_sort_find" in line for line in declarations)
-    assert json.loads(frozen[("go2rust-sort-search-profile.json",)]) == {
-        "source": STD, "sha256": STD_SHA, "go_profile": "go1.26.3-linux-amd64-v1",
-    }
+    assert not any("go_sort_find" in line or "go_sort_search" in line for line in declarations)
+    verify_legacy_search_runtime(frozen)
     required = {entry, *module_paths, *(Path("src", name + ".rs") for name in
-                                       ("go_string", "go_slice", "go_example", "go_sort_search"))}
+                                       ("go_string", "go_slice", "go_example", "go_std"))}
     return required, aliases, active
+
+
+def verify_legacy_search_runtime(files):
+    # Prove the concrete existing helper, not a new profile or comparator.
+    body = files[("src", "go_std.rs")]
+    assert body.count(b"pub fn search(") == body.count(LEGACY_SEARCH_RUNTIME) == 1
+    assert ("src", "go_sort_search.rs") not in files and ("go2rust-sort-search-profile.json",) not in files
+    adapters = json.loads(files[("go2rust-stdlib-adapters.json",)])["provided"]
+    assert adapters.count("sort.Search (inline func(int) bool)") == 1
 
 
 def linked_test(log, target, mode, crate, frozen, required, aliases):
@@ -256,12 +292,14 @@ def native_controls(work, record, capture, go, cli, host):
     traces, err = capture.run([go, "run", "main.go"], source, host, record / "go-trace")
     assert not err and traces == TRACE_GOLDEN
 
-    # Check both the out-of-profile fallback and the pinned mixed-order
-    # fallback without running either authored translation control.
+    # Compile-only isolation controls: pinned ordinary production, the
+    # prior trimpath case, and guarded mixed/outer/helper/blank predicates.
+    # The last case deliberately has no print wrapper or print/order graph.
     (source / "go.mod").write_text("module example.invalid/sort-search-legacy\n\ngo 1.26.3\n")
     for label, go_src, flags, calls in (
         ("legacy", LEGACY_GO, "-trimpath", 1),
-        ("legacy-pinned", PINNED_LEGACY_GO, "", 2),
+        ("legacy-pinned-production", LEGACY_GO, "", 1),
+        ("legacy-pinned", PINNED_LEGACY_GO, "", 4),
     ):
         unit.write_bytes(go_src)
         capture.keep(record / (label + ".go.source"), go_src)
@@ -274,8 +312,7 @@ def native_controls(work, record, capture, go, cli, host):
             "main.go", "production", "src/ported/main.rs", sha(go_src))
         leaf = files[("src", "ported", "main.rs")]
         assert leaf.count(b"crate::go_std::search(") == calls and b"go_sort_search" not in leaf
-        assert files[("src", "go_std.rs")].count(b"pub fn search(") == 1
-        assert ("src", "go_sort_search.rs") not in files and ("go2rust-sort-search-profile.json",) not in files
+        verify_legacy_search_runtime(files)
         capture.keep(record / (label + "-main.rs.source"), leaf)
         write_json(record / (label + ".json"), {"GOFLAGS": flags, "lowering": "go_std::search",
                                               "go_source_sha256": sha(go_src), "rust_leaf_sha256": sha(leaf)})

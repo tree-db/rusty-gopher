@@ -162,6 +162,17 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return c.closedGenericMapKeysOrder
 		},
 	},
+	{
+		label:        intSliceSprintfFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 20,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			if check == plannedByteCapacity {
+				return c.usesIntSliceSprintf
+			}
+			return len(c.intSliceSprintfCalls) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {

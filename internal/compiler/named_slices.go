@@ -344,15 +344,8 @@ func (e Emitter) orderEffects(x ast.Expr) (hasCall bool, trap ast.Node) {
 // Immediate groups are enough for callers that already walk the expression
 // tree. A caller may share summaries while its typed emitter context is fixed.
 func (e Emitter) checkImmediateSiblingTrapOrder(group []ast.Expr, detail string, memo map[ast.Expr]operandOrder) {
-	if at := e.immediateSiblingTrapConflict(group, memo); at != nil {
-		e.reject(at, detail)
-	}
-}
-
-// The preflight and admitting emitter use the same first conflict.
-func (e Emitter) immediateSiblingTrapConflict(group []ast.Expr, memo map[ast.Expr]operandOrder) ast.Node {
 	if e.closedScalarStringerMapOperands(group) {
-		return nil
+		return
 	}
 	var earlierCall bool
 	var earlierTrap, earlierFreeTrap ast.Node
@@ -366,13 +359,13 @@ func (e Emitter) immediateSiblingTrapConflict(group []ast.Expr, memo map[ast.Exp
 			memo[expr] = f
 		}
 		if f.call && earlierFreeTrap != nil {
-			return earlierFreeTrap
+			e.reject(earlierFreeTrap, detail)
 		}
 		if f.unorderedEffect && earlierTrap != nil {
-			return earlierTrap
+			e.reject(earlierTrap, detail)
 		}
 		if earlierCall && f.trap != nil {
-			return f.trap
+			e.reject(f.trap, detail)
 		}
 		earlierCall = earlierCall || f.call
 		if earlierTrap == nil {
@@ -382,7 +375,6 @@ func (e Emitter) immediateSiblingTrapConflict(group []ast.Expr, memo map[ast.Exp
 			earlierFreeTrap = f.freeTrap
 		}
 	}
-	return nil
 }
 
 func (e Emitter) checkSiblingTrapOrder(operands []ast.Expr, detail string) {

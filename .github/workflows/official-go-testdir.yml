@@ -40,6 +40,7 @@ on:
       - 'scripts/verify/verify-stock-typeparam-map.py'
       - 'scripts/verify/verify-stock-sync-once.py'
       - 'scripts/verify/verify-stock-typeparam-mapimp.py'
+      - 'scripts/verify/verify-stock-typeparam-issue48462.py'
       - 'scripts/verify/verify-method-expression-init.sh'
       - 'oracle/method-expression-init/**'
       - 'scripts/verify/verify-readable-private-bridge.sh'
@@ -242,6 +243,10 @@ jobs:
             --revision "$(git --no-replace-objects rev-parse HEAD)" \
             --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-mapimp.log" || failed=1
+          # Untouched stable-slice relative-import original, plus separate formatting witness.
+          python3 -IB scripts/verify/verify-stock-typeparam-issue48462.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/typeparam-issue48462" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-issue48462.log" || failed=1
           # Targeted two-package rundir proof, outside the fixed cohort.
           python3 -IB audits/official-go/rundir/verify_valimp.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/valimp" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/valimp.log" || failed=1
           # New closed fresh receiver proof; not a fixed-census row.
