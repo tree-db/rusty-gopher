@@ -981,7 +981,7 @@ jobs:
             "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
           [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
           cat >"$evidence/HELPERS.sha256" <<'PINS'
-          a14458a9f2c4e0f4c11060a0b15aaf95362ec51a1143da5ed038b01c80b15f1e  scripts/verify/verify-stock-io-read-at-least.py
+          f0f32f07b0a393e83d8f6667ad789942d576b13c8719b5fa3369b7519f644e0f  scripts/verify/verify-stock-io-read-at-least.py
           66b1d5565508dfa2df0ae3791bc8196132c4d7aeceb9d0c74fc515083075fbeb  scripts/verify/retain-stock-io-read-at-least.py
           3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
           c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
