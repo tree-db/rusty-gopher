@@ -577,6 +577,8 @@ type Compiler struct {
 	finiteValueTestRows             map[*types.Struct]bool
 	anonProduction                  map[string]bool
 	usesJSON                        bool
+	usesJSONV1Records               bool
+	jsonV1RecordExamples            map[*types.Func]*jsonV1RecordExample
 	usesSearch, usesJoin            bool
 	usesStockSearchInts             bool
 	standardSortFind                bool
@@ -965,6 +967,9 @@ func Run() (exit int) {
 		c.loadTestFixtures(*selector, *testFixtures)
 	}
 	if *layout == "readable" {
+		// A closed flag plan certifies its complete command before any
+		// readable-only admission; ordinary layouts keep their old path.
+		c.collectNativeFlagCommand()
 		c.checkReadableSurface()
 		c.planReadableLayout()
 	}
@@ -5652,7 +5657,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if f == p.check || p.deferred[f] { return "", false }
 	}
 	if p := e.c.nativeRandom; p != nil && f == p.main { return p.body, true }
-	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeFlag; p != nil && f == p.main { return e.renderNativeFlagCommand(p), true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
 	if w := e.c.timedWorker; w != nil {
 		if f == w.main { return w.code, true }
@@ -5670,6 +5675,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
 	fn := e.p.Info.Defs[f.Name].(*types.Func)
+	if q := e.c.jsonV1RecordExamples[fn]; e.test && q != nil {
+		name := e.c.readableName(fn, f.Name.Name)
+		return "#[test]\nfn " + name + "() {\n" + e.emitJSONV1RecordExample(q, e.c.testExamples[fn]) + "}\n", false
+	}
 	if q := e.c.exampleOncePlans[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
 		return "#[test]\nfn " + name + "() {\n" + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
@@ -6212,6 +6221,7 @@ func (c *Compiler) emit() {
 	c.collectExampleTeeReaders()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
+	c.collectJSONV1RecordExamples()
 	c.collectScannerExampleStderr()
 	c.collectTestRuneRows()
 	c.collectRuneConstructorTables()
@@ -6960,6 +6970,7 @@ func (c *Compiler) emit() {
 	c.appendByteEdits()
 	c.emitHexDecodeString(&top)
 	c.emitJSONV2Buffer(&top)
+	c.emitJSONV1RecordRuntime(&top)
 	c.emitTaggedErrorRuntime(&top)
 	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)
