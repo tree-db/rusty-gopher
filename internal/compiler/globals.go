@@ -238,6 +238,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if p := e.c.sealedNominal; p != nil && p.globals[v] != nil {
+		leaf := "_g_sealed_nominal_" + name(v.Name())
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, ordinaryAnyRustType, e.eval(p.globals[v], t)), leaf + " as " + name(v.Name()), true
+	}
 	if lit := e.c.zeroFieldWordGlobals[v]; lit != nil {
 		leaf := "_g_zero_word_global_" + name(v.Name())
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n",
@@ -262,6 +266,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	}
 	if out, leaf, ok := e.unusedZeroTestBytes(v, s); ok {
 		return out, leaf, true
+	}
+	if data, ok := e.c.dormantSamePackageRepeats[v]; ok {
+		return e.emitExternalStringInit(v, data)
 	}
 	if data, ok := e.constantExternalRepeat(v, s); ok {
 		return e.emitExternalStringInit(v, data)
@@ -321,6 +328,11 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 		}
 	}
 	if e.test && !ast.IsExported(v.Name()) && e.plainNamedValueRecord(t) {
+		if e.unusedZeroExampleRecord(v, s) {
+			e.c.usesValueRecordPaths = true
+			leaf, reexport := e.wordGlobalLeafSymbol(v)
+			return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.zero(t, s)), reexport, true
+		}
 		if !e.testRecordInitializer(v, s) {
 			e.reject(s, "test value record initializer requires a total, side-effect-free construction")
 		}
@@ -406,6 +418,12 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 				e.reject(lit, "public record table exceeds the 64 KiB native value storage bound")
 			}
 			leaf = "_g_exported_record_table_" + name(id.Name)
+			if e.c.closedRecordFieldTables[v] {
+				// The certified last-row offset must not depend on a publicly
+				// exposed handle's future writes outside the checked Go graph.
+				return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n",
+					leaf, e.valueType(t, s), e.eval(lit, t)), leaf + " as " + name(id.Name), true
+			}
 			return fmt.Sprintf("std::thread_local! { pub static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(lit, t)), leaf + " as " + name(id.Name), false
 		}
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, e.valueType(t, s), e.eval(lit, t)), reexport, true

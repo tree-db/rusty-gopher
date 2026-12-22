@@ -53,10 +53,39 @@ func (e Emitter) plainAliasTarget(t types.Type) *types.Named {
 	return n
 }
 
+// Direct aliases of selected fixed-width builtin integer types have exactly
+// their target's identity. Do not unwrap alias chains, named or generic types.
+func (e Emitter) directFixedIntegerAlias(t types.Type) *types.Basic {
+	a, ok := t.(*types.Alias)
+	if !ok || a.TypeParams().Len() != 0 || a.TypeArgs().Len() != 0 {
+		return nil
+	}
+	pkg := a.Obj().Pkg()
+	if pkg == nil || a.Obj().Parent() != pkg.Scope() {
+		return nil
+	}
+	selected := e.c.pkgs[pkg.Path()]
+	if selected == nil || selected.Type != pkg {
+		return nil
+	}
+	b, ok := a.Rhs().(*types.Basic)
+	if !ok {
+		return nil
+	}
+	switch b.Kind() {
+	case types.Int8, types.Int16, types.Int32, types.Int64, types.Uint8, types.Uint16, types.Uint32, types.Uint64:
+		return b
+	}
+	return nil
+}
+
 func (e Emitter) plainRecordAliasDecl(a *ast.TypeSpec) string {
 	decl, ok := e.p.Info.Defs[a.Name].Type().(*types.Alias)
 	if !ok {
 		e.reject(a, "Go type checker did not materialize the declared alias")
+	}
+	if b := e.directFixedIntegerAlias(decl); b != nil {
+		return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.basic(b, a) + ";\n"
 	}
 	target := e.plainAliasTarget(decl)
 	if target == nil {
@@ -82,7 +111,7 @@ func (c *Compiler) collectPlainAliasOrder() {
 				for _, x := range gen.Specs {
 					a, ok := x.(*ast.TypeSpec)
 					if ok && a.Assign.IsValid() && a.TypeParams == nil && a.Name.Name != "_" &&
-						e.plainAliasTarget(p.Info.Defs[a.Name].Type()) != nil {
+						(e.plainAliasTarget(p.Info.Defs[a.Name].Type()) != nil || e.directFixedIntegerAlias(p.Info.Defs[a.Name].Type()) != nil) {
 						c.plainAliasOrder = true
 						return
 					}

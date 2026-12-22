@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"main.go","line":15,"column":39,"detail":"byte-slice SortFunc graph mixes calls with potentially trapping operands"}

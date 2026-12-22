@@ -2,35 +2,79 @@ name: Official Go testdir coverage
 on:
   pull_request:
     paths:
+      - '.github/actions/toolchain/action.yml'
+      - 'go.mod'
+      - 'cli.go'
       - 'audits/go-testdir-run/**'
       - 'audits/official-go/cohorts/value-semantics.*'
       - 'internal/compiler/**'
+      - 'scripts/verify/official-zero-array-copy/**'
+      - 'scripts/verify/scanner/verify.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-zero-channel.py'
       - 'scripts/verify/verify-official-go-three-followups.sh'
       - 'scripts/verify/official-utf/**'
+      - 'scripts/verify/official-map-range/**'
       - 'scripts/verify/verify-lexical-integer-ranges.sh'
       - 'scripts/verify/verify-immediate-scalar-closure.sh'
+      - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
+      - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
+      - 'scripts/verify/verify-stock-maps-equal.py'
       - 'scripts/verify/official-const3/**'
       - 'scripts/verify/verify-scalar-callable-factory.sh'
       - 'oracle/scalar-callable-factory/**'
       - 'scripts/verify/verify-official-func7.sh'
+      - 'scripts/verify/byteorder-put/**'
+      - 'scripts/verify/verify-stock-maps-delete-func.py'
+      - 'scripts/verify/verify-stock-maps-insert-all.py'
       - 'scripts/verify/verify-value-array-new.sh'
       - 'scripts/verify/verify-eager-scalar-pointer-aliases.sh'
       - 'scripts/verify/verify-named-slice-header-box.sh'
       - 'scripts/verify/verify-ordered-scalar-command.sh'
       - 'scripts/verify/verify-official-compos-controls.sh'
       - 'scripts/verify/verify-official-named-element-text.py'
+      - 'scripts/verify/verify-official-select-destination.py'
       - 'scripts/verify/verify-official-binary64-map.sh'
       - 'oracle/binary64-map/**'
       - 'scripts/verify/verify-ordinary-closed-any.sh'
       - 'scripts/verify/verify-private-package-strings.sh'
       - 'scripts/verify/verify-typed-map-callback.py'
+      - 'scripts/verify/verify-stock-maps-clone.py'
       - 'scripts/verify/verify-stock-slices-compact.py'
+      - 'scripts/verify/verify-stock-slices-compare.py'
+      - 'scripts/verify/verify-stock-slice-iterators.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-stock-sort-ints-example.py'
+      - 'scripts/verify/verify-stock-slices-int-extrema.py'
+      - 'scripts/verify/verify-stock-slices-int-extrema-witness.py'
       - 'scripts/verify/verify-stock-typeparam-map.py'
+      - 'scripts/verify/verify-stock-sync-once.py'
+      - 'scripts/verify/verify-stock-typeparam-mapimp.py'
+      - 'scripts/verify/verify-stock-typeparam-issue48462.py'
       - 'scripts/verify/verify-method-expression-init.sh'
+      - 'scripts/verify/projected-method-expressions/**'
       - 'oracle/method-expression-init/**'
       - 'scripts/verify/verify-readable-private-bridge.sh'
       - 'oracle/readable-private-bridge/**'
       - 'scripts/verify/verify-default-int-package-swaps.py'
+      - 'audits/official-go/rundir/verify_valimp.py'
+      - 'audits/official-go/rundir/verify_rundir.py'
+      - 'audits/official-go/rundir/package-graphs.json'
+      - 'scripts/verify/verify-stock-slices-equal.py'
+      - 'scripts/verify/verify-stock-typeparam-issue47723.py'
+      - 'scripts/verify/verify-stock-sort-search.py'
+      - 'scripts/verify/verify-stock-slices-repeat.py'
+      - 'scripts/verify/verify-stock-sort-search-ints.py'
+      - 'scripts/verify/verify-stock-slices-collect.py'
+      - 'scripts/verify/verify-stock-slices-signed-example.py'
+      - 'scripts/verify/verify-stock-slices-reverse.py'
+      - 'scripts/verify/verify-stock-io-string-reader-seek.py'
+      - 'scripts/verify/retain-stock-io-string-reader-seek.py'
+      - 'scripts/verify/verify-buffruneio-original.py'
+      - 'scripts/verify/verify-stock-io-tee-reader.py'
+      - 'scripts/verify/verify-stock-io-section-reader-copy.py'
+      - 'oracle/entry-file/LICENSE-Go-Website'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -69,14 +113,28 @@ jobs:
           RG_TEST_NATIVE_DEP_INFO=1 python3 -IB audits/go-testdir-run/test_run.py
           python3 -IB audits/go-testdir-run/test_expect.py
           failed=0
+          python3 -IB scripts/verify/verify-stock-slices-reverse.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slices-reverse" || failed=1
+          python3 -IB scripts/verify/official-zero-array-copy/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/zero-array-copy" || failed=1
           bash scripts/verify/verify-official-go-three-followups.sh "$RUNNER_TEMP/go2rust" || failed=1
           python3 -IB scripts/verify/official-utf/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/utf-first" || failed=1
+          python3 -IB scripts/verify/official-map-range/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/map-range" || failed=1
           bash scripts/verify/verify-lexical-integer-ranges.sh "$RUNNER_TEMP/go2rust" || failed=1
-          bash scripts/verify/verify-immediate-scalar-closure.sh "$RUNNER_TEMP/go2rust" || failed=1
+          python3 -IB scripts/verify/verify-stock-maps-equal.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/maps-equal" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/maps-equal.log" || failed=1
+          bash scripts/verify/verify-immediate-scalar-closure.sh "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/nested-immediate-closure" || failed=1
           python3 -IB scripts/verify/official-const3/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/const3" || failed=1
           bash scripts/verify/verify-scalar-callable-factory.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/scalar-callable-factory" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/scalar-callable-factory.log" || failed=1
           bash scripts/verify/verify-official-func7.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-value-array-new.sh "$RUNNER_TEMP/go2rust" || failed=1
+          python3 -IB scripts/verify/byteorder-put/verify.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/byteorder-put" || failed=1
+          # Separate original maps.DeleteFunc Example and an ordinary alias witness; not a fixed-census row.
+          python3 -IB scripts/verify/verify-stock-maps-delete-func.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/stock-maps-delete-func" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/stock-maps-delete-func.log" || failed=1
+          # Separate unchanged maps.All Example and ordinary copy witness; not a fixed-census row.
+          python3 -IB scripts/verify/verify-stock-maps-insert-all.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/stock-maps-insert-all" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/stock-maps-insert-all.log" || failed=1
           bash scripts/verify/verify-eager-scalar-pointer-aliases.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-named-slice-header-box.sh "$RUNNER_TEMP/go2rust" || failed=1
           bash scripts/verify/verify-ordered-scalar-command.sh "$RUNNER_TEMP/go2rust" || failed=1
@@ -84,8 +142,11 @@ jobs:
           bash scripts/verify/verify-ordinary-closed-any.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/ordinary-closed-any" || failed=1
           bash scripts/verify/verify-private-package-strings.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/private-package-strings" || failed=1
           python3 -IB scripts/verify/verify-typed-map-callback.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/typed-mapper" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/typed-mapper.log" || failed=1
+          python3 -IB scripts/verify/verify-stock-maps-clone.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/maps-clone" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/maps-clone.log" || failed=1
           python3 -IB scripts/verify/verify-stock-slices-compact.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slices-compact" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-compact.log" || failed=1
+          python3 -IB scripts/verify/verify-stock-slice-iterators.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/slice-iterators" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/slice-iterators.log" || failed=1
           bash scripts/verify/verify-method-expression-init.sh "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/method-expression-init" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/method-expression-init.log" || failed=1
+          python3 -IB scripts/verify/projected-method-expressions/verify.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/projected-method-expressions" || failed=1
           python3 -IB scripts/verify/verify-default-int-package-swaps.py "$RUNNER_TEMP/go2rust" || failed=1
           for name in cohort supplement; do
             python3 -IB audits/go-testdir-run/run.py --manifest "audits/go-testdir-run/$name.json" \
@@ -190,12 +251,39 @@ jobs:
           ) >"$named_proof/SHA256SUMS" || failed=1
           (cd "$named_proof" && sha256sum --check --strict SHA256SUMS) || failed=1
           (( named_rc == 0 )) || failed=1
+          # Selected ExampleCompare and its separate witness are outside the fixed census.
+          python3 -IB scripts/verify/verify-stock-slices-compare.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/stock-slices-compare" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/stock-slices-compare.log" || failed=1
+          # Separate unchanged stock example, not a fixed-census case.
+          python3 -IB scripts/verify/verify-stock-slices-index.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/slices-index" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-index.log" || failed=1
+          # Exact stock ExampleContains, with a separate string-key consumer witness.
+          python3 -IB scripts/verify/verify-stock-slices-index.py --case contains --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/slices-contains" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/slices-contains.log" || failed=1
           # Standalone typeparam/map.go is a separate unchanged original, not a fixed-census row.
           python3 -IB scripts/verify/verify-stock-typeparam-map.py --binary "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/typeparam-map" \
             --revision "$(git --no-replace-objects rev-parse HEAD)" \
             --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
             2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-map.log" || failed=1
+          # Separate untouched relative-import original; no fixed-census changes.
+          python3 -IB scripts/verify/verify-stock-typeparam-mapimp.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/typeparam-mapimp" \
+            --revision "$(git --no-replace-objects rev-parse HEAD)" \
+            --tree "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-mapimp.log" || failed=1
+          # Untouched stable-slice relative-import original, plus separate formatting witness.
+          python3 -IB scripts/verify/verify-stock-typeparam-issue48462.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/typeparam-issue48462" \
+            2>&1 | tee "$RUNNER_TEMP/official-go-reports/typeparam-issue48462.log" || failed=1
+          # Targeted two-package rundir proof, outside the fixed cohort.
+          python3 -IB audits/official-go/rundir/verify_valimp.py "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/official-go-reports/valimp" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/valimp.log" || failed=1
+          # New closed fresh receiver proof; not a fixed-census row.
+          python3 -IB scripts/verify/verify-stock-immediate-fresh-receiver.py --binary "$RUNNER_TEMP/go2rust" \
+            --evidence "$RUNNER_TEMP/official-go-reports/immediate-fresh-receiver" || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
@@ -204,6 +292,663 @@ jobs:
           path: ${{ runner.temp }}/official-go-reports
           retention-days: 14
           if-no-files-found: warn
+      - name: Replay the unchanged stock slices.Equal stdout example
+        id: verify_stock_slices_equal
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          evidence="$RUNNER_TEMP/stock-slices-equal-example"
+          mkdir -- "$evidence"
+          printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/provenance.txt"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$compiler_sha" >>"$evidence/provenance.txt"
+          rc=0
+          python3 -IB scripts/verify/verify-stock-slices-equal.py "$compiler" "$evidence/replay" \
+            >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          cat -- "$evidence/verifier.stdout"
+          cat -- "$evidence/verifier.stderr" >&2
+          exit "$rc"
+      - name: Archive stock slices.Equal example and bounded generated Rust
+        if: ${{ !cancelled() && (steps.verify_stock_slices_equal.outcome == 'success' || steps.verify_stock_slices_equal.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-slices-equal-example-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/stock-slices-equal-example/provenance.txt
+            ${{ runner.temp }}/stock-slices-equal-example/verifier.*
+            ${{ runner.temp }}/stock-slices-equal-example/replay/source.json
+            ${{ runner.temp }}/stock-slices-equal-example/replay/status.json
+            ${{ runner.temp }}/stock-slices-equal-example/replay/*.stdout
+            ${{ runner.temp }}/stock-slices-equal-example/replay/*.stderr
+            ${{ runner.temp }}/stock-slices-equal-example/replay/*.exit-status
+            ${{ runner.temp }}/stock-slices-equal-example/replay/rust-*.rustc-dep-info
+            ${{ runner.temp }}/stock-slices-equal-example/replay/original/example_test.go
+            ${{ runner.temp }}/stock-slices-equal-example/replay/original/slices.go
+            ${{ runner.temp }}/stock-slices-equal-example/replay/original/LICENSE
+            ${{ runner.temp }}/stock-slices-equal-example/replay/original/PATENTS
+            ${{ runner.temp }}/stock-slices-equal-example/replay/generated/Cargo.toml
+            ${{ runner.temp }}/stock-slices-equal-example/replay/generated/Cargo.lock
+            ${{ runner.temp }}/stock-slices-equal-example/replay/generated/go2rust-*.json
+            ${{ runner.temp }}/stock-slices-equal-example/replay/generated/src/**/*.rs
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify the unchanged Go select receive destination
+        id: verify_stock_select_destination
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/stock-select4-evidence"
+          mkdir -- "$evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nscope=standalone Go chan/select4.go plus separate positive witness\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$(git --no-replace-objects rev-parse HEAD)" \
+            "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" > "$evidence/provenance.txt"
+          rc=0
+          if [[ -x "$compiler" ]]; then
+            printf 'compiler_sha256=%s\n' "$(sha256sum "$compiler" | cut -d ' ' -f 1)" >> "$evidence/provenance.txt"
+            python3 -IB scripts/verify/verify-official-select-destination.py "$compiler" "$evidence/replay" \
+              > "$evidence/verifier.stdout" 2> "$evidence/verifier.stderr" || rc=$?
+          else
+            rc=1
+            printf 'Official compiler was not built; no replay attempted.\n' > "$evidence/verifier.stderr"
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          retention_rc=0
+          (
+            cd "$evidence"
+            links="$(find . -type l -print -quit)" || exit 1
+            if [[ -n "$links" ]]; then
+              printf 'Unexpected link in select4 evidence; refusing to archive it.\n' >&2
+              exit 1
+            fi
+            find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention_rc=$?
+          printf 'retention=%s\n' "$retention_rc" >> "$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive standalone select4 proof and Go notices
+        if: ${{ !cancelled() && steps.verify_stock_select_destination.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: official-stock-select4-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-select4-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify the unchanged stock sync.Once example
+        id: qualify_stock_sync_once
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/stock-sync-once-evidence"
+          replay="$RUNNER_TEMP/stock-sync-once-replay"
+          mkdir -- "$evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nscope=unchanged stock sync.ExampleOnce plus separate authored positive control\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$(git --no-replace-objects rev-parse HEAD)" \
+            "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" > "$evidence/provenance.txt"
+          rc=0
+          if [[ -x "$compiler" ]]; then
+            printf 'compiler_sha256=%s\n' "$(sha256sum "$compiler" | cut -d ' ' -f 1)" >> "$evidence/provenance.txt"
+            timeout --signal=TERM --kill-after=5s 330s python3 -IB \
+              scripts/verify/verify-stock-sync-once.py "$compiler" "$replay" \
+              > "$evidence/verifier.stdout" 2> "$evidence/verifier.stderr" || rc=$?
+          else
+            rc=1
+            printf 'Official compiler was not built; no replay attempted.\n' > "$evidence/verifier.stderr"
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          retention_rc=0
+          # The verifier may leave private sibling scratch on a deadline.
+          # Move only its bounded evidence, never the working directory.
+          if [[ -e "$replay" || -L "$replay" ]]; then
+            if [[ ! -d "$replay" || -L "$replay" ]] || ! mv -T -- "$replay" "$evidence/replay"; then
+              retention_rc=1
+            fi
+          elif (( rc == 0 )); then
+            retention_rc=1
+          fi
+          (
+            (( retention_rc == 0 )) || exit 1
+            cd "$evidence"
+            invalid="$(find . -xdev \( ! -type d ! -type f -o -type f -links +1 \) -print -quit)" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            if [[ -n "$invalid" || ! "$bytes" =~ ^[0-9]+$ ]] || (( bytes > 41943040 )); then
+              printf 'Unbounded or non-regular sync.Once evidence; refusing to archive it.\n' >&2
+              exit 1
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention_rc=$?
+          printf 'retention=%s\n' "$retention_rc" >> "$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive stock sync.Once proof and Go notices
+        if: ${{ !cancelled() && steps.qualify_stock_sync_once.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: official-stock-sync-once-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-sync-once-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify two stock scalar slices extrema Examples and a separate alias witness
+        id: qualify_stock_int_slice_extrema
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stock-slices-int-extrema"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -- "$root"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          if [[ -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          fi
+          failed=0
+          for scope in stock witness; do
+            case "$scope" in
+              stock)
+                verifier=scripts/verify/verify-stock-slices-int-extrema.py
+                description='two unchanged stock Examples: ExampleMax and ExampleMin; no fixed-census changes'
+                deadline=210s
+                ;;
+              witness)
+                verifier=scripts/verify/verify-stock-slices-int-extrema-witness.py
+                description='separate authored live alias-write control; not stock or census credit'
+                deadline=120s
+                ;;
+            esac
+            evidence="$root/$scope"
+            mkdir -- "$evidence"
+            printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\nscope=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" "$description" \
+              > "$evidence/provenance.txt"
+            rc=0
+            if [[ -x "$compiler" ]]; then
+              timeout --signal=TERM --kill-after=5s "$deadline" python3 -IB "$verifier" \
+                --binary "$compiler" --evidence "$evidence/replay" \
+                > "$evidence/verifier.stdout" 2> "$evidence/verifier.stderr" || rc=$?
+            else
+              rc=1
+              : > "$evidence/verifier.stdout"
+              printf 'Official compiler was not built; no replay attempted.\n' > "$evidence/verifier.stderr"
+            fi
+            printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+            cat -- "$evidence/verifier.stdout"
+            cat -- "$evidence/verifier.stderr" >&2
+            retention=0
+            (
+              cd "$evidence" || exit 1
+              invalid="$(find . -xdev \( ! -type d ! -type f -o -type f -links +1 \) -print -quit)" || exit 1
+              count="$(find . -xdev -type f -printf . | wc -c)" || exit 1
+              bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+              if [[ -n "$invalid" || ! "$count" =~ ^[0-9]+$ || ! "$bytes" =~ ^[0-9]+$ ]] ||
+                 (( count > 96 || bytes > 8388608 )); then
+                printf 'Unbounded or non-regular scalar extrema %s evidence; refusing to archive it.\n' "$scope" >&2
+                exit 1
+              fi
+              find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+              sha256sum --strict --check SHA256SUMS
+            ) || retention=$?
+            printf '%s=%s\n' "$scope" "$retention" >> "$GITHUB_OUTPUT"
+            (( rc == 0 && retention == 0 )) || failed=1
+          done
+          exit "$failed"
+      - name: Archive two stock scalar slices extrema Examples and bounded Rust evidence
+        if: ${{ !cancelled() && steps.qualify_stock_int_slice_extrema.outputs.stock == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-slices-int-extrema-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-slices-int-extrema/stock/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Archive authored scalar slices extrema alias witness separately
+        if: ${{ !cancelled() && steps.qualify_stock_int_slice_extrema.outputs.witness == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-authored-slices-int-extrema-alias-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-slices-int-extrema/witness/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify the unchanged Go byte-case IIFE
+        id: qualify_effectful_byte_case_iife
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-effectful-byte-case-iife"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          if [[ -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-effectful-byte-case-iife.py \
+              --binary "$compiler" --evidence "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler was not built; no byte-case replay attempted.' > "$evidence/blocked.txt"
+            cat -- "$evidence/blocked.txt" >&2
+            rc=1
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive official byte-case IIFE and bounded Rust evidence
+        if: ${{ !cancelled() && (steps.qualify_effectful_byte_case_iife.outcome == 'success' || steps.qualify_effectful_byte_case_iife.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-effectful-byte-case-iife-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-effectful-byte-case-iife/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify the unchanged Go generic owned-array read
+        id: qualify_typeparam_issue47723
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-typeparam-issue47723"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          if [[ -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-typeparam-issue47723.py \
+              --binary "$compiler" --evidence "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler was not built; no owned-array replay attempted.' > "$evidence/blocked.txt"
+            cat -- "$evidence/blocked.txt" >&2
+            rc=1
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive official generic owned-array read and bounded Rust evidence
+        if: ${{ !cancelled() && (steps.qualify_typeparam_issue47723.outcome == 'success' || steps.qualify_typeparam_issue47723.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-typeparam-issue47723-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-typeparam-issue47723/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify the unchanged stock sort.Ints Example
+        id: qualify_stock_sort_ints
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/stock-sort-ints-evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\nscope=unchanged stock sort.ExampleInts; not a fixed-census row\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$(git --no-replace-objects rev-parse HEAD)" \
+            "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" > "$evidence/provenance.txt"
+          rc=0
+          if [[ -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+            printf 'compiler_sha256=%s\n' "$compiler_sha" >> "$evidence/provenance.txt"
+            timeout --signal=TERM --kill-after=5s 150s python3 -IB scripts/verify/verify-stock-sort-ints-example.py \
+              --binary "$compiler" --expected-compiler-sha "$compiler_sha" --evidence "$evidence/replay" \
+              > "$evidence/verifier.stdout" 2> "$evidence/verifier.stderr" || rc=$?
+          else
+            rc=1
+            : > "$evidence/verifier.stdout"
+            printf 'compiler_sha256=unavailable\n' >> "$evidence/provenance.txt"
+            printf 'Official compiler was not built; no Sort replay attempted.\n' > "$evidence/verifier.stderr"
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          cat -- "$evidence/verifier.stdout"
+          cat -- "$evidence/verifier.stderr" >&2
+          retention=0
+          (
+            cd -- "$evidence" || exit 1
+            invalid="$(find . -xdev \( ! -type d ! -type f -o -type f -links +1 \) -print -quit)" || exit 1
+            count="$(find . -xdev -type f -printf . | wc -c)" || exit 1
+            bytes="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            if [[ -n "$invalid" || ! "$count" =~ ^[0-9]+$ || ! "$bytes" =~ ^[0-9]+$ ]] ||
+               (( count > 96 || bytes > 2097152 )); then
+              printf 'Unbounded or non-regular sort.ExampleInts evidence; refusing to archive it.\n' >&2
+              exit 1
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0r sha256sum > SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention=$?
+          printf 'retention=%s\n' "$retention" >> "$GITHUB_OUTPUT"
+          if (( rc == 0 && retention != 0 )); then
+            exit "$retention"
+          fi
+          exit "$rc"
+      - name: Archive stock sort.ExampleInts original and frozen Rust evidence
+        if: ${{ !cancelled() && steps.qualify_stock_sort_ints.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-sort-ints-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-sort-ints-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify two unchanged stock sort.Search examples
+        id: qualify_stock_sort_search
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-sort-search"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          if [[ -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-sort-search.py \
+              --binary "$compiler" --evidence "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler was not built; no sort.Search replay attempted.' > "$evidence/blocked.txt"
+            cat -- "$evidence/blocked.txt" >&2
+            rc=1
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive stock sort.Search examples and bounded Rust evidence
+        if: ${{ !cancelled() && (steps.qualify_stock_sort_search.outcome == 'success' || steps.qualify_stock_sort_search.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-sort-search-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-sort-search/
+          retention-days: 14
+          if-no-files-found: error
+
+
+      - name: Qualify unchanged stock slices.ExampleRepeat and separate backing control
+        id: qualify_stock_slices_repeat
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-slices-repeat"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          if [[ "$compiler_sha" == unavailable ]]; then
+            printf '%s\n' 'Official compiler unavailable; no slices.Repeat proof ran.' > "$evidence/blocked.txt"
+            exit 1
+          fi
+          timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-slices-repeat.py \
+            --binary "$compiler" --evidence "$evidence/replay"
+
+      - name: Archive unchanged slices.ExampleRepeat and backing receipts
+        if: ${{ !cancelled() && (steps.qualify_stock_slices_repeat.outcome == 'success' || steps.qualify_stock_slices_repeat.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-slices-repeat-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-slices-repeat/
+          retention-days: 14
+          if-no-files-found: error
+
+
+      - name: Qualify unchanged stock sort.ExampleSearchInts and independent positive boundaries
+        id: qualify_stock_sort_search_ints
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-sort-search-ints"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          if [[ "$compiler_sha" == unavailable ]]; then
+            printf '%s\n' 'Official compiler unavailable; no sort.SearchInts proof ran.' > "$evidence/blocked.txt"
+            exit 1
+          fi
+          timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-sort-search-ints.py \
+            --binary "$compiler" --evidence "$evidence/replay"
+
+      - name: Archive stock sort.SearchInts and separate boundary receipts
+        if: ${{ !cancelled() && (steps.qualify_stock_sort_search_ints.outcome == 'success' || steps.qualify_stock_sort_search_ints.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-sort-search-ints-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-sort-search-ints/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Replay the unchanged stock slices.ExampleCollect
+        id: qualify_stock_slices_collect
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-slices-collect"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          rc=0
+          if [[ -x "$compiler" && -f "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+            timeout --signal=TERM --kill-after=5s 150s python3 -IB scripts/verify/verify-stock-slices-collect.py \
+              --binary "$compiler" --evidence "$evidence/replay" \
+              >"$evidence/driver.stdout" 2>"$evidence/driver.stderr" || rc=$?
+          else
+            rc=1
+            : >"$evidence/driver.stdout"
+            printf '%s\n' 'Official compiler unavailable; no Collect replay was attempted.' >"$evidence/driver.stderr"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          retention=0
+          (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -name '.*' -o \
+                    -type f -links +1 -o -type f -size +2097152c \) -print -quit)" || exit 1
+            [[ -z "$bad" ]] || exit 1
+            size="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            count="$(find . -xdev -type f -printf x | wc -c)" || exit 1
+            [[ "$size" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]] || exit 1
+            (( size <= 8388608 && count > 0 && count <= 96 )) || exit 1
+            if (( rc == 0 )); then
+              for file in replay/original/src/slices/example_test.go replay/original/LICENSE \
+                replay/snapshot.json replay/generated/src/ported/example_test.rs \
+                replay/generated/go2rust-slices-example-collect.json replay/go-runtime.exit-status \
+                replay/debug/rustc-dep-info.txt replay/debug/receipt.json \
+                replay/release/rustc-dep-info.txt replay/release/receipt.json; do
+                [[ -s "$file" ]] || exit 1
+              done
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+              xargs -0r sha256sum >SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention=$?
+          if (( retention == 0 )); then
+            printf 'archive=yes\n' >>"$GITHUB_OUTPUT"
+          fi
+          if (( rc != 0 )); then
+            exit "$rc"
+          fi
+          exit "$retention"
+      - name: Archive bounded unchanged slices.ExampleCollect evidence
+        if: ${{ !cancelled() && steps.qualify_stock_slices_collect.outputs.archive == 'yes' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-slices-collect-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-slices-collect/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged stock slices.ExampleSort and separate signed-width boundaries
+        id: qualify_stock_slices_signed_width
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-slices-signed-width"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          if [[ "$compiler_sha" == unavailable ]]; then
+            printf '%s\n' 'Official compiler unavailable; no signed slice ExampleSort proof ran.' > "$evidence/blocked.txt"
+            exit 1
+          fi
+          timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-slices-signed-example.py \
+            --binary "$compiler" --evidence "$evidence/replay"
+
+      - name: Archive stock signed slice ExampleSort and separate boundary receipts
+        if: ${{ !cancelled() && (steps.qualify_stock_slices_signed_width.outcome == 'success' || steps.qualify_stock_slices_signed_width.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-slices-signed-width-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-slices-signed-width/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged stock io.ExampleSeeker_Seek and separate signed cursor witness
+        id: qualify_stock_io_string_reader_seek
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-stock-io-string-reader-seek.py
+          keeper=scripts/verify/retain-stock-io-string-reader-seek.py
+          proof="$RUNNER_TEMP/official-stock-io-string-reader-seek-proof"
+          work="$RUNNER_TEMP/official-stock-io-string-reader-seek-work"
+          driver="$RUNNER_TEMP/official-stock-io-string-reader-seek-driver"
+          evidence="$RUNNER_TEMP/official-stock-io-string-reader-seek-evidence"
+          umask 077
+          mkdir -- "$evidence" "$driver"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged io.ExampleSeeker_Seek (plain error ABI) plus separate signed cursor, tagged errors and duplicate fan-out witness; no fixed census change\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
+          cat >"$evidence/HELPERS.sha256" <<'PINS'
+          3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
+          c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
+          f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
+          d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          while read -r expected checked; do
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" = 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$evidence/PROVENANCE.txt"
+          done <"$evidence/HELPERS.sha256"
+          sha256sum --strict --check "$evidence/HELPERS.sha256"
+          license=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse --verify "$revision:$license")"
+          [[ "$license_blob" == 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]]
+          git --no-replace-objects cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          [[ "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" == "$license_blob" &&
+             "$(wc -c <"$evidence/LICENSE-Go-Website")" -eq 1453 ]]
+          notice_sha="$(sha256sum -- "$evidence/LICENSE-Go-Website" | cut -d ' ' -f 1)"
+          [[ "$notice_sha" == 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad ]]
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_tree_path=%s\nlicense_git_blob=%s\nlicense_sha256=%s\n' \
+            "$license" "$license_blob" "$notice_sha" >>"$evidence/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB "$verifier" "$compiler" "$proof" "$work" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB "$keeper" "$proof" "$driver" "$evidence" "$compiler_sha" \
+            >"$evidence/RETENTION.json" || retention_rc=$?
+          if (( retention_rc == 0 )); then
+            (
+              cd -- "$evidence" || exit 1
+              find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+                xargs -0r sha256sum >SHA256SUMS || exit 1
+              sha256sum --strict --check SHA256SUMS
+            ) || retention_rc=$?
+          fi
+          printf 'retention=%s\n' "$retention_rc" >>"$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive bounded stock io.ExampleSeeker_Seek and separate cursor witness
+        if: ${{ !cancelled() && steps.qualify_stock_io_string_reader_seek.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-io-string-reader-seek-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-io-string-reader-seek-evidence/
+          retention-days: 14
+          if-no-files-found: error
 
   escape3-probe:
     name: Informational / unchanged Go probe

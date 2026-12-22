@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"internal/vectorops/dot_int8_test.go","line":11,"column":2,"detail":"unsupported operation on forwarded testing.T"}

@@ -12,6 +12,10 @@ import (
 
 type testExample struct{ wanted string }
 
+func wrapGoExampleBody(code string, ex testExample) string {
+	return "crate::go_example::run(|| {\n" + code + "}, " + rustByteLiteral(ex.wanted) + ");\n"
+}
+
 // Apply the same runnable-output discovery as cmd/go; not every function
 // whose name starts with Example is an executable documentation test.
 func (c *Compiler) collectTestExamples() {
@@ -74,6 +78,7 @@ func (c *Compiler) collectTestExamples() {
 		}
 	}
 	if len(external) != 0 {
+		c.collectExampleOncePlans()
 		c.checkExternalExampleExecution(external)
 	}
 }
@@ -165,7 +170,9 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 					}
 				}
 			case *ast.GoStmt:
-				c.bad(x.Pos(), "example", "external Example cannot launch a goroutine")
+				if !c.exampleOncePlans[fn].containsLaunch(x) {
+					c.bad(x.Pos(), "example", "external Example cannot launch a goroutine")
+				}
 			case *ast.Ident:
 				if g, ok := b.p.Info.ObjectOf(x).(*types.Func); ok {
 					visit(g)
@@ -304,7 +311,8 @@ func (c *Compiler) exampleConcreteReceivers() []types.Type {
 }
 
 // A selected stdout Example compares its own capture, not the process's
-// standard output. Builtin strings print verbatim (no space or newline).
+// standard output. One builtin string prints verbatim; one typed float64
+// uses the same Go shortest renderer as Println but without a trailing newline.
 // Leave fmt.Print results, other argument lists, and ordinary calls untouched.
 func (e Emitter) examplePrintOneString(s *ast.ExprStmt) string {
 	if !e.example || !e.c.stdoutExampleSelection || !e.c.standardFmtErrors || e.c.pkgs["fmt"] != nil {
@@ -320,6 +328,11 @@ func (e Emitter) examplePrintOneString(s *ast.ExprStmt) string {
 		return ""
 	}
 	t := e.p.Info.TypeOf(n.Args[0])
+	if types.Identical(types.Unalias(t), types.Typ[types.Float64]) && e.p.rebuiltFmt == nil {
+		e.c.usesShortFloatDiag = true
+		return "{ let _g_binary64 = " + e.eval(n.Args[0], types.Typ[types.Float64]) +
+			"; let mut _g_raw = Vec::new(); crate::go_string::append_test_short_f64(&mut _g_raw, _g_binary64); crate::go_example::append(&_g_raw); }\n"
+	}
 	if !types.Identical(t, types.Typ[types.String]) && !types.Identical(t, types.Typ[types.UntypedString]) {
 		return ""
 	}
@@ -385,6 +398,10 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 				continue
 			}
 			if f[i] == 'v' && e.staticFixedFloatStringer(t) != nil {
+				arg++
+				continue
+			}
+			if f[i] == 'v' && exactIntSlice(t) {
 				arg++
 				continue
 			}
@@ -531,6 +548,9 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	if c.usesExampleByteSlice {
 		runtime += exampleByteSliceRuntime
 	}
+	if c.usesExampleSignedWidthSlice {
+		runtime += exampleSignedWidthSliceRuntime
+	}
 	c.files["src/go_example.rs"] = []byte(runtime)
 	top.WriteString("#[cfg(test)] mod go_example;\n")
 }
@@ -598,7 +618,7 @@ pub(crate) fn run(body: impl FnOnce(), expected: &[u8]) {
 }
 `
 
-// Exact default fmt.Println formatting for []int in native examples only.
+// Exact default []int formatting for Println and bare %v in native examples.
 const exampleIntSliceRuntime = `
 pub(crate) fn render_ints(values: &crate::go_slice::Slice<i64>) -> Str {
     use std::fmt::Write as _;

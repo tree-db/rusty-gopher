@@ -104,7 +104,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "sort.Sort and sort.IsSorted concrete callbacks"
 	case c.usesOrderedSort:
 		feature = "slices.Sort"
-	case c.usesSortedSliceCheck || c.usesOrderedSliceSearch:
+	case c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesOrderedSliceCompare:
 		feature = "ordered slice reads"
 	case c.usesArrayPtr:
 		feature = "an addressable array pointer"
@@ -373,7 +373,7 @@ func (c *Compiler) checkDynamicByteCapacity() {
 
 func (c *Compiler) unmodeledStringByteCapacity(p *Package, call *ast.CallExpr) bool {
 	return dynamicStringBytes(p.Info, call) && c.returnedRuneBytes[call] == nil &&
-		!c.storedStringBytes[call] && c.testByteCapFacts[call] == "" &&
+		!c.storedStringBytes[call] && c.byteWindowFieldHeapArgs[call] == "" && c.testByteCapFacts[call] == "" &&
 		!c.exactProjectedTestByteConversion(call) && !c.privateReadOnlyTestBytes[call]
 }
 

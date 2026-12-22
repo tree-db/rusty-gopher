@@ -1,0 +1,3 @@
+package collections
+import ("bytes"; "slices")
+func sortIt(x [][]byte) { cmp := bytes.Compare; slices.SortFunc(x, cmp) }

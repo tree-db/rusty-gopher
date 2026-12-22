@@ -1,0 +1,12 @@
+// The caller, not this translated function, observes the parent and recovers a short write.
+package wire
+
+import "encoding/binary"
+
+func Put(p []byte, little bool, word uint16) {
+	if little {
+		binary.LittleEndian.PutUint16(p, word)
+	} else {
+		binary.BigEndian.PutUint16(p, word)
+	}
+}

@@ -1,0 +1,120 @@
+package collections
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func radixVal(x []byte) string {
+	if len(x) == 0 {
+		return "-"
+	}
+	return hex.EncodeToString(x)
+}
+func radixMask(x [][]byte) string {
+	var a strings.Builder
+	for _, k := range x {
+		if k == nil {
+			a.WriteByte('0')
+		} else {
+			if len(k) != 1 || k[0] != 99 {
+				panic("changed poison")
+			}
+			a.WriteByte('1')
+		}
+	}
+	if a.Len() == 0 {
+		return "-"
+	}
+	return a.String()
+}
+func TestRadixObserver(t *testing.T) {
+	f, err := os.Open(os.Getenv("TAPE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	scan := bufio.NewScanner(f)
+	scan.Buffer(make([]byte, 65536), 1000000)
+	for scan.Scan() {
+		a := strings.Fields(scan.Text())
+		off, _ := strconv.Atoi(a[0])
+		ncap, _ := strconv.Atoi(a[1])
+		keys := make([][]byte, 0, len(a)-2)
+		slots := make([][]byte, 0, len(a)-2)
+		for i, x := range a[2:] {
+			var b []byte
+			if x != "-" {
+				b, err = hex.DecodeString(x)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			buf := make([]byte, len(b)+4)
+			copy(buf, b)
+			j := len(b)
+			for k := 0; k < 4; k++ {
+				buf[j+k] = byte(i >> (8 * k))
+			}
+			slots = append(slots, buf)
+			keys = append(keys, buf[:j])
+		}
+		bad := make([][]byte, off+ncap)
+		for i := range bad {
+			bad[i] = []byte{99}
+		}
+		scratch := bad[off : off+min(3, ncap)]
+		out := sortSecondaryByteKeysRadix(keys, scratch)
+		oldMask := radixMask(bad)
+		live := out[:cap(out)]
+		fmt.Printf("OBS %d %d %s %s", len(out), cap(out), oldMask, radixMask(live))
+		if len(live) != 0 {
+			previous := live[0]
+			live[0] = []byte{42}
+			if len(keys) <= 24 || ncap >= len(keys) {
+				if len(bad[off]) != 1 || bad[off][0] != 42 {
+					t.Fatal("returned scratch lost caller backing")
+				}
+			} else if radixMask(bad) != oldMask {
+				t.Fatal("grown scratch still aliases caller backing")
+			}
+			live[0] = previous
+			if radixMask(bad) != oldMask {
+				t.Fatal("caller backing not restored")
+			}
+		}
+		seen := make([]bool, len(slots))
+		tags := make([]int, 0, len(slots))
+		last := -1
+		lastKey := "?"
+		for _, k := range keys {
+			tag := k[:len(k)+4][len(k):]
+			i := int(tag[0]) | int(tag[1])<<8 | int(tag[2])<<16 | int(tag[3])<<24
+			if i >= len(slots) || seen[i] || &k[:len(k)+4][0] != &slots[i][0] {
+				t.Fatal("lost backing identity")
+			}
+			seen[i] = true
+			tags = append(tags, i)
+			x := radixVal(k)
+			if len(keys) <= 24 && x == lastKey && i <= last {
+				t.Fatal("tiny stable ties reordered")
+			}
+			last, lastKey = i, x
+			fmt.Print(" ", x)
+		}
+		fmt.Println()
+		fmt.Print("TAGS")
+		for _, tag := range tags {
+			fmt.Print(" ", tag)
+		}
+		fmt.Println()
+	}
+	if err := scan.Err(); err != nil {
+		t.Fatal(err)
+	}
+}

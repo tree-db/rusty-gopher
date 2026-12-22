@@ -237,7 +237,7 @@ func (e Emitter) emitEagerPush(call *ast.CallExpr, s *genericSpec) string {
 
 // This remains a single stock fmt.Println, not a mocked Go Example result.
 func (e Emitter) emitEagerPushExampleStrings(raw *ast.ExprStmt) string {
-	if !e.example || !e.c.eagerPushGraph() {
+	if !e.example || (!e.c.eagerPushGraph() && !e.c.stockStringPrints[raw]) {
 		return ""
 	}
 	call, ok := ast.Unparen(raw.X).(*ast.CallExpr)

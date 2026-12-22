@@ -104,6 +104,14 @@
         "a.go": "c64e87c10fa2fd4e31bb7d801094f5691fb329dc",
         "main.go": "39c29fc74cdbe217e3afe6823c8262b82928806d"
       }
+    },
+    "issue51250a": {
+      "driver": "aefbe673109b6c7187837e3464eef47858d0eb00",
+      "files": {
+        "a.go": "12dd60a3d16b51630c20805168a77a04908dcfb2",
+        "b.go": "114c9f80f702f42f04b3e837c592c136465a2ae6",
+        "main.go": "45288be482679de77f599fe2b94ef5b32dc9a382"
+      }
     }
   }
 }

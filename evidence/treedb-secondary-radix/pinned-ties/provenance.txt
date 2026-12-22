@@ -1,0 +1,6 @@
+Compiler source revision: 9983809aa2ba3887111ed00834e23871c67a1196
+Compiler source tree: cf02f5280299bf878d7ac2a8cf097b11ceb49950
+Optional verifier revision: c22a8fffdbf5036c37eed46b434169c903332cc1
+Optional verifier tree: d819ba9344619ac7e8e1f7740b0bfd83e9e46832
+Untouched 124-case byte/scratch output SHA256: 416bd751b38fbe162e7271abe29e475ca1192526830300651dfb79f1bf5acddf
+The supplemental duplicate case exercises the pinned unstable Go permutation; this is not a stability guarantee.

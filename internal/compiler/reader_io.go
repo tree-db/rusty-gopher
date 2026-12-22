@@ -280,11 +280,20 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 			if kind != streamReader && !kind.isWriter() {
 				method = "read_at"
 			}
+		case "Len":
+			if kind == bytesReader {
+				return e.emitBytesReaderLen(n, sel.X, f), true
+			}
 		case "Size":
 			if kind == sectionReader {
 				method = "size"
 			}
 		case "Seek":
+			if kind == sectionReader {
+				if out, ok := e.exampleSectionReaderSeek(n, sel.X); ok {
+					return out, true
+				}
+			}
 			if kind == bytesReader {
 				method = "seek"
 				e.c.usesBytesReaderSeek = true
@@ -330,6 +339,11 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		return e.emitScannerConstructor(n, f), true
  case "bufio.NewReader", "bufio.NewReaderSize", "bufio.NewWriter", "bufio.NewWriterSize":
   return e.emitBufioConstructor(n,f),true
+	case "fmt.Fprint":
+		if code := e.exampleBufferedFprint(n); code != "" {
+			return code, true
+		}
+		return "", false
 	case "bytes.NewReader":
 		// The supported bytes.Reader surface cannot expose the saved
 		// backing capacity. In particular, neither its WriterTo method
@@ -362,11 +376,19 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		adapter = "new_section_reader"
 	case "io.Copy", "io.CopyBuffer":
 		if f.Name() == "Copy" {
+			if out := e.exampleMultiReaderCopy(n); out != "" {
+				return out, true
+			}
 			if out := e.emitBuilderFanoutCopy(n); out != "" {
+				return out, true
+			}
+			if out := e.exampleSectionReaderCopy(n); out != "" {
 				return out, true
 			}
 		}
 		return e.emitCopyBuffer(n, f), true
+	case "io.TeeReader":
+		return e.emitExampleTeeReader(n), true
 	case "io.ReadFull":
 		adapter = "read_full"
 	case "io.LimitReader":
@@ -492,6 +514,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			rt = append(rt, []byte(bytesReaderSeekRuntime)...)
 			stamp.Provided = append(stamp.Provided, "bytes.Reader.Seek (direct)")
 		}
+		rt, stamp.Provided = c.appendBytesReaderLen(rt, stamp.Provided)
 		if c.usesReadAll {
 			readAll := readAllRuntime
 			stamp.Provided = append(stamp.Provided, "io.ReadAll (pinned Go 1.26.3 heap profile)")
@@ -503,10 +526,16 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			c.checkReadAllSource()
 		}
 		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)
+		rt, stamp.Provided = c.appendExampleSectionReaderSeek(rt, stamp.Provided)
+		rt, stamp.Provided = c.appendExampleTeeReader(rt, stamp.Provided)
 		rt, stamp.Provided = c.appendStringLimitReader(rt, stamp.Provided)
 		rt = c.emitNativeBufio(rt, top)
+		c.verifyExampleBufferedStdout()
 		if p := c.bufioReadFrom; p != nil && p.usedAt.IsValid() {
 			stamp.Provided = append(stamp.Provided, bufioReadFromFeature)
+		}
+		if c.usesBufferedReadRune {
+			stamp.Provided = append(stamp.Provided, bufferedReadRuneFeature)
 		}
 		if c.usesBufferedScanner {
 			rt = c.emitBufferedScanner(rt)

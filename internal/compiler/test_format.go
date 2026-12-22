@@ -48,6 +48,8 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 	stdout := e.c.nativePrintfs[n] != nil
 	stringSliceSprintf := !diagnostics && !wrapping && !stdout && e.production() &&
 		!e.example && e.genericName == "" && e.c.stringSliceSprintfCalls[n]
+	intSliceSprintf := !diagnostics && !wrapping && !stdout && e.production() &&
+		!e.example && e.genericName == "" && e.c.intSliceSprintfCalls[n]
 	var decimalStringers []*types.Func
 	if !diagnostics && !wrapping && !stdout {
 		decimalStringers = e.constDecimalStringers(n, f)
@@ -105,6 +107,14 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		arg++
 		typ := e.p.Info.TypeOf(x)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
+		if diagnostics && e.example && e.p.rebuiltFmt == nil && !d.sharp && d.verb == 'v' && exactIntSlice(typ) {
+			// Read the staged header only after every Go argument has run.
+			e.c.usesExampleIntSlice = true
+			sliceDisplay = true
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, typ))
+			fmt.Fprintf(&b, "_g_error_line.extend_from_slice(crate::go_example::render_ints(&%s).bytes()); ", y)
+			continue
+		}
 		if stringSliceSprintf {
 			// All operands are stable local header reads. Stage the headers
 			// before touching their backing, as for other fmt arguments.
@@ -114,11 +124,26 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			continue
 		}
 		if d.verb == 'p' && diagnostics {
+			if e.test && !e.example && scalarPointerElem(typ) == types.Typ[types.String] && e.typedTestNumericDiagnostic(n) {
+				e.c.usesPtr, e.c.usesScalarPointerDiagnostic = true, true
+				fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+				// Unlike %%v, bare %%p renders a typed nil as 0x0.
+				fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:#x}\", %s.scalar_diagnostic_address().unwrap_or(0)).unwrap(); } ", y)
+				continue
+			}
 			if e.recursivePointer(typ) == nil {
 				e.reject(x, "bare %p test diagnostic requires a proved recursive record pointer")
 			}
 			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
 			fmt.Fprintf(&b, "{ use std::io::Write as _; write!(&mut _g_error_line, \"{:p}\", %s.diagnostic_address()).unwrap(); } ", y)
+			continue
+		}
+		if intSliceSprintf {
+			// Evaluate each header once before using the live visible backing.
+			// Signed decimal needs no type dispatch for the checked []int ABI.
+			e.c.usesSlice, e.c.usesIntSliceSprintf = true, true
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, typ))
+			fmt.Fprintf(&b, "{ use std::io::Write as _; _g_error_line.push(b'['); %s.with_values(|data| { for (i, item) in data.iter().enumerate() { if i != 0 { _g_error_line.push(b' '); } write!(&mut _g_error_line, \"{}\", item).unwrap(); } }); _g_error_line.push(b']'); } ", y)
 			continue
 		}
 		if d.verb == 'w' {
@@ -359,7 +384,16 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			continue
 		}
 
-		if diagnostics && d.verb == 'q' && !d.sharp && e.c.runeCtorDiagnostics[x] && testRuneSlice(typ) {
+		if diagnostics && !stdout && !wrapping && testBareScalarRuneQuote(d, typ) {
+			e.c.usesScalarRuneQuote = true
+			fmt.Fprintf(&b, "crate::go_string::append_test_scalar_rune_quote(&mut _g_error_line, %s); ", y)
+			continue
+		}
+		if diagnostics && d.verb == 'q' && !d.sharp && testRuneSlice(typ) &&
+			(e.c.runeCtorDiagnostics[x] || (e.localTestRuneSliceRead(x) && e.runeFixtureDiagnostic(n, x))) {
+			if !e.c.runeCtorDiagnostics[x] {
+				e.c.usesSlice = true
+			}
 			e.c.usesRuneCtorQuote = true
 			sliceDisplay = true
 			fmt.Fprintf(&b, "crate::go_string::append_rune_fixture_quote(&mut _g_error_line, &%s); ", y)

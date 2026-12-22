@@ -1,0 +1,12 @@
+package collections
+
+import (
+	"bytes"
+	"slices"
+)
+
+type Keys [][]byte
+
+func SortKeys(keys Keys) {
+	slices.SortFunc[[][]byte](keys, bytes.Compare)
+}

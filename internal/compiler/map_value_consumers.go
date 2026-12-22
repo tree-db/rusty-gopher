@@ -83,7 +83,7 @@ func (c *Compiler) collectMapValueConsumers() {
 }
 
 func (c *Compiler) mapConsumerGraph() bool {
-	return len(c.mapPrints) != 0 || len(c.mapsEqualCalls) != 0
+	return len(c.mapPrints) != 0 || len(c.mapsEqualCalls) != 0 || len(c.mapsDeleteFuncCalls) != 0 || len(c.mapsInsertAllCalls) != 0
 }
 
 func (e Emitter) checkMapConsumerOperands(args []ast.Expr, scope *plainSlicePrintScope) {
@@ -106,7 +106,12 @@ func (e Emitter) checkMapConsumerOperands(args []ast.Expr, scope *plainSlicePrin
 
 func (e Emitter) mapsEqualCall(n *ast.CallExpr) string {
 	scope := e.c.mapsEqualCalls[n]
-	if scope == nil || !e.production() || e.example || e.genericName != "" {
+	if e.example && e.c.stdoutExampleSelection {
+		scope = e.c.exampleMapsEqualCalls[n]
+	} else if !e.production() || e.example {
+		return ""
+	}
+	if scope == nil || e.genericName != "" {
 		return ""
 	}
 	id := e.c.exactImportedGenericArity(e.p, n, "maps", "Equal", 2)

@@ -21,7 +21,8 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 	}
 	sel, ok := fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "IsSorted" && sel.Sel.Name != "BinarySearch" &&
-		sel.Sel.Name != "IsSortedFunc" && !orderedRecordComparatorName(sel.Sel.Name) {
+		sel.Sel.Name != "IsSortedFunc" && sel.Sel.Name != "Compare" && sel.Sel.Name != "Contains" &&
+		!orderedRecordComparatorName(sel.Sel.Name) {
 		return nil
 	}
 	pkgID, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -35,6 +36,16 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 	fn, ok := p.Info.ObjectOf(sel.Sel).(*types.Func)
 	if !ok || fn.Pkg() != pkg.Imported() || fn != pkg.Imported().Scope().Lookup(sel.Sel.Name) {
 		return nil
+	}
+	if sel.Sel.Name == "Compare" {
+		if seq, _ := orderedSliceCompareTypes(p, call, sel.Sel); seq == nil {
+			return nil
+		}
+	}
+	if sel.Sel.Name == "Contains" {
+		if seq, _ := orderedSliceContainsTypes(p, call, sel.Sel); seq == nil {
+			return nil
+		}
 	}
 	if orderedRecordComparatorName(sel.Sel.Name) {
 		file := c.fs.File(call.Pos())
@@ -53,8 +64,11 @@ func (c *Compiler) standardOrderedSliceRead(p *Package, call *ast.CallExpr) *ast
 // The existing unnamed slice runtime supports these exact ordered
 // Rust scalar representations. No user method can run while borrowed.
 func orderedSliceReadTypes(p *Package, call *ast.CallExpr, id *ast.Ident) (*types.Slice, *types.Basic) {
-	if id.Name == "IsSortedFunc" {
+	switch id.Name {
+	case "IsSortedFunc":
 		return sortedSliceComparatorTypes(p, call, id)
+	case "Compare":
+		return orderedSliceCompareTypes(p, call, id)
 	}
 	binary := id.Name == "BinarySearch"
 	arity := 1
@@ -97,46 +111,59 @@ func (c *Compiler) collectOrderedSliceReadOrder() {
 	}
 	// A caller can hide the newly admitted call in a later-file or
 	// cross-package helper. Apply the existing sibling proof before output.
+scan:
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		e := Emitter{c: c, p: p}
 		for _, file := range p.Files {
 			ast.Inspect(file, func(n ast.Node) bool {
-				if c.orderedSliceReadOrder {
+				if c.orderedSliceCompareOrder && c.orderedSliceContainsOrder {
 					return false
 				}
 				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 					return false
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
-					// An in-place Compact can also be reached through a
-					// compiled helper. Its stock callee is opaque to the
-					// same backwards reachability/operand-order proof.
-					if c.stockSlicesCompactSeq(p, call) != nil {
-						c.orderedSliceReadOrder = true
-						return false
-					}
 					if id := c.standardOrderedSliceRead(p, call); id != nil {
-						if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil || orderedRecordComparatorName(id.Name) {
-							c.orderedSliceReadOrder = true
-							return false
+						if id.Name == "Compare" {
+							// Do not stop at an earlier IsSorted, BinarySearch,
+							// or Compact: Compare has its own early fences.
+							c.orderedSliceReadOrder, c.orderedSliceCompareOrder = true, true
+							return true
 						}
+						if id.Name == "Contains" {
+							// Contains has its own fallback/capacity guard.
+							c.orderedSliceReadOrder, c.orderedSliceContainsOrder = true, true
+							return true
+						}
+						if !c.orderedSliceReadOrder {
+							if seq, _ := orderedSliceReadTypes(p, call, id); seq != nil || orderedRecordComparatorName(id.Name) {
+								c.orderedSliceReadOrder = true
+							}
+						}
+					}
+					// Compact's stock callee is opaque to the same
+					// backwards reachability and operand-order proof.
+					if !c.orderedSliceReadOrder && c.stockSlicesCompactSeq(p, call) != nil {
+						c.orderedSliceReadOrder = true
 					}
 				}
 				return true
 			})
-			if c.orderedSliceReadOrder {
-				c.collectOrderedSliceCallees()
-				return
+			if c.orderedSliceCompareOrder && c.orderedSliceContainsOrder {
+				break scan
 			}
 		}
+	}
+	if c.orderedSliceReadOrder {
+		c.collectOrderedSliceCallees()
 	}
 }
 
 // Visit evaluated calls while excluding conversions and non-calling builtins.
 // A function literal's body is scanned conservatively; an unresolved
 // callable, including a function variable, cannot prove absence of a read.
-func (e Emitter) orderedSliceCalls(root ast.Node, visit func(*types.Func) bool) bool {
+func (e Emitter) walkCheckedOrderCalls(root ast.Node, visit func(*ast.CallExpr, *types.Func) bool) bool {
 	if root == nil {
 		return false
 	}
@@ -172,7 +199,7 @@ func (e Emitter) orderedSliceCalls(root ast.Node, visit func(*types.Func) bool) 
 			return true
 		}
 		f, _ := obj.(*types.Func)
-		hit = visit(f)
+		hit = visit(call, f)
 		return !hit
 	})
 	return hit
@@ -183,6 +210,16 @@ func (e Emitter) orderedSliceCalls(root ast.Node, visit func(*types.Func) bool) 
 // A disjoint ordinary helper, including a recursive component with no edge
 // to an unknown or affected call, does not enable it for an unrelated group.
 func (c *Compiler) collectOrderedSliceCallees() {
+	c.orderedSliceCallees = c.checkedOrderCallees(unknownMayReachOrderedSlice)
+}
+
+func unknownMayReachOrderedSlice(Emitter, *ast.CallExpr, *types.Func) bool {
+	return true
+}
+
+// Only absent bodies use the mode-specific policy. Checked direct edges,
+// SCC closure and conservative traversal of evaluated operands are shared.
+func (c *Compiler) checkedOrderCallees(unknown func(Emitter, *ast.CallExpr, *types.Func) bool) map[*types.Func]bool {
 	type body struct {
 		p *Package
 		n *ast.BlockStmt
@@ -199,38 +236,45 @@ func (c *Compiler) collectOrderedSliceCallees() {
 			}
 		}
 	}
-	c.orderedSliceCallees = map[*types.Func]bool{}
+	reaches := map[*types.Func]bool{}
 	callers := map[*types.Func][]*types.Func{}
 	var queue []*types.Func
 	for fn, body := range bodies {
 		e := Emitter{c: c, p: body.p}
-		maybe := e.orderedSliceCalls(body.n, func(target *types.Func) bool {
+		maybe := e.walkCheckedOrderCalls(body.n, func(call *ast.CallExpr, target *types.Func) bool {
 			if _, known := bodies[target]; !known {
-				return true
+				return unknown(e, call, target)
 			}
 			callers[target] = append(callers[target], fn)
 			return false
 		})
-		c.orderedSliceCallees[fn] = maybe
+		reaches[fn] = maybe
 		if maybe {
 			queue = append(queue, fn)
 		}
 	}
 	for i := 0; i < len(queue); i++ {
 		for _, caller := range callers[queue[i]] {
-			if !c.orderedSliceCallees[caller] {
-				c.orderedSliceCallees[caller] = true
+			if !reaches[caller] {
+				reaches[caller] = true
 				queue = append(queue, caller)
 			}
 		}
 	}
+	return reaches
 }
 
 func (e Emitter) orderedSliceOrderOperands(group []ast.Expr) bool {
+	return e.checkedOrderOperands(group, e.c.orderedSliceCallees, unknownMayReachOrderedSlice)
+}
+
+func (e Emitter) checkedOrderOperands(group []ast.Expr, reaches map[*types.Func]bool, unknown func(Emitter, *ast.CallExpr, *types.Func) bool) bool {
 	for _, operand := range group {
-		if e.orderedSliceCalls(operand, func(fn *types.Func) bool {
-			maybe, known := e.c.orderedSliceCallees[fn]
-			return !known || maybe
+		if e.walkCheckedOrderCalls(operand, func(call *ast.CallExpr, fn *types.Func) bool {
+			if maybe, known := reaches[fn]; known {
+				return maybe
+			}
+			return unknown(e, call, fn)
 		}) {
 			return true
 		}
@@ -244,6 +288,10 @@ func (e Emitter) emitOrderedSliceRead(call *ast.CallExpr, id *ast.Ident) string 
 		return e.emitRecordBinarySearch(call, id)
 	case "MinFunc", "MaxFunc":
 		return e.emitRecordSliceExtreme(call, id)
+	case "Compare":
+		return e.emitOrderedSliceCompare(call, id)
+	case "Contains":
+		return e.emitOrderedSliceContains(call, id)
 	}
 	seq, elem := orderedSliceReadTypes(e.p, call, id)
 	if seq == nil || e.sliceType(seq, call) == nil {

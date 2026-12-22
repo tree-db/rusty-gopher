@@ -36,20 +36,25 @@ const (
 )
 
 type jsonV2BufferSite struct {
-	dest   *types.Var // MarshalWrite buffer
-	result *types.Var // Marshal byte slice, observed only by string conversions
-	mapv   *types.Var
-	arg    ast.Expr
-	kind   jsonV2MarshalKind
-	record *jsonV2RecordPlan
+	dynamic *jsonV2DynamicPlan
+	dest    *types.Var // MarshalWrite buffer
+	result  *types.Var // Marshal byte slice, observed only by string conversions
+	mapv    *types.Var
+	arg     ast.Expr
+	kind    jsonV2MarshalKind
+	record  *jsonV2RecordPlan
+	decode  *jsonV2DecodeSite
 }
 
 type jsonV2BufferPlan struct {
-	imports      map[*ast.ImportSpec]bool
-	sites        map[*ast.AssignStmt]jsonV2BufferSite
-	wrote        bool
-	marshalKinds jsonV2MarshalKind
-	records      map[*types.Named]bool
+	imports        map[*ast.ImportSpec]bool
+	sites          map[*ast.AssignStmt]jsonV2BufferSite
+	wrote          bool
+	marshalKinds   jsonV2MarshalKind
+	records        map[*types.Named]bool
+	decoded        bool
+	decodedRecords map[*types.Named]bool
+	dynamic        *jsonV2DynamicSites
 }
 
 // Record ordinary rows and alternates from the loader before it skips variants.
@@ -372,7 +377,10 @@ func (c *Compiler) collectJSONV2Buffers() {
 	if c.pkgs[jsonV2BufferPath] != nil || c.pkgs["bytes"] != nil || c.heapProfileName != "" || len(c.jsonV2BufferPackages) == 0 {
 		return
 	}
-	plan := &jsonV2BufferPlan{imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{}, records: map[*types.Named]bool{}}
+	plan := &jsonV2BufferPlan{
+		imports: map[*ast.ImportSpec]bool{}, sites: map[*ast.AssignStmt]jsonV2BufferSite{},
+		records: map[*types.Named]bool{}, decodedRecords: map[*types.Named]bool{},
+	}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p.ForTest != "" || c.testOnly[key] {
@@ -422,6 +430,12 @@ func (c *Compiler) collectJSONV2Buffers() {
 					if !ok {
 						stmt, site, ok = c.jsonV2MarshalSite(p, call, parent)
 					}
+					if !ok {
+						stmt, site, ok = c.jsonV2RecordDecodeSite(p, call, parent)
+					}
+					if !ok {
+						stmt, site, ok = c.jsonV2DynamicMapSite(p, call, parent)
+					}
 					if ok {
 						local[stmt] = site
 					}
@@ -431,8 +445,14 @@ func (c *Compiler) collectJSONV2Buffers() {
 					plan.imports[im] = true
 					for stmt, site := range local {
 						plan.sites[stmt] = site
+						if site.dynamic != nil {
+							plan.registerJSONV2Dynamic(site.dynamic)
+						}
 						if site.record != nil {
 							plan.records[site.record.typ] = true
+							if site.decode != nil {
+								plan.decodedRecords[site.record.typ] = true
+							}
 						}
 					}
 				}
@@ -571,6 +591,24 @@ func (c *Compiler) qualifyJSONV2Buffer() {
 			adapter, scope = jsonV2MapMarshalFeature, marshalScope
 		}
 	}
+	if c.jsonV2Buffer.decoded {
+		decodeScope := "default v2 only; certified bounded ordinary UTF-8 object or null over exact built-in int/bool/string/[]string; actual byte input from a string conversion or immediately consumed standard strings.Reader; fresh uncaptured local record slot; error discarded after static success proof; no slice capacity or header observation"
+		if !c.jsonV2Buffer.wrote && kinds == 0 {
+			adapter, scope = jsonV2RecordDecodeFeature, decodeScope
+		} else {
+			adapter += " + " + jsonV2RecordDecodeFeature
+			scope += "; Decode: " + decodeScope
+		}
+	}
+	if d := c.jsonV2Buffer.dynamic; d != nil && d.emitted {
+		dynamicScope := "checked local map[string]any, actual bounded v2 UTF-8 object bytes or null; distinct known keys; exact bool, string, null, finite decimal binary64 and one-level primitive lists; owned typed reads and Go byte-exact stdout only; nil checked error after static success proof; no escaped headers, general float ABI or arbitrary errors"
+		if !c.jsonV2Buffer.wrote && kinds == 0 && !c.jsonV2Buffer.decoded {
+			adapter, scope = jsonV2DynamicFeature, dynamicScope
+		} else {
+			adapter += " + " + jsonV2DynamicFeature
+			scope += "; Dynamic: " + dynamicScope
+		}
+	}
 	stamp, err := json.MarshalIndent(map[string]any{
 		"adapter": adapter, "go_version": env["GOVERSION"], "go_experiment": "jsonv2",
 		"go_target": "linux/amd64/v1", "scope": scope,
@@ -632,6 +670,12 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 	if !ok {
 		return ""
 	}
+	if site.decode != nil {
+		return e.emitJSONV2RecordDecode(stmt, site)
+	}
+	if site.dynamic != nil {
+		e.reject(stmt, "JSON v2 dynamic map requires its checked initializer owner")
+	}
 	e.c.usesSlice = true
 	if site.result != nil {
 		if !e.production() || e.genericName != "" {
@@ -677,10 +721,28 @@ func (e Emitter) emitJSONV2BufferAssignment(stmt *ast.AssignStmt) string {
 
 func (c *Compiler) emitJSONV2Buffer(top *strings.Builder) {
 	p := c.jsonV2Buffer
-	if p == nil || (!p.wrote && p.marshalKinds == 0) {
+	if p == nil {
+		return
+	}
+	dynamic := p.dynamic != nil && p.dynamic.emitted
+	if !p.wrote && p.marshalKinds == 0 && !p.decoded && !dynamic {
 		return
 	}
 	c.qualifyJSONV2Buffer()
+	if p.decoded || dynamic {
+		// The shared decoder includes the pointer-backed record ABI even
+		// when the selected program only decodes a dynamic map.
+		c.usesPtr = true
+		top.WriteString("mod go_json_v2_decode;\n")
+		runtime := jsonV2RecordDecodeRuntime
+		if dynamic {
+			runtime += jsonV2DynamicDecodeRuntime
+		}
+		c.files["src/go_json_v2_decode.rs"] = []byte(runtime)
+	}
+	if !p.wrote && p.marshalKinds == 0 {
+		return
+	}
 	top.WriteString("mod go_json_v2_buffer;\n")
 	kinds := p.marshalKinds
 	var code strings.Builder

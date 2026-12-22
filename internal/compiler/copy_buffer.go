@@ -339,9 +339,11 @@ func (e Emitter) emitCopyBuffer(n *ast.CallExpr, f *types.Func) string {
 func (c *Compiler) appendCopyBuffer(rt []byte, provided []string) ([]byte, []string) {
 	if c.usesShortWrite {
 		provided = append(provided, "io.ErrShortWrite")
+	}
+	if c.usesShortWrite || c.usesExampleSectionReaderCopy {
 		rt = append(rt, shortWriteRuntime...)
 	}
-	if !c.usesCopyBuffer && !c.usesPlainCopy {
+	if !c.usesCopyBuffer && !c.usesPlainCopy && !c.usesExampleSectionReaderCopy {
 		return rt, provided
 	}
 	rt = append(rt, copyBufferRuntime...)
@@ -361,6 +363,11 @@ func (c *Compiler) appendCopyBuffer(rt []byte, provided []string) ([]byte, []str
 	if c.usesPlainCopy {
 		provided = append(provided, "io.Copy (proved ordinary buffered dispatch)")
 		c.files["go2rust-copy-profile.json"] = []byte(fmt.Sprintf("{\"source\":\"io/io.go\",\"sha256\":\"%s\",\"dispatch\":\"plain-default-buffer\"}\n", readAllGoSHA))
+	}
+	if c.usesExampleSectionReaderCopy {
+		c.checkExampleSectionReaderCopySources()
+		rt = append(rt, exampleSectionReaderCopyRuntime...)
+		provided = append(provided, exampleSectionCopyFeature)
 	}
 	return rt, provided
 }

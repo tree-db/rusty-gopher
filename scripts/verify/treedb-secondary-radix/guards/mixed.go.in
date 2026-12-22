@@ -1,0 +1,22 @@
+package main
+
+import (
+	raw "bytes"
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+func seed() []byte { return []byte("a") }
+
+func main() {
+	firstKey := seed()
+	keys := [][]byte{[]byte("z"), firstKey, []byte("az")}
+	slices.SortFunc[[][]byte](keys[:len(keys)], raw.Compare)
+	nums := []int{7, -2, 1}
+	slices.SortFunc(nums, func(a, b int) int { return cmp.Compare(a, b) })
+	first := string(keys[0])
+	second := string(keys[1])
+	third := string(keys[2])
+	fmt.Println(first, second, third, nums[0], nums[1], nums[2])
+}

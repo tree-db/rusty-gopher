@@ -1,0 +1,54 @@
+=== RUN   TestDotInt8Parity
+=== PAUSE TestDotInt8Parity
+=== RUN   TestDotInt8ZeroAllocs
+--- PASS: TestDotInt8ZeroAllocs (0.00s)
+=== CONT  TestDotInt8Parity
+=== RUN   TestDotInt8Parity/dims=0
+=== RUN   TestDotInt8Parity/dims=1
+=== RUN   TestDotInt8Parity/dims=7
+=== RUN   TestDotInt8Parity/dims=15
+=== RUN   TestDotInt8Parity/dims=16
+=== RUN   TestDotInt8Parity/dims=17
+=== RUN   TestDotInt8Parity/dims=31
+=== RUN   TestDotInt8Parity/dims=32
+=== RUN   TestDotInt8Parity/dims=33
+=== RUN   TestDotInt8Parity/dims=63
+=== RUN   TestDotInt8Parity/dims=64
+=== RUN   TestDotInt8Parity/dims=65
+=== RUN   TestDotInt8Parity/dims=100
+=== RUN   TestDotInt8Parity/dims=128
+=== RUN   TestDotInt8Parity/dims=300
+=== RUN   TestDotInt8Parity/dims=384
+=== RUN   TestDotInt8Parity/dims=768
+=== RUN   TestDotInt8Parity/dims=1000
+=== RUN   TestDotInt8Parity/dims=1536
+=== RUN   TestDotInt8Parity/dims=65536
+=== RUN   TestDotInt8Parity/dims=70000
+=== RUN   TestDotInt8Parity/extremes
+=== RUN   TestDotInt8Parity/mismatched_lengths
+--- PASS: TestDotInt8Parity (0.00s)
+    --- PASS: TestDotInt8Parity/dims=0 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=1 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=7 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=15 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=16 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=17 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=31 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=32 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=33 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=63 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=64 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=65 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=100 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=128 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=300 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=384 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=768 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=1000 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=1536 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=65536 (0.00s)
+    --- PASS: TestDotInt8Parity/dims=70000 (0.00s)
+    --- PASS: TestDotInt8Parity/extremes (0.00s)
+    --- PASS: TestDotInt8Parity/mismatched_lengths (0.00s)
+PASS
+ok  	treedb.dev/internal/vectorops	0.002s

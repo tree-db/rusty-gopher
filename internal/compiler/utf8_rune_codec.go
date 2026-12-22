@@ -14,6 +14,7 @@ const (
 	utf8DecodeLastSlice
 	utf8EncodeRune
 	utf8DecodeFirstSlice
+	utf8RuneLength
 	utf8SuffixDecode = utf8DecodeLastString | utf8DecodeLastSlice
 )
 
@@ -33,6 +34,12 @@ func (c *Compiler) exactUTF8RuneOperation(p *Package, n *ast.CallExpr) utf8RuneO
 		return 0
 	}
 	switch f.Name() {
+	case "RuneLen":
+		if s.Params().Len() == 1 && s.Results().Len() == 1 &&
+			types.Identical(s.Params().At(0).Type(), types.Typ[types.Rune]) &&
+			types.Identical(s.Results().At(0).Type(), types.Typ[types.Int]) {
+			return utf8RuneLength
+		}
 	case "DecodeLastRuneInString", "DecodeLastRune", "DecodeRune":
 		if s.Params().Len() != 1 || s.Results().Len() != 2 ||
 			!types.Identical(s.Results().At(0).Type(), types.Typ[types.Rune]) ||
@@ -75,9 +82,13 @@ func (c *Compiler) collectUTF8RuneCodecOrder() {
 				if expr, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(expr) {
 					return false
 				}
-				if call, ok := n.(*ast.CallExpr); ok && c.exactUTF8RuneOperation(p, call) != 0 {
-					c.utf8RuneCodecOrder = true
-					return false
+				if call, ok := n.(*ast.CallExpr); ok {
+					// A scalar RuneLen call neither touches a slice nor
+					// selects the older rune codec ordering/ABI rules.
+					if op := c.exactUTF8RuneOperation(p, call); op != 0 && op != utf8RuneLength {
+						c.utf8RuneCodecOrder = true
+						return false
+					}
 				}
 				return true
 			})
@@ -96,6 +107,9 @@ func (e Emitter) utf8RuneCodecCall(call *ast.CallExpr) string {
 	e.checkSiblingTrapOrder(call.Args, "UTF-8 rune codec arguments mix calls with potentially trapping operands")
 	e.c.utf8RuneOps |= op
 	data := call.Args[0]
+	if op == utf8RuneLength {
+		return "crate::go_utf8_rune::rune_len(" + e.eval(data, types.Typ[types.Rune]) + ")"
+	}
 	if op == utf8DecodeLastString {
 		return "crate::go_utf8_rune::decode_last_string(" + e.eval(data, types.Typ[types.String]) + ")"
 	}
@@ -150,6 +164,10 @@ func (c *Compiler) emitUTF8RuneCodecs(top *strings.Builder) {
 	if c.utf8RuneOps&utf8DecodeFirstSlice != 0 {
 		code.WriteString(utf8FirstSliceRuntime)
 		stamp.Provided = append(stamp.Provided, "unicode/utf8.DecodeRune")
+	}
+	if c.utf8RuneOps&utf8RuneLength != 0 {
+		code.WriteString(utf8RuneLengthRuntime)
+		stamp.Provided = append(stamp.Provided, "unicode/utf8.RuneLen")
 	}
 	if c.utf8RuneOps&utf8EncodeRune != 0 {
 		code.WriteString(utf8EncodeRuneRuntime)
@@ -210,5 +228,11 @@ pub(crate) fn encode_rune(dst: crate::go_slice::Slice<u8>, value: i32) -> i64 {
     // In particular, spare capacity does not make insufficient len legal.
     assert!(raw.len() as i64 <= dst.len(), "slice index out of range");
     dst.write_prefix(raw)
+}
+`
+
+const utf8RuneLengthRuntime = `
+pub(crate) fn rune_len(rune: i32) -> i64 {
+    char::from_u32(rune as u32).map_or(-1, |r| r.len_utf8() as i64)
 }
 `

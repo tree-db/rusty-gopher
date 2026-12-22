@@ -6,12 +6,14 @@ import json
 import os
 from pathlib import Path
 import re
+import selectors
 import shutil
 import signal
 import socket
 import struct
 import subprocess
 import sys
+import time
 import uuid
 
 SIOCGIFFLAGS = 0x8913
@@ -92,8 +94,68 @@ def docker_command(docker, image, name, program, driver, inputs, out, outer):
     ]
 
 
-def execute(program, driver, out, env, *, inputs=(), timeout=26):
+def bounded_launcher_output(process, out, timeout, limit, stop):
+    """Capture complete success output or bounded partial receipts on abort."""
+    streams = {"stdout": bytearray(), "stderr": bytearray()}
+    with selectors.DefaultSelector() as selector:
+        def drain(seconds, *, cleanup=False):
+            deadline = time.monotonic() + seconds
+            while selector.get_map():
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(process.args, seconds)
+                for key, _ in selector.select(left):
+                    name = key.data
+                    remaining = limit - len(streams[name])
+                    try:
+                        part = os.read(key.fd, min(64 * 1024, remaining + 1))
+                    except BlockingIOError:
+                        continue
+                    if not part:
+                        selector.unregister(key.fileobj)
+                        continue
+                    streams[name].extend(part[:remaining])
+                    if len(part) > remaining:
+                        selector.unregister(key.fileobj)
+                        if not cleanup:
+                            raise ValueError(f"namespace launcher {name} exceeded {limit} bytes")
+            process.wait(timeout=max(0.0, deadline - time.monotonic()))
+
+        try:
+            for name in streams:
+                pipe = getattr(process, name)
+                os.set_blocking(pipe.fileno(), False)
+                selector.register(pipe, selectors.EVENT_READ, name)
+            drain(timeout)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as failed:
+            # Abort the same owned launcher as the ordinary watchdog. Keep the
+            # prefixes already read even if stopping or the final drain fails.
+            try:
+                try:
+                    stop()
+                except (OSError, subprocess.TimeoutExpired) as cleanup_error:
+                    failed.add_note(f"namespace stop: {type(cleanup_error).__name__}")
+                try:
+                    drain(3, cleanup=True)
+                except (OSError, subprocess.TimeoutExpired) as cleanup_error:
+                    failed.add_note(f"namespace final drain: {type(cleanup_error).__name__}")
+            finally:
+                for name, data in streams.items():
+                    try:
+                        (out / ("proof." + name)).write_bytes(data)
+                    except OSError as receipt_error:
+                        failed.add_note(f"namespace {name} receipt: {type(receipt_error).__name__}")
+            raise
+        finally:
+            process.stdout.close()
+            process.stderr.close()
+    return bytes(streams["stdout"]), bytes(streams["stderr"])
+
+
+def execute(program, driver, out, env, *, inputs=(), timeout=26, stream_limit=None):
     require(type(timeout) is int and 1 <= timeout <= 100, "invalid private-loopback process timeout")
+    require(stream_limit is None or (type(stream_limit) is int and 1 <= stream_limit <= 64 * 1024),
+            "invalid private-loopback launcher stream limit")
     program = program.resolve(strict=True)
     driver = driver.resolve(strict=True)
     out.mkdir(mode=0o700)
@@ -119,9 +181,8 @@ def execute(program, driver, out, env, *, inputs=(), timeout=26):
         launch_env = {"PATH": "", "LC_ALL": "C", "TMPDIR": str(out)}
     p = subprocess.Popen(cmd, cwd=out, env=launch_env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-    try:
-        stdout, stderr = p.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
+
+    def stop():
         if local_name:
             try:
                 subprocess.run([docker, "--host", "unix:///var/run/docker.sock", "rm", "--force", local_name], timeout=5, env=launch_env,
@@ -131,8 +192,16 @@ def execute(program, driver, out, env, *, inputs=(), timeout=26):
                     p.kill()
         else:
             os.killpg(p.pid, signal.SIGKILL)
-        p.communicate(timeout=3)
-        raise
+
+    if stream_limit is None:
+        try:
+            stdout, stderr = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            stop()
+            p.communicate(timeout=3)
+            raise
+    else:
+        stdout, stderr = bounded_launcher_output(p, out, timeout, stream_limit, stop)
     (out/"proof.stdout").write_bytes(stdout)
     (out/"proof.stderr").write_bytes(stderr)
     require(p.returncode == 0,
