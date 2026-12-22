@@ -20,6 +20,7 @@ on:
       - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
       - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
+      - 'scripts/verify/verify-stock-deferprint.py'
       - 'scripts/verify/verify-stock-scalar-effect-iife.py'
       - 'scripts/verify/verify-stock-bug355-closed-literal-callable.py'
       - 'scripts/verify/verify-stock-maps-equal.py'
@@ -1022,6 +1023,25 @@ jobs:
         with:
           name: official-issue51423-library-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-issue51423-library/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Replay unchanged official deferred builtin printing and separate capture witness
+        id: qualify_stock_deferprint
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          test -x "$compiler"
+          python3 -IB scripts/verify/verify-stock-deferprint.py "$compiler" "$RUNNER_TEMP/official-stock-deferprint"
+      - name: Archive bounded stock deferprint and separate argument-capture receipts
+        if: ${{ !cancelled() && (steps.qualify_stock_deferprint.outcome == 'success' || steps.qualify_stock_deferprint.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-deferprint-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-deferprint
           retention-days: 14
           if-no-files-found: error
 
