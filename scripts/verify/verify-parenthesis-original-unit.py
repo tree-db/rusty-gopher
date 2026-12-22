@@ -181,11 +181,30 @@ def rust_test(profile, frozen, archive, chain, aliases, test, work, evidence, en
         stable()
 
 
+def bind_compiler(compiler, build, revision, core_digest):
+    """The shared Core build disables VCS; only accept it with same-job custody."""
+    digest = sha(compiler.read_bytes())
+    assert build.splitlines()[0].endswith(b": go1.26.3")
+    assert b"\tpath\texample.invalid/go2rust\n" in build
+    if core_digest is not None:
+        assert re.fullmatch(r"[0-9a-f]{64}", core_digest) and digest == core_digest
+        assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ["GITHUB_SHA"] == revision
+        workflow = os.environ["GITHUB_REPOSITORY"] + "/.github/workflows/ci.yml@"
+        assert os.environ["GITHUB_WORKFLOW_REF"].startswith(workflow)
+        assert compiler == Path(os.environ["RUNNER_TEMP"]).resolve(strict=True) / "go2rust"
+        assert b"\tbuild\t-trimpath=true\n" in build and b"\tbuild\tvcs." not in build
+        return digest, "same-job Core compiler SHA, buildvcs=false"
+    assert b"\tbuild\tvcs.revision=" + revision.encode() + b"\n" in build
+    assert b"\tbuild\tvcs.modified=false\n" in build
+    return digest, "clean VCS-stamped compiler"
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("compiler", type=Path)
     p.add_argument("evidence", type=Path)
     p.add_argument("--donor", type=Path, required=True, help="local checkout of pinned upstream Git commit")
+    p.add_argument("--core-compiler-sha256", help="bound digest from the same Core job's prepare step")
     p.add_argument("--subtest-completion-trace", action="store_true",
                    help="verify completion frames with a compiler already supporting completion-v1")
     ns = p.parse_args()
@@ -210,10 +229,10 @@ def main():
             assert event["head"]["repo"]["full_name"] == os.environ["GITHUB_REPOSITORY"]
             assert parents == [event[k]["sha"] for k in ("base", "head")]
     build = run(["go", "version", "-m", compiler], repo, env, proof=ev / "go-compiler")[1]
-    assert build.splitlines()[0].endswith(b": go1.26.3")
-    assert b"\tbuild\tvcs.revision=" + rev.encode() + b"\n" in build and b"\tbuild\tvcs.modified=false\n" in build
+    compiler_sha, compiler_binding = bind_compiler(compiler, build, rev, ns.core_compiler_sha256)
     record(ev, "provenance.json", {"compiler_commit": rev, "compiler_tree": tree, "compiler_parents": parents,
-           "compiler_sha256": sha(compiler.read_bytes()), "donor_commit": COMMIT, "donor_tree": TREE,
+           "compiler_sha256": compiler_sha, "compiler_binding": compiler_binding,
+           "donor_commit": COMMIT, "donor_tree": TREE,
            "donor_package_tree": PACKAGE_TREE, "toolchain_profile": "Go1.26.3/Linux amd64, default append",
            "run": os.environ.get("GITHUB_RUN_ID"), "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"), "pins": PINS})
     assert run(["go", "version"], repo, env, proof=ev / "go-version")[1].strip() == b"go version go1.26.3 linux/amd64"
@@ -256,6 +275,7 @@ def main():
                       trace_completion=ns.subtest_completion_trace)
         assert read_project(archive) == frozen
 
+    assert sha(compiler.read_bytes()) == compiler_sha
     record(ev, "complete.json", {"original_root": ROOT, "complete_test_roots": 1,
            "go_original_subtests_observed": len(CHILDREN),
            "rust_subtest_completions_observed_per_profile": len(CHILDREN) if ns.subtest_completion_trace else None,

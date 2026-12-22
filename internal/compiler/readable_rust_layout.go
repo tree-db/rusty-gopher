@@ -267,6 +267,12 @@ func (c *Compiler) writeReadableLayout() {
 // ordinary scalar lowering surface and the existing proved fixed-array
 // and closed scalar recurrence emitters. This is independent of package names.
 func (c *Compiler) checkReadableSurface() {
+	// The stdin planner only returns a plan when it owns every declaration,
+	// import and operation across this single closed command. Its emitter
+	// uses this same typed plan and the normal readable symbol table.
+	if c.planNativeStdinLines() != nil {
+		return
+	}
 	literalProfileChecked, literalProfileOK := false, false
 	for _, k := range c.keys() {
 		p := c.pkgs[k]

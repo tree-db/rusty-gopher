@@ -1,0 +1,111 @@
+name: Readable stdin lesson
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/readable-stdin-lines.yml'
+      - '.github/actions/toolchain/action.yml'
+      - 'go.mod'
+      - 'internal/compiler/main.go'
+      - 'internal/compiler/native_stdin_lines.go'
+      - 'internal/compiler/native_stdin_lines_readable_test.go'
+      - 'internal/compiler/readable_rust_layout.go'
+      - 'internal/compiler/string_transforms.go'
+      - 'scripts/verify/verify-gbe-readable-line-filters.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-gbe-tcp-line-original.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  original:
+    name: Readable stdin / original Line Filters
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOTELEMETRY: 'off'
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      CARGO_NET_OFFLINE: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Record the isolated qualification scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/gbe-readable-line-filters"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'commit=%s\ntree=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$out/provenance.txt"
+          printf '%s\n' 'Unchanged original Line Filters, explicit readable layout, three bounded stdin tapes. Not a default profile count.' >"$out/scope.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Read the exact original tutorial and notice
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mmcgrana/gobyexample
+          ref: 0383d41ee84bd75e07cd5603944af1613477f421
+          path: .ci-inputs/readable-line-filters
+          sparse-checkout: |
+            README.md
+            examples/line-filters/line-filters.go
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check the typed readable scanner planner
+        timeout-minutes: 4
+        run: go test -p 2 ./internal/compiler -run '^TestReadableStdinLines' -count=1
+      - name: Build the exact compiler
+        timeout-minutes: 4
+        run: go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/line-filters-compiler" .
+      - name: Replay the complete unchanged Line Filters command
+        timeout-minutes: 9
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/gbe-readable-line-filters"
+          compiler="$RUNNER_TEMP/line-filters-compiler"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f1)"
+          printf 'compiler_sha256=%s\n' "$compiler_sha" >>"$out/provenance.txt"
+          rc=0
+          python3 -IB scripts/verify/verify-gbe-readable-line-filters.py "$compiler" "$compiler_sha" \
+            .ci-inputs/readable-line-filters "$out/proof" >"$out/verifier.stdout" 2>"$out/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$out/verifier.status"
+          cat "$out/verifier.stdout"
+          cat "$out/verifier.stderr" >&2
+          exit "$rc"
+      - name: Archive the bounded original replay, including failures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-readable-line-filters-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/gbe-readable-line-filters/provenance.txt
+            ${{ runner.temp }}/gbe-readable-line-filters/scope.txt
+            ${{ runner.temp }}/gbe-readable-line-filters/verifier.*
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/line-filters.go.source
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/upstream-README.md
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/ATTRIBUTION.txt
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/*.json
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/*.stdin
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/*.stdout
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/*.stderr
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/*.status
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/*.rustc-dep-info
+            ${{ runner.temp }}/gbe-readable-line-filters/proof/generated/
+          retention-days: 14
+          if-no-files-found: error
