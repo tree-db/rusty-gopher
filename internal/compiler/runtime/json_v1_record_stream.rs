@@ -20,6 +20,15 @@ impl RecordDecoder {
     }
 
     pub(crate) fn next_record(&mut self, names: &[&[u8]]) -> Result<Option<Vec<Str>>, GError> {
+        let Some(frame) = self.next_frame()? else { return Ok(None) };
+        record(frame, names).map(Some).ok_or_else(unexpected_eof)
+    }
+
+    // Only a certified ordinary stream is admitted. The original case
+    // uses strings.Reader, which returns read bytes or the singleton EOF.
+    // Do not pass an arbitrary Reader until its complete result interop
+    // is admitted. Successful decoded JSON null is not reader EOF.
+    fn next_frame(&mut self) -> Result<Option<&[u8]>, GError> {
         if self.eof {
             return Ok(None);
         }
@@ -30,12 +39,13 @@ impl RecordDecoder {
             let bytes = &self.bytes[self.used..];
             if let Some(at) = bytes.iter().position(|b| !space(*b)) {
                 if let Some(end) = json_value_end(bytes) {
-                    // Go concludes object records at '}' without requesting a
-                    // lookahead byte; a scalar null observes the next byte/EOF.
-                    if bytes[at] == b'{' || end < bytes.len() || last_error.is_some() {
-                        let row = record(&bytes[at..end], names).ok_or_else(unexpected_eof)?;
+                    // Closing a top-level object or array is immediately
+                    // decisive. Scalars wait for a lookahead byte or EOF;
+                    // a number at the read boundary can be longer than it looks.
+                    if matches!(bytes[at], b'{' | b'[') || end < bytes.len() || last_error.is_some() {
+                        let start = self.used + at;
                         self.used += end;
-                        return Ok(Some(row));
+                        return Ok(Some(&self.bytes[start..self.used]));
                     }
                 }
                 if last_error.is_some() {
