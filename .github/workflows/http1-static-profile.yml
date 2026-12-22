@@ -16,6 +16,10 @@ on:
       - 'internal/compiler/runtime/profiles/http1-static-hyper-v1/**'
       - 'scripts/verify/http1_profile/**'
       - 'scripts/verify/loopback_netns.py'
+      - 'internal/compiler/tcp_line.go'
+      - 'internal/compiler/runtime/tcp_line.rs'
+      - 'scripts/verify/verify-gbe-tcp-line-original.py'
+      - 'scripts/verify/tcp_line_private_wire.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -98,3 +102,38 @@ jobs:
             ${{ runner.temp }}/http1-proof/logs/
           retention-days: 14
           if-no-files-found: warn
+      - name: Replay the whole unchanged TCP Server in its private loopback
+        id: verify_original_tcp_server
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-original-tcp-line.XXXXXXXX")"
+          evidence="$scratch/evidence"
+          mkdir -- "$evidence" "$scratch/tmp"
+          printf 'evidence-directory=%s\n' "$evidence" >>"$GITHUB_OUTPUT"
+          export TMPDIR="$scratch/tmp" GOTMPDIR="$scratch/tmp" GIT_NO_LAZY_FETCH=1
+          qualify() (
+            expected_image="rg-loopback-test:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            if [[ "${RG_ORIGINAL_NETNS_IMAGE:-}" != "$expected_image" ]]; then
+              printf 'Refusing hosted wildcard execution without the current run-specific private-loopback image.\n' >&2
+              exit 2
+            fi
+            test -x "$RUNNER_TEMP/go2rust-http1" || exit 1
+            exec python3 -IB scripts/verify/verify-gbe-tcp-line-original.py \
+              "$RUNNER_TEMP/go2rust-http1" .ci-inputs/http1-gbe "$evidence/replay"
+          )
+          rc=0
+          qualify >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.status"
+          tail -c 6000 -- "$evidence/verifier.stdout" | sed 's/^/[original TCP] /' || :
+          tail -c 6000 -- "$evidence/verifier.stderr" | sed 's/^/[original TCP] /' >&2 || :
+          exit "$rc"
+      - name: Archive bounded whole original TCP Server evidence
+        if: ${{ !cancelled() && steps.verify_original_tcp_server.outputs.evidence-directory != '' && (steps.verify_original_tcp_server.outcome == 'success' || steps.verify_original_tcp_server.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-original-tcp-loopback-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.verify_original_tcp_server.outputs.evidence-directory }}
+          retention-days: 14
+          if-no-files-found: error
