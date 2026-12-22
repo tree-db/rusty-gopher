@@ -28,7 +28,8 @@ GOJQ_PINS = {
 }
 HEAP = "go1.26.3-linux-amd64-v1-heap"
 GO_GC = "-gcflags=all=-d=variablemakethreshold=0"
-EXPECTED = (b"true\n9 2\ntrue\n0 1\n", b"")
+EXPECTED = (b"true\n9 2\ntrue\n0 1\ntrue 0 false\ntrue 9223372036854775807 false\n"
+            b"true -9223372036854775808 false\ntrue 6 60 true 60 true\n", b"")
 PROBE_OUT = b"normalize.go:11 encoding/json.Number.Int64 -> (int64, error); nil-only\n"
 
 def verify_original(cap, out, work, go, native_env, checkout, probe_source):
@@ -92,8 +93,9 @@ def source_chain(frozen, source):
     assert core <= set(modules)
     body = snapshot[leaf]
     assert body.count(b"pub fn g_main()") == 1
-    assert body.count(b".set_use_number()") == 1 and body.count(b".decode_into(") == 2
-    assert body.count(b".int64_result()") == 1
+    assert body.count(b".set_use_number()") == 1 and body.count(b".decode_into(") == 5
+    assert body.count(b".int64_result()") == 2
+    assert b".into_text().get(" in body and b".concat_number(" in body and b".bytes() < " in body
     assert b"pub(crate) fn int64_result" in snapshot["src/go_closed_any.rs"]
     actual = {entry, package, leaf, *modules}
     assert actual == {name for name in snapshot if name.endswith(".rs")}
@@ -145,7 +147,7 @@ def main():
             "GOPROXY": "off", "GOSUMDB": "off", "GOVCS": "*:off", "GOTELEMETRY": "off", "GOMAXPROCS": "2"}
     go, rustc = (shutil.which(tool, path=host["PATH"]) for tool in ("go", "rustc"))
     assert go and rustc
-    source = pin_input(HERE / "gojq-numbered-int64-witness.go.txt", "a39f9b6402250444e656a33ca0a53dd8e7f60605d59e3bdc607df73babf198db")
+    source = pin_input(HERE / "gojq-numbered-int64-witness.go.txt", "0014d14e0e140328d2b6f430a095edefec7b21772502169005cbce4e732b9973")
     original_probe = pin_input(HERE / "gojq-numbered-int64-type-probe.go.txt", "4434c0bc999c585d6131e4a40d271c63238c78533535f7e810ba99a1501edba5")
     with tempfile.TemporaryDirectory(prefix="rg-gojq-numbered-int64-") as tmp:
         work = Path(tmp).resolve(strict=True)

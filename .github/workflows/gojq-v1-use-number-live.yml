@@ -128,8 +128,8 @@ jobs:
           [[ "$rev" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
           [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
           cat >"$evidence/HELPERS.sha256" <<'PINS'
-          42a38584187c5fe09c59a9a2839fc3c7bc1c499a31dad99dc675b11d1432c2db  scripts/verify/verify-gojq-numbered-int64.py
-          a39f9b6402250444e656a33ca0a53dd8e7f60605d59e3bdc607df73babf198db  scripts/verify/gojq-numbered-int64-witness.go.txt
+          bdd17f761e25d12c3bc9305d9b29dd8c783c88fd0a259525da318998d1a9a125  scripts/verify/verify-gojq-numbered-int64.py
+          0014d14e0e140328d2b6f430a095edefec7b21772502169005cbce4e732b9973  scripts/verify/gojq-numbered-int64-witness.go.txt
           4434c0bc999c585d6131e4a40d271c63238c78533535f7e810ba99a1501edba5  scripts/verify/gojq-numbered-int64-type-probe.go.txt
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py

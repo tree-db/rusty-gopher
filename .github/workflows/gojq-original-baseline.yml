@@ -100,7 +100,7 @@ jobs:
           extra=()
           if [[ "$INTEGRATED" == "true" ]]; then
             test -n "$INTEGRATED_RUST_BIN"
-            extra=(--closed-package-frontier --rust-bin "$INTEGRATED_RUST_BIN")
+            extra=(--closed-package-frontier --prove-native-process-binding --rust-bin "$INTEGRATED_RUST_BIN")
           fi
           python3 -IB audits/gojq-original/verify-baseline.py \
             --donor "$GITHUB_WORKSPACE/.ci-inputs/gojq-v0.12.17" \

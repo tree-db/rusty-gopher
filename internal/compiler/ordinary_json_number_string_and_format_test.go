@@ -99,3 +99,65 @@ func open(v any) string { return fmt.Sprint(v) }
 		t.Fatal("unproved any crossing from another package must not gain a scalar format path: ", got)
 	}
 }
+
+// Exercise the actual typed expression dispatch, rather than checking
+// a spelling or executing a candidate that the compiler should refuse.
+func TestOrdinaryJSONNumberUnderlyingReadsAndReboxing(t *testing.T) {
+	const input = `package number
+import "encoding/json"
+func activate(v any) bool {
+	switch v.(type) { case json.Number: return true; default: return false }
+}
+func consume(n, m json.Number) {
+	a := n[0]
+	b := n[1:]
+	c := n + "0"
+	d := n < m
+	e := any(n)
+	_, _, _, _, _ = a, b, c, d, e
+}
+`
+	fs := token.NewFileSet()
+	p := typedOrdinaryAnyFormatPackage(t, fs, "example.org/number", input)
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}}
+	c.collectOrdinaryAnyPackages()
+	e := Emitter{c: c, p: p}
+	body := p.Files[0].Decls[2].(*ast.FuncDecl).Body.List
+	for i, want := range []string{".into_text().get(", ".into_text()", ".concat_number(", ".bytes() < ", "::JsonNumber("} {
+		expr := body[i].(*ast.AssignStmt).Rhs[0]
+		got := e.eval(expr, p.Info.TypeOf(expr))
+		if !strings.Contains(got, want) || strings.Count(got, "g_n") != 1 {
+			t.Fatalf("typed Number operation %d must read once and use %q: %s", i, want, got)
+		}
+		if i == 1 && (!strings.Contains(got, ".view(") ||
+			strings.HasPrefix(got, ordinaryJSONNumberRustType+"(") != e.ordinaryJSONNumber(p.Info.TypeOf(expr))) {
+			t.Fatal("slice must keep exactly its checked Go result type: ", got)
+		}
+	}
+}
+
+func TestOrdinaryJSONNumberByteSpreadReadsTailOnce(t *testing.T) {
+	const src = `package number
+import "encoding/json"
+func keep(v any) bool {
+	switch v.(type) { case json.Number: return true; default: return false }
+}
+func addBytes(dst []byte, n json.Number) []byte {
+	return append(dst, n...)
+}
+`
+	fs := token.NewFileSet()
+	p := typedOrdinaryAnyFormatPackage(t, fs, "example.org/number-spread", src)
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}, heapClasses: "go1.26.3-linux-amd64-v1-heap"}
+	c.collectOrdinaryAnyPackages()
+	e := Emitter{p: p, c: c}
+	f := p.Files[0].Decls[2].(*ast.FuncDecl)
+	want := p.Info.Defs[f.Name].Type().(*types.Signature).Results().At(0).Type()
+	r := f.Body.List[0].(*ast.ReturnStmt)
+	got := e.eval(r.Results[0], want)
+	if !c.usesStringAppend || !strings.Contains(got, ".append_borrowed_values(") ||
+		!strings.Contains(got, ".into_text()).bytes()") || strings.Count(got, "g_n") != 1 ||
+		strings.Count(got, "g_dst") != 1 || strings.Index(got, "g_dst") > strings.Index(got, "g_n") {
+		t.Fatal("spread must evaluate the original destination then the retained Number's bytes exactly once: ", got)
+	}
+}

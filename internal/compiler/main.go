@@ -2403,6 +2403,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if goStr(info.TypeOf(n.X)) {
 			host := e.eval(n.X, nil)
+			if e.ordinaryJSONNumber(info.TypeOf(n.X)) {
+				return "(" + host + ").into_text().get(" + e.index(n.Index) + ")"
+			}
 			if e.p.Info.Types[n.Index].Value != nil {
 				if borrowed, ok := e.suffixScanBorrow(n.X, host); ok {
 					return borrowed + ".get(" + e.index(n.Index) + ")"
@@ -2454,6 +2457,14 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if fixedArrayPointer(info.TypeOf(n.X)) != nil {
 			return e.arrayView(e.eval(n.X, nil), n)
+		}
+		if e.ordinaryJSONNumber(info.TypeOf(n.X)) {
+			base := "(" + e.eval(n.X, nil) + ").into_text()"
+			view := e.viewWithBounds(base, n, true)
+			if e.ordinaryJSONNumber(info.TypeOf(n)) {
+				return ordinaryJSONNumberRustType + "(" + view + ")"
+			}
+			return view
 		}
 		if goStr(info.TypeOf(n.X)) {
 			return e.viewWithBounds(e.eval(n.X, nil), n, true)
@@ -2686,6 +2697,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		// && and || explicitly sequence the first operand.
 		if n.Op != token.LAND && n.Op != token.LOR && !goError(lt) && !goError(rt) {
 			e.checkNamedPanicOperands([]ast.Expr{n.X, n.Y}, "binary operands mix calls with potentially trapping operands")
+		}
+		if code := e.ordinaryJSONNumberBinary(n); code != "" {
+			return code
 		}
 		if n.Op == token.SHL || n.Op == token.SHR {
 			typ := info.TypeOf(n)
@@ -3312,7 +3326,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						// header alive for the duration of the copy, after evaluating
 						// the destination once and before mutating its backing.
 						e.c.usesStringAppend = true
-						return "(" + host + ").append_borrowed_values((" + e.eval(n.Args[1], nil) + ").bytes()" + params + ")"
+						tail := e.eval(n.Args[1], nil)
+						if e.ordinaryJSONNumber(info.TypeOf(n.Args[1])) {
+							tail = "(" + tail + ").into_text()"
+						}
+						return "(" + host + ").append_borrowed_values((" + tail + ").bytes()" + params + ")"
 					}
 					tail := e.sliceType(info.TypeOf(n.Args[1]), n)
 					if tail == nil || !types.Identical(q.Elem(), tail.Elem()) {
@@ -4032,6 +4050,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + initializer + ")"
 					}
 				case "panic":
+					if len(n.Args) == 1 && e.ordinaryJSONNumber(info.TypeOf(n.Args[0])) {
+						e.reject(n, "panic with a nominal json.Number payload is not lowered")
+					}
 					if out := e.immediateScalarStringPanic(n); out != "" {
 						return out
 					}

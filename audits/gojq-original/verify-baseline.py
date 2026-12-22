@@ -193,6 +193,7 @@ def infrastructure(opt):
 
 def run_baseline(opt):
     donor, compiler, evidence, repo, env, rev, tree = infrastructure(opt)
+    assert not opt.prove_native_process_binding or opt.closed_package_frontier
     if opt.closed_package_frontier:
         assert opt.rust_bin is not None
         closed = runpy.run_path(str(Path(__file__).with_name("verify-closed-init-frontier.py")))
@@ -356,6 +357,44 @@ def run_baseline(opt):
                 assert "cmd/gojq/main.go" in expected and expected <= set(original)
                 state["closed_package_init"] = closed["frontier"](run, compiler, donor, work, evidence,
                     direct, opt.rust_bin.resolve(strict=True), original, expected, globals())
+            if opt.prove_native_process_binding:
+                state["phase"] = "original-typed-process-binding"
+                test = "TestClosedArgvOriginalGoJQRole"
+                # Reuse this exact validated module cache, never re-fetch or
+                # replace any GoJQ source. This is a compiler types/proof test, not
+                # another app binary or a generated Rust execution.
+                check_env = go_env | {
+                    "RUSTY_GOPHER_EAGER_GOJQ_SOURCE": str(donor),
+                    "GOPROXY": "off",
+                    "GOSUMDB": "off",
+                }
+                log, err = success(run("original-typed-process-binding", [
+                    "go", "test", "-mod=readonly", "-p=2", "-count=1", "-json",
+                    "-tags=gojq_original_argv_qualification", "-timeout=70s",
+                    "-run", "^" + test + "$", "./internal/compiler",
+                ], cwd=repo, runner=check_env, timeout=130, limit=64 * 1024, measure_rss=True),
+                    "original-typed-process-binding")
+                assert not err
+                test_events = [row for row in json_records(log)
+                               if row.get("Package") == "example.invalid/go2rust/internal/compiler"]
+                decisions = [(row.get("Test"), row.get("Action")) for row in test_events
+                             if row.get("Action") in {"run", "pass", "fail", "skip"}]
+                assert decisions == [(test, "run"), (test, "pass"), (None, "pass")]
+                assert any(row.get("Test") == test and row.get("Action") == "output" and
+                           "four exact os sites in one physical binding" in row.get("Output", "")
+                           for row in test_events)
+                summary = {
+                    "status": "typed-original-process-binding-only",
+                    "go_test": test,
+                    "rust_application_qualified": False,
+                    "original_argv_capacity_observed": False,
+                    "borrowed_fields": ["inStream", "outStream", "errStream"],
+                    "scope": "actual selected ./cmd/gojq, compiler-local typed ownership test",
+                    "role_sources": {name: original[name] for name in
+                                     ("cmd/gojq/main.go", "cli/run.go", "cli/cli.go", "cli/flags.go")},
+                }
+                record(evidence, "original-typed-process-binding.json", summary)
+                state["typed_process_binding"] = summary
         assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
         state["phase"] = "baseline-complete-not-Rust-qualified"
         print(json.dumps({"phase": state["phase"], "translator": attempts}, sort_keys=True))
@@ -370,6 +409,7 @@ def main():
     p.add_argument("--compiler-sha256")
     p.add_argument("--evidence", type=Path, required=True)
     p.add_argument("--closed-package-frontier", action="store_true")
+    p.add_argument("--prove-native-process-binding", action="store_true")
     p.add_argument("--rust-bin", type=Path)
     run_baseline(p.parse_args())
 
