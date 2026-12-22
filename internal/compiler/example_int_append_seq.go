@@ -175,9 +175,15 @@ func (e Emitter) emitExampleIntAppendSeq(n *ast.AssignStmt) string {
 	// change rounding/growth and writes visible through an existing alias.
 	// With no yields the seed header, including nilness, is returned as-is.
 	seed := e.eval(plan.seed, types.NewSlice(types.Typ[types.Int]))
-	return fmt.Sprintf("let mut %s = { let mut _g_append_seed = %s; let mut _g_append_i = %di64; "+
+	init := fmt.Sprintf("{ let mut _g_append_seed = %s; let mut _g_append_i = %di64; "+
 		"while _g_append_i < %di64 { "+
 		"_g_append_seed = _g_append_seed.append_borrowed_values(std::slice::from_ref(&_g_append_i),8,false); "+
-		"_g_append_i += %di64; } _g_append_seed };\n",
-		e.lhs(n.Lhs[0]), seed, plan.start, plan.stop, plan.step)
+		"_g_append_i += %di64; } _g_append_seed }",
+		seed, plan.start, plan.stop, plan.step)
+	// This checked short declaration precedes the ordinary slot branch.
+	// Preserve that branch's header storage for address-taken results.
+	if v := e.slotVar(n.Lhs[0]); v != nil {
+		return "let " + e.object(v, v.Name()) + " = <" + e.valueType(types.NewPointer(v.Type()), n) + ">::new(" + init + ");\n"
+	}
+	return "let mut " + e.lhs(n.Lhs[0]) + " = " + init + ";\n"
 }

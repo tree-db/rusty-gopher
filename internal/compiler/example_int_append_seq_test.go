@@ -51,7 +51,8 @@ func appendLiteralSeed() {
 		}
 	}
 	result := stock.AppendSeq([]int{31, 41}, produce)
-	_ = result
+	alias := &result
+	_ = (*alias)[0]
 }
 `
 	fs := token.NewFileSet()
@@ -117,9 +118,24 @@ func appendLiteralSeed() {
 		t.Fatal("did not identify the literal-seeded direct generic call")
 	}
 	plan := sites[0]
-	if _, literal := plan.seed.(*ast.CompositeLit); !literal ||
+	selected, direct := plan.call.Fun.(*ast.SelectorExpr)
+	if _, literal := plan.seed.(*ast.CompositeLit); !literal || !direct ||
 		[3]int64{plan.start, plan.stop, plan.step} != [3]int64{2, 8, 2} ||
-		plan.selector != genericCallee(plan.call.Fun) {
+		plan.selector != selected.Sel {
 		t.Fatalf("wrong literal seed, producer bounds or exact selector: %+v", plan)
+	}
+	c.exampleIntAppendSeqBindings[plan.producer], c.exampleIntAppendSeqBindings[plan.result] = plan, plan
+	e := Emitter{c: c, p: p, example: true, test: true}
+	sig := info.Defs[d.Name].(*types.Func).Type().(*types.Signature)
+	e.slots = e.findSlots(d, sig)
+	if e.slotVar(plan.result.Lhs[0]) == nil {
+		t.Fatal("address-taking did not produce a slice header slot")
+	}
+	got := e.emitExampleIntAppendSeq(plan.result)
+	if !c.usesPtr || !c.usesIntSliceHeaderPointer ||
+		!strings.HasPrefix(got, "let g_result = <crate::go_ptr::Ptr<crate::go_slice::Slice<i64>>>::new(") ||
+		strings.Count(got, "append_borrowed_values(") != 1 ||
+		!strings.HasSuffix(got, "_g_append_seed });\n") {
+		t.Fatalf("AppendSeq must initialize the ordinary pointer-backed header exactly once: %s", got)
 	}
 }
