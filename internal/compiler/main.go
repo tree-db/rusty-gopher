@@ -4137,6 +4137,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				}
 				if b.Name() == "len" && len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) {
 					host := e.eval(n.Args[0], nil)
+					if e.ordinaryJSONNumber(info.TypeOf(n.Args[0])) {
+						return "(" + host + ").into_text().len() as i64"
+					}
 					if borrowed, ok := e.suffixScanBorrow(n.Args[0], host); ok {
 						return "(" + borrowed + ".len() as i64)"
 					}
@@ -4965,6 +4968,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
 		if out := e.emitJSONV1NumberedInit(n); out != "" { return out }
+		if out := e.ordinaryJSONNumberCompound(n); out != "" {
+			return out
+		}
 		if out := e.emitJSONV2DynamicBinding(n); out != "" {
 			return out
 		}
