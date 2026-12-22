@@ -137,6 +137,33 @@ func (e Emitter) emitExactOrderedSliceSort(n *ast.CallExpr, st, elem types.Type)
 	return "(" + e.eval(n.Args[0], st) + ").sort_ordered()"
 }
 
+// The stock sort.Ints wrapper delegates to slices.Sort. For ordinary int
+// slices that is exactly the existing order of each value in the live window.
+// No new comparator, function value, or general sort.Interface path.
+func (e Emitter) emitStockSortInts(n *ast.CallExpr, pkg *types.Package) string {
+	fn := e.c.standardImportedFunc(e.p, n)
+	if !e.c.standardSortFind || pkg == nil || pkg.Path() != "sort" || e.c.pkgs["sort"] != nil ||
+		fn == nil || fn.Pkg() != pkg || fn.Name() != "Ints" || pkg.Scope().Lookup("Ints") != fn {
+		e.reject(n, "sort.Ints requires the exact stock function")
+	}
+	sig := fn.Type().(*types.Signature)
+	ints := types.NewSlice(types.Typ[types.Int])
+	if len(n.Args) != 1 || n.Ellipsis.IsValid() || sig.Recv() != nil || sig.Variadic() ||
+		sig.Params().Len() != 1 || sig.Results().Len() != 0 || !types.Identical(sig.Params().At(0).Type(), ints) {
+		e.reject(n, "sort.Ints requires one exact builtin []int argument")
+	}
+	arg := n.Args[0]
+	if !e.nilLiteral(arg) && !types.Identical(e.p.Info.TypeOf(arg), ints) {
+		e.reject(arg, "sort.Ints requires an unnamed builtin []int slice or nil")
+	}
+	if e.c.stdlibCallAudit != nil {
+		e.reject(n, "sort.Ints is outside the fixed stdlib call-site audit")
+	}
+	e.c.usesOrderedSort, e.c.usesStockSortInts, e.c.usesSlice = true, true, true
+	// Eval supplies one slice header; the mutation stays on its backing.
+	return "(" + e.eval(arg, ints) + ").sort_ordered()"
+}
+
 var slicesSortFiles = map[string]string{
 	"src/slices/sort.go":         "e6cd273b637e7dd2f547596c22e6236b92ae9b376f31ceb7b3c3269dd60a38df",
 	"src/slices/zsortanyfunc.go": "50398783e085ac9cc1d7c6249ebe75a5cc4425dcdc6a4cc448ea6e7179126492",
@@ -205,6 +232,9 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	}
 	if c.usesOrderedSort {
 		stamp.Provided = append(stamp.Provided, "slices.Sort (in-place builtin integer and raw byte-string order)")
+	}
+	if c.usesStockSortInts {
+		stamp.Provided = append(stamp.Provided, "sort.Ints (in-place ordinary builtin []int)")
 	}
 	if c.usesSlicesEqual {
 		rt += slicesEqualRuntime
