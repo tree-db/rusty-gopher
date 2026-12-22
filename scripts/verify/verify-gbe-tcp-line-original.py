@@ -193,7 +193,7 @@ def wire(binary, tmp, dest, isolated, wire_module, read_named):
     env = {k: os.environ[k] for k in ("PATH", "HOME", "RG_ORIGINAL_NETNS_IMAGE") if k in os.environ}
     witness = None
     try:
-        witness = isolated["execute"](binary, DRIVER, tmp, env, timeout=22)
+        witness = isolated["execute"](binary, DRIVER, tmp, env, timeout=22, stream_limit=64 * 1024)
     finally:
         names = ["proof.stdout", "proof.stderr", "server.stdout", "server.stderr", "server.status"]
         names += [name + ".reply" for name, _, _ in wire_module["CASES"]]
