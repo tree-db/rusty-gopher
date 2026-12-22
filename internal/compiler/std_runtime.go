@@ -31,6 +31,12 @@ pub fn parse_uint16_hex(src: Str) -> (u64, Option<Rc<Str>>) {
 
 pub fn valid_json(src: Slice<u8>) -> bool { src.with_values(valid_json_bytes) }
 pub fn valid_json_bytes(b: &[u8]) -> bool {
+    json_value_end(b).is_some_and(|end| b[end..].iter().all(|&c| matches!(c, b' ' | b'\r' | b'\t' | b'\n')))
+}
+
+// Return the first complete value's end without consuming a following value.
+// Stream decoder callers retain any read-ahead and know when EOF arrives.
+pub(crate) fn json_value_end(b: &[u8]) -> Option<usize> {
     #[derive(Clone,Copy)] enum Frame { Root, Done, ArrayStart, ArrayValue, ArrayTail, ObjectStart, ObjectKey, ObjectColon, ObjectValue, ObjectTail }
     use Frame::*;
     const INLINE: usize = 16;
@@ -78,49 +84,50 @@ pub fn valid_json_bytes(b: &[u8]) -> bool {
         let start=*i; while matches!(b.get(*i),Some(b'0'..=b'9')) {*i+=1}; start!=*i
     }
     loop {
+        let previous_end = i;
         while matches!(b.get(i),Some(b' '|b'\r'|b'\t'|b'\n')) {i+=1;}
         let c=b.get(i).copied();
         match frame {
-            Done => return c.is_none(),
+            Done => return Some(previous_end),
             ArrayStart if c==Some(b']')=>{close!();i+=1;continue;}
             ObjectStart if c==Some(b'}')=>{close!();i+=1;continue;}
             ObjectStart|ObjectKey=>{
-                if !scan_string(b,&mut i) {return false;}
+                if !scan_string(b,&mut i) {return None;}
                 frame=ObjectColon;continue;
             }
             ObjectColon=>{
-                if c!=Some(b':'){return false;}
+                if c!=Some(b':'){return None;}
                 i+=1;frame=ObjectValue;continue;
             }
-            ArrayTail=>{match c { Some(b']')=>{close!();},Some(b',')=>frame=ArrayValue,_=>return false };i+=1;continue;}
-            ObjectTail=>{match c { Some(b'}')=>{close!();},Some(b',')=>frame=ObjectKey,_=>return false };i+=1;continue;}
+            ArrayTail=>{match c { Some(b']')=>{close!();},Some(b',')=>frame=ArrayValue,_=>return None };i+=1;continue;}
+            ObjectTail=>{match c { Some(b'}')=>{close!();},Some(b',')=>frame=ObjectKey,_=>return None };i+=1;continue;}
             Root=>frame=Done,
             ArrayStart|ArrayValue=>frame=ArrayTail,
             ObjectValue=>frame=ObjectTail,
         };
         match c {
             Some(b'{'|b'[')=>{
-                if depth >= 10000 {return false;}
+                if depth >= 10000 {return None;}
                 if depth < INLINE { inline[depth] = frame; } else { spill.push(frame); }
                 depth += 1;
                 frame = if c==Some(b'{') {ObjectStart} else {ArrayStart};i+=1;
             }
-            Some(b'"')=>{if !scan_string(b,&mut i){return false;}}
+            Some(b'"')=>{if !scan_string(b,&mut i){return None;}}
             Some(b't'|b'f'|b'n')=>{
                 let token:&[u8]=match c {Some(b't')=>b"true",Some(b'f')=>b"false",_=>b"null"};
-                if b.get(i..i+token.len())!=Some(token){return false;}
+                if b.get(i..i+token.len())!=Some(token){return None;}
                 i+=token.len();
             }
             Some(b'-'|b'0'..=b'9')=>{
                 if c==Some(b'-'){i+=1;}
-                match b.get(i) {Some(b'0')=>i+=1,Some(b'1'..=b'9')=>{digits(b,&mut i);},_=>return false}
-                if b.get(i)==Some(&b'.'){i+=1;if !digits(b,&mut i){return false;}}
+                match b.get(i) {Some(b'0')=>i+=1,Some(b'1'..=b'9')=>{digits(b,&mut i);},_=>return None}
+                if b.get(i)==Some(&b'.'){i+=1;if !digits(b,&mut i){return None;}}
                 if matches!(b.get(i),Some(b'e'|b'E')){
                     i+=1;if matches!(b.get(i),Some(b'+'|b'-')){i+=1;}
-                    if !digits(b,&mut i){return false;}
+                    if !digits(b,&mut i){return None;}
                 }
             }
-            _=>return false,
+            _=>return None,
         }
     }
 }
