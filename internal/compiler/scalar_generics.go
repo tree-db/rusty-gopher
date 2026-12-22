@@ -16,6 +16,7 @@ type genericSpec struct {
 	open       *openScalarGeneric
 	openType   types.Type
 	mappedCallback *mappedCallbackCall
+	sliceReduction  *typedSliceReductionCall
 	mapKeysChild *genericSpec
 	branch     *branchGeneric
 	sliceIndex bool
@@ -39,6 +40,7 @@ type genericSpec struct {
 type genericDecl struct {
 	mapKeys *closedGenericMapKeysDecl
 	mappedCallback bool
+	sliceReduction *typedSliceReduction
 	callableFactory *scalarCallableFactory
 	fixedStableUnique *fixedStableUnique
 	closedScalarPointerIdentity bool
@@ -401,6 +403,12 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	if c.rustLayout == nil && mappedCallbackDecl(p, f, sig) {
 		return &genericDecl{node: f, pkg: p, origin: sig, mappedCallback: true}
 	}
+	if c.rustLayout == nil {
+		if reduction := typedSliceReductionDecl(p, f, sig); reduction != nil &&
+			(reduction.kind != sliceFilterFresh || c.heapProfileName == heapMode && c.heapClasses != "") {
+			return &genericDecl{node: f, pkg: p, origin: sig, sliceReduction: reduction}
+		}
+	}
 	if q := openLiveSliceDecl(p, f, sig); q != nil {
 		c.openLiveSliceOrder = true
 		return &genericDecl{node: f, pkg: p, origin: sig, liveSlice: q}
@@ -751,7 +759,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.fixedStableUnique != nil || gd.closedScalarPointerIdentity || c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.mappedCallback || gd.liveSlice != nil || gd.mapKeys != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
+								if gd := decls[fn]; gd != nil && (gd.fixedStableUnique != nil || gd.closedScalarPointerIdentity || c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.mappedCallback || gd.sliceReduction != nil || gd.liveSlice != nil || gd.mapKeys != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
 									id = q
 								}
 							}
@@ -790,6 +798,11 @@ func (c *Compiler) collectGenericCalls() {
 						}
 						if gd != nil && gd.mappedCallback {
 							c.bindMappedCallback(p, call, id, gd, instance)
+							direct[id] = true
+							return true
+						}
+						if gd != nil && gd.sliceReduction != nil {
+							c.bindSliceReduction(p, call, gd, instance)
 							direct[id] = true
 							return true
 						}
@@ -1061,6 +1074,9 @@ func (e Emitter) emitGenericCall(n *ast.CallExpr, s *genericSpec) string {
 	}
 	if s.mappedCallback != nil {
 		return e.emitMappedCallback(n, s)
+	}
+	if s.sliceReduction != nil {
+		return e.emitSliceReduction(n, s)
 	}
 	if s.liveSlice {
 		return e.emitOpenLiveSliceCall(n, s)

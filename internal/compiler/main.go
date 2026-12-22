@@ -395,6 +395,7 @@ type Compiler struct {
 	sliceEndpointOrder         bool
 	scalarCallableFactoryOrder bool
 	mappedCallbackOrder        bool
+	typedSliceReductionOrder   bool
 	scalarPointerHelperOrder    bool
 	scalarPointerTestRows       map[*types.Struct]bool
 	scalarPointerTestRowFields  map[*ast.SelectorExpr]*types.Var
@@ -4123,6 +4124,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "bounded fixed-capacity stable slice scan"
 		case e.c.openLiveSliceOrder:
 			guardedBuiltinGraph = openLiveSliceFeature
+		case e.c.typedSliceReductionOrder:
+			guardedBuiltinGraph = "typed slice reductions"
 		case e.c.scalarPointerHelperOrder:
 			guardedBuiltinGraph = scalarPointerHelperFeature
 		case e.c.sliceEndpointOrder:
@@ -6302,10 +6305,14 @@ func (c *Compiler) emit() {
 							names = append(names, name(d.Name.Name))
 							continue
 						}
-						if gd.mappedCallback {
+						if gd.mappedCallback || gd.sliceReduction != nil {
 							c.usesSlice = true
 							symbol := name(d.Name.Name)
-							body.WriteString(mappedCallbackRust(symbol))
+							if gd.sliceReduction != nil {
+								body.WriteString(typedSliceReductionRust(symbol, gd.sliceReduction))
+							} else {
+								body.WriteString(mappedCallbackRust(symbol, gd.origin))
+							}
 							if d.Name.IsExported() {
 								names = append(names, symbol)
 							} else {
