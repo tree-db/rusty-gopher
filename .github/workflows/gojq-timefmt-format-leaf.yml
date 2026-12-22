@@ -1,0 +1,113 @@
+name: Intact Timefmt formatting leaf baseline
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gojq-timefmt-format-leaf.yml'
+      - 'audits/gojq-original/verify-timefmt-format-leaf.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: original-timefmt-format-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  baseline:
+    name: Optional / original Timefmt formatting leaf
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.head.ref == 'coverage/gojq-timefmt-original-format')
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Check out the exact intact Timefmt module
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: itchyny/timefmt-go
+          ref: 4a9e7d87eb34077aae0d4c6bfff48bb591f37425
+          path: .ci-inputs/timefmt-v0.1.6
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build the checked-out translator
+        id: compiler
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/timefmt-format-go2rust"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$bin" .
+          sum="$(sha256sum "$bin" | cut -d ' ' -f 1)"
+          printf 'sha256=%s\n' "$sum" >> "$GITHUB_OUTPUT"
+      - name: Run three native original formatting roots and attempt two unchanged examples
+        id: timefmt
+        shell: bash
+        timeout-minutes: 6
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          python3 -IB audits/gojq-original/verify-timefmt-format-leaf.py \
+            --donor "$GITHUB_WORKSPACE/.ci-inputs/timefmt-v0.1.6" \
+            --compiler "$RUNNER_TEMP/timefmt-format-go2rust" \
+            --compiler-sha256 "$COMPILER_SHA256" \
+            --evidence "$RUNNER_TEMP/timefmt-format-leaf-evidence"
+      - name: Archive bounded originals, native logs and exact translation receipt
+        if: >-
+          ${{
+            !cancelled() &&
+            (steps.timefmt.outcome == 'success' || steps.timefmt.outcome == 'failure')
+          }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-timefmt-format-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/*.json
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/*.stdout
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/*.stderr
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/*.exit-status
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/original/*.go
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/original/go.mod
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/original/go.sum
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/original/LICENSE
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/generated/Cargo.lock
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/generated/Cargo.toml
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/generated/LICENSE-Go
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/generated/PATENTS-Go
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/generated/go2rust-*.json
+            ${{ runner.temp }}/timefmt-format-leaf-evidence/generated/src/**/*.rs
+          if-no-files-found: error
+          retention-days: 10
