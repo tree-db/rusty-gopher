@@ -7,8 +7,10 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 PIN = "0383d41ee84bd75e07cd5603944af1613477f421"
@@ -40,6 +42,8 @@ func main() {
 }
 """.encode("utf-8")
 WITNESS_STDOUT = b"../b\na/file\nnext\n.\n"
+# The hosted 270s timeout is a backstop, not the build-group owner.
+REPLAY_BUDGET_SECONDS = 240
 
 
 def check(ok, message):
@@ -183,7 +187,21 @@ def replay(base, out, filename, source, expected, is_original, cli, cli_sha, too
     write_json(out / "receipt.json", {"profiles": result, "linked_sources": [p.as_posix() for p in chain]})
 
 
+def replay_budget(run, deadline, *, clock=time.monotonic):
+    """Leave cleanup and raw-receipt time before the outer hosted watchdog."""
+    def bounded(name, args, directory, env, receipt, timeout, **limits):
+        left = deadline - clock()
+        if left <= 0:
+            for stream in ("stdout", "stderr"):
+                (receipt / (name + "." + stream)).write_bytes(b"")
+            (receipt / (name + ".status")).write_text("124\n", encoding="ascii")
+            raise SystemExit(f"{name}: shared replay deadline exhausted before launch")
+        return run(name, args, directory, env, receipt, min(timeout, left), **limits)
+    return bounded
+
+
 def main():
+    deadline = time.monotonic() + REPLAY_BUDGET_SECONDS
     check(__debug__ and len(sys.argv) == 5,
           "usage: verify-filepath-rel-rooted.py COMPILER COMPILER_SHA256 PINNED_GOBYEXAMPLE FRESH_OUTPUT")
     cli, cli_sha = Path(sys.argv[1]).resolve(strict=True), sys.argv[2]
@@ -192,7 +210,15 @@ def main():
     out.mkdir(mode=0o700)
     old = runpy.run_path(str(HERE / "verify-lexical-filepaths.py"))
     proof = runpy.run_path(str(HERE / "verify-gbe-tcp-line-original.py"))
-    bounded, git = proof["run"], proof["git"]
+    bounded = replay_budget(proof["run"], deadline)
+
+    def git(directory, *args):
+        left = deadline - time.monotonic()
+        check(left > 0, "shared replay deadline exhausted before Git provenance check")
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", "-C", str(directory), *args],
+            timeout=min(10, left), env=dict(os.environ, GIT_NO_LAZY_FETCH="1"))
+
     shared = runpy.run_path(str(HERE / "verify-stock-slices-index.py"))
     link = runpy.run_path(str(HERE / "verify-json-v2-record-decode.py"))["preflight_link_inputs"]
     commit, tree = (git(HERE, "rev-parse", "--verify", r).strip().decode("ascii") for r in ("HEAD", "HEAD^{tree}"))
@@ -214,6 +240,7 @@ def main():
         "scope": "unchanged File Paths regression and separate authored runtime-rooted Rel",
         "original_path": ORIGINAL, "original_commit": PIN, "original_blob": BLOB, "original_sha256": ORIGINAL_SHA,
         "witness_sha256": WITNESS_SHA, "notice_sha256": NOTICE_SHA, "new_tutorial_credit": False,
+        "replay_budget_seconds": REPLAY_BUDGET_SECONDS,
     })
     env = dict(os.environ, GOENV="off", GOWORK="off", GOTOOLCHAIN="local", GOFLAGS="", GOEXPERIMENT="",
                GOOS="linux", GOARCH="amd64", GOAMD64="v1", GOPROXY="off", GOSUMDB="off",
