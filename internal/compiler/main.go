@@ -58,6 +58,8 @@ type Compiler struct {
 	concreteIntDeepEqual *concreteIntDeepEqual
 	stringSliceSprintfCalls map[*ast.CallExpr]bool
 	usesStringSliceSprintf bool
+	intSliceSprintfCalls map[*ast.CallExpr]bool
+	usesIntSliceSprintf bool
 	parallelIntSliceRows map[*ast.AssignStmt]bool
 	zeroFieldWordMethods map[*types.Func]*zeroFieldWordMethod
 	zeroFieldWordGlobals map[*types.Var]*ast.CompositeLit
@@ -5978,7 +5980,7 @@ func (c *Compiler) emit() {
 	c.collectStaticNominalStringMaps()
 	c.collectNominalStringerPrints()
 	c.collectNominalTextErrors()
-	c.collectOrdinaryStringSliceSprintf()
+	c.collectOrdinarySliceSprintf()
 	c.collectTerminalIntegerPanics()
 	c.collectImmediateScalarStringPanics()
 	c.collectImmediateScalarVoidOrder()
