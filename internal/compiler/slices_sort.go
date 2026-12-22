@@ -77,6 +77,11 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	if f.Name() == "Grow" {
 		return e.slicesGrowCall(n, st, elem), true
 	}
+	if f.Name() == "SortFunc" && e.exactByteSliceSortComparator(n.Args[1], st, elem) {
+		e.c.usesSlicesSort, e.c.usesStd, e.c.usesSlice, e.c.usesBytesLexCompare = true, true, true, true
+		return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) +
+			"; crate::go_slices::sort_func(_g_sort_slice, crate::go_std::compare_bytes); }", true
+	}
 	localRecord := f.Name() == "SortFunc" && e.c.sortRecordCalls[n] != nil &&
 		e.c.sortRecordCalls[n] == e.sortLocalRecord(elem)
 	if !localRecord && !types.Identical(elem, types.Typ[types.String]) && !types.Identical(elem, types.Typ[types.Int]) {
@@ -130,6 +135,38 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) + "; crate::go_slices::sort_func(_g_sort_slice, |" +
 		strings.Join(args, ", ") + "| -> i64 {\n" + child.seq(literal.Body.List, ret) +
 		terminalSwitchTail(literal.Body, true) + "}); }", true
+}
+
+// Admit only an exact [][]byte and the direct stock lexical comparator, not
+// general slice elements or first-class functions. Supply the same comparison
+// routine as ordinary bytes.Compare to the pinned Go pdqSort control flow;
+// swaps preserve the existing headers, including aliased backing storage.
+func (e Emitter) exactByteSliceSortComparator(x ast.Expr, st, elem types.Type) bool {
+	bytes := types.NewSlice(types.Typ[types.Uint8])
+	if e.c.stdlibCallAudit != nil || e.c.pkgs["bytes"] != nil ||
+		!types.Identical(elem, bytes) || !types.Identical(st, types.NewSlice(bytes)) {
+		return false
+	}
+	sel, ok := ast.Unparen(x).(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Compare" {
+		return false
+	}
+	id, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	pkg, ok := e.p.Info.Uses[id].(*types.PkgName)
+	if !ok || pkg.Imported().Path() != "bytes" {
+		return false
+	}
+	fn, ok := e.p.Info.Uses[sel.Sel].(*types.Func)
+	if !ok || fn.Pkg() != pkg.Imported() || pkg.Imported().Scope().Lookup("Compare") != fn {
+		return false
+	}
+	t := fn.Type().(*types.Signature)
+	return t.Recv() == nil && !t.Variadic() && t.TypeParams().Len() == 0 && t.Params().Len() == 2 &&
+		types.Identical(t.Params().At(0).Type(), bytes) && types.Identical(t.Params().At(1).Type(), bytes) &&
+		t.Results().Len() == 1 && types.Identical(t.Results().At(0).Type(), types.Typ[types.Int])
 }
 
 func (e Emitter) emitExactOrderedSliceSort(n *ast.CallExpr, st, elem types.Type) string {

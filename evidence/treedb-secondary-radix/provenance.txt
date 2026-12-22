@@ -1,0 +1,4 @@
+Compiler source commit: 05347e598b009f718965e38131a6bdf7e5176f05
+Compiler source tree: 3e8cd6f6487f26053a18e4a1632ba20a0c3910ff
+Verifier revision: 1758830e4e838c28a8246a9129543433924cbefe
+Verifier tree: 2b69e0887e56cd44870c0a4e1bf376fb942a7beb
