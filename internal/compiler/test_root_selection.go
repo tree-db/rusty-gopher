@@ -248,6 +248,9 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 			droppedImports = c.planOmittedBenchmarkImports(packages, listed, benchmarkDecls)
 			droppedImports = append(droppedImports, c.planOmittedBenchmarkHarnessImports(packages, listed, benchmarkDecls, droppedGraph)...)
 		}
+		if mode == unitExamplesMode {
+			c.planDormantSamePackageBenchmarkRepeats(primary, benchmarkDecls, omittedDecls)
+		}
 		for _, p := range []*Package{primary, external} {
 			if p == nil {
 				continue

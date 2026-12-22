@@ -105,6 +105,13 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 	case bufferedReader:
 		pkg="bufio"
 		method=map[string]string{"Read":"read","ReadByte":"read_byte","ReadSlice":"read_slice","Buffered":"buffered","Size":"size"}[sig.Name()]
+		if sig.Name() == "ReadRune" {
+			if !e.exactBufferedReadRune(call, sig) {
+				e.reject(call, "bufio.Reader.ReadRune requires the exact stock direct method")
+			}
+			e.c.usesBufferedReadRune = true
+			method = "read_rune"
+		}
 	case bufferedWriter:
 		pkg="bufio"
 		method=map[string]string{"Write":"write","WriteByte":"write_byte","Flush":"flush","Buffered":"buffered","Available":"available","Size":"size"}[sig.Name()]

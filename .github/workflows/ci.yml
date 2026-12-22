@@ -4539,6 +4539,192 @@ jobs:
           path: ${{ runner.temp }}/mds-original-value-evidence/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay six unchanged buffruneio units plus separate rune controls
+        id: replay_original_buffruneio_six
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 9
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          evidence="$RUNNER_TEMP/original-buffruneio-evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          verifier=scripts/verify/verify-buffruneio-original.py
+          mkdir -- "$evidence"
+          scratch="$(mktemp -d "$RUNNER_TEMP/rg-original-buffruneio.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch" || :' EXIT
+          mkdir -- "$scratch/donor" "$scratch/tmp"
+          donor="$scratch/donor"
+          donor_commit=25c428535bd3f55a16f149a9daebd3fa4c5a562b
+          donor_tree=98c274917c5838f5f64b52305e8f5f46460629cb
+          notice=oracle/entry-file/LICENSE-Go-Website
+          boundary_source_sha=0c60b428290dc412cb2c04b8683a1f1fb01c0855ea37b546bfe4ba5c5c894c50
+          boundary_output_sha=7e42d5d7980a0d4f3595e808d3a136f73c5aefd67fca79b9645b79b4973b718e
+          cat >"$evidence/replay-helpers.sha256" <<'PINS'
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          7de2aa6d8302776bcc707857faa807779c6194442189e6af51e17ac6ddba0a68  scripts/verify/verify-buffruneio-original.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          printf 'run=%s\nattempt=%s\nscope=%s\nupstream_commit=%s\nupstream_tree=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            'Six of twelve original buffruneio unit tests; six original units and three benchmarks excluded. Separate rune-quote observer and authored buffered-rune control.' \
+            "$donor_commit" "$donor_tree" >"$evidence/PROVENANCE.txt"
+          printf 'authored_rune_control_source_sha256=%s\nauthored_rune_control_stdout_sha256=%s\n' \
+            "$boundary_source_sha" "$boundary_output_sha" >>"$evidence/PROVENANCE.txt"
+
+          qualify() (
+            [[ -f "$compiler" && ! -L "$compiler" && -x "$compiler" ]] || exit 1
+            revision="$(git --no-replace-objects rev-parse HEAD)" || exit 1
+            tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')" || exit 1
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" || exit 1
+            [[ "$revision" = "$GITHUB_SHA" && "$compiler_sha" =~ ^[0-9a-f]{64}$ ]] || exit 1
+            printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$compiler_sha" \
+              >>"$evidence/PROVENANCE.txt" || exit 1
+            [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]] || exit 1
+            while read -r want path; do
+              [[ "$want" =~ ^[0-9a-f]{64}$ && -f "$path" && ! -L "$path" ]] || exit 1
+              [[ "$(stat -c '%h' -- "$path")" = 1 ]] || exit 1
+              source_blob="$(git --no-replace-objects rev-parse "HEAD:$path")" || exit 1
+              [[ "$(git hash-object -- "$path")" = "$source_blob" ]] || exit 1
+              printf 'script_blob=%s %s\n' "$source_blob" "$path" >>"$evidence/PROVENANCE.txt" || exit 1
+            done <"$evidence/replay-helpers.sha256"
+            sha256sum --strict --check "$evidence/replay-helpers.sha256" || exit 1
+            [[ "$(git --no-replace-objects rev-parse "HEAD:$notice")" = 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]] || exit 1
+            git --no-replace-objects cat-file blob "HEAD:$notice" >"$evidence/LICENSE-Go-Website" || exit 1
+            printf '%s  %s\n' 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad "$evidence/LICENSE-Go-Website" | sha256sum --strict --check - || exit 1
+            printf 'go_notice_blob=%s\ngo_notice_sha256=%s\n' 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad \
+              >>"$evidence/PROVENANCE.txt" || exit 1
+            (
+              unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+                GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+              export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https
+              git -C "$donor" init --bare --quiet --template='' &&
+                timeout --signal=TERM --kill-after=5s 35s git -C "$donor" fetch \
+                  --quiet --depth=1 --no-tags --no-recurse-submodules https://github.com/pelletier/go-buffruneio.git "$donor_commit" &&
+                [[ "$(git --no-replace-objects -C "$donor" rev-parse 'FETCH_HEAD^{commit}')" = "$donor_commit" ]] &&
+                git --no-replace-objects -C "$donor" update-ref --no-deref HEAD "$donor_commit" &&
+                [[ "$(git --no-replace-objects -C "$donor" rev-parse 'HEAD^{tree}')" = "$donor_tree" ]]
+            ) || exit $?
+            printf 'authenticated_published_source=%s\n' "$donor_commit" >>"$evidence/PROVENANCE.txt" || exit 1
+            GIT_NO_LAZY_FETCH=1 GOPROXY=off GOSUMDB=off GOVCS='*:off' \
+              TMPDIR="$scratch/tmp" timeout --signal=TERM --kill-after=5s 400s \
+                python3 -IB "$verifier" "$compiler" "$donor" "$scratch/replay" "$scratch/native"
+          )
+          rc=0
+          qualify >"$evidence/verifier.stdout" 2>"$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          tail -c 10000 -- "$evidence/verifier.stderr" >&2 || :
+
+          allow_replay() (
+            cd -- "$scratch/replay" || exit 1
+            local bad n sz rel checked=0
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o \
+              -type f -links +1 -o -type f -size +4194304c -o -name '.*' \) -print -quit)" || exit 1
+            n="$(find . -xdev -type f -printf . | wc -c)" || exit 1
+            sz="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            [[ -z "$bad" && "$n" =~ ^[0-9]+$ && "$sz" =~ ^[0-9]+$ ]] || exit 1
+            (( n <= 192 && sz <= 12582912 )) || exit 1
+            while IFS= read -r -d '' rel; do
+              [[ "$rel" =~ ^[./A-Za-z0-9_-]+$ ]] || exit 1
+              case "$rel" in
+                ./go-original/LICENSE|./go-original/buffruneio.go|./go-original/buffruneio_test.go|\
+                ./receipt.json|./frozen-generated.json|./translation-scaffold.go.mod|\
+                ./quote-oracle.go.source|./quote-observer-lib.rs|\
+                ./rust-primary-debug.rustc-dep-info|./rust-primary-release.rustc-dep-info|\
+                ./quote-rust-observer.rustc-dep-info|\
+                ./rune-boundary-main.go.source|./rune-boundary-scaffold.go.mod|\
+                ./rune-boundary-frozen.json|./rune-boundary-receipt.json|\
+                ./rune-boundary-rust-debug.rustc-dep-info|./rune-boundary-rust-release.rustc-dep-info|\
+                ./rust-rune-boundary/Cargo.toml|./rust-rune-boundary/Cargo.lock|./rust-rune-boundary/rustfmt.toml|\
+                ./rust-rune-boundary/LICENSE-Go|./rust-rune-boundary/PATENTS-Go|./rust-rune-boundary/go2rust-*.json|\
+                ./rust-rune-boundary/src/*.rs|\
+                ./rust-original/Cargo.toml|./rust-original/Cargo.lock|./rust-original/rustfmt.toml|\
+                ./rust-original/LICENSE-Go|./rust-original/PATENTS-Go|./rust-original/go2rust-*.json|\
+                ./rust-original/src/*.rs) ;;
+                *)
+                  if [[ "$rel" =~ ^\./rust-original/go2rust-external-init-data/[0-9a-f]{64}\.bin$ ]]; then
+                    [[ "$(stat -c '%s' -- "$rel")" -le 262144 ]] || exit 1
+                  elif [[ ! "$rel" =~ ^\./(go-upstream(-build)?|translate|rust-primary-(debug|release)(-build|-list|-Test(Forget|ForgetEmpty|MultipleEOF|Peek|PeekEmpty|ReadString))|quote-(go|rust)-observer(-build)?|rune-boundary-(go(-build)?|translate|rust-(debug|release)(-build)?))\.(stdout|stderr|exit-status)$ ]]; then
+                    exit 1
+                  fi
+                  ;;
+              esac
+              (( checked += 1 ))
+            done < <(find . -xdev -type f -print0)
+            (( checked == n ))
+          )
+          keeper_rc=0
+          if [[ -e "$scratch/replay" || -L "$scratch/replay" ]]; then
+            if [[ -d "$scratch/replay" && ! -L "$scratch/replay" ]] && allow_replay; then
+              mv -T -- "$scratch/replay" "$evidence/replay" || keeper_rc=$?
+            else
+              keeper_rc=1
+              printf 'Rejected a non-regular or out-of-scope replay tree; retaining driver streams only.\n' \
+                >"$evidence/RETENTION-ISSUE.txt"
+            fi
+          fi
+          if (( rc == 0 && keeper_rc == 0 )); then
+            for file in LICENSE-Go-Website replay/receipt.json replay/frozen-generated.json \
+              replay/go-original/LICENSE replay/go-original/buffruneio.go replay/go-original/buffruneio_test.go \
+              replay/rust-original/Cargo.toml replay/rust-original/Cargo.lock \
+              replay/rust-original/go2rust-manifest.json replay/rust-original/go2rust-test-selection.json \
+              replay/rust-original/src/ported/buffruneio.rs replay/rust-original/src/ported/buffruneio_test.rs \
+              replay/rust-primary-debug.rustc-dep-info replay/rust-primary-release.rustc-dep-info \
+              replay/quote-rust-observer.rustc-dep-info \
+              replay/rune-boundary-main.go.source replay/rune-boundary-scaffold.go.mod \
+              replay/rune-boundary-frozen.json replay/rune-boundary-receipt.json \
+              replay/rust-rune-boundary/Cargo.toml replay/rust-rune-boundary/Cargo.lock \
+              replay/rust-rune-boundary/go2rust-manifest.json replay/rust-rune-boundary/src/ported/main.rs \
+              replay/rune-boundary-rust-debug.rustc-dep-info replay/rune-boundary-rust-release.rustc-dep-info; do
+              [[ -s "$evidence/$file" ]] || keeper_rc=1
+            done
+            printf '%s  %s\n%s  %s\n' "$boundary_source_sha" "$evidence/replay/rune-boundary-main.go.source" \
+              "$boundary_output_sha" "$evidence/replay/rune-boundary-go.stdout" | \
+              sha256sum --strict --check - || keeper_rc=1
+            labels=(go-upstream quote-go-observer quote-rust-observer \
+                    rune-boundary-go rune-boundary-rust-debug rune-boundary-rust-release)
+            for profile in debug release; do
+              cmp -s -- "$evidence/replay/rune-boundary-go.stdout" \
+                "$evidence/replay/rune-boundary-rust-$profile.stdout" || keeper_rc=1
+              for name in TestForget TestForgetEmpty TestMultipleEOF TestPeek TestPeekEmpty TestReadString; do
+                labels+=("rust-primary-$profile-$name")
+              done
+            done
+            for label in "${labels[@]}"; do
+              raw="$evidence/replay/$label"
+              [[ -s "$raw.stdout" && -f "$raw.stderr" && ! -s "$raw.stderr" && \
+                -f "$raw.exit-status" && "$(<"$raw.exit-status")" = 0 ]] || keeper_rc=1
+            done
+          fi
+          printf 'verifier=%s\nkeeper=%s\n' "$rc" "$keeper_rc" >"$evidence/STATUS.txt"
+          if (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -type f -links +1 -o \
+              -type f -size +4194304c -o -name '.*' \) -print -quit)" || exit 1
+            size="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            [[ -z "$bad" && "$size" =~ ^[0-9]+$ ]] && (( size <= 13631488 )) || exit 1
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+              xargs -0r sha256sum >SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ); then
+            printf 'archive=yes\n' >>"$GITHUB_OUTPUT"
+          else
+            keeper_rc=1
+          fi
+          if (( rc != 0 )); then exit "$rc"; fi
+          exit "$keeper_rc"
+      - name: Archive bounded buffruneio original sources and scoped direct proof streams
+        if: ${{ !cancelled() && steps.replay_original_buffruneio_six.outputs.archive == 'yes' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-buffruneio-six-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-buffruneio-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:
