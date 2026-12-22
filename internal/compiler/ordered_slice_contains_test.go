@@ -17,6 +17,11 @@ import stock "slices"
 type definedSlice []int
 type aliasSlice = []int
 type definedElement string
+type definedStringHeader []string
+type row struct { needle string; header []string; named definedStringHeader; namedNeedle definedElement }
+type embedded struct { row }
+var globalRow row
+func newRow() row { return row{} }
 type checker struct{}
 func (checker) Contains([]int, int) bool { return false }
 var globalSlice []int
@@ -25,6 +30,16 @@ func fetchSlice() []int { ticks++; return []int{ticks} }
 func fetchTarget() int { ticks++; return ticks }
 func intLocal(s []int, x int) bool { return stock.Contains(s, x) }
 func stringLocal(s []string, x string) bool { return stock.Contains(s, x) }
+func valueNeedle(s []string, r row) bool { return stock.Contains(s, r.needle) }
+func pointerHeader(r *row) bool { return stock.Contains(r.header, "name") }
+func pointerNeedle(s []string, r *row) bool { return stock.Contains(s, r.needle) }
+func valueHeader(r row) bool { return stock.Contains(r.header, "name") }
+func promotedNeedle(s []string, r embedded) bool { return stock.Contains(s, r.needle) }
+func promotedHeader(r *embedded) bool { return stock.Contains(r.header, "name") }
+func globalFieldNeedle(s []string) bool { return stock.Contains(s, globalRow.needle) }
+func effectfulFieldNeedle(s []string) bool { return stock.Contains(s, newRow().needle) }
+func definedFieldHeader(r *row) bool { return stock.Contains[[]string, string](r.named, "name") }
+func definedFieldNeedle(s []definedElement, r row) bool { return stock.Contains(s, r.namedNeedle) }
 func aliasLocal(s aliasSlice) bool { return stock.Contains(s, 2) }
 func builtinNil() bool { return stock.Contains[[]int, int](nil, 2) }
 func definedHeader(s definedSlice) bool { return stock.Contains[[]int, int](s, 2) }
@@ -75,6 +90,16 @@ func afterOrderedRejected(s []int, other definedSlice) bool {
 	}{
 		{name: "intLocal", want: true},
 		{name: "stringLocal", want: true},
+		{name: "valueNeedle", want: true},
+		{name: "pointerHeader", want: true},
+		{name: "pointerNeedle"},
+		{name: "valueHeader"},
+		{name: "promotedNeedle"},
+		{name: "promotedHeader"},
+		{name: "globalFieldNeedle"},
+		{name: "effectfulFieldNeedle"},
+		{name: "definedFieldHeader"},
+		{name: "definedFieldNeedle"},
 		{name: "aliasLocal", want: true},
 		{name: "builtinNil", want: true},
 		{name: "definedHeader"},
