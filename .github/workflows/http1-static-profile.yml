@@ -4,22 +4,22 @@ on:
     paths:
       - '.github/workflows/http1-static-profile.yml'
       - '.github/actions/toolchain/**'
-      - 'internal/compiler/main.go'
-      - 'internal/compiler/http1_static_*.go'
-      - 'internal/compiler/http1_context_shape.go'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      # Both replays build the shared compiler package and its embedded runtimes.
+      - 'internal/compiler/*.go'
+      - 'internal/compiler/runtime/**'
       - 'internal/compiler/testdata/http1_shape/**'
-      - 'internal/compiler/advanced_stdout_format.go'
-      - 'internal/compiler/string_runtime.go'
-      - 'internal/compiler/runtime/http1_*.rs'
-      - 'internal/compiler/runtime/stdout_sigpipe.rs'
-      - 'internal/compiler/stdout_sigpipe.go'
-      - 'internal/compiler/runtime/profiles/http1-static-hyper-v1/**'
       - 'scripts/verify/http1_profile/**'
       - 'scripts/verify/loopback_netns.py'
-      - 'internal/compiler/tcp_line.go'
-      - 'internal/compiler/runtime/tcp_line.rs'
       - 'scripts/verify/verify-gbe-tcp-line-original.py'
       - 'scripts/verify/tcp_line_private_wire.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-json-v2-record-decode.py'
+      - 'scripts/verify/retain-json-v2-record-decode.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,34 +43,8 @@ jobs:
           ref: 0383d41ee84bd75e07cd5603944af1613477f421
           path: .ci-inputs/http1-gbe
           persist-credentials: false
-      - name: Acquire only reviewed locked crates for this opt-in job
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(cargo --version | cut -d' ' -f2)" = 1.93.1
-          work=$(mktemp -d "$RUNNER_TEMP/http1-vendor.XXXXXXXX")
-          mkdir -- "$work/acquisition" "$work/offline" "$work/source" "$work/source/src"
-          template=internal/compiler/runtime/profiles/http1-static-hyper-v1
-          python3 -IB scripts/verify/http1_profile/validate_lock.py "$template/Cargo.toml" "$template/Cargo.lock"
-          cp -- "$template/Cargo.toml" "$template/Cargo.lock" "$work/source/"
-          printf 'fn main() {}\n' >"$work/source/src/main.rs"
-          export CARGO_HOME="$work/acquisition" CARGO_NET_RETRY=0 CARGO_HTTP_TIMEOUT=30
-          export CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse
-          export CARGO_REGISTRIES_CRATES_IO_INDEX=sparse+https://index.crates.io/
-          (cd "$work/source"; cargo vendor --locked --versioned-dirs "$work/vendor") >"$work/offline/config.toml"
-          cmp -- "$template/Cargo.lock" "$work/source/Cargo.lock"
-          test -s "$work/offline/config.toml"
-          printf 'RG_HTTP_CARGO_HOME=%s\n' "$work/offline" >>"$GITHUB_ENV"
-      - name: Prepare a local filesystem-only container for private loopback
-        shell: bash
-        run: |
-          set -euo pipefail
-          image="rg-loopback-test:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          tar -cf - --files-from /dev/null |
-            docker --host unix:///var/run/docker.sock image import - "$image"
-          docker --host unix:///var/run/docker.sock image inspect "$image" --format '{{.Id}}'
-          printf 'RG_ORIGINAL_NETNS_IMAGE=%s\n' "$image" >>"$GITHUB_ENV"
-      - name: Translate, compile, and run emitted handlers offline
+      - name: Build the compiler for isolated replays
+        id: build_isolated_replay_compiler
         shell: bash
         env:
           GOENV: 'off'
@@ -90,6 +64,53 @@ jobs:
         run: |
           set -euo pipefail
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust-http1" .
+      - name: Prepare a local filesystem-only container for private loopback
+        id: prepare_private_loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="rg-loopback-test:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tar -cf - --files-from /dev/null |
+            docker --host unix:///var/run/docker.sock image import - "$image"
+          docker --host unix:///var/run/docker.sock image inspect "$image" --format '{{.Id}}'
+          printf 'RG_ORIGINAL_NETNS_IMAGE=%s\n' "$image" >>"$GITHUB_ENV"
+      - name: Acquire only reviewed locked crates for this opt-in job
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cargo --version | cut -d' ' -f2)" = 1.93.1
+          work=$(mktemp -d "$RUNNER_TEMP/http1-vendor.XXXXXXXX")
+          mkdir -- "$work/acquisition" "$work/offline" "$work/source" "$work/source/src"
+          template=internal/compiler/runtime/profiles/http1-static-hyper-v1
+          python3 -IB scripts/verify/http1_profile/validate_lock.py "$template/Cargo.toml" "$template/Cargo.lock"
+          cp -- "$template/Cargo.toml" "$template/Cargo.lock" "$work/source/"
+          printf 'fn main() {}\n' >"$work/source/src/main.rs"
+          export CARGO_HOME="$work/acquisition" CARGO_NET_RETRY=0 CARGO_HTTP_TIMEOUT=30
+          export CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse
+          export CARGO_REGISTRIES_CRATES_IO_INDEX=sparse+https://index.crates.io/
+          (cd "$work/source"; cargo vendor --locked --versioned-dirs "$work/vendor") >"$work/offline/config.toml"
+          cmp -- "$template/Cargo.lock" "$work/source/Cargo.lock"
+          test -s "$work/offline/config.toml"
+          printf 'RG_HTTP_CARGO_HOME=%s\n' "$work/offline" >>"$GITHUB_ENV"
+      - name: Translate, compile, and run emitted handlers offline
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOCOMPILEDEBUG: ''
+          CGO_ENABLED: '0'
+          GOOS: 'linux'
+          GOARCH: 'amd64'
+          GOAMD64: 'v1'
+          GOTOOLCHAIN: 'local'
+          GOTELEMETRY: 'off'
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
           python3 -IB scripts/verify/http1_profile/verify_generated.py \
             "$RUNNER_TEMP/go2rust-http1" .ci-inputs/http1-gbe \
             "$RG_HTTP_CARGO_HOME" "$RUNNER_TEMP/http1-proof"
@@ -104,6 +125,7 @@ jobs:
           if-no-files-found: warn
       - name: Replay the whole unchanged TCP Server in its private loopback
         id: verify_original_tcp_server
+        if: ${{ !cancelled() && steps.build_isolated_replay_compiler.outcome == 'success' && steps.prepare_private_loopback.outcome == 'success' }}
         timeout-minutes: 7
         shell: bash
         run: |

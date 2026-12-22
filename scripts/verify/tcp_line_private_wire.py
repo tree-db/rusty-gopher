@@ -61,8 +61,9 @@ def child(program, outer, out):
     child_env = {"PATH": "", "HOME": str(home), "TZ": "UTC", "LC_ALL": "C.UTF-8"}
     # This direct wildcard command is reached only after the inherited
     # private namespace has proved it contains just its own loopback.
+    # Inherit the executor process group so local timeout cleanup includes this child.
     p = subprocess.Popen([program], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, cwd=home, env=child_env, start_new_session=True)
+                         stderr=subprocess.PIPE, cwd=home, env=child_env)
     rows = []
     used_term = False
     escalated = False
@@ -86,13 +87,13 @@ def child(program, outer, out):
         demand(p.poll() is None and ISO["loopback_only"](), "listener did not remain live or isolated")
     finally:
         if p.poll() is None:
-            os.killpg(p.pid, signal.SIGTERM)
+            p.terminate()
             used_term = True
         try:
             stdout, stderr = p.communicate(timeout=2)
         except subprocess.TimeoutExpired:
             escalated = True
-            os.killpg(p.pid, signal.SIGKILL)
+            p.kill()
             stdout, stderr = p.communicate(timeout=2)
         (out / "server.stdout").write_bytes(stdout)
         (out / "server.stderr").write_bytes(stderr)
