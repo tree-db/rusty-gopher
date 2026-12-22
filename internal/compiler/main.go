@@ -507,6 +507,7 @@ type Compiler struct {
 	usesExampleIntSlice  bool
 	usesExampleByteSlice bool
 	exampleStreamCloses map[*types.Func]*exampleStreamClosePlan
+	exampleBufferedStdout *exampleBufferedStdoutPlan
 	exampleStdoutUses map[*ast.Ident]bool
 	exampleWriteStrings map[*ast.CallExpr]bool
 	exampleCopyStringReaders map[*ast.CallExpr]bool
@@ -585,6 +586,7 @@ type Compiler struct {
 	usesArrayRecvSlot               bool
 	usesBytesCompare                bool
 	usesBytesLexCompare             bool
+	standardChecksumIEEE            bool
 	usesChecksumIEEE                bool
 	usesAdler32Checksum             bool
 	scopedChecksum                  scopedHash
@@ -600,6 +602,7 @@ type Compiler struct {
 	byteSliceHeaders                bool
 	usesValueRecordPaths            bool
 	storedStringBytes               map[*ast.CallExpr]bool
+	byteWindowFieldHeapArgs         map[*ast.CallExpr]string
 	usesPlainTestControl            bool
 	usesEndian                      bool
 	heapClasses                     string
@@ -1195,6 +1198,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 				c.stockNativeFlag = true
 			case "bytes":
 				c.stockFreshFormatBytes = true
+			case "hash/crc32":
+				c.standardChecksumIEEE = true
 			case "sort":
 				c.standardSortFind = true
 			case "fmt":
@@ -2659,6 +2664,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				method = "is_some"
 			}
 			return "(" + e.eval(side, nil) + ")." + method + "()"
+		}
+		if out, ok := e.ordinaryByteWindowNilTest(n); ok {
+			return out
 		}
 		if e.readerKind(lt) != noReader || e.readerKind(rt) != noReader {
 			return e.readerCompare(n)
@@ -6012,6 +6020,7 @@ func (c *Compiler) emit() {
 	c.collectExampleMultiReaders()
 	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
+	c.collectExampleBufferedStdout()
 	c.collectExampleWriteStrings()
 	c.collectExampleSectionReaderCopies()
 	c.collectExampleCopyStringReaders()
@@ -7003,7 +7012,10 @@ func (c *Compiler) emit() {
 		if len(c.storedStringBytes) > 0 {
 			c.emitStoredStringByteProof()
 		}
-		if len(c.storedStringBytes) > 0 || c.usesTestByteCapHeap {
+		if len(c.byteWindowFieldHeapArgs) > 0 {
+			c.emitByteWindowFieldHeapProof()
+		}
+		if len(c.storedStringBytes) > 0 || c.usesTestByteCapHeap || len(c.byteWindowFieldHeapArgs) > 0 {
 			ts += storedStringByteRuntime
 		}
 		if c.usesOwnedBuffers {
