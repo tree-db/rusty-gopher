@@ -42,6 +42,23 @@ func arrayOverlap(d int, a *[2]int) int {
 	return guardedArray(takeReader(120/d, strings.NewReader("ordinary")), hop(ordinaryReader()), a)
 }
 func ordinaryReader() io.Reader { return stockReader() }
+func emptyFullNil() int { n, _ := io.ReadFull(nil, nil); return n }
+func emptyFullLiteral(r io.Reader) int { n, _ := io.ReadFull(r, []byte{}); return n }
+func emptyFullMake(r io.Reader) int { n, _ := io.ReadFull(r, make([]byte, 0, 2)); return n }
+func emptyFullEval(r io.Reader) int {
+	n, _ := io.ReadFull(r, make([]byte, 0, hop(r)))
+	return n
+}
+func nonemptyFull(r io.Reader) int { n, _ := io.ReadFull(r, make([]byte, 1)); return n }
+func unknownFull(r io.Reader, window []byte) int { n, _ := io.ReadFull(r, window); return n }
+func emptyFullOrder(divisor int) int {
+	if divisor == 0 { return 0 }
+	return take(120/divisor, emptyFullNil())
+}
+func emptyFullEvalOrder(divisor int) int {
+	if divisor == 0 { return 0 }
+	return take(120/divisor, emptyFullEval(ordinaryReader()))
+}
 func zeroEval(r io.Reader) int {
 	n, _ := io.ReadAtLeast(r, make([]byte, hop(r)), 0)
 	return n
@@ -101,6 +118,8 @@ var packageMixed = take(120/divisor, hop(ordinaryReader()))
 		{"dynamicNil", false}, {"dynamicLiteral", false}, {"dynamicMake", false}, {"dynamicEmptyOrder", false},
 		{"active", true}, {"hop", true}, {"zeroEval", true}, {"dynamicEmptyEval", true},
 		{"stockReader", false}, {"ordinaryReader", false},
+		{"emptyFullNil", false}, {"emptyFullLiteral", false}, {"emptyFullMake", false}, {"emptyFullOrder", false},
+		{"emptyFullEval", true}, {"nonemptyFull", true}, {"unknownFull", true},
 	} {
 		f := owner.Scope().Lookup(tc.name).(*types.Func)
 		if got, found := c.readAtLeastCallees[f]; !found || got != tc.reach {
@@ -150,9 +169,9 @@ var packageMixed = take(120/divisor, hop(ordinaryReader()))
 		switch n := node.(type) {
 		case *ast.FuncDecl:
 			switch n.Name.Name {
-			case "mixed", "arrayOverlap":
+			case "mixed", "arrayOverlap", "emptyFullEvalOrder":
 				check(n.Name.Name, n.Body, false, true)
-			case "isolated", "knownShort", "nestedDetached", "dynamicEmptyOrder":
+			case "isolated", "knownShort", "nestedDetached", "dynamicEmptyOrder", "emptyFullOrder":
 				check(n.Name.Name, n.Body, false, false)
 			}
 		case *ast.GenDecl:

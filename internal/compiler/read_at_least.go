@@ -38,32 +38,57 @@ func readAtLeastConstInt(p *Package, x ast.Expr) (int64, bool) {
 	return constant.Int64Val(v)
 }
 
+// A known window does not certify evaluation of the window expression.
+func nativeReadWindowLength(p *Package, window ast.Expr) (int64, bool) {
+	if exampleEmptyReadWindow(p, window) {
+		return 0, true
+	}
+	makeCall, ok := ast.Unparen(window).(*ast.CallExpr)
+	if !ok || len(makeCall.Args) < 2 || makeCall.Ellipsis.IsValid() {
+		return 0, false
+	}
+	name, ok := ast.Unparen(makeCall.Fun).(*ast.Ident)
+	if !ok || p.Info.ObjectOf(name) != types.Universe.Lookup("make") {
+		return 0, false
+	}
+	n, ok := readAtLeastConstInt(p, makeCall.Args[1])
+	return n, ok && n >= 0
+}
+
 // The call and all its arguments are still evaluated. Only the implicit
 // Reader.Read edge is absent for an exact bound that can't enter the loop.
 func readAtLeastSkipsReader(p *Package, call *ast.CallExpr) bool {
 	if len(call.Args) != 3 {
 		return false
 	}
-	window := call.Args[1]
-	// An empty window cannot read for any signed minimum: a positive
-	// minimum is too large, and a nonpositive one never starts the loop.
-	if exampleEmptyReadWindow(p, window) {
+	n, known := nativeReadWindowLength(p, call.Args[1])
+	if known && n == 0 {
 		return true
 	}
 	min, minKnown := readAtLeastConstInt(p, call.Args[2])
-	if minKnown && min <= 0 {
-		return true
-	}
-	makeCall, ok := ast.Unparen(window).(*ast.CallExpr)
-	if !ok || len(makeCall.Args) < 2 || makeCall.Ellipsis.IsValid() {
+	return minKnown && (min <= 0 || known && n < min)
+}
+
+// ReadFull uses the length of the supplied window as its minimum; only
+// the exact stock zero-length route can skip its implicit Go Read edge.
+func (e Emitter) exactEmptyReadFull(call *ast.CallExpr, f *types.Func) bool {
+	if f == nil || f.Pkg() == nil || f.Pkg().Path() != "io" || f.Name() != "ReadFull" ||
+		!e.c.stockRegularReadIO || e.c.standardImportedFunc(e.p, call) != f ||
+		f.Pkg().Scope().Lookup(f.Name()) != f || call.Ellipsis.IsValid() || len(call.Args) != 2 {
 		return false
 	}
-	name, ok := ast.Unparen(makeCall.Fun).(*ast.Ident)
-	if !ok || p.Info.ObjectOf(name) != types.Universe.Lookup("make") {
+	sig := f.Type().(*types.Signature)
+	if sig.Recv() != nil || sig.Params().Len() != 2 {
 		return false
 	}
-	n, ok := readAtLeastConstInt(p, makeCall.Args[1])
-	return ok && n >= 0 && (n == 0 || minKnown && n < min)
+	reader := sig.Params().At(0).Type()
+	if e.readerKind(reader) != streamReader || !exactCallSignatureTypes(sig,
+		[]types.Type{reader, types.NewSlice(types.Typ[types.Uint8])},
+		[]types.Type{types.Typ[types.Int], types.Universe.Lookup("error").Type()}) {
+		return false
+	}
+	n, known := nativeReadWindowLength(e.p, call.Args[1])
+	return known && n == 0
 }
 
 func (c *Compiler) collectReadAtLeastOrder() {
@@ -87,6 +112,9 @@ func (c *Compiler) collectReadAtLeastOrder() {
 func unknownMayReachReadAtLeast(e Emitter, call *ast.CallExpr, f *types.Func) bool {
 	if e.exactReadAtLeast(call, f) {
 		return !readAtLeastSkipsReader(e.p, call)
+	}
+	if e.exactEmptyReadFull(call, f) {
+		return false // the checked order walk still visits all operands
 	}
 	return !e.stockCallCannotReenterGo(call, f)
 }
