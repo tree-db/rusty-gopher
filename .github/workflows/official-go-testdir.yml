@@ -51,6 +51,7 @@ on:
       - 'scripts/verify/verify-stock-typeparam-issue47723.py'
       - 'scripts/verify/verify-stock-sort-search.py'
       - 'scripts/verify/verify-stock-slices-repeat.py'
+      - 'scripts/verify/verify-stock-sort-search-ints.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -696,6 +697,42 @@ jobs:
         with:
           name: official-stock-slices-repeat-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-slices-repeat/
+          retention-days: 14
+          if-no-files-found: error
+
+
+      - name: Qualify unchanged stock sort.ExampleSearchInts and independent positive boundaries
+        id: qualify_stock_sort_search_ints
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-sort-search-ints"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          if [[ "$compiler_sha" == unavailable ]]; then
+            printf '%s\n' 'Official compiler unavailable; no sort.SearchInts proof ran.' > "$evidence/blocked.txt"
+            exit 1
+          fi
+          timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-sort-search-ints.py \
+            --binary "$compiler" --evidence "$evidence/replay"
+
+      - name: Archive stock sort.SearchInts and separate boundary receipts
+        if: ${{ !cancelled() && (steps.qualify_stock_sort_search_ints.outcome == 'success' || steps.qualify_stock_sort_search_ints.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-sort-search-ints-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-sort-search-ints/
           retention-days: 14
           if-no-files-found: error
 
