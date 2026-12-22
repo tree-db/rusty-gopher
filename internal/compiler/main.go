@@ -7061,7 +7061,7 @@ func (c *Compiler) emit() {
 	if c.processInputGraph() {
 		c.usesSlice = true
 		top.WriteString("mod go_process_input;\n")
-		c.files["src/go_process_input.rs"] = []byte(processInputRuntime)
+		c.files["src/go_process_input.rs"] = []byte(c.processInput.runtime())
 	}
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")

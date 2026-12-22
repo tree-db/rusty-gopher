@@ -5398,8 +5398,11 @@ jobs:
           ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' &&
              github.event_name == 'pull_request' &&
              github.event.pull_request.head.repo.full_name == github.repository &&
-             github.head_ref == 'coverage/gojq-cross-package-argv-exit' }}
+             (github.head_ref == 'coverage/gojq-cross-package-argv-exit' ||
+              github.head_ref == 'coverage/gojq-stock-getenv')) }}
         timeout-minutes: 4
+        env:
+          RG_PROCESS_PROOF: ${{ github.head_ref == 'coverage/gojq-stock-getenv' && 'getenv' || 'argv-exit' }}
         run: |
           set -euo pipefail
           proof_root=$(mktemp -d "$RUNNER_TEMP/gojq-argv-exit.XXXXXXXX")
@@ -5409,16 +5412,22 @@ jobs:
             sha256sum "$RUNNER_TEMP/go2rust"
             sha256sum scripts/verify/verify-cross-package-argv-exit.py
           } > "$proof_root/core-identity.txt"
+          scope_args=()
+          case "$RG_PROCESS_PROOF" in
+            getenv) scope_args+=(--read-process-env) ;;
+            argv-exit) ;;
+            *) printf 'Unexpected closed process proof scope.\n' >&2; exit 64 ;;
+          esac
           rc=0
           timeout --kill-after=5s 200s python3 -IB scripts/verify/verify-cross-package-argv-exit.py \
-            --binary "$RUNNER_TEMP/go2rust" --evidence "$proof_root/proof" || rc=$?
+            --binary "$RUNNER_TEMP/go2rust" --evidence "$proof_root/proof" "${scope_args[@]}" || rc=$?
           printf '%s\n' "$rc" > "$proof_root/driver.exit-status"
           exit "$rc"
       - name: Retain bounded authored cross-package argv and exit receipts
         if: ${{ !cancelled() && steps.cross_package_argv_exit_proof.outputs.evidence != '' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: authored-cross-package-argv-exit-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: authored-cross-package-${{ github.head_ref == 'coverage/gojq-stock-getenv' && 'getenv' || 'argv-exit' }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: |
             ${{ steps.cross_package_argv_exit_proof.outputs.evidence }}/core-identity.txt
             ${{ steps.cross_package_argv_exit_proof.outputs.evidence }}/driver.exit-status

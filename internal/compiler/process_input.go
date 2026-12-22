@@ -11,6 +11,7 @@ const processInputFeature = "closed Unix process input"
 
 type processInputPlan struct {
 	args    map[*ast.SelectorExpr]bool
+	getenv  map[*ast.CallExpr]bool
 	imports map[*ast.ImportSpec]bool
 }
 
@@ -194,9 +195,32 @@ func (e Emitter) processInputExpr(x ast.Expr) string {
 			e.c.usesSlice = true
 			return "crate::go_process_input::args()"
 		}
+	case *ast.CallExpr:
+		if p.getenv[n] {
+			return "crate::go_process_input::getenv(" + e.eval(n.Args[0], types.Typ[types.String]) + ")"
+		}
 	}
 	return ""
 }
+
+func (p *processInputPlan) runtime() string {
+	if len(p.getenv) == 0 {
+		return processInputRuntime
+	}
+	return processInputRuntime + processInputGetenvRuntime
+}
+
+const processInputGetenvRuntime = `
+pub(crate) fn getenv(key: Str) -> Str {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = key.bytes();
+    if raw.is_empty() || raw.contains(&0) || raw.contains(&b'=') {
+        return Str::default();
+    }
+    std::env::var_os(std::ffi::OsStr::from_bytes(raw))
+        .map_or_else(Str::default, |value| Str::new(&value.into_vec()))
+}
+`
 
 const processInputRuntime = `
 #[cfg(not(all(target_os="linux",target_arch="x86_64")))]
