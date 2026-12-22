@@ -516,8 +516,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "rune text conversion in enclosing operands mixes calls with potentially trapping operands")
 			case old.checksum:
 				e.checkSiblingTrapOrder(group, "scoped checksum sibling expressions mix calls with potentially trapping operands")
-			case old.newIOOrder || e.stringReaderSeekOrderOperands(group):
-				e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
+			case old.newIOOrder || e.needsCheckedFeatureOrder(seekFeatureOrder, group):
+				e.checkSiblingTrapOrder(group, string(seekFeatureOrder))
 			case old.arrayPtr:
 				e.checkSiblingTrapOrder(group, "array pointer sibling expressions mix calls with potentially trapping operands")
 			case old.recordArray:
@@ -599,8 +599,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "byte cmp.Compare graph mixes calls with potentially trapping operands")
 			case e.c.bytesLexCompareOrder:
 				e.checkSiblingTrapOrder(group, "bytes.Compare graph mixes calls with potentially trapping operands")
-			case e.byteSliceSortOrderOperands(group):
-				e.checkSiblingTrapOrder(group, "byte-slice SortFunc graph mixes calls with potentially trapping operands")
+			case e.needsCheckedFeatureOrder(byteSortFeatureOrder, group):
+				e.checkSiblingTrapOrder(group, string(byteSortFeatureOrder))
 			case len(e.c.countedIntSliceReads) != 0:
 				e.checkSiblingTrapOrder(group, "counted int slice read graph mixes calls with potentially trapping operands")
 			case len(e.c.localRuneSlices) != 0:
@@ -766,8 +766,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		if len(group) > 1 && len(e.c.defaultFloatPrintSites) != 0 && old.featureGraphEffect {
 			checkFeatureOrder(group, "native default floating stdout formatting mixes calls with potentially trapping operands")
 		}
-		if len(group) > 1 && e.c.scopedIntYieldGraph() && old.featureGraphEffect {
-			checkFeatureOrder(group, scopedIntYieldFeature+" mixes calls with potentially trapping operands")
+		if len(group) > 1 && (e.c.scopedIntYield.active() && old.featureGraphEffect ||
+			e.needsCheckedFeatureOrder(countedYieldFeatureOrder, group)) {
+			checkFeatureOrder(group, string(countedYieldFeatureOrder))
 		}
 		if len(group) > 1 && e.c.linkedIntList != nil && old.featureGraphEffect {
 			checkFeatureOrder(group, linkedIntListFeature+" graph mixes calls with potentially trapping operands")

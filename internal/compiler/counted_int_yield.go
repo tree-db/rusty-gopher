@@ -8,8 +8,9 @@ import (
 )
 
 type countedIntYieldPlan struct {
-	decls  map[*ast.FuncDecl]bool
-	ranges map[*ast.RangeStmt]ast.Expr
+	decls   map[*ast.FuncDecl]bool
+	ranges  map[*ast.RangeStmt]ast.Expr
+	callees map[*types.Func]bool
 }
 
 // A returned counted iterator may capture only its own immutable int
@@ -146,6 +147,7 @@ func countedIntYieldSite(p *Package, n *ast.RangeStmt) bool {
 }
 
 func (c *Compiler) collectCountedIntYields() {
+	seeds := map[*types.Func]bool{}
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		if p.Name != "main" || p.ForTest != "" || c.testOnly[k] {
@@ -176,12 +178,14 @@ func (c *Compiler) collectCountedIntYields() {
 
 		type use struct {
 			stmt  *ast.RangeStmt
+			owner *types.Func
 			decl  *ast.FuncDecl
 			bound ast.Expr
 		}
 		allowed := map[*ast.Ident]bool{}
 		var sites []use
 		for _, d := range consumers {
+			owner, _ := p.Info.Defs[d.Name].(*types.Func)
 			ast.Inspect(d.Body, func(x ast.Node) bool {
 				if _, nested := x.(*ast.FuncLit); nested {
 					return false
@@ -192,7 +196,7 @@ func (c *Compiler) collectCountedIntYields() {
 				}
 				if id, decl, bound := checkedCountedIntYieldSite(p, n, producers); id != nil {
 					allowed[id] = true
-					sites = append(sites, use{stmt: n, decl: decl, bound: bound})
+					sites = append(sites, use{stmt: n, owner: owner, decl: decl, bound: bound})
 				}
 				return true
 			})
@@ -224,8 +228,16 @@ func (c *Compiler) collectCountedIntYields() {
 			}
 			c.countedIntYields.decls[use.decl] = true
 			c.countedIntYields.ranges[use.stmt] = use.bound
+			seeds[use.owner] = true
 		}
 	}
+	if c.countedIntYields != nil {
+		c.countedIntYields.callees = c.checkedOrderCalleesWithSeeds(seeds, unknownMayReachCountedIntYield)
+	}
+}
+
+func unknownMayReachCountedIntYield(e Emitter, call *ast.CallExpr, f *types.Func) bool {
+	return !e.stockCallCannotReenterGo(call, f)
 }
 
 func (e Emitter) countedIntYieldRange(n *ast.RangeStmt) string {

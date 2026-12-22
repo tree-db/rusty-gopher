@@ -220,6 +220,12 @@ func unknownMayReachOrderedSlice(Emitter, *ast.CallExpr, *types.Func) bool {
 // Only absent bodies use the mode-specific policy. Checked direct edges,
 // SCC closure and conservative traversal of evaluated operands are shared.
 func (c *Compiler) checkedOrderCallees(unknown func(Emitter, *ast.CallExpr, *types.Func) bool) map[*types.Func]bool {
+	return c.checkedOrderCalleesWithSeeds(nil, unknown)
+}
+
+// A seed is a checked local function with a feature-specific evaluated site
+// in its body. It reaches the feature regardless of its outgoing call edges.
+func (c *Compiler) checkedOrderCalleesWithSeeds(seeds map[*types.Func]bool, unknown func(Emitter, *ast.CallExpr, *types.Func) bool) map[*types.Func]bool {
 	type body struct {
 		p *Package
 		n *ast.BlockStmt
@@ -241,7 +247,7 @@ func (c *Compiler) checkedOrderCallees(unknown func(Emitter, *ast.CallExpr, *typ
 	var queue []*types.Func
 	for fn, body := range bodies {
 		e := Emitter{c: c, p: body.p}
-		maybe := e.walkCheckedOrderCalls(body.n, func(call *ast.CallExpr, target *types.Func) bool {
+		maybe := seeds[fn] || e.walkCheckedOrderCalls(body.n, func(call *ast.CallExpr, target *types.Func) bool {
 			if _, known := bodies[target]; !known {
 				return unknown(e, call, target)
 			}

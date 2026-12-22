@@ -122,3 +122,29 @@ func TestCountedIntYieldPlanNeedsAllUses(t *testing.T) {
 		t.Fatal("a referenced function value must keep the entire producer outside the closed plan")
 	}
 }
+
+func TestCountedIntYieldOrderSeedReachesOnlyCheckedCallers(t *testing.T) {
+	c, p := checkedCountedIntYieldControl(t, countedIntYieldControl+`
+func direct() int { main(); return 1 }
+func recursive(n int) int {
+	if n > 0 { return hop(n-1) }
+	return direct()
+}
+func hop(n int) int { return recursive(n) }
+func detached() int { return 2 }
+func opaque(f func() int) int { return f() }
+`)
+	c.collectCountedIntYields()
+	if c.countedIntYields == nil {
+		t.Fatal("missing counted-yield plan")
+	}
+	for name, want := range map[string]bool{
+		"main": true, "direct": true, "recursive": true, "hop": true, "detached": false, "opaque": true,
+	} {
+		fn, ok := p.Type.Scope().Lookup(name).(*types.Func)
+		got, known := c.countedIntYields.callees[fn]
+		if !ok || !known || got != want {
+			t.Errorf("%s: reachable=%v known=%v; want %v", name, got, known, want)
+		}
+	}
+}
