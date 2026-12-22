@@ -169,13 +169,31 @@ def main():
             "stock mixed sort differs")
     run("mixed-translate", [compiler, *root_args, "--source", mixed, "--out", mixed_crate])
     mixed_modes = sorter_stamps(mixed_crate, [INLINE_STAMP, BYTE_STAMP])
-    for is_release in (False, True):
-        mode = "release" if is_release else "debug"
-        run(f"mixed-{mode}-build", ["cargo","build","--offline","--locked",
-            *(["--release"] if is_release else [])], cwd=mixed_crate, env=native)
-        p = run(f"mixed-{mode}", [mixed_crate/"target"/mode/"go2rust-output"],
-                env={"PATH":str(empty)})
-        require(not p.stderr and p.stdout == expected_mixed, f"mixed {mode} differs")
+    def native_command(tag, crate, expected):
+        for is_release in (False, True):
+            mode = "release" if is_release else "debug"
+            run(f"{tag}-{mode}-build", ["cargo","build","--offline","--locked",
+                *(["--release"] if is_release else [])], cwd=crate, env=native)
+            p = run(f"{tag}-{mode}", [crate/"target"/mode/"go2rust-output"],
+                    env={"PATH":str(empty)})
+            require(not p.stderr and p.stdout == expected, f"{tag} {mode} differs")
+
+    native_command("mixed", mixed_crate, expected_mixed)
+    # The unused byte-sort function must not change sibling admission in a
+    # separate caller of stock cmp.Compare (directly or through a known helper).
+    for variant in ("main", "helper"):
+        tag = "detached-" + variant
+        command, crate = work/(tag+"-source"), work/(tag+"-native")
+        command.mkdir()
+        shutil.copyfile(src/"go.mod", command/"go.mod")
+        shutil.copyfile(HERE/"guards"/(tag+".go.in"), command/"main.go")
+        shutil.copyfile(HERE/"guards/detached-sort.go.in", command/"sort.go")
+        expected = b"4\n"
+        p = run(tag+"-go", ["go","run","-p","1","."], cwd=command)
+        require(not p.stderr and p.stdout == expected, f"{tag}: stock Go differs")
+        run(tag+"-translate", [compiler, *root_args, "--source", command, "--out", crate])
+        sorter_stamps(crate, [BYTE_STAMP])
+        native_command(tag, crate, expected)
 
     (generated/"examples").mkdir()
     shutil.copyfile(HERE/"probe.rs.in", generated/"examples/probe.rs")
@@ -223,6 +241,7 @@ def main():
               "fallback_mutated_sha256": sha(wrong), "scratch_mutation": "retained [24] in live scratch",
                "sorter_manifest": {"byte_only": byte_modes, "mixed": mixed_modes},
               "explicit_mixed_output": expected_mixed.decode().strip(),
+              "detached_stock_and_helper": "4 in Go and both Rust profiles",
                "scratch_detach_mutation": "returned scratch lost caller backing",
               "original_package_tests": "not run", "refusals": refusals, "order_refusals": order_refusals}
     (work/"result.json").write_text(json.dumps(result, indent=2)+"\n")

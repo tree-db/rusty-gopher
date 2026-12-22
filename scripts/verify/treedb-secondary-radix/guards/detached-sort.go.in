@@ -1,0 +1,10 @@
+package main
+
+import (
+	"bytes"
+	"slices"
+)
+
+func detachedSort(keys [][]byte) {
+	slices.SortFunc(keys, bytes.Compare)
+}

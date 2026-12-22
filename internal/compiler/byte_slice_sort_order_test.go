@@ -59,3 +59,56 @@ func run(keys [][]byte, named NamedKeys) {
 		})
 	}
 }
+
+func TestByteSliceSortReachability(t *testing.T) {
+	const src = `package proof
+import ("bytes"; "cmp"; "slices")
+
+func radix(keys [][]byte) { slices.SortFunc[[][]byte](keys, bytes.Compare) }
+func transit(keys [][]byte) { radix(keys) }
+func recursive(keys [][]byte, n int) {
+	if n > 0 { recursive(keys, n-1) } else { transit(keys) }
+}
+func pureOrder() int { return cmp.Compare[int](2, 3) }
+func pureRecursive(n int) int {
+	if n == 0 { return pureOrder() }; return pureRecursive(n-1)
+}
+func opaque(f func()) { f() }
+func iface(x interface{ Run() }) { x.Run() }
+func comparatorArg(keys [][]byte) int { return cmp.Compare(len(keys), mixed(keys)) }
+func mixed(keys [][]byte) int { radix(keys); return 0 }
+`
+	fs := token.NewFileSet()
+	f, err := parser.ParseFile(fs, "byte-sort-reach.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{}, Instances: map[*ast.Ident]types.Instance{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	cfg := types.Config{Importer: importer.ForCompiler(fs, "source", nil)}
+	pkg, err := cfg.Check("example.invalid/byte-sort-reach", fs, []*ast.File{f}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Package{Type: pkg, Files: []*ast.File{f}, Info: info}
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{pkg.Path(): p}}
+	c.collectByteCompareOrder()
+	c.collectByteSliceSortCallees()
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"radix", true}, {"transit", true}, {"recursive", true},
+		{"pureOrder", false}, {"pureRecursive", false},
+		{"opaque", true}, {"iface", true}, {"comparatorArg", true},
+	} {
+		fn := pkg.Scope().Lookup(tc.name).(*types.Func)
+		got, found := c.byteSliceSortCallees[fn]
+		if !found || got != tc.want {
+			t.Errorf("reachability of %s = %v (found %v), want %v", tc.name, got, found, tc.want)
+		}
+	}
+}

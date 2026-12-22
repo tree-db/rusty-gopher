@@ -300,6 +300,7 @@ type Compiler struct {
 	sharpStringSliceOrder           bool
 	bytesLexCompareOrder     bool
 	byteSliceSortOrder       bool
+	byteSliceSortCallees     map[*types.Func]bool
 	wholeStaticByteAppends map[*ast.SliceExpr]bool
 	freshLiteralTestAppends map[*ast.CallExpr]bool
 	plainAliasOrder          bool
@@ -5976,6 +5977,7 @@ func (c *Compiler) emit() {
 	c.collectSliceCompoundOrder()
 	c.collectParallelIntSliceRows()
 	c.collectByteCompareOrder()
+	c.collectByteSliceSortCallees()
 	c.collectWholeStaticByteAppends()
 	c.collectFreshLiteralTestAppends()
 	c.collectMixedLocalByteErrorRows()
