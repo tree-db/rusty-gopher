@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -69,13 +70,21 @@ def command(label, argv, cwd, env, work, evidence, *, limit=CAPTURE_LIMIT,
         measure_rss = False
     start = time.monotonic_ns()
     with out.open("xb") as stdout, err.open("xb") as stderr:
-        try:
-            result = subprocess.run(args, cwd=cwd, env=env, input=input_bytes,
-                                    stdin=subprocess.DEVNULL if input_bytes is None else None,
-                                    stdout=stdout, stderr=stderr, timeout=timeout, check=False)
-            status = result.returncode
-        except subprocess.TimeoutExpired:
-            status = 124
+        stdin = subprocess.DEVNULL if input_bytes is None else subprocess.PIPE
+        with subprocess.Popen(args, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr,
+                              start_new_session=True) as result:
+            try:
+                result.communicate(input=input_bytes, timeout=timeout)
+                status = result.returncode
+            except subprocess.TimeoutExpired:
+                # Includes the compiler/test behind Go or the timing wrapper.
+                # Stop the group's writers before capturing the receipt.
+                try:
+                    os.killpg(result.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass  # The whole process group already exited.
+                result.wait()
+                status = 124
     elapsed = time.monotonic_ns() - start
     values, sizes = [], []
     for extension, path in (("stdout", out), ("stderr", err)):
@@ -158,10 +167,12 @@ def infrastructure(opt):
     proc_env |= dict(GOENV="off", GOTOOLCHAIN="local", GOWORK="off", GOFLAGS="", GOEXPERIMENT="",
                      GOOS="linux", GOARCH="amd64", GOAMD64="v1", CGO_ENABLED="0", GOSUMDB="off",
                      GOPROXY="off", GOVCS="*:off", GOTELEMETRY="off", LC_ALL="C", TZ="UTC")
+    if opt.compiler_sha256 is not None:
+        assert digest(compiler) == opt.compiler_sha256, "compiler digest mismatch"
     rev, tree = git(repo, proc_env, "rev-parse", "HEAD", "HEAD^{tree}").decode().splitlines()
     if os.environ.get("GITHUB_ACTIONS") == "true":
         assert os.environ["GITHUB_SHA"] == rev and compiler == Path(os.environ["RUNNER_TEMP"]) / "gojq-baseline-compiler"
-        assert opt.compiler_sha256 and digest(compiler) == opt.compiler_sha256
+        assert opt.compiler_sha256
         event_name = os.environ["GITHUB_EVENT_NAME"]
         if event_name == "pull_request":
             event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]
