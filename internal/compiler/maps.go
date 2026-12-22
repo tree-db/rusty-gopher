@@ -516,7 +516,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "rune text conversion in enclosing operands mixes calls with potentially trapping operands")
 			case old.checksum:
 				e.checkSiblingTrapOrder(group, "scoped checksum sibling expressions mix calls with potentially trapping operands")
-			case old.newIOOrder:
+			case old.newIOOrder || e.c.stringReaderSeekOrder && e.orderedSliceOrderOperands(group):
 				e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
 			case old.arrayPtr:
 				e.checkSiblingTrapOrder(group, "array pointer sibling expressions mix calls with potentially trapping operands")

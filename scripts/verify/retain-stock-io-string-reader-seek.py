@@ -22,6 +22,12 @@ CAPTURE_PINS = {
     "stock": "cffbfb41d5f3b8c94287d3c7a1d7778151fe1abd943face0db8c283d8b1acec5",
     "control": "78b83ff54fba18d1db4811ff02191a9eb233af9b4037d0c11daffba77d00c9eb",
 }
+HELPER_ORDER_PINS = {
+    "transitive": "47ef255d4e60a0dc33d95d821a7cef78e838b6918449e3e60f2d988cb9a08d9b",
+    "recursive": "6b754c072d11bb8c208c07fabad2de0334a27e1b0bd0acae5e3c6db9d2757170",
+    "opaque": "90a0d2aed29521e4805b17c476f57841a839e56edae01451c367cd333c1775c2",
+    "detached": "9f5816ebe94a5b0ab398ba9eddebd989fc13f30aade02a9a3793c16e50f60c71",
+}
 NOTICE = "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
 MAX_FILES, MAX_ONE, MAX_TOTAL = 160, 1024 * 1024, 6 * 1024 * 1024
 RAW = ("stdout", "stderr", "exit-status")
@@ -73,8 +79,12 @@ def exact_read(parent, name):
 
 def proof_names():
     top = {"LICENSE-Go-Website", "receipt.json", "order-main.go.source"}
+    top |= {f"helper-{label}.go.source" for label in HELPER_ORDER_PINS}
     dirs = {f"{case}-generated" for case in CASES}
     stages = {"go-stock-canonical", "go-stock-canonical-compile", "go-order-compile", "go-order", "translate-order"}
+    for label in HELPER_ORDER_PINS:
+        runs = ("go", "debug", "release") if label == "detached" else ("go", "translate")
+        stages |= {f"helper-{label}-{run}" for run in runs}
     for case in CASES:
         top |= {f"{case}-example_test.go.source", f"{case}-generated.json", f"{case}-source-chain.json"}
         stages |= {f"go-{case}-compile", f"go-{case}-selected", f"translate-{case}"}
@@ -105,6 +115,27 @@ def verify_completed(proof, snapshots, compiler_sha256):
          and proof["go-order.stderr"].startswith(b"panic: seek-side\n")
          and not proof["go-order.stdout"] and not proof["translate-order.stdout"]
          and json.loads(proof["translate-order.stderr"]) == diag, "independent Seek order refusal changed")
+    helpers = result["helper_order"]
+    need(set(helpers) == set(HELPER_ORDER_PINS), "missing a typed call-graph control")
+    for label, expected_sha in HELPER_ORDER_PINS.items():
+        stem = "helper-" + label
+        source = proof[stem + ".go.source"]
+        need(helpers[label]["source_sha256"] == digest(source) == expected_sha,
+             stem + ": wrong source provenance")
+        if label == "detached":
+            for stage in ("go", "debug", "release"):
+                tag = stem + "-" + stage
+                need(proof[tag + ".exit-status"] == b"0\n" and not proof[tag + ".stdout"]
+                     and proof[tag + ".stderr"] == b"2\n", tag + ": wrong observed result")
+            continue
+        [line] = [i for i, row in enumerate(source.splitlines(), 1) if b"sink(1/z" in row]
+        expected = diag | {"line": line}
+        need(helpers[label]["generated"] is False and helpers[label]["diagnostic"] == expected
+             and proof[stem + "-go.exit-status"] == proof[stem + "-translate.exit-status"] == b"2\n"
+             and not proof[stem + "-go.stdout"] and not proof[stem + "-translate.stdout"]
+             and proof[stem + "-go.stderr"].startswith(b"panic: seek-side\n")
+             and json.loads(proof[stem + "-translate.stderr"]) == expected,
+             stem + ": wrong acute call-graph refusal")
     need(proof["go-stock-canonical.exit-status"] == b"0\n" and not proof["go-stock-canonical.stderr"],
          "canonical original Go receipt did not exit normally")
     for case, root in CASES.items():

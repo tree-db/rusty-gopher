@@ -470,6 +470,7 @@ type Compiler struct {
 	usesStringIndexRange bool
 	usesStringReader     bool
 	usesStringReaderSeek bool
+	stringReaderSeekOrder bool
 	usesWriterIO         bool
 	mutableIOField       token.Pos
 	localIOBoxes         map[*types.Named]token.Pos
@@ -6016,6 +6017,7 @@ func (c *Compiler) emit() {
 	c.collectCopyBuffer()
 	c.collectOwnedBufferSeeds()
 	c.collectNewBufferHandleOrder()
+	c.collectStringReaderSeekOrder()
 	c.collectLocalPrivateRecordTypes()
 	c.collectStringBuilderOrder()
 	c.collectLocalBuilderFormats()

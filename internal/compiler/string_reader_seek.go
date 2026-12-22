@@ -26,6 +26,50 @@ func (e Emitter) exactStringReaderSeek(call *ast.CallExpr, f *types.Func) bool {
 		goError(sig.Results().At(1).Type())
 }
 
+// Seek can be hidden behind a direct callee, recursive component or opaque
+// callback. Activate the existing checked-call reachability closure only
+// when the selected graph contains an exact stock Seek.
+func (c *Compiler) collectStringReaderSeekOrder() {
+	if !c.stockStringByte || !c.stockRegularReadIO || c.pkgs["strings"] != nil {
+		return
+	}
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		e := Emitter{c: c, p: p}
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if c.stringReaderSeekOrder {
+					return false
+				}
+				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
+					return false
+				}
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Seek" {
+					return true
+				}
+				s := p.Info.Selections[sel]
+				if s == nil || s.Kind() != types.MethodVal || len(s.Index()) != 1 {
+					return true
+				}
+				f, _ := s.Obj().(*types.Func)
+				c.stringReaderSeekOrder = e.exactStringReaderSeek(call, f)
+				return !c.stringReaderSeekOrder
+			})
+			if c.stringReaderSeekOrder {
+				if c.orderedSliceCallees == nil {
+					c.collectOrderedSliceCallees()
+				}
+				return
+			}
+		}
+	}
+}
+
 func (c *Compiler) checkStringReaderSeekSources() {
 	root := filepath.Dir(filepath.Dir(c.pinnedIOPath("strings.Reader.Seek")))
 	for _, pin := range [...]struct{ path, sha string }{

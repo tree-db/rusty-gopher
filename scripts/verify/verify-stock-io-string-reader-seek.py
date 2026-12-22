@@ -168,6 +168,134 @@ def prove_seek_order(compiler, host, runner, dest, work):
     return {"source_sha256": sha(ORDER_SOURCE), "go_exit": 2, "translate_exit": 2,
             "generated": False, "diagnostic": ORDER_DIAGNOSTIC}
 
+
+HELPER_ORDER = {
+    "transitive": b"""package main
+
+import "strings"
+
+func side() int64 { panic("seek-side") }
+func first(pos int64, err error) int64 { return pos }
+func sink(x int, y int64) {}
+func seekLeaf() int64 {
+	r := strings.NewReader("abc")
+	return first(r.Seek(side(), 0))
+}
+func helper() int64 { return seekLeaf() }
+
+func main() {
+	z := 0
+	sink(1/z, helper())
+}
+""",
+    "recursive": b"""package main
+
+import "strings"
+
+func side() int64 { panic("seek-side") }
+func first(pos int64, err error) int64 { return pos }
+func sink(x int, y int64) {}
+func seekLeaf() int64 {
+	r := strings.NewReader("abc")
+	return first(r.Seek(side(), 0))
+}
+func helper(depth int) int64 {
+	if depth > 0 { return hop(depth - 1) }
+	return seekLeaf()
+}
+func hop(depth int) int64 { return helper(depth) }
+
+func main() {
+	z := 0
+	sink(1/z, helper(1))
+}
+""",
+    "opaque": b"""package main
+
+import "strings"
+
+func side() int64 { panic("seek-side") }
+func first(pos int64, err error) int64 { return pos }
+func sink(x int, y int64) {}
+func seekLeaf() int64 {
+	r := strings.NewReader("abc")
+	return first(r.Seek(side(), 0))
+}
+type callback func(int) int64
+func call(f callback) int64 { return f(0) }
+func opaque(n int) int64 { return seekLeaf() }
+
+func main() {
+	z := 0
+	var f callback = opaque
+	sink(1/z, call(f))
+}
+""",
+    "detached": b"""package main
+
+import "strings"
+
+func side() int64 { return 2 }
+func first(pos int64, err error) int64 { return pos }
+func sink(x int, y int64) {}
+func seekLeaf() int64 {
+	r := strings.NewReader("abc")
+	return first(r.Seek(side(), 0))
+}
+func helper() int64 { return seekLeaf() }
+
+func main() {
+	pos := helper()
+	println(pos)
+}
+""",
+}
+
+def prove_helper_order(compiler, host, rust, runner, cargo, dest, work):
+    records = {}
+    for label, source in HELPER_ORDER.items():
+        prefix = "helper-" + label
+        src = module(work / (prefix + "-input"), "closed-seek-" + label)
+        binary, output = work / (prefix + "-go"), work / (prefix + "-rust")
+        (src / "main.go").write_bytes(source)
+        (dest / (prefix + ".go.source")).write_bytes(source)
+        run(["go", "build", "-p", "1", "-o", binary, "."], src, host)
+
+        def observe(command, cwd, env, stage):
+            p = subprocess.run([str(a) for a in command], cwd=cwd, env=env, capture_output=True, timeout=110)
+            for suffix, raw in (("stdout", p.stdout), ("stderr", p.stderr), ("exit-status", f"{p.returncode}\n".encode())):
+                (dest / f"{prefix}-{stage}.{suffix}").write_bytes(raw)
+            return p
+
+        reference = observe([binary], work / "run", runner, "go")
+        binary.unlink()
+        command = [compiler, "translate", "--source", src, "--package", ".", "--tests", "omit",
+                   "--rust-layout", "legacy", "--postprocess", "none", "--out", output]
+        if label != "detached":
+            require(reference.returncode == 2 and not reference.stdout and reference.stderr.startswith(b"panic: seek-side\n"),
+                    prefix + ": stock Go did not call through to Seek before the division")
+            failure = observe(command, work, host, "translate")
+            [line] = [i for i, row in enumerate(source.splitlines(), 1) if b"sink(1/z" in row]
+            diagnostic = ORDER_DIAGNOSTIC | {"line": line}
+            require(failure.returncode == 2 and not failure.stdout and not os.path.lexists(output)
+                    and json.loads(failure.stderr) == diagnostic, prefix + ": expected atomic enclosing-order refusal")
+            records[label] = {"source_sha256": sha(source), "generated": False, "diagnostic": diagnostic}
+            continue
+        expected = (0, b"", b"2\n")
+        require((reference.returncode, reference.stdout, reference.stderr) == expected,
+                "detached Go helper did not observe its Seek result")
+        run(command, work, host)
+        row = json.loads((output / "go2rust-manifest.json").read_bytes())["files"]
+        require(len(row) == 1 and row[0]["sha256"] == sha(source), "detached mapped source changed")
+        for profile in ("debug", "release"):
+            args = ["--release"] if profile == "release" else []
+            run([cargo, "build", "--locked", "--offline", *args], output, rust)
+            result = observe([output / "target" / profile / "go2rust-output"], work / "run", runner, profile)
+            require((result.returncode, result.stdout, result.stderr) == expected,
+                    "detached Rust helper did not observe its Seek result: " + profile)
+        records[label] = {"source_sha256": sha(source), "profiles": ["debug", "release"], "stderr": "2\n"}
+    return records
+
 def rust_env(dest, host):
     sysroot = Path(run(["rustc", "--print", "sysroot"], dest, host).stdout.decode().strip())
     for name in ("cargo", "rustc", "rustdoc"):
@@ -471,6 +599,7 @@ def main():
     ):
         examples[label] = prove(label, pkg, root, source, expected, compiler, host, cargo, rust, runner, dest, work)
     order = prove_seek_order(compiler, host, runner, dest, work)
+    helpers = prove_helper_order(compiler, host, rust, runner, cargo, dest, work)
     suite = {
         "compiler_sha256": sha(compiler.read_bytes()), "stock_original_blob": blob,
         "stock_donor_commit": SHARED["STOCK_DONOR"], "stock_sources": PINS, "tools": versions,
@@ -481,7 +610,7 @@ def main():
                                   "compile_stream_prefix": "go-stock-canonical-compile",
                                   "exit_status": 0, "stderr_bytes": 0},
         "output_scope": "Each Example checks its own stock-normalized capture; raw process stdout is the test report.",
-        "examples": examples, "separate_order_refusal": order,
+        "examples": examples, "separate_order_refusal": order, "helper_order": helpers,
     }
     (dest / "receipt.json").write_text(json.dumps(suite, indent=2, sort_keys=True) + "\n")
     print(json.dumps(suite, sort_keys=True))
