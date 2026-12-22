@@ -33,16 +33,6 @@ func (e Emitter) scanByteSliceSortOrder(root ast.Node, visit func(*types.Func) b
 			affected = true
 			return false
 		}
-		if id := standardCompare(e.p, call); id != nil && e.c.pkgs["cmp"] == nil {
-			t := compareOrderedType(e.p, call, id)
-			if types.Identical(t, types.Typ[types.Int]) || types.Identical(t, types.Typ[types.String]) ||
-				types.Identical(t, types.Typ[types.Uint8]) {
-				return true
-			}
-		}
-		if e.exactBytesLexCompare(call) {
-			return true
-		}
 		fun := ast.Unparen(call.Fun)
 		switch x := fun.(type) {
 		case *ast.IndexExpr:
@@ -69,6 +59,9 @@ func (e Emitter) scanByteSliceSortOrder(root ast.Node, visit func(*types.Func) b
 		fn, _ := object.(*types.Func)
 		if fn != nil {
 			fn = fn.Origin()
+		}
+		if e.stockCallCannotReenterGo(call, fn) {
+			return true // evaluated receiver and arguments can still reach the sorter
 		}
 		affected = visit(fn)
 		return !affected
