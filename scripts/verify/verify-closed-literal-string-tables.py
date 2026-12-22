@@ -13,6 +13,7 @@ import re
 import runpy
 import shlex
 import shutil
+import stat
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -103,6 +104,34 @@ def check_crate(frozen, source):
     return required, aliases
 
 
+def verify_cargo_executable(exe):
+    metadata = exe.lstat()
+    assert exe.resolve(strict=True) == exe and stat.S_ISREG(metadata.st_mode)
+    assert metadata.st_mode & 0o111 and metadata.st_nlink in (1, 2)
+    if metadata.st_nlink == 1:
+        return None
+
+    # Cargo 1.93.1 normally hard-links the root binary upward from deps/.
+    # This executable is never archived; accept both links only if their
+    # identities occupy the two bounded paths in this fresh private target.
+    deps = exe.parent / "deps"
+    assert deps.resolve(strict=True) == deps and deps.is_dir()
+    identity = (metadata.st_dev, metadata.st_ino)
+    matches = []
+    with os.scandir(deps) as listing:
+        for i, entry in enumerate(listing):
+            assert i < 128, "unexpected private Cargo dependency directory size"
+            if not re.fullmatch(r"go2rust[-_]output-[0-9a-f]{16}", entry.name):
+                continue
+            other = entry.stat(follow_symlinks=False)
+            if (other.st_dev, other.st_ino) == identity:
+                assert stat.S_ISREG(other.st_mode) and other.st_nlink == metadata.st_nlink
+                matches.append(entry.name)
+    assert len(matches) == 1, "expected Cargo's one same-inode private dependency executable"
+    assert exe.lstat() == metadata
+    return "deps/" + matches[0]
+
+
 def linked_binary(log, profile, target, clone, frozen, required, aliases, read_dep):
     messages = [json.loads(line) for line in log.splitlines() if line]
     assert [r["success"] for r in messages if r["reason"] == "build-finished"] == [True]
@@ -112,7 +141,7 @@ def linked_binary(log, profile, target, clone, frozen, required, aliases, read_d
     assert Path(art["executable"]) == exe and not art["fresh"]
     assert Path(art["manifest_path"]) == clone / "Cargo.toml"
     assert Path(art["target"]["src_path"]) == clone / "src/main.rs"
-    assert exe.resolve(strict=True) == exe and exe.is_file() and exe.stat().st_nlink == 1
+    companion = verify_cargo_executable(exe)
     raw = read_dep(exe.with_suffix(".d"))
     prefix = str(exe).replace("\\", "\\\\").replace(" ", "\\ ") + ": "
     [words] = [line[len(prefix):] for line in raw.decode("utf-8").replace("\\\n", " ").splitlines()
@@ -129,7 +158,7 @@ def linked_binary(log, profile, target, clone, frozen, required, aliases, read_d
         assert digest(leaf) == sha(exact[canonical])
         linked[canonical] = sha(exact[canonical])
     assert required <= linked.keys(), required - linked.keys()
-    return exe, raw, linked
+    return exe, raw, linked, companion
 
 
 def qualify(args):
@@ -261,12 +290,15 @@ def qualify(args):
                                "--message-format=json", *flags], clone, mode_env)
                 finally:
                     stable()
-                exe, dep, linked = linked_binary(log, profile, target, clone, frozen, required, aliases, read_dep)
+                exe, dep, linked, companion = linked_binary(
+                    log, profile, target, clone, frozen, required, aliases, read_dep)
                 put(out, profile + ".d", dep)
                 result = call(profile, [exe], direct_cwd, direct, 12, silent=True)
                 assert result == native and len(result.splitlines()) == 5
                 stable()
+                assert verify_cargo_executable(exe) == companion
                 state["profiles"][profile] = {"binary_sha256": digest(exe), "linked_sources": linked,
+                                               "cargo_private_executable_link": companion,
                                                "dep_info_sha256": sha(dep), "status": 0,
                                                "stdout_sha256": sha(result), "stderr_bytes": 0}
             state["native_stdout_sha256"] = sha(native)
