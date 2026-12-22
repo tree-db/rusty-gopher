@@ -1255,7 +1255,7 @@ jobs:
           fi
           exit "$rc"
       - name: Archive bounded stock io.ExampleReadAtLeast and cursor evidence
-        if: ${{ !cancelled() && steps.qualify_stock_io_read_at_least.outputs.retention == '0' }}
+        if: ${{ !cancelled() && (steps.qualify_stock_io_read_at_least.outcome == 'success' || steps.qualify_stock_io_read_at_least.outcome == 'failure') && format('{0}', steps.qualify_stock_io_read_at_least.outputs.retention) == '0' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: official-stock-io-read-at-least-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
@@ -1338,7 +1338,7 @@ jobs:
           fi
           exit "$rc"
       - name: Archive bounded stock-bufio-available-buffer evidence
-        if: ${{ !cancelled() && steps.qualify_stock_bufio_available_buffer.outputs.retention == '0' }}
+        if: ${{ !cancelled() && (steps.qualify_stock_bufio_available_buffer.outcome == 'success' || steps.qualify_stock_bufio_available_buffer.outcome == 'failure') && format('{0}', steps.qualify_stock_bufio_available_buffer.outputs.retention) == '0' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: official-stock-bufio-available-buffer-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
@@ -1422,7 +1422,7 @@ jobs:
           fi
           exit "$rc"
       - name: Archive bounded stock-io-example-pipe evidence
-        if: ${{ !cancelled() && steps.qualify_stock_io_example_pipe.outputs.retention == '0' }}
+        if: ${{ !cancelled() && (steps.qualify_stock_io_example_pipe.outcome == 'success' || steps.qualify_stock_io_example_pipe.outcome == 'failure') && format('{0}', steps.qualify_stock_io_example_pipe.outputs.retention) == '0' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: official-stock-io-example-pipe-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
