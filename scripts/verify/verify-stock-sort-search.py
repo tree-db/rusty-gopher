@@ -86,6 +86,24 @@ func main() {
     println(sort.Search(5, func(i int) bool { return i >= 3 }))
 }
 """
+PINNED_LEGACY_GO = b"""package main
+
+import "sort"
+
+func size() int { return 5 }
+
+func boundedSearch(divisor int) int {
+    if divisor < 1 {
+        return 0
+    }
+    return sort.Search(size()+10/divisor, func(i int) bool { return i >= 3 })
+}
+
+func main() {
+    println(boundedSearch(2))
+    println(sort.Search(5, func(i int) bool { return i >= 3 }))
+}
+"""
 
 
 def expected_output(source, example):
@@ -238,27 +256,31 @@ def native_controls(work, record, capture, go, cli, host):
     traces, err = capture.run([go, "run", "main.go"], source, host, record / "go-trace")
     assert not err and traces == TRACE_GOLDEN
 
-    # Profile rejection only bypasses the dedicated lowering. Exercise the
-    # real old path under a valid flag, not a mocked Go environment.
-    unit.write_bytes(LEGACY_GO)
+    # Check both the out-of-profile fallback and the pinned mixed-order
+    # fallback without running either authored translation control.
     (source / "go.mod").write_text("module example.invalid/sort-search-legacy\n\ngo 1.26.3\n")
-    capture.keep(record / "legacy.go.source", LEGACY_GO)
-    capture.run([cli, "translate", "--source", source, "--package", ".", "--tests", "omit",
-                 "--postprocess", "none", "--out", generated], work, host | {"GOFLAGS": "-trimpath"},
-                record / "legacy-translate")
-    files = read_project(generated)
-    [row] = json.loads(files[("go2rust-manifest.json",)])["files"]
-    assert (row["go"], row["role"], row["rust"], row["sha256"]) == (
-        "main.go", "production", "src/ported/main.rs", sha(LEGACY_GO))
-    leaf = files[("src", "ported", "main.rs")]
-    assert leaf.count(b"crate::go_std::search(") == 1 and b"go_sort_search" not in leaf
-    assert files[("src", "go_std.rs")].count(b"pub fn search(") == 1
-    assert ("src", "go_sort_search.rs") not in files and ("go2rust-sort-search-profile.json",) not in files
-    capture.keep(record / "legacy-main.rs.source", leaf)
-    write_json(record / "legacy.json", {"GOFLAGS": "-trimpath", "lowering": "go_std::search",
-                                       "go_source_sha256": sha(LEGACY_GO), "rust_leaf_sha256": sha(leaf)})
+    for label, go_src, flags, calls in (
+        ("legacy", LEGACY_GO, "-trimpath", 1),
+        ("legacy-pinned", PINNED_LEGACY_GO, "", 2),
+    ):
+        unit.write_bytes(go_src)
+        capture.keep(record / (label + ".go.source"), go_src)
+        capture.run([cli, "translate", "--source", source, "--package", ".", "--tests", "omit",
+                     "--postprocess", "none", "--out", generated], work, host | {"GOFLAGS": flags},
+                    record / (label + "-translate"))
+        files = read_project(generated)
+        [row] = json.loads(files[("go2rust-manifest.json",)])["files"]
+        assert (row["go"], row["role"], row["rust"], row["sha256"]) == (
+            "main.go", "production", "src/ported/main.rs", sha(go_src))
+        leaf = files[("src", "ported", "main.rs")]
+        assert leaf.count(b"crate::go_std::search(") == calls and b"go_sort_search" not in leaf
+        assert files[("src", "go_std.rs")].count(b"pub fn search(") == 1
+        assert ("src", "go_sort_search.rs") not in files and ("go2rust-sort-search-profile.json",) not in files
+        capture.keep(record / (label + "-main.rs.source"), leaf)
+        write_json(record / (label + ".json"), {"GOFLAGS": flags, "lowering": "go_std::search",
+                                              "go_source_sha256": sha(go_src), "rust_leaf_sha256": sha(leaf)})
+        shutil.rmtree(generated)
     shutil.rmtree(source)
-    shutil.rmtree(generated)
     return traces
 
 

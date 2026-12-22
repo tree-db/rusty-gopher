@@ -53,16 +53,27 @@ func (c *Compiler) collectSortSearchCallsWhen(qualified func() bool) {
 		return
 	}
 	var planned map[*ast.CallExpr]*ast.FuncLit
+	// This early order probe must not seed the ordinary emitter's effect cache.
+	probe := *c
+	probe.readOnlyCallMemo = nil
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
-		e := Emitter{c: c, p: p}
+		e := Emitter{c: &probe, p: p}
 		for _, file := range p.Files {
+			incompatible := false
 			ast.Inspect(file, func(n ast.Node) bool {
+				if incompatible {
+					return false
+				}
 				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
 					return false
 				}
 				if call, ok := n.(*ast.CallExpr); ok {
 					if lit := c.stockSortSearchPredicate(p, call); lit != nil {
+						if !e.sortSearchOperandsFit(call) {
+							incompatible = true
+							return false
+						}
 						if planned == nil {
 							planned = make(map[*ast.CallExpr]*ast.FuncLit)
 						}
@@ -71,6 +82,12 @@ func (c *Compiler) collectSortSearchCallsWhen(qualified func() bool) {
 				}
 				return true
 			})
+			if incompatible {
+				// This plan also enables a shared enclosing-order graph. Do
+				// not replace a legacy caller or turn on that graph through
+				// another Search in the same translation.
+				return
+			}
 		}
 	}
 	// The dedicated path must not displace the previous go_std::search
@@ -83,6 +100,21 @@ func (c *Compiler) collectSortSearchCallsWhen(qualified func() bool) {
 		c.orderedSliceReadOrder = true
 		c.collectOrderedSliceCallees()
 	}
+}
+
+// Use the existing sibling classifier without emitting a diagnostic or
+// running the operands. The emitter still checks them in its real context.
+func (e Emitter) sortSearchOperandsFit(call *ast.CallExpr) bool {
+	memo := map[ast.Expr]operandOrder{}
+	fits := true
+	check := func(group []ast.Expr) {
+		if fits {
+			fits = e.immediateSiblingTrapConflict(group, memo) == nil
+		}
+	}
+	check(call.Args)
+	e.walkSiblingTrapGroups(call.Args, func(ast.Expr) bool { return fits }, check)
+	return fits
 }
 
 func (e Emitter) emitSortSearchCall(call *ast.CallExpr, lit *ast.FuncLit) string {
