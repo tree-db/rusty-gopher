@@ -29,6 +29,13 @@ HELPER_ORDER_PINS = {
     "detached": "9f5816ebe94a5b0ab398ba9eddebd989fc13f30aade02a9a3793c16e50f60c71",
     "unrelated-stock": "06bdd8258c805142ad6bebb1fff8f24e102d19a672df0ca827b2e659829dedd8",
 }
+STARTUP_ORDER_PINS = {
+    "trap": "b35bd86caec6552362d5c09f1e144509688b8bd0c746f3601506cac3527e9825",
+    "tuple": "5b246dcafed1393f9c0813483768a7ce8209a9e47004677ef287fe81239d5b13",
+    "receiver": "f05af5208efcf898160754857dfc958f8fd5cc77034f6795bb13c5c22286ed10",
+    "safe": "f247c92f189e18468afa4cc0caae5cc58464d29555dfc01733dade2ba4c4860a",
+    "ordered": "e766430e3e99728e0face8c2baf719441757d1e831ca3770b98651b7112ce265",
+}
 NOTICE = "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
 MAX_FILES, MAX_ONE, MAX_TOTAL = 160, 1024 * 1024, 6 * 1024 * 1024
 RAW = ("stdout", "stderr", "exit-status")
@@ -138,6 +145,19 @@ def verify_completed(proof, snapshots, compiler_sha256):
              and proof[stem + "-go.stderr"].startswith(b"panic: seek-side\n")
              and json.loads(proof[stem + "-translate.stderr"]) == expected,
              stem + ": wrong call-graph refusal")
+    startup = result["closed_init_order"]
+    need(set(startup) == set(STARTUP_ORDER_PINS), "missing a closed-init order control")
+    for label, expected_sha in STARTUP_ORDER_PINS.items():
+        row = startup[label]
+        need(row["source_sha256"] == expected_sha, label + ": wrong startup source")
+        if label in ("safe", "ordered"):
+            want = "7 2 1\n" if label == "safe" else "first-call\nseek-call\n7 5\n"
+            need(row["go_exit"] == 0 and row["stderr"] == want and row["profiles"] == ["debug", "release"],
+                 label + ": wrong positive startup receipt")
+            continue
+        need(row["go_exit"] == row["translate_exit"] == 2 and row["generated"] is False
+             and row["go_first_line"] == "seek-call" and row["diagnostic"]["code"] == "unsupported"
+             and row["diagnostic"]["detail"] == diag["detail"], label + ": wrong startup order refusal")
     need(proof["go-stock-canonical.exit-status"] == b"0\n" and not proof["go-stock-canonical.stderr"],
          "canonical original Go receipt did not exit normally")
     for case, root in CASES.items():

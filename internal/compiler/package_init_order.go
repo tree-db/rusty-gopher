@@ -587,7 +587,30 @@ func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
 	top.WriteString("}\n")
 }
 
+// Initializer RHS expressions do not pass through the ordinary function
+// checkMapOrder walk. Share the checked feature reachability and operand
+// walker after the selected-package prepasses, without changing legacy
+// initializer admission or its dedicated lowering.
+func (e Emitter) checkClosedInitializerFeatureOrder(expr ast.Expr) {
+	if e.c.stringReaderSeekCallees == nil && e.c.byteSliceSortCallees == nil {
+		return
+	}
+	memo := map[ast.Expr]operandOrder{}
+	e.walkSiblingTrapGroups([]ast.Expr{expr}, nil, func(group []ast.Expr) {
+		if len(group) < 2 {
+			return
+		}
+		switch {
+		case e.stringReaderSeekOrderOperands(group):
+			e.checkImmediateSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap", memo)
+		case e.byteSliceSortOrderOperands(group):
+			e.checkImmediateSiblingTrapOrder(group, "byte-slice SortFunc graph mixes calls with potentially trapping operands", memo)
+		}
+	})
+}
+
 func (e Emitter) emitClosedPackageInitializer(top *strings.Builder, row checkedPackageInitializer) {
+	e.checkClosedInitializerFeatureOrder(row.expression)
 	top.WriteString("{\n")
 	names := make([]string, len(row.destinations))
 	for i, dst := range row.destinations {

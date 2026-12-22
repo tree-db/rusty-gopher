@@ -333,6 +333,147 @@ def prove_helper_order(compiler, host, rust, runner, cargo, dest, work):
         records[label] = {"source_sha256": sha(source), "profiles": ["debug", "release"], "stderr": expected[2].decode()}
     return records
 
+
+STARTUP_ORDER_HEADER = b"""package main
+
+import "strings"
+
+type cell struct { n int }
+var anchor = &cell{n: 7}
+
+"""
+STARTUP_ORDER = {
+    "trap": STARTUP_ORDER_HEADER + b"""func zero() int { return 0 }
+func combine(a int, b int64) int64 { return int64(a) + b }
+func seekHelper() int64 {
+	r := strings.NewReader("abc")
+	println("seek-call")
+	pos, err := r.Seek(1, 0)
+	if err != nil { return -1 }
+	return pos
+}
+var _ = combine(1/zero(), seekHelper())
+func main() { println(anchor.n) }
+""",
+    "tuple": STARTUP_ORDER_HEADER + b"""func zero() int { return 0 }
+func combine(a int, b int64) int64 { return int64(a) + b }
+func seekHelper() int64 {
+	r := strings.NewReader("abc")
+	println("seek-call")
+	pos, err := r.Seek(1, 0)
+	if err != nil { return -1 }
+	return pos
+}
+func pair(a int,b int64) (int,int64) { return a,b }
+var a,b = pair(1/zero(), seekHelper())
+func main() { println(anchor.n) }
+""",
+    "receiver": b"""package main
+import "strings"
+type cell struct { n int }
+var anchor = &cell{n: 7}
+func zero() int { return 0 }
+func combine(a,b int) int { return a+b }
+func normalize(n int, err error) int { if err!=nil { return -1 }; return n }
+func seekReceiver() *strings.Reader {
+	r := strings.NewReader("abc")
+	println("seek-call")
+	pos, err := r.Seek(1,0)
+	if err != nil || pos != 1 { return nil }
+	return r
+}
+var _ = combine(1/zero(), normalize(seekReceiver().ReadAt(make([]byte, 1), 0)))
+func main() { println(anchor.n) }
+""",
+    "safe": STARTUP_ORDER_HEADER + b"""func one() int { return 1 }
+func combine(a, b int) int { return a+b }
+func detached() int64 {
+	r := strings.NewReader("abc")
+	pos, err := r.Seek(1, 0)
+	if err != nil { return -1 }
+	return pos
+}
+func readAtOnly() int {
+	r := strings.NewReader("abc")
+	b := make([]byte, 1)
+	n, err := r.ReadAt(b, 2)
+	if n != 1 || err != nil || b[0] != 99 { return -1 }
+	return n
+}
+var result = combine(1/one(), readAtOnly())
+func main() { got := detached(); n := anchor.n; val := result; println(n, val, got) }
+""",
+    "ordered": STARTUP_ORDER_HEADER + b"""func zero() int { println("first-call"); return 4 }
+func combine(a int, b int64) int64 { return int64(a) + b }
+func seekHelper() int64 {
+	r := strings.NewReader("abc")
+	println("seek-call")
+	pos, err := r.Seek(1, 0)
+	if err != nil { return -1 }
+	return pos
+}
+var result = combine(zero(), seekHelper())
+func main() { n := anchor.n; got := result; println(n, got) }
+""",
+}
+
+
+def prove_closed_init_order(compiler, host, rust, runner, cargo, work):
+    # Keep these authored process logs in scratch, not in the bounded
+    # original Example inventory; the final receipt records their exact
+    # input hashes, statuses and successful byte comparisons separately.
+    evidence = work / "closed-init-evidence"
+    evidence.mkdir()
+    records = {}
+    for label, source in STARTUP_ORDER.items():
+        src = module(work / ("init-" + label + "-input"), "init-seek-order")
+        binary = work / ("init-" + label + "-go")
+        output = work / ("init-" + label + "-rust")
+        (src / "main.go").write_bytes(source)
+        run(["go", "build", "-p", "1", "-o", binary, "."], src, host)
+
+        def observe(command, cwd, env, tag):
+            p = subprocess.run([str(a) for a in command], cwd=cwd, env=env, capture_output=True, timeout=110)
+            for suffix, raw in (("stdout", p.stdout), ("stderr", p.stderr), ("exit-status", f"{p.returncode}\n".encode())):
+                (evidence / f"{label}-{tag}.{suffix}").write_bytes(raw)
+            return p
+
+        native = observe([binary], work / "run", runner, "go")
+        binary.unlink()
+        command = [compiler, "translate", "--source", src, "--package", ".", "--tests", "omit",
+                   "--rust-layout", "legacy", "--closed-package-init", "--postprocess", "none", "--out", output]
+        if label not in ("safe", "ordered"):
+            need_lines = b"seek-call\npanic: runtime error: integer divide by zero\n"
+            require(native.returncode == 2 and not native.stdout and native.stderr.startswith(need_lines),
+                    label + ": Go must execute Seek before the division traps")
+            failure = observe(command, work, host, "translate")
+            [line] = [i for i, text in enumerate(source.splitlines(), 1) if b"1/zero()" in text]
+            column = source.splitlines()[line - 1].index(b"1/zero()") + 1
+            expected = ORDER_DIAGNOSTIC | {"line": line, "column": column}
+            require(failure.returncode == 2 and not failure.stdout and not os.path.lexists(output) and
+                    json.loads(failure.stderr) == expected, label + ": no atomic initializer order refusal")
+            records[label] = {"source_sha256": sha(source), "go_exit": 2,
+                              "go_first_line": "seek-call", "translate_exit": 2,
+                              "generated": False, "diagnostic": expected}
+            continue
+
+        stderr = b"7 2 1\n" if label == "safe" else b"first-call\nseek-call\n7 5\n"
+        expected = (0, b"", stderr)
+        require((native.returncode, native.stdout, native.stderr) == expected,
+                label + ": successful startup reference changed")
+        run(command, work, host)
+        rows = json.loads((output / "go2rust-manifest.json").read_bytes())["files"]
+        require(len(rows) == 1 and rows[0]["sha256"] == sha(source), label + ": mapped startup input changed")
+        for profile in ("debug", "release"):
+            flags = ["--release"] if profile == "release" else []
+            run([cargo, "build", "--locked", "--offline", *flags], output, rust)
+            observed = observe([output / "target" / profile / "go2rust-output"], work / "run", runner, profile)
+            require((observed.returncode, observed.stdout, observed.stderr) == expected,
+                    label + ": generated " + profile + " startup result changed")
+        records[label] = {"source_sha256": sha(source), "profiles": ["debug", "release"],
+                          "go_exit": 0, "stderr": stderr.decode()}
+    return records
+
 def rust_env(dest, host):
     sysroot = Path(run(["rustc", "--print", "sysroot"], dest, host).stdout.decode().strip())
     for name in ("cargo", "rustc", "rustdoc"):
@@ -637,6 +778,7 @@ def main():
         examples[label] = prove(label, pkg, root, source, expected, compiler, host, cargo, rust, runner, dest, work)
     order = prove_seek_order(compiler, host, runner, dest, work)
     helpers = prove_helper_order(compiler, host, rust, runner, cargo, dest, work)
+    startup = prove_closed_init_order(compiler, host, rust, runner, cargo, work)
     suite = {
         "compiler_sha256": sha(compiler.read_bytes()), "stock_original_blob": blob,
         "stock_donor_commit": SHARED["STOCK_DONOR"], "stock_sources": PINS, "tools": versions,
@@ -647,7 +789,7 @@ def main():
                                   "compile_stream_prefix": "go-stock-canonical-compile",
                                   "exit_status": 0, "stderr_bytes": 0},
         "output_scope": "Each Example checks its own stock-normalized capture; raw process stdout is the test report.",
-        "examples": examples, "separate_order_refusal": order, "helper_order": helpers,
+        "examples": examples, "separate_order_refusal": order, "helper_order": helpers, "closed_init_order": startup,
     }
     (dest / "receipt.json").write_text(json.dumps(suite, indent=2, sort_keys=True) + "\n")
     print(json.dumps(suite, sort_keys=True))
