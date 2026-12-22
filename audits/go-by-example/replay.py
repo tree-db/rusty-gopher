@@ -72,8 +72,19 @@ assert go_files == {row["path"] for row in rows} and len(rows) == 85
 if a.batch:
     from_index = {PurePosixPath(row["path"]).parent.name:row for row in rows}
     assert set(picked) <= from_index.keys()
-    paths = [from_index[slug] for slug in picked]
-    assert all(not row["path"].endswith("_test.go") for row in paths)
+    primary_paths = [from_index[slug] for slug in picked]
+    assert all(not row["path"].endswith("_test.go") for row in primary_paths)
+    # An auxiliary file belongs only to a selected lesson's package.
+    # Repository-wide files (for example go.mod) are not runtime inputs.
+    selected_inputs = {}
+    for slug in picked:
+        primary = from_index[slug]
+        package = PurePosixPath(primary["path"]).parent
+        selected_inputs[slug] = [primary] + [
+            row for row in aux if package in PurePosixPath(row["path"]).parents
+        ]
+    paths = [row for slug in picked for row in selected_inputs[slug]]
+    assert len(paths) == len({row["path"] for row in paths})
 else:
     paths = rows + aux
 payload = {}
@@ -107,7 +118,7 @@ def materialize(directory, files):
         f = directory/"upstream"/name
         f.parent.mkdir(parents=True,exist_ok=True)
         f.write_bytes(blob)
-    for name in ("audit.py","source-index.json","safe-run.txt"):
+    for name in ("audit.py","source-index.json","auxiliary-index.json","safe-run.txt"):
         shutil.copyfile(HERE/name,directory/name)
     setup_tools(directory)
 def read_one(path, stage, slug):
@@ -140,8 +151,15 @@ def batch():
         else:
             with tempfile.TemporaryDirectory(prefix=".case-",dir=out) as tmp:
                 case=Path(tmp)
-                name=from_index[slug]["path"]
-                materialize(case,{name:payload[name]})
+                primary, *assets = selected_inputs[slug]
+                case_inputs = {row["path"]: payload[row["path"]] for row in [primary, *assets]}
+                materialize(case, case_inputs)
+                if assets:
+                    receipt["auxiliary_inputs"] = [
+                        {"path": row["path"], "git_blob": row["sha"], "bytes": row["size"],
+                         "sha256": hashlib.sha256(case_inputs[row["path"]]).hexdigest()}
+                        for row in assets
+                    ]
                 (case/"batch-isolated-case").touch()
                 shutil.copyfile(HERE/"batch-safe-run.txt",case/"batch-safe-run.txt")
                 suite=case/f"batch-{a.profile}"

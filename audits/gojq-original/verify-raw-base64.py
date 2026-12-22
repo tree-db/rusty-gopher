@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual direct Go/Rust witness for raw Base64; not an original gojq test."""
+"""Direct Go/Rust witnesses for raw Base64 and syntax errors, not a Rust GoJQ test."""
 
 import argparse
 import json
@@ -19,8 +19,28 @@ put = HELPERS["put"]
 digest = HELPERS["digest"]
 sha = HELPERS["sha"]
 
-INPUT_SHA = "b5538eaabcaf1ae6e54dc6b6dab6b5ce468d8337bc7ff6825de4de0bba4feade"
-OUTPUT_SHA = "ea9a0aac72dc3618b397d6c9faece7fe0d97b66379c1ce3562bf3b58c0fd5f64"
+INPUT_SHA = "5823d02d95b19af86524c56c70998e9915af332562cfd35b8aea4e126ceae4a0"
+VALID_OUTPUT_SHA = "ea9a0aac72dc3618b397d6c9faece7fe0d97b66379c1ce3562bf3b58c0fd5f64"
+VALID_ROWS = 19
+ORIGINAL_FORMAT_ERROR = "TestCliRun/format_strings_@base64d_error"
+ORIGINAL_YAML_BLOB = "e05fdc6159eb8ff28cb203e0ec2a72228fc2b6cc"
+FORMAT_ERROR_STDOUT = (
+    b"gojq-format-syntax 0 0 false true\n"
+    b"illegal base64 data at input byte 0\n"
+    b"complete-prefix 3 3 false true\n"
+    b"illegal base64 data at input byte 4\n"
+    b"102\n"
+    b"111\n"
+    b"111\n"
+    b"no-padding 0 2 false true\n"
+    b"illegal base64 data at input byte 2\n"
+    b"0\n"
+    b"0\n"
+    b"one-sextet-with-newlines 0 2 false true\n"
+    b"illegal base64 data at input byte 2\n"
+    b"0\n"
+    b"0\n"
+)
 GO_SOURCE_SHA = "e6437c7716ecd1ae91c9d10037362cab186e5873a6365b713e2d8c57d8fc32fc"
 NOTICE_SHA = {"LICENSE-Go": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
               "PATENTS-Go": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"}
@@ -117,7 +137,7 @@ def qualify(args):
     out = args.evidence.absolute()
     out.mkdir(mode=0o700)
     out = out.resolve(strict=True)
-    state = {"scope": "separate authored valid raw Base64 witness; no original gojq or full stock package claim",
+    state = {"scope": "authored valid and bounded format-error raw Base64; no Rust GoJQ or full stock package claim",
              "compiler_commit": base["compiler_commit"], "compiler_tree": base["compiler_tree"],
              "compiler_sha256": digest(compiler), "phase": "provenance"}
     try:
@@ -125,6 +145,15 @@ def qualify(args):
         assert base["compiler_sha256"] == state["compiler_sha256"] == args.compiler_sha256
         if os.environ.get("GITHUB_ACTIONS") == "true":
             assert os.environ["GITHUB_SHA"] == base["compiler_commit"]
+        tracked = json.loads((args.baseline.parent / "upstream-tracked.json").read_bytes())
+        assert base["donor_commit"] == HELPERS["DONOR"] and base["donor_tree"] == HELPERS["TREE"]
+        assert tracked["cli/test.yaml"]["git_blob"] == ORIGINAL_YAML_BLOB
+        native_roots = json.loads((args.baseline.parent / "native-original-cli.json").read_bytes())
+        assert native_roots["authentic_children_run_and_pass"].count(ORIGINAL_FORMAT_ERROR) == 1
+        state["upstream_format_error_root"] = {
+            "name": ORIGINAL_FORMAT_ERROR, "yaml_blob": ORIGINAL_YAML_BLOB,
+            "scoped_native_go_only": True,
+        }
         source = Path(__file__).with_name("raw-base64-positive.go.txt").read_bytes()
         assert sha(source) == INPUT_SHA
         put(out, "authored-main.go.txt", source)
@@ -159,7 +188,11 @@ def qualify(args):
             run("go-build", ["go", "build", "-p=2", "-mod=readonly", "-trimpath", "-buildvcs=false",
                              "-o", native, "."], native_src, go)
             actual = run("go", [native], work / "direct", std | {"PATH": ""}, timeout=15, want_clean=True)
-            assert sha(actual) == OUTPUT_SHA and len(actual.splitlines()) == 19
+            rows = actual.splitlines(keepends=True)
+            assert sha(b"".join(rows[:VALID_ROWS])) == VALID_OUTPUT_SHA
+            assert b"".join(rows[VALID_ROWS:]) == FORMAT_ERROR_STDOUT
+            state["witness_rows"] = {"unchanged_valid": VALID_ROWS,
+                                     "bounded_format_error": len(rows) - VALID_ROWS}
             state["native_binary_sha256"] = digest(native)
             native.unlink()
 
