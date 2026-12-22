@@ -43,13 +43,13 @@ def go_rust_parity(cli, dest, w):
     assert run([rb/"rustc", "-V"], capture_output=True).stdout.startswith(b"rustc 1.93.1 ")
     for n in ("rustc", "cargo", "rustdoc"): (tools/n).symlink_to(rb/n)
     for n in ("cc", "gcc", "ld", "ar", "as"): (tools/n).symlink_to(shutil.which(n))
-    re = dict(PATH=str(tools), HOME=str(home), CARGO_HOME=str(home/"cargo"), CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="1", RUSTFLAGS="-Awarnings")
-    assert not shutil.which("go", path=re["PATH"])
+    rust_env = dict(PATH=str(tools), HOME=str(home), CARGO_HOME=str(home/"cargo"), CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="1", RUSTFLAGS="-Awarnings")
+    assert not shutil.which("go", path=rust_env["PATH"])
     receipt = []
     def verify(k, tree, expected):
         for profile in ("debug", "release"):
             run(["cargo", "build", "--locked", "--offline", "--quiet", "--target-dir", w/("target-"+k)] +
-                (["--release"] if profile=="release" else []), cwd=tree, env=re)
+                (["--release"] if profile=="release" else []), cwd=tree, env=rust_env)
             exe = w/("target-"+k)/profile/"go2rust-output"
             r = run([exe], cwd=w, env={"PATH":str(w/"empty-path")}, capture_output=True)
             assert (r.stdout,r.stderr)==(b"",expected),(k,profile,r.stdout,r.stderr)
