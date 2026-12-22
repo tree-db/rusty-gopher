@@ -112,3 +112,44 @@ func unselected(s string, b []byte) rune {
 		t.Fatalf("missing typed boundary controls: %d calls and %d members", checks, fields)
 	}
 }
+
+
+func TestStockASCIIIndexRuneTypedConstants(t *testing.T) {
+	_, p := typedRawBase64Sample(t, `package sample
+import (
+	data "encoding/base64"
+	search "strings"
+)
+func inspect(text string, variable rune) {
+	_ = search.IndexRune(text, data.StdPadding)
+	_ = search.IndexRune("\xff\x00", rune(0))
+	_ = search.IndexRune(text, '\u007f')
+	_ = search.IndexRune(text, 'Ω')
+	_ = search.IndexRune(text, -1)
+	_ = search.IndexRune(text, variable)
+}
+`)
+	want := []int{61, 0, 127, -1, -1, -1}
+	pos := 0
+	ast.Inspect(p.Files[0], func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "IndexRune" {
+			return true
+		}
+		id := sel.X.(*ast.Ident)
+		pkg := p.Info.Uses[id].(*types.PkgName).Imported()
+		got, admitted := stockASCIIIndexRune(p, call, sel, pkg)
+		if pos >= len(want) || admitted != (want[pos] >= 0) || admitted && int(got) != want[pos] {
+			t.Fatalf("IndexRune call %d: value %d, admitted %v", pos, got, admitted)
+		}
+		pos++
+		return true
+	})
+	if pos != len(want) {
+		t.Fatalf("unexpected IndexRune call inventory: %d", pos)
+	}
+}
