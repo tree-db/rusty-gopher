@@ -1,0 +1,180 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"strings"
+	"testing"
+)
+
+func checkedLiteralTablePackage(t *testing.T, source ...string) (*token.FileSet, *Package) {
+	t.Helper()
+	fs := token.NewFileSet()
+	var files []*ast.File
+	for _, text := range source {
+		f, err := parser.ParseFile(fs, "", text, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	const path = "example.test/immutabletable"
+	info := &types.Info{
+		Types:      make(map[ast.Expr]types.TypeAndValue),
+		Defs:       make(map[*ast.Ident]types.Object),
+		Uses:       make(map[*ast.Ident]types.Object),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+	}
+	cfg := types.Config{}
+	p, err := cfg.Check(path, fs, files, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fs, &Package{GoPackage: GoPackage{ImportPath: path, Name: p.Name()}, Type: p, Info: info, Files: files}
+}
+
+func literalTableTestSpec(t *testing.T, p *Package, v *types.Var) *ast.ValueSpec {
+	t.Helper()
+	for _, f := range p.Files {
+		for _, decl := range f.Decls {
+			group, ok := decl.(*ast.GenDecl)
+			if !ok || group.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range group.Specs {
+				s := spec.(*ast.ValueSpec)
+				for _, id := range s.Names {
+					if p.Info.Defs[id] == v {
+						return s
+					}
+				}
+			}
+		}
+	}
+	t.Fatalf("no original variable declaration for %v", v)
+	return nil
+}
+
+func TestClosedLiteralStringTableCompleteTypedUses(t *testing.T) {
+	// The readonly formal visits its actual argument's header. Both
+	// package tables are declared in the dependency file, not recreated
+	// at either call site.
+	fs, p := checkedLiteralTablePackage(t, `package example
+var names = []string{"", "Feb", "Mar"}
+var formats = map[byte]string{'+': "", 'T': "H:M:S"}
+`, `package example
+func scan(choices []string, size int) int {
+	n := len(choices) + cap(choices)
+	for i, s := range choices {
+		if s == choices[i] && len(s) == size {
+			return n + i
+		}
+	}
+	return n
+}
+func Lookup(which byte, i int) (string, int, string, bool) {
+	form, ok := formats[which]
+	return names[i], scan((names), 3), form, ok
+}
+func Plain(which byte) string { return formats[which] }
+func shadow(names []string) { names[0] = "local" }
+`)
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}}
+	c.collectClosedLiteralStringTables()
+	plan := c.closedLiteralStringTables[p]
+	if plan == nil || len(plan.decls) != 2 || len(plan.reads) != 3 || len(plan.arguments) != 1 {
+		t.Fatalf("whole typed readonly table footprint: %+v", plan)
+	}
+	names := p.Type.Scope().Lookup("names").(*types.Var)
+	formats := p.Type.Scope().Lookup("formats").(*types.Var)
+	e := Emitter{c: c, p: p}
+	for _, test := range []struct {
+		v       *types.Var
+		rustABI string
+	}{
+		{names, "crate::go_slice::Slice<crate::go_string::Str>"},
+		{formats, "crate::go_map::Map<u8, crate::go_string::Str>"},
+	} {
+		decl, symbol, private := e.globalDecl(literalTableTestSpec(t, p, test.v), false)
+		if !private || !strings.Contains(symbol, " as "+name(test.v.Name())) ||
+			!strings.Contains(decl, test.rustABI) || !strings.Contains(decl, "::literal(") ||
+			strings.Contains(decl, "Vec<") {
+			t.Fatalf("actual globalDecl for %s did not emit sealed %s: %q", test.v.Name(), test.rustABI, decl)
+		}
+	}
+	lookup := 0
+	for index, owner := range plan.reads {
+		switch owner {
+		case names:
+			if code := e.closedLiteralStringIndex(index); !strings.Contains(code, "rows.get(_rg_table_index)") {
+				t.Fatalf("expected bounded row read, got %q", code)
+			}
+		case formats:
+			typ, ok := p.Info.TypeOf(index).(*types.Tuple)
+			if ok && typ.Len() == 2 && p.Info.Types[index].HasOk() {
+				lookup++
+				code := e.closedLiteralStringIndex(index)
+				if !strings.Contains(code, "rows.get_ok(&_rg_table_key)") || strings.Count(code, name("which")) != 1 {
+					t.Fatalf("expected exact comma-ok lookup with one key observation, got %q", code)
+				}
+			}
+		}
+	}
+	if lookup != 1 {
+		t.Fatal("missed the original-shaped two-result lookup")
+	}
+	for x, owner := range plan.arguments {
+		if owner != names || !strings.Contains(e.closedLiteralStringArgument(x), ".with(|rows| rows.clone())") {
+			t.Fatal("argument did not read the exact package slice header")
+		}
+	}
+}
+
+func TestClosedLiteralStringTableAdmissionPreservesHoldouts(t *testing.T) {
+	const decl = `package example
+var words = []string{"Jan", "Feb"}
+var codes = map[byte]string{'x': "", 'y': "Y"}
+`
+	// These are typed AST controls; no unadmitted program is executed.
+	cases := []struct {
+		name, body string
+		blocked    string
+	}{
+		{"cell-write", `func f() string { words[0] = "Mar"; return words[0] }`, "words"},
+		{"address", `func f() *string { return &words[0] }`, "words"},
+		{"header-escape", `func f() []string { _ = words[0]; return words }`, "words"},
+		{"formal-write", `func edit(a []string) { a[0] = "Mar" }; func f() { edit(words) }`, "words"},
+		{"formal-alias", `func expose(a []string) []string { return a }; func f() { _ = expose(words) }`, "words"},
+		{"exported-formal", `func Read(a []string) string { return a[0] }; func f() { _ = Read(words) }`, "words"},
+		{"queued-read", `func read(a []string) { _ = a[0] }; func f() { defer read(words) }`, "words"},
+		{"map-key-update", `func f(k byte) string { codes[k] = "Z"; return codes[k] }`, "codes"},
+		{"map-delete", `func f() string { delete(codes, 'x'); return codes['x'] }`, "codes"},
+		{"map-range-destination", `func f() string { for _, codes['x'] = range []string{"Z"} {}; return codes['x'] }`, "codes"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fs, p := checkedLiteralTablePackage(t, decl, "package example\n"+tc.body)
+			c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}}
+			c.collectClosedLiteralStringTables()
+			plan := c.closedLiteralStringTables[p]
+			if plan != nil {
+				for v := range plan.decls {
+					if v.Name() == tc.blocked {
+						t.Fatalf("unsealed %s was admitted", tc.blocked)
+					}
+				}
+			}
+			if tc.blocked == "codes" {
+				v := p.Type.Scope().Lookup("codes").(*types.Var)
+				e := Emitter{c: c, p: p}
+				text, _, _ := e.globalDecl(literalTableTestSpec(t, p, v), false)
+				if !strings.Contains(text, "Vec<(u8, crate::go_string::Str)>") ||
+					strings.Contains(text, "go_map::Map") {
+					t.Fatalf("unsealed declaration must keep the legacy ABI, got %q", text)
+				}
+			}
+		})
+	}
+}

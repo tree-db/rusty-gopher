@@ -1,0 +1,101 @@
+name: Closed package string table qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/closed-literal-string-tables.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'go.mod'
+      - 'cli.go'
+      - 'oracle/closed-literal-string-tables/**'
+      - 'scripts/verify/verify-closed-literal-string-tables.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: closed-string-tables-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  qualify:
+    name: Optional / closed package string tables
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.head.ref == 'coverage/gojq-timefmt-closed-tables')
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the exact checked-out translator
+        id: compiler
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/closed-table-go2rust"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$bin" .
+          sha256sum "$bin" | cut -d ' ' -f 1 | sed 's/^/sha256=/' >> "$GITHUB_OUTPUT"
+      - name: Replay a whole authored package in Go and Go-free Rust
+        id: package_proof
+        shell: bash
+        timeout-minutes: 7
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          rust_bin="$(dirname "$(rustup which --toolchain 1.93.1 rustc)")"
+          python3 -IB scripts/verify/verify-closed-literal-string-tables.py \
+            --compiler "$RUNNER_TEMP/closed-table-go2rust" \
+            --compiler-sha256 "$COMPILER_SHA256" \
+            --rust-bin "$rust_bin" \
+            --evidence "$RUNNER_TEMP/closed-tables-evidence"
+      - name: Archive bounded authored scope, frozen crate, and real linked receipts
+        if: >-
+          ${{
+            !cancelled() &&
+            (steps.package_proof.outcome == 'success' || steps.package_proof.outcome == 'failure')
+          }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: authored-closed-tables-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/closed-tables-evidence/*.json
+            ${{ runner.temp }}/closed-tables-evidence/*.stdout
+            ${{ runner.temp }}/closed-tables-evidence/*.stderr
+            ${{ runner.temp }}/closed-tables-evidence/*.exit-status
+            ${{ runner.temp }}/closed-tables-evidence/*.d
+            ${{ runner.temp }}/closed-tables-evidence/authored/**/*.txt
+            ${{ runner.temp }}/closed-tables-evidence/generated/Cargo.lock
+            ${{ runner.temp }}/closed-tables-evidence/generated/Cargo.toml
+            ${{ runner.temp }}/closed-tables-evidence/generated/LICENSE-Go
+            ${{ runner.temp }}/closed-tables-evidence/generated/PATENTS-Go
+            ${{ runner.temp }}/closed-tables-evidence/generated/go2rust-*.json
+            ${{ runner.temp }}/closed-tables-evidence/generated/src/**/*.rs
+          if-no-files-found: error
+          retention-days: 10

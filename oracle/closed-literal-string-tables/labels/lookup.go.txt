@@ -1,0 +1,22 @@
+package labels
+
+func scan(choices []string, size int) int {
+	header := len(choices) + cap(choices)
+	for i, choice := range choices {
+		if len(choice) == size && choice == choices[i] {
+			return header + i
+		}
+	}
+	return header + len(choices)
+}
+
+func Lookup(key byte, i int, size int) (string, int, string, bool) {
+	rule, found := rules[key]
+	row := names[i]
+	score := scan((names), size)
+	return row, score, rule, found
+}
+
+func Plain(key byte) string {
+	return rules[key]
+}
