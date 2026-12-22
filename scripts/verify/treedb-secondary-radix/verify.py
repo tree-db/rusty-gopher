@@ -188,12 +188,12 @@ def main():
         shutil.copyfile(src/"go.mod", command/"go.mod")
         shutil.copyfile(HERE/"guards"/(tag+".go.in"), command/"main.go")
         shutil.copyfile(HERE/"guards/detached-sort.go.in", command/"sort.go")
-        expected = b"4\n"
+        expected_detached = b"4\n"
         p = run(tag+"-go", ["go","run","-p","1","."], cwd=command)
-        require(not p.stderr and p.stdout == expected, f"{tag}: stock Go differs")
+        require(not p.stderr and p.stdout == expected_detached, f"{tag}: stock Go differs")
         run(tag+"-translate", [compiler, *root_args, "--source", command, "--out", crate])
         sorter_stamps(crate, [BYTE_STAMP])
-        native_command(tag, crate, expected)
+        native_command(tag, crate, expected_detached)
 
     (generated/"examples").mkdir()
     shutil.copyfile(HERE/"probe.rs.in", generated/"examples/probe.rs")
