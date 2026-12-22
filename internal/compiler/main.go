@@ -66,6 +66,7 @@ type Compiler struct {
 	zeroFieldWordGlobals map[*types.Var]*ast.CompositeLit
 	officialRundir bool
 	officialRundirCase string
+	closedBinaryNamed *closedBinaryNamedPlan
 	officialRundirInputs map[string][]byte
 	closedPackageInit *closedPackageInitPlan
 	eagerScalarPrintlnSites map[*ast.CallExpr]bool
@@ -1817,7 +1818,11 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return "crate::" + packageName(r.Package) + "::" + r.Symbol
 	}
 	if f, _ := e.functionHandle(t); f != nil {
-		return e.object(f.Obj(), f.Obj().Name())
+		path := e.object(f.Obj(), f.Obj().Name())
+		if f.TypeArgs().Len() == 1 {
+			return path + "<" + e.valueType(f.TypeArgs().At(0), n) + ">"
+		}
+		return path
 	}
 	if r := e.plainRecordAlias(t); r != nil {
 		t = r
@@ -1899,6 +1904,9 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if decl := e.closedBinaryNamedDecl(a); decl != "" {
+		return decl
+	}
 	if decl := e.closedBoxDecl(a); decl != "" {
 		return decl
 	}
@@ -5638,7 +5646,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.exampleStreamClosePlan = e.c.exampleStreamCloses[fn]
-	if e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+	namedResultDefer := e.planNamedResultDefer(f, sig)
+	if namedResultDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -5821,7 +5830,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
 	var code string
-	if p := e.c.nativeTestTemp; isTest && p != nil && p.bodies[f] != "" {
+	if namedResultDefer != nil {
+		code = e.emitNamedResultDefer(namedResultDefer)
+	} else if p := e.c.nativeTestTemp; isTest && p != nil && p.bodies[f] != "" {
 		code = p.bodies[f]
 	} else {
 		code = e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)

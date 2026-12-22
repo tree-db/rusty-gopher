@@ -5165,6 +5165,17 @@ jobs:
           path: ${{ steps.prepare_yaegi_signal_field.outputs.evidence }}/
           retention-days: 14
           if-no-files-found: error
+      - name: Smoke test ordinary runtime-rooted filepath.Rel
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$(mktemp -d "$RUNNER_TEMP/rooted-rel-smoke.XXXXXXXX")"
+          compiler="$RUNNER_TEMP/go2rust"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          timeout --signal=TERM --kill-after=5s 90s python3 -IB scripts/verify/verify-filepath-rel-rooted.py \
+            "$compiler" "$compiler_sha" --smoke "$receipt/proof"
       - name: Replay unchanged File Paths and separate live rooted Rel control
         id: verify_original_filepath_rel_rooted
         if: >-

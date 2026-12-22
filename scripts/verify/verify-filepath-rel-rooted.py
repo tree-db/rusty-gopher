@@ -44,6 +44,7 @@ func main() {
 WITNESS_STDOUT = b"../b\na/file\nnext\n.\n"
 # The hosted 270s timeout is a backstop, not the build-group owner.
 REPLAY_BUDGET_SECONDS = 240
+SMOKE_BUDGET_SECONDS = 60
 
 
 def check(ok, message):
@@ -122,7 +123,8 @@ def entry(frozen, filename, source, module, is_original):
     return root, group, leaf, *(runtime_paths[line] for line in runtime_lines)
 
 
-def replay(base, out, filename, source, expected, is_original, cli, cli_sha, tools, go_env, helpers):
+def replay(base, out, filename, source, expected, is_original, cli, cli_sha, tools, go_env, helpers, *, smoke=False):
+    check(not smoke or not is_original, "required smoke uses only the authored control")
     bounded, shared, link = helpers
     label, go, rust, cargo, linker, empty = tools
     base.mkdir(mode=0o700)
@@ -143,9 +145,11 @@ def replay(base, out, filename, source, expected, is_original, cli, cli_sha, too
         check(run.stdout == expected and not run.stderr, tag+": raw behavior differs")
         return {"status": run.returncode, "stdout_sha256": sha(run.stdout), "stderr_sha256": sha(run.stderr)}
 
-    bounded("go-build", [go, "build", "-p", "2", "-trimpath", "-buildvcs=false", "-o", before, "."],
-            go_dir, go_env, out, 120)
-    result = {"go": actual("go", before)}
+    result = {}
+    if not smoke:
+        bounded("go-build", [go, "build", "-p", "2", "-trimpath", "-buildvcs=false", "-o", before, "."],
+                go_dir, go_env, out, 120)
+        result["go"] = actual("go", before)
     bounded("translate", [cli, "translate", "--source", go_dir, "--package", ".", "--tests", "omit",
                           "--rust-layout", "legacy", "--postprocess", "none", "--out", live],
             base, go_env, out, 120)
@@ -162,8 +166,9 @@ def replay(base, out, filename, source, expected, is_original, cli, cli_sha, too
     chain = entry(frozen, filename, source, module, is_original)
     shutil.rmtree(go_dir)
     shutil.rmtree(live)
-    before.unlink()
-    for profile in ("debug", "release"):
+    if not smoke:
+        before.unlink()
+    for profile in (("debug",) if smoke else ("debug", "release")):
         crate, target, cache = (base / (profile + suffix) for suffix in ("-crate", "-target", "-cargo"))
         freeze(crate, frozen)
         check(read(crate) == read(archive) == frozen, "fresh frozen Rust inputs differ")
@@ -183,7 +188,8 @@ def replay(base, out, filename, source, expected, is_original, cli, cli_sha, too
             result[profile] = actual(profile, exe)
         finally:
             check(read(crate) == read(archive) == frozen, "frozen Rust inputs changed")
-    check(result["go"] == result["debug"] == result["release"], "Go and Rust differ")
+    if not smoke:
+        check(result["go"] == result["debug"] == result["release"], "Go and Rust differ")
     write_json(out / "receipt.json", {"profiles": result, "linked_sources": [p.as_posix() for p in chain]})
 
 
@@ -201,14 +207,14 @@ def replay_budget(run, deadline, *, clock=time.monotonic):
 
 
 def main():
-    deadline = time.monotonic() + REPLAY_BUDGET_SECONDS
     check(__debug__ and len(sys.argv) == 5,
-          "usage: verify-filepath-rel-rooted.py COMPILER COMPILER_SHA256 PINNED_GOBYEXAMPLE FRESH_OUTPUT")
+          "usage: verify-filepath-rel-rooted.py COMPILER COMPILER_SHA256 (PINNED_GOBYEXAMPLE | --smoke) FRESH_OUTPUT")
     cli, cli_sha = Path(sys.argv[1]).resolve(strict=True), sys.argv[2]
-    upstream = Path(sys.argv[3]).resolve(strict=True)
+    smoke = sys.argv[3] == "--smoke"
+    budget = SMOKE_BUDGET_SECONDS if smoke else REPLAY_BUDGET_SECONDS
+    deadline = time.monotonic() + budget
     out = Path(sys.argv[4]).absolute()
     out.mkdir(mode=0o700)
-    old = runpy.run_path(str(HERE / "verify-lexical-filepaths.py"))
     proof = runpy.run_path(str(HERE / "verify-gbe-tcp-line-original.py"))
     bounded = replay_budget(proof["run"], deadline)
 
@@ -224,24 +230,30 @@ def main():
     commit, tree = (git(HERE, "rev-parse", "--verify", r).strip().decode("ascii") for r in ("HEAD", "HEAD^{tree}"))
     check(not os.environ.get("GITHUB_SHA") or os.environ["GITHUB_SHA"] == commit, "wrong hosted synthetic commit")
     check(sha(cli.read_bytes()) == cli_sha and sha(WITNESS) == WITNESS_SHA, "compiler or separate witness differs")
-    check(git(upstream, "rev-parse", "--verify", "HEAD").strip() == PIN.encode("ascii") and
-          git(upstream, "rev-parse", "--verify", PIN+":"+ORIGINAL).strip() == BLOB.encode("ascii"),
-          "wrong upstream source identity")
-    original, notice = (git(upstream, "show", PIN+":"+p) for p in (ORIGINAL, "README.md"))
-    check(len(original) == 1859 and sha(original) == ORIGINAL_SHA and sha(notice) == NOTICE_SHA,
-          "original source or license notice differs")
-    (out / "upstream-README.md").write_bytes(notice)
-    (out / "ATTRIBUTION.txt").write_text(
-        f"Unchanged Go by Example File Paths, Mark McGranaghan, CC BY 3.0 Unported.\n"
-        f"https://github.com/mmcgrana/gobyexample/blob/{PIN}/{ORIGINAL}\n"
-        "https://creativecommons.org/licenses/by/3.0/\n", encoding="ascii")
-    write_json(out / "provenance.json", {
-        "compiler_commit": commit, "compiler_tree": tree, "compiler_sha256": cli_sha,
-        "scope": "unchanged File Paths regression and separate authored runtime-rooted Rel",
-        "original_path": ORIGINAL, "original_commit": PIN, "original_blob": BLOB, "original_sha256": ORIGINAL_SHA,
-        "witness_sha256": WITNESS_SHA, "notice_sha256": NOTICE_SHA, "new_tutorial_credit": False,
-        "replay_budget_seconds": REPLAY_BUDGET_SECONDS,
-    })
+    provenance = {"compiler_commit": commit, "compiler_tree": tree, "compiler_sha256": cli_sha,
+                  "witness_sha256": WITNESS_SHA, "new_tutorial_credit": False, "replay_budget_seconds": budget}
+    cases = [("authored", "rooted-rel.go", WITNESS, WITNESS_STDOUT)]
+    if smoke:
+        provenance["scope"] = "required authored runtime-rooted Rel smoke (Rust debug only)"
+    else:
+        upstream = Path(sys.argv[3]).resolve(strict=True)
+        check(git(upstream, "rev-parse", "--verify", "HEAD").strip() == PIN.encode("ascii") and
+              git(upstream, "rev-parse", "--verify", PIN+":"+ORIGINAL).strip() == BLOB.encode("ascii"),
+              "wrong upstream source identity")
+        original, notice = (git(upstream, "show", PIN+":"+p) for p in (ORIGINAL, "README.md"))
+        check(len(original) == 1859 and sha(original) == ORIGINAL_SHA and sha(notice) == NOTICE_SHA,
+              "original source or license notice differs")
+        (out / "upstream-README.md").write_bytes(notice)
+        (out / "ATTRIBUTION.txt").write_text(
+            f"Unchanged Go by Example File Paths, Mark McGranaghan, CC BY 3.0 Unported.\n"
+            f"https://github.com/mmcgrana/gobyexample/blob/{PIN}/{ORIGINAL}\n"
+            "https://creativecommons.org/licenses/by/3.0/\n", encoding="ascii")
+        provenance.update(scope="unchanged File Paths regression and separate authored runtime-rooted Rel",
+                          original_path=ORIGINAL, original_commit=PIN, original_blob=BLOB,
+                          original_sha256=ORIGINAL_SHA, notice_sha256=NOTICE_SHA)
+        old = runpy.run_path(str(HERE / "verify-lexical-filepaths.py"))
+        cases.insert(0, ("original", "file-paths.go", original, old["EXPECTED"]))
+    write_json(out / "provenance.json", provenance)
     env = dict(os.environ, GOENV="off", GOWORK="off", GOTOOLCHAIN="local", GOFLAGS="", GOEXPERIMENT="",
                GOOS="linux", GOARCH="amd64", GOAMD64="v1", GOPROXY="off", GOSUMDB="off",
                CGO_ENABLED="0", GOTELEMETRY="off", GOMAXPROCS="2")
@@ -266,13 +278,13 @@ def main():
             found = shutil.which(name)
             check(found is not None, "missing trusted linker: "+name)
             (linker / name).symlink_to(Path(found).resolve(strict=True))
-        for label, filename, raw, stdout in (
-            ("original", "file-paths.go", original, old["EXPECTED"]),
-            ("authored", "rooted-rel.go", WITNESS, WITNESS_STDOUT),
-        ):
+        for label, filename, raw, stdout in cases:
             replay(work / label, out / label, filename, raw, stdout, label == "original",
-                   cli, cli_sha, (label, go, rust, cargo, linker, empty), env, (bounded, shared, link))
-    print("PASS: original File Paths regression and separate live rooted Rel in Go-free Rust debug/release")
+                   cli, cli_sha, (label, go, rust, cargo, linker, empty), env, (bounded, shared, link), smoke=smoke)
+    if smoke:
+        print("PASS: authored runtime-rooted Rel in freshly built Go-free Rust debug mode")
+    else:
+        print("PASS: original File Paths regression and separate live rooted Rel in Go-free Rust debug/release")
 
 
 if __name__ == "__main__":
