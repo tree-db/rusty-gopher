@@ -478,6 +478,8 @@ type Compiler struct {
 	mutableIOField       token.Pos
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
+	usesReadAtLeast      bool
+	readAtLeastCallees   map[*types.Func]bool
 	usesNativeBufio      bool
 	usesBufferedReadRune bool
 	usesBufferedScanner  bool
@@ -6043,6 +6045,7 @@ func (c *Compiler) emit() {
 	c.collectLocalTestBufferContents()
 	c.collectCopyBuffer()
 	c.collectOwnedBufferSeeds()
+	c.collectReadAtLeastOrder()
 	c.collectNewBufferHandleOrder()
 	c.collectStringReaderSeekOrder()
 	c.collectLocalPrivateRecordTypes()
