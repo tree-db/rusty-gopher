@@ -469,6 +469,7 @@ type Compiler struct {
 	usesStringBuilder    bool
 	usesStringIndexRange bool
 	usesStringReader     bool
+	usesStringReaderSeek bool
 	usesWriterIO         bool
 	mutableIOField       token.Pos
 	localIOBoxes         map[*types.Named]token.Pos

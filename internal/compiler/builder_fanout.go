@@ -148,11 +148,18 @@ func (e Emitter) collectBuilderFanout(body *ast.BlockStmt) {
 		if pick == nil || pick.Kind() != types.MethodVal || len(pick.Index()) != 1 {
 			return ""
 		}
-		sig := pick.Obj().Type().(*types.Signature)
+		f, ok := pick.Obj().(*types.Func)
+		if !ok {
+			return ""
+		}
+		sig := f.Type().(*types.Signature)
 		if sig.Recv() == nil || e.readerKind(sig.Recv().Type()) != owner {
 			return ""
 		}
-		return pick.Obj().Name()
+		if owner == stringReader && f.Name() == "Seek" && !e.exactStringReaderSeek(call, f) {
+			return ""
+		}
+		return f.Name()
 	}
 	for _, x := range candidates {
 		plan := &builderFanoutPlan{local: x.v}
@@ -216,7 +223,7 @@ func (e Emitter) collectBuilderFanout(body *ast.BlockStmt) {
 					continue
 				}
 				switch method(id, stringReader) {
-				case "Read", "ReadAt":
+				case "Read", "ReadAt", "Seek":
 				default:
 					valid = false
 				}
@@ -300,10 +307,10 @@ impl BuilderFanout {
     }
 
     pub fn copy_from(&self, src: &StringReader) -> WriteResult {
-        let (data, pos) = src.0.with(|s| (s.data.clone(), s.pos));
-        if pos >= data.len() { return (0, None); }
-        let result = self.append(&data.bytes()[pos..]);
-        src.0.with_mut(|s| s.pos = data.len());
+        let (data, start) = src.0.with(|s| (s.data.clone(), s.remaining_offset()));
+        let Some(start) = start else { return (0, None); };
+        let result = self.append(&data.bytes()[start..]);
+        src.0.with_mut(|s| s.pos = data.len() as i64);
         result
     }
 }

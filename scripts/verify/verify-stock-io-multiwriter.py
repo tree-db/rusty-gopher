@@ -157,7 +157,10 @@ def main():
         require(b"BuilderFanout::new(vec![" in leaf and b".copy_from(&(" in leaf and
                 b"crate::go_example::append(_g_example_print_string.bytes())" in leaf and
                 b"out.0.with_mut(|s| s.append_raw(bytes))" in runtime and
-                b"src.0.with_mut(|s| s.pos = data.len())" in runtime,
+                b"s.data.clone(), s.remaining_offset()" in runtime and
+                b"let Some(start) = start else { return (0, None); };" in runtime and
+                b"self.append(&data.bytes()[start..])" in runtime and
+                b"src.0.with_mut(|s| s.pos = data.len() as i64)" in runtime,
                 f"{label}: no live typed fan-out and selected string capture in archived emitted bytes")
         require(file.read_bytes() == source, f"{label}: translator changed the original input")
         cwd.rename(dest / f"{label}-source-evidence")
