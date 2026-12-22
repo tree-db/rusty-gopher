@@ -5,6 +5,11 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
+    inputs:
+      counted_yield_replay:
+        description: Replay the pinned external counted-iterator original and its separate behavior control
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -5057,6 +5062,151 @@ jobs:
         with:
           name: stock-io-copybuffer-writerto-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/stock-io-copybuffer-writerto-evidence/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check out the pinned counted-iterator command
+        id: checkout_counted_yield
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.counted_yield_replay) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'coverage/counted-yield-ladder')) }}
+        timeout-minutes: 2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: chobocho/treasure_house
+          ref: 2db1e20298c8e47c5322c5a1536deb6a25d3fd4e
+          path: .ci-inputs/counted-yield-ladder
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            /LICENSE
+            /goevo/ex/10/ladder/rangefunc/
+          sparse-checkout-cone-mode: false
+      - name: Replay the local counted-iterator control and optional pinned original
+        id: qualify_counted_yield
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        timeout-minutes: 3
+        env:
+          SOURCE_CHECKOUT: ${{ steps.checkout_counted_yield.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/counted-yield-evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+
+          witness_rc=0
+          timeout --signal=TERM --kill-after=5s 60s python3 -IB scripts/verify/verify-counted-yield-original.py \
+            --binary "$compiler" --evidence "$evidence/routine" --witness-only \
+            >"$evidence/witness-driver.stdout" 2>"$evidence/witness-driver.stderr" || witness_rc=$?
+          printf '%s\n' "$witness_rc" >"$evidence/witness.exit-status"
+
+          original_rc=0
+          original_status=not-requested
+          archive_scope=witness
+          case "$SOURCE_CHECKOUT" in
+            success)
+              archive_scope=original-and-witness
+              timeout --signal=TERM --kill-after=5s 90s python3 -IB scripts/verify/verify-counted-yield-original.py \
+                --binary "$compiler" --checkout "$GITHUB_WORKSPACE/.ci-inputs/counted-yield-ladder" \
+                --evidence "$evidence/replay" \
+                >"$evidence/original-driver.stdout" 2>"$evidence/original-driver.stderr" || original_rc=$?
+              original_status="$original_rc"
+              ;;
+            failure)
+              archive_scope=original-and-witness
+              original_rc=1
+              original_status=checkout-failed
+              printf '%s\n' 'Pinned original checkout failed; the separate witness was still attempted.' \
+                >"$evidence/original-not-run.txt"
+              ;;
+            skipped|'') ;;
+            *) exit 1 ;;
+          esac
+          printf '%s\n' "$original_status" >"$evidence/original.exit-status"
+
+          check_runtime() {
+            local scope="$1" label stem mode
+            for label in go-runtime debug-runtime release-runtime; do
+              stem="$scope/$label"
+              [[ -s "$stem.stdout" && -f "$stem.stderr" && ! -s "$stem.stderr" && \
+                 -f "$stem.exit-status" && "$(cat -- "$stem.exit-status")" == 0 ]] || return 1
+              cmp -s -- "$scope/go-runtime.stdout" "$stem.stdout" || return 1
+            done
+            for mode in debug release; do
+              [[ -s "$scope/$mode.rustc-dep-info" && -s "$scope/$mode.receipt.json" ]] || return 1
+            done
+            [[ -s "$scope/provenance.json" && -s "$scope/snapshot.json" && \
+               -s "$scope/generated/go2rust-manifest.json" && -s "$scope/generated/src/ported/main.rs" ]]
+          }
+          retention=0
+          (
+            set -euo pipefail
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -name '.*' -o \
+                    -type f -links +1 -o -type f -size +2097152c \) -print -quit)" || exit 1
+            [[ -z "$bad" ]] || exit 1
+            size="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            [[ "$size" =~ ^[0-9]+$ ]] && (( size <= 10485760 )) || exit 1
+            count="$(find . -xdev -type f -printf x | wc -c)" || exit 1
+            [[ "$count" =~ ^[0-9]+$ ]] && (( count > 0 && count <= 128 )) || exit 1
+            files=0
+            while IFS= read -r -d '' rel; do
+              [[ "$rel" =~ ^[./A-Za-z0-9_-]+$ ]] || exit 1
+              (( files += 1 ))
+              case "$rel" in
+                ./provenance.txt|./witness-driver.stdout|./witness-driver.stderr|./witness.exit-status|\
+                ./original-driver.stdout|./original-driver.stderr|./original.exit-status|./original-not-run.txt) continue ;;
+                ./replay/original/main.go|./replay/original/go.mod|./replay/original/LICENSE) continue ;;
+                ./routine/behavior-witness/main.go|./routine/behavior-witness/go.mod) continue ;;
+                ./routine/behavior-witness/*) rel="${rel#./routine/behavior-witness/}" ;;
+                ./routine/*) rel="${rel#./routine/}" ;;
+                ./replay/*) rel="${rel#./replay/}" ;;
+                *) exit 1 ;;
+              esac
+              case "$rel" in
+                provenance.json|snapshot.json|debug.receipt.json|release.receipt.json|\
+                debug.rustc-dep-info|release.rustc-dep-info|\
+                generated/Cargo.toml|generated/Cargo.lock|generated/rustfmt.toml|\
+                generated/LICENSE-Go|generated/PATENTS-Go|generated/go2rust-*.json|generated/src/*.rs) ;;
+                *)
+                  if [[ ! "$rel" =~ ^(original-revision|compiler-revision|compiler-tree|go-version|cargo-version|rustc-version|rust-sysroot|go-(build|runtime)|translate|(debug|release)-(build|runtime))\.(exit-status|stdout|stderr|omitted\.json)$ ]]; then
+                    exit 1
+                  fi
+                  ;;
+              esac
+            done < <(find . -xdev -type f -print0)
+            (( files == count )) || exit 1
+            if (( witness_rc == 0 )); then
+              check_runtime routine/behavior-witness || exit 1
+              [[ -s routine/behavior-witness/main.go && -s routine/behavior-witness/go.mod ]] || exit 1
+            fi
+            if [[ "$original_status" == 0 ]]; then
+              check_runtime replay || exit 1
+              [[ -s replay/original/main.go && -s replay/original/go.mod && -s replay/original/LICENSE ]] || exit 1
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+              xargs -0r sha256sum >SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention=$?
+          if (( retention == 0 )); then
+            printf 'archive=yes\nscope=%s\n' "$archive_scope" >>"$GITHUB_OUTPUT"
+          fi
+          if (( witness_rc != 0 )); then
+            exit "$witness_rc"
+          fi
+          if (( original_rc != 0 )); then
+            exit "$original_rc"
+          fi
+          exit "$retention"
+      - name: Archive bounded counted-iterator scope and direct proof
+        if: ${{ !cancelled() && steps.qualify_counted_yield.outputs.archive == 'yes' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: counted-yield-${{ steps.qualify_counted_yield.outputs.scope }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/counted-yield-evidence/
           retention-days: 14
           if-no-files-found: error
       - name: Replay unchanged Go by Example If/Else in readable mode
