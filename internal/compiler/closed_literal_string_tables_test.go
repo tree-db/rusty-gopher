@@ -224,3 +224,30 @@ func pair(key byte) (string, bool) { value, ok := codes[key]; return value, ok }
 		t.Fatalf("missing ordinary lookup shapes: %v", forms)
 	}
 }
+
+func TestClosedLiteralStringTableRequiresOperandOrderFence(t *testing.T) {
+	fs, p := checkedLiteralTablePackage(t, `package example
+var rows = []string{"Jan", "Feb", "Mar", "Apr"}
+func successor() int { return 1 }
+func read(divisor int) string {
+	return rows[6/divisor+successor()]
+}
+`)
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}}
+	e := Emitter{c: c, p: p}
+	if e.needsNativeOrderFence() {
+		t.Fatal("empty graph unexpectedly enabled the ordinary operand-order fence")
+	}
+	c.collectClosedLiteralStringTables()
+	plan := c.closedLiteralStringTables[p]
+	if plan == nil || len(plan.reads) != 1 || !e.needsNativeOrderFence() {
+		t.Fatal("closed table graph did not enable the ordinary operand-order fence")
+	}
+	for read := range plan.reads {
+		// Inspect only the typed effect facts, never evaluate this control.
+		facts := e.goOperandOrder(read.Index)
+		if !facts.call || facts.freeTrap == nil {
+			t.Fatal("the planned lookup must retain both competing operand facts")
+		}
+	}
+}

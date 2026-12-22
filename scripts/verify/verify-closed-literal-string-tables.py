@@ -215,12 +215,13 @@ def qualify(args):
             call("compiler-build-info", ["go", "version", "-m", compiler], silent=True)
             state["phase"] = "typed-guard-tests"
             guards = call("typed-guard-tests", ["go", "test", "-p=2", "-count=1", "-mod=readonly",
-                          "-run", "^TestClosedLiteralStringTable(CompleteTypedUses|AdmissionPreservesHoldouts|RecoveryPreflightKeepsFence)$",
+                          "-run", "^TestClosedLiteralStringTable(CompleteTypedUses|AdmissionPreservesHoldouts|RecoveryPreflightKeepsFence|RequiresOperandOrderFence)$",
                           "-v", "./internal/compiler"], cwd=ROOT)
             assert re.findall(rb"(?m)^--- PASS: (Test\w+) ", guards) == [
                 b"TestClosedLiteralStringTableCompleteTypedUses",
                 b"TestClosedLiteralStringTableAdmissionPreservesHoldouts",
-                b"TestClosedLiteralStringTableRecoveryPreflightKeepsFence"]
+                b"TestClosedLiteralStringTableRecoveryPreflightKeepsFence",
+                b"TestClosedLiteralStringTableRequiresOperandOrderFence"]
 
             state["phase"] = "native-authored"
             go_bin = work / "native-go"
