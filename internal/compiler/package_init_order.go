@@ -102,7 +102,8 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 		c.closedPackageInit = plan
 		return
 	}
-	if plan := c.planExplicitScalarInit(order, tests, literalProfile); plan != nil {
+	var explicitImport checkedStartupImportRefusal
+	if plan := c.planExplicitScalarInitObserving(order, tests, literalProfile, &explicitImport); plan != nil {
 		c.closedPackageInit = plan
 		for _, unit := range plan.units {
 			e := Emitter{c: c, p: unit.pkg}
@@ -111,6 +112,11 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 			}
 		}
 		return
+	}
+	if explicitImport.pos.IsValid() {
+		c.bad(explicitImport.pos, closedPackageInitFeature,
+			fmt.Sprintf("explicit startup in %q requires a checked initialization contract for typed import %q",
+				explicitImport.pkg, explicitImport.path))
 	}
 	plan := &closedPackageInitPlan{stockTestOnly: stockUnit, globals: map[*types.Var]bool{}, testFixtures: map[*types.Var]bool{}}
 	var unitRoots, pointerGlobals int

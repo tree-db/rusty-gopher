@@ -30,6 +30,19 @@ type checkedScalarInitTasks struct {
 // graphs may select scalar slots and finitely constructed map registries
 // whose complete header use is proved.
 func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profileOK func() bool) *closedPackageInitPlan {
+	return c.planExplicitScalarInitObserving(order, tests, profileOK, nil)
+}
+
+// Keep the first rejected typed import for a verified eager registry graph.
+// The legacy fallback only knows that the explicit init body wasn't picked;
+// it cannot describe why the already recognized registry was not admitted.
+type checkedStartupImportRefusal struct {
+	pos       token.Pos
+	pkg, path string
+}
+
+func (c *Compiler) planExplicitScalarInitObserving(order []*Package, tests string,
+	profileOK func() bool, first *checkedStartupImportRefusal) *closedPackageInitPlan {
 	if tests != "omit" {
 		return nil
 	}
@@ -84,6 +97,11 @@ func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profil
 			}
 			for _, im := range file.Imports {
 				if !c.closedInitLocalImport(pkg, im) {
+					if first != nil && len(q.registries) != 0 {
+						if binding := checkedInitImport(pkg, im); binding != nil {
+							*first = checkedStartupImportRefusal{im.Pos(), pkg.ImportPath, binding.Imported().Path()}
+						}
+					}
 					return nil
 				}
 				if im.Name != nil && im.Name.Name == "." {

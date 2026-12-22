@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -18,7 +19,7 @@ func testExplicitInitPackage(t *testing.T, inputs ...string) (*Compiler, *Packag
 	info := &types.Info{
 		Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{},
 		Defs: map[*ast.Ident]types.Object{}, Scopes: map[ast.Node]*types.Scope{},
-		Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{}, Implicits: map[ast.Node]types.Object{},
 	}
 	p := &Package{GoPackage: GoPackage{ImportPath: "main", Name: "main"}, Info: info}
 	for i, s := range inputs {
@@ -31,7 +32,7 @@ func testExplicitInitPackage(t *testing.T, inputs ...string) (*Compiler, *Packag
 		p.GoFiles = append(p.GoFiles, name)
 	}
 	var err error
-	p.Type, err = (&types.Config{}).Check(p.ImportPath, fs, p.Files, info)
+	p.Type, err = (&types.Config{Importer: importer.Default()}).Check(p.ImportPath, fs, p.Files, info)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,5 +130,31 @@ func TestOfficialRundirBug191UsesRealTypedScalarInitializers(t *testing.T) {
 		if n != 1 {
 			t.Fatalf("main did not use the canonical dot-import %s.%s", name, field)
 		}
+	}
+}
+
+func TestExplicitEagerStartupReportsFirstActualTypedOpaqueImport(t *testing.T) {
+	c, p := testExplicitInitPackage(t, `package main
+type Node struct { N int }
+var registry map[string]*Node
+func init() { registry = map[string]*Node{"node": {N: 19}} }
+func main() { println(registry["node"].N) }
+`, `package main
+import (
+	realMath "math"
+	"strconv"
+)
+func finite(f float64) bool { return !realMath.IsNaN(f) }
+func format(x int) string { return strconv.Itoa(x) }
+`)
+	var first checkedStartupImportRefusal
+	if got := c.planExplicitScalarInitObserving([]*Package{p}, "omit", func() bool { return true }, &first); got != nil {
+		t.Fatal("unproved external initialization was admitted")
+	}
+	firstImport := p.Files[1].Imports[0]
+	binding := checkedInitImport(p, firstImport)
+	if binding == nil || first.pkg != p.ImportPath || first.path != binding.Imported().Path() ||
+		first.path != "math" || first.pos != firstImport.Pos() || c.closedPackageInit != nil {
+		t.Fatalf("the real typed first importer was lost or the graph was activated: %#v", first)
 	}
 }
