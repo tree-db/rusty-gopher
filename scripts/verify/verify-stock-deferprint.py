@@ -80,7 +80,9 @@ def source_chain(frozen, name, go_source, stock):
     assert body.count(b"_g_defers.push(move ||") == (3 if stock else 2)
     assert body.count(b"crate::go_defer::Defers::default()") == 1
     if stock:
-        assert b"append_go_shortest_f64" in body and b"[0/0]0x0" in body
+        assert b"append_go_shortest_f64" in body
+        nil_slice_write = b"_g_line.write_all(&[91,48,47,48,93,48,120,48,]);"
+        assert body.count(nil_slice_write) == 1
     else:
         assert body.count(f"crate::{group}::g_observe(".encode()) == 1
     assert b"while let Some(action) = self.0.pop()" in frozen[("src", "go_defer.rs")]

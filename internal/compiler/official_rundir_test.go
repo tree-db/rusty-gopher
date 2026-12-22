@@ -23,9 +23,25 @@ func TestOfficialRundirCanonicalImports(t *testing.T) {
 	if _, err := os.Stat(root); os.IsNotExist(err) {
 		t.Skip("requires the pinned Go source/test tree")
 	}
-	for _, caseName := range []string{"aliasimp", "minimp", "valimp", "structinit", "issue49524", "factimp", "issue48094", "dedup", "issue50121b", "issue50552", "issue50598", "issue51250a", "mapimp", "issue48462"} {
+	for _, caseName := range []string{"aliasimp", "minimp", "valimp", "structinit", "issue49524", "factimp", "issue48094", "dedup", "issue50121b", "issue50552", "issue50598", "issue51250a", "issue51423", "mapimp", "issue48462"} {
 		t.Run(caseName, func(t *testing.T) {
 			c := loadOfficialRundir(root, caseName)
+			if caseName == "issue51423" {
+				a, b := c.pkgs["test/a"], c.pkgs["test/b"]
+				if a == nil || b == nil || c.pkgs["main"] != nil || !a.DepOnly || b.DepOnly ||
+					a.Name != "a" || a.Type.Name() != "a" || b.Name != "b" || b.Type.Name() != "b" ||
+					len(a.Files) != 1 || len(b.Files) != 1 {
+					t.Fatalf("expected the original b library root and a dependency: %v", c.keys())
+				}
+				if fn, ok := b.Type.Scope().Lookup("main").(*types.Func); !ok || fn.Pkg() != b.Type {
+					t.Fatal("original b library did not retain its ordinary main function")
+				}
+				imports := b.Files[0].Imports
+				if len(imports) != 1 || imports[0].Path.Value != `"./a"` || b.ImportMap["./a"] != "test/a" {
+					t.Fatal("original library lost its relative import of the a dependency")
+				}
+				// The shared check below verifies the exact typed import object.
+			}
 			if caseName == "issue48094" {
 				p := c.pkgs["test/a"]
 				for _, file := range p.Files {
@@ -115,7 +131,7 @@ func TestOfficialRundirRejectsModifiedBytesAndExtraCase(t *testing.T) {
 		diagnostic string
 	}{
 		{func() { rundirRead(path, officialRundirCases["valimp"][0][0].digest) }, "pinned source differs: a.go"},
-		{func() { loadOfficialRundir(".", "listimp") }, "select aliasimp, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, mapimp, minimp, valimp, or structinit"},
+		{func() { loadOfficialRundir(".", "listimp") }, "select aliasimp, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, issue51423, mapimp, minimp, valimp, or structinit"},
 	} {
 		func() {
 			defer func() {
