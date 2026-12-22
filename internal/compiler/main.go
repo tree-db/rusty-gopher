@@ -242,6 +242,7 @@ type Compiler struct {
 	proveClosedByteWindows   bool
 	fixedFieldBitwiseOrder   bool
 	anonScalarTestOrder      bool
+	anonScalarTestTableLen   map[*types.Var]bool
 	staticUnsignedTestTables map[*types.Var]bool
 	closedEndianEntryBounds  map[*ast.BlockStmt]endianPrefixesExperimental
 	bitsRotate64Order        bool
@@ -4041,6 +4042,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						if v := e.globalVar(n.Args[0]); staticIntRows(v) != nil {
 							// A dense slice literal has no spare capacity.
 							return e.object(v, v.Name()) + ".len() as i64"
+						}
+					}
+					if b.Name() == "len" && len(n.Args) == 1 {
+						if out := e.anonymousScalarTestTableLength(n); out != "" {
+							return out
 						}
 					}
 					if b.Name() == "len" && len(n.Args) == 1 && e.mapType(info.TypeOf(n.Args[0]), n) != nil {

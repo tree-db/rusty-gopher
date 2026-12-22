@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify the complete pinned SemVer unit suite plus a separate exchange witness."""
+"""Qualify the pinned SemVer units and two separate shuffle observations."""
 
 import argparse
 import hashlib
@@ -73,6 +73,19 @@ WIT_LEAF = Path("src/rg_shuffle_exchange_control.rs")
 WIT_NAME = "rg_shuffle_exchange_control::scripted_exchange_updates_original_backing"
 WIT_EDGE = b'\n#[cfg(test)]\n#[path = "rg_shuffle_exchange_control.rs"]\nmod rg_shuffle_exchange_control;\n'
 WIT_MARKER = b"stock Shuffle exchange: descending draws, endpoints, live aliases, sentinels"
+SORT_MARKER = b"instrumented TestSort: original argument updated before Sort"
+SORT_LEAF = tuple(Path("src/ported", TEST.removesuffix(".go") + ".rs").parts)
+SHUFFLE_LEAF = ("src", "go_test_shuffle.rs")
+FRESH_DRAW = b"    shuffle_with(s, global_intn);\n"
+SCRIPTED_DRAW = b"""    let mut next_bound = s.len();
+    assert!(next_bound > 1);
+    shuffle_with(s, |bound| {
+        assert_eq!(bound, next_bound);
+        next_bound -= 1;
+        0
+    });
+    assert_eq!(next_bound, 1);
+"""
 
 
 def sha(data):
@@ -139,6 +152,7 @@ def native_go(work, source, evidence, env, direct, objects):
     assert all(source.joinpath(*p).read_bytes() == b for p, b in objects.items())
     record(evidence, "go-runtime-receipt.json", {"executed_original_roots": sorted(ROOTS),
            "benchmark_not_run": BENCH, "executable_sha256": sha(exe.read_bytes()), "stderr_bytes": len(err)})
+    exe.unlink()
 
 
 def chain_for(frozen):
@@ -197,12 +211,59 @@ def chain_for(frozen):
     return chain, aliases, identities
 
 
-def rust_replay(work, evidence, archived, frozen, chain, aliases, names, profile, rust, direct, *, witness=None):
+def instrument_test_sort(frozen, evidence):
+    # Patch only a separate witness crate. The actual generated call/argument
+    # is not replaced; observe the original local around it, before Sort.
+    src = frozen[SORT_LEAF]
+    header = b"fn g_TestSort() {\n"
+    assert src.count(header) == 1
+    start = src.index(header) + len(header)
+    body = src[start:].split(b"\n#[test]", 1)[0]
+    [call] = list(re.finditer(rb"(?m)^([ \t]*)crate::go_test_shuffle::shuffle\([^\r\n]*\);\n", body))
+    assert re.search(rb"(?m)^[ \t]*let (?:mut )?g_versions[: ]", body[:call.start()])
+    assert call.end() <= body.index(b"::g_Sort(")
+
+    def lines(*rows):
+        return b"".join(call[1] + row + b"\n" for row in rows)
+
+    before = lines(
+        b"let _rg_before = g_versions.to_vec();",
+        b"let mut _rg_expected = _rg_before.clone();",
+        b"_rg_expected.rotate_left(1);",
+        b'assert!(_rg_expected != _rg_before, "the pinned input must change under zero draws");',
+    )
+    after = lines(
+        b'assert!(g_versions.to_vec() == _rg_expected, "Shuffle failed to update versions before Sort");',
+        b'println!("' + SORT_MARKER + b'");',
+    )
+    runtime = frozen[SHUFFLE_LEAF]
+    assert runtime.count(FRESH_DRAW) == 1
+    exchange = {
+        SORT_LEAF: src[:start + call.start()] + before + call[0] + after + src[start + call.end():],
+        SHUFFLE_LEAF: runtime.replace(FRESH_DRAW, SCRIPTED_DRAW, 1),
+    }
+    for path, data in exchange.items():
+        put(evidence / "witness-source" / "instrumented", Path(*path), data)
+    record(evidence, "testsort-instrumentation.json", {
+        "scope": "separate exact TestSort execution with scripted zero draws; not an unchanged Rust result",
+        "original_call_sha256": sha(call[0]), "original_call_retained": True,
+        "expected_permutation": "rotate actual versions left by one before original Sort",
+        "unchanged_source_sha256": {"/".join(k): sha(frozen[k]) for k in exchange},
+        "instrumented_source_sha256": {"/".join(k): sha(v) for k, v in exchange.items()},
+    })
+    return exchange
+
+
+def rust_replay(work, evidence, archived, frozen, chain, aliases, names, profile, rust, direct, *,
+                witness=None, instrumented=None):
     label = ("witness-" if witness is not None else "original-") + profile
     crate, target = work / f"crate-{label}", work / f"target-{label}"
     copy = frozen
+    assert (instrumented is None) == (witness is None)
     if witness is not None:
-        copy = {**frozen, chain[0].parts: frozen[chain[0].parts] + WIT_EDGE, WIT_LEAF.parts: witness}
+        assert set(instrumented) == {SORT_LEAF, SHUFFLE_LEAF}
+        copy = {**frozen, **instrumented,
+                chain[0].parts: frozen[chain[0].parts] + WIT_EDGE, WIT_LEAF.parts: witness}
         chain = [*chain, WIT_LEAF]
         names = sorted([*names, WIT_NAME])
     archive_project(crate, copy)
@@ -227,10 +288,22 @@ def rust_replay(work, evidence, archived, frozen, chain, aliases, names, profile
         if witness is None:
             assert b"9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out" in out
             assert re.findall(rb"(?m)^test (.+) \.\.\. ok$", out) == [n.encode() for n in names]
-            assert WIT_MARKER not in out
+            assert WIT_MARKER not in out and SORT_MARKER not in out
         else:
             assert b"1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out" in out
-            assert out.count(WIT_MARKER) == 1
+            assert out.count(WIT_MARKER) == 1 and SORT_MARKER not in out
+            [sort_name] = [n for n in names if n.endswith("::g_TestSort")]
+            _, observed, sort_err = run(
+                [exe, "--nocapture", "--test-threads", "1", "--exact", sort_name],
+                work, direct, proof=evidence / f"{label}-testsort-runtime")
+            assert not sort_err and observed.count(SORT_MARKER) == 1 and WIT_MARKER not in observed
+            assert b"1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out" in observed
+            record(evidence, f"{label}-testsort-receipt.json", {
+                "scope": "scripted observation of original local before Sort, not original result",
+                "executed": [sort_name], "stderr_bytes": len(sort_err),
+                "executable_sha256": sha(exe.read_bytes()), "dependency_sha256": sha(dep),
+                "instrumented_source_sha256": {"/".join(k): sha(copy[k]) for k in instrumented},
+            })
         record(evidence, f"{label}-receipt.json", {
             "executed": names if witness is None else [WIT_NAME], "stderr_bytes": len(err),
             "executable_sha256": sha(exe.read_bytes()), "dependency_sha256": sha(dep),
@@ -302,12 +375,17 @@ def main():
         chain, aliases, names = chain_for(frozen)
         assert all(src.joinpath(*p).read_bytes() == b for p, b in objects.items())
         shutil.rmtree(src)
+        shutil.rmtree(generated)
         for mode in ("debug", "release"):
             rust_replay(work, evidence, archived, frozen, chain, aliases, names, mode, rust, direct)
-            rust_replay(work, evidence, archived, frozen, chain, aliases, names, mode, rust, direct, witness=witness)
+        instrumented = instrument_test_sort(frozen, evidence)
+        for mode in ("debug", "release"):
+            rust_replay(work, evidence, archived, frozen, chain, aliases, names, mode, rust, direct,
+                        witness=witness, instrumented=instrumented)
         assert read_project(archived) == frozen
     record(evidence, "completed.json", {"original_roots": 9, "profiles": ["debug", "release"],
-           "authored_witnesses_per_profile": 1, "seeded_or_random_sequence_claim": False})
+           "authored_exchange_witnesses_per_profile": 1, "instrumented_testsort_replays_per_profile": 1,
+           "seeded_or_random_sequence_claim": False})
 
 
 if __name__ == "__main__":

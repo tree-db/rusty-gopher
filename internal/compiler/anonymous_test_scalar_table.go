@@ -55,6 +55,12 @@ func (c *Compiler) collectAnonymousTestScalarTableOrder() {
 					if literal, ok := ast.Unparen(s.Values[0]).(*ast.CompositeLit); ok {
 						if len(literal.Elts) != 0 && e.anonymousTestScalarTable(v.Type()) {
 							c.anonScalarTestOrder = true
+							if c.heapProfileName == heapMode && e.constantAnonymousTestScalarRows(v, literal) {
+								if c.anonScalarTestTableLen == nil {
+									c.anonScalarTestTableLen = make(map[*types.Var]bool)
+								}
+								c.anonScalarTestTableLen[v] = true
+							}
 						}
 						if e.literalUnsignedTestTable(v, literal) {
 							c.anonScalarTestOrder = true
@@ -89,4 +95,38 @@ func (e Emitter) literalUnsignedTestTable(v *types.Var, literal *ast.CompositeLi
 		}
 	}
 	return true
+}
+
+// The same private table has an existing constant-record declaration and a
+// read-only range path. Verify its typed literal before marking the narrowly
+// scoped length operation; no new table representation is introduced.
+func (e Emitter) constantAnonymousTestScalarRows(v *types.Var, lit *ast.CompositeLit) bool {
+	if v.Pkg() != e.p.Type || v.Parent() != e.p.Type.Scope() ||
+		!types.Identical(e.p.Info.TypeOf(lit), v.Type()) {
+		return false
+	}
+	elem := v.Type().(*types.Slice).Elem()
+	for _, row := range lit.Elts {
+		if !types.Identical(e.p.Info.TypeOf(row), elem) || !e.literalRecordRow(row) {
+			return false
+		}
+	}
+	return true
+}
+
+func (e Emitter) anonymousScalarTestTableLength(n *ast.CallExpr) string {
+	if !e.test || e.example || e.c.heapProfileName != heapMode || len(n.Args) != 1 || n.Ellipsis.IsValid() {
+		return ""
+	}
+	id, _ := ast.Unparen(n.Fun).(*ast.Ident)
+	if id == nil || e.p.Info.Uses[id] != types.Universe.Lookup("len") {
+		return ""
+	}
+	v := e.globalVar(n.Args[0])
+	if v == nil || v.Pkg() != e.p.Type || !e.c.anonScalarTestTableLen[v] {
+		return ""
+	}
+	// Observe the materialized header at this program point; do not fold
+	// to the number of literal rows or lend/copy the header to the caller.
+	return e.object(v, v.Name()) + ".with(|_g_table| _g_table.len())"
 }

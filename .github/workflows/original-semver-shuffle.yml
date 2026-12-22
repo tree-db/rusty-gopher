@@ -7,10 +7,7 @@ on:
       - 'cli.go'
       - 'go.mod'
       - 'go.sum'
-      - 'internal/compiler/main.go'
-      - 'internal/compiler/native_random.go'
-      - 'internal/compiler/stock_test_shuffle.go'
-      - 'internal/compiler/stock_test_shuffle_test.go'
+      - 'internal/compiler/**'
       - 'oracle/stock-test-shuffle/window.rs.in'
       - 'upstream/go-mod-semver-dc121ce/**'
       - 'scripts/verify/verify-semver-original-shuffle.py'
@@ -35,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - name: Build once and qualify all nine unchanged units with a detached exchange witness
+      - name: Build once and qualify nine unchanged units and both shuffle observations
         shell: bash
         env:
           GOENV: 'off'
