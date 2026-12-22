@@ -34,6 +34,9 @@ type GoPackage struct {
 	Module                                 *struct {
 		Main bool
 		Dir  string
+		Path string
+		Version string
+		Replace *json.RawMessage
 		GoVersion string
 	}
 	DepOnly, Standard, Goroot                                            bool
@@ -54,6 +57,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	externalSource *externalSourcePlan
 	closedProjectedMethods *closedMethodSites
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
@@ -803,6 +807,7 @@ func Run() (exit int) {
 	})
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit or named-unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
+	externalSourcePin := f.String("external-source-pin", "", "one versioned dependency source pin for an offline selected legacy command")
 	officialRundir := f.String("official-rundir", "", "translate a pinned Go 1.26.3 test/typeparam rundir case")
 	var entryFile string
 	f.Func("entry-file", "one explicit command Go file relative to the module root; tests omitted", func(path string) error {
@@ -921,6 +926,12 @@ func Run() (exit int) {
 	if *closedWindows && (*selector == "" || *stockStdlib || *appendProfile != heapPureGoMode) {
 		fail("closed-byte-windows", "requires an explicit module package and the pinned purego heap profile")
 	}
+	if *externalSourcePin != "" && (*selector == "" || *tests != "omit" || *layout != "legacy" ||
+		*officialRundir != "" || entryFile != "" || *stockStdlib || *appendProfile != "" ||
+		*bench != 0 || *testByteCap || *closedWindows || *testFixtures != "" ||
+		*http1Profile != "" || *hostTrig || *utcClock || *closedInit || *stdlibCalls) {
+		fail(externalSourceFeature, "requires an explicit offline legacy command without another source profile")
+	}
 	var c *Compiler
 	if *officialRundir != "" {
 		if *selector != "" || entryFile != "" || *tests != "include" || len(testFiles)+len(exampleNames)+len(omittedUnits)+len(omittedExamples) != 0 || *stockStdlib || len(stockDependencies) != 0 || *appendProfile != "" || *bench > 0 || *testFixtures != "" || *testByteCap || *closedWindows || *layout != "legacy" || *hostTrig || *utcClock || *closedInit {
@@ -928,7 +939,7 @@ func Run() (exit int) {
 		}
 		c = loadOfficialRundir(*src, *officialRundir)
 	} else {
-		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles)
+		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles, *externalSourcePin)
 	}
 	c.traceSubtestCompletions = *traceSubtestCompletions
 	c.http1Profile = *http1Profile
@@ -1007,7 +1018,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string) *Compiler {
+func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string, externalPin string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -1049,6 +1060,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		standard = newStockSelection(root, selector, stockDependencies)
 	}
 	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	if externalPin != "" {
+		c.externalSource = newExternalSourcePlan(root, externalPin)
+	}
 	if standard != nil {
 		c.stockArithmetic = standard.arithmetic()
 		c.stockPathReturnReuse = standard.want["path"]
@@ -1070,6 +1084,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	// One explicit supported semantics: Go machine ints are 64-bit.
 	arch := exec.Command("go", "env", "GOARCH")
 	arch.Dir = root
+	if c.externalSource != nil {
+		arch.Env = c.externalSource.env
+	}
 	aa, e := arch.Output()
 	if e != nil || strings.TrimSpace(string(aa)) != "amd64" {
 		fail("platform", "initial target requires Go amd64")
@@ -1107,7 +1124,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	if named != nil { cmd.Dir = selectedDir }
-	if c.workspaceOff {
+	if c.externalSource != nil {
+		cmd.Env = c.externalSource.env
+	} else if c.workspaceOff {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 	}
 	var errBuf bytes.Buffer
@@ -1131,6 +1150,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		}
 		if e != nil {
 			fail("go-list", e.Error())
+		}
+		if c.externalSource != nil {
+			c.externalSource.note(p)
 		}
 		c.notePushSeqStockPackage(p)
 		if isHexDecodeListRow(p) {
@@ -1329,8 +1351,14 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		fail("module", "no Go packages selected")
 	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
+	if c.externalSource != nil {
+		c.externalSource.materialize(c, primary)
+	}
 	c.requireMaterializedAliases()
 	c.ext = importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
+		if c.externalSource != nil && c.pkgs[path] != nil {
+			return nil, fmt.Errorf("selected source package cannot use Go export data")
+		}
 		if f := exports[path]; f != "" {
 			return os.Open(f)
 		}
@@ -1340,6 +1368,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		if _, e := c.Import(k); e != nil {
 			fail("go-types", e.Error())
 		}
+	}
+	if c.externalSource != nil {
+		c.externalSource.retain(c)
 	}
 	if entry != nil {
 		if _, ok := primary.Type.Scope().Lookup("main").(*types.Func); !ok {
@@ -6689,6 +6720,9 @@ func (c *Compiler) emit() {
 			if !captured && c.stockArithmetic != nil {
 				raw, captured = c.stockArithmetic.packageSource[abs]
 			}
+			if c.externalSource != nil && c.externalSource.raw[abs] != nil {
+				raw, captured = c.externalSource.raw[abs], true
+			}
 			if !captured {
 				var err error
 				raw, err = os.ReadFile(abs)
@@ -7225,6 +7259,9 @@ func (c *Compiler) emit() {
 		fail("manifest", err.Error())
 	}
 	c.files["go2rust-manifest.json"] = append(data, '\n')
+	if c.externalSource != nil {
+		c.files["go2rust-external-source.json"] = c.externalSource.receipt
+	}
 	c.writeReadableLayout()
 }
 func (c *Compiler) publish(out, mode string) error {
