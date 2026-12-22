@@ -91,7 +91,7 @@ func (c *Compiler) checkedExampleIntAppendSeq(p *Package, d *ast.FuncDecl) []*ex
 		if !ok || q.binding == nil || uses[seq] != 1 || q.binding.Pos() >= result.Pos() {
 			continue
 		}
-		selector := c.exactImportedGeneric(p, call, "slices", "AppendSeq")
+		selector := c.exactImportedGenericArity(p, call, "slices", "AppendSeq", 2)
 		if selector == nil {
 			continue
 		}

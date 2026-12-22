@@ -41,6 +41,18 @@ func preserveNil() {
 	result := stock.AppendSeq(seed, produce)
 	_ = result == nil
 }
+
+func appendLiteralSeed() {
+	produce := func(send func(int) bool) {
+		for i := 2; i < 8; i += 2 {
+			if !send(i) {
+				return
+			}
+		}
+	}
+	result := stock.AppendSeq([]int{31, 41}, produce)
+	_ = result
+}
 `
 	fs := token.NewFileSet()
 	file, err := parser.ParseFile(fs, "seeded_example.go", src, parser.SkipObjectResolution)
@@ -95,5 +107,19 @@ func preserveNil() {
 			t.Fatal("an unproved seed was admitted")
 		}
 		info.Types[plan.seed] = typed
+	}
+
+	// The stock Example passes an unnamed literal seed to the inferred
+	// two-argument generic call, with an explicit step greater than one.
+	d := file.Decls[3].(*ast.FuncDecl)
+	sites := c.checkedExampleIntAppendSeq(p, d)
+	if len(sites) != 1 {
+		t.Fatal("did not identify the literal-seeded direct generic call")
+	}
+	plan := sites[0]
+	if _, literal := plan.seed.(*ast.CompositeLit); !literal ||
+		[3]int64{plan.start, plan.stop, plan.step} != [3]int64{2, 8, 2} ||
+		plan.selector != genericCallee(plan.call.Fun) {
+		t.Fatalf("wrong literal seed, producer bounds or exact selector: %+v", plan)
 	}
 }
