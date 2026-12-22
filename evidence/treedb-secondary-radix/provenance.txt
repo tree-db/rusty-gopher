@@ -1,10 +1,11 @@
 Compiler source revision: 4494d75fad906a2c208b7a03b9a36b21c9f3b15e
 Compiler source tree: c8dc391072c55414e82bbea7d58baf471458d6bb
-Verifier revision: 694fc8bb5f09a5a137cc8c0a825bcfbd667a7d1a
-Verifier tree: 742fa35f7ec030cb3f584b8c1679d26d462075e6
+Verifier revision: 7af85e97ce2ea7d1371f018c8fa9af446cc17c87
+Verifier tree: 3172ad189cf44fc72d4fe98ce6f03856a784c951
 Main base: aaf659399fd2c7a29c550811c1fb917d2133b0ca
 
 Regression reproduction (Linux/amd64 Go 1.26.3 and Rust 1.93.1):
 - Prior compiler 3ddc3613's effective source bb8803bc (binary SHA256 4ac22cc83d18eb78ba4d51e434489404a4d2757452899aec8ffb04da1140b727) emitted nested and helper division cases. Generated Rust exited 101 with zero stdout in both, while stock Go printed "next" or "sorted" before the panic.
 - Prior observer from 3ddc3613 accepted identically sized and masked detached scratch and produced the original 124-row output digest. Hardened observer rejects same-shaped detachment by writing through returned scratch and observing the caller's backing.
 - Subsequent graph-global #646 revision 02ba59f7's effective source a02a8a7b (binary SHA256 24c8f358012891ce7ae32dd02fdfdeab24051b51adb88779fad6b4153d3de36f) refused two unrelated sibling groups merely because a separate function defined a byte sort. 3ddc3613 and stock Go printed 4 with the detached function present; current verified compiler restores both cases and keeps the affected nested/helper cases refused.
+- Selective key detachment at original slot 123 produced the exact original 124-case output with the prior 212754be observer. The updated observer inverts and restores the actual tag byte, and rejects the same mutant with original 123 versus expected 132. Both non-mutated profiles retain the oracle digest.

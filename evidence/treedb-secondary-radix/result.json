@@ -34,6 +34,7 @@
   "explicit_mixed_output": "a az z -2 1 7",
   "detached_stock_and_helper": "4 in Go and both Rust profiles",
   "scratch_detach_mutation": "returned scratch lost caller backing",
+  "key_detach_mutation": "slot 123 fails to change through detached key (123 vs 132)",
   "original_package_tests": "not run",
   "refusals": {
     "local": {
