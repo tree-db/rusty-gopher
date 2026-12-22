@@ -246,12 +246,13 @@ const bufioReadFromAppendRuntime = `
 impl BytesBuffer {
     pub(crate) fn append_from_string_reader(&self, reader: &StringReader) -> i64 {
         reader.0.with_mut(|src| {
-            let remaining = &src.data.bytes()[src.pos..];
-            if !remaining.is_empty() {
+            let remaining = src.remaining();
+            let n = remaining.len() as i64;
+            if n > 0 {
                 self.0.with_mut(|dst| append_buffer_bytes(dst, remaining));
-                src.pos += remaining.len();
+                src.pos += n;
             }
-            remaining.len() as i64
+            n
         })
     }
 }

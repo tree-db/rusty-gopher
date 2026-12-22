@@ -116,7 +116,7 @@ func (e Emitter) planExampleCopyStringReaders(body *ast.BlockStmt) map[*ast.Call
 					types.Identical(sel.Recv(), owner.Type()) {
 					fn, _ := sel.Obj().(*types.Func)
 					if fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "strings" &&
-						(fn.Name() == "Read" || fn.Name() == "ReadAt") {
+						(fn.Name() == "Read" || fn.Name() == "ReadAt" || e.exactStringReaderSeek(call, fn)) {
 						return true
 					}
 				}
@@ -221,20 +221,20 @@ func (e Emitter) exampleCopyStringReaderCall(n *ast.CallExpr) string {
 }
 
 // Only the capture is called under this private borrow, never Go callbacks
-// or general Writers. The admitted Read and ReadAt cannot observe prevRune.
+// or general Writers. The admitted Read, ReadAt and Seek cannot observe prevRune.
 const exampleCopyStringReaderRuntime = `
 impl StringReader {
     #[cfg(test)]
     pub(crate) fn copy_to_captured_example_stdout(&self) -> i64 {
         self.0.with_mut(|state| {
-            let remaining = &state.data.bytes()[state.pos..];
+            let remaining = state.remaining();
             if remaining.is_empty() {
                 return 0;
             }
             crate::go_example::append(remaining);
-            let n = remaining.len();
+            let n = remaining.len() as i64;
             state.pos += n;
-            n as i64
+            n
         })
     }
 }

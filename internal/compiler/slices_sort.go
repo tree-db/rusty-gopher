@@ -44,6 +44,24 @@ func standardExactSlices(p *Package, n *ast.CallExpr) *ast.Ident {
 	return sel.Sel
 }
 
+// A callback-free Equal uses only primitive integers or byte strings.
+func supportedPrimitiveSliceEqual(p *Package, n *ast.CallExpr, f *types.Func) (types.Type, types.Type) {
+	id := standardExactSlices(p, n)
+	if f == nil || f.Name() != "Equal" || id == nil || p.Info.Uses[id] != f ||
+		len(n.Args) != 2 || n.Ellipsis.IsValid() {
+		return nil, nil
+	}
+	inst, ok := p.Info.Instances[id]
+	if !ok || inst.TypeArgs.Len() != 2 {
+		return nil, nil
+	}
+	st, elem := inst.TypeArgs.At(0), inst.TypeArgs.At(1)
+	if !types.Identical(elem, types.Typ[types.String]) && !types.Identical(elem, types.Typ[types.Int]) {
+		return nil, nil
+	}
+	return st, elem
+}
+
 func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	id := standardExactSlices(e.p, n)
 	if id == nil || e.c.pkgs["slices"] != nil {
@@ -84,6 +102,17 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 		return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) +
 			"; crate::go_slices::sort_func(_g_sort_slice, crate::go_std::compare_bytes); }", true
 	}
+	if f.Name() == "Equal" {
+		st, _ := supportedPrimitiveSliceEqual(e.p, n, f)
+		if st == nil {
+			e.reject(n, "slices.Equal supports only builtin string or int elements")
+		}
+		if e.sliceType(st, n) == nil {
+			e.reject(n, "slices.Equal requires a supported slice")
+		}
+		e.c.usesSlicesEqual = true
+		return "crate::go_slices::equal(" + e.eval(n.Args[0], st) + ", " + e.eval(n.Args[1], st) + ")", true
+	}
 	localRecord := f.Name() == "SortFunc" && e.c.sortRecordCalls[n] != nil &&
 		e.c.sortRecordCalls[n] == e.sortLocalRecord(elem)
 	if !localRecord && !types.Identical(elem, types.Typ[types.String]) && !types.Identical(elem, types.Typ[types.Int]) {
@@ -94,10 +123,6 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	}
 	if e.sliceType(st, n) == nil {
 		e.reject(n, "slices."+f.Name()+" requires a supported slice")
-	}
-	if f.Name() == "Equal" {
-		e.c.usesSlicesEqual = true
-		return "crate::go_slices::equal(" + e.eval(n.Args[0], st) + ", " + e.eval(n.Args[1], st) + ")", true
 	}
 	literal, ok := ast.Unparen(n.Args[1]).(*ast.FuncLit)
 	if !ok {

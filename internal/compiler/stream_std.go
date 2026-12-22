@@ -173,7 +173,13 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 			"WriteString": "write_string", "WriteRune": "write_rune", "Len": "len"}[sig.Name()]
 	case stringReader:
 		pkg = "strings"
-		method = map[string]string{"Read": "read", "ReadAt": "read_at"}[sig.Name()]
+		method = stringReaderMethodLowering(sig)
+		if method == "seek" {
+			if !e.exactStringReaderSeek(call, sig) || !e.c.literalNumericProfile() {
+				e.reject(call, stringReaderSeekFeature+" requires the exact stock direct method on Go 1.26.3 linux/amd64 v1")
+			}
+			e.c.usesStringReaderSeek = true
+		}
 	default:
 		return "", false
 	}
@@ -276,6 +282,11 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 	if c.usesStringReader {
 		rt = append(rt, []byte(stringReaderRuntime)...)
 		provided = append(provided, "strings.NewReader (Read, ReadAt)")
+		if c.usesStringReaderSeek {
+			c.checkStringReaderSeekSources()
+			rt = append(rt, stringReaderSeekRuntime...)
+			provided = append(provided, stringReaderSeekFeature)
+		}
 		if len(c.exampleCopyStringReaders) != 0 || c.usesExampleMultiReader {
 			rt = append(rt, exampleCopyStringReaderRuntime...)
 		}
@@ -421,7 +432,26 @@ impl StringBuilder {
 const stringReaderRuntime = `
 struct StringReadState {
     data: Str,
-    pos: usize,
+    pos: i64,
+}
+
+impl StringReadState {
+    // Only convert to a slice index once the live signed position is in
+    // range. Reader.Seek may leave positions strictly beyond EOF.
+    fn remaining_offset(&self) -> Option<usize> {
+        if self.pos >= self.data.len() as i64 {
+            None
+        } else {
+            usize::try_from(self.pos).ok()
+        }
+    }
+
+    fn remaining(&self) -> &[u8] {
+        match self.remaining_offset() {
+            Some(at) => &self.data.bytes()[at..],
+            None => &[],
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -448,11 +478,13 @@ impl StringReader {
 
     pub fn read(&self, dst: Slice<u8>) -> ReadResult {
         self.0.with_mut(|s| {
-            if s.pos == s.data.len() {
+            // A valid Seek can leave the signed cursor beyond the data.
+            let bytes = s.remaining();
+            if bytes.is_empty() {
                 return (0, eof());
             }
-            let n = dst.write_prefix(&s.data.bytes()[s.pos..]);
-            s.pos += n as usize;
+            let n = dst.write_prefix(bytes);
+            s.pos += n;
             (n, None)
         })
     }
