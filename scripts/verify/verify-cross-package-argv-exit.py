@@ -71,7 +71,13 @@ import (
 
 func Run() int {
     n := len(os.Args[1:])
-    fmt.Println(os.Getenv("RG_WITNESS"), os.Getenv("RG_MISSING"))
+    var seed any = os.Getenv("RG_WITNESS")
+    switch value := seed.(type) {
+    case string:
+        fmt.Println(value, os.Getenv("RG_MISSING"))
+    default:
+        return 90
+    }
     if os.Getenv("TERM") == "dumb" || os.Getenv("NO_COLOR") != "" {
         fmt.Println("plain")
         return n + 1
@@ -158,6 +164,11 @@ def source_chain(snapshot, sources, env_witness):
     assert root.count("mod go_process_input;") == 1
     chain.append(Path("src/go_process_input.rs"))
     assert chain[-1].parts in snapshot
+    if env_witness:
+        assert body.count(b"crate::go_closed_any::ScalarAny::Str(crate::go_process_input::getenv(") == 1
+        assert root.count("pub mod go_closed_any;") == 1
+        chain.append(Path("src/go_closed_any.rs"))
+        assert chain[-1].parts in snapshot
     return chain, aliases
 
 

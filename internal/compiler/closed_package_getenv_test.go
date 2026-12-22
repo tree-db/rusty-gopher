@@ -34,7 +34,13 @@ func TestCrossPackageArgvScopedGetenvIsAnExactCall(t *testing.T) {
 import "os"
 func Run() int {
 	n := len(os.Args[1:])
-	if os.Getenv("TERM") == "dumb" || os.Getenv("NO_COLOR") != "" {
+	var term any = os.Getenv("TERM")
+	dumb := false
+	switch value := term.(type) {
+	case string:
+		dumb = value == "dumb"
+	}
+	if dumb || os.Getenv("NO_COLOR") != "" {
 		return n + 1
 	}
 	return n
@@ -54,15 +60,27 @@ func main() { os.Exit(worker.Run()) }
 		t.Fatalf("the loader lost a typed closed environment or argv site: %#v", q)
 	}
 	c.processInput = q
+	c.collectOrdinaryAnyPackages()
 	e := Emitter{c: c, p: dep}
 	var changed *ast.Ident
 	for call := range q.getenv {
-		if !strings.HasPrefix(e.processInputExpr(call), "crate::go_process_input::getenv(") {
+		raw := e.eval(call, types.Typ[types.String])
+		if !strings.HasPrefix(raw, "crate::go_process_input::getenv(") {
 			t.Fatal("did not emit a real runtime environment lookup")
 		}
 		s := call.Fun.(*ast.SelectorExpr)
 		if call.Args[0].(*ast.BasicLit).Value == "\"TERM\"" {
 			changed = s.Sel
+			want := types.Universe.Lookup("any").Type()
+			if got := e.eval(call, want); got != ordinaryAnyRustType+"::Str("+raw+")" {
+				t.Fatalf("ordinary any lost its dynamic string: %s", got)
+			}
+			c.recursiveScalarAny = true
+			got := e.eval(call, want)
+			c.recursiveScalarAny = false
+			if got != recursiveScalarAnyRustType+"::Str("+raw+")" {
+				t.Fatalf("recursive any lost its dynamic string: %s", got)
+			}
 		}
 	}
 	if changed == nil || !strings.Contains(q.runtime(), "::var_os(") ||

@@ -184,7 +184,7 @@ func processArgsRead(sel *ast.SelectorExpr, parents map[ast.Node]ast.Node) bool 
 	return true
 }
 
-func (e Emitter) processInputExpr(x ast.Expr) string {
+func (e Emitter) processInputExpr(x ast.Expr, want types.Type) string {
 	p := e.c.processInput
 	if p == nil || !e.production() || e.genericName != "" {
 		return ""
@@ -197,6 +197,16 @@ func (e Emitter) processInputExpr(x ast.Expr) string {
 		}
 	case *ast.CallExpr:
 		if p.getenv[n] {
+			// This adapter supplies a Go string. For a supported interface
+			// destination, the existing boxing helpers evaluate it once with
+			// its concrete string type before wrapping the dynamic value.
+			want = e.actualType(want)
+			if code := e.ordinaryAnyBox(x, want); code != "" {
+				return code
+			}
+			if code := e.recursiveAnyBox(x, want); code != "" {
+				return code
+			}
 			return "crate::go_process_input::getenv(" + e.eval(n.Args[0], types.Typ[types.String]) + ")"
 		}
 	}

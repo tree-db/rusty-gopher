@@ -569,6 +569,8 @@ type Compiler struct {
 	finiteValueTestRows             map[*types.Struct]bool
 	anonProduction                  map[string]bool
 	usesJSON                        bool
+	usesJSONV1Records               bool
+	jsonV1RecordExamples            map[*types.Func]*jsonV1RecordExample
 	usesSearch, usesJoin            bool
 	usesStockSearchInts             bool
 	standardSortFind                bool
@@ -2137,7 +2139,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 }
 func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) string {
 	if code := e.localClockExpr(x); code != "" { return code }
-	if code := e.processInputExpr(x); code != "" { return code }
+	if code := e.processInputExpr(x, want); code != "" { return code }
 	if leaf, ok := x.(*ast.IndexExpr); ok {
 		if read := e.privateAdjacentReads[leaf]; read != "" {
 			return read
@@ -5612,6 +5614,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
 	fn := e.p.Info.Defs[f.Name].(*types.Func)
+	if q := e.c.jsonV1RecordExamples[fn]; e.test && q != nil {
+		name := e.c.readableName(fn, f.Name.Name)
+		return "#[test]\nfn " + name + "() {\n" + e.emitJSONV1RecordExample(q, e.c.testExamples[fn]) + "}\n", false
+	}
 	if q := e.c.exampleOncePlans[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
 		return "#[test]\nfn " + name + "() {\n" + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
@@ -6143,6 +6149,7 @@ func (c *Compiler) emit() {
 	c.collectExampleTeeReaders()
 	c.collectScopedRecordSlots()
 	c.collectExampleFatalCalls()
+	c.collectJSONV1RecordExamples()
 	c.collectScannerExampleStderr()
 	c.collectTestRuneRows()
 	c.collectRuneConstructorTables()
@@ -6873,6 +6880,7 @@ func (c *Compiler) emit() {
 	c.appendByteEdits()
 	c.emitHexDecodeString(&top)
 	c.emitJSONV2Buffer(&top)
+	c.emitJSONV1RecordRuntime(&top)
 	c.emitTaggedErrorRuntime(&top)
 	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)
