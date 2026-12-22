@@ -20,6 +20,8 @@ on:
       - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
       - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
+      - 'scripts/verify/verify-stock-scalar-effect-iife.py'
+      - 'scripts/verify/verify-stock-bug355-closed-literal-callable.py'
       - 'scripts/verify/verify-stock-maps-equal.py'
       - 'scripts/verify/official-const3/**'
       - 'scripts/verify/verify-scalar-callable-factory.sh'
@@ -1020,6 +1022,82 @@ jobs:
         with:
           name: official-issue51423-library-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-issue51423-library/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged official eager scalar initialization and separate range destination
+        id: qualify_stock_scalar_effect_iife
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-scalar-effect-iife"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
+              scripts/verify/verify-stock-scalar-effect-iife.py "$compiler" "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler unavailable; no scalar effect replay attempted.' >"$evidence/blocked.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive bounded eager scalar initialization and separate range-destination receipts
+        if: ${{ !cancelled() && (steps.qualify_stock_scalar_effect_iife.outcome == 'success' || steps.qualify_stock_scalar_effect_iife.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-scalar-effect-iife-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-scalar-effect-iife/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged official bug355 closed literal callable
+        id: qualify_stock_bug355_callable
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-bug355-callable"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
+              scripts/verify/verify-stock-bug355-closed-literal-callable.py "$compiler" "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler unavailable; no bug355 replay attempted.' >"$evidence/blocked.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive bounded unchanged bug355 callable receipts
+        if: ${{ !cancelled() && (steps.qualify_stock_bug355_callable.outcome == 'success' || steps.qualify_stock_bug355_callable.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-bug355-callable-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-bug355-callable/
           retention-days: 14
           if-no-files-found: error
 

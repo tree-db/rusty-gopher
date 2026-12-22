@@ -201,6 +201,7 @@ type Compiler struct {
 	namedMapOrder      bool
 	sliceMapValueOrder bool
 
+	closedLiteralCallables *closedLiteralCallables
 	firstOrderFunctionValues bool
 	callbackLiteralRangeOrder bool
 	privateReadOnlyTestBytes map[*ast.CallExpr]bool
@@ -2946,6 +2947,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.recursiveAnyCallbackCall(n); code != "" {
 			return code
 		}
+		if p := e.c.closedLiteralCallables; p != nil {
+			if q := p.calls[n]; q != nil {
+				return e.object(q.binding, q.binding.Name()) + "()"
+			}
+		}
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
 		}
@@ -4478,10 +4484,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 	if code := e.stringMapRangeDestination(n, ret, binding); code != "" {
 		return code
 	}
+	indexed := e.planEffectfulArrayRangeDestination(n)
 	var b strings.Builder
 	var indexOnly *types.Var
 	for _, x := range []ast.Expr{n.Key, n.Value} {
-		if x == nil {
+		if x == nil || indexed != nil && x == n.Key {
 			continue
 		}
 		if _, ok := x.(*ast.Ident); !ok {
@@ -4492,6 +4499,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		}
 	}
 	bind := func(x ast.Expr, from types.Type, rhs string) {
+		if indexed != nil && x == n.Key {
+			fmt.Fprintf(&b, "let _rg_range_dst = (%s) as usize;\n%s[_rg_range_dst] = %s;\n",
+				e.emitBoundedScalarEffectIIFE(indexed.index), e.object(indexed.array, indexed.array.Name()), rhs)
+			return
+		}
 		if x == nil || x.(*ast.Ident).Name == "_" {
 			return
 		}
@@ -6135,6 +6147,7 @@ func (c *Compiler) emit() {
 	c.collectOrderedSliceFieldStores()
 	c.collectIndexedRecordSliceFields()
 	c.collectIndexedReadonlyPointers()
+	c.collectClosedLiteralCallables()
 	c.collectFirstOrderFunctionValues()
 	c.collectNamedMapOrder()
 	c.collectSliceMapValueOrder()
@@ -6540,6 +6553,14 @@ func (c *Compiler) emit() {
 							if e.flagValueWitness(vs) {
 								body.WriteString("// Go type checker verified a compile-only flag.Value witness.\n")
 								continue
+							}
+							if p := c.closedLiteralCallables; p != nil {
+								if q := p.decls[vs]; q != nil {
+									decl, symbol := e.closedLiteralCallableDecl(q)
+									body.WriteString(decl)
+									internalNames = append(internalNames, symbol)
+									continue
+								}
 							}
 							items := e.globalVarSpecs(vs)
 							for _, item := range items {
