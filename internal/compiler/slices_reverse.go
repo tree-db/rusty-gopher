@@ -79,6 +79,9 @@ func (e Emitter) stockReverseStatement(s *ast.ExprStmt) string {
 		return ""
 	}
 	call := ast.Unparen(s.X).(*ast.CallExpr)
+	// A single outer operand may contain its own sibling evaluations.
+	// Refuse unproved Go call/trap order before emitting the argument.
+	e.checkSiblingTrapOrder(call.Args, "slices.Reverse operand mixes calls with potentially trapping operands")
 	e.c.usesSliceReverse, e.c.usesSlice = true, true
 	return "(" + e.eval(call.Args[0], seq) + ").reverse_window();\n"
 }

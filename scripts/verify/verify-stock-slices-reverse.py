@@ -169,6 +169,22 @@ def verify(work, record, capture, cli, go, host, rust, direct, label, source, ra
         run_rust(work, record / profile, capture, label, profile, rust, direct, archive, frozen, paths, aliases, name)
 
 
+SIBLING_TRAP = b"""package slices_test
+
+import "slices"
+
+func choose(left int, right int, a []string) []string { return a }
+func side() int { panic("side") }
+
+func Example() {
+    z := 0
+    a := []string{"one", "two"}
+    slices.Reverse(choose(1/z, side(), a))
+    // Output:
+}
+"""
+
+
 def boundary_controls(work, record, cli, go, host, rust, direct):
     record.mkdir()
     prefix = b'package slices_test\nimport ("fmt"; "slices")\nfunc Example() {\n'
@@ -180,6 +196,7 @@ def boundary_controls(work, record, cli, go, host, rust, direct):
         "multiple-print": b'a:=[]string{"a"}; slices.Reverse(a); fmt.Println(a,a)',
         "print-expression": b'a:=[]string{"a"}; slices.Reverse(a); fmt.Println(a[:])',
         "unrelated-print": b'a:=[]string{"a"}; fmt.Println(a)',
+        "sibling-trap": None,
         "raw-byte-oracle": br'a:=[]string{"a b","","\xff"}; slices.Reverse(a); fmt.Println(a)',
     }
     for label, body in cases.items():
@@ -187,7 +204,9 @@ def boundary_controls(work, record, cli, go, host, rust, direct):
         src.mkdir()
         (src / "go.mod").write_text("module example.invalid/reverse-boundary\n\ngo 1.26.3\n")
         (src / "stock.go").write_bytes(STUB)
-        (src / "control_test.go").write_bytes((prefix.replace(b'; "slices"', b"") if label == "unrelated-print" else prefix) + body + end)
+        prologue = prefix.replace(b'; "slices"', b"") if label == "unrelated-print" else prefix
+        sample = SIBLING_TRAP if label == "sibling-trap" else prologue + body + end
+        (src / "control_test.go").write_bytes(sample)
         ev = record / label
         ev.mkdir()
         def run(key, args, cwd, env):
@@ -201,6 +220,15 @@ def boundary_controls(work, record, cli, go, host, rust, direct):
         trans = work / (label + "-rs")
         q = run("translate", [cli, "translate", "--source", src, "--package", ".", "--tests", "examples",
                               "--example-root", "Example", "--postprocess", "none", "--out", trans], work, host)
+        if label == "sibling-trap":
+            native = run("go-run", [gobin, "-test.run", "^Example$", "-test.v"], work, direct)
+            assert native.returncode != 0 and native.stderr.startswith(b"panic: side "), native.stderr
+            assert q.returncode == 2 and not trans.exists(), q.stderr
+            assert json.loads(q.stderr) == {
+                "code": "unsupported", "path": "control_test.go", "line": 11, "column": 27,
+                "detail": "slices.Reverse operand mixes calls with potentially trapping operands",
+            }
+            continue
         if label != "raw-byte-oracle":
             assert q.returncode == 2 and not trans.exists(), (label, q.stderr)
             diag = json.loads(q.stderr)
