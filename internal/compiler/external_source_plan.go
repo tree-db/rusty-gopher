@@ -37,17 +37,22 @@ type externalSourcePin struct {
 }
 
 type externalSourcePlan struct {
-	pin     externalSourcePin
-	rows    map[string]GoPackage
-	raw     map[string][]byte
-	env     []string
-	cache   string
-	receipt []byte
+	pin      externalSourcePin
+	rows     map[string]GoPackage
+	raw      map[string][]byte
+	snapshot map[string][]byte
+	env      []string
+	cache    string
+	goroot   string
+	receipt  []byte
 }
 
 var externalSourcePath = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)+$`)
 var externalSourceVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([a-z0-9.-]*)$`)
-var externalSourceFile = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*\.go$`)
+
+// The production pilot does not implement Go build selection against ZIP
+// bytes. Refuse potentially platform-specific/ignored basenames outright.
+var externalSourceFile = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*\.go$`)
 
 func externalReject(detail string) { fail(externalSourceFeature, detail) }
 
@@ -173,7 +178,70 @@ func newExternalSourcePlan(root, manifest string) *externalSourcePlan {
 	if err := json.Unmarshal(externalGo(root, env, "mod", "edit", "-json"), &module); err != nil || len(module.Replace) != 0 {
 		externalReject("Go module replacements are not admitted")
 	}
-	return &externalSourcePlan{pin: p, rows: map[string]GoPackage{}, raw: map[string][]byte{}, env: env, cache: filepath.Clean(metadata.GOMODCACHE)}
+	// The caller supplies the trusted Go executable and SDK. GOVERSION
+	// checks the supported profile; it does not authenticate SDK bytes.
+	s := &externalSourcePlan{pin: p, rows: map[string]GoPackage{}, raw: map[string][]byte{},
+		env: env, cache: filepath.Clean(metadata.GOMODCACHE), goroot: filepath.Clean(metadata.GOROOT)}
+	archive := "cache/download/" + p.Module + "/@v/" + p.Version + ".zip"
+	raw, err := externalSourceReadCache(s.cache, archive, 16<<20)
+	if err != nil {
+		externalReject("read pinned dependency zip: " + err.Error())
+	}
+	s.snapshot = externalZipFiles(raw, p)
+	names := make([]string, 0, len(s.snapshot))
+	for name := range s.snapshot {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		f, err := parser.ParseFile(token.NewFileSet(), name, s.snapshot[name], parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			externalReject("cannot parse authenticated dependency Go source")
+		}
+		externalFileCheck(f)
+	}
+	s.checkExtracted()
+	return s
+}
+
+func (s *externalSourcePlan) packageSubdir() string {
+	dir := s.pin.Module + "@" + s.pin.Version
+	if s.pin.Package != s.pin.Module {
+		dir += "/" + strings.TrimPrefix(s.pin.Package, s.pin.Module+"/")
+	}
+	return dir
+}
+
+func externalSourceExactInventory(names []string, snapshot map[string][]byte) bool {
+	if len(names) != len(snapshot) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] || snapshot[name] == nil {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
+}
+
+// Go metadata is collected from its extracted cache. Compare that surface
+// to the complete authenticated ZIP production directory before and after
+// the metadata command, without parsing or emitting any extracted bytes.
+func (s *externalSourcePlan) checkExtracted() {
+	dir := s.packageSubdir()
+	names, err := externalSourceListGo(s.cache, dir)
+	if err != nil || !externalSourceExactInventory(names, s.snapshot) {
+		externalReject("extracted dependency Go file inventory differs from authenticated archive")
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		raw, err := externalSourceReadCache(s.cache, dir+"/"+name, 8<<20)
+		if err != nil || !bytes.Equal(raw, s.snapshot[name]) {
+			externalReject("extracted dependency Go bytes differ from authenticated archive: " + name)
+		}
+	}
 }
 
 func (s *externalSourcePlan) note(row GoPackage) {
@@ -254,7 +322,11 @@ func externalZipFiles(raw []byte, pin externalSourcePin) map[string][]byte {
 			externalReject("invalid dependency module zip entry size")
 		}
 		fmt.Fprintf(outer, "%s  %s\n", externalSHA(body), f.Name)
-		if name, ok := strings.CutPrefix(f.Name, target); ok && pin.GoFiles[name] != "" {
+		if name, ok := strings.CutPrefix(f.Name, target); ok && path.Base(name) == name &&
+			strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+			if !externalSourceFile.MatchString(name) || pin.GoFiles[name] == "" {
+				externalReject("archive contains an unpinned or alternate dependency Go file: " + name)
+			}
 			if externalSHA(body) != pin.GoFiles[name] {
 				externalReject("dependency Go file pin mismatch: " + name)
 			}
@@ -271,7 +343,8 @@ func externalFileCheck(file *ast.File) {
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
 			text := comment.Text
-			if strings.Contains(text, "go:") || strings.HasPrefix(text, "//line ") || strings.HasPrefix(text, "/*line ") {
+			if strings.Contains(text, "go:") || strings.Contains(text, "+build") ||
+				strings.HasPrefix(text, "//line ") || strings.HasPrefix(text, "/*line ") {
 				externalReject("dependency source directives are not admitted")
 			}
 		}
@@ -302,16 +375,13 @@ func (s *externalSourcePlan) materialize(c *Compiler, primary *Package) {
 	if !ok || primary == nil || primary.Name != "main" || c.pkgs[s.pin.Package] != nil ||
 		row.Standard || row.Goroot || row.Name == "main" || !row.DepOnly ||
 		row.Module == nil || row.Module.Main || row.Module.Path != s.pin.Module || row.Module.Version != s.pin.Version ||
-		len(row.GoFiles) != len(s.pin.GoFiles) ||
+		!externalSourceExactInventory(row.GoFiles, s.snapshot) || len(row.IgnoredGoFiles) != 0 ||
 		len(row.CgoFiles)+len(row.SFiles)+len(row.CFiles)+len(row.CXXFiles)+len(row.MFiles)+len(row.HFiles)+len(row.FFiles)+
 			len(row.SwigFiles)+len(row.SwigCXXFiles)+len(row.SysoFiles)+len(row.EmbedFiles)+len(row.EmbedPatterns) > 0 {
 		externalReject("dependency is not the exact ordinary module package")
 	}
 	moduleDir := filepath.Join(s.cache, filepath.FromSlash(s.pin.Module+"@"+s.pin.Version))
-	packageDir := moduleDir
-	if row.ImportPath != s.pin.Module {
-		packageDir = filepath.Join(moduleDir, filepath.FromSlash(strings.TrimPrefix(row.ImportPath, s.pin.Module+"/")))
-	}
+	packageDir := filepath.Join(s.cache, filepath.FromSlash(s.packageSubdir()))
 	if rr, err := filepath.EvalSymlinks(row.Dir); err != nil || rr != packageDir ||
 		row.Dir != packageDir || row.Module.Dir != moduleDir {
 		externalReject("dependency package metadata does not identify the pinned Go module cache directory")
@@ -320,33 +390,20 @@ func (s *externalSourcePlan) materialize(c *Compiler, primary *Package) {
 		meta := s.rows[imp]
 		// The audit is intentionally limited to the stock language helpers
 		// with no extra application initializer at this pinned Go profile.
-		if imp != "cmp" && imp != "slices" || !meta.Standard || !meta.Goroot {
+		if imp != "cmp" && imp != "slices" || !meta.Standard || !meta.Goroot || meta.Module != nil ||
+			meta.Dir != filepath.Join(s.goroot, "src", imp) {
 			externalReject("dependency has an unproved import: " + imp)
 		}
 	}
-	archive := "cache/download/" + s.pin.Module + "/@v/" + s.pin.Version + ".zip"
-	raw, err := externalSourceReadCache(s.cache, archive, 16<<20)
-	if err != nil {
-		externalReject("read pinned dependency zip: " + err.Error())
-	}
-	files := externalZipFiles(raw, s.pin)
+	s.checkExtracted()
 	row.TestGoFiles, row.XTestGoFiles, row.IgnoredGoFiles = nil, nil, nil
 	p := &Package{GoPackage: row}
-	fileSeen := map[string]bool{}
 	actualImports := map[string]bool{}
 	for _, name := range row.GoFiles {
-		b := files[name]
-		if fileSeen[name] || b == nil {
-			externalReject("dependency build-selected Go file list does not match pin")
-		}
-		fileSeen[name] = true
+		b := s.snapshot[name]
 		// Use a reserved logical filename for tokens and provenance. No
 		// operation in the compiler may reread this nonexistent path.
-		rel := "@modules/" + s.pin.Module + "@" + s.pin.Version
-		if row.ImportPath != s.pin.Module {
-			rel += "/" + strings.TrimPrefix(row.ImportPath, s.pin.Module+"/")
-		}
-		fname := filepath.Join(c.root, filepath.FromSlash(rel+"/"+name))
+		fname := filepath.Join(c.root, filepath.FromSlash("@modules/"+s.packageSubdir()+"/"+name))
 		s.raw[fname] = b
 		f, err := parser.ParseFile(c.fs, fname, b, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
@@ -396,6 +453,31 @@ func externalCallee(p *Package, call *ast.CallExpr) (ast.Expr, *ast.Ident) {
 		return x, x.Sel
 	}
 	return fun, nil
+}
+
+func externalSourceRange(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	if param, ok := types.Unalias(t).(*types.TypeParam); ok {
+		bound, _ := param.Constraint().Underlying().(*types.Interface)
+		if bound == nil || bound.NumMethods() != 0 || bound.NumEmbeddeds() != 1 {
+			return false
+		}
+		union, _ := bound.EmbeddedType(0).(*types.Union)
+		if union == nil || union.Len() != 1 || !union.Term(0).Tilde() {
+			return false
+		}
+		_, isMap := union.Term(0).Type().Underlying().(*types.Map)
+		return isMap
+	}
+	switch actual := t.Underlying().(type) {
+	case *types.Array, *types.Slice, *types.Map:
+		return true
+	case *types.Basic:
+		return actual.Info()&(types.IsInteger|types.IsString) != 0
+	}
+	return false
 }
 
 func (s *externalSourcePlan) retain(c *Compiler) {
@@ -480,11 +562,21 @@ func (s *externalSourcePlan) retain(c *Compiler) {
 	}
 	for i := 0; i < len(todo); i++ {
 		f := decls[todo[i]]
+		ast.Inspect(f.Type, func(node ast.Node) bool {
+			if ch, ok := node.(*ast.ChanType); ok {
+				c.bad(ch.Pos(), externalSourceFeature, "dependency channels are not admitted")
+			}
+			return true
+		})
 		direct := map[*ast.Ident]bool{}
 		ast.Inspect(f.Body, func(node ast.Node) bool {
 			switch x := node.(type) {
-			case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.TypeAssertExpr:
+			case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.TypeAssertExpr, *ast.ChanType:
 				c.bad(node.Pos(), externalSourceFeature, "unsupported dependency closure operation")
+			case *ast.RangeStmt:
+				if !externalSourceRange(owner.Info.TypeOf(x.X)) {
+					c.bad(x.Pos(), externalSourceFeature, "dependency range requires a checked non-channel, non-callback collection")
+				}
 			case *ast.UnaryExpr:
 				if x.Op == token.ARROW {
 					c.bad(x.Pos(), externalSourceFeature, "dependency channel receive is not admitted")
@@ -496,7 +588,10 @@ func (s *externalSourcePlan) retain(c *Compiler) {
 				_, id := externalCallee(owner, x)
 				switch fn := owner.Info.Uses[id].(type) {
 				case *types.Builtin:
-					// Builtins still face their ordinary semantic lowering.
+					if fn == types.Universe.Lookup("close") {
+						c.bad(x.Pos(), externalSourceFeature, "dependency channels are not admitted")
+					}
+					// Other builtins still face their ordinary semantic lowering.
 				case *types.Func:
 					if fn.Pkg() == owner.Type && decls[fn.Origin()] != nil {
 						add(fn)
@@ -551,11 +646,13 @@ func (s *externalSourcePlan) retain(c *Compiler) {
 	sort.Strings(retained)
 	sort.Strings(unavailable)
 	data, err := json.MarshalIndent(struct {
-		Schema      string            `json:"schema"`
-		Pin         externalSourcePin `json:"pin"`
-		Retained    []string          `json:"retained_declarations"`
-		Unavailable []string          `json:"unavailable_declarations"`
-	}{"go2rust-external-source/v1", s.pin, retained, unavailable}, "", "  ")
+		Schema         string            `json:"schema"`
+		Pin            externalSourcePin `json:"pin"`
+		Retained       []string          `json:"retained_declarations"`
+		Unavailable    []string          `json:"unavailable_declarations"`
+		ToolchainTrust string            `json:"toolchain_trust"`
+	}{"go2rust-external-source/v1", s.pin, retained, unavailable,
+		"caller-trusted Go 1.26.3 SDK, linux/amd64/v1; authenticated module archive, not SDK bytes"}, "", "  ")
 	if err != nil {
 		externalReject("cannot encode checked dependency source receipt")
 	}

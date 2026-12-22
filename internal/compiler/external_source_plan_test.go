@@ -3,7 +3,10 @@ package compiler
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -99,6 +102,7 @@ func TestExternalSourceTypedClosure(t *testing.T) {
 		{"dynamic reached body", `func f() string { return selected.Dynamic(func(s string) string { return s }) }`, "dynamic dependency calls"},
 		{"stock function value", `func f() int { return selected.StockValue() }`, "dependency function values"},
 		{"forwarded function value", `func f() func(int,int) int { return selected.Forward(func(a,b int) int { return a }) }`, "dependency function values"},
+		{"channel range", `func f() { selected.ChannelRange() }`, "dependency range requires"},
 		{"different package object", `func f() string { return selected.Ordered("x") }`, "one canonical Go package"},
 	} {
 		t.Run(x.name, func(t *testing.T) {
@@ -111,7 +115,8 @@ func Ordered[T ~string](x T) T { return Leaf(x) }
 func Other() int { return cmp.Compare(1,2) }
 func Dynamic(f func(string) string) string { return f("x") }
 func Forward(f func(int,int) int) func(int,int) int { return f }
-func StockValue() int { _ = Forward(cmp.Compare); return 1 }`
+func StockValue() int { _ = Forward(cmp.Compare); return 1 }
+func ChannelRange() { for range make(chan int) {} }`
 			deps := externalTestImporter{"cmp": cmp.Type}
 			owner := externalTestPackage(t, fset, dep, src, deps)
 			tp := owner.Type
@@ -133,7 +138,7 @@ func StockValue() int { _ = Forward(cmp.Compare); return 1 }`
 			if err := json.Unmarshal(plan.receipt, &got); err != nil {
 				t.Fatal(err)
 			}
-			if strings.Join(got.Retained, ",") != "Leaf,Ordered" || strings.Join(got.Unavailable, ",") != "Dynamic,Forward,Other,StockValue" ||
+			if strings.Join(got.Retained, ",") != "Leaf,Ordered" || strings.Join(got.Unavailable, ",") != "ChannelRange,Dynamic,Forward,Other,StockValue" ||
 				len(owner.Files[0].Decls) != 3 || owner.Type.Scope().Lookup("Other") == nil {
 				t.Fatalf("unexpected source projection or lost original type check: %s", plan.receipt)
 			}
@@ -147,6 +152,7 @@ func TestExternalSourceNoSideEffects(t *testing.T) {
 		"func init() {}":   "init",
 		"import _ \"cmp\"": "side-effect",
 		"//go:linkname thing elsewhere\nfunc thing() {}": "directives",
+		"// +build linux\n\nfunc simple() {}":            "directives",
 	} {
 		t.Run(want, func(t *testing.T) {
 			file, err := parser.ParseFile(token.NewFileSet(), "donor.go", "package donor\n"+text, parser.ParseComments)
@@ -154,6 +160,67 @@ func TestExternalSourceNoSideEffects(t *testing.T) {
 				t.Fatal(err)
 			}
 			externalMustRefuse(t, want, func() { externalFileCheck(file) })
+		})
+	}
+}
+
+func TestExternalSourceCompleteArchiveInventory(t *testing.T) {
+	const module = "test.invalid/leaf"
+	const version = "v1.2.3"
+	files := map[string][]byte{
+		"first.go":         []byte("package leaf\nfunc First() {}\n"),
+		"second.go":        []byte("package leaf\nfunc Second() {}\n"),
+		"ordinary_test.go": []byte("package leaf\n"),
+	}
+	for _, tc := range []struct {
+		name, exclude, alternate, want string
+	}{
+		{"complete production inventory", "", "", ""},
+		{"missing ordinary archive file pin", "second.go", "", "unpinned or alternate"},
+		{"ambiguous platform filename", "", "second_linux.go", "unpinned or alternate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b bytes.Buffer
+			z := zip.NewWriter(&b)
+			list := []string{"first.go", "ordinary_test.go", "second.go"}
+			if tc.alternate != "" {
+				list[2] = tc.alternate
+			}
+			digest := sha256.New()
+			pin := externalSourcePin{Package: module, Module: module, Version: version, GoFiles: map[string]string{}}
+			for _, name := range list {
+				raw := files[name]
+				if name == tc.alternate {
+					raw = files["second.go"]
+				}
+				entry := module + "@" + version + "/" + name
+				f, err := z.Create(entry)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.Write(raw); err != nil {
+					t.Fatal(err)
+				}
+				fmt.Fprintf(digest, "%s  %s\n", externalSHA(raw), entry)
+				if !strings.HasSuffix(name, "_test.go") && name != tc.exclude {
+					pin.GoFiles[name] = externalSHA(raw)
+				}
+			}
+			if err := z.Close(); err != nil {
+				t.Fatal(err)
+			}
+			pin.Sum = "h1:" + base64.StdEncoding.EncodeToString(digest.Sum(nil))
+			run := func() {
+				got := externalZipFiles(b.Bytes(), pin)
+				if !externalSourceExactInventory([]string{"first.go", "second.go"}, got) {
+					t.Fatalf("unexpected ZIP production set: %v", got)
+				}
+			}
+			if tc.want != "" {
+				externalMustRefuse(t, tc.want, run)
+			} else {
+				run()
+			}
 		})
 	}
 }
