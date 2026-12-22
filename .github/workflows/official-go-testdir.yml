@@ -2,6 +2,8 @@ name: Official Go testdir coverage
 on:
   pull_request:
     paths:
+      - '.github/actions/toolchain/action.yml'
+      - 'go.mod'
       - 'audits/go-testdir-run/**'
       - 'audits/official-go/cohorts/value-semantics.*'
       - 'internal/compiler/**'
