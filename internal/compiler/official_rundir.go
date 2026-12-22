@@ -18,9 +18,13 @@ import (
 	"strings"
 )
 
-// These are bytes from Go 1.26.3 test/typeparam, not ordinary module source.
+// These are pinned Go 1.26.3 testdir bytes, not ordinary module source.
 // The rundir harness gives each non-command archive the path test/<first-file-stem>.
 var officialRundirCases = map[string][][]rundirFile{
+	"ddd2": {
+		{{"ddd2.go", "ddd", "test/ddd2", "41e9feb988affe17fabda3c9d369e0c3297a1b3319c30d9db75de15edfc17f40"}},
+		{{"ddd3.go", "main", "main", "a05faec25cf2c671e3240c0692768e9b5480ffc0929d53e6d4cdf326b59f3752"}},
+	},
 	"issue31636": {
 		{{"a.go", "a", "test/a", "77a099a8307a81584e13f52a6c90650c8356ecfd003074e0be32bf65421917a9"}},
 		{{"b.go", "b", "test/b", "347572cb0d67215bccbbccaf6a718f50f0f7fa02a1e2daa277db5f624bc8b792"}},
@@ -134,7 +138,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select aliasimp, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, issue51423, mapimp, minimp, valimp, or structinit")
+		fail("official-rundir", "select aliasimp, ddd2, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, issue51423, mapimp, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -164,6 +168,8 @@ func loadOfficialRundir(src, name string) *Compiler {
 	subdir := "typeparam"
 	if name == "issue31636" {
 		subdir = "fixedbugs"
+	} else if name == "ddd2" {
+		subdir = "" // this unchanged rundir is a top-level Go testdir case
 	}
 	original, err := filepath.EvalSymlinks(filepath.Join(goRoot, "test", subdir))
 	if err != nil || original != root {
@@ -172,6 +178,9 @@ func loadOfficialRundir(src, name string) *Compiler {
 	driver := "a9479d7c22dbe82085d58f275f1d94aa1b9caab62b8d5507762a10a3696a4e4b"
 	if name == "issue50552" {
 		driver = "47539505b1fa7ea4cfd08d3f136b171789b21b05948e41bb74f8184ce84a6219"
+	}
+	if name == "ddd2" {
+		driver = "b24df2fcc3aa96d0b87510dd5648a90adeba42e1fdaa2ad7ccc414f94cdef3c0"
 	}
 	rootPackage := "main"
 	if name == "issue51423" {

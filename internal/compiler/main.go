@@ -212,6 +212,8 @@ type Compiler struct {
 	usesFlatRecordSliceDeepEqual              bool
 	usesByteSliceDeepEqual                    bool
 	usesConcreteIntDeepEqual                 bool
+	stockReflectMetadata bool
+	directStructMetadata *directStructMetadata
 	usesIntSliceTestEqual                     bool
 	localIntMatrixTestEqual                   map[*ast.CallExpr]bool
 	usesLocalIntMatrixTestEqual               bool
@@ -803,7 +805,7 @@ func Run() (exit int) {
 	})
 	f.Func("test-file", "active same-package _test.go basename, repeat with --tests unit or named-unit", func(s string) error { testFiles = append(testFiles, s); return nil })
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
-	officialRundir := f.String("official-rundir", "", "translate a pinned Go 1.26.3 test/typeparam rundir case")
+	officialRundir := f.String("official-rundir", "", "translate a pinned Go 1.26.3 testdir package graph")
 	var entryFile string
 	f.Func("entry-file", "one explicit command Go file relative to the module root; tests omitted", func(path string) error {
 		if path == "" || entryFile != "" {
@@ -1244,6 +1246,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 				c.standardSortFind = true
 			case "fmt":
 				c.standardFmtErrors = true
+			case "reflect":
+				c.stockReflectMetadata = true
 			case "bufio":
 				c.stockScannerBufio = true
 			case "io":
@@ -2224,6 +2228,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	}
 	if v := info.Types[x]; v.Value != nil {
 		return e.constantAt(v, x, want, style)
+	}
+	if code := e.emitDirectStructMetadata(x); code != "" {
+		return code
 	}
 	if e.arraySlotVar(x) != nil {
 		e.reject(x, "sliced array slot requires an index or slice view")
@@ -5192,6 +5199,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if ok && g.Tok == token.CONST {
 			return ""
 		}
+		if ok && e.genericName == "" && e.c.directStructMetadata != nil && e.c.directStructMetadata.decls[g] {
+			return ""
+		}
 		if ok && g.Tok == token.TYPE && (e.closedLocalTypeDefs(g) || e.lexicalIntegerTypeDecl(g)) {
 			return ""
 		}
@@ -6118,6 +6128,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectDirectStructMetadata()
 	c.collectExampleMapsEqual()
 	c.collectScalarPointerTestRows()
 	c.collectOrderedIntSliceIndexCalls()
@@ -6469,6 +6480,9 @@ func (c *Compiler) emit() {
 								continue
 							}
 							if c.stockArithmetic.aliasImport(f, im) {
+								continue
+							}
+							if c.directStructMetadata != nil && c.directStructMetadata.imports[im] {
 								continue
 							}
 							v := strings.Trim(im.Path.Value, "\"")
