@@ -195,12 +195,14 @@ type Compiler struct {
 	usesBorrowedParseHex bool
 
 	localPrivateRecordTypes map[*types.Named]bool
+	lexicalOwnedRecords map[*ast.FuncDecl]*lexicalOwnedRecordPlan
 	localTestBufferReads  map[*ast.CallExpr]bool
 	localTestBufferEquals map[*ast.CallExpr]bool
 
 	namedMapOrder      bool
 	sliceMapValueOrder bool
 
+	closedLiteralCallables *closedLiteralCallables
 	firstOrderFunctionValues bool
 	callbackLiteralRangeOrder bool
 	privateReadOnlyTestBytes map[*ast.CallExpr]bool
@@ -491,6 +493,7 @@ type Compiler struct {
 	readAtLeastCallees   map[*types.Func]bool
 	usesNativeBufio      bool
 	usesBufferedReadRune bool
+	usesBufferedAvailableBuffer bool
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
 	usesScannerFinalDelimiter bool
@@ -542,10 +545,12 @@ type Compiler struct {
 	exampleSectionReaderCopies map[*ast.CallExpr]bool
 	exampleSectionReaderSeeks map[*ast.CallExpr]int64
 	usesExampleSectionReaderCopy bool
+	usesExamplePipe bool
 	usesExampleSectionReaderSeek bool
 	usesArrayFields      bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
+	usesDecimalAppendInt bool
 	usesItoa, itoaOrder  bool
 	usesStd              bool
 	usesByteIndexByte    bool
@@ -683,6 +688,7 @@ type Compiler struct {
 	usesExternalBenchmarks bool
 	testExamples           map[*types.Func]testExample
 	exampleOncePlans       map[*types.Func]*exampleOncePlan
+	examplePipes           map[*types.Func]*examplePipePlan
 	exampleOnceFiles       map[*ast.File]bool
 	stdoutExampleSelection bool
 	omittedUnitHarness     map[string]bool
@@ -1550,9 +1556,12 @@ type Emitter struct {
 	ownedBufferCalls map[*ast.CallExpr]ownedBufferCall
 	arraySlots       map[*types.Var]bool
 	localEmptyRecords *localEmptyRecordArrays
+	ownedLexicalRecords *lexicalOwnedRecordPlan
 	lexicalIntegerTypes map[*types.Named]bool
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
+	closedLocalCallableSlots *closedLocalCallableSlots
+	liveStoredClosureInputs map[*types.Var][]*types.Var
 	immediateFreshInterfaceCalls map[*ast.CallExpr]*freshInterfaceIIFECall
 	effectfulByteCase *effectfulByteCaseIIFE
 	formatReporters  map[*types.Var]formatReporter
@@ -1892,6 +1901,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if r, ok := t.(*types.Struct); ok {
 		return e.anonRecord(r, n)
 	}
+	if q := e.lexicalOwnedRecord(t); q != nil {
+		return q.name
+	}
 	if local, _ := e.localTestRecord(t); local != nil {
 		return localTestRecordName(local)
 	}
@@ -1915,7 +1927,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 func (e Emitter) readValue(t types.Type, n ast.Node, v string) string {
 	r := e.valueType(t, n)
 	local, _ := e.localTestRecord(t)
-	if local != nil || r == "String" || r == e.errorType() || strings.HasPrefix(r, "crate::") || strings.HasPrefix(r, "[") {
+	if local != nil || e.lexicalOwnedRecord(t) != nil || r == "String" || r == e.errorType() || strings.HasPrefix(r, "crate::") || strings.HasPrefix(r, "[") {
 		return "(" + v + ").clone()"
 	}
 	return v
@@ -2940,6 +2952,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if out:=e.closedProjectedMethodCall(n);out!="" {return out}
+		if p := e.closedLocalCallableSlots; p != nil && p.calls[n] != nil {
+			return e.emitLocalCallableInvoke(p.calls[n])
+		}
 		if code := e.immediateScalarResult(n); code != "" {
 			return code
 		}
@@ -2974,6 +2989,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if code := e.recursiveAnyCallbackCall(n); code != "" {
 			return code
+		}
+		if p := e.c.closedLiteralCallables; p != nil {
+			if q := p.calls[n]; q != nil {
+				return e.object(q.binding, q.binding.Name()) + "()"
+			}
 		}
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
@@ -3187,6 +3207,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						continue
 					}
 					args = append(args, e.eval(a, p.Type()))
+				}
+				for _, input := range e.liveStoredClosureInputs[v] {
+					args = append(args, e.object(input, input.Name()))
 				}
 				return name(v.Name()) + "(" + strings.Join(args, ", ") + ")"
 			}
@@ -3714,6 +3737,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					case "encoding/json.Valid":
 						adapter = "valid_json"
 						e.c.usesJSON = true
+					case "strconv.AppendInt":
+						return e.emitDecimalAppendInt(n)
 					case "strconv.FormatInt":
 						return e.formatInt10(n, sel, pkg.Imported())
 					case "strconv.Itoa":
@@ -4522,10 +4547,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 	if code := e.stringMapRangeDestination(n, ret, binding); code != "" {
 		return code
 	}
+	indexed := e.planEffectfulArrayRangeDestination(n)
 	var b strings.Builder
 	var indexOnly *types.Var
 	for _, x := range []ast.Expr{n.Key, n.Value} {
-		if x == nil {
+		if x == nil || indexed != nil && x == n.Key {
 			continue
 		}
 		if _, ok := x.(*ast.Ident); !ok {
@@ -4536,6 +4562,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		}
 	}
 	bind := func(x ast.Expr, from types.Type, rhs string) {
+		if indexed != nil && x == n.Key {
+			fmt.Fprintf(&b, "let _rg_range_dst = (%s) as usize;\n%s[_rg_range_dst] = %s;\n",
+				e.emitBoundedScalarEffectIIFE(indexed.index), e.object(indexed.array, indexed.array.Name()), rhs)
+			return
+		}
 		if x == nil || x.(*ast.Ident).Name == "_" {
 			return
 		}
@@ -4945,6 +4976,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if p := e.closedLocalCallableSlots; p != nil {
+			if q := p.stores[n]; q.slot != nil {
+				return e.emitLocalCallableStore(n, q)
+			}
+		}
 		if out := e.emitJSONV2DynamicBinding(n); out != "" {
 			return out
 		}
@@ -5211,6 +5247,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if ok && g.Tok == token.CONST {
 			return ""
 		}
+		if ok && g.Tok == token.TYPE {
+			if code := e.lexicalOwnedDecl(g); code != "" {
+				return code
+			}
+		}
 		if ok && g.Tok == token.TYPE && (e.closedLocalTypeDefs(g) || e.lexicalIntegerTypeDecl(g)) {
 			return ""
 		}
@@ -5226,6 +5267,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var b strings.Builder
 		for _, raw := range g.Specs {
 			v := raw.(*ast.ValueSpec)
+			if p := e.closedLocalCallableSlots; p != nil && p.decls[v] != nil {
+				b.WriteString(e.emitLocalCallableDecl(p.decls[v]))
+				continue
+			}
 			if decl := e.localZeroArrayViewDecl(v); decl != "" {
 				b.WriteString(decl)
 				continue
@@ -5629,6 +5674,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		name := e.c.readableName(fn, f.Name.Name)
 		return "#[test]\nfn " + name + "() {\n" + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
 	}
+	if q := e.c.examplePipes[fn]; e.test && q != nil {
+		name := e.c.readableName(fn, f.Name.Name)
+		return "#[test]\nfn " + name + "() {\n" + e.emitExamplePipe(q, e.c.testExamples[fn]) + "}\n", false
+	}
 	sig := fn.Type().(*types.Signature)
 	if e.production() && e.genericName == "" && sig.Recv() != nil {
 		if n := e.nominalSlice(types.Unalias(sig.Recv().Type())); n != nil &&
@@ -5675,6 +5724,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	e.arraySlots = e.findArraySlots(f, sig)
 	e.localEmptyRecords = e.planLocalEmptyRecordArrays(f.Body)
+	e.ownedLexicalRecords = nil
+	if e.production() && e.genericName == "" {
+		e.ownedLexicalRecords = e.c.lexicalOwnedRecords[f]
+	}
 	e.stableStringIndexes = e.planStableLocalStringIndexes(f.Body)
 	e.endianTemps = nil
 	if len(e.arraySlots) != 0 && e.c.pkgs["encoding/binary"] == nil {
@@ -5710,6 +5763,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.scannerDelimiters = e.planScannerDelimiters(f.Body)
+	e.closedLocalCallableSlots = nil
+	if namedResultDefer == nil {
+		e.closedLocalCallableSlots = e.planClosedLocalCallableSlots(f)
+	}
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && (e.rootUsesHelper(f) || e.c.branchGenericOrder)
 	if isTest {
@@ -6121,6 +6178,7 @@ func (c *Compiler) emit() {
 	c.collectOrdinarySliceSprintf()
 	c.collectTerminalIntegerPanics()
 	c.collectImmediateScalarStringPanics()
+	c.collectLexicalOwnedRecords()
 	c.collectImmediateScalarVoidOrder()
 	c.collectLocalEmptyRecordArrayOrder()
 	c.collectHexDecodeStrings()
@@ -6191,6 +6249,7 @@ func (c *Compiler) emit() {
 	c.collectOrderedSliceFieldStores()
 	c.collectIndexedRecordSliceFields()
 	c.collectIndexedReadonlyPointers()
+	c.collectClosedLiteralCallables()
 	c.collectFirstOrderFunctionValues()
 	c.collectNamedMapOrder()
 	c.collectSliceMapValueOrder()
@@ -6607,6 +6666,14 @@ func (c *Compiler) emit() {
 							if e.flagValueWitness(vs) {
 								body.WriteString("// Go type checker verified a compile-only flag.Value witness.\n")
 								continue
+							}
+							if p := c.closedLiteralCallables; p != nil {
+								if q := p.decls[vs]; q != nil {
+									decl, symbol := e.closedLiteralCallableDecl(q)
+									body.WriteString(decl)
+									internalNames = append(internalNames, symbol)
+									continue
+								}
 							}
 							items := e.globalVarSpecs(vs)
 							for _, item := range items {
@@ -7211,6 +7278,10 @@ func (c *Compiler) emit() {
 				ts += projectedTestBytesRuntime
 				break
 			}
+		}
+		if c.usesDecimalAppendInt {
+			c.checkDecimalAppendIntSource()
+			ts += decimalAppendIntRuntime
 		}
 		c.files["src/go_slice.rs"] = []byte(ts)
 	}
