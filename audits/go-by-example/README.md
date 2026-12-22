@@ -83,17 +83,22 @@ their own admission and oracle, not blanket output normalization. If only
 the existing materialized 85-lesson corpus is available, use
 `--pinned-snapshot`: the runner compares the full Go file inventory and
 selected Git blob IDs to the pinned index instead of asserting the local
-directory is a Git commit. File
-Paths only exercises lexical operations on strings. Each case builds the
-original Go reference, removes its isolated source copies and then checks
-native Rust with no Go on PATH. No compiler is rebuilt, and the Go reference
+directory is a Git commit. The snapshot must also include the selected
+packages' assets listed in `auxiliary-index.json`, if any. File Paths only
+exercises lexical operations on strings; Embed Directive consumes original
+build-time assets, not native filesystem inputs at runtime. Each case builds
+the original Go reference, removes its isolated source and asset copies,
+and checks native Rust with no Go on PATH. No compiler is rebuilt; the Go
+reference
 build uses a dry preflight to refuse dependency compilation; point
 `GOCACHE` at a suitably warmed cache, or explicitly pass an existing trusted
 local read-through command via `RG_GBE_BATCH_GOCACHEPROG`. No toolchain or
 package downloads are needed.
 
 Output is `results.jsonl`, `summary.json`, and raw go/debug/release stdout
-and stderr under `transcripts/`. Generated source hashes are recorded when
+and stderr under `transcripts/`. Batch receipts also record the selected
+auxiliary asset Git blob IDs and SHA-256 digests. Generated source hashes
+are recorded when
 native validation is reached; use `--retain-generated` to keep the complete
 emitted Rust crates too. Temporary builds are removed before the next
 lesson. This command checks whole-lesson behavior, not every variant of
