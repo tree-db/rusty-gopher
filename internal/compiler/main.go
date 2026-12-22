@@ -492,6 +492,7 @@ type Compiler struct {
 	usesLocalSortExtension bool
 	stringsCompareOrder bool
 	usesOrderedSort      bool
+	usesStockSortInts bool
 	usesSlicesEqual      bool
 	usesSlicesPredicate  bool
 	slicesDeleteFuncCalls map[*ast.CallExpr]*types.Slice
@@ -3486,6 +3487,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return e.sortStable(n)
 					case "sort.Sort", "sort.IsSorted":
 						return e.sortInterface(n, sel.Sel.Name)
+					case "sort.Ints":
+						return e.emitStockSortInts(n, pkg.Imported())
 					case "sort.Search":
 						if len(n.Args) != 2 {
 							e.reject(n, "sort.Search requires length and inline predicate")
