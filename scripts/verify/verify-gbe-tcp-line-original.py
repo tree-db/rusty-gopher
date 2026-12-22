@@ -10,11 +10,13 @@ import os
 from pathlib import Path
 import re
 import runpy
+import selectors
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 
 PIN = "0383d41ee84bd75e07cd5603944af1613477f421"
@@ -27,6 +29,8 @@ MOD = ("module " + MODULE + "\n\ngo 1.26.3\n").encode("ascii")
 HERE = Path(__file__).resolve().parent
 DRIVER = HERE / "tcp_line_private_wire.py"
 REQUIRED = {"go_logging", "go_slice", "go_std", "go_string", "go_tcp_line"}
+BUILD_LOG_LIMIT = 128 * 1024
+CARGO_JSON_LIMIT = 2 * 1024 * 1024
 
 
 def demand(ok, explanation):
@@ -45,6 +49,72 @@ def git(directory, *args):
 
 def save(path, datum):
     path.write_text(json.dumps(datum, sort_keys=True, indent=2) + "\n", encoding="ascii")
+
+
+def run(name, args, directory, env, receipt, timeout, *, stdout_limit=BUILD_LOG_LIMIT):
+    """Keep complete build logs or a bounded receipt for an aborted command."""
+    limits = {"stdout": stdout_limit, "stderr": BUILD_LOG_LIMIT}
+    raw = {stream: bytearray() for stream in limits}
+    process = None
+    status = "not-started"
+    try:
+        # This is an owned build command, not the private-loopback listener.
+        process = subprocess.Popen(args, cwd=directory, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   start_new_session=True, bufsize=0)
+        status = "capture-error"
+        deadline = time.monotonic() + timeout
+        with selectors.DefaultSelector() as selector:
+            for stream in limits:
+                pipe = getattr(process, stream)
+                os.set_blocking(pipe.fileno(), False)
+                selector.register(pipe, selectors.EVENT_READ, stream)
+            while selector.get_map():
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(args, timeout)
+                for key, _ in selector.select(left):
+                    stream = key.data
+                    remaining = limits[stream] - len(raw[stream])
+                    try:
+                        chunk = os.read(key.fd, min(64 * 1024, remaining + 1))
+                    except BlockingIOError:
+                        continue
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        continue
+                    raw[stream].extend(chunk[:remaining])
+                    if len(chunk) > remaining:
+                        status = "overflow:" + stream
+                        raise SystemExit(f"{name}: {stream} exceeded {limits[stream]} bytes "
+                                         "(saved bounded stdout/stderr/status)")
+        status = str(process.wait(timeout=max(0.0, deadline - time.monotonic())))
+    except subprocess.TimeoutExpired as exc:
+        status = "124"
+        raise SystemExit(f"{name}: timed out after {timeout}s (saved bounded stdout/stderr/status)") from exc
+    finally:
+        try:
+            if process is not None:
+                try:
+                    if process.returncode is None:
+                        # Don't poll/reap before signalling the owned process group.
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        try:
+                            process.wait(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            print(f"{name}: killed build group did not reap within 3s", file=sys.stderr)
+                finally:
+                    process.stdout.close()
+                    process.stderr.close()
+        finally:
+            for stream, data in raw.items():
+                (receipt / (name + "." + stream)).write_bytes(data)
+            (receipt / (name + ".status")).write_text(status + "\n", encoding="ascii")
+    demand(status == "0", f"{name} failed (saved bounded stdout/stderr/status)")
+    return subprocess.CompletedProcess(args, process.returncode, bytes(raw["stdout"]), bytes(raw["stderr"]))
 
 
 def chain(frozen):
@@ -152,7 +222,7 @@ def main():
     proof = runpy.run_path(str(HERE / "retain-json-v2-record-decode.py"))
     isolated = runpy.run_path(str(HERE / "loopback_netns.py"))
     wire_module = runpy.run_path(str(DRIVER))
-    run, read_named = command["run"], proof["read_named"]
+    read_named = proof["read_named"]
     h, t = (git(repo, "rev-parse", revision).decode().strip() for revision in ("HEAD", "HEAD^{tree}"))
     demand(not os.environ.get("GITHUB_SHA") or os.environ["GITHUB_SHA"] == h, "compiler checkout differs")
     demand(git(upstream, "rev-parse", "HEAD").decode().strip() == PIN and
@@ -230,7 +300,7 @@ def main():
             try:
                 build = run(tag + "-build", [cargo, "build", "--locked", "--offline", "--message-format=json",
                                              "--bin", "go2rust-output", *(["--release"] if tag == "release" else [])],
-                            clone, rust_env, out, 150)
+                            clone, rust_env, out, 150, stdout_limit=CARGO_JSON_LIMIT)
             finally:
                 recheck()
             preflight = command["preflight_link_inputs"](
