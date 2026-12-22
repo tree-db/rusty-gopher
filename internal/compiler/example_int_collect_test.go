@@ -30,6 +30,11 @@ func observe() {
 	values := stock.Collect(stepper)
 	fmt.Println(values)
 }
+
+func ordinary() {
+	add := func(v int) int { return v + 1 }
+	fmt.Println(add(2))
+}
 `
 	for _, tc := range []struct {
 		name, old, new    string
@@ -66,7 +71,8 @@ func observe() {
 			}
 			p := &Package{Type: pkg, Info: info, Files: []*ast.File{file}}
 			c := &Compiler{fs: fs, pkgs: map[string]*Package{pkg.Path(): p}, standardOrderedSlices: true}
-			d := file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
+			d := file.Decls[len(file.Decls)-2].(*ast.FuncDecl)
+			ordinary := file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
 			plan := c.checkedExampleIntCollect(p, d)
 			if (plan != nil) != tc.want {
 				t.Fatalf("typed scope admitted=%v, want %v", plan != nil, tc.want)
@@ -80,6 +86,12 @@ func observe() {
 			}
 			c.exampleIntCollectBindings = map[*ast.AssignStmt]*exampleIntCollectPlan{plan.producer: plan, plan.result: plan}
 			e := Emitter{c: c, p: p, example: true}
+			if got := len(e.findClosures(d)); got != 0 {
+				t.Fatalf("a consumed literal must not enter ordinary closure planning: got %d", got)
+			}
+			if got := len(e.findClosures(ordinary)); got != 1 {
+				t.Fatalf("an unrelated direct inline closure must still be planned: got %d", got)
+			}
 			if got := e.emitExampleIntCollect(plan.producer); !strings.HasPrefix(got, "// Closed local") {
 				t.Fatal("producer reified instead of removed at its known binding")
 			}
