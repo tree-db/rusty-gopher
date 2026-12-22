@@ -1,6 +1,6 @@
 {
   "upstream": "3e2e07c9f90c9d5b360c0f7ece75107b1ec13171",
-  "compiler_sha256": "4ac22cc83d18eb78ba4d51e434489404a4d2757452899aec8ffb04da1140b727",
+  "compiler_sha256": "24c8f358012891ce7ae32dd02fdfdeab24051b51adb88779fad6b4153d3de36f",
   "files": {
     "collections/planner_radix_sort.go": "0e93d47b4e097de2831f4f6cd812c0867cbdbc54",
     "go.mod": "640dbb401acefd1b2e25eeb6eabc5b65999ee06d",
@@ -32,6 +32,7 @@
     ]
   },
   "explicit_mixed_output": "a az z -2 1 7",
+  "scratch_detach_mutation": "returned scratch lost caller backing",
   "original_package_tests": "not run",
   "refusals": {
     "local": {
@@ -61,6 +62,29 @@
       "line": 11,
       "column": 2,
       "detail": "slices.SortFunc supports only builtin string or int elements or a checked lexical flat record"
+    }
+  },
+  "order_refusals": {
+    "order-inline": {
+      "code": "unsupported",
+      "path": "main.go",
+      "line": 16,
+      "column": 27,
+      "detail": "byte-slice SortFunc graph mixes calls with potentially trapping operands"
+    },
+    "order-divide": {
+      "code": "unsupported",
+      "path": "main.go",
+      "line": 15,
+      "column": 39,
+      "detail": "byte-slice SortFunc graph mixes calls with potentially trapping operands"
+    },
+    "order-helper-divide": {
+      "code": "unsupported",
+      "path": "main.go",
+      "line": 13,
+      "column": 12,
+      "detail": "byte-slice SortFunc graph mixes calls with potentially trapping operands"
     }
   }
 }

@@ -1,3 +1,7 @@
-Compiler/verifier revision: bb8803bc3991d0d781ba9c0accf44986298c84bd
-Compiler/verifier tree: 27ed5c5dc4e399e33488a9972bf25f7dffa2776f
+Compiler/verifier revision: a02a8a7b3608a6abe42e9923c6870f7ef03b267e
+Compiler/verifier tree: a7ac6c471e5178aec9f1a8974717b10cf14da921
 Main base: aaf659399fd2c7a29c550811c1fb917d2133b0ca
+
+Regression reproduction (Linux/amd64 Go 1.26.3 and Rust 1.93.1):
+- Prior compiler 3ddc3613's effective source bb8803bc (binary SHA256 4ac22cc83d18eb78ba4d51e434489404a4d2757452899aec8ffb04da1140b727) emitted nested and helper division cases. Generated Rust exited 101 with zero stdout in both, while stock Go printed "next" or "sorted" before the panic.
+- Prior observer from 3ddc3613 accepted identically sized and masked detached scratch and produced the original 124-row output digest. Hardened observer rejects same-shaped detachment by writing through returned scratch and observing the caller's backing.
