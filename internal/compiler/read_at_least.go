@@ -44,14 +44,17 @@ func readAtLeastSkipsReader(p *Package, call *ast.CallExpr) bool {
 	if len(call.Args) != 3 {
 		return false
 	}
-	min, ok := readAtLeastConstInt(p, call.Args[2])
-	if !ok {
-		return false
-	}
-	if min <= 0 || exampleEmptyReadWindow(p, call.Args[1]) {
+	window := call.Args[1]
+	// An empty window cannot read for any signed minimum: a positive
+	// minimum is too large, and a nonpositive one never starts the loop.
+	if exampleEmptyReadWindow(p, window) {
 		return true
 	}
-	makeCall, ok := ast.Unparen(call.Args[1]).(*ast.CallExpr)
+	min, minKnown := readAtLeastConstInt(p, call.Args[2])
+	if minKnown && min <= 0 {
+		return true
+	}
+	makeCall, ok := ast.Unparen(window).(*ast.CallExpr)
 	if !ok || len(makeCall.Args) < 2 || makeCall.Ellipsis.IsValid() {
 		return false
 	}
@@ -60,7 +63,7 @@ func readAtLeastSkipsReader(p *Package, call *ast.CallExpr) bool {
 		return false
 	}
 	n, ok := readAtLeastConstInt(p, makeCall.Args[1])
-	return ok && n >= 0 && n < min
+	return ok && n >= 0 && (n == 0 || minKnown && n < min)
 }
 
 func (c *Compiler) collectReadAtLeastOrder() {

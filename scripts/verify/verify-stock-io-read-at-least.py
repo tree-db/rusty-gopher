@@ -22,7 +22,7 @@ STOCK_ROOT = "ExampleReadAtLeast"
 STOCK_CAPTURE = b"some io.Reader\nerror: short buffer\nerror: unexpected EOF"
 CONTROL_ROOT = "Example_readAtLeastCursor"
 CONTROL_CAPTURE = ("threshold 4 abé true\nshort 0 true\npartial 2 cd true\n"
-                   "eof 0 true\nempty 0 true 0 true").encode()
+                   "eof 0 true\nempty 0 true 0 true\naccumulated 5 abcde true 2 3").encode()
 CONTROL = r"""package bounded_test
 
 import (
@@ -30,6 +30,27 @@ import (
 	"io"
 	"strings"
 )
+
+type readAtLeastChunks struct {
+	calls  int
+	window int
+}
+
+func (r *readAtLeastChunks) Read(dst []byte) (int, error) {
+	window := len(dst)
+	r.window = window
+	r.calls++
+	count := r.calls
+	if count == 1 {
+		n := copy(dst, []byte{'a', 'b'})
+		return n, nil
+	}
+	if count == 2 {
+		n := copy(dst, []byte{'c', 'd', 'e'})
+		return n, nil
+	}
+	return 0, io.EOF
+}
 
 func Example_readAtLeastCursor() {
 	r := strings.NewReader("abécd")
@@ -60,12 +81,24 @@ func Example_readAtLeastCursor() {
 	xOK := negative == nil
 	fmt.Println("empty", z, zOK, x, xOK)
 
+	// The first positive read is below the threshold. A second positive
+	// read must land in the remaining window, without a third call.
+	chunks := &readAtLeastChunks{}
+	joined := make([]byte, 5)
+	count, joinErr := io.ReadAtLeast(chunks, joined, 4)
+	combined := string(joined)
+	joinOK := joinErr == nil
+	calls := chunks.calls
+	window := chunks.window
+	fmt.Println("accumulated", count, combined, joinOK, calls, window)
+
 	// Output:
 	// threshold 4 abé true
 	// short 0 true
 	// partial 2 cd true
 	// eof 0 true
 	// empty 0 true 0 true
+	// accumulated 5 abcde true 2 3
 }
 """.encode()
 
@@ -153,9 +186,10 @@ def replay(label, pkg, root, source, expectation, cli, go, rust, runner, work, p
             "actual compiled capture differs from the Go Example expectation")
     provided = json.loads(frozen[("go2rust-stdlib-adapters.json",)])["provided"]
     rt = frozen[("src", "go_io.rs")]
-    require(FEATURE in provided and body.count(b"crate::go_io::read_at_least(") == (3 if label == "stock" else 6)
+    require(FEATURE in provided and body.count(b"crate::go_io::read_at_least(") == (3 if label == "stock" else 7)
             and b"if buf.len() < min {" in rt and b"while n < min && err.is_none()" in rt
-            and (label != "control" or b"crate::go_io::short_buffer()" in body),
+            and (label != "control" or (b"crate::go_io::short_buffer()" in body and
+                                       b"crate::go_io::Reader::from_fn(" in body)),
             "wrong typed Reader/threshold/sentinel adapter path")
     require((incoming / FILE).read_bytes() == source, "Go input bytes changed")
     shutil.rmtree(incoming)

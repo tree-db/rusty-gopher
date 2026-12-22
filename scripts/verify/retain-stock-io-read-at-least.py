@@ -15,8 +15,8 @@ NOTICE = "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
 SCOPES = {
     "stock": ("ExampleReadAtLeast", 5668, "9699c87bc2a292f5fe70a3e864a769846d686a1a11dfb7adf7f6a9d726e551bf",
               "c3dd1efc886e8d5466fd9d28a5a8cf1e15ea20e0049a85cc4fb2387adc004312"),
-    "control": ("Example_readAtLeastCursor", 1002, "41e8e05decc000c28b2126665278be188e55c51588dcb12f32fa7b7482de4c04",
-                "9195a4b848d5fc8b424100d724bbccf21465aa66edc5b4cdbbe9455ecb603640"),
+    "control": ("Example_readAtLeastCursor", 1809, "8b02d74de6b1884bffcd26437332e67ffef8ad7e25ac7abc6885126d6b436a61",
+                "27e50d424147cdb019fadef818b9ec892f6e7ac7bef8fc99cd6357378fe53845"),
 }
 RAW = ("stdout", "stderr", "exit-status")
 PROFILES = ("debug", "release")

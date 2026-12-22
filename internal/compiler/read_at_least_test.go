@@ -24,6 +24,17 @@ func zero(r io.Reader) int { n, _ := io.ReadAtLeast(r, make([]byte,1), 0); retur
 func short(r io.Reader) int { n, _ := io.ReadAtLeast(r, make([]byte,1), 2); return n }
 func active(r io.Reader, min int) int { n, _ := io.ReadAtLeast(r, make([]byte,2), min); return n }
 func hop(r io.Reader) int { return active(r, 1) }
+func dynamicNil(r io.Reader, min int) int { n, _ := io.ReadAtLeast(r, nil, min); return n }
+func dynamicLiteral(r io.Reader, min int) int { n, _ := io.ReadAtLeast(r, []byte{}, min); return n }
+func dynamicMake(r io.Reader, min int) int { n, _ := io.ReadAtLeast(r, make([]byte,0,4), min); return n }
+func dynamicEmptyEval(r io.Reader, min int) int {
+	n, _ := io.ReadAtLeast(r, make([]byte, 0, hop(r)), min)
+	return n
+}
+func dynamicEmptyOrder(divisor, min int) int {
+	if divisor == 0 { return 0 }
+	return take(120/divisor, dynamicMake(ordinaryReader(), min))
+}
 func stockReader() *strings.Reader { return strings.NewReader("abc") }
 func guardedArray(n, _ int, _ *[2]int) int { return n }
 func arrayOverlap(d int, a *[2]int) int {
@@ -87,7 +98,9 @@ var packageMixed = take(120/divisor, hop(ordinaryReader()))
 		reach bool
 	}{
 		{"nameOnly", false}, {"zero", false}, {"short", false},
-		{"active", true}, {"hop", true}, {"zeroEval", true}, {"stockReader", false}, {"ordinaryReader", false},
+		{"dynamicNil", false}, {"dynamicLiteral", false}, {"dynamicMake", false}, {"dynamicEmptyOrder", false},
+		{"active", true}, {"hop", true}, {"zeroEval", true}, {"dynamicEmptyEval", true},
+		{"stockReader", false}, {"ordinaryReader", false},
 	} {
 		f := owner.Scope().Lookup(tc.name).(*types.Func)
 		if got, found := c.readAtLeastCallees[f]; !found || got != tc.reach {
@@ -139,7 +152,7 @@ var packageMixed = take(120/divisor, hop(ordinaryReader()))
 			switch n.Name.Name {
 			case "mixed", "arrayOverlap":
 				check(n.Name.Name, n.Body, false, true)
-			case "isolated", "knownShort", "nestedDetached":
+			case "isolated", "knownShort", "nestedDetached", "dynamicEmptyOrder":
 				check(n.Name.Name, n.Body, false, false)
 			}
 		case *ast.GenDecl:
