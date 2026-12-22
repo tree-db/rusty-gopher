@@ -1,6 +1,6 @@
 {
   "upstream": "3e2e07c9f90c9d5b360c0f7ece75107b1ec13171",
-  "compiler_sha256": "b1bd908e71e8c45f720d01ff24d623aca2c39bf8558ea598ec7cf8616711f976",
+  "compiler_sha256": "4ac22cc83d18eb78ba4d51e434489404a4d2757452899aec8ffb04da1140b727",
   "files": {
     "collections/planner_radix_sort.go": "0e93d47b4e097de2831f4f6cd812c0867cbdbc54",
     "go.mod": "640dbb401acefd1b2e25eeb6eabc5b65999ee06d",
@@ -22,6 +22,16 @@
   ],
   "fallback_mutated_sha256": "1b70d53ad2f72939d1b8b8ef9192ca45258efd6ece9dd0ed21600c2c9bfa972d",
   "scratch_mutation": "retained [24] in live scratch",
+  "sorter_manifest": {
+    "byte_only": [
+      "slices.SortFunc (exact Go 1.26.3, [][]byte and direct stock bytes.Compare)"
+    ],
+    "mixed": [
+      "slices.SortFunc (exact Go 1.26.3, inline string/int comparator)",
+      "slices.SortFunc (exact Go 1.26.3, [][]byte and direct stock bytes.Compare)"
+    ]
+  },
+  "explicit_mixed_output": "a az z -2 1 7",
   "original_package_tests": "not run",
   "refusals": {
     "local": {
@@ -44,6 +54,13 @@
       "line": 3,
       "column": 34,
       "detail": "nonlocal selector or field/method"
+    },
+    "explicit-named": {
+      "code": "unsupported",
+      "path": "collections/control.go",
+      "line": 11,
+      "column": 2,
+      "detail": "slices.SortFunc supports only builtin string or int elements or a checked lexical flat record"
     }
   }
 }
