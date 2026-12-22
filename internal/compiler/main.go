@@ -148,6 +148,7 @@ type Compiler struct {
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
+	boundedSignalFieldPlan *boundedSignalField
 	intPipeline *boundedIntPipeline
 	usesScalarPointerStdout bool
 	scalarPointerPrintSites map[*ast.CallExpr]bool
@@ -6263,6 +6264,10 @@ func (c *Compiler) emit() {
 						internalNames = append(internalNames, "__rg_literal_init")
 						continue
 					}
+					if plan := c.boundedSignalFieldPlan; plan != nil && d == plan.method {
+						body.WriteString(plan.methodRust(e))
+						continue
+					}
 					if fn, ok := p.Info.Defs[d.Name].(*types.Func); ok {
 						if plan := c.zeroFieldWordMethods[fn.Origin()]; plan != nil {
 							body.WriteString(e.emitZeroFieldWordMethod(d, plan))
@@ -6452,6 +6457,10 @@ func (c *Compiler) emit() {
 							a := raw.(*ast.TypeSpec)
 							if p := c.fixedCPUPool; p != nil && a == p.recordSpec { continue }
 							if c.nativeStatefulTypes[a] { continue }
+							if plan := c.boundedSignalFieldPlan; plan != nil && a == plan.record {
+								body.WriteString(plan.recordRust())
+								continue
+							}
 							if c.linkedIntList != nil && c.linkedIntList.decls[a] {
 								continue
 							}

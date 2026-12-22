@@ -16,7 +16,7 @@ jobs:
     name: Optional / historical MDS TestMaybe
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -104,6 +104,7 @@ jobs:
           printf 'exit_status\t%s\n' "$rc" > "$RUNNER_TEMP/rg-mds-maybe-evidence/hosted-compiler.tsv"
           exit "$rc"
       - name: Replay only unchanged TestMaybe with explicit exclusions
+        id: original_replay
         timeout-minutes: 8
         working-directory: rg-maybe-candidate
         run: |
@@ -136,5 +137,53 @@ jobs:
             ${{ runner.temp }}/rg-mds-maybe-evidence/replay/generated/LICENSE-Go
             ${{ runner.temp }}/rg-mds-maybe-evidence/replay/generated/PATENTS-Go
             ${{ runner.temp }}/rg-mds-maybe-evidence/replay/generated/src/**/*.rs
+          if-no-files-found: error
+          retention-days: 14
+      - name: Replay the separate authored finite-record diagnostic
+        id: authored_diagnostic
+        if: ${{ !cancelled() && steps.original_replay.outcome == 'success' }}
+        timeout-minutes: 7
+        working-directory: rg-maybe-candidate
+        run: |
+          set -euo pipefail
+          umask 077
+          evidence="$RUNNER_TEMP/rg-mds-maybe-evidence"
+          printf 'event\t%s\nexpected_commit\t%s\nrun\t%s\nattempt\t%s\nscope\tauthored diagnostic only\n' \
+            "$GITHUB_EVENT_NAME" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            > "$evidence/authored-request.tsv"
+          rc=0
+          python3 -IB scripts/verify/verify-mds-original-maybe.py \
+            "$RUNNER_TEMP/rg-mds-maybe-compiler" "$GITHUB_WORKSPACE/rg-maybe-upstream" \
+            "$evidence/diagnostic" --authored-diagnostic-control || rc=$?
+          printf 'exit_status\t%s\nscope\tauthored diagnostic only\n' "$rc" > "$evidence/hosted-diagnostic.tsv"
+          exit "$rc"
+      - name: Retain authored diagnostic separately from original TestMaybe
+        if: ${{ !cancelled() && (steps.authored_diagnostic.outcome == 'success' || steps.authored_diagnostic.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mds-maybe-diagnostic-authored-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/rg-mds-maybe-evidence/authored-request.tsv
+            ${{ runner.temp }}/rg-mds-maybe-evidence/hosted-checkout.tsv
+            ${{ runner.temp }}/rg-mds-maybe-evidence/hosted-parents.tsv
+            ${{ runner.temp }}/rg-mds-maybe-evidence/hosted-compiler.tsv
+            ${{ runner.temp }}/rg-mds-maybe-evidence/hosted-diagnostic.tsv
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/*.json
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/*.stdout
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/*.stderr
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/*.exit-status
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/*.rustc-dep-info
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/authored.go.source
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/basis/LICENSE
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/basis/go.mod
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/basis/go.sum
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/basis/value/maybe.go
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/basis/value/value.go
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/generated/Cargo.toml
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/generated/Cargo.lock
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/generated/go2rust-*.json
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/generated/LICENSE-Go
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/generated/PATENTS-Go
+            ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/generated/src/**/*.rs
           if-no-files-found: error
           retention-days: 14

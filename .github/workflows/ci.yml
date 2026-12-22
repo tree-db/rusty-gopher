@@ -5101,6 +5101,64 @@ jobs:
             ${{ runner.temp }}/gbe-original-readable-if-else/proof/*/generated/
           retention-days: 14
           if-no-files-found: error
+      - name: Prepare pinned Yaegi signal-field proof
+        id: prepare_yaegi_signal_field
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$(mktemp -d "$RUNNER_TEMP/yaegi-signal-field-proof.XXXXXXXX")"
+          printf 'evidence=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          commit="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          digest="$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)"
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$commit" "$tree" "$digest" > "$evidence/provenance.txt"
+      - name: Check out pinned original Yaegi selection and Apache license
+        id: checkout_yaegi_signal_field
+        if: ${{ !cancelled() && steps.prepare_yaegi_signal_field.outcome == 'success' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: traefik/yaegi
+          ref: e622b4e3a12c394e0e784e0447a8bbfefb56b782
+          path: rg-upstream-yaegi-signal-field
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /_test/select12.go
+            /LICENSE
+      - name: Replay unchanged Yaegi select12 and separate positive queue-identity control
+        id: verify_yaegi_signal_field
+        if: ${{ !cancelled() && steps.prepare_yaegi_signal_field.outcome == 'success' }}
+        timeout-minutes: 8
+        shell: bash
+        env:
+          EVIDENCE: ${{ steps.prepare_yaegi_signal_field.outputs.evidence }}
+          DONOR_CHECKOUT: ${{ steps.checkout_yaegi_signal_field.outcome }}
+        run: |
+          set -euo pipefail
+          printf 'donor_checkout=%s\n' "$DONOR_CHECKOUT" > "$EVIDENCE/steps.txt"
+          if [[ "$DONOR_CHECKOUT" != success ]]; then
+            printf '1\n' > "$EVIDENCE/verifier.exit-status"
+            exit 1
+          fi
+          rc=0
+          python3 -IB scripts/verify/verify-yaegi-buffered-signal-field.py \
+            "$RUNNER_TEMP/go2rust" "$GITHUB_WORKSPACE/rg-upstream-yaegi-signal-field" "$EVIDENCE/replay" \
+            > "$EVIDENCE/verifier.stdout" 2> "$EVIDENCE/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" > "$EVIDENCE/verifier.exit-status"
+          if (( rc != 0 )); then
+            printf 'Yaegi replay failed; see separate raw streams and statuses in the proof artifact.\n' >&2
+          fi
+          exit "$rc"
+      - name: Archive the bounded Yaegi proof and Apache notice
+        if: ${{ !cancelled() && steps.prepare_yaegi_signal_field.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: yaegi-buffered-signal-field-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ steps.prepare_yaegi_signal_field.outputs.evidence }}/
+          retention-days: 14
+          if-no-files-found: error
       - name: Summarize
         if: always()
         env:

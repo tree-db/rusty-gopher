@@ -51,11 +51,32 @@ HELPERS = {
 }
 
 
+# Deliberately expected failure in a separate authored graph. Only the two
+# byte-identical production files and their module/legal files are copied
+# here. The historical test input and its successful replay are untouched.
+DIAGNOSTIC_ROOT = "TestFiniteRecordDiagnosticWitness"
+DIAGNOSTIC_TEST = "value/rg_finite_record_diagnostic_test.go"
+DIAGNOSTIC_BASIS = ("LICENSE", "go.mod", "go.sum", "value/maybe.go", "value/value.go")
+DIAGNOSTIC_GO = b'''package value_test
+
+import (
+	"testing"
+
+	"github.com/creachadair/mds/value"
+)
+
+func TestFiniteRecordDiagnosticWitness(t *testing.T) {
+	t.Fatalf("RG_MDS_FINITE present=[%v] missing=[%v] end", value.Just("papaya"), value.Absent[string]())
+}
+'''
+DIAGNOSTIC_BYTES = b"RG_MDS_FINITE present=[papaya] missing=[Absent[string]] end"
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def source_inputs(donor, env, evidence, shared):
+def source_inputs(donor, env, evidence, shared, *, authored=False):
     git, put = shared["git"], shared["put"]
     for arg, want in (("HEAD", COMMIT), ("HEAD^{tree}", TREE), ("HEAD:value", VALUE_TREE)):
         assert git(donor, env, "rev-parse", arg).strip() == want.encode("ascii")
@@ -68,7 +89,10 @@ def source_inputs(donor, env, evidence, shared):
         assert git(donor, env, "cat-file", "-s", blob).strip() == str(size).encode()
         raw = git(donor, env, "cat-file", "blob", blob)
         assert len(raw) == size and sha(raw) == digest
-        put(evidence / "original", path, raw)
+        if not authored:
+            put(evidence / "original", path, raw)
+        elif path in DIAGNOSTIC_BASIS:
+            put(evidence / "basis", path, raw)
         exact[path] = raw
     return exact
 
@@ -200,6 +224,198 @@ def rust_test(work, evidence, archive, frozen, chain, name, aliases, profile, ru
     })
 
 
+
+def checked_rust_bin(repo, evidence, env, run):
+    sysbin = Path(run(["rustc", "--print", "sysroot"], repo, env)[1].decode().strip()) / "bin"
+    _, rustc, err = run([sysbin / "rustc", "--version"], repo, env, proof=evidence / "rust-version")
+    assert not err and rustc.split()[1] == b"1.93.1"
+    return sysbin
+
+
+def replay_environments(work, evidence, env, sysbin, run):
+    tools, empty, home, mods = (work / name for name in ("tools", "empty", "home", "gomodcache"))
+    for path in (tools, empty, home, mods):
+        path.mkdir()
+    env["GOMODCACHE"] = str(mods)
+    for name in ("cargo", "rustc", "rustdoc"):
+        (tools / name).symlink_to((sysbin / name).resolve(strict=True))
+    for name in ("cc", "gcc", "as", "ar", "ld"):
+        path = shutil.which(name)
+        assert path is not None
+        (tools / name).symlink_to(Path(path).resolve(strict=True))
+    rust = {"PATH": str(tools), "HOME": str(home), "LANG": "C", "CARGO_HOME": str(home / "cargo"),
+            "CARGO_BUILD_JOBS": "1", "CARGO_INCREMENTAL": "0", "CARGO_NET_OFFLINE": "true"}
+    direct = rust | {"PATH": str(empty)}
+    assert not shutil.which("go", path=rust["PATH"]) and not shutil.which("go", path=direct["PATH"])
+    _, cargo, err = run(["cargo", "--version"], work, rust, proof=evidence / "cargo-version")
+    assert not err and cargo.split()[1] == b"1.93.1"
+    return rust, direct
+
+
+def authored_chain(frozen, selected):
+    def member(path):
+        return frozen[Path(path).parts]
+
+    manifest = json.loads(member("go2rust-manifest.json"))
+    selection = json.loads(member("go2rust-test-selection.json"))
+    assert manifest["schema"] == "go2rust-manifest/v1" and manifest["test_only_packages"] == [EXTERNAL]
+    assert (selection["schema"], selection["mode"], selection["package"]) == (
+        "go2rust-test-selection/v1", "unit-examples", PACKAGE)
+    # The canonical sidecar omits root_only when no Example is omitted.
+    assert "root_only" not in selection
+    line = next(i for i, raw in enumerate(DIAGNOSTIC_GO.splitlines(), 1)
+                if raw.startswith(b"func " + DIAGNOSTIC_ROOT.encode("ascii") + b"("))
+    assert selection["roots"] == [{"name": DIAGNOSTIC_ROOT, "kind": "unit", "line": line,
+                                   "go": DIAGNOSTIC_TEST, "package": EXTERNAL, "selected": True}]
+    rows = {row["go"]: row for row in manifest["files"]}
+    assert len(manifest["files"]) == 3 and set(rows) == {p for p in selected if p.endswith(".go")}
+    entry = Path("src/lib.rs")
+    groups, leaves, aliases = set(), [], {}
+    for path, row in rows.items():
+        is_test = path == DIAGNOSTIC_TEST
+        owner = EXTERNAL if is_test else PACKAGE
+        physical = Path("src/ported", path.removesuffix(".go") + ".rs")
+        role = "test" if is_test else "production"
+        assert (row["package"], row["role"], row["sha256"], row["rust"]) == (
+            owner, role, sha(selected[path]), physical.as_posix())
+        pmod = "p_" + sha(owner.encode())[:16]
+        fmod = "f_" + sha(path.encode())[:16]
+        group = Path("src/groups", pmod, "mod.rs")
+        groups.add(group)
+        gate = '#[cfg(test)] ' if is_test else ""
+        edge = "../../" + physical.relative_to("src").as_posix()
+        assert member(entry).splitlines().count(f'{gate}#[path="groups/{pmod}/mod.rs"] pub mod {pmod};'.encode()) == 1
+        assert member(group).splitlines().count(f'{gate}#[path="{edge}"] mod {fmod};'.encode()) == 1
+        aliases[(group.parent / edge).as_posix()] = physical
+        leaves.append(physical)
+        body = member(physical)
+        assert body.count(b"#[test]") == int(is_test)
+        if is_test:
+            name = f"{pmod}::{fmod}::g_{DIAGNOSTIC_ROOT}"
+            assert body.count(f"fn g_{DIAGNOSTIC_ROOT}()".encode()) == 1
+            # Full-format staging, not merely a String method appearing
+            # somewhere in the crate. Both argument slots precede the buffer
+            # allocation; the two saved values reach String in that order.
+            first = body.index(b"let _g_format_arg_2 = ")
+            second = body.index(b"let _g_format_arg_3 = ")
+            render = body.index(b"let mut _g_error_line = Vec::<u8>::new();")
+            calls = list(re.finditer(rb"::g_String\((_g_format_arg_[0-9]+)\)", body))
+            assert [m[1] for m in calls] == [b"_g_format_arg_2", b"_g_format_arg_3"]
+            assert first < second < render < calls[0].start() < calls[1].start()
+            assert all(body.count(slot) == 1 for slot in (
+                b"let _g_format_arg_2 = ", b"let _g_format_arg_3 = "))
+            assert body.index(b"stderr().lock().write_all(&_g_error_line)") > calls[1].start()
+    chain = [entry, *sorted(groups), *sorted(leaves), Path("src/go_string.rs")]
+    assert all(member(path) for path in chain) and member("Cargo.toml") and member("Cargo.lock")
+    return chain, name, aliases
+
+
+def authored_native(source, work, evidence, go, direct, run):
+    native = work / "authored.test"
+    run(["go", "test", "-p", "1", "-mod=readonly", "-buildvcs=false", "-c", "-o", native, "./value"],
+        source, go, proof=evidence / "go-build")
+    assert native.is_file() and not native.is_symlink()
+    _, listed, err = run([native, "-test.list", "."], work, direct, proof=evidence / "go-list")
+    assert not err and listed == DIAGNOSTIC_ROOT.encode() + b"\n"
+    rc, out, err = run([native, "-test.run", f"^{DIAGNOSTIC_ROOT}$",
+                        "-test.v", "-test.count=1", "-test.parallel=1"],
+                       work, direct, check=False, timeout=20, proof=evidence / "go-runtime")
+    root = DIAGNOSTIC_ROOT.encode()
+    assert rc == 1 and not err
+    assert re.findall(rb"(?m)^=== RUN   (\S+)$", out) == [root]
+    assert re.findall(rb"(?m)^--- FAIL: (\S+) \(", out) == [root]
+    assert out.splitlines()[-1:] == [b"FAIL"]
+    # Go's native test harness decorates the line with file/line and sends it
+    # to stdout; Rust's diagnostic sink writes the undecorated bytes to stderr.
+    line = next(i for i, raw in enumerate(DIAGNOSTIC_GO.splitlines(), 1) if b"t.Fatalf(" in raw)
+    expected = f"{Path(DIAGNOSTIC_TEST).name}:{line}: ".encode()
+    diagnostics = [row.lstrip(b" \t")[len(expected):] for row in out.split(b"\n")
+                   if row.lstrip(b" \t").startswith(expected)]
+    assert diagnostics == [DIAGNOSTIC_BYTES] and out.count(b"RG_MDS_FINITE") == 1
+    native.unlink()
+    return diagnostics[0]
+
+
+def authored_rust(work, evidence, archive, frozen, chain, name, aliases, profile, rust, direct, native, shared):
+    run, snapshot, copy = (shared[k] for k in ("run", "read_project", "archive_project"))
+    crate, target = work / f"authored-crate-{profile}", work / f"target-{profile}"
+    assert not os.path.lexists(target)
+    copy(crate, frozen)
+
+    def stable():
+        assert snapshot(archive) == frozen and snapshot(crate) == frozen
+
+    flags = ["--release"] if profile == "release" else []
+    stable()
+    try:
+        _, build, _ = run(["cargo", "test", "--no-run", "--lib", "--locked", "--offline",
+                           "--message-format=json", *flags], crate, rust | {"CARGO_TARGET_DIR": str(target)},
+                          timeout=100, proof=evidence / f"rust-{profile}-build")
+    finally:
+        stable()
+    exe, dep = shared["linked_test"](build, target, crate, profile, chain, aliases, frozen)
+    shared["put"](evidence, f"rust-{profile}.rustc-dep-info", dep)
+    _, listing, err = run([exe, "--list", "--format", "terse"], work, direct, proof=evidence / f"rust-{profile}-list")
+    assert not err and listing == f"{name}: test\n".encode()
+    try:
+        rc, out, err = run([exe, "--exact", name, "--nocapture", "--test-threads", "1"],
+                           work, direct, check=False, timeout=20, proof=evidence / f"rust-{profile}-runtime")
+    finally:
+        stable()
+    assert rc == 101 and err == native + b"\n" and b"RG_MDS_FINITE" not in out
+    assert re.findall(rb"(?m)^test (.+) \.\.\. FAILED$", out) == [name.encode()]
+    assert b"test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out" in out
+    shared["record"](evidence, f"rust-{profile}-receipt.json", {
+        "authored_root": DIAGNOSTIC_ROOT, "binary_root": name, "expected_exit_status": rc,
+        "diagnostic_sha256_without_lf": sha(native), "dep_info_sha256": sha(dep),
+        "source_chain": {path.as_posix(): sha(frozen[path.parts]) for path in chain},
+        "frozen_archive_matches_fresh_compiled_clone": True,
+    })
+
+
+def qualify_authored(compiler, repo, donor, evidence, env, shared, head, tree, compiler_digest):
+    run, put, record, snapshot, copy = (
+        shared[k] for k in ("run", "put", "record", "read_project", "archive_project"))
+    record(evidence, "provenance.json", {
+        "scope": "authored diagnostic control; not an original MDS test",
+        "compiler_commit": head, "compiler_tree": tree, "compiler_sha256": compiler_digest,
+        "upstream_commit": COMMIT, "upstream_tree": TREE, "upstream_value_tree": VALUE_TREE,
+        "basis_pins": {path: PINS[path] for path in DIAGNOSTIC_BASIS},
+        "helper_sha256": HELPERS,
+        "authored_go": DIAGNOSTIC_TEST, "authored_go_sha256": sha(DIAGNOSTIC_GO),
+        "authored_root": DIAGNOSTIC_ROOT, "expected_diagnostic_sha256_without_lf": sha(DIAGNOSTIC_BYTES),
+    })
+    inputs = source_inputs(donor, env, evidence, shared, authored=True)
+    put(evidence, "authored.go.source", DIAGNOSTIC_GO)
+    selected = {path: inputs[path] for path in DIAGNOSTIC_BASIS} | {DIAGNOSTIC_TEST: DIAGNOSTIC_GO}
+    sysbin = checked_rust_bin(repo, evidence, env, run)
+    with tempfile.TemporaryDirectory(prefix="rg-mds-authored-diagnostic-") as temp:
+        work = Path(temp).resolve(strict=True)
+        rust, direct = replay_environments(work, evidence, env, sysbin, run)
+        source, generated = work / "authored-source", work / "live-generated"
+        for path, data in selected.items():
+            put(source, path, data)
+        native = authored_native(source, work, evidence, env, direct, run)
+        run([compiler, "translate", "--source", source, "--package", "./value", "--tests", "unit-examples",
+             "--rust-layout", "legacy", "--postprocess", "none", "--out", generated],
+            work, env, timeout=60, proof=evidence / "translate")
+        archive = evidence / "generated"
+        frozen = snapshot(generated)
+        copy(archive, frozen)
+        assert snapshot(archive) == frozen
+        record(evidence, "generated.sha256.json", {"/".join(path): sha(data) for path, data in frozen.items()})
+        chain, name, aliases = authored_chain(frozen, selected)
+        assert {p: (source / p).read_bytes() for p in selected} == selected
+        shutil.rmtree(source)
+        shutil.rmtree(generated)
+        assert not (source.exists() or generated.exists() or (work / "authored.test").exists())
+        for profile in ("debug", "release"):
+            authored_rust(work, evidence, archive, frozen, chain, name, aliases, profile, rust, direct, native, shared)
+        with compiler.open("rb") as file:
+            assert hashlib.file_digest(file, "sha256").hexdigest() == compiler_digest
+    print("PASS: separate authored finite-record expected diagnostic, exact Go/Rust bytes")
+
+
 def main():
     if sys.flags.optimize:
         raise SystemExit("TestMaybe qualification requires assertions")
@@ -207,6 +423,8 @@ def main():
     parser.add_argument("compiler", type=Path, help="compiler built from the clean current checkout with -buildvcs=true")
     parser.add_argument("donor", type=Path, help="checkout at the pinned first Maybe revision")
     parser.add_argument("evidence", type=Path, help="new evidence directory outside both Git checkouts")
+    parser.add_argument("--authored-diagnostic-control", action="store_true",
+                        help="run only the separate authored expected-failure diagnostic")
     args = parser.parse_args()
     compiler = args.compiler.absolute()
     donor, evidence = args.donor.resolve(strict=True), args.evidence.resolve()
@@ -239,6 +457,9 @@ def main():
         assert build.splitlines().count(row) == 1
     with compiler.open("rb") as file:
         compiler_digest = hashlib.file_digest(file, "sha256").hexdigest()
+    if args.authored_diagnostic_control:
+        qualify_authored(compiler, repo, donor, evidence, env, shared, head, tree, compiler_digest)
+        return
     record(evidence, "provenance.json", {
         "compiler_commit": head, "compiler_tree": tree, "compiler_sha256": compiler_digest,
         "upstream": "creachadair/mds", "upstream_commit": COMMIT, "upstream_tree": TREE,
@@ -248,27 +469,10 @@ def main():
         "scope": "one unchanged original root at the first Maybe revision, not whole MDS/value or modern MDS",
     })
     originals = source_inputs(donor, env, evidence, shared)
-    sysbin = Path(run(["rustc", "--print", "sysroot"], repo, env)[1].decode().strip()) / "bin"
-    _, rustc, err = run([sysbin / "rustc", "--version"], repo, env, proof=evidence / "rust-version")
-    assert not err and rustc.split()[1] == b"1.93.1"
+    sysbin = checked_rust_bin(repo, evidence, env, run)
     with tempfile.TemporaryDirectory(prefix="rg-mds-original-maybe-") as temp:
         work = Path(temp).resolve(strict=True)
-        tools, empty, home, mods = (work / name for name in ("tools", "empty", "home", "gomodcache"))
-        for path in (tools, empty, home, mods):
-            path.mkdir()
-        env["GOMODCACHE"] = str(mods)
-        for name in ("cargo", "rustc", "rustdoc"):
-            (tools / name).symlink_to((sysbin / name).resolve(strict=True))
-        for name in ("cc", "gcc", "as", "ar", "ld"):
-            path = shutil.which(name)
-            assert path is not None
-            (tools / name).symlink_to(Path(path).resolve(strict=True))
-        rust = {"PATH": str(tools), "HOME": str(home), "LANG": "C", "CARGO_HOME": str(home / "cargo"),
-                "CARGO_BUILD_JOBS": "1", "CARGO_INCREMENTAL": "0", "CARGO_NET_OFFLINE": "true"}
-        direct = rust | {"PATH": str(empty)}
-        assert not shutil.which("go", path=rust["PATH"]) and not shutil.which("go", path=direct["PATH"])
-        _, cargo, err = run(["cargo", "--version"], work, rust, proof=evidence / "cargo-version")
-        assert not err and cargo.split()[1] == b"1.93.1"
+        rust, direct = replay_environments(work, evidence, env, sysbin, run)
 
         source, generated = work / "upstream", work / "live-generated"
         for path, data in originals.items():
