@@ -3,7 +3,6 @@ package compiler
 import (
 	"go/ast"
 	"go/constant"
-	"go/token"
 	"go/types"
 	"strings"
 )
