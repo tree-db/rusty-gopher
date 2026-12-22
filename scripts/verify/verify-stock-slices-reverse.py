@@ -45,9 +45,9 @@ import (
 )
 
 func Example() {
-	backing := []string{"L", "repeat", "two words", "", "repeat", "R"}
-	view := backing[1:5:5]
-	makeView := func(x []string) []string { x[0] = x[0] + "!"; return x[1:5:5] }
+	backing := []string{"L", "repeat", "two words", "", "repeat", "Z", "R"}
+	view := backing[1:6:6]
+	makeView := func(x []string) []string { x[0] = x[0] + "!"; return x[1:6:6] }
 	invert.Reverse(makeView(backing))
 	fmt.Println(backing)
 	fmt.Println(view)
@@ -60,14 +60,14 @@ func Example() {
 	invert.Reverse(empty)
 	fmt.Println(empty)
 	// Output:
-	// [L! repeat  two words repeat R]
-	// [repeat  two words repeat]
-	// [L! repeat two words  repeat R]
+	// [L! Z repeat  two words repeat R]
+	// [Z repeat  two words repeat]
+	// [L! repeat two words  repeat Z R]
 	// []
 	// []
 }
 """
-CONTROL_GOLDEN = b"[L! repeat  two words repeat R]\n[repeat  two words repeat]\n[L! repeat two words  repeat R]\n[]\n[]"
+CONTROL_GOLDEN = b"[L! Z repeat  two words repeat R]\n[Z repeat  two words repeat]\n[L! repeat two words  repeat Z R]\n[]\n[]"
 
 
 def linked_sources(project, source, raw, module, root, expected, sites, stock):
@@ -179,7 +179,7 @@ def boundary_controls(work, record, cli, go, host, rust, direct):
         "int-slice": b'a:=[]int{1}; slices.Reverse(a); fmt.Println(a)',
         "multiple-print": b'a:=[]string{"a"}; slices.Reverse(a); fmt.Println(a,a)',
         "print-expression": b'a:=[]string{"a"}; slices.Reverse(a); fmt.Println(a[:])',
-        "unrelated-print": b'_ = slices.Contains([]int{1},1); a:=[]string{"a"}; fmt.Println(a)',
+        "unrelated-print": b'a:=[]string{"a"}; fmt.Println(a)',
         "raw-byte-oracle": br'a:=[]string{"a b","","\xff"}; slices.Reverse(a); fmt.Println(a)',
     }
     for label, body in cases.items():
@@ -187,7 +187,7 @@ def boundary_controls(work, record, cli, go, host, rust, direct):
         src.mkdir()
         (src / "go.mod").write_text("module example.invalid/reverse-boundary\n\ngo 1.26.3\n")
         (src / "stock.go").write_bytes(STUB)
-        (src / "control_test.go").write_bytes(prefix + body + end)
+        (src / "control_test.go").write_bytes((prefix.replace(b'; "slices"', b"") if label == "unrelated-print" else prefix) + body + end)
         ev = record / label
         ev.mkdir()
         def run(key, args, cwd, env):
@@ -205,10 +205,8 @@ def boundary_controls(work, record, cli, go, host, rust, direct):
             assert q.returncode == 2 and not trans.exists(), (label, q.stderr)
             diag = json.loads(q.stderr)
             assert diag["code"] == "unsupported" and diag["path"] == "control_test.go" and diag["line"] == 4, diag
-            assert diag["detail"] in {
-                "generic function values are not lowered", "non-scalar or named type: []string",
-                "only local var declarations",
-            }, diag
+            assert diag["detail"] == ("generic function values are not lowered" if label in
+                    ("function-value", "named-slice", "int-slice") else "non-scalar or named type: []string"), diag
             continue
         assert q.returncode == 0, q.stderr
         # An intentionally wrong, valid-UTF8 golden exposes the actual captured bytes
