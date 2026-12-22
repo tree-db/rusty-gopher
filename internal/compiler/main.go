@@ -506,6 +506,7 @@ type Compiler struct {
 	usesUnsignedNegation bool
 	usesExampleIntSlice  bool
 	usesExampleByteSlice bool
+	usesExampleSignedWidthSlice bool
 	exampleStreamCloses map[*types.Func]*exampleStreamClosePlan
 	exampleBufferedStdout *exampleBufferedStdoutPlan
 	exampleStdoutUses map[*ast.Ident]bool
@@ -4837,6 +4838,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			return out
 		}
 		if out := e.exampleFatal(n); out != "" {
+			return out
+		}
+		if out := e.exampleSignedWidthSlicePrintln(n); out != "" {
 			return out
 		}
 		if out := e.exampleTuplePrintln(n); out != "" {
