@@ -438,7 +438,14 @@ func (c *Compiler) taggedIORuntime(base []byte) []byte {
 		"matches!(err, Some(crate::go_error::Value::Text(text)) if EOF.with(|e| Rc::ptr_eq(e, text)))",
 	)
 	rt := f.Replace(string(base))
-	for _, name := range []string{"bytes.Reader.ReadAt: negative offset", "strings.Reader.ReadAt: negative offset", "bytes.Reader.Seek: invalid whence", "bytes.Reader.Seek: negative position"} {
+	for _, name := range [...]string{
+		"bytes.Reader.ReadAt: negative offset",
+		"strings.Reader.ReadAt: negative offset",
+		"bytes.Reader.Seek: invalid whence",
+		"bytes.Reader.Seek: negative position",
+		"strings.Reader.Seek: invalid whence",
+		"strings.Reader.Seek: negative position",
+	} {
 		s := "Str::new(b" + quote(name) + ")"
 		rt = strings.ReplaceAll(rt, "Some(Rc::new("+s+"))", "crate::go_error::new_text("+s+")")
 	}

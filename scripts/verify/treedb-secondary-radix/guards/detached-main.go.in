@@ -1,0 +1,15 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+)
+
+func sink(x, y int) int { return x + y }
+func run(d int) int {
+	return sink(10/d, cmp.Compare(2, 3))
+}
+func main() {
+	result := run(2)
+	fmt.Println(result)
+}

@@ -70,9 +70,9 @@ def main():
     args = ["translate", "--package", "./collections", "--append-profile",
             "go1.26.3-linux-amd64-v1-heap-purego", "--tests", "omit", "--postprocess", "none"]
 
-    def refuse(tag, binary, source, path, line, column, detail):
+    def refuse(tag, binary, source, path, line, column, detail, command_args=args):
         dest = work/(tag+"-output")
-        p = run(tag, [binary, *args, "--source", source, "--out", dest], code=2)
+        p = run(tag, [binary, *command_args, "--source", source, "--out", dest], code=2)
         expected = {"code":"unsupported", "path":path, "line":line, "column":column, "detail":detail}
         require(not p.stdout and json.loads(p.stderr) == expected and not os.path.lexists(dest),
                 f"{tag}: changed refusal")
@@ -107,6 +107,25 @@ def main():
         shutil.copyfile(HERE/"guards"/(tag+".go.in"), guard/"collections/control.go")
         run(tag+"-go-valid", ["go", "build", "-p", "1", "./collections"], cwd=guard)
         refusals[tag] = refuse(tag, compiler, guard, "collections/control.go", line, column, detail)
+
+    root_args = [*args[:2], ".", *args[3:]]
+    order_refusals = {}
+    for case, line, column, event, panic in (
+        ("inline", 16, 27, b"next", b"index out of range"),
+        ("divide", 15, 39, b"next", b"integer divide by zero"),
+        ("helper-divide", 13, 12, b"sorted", b"integer divide by zero"),
+    ):
+        tag = "order-" + case
+        command = work/(tag+"-source")
+        command.mkdir()
+        shutil.copyfile(src/"go.mod", command/"go.mod")
+        shutil.copyfile(HERE/"guards"/(tag+".go.in"), command/"main.go")
+        run(tag+"-build", ["go","build","-p","1","-o",command/"stock","."], cwd=command)
+        p = run(tag+"-go", [command/"stock"], code=2)
+        require(p.stdout == event+b"\n" and panic in p.stderr, f"{tag}: stock Go behavior changed")
+        order_refusals[tag] = refuse(tag, compiler, command, "main.go", line, column,
+                                     "byte-slice SortFunc graph mixes calls with potentially trapping operands",
+                                     command_args=root_args)
 
     tape, expected = corpus()
     require(tape.count(b"\n") == 124 and sha(expected) == EXPECTED and
@@ -148,24 +167,63 @@ def main():
     expected_mixed = b"a az z -2 1 7\n"
     require(run("mixed-go", ["go","run","-p","1","."], cwd=mixed).stdout == expected_mixed,
             "stock mixed sort differs")
-    root_args = [*args[:2], ".", *args[3:]]
     run("mixed-translate", [compiler, *root_args, "--source", mixed, "--out", mixed_crate])
     mixed_modes = sorter_stamps(mixed_crate, [INLINE_STAMP, BYTE_STAMP])
-    for is_release in (False, True):
-        mode = "release" if is_release else "debug"
-        run(f"mixed-{mode}-build", ["cargo","build","--offline","--locked",
-            *(["--release"] if is_release else [])], cwd=mixed_crate, env=native)
-        p = run(f"mixed-{mode}", [mixed_crate/"target"/mode/"go2rust-output"],
-                env={"PATH":str(empty)})
-        require(not p.stderr and p.stdout == expected_mixed, f"mixed {mode} differs")
+    def native_command(tag, crate, expected):
+        for is_release in (False, True):
+            mode = "release" if is_release else "debug"
+            run(f"{tag}-{mode}-build", ["cargo","build","--offline","--locked",
+                *(["--release"] if is_release else [])], cwd=crate, env=native)
+            p = run(f"{tag}-{mode}", [crate/"target"/mode/"go2rust-output"],
+                    env={"PATH":str(empty)})
+            require(not p.stderr and p.stdout == expected, f"{tag} {mode} differs")
+
+    native_command("mixed", mixed_crate, expected_mixed)
+    # The unused byte-sort function must not change sibling admission in a
+    # separate caller of stock cmp.Compare (directly or through a known helper).
+    for variant in ("main", "helper"):
+        tag = "detached-" + variant
+        command, crate = work/(tag+"-source"), work/(tag+"-native")
+        command.mkdir()
+        shutil.copyfile(src/"go.mod", command/"go.mod")
+        shutil.copyfile(HERE/"guards"/(tag+".go.in"), command/"main.go")
+        shutil.copyfile(HERE/"guards/detached-sort.go.in", command/"sort.go")
+        expected_detached = b"4\n"
+        p = run(tag+"-go", ["go","run","-p","1","."], cwd=command)
+        require(not p.stderr and p.stdout == expected_detached, f"{tag}: stock Go differs")
+        run(tag+"-translate", [compiler, *root_args, "--source", command, "--out", crate])
+        sorter_stamps(crate, [BYTE_STAMP])
+        native_command(tag, crate, expected_detached)
 
     (generated/"examples").mkdir()
     shutil.copyfile(HERE/"probe.rs.in", generated/"examples/probe.rs")
-    fallback, scratch = work/"fallback-mutant", work/"scratch-mutant"
+    fallback, scratch, detach, key_detach = (work/tag for tag in (
+        "fallback-mutant", "scratch-mutant", "detach-mutant", "key-123-detach-mutant",
+    ))
+    scratch_return = ('return {let _g_view_host = &((g_scratch).clone()); let _g_view_bound1 = (0i64); '
+                      '_g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)};')
+    detached_return = ('return { let _g_detached = crate::go_slice::Slice::literal('
+                       'g_scratch.view(None, Some(g_scratch.cap() as usize), None).to_vec()); '
+                       '_g_detached.view(None, Some(0), None) };')
+    clear = "((g_scratch).clone()).clear_elements();"
+    # Detach only the key with original slot tag 123. A constant marker 123
+    # can miss precisely this same-content detached allocation.
+    detached_key = """for i in 0..g_keys.len() as usize {
+        let key = g_keys.get(i);
+        let len = key.len() as usize;
+        let value = key.view(None, Some(len+4), None).to_vec();
+        if value[len..] == [123, 0, 0, 0] {
+            let detached = crate::go_slice::Slice::literal(value).view(None, Some(len), None);
+            g_keys.set(i, detached);
+        }
+    }
+    """+clear
     for where, old, new in (
         (fallback, "crate::go_slices::sort_func(_g_sort_slice, crate::go_std::compare_bytes);", "let _ = _g_sort_slice;"),
-        (scratch, "((g_scratch).clone()).clear_elements();",
+        (scratch, clear,
          "((g_scratch).clone()).view(None,Some((g_n-1) as usize),None).clear_elements();"),
+        (detach, scratch_return, detached_return),
+        (key_detach, clear, detached_key),
     ):
         shutil.copytree(generated, where)
         path = where/"src/ported/collections/planner_radix_sort.rs"
@@ -189,6 +247,12 @@ def main():
     p = probe("scratch-mutant", scratch, True, code=101)
     require(b"assertion `left == right` failed" in p.stderr and b"left: [24]" in p.stderr
             and b"right: [99]" in p.stderr, "expected retained scratch poison witness")
+    p = probe("detach-mutant", detach, True, code=101)
+    require(b"returned scratch lost caller backing" in p.stderr,
+            "expected rejection of detached scratch with matching length, capacity and contents")
+    p = probe("key-123-detach-mutant", key_detach, True, code=101)
+    require(b"lost backing identity" in p.stderr and b"left: 123" in p.stderr
+            and b"right: 132" in p.stderr, "expected rejection of same-content detached key at slot 123")
     result = {"upstream": PIN, "compiler_sha256": sha(compiler.read_bytes()), "files": BLOBS,
               "toolchains": {"go": "1.26.3 linux/amd64", "rust": "1.93.1 x86_64-unknown-linux-gnu"},
               "native_profiles": ["debug", "release"], "cases": 124, "inputs_sha256": sha(tape),
@@ -196,7 +260,10 @@ def main():
               "fallback_mutated_sha256": sha(wrong), "scratch_mutation": "retained [24] in live scratch",
                "sorter_manifest": {"byte_only": byte_modes, "mixed": mixed_modes},
               "explicit_mixed_output": expected_mixed.decode().strip(),
-              "original_package_tests": "not run", "refusals": refusals}
+              "detached_stock_and_helper": "4 in Go and both Rust profiles",
+               "scratch_detach_mutation": "returned scratch lost caller backing",
+              "key_detach_mutation": "slot 123 fails to change through detached key (123 vs 132)",
+              "original_package_tests": "not run", "refusals": refusals, "order_refusals": order_refusals}
     (work/"result.json").write_text(json.dumps(result, indent=2)+"\n")
     print(json.dumps(result))
 

@@ -516,7 +516,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "rune text conversion in enclosing operands mixes calls with potentially trapping operands")
 			case old.checksum:
 				e.checkSiblingTrapOrder(group, "scoped checksum sibling expressions mix calls with potentially trapping operands")
-			case old.newIOOrder:
+			case old.newIOOrder || e.stringReaderSeekOrderOperands(group):
 				e.checkSiblingTrapOrder(group, "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap")
 			case old.arrayPtr:
 				e.checkSiblingTrapOrder(group, "array pointer sibling expressions mix calls with potentially trapping operands")
@@ -599,6 +599,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "byte cmp.Compare graph mixes calls with potentially trapping operands")
 			case e.c.bytesLexCompareOrder:
 				e.checkSiblingTrapOrder(group, "bytes.Compare graph mixes calls with potentially trapping operands")
+			case e.byteSliceSortOrderOperands(group):
+				e.checkSiblingTrapOrder(group, "byte-slice SortFunc graph mixes calls with potentially trapping operands")
 			case len(e.c.countedIntSliceReads) != 0:
 				e.checkSiblingTrapOrder(group, "counted int slice read graph mixes calls with potentially trapping operands")
 			case len(e.c.localRuneSlices) != 0:

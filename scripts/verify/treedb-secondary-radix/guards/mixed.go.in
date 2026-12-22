@@ -7,9 +7,12 @@ import (
 	"slices"
 )
 
+func seed() []byte { return []byte("a") }
+
 func main() {
-	keys := [][]byte{[]byte("z"), []byte("a"), []byte("az")}
-	slices.SortFunc[[][]byte](keys, raw.Compare)
+	firstKey := seed()
+	keys := [][]byte{[]byte("z"), firstKey, []byte("az")}
+	slices.SortFunc[[][]byte](keys[:len(keys)], raw.Compare)
 	nums := []int{7, -2, 1}
 	slices.SortFunc(nums, func(a, b int) int { return cmp.Compare(a, b) })
 	first := string(keys[0])

@@ -70,7 +70,24 @@ func TestRadixObserver(t *testing.T) {
 		}
 		scratch := bad[off : off+min(3, ncap)]
 		out := sortSecondaryByteKeysRadix(keys, scratch)
-		fmt.Printf("OBS %d %d %s %s", len(out), cap(out), radixMask(bad), radixMask(out[:cap(out)]))
+		oldMask := radixMask(bad)
+		live := out[:cap(out)]
+		fmt.Printf("OBS %d %d %s %s", len(out), cap(out), oldMask, radixMask(live))
+		if len(live) != 0 {
+			previous := live[0]
+			live[0] = []byte{42}
+			if len(keys) <= 24 || ncap >= len(keys) {
+				if len(bad[off]) != 1 || bad[off][0] != 42 {
+					t.Fatal("returned scratch lost caller backing")
+				}
+			} else if radixMask(bad) != oldMask {
+				t.Fatal("grown scratch still aliases caller backing")
+			}
+			live[0] = previous
+			if radixMask(bad) != oldMask {
+				t.Fatal("caller backing not restored")
+			}
+		}
 		seen := make([]bool, len(slots))
 		last := -1
 		lastKey := "?"
