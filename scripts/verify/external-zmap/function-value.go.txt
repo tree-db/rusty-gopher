@@ -1,0 +1,8 @@
+package main
+
+import "zgo.at/zstd/zmap"
+
+func main() {
+	f := zmap.KeysOrdered[map[string]string,string,string]
+	println(f(map[string]string{"x":"y"})[0])
+}

@@ -1,0 +1,25 @@
+package main
+
+import "zgo.at/zstd/zmap"
+
+func sampled(table map[string]string, count *int) map[string]string {
+	*count = *count + 1
+	return table
+}
+
+func main() {
+	text := map[string]string{"雪":"snow", "\xff":"invalid", "\x00":"nul", "\x80":"invalid2", "a":"ascii"}
+	calls := 0
+	s := zmap.KeysOrdered(sampled(text, &calls))
+	println(calls, len(s), cap(s), s[0], s[1], s[2], s[3], s[4])
+	alias := text
+	alias["extra"] = "new"
+	println(len(s), cap(s), len(alias))
+	s[1] = "different"
+	fresh := zmap.KeysOrdered(text)
+	println(s[1], fresh[1], text["a"])
+	var absent map[string]string
+	n := zmap.KeysOrdered(absent)
+	e := zmap.KeysOrdered(map[string]string{})
+	println(n == nil, len(n), cap(n), e == nil, len(e), cap(e))
+}
