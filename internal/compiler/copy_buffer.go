@@ -340,10 +340,10 @@ func (c *Compiler) appendCopyBuffer(rt []byte, provided []string) ([]byte, []str
 	if c.usesShortWrite {
 		provided = append(provided, "io.ErrShortWrite")
 	}
-	if c.usesShortWrite || c.usesExampleSectionReaderCopy {
+	if c.usesShortWrite || c.usesExampleSectionReaderCopy || c.usesExamplePipe {
 		rt = append(rt, shortWriteRuntime...)
 	}
-	if !c.usesCopyBuffer && !c.usesPlainCopy && !c.usesExampleSectionReaderCopy {
+	if !c.usesCopyBuffer && !c.usesPlainCopy && !c.usesExampleSectionReaderCopy && !c.usesExamplePipe {
 		return rt, provided
 	}
 	rt = append(rt, copyBufferRuntime...)
@@ -368,6 +368,14 @@ func (c *Compiler) appendCopyBuffer(rt []byte, provided []string) ([]byte, []str
 		c.checkExampleSectionReaderCopySources()
 		rt = append(rt, exampleSectionReaderCopyRuntime...)
 		provided = append(provided, exampleSectionCopyFeature)
+	}
+	if c.usesExamplePipe {
+		if c.usesErrorValues() {
+			fail("stdlib-profile", examplePipeFeature+" requires the builtin error identity profile")
+		}
+		c.checkExamplePipeSources()
+		rt = append(rt, examplePipeRuntime...)
+		provided = append(provided, examplePipeFeature)
 	}
 	return rt, provided
 }

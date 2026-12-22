@@ -77,6 +77,7 @@ func (c *Compiler) collectTestExamples() {
 			c.bad(refs[0].Pos(), "example", "runnable Example must not be invoked as an ordinary function")
 		}
 	}
+	c.collectExamplePipes()
 	if len(external) != 0 {
 		c.collectExampleOncePlans()
 		c.checkExternalExampleExecution(external)
@@ -170,7 +171,7 @@ func (c *Compiler) checkExternalExampleExecution(roots []*types.Func) {
 					}
 				}
 			case *ast.GoStmt:
-				if !c.exampleOncePlans[fn].containsLaunch(x) {
+				if !c.exampleOncePlans[fn].containsLaunch(x) && !c.examplePipes[fn].containsLaunch(x) {
 					c.bad(x.Pos(), "example", "external Example cannot launch a goroutine")
 				}
 			case *ast.Ident:
