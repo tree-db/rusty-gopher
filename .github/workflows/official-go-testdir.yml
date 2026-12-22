@@ -1418,7 +1418,7 @@ jobs:
           if-no-files-found: error
       - name: Qualify unchanged encoding/json.ExampleDecoder and separate live refill/Unicode witness
         id: qualify_stock_json_v1_record_stream
-        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref == 'coverage/stock-json-v1-record-stream' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_json_v1_record_stream)) }}
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-json-v1-record-stream' || github.head_ref == 'coverage/gojq-v1-use-number-live' || github.head_ref == 'coverage/gojq-v1-use-number-int64') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_json_v1_record_stream)) }}
         timeout-minutes: 6
         shell: bash
         run: |

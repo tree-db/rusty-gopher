@@ -1,0 +1,79 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"os"
+)
+
+func require(ok bool, reason string) {
+	if !ok {
+		panic(reason)
+	}
+}
+
+func main() {
+	require(len(os.Args) == 3, "typed shape probe requires export map and untouched source")
+	exports, err := os.Open(os.Args[1])
+	require(err == nil, "missing pinned Go stdlib export table")
+	defer exports.Close()
+	tab := map[string]string{}
+	require(json.NewDecoder(exports).Decode(&tab) == nil, "invalid export table")
+	fs := token.NewFileSet()
+	src, err := parser.ParseFile(fs, os.Args[2], nil, parser.SkipObjectResolution)
+	require(err == nil, "cannot parse unchanged GoJQ normalize.go")
+	imp := importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) {
+		name, ok := tab[path]
+		if !ok {
+			return nil, fmt.Errorf("missing exact standard export %q", path)
+		}
+		return os.Open(name)
+	})
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	pkg, err := (&types.Config{Importer: imp}).Check("github.com/itchyny/gojq", fs, []*ast.File{src}, info)
+	require(err == nil && pkg.Name() == "gojq", "complete unchanged GoJQ normalize.go did not type-check")
+	found := 0
+	for _, node := range src.Decls {
+		f, ok := node.(*ast.FuncDecl)
+		if !ok || info.Defs[f.Name] != pkg.Scope().Lookup("normalizeNumber") {
+			continue
+		}
+		stmt := f.Body.List[0].(*ast.IfStmt)
+		init := stmt.Init.(*ast.AssignStmt)
+		s := init.Rhs[0].(*ast.CallExpr).Fun.(*ast.SelectorExpr)
+		selectn := info.Selections[s]
+		member := selectn.Obj().(*types.Func)
+		sig := member.Type().(*types.Signature)
+		jsonPkg := member.Pkg()
+		require(fs.Position(s.Sel.Pos()).Line == 11 && selectn.Kind() == types.MethodVal &&
+			jsonPkg.Path() == "encoding/json" && member.Name() == "Int64" &&
+			types.Identical(selectn.Recv(), jsonPkg.Scope().Lookup("Number").Type()) &&
+			sig.Params().Len() == 0 && sig.Results().Len() == 2 &&
+			types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int64]) &&
+			types.Identical(sig.Results().At(1).Type(), types.Universe.Lookup("error").Type()),
+			"changed or unmatched original dynamic number boundary")
+		errorBinding := info.Defs[init.Lhs[1].(*ast.Ident)]
+		count := 0
+		ast.Inspect(f.Body, func(n ast.Node) bool {
+			id, ok := n.(*ast.Ident)
+			if ok && info.Uses[id] == errorBinding {
+				count++
+			}
+			return true
+		})
+		eq := stmt.Cond.(*ast.BinaryExpr).X.(*ast.BinaryExpr).X.(*ast.BinaryExpr)
+		_, nilObj := info.Uses[eq.Y.(*ast.Ident)].(*types.Nil)
+		require(count == 1 && eq.Op == token.EQL && nilObj &&
+			info.Uses[eq.X.(*ast.Ident)] == errorBinding, "unexpected original error binding observation")
+		found++
+	}
+	require(found == 1, "missing single authentic normalizeNumber typed path")
+	fmt.Println("normalize.go:11 encoding/json.Number.Int64 -> (int64, error); nil-only")
+}

@@ -250,4 +250,86 @@ func read(divisor int) string {
 			t.Fatal("the planned lookup must retain both competing operand facts")
 		}
 	}
+	checkClosedLiteralMapOperandOrders(t)
+}
+
+func checkClosedLiteralMapOperandOrders(t *testing.T) {
+	t.Helper()
+	fs, p := checkedLiteralTablePackage(t, `package example
+var codes = map[byte]string{'x': "found", 'y': ""}
+var rows = []string{"first"}
+var visits int
+
+func key() byte { visits++; return 'x' }
+func label() string { visits++; return "next" }
+func combine(a, b string) string { return a + b }
+func plain(k byte) string { return codes[k] }
+func keyed() string { return codes[key()] }
+func fact() string { return codes[byte(20/4)] }
+func sliceRead() string { return rows[0] }
+func unplanned(k byte) string {
+	local := map[byte]string{'x': "local"}
+	return local[k]
+}
+func siblings(k byte) string { return combine(codes[k], label()) }
+`)
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}}
+	c.collectClosedLiteralStringTables()
+	e := Emitter{c: c, p: p}
+	plan := c.closedLiteralStringTables[p]
+	if plan == nil || len(plan.reads) != 5 || !e.needsNativeOrderFence() {
+		t.Fatal("expected actual byte-map and slice access in the checked order graph")
+	}
+	reads := make(map[string]*ast.IndexExpr)
+	var sibling *ast.CallExpr
+	for _, decl := range p.Files[0].Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			ast.Inspect(fn.Body, func(node ast.Node) bool {
+				if read, ok := node.(*ast.IndexExpr); ok {
+					reads[fn.Name.Name] = read
+				}
+				return true
+			})
+			if fn.Name.Name == "siblings" {
+				sibling = fn.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
+			}
+		}
+	}
+	if len(reads) != 6 || sibling == nil {
+		t.Fatalf("unexpected typed index inventory: %d", len(reads))
+	}
+	if f := e.goOperandOrder(reads["plain"]); f.call || f.trap != nil {
+		t.Fatal("the immutable byte lookup itself is not an effect or a bounds trap")
+	}
+	if f := e.goOperandOrder(reads["keyed"]); !f.call || f.trap != nil {
+		t.Fatal("the call in the planned map key must survive the nontrapping read")
+	}
+	e.checkNamedPanicCall(sibling)
+	for _, name := range []string{"sliceRead", "unplanned"} {
+		read := reads[name]
+		if e.goOperandOrder(read).trap != read {
+			t.Fatalf("must leave conservatively trapping classification unchanged: %s", name)
+		}
+	}
+	// The source divides only by the constant 4. Clear its already
+	// checked facts in the compiler only; never translate or execute it.
+	fact := reads["fact"]
+	div := fact.Index.(*ast.CallExpr).Args[0].(*ast.BinaryExpr)
+	for _, x := range []ast.Expr{fact.Index, div, div.Y} {
+		tv := p.Info.Types[x]
+		if tv.Value == nil {
+			t.Fatal("expected compile-time key operands")
+		}
+		tv.Value = nil
+		p.Info.Types[x] = tv
+	}
+	if f := e.goOperandOrder(fact); f.trap != div || f.freeTrap != div {
+		t.Fatal("the shared order proof must retain the key's conservative trap fact")
+	}
+	fallback := e
+	fallback.typedRecover = &typedRecoverPlan{}
+	read := reads["plain"]
+	if fallback.goOperandOrder(read).trap != read {
+		t.Fatal("an inactive closed ABI must not obtain the map exception")
+	}
 }

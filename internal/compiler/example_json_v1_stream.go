@@ -18,9 +18,13 @@ import (
 )
 
 const jsonV1RecordFeature = "encoding/json.NewDecoder (live closed v1 string-record stream)"
+const jsonV1NumberedFeature = "encoding/json.Decoder.UseNumber (live closed v1 recursive values)"
 
 //go:embed runtime/json_v1_record_stream.rs
 var jsonV1RecordRuntime []byte
+
+//go:embed runtime/json_v1_numbered_stream_extension.rs
+var jsonV1NumberedRuntime []byte
 
 type jsonV1RecordExample struct {
 	input string
@@ -397,11 +401,14 @@ func (e Emitter) emitJSONV1RecordExample(plan *jsonV1RecordExample, ex testExamp
 }
 
 func (c *Compiler) emitJSONV1RecordRuntime(top *strings.Builder) {
-	if !c.usesJSONV1Records {
+	numbered := len(c.jsonV1NumberedSites) != 0
+	if !c.usesJSONV1Records && !numbered {
 		return
 	}
+	feature := jsonV1RecordFeature
+	if numbered { feature = jsonV1NumberedFeature }
 	if !c.literalNumericProfile() {
-		fail("stdlib-profile", jsonV1RecordFeature+" requires stock Go1.26.3 linux/amd64 v1 without GOEXPERIMENT or GOFLAGS")
+		fail("stdlib-profile", feature+" requires stock Go1.26.3 linux/amd64 v1 without GOEXPERIMENT or GOFLAGS")
 	}
 	root := filepath.Dir(filepath.Dir(c.pinnedIOPath(jsonV1RecordFeature)))
 	pins := make(map[string]string)
@@ -420,9 +427,14 @@ func (c *Compiler) emitJSONV1RecordRuntime(top *strings.Builder) {
 	stamp, err := json.Marshal(struct {
 		Feature string `json:"feature"`
 		Sources map[string]string `json:"go_source_sha256"`
-	}{jsonV1RecordFeature, pins})
+	}{feature, pins})
 	if err != nil { fail("stdlib-profile", err.Error()) }
 	c.files["go2rust-json-v1-records-profile.json"] = append(stamp, '\n')
-	top.WriteString("#[cfg(test)] mod go_json_v1_stream;\n")
-	c.files["src/go_json_v1_stream.rs"] = jsonV1RecordRuntime
+	if numbered {
+		top.WriteString("mod go_json_v1_stream;\n")
+		c.files["src/go_json_v1_stream.rs"] = append(append([]byte(nil), jsonV1RecordRuntime...), jsonV1NumberedRuntime...)
+	} else {
+		top.WriteString("#[cfg(test)] mod go_json_v1_stream;\n")
+		c.files["src/go_json_v1_stream.rs"] = jsonV1RecordRuntime
+	}
 }

@@ -385,15 +385,23 @@ func (e Emitter) closedLiteralStringRecoveryRead(f *ast.FuncDecl) *ast.IndexExpr
 	return first
 }
 
-func (e Emitter) closedLiteralStringIndex(n *ast.IndexExpr) string {
+// A checked read is a single site attached to the emitted closed ABI.
+// Fallback and recovering paths must not rely on its operand properties.
+func (e Emitter) closedLiteralStringRead(n *ast.IndexExpr) *types.Var {
 	if e.typedRecover != nil || e.c.plainStringRecover != nil {
+		return nil
+	}
+	if plan := e.c.closedLiteralStringTables[e.p]; plan != nil {
+		return plan.reads[n]
+	}
+	return nil
+}
+
+func (e Emitter) closedLiteralStringIndex(n *ast.IndexExpr) string {
+	v := e.closedLiteralStringRead(n)
+	if v == nil {
 		return ""
 	}
-	plan := e.c.closedLiteralStringTables[e.p]
-	if plan == nil || plan.reads[n] == nil {
-		return ""
-	}
-	v := plan.reads[n]
 	table := e.literalStringTableName(v)
 	if m, ok := v.Type().(*types.Map); ok {
 		// Finish any effects of evaluating the key before accessing the
