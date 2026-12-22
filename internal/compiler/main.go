@@ -500,11 +500,14 @@ type Compiler struct {
 	slicesDeleteFuncCalls map[*ast.CallExpr]*types.Slice
 	usesSlicesDeleteFunc bool
 	usesSlicesGrow       bool
+	usesSlicesRepeat     bool
+	slicesRepeatSites    map[*Package]map[*ast.CallExpr]bool
 	usesStringCopy       bool
 	usesUnsignedNegation bool
 	usesExampleIntSlice  bool
 	usesExampleByteSlice bool
 	exampleStreamCloses map[*types.Func]*exampleStreamClosePlan
+	exampleBufferedStdout *exampleBufferedStdoutPlan
 	exampleStdoutUses map[*ast.Ident]bool
 	exampleWriteStrings map[*ast.CallExpr]bool
 	exampleCopyStringReaders map[*ast.CallExpr]bool
@@ -6014,6 +6017,7 @@ func (c *Compiler) emit() {
 	c.collectExampleMultiReaders()
 	c.collectBuilderFanouts()
 	c.collectExampleStreamCloses()
+	c.collectExampleBufferedStdout()
 	c.collectExampleWriteStrings()
 	c.collectExampleSectionReaderCopies()
 	c.collectExampleCopyStringReaders()
