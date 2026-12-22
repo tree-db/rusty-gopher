@@ -471,6 +471,7 @@ type Compiler struct {
 	mutableIOField       token.Pos
 	localIOBoxes         map[*types.Named]token.Pos
 	usesReaderIO         bool
+	usesReadCloserIO     bool
 	usesNativeBufio      bool
 	usesBufferedReadRune bool
 	usesBufferedScanner  bool

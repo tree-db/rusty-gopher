@@ -15,6 +15,9 @@ func (kind readerKind) isWriter() bool {
 // method. In particular, a nil pointer is still a non-nil interface and its
 // method can choose to handle nil. Do not promote or synthesize a method.
 func (e Emitter) boxLocalIO(x ast.Expr, want types.Type, from types.Type, kind readerKind) (string, bool) {
+	if kind == streamReadCloser {
+		return e.boxLocalReadCloser(x, want, from)
+	}
 	switch kind {
 	case streamReader, streamWriter, streamWriteCloser:
 	default:
@@ -112,7 +115,7 @@ func (e Emitter) checkIOOwnershipStores(root ast.Node) {
 			switch e.readerKind(t) {
 			case streamByteReader:
 				return e.c.byteReaderCapability
-			case streamReader, offsetReader, streamWriter, streamWriteCloser, bufferedReader, bufferedWriter:
+			case streamReader, offsetReader, streamWriter, streamReadCloser, streamWriteCloser, bufferedReader, bufferedWriter:
 				return true
 			}
 			switch x := t.Underlying().(type) {
