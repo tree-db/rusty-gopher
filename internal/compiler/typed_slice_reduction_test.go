@@ -70,7 +70,7 @@ func use() {
 		specs[fn] = &genericDecl{node: f, pkg: p, origin: sig, sliceReduction: got}
 		rust := typedSliceReductionRust(fn.Name(), got)
 		if strings.Contains(rust, ".rev()") != (want.kind == sliceFoldRight) {
-			t.Errorf("wrong direction in %s: %s", fn.Name, rust)
+			t.Errorf("wrong direction in %s: %s", fn.Name(), rust)
 		}
 		if want.kind == sliceFilterFresh &&
 			(!strings.Contains(rust, "Slice::make(0,None)") || !strings.Contains(rust, ".append_values(vec![item],WIDTH,SCAN)")) {
