@@ -709,6 +709,26 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
+						if scope := c.exampleMapsEqualCalls[call]; scope != nil {
+							// The Example planner admits this call, not all uses of
+							// maps.Equal. The call visit precedes the callee identifier;
+							// keep walking so every argument is still checked.
+							fn, _ := d.(*ast.FuncDecl)
+							if !testFile || !c.stdoutExampleSelection || fn == nil || scope.fn != fn {
+								c.bad(call.Pos(), "unsupported", "maps.Equal Example call escaped its selected test root")
+								return true
+							}
+							root, _ := p.Info.Defs[fn.Name].(*types.Func)
+							_, selected := c.testExamples[root]
+							id := c.exactImportedGenericArity(p, call, "maps", "Equal", 2)
+							inst, found := p.Info.Instances[id]
+							if !selected || id == nil || !found || inst.TypeArgs.Len() != 4 {
+								c.bad(call.Pos(), "unsupported", "missing authenticated direct maps.Equal Example selector")
+								return true
+							}
+							direct[id] = true
+							return true
+						}
 						if plan := c.mapsDeleteFuncCalls[call]; plan != nil {
 							direct[plan.id] = true
 							return true
