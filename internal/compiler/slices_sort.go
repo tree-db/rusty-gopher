@@ -25,7 +25,8 @@ func standardExactSlices(p *Package, n *ast.CallExpr) *ast.Ident {
 		return nil
 	}
 	if sel.Sel.Name != "Sort" && sel.Sel.Name != "SortFunc" && sel.Sel.Name != "Equal" && sel.Sel.Name != "Grow" &&
-		sel.Sel.Name != "IndexFunc" && sel.Sel.Name != "ContainsFunc" && sel.Sel.Name != "DeleteFunc" && sel.Sel.Name != "Compact" {
+		sel.Sel.Name != "IndexFunc" && sel.Sel.Name != "ContainsFunc" && sel.Sel.Name != "DeleteFunc" && sel.Sel.Name != "Compact" &&
+		sel.Sel.Name != "Repeat" {
 		return nil
 	}
 	id, ok := ast.Unparen(sel.X).(*ast.Ident)
@@ -52,6 +53,9 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	inst, ok := e.p.Info.Instances[id]
 	if f.Name() == "Compact" {
 		return e.emitSlicesCompact(n), true
+	}
+	if f.Name() == "Repeat" {
+		return e.emitSlicesRepeat(n, f, inst), true
 	}
 	if f.Name() == "Sort" {
 		if !ok || inst.TypeArgs.Len() != 2 || len(n.Args) != 1 || n.Ellipsis.IsValid() {
@@ -201,11 +205,11 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	compactInts := c.files[slicesCompactProfile] != nil
 	orderedReads := c.usesSortedSliceCheck || c.usesOrderedSliceSearch || c.usesSortedSliceComparator
 	recordReads := c.usesRecordBinarySearch || c.usesRecordSliceExtrema
-	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesOrderedSort && !orderedReads && !c.usesOrderedSliceCompare && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
+	if !c.usesSlicesSort && !c.usesSlicesEqual && !c.usesSlicesGrow && !c.usesSlicesRepeat && !c.usesOrderedSort && !orderedReads && !c.usesOrderedSliceCompare && !c.usesSlicesPredicate && !c.usesSlicesDeleteFunc && !recordReads && !compactInts {
 		return
 	}
 	rt := ""
-	if c.usesSlicesEqual || c.usesSlicesSort || orderedReads || c.usesOrderedSliceCompare || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads || compactInts {
+	if c.usesSlicesEqual || c.usesSlicesSort || c.usesSlicesRepeat || orderedReads || c.usesOrderedSliceCompare || c.usesSlicesPredicate || c.usesSlicesDeleteFunc || recordReads || compactInts {
 		top.WriteString("pub mod go_slices;\n")
 		c.usesSlice = true
 		rt = "use crate::go_slice::Slice;\n"
@@ -239,6 +243,10 @@ func (c *Compiler) emitExactSlices(top *strings.Builder) {
 	if c.usesSlicesEqual {
 		rt += slicesEqualRuntime
 		stamp.Provided = append(stamp.Provided, "slices.Equal (string/int)")
+	}
+	if c.usesSlicesRepeat {
+		rt += slicesRepeatRuntime
+		stamp.Provided = append(stamp.Provided, slicesRepeatAdapter)
 	}
 	if c.usesSlicesGrow {
 		c.verifySlicesGrowProfile()
