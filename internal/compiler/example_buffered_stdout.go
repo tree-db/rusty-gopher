@@ -205,7 +205,7 @@ func (e Emitter) planExampleBufferedStdout(body *ast.BlockStmt) (*ast.SelectorEx
 	if !flush || len(prints) == 0 {
 		return nil, nil
 	}
-	ok = true
+	ok := true
 	ast.Inspect(body, func(n ast.Node) bool {
 		if name, valid := n.(*ast.Ident); valid && e.p.Info.Uses[name] == v && !known[name] {
 			ok = false
