@@ -69,6 +69,10 @@ const closedPackageInitFeature = "closed-package-init"
 // command/test thread. It cannot become the ABI of a library or of a program
 // that may move the same Go variable to a different OS thread.
 func (c *Compiler) planClosedPackageInitialization(tests string) {
+	c.planClosedPackageInitializationWithProfile(tests, c.literalNumericProfile)
+}
+
+func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, literalProfile func() bool) {
 	stockUnit := tests == namedStockUnitMode && c.namedStockTestMode && len(c.pkgs) == 1
 	var command *Package
 	for _, key := range c.keys() {
@@ -93,7 +97,7 @@ func (c *Compiler) planClosedPackageInitialization(tests string) {
 		fail(closedPackageInitFeature, "the closed dependency profile requires omitted tests")
 	}
 	order := c.closedInitPackageOrder(command)
-	if plan := c.literalInitSequence(order, command, tests); plan != nil {
+	if plan := c.literalInitSequence(order, command, tests, literalProfile); plan != nil {
 		c.closedPackageInit = plan
 		return
 	}

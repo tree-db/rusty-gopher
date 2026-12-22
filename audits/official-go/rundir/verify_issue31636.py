@@ -74,6 +74,14 @@ def go_rust_parity(cli, dest, w):
         assert ids.pop(leaf)==row["package"] and (tree/row["rust"]).is_file()
         assert sha256((base/leaf).read_bytes()).hexdigest()==row["sha256"]
     verify("original",tree,expect)
+    hostile_tree = dest/"original-ambient-profile"
+    hostile_environment = ge | {"GOAMD64":"v3", "GOFLAGS":"-trimpath"}
+    run([cli,"translate","--source",original,"--official-rundir","issue31636","--postprocess","none","--out",hostile_tree],
+        **(check | {"env":hostile_environment}))
+    def snapshot(folder):
+        return {f.relative_to(folder):f.read_bytes() for f in folder.rglob("*") if f.is_file()}
+    assert snapshot(tree) == snapshot(hostile_tree), "pinned original changed under ambient build flags"
+    verify("original-ambient-profile",hostile_tree,expect)
     expected_controls = {
         "permute": b"a\nb\nc\n",
         "renamed-payloads": b"z\nx\ny\n",

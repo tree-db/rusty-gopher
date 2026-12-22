@@ -12,7 +12,7 @@ import (
 // One selected source file per package, no globals, opaque imports or other
 // functions: the sorted-ready package sequence is the whole initialization
 // sequence. Do not implicitly choose an order for multiple files/init bodies.
-func (c *Compiler) literalInitSequence(order []*Package, command *Package, tests string) *closedPackageInitPlan {
+func (c *Compiler) literalInitSequence(order []*Package, command *Package, tests string, profileOK func() bool) *closedPackageInitPlan {
 	if len(order) < 2 || tests != "omit" {
 		return nil
 	}
@@ -79,7 +79,7 @@ func (c *Compiler) literalInitSequence(order []*Package, command *Package, tests
 	if len(p.literalInits) == 0 {
 		return nil
 	}
-	if !c.literalNumericProfile() {
+	if !profileOK() {
 		fail(closedPackageInitFeature, "literal init tasks require stock Go 1.26.3 Linux/amd64 v1, empty GOEXPERIMENT and GOFLAGS")
 	}
 	return c.scheduleLiteralInitTasks(p, order, command)

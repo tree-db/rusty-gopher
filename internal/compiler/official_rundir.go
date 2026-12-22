@@ -140,11 +140,14 @@ func loadOfficialRundir(src, name string) *Compiler {
 	if err != nil {
 		fail("official-rundir", err.Error())
 	}
-	goCmd := func(args ...string) []byte {
+	pinnedGoCommand := func(args ...string) *exec.Cmd {
 		command := exec.Command("go", args...)
 		command.Dir = root
 		command.Env = append(os.Environ(), "GOENV=off", "GOWORK=off", "GO111MODULE=off", "GOFLAGS=", "GOEXPERIMENT=", "GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0", "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")
-		data, err := command.Output()
+		return command
+	}
+	goCmd := func(args ...string) []byte {
+		data, err := pinnedGoCommand(args...).Output()
 		if err != nil {
 			fail("official-rundir", "Go "+args[0]+": "+err.Error())
 		}
@@ -282,7 +285,9 @@ func loadOfficialRundir(src, name string) *Compiler {
 		fail("official-rundir", "original main missing")
 	}
 	if name == "issue31636" {
-		c.planClosedPackageInitialization("omit")
+		c.planClosedPackageInitializationWithProfile("omit", func() bool {
+			return literalNumericProfileWithDriver(pinnedGoCommand)
+		})
 	}
 	return c
 }
