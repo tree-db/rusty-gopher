@@ -1,0 +1,4 @@
+package collections
+import "slices"
+func Compare(a,b []byte) int { return len(a)-len(b) }
+func sortIt(x [][]byte) { slices.SortFunc(x, Compare) }

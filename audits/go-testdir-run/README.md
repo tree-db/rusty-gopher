@@ -11,3 +11,21 @@ python3 -IB audits/go-testdir-run/run.py --manifest audits/go-testdir-run/cohort
 ```
 
 Each qualification runs stock Go testdir fresh and checks its uniquely successful package and selected subtest events. Saved JSON logs are audit artifacts, not inputs to a qualification. The report gate compares all selected and unexecuted holdout IDs to the checked-in manifest, including selected cases the translator refused; it also checks source and expected-output hashes. The required pass floor includes `helloworld.go` in the supplement: both Rust profiles must match the nonempty official combined output and Go's split streams. This is a regression gate on existing behavior, not an additional coverage pass. Tracks #391 under #390.
+
+### Optional nested-operand control
+
+`verify-bug281.py` qualifies untouched `fixedbugs/bug281.go` separately from
+both census manifests. It pins the whole Go source and requires its one stock
+testdir subtest, then proves exact direct streams in native Go and Go-free Rust
+debug/release. A separately run wrong-expectation mutant emits the diagnostic
+the original must not emit. The authored call-order control tests once-only
+array-return and index calls; the guarded compound variants explicitly remain
+unsupported. Neither the mutant nor the controls count as original passes.
+
+```sh
+python3 -IB audits/go-testdir-run/verify-bug281.py --compiler /path/to/go2rust --compiler-revision "$(git rev-parse HEAD)" --out /tmp/bug281-replay
+```
+
+Run on the pinned Linux toolchains above. This is a local sampled qualification:
+one selected testdir invocation and three independent debug/release native replays
+(with source-link compile probes), not an extra default CI job.

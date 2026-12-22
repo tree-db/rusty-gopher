@@ -1,0 +1,121 @@
+use go2rust_output::{go_slice::Slice as S, p_c987cca7af16b082::g_sortSecondaryByteKeysRadix};
+use std::io::{self, BufRead, Write};
+fn enc(a: &[u8]) -> String {
+    if a.is_empty() {
+        return "-".into();
+    }
+    a.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn mask(a: S<S<u8>>) -> String {
+    let s: String = a
+        .to_vec()
+        .iter()
+        .map(|k| {
+            if k.is_nil() {
+                '0'
+            } else {
+                assert_eq!(k.to_vec(), [99]);
+                '1'
+            }
+        })
+        .collect();
+    if s.is_empty() {
+        "-".into()
+    } else {
+        s
+    }
+}
+fn main() -> io::Result<()> {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in io::stdin().lock().lines() {
+        let text = line?;
+        let mut a = text.split_whitespace();
+        let off: usize = a.next().unwrap().parse().unwrap();
+        let cap: usize = a.next().unwrap().parse().unwrap();
+        let mut slots = vec![];
+        let keys = S::literal(
+            a.enumerate()
+                .map(|(i, s)| {
+                    let mut b = if s == "-" {
+                        vec![]
+                    } else {
+                        (0..s.len())
+                            .step_by(2)
+                            .map(|p| u8::from_str_radix(&s[p..p + 2], 16).unwrap())
+                            .collect()
+                    };
+                    let len = b.len();
+                    b.extend_from_slice(&(i as u32).to_le_bytes());
+                    let v = S::literal(b);
+                    slots.push(v.clone());
+                    v.view(None, Some(len), None)
+                })
+                .collect(),
+        );
+        let bad = S::literal(vec![S::literal(vec![99]); off + cap]);
+        let scratch = bad.view(Some(off), Some(off + cap.min(3)), None);
+        let got = g_sortSecondaryByteKeysRadix(keys.clone(), scratch);
+        let previous_mask = mask(bad.clone());
+        let live = got.view(None, Some(got.cap() as usize), None);
+        write!(
+            out,
+            "OBS {} {} {} {}",
+            got.len(),
+            got.cap(),
+            previous_mask,
+            mask(live.clone())
+        )?;
+        if live.len() != 0 {
+            let previous = live.get(0);
+            live.set(0, S::literal(vec![42]));
+            if keys.len() <= 24 || cap >= keys.len() as usize {
+                assert_eq!(
+                    bad.get(off).to_vec(),
+                    [42],
+                    "returned scratch lost caller backing"
+                );
+            } else {
+                assert_eq!(
+                    mask(bad.clone()),
+                    previous_mask,
+                    "grown scratch still aliases caller backing"
+                );
+            }
+            live.set(0, previous);
+            assert_eq!(mask(bad), previous_mask, "caller backing not restored");
+        }
+        let mut seen = vec![false; slots.len()];
+        let mut tags = Vec::with_capacity(slots.len());
+        let mut last: Option<(usize, String)> = None;
+        for key in keys.to_vec() {
+            let len = key.len() as usize;
+            let full = key.view(None, Some(len + 4), None);
+            let tag = full.to_vec();
+            let i = u32::from_le_bytes(tag[len..].try_into().unwrap()) as usize;
+            assert!(!seen[i]);
+            seen[i] = true;
+            tags.push(i);
+            let marker = tag[len] ^ 0xff;
+            full.set(len, marker);
+            assert_eq!(slots[i].get(len), marker, "lost backing identity");
+            full.set(len, tag[len]);
+            let x = enc(&key.to_vec());
+            if keys.len() <= 24 {
+                if let Some((prev, j)) = &last {
+                    if &x == j {
+                        assert!(i > *prev, "tiny ties moved");
+                    }
+                }
+            }
+            write!(out, " {}", x)?;
+            last = Some((i, x));
+        }
+        writeln!(out)?;
+        write!(out, "TAGS")?;
+        for tag in tags {
+            write!(out, " {}", tag)?;
+        }
+        writeln!(out)?;
+    }
+    out.flush()
+}

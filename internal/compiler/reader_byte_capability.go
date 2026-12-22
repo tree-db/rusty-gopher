@@ -127,8 +127,7 @@ impl StringReader {
 
     pub fn read_byte(&self) -> (u8, GError) {
         self.0.with_mut(|s| {
-            if s.pos >= s.data.len() { return (0, eof()); }
-            let b = s.data.bytes()[s.pos];
+            let Some(&b) = s.remaining().first() else { return (0, eof()); };
             s.pos += 1;
             (b, None)
         })

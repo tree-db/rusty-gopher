@@ -1,0 +1,1 @@
+{"code":"unsupported","path":"collections/control.go","line":11,"column":2,"detail":"slices.SortFunc supports only builtin string or int elements or a checked lexical flat record"}

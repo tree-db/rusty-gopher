@@ -1,0 +1,16 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+)
+
+func next() []byte {
+	fmt.Println("next")
+	return []byte("a")
+}
+func main() {
+	d := 0
+	slices.SortFunc([][]byte{[]byte{byte(8 / d)}, next()}, bytes.Compare)
+}
