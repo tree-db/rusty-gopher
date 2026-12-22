@@ -163,7 +163,7 @@ scan:
 // Visit evaluated calls while excluding conversions and non-calling builtins.
 // A function literal's body is scanned conservatively; an unresolved
 // callable, including a function variable, cannot prove absence of a read.
-func (e Emitter) orderedSliceCalls(root ast.Node, visit func(*types.Func) bool) bool {
+func (e Emitter) walkCheckedOrderCalls(root ast.Node, visit func(*ast.CallExpr, *types.Func) bool) bool {
 	if root == nil {
 		return false
 	}
@@ -199,7 +199,7 @@ func (e Emitter) orderedSliceCalls(root ast.Node, visit func(*types.Func) bool) 
 			return true
 		}
 		f, _ := obj.(*types.Func)
-		hit = visit(f)
+		hit = visit(call, f)
 		return !hit
 	})
 	return hit
@@ -210,6 +210,16 @@ func (e Emitter) orderedSliceCalls(root ast.Node, visit func(*types.Func) bool) 
 // A disjoint ordinary helper, including a recursive component with no edge
 // to an unknown or affected call, does not enable it for an unrelated group.
 func (c *Compiler) collectOrderedSliceCallees() {
+	c.orderedSliceCallees = c.checkedOrderCallees(unknownMayReachOrderedSlice)
+}
+
+func unknownMayReachOrderedSlice(Emitter, *ast.CallExpr, *types.Func) bool {
+	return true
+}
+
+// Only absent bodies use the mode-specific policy. Checked direct edges,
+// SCC closure and conservative traversal of evaluated operands are shared.
+func (c *Compiler) checkedOrderCallees(unknown func(Emitter, *ast.CallExpr, *types.Func) bool) map[*types.Func]bool {
 	type body struct {
 		p *Package
 		n *ast.BlockStmt
@@ -226,38 +236,45 @@ func (c *Compiler) collectOrderedSliceCallees() {
 			}
 		}
 	}
-	c.orderedSliceCallees = map[*types.Func]bool{}
+	reaches := map[*types.Func]bool{}
 	callers := map[*types.Func][]*types.Func{}
 	var queue []*types.Func
 	for fn, body := range bodies {
 		e := Emitter{c: c, p: body.p}
-		maybe := e.orderedSliceCalls(body.n, func(target *types.Func) bool {
+		maybe := e.walkCheckedOrderCalls(body.n, func(call *ast.CallExpr, target *types.Func) bool {
 			if _, known := bodies[target]; !known {
-				return true
+				return unknown(e, call, target)
 			}
 			callers[target] = append(callers[target], fn)
 			return false
 		})
-		c.orderedSliceCallees[fn] = maybe
+		reaches[fn] = maybe
 		if maybe {
 			queue = append(queue, fn)
 		}
 	}
 	for i := 0; i < len(queue); i++ {
 		for _, caller := range callers[queue[i]] {
-			if !c.orderedSliceCallees[caller] {
-				c.orderedSliceCallees[caller] = true
+			if !reaches[caller] {
+				reaches[caller] = true
 				queue = append(queue, caller)
 			}
 		}
 	}
+	return reaches
 }
 
 func (e Emitter) orderedSliceOrderOperands(group []ast.Expr) bool {
+	return e.checkedOrderOperands(group, e.c.orderedSliceCallees, unknownMayReachOrderedSlice)
+}
+
+func (e Emitter) checkedOrderOperands(group []ast.Expr, reaches map[*types.Func]bool, unknown func(Emitter, *ast.CallExpr, *types.Func) bool) bool {
 	for _, operand := range group {
-		if e.orderedSliceCalls(operand, func(fn *types.Func) bool {
-			maybe, known := e.c.orderedSliceCallees[fn]
-			return !known || maybe
+		if e.walkCheckedOrderCalls(operand, func(call *ast.CallExpr, fn *types.Func) bool {
+			if maybe, known := reaches[fn]; known {
+				return maybe
+			}
+			return unknown(e, call, fn)
 		}) {
 			return true
 		}

@@ -37,8 +37,9 @@ func (c *Compiler) collectStringReaderSeekOrder() {
 		p := c.pkgs[key]
 		e := Emitter{c: c, p: p}
 		for _, file := range p.Files {
+			active := false
 			ast.Inspect(file, func(n ast.Node) bool {
-				if c.stringReaderSeekOrder {
+				if active {
 					return false
 				}
 				if x, ok := n.(ast.Expr); ok && e.unevaluatedOrderExpr(x) {
@@ -57,17 +58,36 @@ func (c *Compiler) collectStringReaderSeekOrder() {
 					return true
 				}
 				f, _ := s.Obj().(*types.Func)
-				c.stringReaderSeekOrder = e.exactStringReaderSeek(call, f)
-				return !c.stringReaderSeekOrder
+				active = e.exactStringReaderSeek(call, f)
+				return !active
 			})
-			if c.stringReaderSeekOrder {
-				if c.orderedSliceCallees == nil {
-					c.collectOrderedSliceCallees()
-				}
+			if active {
+				c.stringReaderSeekCallees = c.checkedOrderCallees(unknownMayReachStringReaderSeek)
 				return
 			}
 		}
 	}
+}
+
+func (e Emitter) stringReaderSeekOrderOperands(group []ast.Expr) bool {
+	return e.c.stringReaderSeekCallees != nil &&
+		e.checkedOrderOperands(group, e.c.stringReaderSeekCallees, unknownMayReachStringReaderSeek)
+}
+
+func unknownMayReachStringReaderSeek(e Emitter, call *ast.CallExpr, f *types.Func) bool {
+	// The exact, pinned constructor has no callback or Seek. Exempt only a
+	// direct stock call; its argument subtree is still checked. A function
+	// value, method dispatcher or other unproved callee stays conservative.
+	if f == nil || f.Name() != "NewReader" || f.Pkg() == nil || f.Pkg().Path() != "strings" ||
+		e.c.standardImportedFunc(e.p, call) != f || f.Pkg().Scope().Lookup(f.Name()) != f ||
+		!e.c.stockStringByte || !e.c.stockRegularReadIO {
+		return true
+	}
+	sig := f.Type().(*types.Signature)
+	return sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
+		sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
+		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.String]) ||
+		e.readerKind(sig.Results().At(0).Type()) != stringReader
 }
 
 func (c *Compiler) checkStringReaderSeekSources() {

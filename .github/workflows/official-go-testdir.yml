@@ -890,8 +890,8 @@ jobs:
             "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
           [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
           cat >"$evidence/HELPERS.sha256" <<'PINS'
-          570470773dc278c894b72aabfc880df4e9b9652f524c76ae1e90ecf17e1addce  scripts/verify/verify-stock-io-string-reader-seek.py
-          043102adc210a612b6a907f144e38817982f5a464134453f98f217de00ab7148  scripts/verify/retain-stock-io-string-reader-seek.py
+          16d3ae695662a2686ab2cabdc18c2867fcdae7866e5fd7a897828168b59aa7c2  scripts/verify/verify-stock-io-string-reader-seek.py
+          5067864d2972195f3307beb21c22e13d0d65bf458f415ec3bd8d7ec1bb682b69  scripts/verify/retain-stock-io-string-reader-seek.py
           f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
           d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
           8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py

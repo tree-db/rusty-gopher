@@ -249,6 +249,28 @@ func main() {
 	println(pos)
 }
 """,
+    "unrelated-stock": b"""package main
+
+import "strings"
+
+func detached() int64 {
+	r := strings.NewReader("abc")
+	pos, err := r.Seek(1, 0)
+	if err != nil { panic("detached seek failed") }
+	return pos
+}
+func sink(n int, r *strings.Reader) {
+	b := make([]byte, 1)
+	count, err := r.ReadAt(b, 0)
+	if n != 1 || count != 1 || err != nil || b[0] != 120 { panic("unexpected constructor") }
+}
+
+func main() {
+	if detached() != 1 { panic("unexpected position") }
+	z := 1
+	sink(1/z, strings.NewReader("x"))
+}
+""",
 }
 
 def prove_helper_order(compiler, host, rust, runner, cargo, dest, work):
@@ -271,7 +293,7 @@ def prove_helper_order(compiler, host, rust, runner, cargo, dest, work):
         binary.unlink()
         command = [compiler, "translate", "--source", src, "--package", ".", "--tests", "omit",
                    "--rust-layout", "legacy", "--postprocess", "none", "--out", output]
-        if label != "detached":
+        if label not in ("detached", "unrelated-stock"):
             require(reference.returncode == 2 and not reference.stdout and reference.stderr.startswith(b"panic: seek-side\n"),
                     prefix + ": stock Go did not call through to Seek before the division")
             failure = observe(command, work, host, "translate")
@@ -281,19 +303,19 @@ def prove_helper_order(compiler, host, rust, runner, cargo, dest, work):
                     and json.loads(failure.stderr) == diagnostic, prefix + ": expected atomic enclosing-order refusal")
             records[label] = {"source_sha256": sha(source), "generated": False, "diagnostic": diagnostic}
             continue
-        expected = (0, b"", b"2\n")
+        expected = (0, b"", b"2\n" if label == "detached" else b"")
         require((reference.returncode, reference.stdout, reference.stderr) == expected,
-                "detached Go helper did not observe its Seek result")
+                prefix + ": Go did not execute the independent successful caller")
         run(command, work, host)
         row = json.loads((output / "go2rust-manifest.json").read_bytes())["files"]
-        require(len(row) == 1 and row[0]["sha256"] == sha(source), "detached mapped source changed")
+        require(len(row) == 1 and row[0]["sha256"] == sha(source), prefix + ": mapped source changed")
         for profile in ("debug", "release"):
             args = ["--release"] if profile == "release" else []
             run([cargo, "build", "--locked", "--offline", *args], output, rust)
             result = observe([output / "target" / profile / "go2rust-output"], work / "run", runner, profile)
             require((result.returncode, result.stdout, result.stderr) == expected,
-                    "detached Rust helper did not observe its Seek result: " + profile)
-        records[label] = {"source_sha256": sha(source), "profiles": ["debug", "release"], "stderr": "2\n"}
+                    prefix + ": Rust result differs in " + profile)
+        records[label] = {"source_sha256": sha(source), "profiles": ["debug", "release"], "stderr": expected[2].decode()}
     return records
 
 def rust_env(dest, host):

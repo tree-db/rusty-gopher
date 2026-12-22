@@ -27,6 +27,7 @@ HELPER_ORDER_PINS = {
     "recursive": "6b754c072d11bb8c208c07fabad2de0334a27e1b0bd0acae5e3c6db9d2757170",
     "opaque": "90a0d2aed29521e4805b17c476f57841a839e56edae01451c367cd333c1775c2",
     "detached": "9f5816ebe94a5b0ab398ba9eddebd989fc13f30aade02a9a3793c16e50f60c71",
+    "unrelated-stock": "21ba97ed9b9d5a1c890729c5df98979063ed651299b703d2b8632cd600f8259c",
 }
 NOTICE = "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
 MAX_FILES, MAX_ONE, MAX_TOTAL = 160, 1024 * 1024, 6 * 1024 * 1024
@@ -83,7 +84,7 @@ def proof_names():
     dirs = {f"{case}-generated" for case in CASES}
     stages = {"go-stock-canonical", "go-stock-canonical-compile", "go-order-compile", "go-order", "translate-order"}
     for label in HELPER_ORDER_PINS:
-        runs = ("go", "debug", "release") if label == "detached" else ("go", "translate")
+        runs = ("go", "debug", "release") if label in ("detached", "unrelated-stock") else ("go", "translate")
         stages |= {f"helper-{label}-{run}" for run in runs}
     for case in CASES:
         top |= {f"{case}-example_test.go.source", f"{case}-generated.json", f"{case}-source-chain.json"}
@@ -122,11 +123,12 @@ def verify_completed(proof, snapshots, compiler_sha256):
         source = proof[stem + ".go.source"]
         need(helpers[label]["source_sha256"] == digest(source) == expected_sha,
              stem + ": wrong source provenance")
-        if label == "detached":
+        if label in ("detached", "unrelated-stock"):
+            stderr = b"2\n" if label == "detached" else b""
             for stage in ("go", "debug", "release"):
                 tag = stem + "-" + stage
                 need(proof[tag + ".exit-status"] == b"0\n" and not proof[tag + ".stdout"]
-                     and proof[tag + ".stderr"] == b"2\n", tag + ": wrong observed result")
+                     and proof[tag + ".stderr"] == stderr, tag + ": wrong observed result")
             continue
         [line] = [i for i, row in enumerate(source.splitlines(), 1) if b"sink(1/z" in row]
         expected = diag | {"line": line}
@@ -135,7 +137,7 @@ def verify_completed(proof, snapshots, compiler_sha256):
              and not proof[stem + "-go.stdout"] and not proof[stem + "-translate.stdout"]
              and proof[stem + "-go.stderr"].startswith(b"panic: seek-side\n")
              and json.loads(proof[stem + "-translate.stderr"]) == expected,
-             stem + ": wrong acute call-graph refusal")
+             stem + ": wrong call-graph refusal")
     need(proof["go-stock-canonical.exit-status"] == b"0\n" and not proof["go-stock-canonical.stderr"],
          "canonical original Go receipt did not exit normally")
     for case, root in CASES.items():

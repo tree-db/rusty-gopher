@@ -470,7 +470,7 @@ type Compiler struct {
 	usesStringIndexRange bool
 	usesStringReader     bool
 	usesStringReaderSeek bool
-	stringReaderSeekOrder bool
+	stringReaderSeekCallees map[*types.Func]bool
 	usesWriterIO         bool
 	mutableIOField       token.Pos
 	localIOBoxes         map[*types.Named]token.Pos
