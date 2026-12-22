@@ -72,9 +72,9 @@ def exact_read(parent, name):
 
 
 def proof_names():
-    top = {"LICENSE-Go-Website", "receipt.json"}
+    top = {"LICENSE-Go-Website", "receipt.json", "order-main.go.source"}
     dirs = {f"{case}-generated" for case in CASES}
-    stages = {"go-stock-canonical", "go-stock-canonical-compile"}
+    stages = {"go-stock-canonical", "go-stock-canonical-compile", "go-order-compile", "go-order", "translate-order"}
     for case in CASES:
         top |= {f"{case}-example_test.go.source", f"{case}-generated.json", f"{case}-source-chain.json"}
         stages |= {f"go-{case}-compile", f"go-{case}-selected", f"translate-{case}"}
@@ -94,6 +94,17 @@ def verify_completed(proof, snapshots, compiler_sha256):
          and result["control_sha256"] == SOURCE_PINS["control"][1]
          and result["go_bsd_notice_sha256"] == NOTICE, "wrong replay/version, witness or notice receipt")
     need(set(result["examples"]) == set(CASES), "stock and independent witness must be separate")
+    order = result["separate_order_refusal"]
+    diag = {"code": "unsupported", "path": "main.go", "line": 12, "column": 7,
+            "detail": "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap"}
+    need(digest(proof["order-main.go.source"]) == order["source_sha256"] == "f3868e81a8e9e2980afb77fe6adbe5d4911577663d2f39454692a9a1b65d0a57"
+         and order == {"source_sha256": order["source_sha256"], "go_exit": 2, "translate_exit": 2,
+                       "generated": False, "diagnostic": diag}
+         and proof["go-order-compile.exit-status"] == b"0\n"
+         and proof["go-order.exit-status"] == proof["translate-order.exit-status"] == b"2\n"
+         and proof["go-order.stderr"].startswith(b"panic: seek-side\n")
+         and not proof["go-order.stdout"] and not proof["translate-order.stdout"]
+         and json.loads(proof["translate-order.stderr"]) == diag, "independent Seek order refusal changed")
     need(proof["go-stock-canonical.exit-status"] == b"0\n" and not proof["go-stock-canonical.stderr"],
          "canonical original Go receipt did not exit normally")
     for case, root in CASES.items():

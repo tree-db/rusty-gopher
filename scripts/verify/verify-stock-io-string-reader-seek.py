@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import subprocess
 
 SHARED = runpy.run_path(str(Path(__file__).resolve().with_name("verify-stock-io-section-reader-copy.py")))
 require, run, sha, module = (SHARED[k] for k in ("require", "run", "sha", "module"))
@@ -115,6 +116,57 @@ func Example_closedStringSeekCursor() {
 """.encode()
 
 
+
+
+# A two-result Seek is forwarded as the sole argument to first. Its side call
+# still competes with the earlier division in sink's surrounding argument list.
+ORDER_SOURCE = b"""package main
+
+import "strings"
+
+func side() int64 { panic("seek-side") }
+func first(pos int64, err error) int64 { return pos }
+func sink(x int, y int64) {}
+
+func main() {
+	z := 0
+	r := strings.NewReader("abc")
+	sink(1/z, first(r.Seek(side(), 0)))
+}
+"""
+ORDER_DIAGNOSTIC = {
+    "code": "unsupported", "path": "main.go", "line": 12, "column": 7,
+    "detail": "separate buffered I/O or Unicode adapter operands that mix calls with a possible trap",
+}
+
+
+def prove_seek_order(compiler, host, runner, dest, work):
+    src = module(work / "order-input", "closed-string-reader-seek-order")
+    generated, binary = work / "order-refused", work / "order-go"
+    (src / "main.go").write_bytes(ORDER_SOURCE)
+    (dest / "order-main.go.source").write_bytes(ORDER_SOURCE)
+    capture(["go", "build", "-p", "1", "-o", binary, "."], src, host, dest, "go-order-compile")
+
+    def observe(command, cwd, env, tag):
+        result = subprocess.run([str(a) for a in command], cwd=cwd, env=env,
+                                capture_output=True, timeout=110)
+        for suffix, raw in (("stdout", result.stdout), ("stderr", result.stderr),
+                            ("exit-status", f"{result.returncode}\n".encode())):
+            (dest / f"{tag}.{suffix}").write_bytes(raw)
+        return result
+
+    oracle = observe([binary], work / "run", runner, "go-order")
+    require(oracle.returncode == 2 and not oracle.stdout and oracle.stderr.startswith(b"panic: seek-side\n"),
+            "pinned Go did not reach the Seek argument call first")
+    binary.unlink()
+    lowered = observe([compiler, "translate", "--source", src, "--package", ".", "--tests", "omit",
+                       "--rust-layout", "legacy", "--postprocess", "none", "--out", generated],
+                      work, host, "translate-order")
+    require(lowered.returncode == 2 and not lowered.stdout and not os.path.lexists(generated) and
+            json.loads(lowered.stderr) == ORDER_DIAGNOSTIC,
+            "outer Seek argument order must refuse before creating Rust files")
+    return {"source_sha256": sha(ORDER_SOURCE), "go_exit": 2, "translate_exit": 2,
+            "generated": False, "diagnostic": ORDER_DIAGNOSTIC}
 
 def rust_env(dest, host):
     sysroot = Path(run(["rustc", "--print", "sysroot"], dest, host).stdout.decode().strip())
@@ -418,6 +470,7 @@ def main():
         ("control", "bounded", CONTROL_ROOT, CONTROL, CONTROL_CAPTURE),
     ):
         examples[label] = prove(label, pkg, root, source, expected, compiler, host, cargo, rust, runner, dest, work)
+    order = prove_seek_order(compiler, host, runner, dest, work)
     suite = {
         "compiler_sha256": sha(compiler.read_bytes()), "stock_original_blob": blob,
         "stock_donor_commit": SHARED["STOCK_DONOR"], "stock_sources": PINS, "tools": versions,
@@ -428,7 +481,7 @@ def main():
                                   "compile_stream_prefix": "go-stock-canonical-compile",
                                   "exit_status": 0, "stderr_bytes": 0},
         "output_scope": "Each Example checks its own stock-normalized capture; raw process stdout is the test report.",
-        "examples": examples,
+        "examples": examples, "separate_order_refusal": order,
     }
     (dest / "receipt.json").write_text(json.dumps(suite, indent=2, sort_keys=True) + "\n")
     print(json.dumps(suite, sort_keys=True))

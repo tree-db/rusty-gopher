@@ -35,6 +35,15 @@ func (e Emitter) needsBufferOrder(call *ast.CallExpr) bool {
 	case "NewBuffer":
 		return e.checkedBufferConstructor(call) != nil &&
 			(e.c.ownedBufferConsumes[call] != nil || e.emptyBufferCapacity(call.Args[0]) != nil)
+	case "Seek":
+		// A typed strings.Reader.Seek can intervene inside tuple forwarding.
+		// Its method emitter fences its own operands, not surrounding calls.
+		s := e.p.Info.Selections[sel]
+		if s == nil || s.Kind() != types.MethodVal || len(s.Index()) != 1 {
+			return false
+		}
+		f, _ := s.Obj().(*types.Func)
+		return e.exactStringReaderSeek(call, f)
 	case "WriteTo", "WriteRune", "Len", "Reset", "Read", "ReadByte", "Write", "WriteByte", "String":
 		s := e.p.Info.Selections[sel]
 		if s == nil || s.Kind() != types.MethodVal || len(s.Index()) != 1 {
