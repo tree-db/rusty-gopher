@@ -17,6 +17,22 @@ def corpus():
     cases.extend([(1,300,[bytes([x]) for x in range(256)][::-1]+[b'',b'\x00\xff',b'\xff\x00']),
                   (3,170,[b'a'*i for i in range(1,129)][::-1]+[b'a'*140+bytes([i]) for i in range(40)][::-1]),
                   (0,0,[]), (0,0,[b''])])
+    return tapes(cases)
+
+
+def duplicate_fallback():
+    # Skip 80 equal bytes, then partition: 63 mixed duplicate keys take
+    # bucket 'a' and one distinct sentinel takes 'b'. The oversized 'a'
+    # bucket recurses above depth 64, causing the pinned pdqSort fallback.
+    prefix = b"Q" * 80
+    keys = [prefix + b"a" + bytes([(3*i + 2) % 7]) for i in range(63)]
+    keys.insert(11, prefix + b"b\x00")
+    tape, expected = tapes([(2, 70, keys)])
+    stable_tags = sorted(range(len(keys)), key=keys.__getitem__)
+    return tape, expected, keys, stable_tags
+
+
+def tapes(cases):
     tape,expected=[],[]
     def val(x): return x.hex() or "-"
     for skip,cap,keys in cases:

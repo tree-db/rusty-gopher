@@ -89,6 +89,7 @@ func TestRadixObserver(t *testing.T) {
 			}
 		}
 		seen := make([]bool, len(slots))
+		tags := make([]int, 0, len(slots))
 		last := -1
 		lastKey := "?"
 		for _, k := range keys {
@@ -98,12 +99,18 @@ func TestRadixObserver(t *testing.T) {
 				t.Fatal("lost backing identity")
 			}
 			seen[i] = true
+			tags = append(tags, i)
 			x := radixVal(k)
 			if len(keys) <= 24 && x == lastKey && i <= last {
 				t.Fatal("tiny stable ties reordered")
 			}
 			last, lastKey = i, x
 			fmt.Print(" ", x)
+		}
+		fmt.Println()
+		fmt.Print("TAGS")
+		for _, tag := range tags {
+			fmt.Print(" ", tag)
 		}
 		fmt.Println()
 	}

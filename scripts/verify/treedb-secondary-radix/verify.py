@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from corpus import corpus
+from corpus import corpus, duplicate_fallback
 
 HERE = Path(__file__).resolve().parent
 PIN = "3e2e07c9f90c9d5b360c0f7ece75107b1ec13171"
@@ -34,6 +34,16 @@ def require(cond, msg):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def observer_streams(output, rows, *, stock=False):
+    lines = output.splitlines(keepends=True)
+    if stock:
+        lines = [line for line in lines if line.startswith((b"OBS ", b"TAGS ", b"TAGS\n"))]
+    require(len(lines) == 2*rows and all(
+        x.startswith(b"OBS ") and y.startswith((b"TAGS ", b"TAGS\n"))
+        for x, y in zip(lines[::2], lines[1::2])), "wrong observer record shape")
+    return b"".join(line[4:] for line in lines[::2]), b"".join(lines[1::2])
 
 
 def main():
@@ -136,11 +146,28 @@ def main():
     go = work/"go-observer"
     shutil.copytree(src, go)
     shutil.copyfile(HERE/"probe_test.go.in", go/"collections/probe_test.go")
-    out = run("stock-go", ["go", "test", "-p", "1", "-run", "^TestRadixObserver$", "-count=1", "-v", "./collections"],
-              cwd=go, env={**goenv, "TAPE": str(work/"inputs")}).stdout
-    stock = b"".join(row[4:] for row in out.splitlines(keepends=True) if row.startswith(b"OBS "))
+    def stock_observer(tag, input_file, want, rows):
+        out = run(tag, ["go", "test", "-p", "1", "-run", "^TestRadixObserver$", "-count=1", "-v",
+                        "./collections"], cwd=go, env={**goenv, "TAPE": str(input_file)}).stdout
+        values, tags = observer_streams(out, rows, stock=True)
+        require(values == want, f"{tag}: native Go differs from independent byte/scratch oracle")
+        return values, tags
+
+    stock, stock_tags = stock_observer("stock-go", work/"inputs", expected, 124)
     (work/"go-results").write_bytes(stock)
-    require(stock == expected, "stock Go differs from oracle")
+    (work/"go-tags").write_bytes(stock_tags)
+    tie_tape, tie_expected, tie_keys, stable_tags = duplicate_fallback()
+    require(sha(tie_tape) == "20b097007d67caec1ad09ca6374545156e024a810178640fb9bb7192d22374f9" and
+            sha(tie_expected) == "53e523a33fd63757291b87f3eaa591b65bac2c704c810752b0a0505c1e3b25e6",
+            "duplicate fallback witness changed")
+    (work/"duplicate-input").write_bytes(tie_tape)
+    (work/"duplicate-oracle").write_bytes(tie_expected)
+    _, tie_tags = stock_observer("duplicate-go", work/"duplicate-input", tie_expected, 1)
+    tie_order = [int(tag) for tag in tie_tags.split()[1:]]
+    require(sorted(tie_order) == list(range(len(tie_keys))) and
+            [tie_keys[i] for i in tie_order] == sorted(tie_keys) and tie_order != stable_tags,
+            "duplicate case no longer witnesses the pinned unstable permutation")
+    (work/"duplicate-go-tags").write_bytes(tie_tags)
 
     nativebin, home, empty = (work/name for name in ("native-bin", "native-home", "empty-path"))
     for d in (nativebin, home, empty):
@@ -197,8 +224,8 @@ def main():
 
     (generated/"examples").mkdir()
     shutil.copyfile(HERE/"probe.rs.in", generated/"examples/probe.rs")
-    fallback, scratch, detach, key_detach = (work/tag for tag in (
-        "fallback-mutant", "scratch-mutant", "detach-mutant", "key-123-detach-mutant",
+    fallback, scratch, detach, key_detach, tie_swap = (work/tag for tag in (
+        "fallback-mutant", "scratch-mutant", "detach-mutant", "key-123-detach-mutant", "fallback-tie-swap-mutant",
     ))
     scratch_return = ('return {let _g_view_host = &((g_scratch).clone()); let _g_view_bound1 = (0i64); '
                       '_g_view_host.view(None, Some(usize::try_from(_g_view_bound1).expect("slice bound out of range")), None)};')
@@ -218,12 +245,24 @@ def main():
         }
     }
     """+clear
+    sort_site = "crate::go_slices::sort_func(_g_sort_slice, crate::go_std::compare_bytes);"
+    swapped_tie = """crate::go_slices::sort_func(_g_sort_slice.clone(), crate::go_std::compare_bytes);
+    for i in 1.._g_sort_slice.len() as usize {
+        let a = _g_sort_slice.get(i-1);
+        let b = _g_sort_slice.get(i);
+        if crate::go_std::compare_bytes(a.clone(), b.clone()) == 0 {
+            _g_sort_slice.set(i-1, b);
+            _g_sort_slice.set(i, a);
+            break;
+        }
+    }"""
     for where, old, new in (
-        (fallback, "crate::go_slices::sort_func(_g_sort_slice, crate::go_std::compare_bytes);", "let _ = _g_sort_slice;"),
+        (fallback, sort_site, "let _ = _g_sort_slice;"),
         (scratch, clear,
          "((g_scratch).clone()).view(None,Some((g_n-1) as usize),None).clear_elements();"),
         (detach, scratch_return, detached_return),
         (key_detach, clear, detached_key),
+        (tie_swap, sort_site, swapped_tie),
     ):
         shutil.copytree(generated, where)
         path = where/"src/ported/collections/planner_radix_sort.rs"
@@ -231,17 +270,39 @@ def main():
         require(text.count(old) == 1, f"{where.name}: mutation site changed")
         path.write_text(text.replace(old, new))
 
-    def probe(tag, crate, release, code=0):
+    def probe(tag, crate, release, code=0, *, input_tape=tape):
         run(tag+"-build", ["cargo", "build", "--offline", "--locked", "--example", "probe",
                          *(["--release"] if release else [])], cwd=crate, env=native)
         binpath = crate/"target"/("release" if release else "debug")/"examples/probe"
-        p = run(tag, [binpath], env={"PATH": str(empty)}, stdin=tape, code=code)
+        return run_probe(tag, binpath, code, input_tape)
+
+    def run_probe(tag, binpath, code, input_tape):
+        p = run(tag, [binpath], env={"PATH": str(empty)}, stdin=input_tape, code=code)
         require(code != 0 or not p.stderr, f"{tag}: unexpected stderr")
         return p
 
-    require(probe("debug", generated, False).stdout == expected, "debug differs")
-    require(probe("release", generated, True).stdout == expected, "release differs")
-    wrong = probe("fallback-mutant", fallback, True).stdout
+    for release in (False, True):
+        mode = "release" if release else "debug"
+        values, tags = observer_streams(probe(mode, generated, release).stdout, 124)
+        require(values == expected and tags == stock_tags, f"{mode}: byte/scratch or tag order differs")
+        (work/(mode+"-values")).write_bytes(values)
+        (work/(mode+"-tags")).write_bytes(tags)
+        binpath = generated/"target"/mode/"examples/probe"
+        p = run_probe("duplicate-"+mode, binpath, 0, tie_tape)
+        values, tags = observer_streams(p.stdout, 1)
+        require(values == tie_expected and tags == tie_tags, f"duplicate {mode}: pinned tag order differs")
+        (work/("duplicate-"+mode+"-tags")).write_bytes(tags)
+
+    mutant = probe("fallback-tie-swap-mutant", tie_swap, True, input_tape=tie_tape)
+    values, mutant_tags = observer_streams(mutant.stdout, 1)
+    mutant_order = [int(tag) for tag in mutant_tags.split()[1:]]
+    delta = [i for i, (a,b) in enumerate(zip(tie_order, mutant_order)) if a != b]
+    require(values == tie_expected and len(mutant_order) == len(tie_order) and len(delta) == 2
+            and delta[1] == delta[0]+1 and tie_keys[tie_order[delta[0]]] == tie_keys[tie_order[delta[1]]]
+            and [mutant_order[i] for i in delta] == [tie_order[i] for i in reversed(delta)],
+            "permutation mutation must swap only equal keys without changing byte/scratch output")
+    (work/"duplicate-mutant-tags").write_bytes(mutant_tags)
+    wrong, _ = observer_streams(probe("fallback-mutant", fallback, True).stdout, 124)
     rows = [i for i, (a,b) in enumerate(zip(wrong.splitlines(), expected.splitlines()), 1) if a != b]
     require(len(wrong.splitlines()) == 124 and rows == [122], "wrong fallback witness")
     p = probe("scratch-mutant", scratch, True, code=101)
@@ -256,7 +317,11 @@ def main():
     result = {"upstream": PIN, "compiler_sha256": sha(compiler.read_bytes()), "files": BLOBS,
               "toolchains": {"go": "1.26.3 linux/amd64", "rust": "1.93.1 x86_64-unknown-linux-gnu"},
               "native_profiles": ["debug", "release"], "cases": 124, "inputs_sha256": sha(tape),
-              "outputs_sha256": sha(expected), "fallback_mutation_rows": rows,
+               "outputs_sha256": sha(expected), "fallback_mutation_rows": rows,
+              "pinned_tag_order_sha256": sha(stock_tags),
+              "duplicate_fallback": {"cases": 1, "inputs_sha256": sha(tie_tape),
+                  "outputs_sha256": sha(tie_expected), "pinned_tags_sha256": sha(tie_tags),
+                  "swapped_ties_sha256": sha(mutant_tags), "swapped_positions_zero_based": delta},
               "fallback_mutated_sha256": sha(wrong), "scratch_mutation": "retained [24] in live scratch",
                "sorter_manifest": {"byte_only": byte_modes, "mixed": mixed_modes},
               "explicit_mixed_output": expected_mixed.decode().strip(),

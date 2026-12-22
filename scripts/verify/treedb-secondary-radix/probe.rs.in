@@ -59,7 +59,7 @@ fn main() -> io::Result<()> {
         let live = got.view(None, Some(got.cap() as usize), None);
         write!(
             out,
-            "{} {} {} {}",
+            "OBS {} {} {} {}",
             got.len(),
             got.cap(),
             previous_mask,
@@ -85,6 +85,7 @@ fn main() -> io::Result<()> {
             assert_eq!(mask(bad), previous_mask, "caller backing not restored");
         }
         let mut seen = vec![false; slots.len()];
+        let mut tags = Vec::with_capacity(slots.len());
         let mut last: Option<(usize, String)> = None;
         for key in keys.to_vec() {
             let len = key.len() as usize;
@@ -93,6 +94,7 @@ fn main() -> io::Result<()> {
             let i = u32::from_le_bytes(tag[len..].try_into().unwrap()) as usize;
             assert!(!seen[i]);
             seen[i] = true;
+            tags.push(i);
             let marker = tag[len] ^ 0xff;
             full.set(len, marker);
             assert_eq!(slots[i].get(len), marker, "lost backing identity");
@@ -107,6 +109,11 @@ fn main() -> io::Result<()> {
             }
             write!(out, " {}", x)?;
             last = Some((i, x));
+        }
+        writeln!(out)?;
+        write!(out, "TAGS")?;
+        for tag in tags {
+            write!(out, " {}", tag)?;
         }
         writeln!(out)?;
     }
