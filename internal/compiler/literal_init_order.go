@@ -76,8 +76,11 @@ func (c *Compiler) literalInitSequence(order []*Package, command *Package, tests
 			p.literalInits[q] = fn
 		}
 	}
-	if len(p.literalInits) == 0 || !c.literalNumericProfile() {
+	if len(p.literalInits) == 0 {
 		return nil
+	}
+	if !c.literalNumericProfile() {
+		fail(closedPackageInitFeature, "literal init tasks require stock Go 1.26.3 Linux/amd64 v1, empty GOEXPERIMENT and GOFLAGS")
 	}
 	return c.scheduleLiteralInitTasks(p, order, command)
 }
@@ -106,12 +109,17 @@ func (c *Compiler) scheduleLiteralInitTasks(p *closedPackageInitPlan, order []*P
 	// The linker orders actual symbol names, including the escaped package
 	// prefix and suffix. Carrier tasks constrain readiness but emit no call.
 	symbols := make(map[*Package]string, len(tasks))
+	owners := make(map[string]*Package, len(tasks))
 	for _, q := range tasks {
 		path := q.ImportPath
 		if q == command {
 			path = "main"
 		}
-		symbols[q] = testLinknameSymbol(path, ".inittask")
+		symbol := testLinknameSymbol(path, ".inittask")
+		if owners[symbol] != nil {
+			fail(closedPackageInitFeature, "duplicate Go init task symbol: "+symbol)
+		}
+		owners[symbol], symbols[q] = q, symbol
 	}
 	sort.Slice(tasks, func(i, j int) bool { return symbols[tasks[i]] < symbols[tasks[j]] })
 	done := make(map[*Package]bool, len(tasks))

@@ -124,6 +124,27 @@ def go_rust_parity(cli, dest, w):
         wanted = expected_controls[k]
         assert native_out.stdout==b"" and native_out.stderr==wanted and r.returncode==0,(k,native_out.stderr,r.stderr)
         verify(k,tree,wanted)
+    profile_output = w/"unsupported-profile"
+    profile = subprocess.run([cli,"translate","--source",w/"inert-leaf","--package",".","--tests","omit",
+                              "--closed-package-init","--postprocess","none","--out",profile_output],
+                             timeout=180, **(check | {"env":ge | {"GOFLAGS":"-trimpath"}}))
+    assert profile.returncode == 2 and not profile_output.exists(), profile.stderr
+    profile_diag = json.loads(profile.stderr)
+    assert profile_diag["code"] == "closed-package-init" and "literal init tasks require stock Go" in profile_diag["detail"], profile_diag
+    # This canonical path collision is not a valid runnable stock Go command.
+    # The scheduler's unit test checks the same collision directly so this
+    # native import failure is not confused with the translator guard.
+    collision = w/"main-collision"
+    (collision/"cmd").mkdir(parents=True)
+    (collision/"go.mod").write_text("module main\ngo 1.26.3\n")
+    (collision/"root.go").write_text('package rootpkg\nfunc init(){println("library")}\n')
+    (collision/"cmd/main.go").write_text('package main\nimport _ "main"\nfunc main(){}\n')
+    native_collision = subprocess.run([go,"build","-o",collision/"executable","./cmd"],timeout=180,
+                                      **(check | {"cwd":collision}))
+    assert native_collision.returncode == 1 and b'cannot import "main"' in native_collision.stderr, native_collision.stderr
+    (dest/"guards.json").write_text(json.dumps({
+        "profile":profile_diag, "go_main_collision":{"status":native_collision.returncode,
+                                                     "stderr":native_collision.stderr.decode()}},indent=2)+"\n")
     (dest/"parity.json").write_text(json.dumps(receipt,indent=2)+"\n")
 
 
