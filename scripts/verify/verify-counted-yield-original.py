@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the unchanged treasure_house counted range-over-function command."""
+"""Replay the pinned counted-iterator command or a separate authored behavior witness."""
 
 import argparse
 import hashlib
@@ -188,13 +188,20 @@ def verify_behavior_witness(capture, compiler, work, evidence, go, rust, direct)
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
-    parser.add_argument("--checkout", required=True, type=Path, help="pinned treasure_house checkout root")
+    parser.add_argument("--checkout", type=Path, help="pinned treasure_house checkout root for original proof")
     parser.add_argument("--evidence", required=True, type=Path)
-    parser.add_argument("--behavior-witness", action="store_true", help="also run a separate authored control")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--behavior-witness", action="store_true", help="also run a separate authored control")
+    mode.add_argument("--witness-only", action="store_true", help="run only the local authored control")
     a = parser.parse_args()
+    if a.witness_only:
+        if a.checkout is not None:
+            parser.error("--witness-only must not be combined with --checkout")
+    elif a.checkout is None:
+        parser.error("the original replay requires a pinned --checkout")
     compiler = a.binary.absolute()
     assert compiler.is_file() and compiler.resolve(strict=True) == compiler and os.access(compiler, os.X_OK)
-    checkout = a.checkout.resolve(strict=True)
+    checkout = a.checkout.resolve(strict=True) if a.checkout is not None else None
     evidence = a.evidence.absolute()
     assert evidence.parent.resolve(strict=True) == evidence.parent
     evidence.mkdir(mode=0o700)
@@ -217,21 +224,22 @@ def main():
             value, _ = capture.run(argv, place, go, evidence / label)
             return value
 
-        original_commit = cmd(["git", "--no-replace-objects", "rev-parse", "HEAD"], checkout, "original-revision")
-        assert original_commit.decode().strip() == REVISION
-        upstream = checkout / ORIGINAL
-        assert upstream.resolve(strict=True) == upstream
-        assert sorted(p.name for p in upstream.iterdir()) == ["go.mod", "main.go"]
-        paths = {"main.go": upstream / "main.go", "go.mod": upstream / "go.mod", "LICENSE": checkout / "LICENSE"}
-        inputs = {name: pin_input(path, PINS[name]) for name, path in paths.items()}
-        archive = evidence / "original"
-        archive.mkdir(mode=0o700)
-        for name, data in inputs.items():
-            capture.keep(archive / name, data)
-        source = work / "go-source"
-        source.mkdir()
-        for name in ("main.go", "go.mod"):
-            (source / name).write_bytes(inputs[name])
+        if checkout is not None:
+            original_commit = cmd(["git", "--no-replace-objects", "rev-parse", "HEAD"], checkout, "original-revision")
+            assert original_commit.decode().strip() == REVISION
+            upstream = checkout / ORIGINAL
+            assert upstream.resolve(strict=True) == upstream
+            assert sorted(p.name for p in upstream.iterdir()) == ["go.mod", "main.go"]
+            paths = {"main.go": upstream / "main.go", "go.mod": upstream / "go.mod", "LICENSE": checkout / "LICENSE"}
+            inputs = {name: pin_input(path, PINS[name]) for name, path in paths.items()}
+            archive = evidence / "original"
+            archive.mkdir(mode=0o700)
+            for name, data in inputs.items():
+                capture.keep(archive / name, data)
+            source = work / "go-source"
+            source.mkdir()
+            for name in ("main.go", "go.mod"):
+                (source / name).write_bytes(inputs[name])
 
         assert cmd(["go", "version"], repo, "go-version") == b"go version go1.26.3 linux/amd64\n"
         revision = cmd(["git", "--no-replace-objects", "rev-parse", "HEAD"], repo, "compiler-revision").decode().strip()
@@ -240,12 +248,19 @@ def main():
         assert not os.environ.get("GITHUB_SHA") or os.environ["GITHUB_SHA"] == revision
         with compiler.open("rb") as binary:
             fingerprint = hashlib.file_digest(binary, "sha256").hexdigest()
-        write_json(evidence / "provenance.json", {
+        provenance = {
             "commit": revision, "tree": tree, "compiler_sha256": fingerprint,
-            "original_repository": REPOSITORY, "original_commit": REVISION, "original_directory": ORIGINAL,
-            "original_pins": PINS, "native_go_profile": "go1.26.3 linux/amd64 default",
-            "scope": "unchanged complete command; not official testdir or general callback support",
-        })
+            "native_go_profile": "go1.26.3 linux/amd64 default",
+        }
+        if a.witness_only:
+            provenance["scope"] = "authored counted-yield control only; no original or checkout"
+        else:
+            provenance.update({
+                "original_repository": REPOSITORY, "original_commit": REVISION, "original_directory": ORIGINAL,
+                "original_pins": PINS,
+                "scope": "unchanged complete command; not official testdir or general callback support",
+            })
+        write_json(evidence / "provenance.json", provenance)
 
         tools, home, empty = (work / name for name in ("tools", "home", "empty-path"))
         for path in (tools, home, empty):
@@ -262,6 +277,11 @@ def main():
         for tool in ("cargo", "rustc"):
             version, _ = capture.run([tool, "--version"], work, rust, evidence / f"{tool}-version")
             assert version.split()[1] == b"1.93.1"
+
+        if a.witness_only:
+            verify_behavior_witness(capture, compiler, work / "behavior-witness", evidence / "behavior-witness",
+                                    go, rust, direct)
+            return
 
         native = work / "original-go"
         capture.run(["go", "build", "-p", "1", "-buildvcs=false", "-trimpath", "-o", native, "."],
