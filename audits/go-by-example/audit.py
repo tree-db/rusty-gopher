@@ -1,5 +1,5 @@
 import argparse, hashlib, json, os, re, shutil, signal, subprocess, sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from time import monotonic
 
 ap=argparse.ArgumentParser()
@@ -23,6 +23,7 @@ if a.batch_native and (a.label!='batch' or not root.name.startswith('.case-') or
 source=root/'upstream'
 fingerprint=lambda b:hashlib.sha256(b).hexdigest()
 manifest=json.loads((root/'source-index.json').read_text())
+auxiliary=json.loads((root/'auxiliary-index.json').read_text())
 assert len(manifest)==85
 suite=root/(a.label+'-'+a.profile)
 suite.mkdir(exist_ok=True)
@@ -75,12 +76,34 @@ def map_for(slug,dir,go_path,asset_paths):
     if inp.exists(): assert inp.read_bytes()==raw
     else: inp.write_bytes(raw)
     (dir/'go.mod').write_text(f'module example.invalid/gobyexample/{slug}\n\ngo 1.26.3\n')
-    for ass in asset_paths:
-        rel=ass.relative_to(go_path.parent); f=dir/rel
+    for rel, data in asset_paths.items():
+        f=dir/rel
         f.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copyfile(ass,f)
+        f.write_bytes(data)
     return raw
-def verify_batch_command(info, gp, out, gbin, rbin, rlib):
+
+
+def package_assets(primary, auxiliary_rows, upstream):
+    package = PurePosixPath(primary).parent
+    assets = {}
+    for row in auxiliary_rows:
+        name = PurePosixPath(row['path'])
+        if package not in name.parents:
+            continue
+        assert not name.is_absolute() and '..' not in name.parts and name.as_posix() == row['path']
+        local = upstream / name
+        assert local.is_file() and local.resolve(strict=True) == local
+        size = row['size']
+        assert isinstance(size, int) and 0 <= size <= 1024 * 1024
+        with local.open('rb') as handle:
+            data = handle.read(size + 1)
+        assert len(data) == size
+        oid = hashlib.sha1(b'blob ' + str(size).encode() + b'\0' + data).hexdigest()
+        rel = name.relative_to(package)
+        assert oid == row['sha'] and rel not in assets and name.as_posix() != primary
+        assets[rel] = data
+    return assets
+def verify_batch_command(info, gp, out, gbin, rbin, rlib, assets):
     # Go oracle and then the two native executables. No original modules are
     # left inside the isolated case once Rust is compiled or run.
     gargs=[go,'build']
@@ -98,7 +121,19 @@ def verify_batch_command(info, gp, out, gbin, rbin, rlib):
                     diagnostic=row_diagnostic(o,e),exit=rc)
     raw=invoke([gbin],nativeenv,scratch,timeout=8)
     shutil.rmtree(gp)
-    (source/info['go_path']).unlink()
+    # Retire only the named private inputs, not arbitrary files that may
+    # have appeared beside them. Even extra directories stop Rust replay.
+    original = source / PurePosixPath(info['go_path']).parent
+    assert original == source / 'examples' / info['id'] and original.resolve(strict=True) == original
+    owned = [source / info['go_path'], *(original / rel for rel in assets)]
+    directories = {parent for path in owned for parent in path.parents
+                   if parent == original or original in parent.parents}
+    assert all(path.is_file() and path.resolve(strict=True) == path for path in owned)
+    for path in owned:
+        path.unlink()
+    for parent in sorted(directories, key=lambda p: (-len(p.parts), p.as_posix())):
+        parent.rmdir()
+    assert not original.exists() and not gp.exists()
     (scratch/'go.stdout').write_bytes(raw[1])
     (scratch/'go.stderr').write_bytes(raw[2])
     gbin.unlink()
@@ -157,8 +192,12 @@ with report.open('w') as records:
         go_path=source/desc['path']
         gp=suite/'modules'/slug
         out=suite/'generated'/slug
-        assets=sorted((source/'examples'/'embed-directive'/'folder').glob('*')) if slug=='embed-directive' else []
-        raw=map_for(slug,gp,go_path,assets) if a.mode=='admit' else (gp/go_path.name).read_bytes()
+        assets=package_assets(desc['path'],auxiliary,source)
+        if a.mode=='admit':
+            raw=map_for(slug,gp,go_path,assets)
+        else:
+            raw=(gp/go_path.name).read_bytes()
+            assert all((gp/rel).read_bytes() == data for rel,data in assets.items())
         if len(raw)!=desc['size'] or hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()!=desc['sha']:
             sys.exit(f'{slug}: Go source does not match the pinned Git blob')
         is_test=go_path.name.endswith('_test.go')
@@ -203,7 +242,7 @@ with report.open('w') as records:
         try:
             if a.batch_native:
                 assert not is_test and 'main.rs' in rsfiles
-                append(records,verify_batch_command(info,gp,out,gbin,rbin,rlib))
+                append(records,verify_batch_command(info,gp,out,gbin,rbin,rlib,assets))
                 continue
             rsargs=[rust,'--edition=2021','-Awarnings','-C','debuginfo=0','-C','strip=symbols','--crate-name','go2rust_output']
             if not is_test and 'lib.rs' in rsfiles:

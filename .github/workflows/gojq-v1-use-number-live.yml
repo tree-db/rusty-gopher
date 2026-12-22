@@ -1,0 +1,96 @@
+name: GoJQ prerequisite / native JSON v1 UseNumber and numeric lexemes
+
+on:
+  pull_request:
+    paths:
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-gojq-v1-use-number-live.py'
+      - '.github/workflows/gojq-v1-use-number-live.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  authored:
+    if: ${{ github.head_ref == 'coverage/gojq-v1-use-number-live' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the selected compiler once
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 GOTOOLCHAIN=local go build -p 1 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
+      - name: Compare the separate authored live UseNumber numeric witness
+        id: qualify
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -- "$RUNNER_TEMP/gojq-v1-use-number-evidence"
+          root="$RUNNER_TEMP/gojq-v1-use-number-evidence"
+          compiler="$RUNNER_TEMP/go2rust"
+          work="$RUNNER_TEMP/gojq-v1-use-number-private"
+          proof="$RUNNER_TEMP/gojq-v1-use-number-replay"
+          rev="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$rev" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=authored live UseNumber, separate from untouched stock ExampleDecoder\n' \
+            "$rev" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$root/PROVENANCE.txt"
+          cat >"$root/HELPERS.sha256" <<'PINS'
+          836708313745d768b781af1190341cb3fc3f88c8f708dd61fb3cd436453804cb  scripts/verify/verify-gojq-v1-use-number-live.py
+          3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
+          d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          PINS
+          while read -r expected checked; do
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" = 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$rev:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$root/PROVENANCE.txt"
+          done <"$root/HELPERS.sha256"
+          sha256sum --strict --check "$root/HELPERS.sha256"
+          license=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse --verify "$rev:$license")"
+          [[ "$license_blob" == 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]]
+          git --no-replace-objects cat-file blob "$license_blob" >"$root/LICENSE-Go-Website"
+          [[ "$(sha256sum -- "$root/LICENSE-Go-Website" | cut -d' ' -f1)" == 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad ]]
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_git_blob=%s\n' "$license_blob" >>"$root/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 310s python3 -IB scripts/verify/verify-gojq-v1-use-number-live.py \
+            "$compiler" "$proof" "$work" >"$root/verifier.stdout" 2>"$root/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$root/verifier.exit-status"
+          tail -c 10000 -- "$root/verifier.stdout"
+          tail -c 10000 -- "$root/verifier.stderr" >&2
+          if [[ -e "$proof" ]]; then
+            [[ -d "$proof" && ! -L "$proof" ]]
+            mv -- "$proof" "$root/proof"
+          fi
+          [[ -z "$(find "$root" -xdev ! -type f ! -type d -print -quit)" &&
+             -z "$(find "$root" -xdev -type f ! -links 1 -print -quit)" &&
+             -z "$(find "$root" -xdev -type f -size +10M -print -quit)" &&
+             "$(du -sb -- "$root" | cut -f1)" -le 41943040 &&
+             "$(find "$root" -xdev -type f | wc -l)" -le 300 ]]
+          (cd -- "$root"; find . -xdev -type f ! -name SHA256SUMS -print0 |
+            LC_ALL=C sort -z | xargs -0r sha256sum >SHA256SUMS; sha256sum --strict --check SHA256SUMS)
+          printf 'retained=1\n' >>"$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Archive the bounded separate authored numeric witness
+        if: ${{ !cancelled() && (steps.qualify.outcome == 'success' || steps.qualify.outcome == 'failure') && format('{0}', steps.qualify.outputs.retained) == '1' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: gojq-v1-use-number-authored-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gojq-v1-use-number-evidence/
+          retention-days: 14
+          if-no-files-found: error
