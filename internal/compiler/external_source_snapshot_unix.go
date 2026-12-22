@@ -86,8 +86,11 @@ func externalSourceListGo(root, rel string) ([]string, error) {
 	}
 	names := []string{}
 	for _, entry := range entries {
+		if entry.IsDir() {
+			continue // Go package source consists only of direct member files.
+		}
 		if !strings.HasSuffix(entry.Name(), ".go") {
-			continue
+			return nil, fmt.Errorf("non-Go extracted dependency package member")
 		}
 		if !entry.Type().IsRegular() {
 			return nil, fmt.Errorf("non-regular Go file in extracted package")

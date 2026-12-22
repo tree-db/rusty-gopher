@@ -178,6 +178,7 @@ func TestExternalSourceCompleteArchiveInventory(t *testing.T) {
 		{"complete production inventory", "", "", ""},
 		{"missing ordinary archive file pin", "second.go", "", "unpinned or alternate"},
 		{"ambiguous platform filename", "", "second_linux.go", "unpinned or alternate"},
+		{"native sidecar filename", "", "second.syso", "non-Go dependency package member"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var b bytes.Buffer

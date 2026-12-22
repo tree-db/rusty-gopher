@@ -322,8 +322,15 @@ func externalZipFiles(raw []byte, pin externalSourcePin) map[string][]byte {
 			externalReject("invalid dependency module zip entry size")
 		}
 		fmt.Fprintf(outer, "%s  %s\n", externalSHA(body), f.Name)
-		if name, ok := strings.CutPrefix(f.Name, target); ok && path.Base(name) == name &&
-			strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+		if name, ok := strings.CutPrefix(f.Name, target); ok && path.Base(name) == name {
+			// This pilot does not recognize any native linker input or
+			// other direct non-Go package member, even an unused one.
+			if !strings.HasSuffix(name, ".go") {
+				externalReject("archive contains a non-Go dependency package member: " + name)
+			}
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
 			if !externalSourceFile.MatchString(name) || pin.GoFiles[name] == "" {
 				externalReject("archive contains an unpinned or alternate dependency Go file: " + name)
 			}

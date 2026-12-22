@@ -17,6 +17,7 @@ func TestExternalSourceExtractedInventory(t *testing.T) {
 		{"complete", map[string][]byte{"main.go": []byte("package dep\n"), "main_test.go": []byte("package dep\n")}, ""},
 		{"missing", map[string][]byte{"main_test.go": []byte("package dep\n")}, "inventory differs"},
 		{"extra production", map[string][]byte{"main.go": []byte("package dep\n"), "extra.go": []byte("package dep\n")}, "inventory differs"},
+		{"native sidecar name", map[string][]byte{"main.go": []byte("package dep\n"), "extra.syso": []byte("inert inventory fixture\n")}, "inventory differs"},
 		{"changed bytes", map[string][]byte{"main.go": []byte("package different\n")}, "Go bytes differ"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
