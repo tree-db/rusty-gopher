@@ -46,6 +46,7 @@ on:
       - 'scripts/verify/verify-default-int-package-swaps.py'
       - 'audits/official-go/rundir/verify_valimp.py'
       - 'scripts/verify/verify-stock-slices-equal.py'
+      - 'scripts/verify/verify-stock-typeparam-issue47723.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -521,6 +522,43 @@ jobs:
         with:
           name: official-effectful-byte-case-iife-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-effectful-byte-case-iife/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify the unchanged Go generic owned-array read
+        id: qualify_typeparam_issue47723
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-typeparam-issue47723"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          if [[ -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" > "$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-typeparam-issue47723.py \
+              --binary "$compiler" --evidence "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler was not built; no owned-array replay attempted.' > "$evidence/blocked.txt"
+            cat -- "$evidence/blocked.txt" >&2
+            rc=1
+          fi
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive official generic owned-array read and bounded Rust evidence
+        if: ${{ !cancelled() && (steps.qualify_typeparam_issue47723.outcome == 'success' || steps.qualify_typeparam_issue47723.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-typeparam-issue47723-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-typeparam-issue47723/
           retention-days: 14
           if-no-files-found: error
 
