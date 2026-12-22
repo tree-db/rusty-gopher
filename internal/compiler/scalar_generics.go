@@ -16,6 +16,7 @@ type genericSpec struct {
 	open       *openScalarGeneric
 	openType   types.Type
 	mappedCallback *mappedCallbackCall
+	mapKeysChild *genericSpec
 	branch     *branchGeneric
 	sliceIndex bool
 	liveSlice  bool
@@ -36,6 +37,7 @@ type genericSpec struct {
 	totalByteIndexPrefix int64
 }
 type genericDecl struct {
+	mapKeys *closedGenericMapKeysDecl
 	mappedCallback bool
 	callableFactory *scalarCallableFactory
 	fixedStableUnique *fixedStableUnique
@@ -393,6 +395,9 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	if q := c.openScalarAPI[fn]; q != nil {
 		return &genericDecl{open: q, node: f, pkg: p, origin: sig}
 	}
+	if plan := c.closedGenericMapKeys[fn.Origin()]; plan != nil {
+		return &genericDecl{node: f, pkg: p, origin: sig, mapKeys: plan, specs: map[string]*genericSpec{}}
+	}
 	if c.rustLayout == nil && mappedCallbackDecl(p, f, sig) {
 		return &genericDecl{node: f, pkg: p, origin: sig, mappedCallback: true}
 	}
@@ -467,11 +472,20 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 	if c.officialClosedScalar(sig) {
 		boundedSelf = boundedScalarRecurrence(p, f, fn, sig)
 	}
+	var fixedArray *closedGenericArrayRead
+	if layout == nil && seq == nil && boundedSelf == nil {
+		fixedArray = planClosedGenericArrayRead(p, f, sig)
+	}
 	ordinaryCalls := map[*ast.Ident]bool{}
 	checkedSeq := map[*ast.Ident]bool{}
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		if n == nil {
 			return true
+		}
+		if fixedArray != nil && (n == fixedArray.declaration || n == fixedArray.read) {
+			// The proof owns these exact typed subtrees, not all
+			// array values or general indexing in generic bodies.
+			return false
 		}
 		if layout != nil {
 			if s, ok := n.(ast.Stmt); ok && layout.skip[s] {
@@ -583,6 +597,7 @@ func (c *Compiler) initGenericDecl(p *Package, f *ast.FuncDecl) *genericDecl {
 }
 
 func (c *Compiler) collectGenericCalls() {
+	c.collectClosedGenericMapKeys()
 	c.collectOpenScalarCandidates()
 	if len(c.openScalarAPI) != 0 || c.paddedHexErrorOrder || c.recursiveScalarAny || c.orderedSliceCompareOrder {
 		c.collectOpenScalarUnstable()
@@ -711,7 +726,7 @@ func (c *Compiler) collectGenericCalls() {
 							q := qualifiedGenericCallee(p.Info, call.Fun)
 							if q != nil {
 								fn, _ := p.Info.Uses[q].(*types.Func)
-								if gd := decls[fn]; gd != nil && (gd.fixedStableUnique != nil || gd.closedScalarPointerIdentity || c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.mappedCallback || gd.liveSlice != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
+								if gd := decls[fn]; gd != nil && (gd.fixedStableUnique != nil || gd.closedScalarPointerIdentity || c.officialRundir && gd.layout != nil && gd.layout.direct || gd.sliceEndpoint != nil || gd.eagerPush != 0 || gd.scalarPointer != 0 || gd.scalarAddress || gd.branch != nil || gd.mutable != nil || gd.open != nil || gd.mappedCallback || gd.liveSlice != nil || gd.mapKeys != nil || c.officialClosedScalar(gd.origin) || c.officialEmptyGeneric(gd.node, gd.origin)) {
 									id = q
 								}
 							}
@@ -725,6 +740,11 @@ func (c *Compiler) collectGenericCalls() {
 							return true
 						}
 						gd := decls[fn]
+						if gd != nil && gd.mapKeys != nil {
+							c.bindClosedGenericMapKeys(p, call, gd, decls, instance, testFile)
+							direct[id] = true
+							return true
+						}
 						if gd != nil && gd.push != 0 {
 							c.bad(id.Pos(), "unsupported", pushSeqFeature+" requires a certified example pipeline")
 						}
@@ -904,6 +924,9 @@ func (c *Compiler) collectGenericCalls() {
 					if gd := c.genericDecls[f]; gd != nil && gd.sliceIndex && len(gd.specs) == 0 {
 						c.bad(f.Pos(), "unsupported", "closed generic slice index requires at least one selected concrete direct call")
 					}
+					if gd := c.genericDecls[f]; gd != nil && gd.mapKeys != nil && len(gd.specs) == 0 {
+						c.bad(f.Pos(), "unsupported", closedGenericMapKeysFeature+" requires a reached concrete specialization")
+					}
 				}
 			}
 		}
@@ -979,6 +1002,7 @@ func (e Emitter) loweringGeneric(d *genericDecl, s *genericSpec) (string, bool) 
 	info := *q.Info
 	info.Types = make(map[ast.Expr]types.TypeAndValue)
 	e.genericActual = s.actual
+	e.mapKeysDecl, e.mapKeysChild = d.mapKeys, s.mapKeysChild
 	if d.boundedSelf != nil {
 		e.boundedSelfCall, e.boundedSelfSpec = d.boundedSelf, s
 	}
