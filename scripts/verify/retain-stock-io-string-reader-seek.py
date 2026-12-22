@@ -16,11 +16,11 @@ read_project = SHARED["readable_project_files"]
 CASES = {"stock": "ExampleSeeker_Seek", "control": "Example_closedStringSeekCursor"}
 SOURCE_PINS = {
     "stock": (5668, "9699c87bc2a292f5fe70a3e864a769846d686a1a11dfb7adf7f6a9d726e551bf"),
-    "control": (1182, "83370d13ecf5da4da94c0e709c54d173444362560ad244d8d18be13df0acbd31"),
+    "control": (2548, "b88a0755041a7b0337ff782d383e1f73010c5b71e3929b9d7395beb926845d18"),
 }
 CAPTURE_PINS = {
     "stock": "cffbfb41d5f3b8c94287d3c7a1d7778151fe1abd943face0db8c283d8b1acec5",
-    "control": "a5ad904484eb31bbf7982be727d373369cef413007c08636a8cadcc7ca9768f1",
+    "control": "78b83ff54fba18d1db4811ff02191a9eb233af9b4037d0c11daffba77d00c9eb",
 }
 NOTICE = "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
 MAX_FILES, MAX_ONE, MAX_TOTAL = 160, 1024 * 1024, 6 * 1024 * 1024
@@ -113,8 +113,10 @@ def verify_completed(proof, snapshots, compiler_sha256):
         chain = json.loads(proof[f"{case}-source-chain.json"])
         need(chain == row["required_source_chain"], f"{case}: exact qualified test chain changed")
         paths = chain["source_sha256"]
-        need(len(paths) == 7 and {"src/lib.rs", "src/go_io.rs", "src/go_example.rs",
-                                  "src/go_slice.rs", "src/go_string.rs"} <= paths.keys()
+        required = {"src/lib.rs", "src/go_io.rs", "src/go_example.rs", "src/go_slice.rs", "src/go_string.rs"}
+        if case == "control":
+            required.add("src/go_error.rs")
+        need(len(paths) == (8 if case == "control" else 7) and required <= paths.keys()
              and digest(row["expected_capture"].encode()) == CAPTURE_PINS[case] == row["expected_capture_sha256"]
              and bool(re.fullmatch(r"p_[a-f0-9]{16}::f_[a-f0-9]{16}::g_" + re.escape(root),
                                    chain["qualified_root"])),

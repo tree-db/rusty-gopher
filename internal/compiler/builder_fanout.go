@@ -148,11 +148,18 @@ func (e Emitter) collectBuilderFanout(body *ast.BlockStmt) {
 		if pick == nil || pick.Kind() != types.MethodVal || len(pick.Index()) != 1 {
 			return ""
 		}
-		sig := pick.Obj().Type().(*types.Signature)
+		f, ok := pick.Obj().(*types.Func)
+		if !ok {
+			return ""
+		}
+		sig := f.Type().(*types.Signature)
 		if sig.Recv() == nil || e.readerKind(sig.Recv().Type()) != owner {
 			return ""
 		}
-		return pick.Obj().Name()
+		if owner == stringReader && f.Name() == "Seek" && !e.exactStringReaderSeek(call, f) {
+			return ""
+		}
+		return f.Name()
 	}
 	for _, x := range candidates {
 		plan := &builderFanoutPlan{local: x.v}
@@ -216,7 +223,7 @@ func (e Emitter) collectBuilderFanout(body *ast.BlockStmt) {
 					continue
 				}
 				switch method(id, stringReader) {
-				case "Read", "ReadAt":
+				case "Read", "ReadAt", "Seek":
 				default:
 					valid = false
 				}

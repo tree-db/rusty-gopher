@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify stock io.ExampleSeeker_Seek and a separate signed cursor witness."""
+"""Qualify stock io.ExampleSeeker_Seek and a separate signed/tagged/fan-out witness."""
 
 import argparse
 import hashlib
@@ -29,7 +29,7 @@ CONTROL_ROOT = "Example_closedStringSeekCursor"
 HEAP = "go1.26.3-linux-amd64-v1-heap"
 GO_HEAP = "-gcflags=all=-d=variablemakethreshold=0"
 STOCK_CAPTURE = b"io.Reader stream to be read\nread"
-CONTROL_CAPTURE = "start 1 true é 2 true\npast 8589934592 true 8589934593 true\neof 0 true 0 true\nat 3 true A 1 true\n猫z| 4 true\nend 7 true".encode()
+CONTROL_CAPTURE = "start 1 true é 2 true\npast 8589934592 true 8589934593 true\neof 0 true 0 true\nat 3 true A 1 true\n猫z| 4 true\nend 7 true\ninvalid 0 strings.Reader.Seek: invalid whence 7 true\nnegative 0 strings.Reader.Seek: negative position 7 true\nnamed true named seek marker\nfanout 1 true 5 true 6 true\nleft é猫é猫\nright é猫".encode()
 CONTROL = r"""package bounded_test
 
 import (
@@ -38,6 +38,10 @@ import (
 	"os"
 	"strings"
 )
+
+type seekWitnessError int64
+
+func (e seekWitnessError) Error() string { return "named seek marker" }
 
 func Example_closedStringSeekCursor() {
 	r := strings.NewReader("Aé猫z")
@@ -65,6 +69,35 @@ func Example_closedStringSeekCursor() {
 	end, endErr := r.Seek(0, io.SeekCurrent)
 	fmt.Println("end", end, endErr == nil)
 
+	badPos, badErr := r.Seek(0, 99)
+	badText := badErr.Error()
+	afterBad, afterBadErr := r.Seek(0, io.SeekCurrent)
+	fmt.Println("invalid", badPos, badText, afterBad, afterBadErr == nil)
+
+	negPos, negErr := r.Seek(-8, io.SeekCurrent)
+	negText := negErr.Error()
+	afterNeg, afterNegErr := r.Seek(0, io.SeekCurrent)
+	fmt.Println("negative", negPos, negText, afterNeg, afterNegErr == nil)
+
+	named := seekWitnessError(7)
+	direct := named.Error()
+	var boxed error = named
+	namedText := boxed.Error()
+	fmt.Println("named", direct == namedText, namedText)
+
+	var left strings.Builder
+	var right strings.Builder
+	fan := io.MultiWriter(&left, &right, &left)
+	source := strings.NewReader("xé猫")
+	fanStart, fanStartErr := source.Seek(1, io.SeekStart)
+	fanN, fanErr := io.Copy(fan, source)
+	fanEnd, fanEndErr := source.Seek(0, io.SeekCurrent)
+	fmt.Println("fanout", fanStart, fanStartErr == nil, fanN, fanErr == nil, fanEnd, fanEndErr == nil)
+	leftOut := left.String()
+	rightOut := right.String()
+	fmt.Println("left", leftOut)
+	fmt.Println("right", rightOut)
+
 	// Output:
 	// start 1 true é 2 true
 	// past 8589934592 true 8589934593 true
@@ -72,6 +105,12 @@ func Example_closedStringSeekCursor() {
 	// at 3 true A 1 true
 	// 猫z| 4 true
 	// end 7 true
+	// invalid 0 strings.Reader.Seek: invalid whence 7 true
+	// negative 0 strings.Reader.Seek: negative position 7 true
+	// named true named seek marker
+	// fanout 1 true 5 true 6 true
+	// left é猫é猫
+	// right é猫
 }
 """.encode()
 
@@ -125,12 +164,23 @@ def prove_legacy_chain(frozen, manifest, mapped, label, package_name, root):
         declared_groups[f'{gate}#[path="groups/{group_name}/mod.rs"] pub mod {group_name};'.encode()] = group_path
         expected_group = f'{gate}#[path="../../{leaf_path.relative_to("src").as_posix()}"] mod {leaf_name};\n'.encode()
         aliases[group_path.parent.as_posix() + "/../../" + leaf_path.relative_to("src").as_posix()] = leaf_path.parts
+        tagged_author = is_test and label == "control"
+        if tagged_author:
+            error_method = "_g_scalar_" + b"seekWitnessError".hex() + "_" + b"Error".hex()
+            expected_group += f"{gate}pub use {leaf_name}::{{g_seekWitnessError,{error_method}}};\n".encode()
         require(frozen[group_path.parts] == expected_group,
                 f"{label}: active group does not point to the exact mapped Rust leaf")
         if is_test:
-            require(mapped == leaf_path and frozen[leaf_path.parts].startswith(
-                empty_leaf_header + f"#[test]\nfn g_{root}() {{\n".encode()),
-                f"{label}: expected test function not present in exact mapped leaf")
+            test_body = frozen[leaf_path.parts]
+            test_entry = f"#[test]\nfn g_{root}() {{\n".encode()
+            if tagged_author:
+                require(test_body.startswith(empty_leaf_header) and test_body.count(test_entry) == 1
+                        and b"pub fn " + error_method.encode() + b"(" in test_body,
+                        f"{label}: authored named Error renderer or exact test missing from mapped leaf")
+            else:
+                require(test_body.startswith(empty_leaf_header + test_entry),
+                        f"{label}: unchanged stock test function not present in exact mapped leaf")
+            require(mapped == leaf_path, f"{label}: wrong physically mapped test")
             test_group = group_path
             qualified = f"{group_name}::{leaf_name}::g_{root}"
         else:
@@ -144,6 +194,10 @@ def prove_legacy_chain(frozen, manifest, mapped, label, package_name, root):
     header_expected = (b"#![allow(dead_code, unused_parens, unused_labels, non_snake_case, "
                        b"non_upper_case_globals, unreachable_code)]")
     needed = {capture_decl, b"pub mod go_io;", b"pub mod go_slice;", b"pub mod go_string;"}
+    if label == "control":
+        needed.add(b"pub mod go_error;")
+    else:
+        require(b"pub mod go_error;" not in decls, f"{label}: stock case no longer proves the plain error ABI")
     require(header == header_expected and len(decls) == len(set(decls))
             and (set(declared_groups) | needed) <= set(decls),
             f"{label}: exact library entry did not open the active test group and runtime")
@@ -154,6 +208,8 @@ def prove_legacy_chain(frozen, manifest, mapped, label, package_name, root):
     require(test_group is not None and qualified is not None, f"{label}: missing active test module")
     chain = (entry, test_group, mapped, Path("src/go_io.rs"), Path("src/go_example.rs"),
              Path("src/go_slice.rs"), Path("src/go_string.rs"))
+    if label == "control":
+        chain += (Path("src/go_error.rs"),)
     return chain, qualified, aliases
 
 
@@ -236,7 +292,7 @@ def prove(label, pkg, root, source, expected, compiler, host, cargo, rust, runne
             == [("example", root, leaf_name)], f"{label}: narrowed proof lost the exact selected original")
     provided = json.loads(frozen[("go2rust-stdlib-adapters.json",)])["provided"]
     runtime = frozen[("src", "go_io.rs")]
-    seeks = 2 if label == "stock" else 5
+    seeks = 2 if label == "stock" else 11
     require("strings.Reader.Seek (exact direct method with live signed cursor)" in provided
             and "io.Copy (strings.Reader WriterTo to captured Example stdout)" in provided
             and body.count(b".seek(") == seeks
@@ -247,6 +303,18 @@ def prove(label, pkg, root, source, expected, compiler, host, cargo, rust, runne
             and b"s.pos = absolute;" in runtime
             and b"if self.pos >= self.data.len() as i64 {" in runtime,
             f"{label}: missing direct Seek, live signed cursor, or expected Reader/Capture dispatch")
+    errors = (b"strings.Reader.Seek: invalid whence", b"strings.Reader.Seek: negative position")
+    if label == "control":
+        named_runtime = frozen[("src", "go_error.rs")]
+        require(b"pub type GError = crate::go_error::GoError;" in runtime
+                and b"seekWitnessError" in named_runtime and b"crate::go_error::new_int(" in body
+                and body.count(b".copy_from(&(") == 1
+                and all(b'crate::go_error::new_text(Str::new(b"' + msg + b'"))' in runtime for msg in errors),
+                f"{label}: missing real tagged error construction or concrete post-seek fan-out")
+    else:
+        require(b"pub type GError = Option<Rc<Str>>;" in runtime
+                and all(b'Some(Rc::new(Str::new(b"' + msg + b'")))' in runtime for msg in errors),
+                f"{label}: missing unchanged stock plain ABI")
     require(leaf.read_bytes() == source and (dest / f"{label}-example_test.go.source").read_bytes() == source,
             f"{label}: exact Go input or its named source evidence changed")
     shutil.rmtree(out)
@@ -353,7 +421,7 @@ def main():
     suite = {
         "compiler_sha256": sha(compiler.read_bytes()), "stock_original_blob": blob,
         "stock_donor_commit": SHARED["STOCK_DONOR"], "stock_sources": PINS, "tools": versions,
-        "claim": "One unchanged stock io.ExampleSeeker_Seek; the independently authored Unicode, large-position, EOF and ReadAt witness is not upstream coverage.",
+        "claim": "One unchanged stock io.ExampleSeeker_Seek in the plain ABI; the separately authored Unicode, cursor, named errors and duplicate fan-out witness uses the tagged ABI and is not upstream coverage.",
         "control_sha256": sha(CONTROL), "go_bsd_notice_sha256": SHARED["LICENSE_SHA256"],
         "go_gcflags": GO_HEAP, "append_profile": HEAP,
         "canonical_go_original": {"run_stream_prefix": "go-stock-canonical",

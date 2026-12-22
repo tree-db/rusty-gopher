@@ -52,6 +52,7 @@ on:
       - 'scripts/verify/verify-stock-sort-search.py'
       - 'scripts/verify/verify-stock-slices-repeat.py'
       - 'scripts/verify/verify-stock-sort-search-ints.py'
+      - 'scripts/verify/verify-stock-slices-collect.py'
       - 'scripts/verify/verify-stock-io-string-reader-seek.py'
       - 'scripts/verify/retain-stock-io-string-reader-seek.py'
       - '.github/workflows/official-go-testdir.yml'
@@ -738,6 +739,72 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Replay the unchanged stock slices.ExampleCollect
+        id: qualify_stock_slices_collect
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-slices-collect"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler_sha=unavailable
+          rc=0
+          if [[ -x "$compiler" && -f "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+            timeout --signal=TERM --kill-after=5s 150s python3 -IB scripts/verify/verify-stock-slices-collect.py \
+              --binary "$compiler" --evidence "$evidence/replay" \
+              >"$evidence/driver.stdout" 2>"$evidence/driver.stderr" || rc=$?
+          else
+            rc=1
+            : >"$evidence/driver.stdout"
+            printf '%s\n' 'Official compiler unavailable; no Collect replay was attempted.' >"$evidence/driver.stderr"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          retention=0
+          (
+            cd -- "$evidence" || exit 1
+            bad="$(find . -xdev -mindepth 1 \( ! -type d ! -type f -o -name '.*' -o \
+                    -type f -links +1 -o -type f -size +2097152c \) -print -quit)" || exit 1
+            [[ -z "$bad" ]] || exit 1
+            size="$(du --bytes --summarize --one-file-system -- . | cut -f 1)" || exit 1
+            count="$(find . -xdev -type f -printf x | wc -c)" || exit 1
+            [[ "$size" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]] || exit 1
+            (( size <= 8388608 && count > 0 && count <= 96 )) || exit 1
+            if (( rc == 0 )); then
+              for file in replay/original/src/slices/example_test.go replay/original/LICENSE \
+                replay/snapshot.json replay/generated/src/ported/example_test.rs \
+                replay/generated/go2rust-slices-example-collect.json replay/go-runtime.exit-status \
+                replay/debug/rustc-dep-info.txt replay/debug/receipt.json \
+                replay/release/rustc-dep-info.txt replay/release/receipt.json; do
+                [[ -s "$file" ]] || exit 1
+              done
+            fi
+            find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+              xargs -0r sha256sum >SHA256SUMS || exit 1
+            sha256sum --strict --check SHA256SUMS
+          ) || retention=$?
+          if (( retention == 0 )); then
+            printf 'archive=yes\n' >>"$GITHUB_OUTPUT"
+          fi
+          if (( rc != 0 )); then
+            exit "$rc"
+          fi
+          exit "$retention"
+      - name: Archive bounded unchanged slices.ExampleCollect evidence
+        if: ${{ !cancelled() && steps.qualify_stock_slices_collect.outputs.archive == 'yes' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-slices-collect-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-slices-collect/
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Qualify unchanged stock io.ExampleSeeker_Seek and separate signed cursor witness
         id: qualify_stock_io_string_reader_seek
         if: ${{ !cancelled() }}
@@ -759,12 +826,12 @@ jobs:
           tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
           [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
           compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
-          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged io.ExampleSeeker_Seek plus separate signed cursor and ReadAt witness; no fixed census change\n' \
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged io.ExampleSeeker_Seek (plain error ABI) plus separate signed cursor, tagged errors and duplicate fan-out witness; no fixed census change\n' \
             "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
           [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
           cat >"$evidence/HELPERS.sha256" <<'PINS'
-          3c5797f5534137e083e9e21c7f513c971045dda133919843b009cbc7c7b05f0f  scripts/verify/verify-stock-io-string-reader-seek.py
-          ff9cde0ef00583f44fd644c9e54ee46f0f929622eca950531539b665e2c83bc5  scripts/verify/retain-stock-io-string-reader-seek.py
+          016b7de973b2e540a22bc281967740420bd3b77b9a98ac7cb59a5f66331fb961  scripts/verify/verify-stock-io-string-reader-seek.py
+          d420c13e4b161a3d39beb576716d19ec5f3249ebe6f668642d5ec779456bc7f9  scripts/verify/retain-stock-io-string-reader-seek.py
           f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
           d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
           8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
