@@ -586,6 +586,7 @@ type Compiler struct {
 	usesMapClone, mapsCloneOrder    bool
 	usesMapEqual, usesMapDisplay    bool
 	mapsEqualCalls, mapPrints       map[*ast.CallExpr]*plainSlicePrintScope
+	exampleMapsEqualCalls           map[*ast.CallExpr]*plainSlicePrintScope
 	mapsDeleteFuncCalls            map[*ast.CallExpr]*mapDeleteFuncPlan
 	mapsDeleteExamplePrints        map[*ast.CallExpr]bool
 	usesMapsDeleteFunc             bool
@@ -6073,6 +6074,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectExampleMapsEqual()
 	c.collectScalarPointerTestRows()
 	c.collectOrderedIntSliceIndexCalls()
 	c.collectOrderedIntSliceExtremeCalls()

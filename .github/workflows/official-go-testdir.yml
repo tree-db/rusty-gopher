@@ -20,6 +20,7 @@ on:
       - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
       - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
+      - 'scripts/verify/verify-stock-maps-equal.py'
       - 'scripts/verify/official-const3/**'
       - 'scripts/verify/verify-scalar-callable-factory.sh'
       - 'oracle/scalar-callable-factory/**'
@@ -118,6 +119,7 @@ jobs:
           python3 -IB scripts/verify/official-utf/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/utf-first" || failed=1
           python3 -IB scripts/verify/official-map-range/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/map-range" || failed=1
           bash scripts/verify/verify-lexical-integer-ranges.sh "$RUNNER_TEMP/go2rust" || failed=1
+          python3 -IB scripts/verify/verify-stock-maps-equal.py --binary "$RUNNER_TEMP/go2rust" --evidence "$RUNNER_TEMP/official-go-reports/maps-equal" 2>&1 | tee "$RUNNER_TEMP/official-go-reports/maps-equal.log" || failed=1
           bash scripts/verify/verify-immediate-scalar-closure.sh "$RUNNER_TEMP/go2rust" \
             --evidence "$RUNNER_TEMP/official-go-reports/nested-immediate-closure" || failed=1
           python3 -IB scripts/verify/official-const3/verify.py "$RUNNER_TEMP/go2rust" "$(git rev-parse HEAD)" "$RUNNER_TEMP/official-go-reports/const3" || failed=1
