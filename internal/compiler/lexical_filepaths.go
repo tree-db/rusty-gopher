@@ -29,9 +29,17 @@ const (
 	lexTrim lexicalPathKind = "trim_suffix"
 )
 
+type lexicalRelGuardProof uint8
+
+const (
+	lexicalRelUnproved lexicalRelGuardProof = iota
+	lexicalRelConstant
+	lexicalRelBothRooted
+)
+
 type lexicalPathPlan struct {
 	calls          map[*ast.CallExpr]lexicalPathKind
-	relGuardPanics map[*ast.CallExpr]bool
+	relGuardPanics map[*ast.CallExpr]lexicalRelGuardProof
 	used           map[lexicalPathKind]bool
 }
 
@@ -106,7 +114,7 @@ func (c *Compiler) lexicalPathKind(p *Package, call *ast.CallExpr) lexicalPathKi
 func (c *Compiler) collectLexicalPaths() {
 	plan := &lexicalPathPlan{
 		calls:          map[*ast.CallExpr]lexicalPathKind{},
-		relGuardPanics: map[*ast.CallExpr]bool{},
+		relGuardPanics: map[*ast.CallExpr]lexicalRelGuardProof{},
 		used:           map[lexicalPathKind]bool{},
 	}
 	var first token.Pos
@@ -142,8 +150,8 @@ func (c *Compiler) collectLexicalPaths() {
 					return true
 				}
 				for i := 1; i < len(b.List); i++ {
-					if panicCall := plan.proveRelGuard(p, b.List[i-1], b.List[i]); panicCall != nil {
-						plan.relGuardPanics[panicCall] = true
+					if panicCall, proof := plan.proveRelGuard(p, b.List[i-1], b.List[i]); panicCall != nil {
+						plan.relGuardPanics[panicCall] = proof
 					}
 				}
 				return true
@@ -209,22 +217,54 @@ func linuxRelConstantSucceeds(base, target string) bool {
 	return head != ".."
 }
 
-func (q *lexicalPathPlan) proveRelGuard(p *Package, previous, guard ast.Stmt) *ast.CallExpr {
+// definitelyRooted describes the exact typed value that reaches Rel, not
+// a guess from a variable name or an unqualified selector. The ordinary
+// Join and Dir lowerings still evaluate those operands at runtime.
+func (q *lexicalPathPlan) definitelyRooted(p *Package, x ast.Expr, budget int) bool {
+	if budget == 0 {
+		return false
+	}
+	x = ast.Unparen(x)
+	if v := p.Info.Types[x].Value; v != nil && v.Kind() == constant.String {
+		return strings.HasPrefix(constant.StringVal(v), "/")
+	}
+	call, ok := x.(*ast.CallExpr)
+	if !ok || call.Ellipsis.IsValid() {
+		return false
+	}
+	switch q.calls[call] {
+	case lexJoin:
+		// Linux Join starts with the first non-empty argument. Only
+		// proven empty arguments can be skipped when locating the root.
+		for _, arg := range call.Args {
+			v := p.Info.Types[ast.Unparen(arg)].Value
+			if v != nil && v.Kind() == constant.String && constant.StringVal(v) == "" {
+				continue
+			}
+			return q.definitelyRooted(p, arg, budget-1)
+		}
+	case lexDir:
+		return len(call.Args) == 1 && q.definitelyRooted(p, call.Args[0], budget-1)
+	}
+	return false
+}
+
+func (q *lexicalPathPlan) proveRelGuard(p *Package, previous, guard ast.Stmt) (*ast.CallExpr, lexicalRelGuardProof) {
 	a, ok := previous.(*ast.AssignStmt)
 	if !ok || (a.Tok != token.DEFINE && a.Tok != token.ASSIGN) || len(a.Lhs) != 2 || len(a.Rhs) != 1 {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	rel, ok := ast.Unparen(a.Rhs[0]).(*ast.CallExpr)
 	if !ok || q.calls[rel] != lexRel || rel.Ellipsis.IsValid() || len(rel.Args) != 2 {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	id, ok := ast.Unparen(a.Lhs[1]).(*ast.Ident)
 	if !ok || id.Name == "_" {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	errVar, _ := p.Info.ObjectOf(id).(*types.Var)
 	if errVar == nil || errVar.Parent() == p.Type.Scope() || !goError(errVar.Type()) {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	matchErr := func(x ast.Expr) bool {
 		n, ok := ast.Unparen(x).(*ast.Ident)
@@ -232,35 +272,53 @@ func (q *lexicalPathPlan) proveRelGuard(p *Package, previous, guard ast.Stmt) *a
 	}
 	g, ok := guard.(*ast.IfStmt)
 	if !ok || g.Init != nil || g.Else != nil || len(g.Body.List) != 1 {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	cond, ok := ast.Unparen(g.Cond).(*ast.BinaryExpr)
 	if !ok || cond.Op != token.NEQ {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	e := Emitter{p: p}
 	if !(matchErr(cond.X) && e.nilLiteral(cond.Y) || matchErr(cond.Y) && e.nilLiteral(cond.X)) {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	stmt, ok := g.Body.List[0].(*ast.ExprStmt)
 	if !ok {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	call, ok := ast.Unparen(stmt.X).(*ast.CallExpr)
 	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 || !matchErr(call.Args[0]) {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	builtin, ok := ast.Unparen(call.Fun).(*ast.Ident)
 	if !ok || p.Info.Uses[builtin] != types.Universe.Lookup("panic") {
-		return nil
+		return nil, lexicalRelUnproved
 	}
 	b := p.Info.Types[rel.Args[0]].Value
 	t := p.Info.Types[rel.Args[1]].Value
-	if b == nil || t == nil || b.Kind() != constant.String || t.Kind() != constant.String ||
-		!linuxRelConstantSucceeds(constant.StringVal(b), constant.StringVal(t)) {
-		return nil
+	if b != nil && t != nil && b.Kind() == constant.String && t.Kind() == constant.String &&
+		linuxRelConstantSucceeds(constant.StringVal(b), constant.StringVal(t)) {
+		return call, lexicalRelConstant
 	}
-	return call
+	// The pinned Linux Clean retains every absolute root and eliminates
+	// leading dot-dot elements. On two such paths, neither stock Rel
+	// error can occur, regardless of their actual leaf components.
+	if q.definitelyRooted(p, rel.Args[0], 32) && q.definitelyRooted(p, rel.Args[1], 32) {
+		return call, lexicalRelBothRooted
+	}
+	return nil, lexicalRelUnproved
+}
+
+func (e Emitter) lexicalPathGuardPanic(call *ast.CallExpr) string {
+	if plan := e.c.lexicalPaths; plan != nil {
+		switch plan.relGuardPanics[call] {
+		case lexicalRelConstant:
+			return "unreachable!(\"proved nil error after constant Linux filepath.Rel\")"
+		case lexicalRelBothRooted:
+			return "unreachable!(\"proved nil error after Linux filepath.Rel of two rooted paths\")"
+		}
+	}
+	return ""
 }
 
 func (e Emitter) lexicalPathCall(n *ast.CallExpr) string {
@@ -309,12 +367,22 @@ func (c *Compiler) emitLexicalPaths(top *strings.Builder) {
 			ops = append(ops, string(op))
 		}
 	}
+	var constantGuards, rootedGuards int
+	for _, proof := range p.relGuardPanics {
+		switch proof {
+		case lexicalRelConstant:
+			constantGuards++
+		case lexicalRelBothRooted:
+			rootedGuards++
+		}
+	}
 	stamp := struct {
-		Profile  string   `json:"profile"`
-		Behavior string   `json:"behavior"`
-		Ops      []string `json:"operations"`
-		Guards   int      `json:"constant_rel_nil_error_guards"`
-	}{lexicalPathProfile, "byte paths; no filesystem; no reachable panic(error)", ops, len(p.relGuardPanics)}
+		Profile      string   `json:"profile"`
+		Behavior     string   `json:"behavior"`
+		Ops          []string `json:"operations"`
+		Guards       int      `json:"constant_rel_nil_error_guards"`
+		RootedGuards int      `json:"rooted_rel_nil_error_guards,omitempty"`
+	}{lexicalPathProfile, "byte paths; no filesystem; no reachable panic(error)", ops, constantGuards, rootedGuards}
 	raw, err := json.Marshal(stamp)
 	if err != nil {
 		fail("lexical-filepath-manifest", err.Error())

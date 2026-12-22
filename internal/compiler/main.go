@@ -2926,8 +2926,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				return e.object(v, v.Name()) + "()"
 			}
 		}
-		if p := e.c.lexicalPaths; p != nil && p.relGuardPanics[n] {
-			return "unreachable!(\"proved nil error after constant Linux filepath.Rel\")"
+		if code := e.lexicalPathGuardPanic(n); code != "" {
+			return code
 		}
 		if plan, ok := e.c.base64Calls[n]; ok {
 			if !e.production() || e.genericName != "" {

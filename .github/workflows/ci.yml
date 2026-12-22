@@ -5,6 +5,12 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
+    inputs:
+      verify_rooted_filepath_rel:
+        description: Replay the unchanged File Paths and separate rooted Rel control
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -5157,6 +5163,67 @@ jobs:
         with:
           name: yaegi-buffered-signal-field-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ steps.prepare_yaegi_signal_field.outputs.evidence }}/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay unchanged File Paths and separate live rooted Rel control
+        id: verify_original_filepath_rel_rooted
+        if: >-
+          ${{ !cancelled() && steps.build_go_compiler.outcome == 'success'
+              && steps.checkout_json_record_tutorial.outcome == 'success'
+              && ((github.event_name == 'workflow_dispatch' && inputs.verify_rooted_filepath_rel)
+                  || (github.event_name == 'pull_request'
+                      && github.event.pull_request.head.repo.full_name == github.repository
+                      && github.event.pull_request.head.ref == 'coverage/rooted-filepath-rel')) }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$(mktemp -d "$RUNNER_TEMP/gbe-filepath-rooted-rel.XXXXXXXX")"
+          printf 'evidence=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          compiler="$RUNNER_TEMP/go2rust"
+          revision="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nevent=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME" \
+            > "$evidence/provenance.txt"
+          printf '%s\n' 'File Paths is an unchanged lexical-path regression. Live rooted Rel is a separate authored control. Neither changes the tutorial count.' \
+            > "$evidence/scope.txt"
+          [[ "$revision" == "$GITHUB_SHA" && "$compiler_sha" =~ ^[0-9a-f]{64}$ ]]
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB scripts/verify/verify-filepath-rel-rooted.py \
+            "$compiler" "$compiler_sha" .ci-inputs/json-record-tutorial "$evidence/proof" \
+            > "$evidence/verifier.stdout" 2> "$evidence/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" > "$evidence/verifier.exit-status"
+          if (( rc != 0 )); then
+            printf 'Rooted Rel proof failed with exit %s. See the scoped raw streams in the artifact.\n' "$rc" >&2
+          fi
+          exit "$rc"
+      - name: Archive bounded File Paths and rooted Rel parity
+        if: ${{ !cancelled() && steps.verify_original_filepath_rel_rooted.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-filepath-rooted-rel-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/provenance.txt
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/scope.txt
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/verifier.stdout
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/verifier.stderr
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/verifier.exit-status
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/ATTRIBUTION.txt
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/upstream-README.md
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/provenance.json
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*.stdout
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*.stderr
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*.status
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*/*.source
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*/*.stdout
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*/*.stderr
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*/*.status
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*/*.rustc-dep-info
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*/receipt.json
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*/snapshot.json
+            ${{ steps.verify_original_filepath_rel_rooted.outputs.evidence }}/proof/*/generated/
           retention-days: 14
           if-no-files-found: error
       - name: Summarize
