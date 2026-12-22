@@ -73,7 +73,7 @@ func (c *Compiler) collectByteCompareOrder() {
 							c.byteCompareOrder, scanCmp = true, false
 						}
 					}
-					if scanBytes && e.exactBytesLexCompare(call) {
+					if scanBytes && (e.exactBytesLexCompare(call) || e.exactByteSliceSortSite(call)) {
 						c.bytesLexCompareOrder, scanBytes = true, false
 					}
 				}

@@ -55,14 +55,35 @@ fn main() -> io::Result<()> {
         let bad = S::literal(vec![S::literal(vec![99]); off + cap]);
         let scratch = bad.view(Some(off), Some(off + cap.min(3)), None);
         let got = g_sortSecondaryByteKeysRadix(keys.clone(), scratch);
+        let previous_mask = mask(bad.clone());
+        let live = got.view(None, Some(got.cap() as usize), None);
         write!(
             out,
             "{} {} {} {}",
             got.len(),
             got.cap(),
-            mask(bad),
-            mask(got.view(None, Some(got.cap() as usize), None))
+            previous_mask,
+            mask(live.clone())
         )?;
+        if live.len() != 0 {
+            let previous = live.get(0);
+            live.set(0, S::literal(vec![42]));
+            if keys.len() <= 24 || cap >= keys.len() as usize {
+                assert_eq!(
+                    bad.get(off).to_vec(),
+                    [42],
+                    "returned scratch lost caller backing"
+                );
+            } else {
+                assert_eq!(
+                    mask(bad.clone()),
+                    previous_mask,
+                    "grown scratch still aliases caller backing"
+                );
+            }
+            live.set(0, previous);
+            assert_eq!(mask(bad), previous_mask, "caller backing not restored");
+        }
         let mut seen = vec![false; slots.len()];
         let mut last: Option<(usize, String)> = None;
         for key in keys.to_vec() {

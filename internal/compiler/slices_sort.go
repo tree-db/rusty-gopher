@@ -77,7 +77,8 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	if f.Name() == "Grow" {
 		return e.slicesGrowCall(n, st, elem), true
 	}
-	if f.Name() == "SortFunc" && e.exactByteSliceSortComparator(n.Args[0], n.Args[1], st, elem) {
+	if f.Name() == "SortFunc" && e.exactByteSliceSortSite(n) {
+		e.checkSiblingTrapOrder(n.Args, "byte-slice SortFunc mixes calls with potentially trapping operands")
 		e.c.usesSlicesSort, e.c.usesByteSliceSortFunc = true, true
 		e.c.usesStd, e.c.usesSlice, e.c.usesBytesLexCompare = true, true, true
 		return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) +
@@ -137,6 +138,19 @@ func (e Emitter) exactSlicesCall(n *ast.CallExpr) (string, bool) {
 	return "{ let _g_sort_slice = " + e.eval(n.Args[0], st) + "; crate::go_slices::sort_func(_g_sort_slice, |" +
 		strings.Join(args, ", ") + "| -> i64 {\n" + child.seq(literal.Body.List, ret) +
 		terminalSwitchTail(literal.Body, true) + "}); }", true
+}
+
+// Use the same typed boundary in the order prepass and in emission, so a
+// helper containing only this lexical compare is fenced before callers emit.
+func (e Emitter) exactByteSliceSortSite(call *ast.CallExpr) bool {
+	id := standardExactSlices(e.p, call)
+	if id == nil || id.Name != "SortFunc" || e.c.pkgs["slices"] != nil ||
+		len(call.Args) != 2 || call.Ellipsis.IsValid() {
+		return false
+	}
+	inst, ok := e.p.Info.Instances[id]
+	return ok && inst.TypeArgs.Len() == 2 &&
+		e.exactByteSliceSortComparator(call.Args[0], call.Args[1], inst.TypeArgs.At(0), inst.TypeArgs.At(1))
 }
 
 // Admit only an exact [][]byte and the direct stock lexical comparator, not
