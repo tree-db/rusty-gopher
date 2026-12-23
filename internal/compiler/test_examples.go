@@ -567,6 +567,25 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	}
 	c.files["src/go_string.rs"] = []byte(strings.Replace(src, before, after, 1))
 	runtime := exampleRuntime
+	if c.recursiveIntExample != nil {
+		// Only this full selected, test-only Example opt-in adds a way
+		// to observe the real buffer. No normal trimming rule or other
+		// generated example's runtime changes.
+		const assertion = "    assert_eq!(trim_space(&bytes),expected,\"Go Example stdout differs\");\n"
+		const pretrimReceipt = `
+    if let Some(path) = std::env::var_os("GO2RUST_EXAMPLE_PRETRIM_PATH") {
+        use std::io::Write as _;
+        assert!(bytes.len() <= 65536, "Example pretrim receipt is too large");
+        let mut receipt = std::fs::OpenOptions::new().write(true).create_new(true)
+            .open(path).expect("create separate Example pretrim receipt");
+        receipt.write_all(&bytes).expect("write Example pretrim receipt");
+    }
+`
+		if strings.Count(runtime, assertion) != 1 {
+			fail("example", "unexpected trimmed Example assertion shape")
+		}
+		runtime = strings.Replace(runtime, assertion, pretrimReceipt+assertion, 1)
+	}
 	if len(c.exampleStreamCloses) != 0 {
 		runtime += exampleStreamCloseRuntime
 	}
