@@ -377,6 +377,14 @@ func (r rectangularRootRender) statement(s ast.Stmt) (string, bool) {
 		}
 		child := r.scope()
 		child.locals[k] = true
+		// Each considered row element has a fresh ordinary Go range
+		// binding. The outer row index is proved immutable separately,
+		// but admitted inner key/value locals can be assigned in their
+		// body without changing the iterator or its captured row header.
+		mutable := ""
+		if q.safeRows[rectangularIndex(n.X)] {
+			mutable = "mut "
+		}
 		binding := ""
 		if n.Value != nil {
 			v,_ := p.Info.Defs[closedPairIdent(n.Value)].(*types.Var)
@@ -388,11 +396,11 @@ func (r rectangularRootRender) statement(s ast.Stmt) (string, bool) {
 				return "",false
 			}
 			child.locals[v]=true
-			binding = "let "+name(v.Name())+" = _g_range.get("+name(k.Name())+" as usize);\n"
+			binding = "let "+mutable+name(v.Name())+" = _g_range.get("+name(k.Name())+" as usize);\n"
 		}
 		body,ok := child.sequence(n.Body.List)
 		if !ok {return "",false}
-		return "{ let _g_range = "+header+"; let _g_range_end = _g_range.len(); for "+name(k.Name())+" in 0.._g_range_end {\n"+binding+body+"}\n}\n",true
+		return "{ let _g_range = "+header+"; let _g_range_end = _g_range.len(); for "+mutable+name(k.Name())+" in 0.._g_range_end {\n"+binding+body+"}\n}\n",true
 	case *ast.IfStmt:
 		if n.Else != nil || n.Body == nil || types.Default(p.Info.TypeOf(n.Cond)) != types.Typ[types.Bool] {
 			return "",false

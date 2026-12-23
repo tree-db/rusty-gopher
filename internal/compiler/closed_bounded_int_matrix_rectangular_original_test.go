@@ -184,6 +184,8 @@ func TestPinnedOriginalRectangularUsesCorrelatedLiveRows(t *testing.T) {
 				"::ProbePlane::g_Set(", "::ProbePlane::g_Copy(", "::ProbePlane::g_Fill(",
 				"::ProbePlane::g_String(", "crate::go_slice::append_print_ragged_ints(",
 				"crate::go_slice::append_print_ints(", "g_check(_g_checked_owner)",
+				"for mut g_x in 0.._g_range_end", "let mut g_want = _g_range.get(g_x as usize)",
+				"let mut g_v = _g_range.get(g_x as usize)",
 				"_g_child.set(true)", "assert!(!_g_failed",
 			} {
 				if !strings.Contains(rust, fragment) {
