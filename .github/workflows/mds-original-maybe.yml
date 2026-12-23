@@ -5,6 +5,14 @@ on:
     paths:
       - '.github/workflows/mds-original-maybe.yml'
       - 'scripts/verify/verify-mds-original-maybe.py'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-mds-original-value.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,14 +59,16 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 2
           path: rg-maybe-candidate
           persist-credentials: false
-      - name: Bind checkout and synthetic merge parents
+      - name: Bind checkout and select the optional replay
+        id: scope
         working-directory: rg-maybe-candidate
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/rg-mds-maybe-evidence"
@@ -70,11 +80,30 @@ jobs:
           printf '%s\n' "$parents" > "$evidence/hosted-parents.tsv"
           test "$commit" = "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=normal)"
+          replay=true
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
             test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
+            case "$PR_HEAD_REF" in
+              coverage/mds-original-testmaybe|coverage/mds-semver-and-stock-io|coverage/qualify-mds-testmaybe-dependencies)
+                ;;
+              *)
+                # Preserve the prior automatic replay for effective verifier or
+                # workflow edits; broader input paths are explicit opt-in only.
+                rc=0
+                git --no-replace-objects diff --no-ext-diff --quiet "$PR_BASE" "$commit" -- \
+                  .github/workflows/mds-original-maybe.yml scripts/verify/verify-mds-original-maybe.py || rc=$?
+                case "$rc" in
+                  0) replay=false ;;
+                  1) ;;
+                  *) exit "$rc" ;;
+                esac
+                ;;
+            esac
           fi
+          printf 'replay=%s\n' "$replay" >> "$GITHUB_OUTPUT"
       - name: Check out the pinned first MDS Maybe revision
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: creachadair/mds
@@ -83,16 +112,19 @@ jobs:
           path: rg-maybe-upstream
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         with:
           go-version: '1.26.3'
           check-latest: false
           cache: false
       - name: Install exact Rust without optional components
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         run: |
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
           test "$(rustc --version | cut -d' ' -f2)" = "$RUSTUP_TOOLCHAIN"
       - name: Build the exact compiler with VCS provenance
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         timeout-minutes: 6
         working-directory: rg-maybe-candidate
         run: |
@@ -104,6 +136,7 @@ jobs:
           printf 'exit_status\t%s\n' "$rc" > "$RUNNER_TEMP/rg-mds-maybe-evidence/hosted-compiler.tsv"
           exit "$rc"
       - name: Replay only unchanged TestMaybe with explicit exclusions
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         id: original_replay
         timeout-minutes: 8
         working-directory: rg-maybe-candidate
@@ -116,7 +149,7 @@ jobs:
           printf 'exit_status\t%s\n' "$rc" > "$evidence/hosted-replay.tsv"
           exit "$rc"
       - name: Retain bounded exact proof and failure receipts
-        if: always() && steps.start.outcome == 'success'
+        if: ${{ always() && steps.start.outcome == 'success' && steps.scope.outputs.replay != 'false' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mds-maybe-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
