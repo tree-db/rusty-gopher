@@ -51,6 +51,13 @@ PROVIDERS = {
 }
 RUNTIME_HASH = "c34a4cb343019bb8f1129fcedf7bee07f5b2226c5125bd21503ac8b6704bc201"
 ROOT = "TestReplacer"
+TRIM = "TestTrim"
+TRIM_PROVIDERS = {
+    "strings/strings.go": "ba9478be775d11b6956c828ebf870a8f8e7b7318ee382834f1e741f02d1336ef",
+    "internal/stringslite/strings.go": "764f3227e30300d0227b8c971aa718032232aa16370535476dd8e7e830fa4985",
+    "unicode/utf8/utf8.go": "3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54",
+}
+TRIM_RUNTIME_HASH = "5b06e7a8024e6460fe0625a7273c4bea64fa6e4dc916f2913a530f433f400bde"
 PACKAGE = "strings_test [strings.test]"
 
 
@@ -160,7 +167,159 @@ def check_generated(project, originals):
     return chain, aliases, selected
 
 
+def pinned_trim_rows(source):
+    # Only the exact pinned original trim table is in this scope. Parse
+    # its four literal byte fields; never use Unicode unescaping on
+    # \xNN (which represents one possibly malformed Go string byte).
+    assert sha(source) == STOCK["strings_test.go"]
+    marker = b"var trimTests = []struct {\n"
+    assert source.count(marker) == 1
+    decl = source.split(marker, 1)[1].split(b"\n}\n", 1)[0]
+    layout, rows = decl.split(b"\n}{\n", 1)
+    assert re.fullmatch(rb"\tf[ \t]+string\n\tin, arg, out string", layout)
+    literal = rb'("(?:[^"\\\r\n]|\\[^\r\n])*"|' + b"\x60[^\x60\r\n]*\x60)"
+    row_pattern = rb"\t\{" + b", ".join([literal] * 4) + rb"\},"
+
+    def value(token):
+        if token[0] == 96:
+            # A raw Go string in this pinned table contains no CR.
+            assert token[-1] == 96 and b"\r" not in token
+            return token[1:-1]
+        assert token[0] == token[-1] == 34
+        raw = token[1:-1]
+        out = bytearray()
+        i = 0
+        while i < len(raw):
+            if raw[i] != 92:
+                out.append(raw[i])
+                i += 1
+                continue
+            i += 1
+            assert i < len(raw)
+            escape = raw[i]
+            i += 1
+            if escape == ord("x"):
+                code = raw[i:i+2]
+                assert re.fullmatch(rb"[0-9a-fA-F]{2}", code)
+                out.append(int(code, 16))
+                i += 2
+            elif escape == ord("u"):
+                code = raw[i:i+4]
+                assert re.fullmatch(rb"[0-9a-fA-F]{4}", code)
+                scalar = int(code, 16)
+                assert not 0xD800 <= scalar <= 0xDFFF
+                out.extend(chr(scalar).encode("utf-8"))
+                i += 4
+            else:
+                assert escape in (34, 92)
+                out.append(escape)
+        return bytes(out)
+
+    selected = []
+    for line in rows.splitlines():
+        if line == b"\t//empty string tests":
+            continue
+        row = re.fullmatch(row_pattern, line)
+        assert row is not None, "unexpected original trim table literal"
+        selected.append(tuple(value(x) for x in row.groups()))
+    assert len(selected) == 29
+    assert {row[0] for row in selected} == {b"Trim", b"TrimLeft", b"TrimRight", b"TrimPrefix", b"TrimSuffix"}
+    return selected
+
+
+def check_trim_row_values(code, record_type, source):
+    # The scoped translation uses --rust-layout legacy. Its canonical
+    # Str::new(&[...]) representation is a decimal list of exact bytes
+    # (including an empty list and every trailing comma).
+    def legacy_str(raw):
+        return b"crate::go_string::Str::new(&[" + b"".join(str(b).encode() + b"," for b in raw) + b"])"
+
+    fields = (b"g_f", b"g_in", b"g_arg", b"g_out")
+    rows = [
+        record_type + b" { " + b", ".join(field + b": " + legacy_str(v) for field, v in zip(fields, row)) + b" }"
+        for row in pinned_trim_rows(source)
+    ]
+    typ = b"crate::go_slice::Slice<" + record_type + b">"
+    prefix = b"std::thread_local! { pub(crate) static _g_anon_test_table_g_trimTests: " + typ + b" = "
+    [actual] = [line for line in code.splitlines() if line.startswith(prefix)]
+    expected = prefix + b"<" + typ + b">::literal(vec![" + b", ".join(rows) + b"]); }"
+    # Whole actual physical initializer, in source order. A duplicated
+    # or dropped row of the same total length, any changed field or a
+    # reordered row cannot satisfy this equality.
+    assert actual == expected, "original Trim rows differ from pinned source bytes/order"
+
+
+def check_trim_generated(project, originals):
+    manifest = json.loads(project[("go2rust-manifest.json",)])
+    assert manifest["schema"] == "go2rust-manifest/v1" and manifest["test_only_packages"] == [PACKAGE]
+    external = {n:raw for n,raw in originals.items() if n!="export_test.go"}
+    files = {r["go"]:r for r in manifest["files"]}
+    assert len(files)==len(manifest["files"])==9 and set(files)=={"strings/"+n for n in external}
+    typed = json.loads(project[("go2rust-stock-external-strings.json",)])
+    assert typed["schema"] == "go2rust-stock-external-strings/v1"
+    assert [(r["go"],r["name"],r["package"],r["kind"]) for r in typed["roots"] if r["selected"]] == [
+        ("strings/strings_test.go",TRIM,PACKAGE,"unit"),
+    ]
+    assert typed["checked_external_initializers"] == 53
+    assert typed["retained_eager_trim_tables"] == ["trimTests"]
+    assert not typed["retained_eager_replacers"]
+    assert typed["live_table_rows"] == 29
+    assert typed["native_trim_function_items"] == 5 and typed["original_report_calls"] == 2
+    assert typed["ordinary_stock_dependency_sources_sha256"] == "39dd74a51e2c8849478b761adbb6c002881f90fd81c56ab57fd8ce1954c31d85"
+    assert project[("Cargo.toml",)] == (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
+                                        b'edition = "2021"\npublish = false\n')
+    top = project[("src","lib.rs")]
+    group = "p_" + sha(PACKAGE.encode())[:16]
+    glue = Path("src","groups",group,"mod.rs")
+    chain = {Path("src/lib.rs"),glue} | {
+        Path(*p) for p in project if len(p)==2 and p[0]=="src" and p[1].endswith(".rs")
+    }
+    assert Path("src/go_native_strings_trim.rs") in chain and Path("src/go_slice.rs") in chain
+    assert Path("src/go_native_replacer_general.rs") not in chain
+    assert sha(project[("src","go_native_strings_trim.rs")])==TRIM_RUNTIME_HASH
+    assert top.count(b"#[cfg(test)]\nmod go_native_strings_trim;\n")==1
+    assert b"pub struct Str(Rc<Vec<u8>>, usize, usize);" in project[("src","go_string.rs")]
+    assert top.count(f'#[cfg(test)] #[path="groups/{group}/mod.rs"] pub mod {group};'.encode())==1
+    aliases = {}
+    for n,source in external.items():
+        rel = "strings/"+n
+        target = Path("src","ported",Path(rel).with_suffix(".rs"))
+        assert files[rel] == dict(go=rel,rust=target.as_posix(),package=PACKAGE,role="test",sha256=sha(source))
+        leaf = "f_"+sha(rel.encode())[:16]
+        directive=f'#[cfg(test)] #[path="../../{target.relative_to("src").as_posix()}"] mod {leaf};\n'
+        assert project[glue.parts].count(directive.encode())==1
+        chain.add(target)
+        aliases[glue.parent/"../.."/target.relative_to("src")] = target
+        raw=project[target.parts]
+        if n!="strings_test.go":
+            assert raw==b"// Generated by go2rust. Do not edit.\n"
+            continue
+        marker=b"#[test]\nfn g_TestTrim() {\n"
+        assert raw.count(marker)==1 and raw.count(b"#[test]")==1
+        code,body=raw.split(marker,1)
+        table = re.findall(
+            rb"pub\(crate\) static _g_anon_test_table_g_trimTests: crate::go_slice::Slice<(crate::go_records::[A-Za-z0-9_]+)> = ",
+            code,
+        )
+        assert len(table)==1 and code.count(table[0]+b" { ")==29
+        check_trim_row_values(code,table[0],source)
+        assert body.count(b"::g_trimTests.with(|_| ());")==1
+        material=body.index(b"::g_trimTests.with(|_| ());")
+        [use] = re.findall(rb"(?m)^let _grange = [^\n]*::g_trimTests\.with\([^\n]+\);\n[^\n]+: for _gri in 0\.\._grange\.len\(\) \{\nlet _grvalue = _grange\.get\(_gri as usize\);\n",body)
+        assert material < body.index(use)
+        assert body.count(b"Option<fn(crate::go_string::Str, crate::go_string::Str) -> crate::go_string::Str> = None;")==1
+        assigned=set(re.findall(rb"Some\(crate::go_native_strings_trim::([a-z_]+)\)",body))
+        assert assigned == {b"trim",b"trim_left",b"trim_right",b"trim_prefix",b"trim_suffix"}
+        assert body.count(b"Some(crate::go_native_strings_trim::")==5
+        assert body.count(b'_g_trim_fn.expect("Go call to nil trim function")(_g_trim_src, _g_trim_arg)')==1
+        assert body.count(b".write_all(&_g_error_line)")==typed["original_report_calls"]
+        selected=group+"::"+leaf+"::g_"+TRIM
+    return chain,aliases,selected
+
+
 def qualify(args, sessions):
+    root = args.root
+    provider_pins = PROVIDERS | TRIM_PROVIDERS if root == TRIM else PROVIDERS
     evidence = args.evidence.absolute()
     compiler = args.binary.resolve(strict=True)
     assert compiler.is_file() and re.fullmatch(r"[0-9a-f]{64}", args.compiler_sha)
@@ -188,7 +347,7 @@ def qualify(args, sessions):
         original = Path(os.fsdecode(goroot[:-1])).resolve(strict=True)
         assert original.is_dir() and not original.is_relative_to(work)
         sources = {n:pin(original/"src"/"strings"/n,d) for n,d in STOCK.items()}
-        providers = {n:pin(original/"src"/n,d) for n,d in PROVIDERS.items()}
+        providers = {n:pin(original/"src"/n,d) for n,d in provider_pins.items()}
         for n, data in sources.items():
             cap.keep(evidence/(n+".source"),data)
         for n, data in providers.items():
@@ -201,7 +360,7 @@ def qualify(args, sessions):
         def check_sdk():
             for n,h in STOCK.items():
                 assert pin(sdk/"src"/"strings"/n,h) == sources[n]
-            for n,h in PROVIDERS.items():
+            for n,h in provider_pins.items():
                 assert pin(sdk/"src"/n,h) == providers[n]
         check_sdk()
         repo = HERE.parents[1]
@@ -210,21 +369,21 @@ def qualify(args, sessions):
         assert head == os.environ.get("GITHUB_SHA",head)
         assert all(re.fullmatch(r"[0-9a-f]{40}", x) for x in (head,tree))
         record(cap,evidence/"provenance.json",dict(head=head,tree=tree,compiler_sha256=args.compiler_sha,
-            original_test_inputs=STOCK, provider_inputs=PROVIDERS, Go_profile=PROFILE))
+            original_test_inputs=STOCK, provider_inputs=provider_pins, Go_profile=PROFILE))
         native, emitted = work/"strings-native-test",work/"translated"
         cap.run([go,"test","-p=1","-pgo=off","-gcflags=all=-d=variablemakethreshold=0","-c","-o",native,"strings"],
                 work,go_env,evidence/"native-build")
-        out,err = cap.run([native,"-test.run","^"+ROOT+"$","-test.v","-test.count=1"],work,isolated,evidence/"go-run")
-        assert not err and re.findall(rb"(?m)^=== RUN   (\w+)$",out) == [ROOT.encode()]
-        assert re.findall(rb"(?m)^--- PASS: (\w+) ",out) == [ROOT.encode()]
+        out,err = cap.run([native,"-test.run","^"+root+"$","-test.v","-test.count=1"],work,isolated,evidence/"go-run")
+        assert not err and re.findall(rb"(?m)^=== RUN   (\w+)$",out) == [root.encode()]
+        assert re.findall(rb"(?m)^--- PASS: (\w+) ",out) == [root.encode()]
         cap.run([compiler,"translate","--source",sdk/"src","--stock-stdlib","--package","./strings",
-                 "--tests","stock-external-unit","--stock-external-root",ROOT,"--append-profile",PROFILE,
+                 "--tests","stock-external-unit","--stock-external-root",root,"--append-profile",PROFILE,
                  "--rust-layout","legacy","--postprocess","none","--out",emitted],work,go_env,evidence/"translate")
         frozen = snapshot(emitted)
         checked = evidence/"generated"
         restore(checked,frozen)
         assert snapshot(checked) == frozen
-        chain, aliases, test = check_generated(frozen,sources)
+        chain, aliases, test = (check_generated if root == ROOT else check_trim_generated)(frozen,sources)
         check_sdk()
         for name in ("go-sdk","go-cache","go-modcache","translated"):
             path = work/name
@@ -274,7 +433,7 @@ def qualify(args, sessions):
             assert snapshot(crate) == snapshot(checked) == frozen
             record(cap,proof/"receipt.json",dict(exact_root=test,linked=linked,dep_sha256=sha(deps),
                 private_GOROOT_and_Go_cache_retired=True, direct_path_has_no_Go=True))
-        record(cap,evidence/"result.json",dict(unchanged_original=[ROOT], table_rows=75,
+        record(cap,evidence/"result.json",dict(unchanged_original=[root], table_rows=75 if root == ROOT else 29,
             native_debug_release_pass=True, original_package_whole=False,
             authored_coverage_credit=0, fixed_go_testdir_credit=0))
 
@@ -285,6 +444,7 @@ def main():
     cli.add_argument("--compiler-sha", required=True)
     cli.add_argument("--evidence", required=True, type=Path)
     cli.add_argument("--cleanup-marker", required=True, type=Path)
+    cli.add_argument("--root", choices=(ROOT,TRIM), default=ROOT)
     args = cli.parse_args()
     marker = args.cleanup_marker.absolute()
     assert marker.parent.resolve(strict=True) == marker.parent
