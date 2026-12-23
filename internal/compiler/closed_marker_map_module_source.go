@@ -105,8 +105,10 @@ func markerModuleHash1(shas map[string]string) string {
 }
 
 func markerModuleOfflineEnv() []string {
+	// Direct module lookup patterns must not bypass GOPROXY=off.
+	// A nonempty unmatched policy also prevents GOPRIVATE fallback.
 	return append(os.Environ(), "GOENV=off", "GOWORK=off", "GOTOOLCHAIN=local",
-		"GOPROXY=off", "GOSUMDB=off", "GOVCS=*:off", "GOTELEMETRY=off")
+		"GOPROXY=off", "GONOPROXY=none", "GOPRIVATE=", "GOSUMDB=off", "GOVCS=*:off", "GOTELEMETRY=off")
 }
 
 func markerModuleGo(root string, args ...string) ([]byte, error) {

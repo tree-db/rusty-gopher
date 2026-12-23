@@ -7663,7 +7663,8 @@ func (c *Compiler) emit() {
 			c.preserveLegacyScannerStringDebug()
 		}
 		sharedStringStorage = true
-	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 || c.usesShortestFixedFloatString || c.usedRegexpQuoteMeta() {
+	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 || c.usesShortestFixedFloatString ||
+		c.usedRegexpQuoteMeta() || c.usedStockASCIIRuneMap() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)
 	}
 	c.emitRegexpQuoteMeta()

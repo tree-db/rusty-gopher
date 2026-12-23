@@ -3,6 +3,8 @@ package compiler
 import (
 	"archive/zip"
 	"bytes"
+	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -58,5 +60,26 @@ func TestMarkerModuleArchiveOwnsOnlyItsCompleteSelectedSubpackage(t *testing.T) 
 		if _, _, err := readMarkerModuleSnapshot(seal, build(leaf), mod); err == nil {
 			t.Fatalf("changed whole-archive bytes unexpectedly authorized: %s", leaf)
 		}
+	}
+}
+
+func TestMarkerModuleOfflineEnvOverridesInheritedPrivatePatterns(t *testing.T) {
+	t.Setenv("GONOPROXY", "golang.org/x/exp")
+	t.Setenv("GOPRIVATE", "golang.org/x")
+	cmd := &exec.Cmd{Env: markerModuleOfflineEnv()}
+	want := map[string]string{
+		"GOPROXY": "off", "GONOPROXY": "none", "GOPRIVATE": "", "GOSUMDB": "off", "GOVCS": "*:off",
+	}
+	for _, entry := range cmd.Environ() {
+		key, value, ok := strings.Cut(entry, "=")
+		if expected, selected := want[key]; ok && selected {
+			if value != expected {
+				t.Fatalf("offline Go child would inherit %s=%q; want %q", key, value, expected)
+			}
+			delete(want, key)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("explicit offline overrides missing from the effective child environment: %v", want)
 	}
 }
