@@ -12,6 +12,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -164,6 +165,17 @@ func TestPinnedMapsetOriginalExampleLoaderAndPhysicalDependency(t *testing.T) {
 	c := load(module, "", "./mapset", "", "examples", false, nil, false, false,
 		[]string{"Example"}, nil, nil, nil, pin)
 	c.emit()
+	// This is the actually checked parse snapshot. Both consumer leaves
+	// must be available from that source record, not a later disk read.
+	for _, path := range []string{"mapset/set.go", "mapset/set_test.go"} {
+		raw := c.parsedOriginalInputs[filepath.Join(c.root, filepath.FromSlash(path))]
+		if len(raw) == 0 {
+			t.Fatalf("original consumer leaf was not captured at parse time: %s", path)
+		}
+	}
+	if err := c.checkParsedOriginalSources(); err != nil {
+		t.Fatal(err)
+	}
 	p := c.markerExample
 	if p == nil || p.dep.ImportPath != "golang.org/x/exp/maps" || len(p.bodies) != 8 ||
 		len(p.steps) != 11 || len(p.depFns) != 8 || len(p.dormant) != 1 {
