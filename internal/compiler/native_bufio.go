@@ -89,6 +89,10 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 		c.checkBufferedReadRuneSource()
 		native = append(append([]byte(nil), native...), []byte(bufferedReadRuneRuntime)...)
 	}
+	if c.usesBufferedReadString {
+		c.checkBufferedReadStringSource()
+		native = append(append([]byte(nil), native...), c.bufferedReadStringSource()...)
+	}
 	if c.usesBufferedAvailableBuffer {
 		c.checkBufferedAvailableBufferSource()
 		native = append(append([]byte(nil), native...), []byte(bufferedAvailableBufferRuntime)...)
@@ -116,6 +120,13 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 	// only when this adapter is used. Do not perturb established io output.
 	runtime := string(io)
 	for _, shape := range []struct{ kind, result string }{{"Reader", "ReadResult"}, {"Writer", "WriteResult"}} {
+		if shape.kind == "Writer" && c.usesBorrowedProcessOutput() {
+			// The checked output bridge already added a concrete identity
+			// slot. Use the same single nominal table as BufferedWriter;
+			// a wrapper never becomes a File by forwarding its writes.
+			runtime = nativeBufioBorrowedOutputWriter(runtime)
+			continue
+		}
 		before := "pub struct " + shape.kind + "(Option<Rc<dyn Fn(Slice<u8>) -> " + shape.result + ">>);"
 		after := "pub struct " + shape.kind + "(Option<Rc<dyn Fn(Slice<u8>) -> " + shape.result + ">>, Option<Rc<dyn std::any::Any>>);"
 		if strings.Count(runtime, before) != 1 {
@@ -135,9 +146,30 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 // The first shared error ABI admits live v1 file decoding with ordinary
 // buffered I/O. Other tagged/error/capability combinations remain fenced
 // until their exact extra runtime fragments are independently qualified.
+func nativeBufioBorrowedOutputWriter(source string) string {
+	source = replaceJSONV1Live(source,
+		"pub struct Writer(Option<Rc<dyn Fn(Slice<u8>) -> WriteResult>>, Option<crate::go_borrowed_process_output::OutputFile>);",
+		"pub struct Writer(Option<Rc<dyn Fn(Slice<u8>) -> WriteResult>>, Option<Rc<dyn std::any::Any>>);")
+	source = replaceJSONV1Live(source,
+		"        Self(Some(Rc::new(move |bytes| live.write_go(bytes))), Some(file))",
+		"        Self::from_fn(move |bytes| live.write_go(bytes)).with_identity(file)")
+	source = replaceJSONV1Live(source,
+		"    pub(crate) fn checked_borrowed_output(&self) -> Option<crate::go_borrowed_process_output::OutputFile> {\n        self.1.clone()",
+		"    pub(crate) fn checked_borrowed_output(&self) -> Option<crate::go_borrowed_process_output::OutputFile> {\n        self.identity::<crate::go_borrowed_process_output::OutputFile>().cloned()")
+	return source + "\nimpl Writer {\n" +
+		"    pub(crate) fn with_identity<T: 'static>(mut self, value: T) -> Self { self.1 = Some(Rc::new(value)); self }\n" +
+		"    pub(crate) fn identity<T: 'static>(&self) -> Option<&T> { self.1.as_ref()?.downcast_ref() }\n}\n"
+}
+
 func (c *Compiler) nativeBufioLiveJSONIdentity() bool {
-	return c.usesNativeBufio && len(c.jsonV1StdinImports) != 0 &&
-		!c.hasTaggedErrors() && !c.wrappedErrorOrder && c.base64Error == nil &&
+	legacy := len(c.jsonV1StdinImports) != 0 && !c.hasTaggedErrors()
+	logical := c.liveLogicalInput != nil && c.borrowedProcessIO != nil &&
+		c.liveLogicalInput.init != nil && c.closedPackageInit == c.liveLogicalInput.init
+	// In the checked command, bufio's queue holds the same opaque
+	// tagged status as its Reader. The two native singleton operations
+	// still allocate no replacement tag, even with nominal app errors.
+	return c.usesNativeBufio && (legacy || logical) &&
+		!c.wrappedErrorOrder && c.base64Error == nil &&
 		len(c.recordErrorCalls) == 0 && !c.byteReaderCapability &&
 		!c.usesBufferedReadRune && !c.usesBufferedAvailableBuffer && !c.usesBufferedScanner &&
 		(c.bufioReadFrom == nil || !c.bufioReadFrom.usedAt.IsValid())
