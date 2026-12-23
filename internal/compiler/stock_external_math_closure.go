@@ -3,9 +3,9 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
-	"strings"
 	"go/token"
 	"go/types"
+	"strings"
 )
 
 type externalMathTable struct {
@@ -13,6 +13,7 @@ type externalMathTable struct {
 	spec     *ast.ValueSpec
 	literal  *ast.CompositeLit
 	elem     types.Type
+	record   *ast.TypeSpec
 }
 
 type stockExternalMathPlan struct {
@@ -36,6 +37,10 @@ type stockExternalMathPlan struct {
 	besselCalls map[*ast.CallExpr]*types.Func
 	bessel *preparedNativeStockBessel
 	logVariant string
+	scalarRecords map[*types.Named]*ast.TypeSpec
+	keptRowTypes map[*ast.TypeSpec]bool
+	lgammaCalls map[*ast.CallExpr]*types.Func
+	lgamma *stockExternalMathLgamma
 	logCalls map[*ast.CallExpr]*types.Func
 	logPeers map[*ast.CallExpr]*types.Func
 }
@@ -64,6 +69,8 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 		mathCalls: map[*ast.CallExpr]*types.Func{}, signbits: map[*ast.CallExpr]bool{}, powers: map[*ast.CallExpr]string{},
 		ranges: map[*ast.RangeStmt]*externalMathTable{}, erfs: map[*ast.CallExpr]string{},
 		besselCalls: map[*ast.CallExpr]*types.Func{},
+		scalarRecords: map[*types.Named]*ast.TypeSpec{}, keptRowTypes: map[*ast.TypeSpec]bool{},
+		lgammaCalls: map[*ast.CallExpr]*types.Func{},
 		logCalls: map[*ast.CallExpr]*types.Func{}, logPeers: map[*ast.CallExpr]*types.Func{},
 	}
 	vars := map[*types.Var]*ast.ValueSpec{}
@@ -100,6 +107,15 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 				}
 				decls[fn] = d
 			case *ast.GenDecl:
+				if d.Tok == token.TYPE {
+					for _, spec := range d.Specs {
+						if row, ok := spec.(*ast.TypeSpec); ok {
+							if n := externalMathScalarRecord(p, row); n != nil {
+								out.scalarRecords[n] = row
+							}
+						}
+					}
+				}
 				if d.Tok != token.VAR {
 					continue
 				}
@@ -195,6 +211,8 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 						out.erfs[x] = operation
 					} else if f.Name() == "Gamma" && fn == root && out.noteGamma(c, x, f) {
 						// Only the exact tested root consumes native Gamma's early Exp/Pow mode.
+					} else if fn == root && out.noteExternalMathLgamma(c, x, f) {
+						// True selected rooted tuple leaf; next stage binds immutable dependencies.
 					} else if fn == root && out.noteExternalMathBessel(c, x, f) {
 						// The same checked paired Sincos/Log must be installed before emission.
 					} else if fn == root && out.besselOp != "" && f.Name() == "Inf" &&
@@ -245,8 +263,11 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 							t = out.scalarTable(o, s, vars)
 						}
 						if t == nil || !out.noteTableRead(sp, x, t) {
-							problem = externalMathError(x, "selected package state is not a closed read-only float table")
+							problem = externalMathError(x, "selected package state is not a closed read-only scalar table")
 							return false
+						}
+						if t.record != nil {
+							out.keptRowTypes[t.record] = true
 						}
 						out.tables[o] = t
 					}
@@ -366,6 +387,35 @@ func externalMathFunctionDirective(d *ast.FuncDecl) bool {
 		}
 	}
 	return false
+}
+
+func externalMathScalarRecord(p *Package, row *ast.TypeSpec) *types.Named {
+	if row.Assign.IsValid() || row.TypeParams != nil {
+		return nil
+	}
+	if _, ok := row.Type.(*ast.StructType); !ok {
+		return nil
+	}
+	o, _ := p.Info.Defs[row.Name].(*types.TypeName)
+	if o == nil || o.Pkg() != p.Type || o.Parent() != p.Type.Scope() || o.Exported() {
+		return nil
+	}
+	n, _ := o.Type().(*types.Named)
+	if n == nil || n.Obj() != o || n.NumMethods() != 0 {
+		return nil
+	}
+	rec, _ := n.Underlying().(*types.Struct)
+	if rec == nil || rec.NumFields() < 1 || rec.NumFields() > 4 {
+		return nil
+	}
+	for i := 0; i < rec.NumFields(); i++ {
+		f := rec.Field(i)
+		if f.Embedded() || f.Name() == "_" || rec.Tag(i) != "" ||
+			!types.Identical(f.Type(), types.Typ[types.Float64]) && !types.Identical(f.Type(), types.Typ[types.Int]) {
+			return nil
+		}
+	}
+	return n
 }
 
 func externalMathGoSignature(fn *types.Func, params []types.BasicKind, result types.BasicKind) bool {
@@ -607,7 +657,28 @@ func (q *stockExternalMathPlan) scalarTable(v *types.Var, s *ast.ValueSpec, vars
 		return nil
 	}
 	elem := sl.Elem()
-	if a, ok := elem.(*types.Array); ok {
+	var record *ast.TypeSpec
+	if n, ok := elem.(*types.Named); ok {
+		record = q.scalarRecords[n]
+		if record == nil {
+			return nil
+		}
+		f := n.Underlying().(*types.Struct).NumFields()
+		if len(lit.Elts)*f > 8192 {
+			return nil
+		}
+		for _, x := range lit.Elts {
+			row, _ := ast.Unparen(x).(*ast.CompositeLit)
+			if row == nil || !types.Identical(q.pkg.Info.TypeOf(row), n) || len(row.Elts) != f {
+				return nil
+			}
+			for _, value := range row.Elts {
+				if _, keyed := value.(*ast.KeyValueExpr); keyed {
+					return nil
+				}
+			}
+		}
+	} else if a, ok := elem.(*types.Array); ok {
 		if a.Len() < 1 || a.Len() > 8 || a.Len()*int64(len(lit.Elts)) > 8192 || !types.Identical(a.Elem(), types.Typ[types.Float64]) {
 			return nil
 		}
@@ -630,9 +701,12 @@ func (q *stockExternalMathPlan) scalarTable(v *types.Var, s *ast.ValueSpec, vars
 			return nil
 		}
 	}
-	return &externalMathTable{variable: v, spec: s, literal: lit, elem: elem}
+	return &externalMathTable{variable: v, spec: s, literal: lit, elem: elem, record: record}
 }
 
+// The new record projection is a same-owner field read, never a row
+// handle. In particular, allowing scalar row ranges does not admit record
+// ranges, addresses, row slices, or assignment targets.
 func (q *stockExternalMathPlan) noteTableRead(sp *nativeIEEESignProof, id *ast.Ident, table *externalMathTable) bool {
 	unparenParent := func(start ast.Node) (ast.Node, ast.Node) {
 		parent := sp.parent[start]
@@ -651,7 +725,7 @@ func (q *stockExternalMathPlan) noteTableRead(sp *nativeIEEESignProof, id *ast.I
 			return true
 		}
 	}
-	if r, ok := parent.(*ast.RangeStmt); ok && r.X == child && q.noteTableRange(r, table) {
+	if r, ok := parent.(*ast.RangeStmt); ok && r.X == child && table.record == nil && q.noteTableRange(r, table) {
 		return true
 	}
 	index, _ := parent.(*ast.IndexExpr)
@@ -659,7 +733,18 @@ func (q *stockExternalMathPlan) noteTableRead(sp *nativeIEEESignProof, id *ast.I
 		return false
 	}
 	leaf, user := unparenParent(index)
-	if n, ok := user.(*ast.IndexExpr); ok && n.X == leaf {
+	if table.record != nil {
+		s, _ := user.(*ast.SelectorExpr)
+		if s == nil || s.X != leaf {
+			return false
+		}
+		sel := q.pkg.Info.Selections[s]
+		if sel == nil || sel.Kind() != types.FieldVal || sel.Indirect() || len(sel.Index()) != 1 ||
+			!types.Identical(sel.Recv(), table.elem) {
+			return false
+		}
+		leaf, user = unparenParent(s)
+	} else if n, ok := user.(*ast.IndexExpr); ok && n.X == leaf {
 		leaf, user = unparenParent(n)
 	}
 	switch n := user.(type) {
@@ -683,7 +768,6 @@ func (q *stockExternalMathPlan) noteTableRead(sp *nativeIEEESignProof, id *ast.I
 	q.indexes[index] = table
 	return true
 }
-
 
 // Only local per-iteration identifiers acquire scalar or fixed-array copies.
 // The retained call closure proves that no alias can mutate the source table
