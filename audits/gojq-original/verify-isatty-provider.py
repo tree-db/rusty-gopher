@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import select
@@ -119,7 +120,8 @@ def main():
     pin = json.loads((HERE / "isatty-source.json").read_bytes())
     original = runner.authentic_inputs(donor, env)
     api["read_exact"](donor, pin["app"])
-    assert run("go-version", [go, "version"]) == (b"go version go1.26.3 linux/amd64\n", b"")
+    go_version, err = run("go-version", [go, "version"])
+    assert not err and go_version == b"go version go1.26.3 linux/amd64\n"
     goroot, err = run("go-root", [go, "env", "GOROOT"])
     assert not err
     goroot = Path(goroot.decode().strip()).resolve(strict=True)
@@ -159,6 +161,10 @@ def main():
     assert sorted(original_package["GoFiles"]) == pin["isatty"]["production"]
     assert original_package.get("TestGoFiles") == ["isatty_others_test.go"]
     assert original_package.get("XTestGoFiles") == ["example_test.go"]
+    examples = roles["isatty"][1]["example_test.go"]
+    documentation_only = re.findall(r"(?m)^func (Example\w*)\(\) \{", examples)
+    assert documentation_only == pin["docOnly"]
+    assert not re.search(r"(?mi)^\s*//\s*(?:unordered\s+)?output\s*:", examples)
     assert sorted(unix["GoFiles"]) == pin["xsys"]["selected_go_files"] and unix["SFiles"] == pin["xsys"]["selected_assembly"]
     assert sorted(binary["GoFiles"]) == pin["stockBinary"]["selected_go_files"] and binary["Standard"] and not binary.get("SFiles")
     assert not any(row.get("CgoFiles") or row.get("SysoFiles") for row in (provider, unix, binary))
@@ -237,10 +243,40 @@ def main():
     after["tool_sha256"] = {"go": runner.digest(go), "rustc": runner.digest(rustc)}
     assert after == build
     runner.record(ev, "provider-source-after.json", after)
+    def file_receipts(loaded):
+        rows = {}
+        for path, text in loaded.items():
+            raw = text.encode()
+            rows[path] = {"bytes": len(raw), "sha256": runner.sha(raw)}
+        return rows
+
+    role_rows = {"isatty": provider, "xsys": unix}
+    verified_roles = {}
+    for k, (_, loaded) in roles.items():
+        selected = role_rows[k]
+        m = modules[pin[k]["go_module"]]
+        verified_roles[k] = {
+            "module": {name: m[name] for name in ("Path", "Version", "Sum", "GoModSum")},
+            "import_path": selected["ImportPath"], "go_files": selected["GoFiles"],
+            "assembly": selected.get("SFiles", []), "files": file_receipts(loaded),
+        }
     runner.record(ev, "terminal-receipt.json", {
-        "authentic_sources": pin, "checkout": build, "native_go_roots": pin["selectedNativeRoots"],
-        "native_documentation_only": pin["docOnly"], "native_versus_authored_rust": results,
-        "original_rust_or_gojq_runtime_claim": False,
+        "reference_pins": pin, "checkout": build,
+        "verified_inputs": {
+            "gojq_original_files": original,
+            "selected_module_roles": verified_roles,
+            "stock_go_files": file_receipts(stock_os | stock_binary),
+            "stock_binary_role": {"go_files": binary["GoFiles"], "assembly": binary.get("SFiles", [])},
+            "observed_tool_versions": {"go": go_version.decode().strip(), "rustc": rv.decode().strip(),
+                                       "libc": os.confstr("CS_GNU_LIBC_VERSION")},
+            "actual_native_graph": {"root": cfg["root"], "packages": len(graph), "retained_packages": len(keep),
+                                    "provider_cut_only": sorted(reachable(None) - keep)},
+        },
+        "native_go_roots": pin["selectedNativeRoots"],
+        "native_documentation_only": documentation_only,
+        "documentation_only_evidence": {"original_file": "example_test.go", "output_directive": False,
+                                        "executed": False},
+        "native_versus_authored_rust": results, "original_rust_or_gojq_runtime_claim": False,
     })
 
 
