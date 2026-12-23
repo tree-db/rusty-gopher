@@ -59,11 +59,19 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 	stock := binding.Imported()
 	newProvider := c.prepareNativeStockIEEE(stock)
 	var retained *ordinaryRetainedStockFileSites
-	if trig := c.prepareNativeStockTrig(stock); trig != nil {
-		if family := c.prepareNativeCommandRetainedNumericSource(p, stock); family != nil {
-			retained = family.prepareRetainedStockFileSites(c, p, file, im,
-				func(fn *types.Func, arity int) *ordinaryRetainedNativeFloat { return trig.retainedFloat(c, fn, arity) })
-		}
+	trig := c.prepareNativeStockTrig(stock)
+	round := c.prepareNativeStockRounding(stock)
+	if family := c.prepareNativeCommandRetainedNumericSource(p, stock); family != nil {
+		retained = family.prepareRetainedStockFileSites(c, p, file, im,
+			func(fn *types.Func, arity int) *ordinaryRetainedNativeFloat {
+				if provider := trig.retainedFloat(c, fn, arity); provider != nil {
+					return provider
+				}
+				if provider := round.retainedFloat(c, fn, arity); provider != nil {
+					return provider
+				}
+				return newProvider.retainedLog(c, fn, arity)
+			})
 	}
 	e := Emitter{c: c, p: p}
 	direct := map[*ast.SelectorExpr]*ast.CallExpr{}

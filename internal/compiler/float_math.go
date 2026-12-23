@@ -46,9 +46,6 @@ func (e Emitter) exactMathOrderCall(call *ast.CallExpr) bool {
 // profile qualifies. Rust's f64::min/max ignore a NaN operand and need not
 // agree with Go at signed zero, so do not substitute those primitives.
 func (e Emitter) exactFloatMath(call *ast.CallExpr, fn *types.Func) string {
-	if code := e.c.nativeStockTrig.renderDirect(e, call); code != "" {
-		return code
-	}
 	sig := fn.Type().(*types.Signature)
 	if len(call.Args) != sig.Params().Len() || call.Ellipsis.IsValid() {
 		e.reject(call, "math adapter requires individual fixed arguments")

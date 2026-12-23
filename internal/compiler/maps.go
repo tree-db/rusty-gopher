@@ -209,6 +209,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 	featureGraphOrder = featureGraphOrder || e.c.liveUnitStringFixtures != nil
 	featureGraphOrder = featureGraphOrder || len(e.c.ordinaryAnyCollectionPackages) != 0
 	featureGraphOrder = featureGraphOrder || len(e.c.nativeAppendFloatCalls) != 0
+	featureGraphOrder = featureGraphOrder || e.c.nativeStockRound != nil
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -338,6 +339,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				}
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
 				f.nativeIEEE = f.nativeIEEE || e.c.nativeStockIEEE.orders(p)
+				if q := e.c.nativeStockExpExample; q != nil && q.calls[p] != "" {
+					f.nativeIEEE = true
+				}
 				f.stringCopy = f.stringCopy || stringCopyDestination(e.p, p) != nil
 				sig, _ := e.p.Info.TypeOf(p.Fun).(*types.Signature)
 				f.recordVararg = f.recordVararg || e.recordVariadicSignature(sig)
@@ -752,6 +756,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && e.c.floatPredicateOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "math classification graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && e.c.nativeStockRound != nil && old.featureGraphEffect {
+			checkFeatureOrder(group, nativeStockRoundOrder)
 		}
 		if len(group) > 1 && e.c.floatTestRows && old.featureGraphEffect {
 			checkFeatureOrder(group, "flat binary64 test table graph mixes calls with potentially trapping operands")

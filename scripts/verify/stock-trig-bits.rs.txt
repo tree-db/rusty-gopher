@@ -4,10 +4,15 @@ mod go_native_trig;
 fn main() {
     let n = std::env::args_os().nth(1).expect("one local input file");
     for line in std::fs::read_to_string(n).expect("read input bits").lines() {
-        let input = u64::from_str_radix(line, 16).expect("hexadecimal input bits");
-        let x = f64::from_bits(input);
-        println!("{:016x} {:016x} {:016x} {:016x}",
-            input, go_native_trig::sin(x).to_bits(), go_native_trig::cos(x).to_bits(),
-            go_native_trig::tan(x).to_bits());
+        let (xword, yword) = line.split_once(' ').expect("two hexadecimal input words");
+        let i = u64::from_str_radix(xword, 16).expect("first hexadecimal input word");
+        let j = u64::from_str_radix(yword, 16).expect("second hexadecimal input word");
+        let (x, y) = (f64::from_bits(i), f64::from_bits(j));
+        let (s, c) = go_native_trig::sincos(x);
+        println!("{:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x}",
+            i, j, go_native_trig::sin(x).to_bits(), go_native_trig::cos(x).to_bits(),
+            go_native_trig::tan(x).to_bits(), s.to_bits(), c.to_bits(), go_native_trig::asin(x).to_bits(),
+            go_native_trig::acos(x).to_bits(), go_native_trig::atan(x).to_bits(),
+            go_native_trig::atan2(y, x).to_bits());
     }
 }
