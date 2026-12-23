@@ -11,6 +11,14 @@ import (
 
 func typedIRInterfaceCheck(t *testing.T,path,source string)(*types.Package,*types.Info){
 	t.Helper()
+	pkg,info,_:=typedIRInterfaceCheckFile(t,path,source)
+	return pkg,info
+}
+
+// Keep the exact same parsed/checked file for unit cases that exercise
+// source-backed method body admission. No separate parse or fake origin.
+func typedIRInterfaceCheckFile(t *testing.T,path,source string)(*types.Package,*types.Info,*ast.File){
+	t.Helper()
 	fs:=token.NewFileSet()
 	file,err:=parser.ParseFile(fs,"program.go",source,0)
 	if err!=nil {t.Fatal(err)}
@@ -22,7 +30,7 @@ func typedIRInterfaceCheck(t *testing.T,path,source string)(*types.Package,*type
 	}
 	pkg,err:=(&types.Config{}).Check(path,fs,[]*ast.File{file},info)
 	if err!=nil {t.Fatal(err)}
-	return pkg,info
+	return pkg,info,file
 }
 
 func TestTypedIRInterfaceNominalBoxAndAssertions(t *testing.T){
@@ -238,14 +246,16 @@ func TestNativeFmtDomainUsesActualPackedTypedValues(t *testing.T){
 }
 
 func TestTypedIRNativeFmtPossibleNilPointerMethodRefuses(t *testing.T){
-    pkg,_:=typedIRInterfaceCheck(t,"example/nil_format",`package nil_format
+    pkg,info,file:=typedIRInterfaceCheckFile(t,"example/nil_format",`package nil_format
 type Number int
 func (n Number) String() string { return "number" }
 `)
     n:=pkg.Scope().Lookup("Number").Type()
     pointer:=types.NewPointer(n)
     build:=func(nonNil bool)(*typedIRInterfacePlanner,*IRFunction,IRInstr,*typedIRStdCallPlan){
-        p:=&IRProgram{Types:make([]IRType,1),Symbols:[]IRSymbol{{},{ID:1,Kind:IRSymbolVar}}}
+        p:=&IRProgram{Types:make([]IRType,1),Symbols:[]IRSymbol{{},{ID:1,Kind:IRSymbolVar}},
+            Packages:[]IRPackage{{},{ID:1,Source:&Package{Type:pkg,Info:info,Files:[]*ast.File{file}}}},
+            packageIDs:map[*types.Package]IRPackageID{pkg:1}}
         q:=newTypedIRInterfacePlanner(p)
         method:=types.NewMethodSet(pointer).Lookup(nil,"String")
         id,err:=q.methodID(method.Obj().(*types.Func),typedIRSignatureWithoutReceiver(method.Type()))
