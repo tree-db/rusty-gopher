@@ -151,7 +151,8 @@ func TestNativeStockDimTestOnlyLeavesClosedProductionLocalCallable(t *testing.T)
 	const production = `package store
 func isolated(v []int, d int) int {
 	f := func() int { return v[0] }
-	return f() + 10/d
+	_ = f()
+	return ((f))() + 10/d
 }
 func rebound(v []int, callback func() int, d int) int {
 	f := func() int { return v[0] }
@@ -160,6 +161,11 @@ func rebound(v []int, callback func() int, d int) int {
 }
 func opaque(callback func() int, d int) int {
 	return callback() + 10/d
+}
+func escaped(v []int, d int) int {
+	f := func() int { return v[0] }
+	alias := (f)
+	return alias() + 10/d
 }
 `
 	const testBody = `
@@ -216,7 +222,7 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 			c.pkgs[prod.ImportPath], c.pkgs[tests.ImportPath] = prod, tests
 			c.collectNativeStockDim()
 			q := c.nativeStockDim
-			if q == nil || len(q.calls) != 2 || len(q.closedProductionLocals) != 1 ||
+			if q == nil || len(q.calls) != 2 || len(q.closedProductionLocals) != 2 ||
 				!nativeDimTestOnlyFile(c, tests, testFile) || nativeDimTestOnlyFile(c, prod, prodFile) {
 				t.Fatal("expected two physical test-only Dim sites and one immutable production call")
 			}
@@ -234,11 +240,13 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 			}
 			e := Emitter{c: c, p: prod}
 			isolated := prodFile.Decls[0].(*ast.FuncDecl).Body
-			binary := isolated.List[1].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
+			plain := isolated.List[1].(*ast.AssignStmt).Rhs[0].(*ast.CallExpr)
+			binary := isolated.List[2].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
 			call := binary.X.(*ast.CallExpr)
 			_, effect := e.orderCallKind(call)
-			if !effect || e.goOperandOrder(binary.Y).trap == nil || q.closedProductionLocals[call] != prod {
-				t.Fatal("the original local invocation and possible division trap were not found")
+			if !effect || e.goOperandOrder(binary.Y).trap == nil ||
+				q.closedProductionLocals[plain] != prod || q.closedProductionLocals[call] != prod {
+				t.Fatal("both plain and parenthesized local invocations and the division trap must be found")
 			}
 			leaves := q.closedProductionLocals
 			q.closedProductionLocals = nil
@@ -247,7 +255,7 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 			if detail := run(func() { e.checkMapOrder(isolated) }); detail != nil {
 				t.Fatalf("test-only Dim changed an immutable production local call: %#v", detail)
 			}
-			for _, i := range []int{1, 2} {
+			for _, i := range []int{1, 2, 3} {
 				body := prodFile.Decls[i].(*ast.FuncDecl).Body
 				expectDimReject(run(func() { e.checkMapOrder(body) }))
 			}
