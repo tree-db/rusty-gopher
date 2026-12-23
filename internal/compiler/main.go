@@ -1182,7 +1182,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 			c.stockStringliteBytes = readBytealgPinnedSource(root, stockStringlitePath, stockStringliteSHA)
 		}
 	}
-	if c.markerSource != nil || (explicit && rootSelectionMode(tests) && c.pinnedZyedidiaSelection(selectedDir)) {
+	if c.markerSource != nil {
 		c.parsedOriginalInputs = map[string][]byte{}
 	}
 	if pinTestByteInputs {
@@ -1259,6 +1259,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	data, e := cmd.Output()
 	if e != nil {
 		fail("go-build", strings.TrimSpace(errBuf.String()))
+	}
+	if c.parsedOriginalInputs == nil && explicit && rootSelectionMode(tests) && c.pinnedZyedidiaSelection(selectedDir, data) {
+		c.parsedOriginalInputs = map[string][]byte{}
 	}
 	exports := map[string]string{}
 	matches := 0
