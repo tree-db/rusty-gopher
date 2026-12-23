@@ -19,18 +19,23 @@ type pinnedZyedidiaFile struct {
 // package name or a similar generic body. This path installs no compiler
 // capability and does not replace an external dependency's own notices.
 func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
-	if owner == nil || owner.Module == nil || !owner.Module.Main ||
-		owner.Module.Path != pinnedZyedidiaModule || owner.Module.Dir != c.root {
+	if owner == nil || owner.Module == nil || !owner.Module.Main || owner.Module.Dir != c.root {
 		return nil
 	}
 	var required []pinnedZyedidiaFile
 	switch owner.ImportPath {
 	case pinnedZyedidiaModule + "/mapset":
+		if owner.Dir != filepath.Join(c.root, "mapset") {
+			return nil
+		}
 		required = []pinnedZyedidiaFile{
 			{"mapset/set.go", owner.ImportPath, "production", "1d58857eec98e61dd1c1a62302c01d4827c278d0691268a29319d5d0adec7c3a"},
 			{"mapset/set_test.go", owner.ImportPath + "_test [" + owner.ImportPath + ".test]", "test", "d795d9dd82d43a5875d8fbcecc97fcfd56d944fa0fab86d0d778d764b6729359"},
 		}
 	case pinnedZyedidiaModule + "/queue":
+		if owner.Dir != filepath.Join(c.root, "queue") {
+			return nil
+		}
 		required = []pinnedZyedidiaFile{
 			{"list/list.go", pinnedZyedidiaModule + "/list", "production", "8ac7acb0840c86d6d85158b170c3c3df5473a1a491d37270ca297b5715ae7aa4"},
 			{"queue/queue.go", owner.ImportPath, "production", "efd96c302e131f27e4261635ccb08551816ba93de6f6d56b46e452bab187dfd4"},
