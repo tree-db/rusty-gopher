@@ -118,6 +118,7 @@ func (e *Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 			if x.Tok == token.DEFINE && len(x.Lhs) == 1 && len(x.Rhs) == 1 {
 				if id, ok := x.Lhs[0].(*ast.Ident); ok {
 					if fn, ok := ast.Unparen(x.Rhs[0]).(*ast.FuncLit); ok {
+						if e.c.jsonV1PullNodes[fn] != nil { return false }
 						if v, ok := info.Defs[id].(*types.Var); ok {
 							if _, reporter := e.formatReporters[v]; reporter {
 								return false
