@@ -18,9 +18,11 @@ MODULE = "github.com/zyedidia/generic"
 PACKAGE, TARGET = MODULE + "/list", "./list"
 EXTERNAL = PACKAGE + "_test [" + PACKAGE + ".test]"
 ORIGINAL = ("list/list.go", "list/list_test.go")
+PACKAGE_LEAVES = ORIGINAL + ("list/README.md",)
 PINS = {
     ORIGINAL[0]: ("586ed2dbff9406e935c0fe073073630c247787f2", 2777, "8ac7acb0840c86d6d85158b170c3c3df5473a1a491d37270ca297b5715ae7aa4"),
     ORIGINAL[1]: ("0cdd55b6d2ae2397aea8876363ddfa8dbb30310b", 262, "0b6819459c13012eae19fa681e114598834a75c841ed425dcff2e49a16b0d515"),
+    PACKAGE_LEAVES[2]: ("fd3b54f562d0d7619e5597d59b9c516e53aaa1ab", 3352, "6362778332cd3d2a4f299210836de71c30c497ae9d4d92aba7979dca58ce1570"),
     "go.mod": ("90e6b35f9ca9435c0028c092d4d3df836807107e", 148, "08a5a6cbb1299c07ddce8ce9cb1ae50891f72417b8f92de8c1a5ed1c65cdb84b"),
     "go.sum": ("7a864c0b31e3418bcae414901c9933594aa27e82", 384, "dc74f2a574491d878697be8589178fa73ca62132797c0bff632b607259966560"),
     "LICENSE": ("356e2699305191964d1989bacd5dce66c0680398", 1074, "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70"),
@@ -61,9 +63,9 @@ def authentic(run, donor, source, evidence):
 
     assert git("donor-revision", "rev-parse", "HEAD", "HEAD^{tree}").decode().splitlines() == [DONOR, TREE]
     package_tree = git("donor-package-tree", "ls-tree", "-z", "-r", "HEAD", "list")
-    expected = {f"100644 blob {PINS[name][0]}\t{name}".encode() for name in ORIGINAL}
+    expected = {f"100644 blob {PINS[name][0]}\t{name}".encode() for name in PACKAGE_LEAVES}
     observed = package_tree.split(b"\0")
-    assert observed[-1] == b"" and len(observed) == 3 and set(observed[:-1]) == expected
+    assert observed[-1] == b"" and len(observed) == len(PACKAGE_LEAVES) + 1 and set(observed[:-1]) == expected
     sealed = {}
     for n, (path, (blob, size, expected_sha)) in enumerate(PINS.items()):
         raw = git(f"donor-file-{n}", "cat-file", "blob", f"HEAD:{path}")
