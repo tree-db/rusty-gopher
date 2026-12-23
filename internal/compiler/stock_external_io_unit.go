@@ -190,6 +190,9 @@ func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]G
 		c.stockExternalUnit = planStockExternalLimitedCopy(q, ioPkg, bytesPkg, root, rootFile)
 	}
 	if c.stockExternalUnit == nil {
+		c.stockExternalUnit = planStockExternalSectionOuter(q, ioPkg, root, rootFile)
+	}
+	if c.stockExternalUnit == nil {
 		c.stockExternalUnit, err = planStockExternalReadWriter(q, ioPkg, bytesPkg, root, rootFile)
 		if err != nil {
 			fail(stockExternalUnitMode, err.Error())
@@ -311,6 +314,10 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 	if plan.copyUnit != nil {
 		copyDispatch = plan.copyUnit.mode.String()
 	}
+	reads := len(plan.readSites)
+	if plan.sectionOuter != nil {
+		reads += len(plan.sectionOuter.read)
+	}
 	receipt := struct {
 		Schema       string              `json:"schema"`
 		Scope        string              `json:"scope"`
@@ -321,8 +328,9 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 		WriteSites   int                 `json:"native_write_sites"`
 		GoDependencySHA256 string        `json:"ordinary_stock_dependency_sources_sha256"`
 		CopyDispatch       string        `json:"native_copy_dispatch,omitempty"`
+		SectionOuter       bool          `json:"native_section_outer,omitempty"`
 	}{"go2rust-stock-external-unit/v1", "one unchanged original external stock unit over native adapters; no io production package or full test suite claim",
-		roots, omittedInits, staticallyFalse, len(plan.readSites), len(plan.writes), dependencyDigest, copyDispatch}
+		roots, omittedInits, staticallyFalse, reads, len(plan.writes), dependencyDigest, copyDispatch, plan.sectionOuter != nil}
 	s, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		fail(stockExternalUnitMode, err.Error())
