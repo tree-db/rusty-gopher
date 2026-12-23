@@ -300,6 +300,12 @@ func (e Emitter) stockExternalUnitIOCall(n *ast.CallExpr) (string, bool) {
 }
 
 func (e Emitter) stockExternalUnitSentinel(x ast.Expr) string {
+	if code := e.stockExternalBufioPeekSentinel(x); code != "" {
+		return code
+	}
+	if code := e.stockExternalBufioSentinel(x); code != "" {
+		return code
+	}
 	if s := e.c.stockExternalUnit; s != nil && s.pkg == e.p {
 		if id, ok := ast.Unparen(x).(*ast.Ident); ok {
 			if v := s.sentinels[id]; v != nil {
