@@ -17,6 +17,8 @@ type markerMapExampleStep struct {
 type markerMapExample struct {
 	owner, external, dep *Package
 	root                *ast.FuncDecl
+	unitRoot            *ast.FuncDecl
+	unit                *preparedMarkerMapOfUnit
 	ctor, of            *ast.FuncDecl
 	record              *ast.TypeSpec
 	layout              *closedMarkerMapRecord
@@ -29,7 +31,7 @@ type markerMapExample struct {
 }
 
 func (q *markerMapExample) ownsFunction(p *Package, f *ast.FuncDecl) bool {
-	return q != nil && (p == q.owner && q.bodies[f] != "" || p == q.external && q.root == f || p == q.dep && q.depFns[f])
+	return q != nil && (p == q.owner && q.bodies[f] != "" || p == q.external && (q.root == f || q.unit!=nil && q.unit.root==f) || p == q.dep && q.depFns[f])
 }
 
 func (c *Compiler) collectMarkerMapExample() {
@@ -49,7 +51,7 @@ func (c *Compiler) collectMarkerMapExample() {
 // then uses ordinary constant-key operations. Retaining other methods
 // does not authorize a callback escape or an arbitrary caller.
 func (c *Compiler) prepareMarkerMapExample() *markerMapExample {
-	if !c.stdoutExampleSelection || !c.standardFmtErrors || c.rustLayout != nil || c.pkgs["fmt"] != nil ||
+	if !(c.stdoutExampleSelection || c.unitExamplesSelection) || !c.standardFmtErrors || c.rustLayout != nil || c.pkgs["fmt"] != nil ||
 		len(c.pkgs) != 3 || len(c.testExamples) != 1 || c.markerSource.owned == nil {
 		return nil
 	}
@@ -114,18 +116,21 @@ func (c *Compiler) prepareMarkerMapExample() *markerMapExample {
 			}
 		case *ast.FuncDecl:
 			f, _ := ext.Info.Defs[d.Name].(*types.Func)
-			if f == nil || p.root != nil || d.Recv != nil {
+			if f == nil || d.Recv != nil {
 				return nil
 			}
-			if _, chosen := c.testExamples[f]; !chosen {
-				return nil
-			}
-			p.root = d
+			if _, chosen := c.testExamples[f]; chosen {
+				if p.root!=nil {return nil}
+				p.root=d
+			} else if c.unitExamplesSelection&&looksLikeGoTest(d.Name.Name,"Test")&&testingParam(ext,d,"T")&&goTestSyntax(d,"T") {
+				if p.unitRoot!=nil {return nil}
+				p.unitRoot=d
+			} else {return nil}
 		default:
 			return nil
 		}
 	}
-	if p.root == nil || p.root.Body == nil || len(p.root.Body.List) < 2 {
+	if p.root == nil || p.root.Body == nil || len(p.root.Body.List) < 2 || c.unitExamplesSelection && p.unitRoot==nil {
 		return nil
 	}
 	left, init := listAssign(p.root.Body.List[0], token.DEFINE)
@@ -248,7 +253,8 @@ func (c *Compiler) prepareMarkerMapExample() *markerMapExample {
 		return r.lowerDeleteRangeWrapper(a, b, p.deleteRange,
 			"crate::"+packageName(p.dep.ImportPath)+"::"+p.deleteRange.rustName)
 	})
-	if put == nil || has == nil || remove == nil || clear == nil || find(r.rustSize) == nil || find(r.rustEach) == nil ||
+	size:=find(r.rustSize)
+	if put == nil || has == nil || remove == nil || clear == nil || size == nil || find(r.rustEach) == nil ||
 		len(p.bodies) != 1+len(candidates) {
 		return nil
 	}
@@ -257,6 +263,10 @@ func (c *Compiler) prepareMarkerMapExample() *markerMapExample {
 		return nil
 	}
 	ofFn := func(d *ast.FuncDecl) *types.Func { return owner.Info.Defs[d.Name].(*types.Func) }
+	if p.unitRoot!=nil {
+		p.unit=prepareMarkerMapOfUnit(p,p.unitRoot,ofFn(size),ofFn(has))
+		if p.unit==nil {return nil}
+	}
 	match := func(a *ast.CallExpr, f *types.Func, n int) bool {
 		if a == nil || a.Ellipsis.IsValid() || len(a.Args) != n {
 			return false

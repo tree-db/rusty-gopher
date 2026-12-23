@@ -91,8 +91,9 @@ func (c *Compiler) omitUnreachableExampleHelpers(packages []*Package, omittedDec
 				// The opt-in materialized marker-map profile still type
 				// checks this original generic helper in full. It must
 				// not get a synthetic specialization when only omitted
-				// test roots refer to it. Test files remain in the graph.
-				generic := c.markerSource != nil && explicitExampleRoot && p.externalOwner != nil &&
+				// test roots refer to it under either explicit stdout
+				// selection or the narrowed marker unit-examples mode. Test files remain in the graph.
+				generic := c.markerSource != nil && (explicitExampleRoot || c.unitExamplesSelection && len(omittedFuncs)!=0) && p.externalOwner != nil &&
 					n.Type.TypeParams != nil && !docExample && exampleHelperShape(n, false)
 				if !plainExampleHelper(n, docExample) && !generic {
 					continue
