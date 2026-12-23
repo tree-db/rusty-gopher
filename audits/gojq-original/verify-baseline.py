@@ -20,8 +20,22 @@ TREE = "3b476c5550aa956cbf63fcdca58a849c01fa45bb"
 CORE = "https://proxy.golang.org"
 PKG = "github.com/itchyny/gojq"
 QUERY = "{active: ([.events[] | select(.active)] | length), total: ([.events[] | select(.active) | .count] | add)}"
+ALPHA_INPUT = {
+    "file": b'{"events":[{"active":true,"count":4},{"active":false,"count":100},{"active":true,"count":5}]}\n',
+    "stdin": b'{"events":[{"active":false,"count":40},{"active":true,"count":7}]}\n',
+}
+ALPHA_OUTPUT = {
+    "file": b'{"active":2,"total":9}\n',
+    "stdin": b'{"active":1,"total":7}\n',
+}
 ROOTS = {"TestCliRun", "TestGetLineByOffset", "TestGetLineByLine"}
 CLOSED_INIT_BRANCH = "coverage/gojq-integrated-closed-init"
+NATIVE_READY = {
+    "schema": "gojq-closed-native-owner-frontier/v1",
+    "state": "all-owners-prepared",
+    "scopes": ["closed-init", "argv-and-stdio", "native-big-int", "ordinary-data", "word-record",
+               "retained-callback-packet", "iterator", "live-decoder-and-file", "encoder-writer-and-preview"],
+}
 PINS = {
     "LICENSE": "fe59004071d7bc2ad7bfc13e323d43206e3d0a59",
     "go.mod": "1f8fb609e8a5cdca6539f348b9ad6509df70f8e1",
@@ -226,6 +240,7 @@ def infrastructure(opt):
             assert event["head"]["repo"]["full_name"] == os.environ["GITHUB_REPOSITORY"]
             assert event["head"]["ref"] in {
                 "coverage/gojq-original-baseline", "coverage/gojq-raw-base64", CLOSED_INIT_BRANCH,
+                "coverage/gojq-base64-and-closed-tables",
             }
             assert opt.closed_package_frontier == (event["head"]["ref"] == CLOSED_INIT_BRANCH)
             # Git's formatted traversal removes parents at a shallow
@@ -233,14 +248,54 @@ def infrastructure(opt):
             header = git(repo, proc_env, "cat-file", "commit", rev).split(b"\n\n", 1)[0]
             parents = [p.decode("ascii") for p in re.findall(rb"(?m)^parent ([0-9a-f]{40})$", header)]
             assert parents == [event[k]["sha"] for k in ("base", "head")]
+        elif event_name == "push":
+            event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+            assert event["ref"] == os.environ["GITHUB_REF"] == "refs/heads/main"
+            assert event["after"] == rev
+        else:
+            assert event_name == "workflow_dispatch"
     return donor, compiler, evidence, repo, proc_env, rev, tree
+
+
+def read_native_owner_receipt(path, want, state):
+    absolute = path.absolute()
+    assert absolute.resolve(strict=True) == absolute and re.fullmatch(r"[a-f0-9]{64}", want)
+    with os.fdopen(os.open(absolute, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        before = os.fstat(stream.fileno())
+        assert stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_size <= 64 * 1024
+        raw = stream.read(64 * 1024 + 1)
+        after = os.fstat(stream.fileno())
+    def identity(st):
+        return st.st_dev, st.st_ino, st.st_mode, st.st_nlink, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+    assert len(raw) == before.st_size and identity(before) == identity(after) and sha(raw) == want
+    receipt = json.loads(raw)
+    for key in ("compiler_commit", "compiler_tree", "compiler_sha256", "donor_commit", "donor_tree"):
+        assert receipt[key] == state[key]
+    assert receipt["phase"] == "exact-heap-command-typed-owner-frontier"
+    assert receipt["milestone_runtime_qualified"] is False and receipt["native_trial_ready"] is True
+    binding = receipt["typed_process_binding"]
+    assert binding["native_math_big_owned_frontier"]["state"] == "typed-owner-ledger"
+    assert binding["native_phase_preflight"] == NATIVE_READY
+    return binding
 
 
 def run_baseline(opt):
     donor, compiler, evidence, repo, env, rev, tree = infrastructure(opt)
     assert not opt.prove_native_process_binding or opt.closed_package_frontier
+    assert opt.rust_vendor_seed is None or opt.closed_package_frontier
+    assert (opt.typed_owner_receipt is None) == (opt.typed_owner_receipt_sha256 is None)
+    assert opt.typed_owner_receipt is None or opt.exact_heap_command
+    assert not (opt.typed_owner_frontier and opt.exact_heap_command)
+    if opt.typed_owner_frontier:
+        assert opt.closed_package_frontier and opt.prove_native_process_binding and opt.compiler_sha256
+        assert opt.rust_bin is None and opt.rust_vendor_seed is None
+    if opt.exact_heap_command:
+        assert opt.closed_package_frontier and opt.prove_native_process_binding and opt.compiler_sha256
+        assert opt.rust_vendor_seed is not None
     if opt.closed_package_frontier:
-        assert opt.rust_bin is not None
+        if not opt.typed_owner_frontier:
+            assert opt.rust_bin is not None
         closed = runpy.run_path(str(Path(__file__).with_name("verify-closed-init-frontier.py")))
         assert closed["BRANCH"] == CLOSED_INIT_BRANCH
     else:
@@ -249,7 +304,12 @@ def run_baseline(opt):
     state = {"compiler_commit": rev, "compiler_tree": tree, "compiler_sha256": digest(compiler),
              "donor_commit": DONOR, "donor_tree": TREE, "milestone_runtime_qualified": False,
              "unsafe_evaluator_suite_executed": False, "phase": "provenance"}
+    native_ready = None
     try:
+        if opt.typed_owner_receipt is not None:
+            native_ready = read_native_owner_receipt(opt.typed_owner_receipt, opt.typed_owner_receipt_sha256, state)
+            state["typed_process_binding"] = native_ready
+            state["reused_typed_owner_receipt_sha256"] = opt.typed_owner_receipt_sha256
         original = authentic_inputs(donor, env)
         record(evidence, "upstream-tracked.json", original)
         for label, name in (("upstream-LICENSE", "LICENSE"), ("upstream.go.mod", "go.mod"), ("upstream.go.sum", "go.sum")):
@@ -301,7 +361,8 @@ def run_baseline(opt):
             success(run("module-verify", ["go", "mod", "verify"]), "module-verify")
 
             state["phase"] = "offline-metadata"
-            graph, err = success(run("go-deps", ["go", "list", "-deps", "-test", "-json", "-mod=readonly",
+            test_metadata = [] if opt.exact_heap_command or opt.typed_owner_frontier else ["-test"]
+            graph, err = success(run("go-deps", ["go", "list", "-deps", *test_metadata, "-json", "-mod=readonly",
                                              ".", "./cli", "./cmd/gojq"], timeout=120), "go-deps")
             assert not err
             packages = list(json_records(graph))
@@ -335,69 +396,7 @@ def run_baseline(opt):
             record(evidence, "verified-nonstandard-package-files.json",
                    {"packages": trace_rows, "synthetic_test_mains_in_raw_go_list": synthetic_test_mains})
 
-            state["phase"] = "native-original-cli"
-            log, err = success(run("go-cli-tests", ["go", "test", "-mod=readonly", "-p=2", "-json", "-count=1", "./cli"],
-                                   timeout=180), "go-cli-tests")
-            assert not err
-            rows = list(json_records(log))
-            events = [r for r in rows if r.get("Package") == PKG + "/cli"]
-            assert events and not any(x["Action"] in ("fail", "skip") for x in events)
-            top_runs = [x["Test"] for x in events if x["Action"] == "run" and "/" not in x["Test"]]
-            top_passes = [x["Test"] for x in events if x["Action"] == "pass" and "Test" in x and "/" not in x["Test"]]
-            child_runs = [x["Test"] for x in events if x["Action"] == "run" and x["Test"].startswith("TestCliRun/")]
-            child_passes = [x["Test"] for x in events if x["Action"] == "pass" and x.get("Test", "").startswith("TestCliRun/")]
-            assert len(top_runs) == len(top_passes) == 3 and set(top_runs) == set(top_passes) == ROOTS
-            assert len(child_runs) == 816 and len(set(child_runs)) == 816 and sorted(child_runs) == sorted(child_passes)
-            record(evidence, "native-original-cli.json", {"complete_cli_suite": True, "roots": top_runs,
-                   "authentic_children_run_and_pass": child_runs, "scope": "./cli only, no root evaluator tests"})
-
-            state["phase"] = "native-operational-cli"
-            native = work / "gojq-native"
-            success(run("go-cli-build", ["go", "build", "-mod=readonly", "-p=2", "-trimpath", "-buildvcs=false",
-                                         "-o", native, "./cmd/gojq"], timeout=150, measure_rss=True), "go-cli-build")
-            assert native.is_file() and not native.is_symlink()
-            file_data = b'{"events":[{"active":true,"count":4},{"active":false,"count":100},{"active":true,"count":5}]}\n'
-            stdin_data = b'{"events":[{"active":false,"count":40},{"active":true,"count":7}]}\n'
-            job = work / "job"
-            local = job / "fresh-file.json"
-            local.write_bytes(file_data)
-            for key, input_bytes, extra, expected in (
-                ("file", None, [local], b'{"active":2,"total":9}\n'),
-                ("stdin", stdin_data, [], b'{"active":1,"total":7}\n'),
-            ):
-                out, err = success(run("go-cli-" + key, [native, "-c", "-L", work / "empty-modules", QUERY, *extra],
-                                       cwd=job, runner=direct, input_bytes=input_bytes, timeout=15, limit=16 * 1024,
-                                       measure_rss=True), "go-cli-" + key)
-                assert not err and out == expected
-            if closed is not None:
-                closed["native_oracle"](run, native, work, direct, success)
-            native.unlink()
-            local.unlink()
-            record(evidence, "native-jobs.json", {"query": QUERY, "file_input_sha256": sha(file_data),
-                   "stdin_input_sha256": sha(stdin_data), "cli_inputs_will_be_new_in_rust_qualification": True,
-                   "timing_is_native_baseline_only": True})
-
-            state["phase"] = "actual-translator-results"
-            attempts = {}
-            state["translator"] = attempts
-            for label, selector, selection in (("command", "./cmd/gojq", "omit"), ("cli-suite", "./cli", "unit-examples")):
-                output = work / (label + "-rust")
-                assert not os.path.lexists(output)
-                step = "translate-" + label
-                result = run(step, [
-                    compiler, "translate", "--source", donor, "--package", selector, "--tests", selection,
-                    "--rust-layout", "legacy", "--postprocess", "none", "--out", output,
-                ], timeout=120, measure_rss=True)
-                attempts[label] = {"selector": selector, "test_mode": selection,
-                                   **translation_result(step, result, output)}
-            if closed is not None:
-                own_packages = (PKG, PKG + "/cli", PKG + "/cmd/gojq")
-                expected = {(Path(entries[name]["Dir"]) / filename).resolve(strict=True).relative_to(donor).as_posix()
-                            for name in own_packages for filename in entries[name]["GoFiles"]}
-                assert "cmd/gojq/main.go" in expected and expected <= set(original)
-                state["closed_package_init"] = closed["frontier"](run, compiler, donor, work, evidence,
-                    direct, opt.rust_bin.resolve(strict=True), original, expected, globals())
-            if opt.prove_native_process_binding:
+            def check_original_process_binding():
                 state["phase"] = "original-typed-process-binding"
                 test = "TestClosedArgvOriginalGoJQRole"
                 # Reuse this exact validated module cache, never re-fetch or
@@ -420,24 +419,157 @@ def run_baseline(opt):
                 decisions = [(row.get("Test"), row.get("Action")) for row in test_events
                              if row.get("Action") in {"run", "pass", "fail", "skip"}]
                 assert decisions == [(test, "run"), (test, "pass"), (None, "pass")]
-                assert any(row.get("Test") == test and row.get("Action") == "output" and
-                           "four exact os sites in one physical binding" in row.get("Output", "")
-                           for row in test_events)
+                typed_outputs = [row.get("Output", "") for row in test_events
+                                 if row.get("Test") == test and row.get("Action") == "output"]
+                for marker in ("four exact os sites in one physical binding",
+                               "ORIGINAL_GOJQ_MATH_BIG_TYPED_CENSUS=",
+                               "ORIGINAL_GOJQ_MATH_BIG_APPEND_SCRATCH=",
+                               "original GoJQ (*env).Next: live receiver cleanup line 25, loop label line 26, all nine typed restart sites",
+                               "original GoJQ parseFlags: complete per-iteration owned block, actual line 78 to L and line 155 to S",
+                               "checked original GoJQ heterogeneous callback inventory: seven call sites and 19 tail invocations",
+                               "fixed-word boxes and six guarded reads, separate retained stack/callback/Iter sites",
+                               "checked original GoJQ private [32]any callback window",
+                               "checked unchanged GoJQ opcall: sixteen producers, actual immutable label capture"):
+                    assert sum(marker in output for output in typed_outputs) == 1, marker
+                marker = "ORIGINAL_GOJQ_MATH_BIG_OWNED_FRONTIER="
+                [owner_json] = [output.split(marker, 1)[1].strip() for output in typed_outputs if marker in output]
+                owner_frontier = json.loads(owner_json)
+                assert owner_frontier["runtime_installed"] is False
+                if owner_frontier["state"] == "typed-owner-ledger":
+                    assert owner_frontier["calls"] > 0 and owner_frontier["scratch_sinks"] == 2
+                else:
+                    assert owner_frontier["state"] == "unproved-typed-owner" and owner_frontier["detail"]
+                    if "source" in owner_frontier:
+                        assert owner_frontier["source"] in original and owner_frontier["line"] > 0 and owner_frontier["column"] > 0
+                activation_marker = "ORIGINAL_GOJQ_EXPLICIT_NATIVE_OWNER_READINESS="
+                phase_rows = [json.loads(output.split(activation_marker, 1)[1].strip())
+                              for output in typed_outputs if activation_marker in output]
+                # An owner-specific report is not a whole installed phase.
+                # Genuinely complete future startup preparation must supply
+                # a separate exact receipt from this same authenticated load.
+                assert not phase_rows or phase_rows == [NATIVE_READY]
+                phase_preflight = phase_rows[0] if phase_rows else {
+                    "state": "blocked",
+                    "detail": "complete actual data/VM, Reader/Decoder and Preview owners were not prepared",
+                }
                 summary = {
                     "status": "typed-original-process-binding-only",
+                    "native_math_big_owned_frontier": owner_frontier,
+                    "native_phase_preflight": phase_preflight,
                     "go_test": test,
                     "rust_application_qualified": False,
                     "original_argv_capacity_observed": False,
                     "borrowed_fields": ["inStream", "outStream", "errStream"],
-                    "scope": "actual selected ./cmd/gojq, compiler-local typed ownership test",
+                    "scope": "one authenticated actual ./cmd/gojq compiler-local type load; no Rust app was proved here",
+                    "library_vm_control": {"original": "execute.go", "receiver_cleanup_line": 25,
+                                           "loop_label_line": 26, "typed_restart_count": 9},
+                    "stock_math_big_bindings_and_encoder_scratch": "typed only; no production activation",
+                    "flag_loop_source_gotos": {"forward_to_L": 78, "backward_to_S": 155},
                     "role_sources": {name: original[name] for name in
-                                     ("cmd/gojq/main.go", "cli/run.go", "cli/cli.go", "cli/flags.go")},
+                                     ("cmd/gojq/main.go", "cli/run.go", "cli/cli.go", "cli/flags.go", "execute.go")},
                 }
                 record(evidence, "original-typed-process-binding.json", summary)
                 state["typed_process_binding"] = summary
+                return summary
+
+            if opt.exact_heap_command or opt.typed_owner_frontier:
+                binding = native_ready if native_ready is not None else check_original_process_binding()
+                owner_frontier = binding["native_math_big_owned_frontier"]
+                state["native_trial_ready"] = (owner_frontier["state"] == "typed-owner-ledger" and
+                                               binding["native_phase_preflight"] == NATIVE_READY)
+                if opt.typed_owner_frontier or not state["native_trial_ready"]:
+                    assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
+                    state["phase"] = "exact-heap-command-typed-owner-frontier"
+                    print(json.dumps({"phase": state["phase"], "owner": owner_frontier,
+                                      "native_trial_ready": state["native_trial_ready"]}, sort_keys=True))
+                    return
+
+            if not opt.exact_heap_command:
+                state["phase"] = "native-original-cli"
+                log, err = success(run("go-cli-tests", ["go", "test", "-mod=readonly", "-p=2", "-json", "-count=1", "./cli"],
+                                       timeout=180), "go-cli-tests")
+                assert not err
+                rows = list(json_records(log))
+                events = [r for r in rows if r.get("Package") == PKG + "/cli"]
+                assert events and not any(x["Action"] in ("fail", "skip") for x in events)
+                top_runs = [x["Test"] for x in events if x["Action"] == "run" and "/" not in x["Test"]]
+                top_passes = [x["Test"] for x in events if x["Action"] == "pass" and "Test" in x and "/" not in x["Test"]]
+                child_runs = [x["Test"] for x in events if x["Action"] == "run" and x["Test"].startswith("TestCliRun/")]
+                child_passes = [x["Test"] for x in events if x["Action"] == "pass" and x.get("Test", "").startswith("TestCliRun/")]
+                assert len(top_runs) == len(top_passes) == 3 and set(top_runs) == set(top_passes) == ROOTS
+                assert len(child_runs) == 816 and len(set(child_runs)) == 816 and sorted(child_runs) == sorted(child_passes)
+                record(evidence, "native-original-cli.json", {"complete_cli_suite": True, "roots": top_runs,
+                       "authentic_children_run_and_pass": child_runs, "scope": "./cli only, no root evaluator tests"})
+
+            state["phase"] = "native-operational-cli"
+            native = work / "gojq-native"
+            profile_flags = [closed["HEAP_GO_FLAG"]] if opt.exact_heap_command else []
+            success(run("go-cli-build", ["go", "build", "-mod=readonly", "-p=2", "-trimpath", "-buildvcs=false",
+                                         *profile_flags, "-o", native, "./cmd/gojq"],
+                        timeout=150, measure_rss=True), "go-cli-build")
+            assert native.is_file() and not native.is_symlink()
+            if opt.exact_heap_command:
+                info, err = success(run("go-heap-command-build-info", ["go", "version", "-m", native], cwd=repo),
+                                    "matched Go heap reference build")
+                want = ("\tbuild\t" + closed["HEAP_GO_FLAG"]).encode()
+                assert info.splitlines().count(want) == 1 and not err
+                state["native_reference_heap_profile"] = closed["HEAP_PROFILE"]
+            file_data, stdin_data = ALPHA_INPUT["file"], ALPHA_INPUT["stdin"]
+            job = work / "job"
+            local = job / "fresh-file.json"
+            local.write_bytes(file_data)
+            for key, input_bytes, extra, expected in (
+                ("file", None, [local], ALPHA_OUTPUT["file"]),
+                ("stdin", stdin_data, [], ALPHA_OUTPUT["stdin"]),
+            ):
+                out, err = success(run("go-cli-" + key, [native, "-c", "-L", work / "empty-modules", QUERY, *extra],
+                                       cwd=job, runner=direct, input_bytes=input_bytes, timeout=15, limit=16 * 1024,
+                                       measure_rss=True), "go-cli-" + key)
+                assert not err and out == expected
+            if closed is not None:
+                closed["native_oracle"](run, native, work, direct, success)
+            native.unlink()
+            local.unlink()
+            record(evidence, "native-jobs.json", {"query": QUERY, "file_input_sha256": sha(file_data),
+                   "stdin_input_sha256": sha(stdin_data), "cli_inputs_will_be_new_in_rust_qualification": True,
+                   "native_build_flags": profile_flags, "timing_is_native_baseline_only": True})
+
+            state["phase"] = "actual-translator-results"
+            attempts = {}
+            state["translator"] = attempts
+            baseline_attempts = () if opt.exact_heap_command else (
+                ("command", "./cmd/gojq", "omit"), ("cli-suite", "./cli", "unit-examples"))
+            for label, selector, selection in baseline_attempts:
+                output = work / (label + "-rust")
+                assert not os.path.lexists(output)
+                step = "translate-" + label
+                result = run(step, [
+                    compiler, "translate", "--source", donor, "--package", selector, "--tests", selection,
+                    "--rust-layout", "legacy", "--postprocess", "none", "--out", output,
+                ], timeout=120, measure_rss=True)
+                attempts[label] = {"selector": selector, "test_mode": selection,
+                                   **translation_result(step, result, output)}
+            if closed is not None:
+                own_packages = (PKG, PKG + "/cli", PKG + "/cmd/gojq")
+                expected = {(Path(entries[name]["Dir"]) / filename).resolve(strict=True).relative_to(donor).as_posix()
+                            for name in own_packages for filename in entries[name]["GoFiles"]}
+                assert "cmd/gojq/main.go" in expected and expected <= set(original)
+                state["closed_package_init"] = closed["frontier"](run, compiler, donor, work, evidence,
+                    direct, opt.rust_bin.resolve(strict=True), original, expected, globals(), opt.rust_vendor_seed,
+                    exact_heap_command=opt.exact_heap_command)
+            if not opt.exact_heap_command and opt.prove_native_process_binding:
+                check_original_process_binding()
         assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
-        state["phase"] = "baseline-complete-not-Rust-qualified"
-        print(json.dumps({"phase": state["phase"], "translator": attempts}, sort_keys=True))
+        if opt.exact_heap_command:
+            scoped = state["closed_package_init"]
+            qualified = set(scoped.get("command_foo_debug_and_release", {})) == {"debug", "release"}
+            state["milestone_runtime_qualified"] = qualified
+            state["phase"] = "exact-heap-command-runtime-matched" if qualified else "exact-heap-command-translator-refusal"
+            summary = {"phase": state["phase"], "translator": scoped["attempts"]}
+        else:
+            state["phase"] = "baseline-complete-not-Rust-qualified"
+            summary = {"phase": state["phase"], "translator": attempts}
+        print(json.dumps(summary, sort_keys=True))
     finally:
         record(evidence, "baseline.json", state)
 
@@ -450,7 +582,15 @@ def main():
     p.add_argument("--evidence", type=Path, required=True)
     p.add_argument("--closed-package-frontier", action="store_true")
     p.add_argument("--prove-native-process-binding", action="store_true")
+    p.add_argument("--exact-heap-command", action="store_true",
+                   help="run one actual original-CLI app frontier with a matching heap-built native reference")
+    p.add_argument("--typed-owner-frontier", action="store_true",
+                   help="one authenticated original compiler load; stop before any native or Rust command runtime")
+    p.add_argument("--typed-owner-receipt", type=Path)
+    p.add_argument("--typed-owner-receipt-sha256")
     p.add_argument("--rust-bin", type=Path)
+    p.add_argument("--rust-vendor-seed", type=Path,
+                   help="physical preseed of the exact pinned native Rust provider, used only if selected by the app output")
     run_baseline(p.parse_args())
 
 

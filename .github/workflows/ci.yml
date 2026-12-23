@@ -14,26 +14,53 @@ on:
         description: Qualify the pinned original Pangram package and generated Unicode class
         type: boolean
         default: false
+      verify_readable_gbe_flags_and_sorting:
+        description: Replay the original Go by Example flag commands, Sorting, and Strings and Runes in readable Rust
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  required:
-    name: Compiler and generated Rust
+  core_a:
+    name: Core qualification shard A
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: >-
+      ${{ ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
+          || (github.event_name == 'pull_request'
+              && github.event.pull_request.head.repo.full_name == github.repository
+              && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 40 || 25 }}
+    outputs:
+      commit: ${{ steps.core_identity.outputs.commit }}
+      tree: ${{ steps.core_identity.outputs.tree }}
+      compiler_sha256: ${{ steps.core_identity.outputs.compiler_sha256 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Check exact sharded Core test and archive inventory
+        run: python3 -IB tooling/ci/check_core_shard_topology.py installed
       - name: Check repository layout and verifier entrypoints
         run: python3 -IB tooling/ci/test_layout.py
       - uses: ./.github/actions/toolchain
       - name: Build, vet and test first-party Go packages
         id: build_go_compiler
         run: python3 -IB tooling/ci/check.py go "$RUNNER_TEMP/go2rust"
+      - name: Record exact Core shard identity
+        id: core_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          test "$commit" = "$GITHUB_SHA"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          digest="$(sha256sum -- "$bin" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$commit" "$tree" "$digest" >> "$GITHUB_OUTPUT"
       - name: Execute Go and the actual default-postprocessed Rust (both layouts, debug and release)
         run: python3 -IB tooling/ci/check.py parity "$RUNNER_TEMP/go2rust"
       - name: Verify ordinary any existing-variable range assignments
@@ -757,6 +784,58 @@ jobs:
           path: ${{ steps.verify-sqdone-cascade.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify Core source and compiler did not change during replay
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ steps.core_identity.outputs.commit }}
+          EXPECTED_TREE: ${{ steps.core_identity.outputs.tree }}
+          EXPECTED_COMPILER: ${{ steps.core_identity.outputs.compiler_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git --no-replace-objects rev-parse --verify HEAD)" = "$EXPECTED_COMMIT"
+          test "$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          test "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" = "$EXPECTED_COMPILER"
+  core_b:
+    name: Core qualification shard B
+    runs-on: ubuntu-24.04
+    timeout-minutes: >-
+      ${{ ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
+          || (github.event_name == 'pull_request'
+              && github.event.pull_request.head.repo.full_name == github.repository
+              && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 40 || 25 }}
+    outputs:
+      commit: ${{ steps.core_identity.outputs.commit }}
+      tree: ${{ steps.core_identity.outputs.tree }}
+      compiler_sha256: ${{ steps.core_identity.outputs.compiler_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the exact Core shard compiler
+        id: build_go_compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOTELEMETRY=off
+          export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOPROXY=off GOSUMDB=off
+          export CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
+      - name: Record exact Core shard identity
+        id: core_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          test "$commit" = "$GITHUB_SHA"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          digest="$(sha256sum -- "$bin" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$commit" "$tree" "$digest" >> "$GITHUB_OUTPUT"
       - name: Check out original CamelCase
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1252,6 +1331,7 @@ jobs:
             /LICENSE
             /exp/strings/
             /exp/maps/
+            /exp/higherorder/
           sparse-checkout-cone-mode: false
       - name: Replay original Charmbracelet strings tests
         id: verify_original_charmbracelet_strings
@@ -1277,6 +1357,19 @@ jobs:
         with:
           name: charmbracelet-original-maps-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/charmbracelet-original-maps
+          retention-days: 14
+          if-no-files-found: error
+      - name: Replay the complete unchanged Charmbracelet higherorder module
+        id: verify_original_charmbracelet_higherorder
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.checkout_proof_charmbracelet_strings.outcome == 'success' }}
+        timeout-minutes: 6
+        run: python3 -IB scripts/verify/verify-charmbracelet-original-higherorder.py "$RUNNER_TEMP/go2rust" ".ci-inputs/charmbracelet-x" "$RUNNER_TEMP/charmbracelet-original-higherorder"
+      - name: Archive the original higherorder suite and separate Foldr direction receipts
+        if: ${{ !cancelled() && (steps.verify_original_charmbracelet_higherorder.outcome == 'success' || steps.verify_original_charmbracelet_higherorder.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: charmbracelet-original-higherorder-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/charmbracelet-original-higherorder
           retention-days: 14
           if-no-files-found: error
       - name: Verify unchanged paired integer row stores in Pascal and arithmetic subsequence
@@ -1564,6 +1657,66 @@ jobs:
           path: ${{ runner.temp }}/original-binary-varints/
           retention-days: 14
           if-no-files-found: error
+      - name: Verify Core source and compiler did not change during replay
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ steps.core_identity.outputs.commit }}
+          EXPECTED_TREE: ${{ steps.core_identity.outputs.tree }}
+          EXPECTED_COMPILER: ${{ steps.core_identity.outputs.compiler_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git --no-replace-objects rev-parse --verify HEAD)" = "$EXPECTED_COMMIT"
+          test "$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          test "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" = "$EXPECTED_COMPILER"
+  core_c:
+    name: Core qualification shard C
+    runs-on: ubuntu-24.04
+    timeout-minutes: >-
+      ${{ ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
+          || (github.event_name == 'pull_request'
+              && github.event.pull_request.head.repo.full_name == github.repository
+              && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 40 || 25 }}
+    outputs:
+      commit: ${{ steps.core_identity.outputs.commit }}
+      tree: ${{ steps.core_identity.outputs.tree }}
+      compiler_sha256: ${{ steps.core_identity.outputs.compiler_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the exact Core shard compiler
+        id: build_go_compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOTELEMETRY=off
+          export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOPROXY=off GOSUMDB=off
+          export CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
+      - name: Record exact Core shard identity
+        id: core_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          test "$commit" = "$GITHUB_SHA"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          digest="$(sha256sum -- "$bin" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$commit" "$tree" "$digest" >> "$GITHUB_OUTPUT"
+      - name: Check out original JSON tutorial for record projection
+        id: checkout_json_record_tutorial
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mmcgrana/gobyexample
+          ref: 0383d41ee84bd75e07cd5603944af1613477f421
+          path: .ci-inputs/json-record-tutorial
+          persist-credentials: false
       - name: Replay unchanged stock bufio Writer.ReadFrom example
         id: verify_original_bufio_read_from
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
@@ -5398,8 +5551,12 @@ jobs:
           ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' &&
              github.event_name == 'pull_request' &&
              github.event.pull_request.head.repo.full_name == github.repository &&
-             github.head_ref == 'coverage/gojq-cross-package-argv-exit' }}
+             (github.head_ref == 'coverage/gojq-cross-package-argv-exit' ||
+              github.head_ref == 'coverage/gojq-stock-getenv' ||
+              github.head_ref == 'coverage/qualify-original-natsort-and-higherorder') }}
         timeout-minutes: 4
+        env:
+          RG_PROCESS_PROOF: ${{ (github.head_ref == 'coverage/gojq-stock-getenv' || github.head_ref == 'coverage/qualify-original-natsort-and-higherorder') && 'getenv' || 'argv-exit' }}
         run: |
           set -euo pipefail
           proof_root=$(mktemp -d "$RUNNER_TEMP/gojq-argv-exit.XXXXXXXX")
@@ -5409,16 +5566,22 @@ jobs:
             sha256sum "$RUNNER_TEMP/go2rust"
             sha256sum scripts/verify/verify-cross-package-argv-exit.py
           } > "$proof_root/core-identity.txt"
+          scope_args=()
+          case "$RG_PROCESS_PROOF" in
+            getenv) scope_args+=(--read-process-env) ;;
+            argv-exit) ;;
+            *) printf 'Unexpected closed process proof scope.\n' >&2; exit 64 ;;
+          esac
           rc=0
           timeout --kill-after=5s 200s python3 -IB scripts/verify/verify-cross-package-argv-exit.py \
-            --binary "$RUNNER_TEMP/go2rust" --evidence "$proof_root/proof" || rc=$?
+            --binary "$RUNNER_TEMP/go2rust" --evidence "$proof_root/proof" "${scope_args[@]}" || rc=$?
           printf '%s\n' "$rc" > "$proof_root/driver.exit-status"
           exit "$rc"
       - name: Retain bounded authored cross-package argv and exit receipts
         if: ${{ !cancelled() && steps.cross_package_argv_exit_proof.outputs.evidence != '' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: authored-cross-package-argv-exit-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: authored-cross-package-${{ (github.head_ref == 'coverage/gojq-stock-getenv' || github.head_ref == 'coverage/qualify-original-natsort-and-higherorder') && 'getenv' || 'argv-exit' }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: |
             ${{ steps.cross_package_argv_exit_proof.outputs.evidence }}/core-identity.txt
             ${{ steps.cross_package_argv_exit_proof.outputs.evidence }}/driver.exit-status
@@ -5431,6 +5594,179 @@ jobs:
             ${{ steps.cross_package_argv_exit_proof.outputs.evidence }}/proof/generated/
           retention-days: 14
           if-no-files-found: error
+      - name: Replay unchanged flag commands, Sorting, and Strings and Runes in readable Rust
+        id: verify_readable_gbe_flags_sorting
+        if: >-
+          ${{ !cancelled() && steps.build_go_compiler.outcome == 'success'
+              && steps.checkout_json_record_tutorial.outcome == 'success'
+              && ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
+                  || (github.event_name == 'pull_request'
+                      && github.event.pull_request.head.repo.full_name == github.repository
+                      && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$(mktemp -d "$RUNNER_TEMP/gbe-readable-flags-and-sorting.XXXXXXXX")"
+          printf 'evidence=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          compiler="$RUNNER_TEMP/go2rust"
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          upstream=.ci-inputs/json-record-tutorial
+          flags="$evidence/flags"
+          sorting="$evidence/sorting"
+          strings="$evidence/strings-and-runes"
+          mkdir -m 700 -- "$flags" "$sorting" "$strings"
+          printf '%s\n' 'Two unchanged Go by Example flag commands. Readable Rust only; same original 399 argv rows per profile, no default coverage credit.' > "$flags/scope.txt"
+          printf '%s\n' 'Unchanged Go by Example Sorting and separate authored runtime control. Readable Rust only; no default coverage credit.' > "$sorting/scope.txt"
+          printf '%s\n' 'Unchanged Go by Example Strings and Runes plus separate runtime-valued Unicode control. Readable Rust only; no default coverage credit.' > "$strings/scope.txt"
+          clock_seconds() { python3 -IB -c 'import time; print(time.monotonic_ns() // 1_000_000_000)'; }
+          deadline=$(( $(clock_seconds) + 830 ))
+          run_readable_scope() {
+            local verifier="$1" work="$2" remaining duration rc=0
+            remaining=$(( deadline - $(clock_seconds) - 6 ))
+            if (( remaining < 1 )); then
+              printf '%s\n' 'shared readable proof deadline exhausted before launch' > "$work/verifier.stderr"
+              : > "$work/verifier.stdout"
+              rc=124
+            else
+              duration=$(( remaining < 270 ? remaining : 270 ))
+              timeout --signal=TERM --kill-after=5s "${duration}s" python3 -IB "$verifier" \
+                "$compiler" "$compiler_sha" "$upstream" "$work/proof" \
+                > "$work/verifier.stdout" 2> "$work/verifier.stderr" || rc=$?
+            fi
+            printf '%s\n' "$rc" > "$work/verifier.exit-status"
+          }
+          run_readable_scope scripts/verify/verify-gbe-readable-command-flags.py "$flags"
+          run_readable_scope scripts/verify/verify-gbe-original-readable-sorting.py "$sorting"
+          run_readable_scope scripts/verify/verify-gbe-original-readable-strings-and-runes.py "$strings"
+          flags_rc=$(cat "$flags/verifier.exit-status")
+          sorting_rc=$(cat "$sorting/verifier.exit-status")
+          strings_rc=$(cat "$strings/verifier.exit-status")
+          printf 'Readable flag commands exit %s; Sorting exit %s; Strings and Runes exit %s.\n' "$flags_rc" "$sorting_rc" "$strings_rc"
+          if (( flags_rc != 0 )); then
+            exit "$flags_rc"
+          fi
+          if (( sorting_rc != 0 )); then
+            exit "$sorting_rc"
+          fi
+          exit "$strings_rc"
+      - name: Archive bounded readable Flag command evidence
+        if: ${{ !cancelled() && steps.verify_readable_gbe_flags_sorting.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-readable-flags-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/scope.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/verifier.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/verifier.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/verifier.exit-status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/ATTRIBUTION.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/upstream-README.md
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/provenance.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.source
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.rustc-dep-info
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/snapshot.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/receipt.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/generated/
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/flags/proof/*/*.jsonl
+          retention-days: 14
+          if-no-files-found: error
+      - name: Archive bounded readable Sorting evidence
+        if: ${{ !cancelled() && steps.verify_readable_gbe_flags_sorting.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-readable-sorting-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/scope.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/verifier.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/verifier.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/verifier.exit-status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/ATTRIBUTION.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/upstream-README.md
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/provenance.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.source
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/*.rustc-dep-info
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/snapshot.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/receipt.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/sorting/proof/*/generated/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Archive bounded readable Strings and Runes evidence
+        if: ${{ !cancelled() && steps.verify_readable_gbe_flags_sorting.outputs.evidence != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-readable-strings-and-runes-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/scope.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/verifier.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/verifier.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/verifier.exit-status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/ATTRIBUTION.txt
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/upstream-README.md
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/provenance.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.source
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.stdout
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.stderr
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.status
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/*.rustc-dep-info
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/snapshot.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/receipt.json
+            ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/generated/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify Core source and compiler did not change during replay
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ steps.core_identity.outputs.commit }}
+          EXPECTED_TREE: ${{ steps.core_identity.outputs.tree }}
+          EXPECTED_COMPILER: ${{ steps.core_identity.outputs.compiler_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git --no-replace-objects rev-parse --verify HEAD)" = "$EXPECTED_COMMIT"
+          test "$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          test "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" = "$EXPECTED_COMPILER"
+  required:
+    name: Compiler and generated Rust
+    if: ${{ always() }}
+    needs: [core_a, core_b, core_c]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require all exact Core qualification shards
+        env:
+          CORE_A_RESULT: ${{ needs.core_a.result }}
+          CORE_A_COMMIT: ${{ needs.core_a.outputs.commit }}
+          CORE_A_TREE: ${{ needs.core_a.outputs.tree }}
+          CORE_A_COMPILER_SHA256: ${{ needs.core_a.outputs.compiler_sha256 }}
+          CORE_B_RESULT: ${{ needs.core_b.result }}
+          CORE_B_COMMIT: ${{ needs.core_b.outputs.commit }}
+          CORE_B_TREE: ${{ needs.core_b.outputs.tree }}
+          CORE_B_COMPILER_SHA256: ${{ needs.core_b.outputs.compiler_sha256 }}
+          CORE_C_RESULT: ${{ needs.core_c.result }}
+          CORE_C_COMMIT: ${{ needs.core_c.outputs.commit }}
+          CORE_C_TREE: ${{ needs.core_c.outputs.tree }}
+          CORE_C_COMPILER_SHA256: ${{ needs.core_c.outputs.compiler_sha256 }}
+        run: python3 -IB tooling/ci/check_core_shard_topology.py gate
       - name: Summarize
         if: always()
         env:

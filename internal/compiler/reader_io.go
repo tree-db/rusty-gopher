@@ -394,6 +394,7 @@ func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
 		}
 		return e.emitCopyBuffer(n, f), true
 	case "io.TeeReader":
+		if out := e.emitLiveBufferTee(n); out != "" { return out, true }
 		return e.emitExampleTeeReader(n), true
 	case "io.ReadFull":
 		adapter = "read_full"
@@ -560,7 +561,11 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 				stamp.Provided = append(stamp.Provided, scannerDelimiterStopFeature)
 			}
 		}
-		c.files["src/go_io.rs"] = c.taggedIORuntime(rt)
+		if c.usesLiveBufferTee {
+			rt = append(rt, []byte(liveBufferTeeRuntime)...)
+			stamp.Provided = append(stamp.Provided, liveBufferTeeFeature)
+		}
+		c.files["src/go_io.rs"] = c.jsonV1LiveReaderRuntime(c.taggedIORuntime(rt))
  if c.usesNativeBufio {stamp.Provided=append(stamp.Provided,"bufio.Reader/Writer (typed buffered byte subset)")}
 	}
 	if c.usesStringRepeat {

@@ -43,7 +43,22 @@ type checkedStartupImportRefusal struct {
 
 func (c *Compiler) planExplicitScalarInitObserving(order []*Package, tests string,
 	profileOK func() bool, first *checkedStartupImportRefusal) *closedPackageInitPlan {
-	if tests != "omit" {
+	return c.planExplicitScalarInitWithProcess(order, tests, profileOK, first, nil)
+}
+
+func (c *Compiler) planExplicitScalarInitWithProcess(order []*Package, tests string,
+	profileOK func() bool, first *checkedStartupImportRefusal, process *preparedBorrowedProcessArgv) *closedPackageInitPlan {
+	return c.planExplicitScalarInitWithNative(order, tests, profileOK, first, process, nil)
+}
+
+// A provisional BigInt import is a physical binding from the completed
+// provider ticket, not a package-name allowance. The rest of the original
+// initializer, import and effect fences remain in this same scheduler.
+func (c *Compiler) planExplicitScalarInitWithNative(order []*Package, tests string,
+	profileOK func() bool, first *checkedStartupImportRefusal, process *preparedBorrowedProcessArgv,
+	big *preparedNativeBigIntProgram) *closedPackageInitPlan {
+	if tests != "omit" || big != nil && (big.program == nil || big.shapes == nil ||
+		c.heapProfileName != heapMode || big.goRoot == "" || big.goRoot != c.heapGoRoot) {
 		return nil
 	}
 	q := &checkedScalarInitTasks{
@@ -53,7 +68,7 @@ func (c *Compiler) planExplicitScalarInitObserving(order []*Package, tests strin
 		ranges: map[*ast.RangeStmt]*eagerRegistryReaders{},
 	}
 	p := &closedPackageInitPlan{globals: map[*types.Var]bool{}, scalarInitTasks: q}
-	nstores := 0
+	nstores, processImports, bigImports := 0, 0, 0
 	for _, pkg := range order {
 		if pkg.ForTest != "" || c.testOnly[pkg.ImportPath] || len(pkg.Files) == 0 || len(pkg.GoFiles) != len(pkg.Files) {
 			return nil
@@ -97,6 +112,17 @@ func (c *Compiler) planExplicitScalarInitObserving(order []*Package, tests strin
 			}
 			for _, im := range file.Imports {
 				if !c.closedInitLocalImport(pkg, im) && !c.checkedStartupFloatPredicateImport(pkg, file, im) {
+					if c.preparedProcessStartupImport(process, pkg, file, im) {
+						processImports++
+						continue // one exact F or D import; nothing has installed yet
+					}
+					if c.preparedProcessIOTypeImport(process, pkg, file, im) {
+						continue // exact typed io declarations; no process role or call permission
+					}
+					if big != nil && big.program.checkedImport(pkg, file, im) {
+						bigImports++
+						continue
+					}
 					if first != nil && len(q.registries) != 0 {
 						if binding := checkedInitImport(pkg, im); binding != nil {
 							*first = checkedStartupImportRefusal{im.Pos(), pkg.ImportPath, binding.Imported().Path()}
@@ -209,7 +235,8 @@ func (c *Compiler) planExplicitScalarInitObserving(order []*Package, tests strin
 			}
 		}
 	}
-	if nstores == 0 {
+	if nstores == 0 || process != nil && processImports != 2 ||
+		big != nil && (bigImports == 0 || bigImports != len(big.program.imports)) {
 		return nil
 	}
 	if !profileOK() {

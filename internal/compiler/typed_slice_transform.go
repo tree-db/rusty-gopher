@@ -7,6 +7,16 @@ import (
 	"go/types"
 )
 
+// Callers only use this helper after checking the exact arity. A mapper
+// may put its fresh-slice input or its unary callable first. The typed
+// declaration matcher still checks both complete operand roles.
+func mappedCallbackParamOrder(sig *types.Signature) (input, callback int) {
+	if _, ok := sig.Params().At(0).Type().(*types.Slice); ok {
+		return 0, 1
+	}
+	return 1, 0
+}
+
 // Recognize a checked unary transform: allocate a fresh slice the length
 // of the input, assign cb(value) in source order, return that new slice.
 // All bindings below use go/types identities; names and import paths aren't witnesses.
@@ -15,7 +25,8 @@ func mappedCallbackDecl(p *Package, d *ast.FuncDecl, sig *types.Signature) bool 
 		sig.TypeParams().Len() != 2 || sig.Params().Len() != 2 || sig.Results().Len() != 1 {
 		return false
 	}
-	seq, cb := sig.Params().At(0), sig.Params().At(1)
+	inputAt, callbackAt := mappedCallbackParamOrder(sig)
+	seq, cb := sig.Params().At(inputAt), sig.Params().At(callbackAt)
 	input, a := seq.Type().(*types.Slice)
 	output, b := sig.Results().At(0).Type().(*types.Slice)
 	fn, c := cb.Type().(*types.Signature)
@@ -104,14 +115,27 @@ type mappedCallbackCall struct {
 // Noncapturing is not by itself enough: a plain Rust scalar parameter
 // is not a Go addressable storage slot. This subset never takes addresses.
 func mappedCallbackLiteral(p *Package, lit *ast.FuncLit) (*types.Var, ast.Expr) {
-	body := pushOneReturn(lit.Body)
-	sig, _ := p.Info.TypeOf(lit).(*types.Signature)
-	if sig == nil || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 || body == nil {
+	arguments, body := exactSliceCallbackLiteral(p, lit, 1)
+	if len(arguments) != 1 {
 		return nil, nil
 	}
-	arg := sig.Params().At(0)
-	if arg.Name() == "" || arg.Name() == "_" {
+	return arguments[0], body
+}
+
+func exactSliceCallbackLiteral(p *Package, lit *ast.FuncLit, arity int) ([]*types.Var, ast.Expr) {
+	body := pushOneReturn(lit.Body)
+	sig, _ := p.Info.TypeOf(lit).(*types.Signature)
+	if sig == nil || sig.Variadic() || sig.Params().Len() != arity || sig.Results().Len() != 1 || body == nil {
 		return nil, nil
+	}
+	args := make([]*types.Var, arity)
+	local := map[*types.Var]bool{}
+	for i := range args {
+		v := sig.Params().At(i)
+		if v.Name() == "" || v.Name() == "_" {
+			return nil, nil
+		}
+		args[i], local[v] = v, true
 	}
 	good := true
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -124,7 +148,7 @@ func mappedCallbackLiteral(p *Package, lit *ast.FuncLit) (*types.Var, ast.Expr) 
 		case *ast.UnaryExpr:
 			good = x.Op != token.AND
 		case *ast.Ident:
-			if v, ok := p.Info.Uses[x].(*types.Var); ok && v != arg {
+			if v, ok := p.Info.Uses[x].(*types.Var); ok && !local[v] {
 				good = false
 			}
 		}
@@ -133,7 +157,7 @@ func mappedCallbackLiteral(p *Package, lit *ast.FuncLit) (*types.Var, ast.Expr) 
 	if !good {
 		return nil, nil
 	}
-	return arg, body
+	return args, body
 }
 
 func (c *Compiler) planMappedCallback(p *Package, x ast.Expr, sig *types.Signature, plan *mappedCallbackCall) bool {
@@ -180,19 +204,20 @@ func (c *Compiler) bindMappedCallback(p *Package, call *ast.CallExpr, id *ast.Id
 		len(call.Args) != 2 || call.Ellipsis.IsValid() {
 		c.bad(id.Pos(), "unsupported", "typed slice transform requires two direct operands")
 	}
-	input, i := sig.Params().At(0).Type().(*types.Slice)
+	inputAt, callbackAt := mappedCallbackParamOrder(sig)
+	input, i := sig.Params().At(inputAt).Type().(*types.Slice)
 	output, o := sig.Results().At(0).Type().(*types.Slice)
-	cb, f := sig.Params().At(1).Type().(*types.Signature)
+	cb, f := sig.Params().At(callbackAt).Type().(*types.Signature)
 	if !i || !o || !f || !mappedCallbackScalar(input.Elem()) || !mappedCallbackScalar(output.Elem()) ||
 		cb.Variadic() || cb.Params().Len() != 1 || cb.Results().Len() != 1 ||
-		!types.Identical(p.Info.TypeOf(call.Args[0]), input) ||
+		!types.Identical(p.Info.TypeOf(call.Args[inputAt]), input) ||
 		!types.Identical(cb.Params().At(0).Type(), input.Elem()) ||
 		!types.Identical(cb.Results().At(0).Type(), output.Elem()) {
 		c.bad(call.Pos(), "unsupported", "typed slice transform requires unnamed slices of supported scalar types")
 	}
 	plan := &mappedCallbackCall{input: input, result: output.Elem()}
-	if !c.planMappedCallback(p, call.Args[1], cb, plan) {
-		c.bad(call.Args[1].Pos(), "unsupported", "typed slice transform requires a direct function or an address-free noncapturing scalar callback")
+	if !c.planMappedCallback(p, call.Args[callbackAt], cb, plan) {
+		c.bad(call.Args[callbackAt].Pos(), "unsupported", "typed slice transform requires a direct function or an address-free noncapturing scalar callback")
 	}
 	c.genericCalls[call] = &genericSpec{
 		Package: d.pkg.ImportPath, Symbol: name(d.node.Name.Name),
@@ -216,11 +241,18 @@ func (e Emitter) emitMappedCallback(n *ast.CallExpr, s *genericSpec) string {
 	default:
 		ref = e.object(p.target, p.target.Name())
 	}
-	// Binding a static function or noncapturing literal does not execute
-	// it. Read the input once; the output is a distinct slice of this length.
-	return "crate::" + packageName(s.Package) + "::" + s.Symbol + "(" + e.eval(n.Args[0], p.input) + ", " + ref + ")"
+	// Creating the already-checked callable does not execute it. Keep
+	// both source positions and evaluate the slice expression only once.
+	inputAt, callbackAt := mappedCallbackParamOrder(s.signature)
+	args := [2]string{}
+	args[inputAt], args[callbackAt] = e.eval(n.Args[inputAt], p.input), ref
+	return "crate::" + packageName(s.Package) + "::" + s.Symbol + "(" + args[0] + ", " + args[1] + ")"
 }
 
-func mappedCallbackRust(symbol string) string {
-	return fmt.Sprintf("pub fn %s<A: Clone+Default, B: Clone+Default>(input: crate::go_slice::Slice<A>, mut transform: impl FnMut(A)->B) -> crate::go_slice::Slice<B> {\n    let count=input.len() as usize;\n    let result=crate::go_slice::Slice::make(count,None);\n    for i in 0..count { let elt=input.get(i); let value=transform(elt); result.set(i,value); }\n    result\n}\n", symbol)
+func mappedCallbackRust(symbol string, signature *types.Signature) string {
+	inputAt, callbackAt := mappedCallbackParamOrder(signature)
+	args := [2]string{}
+	args[inputAt] = "input: crate::go_slice::Slice<A>"
+	args[callbackAt] = "mut transform: impl FnMut(A)->B"
+	return fmt.Sprintf("pub fn %s<A: Clone+Default, B: Clone+Default>(%s, %s) -> crate::go_slice::Slice<B> {\n    let count=input.len() as usize;\n    let result=crate::go_slice::Slice::make(count,None);\n    for i in 0..count { let elt=input.get(i); let value=transform(elt); result.set(i,value); }\n    result\n}\n", symbol, args[0], args[1])
 }

@@ -11,6 +11,7 @@ const processInputFeature = "closed Unix process input"
 
 type processInputPlan struct {
 	args    map[*ast.SelectorExpr]bool
+	getenv  map[*ast.CallExpr]bool
 	imports map[*ast.ImportSpec]bool
 }
 
@@ -20,6 +21,9 @@ func (c *Compiler) processInputGraph() bool { return c.processInput != nil }
 // command with no source goroutine, foreign link or load, subprocess, file,
 // network or other os operation. Import identity is checked for every use.
 func (c *Compiler) collectProcessInput() {
+	if c.borrowedProcessIO != nil && c.processInput != nil {
+		return // already installed with the closed native process plan
+	}
 	if !c.stockProcessOS || c.pkgs["os"] != nil {
 		return
 	}
@@ -183,7 +187,7 @@ func processArgsRead(sel *ast.SelectorExpr, parents map[ast.Node]ast.Node) bool 
 	return true
 }
 
-func (e Emitter) processInputExpr(x ast.Expr) string {
+func (e Emitter) processInputExpr(x ast.Expr, want types.Type) string {
 	p := e.c.processInput
 	if p == nil || !e.production() || e.genericName != "" {
 		return ""
@@ -194,9 +198,42 @@ func (e Emitter) processInputExpr(x ast.Expr) string {
 			e.c.usesSlice = true
 			return "crate::go_process_input::args()"
 		}
+	case *ast.CallExpr:
+		if p.getenv[n] {
+			// This adapter supplies a Go string. For a supported interface
+			// destination, the existing boxing helpers evaluate it once with
+			// its concrete string type before wrapping the dynamic value.
+			want = e.actualType(want)
+			if code := e.ordinaryAnyBox(x, want); code != "" {
+				return code
+			}
+			if code := e.recursiveAnyBox(x, want); code != "" {
+				return code
+			}
+			return "crate::go_process_input::getenv(" + e.eval(n.Args[0], types.Typ[types.String]) + ")"
+		}
 	}
 	return ""
 }
+
+func (p *processInputPlan) runtime() string {
+	if len(p.getenv) == 0 {
+		return processInputRuntime
+	}
+	return processInputRuntime + processInputGetenvRuntime
+}
+
+const processInputGetenvRuntime = `
+pub(crate) fn getenv(key: Str) -> Str {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = key.bytes();
+    if raw.is_empty() || raw.contains(&0) || raw.contains(&b'=') {
+        return Str::default();
+    }
+    std::env::var_os(std::ffi::OsStr::from_bytes(raw))
+        .map_or_else(Str::default, |value| Str::new(&value.into_vec()))
+}
+`
 
 const processInputRuntime = `
 #[cfg(not(all(target_os="linux",target_arch="x86_64")))]

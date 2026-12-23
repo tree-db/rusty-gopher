@@ -224,6 +224,9 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 				fail("stdlib-profile", "bytes.Buffer.Bytes requires the pinned append heap profile")
 			}
 			buffer = bufferWithAliasedBytesRuntime
+			if c.closedEncoderWriterEmission != nil {
+				buffer += encoderViewedBufferWrites
+			}
 			provided = append(provided, "bytes.Buffer.Bytes (aliased byte view, pinned growth)")
 		} else if c.usesSeededByteBuffer {
 			buffer = seededBufferRuntime(buffer)

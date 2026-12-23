@@ -97,6 +97,40 @@ a correctness check. Run `bash scripts/verify/verify.sh` for the fixture suite a
 `verify-*.sh` scripts for the pinned package replays. See the [feature map](FEATURES.md)
 for supported subsets and the exact append profile.
 
+The selected stock `math/big.Int` example uses a locked Rust dependency,
+`num-bigint 0.4.6`. The default postprocessor never downloads crates.
+If your Cargo cache does not have those packages, add `--postprocess none`
+to emit the crate, then provision its dependencies deliberately:
+
+```sh
+cargo fetch --locked --manifest-path /path/to/new-rust-crate/Cargo.toml
+cargo test --locked --offline --manifest-path /path/to/new-rust-crate/Cargo.toml
+```
+
+For an offline builder, run `cargo vendor --locked` from the emitted crate
+on a connected machine. Copy the vendor directory to the offline machine
+and merge the printed source replacement into `$CARGO_HOME/config.toml`
+(normally `~/.cargo/config.toml` on Unix), keeping any existing settings.
+Set the vendor directory to its absolute path on the offline machine:
+
+```toml
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "/absolute/path/to/vendor"
+```
+
+If your Cargo home already uses the legacy `config` file without
+`.toml`, update that file instead. Use this Cargo home configuration
+with `go2rust translate` in `--postprocess check` or `--postprocess fix`
+mode. Use an absolute `CARGO_HOME` if you set it yourself. The
+postprocessor runs Cargo from a temporary directory, not the emitted
+crate. For standalone builds, you can put the same settings in the
+crate's `.cargo/config.toml` and run `cargo test --locked --offline` from
+the crate root. `--manifest-path` by itself does not load that local
+configuration. For a new translation, choose a fresh output directory.
+
 [Original EWMA replay](docs/qualification/EWMA-REPLAY.md): two original Go files translated file for file, with all five unit tests.
 
 ### Find a verifier or qualification note

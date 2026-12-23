@@ -14,6 +14,8 @@ BRANCH = "coverage/gojq-integrated-closed-init"
 QUERY = ".foo"
 INPUT = b'{"foo":128}\n'
 WANT = b"128\n"
+HEAP_PROFILE = "go1.26.3-linux-amd64-v1-heap"
+HEAP_GO_FLAG = "-gcflags=all=-d=variablemakethreshold=0"
 CASES = (("command", "./cmd/gojq", "omit"), ("cli-suite", "./cli", "unit-examples"))
 
 
@@ -46,13 +48,63 @@ def exact_link(dep, binary, crate, frozen, required, helper, sha):
     return raw, linked
 
 
-def compile_operational(run, output, work, job, evidence, direct, rust_bin, original, expected, api):
+def replay_operational_alpha(run, binary, work, mode, direct, api):
+    # Authentic inputs are supplied via the original CLI, never from
+    # the translated source tree. This file did not exist at translation.
+    inputs, expected = api["ALPHA_INPUT"], api["ALPHA_OUTPUT"]
+    assert set(inputs) == set(expected) == {"file", "stdin"}
+    cwd = work / ("closed-init-" + mode + "-isolated-alpha")
+    cwd.mkdir(mode=0o700)
+    f = cwd / "fresh-input-after-translation.json"
+    with f.open("xb") as stream:
+        assert stream.write(inputs["file"]) == len(inputs["file"])
+    executions = {}
+
+    def observe(use, args, stdin):
+        label = "closed-init-" + mode + "-alpha-" + use
+        out, err = api["success"](run(label, [binary, "-c", "-L", work / "empty-modules",
+                                              api["QUERY"], *args],
+                                     cwd=cwd, runner=direct, input_bytes=stdin, timeout=15,
+                                     limit=16 * 1024, measure_rss=True), label)
+        assert out == expected[use] and not err, label
+        executions[use] = {"input_sha256": api["sha"](inputs[use]),
+                           "stdout_sha256": api["sha"](out), "stderr_sha256": api["sha"](err),
+                           "exit_status": 0, "raw_capture": label}
+
+    observe("file", [f], None)
+    assert not f.is_symlink() and f.read_bytes() == inputs["file"]
+    assert sorted(p.name for p in cwd.iterdir()) == [f.name]
+    # The stdin run finds no source fixture at all, not merely no file
+    # argument to a binary that could have retained the first path.
+    f.unlink()
+    observe("stdin", [], inputs["stdin"])
+    assert not list(cwd.iterdir())
+    cwd.rmdir()
+    return executions
+
+
+def compile_operational(run, output, work, job, evidence, direct, rust_bin, original, expected, api, provider_seed,
+                        *, exact_heap_command=False):
     helper = runpy.run_path(str(Path(__file__).with_name("verify-raw-base64.py")))
     snap, restore = helper["snapshot"], helper["restore"]
     record, put, sha, digest, success = (api[k] for k in ("record", "put", "sha", "digest", "success"))
     frozen = snap(output)
-    assert frozen["Cargo.toml"] == (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
-                                     b'edition = "2021"\npublish = false\n')
+    archive = evidence / "closed-init-command-generated"
+    restore(archive, frozen)
+    record(evidence, "closed-init-command-generated.json",
+           {name: sha(content) for name, content in sorted(frozen.items())})
+    plain_manifest = (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
+                      b'edition = "2021"\npublish = false\n')
+    provider = None
+    if frozen["Cargo.toml"] != plain_manifest:
+        provider = runpy.run_path(str(Path(__file__).with_name("verify-closed-init-rust-provider.py")))
+        provider["check_project"](frozen)
+    if exact_heap_command:
+        assert provider is not None and provider_seed is not None
+        append = json.loads(frozen["go2rust-append-profile.json"])
+        assert append["profile"] == HEAP_PROFILE and append["oracle_go_flag"] == HEAP_GO_FLAG
+        assert not append.get("selection_goflags") and not append.get("selection_cgo_enabled")
+        record(evidence, "closed-init-matched-heap-profile.json", append)
     m = json.loads(frozen["go2rust-manifest.json"])
     assert m["schema"] == "go2rust-manifest/v1" and not m.get("test_only_packages")
     rows = [r for r in m["files"] if r["role"] == "production" and r["package"] in
@@ -71,10 +123,6 @@ def compile_operational(run, output, work, job, evidence, direct, rust_bin, orig
     assert entry.count("__rg_init_closed_package();") == 1 and f"crate::{tag}::g_main();" in entry
     assert leaf.removeprefix("src/").encode() in frozen[group] and b"g_main" in frozen[group]
     assert b"pub fn g_main(" in frozen[leaf]
-    archive = evidence / "closed-init-command-generated"
-    restore(archive, frozen)
-    record(evidence, "closed-init-command-generated.json",
-           {name: sha(content) for name, content in sorted(frozen.items())})
     shutil.rmtree(output)
 
     tools = work / "closed-init-tools"
@@ -97,47 +145,86 @@ def compile_operational(run, output, work, job, evidence, direct, rust_bin, orig
 
     result = {}
     required = {"src/main.rs", group, *(r["rust"] for r in rows)}
+    vendor_destination = work / "closed-init-sealed-rust-vendor"
+    vendor = None
+    config = b""
+    if provider is not None:
+        required.add("src/go_big_int.rs")
+        vendor, inventory, config = provider["freeze_vendor"](provider_seed, vendor_destination)
+        record(evidence, "closed-init-rust-provider.json", {
+            "mode": "sealed BigInt production vendor",
+            "cargo_manifest_sha256": sha(frozen["Cargo.toml"]),
+            "lock_sha256": sha(frozen["Cargo.lock"]),
+            "cargo_source_config_sha256": sha(config),
+            "inventory": inventory,
+        })
     for mode in ("debug", "release"):
         crate, target, home = (work / ("closed-init-" + mode + suffix)
                                for suffix in ("-crate", "-target", "-cargo"))
         restore(crate, frozen)
         home.mkdir(mode=0o700)
         assert not os.path.lexists(target) and snap(archive) == frozen
+        target_flags = []
+        if vendor is not None:
+            cfg = home / "config.toml"
+            with cfg.open("xb") as stream:
+                wrote = stream.write(config)
+            assert wrote == len(config)
+            target_flags = ["--bin", "go2rust-output", "--message-format=json"]
         try:
             flags = ["--release"] if mode == "release" else []
-            success(run("closed-init-" + mode + "-build",
-                        [tools / "cargo", "build", "--offline", "--locked", *flags],
+            build_log, _ = success(run("closed-init-" + mode + "-build",
+                        [tools / "cargo", "build", "--offline", "--locked", *target_flags, *flags],
                         cwd=crate, runner=rust | dict(CARGO_HOME=str(home), CARGO_TARGET_DIR=str(target)),
                         timeout=120, limit=512 * 1024, measure_rss=True), "Rust build " + mode)
-            binary = target / mode / "go2rust-output"
-            assert binary.resolve(strict=True) == binary and stat.S_ISREG(binary.lstat().st_mode)
-            dep, linked = exact_link(binary.with_suffix(".d"), binary, crate, frozen, required, helper, sha)
+            if vendor is None:
+                binary = target / mode / "go2rust-output"
+                assert binary.resolve(strict=True) == binary and stat.S_ISREG(binary.lstat().st_mode)
+                dep, linked = exact_link(binary.with_suffix(".d"), binary, crate, frozen, required, helper, sha)
+            else:
+                binary, linked_dep, linked_binary = provider["fresh_executable"](
+                    build_log, target, mode, crate, vendor_destination, digest)
+                dep, linked = exact_link(linked_dep, linked_binary, crate, frozen, required, helper, sha)
             put(evidence, "closed-init-" + mode + ".rustc-dep-info", dep)
             out, err = success(run("closed-init-" + mode + "-foo",
                                    [binary, "-c", "-L", work / "empty-modules", QUERY],
                                    cwd=job, runner=direct, input_bytes=INPUT, timeout=15,
                                    limit=16 * 1024, measure_rss=True), "Rust GoJQ .foo " + mode)
             assert out == WANT and not err
+            primary = replay_operational_alpha(run, binary, work, mode, direct, api)
             result[mode] = {"binary_sha256": digest(binary), "dependency_file_sha256": sha(dep),
-                            "linked_sources": linked, "stdout_sha256": sha(out), "exit_status": 0}
+                            "linked_sources": linked, "stdout_sha256": sha(out), "exit_status": 0,
+                            "alpha_original_cli": primary}
             record(evidence, "closed-init-" + mode + "-foo-proof.json", result[mode])
         finally:
             assert snap(crate) == snap(archive) == frozen
+            if vendor is not None:
+                assert (home / "config.toml").read_bytes() == config
+                assert provider["exact_inventory"](vendor_destination) == vendor
     return result
 
 
-def frontier(run, compiler, donor, work, evidence, direct, rust_bin, original, expected, api):
+def frontier(run, compiler, donor, work, evidence, direct, rust_bin, original, expected, api, provider_seed=None,
+             *, exact_heap_command=False):
     attempts, state, results = {}, {"complete_original_rust_cli_suite": False,
                                    "scope": "actual unchanged GoJQ explicit closed init plus optional .foo runtime"}, {}
     state["attempts"] = attempts
+    flags = []
+    cases = CASES
+    if exact_heap_command:
+        assert provider_seed is not None
+        flags = ["--append-profile", HEAP_PROFILE]
+        cases = CASES[:1]
+        state["scope"] = "one actual unchanged GoJQ command with matched heap Go/Rust alpha and .foo"
+        state["expected_append_profile"] = HEAP_PROFILE
     try:
-        for label, selector, selection in CASES:
+        for label, selector, selection in cases:
             output = work / ("closed-init-" + label + "-rust")
             assert not os.path.lexists(output)
             step = "translate-closed-init-" + label
             result = run(step, [
                 compiler, "translate", "--source", donor, "--package", selector, "--tests", selection,
-                "--rust-layout", "legacy", "--postprocess", "none", "--closed-package-init", "--out", output,
+                "--rust-layout", "legacy", "--postprocess", "none", "--closed-package-init", *flags, "--out", output,
             ], timeout=120, limit=512 * 1024, measure_rss=True)
             decision = api["translation_result"](step, result, output,
                                                  closed_init_library=(label == "cli-suite"))
@@ -148,7 +235,8 @@ def frontier(run, compiler, donor, work, evidence, direct, rust_bin, original, e
                                "verified_flag": "--closed-package-init", **decision}
         if "command" in results:
             state["command_foo_debug_and_release"] = compile_operational(
-                run, results["command"], work, work / "job", evidence, direct, rust_bin, original, expected, api)
+                run, results["command"], work, work / "job", evidence, direct,
+                rust_bin, original, expected, api, provider_seed, exact_heap_command=exact_heap_command)
     finally:
         api["record"](evidence, "closed-init-frontier.json", state)
     return state

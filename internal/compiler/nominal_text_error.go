@@ -215,3 +215,18 @@ pub(crate) fn run(main: fn()) {
     }
 }
 `
+
+func (c *Compiler) terminalTextPanicForProgram() []byte {
+	if c.closedEncoderWriterEmission == nil {
+		return []byte(terminalTextPanicRuntime)
+	}
+	return []byte(terminalTextPanicRuntime + encoderTerminalTextProbe)
+}
+
+// A proved Preview frame recognizes the same private Go text value as the
+// existing command boundary. Foreign Rust panic payloads remain opaque.
+const encoderTerminalTextProbe = `
+pub(crate) fn is_terminal_text(value: &(dyn std::any::Any + Send)) -> bool {
+    value.is::<TerminalTextError>()
+}
+`

@@ -8,10 +8,12 @@ import (
 )
 
 // Emitter values are copied when entering a body. This immutable chain keeps
-// only enclosing, directly labeled loops, by their Go object identities.
+// enclosing loop and restart destinations, by their Go object identities.
 type loopLabelTarget struct {
 	label      *types.Label
 	exit, next string
+	restart    string
+	jumps      map[*ast.BranchStmt]bool
 	outer      *loopLabelTarget
 }
 
@@ -63,6 +65,15 @@ func (e Emitter) labeledLoop(n *ast.LabeledStmt, ret types.Type) string {
 }
 
 func (e Emitter) loopBranch(n *ast.BranchStmt) string {
+	if n.Tok == token.GOTO && n.Label != nil {
+		want, _ := e.p.Info.Uses[n.Label].(*types.Label)
+		for target := e.loopLabels; want != nil && target != nil; target = target.outer {
+			if _, checked := target.jumps[n]; target.label == want && checked {
+				target.jumps[n] = true
+				return target.restart + ";\n"
+			}
+		}
+	}
 	if n.Tok == token.BREAK || n.Tok == token.CONTINUE {
 		exit, next := e.loopExit, e.loopNext
 		if n.Label != nil {

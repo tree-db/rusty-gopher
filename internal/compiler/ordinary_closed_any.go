@@ -27,6 +27,10 @@ func planOrdinaryAnySwitch(info *types.Info, s *ast.TypeSwitchStmt) *ordinaryAny
 }
 
 func planOrdinaryAnySwitchShape(info *types.Info, s *ast.TypeSwitchStmt, allowCollections bool) *ordinaryAnySwitch {
+	return planOrdinaryAnySwitchPayloads(info, s, allowCollections, ordinaryAnyPayloadRoles{})
+}
+
+func planOrdinaryAnySwitchPayloads(info *types.Info, s *ast.TypeSwitchStmt, allowCollections bool, roles ordinaryAnyPayloadRoles) *ordinaryAnySwitch {
 	var expression ast.Expr
 	binds := false
 	switch a := s.Assign.(type) {
@@ -60,8 +64,15 @@ func planOrdinaryAnySwitchShape(info *types.Info, s *ast.TypeSwitchStmt, allowCo
 				continue
 			}
 			tag := recursiveAnyScalarTag(info.TypeOf(x))
+			if allowCollections && roles.vmCallArm == clause && ordinaryVMCallArray(info.TypeOf(x)) {
+				tag = "VMCall"
+				plan.collections = true
+			}
 			if tag == "" && allowCollections {
 				tag = ordinaryAnyDataTag(info.TypeOf(x))
+				if tag == "" {
+					tag = roles.tag(info.TypeOf(x))
+				}
 				plan.collections = plan.collections || tag != ""
 			}
 			if tag == "" || !info.Types[x].IsType() {
@@ -142,6 +153,9 @@ func (e Emitter) ordinaryAnyBox(x ast.Expr, want types.Type) string {
 	if e.nilLiteral(x) {
 		return ordinaryAnyRustType + "::Nil"
 	}
+	if code := e.ordinaryVMCallPacketBox(x); code != "" {
+		return code
+	}
 	if p := e.c.sealedNominal; p != nil {
 		if lit, ok := ast.Unparen(x).(*ast.CompositeLit); ok && p.sites[lit] != "" {
 			return ordinaryAnyRustType + "::" + p.sites[lit] + "(" + e.eval(lit, e.p.Info.TypeOf(lit)) + ")"
@@ -153,7 +167,13 @@ func (e Emitter) ordinaryAnyBox(x ast.Expr, want types.Type) string {
 	}
 	if source != nil {
 		source = types.Default(source)
-		if tag := ordinaryAnyDataTag(source); tag != "" && e.ordinaryAnyCollections() {
+		if code := e.ordinaryIteratorErrorBox(x, source); code != "" {
+			return code
+		}
+		if code := e.ordinaryWordRecordBox(x, source); code != "" {
+			return code
+		}
+		if tag := e.ordinaryAnyDataPayloadTag(source); tag != "" && e.ordinaryAnyCollections() {
 			return ordinaryAnyRustType + "::" + tag + "(" + e.eval(x, source) + ")"
 		}
 		if tag := recursiveAnyScalarTag(source); tag != "" {
@@ -169,7 +189,11 @@ func (e Emitter) ordinaryAnyTypeSwitch(s *ast.TypeSwitchStmt, ret types.Type) st
 	if p := e.c.sealedNominal; p != nil {
 		plan = p.switches[s]
 	} else {
-		plan = planOrdinaryAnySwitchShape(e.p.Info, s, e.ordinaryAnyCollections())
+		roles := e.c.ordinaryAnyPayloadRoles(e.p.Type)
+		if q := e.ordinaryVMCallSitePlan(); q != nil {
+			roles.vmCallArm = q.proof.arm
+		}
+		plan = planOrdinaryAnySwitchPayloads(e.p.Info, s, e.ordinaryAnyCollections(), roles)
 	}
 	if plan == nil || !e.ordinaryAnyType(e.p.Info.TypeOf(plan.source)) {
 		return ""

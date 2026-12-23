@@ -61,6 +61,7 @@ type closedPackageInitPlan struct {
 	units               []closedPackageInitUnit
 	globals             map[*types.Var]bool
 	methodInitializers  map[*ast.CallExpr]*directScalarMethodExpression
+	effectInitializers  map[*ast.CallExpr]*boundedScalarEffectIIFE
 	scalarInitTasks     *checkedScalarInitTasks
 }
 
@@ -103,13 +104,20 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 		return
 	}
 	var explicitImport checkedStartupImportRefusal
-	if plan := c.planExplicitScalarInitObserving(order, tests, literalProfile, &explicitImport); plan != nil {
+	process := c.prepareClosedProcessCommand(tests)
+	if plan := c.planExplicitScalarInitWithProcess(order, tests, literalProfile, &explicitImport, process); plan != nil {
 		c.closedPackageInit = plan
 		for _, unit := range plan.units {
 			e := Emitter{c: c, p: unit.pkg}
 			for _, f := range unit.pkg.Files {
 				e.checkClosedInitSiblingOrder(f)
 			}
+		}
+		if process != nil && !c.installPreparedBorrowedProcessArgv(process, c.installBorrowedProcessIO) {
+			// No initializer plan that consumed a provisional process
+			// import may reach codegen without all native owners installed.
+			c.closedPackageInit = nil
+			fail(closedPackageInitFeature, "checked process startup lost its sealed argv and stream roles")
 		}
 		return
 	}
@@ -263,11 +271,17 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 	if unitRoots > 1 || (tests == unitExamplesMode || stockUnit) && unitRoots != 1 || tests == "omit" && unitRoots != 0 {
 		fail(closedPackageInitFeature, "requires omitted tests or exactly one original same-package unit root")
 	}
-	// Preserve the original pointer or fixture boundary unless an exact
-	// method initializer exercised the closed, single-command value slice.
+	// Keep the old pointer, fixture and method routes identical. The new
+	// scalar-only route admits one exact eager effect, with all remaining
+	// initializer rows independently proved passive.
 	if pointerGlobals == 0 && len(plan.methodInitializers) == 0 &&
 		!(stockUnit && len(plan.globals) == 0 && len(plan.testFixtures) > 0) {
-		fail(closedPackageInitFeature, "requires an actual pointer-valued package variable")
+		if !multi && !stockUnit && tests == "omit" {
+			plan.effectInitializers = checkedClosedScalarEffectInitializers(plan)
+		}
+		if len(plan.effectInitializers) == 0 {
+			fail(closedPackageInitFeature, "requires an actual pointer-valued package variable")
+		}
 	}
 	if panicSite != nil && !stockUnit {
 		if mayCatchPanic || tests != "omit" {
@@ -399,6 +413,19 @@ func (e Emitter) checkClosedInitSiblingOrder(f *ast.File) {
 }
 
 func (e Emitter) checkPackageStateSiblingOrder(f *ast.File, mutable func(*types.Var) bool, feature string) {
+	e.checkPackageStateSiblingOrderWithNative(f, mutable, feature, nil)
+}
+
+// The selected explicit command can recheck an already complete native
+// program without first exposing its pending imports or storage flags.
+func (e Emitter) checkNativeClosedInitSiblingOrder(f *ast.File, init *closedPackageInitPlan, program *nativeBigIntProgram) {
+	e.checkPackageStateSiblingOrderWithNative(f, func(v *types.Var) bool {
+		return v != nil && init != nil && init.globals[v]
+	}, closedPackageInitFeature, program)
+}
+
+func (e Emitter) checkPackageStateSiblingOrderWithNative(f *ast.File, mutable func(*types.Var) bool,
+	feature string, program *nativeBigIntProgram) {
 	reads := map[ast.Expr]ast.Node{}
 	cached := map[ast.Expr]bool{}
 	mutatingRead := func(input ast.Expr) ast.Node {
@@ -436,7 +463,9 @@ func (e Emitter) checkPackageStateSiblingOrder(f *ast.File, mutable func(*types.
 	calls := map[ast.Expr]bool{}
 	seenCall := map[ast.Expr]bool{}
 	check := func(group []ast.Expr) {
-		if len(group) < 2 {
+		if len(group) < 2 || program != nil && e.nativeBigIntStagedScratchGroup(program, group) {
+			// Only the exact emitted outer snapshot group has another order
+			// proof. The normal AST walker still descends into every operand.
 			return
 		}
 		var earlierRead ast.Node
@@ -663,6 +692,8 @@ func (e Emitter) emitClosedPackageInitializer(top *strings.Builder, row checkedP
 		var value string
 		if method := e.c.closedPackageInit.methodInitializers[call]; method != nil {
 			value = e.emitDirectScalarMethodExpression(method)
+		} else if effect := e.c.closedPackageInit.effectInitializers[call]; effect != nil {
+			value = e.emitBoundedScalarEffectIIFE(effect)
 		} else {
 			value = e.eval(row.expression, want)
 		}

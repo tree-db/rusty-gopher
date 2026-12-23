@@ -17,6 +17,7 @@ type jsonV1NumberedSource struct {
 	mode         *ast.CallExpr
 	decode       map[*ast.CallExpr]*types.Var
 	pullClosures map[*ast.FuncLit]*types.Var
+	stdin        bool
 }
 
 func jsonV1NumberedPackageCall(info *types.Info, call *ast.CallExpr, path, name string) *types.Func {
@@ -372,10 +373,14 @@ func (c *Compiler) collectJSONV1NumberedClosedSources() {
 		if c.testOnly[key] || !c.ordinaryAnyPackages[p.Type] || !c.ordinaryAnyCollectionPackages[p.Type] {
 			continue
 		}
+		owned := make(map[*ast.FuncLit]*jsonV1OwnedPull)
+		fields := make(map[*types.Var]bool)
+		vars := make(map[*types.Var]bool)
 		for _, file := range p.Files {
 			if strings.HasSuffix(c.fs.PositionFor(file.Pos(), false).Filename, "_test.go") {
 				continue
 			}
+			var livePlans []*jsonV1NumberedSource
 			for _, decl := range file.Decls {
 				f, _ := decl.(*ast.FuncDecl)
 				if f == nil || f.Body == nil || f.Recv != nil || f.Type.TypeParams != nil || f.Name.Name == "init" {
@@ -383,23 +388,58 @@ func (c *Compiler) collectJSONV1NumberedClosedSources() {
 				}
 				for i := range f.Body.List {
 					plan := planJSONV1NumberedSource(p.Info, f.Body, i)
-					if !jsonV1NumberedClosedMemory(p.Info, plan) || len(plan.pullClosures) != 0 {
+					if plan == nil {
 						continue
 					}
-					if c.jsonV1NumberedSites == nil {
-						c.jsonV1NumberedSites = make(map[*ast.CallExpr]jsonV1NumberedSite)
-					}
-					c.jsonV1NumberedSites[plan.constructor] = jsonV1NumberedSite{plan, jsonV1NumberConstructor}
-					c.jsonV1NumberedSites[plan.mode] = jsonV1NumberedSite{plan, jsonV1NumberMode}
-					for call := range plan.decode {
-						c.jsonV1NumberedSites[call] = jsonV1NumberedSite{plan, jsonV1NumberDecode}
+					local := jsonV1NumberedClosedMemory(p.Info, plan) || jsonV1NumberedClosedTee(p.Info, f.Body, i, plan)
+					if len(plan.pullClosures) != 0 {
+						if !local {
+							continue
+						}
+						ns, fs := planJSONV1OwnedPull(p.Info, f, plan)
+						for n, site := range ns {
+							owned[n], vars[site.name] = site, true
+						}
+						for field := range fs {
+							fields[field] = true
+						}
+					} else if local {
+						c.installJSONV1NumberedSource(plan)
+					} else if jsonV1ExactStdin(p.Info, plan) != nil {
+						livePlans = append(livePlans, plan)
 					}
 				}
+			}
+			c.registerJSONV1StdinFile(p, file, livePlans)
+		}
+		if len(owned) != 0 && validateJSONV1PullFields(p, fields, vars) {
+			if c.jsonV1PullNodes == nil {
+				c.jsonV1PullNodes = make(map[*ast.FuncLit]*jsonV1OwnedPull)
+				c.jsonV1PullVars = make(map[*types.Var]bool)
+				c.jsonV1PullFields = make(map[*types.Var]bool)
+			}
+			for fn, lift := range owned {
+				c.jsonV1PullNodes[fn], c.jsonV1PullVars[lift.name] = lift, true
+				c.installJSONV1NumberedSource(lift.plan)
+			}
+			for field := range fields {
+				c.jsonV1PullFields[field] = true
 			}
 		}
 	}
 	if len(c.jsonV1NumberedSites) != 0 {
 		c.usesPtr, c.usesSlice, c.usesMap, c.usesReaderIO = true, true, true, true
+	}
+}
+
+func (c *Compiler) installJSONV1NumberedSource(plan *jsonV1NumberedSource) {
+	if c.jsonV1NumberedSites == nil {
+		c.jsonV1NumberedSites = make(map[*ast.CallExpr]jsonV1NumberedSite)
+	}
+	c.jsonV1NumberedSites[plan.constructor] = jsonV1NumberedSite{plan, jsonV1NumberConstructor}
+	c.jsonV1NumberedSites[plan.mode] = jsonV1NumberedSite{plan, jsonV1NumberMode}
+	for call := range plan.decode {
+		c.jsonV1NumberedSites[call] = jsonV1NumberedSite{plan, jsonV1NumberDecode}
 	}
 }
 
@@ -415,9 +455,14 @@ func (e Emitter) emitJSONV1NumberedInit(a *ast.AssignStmt) string {
 	if !e.production() || e.genericName != "" {
 		e.reject(a, "planned v1 numbered decoder requires an ordinary local")
 	}
+	if s.source.stdin {
+		return "let " + e.object(s.source.decoder, s.source.decoder.Name()) +
+			" = crate::go_json_v1_stream::NumberedDecoder::new_stdio_numbered();\n"
+	}
 	arg := e.eval(s.source.reader, nil)
+	if e.readerKind(e.p.Info.TypeOf(s.source.reader)) != streamReader { arg = "(" + arg + ").as_reader()" }
 	return "let " + e.object(s.source.decoder, s.source.decoder.Name()) +
-		" = crate::go_json_v1_stream::NumberedDecoder::new_numbered((" + arg + ").as_reader());\n"
+		" = crate::go_json_v1_stream::NumberedDecoder::new_numbered(" + arg + ");\n"
 }
 
 func (e Emitter) emitJSONV1NumberedCall(n *ast.CallExpr) string {

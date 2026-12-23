@@ -33,6 +33,7 @@ type testRootSelection struct {
 // omission uses only these root removals; existing non-root pruning remains
 // available to existing commands without --omit-example-root.
 func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames, omitUnitNames, omitExampleNames []string, listed map[string]GoPackage) {
+	c.unitExamplesSelection = mode == unitExamplesMode
 	rootOnly := len(omitExampleNames) != 0
 	requested := make(map[string]bool, len(exampleNames))
 	selected := map[string]bool{}

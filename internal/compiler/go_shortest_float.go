@@ -20,7 +20,8 @@ var goShortestFloatRust string
 // Rust. The port keeps the two original binary widths, their different
 // cache rounding, and the asymmetric interval at normal powers of two.
 func (c *Compiler) emitGoShortestFloatRuntime() {
-	if !c.usesGoShortestFloat {
+	floatReader := len(c.ordinaryJSONFloat64Calls) != 0
+	if !c.usesGoShortestFloat && !floatReader {
 		return
 	}
 	root := c.heapGoRoot
@@ -48,8 +49,19 @@ func (c *Compiler) emitGoShortestFloatRuntime() {
 		sources["strconv/number.go"] = "dda43e8c91d95f9dea0c46b2fec6637e5520cae099e40c5965dca0e41bbaab9e"
 	}
 	const tab = "internal/strconv/pow10tab.go"
+	checked := make(map[string]string, len(sources)+len(ordinaryJSONFloat64Toolchain))
+	if c.usesGoShortestFloat {
+		for rel, sum := range sources {
+			checked[rel] = sum
+		}
+	}
+	if floatReader {
+		for rel, sum := range ordinaryJSONFloat64Toolchain {
+			checked[rel] = sum
+		}
+	}
 	var tableSource []byte
-	for rel, sum := range sources {
+	for rel, sum := range checked {
 		data, err := os.ReadFile(filepath.Join(root, "src", rel))
 		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != sum {
 			fail("go-shortest-float-profile", "toolchain source differs: "+rel)
@@ -64,15 +76,26 @@ func (c *Compiler) emitGoShortestFloatRuntime() {
 		fail("go-shortest-float-profile", "invalid pinned Dragonbox table")
 	}
 	var rust strings.Builder
-	rust.WriteString(goShortestFloatRust)
+	if c.usesGoShortestFloat {
+		rust.WriteString(goShortestFloatRust)
+	}
 	rust.WriteString("\n// Pinned Go power-of-ten table, decimal exponents -348 through 347.\n")
 	rust.WriteString("const GO_SHORTEST_FLOAT_DBOX_TABLE: [(u64, u64); 696] = [\n")
 	for _, row := range rows {
 		fmt.Fprintf(&rust, "    (%s, %s),\n", row[1], row[2])
 	}
 	rust.WriteString("];\n")
+	if floatReader {
+		rust.WriteString(ordinaryJSONFloat64Rust)
+	}
 	c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], rust.String()...)
 	c.emitGo1263Licenses()
+	if floatReader {
+		c.recordOrdinaryJSONFloat64Profile()
+	}
+	if !c.usesGoShortestFloat {
+		return
+	}
 	scope := "pinned Go Dragonbox shortest decimal for builtin binary32/binary64, with Go default %v layout"
 	if c.usesShortestFixedFloatString {
 		scope += "; fixed shortest binary64 layout for direct strconv.FormatFloat"

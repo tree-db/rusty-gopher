@@ -238,6 +238,12 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if p := e.c.liveUnitStringFixtures; p != nil && p.holders[v] {
+		public := name(v.Name())
+		leaf := "_rg_unit_string_fixture_" + public
+		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n",
+			leaf, e.valueType(t, s), e.eval(s.Values[0], t)), leaf + " as " + public, true
+	}
 	if p := e.c.sealedNominal; p != nil && p.globals[v] != nil {
 		leaf := "_g_sealed_nominal_" + name(v.Name())
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: %s = %s; }\n", leaf, ordinaryAnyRustType, e.eval(p.globals[v], t)), leaf + " as " + name(v.Name()), true
@@ -349,6 +355,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	}
 	if e.nominalMap(t) != nil {
 		e.reject(s, "named package-global maps are not lowered")
+	}
+	if decl, symbol, ok := e.closedLiteralStringDecl(v, s); ok {
+		return decl, symbol, true
 	}
 	if m, ok := t.(*types.Map); ok {
 		if e.privateStaticRecordMap(v, m) {

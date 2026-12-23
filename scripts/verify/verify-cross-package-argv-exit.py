@@ -62,6 +62,42 @@ CASES = {
 }
 
 
+ENV_SOURCES = SOURCES | {WORKER: b"""package worker
+
+import (
+    "fmt"
+    "os"
+)
+
+func Run() int {
+    n := len(os.Args[1:])
+    var seed any = os.Getenv("RG_WITNESS")
+    switch value := seed.(type) {
+    case string:
+        fmt.Println(value, os.Getenv("RG_MISSING"))
+    default:
+        return 90
+    }
+    if os.Getenv("TERM") == "dumb" || os.Getenv("NO_COLOR") != "" {
+        fmt.Println("plain")
+        return n + 1
+    }
+    fmt.Println("default")
+    return n
+}
+"""}
+ENV_CASES = {
+    "missing-and-present-empty": ([b"inspect"], 0, b" \ndefault\n"),
+    "term-dumb-and-raw": ([b"inspect", b""], 2, b"\xff=\xc3\xa9 \nplain\n"),
+    "no-color-with-ordinary-term": ([b"inspect", b"x", b"y"], 3, b"present \nplain\n"),
+}
+ENV_SEEDS = {
+    "missing-and-present-empty": {b"NO_COLOR": b""},
+    "term-dumb-and-raw": {b"TERM": b"dumb", b"RG_WITNESS": b"\xff=\xc3\xa9"},
+    "no-color-with-ordinary-term": {b"TERM": b"xterm", b"NO_COLOR": b"1", b"RG_WITNESS": b"present"},
+}
+
+
 def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
@@ -91,11 +127,11 @@ def literal_runtime(cap, out, work, binary, env, name, argv):
     return (status, *observed)
 
 
-def source_chain(snapshot):
+def source_chain(snapshot, sources, env_witness):
     intro = Path("src/main.rs")
     mans = json.loads(snapshot[("go2rust-manifest.json",)])["files"]
     by_go = {x["go"]: x for x in mans}
-    assert len(mans) == 2 and by_go.keys() == SOURCES.keys()
+    assert len(mans) == 2 and by_go.keys() == sources.keys()
     root = snapshot[intro.parts].decode().splitlines()
     chain, aliases, leaves = [intro], {}, {}
     for name, stem, exported in ((MAIN, "cmd/inspect", "g_main"), (WORKER, "internal/worker", "g_Run")):
@@ -104,7 +140,7 @@ def source_chain(snapshot):
         leaf = Path("src/ported", name).with_suffix(".rs")
         row = by_go[name]
         assert (row["package"], row["role"], row["rust"], row["sha256"]) == (
-            pkg, "production", leaf.as_posix(), digest(SOURCES[name]))
+            pkg, "production", leaf.as_posix(), digest(sources[name]))
         mod = Path("src/groups", group, "mod.rs")
         rel = "../../" + leaf.relative_to("src").as_posix()
         assert root.count(f'#[path="groups/{group}/mod.rs"] pub mod {group};') == 1
@@ -121,12 +157,18 @@ def source_chain(snapshot):
         aliases[(mod.parent / rel).as_posix()] = leaf
     worker_group, body = leaves[WORKER]
     assert body.count(b"crate::go_process_input::args()") == 1
+    assert body.count(b"crate::go_process_input::getenv(") == (4 if env_witness else 0)
     entry_body = leaves[MAIN][1].decode()
     assert entry_body.count(f"let _go_exit_status: i64 = crate::{worker_group}::g_Run();") == 1
     assert entry_body.count("::std::process::exit(_go_exit_status as i32);") == 1
     assert root.count("mod go_process_input;") == 1
     chain.append(Path("src/go_process_input.rs"))
     assert chain[-1].parts in snapshot
+    if env_witness:
+        assert body.count(b"crate::go_closed_any::ScalarAny::Str(crate::go_process_input::getenv(") == 1
+        assert root.count("pub mod go_closed_any;") == 1
+        chain.append(Path("src/go_closed_any.rs"))
+        assert chain[-1].parts in snapshot
     return chain, aliases
 
 
@@ -162,7 +204,11 @@ def main():
     parse = argparse.ArgumentParser(description=__doc__)
     parse.add_argument("--binary", required=True, type=Path)
     parse.add_argument("--evidence", required=True, type=Path)
+    parse.add_argument("--read-process-env", action="store_true",
+                       help="run only the authored controlled native getenv comparison")
     args = parse.parse_args()
+    sources, cases = (ENV_SOURCES, ENV_CASES) if args.read_process_env else (SOURCES, CASES)
+    seeds = ENV_SEEDS if args.read_process_env else {}
     compiler, out = args.binary.absolute(), args.evidence.absolute()
     assert compiler.is_file() and not compiler.is_symlink() and os.access(compiler, os.X_OK)
     out.mkdir(mode=0o700)
@@ -185,9 +231,12 @@ def main():
         assert not os.getenv("GITHUB_SHA") or os.environ["GITHUB_SHA"] == revision
         with compiler.open("rb") as binary:
             sha = hashlib.file_digest(binary, "sha256").hexdigest()
-        write_json(out / "provenance.json", {"scope": "authored generic argv/exit prerequisite only",
+        write_json(out / "provenance.json", {"scope": ("authored controlled process getenv and exit comparison"
+                                                     if args.read_process_env else "authored generic argv/exit prerequisite only"),
                     "actual_gojq": False, "original_tutorial_counts": False, "compiler_commit": revision,
-                    "compiler_tree": tree, "compiler_sha256": sha, "sources": {n: digest(b) for n, b in SOURCES.items()}})
+                    "compiler_tree": tree, "compiler_sha256": sha, "sources": {n: digest(b) for n, b in sources.items()},
+                    "authored_environment_hex": {case: {k.hex(): v.hex() for k, v in items.items()}
+                                                 for case, items in seeds.items()}})
         assert run(["go", "version"], "go-version") == b"go version go1.26.3 linux/amd64\n"
 
         rustroot = Path(os.fsdecode(run(["rustc", "--print", "sysroot"], "rust-sysroot",
@@ -207,10 +256,17 @@ def main():
                 "LANG": "C", "CARGO_BUILD_JOBS": "1", "CARGO_NET_OFFLINE": "true", "CARGO_INCREMENTAL": "0"}
         direct = {"PATH": str(runtime_path), "HOME": str(home), "LANG": "C"}
 
+        def launch_env(name):
+            if not seeds:
+                return direct
+            child = {os.fsencode(k): os.fsencode(v) for k, v in direct.items()}
+            assert not child.keys() & seeds[name].keys()
+            return child | seeds[name]
+
         project, live = work / "go-source", work / "live-rust"
         project.mkdir()
         (project / "go.mod").write_text(f"module {MODULE}\n\ngo 1.26.3\n")
-        for rel, source in SOURCES.items():
+        for rel, source in sources.items():
             p = project / rel
             p.parent.mkdir(exist_ok=True, parents=True)
             p.write_bytes(source)
@@ -218,8 +274,8 @@ def main():
         native = work / "native-witness"
         run(["go", "build", "-trimpath", "-buildvcs=false", "-o", native, "./cmd/inspect"], "go-build", project)
         reference = {}
-        for name, (argv, status, expected) in CASES.items():
-            actual = literal_runtime(cap, out, program_cwd, native, direct, "go-" + name, argv)
+        for name, (argv, status, expected) in cases.items():
+            actual = literal_runtime(cap, out, program_cwd, native, launch_env(name), "go-" + name, argv)
             assert actual == (status, expected, b"")
             reference[name] = actual
         run([compiler, "translate", "--source", project, "--package", "./cmd/inspect", "--tests", "omit",
@@ -229,7 +285,7 @@ def main():
         archive_project(archived, frozen)
         assert read_project(archived) == frozen
         write_json(out / "snapshot.json", {"/".join(parts): digest(data) for parts, data in frozen.items()})
-        chain, aliases = source_chain(frozen)
+        chain, aliases = source_chain(frozen, sources, args.read_process_env)
         native.unlink()
         shutil.rmtree(live)
         shutil.rmtree(project)
@@ -243,8 +299,8 @@ def main():
                           mode + "-build", crate, rust | {"CARGO_TARGET_DIR": str(dest)})
                 exe, dep = checked_link(raw, dest, mode, crate, frozen, chain, aliases)
                 cap.keep(out / (mode + ".rustc-dep-info"), dep)
-                for name, (argv, _, _) in CASES.items():
-                    assert literal_runtime(cap, out, program_cwd, exe, direct, mode + "-" + name, argv) == reference[name]
+                for name, (argv, _, _) in cases.items():
+                    assert literal_runtime(cap, out, program_cwd, exe, launch_env(name), mode + "-" + name, argv) == reference[name]
             finally:
                 assert read_project(crate) == read_project(archived) == frozen
             write_json(out / (mode + "-receipt.json"), {"profile": mode, "runtime_cases": {

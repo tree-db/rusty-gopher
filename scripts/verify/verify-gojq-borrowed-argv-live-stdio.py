@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Qualify actual inherited, unbuffered stdout/stderr, stdin, argv and closed init in one authored program."""
+import argparse
+import json
+import os
+from pathlib import Path
+import runpy
+import selectors
+import re
+import shutil
+import subprocess
+import time
+
+FD = runpy.run_path(str(Path(__file__).resolve().with_name("verify-gojq-v1-use-number-stdin-fd.py")))
+require, run, sha, capture, jwrite = (FD[k] for k in ("require", "run", "sha", "capture", "jwrite"))
+read_project, archive_project, rust_env, linked_binary = (FD[k] for k in (
+    "read_project", "archive_project", "rust_env", "linked_binary"))
+
+MODULE = "module example.invalid/borrowed-process-streams\n\ngo 1.26.3\n".encode()
+ENTRY = "package main\n\nimport (\n\t\"os\"\n\n\t\"example.invalid/borrowed-process-streams/launch\"\n)\n\nfunc main() { os.Exit(launch.Run()) }\n".encode()
+LAUNCH = "package launch\n\nimport (\n\t\"io\"\n\t\"os\"\n)\n\ntype endpoint struct {\n\tinput io.Reader\n\toutput io.Writer\n\tdiagnostic io.Writer\n}\n\nvar prefix string\n\nfunc init() {\n\tprefix = \"out:\"\n}\n\nfunc Run() int {\n\treturn (&endpoint{input: os.Stdin, output: os.Stdout, diagnostic: os.Stderr}).run(os.Args[1:])\n}\n\nfunc (e *endpoint) run(args []string) int {\n\tif len(args) != 1 {\n\t\treturn 2\n\t}\n\tif args[0] != \"check\" {\n\t\treturn 2\n\t}\n\theader := []byte(prefix)\n\tn, err := e.output.Write(header)\n\tif err != nil || n != len(header) {\n\t\treturn 3\n\t}\n\tdiag := []byte(\"err:\")\n\tn, err = e.diagnostic.Write(diag)\n\tif err != nil || n != len(diag) {\n\t\treturn 4\n\t}\n\tbody := make([]byte, 4)\n\tdone := 0\n\tfor done < len(body) {\n\t\tdst := body[done:]\n\t\tn, err = e.input.Read(dst)\n\t\tif err != nil || n <= 0 {\n\t\t\treturn 5\n\t\t}\n\t\tdone += n\n\t}\n\tn, err = e.output.Write(body)\n\tif err != nil || n != len(body) {\n\t\treturn 6\n\t}\n\treturn 0\n}\n".encode()
+PINS = ("0c9315b33139c91f21011cd39c8d48db85b2ef062b54aed541e8708a94655553", "22ac72d46457b9dc16dce928345093ade528b144e0484ec4cad45fcd5c8f1670", "c1baf0b7116c7340cfeebc5f99bd5cc53d2974c606650917d07819d30fbabd9e")
+ROOT = "example.invalid/borrowed-process-streams"
+COMMAND = "cmd/live-stream"
+PREFIX = {"stdout": b"out:", "stderr": b"err:"}
+INPUT = b"data"
+
+
+def direct(exe, cwd, env, proof, label):
+    output = {"stdout": bytearray(), "stderr": bytearray()}
+    pre_feed = None
+    status = None
+    proc = subprocess.Popen([exe, "check"], cwd=cwd, env=env,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    deadline = time.monotonic() + 12
+    try:
+        with selectors.DefaultSelector() as sel:
+            for name in output:
+                stream = getattr(proc, name)
+                os.set_blocking(stream.fileno(), False)
+                sel.register(stream, selectors.EVENT_READ, name)
+            while sel.get_map():
+                if pre_feed is None and all(bytes(output[k]) == PREFIX[k] for k in output):
+                    pre_feed = {k: sha(bytes(v)) for k, v in output.items()}
+                    proc.stdin.write(INPUT)
+                    proc.stdin.close()
+                budget = deadline - time.monotonic()
+                require(budget > 0, "ordinary borrowed process streams did not reach the known phase")
+                events = sel.select(timeout=budget)
+                if not events:
+                    raise RuntimeError("ordinary borrowed process streams did not reach the known phase")
+                for key, _ in events:
+                    available = 4096 - len(output[key.data])
+                    chunk = os.read(key.fileobj.fileno(), min(available + 1, 1024))
+                    if not chunk:
+                        sel.unregister(key.fileobj)
+                    else:
+                        output[key.data] += chunk[:available]
+                        require(len(chunk) <= available, "authored witness exceeded the finite output budget")
+                        if pre_feed is None:
+                            require(PREFIX[key.data].startswith(output[key.data]), "unexpected bytes before stdin")
+            status = proc.wait(timeout=max(0.1, deadline - time.monotonic()))
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=2)
+        if status is None:
+            status = proc.returncode
+        (proof / f"{label}.stdout").write_bytes(output["stdout"])
+        (proof / f"{label}.stderr").write_bytes(output["stderr"])
+        (proof / f"{label}.exit-status").write_text(str(status) + "\n", encoding="ascii")
+        jwrite(proof / f"{label}.phases.json", {
+            "before_feeding_stdin": pre_feed, "stdin_sha256": sha(INPUT), "status": status,
+        })
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            stream.close()
+    require(pre_feed == {k: sha(v) for k, v in PREFIX.items()} and status == 0 and
+            bytes(output["stdout"]) == PREFIX["stdout"] + INPUT and
+            bytes(output["stderr"]) == PREFIX["stderr"],
+            "expected real two independent outputs before sending the single benign stdin frame")
+    return {"pre_feed": pre_feed, "status": status, "stdout_sha256": sha(bytes(output["stdout"])),
+            "stderr_sha256": sha(bytes(output["stderr"]))}
+
+
+def physical(frozen):
+    manifest = json.loads(frozen[("go2rust-manifest.json",)])
+    rows = {x["go"]: x for x in manifest["files"]}
+    names = {COMMAND + "/main.go": (ENTRY, ROOT + "/" + COMMAND),
+             "launch/launch.go": (LAUNCH, ROOT + "/launch")}
+    require(manifest["schema"] == "go2rust-manifest/v1" and len(manifest["files"]) == 2 and
+            set(rows) == set(names) and not manifest.get("test_only_packages"),
+            "exact ordinary authored package inventory missing")
+    entry = Path("src/main.rs")
+    entry_text = frozen[entry.parts]
+    aliases, generated = {}, {}
+    required = {entry.parts}
+    for name, (original, package) in names.items():
+        row = rows[name]
+        leaf = Path("src/ported") / Path(name).with_suffix(".rs")
+        require((row["package"], row["role"], row["rust"], row["sha256"]) ==
+                (package, "production", leaf.as_posix(), sha(original)),
+                "actual input source is not physically mapped")
+        group_name = "p_" + sha(package.encode())[:16]
+        group = Path("src/groups", group_name, "mod.rs")
+        expected_module = f'#[path="groups/{group_name}/mod.rs"] pub mod {group_name};'.encode()
+        require(expected_module in entry_text.splitlines(), "crate did not link mapped package " + package)
+        declare = []
+        for line in frozen[group.parts].decode().splitlines():
+            module = re.fullmatch(r'#\[path="([^"]+)"\] mod f_[a-f0-9]{16};', line)
+            if module and not module[1].startswith("/") and Path(os.path.normpath(group.parent.as_posix() + "/" + module[1])) == leaf:
+                declare.append(module[1])
+        require(len(declare) == 1, "no unique group declaration physically bound to the manifest Rust file")
+        rel = declare[0]
+        aliases[group.parent.as_posix() + "/" + rel] = leaf.parts
+        required.update((group.parts, leaf.parts))
+        generated[name] = frozen[leaf.parts]
+    implementation = generated["launch/launch.go"]
+    for marker in (b"go_live_input_file::numbered_stdin()", b"go_borrowed_process_output::stdout()",
+                   b"go_borrowed_process_output::stderr()", b"go_process_input::args()", b".read(", b".write("):
+        require(marker in implementation, "native live typed slot missing: " + repr(marker))
+    require(b"std::process::exit" in generated[COMMAND + "/main.go"] or b"std::process::exit" in entry_text,
+            "native terminal status missing")
+    required.update(("src", fn) for fn in ("go_io.rs", "go_live_input_file.rs",
+                    "go_borrowed_process_output.rs", "go_error.rs"))
+    return required, aliases
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("compiler", type=Path)
+    p.add_argument("proof", type=Path)
+    p.add_argument("work", type=Path)
+    a = p.parse_args()
+    cli, proof, work = (x.absolute() for x in (a.compiler, a.proof, a.work))
+    require(cli.resolve(strict=True) == cli and cli.is_file() and
+            work.parent == proof.parent and work != proof, "use verified compiler and separate fresh roots")
+    require(tuple(sha(v) for v in (MODULE, ENTRY, LAUNCH)) == PINS, "authored fixture changed")
+    digest = sha(cli.read_bytes())
+    for d in (proof, work):
+        d.mkdir(mode=0o700)
+    for sub in ("tmp", "tools", "run", "empty-path", "cargo-home", "go-source"):
+        (work / sub).mkdir(mode=0o700)
+    go = os.environ | {
+        "GOENV": "off", "GOTOOLCHAIN": "local", "GOWORK": "off", "GOTELEMETRY": "off",
+        "GOFLAGS": "", "GOEXPERIMENT": "", "GOPROXY": "off", "GOSUMDB": "off", "GOVCS": "*:off",
+        "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1", "CGO_ENABLED": "0",
+        "GOTMPDIR": str(work / "tmp"),
+    }
+    provider = go | {"RUSTUP_TOOLCHAIN": "1.93.1"}
+    require(run(["go", "version"], work, go).stdout == b"go version go1.26.3 linux/amd64\n" and
+            run(["rustc", "--version"], work, provider).stdout.startswith(b"rustc 1.93.1 "), "wrong tools")
+    rust, runner = rust_env(work, provider)
+    home = work / "go-source"
+    for name, value in {"go.mod": MODULE, COMMAND + "/main.go": ENTRY, "launch/launch.go": LAUNCH}.items():
+        at = home / name
+        at.parent.mkdir(exist_ok=True, parents=True)
+        at.write_bytes(value)
+        (proof / (name.replace("/", "_") + ".source")).write_bytes(value)
+    go_exe = work / "run" / "go-native"
+    capture(["go", "build", "-p=1", FD["GO_HEAP"], "-o", go_exe, "./" + COMMAND], home, go, proof, "go-build")
+    baseline = direct(go_exe, work / "run", go, proof, "go")
+    out = work / "emitted"
+    capture([cli, "translate", "--source", home, "--package", "./" + COMMAND, "--tests", "omit",
+             "--rust-layout", "legacy", "--postprocess", "none", "--closed-package-init",
+             "--append-profile", FD["HEAP"], "--out", out], home, go, proof, "translate")
+    require((home / (COMMAND + "/main.go")).read_bytes() == ENTRY and
+            (home / "launch/launch.go").read_bytes() == LAUNCH and
+            (home / "go.mod").read_bytes() == MODULE, "original authored bytes changed")
+    frozen = read_project(out)
+    snap = proof / "generated"
+    archive_project(snap, frozen)
+    require(read_project(snap) == frozen, "archived bytes disagree")
+    jwrite(proof / "generated.json", {"/".join(k): sha(v) for k, v in sorted(frozen.items())})
+    chain, aliases = physical(frozen)
+    shutil.rmtree(home)
+    shutil.rmtree(out)
+    go_exe.unlink()
+
+    cargo = work / "tools" / "cargo"
+    require(run([cargo, "--version"], work, rust).stdout.startswith(b"cargo 1.93.1 "), "wrong Cargo")
+    tested = {}
+    for profile in ("debug", "release"):
+        src, target = work / f"{profile}-private", work / f"{profile}-target"
+        archive_project(src, frozen)
+        require(read_project(src) == frozen and read_project(snap) == frozen and not target.exists(),
+                "compile must use fresh sealed evidence")
+        try:
+            flags = ["--release"] if profile == "release" else []
+            log = capture([cargo, "build", "--offline", "--locked", "--message-format=json", *flags],
+                          src, rust | {"CARGO_TARGET_DIR": str(target)}, proof, f"{profile}-build")
+            exe, dep = linked_binary(log, target, profile, src, frozen, chain, aliases)
+            (proof / f"{profile}.rustc-dep-info").write_bytes(dep)
+            live = direct(exe, work / "run", runner, proof, profile)
+            require(live == baseline, "native full-process phase mismatch")
+            tested[profile] = live | {"linked_dep_info_sha256": sha(dep)}
+        finally:
+            require(read_project(src) == frozen and read_project(snap) == frozen,
+                    "compiled or archived project changed")
+            shutil.rmtree(src)
+    require(sha(cli.read_bytes()) == digest, "compiler changed during qualification")
+    receipt = {"scope": "one authored same-process two-package exact native borrowed stdin/out/err and argv example",
+               "compiler": digest, "go_flags": FD["GO_HEAP"], "pins": PINS, "go": baseline, "rust": tested}
+    jwrite(proof / "receipt.json", receipt)
+    print(json.dumps(receipt, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

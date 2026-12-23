@@ -1,0 +1,9 @@
+package labels
+
+var names = []string{"", "Feb", "M\u00e4r", "\xff\x00"}
+
+var rules = map[byte]string{
+	'+': "",
+	'T': "H:M:S",
+	'U': "\u96ea\x00",
+}
