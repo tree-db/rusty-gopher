@@ -56,9 +56,11 @@ func TestPinnedZyedidiaMapsetSharesTheOriginalExpMapBacking(t *testing.T) {
 	goExpMaps := exact("GO2RUST_PINNED_EXP_MAPS_GO", 2279, "fc27cd11d245649b663dddddb3ebc8dfc8ee45d6")
 	const mapsPath = "golang.org/x/exp/maps"
 	const setPath = "github.com/zyedidia/generic/mapset"
+	// The probe's typed ASTs and its emitter use the same actual source
+	// positions, just as the ordinary compiler load does.
+	fs := token.NewFileSet()
 	parse := func(path, file, src string, imports types.Importer) *Package {
 		t.Helper()
-		fs := token.NewFileSet()
 		f, err := parser.ParseFile(fs, file, src, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
@@ -172,7 +174,7 @@ func TestPinnedZyedidiaMapsetSharesTheOriginalExpMapBacking(t *testing.T) {
 	if unit == nil || len(unit.reads) != 3 || !types.Identical(xt.Info.TypeOf(unit.input), types.NewSlice(types.Typ[types.String])) {
 		t.Fatal("the unchanged Of test needs one real variadic header, two Size calls, and its exact membership read")
 	}
-	e := Emitter{c: &Compiler{markerExample: unit.provider}, p: xt, test: true,
+	e := Emitter{c: &Compiler{fs: fs, markerExample: unit.provider}, p: xt, test: true,
 		testHandles:map[*types.Var]bool{unit.active:true}}
 	rust := unit.emitBinding(e, unit.bind)
 	assertMarkerMapOrder(t, rust, "let g_set = crate::", "::g_Of_closed(", "g_tc", ".g_input", ".clone()")
