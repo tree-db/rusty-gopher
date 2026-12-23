@@ -1,0 +1,238 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"slices"
+	"testing"
+)
+
+func typedIRInterfaceCheck(t *testing.T,path,source string)(*types.Package,*types.Info){
+	t.Helper()
+	fs:=token.NewFileSet()
+	file,err:=parser.ParseFile(fs,"program.go",source,0)
+	if err!=nil {t.Fatal(err)}
+	info:=&types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs: map[*ast.Ident]types.Object{},
+		Uses: map[*ast.Ident]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	pkg,err:=(&types.Config{}).Check(path,fs,[]*ast.File{file},info)
+	if err!=nil {t.Fatal(err)}
+	return pkg,info
+}
+
+func TestTypedIRInterfaceNominalBoxAndAssertions(t *testing.T){
+	p,info:=typedIRInterfaceCheck(t,"example/value",`package value
+type I interface { Speak() string }
+type J interface { I; Count(int) int }
+type N int
+func (n N) Speak() string { return "N" }
+func (n N) Count(x int) int { return int(n)+x }
+type M int
+func (m M) Speak() string { return "M" }
+type Bag []int
+func (b Bag) Speak() string { return "Bag" }
+func f(n N) {
+ var i I = n
+ _, _ = i.(N)
+ _, _ = i.(M)
+ _, _ = i.(J)
+ _ = i.Speak
+ _ = I.Speak
+}
+`)
+	q:=newTypedIRInterfacePlanner(&IRProgram{Types:make([]IRType,1)})
+	i,j,n,m:=p.Scope().Lookup("I").Type(),p.Scope().Lookup("J").Type(),p.Scope().Lookup("N").Type(),p.Scope().Lookup("M").Type()
+	first,err:=q.Box(n,i)
+	if err!=nil {t.Fatal(err)}
+	if first.Nil||first.ReuseDynamic||first.Dynamic==nil||!first.Dynamic.Comparable||len(first.Dynamic.Methods)!=2||len(first.Required)!=1{
+		t.Fatalf("wrong dynamic value box: %#v",first)
+	}
+	more,err:=q.Box(n,j)
+	if err!=nil {t.Fatal(err)}
+	if more.Dynamic!=first.Dynamic||len(more.Required)!=2||!slices.Contains(more.Required,first.Required[0]){
+		t.Fatal("same concrete Go type must keep its dynamic method identities")
+	}
+	other,err:=q.Box(m,i)
+	if err!=nil {t.Fatal(err)}
+	if other.Dynamic==first.Dynamic||other.Dynamic.ID==first.Dynamic.ID||other.Required[0]!=first.Required[0]{
+		t.Fatal("same Rust representation is not the same named Go type")
+	}
+	bag,err:=q.Box(p.Scope().Lookup("Bag").Type(),i)
+	if err!=nil||bag.Dynamic.Comparable {t.Fatal("named slice has methods but is uncomparable",err)}
+	nilBox,err:=q.Box(types.Typ[types.UntypedNil],i)
+	if err!=nil||!nilBox.Nil||nilBox.Dynamic!=nil {t.Fatal("untyped nil assignment did not stay a nil interface",err)}
+	ptrBox,err:=q.Box(types.NewPointer(n),i)
+	if err!=nil||ptrBox.Nil||ptrBox.Dynamic==nil||ptrBox.Dynamic==first.Dynamic {
+		t.Fatal("typed nil pointer shape must have its own dynamic type",err)
+	}
+	widen,err:=q.Box(i,types.Universe.Lookup("any").Type())
+	if err!=nil||!widen.ReuseDynamic||widen.Dynamic!=nil||len(widen.Required)!=0{
+		t.Fatal("interface assignment must reuse dynamic payload",err)
+	}
+	if _,err:=q.Box(i,j);err==nil{t.Fatal("an unchecked narrower-to-wider interface assignment was admitted")}
+	a,err:=q.Assert(i,j)
+	if err!=nil||!a.InterfaceTarget||!slices.Equal(a.Required,more.Required){
+		t.Fatal("interface assertion must check the same semantic method set",err)
+	}
+	b,err:=q.Assert(i,n)
+	if err!=nil||b.InterfaceTarget||b.Concrete!=first.Dynamic{
+		t.Fatal("concrete assertion must use the exact original Go dynamic identity",err)
+	}
+	invokes:=0
+	for _,selection:=range info.Selections{
+		call,err:=q.Invoke(selection)
+		if err!=nil{t.Fatal(err)}
+		if call.Method!=first.Required[0]{
+			t.Fatal("method expression and method value must share canonical method identity")
+		}
+		invokes++
+	}
+	if invokes!=2{t.Fatalf("lost physical checked method selections: %d",invokes)}
+}
+
+func TestTypedIRInterfacePromotedPointerReceiver(t *testing.T){
+	p,_:=typedIRInterfaceCheck(t,"example/embedding",`package embedding
+type Mut interface { Add(int) int }
+type Base struct { N int }
+func (b *Base) Add(x int) int { b.N += x; return b.N }
+type EmbeddedPointer struct { *Base }
+type EmbeddedValue struct { Base }
+`)
+	q:=newTypedIRInterfacePlanner(&IRProgram{Types:make([]IRType,1)})
+	mut:=p.Scope().Lookup("Mut").Type()
+	base:=p.Scope().Lookup("Base").Type()
+	ptr,val:=p.Scope().Lookup("EmbeddedPointer").Type(),p.Scope().Lookup("EmbeddedValue").Type()
+	plan,err:=q.Box(ptr,mut)
+	if err!=nil {t.Fatal(err)}
+	if len(plan.Dynamic.Methods)!=1 {t.Fatal("missing promoted pointer-receiver method")}
+	got:=plan.Dynamic.Methods[0]
+	expect:=types.NewMethodSet(ptr).Lookup(nil,"Add")
+	if got.Selection.Obj()!=expect.Obj()||!slices.Equal(got.Index,expect.Index())||
+		len(got.Index)!=2||!types.Identical(got.Receiver,types.NewPointer(base))||
+		got.Indirect!=expect.Indirect() {
+		t.Fatal("embedded field route or actual pointer receiver lost")
+	}
+	if _,err:=q.Box(val,mut);err==nil{t.Fatal("value without required pointer method was admitted")}
+	pointerPlan,err:=q.Box(types.NewPointer(val),mut)
+	if err!=nil||pointerPlan.Dynamic==nil{t.Fatal("actual addressable pointer method set refused",err)}
+}
+
+func TestTypedIRInterfaceUnexportedAndInstantiatedMethods(t *testing.T){
+	a,_:=typedIRInterfaceCheck(t,"example/a",`package a
+type I interface{ hidden() int }
+type T int
+func(t T) hidden() int{return int(t)}
+`)
+	b,_:=typedIRInterfaceCheck(t,"example/b",`package b
+type I interface{ hidden() int }
+type T int
+func(t T) hidden() int{return int(t)}
+`)
+	q:=newTypedIRInterfacePlanner(&IRProgram{Types:make([]IRType,1)})
+	ai,bi:=a.Scope().Lookup("I").Type(),b.Scope().Lookup("I").Type()
+	ap,err:=q.Box(a.Scope().Lookup("T").Type(),ai)
+	if err!=nil {t.Fatal(err)}
+	bp,err:=q.Box(b.Scope().Lookup("T").Type(),bi)
+	if err!=nil {t.Fatal(err)}
+	if ap.Required[0]==bp.Required[0] {t.Fatal("unexported method package identity lost")}
+	if _,err:=q.Box(a.Scope().Lookup("T").Type(),bi);err==nil{
+		t.Fatal("another package's unexported method cannot implement this interface")
+	}
+
+	p,_:=typedIRInterfaceCheck(t,"example/generic",`package generic
+type Getter interface{ Get() int }
+type Holder[T any] struct { X T }
+func(h Holder[T]) Get() T { return h.X }
+type E string
+func(e E) Error() string {return string(e)}
+`)
+	origin:=p.Scope().Lookup("Holder").Type()
+	integer,err:=types.Instantiate(nil,origin,[]types.Type{types.Typ[types.Int]},true)
+	if err!=nil{t.Fatal(err)}
+	str,err:=types.Instantiate(nil,origin,[]types.Type{types.Typ[types.String]},true)
+	if err!=nil{t.Fatal(err)}
+	target:=p.Scope().Lookup("Getter").Type()
+	got,err:=q.Box(integer,target)
+	if err!=nil||got.Dynamic==nil||len(got.Dynamic.Methods)!=1{t.Fatal("selected instantiated method failed",err)}
+	if !types.Identical(got.Dynamic.Methods[0].Signature.Results().At(0).Type(),types.Typ[types.Int]){
+		t.Fatal("selected method signature lost the actual type argument")
+	}
+	if _,err:=q.Box(str,target);err==nil{t.Fatal("different method result type satisfies interface")}
+	builtInError:=types.Universe.Lookup("error").Type()
+	e,err:=q.Box(p.Scope().Lookup("E").Type(),builtInError)
+	if err!=nil||e.Dynamic==nil||len(e.Required)!=1{t.Fatal("builtin error is the ordinary interface",err)}
+}
+
+func TestTypedIRGenericInterfaceUsesActualSelectedSignature(t *testing.T){
+    p,info:=typedIRInterfaceCheck(t,"example/generic_interface",`package generic_interface
+type Reader[T any] interface { Read(T) T }
+type Item[T any] struct { Value T }
+func (i Item[T]) Read(x T) T { return x }
+func inspect(r Reader[int]) { _ = r.Read; _ = Reader[int].Read }
+`)
+    q:=newTypedIRInterfacePlanner(&IRProgram{Types:make([]IRType,1)})
+    ir,err:=types.Instantiate(nil,p.Scope().Lookup("Reader").Type(),[]types.Type{types.Typ[types.Int]},true)
+    if err!=nil{t.Fatal(err)}
+    item,err:=types.Instantiate(nil,p.Scope().Lookup("Item").Type(),[]types.Type{types.Typ[types.Int]},true)
+    if err!=nil{t.Fatal(err)}
+    box,err:=q.Box(item,ir)
+    if err!=nil{t.Fatal(err)}
+    if len(box.Required)!=1||len(box.Dynamic.Methods)!=1||box.Dynamic.Methods[0].ID!=box.Required[0]{
+        t.Fatal("actual generic interface method identity and concrete method set differ")
+    }
+    for _,selection:=range info.Selections{
+        fn,_:=selection.Obj().(*types.Func)
+        if fn==nil{t.Fatal("missing checked method selection")}
+        // The IR may retain only the original abstract method object.
+        // The actual receiver determines the concrete method signature.
+        actual,err:=q.MethodFor(selection.Recv(),fn.Origin())
+        if err!=nil{t.Fatal(err)}
+        if actual.Method!=box.Required[0]||
+            !types.Identical(actual.Signature.Params().At(0).Type(),types.Typ[types.Int])||
+            !types.Identical(actual.Signature.Results().At(0).Type(),types.Typ[types.Int]){
+            t.Fatal("template method origin lost its actual instantiated receiver signature")
+        }
+    }
+}
+
+func TestNativeFmtDomainUsesActualPackedTypedValues(t *testing.T){
+    build:=func(typ types.Type,escaped bool,shared bool)(*typedIRInterfacePlanner,*IRFunction,IRInstr){
+        p:=&IRProgram{Types:make([]IRType,1),Symbols:[]IRSymbol{{},{ID:1,Kind:IRSymbolVar}},symbolIDs:map[types.Object]IRSymbolID{}}
+        q:=newTypedIRInterfacePlanner(p)
+        anyType:=types.Universe.Lookup("any").Type()
+        a:=p.TypeID(anyType);slice:=p.TypeID(types.NewSlice(anyType));ct:=p.TypeID(typ)
+        p.Symbols[1].Type=a
+        f:=&IRFunction{Values:make([]IRValue,1),Places:[]IRPlace{{},{ID:1,Kind:IRPlaceSymbol,Symbol:1,Type:a}},Blocks:make([]IRBlock,2),Locals:[]IRSymbolID{1}}
+        raw:=f.NewValue(ct,IRSpan{})
+        boxed:=f.NewValue(a,IRSpan{})
+        loaded:=f.NewValue(a,IRSpan{})
+        packed:=f.NewValue(slice,IRSpan{})
+        ops:=[]IRInstr{
+            {Op:IRZero,Results:[]IRValueID{raw},Type:ct},
+            {Op:IRBox,Inputs:[]IRValueID{raw},Results:[]IRValueID{boxed},Type:a},
+            {Op:IRStore,Places:[]IRPlaceID{1},Inputs:[]IRValueID{boxed}},
+            {Op:IRLoad,Places:[]IRPlaceID{1},Results:[]IRValueID{loaded},Type:a},
+            {Op:IRComposite,Inputs:[]IRValueID{loaded},Results:[]IRValueID{packed},Type:slice,CompositeKeys:[][]int{{0}},Index:1},
+        }
+        if escaped{f.CapturedCells=[]IRSymbolID{1}}
+        call:=IRInstr{Op:IRCall,Inputs:[]IRValueID{packed}}
+        ops=append(ops,call)
+        if shared{ops=append(ops,call)}
+        f.Blocks[1]=IRBlock{ID:1,Instrs:ops}
+        return q,f,call
+    }
+    plan:=&typedIRStdCallPlan{kind:typedIRStdPrintln}
+    q,f,call:=build(types.Typ[types.Int],false,false)
+    if err:=q.proveNativeFmtDomain(f,call,plan);err!=nil{t.Fatal("ordinary scalar packed from nonescaping typed local",err)}
+    q,f,call=build(types.Typ[types.Float64],false,false)
+    if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("unimplemented dynamic float formatter was emitted")}
+    q,f,call=build(types.Typ[types.Int],true,false)
+    if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("captured mutable dynamic local admitted without actual flow proof")}
+    q,f,call=build(types.Typ[types.Int],false,true)
+    if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("shared variadic slice admitted as a fresh private pack")}
+}

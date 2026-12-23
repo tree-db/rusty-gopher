@@ -7,6 +7,7 @@ package compiler
 import (
 	"fmt"
 	"go/types"
+	"go/token"
 )
 
 type irDefinition struct{ block IRBlockID; index int }
@@ -33,8 +34,8 @@ func verifyTypedIR(p *IRProgram) error {
 	for _,fn:=range p.Functions{
 		if fn==nil||!hasSymbol(fn.Symbol)||!hasFile(fn.File)||!hasPackage(fn.Package)||p.Files[fn.File].Package!=fn.Package||!hasType(fn.Signature)||seen[fn.Symbol]||p.Function(fn.Symbol)!=fn{return fmt.Errorf("invalid function identity")}
 		seen[fn.Symbol]=true
-		for _,s:=range append(append(append([]IRSymbolID(nil),fn.Params...),fn.Results...),fn.Locals...){
-			if !hasSymbol(s)||!hasType(p.Symbols[s].Type){return fmt.Errorf("invalid function storage")}
+		for _,group:=range [][]IRSymbolID{fn.Params,fn.Results,fn.Locals,fn.Captures,fn.CapturedCells}{
+			for _,s:=range group{if !hasSymbol(s)||!hasType(p.Symbols[s].Type){return fmt.Errorf("invalid function storage")}}
 		}
 		if fn.Receiver!=0&&(!hasSymbol(fn.Receiver)||!hasType(p.Symbols[fn.Receiver].Type)){return fmt.Errorf("invalid receiver")}
 		if err:=verifyTypedIRFunction(p,fn);err!=nil{return err}
@@ -52,6 +53,9 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 	hasSymbol:=func(v IRSymbolID)bool{return v!=0&&int(v)<len(p.Symbols)&&p.Symbols[v].ID==v}
 	same:=func(a,b IRTypeID)bool{if a==b{return hasType(a)};return hasType(a)&&hasType(b)&&p.Types[a].Go!=nil&&p.Types[b].Go!=nil&&types.Identical(p.Types[a].Go,p.Types[b].Go)}
 	if !hasBlock(f.Entry){return fail(IRSpan{File:f.File},"invalid entry")}
+	owned:=map[IRSymbolID]bool{}
+	for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,s:=range group{owned[s]=true}}
+	if f.Receiver!=0{owned[f.Receiver]=true}
 	defs:=map[IRValueID]irDefinition{}
 	pred:=map[IRBlockID][]IRBlockID{}
 	for n:=1;n<len(f.Values);n++{v:=f.Values[n];if v.ID!=IRValueID(n)||!hasType(v.Type){return fail(v.Span,"invalid typed value")}}
@@ -62,6 +66,7 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 		switch x.Kind{
 		case IRPlaceSymbol:
 			if !hasSymbol(x.Symbol)||p.Symbols[x.Symbol].Kind!=IRSymbolVar||!same(x.Type,p.Symbols[x.Symbol].Type){return fail(x.Span,"place does not own typed variable")}
+			if !p.Symbols[x.Symbol].Global&&!owned[x.Symbol]{return fail(x.Span,"unowned local or missing explicit capture")}
 		case IRPlaceBlank:
 		case IRPlaceField:
 			if len(x.Field)==0||x.Parent==0&&x.Base==0{return fail(x.Span,"missing field storage")}
@@ -75,7 +80,7 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 	for n:=1;n<len(f.Blocks);n++{
 		b:=f.Blocks[n];if b.ID!=IRBlockID(n){return fail(b.Term.Span,"block identity")}
 		for i,x:=range b.Instrs{
-			if x.Op==IRInvalid||x.Op>IRClear{return fail(x.Span,"invalid operation")}
+			if x.Op==IRInvalid||x.Op>IRIsNil{return fail(x.Span,"invalid operation")}
 			for _,v:=range x.Results{
 				if !hasValue(v){return fail(x.Span,"invalid result")}
 				if _,ok:=defs[v];ok{return fail(x.Span,"duplicate value definition %d",v)}
@@ -132,8 +137,11 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 			if x.Callee!=0{if err:=use(b.ID,index,x.Callee,x.Span);err!=nil{return err}}
 			for _,v:=range x.Places{if err:=placeUse(b.ID,index,v,x.Span);err!=nil{return err}}
 			switch x.Op{
-			case IRLoad:
+			case IRLoad,IRMapLookup:
 				if len(x.Places)!=1||len(x.Results)==0||!same(f.Places[x.Places[0]].Type,f.Values[x.Results[0]].Type){return fail(x.Span,"load type/arity mismatch")}
+			case IRIsNil:
+				if len(x.Inputs)!=1||len(x.Results)!=1||x.Token!=token.EQL&&x.Token!=token.NEQ{return fail(x.Span,"nil comparison arity/operator")}
+				g:=p.Types[f.Values[x.Results[0]].Type].Go;if g==nil{return fail(x.Span,"nil test result type")};bt,ok:=g.Underlying().(*types.Basic);if !ok||bt.Info()&types.IsBoolean==0{return fail(x.Span,"nil test does not produce bool")}
 			case IRStore:
 				if len(x.Places)!=len(x.Inputs){return fail(x.Span,"store arity mismatch")}
 				for j,v:=range x.Places{if f.Places[v].Kind!=IRPlaceBlank&&!same(f.Places[v].Type,f.Values[x.Inputs[j]].Type){return fail(x.Span,"store type mismatch")}}

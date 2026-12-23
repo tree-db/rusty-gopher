@@ -40,6 +40,7 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--package", default=".")
+    parser.add_argument("--append-profile", choices=["go1.26.3-linux-amd64-v1-heap"])
     parser.add_argument("--evidence", type=Path, required=True)
     args = parser.parse_args()
     binary, source, proof = (args.binary.resolve(), args.source.resolve(),
@@ -93,7 +94,9 @@ def main():
         "run": os.environ.get("GITHUB_RUN_ID", "")
     }, indent=2) + "\n")
     native = proof / "native"
-    successful("native-build", [go, "build", "-mod=readonly",
+    oracle = (["-gcflags=all=-d=variablemakethreshold=0"]
+              if args.append_profile else [])
+    successful("native-build", [go, "build", "-mod=readonly", *oracle,
                                 "-trimpath", "-buildvcs=false", "-o", native,
                                 args.package], source, env, proof)
     original = run("native-run", [native], source, env, proof)
@@ -103,7 +106,12 @@ def main():
     successful("translate", [binary, "translate", "--backend", "typed-ir",
                              "--source", source, "--package", args.package,
                              "--tests", "omit", "--postprocess", "none",
-                             "--out", generated], source, env, proof)
+                             "--out", generated,
+                             *(["--append-profile", args.append_profile] if args.append_profile else [])], source, env, proof)
+    if args.append_profile:
+        heap = json.loads((generated / "go2rust-append-profile.json").read_text())
+        if heap["profile"] != args.append_profile or heap["oracle_go_flag"] != oracle[0]:
+            raise RuntimeError("heap profile and actual native oracle disagree")
     receipt = json.loads((generated / "go2rust-typed-ir.json").read_text())
     manifest = json.loads((generated / "go2rust-manifest.json").read_text())
     if (receipt["backend"] != "typed-ir" or receipt["legacy_fallback"] is not False
@@ -130,19 +138,21 @@ def main():
         else:
             raise RuntimeError("this local-module replay cannot independently locate all source counterparts")
     target = proof / "target"
+    binaries = {"native": sha(native)}
     for mode in ("debug", "release"):
         build = [cargo, "build", "--locked", "--offline", "--target-dir", target]
         if mode == "release":
             build.append("--release")
         successful(mode + "-build", build, generated, clean, proof)
         exe = target / mode / "go2rust-output"
+        binaries[mode] = sha(exe)
         dependency = target / mode / "go2rust-output.d"
         if not dependency.is_file():
             raise RuntimeError(f"missing {mode} rustc source dependency receipt")
         dep = dependency.read_bytes()
         (proof / (mode + "-sources.d")).write_bytes(dep)
         for relative in rust_paths:
-            if str(generated / relative).encode() not in dep:
+            if str(generated / relative).replace(" ", "\\ ").encode() not in dep:
                 raise RuntimeError(f"{mode}: source counterpart not linked: {relative}")
         result = run(mode + "-run", [exe], source, clean_run, proof)
         if (result.returncode, result.stdout, result.stderr) != (
@@ -157,7 +167,8 @@ def main():
         "native": original.returncode, "debug": 0, "release": 0,
         "stdout_sha256": hashlib.sha256(original.stdout).hexdigest(),
         "stderr_sha256": hashlib.sha256(original.stderr).hexdigest(),
-        "file_counterparts": len(rust_paths)
+        "file_counterparts": len(rust_paths), "binaries_sha256": binaries,
+        "append_profile": args.append_profile, "oracle_go_flags": oracle
     }, indent=2) + "\n")
 
 
