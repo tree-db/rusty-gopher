@@ -54,6 +54,7 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	stockExternalUnit *stockExternalReadWriterPlan
 	closedProjectedMethods *closedMethodSites
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
@@ -829,12 +830,13 @@ func Run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples] [--test-file NAME_test.go] [--example-root ExampleName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
-	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, or examples (stdout examples only)")
+	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, examples, or one stock external unit")
+	stockExternalRoot := f.String("stock-external-root", "", "one original external test root under --tests stock-external-unit")
 	traceSubtestCompletions := f.Bool("test-subtest-completion-trace", false, "enable opt-in successful-subtest receipts with --tests unit-examples")
 	var testFiles, exampleNames, omittedUnits, omittedExamples []string
 	f.Func("example-root", "select a registered stdout Example, repeat with --tests examples (default: all)", func(s string) error {
@@ -929,6 +931,15 @@ func Run() (exit int) {
 		if (*selector == "" && entryFile == "") || len(testFiles) > 0 {
 			fail("tests-mode", "omit requires --package or --entry-file and no --test-file")
 		}
+	case stockExternalUnitMode:
+		if !*stockStdlib || *selector != "./io" || !looksLikeGoTest(*stockExternalRoot, "Test") ||
+			len(testFiles)+len(exampleNames)+len(omittedUnits)+len(omittedExamples)+len(stockDependencies) != 0 ||
+			*layout != "legacy" || *appendProfile != "" || *testFixtures != "" || *closedInit || *testByteCap ||
+			*closedWindows || *hostTrig || *utcClock || *wallCalendarUTC || *http1Profile != "" ||
+			*traceSubtestCompletions || *stdlibCalls || *officialRundir != "" || *bench != 0 {
+			fail(stockExternalUnitMode, "select one original external io unit with --stock-stdlib --package ./io --stock-external-root TestName")
+		}
+		exampleNames = []string{*stockExternalRoot}
 	case namedStockUnitMode:
 		if !*stockStdlib || *selector == "" || len(testFiles) == 0 || len(stockDependencies) != 0 {
 			fail("tests-mode", "named-unit requires --stock-stdlib, --package, and selected --test-file basenames without --stdlib-dependency")
@@ -942,7 +953,7 @@ func Run() (exit int) {
 			fail("tests-mode", *tests+" requires --package and no --test-file")
 		}
 	default:
-		fail("tests-mode", "expected include, omit, unit, named-unit, unit-examples, or examples")
+		fail("tests-mode", "expected include, omit, unit, named-unit, unit-examples, examples, or stock-external-unit")
 	}
 	if *traceSubtestCompletions && *tests != unitExamplesMode {
 		fail("test-subtest-completion-trace", "requires --tests unit-examples")
@@ -953,7 +964,10 @@ func Run() (exit int) {
 	if len(omittedExamples) != 0 && *tests != unitExamplesMode {
 		fail("test-selection", "--omit-example-root requires --tests unit-examples")
 	}
-	if len(exampleNames) != 0 && *tests != stdoutExamplesMode {
+	if *stockExternalRoot != "" && *tests != stockExternalUnitMode {
+		fail(stockExternalUnitMode, "--stock-external-root requires --tests stock-external-unit")
+	}
+	if len(exampleNames) != 0 && *tests != stdoutExamplesMode && *tests != stockExternalUnitMode {
 		fail("test-selection", "--example-root requires --tests examples")
 	}
 	if *testFixtures != "" && (*selector == "" || *tests == "omit") {
@@ -1103,11 +1117,19 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		pattern, selectedDir = entry.arg, filepath.Dir(entry.path)
 	}
 	explicit := selector != "" || entry != nil
+	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	var externalCache string
+	if tests == stockExternalUnitMode {
+		externalCache = c.prepareStockExternalIOUnit()
+	}
 	var standard *stockSelection
 	if stockStdlib {
-		standard = newStockSelection(root, selector, stockDependencies)
+		if tests == stockExternalUnitMode {
+			standard = newStockSelectionWithDriver(root, selector, stockDependencies, c.stockExternalUnitDriver)
+		} else {
+			standard = newStockSelection(root, selector, stockDependencies)
+		}
 	}
-	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
 	if standard != nil {
 		c.stockArithmetic = standard.arithmetic()
 		c.stockPathReturnReuse = standard.want["path"]
@@ -1126,12 +1148,15 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 			c.parsedByteCapInputs[path] = raw
 		}
 	}
-	// One explicit supported semantics: Go machine ints are 64-bit.
-	arch := exec.Command("go", "env", "GOARCH")
-	arch.Dir = root
-	aa, e := arch.Output()
-	if e != nil || strings.TrimSpace(string(aa)) != "amd64" {
-		fail("platform", "initial target requires Go amd64")
+	// The stock external profile already checked amd64 with its exact offline driver.
+	if tests != stockExternalUnitMode {
+		// One explicit supported semantics: Go machine ints are 64-bit.
+		arch := exec.Command("go", "env", "GOARCH")
+		arch.Dir = root
+		aa, e := arch.Output()
+		if e != nil || strings.TrimSpace(string(aa)) != "amd64" {
+			fail("platform", "initial target requires Go amd64")
+		}
 	}
 	args := []string{"list", "-buildvcs=false", "-deps", "-export", "-json"}
 	if appendProfile != "" {
@@ -1145,6 +1170,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	if selector != "" && includeTests {
 		args = append(args, "-test")
+	}
+	if tests == stockExternalUnitMode {
+		args = append(args, "-pgo=off")
 	}
 	var named *namedStockTests
 	if tests == namedStockUnitMode {
@@ -1168,6 +1196,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if named != nil { cmd.Dir = selectedDir }
 	if c.workspaceOff {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
+	}
+	if tests == stockExternalUnitMode {
+		cmd = c.stockExternalUnitDriver(args...)
 	}
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
@@ -1361,7 +1392,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 			if len(p.CgoFiles)+len(p.SFiles) > 0 {
 				fail("package-surface", p.ImportPath+": cgo and assembly are outside this slice")
 			}
-			if len(p.XTestGoFiles) > 0 && (selector == "" || (tests != "include" && !rootSelectionMode(tests)) || p.Dir != selectedDir || p.Name == "main") {
+			if len(p.XTestGoFiles) > 0 && (selector == "" || (tests != "include" && tests != stockExternalUnitMode && !rootSelectionMode(tests)) || p.Dir != selectedDir || p.Name == "main") {
 				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library in --tests include mode or --tests unit-examples mode or --tests examples mode")
 			}
 			c.stockArithmetic.checkProductionFiles(p)
@@ -1390,6 +1421,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	if len(c.pkgs) == 0 {
 		fail("module", "no Go packages selected")
+	}
+	if tests == stockExternalUnitMode {
+		return c.loadStockExternalIOUnit(primary, listed, exampleNames[0], externalCache)
 	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
 	c.requireMaterializedAliases()
@@ -2255,6 +2289,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	return e.evalAt(x, want, rustConditionStyle{})
 }
 func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) string {
+	if out := e.stockExternalUnitSentinel(x); out != "" {
+		return out
+	}
 	if code := e.localClockExpr(x); code != "" { return code }
 	if code := e.processInputExpr(x, want); code != "" { return code }
 	if code := e.jsonV1OwnedPullValue(x); code != "" { return code }
@@ -6132,7 +6169,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 				args = append(args, name(v.Name())+": "+rust)
 				continue
 			}
-			args = append(args, "mut "+e.c.readableName(v,v.Name())+": "+e.valueType(v.Type(), f))
+			paramType := v.Type()
+			if plan := e.c.stockExternalUnit; plan != nil && plan.pkg == e.p && plan.formal == v {
+				paramType = plan.concrete
+			}
+			args = append(args, "mut "+e.c.readableName(v,v.Name())+": "+e.valueType(paramType, f))
 			if e.slots[v] && scalarPointerElem(types.NewPointer(v.Type())) != nil {
 				id := name(v.Name())
 				fmt.Fprintf(&scalarParamSlots, "let %s = <%s>::new(%s);\n", id, e.valueType(types.NewPointer(v.Type()), f), id)
@@ -7091,6 +7132,12 @@ func (c *Compiler) emit() {
 			}
 			if st := c.stockStringliteSource(abs); st != nil {
 				raw, captured = st, true
+			}
+			if plan := c.stockExternalUnit; plan != nil && plan.pkg == p {
+				raw, captured = plan.inputs[abs]
+				if !captured {
+					c.bad(f.Pos(), stockExternalUnitMode, "selected output lacks its original frozen source")
+				}
 			}
 			if !captured && c.stockArithmetic != nil {
 				raw, captured = c.stockArithmetic.packageSource[abs]

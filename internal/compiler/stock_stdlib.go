@@ -15,12 +15,19 @@ type stockSelection struct {
 }
 
 func newStockSelection(root, selector string, dependencies []string) *stockSelection {
+	return newStockSelectionWithDriver(root, selector, dependencies, func(args ...string) *exec.Cmd {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+		return cmd
+	})
+}
+
+func newStockSelectionWithDriver(root, selector string, dependencies []string, driver func(...string) *exec.Cmd) *stockSelection {
 	if selector == "" || selector == "." {
 		fail("stdlib-graph", "select one stock library directory, e.g. --package ./go/version")
 	}
-	cmd := exec.Command("go", "env", "GOROOT", "GOVERSION")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOWORK=off")
+	cmd := driver("env", "GOROOT", "GOVERSION")
 	out, err := cmd.Output()
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	if err != nil || len(lines) != 2 {
