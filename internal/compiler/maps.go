@@ -1028,6 +1028,18 @@ func (e Emitter) walkMapOrderGroups(root ast.Node, arrayHost func(ast.Expr) ast.
 		case *ast.ValueSpec:
 			test(p, p.Values)
 		case *ast.AssignStmt:
+			if matrix := e.fixedFloatMatrixStoreSite(p); matrix != nil {
+				// This is the address of a direct local value field. The
+				// coordinate checks and backing read occur only at commit.
+				test(p, []ast.Expr{matrix.row, matrix.col, p.Rhs[0]})
+				return true
+			}
+			if p.Tok == token.ASSIGN && len(p.Lhs) == 1 && len(p.Rhs) == 1 {
+				if _, ix, local := e.localFixedMatrixFieldElement(p.Lhs[0]); local != nil {
+					test(p, []ast.Expr{ix.Index, p.Rhs[0]})
+					return true
+				}
+			}
 			if stable := e.mapSliceSelfAppend(p); stable != nil {
 				test(p, stable)
 				return true

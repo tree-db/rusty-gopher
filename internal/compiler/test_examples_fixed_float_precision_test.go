@@ -12,6 +12,10 @@ func TestExampleFixedBinary64PrecisionUsesTheRealFormatCursor(t *testing.T) {
 	if end, ok := e.exampleFixedFloatPrecision(one, 1, types.Typ[types.Float64]); !ok || end != len(one)-1 {
 		t.Fatalf("one fixed float did not consume its real verb: %d, %v", end, ok)
 	}
+	zeroFlagWithoutWidth := "%0.2f"
+	if end, ok := e.exampleFixedFloatPrecision(zeroFlagWithoutWidth, 1, types.Typ[types.Float64]); !ok || end != len(zeroFlagWithoutWidth)-1 {
+		t.Fatalf("fixed float with a zero flag but no width did not consume its real verb: %d, %v", end, ok)
+	}
 	two := "%.2f, %.2f\n"
 	var ends []int
 	for i := range two {
@@ -34,7 +38,7 @@ func TestExampleFixedBinary64PrecisionUsesTheRealFormatCursor(t *testing.T) {
 		{"%.*f", types.Typ[types.Float64]},
 		{"%.33f", types.Typ[types.Float64]},
 		{"%.2x", types.Typ[types.Float64]},
-		{"%0.2f", types.Typ[types.Float64]},
+		{"%05.2f", types.Typ[types.Float64]},
 		{"%.2f", types.Typ[types.Float32]},
 		{"%.2f", types.Typ[types.Int]},
 		{"%.2f", n},

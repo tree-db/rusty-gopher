@@ -89,7 +89,8 @@ translate "$old" "$w/src" "$w/old" >"$w/old.log" 2>&1 || rc=$?
 grep -F 'native legacy Rand local cannot escape, rebind, or use unsupported methods' "$w/old.log" >/dev/null
 translate "$old" "$w/legacy" "$w/legacy-old"
 translate "$new" "$w/legacy" "$w/legacy-new"
-diff -rq "$w/legacy-old" "$w/legacy-new"
+# Compare the two legacy trees in the final custody check, after
+# authenticating the exact top-level notice pair.
 translate "$new" "$w/src" "$w/rust"
 translate "$new" "$w/src" "$w/twin"
 diff -rq "$w/rust" "$w/twin"
@@ -135,10 +136,45 @@ python3 -I -B - "$w" "$evidence" <<'PYTHON'
 from pathlib import Path
 from hashlib import sha256
 import json
+import stat
+import subprocess
 import sys
 if not __debug__:
     raise SystemExit("assertions required")
 d,e=map(Path,sys.argv[1:])
+notice_pins = {
+    "LICENSE-Go": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+    "PATENTS-Go": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
+}
+notice_names = set(notice_pins)
+
+
+def checked_notices(root, required):
+    present = {p.name for p in root.iterdir()} & notice_names
+    assert present == notice_names or (not required and not present), root
+    for name in present:
+        path = root / name
+        metadata = path.lstat()
+        assert stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1, path
+        assert 0 < metadata.st_size < 16 * 1024, path
+        assert sha256(path.read_bytes()).hexdigest() == notice_pins[name], path
+
+
+legacy_old, legacy_new = d / "legacy-old", d / "legacy-new"
+checked_notices(legacy_old, False)
+checked_notices(legacy_new, True)
+# Remove only the two individually checked names at the project root.
+# Retain recursive equality of every other path, including any nested names.
+left = {p.name: p for p in legacy_old.iterdir() if p.name not in notice_names}
+right = {p.name: p for p in legacy_new.iterdir() if p.name not in notice_names}
+assert left.keys() == right.keys()
+for name in sorted(left):
+    old_kind = stat.S_IFMT(left[name].lstat().st_mode)
+    new_kind = stat.S_IFMT(right[name].lstat().st_mode)
+    # A file-vs-directory diff can otherwise compare to a nested basename.
+    assert old_kind == new_kind and old_kind in {stat.S_IFREG, stat.S_IFDIR}, name
+    subprocess.run(["diff", "-rq", "--", left[name], right[name]], check=True)
+
 r=json.loads((e/"REPLAY.json").read_text())
 want=(e/"expected-tape.txt").read_bytes()
 assert len(want.splitlines())==r["rows"]==168
@@ -149,9 +185,14 @@ for phase in ("go","debug","release","mutant"):
 def listing(root):
     return {p.relative_to(root).as_posix():p for p in root.rglob("*")
             if p.is_file() and "target" not in p.relative_to(root).parts}
-archive=listing(e/"generated")
-fresh=listing(d/"rust")
-assert archive.keys()==fresh.keys()==r["generated_fixture_sha256"].keys()
+archive_root, fresh_root = e / "generated", d / "rust"
+checked_notices(archive_root, False)
+checked_notices(fresh_root, True)
+checked_notices(d / "folded-rust", True)
+archive=listing(archive_root)
+fresh=listing(fresh_root)
+assert archive.keys()==r["generated_fixture_sha256"].keys()
+assert archive.keys()-notice_names==fresh.keys()-notice_names
 for path in archive:
     raw=archive[path].read_bytes()
     assert sha256(raw).hexdigest()==r["generated_fixture_sha256"][path]
