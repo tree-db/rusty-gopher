@@ -46,6 +46,18 @@ func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 		return nil
 	}
 	var matches bool
+	if owner.ImportPath == pinnedZyedidiaModule + "/array2d" {
+		if owner.Dir != filepath.Join(c.root, "array2d") {
+			return nil
+		}
+		const source = "array2d/array2d.go"
+		const digest = "4687cac7b04f213d34543027e0f0f7594aece1618569611bab9979f75236a1af"
+		raw := c.parsedOriginalInputs[filepath.Join(c.root, source)]
+		if len(raw) != 5078 || fmt.Sprintf("%x", sha256.Sum256(raw)) != digest {
+			return nil
+		}
+		matches = pinnedZyedidiaProductionMatches([]pinnedZyedidiaFile{{source, owner.ImportPath, "production", digest, 5078}}, c.manifest)
+	}
 	for _, want := range pinnedZyedidiaProductionFiles(owner.ImportPath) {
 		producer := c.pkgs[want.owner]
 		if producer == nil || producer.Type == nil || producer.Type.Path() != want.owner ||
@@ -60,17 +72,6 @@ func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 		if captured && int64(len(raw)) == want.size && fmt.Sprintf("%x", sha256.Sum256(raw)) == want.sha {
 			matches = true
 		}
-	case pinnedZyedidiaModule + "/array2d":
-		if owner.Dir != filepath.Join(c.root, "array2d") {
-			return nil
-		}
-		const source = "array2d/array2d.go"
-		const digest = "4687cac7b04f213d34543027e0f0f7594aece1618569611bab9979f75236a1af"
-		raw := c.parsedOriginalInputs[filepath.Join(c.root, source)]
-		if len(raw) != 5078 || fmt.Sprintf("%x", sha256.Sum256(raw)) != digest {
-			return nil
-		}
-		required = []pinnedZyedidiaFile{{source, owner.ImportPath, "production", digest}}
 	}
 	if !matches {
 		return nil
