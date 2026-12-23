@@ -107,9 +107,13 @@ jobs:
               return rc == 1
           
           
-          def physical_source(commit, path, limit):
+          def physical_source(commit, path, limit, *, allow_absent=False):
               spec = f"{commit}:{path}"
               row = capture("ls-tree", commit, "--", path)
+              # Git must successfully report no entry, not an unreadable
+              # blob, symlink, bad mode, missing commit or read failure.
+              if allow_absent and row == b"":
+                  return None
               if not re.fullmatch(rb"100644 blob [0-9a-f]{40}\t" + re.escape(path.encode("ascii")) + rb"\n", row):
                   raise SystemExit("missing physical checked comparison source")
               size = int(capture("cat-file", "-s", spec))
@@ -121,11 +125,13 @@ jobs:
               return raw
           
           
-          def identity_steps(commit):
+          def identity_steps(commit, *, allow_absent=False):
               # The two directly owned authored steps include the exact
               # verifier hash pin, invocation and custody. Do not schedule
               # this control for unrelated edits elsewhere in the workflow.
-              source = physical_source(commit, WORKFLOW, 128 * 1024)
+              source = physical_source(commit, WORKFLOW, 128 * 1024, allow_absent=allow_absent)
+              if source is None:
+                  return None
               lines = source.splitlines()
               steps = []
               for i, line in enumerate(lines):
@@ -200,8 +206,14 @@ jobs:
               # distinct same-message identity failure as well as the
               # unchanged originals. Ordinary emitter changes still
               # select the existing positives only.
-              identity_workflow_changed = changed(base, head, WORKFLOW) and \
-                  identity_steps(base) != identity_steps(head)
+              identity_workflow_changed = False
+              if changed(base, head, WORKFLOW):
+                  # On first introduction by a same-repo branch, require
+                  # the actual new diagnostic and archive step, then select
+                  # both existing checks. Never allow an absent head.
+                  new_identity = identity_steps(head)
+                  old_identity = identity_steps(base, allow_absent=True)
+                  identity_workflow_changed = old_identity != new_identity
               identity = comparison_changed or identity_workflow_changed or changed(base, head, IDENTITY)
               positive = identity or changed(
                   base, head,
