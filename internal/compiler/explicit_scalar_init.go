@@ -134,7 +134,7 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 			}
 			for _, im := range file.Imports {
 				if !c.closedInitLocalImport(pkg, im) && !c.checkedStartupFloatPredicateImport(pkg, file, im) &&
-					!c.checkedStartupTextErrorImport(pkg, file, im) {
+					!c.checkedStartupTextErrorImport(pkg, file, im) && !c.checkedStartupLexicalSortImport(pkg, file, im) {
 					if c.preparedProcessStartupImport(process, pkg, file, im) {
 						processImports++
 						continue // one exact F or D import; nothing has installed yet

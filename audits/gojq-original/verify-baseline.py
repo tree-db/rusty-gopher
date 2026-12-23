@@ -177,6 +177,23 @@ def translation_result(label, result, output, *, closed_init_library=False):
             "first_diagnostic": stderr.decode("utf-8").splitlines()}
 
 
+def default_translation_attempts(run, compiler, donor, work, *, archive=None):
+    attempts = {}
+    for label, selector, selection in (
+        ("command", "./cmd/gojq", "omit"), ("cli-suite", "./cli", "unit-examples")
+    ):
+        output = work / (label + "-rust")
+        assert not os.path.lexists(output)
+        step = "translate-" + label
+        result = run(step, [
+            compiler, "translate", "--source", donor, "--package", selector, "--tests", selection,
+            "--rust-layout", "legacy", "--postprocess", "none", "--out", output,
+        ], timeout=120, measure_rss=True, archive=archive)
+        attempts[label] = {"selector": selector, "test_mode": selection,
+                           **translation_result(step, result, output)}
+    return attempts
+
+
 def git(root, env, *argv):
     p = subprocess.run(["git", "--no-replace-objects", *argv], cwd=root, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=12, check=False)
@@ -287,6 +304,15 @@ def read_native_owner_receipt(path, want, state):
     assert all(suite[key] == state[key] for key in identities)
     assert suite["complete_cli_suite"] is True and sorted(suite["roots"]) == original_cli["roots"]
     assert len(set(suite["authentic_children_run_and_pass"])) == len(suite["authentic_children_run_and_pass"]) == 816
+    default = receipt["default_translator"]
+    ordinary = read_bounded_receipt(path.absolute().parent / "default-translations" / "default-translations.json",
+                                    default["receipt_sha256"], 64 * 1024)
+    assert all(ordinary[key] == state[key] for key in identities)
+    assert ordinary["profile"] == "ordinary-default" and ordinary["runtime_qualified"] is False
+    assert ordinary["attempts"] == default["attempts"]
+    assert {key: (item["selector"], item["test_mode"]) for key, item in ordinary["attempts"].items()} == {
+        "command": ("./cmd/gojq", "omit"), "cli-suite": ("./cli", "unit-examples")
+    }
     binding = receipt["typed_process_binding"]
     assert binding["native_math_big_owned_frontier"]["state"] == "typed-owner-ledger"
     assert binding["native_phase_preflight"] == NATIVE_READY
@@ -518,6 +544,23 @@ def run_baseline(opt):
                                                 "receipt_sha256": digest(suite / "native-original-cli.json")}
                 assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
 
+            if opt.typed_owner_frontier:
+                # These are ordinary compiler attempts, not explicit-profile
+                # or runtime evidence, even if a default invocation emits.
+                state["phase"] = "actual-default-translator-results"
+                ordinary_archive = evidence / "default-translations"
+                ordinary_archive.mkdir(mode=0o700)
+                attempts = default_translation_attempts(run, compiler, donor, work, archive=ordinary_archive)
+                report = {key: state[key] for key in
+                          ("compiler_commit", "compiler_tree", "compiler_sha256", "donor_commit", "donor_tree")}
+                report.update(profile="ordinary-default", runtime_qualified=False, attempts=attempts)
+                record(ordinary_archive, "default-translations.json", report)
+                state["default_translator"] = {
+                    "attempts": attempts,
+                    "receipt_sha256": digest(ordinary_archive / "default-translations.json"),
+                }
+                assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
+
             if opt.exact_heap_command or opt.typed_owner_frontier:
                 binding = native_ready if native_ready is not None else check_original_process_binding()
                 owner_frontier = binding["native_math_big_owned_frontier"]
@@ -568,20 +611,8 @@ def run_baseline(opt):
                    "native_build_flags": profile_flags, "timing_is_native_baseline_only": True})
 
             state["phase"] = "actual-translator-results"
-            attempts = {}
+            attempts = {} if opt.exact_heap_command else default_translation_attempts(run, compiler, donor, work)
             state["translator"] = attempts
-            baseline_attempts = () if opt.exact_heap_command else (
-                ("command", "./cmd/gojq", "omit"), ("cli-suite", "./cli", "unit-examples"))
-            for label, selector, selection in baseline_attempts:
-                output = work / (label + "-rust")
-                assert not os.path.lexists(output)
-                step = "translate-" + label
-                result = run(step, [
-                    compiler, "translate", "--source", donor, "--package", selector, "--tests", selection,
-                    "--rust-layout", "legacy", "--postprocess", "none", "--out", output,
-                ], timeout=120, measure_rss=True)
-                attempts[label] = {"selector": selector, "test_mode": selection,
-                                   **translation_result(step, result, output)}
             if closed is not None:
                 own_packages = (PKG, PKG + "/cli", PKG + "/cmd/gojq")
                 expected = {(Path(entries[name]["Dir"]) / filename).resolve(strict=True).relative_to(donor).as_posix()
@@ -618,7 +649,7 @@ def main():
     p.add_argument("--exact-heap-command", action="store_true",
                    help="run one actual original-CLI app frontier with a matching heap-built native reference")
     p.add_argument("--typed-owner-frontier", action="store_true",
-                   help="one authenticated original compiler load; stop before any native or Rust command runtime")
+                   help="record the ordinary attempts and one original owner load; stop before a Rust command runtime")
     p.add_argument("--try-whole-command-on-owner-hold", action="store_true")
     p.add_argument("--typed-owner-receipt", type=Path)
     p.add_argument("--typed-owner-receipt-sha256")

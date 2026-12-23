@@ -141,14 +141,29 @@ def qualify(args):
              "compiler_commit": base["compiler_commit"], "compiler_tree": base["compiler_tree"],
              "compiler_sha256": digest(compiler), "phase": "provenance"}
     try:
-        assert base["phase"] == "baseline-complete-not-Rust-qualified"
+        phase = base["phase"]
+        assert phase in {"baseline-complete-not-Rust-qualified", "exact-heap-command-typed-owner-frontier"}
         assert base["compiler_sha256"] == state["compiler_sha256"] == args.compiler_sha256
         if os.environ.get("GITHUB_ACTIONS") == "true":
             assert os.environ["GITHUB_SHA"] == base["compiler_commit"]
         tracked = json.loads((args.baseline.parent / "upstream-tracked.json").read_bytes())
         assert base["donor_commit"] == HELPERS["DONOR"] and base["donor_tree"] == HELPERS["TREE"]
         assert tracked["cli/test.yaml"]["git_blob"] == ORIGINAL_YAML_BLOB
-        native_roots = json.loads((args.baseline.parent / "native-original-cli.json").read_bytes())
+        if phase == "exact-heap-command-typed-owner-frontier":
+            assert base["milestone_runtime_qualified"] is False
+            suite = base["native_original_cli"]
+            assert suite["complete_cli_suite"] is True and suite["children"] == 816
+            assert set(suite["roots"]) == HELPERS["ROOTS"] and len(suite["roots"]) == 3
+            native_roots = HELPERS["read_bounded_receipt"](
+                args.baseline.parent / "native-cli-suite" / "native-original-cli.json",
+                suite["receipt_sha256"], 256 * 1024)
+            assert all(native_roots[key] == base[key] for key in (
+                "compiler_commit", "compiler_tree", "compiler_sha256", "donor_commit", "donor_tree"))
+            assert native_roots["complete_cli_suite"] is True and sorted(native_roots["roots"]) == suite["roots"]
+            assert len(set(native_roots["authentic_children_run_and_pass"])) == len(
+                native_roots["authentic_children_run_and_pass"]) == 816
+        else:
+            native_roots = json.loads((args.baseline.parent / "native-original-cli.json").read_bytes())
         assert native_roots["authentic_children_run_and_pass"].count(ORIGINAL_FORMAT_ERROR) == 1
         state["upstream_format_error_root"] = {
             "name": ORIGINAL_FORMAT_ERROR, "yaml_blob": ORIGINAL_YAML_BLOB,

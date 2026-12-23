@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"strings"
 	"testing"
 )
 
@@ -227,5 +228,98 @@ func sample(r *owner) {
 	}
 	if count != 7 {
 		t.Fatalf("got %d actual original syntax nodes, want seven", count)
+	}
+}
+
+func TestRetainedShortDeclarationDoesNotClaimInlineClosure(t *testing.T) {
+	const source = `package local
+type owner struct{}
+type option func(*owner)
+func twice(x any, xs []any) any { return x }
+func use(seed int) {
+	cb := func(x any, xs []any) any { return seed }
+	inline := func(x int) int { return x+1 }
+	_ = inline(1)
+	_ = cb == nil
+	_ = nil != twice
+}
+`
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "retained.go", source, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
+		Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	const path = "example.invalid/retained-short"
+	pkg, err := new(types.Config).Check(path, fs, []*ast.File{file}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Package{GoPackage: GoPackage{ImportPath: path, Name: pkg.Name()}, Type: pkg, Info: info, Files: []*ast.File{file}}
+	g := &ordinaryRetainedOptionGraph{pkg: p, option: pkg.Scope().Lookup("option").Type().(*types.Named),
+		literals: map[*ast.FuncLit]*ordinaryRetainedLiteral{}}
+	if !g.collectLiteralUses() || len(g.literals) != 1 {
+		t.Fatal("only the short-declared callback may use the retained capture path")
+	}
+	f := file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
+	bind := func(i int) *types.Var {
+		return info.Defs[f.Body.List[i].(*ast.AssignStmt).Lhs[0].(*ast.Ident)].(*types.Var)
+	}
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{path: p},
+		ordinaryRetainedOptions: map[*types.Package]*ordinaryRetainedOptionGraph{pkg: g}}
+	e := Emitter{c: c, p: p}
+	found := e.findClosures(f)
+	if len(found) != 1 || found[bind(0)] != nil || found[bind(1)] == nil {
+		t.Fatal("a stored callback must not borrow the inline path, and the ordinary inline helper must remain")
+	}
+	n := f.Body.List[4].(*ast.AssignStmt).Rhs[0].(*ast.BinaryExpr)
+	if got := e.retainedCallbackNilTest(n); got != "true" {
+		t.Fatalf("the direct checked function item is not nullable: %q", got)
+	}
+	stored := f.Body.List[3].(*ast.AssignStmt).Rhs[0].(*ast.BinaryExpr)
+	if !strings.HasSuffix(e.retainedCallbackNilTest(stored), ").is_none()") {
+		t.Fatal("the stored callback still needs a runtime nil test")
+	}
+}
+
+func TestImportedRetainedOptionNilUsesExactDestination(t *testing.T) {
+	fs := token.NewFileSet()
+	provider, err := parser.ParseFile(fs, "provider.go", `package provider
+type registry struct{}
+type option func(*registry)
+func Absent(v option) bool { return v == nil }
+`, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := new(types.Config).Check("example.invalid/provider", fs, []*ast.File{provider}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := parser.ParseFile(fs, "consumer.go", `package consumer
+import "example.invalid/provider"
+func observe() bool { return provider.Absent(nil) }
+`, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}}
+	consumer, err := (&types.Config{Importer: retainedTestImport{pkg}}).Check("example.invalid/consumer", fs, []*ast.File{src}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Package{Type: consumer, Info: info}
+	o := pkg.Scope().Lookup("option").Type().(*types.Named)
+	g := &ordinaryRetainedOptionGraph{option: o}
+	c := &Compiler{ordinaryRetainedOptions: map[*types.Package]*ordinaryRetainedOptionGraph{pkg: g}}
+	e := Emitter{c: c, p: p}
+	call := src.Decls[1].(*ast.FuncDecl).Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
+	want := info.TypeOf(call.Fun).(*types.Signature).Params().At(0).Type()
+	if c.ordinaryRetainedOptions[consumer] != nil || e.retainedOption(want) != g ||
+		e.emitRetainedCallbackValue(call.Args[0], want) != "None" {
+		t.Fatal("nil must use its actual imported option ABI without a local retained graph")
 	}
 }

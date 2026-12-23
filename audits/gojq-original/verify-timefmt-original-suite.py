@@ -47,7 +47,7 @@ PINS = {
     "timefmt.go": "45bf6ae9031fd3556bcfbc95d881bb6d4506f6c1",
 }
 HELPERS = {
-    "audits/gojq-original/verify-baseline.py": "909d8d1f641af44ae74f45292f41583781f0be12b40fabbbf9a759d8a0df1161",
+    "audits/gojq-original/verify-baseline.py": "a7490032da7026be943240d8864f299eda133e985040b8c5476c2abd4e82b50a",
     "scripts/verify/verify-gbe-original-builtins.py": "7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c",
     "scripts/verify/verify-stock-closed-fixed-location.py": "be2907e835a370e030bb1b4fd7c1839332f36f2761b661d429e77feccb9eb8c1",
     "scripts/verify/verify-stock-slices-index.py": "74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4",

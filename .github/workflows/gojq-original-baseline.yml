@@ -10,6 +10,20 @@ on:
       - 'audits/gojq-original/verify-raw-base64.py'
       - 'audits/gojq-original/raw-base64-positive.go.txt'
       - 'scripts/verify/verify-gojq-borrowed-argv-live-stdio.py'
+      - 'audits/gojq-original/timefmt-v0.1.6.whole-module.json'
+      - 'scripts/verify/verify-gojq-float64-builtins.py'
+      - 'scripts/verify/gojq-float64-builtins-witness.go.txt'
+      - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/verify-gojq-numbered-int64.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/verify-gojq-v1-use-number-stdin-fd.py'
+      - 'scripts/verify/verify-stock-io-string-reader-seek.py'
+      - 'scripts/verify/verify-stock-io-section-reader-copy.py'
+      - 'scripts/verify/scanner/verify.py'
+      - 'scripts/verify/verify-buffruneio-original.py'
+      - 'scripts/verify/verify-stock-io-tee-reader.py'
       - 'internal/compiler/**'
       - 'cli.go'
       - 'go.mod'
@@ -32,7 +46,11 @@ on:
   workflow_dispatch:
     inputs:
       integrated_closed_init:
-        description: Try explicit closed-package initialization on the unchanged real command
+        description: Replay the exact scoped owner preflight and unchanged command trial
+        type: boolean
+        default: false
+      legacy_closed_init_frontier:
+        description: Run the earlier broad explicit initialization frontier instead
         type: boolean
         default: false
 permissions:
@@ -57,6 +75,12 @@ jobs:
       }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      GOJQ_OWNER_PREFLIGHT: >-
+        ${{ (github.event_name == 'workflow_dispatch' && inputs.integrated_closed_init) ||
+            (github.event_name == 'pull_request' &&
+             github.event.pull_request.head.repo.full_name == github.repository &&
+             github.event.pull_request.head.ref == 'coverage/gojq-integrated-closed-init') }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -91,9 +115,9 @@ jobs:
           "${timing[@]}" go build -p=2 -trimpath -buildvcs=false -o "$bin" .
           sum="$(sha256sum "$bin" | cut -d ' ' -f 1)"
           printf 'sha256=%s\n' "$sum" >> "$GITHUB_OUTPUT"
-      - name: Install pinned Rust for the optional integrated actual command and Base64 witness
+      - name: Install pinned Rust for the separate legacy explicit initialization frontier
         id: integrated_rust
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.integrated_closed_init }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.legacy_closed_init_frontier && !inputs.integrated_closed_init }}
         timeout-minutes: 4
         shell: bash
         run: |
@@ -101,33 +125,33 @@ jobs:
           rustup toolchain install 1.93.1 --profile minimal --no-self-update
           rust_bin="$(dirname "$(rustup which --toolchain 1.93.1 rustc)")"
           printf 'bin=%s\n' "$rust_bin" >> "$GITHUB_OUTPUT"
-      - name: Replay untouched native CLI suite before the original translator or owner gate
+      - name: Replay untouched native CLI, ordinary translations, and the selected owner preflight
         id: baseline
         shell: bash
         timeout-minutes: 12
         env:
           COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
-          INTEGRATED: ${{ steps.integrated_rust.outcome == 'success' }}
-          INTEGRATED_RUST_BIN: ${{ steps.integrated_rust.outputs.bin }}
-          SCOPED_OWNER_PR: >-
-            ${{ github.event_name == 'pull_request' &&
-                github.event.pull_request.head.repo.full_name == github.repository &&
-                github.event.pull_request.head.ref == 'coverage/gojq-integrated-closed-init' }}
+          LEGACY_FRONTIER: ${{ github.event_name == 'workflow_dispatch' && inputs.legacy_closed_init_frontier }}
+          LEGACY_RUST_BIN: ${{ steps.integrated_rust.outputs.bin }}
         run: |
           set -euo pipefail
           extra=()
-          if [[ "$SCOPED_OWNER_PR" == "true" ]]; then
+          if [[ "$GOJQ_OWNER_PREFLIGHT" == "true" ]]; then
+            if [[ "$LEGACY_FRONTIER" == "true" ]]; then
+              printf '%s\n' 'Select either integrated_closed_init or legacy_closed_init_frontier, not both.' >&2
+              exit 2
+            fi
             extra=(--closed-package-frontier --prove-native-process-binding --typed-owner-frontier --try-whole-command-on-owner-hold)
-          elif [[ "$INTEGRATED" == "true" ]]; then
-            test -n "$INTEGRATED_RUST_BIN"
-            extra=(--closed-package-frontier --prove-native-process-binding --rust-bin "$INTEGRATED_RUST_BIN")
+          elif [[ "$LEGACY_FRONTIER" == "true" ]]; then
+            test -n "$LEGACY_RUST_BIN"
+            extra=(--closed-package-frontier --prove-native-process-binding --rust-bin "$LEGACY_RUST_BIN")
           fi
           python3 -IB audits/gojq-original/verify-baseline.py \
             --donor "$GITHUB_WORKSPACE/.ci-inputs/gojq-v0.12.17" \
             --compiler "$RUNNER_TEMP/gojq-baseline-compiler" \
             --compiler-sha256 "$COMPILER_SHA256" \
             --evidence "$RUNNER_TEMP/gojq-original-baseline/proof" "${extra[@]}"
-          if [[ "$SCOPED_OWNER_PR" == "true" ]]; then
+          if [[ "$GOJQ_OWNER_PREFLIGHT" == "true" ]]; then
             python3 -IB - "$RUNNER_TEMP/gojq-original-baseline/proof/baseline.json" <<'PY' >> "$GITHUB_OUTPUT"
           from hashlib import sha256
           from pathlib import Path
@@ -145,6 +169,10 @@ jobs:
           assert len(suite["roots"]) == 3 and set(suite["roots"]) == {
               "TestCliRun", "TestGetLineByOffset", "TestGetLineByLine"
           }
+          default = row["default_translator"]["attempts"]
+          assert {key: (item["selector"], item["test_mode"]) for key, item in default.items()} == {
+              "command": ("./cmd/gojq", "omit"), "cli-suite": ("./cli", "unit-examples")
+          }
           ready = row["native_trial_ready"]
           assert type(ready) is bool and row["milestone_runtime_qualified"] is False
           print("native_ready=" + ("true" if ready else "false"))
@@ -154,9 +182,7 @@ jobs:
       - name: Archive the untouched Go CLI suite even if the owner gate rejects
         if: >-
           ${{ !cancelled() && (steps.baseline.outcome == 'success' || steps.baseline.outcome == 'failure') &&
-             github.event_name == 'pull_request' &&
-             github.event.pull_request.head.repo.full_name == github.repository &&
-             github.event.pull_request.head.ref == 'coverage/gojq-integrated-closed-init' }}
+             env.GOJQ_OWNER_PREFLIGHT == 'true' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: original-gojq-native-cli-suite-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
@@ -165,6 +191,19 @@ jobs:
             ${{ runner.temp }}/gojq-original-baseline/proof/native-cli-suite/go-cli-tests.stdout
             ${{ runner.temp }}/gojq-original-baseline/proof/native-cli-suite/go-cli-tests.stderr
             ${{ runner.temp }}/gojq-original-baseline/proof/native-cli-suite/go-cli-tests.receipt.json
+          if-no-files-found: warn
+          retention-days: 10
+      - name: Archive ordinary translation attempts separately from the explicit command
+        if: >-
+          ${{ !cancelled() && (steps.baseline.outcome == 'success' || steps.baseline.outcome == 'failure') &&
+             env.GOJQ_OWNER_PREFLIGHT == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-gojq-default-translations-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/gojq-original-baseline/proof/default-translations/default-translations.json
+            ${{ runner.temp }}/gojq-original-baseline/proof/default-translations/translate-command.*
+            ${{ runner.temp }}/gojq-original-baseline/proof/default-translations/translate-cli-suite.*
           if-no-files-found: warn
           retention-days: 10
       - name: Archive bounded baseline receipts, never executable or module cache
@@ -305,9 +344,7 @@ jobs:
           ${{
             !cancelled() && steps.compiler.outcome == 'success' &&
             steps.native_backend.outcome == 'skipped' &&
-            github.event_name == 'pull_request' &&
-            github.event.pull_request.head.repo.full_name == github.repository &&
-            github.event.pull_request.head.ref == 'coverage/gojq-integrated-closed-init'
+            env.GOJQ_OWNER_PREFLIGHT == 'true'
           }}
         timeout-minutes: 4
         shell: bash
@@ -377,9 +414,7 @@ jobs:
           ${{ 
             !cancelled() && steps.compiler.outcome == 'success' &&
             (steps.native_backend.outcome == 'success' || steps.authored_native_rust.outcome == 'success') &&
-            github.event_name == 'pull_request' &&
-            github.event.pull_request.head.repo.full_name == github.repository &&
-            github.event.pull_request.head.ref == 'coverage/gojq-integrated-closed-init'
+            env.GOJQ_OWNER_PREFLIGHT == 'true'
           }}
         timeout-minutes: 4
         shell: bash

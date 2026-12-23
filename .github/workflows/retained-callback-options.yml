@@ -4,18 +4,63 @@ on:
   pull_request:
     paths:
       - 'internal/compiler/**'
+      - '.github/workflows/retained-callback-options.yml'
+      - '.github/actions/toolchain/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/retained-callback-options-main.go.txt'
       - 'scripts/verify/retained-callback-options-witness.go.txt'
       - 'scripts/verify/verify-retained-callback-options.py'
       - 'scripts/verify/verify-gojq-numbered-int64.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/scanner/verify.py'
+  push:
+    branches: [main]
+    paths:
+      - 'internal/compiler/ordinary_retained_callback_table.go'
+      - 'internal/compiler/ordinary_retained_option_emission.go'
+      - 'internal/compiler/ordinary_closed_any.go'
+      - 'internal/compiler/ordinary_any_collections.go'
+      - 'internal/compiler/closures.go'
+      - 'internal/compiler/maps.go'
+      - 'internal/compiler/variadic.go'
+      - 'internal/compiler/main.go'
       - '.github/workflows/retained-callback-options.yml'
+      - '.github/actions/toolchain/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/retained-callback-options-main.go.txt'
+      - 'scripts/verify/retained-callback-options-witness.go.txt'
+      - 'scripts/verify/verify-retained-callback-options.py'
+      - 'scripts/verify/verify-gojq-numbered-int64.py'
+      - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/scanner/verify.py'
 
 permissions:
   contents: read
 
+concurrency:
+  group: retained-callback-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   authored:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'coverage/gojq-retained-callback-options' }}
+    if: >-
+      ${{
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         (github.head_ref == 'coverage/gojq-retained-callback-options' ||
+          github.head_ref == 'coverage/gojq-retained-callback-options-followup'))
+      }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -47,8 +92,9 @@ jobs:
           compiler="$RUNNER_TEMP/retained-callback-go2rust"
           [[ -f "$compiler" && ! -L "$compiler" && -x "$compiler" && "$(stat -c '%h' -- "$compiler")" = 1 ]]
           cat >"$out/HELPERS.sha256" <<'PINS'
-          1e093f284f839ef8b1b00736bc1c06ad20ddeb72f2e5c5fd5c9bbd7ef98e6459  scripts/verify/verify-retained-callback-options.py
-          346b2bb375d17f8c45952a1627c5d9150926cb0bce5f6bda22ee40ac5894a53e  scripts/verify/retained-callback-options-witness.go.txt
+          23bdf74925f5cba9c6032de915bcbcb148933164633271a77e17a26c84fb446c  scripts/verify/verify-retained-callback-options.py
+          7401806015b20cde80d2e812b441ae0513713bc94f7b71bf0c0ebe45ef76dc9b  scripts/verify/retained-callback-options-main.go.txt
+          d6009a5ea5cee58bcb4727f38ea456d336f5fee242226fe7decb1267d56a23ed  scripts/verify/retained-callback-options-witness.go.txt
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           bdd17f761e25d12c3bc9305d9b29dd8c783c88fd0a259525da318998d1a9a125  scripts/verify/verify-gojq-numbered-int64.py
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py

@@ -373,11 +373,16 @@ func (e Emitter) emitRetainedCallbackValue(x ast.Expr, want types.Type) string {
 	isOption := e.retainedOption(want) != nil
 	isCallback := e.retainedCallback(want)
 	isStrings := e.ownedEnvCallbackType(want)
-	if !isOption && !isCallback && !isStrings || q == nil {
+	if !isOption && !isCallback && !isStrings || q == nil && !isOption {
 		return ""
 	}
+	// A named option's destination already determines its nullable ABI,
+	// even when the caller does not own a local retained graph.
 	if e.nilLiteral(x) {
 		return "None"
+	}
+	if q == nil {
+		return "" // non-nil literals still need the caller's exact ownership plan
 	}
 	rust := ordinaryRetainedCallbackRustType
 	if isOption {
@@ -472,6 +477,33 @@ func (e Emitter) invokeRetainedCallback(n *ast.CallExpr) string {
 	return b.String()
 }
 
+// A reference to a checked package function has no receiver or other
+// evaluated operand. It is never nil, unlike a variable, field or call
+// result of the same signature. Do not fold a method value or expression.
+func (e Emitter) retainedDirectFunctionItem(x ast.Expr) bool {
+	info := e.p.Info
+	var f *types.Func
+	switch value := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		f, _ = info.Uses[value].(*types.Func)
+	case *ast.SelectorExpr:
+		if info.Selections[value] != nil {
+			return false
+		}
+		host, _ := ast.Unparen(value.X).(*ast.Ident)
+		binding, _ := info.Uses[host].(*types.PkgName)
+		f, _ = info.Uses[value.Sel].(*types.Func)
+		if binding == nil || f == nil || binding.Imported() != f.Pkg() {
+			return false
+		}
+	}
+	if f == nil || f.Pkg() == nil || f.Parent() != f.Pkg().Scope() {
+		return false
+	}
+	owner := e.c.pkgs[f.Pkg().Path()]
+	return owner != nil && owner.Type == f.Pkg() && owner.Type.Scope().Lookup(f.Name()) == f
+}
+
 func (e Emitter) retainedCallbackNilTest(n *ast.BinaryExpr) string {
 	left, right := n.X, n.Y
 	if e.nilLiteral(left) {
@@ -481,6 +513,9 @@ func (e Emitter) retainedCallbackNilTest(n *ast.BinaryExpr) string {
 	if !e.nilLiteral(right) || !e.retainedCallback(typ) && e.retainedOption(typ) == nil ||
 		n.Op != token.EQL && n.Op != token.NEQ {
 		return ""
+	}
+	if e.retainedDirectFunctionItem(left) {
+		return strconv.FormatBool(n.Op == token.NEQ)
 	}
 	method := "is_none"
 	if n.Op == token.NEQ {
