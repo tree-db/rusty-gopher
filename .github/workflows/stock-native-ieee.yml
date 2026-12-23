@@ -34,7 +34,7 @@ concurrency:
 jobs:
   original-stock-binary64:
     name: Optional / original stock binary64
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-binary64' || github.head_ref == 'coverage/qualify-original-stock-trig') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_binary64) }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-binary64' || (github.head_ref == 'coverage/qualify-original-stock-trig' || github.head_ref == 'coverage/qualify-original-stock-trig-next')) && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_binary64) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -156,9 +156,9 @@ jobs:
           path: ${{ runner.temp }}/original-stock-binary64-artifact
           if-no-files-found: error
           retention-days: 14
-      - name: Replay three unchanged stock trig Examples and raw binary64 grid
+      - name: Replay eight unchanged stock trig Examples and raw binary64 grid
         id: replay_trig
-        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-trig' && github.event.pull_request.head.repo.full_name == github.repository }}
+        if: ${{ github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-trig' || github.head_ref == 'coverage/qualify-original-stock-trig-next') && github.event.pull_request.head.repo.full_name == github.repository }}
         timeout-minutes: 16
         shell: bash
         env:
@@ -180,13 +180,13 @@ jobs:
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun=%s\nattempt=%s\n' \
             "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
           cat >"$archive/HELPERS.sha256" <<'PINS'
-          c10b003569207c3f3d2046dc7b4f98d569380c64bec3e6c281e863209d90f845  scripts/verify/stock-trig-bits.go.txt
-          dc93fae64fab5127975a26b8b17e704d33d80e0ded0eb517b563b7f97c797ad9  scripts/verify/stock-trig-bits.rs.txt
+          d92c5d293e29d934b8a6131a0544af643a1399abd5503e697a32259aa1486510  scripts/verify/stock-trig-bits.go.txt
+          cade0952b47ccfa7d97926987959bb15ab0a28317f7bebdf1aa9e40e81fe9c18  scripts/verify/stock-trig-bits.rs.txt
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           081928903d81bf018e879a05122fb844a7ae60fa6f9607bf1502afd515385fc8  scripts/verify/verify-stock-sort-ints-example.py
-          0c0db51d770fee56896d0651048b105d700d768b50d71da7553eb074891e1321  scripts/verify/verify-stock-trig-original-examples.py
+          8166fcf94a68b887e9bd9be7dc7a2673f1dc1f86129907ef16ab1582dba63828  scripts/verify/verify-stock-trig-original-examples.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS
           while read -r hash path; do

@@ -28,10 +28,18 @@ type stockExternalMathPlan struct {
 	signbits  map[*ast.CallExpr]bool
 	powers    map[*ast.CallExpr]string
 	inputs    map[string][]byte
+	initOrdinals map[ast.Expr]int // held only during the full eager-effect census
 }
 
+type externalMathScopeError struct {
+	pos token.Pos
+	reason string
+}
+
+func (d externalMathScopeError) Error() string { return d.reason }
+
 func externalMathError(n ast.Node, reason string) error {
-	return fmt.Errorf("external binary64 unit at token %d: %s", n.Pos(), reason)
+	return externalMathScopeError{pos: n.Pos(), reason: reason}
 }
 
 // Prove the retained typed graph before pruning the compiled stock test AST.
@@ -98,13 +106,18 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 			}
 		}
 	}
+	out.initOrdinals = make(map[ast.Expr]int, len(p.Info.InitOrder))
+	for i, init := range p.Info.InitOrder {
+		out.initOrdinals[init.Rhs] = i + 1
+	}
 	for _, s := range initializers {
 		for _, x := range s.Values {
-			if !out.inertInitializer(x, vars, true, 32) {
+			if !out.inertInitializer(x, vars, true, 32, out.initOrdinals[x]) {
 				return nil, externalMathError(x, "unproved eager initializer even outside the selected root")
 			}
 		}
 	}
+	out.initOrdinals = nil
 
 	// This AST is immutable up to the single post-proof pruning transaction.
 	// The same lexical index proves ownership, stable scalar reads and guards.
@@ -397,7 +410,7 @@ func externalMathStableSignbit(sp *nativeIEEESignProof, call *ast.CallExpr) bool
 	return false
 }
 
-func (q *stockExternalMathPlan) inertInitializer(x ast.Expr, vars map[*types.Var]*ast.ValueSpec, discard bool, budget int) bool {
+func (q *stockExternalMathPlan) inertInitializer(x ast.Expr, vars map[*types.Var]*ast.ValueSpec, discard bool, budget, readerOrdinal int) bool {
 	if x == nil || budget <= 0 {
 		return false
 	}
@@ -406,14 +419,20 @@ func (q *stockExternalMathPlan) inertInitializer(x ast.Expr, vars map[*types.Var
 	if p.Info.Types[x].Value != nil {
 		return true
 	}
-	sub := func(y ast.Expr) bool { return q.inertInitializer(y, vars, discard, budget-1) }
+	sub := func(y ast.Expr) bool { return q.inertInitializer(y, vars, discard, budget-1, readerOrdinal) }
 	switch n := x.(type) {
 	case *ast.Ident:
 		o := p.Info.Uses[n]
 		_, isFunc := o.(*types.Func)
 		// Forming an opaque function value never invokes it.
-		return discard && (o == types.Universe.Lookup("nil") ||
-			isFunc && o.Pkg() == q.stock && q.stock.Scope().Lookup(o.Name()) == o)
+		if !discard {
+			return false
+		}
+		if v, ok := o.(*types.Var); ok {
+			return q.inertOmittedFloatBitsRead(v, vars, readerOrdinal)
+		}
+		return o == types.Universe.Lookup("nil") ||
+			isFunc && o.Pkg() == q.stock && q.stock.Scope().Lookup(o.Name()) == o
 	case *ast.UnaryExpr:
 		switch n.Op {
 		case token.ADD, token.SUB, token.XOR, token.NOT:
@@ -514,6 +533,31 @@ func (q *stockExternalMathPlan) inertInitializer(x ast.Expr, vars map[*types.Var
 	return false
 }
 
+// Reading a previously initialized private binary64 scalar contributes no
+// effect to an omitted initializer when the scalar's exact canonical bitcast
+// is itself inert. No storage, alias or bit-observation support follows for
+// a live table or selected test function.
+func (q *stockExternalMathPlan) inertOmittedFloatBitsRead(v *types.Var, vars map[*types.Var]*ast.ValueSpec, readerOrdinal int) bool {
+	s := vars[v]
+	if s == nil || v.Pkg() != q.pkg.Type || v.Parent() != q.pkg.Type.Scope() || v.Exported() ||
+		!types.Identical(v.Type(), types.Typ[types.Float64]) ||
+		len(s.Names) != 1 || len(s.Values) != 1 || q.pkg.Info.Defs[s.Names[0]] != v {
+		return false
+	}
+	before := q.initOrdinals[s.Values[0]]
+	if before == 0 || before >= readerOrdinal {
+		return false
+	}
+	n, _ := ast.Unparen(s.Values[0]).(*ast.CallExpr)
+	if n == nil || len(n.Args) != 1 {
+		return false
+	}
+	f := externalCanonicalMathCall(q.pkg, q.stock, n)
+	return f != nil && f.Name() == "Float64frombits" &&
+		externalMathGoSignature(f, []types.BasicKind{types.Uint64}, types.Float64) &&
+		q.pkg.Info.Types[n.Args[0]].Value != nil
+}
+
 func (q *stockExternalMathPlan) scalarTable(v *types.Var, s *ast.ValueSpec, vars map[*types.Var]*ast.ValueSpec) *externalMathTable {
 	if len(s.Names) != 1 || len(s.Values) != 1 {
 		return nil
@@ -543,7 +587,7 @@ func (q *stockExternalMathPlan) scalarTable(v *types.Var, s *ast.ValueSpec, vars
 		return nil
 	}
 	for _, x := range lit.Elts {
-		if _, keyed := x.(*ast.KeyValueExpr); keyed || !q.inertInitializer(x, vars, false, 32) {
+		if _, keyed := x.(*ast.KeyValueExpr); keyed || !q.inertInitializer(x, vars, false, 32, 0) {
 			return nil
 		}
 	}

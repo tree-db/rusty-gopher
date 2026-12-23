@@ -19,6 +19,8 @@ import (
 var bases = [][2]float64{{1, 2}, {Copysign(0,-1), 3}, {Nextafter(1, 2), Inf(-1)}}
 var expected = []float64{1, Copysign(0,-1), NaN()}
 var unused = append(expected, 3)
+var omittedFloatBits = Float64frombits(0xfff8000000000000)
+var omittedPairs = [][2]float64{{omittedFloatBits, NaN()}}
 var unusedItem = Pow
 func alike(x, y float64) bool {
 	switch {
@@ -94,6 +96,8 @@ func TestRoot(t *testing.T) {
 		{"write", "for i:=0;", "bases[0][0]=5; for i:=0;"},
 		{"row-alias", "for i:=0;", "_=bases[0][:]; for i:=0;"},
 		{"unproved-sign", "return false", "return Signbit(x)"},
+		{"live-bitcast-global-read", "bases = [][2]float64{{1, 2}", "bases = [][2]float64{{omittedFloatBits, 2}"},
+		{"unproved-global-read", "var omittedFloatBits = Float64frombits(0xfff8000000000000)", "var omittedFloatBits = warm()\nfunc warm() float64 { return 1 }"},
 		{"fallthrough", "return true", "fallthrough"},
 		{"eager-external-call", "var unusedItem = Pow", "var unusedItem = hidden()\nfunc hidden() int { return 1 }"},
 	} {

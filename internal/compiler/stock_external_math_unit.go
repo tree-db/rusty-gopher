@@ -148,6 +148,14 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		fail(stockExternalUnitMode, "unknown original external stock math unit")
 	}
 	m, err := c.planStockExternalMath(q, stock, root)
+	if d, ok := err.(externalMathScopeError); ok {
+		at := c.fs.PositionFor(d.pos, false)
+		path, relErr := filepath.Rel(c.root, at.Filename)
+		if relErr != nil || !filepath.IsLocal(path) {
+			fail(stockExternalUnitMode, d.reason)
+		}
+		panic(Reject{stockExternalUnitMode, filepath.ToSlash(path), at.Line, at.Column, d.reason})
+	}
 	if err != nil {
 		fail(stockExternalUnitMode, err.Error())
 	}
