@@ -73,6 +73,7 @@ func (c *Compiler) closedLexicalSortBinding(p *Package, file *ast.File, im *ast.
 // generator is pinned as well so it cannot silently enter the stock file set.
 // Keep the existing emitted sort-profile check on its algorithm sources.
 var startupLexicalSortSources = map[string]string{
+	"src/internal/reflectlite/asm.s":       "f92c821a60f978ed528d1bfe5846212b5047eba1628f7735abcd95e9f444e9e5",
 	"src/internal/reflectlite/swapper.go":  "9e94a5d672db8bf6e0b3a4dba575e0345e069a0d2fefafc7c98ac9a93e126f64",
 	"src/internal/reflectlite/type.go":     "5ce048cf76070f0c0734694bc5c15e96886bd44f726c32f5f72ca33a1c5f94dd",
 	"src/internal/reflectlite/value.go":    "37526f8c1c775bf455060cd93c6cfcc2518ba0de38f63d78cdd1def75b597212",
