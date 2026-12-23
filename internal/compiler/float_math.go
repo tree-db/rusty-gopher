@@ -61,11 +61,8 @@ func (e Emitter) exactFloatMath(call *ast.CallExpr, fn *types.Func) string {
 	e.c.exactFloatMath[fn.Name()] = true
 	a := e.eval(call.Args[0], sig.Params().At(0).Type())
 	switch fn.Name() {
-	case "Abs":
-		// Clear the sign bit even for NaN and negative zero.
-		return "(" + a + ").abs()"
-	case "Sqrt":
-		return "(" + a + ").sqrt()"
+	case "Abs", "Sqrt":
+		return exactStockUnaryFloatValue(fn.Name(), a)
 	case "Hypot", "Min", "Max", "Nextafter", "Remainder":
 		return exactStockBinaryFloatValue(fn.Name(), a, e.eval(call.Args[1], sig.Params().At(1).Type()))
 	case "Sin", "Cos", "Tan", "Asin", "Atan":
@@ -115,6 +112,22 @@ func exactStockBinaryFloatValue(op, a, b string) string {
 		}
 		return fmt.Sprintf("{ let _g_l: f64 = %s; let _g_r: f64 = %s; if _g_l == %s || _g_r == %s { %s } else if _g_l.is_nan() || _g_r.is_nan() { %s } else if _g_l == 0.0 && _g_r == 0.0 && (%s) { %s } else if _g_l %s _g_r { _g_l } else { _g_r } }",
 			a, b, inf, inf, inf, canonicalGoNaNFloat64Expr, zeroCond, signedZero, cmp)
+	}
+	return ""
+}
+
+// Reuse exactly the checked direct scalar representation when an original
+// retained typed stock value invokes the same operation. This contributes no
+// authorization to observe arbitrary NaN payloads or to use host trig.
+func exactStockUnaryFloatValue(op, arg string) string {
+	switch op {
+	case "Floor":
+		return "{ let _g_floor = " + arg + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"
+	case "Abs":
+		// Clear the sign bit even for NaN and negative zero.
+		return "(" + arg + ").abs()"
+	case "Sqrt":
+		return "(" + arg + ").sqrt()"
 	}
 	return ""
 }

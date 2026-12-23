@@ -8,8 +8,9 @@ import (
 )
 
 type staticDeferFrame struct {
-	first *ast.DeferStmt
-	own   map[*ast.DeferStmt]bool
+	first        *ast.DeferStmt
+	own          map[*ast.DeferStmt]bool
+	liveReceiver *liveReceiverDefer
 }
 
 // Classify actual emitted source before lowering any function. A static
@@ -44,6 +45,12 @@ func (c *Compiler) collectStaticDeferOrder() {
 					continue
 				}
 				frame := directStaticDeferFrame(fn.Body)
+				if frame.first == nil && !strings.HasSuffix(c.fs.PositionFor(file.Pos(), false).Filename, "_test.go") &&
+					c.stdlibCallAudit == nil && !c.testOnly[path] {
+					if live := planLiveReceiverDefer(p, fn); live != nil {
+						frame.first, frame.liveReceiver = live.stmt, live
+					}
+				}
 				if frame.first == nil {
 					continue
 				}
@@ -86,7 +93,7 @@ func directStaticDeferFrame(body *ast.BlockStmt) staticDeferFrame {
 func (e Emitter) planStaticDefers(f *ast.FuncDecl, sig *types.Signature) bool {
 	frame := e.c.staticDeferFrames[f]
 	first := frame.first
-	if first == nil {
+	if first == nil || frame.liveReceiver != nil {
 		return false
 	}
 	if e.genericName != "" {

@@ -3,13 +3,15 @@ package compiler
 import (
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"strings"
 )
 
 // A first reusable multi-package argv surface. Go's os.Args may carry an
-// allocator-derived capacity; the admitted observations use only length,
-// iteration, and closed forwarding, not append, cap or header rebinding.
+// allocator-derived capacity. The admitted operations observe length, range
+// and indexed string values, or forward to a checked local parameter. They
+// do not expose capacity, the slice header or an address into its backing.
 type closedArgvPackage struct {
 	p       *Package
 	parents map[ast.Node]ast.Node
@@ -29,6 +31,7 @@ type closedArgvProof struct {
 	functions map[*types.Func]closedArgvFunction
 	active    map[closedArgvParameter]bool
 	approved  map[closedArgvParameter]bool
+	fresh     map[*ast.FuncDecl]*closedArgvFreshSlice
 }
 
 func (p *closedArgvPackage) argvContext(x ast.Node, initial bool) (ast.Node, ast.Node) {
@@ -38,16 +41,18 @@ func (p *closedArgvPackage) argvContext(x ast.Node, initial bool) (ast.Node, ast
 		case *ast.ParenExpr:
 			x = parent
 		case *ast.SliceExpr:
-			if !initial || didSlice || n.X != x || n.Low == nil || n.High != nil || n.Max != nil || n.Slice3 {
+			if didSlice || n.X != x || n.Low == nil || n.High != nil || n.Max != nil || n.Slice3 {
 				return nil, nil
 			}
-			value := p.p.Info.Types[ast.Unparen(n.Low)].Value
-			if value == nil || value.Kind() != constant.Int {
-				return nil, nil
-			}
-			lo, exact := constant.Int64Val(value)
-			if !exact || lo != 1 {
-				return nil, nil
+			if initial {
+				value := p.p.Info.Types[ast.Unparen(n.Low)].Value
+				if value == nil || value.Kind() != constant.Int {
+					return nil, nil
+				}
+				lo, exact := constant.Int64Val(value)
+				if !exact || lo != 1 {
+					return nil, nil
+				}
 			}
 			x, didSlice = parent, true
 		default:
@@ -55,6 +60,48 @@ func (p *closedArgvPackage) argvContext(x ast.Node, initial bool) (ast.Node, ast
 		}
 	}
 	return nil, nil
+}
+
+// A direct MethodVal on an explicitly typed, local pointer-to-record can
+// forward an argv parameter just like a local function. It is not a method
+// expression/value passed as data, a promotion or an interface dispatch.
+func closedArgvPointerReceiver(sel *types.Selection, fn *types.Func, sig *types.Signature) bool {
+	if sel == nil || sig.Recv() == nil || sel.Kind() != types.MethodVal ||
+		sel.Obj() != fn || len(sel.Index()) != 1 ||
+		!types.Identical(sel.Recv(), sig.Recv().Type()) {
+		return false
+	}
+	ptr, ok := types.Unalias(sel.Recv()).(*types.Pointer)
+	if !ok {
+		return false
+	}
+	named, ok := types.Unalias(ptr.Elem()).(*types.Named)
+	if !ok || named.Obj().Pkg() != fn.Pkg() || named.TypeArgs().Len() != 0 {
+		return false
+	}
+	_, record := named.Underlying().(*types.Struct)
+	return record
+}
+
+// Reading or replacing one string element never exposes the input slice's
+// capacity. Handing out a pointer to that element needs a separate identity
+// model and stays outside this proof.
+func (p *closedArgvPackage) argvIndexValue(x *ast.IndexExpr) bool {
+	if !types.Identical(p.p.Info.TypeOf(x), types.Typ[types.String]) {
+		return false
+	}
+	var value ast.Node = x
+	for owner := p.parents[value]; owner != nil; owner = p.parents[value] {
+		switch op := owner.(type) {
+		case *ast.ParenExpr:
+			value = owner
+		case *ast.UnaryExpr:
+			return op.Op != token.AND
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 func (q *closedArgvProof) argvUse(p *closedArgvPackage, origin ast.Expr, initial bool) bool {
@@ -67,11 +114,14 @@ func (q *closedArgvProof) argvUse(p *closedArgvPackage, origin ast.Expr, initial
 	switch n := parent.(type) {
 	case *ast.RangeStmt:
 		return n.X == x
+	case *ast.IndexExpr:
+		return !initial && n.X == x && p.argvIndexValue(n)
 	case *ast.CallExpr:
 		if n.Ellipsis.IsValid() {
-			return false
+			return !initial && q.argvCopiedIntoFresh(p, n, x)
 		}
 		var fn *types.Func
+		var selected *types.Selection
 		switch target := ast.Unparen(n.Fun).(type) {
 		case *ast.Ident:
 			if p.p.Info.Uses[target] == types.Universe.Lookup("len") {
@@ -79,17 +129,22 @@ func (q *closedArgvProof) argvUse(p *closedArgvPackage, origin ast.Expr, initial
 			}
 			fn, _ = p.p.Info.Uses[target].(*types.Func)
 		case *ast.SelectorExpr:
-			if p.p.Info.Selections[target] != nil {
-				return false // no receiver/interface transfer yet
-			}
+			selected = p.p.Info.Selections[target]
 			fn, _ = p.p.Info.Uses[target.Sel].(*types.Func)
 		}
 		if q.functions[fn].owner == nil {
 			return false
 		}
 		sig, _ := fn.Type().(*types.Signature)
-		if sig == nil || sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
+		if sig == nil || sig.Variadic() || sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 ||
 			len(n.Args) != sig.Params().Len() {
+			return false
+		}
+		if selected != nil {
+			if !closedArgvPointerReceiver(selected, fn, sig) {
+				return false
+			}
+		} else if sig.Recv() != nil {
 			return false
 		}
 		for index, arg := range n.Args {
@@ -114,8 +169,12 @@ func (q *closedArgvProof) parameter(k closedArgvParameter, variable *types.Var) 
 	}
 	q.active[k] = true
 	defer delete(q.active, k)
+	left, until := q.argvFreshRebind(f, variable)
 	for site, object := range f.owner.p.Info.Uses {
-		if object == variable && !q.argvUse(f.owner, site, false) {
+		if object != variable || left != nil && (site == left || site.Pos() >= until) {
+			continue
+		}
+		if !q.argvUse(f.owner, site, false) {
 			return false
 		}
 	}
@@ -147,6 +206,21 @@ func closedArgvMetadata(p *Package) (*closedArgvPackage, bool) {
 		}
 	}
 	return owner, true
+}
+
+func (q *closedArgvProof) registerArgvFunctions(owner *closedArgvPackage, file *ast.File) bool {
+	for _, item := range file.Decls {
+		if d, ok := item.(*ast.FuncDecl); ok {
+			if d.Body == nil {
+				return false
+			}
+			fn, _ := owner.p.Info.Defs[d.Name].(*types.Func)
+			if fn != nil && fn.Pkg() == owner.p.Type {
+				q.functions[fn] = closedArgvFunction{owner, d}
+			}
+		}
+	}
+	return true
 }
 
 func (p *closedArgvPackage) argvEnvCall(call *ast.CallExpr, selector *ast.SelectorExpr, binding *types.PkgName) bool {
@@ -216,16 +290,8 @@ func (c *Compiler) planCrossPackageArgv() *processInputPlan {
 					}
 				}
 			}
-			for _, item := range f.Decls {
-				if d, ok := item.(*ast.FuncDecl); ok {
-					fn, _ := p.Info.Defs[d.Name].(*types.Func)
-					if d.Body == nil {
-						return nil
-					}
-					if fn != nil && d.Recv == nil {
-						q.functions[fn] = closedArgvFunction{owner, d}
-					}
-				}
+			if !q.registerArgvFunctions(owner, f) {
+				return nil
 			}
 		}
 	}

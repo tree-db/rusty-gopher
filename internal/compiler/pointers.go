@@ -32,6 +32,9 @@ func (e Emitter) ptrElem(t types.Type) *types.Named {
 	if e.nominalSlice(v) != nil {
 		return v
 	}
+	if q := e.ownedLexicalRecords; q != nil && q.ptrType == v {
+		return v
+	}
 	o := v.Obj()
 	if _, ok := v.Underlying().(*types.Struct); !ok || o.Pkg() == nil || o.Parent() != o.Pkg().Scope() || e.c.pkgs[o.Pkg().Path()] == nil {
 		return nil

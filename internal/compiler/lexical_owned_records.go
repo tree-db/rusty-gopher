@@ -20,6 +20,12 @@ type lexicalOwnedRecordPlan struct {
 	owners  map[*types.Var]*lexicalOwnedRecord
 	places  map[*ast.Ident]bool
 	promote map[*ast.SelectorExpr]string
+
+	// A separate complete local producer/callback contour, not an
+	// extension of by-value place admission.
+	ptrType  *types.Named
+	sortCall *ast.CallExpr
+	sortSite *indexedSortSliceSite
 }
 
 func lexicalOwnedNodes(body *ast.BlockStmt) map[ast.Node]ast.Node {
@@ -283,7 +289,21 @@ func (c *Compiler) collectLexicalOwnedRecords() {
 				if f == nil {
 					continue
 				}
-				if q := planLexicalOwnedRecords(p, f); q != nil {
+				q := planLexicalOwnedRecords(p, f)
+				if q == nil && c.closedPackageInit != nil && !c.closedPackageInit.stockTestOnly &&
+					c.closedPackageInit.scalarInitTasks != nil && c.heapProfileName == heapMode {
+					q = planClosedLexicalPointerSort(c, p, f)
+					if q != nil {
+						if c.indexedSortSlices[q.sortCall] != nil {
+							continue
+						}
+						if c.indexedSortSlices == nil {
+							c.indexedSortSlices = make(map[*ast.CallExpr]*indexedSortSliceSite)
+						}
+						c.indexedSortSlices[q.sortCall] = q.sortSite
+					}
+				}
+				if q != nil {
 					if c.lexicalOwnedRecords == nil {
 						c.lexicalOwnedRecords = map[*ast.FuncDecl]*lexicalOwnedRecordPlan{}
 					}
