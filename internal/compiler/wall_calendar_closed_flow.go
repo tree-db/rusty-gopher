@@ -226,6 +226,11 @@ func (a *wallFlowAnalysis) knownArgument(p *Package, parent *ast.CallExpr, child
 	return ok && a.plan.formatValue[parent][ast.Unparen(x)]
 }
 
+func wallExactNumericConstant(info *types.Info, x ast.Expr, want types.Type) bool {
+	value := info.Types[ast.Unparen(x)]
+	return value.Value != nil && value.Value.Kind() == constant.Int && types.Identical(value.Type, want)
+}
+
 func (a *wallFlowAnalysis) ordinaryUse(p *Package, x ast.Expr) bool {
 	n := a.outsideParens(x)
 	t := p.Info.TypeOf(x)
@@ -266,11 +271,21 @@ func (a *wallFlowAnalysis) ordinaryUse(p *Package, x ast.Expr) bool {
 		}
 	case *ast.CallExpr:
 		if a.wallNumber(t) && p.Info.Types[parent.Fun].IsType() && len(parent.Args) == 1 && parent.Args[0] == n {
-			if d, ok := types.Unalias(p.Info.TypeOf(parent)).(*types.Basic); ok && d.Info()&types.IsInteger != 0 {
+			destination := p.Info.TypeOf(parent)
+			if d, ok := types.Unalias(destination).(*types.Basic); ok && d.Info()&types.IsInteger != 0 {
 				return true
 			}
+			// go/types contextually types an integer constant operand
+			// of Month(...) or Weekday(...) as the exact same named type.
+			// Both checked values are emitted as a single folded integer.
+			return wallExactNumericConstant(p.Info, x, t) && wallExactNumericConstant(p.Info, parent, t)
 		}
 		return a.knownArgument(p, parent, n, t)
+	case *ast.UnaryExpr:
+		// The checker can also record a contextual type on a nested
+		// operand of a folded integer; do not admit runtime unary uses.
+		return a.wallNumber(t) && (parent.Op == token.ADD || parent.Op == token.SUB || parent.Op == token.XOR) &&
+			wallExactNumericConstant(p.Info, x, t) && wallExactNumericConstant(p.Info, parent, t)
 	case *ast.IndexExpr:
 		return a.wallNumber(t) && parent.Index == n
 	case *ast.BinaryExpr:
