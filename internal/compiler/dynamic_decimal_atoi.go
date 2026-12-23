@@ -159,7 +159,11 @@ func (c *Compiler) emitDynamicDecimalAtoi(top *strings.Builder) {
 	}
 	c.emitGo1263Licenses()
 	top.WriteString("mod go_atoi;\n")
-	c.files["src/go_atoi.rs"] = []byte(dynamicDecimalAtoiRust)
+	source := dynamicDecimalAtoiRust
+	if c.usesNativeObservedAtoi {
+		source += nativeAtoiObservedRust
+	}
+	c.files["src/go_atoi.rs"] = []byte(source)
 }
 
 // Source: authenticated Go1.26.3 internal/strconv/atoi.go and

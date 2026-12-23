@@ -63,6 +63,7 @@ type closedPackageInitPlan struct {
 	methodInitializers  map[*ast.CallExpr]*directScalarMethodExpression
 	effectInitializers  map[*ast.CallExpr]*boundedScalarEffectIIFE
 	scalarInitTasks     *checkedScalarInitTasks
+	fmtStringers        *startupFmtStringerPlan
 }
 
 const closedPackageInitFeature = "closed-package-init"
@@ -103,7 +104,10 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 		c.closedPackageInit = plan
 		return
 	}
-	if plan := c.planExplicitScalarInit(order, tests, literalProfile); plan != nil {
+	var explicitImport checkedStartupImportRefusal
+	process := c.prepareClosedProcessCommand(tests)
+	c.checkWholeNativeCommandFirstGate(order, command, tests, literalProfile, process)
+	if plan := c.planExplicitScalarInitWithProcess(order, tests, literalProfile, &explicitImport, process); plan != nil {
 		c.closedPackageInit = plan
 		for _, unit := range plan.units {
 			e := Emitter{c: c, p: unit.pkg}
@@ -111,7 +115,18 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 				e.checkClosedInitSiblingOrder(f)
 			}
 		}
+		if process != nil && !c.installPreparedBorrowedProcessArgv(process, c.installBorrowedProcessIO) {
+			// No initializer plan that consumed a provisional process
+			// import may reach codegen without all native owners installed.
+			c.closedPackageInit = nil
+			fail(closedPackageInitFeature, "checked process startup lost its sealed argv and stream roles")
+		}
 		return
+	}
+	if explicitImport.pos.IsValid() {
+		c.bad(explicitImport.pos, closedPackageInitFeature,
+			fmt.Sprintf("explicit startup in %q requires a checked initialization contract for typed import %q",
+				explicitImport.pkg, explicitImport.path))
 	}
 	plan := &closedPackageInitPlan{stockTestOnly: stockUnit, globals: map[*types.Var]bool{}, testFixtures: map[*types.Var]bool{}}
 	var unitRoots, pointerGlobals int
@@ -400,6 +415,19 @@ func (e Emitter) checkClosedInitSiblingOrder(f *ast.File) {
 }
 
 func (e Emitter) checkPackageStateSiblingOrder(f *ast.File, mutable func(*types.Var) bool, feature string) {
+	e.checkPackageStateSiblingOrderWithNative(f, mutable, feature, nil)
+}
+
+// The selected explicit command can recheck an already complete native
+// program without first exposing its pending imports or storage flags.
+func (e Emitter) checkNativeClosedInitSiblingOrder(f *ast.File, init *closedPackageInitPlan, program *nativeBigIntProgram) {
+	e.checkPackageStateSiblingOrderWithNative(f, func(v *types.Var) bool {
+		return v != nil && init != nil && init.globals[v]
+	}, closedPackageInitFeature, program)
+}
+
+func (e Emitter) checkPackageStateSiblingOrderWithNative(f *ast.File, mutable func(*types.Var) bool,
+	feature string, program *nativeBigIntProgram) {
 	reads := map[ast.Expr]ast.Node{}
 	cached := map[ast.Expr]bool{}
 	mutatingRead := func(input ast.Expr) ast.Node {
@@ -437,7 +465,9 @@ func (e Emitter) checkPackageStateSiblingOrder(f *ast.File, mutable func(*types.
 	calls := map[ast.Expr]bool{}
 	seenCall := map[ast.Expr]bool{}
 	check := func(group []ast.Expr) {
-		if len(group) < 2 {
+		if len(group) < 2 || program != nil && e.nativeBigIntStagedScratchGroup(program, group) {
+			// Only the exact emitted outer snapshot group has another order
+			// proof. The normal AST walker still descends into every operand.
 			return
 		}
 		var earlierRead ast.Node
