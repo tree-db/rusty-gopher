@@ -17,12 +17,13 @@ type nativeDimSite struct {
 }
 
 type preparedNativeStockDim struct {
-	compiler         *Compiler
-	goRoot           string
-	stock            *types.Package
-	calls            map[*ast.CallExpr]nativeDimSite
-	orderCallees     map[*types.Func]bool
-	used, production bool
+	compiler               *Compiler
+	goRoot                 string
+	stock                  *types.Package
+	calls                  map[*ast.CallExpr]nativeDimSite
+	orderCallees           map[*types.Func]bool
+	closedProductionLocals map[*ast.CallExpr]*Package
+	used, production       bool
 }
 
 const nativeStockDimOrder = "native stock Dim graph mixes calls with potentially trapping operands"
@@ -69,7 +70,13 @@ func (q *preparedNativeStockDim) markUsed(e Emitter) {
 // Use the same typed direct and transitive order graph as other native
 // adapters. A test-only collected site cannot turn on a disjoint check.
 func (q *preparedNativeStockDim) unknownMayReachOrder(e Emitter, call *ast.CallExpr, fn *types.Func) bool {
-	return q.direct(e.c, e.p, call) || !e.stockCallCannotReenterGo(call, fn)
+	if q.direct(e.c, e.p, call) {
+		return true
+	}
+	if q != nil && e.p != nil && e.production() && q.closedProductionLocals[call] == e.p {
+		return false
+	}
+	return !e.stockCallCannotReenterGo(call, fn)
 }
 
 func (e Emitter) nativeStockDimOrderOperands(group []ast.Expr) bool {
@@ -143,6 +150,7 @@ func (c *Compiler) collectNativeStockDim() {
 	calls := make(map[*ast.CallExpr]nativeDimSite)
 	var stock *types.Package
 	var mixed bool
+	allSitesTestOnly := true
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p == nil || p.Info == nil {
@@ -160,6 +168,7 @@ func (c *Compiler) collectNativeStockDim() {
 						stock = fn.Pkg()
 					}
 					mixed = mixed || fn.Pkg() != stock
+					allSitesTestOnly = allSitesTestOnly && nativeDimTestOnlyFile(c, p, f)
 					calls[call] = nativeDimSite{pkg: p, function: fn}
 				}
 				return true
@@ -171,6 +180,9 @@ func (c *Compiler) collectNativeStockDim() {
 	}
 	if q := c.prepareNativeStockDim(stock); q != nil {
 		q.calls = calls
+		if allSitesTestOnly {
+			q.closedProductionLocals = c.nativeDimClosedProductionLocalCalls()
+		}
 		q.orderCallees = c.checkedOrderCallees(q.unknownMayReachOrder)
 		c.nativeStockDim = q
 	}
