@@ -54,6 +54,42 @@ func (q *addressableReflectFaultPlan) into(x ast.Expr, op addressableReflectOp) 
 	return n
 }
 
+// A checked expression-switch selector establishes a case fact only
+// when the case cannot also be entered from its immediate predecessor.
+// Go's fallthrough belongs to the direct case body (a label may wrap it),
+// not to a nested switch's case or a nested function.
+func reflectCaseDirectEntry(group *ast.BlockStmt, current *ast.CaseClause) bool {
+	if group == nil || current == nil {
+		return false
+	}
+	for i, raw := range group.List {
+		if raw != current {
+			continue
+		}
+		if i == 0 {
+			return true
+		}
+		prior, ok := group.List[i-1].(*ast.CaseClause)
+		if !ok || prior == nil {
+			return false
+		}
+		for _, stmt := range prior.Body {
+			for {
+				label, ok := stmt.(*ast.LabeledStmt)
+				if !ok {
+					break
+				}
+				stmt = label.Stmt
+			}
+			if branch, ok := stmt.(*ast.BranchStmt); ok && branch.Tok == token.FALLTHROUGH {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func (q *addressableReflectFaultPlan) inCase(n ast.Node, receiver *types.Var, kind uint64) *ast.CaseClause {
 	if receiver==nil { return nil }
 	for x:=q.parents[n]; x!=nil; x=q.parents[x] {
@@ -61,7 +97,8 @@ func (q *addressableReflectFaultPlan) inCase(n ast.Node, receiver *types.Var, ki
 		if a==nil || len(a.List)!=1 { continue }
 		group,_:=q.parents[a].(*ast.BlockStmt)
 		s,_:=q.parents[group].(*ast.SwitchStmt)
-		if s==nil || s.Body!=group || s.Init!=nil || q.receiver(q.into(s.Tag,reflectValueKind))!=receiver {
+		if s==nil || s.Body!=group || s.Init!=nil || q.receiver(q.into(s.Tag,reflectValueKind))!=receiver ||
+			!reflectCaseDirectEntry(group,a) {
 			continue
 		}
 		v:=q.pkg().Info.Types[a.List[0]].Value

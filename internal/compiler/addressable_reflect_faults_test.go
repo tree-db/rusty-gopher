@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"go/ast"
+	"go/token"
 	"strings"
 	"testing"
 )
@@ -85,5 +87,31 @@ func TestAddressableReflectFaultProofOnLiveSlots(t *testing.T) {
 		if (faults!=nil)!=(row.before=="") || faults!=nil && len(faults.checked)!=len(values.calls) {
 			t.Fatalf("guarded op was lost or unchecked fault escaped: %q %#v",row.after,faults)
 		}
+	}
+}
+
+// Pure control-flow facts only. This test constructs syntax nodes and
+// does not evaluate any reflection operation or generate a program.
+func TestReflectCaseRequiresDirectSelectorEntry(t *testing.T) {
+	first, next := &ast.CaseClause{}, &ast.CaseClause{}
+	group := &ast.BlockStmt{List: []ast.Stmt{first, next}}
+	if !reflectCaseDirectEntry(group, first) || !reflectCaseDirectEntry(group, next) ||
+		reflectCaseDirectEntry(group, &ast.CaseClause{}) {
+		t.Fatal("the direct selector-entry check lost the actual clause order")
+	}
+	branch := &ast.BranchStmt{Tok: token.FALLTHROUGH}
+	first.Body = []ast.Stmt{branch}
+	if reflectCaseDirectEntry(group, next) {
+		t.Fatal("the predecessor's direct transfer must decline a selector-only fact")
+	}
+	first.Body = []ast.Stmt{&ast.LabeledStmt{Label: ast.NewIdent("local"), Stmt: branch}}
+	if reflectCaseDirectEntry(group, next) {
+		t.Fatal("a label does not turn the predecessor's transfer into a selector entry")
+	}
+	first.Body = []ast.Stmt{&ast.SwitchStmt{Body: &ast.BlockStmt{List: []ast.Stmt{
+		&ast.CaseClause{Body: []ast.Stmt{&ast.BranchStmt{Tok: token.FALLTHROUGH}}}, &ast.CaseClause{},
+	}}}}
+	if !reflectCaseDirectEntry(group, next) {
+		t.Fatal("an unrelated nested case does not transfer to this enclosing case")
 	}
 }

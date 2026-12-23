@@ -184,6 +184,7 @@ var stockOpaqueBufioCorpus = stockOpaqueExternalCorpus{
 		"bufio/net_test.go": {1917, "7afb1901253befb32d42de77f107799ed57658a53e15c2f4bee8a026368bffaf"},
 		"bufio/scan.go": {14585, "67ad04ac41a859798cb26e112d52ac15ec2fb11b4948293e20c0f7983d029c0b"},
 		"bufio/scan_test.go": {14597, "1999905bcc900211a79ecdcfc401eecc4135a37a015b8d73a87c68834307b639"},
+		"bytes/bytes.go": {36356, "2228844174e0f9b5e751bade463cb9ad5f0cd8ef209f5cabcb3cc18d8844438c"},
 		"bytes/buffer.go": {16922, "4457385c174f963728d57902c5b474dacf5c2b7226f103045371a2b4cde7f119"},
 		"errors/errors.go": {3091, "865b9cce008bf68d4d2cc4146455a9c5692756bbe57be29ee1ef0de345dafe1e"},
 		"strings/reader.go": {3940, "cceec92b1c65a8b3b2b5fc2991ea0a54b1bf6c5fb75981de5fa91c7b2dadbb6d"},
@@ -200,12 +201,15 @@ var stockOpaqueBufioCorpus = stockOpaqueExternalCorpus{
 func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[string]GoPackage,
 	selected, cache string, input map[string][]byte,
 ) *Compiler {
-	loaded := c.loadOpaqueStockExternalCorpus(primary, tested, cache, stockOpaqueBufioCorpus, input)
+	corpus := stockOpaqueBufioCorpus
+	loaded := c.loadOpaqueStockExternalCorpus(primary, tested, cache, corpus, input)
 	p := loaded.p
+	// Preserve the existing six legacy route names. Any newly admitted
+	// source must independently close the actual typed ReadLine plan.
+	legacy := false
 	switch selected {
 	case "TestNewReaderSizeIdempotent", "TestNewWriterSizeIdempotent", "TestReaderSize", "TestWriterSize", "TestBufferFull", "TestPeek":
-	default:
-		fail(stockExternalUnitMode, "requires an admitted original Bufio root")
+		legacy = true
 	}
 	var root *ast.FuncDecl
 	var source *ast.File
@@ -231,7 +235,7 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 	q := planStockBufioConstructionUnit(p, loaded.owner, source, root)
 	inactive := planStockBufioInactiveState(q)
 	if q == nil || inactive == nil || (selected == "TestBufferFull") != (q.readSlicePair != nil) ||
-		(selected == "TestPeek") != (q.peek != nil) ||
+		(selected == "TestPeek") != (q.peek != nil) || (q.readLine != nil) == legacy ||
 		filepath.Base(c.fs.Position(source.Pos()).Filename) != "bufio_test.go" {
 		fail(stockExternalUnitMode, "selected Bufio root is outside the proved original reader/writer slice")
 	}
@@ -243,7 +247,8 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 		kept := f.Decls[:0]
 		for _, d := range f.Decls {
 			g, _ := d.(*ast.GenDecl)
-			if d == root || g != nil && inactive.usedConstantGroups[g] {
+			if d == root || g != nil && inactive.usedConstantGroups[g] || q.lineFixture != nil &&
+				(d == q.lineFixture.helper || d == q.lineFixture.decl) {
 				kept = append(kept, d)
 			} else if g == nil || g.Tok != token.IMPORT {
 				dropTestRootFacts(p.Info, d)
@@ -255,7 +260,7 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 	for _, name := range p.GoFiles {
 		inputs[filepath.Join(p.Dir, name)] = loaded.verifiedInput["bufio/"+name]
 	}
-	check := c.checkedOpaqueStockBytes(stockOpaqueBufioCorpus)
+	check := c.checkedOpaqueStockBytes(corpus)
 	for name, data := range loaded.verifiedInput {
 		if !bytes.Equal(data, check[name]) {
 			fail(stockExternalUnitMode, "stock Bufio source changed while preparing the original unit")
@@ -271,12 +276,20 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 		readSlices = len(q.readSlicePair.reads)
 	}
 	scope := "one original external Bufio construction unit over native stock constructors; no full Go source/stdlib claim"
-	if q.readSlicePair != nil || q.peek != nil {
+	if q.readSlicePair != nil || q.peek != nil || q.readLine != nil {
 		scope = "one original external Bufio live byte-buffer unit over native read cursors; no full Go source/stdlib claim"
 	}
 	peeks, reads, eofLeaves := 0, 0, 0
 	if q.peek != nil {
 		peeks, reads, eofLeaves = len(q.peek.receivers), q.peek.nativeReads, 1
+	}
+	readLines := 0
+	if q.readLine != nil {
+		readLines = 1 // original physical call, not its dynamic loop count
+	}
+	lineFixtureRows, lineFixtureObservations := 0, 0
+	if q.lineFixture != nil {
+		lineFixtureRows, lineFixtureObservations = len(q.lineFixture.rows), q.lineFixture.sites
 	}
 	receipt := struct {
 		Schema       string              `json:"schema"`
@@ -292,8 +305,11 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 		Peeks        int                 `json:"native_live_peek_sites,omitempty"`
 		Reads        int                 `json:"native_live_peek_read_sites,omitempty"`
 		EOFLeaves    int                 `json:"inline_original_data_plus_eof_readers,omitempty"`
+		ReadLines    int                 `json:"native_live_read_line_sites,omitempty"`
+		LineRows     int                 `json:"native_read_line_fixture_rows,omitempty"`
+		LineReads    int                 `json:"native_read_line_fixture_observations,omitempty"`
 	}{"go2rust-stock-external-bufio/v1", scope,
-		rows, inactive.zeroAndInertInitializers, loaded.sourceDigest, len(q.ctors), len(q.sizes), len(q.checks), loaded.vendor, readSlices, peeks, reads, eofLeaves}
+		rows, inactive.zeroAndInertInitializers, loaded.sourceDigest, len(q.ctors), len(q.sizes), len(q.checks), loaded.vendor, readSlices, peeks, reads, eofLeaves, readLines, lineFixtureRows, lineFixtureObservations}
 	out, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		fail("stdlib-manifest", err.Error())
@@ -304,6 +320,9 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 
 func (e Emitter) stockExternalBufioCall(call *ast.CallExpr) string {
 	if out := e.stockExternalBufioPeekCall(call); out != "" {
+		return out
+	}
+	if out := e.stockExternalBufioReadLine(call); out != "" {
 		return out
 	}
 	active := e.c.stockExternalUnit

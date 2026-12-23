@@ -106,6 +106,15 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 		}
 		native = append(append([]byte(nil), native...), []byte(stockBufioPeekNative)...)
 	}
+	if q := c.stockExternalUnit; q != nil && q.bufioConstruction != nil && q.bufioConstruction.readLine != nil {
+		if c.usesErrorValues() {
+			fail("stdlib-profile", "the proved stock ReadLine roots require builtin error identity")
+		}
+		native = append(append([]byte(nil), native...), []byte(stockBufioReadLineNative)...)
+		if q.bufioConstruction.lineFixture != nil {
+			native = append(native, []byte(stockBufioLineFixtureNative)...)
+		}
+	}
 	c.files["src/go_native_bufio.rs"] = native
 	// Buffer wrappers round-trip identity through the exact io interface
 	// only when this adapter is used. Do not perturb established io output.
