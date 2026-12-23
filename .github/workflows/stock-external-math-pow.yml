@@ -51,6 +51,10 @@ on:
         description: Replay unchanged original stock TestModf and TestCopysign
         default: false
         type: boolean
+      original_stock_math_fma:
+        description: Replay unchanged original stock math.TestFMA in both CPU modes
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -61,7 +65,7 @@ concurrency:
 jobs:
   original-stock-math-pow:
     name: Optional / original stock math.TestPow
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-math-pow' || github.head_ref == 'coverage/qualify-original-stock-math-log-variants' || github.head_ref == 'coverage/qualify-original-stock-math-gamma' || github.head_ref == 'coverage/qualify-original-stock-math-erf-erfc' || github.head_ref == 'coverage/qualify-original-stock-math-bessel' || github.head_ref == 'coverage/qualify-original-stock-math-lgamma' || github.head_ref == 'coverage/qualify-original-stock-math-frexp-ldexp' || github.head_ref == 'coverage/qualify-original-stock-math-modf-copysign') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants || inputs.original_stock_math_gamma || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none' || inputs.original_stock_math_lgamma || inputs.original_stock_math_frexp_ldexp || inputs.original_stock_math_modf_copysign)) }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-math-pow' || github.head_ref == 'coverage/qualify-original-stock-math-log-variants' || github.head_ref == 'coverage/qualify-original-stock-math-gamma' || github.head_ref == 'coverage/qualify-original-stock-math-erf-erfc' || github.head_ref == 'coverage/qualify-original-stock-math-bessel' || github.head_ref == 'coverage/qualify-original-stock-math-lgamma' || github.head_ref == 'coverage/qualify-original-stock-math-frexp-ldexp' || github.head_ref == 'coverage/qualify-original-stock-math-modf-copysign' || github.head_ref == 'coverage/qualify-original-stock-math-fma') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants || inputs.original_stock_math_gamma || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none' || inputs.original_stock_math_lgamma || inputs.original_stock_math_frexp_ldexp || inputs.original_stock_math_modf_copysign || inputs.original_stock_math_fma)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -79,8 +83,8 @@ jobs:
       GOPROXY: 'off'
       GOSUMDB: 'off'
       RUSTUP_TOOLCHAIN: '1.93.1'
-      EXTERNAL_MATH_SCOPE: ${{ ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-modf-copysign') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_modf_copysign)) && 'modf-copysign' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-frexp-ldexp') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_frexp_ldexp)) && 'ieee-scale' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-lgamma') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_lgamma)) && 'lgamma' || (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-bessel') && 'bessel-family' || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_bessel != 'none') && 'bessel' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-erf-erfc') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_erf_erfc)) && 'erf-erfc' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-gamma') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_gamma)) && 'gamma' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-log-variants') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_log_variants)) && 'log-variants' || 'pow' }}
-      EXTERNAL_MATH_AMBIGUOUS: ${{ github.event_name == 'workflow_dispatch' && ((inputs.original_stock_math_pow && inputs.original_stock_math_log_variants) || (inputs.original_stock_math_gamma && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants)) || (inputs.original_stock_math_erf_erfc && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants)) || (inputs.original_stock_math_bessel != 'none' && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc)) || (inputs.original_stock_math_lgamma && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none')) || (inputs.original_stock_math_frexp_ldexp && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none' || inputs.original_stock_math_lgamma)) || (inputs.original_stock_math_modf_copysign && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none' || inputs.original_stock_math_lgamma || inputs.original_stock_math_frexp_ldexp))) }}
+      EXTERNAL_MATH_SCOPE: ${{ ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-fma') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_fma)) && 'fma' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-modf-copysign') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_modf_copysign)) && 'modf-copysign' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-frexp-ldexp') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_frexp_ldexp)) && 'ieee-scale' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-lgamma') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_lgamma)) && 'lgamma' || (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-bessel') && 'bessel-family' || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_bessel != 'none') && 'bessel' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-erf-erfc') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_erf_erfc)) && 'erf-erfc' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-gamma') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_gamma)) && 'gamma' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-log-variants') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_log_variants)) && 'log-variants' || 'pow' }}
+      EXTERNAL_MATH_AMBIGUOUS: ${{ github.event_name == 'workflow_dispatch' && ((inputs.original_stock_math_pow && inputs.original_stock_math_log_variants) || (inputs.original_stock_math_gamma && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants)) || (inputs.original_stock_math_erf_erfc && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants)) || (inputs.original_stock_math_bessel != 'none' && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc)) || (inputs.original_stock_math_lgamma && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none')) || (inputs.original_stock_math_frexp_ldexp && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none' || inputs.original_stock_math_lgamma)) || (inputs.original_stock_math_modf_copysign && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none' || inputs.original_stock_math_lgamma || inputs.original_stock_math_frexp_ldexp)) || (inputs.original_stock_math_fma && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants || inputs.original_stock_math_gamma || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_lgamma || inputs.original_stock_math_frexp_ldexp || inputs.original_stock_math_modf_copysign || inputs.original_stock_math_bessel != 'none'))) }}
       EXTERNAL_BESSEL_ROOT: ${{ github.event_name == 'workflow_dispatch' && inputs.original_stock_math_bessel || 'TestJ0' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -124,11 +128,11 @@ jobs:
           0f793f3d2867053edefdf8c53ea47433a4529fba08a519a8bbf409d470be99fa  scripts/verify/verify-stock-append-float.py
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           ec19de213d741d5e1052b7b800b52144d2a6cf287bf1d8f68c3c87789dffab3c  scripts/verify/verify-stock-native-exp-examples.py
-          a57ee743adb5c68efe1dcdd961ffd259b126bdc8259f2fb9a120b9a3c22f871f  scripts/verify/verify-stock-external-math-pow.py
+          e88372133402d48f927e1bd4eb0e151183ee8283c4082c78f6767285b116b481  scripts/verify/verify-stock-external-math-pow.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS
-          if [[ "$EXTERNAL_MATH_SCOPE" == modf-copysign ]]; then
+          if [[ "$EXTERNAL_MATH_SCOPE" == modf-copysign || "$EXTERNAL_MATH_SCOPE" == fma ]]; then
             printf '%s  %s\n' '90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6' \
               scripts/verify/private-replay-sessions.py >>"$archive/HELPERS.sha256"
           fi
@@ -157,7 +161,7 @@ jobs:
                 --binary "$compiler" --evidence "$archive/proof" --root "$root" \
                 >"$capture/driver.stdout" 2>"$capture/driver.stderr" || status=$?
               ;;
-            log-variants|erf-erfc|bessel-family|ieee-scale|modf-copysign)
+            log-variants|erf-erfc|bessel-family|ieee-scale|modf-copysign|fma)
               mkdir -- "$archive/proof"
               : >"$capture/driver.stdout"
               : >"$capture/driver.stderr"
@@ -170,12 +174,14 @@ jobs:
                 roots=(TestFrexp TestLdexp TestLog2)
               elif [[ "$EXTERNAL_MATH_SCOPE" == modf-copysign ]]; then
                 roots=(TestModf TestCopysign)
+              elif [[ "$EXTERNAL_MATH_SCOPE" == fma ]]; then
+                roots=(TestFMA)
               else
                 roots=(TestLog10 TestLog2 TestLogb)
               fi
               for root in "${roots[@]}"; do
                 status=0
-                if [[ "$EXTERNAL_MATH_SCOPE" == modf-copysign ]]; then
+                if [[ "$EXTERNAL_MATH_SCOPE" == modf-copysign || "$EXTERNAL_MATH_SCOPE" == fma ]]; then
                   marker="$capture/$root.children-reaped"
                   timeout --signal=TERM --kill-after=5s 390s python3 -IB scripts/verify/verify-stock-external-math-pow.py \
                     --binary "$compiler" --evidence "$archive/proof/$root" --root "$root" --cleanup-marker "$marker" \
