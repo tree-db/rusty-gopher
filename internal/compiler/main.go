@@ -6199,6 +6199,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		for i := 0; i < sig.Params().Len(); i++ {
 			v := sig.Params().At(i)
 			if v.Name() == "" || v.Name() == "_" {
+				if e.stockCopyValueUnusedParameter(f, v) {
+					args = append(args, fmt.Sprintf("_g_copy_unused_arg_%d: %s", i, e.valueType(v.Type(), f)))
+					continue
+				}
 				e.reject(f, "named scalar parameters required")
 			}
 			if helper != nil && v == helper.handle {
