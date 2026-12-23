@@ -185,9 +185,12 @@ func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]G
 	if root == nil {
 		fail(stockExternalUnitMode, "unknown original external stock unit")
 	}
-	c.stockExternalUnit, err = planStockExternalReadWriter(q, ioPkg, bytesPkg, root, rootFile)
-	if err != nil {
-		fail(stockExternalUnitMode, err.Error())
+	c.stockExternalUnit = planStockExternalCopy(q, ioPkg, bytesPkg, root, rootFile)
+	if c.stockExternalUnit == nil {
+		c.stockExternalUnit, err = planStockExternalReadWriter(q, ioPkg, bytesPkg, root, rootFile)
+		if err != nil {
+			fail(stockExternalUnitMode, err.Error())
+		}
 	}
 	c.stockExternalUnit.inputs = map[string][]byte{}
 	for _, name := range plan.external.GoFiles {
@@ -213,6 +216,9 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 	plan := c.stockExternalUnit
 	active := map[types.Object]bool{}
 	for _, d := range []*ast.FuncDecl{plan.unit, plan.helper} {
+		if d == nil {
+			continue
+		}
 		ast.Inspect(d, func(n ast.Node) bool {
 			if s, ok := n.(*ast.IfStmt); ok && s == plan.dead {
 				return false
@@ -252,6 +258,15 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 					// exact native adapter uses of these imports.
 					continue
 				}
+				// Keep the real selected declaration on its original file
+				// mapping. Its exact native buffer projection owns this type
+				// and can erase only its proven unobservable interface slots.
+				if plan.copyUnit != nil && x.Tok == token.TYPE && len(x.Specs) == 1 {
+					if t, ok := x.Specs[0].(*ast.TypeSpec); ok && plan.copyUnit.projections[t] {
+						kept = append(kept, x)
+						continue
+					}
+				}
 				for _, spec := range x.Specs {
 					switch v := spec.(type) {
 					case *ast.TypeSpec:
@@ -283,9 +298,16 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 		}
 		f.Decls = kept
 	}
-	pos := c.fs.Position(plan.dead.Pos())
-	plan.helper.Body.List = slices.DeleteFunc(plan.helper.Body.List, func(s ast.Stmt) bool { return s == plan.dead })
-	dropTestRootFacts(p.Info, plan.dead)
+	var staticallyFalse int
+	if plan.dead != nil {
+		staticallyFalse = c.fs.Position(plan.dead.Pos()).Line
+		plan.helper.Body.List = slices.DeleteFunc(plan.helper.Body.List, func(s ast.Stmt) bool { return s == plan.dead })
+		dropTestRootFacts(p.Info, plan.dead)
+	}
+	var copyDispatch string
+	if plan.copyUnit != nil {
+		copyDispatch = plan.copyUnit.mode.String()
+	}
 	receipt := struct {
 		Schema       string              `json:"schema"`
 		Scope        string              `json:"scope"`
@@ -295,8 +317,9 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 		ReadSites    int                 `json:"native_read_sites"`
 		WriteSites   int                 `json:"native_write_sites"`
 		GoDependencySHA256 string        `json:"ordinary_stock_dependency_sources_sha256"`
+		CopyDispatch       string        `json:"native_copy_dispatch,omitempty"`
 	}{"go2rust-stock-external-unit/v1", "one unchanged original external stock unit over native adapters; no io production package or full test suite claim",
-		roots, omittedInits, pos.Line, len(plan.readSites), len(plan.writes), dependencyDigest}
+		roots, omittedInits, staticallyFalse, len(plan.readSites), len(plan.writes), dependencyDigest, copyDispatch}
 	s, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		fail(stockExternalUnitMode, err.Error())
