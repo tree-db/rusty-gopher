@@ -98,6 +98,14 @@ func (c *Compiler) recordFloatProfile() {
 		}
 	}
 
+	if q := c.nativeStockTrig; q != nil {
+		for _, name := range []string{"Sin", "Cos", "Tan"} {
+			if q.used[name] {
+				adapters = append(adapters, "math."+name+" (pinned Go split/large argument reduction)")
+			}
+		}
+	}
+
 	casts := c.stockFloatCastReceipt()
 	castExclusion := "dynamic integer casts"
 	if len(casts) != 0 {
