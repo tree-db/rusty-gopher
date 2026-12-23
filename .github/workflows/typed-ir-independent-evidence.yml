@@ -1,0 +1,90 @@
+name: Generic typed-IR independent evidence
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-independent-evidence.yml'
+      - 'evidence/typed-ir-independent/phase-one-authored.json'
+      - 'evidence/typed-ir-independent/phase-one-stock.json'
+      - 'evidence/typed-ir-independent/go1.26.3-stock-tree-proof.json'
+      - 'scripts/verify/verify-typed-ir-independent.py'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-independent-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  independent:
+    name: Independent / generic typed-IR holdout differential
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-independent-evidence' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: ./.github/actions/toolchain
+      - name: Locked compiler, authored and untouched upstream normal holdouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          anchor='859e2bbdc88f71be1dd295ca9a5217a0ee0f5a1d'
+          test "$(git rev-parse "$anchor^{tree}")" = 'ce6d6914596deff5c66743d3a34680849d6341f4'
+          test "$(git rev-parse HEAD:internal/compiler)" = '318edcc846d5cae177b4934e4f1a8055d87d8b86'
+          test "$(git rev-parse HEAD:cli.go)" = '11a28ea72f57d1e03a247db323822e2a460efb6b'
+          test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'
+          test "$(git rev-parse HEAD:.github/actions)" = '1b2ef5fd6c4206460e8854b0b24e38393a59bd58'
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-independent-evidence.yml' 'evidence/typed-ir-independent/go1.26.3-stock-tree-proof.json' 'evidence/typed-ir-independent/phase-one-authored.json' 'evidence/typed-ir-independent/phase-one-stock.json' 'scripts/verify/verify-typed-ir-independent.py' | LC_ALL=C sort)
+          changed=$(git diff --no-renames --name-only "$anchor" HEAD | LC_ALL=C sort)
+          test "$changed" = "$expected"
+          printf '%s  %s\n' 'd828212ce6ee7c4c2dbf6399d3ff432d6a5c6137aeb65be503aaaa1dc71aab6d' 'scripts/verify/verify-typed-ir-independent.py' | sha256sum --strict --check
+          printf '%s  %s\n' 'c8f7728641c57fcecffe664ee52bec7430cdd055827960278aa23bb6b9cb4cbc' 'evidence/typed-ir-independent/phase-one-authored.json' | sha256sum --strict --check
+          printf '%s  %s\n' '2e512beb60d1571ba3532b921863b1ddcd7f8320313b686919060f5d7d55e110' 'evidence/typed-ir-independent/phase-one-stock.json' | sha256sum --strict --check
+          printf '%s  %s\n' '866fc47ddf8d7707b9c09734f3df6312a489ed6d7ee696b45fe21a76ab02db43' 'evidence/typed-ir-independent/go1.26.3-stock-tree-proof.json' | sha256sum --strict --check
+          printf '%s  %s\n' '90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6' scripts/verify/private-replay-sessions.py | sha256sum --strict --check
+          compiler="$RUNNER_TEMP/typed-ir-independent-compiler"
+          proof="$RUNNER_TEMP/typed-ir-independent-proof"
+          cleanup="$RUNNER_TEMP/typed-ir-independent-cleanup"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$compiler" .
+          printf '%s  %s\n' 'e98e03e2fd09fd48e75b00517469781eece9a93d88500508f7e1d0f44bf275fb' "$compiler" | sha256sum --strict --check
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nlocked_head=%s\nlocked_compiler=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" \
+            "$anchor" 'e98e03e2fd09fd48e75b00517469781eece9a93d88500508f7e1d0f44bf275fb' > "$RUNNER_TEMP/typed-ir-independent-provenance.txt"
+          rust_bin=$(dirname "$(rustup which rustc)")
+          rc=0
+          python3 -IB scripts/verify/verify-typed-ir-independent.py \
+            --compiler "$compiler" --compiler-sha256 'e98e03e2fd09fd48e75b00517469781eece9a93d88500508f7e1d0f44bf275fb' \
+            --capsule 'evidence/typed-ir-independent/phase-one-authored.json' --capsule-sha256 'c8f7728641c57fcecffe664ee52bec7430cdd055827960278aa23bb6b9cb4cbc' \
+            --original-capsule 'evidence/typed-ir-independent/phase-one-stock.json' --original-capsule-sha256 '2e512beb60d1571ba3532b921863b1ddcd7f8320313b686919060f5d7d55e110' \
+            --original-tree-proof 'evidence/typed-ir-independent/go1.26.3-stock-tree-proof.json' --original-tree-proof-sha256 '866fc47ddf8d7707b9c09734f3df6312a489ed6d7ee696b45fe21a76ab02db43' \
+            --proof-helper scripts/verify/private-replay-sessions.py --rust-bin "$rust_bin" \
+            --evidence "$proof" --cleanup-marker "$cleanup" || rc=$?
+          test -f "$proof/status.json"
+          printf 'private-replay-child-sessions-reaped-v1\n' | cmp -s - "$cleanup"
+          exit "$rc"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: generic-typed-ir-independent-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/typed-ir-independent-provenance.txt
+            ${{ runner.temp }}/typed-ir-independent-cleanup
+            ${{ runner.temp }}/typed-ir-independent-proof/
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,91 @@
+{
+  "schema": "rg-independent-stock-original-first/v1",
+  "issue": 802,
+  "cohort": "Separate untouched executable testdir holdouts. Never add to the legacy official fixed cohort or the independently authored denominator.",
+  "pin": {
+    "repository": "golang/go",
+    "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+    "tree": "aa39b939def054e746fd52fb5483aadf462c29fd",
+    "go": "go1.26.3",
+    "target": "linux/amd64"
+  },
+  "freeze": "Original stock files were selected independently and not disclosed to implementation authors before observing any corrected compiler or runtime result. Program paths and bytes are retained. The go.mod is a wrapper only to run each whole standalone command independently.",
+  "cases": [
+    {
+      "id": "rg-81",
+      "group": "A-original",
+      "features": [
+        "control/goto",
+        "control/backedge",
+        "ordinary-return"
+      ],
+      "original_source": [
+        "test/ken/label.go",
+        "fcb3e611d9d6a62ab3f9bb5fed3d7da035c4b3ca",
+        "60642b4daaae82b23dc7c9b68fef1de0caa16801e1fcb7e1fc03716edc373228"
+      ],
+      "original_out": null,
+      "standard_recipe": "Original plain // run. Compare both independent native Go process and Rust Debug/Release to real original .out (no .out means no output), and compare stdout/stderr separately.",
+      "files": {
+        "go.mod": "module example.invalid/independent-official/rg-81\n\ngo 1.26.3\n",
+        "label.go": "// run\n\n// Copyright 2009 The Go Authors. All rights reserved.\n// Use of this source code is governed by a BSD-style\n// license that can be found in the LICENSE file.\n\n// Test goto and labels.\n\npackage main\n\nfunc main() {\n\ti := 0\n\tif false {\n\t\tgoto gogoloop\n\t}\n\tif false {\n\t\tgoto gogoloop\n\t}\n\tif false {\n\t\tgoto gogoloop\n\t}\n\tgoto gogoloop\n\n\t// backward declared\nloop:\n\ti = i + 1\n\tif i < 100 {\n\t\tgoto loop\n\t}\n\treturn\n\ngogoloop:\n\tgoto loop\n}\n"
+      },
+      "expected_stdout": "",
+      "expected_stderr": "",
+      "expected_exit": 0
+    },
+    {
+      "id": "rg-82",
+      "group": "A-original",
+      "features": [
+        "bytes/plain",
+        "builtin/stderr"
+      ],
+      "original_source": [
+        "test/helloworld.go",
+        "06851d13b3aa7b66c0438bdd2c5ea00ad4f4d1c1",
+        "c60aab2915331f83129dd28ae3bfe9f960054120b11acdf0e235a481a6141051"
+      ],
+      "original_out": [
+        "test/helloworld.out",
+        "4b5fa63702dd96796042e92787f464e28f09f17d",
+        "853ff93762a06ddbf722c4ebe9ddd66d8f63ddaea97f521c3ecc20da7c976020"
+      ],
+      "standard_recipe": "Original plain // run. Compare both independent native Go process and Rust Debug/Release to real original .out (no .out means no output), and compare stdout/stderr separately.",
+      "files": {
+        "go.mod": "module example.invalid/independent-official/rg-82\n\ngo 1.26.3\n",
+        "helloworld.go": "// run\n\n// Copyright 2009 The Go Authors. All rights reserved.\n// Use of this source code is governed by a BSD-style\n// license that can be found in the LICENSE file.\n\n// Test that we can do page 1 of the C book.\n\npackage main\n\nfunc main() {\n\tprint(\"hello, world\\n\")\n}\n"
+      },
+      "expected_stdout": "",
+      "expected_stderr": "hello, world\n",
+      "expected_exit": 0
+    },
+    {
+      "id": "rg-83",
+      "group": "A-original",
+      "features": [
+        "integers/signed64-boundary",
+        "constants/shift-fold",
+        "builtin/stderr"
+      ],
+      "original_source": [
+        "test/printbig.go",
+        "9e08c39adc232826c78e839103bfa4392c892db8",
+        "2dbd556cb54d0c9811d93d22178e076f21821d2c452a428ea0a29c0f4e42e9d9"
+      ],
+      "original_out": [
+        "test/printbig.out",
+        "6a16b15d987c9d87278ecb4b7943766f3aa3374c",
+        "c69ea108c3e11cbde083193ed6088d4cbb72ee46f5818e245e7e2f3e9f56d2f1"
+      ],
+      "standard_recipe": "Original plain // run. Compare both independent native Go process and Rust Debug/Release to real original .out (no .out means no output), and compare stdout/stderr separately.",
+      "files": {
+        "go.mod": "module example.invalid/independent-official/rg-83\n\ngo 1.26.3\n",
+        "printbig.go": "// run\n\n// Copyright 2009 The Go Authors. All rights reserved.\n// Use of this source code is governed by a BSD-style\n// license that can be found in the LICENSE file.\n\n// Test that big numbers work as constants and print can print them.\n\npackage main\n\nfunc main() {\n\tprint(-(1<<63), \"\\n\")\n\tprint((1<<63)-1, \"\\n\")\n}\n"
+      },
+      "expected_stdout": "",
+      "expected_stderr": "-9223372036854775808\n9223372036854775807\n",
+      "expected_exit": 0
+    }
+  ]
+}
