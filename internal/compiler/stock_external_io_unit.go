@@ -58,10 +58,12 @@ func (c *Compiler) pinnedStockExternalIOFiles() map[string][]byte {
 	return out
 }
 
-func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]GoPackage, selected string) *Compiler {
-	if primary == nil || primary.ImportPath != "io" || selected == "" ||
-		!literalNumericProfileWithDriver(c.stockExternalUnitDriver) {
-		fail(stockExternalUnitMode, "requires a named unit in the original Go 1.26.3 linux/amd64 stock io graph")
+// Check the compiler and effective offline Go environment before requesting
+// any export archives. Source/dependency/archive identities still belong to
+// the selected graph loader after it has actual go list rows.
+func (c *Compiler) prepareStockExternalIOUnit() string {
+	if !literalNumericProfileWithDriver(c.stockExternalUnitDriver) {
+		fail(stockExternalUnitMode, "requires the pinned Go 1.26.3 linux/amd64 stock io profile with empty GOFLAGS")
 	}
 	var environment map[string]string
 	envBytes, err := c.stockExternalUnitDriver("env", "-json", "GOCACHE", "CGO_ENABLED").Output()
@@ -69,7 +71,13 @@ func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]G
 		!filepath.IsAbs(environment["GOCACHE"]) {
 		fail(stockExternalUnitMode, "requires CGO_ENABLED=0 and an absolute Go export cache")
 	}
-	cache := filepath.Clean(environment["GOCACHE"])
+	return filepath.Clean(environment["GOCACHE"])
+}
+
+func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]GoPackage, selected, cache string) *Compiler {
+	if primary == nil || primary.ImportPath != "io" || selected == "" || cache == "" {
+		fail(stockExternalUnitMode, "requires a named unit in the original Go 1.26.3 linux/amd64 stock io graph")
+	}
 	physical, err := filepath.EvalSymlinks(cache)
 	if err != nil || physical != cache {
 		fail(stockExternalUnitMode, "expected a physical Go export cache")

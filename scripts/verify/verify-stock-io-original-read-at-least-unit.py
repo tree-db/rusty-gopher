@@ -116,7 +116,7 @@ def main():
         (work / child).mkdir()
     go = {
         "PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", str(work / "run")), "LANG": "C",
-        "GOENV": "off", "GOTOOLCHAIN": "local", "GOWORK": "off", "GOTELEMETRY": "off",
+        "GOENV": "off", "GOTOOLCHAIN": "local", "GOWORK": "off", "GOTELEMETRY": "off", "GOMAXPROCS": "2",
         "GOEXPERIMENT": "", "GOFLAGS": "", "GOPROXY": "off", "GOSUMDB": "off", "GOVCS": "*:off",
         "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1", "CGO_ENABLED": "0", "GOTMPDIR": str(work / "tmp"),
     }
