@@ -74,6 +74,7 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 	if supplier == nil || forward == nil || take == nil || walk == nil {
 		t.Fatal("original List provider must be checked before Queue can retain it")
 	}
+	probeFileSets := map[*Package]*token.FileSet{}
 	loadQueue := func(src string, test ...string) (*Package, *recursiveScalarOuterLayout, map[string]*ast.FuncDecl) {
 		fs := token.NewFileSet()
 		astFile, err := parser.ParseFile(fs, "queue.go", src, parser.SkipObjectResolution)
@@ -102,7 +103,9 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 				decls[f.Name.Name] = f
 			}
 		}
-		return &Package{GoPackage: GoPackage{ImportPath: p.Path(), Name: p.Name()}, Type: p, Info: info, Files: files}, outer, decls
+		checked := &Package{GoPackage: GoPackage{ImportPath: p.Path(), Name: p.Name()}, Type: p, Info: info, Files: files}
+		probeFileSets[checked] = fs
+		return checked, outer, decls
 	}
 	queueTests := read("GO2RUST_PINNED_ZYEDIDIA_QUEUE_TEST_SOURCE", 7397,
 		"a4000d207fe9688c7e4ed72b8ad716542e18f9ddccd9e7bf29b9b77be4582d98")
@@ -370,6 +373,49 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 	}
 	if collisionCalls != 1 {
 		t.Fatal("the actual empty child uses the exact renamed factory once")
+	}
+	// Separate genuine two-root typed scope. The complete retained
+	// factory census must now include the second exact seed use without
+	// allowing an unprepared third caller.
+	both, bothLayout, bothMethods := loadQueue(queueRaw, queueTests)
+	bothProducer, bothRoles := discover(both, bothLayout, bothMethods)
+	var readRoot, eachRoot *ast.FuncDecl
+	for _, decl := range both.Files[1].Decls {
+		f, _ := decl.(*ast.FuncDecl)
+		if f == nil || !looksLikeGoTest(f.Name.Name, "Test") {
+			continue
+		}
+		switch f.Name.Name {
+		case "TestQueueTryPeek":
+			readRoot = f
+		case "TestQueueEach":
+			eachRoot = f
+		default:
+			dropTestRootFacts(both.Info, f)
+		}
+	}
+	readPair := prepareRecursiveOuterReadPairBody(both, both.Files[1], readRoot, bothProducer, bothRoles, family,
+		"crate::actual_queue::g_New_int", "crate::actual_queue::ProbeQueue", "crate::actual_list::ProbeNode")
+	if readPair == nil || closesRecursiveOuterUnitFactoryUses(both, readPair, nil) {
+		t.Fatal("the isolated read pair cannot lend its seed factory to an unchecked second root")
+	}
+	eachPlan := prepareRecursiveOuterEachUnit(both, both.Files[1], eachRoot, bothProducer, bothRoles, readPair.seed)
+	if eachPlan == nil || !closesRecursiveOuterUnitFactoryUses(both, readPair, eachPlan) ||
+		eachPlan.counter.Name() != "i" || eachPlan.item.Name() != "item" || eachPlan.each.Name() != "Each" {
+		t.Fatal("the actual original synchronous callback must justify the second exact seed use and live scalar counter")
+	}
+	installed := &recursiveIntExample{p: both, unit: readPair, eachUnit: eachPlan,
+		outer: &recursiveOuterIntExample{producer: bothProducer, roles: bothRoles}}
+	checkedEmitter := Emitter{c: &Compiler{fs: probeFileSets[both], pkgs: map[string]*Package{
+		both.ImportPath: both, lp.ImportPath: lp}, recursiveIntExample: installed}, p: both,
+		test: true, useTestCell: true, testHandles: map[*types.Var]bool{eachPlan.handle: true}}
+	visit := eachPlan.render(checkedEmitter)
+	assertRecursiveBodyOrder(t, visit, "g_nonEmptyQueue()", "let mut g_i", "|g_item: i64|",
+		"g_item", "g_i", "_g_failed.set(true)", "g_i.wrapping_add(", "::g_Each(", "Some(&mut _g_each_cb)")
+	detached := checkedEmitter
+	detached.c = &Compiler{}
+	if eachPlan.render(detached) != "" {
+		t.Fatal("a detached callback cannot borrow the original factory or testing handle")
 	}
 	brokenSeed := strings.Replace(queueTests, "q.list.Back = q.list.Front.Next", "q.list.Back = q.list.Front", 1)
 	if brokenSeed == queueTests {

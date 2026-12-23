@@ -86,6 +86,16 @@ func recursiveOuterReadPairTestDiagnostic(pick *types.Selection) bool {
 func prepareRecursiveOuterReadPairUnit(p *Package, test *ast.File, root *ast.FuncDecl,
 	prod *recursiveOuterProducer, roles recursiveOuterProducerRoles, family *recursiveScalarBodyFamily,
 	factoryRust, ownerRust, nodeRust string) *preparedRecursiveOuterReadPairUnit {
+	q := prepareRecursiveOuterReadPairBody(p, test, root, prod, roles, family, factoryRust, ownerRust, nodeRust)
+	if !closesRecursiveOuterUnitFactoryUses(p, q, nil) {
+		return nil
+	}
+	return q
+}
+
+func prepareRecursiveOuterReadPairBody(p *Package, test *ast.File, root *ast.FuncDecl,
+	prod *recursiveOuterProducer, roles recursiveOuterProducerRoles, family *recursiveScalarBodyFamily,
+	factoryRust, ownerRust, nodeRust string) *preparedRecursiveOuterReadPairUnit {
 	if p == nil || p.Type == nil || p.Info == nil || test == nil || root == nil || root.Body == nil ||
 		len(root.Body.List) != 2 || !looksLikeGoTest(root.Name.Name, "Test") || !testingParam(p, root, "T") ||
 		prod == nil || prod.layout == nil || roles.tryPeek == nil || roles.ctor == nil ||
@@ -244,13 +254,33 @@ func prepareRecursiveOuterReadPairUnit(p *Package, test *ast.File, root *ast.Fun
 	if q.empty == nil || q.seeded == nil || len(q.calls) != 2 {
 		return nil
 	}
+	return q
+}
+
+// Each selected root may lend only its exact original factory identifier.
+// A second root cannot open an unaccounted producer use.
+func closesRecursiveOuterUnitFactoryUses(p *Package, q *preparedRecursiveOuterReadPairUnit, each *preparedRecursiveOuterEachUnit) bool {
+	if p == nil || p.Info == nil || q == nil || q.empty == nil || q.seeded == nil || q.seed == nil {
+		return false
+	}
 	emptyFn, seededFn := p.Info.Defs[q.empty.Name], p.Info.Defs[q.seeded.Name]
+	if emptyFn == nil || seededFn == nil {
+		return false
+	}
+	var extra *ast.Ident
+	if each != nil {
+		if each.p != p || each.file != q.file || each.root == q.root || each.seed != q.seed ||
+			each.seedUse == nil || p.Info.Uses[each.seedUse] != seededFn || q.uses[each.seedUse] {
+			return false
+		}
+		extra = each.seedUse
+	}
 	for id, used := range p.Info.Uses {
-		if (used == emptyFn || used == seededFn) && !q.uses[id] {
-			return nil
+		if (used == emptyFn || used == seededFn) && !q.uses[id] && id != extra {
+			return false
 		}
 	}
-	return q
+	return true
 }
 
 func (q *recursiveIntExample) unitFactory(p *Package, file *ast.File, f *ast.FuncDecl) string {
