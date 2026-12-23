@@ -58,3 +58,53 @@ func TestStockStringReplaceSelectedExampleRoutesSameNativeOperation(t *testing.T
 		})
 	}
 }
+
+func TestNativeASCIIRuneMapTypedCallbackBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		ok         bool
+	}{
+		{"owned ASCII mapping", "if 'A' <= r && r <= 'Z' { return r + ('a' - 'A') }; return r", true},
+		{"captured runtime delta", "if 'A' <= r && r <= 'Z' { return r + delta }; return r", false},
+		{"non-ASCII input range", "if '\\u00e9' <= r && r <= '\\u00eb' { return 'a' }; return r", false},
+		{"result outside ASCII", "if 'A' <= r && r <= 'Z' { return r + 128 }; return r", false},
+		{"changed identity fallback", "if 'A' <= r && r <= 'Z' { return 'a' }; return 'x'", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := token.NewFileSet()
+			source := "package local\nfunc scope(delta rune) { " +
+				"mapper := func(r rune) rune { " + tc.body + " }; _ = mapper }\n"
+			file, err := parser.ParseFile(fs, "mapping.go", source, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := &types.Info{
+				Types: map[ast.Expr]types.TypeAndValue{},
+				Defs:  map[*ast.Ident]types.Object{},
+				Uses:  map[*ast.Ident]types.Object{},
+			}
+			check := types.Config{}
+			pkg, err := check.Check("example.invalid/ascii-rune-map", fs, []*ast.File{file}, info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decl := file.Decls[0].(*ast.FuncDecl).Body.List[0].(*ast.AssignStmt)
+			mapper := decl.Rhs[0].(*ast.FuncLit)
+			got, ok := nativeASCIIRuneMapTable(&Package{Type: pkg, Info: info, Files: []*ast.File{file}}, mapper)
+			if ok != tc.ok {
+				t.Fatalf("typed callback accepted = %t; want %t", ok, tc.ok)
+			}
+			if ok {
+				for i, b := range got {
+					want := byte(i)
+					if 'A' <= want && want <= 'Z' {
+						want += 'a' - 'A'
+					}
+					if b != want {
+						t.Fatalf("entry %d = %d; want %d", i, b, want)
+					}
+				}
+			}
+		})
+	}
+}
