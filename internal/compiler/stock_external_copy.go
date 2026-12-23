@@ -17,6 +17,7 @@ const (
 	stockCopyPlainLimited
 	stockCopyReadFromLimited
 	stockCopyWriterToPriority
+	stockCopyValueErrors
 )
 
 func (v stockCopyDispatch) String() string {
@@ -33,6 +34,8 @@ func (v stockCopyDispatch) String() string {
 		return "reader-from-limited"
 	case stockCopyWriterToPriority:
 		return "writer-to-priority"
+	case stockCopyValueErrors:
+		return "value-error-precedence"
 	}
 	return ""
 }
@@ -53,6 +56,7 @@ type stockCopyUnit struct {
 	limited map[*ast.CallExpr]stockLimitedCopySite
 	limitedReads map[*ast.CallExpr]bool
 	writerToObserver *stockObservedWriterTo
+	valuePair *stockCopyValuePair
 }
 
 func stockCopyIdent(info *types.Info, expr ast.Expr, define bool) types.Object {
@@ -375,6 +379,9 @@ func (e Emitter) stockExternalCopyCall(n *ast.CallExpr, q *stockCopyUnit) (strin
 	if !e.test || e.genericName != "" {
 		e.reject(n, "checked external native Copy requires the original test body")
 	}
+	if q.valuePair != nil {
+		return e.emitStockCopyValueErrors(n, q)
+	}
 	src := e.object(q.source.local, q.source.local.Name())
 	dst := e.object(q.dest.local, q.dest.local.Name())
 	if site, ok := q.limited[n]; ok {
@@ -433,6 +440,12 @@ func (c *Compiler) appendStockExternalCopy(rt []byte, provided []string) ([]byte
 	r := c.stockExternalUnit
 	if r == nil || r.copyUnit == nil {
 		return rt, provided
+	}
+	if r.copyUnit.valuePair != nil {
+		if c.usesErrorValues() || !c.stockRegularReadIO || !pinnedStockCopyTextErrors(c.root) {
+			fail("stdlib-profile", "stock external value-endpoint Copy requires pinned errors.New and native error identity")
+		}
+		return rt, append(provided, "stock external io.Copy (retained value Reader and Writer methods)")
 	}
 	if c.usesByteBufferViews || c.usesErrorValues() || !c.stockRegularReadIO {
 		fail("stdlib-profile", "stock external Copy needs two closed private buffers")

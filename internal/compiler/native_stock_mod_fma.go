@@ -27,12 +27,13 @@ type nativeModFMASite struct {
 }
 
 type preparedNativeStockModFMA struct {
-	compiler         *Compiler
-	goRoot           string
-	stock            *types.Package
-	calls            map[*ast.CallExpr]nativeModFMASite
-	orderCallees     map[*types.Func]bool
-	used, production bool
+	compiler               *Compiler
+	goRoot                 string
+	stock                  *types.Package
+	calls                  map[*ast.CallExpr]nativeModFMASite
+	orderCallees           map[*types.Func]bool
+	closedProductionLocals map[*ast.CallExpr]*Package
+	used, production       bool
 }
 
 const nativeStockModFMAOrder = "native stock Mod/FMA graph mixes calls with potentially trapping operands"
@@ -85,8 +86,32 @@ func (q *preparedNativeStockModFMA) direct(c *Compiler, p *Package, call *ast.Ca
 // Seed the existing typed call-graph closure at only actual collected
 // direct sites. Unknown dynamic dispatch keeps the conservative boundary.
 func (q *preparedNativeStockModFMA) unknownMayReachOrder(e Emitter, call *ast.CallExpr, fn *types.Func) bool {
-	_, direct := q.direct(e.c, e.p, call)
-	return direct || !e.stockCallCannotReenterGo(call, fn)
+	if _, direct := q.direct(e.c, e.p, call); direct {
+		return true
+	}
+	if q.exactStockFloorLeaf(e, call, fn) {
+		return false // this exact Rust lowering executes no Go code; still walk the argument
+	}
+	if q != nil && e.p != nil && e.production() && q.closedProductionLocals[call] == e.p {
+		return false
+	}
+	return !e.stockCallCannotReenterGo(call, fn)
+}
+
+// Only the existing direct scalar Floor lowering is proved non-reentrant.
+// Unlike a general "math" exception, this cannot weaken the checked
+// direct adapter or clear any nested call in Floor's operand.
+func (q *preparedNativeStockModFMA) exactStockFloorLeaf(e Emitter, call *ast.CallExpr, fn *types.Func) bool {
+	if q == nil || e.c == nil || e.p == nil || q.compiler != e.c || q.stock == nil ||
+		e.c.pkgs["math"] != nil || fn == nil || fn.Pkg() != q.stock || fn.Name() != "Floor" ||
+		q.stock.Scope().Lookup("Floor") != fn || call == nil || call.Ellipsis.IsValid() ||
+		len(call.Args) != 1 || e.c.standardImportedFunc(e.p, call) != fn {
+		return false
+	}
+	sig, _ := fn.Type().(*types.Signature)
+	f64 := types.Typ[types.Float64]
+	return sig != nil && sig.Recv() == nil &&
+		exactCallSignatureTypes(sig, []types.Type{f64}, []types.Type{f64})
 }
 
 func (e Emitter) nativeStockModFMAOrderOperands(group []ast.Expr) bool {
@@ -181,6 +206,7 @@ func (c *Compiler) collectNativeStockModFMA() {
 	calls := make(map[*ast.CallExpr]nativeModFMASite)
 	var stock *types.Package
 	var mixed bool
+	allSitesTestOnly := true
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p == nil || p.Info == nil {
@@ -198,6 +224,7 @@ func (c *Compiler) collectNativeStockModFMA() {
 						stock = fn.Pkg()
 					}
 					mixed = mixed || fn.Pkg() != stock
+					allSitesTestOnly = allSitesTestOnly && nativeDimTestOnlyFile(c, p, f)
 					calls[call] = nativeModFMASite{pkg: p, function: fn}
 				}
 				return true
@@ -209,6 +236,9 @@ func (c *Compiler) collectNativeStockModFMA() {
 	}
 	if q := c.prepareNativeStockModFMA(stock); q != nil {
 		q.calls = calls
+		if allSitesTestOnly {
+			q.closedProductionLocals = c.nativeDimClosedProductionLocalCalls()
+		}
 		q.orderCallees = c.checkedOrderCallees(q.unknownMayReachOrder)
 		c.nativeStockModFMA = q
 	}
