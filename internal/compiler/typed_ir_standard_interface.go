@@ -245,6 +245,7 @@ type typedIRFmtDomain struct {
     escaped map[IRSymbolID]bool
     writes map[IRSymbolID][]IRValueID
     active map[IRValueID]bool
+    definite map[IRValueID]bool
 }
 func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,plan *typedIRStdCallPlan)error{
     if plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln{return nil}
@@ -252,7 +253,7 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
         return fmt.Errorf("native fmt print requires the actual packed variadic slice and discarded return")
     }
     proof:=&typedIRFmtDomain{q:q,fn:fn,plan:plan,defs:map[IRValueID]IRInstr{},uses:map[IRValueID]int{},
-        locals:map[IRSymbolID]bool{},escaped:map[IRSymbolID]bool{},writes:map[IRSymbolID][]IRValueID{},active:map[IRValueID]bool{}}
+        locals:map[IRSymbolID]bool{},escaped:map[IRSymbolID]bool{},writes:map[IRSymbolID][]IRValueID{},active:map[IRValueID]bool{},definite:map[IRValueID]bool{}}
     for _,local:=range fn.Locals{proof.locals[local]=true}
     for _,id:=range append(append(append([]IRSymbolID{},fn.Params...),fn.Results...),fn.Captures...){
         proof.escaped[id]=true
@@ -267,6 +268,7 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
         if place.Index!=0{proof.uses[place.Index]++}
     }
     for _,b:=range fn.Blocks{
+        assigned:=map[IRSymbolID]bool{}
         for _,v:=range b.Term.Inputs{proof.uses[v]++}
         for _,op:=range b.Instrs{
             for _,v:=range op.Inputs{proof.uses[v]++}
@@ -280,8 +282,16 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
                 for j,id:=range op.Places{
                     if id==0||int(id)>=len(fn.Places){return fmt.Errorf("native fmt proof found invalid store place")}
                     place:=fn.Places[id]
-                    if place.Kind==IRPlaceSymbol{proof.writes[place.Symbol]=append(proof.writes[place.Symbol],op.Inputs[j])}
+                    if place.Kind==IRPlaceSymbol{proof.writes[place.Symbol]=append(proof.writes[place.Symbol],op.Inputs[j]);assigned[place.Symbol]=true}
                 }
+            }
+            if op.Op==IRDeclare||op.Op==IRZero{
+                if op.Symbol!=0{delete(assigned,op.Symbol)}
+                for _,id:=range op.Places{if id!=0&&int(id)<len(fn.Places){place:=fn.Places[id];if place.Kind==IRPlaceSymbol{delete(assigned,place.Symbol)}}}
+            }
+            if op.Op==IRLoad&&len(op.Places)==1&&len(op.Results)==1{
+                id:=op.Places[0]
+                if id!=0&&int(id)<len(fn.Places){place:=fn.Places[id];if place.Kind==IRPlaceSymbol{proof.definite[op.Results[0]]=assigned[place.Symbol]}}
             }
             if op.Op==IRAddress||op.Op==IRMakeClosure||op.Op==IRDefer{
                 for _,id:=range op.Places{
@@ -322,14 +332,26 @@ func (d *typedIRFmtDomain) packed(v IRValueID)error{
     }
     return nil
 }
-func (d *typedIRFmtDomain) concrete(t types.Type)error{
+func (d *typedIRFmtDomain) concrete(t types.Type,origin IRValueID)error{
     actual,err:=d.q.concrete(t);if err!=nil{return err}
     methods:=map[typedIRMethodID]bool{}
     for _,m:=range actual.Methods{methods[m.ID]=true}
     if methods[d.plan.formatter]{
         return fmt.Errorf("typed-ir native fmt custom Formatter of %s is not yet implemented",t)
     }
-    if methods[d.plan.errorMethod]||methods[d.plan.stringer]{return nil}
+    if methods[d.plan.errorMethod]||methods[d.plan.stringer]{
+        // Go fmt catches a nil-pointer method panic (including the
+        // implicit value-receiver dereference wrapper) and writes
+        // <nil> instead of propagating it. Generic panic/recover and
+        // that formatter-specific boundary are not installed here.
+        // A possible nil dynamic pointer must therefore refuse at
+        // compile time, not produce a Rust panic from ordinary fmt.
+        if _,pointer:=actual.Go.Underlying().(*types.Pointer);pointer&&
+            !d.pointerNonNil(origin,map[IRValueID]bool{}){
+            return fmt.Errorf("typed-ir native fmt possibly nil dynamic pointer method receiver %s is not yet proved",actual.Go)
+        }
+        return nil
+    }
     if b,ok:=actual.Go.Underlying().(*types.Basic);ok{
         switch b.Kind(){
         case types.Bool,types.String,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Uintptr:
@@ -355,7 +377,7 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         box,err:=d.q.Box(src,t);if err!=nil{return err}
         if box.Nil{return nil}
         if box.Dynamic==nil{return fmt.Errorf("native fmt concrete dynamic box was not checked")}
-        return d.concrete(box.Dynamic.Go)
+        return d.concrete(box.Dynamic.Go,op.Inputs[0])
     case IRTypeAssert:
         // A successful asserted interface retains the dynamic source;
         // comma-ok failure yields a true nil interface. Either case
@@ -385,4 +407,44 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         return nil
     }
     return fmt.Errorf("typed-ir native fmt dynamic producer operation %d is not yet proved",op.Op)
+}
+
+// Conservative nonnil proof for the actual pointer source of an
+// interface box. A Go allocation or successful addressable place
+// yields a nonnil pointer. Pointer conversions retain that identity.
+// For a private local require a store in the same executed basic
+// block before the actual load, and prove every reaching store source.
+// Cycles, parameters, escaped/captured slots, unknown calls and typed
+// nil zeros are intentionally unsupported at the fmt boundary.
+func (d *typedIRFmtDomain) pointerNonNil(v IRValueID,seen map[IRValueID]bool)bool{
+    if seen[v]{return false}
+    seen[v]=true;defer delete(seen,v)
+    t,err:=irInterfaceValueType(d.q.program,d.fn,v);if err!=nil{return false}
+    if _,ptr:=t.Underlying().(*types.Pointer);!ptr{return false}
+    op,ok:=d.defs[v];if !ok{return false}
+    switch op.Op{
+    case IRNew:
+        return true
+    case IRAddress:
+        if len(op.Places)!=1{return false}
+        id:=op.Places[0];if id==0||int(id)>=len(d.fn.Places){return false}
+        place:=d.fn.Places[id]
+        switch place.Kind{
+        case IRPlaceSymbol,IRPlaceField,IRPlaceIndex:return true
+        case IRPlaceDeref:return d.pointerNonNil(place.Base,seen)
+        }
+    case IRConvert:
+        return len(op.Inputs)==1&&d.pointerNonNil(op.Inputs[0],seen)
+    case IRLoad:
+        if len(op.Places)!=1||!d.definite[v]{return false}
+        id:=op.Places[0];if id==0||int(id)>=len(d.fn.Places){return false}
+        place:=d.fn.Places[id]
+        if place.Kind!=IRPlaceSymbol||place.Symbol==0||int(place.Symbol)>=len(d.q.program.Symbols)||
+            !d.locals[place.Symbol]||d.escaped[place.Symbol]||d.q.program.Symbols[place.Symbol].Global{return false}
+        writes:=d.writes[place.Symbol]
+        if len(writes)==0{return false}
+        for _,from:=range writes{if !d.pointerNonNil(from,seen){return false}}
+        return true
+    }
+    return false
 }

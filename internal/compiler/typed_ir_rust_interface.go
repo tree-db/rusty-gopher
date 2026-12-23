@@ -88,9 +88,17 @@ func prepareTypedIRInterfaces(p *IRProgram) (*typedIRInterfacePlanner,error) {
                         src,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return nil,err}
                         sig,_:=src.Underlying().(*types.Signature)
                         if sig==nil||sig.Params().Len()==0{continue}
-                        if _,iface:=typedIRRuntimeInterface(sig.Params().At(0).Type());!iface{continue}
+                        root:=sig.Params().At(0).Type()
+                        reached,err:=typedIRSelectedReceiver(root,i.FieldPath);if err!=nil{return nil,err}
+                        if _,iface:=typedIRRuntimeInterface(reached);!iface{continue}
+                        // A promoted interface method expression has an
+                        // explicit outer record/pointer argument. Its
+                        // dynamic receiver is the checked embedded
+                        // interface reached at invocation, not the outer
+                        // static function parameter's method set.
+                        p.TypeID(root);p.TypeID(reached)
                         fn,err:=irInterfaceMethodObject(p,i.Symbol);if err!=nil{return nil,err}
-                        method,err:=q.MethodFor(sig.Params().At(0).Type(),fn);if err!=nil{return nil,err};q.demanded[method.Method]=true
+                        method,err:=q.MethodFor(reached,fn);if err!=nil{return nil,err};q.demanded[method.Method]=true
                         continue
                     }
                     src,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
@@ -372,9 +380,10 @@ func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
             sig,_:=result.Underlying().(*types.Signature)
             if sig==nil||sig.Params().Len()==0{return "",false,nil}
             receiver:=sig.Params().At(0).Type()
-            if _,iface:=typedIRRuntimeInterface(receiver);!iface{return "",false,nil}
+            reached,err:=typedIRSelectedReceiver(receiver,i.FieldPath);if err!=nil{return "",true,err}
+            if _,iface:=typedIRRuntimeInterface(reached);!iface{return "",false,nil}
             m,err:=irInterfaceMethodObject(e.p,i.Symbol);if err!=nil{return "",true,err}
-            plan,err:=q.MethodFor(receiver,m);if err!=nil{return "",true,err}
+            plan,err:=q.MethodFor(reached,m);if err!=nil{return "",true,err}
             if sig.Params().Len()!=plan.Signature.Params().Len()+1||
                 !types.Identical(sig.Results(),plan.Signature.Results())||
                 sig.Variadic()!=plan.Signature.Variadic(){
@@ -389,9 +398,12 @@ func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
             }
             a,r,err:=e.interfaceMethodTypes(plan.Signature);if err!=nil{return "",true,err}
             input,_,err:=e.interfaceMethodTypes(sig);if err!=nil{return "",true,err}
-            // A method expression has no captured receiver. Its first
-            // actual argument is the interface selected at invocation.
-            expr:=fmt.Sprintf("crate::go_callable::Func::<%s,%s>::new(|args: %s| -> %s { args.0.bind_method::<%s,%s>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call(%s) })",input,r,input,r,a,r,plan.Method,irInterfaceTuple(args))
+            // A method expression has no captured receiver. The same
+            // generic B projection used by ordinary concrete methods
+            // reaches the sampled embedded interface at invocation.
+            // For a direct interface expression this path is empty.
+            dynamic,err:=e.callableMethodReceiver("args.0",e.p.TypeID(receiver),e.p.TypeID(reached),i.FieldPath);if err!=nil{return "",true,err}
+            expr:=fmt.Sprintf("crate::go_callable::Func::<%s,%s>::new(|args: %s| -> %s { (%s).bind_method::<%s,%s>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call(%s) })",input,r,input,r,dynamic,a,r,plan.Method,irInterfaceTuple(args))
             return e.value(i.Results[0])+" = "+expr+";",true,nil
         }
         if len(i.Inputs)!=1||len(i.Results)!=1{return "",false,nil}

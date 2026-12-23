@@ -236,3 +236,59 @@ func TestNativeFmtDomainUsesActualPackedTypedValues(t *testing.T){
     q,f,call=build(types.Typ[types.Int],false,true)
     if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("shared variadic slice admitted as a fresh private pack")}
 }
+
+func TestTypedIRNativeFmtPossibleNilPointerMethodRefuses(t *testing.T){
+    pkg,_:=typedIRInterfaceCheck(t,"example/nil_format",`package nil_format
+type Number int
+func (n Number) String() string { return "number" }
+`)
+    n:=pkg.Scope().Lookup("Number").Type()
+    pointer:=types.NewPointer(n)
+    build:=func(nonNil bool)(*typedIRInterfacePlanner,*IRFunction,IRInstr,*typedIRStdCallPlan){
+        p:=&IRProgram{Types:make([]IRType,1),Symbols:[]IRSymbol{{},{ID:1,Kind:IRSymbolVar}}}
+        q:=newTypedIRInterfacePlanner(p)
+        method:=types.NewMethodSet(pointer).Lookup(nil,"String")
+        id,err:=q.methodID(method.Obj().(*types.Func),typedIRSignatureWithoutReceiver(method.Type()))
+        if err!=nil{t.Fatal(err)}
+        ptrID:=p.TypeID(pointer);nID:=p.TypeID(n)
+        any:=types.Universe.Lookup("any").Type()
+        anyID:=p.TypeID(any);sliceID:=p.TypeID(types.NewSlice(any))
+        p.Symbols[1].Type=nID
+        f:=&IRFunction{Values:make([]IRValue,1),Places:[]IRPlace{{},{ID:1,Kind:IRPlaceSymbol,Symbol:1,Type:nID}},Blocks:make([]IRBlock,2),Locals:[]IRSymbolID{1}}
+        raw:=f.NewValue(ptrID,IRSpan{});box:=f.NewValue(anyID,IRSpan{});pack:=f.NewValue(sliceID,IRSpan{})
+        source:=IRInstr{Op:IRZero,Results:[]IRValueID{raw},Type:ptrID}
+        if nonNil{source=IRInstr{Op:IRAddress,Places:[]IRPlaceID{1},Results:[]IRValueID{raw},Type:ptrID}}
+        call:=IRInstr{Op:IRCall,Inputs:[]IRValueID{pack}}
+        f.Blocks[1]=IRBlock{ID:1,Instrs:[]IRInstr{source,
+            {Op:IRBox,Inputs:[]IRValueID{raw},Results:[]IRValueID{box},Type:anyID},
+            {Op:IRComposite,Inputs:[]IRValueID{box},Results:[]IRValueID{pack},Type:sliceID,CompositeKeys:[][]int{{0}},Index:1},call}}
+        return q,f,call,&typedIRStdCallPlan{kind:typedIRStdPrintln,stringer:id}
+    }
+    q,f,call,plan:=build(false)
+    if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("possible nil pointer value-receiver wrapper admitted without Go fmt panic boundary")}
+    q,f,call,plan=build(true)
+    if err:=q.proveNativeFmtDomain(f,call,plan);err!=nil{t.Fatal("ordinary known nonnil pointer Stringer must remain supported",err)}
+}
+
+func TestTypedIRPromotedInterfaceMethodExpressionDemand(t *testing.T){
+    _,info:=typedIRInterfaceCheck(t,"example/promoted_interface_expression",`package promoted_interface_expression
+type I interface { Add(int) int }
+type Wrap struct { I }
+func f(){ _=Wrap.Add; _=(*Wrap).Add }
+`)
+    p:=&IRProgram{Types:make([]IRType,1),Symbols:make([]IRSymbol,1)}
+    f:=&IRFunction{Values:make([]IRValue,1),Blocks:[]IRBlock{{},{ID:1}}}
+    for _,sel:=range info.Selections{
+        if sel.Kind()!=types.MethodExpr{continue}
+        path:=sel.Index()
+        if len(path)!=2{t.Fatal("expected actual embedded interface path")}
+        method,_:=sel.Obj().(*types.Func);if method==nil{t.Fatal("missing checked method expression Func")}
+        id:=IRSymbolID(len(p.Symbols));p.Symbols=append(p.Symbols,IRSymbol{ID:id,Object:method,Kind:IRSymbolFunc})
+        result:=f.NewValue(p.TypeID(sel.Type()),IRSpan{})
+        f.Blocks[1].Instrs=append(f.Blocks[1].Instrs,IRInstr{Op:IRMethodRef,Symbol:id,Results:[]IRValueID{result},FieldPath:append([]int(nil),path[:len(path)-1]...)})
+    }
+    if len(f.Blocks[1].Instrs)!=2{t.Fatal("missing actual value/pointer outer method expressions")}
+    p.Functions=[]*IRFunction{f}
+    q,err:=prepareTypedIRInterfaces(p);if err!=nil{t.Fatal(err)}
+    if len(q.demanded)!=1{t.Fatalf("outer record method expressions must demand the same reached embedded interface method: %v",q.demanded)}
+}

@@ -18,6 +18,11 @@ and dominance of value definitions before Rust emission. The Rust backend
 consumes those semantic operations and never invokes the legacy emitter
 on refusal.
 
+This route currently owns one canonical local main module. Ordinary source
+dependencies outside that module, Go source overlays and alternate module
+files explicitly refuse;
+canonical stock exports are separate typed API providers.
+
 The shared route now has one typed place/value storage model: actual
 Go arrays and records copy values; slice and map descriptors retain
 shared backing; pointers carry stable projected-place identity. It
@@ -56,8 +61,16 @@ tests, embedded data, foreign code, concurrency, range-over-function,
 defer/panic/recover, full standard library and full numeric formatting
 remain explicit limitations. The current positive qualification scope
 is ordinary successful command executions, not arbitrary panics or
-allocation failure behavior. Map traversal order is not a fixed Go
+allocation failure behavior, nor every possible choice of operand-read order
+where the Go specification leaves it unspecified. Map traversal order is not a fixed Go
 guarantee; differential programs should avoid depending on one order.
+
+The current sequential runtime uses shared reference-counted Go handles.
+Unreachable cyclic object/closure graphs can retain storage: tracing Go GC,
+finalizer behavior and memory-pressure parity are not yet implemented. Do
+not treat finite command parity as long-running reclamation qualification.
+Raw Go byte strings currently copy values through Vec; performance and
+immutable shared string storage are separate future optimizations.
 
 Rust emission uses a general CFG dispatcher and a generated concrete
 record-layout module. Readable structured reconstruction is a future
@@ -68,7 +81,11 @@ and its Rust counterpart. Each source file is rendered separately.
 `go2rust-typed-ir.json` records the backend, selected files/functions,
 blocks/operations, concrete instance/closure/initializer counts and an
 explicit no-legacy-fallback receipt. The generic
-differential runner compares actual Go and Go-free Rust debug/release
+differential runner copies all regular module files (excluding VCS
+metadata), records paths/hashes in the evidence directory and checks that
+same isolated snapshot throughout. CI keeps proof receipts and generated
+counterparts, not the copied source directory. Select a module directory
+containing the intended replay inputs. It then compares actual Go and Go-free Rust debug/release
 stdout, stderr and exit status and checks direct Rust source dependency
 receipts. It accepts arbitrary local command module paths, with no
 compiler-side fixture matching:

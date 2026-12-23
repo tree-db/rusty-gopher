@@ -52,7 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s  %s\n' '57e6c09dbf62e52b43d09616474c58a21a3759b01d96ce9dc9e47185387eb621' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
+          printf '%s  %s\n' '6378d5712705e6dca96f1c40e8a581bf291035d6e7696993384a758dd95bb0fa' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0

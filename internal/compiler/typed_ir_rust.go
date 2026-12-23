@@ -22,6 +22,7 @@ type irRustEmitter struct {
 	p *IRProgram
 	fn *IRFunction
 	interfaces *typedIRInterfacePlanner
+	typePath map[IRTypeID]bool // active recursive type-rendering path
 }
 type irRustError struct{span IRSpan; message string}
 func (e *irRustError) Error()string{return e.message}
@@ -46,6 +47,10 @@ func(e irRustEmitter) valueType(id IRValueID)(IRTypeID,error){
 	return e.fn.Values[id].Type,nil
 }
 func (e irRustEmitter) rustType(id IRTypeID)(string,error){
+	if e.typePath==nil{e.typePath=map[IRTypeID]bool{}}
+	if e.typePath[id]{return "",fmt.Errorf("recursive typed-ir Rust type expansion: %d",id)}
+	e.typePath[id]=true
+	defer delete(e.typePath,id)
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.memoryType(id);handled||err!=nil{return code,err}

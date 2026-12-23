@@ -642,7 +642,6 @@ func(l *irASTLower) switchStmt(x *ast.SwitchStmt,label *types.Label){
     l.stmt(x.Init,nil)
     tag:=IRValueID(0)
     if x.Tag==nil{tag=l.constValue(x,types.Typ[types.Bool],constant.MakeBool(true))}else{tag=l.single(x.Tag)}
-    tagType:=l.valueTypes[tag]
     done:=l.block()
     var cases []*ast.CaseClause;var bodies []IRBlockID
     miss:=done
@@ -656,8 +655,15 @@ func(l *irASTLower) switchStmt(x *ast.SwitchStmt,label *types.Label){
             var eq IRValueID
             if l.nilLiteral(candidate){eq=l.emit(candidate,IRInstr{Op:IRIsNil,Token:token.EQL,Inputs:[]IRValueID{tag}},types.Typ[types.Bool])[0]
             }else{
-                value:=l.coerce(candidate,l.contextualValue(candidate,tagType),tagType)
-                eq=l.emit(candidate,IRInstr{Op:IRBinary,Token:token.EQL,Inputs:[]IRValueID{tag,value}},types.Typ[types.Bool])[0]
+                // An expression switch compares each evaluated case to a
+                // single captured tag using the same Go equality rules as
+                // ==. Either side, not necessarily the case, can require
+                // boxing into the other operand's interface type.
+                value:=l.single(candidate)
+                var tagNode ast.Node=x.Tag
+                if x.Tag==nil{tagNode=x}
+                a,b:=l.equalityOperands(tagNode,candidate,tag,value)
+                eq=l.emit(candidate,IRInstr{Op:IRBinary,Token:token.EQL,Inputs:[]IRValueID{a,b}},types.Typ[types.Bool])[0]
             }
             probe:=l.block();l.branch(candidate,eq,bodies[i],probe);l.cur=probe
         }
@@ -758,14 +764,36 @@ func irIsUntyped(t types.Type)bool{
     return b!=nil&&b.Info()&types.IsUntyped!=0
 }
 func(l *irASTLower) contextualBinary(x *ast.BinaryExpr,a,b IRValueID)(IRValueID,IRValueID){
-    left,right:=l.valueTypes[a],l.valueTypes[b]
+    left:=l.valueTypes[a]
     if x.Op==token.SHL||x.Op==token.SHR{
         t:=l.goType(x)
         if irIsUntyped(left)&&!irIsUntyped(t)&&types.AssignableTo(left,t){a=l.coerce(x.X,a,t)}
         return a,b
     }
-    if irIsUntyped(left)&&!irIsUntyped(right)&&types.AssignableTo(left,right){a=l.coerce(x.X,a,right)
-    }else if irIsUntyped(right)&&!irIsUntyped(left)&&types.AssignableTo(right,left){b=l.coerce(x.Y,b,left)}
+    if x.Op==token.EQL||x.Op==token.NEQ{return l.equalityOperands(x.X,x.Y,a,b)}
+    return l.contextualPair(x.X,x.Y,a,b)
+}
+func(l *irASTLower) contextualPair(leftNode,rightNode ast.Node,a,b IRValueID)(IRValueID,IRValueID){
+    left,right:=l.valueTypes[a],l.valueTypes[b]
+    if irIsUntyped(left)&&!irIsUntyped(right)&&types.AssignableTo(left,right){
+        target:=right
+        if irRuntimeInterface(target){target=types.Default(left)}
+        a=l.coerce(leftNode,a,target)
+    }else if irIsUntyped(right)&&!irIsUntyped(left)&&types.AssignableTo(right,left){
+        target:=left
+        if irRuntimeInterface(target){target=types.Default(right)}
+        b=l.coerce(rightNode,b,target)
+    }
+    return a,b
+}
+func(l *irASTLower) equalityOperands(leftNode,rightNode ast.Node,a,b IRValueID)(IRValueID,IRValueID){
+    a,b=l.contextualPair(leftNode,rightNode,a,b)
+    left,right:=l.valueTypes[a],l.valueTypes[b]
+    if irRuntimeInterface(left)&&types.AssignableTo(right,left){
+        b=l.coerce(rightNode,b,left)
+    }else if irRuntimeInterface(right)&&types.AssignableTo(left,right){
+        a=l.coerce(leftNode,a,right)
+    }
     return a,b
 }
 func(l *irASTLower) single(n ast.Expr)IRValueID{
@@ -819,14 +847,6 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
         }
         a:=l.single(x.X);b:=l.single(x.Y)
         a,b=l.contextualBinary(x,a,b)
-        if x.Op==token.EQL||x.Op==token.NEQ{
-            left,right:=l.valueTypes[a],l.valueTypes[b]
-            if irRuntimeInterface(left)&&types.AssignableTo(right,left){
-                b=l.coerce(x.Y,b,left)
-            }else if irRuntimeInterface(right)&&types.AssignableTo(left,right){
-                a=l.coerce(x.X,a,right)
-            }
-        }
         return l.emit(x,IRInstr{Op:IRBinary,Token:x.Op,Inputs:[]IRValueID{a,b}},l.goType(x))
     case *ast.UnaryExpr:
         switch x.Op{
@@ -1030,6 +1050,17 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
     if b.Name()=="make"||b.Name()=="new"{first=1}
     if len(n.Args)<first{l.bad(n,"builtin type operand missing")}
     for i,a:=range n.Args[first:]{
+        // The Go checker permits print/println(f()) when f returns
+        // multiple values. Evaluate the sole concrete tuple once and
+        // forward exactly those actual values, before any deferred
+        // scheduling or normal invocation.
+        if len(n.Args)==1&&(b.Name()=="print"||b.Name()=="println"){
+            if tuple,ok:=l.goType(a).(*types.Tuple);ok{
+                values:=l.expr(a,tuple.Len())
+                if len(values)!=tuple.Len(){l.bad(a,"checked print tuple arity changed")}
+                args=append(args,values...);continue
+            }
+        }
         var target types.Type
         switch b.Name(){
         case "append":
@@ -1094,10 +1125,7 @@ func(l *irASTLower) composite(x *ast.CompositeLit,result types.Type,n ast.Node)[
             if kv,ok:=el.(*ast.KeyValueExpr);ok{
                 key,_:=ast.Unparen(kv.Key).(*ast.Ident)
                 if key==nil{l.bad(kv.Key,"unbound struct literal key")}
-                index=-1
-                for j:=0;j<t.NumFields();j++{if t.Field(j).Name()==key.Name{index=j;break}}
-                if index<0{l.bad(kv.Key,"unproved struct literal field")}
-                if o:=l.p.Info.Uses[key];o!=nil&&o!=t.Field(index){l.bad(kv.Key,"struct literal key has different checked field")}
+                index=l.compositeFieldIndex(x,key,t)
                 value=kv.Value
             }
             if index<0||index>=t.NumFields(){l.bad(el,"invalid checked struct literal index")}
@@ -1120,6 +1148,39 @@ func(l *irASTLower) composite(x *ast.CompositeLit,result types.Type,n ast.Node)[
     default:l.bad(x,"unproved Go composite literal type")
     }
     return l.emit(n,IRInstr{Op:IRComposite,Inputs:values,CompositeKeys:keys,Index:length},result)
+}
+
+// A keyed literal is bound to the Go checker's original field object.
+// Substitution can create fresh field objects for the concrete struct,
+// especially when an anonymous generic struct is reconstructed. Keep the
+// original checked ordinal and verify its concrete declaration and type.
+func(l *irASTLower) compositeFieldIndex(literal *ast.CompositeLit,key *ast.Ident,actual *types.Struct)int{
+    field,_:=l.p.Info.Uses[key].(*types.Var)
+    if field==nil||!field.IsField(){l.bad(key,"struct literal key has no checked field identity")}
+    // Use the canonical checked identity when the concrete field retains
+    // it, including checker-instantiated fields with an Origin.
+    for i:=0;i<actual.NumFields();i++{
+        f:=actual.Field(i)
+        if f==field||f.Origin()==field.Origin(){return i}
+    }
+    original:=l.p.Info.TypeOf(literal)
+    if original==nil{l.bad(key,"struct literal has no checked source type")}
+    if pointer,ok:=original.Underlying().(*types.Pointer);ok{original=pointer.Elem()}
+    template,_:=original.Underlying().(*types.Struct)
+    if template==nil||template.NumFields()!=actual.NumFields(){l.bad(key,"struct literal lost its original field layout")}
+    for i:=0;i<template.NumFields();i++{
+        source:=template.Field(i)
+        if source!=field&&source.Origin()!=field.Origin(){continue}
+        selected:=actual.Field(i)
+        if types.Id(source.Pkg(),source.Name())!=types.Id(selected.Pkg(),selected.Name())||
+            source.Embedded()!=selected.Embedded()||template.Tag(i)!=actual.Tag(i)||
+            !types.Identical(l.actual(source.Type(),key),selected.Type()){
+            l.bad(key,"struct literal field differs after checked specialization")
+        }
+        return i
+    }
+    l.bad(key,"struct literal key not in original checked field layout")
+    return -1
 }
 
 func(l *irASTLower) sequenceLiteral(x *ast.CompositeLit,elem types.Type)(values []IRValueID,keys [][]int,length int){

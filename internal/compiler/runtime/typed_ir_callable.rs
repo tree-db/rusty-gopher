@@ -2,6 +2,12 @@
 // tuples (unit for absence). Non-nil values retain one callable and its
 // captured shared-slot handles. No equality implementation: Go function
 // values are comparable only to nil.
+// This sequential implementation uses reference counting, not Go's
+// tracing collector. A Func retaining a shared Place that stores that
+// same callable may form an unreachable Rc cycle. Keep both semantic
+// ownership edges: weakening either in general would invalidate escaped
+// functions or variables. Cyclic reclamation/finalizer parity is not yet
+// provided by this runtime.
 use std::fmt;
 use std::rc::Rc;
 

@@ -85,9 +85,54 @@ func typedIRGoCommand(root string,args ...string)*exec.Cmd{
 	return cmd
 }
 func typedIRGoOutput(root string,args ...string)([]byte,error){
-	raw,err:=typedIRGoCommand(root,args...).Output()
-	if e,ok:=err.(*exec.ExitError);ok{return nil,fmt.Errorf("go %s: %s",args[0],strings.TrimSpace(string(e.Stderr)))}
+	return typedIRGoCommandOutput(typedIRGoCommand(root,args...),args[0])
+}
+func typedIRGoCommandOutput(cmd *exec.Cmd,operation string)([]byte,error){
+	raw,err:=cmd.Output()
+	if e,ok:=err.(*exec.ExitError);ok{return nil,fmt.Errorf("go %s: %s",operation,strings.TrimSpace(string(e.Stderr)))}
 	return raw,err
+}
+
+// GOFLAGS is the effective Go setting (including a persisted GOENV).
+// Go's quoted flag values can contain spaces; recognize a leading
+// source-overlay or alternate-manifest flag even when its argument is
+// quoted. Reject rather than parse bytes selected by different metadata.
+func typedIRHasAlternateSourceMetadata(flags string)(bool,error){
+	// Same word boundaries as Go's cmd/internal/quoted.Split:
+	// ASCII whitespace, a quoted whole word only at its start, no
+	// backslash interpretation. This is a flag-name check, not a
+	// general shell lexer.
+	space:=func(c byte)bool{return c==' '||c=='\t'||c=='\r'||c=='\n'}
+	for i:=0;i<len(flags);{
+		for i<len(flags)&&space(flags[i]){i++}
+		if i==len(flags){break}
+		var word string
+		if flags[i]=='\''||flags[i]=='"'{
+			quote:=flags[i];i++;start:=i
+			for i<len(flags)&&flags[i]!=quote{i++}
+			if i==len(flags){return false,fmt.Errorf("malformed quoted effective GOFLAGS")}
+			word=flags[start:i];i++
+		}else{
+			start:=i
+			for i<len(flags)&&!space(flags[i]){i++}
+			word=flags[start:i]
+		}
+		name:=word
+		if eq:=strings.IndexByte(name,'=');eq>=0{name=name[:eq]}
+		switch name{case "-overlay","--overlay","-modfile","--modfile":return true,nil}
+	}
+	return false,nil
+}
+func typedIRListOutput(root,flags string,args ...string)([]byte,error){
+	cmd:=typedIRGoCommand(root,args...)
+	var env []string
+	for _,v:=range cmd.Env{if !strings.HasPrefix(v,"GOFLAGS="){env=append(env,v)}}
+	// Freeze the probed effective value on the actual list command.
+	// A nonempty whitespace value means no flags and prevents an empty
+	// environment setting from falling back to a changed persisted one.
+	if flags==""{flags=" "}
+	cmd.Env=append(env,"GOFLAGS="+flags)
+	return typedIRGoCommandOutput(cmd,args[0])
 }
 
 func loadTypedIR(src,selector string)(*IRProgram,error){
@@ -95,7 +140,9 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 	if err!=nil{return nil,err}
 	root,err=filepath.EvalSymlinks(root)
 	if err!=nil{return nil,err}
-	if _,err=os.Stat(filepath.Join(root,"go.mod"));err!=nil{return nil,fmt.Errorf("expected go.mod at source root")}
+	modInfo,e:=os.Lstat(filepath.Join(root,"go.mod"))
+	if e!=nil||!modInfo.Mode().IsRegular(){return nil,fmt.Errorf("expected regular local go.mod at source root")}
+	if sumInfo,e:=os.Lstat(filepath.Join(root,"go.sum"));e==nil&&!sumInfo.Mode().IsRegular(){return nil,fmt.Errorf("go.sum must be a regular local module file")}else if e!=nil&&!os.IsNotExist(e){return nil,e}
 	if selector==""{selector="."}
 	if selector!="."&&(!strings.HasPrefix(selector,"./")||strings.Contains(selector,"...")||
 		"./"+filepath.ToSlash(filepath.Clean(selector))!=selector){
@@ -103,10 +150,13 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 	}
 	dir,err:=filepath.EvalSymlinks(filepath.Join(root,selector))
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
-	raw,err:=typedIRGoOutput(root,"env","-json","GOOS","GOARCH")
+	raw,err:=typedIRGoOutput(root,"env","-json","GOOS","GOARCH","GOFLAGS")
 	if err!=nil{return nil,err}
-	var environment struct{GOOS,GOARCH string}
+	var environment struct{GOOS,GOARCH,GOFLAGS string}
 	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
+	alternate,err:=typedIRHasAlternateSourceMetadata(environment.GOFLAGS)
+	if err!=nil{return nil,err}
+	if alternate{return nil,fmt.Errorf("typed-ir source overlays and alternate module files are not yet supported")}
 	// The shared memory/runtime ABI is first qualified for this Go target.
 	if environment.GOOS!="linux"||environment.GOARCH!="amd64"{return nil,fmt.Errorf("typed-ir memory ABI currently requires Go linux/amd64")}
 	sizes:=types.SizesFor("gc",environment.GOARCH)
@@ -114,7 +164,7 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 	intBits:=int(sizes.Sizeof(types.Typ[types.Int])*8)
 	if intBits!=32&&intBits!=64{return nil,fmt.Errorf("unsupported Go int width %d",intBits)}
 
-	raw,err=typedIRGoOutput(root,"list","-mod=readonly","-deps","-export","-json",selector)
+	raw,err=typedIRListOutput(root,environment.GOFLAGS,"list","-mod=readonly","-deps","-export","-json",selector)
 	if err!=nil{return nil,err}
 	c:=&Compiler{root:root,workspaceOff:true,fs:token.NewFileSet(),pkgs:map[string]*Package{},files:map[string][]byte{}}
 	l:=&typedIRLoader{c:c,sizes:sizes,captured:map[*ast.File][]byte{}}
@@ -136,11 +186,22 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 			return nil,fmt.Errorf("typed-ir source package has foreign code: %s",q.ImportPath)
 		}
 		if len(q.GoFiles)==0||!filepath.IsAbs(q.Dir){return nil,fmt.Errorf("missing ordinary Go source: %s",q.ImportPath)}
+		// This first source backend owns one actual local main module.
+		// A separate explicit external-source provider is not installed.
+		if q.Module==nil||!q.Module.Main{return nil,fmt.Errorf("typed-ir source dependency outside selected main module: %s",q.ImportPath)}
+		moduleDir,e:=filepath.EvalSymlinks(q.Module.Dir)
+		if e!=nil||filepath.Clean(moduleDir)!=root{return nil,fmt.Errorf("typed-ir source dependency has a different main module root: %s",q.ImportPath)}
+		packageDir,e:=filepath.EvalSymlinks(q.Dir)
+		if e!=nil||!in(root,packageDir){return nil,fmt.Errorf("typed-ir source package directory outside selected root: %s",q.ImportPath)}
+		q.Dir=packageDir
 		p:=&Package{GoPackage:q}
 		for _,name:=range q.GoFiles{
 			physical:=filepath.Join(q.Dir,name)
-			if filepath.IsAbs(name)||!in(q.Dir,physical){return nil,fmt.Errorf("invalid Go source filename")}
-			content,err:=os.ReadFile(physical)
+			if filepath.IsAbs(name)||!in(q.Dir,physical)||!in(root,physical){return nil,fmt.Errorf("invalid Go source filename")}
+			actual,e:=filepath.EvalSymlinks(physical)
+			if e!=nil||actual!=physical||!in(root,actual){return nil,fmt.Errorf("typed-ir source file is not a canonical local file: %s",name)}
+			info,e:=os.Stat(actual);if e!=nil||!info.Mode().IsRegular(){return nil,fmt.Errorf("typed-ir source file is not regular: %s",name)}
+			content,err:=os.ReadFile(actual)
 			if err!=nil{return nil,err}
 			source,err:=parser.ParseFile(c.fs,physical,content,parser.ParseComments|parser.SkipObjectResolution)
 			if err!=nil{return nil,err}
@@ -168,7 +229,10 @@ func(p *IRProgram) checkSourceSnapshot()error{
 	if p==nil{return fmt.Errorf("missing source snapshot")}
 	for _,f:=range p.Files[1:]{
 		if f.Source==nil{return fmt.Errorf("missing physical parser bytes: %s",f.Path)}
-		live,err:=os.ReadFile(f.Physical)
+		actual,err:=filepath.EvalSymlinks(f.Physical)
+		if err!=nil||actual!=f.Physical||!in(p.Compiler.root,actual){return fmt.Errorf("source path changed during translation: %s",f.Path)}
+		info,err:=os.Stat(actual);if err!=nil||!info.Mode().IsRegular(){return fmt.Errorf("source file changed during translation: %s",f.Path)}
+		live,err:=os.ReadFile(actual)
 		if err!=nil{return err}
 		if !bytes.Equal(live,f.Source){return fmt.Errorf("source changed during translation: %s",f.Path)}
 	}
