@@ -6891,6 +6891,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if code == "" {
 			e.reject(f, "prepared recursive callback root lacks its exact active source ticket")
 		}
+	} else if q := e.c.recursiveIntExample; isTest && q != nil && q.tableUnits[f] != nil {
+		// Eager rows retain original owner pointers; each synchronous
+		// child failure feeds the ordinary selected root's failure cell.
+		e.useTestCell = true
+		code = q.tableUnits[f].render(e)
+		if code == "" {
+			e.reject(f, "prepared recursive pointer table lacks its exact active source ticket")
+		}
 	} else {
 		code = e.emitLexicalLoopRestart(f.Body, rt)
 		if code == "" {
