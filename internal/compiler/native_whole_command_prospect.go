@@ -149,6 +149,9 @@ func (c *Compiler) checkWholeNativeCommandFirstGate(order []*Package, command *P
 		bytesProspect:   c.prepareNativeStartupBufferMarshal(numbers.corePkg, numbers.native.writerShape),
 		encoderFmtProspect: c.prepareNativeEncoderFallbackFmtProspect(order, numbers.native.writerShape),
 		encoderIOProspect:  c.prepareNativeEncoderIOProspect(numbers.corePkg, numbers.native.writerShape),
+		// This first-gate diagnostic borrows only the already checked
+		// Writer shape. Final emission still needs the completed D ticket.
+		builderProspect: c.prepareNativeStartupBuilderProspect(order, numbers.native.writerShape),
 	}
 	own.encoderSortProspect = c.prepareNativeEncoderSortProspect(own.encoderFmtProspect)
 	var refused checkedStartupImportRefusal
