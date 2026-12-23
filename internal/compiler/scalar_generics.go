@@ -626,6 +626,9 @@ func (c *Compiler) collectGenericCalls() {
 				if q := c.recursiveIntExample; q != nil && q.impl == p && f == q.ctor {
 					continue // exact selected original constructor already lowered
 				}
+				if q := c.closedSharedValueUnit; q != nil && q.leaves[f].code != "" {
+					continue
+				}
 				def := c.initGenericDecl(p, f)
 				hasCallableFactory = hasCallableFactory || def.callableFactory != nil
 				c.genericDecls[f] = def
@@ -647,6 +650,9 @@ func (c *Compiler) collectGenericCalls() {
 						continue
 					}
 					if c.genericDecls[f] != nil {
+						continue
+					}
+					if q := c.closedSharedValueUnit; q != nil && q.leaves[f].code != "" {
 						continue
 					}
 					if m := c.mutableRecordMethods[f]; m != nil && m.value != nil {
@@ -676,6 +682,10 @@ func (c *Compiler) collectGenericCalls() {
 						}
 					}
 					if call, ok := n.(*ast.CallExpr); ok {
+						if q := c.closedSharedValueUnit; q != nil && q.constructors[call].id != nil {
+							direct[q.constructors[call].id] = true
+							return true
+						}
 						if q := c.pushSequences; q != nil && q.ids[call] != nil {
 							direct[q.ids[call]] = true
 							return true

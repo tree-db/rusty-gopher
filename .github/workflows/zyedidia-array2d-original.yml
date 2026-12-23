@@ -1,0 +1,186 @@
+name: Original Zyedidia Array2D
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/zyedidia-array2d-original.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-mds-original-value.py'
+      - 'scripts/verify/verify-zyedidia-array2d-original.py'
+      - 'scripts/verify/private-replay-sessions.py'
+      - 'licenses/**'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+  workflow_dispatch:
+    inputs:
+      original_zyedidia_array2d:
+        description: Replay native original Array2D and its selected five Go-free Rust units
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+concurrency:
+  group: original-zyedidia-array2d-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  original-zyedidia-array2d:
+    name: Optional / original Zyedidia Array2D
+    if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-zyedidia-array2d' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_zyedidia_array2d) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOENV: 'off'
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the selected checkout's translator once
+        id: compiler
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/original-zyedidia-array2d-compiler"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$output" .
+          printf 'sha256=%s\n' "$(sha256sum -- "$output" | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+      - name: Acquire the immutable upstream Zyedidia Array2D source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: zyedidia/generic
+          ref: fa8e3265198be8ef21f42badd2a087cb042f82f9
+          path: donor-zyedidia-array2d
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /go.mod
+            /go.sum
+            /array2d/
+      - name: Replay the whole native Array2D package and five selected Go-free Rust units
+        id: replay
+        timeout-minutes: 16
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          compiler="$RUNNER_TEMP/original-zyedidia-array2d-compiler"
+          capture="$RUNNER_TEMP/original-zyedidia-array2d-capture"
+          archive="$RUNNER_TEMP/original-zyedidia-array2d-artifact"
+          mkdir -- "$capture" "$archive"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -x "$compiler" && -f "$compiler" && ! -L "$compiler" ]]
+          [[ "$COMPILER_SHA256" =~ ^[a-f0-9]{64}$ &&
+             "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" == "$COMPILER_SHA256" ]]
+          [[ -d scripts/verify && ! -L scripts && ! -L scripts/verify ]]
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun=%s\nattempt=%s\n' \
+            "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
+          parents="$(git --no-replace-objects cat-file commit "$revision" | awk 'NF == 0 { body=1 } !body && $1 == "parent" { print $2 }')"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$PR_BASE" =~ ^[a-f0-9]{40}$ && "$PR_HEAD" =~ ^[a-f0-9]{40}$ ]]
+            [[ "$parents" == "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")" ]]
+          fi
+          printf '%s\n' "$parents" >"$archive/PARENTS.txt"
+          cat >"$archive/HELPERS.sha256" <<'PINS'
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f  scripts/verify/verify-mds-original-value.py
+          77578a0ded1ea5c0ae0617bba0fa3b05fa264c136c5599e35e59f68223b29667  scripts/verify/verify-zyedidia-array2d-original.py
+          90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          while read -r hash path; do
+            [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$path" && ! -L "$path" && "$(stat -c '%h' -- "$path")" == 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$path")"
+            [[ "$(git hash-object --no-filters -- "$path")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$path" >>"$archive/PROVENANCE.txt"
+          done <"$archive/HELPERS.sha256"
+          sha256sum --strict --check "$archive/HELPERS.sha256"
+          status=0
+          timeout --signal=TERM --kill-after=5s 840s python3 -IB scripts/verify/verify-zyedidia-array2d-original.py \
+            --donor "$GITHUB_WORKSPACE/donor-zyedidia-array2d" --compiler "$compiler" --compiler-sha256 "$COMPILER_SHA256" \
+            --evidence "$archive/proof" \
+            --cleanup-marker "$capture/CHILD_SESSIONS_REAPED" \
+            >"$capture/driver.stdout" 2>"$capture/driver.stderr" || status=$?
+          marker="$capture/CHILD_SESSIONS_REAPED"
+          if [[ "$status" != 0 && "$status" != 1 ]] ||
+             [[ ! -f "$marker" || -L "$marker" || "$(stat -c '%h' -- "$marker")" != 1 ]] ||
+             ! cmp -s -- "$marker" <(printf 'private-replay-child-sessions-reaped-v1\n'); then
+            printf 'Array2D verifier child cleanup not confirmed (exit %s); no archive sealed.\n' "$status" >&2
+            if [[ "$status" == 0 ]]; then status=1; fi
+            exit "$status"
+          fi
+          printf '%s\n' "$status" >"$archive/driver.exit-status"
+          python3 -IB - "$capture" "$archive" <<'PY'
+          import os
+          from pathlib import Path
+          import stat
+          import sys
+
+          capture, archive = map(Path, sys.argv[1:])
+          for name in ("driver.stdout", "driver.stderr"):
+              with os.fdopen(os.open(capture / name, os.O_RDONLY | os.O_NOFOLLOW), "rb") as file:
+                  before = os.fstat(file.fileno())
+                  assert stat.S_ISREG(before.st_mode) and before.st_nlink == 1
+                  if not 0 <= before.st_size <= 128 * 1024:
+                      (archive / (name + ".omitted")).write_text("outer stream exceeds 128 KiB\n")
+                      continue
+                  raw = file.read(before.st_size + 1)
+                  after = os.fstat(file.fileno())
+                  assert len(raw) == before.st_size and (before.st_ino, before.st_size, before.st_mtime_ns) == (
+                      after.st_ino, after.st_size, after.st_mtime_ns)
+                  with (archive / name).open("xb") as dst:
+                      assert dst.write(raw) == len(raw)
+          count = total = 0
+          for root, dirs, names in os.walk(archive):
+              for name in dirs:
+                  assert stat.S_ISDIR((Path(root) / name).lstat().st_mode)
+              for name in names:
+                  st = (Path(root) / name).lstat()
+                  assert stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 <= st.st_size <= 2 * 1024 * 1024
+                  count += 1
+                  total += st.st_size
+                  assert count <= 350 and total <= 12 * 1024 * 1024
+          PY
+          (
+            cd "$archive"
+            LC_ALL=C find . -type f ! -name SHA256SUMS -print0 | sort -z |
+              xargs -0 sha256sum -- >SHA256SUMS
+            sha256sum --strict --check SHA256SUMS
+          )
+          printf 'archive_ready=true\n' >>"$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Archive scoped source, build and runtime evidence
+        if: ${{ !cancelled() && steps.replay.outputs.archive_ready == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-zyedidia-array2d-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-zyedidia-array2d-artifact
+          if-no-files-found: error
+          retention-days: 14

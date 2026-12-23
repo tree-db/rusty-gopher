@@ -244,6 +244,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 		},
 	},
 	{
+		label:        closedSharedValueUnitLoadMode,
+		checks:       plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 41,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return c.closedSharedValueUnit != nil
+		},
+	},
+	{
 		label:  nativeSHA256Feature,
 		checks: plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
 		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {

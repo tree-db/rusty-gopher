@@ -111,6 +111,8 @@ type Compiler struct {
 	localSwitchClock *localSwitchClockPlan
 	nativeRandom *nativeRandomPlan
 	testRecordVectorGraph bool
+	sharedValueUnitGoList map[string]GoPackage
+	closedSharedValueUnit *closedSharedValueUnitKernel
 	lexicalTestByteRecords map[*types.Named]*types.Struct
 	keyedTestRecordVectors map[*ast.CompositeLit]*testRecordVectorLiteral
 	indexedReadonlyPointers map[*ast.CallExpr]indexedReadonlyPointerSite
@@ -891,6 +893,7 @@ func Run() (exit int) {
 		return nil
 	})
 	testFixtures := f.String("test-fixtures", "", "snapshot one flat fixture directory under the selected test package")
+	closedSharedValueUnits := f.Bool("closed-shared-scalar-slice-tests", false, "qualify selected unit files for a closed shared scalar slice record")
 	out := f.String("out", "", "new output directory")
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
@@ -1011,13 +1014,24 @@ func Run() (exit int) {
 		fail("closed-byte-windows", "requires an explicit module package and the pinned purego heap profile")
 	}
 	var c *Compiler
+	loadTests := *tests
+	if *closedSharedValueUnits {
+		if *tests != "unit" || *selector == "" || len(testFiles) == 0 || *layout != "legacy" ||
+			len(stockDependencies)+len(exampleNames)+len(omittedUnits)+len(omittedExamples) != 0 || entryFile != "" || *stockStdlib || *appendProfile != "" || *testFixtures != "" ||
+			*testByteCap || *closedInit || *closedWindows || *hostTrig || *utcClock || *wallCalendarUTC ||
+			*http1Profile != "" || *stdlibCalls || *officialRundir != "" || *bench != 0 {
+			fail(closedSharedValueUnitLoadMode, "requires explicit local legacy unit-file selection without another compiler profile")
+		}
+		checkSharedValueUnitOfflineGo()
+		loadTests = closedSharedValueUnitLoadMode
+	}
 	if *officialRundir != "" {
 		if *selector != "" || entryFile != "" || *tests != "include" || len(testFiles)+len(exampleNames)+len(omittedUnits)+len(omittedExamples) != 0 || *stockStdlib || len(stockDependencies) != 0 || *appendProfile != "" || *bench > 0 || *testFixtures != "" || *testByteCap || *closedWindows || *layout != "legacy" || *hostTrig || *utcClock || *closedInit {
 			fail("official-rundir", "select only the pinned source, case, output, and postprocessing")
 		}
 		c = loadOfficialRundir(*src, *officialRundir)
 	} else {
-		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles)
+		c = load(*src, *appendProfile, *selector, entryFile, loadTests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles)
 	}
 	c.traceSubtestCompletions = *traceSubtestCompletions
 	c.http1Profile = *http1Profile
@@ -1036,7 +1050,9 @@ func Run() (exit int) {
 		c.stdlibCallAudit = &stdlibCallSiteAudit{candidates: map[token.Pos]stdlibCallSite{}}
 	}
 	c.benchmarkN = *bench
-	if *tests == "unit" {
+	if *closedSharedValueUnits {
+		c.selectClosedSharedValueUnitFiles(*selector, testFiles)
+	} else if *tests == "unit" {
 		c.selectUnitFiles(*selector, testFiles)
 	}
 	if *testFixtures != "" {
@@ -1427,7 +1443,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 			if len(p.CgoFiles)+len(p.SFiles) > 0 {
 				fail("package-surface", p.ImportPath+": cgo and assembly are outside this slice")
 			}
-			if len(p.XTestGoFiles) > 0 && (selector == "" || (tests != "include" && tests != stockExternalUnitMode && !rootSelectionMode(tests)) || p.Dir != selectedDir || p.Name == "main") {
+			if len(p.XTestGoFiles) > 0 && (selector == "" || (tests != "include" && tests != stockExternalUnitMode && tests != closedSharedValueUnitLoadMode && !rootSelectionMode(tests)) || p.Dir != selectedDir || p.Name == "main") {
 				fail("package-surface", p.ImportPath+": external tests require an explicitly selected library in --tests include mode or --tests unit-examples mode or --tests examples mode")
 			}
 			c.stockArithmetic.checkProductionFiles(p)
@@ -1490,6 +1506,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		standard.finish(c, primary)
 	}
 	c.bindStockArithmetic()
+	if tests == closedSharedValueUnitLoadMode {
+		c.sharedValueUnitGoList = listed
+	}
 	if rootSelectionMode(tests) {
 		c.selectTestRoots(primary, external, tests, exampleNames, omittedUnits, omittedExamples, listed)
 		c.planStockTestShuffle(primary, tests, listed)
@@ -1511,7 +1530,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		c.checkExternalTests(external, externalBenchmarks, rootSelectionMode(tests))
 		c.checkRebuiltFmtCalls(external)
 	}
-	if external != nil || rootSelectionMode(tests) || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {
+	if external != nil || rootSelectionMode(tests) || tests == closedSharedValueUnitLoadMode || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {
 		if (tests == unitExamplesMode || externalBenchmarks) && external == nil && primary != nil && primary.Name == "main" &&
 			len(primary.GoFiles) == 0 && len(primary.TestGoFiles) > 0 && primary.Type.Scope().Lookup("main") == nil {
 			// Root selection or explicit fixed-count replay retained the
@@ -1990,6 +2009,9 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if code := e.sharedSliceRecordType(t); code != "" {
+		return code
+	}
 	if value := e.closedUTCValueType(t); value != "" {
 		return value
 	}
@@ -3212,6 +3234,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.sharedSliceCtor(n); code != "" {
+			return code
+		}
 		if code := e.emitJSONV1OwnedPullCall(n); code != "" { return code }
 		if code := e.emitStockOSExpand(n); code != "" {
 			return code
@@ -5938,6 +5963,9 @@ func (e Emitter) receiverType(t types.Type, where ast.Node) string {
 	return e.valueType(t, where)
 }
 func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Selection) string {
+	if code := e.sharedSliceMethod(n, sel); code != "" {
+		return code
+	}
 	if code := e.ordinaryJSONNumberMethod(n, sel, m); code != "" {
 		return code
 	}
@@ -6885,6 +6913,15 @@ func (c *Compiler) emit() {
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
+					if q := c.closedSharedValueUnit; q != nil {
+						if ready := q.leaves[d]; ready.code != "" {
+							body.WriteString(ready.code)
+							if ready.privateSymbol != "" {
+								internalNames = append(internalNames, ready.privateSymbol)
+							}
+							continue
+						}
+					}
 					if code := e.stockWriterToObserverMethod(d); code != "" {
 						body.WriteString(code)
 						continue
@@ -7120,6 +7157,11 @@ func (c *Compiler) emit() {
 						if c.isNativeXMLFile(f) || c.isNativeMutexFile(f) { continue }
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
+							if q := c.closedSharedValueUnit; q != nil && q.decl == a {
+								body.WriteString(q.layout.rustDecl(q.symbol))
+								internalNames = append(internalNames, q.symbol)
+								continue
+							}
 							if p := c.fixedCPUPool; p != nil && a == p.recordSpec { continue }
 							if code := e.stockWriterToObserverDeclaration(a); code != "" {
 								body.WriteString(code)
@@ -7549,7 +7591,7 @@ func (c *Compiler) emit() {
 		}
 		top.WriteString("pub mod go_typed_panic;\n")
 		runtime := typedPanicRuntime
-		if c.plainStringRecover != nil {
+		if c.plainStringRecover != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.panicsText {
 			runtime += plainStringRecoverRuntime
 		}
 		if c.typedPanicTests {
