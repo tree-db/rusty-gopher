@@ -119,12 +119,11 @@ func selectedTestImport(im *ast.ImportSpec) string { s, _ := strconv.Unquote(im.
 // A receipt generated for a closed captured graph must describe the parser's
 // exact input. Non-captured ordinary file selection keeps its prior behavior.
 func (c *Compiler) selectedOriginalTestBytes(path string) ([]byte, error) {
-	if c.parsedOriginalInputs != nil {
-		raw, ok := c.parsedOriginalInputs[path]
-		if !ok {
-			return nil, fmt.Errorf("missing captured original test source: %s", path)
-		}
+	if raw, ok := c.capturedOriginalSource(path); ok {
 		return raw, nil
+	}
+	if c.requiresStrictOriginalInput(path) {
+		return nil, fmt.Errorf("missing captured original test source: %s", path)
 	}
 	return os.ReadFile(path)
 }
