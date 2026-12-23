@@ -16,7 +16,7 @@ func TestNativeStockTrigRecognizesOnlyCanonicalExactStockFunction(t *testing.T) 
 	}
 	c := &Compiler{standardMathPredicates: true, heapProfileName: heapMode, heapGoRoot: "/pinned-go"}
 	p := &preparedNativeStockTrig{compiler: c, root: c.heapGoRoot, stock: stock}
-	for _, name := range []string{"Sin", "Cos", "Tan"} {
+	for _, name := range []string{"Sin", "Cos", "Tan", "Sincos", "Asin", "Acos", "Atan"} {
 		f, _ := stock.Scope().Lookup(name).(*types.Func)
 		if p.operation(c, f) == "" || p.expression(c, f, []string{"x"}) == "" ||
 			p.expression(c, f, []string{"x", "y"}) != "" {
@@ -29,7 +29,11 @@ func TestNativeStockTrigRecognizesOnlyCanonicalExactStockFunction(t *testing.T) 
 			t.Fatalf("same-spelling function is not the stock declaration: %s", name)
 		}
 	}
-	as := stock.Scope().Lookup("Asin").(*types.Func)
+	a2 := stock.Scope().Lookup("Atan2").(*types.Func)
+	if p.expression(c, a2, []string{"y", "x"}) == "" || p.expression(c, a2, []string{"x"}) != "" {
+		t.Fatal("Atan2 must retain both original native arguments")
+	}
+	as := stock.Scope().Lookup("Asinh").(*types.Func)
 	if p.operation(c, as) != "" {
 		t.Fatal("trig receipt must not certify a related transcendental")
 	}

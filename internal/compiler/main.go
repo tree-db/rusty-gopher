@@ -3262,6 +3262,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.emitNativeStockExpExample(n); code != "" {
 			return code
 		}
+		if code := e.c.nativeStockTrig.renderDirect(e, n); code != "" {
+			return code
+		}
 		if code := e.c.nativeStockIEEE.renderDirect(e, n); code != "" {
 			return code
 		}
