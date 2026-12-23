@@ -203,9 +203,9 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 	loaded := c.loadOpaqueStockExternalCorpus(primary, tested, cache, stockOpaqueBufioCorpus, input)
 	p := loaded.p
 	switch selected {
-	case "TestNewReaderSizeIdempotent", "TestNewWriterSizeIdempotent", "TestReaderSize", "TestWriterSize":
+	case "TestNewReaderSizeIdempotent", "TestNewWriterSizeIdempotent", "TestReaderSize", "TestWriterSize", "TestBufferFull", "TestPeek":
 	default:
-		fail(stockExternalUnitMode, "requires an original Bufio construction/identity root")
+		fail(stockExternalUnitMode, "requires an admitted original Bufio root")
 	}
 	var root *ast.FuncDecl
 	var source *ast.File
@@ -230,13 +230,15 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 	}
 	q := planStockBufioConstructionUnit(p, loaded.owner, source, root)
 	inactive := planStockBufioInactiveState(q)
-	if q == nil || inactive == nil ||
+	if q == nil || inactive == nil || (selected == "TestBufferFull") != (q.readSlicePair != nil) ||
+		(selected == "TestPeek") != (q.peek != nil) ||
 		filepath.Base(c.fs.Position(source.Pos()).Filename) != "bufio_test.go" {
-		fail(stockExternalUnitMode, "selected Bufio root is not in the closed original construction/identity slice")
+		fail(stockExternalUnitMode, "selected Bufio root is outside the proved original reader/writer slice")
 	}
 	// Authenticated whole test bodies and outputs remain unchanged. Only
 	// the selected root and exact constant groups may survive as active
-	// Rust declarations; keep each original file mapping.
+	// Rust declarations; keep each original file mapping. The original
+	// immutable Peek leaf's typed body is lowered in its unique factory.
 	for _, f := range p.Files {
 		kept := f.Decls[:0]
 		for _, d := range f.Decls {
@@ -264,6 +266,18 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 	c.pkgs = map[string]*Package{p.ImportPath: p}
 	c.stockRegularReadIO, c.nativeBufioGraph = true, true
 	c.testOnly = map[string]bool{p.ImportPath: true}
+	readSlices := 0
+	if q.readSlicePair != nil {
+		readSlices = len(q.readSlicePair.reads)
+	}
+	scope := "one original external Bufio construction unit over native stock constructors; no full Go source/stdlib claim"
+	if q.readSlicePair != nil || q.peek != nil {
+		scope = "one original external Bufio live byte-buffer unit over native read cursors; no full Go source/stdlib claim"
+	}
+	peeks, reads, eofLeaves := 0, 0, 0
+	if q.peek != nil {
+		peeks, reads, eofLeaves = len(q.peek.receivers), q.peek.nativeReads, 1
+	}
 	receipt := struct {
 		Schema       string              `json:"schema"`
 		Scope        string              `json:"scope"`
@@ -274,8 +288,12 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 		Sizes        int                 `json:"native_live_sizes"`
 		Identity     int                 `json:"native_identity_comparisons"`
 		Vendor       map[string]string   `json:"stock_goroot_vendor_edges"`
-	}{"go2rust-stock-external-bufio/v1", "one original external Bufio construction unit over native stock constructors; no full Go source/stdlib claim",
-		rows, inactive.zeroAndInertInitializers, loaded.sourceDigest, len(q.ctors), len(q.sizes), len(q.checks), loaded.vendor}
+		ReadSlices   int                 `json:"native_live_read_slice_sites,omitempty"`
+		Peeks        int                 `json:"native_live_peek_sites,omitempty"`
+		Reads        int                 `json:"native_live_peek_read_sites,omitempty"`
+		EOFLeaves    int                 `json:"inline_original_data_plus_eof_readers,omitempty"`
+	}{"go2rust-stock-external-bufio/v1", scope,
+		rows, inactive.zeroAndInertInitializers, loaded.sourceDigest, len(q.ctors), len(q.sizes), len(q.checks), loaded.vendor, readSlices, peeks, reads, eofLeaves}
 	out, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		fail("stdlib-manifest", err.Error())
@@ -284,7 +302,10 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 	return c
 }
 
-func (e Emitter) stockExternalBufioCtor(call *ast.CallExpr) string {
+func (e Emitter) stockExternalBufioCall(call *ast.CallExpr) string {
+	if out := e.stockExternalBufioPeekCall(call); out != "" {
+		return out
+	}
 	active := e.c.stockExternalUnit
 	if active == nil || active.pkg != e.p || active.bufioConstruction == nil {
 		return ""

@@ -20,6 +20,8 @@ type stockBufioConstructionUnit struct {
 	ctors  map[*ast.CallExpr]*types.Func
 	sizes  map[*ast.CallExpr]*types.Func
 	checks map[*ast.BinaryExpr]token.Token
+	readSlicePair *stockBufioReadSlicePair
+	peek          *stockBufioPeekUnit
 }
 
 type stockBufioConstructionFamily struct {
@@ -267,7 +269,9 @@ func planStockBufioConstructionUnit(
 		q := &stockBufioConstructionUnit{p: p, owner: owner, file: file, dot: dot, root: root,
 			ctors: map[*ast.CallExpr]*types.Func{}, sizes: map[*ast.CallExpr]*types.Func{}, checks: map[*ast.BinaryExpr]token.Token{}}
 		if planStockBufioIdentity(p, s.Params().At(0), root.Body.List, f, q) ||
-			planStockBufioSize(p, s.Params().At(0), root.Body.List, f, q) {
+			planStockBufioSize(p, s.Params().At(0), root.Body.List, f, q) ||
+			planStockBufioReadSlicePair(p, s.Params().At(0), root.Body.List, f, q) ||
+			(root.Name.Name == "TestPeek" && planStockBufioPeekUnit(p, file, s.Params().At(0), root.Body.List, f, q)) {
 			return q
 		}
 	}
