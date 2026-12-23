@@ -171,6 +171,43 @@ func regexpASCIIRunSelect(p *Package, n *ast.CallExpr) (*ast.Ident, int64, bool)
 	return receiver, limit, ok
 }
 
+// The literal pass has already proved these exact source expressions and
+// its normal emitter consumes them. Share just their typed package tokens,
+// not permission for any other use of a regexp import or its objects.
+func (c *Compiler) admittedLiteralRegexpUses(p *Package) map[*ast.Ident]bool {
+	if c.literalRegexp == nil {
+		return nil
+	}
+	uses := make(map[*ast.Ident]bool)
+	note := func(n *ast.CallExpr, methods ...string) {
+		s, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
+		if !ok {
+			return
+		}
+		id, ok := ast.Unparen(s.X).(*ast.Ident)
+		if !ok {
+			return
+		}
+		for _, method := range methods {
+			if c.exactRegexFunc(p, n, method) {
+				uses[id] = true
+				return
+			}
+		}
+	}
+	for call := range c.literalRegexp.values {
+		note(call, "MatchString")
+	}
+	for a := range c.literalRegexp.bindings {
+		if len(a.Rhs) == 1 {
+			if call, ok := ast.Unparen(a.Rhs[0]).(*ast.CallExpr); ok {
+				note(call, "Compile", "MustCompile")
+			}
+		}
+	}
+	return uses
+}
+
 // Install only when each reference to the exact private global is an
 // admitted synchronous method call. Keep all other regexp owners on their
 // existing path, including rebindings, method values and stored receivers.
@@ -244,6 +281,7 @@ func (c *Compiler) planRegexpASCIIRuns(p *Package) *regexpASCIIRunPlan {
 	// calls immunity from the ordinary import gate just because one producer
 	// of the same standard package is known.
 	approvedImports := map[*types.PkgName]*ast.ImportSpec{}
+	approvedLiteral := c.admittedLiteralRegexpUses(p)
 	for _, f := range p.Files {
 		for _, im := range f.Imports {
 			pkg := p.Info.PkgNameOf(im)
@@ -256,7 +294,7 @@ func (c *Compiler) planRegexpASCIIRuns(p *Package) *regexpASCIIRunPlan {
 					continue
 				}
 				seen = seen || approvedFactories[id]
-				closed = closed && approvedFactories[id]
+				closed = closed && (approvedFactories[id] || approvedLiteral[id])
 			}
 			if seen && closed {
 				approvedImports[pkg] = im

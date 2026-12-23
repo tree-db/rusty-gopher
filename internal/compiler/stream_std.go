@@ -133,6 +133,12 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 		pkg = "bytes"
 		method = map[string]string{"Read": "read", "ReadByte": "read_byte", "Write": "write", "String": "string", "Len": "len",
 			"WriteTo": "write_to_buffer", "Reset": "reset", "WriteRune": "write_rune", "Bytes": "bytes", "WriteByte": "write_byte"}[sig.Name()]
+		if sig.Name() == "Grow" {
+			plan, proved := e.c.initialByteBufferGrowCalls[call]
+			if proved && plan.owner == e.localByteBuffer(receiver) && e.c.usesByteBufferViews {
+				method, e.c.usesInitialByteBufferGrow = "grow_initial", true
+			}
+		}
 		if method == "write_byte" {
 			// The concrete local is already an addressable buffer handle.
 			// Do not admit writes through arbitrary pointers or aliased
@@ -230,6 +236,10 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 			provided = append(provided, "bytes.NewBuffer (shared initial backing, read-only graph)")
 		} else {
 			provided = append(provided, "bytes.Buffer (zero construction, Read, Write, String)")
+		}
+		if c.usesInitialByteBufferGrow {
+			buffer += initialByteBufferGrowRuntime
+			provided = append(provided, "bytes.Buffer.Grow (proved first use, pinned heap)")
 		}
 		if c.usesByteBufferLen {
 			body := "b.data.len()"
