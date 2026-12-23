@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import stat
 import tempfile
 
 if not __debug__:
@@ -29,7 +30,24 @@ LOG_VARIANT_LEAVES = {
     name: BASE["RUNTIMES"][name] for name in ("go_ieee_scalar", "go_native_log")
 }
 LOG_VARIANT_LEAVES["go_native_log_variants"] = "24f3a4cdc9aa00ba96aa8bb8e400edda6dd87d6150b21e21cb5084c8a416fef3"
+ERF_RUNTIME_LEAVES = BASE["RUNTIMES"] | {"go_native_erf": "a0c7464d673559c0daafc7ce5b326aebbf3dd58c43843f9f1963023792b97fa7"}
+ERF_NOTICE = "GO-STOCK-ERF.txt"
+ERF_NOTICE_SHA = "2364c35c88ddf53e95e63789587b2825800fd4cd9daafcf34eef5c21fa9f4621"
 SCOPES = {
+    "TestErf": {
+        "tables": [("vf",10,1),("erf",10,1),("vferfSC",7,1),("erfSC",7,1)],
+        "rows": {"ordinary":10,"special":7},
+        "operation":"Erf","calls":2,"peers":0,"float_formats":6,
+        "adapters":{"math.Erf (pinned Go kernel with startup-selected Exp)"},
+        "helpers":("g_alike","g_tolerance","g_veryclose"),"leaves":ERF_RUNTIME_LEAVES,
+    },
+    "TestErfc": {
+        "tables": [("vf",10,1),("erfc",10,1),("vferfcSC",5,1),("erfcSC",5,1)],
+        "rows": {"ordinary":10,"special":5},
+        "operation":"Erfc","calls":2,"peers":0,"float_formats":6,
+        "adapters":{"math.Erfc (pinned Go kernel with startup-selected Exp)"},
+        "helpers":("g_alike","g_tolerance","g_veryclose"),"leaves":ERF_RUNTIME_LEAVES,
+    },
     "TestPow": {
         "tables": [("vf",10,1),("pow",10,1),("vfpowSC",75,2),("powSC",75,1)],
         "rows": {"ordinary":10,"special":75},
@@ -85,7 +103,8 @@ def original_selection(data, stock, root):
     scope = SCOPES[root]
     power = root == "TestPow"
     gamma = root == "TestGamma"
-    cpu_owned = power or gamma
+    erf_family = root in ("TestErf", "TestErfc")
+    cpu_owned = power or gamma or erf_family
     m = json.loads(data[("go2rust-manifest.json",)])
     assert m["schema"] == "go2rust-manifest/v1" and m["test_only_packages"] == [PACKAGE]
     rows = {r["go"]: r for r in m["files"]}
@@ -99,6 +118,7 @@ def original_selection(data, stock, root):
     assert proof.get("stock_log_variant_calls", 0) == (0 if cpu_owned else scope["calls"])
     assert proof.get("stock_log_peer_calls", 0) == scope["peers"]
     assert proof.get("startup_owned_gamma_calls", 0) == (scope["calls"] if gamma else 0)
+    assert proof.get("startup_owned_erf_calls", 0) == (scope["calls"] if erf_family else 0)
     assert proof.get("read_only_table_ranges", 0) == int(gamma)
     assert [(r["name"],r["go"],r["kind"],r["package"]) for r in proof["roots"] if r["selected"]] == [
         (root, "math/all_test.go", "unit", PACKAGE)
@@ -108,7 +128,11 @@ def original_selection(data, stock, root):
     assert re.fullmatch(r"[0-9a-f]{64}", proof["ordinary_stock_dependency_sources_sha256"])
     float_report = json.loads(data[("go2rust-float-profile.json",)])
     assert float_report["go_profile"] == "go1.26.3-linux-amd64-v1" and float_report["test_only"] is True
-    required_adapters = scope["adapters"] | {"math." + scope["operation"], "math.Signbit", "math.IsNaN"}
+    required_adapters = scope["adapters"] | {"math.Signbit", "math.IsNaN"}
+    if not erf_family:
+        required_adapters.add("math." + scope["operation"])
+    else:
+        assert sha(data[("licenses",ERF_NOTICE)]) == ERF_NOTICE_SHA
     assert required_adapters <= set(float_report["adapters"])
     decimal = json.loads(data[("go2rust-go-shortest-float-profile.json",)])
     assert len(decimal["compiler_source_sha256"]) >= 6
@@ -149,6 +173,9 @@ def original_selection(data, stock, root):
             assert body.count(b"crate::go_native_trig::sin)") == scope["calls"]
             assert body.count(b"_g_stock_exp_startup.exp(_gx)") == scope["calls"]
             assert body.count(b"_g_stock_exp_startup.pow(_gx, _gy)") == scope["calls"]
+        elif erf_family:
+            call = b"crate::go_native_erf::" + scope["operation"].lower().encode() + b"_with_exp("
+            assert body.count(b"_g_stock_exp_startup.exp(_g_stock_exp_argument)") == scope["calls"]
         else:
             call = b"crate::go_native_log_variants::" + scope["operation"].lower().encode() + b"("
         assert body.count(call) == scope["calls"]
@@ -169,6 +196,28 @@ def original_selection(data, stock, root):
     return chain, aliases, result
 
 
+def snapshot_for_root(project, root):
+    frozen = snapshot(project)
+    if root not in ("TestErf", "TestErfc"):
+        return frozen
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
+    base = os.open(project, flags)
+    try:
+        notes = os.open("licenses", flags, dir_fd=base)
+        try:
+            with os.fdopen(os.open(ERF_NOTICE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                   dir_fd=notes), "rb") as stream:
+                meta = os.fstat(stream.fileno())
+                assert stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_size == 1759
+                raw = stream.read(1760)
+                assert len(raw) == 1759 and sha(raw) == ERF_NOTICE_SHA
+        finally:
+            os.close(notes)
+    finally:
+        os.close(base)
+    return frozen | {("licenses",ERF_NOTICE):raw}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--binary", type=Path, required=True)
@@ -178,7 +227,7 @@ def main():
     evidence, compiler = args.evidence.resolve(), args.binary.resolve(strict=True)
     root = args.root
     scope = SCOPES[root]
-    modes = MODES if root in ("TestPow","TestGamma") else {"host": ""}
+    modes = MODES if root in ("TestPow","TestGamma","TestErf","TestErfc") else {"host": ""}
     evidence.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(prefix="rg-stock-unit-math-") as tmp:
         work = Path(tmp).resolve()
@@ -233,10 +282,10 @@ def main():
         cap.run([compiler,"translate","--source",sdk/"src","--stock-stdlib","--package","./math",
                  "--tests","stock-external-unit","--stock-external-root",root,"--append-profile",PROFILE,
                  "--rust-layout","legacy","--postprocess","none","--out",emitted],work,go_env,evidence/"translate")
-        frozen = snapshot(emitted)
+        frozen = snapshot_for_root(emitted, root)
         archive = evidence/"generated"
         restore(archive,frozen)
-        assert snapshot(archive)==frozen
+        assert snapshot_for_root(archive, root)==frozen
         chain,aliases,test = original_selection(frozen,inputs,root)
         for n, h in PINS.items():
             assert pin(sdk/"src"/"math"/n,h)==inputs[n]
@@ -290,7 +339,7 @@ def main():
                                    direct | {"GODEBUG":gd},proof/("rust-"+mode))
                 assert not err and b"1 passed; 0 failed" in out
                 assert re.findall(rb"(?m)^test (.+) \.\.\. ok$",out)==[test.encode()]
-            assert snapshot(crate)==snapshot(archive)==frozen
+            assert snapshot_for_root(crate, root)==snapshot_for_root(archive, root)==frozen
             receipt(cap,proof/"receipt.json",{"exact_root":test,"linked":linked,"dep_sha256":sha(deps),
                     "private_GOROOT_and_Go_cache_retired":True,"direct_path_has_no_Go":True,"CPU_modes":modes})
         result = {"unchanged_original":[root], "complete_native_debug_release_parity":True,

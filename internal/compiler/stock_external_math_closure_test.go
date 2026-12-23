@@ -1,11 +1,13 @@
 package compiler
 
 import (
+	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -126,6 +128,88 @@ func TestRoot(t *testing.T) {
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			check(t, strings.Replace(original, change.before, change.after, 1), false, false)
+		})
+	}
+}
+
+func TestStockExternalMathErfUsesTypedRootInsteadOfItsName(t *testing.T) {
+	if runtime.Version() != "go1.26.3" || runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("exact portable source pins require Go 1.26.3 linux/amd64")
+	}
+	const unit = `package math_test
+import (
+	. "math"
+	"testing"
+)
+func helper(x float64) float64 { return Erf(x) }
+func TestNeutral(t *testing.T) {
+	%s
+}
+`
+	const path = "math_test [math.test]"
+	for _, tc := range []struct {
+		name, statements, operation, refusal string
+		unpinned                              bool
+	}{
+		{name: "erf", statements: "_ = Erf(-0.75); _ = Erf(1.5)", operation: "erf_with_exp"},
+		{name: "erfc", statements: "_ = Erfc(-0.75); _ = Erfc(1.5)", operation: "erfc_with_exp"},
+		{name: "mixed", statements: "_ = Erf(0.5); _ = Erfc(1.5)", refusal: "mixes distinct stock Erf and Erfc"},
+		{name: "counterfeit", statements: "var Erf func(float64) float64; _ = Erf(0.5)", refusal: "unproved testing, helper or builtin call"},
+		{name: "outside-root", statements: "_ = Erf(0.5); _ = helper(1.5)", refusal: "exact selected root and pinned portable source"},
+		{name: "unpinned", statements: "_ = Erf(0.5)", refusal: "exact selected root and pinned portable source", unpinned: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := token.NewFileSet()
+			file, err := parser.ParseFile(fs, "ordinary_test.go", fmt.Sprintf(unit, tc.statements), parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := &types.Info{
+				Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
+				Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
+				Implicits: map[ast.Node]types.Object{},
+			}
+			pkg, err := (&types.Config{Importer: importer.Default(), Sizes: types.SizesFor("gc", "amd64")}).Check(path, fs, []*ast.File{file}, info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &Package{GoPackage: GoPackage{ForTest: "math", ImportPath: path}, Type: pkg, Info: info, Files: []*ast.File{file}}
+			var stock *types.Package
+			for _, dep := range pkg.Imports() {
+				if dep.Path() == "math" {
+					stock = dep
+				}
+			}
+			var root *ast.FuncDecl
+			for _, decl := range file.Decls {
+				if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == "TestNeutral" {
+					root = d
+				}
+			}
+			goRoot := runtime.GOROOT()
+			if tc.unpinned {
+				goRoot = t.TempDir()
+			}
+			c := &Compiler{fs: fs, heapGoRoot: goRoot}
+			plan, err := c.planStockExternalMath(p, stock, root)
+			if tc.refusal != "" {
+				if plan != nil || err == nil || !strings.Contains(err.Error(), tc.refusal) {
+					t.Fatalf("expected %q, got plan=%v err=%v", tc.refusal, plan != nil, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan == nil || plan.root != root || len(plan.functions) != 1 || len(plan.erfs) != 2 || len(plan.mathCalls) != 2 {
+				t.Fatal("two canonical sites must belong to the selected declaration")
+			}
+			for call, operation := range plan.erfs {
+				fn := externalCanonicalMathCall(p, stock, call)
+				if operation != tc.operation || fn == nil || plan.mathCalls[call] != fn || nativeStockErfOperation(stock, fn) != operation {
+					t.Fatal("retained site does not own the requested canonical stock operation")
+				}
+			}
 		})
 	}
 }

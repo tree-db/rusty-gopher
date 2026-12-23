@@ -101,6 +101,12 @@ func (c *Compiler) recordFloatProfile() {
 		adapters = append(adapters, "math.Exp2 (pinned Go kernel with stock Ldexp)")
 	}
 
+	for _, op := range []string{"erf_with_exp", "erfc_with_exp"} {
+		if name := nativeStockErfName(op); c.exactFloatMath[name] {
+			adapters = append(adapters, "math."+name+" (pinned Go kernel with startup-selected Exp)")
+		}
+	}
+
 	var hostTrig []string
 	for _, name := range []string{"Asin", "Atan", "Cos", "Sin", "Tan"} {
 		if c.exactFloatMath[name] {
