@@ -119,6 +119,7 @@ type Compiler struct {
 	stockNativeXML bool
 	nativeXML *closedXMLPlan
 	nativeEnv *closedEnvPlan
+	localEnvDormant *localEnvDormantOrigins
 	nativeTCPLine *tcpLinePlan
 	http1Profile, http1Package string
 	stockHTTP1 bool
@@ -288,6 +289,8 @@ type Compiler struct {
 	stockLiteralRegexp      bool
 	stockProcessOS bool
 	processInput *processInputPlan
+	stockOSExpand *stockOSExpandPlan
+	usesStockOSExpand bool
 	literalRegexp *literalRegexpPlan
 	regexpQuoteMeta *regexpQuoteMetaPlan
 	standardLiteralMath     bool
@@ -1372,6 +1375,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	if tests == stdoutExamplesMode {
 		c.stdoutExampleSelection = true
+		c.localEnvDormant = collectLocalEnvDormantOrigins(primary, listed)
 		// Verify the actual opaque standard dependency. Keeping the
 		// original import metadata is what preserves the Go graph.
 		if f := listed["fmt"]; f.Standard && f.Goroot {
@@ -2975,6 +2979,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
 		if code := e.emitJSONV1OwnedPullCall(n); code != "" { return code }
+		if code := e.emitStockOSExpand(n); code != "" {
+			return code
+		}
 		if code := e.emitJSONV1NumberedCall(n); code != "" { return code }
 		if code := e.localContextCall(n); code != "" {
 			return code
@@ -6202,6 +6209,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectStockOSExpand()
 	c.collectExampleMapsEqual()
 	c.collectScalarPointerTestRows()
 	c.collectOrderedIntSliceIndexCalls()
@@ -6545,6 +6553,7 @@ func (c *Compiler) emit() {
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if c.jsonV1StdinImports[im] { continue }
+							if p := c.stockOSExpand; p != nil && p.imports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
 							if p := c.hexDecodeString; p != nil && p.imports[im] { continue }
@@ -6950,6 +6959,7 @@ func (c *Compiler) emit() {
 	c.emitHexDecodeString(&top)
 	c.emitJSONV2Buffer(&top)
 	c.emitJSONV1RecordRuntime(&top)
+	c.emitStockOSExpand(&top)
 	c.emitTaggedErrorRuntime(&top)
 	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)
