@@ -206,7 +206,9 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 	}
 	fn, _ := q.Info.Defs[m.root.Name].(*types.Func)
 	c.stockExternalMath = m
-	c.nativeStockExpExample = &nativeStockExpExamplePlan{pkg: q, root: fn, calls: m.powers}
+	if len(m.powers) != 0 {
+		c.nativeStockExpExample = &nativeStockExpExamplePlan{pkg: q, root: fn, calls: m.powers}
+	}
 	c.ext = imports
 	c.pkgs = map[string]*Package{q.ImportPath: q}
 	c.testOnly = map[string]bool{q.ImportPath: true}
@@ -222,10 +224,13 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		Tables []tableReceipt `json:"tables"`
 		Calls int `json:"owned_math_calls"`
 		PowerCalls int `json:"startup_owned_power_calls"`
+		LogVariant string `json:"stock_log_variant,omitempty"`
+		LogCalls int `json:"stock_log_variant_calls,omitempty"`
+		LogPeers int `json:"stock_log_peer_calls,omitempty"`
 		Signbits int `json:"non_nan_signbit_calls"`
 		ImportDigest string `json:"ordinary_stock_dependency_sources_sha256"`
 	}{"go2rust-stock-external-math/v1", "one unchanged original external selected unit over an opaque native math owner; not a production or complete Go package qualification",
-		rootsSelection, nil, len(m.mathCalls), len(m.powers), len(m.signbits), deps}
+		rootsSelection, nil, len(m.mathCalls), len(m.powers), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
 	for _, table := range m.order {
 		width := 1
 		if a, ok := table.elem.(*types.Array); ok {
@@ -294,8 +299,14 @@ func (e Emitter) externalMathUnitCall(n *ast.CallExpr) string {
 	if f == nil {
 		return ""
 	}
+	if q.logCalls[n] == f || q.logPeers[n] == f && f.Name() == "Ldexp" {
+		if code := e.c.nativeStockIEEE.renderDirect(e, n); code != "" {
+			return code
+		}
+		e.reject(n, "selected stock logarithm lost its exact native IEEE provider")
+	}
 	switch f.Name() {
-	case "Inf", "Nextafter":
+	case "Abs", "Inf", "Nextafter":
 		if e.c.exactFloatMath == nil {
 			e.c.exactFloatMath = map[string]bool{}
 		}
