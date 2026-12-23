@@ -3325,6 +3325,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if q:=e.c.markerExample;q!=nil&&q.unit!=nil {
 			if code:=q.unit.emitRead(e,n);code!="" {return code}
 		}
+		if code := e.liveRecursiveOuterReadPair(n); code != "" {
+			return code
+		}
 		if code := e.emitJSONV1OwnedPullCall(n); code != "" { return code }
 		if code := e.emitStockOSExpand(n); code != "" {
 			return code
@@ -7071,6 +7074,17 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if q := c.recursiveIntExample; q != nil && q.p == p && q.outer != nil {
+						if code := q.unitFactory(p, f, d); code != "" {
+							// These exact checked helpers and their calls belong
+							// to this physical test leaf, not the package facade.
+							body.WriteString("#[cfg(test)]\n" + code)
+							continue
+						}
+						if doc := q.unitDocs[d]; doc != nil {
+							body.WriteString("#[cfg(test)] #[allow(dead_code)]\nfn " +
+								name(d.Name.Name) + "() {\n" + doc.render(e) + "}\n")
+							continue
+						}
 						if code := q.outer.producer.bodies[d]; code != "" {
 							body.WriteString("#[cfg(test)]\n" + code)
 							var args []string
