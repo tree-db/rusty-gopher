@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify unchanged stock math.TestPow, not other roots or math production."""
+"""Qualify one unchanged external stock math unit, not math production."""
 import argparse
 import hashlib
 import json
@@ -17,7 +17,6 @@ BASE = runpy.run_path(str(HERE / "verify-stock-native-exp-examples.py"))
 Capture, pin = BASE["Capture"], BASE["pin"]
 snapshot, restore, linked_test = BASE["snapshot"], BASE["restore"], BASE["linked_test"]
 PROFILE, MODES = BASE["PROFILE"], BASE["MODES"]
-ROOT = "TestPow"
 PINS = {
     "all_test.go": "2f41152dfdfbb35f8a043198294f6dc6132f0c028063b85475b03a47e2ef4dfe",
     "const_test.go": "2bb9ec94abb24fbd80637e81315ae51d8a7942e0f2c115031ab4b39b4fe09cc7",
@@ -26,7 +25,41 @@ PINS = {
     "export_test.go": "063eef953ba2cc04e59447faee1c72bb5381c02d5b63f5b0e3f835c5312c8e2d",
 }
 PACKAGE = "math_test [math.test]"
-STOCK_ROWS = [("vf", 10, 1), ("pow", 10, 1), ("vfpowSC", 75, 2), ("powSC", 75, 1)]
+LOG_VARIANT_LEAVES = {
+    name: BASE["RUNTIMES"][name] for name in ("go_ieee_scalar", "go_native_log")
+}
+LOG_VARIANT_LEAVES["go_native_log_variants"] = "24f3a4cdc9aa00ba96aa8bb8e400edda6dd87d6150b21e21cb5084c8a416fef3"
+SCOPES = {
+    "TestPow": {
+        "tables": [("vf",10,1),("pow",10,1),("vfpowSC",75,2),("powSC",75,1)],
+        "rows": {"ordinary":10,"special":75},
+        "operation":"Pow","calls":2,"peers":0,"float_formats":7,
+        "adapters":{"math.Copysign","math.Nextafter"},
+        "helpers":("g_alike","g_close","g_tolerance"),"leaves":BASE["RUNTIMES"],
+    },
+    "TestLog10": {
+        "tables": [("vf",10,1),("log10",10,1),("vflogSC",7,1),("logSC",7,1)],
+        "rows":{"ordinary":10,"exact_E":1,"special":7},
+        "operation":"Log10","calls":3,"peers":1,"float_formats":9,
+        "adapters":{"math.Abs","math.Copysign"},
+        "helpers":("g_alike","g_tolerance","g_veryclose"),"leaves":LOG_VARIANT_LEAVES,
+    },
+    "TestLog2": {
+        "tables": [("vf",10,1),("log2",10,1),("vflogSC",7,1),("logSC",7,1)],
+        "rows":{"ordinary":10,"exact_E":1,"special":7,"exact_binary_powers":2098},
+        "operation":"Log2","calls":4,"peers":2,"float_formats":10,
+        "adapters":{"math.Abs","math.Ldexp","math.Copysign"},
+        "helpers":("g_alike","g_tolerance","g_veryclose"),"leaves":LOG_VARIANT_LEAVES,
+    },
+    "TestLogb": {
+        "tables": [("vf",10,1),("logb",10,1),("vflogbSC",4,1),("logbSC",4,1),
+                   ("vffrexpBC",8,1),("logbBC",8,1)],
+        "rows":{"ordinary":10,"special":4,"boundary":8},
+        "operation":"Logb","calls":3,"peers":0,"float_formats":9,
+        "adapters":set(),
+        "helpers":("g_alike",),"leaves":LOG_VARIANT_LEAVES,
+    },
+}
 
 
 def sha(data):
@@ -37,7 +70,9 @@ def receipt(cap, path, data):
     cap.keep(path, (json.dumps(data, indent=2, sort_keys=True) + "\n").encode())
 
 
-def original_selection(data, stock):
+def original_selection(data, stock, root):
+    scope = SCOPES[root]
+    power = root == "TestPow"
     m = json.loads(data[("go2rust-manifest.json",)])
     assert m["schema"] == "go2rust-manifest/v1" and m["test_only_packages"] == [PACKAGE]
     rows = {r["go"]: r for r in m["files"]}
@@ -45,16 +80,21 @@ def original_selection(data, stock):
     assert set(rows) == {"math/" + n for n in stock if n!="export_test.go"}
     proof = json.loads(data[("go2rust-stock-external-math.json",)])
     assert proof["schema"] == "go2rust-stock-external-math/v1"
-    assert proof["startup_owned_power_calls"] == proof["non_nan_signbit_calls"] == 2
+    assert proof["non_nan_signbit_calls"] == 2
+    assert proof["startup_owned_power_calls"] == (scope["calls"] if power else 0)
+    assert proof.get("stock_log_variant", "") == ("" if power else scope["operation"])
+    assert proof.get("stock_log_variant_calls", 0) == (0 if power else scope["calls"])
+    assert proof.get("stock_log_peer_calls", 0) == scope["peers"]
     assert [(r["name"],r["go"],r["kind"],r["package"]) for r in proof["roots"] if r["selected"]] == [
-        (ROOT, "math/all_test.go", "unit", PACKAGE)
+        (root, "math/all_test.go", "unit", PACKAGE)
     ]
     assert len({(r["name"],r["go"]) for r in proof["roots"]}) == len(proof["roots"]) and len(proof["roots"]) > 100
-    assert [(x["name"],x["rows"],x["width"]) for x in proof["tables"]] == STOCK_ROWS
+    assert [(x["name"],x["rows"],x["width"]) for x in proof["tables"]] == scope["tables"]
     assert re.fullmatch(r"[0-9a-f]{64}", proof["ordinary_stock_dependency_sources_sha256"])
     float_report = json.loads(data[("go2rust-float-profile.json",)])
     assert float_report["go_profile"] == "go1.26.3-linux-amd64-v1" and float_report["test_only"] is True
-    assert {"math.Pow","math.Signbit","math.Copysign","math.Nextafter","math.IsNaN"} <= set(float_report["adapters"])
+    required_adapters = scope["adapters"] | {"math." + scope["operation"], "math.Signbit", "math.IsNaN"}
+    assert required_adapters <= set(float_report["adapters"])
     decimal = json.loads(data[("go2rust-go-shortest-float-profile.json",)])
     assert len(decimal["compiler_source_sha256"]) >= 6
     assert data[("Cargo.toml",)] == (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
@@ -64,8 +104,10 @@ def original_selection(data, stock):
     assert ("#[cfg(test)] #[path=\"groups/" + group_id + "/mod.rs\"] pub mod " + group_id + ";").encode() in data[("src","lib.rs")]
     glue = data[group.parts]
     chain = {Path("src","lib.rs"),group} | {Path(*p) for p in data if p[0] == "src" and len(p)==2 and p[1].endswith(".rs")}
-    assert {Path("src","go_native_exponential.rs"),Path("src","go_native_log.rs"),Path("src","go_ieee_scalar.rs")} <= chain
-    for name, h in BASE["RUNTIMES"].items():
+    assert {Path("src", name+".rs") for name in scope["leaves"]} <= chain
+    if not power:
+        assert Path("src", "go_native_exponential.rs") not in chain
+    for name, h in scope["leaves"].items():
         assert sha(data[("src",name+".rs")]) == h
     aliases = {}
     for go, r in rows.items():
@@ -79,17 +121,28 @@ def original_selection(data, stock):
             assert data[rust.parts] == b"// Generated by go2rust. Do not edit.\n"
             continue
         leaf_source = data[rust.parts]
-        marker = b"#[test]\nfn g_TestPow() {\n"
+        marker = b"#[test]\nfn g_" + root.encode() + b"() {\n"
         assert leaf_source.count(marker) == 1 and leaf_source.count(b"#[test]") == 1
         body = leaf_source.split(marker,1)[1]
-        assert body.count(b"_g_stock_exp_startup.pow(") == 2 and body.count(b"append_go_shortest_f64(") == 7
+        assert body.count(b"append_go_shortest_f64(") == scope["float_formats"]
         assert leaf_source.count(b".is_sign_negative()") == 2
-        start = body.index(b"ExpStartupMode::capture_example_start()")
+        start_mark = b"ExpStartupMode::capture_example_start()"
+        call = (b"_g_stock_exp_startup.pow(" if power else
+                b"crate::go_native_log_variants::" + scope["operation"].lower().encode() + b"(")
+        assert body.count(call) == scope["calls"]
         init = [x.start() for x in re.finditer(rb"\.with\(\|_\| \(\)\);", body)]
-        assert len(init) == 4 and start < min(init) and max(init) < body.index(b"_g_stock_exp_startup.pow(")
-        for helper in (b"g_alike",b"g_close",b"g_tolerance"):
-            assert leaf_source.count(b"fn "+helper+b"(") == 1
-        result = group_id + "::" + leaf + "::g_" + ROOT
+        assert len(init) == len(scope["tables"]) and max(init) < body.index(call)
+        if power:
+            assert body.index(start_mark) < min(init)
+        else:
+            assert start_mark not in body
+            if root == "TestLog2":
+                assert body.count(b"crate::go_ieee_scalar::ldexp(") == 1
+            else:
+                assert b"crate::go_ieee_scalar::ldexp(" not in body
+        for helper in scope["helpers"]:
+            assert leaf_source.count(b"fn " + helper.encode() + b"(") == 1
+        result = group_id + "::" + leaf + "::g_" + root
     return chain, aliases, result
 
 
@@ -97,8 +150,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--binary", type=Path, required=True)
     p.add_argument("--evidence", type=Path, required=True)
+    p.add_argument("--root", choices=tuple(SCOPES), default="TestPow")
     args = p.parse_args()
     evidence, compiler = args.evidence.resolve(), args.binary.resolve(strict=True)
+    root = args.root
+    scope = SCOPES[root]
+    modes = MODES if root == "TestPow" else {"host": ""}
     evidence.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(prefix="rg-stock-unit-math-") as tmp:
         work = Path(tmp).resolve()
@@ -140,23 +197,24 @@ def main():
         with compiler.open("rb") as fd:
             checksum = hashlib.file_digest(fd,"sha256").hexdigest()
         receipt(cap,evidence/"provenance.json",{"commit":revision,"tree":tree,"compiler_sha256":checksum,
-                 "GO_stock_math_inputs":PINS,"Go_file_profile":PROFILE,"scope":"One unmodified stock math.TestPow; 10 finite and 75 special rows."})
+                 "GO_stock_math_inputs":PINS,"Go_file_profile":PROFILE,"scope":("One unmodified stock math.TestPow; 10 finite and 75 special rows." if root == "TestPow"
+                          else f"One unmodified stock math.{root}.")})
         exe, emitted = work/"native-math-test", work/"translated"
         cap.run([go,"test","-p=1","-pgo=off","-gcflags=all=-d=variablemakethreshold=0","-c","-o",exe,"math"],
                 work,go_env,evidence/"native-build")
-        for mode, gd in MODES.items():
-            out, err = cap.run([exe,"-test.run","^"+ROOT+"$","-test.v","-test.count=1"],work,
+        for mode, gd in modes.items():
+            out, err = cap.run([exe,"-test.run","^"+root+"$","-test.v","-test.count=1"],work,
                                isolated | {"GODEBUG":gd},evidence/("go-"+mode))
-            assert not err and re.findall(rb"(?m)^=== RUN   (\w+)$",out)==[ROOT.encode()]
-            assert re.findall(rb"(?m)^--- PASS: (\w+) ",out)==[ROOT.encode()]
+            assert not err and re.findall(rb"(?m)^=== RUN   (\w+)$",out)==[root.encode()]
+            assert re.findall(rb"(?m)^--- PASS: (\w+) ",out)==[root.encode()]
         cap.run([compiler,"translate","--source",sdk/"src","--stock-stdlib","--package","./math",
-                 "--tests","stock-external-unit","--stock-external-root",ROOT,"--append-profile",PROFILE,
+                 "--tests","stock-external-unit","--stock-external-root",root,"--append-profile",PROFILE,
                  "--rust-layout","legacy","--postprocess","none","--out",emitted],work,go_env,evidence/"translate")
         frozen = snapshot(emitted)
         archive = evidence/"generated"
         restore(archive,frozen)
         assert snapshot(archive)==frozen
-        chain,aliases,test = original_selection(frozen,inputs)
+        chain,aliases,test = original_selection(frozen,inputs,root)
         for n, h in PINS.items():
             assert pin(sdk/"src"/"math"/n,h)==inputs[n]
         for name in ("go-sdk","go-cache","go-modcache","translated"):
@@ -204,17 +262,22 @@ def main():
             cap.keep(proof/"rustc-dep-info.txt",deps)
             out, err = cap.run([binary,"--list","--format","terse"],work,direct,proof/"list")
             assert not err and out==(test+": test\n").encode()
-            for mode, gd in MODES.items():
+            for mode, gd in modes.items():
                 out, err = cap.run([binary,"--exact",test,"--test-threads","1","--nocapture"],work,
                                    direct | {"GODEBUG":gd},proof/("rust-"+mode))
                 assert not err and b"1 passed; 0 failed" in out
                 assert re.findall(rb"(?m)^test (.+) \.\.\. ok$",out)==[test.encode()]
             assert snapshot(crate)==snapshot(archive)==frozen
             receipt(cap,proof/"receipt.json",{"exact_root":test,"linked":linked,"dep_sha256":sha(deps),
-                    "private_GOROOT_and_Go_cache_retired":True,"direct_path_has_no_Go":True,"CPU_modes":MODES})
-        receipt(cap,evidence/"result.json",{"unchanged_original":[ROOT],"finite_rows":10,"special_rows":75,
-                 "complete_native_debug_release_parity":True,"full_stock_math_package_credit":False,
-                 "fixed_go_testdir_credit":0,"authored_coverage_credit":0})
+                    "private_GOROOT_and_Go_cache_retired":True,"direct_path_has_no_Go":True,"CPU_modes":modes})
+        result = {"unchanged_original":[root], "complete_native_debug_release_parity":True,
+                  "full_stock_math_package_credit":False, "fixed_go_testdir_credit":0,
+                  "authored_coverage_credit":0}
+        if root == "TestPow":
+            result |= {"finite_rows":10, "special_rows":75}
+        else:
+            result["scope_rows"] = scope["rows"]
+        receipt(cap,evidence/"result.json",result)
 
 
 if __name__ == "__main__":

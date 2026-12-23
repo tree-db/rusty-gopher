@@ -87,6 +87,9 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 				if provider := newProvider.retainedLog(c, fn, arity); provider != nil {
 					return provider
 				}
+				if provider := newProvider.retainedLogVariant(c, fn, arity); provider != nil {
+					return provider
+				}
 				if provider := newProvider.retainedExp2(c, fn, arity); provider != nil {
 					return provider
 				}

@@ -29,6 +29,9 @@ type stockExternalMathPlan struct {
 	powers    map[*ast.CallExpr]string
 	inputs    map[string][]byte
 	initOrdinals map[ast.Expr]int // held only during the full eager-effect census
+	logVariant string
+	logCalls map[*ast.CallExpr]*types.Func
+	logPeers map[*ast.CallExpr]*types.Func
 }
 
 type externalMathScopeError struct {
@@ -53,6 +56,7 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 		functions: map[*ast.FuncDecl]bool{}, tables: map[*types.Var]*externalMathTable{},
 		indexes: map[*ast.IndexExpr]*externalMathTable{}, lengths: map[*ast.CallExpr]*externalMathTable{},
 		mathCalls: map[*ast.CallExpr]*types.Func{}, signbits: map[*ast.CallExpr]bool{}, powers: map[*ast.CallExpr]string{},
+		logCalls: map[*ast.CallExpr]*types.Func{}, logPeers: map[*ast.CallExpr]*types.Func{},
 	}
 	vars := map[*types.Var]*ast.ValueSpec{}
 	decls := map[*types.Func]*ast.FuncDecl{}
@@ -168,6 +172,8 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 							return false
 						}
 						out.powers[x] = operation
+					} else if fn == root && out.noteStockExternalLogCall(c, x, f) {
+						// Checked stateless logarithms and their exact scalar peers.
 					} else if f.Name() == "Signbit" && externalMathGoSignature(f, []types.BasicKind{types.Float64}, types.Bool) &&
 						externalMathStableSignbit(sp, x) {
 						out.signbits[x] = true
@@ -256,7 +262,7 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 			}
 		}
 	}
-	if len(out.order) != len(out.tables) || len(out.powers) == 0 {
+	if len(out.order) != len(out.tables) || !out.completeStockExternalMathFamily() {
 		return nil, externalMathError(root, "incomplete initialized binary64 operation and table graph")
 	}
 	return out, nil
