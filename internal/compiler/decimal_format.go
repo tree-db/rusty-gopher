@@ -29,9 +29,10 @@ func (e Emitter) formatInt10(n *ast.CallExpr, s *ast.SelectorExpr, pkg *types.Pa
 	return "crate::go_string::format_i64_decimal(" + e.eval(n.Args[0], types.Typ[types.Int64]) + ")"
 }
 
-// Only the checked standard unary conversion with a total scalar operand
-// is transparent to ordering. Do not make strconv a pure package or hide
-// an invocation/trap in an effectful argument behind this rule.
+// Only this checked standard unary conversion is transparent to ordering.
+// The operand walk still visits every original field, including a possibly
+// nil pointer, and all participating subexpressions. No strconv package or
+// arbitrary callback is treated as pure.
 func (e Emitter) decimalItoaArg(n *ast.CallExpr) ast.Expr {
 	if len(n.Args) != 1 || n.Ellipsis.IsValid() || e.genericName != "" {
 		return nil
@@ -54,16 +55,80 @@ func (e Emitter) decimalItoaArg(n *ast.CallExpr) ast.Expr {
 	if v.Value != nil && v.Value.Kind() == constant.Int {
 		return x
 	}
-	id, ok := ast.Unparen(x).(*ast.Ident)
-	if !ok {
-		return nil
+	if id, ok := ast.Unparen(x).(*ast.Ident); ok {
+		local, ok := e.p.Info.ObjectOf(id).(*types.Var)
+		if !ok || local.Pkg() != e.p.Type || local.Parent() == nil ||
+			local.Parent() == e.p.Type.Scope() || e.slotVar(id) != nil {
+			return nil
+		}
+		return x
 	}
-	local, ok := e.p.Info.ObjectOf(id).(*types.Var)
-	if !ok || local.Pkg() != e.p.Type || local.Parent() == nil ||
-		local.Parent() == e.p.Type.Scope() || e.slotVar(id) != nil {
-		return nil
+	if plan := e.c.closedPackageInit; plan != nil && plan.scalarInitTasks != nil &&
+		!plan.stockTestOnly && e.production() && e.closedStartupItoaOperand(x) {
+		return x
 	}
-	return x
+	return nil
+}
+
+// The explicit command profile can format an already representable direct
+// field, or len of a direct slice field. No new pointee, escape, or method
+// representation is admitted by the formatting adapter.
+func (e Emitter) closedStartupItoaOperand(x ast.Expr) bool {
+	if e.closedStartupItoaField(x, 1) {
+		return true
+	}
+	call, _ := ast.Unparen(x).(*ast.CallExpr)
+	if call == nil || call.Ellipsis.IsValid() || len(call.Args) != 1 {
+		return false
+	}
+	builtin, _ := ast.Unparen(call.Fun).(*ast.Ident)
+	if builtin == nil || e.p.Info.Uses[builtin] != types.Universe.Lookup("len") {
+		return false
+	}
+	arg := e.p.Info.TypeOf(call.Args[0])
+	if arg == nil {
+		return false
+	}
+	_, slice := types.Unalias(arg).(*types.Slice)
+	return slice && e.closedStartupItoaField(call.Args[0], 2)
+}
+
+func (e Emitter) closedStartupItoaField(x ast.Expr, depth int) bool {
+	s, _ := ast.Unparen(x).(*ast.SelectorExpr)
+	if s == nil || depth <= 0 {
+		return false
+	}
+	pick := e.p.Info.Selections[s]
+	if pick == nil || pick.Kind() != types.FieldVal || len(pick.Index()) != 1 {
+		return false
+	}
+	rec := types.Unalias(pick.Recv())
+	ptr, throughPtr := rec.(*types.Pointer)
+	if throughPtr {
+		if e.ptrElem(pick.Recv()) == nil {
+			return false
+		}
+		rec = types.Unalias(ptr.Elem())
+	}
+	named, _ := rec.(*types.Named)
+	if named == nil || named.Obj().Pkg() != e.p.Type || named.TypeParams().Len() != 0 {
+		return false
+	}
+	if named.Obj().Parent() != e.p.Type.Scope() &&
+		(!throughPtr || e.ownedLexicalRecords == nil || e.ownedLexicalRecords.ptrType != named) {
+		return false
+	}
+	fields, _ := named.Underlying().(*types.Struct)
+	if fields == nil || fields.Field(pick.Index()[0]) != pick.Obj() {
+		return false
+	}
+	if id, _ := ast.Unparen(s.X).(*ast.Ident); id != nil {
+		root, _ := e.p.Info.Uses[id].(*types.Var)
+		return root != nil && root.Pkg() == e.p.Type && root.Parent() != nil &&
+			root.Parent() != e.p.Type.Scope() && types.Identical(root.Type(), pick.Recv()) && e.slotVar(id) == nil
+	}
+	// A receiver-producing call or computed index would not be passive.
+	return throughPtr && e.closedStartupItoaField(s.X, depth-1)
 }
 
 func (c *Compiler) collectItoaOrder() {
