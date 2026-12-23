@@ -1,0 +1,103 @@
+name: Original stock fixed Location example
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/closed-fixed-location-stock-example.yml'
+      - '.github/actions/toolchain/**'
+      - 'scripts/verify/verify-stock-closed-fixed-location.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: closed-fixed-location-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  stock:
+    name: Optional / original time.ExampleLocation
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.head.ref == 'coverage/closed-fixed-location-stock-example')
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build this checkout's translator
+        id: compiler
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/closed-fixed-location-go2rust"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$bin" .
+          digest="$(sha256sum "$bin" | cut -d ' ' -f 1)"
+          printf 'sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - name: Run the unchanged example in Go and linked Go-free Rust
+        id: stock_location
+        shell: bash
+        timeout-minutes: 7
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          rust_bin="$(dirname "$(rustup which --toolchain 1.93.1 rustc)")"
+          python3 -IB scripts/verify/verify-stock-closed-fixed-location.py \
+            --compiler "$RUNNER_TEMP/closed-fixed-location-go2rust" \
+            --compiler-sha256 "$COMPILER_SHA256" \
+            --rust-bin "$rust_bin" \
+            --evidence "$RUNNER_TEMP/stock-closed-fixed-location-evidence"
+      - name: Archive bounded exact source, direct streams and linkage
+        if: >-
+          ${{
+            !cancelled() &&
+            (steps.stock_location.outcome == 'success' || steps.stock_location.outcome == 'failure')
+          }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-closed-fixed-location-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/*.stdout
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/*.stderr
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/*.json
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/*.exit-status
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/*.d
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/*.txt
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/original/LICENSE
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/original/PATENTS
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/original/src/time/example_test.go
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/generated/Cargo.toml
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/generated/Cargo.lock
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/generated/LICENSE-Go
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/generated/PATENTS-Go
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/generated/go2rust-*.json
+            ${{ runner.temp }}/stock-closed-fixed-location-evidence/generated/src/**/*.rs
+          if-no-files-found: error
+          retention-days: 10

@@ -217,6 +217,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 		},
 	},
 	{
+		label:        "closed fixed-zone calendar",
+		checks:       plannedByteCapacity,
+		capacityRank: 28,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return c.closedUTCCalendar != nil
+		},
+	},
+	{
 		label:        nativeAppendFloatFeature,
 		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
 		capacityRank: 40,

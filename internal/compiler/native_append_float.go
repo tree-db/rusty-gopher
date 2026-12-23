@@ -358,55 +358,56 @@ func (c *Compiler) planAppendFloatDormantLog() *ast.ImportSpec {
 }
 
 const nativeAppendFloatRuntime = `
-// Use the already checked Go shortest digits. General notation has the same
-// digit sequence; if needed, move the decimal point without a second rounding.
-fn native_float_force_exponent(rendered: Vec<u8>, marker: u8) -> Vec<u8> {
-    if rendered.as_slice() == b"NaN" || rendered.as_slice() == b"-Inf" || rendered.as_slice() == b"+Inf" {
-        return rendered;
-    }
-    if let Some(i) = rendered.iter().position(|&b| b == b'e') {
-        let mut out = rendered;
-        out[i] = marker;
-        return out;
-    }
-    use std::io::Write as _;
-    let negative = rendered.first() == Some(&b'-');
-    let v = if negative { &rendered[1..] } else { &rendered[..] };
-    let mut out = Vec::with_capacity(24);
-    if negative { out.push(b'-'); }
-    if let Some(first) = v.iter().position(|&x| (b'1'..=b'9').contains(&x)) {
-        let point = v.iter().position(|&x| x == b'.').unwrap_or(v.len());
-        let last = v.iter().rposition(|&x| (b'1'..=b'9').contains(&x)).unwrap();
-        let exp = point as i32 - first as i32 - (if first < point { 1 } else { 0 });
-        out.push(v[first]);
-        if last > first {
-            out.push(b'.');
-            out.extend(v[first + 1..=last].iter().copied().filter(|&b| b != b'.'));
-        }
-        out.push(marker);
-        write!(out, "{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs()).unwrap();
-    } else {
-        out.extend_from_slice(&[b'0', marker, b'+', b'0', b'0']);
-    }
-    out
+// Each Go append boundary remains visible through the incoming aliases.
+// Later growth must not undo a preceding in-place write. These are the
+// pinned genericFtoa, fmtE and fmtF chunk boundaries, not just their text.
+fn native_float_append_piece(dst: crate::go_slice::Slice<u8>, bytes: &[u8]) -> crate::go_slice::Slice<u8> {
+    dst.append_values(bytes.to_vec(), 1, false)
 }
 
-pub(crate) fn append_native_shortest_float(dst: crate::go_slice::Slice<u8>, x: f64, mode: u8, bits: u8) -> crate::go_slice::Slice<u8> {
-    let mut bytes = Vec::new();
-    match (mode, bits) {
-        (b'f', 64) => append_go_shortest_fixed_f64(&mut bytes, x),
-        (b'e' | b'E', 64) => {
-            append_go_shortest_f64(&mut bytes, x);
-            bytes = native_float_force_exponent(bytes, mode);
-        }
-        (b'e' | b'E', 32) => {
-            append_go_shortest_f32(&mut bytes, x as f32);
-            bytes = native_float_force_exponent(bytes, mode);
-        }
+pub(crate) fn append_native_shortest_float(mut dst: crate::go_slice::Slice<u8>, x: f64, mode: u8, bits: u8) -> crate::go_slice::Slice<u8> {
+    let decoded = match (mode, bits) {
+        (b'f' | b'e' | b'E', 64) => go_shortest_decimal_f64(x),
+        (b'e' | b'E', 32) => go_shortest_decimal_f32(x as f32),
         _ => unreachable!("unchecked Go shortest AppendFloat format"),
+    };
+    let (neg, digits, power) = match decoded {
+        GoShortestDecimal::Special(token) => return native_float_append_piece(dst, token),
+        GoShortestDecimal::Finite { neg, digits, power } => (neg, digits, power),
+    };
+    if neg {
+        dst = native_float_append_piece(dst, b"-");
     }
-    // Preserve the incoming header, offsets and aliases. The sign and all
-    // digits form one Go append; growth never partly writes the old backing.
-    dst.append_values(bytes, 1, false)
+    let text = digits.to_string();
+    let digits = text.as_bytes();
+    let point = digits.len() as i32 + power;
+    if mode == b'f' {
+        if point > 0 {
+            let count = (point as usize).min(digits.len());
+            dst = native_float_append_piece(dst, &digits[..count]);
+            for _ in count..point as usize {
+                dst = native_float_append_piece(dst, b"0");
+            }
+        } else {
+            dst = native_float_append_piece(dst, b"0");
+        }
+        if point < digits.len() as i32 {
+            dst = native_float_append_piece(dst, b".");
+            for at in point..digits.len() as i32 {
+                let digit = if at < 0 { b'0' } else { digits[at as usize] };
+                dst = native_float_append_piece(dst, &[digit]);
+            }
+        }
+        return dst;
+    }
+    dst = native_float_append_piece(dst, &digits[..1]);
+    if digits.len() > 1 {
+        dst = native_float_append_piece(dst, b".");
+        dst = native_float_append_piece(dst, &digits[1..]);
+    }
+    dst = native_float_append_piece(dst, &[mode]);
+    let exp = point - 1;
+    dst = native_float_append_piece(dst, if exp < 0 { b"-" } else { b"+" });
+    native_float_append_piece(dst, format!("{:02}", exp.unsigned_abs()).as_bytes())
 }
 `
